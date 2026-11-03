@@ -1,0 +1,200 @@
+---
+name: op-zoo
+description: Field instrument for the OP-Z — the device's own grid, keys and dial colours as the interface.
+colors:
+  aluminium: "#e6e7e8"
+  paper: "#f4f4f3"
+  aluminium-deep: "#dcdddf"
+  ink: "#111214"
+  ink-2: "#44474c"
+  ink-3: "#5f6268"
+  rule: "#c3c5c8"
+  key-off: "#cfd1d3"
+  panel-black: "#0b0c0d"
+  panel-surface: "#151618"
+  dial-green: "#19b06a"
+  dial-blue: "#3b7cf0"
+  dial-yellow: "#f6c700"
+  dial-red: "#e8392c"
+typography:
+  heading-xl:
+    fontFamily: "Archivo, system-ui, sans-serif"
+    fontSize: "2.125rem"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.015em"
+  heading:
+    fontFamily: "Archivo, system-ui, sans-serif"
+    fontSize: "1.1875rem"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.015em"
+  body:
+    fontFamily: "Archivo, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  label:
+    fontFamily: "Archivo, system-ui, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 600
+    letterSpacing: "0.04em"
+  data:
+    fontFamily: "ui-monospace, SF Mono, Roboto Mono, Menlo, monospace"
+    fontSize: "0.8125rem"
+rounded:
+  key: "6px"
+  pad: "8px"
+  panel: "10px"
+  sheet: "14px"
+  round: "999px"
+spacing:
+  s1: "4px"
+  s2: "8px"
+  s3: "12px"
+  s4: "16px"
+  s5: "24px"
+  s6: "32px"
+  s7: "48px"
+  s8: "64px"
+components:
+  button-primary:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
+    rounded: "{rounded.key}"
+    height: "44px"
+    padding: "0 16px"
+  button-outline:
+    textColor: "{colors.ink}"
+    rounded: "{rounded.key}"
+    height: "44px"
+    padding: "0 16px"
+  button-danger:
+    textColor: "{colors.dial-red}"
+    rounded: "{rounded.key}"
+    height: "44px"
+  backup-key:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
+    rounded: "{rounded.round}"
+    size: "136px"
+  slot-key:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
+    rounded: "{rounded.pad}"
+    height: "92px"
+  slot-key-op-zoo:
+    backgroundColor: "{colors.dial-green}"
+    textColor: "{colors.ink}"
+  slot-key-user-sample:
+    backgroundColor: "{colors.dial-blue}"
+    textColor: "#ffffff"
+  chip:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.round}"
+    height: "36px"
+---
+
+# Design System: op-zoo
+
+## Overview
+
+op-zoo is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware:
+aluminium paper with black ink in light mode, a black panel with white ink in dark mode (following the system), 1px
+hairlines, condensed lowercase legends, tabular numerals, and round and rounded-square keys. The device's own grid
+(tracks × ten black keys) is the interface wherever sounds are shown. It refuses the cloud-dashboard look: no
+gradient fields, no hero metrics, no stacks of identical cards. Mode: operate. Every screen serves one task on a
+phone held next to the device.
+
+## Colors
+
+The palette is neutrals plus the OP-Z's four dial colours, and each dial colour carries exactly one meaning.
+
+### Neutral
+- **aluminium** (`--bg`) the page; **paper** (`--surface`) panels and sheets; **aluminium-deep** (`--surface-2`)
+  hover and pressed fills; **rule** hairlines; **key-off** unlit step lights and TE slots.
+- **ink / ink-2 / ink-3** text at three strengths; ink-3 is the floor for labels (≥ 4.5:1 on aluminium).
+- Dark mode swaps to **panel-black** / **panel-surface** with white ink; keys invert (white keys on black).
+
+### Named Rules
+- **The Dial Rule:** green = kept / safe / op-zoo engine; blue = yours (your samples) / selected; yellow = will
+  change; red = destructive or error. Never use a dial colour for decoration, and never without a word or label
+  beside it.
+- **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
+
+## Typography
+
+One family: **Archivo** (variable, width axis), embedded as a single woff2 subset. Structure comes from width and
+weight, not a second face. **ui-monospace** only for data (hashes, file paths, the activity log).
+
+### Hierarchy
+- Page titles: 87.5% width, 700, 2.125rem (`h1`), lowercase words ("backups", "sounds").
+- Section headings: 87.5% width, 700, 1.1875–1.4375rem.
+- Body: 100% width, 400, 1rem, measure ≤ 68ch.
+- Labels (the printed legend): 75% width, 600, 0.75rem, lowercase, +0.04em, ink-3.
+- Numbers are tabular everywhere.
+
+## Layout
+
+- Mobile first: sticky top bar (wordmark, connection chip), content, sticky bottom tab bar (backups, sounds, device,
+  about). At ≥ 900px the tab bar becomes a 208px left rail holding the wordmark and the chip; content max 1120px.
+- Backups home: device panel and ruled library list; side by side (panel sticky) at ≥ 900px.
+- Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects.
+- Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
+- Touch targets ≥ 44px; safe-area insets respected top and bottom.
+
+## Elevation & Depth
+
+Flat by default: hairlines and fills separate things. Depth only where something is physical or modal: the round
+back-up key (soft drop shadow plus a 6px halo ring), slot keys (a 2px bottom lip that collapses on press), sheets
+(upward shadow), toasts.
+
+## Shapes
+
+- Rounded squares for keys and buttons (6px buttons, 8px slot keys), 10px panels, 14px sheets.
+- Full circles for the primary key, chips and dots.
+- Step lights: 10px bars, 2px radius, a row per job.
+
+## Components
+
+### Buttons
+Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
+border, red fill when it is the confirming action. Disabled at 40% opacity. Active nudges 1px down.
+
+### The back-up key (signature)
+A 136px black circle with a 6px halo, label inside ("back up", "connect", "backing up"). It is the one-tap action
+of the app and the only element at that scale.
+
+### Step lights (signature)
+Progress as the OP-Z shows it: one light per file or stage (slots, plugs, projects 1–10, engines…). Off = key-off,
+active = blinking yellow, done = green, error = red, skipped = outlined. The phase sentence underneath says what is
+happening in plain words; screen readers get the phase and count.
+
+### Slot keys (signature)
+Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; op-zoo
+engines are green; a pending change gets the yellow ring and shows the old name struck through.
+
+### Slot grid
+The read-only overview of a backup: one ruled row per track with ten small keys; tap a row to list the names.
+
+### Sheets
+`<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
+connecting, picking a sound, confirming a write. Non-dismissible while a write runs.
+
+### Navigation
+Bottom tab bar with 24px line glyphs and condensed labels; the current tab gets a 2px ink bar. The rail keeps the
+same items with a framed current item.
+
+## Do's and Don'ts
+
+### Do:
+- Show every device write as before → after, and say a safety backup was made first.
+- Say what this browser can't do in one plain sentence, next to the action it affects.
+- Keep labels in the OP-Z's own words: track, slot, plug, engine, project, pattern.
+
+### Don't:
+- Don't add colour that isn't a dial meaning, gradients, or glass.
+- Don't put kickers or section numbers above headings (numbers appear only where the sequence matters: wizard steps).
+- Don't use monospace for anything but data.
+- Don't open a sheet for anything that doesn't need held focus.

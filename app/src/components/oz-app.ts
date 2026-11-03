@@ -229,8 +229,18 @@ export class OzApp extends LitElement {
           padding: var(--s7) var(--s6) var(--s8);
         }
         .toast {
-          top: var(--s5);
-          left: calc(50% + 104px);
+          top: auto;
+          left: auto;
+          bottom: var(--s5);
+          right: var(--s5);
+          transform: none;
+          animation-name: rise;
+        }
+        @keyframes rise {
+          from {
+            opacity: 0;
+            transform: translateY(8px);
+          }
         }
       }
     `,

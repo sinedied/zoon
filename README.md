@@ -1,5 +1,136 @@
+<div align="center">
+
+<img src="app/public/icon-512.png" alt="" width="96" height="96">
+
 # op-z∞
 
-**op-zoo** — backup, restore and curated sounds for the teenage engineering OP-Z.
+**Back up, restore and extend your teenage engineering OP-Z, from your phone.**
 
-> Work in progress. An independent project, not affiliated with teenage engineering.
+[![CI](https://img.shields.io/github/actions/workflow/status/sinedied/op-zoo/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/sinedied/op-zoo/actions/workflows/ci.yml)
+![Node](https://img.shields.io/badge/node-%3E%3D24-3c873a?style=flat-square)
+![Lit](https://img.shields.io/badge/ui-lit-324fff?style=flat-square)
+[![License](https://img.shields.io/badge/license-MIT-111214?style=flat-square)](LICENSE)
+
+[Features](#features) · [Use it](#use-it) · [Development](#development) · [Engines](#building-engines) · [Firmware](#firmware) · [Docs](dev/docs/README.md)
+
+<img src="docs/images/backups.png" alt="Backups: the round back-up key, step lights and the backup list" width="280"> &nbsp; <img src="docs/images/sounds.png" alt="Sounds: the bass track's ten slot keys with a pending change" width="280">
+
+</div>
+
+op-zoo (written **op-z∞**) is a web app that keeps an OP-Z safe and makes it yours. It backs up the whole device in
+one tap and puts it back, showing exactly what will change first. It also installs curated synths and effects. It's
+built as **one self-contained HTML file** that works offline, mobile first, in the OP-Z's own design language.
+
+The repo is also home to op-zoo's own engines and, later, a curated custom firmware. It ships the TypeScript device
+package, the engine SDK, a simulator and the dev tools to build them.
+
+> [!IMPORTANT]
+> An independent project, not affiliated with teenage engineering. OP-Z is their product and trademark. op-zoo
+> ships no teenage engineering firmware, engines, keys or artwork. Features marked **experimental** in the app have
+> not been tried on a real OP-Z yet: see the [hardware checklist](dev/docs/open-questions.md).
+
+## Features
+
+- 💾 **One-tap backup** over USB: what sits in every sound slot, all 10 projects, and the op-zoo engines in use
+  (the OP-Z can't give those back).
+- 🗂️ **Full backup** (desktop Chrome/Edge): also reads the content-mode disk, for the audio of your own samples,
+  the presets you stored by hand and the device settings.
+- ↩️ **Safe restore**: a safety backup first, then a before → after review, then it writes, reads back to verify and
+  rolls back on failure. Your own samples are never left without a slot.
+- 📦 **A library of backups** kept in the browser. Download, share or add `.zip` files, each with a manifest and
+  per-file hashes.
+- 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
+  in curated engines, see what will change, reset to current, apply.
+- 📼 **Tape → FX per project** (experimental): an effect plays the tape track's role in one project only.
+- 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware.
+- ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
+  over https.
+
+## Use it
+
+Open the app (GitHub Pages, once the repository is public), or build it and open `app/dist/index.html`. Then plug
+the OP-Z in with a USB-C data cable, switch it on normally, close teenage engineering's OP-Z app, and tap
+**connect**.
+
+| Browser | Back up / restore (USB MIDI) | Full backup (disk) | Keep and share backups |
+|---|---|---|---|
+| Chrome, Edge (desktop) | ✅ | ✅ | ✅ |
+| Chrome (Android, USB-C) | ✅ | — | ✅ |
+| iPhone, iPad | with a Web MIDI browser app | — | ✅ |
+| Firefox, Safari (desktop) | — | — | ✅ |
+
+<details>
+<summary>What each kind of backup holds</summary>
+
+| | quick | full |
+|---|---|---|
+| Sound slots of every track (synths, effects, drum kits, your samples) | ✅ | ✅ |
+| The 10 projects | ✅ | ✅ |
+| op-zoo engines in use | ✅ | ✅ |
+| Audio of your own samples | — | ✅ |
+| Presets stored by hand, MIDI and device settings | — | ✅ |
+
+teenage engineering's own sounds are never copied: every OP-Z already has them.
+
+</details>
+
+## Development
+
+**Prerequisites:** Node.js 24+, and on macOS the Xcode command-line tools (for the engine simulator).
+
+```bash
+npm install
+npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
+npm test               # unit tests: package, CLI, app
+npm run test:e2e       # Playwright on phone, tablet and desktop against the demo OP-Z
+npm run lint && npm run typecheck
+npm run build          # app/dist/index.html
+```
+
+| Path | What |
+|---|---|
+| [`app/`](app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](app/DESIGN.md)) |
+| [`packages/opz/`](packages/opz/README.md) | `@op-zoo/opz`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
+| [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
+| [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
+| [`dev/cli/`](dev/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
+| [`engines/`](engines/README.md) | op-zoo's curated engines; the app embeds the released ones |
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See [AGENTS.md](AGENTS.md) for
+conventions and the hard rules.
+
+## Building engines
+
+Engines are fixed-point C for the OP-Z's Blackfin DSP. The `opz` CLI takes one from scaffold to the catalog:
+
+```bash
+npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and test plug id
+npm run opz -- sim engines/wobble          # render the scenarios, with the ABI checks
+npm run opz -- golden engines/wobble       # accept the renders
+npm run opz -- check engines/wobble        # manifest, scenarios, goldens, device build
+npm run opz -- crashcheck engines/wobble --full
+npm run opz -- cycles engines/wobble       # CPU against the OP-Z's budget
+npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && npm run opz -- catalog engines/wobble
+```
+
+The device steps need the Blackfin toolchain, which [`dev/toolchain/setup.sh`](dev/toolchain/setup.sh) builds into
+`~/opt/bfin-elf` (about 6 minutes). `npm run dev` also embeds work-in-progress builds, so you can try them on an
+OP-Z. AI agents get the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
+
+## Firmware
+
+`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom
+firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode
+using only whitelisted read-only console frames. Output goes to the git-ignored `dev/firmware-dump/`. Details and
+safety rules are in [dev/docs/firmware.md](dev/docs/firmware.md).
+
+> [!CAUTION]
+> The update-mode console is a root shell where one wrong byte can erase the unit. Use only `opz firmware`, never a
+> serial terminal, and never commit or share anything in `dev/firmware-dump/`.
+
+## Credits
+
+op-zoo stands on the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens
+Smit and the op-z-engines contributors): how the OP-Z's file service, engines, projects, samples and firmware work,
+and the hardware checks behind them. op-free in turn credits the
+[opz-firmware-notes](https://github.com/ioma8/opz-firmware-notes) project.
