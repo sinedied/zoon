@@ -1,0 +1,68 @@
+---
+name: opz-engine
+description: >-
+  Use when creating, changing, testing or releasing an OP-Z sound engine in the op-zoo repo: a new synth (bass, lead,
+  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, or the tape track), its DSP code in
+  engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
+  count, or adding it to the app's catalog. Triggers: "new synth", "new fx/effect engine", "make a drum engine",
+  "port this DSP to the OP-Z", "engine crashes/too slow/over budget", "release engine", `npm run opz -- new|sim|golden|
+  check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI, backups/restores or installing
+  through the app, the @op-zoo/opz device package, firmware dumps or custom firmware (CFW) work.
+compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
+---
+
+# OP-Z engine
+
+An engine is fixed-point C that the OP-Z loads at a fixed address and calls per 64-frame block. A mistake doesn't
+fail a build, it reboots the user's OP-Z. Every step below is a gate; run them in order from the repo root.
+
+## Procedure
+
+1. **Scaffold, never hand-pick ids or slots.** `npm run opz -- new <name> --kind synth|drum|fx` (add `--dry-run` to
+   preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot and
+   records the slot in `dev/sdk/memory-slots.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
+2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
+   the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
+   need a signature, a callback or a sequencer key. Start from the generated `<name>.c`; keep its structure and the
+   `_Static_assert` on the state size.
+3. **Describe the sound in scenarios** (`tests/*.scn`, format in `dev/sim/README.md`): notes, P1/P2 sweeps, the
+   extremes (all params 0 and 255, lowest/highest notes), with `expect` lines. Edit `plug.json` (summary,
+   parameter names, flags), `presets.json` (18 bytes each; slot 0 index 0 at least) and `README.md` (first
+   paragraph = catalog description).
+4. **Iterate in the simulator:** `npm run opz -- sim engines/<name>` (renders in `engines/<name>/build/sim/renders/`,
+   ABI checks fail the run), fix, repeat. When the sound is intended: `npm run opz -- golden engines/<name>`.
+5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
+6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
+   `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
+   167 hard; effects ≤ 600). Report both numbers. Exit code 3 = no toolchain: run `dev/toolchain/setup.sh` once
+   (~6 min), then retry.
+7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
+   app embeds engines from `build/` (test ids included). Install it from the Sounds tab, which backs up first. Tell
+   the user to test in a spare project, never the one the OP-Z starts with.
+8. **Release (only when asked):** `npm run opz -- release engines/<name>` (released plug id 62000–62899), then
+   `build` again and `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Commit the
+   engine folder including `dist/` and `tests/golden/`, plus `dev/sdk/memory-slots.md`, as
+   `feat(engines): add <name>`.
+9. **Changing a released engine:** raise `engine_version` and `plug.version` together (both < 128) for every binary
+   change, re-run steps 4–6, `build`, `catalog`, and commit as `feat(engines): <name> v<n>` or `fix(engines): …`.
+
+Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported.
+
+## Gotchas
+
+- **Integers only:** no float, libc, heap or 64-bit maths; no division in the sample loop (precompute per block).
+  Q31 audio via `opz_mul_q31`/`opz_add_q31`; saturate, never wrap.
+- **Instruments add into `out`; effects write all 128 values of `out`.** Swapping these is the classic silent or
+  doubled-audio bug the simulator flags.
+- **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
+  static pool shared by every voice and track.
+- **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
+- **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
+  `trackmask`. Only effects; never synths or drums.
+- **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
+- **One engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines in one
+  slot overwrite each other. Don't reuse or move a released engine's slot.
+- **No version bump = no update:** the OP-Z only re-imports a plug whose version increased; replacing an engine
+  that is already loaded also needs an OP-Z restart.
+- The simulator's cycle counts are a floor and its fixed-point helpers match the device by design, not by proof:
+  leave headroom.

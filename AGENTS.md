@@ -12,7 +12,7 @@ op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated op-zoo engines (source + built artifacts) |
-| `.github/skills/` | Agent skills (engine building) |
+| `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |
 
 ## Commands
 
@@ -29,7 +29,7 @@ npm run opz -- --help  # dev CLI
 ## Conventions
 
 - **Conventional Commits** for every commit: `feat(app): …`, `fix(opz): …`, `docs(dev): …`, `chore: …`. Scopes:
-  `app`, `opz`, `cli`, `sim`, `sdk`, `engines`, `docs`, `ci`.
+  `app`, `opz`, `cli`, `sim`, `sdk`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
   components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/opz`, no device logic in components.
