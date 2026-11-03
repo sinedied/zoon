@@ -1,0 +1,245 @@
+/**
+ * opz firmware — a local backup of your own OP-Z firmware, in dev/firmware-dump/ (git-ignored): decrypt your own
+ * update package with your own key, or read the installed OS off the unit in update mode. Ports op-free's
+ * tools/opz_zfw.py and tools/opz_os_read.py and their safety model.
+ */
+
+import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import type { Command } from "../command.ts";
+import { defaultContext, type FirmwareContext } from "../firmware/context.ts";
+import { runDecrypt } from "../firmware/decrypt.ts";
+import { UsageError } from "../firmware/errors.ts";
+import { MAX_NAME, READ_NAMES, type ReadName } from "../firmware/protocol.ts";
+import { cmdFrames, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
+
+const SUMMARY =
+  "Back up your own OP-Z firmware (decrypt your .zfw, or read the OS off the unit) into dev/firmware-dump/";
+
+const DECRYPT_USAGE = `opz firmware decrypt <file.zfw> --key-file <file> [--check] [--allow-unknown] [--force] [--out DIR]
+opz firmware decrypt <file.zfw> --info
+
+  Decrypts your own copy of teenage engineering's update package (download it only from
+  https://teenage.engineering/downloads/op-z) on this computer, offline, with a key you supply. Stops at the first
+  failed check: package size and SHA-256 (known: 1.2.45), decryption, ZIP structure, every entry's CRC-32, and for
+  a known version the SHA-256 of firmware/blackfin/bin/opz.ldr.
+
+  --key-file <file>  the AES-256 key: 32 raw bytes, or 64 hex digits on the first line. Never printed or saved
+  --info             print the package header only; no key needed
+  --check            decrypt and run every check; write nothing
+  --allow-unknown    go on with a package that is not a known version (its OS image hash is then not checked)
+  --out DIR          output folder (default dev/firmware-dump/<version>/zfw/). Must be inside dev/firmware-dump/,
+                     outside any git checkout, or git-ignored
+  --force            overwrite existing files in the output folder
+
+  Writes <package-name>.zip (the decrypted ZIP), files/ (its entries) and dump.json (size, SHA-256, CRC-32 of each).`;
+
+const READ_USAGE = `opz firmware read [os.ldr|os.crc32|--experimental-all] [--port P] [--dry-run] [--out DIR]
+
+  Reads the installed OS off your OP-Z through the bootloader's update-mode console: switch the OP-Z on while
+  holding SCREEN, close TE's app and any other serial tool. No key is needed. That console is a root shell where one
+  wrong byte erases the unit, so this tool sends only the fixed frames \`opz firmware frames\` prints.
+
+  (no file)           read os.crc32, then os.ldr; check them against each other and the known versions
+  os.ldr | os.crc32   read only that file
+  --experimental-all  EXPERIMENTAL: list the device's files, then read every listed file whose name passes strict
+                      checks (in the device's own listing, at most ${MAX_NAME} bytes, plain ASCII, no '..', no leading
+                      '/'); skipped names are reported. Stops at the first error, keeping the listing
+  --port P            serial port (default: the only one with teenage engineering's USB vendor id 0x2367)
+  --dry-run           print the exact frames that would be sent; opens no port
+  --out DIR           output folder (default dev/firmware-dump/<version or unknown>/device/<UTC time>/)
+
+  A short or mismatched read saves nothing and exits with an error: read again. An unknown version is saved under
+  unknown/ with a warning.`;
+
+const CONSOLE_USAGE = `opz firmware list  [--port P] [--dry-run] [--out DIR]
+opz firmware stats [--port P] [--dry-run] [--out DIR]
+opz firmware ping  [--port P] [--dry-run]
+
+  list   the device's file listing with sizes (0x21, argument 0x02), saved as listing.txt
+  stats  the yaffs2 statistics and NAND geometry (0x27), saved as stats.txt; compare n_page_writes before and after
+  ping   check that the console answers (a warm-up ping, then a second one that must get a pong)
+  Saved under dev/firmware-dump/console/<UTC time>/ unless --out says otherwise. Options as for read.`;
+
+const FRAMES_USAGE = `opz firmware frames
+
+  Prints every frame opz firmware can send to the update-mode console; opens no port.`;
+
+const USAGE = `usage: opz firmware <subcommand> [options]
+
+Backs up your own OP-Z firmware into dev/firmware-dump/ (git-ignored): decrypt your .zfw update package, or read
+the installed OS off the unit. Everything written there is teenage engineering's code: keep it on this computer,
+never commit or share it. op-zoo ships no key, and nothing here writes to the OP-Z.
+
+subcommands:
+  decrypt   decrypt and check your own .zfw update package, offline, with your own key
+  read      read the installed OS (os.ldr, os.crc32) off the unit in update mode
+  list      the unit's file listing (update mode)
+  stats     the unit's yaffs2 statistics (update mode)
+  ping      check the update-mode console answers
+  frames    print every frame the console subcommands can send
+  help <subcommand>
+
+${DECRYPT_USAGE}
+
+${READ_USAGE}
+
+${CONSOLE_USAGE}
+
+${FRAMES_USAGE}`;
+
+interface Subcommand {
+  usage: string;
+  run(args: string[], ctx: FirmwareContext): Promise<number>;
+}
+
+function parse<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
+  return parseArgs({ args, options, allowPositionals: true, strict: true });
+}
+
+const consoleOptions = {
+  port: { type: "string" },
+  "dry-run": { type: "boolean", default: false },
+  out: { type: "string" },
+} as const;
+
+function consoleArgs(values: { port?: string | boolean; "dry-run"?: string | boolean; out?: string | boolean }) {
+  return {
+    port: typeof values.port === "string" ? values.port : undefined,
+    dryRun: values["dry-run"] === true,
+    out: typeof values.out === "string" ? values.out : undefined,
+  };
+}
+
+function noPositionals(positionals: string[], sub: string): void {
+  if (positionals.length > 0) throw new UsageError(`${sub} takes no file argument`);
+}
+
+const SUBCOMMANDS: Record<string, Subcommand> = {
+  decrypt: {
+    usage: DECRYPT_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, {
+        "key-file": { type: "string" },
+        check: { type: "boolean", default: false },
+        info: { type: "boolean", default: false },
+        "allow-unknown": { type: "boolean", default: false },
+        force: { type: "boolean", default: false },
+        out: { type: "string" },
+      });
+      // Never echo positionals: a key typed by mistake must not be printed.
+      if (positionals.length !== 1) {
+        throw new UsageError(`decrypt takes one package file (got ${positionals.length} arguments)`);
+      }
+      const check = values.check === true;
+      const info = values.info === true;
+      const force = values.force === true;
+      const out = typeof values.out === "string" ? values.out : undefined;
+      if (check && info) throw new UsageError("--check and --info cannot be combined");
+      if ((check || info) && (out !== undefined || force)) {
+        throw new UsageError("--out and --force write files: they cannot be combined with --check or --info");
+      }
+      return runDecrypt(
+        {
+          file: positionals[0],
+          keyFile: typeof values["key-file"] === "string" ? values["key-file"] : undefined,
+          check,
+          info,
+          allowUnknown: values["allow-unknown"] === true,
+          force,
+          out,
+        },
+        ctx,
+      );
+    },
+  },
+  read: {
+    usage: READ_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, {
+        ...consoleOptions,
+        "experimental-all": { type: "boolean", default: false },
+      });
+      const all = values["experimental-all"] === true;
+      if (positionals.length > 1) throw new UsageError("read takes at most one file name");
+      const name = positionals[0];
+      if (name !== undefined && !(READ_NAMES as readonly string[]).includes(name)) {
+        throw new UsageError(`read takes ${READ_NAMES.join(" or ")} (or no file name)`);
+      }
+      if (name !== undefined && all) throw new UsageError("a file name and --experimental-all cannot be combined");
+      return cmdRead({ ...consoleArgs(values), name: name as ReadName | undefined, all }, ctx);
+    },
+  },
+  list: {
+    usage: CONSOLE_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, consoleOptions);
+      noPositionals(positionals, "list");
+      return cmdList(consoleArgs(values), ctx);
+    },
+  },
+  stats: {
+    usage: CONSOLE_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, consoleOptions);
+      noPositionals(positionals, "stats");
+      return cmdStats(consoleArgs(values), ctx);
+    },
+  },
+  ping: {
+    usage: CONSOLE_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, { port: consoleOptions.port, "dry-run": consoleOptions["dry-run"] });
+      noPositionals(positionals, "ping");
+      return cmdPing(consoleArgs(values), ctx);
+    },
+  },
+  frames: {
+    usage: FRAMES_USAGE,
+    run: async (args, ctx) => {
+      const { positionals } = parse(args, {});
+      noPositionals(positionals, "frames");
+      return cmdFrames(ctx);
+    },
+  },
+};
+
+/** Runs `opz firmware <args>` with `ctx`; the exit code. */
+export async function runFirmware(args: string[], ctx: FirmwareContext): Promise<number> {
+  const [name, ...rest] = args;
+  if (name === undefined) {
+    ctx.io.err(USAGE);
+    return 2;
+  }
+  if (name === "help" || name === "--help" || name === "-h") {
+    const topic = rest[0];
+    const sub = topic === undefined ? undefined : SUBCOMMANDS[topic];
+    ctx.io.out(sub ? sub.usage : USAGE);
+    return topic === undefined || sub ? 0 : 2;
+  }
+  const sub = Object.hasOwn(SUBCOMMANDS, name) ? SUBCOMMANDS[name] : undefined;
+  if (!sub) {
+    ctx.io.err("opz firmware: unknown subcommand");
+    ctx.io.err(USAGE);
+    return 2;
+  }
+  try {
+    return await sub.run(rest, ctx);
+  } catch (e) {
+    const parseError = e instanceof Error && String((e as NodeJS.ErrnoException).code).startsWith("ERR_PARSE_ARGS");
+    if (e instanceof UsageError || parseError) {
+      ctx.io.err(`opz firmware ${name}: ${e.message}`);
+      ctx.io.err("");
+      ctx.io.err(sub.usage);
+      return 2;
+    }
+    ctx.io.endProgress();
+    ctx.io.err(`opz firmware ${name}: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+}
+
+export default {
+  summary: SUMMARY,
+  usage: USAGE,
+  run: (args: string[]) => runFirmware(args, defaultContext()),
+} satisfies Command;

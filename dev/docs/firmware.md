@@ -91,12 +91,15 @@ command reads raw NAND pages.
 
 ## Dumping your firmware (`opz firmware`)
 
-op-zoo's dev CLI (`dev/cli`, being written; this is its spec). Output goes only to the git-ignored
-`dev/firmware-dump/<version>/`. **Never commit or share anything it writes, nor your key.**
+op-zoo's dev CLI (`dev/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
+`dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share
+anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
 
 ```bash
-npm run opz -- firmware decrypt <file.zfw> --key-file <file> [--check] [--info] [--allow-unknown] [--force]
-npm run opz -- firmware read [--port P] [--dry-run] [--experimental-all]
+npm run opz -- firmware decrypt <file.zfw> --key-file <file> [--check] [--allow-unknown] [--force] [--out DIR]
+npm run opz -- firmware decrypt <file.zfw> --info
+npm run opz -- firmware read [os.ldr|os.crc32|--experimental-all] [--port P] [--dry-run] [--out DIR]
+npm run opz -- firmware list|stats|ping [--port P] [--dry-run]
 npm run opz -- firmware frames
 ```
 
@@ -111,7 +114,8 @@ npm run opz -- firmware frames
 
 **`read`** (update mode, no key):
 
-- Talks to the bootloader's serial console (`--port`, else the "OP-Z Boot" CDC port). Sends **only a fixed
+- Talks to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB
+  vendor id `0x2367`; `--port` is required when none or several match). Sends **only a fixed
   whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and
   refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run`
   prints them and opens no port.
@@ -123,8 +127,9 @@ npm run opz -- firmware frames
 - `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`;
   refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the
   listing. **Untested beyond `os.ldr`.**
-- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` with `dump.json` (listing, stats, size and SHA-256 per
-  file).
+- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json`
+  (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`.
+  An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
 
 ## Firmware map (OS 1.2.45, for CFW work)
 
