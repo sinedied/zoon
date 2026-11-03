@@ -88,7 +88,6 @@ export class OzSlotKeys extends LitElement {
         font-size: 10px;
         font-stretch: 75%;
         text-decoration: line-through;
-        opacity: 0.75;
       }
       .key.empty {
         background: transparent;

@@ -511,7 +511,7 @@ export class OzDeviceView extends LitElement {
         <h2 id="lg">activity</h2>
         ${
           s.log.length
-            ? html`<pre>${s.log
+            ? html`<pre tabindex="0" aria-label="activity log">${s.log
                 .slice(-120)
                 .map((l) => `${new Date(l.at).toLocaleTimeString()}  ${l.text}`)
                 .join("\n")}</pre>`

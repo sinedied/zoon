@@ -41,14 +41,14 @@ export class OzSheet extends LitElement {
         background: var(--scrim);
         animation: fade var(--t-med) var(--ease-out);
       }
-      header {
+      .head {
         display: flex;
         align-items: center;
         gap: var(--s3);
         padding: var(--s4) var(--s4) var(--s3) var(--s5);
         border-bottom: 1px solid var(--rule);
       }
-      header h2 {
+      .head h2 {
         flex: 1;
         font-size: var(--text-lg);
       }
@@ -64,7 +64,7 @@ export class OzSheet extends LitElement {
         overscroll-behavior: contain;
         flex: 1;
       }
-      footer {
+      .foot {
         display: flex;
         flex-wrap: wrap;
         gap: var(--s2);
@@ -72,7 +72,7 @@ export class OzSheet extends LitElement {
         padding: var(--s3) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
         border-top: 1px solid var(--rule);
       }
-      footer:not(:has(::slotted(*))) {
+      .foot:not(:has(::slotted(*))) {
         display: none;
       }
       @media (min-width: 720px) {
@@ -81,7 +81,7 @@ export class OzSheet extends LitElement {
           border-radius: 14px;
           box-shadow: 0 24px 64px -24px rgb(0 0 0 / 0.45);
         }
-        footer {
+        .foot {
           padding-bottom: var(--s3);
         }
       }
@@ -134,7 +134,7 @@ export class OzSheet extends LitElement {
 
   render() {
     return html`<dialog aria-labelledby="t" @cancel=${this.#onCancel} @click=${this.#onClick}>
-      <header>
+      <div class="head">
         <h2 id="t">${this.heading}</h2>
         ${
           this.dismissible
@@ -145,9 +145,9 @@ export class OzSheet extends LitElement {
             </button>`
             : null
         }
-      </header>
+      </div>
       <div class="body"><slot></slot></div>
-      <footer><slot name="actions"></slot></footer>
+      <div class="foot"><slot name="actions"></slot></div>
     </dialog>`;
   }
 }

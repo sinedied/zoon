@@ -102,7 +102,7 @@ export class OzAboutView extends LitElement {
         <table>
           <thead>
             <tr>
-              <th></th>
+              <th><span class="visually-hidden">what</span></th>
               <th>quick</th>
               <th>full</th>
             </tr>
