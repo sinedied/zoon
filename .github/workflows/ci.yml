@@ -24,4 +24,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Engine simulator self-tests
+        run: make -C dev/sim test
+      - name: Engines (simulator and goldens; device steps need the Blackfin toolchain)
+        run: npm run opz -- check --no-device
       - run: npm run build

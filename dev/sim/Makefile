@@ -20,7 +20,15 @@ CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -ffp-contract=off -I$(SD
 # fail the link, as it does on the device; -ffp-contract=off keeps any stray float maths the same on every machine.
 ENGINE_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-common -ffp-contract=off \
                  -fno-stack-protector -I$(SDK)
+# Engines are loaded with dlopen: a Mach-O bundle on macOS, a shared object elsewhere (the .dylib name is kept).
+ifeq ($(shell uname -s),Darwin)
 ENGINE_LDFLAGS := -dynamiclib -nostdlib
+SIM_LIBS :=
+else
+ENGINE_CFLAGS += -fPIC
+ENGINE_LDFLAGS := -shared -nostdlib
+SIM_LIBS := -ldl
+endif
 
 SIM_SRC   := $(wildcard src/*.c)
 SIM_DEPS  := $(SIM_SRC) src/host.h $(wildcard $(SDK)/*.h)
@@ -33,7 +41,7 @@ all: $(BUILD)/opzsim
 
 $(BUILD)/opzsim: $(SIM_DEPS)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $(SIM_SRC) -lm
+	$(CC) $(CFLAGS) -o $@ $(SIM_SRC) -lm $(SIM_LIBS)
 
 engine:
 	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make engine ENGINE_DIR=DIR OUT=FILE.dylib"; exit 2; }
