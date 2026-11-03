@@ -1,0 +1,155 @@
+import { css, html, LitElement } from "lit";
+import { base } from "../styles/shared.ts";
+
+/**
+ * A sheet on <dialog>: slides up from the bottom on phones, centred panel on wider screens. Used only where focus
+ * must be held — confirming a write to the device, connecting, picking a sound.
+ */
+export class OzSheet extends LitElement {
+  static properties = {
+    open: { type: Boolean, reflect: true },
+    heading: { type: String },
+    dismissible: { type: Boolean },
+  };
+  declare open: boolean;
+  declare heading: string;
+  declare dismissible: boolean;
+
+  static styles = [
+    base,
+    css`
+      dialog {
+        border: 0;
+        padding: 0;
+        margin: auto auto 0;
+        width: 100%;
+        max-width: 640px;
+        max-height: min(88dvh, 820px);
+        background: var(--surface);
+        color: var(--ink);
+        border-radius: 14px 14px 0 0;
+        box-shadow: var(--shadow-sheet);
+        overflow: hidden;
+        display: none;
+        flex-direction: column;
+      }
+      dialog[open] {
+        display: flex;
+        animation: rise var(--t-med) var(--ease-out);
+      }
+      dialog::backdrop {
+        background: var(--scrim);
+        animation: fade var(--t-med) var(--ease-out);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        padding: var(--s4) var(--s4) var(--s3) var(--s5);
+        border-bottom: 1px solid var(--rule);
+      }
+      header h2 {
+        flex: 1;
+        font-size: var(--text-lg);
+      }
+      .close {
+        width: var(--tap);
+        height: var(--tap);
+        padding: 0;
+        border-radius: 50%;
+      }
+      .body {
+        padding: var(--s5);
+        overflow: auto;
+        overscroll-behavior: contain;
+        flex: 1;
+      }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s2);
+        justify-content: flex-end;
+        padding: var(--s3) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--rule);
+      }
+      footer:not(:has(::slotted(*))) {
+        display: none;
+      }
+      @media (min-width: 720px) {
+        dialog {
+          margin: auto;
+          border-radius: 14px;
+          box-shadow: 0 24px 64px -24px rgb(0 0 0 / 0.45);
+        }
+        footer {
+          padding-bottom: var(--s3);
+        }
+      }
+      @keyframes rise {
+        from {
+          transform: translateY(24px);
+          opacity: 0;
+        }
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+    `,
+  ];
+
+  constructor() {
+    super();
+    this.open = false;
+    this.heading = "";
+    this.dismissible = true;
+  }
+
+  get #dialog(): HTMLDialogElement | null {
+    return this.renderRoot.querySelector("dialog");
+  }
+
+  updated(changed: Map<string, unknown>): void {
+    const dialog = this.#dialog;
+    if (!dialog || !changed.has("open")) return;
+    if (this.open && !dialog.open) dialog.showModal();
+    if (!this.open && dialog.open) dialog.close();
+  }
+
+  #close = () => {
+    if (!this.dismissible) return;
+    this.open = false;
+    this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true }));
+  };
+
+  #onCancel = (e: Event) => {
+    e.preventDefault();
+    this.#close();
+  };
+
+  #onClick = (e: MouseEvent) => {
+    if (e.target === this.#dialog) this.#close();
+  };
+
+  render() {
+    return html`<dialog aria-labelledby="t" @cancel=${this.#onCancel} @click=${this.#onClick}>
+      <header>
+        <h2 id="t">${this.heading}</h2>
+        ${
+          this.dismissible
+            ? html`<button class="btn quiet close" @click=${this.#close} aria-label="close">
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+            </button>`
+            : null
+        }
+      </header>
+      <div class="body"><slot></slot></div>
+      <footer><slot name="actions"></slot></footer>
+    </dialog>`;
+  }
+}
+
+customElements.define("oz-sheet", OzSheet);

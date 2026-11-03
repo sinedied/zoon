@@ -1,0 +1,147 @@
+import type { CatalogEntry } from "@op-zoo/opz";
+import { css, html, LitElement } from "lit";
+import type { SlotTarget } from "../flows/sounds.ts";
+import { base } from "../styles/shared.ts";
+import { ORIGIN_LABEL } from "./oz-slot-grid.ts";
+import type { KeyCell } from "./oz-slot-keys.ts";
+import "./oz-sheet.ts";
+
+/** Choose what goes in one slot: as it is now, or a curated engine that fits the track. Emits `choose`. */
+export class OzSlotPicker extends LitElement {
+  static properties = {
+    open: { type: Boolean },
+    heading: { type: String },
+    tape: { type: Boolean },
+    cell: { attribute: false },
+    edit: { attribute: false },
+    options: { attribute: false },
+  };
+  declare open: boolean;
+  declare heading: string;
+  /** The tape track (experimental; slot 1 stays TE's tape). */
+  declare tape: boolean;
+  declare cell: KeyCell | null;
+  declare edit: SlotTarget | undefined;
+  declare options: CatalogEntry[];
+
+  static styles = [
+    base,
+    css`
+      .stack {
+        display: grid;
+        gap: var(--s4);
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: var(--s2);
+      }
+      .option {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px var(--s3);
+        width: 100%;
+        min-height: 56px;
+        padding: var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-key);
+        background: var(--bg);
+        text-align: left;
+        cursor: pointer;
+      }
+      .option:hover {
+        border-color: var(--ink-3);
+      }
+      .option[aria-pressed="true"] {
+        border-color: var(--ink);
+        box-shadow: inset 0 0 0 1px var(--ink);
+      }
+      .option b {
+        font-stretch: 87.5%;
+      }
+      .sub {
+        grid-column: 1;
+        font-size: var(--text-sm);
+        color: var(--ink-2);
+      }
+      .tag {
+        grid-row: 1 / span 2;
+        grid-column: 2;
+        align-self: center;
+      }
+      .xp {
+        display: inline-flex;
+        padding: 2px var(--s2);
+        margin-right: var(--s2);
+        border: 1px solid var(--yellow);
+        border-radius: var(--radius-round);
+        color: var(--yellow);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-xs);
+      }
+    `,
+  ];
+
+  constructor() {
+    super();
+    this.open = false;
+    this.heading = "";
+    this.tape = false;
+    this.cell = null;
+    this.edit = undefined;
+    this.options = [];
+  }
+
+  #choose(target: SlotTarget | null) {
+    this.dispatchEvent(new CustomEvent("choose", { detail: { target } }));
+  }
+
+  render() {
+    const cell = this.cell;
+    const keepsTape = this.tape && cell?.slot === 1;
+    return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
+      <div class="stack">
+        ${
+          this.tape
+            ? html`<p class="note">
+              <span class="xp">experimental</span>An effect on the tape track replaces TE's tape in the projects that
+              select it (tape + this key).
+            </p>`
+            : null
+        }
+        ${keepsTape ? html`<p class="note">Slot 1 keeps teenage engineering's tape so every project can go back to it.</p>` : null}
+        <ul>
+          <li>
+            <button class="option" aria-pressed=${!this.edit} @click=${() => this.#choose(null)}>
+              <b>${cell && cell.origin !== "empty" ? cell.name : "empty"}</b>
+              <span class="sub">as it is now · ${cell ? ORIGIN_LABEL[cell.origin] : "empty"}</span>
+            </button>
+          </li>
+          ${
+            keepsTape
+              ? null
+              : this.options.map(
+                  (e) => html`<li>
+                    <button
+                      class="option"
+                      aria-pressed=${this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name}
+                      @click=${() => this.#choose({ kind: "engine", entry: e })}
+                    >
+                      <b>${e.manifest.plug.name}</b>
+                      <span class="sub">${e.manifest.summary}</span>
+                      <span class="tag label">${e.manifest.kind}${e.sha256 === "demo" ? " · demo" : ""}</span>
+                    </button>
+                  </li>`,
+                )
+          }
+        </ul>
+        ${!keepsTape && this.options.length === 0 ? html`<p class="note">No curated engine for this track yet.</p>` : null}
+      </div>
+    </oz-sheet>`;
+  }
+}
+
+customElements.define("oz-slot-picker", OzSlotPicker);

@@ -1,0 +1,127 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/** The chip is in the top bar on phones and in the rail on wide screens: use whichever is visible. */
+function chip(page: Page) {
+  return page.getByRole("button", { name: /^connection:/ }).filter({ visible: true });
+}
+
+async function connectDemo(page: Page) {
+  await chip(page).click();
+  await page.getByRole("button", { name: "try the demo op-z" }).click();
+  await expect(chip(page)).toHaveAccessibleName("connection: demo op-z");
+}
+
+async function backUp(page: Page) {
+  await page.getByRole("button", { name: "back up", exact: true }).click();
+  await expect(page.getByText("Backup saved.")).toBeVisible({ timeout: 45_000 });
+}
+
+test("first visit: empty library and a way to connect", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "backups" })).toBeVisible();
+  await expect(page.getByText("Nothing kept yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "connect", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "about" }).filter({ visible: true }).click();
+  await expect(page.getByRole("heading", { name: "what a backup holds" })).toBeVisible();
+});
+
+test("demo: back up, inspect, restore finds nothing to change", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await backUp(page);
+  await page.getByRole("link", { name: "open it" }).click();
+  await expect(page.getByRole("heading", { name: "sound slots" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "projects" })).toBeVisible();
+  await page.getByRole("button", { name: "restore…" }).click();
+  await page.getByRole("button", { name: "check what changes" }).click();
+  await expect(page.getByText("already matches this backup")).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "cancel" }).click();
+});
+
+test("demo: change a sound, then restore the backup to undo it", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await backUp(page);
+
+  await page.getByRole("link", { name: "sounds" }).filter({ visible: true }).click();
+  await page.getByRole("tab", { name: "bass" }).click();
+  await page.getByRole("button", { name: /^slot 3:/ }).click();
+  await page.getByRole("button", { name: /drift/ }).click();
+  await expect(page.getByText("1 slot will change")).toBeVisible();
+  await page.getByRole("button", { name: "reset to current" }).click();
+  await expect(page.getByText("1 slot will change")).toBeHidden();
+
+  await page.getByRole("button", { name: /^slot 3:/ }).click();
+  await page.getByRole("button", { name: /drift/ }).click();
+  await page.getByRole("button", { name: "review & apply" }).click();
+  await expect(page.getByRole("heading", { name: "review the changes" })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  await expect(page.getByText("Installed and read back.")).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "done", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^slot 3: drift/ })).toBeVisible();
+
+  await page.getByRole("link", { name: "backups" }).filter({ visible: true }).click();
+  await page.getByRole("link").filter({ hasNotText: "auto" }).filter({ hasText: "quick" }).last().click();
+  await page.getByRole("button", { name: "restore…" }).click();
+  await page.getByRole("button", { name: "check what changes" }).click();
+  await expect(page.getByRole("heading", { name: "review the changes" })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "restore", exact: true }).click();
+  await expect(page.getByText("Restored and read back")).toBeVisible({ timeout: 45_000 });
+});
+
+test("demo: an effect on the tape track of one project", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await backUp(page);
+  await page.getByRole("link", { name: "sounds" }).filter({ visible: true }).click();
+  await page.getByRole("tab", { name: "tape" }).click();
+  await expect(page.getByRole("heading", { name: /tape → fx, per project/ })).toBeVisible();
+  await page.getByRole("button", { name: "use an fx…" }).nth(1).click();
+  await page.getByRole("button", { name: /smear/ }).click();
+  await expect(page.getByRole("button", { name: "apply", exact: true })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  await expect(page.getByText("Written and read back.")).toBeVisible({ timeout: 60_000 });
+});
+
+test("demo: a downloaded backup comes back in as the same backup", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await backUp(page);
+  await page.getByRole("link", { name: "open it" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "download .zip" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^op-zoo-.*\.zip$/);
+  const file = await download.path();
+  await page.getByRole("link", { name: "← backups" }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "add a .zip" }).click(),
+  ]);
+  await chooser.setFiles(file);
+  await expect(page.getByText("That backup is already here")).toBeVisible();
+});
+
+test("demo: full backup through disk mode, then the disk restore plan", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await page.getByRole("link", { name: "device" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "start", exact: true }).click();
+  await expect(page.locator("li[data-state=now]").getByText("switch the OP-Z to disk mode").first()).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByRole("button", { name: "the disk is there" }).click();
+  await page.getByRole("link", { name: "open the full backup" }).click({ timeout: 45_000 });
+  await expect(page.getByText("full backup", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "your samples" })).toBeVisible();
+
+  await page.getByRole("link", { name: "device" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "back up first" }).click();
+  await expect(page.getByRole("button", { name: "pick the OP-Z disk…" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator("li[data-state=now]").getByText("switch the OP-Z to disk mode")).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByRole("button", { name: "pick the OP-Z disk…" }).click();
+  await expect(page.getByText(/already match|Nothing to write/).first()).toBeVisible({ timeout: 45_000 });
+});

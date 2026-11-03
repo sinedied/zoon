@@ -1,0 +1,139 @@
+/*
+ * op-z∞ design tokens. World: teenage engineering print + OP-Z hardware.
+ * Light = aluminium and black ink (TE manuals); dark = black panel (OP-Z app, stage). Follows the system.
+ * Colour is the OP-Z's four dials only, one meaning each:
+ *   green = safe / kept / op-zoo engine, blue = selected / info / your samples,
+ *   yellow = will change, red = destructive / error.
+ */
+
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2-variations");
+}
+
+:root {
+  color-scheme: light dark;
+
+  --font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-data: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.4375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.125rem;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  --radius-key: 6px;
+  --radius-round: 999px;
+  --tap: 44px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-fast: 140ms;
+  --t-med: 220ms;
+
+  /* light: aluminium */
+  --bg: #e6e7e8;
+  --surface: #f4f4f3;
+  --surface-2: #dcdddf;
+  --ink: #111214;
+  --ink-2: #44474c;
+  --ink-3: #5f6268;
+  --rule: #c3c5c8;
+  --rule-strong: #111214;
+  --key: #16171a;
+  --key-ink: #f4f4f3;
+  --key-off: #cfd1d3;
+
+  --green: #0f8a4f;
+  --green-fill: #19b06a;
+  --blue: #1d5fd6;
+  --blue-fill: #3b7cf0;
+  --yellow: #8a6a00;
+  --yellow-fill: #f6c700;
+  --red: #c4271d;
+  --red-fill: #e8392c;
+
+  --focus: #1d5fd6;
+  --shadow-sheet: 0 -12px 40px -12px rgb(17 18 20 / 0.28);
+  --scrim: rgb(17 18 20 / 0.42);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0c0d;
+    --surface: #151618;
+    --surface-2: #1f2023;
+    --ink: #f1f1ef;
+    --ink-2: #b4b6ba;
+    --ink-3: #93969b;
+    --rule: #2b2d31;
+    --rule-strong: #f1f1ef;
+    --key: #f1f1ef;
+    --key-ink: #0b0c0d;
+    --key-off: #2b2d31;
+
+    --green: #35d48a;
+    --green-fill: #1fbf74;
+    --blue: #74a6ff;
+    --blue-fill: #3b7cf0;
+    --yellow: #ffd84a;
+    --yellow-fill: #f6c700;
+    --red: #ff7066;
+    --red-fill: #e8392c;
+
+    --focus: #74a6ff;
+    --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 0.7);
+    --scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+  }
+}
