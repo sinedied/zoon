@@ -1,0 +1,44 @@
+# AGENTS.md
+
+op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage engineering OP-Z.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
+| `packages/opz/` | `@op-zoo/opz`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
+| `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
+| `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
+| `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
+| `engines/` | Curated op-zoo engines (source + built artifacts) |
+| `.github/skills/` | Agent skills (engine building) |
+
+## Commands
+
+```bash
+npm install
+npm run dev            # app dev server
+npm test               # all unit tests (vitest)
+npm run lint           # biome
+npm run typecheck
+npm run build          # app → app/dist/index.html
+npm run opz -- --help  # dev CLI
+```
+
+## Conventions
+
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(opz): …`, `docs(dev): …`, `chore: …`. Scopes:
+  `app`, `opz`, `cli`, `sim`, `sdk`, `engines`, `docs`, `ci`.
+- TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
+  components use `static properties` with `declare` fields (no decorators).
+- Keep code split by responsibility: no DOM in `packages/opz`, no device logic in components.
+
+## Hard rules
+
+- Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
+  `dev/firmware-dump/` is git-ignored and `npm run guard` enforces it.
+- Every write to an OP-Z is backed up first, shown as a diff, confirmed, verified by reading back, and rolled back
+  on failure. Never orphan user samples (flag 2 plugs): content mode deletes samples that sit in no slot.
+- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/opz` and
+  `dev/cli` may reach a device.

@@ -1,0 +1,20 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.vite/
+test-results/
+playwright-report/
+
+# Build outputs of the dev kit
+dev/sim/build/
+build/
+
+# Never commit teenage engineering firmware, OS images, keys or dumps
+dev/firmware-dump/*
+!dev/firmware-dump/README.md
+*.zfw
+*.ldr
+*.key
+keys/

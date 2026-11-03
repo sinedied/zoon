@@ -1,0 +1,26 @@
+{
+  "name": "@op-zoo/app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "op-zoo web app: OP-Z backup, restore and sounds, built as one offline HTML file",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p .",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@op-zoo/opz": "*",
+    "fflate": "0.8.3",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "happy-dom": "21.0.4",
+    "vite": "8.3.5",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

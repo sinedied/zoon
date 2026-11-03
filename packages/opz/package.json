@@ -1,0 +1,17 @@
+{
+  "name": "@op-zoo/opz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OP-Z device protocol, file formats, plans and a fake OP-Z, shared by the op-zoo app and dev CLI",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  }
+}

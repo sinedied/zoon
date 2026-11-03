@@ -1,0 +1,19 @@
+{
+  "name": "@op-zoo/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "op-zoo dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog) and firmware dumps",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "opz": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@op-zoo/opz": "*",
+    "fflate": "0.8.3",
+    "serialport": "13.0.0"
+  }
+}

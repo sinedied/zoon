@@ -1,0 +1,34 @@
+{
+  "name": "op-zoo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Backup, restore and curated sounds for the teenage engineering OP-Z",
+  "type": "module",
+  "license": "MIT",
+  "author": "sinedied",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/opz",
+    "dev/cli",
+    "app"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w app",
+    "build": "npm run build -w app",
+    "test": "vitest run",
+    "test:e2e": "npm run test:e2e -w app",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "guard": "node scripts/guard-forbidden.ts",
+    "opz": "node dev/cli/src/cli.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@types/node": "^24.10.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}
