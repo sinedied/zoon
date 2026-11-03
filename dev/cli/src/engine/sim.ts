@@ -1,0 +1,136 @@
+/** The host simulator (dev/sim): build opzsim and an engine, render scenarios, golden hashes. */
+
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { defaultTrack, type EngineDir } from "./engine-dir.ts";
+import { exists, paths, run, runOrThrow } from "./util.ts";
+
+export interface ScenarioReport {
+  engine: string;
+  kind: "instrument" | "effect";
+  scenario: string;
+  exit: number;
+  frames: number;
+  peak_dbfs: number;
+  rms_dbfs: number;
+  voice_peak_dbfs?: number;
+  voices_active_at_end: number;
+  expectations: Array<{ ok: boolean; what: string }>;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface ScenarioRun {
+  scenario: string;
+  name: string;
+  /** opzsim's exit code: 0 ok, 1 usage/IO, 2 engine refused, 3 expectation failed, 4 ABI rule broken or crash. */
+  exit: number;
+  wav: string;
+  log: string;
+  report: ScenarioReport | null;
+  /** SHA-256 of the WAV (when it was written). */
+  sha256: string | null;
+}
+
+export const SIM_EXIT_MEANING: Record<number, string> = {
+  1: "scenario or I/O error",
+  2: "engine refused",
+  3: "an expectation failed",
+  4: "an ABI rule was broken or the engine crashed",
+  124: "timed out",
+};
+
+let simBuilt = false;
+
+/** make -C dev/sim (once per process). */
+export function buildSim(): string {
+  if (!simBuilt) {
+    runOrThrow("make", ["-s", "-C", paths().sim], "building opzsim (make -C dev/sim)");
+    simBuilt = true;
+  }
+  return join(paths().simBuild, "opzsim");
+}
+
+/** The engine built for the host: <engine>/build/sim/<name>.dylib. */
+export function buildEngineForSim(e: EngineDir): string {
+  const out = join(e.build, "sim", `${e.name}.dylib`);
+  runOrThrow(
+    "make",
+    ["-s", "-C", paths().sim, "engine", `ENGINE_DIR=${e.dir}`, `OUT=${out}`],
+    `building ${e.name} for the host`,
+  );
+  return out;
+}
+
+export function sha256(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+export interface SimOptions {
+  out?: string;
+  verbose?: boolean;
+  werror?: boolean;
+  timeoutMs?: number;
+}
+
+/** Render one scenario with the ABI checks on. */
+export function runScenario(e: EngineDir, dylib: string, scenario: string, opts: SimOptions = {}): ScenarioRun {
+  const sim = buildSim();
+  const name = basename(scenario, ".scn");
+  const dir = join(e.build, "sim");
+  mkdirSync(join(dir, "renders"), { recursive: true });
+  const wav = opts.out ?? join(dir, "renders", `${name}.wav`);
+  const json = join(dir, `${name}.json`);
+  const args = ["-e", dylib, "-o", wav, "-j", json, "--track", defaultTrack(e)];
+  if (Number.isInteger(e.manifest.plug?.trackmask)) args.push("--trackmask", String(e.manifest.plug.trackmask));
+  if (opts.werror !== false) args.push("--werror");
+  if (opts.verbose) args.push("-v");
+  args.push(scenario);
+  if (exists(json)) writeFileSync(json, "");
+  const r = run(sim, args, { timeout: opts.timeoutMs ?? 120_000 });
+  let report: ScenarioReport | null = null;
+  try {
+    const text = exists(json) ? readFileSync(json, "utf8") : "";
+    report = text ? (JSON.parse(text) as ScenarioReport) : null;
+  } catch {
+    report = null;
+  }
+  const exit = r.timedOut ? 124 : r.code;
+  return { scenario, name, exit, wav, log: r.stderr, report, sha256: exit === 0 && exists(wav) ? sha256(wav) : null };
+}
+
+/** tests/golden/<scenario>.sha256 next to the scenarios. */
+export function goldenPath(e: EngineDir, scenarioName: string): string {
+  return join(e.dir, "tests", "golden", `${scenarioName}.sha256`);
+}
+
+export function readGolden(e: EngineDir, scenarioName: string): string | null {
+  const path = goldenPath(e, scenarioName);
+  return exists(path) ? (readFileSync(path, "utf8").trim().split(/\s+/)[0] ?? null) : null;
+}
+
+export function writeGolden(e: EngineDir, scenarioName: string, hash: string): void {
+  const path = goldenPath(e, scenarioName);
+  mkdirSync(join(e.dir, "tests", "golden"), { recursive: true });
+  writeFileSync(path, `${hash}  ${scenarioName}.wav\n`);
+}
+
+/** One line about a run: what failed and the first messages. */
+export function describeRun(r: ScenarioRun): string {
+  const lines: string[] = [];
+  const rep = r.report;
+  if (rep) {
+    for (const x of rep.expectations.filter((x) => !x.ok)) lines.push(`expectation failed: ${x.what}`);
+    for (const m of rep.errors) lines.push(`error: ${m}`);
+    for (const m of rep.warnings) lines.push(`warning: ${m}`);
+  }
+  if (!lines.length) {
+    const tail = r.log
+      .split("\n")
+      .filter((l) => /^(error|warning)/.test(l))
+      .slice(0, 6);
+    lines.push(...(tail.length ? tail : [SIM_EXIT_MEANING[r.exit] ?? `opzsim exit ${r.exit}`]));
+  }
+  return lines.join("\n");
+}

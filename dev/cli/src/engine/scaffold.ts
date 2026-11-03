@@ -1,0 +1,129 @@
+/** `opz new`: start an engine from an SDK template with a free test plug id and memory slot. */
+
+import { cpSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/opz";
+import {
+  pickSlot,
+  pickTestPlugId,
+  plugIdRefusal,
+  recordAllocation,
+  slotRefusal,
+  usedResources,
+} from "./allocations.ts";
+import { exists, paths, ROOT } from "./util.ts";
+
+export const TEMPLATE_NAME = "my_engine";
+const KINDS: readonly EngineKind[] = ["synth", "drum", "fx"];
+
+export interface ScaffoldRequest {
+  name: string;
+  kind: string;
+  /** Slot class in KB; undefined: 5 KB, then 10 KB when 5 KB is full. */
+  size?: number;
+  slot?: number;
+  plugId?: number;
+  /** Folder that receives `<name>/` (default: engines/). */
+  into?: string;
+}
+
+export interface ScaffoldPlan {
+  name: string;
+  kind: EngineKind;
+  slot: number;
+  classKb: SlotClassKb;
+  plugId: number;
+  template: string;
+  dest: string;
+}
+
+/** Check everything and choose the slot and plug id. Writes nothing; throws an Error with the reason. */
+export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
+  const p = paths(root);
+  const nameProblem = engineNameProblem(req.name);
+  if (nameProblem) throw new Error(nameProblem);
+  if (!KINDS.includes(req.kind as EngineKind)) throw new Error(`--kind must be one of ${KINDS.join(", ")}`);
+  const kind = req.kind as EngineKind;
+  const dest = join(resolve(req.into ?? p.engines), req.name);
+  if (exists(dest)) throw new Error(`${dest} already exists`);
+  const used = usedResources(root);
+  if ([...used.slots.values(), ...used.ids.values()].includes(req.name)) {
+    throw new Error(`an engine named ${req.name} is already allocated in dev/sdk/memory-slots.md`);
+  }
+
+  let slot = req.slot;
+  if (slot !== undefined) {
+    const refusal = slotRefusal(slot, used.slots);
+    if (refusal) throw new Error(refusal);
+    if (req.size !== undefined && slotClassOf(slot) !== req.size) {
+      throw new Error(`memory slot ${slot} is in the ${slotClassOf(slot)} KB class, not ${req.size} KB`);
+    }
+  } else {
+    if (req.size !== undefined && ![5, 10, 50].includes(req.size)) throw new Error("--size is 5, 10 or 50 (KB)");
+    const classes: SlotClassKb[] = req.size === undefined ? [5, 10] : [req.size as SlotClassKb];
+    for (const c of classes) {
+      slot = pickSlot(used.slots, c) ?? undefined;
+      if (slot !== undefined) break;
+    }
+    if (slot === undefined) {
+      throw new Error(
+        `no free slot left in op-zoo's ${classes.join(" and ")} KB range (dev/sdk/memory-slots.md); try --size 10 or --size 50`,
+      );
+    }
+  }
+
+  let plugId = req.plugId;
+  if (plugId !== undefined) {
+    const refusal = plugIdRefusal(plugId, used.ids);
+    if (refusal) throw new Error(refusal);
+  } else {
+    plugId = pickTestPlugId(used.ids) ?? undefined;
+    if (plugId === undefined) throw new Error("every test plug id 62900–62999 is taken; pass --plug-id");
+  }
+  return { name: req.name, kind, slot, classKb: slotClassOf(slot), plugId, template: join(p.templates, kind), dest };
+}
+
+function fill(text: string, plan: ScaffoldPlan): string {
+  return text
+    .replaceAll(TEMPLATE_NAME, plan.name)
+    .replaceAll("@SLOT@", String(plan.slot))
+    .replaceAll("@SLOT_CLASS@", `${plan.classKb} KB`)
+    .replaceAll("@PLUG_ID@", String(plan.plugId));
+}
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const path = join(dir, f);
+    return statSync(path).isDirectory() ? walk(path) : [path];
+  });
+}
+
+/** Copy the template, fill in name, slot and id, record the slot. Returns the files written. */
+export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
+  if (exists(plan.dest)) throw new Error(`${plan.dest} already exists`);
+  cpSync(plan.template, plan.dest, {
+    recursive: true,
+    filter: (src) => !/[/\\](build|dist|node_modules)$/.test(src) && !src.endsWith(".DS_Store"),
+  });
+  renameSync(join(plan.dest, "engine.c"), join(plan.dest, `${plan.name}.c`));
+  const files = walk(plan.dest);
+  for (const file of files) {
+    if (file.endsWith(".sha256")) continue;
+    let text = readFileSync(file, "utf8");
+    if (file === join(plan.dest, "plug.json")) {
+      for (const [from, to] of [
+        ['"memoryslot": 0,', `"memoryslot": ${plan.slot},`],
+        ['"id": 0,', `"id": ${plan.plugId},`],
+      ] as const) {
+        if (!text.includes(from)) throw new Error(`template plug.json has no ${from}`);
+        text = text.replace(from, to);
+      }
+    }
+    writeFileSync(file, fill(text, plan));
+  }
+  recordAllocation(
+    { slot: plan.slot, engine: plan.name, plugId: plan.plugId, kind: plan.kind, status: "scaffolded" },
+    root,
+  );
+  return [...files.sort(), paths(root).slotsTable];
+}

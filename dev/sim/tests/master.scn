@@ -1,0 +1,8 @@
+# Host self-test: the effect on master, where the OS passes out = NULL and expects the result in place.
+tempo 120
+steps 4
+tail 0.1
+track master
+input sine 440 0.5
+expect sound 0 4
+expect unchanged

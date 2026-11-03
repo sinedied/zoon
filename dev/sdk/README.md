@@ -1,0 +1,143 @@
+# op-zoo engine SDK
+
+Everything needed to write a synth, drum or effect engine for the OP-Z: the C headers, three templates, the linker
+script and the memory-slot allocations. The simulator is in [dev/sim](../sim/README.md), the Blackfin toolchain in
+[dev/toolchain](../toolchain/setup.sh), the commands in the dev CLI (`npm run opz -- --help`), the engines themselves
+in [engines/](../../engines/README.md).
+
+| Path | What |
+|---|---|
+| [include/opz_engine.h](include/opz_engine.h) | The ABI: entry points, callback table, envelope record, state budgets, export table, Q31 helpers |
+| [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
+| [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with op-zoo's knob mapping |
+| [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
+| [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
+| [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, op-zoo's range and allocations |
+
+## Workflow
+
+```bash
+npm run opz -- new mysynth --kind synth   # engines/mysynth/ from templates/synth, slot and test plug id recorded
+npm run opz -- sim engines/mysynth        # host simulator: scenarios, ABI checks, WAVs in build/sim/renders/
+npm run opz -- golden engines/mysynth     # accept the renders as golden hashes
+npm run opz -- check engines/mysynth      # manifest, scenarios, goldens, device build (the CI command)
+npm run opz -- build engines/mysynth      # build/mysynth.engine for the OP-Z, slot usage
+npm run opz -- crashcheck engines/mysynth # what would crash an OP-Z, in the Blackfin simulator
+npm run opz -- cycles engines/mysynth     # Blackfin cycles per sample against the CPU budget
+npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine for the app
+```
+
+Every command prints `--help`, takes `--json` where it reports, and exits 0 (ok), 1 (failed), 2 (usage) or 3 (no
+Blackfin toolchain: run `dev/toolchain/setup.sh`).
+
+## The engine ABI
+
+An engine is a freestanding C module (no libc, no heap, no floating point) linked to a fixed address window, its
+**memory slot**. The OS reads the export table at the slot base (`0xfeed0ad1 0xad1facef`, then name/function pairs,
+then `{0, 0}`), looks up five functions by name and calls them from its audio path. One copy of the code serves every
+voice of every track that uses the engine.
+
+| Entry point | When | What it does |
+|---|---|---|
+| `initModule(version, cb, *memRequest)` | once, at boot | keep `cb`; effects ask for a buffer in `*memRequest`; return non-zero |
+| `init(state, track, arg2, mem, scratch)` | a voice's first note on the plug, or an FX track choosing it | clear `state` (it holds the previous plug's bytes) |
+| `onNoteOn(note, velocity, state, params)` | a note starts | set up the voice; `render` may run before it returns |
+| `onNoteOff(note, state)` | a note ends | usually nothing (the host releases the envelope); may come twice |
+| `render(out, pitch, pitchSlope, state, params, env)` | instruments: per sounding voice, per block | **add** 64 stereo frames into `out` |
+| `renderFX(params, pitchBend, state, in, out, gain)` | effects: per FX track, per block | write all of `out` from `in`; on master `out` is NULL: in place |
+
+An instrument exports `render`, an effect `renderFX`, never both; `OPZ_EXPORTS_INSTRUMENT()` or `OPZ_EXPORTS_FX()` on
+the engine's last line emits the table.
+
+**Audio.** 44.1 kHz, 64-frame blocks, interleaved stereo Q31 (128 values: L, R, L, R…), 400 MHz Blackfin. One voice at
+velocity 127 peaks at `OPZ_VOICE_PEAK`, −12 dBFS.
+
+**Pitch.** `pitch` is a Q32 phase increment per sample (`f = pitch × 44100 / 2³²`) with portamento, bend, vibrato and
+tuning applied; add `pitchSlope` every sample to glide to the next block. It can pass Nyquist (up to ~0xB66E2BE5):
+clamp what you derive from it. With the legato note style a new note only moves `pitch` (no `onNoteOn`), so never latch
+a frequency at note-on. On drum tracks `pitch` is a fixed unity rate (1024, moved by the global tuning and bend) and
+the note number gives the drum's pitch: the 24 keys send MIDI 53–76, each octave press adds ±24.
+
+**Parameters.** `params` holds 18 Q31 words, each anywhere in 0…0x7FFFFFFF (`opz_param_from_byte(b)` for a knob byte;
+smoothing, the LFO and step locks give any value, and a word can jump the whole range in one block). Engines own **P1
+and P2**; the OS runs filter/resonance (its track filter, unless plug flag `0x04`), the envelope stages, LFO, sends,
+pan and level. Read `params` during the call only. In an effect's `onNoteOn` it can be NULL.
+
+| i | | i | | i | |
+|---|---|---|---|---|---|
+| 0 | P1 | 6 | FX1 send | 12 | portamento (FX tracks: dry level) |
+| 1 | P2 | 7 | FX2 send | 13 | LFO depth |
+| 2 | attack | 8 | filter | 14 | LFO speed |
+| 3 | decay | 9 | resonance | 15 | LFO target |
+| 4 | sustain | 10 | pan (FX: dry/wet) | 16 | LFO shape |
+| 5 | release | 11 | level | 17 | note style (0–85 poly, 86–170 mono, 171–255 legato) |
+
+**Envelope.** The host owns an envelope record per voice and moves its stages; the engine calls
+`cb->updateParametersADSR(env, params[2..5])` once per block and steps the level every sample (`opz_env_tick`). The
+host frees the voice when the stage reaches 0: an engine that ignores the envelope holds its voices forever. A note on
+a busy voice first fades it (stage 5) and starts when it is idle. Drum engines use the drum envelope instead
+(`updateParametersAHD` with positions along the hit, `opz_ahd_layout`, `opz_ahd_tick`); note-offs don't touch it.
+
+**Effects.** `in` is what the tracks send (read-only); `out` is separate and every value must be written. The OS runs
+the FX track's filter after the engine and applies no pan or level to the return, so effects apply `params[11]` ×
+`gain` themselves; `params[10]` is the dry/wet balance by TE's convention (wet = min(2p, 1), dry = min(2(1 − p), 1)).
+`init` runs with interrupts masked: never clear a big buffer there. `mem` (the `memRequest` buffer, capped by the pool:
+FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs. `track` tells where it runs (8 FX1, 9
+FX2, 10 tape, 11 master).
+
+**Callbacks** (`cb`, keep it in a global): `sequencerGetValue(OPZ_SEQ_KEY(id, index))` for the tempo (4, whole BPM),
+playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared tables (`g_sine` 8,193 × Q31,
+`g_sineTable` 256 × int16, `k_lp_table` 129 one-pole coefficients, `rFilterCoeffs` 5 × [9][65] biquads,
+`releaseTable`) that cost an engine no slot memory; `getSample` (sample packs, device only).
+
+### Rules
+
+1. Everything (code, constants, data, `.bss`) fits the slot window: 5, 10 or 50 KB. `opz build` prints the usage.
+2. Per-voice data lives in `state`: **280 bytes per voice, 200 per FX track** (`OPZ_VOICE_STATE_BYTES`,
+   `OPZ_FX_STATE_BYTES`; keep the `_Static_assert`). The bytes after them are the OS's. Globals are shared by every
+   voice: only the callback pointer and constant tables belong there. Bigger per-voice buffers: a static pool in the
+   slot, indexed from `state`.
+3. Integer maths only: Q31 audio, saturating (`opz_add_q31`, never wrap). Per sample use the `opz_*` helpers (one to
+   six instructions); a plain `(int64_t)a * b` is a slow library call. No division per sample (`opz_div_one_by`,
+   `opz_recip_q31` per block); a division by 0 does not trap on the Blackfin, it returns garbage.
+4. CPU: an instrument may use about **150 cycles per sample per voice** (~167 sustained and ~188 in one block before the
+   OS starts killing notes, with all 19 voices sounding); an effect about 600 per sample. `opz cycles` measures it.
+5. Never raise an exception: a NULL or wild pointer, a misaligned 16/32-bit access, an illegal instruction, `EXCPT`
+   reboot the OP-Z. Never run `CLI`/`STI`, `RAISE`, `IDLE`, `RTI`, cache flushes or system-register writes. Hand back
+   R4–R7, P3–P5, FP, SP, and L0–L3 at 0. At most 1 KB of stack per call, no recursion. `opz crashcheck` checks all of
+   it.
+6. `render` can run in the middle of `onNoteOn`: compute into locals and store so that every intermediate state is
+   safe to render. `onNoteOff` can come twice, from the audio interrupt: keep it idempotent.
+7. Accept every parameter word and every pitch word: derive indices with shifts or clamps.
+
+## Engine file
+
+`opz build` links the engine with `bfin-elf-gcc -mcpu=bf592-none -O2 -ffreestanding` into its window and packs the ELF
+into the LDR stream the OS loader reads (`packages/opz/src/engine/ldr.ts`, also used by the app):
+
+```text
+header: u16 flags, u8 checksum (the 16 bytes XOR to 0), u8 0xAD, u32 target, u32 count, u32 argument
+FIRST|IGNORE (0x5000) at 0x11A00000, no payload, argument = offset of the FINAL header
+data blocks (flags 0)    export table at the slot base, then code, constants, data
+FILL blocks (0x0100)     .bss, value 0
+FINAL (0x8000) at 0x11A00000
+```
+
+The loader refuses a bad marker or checksum, any block outside the window, a missing export table or export.
+`verifyEngine(bytes, manifest)` runs the same checks plus op-zoo's slot rules (`opz verify`).
+
+## Manifest and presets
+
+`plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/opz/src/engine/manifest.ts`;
+`validateManifest` and `validatePresets` in `validate.ts`). Plug ids: test 62900–62999 (`opz new` picks one), released
+62000–62899 (`opz catalog` requires one). `engine_version` and `plug.version` are one byte on the device: keep them
+below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
+`0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar, `0x20` an effect ducks the dry
+by send²; never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
+`index` 0–13 (index 0 is what a track gets when it switches to the plug), an 11-character `name`, `default_octave`
+−4…4 and the 18 parameter bytes in `params` order.
+
+## Sources
+
+This SDK is op-zoo's own, written from the interface documentation of the sibling project op-free (MIT), whose
+reverse-engineering notes are the evidence for the ABI above. No teenage engineering code, engines, firmware or data.

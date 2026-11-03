@@ -1,0 +1,325 @@
+/**
+ * Cases for the device bench: what `opz cycles` measures and what `opz crashcheck` throws at an engine (its presets,
+ * extreme parameter and pitch streams, note storms, double note-offs).
+ */
+
+import type { EngineKind, Preset } from "@op-zoo/opz";
+
+export const MAX_VOICES = 24;
+/** Most voices the OS renders at once (2 + 2 + 2 + 2 + 2 + 3 + 2 + 4 over the instrument tracks). */
+export const DEVICE_VOICES = 19;
+const DRUM_PITCH = 1024;
+
+export interface BenchCase {
+  name: string;
+  /** Cases of a group are summarised together; "stress" is left out of the cycle verdict's mean. */
+  group: string;
+  params: number[];
+  track: number;
+  velocity: number;
+  notes: number[];
+  pitch: number[];
+  blocks: number;
+  warmup: number;
+  releaseAt: number;
+  knobs: number;
+  retrigger: number;
+  raw?: [number, number];
+  /** Rows of 20 words: 18 parameter words, then pitch at the block's start and end (instruments) or the bend (FX). */
+  stream?: number[][];
+  doubleOff?: boolean;
+}
+
+//                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
+export const DEFAULT_PARAMS = [128, 128, 0, 64, 200, 64, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0];
+const CHORD = [48, 55, 60, 64];
+const DRUM_NOTES = [53, 60, 67, 76];
+const STRESS = Array.from({ length: DEVICE_VOICES }, (_, i) => 36 + 2 * i);
+
+export function notePitch(note: number): number {
+  return Math.round(((440 * 2 ** ((note - 69) / 12)) / 44100) * 2 ** 32) >>> 0;
+}
+
+export const paramWord = (b: number) => (b * 0x808080 + (b >> 1)) >>> 0;
+const MAX_WORD = 0x7fffffff;
+
+function params(
+  over: Partial<Record<"p1" | "p2" | "attack" | "decay" | "sustain" | "release" | "pan" | "level", number>>,
+) {
+  const p = [...DEFAULT_PARAMS];
+  const idx = { p1: 0, p2: 1, attack: 2, decay: 3, sustain: 4, release: 5, pan: 10, level: 11 };
+  for (const [k, v] of Object.entries(over)) p[idx[k as keyof typeof idx]] = v!;
+  return p;
+}
+
+interface Setup {
+  isFx: boolean;
+  drum: boolean;
+  notes: number[];
+  track: number;
+  warmup: number;
+}
+
+function setup(kind: EngineKind): Setup {
+  if (kind === "fx") return { isFx: true, drum: false, notes: [], track: 8, warmup: 8 };
+  if (kind === "drum") return { isFx: false, drum: true, notes: DRUM_NOTES, track: 0, warmup: 0 };
+  return { isFx: false, drum: false, notes: CHORD, track: 4, warmup: 0 };
+}
+
+function mk(
+  s: Setup,
+  name: string,
+  group: string,
+  p: number[],
+  blocks: number,
+  extra: Partial<BenchCase> = {},
+): BenchCase {
+  const { notes: given, ...rest } = extra;
+  const notes = given ?? (s.isFx ? [] : s.notes);
+  return {
+    name,
+    group,
+    params: p,
+    track: extra.track ?? s.track,
+    velocity: extra.velocity ?? 100,
+    notes,
+    pitch: notes.map((n) => (s.isFx ? 0 : s.drum ? DRUM_PITCH : notePitch(n))),
+    blocks,
+    warmup: extra.warmup ?? s.warmup,
+    releaseAt: 0,
+    knobs: 0,
+    retrigger: 0,
+    ...rest,
+  };
+}
+
+/** The cycle benchmark: P1/P2 corners, a release, the knobs moving, and every device voice at once. */
+export function cycleCases(kind: EngineKind, quick = false): BenchCase[] {
+  const s = setup(kind);
+  const b = quick ? 24 : 100;
+  const out: BenchCase[] = [];
+  const p1s = s.isFx ? [0, 255] : [0, 128, 255];
+  const ring = s.drum ? { sustain: 255, release: 255 } : {};
+  for (const p1 of p1s) {
+    for (const p2 of [0, 128, 255]) {
+      out.push(mk(s, `P1 ${p1}, P2 ${p2}`, "grid", params({ p1, p2, ...ring }), b, { velocity: 127 }));
+    }
+  }
+  for (const period of [8, 40]) {
+    out.push(
+      mk(s, `knobs moving every block, period ${period}`, "knobs", params(ring), Math.max(b, 3 * period), {
+        knobs: period,
+      }),
+    );
+  }
+  if (!s.isFx) {
+    out.push(
+      mk(s, "P1 255, P2 255, released at block 20", "release", params({ p1: 255, p2: 255 }), b, {
+        releaseAt: quick ? 8 : 20,
+      }),
+    );
+    out.push(
+      mk(
+        s,
+        `${DEVICE_VOICES} voices at once, P1 255, P2 255`,
+        "stress",
+        params({ p1: 255, p2: 255, ...ring }),
+        quick ? 12 : 40,
+        {
+          notes: s.drum ? Array.from({ length: DEVICE_VOICES }, (_, i) => 53 + i) : STRESS,
+        },
+      ),
+    );
+  } else {
+    out.push(
+      mk(s, "notes on the FX track, re-sent with params = NULL", "notes", params({}), b, {
+        notes: [60, 64, 67],
+        retrigger: 4,
+      }),
+    );
+  }
+  return out;
+}
+
+const triangle = (x: number) => (x < 0.5 ? 2 * x : 2 - 2 * x);
+
+function lfoWord(shape: string, phase: number, seed: { v: number }): number {
+  const x = phase % 1;
+  const v =
+    shape === "triangle"
+      ? triangle(x)
+      : shape === "square"
+        ? x < 0.5
+          ? 1
+          : 0
+        : shape === "saw up"
+          ? x
+          : shape === "saw down"
+            ? 1 - x
+            : ((seed.v = (Math.imul(seed.v, 1664525) + 1013904223) >>> 0) >>> 1) / MAX_WORD;
+  return Math.min(MAX_WORD, Math.round(v * MAX_WORD));
+}
+
+/** The OS's worst streams: the LFO at full depth and its fastest rate (8 blocks a cycle), every word at its extremes,
+ * jumps across the whole range with notes, pitch past Nyquist and across it in one block, FX pitch bend extremes. */
+export function streamCases(kind: EngineKind, quick = false): BenchCase[] {
+  const s = setup(kind);
+  const rows = quick ? 32 : 96;
+  const base = DEFAULT_PARAMS.map(paramWord);
+  const pitchLow = s.drum ? 408 : 0x4d8c7;
+  const pitchHigh = s.drum ? 2565 : 0xb66e2be5;
+  const tail = (b: number): [number, number] => {
+    if (s.isFx) return [[0x80000000, 0x7fffffff, 0][b % 3]!, 0];
+    return [0, 0];
+  };
+  const out: BenchCase[] = [];
+  const seed = { v: 1 };
+  for (const target of [0, 1]) {
+    const stream: number[][] = [];
+    for (const shape of ["triangle", "square", "saw up", "saw down", "random"]) {
+      for (let b = 0; b < 8 * (quick ? 1 : 3); b++) {
+        const r = [...base];
+        r[target] = lfoWord(shape, b / 8, seed);
+        stream.push([...r, ...tail(b)]);
+      }
+    }
+    out.push(
+      mk(
+        s,
+        `OS stream: LFO on P${target + 1}, full depth, fastest rate, each shape`,
+        "streams",
+        DEFAULT_PARAMS,
+        stream.length + s.warmup,
+        { stream },
+      ),
+    );
+  }
+  out.push(
+    mk(
+      s,
+      "OS stream: every word at 0 or 0x7FFFFFFF, changing every block",
+      "streams",
+      DEFAULT_PARAMS,
+      rows + s.warmup,
+      {
+        stream: Array.from({ length: rows }, (_, b) => [
+          ...base.map((_, i) => (((b >> (i % 3)) + i) & 1 ? MAX_WORD : 0)),
+          ...(s.isFx ? tail(b) : [b & 1 ? pitchHigh : pitchLow, b & 1 ? pitchLow : pitchHigh]),
+        ]),
+      },
+    ),
+  );
+  out.push(
+    mk(
+      s,
+      "OS stream: P1/P2 jump 0 <-> 0x7FFFFFFF every block, a new note every 2 blocks",
+      "streams",
+      DEFAULT_PARAMS,
+      rows + s.warmup,
+      {
+        retrigger: 2,
+        notes: s.isFx ? [60, 62, 64] : undefined,
+        stream: Array.from({ length: rows }, (_, b) => [
+          b & 1 ? MAX_WORD : 0,
+          b & 1 ? 0 : MAX_WORD,
+          ...base.slice(2),
+          ...tail(b),
+        ]),
+      },
+    ),
+  );
+  if (!s.isFx) {
+    out.push(
+      mk(
+        s,
+        `OS stream: pitch jumps ${s.drum ? "408 <-> 2565" : "0x4D8C7 <-> 0xB66E2BE5 (past Nyquist)"} within a block`,
+        "streams",
+        DEFAULT_PARAMS,
+        rows,
+        {
+          stream: Array.from({ length: rows }, (_, b) => [
+            ...base,
+            b & 1 ? pitchHigh : pitchLow,
+            b & 1 ? pitchLow : pitchHigh,
+          ]),
+        },
+      ),
+    );
+  } else {
+    out.push(
+      mk(
+        s,
+        "OS stream: pitch bend 0x80000000 / 0x7FFFFFFF / 0 every block",
+        "streams",
+        DEFAULT_PARAMS,
+        rows + s.warmup,
+        {
+          stream: Array.from({ length: rows }, (_, b) => [...base, ...tail(b)]),
+        },
+      ),
+    );
+  }
+  return out;
+}
+
+/** What crashcheck adds to the cycle cases: presets, raw words, note storms, double note-offs, streams. */
+export function crashCases(kind: EngineKind, presets: readonly Preset[], quick = true): BenchCase[] {
+  const s = setup(kind);
+  const b = quick ? 24 : 64;
+  const out: BenchCase[] = [...cycleCases(kind, true)];
+  for (const pr of presets) {
+    const values = pr.values.slice(0, 18);
+    if (values.length !== 18) continue;
+    const shift = 12 * (pr.default_octave ?? 0);
+    const notes = s.isFx ? [] : s.drum ? s.notes : CHORD.map((n) => Math.min(127, Math.max(0, n + shift)));
+    const track = s.isFx ? 8 : s.drum ? 0 : 4 + (pr.slot % 4);
+    const label = `preset ${pr.slot}/${pr.index} "${pr.name}"`;
+    out.push(mk(s, label, "presets", values, b, { notes, track }));
+    out.push(mk(s, `${label}, knobs moving`, "presets", values, Math.max(b, 24), { notes, track, knobs: 8 }));
+  }
+  for (const raw of [
+    [0x80000000, 0x80000000],
+    [0xffffffff, 0xffffffff],
+    [0x80000000, 0x7fffffff],
+  ] as Array<[number, number]>) {
+    out.push(
+      mk(
+        s,
+        `P1/P2 words 0x${raw[0].toString(16)}/0x${raw[1].toString(16)} (outside the knob range)`,
+        "raw",
+        DEFAULT_PARAMS,
+        16,
+        { raw },
+      ),
+    );
+  }
+  if (!s.isFx) {
+    out.push(
+      mk(s, "note storm: a voice struck again every block", "notes", params({ attack: 0, release: 0 }), b * 2, {
+        retrigger: 1,
+      }),
+    );
+    out.push(
+      mk(s, "note-off twice (CPU overload), then released", "notes", DEFAULT_PARAMS, b, {
+        releaseAt: 4,
+        doubleOff: true,
+      }),
+    );
+    out.push(
+      mk(s, `${DEVICE_VOICES} voices, extreme notes and velocity 127`, "stress", params({ p1: 255, p2: 255 }), 12, {
+        notes: s.drum
+          ? Array.from({ length: DEVICE_VOICES }, (_, i) => (i * 13) % 128)
+          : Array.from({ length: DEVICE_VOICES }, (_, i) => (i * 7) % 128),
+        velocity: 127,
+      }),
+    );
+  } else {
+    out.push(
+      mk(s, "note storm on the FX track, re-sent notes with params = NULL", "notes", DEFAULT_PARAMS, b, {
+        notes: [0, 127, 60, 255 - 128],
+        retrigger: 2,
+      }),
+    );
+  }
+  return [...out, ...streamCases(kind, quick)];
+}

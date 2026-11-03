@@ -1,0 +1,373 @@
+/**
+ * The device bench (dev/sim/device): an engine's Blackfin build run bare-metal in bfin-elf-run, for `opz crashcheck`
+ * and `opz cycles`. Generates bench.h (cases, layout, tables) and image.c (the slot image), builds the driver, runs it
+ * and parses its output lines.
+ */
+
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { blocksFromElf, type Elf32, parseElf32 } from "@op-zoo/opz";
+import { type BenchCase, MAX_VOICES } from "./cases.ts";
+import { BFIN_CFLAGS, type DeviceBuild, deviceBuild } from "./device.ts";
+import type { EngineDir } from "./engine-dir.ts";
+import { cArray, tablesSource } from "./tables.ts";
+import type { Toolchain } from "./toolchain.ts";
+import { paths, run, runOrThrow } from "./util.ts";
+
+const HOST = { base: 0x80000000, size: 0x100000 };
+/** All slot windows and, below them at 0x81000000, the 2 MB FX buffer. */
+const SLOT_REGION = { base: 0x81000000, size: 0x01000000 };
+/** Mapping 4 bytes at 4 stops the simulator from mapping low memory: a NULL access faults, as on the device. */
+const NULL_PAGE = { base: 0x4, size: 0x4 };
+const STREAM_WORDS = 20;
+
+export const ENTRY_NAMES = ["initModule", "init", "onNoteOn", "onNoteOff", "render", "after the case"] as const;
+const SAVED_REGS = ["R4", "R5", "R6", "R7", "P3", "P4", "P5", "FP"];
+
+export type Level = "error" | "warning" | "note";
+
+export interface Finding {
+  level: Level;
+  check: string;
+  function: string;
+  case: string;
+  detail: string;
+}
+
+/** Driver finding codes ("F" lines). */
+const FINDINGS: Record<number, [string, Level, (f: Record<string, number>, isFx: boolean) => string]> = {
+  1: ["L register", "error", (f) => `L${f.a} = 0x${(f.b ?? 0).toString(16)} on return: the OS assumes L0-L3 = 0`],
+  2: [
+    "loop counter",
+    "note",
+    (f) => `LC${f.a} = ${f.b} on return (a hardware loop left early; harmless as GCC emits it)`,
+  ],
+  3: [
+    "callee-saved",
+    "error",
+    (f) => `${SAVED_REGS[f.a!] ?? "?"} = 0x${(f.b ?? 0).toString(16)} on return, not restored`,
+  ],
+  4: [
+    "stack pointer",
+    "error",
+    (f) => `SP = 0x${(f.a ?? 0).toString(16)} on return, expected 0x${(f.b ?? 0).toString(16)}`,
+  ],
+  5: [
+    "state",
+    "error",
+    (f, fx) =>
+      `${f.a === MAX_VOICES ? "a half-written state" : `voice ${f.a}`}: wrote state byte ${f.b}, past the ${fx ? 200 : 280}-byte area`,
+  ],
+  6: ["output buffer", "error", (f) => `wrote ${f.a ? "after" : "before"} the 128-value output buffer`],
+  7: ["envelope", "error", (f) => `voice ${f.a}: wrote byte ${f.b} past the envelope record`],
+  8: ["params", "error", (f) => `wrote params[${f.a}] (read-only)`],
+  9: ["FX input", "error", () => "wrote the read-only FX input buffer"],
+  10: ["FX buffer", "error", (f) => `wrote ${f.a} bytes past the end of the memRequest buffer`],
+  11: ["code", "error", () => "the engine's export table, code or constants changed"],
+  12: [
+    "slot window",
+    "error",
+    (f) => `wrote 0x${(f.a ?? 0).toString(16)}, past its .bss (another engine's slot on the device)`,
+  ],
+  13: ["stack overflow", "error", () => "used the whole 8 KB test stack"],
+  14: ["scratch", "warning", (f) => `used ${f.a} bytes of the scratch buffer (TE's engines use at most 256)`],
+};
+
+const EXCAUSE: Record<number, string> = {
+  33: "undefined instruction",
+  34: "illegal instruction combination",
+  35: "data access protection violation",
+  36: "misaligned data access",
+  37: "unrecoverable event",
+  38: "data access CPLB miss (unmapped memory)",
+  42: "misaligned instruction",
+  43: "instruction protection violation",
+  44: "instruction CPLB miss",
+  46: "supervisor resource used",
+};
+
+export interface CaseResult {
+  case: BenchCase;
+  voices: number;
+  blocks: number;
+  render: { n: number; min: number; max: number; sum: number };
+  steady: { n: number; min: number; max: number; sum: number };
+  block: { n: number; max: number; sum: number };
+  noteOnMax: number;
+  noteOffMax: number;
+  callbackCycles: number;
+}
+
+export interface BenchResult {
+  build: DeviceBuild;
+  initModuleCycles: number;
+  memRequest: number;
+  cases: CaseResult[];
+  stacks: Record<string, number>;
+  scratch: number;
+  findings: Finding[];
+  /** The simulator stopped: what reboots an OP-Z. */
+  crash: { message: string; case: string | null; torn: boolean } | null;
+  seconds: number;
+}
+
+/** Engine image (slot base .. end of the last data block), fills (.bss), read-only ranges and the window's tail. */
+function layout(elf: Elf32, base: number, size: number) {
+  const blocks = blocksFromElf(elf);
+  const data = blocks.filter((b) => b.kind === "data");
+  const end = Math.max(...data.map((b) => b.target + b.payload.length));
+  const image = new Uint8Array(end - base);
+  for (const b of data) image.set(b.payload, b.target - base);
+  const fills = blocks.filter((b) => b.kind === "fill").map((b) => [b.target, b.count] as const);
+  const ro = data
+    .filter((b) => /^\.(opz_exports|text|rodata)/.test(b.section ?? ""))
+    .map((b) => [b.target, b.payload.length & ~3] as const);
+  const last = Math.max(...blocks.map((b) => b.target + (b.kind === "data" ? b.payload.length : b.count)));
+  const tailStart = ((last + 3) & ~3) >>> 0;
+  return { image, fills, ro, tail: [tailStart, base + size - tailStart] as const };
+}
+
+function u32(v: number): string {
+  return `${v >>> 0}u`;
+}
+
+export function benchHeader(
+  b: DeviceBuild,
+  isFx: boolean,
+  cases: readonly BenchCase[],
+  torn: boolean,
+  lay: ReturnType<typeof layout>,
+): string {
+  const ranges = (rs: ReadonlyArray<readonly [number, number]>) =>
+    (rs.length ? rs : [[b.window.base, 0] as const]).map(([a, n]) => `{ ${u32(a)}, ${u32(n)} }`).join(", ");
+  const lines = [
+    "/* Generated by opz crashcheck / opz cycles. */",
+    `#define ENGINE_BASE ${u32(b.window.base)}`,
+    `#define ENGINE_IS_FX ${isFx ? 1 : 0}`,
+    `#define STATE_LIMIT ${isFx ? 200 : 280}`,
+    `#define BENCH_TORN ${torn ? 1 : 0}`,
+    `#define TAIL_START ${u32(lay.tail[0])}`,
+    `#define TAIL_WORDS ${u32(Math.floor(lay.tail[1] / 4))}`,
+    `static const BenchRange bench_fills[] = { ${ranges(lay.fills)} };`,
+    `static const BenchRange bench_ro[] = { ${ranges(lay.ro)} };`,
+    tablesSource(),
+  ];
+  cases.forEach((c, i) => {
+    if (c.stream) lines.push(cArray("uint32_t", `bench_stream_${i}`, c.stream.flat().map(u32), 8));
+  });
+  lines.push(`static const BenchCase bench_cases[${cases.length}] = {`);
+  cases.forEach((c, i) => {
+    if (c.notes.length > MAX_VOICES) throw new Error(`case "${c.name}": more than ${MAX_VOICES} voices`);
+    if (c.stream?.some((r) => r.length !== STREAM_WORDS))
+      throw new Error(`case "${c.name}": stream rows need ${STREAM_WORDS} words`);
+    const notes = [...c.notes, ...new Array(MAX_VOICES - c.notes.length).fill(255)];
+    const pitch = [...c.pitch, ...new Array(MAX_VOICES - c.pitch.length).fill(0)];
+    const raw = c.raw ?? [0, 0];
+    lines.push(`    /* ${i}: ${c.name.replaceAll("*/", "")} */`);
+    lines.push(
+      `    { { ${c.params.join(", ")} }, ${c.track}, ${c.velocity}, ${Math.max(1, c.notes.length)}, ${c.raw ? 1 : 0}, ` +
+        `{ ${notes.join(", ")} }, { ${pitch.map(u32).join(", ")} }, ${c.blocks}, ${c.warmup}, ${c.releaseAt}, ` +
+        `${c.knobs}, ${c.retrigger}, ${c.stream?.length ?? 0}, ${c.doubleOff ? 1 : 0}, 0, { ${u32(raw[0])}, ${u32(raw[1])} }, ` +
+        `${c.stream ? `bench_stream_${i}` : "0"} },`,
+    );
+  });
+  lines.push("};");
+  return `${lines.join("\n")}\n`;
+}
+
+function parseLines(text: string) {
+  const out = {
+    module: null as Record<string, number> | null,
+    results: [] as Record<string, number>[],
+    findings: [] as Record<string, number>[],
+    stacks: null as Record<string, number> | null,
+    errors: [] as string[],
+    started: null as number | null,
+    torn: null as Record<string, number> | null,
+    done: false,
+  };
+  for (const line of text.split("\n")) {
+    const [tag, ...parts] = line.trim().split(/\s+/);
+    if (!tag) continue;
+    const kv: Record<string, number> = {};
+    for (const p of parts) {
+      const [k, v] = p.split("=");
+      if (k && v !== undefined) kv[k] = Number(v);
+    }
+    if (tag === "M") out.module = kv;
+    else if (tag === "R") out.results.push(kv);
+    else if (tag === "F") out.findings.push(kv);
+    else if (tag === "K") out.stacks = kv;
+    else if (tag === "E") out.errors.push(parts.join(" "));
+    else if (tag === "C") {
+      out.started = kv.case ?? null;
+      out.torn = null;
+    } else if (tag === "T") out.torn = kv;
+    else if (tag === "U") out.torn = null;
+    else if (tag === "D") out.done = true;
+  }
+  return out;
+}
+
+function symbolAt(tc: Toolchain, elf: string, pc: number): string | null {
+  const r = run(tc.nm, ["-n", elf]);
+  let best: [number, string] | null = null;
+  for (const line of r.stdout.split("\n")) {
+    const m = /^([0-9a-f]{8}) [tTwW] (\S+)$/.exec(line);
+    if (!m) continue;
+    const addr = Number.parseInt(m[1]!, 16);
+    if (addr <= pc && (!best || addr >= best[0])) best = [addr, m[2]!.replace(/^_/, "")];
+  }
+  return best ? `${best[1]}+0x${(pc - best[0]).toString(16)}` : null;
+}
+
+/** Build the engine and the driver, run the cases in bfin-elf-run. */
+export function runBench(
+  e: EngineDir,
+  tc: Toolchain,
+  cases: readonly BenchCase[],
+  opts: { torn?: boolean; timeoutMs?: number; slot?: number } = {},
+): BenchResult {
+  const t0 = Date.now();
+  const build = deviceBuild(e, tc, opts.slot);
+  if (!build.report.ok)
+    throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
+  const isFx = e.kind === "fx";
+  const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
+  const lay = layout(elf, build.window.base, build.window.size);
+  const work = join(e.build, "bench");
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, "bench.h"), benchHeader(build, isFx, cases, !!opts.torn, lay));
+  const bytes = Array.from(lay.image, (v) => `0x${v.toString(16).padStart(2, "0")}`);
+  writeFileSync(
+    join(work, "image.c"),
+    `/* Generated: the engine's slot image, byte for byte. */\n__attribute__((section(".engine_image"), used, aligned(4)))\n${cArray("unsigned char", "opz_engine_image", bytes, 16).replace("static ", "")}`,
+  );
+  const dev = paths().device;
+  writeFileSync(
+    join(work, "driver.ld"),
+    readFileSync(join(dev, "driver.ld.in"), "utf8")
+      .replaceAll("@BASE@", `0x${build.window.base.toString(16)}`)
+      .replaceAll("@SIZE@", `0x${build.window.size.toString(16)}`)
+      .replaceAll("@HOSTSIZE@", `0x${HOST.size.toString(16)}`)
+      .replaceAll("@HOST@", `0x${HOST.base.toString(16)}`),
+  );
+  const driver = join(work, "driver.elf");
+  runOrThrow(
+    tc.gcc,
+    [
+      ...BFIN_CFLAGS.filter((f) => f !== "-Wextra"),
+      "-I",
+      paths().include,
+      "-I",
+      work,
+      join(dev, "crt0.S"),
+      join(dev, "checks.S"),
+      join(dev, "driver.c"),
+      join(work, "image.c"),
+      "-nostdlib",
+      "-nostartfiles",
+      "-Wl,--gc-sections",
+      "-T",
+      join(work, "driver.ld"),
+      "-o",
+      driver,
+      "-lgcc",
+    ],
+    "building the device bench",
+  );
+  const region = (r: { base: number; size: number }) => [
+    "--memory-region",
+    `0x${r.base.toString(16)},0x${r.size.toString(16)}`,
+  ];
+  const r = run(tc.run, [...region(NULL_PAGE), ...region(HOST), ...region(SLOT_REGION), driver], {
+    timeout: opts.timeoutMs ?? 900_000,
+  });
+  writeFileSync(join(work, "output.txt"), r.stdout + r.stderr);
+  const parsed = parseLines(r.stdout);
+  const caseName = (i: number | undefined) =>
+    i === undefined || i === 0xffff ? "initModule" : (cases[i]?.name ?? String(i));
+
+  const findings: Finding[] = [];
+  const seen = new Set<string>();
+  for (const f of parsed.findings) {
+    const key = `${f.code}/${f.entry}`;
+    const def = FINDINGS[f.code ?? 0];
+    if (!def || seen.has(key)) continue;
+    seen.add(key);
+    const entry = ENTRY_NAMES[f.entry ?? 0] ?? "?";
+    findings.push({
+      level: def[1],
+      check: def[0],
+      function: entry === "render" && isFx ? "renderFX" : entry,
+      case: caseName(f.case),
+      detail: def[2](f, isFx),
+    });
+  }
+
+  let crash: BenchResult["crash"] = null;
+  if (r.timedOut) {
+    crash = {
+      message: `the simulator did not finish in ${Math.round((opts.timeoutMs ?? 900_000) / 1000)} s (an endless loop?)`,
+      case: caseName(parsed.started ?? undefined),
+      torn: !!parsed.torn,
+    };
+  } else if (parsed.errors.length) {
+    throw new Error(`${e.name}: ${parsed.errors.join("; ")}`);
+  } else if (r.code !== 0 || !parsed.done || parsed.results.length !== cases.length) {
+    const text = r.stdout + r.stderr;
+    const exc = /exception 0x([0-9a-f]+) at 0x([0-9a-f]+)/i.exec(text);
+    const sig = /signal (\d+) \(([^)]*)\)/.exec(text);
+    let what = "stopped without a report";
+    if (exc) {
+      const pc = Number.parseInt(exc[2]!, 16);
+      const where = symbolAt(tc, build.elf, pc);
+      what = `${EXCAUSE[Number.parseInt(exc[1]!, 16)] ?? `exception 0x${exc[1]}`} at ${where ?? `0x${pc.toString(16)}`}`;
+    } else if (sig) {
+      what = `signal ${sig[1]} (${sig[2]}): an access to unmapped memory (NULL page, wild pointer)`;
+    }
+    const lastLine = text
+      .trim()
+      .split("\n")
+      .filter((l) => !/^[CRFTUKMD] /.test(l))
+      .slice(-1)[0];
+    crash = {
+      message: `${what}${parsed.torn ? ", rendering a state onNoteOn had only partly written" : ""}${!exc && !sig && lastLine ? ` (${lastLine.trim()})` : ""}`,
+      case: caseName(parsed.started ?? undefined),
+      torn: !!parsed.torn,
+    };
+  }
+
+  const results: CaseResult[] = parsed.results.map((k, i) => ({
+    case: cases[i]!,
+    voices: k.voices ?? 0,
+    blocks: k.blocks ?? 0,
+    render: { n: k.render_n ?? 0, min: k.render_min ?? 0, max: k.render_max ?? 0, sum: k.render_sum ?? 0 },
+    steady: { n: k.steady_n ?? 0, min: k.steady_min ?? 0, max: k.steady_max ?? 0, sum: k.steady_sum ?? 0 },
+    block: { n: k.block_n ?? 0, max: k.block_max ?? 0, sum: k.block_sum ?? 0 },
+    noteOnMax: k.on_max ?? 0,
+    noteOffMax: k.off_max ?? 0,
+    callbackCycles: k.cb ?? 0,
+  }));
+  const stacks: Record<string, number> = {};
+  for (const [k, name] of [
+    ["module", "initModule"],
+    ["init", "init"],
+    ["on", "onNoteOn"],
+    ["off", "onNoteOff"],
+    ["render", isFx ? "renderFX" : "render"],
+  ] as const) {
+    if (parsed.stacks?.[k] !== undefined) stacks[name] = parsed.stacks[k];
+  }
+  return {
+    build,
+    initModuleCycles: parsed.module?.cycles ?? 0,
+    memRequest: parsed.module?.mem ?? 0,
+    cases: results,
+    stacks,
+    scratch: parsed.stacks?.scratch ?? 0,
+    findings,
+    crash,
+    seconds: (Date.now() - t0) / 1000,
+  };
+}

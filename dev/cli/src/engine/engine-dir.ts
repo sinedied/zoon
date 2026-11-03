@@ -1,0 +1,93 @@
+/** An engine folder: `plug.json`, `presets.json`, C sources, `tests/*.scn`, `README.md`, outputs under `build/`. */
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
+import type { EngineKind, EngineManifest } from "@op-zoo/opz";
+import { exists, paths, ROOT, UsageError } from "./util.ts";
+
+export { rel } from "./util.ts";
+
+export interface EngineDir {
+  dir: string;
+  name: string;
+  kind: EngineKind;
+  /** plug.json as parsed (validated separately: validateManifest). */
+  manifest: EngineManifest;
+  /** An SDK template: placeholder slot and plug id. */
+  template: boolean;
+  sources: string[];
+  scenarios: string[];
+  /** Outputs: build/<name>.engine, .elf, .map, .lst, build/sim/. */
+  build: string;
+}
+
+const KINDS: readonly EngineKind[] = ["synth", "drum", "fx"];
+
+export function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new Error(`${path}: ${(e as Error).message}`);
+  }
+}
+
+export function loadEngine(dirArg: string): EngineDir {
+  const dir = resolve(dirArg);
+  const plugPath = join(dir, "plug.json");
+  if (!exists(plugPath)) throw new UsageError(`${dirArg} is not an engine folder (no plug.json)`);
+  const manifest = readJson(plugPath) as EngineManifest;
+  if (!manifest || !KINDS.includes(manifest.kind)) {
+    throw new Error(`${plugPath}: "kind" must be one of ${KINDS.join(", ")}`);
+  }
+  const files = readdirSync(dir);
+  const tests = join(dir, "tests");
+  const scenarios = exists(tests)
+    ? readdirSync(tests)
+        .filter((f) => f.endsWith(".scn"))
+        .sort()
+        .map((f) => join(tests, f))
+    : [];
+  const template = dir.startsWith(paths().templates + sep);
+  return {
+    dir,
+    name: typeof manifest.name === "string" && manifest.name ? manifest.name : basename(dir),
+    kind: manifest.kind,
+    manifest,
+    template,
+    sources: files.filter((f) => f.endsWith(".c")).map((f) => join(dir, f)),
+    scenarios,
+    build: join(dir, "build"),
+  };
+}
+
+/** Every engine folder under engines/ (those with a plug.json), sorted. */
+export function listEngines(root = ROOT): string[] {
+  const dir = paths(root).engines;
+  if (!exists(dir)) return [];
+  return readdirSync(dir)
+    .filter((d) => statSync(join(dir, d)).isDirectory() && exists(join(dir, d, "plug.json")))
+    .sort()
+    .map((d) => join(dir, d));
+}
+
+export function listTemplates(root = ROOT): string[] {
+  return KINDS.map((k) => join(paths(root).templates, k));
+}
+
+/** The track a scenario plays on when it names none. */
+export function defaultTrack(e: EngineDir): string {
+  return e.kind === "fx" ? "fx1" : e.kind === "drum" ? "kick" : "lead";
+}
+
+/** Newest modification time of the engine's sources and the SDK headers (to detect a stale build). */
+export function sourcesMtime(e: EngineDir): number {
+  const files = [
+    ...e.sources,
+    ...readdirSync(e.dir)
+      .filter((f) => f.endsWith(".h"))
+      .map((f) => join(e.dir, f)),
+    join(e.dir, "plug.json"),
+    ...readdirSync(paths().include).map((f) => join(paths().include, f)),
+  ];
+  return Math.max(...files.map((f) => statSync(f).mtimeMs));
+}

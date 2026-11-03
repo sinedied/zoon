@@ -1,0 +1,107 @@
+/**
+ * op-zoo's slot and plug id allocations: the table in dev/sdk/memory-slots.md (machine-readable, `opz new` appends
+ * to it) plus every `engines/<name>/plug.json`.
+ */
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { OP_ZOO_SLOTS, PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem } from "@op-zoo/opz";
+import { listEngines, readJson } from "./engine-dir.ts";
+import { exists, paths } from "./util.ts";
+
+export const ALLOCATION_HEADER = "| Slot | Class | Engine | Plug id | Kind | Status |";
+
+export interface Allocation {
+  slot: number;
+  engine: string;
+  plugId: number | null;
+  kind: string;
+  status: string;
+}
+
+/** The rows of the allocation table. */
+export function readAllocations(root?: string): Allocation[] {
+  const file = paths(root).slotsTable;
+  if (!exists(file)) return [];
+  const lines = readFileSync(file, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.startsWith(ALLOCATION_HEADER));
+  if (start < 0) return [];
+  const rows: Allocation[] = [];
+  for (const line of lines.slice(start + 2)) {
+    if (!line.startsWith("|")) break;
+    const cells = line
+      .slice(1, line.endsWith("|") ? -1 : undefined)
+      .split("|")
+      .map((c) => c.trim());
+    const slot = Number.parseInt(cells[0] ?? "", 10);
+    if (Number.isNaN(slot)) continue;
+    const id = Number.parseInt(cells[3] ?? "", 10);
+    rows.push({
+      slot,
+      engine: (cells[2] ?? "").replace(/`/g, ""),
+      plugId: Number.isNaN(id) ? null : id,
+      kind: cells[4] ?? "",
+      status: cells[5] ?? "",
+    });
+  }
+  return rows;
+}
+
+/** Append a row to the allocation table. */
+export function recordAllocation(a: Allocation, root?: string): void {
+  const file = paths(root).slotsTable;
+  const lines = readFileSync(file, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.startsWith(ALLOCATION_HEADER));
+  if (start < 0) throw new Error(`${file} has no allocation table (${ALLOCATION_HEADER})`);
+  let end = start + 2;
+  while (end < lines.length && lines[end]!.startsWith("|")) end++;
+  lines.splice(
+    end,
+    0,
+    `| ${a.slot} | ${slotClassOf(a.slot)} KB | \`${a.engine}\` | ${a.plugId ?? "—"} | ${a.kind} | ${a.status} |`,
+  );
+  writeFileSync(file, lines.join("\n"));
+}
+
+/** Slots and plug ids already taken by op-zoo engines (table rows and engines/*\/plug.json). */
+export function usedResources(root?: string): { slots: Map<number, string>; ids: Map<number, string> } {
+  const slots = new Map<number, string>();
+  const ids = new Map<number, string>();
+  for (const a of readAllocations(root)) {
+    slots.set(a.slot, a.engine);
+    if (a.plugId !== null) ids.set(a.plugId, a.engine);
+  }
+  for (const dir of listEngines(root)) {
+    const m = readJson(`${dir}/plug.json`) as { name?: string; memoryslot?: unknown; plug?: { id?: unknown } };
+    const name = m.name ?? dir;
+    if (Number.isInteger(m.memoryslot)) slots.set(m.memoryslot as number, name);
+    if (Number.isInteger(m.plug?.id)) ids.set(m.plug!.id as number, name);
+  }
+  return { slots, ids };
+}
+
+/** The next free slot of op-zoo's range in a class (top down), or null when the class is full. */
+export function pickSlot(used: ReadonlyMap<number, string>, classKb: SlotClassKb): number | null {
+  return OP_ZOO_SLOTS[classKb].find((s) => !used.has(s) && slotProblem(s) === null) ?? null;
+}
+
+/** Why `slot` can't go to a new engine, or null. */
+export function slotRefusal(slot: number, used: ReadonlyMap<number, string>): string | null {
+  const p = slotProblem(slot);
+  if (p) return p;
+  const owner = used.get(slot);
+  return owner ? `memory slot ${slot} is already taken by ${owner}` : null;
+}
+
+/** The first free test plug id (62900–62999), or null. */
+export function pickTestPlugId(used: ReadonlyMap<number, string>): number | null {
+  for (let id = PLUG_IDS.test.first; id <= PLUG_IDS.test.last; id++) if (!used.has(id)) return id;
+  return null;
+}
+
+export function plugIdRefusal(id: number, used: ReadonlyMap<number, string>): string | null {
+  if (!Number.isInteger(id) || id < PLUG_IDS.released.first || id > PLUG_IDS.test.last) {
+    return `plug id ${id} is outside op-zoo's range ${PLUG_IDS.released.first}–${PLUG_IDS.test.last}`;
+  }
+  const owner = used.get(id);
+  return owner ? `plug id ${id} is already taken by ${owner}` : null;
+}

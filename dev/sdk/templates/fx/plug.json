@@ -1,0 +1,16 @@
+{
+  "name": "my_engine",
+  "kind": "fx",
+  "summary": "A tempo-synced echo with darkening repeats.",
+  "memoryslot": 0,
+  "engine_version": 1,
+  "plug": {
+    "id": 0,
+    "version": 1,
+    "name": "my_engine",
+    "trackmask": 768,
+    "flags": 1,
+    "parameter_names": ["time", "feedback"]
+  },
+  "presets": "presets.json"
+}

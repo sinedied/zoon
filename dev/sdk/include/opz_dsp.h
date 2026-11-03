@@ -1,0 +1,243 @@
+/*
+ * opz_dsp.h — fixed-point DSP building blocks for OP-Z engines: parameters, pitch, oscillators, filters, noise.
+ *
+ * Integer only (the Blackfin has no FPU), no libc, header-only. Audio and gains are Q31, phases and pitch words are
+ * Q32 turns per sample (the unit of render's pitch), control values Q16 where named. Everything marked "per sample" is
+ * 32-bit maths that maps to a few Blackfin instructions; "per block" or "per note" helpers may cost tens to hundreds
+ * of cycles. MIT licence.
+ */
+#ifndef OPZ_DSP_H
+#define OPZ_DSP_H
+
+#include "opz_engine.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define OPZ_ONE 0x7fffffff /* +1.0 in Q31 */
+
+/* ---- parameters ---------------------------------------------------------------------------------------------- */
+
+/* A parameter word (0..0x7fffffff, but mask anyway) as Q31 0..1, or as 0..65535. Per block. */
+static inline fract32 opz_param_q31(uint32_t p) { return (fract32)(p & 0x7fffffffu); }
+static inline int32_t opz_param_u16(uint32_t p) { return (int32_t)((p & 0x7fffffffu) >> 15); }
+/* -1..+1 around the knob's centre (byte 128), Q31: for bipolar P1/P2 (plug flags 0x08/0x10). */
+static inline fract32 opz_param_bipolar(uint32_t p) { return opz_shl_q31((fract32)((p & 0x7fffffffu) - 0x40404040u), 1); }
+
+/* Velocity 0..127 as Q31 0..1, and as the amplitude of a voice (OPZ_VOICE_PEAK at 127). Per note. */
+static inline fract32 opz_velocity_q31(uint8_t v) { return (fract32)((uint32_t)(v > 127 ? 127 : v) * 0x01020408u); }
+static inline fract32 opz_velocity_amp(uint8_t v) { return opz_mul_q31(opz_velocity_q31(v), OPZ_VOICE_PEAK); }
+
+/* ---- arithmetic without libgcc -------------------------------------------------------------------------------- */
+
+/* (a * b) >> 16 of two unsigned words, truncated to 32 bits, from four 16 x 16 products (no 64-bit maths). */
+static inline uint32_t opz_mul_u32_shr16(uint32_t a, uint32_t b)
+{
+    uint32_t al = a & 0xffff, ah = a >> 16, bl = b & 0xffff, bh = b >> 16;
+    return (opz_mul_u16(ah, bh) << 16) + opz_mul_u16(ah, bl) + opz_mul_u16(al, bh) + (opz_mul_u16(al, bl) >> 16);
+}
+
+/* min((a * b) >> 16, 0x7fffffff) of two unsigned words. */
+static inline uint32_t opz_mul_u32_shr16_sat(uint32_t a, uint32_t b)
+{
+    uint32_t al = a & 0xffff, ah = a >> 16, bl = b & 0xffff, bh = b >> 16;
+    uint32_t hh = opz_mul_u16(ah, bh), mid = opz_mul_u16(ah, bl), s = mid + opz_mul_u16(al, bh);
+    if ((hh >> 15) || s < mid) return 0x7fffffffu;
+    uint32_t t = s + (opz_mul_u16(al, bl) >> 16);
+    if (t < s) return 0x7fffffffu;
+    uint32_t r = (hh << 16) + t;
+    return r < t || r > 0x7fffffffu ? 0x7fffffffu : r;
+}
+
+/* 2^31 / (2 m) for m in [2^30, 2^31) (a Q31 value in [0.5, 1)): a linear first guess and three Newton steps, no
+ * division. Within 2 LSB. Per block. */
+static inline fract32 opz_recip_q31(int32_t m)
+{
+    fract32 h = 884257973 + (OPZ_ONE - opz_mul_q31(2021161080, m)); /* 24/17 - 32/17 m/2 */
+    for (int i = 0; i < 3; i++) {
+        int32_t e = (int32_t)(0x80000000u - ((uint32_t)opz_mul_q31(m, h) << 1)); /* 1 - 2 m h */
+        h = opz_add_q31(h, opz_mul_q31(h, e));
+    }
+    return h;
+}
+
+/* 2^31 / n for n >= 1, without a division (opz_recip_q31). Per block. */
+static inline uint32_t opz_div_one_by(uint32_t n)
+{
+    if (n <= 1) return 0x7fffffffu;
+    if (n > 0x7fffffffu) return 0;
+    int k = opz_norm32((int32_t)n);                     /* n << k in [2^30, 2^31) */
+    return (uint32_t)opz_recip_q31((int32_t)(n << k)) >> (30 - k);
+}
+
+/* 2^(x / 65536) in Q16 for x in about [-15, 14] octaves: cubic on the fraction, error ~0.01 %. Per block. */
+static inline uint32_t opz_exp2_q16(int32_t x)
+{
+    int32_t i = x >> 16;
+    uint32_t f = (uint32_t)x & 0xffff;
+    uint32_t p = 5125;
+    p = (opz_mul_u16(p, f) >> 16) + 14824;
+    p = (opz_mul_u16(p, f) >> 16) + 45586;
+    p = (opz_mul_u16(p, f) >> 16) + 65536;
+    if (i >= 15) return 0xffffffffu;
+    return i >= 0 ? p << i : (i > -32 ? p >> -i : 0);
+}
+
+/* ---- pitch --------------------------------------------------------------------------------------------------- */
+
+/* MIDI note -> Q32 phase increment at 44.1 kHz (A4 = 69 = 440 Hz), as the OS computes render's pitch. Per note. */
+static inline uint32_t opz_note_inc(int note)
+{
+    if (note < 0) note = 0;
+    if (note > 127) note = 127;
+    uint32_t hz_q16 = 440u * opz_exp2_q16((note - 69) * 5461);   /* 5461 = 65536 / 12 */
+    return opz_mul_u32_shr16(hz_q16, 97391);                       /* 2^32 / 44100 = 97391.5 */
+}
+
+/* inc transposed by semitones (Q16, e.g. 7 << 16 for a fifth), saturated below 2^31 (Nyquist). Per block. */
+static inline uint32_t opz_transpose(uint32_t inc, int32_t semitones_q16)
+{
+    return opz_mul_u32_shr16_sat(inc, opz_exp2_q16(opz_mul_q31(semitones_q16, 0x0aaaaaab)));   /* / 12 */
+}
+
+/* ---- oscillators (per sample) --------------------------------------------------------------------------------- */
+
+/* sin(2 pi phase) in Q31: a parabola with one correction step, error ~0.1 %. ~8 instructions. */
+static inline fract32 opz_sine(uint32_t phase)
+{
+    int32_t x = (int32_t)phase;                                     /* -1..1 for -pi..pi */
+    int32_t y = opz_shl_q31(opz_mul_q31(x, OPZ_ONE - opz_abs_q31(x)), 2);
+    int32_t c = opz_mul_q31(y, opz_abs_q31(y)) - y;
+    return opz_add_q31(y, opz_mul_q31(0x1ccccccd, c));
+}
+
+/* Triangle in Q31, 0 at phase 0, +1 at a quarter turn. */
+static inline fract32 opz_tri(uint32_t phase)
+{
+    int32_t x = (int32_t)(phase + 0x40000000u);
+    uint32_t m = (uint32_t)(x >> 31);
+    uint32_t a = ((uint32_t)x ^ m) - m;                             /* |x| without a branch */
+    return opz_shl_q31((int32_t)(a - 0x40000000u), 1);
+}
+
+/* Naive saw -1..1 (aliases: use opz_saw for audio). */
+static inline fract32 opz_saw_naive(uint32_t phase) { return (fract32)(phase ^ 0x80000000u); }
+
+/* 2^31 / inc in Q16 for opz_saw, per block (clamped to inc in [2^16, 2^31)). */
+static inline uint32_t opz_saw_recip(uint32_t inc)
+{
+    if (inc < 0x10000) inc = 0x10000;
+    if (inc > 0x7fffffffu) inc = 0x7fffffffu;
+    int n = opz_norm32((int32_t)inc);
+    return (uint32_t)opz_recip_q31((int32_t)(inc << n)) >> (14 - n);
+}
+
+/* The two-sample polynomial BLEP residual around the saw's wrap (rare: kept out of line). */
+__attribute__((noinline, unused)) static int32_t opz__blep(uint32_t phase, uint32_t inc, uint32_t recip)
+{
+    if (phase < inc) {                                              /* just after the wrap: t / dt */
+        int32_t x = (int32_t)opz_mul_u32_shr16(phase, recip);
+        return (int32_t)(2u * (uint32_t)x - 0x7fffffffu) - opz_mul_q31(x, x);
+    }
+    int32_t x = (int32_t)opz_mul_u32_shr16(~phase, recip);          /* just before: (1 - t) / dt */
+    return (int32_t)(0x7fffffffu - 2u * (uint32_t)x) + opz_mul_q31(x, x);
+}
+
+/* Band-limited saw -1..1 (PolyBLEP). inc below 2^31, recip = opz_saw_recip(inc) for this block. */
+static inline fract32 opz_saw(uint32_t phase, uint32_t inc, uint32_t recip)
+{
+    int32_t y = (int32_t)(phase ^ 0x80000000u);
+    if (__builtin_expect(phase + inc < 2u * inc, 0)) y = opz_sub_q31(y, opz__blep(phase, inc, recip));
+    return y;
+}
+
+/* ---- noise (per sample) --------------------------------------------------------------------------------------- */
+
+/* White noise, full scale, from a 32-bit LCG. Keep the seed in state (one per voice). */
+static inline fract32 opz_noise(uint32_t *seed)
+{
+    *seed = *seed * 1664525u + 1013904223u;
+    return (fract32)*seed;
+}
+
+/* ---- shaping (per sample) ------------------------------------------------------------------------------------- */
+
+/* a + (b - a) w, w in Q31 0..1 */
+static inline fract32 opz_lerp(fract32 a, fract32 b, fract32 w) { return opz_add_q31(a, opz_mul_q31(w, opz_sub_q31(b, a))); }
+
+/* Soft clip 1.5 x - 0.5 x^3: unity slope at 0, +-1 at +-1 (input clamped by Q31). */
+static inline fract32 opz_clip(fract32 x)
+{
+    fract32 x3 = opz_mul_q31(opz_mul_q31(x, x), x);
+    return opz_add_q31(opz_sub_q31(x, x3 >> 1), x >> 1);
+}
+
+/* ---- filters -------------------------------------------------------------------------------------------------- */
+
+/* One-pole low-pass y += a (x - y). Coefficient from a cutoff given as a Q32 increment (opz_note_inc, or
+ * hz * 97391): a = 1 - e^(-w) by its series, w = 2 pi f / fs clamped to 1 (about 7 kHz). Per block. */
+static inline fract32 opz_onepole_coef(uint32_t cutoff_inc)
+{
+    fract32 w = cutoff_inc >= 0x28be60dbu ? OPZ_ONE : opz_shl_q31(opz_mul_q31((fract32)cutoff_inc, 0x6487ed51), 2);
+    fract32 w2 = opz_mul_q31(w, w);
+    return opz_add_q31(opz_sub_q31(w, w2 >> 1), opz_mul_q31(opz_mul_q31(w2, w), 0x15555555));   /* w^3 / 6 */
+}
+
+static inline fract32 opz_onepole(fract32 *y, fract32 x, fract32 a)
+{
+    return *y = opz_add_q31(*y, opz_mul_q31(a, opz_sub_q31(x, *y)));
+}
+
+/* Chamberlin state-variable filter, run twice per sample (2x oversampled) so it stays stable up to ~14.7 kHz with
+ * Q from 0.7 to 16. Keep the input near half scale: resonance raises the band-pass level. */
+typedef struct OpzSvf {
+    fract32 low, band;
+} OpzSvf;
+
+typedef struct OpzSvfCoef {
+    fract32 f;     /* half of 2 sin(pi fc / 2 fs), Q31 */
+    fract32 q;     /* half of the damping 1/Q: 0.7 (Q 0.7) .. 0.031 (Q 16), Q31 */
+} OpzSvfCoef;
+
+/* cutoff as a Q32 increment (clamped to ~14.7 kHz), resonance Q31 0..1. Per block. */
+static inline OpzSvfCoef opz_svf_coef(uint32_t cutoff_inc, fract32 resonance)
+{
+    OpzSvfCoef c;
+    if (cutoff_inc > 0x55555555u) cutoff_inc = 0x55555555u;
+    c.f = opz_sine(cutoff_inc >> 2);                                 /* sin(pi fc / 2 fs) */
+    if (resonance < 0) resonance = 0;
+    c.q = 0x5999999a - opz_mul_q31(resonance, 0x55999999);           /* 0.7 .. 0.031 */
+    return c;
+}
+
+/* One sample in, low-pass out; s->band holds the band-pass, x - low - q band the high-pass. */
+static inline fract32 opz_svf(OpzSvf *s, const OpzSvfCoef *c, fract32 x)
+{
+    fract32 low = s->low, band = s->band;
+    for (int k = 0; k < 2; k++) {
+        low = opz_add_q31(low, opz_shl_q31(opz_mul_q31(c->f, band), 1));
+        fract32 high = opz_sub_q31(opz_sub_q31(x, low), opz_shl_q31(opz_mul_q31(c->q, band), 1));
+        band = opz_add_q31(band, opz_shl_q31(opz_mul_q31(c->f, high), 1));
+    }
+    s->low = low;
+    s->band = band;
+    return low;
+}
+
+/* ---- time ---------------------------------------------------------------------------------------------------- */
+
+/* Per-sample multiplier that decays by 1/e in `samples` samples (~1 - 1/samples), Q31. Per block. */
+static inline fract32 opz_decay_coef(uint32_t samples)
+{
+    return (fract32)(0x7fffffffu - opz_div_one_by(samples < 2 ? 2 : samples));
+}
+
+/* Milliseconds -> samples (0..~97 s). */
+static inline uint32_t opz_ms(uint32_t ms) { return ms * 441u / 10u; }
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* OPZ_DSP_H */

@@ -1,0 +1,297 @@
+/*
+ * opzsim — run an op-zoo engine (built for the host) the way the OP-Z OS calls it, from a scenario.
+ *
+ *   opzsim -e build/sim/NAME.dylib [-o out.wav] [-j report.json] [--track NAME] scenario.scn
+ *
+ * Exit codes: 0 ok, 1 usage or I/O, 2 engine refused (exports, initModule), 3 an expectation failed,
+ * 4 an ABI rule was broken or the engine crashed (and warnings with --werror). dev/sim/README.md.
+ */
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "host.h"
+
+int g_errors, g_warnings, g_verbose;
+
+#define MAX_MESSAGES 32
+static char s_messages[MAX_MESSAGES][512];
+static int s_message_error[MAX_MESSAGES], s_nmessages;
+static Engine s_engine;
+
+static void message(int error, const char *fmt, va_list ap)
+{
+    char buf[512];
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    fprintf(stderr, "%s %s\n", error ? "error  " : "warning", buf);
+    if (s_nmessages < MAX_MESSAGES) {
+        snprintf(s_messages[s_nmessages], sizeof s_messages[0], "%s", buf);
+        s_message_error[s_nmessages++] = error;
+    }
+}
+
+void sim_error(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    message(1, fmt, ap);
+    va_end(ap);
+    g_errors++;
+}
+
+void sim_warning(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    message(0, fmt, ap);
+    va_end(ap);
+    g_warnings++;
+}
+
+void sim_info(const char *tag, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(stderr, "%-7s ", tag);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+}
+
+/* A crash inside the engine is what reboots an OP-Z: report where and stop. */
+static void on_crash(int sig)
+{
+    const char *what = sig == SIGSEGV ? "invalid memory access" : sig == SIGBUS ? "misaligned or invalid access"
+                       : sig == SIGILL ? "illegal instruction" : sig == SIGFPE ? "arithmetic exception" : "signal";
+    const char *hint = "";
+    const char *call = g_call;
+    if (call && !strcmp(call, "renderFX") && g_call_master) hint = ": on master out is NULL, process in place into in";
+    else if (call && strstr(call, "params = NULL")) hint = ": params can be NULL in an effect's onNoteOn, never read it there";
+    fprintf(stderr, "error   %s: crashed in %s (%s)%s; on the device this reboots the OP-Z\n", s_engine.name,
+            call ? call : "the host", what, hint);
+    _exit(4);
+}
+
+static void usage(FILE *f)
+{
+    fprintf(f, "usage: opzsim -e ENGINE.dylib [options] SCENARIO.scn\n"
+               "  -e, --engine PATH   the engine, built for the host (make -C dev/sim engine)\n"
+               "  -o, --out PATH      write the render as a 32-bit stereo WAV (44.1 kHz)\n"
+               "  -j, --json PATH     write a JSON report\n"
+               "  -t, --track NAME    track for scenarios that name none (default: lead, or fx1 for effects)\n"
+               "      --trackmask M   the plug's trackmask: warn about tracks outside it\n"
+               "      --no-check-add  skip the probe renders (adds into out, per-voice globals, voice peak)\n"
+               "      --werror        warnings fail the run (exit 4)\n"
+               "  -v, --verbose       log events and callbacks\n");
+}
+
+static void json_str(FILE *f, const char *s)
+{
+    fputc('"', f);
+    for (; *s; s++) {
+        if (*s == '"' || *s == '\\') fprintf(f, "\\%c", *s);
+        else if ((unsigned char)*s < 0x20) fprintf(f, "\\u%04x", *s);
+        else fputc(*s, f);
+    }
+    fputc('"', f);
+}
+
+int main(int argc, char **argv)
+{
+    const char *engine = NULL, *out = NULL, *json = NULL, *scenario = NULL, *track_arg = NULL;
+    int trackmask = -1, check_add = 1, werror = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+#define VALUE() (i + 1 < argc ? argv[++i] : (usage(stderr), exit(1), ""))
+        if (!strcmp(a, "-e") || !strcmp(a, "--engine")) engine = VALUE();
+        else if (!strcmp(a, "-o") || !strcmp(a, "--out")) out = VALUE();
+        else if (!strcmp(a, "-j") || !strcmp(a, "--json")) json = VALUE();
+        else if (!strcmp(a, "-t") || !strcmp(a, "--track")) track_arg = VALUE();
+        else if (!strcmp(a, "--trackmask")) trackmask = (int)strtol(VALUE(), NULL, 0);
+        else if (!strcmp(a, "--no-check-add")) check_add = 0;
+        else if (!strcmp(a, "--werror")) werror = 1;
+        else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) g_verbose = 1;
+        else if (!strcmp(a, "-h") || !strcmp(a, "--help")) { usage(stdout); return 0; }
+        else if (a[0] == '-') { fprintf(stderr, "error   unknown option %s\n", a); usage(stderr); return 1; }
+        else scenario = a;
+#undef VALUE
+    }
+    if (!engine || !scenario) {
+        usage(stderr);
+        return 1;
+    }
+    signal(SIGSEGV, on_crash);
+    signal(SIGBUS, on_crash);
+    signal(SIGILL, on_crash);
+    signal(SIGFPE, on_crash);
+
+    static ModuleCallbackInterface cb;
+    sim_callbacks_init(&cb);
+    if (engine_load(&s_engine, engine, &cb)) return 2;
+
+    int default_track = s_engine.is_fx ? OPZ_TRACK_FX1 : OPZ_TRACK_LEAD;
+    if (track_arg && (default_track = track_from_name(track_arg)) < 0) {
+        fprintf(stderr, "error   unknown track %s\n", track_arg);
+        return 1;
+    }
+    static Scenario sc;
+    if (scenario_load(&sc, scenario, default_track)) return 1;
+    if (trackmask >= 0)
+        for (int t = 0; t < SIM_TRACKS; t++)
+            if (sc.used[t] && !(trackmask & (1 << t)))
+                sim_warning("%s: track %s is outside the plug's trackmask 0x%x", s_engine.name, track_name(t), trackmask);
+    if (host_setup(&s_engine, &sc, check_add)) return 1;
+
+    int64_t frames = sc.frames, nblocks = frames / OPZ_BLOCK_FRAMES;
+    fract32 *buf = calloc((size_t)frames * 2, sizeof(fract32));
+    int *active = calloc((size_t)nblocks + 1, sizeof(int));
+    int ev = 0;
+    for (int64_t b = 0; b < nblocks; b++) {
+        int64_t t0 = b * OPZ_BLOCK_FRAMES;
+        for (; ev < sc.nevents && sc.events[ev].time <= t0; ev++) host_event(&sc, &sc.events[ev]);
+        sim_seq_clock(t0);
+        for (int s = 0; s < sc.nsweeps; s++) {
+            const SimSweep *w = &sc.sweeps[s];
+            if (t0 < w->start || t0 >= w->end + OPZ_BLOCK_FRAMES) continue;
+            int64_t pos = t0 < w->end ? t0 : w->end;
+            double x = w->from + (double)(w->to - w->from) * (double)(pos - w->start) / (double)(w->end - w->start);
+            host_set_param(w->track, w->index, (int)(x + 0.5));
+        }
+        fract32 l[OPZ_BLOCK_FRAMES] = { 0 }, r[OPZ_BLOCK_FRAMES] = { 0 };
+        host_block(&sc, t0, l, r);
+        active[b] = g_host.active;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            buf[(t0 + i) * 2] = l[i];
+            buf[(t0 + i) * 2 + 1] = r[i];
+        }
+    }
+    int active_end = nblocks ? active[nblocks - 1] : 0;
+
+    double peak = peak_dbfs(buf, 0, frames), rms = rms_dbfs(buf, 0, frames), vpeak = lin_dbfs(g_host.voice_peak);
+    sim_info("render", "%s: %lld frames (%.2f s), peak %.1f dBFS, rms %.1f dBFS", sc.path, (long long)frames,
+             (double)frames / OPZ_SAMPLE_RATE, peak, rms);
+
+    /* expectations */
+    int failed = 0;
+    char results[64][160];
+    int result_ok[64], nresults = 0;
+    for (int i = 0; i < sc.nexpects; i++) {
+        const SimExpect *x = &sc.expects[i];
+        int64_t from = x->from < frames ? x->from : frames, to = x->to < frames ? x->to : frames;
+        char what[160];
+        int ok = 1;
+        double v;
+        switch (x->type) {
+        case EXP_SOUND:
+            v = rms_dbfs(buf, from, to);
+            ok = v > -60.0;
+            snprintf(what, sizeof what, "sound in frames %lld-%lld (rms %.1f dBFS > -60)", (long long)from, (long long)to, v);
+            break;
+        case EXP_SILENCE:
+            v = peak_dbfs(buf, from, to);
+            ok = v < -90.0;
+            snprintf(what, sizeof what, "silence in frames %lld-%lld (peak %.1f dBFS < -90)", (long long)from, (long long)to, v);
+            break;
+        case EXP_IDLE: {
+            int64_t blk = (x->from + OPZ_BLOCK_FRAMES - 1) / OPZ_BLOCK_FRAMES;
+            int n = active[blk > nblocks ? nblocks - 1 : blk ? blk - 1 : 0];
+            ok = s_engine.is_fx || n == 0;
+            snprintf(what, sizeof what, "every voice free by frame %lld (%d active)", (long long)x->from, n);
+            break;
+        }
+        case EXP_UNCHANGED:
+            ok = s_engine.is_fx && g_host.unchanged;
+            snprintf(what, sizeof what, "effect output identical to its input");
+            break;
+        case EXP_PEAK_BELOW:
+            ok = peak < x->value;
+            snprintf(what, sizeof what, "peak %.1f dBFS below %.1f", peak, x->value);
+            break;
+        case EXP_VOICE_PEAK_BELOW:
+            ok = !s_engine.is_fx && check_add && vpeak < x->value;
+            snprintf(what, sizeof what, "voice peak %.1f dBFS below %.1f", vpeak, x->value);
+            break;
+        }
+        sim_info("expect", "line %d: %s: %s", x->line, what, ok ? "ok" : "FAILED");
+        failed += !ok;
+        if (nresults < 64) {
+            snprintf(results[nresults], sizeof results[0], "line %d: %s", x->line, what);
+            result_ok[nresults++] = ok;
+        }
+    }
+
+    /* report */
+    if (!s_engine.is_fx) {
+        for (int t = 0; t < SIM_INSTR_TRACKS; t++)
+            if (g_tracks[t].nvoices) {
+                int n = 0;
+                for (int v = 0; v < g_tracks[t].nvoices; v++) n += g_tracks[t].voices[v].active;
+                sim_info("voices", "%s: %d of %d used at most, %d active at the end", track_name(t), g_tracks[t].max_used,
+                         g_tracks[t].nvoices, n);
+            }
+        if (g_host.stolen) sim_info("voices", "%d note(s) took a busy voice (faded first)", g_host.stolen);
+        if (active_end)
+            sim_warning("%s: %d voice(s) still sounding at the end: the envelope must reach stage 0 (or add tail)",
+                        s_engine.name, active_end);
+        if (check_add) {
+            sim_info("level", "loudest single voice %.1f dBFS (OPZ_VOICE_PEAK: -12.0 at velocity 127)", vpeak);
+            if (g_host.voice_peak > 0.25 * 1.1220184543)
+                sim_warning("%s: one voice reaches %.1f dBFS, louder than OPZ_VOICE_PEAK (-12 dBFS) + 1 dB",
+                            s_engine.name, vpeak);
+        }
+        double ns = g_host.voice_blocks ? g_host.inst_ns / ((double)g_host.voice_blocks * OPZ_BLOCK_FRAMES) : 0;
+        sim_info("time", "%.1f ns per sample per voice (host CPU; opz cycles measures Blackfin cycles)", ns);
+    } else {
+        double ns = g_host.fx_blocks ? g_host.fx_ns / ((double)g_host.fx_blocks * OPZ_BLOCK_FRAMES) : 0;
+        sim_info("time", "%.1f ns per sample (host CPU; opz cycles measures Blackfin cycles)", ns);
+    }
+
+    int rc = 0;
+    if (out && wav_write(out, buf, frames)) {
+        fprintf(stderr, "error   cannot write %s\n", out);
+        rc = 1;
+    }
+    if (!rc) rc = g_errors || (werror && g_warnings) ? 4 : failed ? 3 : 0;
+    if (json) {
+        FILE *f = fopen(json, "w");
+        if (!f) {
+            fprintf(stderr, "error   cannot write %s\n", json);
+            return 1;
+        }
+        fprintf(f, "{\n  \"engine\": ");
+        json_str(f, s_engine.name);
+        fprintf(f, ",\n  \"kind\": \"%s\",\n  \"scenario\": ", s_engine.is_fx ? "effect" : "instrument");
+        json_str(f, sc.path);
+        fprintf(f, ",\n  \"exit\": %d,\n  \"frames\": %lld,\n  \"peak_dbfs\": %.2f,\n  \"rms_dbfs\": %.2f,\n", rc,
+                (long long)frames, peak, rms);
+        if (!s_engine.is_fx && check_add) fprintf(f, "  \"voice_peak_dbfs\": %.2f,\n", vpeak);
+        fprintf(f, "  \"voices_active_at_end\": %d,\n  \"expectations\": [", active_end);
+        for (int i = 0; i < nresults; i++) {
+            fprintf(f, "%s\n    { \"ok\": %s, \"what\": ", i ? "," : "", result_ok[i] ? "true" : "false");
+            json_str(f, results[i]);
+            fprintf(f, " }");
+        }
+        fprintf(f, "%s],\n  \"errors\": [", nresults ? "\n  " : "");
+        int first = 1;
+        for (int i = 0; i < s_nmessages; i++)
+            if (s_message_error[i]) {
+                fprintf(f, "%s", first ? "" : ", ");
+                json_str(f, s_messages[i]);
+                first = 0;
+            }
+        fprintf(f, "],\n  \"warnings\": [");
+        first = 1;
+        for (int i = 0; i < s_nmessages; i++)
+            if (!s_message_error[i]) {
+                fprintf(f, "%s", first ? "" : ", ");
+                json_str(f, s_messages[i]);
+                first = 0;
+            }
+        fprintf(f, "]\n}\n");
+        fclose(f);
+    }
+    return rc;
+}

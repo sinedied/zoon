@@ -1,0 +1,14 @@
+# Host self-test: a chord on the lead track (3 voices: one note steals), released, then a note across a bend.
+tempo 120
+steps 8
+tail 1.0
+track lead
+preset 0 0 0 40 200 20 0 0 128 0 128 200 0 0 64 0 0 0
+note 0 C4 2 127
+note 0 E4 2 100
+note 0 G4 2 100
+note 1 B4 1 100
+note 4 A4 2 100
+bend 5 200
+expect sound 0 2
+expect idle 20

@@ -1,0 +1,437 @@
+/*
+ * callbacks.c — opzsim's ModuleCallbackInterface: sequencer keys and clock, the host envelopes (ADSR and drum AHD),
+ * the five shared tables in the device formats, and sample access.
+ *
+ * The envelope stage machines follow the OS's behaviour as documented in dev/sdk/README.md; the attack and
+ * decay/release rate curves and the tables are generated from formulas (fits to the device's curves), never copied.
+ * All maths that feeds audio is libm-free and built with -ffp-contract=off, so renders are the same on every machine.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "host.h"
+
+SimSeq g_seq = { .bpm = 120, .playing = 1 };
+int g_sample_loaded;
+
+#define PI  3.14159265358979323846
+#define LN2 0.69314718055994530942
+
+/* ---- deterministic maths -------------------------------------------------------------------------------------- */
+
+double sim_sin(double x)
+{
+    double turns = x / (2.0 * PI);
+    int64_t k = (int64_t)(turns + (turns >= 0 ? 0.5 : -0.5));
+    x -= (double)k * 2.0 * PI;                       /* [-pi, pi] */
+    if (x > PI / 2) x = PI - x;
+    if (x < -PI / 2) x = -PI - x;                    /* [-pi/2, pi/2] */
+    double term = x, sum = x, x2 = x * x;
+    for (int n = 1; n < 20; n++) {
+        term = -term * x2 / (double)((2 * n) * (2 * n + 1));
+        sum += term;
+    }
+    return sum;
+}
+
+static double sim_cos(double x) { return sim_sin(x + PI / 2); }
+
+double sim_exp2(double x)
+{
+    int64_t n = (int64_t)x;
+    if ((double)n > x) n--;                          /* floor */
+    double f = (x - (double)n) * LN2, term = 1.0, sum = 1.0;
+    for (int i = 1; i < 30; i++) {
+        term = term * f / (double)i;
+        sum += term;
+    }
+    for (; n > 0; n--) sum *= 2.0;
+    for (; n < 0; n++) sum *= 0.5;
+    return sum;
+}
+
+static double sim_exp(double x) { return sim_exp2(x / LN2); }
+
+static double sim_sqrt(double a)
+{
+    if (a <= 0) return 0;
+    double x = a > 1 ? a : 1;
+    for (int i = 0; i < 200; i++) {
+        double y = 0.5 * (x + a / x);
+        if (y >= x) break;
+        x = y;
+    }
+    return x;
+}
+
+static fract32 q31(double x)
+{
+    double v = x * 2147483648.0;
+    if (v >= 2147483647.0) return SIM_FULL;
+    if (v <= -2147483648.0) return INT32_MIN;
+    return (fract32)(int64_t)(v + (v >= 0 ? 0.5 : -0.5));
+}
+
+/* ---- shared tables (device formats; formulas from dev/sdk/README.md) ------------------------------------------ */
+
+static fract32 s_klp[OPZ_KLP_LEN];
+static fract32 s_sine[OPZ_SINE_LEN + 1];
+static int16_t s_sine16[OPZ_SINE16_LEN];
+static fract32 s_rf[5][OPZ_RF_ROWS * OPZ_RF_COLS];
+static const fract32 *s_rf_ptr[5];
+static fract32 s_release[OPZ_RELEASE_LEN];
+
+static void rf_column(int col, int row, double c[5])
+{
+    static const double freqs[30] = { 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
+                                      1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500,
+                                      16000, 20000 };
+    static const double q_lp[9] = { 0.2, 0.4, 0.6, 0.8, 1.0, 4.0, 8.0, 16.0, 16.0 };
+    static const double q_hp[9] = { 0.2, 0.4, 0.6, 0.8, 1.0, 2.0, 3.0, 4.0, 4.0 };
+    if (col >= 30 && col <= 34) {                    /* flat */
+        c[0] = 1;
+        c[1] = c[2] = c[3] = c[4] = 0;
+        return;
+    }
+    int lp = col < 30;
+    double f = freqs[lp ? col : col - 35], q = lp ? q_lp[row] : q_hp[row];
+    double w = 2 * PI * f / OPZ_SAMPLE_RATE, cw = sim_cos(w), al = sim_sin(w) / (2 * q), a0 = 1 + al;
+    double b0 = lp ? (1 - cw) / 2 : (1 + cw) / 2;
+    c[0] = b0 / a0;
+    c[1] = (lp ? (1 - cw) : -(1 + cw)) / 2 / a0;
+    c[2] = b0 / a0;
+    c[3] = -cw / a0;
+    c[4] = (1 - al) / a0;
+}
+
+static void tables_init(void)
+{
+    const double ln2000 = 7.6009024595420822, g2 = 0.70710678118654752440;
+    for (int i = 0; i < OPZ_KLP_LEN; i++) {         /* two one-poles in series, -3 dB at 10 Hz * 2000^(i/128) */
+        double w = 2 * PI * (10.0 * sim_exp(i / 128.0 * ln2000)) / OPZ_SAMPLE_RATE;
+        double a = (1 - g2 * sim_cos(w)) / (1 - g2);
+        s_klp[i] = q31(1 - (a - sim_sqrt(a * a - 1)));
+    }
+    for (int i = 0; i <= OPZ_SINE_LEN; i++) {
+        double v = OPZ_SINE_PEAK * sim_sin(2 * PI * i / OPZ_SINE_LEN);
+        s_sine[i] = (fract32)(int64_t)(v + (v >= 0 ? 0.5 : -0.5));
+    }
+    for (int k = 0; k < OPZ_SINE16_LEN; k++) {
+        double v = 32768 * sim_sin(2 * PI * k / OPZ_SINE16_LEN);
+        int64_t r = (int64_t)(v + (v >= 0 ? 0.5 : -0.5));
+        s_sine16[k] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+    }
+    for (int row = 0; row < OPZ_RF_ROWS; row++)
+        for (int col = 0; col < OPZ_RF_COLS; col++) {
+            double c[5];
+            rf_column(col, row, c);
+            for (int k = 0; k < 5; k++) s_rf[k][row * OPZ_RF_COLS + col] = q31(c[k]);
+        }
+    for (int k = 0; k < 5; k++) s_rf_ptr[k] = s_rf[k];
+    for (int i = 0; i < OPZ_RELEASE_LEN; i++) {
+        double tau = i == 0 ? 33.64711 : 0.9581 + 248.8227 * i + 11.72398 * sim_exp(0.079528 * i);
+        s_release[i] = q31(sim_exp(-1.0 / tau));
+    }
+}
+
+/* ---- sequencer ------------------------------------------------------------------------------------------------ */
+
+static void seq_set(int key, int value)
+{
+    int id = key & 0xffff, index = (key >> 16) & 0xffff;
+    if (g_verbose) sim_info("cb", "sequencerSetValue(id %d, index %d, %d)", id, index, value);
+    if (id == 1) g_seq.ducker = value;
+    else if (id == 2 && index < SIM_TRACKS) g_seq.fx_timing[index] = value & 0x1f;
+    else if (id == 3 && index < SIM_TRACKS) g_seq.fx_flag[index] = value > 0;
+}
+
+static int seq_get(int key)
+{
+    int id = key & 0xffff, index = (key >> 16) & 0xffff, v;
+    if (id < 16 && g_seq.override_set[id]) v = g_seq.override_value[id];
+    else if (id == 2) v = index < SIM_TRACKS ? g_seq.fx_timing[index] : 0;
+    else if (id == 3) v = index < SIM_TRACKS ? g_seq.fx_flag[index] : 0;
+    else if (id == 4) v = (int)(g_seq.bpm + 0.5);
+    else if (id == 5) v = g_seq.playing;
+    else if (id == 6) v = g_seq.step;
+    else if (id == 7) v = g_seq.tick;
+    else if (id == 8) v = 0;
+    else v = -1;
+    if (g_verbose) sim_info("cb", "sequencerGetValue(id %d, index %d) = %d", id, index, v);
+    return v;
+}
+
+/* Play from (0, 0), or stop as the OS does: the step jumps to 0 (tick < 8) or to the pattern's last step. */
+void sim_seq_transport(int play, int64_t t)
+{
+    if (play) {
+        g_seq.playing = 1;
+        g_seq.step = g_seq.tick = 0;
+        g_seq.origin = t;
+        g_seq.ticks = 0;
+    } else if (g_seq.playing) {
+        g_seq.step = g_seq.tick < 8 ? 0 : 15;
+        g_seq.playing = 0;
+    }
+}
+
+/* 24 ticks per sixteenth (96 per beat), tick k due at k * 44100 * 60 / (96 * BPM) frames, run between blocks; the
+ * counter runs while stopped and the global step wraps at 16. A block reads the tick after the one just played. */
+void sim_seq_clock(int64_t t)
+{
+    while ((double)g_seq.ticks * 27562.5 <= (double)(t - g_seq.origin) * g_seq.bpm) {
+        if (++g_seq.tick == 24) {
+            g_seq.tick = 0;
+            if (++g_seq.step >= 16) g_seq.step = 0;
+        }
+        g_seq.ticks++;
+    }
+}
+
+/* ---- envelopes ------------------------------------------------------------------------------------------------ */
+
+#define ENV_THRESHOLD   0x0010624E   /* ~ -66 dB: release and fade end here, the voice is freed */
+#define ENV_ATTACK_DONE 0x7EB85200   /* 0.99 */
+#define ENV_IDLE_COEF   0x70000000
+
+static int32_t s_attack_step[128], s_decay_coef[128];
+
+/* Rate curves (fits): attack step per sample 2^(-7.444 - 16 i / 127) (i = 0: 0.0526), decay/release time constant
+ * 250 i + 11.5 * 2^(0.115 i) samples (i = 0: 33.6), coefficient e^(-1/tau). i = parameter >> 24. */
+static void env_init(void)
+{
+    for (int i = 0; i < 128; i++) {
+        double step = i == 0 ? 0.0526142940 : sim_exp2(-7.444 - 16.0 * i / 127.0);
+        s_attack_step[i] = (int32_t)(step * 2147483648.0);
+        double tau = i == 0 ? 33.6 : 250.0 * i + 11.5 * sim_exp2(0.115 * i);
+        double c = sim_exp(-1.0 / tau);
+        s_decay_coef[i] = c >= 1.0 ? SIM_FULL : (int32_t)(c * 2147483648.0);
+    }
+}
+
+static int32_t fade_limit(int32_t level) { return (int32_t)(((uint64_t)(uint32_t)level * 0x4D7A7880u) >> 37); }
+
+static int fade_step(SimEnv *e)
+{
+    if (e->level < ENV_THRESHOLD) return 0;
+    int32_t lim = fade_limit(e->level);
+    int32_t st = e->step == INT32_MIN ? SIM_FULL : (e->step < 0 ? -e->step : e->step);
+    e->step = -(st < lim ? st : lim);
+    return 1;
+}
+
+static void env_idle(SimEnv *e)
+{
+    e->stage = OPZ_STAGE_IDLE;
+    e->coef = ENV_IDLE_COEF;
+    e->step = 0;
+}
+
+static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
+{
+    SimEnv *e = (SimEnv *)env;
+    int32_t sustain = (int32_t)(s & 0x7fffffff);
+    int32_t decay = s_decay_coef[(d >> 24) & 127], rel = s_decay_coef[(r >> 24) & 127];
+    if (decay < s_decay_coef[1]) decay = s_decay_coef[1];          /* decay is never faster than index 1 */
+    e->attack_step = s_attack_step[(a >> 24) & 127];
+    if (e->release) {
+        if (e->stage != OPZ_STAGE_IDLE && e->stage < OPZ_STAGE_FADE) {
+            e->coef = rel;
+            e->step = 0;
+            e->stage = OPZ_STAGE_RELEASE;
+        }
+        e->release = 0;
+    }
+    switch (e->stage) {
+    case OPZ_STAGE_ATTACK:
+        if (e->level < ENV_ATTACK_DONE) {
+            e->coef = SIM_FULL;
+            e->step = e->attack_step;
+            return;
+        }
+        e->stage = OPZ_STAGE_DECAY;
+        /* fall through */
+    case OPZ_STAGE_DECAY:
+        if (e->level > sustain) {
+            e->coef = decay;
+            e->step = 0;
+            return;
+        }
+        e->stage = OPZ_STAGE_SUSTAIN;
+        /* fall through */
+    case OPZ_STAGE_SUSTAIN: {
+        int64_t diff = (int64_t)sustain - e->level;
+        e->coef = SIM_FULL;
+        e->step = (int32_t)(diff >> 8);
+        return;
+    }
+    case OPZ_STAGE_RELEASE:
+        if (e->level >= ENV_THRESHOLD) {
+            e->coef = rel;
+            e->step = 0;
+            return;
+        }
+        break;
+    case OPZ_STAGE_FADE:
+    case OPZ_STAGE_FADE2:
+        if (fade_step(e)) return;
+        break;
+    default:
+        return;
+    }
+    env_idle(e);
+}
+
+static int32_t mul_q31(int64_t a, int64_t b)
+{
+    int64_t p = a * b;
+    return p == ((int64_t)1 << 62) ? SIM_FULL : (int32_t)(p >> 31);
+}
+
+/* The drum envelope: positions along the sound, stage 1 attack, 7 hold, 4 decay, 0 done; note-off is ignored. */
+static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t hold_end, uint32_t decay_end,
+                       fract32 coef, fract32 shape)
+{
+    SimEnv *e = (SimEnv *)env;
+    e->release = 0;
+    switch (e->stage) {
+    case OPZ_STAGE_ATTACK:
+        if (attack_end > pos) {
+            e->coef = SIM_FULL;
+            e->step = (int32_t)(0x7fffffffu / (attack_end - pos));
+            return;
+        }
+        e->stage = OPZ_STAGE_HOLD;
+        /* fall through */
+    case OPZ_STAGE_HOLD:
+        if (pos < hold_end) {
+            e->level = SIM_FULL;
+            e->coef = SIM_FULL;
+            e->step = 0;
+            return;
+        }
+        e->stage = OPZ_STAGE_RELEASE;
+        /* fall through */
+    case OPZ_STAGE_RELEASE: {
+        if (decay_end <= pos) break;
+        uint32_t left = decay_end - pos;
+        int32_t span = (int32_t)(decay_end - hold_end);
+        int64_t f = (int64_t)(int32_t)left * ((int64_t)1 << 31) / (span ? span : 1);
+        if (f > SIM_FULL) f = SIM_FULL;
+        if (f < INT32_MIN) f = INT32_MIN;
+        int32_t t = mul_q31(mul_q31(mul_q31(f, shape), shape), shape);
+        int64_t d = (int64_t)SIM_FULL - t;
+        uint32_t u = (uint32_t)(d > SIM_FULL ? SIM_FULL : d < INT32_MIN ? INT32_MIN : d);
+        uint64_t u4 = (uint64_t)u * u >> 31;
+        u4 = (u4 * u) >> 31;
+        u4 = (uint32_t)((u4 * u) >> 31);
+        int32_t lin = -(e->level / (int32_t)(left > OPZ_BLOCK_FRAMES ? left : OPZ_BLOCK_FRAMES));
+        e->coef = coef;
+        e->step = (int32_t)(((int64_t)u4 * lin) >> 31);
+        return;
+    }
+    case OPZ_STAGE_FADE:
+        if (fade_step(e)) return;
+        break;
+    case OPZ_STAGE_FADE2:
+        e->coef = SIM_FULL;
+        if (e->level >= ENV_THRESHOLD) {
+            e->step = -fade_limit(e->level);
+            return;
+        }
+        break;
+    default:
+        return;
+    }
+    env_idle(e);
+}
+
+/* A free voice starts: level 0, attack. */
+void sim_env_note_on(SimEnv *e)
+{
+    e->level = 0;
+    e->stage = OPZ_STAGE_ATTACK;
+    e->coef = SIM_FULL;
+    if (e->attack_step == 0) e->attack_step = s_attack_step[0];
+    e->step = e->attack_step;
+    e->new_note = 1;
+    e->release = 0;
+    e->gate = 1;
+}
+
+void sim_env_note_off(SimEnv *e)
+{
+    e->new_note = 0;
+    e->release = 1;
+    e->gate = 0;
+}
+
+/* A busy voice that must take a new note fades first (stage 5, about -level/256 per sample). */
+void sim_env_fade(SimEnv *e)
+{
+    int64_t lvl = e->level < 0 ? 0 : e->level;
+    e->stage = OPZ_STAGE_FADE;
+    e->coef = 0x7f000000;
+    e->step = -(int32_t)((lvl * 8388607) >> 31);
+    e->release = 0;
+    e->gate = 0;
+}
+
+/* ---- samples, presets, IIR ------------------------------------------------------------------------------------ */
+
+#define SAMPLE_FRAMES 44100
+static int16_t s_sample[SAMPLE_FRAMES];
+static OpzSampleSlice s_slice;
+
+/* `sample builtin`: one second of a decaying 440 Hz sine at -6 dBFS, served for every note of the pack. */
+static const void *get_sample(int pack, uint8_t note)
+{
+    if (g_verbose) sim_info("cb", "getSample(0x%08x, %d)", (unsigned)pack, note);
+    return g_sample_loaded && (uint32_t)pack == SIM_SAMPLE_PACK_ID ? &s_slice : NULL;
+}
+
+static int get_preset_data(int a, int b, void *out)
+{
+    (void)a; (void)b; (void)out;
+    return 0;
+}
+
+static void iir_peak(IIRFilter *f, uint16_t freq, uint8_t gain)
+{
+    (void)f; (void)freq; (void)gain;
+    static int warned;
+    if (!warned++) sim_warning("IIRFilter_updateCoefficientsPeak is not modelled (no TE engine uses it)");
+}
+
+static void iir_filter(IIRFilter *f, fract16 *buf, uint8_t n)
+{
+    (void)f; (void)buf; (void)n;
+}
+
+void sim_callbacks_init(ModuleCallbackInterface *cb)
+{
+    tables_init();
+    env_init();
+    for (int i = 0; i < SAMPLE_FRAMES; i++) {
+        double v = 0.5 * sim_exp2(-4.0 * i / SAMPLE_FRAMES) * sim_sin(2 * PI * 440.0 * i / OPZ_SAMPLE_RATE);
+        s_sample[i] = (int16_t)(int32_t)(v * 32767.0 + (v >= 0 ? 0.5 : -0.5));
+    }
+    s_slice.data = s_sample;
+    s_slice.frames = SAMPLE_FRAMES;
+    s_slice.knobs = 8192;
+    s_slice.rate = OPZ_SLICE_RATE_UNITY;
+    memset(cb, 0, sizeof *cb);
+    cb->sequencerSetValue = seq_set;
+    cb->sequencerGetValue = seq_get;
+    cb->k_lp_table = s_klp;
+    cb->g_sine = s_sine;
+    cb->g_sineTable = s_sine16;
+    cb->rFilterCoeffs = s_rf_ptr;
+    cb->releaseTable = s_release;
+    cb->updateParametersADSR = update_adsr;
+    cb->updateParametersAHD = update_ahd;
+    cb->getSample = get_sample;
+    cb->getPresetData = get_preset_data;
+    cb->IIRFilter_updateCoefficientsPeak = iir_peak;
+    cb->IIRFilter_filter = iir_filter;
+}

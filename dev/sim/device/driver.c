@@ -1,0 +1,819 @@
+/*
+ * driver.c — the device bench: one engine's Blackfin build run bare-metal in the GNU Blackfin simulator
+ * (bfin-elf-run) for `opz crashcheck` and `opz cycles` (dev/sim/README.md, "Device bench").
+ *
+ * `opz` generates bench.h (the cases, the engine's layout, the OS tables) and image.c (the engine's slot image, byte
+ * for byte at the slot base). Like the OS, the driver finds the entry points through the export table at the slot
+ * base, zero-fills the engine's .bss, calls initModule once, then per case: init and onNoteOn for each voice, render
+ * or renderFX for N blocks (with knob sweeps, parameter and pitch streams, retriggers and note-offs), and reads the
+ * CYCLES counter around every call.
+ *
+ * Every engine call goes through bench_call (checks.S) on a painted stack of its own per entry point, with L0-L3,
+ * LC0/LC1 = 0 and known callee-saved registers. After each call: registers, guards after the state areas (280/200
+ * bytes), the output buffer, the envelope records and the FX buffer, params and the FX input unchanged; after each
+ * case: the engine's code and constants unchanged, the slot window past the engine untouched, scratch use. The
+ * simulator itself stops on misaligned accesses, the NULL page, unmapped memory and illegal instructions.
+ *
+ * Output, one line each through the simulator's write call: M (initModule), C (case starts), F (finding),
+ * T/U (renders on half-written states begin/end), R (case results), K (stack and scratch high-water marks), D (done),
+ * E (fatal). MIT licence.
+ */
+#include "opz_engine.h"
+
+#define MAX_VOICES   24
+#define Q31_ONE      0x7fffffff
+#define STREAM_WORDS (OPZ_NUM_PARAMS + 2)
+
+typedef struct BenchRange {
+    uint32_t addr, len;
+} BenchRange;
+
+typedef struct BenchCase {
+    uint8_t params[OPZ_NUM_PARAMS]; /* parameter bytes */
+    uint8_t track, velocity, nvoices;
+    uint8_t raw;                    /* 1: P1 and P2 are the words p_raw, not bytes */
+    uint8_t notes[MAX_VOICES];      /* one per voice; effects: notes on the FX track, 255 = none */
+    uint32_t pitch[MAX_VOICES];     /* render's pitch word per voice */
+    uint16_t blocks, warmup;        /* blocks before `warmup` are left out of the steady mean */
+    uint16_t release_at;            /* block of the note-offs (0: never) */
+    uint16_t knobs;                 /* > 0: P1 and P2 sweep 0..255..0 every `knobs` blocks (from warmup) */
+    uint16_t retrigger;             /* > 0: every N blocks the next voice is struck again (FX: the next note, then
+                                       the OS's re-send onNoteOn(note, 0, state, NULL) halfway) */
+    uint16_t stream_rows;           /* > 0: from warmup, block b takes row (b - warmup) % rows of `stream`: 18 params,
+                                       then the pitch at the block's start and end (instruments) or the bend (FX) */
+    uint8_t double_off;             /* note-off twice (what the OS does under CPU overload) */
+    uint8_t pad;
+    uint32_t p_raw[2];
+    const uint32_t *stream;
+} BenchCase;
+
+#include "bench.h"
+
+/* ---- simulator I/O: libgloss system calls (EXCPT 0, P0 = number, R0 -> argument block) ----------------------- */
+
+static int sim_syscall(int nr, uint32_t *args)
+{
+    register int r0 __asm__("R0") = (int)args;
+    register int p0 __asm__("P0") = nr;
+    __asm__ volatile("EXCPT 0;" : "+r"(r0), "+r"(p0) : : "R1", "R2", "R3", "P1", "P2", "cc", "memory");
+    return r0;
+}
+
+void bench_exit(int code)
+{
+    uint32_t args[1] = { (uint32_t)code };
+    sim_syscall(1, args);
+}
+
+static char s_line[256];
+static uint32_t s_len;
+
+static void flush(void)
+{
+    uint32_t args[3] = { 1, (uint32_t)s_line, s_len };
+    sim_syscall(5, args);
+    s_len = 0;
+}
+
+static void put(const char *s)
+{
+    while (*s) {
+        if (s_len == sizeof s_line) flush();
+        s_line[s_len++] = *s++;
+    }
+}
+
+static void put_u(uint64_t v)
+{
+    char buf[24];
+    int i = sizeof buf - 1;
+    buf[i] = 0;
+    do {
+        buf[--i] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v);
+    put(buf + i);
+}
+
+static void kv(const char *k, uint64_t v)
+{
+    put(" ");
+    put(k);
+    put("=");
+    put_u(v);
+}
+
+static void line_end(void)
+{
+    put("\n");
+    flush();
+}
+
+/* ---- cycles ----------------------------------------------------------------------------------------------------- */
+
+static inline uint32_t cycles(void)
+{
+    uint32_t c;
+    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+    return c;
+}
+
+typedef struct Stat {
+    uint32_t n, min, max;
+    uint64_t sum;
+} Stat;
+
+static void stat_reset(Stat *s)
+{
+    s->n = 0;
+    s->min = 0xffffffffu;
+    s->max = 0;
+    s->sum = 0;
+}
+
+static void stat_add(Stat *s, uint32_t v)
+{
+    s->n++;
+    s->sum += v;
+    if (v < s->min) s->min = v;
+    if (v > s->max) s->max = v;
+}
+
+static void put_stat(const char *prefix, const Stat *s)
+{
+    char k[24];
+    const char *tail[4] = { "_n", "_min", "_max", "_sum" };
+    uint64_t val[4] = { s->n, s->n ? s->min : 0, s->max, s->sum };
+    for (int t = 0; t < 4; t++) {
+        int i = 0;
+        for (const char *p = prefix; *p; p++) k[i++] = *p;
+        for (const char *p = tail[t]; *p; p++) k[i++] = *p;
+        k[i] = 0;
+        kv(k, val[t]);
+    }
+}
+
+/* ---- the host: envelopes (the same model as dev/sim/src/callbacks.c), sequencer, tables -------------------------- */
+
+typedef struct Env {
+    int32_t attack_step, level, coef, step, stage;
+    uint8_t new_note, release, pad, gate;
+} Env;
+
+#define ENV_THRESHOLD   0x0010624E
+#define ENV_ATTACK_DONE 0x7EB85200
+#define ENV_IDLE_COEF   0x70000000
+
+static uint32_t s_cb_cycles;
+
+static int32_t fade_limit(int32_t level) { return (int32_t)(((uint64_t)(uint32_t)level * 0x4D7A7880u) >> 37); }
+
+static int fade_step(Env *e)
+{
+    if (e->level < ENV_THRESHOLD) return 0;
+    int32_t lim = fade_limit(e->level);
+    int32_t st = e->step == INT32_MIN ? Q31_ONE : (e->step < 0 ? -e->step : e->step);
+    e->step = -(st < lim ? st : lim);
+    return 1;
+}
+
+static void env_idle(Env *e)
+{
+    e->stage = OPZ_STAGE_IDLE;
+    e->coef = ENV_IDLE_COEF;
+    e->step = 0;
+}
+
+static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
+{
+    uint32_t t0 = cycles();
+    Env *e = (Env *)env;
+    int32_t sustain = (int32_t)(s & 0x7fffffff);
+    int32_t decay = bench_decay_coef[(d >> 24) & 127], rel = bench_decay_coef[(r >> 24) & 127];
+    if (decay < bench_decay_coef[1]) decay = bench_decay_coef[1];
+    e->attack_step = bench_attack_step[(a >> 24) & 127];
+    if (e->release) {
+        if (e->stage != OPZ_STAGE_IDLE && e->stage < OPZ_STAGE_FADE) {
+            e->coef = rel;
+            e->step = 0;
+            e->stage = OPZ_STAGE_RELEASE;
+        }
+        e->release = 0;
+    }
+    switch (e->stage) {
+    case OPZ_STAGE_ATTACK:
+        if (e->level < ENV_ATTACK_DONE) {
+            e->coef = Q31_ONE;
+            e->step = e->attack_step;
+            goto done;
+        }
+        e->stage = OPZ_STAGE_DECAY;
+        /* fall through */
+    case OPZ_STAGE_DECAY:
+        if (e->level > sustain) {
+            e->coef = decay;
+            e->step = 0;
+            goto done;
+        }
+        e->stage = OPZ_STAGE_SUSTAIN;
+        /* fall through */
+    case OPZ_STAGE_SUSTAIN:
+        e->coef = Q31_ONE;
+        e->step = (int32_t)(((int64_t)sustain - e->level) >> 8);
+        goto done;
+    case OPZ_STAGE_RELEASE:
+        if (e->level >= ENV_THRESHOLD) {
+            e->coef = rel;
+            e->step = 0;
+            goto done;
+        }
+        break;
+    case OPZ_STAGE_FADE:
+    case OPZ_STAGE_FADE2:
+        if (fade_step(e)) goto done;
+        break;
+    default:
+        goto done;
+    }
+    env_idle(e);
+done:
+    s_cb_cycles += cycles() - t0;
+}
+
+static int32_t mul_q31(int64_t a, int64_t b)
+{
+    int64_t p = a * b;
+    return p == ((int64_t)1 << 62) ? Q31_ONE : (int32_t)(p >> 31);
+}
+
+static void update_ahd(ADSR *env, uint32_t pos, uint32_t ae, uint32_t he, uint32_t de, fract32 coef, fract32 shape)
+{
+    uint32_t t0 = cycles();
+    Env *e = (Env *)env;
+    e->release = 0;
+    switch (e->stage) {
+    case OPZ_STAGE_ATTACK:
+        if (ae > pos) {
+            e->coef = Q31_ONE;
+            e->step = (int32_t)(0x7fffffffu / (ae - pos));
+            goto done;
+        }
+        e->stage = OPZ_STAGE_HOLD;
+        /* fall through */
+    case OPZ_STAGE_HOLD:
+        if (pos < he) {
+            e->level = Q31_ONE;
+            e->coef = Q31_ONE;
+            e->step = 0;
+            goto done;
+        }
+        e->stage = OPZ_STAGE_RELEASE;
+        /* fall through */
+    case OPZ_STAGE_RELEASE: {
+        if (de <= pos) break;
+        uint32_t left = de - pos;
+        int32_t span = (int32_t)(de - he);
+        int64_t f = (int64_t)(int32_t)left * ((int64_t)1 << 31) / (span ? span : 1);
+        if (f > Q31_ONE) f = Q31_ONE;
+        if (f < INT32_MIN) f = INT32_MIN;
+        int32_t t = mul_q31(mul_q31(mul_q31(f, shape), shape), shape);
+        int64_t d = (int64_t)Q31_ONE - t;
+        uint32_t u = (uint32_t)(d > Q31_ONE ? Q31_ONE : d < INT32_MIN ? INT32_MIN : d);
+        uint64_t u4 = (uint64_t)u * u >> 31;
+        u4 = (u4 * u) >> 31;
+        u4 = (uint32_t)((u4 * u) >> 31);
+        int32_t lin = -(e->level / (int32_t)(left > OPZ_BLOCK_FRAMES ? left : OPZ_BLOCK_FRAMES));
+        e->coef = coef;
+        e->step = (int32_t)(((int64_t)u4 * lin) >> 31);
+        goto done;
+    }
+    case OPZ_STAGE_FADE:
+        if (fade_step(e)) goto done;
+        break;
+    case OPZ_STAGE_FADE2:
+        e->coef = Q31_ONE;
+        if (e->level >= ENV_THRESHOLD) {
+            e->step = -fade_limit(e->level);
+            goto done;
+        }
+        break;
+    default:
+        goto done;
+    }
+    env_idle(e);
+done:
+    s_cb_cycles += cycles() - t0;
+}
+
+static void seq_set(int key, int value) { (void)key; (void)value; }
+
+static int seq_get(int key)
+{
+    switch (key & 0xffff) {
+    case OPZ_SEQ_TEMPO: return 120;
+    case OPZ_SEQ_PLAYING: return 1;
+    case 2: case 3: case 6: case 7: case 8: return 0;
+    default: return -1;
+    }
+}
+
+static const void *get_sample(int pack, uint8_t note) { (void)pack; (void)note; return 0; }
+
+static const fract32 *const s_rf[5] = { bench_rf0, bench_rf1, bench_rf2, bench_rf3, bench_rf4 };
+
+static const ModuleCallbackInterface s_cb = {
+    seq_set, seq_get, bench_klp, bench_sine, bench_sine16, s_rf, bench_release, update_adsr, update_ahd, get_sample,
+    0, 0, 0,
+};
+
+/* ---- the engine: entry points through the export table, as the OS loader finds them ----------------------------- */
+
+typedef uint32_t (*InitModuleFn)(uint32_t, const ModuleCallbackInterface *, uint32_t *);
+
+static int str_eq(const char *a, const char *b)
+{
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+static const void *find_export(const char *name)
+{
+    const uint32_t *t = (const uint32_t *)ENGINE_BASE;
+    if (t[0] != OPZ_EXPORT_MAGIC0 || t[1] != OPZ_EXPORT_MAGIC1) return 0;
+    for (t += 2; t[0]; t += 2)
+        if (str_eq((const char *)t[0], name)) return (const void *)t[1];
+    return 0;
+}
+
+static const void *f_init_module, *f_init, *f_note_on, *f_note_off, *f_render;
+
+/* ---- buffers and checks ----------------------------------------------------------------------------------------- */
+
+#define GUARD_WORDS 16
+#define PAINT       0xa5c3e1f0u
+#define STATE_WORDS (STATE_LIMIT / 4)
+#define TORN        MAX_VOICES          /* the state slot of the renders on half-written states */
+#define FX_MEM      ((uint32_t *)0x81000000u)
+#define FX_MEM_MAX  OPZ_FX1_POOL_BYTES
+#define STACK_WORDS 2048                /* 8 KB per entry point */
+#define STACK_PAINT 0x5ca1ab1eu
+#define SCRATCH_PAINT 0x3c3c5a5au
+
+static uint32_t s_state[MAX_VOICES + 1][STATE_WORDS + GUARD_WORDS];
+static struct { Env e; uint32_t guard[GUARD_WORDS]; } s_env[MAX_VOICES + 1];
+static struct { uint32_t pre[GUARD_WORDS]; fract32 v[2 * OPZ_BLOCK_FRAMES]; uint32_t post[GUARD_WORDS]; } s_outb;
+#define s_out (s_outb.v)
+static fract32 s_in[2 * OPZ_BLOCK_FRAMES], s_in_copy[2 * OPZ_BLOCK_FRAMES];
+static uint32_t s_params[OPZ_NUM_PARAMS], s_params_copy[OPZ_NUM_PARAMS];
+static uint32_t s_pitch[MAX_VOICES];
+static uint8_t s_pending[MAX_VOICES];
+static uint32_t s_scratch[1024 / 4];
+static uint32_t s_seed = 1;
+static uint32_t s_fx_guard;
+
+enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
+enum { F_LREG = 1, F_LC, F_CALLEE, F_SP, F_STATE, F_OUT, F_ENV, F_PARAMS, F_INPUT, F_FXMEM, F_CODE, F_TAIL, F_STACK,
+       F_SCRATCH };
+
+typedef struct CallRegs { uint32_t ret, l[4], lc[2], saved[8], sp; } CallRegs;
+extern CallRegs bench_regs;
+uint32_t bench_call(const void *fn, const uint32_t *args, uint32_t *stack_top);
+void bench_nop(void);
+
+static uint32_t s_stack[E_COUNT][STACK_WORDS];
+static uint32_t s_call_overhead, s_overhead;
+static uint32_t s_case = 0xffff;
+static uint32_t s_reported[E_COUNT + 1];
+static uint32_t s_ro_sum, s_scratch_max;
+static const uint32_t k_saved[8] = { 0x0bad0004u, 0x0bad0005u, 0x0bad0006u, 0x0bad0007u,
+                                     0x0bad0013u, 0x0bad0014u, 0x0bad0015u, 0x0bad00ffu };
+
+static void zero(void *p, uint32_t n)
+{
+    volatile uint8_t *b = p;
+    while (n--) *b++ = 0;
+}
+
+static void paint(uint32_t *p, uint32_t words, uint32_t v)
+{
+    while (words--) *p++ = v;
+}
+
+static int first_changed(const uint32_t *p, uint32_t words, uint32_t v)
+{
+    for (uint32_t i = 0; i < words; i++)
+        if (p[i] != v) return (int)i;
+    return -1;
+}
+
+static void finding(int code, int entry, uint32_t a, uint32_t b)
+{
+    if (s_reported[entry] & (1u << code)) return;  /* once per case, check and entry point */
+    s_reported[entry] |= 1u << code;
+    put("F");
+    kv("case", s_case);
+    kv("code", (uint64_t)code);
+    kv("entry", (uint64_t)entry);
+    kv("a", a);
+    kv("b", b);
+    line_end();
+}
+
+static void check_after(int e, int voice, int fx_render)
+{
+    int i;
+    if (voice >= 0 && (i = first_changed(&s_state[voice][STATE_WORDS], GUARD_WORDS, PAINT)) >= 0) {
+        finding(F_STATE, e, (uint32_t)voice, (uint32_t)(STATE_LIMIT + 4 * i));
+        paint(&s_state[voice][STATE_WORDS], GUARD_WORDS, PAINT);
+    }
+    if (voice >= 0 && !ENGINE_IS_FX && (i = first_changed(s_env[voice].guard, GUARD_WORDS, PAINT)) >= 0) {
+        finding(F_ENV, e, (uint32_t)voice, (uint32_t)(sizeof(Env) + 4 * i));
+        paint(s_env[voice].guard, GUARD_WORDS, PAINT);
+    }
+    if ((i = first_changed(s_outb.pre, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 0, (uint32_t)i);
+    if ((i = first_changed(s_outb.post, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 1, (uint32_t)i);
+    for (i = 0; i < OPZ_NUM_PARAMS; i++)
+        if (s_params[i] != s_params_copy[i]) {
+            finding(F_PARAMS, e, (uint32_t)i, s_params[i]);
+            s_params[i] = s_params_copy[i];
+        }
+    if (fx_render) {
+        for (i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++)
+            if (s_in[i] != s_in_copy[i]) {
+                finding(F_INPUT, e, (uint32_t)i, 0);
+                break;
+            }
+        if ((i = first_changed((const uint32_t *)s_fx_guard, GUARD_WORDS, PAINT)) >= 0) {
+            finding(F_FXMEM, e, (uint32_t)(4 * i), 0);
+            paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
+        }
+    }
+}
+
+/* One engine call through checks.S; dt gets the cycles of the call itself (the trampoline is calibrated out). */
+static uint32_t call(int e, const void *fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4,
+                     uint32_t a5, int voice, uint32_t *dt)
+{
+    uint32_t args[6] = { a0, a1, a2, a3, a4, a5 };
+    uint32_t *top = s_stack[e] + STACK_WORDS;
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params_copy[i] = s_params[i];
+    uint32_t t0 = cycles();
+    uint32_t r = bench_call(fn, args, top);
+    uint32_t t = cycles() - t0 - s_call_overhead;
+    if (dt) *dt = t;
+    for (int i = 0; i < 4; i++)
+        if (bench_regs.l[i]) finding(F_LREG, e, (uint32_t)i, bench_regs.l[i]);
+    for (int i = 0; i < 2; i++)
+        if (bench_regs.lc[i]) finding(F_LC, e, (uint32_t)i, bench_regs.lc[i]);
+    for (int i = 0; i < 8; i++)
+        if (bench_regs.saved[i] != k_saved[i]) finding(F_CALLEE, e, (uint32_t)i, bench_regs.saved[i]);
+    if (bench_regs.sp != (uint32_t)top - 24) finding(F_SP, e, bench_regs.sp, (uint32_t)top - 24);
+    check_after(e, voice, ENGINE_IS_FX && e == E_RENDER);
+    return r;
+}
+
+static uint32_t ro_sum(void)
+{
+    uint32_t h = 0;
+    for (unsigned k = 0; k < sizeof bench_ro / sizeof bench_ro[0]; k++) {
+        const uint32_t *p = (const uint32_t *)bench_ro[k].addr;
+        for (uint32_t i = 0; i < bench_ro[k].len / 4; i++) h = ((h << 5) | (h >> 27)) ^ p[i];
+    }
+    return h;
+}
+
+static void check_case(void)
+{
+    int i;
+    uint32_t sum = ro_sum();
+    if (sum != s_ro_sum) {
+        finding(F_CODE, E_CASE, 0, 0);
+        s_ro_sum = sum;
+    }
+    if (TAIL_WORDS && (i = first_changed((const uint32_t *)TAIL_START, TAIL_WORDS, PAINT)) >= 0) {
+        finding(F_TAIL, E_CASE, TAIL_START + 4 * (uint32_t)i, 0);
+        paint((uint32_t *)TAIL_START, TAIL_WORDS, PAINT);
+    }
+    uint32_t used = 0;
+    for (i = (int)(sizeof s_scratch / 4) - 1; i >= 0; i--)
+        if (s_scratch[i] != SCRATCH_PAINT) {
+            used = 4 * (uint32_t)(i + 1);
+            break;
+        }
+    if (used > s_scratch_max) s_scratch_max = used;
+    if (used > 256) finding(F_SCRATCH, E_CASE, used, 0);
+}
+
+static void report_stacks(void)
+{
+    static const char *const key[E_COUNT] = { "module", "init", "on", "off", "render" };
+    put("K");
+    for (int e = 0; e < E_COUNT; e++) {
+        int i = first_changed(s_stack[e], STACK_WORDS, STACK_PAINT);
+        uint32_t below = i < 0 ? 0 : 4 * (STACK_WORDS - (uint32_t)i);
+        uint32_t used = below > 24 ? below - 24 : 0;   /* minus the trampoline's argument frame */
+        if (i == 0) finding(F_STACK, e, used, 0);
+        kv(key[e], used);
+    }
+    kv("scratch", s_scratch_max);
+    line_end();
+}
+
+/* ---- the host's side of a note --------------------------------------------------------------------------------- */
+
+static void host_note_on(int v)
+{
+    Env *e = &s_env[v].e;
+    zero(e, sizeof *e);
+    e->stage = OPZ_STAGE_ATTACK;
+    e->coef = Q31_ONE;
+    e->attack_step = bench_attack_step[(s_params[OPZ_P_ATTACK] >> 24) & 127];
+    e->step = e->attack_step;
+    e->new_note = 1;
+    e->gate = 1;
+}
+
+static void fill_input(int block)
+{
+    /* a -12 dBFS saw at ~345 Hz plus a little noise, interleaved stereo */
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        uint32_t ph = (uint32_t)(block * OPZ_BLOCK_FRAMES + i) * 33554432u;
+        s_seed = s_seed * 1664525u + 1013904223u;
+        int32_t x = ((int32_t)ph >> 2) + ((int32_t)s_seed >> 6);
+        s_in[2 * i] = x;
+        s_in[2 * i + 1] = -x;
+    }
+}
+
+static uint8_t triangle(int b, int period)
+{
+    int t = b % period, half = period / 2;
+    if (half < 1) half = 1;
+    int v = t <= half ? t * 255 / half : (period - t) * 255 / (period - half);
+    return (uint8_t)(v > 255 ? 255 : v);
+}
+
+/* ---- renders on half-written states ------------------------------------------------------------------------------
+ * The OS starts a voice before it calls onNoteOn from a task, and the audio interrupt can render it in between. After
+ * a case's first note-on (and a retrigger at its end), render runs on mixes of the state before and after onNoteOn:
+ * the changed words as a prefix, a suffix, all but one and only one. */
+
+static uint32_t s_before[STATE_WORDS];
+
+__attribute__((noinline)) static void torn_render(const BenchCase *c)
+{
+    uint32_t *st = s_state[TORN];
+    if (ENGINE_IS_FX) {
+        fill_input(0);
+        for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
+        call(E_RENDER, f_render, (uint32_t)s_params, 0, (uint32_t)st, (uint32_t)s_in, (uint32_t)s_out, Q31_ONE, TORN, 0);
+        return;
+    }
+    host_note_on(TORN);
+    paint(s_env[TORN].guard, GUARD_WORDS, PAINT);
+    zero(s_out, sizeof s_out);
+    call(E_RENDER, f_render, (uint32_t)s_out, c->pitch[0], 0, (uint32_t)st, (uint32_t)s_params,
+         (uint32_t)&s_env[TORN].e, TORN, 0);
+}
+
+__attribute__((noinline)) static void torn_states(const BenchCase *c, const uint32_t *after, int phase)
+{
+    int idx[STATE_WORDS], n = 0;
+    for (int i = 0; i < STATE_WORDS; i++)
+        if (s_before[i] != after[i]) idx[n++] = i;
+    put("T");
+    kv("case", s_case);
+    kv("phase", (uint64_t)phase);
+    kv("words", (uint64_t)n);
+    line_end();
+    for (int mode = 0; mode < 4; mode++)
+        for (int k = 0; k < n; k++) {
+            uint32_t *st = s_state[TORN];
+            for (int i = 0; i < STATE_WORDS; i++) st[i] = mode == 2 ? after[i] : s_before[i];
+            for (int j = 0; j < n; j++) {
+                int use_after;
+                switch (mode) {   /* a prefix, a suffix, all but one, only one */
+                case 0: use_after = j <= k; break;
+                case 1: use_after = j >= k; break;
+                case 2: use_after = j != k; break;
+                default: use_after = j == k; break;
+                }
+                st[idx[j]] = use_after ? after[idx[j]] : s_before[idx[j]];
+            }
+            paint(&st[STATE_WORDS], GUARD_WORDS, PAINT);
+            torn_render(c);
+        }
+    put("U");
+    line_end();
+}
+
+/* ---- one case --------------------------------------------------------------------------------------------------- */
+
+__attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
+{
+    Stat all, steady, block, on, off;
+    stat_reset(&all);
+    stat_reset(&steady);
+    stat_reset(&block);
+    stat_reset(&on);
+    stat_reset(&off);
+    uint32_t active_blocks = 0, dt;
+    s_case = (uint32_t)idx;
+    for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
+    put("C");
+    kv("case", (uint64_t)idx);
+    line_end();
+
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params[i] = opz_param_from_byte(c->params[i]);
+    if (c->raw) {
+        s_params[OPZ_P_P1] = c->p_raw[0];
+        s_params[OPZ_P_P2] = c->p_raw[1];
+    }
+    int nv = ENGINE_IS_FX ? 1 : c->nvoices;
+    s_cb_cycles = 0;
+    paint(s_scratch, sizeof s_scratch / 4, SCRATCH_PAINT);
+    zero(s_pending, sizeof s_pending);
+
+    for (int v = 0; v < nv; v++) {
+        zero(s_state[v], 4 * STATE_WORDS);
+        paint(&s_state[v][STATE_WORDS], GUARD_WORDS, PAINT);
+        zero(&s_env[v].e, sizeof(Env));
+        paint(s_env[v].guard, GUARD_WORDS, PAINT);
+        call(E_INIT, f_init, (uint32_t)s_state[v], c->track, 0, ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
+             (uint32_t)s_scratch, 0, v, 0);
+        if (!ENGINE_IS_FX) host_note_on(v);
+        if (c->notes[v] != 255) {
+            if (BENCH_TORN && v == 0)
+                for (int i = 0; i < STATE_WORDS; i++) s_before[i] = s_state[0][i];
+            call(E_ON, f_note_on, c->notes[v], c->velocity, (uint32_t)s_state[v], (uint32_t)s_params, 0, 0, v, &dt);
+            stat_add(&on, dt);
+            if (BENCH_TORN && v == 0) torn_states(c, s_state[0], 0);
+        }
+    }
+    for (int v = 0; v < nv; v++) s_pitch[v] = c->pitch[v];
+    int nnotes = 0;
+    while (nnotes < MAX_VOICES && c->notes[nnotes] != 255) nnotes++;
+
+    for (int b = 0; b < c->blocks; b++) {
+        int run = b >= c->warmup;
+        const uint32_t *row = c->stream_rows && run ? c->stream + (uint32_t)((b - c->warmup) % c->stream_rows) * STREAM_WORDS : 0;
+        if (row)
+            for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params[i] = row[i];
+        if (c->knobs && run) {
+            s_params[OPZ_P_P1] = opz_param_from_byte(triangle(b - c->warmup, c->knobs));
+            s_params[OPZ_P_P2] = opz_param_from_byte(triangle(b - c->warmup + c->knobs / 3, 3 * c->knobs / 2 + 1));
+        }
+        if (ENGINE_IS_FX && c->retrigger && run && nnotes) {
+            int k = (b - c->warmup) % c->retrigger, n = c->notes[((b - c->warmup) / c->retrigger) % nnotes];
+            if (k == 0) {
+                call(E_ON, f_note_on, (uint32_t)n, c->velocity, (uint32_t)s_state[0], (uint32_t)s_params, 0, 0, 0, &dt);
+                stat_add(&on, dt);
+            } else if (k == c->retrigger / 2) {     /* the OS re-sends a held note: velocity 0, no params */
+                call(E_ON, f_note_on, (uint32_t)n, 0, (uint32_t)s_state[0], 0, 0, 0, 0, &dt);
+                stat_add(&on, dt);
+            }
+        }
+        if (!ENGINE_IS_FX && c->retrigger && run && (b - c->warmup) % c->retrigger == 0) {
+            int v = ((b - c->warmup) / c->retrigger) % nv;
+            Env *e = &s_env[v].e;
+            if (e->stage != OPZ_STAGE_IDLE) {          /* a busy voice fades first (stage 5) */
+                e->stage = OPZ_STAGE_FADE;
+                e->coef = 0x7f000000;
+                e->step = -(int32_t)(((int64_t)(e->level < 0 ? 0 : e->level) * 8388607) >> 31);
+                e->release = 0;
+                e->gate = 0;
+            }
+            s_pending[v] = 1;
+        }
+        for (int v = 0; v < nv && !ENGINE_IS_FX; v++) {
+            if (!s_pending[v] || s_env[v].e.stage != OPZ_STAGE_IDLE) continue;
+            host_note_on(v);
+            call(E_ON, f_note_on, c->notes[v], c->velocity, (uint32_t)s_state[v], (uint32_t)s_params, 0, 0, v, &dt);
+            stat_add(&on, dt);
+            s_pending[v] = 0;
+        }
+        if (c->release_at && b == c->release_at)
+            for (int v = 0; v < nv; v++)
+                for (int k = 0; k < (c->double_off ? 2 : 1); k++) {
+                    if (!ENGINE_IS_FX) s_env[v].e.release = 1;
+                    call(E_OFF, f_note_off, c->notes[v] == 255 ? 60 : c->notes[v], (uint32_t)s_state[v], 0, 0, 0, 0, v, &dt);
+                    stat_add(&off, dt);
+                }
+
+        uint32_t total = 0;
+        int any = 0;
+        if (ENGINE_IS_FX) {
+            fill_input(b);
+            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
+            call(E_RENDER, f_render, (uint32_t)s_params, row ? row[OPZ_NUM_PARAMS] : 0, (uint32_t)s_state[0],
+                 (uint32_t)s_in, (uint32_t)s_out, Q31_ONE, 0, &dt);
+            stat_add(&all, dt);
+            if (run) stat_add(&steady, dt);
+            total = dt;
+            any = 1;
+        } else {
+            zero(s_out, sizeof s_out);
+            for (int v = 0; v < nv; v++) {
+                if (s_env[v].e.stage == OPZ_STAGE_IDLE) continue;   /* the host skips free voices */
+                uint32_t p = s_pitch[v];
+                int32_t slope = 0;
+                if (row && (row[OPZ_NUM_PARAMS] | row[OPZ_NUM_PARAMS + 1])) {
+                    uint32_t p0 = row[OPZ_NUM_PARAMS], p1 = row[OPZ_NUM_PARAMS + 1];
+                    p = p0 - (uint32_t)v * (p0 >> 5);
+                    slope = (int32_t)(p1 - (uint32_t)v * (p1 >> 5) - p) >> 6;
+                }
+                call(E_RENDER, f_render, (uint32_t)s_out, p, (uint32_t)slope, (uint32_t)s_state[v], (uint32_t)s_params,
+                     (uint32_t)&s_env[v].e, v, &dt);
+                stat_add(&all, dt);
+                if (run) stat_add(&steady, dt);
+                total += dt;
+                any = 1;
+            }
+        }
+        if (!any) {
+            if (c->retrigger) continue;               /* every voice has ended: wait for the next retrigger */
+            break;
+        }
+        active_blocks++;
+        stat_add(&block, total);
+    }
+    if (BENCH_TORN && c->velocity && !ENGINE_IS_FX) {   /* a new note on a voice that has been playing */
+        int note = c->notes[0] == 255 ? 60 : (c->notes[0] + 5) & 127;
+        for (int i = 0; i < STATE_WORDS; i++) s_before[i] = s_state[0][i];
+        call(E_ON, f_note_on, (uint32_t)note, c->velocity, (uint32_t)s_state[0], (uint32_t)s_params, 0, 0, 0, 0);
+        torn_states(c, s_state[0], 1);
+    }
+    check_case();
+
+    put("R");
+    kv("case", (uint64_t)idx);
+    kv("voices", (uint64_t)nv);
+    kv("blocks", active_blocks);
+    put_stat("render", &all);
+    put_stat("steady", &steady);
+    put_stat("block", &block);
+    put_stat("on", &on);
+    put_stat("off", &off);
+    kv("cb", s_cb_cycles);
+    line_end();
+}
+
+int main(void)
+{
+    for (unsigned i = 0; i < sizeof bench_fills / sizeof bench_fills[0]; i++)
+        zero((void *)bench_fills[i].addr, bench_fills[i].len);   /* the engine's .bss, as the loader's FILL blocks */
+
+    uint32_t a = cycles(), b = cycles();
+    s_overhead = b - a;
+    {   /* the trampoline's own cost: bench_call(nop) against a direct call of the same nop */
+        uint32_t args[6] = { 0 }, best_t = 0xffffffffu, best_d = 0xffffffffu;
+        void (*volatile nop)(void) = bench_nop;
+        for (int k = 0; k < 3; k++) {
+            uint32_t t0 = cycles();
+            bench_call((const void *)bench_nop, args, s_stack[E_MODULE] + STACK_WORDS);
+            uint32_t t1 = cycles();
+            nop();
+            uint32_t t2 = cycles();
+            if (t1 - t0 < best_t) best_t = t1 - t0;
+            if (t2 - t1 < best_d) best_d = t2 - t1;
+        }
+        s_call_overhead = best_t - best_d + s_overhead;
+    }
+    for (int e = 0; e < E_COUNT; e++) paint(s_stack[e], STACK_WORDS, STACK_PAINT);
+    paint(s_outb.pre, GUARD_WORDS, PAINT);
+    paint(s_outb.post, GUARD_WORDS, PAINT);
+    if (TAIL_WORDS) paint((uint32_t *)TAIL_START, TAIL_WORDS, PAINT);
+    s_ro_sum = ro_sum();
+
+    f_init_module = find_export("initModule");
+    f_init = find_export("init");
+    f_note_on = find_export("onNoteOn");
+    f_note_off = find_export("onNoteOff");
+    f_render = find_export(ENGINE_IS_FX ? "renderFX" : "render");
+    if (!f_init_module || !f_init || !f_note_on || !f_note_off || !f_render) {
+        put("E missing export");
+        line_end();
+        return 2;
+    }
+
+    uint32_t mem = 0, dt;
+    uint32_t ok = call(E_MODULE, f_init_module, 0, (uint32_t)&s_cb, (uint32_t)&mem, 0, 0, 0, -1, &dt);
+    put("M");
+    kv("ok", ok != 0);
+    kv("mem", mem);
+    kv("cycles", dt);
+    line_end();
+    if (!ok || mem > FX_MEM_MAX) {
+        put(ok ? "E memRequest larger than the FX1 pool" : "E initModule returned 0");
+        line_end();
+        return 3;
+    }
+    s_fx_guard = (uint32_t)FX_MEM + ((mem + 3) & ~3u);
+    paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
+
+    for (unsigned i = 0; i < sizeof bench_cases / sizeof bench_cases[0]; i++) run_case((int)i, &bench_cases[i]);
+    report_stacks();
+    put("D");
+    line_end();
+    return 0;
+}

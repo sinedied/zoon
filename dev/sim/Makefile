@@ -1,0 +1,83 @@
+# opzsim — op-zoo's OP-Z engine host simulator (dev/sim/README.md).
+#
+#   make -C dev/sim                     build/opzsim
+#   make -C dev/sim engine ENGINE_DIR=DIR OUT=FILE.dylib
+#                                       an engine (every .c in DIR) built for the host, freestanding
+#   make -C dev/sim test                host self-tests (tests/fixtures) and the SDK templates against their goldens
+#   make -C dev/sim wasm ENGINE_DIR=DIR OUT=FILE.wasm
+#                                       an engine linked with the host as WebAssembly (needs LLVM, wasm-ld, wasi-libc)
+#   make -C dev/sim clean
+#
+# The dev CLI (`npm run opz -- sim|golden|check`) drives these targets.
+
+ifeq ($(origin CC),default)
+CC      := clang
+endif
+BUILD   := build
+SDK     := ../sdk/include
+CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -ffp-contract=off -I$(SDK)
+# Engines: freestanding and integer only, like the device build. -nostdlib makes a libc call (memset, printf, ...)
+# fail the link, as it does on the device; -ffp-contract=off keeps any stray float maths the same on every machine.
+ENGINE_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-common -ffp-contract=off \
+                 -fno-stack-protector -I$(SDK)
+ENGINE_LDFLAGS := -dynamiclib -nostdlib
+
+SIM_SRC   := $(wildcard src/*.c)
+SIM_DEPS  := $(SIM_SRC) src/host.h $(wildcard $(SDK)/*.h)
+FIXTURES  := $(patsubst tests/fixtures/%.c,$(BUILD)/fixtures/%.dylib,$(wildcard tests/fixtures/*.c))
+TEMPLATES := synth drum fx
+
+.PHONY: all engine test templates fixtures wasm wasm-check clean
+
+all: $(BUILD)/opzsim
+
+$(BUILD)/opzsim: $(SIM_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -o $@ $(SIM_SRC) -lm
+
+engine:
+	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make engine ENGINE_DIR=DIR OUT=FILE.dylib"; exit 2; }
+	@ls "$(ENGINE_DIR)"/*.c >/dev/null 2>&1 || { echo "engine: no .c file in $(ENGINE_DIR)"; exit 2; }
+	@mkdir -p "$(dir $(OUT))"
+	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(ENGINE_LDFLAGS) -o "$(OUT)" "$(ENGINE_DIR)"/*.c
+
+$(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard $(SDK)/*.h)
+	@mkdir -p $(BUILD)/fixtures
+	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
+
+$(BUILD)/templates/%.dylib: ../sdk/templates/%/engine.c $(wildcard $(SDK)/*.h)
+	@mkdir -p $(BUILD)/templates
+	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
+
+fixtures: $(FIXTURES)
+templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)
+
+test: all fixtures templates
+	@sh tests/run.sh $(BUILD)
+
+# ---- WebAssembly: the host and one engine in one module, for an in-browser preview ---------------------------------
+# Needs clang with the wasm32 target, wasm-ld (brew install lld) and a WASI sysroot (brew install wasi-libc, or
+# wasi-sdk). Override WASM_CC, WASM_LD, WASI_SYSROOT for other installs.
+BREW_PREFIX  := $(shell brew --prefix 2>/dev/null || echo /opt/homebrew)
+WASM_CC      ?= $(BREW_PREFIX)/opt/llvm/bin/clang
+WASM_LD      ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/lld/bin/wasm-ld $(BREW_PREFIX)/opt/llvm/bin/wasm-ld) wasm-ld)
+WASI_SYSROOT ?= $(BREW_PREFIX)/share/wasi-sysroot
+WASM_FLAGS   := --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -O2 -ffp-contract=off -I$(SDK) -Isrc
+WASM_LDFLAGS := -fuse-ld="$(WASM_LD)" -mexec-model=reactor -Wl,--export=malloc -Wl,--export=free
+
+wasm-check:
+	@"$(WASM_CC)" --print-targets 2>/dev/null | grep -q wasm32 || { echo "wasm: $(WASM_CC) has no wasm32 target" \
+		"(brew install llvm, or set WASM_CC)"; exit 3; }
+	@command -v "$(WASM_LD)" >/dev/null 2>&1 || test -x "$(WASM_LD)" || { echo "wasm: wasm-ld not found" \
+		"(brew install lld, or set WASM_LD)"; exit 3; }
+	@test -f "$(WASI_SYSROOT)/include/wasm32-wasip1/stdio.h" -o -f "$(WASI_SYSROOT)/include/stdio.h" || { echo \
+		"wasm: no WASI sysroot at $(WASI_SYSROOT) (brew install wasi-libc, or set WASI_SYSROOT)"; exit 3; }
+
+wasm: wasm-check
+	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm"; exit 2; }
+	@mkdir -p "$(dir $(OUT))"
+	"$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(WASM_LDFLAGS) -I"$(ENGINE_DIR)" -o "$(OUT)" \
+		$(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c "$(ENGINE_DIR)"/*.c
+
+clean:
+	rm -rf $(BUILD)

@@ -1,0 +1,16 @@
+{
+  "name": "my_engine",
+  "kind": "synth",
+  "summary": "Two detuned saws through a low-pass that follows the note.",
+  "memoryslot": 0,
+  "engine_version": 1,
+  "plug": {
+    "id": 0,
+    "version": 1,
+    "name": "my_engine",
+    "trackmask": 240,
+    "flags": 0,
+    "parameter_names": ["tone", "detune"]
+  },
+  "presets": "presets.json"
+}

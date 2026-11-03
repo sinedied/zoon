@@ -1,0 +1,133 @@
+/*
+ * my_engine — an echo for the OP-Z's FX1 and FX2 tracks, made from op-zoo's effect template.
+ *
+ *   P1     time      synced to the tempo: 1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4 (halved until it fits
+ *                    the 0.74 s buffer)
+ *   P2     feedback  one echo (0) .. 90 % (255), darkened a little on every repeat
+ *   pan    dry/wet, the convention of TE's effects: wet = min(2p, 1), dry = min(2(1 - p), 1)
+ *   level  output level, times the FX track's mixer level and mute (`gain`)
+ *
+ * The template shows what most effects need: a delay line in the large buffer the OS gives an effect (memRequest),
+ * read safely before it has been filled (no clearing in init: the OS masks interrupts there), a sequencer key (the
+ * tempo), per-block parameter maths, a per-sample loop over interleaved stereo, and writing all of `out`.
+ *
+ * Ground rules: integers only (Q31 audio), opz_* helpers per sample, per-track data in `state`
+ * (OPZ_FX_STATE_BYTES = 200 bytes), big buffers in `mem`.
+ */
+#include "opz_dsp.h"
+#include "opz_engine.h"
+
+#define DELAY_FRAMES 32768u                       /* per channel: 0.74 s; a power of two wraps with a mask */
+#define DELAY_MASK   (DELAY_FRAMES - 1)
+#define MEM_BYTES    (DELAY_FRAMES * 2 * 2)       /* interleaved int16: 128 KB, fits FX2's 256 KB pool */
+#define FEEDBACK_MAX 0x73333333                   /* 0.9 */
+#define TONE         0x50000000                   /* feedback low-pass coefficient: a gentle darkening */
+
+/* Note values in twelfths of a beat: 1/16, 1/8T, 1/8, 1/8., 1/4, 1/4. */
+static const uint8_t k_twelfths[6] = { 3, 4, 6, 9, 12, 18 };
+
+typedef struct State {
+    int16_t *buf;       /* the delay line in mem (NULL: pass the input through) */
+    uint32_t write;     /* write position, frames */
+    uint32_t filled;    /* frames written since init: older ones still hold the previous plug's bytes */
+    uint32_t delay;     /* delay, frames */
+    int32_t bpm;        /* the tempo and note value the delay was computed for */
+    int32_t division;
+    fract32 tone[2];    /* the feedback low-pass, left and right */
+} State;
+
+_Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+
+static const ModuleCallbackInterface *s_cb;
+
+/* Once at boot: ask for the delay line (capped by each track's pool: FX1 2 MB, FX2 256 KB, master 16 KB). */
+uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
+{
+    (void)version;
+    s_cb = cb;
+    *memRequest = MEM_BYTES;
+    return 1;
+}
+
+/* When an FX track switches to this plug. Interrupts are masked: no clearing of mem here. `track` is 8 (FX1),
+ * 9 (FX2), 10 (tape) or 11 (master). Master's pool is too small for the delay line: pass through there. */
+void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
+{
+    (void)arg2; (void)scratch;
+    State *s = state;
+    opz_clear(s, sizeof(State));
+    s->buf = track == OPZ_TRACK_MASTER ? 0 : (int16_t *)mem;
+    s->delay = 1;
+}
+
+/* Notes on an FX track are control input; this effect ignores them. params can be NULL here: never read it. */
+void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
+{
+    (void)note; (void)velocity; (void)state; (void)params;
+}
+
+void onNoteOff(int note, void *state)
+{
+    (void)note; (void)state;
+}
+
+/* 64 frames of interleaved stereo: read in, write all 128 values of out. On master out is NULL: work in place. */
+void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
+{
+    (void)pitchBend;
+    State *s = state;
+    fract32 *dst = out ? out : (fract32 *)in;
+
+    /* ---- per block: the delay from the tempo (recomputed only when it or P1 changes) ---- */
+    int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
+    if (bpm < 20 || bpm > 400) bpm = 120;
+    int32_t division = (int32_t)(((params[OPZ_P_P1] & 0x7fffffffu) >> 16) * 6 >> 15);   /* 0..5 */
+    if (division > 5) division = 5;
+    if (bpm != s->bpm || division != s->division) {
+        /* frames = 44100 * 60 / bpm * twelfths / 12, without a division: x * (2^31 / bpm) / 2^31 */
+        uint32_t frames = (uint32_t)opz_mul_q31((fract32)(220500u * k_twelfths[division]), (fract32)opz_div_one_by((uint32_t)bpm));
+        while (frames >= DELAY_FRAMES) frames >>= 1;
+        s->delay = frames ? frames : 1;
+        s->bpm = bpm;
+        s->division = division;
+    }
+    fract32 feedback = opz_mul_q31(opz_param_q31(params[OPZ_P_P2]), FEEDBACK_MAX);
+    fract32 pan = opz_param_q31(params[OPZ_P_PAN]);
+    fract32 wet = opz_shl_q31(pan, 1);                       /* min(2p, 1): the shift saturates */
+    fract32 dry = opz_shl_q31(0x7fffffff - pan, 1);          /* min(2(1 - p), 1) */
+    fract32 out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain);
+
+    int16_t *buf = s->buf;
+    if (!buf) {                                              /* no delay line: the input, at the output level */
+        for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) dst[i] = opz_mul_q31(in[i], out_gain);
+        return;
+    }
+
+    /* ---- per sample ---- */
+    uint32_t write = s->write, filled = s->filled, delay = s->delay;
+    fract32 tl = s->tone[0], tr = s->tone[1];
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        uint32_t r = 2 * ((write - delay) & DELAY_MASK), w = 2 * write;
+        fract32 xl = in[2 * i], xr = in[2 * i + 1];
+        /* the echo: silence until the line holds `delay` frames of this plug's audio */
+        fract32 el = 0, er = 0;
+        if (filled >= delay) {
+            el = (fract32)buf[r] << 16;
+            er = (fract32)buf[r + 1] << 16;
+        }
+        opz_onepole(&tl, el, TONE);
+        opz_onepole(&tr, er, TONE);
+        buf[w] = (int16_t)(opz_add_q31(xl, opz_mul_q31(tl, feedback)) >> 16);
+        buf[w + 1] = (int16_t)(opz_add_q31(xr, opz_mul_q31(tr, feedback)) >> 16);
+        dst[2 * i] = opz_mul_q31(opz_add_q31(opz_mul_q31(dry, xl), opz_mul_q31(wet, el)), out_gain);
+        dst[2 * i + 1] = opz_mul_q31(opz_add_q31(opz_mul_q31(dry, xr), opz_mul_q31(wet, er)), out_gain);
+        write = (write + 1) & DELAY_MASK;
+        if (filled < DELAY_FRAMES) filled++;
+    }
+    s->write = write;
+    s->filled = filled;
+    s->tone[0] = tl;
+    s->tone[1] = tr;
+}
+
+OPZ_EXPORTS_FX();

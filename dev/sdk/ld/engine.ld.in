@@ -1,0 +1,27 @@
+/* op-zoo engine linker script. `opz build` fills in the engine's memory slot window:
+ *   @BASE@  first byte of the window      @SIZE@  window size (0xC800, 0x2800 or 0x1400)
+ * Everything (export table, code, constants, data, .bss) must fit the window: the OS loader refuses any block
+ * outside it and relocates nothing. The export table must be the first thing at the base. */
+OUTPUT_FORMAT("elf32-bfin")
+OUTPUT_ARCH(bfin)
+ENTRY(_initModule)
+
+MEMORY
+{
+  SLOT (rwx) : ORIGIN = @BASE@, LENGTH = @SIZE@
+}
+
+SECTIONS
+{
+  .opz_exports : { KEEP(*(.opz_exports)) } > SLOT
+  .text        : { *(.text .text.*) } > SLOT
+  .rodata      : { *(.rodata .rodata.* .const .const.*) } > SLOT
+  .data        : { *(.data .data.* .sdata .sdata.*) } > SLOT
+  .bss (NOLOAD): { *(.bss .bss.* .sbss .sbss.* COMMON) } > SLOT
+  __opz_end = .;
+
+  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.debug*) *(.init) *(.fini) *(.ctors) *(.dtors) *(.init_array*) *(.fini_array*) }
+
+  ASSERT(ADDR(.opz_exports) == @BASE@, "the export table must be at the slot base")
+  ASSERT(SIZEOF(.opz_exports) > 0, "missing OPZ_EXPORTS_INSTRUMENT(); or OPZ_EXPORTS_FX(); at the end of the engine")
+}

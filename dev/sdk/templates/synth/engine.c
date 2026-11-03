@@ -1,0 +1,129 @@
+/*
+ * my_engine — a synth for the OP-Z's synth tracks (bass, lead, arp, chord), made from op-zoo's synth template.
+ *
+ *   P1  tone    a low-pass that follows the note: cutoff at the note's pitch (0) .. 6 octaves above it (255)
+ *   P2  detune  a second saw, in unison (0) .. 30 cents sharp (255)
+ *
+ * The smallest complete instrument: two band-limited saws, a one-pole filter whose cutoff is set once per block, the
+ * host's ADSR envelope, velocity, and pitch glide inside the block. About 110 Blackfin cycles per sample of the ~150
+ * a voice may use (`opz cycles`): keep the skeleton, replace the sound, measure. opz_dsp.h has a resonant
+ * state-variable filter too (about 60 cycles more).
+ *
+ * Ground rules (the Blackfin has no FPU and there is no libc; dev/sdk/README.md has all of them):
+ *   - integers only: audio and gains are Q31 (fract32, 0x7fffffff = +1.0), phases and pitch are Q32 turns;
+ *   - per sample, use the opz_* helpers (opz_mul_q31, opz_add_q31, ...): one or a few Blackfin instructions each,
+ *     where (int64_t)a * b becomes a slow library call; no division per sample;
+ *   - one copy of this code serves every voice of every track: per-voice data lives in `state`
+ *     (OPZ_VOICE_STATE_BYTES = 280 bytes), never in globals.
+ */
+#include "opz_dsp.h"    /* oscillators, filters, pitch and parameter helpers */
+#include "opz_engine.h" /* the ABI: types, callback table, parameter indices, export table */
+#include "opz_env.h"    /* stepping the host's envelope */
+
+#define DETUNE_MAX 0x023cc649 /* 2^(30/1200) - 1 in Q31: 30 cents */
+
+/* ---- per-voice state: the host does not clear it between notes, init() does ------------------------------------ */
+typedef struct State {
+    uint32_t phase[2];  /* the two saws, Q32 turns */
+    fract32 lp;         /* low-pass memory */
+    fract32 amp;        /* velocity x OPZ_VOICE_PEAK, set at note-on */
+} State;
+
+_Static_assert(sizeof(State) <= OPZ_VOICE_STATE_BYTES, "the voice state must fit in OPZ_VOICE_STATE_BYTES");
+
+/* The one legitimate global: the host's callback table, the same for every voice. */
+static const ModuleCallbackInterface *s_cb;
+
+/* Once, when the OP-Z loads the engine at boot. Instruments ask for no buffer. */
+uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
+{
+    (void)version;
+    s_cb = cb;
+    *memRequest = 0;
+    return 1;
+}
+
+/* A voice plays its first note on this plug: clear the state (it holds the previous plug's bytes). */
+void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
+{
+    (void)track; (void)arg2; (void)mem; (void)scratch;
+    opz_clear(state, sizeof(State));
+}
+
+/* A note starts; the host has already reset the envelope to its attack. Don't store a frequency here: with the legato
+ * note style, new notes only move `pitch` and never come here. render() can run before this returns, so every single
+ * store must leave a state that is safe to render. */
+void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
+{
+    (void)note; (void)params;
+    State *s = state;
+    s->amp = opz_velocity_amp(velocity);   /* -12 dBFS at velocity 127 */
+    s->phase[0] = 0;
+    s->phase[1] = 0;
+}
+
+/* The key was released: the host moves the envelope to its release by itself. May be called twice. */
+void onNoteOff(int note, void *state)
+{
+    (void)note; (void)state;
+}
+
+/* 64 frames for one voice. ADD into out (interleaved stereo, 128 values, shared by every voice of the track). */
+void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
+{
+    State *s = state;
+
+    /* 1. Stage 0: the voice is idle. */
+    if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
+
+    /* 2. The host moves the envelope on (attack, decay, sustain, release, fade) with this block's knobs. */
+    s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], params[OPZ_P_DECAY], params[OPZ_P_SUSTAIN],
+                               params[OPZ_P_RELEASE]);
+
+    /* 3. Per block. pitch can go past Nyquist (0x80000000: top notes with bend and tuning): hold it there. */
+    uint32_t inc = pitch;
+    int32_t slope = pitchSlope;
+    if (inc > 0x7fffffffu || inc + ((uint32_t)slope << 6) > 0x7fffffffu) {
+        inc = inc > 0x7fffffffu ? 0x7fffffffu : inc;
+        slope = 0;
+    }
+    fract32 detune = opz_mul_q31(opz_param_q31(params[OPZ_P_P2]), DETUNE_MAX);
+    uint32_t inc2 = inc + (uint32_t)opz_mul_q31((fract32)inc, detune);
+    int32_t slope2 = slope + opz_mul_q31(slope, detune);
+    if (inc2 > 0x7fffffffu) inc2 = 0x7fffffffu, slope2 = 0;
+    uint32_t r1 = opz_saw_recip(inc), r2 = opz_saw_recip(inc2);
+    /* low-pass coefficient: cutoff at the note's pitch transposed up 0..72 semitones by P1 */
+    fract32 a = opz_onepole_coef(opz_transpose(inc, opz_param_u16(params[OPZ_P_P1]) * 72));
+
+    /* 4. Locals for the loop (the compiler must assume writes to out[] could change *s and would reload it). */
+    fract32 level = OPZ_ADSR_LEVEL(env), coef = OPZ_ADSR_COEF(env), step = OPZ_ADSR_STEP(env);
+    fract32 amp = s->amp << 1;                       /* doubled: the saws below are at half scale */
+    uint32_t p1 = s->phase[0], p2 = s->phase[1];
+    fract32 lp = s->lp;
+
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        /* the sound: two saws at a quarter scale each, through the low-pass */
+        fract32 x = (opz_saw(p1, inc, r1) >> 2) + (opz_saw(p2, inc2, r2) >> 2);
+        fract32 y = opz_onepole(&lp, x, a);
+        /* level: velocity and the envelope */
+        y = opz_mul_q31(opz_mul_q31(y, amp), level);
+        /* ADD into both channels, saturating */
+        out[2 * i] = opz_add_q31(out[2 * i], y);
+        out[2 * i + 1] = opz_add_q31(out[2 * i + 1], y);
+        /* advance: envelope, phases (they wrap, as they should), glide */
+        level = opz_env_tick(level, coef, step);
+        p1 += inc;
+        p2 += inc2;
+        inc += (uint32_t)slope;
+        inc2 += (uint32_t)slope2;
+    }
+
+    /* 5. Store what the next block continues from. The host frees the voice when the envelope reaches stage 0. */
+    OPZ_ADSR_LEVEL(env) = level;
+    s->phase[0] = p1;
+    s->phase[1] = p2;
+    s->lp = lp;
+}
+
+/* The export table the OS looks up by name. Always the last line. */
+OPZ_EXPORTS_INSTRUMENT();

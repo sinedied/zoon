@@ -1,0 +1,2 @@
+# Built binaries of released engines are committed: the app embeds engines/<name>/dist/<name>.engine
+!*/dist/

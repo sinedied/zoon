@@ -1,0 +1,139 @@
+/** The device build: bfin-elf-gcc into the engine's slot window, then the `.engine` LDR stream, verified. */
+
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  blocksFromElf,
+  type EngineReport,
+  packBlocks,
+  parseElf32,
+  type SlotWindow,
+  slotWindow,
+  verifyEngine,
+} from "@op-zoo/opz";
+import type { EngineDir } from "./engine-dir.ts";
+import type { Toolchain } from "./toolchain.ts";
+import { paths, runOrThrow } from "./util.ts";
+
+export const BFIN_CFLAGS = [
+  "-std=c11",
+  "-O2",
+  "-Wall",
+  "-Wextra",
+  "-mcpu=bf592-none", // the classic Blackfin ISA without silicon-anomaly workarounds (the BF70x runs it)
+  "-ffreestanding",
+  "-fno-builtin",
+  "-fno-common",
+  "-fno-asynchronous-unwind-tables",
+  "-ffunction-sections",
+  "-fdata-sections",
+];
+export const BFIN_LDFLAGS = ["-nostdlib", "-nostartfiles", "-Wl,--gc-sections", "-Wl,--no-undefined"];
+
+export interface SectionSizes {
+  exports: number;
+  text: number;
+  rodata: number;
+  data: number;
+  bss: number;
+}
+
+export interface DeviceBuild {
+  slot: number;
+  window: SlotWindow;
+  elf: string;
+  engine: string;
+  map: string;
+  lst: string;
+  sizes: SectionSizes;
+  report: EngineReport;
+  bytes: Uint8Array;
+}
+
+/** Compile, link into the slot window, pack and verify. `slot` overrides plug.json (templates). */
+export function deviceBuild(e: EngineDir, tc: Toolchain, slotOverride?: number): DeviceBuild {
+  const slot = slotOverride ?? e.manifest.memoryslot;
+  if (!Number.isInteger(slot)) throw new Error(`${e.dir}/plug.json: memoryslot is missing`);
+  const window = slotWindow(slot);
+  mkdirSync(e.build, { recursive: true });
+  const ld = join(e.build, "engine.ld");
+  writeFileSync(
+    ld,
+    readFileSync(paths().linkerScript, "utf8")
+      .replaceAll("@BASE@", `0x${window.base.toString(16)}`)
+      .replaceAll("@SIZE@", `0x${window.size.toString(16)}`),
+  );
+  if (!e.sources.length) throw new Error(`${e.dir} has no .c source`);
+  const out = (ext: string) => join(e.build, `${e.name}.${ext}`);
+  runOrThrow(
+    tc.gcc,
+    [
+      ...BFIN_CFLAGS,
+      "-I",
+      paths().include,
+      "-I",
+      e.dir,
+      ...e.sources,
+      ...BFIN_LDFLAGS,
+      "-T",
+      ld,
+      `-Wl,-Map,${out("map")}`,
+      "-o",
+      out("elf"),
+      "-lgcc",
+    ],
+    `bfin-elf-gcc (${e.name})`,
+  );
+  writeFileSync(out("lst"), runOrThrow(tc.objdump, ["-d", "-t", out("elf")], "bfin-elf-objdump"));
+
+  const elf = parseElf32(new Uint8Array(readFileSync(out("elf"))));
+  const bytes = packBlocks(blocksFromElf(elf));
+  const report = verifyEngine(bytes, { slot, kind: e.kind });
+  const size = (name: string) =>
+    elf.sections.filter((s) => s.name === name || s.name.startsWith(`${name}.`)).reduce((n, s) => n + s.size, 0);
+  const sizes = {
+    exports: size(".opz_exports"),
+    text: size(".text"),
+    rodata: size(".rodata"),
+    data: size(".data"),
+    bss: size(".bss"),
+  };
+  if (report.ok) writeFileSync(out("engine"), bytes);
+  else rmSync(out("engine"), { force: true });
+  return {
+    slot,
+    window,
+    elf: out("elf"),
+    engine: out("engine"),
+    map: out("map"),
+    lst: out("lst"),
+    sizes,
+    report,
+    bytes,
+  };
+}
+
+/** Is build/<name>.engine older than the sources or the SDK headers? */
+export function isStale(enginePath: string, newestSource: number): boolean {
+  return statSync(enginePath).mtimeMs < newestSource;
+}
+
+export function formatReport(r: EngineReport): string {
+  const lines: string[] = [];
+  if (r.window) {
+    lines.push(
+      `slot     ${r.slot} (${r.window.classKb} KB${r.slotInferred ? ", inferred" : ""}), window 0x${r.window.base.toString(16)}–0x${(r.window.base + r.window.size).toString(16)}`,
+    );
+    lines.push(
+      `usage    ${r.used} of ${r.window.size} bytes (${((100 * r.used) / r.window.size).toFixed(1)} %), ${r.window.size - r.used} free; payload ${r.payloadBytes}, bss ${r.fillBytes}`,
+    );
+  }
+  lines.push(`blocks   ${r.blocks.length}, ${r.size} bytes`);
+  if (r.exports.length) {
+    lines.push(`exports  ${r.kind ?? "?"}: ${r.exports.map((x) => `${x.name}@0x${x.target.toString(16)}`).join(", ")}`);
+  }
+  for (const m of r.errors) lines.push(`ERROR    ${m}`);
+  for (const m of r.warnings) lines.push(`warning  ${m}`);
+  lines.push(`result   ${r.ok ? "PASS" : "FAIL"} (${r.errors.length} errors, ${r.warnings.length} warnings)`);
+  return lines.join("\n");
+}

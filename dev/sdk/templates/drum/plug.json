@@ -1,0 +1,16 @@
+{
+  "name": "my_engine",
+  "kind": "drum",
+  "summary": "A tuned drum: a sine with a falling pitch, blended with noise.",
+  "memoryslot": 0,
+  "engine_version": 1,
+  "plug": {
+    "id": 0,
+    "version": 1,
+    "name": "my_engine",
+    "trackmask": 15,
+    "flags": 8,
+    "parameter_names": ["pitch", "noise"]
+  },
+  "presets": "presets.json"
+}

@@ -1,0 +1,328 @@
+/*
+ * scenario.c — the `.scn` scenario format: one directive per line, `#` starts a comment. dev/sim/README.md has the
+ * reference; steps are sixteenth notes at the scenario tempo and may be fractional.
+ */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "host.h"
+
+static const char *k_tracks[SIM_TRACKS] = { "kick", "snare", "perc", "sample", "bass", "lead",
+                                             "arp",  "chord", "fx1",  "fx2",    "tape", "master" };
+static const char *k_params[OPZ_NUM_PARAMS] = { "p1",        "p2",       "attack",    "decay",      "sustain",
+                                                 "release",   "fx1",      "fx2",       "filter",     "resonance",
+                                                 "pan",       "level",    "portamento", "lfo_depth", "lfo_speed",
+                                                 "lfo_target", "lfo_shape", "note_style" };
+
+const char *track_name(int t) { return t >= 0 && t < SIM_TRACKS ? k_tracks[t] : "?"; }
+
+int track_from_name(const char *s)
+{
+    for (int i = 0; i < SIM_TRACKS; i++)
+        if (!strcasecmp(s, k_tracks[i])) return i;
+    char *end;
+    long n = strtol(s, &end, 10);
+    return !*end && n >= 1 && n <= SIM_TRACKS ? (int)n - 1 : -1;
+}
+
+static int param_from_name(const char *s)
+{
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++)
+        if (!strcasecmp(s, k_params[i])) return i;
+    char *end;
+    long n = strtol(s, &end, 10);
+    return !*end && n >= 0 && n < OPZ_NUM_PARAMS ? (int)n : -1;
+}
+
+/* MIDI note number or a name: C4 = 60, A#3, Eb2, C-1 = 0. */
+static int note_from_name(const char *s)
+{
+    char *end;
+    long n = strtol(s, &end, 10);
+    if (!*end) return n >= 0 && n <= 127 ? (int)n : -1;
+    static const int base[7] = { 9, 11, 0, 2, 4, 5, 7 };   /* A..G */
+    int c = toupper((unsigned char)s[0]);
+    if (c < 'A' || c > 'G') return -1;
+    int v = base[c - 'A'];
+    s++;
+    if (*s == '#') { v++; s++; } else if (*s == 'b') { v--; s++; }
+    long oct = strtol(s, &end, 10);
+    if (end == s || *end) return -1;
+    v += (int)(oct + 1) * 12;
+    return v >= 0 && v <= 127 ? v : -1;
+}
+
+static int num(const char *s, double *out)
+{
+    char *end;
+    *out = strtod(s, &end);
+    return end != s && !*end;
+}
+
+static int byte(const char *s, int *out)
+{
+    double v;
+    if (!num(s, &v) || v < 0 || v > 255 || v != (int)v) return -1;
+    *out = (int)v;
+    return 0;
+}
+
+static int64_t at_step(const Scenario *sc, double step) { return (int64_t)(step * sc->step_frames + 0.5); }
+
+static void *grow(void *p, int *cap, int n, size_t size)
+{
+    if (n < *cap) return p;
+    *cap = *cap ? *cap * 2 : 16;
+    return realloc(p, size * (size_t)*cap);
+}
+
+static SimEvent *new_event(Scenario *sc, int type, int track, int64_t time, int order)
+{
+    sc->events = grow(sc->events, &sc->cap_events, sc->nevents, sizeof(SimEvent));
+    SimEvent *e = &sc->events[sc->nevents];
+    memset(e, 0, sizeof *e);
+    e->seq = sc->nevents++;
+    e->type = type;
+    e->track = track;
+    e->time = time;
+    e->order = order;
+    return e;
+}
+
+static int cmp_event(const void *a, const void *b)
+{
+    const SimEvent *x = a, *y = b;
+    if (x->time != y->time) return x->time < y->time ? -1 : 1;
+    if (x->order != y->order) return x->order - y->order;
+    return x->seq - y->seq;
+}
+
+void scenario_defaults(Scenario *sc, int default_track)
+{
+    memset(sc, 0, sizeof *sc);
+    sc->tempo = 120;
+    sc->steps = 16;
+    sc->tail = 1.0;
+    sc->gain = SIM_FULL;
+    sc->input = IN_SILENCE;
+    sc->fx_track = default_track >= OPZ_TRACK_FX1 ? default_track : OPZ_TRACK_FX1;
+    for (int t = 0; t < SIM_TRACKS; t++) {
+        sc->params[t][OPZ_P_SUSTAIN] = 255;
+        sc->params[t][OPZ_P_FILTER] = 128;
+        sc->params[t][OPZ_P_PAN] = 128;
+        sc->params[t][OPZ_P_LEVEL] = 200;
+    }
+    sc->step_frames = OPZ_SAMPLE_RATE * 15.0 / sc->tempo;
+}
+
+#define FAIL(...) do { fprintf(stderr, "error   %s:%d: ", path, line); fprintf(stderr, __VA_ARGS__); \
+                       fputc('\n', stderr); ok = 0; goto done; } while (0)
+#define NEED(n) do { if (argc != (n)) FAIL("%s takes %d argument(s)", argv[0], (n) - 1); } while (0)
+
+int scenario_load(Scenario *sc, const char *path, int default_track)
+{
+    scenario_defaults(sc, default_track);
+    snprintf(sc->path, sizeof sc->path, "%s", path);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "error   cannot open scenario %s\n", path);
+        return -1;
+    }
+    char **lines = NULL;
+    int nlines = 0, cap = 0, ok = 1, line = 0;
+    char buf[2048];
+    while (fgets(buf, sizeof buf, f)) {
+        lines = grow(lines, &cap, nlines, sizeof(char *));
+        lines[nlines++] = strdup(buf);
+    }
+    fclose(f);
+
+    /* the tempo first: every step position depends on it */
+    for (int i = 0; i < nlines; i++) {
+        double bpm;
+        char tmp[2048], *tok;
+        snprintf(tmp, sizeof tmp, "%s", lines[i]);
+        if ((tok = strtok(tmp, " \t\r\n")) && !strcmp(tok, "tempo") && (tok = strtok(NULL, " \t\r\n")) &&
+            num(tok, &bpm) && bpm >= 20 && bpm <= 400)
+            sc->tempo = bpm;
+    }
+    sc->step_frames = OPZ_SAMPLE_RATE * 15.0 / sc->tempo;
+    g_seq.bpm = sc->tempo;
+
+    int track = default_track, explicit_track = 0, note_id = 0;
+    for (line = 1; line <= nlines; line++) {
+        char *s = lines[line - 1], *hash = strchr(s, '#');
+        if (hash) *hash = 0;
+        char *argv[32];
+        int argc = 0;
+        for (char *t = strtok(s, " \t\r\n"); t && argc < 32; t = strtok(NULL, " \t\r\n")) argv[argc++] = t;
+        if (!argc) continue;
+        const char *cmd = argv[0];
+        double d = 0, d2 = 0, d3 = 0;
+        int b0, b1;
+
+        if (!strcmp(cmd, "tempo")) {
+            NEED(2);
+            if (!num(argv[1], &d) || d < 20 || d > 400) FAIL("tempo is 20..400 BPM");
+        } else if (!strcmp(cmd, "steps")) {
+            NEED(2);
+            if (!num(argv[1], &d) || d <= 0 || d > 4096) FAIL("steps is 0..4096");
+            sc->steps = d;
+        } else if (!strcmp(cmd, "tail")) {
+            NEED(2);
+            if (!num(argv[1], &d) || d < 0 || d > 60) FAIL("tail is 0..60 seconds");
+            sc->tail = d;
+        } else if (!strcmp(cmd, "track")) {
+            NEED(2);
+            if ((track = track_from_name(argv[1])) < 0) FAIL("unknown track %s", argv[1]);
+            sc->used[track] = 1;
+            explicit_track = 1;
+            if (track >= OPZ_TRACK_FX1) sc->fx_track = track;
+        } else if (!strcmp(cmd, "preset")) {
+            NEED(1 + OPZ_NUM_PARAMS);
+            for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
+                if (byte(argv[1 + i], &b0)) FAIL("preset values are 18 bytes 0..255");
+                sc->params[track][i] = (uint8_t)b0;
+            }
+        } else if (!strcmp(cmd, "param")) {
+            if (argc != 3 && argc != 4) FAIL("param NAME VALUE [STEP]");
+            int idx = param_from_name(argv[1]);
+            if (idx < 0) FAIL("unknown parameter %s", argv[1]);
+            if (byte(argv[2], &b0)) FAIL("parameter values are bytes 0..255");
+            if (argc == 4 && (!num(argv[3], &d) || d < 0)) FAIL("bad step %s", argv[3]);
+            if (d == 0) {
+                sc->params[track][idx] = (uint8_t)b0;   /* loaded with the project: no smoothing */
+            } else {
+                SimEvent *e = new_event(sc, EV_PARAM, track, at_step(sc, d), 0);
+                e->index = idx;
+                e->value = b0;
+            }
+        } else if (!strcmp(cmd, "sweep")) {
+            NEED(6);
+            int idx = param_from_name(argv[1]);
+            if (idx < 0) FAIL("unknown parameter %s", argv[1]);
+            if (byte(argv[2], &b0) || byte(argv[3], &b1)) FAIL("sweep values are bytes 0..255");
+            if (!num(argv[4], &d) || !num(argv[5], &d2) || d < 0 || d2 <= d) FAIL("sweep NAME FROM TO START END (steps)");
+            sc->sweeps = grow(sc->sweeps, &sc->cap_sweeps, sc->nsweeps, sizeof(SimSweep));
+            SimSweep *w = &sc->sweeps[sc->nsweeps++];
+            w->track = track;
+            w->index = idx;
+            w->from = b0;
+            w->to = b1;
+            w->start = at_step(sc, d);
+            w->end = at_step(sc, d2);
+            if (d == 0) sc->params[track][idx] = (uint8_t)b0;
+        } else if (!strcmp(cmd, "note")) {
+            if (argc != 4 && argc != 5) FAIL("note STEP NOTE LENGTH [VELOCITY]");
+            int n = note_from_name(argv[2]), vel = 100;
+            if (!num(argv[1], &d) || d < 0) FAIL("bad step %s", argv[1]);
+            if (n < 0) FAIL("bad note %s (0..127 or a name like C4, A#3, Eb2)", argv[2]);
+            if (!num(argv[3], &d2) || d2 <= 0) FAIL("bad length %s", argv[3]);
+            if (argc == 5) {
+                if (!num(argv[4], &d3) || d3 < 1 || d3 > 127 || d3 != (int)d3) FAIL("velocity is 1..127");
+                vel = (int)d3;
+            }
+            SimEvent *on = new_event(sc, EV_NOTE_ON, track, at_step(sc, d), 1);
+            on->note = n;
+            on->velocity = vel;
+            on->id = ++note_id;
+            SimEvent *off = new_event(sc, EV_NOTE_OFF, track, at_step(sc, d + d2), 0);
+            off->note = n;
+            off->id = note_id;
+        } else if (!strcmp(cmd, "bend")) {
+            NEED(3);
+            if (!num(argv[1], &d) || d < 0) FAIL("bad step %s", argv[1]);
+            if (!num(argv[2], &d2) || d2 < -200 || d2 > 200) FAIL("bend is -200..200 cents");
+            new_event(sc, EV_BEND, track, at_step(sc, d), 0)->value = (int)d2;
+        } else if (!strcmp(cmd, "transport")) {
+            NEED(3);
+            if (!num(argv[1], &d) || d < 0) FAIL("bad step %s", argv[1]);
+            if (strcmp(argv[2], "play") && strcmp(argv[2], "stop")) FAIL("transport STEP play|stop");
+            new_event(sc, EV_TRANSPORT, track, at_step(sc, d), 0)->value = !strcmp(argv[2], "play");
+        } else if (!strcmp(cmd, "gain")) {
+            NEED(2);
+            if (!num(argv[1], &d) || d < 0 || d > 1) FAIL("gain is 0..1");
+            sc->gain = d >= 1 ? SIM_FULL : (fract32)(int64_t)(d * 2147483647.0 + 0.5);
+        } else if (!strcmp(cmd, "input")) {
+            if (argc < 2) FAIL("input silence|sine F AMP|saw F AMP|noise AMP|sweep F0 F1 AMP|impulse EVERY AMP");
+            const char *k = argv[1];
+            if (!strcmp(k, "silence")) {
+                NEED(2);
+                sc->input = IN_SILENCE;
+            } else if (!strcmp(k, "sine") || !strcmp(k, "saw")) {
+                NEED(4);
+                if (!num(argv[2], &sc->in_f0) || !num(argv[3], &sc->in_amp) || sc->in_f0 <= 0) FAIL("input %s FREQ AMP", k);
+                sc->input = k[1] == 'i' ? IN_SINE : IN_SAW;
+            } else if (!strcmp(k, "noise")) {
+                NEED(3);
+                if (!num(argv[2], &sc->in_amp)) FAIL("input noise AMP");
+                sc->input = IN_NOISE;
+            } else if (!strcmp(k, "sweep")) {
+                NEED(5);
+                if (!num(argv[2], &sc->in_f0) || !num(argv[3], &sc->in_f1) || !num(argv[4], &sc->in_amp))
+                    FAIL("input sweep F0 F1 AMP");
+                sc->input = IN_SWEEP;
+            } else if (!strcmp(k, "impulse")) {
+                NEED(4);
+                if (!num(argv[2], &sc->in_f0) || sc->in_f0 <= 0 || !num(argv[3], &sc->in_amp))
+                    FAIL("input impulse EVERY_STEPS AMP");
+                sc->input = IN_IMPULSE;
+            } else {
+                FAIL("unknown input %s", k);
+            }
+            if (sc->in_amp < 0 || sc->in_amp > 1) FAIL("input amplitude is 0..1");
+        } else if (!strcmp(cmd, "sample")) {
+            NEED(2);
+            if (strcmp(argv[1], "builtin")) FAIL("sample builtin (the only pack opzsim serves)");
+            sc->sample = 1;
+        } else if (!strcmp(cmd, "seq")) {
+            NEED(3);
+            if (!num(argv[1], &d) || d < 0 || d > 15 || d != (int)d || !num(argv[2], &d2)) FAIL("seq ID VALUE (id 0..15)");
+            g_seq.override_set[(int)d] = 1;
+            g_seq.override_value[(int)d] = (int)d2;
+        } else if (!strcmp(cmd, "expect")) {
+            if (argc < 2) FAIL("expect sound|silence|idle|unchanged|peak_below|voice_peak_below ...");
+            sc->expects = grow(sc->expects, &sc->cap_expects, sc->nexpects, sizeof(SimExpect));
+            SimExpect *x = &sc->expects[sc->nexpects];
+            memset(x, 0, sizeof *x);
+            x->line = line;
+            const char *k = argv[1];
+            if (!strcmp(k, "sound") || !strcmp(k, "silence")) {
+                NEED(4);
+                if (!num(argv[2], &d) || !num(argv[3], &d2) || d < 0 || d2 <= d) FAIL("expect %s FROM TO (steps)", k);
+                x->type = k[1] == 'o' ? EXP_SOUND : EXP_SILENCE;
+                x->from = at_step(sc, d);
+                x->to = at_step(sc, d2);
+            } else if (!strcmp(k, "idle")) {
+                NEED(3);
+                if (!num(argv[2], &d) || d < 0) FAIL("expect idle STEP");
+                x->type = EXP_IDLE;
+                x->from = at_step(sc, d);
+            } else if (!strcmp(k, "unchanged")) {
+                NEED(2);
+                x->type = EXP_UNCHANGED;
+            } else if (!strcmp(k, "peak_below") || !strcmp(k, "voice_peak_below")) {
+                NEED(3);
+                if (!num(argv[2], &x->value)) FAIL("expect %s DBFS", k);
+                x->type = k[0] == 'p' ? EXP_PEAK_BELOW : EXP_VOICE_PEAK_BELOW;
+            } else {
+                FAIL("unknown expectation %s", k);
+            }
+            sc->nexpects++;
+        } else {
+            FAIL("unknown directive %s", cmd);
+        }
+    }
+
+    if (!explicit_track && default_track >= 0) sc->used[default_track] = 1;
+    qsort(sc->events, (size_t)sc->nevents, sizeof(SimEvent), cmp_event);
+    double total = sc->steps * sc->step_frames + sc->tail * OPZ_SAMPLE_RATE;
+    sc->frames = ((int64_t)(total + 0.5) + OPZ_BLOCK_FRAMES - 1) / OPZ_BLOCK_FRAMES * OPZ_BLOCK_FRAMES;
+done:
+    for (int i = 0; i < nlines; i++) free(lines[i]);
+    free(lines);
+    return ok ? 0 : -1;
+}

@@ -1,0 +1,30 @@
+[
+  {
+    "slot": 0,
+    "index": 0,
+    "name": "round bass",
+    "default_octave": -1,
+    "values": [60, 40, 0, 70, 180, 30, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0]
+  },
+  {
+    "slot": 1,
+    "index": 0,
+    "name": "bright lead",
+    "default_octave": 0,
+    "values": [200, 120, 8, 90, 200, 50, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0]
+  },
+  {
+    "slot": 2,
+    "index": 0,
+    "name": "pluck",
+    "default_octave": 0,
+    "values": [150, 60, 0, 40, 0, 30, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0]
+  },
+  {
+    "slot": 3,
+    "index": 0,
+    "name": "wide pad",
+    "default_octave": 0,
+    "values": [110, 255, 90, 100, 220, 90, 0, 0, 128, 0, 128, 180, 0, 0, 64, 0, 0, 0]
+  }
+]

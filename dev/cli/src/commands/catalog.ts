@@ -1,0 +1,161 @@
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { type Preset, validateManifest, validatePresets, verifyEngine } from "@op-zoo/opz";
+import type { Command } from "../command.ts";
+import { readAllocations } from "../engine/allocations.ts";
+import { type EngineDir, listEngines, loadEngine, readJson, rel, sourcesMtime } from "../engine/engine-dir.ts";
+import { EXIT, exists, guard, parse, table } from "../engine/util.ts";
+
+const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
+
+Check engines for release and put each one's built binary where the app picks it up: engines/<name>/dist/<name>.engine
+(engines/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
+  - plug.json is valid with a released plug id (62000-62899, not a test id), versions 1-127, its name is its folder's;
+  - its memory slot is op-zoo's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
+    plug id is used by no other engine;
+  - presets.json is valid (18 bytes per preset, slots, indexes, names);
+  - README.md is there (its first paragraph is the catalog description);
+  - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
+Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them.
+
+  --list    only report each engine's state (nothing copied)
+  --json    print the results as JSON
+
+exit: 0 every engine ready (and copied), 1 an engine is not ready, 2 usage`;
+
+interface Entry {
+  name: string;
+  dir: string;
+  ready: boolean;
+  problems: string[];
+  warnings: string[];
+  kind: string;
+  slot: number | null;
+  plugId: number | null;
+  version: number | null;
+  dist: string | null;
+  sha256: string | null;
+}
+
+function firstParagraph(md: string): string {
+  return (
+    md
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .find((p) => p && !p.startsWith("#") && !p.startsWith("|")) ?? ""
+  );
+}
+
+function checkRelease(e: EngineDir): Entry {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  const m = e.manifest;
+  const v = validateManifest(m, { release: true });
+  problems.push(...v.errors.map((x) => `plug.json ${x}`));
+  warnings.push(...v.warnings.map((x) => `plug.json ${x}`));
+  const folder = e.dir.split(/[\\/]/).pop();
+  if (m.name !== folder) problems.push(`plug.json name "${m.name}" is not the folder's name "${folder}"`);
+
+  const rows = readAllocations().filter((a) => a.slot === m.memoryslot);
+  if (!rows.some((a) => a.engine === m.name && a.status !== "retired")) {
+    problems.push(`memory slot ${m.memoryslot} is not recorded for ${m.name} in dev/sdk/memory-slots.md`);
+  }
+  if (rows.some((a) => a.engine !== m.name))
+    problems.push(`memory slot ${m.memoryslot} is recorded for another engine`);
+  for (const other of listEngines().filter((d) => d !== e.dir)) {
+    const o = readJson(join(other, "plug.json")) as { name?: string; memoryslot?: number; plug?: { id?: number } };
+    if (o.memoryslot === m.memoryslot) problems.push(`memory slot ${m.memoryslot} is also used by ${o.name}`);
+    if (o.plug?.id === m.plug?.id) problems.push(`plug id ${m.plug?.id} is also used by ${o.name}`);
+  }
+
+  const presetsFile = join(e.dir, typeof m.presets === "string" ? m.presets : "presets.json");
+  if (!exists(presetsFile)) problems.push(`no ${rel(presetsFile)}`);
+  else {
+    const p = validatePresets(readJson(presetsFile) as Preset[], e.kind);
+    problems.push(...p.errors.map((x) => `presets ${x}`));
+    warnings.push(...p.warnings.map((x) => `presets ${x}`));
+  }
+  const readme = join(e.dir, "README.md");
+  if (!exists(readme) || !firstParagraph(readFileSync(readme, "utf8")))
+    problems.push("README.md is missing or has no description paragraph");
+  else if (readFileSync(readme, "utf8").includes("@SLOT@")) problems.push("README.md still has template placeholders");
+
+  const built = join(e.build, `${e.name}.engine`);
+  if (!exists(built)) problems.push(`no ${rel(built)}: run opz build`);
+  else {
+    if (statSync(built).mtimeMs < sourcesMtime(e))
+      problems.push(`${rel(built)} is older than the sources: run opz build`);
+    const r = verifyEngine(new Uint8Array(readFileSync(built)), m);
+    problems.push(...r.errors.map((x) => `${e.name}.engine: ${x}`));
+  }
+  return {
+    name: e.name,
+    dir: e.dir,
+    ready: problems.length === 0,
+    problems,
+    warnings,
+    kind: e.kind,
+    slot: Number.isInteger(m.memoryslot) ? m.memoryslot : null,
+    plugId: Number.isInteger(m.plug?.id) ? m.plug.id : null,
+    version: Number.isInteger(m.plug?.version) ? m.plug.version : null,
+    dist: null,
+    sha256: null,
+  };
+}
+
+export default {
+  summary: "check engines for release and copy their .engine to dist/ for the app's catalog",
+  usage,
+  run: (args) =>
+    guard(usage, () => {
+      const { values, positionals } = parse(args, { list: { type: "boolean" }, json: { type: "boolean" } });
+      const dirs = positionals.length ? positionals : listEngines();
+      const entries = dirs.map((d) => {
+        const e = loadEngine(d);
+        const entry = checkRelease(e);
+        const dist = join(e.dir, "dist", `${e.name}.engine`);
+        if (entry.ready && !values.list) {
+          mkdirSync(join(e.dir, "dist"), { recursive: true });
+          copyFileSync(join(e.build, `${e.name}.engine`), dist);
+        }
+        if (exists(dist)) {
+          entry.dist = dist;
+          entry.sha256 = createHash("sha256").update(readFileSync(dist)).digest("hex");
+        }
+        return entry;
+      });
+      if (values.json) {
+        console.log(
+          JSON.stringify(
+            entries.map((x) => ({ ...x, dir: rel(x.dir), dist: x.dist && rel(x.dist) })),
+            null,
+            2,
+          ),
+        );
+      } else if (!entries.length) {
+        console.log("catalog: no engines under engines/ (an engine folder has a plug.json)");
+      } else {
+        console.log(
+          table([
+            ["engine", "kind", "slot", "plug id", "version", "state", "dist sha256"],
+            ...entries.map((x) => [
+              x.name,
+              x.kind,
+              String(x.slot ?? "?"),
+              String(x.plugId ?? "?"),
+              String(x.version ?? "?"),
+              x.ready ? (values.list ? "ready" : "copied") : "not ready",
+              x.sha256 ? `${x.sha256.slice(0, 16)}…` : "—",
+            ]),
+          ]),
+        );
+        for (const x of entries) {
+          for (const p of x.problems) console.log(`  ${x.name}: ${p}`);
+          for (const w of x.warnings) console.log(`  ${x.name}: warning: ${w}`);
+        }
+      }
+      return entries.every((x) => x.ready) ? EXIT.ok : EXIT.failed;
+    }),
+} satisfies Command;

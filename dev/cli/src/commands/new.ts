@@ -1,0 +1,87 @@
+import type { Command } from "../command.ts";
+import { rel } from "../engine/engine-dir.ts";
+import { planScaffold, scaffold } from "../engine/scaffold.ts";
+import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
+
+const usage = `usage: opz new <name> --kind synth|drum|fx [--size 5|10|50] [--slot N] [--plug-id ID] [--dir DIR] [--dry-run] [--json]
+
+Start an engine from the SDK template of its kind: engines/<name>/ with <name>.c, plug.json, presets.json,
+tests/*.scn (and their golden hashes), README.md. Picks the next free test plug id (62900-62999) and the next free
+memory slot of op-zoo's range, top down: the 5 KB class, then 10 KB when it is full (dev/sdk/memory-slots.md), and
+records the slot there. Refuses teenage engineering's and op-free's engine names and slots, and slots above 89.
+
+  <name>          lowercase letters, digits and _, 2-24 characters (the device file is engines/<name>.engine)
+  --kind K        synth (bass, lead, arp, chord), drum (kick, snare, perc, sample) or fx (FX1, FX2)
+  --size KB       slot class: 5, 10 or 50
+  --slot N        a specific free slot instead of the next one
+  --plug-id ID    a specific free plug id (62000-62999) instead of the next test id
+  --dir DIR       create <DIR>/<name>/ instead of engines/<name>/ (the slot is still recorded)
+  --dry-run       only print what would be created
+  --json          print the plan as JSON
+
+exit: 0 created, 1 refused (name, slot, id), 2 usage`;
+
+function int(v: string | undefined, what: string): number | undefined {
+  if (v === undefined) return undefined;
+  if (!/^\d+$/.test(v)) throw new UsageError(`${what} must be a number`);
+  return Number(v);
+}
+
+export default {
+  summary: "start an engine from an SDK template (free slot and test plug id)",
+  usage,
+  run: (args) =>
+    guard(usage, () => {
+      const { values, positionals } = parse(
+        args,
+        {
+          kind: { type: "string" },
+          size: { type: "string" },
+          slot: { type: "string" },
+          "plug-id": { type: "string" },
+          dir: { type: "string" },
+          "dry-run": { type: "boolean" },
+          json: { type: "boolean" },
+        },
+        1,
+      );
+      const name = positionals[0];
+      if (!name) throw new UsageError("missing <name>");
+      if (!values.kind) throw new UsageError("missing --kind synth|drum|fx");
+      let plan: ReturnType<typeof planScaffold>;
+      try {
+        plan = planScaffold({
+          name,
+          kind: values.kind,
+          size: int(values.size, "--size"),
+          slot: int(values.slot, "--slot"),
+          plugId: int(values["plug-id"], "--plug-id"),
+          into: values.dir,
+        });
+      } catch (e) {
+        console.error(`opz new: ${(e as Error).message}`);
+        return EXIT.failed;
+      }
+      const files = values["dry-run"] ? [] : scaffold(plan);
+      if (values.json) {
+        console.log(JSON.stringify({ ...plan, dryRun: !!values["dry-run"], files }, null, 2));
+        return EXIT.ok;
+      }
+      console.log(
+        `${plan.kind} engine ${plan.name}: plug id ${plan.plugId} (test), memory slot ${plan.slot} (${plan.classKb} KB)`,
+      );
+      if (values["dry-run"]) {
+        console.log(`dry run: would create ${rel(plan.dest)}/ from ${rel(plan.template)}/`);
+        return EXIT.ok;
+      }
+      for (const f of files) console.log(`  wrote ${rel(f)}`);
+      const dir = rel(plan.dest);
+      console.log(`next:
+  edit ${dir}/${plan.name}.c, plug.json (summary, knob names), presets.json, tests/*.scn, README.md
+  npm run opz -- sim ${dir}          render the scenarios (WAVs in ${dir}/build/sim/)
+  npm run opz -- golden ${dir}       accept the renders as golden hashes
+  npm run opz -- check ${dir}        scenarios, goldens and the device build
+  npm run opz -- crashcheck ${dir}   then: cycles, and catalog with a released plug id (62000-62899)`);
+      return EXIT.ok;
+    }),
+} satisfies Command;

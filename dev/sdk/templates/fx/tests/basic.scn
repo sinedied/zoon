@@ -1,0 +1,15 @@
+# my_engine: echoes of a click every beat, wet only, then 50/50; time and feedback swept.
+tempo 120
+steps 32
+tail 2.0
+track fx1
+input impulse 4 0.5
+param pan 255
+param level 255
+gain 1
+sweep p1 0 255 8 24
+sweep p2 0 255 8 24
+param pan 128 16
+expect sound 0 32
+expect sound 32 36             # the echoes ring on after the steps
+expect peak_below 0
