@@ -10,10 +10,7 @@
     "name": "fx_fixture",
     "trackmask": 768,
     "flags": 1,
-    "parameter_names": [
-      "time",
-      "feedback"
-    ]
+    "parameter_names": ["time", "feedback"]
   },
   "presets": "presets.json"
 }
