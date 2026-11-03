@@ -105,3 +105,33 @@ export function plugIdRefusal(id: number, used: ReadonlyMap<number, string>): st
   const owner = used.get(id);
   return owner ? `plug id ${id} is already taken by ${owner}` : null;
 }
+
+/** Rewrite the table row of `engine` (plug id and status). Returns false when the engine has no row. */
+export function updateAllocation(
+  engine: string,
+  patch: Partial<Pick<Allocation, "plugId" | "status">>,
+  root?: string,
+): boolean {
+  const file = paths(root).slotsTable;
+  const lines = readFileSync(file, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.startsWith(ALLOCATION_HEADER));
+  if (start < 0) return false;
+  const rows = readAllocations(root);
+  const row = rows.find((r) => r.engine === engine);
+  if (!row) return false;
+  for (let i = start + 2; i < lines.length && lines[i]!.startsWith("|"); i++) {
+    if (!lines[i]!.includes(`\`${engine}\``)) continue;
+    const next = { ...row, ...patch };
+    lines[i] =
+      `| ${next.slot} | ${slotClassOf(next.slot)} KB | \`${next.engine}\` | ${next.plugId ?? "—"} | ${next.kind} | ${next.status} |`;
+    writeFileSync(file, lines.join("\n"));
+    return true;
+  }
+  return false;
+}
+
+/** The first free released plug id (62000–62899), or null. */
+export function pickReleasedPlugId(used: ReadonlyMap<number, string>): number | null {
+  for (let id = PLUG_IDS.released.first; id <= PLUG_IDS.released.last; id++) if (!used.has(id)) return id;
+  return null;
+}
