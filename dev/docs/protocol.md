@@ -1,0 +1,194 @@
+# The MIDI protocol
+
+SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Device-proven by
+opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise. Timings are op-free's (`core/src/session.ts`,
+`fileprotocol.ts`), which work on hardware. Labels: [README](README.md#evidence-labels).
+
+**One client at a time: close TE's OP-Z app.** Two clients fighting over the session break both [notes].
+
+## Framing
+
+`F0 00 20 76 01 <msg-id> <pack7(payload)> F7` over USB or BLE MIDI. Integers inside payloads are **little-endian**
+unless noted (the StateSync hello's client id is big-endian).
+
+**pack7**: per group of up to 7 payload bytes, emit one mask byte (bit *i* = bit 7 of byte *i*), then the 7 bytes
+with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Every SysEx data byte must be ≤ `0x7F`.
+
+## Message ids
+
+| Id | Dir | Payload (after unpack) | Meaning |
+|---|---|---|---|
+| `$00` | host→ | `u16 BE client id, u8 6` | StateSync hello (protocol 6); also part of the file-service keep-alive |
+| `$01` | →host | — | Hello ack |
+| `$51` | host→ | `u16 server id` | Advertise a file server |
+| `$34` | →host | `u16 client id, u32 state CRC` | Server accepted. The device's client state is crc32 of `plugs.json` then `slotConfiguration.json` [code `FUN_8012bd30`; the fakes send it here] |
+| `$52` | host→ | `u16 server id, u8 sync-active` | 1 = start a sync job (push), 0 = idle/pull; re-sent as keep-alive |
+| `$35` | both | `u16 id, u32 file id, u16 first part` | Request a file from part *n* (host→ for pulls with its server id; OP-Z→ during a push with its client id) |
+| `$53` | both | `u16 sender id, u32 file id, u16 part, u8 last (1/0), zlib stream of ≤ 200 raw bytes` | One file part |
+| `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress: status 1–126 → value = parts completed; **127 = done**; 255 = state CRC |
+| `$55` | host→ | `u16 server id` | Close the file server |
+| `$62` | host→ | `~len & 0x7F`, ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
+| `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
+| `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
+| `$0F`, `$13`, `$15`, `$61` | | [notes] | MIDI-config query, autosave flag, sample visualisation, gate step: not used by op-zoo |
+
+## File-service session
+
+```text
+open : $00 hello + $51 advertise                    → $34 (client id, state CRC)
+pull : $52 (active 0), $35 (file id, part n)        → $53 parts, auto-advancing to the last
+push : $52 (active 1)                               → $35 for syncjob.json (id 2), then for each file it wants
+       host $53 parts                               ← $33 progress …, $33 127 done
+close: $52 (active 0), $55
+```
+
+| Step | op-free values |
+|---|---|
+| Server id | `0x4242` (any u16) |
+| Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |
+| **Keep-alive** | every **1.0 s**: `$00` hello + `$52` (current sync-active). Both sessions expire after ~6 s without it |
+| Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]); cap 12 MB |
+| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight (in flight = sent − `$33` count) |
+| **Completion** | on `$33` 127: set sync-active 0 at once (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped); idle timeout 15 s |
+
+Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty
+files are not supported. A project (342,848 B) is ~1,715 parts; ~10–15 s each way over USB [inferred from H-P1].
+
+## File ids and the read whitelist
+
+| Id | File | Direction |
+|---|---|---|
+| `0` | `settings/slotConfiguration.json` | download |
+| `1` | `settings/plugs.json` | download |
+| `2` | `syncjob.json` (the manifest the host serves) | requested by the OP-Z during a push |
+| `3`–`12` | `projects/project01.opz` … `project10.opz` (id = project + 2): the **last saved** file, not unsaved RAM [code `0x8012bde8`, proven] | download |
+| `crc32(lowercase(path))` | every uploaded file (settings files too) | upload |
+
+Only the ids above (and "a few virtual ids", undocumented) are served. **Not readable over MIDI:** engines, samples,
+`config/*` (incl. `userPresets.dat`), `plugPresets.dat`, `plugs_patch.json`, logs. A quick backup over MIDI is
+therefore ids 0, 1 and 3–12 only.
+
+## Write rules
+
+What the OP-Z does with a pulled `syncjob.json` [code, device FileSync; Q-49]:
+
+1. **Queue** every `files[]` entry with no `operation`, or `write`/`import` (`fileId`, `path`, `crc`; CRCs read as
+   unsigned).
+2. **Skip rule** (`FUN_8012bb00`): request the file **unless** manifest `crc` ≠ 0 **and** crc32 of
+   `/yaffs2/user/<path>` (computed from flash now) equals it. No stored CRCs, no tracked list: same for every path.
+   `crc` 0 = always requested. So **an identical re-push being skipped proves the bytes are there** (the only way to
+   verify packs and engines, which can't be read back).
+3. **Stage** in `user/inbox/<path>`, folder made with **one `mkdir`** (`FUN_80129454`). **Paths must be one folder
+   deep** (`engines/x.engine`, `settings/x.json`, `projects/projectNN.opz`, `samplepacks/x.aif`). For `a/b/x` the
+   parts are accepted and thrown away unless `inbox/a/` already exists.
+4. **Report** `$33` 127 when the queue is empty, **whether or not anything could be written** (`FUN_8012702c`).
+5. **Finalise** (`FUN_80127a24`), per write entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid
+   file crc, can't finalize" otherwise), copy in place (makes folders); a path containing **`projects/project`**
+   reloads that project into RAM at once; a path containing **`patch.json`** is imported (`importPatch`, any such
+   path, `plugs_patch.json` too). Then `remove` ops, then `import` ops, then the new state CRC and a **slot-map
+   reload** (`FUN_800ff1cc`).
+
+Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip probe, never by `$33` 127. The file
+service checks nothing else (no 24 MB sample limit, no format check). There is **no general delete** in normal mode:
+only the `remove` op (deletes a plug and its sample). The device **keeps `settings/patch.json`** after the import, so
+an identical re-push is skipped and **not re-imported**: add a changing field (op-free adds `"nonce"`) [code].
+
+## `syncjob.json`
+
+```json
+{"files":[
+  {"crc":2914587334,"fileId":3952430220,"path":"engines/example.engine","size":4812},
+  {"crc":81723544,"fileId":2809139765,"path":"settings/patch.json","size":611},
+  {"operation":"remove","plugId":62001}
+]}
+```
+
+`fileId` = crc32(lowercase path) (real values above), `crc` = crc32 of the bytes, `size` in bytes (example values).
+Order matters (finalise runs in this order): engine before `patch.json` before the slot map. op-free writes sorted
+keys, compact separators.
+
+| Op | Effect |
+|---|---|
+| (none) / `write` | Download, then finalise as above |
+| `remove` + `plugId` | Unload its pack (silently fails while a voice holds it), **delete its sample file wherever it is**, remove the plug, save. The engine file and engine definition stay (orphans) [code `FUN_800fe700`, proven] |
+| `import` + `track` (default 3) | Download, convert/validate a WAV/AIFF to `samplepacks/user/<name>.aif` (**overwrites**), `addUserPlug(crc32(dest))` with **flag 2** in the track's first free slot **or none** if full [code, Q-28] |
+
+**Don't use `import`**: it makes a flag-2 user sample (indistinguishable from the user's, deleted by content mode
+once unassigned), no slot control, overwrites same-named user samples, and an existing id keeps its old definition.
+TE's desktop app never sends it (probably the mobile app does [inferred]).
+
+## `settings/patch.json` (import)
+
+Writing it runs `PlugManager::importPatch` [code, app + device]:
+
+```json
+{"auto_import":[{
+  "engine": {"path":"engines/example.engine","memoryslot":26,"version":1},
+  "plug":   {"id":62001,"version":1,"name":"example","engine":"engines/example.engine","samples":"",
+             "trackmask":768,"flags":0,"parameter_names":["rate","depth"],"presets":[]},
+  "tracks": [8]}]}
+```
+
+1. `auto_import[]`: needs `plug.id` + `plug.version`; **skipped unless the version is higher** than installed (or
+   new). Registers the engine (`(memoryslot << 8) | version`, one byte each), imports the plug with presets, then for
+   each **zero-based** track in `tracks`: the **first free slot** of 10, unless the plug is already on that track;
+   full track → not assigned ("No free slots").
+2. Top-level `engines[]`: engine definitions.
+3. `loadRequestedEngines`: loads **new** engine paths only.
+4. Top-level `plugs[]`: imported with **no version check**, no track assignment; `engine`, `samples`, `flags`,
+   `version` are overwritten from the entry, so repeat the installed values (presets-only refresh).
+5. Re-exports `plugs.json` (no presets).
+
+The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags`, `presets` from a plug; `name`,
+`trackmask`, `parameter_names` are for companion apps and **`trackmask` is not enforced**. Max 256 KB file. Preset
+keys and rules: [content.md](content.md#presets).
+
+**Pick a specific slot**: leave `tracks` empty and upload an edited `slotConfiguration.json` in the same job.
+**Replacing a loaded engine needs an OP-Z restart**: the import updates the plug and file, but the old code runs
+until boot; a brand-new engine path loads at once [proven]. Bump both versions on every binary change.
+
+**Boot file `settings/plugs_patch.json`**: imported at boot (after `plugs.json` and the slot map, before the preset
+caches), then **deleted even if it fails to parse**; also imported at once when written (path contains
+`patch.json`). It restores RAM-only presets for one restart. Only op-zoo `plugs[]` entries; a crash inside its import
+repeats at every start. Not served, so it can't be read back [code; hardware check H-7 not run].
+
+## Recipes
+
+| Task | Sync job / steps |
+|---|---|
+| Install an engine | back up ids 0/1 → `[engines/<n>.engine, settings/patch.json, (settings/slotConfiguration.json)]` → read 0/1 back, check plug, engine definition, slots → on mismatch push the backed-up slot map |
+| Assign / move / restore slots | push only `settings/slotConfiguration.json`; read back id 0; compare. op-free never writes `plugs.json` directly |
+| Remove a plug | `{"operation":"remove","plugId":N}` (+ a slot map without it); refuse flag-2 plugs and packs op-zoo did not write |
+| Prove an unreadable file landed | push it, then push the identical file again: it must be **skipped** |
+| Write a project | see [content.md § Project files](content.md#project-files) |
+
+## zlib
+
+- The device **checks only the CRC of the inflated data**: any valid zlib/deflate stream installs (browser
+  `CompressionStream('deflate')` is fine for uploads).
+- Received parts may carry **trailing bytes after the zlib stream**; Python ignores them, `DecompressionStream`
+  rejects them. Use an inflater that stops at the stream end.
+- op-free hand-wrote zlib only to make frames byte-identical to Python for shared test vectors (Chromium's zlib
+  differs on most 200-byte parts), not because the device needs it.
+
+## StateSync
+
+The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe; writes change the
+open project.
+
+| Msg | Content |
+|---|---|
+| `$00` → `$01` | Hello every 1 s; session ends ~5–6.25 s after the last hello (op-free waits 6.5 s for expiry) |
+| Opening burst (1.2.45) | `$11 $14 $03 $04 $07 $0C` + bank part 0. **No `$0E`** per track (the notes repo's description does not match 1.2.45) [proven] |
+| `$07` play state (20 B) | bytes 0–15 live chain, **17 = active pattern address** low byte (project × 16 + pattern, 0-based), **19 = current project**; 16, 18 unknown. A host `$07` selects chain/pattern/project [notes, proven] |
+| `$09` / `$0A` bank part | `u16 address, u16 transfer id, u16 part index` + ≤ 178 compressed bytes (`$0A` = last). The active project's **342,272-byte bank** (16 patterns), one zlib stream |
+| `$0B` ack | `09 00 00 00, u16 transfer, u16 part index`. **The next part comes only after the ack; nothing times out** [code, proven] |
+| `$08` | Restart the bank from part 0 (payload ignored; TE sends `FF FF FF FF`) |
+| `$0C` | The active project's 568-byte global block (sent in the burst; host write sets it) [notes, proven] |
+| `$0E` | `track (0–15) + 18 parameter bytes` = 19 B: sets the **active pattern's** sound for that track (live and saved) [notes, proven] |
+| `$02` | Deltas the OP-Z sends on every edit; ignored when sent to it |
+
+Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads
+(patterns 1…N of project `address >> 4`, RAM only, no dirty flag, Q-41) are risky: compressed bank > 65,504 B wraps
+onto itself, address ≥ `0xA0` writes past the ten projects (no bounds check), a failed inflate leaves a half-written
+bank [code]. op-zoo writes projects through the file service instead.

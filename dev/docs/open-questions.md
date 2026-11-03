@@ -1,0 +1,118 @@
+# Open questions and hardware checklist
+
+The unknowns that matter for op-zoo, and the hardware checks that settle them. Numbers (Q-NN, H-xx) are op-free's
+(`research/OPEN_QUESTIONS.md`) so evidence can be traced. When a check passes, update the doc it belongs to and
+upgrade the label to [proven] with the date. Labels: [README](README.md#evidence-labels).
+
+## Open questions
+
+| Id | Question | Blocks | Evidence so far | Settled by |
+|---|---|---|---|---|
+| **Q-48** | Does the bootloader compare its hardware CRC of `/yaffs2/os.ldr` with a stored value and refuse a patched OS? Which write route works (update package, plain ZIP, `firmware_auto.zip`, console `0x11`)? | all CFW | `opz.crc32` = decimal CRC-32 of `opz.ldr` [proven]; "BF arm CRC"/"CRC: 0x%08x" strings around the boot load [code]; expected value's source not read | Ghidra on `bootloader.ldr` first; then **only on a spare unit**, after the recovery proof below |
+| — | Does reinstalling TE's `.zfw` recover a unit after a deliberately bad `os.ldr`? | all CFW | update mode runs before the OS [code] | Spare unit only |
+| **Q-50** | Which bytes of a never-used pattern make the OS drop a written pattern? | project patching, tape-FX-per-project | patterns built on a copy of a device-written pattern load (incl. foreign plug ids, long notes); built on a never-used one they stay dark, via file service and content mode [proven] | Bisect on a disposable project (`copy_pattern` of a used pattern, then change byte ranges) |
+| **Q-39** | What happens when the project open on the device is reloaded by a write (playback, current pattern, unsaved edits)? | restoring the open project | reload calls `0x80108644`, `0x801091ac` after `loadProject` [code]; unsaved edits likely lost [inferred] | Checklist #3b |
+| **Q-41** | Does a StateSync `$09` bank write persist without `debug-save`? | live pattern edits (not planned) | receiver sets no dirty flag [code]; notes saw persistence after `debug-save` + reload [notes] | Not needed by op-zoo (file-service writes) |
+| **Q-43** | Does content mode check project files on import? | content-mode project restore | not found in code | Checklist #5 (device-written files only) |
+| **Q-51** | Do staged copies stay in `user/inbox/` after a sync (flash space for big uploads)? | large restores | finalise copies, then two yaffs calls that are not unlink [inferred: stays] | `0x21` listing in update mode before/after a push (checklist #7) |
+| — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | one-tap content mode in the app | [notes]; flag file `contentmode.plz` [code] | Checklist #1 |
+| — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
+| — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
+| **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
+| **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | master effects | slot map can hold it, OS would render it [code]; every current engine would crash there | Only with an engine that has a master mode, on a disposable project |
+| **H-R2** | Does an FX plug on the tape track run and sound right? | **tape → FX per project** | tape `renderFX` has separate `in`/`out`, 2 MB pool [code] | Checklist #6 |
+| **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; no reader in the app [code] | Ghidra on the device; A/B with an engine that never writes it |
+| **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
+| **Q-13** | Does mic/line input reach our FX? | FX on external input | yes per manual p.54–55; input is summed into the FX input buffers [code] | Hear it with an op-zoo FX on FX1 |
+| **Q-16 (H-16)** | Are memory slots 90–255 safe? | more engine slots | nothing references `0x81C09000`–`0x826FFFFF` except the content-mode disk [code] | Probe engine with an audible canary in slots 90 and 255 |
+| **Q-08** | Do flags `0x04`, `0x08`/`0x10` behave on the device as read? | engine manifests | [code, app + device] | One test engine, flags 4 then 24, rollback by version bump |
+| **Q-25/Q-27 (H-S1/H-S2)** | Does a third-party pack written one folder deep + our plug load and play; does our engine get its slices? | curated sample packs | [code] yes; first run failed on a two-level path (Q-49) | Tiny test kit at `samplepacks/<ours>.aif`, empty slot, skip probe, rollback by `remove` |
+| **Q-22/Q-33** | After a hang, does the power knob still cut power (PSoC)? | any risky test | OS never answers the PSoC in a hang [code]; units came back after power-off [proven] | Ask before tests that may hang |
+| **Q-24** | Why did a hardware crash leave no `crash0N.log`? | crash diagnosis | `system.log` stops, unit reboots, no exception line [proven] | Next crash: copy `systeminfo/` read-only |
+| **Q-45/46/47** | L2 speed for engine data; tasks' idle time (how far the overload line can move); Blackfin+ multiply on device | CPU mods, faster engines | probe engines built; idle counter read 0 [proven, wrong address?] | Probe engines (`opz_test_l2`, `opz_test_load`) |
+| Q-29, Q-35, Q-40, Q-42 | Instrument pan before/after sends; notes > 127 (garbage `pitch`); track bytes `+5/+8/+11`; chains 14 or 15 | engines and project editing | see op-free | as listed there |
+| — | The researched unit's `version.txt` says OS 1.2.43 and bootloader 1.1.35, while its `os.ldr` hashes as 1.2.45's `opz.ldr` and its SPI bootloader is the March 2020 build | version detection for backups and CFW | [proven] both | Identify versions by hash, never by `version.txt` |
+
+**Answered, for reference**: Q-38 projects are served as ids 3–12 and a write reloads the project [proven];
+Q-44 the bank arrives part by part on `$0B` acks [proven]; Q-49 uploads must be one folder deep [code + proven];
+Q-28 never use the `import` op [code]; Q-52 `os.ldr` is readable with console `0x19`, no key [proven].
+
+## Hardware checklist for op-zoo's experimental features
+
+**Before every item**: TE's app closed; a fresh full backup (MIDI: ids 0, 1, 3–12; content mode: `projects/`,
+`config/`, every slot folder); **every user sample (flag 2) in a slot** (compare `plugs.json` with the slot map);
+a disposable project that is not the start-up one; one change per step; write down time, firmware, result. Stop at
+the first surprise and restore.
+
+### 1. `restart-into-content` switches to content mode
+
+1. Normal mode, nothing playing. Send `F0 00 20 76 01 62 6B` + ASCII `restart-into-content` + `F7` (check byte
+   `0x6B` = `~20 & 0x7F`).
+2. Expect a restart into content mode ("OP-Z Disk", all track LEDs green) [notes; code: flag file
+   `/yaffs2/contentmode.plz`, checked at `0x8002d244`].
+3. Eject without changing anything. Expect a normal boot, and normal boots afterwards (the flag is not sticky).
+4. If it boots into content mode again: eject once more and report; update mode stays reachable. If nothing
+   happens: the command is not handled on this build; fall back to "hold TRACK".
+
+### 2. Quick MIDI backup = content-mode copy, byte for byte
+
+1. Normal mode, switch to project A, wait ≥ 10 s without touching the device. Pull ids 3–12 (+ 0, 1); SHA-256 each.
+2. Power off; content mode (hold TRACK); copy `projects/project01…10.opz`; SHA-256; eject without changes.
+3. Expect all ten identical (342,848 B for 73.7, 342,844 for 71/72) [inferred: both are the last saved file].
+   Any difference: note which project and whether it was the open one (open projects change as used [proven]).
+
+### 3. Restore projects over the file service
+
+a. **Non-open project.** Back up project B (≠ the start-up project). Open B, add one note, switch to A, wait 10 s.
+   Write B's backup (a device-written file) with A open. Read back id B+2: byte-identical. Switch to B: the note is
+   gone, every pattern plays as in the backup. Expected [proven by H-P1 for one write].
+b. **Open project** (Q-39). Same with B open and stopped. Watch: does the device reload at once, keep playing,
+   change the current pattern, or overwrite the write with its own save later (read back after 10 s and after
+   switching away)? Record everything. Until this passes, the app must refuse to write the open project.
+Rollback: write the pre-test backup of B again.
+
+### 4. User samples restored through content-mode slot folders keep their plug ids
+
+1. Content mode: copy a test sample `optest.aif` (OP-1 format, 44.1 kHz mono) into an **empty** slot folder, e.g.
+   `samplepacks/1-kick/10/`. Eject.
+2. Normal mode, pull `plugs.json` + slot map. Expect plug id = crc32(`samplepacks/user/optest.aif`), flags 2, in
+   kick slot 10 [code: `FUN_80037df4`].
+3. Simulate loss: content mode, delete `optest.aif` from its slot folder, eject; the plug and file should be gone
+   [inferred: unassigned, then cleaned up]. Pull `plugs.json` to confirm.
+4. Copy the same file (same name) into the same slot folder again, eject. Expect **the same plug id** and slot.
+   Before step 3, put it on a pattern of a disposable project: that pattern plays it again now (the project names
+   the plug id).
+5. Cleanup: content mode, delete it from the slot folder, eject (the cleanup should delete it); confirm in
+   `plugs.json`.
+
+### 5. Full restore order: disk first, eject, then MIDI
+
+1. On a spare unit, or the main unit right after a verified full backup: change slots, a project, a user preset.
+2. Content mode: copy back `projects/`, `config/userPresets.dat` and every user sample into its original slot
+   folder (same file names); delete `._*`; eject (import + cleanup + restart).
+3. Normal mode: push the backed-up `settings/slotConfiguration.json` (and reinstall op-zoo engines/patch if any).
+4. Read back ids 0, 1, 3–12; compare with the backup: slot map identical, user-sample plug ids identical, projects
+   byte-identical; content mode again (read-only): `userPresets.dat` identical; no user sample in no slot.
+Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would
+point at missing plugs [inferred]; the cleanup must run before the final map.
+
+### 6. Tape becomes an FX (H-R2, then per project)
+
+1. Install a tested op-zoo FX (trackmask incl. `0x400`) into **tape slot 2** (dry run first). Read back.
+2. On a disposable project: tape + black key 2; mark two tracks for tape (shift + track on tape); play. Expect our
+   effect on the marked tracks; tape + black key 1 restores `tapetwo`.
+3. Per project: read that (non-open) project, set track 10's record `+0` (active plug id) to the FX's id **only in
+   patterns the device wrote** (Q-50), write it, verify by read-back, switch to it. Expect tape = our FX in those
+   patterns. Then repeat with the FX **removed from tape's slot map**: does the OS still run a plug id that only the
+   project names (`FUN_80107e20` re-selects tracks 8–11 from the project) [inferred]?
+Rollback: write the original project; tape + black key 1; restore the slot map.
+
+### 7. Console reads beyond `os.ldr` (`opz firmware read --experimental-all`)
+
+1. Update mode. `firmware frames` and `--dry-run` first: only ping, stats, list (`0x02`), read frames.
+2. Stats (note `n_page_writes`), listing; then read every listed file (skip folders, names ≤ 32 bytes).
+3. Expect each size = listing size; a second read of a few files gives the same SHA-256; known files match
+   (`os.ldr` 1.2.45 hash; `settings/*.json` = the MIDI pulls of ids 0/1; projects = ids 3–12). Stats again:
+   `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
+4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report.
+   The dump holds TE files (engines, presets): it never leaves `dev/firmware-dump/`.

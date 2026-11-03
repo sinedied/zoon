@@ -1,0 +1,204 @@
+# Content: plugs, slots, presets, samples, projects
+
+What the device stores and how op-zoo may read or change it. Transport: [protocol.md](protocol.md). Labels:
+[README](README.md#evidence-labels).
+
+## Engine, plug, slot
+
+| Object | Holds | Stored in |
+|---|---|---|
+| **Engine** | DSP code, identified by its path, bound to one memory slot | `engines/<name>.engine` + `plugs.json` `engines[]` |
+| **Plug** | a playable sound: id, engine, sample pack, flags, version, presets (+ name, trackmask, knob names for apps) | `plugs.json` `plugs[]` + `plugDefinitions.dat` / preset caches |
+| **Slot** | which plug sits in each of the 10 sound slots (black keys 1…0) of tracks 0–11 | `slotConfiguration.json` |
+
+One engine backs many plugs (every drum pack plays on TE's `sampleplayergain`). The device holds **at most 200
+plugs** ("plug count full") [code].
+
+`settings/plugs.json` (read: id 1; changes only through `patch.json` imports and `remove` ops):
+
+```json
+{"engines":[{"path":"engines/analoga.engine","memoryslot":27,"version":2}],
+ "plugs":[{"id":10,"engine":"engines/analoga.engine","samples":"","flags":20,"version":25}]}
+```
+
+`settings/slotConfiguration.json` (read: id 0; writable): tracks 0-based, slots 1–10:
+
+```json
+{"tracks":[{"index":0,"packs":[{"id":121,"slot":1},{"id":71,"slot":2}]},
+           {"index":10,"packs":[{"id":38,"slot":1}]},{"index":11,"packs":[{"id":39,"slot":1}]}]}
+```
+
+TE's map: tape = {38 `tapetwo`}, master = {39 chorus}, slot 1 only [proven, user's map]. The slot map is
+reloaded after every sync. Track + black key picks a slot on **every** track 0–11, master included; an empty slot on
+an instrument track starts the sampler flow [code]. The plug chosen per track is stored **in the project** (track
+record `+0`, below).
+
+## Plug ids
+
+| Range | Owner |
+|---|---|
+| < 200 (≈ 1–153 used) | TE. Factory packs 71, 121–145; 146–149 control-track plugs without engine; unreleased ids 15, 16, 42, 66 (`engines/fmedit.engine`), 67 [code: TE's factory files] |
+| `crc32(samples path)` (any value) | the user's own samples, flag 2 [proven, 12 of 12] |
+| 60000+ | user plugs by convention [notes] |
+| 60900–60999 test, 61000–61399 released, **61400–61499** sample packs | op-free |
+| **62000–62899 released, 62900–62999 test** | **op-zoo** (`packages/opz` `PLUG_IDS`) |
+
+Plug record limits: `samples` ≤ 95 characters; `flags` **one byte**; `version` **one byte, keep < 128** (the app
+compares it signed); engine `version` and `memoryslot` one byte each [code].
+
+## Flags (one byte) [code, Q-08]
+
+| Bit | Meaning |
+|---|---|
+| `0x01` | insert-type FX: an **old project upgraded** to 73.x gets FX dry level 0 (else 255). TE: dist, crush, tapetwo |
+| `0x02` | **user sample plug**: content mode's cleanup candidate. **Never set** |
+| `0x04` | engine filters itself: the OS track filter is skipped, params 8/9 are the engine's (TE `analoga`) |
+| `0x08` / `0x10` | P1 / P2 bipolar (centre-detent LED cue) |
+| `0x20` | FX: sending tracks' dry ducked by send² instead of send (TE `delay`) |
+| `0x40`, `0x80` | unused |
+
+No flag changes voicing: voices are fixed per track; note style (param 17) picks poly/mono/legato.
+
+**Trackmask** (u16, bit *n* = track *n*): drums `0x1`–`0x8`, synths `0xF0`, FX1 `0x100`, FX1/FX2 `0x300`, tape
+`0x400`, master `0x800`. Informational only: the device never reads it; op-zoo uses it to decide where to offer an
+engine. Never offer an instrument on tracks 8–11, nor any current engine on master (`out = NULL`,
+[engines.md](engines.md#effects-renderfx)).
+
+## Presets
+
+```json
+{"slot":0,"index":0,"defaultOctave":-2,"name":"bias","values":[58,2,0,80,84,58,8,87,60,89,137,100,0,26,178,175,190,255]}
+```
+
+| Key | Rule [code, app + device] |
+|---|---|
+| `slot` | the **synth track**: 0 bass, 1 lead, 2 arp, 3 chord; every other track reads slot 0. Clamped 0–3, default 0 |
+| `index` | 0–13 (white key *n* = index *n*−1, F3…E5); required; others ignored. **Index 0 is applied when a track switches to the plug** and the pattern has no stored sound for it |
+| `name` | required string; 11 characters kept |
+| `defaultOctave` | camelCase on the device (TE's web catalogue says `default_octave`); −4…4, default −1; sets the track octave |
+| `values` | 18 bytes, below; non-integers → 0 |
+
+FX tracks have **no user preset keys**: an effect only ever gets slot 0 index 0 when chosen [proven]. 56 presets max
+per plug (4 × 14). Re-importing a plug **merges** (given slot/index replaced); a new id clears its masks.
+
+**The 18 parameter bytes** (also project sound block and `$0E` order): 0 P1, 1 P2, 2 attack, 3 decay, 4 sustain,
+5 release, 6 FX1 send, 7 FX2 send, 8 filter, 9 resonance, 10 pan, 11 level, 12 portamento, 13 LFO depth, 14 LFO speed,
+15 LFO target, 16 LFO shape, 17 note style.
+
+- **LFO depth is bipolar, 128 = off** (0 = full negative) [proven]. TE's "no LFO": depth 128, speed 100, target
+  255, shape 0.
+- Note style (synths): 0–85 poly, 86–170 mono, 171–255 legato (no `onNoteOn` for glided notes).
+- On FX1/FX2, byte 12 is the effect's **dry level**: 255 send/return, 0 crossfade (insert-like).
+- Applying a preset keeps the track's pan (and on arp its LFO bytes); level is rescaled to the track.
+
+**Lifetime.** Imported presets live **in RAM only**: at boot the OS zeroes all plug records, reloads `plugs.json`
+(no presets) and takes presets only from `settings/plugPresets.dat` (TE's factory cache, never rewritten) and the
+user-mask presets of `config/userPresets.dat` [code, proven]. Ways back after a restart:
+
+| Route | Persists | Status |
+|---|---|---|
+| Re-push a `plugs[]` patch (no version bump) | until the next restart | proven (H-6) |
+| Boot file `settings/plugs_patch.json` | **one** restart per write | code only (H-7 not run) |
+| **Bake into `config/userPresets.dat` on the content disk** | yes, OS-maintained, no computer needed | proven (H-9) |
+| User stores by hand (track + white key 2 s) | yes | proven |
+
+**`userPresets.dat`** (LE): `u16` version **1** + exactly **200 records × 1,756 B** = **351,202 B**. Record: preset
+*s*/*i* at `s·434 + i·31` = name 12 B (NUL-terminated) + 18 values + `defaultOctave` (i8); preset mask `u16[4]` at
+1736; **user mask** `u16[4]` at 1744; plug id `u32` at 1752 (0 = free). Boot loads only presets whose **user-mask**
+bit is set, for installed plugs. A wrong size/version → no user presets load that start, and the next hand-stored
+preset rewrites the file from RAM: the user's presets are lost [code]. `plugPresets.dat` has the same layout.
+
+**Bake rules** (op-free `presets bake`): content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask
+bit past 13, parse→write round-trips; back the file up; change only op-zoo plug ids' records (a free id-0 record for
+a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in
+place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even
+if the device had none; an identical checksum is skipped.
+
+## Samples
+
+| Fact | Evidence |
+|---|---|
+| Format: **OP-1 AIFF**, 16-bit **mono**, exactly **44,100 Hz** (AIFF-C `sowt` in TE files), `APPL` chunk `op-1` + JSON: `"type":"drum"` (24 keys: `start`/`end` Q31 of 529,200 frames, `pitch`, `volume`, `playmode`, `reverse`, `editable`) or `"type":"sampler"` (8 `knobs`, `base_freq`). No `APPL` = one plain sample ≤ 6 s | [code] |
+| Max **12.0 s** (529,200 frames) per pack; synth samples use only the first 6.0 s | [code, manual p.38] |
+| **14 packs** loaded in RAM at once (`0x82700000`), by request priority; a note on a plug whose pack isn't loaded is **dropped** | [code] |
+| **24 MB** limit on `samplepacks/user/`, checked by content mode and the sampler, **not** by the file service | [code, manual p.63] |
+| User sample: path `samplepacks/user/<name>.aif` (sampler: `user%08d.aif`), **plug id = crc32(path)**, **flags 2**, version 1, engine `sampleplayergain` (tracks 0–3) or `synthsampler` | [proven] |
+| Factory: `samplepacks/<Name>.aif`, ids 71/121–145, flags 0 (144, 145: 4) | [proven] |
+| Third-party packs: one folder deep only (op-free: `samplepacks/opzk_<name>.aif`, flags 0) — the file service can't write into `samplepacks/user/` | [code, Q-49] |
+| **Removing a plug deletes its sample file** | [code `FUN_800fe700`] |
+| **Content-mode cleanup** (on eject): drop every flag-2 plug whose file is missing or that sits **in no slot**, then delete every file in `samplepacks/user/` no plug names. Flag-0 plugs and their files are untouched; normal boots never run it | [code `FUN_80038cd8`] |
+| Any engine on a plug with `samples` gets the pack (id in `init`, `getSample`) | [code, Q-27] |
+
+## Content-mode disk
+
+Hold TRACK at power-on (or `restart-into-content`, untested). The OS formats a **fresh FAT disk in RAM** each time
+(33 MB at `0x81B00000`, over the engine slots) and exports into it [code]:
+
+| On the disk | Behaviour |
+|---|---|
+| `projects/project01.opz` … `project10.opz` | other names rejected; **a deleted file becomes an empty project** [manual: TE's `how_to_import.txt`]; whether imports are checked: Q-43 |
+| `config/` (`json\|dat`) | `general.json`, `midi.json`, `dmx.json`, `userPresets.dat` if present. On import: `userPresets.dat` always taken, `dmx.json` validated, other files only if the device already has one, identical checksum skipped |
+| `bounces/` | recordings |
+| `samplepacks/1-kick/01/` … `8-chord/10/` | **virtual slot view**: one pack per slot folder; the same pack in several slots shows as a 0-byte `~name.aif`. A dropped `.aif`/`.wav` is imported (WAV converted) to `samplepacks/user/<name>.aif` as a flag-2 plug in **that** slot. Never write into factory pack folders (Never rule 3); never put `.engine` files here |
+| `rejected/` | files refused at the last import |
+| `import.log` | the last import's log |
+
+- **Eject or press PLAY** → import → cleanup (above) → `loadPresets` → restart.
+- **Cannot reach** `settings/` (plug list, slot map, boot file) or `engines/`. Engines can't be imported or deleted.
+- User samples **in no slot are invisible** on the disk (no slot folder) and are deleted on eject [code + inferred].
+- macOS writes `._name` AppleDouble files on FAT; the OP-Z would move `config/._userPresets.dat` to `rejected/`
+  [code], and other `._` files are at best rejected [inferred]. Delete them (and `.DS_Store`) before eject.
+
+## Project files
+
+`projects/projectNN.opz`, NN = 01…10. All ten are held in RAM (loaded at boot). Little-endian, **no checksum, magic
+or length field** [code; proven on the user's ten files].
+
+| Version | Layout | Size |
+|---|---|---|
+| 73.7 (current) | `u32 major 73` · 568-B global block · 16 × 21,392-B patterns · `u32 minor 7` | **342,848** |
+| 71.0 / 72.0 | same without the minor word | **342,844** |
+
+**Pattern** (21,392 B):
+
+| Offset | Size | Content |
+|---:|---:|---|
+| 0 | 16 × 12 | track records |
+| 192 | 880 × 8 | note records (55 per step; per-track slot counts 2,2,2,2,4,4,8,4,1,1,1,4,6,6,4,4) |
+| 7,232 | 256 × 54 | step records, `7232 + (track × 16 + step) × 54` |
+| 21,056 | 16 × 18 | sound: the 18 parameter bytes per track |
+| 21,344 | 10 × 4 | mute groups (2 bits per track) |
+| 21,384 | 2 | **tape routing mask** (bit = track) |
+| 21,386 | 2 | **master routing mask** (tracks transposed by master) |
+| 21,388 | 1 + 3 | active mute group; 3 unknown (0) |
+
+- **Track record** (12 B): `+0` **active plug id (u32)** for this track in this pattern, `+4` step count 1–16,
+  `+5` FX/LFO timing (Q-40), `+6` step length, `+7` quantize, `+8` (0), `+9` note length (64), `+10` last note,
+  `+11` (0).
+- **Note** (8 B): `i32 duration` (6,200 per step; OS writes −256 too), note (`FF` = unused), velocity, `i8` micro
+  (ticks × 8, −96…+88), age. **Step** (54 B): `u16` component mask (bits 0–13), 16 component values, 18 lock
+  values, 18 lock enables (`FF` = on).
+- **Global block** (568 B): 16 chain records × 32 (15 saved + live; entries 0-based, `FF`-terminated, ≤ 31 played),
+  `512` levels drum/synth/punch/master, `516` tempo u16 40–200, `561` swing, `562`/`563` metronome, `564` selected
+  chain; the rest opaque, keep it.
+- 64 steps without firmware (op-free F-18): four consecutive patterns plus a saved chain; all tracks switch pattern
+  together; ≤ 31 chain entries; manual says 14 chains of 32, code 15 and 31 (Q-42).
+
+**Versions**: `loadProject` (`0x80112508`) accepts majors 70–73 and upgrades step by step 70 → … → 73.7; an unknown
+minor is copied as current; an unknown major resets the live global block and leaves the patterns. Only write 73.7.
+Malformed input is barely checked (step count/length repaired; everything else taken as is) [code].
+
+**Saving** [code, proven]: a dirty project is saved ~2 s after the last change (`.tmp` + rename, atomic); the open
+project's file changes as the user plays, so read a project **after switching away** from it. The device also saves
+patterns the user opens **from RAM over a written file**.
+
+**Rules for writing** (backup restore or patch):
+
+1. **Only bytes the device itself wrote** (Q-50): patterns built on a never-used pattern are dropped on load or stay
+   dark — through the file service *and* content mode [proven]. Build changes on a copy of a used pattern.
+2. **Never the open project** (reload behaviour unknown, Q-39; unsaved edits likely lost). `$07` byte 19 = the
+   current project ([protocol.md](protocol.md#statesync)).
+3. **Only `project01`…`project10`**: the index after `projects/project` is used as `index − 1` **with no bounds
+   check** (`0x8012824a`): other names corrupt RAM [code].
+4. Back up all ten first; write through the file service (reloads that project at once [proven, H-P1]); verify by a
+   fresh read (id 3–12) **and** on the device; on mismatch write the backup back.

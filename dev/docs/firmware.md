@@ -1,0 +1,180 @@
+# Firmware
+
+The update package, update mode and its console, how to dump **your own** firmware, the map of the OS for CFW work,
+and the CFW plan. Labels: [README](README.md#evidence-labels).
+
+**Hard rule:** op-zoo never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can
+be found. `dev/firmware-dump/` is git-ignored and `npm run guard` (also in CI) refuses `*.zfw`, `*.ldr`, `*.key`,
+`keys/` and anything under `dev/firmware-dump/` except its README.
+
+## The `.zfw` update package
+
+AES-256-CBC around an ordinary ZIP. **The only install-time integrity check is each ZIP entry's CRC-32: no
+signature** [code].
+
+| Bytes | Content |
+|---|---|
+| `0x070`–`0x07F` | IV |
+| `0x080`–`0x083` | ZIP length, u32 LE (1,490,575 in 1.2.45) |
+| `0x300`–`0x3FF` | file-name field (256 B, NUL-padded; 1.2.45: `firmware_bin_only_with_bootloader.zip`): **the CBC stream starts here** |
+| `0x400`–end | the ZIP, same CBC stream, padded to 16 B (PKCS#7; 1 byte in 1.2.45) |
+
+Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length` bytes; it must start with `PK\3\4`
+[proven, op-free `tools/opz_zfw.py`].
+
+| ZIP entry | What |
+|---|---|
+| `firmware/blackfin/bin/opz.ldr` | the OS, installed as `/yaffs2/os.ldr` |
+| `firmware/blackfin/bin/opz.crc32` | CRC-32 of `opz.ldr` in decimal [proven: recomputed] |
+| `firmware/blackfin/bin/bootloader.ldr` | main bootloader (1.1.35, Jan 2021, in 1.2.45) |
+| `firmware/blackfin/system/content/` | factory content: 13 engines, `settings/plugs_patch.json` (TE's `auto_import`), `settings/plugPresets.dat`, readmes, a pack |
+| `firmware/psoc_keyboard/bin/` | PSoC firmware (two hardware revisions) |
+| `firmware/nordic/bin/` | nRF52832 firmware (+ signed `.dat`) |
+| `firmware/versions.txt`, `*.version` | version strings |
+
+**Known version** (the only one researched):
+
+| 1.2.45 | Value |
+|---|---|
+| Package `z_firmware_1_2_45.zfw` | **1,491,600 B**, SHA-256 `ae76c1f3d7a3eb666dc7c29bdfee6dfa49150175929cfff28a57ca9c6f209fd5` |
+| `opz.ldr` / `os.ldr` | **828,136 B**, SHA-256 `5be99760c8797bdd4797ed20cfb9a92b6588889d3a81109bae5a45646a9bde07`, CRC-32 `0x8F472BBD` (2403806141) |
+
+Get it **only** from TE's download page (https://teenage.engineering/downloads/op-z; 1.2.45 listed on 2026-11-02).
+A file from elsewhere may be modified. Keep it unchanged: it is also the undo.
+
+**Install** (TE's procedure, manual p.63): hold SCREEN at power-on → copy the `.zfw` onto "OP-Z Boot" → eject → don't
+power off until it restarts. The upgrade copies `opz.ldr` to `/yaffs2/os.ldr` (+ `os.crc32`) [inferred] and every
+file of `system/content/` to `/yaffs2/system/content/` **and** `/yaffs2/user/`, overwriting [code `0x828240e0`]. It
+did not replace the user's March-2020 bootloader [inferred from the dump's build date].
+
+## Update mode and the bootloader
+
+Hold SCREEN at power-on (always reachable: the bootloader runs before the OS). It exposes the "OP-Z Boot" disk
+(`systeminfo/`: `crash0N.log`, `system.log`, `import.log`, `upgrade.log`, `battery.log`, `version.txt`,
+`serial.txt`) and a **CDC serial console that is a root shell** [code]. Two bootloader builds are known: the March
+2020 build read off the researched unit's SPI flash, and 1.1.35 (Jan 2021) in the 1.2.45 package; their consoles are
+identical apart from relocations [code]. (That unit's `version.txt` nevertheless says bootloader 1.1.35 and OS
+1.2.43: unresolved, see [open-questions.md](open-questions.md).)
+
+### Update-mode console
+
+**Host → OP-Z**: `C0, routing, type, u32 BE length, payload`; every byte after the first `C0` that is `C0` or `7D`
+is sent as `7D, byte ^ 0x20`. Routing `0x01` = the Blackfin console (2, 3 forward to the keyboard/BLE chips).
+**OP-Z → host**: `C0 1E <type+1> <u32 BE len> <payload>`, **header escaped too**; log lines arrive as type `0x04`
+frames in between. 115200 baud (CDC). No checksum: verify by size and hash.
+
+| Type | Reply | Effect | Safe? |
+|---|---|---|---|
+| `0x00` | `0x01` | ping (echoes `length` payload bytes) | ✅ |
+| `0x02`, `0x35` | `0x03`, `0x36` | version text | read-only |
+| `0x07` | `0x08` | serial number, hardware revision | read-only |
+| `0x17` | `0x18` | read SPI flash (`u32 BE offset, u32 BE length`) | read-only |
+| `0x19` | `0x20` | **read `/yaffs2/<name>` whole** (name + `00`); missing file → **no reply** | ✅ |
+| `0x21` | `0x22` | recursive listing of `/yaffs2/`, ≤ 32 KB text; arg bit 1 = sizes, bit 0 = CRC of every file (slow) | ✅ arg `0x02` |
+| `0x27` | `0x28` | yaffs2 statistics + NAND geometry (text) | ✅ |
+| `0x39` | `0x3a` | word at `0x8283dfa0` | read-only |
+| `0x15` | `0x16` | **unmount and FORMAT THE NAND, on the header alone** | ☠ never |
+| `0x10`, `0x14` | `0x13`, `0x16` | write / format SPI flash | ☠ |
+| `0x11`, `0x29`, `0x37` | | write, delete, rename a yaffs2 file | ☠ |
+| `0x23` | `0x24` | firmware upgrade from a named file | ☠ |
+| `0x31` | `0x13` | load data to RAM and run it | ☠ |
+| `0x06`, `0x34` | | unmount + power off / reset | avoid |
+| `0x32`, `0x3b` | | sends to another chip / unknown | ☠ treat as unsafe |
+
+Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (op-free: ≤ 32).
+
+**Reading `os.ldr` needs no key** [proven, H-U1 2026-11-02]: `0x19 "os.ldr"` returned 828,136 B in ~2 s,
+byte-identical to 1.2.45's `opz.ldr`; `n_page_writes` unchanged across the reads. A read does what every boot does
+(mount, open read-only, read, close, sync without checkpoint) [code]. Quirks: read errors aren't checked (a failed
+read sends 2 KB of stale buffer): compare size and hash; the header length is ignored (send name length + 1). No
+command reads raw NAND pages.
+
+## Dumping your firmware (`opz firmware`)
+
+op-zoo's dev CLI (`dev/cli`, being written; this is its spec). Output goes only to the git-ignored
+`dev/firmware-dump/<version>/`. **Never commit or share anything it writes, nor your key.**
+
+```bash
+npm run opz -- firmware decrypt <file.zfw> --key-file <file> [--check] [--info] [--allow-unknown] [--force]
+npm run opz -- firmware read [--port P] [--dry-run] [--experimental-all]
+npm run opz -- firmware frames
+```
+
+**`decrypt`** (offline, your own key):
+
+- Key file: **32 raw bytes, or 64 hex digits on the first line**. The key is **never printed** or logged.
+- Checks the package size + SHA-256 against the known versions (above); stops otherwise unless `--allow-unknown`
+  (says so). `--info` prints the header without a key.
+- Decrypts as above, checks **every ZIP entry's CRC-32** and, for a known version, the SHA-256 of `opz.ldr`.
+- Writes the raw `.zip`, the extracted tree and `dump.json` (version, source hashes, SHA-256 per file) to
+  `dev/firmware-dump/<version>/zfw/`; overwrites only with `--force`. `--check` decrypts and checks, writes nothing.
+
+**`read`** (update mode, no key):
+
+- Talks to the bootloader's serial console (`--port`, else the "OP-Z Boot" CDC port). Sends **only a fixed
+  whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and
+  refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run`
+  prints them and opens no port.
+- Practice from op-free's H-U1: a warm-up ping (the first frame after opening the port may be lost), then a ping
+  that must be answered before anything else; stats before and after (the page-write counter must not move); the
+  listing to check names and sizes first.
+- Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. op-free's
+  timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
+- `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`;
+  refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the
+  listing. **Untested beyond `os.ldr`.**
+- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` with `dump.json` (listing, stats, size and SHA-256 per
+  file).
+
+## Firmware map (OS 1.2.45, for CFW work)
+
+From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` [code unless noted].
+
+| Region | Range |
+|---|---|
+| L1 instruction (OS code, **full**) | `0x11a00000`–`0x11a0bfff` |
+| L1 data: stack (SP `0x11801FFC`), mix buses and FX in/out buffers (`0x119016xx`–`0x119020xx`) | bank A to `0x11803ffc`, bank B to `0x11907ff8` |
+| L2 SRAM 1 MB | OS uses up to `0x08040000`; `0x08040000`–`0x080EFFFF` unreferenced (Q-45); last 64 KB uncached |
+| DDR 64 MB | `0x80000000`–`0x83FFFFFF` |
+| OS code + data / heap | `0x80000000`–`0x8014206B` / `0x8014206C`–`0x80BFFFFB` |
+| OS data (`plugs.json` buffer `0x81019260`, FX pools from `0x8112B21C`, 4.27 MB) | `0x81000000`–`0x815CAE9F` |
+| Engine slots 0–89 / 90–255 | `0x81B00000`–`0x81C08FFF` / `0x81C09000`–`0x81CD87FF` |
+| Sample cache (14 × 1,058,400 B) | `0x82700000`–`0x8352193F` |
+| Content-mode RAM disk (content mode only) | `0x81B00000`–`0x83BFFFFF` |
+| Core MMRs / system MMRs | `0x1FC0xxxx` / `0x20000000`+ (WDOG0 `0x20046000`, SPORT0 `0x2004d000`) |
+
+| Topic | Addresses |
+|---|---|
+| Audio block | callback `0x8002325c` → mix `FUN_801184c0`; `renderFX` calls tape `0x80119536`, FX1 `0x801196ee`, FX2 `0x801197f2`, master `0x801198b0`; FX plug switch `FUN_8012ced0`, pool offsets `0x8156f21c` |
+| **Overload line** | timed stage `CYCLES` `0x80118670` → `0x80118dbe`; u64 **290,000 at `0x8110f5fc`**, u64 **265,000 at `0x8110f604`** (plain data, file offset `0xc1054`), read at `0x80118e0a`/`0x80119bdc`; `handleOverload` `0x8012d142` |
+| Voice counts | 8 × u32 at `0x815C7ACC` (default), `0x815C7AEC` (`generous_chords`); read by `0x8012d1e0` |
+| Engines | loader `FUN_8002ae50`/`FUN_8002ac00`/`FUN_8002b02c`, symbols `FUN_801419a8`, slot window `FUN_800fb556`, `loadRequestedEngines` `FUN_800fff1c` |
+| Plugs | `importPatch` `0x801001d6`; boot plug init `0x801007c2` (boot-file import `0x8010086c`, delete `0x80100894`); `loadPresets` `0x800fce20` |
+| File service | skip rule `FUN_8012bb00`, staging `FUN_80129454`, finalise `FUN_80127a24`, project ids `0x8012bde8`, project-index bug `0x8012824a` |
+| Projects | sequencer object `[0x81059d1c]` (banks `+0xb90`, current project `+0x344590`); `loadProject` `0x80112508`, `saveProject` `0x801117bc`, `loadAllProjects` `0x801126e4`; main loop `0x80129c24` |
+| StateSync receive | `0x8011445c` / `0x801141a8` |
+| Faults / modes | exception handler `0x8002c2ec`, reboot `0x80028076`; `main_task` `0x8002ce54`; content mode `0x8003760c` (flag check `0x8002d244`) |
+| Bootloader | second stage `0x11a00fe2`; console parser `0x11a025b0`, handler `0x11a02932`; crash-log writer `0x8281f436`; upgrade copy `0x828240e0`; factory reset `0x828247d0` |
+
+## CFW approach
+
+- **Patches, never images.** A mod is a JSON record of edits applied **in the browser** to the user's own `os.ldr`
+  (read off the unit with `0x19`, or from their own decrypted `.zfw`). Per edit: device address, file offset (mapped
+  through the LDR blocks), **expected bytes**, new bytes (same length), evidence. Refuse unless the source matches
+  exactly (size, SHA-256, CRC-32) and every expected byte is in place; recompute `os.crc32`.
+- **Recovery first**: no mod ships until reinstalling TE's official `.zfw` after a deliberately bad image is proven
+  **on a spare unit**. Each mod then needs its own hardware check and revert path.
+- **Open: putting a modified OS back.** Does the bootloader compare its hardware CRC of `os.ldr` with a stored value
+  and refuse a patched OS (**Q-48**)? Which route: console upload (`0x11`, a write command, forbidden today), an
+  update package (would need re-encryption), a plain ZIP or `/yaffs2/firmware_auto.zip` [notes]? All untested.
+
+## Planned mods
+
+| Mod | State of research |
+|---|---|
+| **More CPU for instruments** | Best lever: raise the overload line (16-byte data patch; first candidate 265,000 → 330,000 and 290,000 → 355,000, ≈ 221 cycles/sample/voice). Waits for the tasks' idle time (Q-46) and recovery |
+| **64-step sequencer** | Patterns hold 16 steps per track (step records 16 × 16); needs format and UI changes. Without firmware: 4 chained patterns ([content.md](content.md#project-files)) |
+| **Button debounce** | Keys are scanned by the PSoC (`SnakeKeyboardModule_*.cyacd`, Cortex-M0, app at `0x1900`): fix may live there [inferred]; not researched |
+| **Bluetooth audio** | The radio is an nRF52832 running BLE MIDI; what it and its firmware could do for audio is not researched |
+| **Arpeggiator / player note styles** | Note style is param 17; arpeggiator moves one parameter byte per step (app `0x0746b8`); device code not mapped |
+| **Module updates** | Line module (module port carries I2S audio) and DMX out (USB host, FTDI); not researched |
