@@ -1,0 +1,378 @@
+/**
+ * The OP-Z's settings files: `settings/slotConfiguration.json` (which plug sits in each of the 10 sound slots of tracks
+ * 0–11) and `settings/plugs.json` (registered engines and plugs). Parsing keeps unknown keys so a file written back
+ * loses nothing; serialising is plain `JSON.stringify`.
+ */
+
+import { fromUtf8 } from "../bytes.ts";
+import { type EngineManifest, PLUG_IDS } from "../engine/index.ts";
+import { OpzFormatError } from "../errors.ts";
+import { deviceJson } from "../json.ts";
+import { SLOTS_PER_TRACK, TRACKS } from "../tracks.ts";
+
+export interface SlotPack {
+  id: number;
+  /** 1–10 (black keys 1…0). */
+  slot: number;
+}
+
+export interface SlotTrack {
+  /** Zero-based track index (0 kick … 11 master). */
+  index: number;
+  packs: SlotPack[];
+}
+
+export interface SlotMap {
+  tracks: SlotTrack[];
+}
+
+export interface DeviceEngine {
+  path: string;
+  memoryslot: number;
+  version: number;
+}
+
+export interface DevicePlug {
+  id: number;
+  engine: string;
+  samples: string;
+  flags: number;
+  version: number;
+}
+
+export interface PlugsFile {
+  engines: DeviceEngine[];
+  plugs: DevicePlug[];
+}
+
+export type CellOrigin = "te" | "user-sample" | "op-zoo" | "other" | "empty";
+
+export interface SlotCell {
+  track: number;
+  /** 1–10. */
+  slot: number;
+  plugId: number | null;
+  plug: DevicePlug | null;
+  name: string;
+  origin: CellOrigin;
+}
+
+export interface SlotChange {
+  track: number;
+  slot: number;
+  before: number | null;
+  after: number | null;
+}
+
+/** Looks up an op-zoo engine by plug id (the app's catalog), for names. */
+export type CatalogLookup = (plugId: number) => EngineManifest | undefined;
+
+/** Plug flag of the user's own samples (made on the OP-Z, by TE's app or in content mode). */
+export const USER_SAMPLE_FLAG = 0x02;
+/** teenage engineering's plug ids stay below this. */
+export const TE_PLUG_LIMIT = 200;
+/** Tracks with sound slots: 0 kick … 11 master. */
+export const SLOT_TRACKS = 12;
+/** teenage engineering's engine names (as of OS 1.2.45): never ours to write, replace or reuse. */
+export const TE_ENGINES: ReadonlySet<string> = new Set([
+  "analoga",
+  "chord",
+  "chorus",
+  "chorus2",
+  "cluster",
+  "crush",
+  "delay",
+  "digital",
+  "dist",
+  "electric",
+  "ep",
+  "fdnreverb",
+  "fm003b",
+  "fmedit",
+  "ministringshort",
+  "organ",
+  "reverb",
+  "sampleplayergain",
+  "saw013a",
+  "synthsampler",
+  "tapetwo",
+  "volt",
+]);
+
+export const SLOT_CONFIGURATION = "settings/slotConfiguration.json";
+export const PLUGS = "settings/plugs.json";
+
+function isInt(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v);
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseJson(data: Uint8Array | string, what: string): unknown {
+  try {
+    return JSON.parse(typeof data === "string" ? data : fromUtf8(data));
+  } catch (e) {
+    throw new OpzFormatError(`${what} is not valid JSON.`, { cause: e });
+  }
+}
+
+export function parseSlotMap(data: Uint8Array | string): SlotMap {
+  const doc = parseJson(data, "The slot layout (slotConfiguration.json)");
+  const bad = (why: string) =>
+    new OpzFormatError(`The slot layout (slotConfiguration.json) is not as expected: ${why}.`);
+  if (!isObject(doc) || !Array.isArray(doc.tracks)) throw bad("no track list");
+  for (const t of doc.tracks as unknown[]) {
+    if (!isObject(t) || !isInt(t.index) || !Array.isArray(t.packs)) throw bad("a track entry is malformed");
+    for (const p of t.packs as unknown[]) {
+      if (!isObject(p) || !isInt(p.id) || !isInt(p.slot)) throw bad(`a slot on track ${t.index} is malformed`);
+    }
+  }
+  return doc as unknown as SlotMap;
+}
+
+export function parsePlugs(data: Uint8Array | string): PlugsFile {
+  const doc = parseJson(data, "The plug list (plugs.json)");
+  const bad = (why: string) => new OpzFormatError(`The plug list (plugs.json) is not as expected: ${why}.`);
+  if (!isObject(doc)) throw bad("not an object");
+  const engines = doc.engines ?? [];
+  const plugs = doc.plugs ?? [];
+  if (!Array.isArray(engines) || !Array.isArray(plugs)) throw bad("no engine or plug list");
+  for (const e of engines as unknown[]) {
+    if (!isObject(e) || typeof e.path !== "string" || !isInt(e.memoryslot) || !isInt(e.version)) {
+      throw bad("an engine entry is malformed");
+    }
+  }
+  for (const p of plugs as unknown[]) {
+    if (!isObject(p) || !isInt(p.id) || typeof p.engine !== "string") throw bad("a plug entry is malformed");
+    if (p.samples !== undefined && typeof p.samples !== "string") throw bad(`plug ${p.id} has a malformed sample path`);
+    if (!isInt(p.flags ?? 0) || !isInt(p.version ?? 0)) throw bad(`plug ${p.id} has malformed flags or version`);
+  }
+  const out = doc as unknown as PlugsFile;
+  out.engines = engines as DeviceEngine[];
+  out.plugs = (plugs as DevicePlug[]).map((p) => ({
+    ...p,
+    samples: p.samples ?? "",
+    flags: p.flags ?? 0,
+    version: p.version ?? 0,
+  }));
+  return out;
+}
+
+export function serializeSlotMap(map: SlotMap): Uint8Array {
+  return deviceJson(map);
+}
+
+export function serializePlugs(plugs: PlugsFile): Uint8Array {
+  return deviceJson(plugs);
+}
+
+/** File name without folder and extension: `engines/analoga.engine` → `analoga`. */
+export function fileStem(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+export function isUserSample(plug: DevicePlug | null | undefined): boolean {
+  return plug != null && (plug.flags & USER_SAMPLE_FLAG) !== 0;
+}
+
+export function isOpZooPlugId(id: number): boolean {
+  return (
+    (id >= PLUG_IDS.released.first && id <= PLUG_IDS.released.last) ||
+    (id >= PLUG_IDS.test.first && id <= PLUG_IDS.test.last)
+  );
+}
+
+export function plugOrigin(id: number | null, plug: DevicePlug | null | undefined): CellOrigin {
+  if (id === null) return "empty";
+  if (isUserSample(plug)) return "user-sample";
+  if (isOpZooPlugId(id)) return "op-zoo";
+  if (id < TE_PLUG_LIMIT) return "te";
+  return "other";
+}
+
+/** What to call a plug: the catalog's name for ours, else the sample file or engine file name. */
+export function plugName(id: number, plug: DevicePlug | null | undefined, catalog?: CatalogLookup): string {
+  const manifest = catalog?.(id);
+  if (manifest) return manifest.plug.name || manifest.name;
+  if (plug) return fileStem(plug.samples || plug.engine);
+  return `plug ${id}`;
+}
+
+export function findPlug(plugs: PlugsFile, id: number): DevicePlug | undefined {
+  return plugs.plugs.find((p) => p.id === id);
+}
+
+/** The plug id in a cell, or null. */
+export function getCell(map: SlotMap, track: number, slot: number): number | null {
+  const t = map.tracks.find((x) => x.index === track);
+  return t?.packs.find((p) => p.slot === slot)?.id ?? null;
+}
+
+/** "track:slot" → plug id for every filled slot. */
+export function slotCells(map: SlotMap): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const t of map.tracks) for (const p of t.packs) out.set(`${t.index}:${p.slot}`, p.id);
+  return out;
+}
+
+/** Same plugs in the same cells (order and empty tracks don't matter). */
+export function sameSlots(a: SlotMap, b: SlotMap): boolean {
+  const x = slotCells(a);
+  const y = slotCells(b);
+  return x.size === y.size && [...x].every(([k, v]) => y.get(k) === v);
+}
+
+/** A copy of the slot map with `plugId` in the cell (null empties it). */
+export function setCell(map: SlotMap, track: number, slot: number, plugId: number | null): SlotMap {
+  if (!isInt(track) || track < 0 || track >= SLOT_TRACKS) throw new RangeError("track must be 0..11");
+  if (!isInt(slot) || slot < 1 || slot > SLOTS_PER_TRACK) throw new RangeError("slot must be 1..10");
+  const doc = structuredClone(map);
+  let t = doc.tracks.find((x) => x.index === track);
+  if (t === undefined) {
+    if (plugId === null) return doc;
+    t = { index: track, packs: [] };
+    doc.tracks.push(t);
+    doc.tracks.sort((a, b) => a.index - b.index);
+  }
+  t.packs = t.packs.filter((p) => p.slot !== slot);
+  if (plugId !== null) t.packs.push({ id: plugId, slot });
+  t.packs.sort((a, b) => a.slot - b.slot);
+  return doc;
+}
+
+/** Cells that differ, in track then slot order. */
+export function diffSlotMaps(a: SlotMap, b: SlotMap): SlotChange[] {
+  const x = slotCells(a);
+  const y = slotCells(b);
+  const keys = [...new Set([...x.keys(), ...y.keys()])].filter((k) => x.get(k) !== y.get(k));
+  return keys
+    .map((k) => {
+      const [track, slot] = k.split(":").map(Number);
+      return { track, slot, before: x.get(k) ?? null, after: y.get(k) ?? null };
+    })
+    .sort((p, q) => p.track - q.track || p.slot - q.slot);
+}
+
+/** Every cell a plug sits in. */
+export function assignments(map: SlotMap, plugId: number): { track: number; slot: number }[] {
+  const out: { track: number; slot: number }[] = [];
+  for (const t of map.tracks) for (const p of t.packs) if (p.id === plugId) out.push({ track: t.index, slot: p.slot });
+  return out.sort((a, b) => a.track - b.track || a.slot - b.slot);
+}
+
+export function slotCell(
+  map: SlotMap,
+  plugs: PlugsFile,
+  track: number,
+  slot: number,
+  catalog?: CatalogLookup,
+): SlotCell {
+  const plugId = getCell(map, track, slot);
+  const plug = plugId === null ? null : (findPlug(plugs, plugId) ?? null);
+  return {
+    track,
+    slot,
+    plugId,
+    plug,
+    name: plugId === null ? "" : plugName(plugId, plug, catalog),
+    origin: plugOrigin(plugId, plug),
+  };
+}
+
+/** Tracks 0–11, each with its 10 cells (slot 1 first). */
+export function slotGrid(map: SlotMap, plugs: PlugsFile, catalog?: CatalogLookup): SlotCell[][] {
+  return TRACKS.filter((t) => t.slots).map((t) =>
+    Array.from({ length: SLOTS_PER_TRACK }, (_, i) => slotCell(map, plugs, t.index, i + 1, catalog)),
+  );
+}
+
+/** The user's own samples (flag 2) that sit in no slot: content mode deletes them. */
+export function unassignedUserSamples(map: SlotMap, plugs: PlugsFile): DevicePlug[] {
+  const used = new Set(slotCells(map).values());
+  return plugs.plugs.filter((p) => isUserSample(p) && !used.has(p.id));
+}
+
+export function trackLabel(index: number): string {
+  return TRACKS[index]?.label ?? `track ${index}`;
+}
+
+export interface SlotMapCheckOptions {
+  /** Sample-pack paths known to be on the OP-Z; without it, packs named by plugs outside op-zoo's range are trusted. */
+  knownPacks?: ReadonlySet<string>;
+}
+
+/**
+ * Why `next` must not be written over `current` (empty: safe). Checks: well-formed tracks and slots; every plug
+ * placed by this change installed; no user sample (flag 2) placed in `current` left in no slot (content mode would delete it); a plug with
+ * a sample pack only if that pack is known; no two engines in one memory slot among the plugs that change.
+ */
+export function slotMapProblems(
+  next: SlotMap,
+  plugs: PlugsFile,
+  current: SlotMap,
+  options: SlotMapCheckOptions = {},
+): string[] {
+  const problems: string[] = [];
+  const installed = new Map(plugs.plugs.map((p) => [p.id, p] as const));
+  const seenTracks = new Set<number>();
+  for (const t of next.tracks) {
+    if (!isInt(t.index) || t.index < 0 || t.index >= SLOT_TRACKS) {
+      problems.push(`Track ${t.index} has no sound slots.`);
+      continue;
+    }
+    if (seenTracks.has(t.index)) problems.push(`The ${trackLabel(t.index)} track is listed twice.`);
+    seenTracks.add(t.index);
+    const used = new Set<number>();
+    for (const p of t.packs) {
+      const where = `${trackLabel(t.index)} slot ${p.slot}`;
+      if (!isInt(p.slot) || p.slot < 1 || p.slot > SLOTS_PER_TRACK) problems.push(`${where}: slots are 1 to 10.`);
+      else if (used.has(p.slot)) problems.push(`${where} holds two sounds.`);
+      used.add(p.slot);
+      const plug = installed.get(p.id);
+      if (plug === undefined) {
+        // a cell the OP-Z already holds like this is not this write's doing
+        if (getCell(current, t.index, p.slot) !== p.id) problems.push(`${where}: sound ${p.id} is not on the OP-Z.`);
+        continue;
+      }
+      if (plug.samples && !isUserSample(plug)) {
+        const unknown = options.knownPacks ? !options.knownPacks.has(plug.samples) : isOpZooPlugId(plug.id);
+        if (unknown) {
+          problems.push(`${where}: sound ${p.id} names a sample pack that is not on the OP-Z (${plug.samples}).`);
+        }
+      }
+    }
+  }
+  const after = new Set(slotCells(next).values());
+  for (const id of new Set(slotCells(current).values())) {
+    const plug = installed.get(id);
+    if (plug && isUserSample(plug) && !after.has(id)) {
+      problems.push(
+        `Your sample "${fileStem(plug.samples)}" would be left without a slot, and the OP-Z deletes such samples ` +
+          "the next time it goes into content mode. Keep it in a slot.",
+      );
+    }
+  }
+  const changed = new Set(
+    diffSlotMaps(current, next)
+      .map((c) => c.after)
+      .filter((id): id is number => id !== null),
+  );
+  for (const id of changed) {
+    const plug = installed.get(id);
+    if (!plug) continue;
+    const engine = plugs.engines.find((e) => e.path === plug.engine);
+    if (!engine) continue;
+    const clash = plugs.engines.find((e) => e.memoryslot === engine.memoryslot && e.path !== engine.path);
+    if (clash) {
+      problems.push(
+        `Sound ${id} uses ${engine.path}, which shares memory slot ${engine.memoryslot} with ${clash.path}: ` +
+          "one would overwrite the other.",
+      );
+    }
+  }
+  return problems;
+}

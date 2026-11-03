@@ -1,0 +1,709 @@
+/**
+ * An in-memory OP-Z speaking the device side of the same SysEx protocols, for tests and the app's demo mode. It
+ * models what op-free's research and hardware runs say the firmware does (op-free core/src/fake.ts), not everything:
+ *
+ * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$07` (play state), `$0C` (global block)
+ *   and part 0 of the active project's bank. The session ends 5 s after the last hello.
+ * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json).
+ * - Downloads: ids 0 (slot map), 1 (plugs.json), 3–12 (projects 1–10), auto-advancing `$53` parts. Others: silence.
+ * - Sync jobs: syncjob.json, then each listed file unless the file at that path has the listed CRC (0 is always
+ *   fetched); paths more than one folder deep are fetched but dropped at the end, and the sync still reports `$33 127`.
+ *   A part that does not arrive is asked for again after 1 s. After the sync: files written, `remove` operations
+ *   delete the plug and its sample, `settings/patch.json` is imported (engine registered, plug imported if new or newer,
+ *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
+ * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
+ *   `restart-into-synth` restarts (presets sent by patch are dropped); the verbose-log pair sets a flag.
+ *
+ * Time is `clock`: real time by default (the app's demo), a VirtualClock in tests (no real waiting).
+ */
+
+import { concat, fromUtf8, readU16le, readU32le, u16le, u32le, utf8 } from "../bytes.ts";
+import { crc32 } from "../crc32.ts";
+import { type DevicePreset, devicePresets } from "../formats/patch.ts";
+import { emptyProjectLike, projectNumber, projectPath } from "../formats/project.ts";
+import {
+  type DevicePlug,
+  PLUGS,
+  type PlugsFile,
+  parsePlugs,
+  parseSlotMap,
+  SLOT_CONFIGURATION,
+  type SlotMap,
+  serializePlugs,
+  serializeSlotMap,
+} from "../formats/settings.ts";
+import { decodeFrame, frame } from "../sysex.ts";
+import { decodeTextCommand } from "../textcommands.ts";
+import { PROJECT_COUNT, SLOTS_PER_TRACK } from "../tracks.ts";
+import { type Clock, realClock, type Transport } from "../transport.ts";
+import { deflate, inflate } from "../zlib.ts";
+
+const PART = 200;
+const STATE_TIMEOUT = 5.0;
+const OPZ_SESSION = 0x95f5;
+const BANK_CHUNK = 178;
+const UPLOAD_RETRY = 1.0;
+const UPLOAD_RETRIES = 10;
+
+export interface FakeState {
+  /** Every file under the OP-Z's user root, by path. */
+  files: Map<string, Uint8Array> | Record<string, Uint8Array>;
+  /** One-based. Default project 1, pattern 1. */
+  active?: { project: number; pattern: number };
+}
+
+export interface FakeOpzOptions {
+  /** Delay before each answer reaches the host (default 1 ms). */
+  latencyMs?: number;
+  /** Default: real time. Pass a VirtualClock in tests. */
+  clock?: Clock;
+  /** The client id the OP-Z gives the file session (default 21899, as on a real unit). */
+  clientId?: number;
+  /**
+   * Keep settings/patch.json after importing it (default true, as the device does): pushing identical bytes again
+   * is then skipped by the CRC rule and nothing is re-imported (op-zoo adds a nonce to every patch).
+   */
+  keepPatch?: boolean;
+}
+
+export type FakeFault =
+  /** The device drops part `part` of `path` when serving it (a lost MIDI message). */
+  | { kind: "drop-part"; path: string; part: number; times?: number }
+  /** A part the host uploads for `path` gets lost (the device asks for it again after 1 s). */
+  | { kind: "drop-upload-part"; path: string; part: number; times?: number }
+  /** The device serves a changed copy of `path` (default: one byte flipped), after `skip` good reads. */
+  | {
+      kind: "corrupt-read";
+      path: string;
+      times?: number;
+      skip?: number;
+      transform?: (data: Uint8Array) => Uint8Array;
+    }
+  /** The device takes `path` in a sync but does not write it (as on a CRC failure). */
+  | { kind: "refuse-write"; path: string; times?: number }
+  /** The device ignores the host's next `$51` advertisements. */
+  | { kind: "ignore-advert"; times?: number }
+  /** The device answers nothing at all. */
+  | { kind: "silent" };
+
+export type FakeMode = "normal" | "content";
+
+interface Queued {
+  readyAt: number;
+  data: Uint8Array;
+}
+
+interface ManifestEntry {
+  fileId?: number;
+  path?: string;
+  crc?: number;
+  size?: number;
+  operation?: string;
+  plugId?: number;
+}
+
+/** Built `$53` frames and bank streams by content, shared by every fake (demo states repeat across tests). */
+const SHARED = new Map<string, Uint8Array[]>();
+const SHARED_MAX = 64;
+
+function shared(key: string, build: () => Uint8Array[]): Uint8Array[] {
+  let hit = SHARED.get(key);
+  if (hit === undefined) {
+    hit = build();
+    SHARED.set(key, hit);
+    if (SHARED.size > SHARED_MAX) SHARED.delete(SHARED.keys().next().value!);
+  }
+  return hit;
+}
+
+function flipMiddle(data: Uint8Array): Uint8Array {
+  const out = data.slice();
+  if (out.length) out[out.length >> 1] ^= 0x01;
+  return out;
+}
+
+export class FakeOpz {
+  readonly files: Map<string, Uint8Array>;
+  readonly clock: Clock;
+  readonly clientId: number;
+  readonly latency: number;
+  readonly keepPatch: boolean;
+  /** One-based active project and pattern (what `$07` reports). */
+  active: { project: number; pattern: number };
+  mode: FakeMode = "normal";
+  verboseLog = false;
+  /** Presets per plug id as last imported (RAM only: a restart drops them). */
+  presets = new Map<number, DevicePreset[]>();
+  /** What the fake did, for test failure messages. */
+  readonly log: string[] = [];
+  /** Completed sync jobs. */
+  syncCount = 0;
+  /** Paths written by the last sync. */
+  written = new Set<string>();
+  /** Paths the last sync asked the host for. */
+  requested = new Set<string>();
+  readonly faults: FakeFault[] = [];
+  private out: Queued[] = [];
+  private hello = false;
+  private serverId: number | null = null;
+  private lastHello: number | null = null;
+  private syncing = false;
+  private incoming = new Map<number, Uint8Array[]>();
+  private incomingSize = new Map<number, number>();
+  private manifest: ManifestEntry[] = [];
+  private queue: ManifestEntry[] = [];
+  private staged = new Map<string, Uint8Array>();
+  private waiting: { fid: number; since: number; retries: number } | null = null;
+  private partsReceived = 0;
+  private readonly partCache = new Map<string, { data: Uint8Array; frames: Uint8Array[] }>();
+
+  constructor(state?: FakeState, options: FakeOpzOptions = {}) {
+    const files = state?.files ?? new Map<string, Uint8Array>();
+    this.files = new Map(files instanceof Map ? files : Object.entries(files));
+    this.active = { ...(state?.active ?? { project: 1, pattern: 1 }) };
+    this.clock = options.clock ?? realClock;
+    this.clientId = options.clientId ?? 21899;
+    this.latency = (options.latencyMs ?? 1) / 1000;
+    this.keepPatch = options.keepPatch ?? true;
+    if (!this.files.has(PLUGS)) this.files.set(PLUGS, serializePlugs({ engines: [], plugs: [] }));
+    if (!this.files.has(SLOT_CONFIGURATION)) this.files.set(SLOT_CONFIGURATION, serializeSlotMap({ tracks: [] }));
+  }
+
+  // -- inspection ------------------------------------------------------------------------------------------------
+
+  slotMap(): SlotMap {
+    return parseSlotMap(this.files.get(SLOT_CONFIGURATION)!);
+  }
+
+  plugs(): PlugsFile {
+    return parsePlugs(this.files.get(PLUGS)!);
+  }
+
+  /** Project n's file (the OS's empty project if there is none). */
+  project(n: number): Uint8Array {
+    return this.files.get(projectPath(n)) ?? emptyProjectLike();
+  }
+
+  stateCrc(): number {
+    return crc32(concat(this.files.get(PLUGS)!, this.files.get(SLOT_CONFIGURATION)!));
+  }
+
+  // -- control ---------------------------------------------------------------------------------------------------
+
+  inject(fault: FakeFault): void {
+    this.faults.push(fault);
+  }
+
+  clearFaults(): void {
+    this.faults.length = 0;
+  }
+
+  /** The host's MIDI connection to this OP-Z (every transport shares the one port). */
+  transport(): Transport {
+    const fake = this;
+    return {
+      clock: this.clock,
+      send(message: Uint8Array): void {
+        fake.receiveFromHost(message);
+      },
+      receive(timeoutMs: number): Promise<Uint8Array | null> {
+        return fake.sendToHost(timeoutMs);
+      },
+      close(): void {},
+    };
+  }
+
+  /** A restart: StateSync and file sessions end, presets sent by patch are gone. */
+  restart(): void {
+    this.presets = new Map();
+    this.lastHello = null;
+    this.hello = false;
+    this.serverId = null;
+    this.syncing = false;
+    this.waiting = null;
+    this.out = [];
+    this.log.push("restart");
+  }
+
+  /** Content mode: the disk is up, MIDI is silent (`FakeDisk` puts it back with `eject()`). */
+  enterContentMode(): void {
+    this.restart();
+    this.mode = "content";
+    this.log.push("content mode");
+  }
+
+  /** Back to normal mode after content mode: drops user samples in no slot (or whose file is gone) and their files. */
+  leaveContentMode(): string[] {
+    const plugs = this.plugs();
+    const slots = this.slotMap();
+    const assigned = new Set(slots.tracks.flatMap((t) => t.packs.map((p) => p.id)));
+    const keep: DevicePlug[] = [];
+    for (const p of plugs.plugs) {
+      if (p.flags & 2 && (!this.files.has(p.samples) || !assigned.has(p.id))) {
+        this.log.push(`found unassigned or dangling user sample ${p.id}, removing`);
+        this.presets.delete(p.id);
+      } else keep.push(p);
+    }
+    plugs.plugs = keep;
+    const named = new Set(keep.map((p) => p.samples));
+    const gone = [...this.files.keys()].filter((f) => f.startsWith("samplepacks/user/") && !named.has(f)).sort();
+    for (const f of gone) {
+      this.files.delete(f);
+      this.log.push(`remove unused sample pack ${f}`);
+    }
+    this.save(plugs, slots);
+    this.restart();
+    this.mode = "normal";
+    return gone;
+  }
+
+  // -- transport ---------------------------------------------------------------------------------------------------
+
+  private takeFault<K extends FakeFault["kind"]>(
+    kind: K,
+    match: (f: Extract<FakeFault, { kind: K }>) => boolean,
+  ): Extract<FakeFault, { kind: K }> | null {
+    const i = this.faults.findIndex((f) => f.kind === kind && match(f as Extract<FakeFault, { kind: K }>));
+    if (i < 0) return null;
+    const f = this.faults[i] as Extract<FakeFault, { kind: K }> & { times?: number };
+    if (f.kind !== "silent") {
+      const left = (f.times ?? 1) - 1;
+      if (left <= 0) this.faults.splice(i, 1);
+      else f.times = left;
+    }
+    return f;
+  }
+
+  private get silent(): boolean {
+    return this.mode !== "normal" || this.faults.some((f) => f.kind === "silent");
+  }
+
+  private emit(data: Uint8Array): void {
+    this.out.push({ readyAt: this.clock.now() + this.latency, data });
+  }
+
+  private receiveFromHost(raw: Uint8Array): void {
+    if (this.silent) return;
+    if (raw[5] === 0x62) {
+      const command = decodeTextCommand(raw);
+      if (command !== null) this.onTextCommand(command);
+      return;
+    }
+    let f: ReturnType<typeof decodeFrame>;
+    try {
+      f = decodeFrame(raw);
+    } catch {
+      return;
+    }
+    if (f.id === 0x00) this.on00(f.payload);
+    else if (f.id === 0x51) this.on51(f.payload);
+    else if (f.id === 0x52) this.on52(f.payload);
+    else if (f.id === 0x55) this.serverId = null;
+    else if (f.id === 0x35) this.on35(f.payload);
+    else if (f.id === 0x53) this.on53(f.payload);
+  }
+
+  private async sendToHost(timeoutMs: number): Promise<Uint8Array | null> {
+    const deadline = this.clock.now() + Math.max(0, timeoutMs) / 1000;
+    for (;;) {
+      this.tick();
+      const now = this.clock.now();
+      const head = this.out[0];
+      if (head !== undefined && head.readyAt <= now + 1e-9 && !this.silent) {
+        this.out.shift();
+        return head.data;
+      }
+      if (now >= deadline - 1e-9) return null;
+      let wake = deadline;
+      if (!this.silent) {
+        if (head !== undefined) wake = Math.min(wake, head.readyAt);
+        const retryAt = this.waiting !== null && this.syncing ? this.waiting.since + UPLOAD_RETRY : null;
+        if (retryAt !== null && retryAt > now) wake = Math.min(wake, retryAt);
+      }
+      if (wake <= now) wake = deadline;
+      await this.clock.sleep((wake - now) * 1000);
+    }
+  }
+
+  /** Time-based device behaviour: ask again for an upload part that did not come. */
+  private tick(): void {
+    const w = this.waiting;
+    if (w === null || !this.syncing || this.silent) return;
+    const now = this.clock.now();
+    if (now - w.since < UPLOAD_RETRY) return;
+    if (w.retries >= UPLOAD_RETRIES) {
+      this.log.push("sync abandoned: the host stopped sending");
+      this.syncing = false;
+      this.waiting = null;
+      return;
+    }
+    const part = Math.floor(this.receivedSize(w.fid) / PART);
+    this.log.push(`asking again for file ${w.fid} part ${part}`);
+    this.request(w.fid, part);
+    this.waiting = { fid: w.fid, since: now, retries: w.retries + 1 };
+  }
+
+  // -- StateSync -------------------------------------------------------------------------------------------------
+
+  private stateLive(): boolean {
+    return this.lastHello !== null && this.clock.now() - this.lastHello <= STATE_TIMEOUT;
+  }
+
+  private address(): number {
+    return ((this.active.project - 1) << 4) | (this.active.pattern - 1);
+  }
+
+  private on00(p: Uint8Array): void {
+    this.hello = true;
+    const fresh = !this.stateLive();
+    this.lastHello = this.clock.now();
+    this.emit(frame(0x01, concat(Uint8Array.of(OPZ_SESSION >> 8, OPZ_SESSION & 0xff), p.subarray(0, 2))));
+    if (!fresh) return;
+    const state = new Uint8Array(20);
+    state[0] = this.active.pattern - 1;
+    state.set([1, this.address(), 0, this.active.project - 1], 16);
+    this.emit(frame(0x07, state));
+    const project = this.project(this.active.project);
+    this.emit(frame(0x0c, deflate(project.subarray(4, 4 + 568))));
+    const z = this.bankStream(project);
+    const last = z.length <= BANK_CHUNK;
+    const header = concat(u16le(this.address()), u16le(0), u16le(0));
+    this.emit(frame(last ? 0x0a : 0x09, concat(header, z.subarray(0, BANK_CHUNK))));
+  }
+
+  private bankCache: { data: Uint8Array; z: Uint8Array } | null = null;
+
+  private bankStream(project: Uint8Array): Uint8Array {
+    if (this.bankCache?.data !== project)
+      this.bankCache = { data: project, z: deflate(project.subarray(572, 572 + 342_272), 1) };
+    return this.bankCache.z;
+  }
+
+  private onTextCommand(command: string): void {
+    this.log.push(`text command ${command}`);
+    if (command === "restart-into-content") this.enterContentMode();
+    else if (command === "restart-into-synth") this.restart();
+    else if (command === "enable-verbose-log") this.verboseLog = true;
+    else if (command === "disable-verbose-log") this.verboseLog = false;
+  }
+
+  // -- file service ----------------------------------------------------------------------------------------------
+
+  private on51(p: Uint8Array): void {
+    if (!this.hello || p.length < 2) return;
+    if (this.takeFault("ignore-advert", () => true)) {
+      this.log.push("advert ignored");
+      return;
+    }
+    this.serverId = readU16le(p, 0);
+    this.emit(frame(0x34, concat(u16le(this.clientId), u32le(this.stateCrc()))));
+  }
+
+  private on52(p: Uint8Array): void {
+    if (p.length >= 3 && p[2] === 1 && !this.syncing && this.serverId !== null) {
+      this.syncing = true;
+      this.written = new Set();
+      this.requested = new Set();
+      this.staged = new Map();
+      this.incoming = new Map();
+      this.incomingSize = new Map();
+      this.manifest = [];
+      this.queue = [];
+      this.partsReceived = 0;
+      this.request(2, 0);
+      this.waiting = { fid: 2, since: this.clock.now(), retries: 0 };
+    }
+  }
+
+  private servedPath(fid: number): string | null {
+    if (fid === 0) return SLOT_CONFIGURATION;
+    if (fid === 1) return PLUGS;
+    if (fid >= 3 && fid < 3 + PROJECT_COUNT) return projectPath(fid - 2);
+    return null;
+  }
+
+  private partFrames(path: string, fid: number, data: Uint8Array): Uint8Array[] {
+    const cached = this.partCache.get(path);
+    if (cached !== undefined && cached.data === data) return cached.frames;
+    const key = `parts:${fid}:${this.clientId}:${data.length}:${crc32(data)}`;
+    const frames = shared(key, () => this.buildFrames(fid, data));
+    this.partCache.set(path, { data, frames });
+    return frames;
+  }
+
+  private buildFrames(fid: number, data: Uint8Array): Uint8Array[] {
+    const frames: Uint8Array[] = [];
+    const last = Math.max(0, Math.ceil(data.length / PART) - 1);
+    for (let i = 0; i <= last; i++) {
+      const chunk = data.subarray(i * PART, (i + 1) * PART);
+      const payload = concat(
+        u16le(this.clientId),
+        u32le(fid),
+        u16le(i),
+        Uint8Array.of(i === last ? 1 : 0),
+        deflate(chunk),
+      );
+      frames.push(frame(0x53, payload));
+    }
+    return frames;
+  }
+
+  private on35(p: Uint8Array): void {
+    if (p.length < 8 || this.serverId === null) return;
+    const fid = readU32le(p, 2);
+    const first = readU16le(p, 6);
+    const path = this.servedPath(fid);
+    if (path === null) return;
+    let data = path.startsWith("projects/") ? this.project(projectNumber(path)!) : this.files.get(path)!;
+    let corrupt: Extract<FakeFault, { kind: "corrupt-read" }> | null = null;
+    if (first === 0) {
+      const pending = this.faults.find(
+        (f): f is Extract<FakeFault, { kind: "corrupt-read" }> => f.kind === "corrupt-read" && f.path === path,
+      );
+      if (pending?.skip) pending.skip -= 1;
+      else corrupt = this.takeFault("corrupt-read", (f) => f.path === path);
+    }
+    if (corrupt) data = (corrupt.transform ?? flipMiddle)(data);
+    const frames = corrupt ? this.buildFrames(fid, data) : this.partFrames(path, fid, data);
+    for (let i = first; i < frames.length; i++) {
+      if (this.takeFault("drop-part", (f) => f.path === path && f.part === i)) {
+        this.log.push(`dropped part ${i} of ${path}`);
+        continue;
+      }
+      this.emit(frames[i]);
+    }
+  }
+
+  private request(fid: number, part: number): void {
+    this.emit(frame(0x35, concat(u16le(this.clientId), u32le(fid), u16le(part))));
+  }
+
+  private receivedSize(fid: number): number {
+    return this.incomingSize.get(fid) ?? 0;
+  }
+
+  private pathOf(fid: number): string {
+    if (fid === 2) return "syncjob.json";
+    return this.manifest.find((e) => e.fileId === fid)?.path ?? `#${fid}`;
+  }
+
+  private on53(p: Uint8Array): void {
+    if (!this.syncing || p.length < 9) return;
+    const fid = readU32le(p, 2);
+    const part = readU16le(p, 6);
+    const last = p[8] === 1;
+    const path = this.pathOf(fid);
+    if (this.takeFault("drop-upload-part", (f) => f.path === path && f.part === part)) {
+      this.log.push(`lost upload part ${part} of ${path}`);
+      return;
+    }
+    if (part * PART !== this.receivedSize(fid)) return; // out of order: ignored until asked again
+    let chunk: Uint8Array;
+    try {
+      chunk = inflate(p.subarray(9), PART);
+    } catch {
+      return;
+    }
+    if (!this.incoming.has(fid)) this.incoming.set(fid, []);
+    this.incoming.get(fid)!.push(chunk);
+    this.incomingSize.set(fid, this.receivedSize(fid) + chunk.length);
+    this.partsReceived += 1;
+    this.waiting = { fid, since: this.clock.now(), retries: 0 };
+    if (!last) {
+      this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(1), u32le(this.partsReceived))));
+      return;
+    }
+    const data = concat(...this.incoming.get(fid)!);
+    this.incoming.delete(fid);
+    this.incomingSize.delete(fid);
+    if (fid === 2) {
+      let entries: ManifestEntry[] = [];
+      try {
+        entries = JSON.parse(fromUtf8(data)).files ?? [];
+      } catch {
+        this.log.push("sync job does not parse");
+      }
+      this.manifest = entries;
+      this.queue = entries.filter((e) => e.fileId !== undefined && this.differs(e));
+      this.requested = new Set(this.queue.map((e) => e.path ?? ""));
+      this.log.push(`sync job: ${entries.length} entries, ${this.queue.length} to fetch`);
+    } else {
+      const entry = this.queue.shift();
+      if (entry !== undefined && entry.fileId === fid && entry.path !== undefined) this.staged.set(entry.path, data);
+    }
+    if (this.queue.length) {
+      this.request(this.queue[0].fileId!, 0);
+      this.waiting = { fid: this.queue[0].fileId!, since: this.clock.now(), retries: 0 };
+    } else {
+      this.waiting = null;
+      this.finishSync();
+    }
+  }
+
+  private differs(entry: ManifestEntry): boolean {
+    const current = entry.path === undefined ? undefined : this.files.get(entry.path);
+    return entry.crc === 0 || current === undefined || crc32(current) !== entry.crc;
+  }
+
+  private finishSync(): void {
+    for (const e of this.manifest) {
+      if (e.fileId === undefined || e.path === undefined || (e.operation ?? "write") !== "write") continue;
+      const data = this.staged.get(e.path);
+      if (data === undefined) continue;
+      if (e.path.split("/").length > 2) {
+        this.log.push(`failed to write file inbox/${e.path} (folder missing): not written`);
+        continue;
+      }
+      if (crc32(data) !== e.crc || data.length !== e.size) {
+        this.log.push(`invalid file crc, can't finalize ${e.path}: not written`);
+        continue;
+      }
+      if (this.takeFault("refuse-write", (f) => f.path === e.path)) {
+        this.log.push(`refused ${e.path}: not written`);
+        continue;
+      }
+      this.files.set(e.path, data);
+      this.written.add(e.path);
+      this.log.push(`wrote ${e.path} (${data.length} bytes)`);
+    }
+    for (const e of this.manifest)
+      if (e.operation === "remove" && Number.isInteger(e.plugId)) this.removePlug(e.plugId!);
+    const patch = this.files.get("settings/patch.json");
+    if (patch !== undefined && this.written.has("settings/patch.json")) {
+      if (!this.keepPatch) this.files.delete("settings/patch.json");
+      try {
+        this.importPatch(JSON.parse(fromUtf8(patch)));
+      } catch {
+        this.log.push("Failed to import patch");
+      }
+    }
+    this.syncing = false;
+    this.syncCount += 1;
+    this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(127), u32le(0))));
+  }
+
+  // -- plug manager ----------------------------------------------------------------------------------------------
+
+  /** Replace both settings files (sorted like the device writes them). */
+  writeSettings(plugs: PlugsFile, slots: SlotMap): void {
+    this.save(plugs, slots);
+  }
+
+  private save(plugs: PlugsFile, slots: SlotMap): void {
+    plugs.engines.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    plugs.plugs.sort((a, b) => a.id - b.id);
+    this.files.set(PLUGS, serializePlugs(plugs));
+    this.files.set(SLOT_CONFIGURATION, serializeSlotMap(slots));
+  }
+
+  /** PlugManager::importPatch, as far as op-free knows it. */
+  // biome-ignore lint/suspicious/noExplicitAny: a parsed patch.json
+  importPatch(doc: any): void {
+    const plugs = this.plugs();
+    const slots = this.slotMap();
+    // biome-ignore lint/suspicious/noExplicitAny: a parsed patch.json
+    const engine = (e: any) => {
+      if (typeof e?.path !== "string") return;
+      plugs.engines = plugs.engines.filter((x) => x.path !== e.path);
+      plugs.engines.push({ path: e.path, memoryslot: e.memoryslot ?? 0, version: e.version ?? 0 });
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: a parsed patch.json
+    const plug = (pl: any, checkVersion: boolean): boolean => {
+      if (!Number.isInteger(pl?.id)) return false;
+      const old = plugs.plugs.find((x) => x.id === pl.id);
+      if (checkVersion && old !== undefined && old.version >= pl.version) {
+        this.log.push(`plug ${pl.id} skipped (version ${pl.version} <= ${old.version})`);
+        return false;
+      }
+      plugs.plugs = plugs.plugs.filter((x) => x.id !== pl.id);
+      plugs.plugs.push({
+        id: pl.id,
+        engine: pl.engine,
+        samples: pl.samples ?? "",
+        flags: pl.flags ?? 0,
+        version: pl.version ?? 0,
+      });
+      try {
+        // biome-ignore lint/suspicious/noExplicitAny: device preset keys
+        const presets = (Array.isArray(pl.presets) ? pl.presets : []).map((p: any) => ({
+          ...p,
+          default_octave: p.defaultOctave,
+        }));
+        this.presets.set(pl.id, devicePresets(presets));
+      } catch {
+        this.log.push(`plug ${pl.id}: presets not readable`);
+      }
+      this.log.push(`imported plug ${pl.id} v${pl.version}`);
+      return true;
+    };
+    for (const entry of doc?.auto_import ?? []) {
+      engine(entry.engine);
+      plug(entry.plug, true);
+      for (const t of entry.tracks ?? []) this.assignFirstFree(slots, t, entry.plug.id);
+    }
+    for (const e of doc?.engines ?? []) engine(e);
+    for (const pl of doc?.plugs ?? []) plug(pl, false);
+    this.save(plugs, slots);
+  }
+
+  private assignFirstFree(slots: SlotMap, track: number, plugId: number): void {
+    let t = slots.tracks.find((x) => x.index === track);
+    if (t === undefined) {
+      t = { index: track, packs: [] };
+      slots.tracks.push(t);
+      slots.tracks.sort((a, b) => a.index - b.index);
+    }
+    if (t.packs.some((p) => p.id === plugId)) return;
+    const used = new Set(t.packs.map((p) => p.slot));
+    for (let s = 1; s <= SLOTS_PER_TRACK; s++) {
+      if (!used.has(s)) {
+        t.packs.push({ id: plugId, slot: s });
+        t.packs.sort((a, b) => a.slot - b.slot);
+        return;
+      }
+    }
+    this.log.push("No free slots to assign plug to");
+  }
+
+  private removePlug(plugId: number): void {
+    const plugs = this.plugs();
+    const index = plugs.plugs.findIndex((x) => x.id === plugId);
+    if (index < 0) return;
+    const [pl] = plugs.plugs.splice(index, 1);
+    this.presets.delete(plugId);
+    if (pl.samples) this.files.delete(pl.samples);
+    this.log.push(`remove user plug ${plugId}`);
+    this.save(plugs, this.slotMap());
+  }
+
+  /** Put a user sample on the device as content mode does (flag 2, id = crc32 of its path). */
+  addUserSample(name: string, data: Uint8Array, track: number, slot: number | null): DevicePlug {
+    const path = `samplepacks/user/${name}`;
+    const plugs = this.plugs();
+    const slots = this.slotMap();
+    const id = crc32(utf8(path));
+    const plug: DevicePlug = {
+      id,
+      engine: track < 4 ? "engines/sampleplayergain.engine" : "engines/synthsampler.engine",
+      samples: path,
+      flags: 2,
+      version: 1,
+    };
+    plugs.plugs = plugs.plugs.filter((p) => p.id !== id);
+    plugs.plugs.push(plug);
+    this.files.set(path, data.slice());
+    if (slot !== null) {
+      let t = slots.tracks.find((x) => x.index === track);
+      if (t === undefined) {
+        t = { index: track, packs: [] };
+        slots.tracks.push(t);
+        slots.tracks.sort((a, b) => a.index - b.index);
+      }
+      t.packs = t.packs.filter((p) => p.slot !== slot);
+      t.packs.push({ id, slot });
+      t.packs.sort((a, b) => a.slot - b.slot);
+    }
+    this.save(plugs, slots);
+    return plug;
+  }
+}

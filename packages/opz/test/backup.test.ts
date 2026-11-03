@@ -1,0 +1,196 @@
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { addDiskToBackup } from "../src/backup/disk.ts";
+import { backupEngines, DISK_PREFIX } from "../src/backup/manifest.ts";
+import { quickBackup } from "../src/backup/quick.ts";
+import { backupFromZip, backupToZip } from "../src/backup/zip.ts";
+import { bytesEqual, utf8 } from "../src/bytes.ts";
+import { BackupError } from "../src/errors.ts";
+import { DEMO_TAPE_PLUG } from "../src/fake/demo.ts";
+import { FakeDisk } from "../src/fake/disk.ts";
+import { projectPath } from "../src/formats/project.ts";
+import { setCell } from "../src/formats/settings.ts";
+import { snapshotFromBackup } from "../src/restore.ts";
+import { bundle, rejection, rig } from "./helpers.ts";
+
+const NOW = () => new Date("2026-11-03T12:00:00.000Z");
+
+async function installedRig() {
+  const r = rig();
+  const zoo = bundle("zoo_lead");
+  await r.opz.install([zoo]);
+  const s = await r.opz.readSettings();
+  await r.opz.writeSlotMap(setCell(s.slotMap, 5, 1, 62001), s.slotConfiguration);
+  return { ...r, zoo };
+}
+
+describe("quickBackup", () => {
+  it("reads settings, ten projects, the active project and the op-zoo engines in use", async () => {
+    const { fake, opz, zoo } = await installedRig();
+    fake.active = { project: 3, pattern: 2 };
+    const phases = new Set<string>();
+    const b = await quickBackup(opz, {
+      label: "before restore",
+      app: "op-zoo 0.1.0",
+      engines: (id) => (id === 62001 ? zoo : undefined),
+      onProgress: (p) => phases.add(p.phase),
+      now: NOW,
+    });
+    expect(b.manifest).toMatchObject({
+      format: "op-zoo-backup",
+      version: 1,
+      app: "op-zoo 0.1.0",
+      label: "before restore",
+      kind: "quick",
+      createdAt: "2026-11-03T12:00:00.000Z",
+      active: { project: 3, pattern: 2 },
+    });
+    expect([...phases].sort()).toEqual(["backup", "read-project", "read-settings"]);
+    expect(b.manifest.files.map((f) => f.path)).toEqual([
+      "engines/zoo_lead.engine",
+      "engines/zoo_lead.plug.json",
+      "engines/zoo_lead.presets.json",
+      ...Array.from({ length: 10 }, (_, i) => projectPath(i + 1)),
+      "settings/plugs.json",
+      "settings/slotConfiguration.json",
+    ]);
+    expect(b.manifest.files[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(bytesEqual(b.files.get(projectPath(4))!, fake.project(4))).toBe(true);
+    const s = b.manifest.summary;
+    expect(s.tracks).toHaveLength(12);
+    expect(s.tracks[5].cells[0]).toEqual({ slot: 1, plugId: 62001, name: "zoo_lead plug", origin: "op-zoo" });
+    expect(s.projects[1]).toMatchObject({
+      n: 2,
+      version: "73.7",
+      usedPatterns: [1, 2, 3],
+      tapePlugIds: [DEMO_TAPE_PLUG],
+    });
+    expect(s.projects[9].usedPatterns).toEqual([]);
+    expect(s.userSamples.map((u) => u.slot).sort((a, b) => a!.slot - b!.slot)).toEqual([
+      { track: 3, slot: 4 },
+      { track: 3, slot: 9 },
+      { track: 3, slot: 10 },
+    ]);
+    expect(s.engines).toEqual([{ name: "zoo_lead", plugId: 62001, version: 1 }]);
+    expect(backupEngines(b)[0].engine).toEqual(zoo.engine);
+    expect(b.manifest.warnings).toBeUndefined();
+  });
+
+  it("warns about op-zoo engines the catalog does not have", async () => {
+    const { opz } = await installedRig();
+    const b = await quickBackup(opz, { app: "test", now: NOW });
+    expect(b.manifest.warnings?.[0]).toMatch(/62001.*not in this app's catalog/);
+    expect(b.manifest.summary.engines).toEqual([]);
+  });
+});
+
+describe("backup zip", () => {
+  it("round-trips and gives back the snapshot", async () => {
+    const { opz, zoo } = await installedRig();
+    const b = await quickBackup(opz, { app: "test", engines: () => zoo, now: NOW });
+    const zip = backupToZip(b);
+    const back = await backupFromZip(zip);
+    expect(back.manifest).toEqual(b.manifest);
+    expect([...back.files.keys()].sort()).toEqual([...b.files.keys()].sort());
+    for (const [k, v] of b.files) expect(bytesEqual(back.files.get(k)!, v)).toBe(true);
+    const snap = snapshotFromBackup(back);
+    expect(snap.projects.size).toBe(10);
+    expect(snap.active).toEqual({ project: 1, pattern: 1 });
+    expect(snap.settings.slotMap.tracks[5].packs[0].id).toBe(62001);
+  });
+
+  it("rejects tampered, incomplete, foreign and newer backups", async () => {
+    const { opz, zoo } = await installedRig();
+    const b = await quickBackup(opz, { app: "test", engines: () => zoo, now: NOW });
+    const entries = unzipSync(backupToZip(b));
+    const variant = async (edit: (e: Record<string, Uint8Array>) => void) => {
+      const copy = { ...entries };
+      edit(copy);
+      return rejection(backupFromZip(zipSync(copy)));
+    };
+    const tampered = await variant((e) => {
+      const p = e[projectPath(2)].slice();
+      p[1000] ^= 1;
+      e[projectPath(2)] = p;
+    });
+    expect(tampered).toBeInstanceOf(BackupError);
+    expect(tampered.message).toMatch(/changed or damaged: projects\/project02.opz/);
+    expect((await variant((e) => delete e["settings/plugs.json"])).message).toMatch(/incomplete: settings\/plugs.json/);
+    expect((await variant((e) => delete e["op-zoo.json"])).message).toMatch(/not an op-zoo backup/);
+    const manifest = JSON.parse(new TextDecoder().decode(entries["op-zoo.json"]));
+    expect(
+      (await variant((e) => (e["op-zoo.json"] = strToU8(JSON.stringify({ ...manifest, version: 2 }))))).message,
+    ).toMatch(/newer version of op-zoo/);
+    expect(
+      (
+        await variant(
+          (e) =>
+            (e["op-zoo.json"] = strToU8(
+              JSON.stringify({ ...manifest, files: [...manifest.files, { path: "../evil", size: 0, sha256: "" }] }),
+            )),
+        )
+      ).message,
+    ).toMatch(/does not expect/);
+    const noProject = { ...manifest, files: manifest.files.filter((f: { path: string }) => f.path !== projectPath(5)) };
+    expect((await variant((e) => (e["op-zoo.json"] = strToU8(JSON.stringify(noProject))))).message).toMatch(
+      /project 5 is missing/,
+    );
+    expect((await rejection(backupFromZip(utf8("not a zip")))).message).toMatch(/not a readable zip/);
+  });
+});
+
+describe("full backup with the content-mode disk", () => {
+  it("adds the user's samples by slot and the config files", async () => {
+    const { fake, opz, zoo } = await installedRig();
+    const quick = await quickBackup(opz, { app: "test", engines: () => zoo, now: NOW });
+    await opz.textCommand("restart-into-content");
+    const disk = new FakeDisk(fake);
+    const steps: number[] = [];
+    const full = await addDiskToBackup(quick, disk, { onProgress: (p) => steps.push(p.done) });
+    expect(full.manifest.kind).toBe("full");
+    const diskFiles = full.manifest.files.map((f) => f.path).filter((p) => p.startsWith(DISK_PREFIX));
+    expect(diskFiles).toEqual([
+      "disk/config/dmx.json",
+      "disk/config/general.json",
+      "disk/config/midi.json",
+      "disk/config/userPresets.dat",
+      "disk/samplepacks/4-sample/04/my-sample-1.aif",
+      "disk/samplepacks/4-sample/09/my-sample-2.aif",
+      "disk/samplepacks/4-sample/10/my-sample-3.aif",
+    ]);
+    const kinds = full.manifest.summary.disk!.slots.reduce<Record<string, number>>((m, s) => {
+      m[s.kind] = (m[s.kind] ?? 0) + 1;
+      return m;
+    }, {});
+    expect(kinds).toEqual({ factory: 36, duplicate: 1, "user-sample": 3 });
+    expect(full.manifest.summary.userSamples[0].file).toBe("disk/samplepacks/4-sample/04/my-sample-1.aif");
+    expect(steps.at(-1)).toBe(94);
+    const back = await backupFromZip(backupToZip(full));
+    expect(back.manifest.kind).toBe("full");
+    expect(
+      bytesEqual(
+        back.files.get("disk/samplepacks/4-sample/04/my-sample-1.aif")!,
+        fake.files.get("samplepacks/user/my-sample-1.aif")!,
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a folder that is not the OP-Z disk, and warns about missing samples", async () => {
+    const { fake, opz } = rig();
+    const quick = await quickBackup(opz, { app: "test", now: NOW });
+    const disk = new FakeDisk(fake);
+    await disk.removeEntry("samplepacks", { recursive: true });
+    await expect(addDiskToBackup(quick, disk)).rejects.toThrow(/not the OP-Z disk/);
+    const other = rig();
+    const quick2 = await quickBackup(other.opz, { app: "test", now: NOW });
+    const disk2 = new FakeDisk(other.fake);
+    const folder = await (
+      await (await disk2.getDirectoryHandle("samplepacks")).getDirectoryHandle("4-sample")
+    ).getDirectoryHandle("09");
+    await folder.removeEntry("my-sample-2.aif");
+    const full = await addDiskToBackup(quick2, disk2);
+    expect(full.manifest.warnings).toEqual([
+      'Your sample "my-sample-2" was not on the OP-Z disk, so its audio is not in the backup.',
+    ]);
+  });
+});

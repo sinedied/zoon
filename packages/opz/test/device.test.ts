@@ -1,0 +1,239 @@
+import { describe, expect, it } from "vitest";
+import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
+import type { EngineBundle } from "../src/engine/index.ts";
+import { OpzConflictError, OpzRefusedError, OpzVerifyError } from "../src/errors.ts";
+import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
+import { projectPath, setTrackPlug } from "../src/formats/project.ts";
+import { SLOT_CONFIGURATION, serializeSlotMap, setCell } from "../src/formats/settings.ts";
+import { bundle, rejection, rig } from "./helpers.ts";
+
+describe("Opz reads", () => {
+  it("reads settings, a project and the active project", async () => {
+    const { fake, opz } = rig();
+    fake.active = { project: 4, pattern: 2 };
+    const s = await opz.readSettings();
+    expect(bytesEqual(s.plugs, fake.files.get("settings/plugs.json")!)).toBe(true);
+    expect(s.slotMap.tracks).toHaveLength(12);
+    expect(s.plugsFile.plugs.length).toBeGreaterThan(40);
+    expect(bytesEqual(await opz.readProject(3), fake.project(3))).toBe(true);
+    expect(await opz.readActive()).toEqual({ project: 4, pattern: 2 });
+  });
+
+  it("waits out a live state session to read the play state", async () => {
+    const { fake, opz, clock } = rig();
+    await opz.readSettings(); // its hellos opened a state session: no new $07 until it expires
+    fake.active = { project: 7, pattern: 16 };
+    const start = clock.now();
+    expect(await opz.readActive()).toEqual({ project: 7, pattern: 16 });
+    expect(clock.now() - start).toBeGreaterThan(6);
+  });
+
+  it("runs operations one at a time", async () => {
+    const { opz } = rig();
+    const [a, b] = await Promise.all([opz.readSettings(), opz.readProject(1)]);
+    expect(a.slotMap).toBeDefined();
+    expect(b.length).toBe(342_848);
+  });
+});
+
+describe("Opz.writeSlotMap", () => {
+  it("writes, verifies, and leaves the rest alone", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    const next = setCell(s.slotMap, 8, 9, 33);
+    await opz.writeSlotMap(next, s.slotConfiguration);
+    expect(
+      fake
+        .slotMap()
+        .tracks.find((t) => t.index === 8)!
+        .packs.find((p) => p.slot === 9)?.id,
+    ).toBe(33);
+  });
+
+  it("refuses when the device changed since it was read", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    fake.files.set(SLOT_CONFIGURATION, serializeSlotMap(setCell(fake.slotMap(), 4, 10, 2)));
+    const e = await rejection(opz.writeSlotMap(setCell(s.slotMap, 8, 9, 33), s.slotConfiguration));
+    expect(e).toBeInstanceOf(OpzConflictError);
+    expect(e.message).toMatch(/changed since this app read them.*Nothing was changed/s);
+    expect(fake.syncCount).toBe(0);
+  });
+
+  it("refuses to orphan a user sample or use an unknown plug", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    const orphan = setCell(s.slotMap, 3, DEMO_USER_SAMPLES[0].slot, 101);
+    const e = await rejection(opz.writeSlotMap(orphan, s.slotConfiguration));
+    expect(e).toBeInstanceOf(OpzRefusedError);
+    expect(e.message).toMatch(/my-sample-1.*without a slot/);
+    await expect(opz.writeSlotMap(setCell(s.slotMap, 0, 1, 99999), s.slotConfiguration)).rejects.toThrow(
+      /not on the OP-Z/,
+    );
+    expect(fake.syncCount).toBe(0);
+    // moving the sample to another slot is fine
+    const moved = setCell(setCell(s.slotMap, 3, 4, 101), 3, 1, userSamplePlugId(DEMO_USER_SAMPLES[0].name));
+    await opz.writeSlotMap(moved, s.slotConfiguration);
+    expect(fake.syncCount).toBe(1);
+  });
+
+  it("rolls back when the read-back differs", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    fake.inject({
+      kind: "corrupt-read",
+      path: SLOT_CONFIGURATION,
+      skip: 1, // the check before the write reads it as it is
+      transform: (d) => utf8(fromUtf8(d).replace('"id":33,"slot":9', '"id":34,"slot":9')),
+    });
+    const e = await rejection(opz.writeSlotMap(setCell(s.slotMap, 8, 9, 33), s.slotConfiguration));
+    expect(e).toBeInstanceOf(OpzVerifyError);
+    expect((e as OpzVerifyError).deviceChange).toBe("rolled-back");
+    expect(e.message).toMatch(/previous one was put back/);
+    expect(bytesEqual(fake.files.get(SLOT_CONFIGURATION)!, s.slotConfiguration)).toBe(true);
+  });
+
+  it("never claims nothing changed once the write went out", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    const e = await rejection(
+      opz.writeSlotMap(setCell(s.slotMap, 8, 9, 33), s.slotConfiguration, {
+        onProgress: (p) => {
+          if (p.phase === "write" && p.file === "") fake.inject({ kind: "silent" }); // the sync job is done
+        },
+      }),
+    );
+    expect(fake.written.has(SLOT_CONFIGURATION)).toBe(true);
+    expect((e as OpzVerifyError).code).toBe("timeout");
+    expect((e as OpzVerifyError).deviceChange).toBe("unknown");
+    expect(e.message).toMatch(/^The new slot layout was sent to your OP-Z, but it could not be read back/);
+    expect(e.message).not.toMatch(/Nothing was changed/);
+  });
+
+  it("reports when the device refuses the file and the rollback can't be confirmed", async () => {
+    const { fake, opz } = rig();
+    const s = await opz.readSettings();
+    fake.inject({ kind: "refuse-write", path: SLOT_CONFIGURATION });
+    const e = await rejection(opz.writeSlotMap(setCell(s.slotMap, 8, 9, 33), s.slotConfiguration));
+    expect(e).toBeInstanceOf(OpzVerifyError);
+    expect((e as OpzVerifyError).deviceChange).toBe("rolled-back"); // nothing changed, the map reads as before
+  });
+});
+
+describe("Opz.writeProject", () => {
+  it("writes and verifies a project", async () => {
+    const { fake, opz } = rig();
+    const before = await opz.readProject(2);
+    const next = setTrackPlug(before, 10, 62005, [1]);
+    await opz.writeProject(2, next);
+    expect(bytesEqual(fake.project(2), next)).toBe(true);
+  });
+
+  it("rolls back on a different read-back", async () => {
+    const { fake, opz } = rig();
+    const before = fake.project(2).slice();
+    fake.inject({ kind: "corrupt-read", path: projectPath(2), skip: 1 }); // the read-back after the write
+    const e = await rejection(opz.writeProject(2, setTrackPlug(before, 10, 62005, [1])));
+    expect(e).toBeInstanceOf(OpzVerifyError);
+    expect((e as OpzVerifyError).deviceChange).toBe("rolled-back");
+    expect(bytesEqual(fake.project(2), before)).toBe(true);
+  });
+
+  it("refuses a file the OS could not have written", async () => {
+    const { fake, opz } = rig();
+    const bad = fake.project(1).slice();
+    bad[4 + 516] = 10; // tempo 10
+    await expect(opz.writeProject(1, bad)).rejects.toThrow(OpzRefusedError);
+    await expect(opz.writeProject(1, new Uint8Array(10))).rejects.toThrow(/not one the OP-Z could have written/);
+    expect(fake.syncCount).toBe(0);
+  });
+});
+
+describe("Opz.install", () => {
+  it("installs engines in one sync job without touching the slots", async () => {
+    const { fake, opz } = rig();
+    const slots = fake.files.get(SLOT_CONFIGURATION)!;
+    const a = bundle("zoo_lead");
+    const b = bundle("zoo_echo", { kind: "fx", memoryslot: 87 }, { id: 62002, trackmask: 0x300, flags: 1 });
+    const result = await opz.install([a, b]);
+    expect(result).toEqual({ installed: ["zoo_lead", "zoo_echo"], skipped: [], restartNeeded: false });
+    expect(fake.syncCount).toBe(1);
+    expect(bytesEqual(fake.files.get("engines/zoo_lead.engine")!, a.engine)).toBe(true);
+    const plugs = fake.plugs();
+    expect(plugs.plugs.find((p) => p.id === 62002)).toMatchObject({ engine: "engines/zoo_echo.engine", version: 1 });
+    expect(plugs.engines.find((e) => e.path === "engines/zoo_lead.engine")).toMatchObject({ memoryslot: 57 });
+    expect(bytesEqual(fake.files.get(SLOT_CONFIGURATION)!, slots)).toBe(true);
+    expect(fake.presets.get(62001)?.[0]).toMatchObject({ name: "init", defaultOctave: -1 });
+  });
+
+  it("skips what is installed, and asks for a restart when an engine changes", async () => {
+    const { opz } = rig();
+    await opz.install([bundle("zoo_lead")]);
+    expect(await opz.install([bundle("zoo_lead")])).toEqual({
+      installed: [],
+      skipped: ["zoo_lead"],
+      restartNeeded: false,
+    });
+    const v2 = bundle("zoo_lead", { engine_version: 2 }, { version: 2 });
+    expect(await opz.install([v2])).toEqual({ installed: ["zoo_lead"], skipped: [], restartNeeded: true });
+  });
+
+  it("re-imports after a failed import even though the device kept patch.json", async () => {
+    const { fake, opz } = rig();
+    await opz.install([bundle("zoo_lead")]);
+    // the plug is lost on the device (e.g. removed); the same bundle must import again
+    const plugs = fake.plugs();
+    plugs.plugs = plugs.plugs.filter((p) => p.id !== 62001);
+    fake.writeSettings(plugs, fake.slotMap());
+    expect(fake.files.has("settings/patch.json")).toBe(true);
+    expect((await opz.install([bundle("zoo_lead")])).installed).toEqual(["zoo_lead"]);
+    expect(fake.plugs().plugs.some((p) => p.id === 62001)).toBe(true);
+  });
+
+  it("refuses unsafe bundles before sending anything", async () => {
+    const { fake, opz } = rig();
+    const cases: [EngineBundle, RegExp][] = [
+      [bundle("analoga"), /teenage engineering engine name/],
+      [bundle("zoo_x", {}, { id: 61000 }), /outside op-zoo's ranges/],
+      [bundle("zoo_x", {}, { version: 128 }), /plug version must be 1..127/],
+      [bundle("zoo_x", { memoryslot: 27 }), /memory slot 27, which engines\/analoga.engine uses/],
+      [bundle("zoo_x", { caution: "froze an OP-Z" }), /not offered for a real OP-Z/],
+      [bundle("Bad Name"), /not a valid engine name/],
+    ];
+    for (const [b, why] of cases) await expect(opz.install([b]), why.source).rejects.toThrow(why);
+    await opz.install([bundle("zoo_a")]);
+    await expect(opz.install([bundle("zoo_b")])).rejects.toThrow(/belongs to engines\/zoo_a.engine|memory slot 57/);
+    // another project's engine with the same file name (op-free's echo, plug 60901)
+    const plugs = fake.plugs();
+    plugs.plugs.push({ id: 60901, engine: "engines/echo.engine", samples: "", flags: 1, version: 1 });
+    plugs.engines.push({ path: "engines/echo.engine", memoryslot: 85, version: 1 });
+    fake.writeSettings(plugs, fake.slotMap());
+    await expect(opz.install([bundle("echo", { memoryslot: 85 }, { id: 62009 })])).rejects.toThrow(
+      /engines\/echo.engine on your OP-Z belongs to another sound \(plug 60901\)/,
+    );
+    expect(fake.syncCount).toBe(1);
+  });
+
+  it("reports a failed registration", async () => {
+    const { fake, opz } = rig();
+    fake.inject({ kind: "refuse-write", path: "settings/patch.json" });
+    const e = await rejection(opz.install([bundle("zoo_lead")]));
+    expect(e).toBeInstanceOf(OpzVerifyError);
+    expect((e as OpzVerifyError).deviceChange).toBe("partial");
+  });
+});
+
+describe("Opz.textCommand", () => {
+  it("sends whitelisted commands only", async () => {
+    const { fake, opz } = rig();
+    await opz.textCommand("enable-verbose-log");
+    expect(fake.verboseLog).toBe(true);
+    // biome-ignore lint/suspicious/noExplicitAny: testing a refused command
+    await expect(opz.textCommand("debug-crash" as any)).rejects.toThrow(OpzRefusedError);
+    await opz.textCommand("restart-into-content");
+    expect(fake.mode).toBe("content");
+    await expect(opz.readSettings()).rejects.toThrow(/did not answer/);
+    await opz.close();
+    await expect(opz.readSettings()).rejects.toThrow(/closed/);
+  });
+});
