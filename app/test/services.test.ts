@@ -40,7 +40,11 @@ describe("catalog", () => {
 
   it("decodes the embedded engine bytes", () => {
     expect([...base64ToBytes(btoa("\x00\xff\x10"))]).toEqual([0, 255, 16]);
-    expect([...bundleFromCatalog(entry("fx", 0x300)).engine]).toEqual([1, 2, 3]);
+    expect([...bundleFromCatalog({ ...entry("fx", 0x300), sha256: "demo" }).engine]).toEqual([1, 2, 3]);
+  });
+
+  it("refuses to hand out a binary the OP-Z loader would reject", () => {
+    expect(() => bundleFromCatalog(entry("fx", 0x300))).toThrow(/failed the engine checks.*Nothing was sent/);
   });
 });
 

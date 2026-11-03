@@ -49,6 +49,7 @@ export async function prepareInstall(
   edits: SlotEdit[],
   catalog?: CatalogLookup,
 ): Promise<PreparedInstall> {
+  for (const e of edits) if (e.target.kind === "engine") bundleFromCatalog(e.target.entry);
   const { safety, baseline } = await safetyFirst(app, "before changing sounds");
   const snapshot = snapshotFromBackup(baseline);
   const plan = planInstall(

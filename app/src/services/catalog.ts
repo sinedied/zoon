@@ -1,6 +1,6 @@
 /** The curated engine catalog embedded at build time, plus helpers to turn entries into installable bundles. */
 
-import type { CatalogEntry, EngineBundle, EngineKind, TrackInfo } from "@op-zoo/opz";
+import { type CatalogEntry, type EngineBundle, type EngineKind, type TrackInfo, verifyEngine } from "@op-zoo/opz";
 
 export function catalogByPlugId(entries: readonly CatalogEntry[], plugId: number): CatalogEntry | undefined {
   return entries.find((e) => e.manifest.plug.id === plugId);
@@ -13,8 +13,23 @@ export function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+/** Synthetic entries of the demo catalog: not real engines, never verified, demo OP-Z only. */
+export function isDemoEntry(entry: CatalogEntry): boolean {
+  return entry.sha256 === "demo";
+}
+
+/** The installable bundle, checked with the OP-Z loader's rules first (a damaged binary never reaches a device). */
 export function bundleFromCatalog(entry: CatalogEntry): EngineBundle {
-  return { manifest: entry.manifest, presets: entry.presets, engine: base64ToBytes(entry.engine) };
+  const bundle = { manifest: entry.manifest, presets: entry.presets, engine: base64ToBytes(entry.engine) };
+  if (!isDemoEntry(entry)) {
+    const report = verifyEngine(bundle.engine, entry.manifest);
+    if (!report.ok) {
+      throw new Error(
+        `${entry.manifest.plug.name} failed the engine checks (${report.errors.join("; ")}). Nothing was sent.`,
+      );
+    }
+  }
+  return bundle;
 }
 
 /** Which engines may be offered on a track: synths on synth tracks, drums on drum tracks, FX on fx 1/2 and tape. */

@@ -1,0 +1,19 @@
+{
+  "name": "fx_fixture",
+  "kind": "fx",
+  "summary": "fixture",
+  "memoryslot": 58,
+  "engine_version": 1,
+  "plug": {
+    "id": 62000,
+    "version": 1,
+    "name": "fx_fixture",
+    "trackmask": 768,
+    "flags": 1,
+    "parameter_names": [
+      "time",
+      "feedback"
+    ]
+  },
+  "presets": "presets.json"
+}
