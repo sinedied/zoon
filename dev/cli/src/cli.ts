@@ -17,6 +17,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   release: () => import("./commands/release.ts"),
   catalog: () => import("./commands/catalog.ts"),
   check: () => import("./commands/check.ts"),
+  wasm: () => import("./commands/wasm.ts"),
   firmware: () => import("./commands/firmware.ts"),
 };
 

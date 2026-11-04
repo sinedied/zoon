@@ -23,13 +23,35 @@ An engine is built for the host freestanding, with `-nostdlib`: a libc call fail
 device. The dev CLI runs these targets for you; `opz sim` writes `build/sim/NAME.dylib` and the renders into the
 engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<scenario>.chain.wav`).
 
-`make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, a small API for an in-browser
-preview (`ws_setup`, `ws_note`, `ws_param`, `ws_block`). The chain is reached through `host.h`: `host_chain(on)`,
-`host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`, `host_set_fx_timing(track,
-index)`, and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11); call them after
-`host_setup`. It needs clang with the wasm32 target, `wasm-ld`
-(`brew install lld`) and a WASI sysroot (`brew install wasi-libc`, or wasi-sdk; override `WASM_CC`, `WASM_LD`,
-`WASI_SYSROOT`); without them it stops and says what is missing (nothing else is affected).
+`make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, the API of the engine
+workbench ([dev/bench](../bench/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
+headers (tweaks, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
+`host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
+`host_set_fx_timing(track, index)`, and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11), after
+`host_setup`. Without the tools it stops and says what is missing (nothing else is affected). Setup on macOS:
+
+```bash
+brew install llvm lld wasi-libc wasi-runtimes   # clang with wasm32, wasm-ld, the WASI sysroot, compiler-rt for wasm32
+make -C dev/sim wasm-check                      # silent when everything is found
+```
+
+Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WASM_CC`, `WASM_LD` and `WASI_SYSROOT`.
+
+| websim export | |
+|---|---|
+| `ws_setup(track, params)` | load the engine on a track (0–11) with 18 parameter bytes (or NULL); 0 ok, 2 engine refused |
+| `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend |
+| `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1/FX2 sends) |
+| `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
+| `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
+| `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
+| `ws_block()` | render one block: 128 interleaved Q31 values |
+| `ws_errors()`, `ws_warnings()`, `ws_log()`, `ws_log_clear()` | the ABI checks: counts and the text opzsim prints |
+| `ws_voice_count()`, `ws_voices_active()`, `ws_voice_level/stage/note(v)` | the track's voices and their envelopes |
+| `ws_is_fx()`, `ws_track()`, `ws_time()` | what was loaded, frames rendered |
+
+Call the reactor's `_initialize` first. Of the WASI imports, only `clock_time_get` matters (host timing stats); the
+others can be stubs returning `ENOSYS` (52): the host prints nothing and reads no file in this build.
 
 ## Running opzsim
 
