@@ -10,6 +10,7 @@ op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage
 | `packages/opz/` | `@op-zoo/opz`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
 | `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
+| `dev/bench/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated op-zoo engines (source + built artifacts) |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |
@@ -19,6 +20,7 @@ op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage
 ```bash
 npm install
 npm run dev            # app dev server
+npm run bench          # engine workbench (needs the WASM toolchain: dev/sim/README.md)
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
@@ -29,7 +31,7 @@ npm run opz -- --help  # dev CLI
 ## Conventions
 
 - **Conventional Commits** for every commit: `feat(app): …`, `fix(opz): …`, `docs(dev): …`, `chore: …`. Scopes:
-  `app`, `opz`, `cli`, `sim`, `sdk`, `engines`, `skills`, `docs`, `ci`.
+  `app`, `opz`, `cli`, `sim`, `sdk`, `bench`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
   components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/opz`, no device logic in components.

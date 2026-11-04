@@ -91,9 +91,13 @@ export class WbScope extends LitElement {
       }
       .meter-row {
         display: grid;
-        grid-template-columns: 16px 1fr 120px;
+        grid-template-columns: 12px 1fr auto;
         align-items: center;
         gap: var(--s2);
+      }
+      .meter-row .data {
+        font-size: 0.75rem;
+        white-space: nowrap;
       }
       .voices {
         display: flex;

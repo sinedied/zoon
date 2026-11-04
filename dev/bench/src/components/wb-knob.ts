@@ -34,7 +34,7 @@ export class WbKnob extends LitElement {
         flex-direction: column;
         align-items: center;
         gap: 2px;
-        width: 68px;
+        width: 64px;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
@@ -85,7 +85,7 @@ export class WbKnob extends LitElement {
         font-size: 0.75rem;
         color: var(--ink);
         white-space: nowrap;
-        max-width: 68px;
+        max-width: 64px;
         overflow: hidden;
         text-overflow: ellipsis;
       }

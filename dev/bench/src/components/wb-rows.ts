@@ -56,6 +56,7 @@ export class WbRows extends LitElement {
         padding: var(--s3);
         display: grid;
         gap: var(--s2);
+        align-content: start;
       }
       header {
         display: flex;
@@ -67,14 +68,23 @@ export class WbRows extends LitElement {
         font-size: var(--text-md);
       }
       .knobs {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        justify-items: center;
+        align-items: start;
+      }
+      .play {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         flex-wrap: wrap;
+        gap: var(--s2);
       }
       .chips {
         display: flex;
         gap: var(--s1);
         flex-wrap: wrap;
+        align-items: center;
       }
       .chips button {
         min-height: 30px;
@@ -165,7 +175,7 @@ export class WbRows extends LitElement {
       )}
       <section aria-label="play">
         <header><h2>play</h2><span class="label">portamento, note style, velocity, bend</span></header>
-        <div class="knobs">
+        <div class="play">
           ${this.synth ? this.#knob(P.portamento) : ""}
           <div class="chips" role="group" aria-label="note style" ?hidden=${!this.synth}>
             ${(["poly", "mono", "legato"] as NoteStyle[]).map(

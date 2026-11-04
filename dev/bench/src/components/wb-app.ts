@@ -107,6 +107,10 @@ export class WbApp extends LitElement {
         grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
         gap: var(--s4);
       }
+      .bottom > section,
+      .top-grid > section {
+        min-width: 0;
+      }
       .notice {
         min-height: 1.45em;
         color: var(--ink-2);

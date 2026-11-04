@@ -20,13 +20,13 @@ const STEP = 5512.5;
 const at = (step: number) => Math.ceil(Math.round(step * STEP) / BLOCK_FRAMES);
 const SCENARIO = `tempo 120
 steps 8
-tail 0.5
+tail 3
 track chord
 preset ${PRESET.join(" ")}
 note 0 C4 4 100
 note 2 G4 4 90
 param p1 30 3
-param release 120 5
+param release 40 5
 `;
 type Ev = [block: number, f: (ws: ReturnType<typeof instantiate>) => void];
 const EVENTS: Ev[] = [
@@ -34,7 +34,7 @@ const EVENTS: Ev[] = [
   [at(2), (ws) => ws.ws_note(67, 90)],
   [at(3), (ws) => ws.ws_param(0, 30)],
   [at(4), (ws) => ws.ws_note(60, 0)],
-  [at(5), (ws) => ws.ws_param(5, 120)],
+  [at(5), (ws) => ws.ws_param(5, 40)],
   [at(6), (ws) => ws.ws_note(67, 0)],
 ];
 

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 /** Loads the synth template, plays a note from the computer keyboard and waits for the meters to move. */
 test("plays a note and the meters move", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("engine", { exact: true }).selectOption("templates/synth");
+  await page.getByRole("combobox", { name: "engine" }).selectOption("templates/synth");
   await expect(page.getByRole("status").filter({ hasText: /built in \d+ ms/ })).toBeVisible();
   await page.getByRole("button", { name: "start audio" }).click();
   await expect(page.getByRole("button", { name: /audio on/ })).toBeVisible();
@@ -21,7 +21,7 @@ test("plays a note and the meters move", async ({ page }) => {
 
 test("the four dials and the rows set the engine track's bytes", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("engine", { exact: true }).selectOption("templates/synth");
+  await page.getByRole("combobox", { name: "engine" }).selectOption("templates/synth");
   const p1 = page.getByRole("slider", { name: /^green dial/ });
   await p1.focus();
   const before = Number(await p1.getAttribute("aria-valuenow"));

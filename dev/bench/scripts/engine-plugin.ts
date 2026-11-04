@@ -133,6 +133,7 @@ function runBuild(id: string, dir: string, version: number): Promise<BuildResult
       } catch {
         // not JSON: the CLI failed before building (bad plug.json): its message is on stderr
       }
+      log = log.replaceAll(`${ROOT}${sep}`, "");
       done({ engine: id, ok: code === 0, version: code === 0 ? version + 1 : version, log, ms });
     });
   });

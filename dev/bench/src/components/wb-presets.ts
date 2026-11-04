@@ -35,6 +35,8 @@ export class WbPresets extends LitElement {
         color: var(--ink);
         font-family: var(--font-data);
         font-size: 0.8125rem;
+        max-width: 100%;
+        overflow-x: auto;
       }
       textarea {
         width: 100%;

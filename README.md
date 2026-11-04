@@ -81,8 +81,10 @@ teenage engineering's own sounds are never copied: every OP-Z already has them.
 ```bash
 npm install
 npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
-npm test               # unit tests: package, CLI, app
+npm run bench          # the engine workbench on http://localhost:5192 (needs the WebAssembly toolchain, below)
+npm test               # unit tests: package, CLI, workbench, app
 npm run test:e2e       # Playwright on phone, tablet and desktop against the demo OP-Z
+npm run test:e2e:bench # Playwright on the workbench: plays a note, the meters move
 npm run lint && npm run typecheck
 npm run build          # app/dist/index.html
 ```
@@ -94,6 +96,7 @@ npm run build          # app/dist/index.html
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/cli/`](dev/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
+| [`dev/bench/`](dev/bench/README.md) | The engine workbench: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`engines/`](engines/README.md) | op-zoo's curated engines; the app embeds the released ones |
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See [AGENTS.md](AGENTS.md) for
@@ -116,6 +119,12 @@ npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && 
 The device steps need the Blackfin toolchain, which [`dev/toolchain/setup.sh`](dev/toolchain/setup.sh) builds into
 `~/opt/bfin-elf` (about 6 minutes). `npm run dev` also embeds work-in-progress builds, so you can try them on an
 OP-Z. AI agents get the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
+
+To hear an engine while you write it, `npm run bench` opens the [workbench](dev/bench/README.md): the engine's C and
+op-zoo's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen
+OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters
+([dev/sdk/README.md](dev/sdk/README.md#tweaks)) get live sliders there and become constants on the device. It needs
+clang with WebAssembly support once: `brew install llvm lld wasi-libc wasi-runtimes` on macOS.
 
 ## Firmware
 
