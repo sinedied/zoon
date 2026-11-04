@@ -176,6 +176,70 @@ WS_EXPORT("ws_bend") void ws_bend(int cents)
 /* An effect's `gain` (Q31). */
 WS_EXPORT("ws_gain") void ws_gain(int gain) { s_sc.gain = gain; }
 
+/* ---- the OS chain after the engine (host.h; call after ws_setup) ------------------------------------------------ */
+
+/* On: track filter, mixer, sends, FX1 delay, FX2 reverb and master; ws_block then returns the OP-Z's output. Off: the
+ * engine's tracks summed (or the effect's output). Switching resets the chain's state. */
+WS_EXPORT("ws_chain") void ws_chain(int on)
+{
+    s_sc.chain = on != 0;
+    host_chain(on);
+}
+
+/* Mixer levels: 0 drum, 1 synth, 2 punch, 3 master (bytes, default 128, punch 48). */
+WS_EXPORT("ws_mixer") void ws_mixer(int group, int byte) { host_set_mixer(group, byte); }
+
+/* The plug's flags (0x04 the engine filters, the track filter is skipped; 0x20 squared FX sends). */
+WS_EXPORT("ws_plug_flags") void ws_plug_flags(int flags)
+{
+    s_sc.plug_flags = flags & 0xff;
+    host_set_plug_flags(flags);
+}
+
+/* Sequencer tempo in BPM (the tempo key, the LFO's sync, the delay). */
+WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
+{
+    s_sc.tempo = bpm;
+    host_set_tempo(bpm);
+}
+
+/* FX timing of FX1 (8) or FX2 (9): 0..23, default 5 (3/16). */
+WS_EXPORT("ws_fx_timing") void ws_fx_timing(int track, int index) { host_set_fx_timing(track, index); }
+
+/*
+ * The engine contract (dev/docs/host.md), as the probe renders saw it so far: a bit per problem opzsim warns about.
+ * 1 render skipped updateParametersADSR, 2 velocity changed nothing, 4 P1 never changed the sound, 8 P2 never did,
+ * 16 level did nothing, 32 pan did nothing, 64 pitch was ignored, 128 the filter knobs were read without flag 0x04,
+ * 256 flag 0x04 but the filter knobs did nothing. 0 until a few voices have played (ws_contract_probes).
+ */
+WS_EXPORT("ws_contract") int ws_contract(void)
+{
+    const HostContract *c = &g_contract;
+    int bits = 0, flags = s_sc.plug_flags;
+    if (c->env_missing) bits |= 1;
+    if (c->vel_probes && !c->velocity) bits |= 2;
+    if (!c->probes) return bits;
+    if (!c->p1) bits |= 4;
+    if (!c->p2) bits |= 8;
+    if (!c->level) bits |= 16;
+    if (!c->pan) bits |= 32;
+    if (c->synth_probes && !c->pitch) bits |= 64;
+    if (c->filter && !(flags & 0x04)) bits |= 128;
+    if (!c->filter && (flags & 0x04)) bits |= 256;
+    return bits;
+}
+
+/* Probe renders so far, and the parameters (bit i = params[i]) render read that the OS handles itself. */
+WS_EXPORT("ws_contract_probes") int ws_contract_probes(void) { return g_contract.probes; }
+
+WS_EXPORT("ws_contract_host") int ws_contract_host(void)
+{
+    int bits = 0;
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++)
+        if (g_contract.host_param[i]) bits |= 1 << i;
+    return bits;
+}
+
 /* ---- rendering ------------------------------------------------------------------------------------------------ */
 
 /* The effect's input for the next block: 128 interleaved values. */

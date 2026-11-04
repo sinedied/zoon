@@ -41,9 +41,12 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 |---|---|
 | `ws_setup(track, params)` | load the engine on a track (0–11) with 18 parameter bytes (or NULL); 0 ok, 2 engine refused |
 | `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend |
-| `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1/FX2 sends) |
+| `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
+| `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
+| `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23) |
+| `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
 | `ws_block()` | render one block: 128 interleaved Q31 values |
 | `ws_errors()`, `ws_warnings()`, `ws_log()`, `ws_log_clear()` | the ABI checks: counts and the text opzsim prints |
