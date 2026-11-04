@@ -1,0 +1,184 @@
+/**
+ * The workbench's state: one store for what the page shows, and what is kept per engine in localStorage (track,
+ * parameter bytes per track, FX tracks, tweaks, octave) plus tweak snapshots. The persistence helpers take a Storage
+ * so tests can pass their own.
+ */
+
+import { Store } from "../../../app/src/state/store.ts";
+import type { InputKind } from "./audio/messages.ts";
+import type { BuildResult, EngineInfo } from "./model/engines.ts";
+import { clampOctave } from "./model/keys.ts";
+import { clampByte, defaultFxBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
+import type { Snapshot, TweakValues } from "./model/tweaks.ts";
+
+export type AudioStatus = "off" | "starting" | "on" | "error";
+export type MidiStatus = "off" | "on" | "unsupported" | "denied";
+
+export interface LoadedEngine {
+  ok: boolean;
+  error?: string;
+  isFx: boolean;
+  voices: number;
+}
+
+export interface BenchState {
+  engines: EngineInfo[];
+  engineId: string | null;
+  track: number;
+  /** Bytes of every track the page has touched: the engine track, FX1 (8), FX2 (9). */
+  bytes: Record<number, number[]>;
+  tweaks: TweakValues;
+  octave: number;
+  velocity: number;
+  /** Notes held, any source (keys, computer keyboard, MIDI). */
+  held: number[];
+  bend: number;
+  input: InputKind;
+  build: BuildResult | null;
+  building: boolean;
+  audio: AudioStatus;
+  audioMessage: string;
+  loaded: LoadedEngine | null;
+  crash: string | null;
+  abiLog: string;
+  snapshots: Snapshot[];
+  midi: { status: MidiStatus; inputs: string[]; selected: string | null; omni: boolean; last: string };
+  /** A short message for the status line. */
+  notice: string;
+}
+
+export function initialState(): BenchState {
+  return {
+    engines: [],
+    engineId: null,
+    track: TRACK.lead,
+    bytes: { [TRACK.fx1]: defaultFxBytes(), [TRACK.fx2]: defaultFxBytes() },
+    tweaks: {},
+    octave: 0,
+    velocity: 100,
+    held: [],
+    bend: 0,
+    input: "loop",
+    build: null,
+    building: false,
+    audio: "off",
+    audioMessage: "",
+    loaded: null,
+    crash: null,
+    abiLog: "",
+    snapshots: [],
+    midi: { status: "off", inputs: [], selected: null, omni: false, last: "" },
+    notice: "",
+  };
+}
+
+export const store = new Store<BenchState>(initialState());
+
+/* ---- persistence --------------------------------------------------------------------------------------------- */
+
+const KEY = "op-zoo-bench:v1";
+const SNAP_KEY = (engine: string) => `op-zoo-bench:snapshots:${engine}`;
+
+/** What is kept for one engine. */
+export interface EngineMemory {
+  track: number;
+  bytes: Record<number, number[]>;
+  tweaks: TweakValues;
+  octave: number;
+}
+
+export interface Saved {
+  engineId: string | null;
+  velocity: number;
+  input: InputKind;
+  engines: Record<string, EngineMemory>;
+}
+
+const INPUTS: readonly InputKind[] = ["silence", "saw", "noise", "loop", "keys"];
+
+function validBytes(x: unknown): x is number[] {
+  return Array.isArray(x) && x.length === NUM_PARAMS && x.every((v) => typeof v === "number");
+}
+
+/** Parse what localStorage holds, dropping anything malformed. */
+export function parseSaved(text: string | null): Saved {
+  const empty: Saved = { engineId: null, velocity: 100, input: "loop", engines: {} };
+  if (!text) return empty;
+  let raw: Partial<Saved>;
+  try {
+    raw = JSON.parse(text) as Partial<Saved>;
+  } catch {
+    return empty;
+  }
+  const engines: Record<string, EngineMemory> = {};
+  for (const [id, m] of Object.entries(raw.engines ?? {})) {
+    if (!m || typeof m !== "object") continue;
+    const bytes: Record<number, number[]> = {};
+    for (const [t, b] of Object.entries(m.bytes ?? {})) if (validBytes(b)) bytes[Number(t)] = b.map(clampByte);
+    const tweaks: TweakValues = {};
+    for (const [k, v] of Object.entries(m.tweaks ?? {})) if (typeof v === "number") tweaks[k] = v;
+    engines[id] = {
+      track: Number.isInteger(m.track) ? m.track : TRACK.lead,
+      bytes,
+      tweaks,
+      octave: clampOctave(Number(m.octave) || 0),
+    };
+  }
+  return {
+    engineId: typeof raw.engineId === "string" ? raw.engineId : null,
+    velocity: Number.isInteger(raw.velocity) ? Math.max(1, Math.min(127, raw.velocity!)) : 100,
+    input: INPUTS.includes(raw.input as InputKind) ? (raw.input as InputKind) : "loop",
+    engines,
+  };
+}
+
+export function loadSaved(storage: Storage | undefined = globalThis.localStorage): Saved {
+  try {
+    return parseSaved(storage?.getItem(KEY) ?? null);
+  } catch {
+    return parseSaved(null);
+  }
+}
+
+/** Remember the current engine's state (called after every change, debounced by the caller). */
+export function save(state: BenchState, storage: Storage | undefined = globalThis.localStorage): void {
+  if (!storage) return;
+  const saved = loadSaved(storage);
+  saved.velocity = state.velocity;
+  saved.input = state.input;
+  if (state.engineId) {
+    saved.engineId = state.engineId;
+    saved.engines[state.engineId] = {
+      track: state.track,
+      bytes: state.bytes,
+      tweaks: state.tweaks,
+      octave: state.octave,
+    };
+  }
+  try {
+    storage.setItem(KEY, JSON.stringify(saved));
+  } catch {
+    // storage full or disabled: the workbench works without it
+  }
+}
+
+export function loadSnapshots(engine: string, storage: Storage | undefined = globalThis.localStorage): Snapshot[] {
+  try {
+    const list = JSON.parse(storage?.getItem(SNAP_KEY(engine)) ?? "[]") as Snapshot[];
+    return Array.isArray(list) ? list.filter((s) => s && typeof s.name === "string" && s.tweaks) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSnapshots(
+  engine: string,
+  list: readonly Snapshot[],
+  storage: Storage | undefined = globalThis.localStorage,
+): void {
+  try {
+    storage?.setItem(SNAP_KEY(engine), JSON.stringify(list));
+  } catch {
+    // ignore: see save()
+  }
+}

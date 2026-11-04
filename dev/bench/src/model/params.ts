@@ -1,0 +1,231 @@
+/**
+ * The 18 parameter bytes of an OP-Z track (dev/docs/content.md § presets), how the workbench shows them, and the
+ * OP-Z's MIDI CCs for its 16 encoders. Pure data and functions: no DOM.
+ */
+
+export const NUM_PARAMS = 18;
+
+/** Indices, in preset/`params` order. */
+export const P = {
+  p1: 0,
+  p2: 1,
+  attack: 2,
+  decay: 3,
+  sustain: 4,
+  release: 5,
+  fx1: 6,
+  fx2: 7,
+  filter: 8,
+  resonance: 9,
+  pan: 10,
+  level: 11,
+  portamento: 12,
+  lfoDepth: 13,
+  lfoSpeed: 14,
+  lfoTarget: 15,
+  lfoShape: 16,
+  noteStyle: 17,
+} as const;
+
+/** Names opzsim scenarios use (`param NAME VALUE`), in index order. */
+export const PARAM_KEYS = [
+  "p1",
+  "p2",
+  "attack",
+  "decay",
+  "sustain",
+  "release",
+  "fx1",
+  "fx2",
+  "filter",
+  "resonance",
+  "pan",
+  "level",
+  "portamento",
+  "lfo_depth",
+  "lfo_speed",
+  "lfo_target",
+  "lfo_shape",
+  "note_style",
+] as const;
+
+export const TRACK_NAMES = [
+  "kick",
+  "snare",
+  "perc",
+  "sample",
+  "bass",
+  "lead",
+  "arp",
+  "chord",
+  "fx1",
+  "fx2",
+  "tape",
+  "master",
+] as const;
+export const TRACK = { bass: 4, lead: 5, arp: 6, chord: 7, fx1: 8, fx2: 9, tape: 10, master: 11 } as const;
+
+/** Voices per instrument track in op-zoo's host model (dev/sim/src/host.c). */
+export const TRACK_VOICES = [2, 2, 2, 2, 2, 3, 2, 4] as const;
+
+export type EngineKind = "synth" | "drum" | "fx";
+
+/** The tracks an engine of a kind plays on in the workbench. */
+export function tracksFor(kind: EngineKind): number[] {
+  return kind === "drum" ? [0, 1, 2, 3] : kind === "fx" ? [8, 9] : [4, 5, 6, 7];
+}
+
+export function defaultTrack(kind: EngineKind): number {
+  return kind === "drum" ? 0 : kind === "fx" ? 8 : 5;
+}
+
+/**
+ * LFO target and shape names, one per equal zone of the byte. Provisional: op-zoo's host model doesn't run the LFO
+ * yet and the zone order is not documented in dev/docs; update these with the firmware-backed tables.
+ */
+export const LFO_TARGETS = ["p1", "p2", "filter", "resonance", "attack", "pan", "level", "pitch"] as const;
+export const LFO_SHAPES = ["sine", "triangle", "saw up", "saw down", "square", "random"] as const;
+
+/** Which of `count` equal zones of 0–255 a byte falls in. */
+export function zone(byte: number, count: number): number {
+  return Math.min(count - 1, Math.floor((clampByte(byte) * count) / 256));
+}
+
+/** The byte in the middle of a zone (what choosing a named zone sets). */
+export function zoneByte(index: number, count: number): number {
+  return clampByte(Math.floor(((index + 0.5) * 256) / count));
+}
+
+export type NoteStyle = "poly" | "mono" | "legato";
+
+/** Byte 17 on synth tracks: 0–85 poly, 86–170 mono, 171–255 legato. */
+export function noteStyle(byte: number): NoteStyle {
+  return byte >= 171 ? "legato" : byte >= 86 ? "mono" : "poly";
+}
+
+export const NOTE_STYLE_BYTES: Record<NoteStyle, number> = { poly: 0, mono: 128, legato: 255 };
+
+export function clampByte(v: number): number {
+  return Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 0;
+}
+
+/** The parameter word the OS delivers for a byte (`opz_param_from_byte`). */
+export function paramWord(byte: number): number {
+  const b = clampByte(byte);
+  return (b * 0x808080 + (b >> 1)) >>> 0;
+}
+
+const pct = (b: number) => `${Math.round((clampByte(b) / 255) * 100)}%`;
+const signed = (b: number) => {
+  const v = clampByte(b) - 128;
+  return v > 0 ? `+${v}` : String(v);
+};
+
+export interface ParamView {
+  /** Short legend, OP-Z's words. */
+  label: string;
+  /** Centre at 128 (drawn from the middle). */
+  bipolar: boolean;
+  format(byte: number): string;
+}
+
+/**
+ * How each byte reads. `p1Bipolar`/`p2Bipolar` come from plug flags 0x08/0x10; FX tracks name byte 10 dry/wet and
+ * byte 12 dry level.
+ */
+export function paramView(index: number, opts: { fx?: boolean; p1Bipolar?: boolean; p2Bipolar?: boolean } = {}) {
+  const views: ParamView[] = [
+    { label: "p1", bipolar: !!opts.p1Bipolar, format: (b) => (opts.p1Bipolar ? signed(b) : String(clampByte(b))) },
+    { label: "p2", bipolar: !!opts.p2Bipolar, format: (b) => (opts.p2Bipolar ? signed(b) : String(clampByte(b))) },
+    { label: "attack", bipolar: false, format: (b) => String(clampByte(b)) },
+    { label: "decay", bipolar: false, format: (b) => String(clampByte(b)) },
+    { label: "sustain", bipolar: false, format: pct },
+    { label: "release", bipolar: false, format: (b) => String(clampByte(b)) },
+    { label: "fx 1", bipolar: false, format: pct },
+    { label: "fx 2", bipolar: false, format: pct },
+    { label: "filter", bipolar: true, format: formatFilter },
+    { label: "resonance", bipolar: false, format: pct },
+    opts.fx
+      ? { label: "dry/wet", bipolar: true, format: (b) => `${Math.round((clampByte(b) / 255) * 100)}% wet` }
+      : { label: "pan", bipolar: true, format: formatPan },
+    { label: "level", bipolar: false, format: pct },
+    opts.fx
+      ? { label: "dry level", bipolar: false, format: pct }
+      : { label: "portamento", bipolar: false, format: (b) => (clampByte(b) === 0 ? "off" : String(clampByte(b))) },
+    { label: "lfo depth", bipolar: true, format: (b) => (clampByte(b) === 128 ? "off" : signed(b)) },
+    { label: "lfo speed", bipolar: false, format: (b) => String(clampByte(b)) },
+    { label: "lfo target", bipolar: false, format: (b) => LFO_TARGETS[zone(b, LFO_TARGETS.length)]! },
+    { label: "lfo shape", bipolar: false, format: (b) => LFO_SHAPES[zone(b, LFO_SHAPES.length)]! },
+    { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
+  ];
+  const v = views[index];
+  if (!v) throw new RangeError(`parameter ${index}`);
+  return v;
+}
+
+/** The OP-Z's track filter: low-pass below the centre, high-pass above it, off at 128. */
+export function formatFilter(byte: number): string {
+  const b = clampByte(byte);
+  if (b === 128) return "open";
+  return b < 128 ? `lp ${Math.round(((128 - b) / 128) * 100)}%` : `hp ${Math.round(((b - 128) / 127) * 100)}%`;
+}
+
+export function formatPan(byte: number): string {
+  const b = clampByte(byte);
+  if (b === 128) return "centre";
+  return b < 128 ? `L ${128 - b}` : `R ${b - 128}`;
+}
+
+/**
+ * Bytes a track starts with in the workbench when the engine has no preset for it: the simulator's defaults
+ * (sustain 255, filter and pan centred, level 200) with the LFO off (depth 128) and TE's "no LFO" speed/target.
+ */
+export function defaultBytes(): number[] {
+  const b = new Array<number>(NUM_PARAMS).fill(0);
+  b[P.sustain] = 255;
+  b[P.filter] = 128;
+  b[P.pan] = 128;
+  b[P.level] = 200;
+  b[P.lfoDepth] = 128;
+  b[P.lfoSpeed] = 100;
+  b[P.lfoTarget] = 255;
+  return b;
+}
+
+/** FX1/FX2 track bytes: send/return (dry level 255), wet 50 %, level 200, filter open. */
+export function defaultFxBytes(): number[] {
+  const b = defaultBytes();
+  b[P.p1] = 128;
+  b[P.p2] = 128;
+  b[P.portamento] = 255;
+  return b;
+}
+
+/**
+ * The OP-Z's encoder CCs (its MIDI implementation): CC 1–16 are the four pages of four dials, in order
+ * P1 P2 filter resonance · attack decay sustain release · LFO depth speed target shape · FX1 FX2 pan level.
+ */
+export const CC_PARAMS: Readonly<Record<number, number>> = {
+  1: P.p1,
+  2: P.p2,
+  3: P.filter,
+  4: P.resonance,
+  5: P.attack,
+  6: P.decay,
+  7: P.sustain,
+  8: P.release,
+  9: P.lfoDepth,
+  10: P.lfoSpeed,
+  11: P.lfoTarget,
+  12: P.lfoShape,
+  13: P.fx1,
+  14: P.fx2,
+  15: P.pan,
+  16: P.level,
+};
+
+/** A 7-bit CC value as a parameter byte: 0 → 0, 64 → 128 (the centre), 127 → 255. */
+export function ccToByte(value: number): number {
+  const v = Math.max(0, Math.min(127, Math.round(value)));
+  return v === 127 ? 255 : v * 2;
+}

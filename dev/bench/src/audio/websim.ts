@@ -1,0 +1,152 @@
+/**
+ * The engine's WebAssembly build (engine + op-zoo's host model, dev/sim/wasm/websim.c): its exports, the WASI
+ * imports it needs, instantiation and setup. Shared by the AudioWorklet and the tests; no DOM, no Web Audio.
+ */
+
+export interface Ws {
+  memory: WebAssembly.Memory;
+  malloc(n: number): number;
+  free(p: number): void;
+  ws_setup(track: number, params: number): number;
+  ws_note(note: number, velocity: number): void;
+  ws_param(index: number, value: number): void;
+  ws_track_param(track: number, index: number, value: number): void;
+  ws_param_word(track: number, index: number): number;
+  ws_bend(cents: number): void;
+  ws_tweak(i: number, v: number): void;
+  ws_tweak_get(i: number): number;
+  ws_tweak_count(): number;
+  ws_input(): number;
+  ws_gain(g: number): void;
+  ws_block(): number;
+  ws_errors(): number;
+  ws_warnings(): number;
+  ws_log(): number;
+  ws_log_clear(): void;
+  ws_is_fx(): number;
+  ws_track(): number;
+  ws_voice_count(): number;
+  ws_voices_active(): number;
+  ws_voice_level(v: number): number;
+  ws_voice_stage(v: number): number;
+  ws_voice_note(v: number): number;
+}
+
+export const BLOCK_FRAMES = 64;
+const ENOSYS = 52;
+const EBADF = 8;
+
+/** WASI imports: websim prints nothing and opens no file; only the clock (host timing stats) answers. */
+export function wasiImports(
+  module: WebAssembly.Module,
+  memory: () => WebAssembly.Memory,
+  print: (text: string) => void,
+): WebAssembly.Imports {
+  let ns = 0n;
+  const zeros = (a?: number, b?: number) => {
+    const view = new DataView(memory().buffer);
+    view.setUint32(a!, 0, true);
+    view.setUint32(b!, 0, true);
+    return 0;
+  };
+  const impl: Record<string, (...a: number[]) => number> = {
+    clock_time_get: (_id, _precision, ptr) => {
+      ns += 1000n;
+      new DataView(memory().buffer).setBigUint64(ptr!, ns, true);
+      return 0;
+    },
+    fd_write: (_fd, iovs, n, written) => {
+      const view = new DataView(memory().buffer);
+      let total = 0;
+      let text = "";
+      for (let i = 0; i < n!; i++) {
+        const ptr = view.getUint32(iovs! + i * 8, true);
+        const len = view.getUint32(iovs! + i * 8 + 4, true);
+        text += new TextDecoder().decode(new Uint8Array(memory().buffer, ptr, len));
+        total += len;
+      }
+      view.setUint32(written!, total, true);
+      if (text.trim()) print(text);
+      return 0;
+    },
+    fd_prestat_get: () => EBADF,
+    environ_sizes_get: zeros,
+    args_sizes_get: zeros,
+    environ_get: () => 0,
+    args_get: () => 0,
+    random_get: (ptr, len) => {
+      const b = new Uint8Array(memory().buffer, ptr, len);
+      for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 256) | 0;
+      return 0;
+    },
+    proc_exit: (code) => {
+      throw new Error(`the module exited (${code})`);
+    },
+  };
+  const imports: Record<string, Record<string, WebAssembly.ImportValue>> = {};
+  for (const imp of WebAssembly.Module.imports(module)) {
+    if (imp.kind !== "function") continue;
+    imports[imp.module] ??= {};
+    imports[imp.module]![imp.name] = impl[imp.name] ?? (() => ENOSYS);
+  }
+  return imports;
+}
+
+/** A NUL-terminated string in the module's memory. */
+export function readCString(ws: Ws, ptr: number): string {
+  const mem = new Uint8Array(ws.memory.buffer);
+  let end = ptr;
+  while (end < mem.length && mem[end] !== 0) end++;
+  return new TextDecoder().decode(mem.subarray(ptr, end));
+}
+
+export interface SetupOptions {
+  track: number;
+  /** The engine track's 18 bytes. */
+  params: readonly number[];
+  /** Other tracks' 18 bytes (FX1, FX2). */
+  tracks?: Readonly<Record<number, readonly number[]>>;
+  /** Tweak values in table order. */
+  tweaks?: readonly number[];
+  print?: (text: string) => void;
+}
+
+export class SetupError extends Error {
+  log: string;
+  constructor(message: string, log: string) {
+    super(message);
+    this.log = log;
+  }
+}
+
+/** Compile, instantiate, set the tweaks, load the engine on its track with its bytes, then the other tracks' bytes. */
+export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
+  const module = new WebAssembly.Module(bytes);
+  let memory: WebAssembly.Memory | null = null;
+  const instance = new WebAssembly.Instance(
+    module,
+    wasiImports(module, () => memory!, opts.print ?? (() => {})),
+  );
+  const ws = instance.exports as unknown as Ws;
+  memory = ws.memory;
+  (instance.exports._initialize as (() => void) | undefined)?.();
+  opts.tweaks?.forEach((v, i) => {
+    ws.ws_tweak(i, v);
+  });
+  const p = ws.malloc(18);
+  new Uint8Array(ws.memory.buffer, p, 18).set(opts.params);
+  const code = ws.ws_setup(opts.track, p);
+  ws.free(p);
+  if (code !== 0) throw new SetupError(`the engine was refused (setup ${code})`, readCString(ws, ws.ws_log()));
+  for (const [track, b] of Object.entries(opts.tracks ?? {})) {
+    b.forEach((v, i) => {
+      ws.ws_track_param(Number(track), i, v);
+    });
+  }
+  return ws;
+}
+
+/** One block: 128 interleaved Q31 values (a view into the module's memory, valid until the next call). */
+export function renderBlock(ws: Ws): Int32Array {
+  return new Int32Array(ws.memory.buffer, ws.ws_block(), 2 * BLOCK_FRAMES);
+}

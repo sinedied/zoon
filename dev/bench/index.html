@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  op-z∞ bench · the engine workbench (a dev tool, not shipped)
+  Same world as the app (app/DESIGN.md): aluminium and ink, the OP-Z's four dial colours as meaning, condensed Archivo
+  labels. The OP-Z drawn as the instrument; the rows of its other pages; what the engine does underneath.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>op-zoo bench · OP-Z engine workbench</title>
+    <meta name="color-scheme" content="light dark" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2319b06a'/%3E%3Cpath d='M32 32c-5.2-7.2-10-10.4-15.2-10.4a10.4 10.4 0 0 0 0 20.8c5.2 0 10-3.2 15.2-10.4s10-10.4 15.2-10.4a10.4 10.4 0 0 1 0 20.8C42 42.4 37.2 39.2 32 32z' fill='none' stroke='%23111214' stroke-width='5.5' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <style>
+      html {
+        background: #e6e7e8;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #0b0c0d;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <wb-app></wb-app>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

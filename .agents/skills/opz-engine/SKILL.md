@@ -77,3 +77,16 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
   that is already loaded also needs an OP-Z restart.
 - The simulator's cycle counts are a floor and its fixed-point helpers match the device by design, not by proof:
   leave headroom.
+
+## Workbench and tweaks
+
+- **Tune by ear in the workbench:** `npm run bench` plays the engine's WebAssembly build (`npm run opz -- wasm
+  engines/<name>`: the same host code as opzsim, so the same bits) on an OP-Z drawn on screen, with keys, MIDI and
+  every track parameter; saving a `.c`, `.h` or `plug.json` rebuilds and hot-swaps it. The listening step, not a
+  gate: steps 4–6 still decide.
+- **Tweaks** are hidden integer constants listed in `plug.json` `"tweaks"` and read with
+  `opz_tweak(OPZ_TWEAK_<NAME>)` (`dev/sdk/include/opz_tweak.h`, details in `dev/sdk/README.md` § Tweaks): live
+  sliders in the workbench, plug.json's defaults (folded constants) in opzsim and on the device. Read them per block
+  or per note, never per sample, and accept every value in `min…max`. P1/P2 may act as macros over them.
+- **Baking tweaks changes the sound:** after the workbench writes new defaults into `plug.json`, run `sim`, listen,
+  `golden`, then `check`, `crashcheck` and `cycles` again (a tweak like a voice count moves the cycle count).

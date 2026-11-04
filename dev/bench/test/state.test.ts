@@ -1,0 +1,162 @@
+import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/opz";
+import { describe, expect, it } from "vitest";
+import { defaultFxBytes, P, TRACK } from "../src/model/params.ts";
+import { parseBytes, presetJson, presetSlot, presetsFor, startBytes } from "../src/model/presets.ts";
+import {
+  bakeDiff,
+  bakeTweaks,
+  changedTweaks,
+  clampTweak,
+  defaultTweaks,
+  formatTweak,
+  manifestJson,
+  mergeTweaks,
+  tweakTable,
+} from "../src/model/tweaks.ts";
+import { initialState, loadSaved, loadSnapshots, parseSaved, save, saveSnapshots } from "../src/state.ts";
+
+const defs: TweakDef[] = [
+  { name: "voices", default: 7, min: 1, max: 9, unit: "saws" },
+  { name: "spread", default: 100, min: 0, max: 400, step: 10, unit: "cents" },
+  { name: "phase", default: 0, min: 0, max: 1, labels: ["free", "reset"] },
+];
+
+const manifest: EngineManifest = {
+  name: "saw",
+  kind: "synth",
+  summary: "A saw.",
+  memoryslot: 58,
+  engine_version: 1,
+  plug: { id: 62901, version: 1, name: "saw", trackmask: 0xf0, flags: 0, parameter_names: ["detune", "mix"] },
+  presets: "presets.json",
+  tweaks: defs,
+};
+
+const values = (n: number) => new Array(18).fill(n);
+const presets: Preset[] = [
+  { slot: 0, index: 0, name: "bass", values: values(1) },
+  { slot: 1, index: 1, name: "lead 2", values: values(3) },
+  { slot: 1, index: 0, name: "lead", values: values(2) },
+];
+
+class MemoryStorage implements Storage {
+  #m = new Map<string, string>();
+  get length() {
+    return this.#m.size;
+  }
+  clear() {
+    this.#m.clear();
+  }
+  getItem(k: string) {
+    return this.#m.get(k) ?? null;
+  }
+  key(i: number) {
+    return [...this.#m.keys()][i] ?? null;
+  }
+  removeItem(k: string) {
+    this.#m.delete(k);
+  }
+  setItem(k: string, v: string) {
+    this.#m.set(k, v);
+  }
+}
+
+describe("tweaks", () => {
+  it("clamps and snaps to the step", () => {
+    expect(clampTweak(defs[0]!, 12)).toBe(9);
+    expect(clampTweak(defs[0]!, -3)).toBe(1);
+    expect(clampTweak(defs[1]!, 104)).toBe(100);
+    expect(clampTweak(defs[1]!, 106)).toBe(110);
+    expect(clampTweak(defs[0]!, Number.NaN)).toBe(7);
+  });
+
+  it("keeps saved values for the tweaks that still exist", () => {
+    expect(defaultTweaks(defs)).toEqual({ voices: 7, spread: 100, phase: 0 });
+    expect(mergeTweaks(defs, { voices: 3, gone: 5, spread: 9999 })).toEqual({ voices: 3, spread: 400, phase: 0 });
+    expect(tweakTable(defs, { phase: 1 })).toEqual([7, 100, 1]);
+  });
+
+  it("shows labels and units", () => {
+    expect(formatTweak(defs[0]!, 5)).toBe("5 saws");
+    expect(formatTweak(defs[2]!, 1)).toBe("reset");
+  });
+
+  it("bakes the values into plug.json as defaults, with a diff to review first", () => {
+    const now = { voices: 5, spread: 100, phase: 1 };
+    expect(changedTweaks(defs, now)).toEqual([
+      { name: "voices", from: 7, to: 5 },
+      { name: "phase", from: 0, to: 1 },
+    ]);
+    expect(bakeDiff(defs, now)).toBe(
+      '  voices\n-   "default": 7,\n+   "default": 5,\n  phase\n-   "default": 0,\n+   "default": 1,',
+    );
+    const baked = bakeTweaks(manifest, now);
+    expect(baked.tweaks?.map((t) => t.default)).toEqual([5, 100, 1]);
+    expect(validateManifest(baked).errors).toEqual([]);
+    expect(manifestJson(baked)).toMatch(/^\{\n {2}"name": "saw",[\s\S]*\n\}\n$/);
+    expect(bakeTweaks({ ...manifest, tweaks: undefined }, now).tweaks).toBeUndefined();
+  });
+});
+
+describe("presets", () => {
+  it("starts a track with its slot's index 0, else the defaults", () => {
+    expect(presetSlot(TRACK.lead)).toBe(1);
+    expect(presetSlot(TRACK.fx1)).toBe(0);
+    expect(presetsFor(presets, "synth", TRACK.lead).map((p) => p.name)).toEqual(["lead", "lead 2"]);
+    expect(startBytes(presets, "synth", TRACK.lead)).toEqual(values(2));
+    expect(startBytes(presets, "synth", TRACK.chord)[P.lfoDepth]).toBe(128);
+    expect(startBytes([], "fx", TRACK.fx1)).toEqual(defaultFxBytes());
+  });
+
+  it("writes and reads presets.json entries", () => {
+    const json = presetJson({ slot: 1, index: 0, name: "lead", default_octave: 0, values: values(2) });
+    expect(json).toContain('"values": [2, 2, 2');
+    expect(parseBytes(json)).toEqual(values(2));
+    expect(parseBytes(`[${json}]`)).toEqual(values(2));
+    expect(parseBytes(values(4).join(" "))).toEqual(values(4));
+    expect(parseBytes(JSON.stringify(values(5)))).toEqual(values(5));
+    expect(parseBytes("1 2 3")).toBeNull();
+    expect(parseBytes(JSON.stringify(values(256)))).toBeNull();
+    expect(parseBytes("")).toBeNull();
+  });
+});
+
+describe("state", () => {
+  it("remembers each engine's track, bytes, tweaks and octave", () => {
+    const storage = new MemoryStorage();
+    const s = {
+      ...initialState(),
+      engineId: "engines/saw",
+      track: TRACK.chord,
+      octave: 2,
+      tweaks: { voices: 3 },
+      bytes: { [TRACK.chord]: values(9) },
+    };
+    save(s, storage);
+    const saved = loadSaved(storage);
+    expect(saved.engineId).toBe("engines/saw");
+    expect(saved.engines["engines/saw"]).toEqual({
+      track: TRACK.chord,
+      bytes: { [TRACK.chord]: values(9) },
+      tweaks: { voices: 3 },
+      octave: 2,
+    });
+  });
+
+  it("drops what is malformed", () => {
+    expect(parseSaved("{")).toEqual(parseSaved(null));
+    const p = parseSaved(
+      JSON.stringify({ velocity: 500, input: "laser", engines: { x: { track: 6, bytes: { 6: [1, 2] }, octave: 9 } } }),
+    );
+    expect(p.velocity).toBe(127);
+    expect(p.input).toBe("loop");
+    expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
+  });
+
+  it("keeps snapshots per engine", () => {
+    const storage = new MemoryStorage();
+    saveSnapshots("engines/saw", [{ name: "wide", at: 1, tweaks: { voices: 9 } }], storage);
+    expect(loadSnapshots("engines/saw", storage)).toHaveLength(1);
+    expect(loadSnapshots("engines/other", storage)).toEqual([]);
+  });
+});

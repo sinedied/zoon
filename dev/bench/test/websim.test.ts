@@ -1,0 +1,92 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { loadEngine } from "../../cli/src/engine/engine-dir.ts";
+import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
+import { paths } from "../../cli/src/engine/util.ts";
+import { buildWasm } from "../../cli/src/engine/wasm.ts";
+import { BLOCK_FRAMES, instantiate, readCString, renderBlock } from "../src/audio/websim.ts";
+import { TRACK } from "../src/model/params.ts";
+
+const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
+const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-"));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+const PRESET = [200, 120, 8, 90, 200, 50, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0];
+/** At 120 BPM a step is 5512.5 frames; events land on the first block boundary at or after their frame. */
+const STEP = 5512.5;
+const at = (step: number) => Math.ceil(Math.round(step * STEP) / BLOCK_FRAMES);
+const SCENARIO = `tempo 120
+steps 8
+tail 0.5
+track chord
+preset ${PRESET.join(" ")}
+note 0 C4 4 100
+note 2 G4 4 90
+param p1 30 3
+param release 120 5
+`;
+type Ev = [block: number, f: (ws: ReturnType<typeof instantiate>) => void];
+const EVENTS: Ev[] = [
+  [at(0), (ws) => ws.ws_note(60, 100)],
+  [at(2), (ws) => ws.ws_note(67, 90)],
+  [at(3), (ws) => ws.ws_param(0, 30)],
+  [at(4), (ws) => ws.ws_note(60, 0)],
+  [at(5), (ws) => ws.ws_param(5, 120)],
+  [at(6), (ws) => ws.ws_note(67, 0)],
+];
+
+/** The interleaved 32-bit samples of a WAV opzsim wrote. */
+function wavData(path: string): Int32Array {
+  const b = readFileSync(path);
+  let o = 12;
+  while (o < b.length - 8) {
+    const id = b.toString("ascii", o, o + 4);
+    const size = b.readUInt32LE(o + 4);
+    if (id === "data") return new Int32Array(b.buffer.slice(b.byteOffset + o + 8, b.byteOffset + o + 8 + size));
+    o += 8 + size + (size & 1);
+  }
+  throw new Error(`${path}: no data chunk`);
+}
+
+describe.skipIf(!hasWasm)("the WebAssembly build", () => {
+  it("plays the same bits as opzsim", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    const scn = join(work, "bits.scn");
+    writeFileSync(scn, SCENARIO);
+    const sim = runScenario(e, buildEngineForSim(e), scn, { out: join(work, "bits.wav") });
+    expect(sim.exit, sim.log).toBe(0);
+    const want = wavData(sim.wav);
+
+    const wasm = buildWasm(e, join(work, "engine.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.chord, params: PRESET });
+    const blocks = Math.floor(want.length / (2 * BLOCK_FRAMES));
+    const got = new Int32Array(blocks * 2 * BLOCK_FRAMES);
+    for (let b = 0; b < blocks; b++) {
+      for (const [block, f] of EVENTS) if (block === b) f(ws);
+      got.set(renderBlock(ws), b * 2 * BLOCK_FRAMES);
+    }
+    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+    let first = -1;
+    for (let i = 0; i < got.length && first < 0; i++) if (got[i] !== want[i]) first = i;
+    expect(first, `first difference at value ${first}`).toBe(-1);
+    expect(Math.max(...got.subarray(0, 44100).map(Math.abs))).toBeGreaterThan(0x01000000);
+  }, 120_000);
+
+  it("reads its tweaks live", () => {
+    const e = loadEngine(join(paths().templates, "fx"));
+    const wasm = buildWasm(e, join(work, "fx.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.fx1, params: PRESET, tweaks: [] });
+    expect(ws.ws_is_fx()).toBe(1);
+    expect(ws.ws_tweak_count()).toBe(0);
+    ws.ws_tweak(3, 42);
+    expect(ws.ws_tweak_get(3)).toBe(42);
+    ws.ws_track_param(TRACK.fx2, 11, 77);
+    renderBlock(ws);
+    expect(ws.ws_param_word(TRACK.fx2, 11)).toBeGreaterThan(0);
+  }, 120_000);
+});

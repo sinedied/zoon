@@ -1,0 +1,38 @@
+/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks. */
+
+import type { EngineManifest } from "@op-zoo/opz";
+import { API, type BuildResult, type EngineInfo, EVENTS } from "../model/engines.ts";
+import type { TweakValues } from "../model/tweaks.ts";
+
+async function json<T>(res: Response): Promise<T> {
+  const body = (await res.json()) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `${res.status} ${res.statusText}`);
+  return body;
+}
+
+const q = (engine: string) => `?engine=${encodeURIComponent(engine)}`;
+
+export const server = {
+  engines: async (): Promise<EngineInfo[]> => json(await fetch(API.engines)),
+  build: async (engine: string): Promise<BuildResult> => json(await fetch(API.build + q(engine), { method: "POST" })),
+  async wasm(engine: string, version: number): Promise<ArrayBuffer> {
+    const res = await fetch(`${API.wasm}${q(engine)}&v=${version}`);
+    if (!res.ok) throw new Error(`the module is not available (${res.status})`);
+    return res.arrayBuffer();
+  },
+  bake: async (engine: string, tweaks: TweakValues): Promise<{ ok: boolean; manifest: EngineManifest }> =>
+    json(
+      await fetch(API.bake + q(engine), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tweaks }),
+      }),
+    ),
+};
+
+/** Dev-server pushes: rebuilt modules and changed engine lists. */
+export function onServerEvents(handlers: { build(r: BuildResult): void; engines(list: EngineInfo[]): void }): void {
+  if (!import.meta.hot) return;
+  import.meta.hot.on(EVENTS.build, (r: BuildResult) => handlers.build(r));
+  import.meta.hot.on(EVENTS.engines, (list: EngineInfo[]) => handlers.engines(list));
+}
