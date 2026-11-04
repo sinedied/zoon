@@ -52,3 +52,4 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 
 | Slot | Class | Engine | Plug id | Kind | Status |
 |---|---|---|---|---|---|
+| 26 | 10 KB | `supersaw` | 62900 | synth | scaffolded |

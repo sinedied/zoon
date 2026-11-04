@@ -1,0 +1,33 @@
+# supersaw: every parameter byte at 0, then every one at 255 (legato, LFO full, slow attack, long release), on the
+# lowest and highest notes at full velocity: no crash, no runaway level.
+tempo 120
+steps 16
+tail 6
+track lead
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+note 0 C-1 3 127
+note 2 G9 2 127
+note 4 A4 2 127
+param p1 255 8
+param p2 255 8
+param attack 255 8
+param decay 255 8
+param sustain 255 8
+param release 255 8
+param fx1 255 8
+param fx2 255 8
+param filter 255 8
+param resonance 255 8
+param pan 255 8
+param level 255 8
+param portamento 255 8
+param lfo_depth 255 8
+param lfo_speed 255 8
+param lfo_target 255 8
+param lfo_shape 255 8
+param note_style 255 8
+note 8 C-1 3 127
+note 10 G9 4 127
+param release 0 14
+expect sound 0 1
+expect peak_below -6
