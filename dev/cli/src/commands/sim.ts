@@ -4,7 +4,7 @@ import { loadEngine, rel } from "../engine/engine-dir.ts";
 import { buildEngineForSim, describeRun, runScenario } from "../engine/sim.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz sim <engine-dir> [scenario.scn] [-o out.wav] [-v] [--json]
+const usage = `usage: opz sim <engine-dir> [scenario.scn] [-o out.wav] [--chain] [-v] [--json]
 
 Build the engine for the host and render its scenarios (all of tests/*.scn, or one) in opzsim, the model of the
 OP-Z engine host (dev/sim/README.md), with the ABI checks on: state size, adding into out, per-voice globals,
@@ -12,6 +12,8 @@ writing all of an effect's out, master in place, voice level, voices freed, plus
 WAVs go to <engine-dir>/build/sim/renders/<scenario>.wav.
 
   -o, --out FILE   write the WAV there (one scenario only)
+  --chain          add the OS's chain after the engine (track filter, mixer, FX1 delay, FX2 reverb, master), as
+                   a scenario's \`chain on\`; WAVs go to <scenario>.chain.wav. Goldens stay engine-only
   -v, --verbose    print opzsim's log: events, callbacks, levels, voices
   --json           print the reports as JSON
 
@@ -24,7 +26,12 @@ export default {
     guard(usage, () => {
       const { values, positionals } = parse(
         args,
-        { out: { type: "string", short: "o" }, verbose: { type: "boolean", short: "v" }, json: { type: "boolean" } },
+        {
+          out: { type: "string", short: "o" },
+          chain: { type: "boolean" },
+          verbose: { type: "boolean", short: "v" },
+          json: { type: "boolean" },
+        },
         2,
       );
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
@@ -38,7 +45,9 @@ export default {
       if (!scenarios.length) throw new UsageError(`${rel(e.dir)} has no tests/*.scn`);
       if (values.out && scenarios.length > 1) throw new UsageError("-o needs a single scenario");
       const dylib = buildEngineForSim(e);
-      const runs = scenarios.map((s) => runScenario(e, dylib, s, { out: values.out, verbose: values.verbose }));
+      const runs = scenarios.map((s) =>
+        runScenario(e, dylib, s, { out: values.out, chain: values.chain, verbose: values.verbose }),
+      );
       if (values.json) {
         console.log(
           JSON.stringify(

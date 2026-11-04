@@ -18,7 +18,8 @@ in [engines/](../../engines/README.md).
 
 ```bash
 npm run opz -- new mysynth --kind synth   # engines/mysynth/ from templates/synth, slot and test plug id recorded
-npm run opz -- sim engines/mysynth        # host simulator: scenarios, ABI checks, WAVs in build/sim/renders/
+npm run opz -- sim engines/mysynth        # host simulator: scenarios, ABI and contract checks, WAVs in build/sim/renders/
+npm run opz -- sim engines/mysynth --chain  # the same through the OS's filter, mixer, FX and master
 npm run opz -- golden engines/mysynth     # accept the renders as golden hashes
 npm run opz -- check engines/mysynth      # manifest, scenarios, goldens, device build (the CI command)
 npm run opz -- build engines/mysynth      # build/mysynth.engine for the OP-Z, slot usage

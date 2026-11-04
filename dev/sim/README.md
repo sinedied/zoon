@@ -21,7 +21,7 @@ make -C dev/sim wasm ENGINE_DIR=... OUT=FILE.wasm   # host + engine as WebAssemb
 
 An engine is built for the host freestanding, with `-nostdlib`: a libc call fails the link here as it would on the
 device. The dev CLI runs these targets for you; `opz sim` writes `build/sim/NAME.dylib` and the renders into the
-engine's own `build/` folder.
+engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<scenario>.chain.wav`).
 
 `make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, a small API for an in-browser
 preview (`ws_setup`, `ws_note`, `ws_param`, `ws_block`). The chain is reached through `host.h`: `host_chain(on)`,

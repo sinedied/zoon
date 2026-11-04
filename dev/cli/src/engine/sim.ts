@@ -71,6 +71,8 @@ export interface SimOptions {
   out?: string;
   verbose?: boolean;
   werror?: boolean;
+  /** The OS's chain after the engine (opzsim --chain); renders go to <scenario>.chain.wav. */
+  chain?: boolean;
   timeoutMs?: number;
 }
 
@@ -80,11 +82,13 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   const name = basename(scenario, ".scn");
   const dir = join(e.build, "sim");
   mkdirSync(join(dir, "renders"), { recursive: true });
-  const wav = opts.out ?? join(dir, "renders", `${name}.wav`);
-  const json = join(dir, `${name}.json`);
+  const suffix = opts.chain ? ".chain" : "";
+  const wav = opts.out ?? join(dir, "renders", `${name}${suffix}.wav`);
+  const json = join(dir, `${name}${suffix}.json`);
   const args = ["-e", dylib, "-o", wav, "-j", json, "--track", defaultTrack(e)];
   if (Number.isInteger(e.manifest.plug?.trackmask)) args.push("--trackmask", String(e.manifest.plug.trackmask));
   if (Number.isInteger(e.manifest.plug?.flags)) args.push("--flags", String(e.manifest.plug.flags));
+  if (opts.chain) args.push("--chain");
   if (opts.werror !== false) args.push("--werror");
   if (opts.verbose) args.push("-v");
   args.push(scenario);

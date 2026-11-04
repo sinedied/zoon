@@ -33,7 +33,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    paragraph = catalog description).
 4. **Iterate in the simulator:** `npm run opz -- sim engines/<name>` (renders in `engines/<name>/build/sim/renders/`,
    ABI and contract checks fail the run), fix, repeat. To hear it as the OP-Z plays it (track filter, sends, FX1
-   delay, FX2 reverb, master), add a scenario with `chain on`. When the sound is intended:
+   delay, FX2 reverb, master), add `--chain` (renders `<scenario>.chain.wav`) or a scenario with `chain on`. When the
+   sound is intended:
    `npm run opz -- golden engines/<name>`.
 5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
