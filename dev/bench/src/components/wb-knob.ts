@@ -83,11 +83,11 @@ export class WbKnob extends LitElement {
       .value {
         font-family: var(--font-data);
         font-size: 0.75rem;
+        line-height: 1.25;
         color: var(--ink);
-        white-space: nowrap;
-        max-width: 64px;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        text-align: center;
+        max-width: 72px;
+        overflow-wrap: anywhere;
       }
       .label {
         text-align: center;

@@ -79,12 +79,91 @@ export function defaultTrack(kind: EngineKind): number {
   return kind === "drum" ? 0 : kind === "fx" ? 8 : 5;
 }
 
-/**
- * LFO target and shape names, one per equal zone of the byte. Provisional: op-zoo's host model doesn't run the LFO
- * yet and the zone order is not documented in dev/docs; update these with the firmware-backed tables.
+/*
+ * The LFO's bytes as OS 1.2.45 reads them (dev/docs/host.md § LFO). TE's "no LFO": depth 128, speed 100, target 255,
+ * shape 0 (the workbench's defaults).
  */
-export const LFO_TARGETS = ["p1", "p2", "filter", "resonance", "attack", "pan", "level", "pitch"] as const;
-export const LFO_SHAPES = ["sine", "triangle", "saw up", "saw down", "square", "random"] as const;
+
+/** Byte 15, eight zones of 32: P1, P2, filter, resonance, attack, pitch (vibrato), pan, level. */
+export const LFO_TARGETS = ["p1", "p2", "filter", "resonance", "attack", "pitch", "pan", "level"] as const;
+
+export function lfoTarget(byte: number): (typeof LFO_TARGETS)[number] {
+  return LFO_TARGETS[clampByte(byte) >> 5]!;
+}
+
+export type LfoMode = "free" | "note" | "one-shot";
+
+export interface LfoShape {
+  name: string;
+  /** free-running, restarted at every note, or a one-shot from every note */
+  mode: LfoMode;
+  from: number;
+  to: number;
+}
+
+/** Byte 16: free-running shapes 0–127, the same restarted at every note 128–233, a one-shot ramp down 234–255. */
+export const LFO_SHAPES: readonly LfoShape[] = [
+  { name: "sine", mode: "free", from: 0, to: 21 },
+  { name: "triangle", mode: "free", from: 22, to: 42 },
+  { name: "square", mode: "free", from: 43, to: 63 },
+  { name: "ramp up", mode: "free", from: 64, to: 85 },
+  { name: "random", mode: "free", from: 86, to: 106 },
+  { name: "tilt", mode: "free", from: 107, to: 127 },
+  { name: "sine", mode: "note", from: 128, to: 148 },
+  { name: "triangle", mode: "note", from: 149, to: 170 },
+  { name: "square", mode: "note", from: 171, to: 191 },
+  { name: "ramp up", mode: "note", from: 192, to: 212 },
+  { name: "random", mode: "note", from: 213, to: 233 },
+  { name: "ramp down", mode: "one-shot", from: 234, to: 255 },
+];
+
+export function lfoShape(byte: number): LfoShape {
+  const b = clampByte(byte);
+  return LFO_SHAPES.find((s) => b >= s.from && b <= s.to)!;
+}
+
+export function formatLfoShape(byte: number): string {
+  const s = lfoShape(byte);
+  return s.mode === "free" ? s.name : s.mode === "note" ? `${s.name} · note` : "one-shot";
+}
+
+/**
+ * Byte 13, bipolar: bytes 124–130 are off; above, `pos = 2·max(w − 0x41800000, 0)` (0.977 at 255); below,
+ * `neg = 0x7C000000 − 2·min(w, 0x3E000000)` (0.969 at 0). The signed amount, −1..1.
+ */
+export function lfoDepth(byte: number): number {
+  const w = paramWord(byte);
+  if (w > 0x41800000) return (2 * (w - 0x41800000)) / 2 ** 31;
+  if (w < 0x3e000000) return -(0x7c000000 - 2 * w) / 2 ** 31;
+  return 0;
+}
+
+export function formatLfoDepth(byte: number): string {
+  const d = lfoDepth(byte);
+  if (!d) return "off";
+  const v = Math.round(d * 100);
+  return `${d > 0 ? "+" : "−"}${Math.abs(v)}%`;
+}
+
+const SYNC = ["1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars"];
+
+/**
+ * Byte 14: 0–127 synced to the tempo, one cycle per 1/64 note … 2 bars in steps of 16 bytes; 128–255 free,
+ * `2x⁴ + 100000` per block with x = byte − 128 (62 s per cycle at 128, 5.4 Hz at 192, about 85 Hz at 255).
+ */
+export function lfoSpeedHz(byte: number): number | null {
+  const b = clampByte(byte);
+  if (b < 128) return null;
+  const x = b - 128;
+  return ((2 * x ** 4 + 100000) / 2 ** 32) * (44100 / 64);
+}
+
+export function formatLfoSpeed(byte: number): string {
+  const b = clampByte(byte);
+  const hz = lfoSpeedHz(b);
+  if (hz === null) return SYNC[b >> 4]!;
+  return hz < 1 ? `${(1 / hz).toFixed(hz < 0.1 ? 0 : 1)} s` : `${hz.toFixed(hz < 10 ? 1 : 0)} Hz`;
+}
 
 /** Which of `count` equal zones of 0–255 a byte falls in. */
 export function zone(byte: number, count: number): number {
@@ -152,10 +231,10 @@ export function paramView(index: number, opts: { fx?: boolean; p1Bipolar?: boole
     opts.fx
       ? { label: "dry level", bipolar: false, format: pct }
       : { label: "portamento", bipolar: false, format: (b) => (clampByte(b) === 0 ? "off" : String(clampByte(b))) },
-    { label: "lfo depth", bipolar: true, format: (b) => (clampByte(b) === 128 ? "off" : signed(b)) },
-    { label: "lfo speed", bipolar: false, format: (b) => String(clampByte(b)) },
-    { label: "lfo target", bipolar: false, format: (b) => LFO_TARGETS[zone(b, LFO_TARGETS.length)]! },
-    { label: "lfo shape", bipolar: false, format: (b) => LFO_SHAPES[zone(b, LFO_SHAPES.length)]! },
+    { label: "lfo depth", bipolar: true, format: formatLfoDepth },
+    { label: "lfo speed", bipolar: false, format: formatLfoSpeed },
+    { label: "lfo target", bipolar: false, format: lfoTarget },
+    { label: "lfo shape", bipolar: false, format: formatLfoShape },
     { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
   ];
   const v = views[index];

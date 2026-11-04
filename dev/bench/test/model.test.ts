@@ -6,16 +6,19 @@ import {
   ccToByte,
   defaultBytes,
   formatFilter,
+  formatLfoShape,
+  formatLfoSpeed,
   formatPan,
-  LFO_TARGETS,
+  lfoDepth,
+  lfoShape,
+  lfoSpeedHz,
+  lfoTarget,
   noteStyle,
   P,
   paramView,
   paramWord,
   TRACK,
   tracksFor,
-  zone,
-  zoneByte,
 } from "../src/model/params.ts";
 
 describe("parameters", () => {
@@ -29,7 +32,8 @@ describe("parameters", () => {
   it("reads note style, LFO depth, filter and pan in the OP-Z's terms", () => {
     expect([0, 85, 86, 170, 171, 255].map(noteStyle)).toEqual(["poly", "poly", "mono", "mono", "legato", "legato"]);
     const depth = paramView(P.lfoDepth);
-    expect([depth.format(128), depth.format(0), depth.format(255)]).toEqual(["off", "-128", "+127"]);
+    expect([123, 124, 128, 130, 131].map((b) => lfoDepth(b) === 0)).toEqual([false, true, true, true, false]);
+    expect([depth.format(128), depth.format(0), depth.format(255)]).toEqual(["off", "−97%", "+98%"]);
     expect([formatFilter(128), formatFilter(0), formatFilter(255)]).toEqual(["open", "lp 100%", "hp 100%"]);
     expect([formatPan(128), formatPan(100), formatPan(200)]).toEqual(["centre", "L 28", "R 72"]);
     expect(paramView(P.pan, { fx: true }).label).toBe("dry/wet");
@@ -38,17 +42,50 @@ describe("parameters", () => {
     expect(() => paramView(18)).toThrow(RangeError);
   });
 
-  it("splits the LFO target and shape bytes into equal zones", () => {
-    const n = LFO_TARGETS.length;
-    expect(zone(0, n)).toBe(0);
-    expect(zone(255, n)).toBe(n - 1);
-    for (let i = 0; i < n; i++) expect(zone(zoneByte(i, n), n)).toBe(i);
+  it("reads the LFO's target, shape and speed bytes as the OS does", () => {
+    expect([0, 31, 32, 64, 96, 128, 160, 192, 224, 255].map(lfoTarget)).toEqual([
+      "p1",
+      "p1",
+      "p2",
+      "filter",
+      "resonance",
+      "attack",
+      "pitch",
+      "pan",
+      "level",
+      "level",
+    ]);
+    expect([0, 21, 22, 43, 64, 86, 107, 127].map(formatLfoShape)).toEqual([
+      "sine",
+      "sine",
+      "triangle",
+      "square",
+      "ramp up",
+      "random",
+      "tilt",
+      "tilt",
+    ]);
+    expect([128, 149, 171, 192, 213, 233, 234, 255].map(formatLfoShape)).toEqual([
+      "sine · note",
+      "triangle · note",
+      "square · note",
+      "ramp up · note",
+      "random · note",
+      "random · note",
+      "one-shot",
+      "one-shot",
+    ]);
+    for (let b = 0; b < 256; b++) expect(lfoShape(b)).toBeDefined();
+    expect([0, 16, 112, 127].map(formatLfoSpeed)).toEqual(["1/64", "1/32", "2 bars", "2 bars"]);
+    expect(Math.round(1 / lfoSpeedHz(128)!)).toBe(62);
+    expect(lfoSpeedHz(192)!).toBeCloseTo(5.4, 1);
+    expect(formatLfoSpeed(255)).toBe("83 Hz");
   });
 
-  it("starts tracks with the LFO off", () => {
+  it("starts tracks with TE's no-LFO bytes", () => {
     const b = defaultBytes();
     expect(b).toHaveLength(18);
-    expect(b[P.lfoDepth]).toBe(128);
+    expect([b[P.lfoDepth], b[P.lfoSpeed], b[P.lfoTarget], b[P.lfoShape]]).toEqual([128, 100, 255, 0]);
     expect(b[P.sustain]).toBe(255);
     expect(b[P.filter]).toBe(128);
   });

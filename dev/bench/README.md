@@ -29,16 +29,18 @@ error is shown and the last good build keeps playing.
 - **The OP-Z:** the four dials (green P1, blue P2, yellow filter, red resonance: drag, wheel, arrow keys, double click to
   reset) with their readouts, the track keys with the host's voice counts, octave keys, and the 24 keys from F to E.
   The small grey dial is the monitor volume (after the engine; the meters read before it).
-- **Rows:** envelope (attack, decay, sustain, release), LFO (depth, 128 = off; speed; target; shape), send/mix (FX1,
-  FX2, pan, level), and play (portamento, note style, velocity, pitch bend).
+- **Rows:** envelope (attack, decay, sustain, release), LFO (depth, off at 124–130; speed, synced below 128 and free
+  above; the eight targets; the shapes, free-running, restarted at each note or one-shot), send/mix (FX1, FX2, pan,
+  level), and play (portamento, note style, velocity, pitch bend).
 - **Send effects:** the FX1 (delay) and FX2 (reverb) tracks' bytes (P1, P2, filter, resonance, dry/wet, dry level =
   byte 12, level), sent to the host model's tracks 8 and 9.
 - **Output:** oscilloscope, spectrum, peak and RMS meters (dBFS, exact Q31), every voice's envelope over 4 s.
 - **Presets** (18 bytes, `presets.json` format: load, copy, paste), **build and checks** (compiler output, the ABI
   checks' errors and warnings, a crash in the browser), **MIDI**.
 
-LFO target and shape names are provisional (equal zones of the byte) until op-zoo's docs pin the firmware's tables:
-[src/model/params.ts](src/model/params.ts).
+The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
+speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
+100, target 255, shape 0).
 
 ## Playing
 

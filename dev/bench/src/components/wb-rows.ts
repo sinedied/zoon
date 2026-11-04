@@ -3,13 +3,13 @@ import { base } from "../../../../app/src/styles/shared.ts";
 import {
   LFO_SHAPES,
   LFO_TARGETS,
+  type LfoMode,
+  lfoShape,
   NOTE_STYLE_BYTES,
   type NoteStyle,
   noteStyle,
   P,
   paramView,
-  zone,
-  zoneByte,
 } from "../model/params.ts";
 import "./wb-knob.ts";
 
@@ -19,7 +19,7 @@ const ROWS: Array<{ title: string; note: string; params: number[] }> = [
     note: "the host's ADSR, stepped by the engine",
     params: [P.attack, P.decay, P.sustain, P.release],
   },
-  { title: "lfo", note: "depth 128 = off", params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape] },
+  { title: "lfo", note: "depth 124–130 = off", params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape] },
   { title: "send / mix", note: "fx 1 delay, fx 2 reverb", params: [P.fx1, P.fx2, P.pan, P.level] },
 ];
 
@@ -147,16 +147,25 @@ export class WbRows extends LitElement {
     ></wb-knob>`;
   }
 
-  #choices(index: number, names: readonly string[]) {
-    const current = zone(this.bytes[index] ?? 0, names.length);
-    return html`<div class="chips" role="group" aria-label=${paramView(index).label}>
-      ${names.map(
-        (n, i) =>
-          html`<button aria-pressed=${i === current ? "true" : "false"} @click=${() => this.#param(index, zoneByte(i, names.length))}>
-            ${n}
-          </button>`,
-      )}
-    </div>`;
+  #chip(label: string, pressed: boolean, index: number, byte: number) {
+    return html`<button aria-pressed=${pressed ? "true" : "false"} @click=${() => this.#param(index, byte)}>
+      ${label}
+    </button>`;
+  }
+
+  /** The eight targets (32 bytes each), then the shapes: free-running, restarted at every note, one-shot. */
+  #lfoChoices() {
+    const target = this.bytes[P.lfoTarget] ?? 0;
+    const shape = lfoShape(this.bytes[P.lfoShape] ?? 0);
+    const row = (mode: LfoMode, label: string) =>
+      html`<div class="chips" role="group" aria-label=${`lfo shape, ${label}`}>
+        <span class="label">${label}</span>
+        ${LFO_SHAPES.filter((s) => s.mode === mode).map((s) => this.#chip(s.name, s === shape, P.lfoShape, s.from))}
+      </div>`;
+    return html`<div class="chips" role="group" aria-label="lfo target">
+        ${LFO_TARGETS.map((t, i) => this.#chip(t, target >> 5 === i, P.lfoTarget, i * 32 + 16))}
+      </div>
+      ${row("free", "free")} ${row("note", "at each note")} ${row("one-shot", "one-shot")}`;
   }
 
   render() {
@@ -166,11 +175,7 @@ export class WbRows extends LitElement {
         (row) => html`<section aria-label=${row.title}>
           <header><h2>${row.title}</h2><span class="label">${row.note}</span></header>
           <div class="knobs">${row.params.map((i) => this.#knob(i))}</div>
-          ${
-            row.title === "lfo"
-              ? html`${this.#choices(P.lfoTarget, LFO_TARGETS)} ${this.#choices(P.lfoShape, LFO_SHAPES)}`
-              : ""
-          }
+          ${row.title === "lfo" ? this.#lfoChoices() : ""}
         </section>`,
       )}
       <section aria-label="play">
