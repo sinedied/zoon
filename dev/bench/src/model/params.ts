@@ -149,12 +149,13 @@ const SYNC = ["1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars"];
 
 /**
  * Byte 14: 0–127 synced to the tempo, one cycle per 1/64 note … 2 bars in steps of 16 bytes; 128–255 free,
- * `2x⁴ + 100000` per block with x = byte − 128 (62 s per cycle at 128, 5.4 Hz at 192, about 85 Hz at 255).
+ * `2x⁴ + 100000` per block with x = (word − 0x3FFFFFFF) >> 23: byte − 128, except 128 at byte 255 (62 s per cycle at
+ * 128, 5.4 Hz at 192, 80.9 Hz at 254, 86.1 Hz at 255).
  */
 export function lfoSpeedHz(byte: number): number | null {
   const b = clampByte(byte);
   if (b < 128) return null;
-  const x = b - 128;
+  const x = (paramWord(b) - 0x3fffffff) >>> 23;
   return ((2 * x ** 4 + 100000) / 2 ** 32) * (44100 / 64);
 }
 

@@ -79,7 +79,9 @@ describe("parameters", () => {
     expect([0, 16, 112, 127].map(formatLfoSpeed)).toEqual(["1/64", "1/32", "2 bars", "2 bars"]);
     expect(Math.round(1 / lfoSpeedHz(128)!)).toBe(62);
     expect(lfoSpeedHz(192)!).toBeCloseTo(5.4, 1);
-    expect(formatLfoSpeed(255)).toBe("83 Hz");
+    expect(lfoSpeedHz(254)!).toBeCloseTo(80.9, 1);
+    expect(lfoSpeedHz(255)!).toBeCloseTo(86.1, 1);
+    expect(formatLfoSpeed(255)).toBe("86 Hz");
   });
 
   it("starts tracks with TE's no-LFO bytes", () => {
