@@ -4,6 +4,8 @@ What op-zoo developers (humans and agents) must know about the teenage engineeri
 app, engines and, later, the curated custom firmware (CFW). Everything describes **firmware 1.2.45**, the only
 version researched. Distilled from the evidence-labelled research of
 [op-free](https://github.com/mutlisensor/op-free) (MIT); follow its paths (e.g. `research/samples.md`) for deep dives.
+[host.md](host.md) is op-zoo's own reading of the OS's audio chain and of TE's engines, and corrects op-free where they
+disagree (pan and level are the engine's).
 
 ## Index
 
@@ -13,6 +15,7 @@ version researched. Distilled from the evidence-labelled research of
 | [protocol.md](protocol.md) | send a byte over MIDI: SysEx framing, the file service (read, write, sync jobs, `patch.json`), StateSync |
 | [content.md](content.md) | read or write device data: plugs, slots, presets, samples, the content-mode disk, the project file format |
 | [engines.md](engines.md) | write or install an engine: ABI, memory slots, loader, CPU budget, toolchain, build pipeline |
+| [host.md](host.md) | write an engine's DSP or model the OP-Z: what the OS does with the 18 parameters (envelope, LFO, filter, mixer, FX, master) and the engine contract |
 | [firmware.md](firmware.md) | open a `.zfw`, the update-mode console or a CFW idea; how to dump **your own** firmware (`opz firmware`) |
 | [open-questions.md](open-questions.md) | build a feature that depends on an unknown; the hardware checklist for op-zoo's experimental features |
 

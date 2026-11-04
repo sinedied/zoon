@@ -59,9 +59,12 @@ a frequency at note-on. On drum tracks `pitch` is a fixed unity rate (1024, move
 the note number gives the drum's pitch: the 24 keys send MIDI 53–76, each octave press adds ±24.
 
 **Parameters.** `params` holds 18 Q31 words, each anywhere in 0…0x7FFFFFFF (`opz_param_from_byte(b)` for a knob byte;
-smoothing, the LFO and step locks give any value, and a word can jump the whole range in one block). Engines own **P1
-and P2**; the OS runs filter/resonance (its track filter, unless plug flag `0x04`), the envelope stages, LFO, sends,
-pan and level. Read `params` during the call only. In an effect's `onNoteOn` it can be NULL.
+smoothing, the LFO and step locks give any value, and a word can jump the whole range in one block). The engine reads
+**P1 and P2 every block** in `render`, hands **attack–release** to the host envelope every block and applies **level
+and pan** with velocity itself (`opz_voice_gains`); the OS runs filter/resonance (its track filter, unless plug flag
+`0x04`), the envelope stages, LFO, portamento, note styles and sends, and never applies pan or level
+([dev/docs/host.md](../docs/host.md#the-engine-contract) has the whole chain and the contract). Read `params` during
+the call only. In an effect's `onNoteOn` it can be NULL.
 
 | i | | i | | i | |
 |---|---|---|---|---|---|
@@ -73,15 +76,18 @@ pan and level. Read `params` during the call only. In an effect's `onNoteOn` it 
 | 5 | release | 11 | level | 17 | note style (0–85 poly, 86–170 mono, 171–255 legato) |
 
 **Envelope.** The host owns an envelope record per voice and moves its stages; the engine calls
-`cb->updateParametersADSR(env, params[2..5])` once per block and steps the level every sample (`opz_env_tick`). The
-host frees the voice when the stage reaches 0: an engine that ignores the envelope holds its voices forever. A note on
-a busy voice first fades it (stage 5) and starts when it is idle. Drum engines use the drum envelope instead
+`cb->updateParametersADSR(env, params[2..5])` once per block (the only place a note-off reaches the envelope) and steps
+the level every sample (`opz_env_tick`). The host frees the voice when the stage reaches 0: an engine that ignores the
+envelope holds its voices forever. A note on a busy voice first fades it (stage 5, ~7 ms) and starts when it is
+idle. Drum engines use the drum envelope instead
 (`updateParametersAHD` with positions along the hit, `opz_ahd_layout`, `opz_ahd_tick`); note-offs don't touch it.
 
 **Effects.** `in` is what the tracks send (read-only); `out` is separate and every value must be written. The OS runs
-the FX track's filter after the engine and applies no pan or level to the return, so effects apply `params[11]` ×
-`gain` themselves; `params[10]` is the dry/wet balance by TE's convention (wet = min(2p, 1), dry = min(2(1 − p), 1)).
-`init` runs with interrupts masked: never clear a big buffer there. `mem` (the `memRequest` buffer, capped by the pool:
+the FX track's filter and a DC blocker after the engine and adds the return to the mix at unity, so by TE's convention
+an effect outputs **only the wet signal**, applies `params[11]` × `gain` itself and uses `params[10]` as the
+left/right balance of the return (left = min(2(1 − p), 1), right = min(2p, 1)); the dry signal is the OS's, set by
+the FX track's byte 12 (dry level: 255 keeps it, 0 crossfades it into the effect). `init` runs with interrupts
+masked: never clear a big buffer there. `mem` (the `memRequest` buffer, capped by the pool:
 FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs. `track` tells where it runs (8 FX1, 9
 FX2, 10 tape, 11 master).
 
@@ -132,8 +138,8 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 `validateManifest` and `validatePresets` in `validate.ts`). Plug ids: test 62900–62999 (`opz new` picks one), released
 62000–62899 (`opz catalog` requires one). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
-`0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar, `0x20` an effect ducks the dry
-by send²; never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
+`0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar (an LED cue only), `0x20` an
+FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
 `index` 0–13 (index 0 is what a track gets when it switches to the plug), an 11-character `name`, `default_octave`
 −4…4 and the 18 parameter bytes in `params` order.
 

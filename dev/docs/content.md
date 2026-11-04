@@ -48,14 +48,16 @@ compares it signed); engine `version` and `memoryslot` one byte each [code].
 
 ## Flags (one byte) [code, Q-08]
 
-| Bit | Meaning |
-|---|---|
-| `0x01` | insert-type FX: an **old project upgraded** to 73.x gets FX dry level 0 (else 255). TE: dist, crush, tapetwo |
-| `0x02` | **user sample plug**: content mode's cleanup candidate. **Never set** |
-| `0x04` | engine filters itself: the OS track filter is skipped, params 8/9 are the engine's (TE `analoga`) |
-| `0x08` / `0x10` | P1 / P2 bipolar (centre-detent LED cue) |
-| `0x20` | FX: sending tracks' dry ducked by send² instead of send (TE `delay`) |
-| `0x40`, `0x80` | unused |
+The OS reads the byte in six places (`getPlugFlags` `0x800fc198`) [code]:
+
+| Bit | Read at | Meaning |
+|---|---|---|
+| `0x01` | project load (`0x80112340`), FX1/FX2 plugs | insert-type FX: an **old project upgraded** to 73.x gets FX dry level 0 (else 255). TE: dist, crush, tapetwo |
+| `0x02` | adding a user plug, content-mode cleanup | **user sample plug**: content mode's cleanup candidate. **Never set** |
+| `0x04` | note-on (`0x8012d42e`) | the engine filters itself: the OS track filter is skipped, params 8/9 are the engine's (TE `analoga`, which filters on `rFilterCoeffs`; also the sample plugs 144 UserSampler and 145 GrantFX, whose engine does not filter: dead filter page, Q-Z5) |
+| `0x08` / `0x10` | the knob UI (`0x8011f056`) | P1 / P2 bipolar: a centre-detent LED cue only; the engine still splits the knob itself (TE `ep`, `analoga` on P2) |
+| `0x20` | the mixer (`0x801186be`), **FX1/FX2 plugs only** | the sending tracks' FX send is squared (s²) for this effect, as TE hard-codes for `delay` (plug 34, flags 0). On an instrument (TE `organ` has it) it does nothing |
+| `0x40`, `0x80` | — | unused |
 
 No flag changes voicing: voices are fixed per track; note style (param 17) picks poly/mono/legato.
 
@@ -88,7 +90,9 @@ per plug (4 × 14). Re-importing a plug **merges** (given slot/index replaced); 
 - **LFO depth is bipolar, 128 = off** (0 = full negative) [proven]. TE's "no LFO": depth 128, speed 100, target
   255, shape 0.
 - Note style (synths): 0–85 poly, 86–170 mono, 171–255 legato (no `onNoteOn` for glided notes).
-- On FX1/FX2, byte 12 is the effect's **dry level**: 255 send/return, 0 crossfade (insert-like).
+- On FX1/FX2, byte 12 is the effect's **dry level**: the dry signal of each sending track is scaled by
+  `1 − send·(1 − dry)`: 255 send/return, 0 crossfade (insert-like) ([host.md](host.md#the-instrument-track-after-the-engine)).
+  TE's `tapetwo` reads its byte 12 as the ducker depth.
 - Applying a preset keeps the track's pan (and on arp its LFO bytes); level is rescaled to the track.
 
 **Lifetime.** Imported presets live **in RAM only**: at boot the OS zeroes all plug records, reloads `plugs.json`
@@ -173,8 +177,8 @@ or length field** [code; proven on the user's ten files].
 | 21,388 | 1 + 3 | active mute group; 3 unknown (0) |
 
 - **Track record** (12 B): `+0` **active plug id (u32)** for this track in this pattern, `+4` step count 1–16,
-  `+5` FX/LFO timing (Q-40), `+6` step length, `+7` quantize, `+8` (0), `+9` note length (64), `+10` last note,
-  `+11` (0).
+  `+5` FX timing (sequencer key 2: note − 53 on the FX track) [inferred; 5 = 3/16 in every project seen, proven],
+  `+6` step length, `+7` quantize, `+8` (0), `+9` note length (64), `+10` last note, `+11` (0).
 - **Note** (8 B): `i32 duration` (6,200 per step; OS writes −256 too), note (`FF` = unused), velocity, `i8` micro
   (ticks × 8, −96…+88), age. **Step** (54 B): `u16` component mask (bits 0–13), 16 component values, 18 lock
   values, 18 lock enables (`FF` = on).

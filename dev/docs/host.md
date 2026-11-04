@@ -1,0 +1,304 @@
+# Host: how the OS turns the 18 bytes into sound
+
+What OS 1.2.45 does around an engine, from the moment a parameter byte changes to the sample that reaches the codec:
+parameter words, envelope, voices, pitch, LFO, the track filter, the mixer, the FX tracks and the master stage. It
+fixes the **engine contract** ([§ Contract](#the-engine-contract)): which parameters the engine must handle itself so
+every OP-Z page works. op-zoo's simulator models this chain ([dev/sim](../sim/README.md), `chain on`).
+
+Desk research, November 2026: the user's own `os.ldr` (SHA-256 `5be99760…bde07`) and TE's engines read with Ghidra 12
+(Blackfin+ extension) and `bfin-elf-objdump`; tables were regenerated from our formulas and compared word by word.
+Nothing here was measured on a device unless labelled [proven]; the hardware checks are in
+[open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity). Labels: [README](README.md#evidence-labels).
+Addresses are device addresses in 1.2.45; `Synth` is the synth object (`[0x11900000]`).
+
+## The chain in one block
+
+`FUN_801184c0`, called from the audio interrupt `0x8002325c` once per 64-frame block [code]:
+
+```text
+per track: smooth params 0-11 ─► LFO rewrites one word ─► voices: engine render ADDS into the track buffer
+                                                           (the engine applies velocity, envelope, PAN and LEVEL)
+instrument track (0-7) ─► track filter p8/p9 (unless flag 0x04; bass track: + make-up gain) ─► DC blocker
+   ─► × 8·group level × track gain ─┬─► FX1 in    × s1' (s1² for delay or flag 0x20)
+                                    ├─► FX2 in    × s2' · (1 − s1'(1 − dry1))
+                                    ├─► tape in   × 1 if the track is marked for tape
+                                    └─► drum bus (1-4) / synth bus (5-8) × (1 − s1'(1 − dry1))(1 − s2'(1 − dry2)) × mute
+buses ─► sum ─► soft clip 1.5x − 0.5x³ ─► main
+external input (track 13) ─► filter ─► DC ─► OS pan/level ─► main / FX1 / FX2 / tape
+tape   renderFX ─► filter ─► DC ─► main × (1 − tape s2), FX1 in × tape s1, FX2 in × tape s2
+FX1    renderFX ─► filter ─► DC ─► main (unity: the effect applies its own level and balance)
+FX2    renderFX ─► filter ─► DC ─► main
+master renderFX IN PLACE (out = NULL) ─► filter ─► DC ─► bounce tap ─► compressor ("punch")
+       ─► × (1 + 3v²) master level ─► drive (master P2) ─► (interrupt) × volume knob ─► codec
+```
+
+## Who handles each byte
+
+| # | Byte | The OS | The engine |
+|---|---|---|---|
+| 0, 1 | P1, P2 | smoothed, latched at notes, LFO targets 0–31 / 32–63 | **reads both in `render` every block** |
+| 2–5 | attack, decay, sustain, release | smoothed; attack is LFO target 128–159; the ADSR callback turns them into rates | **passes the raw words to `updateParametersADSR` every block**, steps and applies the level |
+| 6, 7 | FX1 / FX2 send | the mixer's sends and dry crossfade | never |
+| 8, 9 | filter, resonance | the track filter (unless plug flag `0x04`); LFO targets 64–95 / 96–127 | only with flag `0x04` (then it must filter itself) |
+| 10 | pan | **nothing on instrument and FX tracks**; LFO target 192–223 | **applies it** ([§ Pan and level](#pan-and-level-the-engines-job)) |
+| 11 | level | **nothing on instrument and FX tracks**; LFO target 224–255 | **applies it**, with velocity |
+| 12 | portamento (FX tracks: dry level) | pitch glide; on FX1/FX2 the dry level of the sending tracks | never |
+| 13–16 | LFO depth, speed, target, shape | the LFO | never |
+| 17 | note style | voice allocation (poly/mono/legato) | never (TE's drum sampler reads it as its play mode) |
+
+[code: every TE synth engine (13 of 14 call the ADSR callback; all 14 read pan and level), the OS mix function, the
+LFO, `Voice::render` `0x8012e2c0`, which reads only `params[12]` before calling `render`.]
+
+## Parameter words
+
+- **Words**: byte `b` → `b·0x808080 + (b >> 1)` (0…`0x7FFFFFFF`). Every source (knob, preset, MIDI CC, step lock,
+  arpeggiator) sets bytes [code].
+- **Smoothing** (`0x801183d8`, per block, both layers): params 0–11 `w ← 63·(w >> 6) + (t >> 6) + (t >> 25)` (≈ 93 ms
+  to 63 %); 12–17 jump. FX1/FX2 pan and level targets are forced to `0x3FFFFFFF`/`0x7FFFFFFF` by
+  `setTargetParameters` (`0x80117808`) [code].
+- **Note latch** (`0x801179d8`): a note writes all 18 words of its track straight into the smoothed array: every
+  sounding voice of the track jumps to the note's bytes (step locks) [code, proven by op-free H-23].
+- **LFO**: after smoothing, a per-block copy (`0x0800b8ac`) with one word rewritten ([§ LFO](#lfo)); that copy is the
+  `params` of `render` and of FX1/FX2's `renderFX`. Tape and master get the smoothed words, without LFO [code].
+- **Arp track (6)**: no LFO; the copy takes only words 0–13, so `params[14..17]` are the **previous track's** (lead)
+  words [code].
+- **Range**: every word stays in 0…`0x7FFFFFFF` and can jump across the whole range in one block [code, proven].
+
+## Envelope
+
+The engine owns the per-sample stepping, the host owns the stages. Record (`ADSR *env`, voice `+0x30`) [code]:
+
+| Offset | Field | Written by |
+|---|---|---|
+| `+0x00` | attack step = `A[a >> 24]` | every `updateParametersADSR` call |
+| `+0x04` | level (Q31) | the engine, per sample; the OS sets 0 at note start |
+| `+0x08`, `+0x0C` | coefficient, step | the callbacks; the OS at note start, steal and kill |
+| `+0x10` | stage: 0 idle (voice freed), 1 attack, 2 decay, 3 sustain, 4 release, 5 fade, 7 hold (drums); 6 has no writer | |
+| `+0x14` | **gate** (key held) | OS: 1 at note start, 0 at note-off, steal, kill, free |
+| `+0x15` | release request | OS: 1 at note-off; **cleared only by `updateParametersADSR`** |
+
+`updateParametersADSR(env, a, d, s, r)` (`0x800314c0`) [code]:
+
+```text
+env.attack = A[a >> 24];  dcoef = max(R[d >> 24], R[1]);  rcoef = R[r >> 24]
+if release flag: if stage != 0 { coef = rcoef; step = 0; stage = 4 }  (from ANY stage, fades included); clear it
+stage 1: level < 0x7EB851EC (0.99) ? { coef = 1; step = attack } : stage 2 and fall through
+stage 2: level > s ? { coef = dcoef; step = 0 } : { stage = 3; return }   (decay runs one more block)
+stage 3: coef = 1; step = (s − level) >>> 8
+stage 4: level <= 0x0010624D (−66 dB) ? idle : { coef = rcoef; step = 0 }
+stage 5/6: level <= 0x0010624D ? idle : step = −min(level·0x4D7A786C >>> 6, −step)
+idle: stage = 0; step = 0; coef = 0x70000000
+```
+
+- **Per sample** the engine does `r = coef·level; level = r + (1 − r³)·step` and multiplies its output by `level`
+  [code, TE `saw013a`; `ep` and `analoga` use `level = coef·level + step`, which differs only in attack].
+- **Tables** (static data, also `cb->releaseTable` = `R`), regenerated by op-zoo to **±1 LSB** [code + num]:
+  - attack step `A[i] = round(2³¹ · 0.00574198125 · e^(−11.1·i/127))`, `A[0] = 10·A[1]` (`0x06BC10B0`);
+  - decay/release `R[i] = round(2³¹ · e^(−1/τᵢ))`, `τᵢ = 0.957620 + 248.822678·i + 11.724448·e^(10.1·i/127)`
+    samples, `R[0] = 0x7C4074F7` (τ = 33.647).
+- **Times** (computed): attack to 0.99 = `2.017/A[i]` samples: byte 0 → 0.84 ms, 2 → 8.7 ms, 64 → 131 ms, 128 →
+  2.1 s, 192 → 35 s, 255 → ~9 minutes. Decay/release T60 = 6.9·τ: byte 0 → 5.3 ms (decay floors at index 1:
+  41 ms), 64 → 1.27 s, 128 → 2.8 s, 255 → 50 s. The voice is freed 7.6·τ after full scale.
+- **Steal and kill** (`0x8012e160`, `0x8012dfae`): stage 5, coef `0x7F000000`, step = −level/256, gate and release
+  0: about 5 blocks (7 ms) from full scale to idle. No `onNoteOff` for a stolen voice; the new note waits for the
+  fade to end (`Voice::render`), so **mono always has a ~6–7 ms gap** [code].
+- **Drums** (`updateParametersAHD`, `0x80031688`): attack step `1/(a_end − pos)` per block, hold forces full level,
+  decay with the `shape` curve; note-off is ignored (the release flag is never cleared) [code].
+- **An engine that never calls `updateParametersADSR`** never sees note-off: the voice never reaches stage 0, is
+  never freed and eats polyphony (TE's `analoga` instead drives the record itself from the gate byte) [code].
+
+## Voices and note styles
+
+| | |
+|---|---|
+| Voices per track and layer | kick, snare, perc, sample, bass 2 · lead 3 · arp 2 · chord 4 (6 with "generous chords") [code `0x815C7ACC`] |
+| Layers | two separate pools of 22 voices: layer 0 plays the sequencer, layer 1 live/preview notes [code; purpose inferred] |
+| Note style (synths) | bytes 0–85 poly, 86–170 mono, 171–255 legato. **Bass forces poly to mono** [code `0x8010c974`] |
+| Note style (drums) | 64–127 mono, else retrigger; a retriggered key fades its previous voice first |
+| Poly allocation | same note on the same plug > the last free voice > the oldest released > the oldest held |
+| Mono, legato | always the track's first voice. Legato on a gated voice: new target pitch only, **no `onNoteOn`, no envelope or LFO retrigger**; releasing the last key returns to a held one by legato too |
+| Plug switch on a voice | freed abruptly, then `init(state, track, packId, mem, scratch)` |
+| `init`'s `mem` (instruments) | a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, 44 of them, not cleared between plugs); `arg2` = the plug's sample-pack id; `scratch` = 2 KB at `0x8156F2B8` [code `0x8012d3e4`; untested, Q-Z4] |
+| Velocity | the note's byte, unchanged (no curve); sequencer and preview notes default to 100; 0 is reserved for legato [code] |
+| `onNoteOn`'s `params` | a copy of the note's latched words with the LFO applied (`0x0802EEDC`); stolen notes get the block's copy |
+
+## Pitch and portamento
+
+`Voice::render` (`0x8012e2c0`), per voice per block [code]:
+
+- Target `pitch(note) = round(2³²·440·2^((note − 69)/12)/44100)` × the global tuning; drum tracks `1024` × tuning.
+- **Portamento** (byte 12): `rate = 32 + ((((0x7FFFFFFF − p) >> 16)·0xCCCD) >> 20)`; per block
+  `current += rate·(target − start)/44100`, stopped at the target: the **glide takes 64/rate seconds whatever the
+  interval** (byte 1: 38 ms, 128: 76 ms, 192: 147 ms, 255: 2 s). Legato with portamento 0 glides in 16 ms. A new
+  note glides from the previous note played on the track.
+- Then bend (±200 cents) and vibrato (the LFO's pitch word, ±191 cents) are applied; `render` gets `pitch` = last
+  block's end and `pitchSlope = (end − pitch) >> 6`. `pitch` can exceed `0x7FFFFFFF`.
+
+## LFO
+
+`FUN_8012d994`, per track and block on the smoothed words (and at every voice start for note-triggered shapes);
+not on the arp track, tape or master [code]:
+
+| Target byte | 0–31 | 32–63 | 64–95 | 96–127 | 128–159 | 160–191 | 192–223 | 224–255 |
+|---|---|---|---|---|---|---|---|---|
+| Destination | P1 | P2 | filter | resonance | attack | pitch (vibrato) | pan | level |
+
+| Shape | Free-running (bytes) | Restarted at every note (bytes) |
+|---|---|---|
+| sine | 0–21 | 128–148 |
+| triangle | 22–42 | 149–170 |
+| square (P1…level: a clipped sine; pitch and pan: a true square) | 43–63 | 171–191 |
+| ramp up | 64–85 | 192–212 |
+| random (sample and hold) | 86–106 | 213–233 |
+| tilt (the accelerometer; bipolar on every destination) | 107–127 | — |
+| one-shot ramp down (then stays at 0) | — | 234–255 |
+
+- **Depth** (byte 13, bipolar): bytes **124–130 = off**; up: `pos = 2·max(d − 0x41800000, 0)` (0.977 at 255), down:
+  `neg = 0x7C000000 − 2·min(d, 0x3E000000)` (0.969 at 0). Unipolar shapes move the word **multiplicatively**:
+  `w − w·v·neg² + (1 − w)·v·pos²` (never past 0 or 1); bipolar shapes (pitch, pan, tilt) add `v·a·|a|`
+  (`a = pos − neg`, halved on pitch). Result clamped at 0.
+- **Speed** (byte 14): 0–127 synced, `K·0.0622` cycles per beat with `K = 256, 128 … 2` per 16 bytes (1/64 note …
+  2 bars; runs 0.44 % slow against the sequencer); 128–255 free, `inc = 2x⁴ + 100000` per block with `x ≈ byte −
+  128`: 62 s per cycle at 128, 5.4 Hz at 192, **86 Hz (8 blocks) at 255** [code, proven by op-free H-23].
+- Resets: at every voice start for shapes ≥ 128 (a pan LFO alternates its start phase), at play start for synced
+  free-running shapes. S&H draws 15 levels twice per cycle from a shared generator.
+- TE's "no LFO" bytes: depth 128, speed 100, target 255, shape 0 [code: factory presets].
+
+## The instrument track after the engine
+
+- **Track filter** (`FUN_11a00e18`) [code + num]: one 12 dB/oct biquad (transposed direct form II) on the
+  `rFilterCoeffs` grid: columns 0–29 low-pass and 35–64 high-pass at the ISO third octaves 25 Hz…20 kHz (RBJ
+  cookbook), 30–34 flat; rows Q 0.2, 0.4, 0.6, 0.8, 1, then 4, 8, 16 (low-pass) or 2, 3, 4 (high-pass). Column
+  `f >> 25`, row `min(res >> 27, 7)`, **bilinear in the coefficients**; Q stops rising at resonance byte 112.
+  - Filter bytes: 0 LP 25 Hz, 64 LP 1 kHz, 112 LP 16 kHz, **120–135 flat**, 140 HP 25 Hz, 192 HP 500 Hz, 255 HP
+    20 kHz. No bypass: the biquad always runs.
+  - The resonance also drives the first state: `s1 ← s1 − k·s1³` with `k = res⁴` (byte 128: 0.064, 255: 1.0); the
+    upper half of the knob adds drive, not Q.
+  - Coefficients move a quarter of the way per block, linearly per frame; when the filter was skipped (no voice
+    rendered, flag `0x04`) the next run starts from zero state.
+  - **Bass track (4)**: after the filter, `x·(1 + 3b)` with `b = 4·max(0, 0.25 − f)`: up to +12 dB as the low-pass
+    closes below 1 kHz.
+  - Runs only if a voice rendered this block and the plug has no flag `0x04`.
+- **DC blocker** (`FUN_11a01548`): `y = x − x₁ + (1 − 2⁻¹⁰)·y₁` (−3 dB at 6.85 Hz), on every instrument, FX, tape
+  and master path [code].
+- **Gains**: `y = 8·Gg·gain·x`, saturating. `Gg` is the mixer's drum (tracks 1–4) or synth (5–8) level `w`: `0.1w +
+  0.0125` up to the middle, then `0.9375(w − 0.5) + 0.0625`; so `8·Gg` is 0.1 at 0, 0.515 at byte 128, 4.25 at 255.
+  `gain` is a per-track byte (default 255, set only over SysEx, `0x80109fd0`), **not the level parameter** [code].
+- **Sends and dry** (`s1, s2` = the track's bytes 6/7, LFO'd; `dry1, dry2` = FX1/FX2 byte 12) [code]:
+
+  | Destination | Gain on `y` |
+  |---|---|
+  | FX1 in | `s1'` with `s1' = s1²` if FX1's plug is TE's `delay` (id 34) or has flag `0x20`, else `s1` |
+  | FX2 in | `s2'·(1 − s1'(1 − dry1))` (`s2'` squared likewise for FX2's plug) |
+  | tape in | 1 if the track is marked for tape |
+  | drum/synth bus | `(1 − s1'(1 − dry1))·(1 − s2'(1 − dry2))` × mute, ramped per sample |
+  | all of the above | × `(1 − ducker)` if marked for tape; × `(1 − module send)` with a module |
+
+  Dry level 255 keeps the dry signal (send/return); 0 crossfades it into the effect (insert-like). Mute acts on the
+  bus path only: a muted track still feeds FX and tape.
+- **Idle tracks**: after 1,000 blocks (1.45 s) without a rendered voice the DC blocker and the mix of that track
+  are skipped.
+- **Buses**: drum + synth, saturated, then `1.5x − 0.5x³` (small-signal +3.5 dB) into the main mix. FX, tape and
+  input returns are added after it, unclipped [code `0x80118d84`].
+
+## Pan and level: the engine's job
+
+**The OS never applies `params[10]` or `params[11]` on instrument or FX tracks** (its only pan stage is the external
+input's) [code]. Every TE instrument engine applies them in `render` every block and at note-on [code, 14 of 14]:
+
+```text
+g   = level · v · trackGain(track) · keyTrack(pitch)           v = velocity · 0x01020408 + (velocity >> 4)  (127 → 1.0)
+gL  = g · min(2(1 − pan), 1)        gR = g · min(2·pan, 1)     (centre: both 1.0; no −3 dB law)
+per block: each gain moves (target − current) >> 8 per sample: a quarter of the way; onNoteOn sets them directly
+```
+
+- `trackGain` (set in `init` from `track`): bass 0.5, lead 0.375, arp 0.5, chord 0.3125, every other track 0.5;
+  several engines scale it (e.g. bass 0.425 in `saw013a`/`digital`, 0.75 in `ministringshort`) [code].
+- `keyTrack`: 0.8 up to C4, then 0.7 at C5, 0.6 at C6, 0.5 at C7, 0.4 at C8, 0.25 at C9 and 0 from C10,
+  interpolated within each octave by the squared fraction (linear in Hz) [code; `organ` uses 1.0].
+- Engines with internal stereo fold it with the same two terms: `L = g[b(½ + a/2)·A + (½ − a/2)·B]`,
+  `R = g[(½ − b/2)·A + a(½ + b/2)·B]` with `a = min(2p, 1)`, `b = min(2(1 − p), 1)` [code, `digital`].
+- So at level 128, velocity 127, lead, C4: `g ≈ 0.15`; at level 255 on bass `g = 0.4` (−8 dBFS) × the
+  oscillator's peak.
+
+## FX tracks
+
+What `renderFX(params, pitchBend, state, in, out, gain)` gets [code]: FX1/FX2 the LFO'd words, tape and master the
+smoothed ones; `in` = the summed sends (FX1/FX2), the tape bus (tape) or the main mix (master); `gain` = the
+track's gain byte × mute (master: 1.0). After it the OS runs the track filter (params 8/9) and the DC blocker and
+**adds the result to the main mix at unity**. It applies no pan, level or dry/wet.
+
+**TE's convention** (delay, reverb, fdnreverb, dist, crush) [code, emulated]: output **wet only**; `pan` is the
+**left/right balance of the wet return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet; `level × gain` is
+the output level; both ramp a quarter of the way per block. The dry signal is the OS's (byte 12 of the FX track).
+No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it processes `in` in place.
+
+- **delay** (FX1, plug 34) [code, emulated]: one mono line (2 MB, 11.9 s), integer read; the tap goes through a
+  one-pole low-pass (**P2**: `k_lp_table[34 + (P2 >> 25) + (P2 >> 26)]`, 117 Hz at 0 … flat at 255); that filtered
+  tap is the output and, × **P1/2**, the feedback, written through `1.5y − 0.5y³` (repeats ×0.75·P1, −2.5 dB at
+  P1 255). **No time knob**: the delay is the track's FX timing (sequencer key 2; notes 53–76 on the FX track set it
+  and key 3) at the tempo (key 4): white keys 1/128 … 4 bars, black keys 1–10 sixteenths; bend shifts the tempo ±64
+  BPM. Changes glide over ~0.37 s. The buffer is never cleared: the output stays muted until the line was written
+  once, but stale audio leaks through the feedback.
+- **reverb** (FX2, plug 35) [code, emulated]: nine two-tap feedback combs in three groups (9–156 ms), each damped
+  by a one-pole (~6 kHz) and fed back × **P1²** (RT60 ≈ 0.5 s at byte 179, 1.6 s at 240, near freeze at 255);
+  **P2** sets an input high-pass (16 Hz at 0, 99 Hz at 127, 720 Hz at 255) and the level of a mono early-tap sum
+  added to both channels; slow low-frequency cancellation loops; a fixed ±1 stereo matrix. Bend is a tone control.
+  `memRequest` 114 KB, cleared in `init`.
+- **Default timing**: a pattern's FX timing is most likely byte `+5` of the FX track's record [inferred]; every
+  project seen has **5** there (3/16: a dotted eighth) [proven: the user's ten projects].
+- Project values on FX1/FX2: dry level 255, level 255, pan 127 in every project seen (TE's plug presets ship level
+  128, dry level 0) [proven: the user's ten projects].
+
+## Master
+
+- **Plug** in place (`out` = NULL, `gain` = 1): TE's `chorus` (plug 39) reads P1 only and writes `in`
+  [code, emulated]. `engines/master.engine` has a private ABI and is not loaded by `plugs.json` [code].
+- **Filter** (master bytes 8/9, no LFO) and **DC blocker** on the main mix; the **bounce tap** (recordings) is here.
+- **Compressor** (`FUN_11a01254`): a moving average of the peak excess over 255 frames, attack/release one-pole
+  (release ≈ 13.03 s / BPM, clamped at 180 BPM), gain `1 − 4·amt·env`, no make-up; its threshold follows itself so
+  that the held gain reduction settles at the mixer's **punch** level (byte 514 of the project). `amt` and attack are
+  the master's bytes 14 and 15 (182 and 232 in every project seen) [code].
+- **Master level and drive**: `y = (1 + 3v²)·x` with `v` the mixer's master level (×1 … ×4, +12 dB), then
+  `(1 − d)·y + d·(1.5y − 0.5y³)` with `d` = master P2 [code].
+- **Volume knob** (interrupt): linear, ramped; the output stays 32-bit Q31 (SPORT slot 32 bits) [code].
+
+## The engine contract
+
+What an instrument must do so every OP-Z page works (the [SDK template](../sdk/templates/synth/engine.c) does all of
+it; `opzsim` checks it):
+
+1. `render`: return at once if `env->stage == 0`; otherwise call
+   `cb->updateParametersADSR(env, params[2], params[3], params[4], params[5])` **every block**, with the raw words.
+2. Step `env->level` per sample (`opz_env_tick`), multiply the output by it, store it back. To end a voice early
+   (a one-shot sample is over), set the stage to 0.
+3. Read **P1 and P2 in `render` every block** (smooth inside the block if a jump would click). Latching them in
+   `onNoteOn` kills knob moves on held notes, the LFO on P1/P2, step locks between notes and legato notes.
+4. Apply **level (`params[11]`) and pan (`params[10]`) in `render` every block**, with velocity at note-on, TE's
+   law above (`opz_voice_gains` in `opz_dsp.h`). Ignoring them kills the level and pan knobs and their LFO.
+5. Read `pitch` every block and add `pitchSlope` per sample; never latch a frequency (portamento, bend, vibrato,
+   legato all arrive there).
+6. Never read params 6, 7, 12–17. Read 8/9 only with plug flag `0x04`, and then filter (the OS filter is skipped).
+7. Add into `out` with saturation; keep per-voice data in `state`; accept any word.
+
+Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as level; leave the dry signal to the OS
+(byte 12 of the FX track). A send-style preset keeps byte 12 at 255.
+
+### Why engines lose pages
+
+| The engine… | What the user hears |
+|---|---|
+| ignores `params[10]`/`[11]` (op-free's SDK rule "engines own only P1 and P2") | pan and level knobs, their LFO and preset levels do nothing; the engine is louder than TE's on lead and chord |
+| latches P1/P2 at note-on | knob turns on held notes, LFO → P1/P2 and legato notes change nothing |
+| never calls `updateParametersADSR` | note-off ignored, voices never freed (stuck notes, lost polyphony), green page dead |
+| calls it with bytes or scaled values | every rate at its fastest, sustain wrong |
+| filters itself without flag `0x04` | filtered twice: steeper, double resonance; with `0x04` and no filter: dead filter page |
+| latches `pitch` | no portamento, bend, vibrato or legato |
+| an effect mixes its own dry with pan as dry/wet | double dry with byte 12 at 255; pan does not balance the return |
+
+## What opzsim models
+
+`dev/sim` reproduces this chain in our own C when a scenario says `chain on` (or `opzsim --chain`): exact envelope
+tables and stage machine, LFO, portamento, note styles, track filter, DC blockers, gains, sends, buses, op-zoo's own
+delay (FX1) and reverb (FX2) with TE's parameter behaviour, and the master stage. Engine-only renders (the default)
+stay the golden basis. See [dev/sim/README.md](../sim/README.md).

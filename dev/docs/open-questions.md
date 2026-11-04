@@ -30,12 +30,62 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | **Q-22/Q-33** | After a hang, does the power knob still cut power (PSoC)? | any risky test | OS never answers the PSoC in a hang [code]; units came back after power-off [proven] | Ask before tests that may hang |
 | **Q-24** | Why did a hardware crash leave no `crash0N.log`? | crash diagnosis | `system.log` stops, unit reboots, no exception line [proven] | Next crash: copy `systeminfo/` read-only |
 | **Q-45/46/47** | L2 speed for engine data; tasks' idle time (how far the overload line can move); Blackfin+ multiply on device | CPU mods, faster engines | probe engines built; idle counter read 0 [proven, wrong address?] | Probe engines (`opz_test_l2`, `opz_test_load`) |
-| Q-29, Q-35, Q-40, Q-42 | Instrument pan before/after sends; notes > 127 (garbage `pitch`); track bytes `+5/+8/+11`; chains 14 or 15 | engines and project editing | see op-free | as listed there |
+| Q-35, Q-40, Q-42 | Notes > 127 (garbage `pitch`); track bytes `+8/+11` (`+5` is most likely the FX timing, [content.md](content.md#project-files)); chains 14 or 15 | engines and project editing | see op-free | as listed there |
 | — | The researched unit's `version.txt` says OS 1.2.43 and bootloader 1.1.35, while its `os.ldr` hashes as 1.2.45's `opz.ldr` and its SPI bootloader is the March 2020 build | version detection for backups and CFW | [proven] both | Identify versions by hash, never by `version.txt` |
 
-**Answered, for reference**: Q-38 projects are served as ids 3–12 and a write reloads the project [proven];
+**Answered, for reference**: Q-29 the OS applies no pan on instrument tracks: the engine pans, so the sends
+receive the panned signal [code, [host.md](host.md#pan-and-level-the-engines-job)]; Q-38 projects are served as ids 3–12 and a write reloads the project [proven];
 Q-44 the bank arrives part by part on `$0B` acks [proven]; Q-49 uploads must be one folder deep [code + proven];
 Q-28 never use the `import` op [code]; Q-52 `os.ldr` is readable with console `0x19`, no key [proven].
+
+## Host fidelity questions (op-zoo, [host.md](host.md))
+
+op-zoo's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain the simulator models. The
+[hardware A/B checklist](#hardware-ab-checklist-host-fidelity) below runs them.
+
+| Id | Question | Blocks | Evidence so far | Settled by |
+|---|---|---|---|---|
+| **Q-Z1** | Does a render of `opzsim --chain` (or the workbench) match the OP-Z's own output for the same notes and bytes, within a few dB per band? | trusting the workbench for sound design | every stage read in code, the tables regenerated to ±1 LSB [code + num] | A/B items 1–3, 10 |
+| **Q-Z2** | The OS applies no pan/level on instrument tracks: an engine that ignores `params[10]`/`[11]` has dead pan and level knobs | the engine contract | no read in the OS's instrument path; all 14 TE instruments apply them [code] | A/B item 4 |
+| **Q-Z3** | Are the envelope times as computed: attack byte 64 ≈ 131 ms, 128 ≈ 2.1 s, 255 ≈ 9 minutes; release 128 ≈ 2.8 s (T60)? | envelope model, presets | tables and stage machine read; per-sample step seen in TE's `saw013a` [code] | A/B item 5 |
+| **Q-Z4** | Is `init`'s `mem` for instruments a per-voice 8 KB buffer (not the pack id), safe to use, kept between notes, not cleared between plugs? | big per-voice state (wavetables, delay lines) | the voice note-on passes `0x8156FAB8 + voice·0x2000` [code `0x8012d3e4`] | A/B item 9 |
+| **Q-Z5** | Is the filter page dead on sample plugs 144/145 (flag `0x04`, engine without a filter)? | flag docs | flag reader and `sampleplayergain` [code] | A/B item 6 (on kick slot with plug 144) |
+| **Q-Z6** | Which buffer does the OS mix for TE's master `chorus`, which writes `in` in place and never `out`? Is "untouched `out` = silence" still true on FX1/FX2? | master effects (H-R1) | master's `out` is NULL [code]; chorus emulated [code] | A/B item 8 |
+| **Q-Z7** | Which control writes the master's bytes 14/15 (compressor amount 182, attack 232 in every project), and what are a new project's mixer levels? | the master model's defaults | the compressor reads them [code]; the user's projects [proven] | read a fresh project; A/B item 8 |
+| **Q-Z8** | Does the Blackfin+ 32×32 fractional multiply round or truncate? | bit-exact models (not the sound) | read as floor by one analysis, as round by another [code] | a probe engine comparing both on known operands |
+| **Q-Z9** | What plays on voice layer 1 (live keys while the sequencer plays?), and does it share the 19-voice budget? | voice counts in the simulator | two pools of 22 voices; preview paths use layer 1 [code; purpose inferred] | play keys over a running pattern with a full chord |
+
+## Hardware A/B checklist (host fidelity)
+
+Compares the OP-Z with the simulator's chain. **Not run yet.** Nothing here writes the OP-Z except installing one
+test engine with the app's normal backed-up flow, on a **spare project** (never the start-up one).
+
+**Rig.** OP-Z on USB: it is a USB-MIDI and a USB audio device. Record its USB audio at 44.1 kHz/24-bit with any DAW
+or `ffmpeg -f avfoundation`; drive it with USB-MIDI from a script (notes on the track's channel, CC 1–18 = the
+parameter bytes as `2v + (v & 1)`, absolute; see op-free `research/param-paths.md`). Fix the reference state first
+and write it down: volume knob at a marked position, mixer levels drum/synth 128, punch 0, master level 128, master
+P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test track. Render the same MIDI
+sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band,
+envelope (RMS per block), pitch track, stereo balance.
+
+**Test engine.** `opz_test_host` (to write, op-zoo test plug id, any free 5 KB slot): one sine of known amplitude,
+the SDK's level/pan law and the host envelope; P2 switches a mode that **ignores** pan and level (for item 4) and
+one that writes a canary into `mem` (item 9). Install on a synth track of the spare project; remove afterwards.
+
+| # | What to record | Expect (host.md) | Settles |
+|---|---|---|---|
+| 1 | A4 held 2 s, level 128 / 255, velocity 1, 64, 127 | level × velocity linear; the simulator's peak within 0.5 dB after fixing the master level | Q-Z1 |
+| 2 | white-noise mode, filter byte swept 0 → 255 over 8 s, resonance 0 and 112; the same on the bass track | LP 25 Hz … flat 120–135 … HP 20 kHz; Q 16 at resonance 112; bass track up to +12 dB below 1 kHz | Q-Z1 |
+| 3 | LFO on P1 (sine, 255 depth) at speed 0, 64, 127 (synced, 120 BPM) and 192, 255 (free); LFO on pitch, square | 15.9 / 1 / 0.124 cycles per beat; 5.4 Hz, 86 Hz; ±191 cents | Q-Z1 |
+| 4 | pan swept 0 → 255 and level 0 → 255 in both test-engine modes | the OS adds nothing: in "ignore" mode both knobs do nothing | Q-Z2 |
+| 5 | one note per attack byte 0, 32, 64, 128 (sustain 255), then decay/release bytes 32, 64, 128 | attack to −0.1 dB: 0.8 ms, 32 ms, 131 ms, 2.1 s; release T60: 0.63 s, 1.27 s, 2.8 s | Q-Z3 |
+| 6 | plug 144 (UserSampler) on a drum track, filter byte 0 and 255 | no change if the page is dead | Q-Z5 |
+| 7 | portamento bytes 1, 128, 255 on C3 → C5 and C3 → D3, legato and poly | glide 38 ms / 76 ms / 2 s whatever the interval; 16 ms legato at 0 | Q-Z1 |
+| 8 | FX1 (delay) send 128 with FX1 byte 12 at 255 then 0; FX2 (reverb) P1 179 and 240; master punch 0 → 255 with a loop playing; master P2 0 → 255 | dry kept / crossfaded; repeats × 0.75·P1; RT60 ≈ 0.5 s / 1.6 s; compressor gain reduction rising with punch; drive saturating | Q-Z1, Q-Z6, Q-Z7 |
+| 9 | canary mode: note A writes a pattern into `mem`, note B on the same voice reads it back and sounds a 1 kHz tone if it matches | tone on note B: per-voice buffer kept | Q-Z4 |
+| 10 | the workbench's demo sequence on the test engine and on TE's `saw013a`, captured and rendered | spectral difference small per band; note anything systematic | Q-Z1 |
+
+When an item passes, update [host.md](host.md) and the simulator, and upgrade the label to [proven] with the date.
 
 ## Hardware checklist for op-zoo's experimental features
 

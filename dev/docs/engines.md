@@ -2,8 +2,10 @@
 
 The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and op-zoo's build
 pipeline. Source: op-free `sdk/docs/engine-abi.md`, `memory-slots.md`, `research/cpu-budget.md`,
-`research/toolchain-setup.md`. op-zoo's own SDK (`dev/sdk`: headers, templates, linker script, memory-slot table),
-simulator (`dev/sim`, native + WASM) and CLI (`dev/cli`) implement this. Labels: [README](README.md#evidence-labels).
+`research/toolchain-setup.md`, corrected by op-zoo's own reading of the OS and TE's engines ([host.md](host.md):
+what the OS does with each parameter, and the engine contract). op-zoo's own SDK (`dev/sdk`: headers, templates,
+linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`dev/cli`) implement this. Labels:
+[README](README.md#evidence-labels).
 
 ## Pipeline
 
@@ -68,10 +70,12 @@ return in R0; callee-saved R4–R7, P3–P5, FP; plain C names (GCC adds `_`, ir
 
 `init`: `state` = voice state (**≤ 280 B**, voice record `+0x48`; bytes past it are the OS's portamento fields) or
 FX state (**≤ 200 B**, FX record `+0x10`; then the OS's pitch bend and plug id). `track` 0–15 (effects: 8 FX1, 9 FX2,
-10 tape, 11 master). Instruments: `arg2` = `mem` = the plug's **sample-pack id** (crc32 of `samples`, 0 if none);
-no private buffer. Effects: `arg2` = 0, `mem` = the track's pool (size = `memRequest`). `scratch`: a host scratch
-buffer (TE's `crush` uses 256 B of it); never keep state there across blocks. Clear `state` in `init` (a voice that
-keeps its plug gets the next note on the previous note's state).
+10 tape, 11 master). Instruments: `arg2` = the plug's **sample-pack id** (crc32 of `samples`, 0 if none) and `mem`
+= a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, not cleared between plugs) [code `0x8012d3e4`; untested,
+Q-Z4: until then keep using a static pool]. Effects: `arg2` = 0, `mem` = the track's pool (size = `memRequest`).
+`scratch`: a 2 KB host scratch buffer (TE's `crush` uses 256 B of it, `organ` and `ep` 8 × 256 B); never keep
+state there across blocks. Clear `state` in `init` (a voice that keeps its plug gets the next note on the previous
+note's state); TE's instruments clear it in every `onNoteOn` too.
 
 ## Instruments: `render`
 
@@ -83,22 +87,32 @@ keeps its plug gets the next note on the previous note's state).
 - **Drum tracks**: `pitch` is a fixed unity rate (**1024** at standard tuning, 408–2,565) [proven]; the key comes
   from `onNoteOn`: keys send MIDI 53–76, each octave press ±24: `key = (note − 53) mod 24`, `octave = floor((note −
   53) / 24)`.
-- **Envelope** (host-owned, engine-advanced): if `env->stage == 0` return; once per block
-  `cb->updateParametersADSR(env, params[2..5])`; per sample multiply by `env->level` (Q31), step it (`r = c·level;
-  level = r + (1 − r³)·s`). Stages: 0 idle (**voice freed**), 1 attack, 2 decay, 3 sustain, 4 release, 5/6 host
-  fade (voice steal, overload), 7 hold (drums). Drums: `updateParametersAHD(env, pos, attack_end, hold_end,
-  decay_end, coef, shape)` with positions in frames, linear step, note-off ignored. Own envelopes must still reach
-  stage 0 and fade within ms in stage 5.
-- Peak per voice at full velocity: **−12 dBFS** (`OPZ_VOICE_PEAK`, calibrated against TE's saw) [proven].
+- **Envelope** (host-owned, engine-advanced; exact model in [host.md](host.md#envelope)): if `env->stage == 0`
+  return; **every block** `cb->updateParametersADSR(env, params[2], params[3], params[4], params[5])` (raw words; it
+  is also the only place the note-off's release flag is consumed); per sample multiply by `env->level` (Q31), step
+  it (`r = c·level; level = r + (1 − r³)·s`). Stages: 0 idle (**voice freed**), 1 attack, 2 decay, 3 sustain, 4
+  release, 5 host fade (voice steal, kill, overload), 7 hold (drums); `+0x14` is the gate (key held), `+0x15` the
+  release request. Drums: `updateParametersAHD(env, pos, attack_end, hold_end, decay_end, coef, shape)` with
+  positions in frames, linear step, note-off ignored. Own envelopes must still reach stage 0 and fade within ms in
+  stage 5.
+- **Level, pan and velocity are the engine's** [code, 14 of 14 TE instruments; the OS never applies `params[10]`,
+  `[11]` on instrument tracks]: gain = level × velocity × a per-track gain × a key-tracked gain, panned with
+  `L = min(2(1 − p), 1)`, `R = min(2p, 1)`, ramped a quarter per block ([host.md](host.md#pan-and-level-the-engines-job)).
+  TE's loudest voice is level 255 × velocity 127 × 0.5 (bass, arp) × 0.8 = **−8 dBFS** × the oscillator's peak;
+  `OPZ_VOICE_PEAK` (−12 dBFS) is the oscillator peak op-zoo's helpers assume [proven against TE's saw].
 - Bigger per-voice buffers: a static pool in the slot (shared by all tracks using the engine).
 
 ## Effects: `renderFX`
 
 `in`/`out` = 64 interleaved stereo frames. Write **all 128 values of `out`** (untouched = silence) [proven]. `gain`
-= the FX track's mixer level × mute (Q31). TE convention: `params[10]` (pan) = dry/wet (`wet = min(2p,1)`, `dry =
-min(2(1−p),1)`), `params[11]` × `gain` = output level. After `renderFX` the OS runs the track's filter (params 8/9)
-and a DC blocker; it applies no pan/level. Notes on an FX track are control input (`onNoteOn`; chords = several
-calls).
+= the FX track's gain byte × mute (Q31). After `renderFX` the OS runs the track's filter (params 8/9) and a DC
+blocker and adds the result to the main mix at unity; it applies no pan, level or dry/wet [code]. **TE convention**
+(delay, reverb, fdnreverb, dist, crush) [code, emulated]: output the **wet signal only**; `params[10]` (pan) is the
+**left/right balance of the return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet; `params[11]` × `gain`
+= output level; both ramped a quarter per block. The dry signal is the OS's, set by the FX track's byte 12 (dry
+level, [host.md](host.md#the-instrument-track-after-the-engine)). No TE effect reads params 2–9 or 13–17. Notes on
+an FX track are control input (`onNoteOn`; chords = several calls); TE's `delay` and `fdnreverb` store the note as
+the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
 
 | Track | `in` | `out` | Pool (`memRequest` cap) | Params | Notes |
 |---|---|---|---|---|---|
@@ -108,16 +122,19 @@ calls).
 | **Master (11)** | the **main mix** | **NULL**: process `in` in place | **16 KB** | plain | P2 is also the OS drive; `gain` = `0x7fffffff`. **Every current engine writes `out` → address 0 → crash, probably at every start of that project.** Needs a master mode (`dst = out ? out : in`, read before write) and H-R1 |
 
 Pools sit at `0x8112B21C` + `0x000000` / `0x200000` / `0x240000` / `0x440000` [code]. TE requests: chorus 16 KB,
-chorus2 32 KB, reverb 114 KB, fdnreverb 239 KB, delay/tapetwo 2 MB. Clear big buffers progressively in `renderFX`,
-not in `init`.
+chorus2 32 KB, reverb 114 KB, fdnreverb 239 KB, delay/tapetwo 2 MB. TE's reverb, fdnreverb and tapetwo clear their
+whole pool in `init` (interrupts masked; tapetwo 2 MB); TE's delay never clears it and mutes its output until the
+line was written once. op-zoo: clear big buffers progressively in `renderFX`, not in `init`.
 
 ## Parameters
 
 `params[0..17]` are Q31 words from bytes `b·0x808080 + (b >> 1)`; params 0–11 smoothed 1/64 per block, 12–17 jump;
 note-on latches all 18; the LFO may rewrite one of P1, P2, filter, resonance, attack, pan, level per block (fastest
 8 blocks/cycle). **Every word is 0…`0x7FFFFFFF`, any value, may jump the whole range in one block** [code, proven].
-Order = the preset byte order ([content.md](content.md#presets)). **Engines own only P1 and P2**: filter/resonance
-drive the OS track filter (unless flag `0x04`), the envelope, LFO, sends, pan and level are the host's. On the arp
+Order = the preset byte order ([content.md](content.md#presets)). **Who handles which byte** ([host.md](host.md#who-handles-each-byte)):
+the engine reads **P1 and P2 every block**, passes **attack–release** to `updateParametersADSR` every block and
+applies **level and pan** (with velocity) itself; filter/resonance drive the OS track filter (unless flag `0x04`,
+then they are the engine's); sends, portamento, LFO and note style are the host's (never read them). On the arp
 track `params[14..17]` are the previous track's words. Read `params` only during the call. FX `pitchBend` can be
 `INT32_MIN`.
 
