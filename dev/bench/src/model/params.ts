@@ -244,10 +244,22 @@ export function paramView(index: number, opts: { fx?: boolean; p1Bipolar?: boole
 }
 
 /** The OP-Z's track filter: low-pass below the centre, high-pass above it, off at 128. */
+/** The ISO third octaves of the track filter's columns, 25 Hz to 20 kHz. */
+const ISO_THIRDS = [
+  25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000,
+  5000, 6300, 8000, 10000, 12500, 16000, 20000,
+];
+
+/**
+ * The track filter's corner (host.md § The instrument track after the engine): the column `word >> 25` of the
+ * rFilterCoeffs grid, 0–29 low-pass and 35–64 high-pass at the ISO third octaves from 25 Hz, 30–34 flat (bytes
+ * 120–135). The OS interpolates between columns; the readout names the nearest one.
+ */
 export function formatFilter(byte: number): string {
-  const b = clampByte(byte);
-  if (b === 128) return "open";
-  return b < 128 ? `lp ${Math.round(((128 - b) / 128) * 100)}%` : `hp ${Math.round(((b - 128) / 127) * 100)}%`;
+  const col = Math.round(paramWord(byte) / 2 ** 25);
+  if (col >= 30 && col <= 34) return "flat";
+  const hz = ISO_THIRDS[Math.max(0, Math.min(29, col < 30 ? col : col - 35))]!;
+  return `${col < 30 ? "lp" : "hp"} ${hz < 1000 ? `${hz} Hz` : `${hz / 1000} kHz`}`;
 }
 
 export function formatPan(byte: number): string {

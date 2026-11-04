@@ -40,7 +40,19 @@ describe("parameters", () => {
     const depth = paramView(P.lfoDepth);
     expect([123, 124, 128, 130, 131].map((b) => lfoDepth(b) === 0)).toEqual([false, true, true, true, false]);
     expect([depth.format(128), depth.format(0), depth.format(255)]).toEqual(["off", "−97%", "+98%"]);
-    expect([formatFilter(128), formatFilter(0), formatFilter(255)]).toEqual(["open", "lp 100%", "hp 100%"]);
+    expect([0, 64, 112, 116, 120, 127, 128, 135, 140, 192, 255].map(formatFilter)).toEqual([
+      "lp 25 Hz",
+      "lp 1 kHz",
+      "lp 16 kHz",
+      "lp 20 kHz",
+      "flat",
+      "flat",
+      "flat",
+      "flat",
+      "hp 25 Hz",
+      "hp 500 Hz",
+      "hp 20 kHz",
+    ]);
     expect([formatPan(128), formatPan(100), formatPan(200)]).toEqual(["centre", "L 28", "R 72"]);
     expect(paramView(P.pan, { fx: true }).label).toBe("dry/wet");
     expect(paramView(P.portamento, { fx: true }).label).toBe("dry level");
