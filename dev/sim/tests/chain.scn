@@ -1,0 +1,13 @@
+# Host self-test: the OS chain after the engine. The lead track sends to FX1 (op-zoo's delay, 3/16 at 120 BPM) and
+# FX2 (op-zoo's reverb); after the voice is freed the returns keep sounding, then die out.
+chain on
+tempo 120
+steps 16
+tail 3.0
+track lead
+preset 0 0 0 40 200 10 200 160 100 60 128 200 0 128 100 255 0 0
+note 0 C4 2 120
+expect sound 0 2
+expect idle 6
+expect sound 6 8          # delay and reverb tails after the voice is freed
+expect peak_below -1

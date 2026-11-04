@@ -1,7 +1,12 @@
 /*
- * host.c — the block loop: parameter smoothing, voices, instruments adding into a shared track buffer, the effect on
- * its FX track (separate in/out buffers, master in place), and the ABI checks around every engine call.
+ * host.c — the block loop: parameter smoothing, the track LFOs, voices and their pitch (portamento, bend,
+ * vibrato), instruments adding into a shared track buffer, the effect on its FX track (separate in/out buffers,
+ * master in place), the OS chain after them when it is on (chain.c), and the ABI checks around every engine call.
+ * The behaviour modelled is the OS's as documented in dev/docs/host.md.
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 199309L   /* clock_gettime under -std=c11, natively and with wasi-libc */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +24,13 @@ static const int k_voices[SIM_INSTR_TRACKS] = { 2, 2, 2, 2, 2, 3, 2, 4 };
 /* Large-buffer pools of FX1, FX2, tape, master. */
 static const uint32_t k_pools[4] = { OPZ_FX1_POOL_BYTES, OPZ_FX2_POOL_BYTES, OPZ_TAPE_POOL_BYTES,
                                      OPZ_MASTER_POOL_BYTES };
+/* With the chain on, the tracks the scenario leaves alone get the bytes a project has: FX1 = op-zoo's delay, FX2 =
+ * op-zoo's reverb (send/return: dry level 255), master without drive, its compressor bytes as in every project. */
+static const uint8_t k_model_bytes[3][OPZ_NUM_PARAMS] = {
+    { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx1 */
+    { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx2 */
+    { 0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0 }, /* master */
+};
 
 #define STATE_FILL     0x5a       /* the OS does not clear state areas: start from a pattern */
 #define MEM_FILL       0x5a
@@ -33,6 +45,7 @@ static uint8_t *s_fx_mem;
 static uint8_t s_scratch[SIM_SCRATCH_BYTES];
 static uint32_t s_in_phase, s_in_inc, s_rng_l = 0x12345678u, s_rng_r = 0x9e3779b9u;
 static fract32 s_in_amp;
+static fract32 s_fx_gain;
 
 static double now_ns(void)
 {
@@ -80,13 +93,26 @@ static void params_after(uint32_t *params, const char *fn)
 
 /* ---- pitch ------------------------------------------------------------------------------------------------------ */
 
-/* render's pitch word: Q32 phase increment at 44.1 kHz of the note bent by `cents`. Drum tracks: the unity rate
- * 1024, moved by the bend only. */
-static uint32_t note_pitch(int track, int note, int cents)
+/* A note's target pitch word: round(2^32 * 440 * 2^((note - 69) / 12) / 44100); drum tracks: the unity rate. */
+static uint32_t note_target(int track, int note)
 {
-    if (track < 4) return (uint32_t)(OPZ_DRUM_UNITY_PITCH * sim_exp2(cents / 1200.0) + 0.5);
-    double inc = 440.0 * sim_exp2((note - 69) / 12.0 + cents / 1200.0) * 4294967296.0 / OPZ_SAMPLE_RATE + 0.5;
+    if (track < OPZ_TRACK_BASS) return OPZ_DRUM_UNITY_PITCH;
+    double inc = 440.0 * sim_exp2((note - 69) / 12.0) * 4294967296.0 / OPZ_SAMPLE_RATE + 0.5;
     return inc >= 4294967295.0 ? 0xffffffffu : (uint32_t)inc;
+}
+
+static uint32_t detune(uint32_t p, double cents)
+{
+    if (cents == 0) return p;
+    double v = (double)p * sim_exp2(cents / 1200.0) + 0.5;
+    return v >= 4294967295.0 ? 0xffffffffu : (uint32_t)v;
+}
+
+/* The portamento step of a glide from start to target: (target - start) / 44100 per unit of rate and block. */
+static int64_t glide_step(uint32_t start, uint32_t target)
+{
+    int64_t d = (int64_t)target - (int64_t)start, g = (d * 0x2f8df18f) >> 45;
+    return d < 0 ? g + 1 : g;
 }
 
 /* ---- effect input ----------------------------------------------------------------------------------------------- */
@@ -147,6 +173,14 @@ static void gen_input(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
 
 /* ---- setup ------------------------------------------------------------------------------------------------------ */
 
+static void load_bytes(Track *tr, const uint8_t *bytes)
+{
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
+        tr->bytes[i] = bytes[i];
+        tr->target[i] = tr->current[i] = opz_param_from_byte(bytes[i]);
+    }
+}
+
 int host_setup(Engine *e, const Scenario *sc, int check_add)
 {
     s_e = e;
@@ -155,25 +189,39 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
     g_sample_loaded = sc->sample;
     s_in_amp = q31(sc->in_amp);
     s_in_inc = (uint32_t)(sc->in_f0 * 4294967296.0 / OPZ_SAMPLE_RATE + 0.5);
+    s_fx_gain = sc->gain;
+    g_chain = sc->chain;
+    g_mixer.plug_flags = sc->plug_flags;
+    g_mixer.fx_engine_track = e->is_fx ? sc->fx_track : -1;
+    static const uint8_t k_mixer[4] = { 128, 128, 48, 128 };   /* drum, synth, punch (typical), master */
+    for (int g = 0; g < 4; g++) g_mixer.level[g] = (uint8_t)(sc->mixer[g] >= 0 ? sc->mixer[g] : k_mixer[g]);
 
     for (int t = 0; t < SIM_TRACKS; t++) {
         Track *tr = &g_tracks[t];
-        for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
-            tr->bytes[i] = sc->params[t][i];
-            tr->target[i] = tr->current[i] = opz_param_from_byte(tr->bytes[i]);
-        }
+        load_bytes(tr, sc->params[t]);
+        int model = t == OPZ_TRACK_FX1 ? 0 : t == OPZ_TRACK_FX2 ? 1 : t == OPZ_TRACK_MASTER ? 2 : -1;
+        if (model >= 0 && !sc->used[t] && t != g_mixer.fx_engine_track) load_bytes(tr, k_model_bytes[model]);
         if (!e->is_fx && t < SIM_INSTR_TRACKS && sc->used[t]) {
             tr->nvoices = k_voices[t];
-            for (int v = 0; v < tr->nvoices; v++) tr->voices[v].state = alloc_state(OPZ_VOICE_STATE_BYTES);
+            for (int v = 0; v < tr->nvoices; v++) {
+                tr->voices[v].state = alloc_state(OPZ_VOICE_STATE_BYTES);
+                tr->voices[v].mem = malloc(SIM_VOICE_MEM_BYTES);
+                memset(tr->voices[v].mem, MEM_FILL, SIM_VOICE_MEM_BYTES);
+                tr->voices[v].note = -1;
+            }
         }
     }
+    chain_reset();
     if (!e->is_fx) {
         for (int t = OPZ_TRACK_FX1; t < SIM_TRACKS; t++)
-            if (sc->used[t]) sim_warning("track %s: the engine is an instrument; its lines are ignored", track_name(t));
+            if (sc->used[t] && !g_chain)
+                sim_warning("track %s: the engine is an instrument; its lines are ignored (without `chain on`)",
+                            track_name(t));
         return 0;
     }
     for (int t = 0; t < SIM_INSTR_TRACKS; t++)
-        if (sc->used[t]) sim_warning("track %s: the engine is an effect; its lines are ignored", track_name(t));
+        if (sc->used[t] && !(g_chain && t == OPZ_TRACK_LEAD))
+            sim_warning("track %s: the engine is an effect; its lines are ignored", track_name(t));
     if (sc->fx_track < OPZ_TRACK_FX1) {
         sim_error("an effect plays on fx1, fx2, tape or master, not %s", track_name(sc->fx_track));
         return -1;
@@ -205,74 +253,185 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
 
 void host_set_param(int track, int index, int byte)
 {
+    if (track < 0 || track >= SIM_TRACKS || index < 0 || index >= OPZ_NUM_PARAMS) return;
     g_tracks[track].bytes[index] = (uint8_t)byte;
     g_tracks[track].target[index] = opz_param_from_byte((uint8_t)byte);
 }
 
+void host_chain(int on)
+{
+    g_chain = on != 0;
+    chain_reset();
+}
+
+void host_set_mixer(int group, int byte)
+{
+    if (group >= 0 && group < 4) g_mixer.level[group] = (uint8_t)(byte < 0 ? 0 : byte > 255 ? 255 : byte);
+}
+
+void host_set_plug_flags(int flags) { g_mixer.plug_flags = flags & 0xff; }
+
+void host_set_tempo(double bpm) { g_seq.bpm = bpm < 20 ? 20 : bpm > 400 ? 400 : bpm; }
+
+void host_set_fx_timing(int track, int index)
+{
+    if (track >= 0 && track < SIM_TRACKS) g_seq.fx_timing[track] = index & 0x1f;
+}
+
 /* ---- voices ----------------------------------------------------------------------------------------------------- */
 
+/* The note's parameter words for onNoteOn: the latched words with the LFO evaluated at the voice start (which
+ * restarts note-triggered shapes); the arp track has no LFO. */
+static const uint32_t *note_params(int t)
+{
+    Track *tr = &g_tracks[t];
+    if (t == OPZ_TRACK_ARP) {
+        memcpy(tr->note_params, tr->current, sizeof tr->current);
+        tr->note_params[OPZ_NUM_PARAMS] = 0x3fffffff;
+    } else {
+        sim_lfo_note(&tr->lfo, tr->current, tr->note_params);
+    }
+    return tr->note_params;
+}
+
+/* A free voice starts a note: a glide from the track's previous note, the envelope's attack, onNoteOn. */
 static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time)
 {
     Track *tr = &g_tracks[t];
+    uint32_t *params = (uint32_t *)note_params(t);
+    uint32_t start = note_target(t, tr->last_note);
+    tr->last_note = note;
     v->active = 1;
     v->note = note;
     v->id = id;
     v->started = time;
+    v->age = 0;
     v->pending = 0;
-    v->pitch = note_pitch(t, note, tr->bend);
+    v->legato = 0;
+    v->target = note_target(t, note);
+    v->cur = start;
+    v->last_end = v->target;           /* as the OS: the first block's slope runs from the target */
+    v->glide = glide_step(start, v->target);
     sim_env_note_on(&v->env);
-    params_before(tr->current);
+    params_before(params);
     g_call = "onNoteOn";
-    s_e->onNoteOn(note, (uint8_t)vel, v->state, tr->current);
+    s_e->onNoteOn(note, (uint8_t)vel, v->state, params);
     g_call = NULL;
-    params_after(tr->current, "onNoteOn");
+    params_after(params, "onNoteOn");
     check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOn");
 }
 
-static Voice *alloc_voice(Track *tr)
+/* Legato: the sounding voice glides to the new note; no onNoteOn, no new attack. */
+static void legato_to(int t, Voice *v, int note, int id)
 {
-    Voice *best = NULL;
-    for (int i = 0; i < tr->nvoices; i++)
-        if (!tr->voices[i].active) return &tr->voices[i];
-    for (int i = 0; i < tr->nvoices; i++)          /* the oldest released voice */
-        if (!tr->voices[i].env.gate && (!best || tr->voices[i].started < best->started)) best = &tr->voices[i];
-    if (!best)
-        for (int i = 0; i < tr->nvoices; i++)
-            if (!best || tr->voices[i].started < best->started) best = &tr->voices[i];
-    g_host.stolen++;
+    v->target = note_target(t, note);
+    v->glide = glide_step(v->cur, v->target);
+    v->note = note;
+    v->id = id;
+    v->legato = 1;
+}
+
+/* A voice is stolen or killed: it fades (stage 5, ~7 ms); a stolen voice starts its new note when idle. */
+static void kill_voice(Voice *v, int call_off)
+{
+    sim_env_fade(&v->env);
+    v->pending = 0;
+    if (call_off) {
+        g_call = "onNoteOff";
+        s_e->onNoteOff(v->note, v->state);
+        g_call = NULL;
+        check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
+    }
+}
+
+/* Poly: the same note again > the last free voice > the oldest released > the oldest held. */
+static Voice *alloc_voice(Track *tr, int note)
+{
+    Voice *best = &tr->voices[0];
+    uint32_t best_score = 0;
+    for (int i = 0; i < tr->nvoices; i++) {
+        Voice *v = &tr->voices[i];
+        if (v->active && !v->pending && v->note == note) return v;
+        if (!v->active) {
+            best = v;
+            best_score = 0x40000000u;
+            continue;
+        }
+        uint32_t score = (!v->env.gate && !v->pending ? 0x20000000u : 0) + (uint32_t)v->age;
+        if (score > best_score) {
+            best = v;
+            best_score = score;
+        }
+    }
+    if (best->active) g_host.stolen++;
     return best;
+}
+
+/* The note-style mode: 0 poly, 1 legato, 2 mono (bass: poly is mono; drums 64-127 mono). */
+static int note_mode(int t)
+{
+    int b = g_tracks[t].bytes[OPZ_P_NOTE_STYLE];
+    if (t < OPZ_TRACK_BASS) return b >= 64 && b < 128 ? 2 : 0;
+    int m = (b * 3) >> 8;
+    m = m == 0 ? 0 : m == 1 ? 2 : 1;
+    return t == OPZ_TRACK_BASS && m == 0 ? 2 : m;
+}
+
+static void held_add(Track *tr, int note, int id)
+{
+    if (tr->nheld < 16) {
+        tr->held[tr->nheld] = note;
+        tr->held_id[tr->nheld++] = id;
+    }
+}
+
+static void held_remove_id(Track *tr, int id)
+{
+    for (int i = 0; i < tr->nheld; i++)
+        if (tr->held_id[i] == id) {
+            memmove(&tr->held[i], &tr->held[i + 1], sizeof(int) * (size_t)(tr->nheld - i - 1));
+            memmove(&tr->held_id[i], &tr->held_id[i + 1], sizeof(int) * (size_t)(tr->nheld - i - 1));
+            tr->nheld--;
+            return;
+        }
 }
 
 static void instrument_note_on(const Scenario *sc, const SimEvent *ev)
 {
-    int t = ev->track;
+    int t = ev->track, mode = note_mode(t);
     Track *tr = &g_tracks[t];
-    int style = tr->bytes[OPZ_P_NOTE_STYLE];
-    Voice *v;
-    if (t >= OPZ_TRACK_BASS && style >= 171 && tr->voices[0].active && tr->voices[0].env.gate &&
-        tr->voices[0].env.stage != OPZ_STAGE_IDLE) {
-        /* legato: the sounding voice only moves to the new pitch; no onNoteOn, no new attack */
-        tr->voices[0].note = ev->note;
-        tr->voices[0].id = ev->id;
-        return;
-    }
-    v = t >= OPZ_TRACK_BASS && style >= 86 ? &tr->voices[0] : alloc_voice(tr);   /* mono, legato: the first voice */
-    if (!v->initialized) {                       /* the voice's first note on this plug */
+    held_add(tr, ev->note, ev->id);
+    if (mode == 1)                                   /* legato on a held voice */
+        for (int i = 0; i < tr->nvoices; i++) {
+            Voice *v = &tr->voices[i];
+            if (v->active && v->env.gate && v->env.stage != OPZ_STAGE_IDLE && !v->pending) {
+                legato_to(t, v, ev->note, ev->id);
+                return;
+            }
+        }
+    if (t < OPZ_TRACK_BASS)                          /* drums: the key's previous hit fades first */
+        for (int i = 0; i < tr->nvoices; i++)
+            if (tr->voices[i].active && !tr->voices[i].pending && tr->voices[i].note == ev->note &&
+                tr->voices[i].env.stage != OPZ_STAGE_FADE)
+                kill_voice(&tr->voices[i], 1);
+    Voice *v = mode ? &tr->voices[0] : alloc_voice(tr, ev->note);
+    if (mode && v->active) g_host.stolen++;
+    if (!v->initialized) {                           /* the voice's first note on this plug */
         memset(s_scratch, 0xa5, sizeof s_scratch);
         uint32_t pack = sc->sample ? SIM_SAMPLE_PACK_ID : 0;
         g_call = "init";
-        s_e->init(v->state, (uint32_t)t, pack, (void *)(uintptr_t)pack, s_scratch);
+        s_e->init(v->state, (uint32_t)t, pack, v->mem, s_scratch);
         g_call = NULL;
         check_guard(v->state, OPZ_VOICE_STATE_BYTES, "init");
         v->initialized = 1;
     }
     if (v->active && v->env.stage != OPZ_STAGE_IDLE) {
-        sim_env_fade(&v->env);                   /* fade the busy voice; the note starts when it is idle */
+        sim_env_fade(&v->env);                       /* steal: fade, the note starts when the voice is idle */
         v->pending = 1;
         v->pending_note = ev->note;
         v->pending_id = ev->id;
         v->pending_vel = ev->velocity;
-        v->started = ev->time;
+        v->age = 0;
     } else {
         start_note(t, v, ev->note, ev->id, ev->velocity, ev->time);
     }
@@ -281,7 +440,35 @@ static void instrument_note_on(const Scenario *sc, const SimEvent *ev)
     if (used > tr->max_used) tr->max_used = used;
 }
 
-static void held_remove(Track *tr, int note)
+static void instrument_note_off(const SimEvent *ev)
+{
+    int t = ev->track;
+    Track *tr = &g_tracks[t];
+    held_remove_id(tr, ev->id);
+    for (int i = 0; i < tr->nvoices; i++) {
+        Voice *v = &tr->voices[i];
+        if (v->pending && v->pending_id == ev->id) {   /* the waiting note is cancelled: the fade becomes a release */
+            v->pending = 0;
+            g_call = "onNoteOff";
+            s_e->onNoteOff(ev->note, v->state);
+            g_call = NULL;
+            check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
+            sim_env_note_off(&v->env);
+        } else if (v->active && !v->pending && v->id == ev->id) {
+            if (t >= OPZ_TRACK_BASS && note_mode(t) && tr->nheld) {   /* back to the last held key, by legato */
+                legato_to(t, v, tr->held[tr->nheld - 1], tr->held_id[tr->nheld - 1]);
+                continue;
+            }
+            g_call = "onNoteOff";
+            s_e->onNoteOff(ev->note, v->state);
+            g_call = NULL;
+            check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
+            sim_env_note_off(&v->env);
+        }
+    }
+}
+
+static void fx_held_remove(Track *tr, int note)
 {
     for (int i = 0; i < tr->nheld; i++)
         if (tr->held[i] == note) {
@@ -308,6 +495,8 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         tr->bend = ev->value;
         break;
     case EV_TRANSPORT:
+        if (ev->value && !g_seq.playing)
+            for (int t = 0; t <= OPZ_TRACK_FX2; t++) sim_lfo_play(&g_tracks[t].lfo, g_tracks[t].current);
         sim_seq_transport(ev->value, ev->time);
         break;
     case EV_NOTE_ON:
@@ -327,19 +516,9 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         break;
     case EV_NOTE_OFF:
         if (inst_track) {
-            for (int i = 0; i < tr->nvoices; i++) {
-                Voice *v = &tr->voices[i];
-                if (v->pending && v->pending_id == ev->id) v->pending = 0;
-                if (v->active && v->id == ev->id) {
-                    g_call = "onNoteOff";
-                    s_e->onNoteOff(ev->note, v->state);
-                    g_call = NULL;
-                    check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
-                    sim_env_note_off(&v->env);
-                }
-            }
+            instrument_note_off(ev);
         } else if (fx_track) {
-            held_remove(tr, ev->note);
+            fx_held_remove(tr, ev->note);
             if (tr->nheld) {   /* another note is still held: the OS re-sends it, velocity 0 and no params */
                 g_call = "onNoteOn (re-sent held note, params = NULL)";
                 s_e->onNoteOn(tr->held[tr->nheld - 1], 0, s_fx_state, NULL);
@@ -356,22 +535,45 @@ void host_event(const Scenario *sc, const SimEvent *ev)
 
 /* ---- rendering -------------------------------------------------------------------------------------------------- */
 
-static void call_render(fract32 *out, Voice *v, uint32_t pitch, int32_t slope, Track *tr)
+static void call_render(fract32 *out, Voice *v, uint32_t pitch, int32_t slope, uint32_t *params)
 {
-    params_before(tr->current);
+    params_before(params);
     g_call = "render";
-    s_e->render(out, pitch, slope, v->state, tr->current, (ADSR *)&v->env);
+    s_e->render(out, pitch, slope, v->state, params, (ADSR *)&v->env);
     g_call = NULL;
-    params_after(tr->current, "render");
+    params_after(params, "render");
 }
 
 static int saturated(fract32 x) { return x == INT32_MAX || x == INT32_MIN; }
 
-static void render_voice(int t, Voice *v)
+/* The voice's pitch for this block (Voice::render): the target from the note, the portamento glide (64 / rate
+ * seconds whatever the interval; legato without portamento: 16 ms), then bend and vibrato. */
+static uint32_t voice_pitch_end(int t, Voice *v, const uint32_t *params)
 {
     Track *tr = &g_tracks[t];
-    uint32_t end = note_pitch(t, v->note, tr->bend);
-    int32_t slope = (int32_t)(end - v->pitch) >> 6;
+    v->target = note_target(t, v->note);
+    uint32_t porta = params[OPZ_P_PORTAMENTO] & 0x7fffffffu;
+    int64_t rate = 0;
+    if (porta) rate = 32 + ((((0x7fffffffu - porta) >> 16) * 0xcccdu) >> 20);
+    else if (v->legato) rate = 4000;
+    else v->cur = v->target;
+    if (rate) {
+        int64_t c = (int64_t)v->cur + rate * v->glide;
+        if (v->glide > 0) c = c < (int64_t)v->target ? c : v->target;
+        else c = c > (int64_t)v->target ? c : v->target;
+        v->cur = c < 0 ? 0 : c > 0xffffffffLL ? 0xffffffffu : (uint32_t)c;
+    }
+    int64_t vib = ((int64_t)(int32_t)params[OPZ_NUM_PARAMS] - 0x3fffffff) * 2;   /* the LFO's pitch word */
+    if (vib > SIM_FULL) vib = SIM_FULL;
+    if (vib < INT32_MIN) vib = INT32_MIN;
+    return detune(detune(v->cur, tr->bend), (double)vib * 400.0 / 2147483648.0);
+}
+
+static void render_voice(int t, Voice *v, uint32_t *params)
+{
+    Track *tr = &g_tracks[t];
+    uint32_t end = voice_pitch_end(t, v, params);
+    int32_t slope = (int32_t)(end - v->last_end) >> 6;
     if (s_check_add) {
         /* Render from the same state into +PROBE and -PROBE buffers, then for real into the track buffer: an engine
          * that adds into out gives the same contribution three times. */
@@ -380,15 +582,15 @@ static void render_voice(int t, Voice *v)
         SimEnv env = v->env;
         memcpy(save, v->state, sizeof save);
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) a[i] = PROBE, b[i] = -PROBE;
-        call_render(a, v, v->pitch, slope, tr);
+        call_render(a, v, v->last_end, slope, params);
         memcpy(v->state, save, sizeof save);
         v->env = env;
-        call_render(b, v, v->pitch, slope, tr);
+        call_render(b, v, v->last_end, slope, params);
         memcpy(v->state, save, sizeof save);
         v->env = env;
         memcpy(before, tr->buf, sizeof before);
         double t0 = now_ns();
-        call_render(tr->buf, v, v->pitch, slope, tr);
+        call_render(tr->buf, v, v->last_end, slope, params);
         g_host.inst_ns += now_ns() - t0;
         int overwrite = 1, probes_differ = 0, real_differs = 0, any = 0;
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) {
@@ -411,14 +613,17 @@ static void render_voice(int t, Voice *v)
         }
     } else {
         double t0 = now_ns();
-        call_render(tr->buf, v, v->pitch, slope, tr);
+        call_render(tr->buf, v, v->last_end, slope, params);
         g_host.inst_ns += now_ns() - t0;
     }
     check_guard(v->state, OPZ_VOICE_STATE_BYTES, "render");
-    v->pitch = end;
+    v->last_end = end;
+    v->age++;
     if (v->env.stage == OPZ_STAGE_IDLE) {          /* the host frees the voice, or starts the note waiting for it */
+        sim_env_free(&v->env);
+        v->active = 0;
+        v->legato = 0;
         if (v->pending) start_note(t, v, v->pending_note, v->pending_id, v->pending_vel, v->started);
-        else v->active = 0;
     }
 }
 
@@ -431,53 +636,44 @@ static void smooth(Track *tr)
     }
 }
 
-void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
+/* The block's words of a track: the LFO on the smoothed words; the arp track has none and keeps the previous
+ * track's (lead's) words 14-17. */
+static void track_lfo(int t)
 {
-    for (int t = 0; t < SIM_TRACKS; t++) smooth(&g_tracks[t]);
-
-    if (!s_e->is_fx) {
-        int active = 0;
-        for (int t = 0; t < SIM_INSTR_TRACKS; t++) {
-            Track *tr = &g_tracks[t];
-            if (!tr->nvoices) continue;
-            memset(tr->buf, 0, sizeof tr->buf);
-            for (int v = 0; v < tr->nvoices; v++)
-                if (tr->voices[v].active) {
-                    render_voice(t, &tr->voices[v]);
-                    g_host.voice_blocks++;
-                }
-            for (int v = 0; v < tr->nvoices; v++) active += tr->voices[v].active;
-            for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-                l[i] = opz_add_q31(l[i], tr->buf[2 * i]);
-                r[i] = opz_add_q31(r[i], tr->buf[2 * i + 1]);
-            }
-        }
-        g_host.active = active;
-        return;
+    Track *tr = &g_tracks[t];
+    if (t == OPZ_TRACK_ARP) {
+        memcpy(tr->mod, tr->current, 14 * sizeof(uint32_t));
+        memcpy(tr->mod + 14, g_tracks[OPZ_TRACK_LEAD].mod + 14, 4 * sizeof(uint32_t));
+        tr->mod[OPZ_NUM_PARAMS] = 0x3fffffff;
+    } else {
+        sim_lfo_render(&tr->lfo, tr->current, tr->mod);
     }
+    tr->lfo_ok = 1;
+}
 
-    if (sc->input != IN_EXTERNAL) gen_input(sc, t0, l, r);
-    Track *ft = &g_tracks[sc->fx_track];
-    int master = sc->fx_track == OPZ_TRACK_MASTER;
+/* Run the effect under test on its track, with the ABI checks: in read-only and out fully written (fx1, fx2, tape),
+ * or in place with out = NULL (master). */
+static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *out)
+{
+    Track *ft = &g_tracks[track];
+    int master = out == NULL;
     fract32 bend = ft->bend >= 200 ? SIM_FULL : (fract32)((int64_t)ft->bend * 2147483647 / 200);
-    fract32 in[SIM_BLOCK_VALUES], copy[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES];
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        in[2 * i] = l[i];
-        in[2 * i + 1] = r[i];
-    }
+    fract32 copy[SIM_BLOCK_VALUES];
+    uint32_t words[OPZ_NUM_PARAMS];
+    memcpy(words, params, sizeof words);
     memcpy(copy, in, sizeof copy);
-    for (int i = 0; i < SIM_BLOCK_VALUES; i++) out[i] = (fract32)FX_OUT_FILL;
-    params_before(ft->current);
+    if (!master)
+        for (int i = 0; i < SIM_BLOCK_VALUES; i++) out[i] = (fract32)FX_OUT_FILL;
+    params_before(words);
     double ts = now_ns();
     g_call = "renderFX";
     g_call_master = master;
-    s_e->renderFX(ft->current, bend, s_fx_state, in, master ? NULL : out, sc->gain);   /* master: in place */
+    s_e->renderFX(words, bend, s_fx_state, in, out, track == OPZ_TRACK_MASTER ? SIM_FULL : s_fx_gain);
     g_call = NULL;
     g_host.fx_ns += now_ns() - ts;
     g_host.fx_blocks++;
-    params_after(ft->current, "renderFX");
+    params_after(words, "renderFX");
     check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "renderFX");
-    const fract32 *res = master ? in : out;
     if (!master) {
         int unwritten = 0;
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) unwritten += out[i] == (fract32)FX_OUT_FILL;
@@ -486,9 +682,65 @@ void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
                        "not hold the input)", s_e->name, unwritten, SIM_BLOCK_VALUES);
         if (memcmp(copy, in, sizeof copy)) ONCE_ERROR("%s: renderFX wrote into in (read-only on fx1, fx2 and tape)", s_e->name);
     }
+    if (memcmp(copy, master ? in : out, sizeof copy)) g_host.unchanged = 0;
+}
+
+void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
+{
+    for (int t = 0; t < SIM_TRACKS; t++) {
+        smooth(&g_tracks[t]);
+        g_tracks[t].lfo_ok = 0;
+    }
+    for (int t = 0; t < SIM_INSTR_TRACKS; t++) track_lfo(t);
+    for (int t = OPZ_TRACK_FX1; t <= OPZ_TRACK_FX2; t++) track_lfo(t);
+
+    if (!s_e->is_fx) {
+        int active = 0;
+        if (g_chain) chain_begin_block();
+        for (int t = 0; t < SIM_INSTR_TRACKS; t++) {
+            Track *tr = &g_tracks[t];
+            if (!tr->nvoices) continue;
+            memset(tr->buf, 0, sizeof tr->buf);
+            int rendered = 0;
+            for (int v = 0; v < tr->nvoices; v++)
+                if (tr->voices[v].active) {
+                    render_voice(t, &tr->voices[v], tr->mod);
+                    g_host.voice_blocks++;
+                    rendered = 1;
+                }
+            for (int v = 0; v < tr->nvoices; v++) active += tr->voices[v].active;
+            if (g_chain) {
+                chain_track(t, tr->buf, tr->mod, rendered);
+                continue;
+            }
+            for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+                l[i] = opz_add_q31(l[i], tr->buf[2 * i]);
+                r[i] = opz_add_q31(r[i], tr->buf[2 * i + 1]);
+            }
+        }
+        g_host.active = active;
+        if (g_chain) chain_end_block(l, r, run_effect);
+        return;
+    }
+
+    if (sc->input != IN_EXTERNAL) gen_input(sc, t0, l, r);
+    fract32 in[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES];
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        in[2 * i] = l[i];
+        in[2 * i + 1] = r[i];
+    }
+    if (g_chain) {                                  /* the input plays as the lead track's sound, through its sends */
+        chain_begin_block();
+        chain_track(OPZ_TRACK_LEAD, in, g_tracks[OPZ_TRACK_LEAD].mod, 1);
+        chain_end_block(l, r, run_effect);
+        return;
+    }
+    int track = sc->fx_track, master = track == OPZ_TRACK_MASTER;
+    const uint32_t *params = g_tracks[track].lfo_ok ? g_tracks[track].mod : g_tracks[track].current;
+    run_effect(track, params, in, master ? NULL : out);
+    const fract32 *res = master ? in : out;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         l[i] = res[2 * i];
         r[i] = res[2 * i + 1];
     }
-    if (memcmp(copy, res, sizeof copy)) g_host.unchanged = 0;
 }

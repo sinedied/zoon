@@ -1,0 +1,14 @@
+# Host self-test: the envelope's rates are the OS's. Release byte 64 (index 32): tau 184 ms, freed 1.40 s after
+# full scale; release byte 0: freed within 6 ms. Attack byte 64: 0.99 after 131 ms.
+tempo 120
+steps 16
+tail 1.0
+track lead
+preset 0 0 64 0 255 64 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 C4 2 100
+expect busy 12            # 0.25 s + 1.25 s: still releasing
+expect idle 14            # 0.25 s + 1.5 s: freed
+param release 0 15
+note 16 C4 1 100
+expect busy 16.5
+expect idle 17.5          # attack (131 ms) cut short by the note-off at 125 ms, released in ~6 ms

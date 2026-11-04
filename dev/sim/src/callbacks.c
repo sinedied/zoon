@@ -2,8 +2,8 @@
  * callbacks.c — opzsim's ModuleCallbackInterface: sequencer keys and clock, the host envelopes (ADSR and drum AHD),
  * the five shared tables in the device formats, and sample access.
  *
- * The envelope stage machines follow the OS's behaviour as documented in dev/sdk/README.md; the attack and
- * decay/release rate curves and the tables are generated from formulas (fits to the device's curves), never copied.
+ * The envelope stage machines follow the OS's (dev/docs/host.md "Envelope"); the attack and decay/release tables
+ * and the shared tables are generated from formulas that reproduce the device's to 1 LSB, never copied.
  * All maths that feeds audio is libm-free and built with -ffp-contract=off, so renders are the same on every machine.
  */
 #include <stdio.h>
@@ -11,7 +11,7 @@
 
 #include "host.h"
 
-SimSeq g_seq = { .bpm = 120, .playing = 1 };
+SimSeq g_seq = { .bpm = 120, .playing = 1, .fx_timing = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 } };
 int g_sample_loaded;
 
 #define PI  3.14159265358979323846
@@ -80,6 +80,7 @@ static int16_t s_sine16[OPZ_SINE16_LEN];
 static fract32 s_rf[5][OPZ_RF_ROWS * OPZ_RF_COLS];
 static const fract32 *s_rf_ptr[5];
 static fract32 s_release[OPZ_RELEASE_LEN];
+static fract32 s_attack[128];
 
 static void rf_column(int col, int row, double c[5])
 {
@@ -128,11 +129,18 @@ static void tables_init(void)
             for (int k = 0; k < 5; k++) s_rf[k][row * OPZ_RF_COLS + col] = q31(c[k]);
         }
     for (int k = 0; k < 5; k++) s_rf_ptr[k] = s_rf[k];
-    for (int i = 0; i < OPZ_RELEASE_LEN; i++) {
-        double tau = i == 0 ? 33.64711 : 0.9581 + 248.8227 * i + 11.72398 * sim_exp(0.079528 * i);
+    for (int i = 0; i < OPZ_RELEASE_LEN; i++) {   /* decay/release: e^(-1/tau), tau in samples */
+        double tau = i == 0 ? 33.6471095 : 0.957620 + 248.822678 * i + 11.724448 * sim_exp(10.1 * i / 127.0);
         s_release[i] = q31(sim_exp(-1.0 / tau));
     }
+    for (int i = 1; i < 128; i++)                    /* attack step per sample: 2.017 / step samples to 0.99 */
+        s_attack[i] = q31(0.00574198125 * sim_exp(-11.1 * i / 127.0));
+    s_attack[0] = 10 * s_attack[1] - 4;
 }
+
+const fract32 *sim_sine_table(void) { return s_sine; }
+const fract32 *sim_klp_table(void) { return s_klp; }
+const fract32 *const *sim_rf_tables(void) { return s_rf_ptr; }
 
 /* ---- sequencer ------------------------------------------------------------------------------------------------ */
 
@@ -188,55 +196,39 @@ void sim_seq_clock(int64_t t)
     }
 }
 
-/* ---- envelopes ------------------------------------------------------------------------------------------------ */
+/* ---- envelopes (dev/docs/host.md "Envelope") ------------------------------------------------------------------ */
 
-#define ENV_THRESHOLD   0x0010624E   /* ~ -66 dB: release and fade end here, the voice is freed */
-#define ENV_ATTACK_DONE 0x7EB85200   /* 0.99 */
+#define ENV_THRESHOLD   0x0010624D   /* -66 dB: release and fades end at or below it, the voice is freed */
+#define ENV_ATTACK_DONE 0x7EB851EC   /* 0.99 */
 #define ENV_IDLE_COEF   0x70000000
-
-static int32_t s_attack_step[128], s_decay_coef[128];
-
-/* Rate curves (fits): attack step per sample 2^(-7.444 - 16 i / 127) (i = 0: 0.0526), decay/release time constant
- * 250 i + 11.5 * 2^(0.115 i) samples (i = 0: 33.6), coefficient e^(-1/tau). i = parameter >> 24. */
-static void env_init(void)
-{
-    for (int i = 0; i < 128; i++) {
-        double step = i == 0 ? 0.0526142940 : sim_exp2(-7.444 - 16.0 * i / 127.0);
-        s_attack_step[i] = (int32_t)(step * 2147483648.0);
-        double tau = i == 0 ? 33.6 : 250.0 * i + 11.5 * sim_exp2(0.115 * i);
-        double c = sim_exp(-1.0 / tau);
-        s_decay_coef[i] = c >= 1.0 ? SIM_FULL : (int32_t)(c * 2147483648.0);
-    }
-}
-
-static int32_t fade_limit(int32_t level) { return (int32_t)(((uint64_t)(uint32_t)level * 0x4D7A7880u) >> 37); }
-
-static int fade_step(SimEnv *e)
-{
-    if (e->level < ENV_THRESHOLD) return 0;
-    int32_t lim = fade_limit(e->level);
-    int32_t st = e->step == INT32_MIN ? SIM_FULL : (e->step < 0 ? -e->step : e->step);
-    e->step = -(st < lim ? st : lim);
-    return 1;
-}
+#define ENV_FADE_LIMIT  0x4D7A786C   /* 0.6053: a fade loses at most level * 0.6053 / 64 per sample */
 
 static void env_idle(SimEnv *e)
 {
     e->stage = OPZ_STAGE_IDLE;
-    e->coef = ENV_IDLE_COEF;
     e->step = 0;
+    e->coef = ENV_IDLE_COEF;
+}
+
+/* stages 5 and 6 of both callbacks: the step can only shrink, coef is left as it is */
+static int fade_step(SimEnv *e)
+{
+    if (e->level <= ENV_THRESHOLD) return 0;
+    int32_t lim = opz_mul_q31(e->level, ENV_FADE_LIMIT) >> 6, cur = opz_sub_q31(0, e->step);
+    e->step = opz_sub_q31(0, cur < lim ? cur : lim);
+    return 1;
 }
 
 static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
 {
     SimEnv *e = (SimEnv *)env;
     int32_t sustain = (int32_t)(s & 0x7fffffff);
-    int32_t decay = s_decay_coef[(d >> 24) & 127], rel = s_decay_coef[(r >> 24) & 127];
-    if (decay < s_decay_coef[1]) decay = s_decay_coef[1];          /* decay is never faster than index 1 */
-    e->attack_step = s_attack_step[(a >> 24) & 127];
-    if (e->release) {
-        if (e->stage != OPZ_STAGE_IDLE && e->stage < OPZ_STAGE_FADE) {
-            e->coef = rel;
+    int32_t dcoef = s_release[(d >> 24) & 127], rcoef = s_release[(r >> 24) & 127];
+    if (dcoef < s_release[1]) dcoef = s_release[1];          /* decay is never faster than index 1 */
+    e->attack_step = s_attack[(a >> 24) & 127];
+    if (e->release) {                                        /* note-off: release from any stage */
+        if (e->stage != OPZ_STAGE_IDLE) {
+            e->coef = rcoef;
             e->step = 0;
             e->stage = OPZ_STAGE_RELEASE;
         }
@@ -245,29 +237,27 @@ static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t 
     switch (e->stage) {
     case OPZ_STAGE_ATTACK:
         if (e->level < ENV_ATTACK_DONE) {
-            e->coef = SIM_FULL;
             e->step = e->attack_step;
+            e->coef = SIM_FULL;
             return;
         }
         e->stage = OPZ_STAGE_DECAY;
         /* fall through */
     case OPZ_STAGE_DECAY:
         if (e->level > sustain) {
-            e->coef = decay;
+            e->coef = dcoef;
             e->step = 0;
-            return;
+        } else {
+            e->stage = OPZ_STAGE_SUSTAIN;                     /* the decay's coef runs one more block */
         }
-        e->stage = OPZ_STAGE_SUSTAIN;
-        /* fall through */
-    case OPZ_STAGE_SUSTAIN: {
-        int64_t diff = (int64_t)sustain - e->level;
-        e->coef = SIM_FULL;
-        e->step = (int32_t)(diff >> 8);
         return;
-    }
+    case OPZ_STAGE_SUSTAIN:
+        e->step = opz_sub_q31(sustain, e->level) >> 8;
+        e->coef = SIM_FULL;
+        return;
     case OPZ_STAGE_RELEASE:
-        if (e->level >= ENV_THRESHOLD) {
-            e->coef = rel;
+        if (e->level > ENV_THRESHOLD) {
+            e->coef = rcoef;
             e->step = 0;
             return;
         }
@@ -282,18 +272,12 @@ static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t 
     env_idle(e);
 }
 
-static int32_t mul_q31(int64_t a, int64_t b)
-{
-    int64_t p = a * b;
-    return p == ((int64_t)1 << 62) ? SIM_FULL : (int32_t)(p >> 31);
-}
-
-/* The drum envelope: positions along the sound, stage 1 attack, 7 hold, 4 decay, 0 done; note-off is ignored. */
+/* The drum envelope: positions along the sound, stage 1 attack, 7 hold, 4 decay, 0 done; note-off is ignored (its
+ * release flag stays set). */
 static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t hold_end, uint32_t decay_end,
                        fract32 coef, fract32 shape)
 {
     SimEnv *e = (SimEnv *)env;
-    e->release = 0;
     switch (e->stage) {
     case OPZ_STAGE_ATTACK:
         if (attack_end > pos) {
@@ -319,15 +303,11 @@ static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t ho
         int64_t f = (int64_t)(int32_t)left * ((int64_t)1 << 31) / (span ? span : 1);
         if (f > SIM_FULL) f = SIM_FULL;
         if (f < INT32_MIN) f = INT32_MIN;
-        int32_t t = mul_q31(mul_q31(mul_q31(f, shape), shape), shape);
-        int64_t d = (int64_t)SIM_FULL - t;
-        uint32_t u = (uint32_t)(d > SIM_FULL ? SIM_FULL : d < INT32_MIN ? INT32_MIN : d);
-        uint64_t u4 = (uint64_t)u * u >> 31;
-        u4 = (u4 * u) >> 31;
-        u4 = (uint32_t)((u4 * u) >> 31);
+        fract32 u = opz_sub_q31(SIM_FULL, opz_mul_q31(opz_mul_q31(opz_mul_q31(shape, (fract32)f), shape), shape));
+        fract32 u4 = opz_mul_q31(u, opz_mul_q31(u, opz_mul_q31(u, u)));
         int32_t lin = -(e->level / (int32_t)(left > OPZ_BLOCK_FRAMES ? left : OPZ_BLOCK_FRAMES));
         e->coef = coef;
-        e->step = (int32_t)(((int64_t)u4 * lin) >> 31);
+        e->step = opz_mul_q31(u4, lin);
         return;
     }
     case OPZ_STAGE_FADE:
@@ -335,8 +315,8 @@ static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t ho
         break;
     case OPZ_STAGE_FADE2:
         e->coef = SIM_FULL;
-        if (e->level >= ENV_THRESHOLD) {
-            e->step = -fade_limit(e->level);
+        if (e->level > ENV_THRESHOLD) {
+            e->step = -(opz_mul_q31(e->level, ENV_FADE_LIMIT) >> 6);
             return;
         }
         break;
@@ -346,35 +326,43 @@ static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t ho
     env_idle(e);
 }
 
-/* A free voice starts: level 0, attack. */
+/* A voice starts: level 0, attack with the last attack step, gate on. */
 void sim_env_note_on(SimEnv *e)
 {
     e->level = 0;
-    e->stage = OPZ_STAGE_ATTACK;
     e->coef = SIM_FULL;
-    if (e->attack_step == 0) e->attack_step = s_attack_step[0];
     e->step = e->attack_step;
-    e->new_note = 1;
-    e->release = 0;
+    e->stage = OPZ_STAGE_ATTACK;
     e->gate = 1;
+    e->release = 0;
 }
 
+/* Note-off: the next updateParametersADSR moves the envelope to its release. */
 void sim_env_note_off(SimEnv *e)
 {
-    e->new_note = 0;
     e->release = 1;
     e->gate = 0;
 }
 
-/* A busy voice that must take a new note fades first (stage 5, about -level/256 per sample). */
+/* A voice is stolen or killed: stage 5, about -level/256 per sample, ~7 ms to idle. */
 void sim_env_fade(SimEnv *e)
 {
-    int64_t lvl = e->level < 0 ? 0 : e->level;
     e->stage = OPZ_STAGE_FADE;
     e->coef = 0x7f000000;
-    e->step = -(int32_t)((lvl * 8388607) >> 31);
-    e->release = 0;
+    e->step = -opz_mul_q31(e->level, 0x007fffff);
     e->gate = 0;
+    e->release = 0;
+}
+
+/* The voice is freed. */
+void sim_env_free(SimEnv *e)
+{
+    e->level = 0;
+    e->coef = 0;
+    e->step = 0;
+    e->stage = OPZ_STAGE_IDLE;
+    e->gate = 0;
+    e->release = 0;
 }
 
 /* ---- samples, presets, IIR ------------------------------------------------------------------------------------ */
@@ -411,7 +399,6 @@ static void iir_filter(IIRFilter *f, fract16 *buf, uint8_t n)
 void sim_callbacks_init(ModuleCallbackInterface *cb)
 {
     tables_init();
-    env_init();
     for (int i = 0; i < SAMPLE_FRAMES; i++) {
         double v = 0.5 * sim_exp2(-4.0 * i / SAMPLE_FRAMES) * sim_sin(2 * PI * 440.0 * i / OPZ_SAMPLE_RATE);
         s_sample[i] = (int16_t)(int32_t)(v * 32767.0 + (v >= 0 ? 0.5 : -0.5));

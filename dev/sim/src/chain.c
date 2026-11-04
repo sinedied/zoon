@@ -1,0 +1,163 @@
+/*
+ * chain.c — the OS's audio chain after the engines, opt-in (`chain on`, `--chain`, host_chain): per instrument track
+ * the track filter (unless plug flag 0x04), the DC blocker, the group and track gains, the FX1/FX2/tape sends and the
+ * dry crossfade; the drum and synth buses and their soft clip; FX1 = op-zoo's delay, FX2 = op-zoo's reverb (or the
+ * effect under test on its track), each followed by its track filter and DC blocker; tape (only the effect under
+ * test); the master stage. dev/docs/host.md describes the OS behaviour this models; the code is our own.
+ *
+ * Integer Q31 maths on interleaved stereo blocks, like the engines, so renders are the same on every machine.
+ */
+#include <string.h>
+
+#include "host.h"
+
+int g_chain;
+SimMixer g_mixer = { .level = { 128, 128, 48, 128 }, .plug_flags = 0, .fx_engine_track = -1 };
+
+static fract32 s_bus[2][SIM_BLOCK_VALUES];          /* drum (tracks 1-4) and synth (5-8) buses */
+static fract32 s_fxin[3][SIM_BLOCK_VALUES];         /* FX1, FX2 and tape inputs */
+static fract32 s_main[SIM_BLOCK_VALUES];
+static SimDc s_dc[SIM_TRACKS];
+static SimFilter s_filter[SIM_TRACKS];
+static fract32 s_dry[SIM_TRACKS];                   /* the dry (bus) gain, ramped per value */
+static uint8_t s_dry_init[SIM_TRACKS];
+static fract32 s_group[2];                          /* smoothed drum/synth level words */
+static SimDelay s_delay;
+static SimReverb s_reverb;
+static SimMaster s_master;
+
+static fract32 q(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
+static fract32 add(fract32 a, fract32 b) { return opz_add_q31(a, b); }
+static fract32 sub(fract32 a, fract32 b) { return opz_sub_q31(a, b); }
+
+/* The mixer's drum/synth level w, applied x8: 0.1 w + 0.0125 up to the middle, then 0.9375 (w - 0.5) + 0.0625. */
+static fract32 group_gain(fract32 w)
+{
+    if (w <= 0x40000000) return add(q(w, 0x0ccccccd), 0x0199999a);
+    return add(q(add(w, (fract32)0xc0000000), 0x78000000), 0x08000000);
+}
+
+void chain_reset(void)
+{
+    memset(s_dc, 0, sizeof s_dc);
+    memset(s_filter, 0, sizeof s_filter);
+    for (int t = 0; t < SIM_TRACKS; t++) s_filter[t].reset = 1;
+    memset(s_dry_init, 0, sizeof s_dry_init);
+    for (int g = 0; g < 2; g++) s_group[g] = (fract32)opz_param_from_byte(g_mixer.level[g]);
+    sim_delay_reset(&s_delay);
+    sim_reverb_reset(&s_reverb);
+    sim_master_reset(&s_master);
+}
+
+void chain_begin_block(void)
+{
+    memset(s_bus, 0, sizeof s_bus);
+    memset(s_fxin, 0, sizeof s_fxin);
+    memset(s_main, 0, sizeof s_main);
+    for (int g = 0; g < 2; g++) {   /* the mixer bytes are smoothed like params 0-11 */
+        uint32_t t = opz_param_from_byte(g_mixer.level[g]), w = (uint32_t)s_group[g];
+        s_group[g] = (fract32)(63 * (w >> 6) + (t >> 6) + (t >> 25));
+    }
+}
+
+/* A send to FX1/FX2 is squared for TE's delay (plug 34) and for plugs with flag 0x20: FX1 runs op-zoo's delay
+ * model, so its sends are squared unless the effect under test sits there without the flag. */
+static int send_squared(int fx_track)
+{
+    if (g_mixer.fx_engine_track == fx_track) return (g_mixer.plug_flags & 0x20) != 0;
+    return fx_track == OPZ_TRACK_FX1;
+}
+
+static const uint32_t *fx_words(int track)
+{
+    return g_tracks[track].lfo_ok ? g_tracks[track].mod : g_tracks[track].current;
+}
+
+void chain_track(int t, fract32 *x, const uint32_t *params, int rendered)
+{
+    Track *tr = &g_tracks[t];
+    tr->idle_blocks = rendered ? 0 : tr->idle_blocks < 1000 ? tr->idle_blocks + 1 : 1000;
+    if (tr->idle_blocks >= 1000) return;                 /* 1.45 s without a voice: the track is skipped */
+    if (rendered && !(g_mixer.plug_flags & 0x04))
+        sim_filter_block(&s_filter[t], x, params[OPZ_P_FILTER], params[OPZ_P_RESONANCE], t == OPZ_TRACK_BASS);
+    else
+        s_filter[t].reset = 1;
+    sim_dc_block(&s_dc[t], x);
+
+    fract32 s1 = (fract32)params[OPZ_P_FX1_SEND], s2 = (fract32)params[OPZ_P_FX2_SEND];
+    if (send_squared(OPZ_TRACK_FX1)) s1 = q(s1, s1);
+    if (send_squared(OPZ_TRACK_FX2)) s2 = q(s2, s2);
+    fract32 nd1 = sub(SIM_FULL, (fract32)g_tracks[OPZ_TRACK_FX1].current[OPZ_P_PORTAMENTO]);
+    fract32 nd2 = sub(SIM_FULL, (fract32)g_tracks[OPZ_TRACK_FX2].current[OPZ_P_PORTAMENTO]);
+    fract32 keep1 = sub(SIM_FULL, q(s1, nd1)), keep2 = sub(SIM_FULL, q(s2, nd2));
+    fract32 g1 = s1, g2 = q(s2, keep1);                   /* FX2 gets what FX1's crossfade left */
+    fract32 tape = g_mixer.fx_engine_track == OPZ_TRACK_TAPE ? SIM_FULL : 0;
+    fract32 dry = q(keep1, keep2);
+    fract32 group = group_gain(s_group[t >= OPZ_TRACK_BASS]);
+    if (!s_dry_init[t]) {
+        s_dry[t] = dry;
+        s_dry_init[t] = 1;
+    }
+    fract32 m = s_dry[t], step = sub(dry, m) >> 7;        /* reaches the new dry gain by the end of the block */
+    fract32 *bus = s_bus[t >= OPZ_TRACK_BASS];
+    for (int i = 0; i < SIM_BLOCK_VALUES; i++) {
+        fract32 y = opz_shl_q31(q(group, x[i]), 3);         /* x the track's gain byte, 255 = 1 */
+        s_fxin[0][i] = add(s_fxin[0][i], q(g1, y));
+        s_fxin[1][i] = add(s_fxin[1][i], q(g2, y));
+        s_fxin[2][i] = add(s_fxin[2][i], q(tape, y));
+        bus[i] = add(bus[i], q(m, y));
+        m = add(m, step);
+    }
+    s_dry[t] = dry;
+}
+
+/* FX1's timing as the sequencer gives it (key 2, index 8; `seq 2 N` overrides it). */
+static int fx1_timing(void)
+{
+    return g_seq.override_set[2] ? g_seq.override_value[2] : g_seq.fx_timing[OPZ_TRACK_FX1];
+}
+
+/* An FX track's return: its filter and DC blocker, then into the main mix at unity. */
+static void fx_return(int track, fract32 *out)
+{
+    const uint32_t *p = fx_words(track);
+    sim_filter_block(&s_filter[track], out, p[OPZ_P_FILTER], p[OPZ_P_RESONANCE], 0);
+    sim_dc_block(&s_dc[track], out);
+    for (int i = 0; i < SIM_BLOCK_VALUES; i++) s_main[i] = add(s_main[i], out[i]);
+}
+
+void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx)
+{
+    fract32 out[SIM_BLOCK_VALUES];
+    for (int i = 0; i < SIM_BLOCK_VALUES; i++) {          /* the buses: y = x + (x - x^3) / 2 on their sum */
+        fract32 x = add(s_bus[0][i], s_bus[1][i]);
+        s_main[i] = add(x, sub(x, q(x, q(x, x))) >> 1);
+    }
+    if (g_mixer.fx_engine_track == OPZ_TRACK_TAPE) {      /* tape: only an effect under test plays there */
+        const uint32_t *p = g_tracks[OPZ_TRACK_TAPE].current;
+        render_fx(OPZ_TRACK_TAPE, p, s_fxin[2], out);
+        sim_filter_block(&s_filter[OPZ_TRACK_TAPE], out, p[OPZ_P_FILTER], p[OPZ_P_RESONANCE], 0);
+        sim_dc_block(&s_dc[OPZ_TRACK_TAPE], out);
+        fract32 t1 = (fract32)p[OPZ_P_FX1_SEND], t2 = (fract32)p[OPZ_P_FX2_SEND], dry = sub(SIM_FULL, t2);
+        for (int i = 0; i < SIM_BLOCK_VALUES; i++) {
+            s_main[i] = add(s_main[i], q(dry, out[i]));
+            s_fxin[0][i] = add(s_fxin[0][i], q(t1, out[i]));
+            s_fxin[1][i] = add(s_fxin[1][i], q(t2, out[i]));
+        }
+    }
+    for (int k = 0; k < 2; k++) {
+        int track = OPZ_TRACK_FX1 + k;
+        const uint32_t *p = fx_words(track);
+        if (g_mixer.fx_engine_track == track) render_fx(track, p, s_fxin[k], out);
+        else if (k == 0) sim_delay_render(&s_delay, p, fx1_timing(), s_fxin[0], out, SIM_FULL);
+        else sim_reverb_render(&s_reverb, p, s_fxin[1], out, SIM_FULL);
+        fx_return(track, out);
+    }
+    if (g_mixer.fx_engine_track == OPZ_TRACK_MASTER)       /* in place on the main mix */
+        render_fx(OPZ_TRACK_MASTER, g_tracks[OPZ_TRACK_MASTER].current, s_main, NULL);
+    sim_master_render(&s_master, g_tracks[OPZ_TRACK_MASTER].current, s_main);
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        l[i] = s_main[2 * i];
+        r[i] = s_main[2 * i + 1];
+    }
+}

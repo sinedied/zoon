@@ -84,6 +84,7 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   const json = join(dir, `${name}.json`);
   const args = ["-e", dylib, "-o", wav, "-j", json, "--track", defaultTrack(e)];
   if (Number.isInteger(e.manifest.plug?.trackmask)) args.push("--trackmask", String(e.manifest.plug.trackmask));
+  if (Number.isInteger(e.manifest.plug?.flags)) args.push("--flags", String(e.manifest.plug.flags));
   if (opts.werror !== false) args.push("--werror");
   if (opts.verbose) args.push("-v");
   args.push(scenario);

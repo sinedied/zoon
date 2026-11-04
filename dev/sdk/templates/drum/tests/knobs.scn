@@ -4,7 +4,7 @@ tempo 120
 steps 32
 tail 3.0
 track snare
-preset 128 0 0 255 255 255 0 0 128 0 128 200 0 0 64 0 0 0
+preset 128 0 0 255 255 255 0 0 128 0 128 200 0 128 100 255 0 0
 sweep p1 0 255 0 8
 sweep p2 0 255 0 8
 note 0 F3 1 100

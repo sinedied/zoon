@@ -109,11 +109,15 @@ void scenario_defaults(Scenario *sc, int default_track)
     sc->gain = SIM_FULL;
     sc->input = IN_SILENCE;
     sc->fx_track = default_track >= OPZ_TRACK_FX1 ? default_track : OPZ_TRACK_FX1;
+    for (int g = 0; g < 4; g++) sc->mixer[g] = -1;
     for (int t = 0; t < SIM_TRACKS; t++) {
         sc->params[t][OPZ_P_SUSTAIN] = 255;
         sc->params[t][OPZ_P_FILTER] = 128;
         sc->params[t][OPZ_P_PAN] = 128;
         sc->params[t][OPZ_P_LEVEL] = 200;
+        sc->params[t][OPZ_P_LFO_DEPTH] = 128;   /* TE's "no LFO": depth 128 (off), speed 100, target 255, shape 0 */
+        sc->params[t][OPZ_P_LFO_SPEED] = 100;
+        sc->params[t][OPZ_P_LFO_TARGET] = 255;
     }
     sc->step_frames = OPZ_SAMPLE_RATE * 15.0 / sc->tempo;
 }
@@ -274,6 +278,23 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 FAIL("unknown input %s", k);
             }
             if (sc->in_amp < 0 || sc->in_amp > 1) FAIL("input amplitude is 0..1");
+        } else if (!strcmp(cmd, "chain")) {
+            NEED(2);
+            if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) FAIL("chain on|off");
+            sc->chain = !strcmp(argv[1], "on");
+        } else if (!strcmp(cmd, "flags")) {
+            NEED(2);
+            if (byte(argv[1], &b0)) FAIL("flags is the plug's flags byte 0..255");
+            sc->plug_flags = b0;
+        } else if (!strcmp(cmd, "mixer")) {
+            static const char *groups[4] = { "drum", "synth", "punch", "master" };
+            NEED(3);
+            int g = -1;
+            for (int i = 0; i < 4; i++)
+                if (!strcmp(argv[1], groups[i])) g = i;
+            if (g < 0) FAIL("mixer drum|synth|punch|master BYTE");
+            if (byte(argv[2], &b0)) FAIL("mixer levels are bytes 0..255");
+            sc->mixer[g] = b0;
         } else if (!strcmp(cmd, "sample")) {
             NEED(2);
             if (strcmp(argv[1], "builtin")) FAIL("sample builtin (the only pack opzsim serves)");
@@ -284,7 +305,7 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             g_seq.override_set[(int)d] = 1;
             g_seq.override_value[(int)d] = (int)d2;
         } else if (!strcmp(cmd, "expect")) {
-            if (argc < 2) FAIL("expect sound|silence|idle|unchanged|peak_below|voice_peak_below ...");
+            if (argc < 2) FAIL("expect sound|silence|idle|busy|unchanged|peak_below|voice_peak_below ...");
             sc->expects = grow(sc->expects, &sc->cap_expects, sc->nexpects, sizeof(SimExpect));
             SimExpect *x = &sc->expects[sc->nexpects];
             memset(x, 0, sizeof *x);
@@ -296,10 +317,10 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 x->type = k[1] == 'o' ? EXP_SOUND : EXP_SILENCE;
                 x->from = at_step(sc, d);
                 x->to = at_step(sc, d2);
-            } else if (!strcmp(k, "idle")) {
+            } else if (!strcmp(k, "idle") || !strcmp(k, "busy")) {
                 NEED(3);
-                if (!num(argv[2], &d) || d < 0) FAIL("expect idle STEP");
-                x->type = EXP_IDLE;
+                if (!num(argv[2], &d) || d < 0) FAIL("expect %s STEP", k);
+                x->type = k[0] == 'i' ? EXP_IDLE : EXP_BUSY;
                 x->from = at_step(sc, d);
             } else if (!strcmp(k, "unchanged")) {
                 NEED(2);

@@ -24,7 +24,10 @@ device. The dev CLI runs these targets for you; `opz sim` writes `build/sim/NAME
 engine's own `build/` folder.
 
 `make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, a small API for an in-browser
-preview (`ws_setup`, `ws_note`, `ws_param`, `ws_block`). It needs clang with the wasm32 target, `wasm-ld`
+preview (`ws_setup`, `ws_note`, `ws_param`, `ws_block`). The chain is reached through `host.h`: `host_chain(on)`,
+`host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`, `host_set_fx_timing(track,
+index)`, and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11); call them after
+`host_setup`. It needs clang with the wasm32 target, `wasm-ld`
 (`brew install lld`) and a WASI sysroot (`brew install wasi-libc`, or wasi-sdk; override `WASM_CC`, `WASM_LD`,
 `WASI_SYSROOT`); without them it stops and says what is missing (nothing else is affected).
 
@@ -41,6 +44,8 @@ dev/sim/build/opzsim -e engines/NAME/build/sim/NAME.dylib -o out.wav -j report.j
 | `-j PATH` | a JSON report: levels, expectations, errors, warnings |
 | `-t NAME` | the track for scenarios that name none (default `lead`, effects `fx1`) |
 | `--trackmask M` | the plug's trackmask: a warning for tracks outside it |
+| `--chain` | the OS's chain after the engine, as `chain on` |
+| `--flags N` | the plug's flags (`opz` passes the manifest's) |
 | `--no-check-add` | skip the probe renders |
 | `--werror` | warnings fail the run (`opz` always passes it) |
 | `-v` | log every event and callback |
@@ -51,23 +56,36 @@ with `--werror`).
 
 ## The host model
 
+Our own model of the OS around an engine ([dev/docs/host.md](../docs/host.md) describes the OS; nothing here is TE
+code). Engine-only renders (the default) are the engine's tracks summed; `chain on` adds the OS's chain after them.
+
 | | opzsim |
 |---|---|
 | Timing | 44.1 kHz, 64-frame blocks; events take effect at the first block boundary at or after their time |
-| Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on sets all 18 to their target. Values at step 0 load unsmoothed |
-| Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord; a free voice, else the oldest released, else the oldest. A busy voice fades (stage 5) and the new note starts when it is idle. Note style (byte 17) 86–170 mono (always the first voice), 171–255 legato (a note while the first voice is held only moves its pitch: no `onNoteOn`) |
-| Pitch | synth tracks: the note's Q32 increment with the bend (±200 cents), `pitchSlope = (end − start) >> 6`; drum tracks: 1024 moved by the bend |
-| `init` | instruments: on a voice's first note, `arg2` = `mem` = the pack id (0 without `sample builtin`); effects: once, with `mem` = the `memRequest` buffer capped by the track's pool and filled with `0x5a` (not cleared, as on the device) |
+| Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on latches all 18. Values at step 0 load unsmoothed |
+| LFO | the OS's track LFO on the smoothed words of tracks 1–8 (not arp) and FX1/FX2: the 8 targets, 12 shapes, bipolar depth (124–130 off), synced and free speeds, restarts at notes and at play; tilt reads a flat unit. `render` and FX1/FX2's `renderFX` get the LFO'd words; the arp track gets the lead's words 14–17 |
+| Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord. Poly: the same note again, else the last free voice, else the oldest released, else the oldest. Note style (byte 17) 86–170 mono, 171–255 legato (the first voice; a held voice only glides: no `onNoteOn`; releasing returns to a held key); **bass is never poly**; drums 64–127 mono and a key's previous hit fades first. A busy voice fades (stage 5, ~7 ms) and the new note starts when it is idle |
+| Pitch | the note's Q32 increment; portamento (byte 12: 64/rate s whatever the interval, legato 16 ms), a new note glides from the track's previous note; bend (±200 cents) and the LFO's vibrato; `pitchSlope = (end − start) >> 6`; the first block of a note slopes from its target (as the OS). Drum tracks: 1024 moved by the bend |
+| `init` | instruments: on a voice's first note, `arg2` = the pack id (0 without `sample builtin`), `mem` = an 8 KB buffer per voice filled with `0x5a`; effects: once, with `mem` = the `memRequest` buffer capped by the track's pool and filled with `0x5a` (not cleared, as on the device) |
 | Instruments | every voice of a track adds into one interleaved stereo buffer; the voice is freed when its envelope stage is 0 after `render` |
-| Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
-| Envelopes | `updateParametersADSR`: attack (until 0.99), decay to sustain, sustain, release, fade, freed below ≈ −66 dB; rate curves are fits to the device's. `updateParametersAHD`: attack, hold, decay on positions, freed past the decay's end |
-| Sequencer | `sequencerGetValue`: 2 FX timing, 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
+| Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL, `gain` 1.0 and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
+| Envelopes | the OS's `updateParametersADSR` and `updateParametersAHD`: the attack-step and decay/release tables (formulas that match the device's to 1 LSB), every stage, release from any stage, the steal fade; `+0x14` is the gate, `+0x15` the release request |
+| Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
-| Not modelled | the OS's track filter, LFO, portamento, pan and level, sends, the IIR helpers |
+| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the master plug (TE's chorus), the volume knob, the IIR helpers, the overload killer, the second voice layer |
 
-Everything that reaches the audio is integer or libm-free double maths built with `-ffp-contract=off`: renders are the
-same on every machine, so golden hashes are exact.
+**The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
+the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
+DC blocker, the mixer's group level × 8, the FX1/FX2 sends (squared for FX1's delay or a plug with flag `0x20`) and
+the dry crossfade by FX1/FX2's byte 12, the drum and synth buses and their soft clip; **FX1 = op-zoo's delay**
+(tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = op-zoo's reverb** (P1 decay, P2 low cut and early
+taps), both wet-only with pan as balance, then their filter and DC blocker; the master filter, DC blocker,
+compressor (driven by the mixer's punch level) and the master level × drive (master P2). Tracks a scenario does not
+set get a project's bytes (FX1 delay 160/200, FX2 reverb 179/127, dry level 255, level 255; master compressor bytes
+182/232). Mixer defaults: drum and synth 128, punch 48, master 128 (`mixer`). An effect under test replaces the model
+on its track (or runs on tape or in place on master); the scenario's input plays as the lead track, routed by the
+lead's sends. The output is the OP-Z's before its volume knob.
 
 ### ABI checks
 
@@ -92,7 +110,8 @@ The add and globals checks render each voice three times from the same state (in
 
 One directive per line; `#` starts a comment (so write sharps as flats: `Eb4`, not `D#4`, or use MIDI numbers). Steps
 are sixteenth notes at the scenario's tempo and may be fractional. Defaults: tempo 120, 16 steps, 1 s tail, the
-engine's default track, every parameter byte 0 except sustain 255, filter 128, pan 128, level 200, gain 1.
+engine's default track, every parameter byte 0 except sustain 255, filter 128, pan 128, level 200 and TE's "no LFO"
+(depth 128, speed 100, target 255, shape 0), gain 1.
 
 | Directive | |
 |---|---|
@@ -108,10 +127,14 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `input KIND …` | an effect's input: `silence`, `sine F AMP`, `saw F AMP`, `noise AMP`, `sweep F0 F1 AMP`, `impulse EVERY_STEPS AMP` |
 | `sample builtin` | the instrument tracks get a sample pack (its id as `init`'s `arg2`, served by `getSample`) |
 | `seq ID VALUE` | `sequencerGetValue` returns VALUE for id 0–15 |
+| `chain on\|off` | the OS's chain after the engine (filter, mixer, sends, FX1 delay, FX2 reverb, master); default off |
+| `flags N` | the plug's flags byte (`0x04` skips the track filter, `0x20` squares FX sends); else `--flags` |
+| `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
 | `transport STEP play\|stop` | the sequencer clock (keys 5–7) |
 | `expect sound FROM TO` | RMS above −60 dBFS between two steps |
 | `expect silence FROM TO` | peak below −90 dBFS between two steps |
 | `expect idle STEP` | every voice freed by that step |
+| `expect busy STEP` | a voice still sounding at that step |
 | `expect unchanged` | the effect's output identical to its input |
 | `expect peak_below DBFS` | the whole render |
 | `expect voice_peak_below DBFS` | the loudest single voice (instruments) |
@@ -128,8 +151,9 @@ goldens, so an engine fresh from `opz new` passes `opz check` until its code cha
 `make test` runs `tests/run.sh`: each fixture engine in `tests/fixtures/` breaks one rule (missing export, state
 overflow, overwriting `out`, per-voice globals, an envelope that never ends, a too-loud voice, an effect leaving `out`
 half written, writing through `out` on master, reading `params` in `onNoteOn`) and must get its exit code; a clean
-instrument and a pass-through effect (fx1 and master) must pass; then every template scenario must pass and match its
-golden.
+instrument and a pass-through effect (fx1 and master) must pass; the host model's own scenarios must pass (`envelope`:
+release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
+chain); then every template scenario must pass and match its golden.
 
 ## The device bench
 

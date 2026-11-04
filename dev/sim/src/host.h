@@ -39,10 +39,9 @@ typedef struct SimEnv {      /* the host's ADSR record as engines see it (opz_en
     int32_t coef;            /* +8 */
     int32_t step;            /* +12 */
     int32_t stage;           /* +16 */
-    uint8_t new_note;        /* +20 */
-    uint8_t release;         /* +21 */
-    uint8_t pad;
-    uint8_t gate;            /* sim only: key held */
+    uint8_t gate;            /* +20: key held */
+    uint8_t release;         /* +21: note-off request, consumed by updateParametersADSR */
+    uint8_t pad[2];
 } SimEnv;
 
 #define SIM_SAMPLE_PACK_ID 0x0a5a1e01u /* the pack id of `sample builtin` */
@@ -62,6 +61,10 @@ void sim_callbacks_init(ModuleCallbackInterface *cb);
 void sim_env_note_on(SimEnv *e);
 void sim_env_note_off(SimEnv *e);
 void sim_env_fade(SimEnv *e);
+void sim_env_free(SimEnv *e);
+const fract32 *sim_sine_table(void);           /* g_sine */
+const fract32 *sim_klp_table(void);            /* k_lp_table */
+const fract32 *const *sim_rf_tables(void);     /* rFilterCoeffs */
 void sim_seq_transport(int play, int64_t t);
 void sim_seq_clock(int64_t t);
 double sim_sin(double x);   /* libm-free, deterministic across machines */
@@ -71,7 +74,7 @@ double sim_exp2(double x);
 
 enum { EV_NOTE_ON, EV_NOTE_OFF, EV_PARAM, EV_BEND, EV_TRANSPORT };
 enum { IN_SILENCE, IN_SINE, IN_SAW, IN_NOISE, IN_SWEEP, IN_IMPULSE, IN_EXTERNAL };
-enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW };
+enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_BUSY, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW };
 
 typedef struct SimEvent {
     int64_t time;   /* frame */
@@ -100,6 +103,9 @@ typedef struct Scenario {
     int fx_track;                               /* the effect's track when the engine is an effect */
     int sample;                                 /* `sample builtin` on the instrument tracks */
     fract32 gain;
+    int chain;                                  /* `chain on`: the OS's chain after the engines */
+    int plug_flags;                             /* `flags N` (else --flags) */
+    int mixer[4];                               /* `mixer drum|synth|punch|master BYTE`, -1 = default */
     int input;
     double in_f0, in_f1, in_amp;
     SimEvent *events;
@@ -132,22 +138,43 @@ typedef struct Engine {
 /* Resolve the exports (dlopen, or the linked-in symbols in the wasm build) and call initModule. 0 ok. */
 int engine_load(Engine *e, const char *path, const ModuleCallbackInterface *cb);
 
+/* ---- lfo.c: the track LFO ------------------------------------------------------------------------------------ */
+
+typedef struct SimLfo {
+    uint32_t phase, msb;
+    fract32 sh;              /* sample-and-hold value */
+    uint8_t pan_flip, started;
+} SimLfo;
+
+/* out[0..17] = in with the LFO's destination rewritten, out[18] = the pitch word (0x3fffffff = no vibrato). */
+void sim_lfo_render(SimLfo *l, const uint32_t *in, uint32_t *out);
+void sim_lfo_note(SimLfo *l, const uint32_t *in, uint32_t *out);   /* at a voice start */
+void sim_lfo_play(SimLfo *l, const uint32_t *in);                  /* at play start */
+
 /* ---- host.c -------------------------------------------------------------------------------------------------- */
+
+#define SIM_VOICE_MEM_BYTES 8192 /* init's mem for instruments: a buffer per voice */
 
 typedef struct Voice {
     uint8_t *state;          /* OPZ_VOICE_STATE_BYTES + guard */
+    uint8_t *mem;            /* SIM_VOICE_MEM_BYTES */
     SimEnv env;
-    int active, initialized, note, id;
+    int active, initialized, note, id, age, legato;
     int64_t started;
-    uint32_t pitch;          /* pitch word at the start of the next block */
+    uint32_t cur, target, last_end; /* pitch words: gliding, target, the end of the last block */
+    int64_t glide;           /* (target - start) / 44100, per unit of rate */
     int pending, pending_note, pending_id, pending_vel;
 } Voice;
 
 typedef struct Track {
     uint8_t bytes[OPZ_NUM_PARAMS];
     uint32_t target[OPZ_NUM_PARAMS], current[OPZ_NUM_PARAMS];
+    uint32_t mod[OPZ_NUM_PARAMS + 1];   /* the block's words after the LFO, + the pitch word */
+    uint32_t note_params[OPZ_NUM_PARAMS + 1];
+    int lfo_ok;              /* mod holds this block's words (else engines get current) */
+    SimLfo lfo;
     int bend;                /* cents */
-    int nvoices, max_used, held[16], nheld;
+    int nvoices, max_used, held[16], held_id[16], nheld, last_note, idle_blocks;
     Voice voices[SIM_MAX_VOICES];
     fract32 buf[SIM_BLOCK_VALUES];
 } Track;
@@ -168,8 +195,74 @@ extern HostStats g_host;
 int host_setup(Engine *e, const Scenario *sc, int check_add);
 void host_event(const Scenario *sc, const SimEvent *ev);
 void host_set_param(int track, int index, int byte);
-/* One block into l/r (zeroed by the caller; an effect's input when sc->input is IN_EXTERNAL). */
+/* One block into l/r (zeroed by the caller; an effect's input when sc->input is IN_EXTERNAL). With the chain on,
+ * l/r is the OP-Z's output after the master stage; else the engine's tracks summed (or the effect's output). */
 void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r);
+
+/* The OS chain for the WebAssembly workbench and tests (also set by scenario directives). */
+void host_chain(int on);                        /* the OS's chain after the engines on/off (resets its state) */
+void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth, 2 punch, 3 master (default 128) */
+void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
+void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
+void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
+
+/* ---- chain.c, osdsp.c, fxmodel.c: the OS's chain after the engines ---------------------------------------------- */
+
+typedef struct SimFilter {
+    fract32 s1[2], s2[2], c[5], bass;
+    uint8_t reset;           /* start from zero state with the target coefficients */
+} SimFilter;
+
+typedef struct SimDc {
+    fract32 x1[2], y1[2];
+} SimDc;
+
+typedef struct SimMaster {
+    SimFilter filter;
+    SimDc dc;
+    fract32 sum, env, held, thr, meter, ring[256];
+    int idx, started;
+    fract32 level_word[4];   /* the mixer bytes, smoothed */
+} SimMaster;
+
+typedef struct SimDelay {
+    uint32_t pos;
+    int32_t d;               /* delay in samples x 256, gliding */
+    fract32 lp, g[2];
+    int started;
+} SimDelay;
+
+typedef struct SimReverb {
+    fract32 lf, hp, x1, glf[3], acc[3], total, lp[9], g[2];
+    uint32_t idx[9];
+} SimReverb;
+
+typedef struct SimMixer {
+    uint8_t level[4];        /* drum, synth, punch, master */
+    int plug_flags;
+    int fx_engine_track;     /* the effect under test's track (8-11), or -1 for an instrument */
+} SimMixer;
+
+typedef void (*SimFxRender)(int track, const uint32_t *params, fract32 *in, fract32 *out);
+
+extern int g_chain;
+extern SimMixer g_mixer;
+
+void sim_filter_block(SimFilter *s, fract32 *buf, uint32_t f, uint32_t res, int bass);
+void sim_dc_block(SimDc *s, fract32 *buf);
+void sim_master_reset(SimMaster *m);
+void sim_master_render(SimMaster *m, const uint32_t *params, fract32 *main_mix);
+void sim_delay_reset(SimDelay *s);
+void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
+void sim_reverb_reset(SimReverb *s);
+void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain);
+
+void chain_reset(void);
+void chain_begin_block(void);
+/* An instrument track's block (x: its voices' sum, in place); rendered: a voice rendered this block. */
+void chain_track(int t, fract32 *x, const uint32_t *params, int rendered);
+/* After every instrument track: buses, FX1, FX2 (render_fx runs the effect under test on its track), master. */
+void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx);
 
 /* ---- wav.c --------------------------------------------------------------------------------------------------- */
 

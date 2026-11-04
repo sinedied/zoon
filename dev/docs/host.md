@@ -158,8 +158,10 @@ not on the arp track, tape or master [code]:
   `w − w·v·neg² + (1 − w)·v·pos²` (never past 0 or 1); bipolar shapes (pitch, pan, tilt) add `v·a·|a|`
   (`a = pos − neg`, halved on pitch). Result clamped at 0.
 - **Speed** (byte 14): 0–127 synced, `K·0.0622` cycles per beat with `K = 256, 128 … 2` per 16 bytes (1/64 note …
-  2 bars; runs 0.44 % slow against the sequencer); 128–255 free, `inc = 2x⁴ + 100000` per block with `x ≈ byte −
-  128`: 62 s per cycle at 128, 5.4 Hz at 192, **86 Hz (8 blocks) at 255** [code, proven by op-free H-23].
+  2 bars; runs 0.44 % slow against the sequencer); 128–255 free, phase step `inc = 2x⁴ + 100000` per block with
+  `x = (word − 0x3FFFFFFF) >> 23`, which is `byte − 128` for bytes 128–254 but **128 at byte 255** (its word is
+  `0x7FFFFFFF`): 62 s per cycle at 128, 2.8 s at 160, 5.4 Hz at 192, 27 Hz at 224, 81 Hz at 254, **86 Hz (8 blocks)
+  at 255** [code, proven by op-free H-23].
 - Resets: at every voice start for shapes ≥ 128 (a pan LFO alternates its start phase), at play start for synced
   free-running shapes. S&H draws 15 levels twice per cycle from a shared generator.
 - TE's "no LFO" bytes: depth 128, speed 100, target 255, shape 0 [code: factory presets].

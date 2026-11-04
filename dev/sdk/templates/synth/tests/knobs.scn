@@ -3,7 +3,7 @@ tempo 120
 steps 32
 tail 2.0
 track chord
-preset 0 0 10 80 220 60 0 0 128 0 128 200 0 0 64 0 0 0
+preset 0 0 10 80 220 60 0 0 128 0 128 200 0 128 100 255 0 0
 sweep p1 0 255 0 16
 sweep p2 0 255 0 16
 note 0 C3 14 90

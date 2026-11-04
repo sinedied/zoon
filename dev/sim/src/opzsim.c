@@ -83,6 +83,8 @@ static void usage(FILE *f)
                "  -j, --json PATH     write a JSON report\n"
                "  -t, --track NAME    track for scenarios that name none (default: lead, or fx1 for effects)\n"
                "      --trackmask M   the plug's trackmask: warn about tracks outside it\n"
+               "      --chain         the OS's chain after the engine (as `chain on`): filter, mixer, FX, master\n"
+               "      --flags N       the plug's flags (filter skip 0x04, squared FX sends 0x20) unless `flags`\n"
                "      --no-check-add  skip the probe renders (adds into out, per-voice globals, voice peak)\n"
                "      --werror        warnings fail the run (exit 4)\n"
                "  -v, --verbose       log events and callbacks\n");
@@ -102,7 +104,7 @@ static void json_str(FILE *f, const char *s)
 int main(int argc, char **argv)
 {
     const char *engine = NULL, *out = NULL, *json = NULL, *scenario = NULL, *track_arg = NULL;
-    int trackmask = -1, check_add = 1, werror = 0;
+    int trackmask = -1, check_add = 1, werror = 0, chain = 0, flags = -1;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
 #define VALUE() (i + 1 < argc ? argv[++i] : (usage(stderr), exit(1), ""))
@@ -112,6 +114,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-t") || !strcmp(a, "--track")) track_arg = VALUE();
         else if (!strcmp(a, "--trackmask")) trackmask = (int)strtol(VALUE(), NULL, 0);
         else if (!strcmp(a, "--no-check-add")) check_add = 0;
+        else if (!strcmp(a, "--chain")) chain = 1;
+        else if (!strcmp(a, "--flags")) flags = (int)strtol(VALUE(), NULL, 0) & 0xff;
         else if (!strcmp(a, "--werror")) werror = 1;
         else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) g_verbose = 1;
         else if (!strcmp(a, "-h") || !strcmp(a, "--help")) { usage(stdout); return 0; }
@@ -139,6 +143,8 @@ int main(int argc, char **argv)
     }
     static Scenario sc;
     if (scenario_load(&sc, scenario, default_track)) return 1;
+    if (chain) sc.chain = 1;
+    if (flags >= 0 && !sc.plug_flags) sc.plug_flags = flags;
     if (trackmask >= 0)
         for (int t = 0; t < SIM_TRACKS; t++)
             if (sc.used[t] && !(trackmask & (1 << t)))
@@ -195,11 +201,17 @@ int main(int argc, char **argv)
             ok = v < -90.0;
             snprintf(what, sizeof what, "silence in frames %lld-%lld (peak %.1f dBFS < -90)", (long long)from, (long long)to, v);
             break;
-        case EXP_IDLE: {
+        case EXP_IDLE:
+        case EXP_BUSY: {
             int64_t blk = (x->from + OPZ_BLOCK_FRAMES - 1) / OPZ_BLOCK_FRAMES;
             int n = active[blk > nblocks ? nblocks - 1 : blk ? blk - 1 : 0];
-            ok = s_engine.is_fx || n == 0;
-            snprintf(what, sizeof what, "every voice free by frame %lld (%d active)", (long long)x->from, n);
+            if (x->type == EXP_IDLE) {
+                ok = s_engine.is_fx || n == 0;
+                snprintf(what, sizeof what, "every voice free by frame %lld (%d active)", (long long)x->from, n);
+            } else {
+                ok = !s_engine.is_fx && n > 0;
+                snprintf(what, sizeof what, "a voice still sounding at frame %lld (%d active)", (long long)x->from, n);
+            }
             break;
         }
         case EXP_UNCHANGED:

@@ -1,0 +1,12 @@
+# Host self-test: an effect under test inside the OS chain: the input plays as the lead track and is sent to FX1
+# (the effect) at 255 with FX1's dry level 0 (insert-like): the effect's output is the main mix.
+chain on
+tempo 120
+steps 8
+tail 0.5
+track lead
+param fx1 255
+track fx1
+param portamento 0
+input sine 440 0.5
+expect sound 0 8
