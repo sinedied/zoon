@@ -37,11 +37,13 @@ describe.skipIf(!hasClang)("tweaks in the host build", () => {
     scaffold(plan, root);
     const src = join(plan.dest, "t_tweak.c");
     const code = readFileSync(src, "utf8");
+    const amp = "s->amp = opz_mul_q31(opz_velocity_q31(velocity), s->track_gain);";
+    expect(code).toContain(amp);
     writeFileSync(
       src,
       code
         .replace('#include "opz_env.h"', '#include "opz_env.h"\n#include "opz_tweak.h"')
-        .replace("fract32 amp = s->amp << 1;", "fract32 amp = (s->amp << 1) >> opz_tweak(OPZ_TWEAK_SHIFT);"),
+        .replace(amp, amp.replace(";", " >> opz_tweak(OPZ_TWEAK_SHIFT);")),
     );
     const setDefault = (value: number) => {
       const plug = JSON.parse(readFileSync(join(plan.dest, "plug.json"), "utf8"));
