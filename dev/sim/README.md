@@ -97,7 +97,8 @@ lead's sends. The output is the OP-Z's before its volume knob.
 | `renderFX` leaves part of `out` unwritten, or writes into `in` (fx1, fx2, tape) | error |
 | A write into `params` | error |
 | A crash in any entry point (NULL, e.g. `out` on master or `params` in an effect's `onNoteOn`) | error, exit 4 |
-| One voice louder than `OPZ_VOICE_PEAK` + 1 dB | warning |
+| One voice louder than −6 dBFS (TE's loudest voice, −8 dBFS, + 2 dB) | warning |
+| **Contract** (probe renders on a few voices: one word moved across its range, the pitch doubled, two velocities): P1, P2, level, pan, velocity or pitch that change nothing; a render of a sounding voice without `updateParametersADSR`/`AHD`; a read of params 6, 7, 12–17; the filter knobs read without plug flag `0x04`, or unused with it. `allow NAME…` in a scenario skips one on purpose | warning |
 | Voices still sounding at the end of the render | warning |
 | An effect's `init` writing more than 4 KB of its buffer or taking over 1 ms (interrupts are masked there) | warning |
 | A buffer request from an instrument, or above the track's pool | warning |
@@ -135,6 +136,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `expect silence FROM TO` | peak below −90 dBFS between two steps |
 | `expect idle STEP` | every voice freed by that step |
 | `expect busy STEP` | a voice still sounding at that step |
+| `allow NAME…` | skip contract checks the engine breaks on purpose: `p1 p2 level pan pitch velocity filter host env` |
 | `expect unchanged` | the effect's output identical to its input |
 | `expect peak_below DBFS` | the whole render |
 | `expect voice_peak_below DBFS` | the loudest single voice (instruments) |
@@ -153,7 +155,8 @@ overflow, overwriting `out`, per-voice globals, an envelope that never ends, a t
 half written, writing through `out` on master, reading `params` in `onNoteOn`) and must get its exit code; a clean
 instrument and a pass-through effect (fx1 and master) must pass; the host model's own scenarios must pass (`envelope`:
 release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
-chain); then every template scenario must pass and match its golden.
+chain); each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
+`no_env_call`, `no_velocity`) must fail; then every template scenario must pass and match its golden.
 
 ## The device bench
 

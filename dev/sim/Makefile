@@ -55,7 +55,7 @@ engine:
 	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(ENGINE_LDFLAGS) -o "$(OUT)" "$(ENGINE_DIR)"/*.c
 	$(call LINK_CHECK,$(OUT))
 
-$(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard $(SDK)/*.h)
+$(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard tests/fixtures/*.h) $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)/fixtures
 	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
 	$(call LINK_CHECK,$@)

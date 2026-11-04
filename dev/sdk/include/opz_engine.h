@@ -25,7 +25,9 @@ typedef int16_t fract16; /* Q15 */
 #define OPZ_NUM_PARAMS   18
 #define OPZ_CPU_HZ       400000000
 
-/* Peak level of one voice at velocity 127: -12 dBFS (calibrated on hardware against TE's synths). */
+/* A typical voice's peak: -12 dBFS (calibrated on hardware against TE's saw). With TE's gains (opz_voice_gains in
+ * opz_dsp.h: level x velocity x track x key) a full-scale oscillator peaks at -8 dBFS at most (level 255, velocity
+ * 127, bass or arp, up to C4), about -12 to -14 dBFS for a lead at level 200. */
 #define OPZ_VOICE_PEAK 0x20000000
 
 /* State areas the OS gives an engine. Bytes past them belong to the OS (portamento, FX pitch bend, plug id). */
@@ -43,8 +45,10 @@ typedef int16_t fract16; /* Q15 */
 /* The 24 keys of a drum track send MIDI 53..76; each octave press adds or removes 24. */
 #define OPZ_DRUM_FIRST_KEY 53
 
-/* Indices into params[] (onNoteOn, render, renderFX). Engines own P1 and P2 only: filter/resonance are the OS's
- * track filter (unless plug flag 0x04), envelope, LFO, sends, pan and level are the OS's too. */
+/* Indices into params[] (onNoteOn, render, renderFX). The engine reads P1 and P2 every block, hands attack..release to
+ * updateParametersADSR every block and applies LEVEL and PAN itself (the OS never does); filter/resonance are the OS's
+ * track filter (unless plug flag 0x04); sends, portamento, LFO and note style are the OS's (never read them).
+ * dev/docs/host.md "The engine contract". */
 enum {
     OPZ_P_P1 = 0, OPZ_P_P2, OPZ_P_ATTACK, OPZ_P_DECAY, OPZ_P_SUSTAIN, OPZ_P_RELEASE, OPZ_P_FX1_SEND,
     OPZ_P_FX2_SEND, OPZ_P_FILTER, OPZ_P_RESONANCE, OPZ_P_PAN, OPZ_P_LEVEL, OPZ_P_PORTAMENTO, OPZ_P_LFO_DEPTH,
@@ -60,7 +64,8 @@ enum {
 /* ---- the host's envelope ------------------------------------------------------------------------------------- */
 
 /* Owned by the host, stepped by the engine (opz_env.h). Layout: +0 attack step, +4 level (Q31), +8 coefficient,
- * +12 step, +16 stage, +20 new-note byte, +21 release flag. The host frees the voice when stage is 0 after render. */
+ * +12 step, +16 stage, +20 gate (key held), +21 release request (consumed by updateParametersADSR). The host frees
+ * the voice when stage is 0 after render. */
 typedef struct ADSR ADSR;
 #define OPZ_ADSR_LEVEL(env) (*(volatile fract32 *)((uint8_t *)(env) + 4))
 #define OPZ_ADSR_COEF(env)  (*(volatile int32_t *)((uint8_t *)(env) + 8))
@@ -131,9 +136,10 @@ enum { OPZ_SEQ_FX_TIMING = 2, OPZ_SEQ_HAS_FX_TIMING = 3, OPZ_SEQ_TEMPO = 4, OPZ_
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest);
 
 /* When a voice (instruments: on its first note with this plug) or an FX track switches to the plug. Clear the state
- * here: it holds the previous plug's bytes. Instruments: arg2 = mem = the plug's sample-pack id. Effects: track is
- * 8 FX1, 9 FX2, 10 tape, 11 master; mem = the buffer (memRequest, capped by the track's pool, not cleared). The OS
- * masks interrupts around an effect's init: keep it short. scratch: a host buffer, don't keep data in it. */
+ * here: it holds the previous plug's bytes. Instruments: arg2 = the plug's sample-pack id; mem = a per-voice 8 KB
+ * buffer by the OS's code, not yet tested on a device (dev/docs/open-questions.md Q-Z4): don't rely on it. Effects:
+ * track is 8 FX1, 9 FX2, 10 tape, 11 master; mem = the buffer (memRequest, capped by the track's pool, not cleared).
+ * The OS masks interrupts around an effect's init: keep it short. scratch: a host buffer, don't keep data in it. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch);
 
 /* A note starts. render may run before this returns (the OS starts the voice first): leave every intermediate state
@@ -147,11 +153,14 @@ void onNoteOff(int note, void *state);
 /* Instruments, once per sounding voice per block. ADD into out (64 interleaved stereo frames, shared by every voice
  * of the track) with saturation, never overwrite. pitch: Q32 phase increment per sample at 44.1 kHz (drum tracks:
  * OPZ_DRUM_UNITY_PITCH); add pitchSlope every sample to glide. params: 18 smoothed Q31 words, any value
- * 0..0x7fffffff. env: call cb->updateParametersADSR once, step the level per sample, the voice ends at stage 0. */
+ * 0..0x7fffffff: read P1/P2 and apply level and pan (opz_voice_gains) every block. env: call
+ * cb->updateParametersADSR once, step the level per sample, the voice ends at stage 0. */
 void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env);
 
-/* Effects, once per FX track per block. in: 64 interleaved stereo frames (read-only). out: write all 128 values.
- * On master out is NULL: process in place into in. gain: the FX track's mixer level and mute (Q31). */
+/* Effects, once per FX track per block. in: 64 interleaved stereo frames (read-only). out: write all 128 values,
+ * the wet signal only (the OS adds the dry by the FX track's byte 12): level (params[11]) x gain, pan (params[10]) as
+ * the left/right balance (opz_balance). On master out is NULL: process in place into in, keeping the mix. gain: the
+ * FX track's mixer gain and mute (Q31). */
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain);
 
 /* ---- export table (placed at the slot base by dev/sdk/ld/engine.ld.in) --------------------------------------- */

@@ -8,7 +8,7 @@ in [engines/](../../engines/README.md).
 | Path | What |
 |---|---|
 | [include/opz_engine.h](include/opz_engine.h) | The ABI: entry points, callback table, envelope record, state budgets, export table, Q31 helpers |
-| [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
+| [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with op-zoo's knob mapping |
 | [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
@@ -49,8 +49,9 @@ voice of every track that uses the engine.
 An instrument exports `render`, an effect `renderFX`, never both; `OPZ_EXPORTS_INSTRUMENT()` or `OPZ_EXPORTS_FX()` on
 the engine's last line emits the table.
 
-**Audio.** 44.1 kHz, 64-frame blocks, interleaved stereo Q31 (128 values: L, R, L, R…), 400 MHz Blackfin. One voice at
-velocity 127 peaks at `OPZ_VOICE_PEAK`, −12 dBFS.
+**Audio.** 44.1 kHz, 64-frame blocks, interleaved stereo Q31 (128 values: L, R, L, R…), 400 MHz Blackfin. With TE's
+gains (`opz_voice_gains`: level × velocity × track × key) a full-scale voice peaks at −8 dBFS at most (level 255,
+velocity 127, bass) and around −13 dBFS on lead at level 200 (`OPZ_VOICE_PEAK` is −12 dBFS).
 
 **Pitch.** `pitch` is a Q32 phase increment per sample (`f = pitch × 44100 / 2³²`) with portamento, bend, vibrato and
 tuning applied; add `pitchSlope` every sample to glide to the next block. It can pass Nyquist (up to ~0xB66E2BE5):

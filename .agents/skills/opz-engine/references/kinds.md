@@ -1,14 +1,19 @@
 # Rules per engine kind
 
-Open the section for the engine you're writing. Details and evidence: `dev/docs/engines.md`.
+Open the section for the engine you're writing. Details and evidence: `dev/docs/engines.md`; what the OS does with
+every parameter and the engine contract: `dev/docs/host.md`. `opz sim` checks the contract (probe renders) and fails
+on a broken rule.
 
 ## All kinds
 
 - Entry points: `initModule` (return non-zero; set `*memRequest`), `init`, `onNoteOn`, `onNoteOff`, and `render`
   (instruments) or `renderFX` (effects). The loader refuses an engine missing any of them.
 - `params[0..17]` are Q31 words that may hold any value 0…`0x7FFFFFFF` and jump the whole range in one block: derive
-  indices with shifts/clamps, never trust a range. The engine owns only P1 and P2 (`params[0]`, `params[1]`); the
-  rest belong to the host (envelope, filter, LFO, sends, pan, level).
+  indices with shifts/clamps, never trust a range.
+- **Who handles what** (the OS never applies pan or level): the engine reads **P1 and P2 every block** (never only at
+  note-on: the LFO, knob moves on held notes and step locks arrive between notes) and applies **level
+  (`params[11]`) and pan (`params[10]`)** itself. The host owns the envelope stages, the filter (`params[8]/[9]`,
+  unless plug flag `0x04`), sends, portamento, LFO and note style: never read `params[6]`, `[7]`, `[12..17]`.
 - Clear your state in `init`. Keep `init` short (interrupts are masked). `onNoteOff` is short and idempotent (it can
   be called repeatedly from the overload killer).
 - `render`/`renderFX` may run while `onNoteOn` is half done: compute into locals, store indices last, clamp table
@@ -22,10 +27,17 @@ Open the section for the engine you're writing. Details and evidence: `dev/docs/
   the buffer.
 - Read `pitch` (Q32 phase increment per sample) and `pitchSlope` **every block**: legato notes glide without a new
   `onNoteOn`. Keep phase maths in `uint32_t` (pitch can exceed `0x7FFFFFFF`).
-- Use the host envelope: return at once when `env->stage == 0`; call `cb->updateParametersADSR` once per block;
-  multiply by `env->level` per sample. A voice is freed only when the envelope reaches stage 0, so own envelopes must
-  still get there (and fade within ms in stage 5).
-- Peak per voice at full velocity: −12 dBFS (`OPZ_VOICE_PEAK`).
+- Use the host envelope: return at once when `env->stage == 0`; call
+  `cb->updateParametersADSR(env, params[2], params[3], params[4], params[5])` **every block** with the raw words (it
+  is the only place a note-off reaches the voice); multiply by `env->level` per sample. A voice is freed only when the
+  envelope reaches stage 0, so own envelopes must still get there (and fade within ms in stage 5).
+- **Level, pan, velocity** as TE's synths (`opz_dsp.h`): in `init` keep `opz_track_gain(track)`; in `onNoteOn`
+  `amp = opz_mul_q31(opz_velocity_q31(velocity), track_gain)` and `gains.started = 0`; in `render`
+  `opz_voice_gains(&s->gains, params, amp, opz_key_gain(pitch), &dl, &dr)`, then per sample
+  `out[L] += y·gl`, `out[R] += y·gr`, `gl += dl`, `gr += dr`, and store `gl`/`gr` back. A full-scale oscillator then
+  peaks at −8 dBFS at most (level 255, velocity 127, bass), about −13 dBFS on lead at level 200.
+- Filter only with plug flag `0x04` (then filter on `params[8]/[9]` yourself); otherwise the OS's track filter runs
+  after you.
 - Presets: one per synth track slot (0 bass, 1 lead, 2 arp, 3 chord), index 0 is applied when the track switches to
   the plug. Byte 17 = note style (0–85 poly, 86–170 mono, 171–255 legato).
 
@@ -36,19 +48,24 @@ Open the section for the engine you're writing. Details and evidence: `dev/docs/
   `key = (note − 53) mod 24` selects one of 24 hits, `octave = floor((note − 53) / 24)`.
 - Use the AHD envelope (`cb->updateParametersAHD`, positions in frames); note-off is ignored, the voice ends when the
   envelope does.
+- Level, pan and velocity as synths, with `opz_voice_gains(..., OPZ_ONE, ...)` (no key tracking: `pitch` is the
+  unity rate).
 - Presets: slot 0 only.
 
 ## Effect (fx 1, fx 2 · trackmask `0x300`; tape `0x400` with `"tape": true`)
 
 - **Write all 128 values of `out`** every block (whatever isn't written is silence). Read `in`, don't modify it.
-- TE's conventions, which users expect: `params[10]` (pan) is dry/wet (`wet = min(2p, 1)`, `dry = min(2(1−p), 1)`),
-  `params[11]` × `gain` is the output level. The OS applies the track filter after you, no pan/level.
+- TE's conventions, which users expect: output the **wet signal only** (the OS adds each sending track's dry signal
+  by the FX track's byte 12, dry level); `params[10]` (pan) is the **left/right balance of the return**
+  (`opz_balance`: left `min(2(1−p), 1)`, right `min(2p, 1)`), not dry/wet; `params[11]` × `gain` is the output
+  level. The OS runs the FX track's filter and a DC blocker after you and adds the return at unity. Never read
+  params 2–9 or 13–17.
 - Big buffers: request bytes via `*memRequest` in `initModule` (FX1 and tape up to 2 MB, FX2 256 KB); the pool
   arrives as `mem` in `init`. Don't clear it in `init` (interrupts masked): clear progressively or track how much has
   been written, as the template does.
-- Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` ducks the sending
-  tracks' dry by send². Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255 send/return, 0
-  insert-like).
+- Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` squares the sending
+  tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255
+  send/return: the usual choice; 0 insert-like).
 - Notes on an FX track are control input (`onNoteOn` may get `params == NULL`).
 - **Tape track:** the same `renderFX` path with a separate `out` and plain params (no LFO). Input = the tracks
   marked for tape at full level. `cb->sequencerSetValue(1, v)` is the tape ducker (scales the marked tracks' dry by

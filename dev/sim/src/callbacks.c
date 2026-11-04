@@ -11,6 +11,7 @@
 
 #include "host.h"
 
+int g_env_calls;
 SimSeq g_seq = { .bpm = 120, .playing = 1, .fx_timing = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 } };
 int g_sample_loaded;
 
@@ -222,6 +223,7 @@ static int fade_step(SimEnv *e)
 static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
 {
     SimEnv *e = (SimEnv *)env;
+    g_env_calls++;
     int32_t sustain = (int32_t)(s & 0x7fffffff);
     int32_t dcoef = s_release[(d >> 24) & 127], rcoef = s_release[(r >> 24) & 127];
     if (dcoef < s_release[1]) dcoef = s_release[1];          /* decay is never faster than index 1 */
@@ -278,6 +280,7 @@ static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t ho
                        fract32 coef, fract32 shape)
 {
     SimEnv *e = (SimEnv *)env;
+    g_env_calls++;
     switch (e->stage) {
     case OPZ_STAGE_ATTACK:
         if (attack_end > pos) {

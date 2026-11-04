@@ -56,6 +56,7 @@ typedef struct SimSeq {
 
 extern SimSeq g_seq;
 extern int g_sample_loaded;
+extern int g_env_calls;      /* updateParametersADSR/AHD calls, for the contract check */
 
 void sim_callbacks_init(ModuleCallbackInterface *cb);
 void sim_env_note_on(SimEnv *e);
@@ -73,6 +74,8 @@ double sim_exp2(double x);
 /* ---- scenario.c ---------------------------------------------------------------------------------------------- */
 
 enum { EV_NOTE_ON, EV_NOTE_OFF, EV_PARAM, EV_BEND, EV_TRANSPORT };
+enum { SIM_ALLOW_P1 = 1, SIM_ALLOW_P2 = 2, SIM_ALLOW_LEVEL = 4, SIM_ALLOW_PAN = 8, SIM_ALLOW_PITCH = 16,
+       SIM_ALLOW_VELOCITY = 32, SIM_ALLOW_FILTER = 64, SIM_ALLOW_HOST = 128, SIM_ALLOW_ENV = 256 };
 enum { IN_SILENCE, IN_SINE, IN_SAW, IN_NOISE, IN_SWEEP, IN_IMPULSE, IN_EXTERNAL };
 enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_BUSY, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW };
 
@@ -106,6 +109,7 @@ typedef struct Scenario {
     int chain;                                  /* `chain on`: the OS's chain after the engines */
     int plug_flags;                             /* `flags N` (else --flags) */
     int mixer[4];                               /* `mixer drum|synth|punch|master BYTE`, -1 = default */
+    int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
     double in_f0, in_f1, in_amp;
     SimEvent *events;
@@ -188,8 +192,18 @@ typedef struct HostStats {
     int64_t voice_blocks, fx_blocks;
 } HostStats;
 
+/* The engine contract (dev/docs/host.md), checked by probe renders of a few voice-blocks: how many probes saw the
+ * output change when a word changed. opzsim reports what never changed (or what should not have). */
+typedef struct HostContract {
+    int probes, synth_probes, vel_probes;
+    int p1, p2, level, pan, pitch, filter, velocity;
+    int host_param[OPZ_NUM_PARAMS];
+    int64_t env_missing;     /* renders of a sounding voice that called neither envelope callback */
+} HostContract;
+
 extern Track g_tracks[SIM_TRACKS];
 extern HostStats g_host;
+extern HostContract g_contract;
 
 /* check_add: render each voice into probe buffers first (adds into out, no per-voice globals, voice peak). */
 int host_setup(Engine *e, const Scenario *sc, int check_add);

@@ -295,6 +295,16 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             if (g < 0) FAIL("mixer drum|synth|punch|master BYTE");
             if (byte(argv[2], &b0)) FAIL("mixer levels are bytes 0..255");
             sc->mixer[g] = b0;
+        } else if (!strcmp(cmd, "allow")) {
+            static const char *names[9] = { "p1", "p2", "level", "pan", "pitch", "velocity", "filter", "host", "env" };
+            if (argc < 2) FAIL("allow p1|p2|level|pan|pitch|velocity|filter|host|env ...");
+            for (int a = 1; a < argc; a++) {
+                int k = -1;
+                for (int i = 0; i < 9; i++)
+                    if (!strcmp(argv[a], names[i])) k = i;
+                if (k < 0) FAIL("allow: unknown contract check %s", argv[a]);
+                sc->allow |= 1 << k;
+            }
         } else if (!strcmp(cmd, "sample")) {
             NEED(2);
             if (strcmp(argv[1], "builtin")) FAIL("sample builtin (the only pack opzsim serves)");

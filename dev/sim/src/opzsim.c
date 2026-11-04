@@ -90,6 +90,51 @@ static void usage(FILE *f)
                "  -v, --verbose       log events and callbacks\n");
 }
 
+/* The engine contract (dev/docs/host.md "The engine contract"): what the probe renders never (or wrongly) saw. */
+static void contract_report(const Scenario *sc)
+{
+    const HostContract *c = &g_contract;
+    const char *n = s_engine.name;
+    int allow = sc->allow, flags = sc->plug_flags;
+    static const char *k_names[OPZ_NUM_PARAMS] = { "P1", "P2", "attack", "decay", "sustain", "release", "FX1 send",
+                                                   "FX2 send", "filter", "resonance", "pan", "level", "portamento",
+                                                   "LFO depth", "LFO speed", "LFO target", "LFO shape", "note style" };
+    if (c->env_missing && !(allow & SIM_ALLOW_ENV))
+        sim_warning("%s: render returned %lld time(s) on a sounding voice without calling updateParametersADSR: "
+                    "note-offs and the envelope knobs never reach the voice", n, (long long)c->env_missing);
+    if (c->vel_probes && !c->velocity && !(allow & SIM_ALLOW_VELOCITY))
+        sim_warning("%s: velocity changed nothing (onNoteOn): scale the voice by it (opz_velocity_q31)", n);
+    if (!c->probes) return;
+    sim_info("contract", "%d probe render(s): P1 %d, P2 %d, level %d, pan %d, filter %d, pitch %d/%d changed the sound",
+             c->probes, c->p1, c->p2, c->level, c->pan, c->filter, c->pitch, c->synth_probes);
+    if (!c->p1 && !(allow & SIM_ALLOW_P1))
+        sim_warning("%s: P1 (params[0]) never changed the sound in render: read it every block, or knob moves on "
+                    "held notes, the LFO and step locks do nothing", n);
+    if (!c->p2 && !(allow & SIM_ALLOW_P2))
+        sim_warning("%s: P2 (params[1]) never changed the sound in render: read it every block", n);
+    if (!c->level && !(allow & SIM_ALLOW_LEVEL))
+        sim_warning("%s: level (params[11]) changed nothing: the OS never applies it, the engine must "
+                    "(opz_voice_gains)", n);
+    if (!c->pan && !(allow & SIM_ALLOW_PAN))
+        sim_warning("%s: pan (params[10]) changed nothing: the OS never applies it, the engine must (opz_voice_gains)",
+                    n);
+    if (c->synth_probes && !c->pitch && !(allow & SIM_ALLOW_PITCH))
+        sim_warning("%s: render ignores pitch: portamento, legato, bend and vibrato do nothing", n);
+    if (!(allow & SIM_ALLOW_FILTER)) {
+        if (c->filter && !(flags & 0x04))
+            sim_warning("%s: render reads the filter knobs (params[8]/[9]) without plug flag 0x04: the OS filters the "
+                        "track as well", n);
+        if (!c->filter && (flags & 0x04))
+            sim_warning("%s: plug flag 0x04 (the engine filters) but params[8]/[9] change nothing: the filter page is "
+                        "dead", n);
+    }
+    if (!(allow & SIM_ALLOW_HOST))
+        for (int i = 0; i < OPZ_NUM_PARAMS; i++)
+            if (c->host_param[i])
+                sim_warning("%s: render reads params[%d] (%s), which the OS handles: leave it to the OS", n, i,
+                            k_names[i]);
+}
+
 static void json_str(FILE *f, const char *s)
 {
     fputc('"', f);
@@ -249,10 +294,12 @@ int main(int argc, char **argv)
             sim_warning("%s: %d voice(s) still sounding at the end: the envelope must reach stage 0 (or add tail)",
                         s_engine.name, active_end);
         if (check_add) {
-            sim_info("level", "loudest single voice %.1f dBFS (OPZ_VOICE_PEAK: -12.0 at velocity 127)", vpeak);
-            if (g_host.voice_peak > 0.25 * 1.1220184543)
-                sim_warning("%s: one voice reaches %.1f dBFS, louder than OPZ_VOICE_PEAK (-12 dBFS) + 1 dB",
-                            s_engine.name, vpeak);
+            sim_info("level", "loudest single voice %.1f dBFS (TE's loudest: -8 dBFS at level 255, velocity 127, bass)",
+                     vpeak);
+            if (g_host.voice_peak > 0.5)
+                sim_warning("%s: one voice reaches %.1f dBFS, louder than any TE voice (-8 dBFS) + 2 dB: apply level, "
+                            "velocity and the track's gain (opz_voice_gains)", s_engine.name, vpeak);
+            contract_report(&sc);
         }
         double ns = g_host.voice_blocks ? g_host.inst_ns / ((double)g_host.voice_blocks * OPZ_BLOCK_FRAMES) : 0;
         sim_info("time", "%.1f ns per sample per voice (host CPU; opz cycles measures Blackfin cycles)", ns);

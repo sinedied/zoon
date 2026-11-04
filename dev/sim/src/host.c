@@ -16,6 +16,7 @@
 
 Track g_tracks[SIM_TRACKS];
 HostStats g_host;
+HostContract g_contract;
 const char *volatile g_call;
 volatile int g_call_master;
 
@@ -90,6 +91,8 @@ static void params_after(uint32_t *params, const char *fn)
         memcpy(params, s_params_copy, sizeof s_params_copy);
     }
 }
+
+static void probe_velocity(int t, Voice *v, int note, uint32_t *params);
 
 /* ---- pitch ------------------------------------------------------------------------------------------------------ */
 
@@ -313,6 +316,7 @@ static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time)
     v->last_end = v->target;           /* as the OS: the first block's slope runs from the target */
     v->glide = glide_step(start, v->target);
     sim_env_note_on(&v->env);
+    if (s_check_add && g_contract.vel_probes < 8) probe_velocity(t, v, note, params);
     params_before(params);
     g_call = "onNoteOn";
     s_e->onNoteOn(note, (uint8_t)vel, v->state, params);
@@ -533,6 +537,89 @@ void host_event(const Scenario *sc, const SimEvent *ev)
     }
 }
 
+/* ---- the engine contract: probe renders --------------------------------------------------------------------- */
+
+#define PROBE_VOICES 24
+static uint8_t s_probe_state[2][OPZ_VOICE_STATE_BYTES + SIM_GUARD_BYTES];
+
+static int differs(const fract32 *a, const fract32 *b)
+{
+    return memcmp(a, b, SIM_BLOCK_VALUES * sizeof(fract32)) != 0;
+}
+
+/* Two notes from the same state, velocity 127 and 20, one block each at full envelope level: they must differ. */
+static void probe_velocity(int t, Voice *v, int note, uint32_t *params)
+{
+    static const uint8_t vels[2] = { 127, 20 };
+    fract32 out[2][SIM_BLOCK_VALUES];
+    for (int k = 0; k < 2; k++) {
+        memcpy(s_probe_state[k], v->state, sizeof s_probe_state[k]);
+        SimEnv e = v->env;
+        e.level = SIM_FULL;
+        e.stage = OPZ_STAGE_SUSTAIN;
+        uint32_t words[OPZ_NUM_PARAMS];
+        memcpy(words, params, sizeof words);
+        g_call = "onNoteOn";
+        s_e->onNoteOn(note, vels[k], s_probe_state[k], words);
+        memset(out[k], 0, sizeof out[k]);
+        g_call = "render";
+        s_e->render(out[k], v->target, 0, s_probe_state[k], words, (ADSR *)&e);
+        g_call = NULL;
+    }
+    (void)t;
+    g_contract.vel_probes++;
+    g_contract.velocity += differs(out[0], out[1]);
+}
+
+/* One block from the voice's state with one word moved across its range (or the pitch doubled): does the output
+ * change? Run on a few voices a few blocks into their notes. */
+static void probe_voice(int t, Voice *v, const uint32_t *params, uint32_t pitch, int32_t slope)
+{
+    static uint8_t save[OPZ_VOICE_STATE_BYTES + SIM_GUARD_BYTES];
+    fract32 base[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES];
+    SimEnv env = v->env;
+    uint32_t words[OPZ_NUM_PARAMS];
+    memcpy(save, v->state, sizeof save);
+    #define PROBE_RENDER(BUF, PITCH, SLOPE)                                                                    \
+        do {                                                                                                   \
+            memset(BUF, 0, sizeof BUF);                                                                        \
+            g_call = "render";                                                                                 \
+            s_e->render(BUF, PITCH, SLOPE, v->state, words, (ADSR *)&v->env);                                  \
+            g_call = NULL;                                                                                     \
+            memcpy(v->state, save, sizeof save);                                                               \
+            v->env = env;                                                                                      \
+        } while (0)
+    memcpy(words, params, sizeof words);
+    PROBE_RENDER(base, pitch, slope);
+    static const int8_t k_probe[] = { OPZ_P_P1, OPZ_P_P2, OPZ_P_LEVEL, OPZ_P_PAN, OPZ_P_FILTER, OPZ_P_RESONANCE,
+                                      OPZ_P_FX1_SEND, OPZ_P_FX2_SEND, OPZ_P_PORTAMENTO, OPZ_P_LFO_DEPTH,
+                                      OPZ_P_LFO_SPEED, OPZ_P_LFO_TARGET, OPZ_P_LFO_SHAPE, OPZ_P_NOTE_STYLE };
+    int filter = 0;
+    for (size_t k = 0; k < sizeof k_probe; k++) {
+        int i = k_probe[k];
+        memcpy(words, params, sizeof words);
+        words[i] = (params[i] & 0x7fffffffu) < 0x40000000u ? 0x7fffffffu : 0;
+        PROBE_RENDER(out, pitch, slope);
+        int changed = differs(base, out);
+        if (i == OPZ_P_P1) g_contract.p1 += changed;
+        else if (i == OPZ_P_P2) g_contract.p2 += changed;
+        else if (i == OPZ_P_LEVEL) g_contract.level += changed;
+        else if (i == OPZ_P_PAN) g_contract.pan += changed;
+        else if (i == OPZ_P_FILTER || i == OPZ_P_RESONANCE) filter |= changed;
+        else g_contract.host_param[i] += changed;
+    }
+    g_contract.filter += filter;
+    if (t >= OPZ_TRACK_BASS) {
+        memcpy(words, params, sizeof words);
+        uint32_t p2 = pitch > 0x40000000u ? pitch >> 1 : pitch << 1;
+        PROBE_RENDER(out, p2, slope);
+        g_contract.synth_probes++;
+        g_contract.pitch += differs(base, out);
+    }
+    #undef PROBE_RENDER
+    g_contract.probes++;
+}
+
 /* ---- rendering -------------------------------------------------------------------------------------------------- */
 
 static void call_render(fract32 *out, Voice *v, uint32_t pitch, int32_t slope, uint32_t *params)
@@ -574,6 +661,9 @@ static void render_voice(int t, Voice *v, uint32_t *params)
     Track *tr = &g_tracks[t];
     uint32_t end = voice_pitch_end(t, v, params);
     int32_t slope = (int32_t)(end - v->last_end) >> 6;
+    if (s_check_add && v->age == 3 && g_contract.probes < PROBE_VOICES && v->env.stage >= OPZ_STAGE_ATTACK &&
+        v->env.stage <= OPZ_STAGE_SUSTAIN)
+        probe_voice(t, v, params, v->last_end, slope);
     if (s_check_add) {
         /* Render from the same state into +PROBE and -PROBE buffers, then for real into the track buffer: an engine
          * that adds into out gives the same contribution three times. */
@@ -589,9 +679,12 @@ static void render_voice(int t, Voice *v, uint32_t *params)
         memcpy(v->state, save, sizeof save);
         v->env = env;
         memcpy(before, tr->buf, sizeof before);
+        int sounding = v->env.stage != OPZ_STAGE_IDLE;
+        g_env_calls = 0;
         double t0 = now_ns();
         call_render(tr->buf, v, v->last_end, slope, params);
         g_host.inst_ns += now_ns() - t0;
+        if (sounding && !g_env_calls) g_contract.env_missing++;
         int overwrite = 1, probes_differ = 0, real_differs = 0, any = 0;
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) {
             if (saturated(a[i]) || saturated(b[i]) || saturated(tr->buf[i])) continue;

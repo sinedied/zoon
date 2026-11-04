@@ -43,13 +43,16 @@ export interface HostTables {
 export function hostTables(): HostTables {
   const attackStep: number[] = [];
   const decayCoef: number[] = [];
+  // The OS's envelope tables (dev/docs/host.md "Envelope"): attack step per sample, decay/release coefficient.
+  const release = Array.from({ length: 128 }, (_, i) => {
+    const tau = i === 0 ? 33.6471095 : 0.95762 + 248.822678 * i + 11.724448 * Math.exp((10.1 * i) / 127);
+    return q31(Math.exp(-1 / tau));
+  });
   for (let i = 0; i < 128; i++) {
-    const step = i === 0 ? 0.052614294 : 2 ** (-7.444 - (16 * i) / 127);
-    attackStep.push(Math.trunc(step * 2147483648));
-    const tau = i === 0 ? 33.6 : 250 * i + 11.5 * 2 ** (0.115 * i);
-    const c = Math.exp(-1 / tau);
-    decayCoef.push(c >= 1 ? 0x7fffffff : Math.trunc(c * 2147483648));
+    attackStep.push(q31(0.00574198125 * Math.exp((-11.1 * i) / 127)));
+    decayCoef.push(release[i]!);
   }
+  attackStep[0] = 10 * attackStep[1]! - 4;
   const g2 = Math.SQRT1_2;
   const klp = Array.from({ length: 129 }, (_, i) => {
     const w = (2 * Math.PI * 10 * 2000 ** (i / 128)) / FS;
@@ -67,10 +70,6 @@ export function hostTables(): HostTables {
       for (let k = 0; k < 5; k++) rf[k]![row * 65 + col] = q31(c[k]!);
     }
   }
-  const release = Array.from({ length: 128 }, (_, i) => {
-    const tau = i === 0 ? 33.64711 : 0.9581 + 248.8227 * i + 11.72398 * Math.exp(0.079528 * i);
-    return q31(Math.exp(-1 / tau));
-  });
   return { attackStep, decayCoef, klp, sine, sine16, rf, release };
 }
 

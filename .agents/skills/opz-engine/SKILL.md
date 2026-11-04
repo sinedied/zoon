@@ -23,14 +23,18 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    records the slot in `dev/sdk/memory-slots.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
-   need a signature, a callback or a sequencer key. Start from the generated `<name>.c`; keep its structure and the
-   `_Static_assert` on the state size.
+   need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.
+   Start from the generated `<name>.c`; keep its structure, its contract code (P1/P2 read every block,
+   `updateParametersADSR` every block, `opz_voice_gains` for level/pan/velocity) and the `_Static_assert` on the
+   state size.
 3. **Describe the sound in scenarios** (`tests/*.scn`, format in `dev/sim/README.md`): notes, P1/P2 sweeps, the
    extremes (all params 0 and 255, lowest/highest notes), with `expect` lines. Edit `plug.json` (summary,
    parameter names, flags), `presets.json` (18 bytes each; slot 0 index 0 at least) and `README.md` (first
    paragraph = catalog description).
 4. **Iterate in the simulator:** `npm run opz -- sim engines/<name>` (renders in `engines/<name>/build/sim/renders/`,
-   ABI checks fail the run), fix, repeat. When the sound is intended: `npm run opz -- golden engines/<name>`.
+   ABI and contract checks fail the run), fix, repeat. To hear it as the OP-Z plays it (track filter, sends, FX1
+   delay, FX2 reverb, master), add a scenario with `chain on`. When the sound is intended:
+   `npm run opz -- golden engines/<name>`.
 5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
@@ -54,6 +58,12 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
   Q31 audio via `opz_mul_q31`/`opz_add_q31`; saturate, never wrap.
 - **Instruments add into `out`; effects write all 128 values of `out`.** Swapping these is the classic silent or
   doubled-audio bug the simulator flags.
+- **The OS never applies pan or level** (`params[10]`, `[11]`): instruments apply them with velocity
+  (`opz_voice_gains`), effects as the wet return's balance and level (`opz_balance`). Effects output wet only; the
+  dry signal is the OS's (FX byte 12). Ignoring this is why op-free engines have dead level/pan knobs.
+- **Contract warnings** (`opz sim`): P1/P2, level, pan, velocity or pitch that change nothing, a skipped
+  `updateParametersADSR`, a read of a host parameter or of the filter knobs without flag `0x04`. Fix the engine; only
+  if the behaviour is intended, list it in the scenario with `allow p1|p2|level|pan|pitch|velocity|filter|host|env`.
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).

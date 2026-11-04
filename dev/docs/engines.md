@@ -16,7 +16,7 @@ new ──► sim ──► golden ──► build ──► verify ──► cr
 | Step | Command (see `npm run opz -- --help`) | Gate |
 |---|---|---|
 | Scaffold | `npm run opz -- new <name> --kind synth\|drum\|fx` | picks a free op-zoo plug id and memory slot, records them |
-| Simulate | `npm run opz -- sim …` | hear it; host checks (state budget, adds-into-`out`, voice freeing) |
+| Simulate | `npm run opz -- sim …` | hear it (`chain on`: through the OS's filter, mixer, FX and master); host checks (state budget, adds-into-`out`, voice freeing) and the [engine contract](host.md#the-engine-contract) |
 | Golden | `npm run opz -- golden <name>` | render hashes committed; re-render only for intended sound changes |
 | Build | `npm run opz -- build <name>` | `bfin-elf-gcc` into the slot window, LDR pack; linker refuses overflow |
 | Verify | `npm run opz -- verify <name>` | the device loader's checks (below) |

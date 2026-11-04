@@ -4,8 +4,11 @@
  *   P1     time      synced to the tempo: 1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4 (halved until it fits
  *                    the 0.74 s buffer)
  *   P2     feedback  one echo (0) .. 90 % (255), darkened a little on every repeat
- *   pan    dry/wet, the convention of TE's effects: wet = min(2p, 1), dry = min(2(1 - p), 1)
- *   level  output level, times the FX track's mixer level and mute (`gain`)
+ *   pan    the echoes' left/right balance, as TE's effects (opz_balance): left = min(2(1 - p), 1), right = min(2p, 1)
+ *   level  output level, times the FX track's mixer gain and mute (`gain`)
+ *
+ * Like TE's effects it outputs the wet signal only: the OS adds each sending track's dry signal itself, by the FX
+ * track's byte 12 (dry level: 255 keeps it, as this template's preset does; 0 crossfades it into the effect).
  *
  * The template shows what most effects need: a delay line in the large buffer the OS gives an effect (memRequest),
  * read safely before it has been filled (no clearing in init: the OS masks interrupts there), a sequencer key (the
@@ -50,7 +53,7 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
 }
 
 /* When an FX track switches to this plug. Interrupts are masked: no clearing of mem here. `track` is 8 (FX1),
- * 9 (FX2), 10 (tape) or 11 (master). Master's pool is too small for the delay line: pass through there. */
+ * 9 (FX2), 10 (tape) or 11 (master). Master's pool is too small for the delay line: leave the mix as it is there. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)arg2; (void)scratch;
@@ -92,14 +95,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->division = division;
     }
     fract32 feedback = opz_mul_q31(opz_param_q31(params[OPZ_P_P2]), FEEDBACK_MAX);
-    fract32 pan = opz_param_q31(params[OPZ_P_PAN]);
-    fract32 wet = opz_shl_q31(pan, 1);                       /* min(2p, 1): the shift saturates */
-    fract32 dry = opz_shl_q31(0x7fffffff - pan, 1);          /* min(2(1 - p), 1) */
-    fract32 out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain);
+    fract32 out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain), bl, br;
+    opz_balance(params[OPZ_P_PAN], &bl, &br);                /* pan: the return's left/right balance */
+    fract32 gl = opz_mul_q31(out_gain, bl), gr = opz_mul_q31(out_gain, br);
 
     int16_t *buf = s->buf;
-    if (!buf) {                                              /* no delay line: the input, at the output level */
-        for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) dst[i] = opz_mul_q31(in[i], out_gain);
+    if (!buf) {                                              /* master (in place): the mix stays as it is */
+        if (out)
+            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) dst[i] = in[i];
         return;
     }
 
@@ -119,8 +122,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         opz_onepole(&tr, er, TONE);
         buf[w] = (int16_t)(opz_add_q31(xl, opz_mul_q31(tl, feedback)) >> 16);
         buf[w + 1] = (int16_t)(opz_add_q31(xr, opz_mul_q31(tr, feedback)) >> 16);
-        dst[2 * i] = opz_mul_q31(opz_add_q31(opz_mul_q31(dry, xl), opz_mul_q31(wet, el)), out_gain);
-        dst[2 * i + 1] = opz_mul_q31(opz_add_q31(opz_mul_q31(dry, xr), opz_mul_q31(wet, er)), out_gain);
+        dst[2 * i] = opz_mul_q31(el, gl);                    /* the wet signal only: the OS adds the dry */
+        dst[2 * i + 1] = opz_mul_q31(er, gr);
         write = (write + 1) & DELAY_MASK;
         if (filled < DELAY_FRAMES) filled++;
     }

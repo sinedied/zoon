@@ -14,4 +14,4 @@ expect sound   0 2
 expect silence 3.5 4         # release 4 is short: silence before the next note
 expect sound   12 14
 expect idle    20            # the envelope finished: the host freed every voice
-expect voice_peak_below -11  # about -12 dBFS per voice at velocity 127 (OPZ_VOICE_PEAK)
+expect voice_peak_below -11  # TE's gains: about -13 dBFS per voice on lead at level 200, velocity 127

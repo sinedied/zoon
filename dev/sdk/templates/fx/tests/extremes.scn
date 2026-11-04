@@ -1,5 +1,5 @@
 # my_engine: every knob at 0, then at 255, on a full-scale sweep on fx2, a tempo change, notes on the FX track
-# (control input, ignored), then dry only.
+# (control input, ignored), then balanced hard left.
 tempo 200
 steps 24
 tail 0.5

@@ -37,6 +37,15 @@ check fx_master_null "$F/fx_master_null.dylib" tests/master.scn 4
 check fx_master_null_fx1 "$F/fx_master_null.dylib" tests/effect.scn 0
 check fx_half_out "$F/fx_half_out.dylib" tests/effect.scn 4
 check fx_params_null "$F/fx_params_null.dylib" tests/effect.scn 4
+# the engine contract (dev/docs/host.md): each fixture breaks one rule
+check latch_p1 "$F/latch_p1.dylib" tests/instrument.scn 4
+check no_gains "$F/no_gains.dylib" tests/instrument.scn 4
+check self_filter "$F/self_filter.dylib" tests/instrument.scn 4
+check self_filter_flag "$F/self_filter.dylib" tests/instrument.scn 0 --flags 4
+check filter_flag_unused "$F/good_sine.dylib" tests/instrument.scn 4 --flags 4
+check no_pitch "$F/no_pitch.dylib" tests/instrument.scn 4
+check no_env_call "$F/no_env_call.dylib" tests/instrument.scn 4
+check no_velocity "$F/no_velocity.dylib" tests/instrument.scn 4
 check envelope "$F/good_sine.dylib" tests/envelope.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0

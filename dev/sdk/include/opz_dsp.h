@@ -25,9 +25,75 @@ static inline int32_t opz_param_u16(uint32_t p) { return (int32_t)((p & 0x7fffff
 /* -1..+1 around the knob's centre (byte 128), Q31: for bipolar P1/P2 (plug flags 0x08/0x10). */
 static inline fract32 opz_param_bipolar(uint32_t p) { return opz_shl_q31((fract32)((p & 0x7fffffffu) - 0x40404040u), 1); }
 
-/* Velocity 0..127 as Q31 0..1, and as the amplitude of a voice (OPZ_VOICE_PEAK at 127). Per note. */
-static inline fract32 opz_velocity_q31(uint8_t v) { return (fract32)((uint32_t)(v > 127 ? 127 : v) * 0x01020408u); }
+/* Velocity 0..127 as Q31 0..1 (linear, 127 = 0x7fffffff, as TE's engines), and as the amplitude of a voice
+ * (OPZ_VOICE_PEAK at 127). Per note. */
+static inline fract32 opz_velocity_q31(uint8_t v)
+{
+    uint32_t c = v > 127 ? 127 : v;
+    return (fract32)(c * 0x01020408u + (c >> 4));
+}
 static inline fract32 opz_velocity_amp(uint8_t v) { return opz_mul_q31(opz_velocity_q31(v), OPZ_VOICE_PEAK); }
+
+/* ---- level, pan and velocity: the engine's job (dev/docs/host.md "Pan and level") ---------------------------- */
+
+/* The OS never applies params[10] (pan) or params[11] (level): every engine does, as TE's do. */
+
+/* TE's balance law: left = min(2(1 - pan), 1), right = min(2 pan, 1) (centre: both 1.0). Effects use it for their
+ * wet return, instruments for their voice. Per block. */
+static inline void opz_balance(uint32_t pan, fract32 *left, fract32 *right)
+{
+    fract32 p = (fract32)(pan & 0x7fffffffu);
+    *left = opz_shl_q31(OPZ_ONE - p, 1);
+    *right = opz_shl_q31(p, 1);
+}
+
+/* TE's voice gain per track (init's track): bass and arp 0.5, lead 0.375, chord 0.3125, every other track 0.5. */
+static inline fract32 opz_track_gain(uint32_t track)
+{
+    return track == OPZ_TRACK_LEAD ? 0x30000000 : track == OPZ_TRACK_CHORD ? 0x28000000 : 0x40000000;
+}
+
+/* TE's key-tracked gain from render's pitch: 0.8 up to C4, then 0.7 at C5, 0.6 at C6, 0.5 at C7, 0.4 at C8, 0.25 at
+ * C9 and 0 from C10, between two Cs by the squared fraction of the octave. Per block. */
+static inline fract32 opz_key_gain(uint32_t pitch)
+{
+    static const uint16_t g[13] = { 26214, 26214, 26214, 26214, 26214, 26214, 22938, 19661, 16384, 13107, 8192, 0, 0 };
+    const uint32_t c0 = 0x184cbbu;             /* C0, 16.35 Hz */
+    if (pitch < c0) return (fract32)g[0] << 16;
+    int o = 0;
+    while (o < 11 && (c0 << (o + 1)) <= pitch) o++;
+    if (o >= 10) return 0;
+    uint32_t f16 = (((pitch - (c0 << o)) >> o >> 5) * 2697u) >> 11;   /* fraction of the octave, 0..65535 */
+    if (f16 > 65535) f16 = 65535;
+    uint32_t sq = (f16 * f16) >> 16;
+    int32_t a = g[o + 1], b = g[o + 2];
+    return (fract32)(a + (((b - a) * (int32_t)sq) >> 16)) << 16;
+}
+
+/* A voice's output gains, ramped as TE's: a quarter of the way to the target per block, set at once on a voice's first
+ * block. Keep one in the voice's state; clear it (started = 0) in onNoteOn. */
+typedef struct OpzGains {
+    fract32 l, r;
+    uint8_t started;
+} OpzGains;
+
+/* Per block: the targets level x amp x key, balanced by pan, and the per-sample steps (add dl/dr to l/r after each
+ * frame, store l/r back at the end). amp = opz_mul_q31(opz_velocity_q31(velocity), opz_track_gain(track)) from
+ * onNoteOn; key = opz_key_gain(pitch) on synth tracks, OPZ_ONE on drum tracks. */
+static inline void opz_voice_gains(OpzGains *g, const uint32_t *params, fract32 amp, fract32 key, fract32 *dl,
+                                   fract32 *dr)
+{
+    fract32 a = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), amp), key), bl, br;
+    opz_balance(params[OPZ_P_PAN], &bl, &br);
+    fract32 tl = opz_mul_q31(a, bl), tr = opz_mul_q31(a, br);
+    if (!g->started) {
+        g->l = tl;
+        g->r = tr;
+        g->started = 1;
+    }
+    *dl = opz_sub_q31(tl, g->l) >> 8;
+    *dr = opz_sub_q31(tr, g->r) >> 8;
+}
 
 /* ---- arithmetic without libgcc -------------------------------------------------------------------------------- */
 

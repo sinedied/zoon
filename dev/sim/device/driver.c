@@ -161,12 +161,12 @@ typedef struct Env {
 } Env;
 
 #define ENV_THRESHOLD   0x0010624E
-#define ENV_ATTACK_DONE 0x7EB85200
+#define ENV_ATTACK_DONE 0x7EB851EC
 #define ENV_IDLE_COEF   0x70000000
 
 static uint32_t s_cb_cycles;
 
-static int32_t fade_limit(int32_t level) { return (int32_t)(((uint64_t)(uint32_t)level * 0x4D7A7880u) >> 37); }
+static int32_t fade_limit(int32_t level) { return (int32_t)(((uint64_t)(uint32_t)level * 0x4D7A786Cu) >> 37); }
 
 static int fade_step(Env *e)
 {
@@ -192,8 +192,8 @@ static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t 
     int32_t decay = bench_decay_coef[(d >> 24) & 127], rel = bench_decay_coef[(r >> 24) & 127];
     if (decay < bench_decay_coef[1]) decay = bench_decay_coef[1];
     e->attack_step = bench_attack_step[(a >> 24) & 127];
-    if (e->release) {
-        if (e->stage != OPZ_STAGE_IDLE && e->stage < OPZ_STAGE_FADE) {
+    if (e->release) {   /* note-off: release from any stage, fades included */
+        if (e->stage != OPZ_STAGE_IDLE) {
             e->coef = rel;
             e->step = 0;
             e->stage = OPZ_STAGE_RELEASE;
@@ -213,10 +213,10 @@ static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t 
         if (e->level > sustain) {
             e->coef = decay;
             e->step = 0;
-            goto done;
+        } else {
+            e->stage = OPZ_STAGE_SUSTAIN;   /* the decay's coefficient runs one more block */
         }
-        e->stage = OPZ_STAGE_SUSTAIN;
-        /* fall through */
+        goto done;
     case OPZ_STAGE_SUSTAIN:
         e->coef = Q31_ONE;
         e->step = (int32_t)(((int64_t)sustain - e->level) >> 8);

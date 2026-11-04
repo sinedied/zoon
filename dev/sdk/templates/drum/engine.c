@@ -12,6 +12,7 @@
  *   - the envelope is the host's drum envelope (updateParametersAHD), which runs on positions along the sound; the
  *     voice is freed when the position passes the decay's end. Note-off does nothing: drums are one-shots.
  *
+ * And like every engine it applies level, pan and velocity itself (opz_voice_gains): the OS applies neither.
  * Same ground rules as every engine: integers only, opz_* helpers per sample, per-voice data in `state`.
  */
 #include "opz_dsp.h"
@@ -28,7 +29,9 @@ typedef struct State {
     uint32_t inc;       /* the key's pitch, Q32 turns per sample */
     fract32 sweep;      /* 1.0 at the hit, falling: adds up to 3x the pitch */
     uint32_t seed;      /* noise */
-    fract32 amp;        /* velocity x OPZ_VOICE_PEAK */
+    fract32 track_gain; /* TE's gain for this track, from init */
+    fract32 amp;        /* velocity x track gain */
+    OpzGains gains;     /* the output gains (level, pan), ramped per block */
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_VOICE_STATE_BYTES, "the voice state must fit in OPZ_VOICE_STATE_BYTES");
@@ -49,6 +52,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->seed = 0x2545f491u + 7919u * track;   /* a different noise per track */
+    s->track_gain = opz_track_gain(track);
 }
 
 /* A hit. Compute into locals, store last: render() can run before this returns. */
@@ -59,7 +63,8 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     OpzAhd ahd;
     opz_ahd_layout(&ahd, params);
     s->inc = inc > INC_MAX ? INC_MAX : inc;
-    s->amp = opz_velocity_amp(velocity);
+    s->amp = opz_mul_q31(opz_velocity_q31(velocity), s->track_gain);
+    s->gains.started = 0;
     s->phase = 0;
     s->sweep = 0x7fffffff;
     s->ahd = ahd;
@@ -90,19 +95,26 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     inc += 3 * (uint32_t)opz_mul_q31((fract32)inc, s->sweep);
     s->sweep = opz_mul_q31(s->sweep, SWEEP_KEEP);
     fract32 noise = opz_param_q31(params[OPZ_P_P2]);
+    /* level x velocity x track, balanced by pan (no key tracking on drum tracks: pitch is the unity rate) */
+    fract32 dl, dr;
+    opz_voice_gains(&s->gains, params, s->amp, OPZ_ONE, &dl, &dr);
 
     fract32 level = OPZ_ADSR_LEVEL(env), coef = OPZ_ADSR_COEF(env), step = OPZ_ADSR_STEP(env);
-    fract32 amp = s->amp;
+    fract32 gl = s->gains.l, gr = s->gains.r;
     uint32_t phase = s->phase, seed = s->seed;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        fract32 x = opz_lerp(opz_sine(phase), opz_noise(&seed), noise);
-        x = opz_mul_q31(opz_mul_q31(x, amp), level);
-        out[2 * i] = opz_add_q31(out[2 * i], x);           /* ADD into the interleaved stereo buffer */
-        out[2 * i + 1] = opz_add_q31(out[2 * i + 1], x);
+        fract32 x = opz_lerp(opz_sine(phase), opz_noise(&seed), noise) >> 1;
+        x = opz_mul_q31(x, level);
+        out[2 * i] = opz_add_q31(out[2 * i], opz_mul_q31(x, gl));   /* ADD into the interleaved stereo buffer */
+        out[2 * i + 1] = opz_add_q31(out[2 * i + 1], opz_mul_q31(x, gr));
         level = opz_ahd_tick(level, coef, step);           /* the drum envelope's linear step */
+        gl = opz_add_q31(gl, dl);
+        gr = opz_add_q31(gr, dr);
         phase += inc;
     }
     OPZ_ADSR_LEVEL(env) = level;
+    s->gains.l = gl;
+    s->gains.r = gr;
     s->phase = phase;
     s->seed = seed;
     s->pos += OPZ_BLOCK_FRAMES;

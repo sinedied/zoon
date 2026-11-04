@@ -15,8 +15,8 @@ note.
 | P2 **detune** | the second saw in unison (0) to 30 cents sharp (255) |
 | Envelope | the OP-Z's ADSR (attack, decay, sustain, release knobs) |
 | Filter, resonance | the OP-Z's own track filter |
-| Level | about −12 dBFS per voice at velocity 127 |
-| CPU | ~105 cycles per sample per voice (`opz cycles`; budget ~150) |
+| Level, pan | applied by the engine as TE's synths do: level × velocity × track × key, balanced by pan (lead, level 200, velocity 127, C4: about −13 dBFS per voice) |
+| CPU | ~115 cycles per sample per voice (`opz cycles`; budget ~150) |
 
 Presets ([presets.json](presets.json)), one per synth track: `round bass`, `bright lead`, `pluck` (arp), `wide pad`
 (chord).
@@ -27,8 +27,10 @@ under a chord with pitch bends, then every knob at 0 and 255), `legato` (legato 
 ## How it works
 
 - `initModule` keeps the host's callback table; `init` clears a voice's state (at most 280 bytes).
-- `onNoteOn` stores the velocity and resets the phases. It never stores a frequency: with the legato note style new
-  notes only change `pitch`.
-- `render` runs once per voice per 64-frame block: the host moves the envelope (`updateParametersADSR`), the
-  coefficients are computed once, then 64 stereo frames are added into the track buffer, stepping the envelope
-  (`opz_env_tick`) and gliding the pitch (`pitchSlope`). The host frees the voice when the envelope reaches stage 0.
+- `init` also keeps TE's gain for the track (`opz_track_gain`).
+- `onNoteOn` stores velocity × track gain and resets the phases. It never stores a frequency: with the legato note
+  style new notes only change `pitch`.
+- `render` runs once per voice per 64-frame block: the host moves the envelope (`updateParametersADSR`), P1, P2,
+  level and pan are read (`opz_voice_gains`: the OS applies neither level nor pan) and the coefficients computed
+  once, then 64 stereo frames are added into the track buffer, stepping the envelope (`opz_env_tick`), the gains and
+  the pitch glide (`pitchSlope`). The host frees the voice when the envelope reaches stage 0.

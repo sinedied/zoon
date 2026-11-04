@@ -16,8 +16,8 @@ noise.
 | P2 **noise** | pure tone (0) to noise (255) |
 | Attack, decay, sustain, release | the hit's attack (0–100 ms), decay (20 ms–2 s), hold (up to 0.5 s) and decay curve |
 | Filter, resonance | the OP-Z's own track filter |
-| Level | about −12 dBFS per hit at velocity 127 |
-| CPU | ~82 cycles per sample per voice (`opz cycles`; budget ~150) |
+| Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain), balanced by pan (level 200, velocity 127: about −14 dBFS per hit) |
+| CPU | ~95 cycles per sample per voice (`opz cycles`; budget ~150) |
 
 Preset ([presets.json](presets.json)): `tone drums`. Drum tracks use slot 0 only.
 
