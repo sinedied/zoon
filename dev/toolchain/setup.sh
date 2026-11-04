@@ -131,7 +131,7 @@ else
     log "gcc $GCC_VERSION: configure"
     "$SRC/gcc-$GCC_VERSION/configure" --target=bfin-elf --prefix="$PREFIX" --enable-languages=c --without-headers \
         --with-newlib --disable-nls --disable-shared --disable-threads --disable-libssp --disable-libquadmath \
-        --disable-libgomp --disable-libatomic --disable-multilib "${GCC_DEPS[@]}" >configure.log
+        --disable-libgomp --disable-libatomic --disable-multilib --with-system-zlib "${GCC_DEPS[@]}" >configure.log
     log "gcc $GCC_VERSION: build (make -j$JOBS, the long step)"
     make -j"$JOBS" all-gcc all-target-libgcc MAKEINFO=true >build.log 2>&1 \
         || { tail -40 build.log; die "gcc build failed ($BUILD/gcc/build.log)"; }

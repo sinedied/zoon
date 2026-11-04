@@ -20,13 +20,18 @@ CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -ffp-contract=off -I$(SD
 # fail the link, as it does on the device; -ffp-contract=off keeps any stray float maths the same on every machine.
 ENGINE_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-common -ffp-contract=off \
                  -fno-stack-protector -I$(SDK)
-# Engines are loaded with dlopen: a Mach-O bundle on macOS, a shared object elsewhere (the .dylib name is kept).
+# Engines are loaded with dlopen: a Mach-O dylib on macOS, a shared object elsewhere (the .dylib name is kept).
+# Recent macOS linkers refuse a dylib without libSystem, so there it is linked in and LINK_CHECK refuses any symbol
+# the engine imports instead (a libc call, a compiler-generated memset): the same rule as -nostdlib elsewhere.
 ifeq ($(shell uname -s),Darwin)
-ENGINE_LDFLAGS := -dynamiclib -nostdlib
+ENGINE_LDFLAGS := -dynamiclib -nostdlib -lSystem
+LINK_CHECK = @u=$$(nm -u "$(1)" | grep -v '^dyld_stub_binder$$'); test -z "$$u" || { echo "error   $(1): the \
+	engine calls $$(echo $$u) (no libc on the OP-Z)"; rm -f "$(1)"; exit 1; }
 SIM_LIBS :=
 else
 ENGINE_CFLAGS += -fPIC
 ENGINE_LDFLAGS := -shared -nostdlib
+LINK_CHECK =
 SIM_LIBS := -ldl
 endif
 
@@ -48,14 +53,17 @@ engine:
 	@ls "$(ENGINE_DIR)"/*.c >/dev/null 2>&1 || { echo "engine: no .c file in $(ENGINE_DIR)"; exit 2; }
 	@mkdir -p "$(dir $(OUT))"
 	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(ENGINE_LDFLAGS) -o "$(OUT)" "$(ENGINE_DIR)"/*.c
+	$(call LINK_CHECK,$(OUT))
 
 $(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)/fixtures
 	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
+	$(call LINK_CHECK,$@)
 
 $(BUILD)/templates/%.dylib: ../sdk/templates/%/engine.c $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)/templates
 	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
+	$(call LINK_CHECK,$@)
 
 fixtures: $(FIXTURES)
 templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)

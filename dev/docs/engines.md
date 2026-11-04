@@ -208,7 +208,7 @@ GNU, built from the ftp.gnu.org release tarballs into `~/opt/bfin-elf` (≈ 10 m
 ../binutils-2.47/configure --target=bfin-elf --prefix=$HOME/opt/bfin-elf --disable-nls --disable-werror --disable-gdb --disable-sim --with-system-zlib
 make -j8 MAKEINFO=true && make install MAKEINFO=true
 
-../gcc-15.3.0/configure --target=bfin-elf --prefix=$HOME/opt/bfin-elf --enable-languages=c --without-headers --with-newlib --disable-nls --disable-shared --disable-threads --disable-libssp --disable-libquadmath --disable-libgomp --disable-libatomic --disable-multilib --with-gmp=$(brew --prefix gmp) --with-mpfr=$(brew --prefix mpfr) --with-mpc=$(brew --prefix libmpc) --with-isl=$(brew --prefix isl)
+../gcc-15.3.0/configure --target=bfin-elf --prefix=$HOME/opt/bfin-elf --enable-languages=c --without-headers --with-newlib --disable-nls --disable-shared --disable-threads --disable-libssp --disable-libquadmath --disable-libgomp --disable-libatomic --disable-multilib --with-system-zlib --with-gmp=$(brew --prefix gmp) --with-mpfr=$(brew --prefix mpfr) --with-mpc=$(brew --prefix libmpc) --with-isl=$(brew --prefix isl)
 make -j8 all-gcc all-target-libgcc MAKEINFO=true && make install-gcc install-target-libgcc MAKEINFO=true
 
 ../gdb-18.1/configure --target=bfin-elf --prefix=$HOME/opt/bfin-elf --disable-nls --disable-werror --disable-gdb --disable-gdbserver --disable-binutils --disable-ld --disable-gas --disable-gprof --disable-libctf --disable-gprofng --enable-sim --with-system-zlib
