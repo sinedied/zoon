@@ -30,6 +30,14 @@ export interface Ws {
   ws_voice_level(v: number): number;
   ws_voice_stage(v: number): number;
   ws_voice_note(v: number): number;
+  ws_chain(on: number): void;
+  ws_mixer(group: number, byte: number): void;
+  ws_plug_flags(flags: number): void;
+  ws_tempo(bpm: number): void;
+  ws_fx_timing(track: number, index: number): void;
+  ws_contract(): number;
+  ws_contract_probes(): number;
+  ws_contract_host(): number;
 }
 
 export const BLOCK_FRAMES = 64;
@@ -104,10 +112,18 @@ export interface SetupOptions {
   track: number;
   /** The engine track's 18 bytes. */
   params: readonly number[];
-  /** Other tracks' 18 bytes (FX1, FX2). */
+  /** Other tracks' 18 bytes (FX1, FX2, master, the lead's sends for an effect). */
   tracks?: Readonly<Record<number, readonly number[]>>;
   /** Tweak values in table order. */
   tweaks?: readonly number[];
+  /** The OS chain after the engine; absent: off (the engine's tracks summed, like opzsim without `chain on`). */
+  chain?: {
+    on: boolean;
+    plugFlags?: number;
+    tempo?: number;
+    fxTiming?: readonly [number, number];
+    mixer?: readonly number[];
+  };
   print?: (text: string) => void;
 }
 
@@ -138,6 +154,18 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
   const code = ws.ws_setup(opts.track, p);
   ws.free(p);
   if (code !== 0) throw new SetupError(`the engine was refused (setup ${code})`, readCString(ws, ws.ws_log()));
+  const chain = opts.chain;
+  if (chain) {
+    if (chain.plugFlags !== undefined) ws.ws_plug_flags(chain.plugFlags);
+    if (chain.tempo !== undefined) ws.ws_tempo(Math.round(chain.tempo));
+    chain.fxTiming?.forEach((index, i) => {
+      ws.ws_fx_timing(8 + i, index);
+    });
+    chain.mixer?.forEach((byte, group) => {
+      ws.ws_mixer(group, byte);
+    });
+    ws.ws_chain(chain.on ? 1 : 0);
+  }
   for (const [track, b] of Object.entries(opts.tracks ?? {})) {
     b.forEach((v, i) => {
       ws.ws_track_param(Number(track), i, v);

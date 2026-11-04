@@ -5,10 +5,10 @@
  */
 
 import { Store } from "../../../app/src/state/store.ts";
-import type { InputKind } from "./audio/messages.ts";
+import type { ChainSettings, InputKind } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
-import { clampByte, defaultFxBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
+import { clampByte, DEFAULT_FX_TIMING, DEFAULT_MIXER, modelBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
 import type { Snapshot, TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
@@ -25,7 +25,7 @@ export interface BenchState {
   engines: EngineInfo[];
   engineId: string | null;
   track: number;
-  /** Bytes of every track the page has touched: the engine track, FX1 (8), FX2 (9). */
+  /** Bytes of every track the page has touched: the engine track, FX1 (8), FX2 (9), master (11). */
   bytes: Record<number, number[]>;
   tweaks: TweakValues;
   octave: number;
@@ -43,8 +43,16 @@ export interface BenchState {
   abiLog: string;
   snapshots: Snapshot[];
   midi: { status: MidiStatus; inputs: string[]; selected: string | null; omni: boolean; last: string };
+  /** The OS chain after the engine (the plug flags come from plug.json). */
+  chain: Omit<ChainSettings, "plugFlags">;
+  /** What the host model's probe renders found against the engine contract (opzsim's warnings). */
+  contract: string[];
   /** A short message for the status line. */
   notice: string;
+}
+
+export function defaultChain(): BenchState["chain"] {
+  return { on: true, tempo: 120, fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING], mixer: [...DEFAULT_MIXER] };
 }
 
 export function initialState(): BenchState {
@@ -52,7 +60,11 @@ export function initialState(): BenchState {
     engines: [],
     engineId: null,
     track: TRACK.lead,
-    bytes: { [TRACK.fx1]: defaultFxBytes(), [TRACK.fx2]: defaultFxBytes() },
+    bytes: {
+      [TRACK.fx1]: modelBytes(TRACK.fx1),
+      [TRACK.fx2]: modelBytes(TRACK.fx2),
+      [TRACK.master]: modelBytes(TRACK.master),
+    },
     tweaks: {},
     octave: 0,
     velocity: 100,
@@ -68,6 +80,8 @@ export function initialState(): BenchState {
     abiLog: "",
     snapshots: [],
     midi: { status: "off", inputs: [], selected: null, omni: false, last: "" },
+    chain: defaultChain(),
+    contract: [],
     notice: "",
   };
 }
@@ -76,7 +90,7 @@ export const store = new Store<BenchState>(initialState());
 
 /* ---- persistence --------------------------------------------------------------------------------------------- */
 
-const KEY = "op-zoo-bench:v1";
+const KEY = "op-zoo-bench:v2";
 const SNAP_KEY = (engine: string) => `op-zoo-bench:snapshots:${engine}`;
 
 /** What is kept for one engine. */
@@ -91,6 +105,7 @@ export interface Saved {
   engineId: string | null;
   velocity: number;
   input: InputKind;
+  chain: BenchState["chain"];
   engines: Record<string, EngineMemory>;
 }
 
@@ -102,7 +117,7 @@ function validBytes(x: unknown): x is number[] {
 
 /** Parse what localStorage holds, dropping anything malformed. */
 export function parseSaved(text: string | null): Saved {
-  const empty: Saved = { engineId: null, velocity: 100, input: "loop", engines: {} };
+  const empty: Saved = { engineId: null, velocity: 100, input: "loop", chain: defaultChain(), engines: {} };
   if (!text) return empty;
   let raw: Partial<Saved>;
   try {
@@ -128,7 +143,22 @@ export function parseSaved(text: string | null): Saved {
     engineId: typeof raw.engineId === "string" ? raw.engineId : null,
     velocity: Number.isInteger(raw.velocity) ? Math.max(1, Math.min(127, raw.velocity!)) : 100,
     input: INPUTS.includes(raw.input as InputKind) ? (raw.input as InputKind) : "loop",
+    chain: parseChain(raw.chain),
     engines,
+  };
+}
+
+function parseChain(x: unknown): BenchState["chain"] {
+  const d = defaultChain();
+  if (!x || typeof x !== "object") return d;
+  const c = x as Partial<BenchState["chain"]>;
+  const int = (v: unknown, lo: number, hi: number, def: number) =>
+    Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : def;
+  return {
+    on: typeof c.on === "boolean" ? c.on : d.on,
+    tempo: int(c.tempo, 20, 400, d.tempo),
+    fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
+    mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
   };
 }
 
@@ -146,6 +176,7 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   const saved = loadSaved(storage);
   saved.velocity = state.velocity;
   saved.input = state.input;
+  saved.chain = state.chain;
   if (state.engineId) {
     saved.engineId = state.engineId;
     saved.engines[state.engineId] = {

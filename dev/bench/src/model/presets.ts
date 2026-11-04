@@ -1,7 +1,7 @@
 /** Engine presets (presets.json: 18 bytes each) in the workbench: which one a track starts with, copy and paste. */
 
 import type { Preset } from "@op-zoo/opz";
-import { clampByte, defaultBytes, defaultFxBytes, type EngineKind, NUM_PARAMS, TRACK } from "./params.ts";
+import { clampByte, defaultBytes, type EngineKind, modelBytes, NUM_PARAMS, TRACK } from "./params.ts";
 
 /** The preset slot of a track: synth tracks 0 bass … 3 chord, everything else 0. */
 export function presetSlot(track: number): number {
@@ -18,7 +18,7 @@ export function presetsFor(presets: readonly Preset[], kind: EngineKind, track: 
 export function startBytes(presets: readonly Preset[], kind: EngineKind, track: number): number[] {
   const p = presetsFor(presets, kind, track).find((x) => x.index === 0);
   if (p && p.values.length === NUM_PARAMS) return p.values.map(clampByte);
-  return kind === "fx" ? defaultFxBytes() : defaultBytes();
+  return kind === "fx" ? modelBytes(track) : defaultBytes();
 }
 
 /** One preset in presets.json's format (one line of values, as the repository writes them). */

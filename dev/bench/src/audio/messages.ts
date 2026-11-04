@@ -2,6 +2,17 @@
 
 export type InputKind = "silence" | "saw" | "noise" | "loop" | "keys";
 
+/** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing, mixer levels. */
+export interface ChainSettings {
+  on: boolean;
+  plugFlags: number;
+  tempo: number;
+  /** FX timing of FX1 and FX2 (0..23). */
+  fxTiming: [number, number];
+  /** drum, synth, punch, master */
+  mixer: number[];
+}
+
 export type ToWorklet =
   | {
       type: "load";
@@ -9,17 +20,22 @@ export type ToWorklet =
       track: number;
       /** The engine track's 18 bytes. */
       params: number[];
-      /** Other tracks' bytes by track index (FX1, FX2 sends). */
+      /** Other tracks' bytes by track index (FX1, FX2, master; the lead's sends for an effect). */
       tracks: Record<number, number[]>;
       /** Tweak values in table order. */
       tweaks: number[];
       input: InputKind;
+      chain: ChainSettings;
     }
   | { type: "note"; note: number; velocity: number }
   | { type: "param"; track?: number; index: number; value: number }
   | { type: "tweak"; index: number; value: number }
   | { type: "bend"; cents: number }
   | { type: "input"; kind: InputKind }
+  | { type: "chain"; on: boolean }
+  | { type: "mixer"; group: number; value: number }
+  | { type: "tempo"; bpm: number }
+  | { type: "fxTiming"; track: number; index: number }
   | { type: "panic" };
 
 export interface VoiceView {
@@ -40,6 +56,10 @@ export interface Meter {
   warnings: number;
   /** The engine track's smoothed parameter words (what the engine reads, after the LFO when the host models it). */
   words: number[];
+  /** The engine contract so far (websim's ws_contract bits, ws_contract_host bits, probe renders). */
+  contract: number;
+  contractHost: number;
+  probes: number;
   /** The ABI log, when it changed. */
   log?: string;
 }

@@ -7,10 +7,11 @@
 import type { TweakDef } from "@op-zoo/opz";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, InputKind, Meter } from "./audio/messages.ts";
+import { contractMessages } from "./model/contract.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
-import { clampByte, defaultFxBytes, defaultTrack, NUM_PARAMS, TRACK, tracksFor } from "./model/params.ts";
+import { clampByte, defaultBytes, defaultTrack, modelBytes, NUM_PARAMS, P, TRACK, tracksFor } from "./model/params.ts";
 import { startBytes } from "./model/presets.ts";
 import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
 import { type MidiInputs, openMidi } from "./services/midi.ts";
@@ -27,6 +28,7 @@ export class Bench {
   #keyNotes = new Map<number, number>();
   #midi: MidiInputs | null = null;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
+  #contractKey = "";
 
   get engine(): EngineInfo | undefined {
     const s = store.value;
@@ -58,7 +60,7 @@ export class Bench {
       return;
     }
     const saved = loadSaved();
-    store.set({ engines, velocity: saved.velocity, input: saved.input });
+    store.set({ engines, velocity: saved.velocity, input: saved.input, chain: saved.chain });
     const first = engines.find((e) => e.id === saved.engineId) ?? engines.find((e) => !e.template) ?? engines[0];
     if (first) await this.selectEngine(first.id);
   }
@@ -73,8 +75,9 @@ export class Bench {
     const tracks = tracksFor(engine.kind);
     const track = memory && tracks.includes(memory.track) ? memory.track : defaultTrack(engine.kind);
     const bytes: Record<number, number[]> = {
-      [TRACK.fx1]: defaultFxBytes(),
-      [TRACK.fx2]: defaultFxBytes(),
+      [TRACK.fx1]: modelBytes(TRACK.fx1),
+      [TRACK.fx2]: modelBytes(TRACK.fx2),
+      [TRACK.master]: modelBytes(TRACK.master),
       ...memory?.bytes,
     };
     if (!bytes[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
@@ -131,20 +134,29 @@ export class Bench {
     store.set({ engines: list, tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks });
   }
 
-  /** (Re)instantiate the module in the worklet with the current track, bytes, tweaks and held notes. */
+  /** (Re)instantiate the module in the worklet with the current track, bytes, tweaks, chain and held notes. */
   #load(): void {
     const s = store.value;
+    const engine = this.engine;
     if (!this.#module || !this.audio.node) return;
     const tracks: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(s.bytes)) if (Number(t) !== s.track) tracks[Number(t)] = b;
+    if (engine?.kind === "fx") {
+      /* an effect's input plays as the lead track, through its send to the effect's track */
+      const lead = defaultBytes();
+      lead[s.track === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
+      tracks[TRACK.lead] = lead;
+    }
+    this.#contractKey = "";
     this.audio.send({
       type: "load",
       bytes: this.#module.slice(0),
       track: s.track,
-      params: s.bytes[s.track] ?? startBytes([], this.engine?.kind ?? "synth", s.track),
+      params: s.bytes[s.track] ?? startBytes([], engine?.kind ?? "synth", s.track),
       tracks,
       tweaks: tweakTable(this.tweakDefs, s.tweaks),
       input: s.input,
+      chain: { ...s.chain, plugFlags: engine?.manifest.plug?.flags ?? 0 },
     });
   }
 
@@ -180,6 +192,7 @@ export class Bench {
         this.meter = m;
         for (const l of this.#meterListeners) l(m);
         if (m.log !== undefined) store.set({ abiLog: m.log });
+        this.#contract(m);
         return;
       case "loaded":
         store.set({
@@ -200,6 +213,45 @@ export class Bench {
   onMeter(listener: (m: Meter) => void): () => void {
     this.#meterListeners.add(listener);
     return () => this.#meterListeners.delete(listener);
+  }
+
+  /** The contract findings as opzsim words them, updated when the probe renders change their verdict. */
+  #contract(m: Meter): void {
+    const key = `${m.contract}/${m.contractHost}/${m.probes > 0}`;
+    if (key === this.#contractKey) return;
+    this.#contractKey = key;
+    store.set({ contract: contractMessages(m.contract, m.contractHost) });
+  }
+
+  /* ---- the OS chain ------------------------------------------------------------------------------------------ */
+
+  setChain(on: boolean): void {
+    this.audio.send({ type: "chain", on });
+    store.set((s) => ({ chain: { ...s.chain, on } }));
+  }
+
+  setTempo(bpm: number): void {
+    const t = Math.max(20, Math.min(400, Math.round(bpm)));
+    this.audio.send({ type: "tempo", bpm: t });
+    store.set((s) => ({ chain: { ...s.chain, tempo: t } }));
+  }
+
+  /** FX timing of FX1 (track 8) or FX2 (track 9), 0..23. */
+  setFxTiming(track: number, index: number): void {
+    const i = Math.max(0, Math.min(23, Math.round(index)));
+    this.audio.send({ type: "fxTiming", track, index: i });
+    store.set((s) => {
+      const fxTiming: [number, number] = [...s.chain.fxTiming];
+      fxTiming[track === TRACK.fx2 ? 1 : 0] = i;
+      return { chain: { ...s.chain, fxTiming } };
+    });
+  }
+
+  /** A mixer group's level: 0 drum, 1 synth, 2 punch, 3 master. */
+  setMixer(group: number, value: number): void {
+    const v = clampByte(value);
+    this.audio.send({ type: "mixer", group, value: v });
+    store.set((s) => ({ chain: { ...s.chain, mixer: s.chain.mixer.map((x, i) => (i === group ? v : x)) } }));
   }
 
   /* ---- playing --------------------------------------------------------------------------------------------- */

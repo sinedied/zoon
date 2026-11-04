@@ -129,6 +129,18 @@ class BenchProcessor extends AudioWorkletProcessor {
       case "input":
         this.#input.kind = m.kind;
         return;
+      case "chain":
+        ws?.ws_chain(m.on ? 1 : 0);
+        return;
+      case "mixer":
+        ws?.ws_mixer(m.group, m.value);
+        return;
+      case "tempo":
+        ws?.ws_tempo(Math.round(m.bpm));
+        return;
+      case "fxTiming":
+        ws?.ws_fx_timing(m.track, m.index);
+        return;
       case "panic":
         for (const note of [...this.#held.keys()]) this.#safe(() => ws?.ws_note(note, 0));
         this.#held.clear();
@@ -158,6 +170,7 @@ class BenchProcessor extends AudioWorkletProcessor {
         params: m.params,
         tracks: m.tracks,
         tweaks: m.tweaks,
+        chain: m.chain,
         print: (text) => this.#post({ type: "print", text }),
       });
       for (const [note, velocity] of this.#held) ws.ws_note(note, velocity);
@@ -257,6 +270,9 @@ class BenchProcessor extends AudioWorkletProcessor {
       errors,
       warnings,
       words,
+      contract: ws.ws_contract(),
+      contractHost: ws.ws_contract_host(),
+      probes: ws.ws_contract_probes(),
       log,
     });
     this.#peak = [0, 0];

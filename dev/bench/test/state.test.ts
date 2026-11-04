@@ -1,6 +1,6 @@
 import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/opz";
 import { describe, expect, it } from "vitest";
-import { defaultFxBytes, P, TRACK } from "../src/model/params.ts";
+import { modelBytes, P, TRACK } from "../src/model/params.ts";
 import { parseBytes, presetJson, presetSlot, presetsFor, startBytes } from "../src/model/presets.ts";
 import {
   bakeDiff,
@@ -13,7 +13,7 @@ import {
   mergeTweaks,
   tweakTable,
 } from "../src/model/tweaks.ts";
-import { initialState, loadSaved, loadSnapshots, parseSaved, save, saveSnapshots } from "../src/state.ts";
+import { defaultChain, initialState, loadSaved, loadSnapshots, parseSaved, save, saveSnapshots } from "../src/state.ts";
 
 const defs: TweakDef[] = [
   { name: "voices", default: 7, min: 1, max: 9, unit: "saws" },
@@ -105,7 +105,7 @@ describe("presets", () => {
     expect(presetsFor(presets, "synth", TRACK.lead).map((p) => p.name)).toEqual(["lead", "lead 2"]);
     expect(startBytes(presets, "synth", TRACK.lead)).toEqual(values(2));
     expect(startBytes(presets, "synth", TRACK.chord)[P.lfoDepth]).toBe(128);
-    expect(startBytes([], "fx", TRACK.fx1)).toEqual(defaultFxBytes());
+    expect(startBytes([], "fx", TRACK.fx1)).toEqual(modelBytes(TRACK.fx1));
   });
 
   it("writes and reads presets.json entries", () => {
@@ -151,6 +151,16 @@ describe("state", () => {
     expect(p.velocity).toBe(127);
     expect(p.input).toBe("loop");
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
+  });
+
+  it("remembers the OS chain, within its ranges", () => {
+    const storage = new MemoryStorage();
+    const chain = { on: false, tempo: 96, fxTiming: [2, 11] as [number, number], mixer: [100, 90, 48, 200] };
+    save({ ...initialState(), chain }, storage);
+    expect(loadSaved(storage).chain).toEqual(chain);
+    expect(parseSaved(null).chain).toEqual(defaultChain());
+    const bad = parseSaved(JSON.stringify({ chain: { on: 1, tempo: 9000, fxTiming: [30, 3], mixer: [-1, 300, 7] } }));
+    expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
   });
 
   it("keeps snapshots per engine", () => {

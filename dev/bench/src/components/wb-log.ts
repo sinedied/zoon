@@ -82,6 +82,18 @@ export class WbLog extends LitElement {
         ABI checks: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}
       </div>
       ${s.abiLog ? html`<pre class=${errors ? "error" : ""} aria-label="host log">${s.abiLog}</pre>` : ""}
+      <div class="status">
+        <span class="dot ${s.contract.length ? "yellow" : meter?.probes ? "green" : ""}"></span>
+        engine contract:
+        ${s.contract.length ? `${s.contract.length} problem${s.contract.length === 1 ? "" : "s"}` : meter?.probes ? "kept" : "play a few notes to check"}
+      </div>
+      ${
+        s.contract.length
+          ? html`<ul class="note warn" aria-label="engine contract">
+            ${s.contract.map((m) => html`<li>${m}</li>`)}
+          </ul>`
+          : ""
+      }
     `;
   }
 }

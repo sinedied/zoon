@@ -272,13 +272,58 @@ export function defaultBytes(): number[] {
   return b;
 }
 
-/** FX1/FX2 track bytes: send/return (dry level 255), wet 50 %, level 200, filter open. */
-export function defaultFxBytes(): number[] {
-  const b = defaultBytes();
-  b[P.p1] = 128;
-  b[P.p2] = 128;
-  b[P.portamento] = 255;
-  return b;
+/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES); other tracks get defaultBytes(). */
+export function modelBytes(track: number): number[] {
+  return [...(MODEL_BYTES[track] ?? defaultBytes())];
+}
+
+/**
+ * What the OS chain's tracks hold in a project when nothing sets them (dev/sim/src/host.c): FX1 = op-zoo's delay
+ * (P1 feedback, P2 tone), FX2 = op-zoo's reverb (P1 decay, P2 low cut), both send/return (dry level 255); master
+ * without drive, its compressor bytes 14/15 as in every project.
+ */
+export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
+  8: [160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  9: [179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
+};
+
+/** The project mixer's groups (host_set_mixer) and their defaults: drum and synth 128, punch 48, master 128. */
+export const MIXER_GROUPS = ["drum", "synth", "punch", "master"] as const;
+export const DEFAULT_MIXER: readonly number[] = [128, 128, 48, 128];
+
+/** FX timing (the note held on the FX track minus 53): a fraction of a whole note; default 5 = 3/16. */
+export const FX_TIMING: ReadonlyArray<readonly [number, number]> = [
+  [1, 128],
+  [1, 16],
+  [1, 96],
+  [2, 16],
+  [1, 64],
+  [3, 16],
+  [1, 48],
+  [1, 32],
+  [4, 16],
+  [1, 24],
+  [5, 16],
+  [1, 12],
+  [1, 6],
+  [6, 16],
+  [1, 3],
+  [7, 16],
+  [1, 2],
+  [8, 16],
+  [1, 1],
+  [2, 1],
+  [9, 16],
+  [3, 1],
+  [10, 16],
+  [4, 1],
+];
+export const DEFAULT_FX_TIMING = 5;
+
+export function formatFxTiming(index: number): string {
+  const [n, d] = FX_TIMING[Math.max(0, Math.min(23, Math.round(index)))]!;
+  return d === 1 ? `${n} bar${n > 1 ? "s" : ""}` : `${n}/${d}`;
 }
 
 /**

@@ -38,6 +38,13 @@ const EVENTS: Ev[] = [
   [at(6), (ws) => ws.ws_note(67, 0)],
 ];
 
+/** The largest absolute value. */
+function peak(a: Int32Array): number {
+  let m = 0;
+  for (const v of a) m = Math.max(m, Math.abs(v));
+  return m;
+}
+
 /** The interleaved 32-bit samples of a WAV opzsim wrote. */
 function wavData(path: string): Int32Array {
   const b = readFileSync(path);
@@ -73,7 +80,41 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     let first = -1;
     for (let i = 0; i < got.length && first < 0; i++) if (got[i] !== want[i]) first = i;
     expect(first, `first difference at value ${first}`).toBe(-1);
-    expect(Math.max(...got.subarray(0, 44100).map(Math.abs))).toBeGreaterThan(0x01000000);
+    expect(peak(got.subarray(0, 44100))).toBeGreaterThan(0x01000000);
+  }, 120_000);
+
+  it("plays the same bits as opzsim through the OS chain", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    // sends up, panned left, a quieter synth group: the delay, the reverb, the mixer and the master all in the path
+    const preset = PRESET.map((v, i) => (i === 6 ? 200 : i === 7 ? 180 : i === 10 ? 60 : v));
+    const scn = join(work, "chain.scn");
+    writeFileSync(
+      scn,
+      SCENARIO.replace(PRESET.join(" "), preset.join(" ")).replace("tail 3", "tail 3\nchain on\nmixer synth 160"),
+    );
+    const sim = runScenario(e, buildEngineForSim(e), scn, { out: join(work, "chain.wav") });
+    expect(sim.exit, sim.log).toBe(0);
+    const want = wavData(sim.wav);
+
+    const wasm = buildWasm(e, join(work, "chain.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.chord,
+      params: preset,
+      chain: { on: true, plugFlags: e.manifest.plug?.flags ?? 0, tempo: 120, mixer: [128, 160, 48, 128] },
+    });
+    const blocks = Math.floor(want.length / (2 * BLOCK_FRAMES));
+    const got = new Int32Array(blocks * 2 * BLOCK_FRAMES);
+    for (let b = 0; b < blocks; b++) {
+      for (const [block, f] of EVENTS) if (block === b) f(ws);
+      got.set(renderBlock(ws), b * 2 * BLOCK_FRAMES);
+    }
+    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+    let first = -1;
+    for (let i = 0; i < got.length && first < 0; i++) if (got[i] !== want[i]) first = i;
+    expect(first, `first difference at value ${first}`).toBe(-1);
+    // half a second after the last note off (step 6, 3 s), the release, the delay and the reverb still sound
+    expect(peak(got.subarray(2 * 3.5 * 44100, 2 * 4 * 44100))).toBeGreaterThan(0x00100000);
   }, 120_000);
 
   it("reads its tweaks live", () => {

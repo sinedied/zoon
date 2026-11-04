@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { contractMessages } from "../src/model/contract.ts";
 import { arcPath, dialAngle, dragValue, keyValue, wheelValue } from "../src/model/dial.ts";
 import { clampOctave, KEYBOARD, KEYS, keyboardLegend, keyNote, noteKey, noteName } from "../src/model/keys.ts";
 import { parseMidi, routeMidi } from "../src/model/midi.ts";
 import {
   ccToByte,
+  DEFAULT_FX_TIMING,
   defaultBytes,
+  FX_TIMING,
   formatFilter,
+  formatFxTiming,
   formatLfoShape,
   formatLfoSpeed,
   formatPan,
@@ -13,6 +17,8 @@ import {
   lfoShape,
   lfoSpeedHz,
   lfoTarget,
+  MODEL_BYTES,
+  modelBytes,
   noteStyle,
   P,
   paramView,
@@ -100,6 +106,37 @@ describe("parameters", () => {
 
   it("maps 7-bit CCs onto bytes with the centre at 128", () => {
     expect([0, 1, 64, 126, 127].map(ccToByte)).toEqual([0, 2, 128, 252, 255]);
+  });
+});
+
+describe("OS chain", () => {
+  it("starts FX1, FX2 and master at the host model's bytes", () => {
+    for (const t of [TRACK.fx1, TRACK.fx2, TRACK.master]) {
+      expect(modelBytes(t)).toEqual(MODEL_BYTES[t]);
+      expect(modelBytes(t)).toHaveLength(18);
+    }
+    expect(modelBytes(TRACK.lead)).toEqual(defaultBytes());
+    const b = modelBytes(TRACK.fx1);
+    b[0] = 1;
+    expect(MODEL_BYTES[TRACK.fx1]?.[0]).toBe(160);
+  });
+
+  it("names the FX timings", () => {
+    expect(FX_TIMING).toHaveLength(24);
+    expect(formatFxTiming(DEFAULT_FX_TIMING)).toBe("3/16");
+    expect(formatFxTiming(0)).toBe("1/128");
+    expect(formatFxTiming(-5)).toBe("1/128");
+    expect(formatFxTiming(99)).toBe(formatFxTiming(23));
+  });
+
+  it("words the engine contract like opzsim", () => {
+    expect(contractMessages(0, 0)).toEqual([]);
+    const m = contractMessages(1 | 16 | 32, 1 << 11);
+    expect(m).toHaveLength(4);
+    expect(m[0]).toMatch(/updateParametersADSR/);
+    expect(m[1]).toMatch(/^level/);
+    expect(m[2]).toMatch(/^pan/);
+    expect(m[3]).toMatch(/params\[11\] \(level\)/);
   });
 });
 

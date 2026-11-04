@@ -3,12 +3,12 @@ import { StoreController } from "../../../../app/src/state/store.ts";
 import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
-import { defaultFxBytes, P, paramView, TRACK, TRACK_NAMES, TRACK_VOICES, tracksFor } from "../model/params.ts";
+import { P, paramView, TRACK_NAMES, TRACK_VOICES, tracksFor } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { store } from "../state.ts";
 import type { DialView, TrackView } from "./wb-opz.ts";
 import "../../../../app/src/components/oz-logo.ts";
-import "./wb-fx.ts";
+import "./wb-chain.ts";
 import "./wb-log.ts";
 import "./wb-midi.ts";
 import "./wb-opz.ts";
@@ -25,7 +25,7 @@ function isTextField(e: Event): boolean {
 
 /**
  * The workbench: the engine and its tweaks on top, the OP-Z with its four dials and 24 keys, the rows of the other
- * track pages, the send effects, what the engine does (scope, spectrum, meters, envelopes), presets, the log and MIDI.
+ * track pages, the OS chain (send effects, master, mixer), what the engine does (scope, spectrum, meters, envelopes), presets, the log and MIDI.
  */
 export class WbApp extends LitElement {
   static properties = { volume: { state: true } };
@@ -235,6 +235,14 @@ export class WbApp extends LitElement {
         </select>
         <button class="btn small quiet" @click=${() => bench.rebuild()} ?disabled=${s.building}>rebuild</button>
         <span class="grow"></span>
+        <button
+          class="btn small"
+          aria-pressed=${s.chain.on ? "true" : "false"}
+          title="the OS chain after the engine: track filter, mixer, sends, FX1 delay, FX2 reverb, master"
+          @click=${() => bench.setChain(!s.chain.on)}
+        >
+          os chain ${s.chain.on ? "on" : "off"}
+        </button>
         ${
           s.audio === "on"
             ? html`<button class="btn small" @click=${() => bench.stopAudio()}>audio on · stop</button>`
@@ -290,19 +298,20 @@ export class WbApp extends LitElement {
           @bend=${(ev: CustomEvent<number>) => bench.bend(ev.detail)}
         ></wb-rows>
 
-        <section aria-label="send effects">
-          <h2>send effects</h2>
-          <wb-fx
-            .fx1=${bench.bytesOf(TRACK.fx1)}
-            .fx2=${bench.bytesOf(TRACK.fx2)}
-            .defaults=${defaultFxBytes()}
-            @param=${(ev: CustomEvent<{ track: number; index: number; value: number }>) =>
-              bench.setParam(ev.detail.track, ev.detail.index, ev.detail.value)}
-          ></wb-fx>
+        <section aria-label="os chain">
+          <h2>os chain</h2>
+          <p class="hint">
+            ${
+              s.chain.on
+                ? "On: you hear the OP-Z's output, after the track filter, mixer, sends, FX1 delay, FX2 reverb and master (op-zoo's host model)."
+                : "Off: you hear the engine alone, its tracks summed, as opzsim renders goldens."
+            }
+          </p>
+          <wb-chain></wb-chain>
           ${
             e?.kind === "fx"
               ? html`<p class="hint">
-                Effect input:
+                Effect input (plays as the lead track, sent to the effect):
                 <select
                   aria-label="effect input"
                   @change=${(ev: Event) => bench.setInput((ev.target as HTMLSelectElement).value as typeof s.input)}
