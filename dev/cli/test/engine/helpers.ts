@@ -1,7 +1,8 @@
 /** Scratch folders for the engine tests, inside the repository (git-ignored), removed after each test file. */
 
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ALLOCATION_HEADER } from "../../src/engine/allocations.ts";
 import { paths } from "../../src/engine/util.ts";
 
 const SCRATCH = join(import.meta.dirname, ".scratch");
@@ -11,7 +12,10 @@ export function scratchDir(prefix: string): string {
   return mkdtempSync(join(SCRATCH, `${prefix}-`));
 }
 
-/** A fake repository root with the SDK templates and the slot table, and an empty engines/ folder. */
+/**
+ * A fake repository root with the SDK templates and the slot table, and an empty engines/ folder. The table keeps its
+ * rules but none of the repository's own allocations, so the tests don't depend on the engines op-zoo has.
+ */
 export function fakeRoot(prefix: string): string {
   const root = scratchDir(prefix);
   const p = paths();
@@ -19,7 +23,10 @@ export function fakeRoot(prefix: string): string {
     recursive: true,
     filter: (src) => !/[/\\]build$/.test(src),
   });
-  cpSync(p.slotsTable, join(root, "dev/sdk/memory-slots.md"));
+  const lines = readFileSync(p.slotsTable, "utf8").split("\n");
+  const header = lines.findIndex((l) => l.startsWith(ALLOCATION_HEADER));
+  const rows = (l: string, i: number) => i <= header + 1 || !/^\|\s*\d/.test(l);
+  writeFileSync(join(root, "dev/sdk/memory-slots.md"), lines.filter(rows).join("\n"));
   mkdirSync(join(root, "engines"));
   return root;
 }
