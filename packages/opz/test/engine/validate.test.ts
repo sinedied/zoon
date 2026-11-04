@@ -120,6 +120,26 @@ describe("validateManifest", () => {
   it("refuses what is not an object", () => {
     expect(validateManifest(null).errors).toEqual(["plug.json must be a JSON object"]);
   });
+
+  it("checks tweaks", () => {
+    const tweak = (over: Record<string, unknown> = {}) => ({ name: "voices", default: 7, min: 1, max: 9, ...over });
+    const check = (tweaks: unknown) => validateManifest(manifest({ tweaks } as Partial<EngineManifest>));
+    expect(check([tweak(), tweak({ name: "mode", default: 0, min: 0, max: 1, labels: ["free", "reset"] })])).toEqual({
+      errors: [],
+      warnings: [],
+    });
+    const errors = (tweaks: unknown) => check(tweaks).errors.join("\n");
+    expect(errors({})).toMatch(/an array/);
+    expect(errors([tweak({ name: "Voices" })])).toMatch(/name: lowercase/);
+    expect(errors([tweak(), tweak()])).toMatch(/appears twice/);
+    expect(errors([tweak({ default: 10 })])).toMatch(/outside 1…9/);
+    expect(errors([tweak({ min: 5, max: 2, default: 3 })])).toMatch(/min is above max/);
+    expect(errors([tweak({ default: 1.5 })])).toMatch(/default: a 32-bit integer/);
+    expect(errors([tweak({ step: 0 })])).toMatch(/step/);
+    expect(errors([tweak({ labels: ["a", "b"] })])).toMatch(/one label per value/);
+    expect(errors(new Array(33).fill(0).map((_, i) => tweak({ name: `t${i}` })))).toMatch(/at most 32/);
+    expect(check([tweak({ colour: "red" })]).warnings.join()).toMatch(/unknown field "colour"/);
+  });
 });
 
 describe("validatePresets", () => {

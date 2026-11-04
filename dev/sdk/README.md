@@ -10,6 +10,7 @@ in [engines/](../../engines/README.md).
 | [include/opz_engine.h](include/opz_engine.h) | The ABI: entry points, callback table, envelope record, state budgets, export table, Q31 helpers |
 | [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with op-zoo's knob mapping |
+| [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters: constants tuned live in the workbench, compiled to plug.json's defaults on the device |
 | [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, op-zoo's range and allocations |
@@ -26,6 +27,8 @@ npm run opz -- build engines/mysynth      # build/mysynth.engine for the OP-Z, s
 npm run opz -- crashcheck engines/mysynth # what would crash an OP-Z, in the Blackfin simulator
 npm run opz -- cycles engines/mysynth     # Blackfin cycles per sample against the CPU budget
 npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine for the app
+npm run opz -- wasm engines/mysynth       # the engine + host model as WebAssembly (what the workbench plays)
+npm run bench                             # the engine workbench: play and tune it in the browser (dev/bench)
 ```
 
 Every command prints `--help`, takes `--json` where it reports, and exits 0 (ok), 1 (failed), 2 (usage) or 3 (no
@@ -144,6 +147,37 @@ below 128 and raise both with every binary change, or the OP-Z keeps the old one
 FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
 `index` 0–13 (index 0 is what a track gets when it switches to the plug), an 11-character `name`, `default_octave`
 −4…4 and the 18 parameter bytes in `params` order.
+
+## Tweaks
+
+An engine has two knobs, but many numbers behind them (voice count, curves, ranges). **Tweaks** are those numbers,
+tuned by ear in the workbench (`npm run bench`) while the engine plays, then frozen into the device build. List them
+in `plug.json` (at most 32, integers):
+
+```json
+"tweaks": [
+  { "name": "voices", "default": 7, "min": 1, "max": 9, "unit": "saws", "description": "saws per voice" },
+  { "name": "phase", "default": 0, "min": 0, "max": 1, "labels": ["free", "reset"] }
+]
+```
+
+`name` (lowercase, digits, `_`), `default`, `min`, `max` are required; `step`, `unit`, `labels` (one per value) and
+`description` only change how the workbench shows them. Read them through
+[include/opz_tweak.h](include/opz_tweak.h):
+
+```c
+#include "opz_tweak.h"
+int32_t n = opz_tweak(OPZ_TWEAK_VOICES);   /* per block or per note, never per sample */
+```
+
+The dev CLI generates `opz_tweak_defs.h` (`OPZ_TWEAK_<NAME>` indices and the defaults) into `build/gen/` before every
+build. On the OP-Z and in opzsim `opz_tweak()` is the default, a constant the compiler folds: no memory, no cycles,
+and golden renders don't move when you play with the workbench. In the workbench's WebAssembly build
+(`-DOPZ_TWEAKS_LIVE`, `opz wasm`) it reads a table the page writes (`ws_tweak`). Two rules follow: derive everything
+the sample loop needs from tweaks per block (a live value is a memory load, and a division computed from it is a
+division on the device too), and accept every value from `min` to `max`. P1 and P2 can act as macros over tweaks
+(P1 sweeps a range whose ends are tweaks). When the sound is right, the workbench writes the values back into
+`plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed).
 
 ## Sources
 

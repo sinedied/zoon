@@ -32,6 +32,30 @@ export interface PlugRecord {
   parameter_names: [string, string];
 }
 
+/**
+ * A hidden "tweak" parameter: an engine constant tuned live in the workbench (dev/bench). On the device and in
+ * opzsim `opz_tweak(OPZ_TWEAK_<NAME>)` compiles to `default` (dev/sdk/include/opz_tweak.h). Integers only.
+ */
+export interface TweakDef {
+  /** C identifier part: lowercase letters, digits and `_` (`voices` → `OPZ_TWEAK_VOICES`). */
+  name: string;
+  default: number;
+  min: number;
+  max: number;
+  /** Slider step, default 1. */
+  step?: number;
+  /** Shown after the value (`cents`, `%`, `Hz`…). */
+  unit?: string;
+  /** Names of the values min…max (one per value), for choices such as `["free", "reset"]`. */
+  labels?: string[];
+  /** One line shown as the slider's hint. */
+  description?: string;
+}
+
+/** At most this many tweaks per engine (the size of the workbench's live table). */
+export const MAX_TWEAKS = 32;
+export const TWEAK_NAME_RE = /^[a-z][a-z0-9_]{0,23}$/;
+
 export interface EngineManifest {
   /** Engine name: lowercase letters, digits and `_`. The device file is `engines/<name>.engine`. */
   name: string;
@@ -49,6 +73,8 @@ export interface EngineManifest {
   tape?: boolean;
   /** Never offered for a real OP-Z (crashed or froze one); allowed on the demo device. */
   caution?: string;
+  /** Hidden parameters tuned in the workbench; constants on the device. */
+  tweaks?: TweakDef[];
 }
 
 export interface Preset {

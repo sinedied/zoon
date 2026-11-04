@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { defaultTrack, type EngineDir } from "./engine-dir.ts";
+import { writeTweakHeader } from "./tweaks.ts";
 import { exists, paths, run, runOrThrow } from "./util.ts";
 
 export interface ScenarioReport {
@@ -55,9 +56,10 @@ export function buildSim(): string {
 /** The engine built for the host: <engine>/build/sim/<name>.dylib. */
 export function buildEngineForSim(e: EngineDir): string {
   const out = join(e.build, "sim", `${e.name}.dylib`);
+  const gen = writeTweakHeader(e);
   runOrThrow(
     "make",
-    ["-s", "-C", paths().sim, "engine", `ENGINE_DIR=${e.dir}`, `OUT=${out}`],
+    ["-s", "-C", paths().sim, "engine", `ENGINE_DIR=${e.dir}`, `GEN_DIR=${gen}`, `OUT=${out}`],
     `building ${e.name} for the host`,
   );
   return out;

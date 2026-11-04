@@ -3,7 +3,15 @@
  * manifest.ts. Used by the dev CLI (`opz catalog`, `opz check`) and by the app before an install.
  */
 
-import { type EngineKind, type EngineManifest, PLUG_IDS, type Preset, TRACKMASK } from "./manifest.ts";
+import {
+  type EngineKind,
+  type EngineManifest,
+  MAX_TWEAKS,
+  PLUG_IDS,
+  type Preset,
+  TRACKMASK,
+  TWEAK_NAME_RE,
+} from "./manifest.ts";
 import { engineNameProblem } from "./names.ts";
 import { slotProblem } from "./slots.ts";
 
@@ -18,9 +26,22 @@ export interface ManifestOptions {
 }
 
 const KINDS: readonly EngineKind[] = ["synth", "drum", "fx"];
-const MANIFEST_KEYS = ["name", "kind", "summary", "memoryslot", "engine_version", "plug", "presets", "tape", "caution"];
+const MANIFEST_KEYS = [
+  "name",
+  "kind",
+  "summary",
+  "memoryslot",
+  "engine_version",
+  "plug",
+  "presets",
+  "tape",
+  "caution",
+  "tweaks",
+];
 const PLUG_KEYS = ["id", "version", "name", "trackmask", "flags", "parameter_names"];
 const PRESET_KEYS = ["slot", "index", "name", "default_octave", "values"];
+const TWEAK_KEYS = ["name", "default", "min", "max", "step", "unit", "labels", "description"];
+const INT32 = { min: -0x80000000, max: 0x7fffffff };
 
 /** Track bits a plug of each kind may carry. */
 export const KIND_TRACKS: Readonly<Record<EngineKind, number>> = {
@@ -60,6 +81,11 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   if (m.tape !== undefined && typeof m.tape !== "boolean") errors.push("tape: true or absent");
   if (m.tape === true && kind !== "fx") errors.push("tape: only effects can be offered on the tape track");
   if (m.caution !== undefined && typeof m.caution !== "string") errors.push("caution: a string or absent");
+  if (m.tweaks !== undefined) {
+    const t = validateTweaks(m.tweaks);
+    errors.push(...t.errors);
+    warnings.push(...t.warnings);
+  }
 
   const plug = m.plug;
   if (!isObject(plug)) {
@@ -103,6 +129,46 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   } else if (names.some((n: string) => n.length > 12)) {
     warnings.push("plug.parameter_names: longer than 12 characters");
   }
+  return { errors, warnings };
+}
+
+/** Checks `plug.json` "tweaks": integer constants the workbench tunes live (dev/sdk/include/opz_tweak.h). */
+export function validateTweaks(tweaks: unknown): Validation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!Array.isArray(tweaks)) return { errors: ["tweaks: an array of { name, default, min, max }"], warnings };
+  if (tweaks.length > MAX_TWEAKS) errors.push(`tweaks: ${tweaks.length} entries, at most ${MAX_TWEAKS}`);
+  const names = new Set<string>();
+  tweaks.forEach((t: unknown, i) => {
+    const at = `tweaks[${i}]`;
+    if (!isObject(t)) {
+      errors.push(`${at}: must be an object`);
+      return;
+    }
+    for (const k of Object.keys(t)) if (!TWEAK_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
+    if (typeof t.name !== "string" || !TWEAK_NAME_RE.test(t.name)) {
+      errors.push(`${at}.name: lowercase letters, digits and _, starting with a letter (it becomes OPZ_TWEAK_<NAME>)`);
+    } else if (names.has(t.name)) errors.push(`${at}.name: "${t.name}" appears twice`);
+    else names.add(t.name);
+    const ints = ["default", "min", "max"].filter((k) => !isInt(t[k], INT32.min, INT32.max));
+    for (const k of ints) errors.push(`${at}.${k}: a 32-bit integer`);
+    if (!ints.length) {
+      const d = t.default as number;
+      const lo = t.min as number;
+      const hi = t.max as number;
+      if (lo > hi) errors.push(`${at}: min is above max`);
+      else if (d < lo || d > hi) errors.push(`${at}.default: ${d} is outside ${lo}…${hi}`);
+      if (Array.isArray(t.labels) && t.labels.length !== hi - lo + 1) {
+        errors.push(`${at}.labels: one label per value ${lo}…${hi} (${hi - lo + 1})`);
+      }
+    }
+    if (t.step !== undefined && !isInt(t.step, 1, INT32.max)) errors.push(`${at}.step: a positive integer`);
+    if (t.unit !== undefined && typeof t.unit !== "string") errors.push(`${at}.unit: a string`);
+    if (t.description !== undefined && typeof t.description !== "string") errors.push(`${at}.description: a string`);
+    if (t.labels !== undefined && (!Array.isArray(t.labels) || t.labels.some((l: unknown) => typeof l !== "string"))) {
+      errors.push(`${at}.labels: an array of strings`);
+    }
+  });
   return { errors, warnings };
 }
 

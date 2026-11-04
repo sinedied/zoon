@@ -13,6 +13,7 @@ import {
 } from "@op-zoo/opz";
 import type { EngineDir } from "./engine-dir.ts";
 import type { Toolchain } from "./toolchain.ts";
+import { writeTweakHeader } from "./tweaks.ts";
 import { paths, runOrThrow } from "./util.ts";
 
 export const BFIN_CFLAGS = [
@@ -64,6 +65,7 @@ export function deviceBuild(e: EngineDir, tc: Toolchain, slotOverride?: number):
       .replaceAll("@SIZE@", `0x${window.size.toString(16)}`),
   );
   if (!e.sources.length) throw new Error(`${e.dir} has no .c source`);
+  const gen = writeTweakHeader(e);
   const out = (ext: string) => join(e.build, `${e.name}.${ext}`);
   runOrThrow(
     tc.gcc,
@@ -73,6 +75,8 @@ export function deviceBuild(e: EngineDir, tc: Toolchain, slotOverride?: number):
       paths().include,
       "-I",
       e.dir,
+      "-I",
+      gen,
       ...e.sources,
       ...BFIN_LDFLAGS,
       "-T",

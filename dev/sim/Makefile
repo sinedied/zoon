@@ -1,14 +1,15 @@
 # opzsim — op-zoo's OP-Z engine host simulator (dev/sim/README.md).
 #
 #   make -C dev/sim                     build/opzsim
-#   make -C dev/sim engine ENGINE_DIR=DIR OUT=FILE.dylib
+#   make -C dev/sim engine ENGINE_DIR=DIR OUT=FILE.dylib [GEN_DIR=DIR]
 #                                       an engine (every .c in DIR) built for the host, freestanding
 #   make -C dev/sim test                host self-tests (tests/fixtures) and the SDK templates against their goldens
-#   make -C dev/sim wasm ENGINE_DIR=DIR OUT=FILE.wasm
+#   make -C dev/sim wasm ENGINE_DIR=DIR OUT=FILE.wasm [GEN_DIR=DIR]
 #                                       an engine linked with the host as WebAssembly (needs LLVM, wasm-ld, wasi-libc)
 #   make -C dev/sim clean
 #
-# The dev CLI (`npm run opz -- sim|golden|check`) drives these targets.
+# GEN_DIR holds the engine's generated headers (opz_tweak_defs.h, from plug.json "tweaks"): the dev CLI writes it.
+# The dev CLI (`npm run opz -- sim|golden|check|wasm`) drives these targets.
 
 ifeq ($(origin CC),default)
 CC      := clang
@@ -52,7 +53,8 @@ engine:
 	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make engine ENGINE_DIR=DIR OUT=FILE.dylib"; exit 2; }
 	@ls "$(ENGINE_DIR)"/*.c >/dev/null 2>&1 || { echo "engine: no .c file in $(ENGINE_DIR)"; exit 2; }
 	@mkdir -p "$(dir $(OUT))"
-	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(ENGINE_LDFLAGS) -o "$(OUT)" "$(ENGINE_DIR)"/*.c
+	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(if $(GEN_DIR),-I"$(GEN_DIR)") $(ENGINE_LDFLAGS) -o "$(OUT)" \
+		"$(ENGINE_DIR)"/*.c
 	$(call LINK_CHECK,$(OUT))
 
 $(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard tests/fixtures/*.h) $(wildcard $(SDK)/*.h)
@@ -78,7 +80,7 @@ BREW_PREFIX  := $(shell brew --prefix 2>/dev/null || echo /opt/homebrew)
 WASM_CC      ?= $(BREW_PREFIX)/opt/llvm/bin/clang
 WASM_LD      ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/lld/bin/wasm-ld $(BREW_PREFIX)/opt/llvm/bin/wasm-ld) wasm-ld)
 WASI_SYSROOT ?= $(BREW_PREFIX)/share/wasi-sysroot
-WASM_FLAGS   := --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -O2 -ffp-contract=off -I$(SDK) -Isrc
+WASM_FLAGS   := --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -O2 -ffp-contract=off -D_DEFAULT_SOURCE -I$(SDK) -Isrc
 WASM_LDFLAGS := -fuse-ld="$(WASM_LD)" -mexec-model=reactor -Wl,--export=malloc -Wl,--export=free
 
 wasm-check:
@@ -88,12 +90,16 @@ wasm-check:
 		"(brew install lld, or set WASM_LD)"; exit 3; }
 	@test -f "$(WASI_SYSROOT)/include/wasm32-wasip1/stdio.h" -o -f "$(WASI_SYSROOT)/include/stdio.h" || { echo \
 		"wasm: no WASI sysroot at $(WASI_SYSROOT) (brew install wasi-libc, or set WASI_SYSROOT)"; exit 3; }
+	@test -f "$$("$(WASM_CC)" --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -print-libgcc-file-name)" || { echo \
+		"wasm: no compiler-rt for wasm32 (brew install wasi-runtimes, or use wasi-sdk)"; exit 3; }
 
+# OPZ_TWEAKS_LIVE: opz_tweak() reads websim's live table (ws_tweak) instead of the plug.json defaults.
 wasm: wasm-check
 	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm"; exit 2; }
 	@mkdir -p "$(dir $(OUT))"
-	"$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(WASM_LDFLAGS) -I"$(ENGINE_DIR)" -o "$(OUT)" \
-		$(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c "$(ENGINE_DIR)"/*.c
+	"$(WASM_CC)" $(WASM_FLAGS) -std=c11 -DOPZ_TWEAKS_LIVE $(WASM_LDFLAGS) -I"$(ENGINE_DIR)" \
+		$(if $(GEN_DIR),-I"$(GEN_DIR)") -o "$(OUT)" $(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c \
+		"$(ENGINE_DIR)"/*.c
 
 clean:
 	rm -rf $(BUILD)
