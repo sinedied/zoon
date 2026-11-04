@@ -25,6 +25,7 @@ check() { # check NAME ENGINE SCENARIO EXPECTED_EXIT [opzsim options...]
 
 F="$B/fixtures"
 check good_sine "$F/good_sine.dylib" tests/instrument.scn 0
+check mem_voice "$F/mem_voice.dylib" tests/instrument.scn 0
 check missing_export "$F/missing_export.dylib" tests/instrument.scn 2
 check state_overflow "$F/state_overflow.dylib" tests/instrument.scn 4
 check overwrite "$F/overwrite.dylib" tests/instrument.scn 4

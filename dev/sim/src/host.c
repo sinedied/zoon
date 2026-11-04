@@ -297,11 +297,11 @@ static const uint32_t *note_params(int t)
     return tr->note_params;
 }
 
-/* A free voice starts a note: a glide from the track's previous note, the envelope's attack, onNoteOn. */
-static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time)
+/* A free voice starts a note: a glide from the track's previous note, the envelope's attack, onNoteOn with
+ * `params` (note_params, or the block's words for a stolen voice's waiting note). */
+static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time, uint32_t *params)
 {
     Track *tr = &g_tracks[t];
-    uint32_t *params = (uint32_t *)note_params(t);
     uint32_t start = note_target(t, tr->last_note);
     tr->last_note = note;
     v->active = 1;
@@ -333,6 +333,7 @@ static void legato_to(int t, Voice *v, int note, int id)
     v->note = note;
     v->id = id;
     v->legato = 1;
+    g_tracks[t].last_note = note;
 }
 
 /* A voice is stolen or killed: it fades (stage 5, ~7 ms); a stolen voice starts its new note when idle. */
@@ -437,7 +438,7 @@ static void instrument_note_on(const Scenario *sc, const SimEvent *ev)
         v->pending_vel = ev->velocity;
         v->age = 0;
     } else {
-        start_note(t, v, ev->note, ev->id, ev->velocity, ev->time);
+        start_note(t, v, ev->note, ev->id, ev->velocity, ev->time, (uint32_t *)note_params(t));
     }
     int used = 0;
     for (int i = 0; i < tr->nvoices; i++) used += tr->voices[i].active;
@@ -542,6 +543,11 @@ void host_event(const Scenario *sc, const SimEvent *ev)
 #define PROBE_VOICES 24
 static uint8_t s_probe_state[2][OPZ_VOICE_STATE_BYTES + SIM_GUARD_BYTES];
 
+/* init's per-voice buffer, saved around the extra renders: an engine may keep voice data there. */
+static uint8_t s_mem_save[SIM_VOICE_MEM_BYTES];
+static void mem_save(const Voice *v) { if (v->mem) memcpy(s_mem_save, v->mem, SIM_VOICE_MEM_BYTES); }
+static void mem_restore(Voice *v) { if (v->mem) memcpy(v->mem, s_mem_save, SIM_VOICE_MEM_BYTES); }
+
 static int differs(const fract32 *a, const fract32 *b)
 {
     return memcmp(a, b, SIM_BLOCK_VALUES * sizeof(fract32)) != 0;
@@ -552,6 +558,7 @@ static void probe_velocity(int t, Voice *v, int note, uint32_t *params)
 {
     static const uint8_t vels[2] = { 127, 20 };
     fract32 out[2][SIM_BLOCK_VALUES];
+    mem_save(v);
     for (int k = 0; k < 2; k++) {
         memcpy(s_probe_state[k], v->state, sizeof s_probe_state[k]);
         SimEnv e = v->env;
@@ -565,6 +572,7 @@ static void probe_velocity(int t, Voice *v, int note, uint32_t *params)
         g_call = "render";
         s_e->render(out[k], v->target, 0, s_probe_state[k], words, (ADSR *)&e);
         g_call = NULL;
+        mem_restore(v);
     }
     (void)t;
     g_contract.vel_probes++;
@@ -580,6 +588,7 @@ static void probe_voice(int t, Voice *v, const uint32_t *params, uint32_t pitch,
     SimEnv env = v->env;
     uint32_t words[OPZ_NUM_PARAMS];
     memcpy(save, v->state, sizeof save);
+    mem_save(v);
     #define PROBE_RENDER(BUF, PITCH, SLOPE)                                                                    \
         do {                                                                                                   \
             memset(BUF, 0, sizeof BUF);                                                                        \
@@ -587,6 +596,7 @@ static void probe_voice(int t, Voice *v, const uint32_t *params, uint32_t pitch,
             s_e->render(BUF, PITCH, SLOPE, v->state, words, (ADSR *)&v->env);                                  \
             g_call = NULL;                                                                                     \
             memcpy(v->state, save, sizeof save);                                                               \
+            mem_restore(v);                                                                                    \
             v->env = env;                                                                                      \
         } while (0)
     memcpy(words, params, sizeof words);
@@ -671,12 +681,15 @@ static void render_voice(int t, Voice *v, uint32_t *params)
         fract32 a[SIM_BLOCK_VALUES], b[SIM_BLOCK_VALUES], before[SIM_BLOCK_VALUES];
         SimEnv env = v->env;
         memcpy(save, v->state, sizeof save);
+        mem_save(v);
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) a[i] = PROBE, b[i] = -PROBE;
         call_render(a, v, v->last_end, slope, params);
         memcpy(v->state, save, sizeof save);
+        mem_restore(v);
         v->env = env;
         call_render(b, v, v->last_end, slope, params);
         memcpy(v->state, save, sizeof save);
+        mem_restore(v);
         v->env = env;
         memcpy(before, tr->buf, sizeof before);
         int sounding = v->env.stage != OPZ_STAGE_IDLE;
@@ -716,7 +729,10 @@ static void render_voice(int t, Voice *v, uint32_t *params)
         sim_env_free(&v->env);
         v->active = 0;
         v->legato = 0;
-        if (v->pending) start_note(t, v, v->pending_note, v->pending_id, v->pending_vel, v->started);
+        if (v->pending) {                         /* the block's words, no new LFO evaluation */
+            memcpy(tr->note_params, params, sizeof tr->note_params);
+            start_note(t, v, v->pending_note, v->pending_id, v->pending_vel, v->started, tr->note_params);
+        }
     }
 }
 

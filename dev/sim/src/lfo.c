@@ -75,7 +75,7 @@ static fract32 wave(SimLfo *l, int code, int *bipolar)
             *bipolar = 1;
             return l->sh;
         }
-        return (fract32)(((uint32_t)l->sh >> 1) + 0x3fffffffu);
+        return (l->sh >> 1) + 0x3fffffff;          /* 0x07FFFFFF..0x77FFFFFF */
     case W_TILT:
     case W_TILT_BI: *bipolar = 1; return 0;   /* the accelerometer: the unit lies flat */
     case W_ONESHOT: return (fract32)((0xffffffffu - ph) >> 1);

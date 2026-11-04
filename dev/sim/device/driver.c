@@ -157,7 +157,7 @@ static void put_stat(const char *prefix, const Stat *s)
 
 typedef struct Env {
     int32_t attack_step, level, coef, step, stage;
-    uint8_t new_note, release, pad, gate;
+    uint8_t gate, release, pad[2];   /* +20 key held, +21 note-off request (opz_engine.h) */
 } Env;
 
 #define ENV_THRESHOLD   0x0010624E
@@ -529,7 +529,6 @@ static void host_note_on(int v)
     e->coef = Q31_ONE;
     e->attack_step = bench_attack_step[(s_params[OPZ_P_ATTACK] >> 24) & 127];
     e->step = e->attack_step;
-    e->new_note = 1;
     e->gate = 1;
 }
 
@@ -695,7 +694,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         if (c->release_at && b == c->release_at)
             for (int v = 0; v < nv; v++)
                 for (int k = 0; k < (c->double_off ? 2 : 1); k++) {
-                    if (!ENGINE_IS_FX) s_env[v].e.release = 1;
+                    if (!ENGINE_IS_FX) s_env[v].e.release = 1, s_env[v].e.gate = 0;
                     call(E_OFF, f_note_off, c->notes[v] == 255 ? 60 : c->notes[v], (uint32_t)s_state[v], 0, 0, 0, 0, v, &dt);
                     stat_add(&off, dt);
                 }
