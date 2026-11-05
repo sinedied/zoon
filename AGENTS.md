@@ -1,6 +1,6 @@
 # AGENTS.md
 
-op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage engineering OP-Z.
+op-zoo: tools and curated sounds for the teenage engineering OP-Z.
 
 ## Layout
 
@@ -12,6 +12,7 @@ op-zoo (written `op-z∞` in the logo): tools and curated sounds for the teenage
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated op-zoo engines (source + built artifacts) |
+| `docs/brand/` | Logo sources: wordmark (light, dark), favicon, app icon. `node app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg` |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |
 
 ## Commands

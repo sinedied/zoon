@@ -53,7 +53,8 @@ from a single HTML file on a phone.
 
 ## Brand Commitments
 
-- Name **op-zoo**, written in the logo as **op-z∞** (the "oo" replaced by the infinity sign).
+- Name **op-zoo**. The logo spells it in light geometric lowercase, the "oo" drawn as two OP-Z encoder dials
+  (yellow, red); sources in `docs/brand/`.
 - Must follow the **teenage engineering / OP-Z design language: minimal, esthetic and functional** (owner's
   explicit requirement).
 - Mobile first; must work great on tablet and desktop.
