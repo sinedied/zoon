@@ -144,6 +144,7 @@ class BenchProcessor extends AudioWorkletProcessor {
       case "panic":
         for (const note of [...this.#held.keys()]) this.#safe(() => ws?.ws_note(note, 0));
         this.#held.clear();
+        this.#safe(() => ws?.ws_panic?.());
         return;
     }
   }

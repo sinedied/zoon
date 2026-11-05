@@ -38,6 +38,8 @@ export interface Ws {
   ws_contract(): number;
   ws_contract_probes(): number;
   ws_contract_host(): number;
+  /** Every voice freed and the chain's tails cleared (modules built before it lack it). */
+  ws_panic?(): void;
 }
 
 export const BLOCK_FRAMES = 64;

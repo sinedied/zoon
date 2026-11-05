@@ -167,6 +167,24 @@ WS_EXPORT("ws_param_word") uint32_t ws_param_word(int track, int index)
     return g_tracks[track].current[index];
 }
 
+/* Silence now: every voice of every track freed (no release), the held notes forgotten, and the OS chain's state
+ * (delay and reverb lines, filters, master) cleared, so no tail rings on. The engine's own state is left alone. */
+WS_EXPORT("ws_panic") void ws_panic(void)
+{
+    for (int t = 0; t < SIM_TRACKS; t++) {
+        Track *tr = &g_tracks[t];
+        for (int v = 0; v < SIM_MAX_VOICES; v++) {
+            Voice *vo = &tr->voices[v];
+            sim_env_free(&vo->env);
+            vo->active = 0;
+            vo->legato = 0;
+            vo->pending = 0;
+        }
+        tr->nheld = 0;
+    }
+    host_chain(g_chain);
+}
+
 /* Pitch bend of the engine's track in cents, -200..200. */
 WS_EXPORT("ws_bend") void ws_bend(int cents)
 {
