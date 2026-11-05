@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { catalogPlugin } from "./scripts/catalog-plugin.ts";
+import { faviconPlugin } from "./scripts/favicon-plugin.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -10,7 +11,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
-  plugins: [catalogPlugin(), viteSingleFile({ removeViteModuleLoader: true })],
+  plugins: [catalogPlugin(), faviconPlugin(import.meta.dirname), viteSingleFile({ removeViteModuleLoader: true })],
   build: {
     target: "es2022",
     cssCodeSplit: false,
