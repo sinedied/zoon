@@ -1,0 +1,8 @@
+# Ignore mode: level and pan sweeps change nothing (the engine applies neither).
+allow p1 p2 level pan velocity
+steps 16
+param p1 96
+note 0 A4 14 127
+sweep level 255 0 2 12
+sweep pan 0 255 2 12
+expect sound 1 14

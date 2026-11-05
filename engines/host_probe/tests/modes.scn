@@ -1,0 +1,19 @@
+# Every mode once on the lead track: sdk, ignore, canary (twice on one voice), noise.
+allow p1 p2
+steps 32
+param release 32
+param p1 0
+note 0 A4 3 127
+param p1 96 4
+note 5 A4 3 127
+param p1 160 9
+note 10 A4 2 127
+note 14 A4 2 127
+param p1 224 18
+note 19 A4 3 127
+expect sound 0 3
+expect sound 5 8
+expect sound 10 12
+expect sound 14 16
+expect sound 19 22
+expect idle 32

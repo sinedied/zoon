@@ -1,0 +1,14 @@
+# sdk mode on the lead and bass tracks: velocity, level and pan as TE applies them.
+allow p1 p2
+steps 24
+param p1 0
+note 0 A4 3 127
+note 4 A4 3 64
+note 8 A4 3 1
+sweep pan 0 255 12 20
+note 12 A4 8 127
+track bass
+param p1 0
+note 4 A2 3 127
+expect sound 0 3
+expect voice_peak_below -6

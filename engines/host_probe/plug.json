@@ -1,0 +1,16 @@
+{
+  "name": "host_probe",
+  "kind": "synth",
+  "summary": "Test instrument for the hardware A/B: sines with and without TE's gains, a mem canary, noise.",
+  "memoryslot": 58,
+  "engine_version": 1,
+  "plug": {
+    "id": 62901,
+    "version": 1,
+    "name": "host_probe",
+    "trackmask": 240,
+    "flags": 0,
+    "parameter_names": ["mode", "unused"]
+  },
+  "presets": "presets.json"
+}
