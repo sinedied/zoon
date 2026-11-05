@@ -9,6 +9,9 @@ playwright-report/
 
 dev/sim/build/
 build/
+# opz ab runs: recordings of the user's OP-Z, renders and reports
+dev/ab-runs/
+
 # The workbench e2e's temporary engine copies
 engines/zz-e2e-*/
 

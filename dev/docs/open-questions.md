@@ -68,9 +68,18 @@ P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test
 sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band,
 envelope (RMS per block), pitch track, stereo balance.
 
-**Test engine.** `opz_test_host` (to write, op-zoo test plug id, any free 5 KB slot): one sine of known amplitude,
-the SDK's level/pan law and the host envelope; P2 switches a mode that **ignores** pan and level (for item 4) and
-one that writes a canary into `mem` (item 9). Install on a synth track of the spare project; remove afterwards.
+**Tooling.** `npm run opz -- ab list|devices|run SEQ|compare DIR` (dev/cli/src/ab): sends a sequence's MIDI
+(only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the
+OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo,
+mixer, FX and master bytes from the spare project's file in a fresh backup) and writes `report.md` with PNG plots
+into the git-ignored `dev/ab-runs/`. Sequences: `levels` (#1, #4), `filter` (#2), `envelope` (#5), `lfo` (#3), `fx`
+and `master` (#8); each says which tracks' MIDI channels must be enabled.
+
+**Test engine.** `engines/host_probe` (op-zoo test plug id, slot 58; `opz_` names are op-free's): P1 picks a mode
+at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine
+**ignoring** level, pan and velocity (64–127, item 4), a `mem` canary (128–191, item 9: 250 Hz when it writes,
+1 kHz when it reads its pattern back, 125 Hz when `mem` is not one of the OS's per-voice buffers, then nothing is
+written) and white noise (192–255, item 2). Install on a synth track of the spare project; remove afterwards.
 
 | # | What to record | Expect (host.md) | Settles |
 |---|---|---|---|
@@ -81,7 +90,7 @@ one that writes a canary into `mem` (item 9). Install on a synth track of the sp
 | 5 | one note per attack byte 0, 32, 64, 128 (sustain 255), then decay/release bytes 32, 64, 128 | attack to −0.1 dB: 0.8 ms, 32 ms, 131 ms, 2.1 s; release T60: 0.63 s, 1.27 s, 2.8 s | Q-Z3 |
 | 6 | plug 144 (UserSampler) on a drum track, filter byte 0 and 255 | no change if the page is dead | Q-Z5 |
 | 7 | portamento bytes 1, 128, 255 on C3 → C5 and C3 → D3, legato and poly | glide 38 ms / 76 ms / 2 s whatever the interval; 16 ms legato at 0 | Q-Z1 |
-| 8 | FX1 (delay) send 128 with FX1 byte 12 at 255 then 0; FX2 (reverb) P1 179 and 240; master punch 0 → 255 with a loop playing; master P2 0 → 255 | dry kept / crossfaded; repeats × 0.75·P1; RT60 ≈ 0.5 s / 1.6 s; compressor gain reduction rising with punch; drive saturating | Q-Z1, Q-Z6, Q-Z7 |
+| 8 | FX1 (delay) send 128 with FX1 byte 12 at 255 then 0; FX2 (fdnreverb) P1 0, 128, 255 and an impulse-like note (or reverb P1 179 and 240); master punch 0 → 255 with a loop playing; master P2 0 → 255 | dry kept / crossfaded; repeats × 0.75·P1; fdnreverb RT60 0.89 / 2.27 / 23 s (P2 alike) and first arrival at pre-delay + 1370 samples (FX `init` gets `arg2` 0), reverb RT60 ≈ 0.5 s / 1.6 s; compressor gain reduction rising with punch; drive saturating | Q-Z1, Q-Z6, Q-Z7 |
 | 9 | canary mode: note A writes a pattern into `mem`, note B on the same voice reads it back and sounds a 1 kHz tone if it matches | tone on note B: per-voice buffer kept | Q-Z4 |
 | 10 | the workbench's demo sequence on the test engine and on TE's `saw013a`, captured and rendered | spectral difference small per band; note anything systematic | Q-Z1 |
 

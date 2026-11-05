@@ -1,0 +1,216 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { audioInputs, midiOutputs, openMidiOutput, pickAudio, pickPort, startCapture } from "../ab/devices.ts";
+import { type MidiLink, MidiSender } from "../ab/midi.ts";
+import { projectReference } from "../ab/project.ts";
+import { compareRun } from "../ab/report.ts";
+import {
+  type AbSequence,
+  DEFAULT_REFERENCE,
+  type ReferenceState,
+  SEQUENCES,
+  sequence,
+  toScenario,
+} from "../ab/sequences.ts";
+import type { Command } from "../command.ts";
+import { loadEngine, rel } from "../engine/engine-dir.ts";
+import { buildEngineForSim, runScenario } from "../engine/sim.ts";
+import { EXIT, exists, guard, parse, ROOT, UsageError } from "../engine/util.ts";
+
+const usage = `usage: opz ab devices
+       opz ab list
+       opz ab run <sequence> [--project FILE] [--pattern N] [--dry-run] [--midi NAME] [--audio NAME]
+                  [--engine DIR] [--out DIR]
+       opz ab compare <run-dir> [--engine DIR]
+
+Hardware A/B (dev/docs/open-questions.md): play a scripted sequence on an OP-Z over USB-MIDI, record its USB
+audio, render the same sequence in opzsim with the OS chain, and compare (levels, bands, pitch, balance, decay)
+in a markdown report with plots.
+
+  devices          list MIDI outputs and audio inputs (the OP-Z's are picked by name)
+  list             the sequences, what they measure and which tracks' MIDI they need
+  run              --dry-run (or no OP-Z): print every MIDI message and render the simulator's side only. Live:
+                   record the OP-Z while sending the sequence, then render and compare
+  compare          re-render the simulator's side of a run and rewrite its report
+
+  --project FILE   the spare project's file from a fresh backup: tempo, mixer, FX and master bytes for the
+                   simulator (else op-zoo's defaults: punch 0, FX2 fdn reverb)
+  --pattern N      the project's pattern (default 1)
+  --midi NAME      the MIDI output whose name contains NAME (default OP-Z)
+  --audio NAME     the audio input whose name contains NAME (default OP-Z)
+  --engine DIR     the engine the simulator plays (default engines/host_probe: a sine, or noise at P1 224; the
+                   device's synth cancels out in the ratio measurements)
+  --out DIR        the run folder (default dev/ab-runs/<time>-<sequence>/, git-ignored)
+
+SAFETY: only note on/off, CC 1-16 (the parameter encoders), CC 123 and pitch bend can be encoded and sent
+(dev/cli/src/ab/midi.ts); no SysEx, program change, clock or file service. Audio is input only. Run it on a spare
+project with a fresh backup, MIDI-in enabled for the sequence's tracks.
+
+exit: 0 done, 1 failed (device missing, capture or render failed), 2 usage`;
+
+const RUNS = join(ROOT, "dev/ab-runs");
+
+function stamp(): string {
+  return new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, Math.max(0, ms)));
+}
+
+/** Sends the sequence in real time from `t0` (performance.now() ms); all notes off on every channel it used at the
+ * end, even after an error. */
+async function play(seq: AbSequence, tx: MidiSender, t0: number): Promise<void> {
+  try {
+    for (const e of seq.events) {
+      await sleep(t0 + e.t * 1000 - performance.now());
+      tx.send(e.msg, e.t);
+    }
+  } finally {
+    for (const ch of new Set(seq.events.map((e) => e.msg.channel)))
+      if (ch <= 8) tx.send({ type: "allNotesOff", channel: ch });
+  }
+}
+
+export interface RunInfo {
+  sequence: string;
+  title: string;
+  started: string;
+  live: boolean;
+  midi?: string;
+  audio?: string;
+  project?: string;
+  pattern: number;
+  plugs?: Record<string, number>;
+  warnings: string[];
+  reference: ReferenceState;
+  engine: string;
+  leadIn: number;
+}
+
+function renderSim(dir: string, info: RunInfo): string {
+  const e = loadEngine(info.engine);
+  const dylib = buildEngineForSim(e);
+  const scenario = join(dir, "scenario.scn");
+  const r = runScenario(e, dylib, scenario, { out: join(dir, "sim.wav"), werror: false, timeoutMs: 600_000 });
+  if (r.exit !== 0) throw new Error(`opzsim failed (exit ${r.exit}):\n${r.log.split("\n").slice(-8).join("\n")}`);
+  return r.wav;
+}
+
+export default {
+  summary: "A/B an OP-Z against the simulator: scripted MIDI, USB audio capture, a report",
+  usage,
+  run: (args) =>
+    guard(usage, async () => {
+      const { values, positionals } = parse(
+        args,
+        {
+          project: { type: "string" },
+          pattern: { type: "string" },
+          "dry-run": { type: "boolean" },
+          midi: { type: "string" },
+          audio: { type: "string" },
+          engine: { type: "string" },
+          out: { type: "string" },
+        },
+        2,
+      );
+      const [sub, arg] = positionals;
+      if (sub === "devices") {
+        const outs = await midiOutputs();
+        console.log("MIDI outputs:");
+        for (const n of outs) console.log(`  ${n}${/op-z/i.test(n) ? "   ← OP-Z" : ""}`);
+        if (!outs.length) console.log("  none");
+        console.log("audio inputs:");
+        for (const d of audioInputs())
+          console.log(`  [${d.index}] ${d.name}${/op-z/i.test(d.name) ? "   ← OP-Z" : ""}`);
+        return EXIT.ok;
+      }
+      if (sub === "list") {
+        for (const make of SEQUENCES) {
+          const s = make();
+          const tracks = s.tracks.map((t) => `ch ${t + 1}`).join(", ");
+          console.log(
+            `${s.id.padEnd(9)} ${s.seconds.toFixed(0).padStart(3)} s  ${s.title}  [${s.settles}; MIDI ${tracks}]`,
+          );
+        }
+        return EXIT.ok;
+      }
+      if (sub === "compare") {
+        if (!arg) throw new UsageError("missing <run-dir>");
+        const dir = resolve(arg);
+        const info = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as RunInfo;
+        if (values.engine) info.engine = resolve(values.engine);
+        renderSim(dir, info);
+        const report = compareRun(dir, info);
+        console.log(`report: ${rel(report)}`);
+        return EXIT.ok;
+      }
+      if (sub !== "run") throw new UsageError(sub ? `unknown subcommand '${sub}'` : "missing subcommand");
+      if (!arg) throw new UsageError("missing <sequence> (opz ab list)");
+      const seq = sequence(arg);
+      const pattern = values.pattern ? Number(values.pattern) : 1;
+      if (!Number.isInteger(pattern) || pattern < 1 || pattern > 16) throw new UsageError("--pattern is 1–16");
+      const info: RunInfo = {
+        sequence: seq.id,
+        title: seq.title,
+        started: new Date().toISOString(),
+        live: !values["dry-run"],
+        pattern,
+        warnings: [],
+        reference: DEFAULT_REFERENCE,
+        engine: resolve(values.engine ?? join(ROOT, "engines/host_probe")),
+        leadIn: 0,
+      };
+      if (values.project) {
+        if (!exists(values.project)) throw new UsageError(`no project ${values.project}`);
+        const p = projectReference(new Uint8Array(readFileSync(values.project)), pattern);
+        Object.assign(info, { project: resolve(values.project), plugs: p.plugs, reference: p.reference });
+        info.warnings.push(...p.warnings);
+      } else info.warnings.push("no --project: the simulator uses op-zoo's defaults (punch 0, FX2 fdn reverb)");
+      if (!exists(join(info.engine, "plug.json"))) throw new UsageError(`no engine in ${info.engine}`);
+
+      const dir = resolve(values.out ?? join(RUNS, `${stamp()}-${seq.id}`));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "scenario.scn"), toScenario(seq, info.reference));
+      const log: string[] = [];
+      for (const w of info.warnings) console.log(`warning: ${w}`);
+
+      let link: MidiLink | null = null;
+      if (info.live) {
+        const outs = await midiOutputs();
+        const port = outs[pickPort(outs, values.midi)]!;
+        const input = pickAudio(audioInputs(), values.audio);
+        const opened = await openMidiOutput(values.midi);
+        link = opened.link;
+        Object.assign(info, { midi: port, audio: input.name });
+        console.log(`recording "${input.name}" and sending to "${port}" for ${seq.seconds.toFixed(1)} s…`);
+        const cap = startCapture(input, seq.seconds + 1.5, join(dir, "device.wav"));
+        const tx = new MidiSender(link, (l) => log.push(l));
+        try {
+          await cap.started;
+          await sleep(500);
+          info.leadIn = 0.5;
+          await play(seq, tx, performance.now());
+          await cap.done;
+        } catch (e) {
+          cap.stop();
+          throw e;
+        } finally {
+          tx.close();
+          writeFileSync(join(dir, "midi.log"), `${log.join("\n")}\n`);
+        }
+      } else {
+        const tx = new MidiSender(null, (l) => log.push(l));
+        for (const e of seq.events) tx.send(e.msg, e.t);
+        writeFileSync(join(dir, "midi.log"), `${log.join("\n")}\n`);
+        console.log(log.join("\n"));
+      }
+      writeFileSync(join(dir, "run.json"), `${JSON.stringify(info, null, 2)}\n`);
+      renderSim(dir, info);
+      if (info.live) console.log(`report: ${rel(compareRun(dir, info))}`);
+      else
+        console.log(`dry run: ${seq.events.length} messages (nothing sent); simulator render in ${rel(dir)}/sim.wav`);
+      return EXIT.ok;
+    }),
+} satisfies Command;
