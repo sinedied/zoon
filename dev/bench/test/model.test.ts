@@ -1,12 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { contractMessages } from "../src/model/contract.ts";
-import { arcPath, dialAngle, dragValue, keyValue, wheelValue } from "../src/model/dial.ts";
-import { clampOctave, KEYBOARD, KEYS, keyboardLegend, keyNote, noteKey, noteName } from "../src/model/keys.ts";
+import { ENCODER_SHARE, encoderX, WHITE_COL } from "../src/model/device.ts";
+import {
+  arcPath,
+  BYTE_RANGE,
+  crossPath,
+  detentAngles,
+  dragKnob,
+  isDetented,
+  keyKnob,
+  knobAngle,
+  knobRange,
+  optionRange,
+  snapKnob,
+  wheelSteps,
+} from "../src/model/dial.ts";
+import {
+  BLACK_KEYS,
+  blackAfter,
+  clampOctave,
+  KEYBOARD,
+  KEYS,
+  keyboardLegend,
+  keyNote,
+  noteKey,
+  noteName,
+  OCTAVE_KEYS,
+  WHITE_KEYS,
+} from "../src/model/keys.ts";
 import { parseMidi, routeMidi } from "../src/model/midi.ts";
 import {
   ccToByte,
   DEFAULT_FX_TIMING,
   defaultBytes,
+  enumParam,
   FX_TIMING,
   formatFilter,
   formatFxTiming,
@@ -116,6 +143,27 @@ describe("parameters", () => {
     expect(tracksFor("fx")).toEqual([TRACK.fx1, TRACK.fx2]);
   });
 
+  it("turns LFO target, LFO shape and note style through their named zones", () => {
+    const target = enumParam(P.lfoTarget)!;
+    expect(target.options).toHaveLength(8);
+    expect([0, 31, 32, 255].map(target.index)).toEqual([0, 0, 1, 7]);
+    expect(target.options[target.index(255)]).toBe("level");
+    expect(target.byte(2)).toBe(80);
+    expect(lfoTarget(target.byte(6))).toBe("pan");
+    const shape = enumParam(P.lfoShape)!;
+    expect(shape.options).toHaveLength(12);
+    expect(shape.options[shape.index(0)]).toBe("sine");
+    expect(shape.options[shape.index(150)]).toBe("triangle · note");
+    expect(shape.options[shape.index(255)]).toBe("one-shot");
+    for (let i = 0; i < shape.options.length; i++) expect(shape.index(shape.byte(i))).toBe(i);
+    const style = enumParam(P.noteStyle)!;
+    expect(style.options).toEqual(["poly", "mono", "legato"]);
+    expect(style.byte(1)).toBe(128);
+    expect(style.index(200)).toBe(2);
+    expect(style.byte(9)).toBe(255);
+    expect(enumParam(P.p1)).toBeNull();
+  });
+
   it("maps 7-bit CCs onto bytes with the centre at 128", () => {
     expect([0, 1, 64, 126, 127].map(ccToByte)).toEqual([0, 2, 128, 252, 255]);
   });
@@ -173,35 +221,108 @@ describe("keys", () => {
     expect(clampOctave(9)).toBe(4);
   });
 
-  it("lays the computer keyboard out like the OP-Z: white keys on letter rows, black keys above", () => {
-    const indices = Object.values(KEYBOARD).sort((a, b) => a - b);
-    expect(indices).toEqual(Array.from({ length: 24 }, (_, i) => i));
-    for (const [code, i] of Object.entries(KEYBOARD)) {
-      const black = KEYS[i]!.black;
-      expect(black, code).toBe(/^(KeyS|KeyD|KeyF|KeyH|KeyJ|Digit\d)$/.test(code));
-    }
-    expect(keyboardLegend(0)).toBe("z");
-    expect(keyboardLegend(13)).toBe("2");
+  it("plays white keys on A S D F G H J K L ; ' from F, black keys above in their gaps", () => {
+    const whites = ["KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "Semicolon", "Quote"];
+    expect(whites.map((c) => KEYS[KEYBOARD[c]!]!.name)).toEqual([
+      "F",
+      "G",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "A",
+      "B",
+    ]);
+    expect(whites.every((c) => !KEYS[KEYBOARD[c]!]!.black)).toBe(true);
+    expect(keyNote(KEYBOARD.KeyA!, 0)).toBe(53);
+    const blacks = ["KeyW", "KeyE", "KeyR", "KeyY", "KeyU", "KeyO", "KeyP", "BracketLeft"];
+    expect(blacks.map((c) => KEYS[KEYBOARD[c]!]!.name)).toEqual(["F#", "G#", "A#", "C#", "D#", "F#", "G#", "A#"]);
+    expect(blacks.every((c) => KEYS[KEYBOARD[c]!]!.black)).toBe(true);
+    // T and I sit over the B–C and E–F gaps; Z and X are the octave keys, not notes
+    for (const code of ["KeyT", "KeyI", "KeyZ", "KeyX", "Digit2", "KeyQ"]) expect(KEYBOARD[code], code).toBeUndefined();
+    expect(OCTAVE_KEYS).toEqual({ KeyZ: -1, KeyX: 1 });
+    expect(new Set(Object.values(KEYBOARD)).size).toBe(Object.keys(KEYBOARD).length);
+    expect([keyboardLegend(0), keyboardLegend(16), keyboardLegend(17), keyboardLegend(18)]).toEqual([
+      "a",
+      ";",
+      "[",
+      "'",
+    ]);
+    expect(keyboardLegend(23)).toBe("");
+  });
+
+  it("puts 14 white keys on the bottom row and the 10 numbered black keys on the seams between them", () => {
+    expect(WHITE_KEYS).toHaveLength(14);
+    expect(BLACK_KEYS).toHaveLength(10);
+    // 1 2 3 after F G A, 4 5 after C D, 6 7 8 after F G A, 9 0 after C D
+    expect(BLACK_KEYS.map(blackAfter)).toEqual([0, 1, 2, 4, 5, 7, 8, 9, 11, 12]);
+    expect(WHITE_COL).toBe(3);
   });
 });
 
-describe("dials", () => {
-  it("turn with drags, the wheel and keys, clamped to a byte", () => {
-    expect(dragValue(100, 0, -20, false)).toBe(120);
-    expect(dragValue(100, 20, 0, true)).toBe(105);
-    expect(dragValue(250, 0, -100, false)).toBe(255);
-    expect(wheelValue(100, -1, false)).toBe(104);
-    expect(wheelValue(100, 1, true)).toBe(99);
-    expect(keyValue(10, "ArrowUp", false)).toBe(11);
-    expect(keyValue(10, "ArrowDown", true)).toBe(0);
-    expect(keyValue(10, "End", false)).toBe(255);
-    expect(keyValue(10, "a", false)).toBeNull();
+describe("knobs", () => {
+  it("turn a byte with drags, the wheel and keys, clamped", () => {
+    const b = BYTE_RANGE;
+    expect(dragKnob(b, 100, 0, -20, false)).toBe(120);
+    expect(dragKnob(b, 100, 20, 0, true)).toBe(105);
+    expect(dragKnob(b, 250, 0, -100, false)).toBe(255);
+    expect(wheelSteps(b, 0, -100, false)).toEqual({ steps: 4, acc: 0 });
+    expect(wheelSteps(b, 0, 100, true)).toEqual({ steps: -1, acc: 0 });
+    // a trackpad's small deltas add up
+    expect(wheelSteps(b, 0, -10, false)).toEqual({ steps: 0, acc: 10 });
+    expect(wheelSteps(b, 20, -10, false).steps).toBe(1);
+    expect(keyKnob(b, 10, "ArrowUp", false)).toBe(11);
+    expect(keyKnob(b, 10, "ArrowDown", true)).toBe(0);
+    expect(keyKnob(b, 10, "PageUp", false)).toBe(42);
+    expect(keyKnob(b, 10, "End", false)).toBe(255);
   });
 
-  it("draw a 270° arc", () => {
-    expect(dialAngle(0)).toBe(-135);
-    expect(dialAngle(255)).toBe(135);
+  it("never take letters: they play notes", () => {
+    for (const key of ["a", "A", "s", "z", "x", " ", "Enter"])
+      expect(keyKnob(BYTE_RANGE, 10, key, false), key).toBeNull();
+  });
+
+  it("step named options in detents: one per arrow, page or wheel notch, a long throw per detent", () => {
+    const shapes = optionRange(12);
+    expect(isDetented(shapes)).toBe(true);
+    expect(isDetented(BYTE_RANGE)).toBe(false);
+    expect(keyKnob(shapes, 3, "ArrowUp", true)).toBe(4);
+    expect(keyKnob(shapes, 3, "PageDown", false)).toBe(2);
+    expect(keyKnob(shapes, 11, "ArrowUp", false)).toBe(11);
+    expect(keyKnob(shapes, 5, "Home", false)).toBe(0);
+    expect(keyKnob(shapes, 5, "End", false)).toBe(11);
+    expect(wheelSteps(shapes, 0, -100, false)).toEqual({ steps: 1, acc: 40 });
+    expect(dragKnob(shapes, 0, 0, -10, false)).toBe(0);
+    expect(dragKnob(shapes, 0, 0, -50, false)).toBe(2);
+    expect(dragKnob(optionRange(2), 0, 0, -40, false)).toBe(1);
+    expect(detentAngles(optionRange(3))).toEqual([-135, 0, 135]);
+  });
+
+  it("cover any integer range: velocity, bend, octave, tempo, tweaks with a step", () => {
+    const bend = knobRange(-200, 200);
+    expect(knobAngle(bend, 0)).toBe(0);
+    expect(keyKnob(bend, 0, "ArrowUp", true)).toBe(16);
+    expect(snapKnob(knobRange(10, 600, 10), 444)).toBe(440);
+    expect(snapKnob(knobRange(1, 127), 0)).toBe(1);
+    expect(snapKnob(knobRange(1, 127), Number.NaN)).toBe(1);
+    expect(isDetented(knobRange(-4, 4))).toBe(true);
+    expect(keyKnob(knobRange(-4, 4), 0, "ArrowDown", false)).toBe(-1);
+  });
+
+  it("draw a 270° arc and the hub's cross-axle socket", () => {
+    expect(knobAngle(BYTE_RANGE, 0)).toBe(-135);
+    expect(knobAngle(BYTE_RANGE, 255)).toBe(135);
     expect(arcPath(0, 0, 10, 0, 90)).toBe("M 0.00 -10.00 A 10 10 0 0 1 10.00 0.00");
+    expect(crossPath(0, 0, 5, 2, 0).split(" L ")).toHaveLength(12);
+    expect(crossPath(0, 0, 5, 2, 0).startsWith("M -1.00 -5.00")).toBe(true);
+  });
+
+  it("line the knob columns up with the encoders: two of the device's 17 columns each", () => {
+    expect(ENCODER_SHARE).toBeCloseTo(2 / 17, 10);
+    expect([0, 1, 2, 3].map(encoderX)).toEqual([600, 720, 840, 960]);
   });
 });
 

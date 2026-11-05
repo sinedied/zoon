@@ -16,7 +16,7 @@ import { startBytes } from "./model/presets.ts";
 import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
 import { type MidiInputs, openMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
-import { loadSaved, loadSnapshots, save, saveSnapshots, store } from "./state.ts";
+import { loadSaved, loadSnapshots, type Sections, save, saveSnapshots, store, TEMPO_MAX, TEMPO_MIN } from "./state.ts";
 
 export class Bench {
   readonly audio = new AudioHost((m) => this.#fromWorklet(m));
@@ -60,7 +60,15 @@ export class Bench {
       return;
     }
     const saved = loadSaved();
-    store.set({ engines, velocity: saved.velocity, input: saved.input, chain: saved.chain });
+    store.set({
+      engines,
+      velocity: saved.velocity,
+      input: saved.input,
+      chain: saved.chain,
+      monitor: saved.monitor,
+      sections: saved.sections,
+    });
+    this.audio.volume = saved.monitor / 255;
     const first = engines.find((e) => e.id === saved.engineId) ?? engines.find((e) => !e.template) ?? engines[0];
     if (first) await this.selectEngine(first.id);
   }
@@ -156,7 +164,7 @@ export class Bench {
       tracks,
       tweaks: tweakTable(this.tweakDefs, s.tweaks),
       input: s.input,
-      chain: { ...s.chain, plugFlags: engine?.manifest.plug?.flags ?? 0 },
+      chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
     });
   }
 
@@ -223,15 +231,10 @@ export class Bench {
     store.set({ contract: contractMessages(m.contract, m.contractHost) });
   }
 
-  /* ---- the OS chain ------------------------------------------------------------------------------------------ */
-
-  setChain(on: boolean): void {
-    this.audio.send({ type: "chain", on });
-    store.set((s) => ({ chain: { ...s.chain, on } }));
-  }
+  /* ---- the OS chain (always on: the page hears the OP-Z's output) ------------------------------------------- */
 
   setTempo(bpm: number): void {
-    const t = Math.max(20, Math.min(400, Math.round(bpm)));
+    const t = Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, Math.round(bpm)));
     this.audio.send({ type: "tempo", bpm: t });
     store.set((s) => ({ chain: { ...s.chain, tempo: t } }));
   }
@@ -309,6 +312,19 @@ export class Bench {
     this.audio.send({ type: "panic" });
     this.#keyNotes.clear();
     store.set({ held: [] });
+  }
+
+  /** Monitor volume 0–255: after everything, what you hear (the meters read before it). */
+  setMonitor(value: number): void {
+    const v = clampByte(value);
+    this.audio.volume = v / 255;
+    store.set({ monitor: v });
+  }
+
+  /** A folding section of the page opened or closed (remembered). */
+  setSection(name: keyof Sections, open: boolean): void {
+    if (store.value.sections[name] === open) return;
+    store.set((s) => ({ sections: { ...s.sections, [name]: open } }));
   }
 
   setInput(kind: InputKind): void {

@@ -1,40 +1,75 @@
 import { css, html, LitElement, svg } from "lit";
 import { base } from "../../../../app/src/styles/shared.ts";
-import { arcPath, dialAngle, dragValue, keyValue, wheelValue } from "../model/dial.ts";
+import {
+  arcPath,
+  crossPath,
+  detentAngles,
+  isDetented,
+  type KnobRange,
+  knobAngle,
+  knobRange,
+  optionRange,
+  polar,
+} from "../model/dial.ts";
+import { KnobGesture } from "./knob-gesture.ts";
+
+export type KnobTone = "ink" | "green" | "blue" | "yellow" | "red";
 
 /**
- * A knob for one parameter byte (0–255): drag up/right, wheel, or arrow keys when focused (Shift for fine), double
- * click for its reset value. Fires `change` with the byte in `detail`.
+ * Every control of the workbench: a knob drawn like the op-zoo logo's dials (a ring with the value's arc, a pointer,
+ * a hub with the LEGO socket), its value in small mono under it and its label below. Continuous over `min`…`max`
+ * (a byte by default), in detents when the range is small, or stepping through named `options` (the value is then
+ * the option's index). `spring` returns it to `reset` when released (pitch bend). Fires `change` with the new value.
  */
 export class WbKnob extends LitElement {
   static properties = {
     value: { type: Number },
+    min: { type: Number },
+    max: { type: Number },
+    step: { type: Number },
+    options: { attribute: false },
     label: {},
     display: {},
     bipolar: { type: Boolean },
     tone: { reflect: true },
     reset: { type: Number },
+    spring: { type: Boolean },
+    changed: { type: Boolean },
     disabled: { type: Boolean, reflect: true },
   };
   declare value: number;
+  declare min: number;
+  declare max: number;
+  declare step: number;
+  declare options: readonly string[] | null;
   declare label: string;
   declare display: string;
   declare bipolar: boolean;
-  declare tone: "ink" | "green" | "blue" | "yellow" | "red";
+  declare tone: KnobTone;
   declare reset: number;
+  declare spring: boolean;
+  declare changed: boolean;
   declare disabled: boolean;
 
-  #drag: { id: number; x: number; y: number; start: number } | null = null;
+  #gesture = new KnobGesture(
+    () => ({ value: this.value, range: this.range, reset: this.reset, spring: this.spring }),
+    (v) => {
+      this.value = v;
+      this.dispatchEvent(new CustomEvent<number>("change", { detail: v, bubbles: true, composed: true }));
+    },
+  );
 
   static styles = [
     base,
     css`
       :host {
+        --knob: var(--ink);
         display: inline-flex;
         flex-direction: column;
         align-items: center;
-        gap: 2px;
-        width: 64px;
+        gap: 1px;
+        width: 76px;
+        min-width: 0;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
@@ -42,56 +77,6 @@ export class WbKnob extends LitElement {
       :host([disabled]) {
         opacity: 0.4;
         pointer-events: none;
-      }
-      .dial {
-        width: 48px;
-        height: 48px;
-        border-radius: 50%;
-        cursor: ns-resize;
-      }
-      .dial:focus-visible {
-        outline: 2px solid var(--focus);
-        outline-offset: 2px;
-      }
-      svg {
-        width: 48px;
-        height: 48px;
-        display: block;
-        overflow: visible;
-      }
-      .track {
-        fill: none;
-        stroke: var(--rule);
-        stroke-width: 4;
-        stroke-linecap: round;
-      }
-      .arc {
-        fill: none;
-        stroke: var(--knob, var(--ink));
-        stroke-width: 4;
-        stroke-linecap: round;
-      }
-      .cap {
-        fill: var(--surface);
-        stroke: var(--rule);
-      }
-      .needle {
-        stroke: var(--ink);
-        stroke-width: 2.5;
-        stroke-linecap: round;
-      }
-      .value {
-        font-family: var(--font-data);
-        font-size: 0.75rem;
-        line-height: 1.25;
-        color: var(--ink);
-        text-align: center;
-        max-width: 72px;
-        overflow-wrap: anywhere;
-      }
-      .label {
-        text-align: center;
-        white-space: nowrap;
       }
       :host([tone="green"]) {
         --knob: var(--green-fill);
@@ -105,87 +90,147 @@ export class WbKnob extends LitElement {
       :host([tone="red"]) {
         --knob: var(--red-fill);
       }
+      .dial {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        cursor: ns-resize;
+        outline: none;
+      }
+      .dial:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      svg {
+        width: 52px;
+        height: 52px;
+        display: block;
+      }
+      .track {
+        fill: none;
+        stroke: var(--rule);
+        stroke-width: 3;
+        stroke-linecap: round;
+      }
+      .arc,
+      .needle {
+        fill: none;
+        stroke: var(--knob);
+        stroke-width: 3;
+        stroke-linecap: round;
+      }
+      .needle {
+        stroke-width: 3.5;
+      }
+      .hub {
+        fill: var(--knob);
+      }
+      .socket {
+        fill: var(--knob-hole, var(--bg));
+      }
+      .tick {
+        fill: var(--ink-3);
+      }
+      .value {
+        font-family: var(--font-data);
+        font-size: 0.75rem;
+        line-height: 1.3;
+        color: var(--ink);
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.2;
+      }
+      .label .dot {
+        width: 6px;
+        height: 6px;
+      }
     `,
   ];
 
   constructor() {
     super();
     this.value = 0;
+    this.min = 0;
+    this.max = 255;
+    this.step = 1;
+    this.options = null;
     this.label = "";
     this.display = "";
     this.bipolar = false;
     this.tone = "ink";
     this.reset = 0;
+    this.spring = false;
+    this.changed = false;
     this.disabled = false;
   }
 
-  #emit(v: number): void {
-    if (v === this.value) return;
-    this.value = v;
-    this.dispatchEvent(new CustomEvent<number>("change", { detail: v, bubbles: true, composed: true }));
+  get range(): KnobRange {
+    return this.options ? optionRange(this.options.length) : knobRange(this.min, this.max, this.step);
   }
 
-  #down = (e: PointerEvent) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    (e.currentTarget as HTMLElement).focus();
-    this.#drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: this.value };
-  };
-
-  #move = (e: PointerEvent) => {
-    const d = this.#drag;
-    if (!d || d.id !== e.pointerId) return;
-    this.#emit(dragValue(d.start, e.clientX - d.x, e.clientY - d.y, e.shiftKey));
-  };
-
-  #up = (e: PointerEvent) => {
-    if (this.#drag?.id === e.pointerId) this.#drag = null;
-  };
-
-  #wheel = (e: WheelEvent) => {
-    e.preventDefault();
-    this.#emit(wheelValue(this.value, e.deltaY, e.shiftKey));
-  };
-
-  #key = (e: KeyboardEvent) => {
-    const v = keyValue(this.value, e.key, e.shiftKey);
-    if (v === null) return;
-    e.preventDefault();
-    e.stopPropagation();
-    this.#emit(v);
-  };
+  /** What the value reads: the option's name, the given display, or the number. */
+  get text(): string {
+    if (this.options) return this.options[Math.round(this.value)] ?? "";
+    return this.display || String(this.value);
+  }
 
   render() {
-    const angle = dialAngle(this.value);
+    const r = this.range;
+    const angle = knobAngle(r, this.value);
     const from = this.bipolar ? 0 : -135;
-    const t = ((angle - 90) * Math.PI) / 180;
+    const [x1, y1] = polar(28, 28, 8, angle);
+    const [x2, y2] = polar(28, 28, 17, angle);
+    const g = this.#gesture;
+    const text = this.text;
     return html`
       <div
         class="dial"
         role="slider"
         tabindex="0"
         aria-label=${this.label}
-        aria-valuemin="0"
-        aria-valuemax="255"
+        aria-valuemin=${r.min}
+        aria-valuemax=${r.max}
         aria-valuenow=${this.value}
-        aria-valuetext=${this.display || String(this.value)}
-        @pointerdown=${this.#down}
-        @pointermove=${this.#move}
-        @pointerup=${this.#up}
-        @pointercancel=${this.#up}
-        @wheel=${this.#wheel}
-        @keydown=${this.#key}
-        @dblclick=${() => this.#emit(this.reset)}
+        aria-valuetext=${text}
+        @pointerdown=${g.down}
+        @pointermove=${g.move}
+        @pointerup=${g.up}
+        @pointercancel=${g.up}
+        @wheel=${g.wheel}
+        @keydown=${g.keydown}
+        @keyup=${g.keyup}
+        @blur=${g.blur}
+        @dblclick=${g.dblclick}
       >
-        <svg viewBox="0 0 48 48" aria-hidden="true">
-          ${svg`<path class="track" d=${arcPath(24, 24, 20, -135, 135)} />
-          <path class="arc" d=${arcPath(24, 24, 20, from, angle)} />
-          <circle class="cap" cx="24" cy="24" r="14" />
-          <line class="needle" x1=${24 + 6 * Math.cos(t)} y1=${24 + 6 * Math.sin(t)} x2=${24 + 13 * Math.cos(t)}
-            y2=${24 + 13 * Math.sin(t)} />`}
+        <svg viewBox="0 0 56 56" aria-hidden="true">
+          ${
+            isDetented(r) && r.max > r.min
+              ? detentAngles(r).map((a) => {
+                  const [x, y] = polar(28, 28, 26.2, a);
+                  return svg`<circle class="tick" cx=${x} cy=${y} r="1.1" />`;
+                })
+              : ""
+          }
+          ${svg`<path class="track" d=${arcPath(28, 28, 21.5, -135, 135)} />
+          <path class="arc" d=${arcPath(28, 28, 21.5, from, angle)} />
+          <line class="needle" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />
+          <circle class="hub" cx="28" cy="28" r="8.5" />
+          <path class="socket" d=${crossPath(28, 28, 5.1, 2.9, angle)} />`}
         </svg>
       </div>
-      <span class="value">${this.display || this.value}</span>
-      <span class="label">${this.label}</span>
+      <span class="value" title=${text}>${text}</span>
+      <span class="label">${this.changed ? html`<span class="dot yellow" title="changed"></span>` : ""}${this.label}</span>
     `;
   }
 }

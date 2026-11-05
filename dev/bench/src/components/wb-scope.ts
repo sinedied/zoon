@@ -38,16 +38,16 @@ export class WbScope extends LitElement {
       :host {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: var(--s3);
+        gap: var(--s4);
       }
       figure {
         margin: 0;
-        border: 1px solid var(--rule);
-        border-radius: 10px;
-        background: var(--surface);
-        padding: var(--s2);
+        border-top: 1px solid var(--rule);
+        padding: var(--s2) 0 0;
         display: grid;
         gap: var(--s1);
+        align-content: start;
+        min-width: 0;
       }
       canvas {
         width: 100%;

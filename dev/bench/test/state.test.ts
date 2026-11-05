@@ -13,7 +13,16 @@ import {
   mergeTweaks,
   tweakTable,
 } from "../src/model/tweaks.ts";
-import { defaultChain, initialState, loadSaved, loadSnapshots, parseSaved, save, saveSnapshots } from "../src/state.ts";
+import {
+  defaultChain,
+  defaultSections,
+  initialState,
+  loadSaved,
+  loadSnapshots,
+  parseSaved,
+  save,
+  saveSnapshots,
+} from "../src/state.ts";
 
 const defs: TweakDef[] = [
   { name: "voices", default: 7, min: 1, max: 9, unit: "saws" },
@@ -155,12 +164,26 @@ describe("state", () => {
 
   it("remembers the OS chain, within its ranges", () => {
     const storage = new MemoryStorage();
-    const chain = { on: false, tempo: 96, fxTiming: [2, 11] as [number, number], mixer: [100, 90, 48, 200] };
+    const chain = { tempo: 96, fxTiming: [2, 11] as [number, number], mixer: [100, 90, 48, 200] };
     save({ ...initialState(), chain }, storage);
     expect(loadSaved(storage).chain).toEqual(chain);
     expect(parseSaved(null).chain).toEqual(defaultChain());
-    const bad = parseSaved(JSON.stringify({ chain: { on: 1, tempo: 9000, fxTiming: [30, 3], mixer: [-1, 300, 7] } }));
+    // the chain is always on: an old "on: false" is dropped
+    expect(parseSaved(JSON.stringify({ chain: { on: false, tempo: 100 } })).chain).not.toHaveProperty("on");
+    const bad = parseSaved(JSON.stringify({ chain: { tempo: 9000, fxTiming: [30, 3], mixer: [-1, 300, 7] } }));
     expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
+  });
+
+  it("remembers the folding sections and the monitor volume", () => {
+    const storage = new MemoryStorage();
+    expect(parseSaved(null).sections).toEqual({ presets: false, global: false, output: true });
+    save({ ...initialState(), sections: { presets: true, global: true, output: false }, monitor: 90 }, storage);
+    const saved = loadSaved(storage);
+    expect(saved.sections).toEqual({ presets: true, global: true, output: false });
+    expect(saved.monitor).toBe(90);
+    const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true }, monitor: 999 }));
+    expect(bad.sections).toEqual({ ...defaultSections(), global: true });
+    expect(bad.monitor).toBe(255);
   });
 
   it("keeps snapshots per engine", () => {

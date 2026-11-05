@@ -185,6 +185,44 @@ export function noteStyle(byte: number): NoteStyle {
 
 export const NOTE_STYLE_BYTES: Record<NoteStyle, number> = { poly: 0, mono: 128, legato: 255 };
 
+/**
+ * A byte read as named zones, turned on a detented knob: the knob's index is the zone, turning sets the zone's byte.
+ */
+export interface EnumParam {
+  options: readonly string[];
+  index(byte: number): number;
+  byte(index: number): number;
+}
+
+const NOTE_STYLES: readonly NoteStyle[] = ["poly", "mono", "legato"];
+
+/** The enum view of LFO target, LFO shape and note style; null for the bytes that turn continuously. */
+export function enumParam(index: number): EnumParam | null {
+  const at = <T>(list: readonly T[], i: number) => list[Math.max(0, Math.min(list.length - 1, Math.round(i)))]!;
+  switch (index) {
+    case P.lfoTarget:
+      return {
+        options: LFO_TARGETS,
+        index: (b) => clampByte(b) >> 5,
+        byte: (i) => Math.max(0, Math.min(7, Math.round(i))) * 32 + 16,
+      };
+    case P.lfoShape:
+      return {
+        options: LFO_SHAPES.map((x) => formatLfoShape(x.from)),
+        index: (b) => LFO_SHAPES.indexOf(lfoShape(b)),
+        byte: (i) => at(LFO_SHAPES, i).from,
+      };
+    case P.noteStyle:
+      return {
+        options: NOTE_STYLES,
+        index: (b) => NOTE_STYLES.indexOf(noteStyle(b)),
+        byte: (i) => NOTE_STYLE_BYTES[at(NOTE_STYLES, i)],
+      };
+    default:
+      return null;
+  }
+}
+
 export function clampByte(v: number): number {
   return Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 0;
 }

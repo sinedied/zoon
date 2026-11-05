@@ -5,10 +5,12 @@ import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { bakeDiff, changedTweaks, formatTweak, type Snapshot } from "../model/tweaks.ts";
 import { store } from "../state.ts";
+import "./wb-knob.ts";
 
 /**
- * Hidden tweak parameters of the engine (plug.json "tweaks"): live sliders, snapshots in this browser, export, and
- * baking the values into plug.json as the device's defaults (shown as a diff first, written only by its button).
+ * Hidden tweak parameters of the engine (plug.json "tweaks") as knobs in four columns (in detents when a tweak has
+ * labels or few steps), then reset, snapshots kept in this browser (keep, load, delete, export) and baking the values
+ * into plug.json as the device's defaults (shown as a diff first, written only by its button).
  */
 export class WbTweaks extends LitElement {
   #state = new StoreController(this, store);
@@ -20,36 +22,16 @@ export class WbTweaks extends LitElement {
       :host {
         display: grid;
         gap: var(--s3);
+        align-content: start;
       }
-      .list {
+      .grid {
         display: grid;
-        gap: var(--s2);
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        row-gap: var(--s3);
+        justify-items: center;
       }
-      .tweak {
-        display: grid;
-        grid-template-columns: minmax(110px, 160px) 1fr 96px;
-        align-items: center;
-        gap: var(--s2);
-      }
-      .tweak .name {
-        font-family: var(--font-data);
-        font-size: 0.8125rem;
-      }
-      .tweak .changed {
-        box-shadow: inset 3px 0 0 var(--yellow-fill);
-        padding-left: 6px;
-      }
-      .tweak small {
-        grid-column: 1 / -1;
-        color: var(--ink-3);
-        margin-top: -6px;
-      }
-      input[type="range"] {
-        width: 100%;
-        accent-color: var(--ink);
-      }
-      .value {
-        text-align: right;
+      wb-knob {
+        width: min(100%, 92px);
       }
       .row {
         display: flex;
@@ -59,7 +41,11 @@ export class WbTweaks extends LitElement {
       }
       input[type="text"] {
         font: inherit;
+        font-size: var(--text-sm);
         min-height: 36px;
+        width: 11em;
+        min-width: 0;
+        flex: 1 1 8em;
         padding: 0 var(--s2);
         border: 1px solid var(--rule);
         border-radius: var(--radius-key);
@@ -70,25 +56,28 @@ export class WbTweaks extends LitElement {
         list-style: none;
         margin: 0;
         padding: 0;
-        display: grid;
-        gap: var(--s1);
       }
       li {
         display: flex;
-        gap: var(--s2);
+        flex-wrap: wrap;
+        gap: var(--s1) var(--s2);
         align-items: center;
         border-top: 1px solid var(--rule);
-        padding-top: var(--s1);
+        padding: var(--s1) 0;
       }
       li .grow {
         flex: 1;
+        min-width: 8em;
+      }
+      details summary {
+        cursor: pointer;
       }
       pre {
-        margin: 0;
+        margin: var(--s2) 0 0;
         padding: var(--s2);
         border: 1px solid var(--rule);
         border-radius: var(--radius-key);
-        background: var(--surface-2);
+        background: var(--surface);
         font-family: var(--font-data);
         font-size: 0.8125rem;
         overflow: auto;
@@ -97,38 +86,43 @@ export class WbTweaks extends LitElement {
     `,
   ];
 
-  #slider(d: TweakDef) {
+  #knob(d: TweakDef) {
     const value = this.#state.value.tweaks[d.name] ?? d.default;
     const changed = value !== d.default;
-    return html`<label class="tweak">
-      <span class="name ${changed ? "changed" : ""}" title=${changed ? `plug.json default: ${d.default}` : ""}
-        >${d.name}</span
-      >
-      <input
-        type="range"
-        min=${d.min}
-        max=${d.max}
-        step=${d.step ?? 1}
-        .value=${String(value)}
-        aria-label=${d.name}
-        @input=${(e: Event) => bench.setTweak(d.name, Number((e.target as HTMLInputElement).value))}
-        @dblclick=${() => bench.setTweak(d.name, d.default)}
-      />
-      <span class="value data">${formatTweak(d, value)}</span>
-      ${d.description ? html`<small>${d.description}</small>` : ""}
-    </label>`;
+    const title = `${d.description ? `${d.description}\n` : ""}plug.json default: ${formatTweak(d, d.default)}`;
+    const step = d.step && d.step > 0 ? d.step : 1;
+    const labels = d.labels && d.labels.length === Math.round((d.max - d.min) / step) + 1 ? d.labels : null;
+    const set = (v: number) => bench.setTweak(d.name, labels ? d.min + v * step : v);
+    return labels
+      ? html`<wb-knob
+          title=${title}
+          .options=${labels}
+          .value=${Math.round((value - d.min) / step)}
+          .reset=${Math.round((d.default - d.min) / step)}
+          .label=${d.name.replace(/_/g, " ")}
+          .changed=${changed}
+          @change=${(e: CustomEvent<number>) => set(e.detail)}
+        ></wb-knob>`
+      : html`<wb-knob
+          title=${title}
+          .min=${d.min}
+          .max=${d.max}
+          .step=${step}
+          .value=${value}
+          .reset=${d.default}
+          .label=${d.name.replace(/_/g, " ")}
+          .display=${formatTweak(d, value)}
+          .changed=${changed}
+          @change=${(e: CustomEvent<number>) => set(e.detail)}
+        ></wb-knob>`;
   }
 
   #snapshot(s: Snapshot) {
     const when = new Date(s.at).toLocaleString();
     return html`<li>
       <span class="grow"><strong>${s.name}</strong> <span class="label">${when}</span></span>
-      <button class="btn small" @click=${() => bench.applySnapshot(s)}>apply</button>
-      ${
-        s.params
-          ? html`<button class="btn small" @click=${() => bench.applySnapshot(s, true)}>apply with knobs</button>`
-          : ""
-      }
+      <button class="btn small" @click=${() => bench.applySnapshot(s)}>load</button>
+      ${s.params ? html`<button class="btn small" @click=${() => bench.applySnapshot(s, true)}>load with knobs</button>` : ""}
       <button class="btn small quiet danger" aria-label=${`delete ${s.name}`} @click=${() => bench.deleteSnapshot(s)}>
         delete
       </button>
@@ -154,6 +148,13 @@ export class WbTweaks extends LitElement {
     URL.revokeObjectURL(a.href);
   }
 
+  #keep(): void {
+    bench.takeSnapshot(this.#name);
+    const input = this.renderRoot.querySelector<HTMLInputElement>("input[type=text]");
+    if (input) input.value = "";
+    this.#name = "";
+  }
+
   render() {
     const s = this.#state.value;
     const engine = bench.engine;
@@ -167,41 +168,39 @@ export class WbTweaks extends LitElement {
     }
     const changes = changedTweaks(defs, s.tweaks);
     return html`
-      <div class="list">${defs.map((d) => this.#slider(d))}</div>
+      <div class="grid">${defs.map((d) => this.#knob(d))}</div>
       <div class="row">
-        <button class="btn small" @click=${() => bench.resetTweaks()} ?disabled=${!changes.length}>
-          reset to plug.json
-        </button>
+        <button class="btn small" @click=${() => bench.resetTweaks()} ?disabled=${!changes.length}>reset</button>
         <input
           type="text"
           placeholder="snapshot name"
           aria-label="snapshot name"
           @input=${(e: Event) => (this.#name = (e.target as HTMLInputElement).value)}
+          @keydown=${(e: KeyboardEvent) => e.key === "Enter" && this.#keep()}
         />
-        <button class="btn small" @click=${() => bench.takeSnapshot(this.#name)}>keep snapshot</button>
-        <button class="btn small quiet" @click=${() => this.#download()} ?disabled=${!s.snapshots.length}>
-          export snapshots
-        </button>
+        <button class="btn small" @click=${() => this.#keep()}>keep snapshot</button>
+        <button class="btn small quiet" @click=${() => this.#download()} ?disabled=${!s.snapshots.length}>export</button>
       </div>
       ${s.snapshots.length ? html`<ul aria-label="snapshots">${s.snapshots.map((x) => this.#snapshot(x))}</ul>` : ""}
       ${
         changes.length
-          ? html`<div>
-            <p class="label">bake into plug.json (the device's constants)</p>
-            <pre>${bakeDiff(defs, s.tweaks)}</pre>
-            <div class="row">
+          ? html`<div class="row">
+              <span class="dot yellow"></span>
+              <span class="note">${changes.length} changed from plug.json</span>
               <button class="btn small" @click=${() => this.#copy(bakeDiff(defs, s.tweaks), "the diff")}>copy diff</button>
               <button
                 class="btn small primary"
                 ?disabled=${engine.template}
-                title=${engine.template ? "SDK templates are not written to" : ""}
+                title=${engine.template ? "SDK templates are not written to" : "then opz sim, golden, cycles: the device sound changes"}
                 @click=${() => bench.bake()}
               >
                 write plug.json
               </button>
-              <span class="note">then opz sim, golden, cycles: the device sound changes</span>
             </div>
-          </div>`
+            <details>
+              <summary class="label">the diff</summary>
+              <pre>${bakeDiff(defs, s.tweaks)}</pre>
+            </details>`
           : ""
       }
     `;

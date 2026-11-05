@@ -1,7 +1,21 @@
 import { css, html, LitElement, nothing, svg } from "lit";
 import { base } from "../../../../app/src/styles/shared.ts";
-import { arcPath, dialAngle, dragValue, keyValue, wheelValue } from "../model/dial.ts";
-import { KEYS, keyboardLegend, keyNote, noteName } from "../model/keys.ts";
+import {
+  BAND_H,
+  COL,
+  COLUMNS,
+  colX,
+  DEVICE_H,
+  DEVICE_W,
+  ENCODER_COL,
+  ENCODER_COLOURS,
+  encoderX,
+  ROW_Y,
+  WHITE_COL,
+} from "../model/device.ts";
+import { arcPath, BYTE_RANGE, crossPath, knobAngle, polar } from "../model/dial.ts";
+import { BLACK_KEYS, blackAfter, keyNote, noteName, WHITE_KEYS } from "../model/keys.ts";
+import { KnobGesture } from "./knob-gesture.ts";
 
 export interface DialView {
   label: string;
@@ -11,37 +25,24 @@ export interface DialView {
   reset: number;
 }
 
-export interface TrackView {
-  track: number;
-  name: string;
-  voices: number;
-}
-
-const DIAL_COLOURS = ["green", "blue", "yellow", "red"] as const;
-const DIAL_X = [265, 365, 465, 565];
-const DIAL_Y = 72;
-const KEY_W = 58;
-const KEY_STEP = 66;
-const KEY_X0 = 40;
-const BLACK_Y = 170;
-const WHITE_Y = 236;
-const KEY_H = 56;
-/** Semitone from F → white key position in the octave, or the white key a black key follows. */
-const WHITE_POS: Record<number, number> = { 0: 0, 2: 1, 4: 2, 6: 3, 7: 4, 9: 5, 11: 6 };
-const BLACK_AFTER: Record<number, number> = { 1: 0, 3: 1, 5: 2, 8: 4, 10: 5 };
-
-/** x of key `index` (0–23) on the drawing. */
-function keyX(index: number): number {
-  const s = index % 12;
-  const o = Math.floor(index / 12);
-  if (s in WHITE_POS) return KEY_X0 + (7 * o + WHITE_POS[s]!) * KEY_STEP;
-  return KEY_X0 + (7 * o + BLACK_AFTER[s]!) * KEY_STEP + KEY_STEP / 2;
-}
+const KEY_R = 16;
+const WELL_Y = 54;
+const WELL_R = 44;
+/** Glyphs printed on the keys of the first three columns: [column, row, glyph]. */
+const LEFT_KEYS: ReadonlyArray<readonly [number, number, string]> = [
+  [0, 0, "I"],
+  [0, 1, "•"],
+  [1, 1, "▷"],
+  [2, 1, "□"],
+  [2, 2, "↑"],
+];
 
 /**
- * The OP-Z drawn in SVG: speaker, volume, the four dials (green P1, blue P2, yellow filter, red resonance) with live
- * readouts, track keys with their voice counts, octave keys, and the 24 keys from F to E. Events: `dial`
- * {index, value}, `key-down`/`key-up` {index}, `octave` {delta}, `track` {track}, `volume` (0–255).
+ * The OP-Z, drawn after TE's top view, minimal: the dark grey body, the speaker grille and "OP-Z" in the top band,
+ * the four encoders in their wells (green P1, blue P2, yellow filter, red resonance) with their value and name under
+ * them, and the 17 × 3 keys. The encoders turn like every knob (drag, wheel, arrows, double click to reset); the 14
+ * white keys and the 10 numbered black keys play (lit while held, from any input), − and + change the octave; the
+ * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down`/`key-up` {index}, `octave` {delta}.
  */
 export class WbOpz extends LitElement {
   static properties = {
@@ -49,45 +50,45 @@ export class WbOpz extends LitElement {
     held: { attribute: false },
     octave: { type: Number },
     drum: { type: Boolean },
-    tracks: { attribute: false },
-    track: { type: Number },
-    volume: { type: Number },
     engine: {},
+    pressed: { state: true },
   };
   declare dials: DialView[];
   declare held: number[];
   declare octave: number;
   declare drum: boolean;
-  declare tracks: TrackView[];
-  declare track: number;
-  declare volume: number;
   declare engine: string;
+  declare pressed: number;
 
-  #drag: { id: number; dial: number; x: number; y: number; start: number } | null = null;
   #pointers = new Map<number, number>();
+  #gestures = [0, 1, 2, 3].map(
+    (i) =>
+      new KnobGesture(
+        () => {
+          const d = this.dials[i];
+          return { value: d?.value ?? 0, range: BYTE_RANGE, reset: d?.reset ?? 0 };
+        },
+        (value) => this.#fire("dial", { index: i, value }),
+      ),
+  );
 
   static styles = [
     base,
     css`
       :host {
         display: block;
-        --body: #d5d7da;
-        --body-edge: #b4b7bb;
-        --white-key: #f4f4f3;
-        --white-ink: #111214;
-        --black-key: #1b1c1f;
-        --black-ink: #e9e9e7;
-        --lit: var(--blue-fill);
-        --print: #3d4045;
-      }
-      @media (prefers-color-scheme: dark) {
-        :host {
-          --body: #2a2c30;
-          --body-edge: #3a3d42;
-          --white-key: #d9dadc;
-          --black-key: #0d0e10;
-          --print: #b4b6ba;
-        }
+        --body: #4a4b4f;
+        --seam: #2b2c2f;
+        --key: #77787c;
+        --key-off: #626367;
+        --key-edge: #2a2b2e;
+        --led: #29292c;
+        --black: #161719;
+        --print: #b7b9bc;
+        --well: #2c2d30;
+        --well-edge: #18191b;
+        --lit: #f4f4f3;
+        --value: #f1f1ef;
       }
       svg {
         width: 100%;
@@ -99,73 +100,85 @@ export class WbOpz extends LitElement {
       }
       .body {
         fill: var(--body);
-        stroke: var(--body-edge);
+        stroke: var(--seam);
         stroke-width: 1.5;
       }
-      .hole {
-        fill: var(--body-edge);
+      .seam {
+        stroke: var(--seam);
+        stroke-width: 1.6;
       }
-      text {
+      .print {
+        fill: var(--print);
         font-family: var(--font);
         font-stretch: 75%;
         font-weight: 600;
-        fill: var(--print);
         letter-spacing: 0.04em;
       }
-      .readout {
-        font-family: var(--font-data);
-        font-stretch: 100%;
-        font-weight: 500;
-        font-size: 15px;
-        fill: var(--ink);
+      .glyph {
+        stroke: var(--print);
+        stroke-width: 1.6;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
-      .dial {
+      .grille {
+        fill: #1d1e20;
+      }
+      .wordmark {
+        fill: var(--print);
+        font-family: var(--font);
+        font-stretch: 87.5%;
+        font-weight: 700;
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+      .enc {
         cursor: ns-resize;
         outline: none;
       }
-      .dial:focus-visible .ring {
-        stroke: var(--focus);
+      .hit {
+        fill: transparent;
+      }
+      .well {
+        fill: var(--well);
+        stroke: var(--well-edge);
         stroke-width: 3;
       }
-      .ring {
+      .enc:focus-visible .well {
+        stroke: var(--focus);
+      }
+      .rim {
         fill: none;
-        stroke: var(--body-edge);
-        stroke-width: 6;
-        stroke-linecap: round;
+        stroke: rgb(255 255 255 / 0.07);
+        stroke-width: 3;
       }
       .arc {
         fill: none;
-        stroke-width: 6;
+        stroke-width: 3;
         stroke-linecap: round;
       }
-      .cap {
-        stroke: rgb(0 0 0 / 0.18);
-        stroke-width: 1;
-      }
-      .groove {
-        stroke: rgb(0 0 0 / 0.16);
-        stroke-width: 2;
-      }
-      .mark {
-        stroke: #fff;
-        stroke-width: 4;
+      .line {
+        stroke-width: 5;
         stroke-linecap: round;
+      }
+      .socket {
+        fill: rgb(0 0 0 / 0.38);
       }
       .green {
-        fill: #19b06a;
-        stroke: #19b06a;
+        stroke: var(--green-fill);
+        fill: var(--green-fill);
       }
       .blue {
-        fill: #3b7cf0;
-        stroke: #3b7cf0;
+        stroke: var(--blue-fill);
+        fill: var(--blue-fill);
       }
       .yellow {
-        fill: #f6c700;
-        stroke: #f6c700;
+        stroke: var(--yellow-fill);
+        fill: var(--yellow-fill);
       }
       .red {
-        fill: #e8392c;
-        stroke: #e8392c;
+        stroke: var(--red-fill);
+        fill: var(--red-fill);
       }
       .arc.green,
       .arc.blue,
@@ -173,65 +186,60 @@ export class WbOpz extends LitElement {
       .arc.red {
         fill: none;
       }
-      .key {
-        cursor: pointer;
-        outline: none;
+      .value {
+        fill: var(--value);
+        font-family: var(--font-data);
+        font-size: 14px;
       }
-      .key rect {
-        stroke: rgb(0 0 0 / 0.22);
-        stroke-width: 1;
-        transition: fill 60ms;
+      .led {
+        fill: var(--led);
       }
-      .key.white rect {
-        fill: var(--white-key);
+      .key circle.cap {
+        fill: var(--key);
+        stroke: var(--key-edge);
+        stroke-width: 1.5;
+        transition: fill 50ms;
       }
-      .key.black rect {
-        fill: var(--black-key);
+      .key.off circle.cap {
+        fill: var(--key-off);
       }
-      .key.white text {
-        fill: var(--white-ink);
+      .key.black circle.cap {
+        fill: var(--black);
+        stroke: #0c0c0d;
       }
-      .key.black text {
-        fill: var(--black-ink);
+      .key text {
+        fill: #ededeb;
+        font-family: var(--font);
+        font-weight: 600;
+        font-size: 15px;
+        pointer-events: none;
       }
-      .key.lit rect {
+      .key.off text,
+      .key.oct text {
+        fill: var(--print);
+        font-weight: 500;
+      }
+      .key.lit circle.cap {
         fill: var(--lit);
+      }
+      .key.lit .led {
+        fill: var(--ink-on-lit, #111214);
       }
       .key.lit text {
-        fill: #fff;
+        fill: #111214;
       }
-      .key:focus-visible rect {
-        stroke: var(--focus);
-        stroke-width: 3;
+      .key.oct.on text {
+        fill: var(--lit);
+        font-weight: 700;
       }
-      .button {
+      .key.play,
+      .key.oct {
         cursor: pointer;
         outline: none;
       }
-      .button rect {
-        fill: var(--black-key);
-        stroke: rgb(0 0 0 / 0.2);
-      }
-      .button text {
-        fill: var(--black-ink);
-      }
-      .button.on rect {
-        fill: var(--lit);
-      }
-      .button.on text {
-        fill: #fff;
-      }
-      .button:focus-visible rect {
+      .key.oct:focus-visible circle.cap {
         stroke: var(--focus);
         stroke-width: 3;
-      }
-      .voice {
-        fill: var(--black-ink);
-        opacity: 0.6;
-      }
-      .button.on .voice {
-        fill: #fff;
-        opacity: 1;
       }
     `,
   ];
@@ -242,10 +250,8 @@ export class WbOpz extends LitElement {
     this.held = [];
     this.octave = 0;
     this.drum = false;
-    this.tracks = [];
-    this.track = 5;
-    this.volume = 200;
     this.engine = "";
+    this.pressed = 0;
   }
 
   connectedCallback(): void {
@@ -264,97 +270,59 @@ export class WbOpz extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
-  /* ---- dials: 0–3 the four encoders, 4 the volume ---------------------------------------------------------- */
+  /* ---- the top band ----------------------------------------------------------------------------------------- */
 
-  #dialValue(dial: number): number {
-    return dial === 4 ? this.volume : (this.dials[dial]?.value ?? 0);
+  #band() {
+    const dots = [];
+    for (let row = 0; row < 2; row++) {
+      for (let k = 0; k < 4; k++)
+        dots.push(svg`<circle class="grille" cx=${104 + k * 11} cy=${60 + row * 11} r="2.2" />`);
+    }
+    // the top edge's keys, printed above columns 2–5: project, mixer, tempo, screen
+    const y = 18;
+    const top = svg`
+      <text class="print" x=${colX(1)} y=${y + 5} font-size="14" text-anchor="middle">P</text>
+      <path class="glyph" d=${`M ${colX(2) - 5} ${y + 5} v -7 M ${colX(2) - 1.7} ${y + 5} v -11 M ${colX(2) + 1.7} ${y + 5} v -5 M ${colX(2) + 5} ${y + 5} v -9`} />
+      <path class="glyph" d=${`M ${colX(3) - 5} ${y + 5} L ${colX(3) - 2} ${y - 6} L ${colX(3) + 2} ${y - 6} L ${colX(3) + 5} ${y + 5} Z M ${colX(3)} ${y + 1} L ${colX(3) + 5} ${y - 7}`} />
+      <rect class="glyph" x=${colX(4) - 6} y=${y - 4} width="12" height="8" rx="1" />`;
+    return svg`${top}${dots}
+      <text class="wordmark" x="21" y=${BAND_H - 14}>OP-Z</text>
+      ${[0, 1, 2, 3].map((i) => svg`<line class="seam" x1=${(ENCODER_COL + 2 * i) * COL} y1="0" x2=${(ENCODER_COL + 2 * i) * COL} y2=${BAND_H} />`)}
+      ${[0, 1, 2, 3].map((i) => this.#encoder(i))}`;
   }
 
-  #setDial(dial: number, value: number): void {
-    if (value === this.#dialValue(dial)) return;
-    if (dial === 4) this.#fire("volume", value);
-    else this.#fire("dial", { index: dial, value });
-  }
-
-  #dialDown(e: PointerEvent, dial: number): void {
-    const el = e.currentTarget as SVGElement;
-    el.setPointerCapture(e.pointerId);
-    el.focus();
-    this.#drag = { id: e.pointerId, dial, x: e.clientX, y: e.clientY, start: this.#dialValue(dial) };
-  }
-
-  #dialMove(e: PointerEvent): void {
-    const d = this.#drag;
-    if (!d || d.id !== e.pointerId) return;
-    this.#setDial(d.dial, dragValue(d.start, e.clientX - d.x, e.clientY - d.y, e.shiftKey));
-  }
-
-  #dialUp(e: PointerEvent): void {
-    if (this.#drag?.id === e.pointerId) this.#drag = null;
-  }
-
-  #dialWheel(e: WheelEvent, dial: number): void {
-    e.preventDefault();
-    this.#setDial(dial, wheelValue(this.#dialValue(dial), e.deltaY, e.shiftKey));
-  }
-
-  #dialKey(e: KeyboardEvent, dial: number): void {
-    const v = keyValue(this.#dialValue(dial), e.key, e.shiftKey);
-    if (v === null) return;
-    e.preventDefault();
-    e.stopPropagation();
-    this.#setDial(dial, v);
-  }
-
-  #dial(i: number) {
+  #encoder(i: number) {
     const d = this.dials[i];
     if (!d) return nothing;
-    const cx = DIAL_X[i]!;
-    const colour = DIAL_COLOURS[i]!;
-    const angle = dialAngle(d.value);
-    const t = ((angle - 90) * Math.PI) / 180;
-    const grooves = Array.from({ length: 24 }, (_, k) => {
-      const a = (k / 24) * 2 * Math.PI;
-      return svg`<line class="groove" x1=${cx + 27 * Math.cos(a)} y1=${DIAL_Y + 27 * Math.sin(a)}
-        x2=${cx + 33 * Math.cos(a)} y2=${DIAL_Y + 33 * Math.sin(a)} />`;
-    });
-    return svg`<g class="dial" tabindex="0" role="slider" aria-label=${`${colour} dial: ${d.label}`}
+    const g = this.#gestures[i]!;
+    const cx = encoderX(i);
+    const cy = WELL_Y;
+    const colour = ENCODER_COLOURS[i]!;
+    const angle = knobAngle(BYTE_RANGE, d.value);
+    const [ax, ay] = polar(cx, cy, WELL_R - 10, angle);
+    const [bx, by] = polar(cx, cy, WELL_R - 10, angle + 180);
+    const left = (ENCODER_COL + 2 * i) * COL;
+    return svg`<g class="enc" tabindex="0" role="slider" aria-label=${`${colour} encoder: ${d.label}`}
         aria-valuemin="0" aria-valuemax="255" aria-valuenow=${d.value} aria-valuetext=${d.display}
-        @pointerdown=${(e: PointerEvent) => this.#dialDown(e, i)} @pointermove=${(e: PointerEvent) => this.#dialMove(e)}
-        @pointerup=${(e: PointerEvent) => this.#dialUp(e)} @pointercancel=${(e: PointerEvent) => this.#dialUp(e)}
-        @wheel=${(e: WheelEvent) => this.#dialWheel(e, i)} @keydown=${(e: KeyboardEvent) => this.#dialKey(e, i)}
-        @dblclick=${() => this.#setDial(i, d.reset)}>
-      <circle cx=${cx} cy=${DIAL_Y} r="48" fill="transparent" />
-      <path class="ring" d=${arcPath(cx, DIAL_Y, 44, -135, 135)} />
-      <path class=${`arc ${colour}`} d=${arcPath(cx, DIAL_Y, 44, d.bipolar ? 0 : -135, angle)} />
-      <circle class=${`cap ${colour}`} cx=${cx} cy=${DIAL_Y} r="34" />
-      ${grooves}
-      <line class="mark" x1=${cx + 14 * Math.cos(t)} y1=${DIAL_Y + 14 * Math.sin(t)} x2=${cx + 26 * Math.cos(t)}
-        y2=${DIAL_Y + 26 * Math.sin(t)} />
-      <text class="readout" x=${cx} y="140" text-anchor="middle">${d.display}</text>
-      <text x=${cx} y="158" text-anchor="middle" font-size="13">${d.label}</text>
-    </g>`;
-  }
-
-  #volumeDial() {
-    const cx = 175;
-    const t = ((dialAngle(this.volume) - 90) * Math.PI) / 180;
-    return svg`<g class="dial" tabindex="0" role="slider" aria-label="monitor volume" aria-valuemin="0"
-        aria-valuemax="255" aria-valuenow=${this.volume}
-        @pointerdown=${(e: PointerEvent) => this.#dialDown(e, 4)} @pointermove=${(e: PointerEvent) => this.#dialMove(e)}
-        @pointerup=${(e: PointerEvent) => this.#dialUp(e)} @pointercancel=${(e: PointerEvent) => this.#dialUp(e)}
-        @wheel=${(e: WheelEvent) => this.#dialWheel(e, 4)} @keydown=${(e: KeyboardEvent) => this.#dialKey(e, 4)}>
-      <circle cx=${cx} cy=${DIAL_Y} r="24" fill="transparent" />
-      <circle cx=${cx} cy=${DIAL_Y} r="19" fill="var(--body)" stroke="var(--body-edge)" stroke-width="3" />
-      <line class="groove" x1=${cx + 6 * Math.cos(t)} y1=${DIAL_Y + 6 * Math.sin(t)} x2=${cx + 16 * Math.cos(t)}
-        y2=${DIAL_Y + 16 * Math.sin(t)} style="stroke: var(--print); stroke-width: 3" />
-      <text x=${cx} y="158" text-anchor="middle" font-size="13">vol</text>
+        @pointerdown=${g.down} @pointermove=${g.move} @pointerup=${g.up} @pointercancel=${g.up}
+        @wheel=${g.wheel} @keydown=${g.keydown} @keyup=${g.keyup} @dblclick=${g.dblclick}>
+      <rect class="hit" x=${left} y="0" width=${2 * COL} height=${BAND_H} />
+      <circle class="well" cx=${cx} cy=${cy} r=${WELL_R} />
+      <path class="rim" d=${arcPath(cx, cy, WELL_R - 5.5, -135, 135)} />
+      <path class=${`arc ${colour}`} d=${arcPath(cx, cy, WELL_R - 5.5, d.bipolar ? 0 : -135, angle)} />
+      <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
+      <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
+      <path class="socket" d=${crossPath(cx, cy, 8, 4.6, angle)} />
+      <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" />
+      <text class="value" x=${cx} y=${WELL_Y + WELL_R + 20} text-anchor="middle">${d.display}</text>
+      <text class="print" x=${cx} y=${WELL_Y + WELL_R + 37} font-size="13" text-anchor="middle">${d.label}</text>
     </g>`;
   }
 
   /* ---- keys ------------------------------------------------------------------------------------------------- */
 
   #keyDown(e: PointerEvent, index: number): void {
+    if (e.button > 0) return;
     e.preventDefault();
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     this.#pointers.set(e.pointerId, index);
@@ -376,96 +344,91 @@ export class WbOpz extends LitElement {
   }
 
   #release = (e: PointerEvent) => {
+    this.pressed = 0;
     const was = this.#pointers.get(e.pointerId);
     if (was === undefined) return;
     this.#pointers.delete(e.pointerId);
     if (was >= 0) this.#fire("key-up", { index: was });
   };
 
-  #keyKey(e: KeyboardEvent, index: number, down: boolean): void {
-    if (e.key !== " " && e.key !== "Enter") return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (down && !e.repeat) this.#fire("key-down", { index });
-    if (!down) this.#fire("key-up", { index });
-  }
-
-  #key(index: number) {
-    const k = KEYS[index]!;
-    const x = keyX(index);
-    const y = k.black ? BLACK_Y : WHITE_Y;
+  /** One of the 24 playing keys: white on the bottom row, black on the seams of the middle row. */
+  #playKey(index: number, black: boolean) {
+    const x = black ? (WHITE_COL + blackAfter(index) + 1) * COL : colX(WHITE_COL + WHITE_KEYS.indexOf(index));
+    const y = black ? ROW_Y[1] : ROW_Y[2];
     const note = keyNote(index, this.octave, this.drum);
     const lit = this.held.includes(note);
-    const name = k.name === "F" || k.name === "C" ? noteName(note) : "";
-    return svg`<g class=${`key ${k.black ? "black" : "white"}${lit ? " lit" : ""}`} tabindex="0" role="button"
+    const n = BLACK_KEYS.indexOf(index);
+    const hit = black
+      ? svg`<circle class="hit" cx=${x} cy=${y} r=${0.38 * COL} />`
+      : svg`<rect class="hit" x=${x - COL / 2} y=${ROW_Y[1] + 0.37 * COL} width=${COL} height=${DEVICE_H - ROW_Y[1] - 0.37 * COL} />`;
+    return svg`<g class=${`key play ${black ? "black" : "white"}${lit ? " lit" : ""}`} role="button" tabindex="-1"
         aria-label=${`key ${noteName(note)}`} aria-pressed=${lit ? "true" : "false"}
         @pointerdown=${(e: PointerEvent) => this.#keyDown(e, index)}
         @pointerenter=${(e: PointerEvent) => this.#keyEnter(e, index)}
-        @pointerleave=${(e: PointerEvent) => this.#keyLeave(e, index)}
-        @keydown=${(e: KeyboardEvent) => this.#keyKey(e, index, true)}
-        @keyup=${(e: KeyboardEvent) => this.#keyKey(e, index, false)}>
-      <rect x=${x} y=${y} width=${KEY_W} height=${KEY_H} rx="9" />
-      <text x=${x + 8} y=${y + 18} font-size="13">${name}</text>
-      <text x=${x + KEY_W - 8} y=${y + KEY_H - 9} font-size="12" text-anchor="end" opacity="0.6"
-        >${keyboardLegend(index)}</text>
+        @pointerleave=${(e: PointerEvent) => this.#keyLeave(e, index)}>
+      ${hit}
+      <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
+      ${black ? svg`<text x=${x} y=${y + 5.5} text-anchor="middle">${(n + 1) % 10}</text>` : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
     </g>`;
   }
 
-  /* ---- track and octave keys ------------------------------------------------------------------------------- */
-
-  #button(x: number, y: number, w: number, label: string, on: boolean, onClick: () => void, extra?: unknown) {
-    return svg`<g class=${`button${on ? " on" : ""}`} tabindex="0" role="button" aria-label=${label}
-        aria-pressed=${on ? "true" : "false"} @click=${onClick}
+  /** − and +: the octave, as on the device (their glyph lights while the octave is below or above 0). */
+  #octaveKey(delta: -1 | 1) {
+    const x = colX(delta < 0 ? 0 : 1);
+    const y = ROW_Y[2];
+    const on = delta < 0 ? this.octave < 0 : this.octave > 0;
+    const lit = this.pressed === delta;
+    const press = () => {
+      this.pressed = delta;
+      this.#fire("octave", { delta });
+    };
+    return svg`<g class=${`key oct${on ? " on" : ""}${lit ? " lit" : ""}`} role="button" tabindex="0"
+        aria-label=${`octave ${delta < 0 ? "down" : "up"} (octave ${this.octave > 0 ? "+" : ""}${this.octave})`}
+        @pointerdown=${(e: PointerEvent) => {
+          if (e.button > 0) return;
+          e.preventDefault();
+          press();
+        }}
         @keydown=${(e: KeyboardEvent) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            e.stopPropagation();
-            onClick();
-          }
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) press();
+        }}
+        @keyup=${() => {
+          this.pressed = 0;
         }}>
-      <rect x=${x} y=${y} width=${w} height="44" rx="9" />
-      <text x=${x + w / 2} y=${y + 22} text-anchor="middle" font-size="14">${label}</text>
-      ${extra ?? nothing}
+      <rect class="hit" x=${x - COL / 2} y=${ROW_Y[1] + 0.37 * COL} width=${COL} height=${DEVICE_H - ROW_Y[1] - 0.37 * COL} />
+      <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
+      <text x=${x} y=${y + 5.5} text-anchor="middle" font-size="18">${delta < 0 ? "−" : "+"}</text>
     </g>`;
   }
 
-  #tracks() {
-    return this.tracks.map((t, i) => {
-      const x = 640 + i * 82;
-      const dots = Array.from(
-        { length: t.voices },
-        (_, v) => svg`<circle class="voice" cx=${x + 37 - (t.voices - 1) * 4 + v * 8} cy="70" r="2.5" />`,
-      );
-      return this.#button(
-        x,
-        34,
-        74,
-        t.name,
-        t.track === this.track,
-        () => this.#fire("track", { track: t.track }),
-        dots,
-      );
+  /** Every key that doesn't play here: the track keys, record / play / stop, shift. */
+  #inertKeys() {
+    const keys = [];
+    for (let c = 0; c < COLUMNS; c++) keys.push([c, 0, c === 0 ? "I" : ""] as const);
+    for (const k of LEFT_KEYS) if (k[1] > 0) keys.push(k);
+    return keys.map(([c, row, glyph]) => {
+      const x = colX(c);
+      const y = ROW_Y[row as 0 | 1 | 2];
+      return svg`<g class="key off" aria-hidden="true">
+        <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
+        ${glyph ? svg`<text x=${x} y=${y + 5} text-anchor="middle" font-size="14">${glyph}</text>` : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
+      </g>`;
     });
   }
 
   render() {
-    const holes = [];
-    for (let row = 0; row < 9; row++) {
-      for (let col = 0; col < 10; col++) {
-        holes.push(svg`<circle class="hole" cx=${36 + col * 10} cy=${32 + row * 10} r="2.3" />`);
-      }
-    }
-    const octave = this.octave > 0 ? `+${this.octave}` : String(this.octave);
-    return html`<svg viewBox="0 0 1000 320" role="group" aria-label=${`OP-Z: ${this.engine}`}>
-      <rect class="body" x="1" y="1" width="998" height="318" rx="22" />
-      ${holes}
-      <text x="36" y="140" font-size="13">op-z∞ bench</text>
-      <text x="36" y="158" font-size="13" class="readout" style="font-size: 13px">${this.engine}</text>
-      ${this.#volumeDial()} ${[0, 1, 2, 3].map((i) => this.#dial(i))} ${this.#tracks()}
-      ${this.#button(640, 96, 74, "oct −", false, () => this.#fire("octave", { delta: -1 }))}
-      <text x="758" y="124" text-anchor="middle" class="readout">oct ${octave}</text>
-      ${this.#button(804, 96, 74, "oct +", false, () => this.#fire("octave", { delta: 1 }))}
-      ${KEYS.map((k) => this.#key(k.index))}
+    const seams = Array.from(
+      { length: COLUMNS - 1 },
+      (_, k) => svg`<line class="seam" x1=${(k + 1) * COL} y1=${BAND_H} x2=${(k + 1) * COL} y2=${DEVICE_H} />`,
+    );
+    return html`<svg viewBox=${`0 0 ${DEVICE_W} ${DEVICE_H}`} role="group" aria-label=${`OP-Z: ${this.engine}`}>
+      <rect class="body" x="0.75" y="0.75" width=${DEVICE_W - 1.5} height=${DEVICE_H - 1.5} rx="14" />
+      <line class="seam" x1="0" y1=${BAND_H} x2=${DEVICE_W} y2=${BAND_H} />
+      ${seams} ${this.#band()} ${this.#inertKeys()} ${this.#octaveKey(-1)} ${this.#octaveKey(1)}
+      ${WHITE_KEYS.map((i) => this.#playKey(i, false))} ${BLACK_KEYS.map((i) => this.#playKey(i, true))}
     </svg>`;
   }
 }

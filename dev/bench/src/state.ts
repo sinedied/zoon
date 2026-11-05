@@ -43,16 +43,30 @@ export interface BenchState {
   abiLog: string;
   snapshots: Snapshot[];
   midi: { status: MidiStatus; inputs: string[]; selected: string | null; omni: boolean; last: string };
-  /** The OS chain after the engine (the plug flags come from plug.json). */
-  chain: Omit<ChainSettings, "plugFlags">;
+  /** The OS chain after the engine: always on (the plug flags come from plug.json). */
+  chain: Omit<ChainSettings, "plugFlags" | "on">;
+  /** Monitor volume 0–255 (after the engine and the chain: what you hear, not what the meters read). */
+  monitor: number;
+  /** Which of the page's folding sections are open. */
+  sections: Sections;
   /** What the host model's probe renders found against the engine contract (opzsim's warnings). */
   contract: string[];
   /** A short message for the status line. */
   notice: string;
 }
 
+export const SECTIONS = ["presets", "global", "output"] as const;
+export type Sections = Record<(typeof SECTIONS)[number], boolean>;
+
+export const TEMPO_MIN = 40;
+export const TEMPO_MAX = 240;
+
+export function defaultSections(): Sections {
+  return { presets: false, global: false, output: true };
+}
+
 export function defaultChain(): BenchState["chain"] {
-  return { on: true, tempo: 120, fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING], mixer: [...DEFAULT_MIXER] };
+  return { tempo: 120, fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING], mixer: [...DEFAULT_MIXER] };
 }
 
 export function initialState(): BenchState {
@@ -81,6 +95,8 @@ export function initialState(): BenchState {
     snapshots: [],
     midi: { status: "off", inputs: [], selected: null, omni: false, last: "" },
     chain: defaultChain(),
+    monitor: 200,
+    sections: defaultSections(),
     contract: [],
     notice: "",
   };
@@ -106,6 +122,8 @@ export interface Saved {
   velocity: number;
   input: InputKind;
   chain: BenchState["chain"];
+  monitor: number;
+  sections: Sections;
   engines: Record<string, EngineMemory>;
 }
 
@@ -117,7 +135,15 @@ function validBytes(x: unknown): x is number[] {
 
 /** Parse what localStorage holds, dropping anything malformed. */
 export function parseSaved(text: string | null): Saved {
-  const empty: Saved = { engineId: null, velocity: 100, input: "loop", chain: defaultChain(), engines: {} };
+  const empty: Saved = {
+    engineId: null,
+    velocity: 100,
+    input: "loop",
+    chain: defaultChain(),
+    monitor: 200,
+    sections: defaultSections(),
+    engines: {},
+  };
   if (!text) return empty;
   let raw: Partial<Saved>;
   try {
@@ -144,8 +170,17 @@ export function parseSaved(text: string | null): Saved {
     velocity: Number.isInteger(raw.velocity) ? Math.max(1, Math.min(127, raw.velocity!)) : 100,
     input: INPUTS.includes(raw.input as InputKind) ? (raw.input as InputKind) : "loop",
     chain: parseChain(raw.chain),
+    monitor: Number.isInteger(raw.monitor) ? Math.max(0, Math.min(255, raw.monitor!)) : 200,
+    sections: parseSections(raw.sections),
     engines,
   };
+}
+
+function parseSections(x: unknown): Sections {
+  const d = defaultSections();
+  if (!x || typeof x !== "object") return d;
+  const o = x as Partial<Sections>;
+  return Object.fromEntries(SECTIONS.map((k) => [k, typeof o[k] === "boolean" ? o[k] : d[k]])) as Sections;
 }
 
 function parseChain(x: unknown): BenchState["chain"] {
@@ -155,8 +190,7 @@ function parseChain(x: unknown): BenchState["chain"] {
   const int = (v: unknown, lo: number, hi: number, def: number) =>
     Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : def;
   return {
-    on: typeof c.on === "boolean" ? c.on : d.on,
-    tempo: int(c.tempo, 20, 400, d.tempo),
+    tempo: int(c.tempo, TEMPO_MIN, TEMPO_MAX, d.tempo),
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
   };
@@ -177,6 +211,8 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   saved.velocity = state.velocity;
   saved.input = state.input;
   saved.chain = state.chain;
+  saved.monitor = state.monitor;
+  saved.sections = state.sections;
   if (state.engineId) {
     saved.engineId = state.engineId;
     saved.engines[state.engineId] = {

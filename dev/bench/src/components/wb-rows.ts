@@ -1,118 +1,75 @@
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, unsafeCSS } from "lit";
 import { base } from "../../../../app/src/styles/shared.ts";
-import {
-  LFO_SHAPES,
-  LFO_TARGETS,
-  type LfoMode,
-  lfoShape,
-  NOTE_STYLE_BYTES,
-  type NoteStyle,
-  noteStyle,
-  P,
-  paramView,
-} from "../model/params.ts";
+import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
+import { enumParam, P, type ParamView, paramView } from "../model/params.ts";
 import "./wb-knob.ts";
 
-const ROWS: Array<{ title: string; note: string; params: number[] }> = [
+const ROWS: ReadonlyArray<{ title: string; params: number[]; labels: string[] }> = [
   {
     title: "envelope",
-    note: "the host's ADSR, stepped by the engine",
     params: [P.attack, P.decay, P.sustain, P.release],
+    labels: ["attack", "decay", "sustain", "release"],
   },
-  { title: "lfo", note: "depth 124–130 = off", params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape] },
-  { title: "send / mix", note: "fx 1 delay, fx 2 reverb", params: [P.fx1, P.fx2, P.pan, P.level] },
+  {
+    title: "LFO",
+    params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape],
+    labels: ["depth", "speed", "target", "shape"],
+  },
+  { title: "mix", params: [P.fx1, P.fx2, P.pan, P.level], labels: ["fx 1 send", "fx 2 send", "", "level"] },
 ];
 
 /**
- * The three rows of the OP-Z's other pages for the engine's track (envelope, LFO, sends and mix), and the play
- * controls (portamento, note style, velocity, pitch bend). Fires `param` {index, value}, `velocity`, `bend`.
+ * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, LFO, mix.
+ * Each column sits under its encoder and wears its colour (green, blue, yellow, red), as the pages do on the OP-Z. The
+ * columns take the device's proportions from `--dev-w` (the drawn device's width, set by the page). Fires `param`
+ * {index, value}.
  */
 export class WbRows extends LitElement {
   static properties = {
     bytes: { attribute: false },
     defaults: { attribute: false },
-    velocity: { type: Number },
-    bend: { type: Number },
-    synth: { type: Boolean },
+    fx: { type: Boolean },
   };
   declare bytes: number[];
   declare defaults: number[];
-  declare velocity: number;
-  declare bend: number;
-  declare synth: boolean;
+  declare fx: boolean;
 
   static styles = [
     base,
     css`
       :host {
+        --enc-w: calc(var(--dev-w, 100%) * ${unsafeCSS(ENCODER_SHARE)});
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: var(--s3);
+        grid-template-columns: minmax(0, 1fr) repeat(4, var(--enc-w));
+        row-gap: var(--s4);
+        align-items: center;
       }
-      section {
-        border: 1px solid var(--rule);
-        border-radius: 10px;
-        background: var(--surface);
-        padding: var(--s3);
-        display: grid;
-        gap: var(--s2);
-        align-content: start;
-      }
-      header {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: var(--s2);
+      .row {
+        display: contents;
       }
       h2 {
-        font-size: var(--text-md);
+        grid-column: 1;
+        justify-self: end;
+        padding-right: var(--s4);
+        font-size: var(--text-lg);
       }
-      .knobs {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        justify-items: center;
-        align-items: start;
+      wb-knob {
+        justify-self: center;
+        width: min(100%, 92px);
       }
-      .play {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: var(--s2);
+      h2 + wb-knob {
+        grid-column: 2;
       }
-      .chips {
-        display: flex;
-        gap: var(--s1);
-        flex-wrap: wrap;
-        align-items: center;
-      }
-      .chips button {
-        min-height: 30px;
-        padding: 0 var(--s2);
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-round);
-        background: transparent;
-        font-size: var(--text-xs);
-        font-stretch: 87.5%;
-        cursor: pointer;
-      }
-      .chips button[aria-pressed="true"] {
-        background: var(--blue-fill);
-        border-color: var(--blue-fill);
-        color: #fff;
-      }
-      label.slider {
-        display: grid;
-        grid-template-columns: 72px 1fr 52px;
-        align-items: center;
-        gap: var(--s2);
-      }
-      input[type="range"] {
-        width: 100%;
-        accent-color: var(--ink);
-      }
-      .data {
-        text-align: right;
+      @container (max-width: 720px) {
+        :host {
+          row-gap: var(--s2);
+        }
+        h2 {
+          grid-column: 1 / -1;
+          justify-self: start;
+          padding: var(--s2) 0 0;
+          font-size: var(--text-md);
+        }
       }
     `,
   ];
@@ -121,100 +78,47 @@ export class WbRows extends LitElement {
     super();
     this.bytes = new Array(18).fill(0);
     this.defaults = new Array(18).fill(0);
-    this.velocity = 100;
-    this.bend = 0;
-    this.synth = true;
+    this.fx = false;
   }
 
   #param(index: number, value: number): void {
     this.dispatchEvent(new CustomEvent("param", { detail: { index, value }, bubbles: true, composed: true }));
   }
 
-  #fire(name: string, detail: number): void {
-    this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
-  }
-
-  #knob(index: number) {
-    const v = paramView(index);
-    const value = this.bytes[index] ?? 0;
+  #knob(index: number, label: string, column: number) {
+    const view: ParamView = paramView(index, { fx: this.fx });
+    const byte = this.bytes[index] ?? 0;
+    const reset = this.defaults[index] ?? 0;
+    const tone = ENCODER_COLOURS[column]!;
+    const e = enumParam(index);
+    if (e) {
+      return html`<wb-knob
+        tone=${tone}
+        .options=${e.options}
+        .value=${e.index(byte)}
+        .reset=${e.index(reset)}
+        .label=${label || view.label}
+        @change=${(ev: CustomEvent<number>) => this.#param(index, e.byte(ev.detail))}
+      ></wb-knob>`;
+    }
     return html`<wb-knob
-      .value=${value}
-      .label=${v.label}
-      .display=${v.format(value)}
-      .bipolar=${v.bipolar}
-      .reset=${this.defaults[index] ?? 0}
-      @change=${(e: CustomEvent<number>) => this.#param(index, e.detail)}
+      tone=${tone}
+      .value=${byte}
+      .reset=${reset}
+      .label=${label || view.label}
+      .display=${view.format(byte)}
+      .bipolar=${view.bipolar}
+      @change=${(ev: CustomEvent<number>) => this.#param(index, ev.detail)}
     ></wb-knob>`;
   }
 
-  #chip(label: string, pressed: boolean, index: number, byte: number) {
-    return html`<button aria-pressed=${pressed ? "true" : "false"} @click=${() => this.#param(index, byte)}>
-      ${label}
-    </button>`;
-  }
-
-  /** The eight targets (32 bytes each), then the shapes: free-running, restarted at every note, one-shot. */
-  #lfoChoices() {
-    const target = this.bytes[P.lfoTarget] ?? 0;
-    const shape = lfoShape(this.bytes[P.lfoShape] ?? 0);
-    const row = (mode: LfoMode, label: string) =>
-      html`<div class="chips" role="group" aria-label=${`lfo shape, ${label}`}>
-        <span class="label">${label}</span>
-        ${LFO_SHAPES.filter((s) => s.mode === mode).map((s) => this.#chip(s.name, s === shape, P.lfoShape, s.from))}
-      </div>`;
-    return html`<div class="chips" role="group" aria-label="lfo target">
-        ${LFO_TARGETS.map((t, i) => this.#chip(t, target >> 5 === i, P.lfoTarget, i * 32 + 16))}
-      </div>
-      ${row("free", "free")} ${row("note", "at each note")} ${row("one-shot", "one-shot")}`;
-  }
-
   render() {
-    const style = noteStyle(this.bytes[P.noteStyle] ?? 0);
-    return html`
-      ${ROWS.map(
-        (row) => html`<section aria-label=${row.title}>
-          <header><h2>${row.title}</h2><span class="label">${row.note}</span></header>
-          <div class="knobs">${row.params.map((i) => this.#knob(i))}</div>
-          ${row.title === "lfo" ? this.#lfoChoices() : ""}
-        </section>`,
-      )}
-      <section aria-label="play">
-        <header><h2>play</h2><span class="label">portamento, note style, velocity, bend</span></header>
-        <div class="play">
-          ${this.synth ? this.#knob(P.portamento) : ""}
-          <div class="chips" role="group" aria-label="note style" ?hidden=${!this.synth}>
-            ${(["poly", "mono", "legato"] as NoteStyle[]).map(
-              (s) =>
-                html`<button aria-pressed=${s === style ? "true" : "false"} @click=${() => this.#param(P.noteStyle, NOTE_STYLE_BYTES[s])}>
-                  ${s}
-                </button>`,
-            )}
-          </div>
-        </div>
-        <label class="slider"
-          ><span class="label">velocity</span
-          ><input
-            type="range"
-            min="1"
-            max="127"
-            .value=${String(this.velocity)}
-            @input=${(e: Event) => this.#fire("velocity", Number((e.target as HTMLInputElement).value))}
-          /><span class="data">${this.velocity}</span></label
-        >
-        <label class="slider"
-          ><span class="label">bend</span
-          ><input
-            type="range"
-            min="-200"
-            max="200"
-            .value=${String(this.bend)}
-            @input=${(e: Event) => this.#fire("bend", Number((e.target as HTMLInputElement).value))}
-            @pointerup=${() => this.#fire("bend", 0)}
-            @keyup=${() => this.#fire("bend", 0)}
-          /><span class="data">${this.bend} ¢</span></label
-        >
-      </section>
-    `;
+    return ROWS.map(
+      (row) => html`<section class="row" aria-label=${row.title}>
+        <h2>${row.title}</h2>
+        ${row.params.map((index, column) => this.#knob(index, row.labels[column]!, column))}
+      </section>`,
+    );
   }
 }
 

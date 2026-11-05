@@ -12,6 +12,7 @@ export class AudioHost {
   node: AudioWorkletNode | null = null;
   analyser: AnalyserNode | null = null;
   #output: GainNode | null = null;
+  #volume = 200 / 255;
   #listener: (m: FromWorklet) => void;
   #starting: Promise<void> | null = null;
 
@@ -45,6 +46,7 @@ export class AudioHost {
     analyser.fftSize = 4096;
     analyser.smoothingTimeConstant = 0.6;
     const output = context.createGain();
+    output.gain.value = this.#volume;
     node.connect(output);
     output.connect(context.destination);
     node.connect(analyser);
@@ -55,9 +57,10 @@ export class AudioHost {
     await context.resume();
   }
 
-  /** Monitor volume 0..1 (after the engine: what you hear, not what the meters read). */
+  /** Monitor volume 0..1 (after the engine: what you hear, not what the meters read); kept across restarts. */
   set volume(v: number) {
-    if (this.#output) this.#output.gain.value = Math.max(0, Math.min(1, v));
+    this.#volume = Math.max(0, Math.min(1, v));
+    if (this.#output) this.#output.gain.value = this.#volume;
   }
 
   send(m: ToWorklet): void {
