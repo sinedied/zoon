@@ -247,6 +247,33 @@ No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it
   **P2** sets an input high-pass (16 Hz at 0, 99 Hz at 127, 720 Hz at 255) and the level of a mono early-tap sum
   added to both channels; slow low-frequency cancellation loops; a fixed ±1 stereo matrix. Bend is a tone control.
   `memRequest` 114 KB, cleared in `init`.
+- **fdnreverb** (plug 43, "the second reverb"; FX2 slot 4 and FX1 slot 5 on the user's unit, FX2 in most of their
+  projects) [code, emulated: a bit-exact model of `renderFX` matched the interpreter on 47,000 random samples]:
+  - **Input**: `x = (L + R) × 0.1/g`, then a one-pole high-pass `y = c·(y₁ + x − x₁)` whose pole and gain are
+    `c = 0.993 − 0.15·P2²` (corner 50 Hz at P2 0, 337 Hz at 128, 1.45 kHz at 255), then the **pre-delay**: the FX
+    timing `t` (sequencer key 2; notes 53–76 on the FX track set it) as `32t² + 128t` samples, integer, in a
+    19,880-sample ring (5 → 32.7 ms, 23 → 450.6 ms; `t` ≥ 24 reads outside the ring: clamp it). No input diffusion.
+  - **Network**: six delay lines (6,144-sample rings) of **1370, 2177, 3165, 4204, 5067 and 5941 samples**
+    (31–135 ms), each followed **inside its loop** by a Schroeder allpass of **119, 216, 262, 301, 393 and 459
+    samples** with coefficient 0.618. Each line `k` gets `s_k·(S/3 − y_k)`, with `y_k` its allpass's output, `S` the
+    sum of all six and signs `s` = `+ + − + − −` (a negated Householder mix: lossless), × `g = 0.6 + 0.37·P1`, through
+    a one-pole low-pass with unity DC gain and `d = 0.2 + 0.8·P2` (corner 1.6 kHz at P2 0, flat at 255), plus the
+    pre-delayed input (gain 1, the same into every line). No modulation, no interpolation. The lengths come from an
+    LCG seeded by `init`'s `arg2` (0 for effects → 416), stratified in sevenths of 6144 and 512 samples: the same
+    network on every boot and on both FX tracks (CYCLES only seeds dead fields).
+  - **Decay** (RT60, broadband, P1/P2 bytes): 0.89 s at 0/0, 1.41 s at 0/255, 2.08 s at 128/0, 2.27 s at 128/128,
+    4.26 s at 192/128, 23.1 s at 255/255. Undamped (P2 255) `RT60 ≈ 0.705 s / −ln g`; per band
+    `0.705 s / −ln(g·|H_d(f)|)`: **P1 = decay, P2 = brightness** (and a thinner low end: the input high-pass rises
+    with it).
+  - **Output**, wet only: `L = S − y₄`, `R = S − y₅` (four of five lines shared: L/R correlation 0.80 at every
+    setting, a narrow image), × a gain control `0.1/(env + 0.1)` where `env` follows `|S|` (0.01 up, 0.001 down per
+    sample): roughly 3:1 to 4:1 compression, −20 dBFS noise in → −29 to −30 dBFS out, never above about −25 dBFS
+    RMS, the tail held up for 50–150 ms after loud input. Then TE's balance (pan) × `gain` × level, ramped ¼ per
+    block. The first sound comes `pre-delay + 1370` samples after the input, as the loudest single reflection.
+  - Reads P1, P2, pan and level each block (no smoothing: P1/P2 moves zipper on automation); not bend, not params
+    2–9 or 12–17. `onNoteOn` sets keys 3 and 2 like delay. `memRequest` 239,300 B (allpasses, lines, ring), all
+    cleared in `init` with the 180-byte state; the allpass lengths and the scratch pointer sit in **globals** shared
+    by the FX1 and FX2 instances (harmless only because both draw the same network).
 - **Default timing**: a pattern's FX timing is most likely byte `+5` of the FX track's record [inferred]; every
   project seen has **5** there (3/16: a dotted eighth) [proven: the user's ten projects].
 - Project values on FX1/FX2: dry level 255, level 255, pan 127 in every project seen (TE's plug presets ship level
@@ -302,5 +329,6 @@ Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as 
 
 `dev/sim` reproduces this chain in our own C when a scenario says `chain on` (or `opzsim --chain`): exact envelope
 tables and stage machine, LFO, portamento, note styles, track filter, DC blockers, gains, sends, buses, op-zoo's own
-delay (FX1) and reverb (FX2) with TE's parameter behaviour, and the master stage. Engine-only renders (the default)
+delay (FX1) and fdn reverb (FX2; or its reverb, `fx2 reverb`) with TE's parameter behaviour, and the master
+stage. Engine-only renders (the default)
 stay the golden basis. See [dev/sim/README.md](../sim/README.md).

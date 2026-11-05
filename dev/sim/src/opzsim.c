@@ -85,6 +85,7 @@ static void usage(FILE *f)
                "      --trackmask M   the plug's trackmask: warn about tracks outside it\n"
                "      --chain         the OS's chain after the engine (as `chain on`): filter, mixer, FX, master\n"
                "      --flags N       the plug's flags (filter skip 0x04, squared FX sends 0x20) unless `flags`\n"
+               "      --fx2 MODEL     FX2's model in the chain, fdnreverb (default) or reverb, unless `fx2`\n"
                "      --no-check-add  skip the probe renders (adds into out, per-voice globals, voice peak)\n"
                "      --werror        warnings fail the run (exit 4)\n"
                "  -v, --verbose       log events and callbacks\n");
@@ -149,7 +150,7 @@ static void json_str(FILE *f, const char *s)
 int main(int argc, char **argv)
 {
     const char *engine = NULL, *out = NULL, *json = NULL, *scenario = NULL, *track_arg = NULL;
-    int trackmask = -1, check_add = 1, werror = 0, chain = 0, flags = -1;
+    int trackmask = -1, check_add = 1, werror = 0, chain = 0, flags = -1, fx2 = -1;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
 #define VALUE() (i + 1 < argc ? argv[++i] : (usage(stderr), exit(1), ""))
@@ -161,6 +162,12 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--no-check-add")) check_add = 0;
         else if (!strcmp(a, "--chain")) chain = 1;
         else if (!strcmp(a, "--flags")) flags = (int)strtol(VALUE(), NULL, 0) & 0xff;
+        else if (!strcmp(a, "--fx2")) {
+            const char *m = VALUE();
+            if (!strcmp(m, "fdnreverb")) fx2 = SIM_FX2_FDNREVERB;
+            else if (!strcmp(m, "reverb")) fx2 = SIM_FX2_REVERB;
+            else { fprintf(stderr, "error   --fx2 is fdnreverb or reverb\n"); return 1; }
+        }
         else if (!strcmp(a, "--werror")) werror = 1;
         else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) g_verbose = 1;
         else if (!strcmp(a, "-h") || !strcmp(a, "--help")) { usage(stdout); return 0; }
@@ -190,6 +197,7 @@ int main(int argc, char **argv)
     if (scenario_load(&sc, scenario, default_track)) return 1;
     if (chain) sc.chain = 1;
     if (flags >= 0 && !sc.plug_flags) sc.plug_flags = flags;
+    if (fx2 >= 0 && sc.fx2_model < 0) sc.fx2_model = fx2;
     if (trackmask >= 0)
         for (int t = 0; t < SIM_TRACKS; t++)
             if (sc.used[t] && !(trackmask & (1 << t)))

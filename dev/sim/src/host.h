@@ -109,6 +109,7 @@ typedef struct Scenario {
     int chain;                                  /* `chain on`: the OS's chain after the engines */
     int plug_flags;                             /* `flags N` (else --flags) */
     int mixer[4];                               /* `mixer drum|synth|punch|master BYTE`, -1 = default */
+    int fx2_model;                              /* `fx2 fdnreverb|reverb` (SIM_FX2_*), -1 = default */
     int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
     double in_f0, in_f1, in_amp;
@@ -219,6 +220,7 @@ void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
+void host_set_fx2_model(int model);             /* FX2's model: 0 fdnreverb (default), 1 reverb; clears its tail */
 
 /* ---- chain.c, osdsp.c, fxmodel.c: the OS's chain after the engines ---------------------------------------------- */
 
@@ -251,10 +253,20 @@ typedef struct SimReverb {
     uint32_t idx[9];
 } SimReverb;
 
+#define SIM_FDN_LINES 6
+typedef struct SimFdn {
+    fract32 hp, x1, lp[SIM_FDN_LINES], env, g[2];
+    uint32_t pre, pos, ap_pos[SIM_FDN_LINES];
+} SimFdn;
+
+/* FX2's model in the chain: TE's `fdnreverb` (plug 43, the default) or `reverb` (plug 35). */
+enum { SIM_FX2_FDNREVERB = 0, SIM_FX2_REVERB = 1 };
+
 typedef struct SimMixer {
     uint8_t level[4];        /* drum, synth, punch, master */
     int plug_flags;
     int fx_engine_track;     /* the effect under test's track (8-11), or -1 for an instrument */
+    int fx2_model;           /* SIM_FX2_* */
 } SimMixer;
 
 typedef void (*SimFxRender)(int track, const uint32_t *params, fract32 *in, fract32 *out);
@@ -270,8 +282,11 @@ void sim_delay_reset(SimDelay *s);
 void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
 void sim_reverb_reset(SimReverb *s);
 void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain);
+void sim_fdn_reset(SimFdn *s);
+void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
 
 void chain_reset(void);
+void chain_fx2_reset(void);   /* FX2's model state only (its lines cleared) */
 void chain_begin_block(void);
 /* An instrument track's block (x: its voices' sum, in place); rendered: a voice rendered this block. */
 void chain_track(int t, fract32 *x, const uint32_t *params, int rendered);

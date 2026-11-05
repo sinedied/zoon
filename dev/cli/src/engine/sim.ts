@@ -75,6 +75,8 @@ export interface SimOptions {
   werror?: boolean;
   /** The OS's chain after the engine (opzsim --chain); renders go to <scenario>.chain.wav. */
   chain?: boolean;
+  /** FX2's model in the chain (opzsim --fx2): TE's fdnreverb (default) or reverb. */
+  fx2?: "fdnreverb" | "reverb";
   timeoutMs?: number;
 }
 
@@ -91,6 +93,7 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   if (Number.isInteger(e.manifest.plug?.trackmask)) args.push("--trackmask", String(e.manifest.plug.trackmask));
   if (Number.isInteger(e.manifest.plug?.flags)) args.push("--flags", String(e.manifest.plug.flags));
   if (opts.chain) args.push("--chain");
+  if (opts.fx2) args.push("--fx2", opts.fx2);
   if (opts.werror !== false) args.push("--werror");
   if (opts.verbose) args.push("-v");
   args.push(scenario);

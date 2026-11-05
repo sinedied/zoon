@@ -110,6 +110,7 @@ void scenario_defaults(Scenario *sc, int default_track)
     sc->input = IN_SILENCE;
     sc->fx_track = default_track >= OPZ_TRACK_FX1 ? default_track : OPZ_TRACK_FX1;
     for (int g = 0; g < 4; g++) sc->mixer[g] = -1;
+    sc->fx2_model = -1;
     for (int t = 0; t < SIM_TRACKS; t++) {
         sc->params[t][OPZ_P_SUSTAIN] = 255;
         sc->params[t][OPZ_P_FILTER] = 128;
@@ -282,6 +283,11 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             NEED(2);
             if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) FAIL("chain on|off");
             sc->chain = !strcmp(argv[1], "on");
+        } else if (!strcmp(cmd, "fx2")) {
+            NEED(2);
+            if (!strcmp(argv[1], "fdnreverb")) sc->fx2_model = SIM_FX2_FDNREVERB;
+            else if (!strcmp(argv[1], "reverb")) sc->fx2_model = SIM_FX2_REVERB;
+            else FAIL("fx2 fdnreverb|reverb");
         } else if (!strcmp(cmd, "flags")) {
             NEED(2);
             if (byte(argv[1], &b0)) FAIL("flags is the plug's flags byte 0..255");
@@ -349,6 +355,9 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
     }
 
     if (!explicit_track && default_track >= 0) sc->used[default_track] = 1;
+    for (int i = 0; i < sc->nevents; i++)   /* notes before the first `track` line play on the default track */
+        if (sc->events[i].type == EV_NOTE_ON && sc->events[i].track >= 0 && sc->events[i].track < SIM_INSTR_TRACKS)
+            sc->used[sc->events[i].track] = 1;
     qsort(sc->events, (size_t)sc->nevents, sizeof(SimEvent), cmp_event);
     double total = sc->steps * sc->step_frames + sc->tail * OPZ_SAMPLE_RATE;
     sc->frames = ((int64_t)(total + 0.5) + OPZ_BLOCK_FRAMES - 1) / OPZ_BLOCK_FRAMES * OPZ_BLOCK_FRAMES;

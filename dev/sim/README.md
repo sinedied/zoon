@@ -41,11 +41,13 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 |---|---|
 | `ws_setup(track, params)` | load the engine on a track (0–11) with 18 parameter bytes (or NULL); 0 ok, 2 engine refused |
 | `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend |
-| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten, the chain's delay, reverb and master state cleared |
+| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten, the chain's delay, FX2 and master state cleared |
 | `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
+| `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, i)`, `ws_plug_flags(flags)` | the chain's mixer, tempo, FX1/FX2 timing (FX2's is the fdn reverb's pre-delay), the plug's flags |
+| `ws_fx2_model(m)` | FX2's model: 0 fdn reverb (default), 1 reverb (`host_set_fx2_model`); clears FX2's tail. Call after `ws_setup` |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23) |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
@@ -72,6 +74,7 @@ dev/sim/build/opzsim -e engines/NAME/build/sim/NAME.dylib -o out.wav -j report.j
 | `--trackmask M` | the plug's trackmask: a warning for tracks outside it |
 | `--chain` | the OS's chain after the engine, as `chain on` |
 | `--flags N` | the plug's flags (`opz` passes the manifest's) |
+| `--fx2 MODEL` | FX2's model in the chain: `fdnreverb` (default) or `reverb`, unless the scenario says `fx2` |
 | `--no-check-add` | skip the probe renders |
 | `--werror` | warnings fail the run (`opz` always passes it) |
 | `-v` | log every event and callback |
@@ -105,10 +108,13 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
 DC blocker, the mixer's group level × 8, the FX1/FX2 sends (squared for FX1's delay or a plug with flag `0x20`) and
 the dry crossfade by FX1/FX2's byte 12, the drum and synth buses and their soft clip; **FX1 = op-zoo's delay**
-(tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = op-zoo's reverb** (P1 decay, P2 low cut and early
-taps), both wet-only with pan as balance, then their filter and DC blocker; the master filter, DC blocker,
+(tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = op-zoo's fdn reverb** (TE's `fdnreverb`, plug 43:
+six feedback delay lines with allpasses, P1 decay, P2 damping and low cut, the FX timing as pre-delay; `fx2 reverb`
+or `--fx2 reverb` for op-zoo's model of TE's `reverb`, plug 35: P1 decay, P2 low cut and early taps), both wet-only
+with pan as balance, then their filter and DC blocker; the master filter, DC blocker,
 compressor (driven by the mixer's punch level) and the master level × drive (master P2). Tracks a scenario does not
-set get a project's bytes (FX1 delay 160/200, FX2 reverb 179/127, dry level 255, level 255; master compressor bytes
+set get a project's bytes (FX1 delay 160/200, FX2 fdn reverb 114/52 with filter 112 as TE sets them, or reverb
+179/127; dry level 255, level 255; master compressor bytes
 182/232). Mixer defaults: drum and synth 128, punch 48, master 128 (`mixer`). An effect under test replaces the model
 on its track (or runs on tape or in place on master); the scenario's input plays as the lead track, routed by the
 lead's sends. The output is the OP-Z's before its volume knob.
@@ -154,7 +160,8 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `input KIND …` | an effect's input: `silence`, `sine F AMP`, `saw F AMP`, `noise AMP`, `sweep F0 F1 AMP`, `impulse EVERY_STEPS AMP` |
 | `sample builtin` | the instrument tracks get a sample pack (its id as `init`'s `arg2`, served by `getSample`) |
 | `seq ID VALUE` | `sequencerGetValue` returns VALUE for id 0–15 |
-| `chain on\|off` | the OS's chain after the engine (filter, mixer, sends, FX1 delay, FX2 reverb, master); default off |
+| `chain on\|off` | the OS's chain after the engine (filter, mixer, sends, FX1 delay, FX2 fdn reverb, master); default off |
+| `fx2 fdnreverb\|reverb` | FX2's model in the chain (default fdnreverb; else `--fx2`) |
 | `flags N` | the plug's flags byte (`0x04` skips the track filter, `0x20` squares FX sends); else `--flags` |
 | `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
 | `transport STEP play\|stop` | the sequencer clock (keys 5–7) |

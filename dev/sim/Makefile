@@ -67,10 +67,14 @@ $(BUILD)/templates/%.dylib: ../sdk/templates/%/engine.c $(wildcard $(SDK)/*.h)
 	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
 	$(call LINK_CHECK,$@)
 
+$(BUILD)/fxmodels: tests/fxmodels.c src/fdn.c src/host.h $(wildcard $(SDK)/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxmodels.c src/fdn.c -lm
+
 fixtures: $(FIXTURES)
 templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)
 
-test: all fixtures templates
+test: all fixtures templates $(BUILD)/fxmodels
 	@sh tests/run.sh $(BUILD)
 
 # ---- WebAssembly: the host and one engine in one module, for an in-browser preview ---------------------------------

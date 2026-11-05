@@ -4,7 +4,7 @@ import { loadEngine, rel } from "../engine/engine-dir.ts";
 import { buildEngineForSim, describeRun, runScenario } from "../engine/sim.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz sim <engine-dir> [scenario.scn] [-o out.wav] [--chain] [-v] [--json]
+const usage = `usage: opz sim <engine-dir> [scenario.scn] [-o out.wav] [--chain] [--fx2 MODEL] [-v] [--json]
 
 Build the engine for the host and render its scenarios (all of tests/*.scn, or one) in opzsim, the model of the
 OP-Z engine host (dev/sim/README.md), with the ABI checks on: state size, adding into out, per-voice globals,
@@ -14,6 +14,8 @@ WAVs go to <engine-dir>/build/sim/renders/<scenario>.wav.
   -o, --out FILE   write the WAV there (one scenario only)
   --chain          add the OS's chain after the engine (track filter, mixer, FX1 delay, FX2 reverb, master), as
                    a scenario's \`chain on\`; WAVs go to <scenario>.chain.wav. Goldens stay engine-only
+  --fx2 MODEL      FX2's model in the chain: fdnreverb (TE's fdn reverb, the default) or reverb, unless a
+                   scenario says \`fx2 …\`
   -v, --verbose    print opzsim's log: events, callbacks, levels, voices
   --json           print the reports as JSON
 
@@ -29,6 +31,7 @@ export default {
         {
           out: { type: "string", short: "o" },
           chain: { type: "boolean" },
+          fx2: { type: "string" },
           verbose: { type: "boolean", short: "v" },
           json: { type: "boolean" },
         },
@@ -44,9 +47,12 @@ export default {
       }
       if (!scenarios.length) throw new UsageError(`${rel(e.dir)} has no tests/*.scn`);
       if (values.out && scenarios.length > 1) throw new UsageError("-o needs a single scenario");
+      const fx2 = values.fx2;
+      if (fx2 !== undefined && fx2 !== "fdnreverb" && fx2 !== "reverb")
+        throw new UsageError("--fx2 is fdnreverb or reverb");
       const dylib = buildEngineForSim(e);
       const runs = scenarios.map((s) =>
-        runScenario(e, dylib, s, { out: values.out, chain: values.chain, verbose: values.verbose }),
+        runScenario(e, dylib, s, { out: values.out, chain: values.chain, fx2, verbose: values.verbose }),
       );
       if (values.json) {
         console.log(

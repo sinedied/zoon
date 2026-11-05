@@ -24,6 +24,14 @@ check() { # check NAME ENGINE SCENARIO EXPECTED_EXIT [opzsim options...]
 }
 
 F="$B/fixtures"
+if "$B/fxmodels" >"$OUT/fxmodels.log" 2>&1; then
+    passed=$((passed + 1))
+    echo "ok      fx models ($(grep -c '^ok' "$OUT/fxmodels.log") checks: fdn reverb onset, T60, stereo, level)"
+else
+    failed=$((failed + 1))
+    echo "FAILED  fx models"
+    sed 's/^/        /' "$OUT/fxmodels.log"
+fi
 check good_sine "$F/good_sine.dylib" tests/instrument.scn 0
 check mem_voice "$F/mem_voice.dylib" tests/instrument.scn 0
 check missing_export "$F/missing_export.dylib" tests/instrument.scn 2

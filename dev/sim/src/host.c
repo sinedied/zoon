@@ -27,10 +27,11 @@ static const uint32_t k_pools[4] = { OPZ_FX1_POOL_BYTES, OPZ_FX2_POOL_BYTES, OPZ
                                      OPZ_MASTER_POOL_BYTES };
 /* With the chain on, the tracks the scenario leaves alone get the bytes a project has: FX1 = op-zoo's delay, FX2 =
  * op-zoo's reverb (send/return: dry level 255), master without drive, its compressor bytes as in every project. */
-static const uint8_t k_model_bytes[3][OPZ_NUM_PARAMS] = {
-    { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx1 */
-    { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx2 */
+static const uint8_t k_model_bytes[4][OPZ_NUM_PARAMS] = {
+    { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx1: delay */
+    { 114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0 },          /* fx2: fdnreverb */
     { 0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0 }, /* master */
+    { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx2: reverb */
 };
 
 #define STATE_FILL     0x5a       /* the OS does not clear state areas: start from a pattern */
@@ -196,13 +197,17 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
     g_chain = sc->chain;
     g_mixer.plug_flags = sc->plug_flags;
     g_mixer.fx_engine_track = e->is_fx ? sc->fx_track : -1;
+    g_mixer.fx2_model = sc->fx2_model == SIM_FX2_REVERB ? SIM_FX2_REVERB : SIM_FX2_FDNREVERB;
     static const uint8_t k_mixer[4] = { 128, 128, 48, 128 };   /* drum, synth, punch (typical), master */
     for (int g = 0; g < 4; g++) g_mixer.level[g] = (uint8_t)(sc->mixer[g] >= 0 ? sc->mixer[g] : k_mixer[g]);
 
     for (int t = 0; t < SIM_TRACKS; t++) {
         Track *tr = &g_tracks[t];
         load_bytes(tr, sc->params[t]);
-        int model = t == OPZ_TRACK_FX1 ? 0 : t == OPZ_TRACK_FX2 ? 1 : t == OPZ_TRACK_MASTER ? 2 : -1;
+        int model = t == OPZ_TRACK_FX1    ? 0
+                    : t == OPZ_TRACK_FX2    ? (g_mixer.fx2_model == SIM_FX2_REVERB ? 3 : 1)
+                    : t == OPZ_TRACK_MASTER ? 2
+                                            : -1;
         if (model >= 0 && !sc->used[t] && t != g_mixer.fx_engine_track) load_bytes(tr, k_model_bytes[model]);
         if (!e->is_fx && t < SIM_INSTR_TRACKS && sc->used[t]) {
             tr->nvoices = k_voices[t];
@@ -279,6 +284,12 @@ void host_set_tempo(double bpm) { g_seq.bpm = bpm < 20 ? 20 : bpm > 400 ? 400 : 
 void host_set_fx_timing(int track, int index)
 {
     if (track >= 0 && track < SIM_TRACKS) g_seq.fx_timing[track] = index & 0x1f;
+}
+
+void host_set_fx2_model(int model)
+{
+    g_mixer.fx2_model = model == SIM_FX2_REVERB ? SIM_FX2_REVERB : SIM_FX2_FDNREVERB;
+    chain_fx2_reset();
 }
 
 /* ---- voices ----------------------------------------------------------------------------------------------------- */

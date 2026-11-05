@@ -1,8 +1,8 @@
 /*
  * chain.c — the OS's audio chain after the engines, opt-in (`chain on`, `--chain`, host_chain): per instrument track
  * the track filter (unless plug flag 0x04), the DC blocker, the group and track gains, the FX1/FX2/tape sends and the
- * dry crossfade; the drum and synth buses and their soft clip; FX1 = op-zoo's delay, FX2 = op-zoo's reverb (or the
- * effect under test on its track), each followed by its track filter and DC blocker; tape (only the effect under
+ * dry crossfade; the drum and synth buses and their soft clip; FX1 = op-zoo's delay, FX2 = op-zoo's fdn reverb
+ * (or its reverb, `fx2 reverb`; or the effect under test on its track), each followed by its track filter and DC blocker; tape (only the effect under
  * test); the master stage. dev/docs/host.md describes the OS behaviour this models; the code is our own.
  *
  * Integer Q31 maths on interleaved stereo blocks, like the engines, so renders are the same on every machine.
@@ -12,7 +12,8 @@
 #include "host.h"
 
 int g_chain;
-SimMixer g_mixer = { .level = { 128, 128, 48, 128 }, .plug_flags = 0, .fx_engine_track = -1 };
+SimMixer g_mixer = { .level = { 128, 128, 48, 128 }, .plug_flags = 0, .fx_engine_track = -1,
+                     .fx2_model = SIM_FX2_FDNREVERB };
 
 static fract32 s_bus[2][SIM_BLOCK_VALUES];          /* drum (tracks 1-4) and synth (5-8) buses */
 static fract32 s_fxin[3][SIM_BLOCK_VALUES];         /* FX1, FX2 and tape inputs */
@@ -24,6 +25,7 @@ static uint8_t s_dry_init[SIM_TRACKS];
 static fract32 s_group[2];                          /* smoothed drum/synth level words */
 static SimDelay s_delay;
 static SimReverb s_reverb;
+static SimFdn s_fdn;
 static SimMaster s_master;
 
 static fract32 q(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
@@ -45,8 +47,14 @@ void chain_reset(void)
     memset(s_dry_init, 0, sizeof s_dry_init);
     for (int g = 0; g < 2; g++) s_group[g] = (fract32)opz_param_from_byte(g_mixer.level[g]);
     sim_delay_reset(&s_delay);
-    sim_reverb_reset(&s_reverb);
+    chain_fx2_reset();
     sim_master_reset(&s_master);
+}
+
+void chain_fx2_reset(void)
+{
+    if (g_mixer.fx2_model == SIM_FX2_REVERB) sim_reverb_reset(&s_reverb);
+    else sim_fdn_reset(&s_fdn);
 }
 
 void chain_begin_block(void)
@@ -111,10 +119,10 @@ void chain_track(int t, fract32 *x, const uint32_t *params, int rendered)
     s_dry[t] = dry;
 }
 
-/* FX1's timing as the sequencer gives it (key 2, index 8; `seq 2 N` overrides it). */
-static int fx1_timing(void)
+/* An FX track's timing as the sequencer gives it (key 2, index 8 or 9; `seq 2 N` overrides it). */
+static int fx_timing(int track)
 {
-    return g_seq.override_set[2] ? g_seq.override_value[2] : g_seq.fx_timing[OPZ_TRACK_FX1];
+    return g_seq.override_set[2] ? g_seq.override_value[2] : g_seq.fx_timing[track];
 }
 
 /* An FX track's return: its filter and DC blocker, then into the main mix at unity. */
@@ -149,8 +157,9 @@ void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx)
         int track = OPZ_TRACK_FX1 + k;
         const uint32_t *p = fx_words(track);
         if (g_mixer.fx_engine_track == track) render_fx(track, p, s_fxin[k], out);
-        else if (k == 0) sim_delay_render(&s_delay, p, fx1_timing(), s_fxin[0], out, SIM_FULL);
-        else sim_reverb_render(&s_reverb, p, s_fxin[1], out, SIM_FULL);
+        else if (k == 0) sim_delay_render(&s_delay, p, fx_timing(track), s_fxin[0], out, SIM_FULL);
+        else if (g_mixer.fx2_model == SIM_FX2_REVERB) sim_reverb_render(&s_reverb, p, s_fxin[1], out, SIM_FULL);
+        else sim_fdn_render(&s_fdn, p, fx_timing(track), s_fxin[1], out, SIM_FULL);
         fx_return(track, out);
     }
     if (g_mixer.fx_engine_track == OPZ_TRACK_MASTER)       /* in place on the main mix */
