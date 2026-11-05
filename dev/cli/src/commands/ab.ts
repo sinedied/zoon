@@ -12,6 +12,7 @@ import {
   sequence,
   toScenario,
 } from "../ab/sequences.ts";
+import { snapshot } from "../ab/snapshot.ts";
 import type { Command } from "../command.ts";
 import { loadEngine, rel } from "../engine/engine-dir.ts";
 import { buildEngineForSim, runScenario } from "../engine/sim.ts";
@@ -19,7 +20,8 @@ import { EXIT, exists, guard, parse, ROOT, UsageError } from "../engine/util.ts"
 
 const usage = `usage: opz ab devices
        opz ab list
-       opz ab run <sequence> [--project FILE] [--pattern N] [--dry-run] [--midi NAME] [--audio NAME]
+       opz ab snapshot [--midi NAME] [--out DIR]
+       opz ab run <sequence> [--project FILE] [--pattern N] [--mixer D,S,P,M] [--dry-run] [--midi NAME] [--audio NAME]
                   [--engine DIR] [--out DIR]
        opz ab compare <run-dir> [--engine DIR]
 
@@ -29,6 +31,8 @@ in a markdown report with plots.
 
   devices          list MIDI outputs and audio inputs (the OP-Z's are picked by name)
   list             the sequences, what they measure and which tracks' MIDI they need
+  snapshot         read-only: the OP-Z's quick backup over the file service (active project, settings, the ten
+                   projects) as an op-zoo backup zip the app restores from, plus each project file (--project)
   run              --dry-run (or no OP-Z): print every MIDI message and render the simulator's side only. Live:
                    record the OP-Z while sending the sequence, then render and compare
   compare          re-render the simulator's side of a run and rewrite its report
@@ -36,6 +40,7 @@ in a markdown report with plots.
   --project FILE   the spare project's file from a fresh backup: tempo, mixer, FX and master bytes for the
                    simulator (else op-zoo's defaults: punch 0, FX2 fdn reverb)
   --pattern N      the project's pattern (default 1)
+  --mixer D,S,P,M  the mixer as set on the OP-Z for the run (drum, synth, punch, master bytes), over the project's
   --midi NAME      the MIDI output whose name contains NAME (default OP-Z)
   --audio NAME     the audio input whose name contains NAME (default OP-Z)
   --engine DIR     the engine the simulator plays (default engines/host_probe: a sine, or noise at P1 224; the
@@ -107,6 +112,7 @@ export default {
         {
           project: { type: "string" },
           pattern: { type: "string" },
+          mixer: { type: "string" },
           "dry-run": { type: "boolean" },
           midi: { type: "string" },
           audio: { type: "string" },
@@ -134,6 +140,16 @@ export default {
             `${s.id.padEnd(9)} ${s.seconds.toFixed(0).padStart(3)} s  ${s.title}  [${s.settles}; MIDI ${tracks}]`,
           );
         }
+        return EXIT.ok;
+      }
+      if (sub === "snapshot") {
+        const dir = resolve(values.out ?? join(RUNS, `${stamp()}-snapshot`));
+        mkdirSync(dir, { recursive: true });
+        console.log("reading the OP-Z (read-only quick backup)…");
+        const s = await snapshot(values.midi, (l) => process.stderr.write(`${l}\n`));
+        writeFileSync(join(dir, "opz-snapshot.zip"), s.zip);
+        for (const [n, data] of s.projects) writeFileSync(join(dir, `project${String(n).padStart(2, "0")}.opz`), data);
+        console.log(`snapshot of "${s.outPort}": ${rel(join(dir, "opz-snapshot.zip"))} and project01-10.opz`);
         return EXIT.ok;
       }
       if (sub === "compare") {
@@ -168,6 +184,12 @@ export default {
         Object.assign(info, { project: resolve(values.project), plugs: p.plugs, reference: p.reference });
         info.warnings.push(...p.warnings);
       } else info.warnings.push("no --project: the simulator uses op-zoo's defaults (punch 0, FX2 fdn reverb)");
+      if (values.mixer) {
+        const m = values.mixer.split(",").map(Number);
+        if (m.length !== 4 || !m.every((b) => Number.isInteger(b) && b >= 0 && b <= 255))
+          throw new UsageError("--mixer is four bytes: drum,synth,punch,master");
+        info.reference = { ...info.reference, mixer: { drum: m[0]!, synth: m[1]!, punch: m[2]!, master: m[3]! } };
+      }
       if (!exists(join(info.engine, "plug.json"))) throw new UsageError(`no engine in ${info.engine}`);
 
       const dir = resolve(values.out ?? join(RUNS, `${stamp()}-${seq.id}`));

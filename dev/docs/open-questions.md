@@ -68,12 +68,20 @@ P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test
 sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band,
 envelope (RMS per block), pitch track, stereo balance.
 
-**Tooling.** `npm run opz -- ab list|devices|run SEQ|compare DIR` (dev/cli/src/ab): sends a sequence's MIDI
+**Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (dev/cli/src/ab). `snapshot` is a
+read-only quick backup over the file service (an op-zoo backup zip the app restores from, plus each project file
+for `--project`); take it right before a run. `run` sends a sequence's MIDI
 (only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the
 OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo,
 mixer, FX and master bytes from the spare project's file in a fresh backup) and writes `report.md` with PNG plots
 into the git-ignored `dev/ab-runs/`. Sequences: `levels` (#1, #4), `filter` (#2), `envelope` (#5), `lfo` (#3), `fx`
-and `master` (#8); each says which tracks' MIDI channels must be enabled.
+and `master` (#8); each says which tracks' MIDI channels must be enabled. `--mixer D,S,P,M` gives the mixer as
+set by hand (the unit has no screen: set punch fully down; master and group levels only move the absolute level).
+
+**Before a run** (learned on 2026-11-05, first attempt stopped): the sequencer must be **stopped** (a playing
+pattern drowns the test notes), and the OP-Z must take MIDI in: `incoming_midi` true and `track_enable` true for
+the sequence's tracks in `config/midi.json` (the user's unit had only kick and chord enabled, and channel 9 shared
+by arp, FX1 and module). Send one test note and check the recording before a sequence.
 
 **Test engine.** `engines/host_probe` (op-zoo test plug id, slot 58; `opz_` names are op-free's): P1 picks a mode
 at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine

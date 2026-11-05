@@ -9,17 +9,22 @@ import type { MidiLink } from "./midi.ts";
 
 export class DeviceError extends Error {}
 
-type MidiModule = {
-  Output: new () => {
-    getPortCount(): number;
-    getPortName(i: number): string;
-    openPort(i: number): void;
-    sendMessage(bytes: number[]): void;
-    closePort(): void;
+type MidiPort = {
+  getPortCount(): number;
+  getPortName(i: number): string;
+  openPort(i: number): void;
+  closePort(): void;
+};
+
+export type MidiModule = {
+  Output: new () => MidiPort & { sendMessage(bytes: number[]): void };
+  Input: new () => MidiPort & {
+    ignoreTypes(sysex: boolean, timing: boolean, activeSensing: boolean): void;
+    on(event: "message", listener: (deltaTime: number, message: number[]) => void): void;
   };
 };
 
-async function midiModule(): Promise<MidiModule> {
+export async function midiModule(): Promise<MidiModule> {
   try {
     const m = (await import("@julusian/midi")) as unknown as MidiModule & { default?: MidiModule };
     return m.default ?? m;
