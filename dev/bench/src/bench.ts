@@ -11,7 +11,18 @@ import { contractMessages } from "./model/contract.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
-import { clampByte, defaultBytes, defaultTrack, modelBytes, NUM_PARAMS, P, TRACK, tracksFor } from "./model/params.ts";
+import {
+  clampByte,
+  defaultBytes,
+  defaultTrack,
+  type Fx2Model,
+  modelBytes,
+  NUM_PARAMS,
+  P,
+  REVERB_BYTES,
+  TRACK,
+  tracksFor,
+} from "./model/params.ts";
 import { presetSlotFor, startBytes } from "./model/presets.ts";
 import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
@@ -81,12 +92,16 @@ export class Bench {
     const memory = loadSaved().engines[id];
     const tracks = tracksFor(engine.kind);
     const track = memory && tracks.includes(memory.track) ? memory.track : defaultTrack(engine.kind);
+    const fx2 = store.value.chain.fx2;
     const bytes: Record<number, number[]> = {
       [TRACK.fx1]: modelBytes(TRACK.fx1),
-      [TRACK.fx2]: modelBytes(TRACK.fx2),
+      [TRACK.fx2]: modelBytes(TRACK.fx2, fx2),
       [TRACK.master]: modelBytes(TRACK.master),
       ...memory?.bytes,
     };
+    /* saved before FX2 became the fdn reverb: untouched reverb defaults become the fdn reverb's */
+    if (fx2 === "fdnreverb" && bytes[TRACK.fx2]?.every((b, i) => b === REVERB_BYTES[i]))
+      bytes[TRACK.fx2] = modelBytes(TRACK.fx2, fx2);
     if (!bytes[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
     this.#module = null;
     this.#moduleVersion = -1;
@@ -243,6 +258,21 @@ export class Bench {
       fxTiming[track === TRACK.fx2 ? 1 : 0] = i;
       return { chain: { ...s.chain, fxTiming } };
     });
+  }
+
+  /** FX2's model in the chain: its tail is cleared and FX2's knobs go to that model's defaults. */
+  setFx2Model(model: Fx2Model): void {
+    if (store.value.chain.fx2 === model) return;
+    this.audio.send({ type: "fx2Model", model });
+    if (this.engine?.kind === "fx" && store.value.track === TRACK.fx2) {
+      store.set((s) => ({ chain: { ...s.chain, fx2: model } })); /* FX2's bytes are the engine's */
+      return;
+    }
+    const b = modelBytes(TRACK.fx2, model);
+    b.forEach((value, index) => {
+      this.audio.send({ type: "param", track: TRACK.fx2, index, value });
+    });
+    store.set((s) => ({ chain: { ...s.chain, fx2: model }, bytes: { ...s.bytes, [TRACK.fx2]: b } }));
   }
 
   /** A mixer group's level: 0 drum, 1 synth, 2 punch, 3 master. */

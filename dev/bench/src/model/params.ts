@@ -322,21 +322,59 @@ export function defaultBytes(): number[] {
   return b;
 }
 
-/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES); other tracks get defaultBytes(). */
-export function modelBytes(track: number): number[] {
+/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES, FX2 per model); other tracks get
+ * defaultBytes(). */
+export function modelBytes(track: number, fx2: Fx2Model = DEFAULT_FX2_MODEL): number[] {
+  if (track === TRACK.fx2 && fx2 === "reverb") return [...REVERB_BYTES];
   return [...(MODEL_BYTES[track] ?? defaultBytes())];
 }
 
 /**
  * What the OS chain's tracks hold in a project when nothing sets them (dev/sim/src/host.c): FX1 = op-zoo's delay
- * (P1 feedback, P2 tone), FX2 = op-zoo's reverb (P1 decay, P2 low cut), both send/return (dry level 255); master
- * without drive, its compressor bytes 14/15 as in every project.
+ * (P1 feedback, P2 tone), FX2 = op-zoo's fdn reverb with the bytes TE's fdnreverb gets when picked (the user's
+ * projects), both send/return (dry level 255); master without drive, its compressor bytes 14/15 as in every project.
  */
 export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
   8: [160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
-  9: [179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  9: [114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0],
   11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
 };
+
+/** FX2's bytes with op-zoo's reverb model (TE's reverb preset, send/return). */
+export const REVERB_BYTES: readonly number[] = [
+  179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0,
+];
+
+/** FX2's model in the chain (host_set_fx2_model): TE's fdnreverb (plug 43, the default) or reverb (plug 35). */
+export const FX2_MODELS = ["fdnreverb", "reverb"] as const;
+export type Fx2Model = (typeof FX2_MODELS)[number];
+export const DEFAULT_FX2_MODEL: Fx2Model = "fdnreverb";
+
+/** The fdn reverb's decay (P1): its RT60 with the damping open (P2 255), 0.705 s / −ln g with g = 0.6 + 0.37·P1
+ * (host.md: 1.4 s at 0 … 23 s at 255; darker settings decay faster up high). */
+export function formatFdnDecay(byte: number): string {
+  const g = 0.6 + 0.37 * (paramWord(byte) / 2 ** 31);
+  const t = 0.705 / -Math.log(g);
+  return `${t < 10 ? t.toFixed(1) : Math.round(t)} s`;
+}
+
+/** The fdn reverb's tone (P2): the corner of the low-pass in its loop, d = 0.2 + 0.8·P2 (1.6 kHz at 0, open from
+ * about 224). */
+export function formatFdnTone(byte: number): string {
+  const d = 0.2 + 0.8 * (paramWord(byte) / 2 ** 31);
+  const a = 1 - d;
+  const cos = a > 0 ? (1 + a * a - 2 * d * d) / (2 * a) : -2;
+  if (cos <= -1) return "open";
+  const hz = (Math.acos(cos) / (2 * Math.PI)) * 44100;
+  return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(1)} kHz`;
+}
+
+/** The fdn reverb's pre-delay at FX timing `index` (0..23): 32 t² + 128 t samples. */
+export function formatPreDelay(index: number): string {
+  const t = Math.max(0, Math.min(23, Math.round(index)));
+  const ms = ((32 * t * t + 128 * t) / 44100) * 1000;
+  return t === 0 ? "0 ms" : `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+}
 
 /** The project mixer's groups (host_set_mixer) and their defaults: drum and synth 128, punch 48, master 128. */
 export const MIXER_GROUPS = ["drum", "synth", "punch", "master"] as const;

@@ -35,11 +35,14 @@ import {
   defaultBytes,
   enumParam,
   FX_TIMING,
+  formatFdnDecay,
+  formatFdnTone,
   formatFilter,
   formatFxTiming,
   formatLfoShape,
   formatLfoSpeed,
   formatPan,
+  formatPreDelay,
   lfoDepth,
   lfoShape,
   lfoSpeedHz,
@@ -50,6 +53,7 @@ import {
   P,
   paramView,
   paramWord,
+  REVERB_BYTES,
   TRACK,
   tracksFor,
 } from "../src/model/params.ts";
@@ -179,6 +183,18 @@ describe("OS chain", () => {
     const b = modelBytes(TRACK.fx1);
     b[0] = 1;
     expect(MODEL_BYTES[TRACK.fx1]?.[0]).toBe(160);
+  });
+
+  it("FX2 is the fdn reverb unless the reverb model is picked", () => {
+    expect(modelBytes(TRACK.fx2)).toEqual([114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0]);
+    expect(modelBytes(TRACK.fx2, "reverb")).toEqual(REVERB_BYTES);
+    expect(modelBytes(TRACK.fx1, "reverb")).toEqual(MODEL_BYTES[TRACK.fx1]);
+  });
+
+  it("reads out the fdn reverb's knobs as host.md has them", () => {
+    expect([0, 128, 255].map(formatFdnDecay)).toEqual(["1.4 s", "2.9 s", "23 s"]);
+    expect([0, 128, 192, 224, 255].map(formatFdnTone)).toEqual(["1.6 kHz", "7.0 kHz", "15.8 kHz", "open", "open"]);
+    expect([0, 5, 23, 40].map(formatPreDelay)).toEqual(["0 ms", "33 ms", "451 ms", "451 ms"]);
   });
 
   it("names the FX timings", () => {

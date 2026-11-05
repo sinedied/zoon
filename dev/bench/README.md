@@ -17,7 +17,7 @@ into one WebAssembly module (`npm run opz -- wasm <engine>`), run block by block
 the same code as opzsim, so the same bits (tests render scenarios both ways, with and without the OS chain, and compare
 every sample): what the host model does is what you hear. That is the OS around the engine (envelopes, parameter
 smoothing, LFO, voices, note styles, portamento) and the chain after it, always on: the track filter (skipped when
-`plug.json` has flag `0x04`), the mixer, the FX1 delay and FX2 reverb sends (squared with flag `0x20`) and the master,
+`plug.json` has flag `0x04`), the mixer, the FX1 delay and FX2 fdn reverb sends (squared with flag `0x20`) and the master,
 so the output is the OP-Z's (opzsim's `chain on`; websim's `ws_chain` can still turn it off). Saving an engine's `.c`,
 `.h` or `plug.json`, an SDK header or the host model rebuilds the module and swaps it into the running audio, keeping
 the track, knobs, tweaks, chain settings and held notes; a build error turns the status dot red and the last good
@@ -54,7 +54,8 @@ Top to bottom, in one column on a phone:
   downloads the whole presets.json.
 - **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave; an
   effect's input), tempo and the project mixer (drum, synth, punch, master), the OS chain's FX1 delay (with its FX
-  timing, 1/128 to 4 bars, default 3/16), FX2 reverb and master (tracks 8, 9 and 11, starting at the project defaults;
+  timing, 1/128 to 4 bars, default 3/16), FX2 (TE's fdn reverb with its pre-delay, the FX timing, or the reverb:
+  the `model` knob) and master (tracks 8, 9 and 11, starting at the project defaults;
   an effect engine takes the FX1 or FX2 page and the lead track's sends feed it) and MIDI (which channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31).

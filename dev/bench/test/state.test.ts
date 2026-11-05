@@ -209,7 +209,12 @@ describe("state", () => {
 
   it("remembers the OS chain, within its ranges", () => {
     const storage = new MemoryStorage();
-    const chain = { tempo: 96, fxTiming: [2, 11] as [number, number], mixer: [100, 90, 48, 200] };
+    const chain = {
+      tempo: 96,
+      fxTiming: [2, 11] as [number, number],
+      mixer: [100, 90, 48, 200],
+      fx2: "reverb" as const,
+    };
     save({ ...initialState(), chain }, storage);
     expect(loadSaved(storage).chain).toEqual(chain);
     expect(parseSaved(null).chain).toEqual(defaultChain());
@@ -217,6 +222,8 @@ describe("state", () => {
     expect(parseSaved(JSON.stringify({ chain: { on: false, tempo: 100 } })).chain).not.toHaveProperty("on");
     const bad = parseSaved(JSON.stringify({ chain: { tempo: 9000, fxTiming: [30, 3], mixer: [-1, 300, 7] } }));
     expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
+    // FX2 is the fdn reverb unless the reverb was picked
+    expect(parseSaved(JSON.stringify({ chain: { fx2: "plate" } })).chain.fx2).toBe("fdnreverb");
   });
 
   it("remembers the folding sections", () => {

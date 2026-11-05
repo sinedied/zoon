@@ -2,7 +2,10 @@
 
 export type InputKind = "silence" | "saw" | "noise" | "loop" | "keys";
 
-/** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing, mixer levels. */
+import type { Fx2Model } from "../model/params.ts";
+
+/** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing, mixer levels, FX2's
+ * model. */
 export interface ChainSettings {
   on: boolean;
   plugFlags: number;
@@ -11,6 +14,8 @@ export interface ChainSettings {
   fxTiming: [number, number];
   /** drum, synth, punch, master */
   mixer: number[];
+  /** FX2's model: TE's fdnreverb (default) or reverb. */
+  fx2: Fx2Model;
 }
 
 export type ToWorklet =
@@ -36,6 +41,7 @@ export type ToWorklet =
   | { type: "mixer"; group: number; value: number }
   | { type: "tempo"; bpm: number }
   | { type: "fxTiming"; track: number; index: number }
+  | { type: "fx2Model"; model: Fx2Model }
   | { type: "panic" };
 
 export interface VoiceView {

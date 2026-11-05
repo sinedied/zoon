@@ -6,7 +6,7 @@
  */
 
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
-import { BLOCK_FRAMES, instantiate, readCString, SetupError, type Ws } from "./websim.ts";
+import { BLOCK_FRAMES, fx2Index, instantiate, readCString, SetupError, type Ws } from "./websim.ts";
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -140,6 +140,9 @@ class BenchProcessor extends AudioWorkletProcessor {
         return;
       case "fxTiming":
         ws?.ws_fx_timing(m.track, m.index);
+        return;
+      case "fx2Model":
+        ws?.ws_fx2_model?.(fx2Index(m.model));
         return;
       case "panic":
         for (const note of [...this.#held.keys()]) this.#safe(() => ws?.ws_note(note, 0));

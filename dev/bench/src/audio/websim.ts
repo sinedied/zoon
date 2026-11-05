@@ -3,6 +3,8 @@
  * imports it needs, instantiation and setup. Shared by the AudioWorklet and the tests; no DOM, no Web Audio.
  */
 
+import type { Fx2Model } from "../model/params.ts";
+
 export interface Ws {
   memory: WebAssembly.Memory;
   malloc(n: number): number;
@@ -35,6 +37,8 @@ export interface Ws {
   ws_plug_flags(flags: number): void;
   ws_tempo(bpm: number): void;
   ws_fx_timing(track: number, index: number): void;
+  /** FX2's model: 0 fdnreverb, 1 reverb (modules built before it lack it). */
+  ws_fx2_model?(model: number): void;
   ws_contract(): number;
   ws_contract_probes(): number;
   ws_contract_host(): number;
@@ -103,6 +107,11 @@ export function wasiImports(
 }
 
 /** A NUL-terminated string in the module's memory. */
+/** ws_fx2_model's argument for a model name. */
+export function fx2Index(model: Fx2Model): number {
+  return model === "reverb" ? 1 : 0;
+}
+
 export function readCString(ws: Ws, ptr: number): string {
   const mem = new Uint8Array(ws.memory.buffer);
   let end = ptr;
@@ -125,6 +134,7 @@ export interface SetupOptions {
     tempo?: number;
     fxTiming?: readonly [number, number];
     mixer?: readonly number[];
+    fx2?: Fx2Model;
   };
   print?: (text: string) => void;
 }
@@ -163,6 +173,7 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
     chain.fxTiming?.forEach((index, i) => {
       ws.ws_fx_timing(8 + i, index);
     });
+    if (chain.fx2) ws.ws_fx2_model?.(fx2Index(chain.fx2));
     chain.mixer?.forEach((byte, group) => {
       ws.ws_mixer(group, byte);
     });

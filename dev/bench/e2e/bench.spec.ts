@@ -110,6 +110,22 @@ test("the encoders and the knobs set the engine track's bytes", async ({ page })
   await expect(shape).toHaveAttribute("aria-valuetext", "one-shot");
 });
 
+test("FX2 is the fdn reverb, with its pre-delay; the reverb is a model away", async ({ page }) => {
+  await open(page);
+  await page.locator("summary", { hasText: "global" }).click();
+  const fdn = page.getByRole("region", { name: "fx 2 · fdn reverb", exact: true });
+  await expect(fdn.getByRole("slider", { name: "pre-delay" })).toHaveAttribute("aria-valuetext", "33 ms");
+  const model = fdn.getByRole("slider", { name: "model" });
+  await model.focus();
+  await page.keyboard.press("End");
+  const reverb = page.getByRole("region", { name: "fx 2 · reverb", exact: true });
+  await expect(reverb.getByRole("slider", { name: "low cut" })).toHaveAttribute("aria-valuenow", "127");
+  await expect(reverb.getByRole("slider", { name: "pre-delay" })).toHaveCount(0);
+  await reverb.getByRole("slider", { name: "model" }).focus();
+  await page.keyboard.press("Home");
+  await expect(fdn.getByRole("slider", { name: "decay" })).toHaveAttribute("aria-valuenow", "114");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -128,7 +144,7 @@ test.describe("on a phone", () => {
 
     await page.locator("summary", { hasText: "global" }).click();
     const boxes = [];
-    for (const name of ["play", "tempo and mixer", "fx 1 · delay", "fx 2 · reverb", "master"]) {
+    for (const name of ["play", "tempo and mixer", "fx 1 · delay", "fx 2 · fdn reverb", "master"]) {
       boxes.push((await page.getByRole("region", { name, exact: true }).boundingBox())!);
     }
     for (let i = 1; i < boxes.length; i++) {
