@@ -7,9 +7,10 @@ coverage/
 test-results/
 playwright-report/
 
-# Build outputs of the dev kit
 dev/sim/build/
 build/
+# The workbench e2e's temporary engine copies
+engines/zz-e2e-*/
 
 # Never commit teenage engineering firmware, OS images, keys or dumps
 dev/firmware-dump/*

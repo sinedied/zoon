@@ -1,17 +1,20 @@
+import { createHash } from "node:crypto";
+import { cpSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+
+const ROOT = resolve(import.meta.dirname, "../../..");
+const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 async function open(page: Page, engine = "templates/synth"): Promise<void> {
   await page.goto("/");
   await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
-  await expect(page.getByRole("status").filter({ hasText: /built in \d+ ms/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
 }
 
 /** Loads the synth template, plays a note from the computer keyboard and waits for the meters to move. */
 test("plays a note and the meters move", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "start audio" }).click();
-  await expect(page.getByRole("button", { name: /audio on/ })).toBeVisible();
-
   const peak = page.getByRole("meter", { name: "left peak" });
   await expect(peak).toHaveAttribute("aria-valuenow", "-60");
   await page.keyboard.down("KeyA");
@@ -21,7 +24,21 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.up("KeyA");
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "false");
+  // the checks live in the nav bar's status popover
+  await page.getByRole("button", { name: /^build and checks/ }).click();
   await expect(page.getByText("ABI checks: 0 errors")).toBeVisible();
+});
+
+test("has no audio, rebuild, monitor or MIDI-connect controls: keys start the audio, MIDI connects by itself", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(page.getByRole("button", { name: /start audio|audio on|rebuild|connect midi/ })).toHaveCount(0);
+  await page.locator("summary", { hasText: "global" }).click();
+  await expect(page.getByRole("region", { name: "midi" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "monitor" })).toHaveCount(0);
+  await expect(page.getByText(/^(midi…|no midi|midi blocked|no web midi|midi: .+)$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "panic" })).toBeVisible();
 });
 
 test("the keys play whatever has the focus: a knob, the engine picker", async ({ page }) => {
@@ -119,5 +136,78 @@ test.describe("on a phone", () => {
       expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test.describe("on a copy of an engine", () => {
+  const id = `zz-e2e-${process.pid}`;
+  const dir = join(ROOT, "engines", id);
+  const real = join(ROOT, "engines/supersaw");
+  const realSums: string[] = [];
+
+  test.beforeAll(() => {
+    realSums.push(sha(join(real, "presets.json")), sha(join(real, "plug.json")));
+    cpSync(real, dir, { recursive: true, filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f) });
+  });
+  test.afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+    expect([sha(join(real, "presets.json")), sha(join(real, "plug.json"))]).toEqual(realSums);
+  });
+
+  test("the tweaks' action lines stay put when a tweak changes", async ({ page }) => {
+    await open(page, `engines/${id}`);
+    const save = page.getByRole("button", { name: "save as defaults" });
+    const snapshots = page.getByRole("group", { name: "snapshots" });
+    const before = [await save.boundingBox(), await snapshots.boundingBox()];
+    await expect(save).toBeDisabled();
+    await expect(page.getByText("0 changed from plug.json")).toBeVisible();
+    const voices = page.getByRole("slider", { name: "voices" });
+    await voices.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByText("1 changed from plug.json")).toBeVisible();
+    await expect(save).toBeEnabled();
+    expect([await save.boundingBox(), await snapshots.boundingBox()]).toEqual(before);
+    await page.getByRole("button", { name: "reset", exact: true }).click();
+    await expect(page.getByText("0 changed from plug.json")).toBeVisible();
+  });
+
+  test("write mode writes the sound over a preset and adds a new one to presets.json", async ({ page }) => {
+    const file = join(dir, "presets.json");
+    await open(page, `engines/${id}`);
+    await page.locator("summary", { hasText: "presets" }).click();
+    const attack = page.getByRole("slider", { name: "attack", exact: true });
+    await attack.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.press("KeyX");
+
+    const write = page.getByRole("button", { name: "write mode" });
+    await write.click();
+    await expect(write).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^write over preset 0 / }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^wrote "trance lead"/ })).toBeVisible();
+    let presets = JSON.parse(readFileSync(file, "utf8")) as Array<{
+      slot: number;
+      index: number;
+      name: string;
+      default_octave: number;
+      values: number[];
+    }>;
+    const lead = presets.find((p) => p.slot === 1 && p.index === 0)!;
+    expect(lead.name).toBe("trance lead");
+    expect(lead.values[2]).toBe(255);
+    expect(lead.default_octave).toBe(1);
+
+    await page.getByRole("button", { name: "new preset" }).click();
+    await page.getByRole("textbox", { name: "new preset name" }).fill("e2e wide pad xyz");
+    await page.getByRole("button", { name: "save", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^saved "e2e wide pa"/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^write over preset 2 e2e wide pa$/ })).toBeVisible();
+    presets = JSON.parse(readFileSync(file, "utf8"));
+    expect(presets.find((p) => p.slot === 1 && p.index === 2)?.name).toBe("e2e wide pa");
+    expect(readFileSync(file, "utf8")).toMatch(/"default_octave": 1,\n {4}"values": \[/);
+
+    // another engine: write mode is off again
+    await page.getByRole("combobox", { name: "engine" }).selectOption("templates/synth");
+    await expect(page.getByRole("button", { name: "write mode" })).toHaveAttribute("aria-pressed", "false");
   });
 });
