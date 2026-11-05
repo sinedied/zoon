@@ -1,7 +1,7 @@
-/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks. */
+/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks, presets. */
 
-import type { EngineManifest } from "@op-zoo/opz";
-import { API, type BuildResult, type EngineInfo, EVENTS } from "../model/engines.ts";
+import type { EngineManifest, Preset } from "@op-zoo/opz";
+import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../model/engines.ts";
 import type { TweakValues } from "../model/tweaks.ts";
 
 async function json<T>(res: Response): Promise<T> {
@@ -26,6 +26,14 @@ export const server = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tweaks }),
+      }),
+    ),
+  preset: async (engine: string, req: PresetRequest): Promise<{ presets: Preset[]; preset: Preset }> =>
+    json(
+      await fetch(API.preset + q(engine), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
       }),
     ),
 };

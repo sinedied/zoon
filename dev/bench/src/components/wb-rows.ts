@@ -4,22 +4,31 @@ import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
 import { enumParam, P, type ParamView, paramView } from "../model/params.ts";
 import "./wb-knob.ts";
 
-const ROWS: ReadonlyArray<{ title: string; params: number[]; labels: string[] }> = [
+/** The OP-Z lights a page's LED in its own colour: envelope green, LFO purple, mix orange. */
+const ROWS: ReadonlyArray<{ title: string; led: string; params: number[]; labels: string[] }> = [
   {
     title: "envelope",
+    led: "#19b06a",
     params: [P.attack, P.decay, P.sustain, P.release],
     labels: ["attack", "decay", "sustain", "release"],
   },
   {
-    title: "LFO",
+    title: "lfo",
+    led: "#9b5cf6",
     params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape],
     labels: ["depth", "speed", "target", "shape"],
   },
-  { title: "mix", params: [P.fx1, P.fx2, P.pan, P.level], labels: ["fx 1 send", "fx 2 send", "", "level"] },
+  {
+    title: "mix",
+    led: "#f59e0b",
+    params: [P.fx1, P.fx2, P.pan, P.level],
+    labels: ["fx 1 send", "fx 2 send", "", "level"],
+  },
 ];
 
 /**
- * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, LFO, mix.
+ * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, lfo, mix,
+ * each with its page LED (green, purple, orange).
  * Each column sits under its encoder and wears its colour (green, blue, yellow, red), as the pages do on the OP-Z. The
  * columns take the device's proportions from `--dev-w` (the drawn device's width, set by the page). Fires `param`
  * {index, value}.
@@ -50,8 +59,20 @@ export class WbRows extends LitElement {
       h2 {
         grid-column: 1;
         justify-self: end;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--s2);
         padding-right: var(--s4);
         font-size: var(--text-lg);
+      }
+      .led {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--led);
+        box-shadow:
+          0 0 0 1px color-mix(in srgb, var(--led) 35%, transparent),
+          0 0 7px 1px color-mix(in srgb, var(--led) 55%, transparent);
       }
       wb-knob {
         justify-self: center;
@@ -115,7 +136,7 @@ export class WbRows extends LitElement {
   render() {
     return ROWS.map(
       (row) => html`<section class="row" aria-label=${row.title}>
-        <h2>${row.title}</h2>
+        <h2>${row.title}<span class="led" style=${`--led: ${row.led}`} aria-hidden="true"></span></h2>
         ${row.params.map((index, column) => this.#knob(index, row.labels[column]!, column))}
       </section>`,
     );

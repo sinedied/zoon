@@ -5,8 +5,9 @@ import { bench } from "../bench.ts";
 import { store } from "../state.ts";
 
 /**
- * What went wrong, plainly: the build (compiler output, a missing WebAssembly toolchain), the engine refused or
- * crashed in the browser, and the host model's ABI checks (the same errors and warnings opzsim reports).
+ * What went wrong, plainly (the nav bar's checks popover): the build (compiler output, a missing WebAssembly
+ * toolchain), the engine refused or crashed in the browser, the host model's ABI checks (the same errors and warnings
+ * opzsim reports) and the engine contract's findings.
  */
 export class WbLog extends LitElement {
   #state = new StoreController(this, store);
@@ -53,7 +54,7 @@ export class WbLog extends LitElement {
       : !b
         ? html`<span class="dot"></span> not built yet`
         : b.ok
-          ? html`<span class="dot green"></span> built in ${b.ms} ms (build ${b.version})`
+          ? html`<span class="dot green"></span> build ${b.version}: ok`
           : b.missing
             ? html`<span class="dot red"></span> no WebAssembly toolchain`
             : html`<span class="dot red"></span> the build failed: the last good build keeps playing`;

@@ -19,6 +19,7 @@ function fmtDb(x: number): string {
 /**
  * What the engine does: oscilloscope and spectrum (an AnalyserNode after the worklet), peak and RMS meters per
  * channel in dBFS (from the worklet, exact Q31 values), and the envelope of every voice of the track over time.
+ * In that order: scope, spectrum, envelopes, meters.
  */
 export class WbScope extends LitElement {
   static properties = { meter: { state: true } };
@@ -260,13 +261,6 @@ export class WbScope extends LitElement {
         <canvas id="spectrum" aria-label="spectrum"></canvas>
       </figure>
       <figure>
-        <figcaption><span class="label">meters</span><span class="label">peak / rms, dBFS</span></figcaption>
-        <div class="meters">
-          ${this.#bar(0)} ${this.#bar(1)}
-          <span class="label">${m ? `${m.active} voice${m.active === 1 ? "" : "s"} sounding` : "audio off"}</span>
-        </div>
-      </figure>
-      <figure>
         <figcaption><span class="label">envelopes</span><span class="label">per voice, last 4 s</span></figcaption>
         <canvas id="envelope" aria-label="envelope levels"></canvas>
         <div class="voices">
@@ -274,6 +268,13 @@ export class WbScope extends LitElement {
             (v, i) =>
               html`<span class="label">${i + 1}: ${v.note >= 0 ? noteName(v.note) : "–"} ${STAGES[v.stage] ?? v.stage}</span>`,
           )}
+        </div>
+      </figure>
+      <figure>
+        <figcaption><span class="label">meters</span><span class="label">peak / rms, dBFS</span></figcaption>
+        <div class="meters">
+          ${this.#bar(0)} ${this.#bar(1)}
+          <span class="label">${m ? `${m.active} voice${m.active === 1 ? "" : "s"} sounding` : "audio off"}</span>
         </div>
       </figure>
     `;

@@ -1,6 +1,12 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { affected, listEngines, ROOT } from "../scripts/engine-plugin.ts";
+import type { Preset } from "@op-zoo/opz";
+import { afterAll, describe, expect, it } from "vitest";
+import { affected, listEngines, ROOT, savePreset } from "../scripts/engine-plugin.ts";
+
+const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe("the dev server's engine plugin", () => {
   it("lists the SDK templates with their manifests", () => {
@@ -28,5 +34,32 @@ describe("the dev server's engine plugin", () => {
     expect(affected(join(ROOT, "dev/sdk/include/opz_dsp.h"), active)).toEqual({ ids: active, rebuild: true });
     expect(affected(join(ROOT, "dev/sim/src/host.c"), active)).toEqual({ ids: active, rebuild: true });
     expect(affected(join(ROOT, "app/src/main.ts"), active)).toEqual({ ids: [], rebuild: false });
+  });
+
+  it("writes presets into a copy of an engine, as the repository formats them", () => {
+    const dir = join(work, "synth");
+    cpSync(join(ROOT, "dev/sdk/templates/synth"), dir, { recursive: true, filter: (f) => !f.includes("/build") });
+    const file = join(dir, "presets.json");
+    const before = JSON.parse(readFileSync(file, "utf8")) as Preset[];
+    const lead = before.find((p) => p.slot === 1 && p.index === 0)!;
+    const values = new Array(18).fill(7);
+
+    const over = savePreset(dir, { slot: 1, index: 0, values, default_octave: 1 });
+    expect(over.preset).toMatchObject({ slot: 1, index: 0, name: lead.name, default_octave: 1, values });
+    const added = savePreset(dir, { slot: 1, index: null, name: "  my new lead sound ", values, default_octave: 0 });
+    expect(added.preset).toMatchObject({ slot: 1, index: 1, name: "my new lead" });
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain('    "name": "my new lead",\n    "default_octave": 0,\n    "values": [7, 7, 7');
+    expect(JSON.parse(text)).toHaveLength(before.length + 1);
+
+    expect(() => savePreset(dir, { slot: 1, index: null, values, default_octave: 0 })).toThrow(/name/);
+    expect(() => savePreset(dir, { slot: 1, index: 0, values: [1, 2], default_octave: 0 })).toThrow(
+      /18 parameter bytes/,
+    );
+    writeFileSync(
+      join(dir, "plug.json"),
+      JSON.stringify({ ...JSON.parse(readFileSync(join(dir, "plug.json"), "utf8")), presets: "../x.json" }),
+    );
+    expect(() => savePreset(dir, { slot: 1, index: 0, values, default_octave: 0 })).toThrow(/inside the engine/);
   });
 });

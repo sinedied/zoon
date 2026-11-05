@@ -71,7 +71,7 @@ const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 /**
  * Everything around the engine's track, as knobs: playing (track, note style, portamento, velocity, bend, octave,
  * an effect's input), the tempo and the project mixer, the OS chain's FX1 delay, FX2 reverb and master (tracks 8, 9,
- * 11, with the FX timing), the monitor volume and MIDI. When the engine is an effect on FX1 or FX2, that page is the
+ * 11, with the FX timing) and MIDI (connected by itself). When the engine is an effect on FX1 or FX2, that page is the
  * engine's: its knobs are the OP-Z's encoders.
  */
 export class WbGlobal extends LitElement {
@@ -249,59 +249,41 @@ export class WbGlobal extends LitElement {
     </section>`;
   }
 
-  #monitor() {
+  #midi() {
     const s = this.#state.value;
     const m = s.midi;
-    const inputs = ["none", ...m.inputs];
-    return html`<section aria-label="monitor and midi">
-      <h3>monitor · midi</h3>
+    return html`<section aria-label="midi">
+      <h3>midi</h3>
       <div class="knobs">
         <wb-knob
-          title="what you hear, after the engine and the chain (the meters read before it)"
-          .value=${s.monitor}
-          .reset=${200}
-          label="monitor"
-          .display=${`${Math.round((s.monitor / 255) * 100)}%`}
-          @change=${(e: CustomEvent<number>) => bench.setMonitor(e.detail)}
+          title="notes from the engine track's channel only, or from every channel"
+          .options=${CHANNELS}
+          .value=${m.omni ? 1 : 0}
+          .reset=${0}
+          label="channels"
+          @change=${(e: CustomEvent<number>) => bench.setOmni(e.detail === 1)}
         ></wb-knob>
+      </div>
+      <p class="note">
         ${
           m.status === "on"
-            ? html`<wb-knob
-                  .options=${inputs}
-                  .value=${Math.max(0, m.selected ? inputs.indexOf(m.selected) : 0)}
-                  .reset=${0}
-                  label="midi input"
-                  @change=${(e: CustomEvent<number>) => bench.selectMidi(e.detail ? inputs[e.detail]! : null)}
-                ></wb-knob>
-                <wb-knob
-                  title="notes from the engine track's channel only, or from every channel"
-                  .options=${CHANNELS}
-                  .value=${m.omni ? 1 : 0}
-                  .reset=${0}
-                  label="channels"
-                  @change=${(e: CustomEvent<number>) => bench.setOmni(e.detail === 1)}
-                ></wb-knob>`
-            : ""
+            ? m.inputs.length
+              ? html`Listening to ${m.inputs.join(", ")}.`
+              : "No MIDI input yet: plug one in (an OP-Z on USB) and it plays."
+            : m.status === "off"
+              ? "Asking the browser for MIDI…"
+              : m.status === "unsupported"
+                ? "This browser has no Web MIDI (use Chrome or Edge)."
+                : "MIDI access was refused: allow it in the site settings and reload."
         }
-      </div>
-      ${
-        m.status === "off"
-          ? html`<div><button class="btn small" @click=${() => bench.enableMidi()}>connect midi</button></div>
-              <p class="note">Notes, encoders (CC 1–16) and bend from an OP-Z on USB; nothing is sent to it.</p>`
-          : m.status === "on"
-            ? html`<p class="note">
-                Plays on channel ${s.track + 1} (${TRACK_NAMES[s.track]}); encoders move that track's knobs and fx 1 / fx 2's
-                (channels 9 and 10). ${m.last ? html`Last: <span class="data">${m.last}</span>` : ""}
-              </p>`
-            : html`<p class="note warn">
-                ${m.status === "unsupported" ? "This browser has no Web MIDI (use Chrome or Edge)." : "MIDI access was refused."}
-              </p>`
-      }
+        Notes on channel ${s.track + 1} (${TRACK_NAMES[s.track]}); the encoders' CCs move that track's knobs and fx 1 /
+        fx 2's (channels 9 and 10); nothing is sent back. ${m.last ? html`Last: <span class="data">${m.last}</span>` : ""}
+      </p>
     </section>`;
   }
 
   render() {
-    return html`${this.#play()} ${this.#mixer()} ${PANELS.map((p) => this.#panel(p))} ${this.#monitor()}`;
+    return html`${this.#play()} ${this.#mixer()} ${PANELS.map((p) => this.#panel(p))} ${this.#midi()}`;
   }
 }
 

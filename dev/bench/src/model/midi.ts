@@ -53,3 +53,20 @@ export function routeMidi(e: MidiEvent, opts: { track: number; omni: boolean }):
   }
   return null;
 }
+
+export type MidiStatus = "off" | "on" | "unsupported" | "denied";
+
+/** The nav bar's short MIDI status: what is connected, or why nothing can be. */
+export function midiLabel(status: MidiStatus, inputs: readonly string[]): string {
+  switch (status) {
+    case "off":
+      return "midi…";
+    case "unsupported":
+      return "no web midi";
+    case "denied":
+      return "midi blocked";
+    default:
+      if (!inputs.length) return "no midi";
+      return `midi: ${inputs[0]}${inputs.length > 1 ? ` +${inputs.length - 1}` : ""}`;
+  }
+}

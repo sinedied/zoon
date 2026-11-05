@@ -12,9 +12,9 @@ import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
 import { clampByte, defaultBytes, defaultTrack, modelBytes, NUM_PARAMS, P, TRACK, tracksFor } from "./model/params.ts";
-import { startBytes } from "./model/presets.ts";
+import { presetSlotFor, startBytes } from "./model/presets.ts";
 import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
-import { type MidiInputs, openMidi } from "./services/midi.ts";
+import { connectMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
 import { loadSaved, loadSnapshots, type Sections, save, saveSnapshots, store, TEMPO_MAX, TEMPO_MIN } from "./state.ts";
 
@@ -26,7 +26,7 @@ export class Bench {
   #module: ArrayBuffer | null = null;
   #moduleVersion = -1;
   #keyNotes = new Map<number, number>();
-  #midi: MidiInputs | null = null;
+  #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #contractKey = "";
 
@@ -65,10 +65,9 @@ export class Bench {
       velocity: saved.velocity,
       input: saved.input,
       chain: saved.chain,
-      monitor: saved.monitor,
       sections: saved.sections,
     });
-    this.audio.volume = saved.monitor / 255;
+    void this.#connectMidi();
     const first = engines.find((e) => e.id === saved.engineId) ?? engines.find((e) => !e.template) ?? engines[0];
     if (first) await this.selectEngine(first.id);
   }
@@ -98,6 +97,7 @@ export class Bench {
       tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks),
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
+      presetWrite: false,
       build: null,
       loaded: null,
       crash: null,
@@ -187,11 +187,6 @@ export class Bench {
     } catch (e) {
       store.set({ audio: "error", audioMessage: (e as Error).message });
     }
-  }
-
-  async stopAudio(): Promise<void> {
-    await this.audio.stop();
-    store.set({ audio: "off", held: [] });
   }
 
   #fromWorklet(m: FromWorklet): void {
@@ -314,13 +309,6 @@ export class Bench {
     store.set({ held: [] });
   }
 
-  /** Monitor volume 0–255: after everything, what you hear (the meters read before it). */
-  setMonitor(value: number): void {
-    const v = clampByte(value);
-    this.audio.volume = v / 255;
-    store.set({ monitor: v });
-  }
-
   /** A folding section of the page opened or closed (remembered). */
   setSection(name: keyof Sections, open: boolean): void {
     if (store.value.sections[name] === open) return;
@@ -380,6 +368,60 @@ export class Bench {
     for (const d of this.tweakDefs) this.setTweak(d.name, d.default);
   }
 
+  /* ---- presets ------------------------------------------------------------------------------------------------ */
+
+  /** A preset key: loads it, or in write mode writes the current sound over it. */
+  presetKey(index: number): void {
+    const e = this.engine;
+    const s = store.value;
+    if (!e) return;
+    const slot = presetSlotFor(e.kind, s.track);
+    const p = e.presets.find((x) => x.slot === slot && x.index === index);
+    if (!p) return;
+    if (s.presetWrite) {
+      void this.#writePreset(index);
+      return;
+    }
+    this.setBytes(p.values);
+    if (p.default_octave !== undefined) this.setOctave(p.default_octave);
+  }
+
+  setPresetWrite(on: boolean): void {
+    store.set({ presetWrite: on });
+  }
+
+  /** Save the current sound as a new preset of the track's slot (at its next free index). */
+  async newPreset(name: string): Promise<boolean> {
+    return this.#writePreset(null, name);
+  }
+
+  async #writePreset(index: number | null, name?: string): Promise<boolean> {
+    const e = this.engine;
+    const s = store.value;
+    if (!e) return false;
+    try {
+      const r = await server.preset(e.id, {
+        slot: presetSlotFor(e.kind, s.track),
+        index,
+        name,
+        values: this.bytesOf(s.track),
+        default_octave: s.octave,
+      });
+      store.set((st) => ({ engines: st.engines.map((x) => (x.id === e.id ? { ...x, presets: r.presets } : x)) }));
+      this.toast(`${index === null ? "saved" : "wrote"} "${r.preset.name}" (${r.preset.slot}/${r.preset.index})`);
+      return true;
+    } catch (err) {
+      this.toast(`could not write the preset: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  toast(text: string): void {
+    clearTimeout(this.#toastTimer);
+    store.set({ toast: { text, at: Date.now() } });
+    this.#toastTimer = setTimeout(() => store.set({ toast: null }), 2600);
+  }
+
   /* ---- snapshots and baking --------------------------------------------------------------------------------- */
 
   takeSnapshot(name: string): void {
@@ -419,40 +461,24 @@ export class Bench {
     if (!s.engineId) return;
     try {
       await server.bake(s.engineId, s.tweaks);
-      store.set({ notice: "plug.json updated: run opz sim and opz golden, the device sound changed" });
+      this.toast("saved as plug.json's defaults: run opz sim and golden, the device sound changed");
     } catch (e) {
-      store.set({ notice: `could not write plug.json: ${(e as Error).message}` });
+      this.toast(`could not write plug.json: ${(e as Error).message}`);
     }
   }
 
-  /* ---- MIDI ------------------------------------------------------------------------------------------------- */
+  /* ---- MIDI: every input, asked for at load, devices plugged in later included ------------------------------ */
 
-  async enableMidi(): Promise<void> {
-    if (!("requestMIDIAccess" in navigator)) {
-      store.set((s) => ({ midi: { ...s.midi, status: "unsupported" } }));
-      return;
-    }
+  async #connectMidi(): Promise<void> {
     try {
-      this.#midi = await openMidi(() => this.#midiChanged());
-      this.#midiChanged();
-    } catch {
-      store.set((s) => ({ midi: { ...s.midi, status: "denied" } }));
+      await connectMidi(
+        (e) => this.#onMidi(e),
+        (inputs) => store.set((s) => ({ midi: { ...s.midi, status: "on", inputs } })),
+      );
+    } catch (e) {
+      const status = (e as Error).message === "unsupported" ? "unsupported" : "denied";
+      store.set((s) => ({ midi: { ...s.midi, status } }));
     }
-  }
-
-  #midiChanged(): void {
-    const midi = this.#midi;
-    if (!midi) return;
-    const inputs = midi.names();
-    const current = store.value.midi.selected;
-    const selected = current && inputs.includes(current) ? current : (inputs[0] ?? null);
-    store.set((s) => ({ midi: { ...s.midi, status: "on", inputs } }));
-    this.selectMidi(selected);
-  }
-
-  selectMidi(name: string | null): void {
-    const used = this.#midi?.select(name, (e) => this.#onMidi(e)) ?? null;
-    store.set((s) => ({ midi: { ...s.midi, selected: used } }));
   }
 
   setOmni(omni: boolean): void {

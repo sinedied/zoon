@@ -1,7 +1,19 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/opz";
 import { describe, expect, it } from "vitest";
 import { modelBytes, P, TRACK } from "../src/model/params.ts";
-import { parseBytes, presetJson, presetSlot, presetsFor, startBytes } from "../src/model/presets.ts";
+import {
+  nextPresetIndex,
+  PRESET_NAME_MAX,
+  presetName,
+  presetSlot,
+  presetSlotFor,
+  presetsFileJson,
+  presetsFor,
+  startBytes,
+  writePreset,
+} from "../src/model/presets.ts";
 import {
   bakeDiff,
   bakeTweaks,
@@ -117,16 +129,49 @@ describe("presets", () => {
     expect(startBytes([], "fx", TRACK.fx1)).toEqual(modelBytes(TRACK.fx1));
   });
 
-  it("writes and reads presets.json entries", () => {
-    const json = presetJson({ slot: 1, index: 0, name: "lead", default_octave: 0, values: values(2) });
-    expect(json).toContain('"values": [2, 2, 2');
-    expect(parseBytes(json)).toEqual(values(2));
-    expect(parseBytes(`[${json}]`)).toEqual(values(2));
-    expect(parseBytes(values(4).join(" "))).toEqual(values(4));
-    expect(parseBytes(JSON.stringify(values(5)))).toEqual(values(5));
-    expect(parseBytes("1 2 3")).toBeNull();
-    expect(parseBytes(JSON.stringify(values(256)))).toBeNull();
-    expect(parseBytes("")).toBeNull();
+  it("overwrites a preset in place, keeping its name, place and other fields", () => {
+    const list = [
+      { slot: 1, index: 0, name: "lead", default_octave: 0, values: values(2) },
+      { slot: 1, index: 1, name: "lead 2", values: values(3), extra: true } as Preset,
+    ];
+    const next = writePreset(list, { slot: 1, index: 1, name: "lead 2", default_octave: -1, values: values(9) });
+    expect(next).toHaveLength(2);
+    expect(next[1]).toEqual({ slot: 1, index: 1, name: "lead 2", default_octave: -1, values: values(9), extra: true });
+    expect(list[1]!.values).toEqual(values(3));
+  });
+
+  it("adds a new preset at the slot's first free index, in slot and index order", () => {
+    const list = [
+      { slot: 0, index: 0, name: "bass", values: values(1) },
+      { slot: 1, index: 0, name: "lead", values: values(2) },
+      { slot: 1, index: 2, name: "lead 3", values: values(2) },
+      { slot: 3, index: 0, name: "pad", values: values(4) },
+    ];
+    expect(nextPresetIndex(list, 1)).toBe(1);
+    expect(nextPresetIndex(list, 2)).toBe(0);
+    const next = writePreset(list, { slot: 1, index: 1, name: "new", default_octave: 0, values: values(7) });
+    expect(next.map((p) => `${p.slot}/${p.index}`)).toEqual(["0/0", "1/0", "1/1", "1/2", "3/0"]);
+    const arp = writePreset(list, { slot: 2, index: 0, name: "arp", default_octave: 0, values: values(7) });
+    expect(arp.map((p) => `${p.slot}/${p.index}`)).toEqual(["0/0", "1/0", "1/2", "2/0", "3/0"]);
+    const full = Array.from({ length: 14 }, (_, index) => ({ slot: 2, index, name: `p${index}`, values: values(0) }));
+    expect(nextPresetIndex(full, 2)).toBeNull();
+    expect(nextPresetIndex(full, 1)).toBe(0);
+  });
+
+  it("keeps 11 characters of a name, as the device", () => {
+    expect(PRESET_NAME_MAX).toBe(11);
+    expect(presetName("  super   saw  lead pad ")).toBe("super saw l");
+    expect(presetName("abcdefghij ")).toBe("abcdefghij");
+    expect(presetName("   ")).toBe("");
+    expect(presetSlotFor("synth", TRACK.chord)).toBe(3);
+    expect(presetSlotFor("drum", 2)).toBe(0);
+  });
+
+  it("writes presets.json exactly as the repository formats it", () => {
+    for (const file of ["engines/supersaw/presets.json", "dev/sdk/templates/synth/presets.json"]) {
+      const text = readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
+      expect(presetsFileJson(JSON.parse(text) as Preset[]), file).toBe(text);
+    }
   });
 });
 
@@ -174,16 +219,13 @@ describe("state", () => {
     expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
   });
 
-  it("remembers the folding sections and the monitor volume", () => {
+  it("remembers the folding sections", () => {
     const storage = new MemoryStorage();
     expect(parseSaved(null).sections).toEqual({ presets: false, global: false, output: true });
-    save({ ...initialState(), sections: { presets: true, global: true, output: false }, monitor: 90 }, storage);
-    const saved = loadSaved(storage);
-    expect(saved.sections).toEqual({ presets: true, global: true, output: false });
-    expect(saved.monitor).toBe(90);
-    const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true }, monitor: 999 }));
+    save({ ...initialState(), sections: { presets: true, global: true, output: false } }, storage);
+    expect(loadSaved(storage).sections).toEqual({ presets: true, global: true, output: false });
+    const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
     expect(bad.sections).toEqual({ ...defaultSections(), global: true });
-    expect(bad.monitor).toBe(255);
   });
 
   it("keeps snapshots per engine", () => {

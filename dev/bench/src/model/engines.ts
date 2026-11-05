@@ -27,7 +27,7 @@ export interface BuildResult {
   log: string;
   /** Set when the WebAssembly toolchain is missing: what to install. */
   missing?: string;
-  /** Build time. */
+  /** Build time (ms). */
   ms: number;
   /** The build is running (only in `bench:build` events sent when a rebuild starts). */
   building?: boolean;
@@ -38,6 +38,16 @@ export const API = {
   build: "/@bench/build",
   wasm: "/@bench/wasm",
   bake: "/@bench/bake",
+  preset: "/@bench/preset",
 } as const;
+
+/** Write the current sound over a preset (index set) or as a new one in the slot (index null, name required). */
+export interface PresetRequest {
+  slot: number;
+  index: number | null;
+  name?: string;
+  values: number[];
+  default_octave: number;
+}
 
 export const EVENTS = { build: "bench:build", engines: "bench:engines" } as const;

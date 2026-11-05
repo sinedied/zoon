@@ -8,11 +8,11 @@ import { Store } from "../../../app/src/state/store.ts";
 import type { ChainSettings, InputKind } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
+import type { MidiStatus } from "./model/midi.ts";
 import { clampByte, DEFAULT_FX_TIMING, DEFAULT_MIXER, modelBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
 import type { Snapshot, TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
-export type MidiStatus = "off" | "on" | "unsupported" | "denied";
 
 export interface LoadedEngine {
   ok: boolean;
@@ -42,17 +42,20 @@ export interface BenchState {
   crash: string | null;
   abiLog: string;
   snapshots: Snapshot[];
-  midi: { status: MidiStatus; inputs: string[]; selected: string | null; omni: boolean; last: string };
+  /** MIDI: every input is listened to (asked for at load). */
+  midi: { status: MidiStatus; inputs: string[]; omni: boolean; last: string };
   /** The OS chain after the engine: always on (the plug flags come from plug.json). */
   chain: Omit<ChainSettings, "plugFlags" | "on">;
-  /** Monitor volume 0–255 (after the engine and the chain: what you hear, not what the meters read). */
-  monitor: number;
   /** Which of the page's folding sections are open. */
   sections: Sections;
   /** What the host model's probe renders found against the engine contract (opzsim's warnings). */
   contract: string[];
   /** A short message for the status line. */
   notice: string;
+  /** Presets: clicking a preset key writes the current sound over it (off again on engine change). */
+  presetWrite: boolean;
+  /** A short confirmation shown for a moment (`at` tells two equal messages apart). */
+  toast: { text: string; at: number } | null;
 }
 
 export const SECTIONS = ["presets", "global", "output"] as const;
@@ -93,12 +96,13 @@ export function initialState(): BenchState {
     crash: null,
     abiLog: "",
     snapshots: [],
-    midi: { status: "off", inputs: [], selected: null, omni: false, last: "" },
+    midi: { status: "off", inputs: [], omni: false, last: "" },
     chain: defaultChain(),
-    monitor: 200,
     sections: defaultSections(),
     contract: [],
     notice: "",
+    presetWrite: false,
+    toast: null,
   };
 }
 
@@ -122,7 +126,6 @@ export interface Saved {
   velocity: number;
   input: InputKind;
   chain: BenchState["chain"];
-  monitor: number;
   sections: Sections;
   engines: Record<string, EngineMemory>;
 }
@@ -140,7 +143,6 @@ export function parseSaved(text: string | null): Saved {
     velocity: 100,
     input: "loop",
     chain: defaultChain(),
-    monitor: 200,
     sections: defaultSections(),
     engines: {},
   };
@@ -170,7 +172,6 @@ export function parseSaved(text: string | null): Saved {
     velocity: Number.isInteger(raw.velocity) ? Math.max(1, Math.min(127, raw.velocity!)) : 100,
     input: INPUTS.includes(raw.input as InputKind) ? (raw.input as InputKind) : "loop",
     chain: parseChain(raw.chain),
-    monitor: Number.isInteger(raw.monitor) ? Math.max(0, Math.min(255, raw.monitor!)) : 200,
     sections: parseSections(raw.sections),
     engines,
   };
@@ -211,7 +212,6 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   saved.velocity = state.velocity;
   saved.input = state.input;
   saved.chain = state.chain;
-  saved.monitor = state.monitor;
   saved.sections = state.sections;
   if (state.engineId) {
     saved.engineId = state.engineId;

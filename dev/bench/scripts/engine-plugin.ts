@@ -7,15 +7,17 @@
  *   POST /@bench/build?engine=ID      build if needed → BuildResult
  *   GET  /@bench/wasm?engine=ID       the last good module
  *   POST /@bench/bake?engine=ID       { tweaks } → plug.json with them as defaults (an explicit button in the page)
+ *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
  */
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve, sep } from "node:path";
-import { type EngineManifest, type Preset, validateManifest } from "@op-zoo/opz";
+import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/opz";
 import type { Plugin, ViteDevServer } from "vite";
-import { API, type BuildResult, type EngineInfo, EVENTS } from "../src/model/engines.ts";
+import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../src/model/engines.ts";
+import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
@@ -101,6 +103,34 @@ export function affected(file: string, active: readonly string[]): { ids: string
   if (isSource || rest === "plug.json") return { ids: [id], rebuild: true };
   if (rest === "presets.json" || rest === "README.md") return { ids: [id], rebuild: false };
   return { ids: [], rebuild: false };
+}
+
+/**
+ * Write the current sound into an engine's presets.json: over the preset at `index` (its name kept unless a new one
+ * is given), or as a new preset at the slot's next free index. Only inside the engine's folder; the result must pass
+ * the presets validation; the file keeps the repository's formatting. Throws with a message for the page.
+ */
+export function savePreset(dir: string, req: PresetRequest): { presets: Preset[]; preset: Preset } {
+  const manifest = JSON.parse(readFileSync(join(dir, "plug.json"), "utf8")) as EngineManifest;
+  const path = resolve(
+    dir,
+    typeof manifest.presets === "string" && manifest.presets ? manifest.presets : "presets.json",
+  );
+  if (!path.startsWith(resolve(dir) + sep)) throw new Error("presets.json must be inside the engine's folder");
+  const list = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Preset[]) : [];
+  if (!Array.isArray(list)) throw new Error("presets.json is not an array");
+  const slot = Number(req.slot);
+  const index = req.index === null || req.index === undefined ? nextPresetIndex(list, slot) : Number(req.index);
+  if (index === null) throw new Error(`slot ${slot} holds ${PRESETS_PER_SLOT} presets: the device keeps no more`);
+  const existing = list.find((x) => x.slot === slot && x.index === index);
+  const name = presetName(req.name ?? "") || existing?.name;
+  if (!name) throw new Error("a new preset needs a name");
+  const preset: Preset = { slot, index, name, default_octave: Number(req.default_octave), values: req.values };
+  const presets = writePreset(list, preset);
+  const v = validatePresets(presets, manifest.kind);
+  if (v.errors.length) throw new Error(v.errors.join("\n"));
+  writeFileSync(path, presetsFileJson(presets));
+  return { presets, preset: presets.find((x) => x.slot === slot && x.index === index)! };
 }
 
 interface BuildState {
@@ -235,6 +265,14 @@ export function enginePlugin(): Plugin {
             if (v.errors.length) return send(res, 400, { error: v.errors.join("\n") });
             writeFileSync(path, manifestJson(baked));
             return send(res, 200, { ok: true, manifest: baked });
+          }
+          if (url.pathname === API.preset && req.method === "POST") {
+            if (id.startsWith("templates/")) return send(res, 400, { error: "the SDK templates are not written to" });
+            try {
+              return send(res, 200, savePreset(dir, JSON.parse(await readBody(req)) as PresetRequest));
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message });
+            }
           }
           return send(res, 404, { error: "unknown request" });
         } catch (e) {
