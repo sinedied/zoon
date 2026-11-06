@@ -1,14 +1,15 @@
 /**
  * Screenshots of the running workbench (npm run bench): node dev/bench/scripts/screenshot.ts OUT_DIR [engine-id].
- * Writes desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up),
- * snapshots-menu.png (the tweaks' snapshots menu, two kept in this browser), global.png (GLOBAL open),
- * presets.png (PRESETS, dark, a preset loaded), presets-write.png (then write mode, naming a new one: nothing is
- * written), arp-page.png (the arp track's
- * page under the OP-Z, a key held), mobile.png (390 px wide) and mobile-burger.png (its nav menu open). Light mode. For READMEs and reviews; not part of the tests.
+ * Light: desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up), global.png
+ * (GLOBAL open), arp-page.png (the arp track's page under the OP-Z, a key held), mobile.png (390 px wide) and
+ * mobile-burger.png (its nav menu open). Dark: snapshots-menu.png (three kept in this browser, a row hovered),
+ * presets.png (a preset loaded), presets-write.png (write mode, naming a new one), presets-after-save.png (a preset
+ * written: write mode is off again; into a temporary copy of the engine, removed after) and menu-phone.png (the
+ * phone's engine menu). The engine's own files are never written. For READMEs and reviews; not part of the tests.
  */
 
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 
 const [dir = "bench-shots", engine = "engines/supersaw"] = process.argv.slice(2);
@@ -50,22 +51,6 @@ await desktop
   .screenshot({ path: join(dir, "global.png") });
 await desktop.locator("summary", { hasText: "global" }).click();
 
-for (const name of ["warm", "wide"]) {
-  await desktop.getByRole("button", { name: /^snapshots/ }).click();
-  await desktop.getByRole("button", { name: "new snapshot" }).click();
-  await desktop.getByRole("textbox", { name: "snapshot name" }).fill(name);
-  await desktop.getByRole("textbox", { name: "snapshot name" }).press("Enter");
-}
-await desktop.getByRole("button", { name: /^snapshots/ }).click();
-await desktop.waitForTimeout(200);
-const tweaks = (await desktop.locator("wb-tweaks").boundingBox())!;
-await desktop.screenshot({
-  path: join(dir, "snapshots-menu.png"),
-  fullPage: true,
-  clip: { x: tweaks.x - 16, y: tweaks.y + tweaks.height - 260, width: tweaks.width + 32, height: 400 },
-});
-
-await desktop.keyboard.press("Escape");
 const arp = await page(browser, 1366, 1000);
 await arp.locator("summary", { hasText: "global" }).click();
 await arp.getByRole("slider", { name: "track" }).focus();
@@ -93,6 +78,24 @@ const dark = await browser.newPage({
 await dark.goto("http://localhost:5192/");
 await dark.getByRole("combobox", { name: "engine" }).selectOption(engine);
 await dark.getByRole("button", { name: /^build and checks: ok/ }).waitFor({ timeout: 60_000 });
+for (const name of ["bright", "wide pad", "gentler"]) {
+  await dark.getByRole("button", { name: /^snapshots/ }).click();
+  await dark.getByRole("button", { name: "new snapshot" }).click();
+  await dark.getByRole("textbox", { name: "snapshot name" }).fill(name);
+  await dark.getByRole("textbox", { name: "snapshot name" }).press("Enter");
+}
+await dark.getByRole("button", { name: /^snapshots/ }).click();
+await dark.locator("#snapshots li", { hasText: "wide pad" }).hover();
+await dark.waitForTimeout(200);
+const tweaks = (await dark.locator("wb-tweaks").boundingBox())!;
+await dark.screenshot({
+  path: join(dir, "snapshots-menu.png"),
+  fullPage: true,
+  clip: { x: tweaks.x - 16, y: tweaks.y + tweaks.height - 60, width: Math.min(tweaks.width + 32, 640), height: 300 },
+});
+await dark.keyboard.press("Escape");
+await dark.evaluate(() => localStorage.clear());
+
 await dark.locator("summary", { hasText: "presets" }).click();
 await dark.getByRole("button", { name: /^load preset 1 / }).click();
 await dark.mouse.move(0, 0);
@@ -105,7 +108,42 @@ await dark.getByRole("textbox", { name: "new preset name" }).fill("new lead");
 await dark.mouse.move(0, 0);
 await dark.waitForTimeout(300);
 await presets.screenshot({ path: join(dir, "presets-write.png") });
+await dark.getByRole("textbox", { name: "new preset name" }).press("Escape");
+await dark.getByRole("button", { name: "write mode" }).click();
+
+// a real save turns write mode off: done on a temporary copy of the engine, removed after
+const ROOT = resolve(import.meta.dirname, "../../..");
+const copy = `engines/zz-shot-${process.pid}`;
+cpSync(join(ROOT, engine), join(ROOT, copy), { recursive: true, filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f) });
+try {
+  await dark.reload();
+  await dark.getByRole("combobox", { name: "engine" }).selectOption(copy);
+  await dark.getByRole("button", { name: /^build and checks: ok/ }).waitFor({ timeout: 60_000 });
+  await dark.getByRole("button", { name: "write mode" }).click();
+  await dark.getByRole("button", { name: /^write over preset 1 / }).click();
+  await dark.getByRole("status").waitFor();
+  await dark.mouse.move(0, 0);
+  await dark.waitForTimeout(300);
+  await dark
+    .locator("details")
+    .nth(0)
+    .screenshot({ path: join(dir, "presets-after-save.png") });
+} finally {
+  rmSync(join(ROOT, copy), { recursive: true, force: true });
+}
 await dark.close();
+
+const phone = await browser.newPage({
+  viewport: { width: 390, height: 600 },
+  deviceScaleFactor: 2,
+  colorScheme: "dark",
+});
+await phone.goto("http://localhost:5192/");
+await phone.getByRole("button", { name: /^build and checks/ }).waitFor({ timeout: 60_000 });
+await phone.getByRole("button", { name: "menu" }).click();
+await phone.waitForTimeout(200);
+await phone.screenshot({ path: join(dir, "menu-phone.png"), clip: { x: 0, y: 0, width: 390, height: 300 } });
+await phone.close();
 
 const mobile = await page(browser, 390, 844);
 await mobile.screenshot({ path: join(dir, "mobile.png"), fullPage: true });
@@ -114,5 +152,5 @@ await mobile.waitForTimeout(200);
 await mobile.screenshot({ path: join(dir, "mobile-burger.png") });
 await browser.close();
 console.log(
-  `wrote ${["desktop", "nav", "opz", "global", "presets", "presets-write", "snapshots-menu", "arp-page", "mobile", "mobile-burger"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
+  `wrote ${["desktop", "nav", "opz", "global", "arp-page", "mobile", "mobile-burger", "snapshots-menu", "presets", "presets-write", "presets-after-save", "menu-phone"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
 );

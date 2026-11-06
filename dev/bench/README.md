@@ -27,22 +27,23 @@ build keeps playing.
 
 Top to bottom, in one column on a phone:
 
-- **Nav bar:** the engine picker (`engines/*` and the SDK templates); one status dot for the build and the checks
-  (green ok, neutral while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI
-  errors or a crash; click it for the details: compiler output, the ABI log, the contract's findings); the MIDI
-  inputs; **panic** (every voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click
-  starts the audio; saving a source rebuilds (no buttons for either). The wordmark's letters and "bench" are centred
-  on the line through the picker's text. Under 640 px the nav bar stays on one line: the brand, the status dot alone,
-  panic and a menu: a compact sheet listing the engines and the SDK templates (tap one, or arrows and Enter; the
-  current one marked), with the MIDI state at its foot (under 370 px the logo's single dial replaces the wordmark).
+- **Nav bar:** the engine picker (the engines of `engines/`, grouped synth, drum, fx; a kind without an engine has no
+  group; never the SDK templates or `dev/test-engines`); one status dot for the build and the checks (green ok, neutral
+  while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors or a crash;
+  click it for the details: compiler output, the ABI log, the contract's findings); the MIDI inputs; **panic** (every
+  voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click starts the audio; saving a
+  source rebuilds (no buttons for either). The wordmark's letters and "bench" are centred on the line through the
+  picker's text. Under 640 px the nav bar stays on one line: the brand, the status dot alone, panic and a menu: a
+  compact sheet listing the engines under the same groups (tap one, or arrows and Enter; the current one marked), with
+  the MIDI state at its foot (under 370 px the logo's single dial replaces the wordmark).
 - **The engine and its tweaks:** the engine's name and summary, its kind and folder on the left; on the right the
   **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
   ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels
-  or few steps; a yellow dot marks one changed from plug.json). Under them, one line that never moves: the
-  **snapshots** menu (kept in this browser: click one to load it, × to delete it, + to keep the current tweaks under
-  a name), reset, how many tweaks differ from plug.json ("3 changes") and **save as defaults**, which writes the
-  current values into plug.json as the tweaks' defaults: the constants the device build compiles in (run `opz sim`,
-  `golden` and `cycles` after it: the device sound changed).
+  or few steps; a yellow dot marks one changed from plug.json). Under them, one line that never moves: the **snapshots**
+  menu (kept in this browser, lowercase names: click one to load it, × on the hovered row deletes it, "+ keep these
+  tweaks" names the current ones; the current snapshot has the blue dot), reset, how many tweaks differ from plug.json
+  ("3 changes") and **save as defaults**, which writes the current values into plug.json as the tweaks' defaults: the
+  constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound changed).
 - **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
   (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
   while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other
@@ -57,12 +58,12 @@ Top to bottom, in one column on a phone:
   down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
   manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
   arpeggiate from the sequencer clock, also while it's stopped.
-- **Presets** (folding): the engine's presets for the track's slot as one-line chips (index, name); a click loads
-  one (its 18 bytes and octave) and fills its chip until a knob changes the sound. **Write mode** (yellow): a chip
-  takes the current sound over, keeping its name, and **+** opens a name field in the row (up to 11 characters,
-  Enter saves) for a new preset at the slot's next free index (14 per slot), straight into the engine's
-  `presets.json` through the dev server, in the file's own format (never for the SDK templates). **Export all**
-  downloads the whole presets.json.
+- **Presets** (folding): the engine's presets for the track's slot as one-line chips (index, name); a click loads one
+  (its 18 bytes and octave) and fills its chip until a knob changes the sound. **Write mode** (yellow): a chip takes the
+  current sound over, keeping its name, and **+** opens a name field in the row (up to 11 characters, Enter saves) for a
+  new preset at the slot's next free index (14 per slot), straight into the engine's `presets.json` through the dev
+  server, in the file's own format; write mode turns off after each save. **Export all** downloads the whole
+  presets.json.
 - **FX** (folding): the send effects, tracks 8 and 9 of the OS chain, starting at the project defaults: FX1 delay
   (with its FX timing, 1/128 to 4 bars, default 3/16) and FX2 fdn reverb (with its pre-delay, the same FX timing). An
   effect engine takes the FX1 or FX2 page, and the lead track's sends feed it.
@@ -109,8 +110,9 @@ opzsim, panic included), `npm run test:e2e:bench` (Playwright, in Chromium and, 
 moves the meters, no audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays
 F, Z/X change the octave, the encoders and knobs set bytes, FX in its own section with the fdn reverb alone, the arp
 track's page and a held key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the
-engines and the encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`,
-removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write mode writes
-presets.json). `npx playwright install webkit` once for the WebKit run. `node dev/bench/scripts/screenshot.ts DIR
-[engine-id]` writes desktop, nav, opz, global, presets, presets-write, snapshots-menu, arp-page, mobile and
-mobile-burger PNGs while `npm run bench` runs (nothing is written to the engine).
+engines by kind and the encoders in view without scrolling sideways, and on a temporary copy of an engine
+(`engines/zz-e2e-*`, removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase
+with × on the hovered row only, and write mode writes presets.json and turns off). `npx playwright install webkit` once
+for the WebKit run. `node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page,
+mobile, mobile-burger, snapshots-menu, presets, presets-write, presets-after-save and menu-phone PNGs while `npm run
+bench` runs (the engine's own files are never written).

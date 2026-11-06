@@ -17,7 +17,7 @@ async function pick(page: Page, engine: string): Promise<void> {
   await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
 }
 
-async function open(page: Page, engine = "templates/synth"): Promise<void> {
+async function open(page: Page, engine = "engines/supersaw"): Promise<void> {
   await page.goto("/");
   await expect(
     page.getByRole("combobox", { name: "engine" }).or(page.getByRole("button", { name: "menu" })),
@@ -26,7 +26,7 @@ async function open(page: Page, engine = "templates/synth"): Promise<void> {
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
 }
 
-/** Loads the synth template, plays a note from the computer keyboard and waits for the meters to move. */
+/** Loads supersaw, plays a note from the computer keyboard and waits for the meters to move. */
 test("plays a note and the meters move", async ({ page }) => {
   await open(page);
   const peak = page.getByRole("meter", { name: "left peak" });
@@ -74,7 +74,7 @@ test("the keys play whatever has the focus: a knob, the engine picker", async ({
   await page.keyboard.down("KeyS");
   await expect(page.getByRole("button", { name: /^key G3/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.up("KeyS");
-  await expect(picker).toHaveValue("templates/synth");
+  await expect(picker).toHaveValue("engines/supersaw");
 });
 
 test("A plays F, the black keys sit on W E R · Y U, Z and X change the octave", async ({ page }) => {
@@ -157,7 +157,7 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
   const rows = page.locator("wb-rows");
   await expect(rows.getByRole("heading", { name: "arp", exact: true })).toBeVisible();
   await expect(rows.getByRole("heading", { name: "lfo", exact: true })).toHaveCount(0);
-  // TE's arp bytes 127, 0, 0, 0 (the template's arp preset still held the LFO page's defaults: moved)
+  // TE's arp bytes 127, 0, 0, 0, as supersaw's arp preset holds them
   const knobs = { speed: "1/16", pattern: "manual", style: "1 plain", range: "1 oct" } as const;
   for (const [name, text] of Object.entries(knobs)) {
     await expect(rows.getByRole("slider", { name, exact: true })).toHaveAttribute("aria-valuetext", text);
@@ -197,11 +197,14 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("keeps the nav bar on one line, its menu a compact list of the engines and MIDI @menu", async ({ page }) => {
-    const copy = join(ROOT, "engines", `zz-e2e-menu-${process.pid}`);
-    cpSync(join(ROOT, "engines/supersaw"), copy, {
-      recursive: true,
-      filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f),
-    });
+    // six engines: supersaw and five copies (all synths)
+    const copies = [1, 2, 3, 4, 5].map((k) => `zz-e2e-menu-${process.pid}-${k}`);
+    for (const id of copies) {
+      cpSync(join(ROOT, "engines/supersaw"), join(ROOT, "engines", id), {
+        recursive: true,
+        filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f),
+      });
+    }
     try {
       await open(page);
       const nav = page.locator("header.top");
@@ -237,10 +240,13 @@ test.describe("on a phone", () => {
       expect(sheet.y).toBeGreaterThanOrEqual(b.y + b.height);
       expect(Math.abs(sheet.x + sheet.width - (b.x + b.width))).toBeLessThanOrEqual(2);
       for (const o of await options.all()) expect((await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // grouped by kind, and a kind without an engine has no group: only synth today
+      const groups = await list.getByRole("group").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+      expect(groups).toEqual(["synth"]);
       // the current engine is marked and has the focus; the foot says what MIDI is doing
       const current = list.locator('[aria-selected="true"]');
       await expect(current).toHaveCount(1);
-      await expect(current).toHaveAttribute("data-id", "templates/synth");
+      await expect(current).toHaveAttribute("data-id", "engines/supersaw");
       await expect(current).toBeFocused();
       await expect(page.locator("#menu .foot .label")).toHaveText(
         /^(midi…|no midi|midi blocked|no web midi|midi: .+)$/,
@@ -257,14 +263,14 @@ test.describe("on a phone", () => {
 
       // a tap picks an engine and closes the menu
       await burger.click();
-      await list.locator('[data-id="engines/supersaw"]').click();
+      await list.locator(`[data-id="engines/${copies[2]}"]`).click();
       await expect(list).toBeHidden();
-      await expect(page.getByRole("heading", { name: "supersaw", level: 1 })).toBeVisible();
+      await expect(page.getByRole("region", { name: "engine" })).toContainText(`engines/${copies[2]}`);
       await burger.click();
-      await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-id", "engines/supersaw");
+      await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-id", `engines/${copies[2]}`);
       await page.keyboard.press("Escape");
     } finally {
-      rmSync(copy, { recursive: true, force: true });
+      for (const id of copies) rmSync(join(ROOT, "engines", id), { recursive: true, force: true });
     }
   });
 
@@ -329,7 +335,7 @@ test.describe("on a copy of an engine", () => {
     expect(await boxes()).toEqual(before);
   });
 
-  test("the snapshots menu keeps, loads and deletes the tweaks", async ({ page }) => {
+  test("the snapshots menu keeps, loads and deletes the tweaks, in lowercase", async ({ page }) => {
     await open(page, `engines/${id}`);
     const line = page.getByRole("group", { name: "tweak actions" });
     const menu = line.getByRole("button", { name: /^snapshots/ });
@@ -337,37 +343,75 @@ test.describe("on a copy of an engine", () => {
     const original = await voices.getAttribute("aria-valuenow");
     await expect(menu).toHaveText("snapshots");
 
-    // + keeps the current tweaks under a name (a default one is offered)
+    // + keeps the current tweaks under a name (a default one is offered); names are lowercase as they are typed
     await menu.click();
     await page.getByRole("button", { name: "new snapshot" }).click();
     const name = page.getByRole("textbox", { name: "snapshot name" });
     await expect(name).toHaveValue("snapshot 1");
-    await name.fill("wide");
+    await name.fill("Wide");
+    await expect(name).toHaveValue("wide");
     await name.press("Enter");
     await expect(menu).toHaveText("wide");
     await expect(page.getByRole("list", { name: "snapshots" })).toBeHidden();
 
-    // change a tweak, then load the snapshot back by clicking it
+    // change a tweak, keep it as a second one: the current snapshot
     await voices.focus();
     await page.keyboard.press("ArrowDown");
     await expect(voices).not.toHaveAttribute("aria-valuenow", original!);
     await menu.click();
+    await page.getByRole("button", { name: "new snapshot" }).click();
+    await name.fill("");
+    await name.pressSequentially("Bright PAD");
+    await expect(name).toHaveValue("bright pad");
+    await name.press("Enter");
+    await expect(menu).toHaveText("bright pad");
+
+    // the current one has the blue dot only; × shows on the hovered row alone, never on the others
+    await menu.click();
+    const items = page.getByRole("list", { name: "snapshots" }).getByRole("listitem");
+    await expect(items).toHaveText(["bright pad", "wide"]);
+    await expect(page.getByRole("button", { name: "bright pad", exact: true })).toHaveAttribute("aria-current", "true");
+    await page.locator("#snapshots .group").hover();
+    await expect(page.getByRole("button", { name: "delete bright pad" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "delete wide" })).toBeHidden();
+    await items.filter({ hasText: "wide" }).hover();
+    await expect(page.getByRole("button", { name: "delete wide" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "delete bright pad" })).toBeHidden();
+
+    // a click loads one back
     await page.getByRole("button", { name: "wide", exact: true }).click();
     await expect(voices).toHaveAttribute("aria-valuenow", original!);
     await expect(line.getByText("0 changes")).toBeVisible();
+    await expect(menu).toHaveText("wide");
 
-    // × deletes it
+    // × deletes them
     await menu.click();
+    await items.filter({ hasText: "wide" }).hover();
     await page.getByRole("button", { name: "delete wide" }).click();
-    await expect(page.getByText("No snapshot yet.")).toBeVisible();
+    await items.filter({ hasText: "bright pad" }).hover();
+    await page.getByRole("button", { name: "delete bright pad" }).click();
+    await expect(page.getByText("no snapshots yet")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveText("snapshots");
     // no export here any more
     await expect(page.getByRole("button", { name: "export", exact: true })).toHaveCount(0);
   });
 
-  test("write mode writes the sound over a preset and adds a new one to presets.json", async ({ page }) => {
+  test("write mode writes the sound over a preset and adds a new one to presets.json, then turns off", async ({
+    page,
+  }) => {
+    type Saved = { slot: number; index: number; name: string; default_octave: number; values: number[] };
     const file = join(dir, "presets.json");
+    const read = () => JSON.parse(readFileSync(file, "utf8")) as Saved[];
+    // the lead slot's first free index (the copy may hold more presets than the repository's)
+    const taken = new Set(
+      read()
+        .filter((p) => p.slot === 1)
+        .map((p) => p.index),
+    );
+    let next = 0;
+    while (taken.has(next)) next++;
+
     await open(page, `engines/${id}`);
     await page.locator("summary", { hasText: "presets" }).click();
     const attack = page.getByRole("slider", { name: "attack", exact: true });
@@ -380,33 +424,29 @@ test.describe("on a copy of an engine", () => {
     await expect(write).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: /^write over preset 0 / }).click();
     await expect(page.getByRole("status").filter({ hasText: /^wrote "trance lead"/ })).toBeVisible();
-    // the preset just written is the current one: its chip is filled
-    await expect(page.getByRole("button", { name: /^write over preset 0 / })).toHaveAttribute("aria-pressed", "true");
-    let presets = JSON.parse(readFileSync(file, "utf8")) as Array<{
-      slot: number;
-      index: number;
-      name: string;
-      default_octave: number;
-      values: number[];
-    }>;
-    const lead = presets.find((p) => p.slot === 1 && p.index === 0)!;
+    // one write per arming: write mode is off again, and the preset just written is the current one
+    await expect(write).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: /^load preset 0 / })).toHaveAttribute("aria-pressed", "true");
+    const lead = read().find((p) => p.slot === 1 && p.index === 0)!;
     expect(lead.name).toBe("trance lead");
     expect(lead.values[2]).toBe(255);
     expect(lead.default_octave).toBe(1);
 
+    await write.click();
     await page.getByRole("button", { name: "new preset" }).click();
     await page.getByRole("textbox", { name: "new preset name" }).fill("e2e wide pad xyz");
     await page.getByRole("textbox", { name: "new preset name" }).press("Enter");
     await expect(page.getByRole("status").filter({ hasText: /^saved "e2e wide pa"/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^write over preset 2 e2e wide pa$/ })).toBeVisible();
-    presets = JSON.parse(readFileSync(file, "utf8"));
-    expect(presets.find((p) => p.slot === 1 && p.index === 2)?.name).toBe("e2e wide pa");
+    await expect(write).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: "new preset" })).toHaveCount(0);
+    const added = page.getByRole("button", { name: new RegExp(`^load preset ${next} e2e wide pa$`) });
+    await expect(added).toHaveAttribute("aria-pressed", "true");
+    expect(read().find((p) => p.slot === 1 && p.index === next)?.name).toBe("e2e wide pa");
     expect(readFileSync(file, "utf8")).toMatch(/"default_octave": 1,\n {4}"values": \[/);
 
     // the chips are one line, 32 px tall
-    expect((await page.getByRole("button", { name: /^write over preset 2 / }).boundingBox())!.height).toBe(32);
+    expect((await added.boundingBox())!.height).toBe(32);
     // loading marks a preset current; a knob moving the sound clears it
-    await page.getByRole("button", { name: "write mode" }).click();
     const unison = page.getByRole("button", { name: /^load preset 1 / });
     await unison.click();
     await expect(unison).toHaveAttribute("aria-pressed", "true");
@@ -415,7 +455,9 @@ test.describe("on a copy of an engine", () => {
     await expect(unison).toHaveAttribute("aria-pressed", "false");
 
     // another engine: write mode is off again
-    await pick(page, "templates/synth");
+    await write.click();
+    await expect(write).toHaveAttribute("aria-pressed", "true");
+    await pick(page, "engines/supersaw");
     await expect(page.getByRole("button", { name: "write mode" })).toHaveAttribute("aria-pressed", "false");
   });
 });
