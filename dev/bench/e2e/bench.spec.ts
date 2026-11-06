@@ -206,21 +206,60 @@ test.describe("on a copy of an engine", () => {
     expect([sha(join(real, "presets.json")), sha(join(real, "plug.json"))]).toEqual(realSums);
   });
 
-  test("the tweaks' action lines stay put when a tweak changes", async ({ page }) => {
+  test("the tweaks' action line stays put when a tweak changes", async ({ page }) => {
     await open(page, `engines/${id}`);
-    const save = page.getByRole("button", { name: "save as defaults" });
-    const snapshots = page.getByRole("group", { name: "snapshots" });
-    const before = [await save.boundingBox(), await snapshots.boundingBox()];
+    const line = page.getByRole("group", { name: "tweak actions" });
+    const save = line.getByRole("button", { name: "save as defaults" });
+    const boxes = async () => [await line.boundingBox(), await save.boundingBox()];
+    const before = await boxes();
     await expect(save).toBeDisabled();
-    await expect(page.getByText("0 changed from plug.json")).toBeVisible();
+    await expect(line.getByText("0 changes")).toBeVisible();
     const voices = page.getByRole("slider", { name: "voices" });
     await voices.focus();
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByText("1 changed from plug.json")).toBeVisible();
+    await expect(line.getByText("1 change", { exact: true })).toBeVisible();
     await expect(save).toBeEnabled();
-    expect([await save.boundingBox(), await snapshots.boundingBox()]).toEqual(before);
-    await page.getByRole("button", { name: "reset", exact: true }).click();
-    await expect(page.getByText("0 changed from plug.json")).toBeVisible();
+    expect(await boxes()).toEqual(before);
+    await line.getByRole("button", { name: "reset", exact: true }).click();
+    await expect(line.getByText("0 changes")).toBeVisible();
+    expect(await boxes()).toEqual(before);
+  });
+
+  test("the snapshots menu keeps, loads and deletes the tweaks", async ({ page }) => {
+    await open(page, `engines/${id}`);
+    const line = page.getByRole("group", { name: "tweak actions" });
+    const menu = line.getByRole("button", { name: /^snapshots/ });
+    const voices = page.getByRole("slider", { name: "voices" });
+    const original = await voices.getAttribute("aria-valuenow");
+    await expect(menu).toHaveText("snapshots");
+
+    // + keeps the current tweaks under a name (a default one is offered)
+    await menu.click();
+    await page.getByRole("button", { name: "new snapshot" }).click();
+    const name = page.getByRole("textbox", { name: "snapshot name" });
+    await expect(name).toHaveValue("snapshot 1");
+    await name.fill("wide");
+    await name.press("Enter");
+    await expect(menu).toHaveText("wide");
+    await expect(page.getByRole("list", { name: "snapshots" })).toBeHidden();
+
+    // change a tweak, then load the snapshot back by clicking it
+    await voices.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(voices).not.toHaveAttribute("aria-valuenow", original!);
+    await menu.click();
+    await page.getByRole("button", { name: "wide", exact: true }).click();
+    await expect(voices).toHaveAttribute("aria-valuenow", original!);
+    await expect(line.getByText("0 changes")).toBeVisible();
+
+    // × deletes it
+    await menu.click();
+    await page.getByRole("button", { name: "delete wide" }).click();
+    await expect(page.getByText("No snapshot yet.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveText("snapshots");
+    // no export here any more
+    await expect(page.getByRole("button", { name: "export", exact: true })).toHaveCount(0);
   });
 
   test("write mode writes the sound over a preset and adds a new one to presets.json", async ({ page }) => {

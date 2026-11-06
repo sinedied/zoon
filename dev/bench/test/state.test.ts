@@ -19,6 +19,7 @@ import {
   bakeTweaks,
   changedTweaks,
   clampTweak,
+  defaultSnapshotName,
   defaultTweaks,
   formatTweak,
   manifestJson,
@@ -232,6 +233,13 @@ describe("state", () => {
     expect(loadSaved(storage).sections).toEqual({ presets: true, fx: true, global: true, output: false });
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
     expect(bad.sections).toEqual({ ...defaultSections(), global: true });
+  });
+
+  it("names a new snapshot after the first free number", () => {
+    const snap = (name: string) => ({ name, at: 1, tweaks: {} });
+    expect(defaultSnapshotName([])).toBe("snapshot 1");
+    expect(defaultSnapshotName([snap("wide")])).toBe("snapshot 2");
+    expect(defaultSnapshotName([snap("snapshot 2"), snap("x")])).toBe("snapshot 3");
   });
 
   it("keeps snapshots per engine", () => {

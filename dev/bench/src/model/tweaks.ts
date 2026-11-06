@@ -82,3 +82,11 @@ export interface Snapshot {
 export function snapshotsJson(engine: string, snapshots: readonly Snapshot[]): string {
   return `${JSON.stringify({ engine, snapshots: [...snapshots].sort((a, b) => b.at - a.at) }, null, 2)}\n`;
 }
+
+/** The name a new snapshot gets unless one is typed: "snapshot N", the first N not taken. */
+export function defaultSnapshotName(list: readonly Snapshot[]): string {
+  const taken = new Set(list.map((x) => x.name));
+  let n = list.length + 1;
+  while (taken.has(`snapshot ${n}`)) n++;
+  return `snapshot ${n}`;
+}
