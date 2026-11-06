@@ -42,6 +42,16 @@ export class WbPresets extends LitElement {
       .bar .grow {
         flex: 1;
       }
+      /* the tweak line's size (reset, save as defaults) */
+      .mini {
+        box-sizing: border-box;
+        font: inherit;
+        font-size: var(--text-xs);
+        height: 28px;
+        min-height: 28px;
+        padding: 0 var(--s2);
+        border-radius: var(--radius-key);
+      }
       .btn[aria-pressed="true"] {
         background: var(--yellow-fill);
         border-color: var(--yellow-fill);
@@ -183,14 +193,14 @@ export class WbPresets extends LitElement {
         <span class="label">${TRACK_NAMES[s.track]} · slot ${slot} · ${list.length} of 14</span>
         <span class="grow"></span>
         <button
-          class="btn small"
+          class="btn mini"
           aria-pressed=${write ? "true" : "false"}
           title="a preset key takes the current sound; + adds a new preset (writes presets.json)"
           @click=${() => bench.setPresetWrite(!s.presetWrite)}
         >
           write mode
         </button>
-        <button class="btn small quiet" @click=${() => this.#export()} ?disabled=${!engine.presets.length}>
+        <button class="btn mini" @click=${() => this.#export()} ?disabled=${!engine.presets.length}>
           export all
         </button>
       </div>
