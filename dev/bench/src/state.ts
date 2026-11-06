@@ -5,11 +5,20 @@
  */
 
 import { Store } from "../../../app/src/state/store.ts";
-import type { ChainSettings, InputKind } from "./audio/messages.ts";
+import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
 import type { MidiStatus } from "./model/midi.ts";
-import { clampByte, DEFAULT_FX_TIMING, DEFAULT_MIXER, modelBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
+import {
+  clampByte,
+  DEFAULT_FX_MODELS,
+  DEFAULT_FX_TIMING,
+  DEFAULT_MIXER,
+  modelBytes,
+  NUM_PARAMS,
+  TRACK,
+  validFxModel,
+} from "./model/params.ts";
 import { normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
@@ -19,6 +28,13 @@ export interface LoadedEngine {
   error?: string;
   isFx: boolean;
   voices: number;
+}
+
+/** What plays into an effect under test: a synth engine of engines/ on the lead track, or the loop. */
+export interface SourceSettings {
+  kind: "engine" | "loop";
+  /** The synth (engines/…); null: the first synth there is. */
+  engineId: string | null;
 }
 
 export interface BenchState {
@@ -33,7 +49,10 @@ export interface BenchState {
   /** Notes held, any source (keys, computer keyboard, MIDI). */
   held: number[];
   bend: number;
-  input: InputKind;
+  /** An effect under test's source. */
+  source: SourceSettings;
+  /** The loop: started or not, and the sound file playing instead of the groove (its name). */
+  loop: { playing: boolean; file: string | null };
   build: BuildResult | null;
   building: boolean;
   audio: AudioStatus;
@@ -65,20 +84,21 @@ export interface BenchState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["presets", "fx", "global", "output"] as const;
+export const SECTIONS = ["presets", "fx", "synth", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
 export const TEMPO_MAX = 240;
 
 export function defaultSections(): Sections {
-  return { presets: false, fx: false, global: false, output: true };
+  return { presets: false, fx: false, synth: true, global: false, output: true };
 }
 
 export function defaultChain(): BenchState["chain"] {
   return {
     tempo: 120,
     fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
+    fxModels: [...DEFAULT_FX_MODELS],
     mixer: [...DEFAULT_MIXER],
   };
 }
@@ -98,7 +118,8 @@ export function initialState(): BenchState {
     velocity: 100,
     held: [],
     bend: 0,
-    input: "loop",
+    source: { kind: "engine", engineId: null },
+    loop: { playing: false, file: null },
     build: null,
     building: false,
     audio: "off",
@@ -137,13 +158,11 @@ export interface EngineMemory {
 export interface Saved {
   engineId: string | null;
   velocity: number;
-  input: InputKind;
+  source: SourceSettings;
   chain: BenchState["chain"];
   sections: Sections;
   engines: Record<string, EngineMemory>;
 }
-
-const INPUTS: readonly InputKind[] = ["silence", "saw", "noise", "loop", "keys"];
 
 function validBytes(x: unknown): x is number[] {
   return Array.isArray(x) && x.length === NUM_PARAMS && x.every((v) => typeof v === "number");
@@ -154,7 +173,7 @@ export function parseSaved(text: string | null): Saved {
   const empty: Saved = {
     engineId: null,
     velocity: 100,
-    input: "loop",
+    source: { kind: "engine", engineId: null },
     chain: defaultChain(),
     sections: defaultSections(),
     engines: {},
@@ -183,10 +202,18 @@ export function parseSaved(text: string | null): Saved {
   return {
     engineId: typeof raw.engineId === "string" ? raw.engineId : null,
     velocity: Number.isInteger(raw.velocity) ? Math.max(1, Math.min(127, raw.velocity!)) : 100,
-    input: INPUTS.includes(raw.input as InputKind) ? (raw.input as InputKind) : "loop",
+    source: parseSource(raw.source),
     chain: parseChain(raw.chain),
     sections: parseSections(raw.sections),
     engines,
+  };
+}
+
+function parseSource(x: unknown): SourceSettings {
+  const o = (x && typeof x === "object" ? x : {}) as Partial<SourceSettings>;
+  return {
+    kind: o.kind === "loop" ? "loop" : "engine",
+    engineId: typeof o.engineId === "string" && o.engineId.startsWith("engines/") ? o.engineId : null,
   };
 }
 
@@ -206,6 +233,7 @@ function parseChain(x: unknown): BenchState["chain"] {
   return {
     tempo: int(c.tempo, TEMPO_MIN, TEMPO_MAX, d.tempo),
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
+    fxModels: [validFxModel(TRACK.fx1, c.fxModels?.[0]), validFxModel(TRACK.fx2, c.fxModels?.[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
   };
 }
@@ -223,7 +251,7 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   if (!storage) return;
   const saved = loadSaved(storage);
   saved.velocity = state.velocity;
-  saved.input = state.input;
+  saved.source = state.source;
   saved.chain = state.chain;
   saved.sections = state.sections;
   if (state.engineId) {

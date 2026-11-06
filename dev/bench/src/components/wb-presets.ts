@@ -87,6 +87,15 @@ export class WbPresets extends LitElement {
       .chip:hover {
         background: var(--surface-2);
       }
+      /* an effect's preset 0: the only one the OP-Z applies (when the plug is picked) */
+      .chip .used {
+        font-family: var(--font);
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        opacity: 0.6;
+      }
       .chip .idx {
         font-family: var(--font-data);
         font-size: var(--text-xs);
@@ -215,7 +224,11 @@ export class WbPresets extends LitElement {
                   title=${`${p.values.join(" ")} · octave ${p.default_octave ?? 0}`}
                   @click=${() => bench.presetKey(p.index)}
                 >
-                  <span class="idx">${p.index}</span>${p.name}
+                  <span class="idx">${p.index}</span>${p.name}${
+                    engine.kind === "fx" && slot === 0 && p.index === 0
+                      ? html`<span class="used">used by the OP-Z</span>`
+                      : ""
+                  }
                 </button>`,
               )
             : html`<span class="note">No preset for ${TRACK_NAMES[s.track]} in presets.json.</span>`

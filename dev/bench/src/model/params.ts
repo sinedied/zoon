@@ -411,6 +411,89 @@ export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
   11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
 };
 
+/** The effects FX1 and FX2 offer when no engine under test sits there (host model, dev/docs/host.md § FX tracks). */
+export interface FxModel {
+  /** TE's plug id: what ws_fx_model takes. */
+  plug: number;
+  name: string;
+  /** In FX2's list too (FX1 offers them all). */
+  fx2: boolean;
+  /** P1 and P2's names on the OP-Z. */
+  labels: readonly [string, string];
+  /** What the track's FX timing does for it. */
+  timing?: "delay" | "pre-delay";
+  formats?: readonly [(byte: number) => string, (byte: number) => string];
+  /** The 18 bytes picking it gives the track (dev/sim/src/chain.c, ws_fx_model_bytes). */
+  bytes: readonly number[];
+}
+
+/** In the OP-Z's slot-list order: FX1 offers all six, FX2 all but delay. */
+export const FX_MODELS: readonly FxModel[] = [
+  {
+    plug: 34,
+    name: "delay",
+    fx2: false,
+    labels: ["feedback", "tone"],
+    timing: "delay",
+    bytes: [160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  },
+  {
+    plug: 35,
+    name: "reverb",
+    fx2: true,
+    labels: ["decay", "tone"],
+    bytes: [179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  },
+  {
+    plug: 99,
+    name: "dist",
+    fx2: true,
+    labels: ["amount", "cutoff"],
+    bytes: [0, 127, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 0, 128, 100, 255, 0, 0],
+  },
+  {
+    plug: 109,
+    name: "crush",
+    fx2: true,
+    labels: ["amount", "cutoff"],
+    bytes: [90, 136, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 0, 128, 100, 255, 0, 0],
+  },
+  {
+    plug: 43,
+    name: "fdn reverb",
+    fx2: true,
+    labels: ["decay", "tone"],
+    timing: "pre-delay",
+    formats: [(b) => formatFdnDecay(b), (b) => formatFdnTone(b)],
+    bytes: [114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  },
+  {
+    plug: 13,
+    name: "chorus",
+    fx2: true,
+    labels: ["speed", "depth"],
+    bytes: [20, 255, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  },
+];
+
+/** What FX1 and FX2 hold in a new project, and what "reset" gives them back: delay and fdn reverb. */
+export const DEFAULT_FX_MODELS: readonly [number, number] = [34, 43];
+
+/** The effects a track offers (8 FX1, 9 FX2). */
+export function fxModelsFor(track: number): FxModel[] {
+  return FX_MODELS.filter((m) => track === TRACK.fx1 || m.fx2);
+}
+
+export function fxModel(plug: number): FxModel | undefined {
+  return FX_MODELS.find((m) => m.plug === plug);
+}
+
+/** A track's effect if it offers it, else its default. */
+export function validFxModel(track: number, plug: unknown): number {
+  const fallback = DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
+  return fxModelsFor(track).some((m) => m.plug === plug) ? (plug as number) : fallback;
+}
+
 /** FX2's bytes before it became the fdn reverb (the reverb's defaults): kept pages that still hold them move on. */
 export const LEGACY_FX2_BYTES: readonly number[] = [
   179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0,

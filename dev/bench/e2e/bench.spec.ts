@@ -124,24 +124,114 @@ test("the encoders and the knobs set the engine track's bytes", async ({ page })
   await expect(shape).toHaveAttribute("aria-valuetext", "saw (single)");
 });
 
-test("FX has its own section before GLOBAL: the delay and the fdn reverb, nothing to switch", async ({ page }) => {
+test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, reset gives delay and fdn reverb back", async ({
+  page,
+}) => {
   await open(page);
   const titles = await page.locator("details > summary h2").allTextContents();
   expect(titles.map((t) => t.toLowerCase())).toEqual(["presets", "fx", "global", "output"]);
   await page.locator("summary", { hasText: "fx" }).click();
-  const delay = page.getByRole("region", { name: "fx 1 · delay", exact: true });
-  await expect(delay.getByRole("slider", { name: "timing" })).toHaveAttribute("aria-valuetext", "3/16");
-  const fdn = page.getByRole("region", { name: "fx 2 · fdn reverb", exact: true });
-  await expect(fdn.getByRole("slider", { name: "pre-delay" })).toHaveAttribute("aria-valuetext", "33 ms");
-  await expect(fdn.getByRole("slider", { name: "decay" })).toHaveAttribute("aria-valuenow", "114");
-  await expect(page.getByRole("slider", { name: "model" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "fx 2 · reverb", exact: true })).toHaveCount(0);
+  const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
+  const fx2 = page.getByRole("region", { name: "fx 2", exact: true });
+  const pick1 = page.getByRole("combobox", { name: "fx 1 effect" });
+  const pick2 = page.getByRole("combobox", { name: "fx 2 effect" });
+  await expect(pick1).toHaveValue("34");
+  await expect(pick2).toHaveValue("43");
+  expect(await pick1.locator("option").allTextContents()).toEqual([
+    "delay",
+    "reverb",
+    "dist",
+    "crush",
+    "fdn reverb",
+    "chorus",
+  ]);
+  expect(await pick2.locator("option").allTextContents()).toEqual(["reverb", "dist", "crush", "fdn reverb", "chorus"]);
+  await expect(fx1.getByRole("slider", { name: "timing" })).toHaveAttribute("aria-valuetext", "3/16");
+  await expect(fx2.getByRole("slider", { name: "pre-delay" })).toHaveAttribute("aria-valuetext", "33 ms");
+  await expect(fx2.getByRole("slider", { name: "decay" })).toHaveAttribute("aria-valuenow", "114");
+  // the OS pins FX tracks' pan and level: no knobs for them; the dry level and the track's LFO are there
+  for (const fx of [fx1, fx2]) {
+    for (const name of ["pan", "balance", "level"])
+      await expect(fx.getByRole("slider", { name, exact: true })).toHaveCount(0);
+    await expect(fx.getByRole("slider", { name: "dry level" })).toBeVisible();
+    await expect(fx.getByRole("group", { name: /lfo$/ }).getByRole("slider")).toHaveCount(4);
+  }
+  // another effect: its knob names, its bytes; FX timing only for the effects that use it
+  await pick1.selectOption("99");
+  await expect(fx1.getByRole("slider", { name: "amount", exact: true })).toHaveAttribute("aria-valuenow", "0");
+  await expect(fx1.getByRole("slider", { name: "cutoff", exact: true })).toHaveAttribute("aria-valuenow", "127");
+  await expect(fx1.getByRole("slider", { name: "timing" })).toHaveCount(0);
+  await pick2.selectOption("13");
+  await expect(fx2.getByRole("slider", { name: "depth", exact: true }).first()).toHaveAttribute("aria-valuenow", "255");
+  // kept in this browser (saved a moment after a change)
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("op-zoo-bench:v2") ?? "{}").chain?.fxModels))
+    .toEqual([99, 13]);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+  // the open sections are remembered too
+  if (!(await pick1.isVisible())) await page.locator("summary", { hasText: "fx" }).click();
+  await expect(pick1).toHaveValue("99");
+  await expect(pick2).toHaveValue("13");
+  await page.locator("wb-fx").getByRole("button", { name: "reset", exact: true }).click();
+  await expect(pick1).toHaveValue("34");
+  await expect(pick2).toHaveValue("43");
+  await expect(fx1.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "160");
   await page.locator("summary", { hasText: "global" }).click();
   const global = page.locator("wb-global");
-  await expect(global.getByRole("region", { name: "fx 1 · delay" })).toHaveCount(0);
-  await expect(global.getByRole("region", { name: "master" })).toBeVisible();
+  await expect(global.getByRole("region", { name: "fx 1" })).toHaveCount(0);
+  // the master's chorus: off by default
+  await expect(global.getByRole("region", { name: "master" }).getByRole("slider", { name: "chorus" })).toHaveAttribute(
+    "aria-valuetext",
+    "off",
+  );
   // MIDI keeps only its channel knob
   await expect(page.getByRole("region", { name: "midi" }).locator("p")).toHaveCount(0);
+});
+
+test.describe("an effect under test", () => {
+  test("comes first, its source after the presets; the FX1/FX2 switch moves it", async ({ page }) => {
+    await open(page, "engines/pingpong");
+    const titles = await page.locator("details > summary h2").allTextContents();
+    expect(titles.map((t) => t.toLowerCase())).toEqual(["presets", "synth", "global", "output"]);
+    const fx = page.getByRole("region", { name: "fx", exact: true });
+    const presets = page.locator("summary", { hasText: "presets" });
+    expect((await fx.boundingBox())!.y).toBeLessThan((await presets.boundingBox())!.y);
+    const under = page.getByRole("region", { name: "fx 1 · pingpong" });
+    await expect(under.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
+    await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();
+    await under.getByRole("button", { name: "fx 2" }).click();
+    const moved = page.getByRole("region", { name: "fx 2 · pingpong" });
+    await expect(moved.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
+    await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toHaveValue("34");
+    await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+  });
+
+  test("plays from a synth on the keys or from the loop, started and stopped", async ({ page }) => {
+    await open(page, "engines/pingpong");
+    const peak = page.getByRole("meter", { name: "left peak" });
+    const level = async () => Number(await peak.getAttribute("aria-valuenow"));
+    await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supersaw");
+    await expect(page.locator("wb-opz")).toHaveCount(1);
+    await page.keyboard.down("KeyA");
+    await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-40);
+    await page.keyboard.up("KeyA");
+
+    await page.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
+    await expect(page.locator("wb-opz")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+    await expect(page.locator("wb-source").getByRole("region", { name: "mix" })).toBeVisible();
+    await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
+    await page.getByRole("button", { name: "start", exact: true }).click();
+    await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
+    await page.getByRole("button", { name: "stop", exact: true }).click();
+    await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
+
+    await page.getByRole("group", { name: "source" }).getByRole("button", { name: "engine" }).click();
+    await expect(page.locator("wb-opz")).toHaveCount(1);
+  });
 });
 
 test("on the arp track the lfo row is the arpeggiator, and a held key repeats", async ({ page }) => {
@@ -339,7 +429,7 @@ test.describe("on a phone", () => {
     await page.locator("summary", { hasText: "fx" }).click();
     await page.locator("summary", { hasText: "global" }).click();
     const boxes = [];
-    for (const name of ["fx 1 · delay", "fx 2 · fdn reverb", "play", "tempo and mixer", "master", "midi"]) {
+    for (const name of ["fx 1", "fx 2", "play", "tempo and mixer", "master", "midi"]) {
       boxes.push((await page.getByRole("region", { name, exact: true }).boundingBox())!);
     }
     for (let i = 1; i < boxes.length; i++) {
@@ -347,6 +437,43 @@ test.describe("on a phone", () => {
       expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y + boxes[i - 1]!.height - 1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test.describe("on a copy of an effect", () => {
+  const id = `zz-e2e-fx-${process.pid}`;
+  const dir = join(ROOT, "engines", id);
+  const real = join(ROOT, "engines/pingpong");
+  const realSums: string[] = [];
+
+  test.beforeAll(() => {
+    realSums.push(sha(join(real, "presets.json")), sha(join(real, "plug.json")));
+    cpSync(real, dir, { recursive: true, filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f) });
+  });
+  test.afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+    expect([sha(join(real, "presets.json")), sha(join(real, "plug.json"))]).toEqual(realSums);
+  });
+
+  test("its presets are slot 0's, index 0 the one the OP-Z uses; write mode writes them", async ({ page }) => {
+    const file = join(dir, "presets.json");
+    await open(page, `engines/${id}`);
+    await page.locator("summary", { hasText: "presets" }).click();
+    await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 3 of 14$/)).toBeVisible();
+    const first = page.getByRole("button", { name: /^load preset 0 pingpong/ });
+    await expect(first).toContainText("used by the OP-Z");
+    await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("used by the OP-Z");
+    // turn the effect's feedback, write it over preset 0
+    const feedback = page.getByRole("region", { name: `fx 1 · pingpong` }).getByRole("slider", { name: "feedback" });
+    await feedback.focus();
+    await page.keyboard.press("End");
+    const write = page.getByRole("button", { name: "write mode" });
+    await write.click();
+    await page.getByRole("button", { name: /^write over preset 0 / }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^wrote "pingpong"/ })).toBeVisible();
+    await expect(write).toHaveAttribute("aria-pressed", "false");
+    const saved = JSON.parse(readFileSync(file, "utf8")) as Array<{ slot: number; index: number; values: number[] }>;
+    expect(saved.find((x) => x.slot === 0 && x.index === 0)!.values[0]).toBe(255);
   });
 });
 

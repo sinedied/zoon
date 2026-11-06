@@ -213,10 +213,14 @@ describe("state", () => {
   it("drops what is malformed", () => {
     expect(parseSaved("{")).toEqual(parseSaved(null));
     const p = parseSaved(
-      JSON.stringify({ velocity: 500, input: "laser", engines: { x: { track: 6, bytes: { 6: [1, 2] }, octave: 9 } } }),
+      JSON.stringify({
+        velocity: 500,
+        source: { kind: "laser", engineId: "dev/x" },
+        engines: { x: { track: 6, bytes: { 6: [1, 2] }, octave: 9 } },
+      }),
     );
     expect(p.velocity).toBe(127);
-    expect(p.input).toBe("loop");
+    expect(p.source).toEqual({ kind: "engine", engineId: null });
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
@@ -225,6 +229,7 @@ describe("state", () => {
     const chain = {
       tempo: 96,
       fxTiming: [2, 11] as [number, number],
+      fxModels: [99, 13] as [number, number],
       mixer: [100, 90, 48, 200],
     };
     save({ ...initialState(), chain }, storage);
@@ -236,13 +241,24 @@ describe("state", () => {
     expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
     // FX2 is the fdn reverb: an old saved model is dropped
     expect(parseSaved(JSON.stringify({ chain: { fx2: "reverb" } })).chain).not.toHaveProperty("fx2");
+    // an effect a track doesn't offer (FX2 has no delay) or doesn't exist: the track's default
+    expect(parseSaved(JSON.stringify({ chain: { fxModels: [7, 34] } })).chain.fxModels).toEqual([34, 43]);
+    expect(parseSaved(JSON.stringify({ chain: { fxModels: [109, 35] } })).chain.fxModels).toEqual([109, 35]);
+  });
+
+  it("remembers an effect's source", () => {
+    const storage = new MemoryStorage();
+    save({ ...initialState(), source: { kind: "loop", engineId: "engines/saw" } }, storage);
+    expect(loadSaved(storage).source).toEqual({ kind: "loop", engineId: "engines/saw" });
+    expect(parseSaved(null).source).toEqual({ kind: "engine", engineId: null });
   });
 
   it("remembers the folding sections", () => {
     const storage = new MemoryStorage();
-    expect(parseSaved(null).sections).toEqual({ presets: false, fx: false, global: false, output: true });
-    save({ ...initialState(), sections: { presets: true, fx: true, global: true, output: false } }, storage);
-    expect(loadSaved(storage).sections).toEqual({ presets: true, fx: true, global: true, output: false });
+    expect(parseSaved(null).sections).toEqual({ presets: false, fx: false, synth: true, global: false, output: true });
+    const open = { presets: true, fx: true, synth: false, global: true, output: false };
+    save({ ...initialState(), sections: open }, storage);
+    expect(loadSaved(storage).sections).toEqual(open);
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
     expect(bad.sections).toEqual({ ...defaultSections(), global: true });
   });

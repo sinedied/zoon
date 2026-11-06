@@ -5,16 +5,19 @@
  */
 
 import type { TweakDef } from "@op-zoo/opz";
+import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
-import type { FromWorklet, InputKind, Meter } from "./audio/messages.ts";
+import type { FromWorklet, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
 import { type BuildResult, type EngineInfo, engineGroups } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
 import {
   clampByte,
-  defaultBytes,
+  DEFAULT_FX_MODELS,
   defaultTrack,
+  fxModel,
+  fxModelsFor,
   LEGACY_FX2_BYTES,
   migrateArpBytes,
   modelBytes,
@@ -44,6 +47,8 @@ export class Bench {
   #meterListeners = new Set<(m: Meter) => void>();
   #module: ArrayBuffer | null = null;
   #moduleVersion = -1;
+  /** The build the module came from (engine, or effect + source synth). */
+  #moduleKey = "";
   /** When the page last loaded the module again after a bench error (ms). */
   #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
@@ -62,6 +67,40 @@ export class Bench {
 
   get isDrum(): boolean {
     return this.engine?.kind === "drum";
+  }
+
+  /** The engine is an effect: FX-engine mode (the FX section first, a source playing into it). */
+  get isFxMode(): boolean {
+    return this.engine?.kind === "fx";
+  }
+
+  /** The synths of engines/ an effect can be fed by. */
+  get synths(): EngineInfo[] {
+    return store.value.engines.filter((e) => e.kind === "synth");
+  }
+
+  /** In FX-engine mode with an engine source: the synth linked in (the chosen one, else supersaw, else the first). */
+  get sourceEngine(): EngineInfo | undefined {
+    const s = store.value;
+    if (!this.isFxMode || s.source.kind !== "engine") return undefined;
+    const synths = this.synths;
+    return (
+      synths.find((e) => e.id === s.source.engineId) ?? synths.find((e) => e.id === "engines/supersaw") ?? synths[0]
+    );
+  }
+
+  /** The track the keys, the OP-Z and its rows play: the engine's, or in FX-engine mode the source's (lead). */
+  get playTrack(): number {
+    return this.isFxMode ? TRACK.lead : store.value.track;
+  }
+
+  /** The lead's bytes for a source synth: its lead preset, its FX send to the tested track turned up. */
+  #sourceBytes(src: EngineInfo | undefined, testTrack: number, keep?: readonly number[]): number[] {
+    const b = src ? startBytes(src.presets, "synth", TRACK.lead) : [...(keep ?? startBytes([], "synth", TRACK.lead))];
+    b[P.fx1] = keep ? (keep[P.fx1] ?? 0) : 0;
+    b[P.fx2] = keep ? (keep[P.fx2] ?? 0) : 0;
+    b[testTrack === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
+    return b;
   }
 
   async init(): Promise<void> {
@@ -84,7 +123,7 @@ export class Bench {
     store.set({
       engines,
       velocity: saved.velocity,
-      input: saved.input,
+      source: saved.source,
       chain: saved.chain,
       sections: saved.sections,
     });
@@ -111,11 +150,20 @@ export class Bench {
     };
     /* saved before FX2 became the fdn reverb: untouched reverb defaults become the fdn reverb's */
     if (bytes[TRACK.fx2]?.every((b, i) => b === LEGACY_FX2_BYTES[i])) bytes[TRACK.fx2] = modelBytes(TRACK.fx2);
-    if (!bytes[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
+    /* an effect under test: its own bytes on its track, not that track's built-in effect's */
+    if (!memory?.bytes?.[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
+    /* an effect's source plays on the lead, its send turned up to the tested track */
+    if (engine.kind === "fx" && !bytes[TRACK.lead]) {
+      const synths = store.value.engines.filter((x) => x.kind === "synth");
+      const src =
+        synths.find((x) => x.id === store.value.source.engineId) ?? synths.find((x) => x.id === "engines/supersaw");
+      bytes[TRACK.lead] = this.#sourceBytes(src ?? synths[0], track);
+    }
     /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */
     if (engine.kind === "synth" && bytes[TRACK.arp]) bytes[TRACK.arp] = migrateArpBytes(bytes[TRACK.arp]);
     this.#module = null;
     this.#moduleVersion = -1;
+    this.#moduleKey = "";
     store.set({
       engineId: id,
       track,
@@ -141,23 +189,25 @@ export class Bench {
     if (!id) return;
     store.set({ building: true });
     try {
-      await this.#onBuild(await server.build(id));
+      await this.#onBuild(await server.build(id, this.sourceEngine?.id));
     } catch (e) {
       store.set({ building: false, notice: `build request failed: ${(e as Error).message}` });
     }
   }
 
   async #onBuild(r: BuildResult): Promise<void> {
-    if (r.engine !== store.value.engineId) return;
+    if (r.engine !== store.value.engineId || (r.source ?? undefined) !== this.sourceEngine?.id) return;
     if (r.building) {
       store.set({ building: true });
       return;
     }
     store.set({ build: r, building: false });
-    if (!r.ok || r.version === this.#moduleVersion) return;
+    const key = r.source ? `${r.engine}+${r.source}` : r.engine;
+    if (!r.ok || (r.version === this.#moduleVersion && key === this.#moduleKey)) return;
     try {
-      this.#module = await server.wasm(r.engine, r.version);
+      this.#module = await server.wasm(r.engine, r.version, r.source);
       this.#moduleVersion = r.version;
+      this.#moduleKey = key;
       this.#load();
     } catch (e) {
       store.set({ notice: (e as Error).message });
@@ -181,12 +231,9 @@ export class Bench {
     if (!recovery && s.benchError) store.set({ benchError: null });
     const tracks: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(s.bytes)) if (Number(t) !== s.track) tracks[Number(t)] = b;
-    if (engine?.kind === "fx") {
-      /* an effect's input plays as the lead track, through its send to the effect's track */
-      const lead = defaultBytes();
-      lead[s.track === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
-      tracks[TRACK.lead] = lead;
-    }
+    const fx = engine?.kind === "fx";
+    if (fx) tracks[TRACK.lead] = s.bytes[TRACK.lead] ?? this.#sourceBytes(this.sourceEngine, s.track);
+    const src = this.sourceEngine;
     this.#contractKey = "";
     this.audio.send({
       type: "load",
@@ -195,7 +242,8 @@ export class Bench {
       params: s.bytes[s.track] ?? startBytes([], engine?.kind ?? "synth", s.track),
       tracks,
       tweaks: tweakTable(this.tweakDefs, s.tweaks),
-      input: s.input,
+      source: src && this.#moduleKey.includes("+") ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
+      loop: fx && s.source.kind === "loop" && s.loop.playing,
       chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
     });
   }
@@ -359,9 +407,111 @@ export class Bench {
     store.set((s) => ({ sections: { ...s.sections, [name]: open } }));
   }
 
-  setInput(kind: InputKind): void {
-    this.audio.send({ type: "input", kind });
-    store.set({ input: kind });
+  /* ---- FX1/FX2's effects, and an effect under test's source --------------------------------------------------- */
+
+  /** FX1 (8) or FX2 (9)'s effect, as picking it on the OP-Z: its bytes are the effect's, its tail cleared. */
+  setFxModel(track: number, plug: number): void {
+    const model = fxModel(plug);
+    if (!model || !fxModelsFor(track).includes(model)) return;
+    const k = track === TRACK.fx2 ? 1 : 0;
+    /* the effect under test's track keeps its bytes: the choice applies when the engine moves to the other track */
+    const testing = this.isFxMode && store.value.track === track;
+    store.set((s) => {
+      const fxModels: [number, number] = [...s.chain.fxModels];
+      fxModels[k] = plug;
+      return { chain: { ...s.chain, fxModels }, bytes: testing ? s.bytes : { ...s.bytes, [track]: [...model.bytes] } };
+    });
+    if (testing) return;
+    this.audio.send({ type: "fxModel", track, plug });
+  }
+
+  /** FX1 back to delay, FX2 to fdn reverb (the tested track's effect only changes in the page). */
+  resetFx(): void {
+    this.setFxModel(TRACK.fx1, DEFAULT_FX_MODELS[0]);
+    this.setFxModel(TRACK.fx2, DEFAULT_FX_MODELS[1]);
+  }
+
+  /** What plays into the effect under test: a synth of engines/ (a build with it linked in) or the loop. */
+  setSource(kind: "engine" | "loop", engineId?: string): void {
+    const s = store.value;
+    const before = this.sourceEngine?.id;
+    const next = { kind, engineId: kind === "engine" ? (engineId ?? s.source.engineId) : s.source.engineId };
+    store.set({ source: next });
+    const src = this.sourceEngine;
+    if (src && src.id !== before) {
+      /* a new synth: its lead preset, the lead's sends kept */
+      store.set((st) => ({
+        bytes: { ...st.bytes, [TRACK.lead]: this.#sourceBytes(src, st.track, st.bytes[TRACK.lead]) },
+      }));
+    }
+    if (kind === "engine" && s.loop.playing) this.setLoop(false);
+    if (src?.id !== before) {
+      this.panic();
+      this.#module = null;
+      this.#moduleVersion = -1;
+      this.#moduleKey = "";
+      void this.rebuild();
+    }
+  }
+
+  /** Start or stop the loop (it plays in the lead's place, through its sends). */
+  setLoop(playing: boolean): void {
+    store.set((s) => ({ loop: { ...s.loop, playing } }));
+    if (playing && !this.audio.node) {
+      void this.startAudio().then(() => this.audio.send({ type: "loop", playing: store.value.loop.playing }));
+      return;
+    }
+    this.audio.send({ type: "loop", playing });
+  }
+
+  /** A WAV or AIFF file instead of the groove: decoded, resampled to 44.1 kHz (at most 60 s). */
+  async setLoopFile(file: File): Promise<void> {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const ctx = new OfflineAudioContext(1, 1, 44100);
+      let buffer: AudioBuffer;
+      if (isAiff(bytes)) {
+        const d = decodeAiff(bytes);
+        buffer = new AudioBuffer({
+          length: Math.max(1, d.channels[0]!.length),
+          sampleRate: d.sampleRate,
+          numberOfChannels: d.channels.length,
+        });
+        d.channels.forEach((c, i) => {
+          buffer.copyToChannel(c, i);
+        });
+      } else {
+        buffer = await ctx.decodeAudioData(bytes.slice().buffer);
+      }
+      if (buffer.sampleRate !== 44100) {
+        const off = new OfflineAudioContext(
+          buffer.numberOfChannels,
+          Math.ceil((buffer.length * 44100) / buffer.sampleRate),
+          44100,
+        );
+        const node = off.createBufferSource();
+        node.buffer = buffer;
+        node.connect(off.destination);
+        node.start();
+        buffer = await off.startRendering();
+      }
+      const frames = Math.min(buffer.length, 60 * 44100);
+      const left = buffer.getChannelData(0).slice(0, frames);
+      const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice(
+        0,
+        frames,
+      );
+      this.audio.send({ type: "loopFile", left, right });
+      store.set((s) => ({ loop: { ...s.loop, file: file.name } }));
+    } catch (e) {
+      this.toast(`${file.name}: ${(e as Error).message || "not a sound file the browser reads"}`);
+    }
+  }
+
+  /** The groove again instead of the file. */
+  clearLoopFile(): void {
+    this.audio.send({ type: "loopGroove" });
+    store.set((s) => ({ loop: { ...s.loop, file: null } }));
   }
 
   /* ---- parameters and tweaks -------------------------------------------------------------------------------- */
@@ -396,11 +546,27 @@ export class Bench {
     const engine = this.engine;
     if (!engine || !tracksFor(engine.kind).includes(track) || track === store.value.track) return;
     this.panic();
-    store.set((s) => ({
-      track,
-      bytes: s.bytes[track] ? s.bytes : { ...s.bytes, [track]: startBytes(engine.presets, engine.kind, track) },
-      presetCurrent: null,
-    }));
+    store.set((s) => {
+      const bytes = s.bytes[track]
+        ? { ...s.bytes }
+        : { ...s.bytes, [track]: startBytes(engine.presets, engine.kind, track) };
+      /* an effect moving between FX1 and FX2: its bytes and the source's sends follow it, the track it leaves gets its
+         built-in effect back */
+      if (engine.kind === "fx") {
+        const from = s.track;
+        bytes[track] = [...(s.bytes[from] ?? startBytes(engine.presets, engine.kind, track))];
+        const plug = s.chain.fxModels[from === TRACK.fx2 ? 1 : 0]!;
+        bytes[from] = [...(fxModel(plug)?.bytes ?? startBytes([], "fx", from))];
+      }
+      const lead = bytes[TRACK.lead];
+      if (engine.kind === "fx" && lead) {
+        const swapped = [...lead];
+        swapped[P.fx1] = lead[P.fx2]!;
+        swapped[P.fx2] = lead[P.fx1]!;
+        bytes[TRACK.lead] = swapped;
+      }
+      return { track, bytes, presetCurrent: null };
+    });
     this.#load();
   }
 

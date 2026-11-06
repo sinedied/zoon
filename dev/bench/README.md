@@ -17,7 +17,8 @@ into one WebAssembly module (`npm run opz -- wasm <engine>`), run block by block
 the same code as opzsim, so the same bits (tests render scenarios both ways, with and without the OS chain, and compare
 every sample): what the host model does is what you hear. That is the OS around the engine (envelopes, parameter
 smoothing, LFO, voices, note styles, portamento) and the chain after it, always on: the track filter (skipped when
-`plug.json` has flag `0x04`), the mixer, the FX1 delay and FX2 fdn reverb sends (squared with flag `0x20`) and the master,
+`plug.json` has flag `0x04`), the mixer, the FX1 and FX2 sends (squared with flag `0x20`) into the effects picked there
+(delay and fdn reverb by default) and the master with its chorus,
 so the output is the OP-Z's (opzsim's `chain on`; websim's `ws_chain` can still turn it off). Saving an engine's `.c`,
 `.h` or `plug.json`, an SDK header or the host model rebuilds the module and swaps it into the running audio, keeping
 the track, knobs, tweaks, chain settings and held notes; a build error turns the status dot red and the last good
@@ -66,22 +67,40 @@ Top to bottom, in one column on a phone:
   new preset at the slot's next free index (14 per slot), straight into the engine's `presets.json` through the dev
   server, in the file's own format; write mode turns off after each save. **Export all** downloads the whole
   presets.json.
-- **FX** (folding): the send effects, tracks 8 and 9 of the OS chain, starting at the project defaults: FX1 delay
-  (with its FX timing, 1/128 to 4 bars, default 3/16) and FX2 fdn reverb (with its pre-delay, the same FX timing). An
-  effect engine takes the FX1 or FX2 page, and the lead track's sends feed it.
-- **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave; an
-  effect's input), tempo and the project mixer (drum, synth, punch, master), the master track (11) and MIDI (which
-  channels play).
+- **FX** (folding): the send effects, tracks 8 and 9 of the OS chain. Each picks its effect from the OP-Z's list for
+  that track (FX1: delay, reverb, dist, crush, fdn reverb, chorus; FX2 the same without delay; `ws_fx_model`), which
+  loads the bytes a project gives it; its knobs are P1/P2 by the effect's names, filter, reso, the sending tracks' dry
+  level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars, default 3/16; the fdn
+  reverb's pre-delay) and the track's LFO. No pan or level: the OS pins them at centre and full on FX tracks (only the
+  LFO moves them). **reset** gives FX1 its delay and FX2 its fdn reverb back. The picks are kept in this browser.
+- **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave), tempo and
+  the project mixer (drum, synth, punch, master), the master track (11: chorus on P1, off at 0, drive, filter,
+  resonance) and MIDI (which channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31).
+
+**An effect engine** (kind `fx`) is tested in place, with the page reordered around it: its name, summary and
+tweaks; then **FX**, the engine on FX1 or FX2 (a switch moves it; its P1/P2 by plug.json's names, filter, reso, dry
+level, FX timing and LFO; the other track keeps its picker); then **Presets** (slot 0; index 0 is marked "used by the
+OP-Z", the only one the device applies, when the plug is picked); then **Synth**, its source, which plays in the lead
+track's place so the lead's sends feed it:
+
+- **engine**: a synth of `engines/` (supersaw at first) on the lead, played by the keys and drawn on the OP-Z with its
+  rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
+  (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
+- **loop**: op-zoo's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
+  deterministic) or a WAV/AIFF file dropped or chosen (decoded, resampled to 44.1 kHz, at most 60 s), with **start** and
+  **stop**; it plays through `ws_loop_input`, and the lead's mix row (sends, pan, level) sits under it.
+
+Then Global and Output as for any engine.
 
 The **engine contract** in the status popover is what opzsim warns about, from its probe renders of the first notes:
 the envelope not updated, velocity, P1, P2, level, pan or pitch doing nothing, the filter read without flag `0x04`,
 OS-handled bytes read.
 
 Every control is a knob: drag up or right (Shift: fine), the wheel, or the arrows, Page Up/Down, Home and End when
-focused; double click resets it. Which sections are open, the tempo, mixer and FX timing are kept in this browser, the
-track, bytes, tweaks, octave and snapshots per engine.
+focused; double click resets it. Which sections are open, the tempo, mixer, FX timing and effects and an effect's
+source are kept in this browser, the track, bytes, tweaks, octave and snapshots per engine.
 
 The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
 speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
@@ -99,22 +118,24 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | Path | |
 |---|---|
-| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds, watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode) |
-| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host |
+| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode) |
+| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file) and AIFF decoding (`audiofile.ts`) |
 | [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the status dot, the contract's messages (unit-tested) |
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
-| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
+| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the op-zoo wordmark, light and dark |
 
-Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, and the WebAssembly build against
-opzsim, panic included), `npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit: a note
-moves the meters, no audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays
-F, Z/X change the octave, the encoders and knobs set bytes, FX in its own section with the fdn reverb alone, the arp
-track's page and a held key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the
-engines by kind and the encoders in view without scrolling sideways, and on a temporary copy of an engine
-(`engines/zz-e2e-*`, removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase
-with × on the hovered row only, and write mode writes presets.json and turns off). `npx playwright install webkit` once
-for the WebKit run. `node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page,
-mobile, mobile-burger, snapshots-menu, presets, presets-write, presets-after-save and menu-phone PNGs while `npm run
-bench` runs (the engine's own files are never written).
+Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, FX1/FX2's lists and reset, the loop
+and AIFF decoding, and the WebAssembly build against opzsim, panic, the effects' bytes and a source synth included),
+`npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit: a note moves the meters, no
+audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
+octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, an effect under test (the sections' order, the
+FX1/FX2 switch, the engine and loop sources, the loop started and stopped, its presets), the arp track's page and a held
+key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the engines by kind and the
+encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`, removed after)
+the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase with × on the hovered row only, and
+write mode writes presets.json and turns off). `npx playwright install webkit` once for the WebKit run. `node
+dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
+snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode and fx-mode-loop PNGs while
+`npm run bench` runs (the engine's own files are never written).

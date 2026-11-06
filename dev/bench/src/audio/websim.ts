@@ -36,6 +36,17 @@ export interface Ws {
   ws_plug_flags(flags: number): void;
   ws_tempo(bpm: number): void;
   ws_fx_timing(track: number, index: number): void;
+  /** FX1/FX2's effect by TE's plug id: 0, or −1 when the track doesn't offer it. */
+  ws_fx_model(track: number, plug: number): number;
+  /** The 18 bytes an effect starts with (a pointer), 0 if unknown. */
+  ws_fx_model_bytes(plug: number): number;
+  /** Before ws_setup, in a build with a source synth: its track and bytes; 0, −1 without a source, −2 bad track. */
+  ws_source(track: number, params: number): number;
+  ws_source_track(): number;
+  ws_track_note(track: number, note: number, velocity: number): void;
+  ws_track_bend(track: number, cents: number): void;
+  /** External audio for the next block, in the lead track's place (the same buffer as ws_input). */
+  ws_loop_input(): number;
   ws_contract(): number;
   ws_contract_probes(): number;
   ws_contract_host(): number;
@@ -125,8 +136,12 @@ export interface SetupOptions {
     plugFlags?: number;
     tempo?: number;
     fxTiming?: readonly [number, number];
+    /** FX1 and FX2's effects by TE's plug id (not on the engine's own track). */
+    fxModels?: readonly [number, number];
     mixer?: readonly number[];
   };
+  /** An effect under test with a synth linked in (opz wasm --source): the synth's track (4–7) and its bytes. */
+  source?: { track: number; params: readonly number[] };
   print?: (text: string) => void;
 }
 
@@ -152,8 +167,18 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
   opts.tweaks?.forEach((v, i) => {
     ws.ws_tweak(i, v);
   });
-  const p = ws.malloc(18);
-  new Uint8Array(ws.memory.buffer, p, 18).set(opts.params);
+  const bytes18 = (b: readonly number[]) => {
+    const ptr = ws.malloc(18);
+    new Uint8Array(ws.memory.buffer, ptr, 18).set(b);
+    return ptr;
+  };
+  if (opts.source) {
+    const sp = bytes18(opts.source.params);
+    const sc = ws.ws_source(opts.source.track, sp);
+    ws.free(sp);
+    if (sc !== 0) throw new SetupError(`no source synth on track ${opts.source.track} (ws_source ${sc})`, "");
+  }
+  const p = bytes18(opts.params);
   const code = ws.ws_setup(opts.track, p);
   ws.free(p);
   if (code !== 0) throw new SetupError(`the engine was refused (setup ${code})`, readCString(ws, ws.ws_log()));
@@ -168,6 +193,9 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
       ws.ws_mixer(group, byte);
     });
     ws.ws_chain(chain.on ? 1 : 0);
+    chain.fxModels?.forEach((plug, i) => {
+      if (8 + i !== opts.track) ws.ws_fx_model(8 + i, plug);
+    });
   }
   for (const [track, b] of Object.entries(opts.tracks ?? {})) {
     b.forEach((v, i) => {
@@ -186,6 +214,18 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
 export function renderBlock(ws: Ws): Int32Array {
   const ptr = ws.ws_block();
   return new Int32Array(ws.memory.buffer, ptr, 2 * BLOCK_FRAMES);
+}
+
+/** The loop's input for the next block (ws_loop_input): 128 interleaved Q31 values to fill before `renderBlock`. */
+export function loopInput(ws: Ws): Int32Array {
+  const ptr = ws.ws_loop_input();
+  return new Int32Array(ws.memory.buffer, ptr, 2 * BLOCK_FRAMES);
+}
+
+/** The 18 bytes an effect of FX1/FX2 starts with (ws_fx_model_bytes), or null. */
+export function fxModelBytes(ws: Ws, plug: number): number[] | null {
+  const ptr = ws.ws_fx_model_bytes(plug);
+  return ptr ? [...new Uint8Array(ws.memory.buffer, ptr, 18)] : null;
 }
 
 /** An effect's input for the next block: 128 interleaved Q31 values to fill before `renderBlock`. */

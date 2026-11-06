@@ -1,14 +1,14 @@
 /** Messages between the page (engine-host.ts) and the AudioWorklet (worklet.ts). */
 
-export type InputKind = "silence" | "saw" | "noise" | "loop" | "keys";
-
-/** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing, mixer levels. */
+/** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing and effects, mixer levels. */
 export interface ChainSettings {
   on: boolean;
   plugFlags: number;
   tempo: number;
   /** FX timing of FX1 and FX2 (0..23). */
   fxTiming: [number, number];
+  /** FX1 and FX2's effects, by TE's plug id (ws_fx_model; a track playing the engine under test ignores its own). */
+  fxModels: [number, number];
   /** drum, synth, punch, master */
   mixer: number[];
 }
@@ -24,14 +24,22 @@ export type ToWorklet =
       tracks: Record<number, number[]>;
       /** Tweak values in table order. */
       tweaks: number[];
-      input: InputKind;
+      /** An effect under test with a source synth linked in: the synth's track and bytes (ws_source). */
+      source?: { track: number; params: number[] };
+      /** The loop plays (ws_loop_input, in the lead's place). */
+      loop: boolean;
       chain: ChainSettings;
     }
   | { type: "note"; note: number; velocity: number }
   | { type: "param"; track?: number; index: number; value: number }
   | { type: "tweak"; index: number; value: number }
   | { type: "bend"; cents: number }
-  | { type: "input"; kind: InputKind }
+  /** FX1 (8) or FX2 (9)'s effect (ws_fx_model): its tail cleared, its bytes loaded (the page sends them after). */
+  | { type: "fxModel"; track: number; plug: number }
+  /** The loop: playing or not; a sound file at 44.1 kHz instead of the groove (null: the groove again). */
+  | { type: "loop"; playing: boolean }
+  | { type: "loopFile"; left: Float32Array; right: Float32Array }
+  | { type: "loopGroove" }
   | { type: "chain"; on: boolean }
   | { type: "mixer"; group: number; value: number }
   | { type: "tempo"; bpm: number }

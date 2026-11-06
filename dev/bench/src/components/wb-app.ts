@@ -22,6 +22,7 @@ import "./wb-opz.ts";
 import "./wb-presets.ts";
 import "./wb-rows.ts";
 import "./wb-scope.ts";
+import "./wb-source.ts";
 import "./wb-tweaks.ts";
 
 /** Below these widths the nav bar folds the picker and MIDI into a menu, then shows the single dial for the wordmark. */
@@ -394,6 +395,19 @@ export class WbApp extends LitElement {
       .device {
         overflow: clip;
       }
+      .fx-main {
+        display: grid;
+        gap: var(--s3);
+        border-top: 1px solid var(--rule-strong);
+        padding-top: var(--s3);
+      }
+      .fx-main h2 {
+        font-stretch: 87.5%;
+        font-weight: 700;
+        font-size: var(--text-lg);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
       .device wb-opz {
         width: var(--dev-w);
         margin-left: calc(100cqi - var(--dev-w));
@@ -731,13 +745,18 @@ export class WbApp extends LitElement {
     </details>`;
   }
 
-  render() {
+  /**
+   * The OP-Z and its rows for the track the keys play: the engine's, or in FX-engine mode its source synth's (lead).
+   */
+  #device() {
     const s = this.#state.value;
-    const e = bench.engine;
-    const bytes = bench.bytesOf(s.track);
+    const fxMode = bench.isFxMode;
+    const e = fxMode ? bench.sourceEngine : bench.engine;
+    const track = bench.playTrack;
+    const bytes = bench.bytesOf(track);
     const flags = e?.manifest.plug?.flags ?? 0;
     const opts = { p1Bipolar: !!(flags & 0x08), p2Bipolar: !!(flags & 0x10), fx: e?.kind === "fx" };
-    const defaults = e ? startBytes(e.presets, e.kind, s.track) : bytes;
+    const defaults = e ? startBytes(e.presets, e.kind, track) : bytes;
     const names = e?.manifest.plug?.parameter_names ?? ["p1", "p2"];
     const dials: DialView[] = [P.p1, P.p2, P.filter, P.resonance].map((i, k) => {
       const v = paramView(i, opts);
@@ -749,6 +768,37 @@ export class WbApp extends LitElement {
         reset: defaults[i] ?? 0,
       };
     });
+    return html`<section class="device" aria-label="op-z">
+        <wb-opz
+          .dials=${dials}
+          .held=${s.held}
+          .octave=${s.octave}
+          .drum=${e?.kind === "drum"}
+          .engine=${e?.name ?? ""}
+          @dial=${(ev: CustomEvent<{ index: number; value: number }>) =>
+            bench.setParam(track, [P.p1, P.p2, P.filter, P.resonance][ev.detail.index]!, ev.detail.value)}
+          @key-down=${(ev: CustomEvent<{ index: number }>) => bench.keyDown(ev.detail.index)}
+          @key-up=${(ev: CustomEvent<{ index: number }>) => bench.keyUp(ev.detail.index)}
+          @octave=${(ev: CustomEvent<{ delta: number }>) => bench.setOctave(s.octave + ev.detail.delta)}
+        ></wb-opz>
+      </section>
+      <p class="hint">
+        <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·
+        <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Z</kbd> <kbd>X</kbd> octave, <kbd>Esc</kbd> all notes off.
+      </p>
+      <wb-rows
+        .bytes=${bytes}
+        .defaults=${defaults}
+        .fx=${e?.kind === "fx"}
+        .arp=${e?.kind === "synth" && track === TRACK.arp}
+        @param=${(ev: CustomEvent<{ index: number; value: number }>) =>
+          bench.setParam(track, ev.detail.index, ev.detail.value)}
+      ></wb-rows>`;
+  }
+
+  render() {
+    const s = this.#state.value;
+    const fxMode = bench.isFxMode;
     return html`
       <header class="top">
         <span class="brand">
@@ -786,35 +836,28 @@ export class WbApp extends LitElement {
               <wb-tweaks></wb-tweaks>
             </section>
           </div>
-          <section class="device" aria-label="op-z">
-            <wb-opz
-              .dials=${dials}
-              .held=${s.held}
-              .octave=${s.octave}
-              .drum=${e?.kind === "drum"}
-              .engine=${e?.name ?? ""}
-              @dial=${(ev: CustomEvent<{ index: number; value: number }>) =>
-                bench.setParam(s.track, [P.p1, P.p2, P.filter, P.resonance][ev.detail.index]!, ev.detail.value)}
-              @key-down=${(ev: CustomEvent<{ index: number }>) => bench.keyDown(ev.detail.index)}
-              @key-up=${(ev: CustomEvent<{ index: number }>) => bench.keyUp(ev.detail.index)}
-              @octave=${(ev: CustomEvent<{ delta: number }>) => bench.setOctave(s.octave + ev.detail.delta)}
-            ></wb-opz>
-          </section>
-          <p class="hint">
-            <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·
-            <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Z</kbd> <kbd>X</kbd> octave, <kbd>Esc</kbd> all notes off.
-          </p>
-          <wb-rows
-            .bytes=${bytes}
-            .defaults=${defaults}
-            .fx=${e?.kind === "fx"}
-            .arp=${e?.kind === "synth" && s.track === TRACK.arp}
-            @param=${(ev: CustomEvent<{ index: number; value: number }>) =>
-              bench.setParam(s.track, ev.detail.index, ev.detail.value)}
-          ></wb-rows>
+          ${
+            fxMode
+              ? html`<section class="fx-main" aria-label="fx">
+                  <h2>fx</h2>
+                  <wb-fx></wb-fx>
+                </section>`
+              : this.#device()
+          }
         </div>
         ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
-        ${this.#section("fx", "fx", html`<wb-fx></wb-fx>`)}
+        ${
+          fxMode
+            ? this.#section(
+                "synth",
+                "synth",
+                html`<div class="stage">
+                  <wb-source></wb-source>
+                  ${s.source.kind === "engine" && bench.sourceEngine ? this.#device() : ""}
+                </div>`,
+              )
+            : this.#section("fx", "fx", html`<wb-fx></wb-fx>`)
+        }
         ${this.#section("global", "global", html`<wb-global></wb-global>`)}
         ${this.#section("output", "output", html`<wb-scope></wb-scope>`)}
       </main>

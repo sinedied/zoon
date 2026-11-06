@@ -1,7 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { StoreController } from "../../../../app/src/state/store.ts";
 import { base } from "../../../../app/src/styles/shared.ts";
-import type { InputKind } from "../audio/messages.ts";
 import { bench } from "../bench.ts";
 import { OCTAVE_MAX, OCTAVE_MIN } from "../model/keys.ts";
 import {
@@ -21,23 +20,23 @@ import { startBytes } from "../model/presets.ts";
 import { store, TEMPO_MAX, TEMPO_MIN } from "../state.ts";
 import "./wb-knob.ts";
 
-type Knob = { index: number; label?: string };
+type Knob = { index: number; label?: string; format?: (byte: number) => string };
 
-/** The master track's page in the OS chain (track 11): drive, filter and resonance. */
+/** The master track's page in the OS chain (track 11): chorus (P1, off at 0), drive, filter and resonance. */
 const MASTER: readonly Knob[] = [
+  { index: P.p1, label: "chorus", format: (b) => (b === 0 ? "off" : String(b)) },
   { index: P.p2, label: "drive" },
   { index: P.filter },
   { index: P.resonance, label: "reso" },
 ];
 
-const INPUTS: readonly InputKind[] = ["loop", "saw", "noise", "keys", "silence"];
 const CHANNELS = ["track", "all"] as const;
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
 /**
  * Everything around the engine's track but the send effects (their own section), as knobs: playing (track, note
- * style, portamento, velocity, bend, octave, an effect's input), the tempo and the project mixer, the OS chain's
- * master (track 11) and which MIDI channels play (MIDI connects by itself).
+ * style, portamento, velocity, bend, octave; for an effect under test, its source synth's), the tempo and the project
+ * mixer, the OS chain's master (track 11: chorus, drive, filter, resonance) and which MIDI channels play.
  */
 export class WbGlobal extends LitElement {
   #state = new StoreController(this, store);
@@ -75,7 +74,7 @@ export class WbGlobal extends LitElement {
       .value=${value}
       .reset=${reset}
       .label=${k.label ?? view.label}
-      .display=${view.format(value)}
+      .display=${(k.format ?? view.format)(value)}
       .bipolar=${view.bipolar}
       @change=${(e: CustomEvent<number>) => bench.setParam(track, index, e.detail)}
     ></wb-knob>`;
@@ -86,21 +85,28 @@ export class WbGlobal extends LitElement {
     const e = bench.engine;
     if (!e) return "";
     const tracks = tracksFor(e.kind);
-    const bytes = bench.bytesOf(s.track);
-    const defaults = startBytes(e.presets, e.kind, s.track);
+    /* an effect under test: the keys play its source synth (on the lead) */
+    const track = bench.playTrack;
+    const src = bench.isFxMode ? bench.sourceEngine : e;
+    const bytes = bench.bytesOf(track);
+    const defaults = src ? startBytes(src.presets, src.kind, track) : bytes;
     const style = enumParam(P.noteStyle)!;
-    const synth = e.kind === "synth";
+    const synth = src?.kind === "synth";
     return html`<section aria-label="play">
       <h3>play</h3>
       <div class="knobs">
-        <wb-knob
-          title=${tracks.map((t) => `${TRACK_NAMES[t]}: ${t < TRACK_VOICES.length ? TRACK_VOICES[t] : 1} voices`).join(", ")}
-          .options=${tracks.map((t) => TRACK_NAMES[t]!)}
-          .value=${Math.max(0, tracks.indexOf(s.track))}
-          .reset=${Math.max(0, tracks.indexOf(defaultTrack(e.kind)))}
-          label="track"
-          @change=${(ev: CustomEvent<number>) => bench.setTrack(tracks[ev.detail]!)}
-        ></wb-knob>
+        ${
+          bench.isFxMode
+            ? ""
+            : html`<wb-knob
+                title=${tracks.map((t) => `${TRACK_NAMES[t]}: ${t < TRACK_VOICES.length ? TRACK_VOICES[t] : 1} voices`).join(", ")}
+                .options=${tracks.map((t) => TRACK_NAMES[t]!)}
+                .value=${Math.max(0, tracks.indexOf(s.track))}
+                .reset=${Math.max(0, tracks.indexOf(defaultTrack(e.kind)))}
+                label="track"
+                @change=${(ev: CustomEvent<number>) => bench.setTrack(tracks[ev.detail]!)}
+              ></wb-knob>`
+        }
         ${
           synth
             ? html`<wb-knob
@@ -108,21 +114,9 @@ export class WbGlobal extends LitElement {
                 .value=${style.index(bytes[P.noteStyle] ?? 0)}
                 .reset=${style.index(defaults[P.noteStyle] ?? 0)}
                 label="note style"
-                @change=${(ev: CustomEvent<number>) => bench.setParam(s.track, P.noteStyle, style.byte(ev.detail))}
+                @change=${(ev: CustomEvent<number>) => bench.setParam(track, P.noteStyle, style.byte(ev.detail))}
               ></wb-knob>
-              ${this.#trackKnob(P.portamento, { index: P.portamento }, s.track, bytes[P.portamento] ?? 0, defaults[P.portamento] ?? 0, false)}`
-            : ""
-        }
-        ${
-          e.kind === "fx"
-            ? html`<wb-knob
-                title="what the effect hears: it plays as the lead track, sent to the effect (keys: the keyboard plays a saw into it)"
-                .options=${INPUTS}
-                .value=${Math.max(0, INPUTS.indexOf(s.input))}
-                .reset=${0}
-                label="input"
-                @change=${(ev: CustomEvent<number>) => bench.setInput(INPUTS[ev.detail]!)}
-              ></wb-knob>`
+              ${this.#trackKnob(P.portamento, { index: P.portamento }, track, bytes[P.portamento] ?? 0, defaults[P.portamento] ?? 0, false)}`
             : ""
         }
         <wb-knob

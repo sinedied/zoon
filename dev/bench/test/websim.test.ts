@@ -7,8 +7,18 @@ import { loadEngine } from "../../cli/src/engine/engine-dir.ts";
 import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
 import { paths } from "../../cli/src/engine/util.ts";
 import { buildWasm } from "../../cli/src/engine/wasm.ts";
-import { BLOCK_FRAMES, inputBlock, instantiate, readCString, renderBlock, type Ws } from "../src/audio/websim.ts";
-import { enumParam, P, TRACK } from "../src/model/params.ts";
+import { GrooveLoop } from "../src/audio/loop.ts";
+import {
+  BLOCK_FRAMES,
+  fxModelBytes,
+  inputBlock,
+  instantiate,
+  loopInput,
+  readCString,
+  renderBlock,
+  type Ws,
+} from "../src/audio/websim.ts";
+import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "../src/model/params.ts";
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-"));
@@ -245,6 +255,65 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     }
     expect(ws.memory.buffer.byteLength).toBe(size);
   }, 120_000);
+
+  it("offers FX1 and FX2 the effects the page lists, with the page's bytes", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    const wasm = buildWasm(e, join(work, "models.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.lead,
+      params: PRESET,
+      chain: { on: true, fxModels: [99, 13] },
+    });
+    for (const m of FX_MODELS) {
+      expect(fxModelBytes(ws, m.plug), m.name).toEqual([...m.bytes]);
+      for (const track of [TRACK.fx1, TRACK.fx2]) {
+        const offered = fxModelsFor(track).includes(m);
+        expect(ws.ws_fx_model(track, m.plug), `${m.name} on ${track}`).toBe(offered ? 0 : -1);
+      }
+    }
+    expect(fxModelBytes(ws, 1)).toBeNull();
+  }, 120_000);
+
+  it("plays a source synth into an effect under test, and the loop in the lead's place", () => {
+    const fx = loadEngine(join(paths().templates, "fx"));
+    const synth = loadEngine(join(paths().templates, "synth"));
+    const both = buildWasm(fx, join(work, "fx+synth.wasm"), synth);
+    expect(both.ok, both.log).toBe(true);
+    const lead = PRESET.map((v, i) => (i === P.fx1 ? 255 : v));
+    const ws = instantiate(readFileSync(both.wasm), {
+      track: TRACK.fx1,
+      params: PRESET,
+      source: { track: TRACK.lead, params: lead },
+      tracks: { [TRACK.lead]: lead },
+      chain: { on: true, tempo: 120 },
+    });
+    expect(ws.ws_source_track()).toBe(TRACK.lead);
+    for (let b = 0; b < 20; b++) expect(peak(renderBlock(ws))).toBe(0);
+    ws.ws_note(60, 100);
+    let heard = 0;
+    for (let b = 0; b < 400; b++) heard = Math.max(heard, peak(renderBlock(ws)));
+    expect(heard).toBeGreaterThan(0x01000000);
+
+    // the effect alone: no source, the loop fed through ws_loop_input
+    const alone = buildWasm(fx, join(work, "fx.wasm"));
+    expect(alone.ok, alone.log).toBe(true);
+    const ws2 = instantiate(readFileSync(alone.wasm), {
+      track: TRACK.fx1,
+      params: PRESET,
+      tracks: { [TRACK.lead]: lead },
+      chain: { on: true, tempo: 120 },
+    });
+    expect(ws2.ws_source_track()).toBe(-1);
+    for (let b = 0; b < 20; b++) expect(peak(renderBlock(ws2))).toBe(0);
+    const groove = new GrooveLoop(120);
+    let loud = 0;
+    for (let b = 0; b < 400; b++) {
+      groove.fill(loopInput(ws2));
+      loud = Math.max(loud, peak(renderBlock(ws2)));
+    }
+    expect(loud).toBeGreaterThan(0x01000000);
+  }, 180_000);
 
   it("reads its tweaks live", () => {
     const e = loadEngine(join(paths().templates, "fx"));

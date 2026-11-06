@@ -44,12 +44,15 @@ export class WbRows extends LitElement {
     defaults: { attribute: false },
     fx: { type: Boolean },
     arp: { type: Boolean },
+    only: { attribute: false },
   };
   declare bytes: number[];
   declare defaults: number[];
   declare fx: boolean;
   /** The engine's track is the arp track: the lfo row is the arpeggiator. */
   declare arp: boolean;
+  /** Only these rows (by title), e.g. ["mix"] for the loop's lead; null: all three. */
+  declare only: readonly string[] | null;
 
   static styles = [
     base,
@@ -99,6 +102,7 @@ export class WbRows extends LitElement {
     this.defaults = new Array(18).fill(0);
     this.fx = false;
     this.arp = false;
+    this.only = null;
   }
 
   #param(index: number, value: number): void {
@@ -135,12 +139,14 @@ export class WbRows extends LitElement {
   }
 
   render() {
-    return ROWS.map((row) => (this.arp && row.title === "lfo" ? ARP_ROW : row)).map(
-      (row) => html`<section class="row" aria-label=${row.title}>
+    return ROWS.filter((row) => !this.only || this.only.includes(row.title))
+      .map((row) => (this.arp && row.title === "lfo" ? ARP_ROW : row))
+      .map(
+        (row) => html`<section class="row" aria-label=${row.title}>
         <h2>${row.title}</h2>
         ${row.params.map((index, column) => this.#knob(index, row.labels[column]!, column))}
       </section>`,
-    );
+      );
   }
 }
 

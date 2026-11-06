@@ -4,58 +4,41 @@ import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import {
   DEFAULT_FX_TIMING,
+  enumParam,
   FX_TIMING,
-  formatFdnDecay,
-  formatFdnTone,
+  type FxModel,
   formatFxTiming,
-  formatPan,
   formatPreDelay,
-  modelBytes,
+  fxModel,
+  fxModelsFor,
   P,
   paramView,
   TRACK,
 } from "../model/params.ts";
+import { startBytes } from "../model/presets.ts";
 import { store } from "../state.ts";
 import "./wb-knob.ts";
 
-type Knob = { index: number; label?: string; format?: (byte: number) => string };
-/** An FX track's page: its knobs and what its FX timing means (FX1: the delay time, fdn reverb: the pre-delay). */
-type Page = { track: number; title: string; timing: "delay" | "pre-delay"; knobs: Knob[] };
+type Knob = { index: number; label: string; format?: (byte: number) => string };
 
-/** The knobs every TE effect shares after P1/P2: the track filter, pan = the wet return's balance, the dry level of
- * the sending tracks (byte 12) and level (host.md § FX tracks). */
-const SHARED: Knob[] = [
-  { index: P.filter },
-  { index: P.resonance, label: "reso" },
-  { index: P.pan, label: "balance", format: formatPan },
-  { index: P.portamento, label: "dry level" },
-  { index: P.level },
+const LFO: readonly Knob[] = [
+  { index: P.lfoDepth, label: "depth" },
+  { index: P.lfoSpeed, label: "speed" },
+  { index: P.lfoTarget, label: "target" },
+  { index: P.lfoShape, label: "shape" },
 ];
 
-/** The send effects in op-zoo's host model: FX1 = its delay, FX2 = its fdn reverb (dev/sim/README.md § The chain). */
-const PAGES: readonly Page[] = [
-  {
-    track: TRACK.fx1,
-    title: "fx 1 · delay",
-    timing: "delay",
-    knobs: [{ index: P.p1, label: "feedback" }, { index: P.p2, label: "tone" }, ...SHARED],
-  },
-  {
-    track: TRACK.fx2,
-    title: "fx 2 · fdn reverb",
-    timing: "pre-delay",
-    knobs: [
-      { index: P.p1, label: "decay", format: formatFdnDecay },
-      { index: P.p2, label: "tone", format: formatFdnTone },
-      ...SHARED,
-    ],
-  },
-];
+const title = (track: number) => (track === TRACK.fx2 ? "fx 2" : "fx 1");
 
 /**
- * The send effects the engine's track feeds (its fx 1 and fx 2 sends in the mix row): FX1 delay with its timing and
- * FX2 fdn reverb with its pre-delay, tracks 8 and 9 of the OS chain. When the engine is itself an effect on FX1 or
- * FX2, that page is the engine's: its knobs are the OP-Z's encoders and rows.
+ * The send effects, FX1 and FX2 (tracks 8 and 9 of the OS chain): each one's effect, picked from the OP-Z's list for
+ * that track (FX1: delay, reverb, dist, crush, fdn reverb, chorus; FX2 the same without delay), with its P1/P2 by the
+ * effect's names, the track filter, the sending tracks' dry level (byte 12), the FX timing where the effect uses it
+ * (the delay's time, the fdn reverb's pre-delay) and the track's LFO. No pan or level: the OS holds them at centre
+ * and full on FX tracks (dev/docs/host.md § FX tracks). "reset" gives FX1 its delay and FX2 its fdn reverb back.
+ *
+ * With an effect under test (an fx engine) one of the two is the engine: an FX1/FX2 switch moves it, its knobs are
+ * its own P1/P2 (plug.json's names), and the other track keeps its picker.
  */
 export class WbFx extends LitElement {
   #state = new StoreController(this, store);
@@ -64,6 +47,19 @@ export class WbFx extends LitElement {
     base,
     css`
       :host {
+        display: grid;
+        gap: var(--s3);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        min-height: 30px;
+      }
+      .bar .grow {
+        flex: 1;
+      }
+      .tracks {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
         gap: var(--s4) var(--s6);
@@ -76,6 +72,13 @@ export class WbFx extends LitElement {
         align-content: start;
         min-width: 0;
       }
+      header {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        min-height: 32px;
+        flex-wrap: wrap;
+      }
       h3 {
         font-size: var(--text-md);
       }
@@ -84,54 +87,201 @@ export class WbFx extends LitElement {
         flex-wrap: wrap;
         gap: var(--s3) 0;
       }
+      .lfo {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s3) 0;
+      }
+      .lfo .label {
+        width: 100%;
+      }
+      .mini {
+        box-sizing: border-box;
+        font: inherit;
+        font-size: var(--text-xs);
+        height: 28px;
+        min-height: 28px;
+        padding: 0 var(--s2);
+        border-radius: var(--radius-key);
+      }
+      .picker {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        min-width: 0;
+      }
+      .picker select {
+        appearance: none;
+        -webkit-appearance: none;
+        box-sizing: border-box;
+        font: inherit;
+        font-size: var(--text-sm);
+        height: 28px;
+        min-width: 0;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 0 28px 0 var(--s2);
+        cursor: pointer;
+      }
+      .picker svg {
+        position: absolute;
+        right: 9px;
+        width: 10px;
+        height: 10px;
+        pointer-events: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      /* the FX1/FX2 switch of an effect under test: two joined buttons, the one in use filled */
+      .switch {
+        display: inline-flex;
+      }
+      .switch .btn {
+        border-radius: 0;
+      }
+      .switch .btn:first-child {
+        border-radius: var(--radius-key) 0 0 var(--radius-key);
+      }
+      .switch .btn:last-child {
+        border-radius: 0 var(--radius-key) var(--radius-key) 0;
+        margin-left: -1px;
+      }
+      .switch .btn[aria-pressed="true"] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--bg);
+      }
     `,
   ];
 
-  #page(p: Page) {
-    const s = this.#state.value;
-    if (bench.engine?.kind === "fx" && s.track === p.track) {
-      return html`<section aria-label=${p.title}>
-        <h3>${p.title.split(" · ")[0]} · ${bench.engine.name}</h3>
-        <p class="note">The engine under test plays here: its knobs are the OP-Z's encoders and rows above.</p>
-      </section>`;
+  #knob(track: number, k: Knob, bytes: number[], defaults: number[]) {
+    const value = bytes[k.index] ?? 0;
+    const reset = defaults[k.index] ?? 0;
+    const e = enumParam(k.index);
+    if (e) {
+      return html`<wb-knob
+        .options=${e.options}
+        .value=${e.index(value)}
+        .reset=${e.index(reset)}
+        .label=${k.label}
+        @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, e.byte(ev.detail))}
+      ></wb-knob>`;
     }
-    const bytes = bench.bytesOf(p.track);
-    const defaults = modelBytes(p.track);
-    const timing = s.chain.fxTiming[p.track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING;
-    const delay = p.timing === "delay";
-    return html`<section aria-label=${p.title}>
-      <h3>${p.title}</h3>
-      <div class="knobs">
-        ${p.knobs.map((k) => {
-          const view = paramView(k.index, { fx: true });
-          const value = bytes[k.index] ?? 0;
-          return html`<wb-knob
-            .value=${value}
-            .reset=${defaults[k.index] ?? 0}
-            .label=${k.label ?? view.label}
-            .display=${(k.format ?? view.format)(value)}
-            .bipolar=${view.bipolar}
-            @change=${(e: CustomEvent<number>) => bench.setParam(p.track, k.index, e.detail)}
-          ></wb-knob>`;
-        })}
-        <wb-knob
-          title=${
-            delay
-              ? "FX timing: the delay's time, a fraction of a bar at the tempo (a note held on the FX track)"
-              : "FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
-          }
-          .options=${FX_TIMING.map((_, i) => (delay ? formatFxTiming(i) : formatPreDelay(i)))}
-          .value=${timing}
-          .reset=${DEFAULT_FX_TIMING}
-          .label=${delay ? "timing" : "pre-delay"}
-          @change=${(e: CustomEvent<number>) => bench.setFxTiming(p.track, e.detail)}
-        ></wb-knob>
+    const view = paramView(k.index, { fx: true });
+    return html`<wb-knob
+      .value=${value}
+      .reset=${reset}
+      .label=${k.label}
+      .display=${(k.format ?? view.format)(value)}
+      .bipolar=${view.bipolar}
+      @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, ev.detail)}
+    ></wb-knob>`;
+  }
+
+  #timing(track: number, kind: "delay" | "pre-delay") {
+    const s = this.#state.value;
+    const delay = kind === "delay";
+    return html`<wb-knob
+      title=${
+        delay
+          ? "FX timing: a fraction of a bar at the tempo (on the OP-Z: a note held on the FX track)"
+          : "FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
+      }
+      .options=${FX_TIMING.map((_, i) => (delay ? formatFxTiming(i) : formatPreDelay(i)))}
+      .value=${s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING}
+      .reset=${DEFAULT_FX_TIMING}
+      .label=${delay ? "timing" : "pre-delay"}
+      @change=${(e: CustomEvent<number>) => bench.setFxTiming(track, e.detail)}
+    ></wb-knob>`;
+  }
+
+  /** P1, P2, filter, reso, dry level (and timing), then the LFO. */
+  #page(
+    track: number,
+    names: readonly [string, string],
+    defaults: number[],
+    model?: FxModel,
+    timing?: "delay" | "pre-delay",
+  ) {
+    const bytes = bench.bytesOf(track);
+    const knobs: Knob[] = [
+      { index: P.p1, label: names[0], format: model?.formats?.[0] },
+      { index: P.p2, label: names[1], format: model?.formats?.[1] },
+      { index: P.filter, label: "filter" },
+      { index: P.resonance, label: "reso" },
+      { index: P.portamento, label: "dry level" },
+    ];
+    return html`<div class="knobs">
+        ${knobs.map((k) => this.#knob(track, k, bytes, defaults))} ${timing ? this.#timing(track, timing) : ""}
       </div>
+      <div class="lfo" role="group" aria-label=${`${title(track)} lfo`}>
+        <span class="label">lfo</span>
+        ${LFO.map((k) => this.#knob(track, k, bytes, defaults))}
+      </div>`;
+  }
+
+  /** A built-in effect: its picker, then its page. */
+  #builtIn(track: number) {
+    const s = this.#state.value;
+    const plug = s.chain.fxModels[track === TRACK.fx2 ? 1 : 0]!;
+    const model = fxModel(plug) ?? fxModelsFor(track)[0]!;
+    return html`<section aria-label=${title(track)}>
+      <header>
+        <h3>${title(track)}</h3>
+        <span class="picker">
+          <select
+            aria-label=${`${title(track)} effect`}
+            @change=${(e: Event) => bench.setFxModel(track, Number((e.target as HTMLSelectElement).value))}
+          >
+            ${fxModelsFor(track).map((m) => html`<option value=${m.plug} ?selected=${m.plug === model.plug}>${m.name}</option>`)}
+          </select>
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
+        </span>
+      </header>
+      ${this.#page(track, model.labels, [...model.bytes], model, model.timing)}
+    </section>`;
+  }
+
+  /** The effect under test on its track, with the FX1/FX2 switch. */
+  #underTest(track: number) {
+    const e = bench.engine!;
+    const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    return html`<section aria-label=${`${title(track)} · ${e.name}`}>
+      <header>
+        <h3>${title(track)} · ${e.name}</h3>
+        <span class="switch" role="group" aria-label="the engine plays on">
+          ${[TRACK.fx1, TRACK.fx2].map(
+            (
+              t,
+            ) => html`<button class="btn mini" aria-pressed=${t === track ? "true" : "false"} @click=${() => bench.setTrack(t)}>
+              ${title(t)}
+            </button>`,
+          )}
+        </span>
+      </header>
+      ${this.#page(track, [names[0] ?? "p1", names[1] ?? "p2"], startBytes(e.presets, "fx", track), undefined, "delay")}
     </section>`;
   }
 
   render() {
-    return PAGES.map((p) => this.#page(p));
+    const s = this.#state.value;
+    const testing = bench.isFxMode ? s.track : -1;
+    return html`<div class="bar">
+        <span class="label">${testing < 0 ? "send effects: every track's fx 1 and fx 2 sends feed them" : `${bench.engine?.name} under test, fed by its source`}</span>
+        <span class="grow"></span>
+        <button class="btn mini" title="FX1 back to delay, FX2 to fdn reverb (their project bytes)" @click=${() => bench.resetFx()}>
+          reset
+        </button>
+      </div>
+      <div class="tracks">
+        ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
+      </div>`;
   }
 }
 
