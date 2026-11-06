@@ -234,6 +234,12 @@ WS_EXPORT("ws_panic") void ws_panic(void)
     host_chain(g_chain);
 }
 
+/* Pitch bend of any track in cents, -200..200: FX1/FX2's reaches their effect (dist and crush read it). */
+WS_EXPORT("ws_track_bend") void ws_track_bend(int track, int cents)
+{
+    if (track >= 0 && track < SIM_TRACKS) g_tracks[track].bend = cents < -200 ? -200 : cents > 200 ? 200 : cents;
+}
+
 /* Pitch bend of the engine's track (or the source synth's) in cents, -200..200. */
 WS_EXPORT("ws_bend") void ws_bend(int cents)
 {

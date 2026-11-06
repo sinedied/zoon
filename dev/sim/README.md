@@ -47,6 +47,7 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 | `ws_source_track()` | the source's track, or −1 |
 | `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend; with a source, the source track's |
 | `ws_track_note(track, note, velocity)` | a note on any track (an effect's own notes on 8/9, another instrument track) |
+| `ws_track_bend(track, cents)` | pitch bend of any track, −200…200 (on FX1/FX2: the bend dist and crush read) |
 | `ws_panic()` | silence now: every voice freed (no release), held notes forgotten (the arpeggiator's too), the chain's FX1, FX2 and master state cleared (not an effect under test's buffer) |
 | `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
