@@ -24,14 +24,16 @@ check() { # check NAME ENGINE SCENARIO EXPECTED_EXIT [opzsim options...]
 }
 
 F="$B/fixtures"
-if "$B/fxmodels" >"$OUT/fxmodels.log" 2>&1; then
-    passed=$((passed + 1))
-    echo "ok      fx models ($(grep -c '^ok' "$OUT/fxmodels.log") checks: fdn reverb onset, T60, stereo, level)"
-else
-    failed=$((failed + 1))
-    echo "FAILED  fx models"
-    sed 's/^/        /' "$OUT/fxmodels.log"
-fi
+for model in fxmodels arpmodel; do
+    if "$B/$model" >"$OUT/$model.log" 2>&1; then
+        passed=$((passed + 1))
+        echo "ok      $model ($(grep -c '^ok' "$OUT/$model.log") checks)"
+    else
+        failed=$((failed + 1))
+        echo "FAILED  $model"
+        sed 's/^/        /' "$OUT/$model.log"
+    fi
+done
 check good_sine "$F/good_sine.dylib" tests/instrument.scn 0
 check mem_voice "$F/mem_voice.dylib" tests/instrument.scn 0
 check missing_export "$F/missing_export.dylib" tests/instrument.scn 2
@@ -56,6 +58,9 @@ check no_pitch "$F/no_pitch.dylib" tests/instrument.scn 4
 check no_env_call "$F/no_env_call.dylib" tests/instrument.scn 4
 check no_velocity "$F/no_velocity.dylib" tests/instrument.scn 4
 check envelope "$F/good_sine.dylib" tests/envelope.scn 0
+check arp "$F/good_sine.dylib" tests/arp.scn 0
+check arp_off "$F/good_sine.dylib" tests/arp_off.scn 0
+check arp_playing "$F/good_sine.dylib" tests/arp_playing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0
 

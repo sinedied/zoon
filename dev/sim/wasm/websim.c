@@ -167,7 +167,8 @@ WS_EXPORT("ws_param_word") uint32_t ws_param_word(int track, int index)
     return g_tracks[track].current[index];
 }
 
-/* Silence now: every voice of every track freed (no release), the held notes forgotten, and the OS chain's state
+/* Silence now: every voice of every track freed (no release), the held notes forgotten (the arpeggiator's too), and
+ * the OS chain's state
  * (delay and reverb lines, filters, master) cleared, so no tail rings on. The engine's own state is left alone. */
 WS_EXPORT("ws_panic") void ws_panic(void)
 {
@@ -182,6 +183,7 @@ WS_EXPORT("ws_panic") void ws_panic(void)
         }
         tr->nheld = 0;
     }
+    sim_arp_init(&g_arp);   /* the arpeggiator's held keys and the notes it plays */
     host_chain(g_chain);
 }
 

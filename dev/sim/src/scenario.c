@@ -119,7 +119,13 @@ void scenario_defaults(Scenario *sc, int default_track)
         sc->params[t][OPZ_P_LFO_DEPTH] = 128;   /* TE's "no LFO": depth 128 (off), speed 100, target 255, shape 0 */
         sc->params[t][OPZ_P_LFO_SPEED] = 100;
         sc->params[t][OPZ_P_LFO_TARGET] = 255;
+        sc->note_length[t] = -1;
     }
+    /* the arp track's page is the arpeggiator: TE's arp sounds ship speed 127 (1/16), manual, style 1, range 0 */
+    sc->params[OPZ_TRACK_ARP][OPZ_P_LFO_DEPTH] = 127;
+    sc->params[OPZ_TRACK_ARP][OPZ_P_LFO_SPEED] = 0;
+    sc->params[OPZ_TRACK_ARP][OPZ_P_LFO_TARGET] = 0;
+    sc->params[OPZ_TRACK_ARP][OPZ_P_LFO_SHAPE] = 0;
     sc->step_frames = OPZ_SAMPLE_RATE * 15.0 / sc->tempo;
 }
 
@@ -283,6 +289,10 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             NEED(2);
             if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) FAIL("chain on|off");
             sc->chain = !strcmp(argv[1], "on");
+        } else if (!strcmp(cmd, "note_length")) {
+            NEED(2);
+            if (byte(argv[1], &b0)) FAIL("note_length is the track's note length byte 0..255");
+            sc->note_length[track] = b0;
         } else if (!strcmp(cmd, "fx2")) {
             NEED(2);
             if (!strcmp(argv[1], "fdnreverb")) sc->fx2_model = SIM_FX2_FDNREVERB;
@@ -345,6 +355,23 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 NEED(3);
                 if (!num(argv[2], &x->value)) FAIL("expect %s DBFS", k);
                 x->type = k[0] == 'p' ? EXP_PEAK_BELOW : EXP_VOICE_PEAK_BELOW;
+            } else if (!strcmp(k, "note")) {
+                NEED(4);
+                x->note = note_from_name(argv[3]);
+                if (!num(argv[2], &d) || d < 0 || x->note < 0) FAIL("expect note STEP NOTE");
+                x->type = EXP_NOTE;
+                x->track = track;
+                x->from = at_step(sc, d);
+            } else if (!strcmp(k, "notes")) {
+                NEED(5);
+                if (!num(argv[2], &d) || !num(argv[3], &d2) || d < 0 || d2 <= d || !num(argv[4], &d3) || d3 < 0 ||
+                    d3 != (int)d3)
+                    FAIL("expect notes FROM TO COUNT (steps)");
+                x->type = EXP_NOTES;
+                x->track = track;
+                x->from = at_step(sc, d);
+                x->to = at_step(sc, d2);
+                x->count = (int)d3;
             } else {
                 FAIL("unknown expectation %s", k);
             }

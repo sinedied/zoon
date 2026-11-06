@@ -16,6 +16,11 @@
 
 Track g_tracks[SIM_TRACKS];
 HostStats g_host;
+SimArp g_arp;
+SimNoteOn *g_note_log;
+int g_note_log_count;
+static int s_note_log_cap;
+static const Scenario *s_scn;   /* the scenario of host_setup, for the notes the arpeggiator plays */
 HostContract g_contract;
 const char *volatile g_call;
 volatile int g_call_master;
@@ -188,7 +193,10 @@ static void load_bytes(Track *tr, const uint8_t *bytes)
 int host_setup(Engine *e, const Scenario *sc, int check_add)
 {
     s_e = e;
+    s_scn = sc;
     s_check_add = check_add;
+    sim_arp_init(&g_arp);
+    g_note_log_count = 0;
     g_host.unchanged = 1;
     g_sample_loaded = sc->sample;
     s_in_amp = q31(sc->in_amp);
@@ -204,6 +212,7 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
     for (int t = 0; t < SIM_TRACKS; t++) {
         Track *tr = &g_tracks[t];
         load_bytes(tr, sc->params[t]);
+        tr->note_length = (uint8_t)(sc->note_length[t] >= 0 ? sc->note_length[t] : 64);
         int model = t == OPZ_TRACK_FX1    ? 0
                     : t == OPZ_TRACK_FX2    ? (g_mixer.fx2_model == SIM_FX2_REVERB ? 3 : 1)
                     : t == OPZ_TRACK_MASTER ? 2
@@ -284,6 +293,11 @@ void host_set_tempo(double bpm) { g_seq.bpm = bpm < 20 ? 20 : bpm > 400 ? 400 : 
 void host_set_fx_timing(int track, int index)
 {
     if (track >= 0 && track < SIM_TRACKS) g_seq.fx_timing[track] = index & 0x1f;
+}
+
+void host_set_note_length(int track, int byte)
+{
+    if (track >= 0 && track < SIM_TRACKS) g_tracks[track].note_length = (uint8_t)(byte < 0 ? 0 : byte > 255 ? 255 : byte);
 }
 
 void host_set_fx2_model(int model)
@@ -494,6 +508,33 @@ static void fx_held_remove(Track *tr, int note)
         }
 }
 
+/* A note's latch: all 18 words of its track jump to the bytes; on the arp track, with the style's byte change (the
+ * OS's playNote applies it to every note there, the arpeggiator on or off). */
+static void latch(int t)
+{
+    Track *tr = &g_tracks[t];
+    memcpy(tr->current, tr->target, sizeof tr->current);
+    if (t != OPZ_TRACK_ARP) return;
+    uint8_t b[OPZ_NUM_PARAMS];
+    memcpy(b, tr->bytes, sizeof b);
+    sim_arp_delta(&g_arp, b);
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++)
+        if (b[i] != tr->bytes[i]) tr->current[i] = opz_param_from_byte(b[i]);
+}
+
+/* Every note that sounds, for `expect note` and `expect notes`. */
+static void log_note(int t, int64_t time, int note, int velocity)
+{
+    if (g_note_log_count == s_note_log_cap) {
+        int cap = s_note_log_cap ? 2 * s_note_log_cap : 256;
+        SimNoteOn *n = realloc(g_note_log, sizeof *n * (size_t)cap);
+        if (!n) return;
+        g_note_log = n;
+        s_note_log_cap = cap;
+    }
+    g_note_log[g_note_log_count++] = (SimNoteOn){ time, t, note, velocity };
+}
+
 void host_event(const Scenario *sc, const SimEvent *ev)
 {
     Track *tr = &g_tracks[ev->track];
@@ -511,14 +552,21 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         tr->bend = ev->value;
         break;
     case EV_TRANSPORT:
-        if (ev->value && !g_seq.playing)
+        if (ev->value && !g_seq.playing) {
             for (int t = 0; t <= OPZ_TRACK_FX2; t++) sim_lfo_play(&g_tracks[t].lfo, g_tracks[t].current);
+            sim_arp_play(&g_arp);
+        }
         sim_seq_transport(ev->value, ev->time);
         break;
     case EV_NOTE_ON:
         if (!fx_track && !inst_track) break;
-        memcpy(tr->current, tr->target, sizeof tr->current);   /* a note-on latches all 18 parameters */
+        if (inst_track && ev->track == OPZ_TRACK_ARP && tr->bytes[OPZ_P_LFO_DEPTH] >= 4) {
+            sim_arp_key(&g_arp, ev->note, ev->velocity, ev->id);   /* the arpeggiator's input: held, not played */
+            break;
+        }
+        latch(ev->track);
         if (inst_track) {
+            log_note(ev->track, ev->time, ev->note, ev->velocity);
             instrument_note_on(sc, ev);
         } else {
             if (tr->nheld < 16) tr->held[tr->nheld++] = ev->note;
@@ -532,6 +580,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         break;
     case EV_NOTE_OFF:
         if (inst_track) {
+            if (ev->track == OPZ_TRACK_ARP && sim_arp_release(&g_arp, ev->id)) break;
             instrument_note_off(ev);
         } else if (fx_track) {
             fx_held_remove(tr, ev->note);
@@ -547,6 +596,37 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         }
         break;
     }
+}
+
+/* ---- the arpeggiator's notes ------------------------------------------------------------------------------------ */
+
+static int64_t s_tick_time;
+
+static void arp_note_on(void *ctx, int note, int velocity, int id)
+{
+    (void)ctx;
+    SimEvent ev = { .time = s_tick_time, .type = EV_NOTE_ON, .track = OPZ_TRACK_ARP, .note = note,
+                    .velocity = velocity, .id = id };
+    if (g_verbose) sim_info("arp", "%8lld note %d vel %d", (long long)s_tick_time, note, velocity);
+    latch(OPZ_TRACK_ARP);
+    log_note(OPZ_TRACK_ARP, s_tick_time, note, velocity);
+    instrument_note_on(s_scn, &ev);
+}
+
+static void arp_note_off(void *ctx, int note, int id)
+{
+    (void)ctx;
+    SimEvent ev = { .time = s_tick_time, .type = EV_NOTE_OFF, .track = OPZ_TRACK_ARP, .note = note, .id = id };
+    instrument_note_off(&ev);
+}
+
+void host_tick(int tick, int64_t time)
+{
+    Track *tr = &g_tracks[OPZ_TRACK_ARP];
+    if (!s_e || s_e->is_fx || !tr->nvoices) return;
+    static const SimArpIo io = { arp_note_on, arp_note_off, NULL };
+    s_tick_time = time;
+    sim_arp_tick(&g_arp, tr->bytes, tr->note_length, tick, g_seq.playing, &io);
 }
 
 /* ---- the engine contract: probe renders --------------------------------------------------------------------- */

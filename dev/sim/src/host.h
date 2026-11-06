@@ -77,7 +77,8 @@ enum { EV_NOTE_ON, EV_NOTE_OFF, EV_PARAM, EV_BEND, EV_TRANSPORT };
 enum { SIM_ALLOW_P1 = 1, SIM_ALLOW_P2 = 2, SIM_ALLOW_LEVEL = 4, SIM_ALLOW_PAN = 8, SIM_ALLOW_PITCH = 16,
        SIM_ALLOW_VELOCITY = 32, SIM_ALLOW_FILTER = 64, SIM_ALLOW_HOST = 128, SIM_ALLOW_ENV = 256 };
 enum { IN_SILENCE, IN_SINE, IN_SAW, IN_NOISE, IN_SWEEP, IN_IMPULSE, IN_EXTERNAL };
-enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_BUSY, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW };
+enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_BUSY, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW, EXP_NOTE,
+       EXP_NOTES };
 
 typedef struct SimEvent {
     int64_t time;   /* frame */
@@ -92,7 +93,7 @@ typedef struct SimSweep {
 } SimSweep;
 
 typedef struct SimExpect {
-    int type, line;
+    int type, line, track, note, count;
     int64_t from, to;
     double value;
 } SimExpect;
@@ -110,6 +111,7 @@ typedef struct Scenario {
     int plug_flags;                             /* `flags N` (else --flags) */
     int mixer[4];                               /* `mixer drum|synth|punch|master BYTE`, -1 = default */
     int fx2_model;                              /* `fx2 fdnreverb|reverb` (SIM_FX2_*), -1 = default */
+    int note_length[SIM_TRACKS];                /* `note_length BYTE` per track, -1 = default (64) */
     int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
     double in_f0, in_f1, in_amp;
@@ -156,6 +158,44 @@ void sim_lfo_render(SimLfo *l, const uint32_t *in, uint32_t *out);
 void sim_lfo_note(SimLfo *l, const uint32_t *in, uint32_t *out);   /* at a voice start */
 void sim_lfo_play(SimLfo *l, const uint32_t *in);                  /* at play start */
 
+/* ---- arp.c: the arp track's arpeggiator ----------------------------------------------------------------------- */
+
+#define SIM_ARP_HELD    50          /* held input notes (the OS's table holds 50 notes) */
+#define SIM_ARP_PLAYING 64          /* notes it plays at once */
+#define SIM_ARP_ID_BASE 0x40000000  /* ids of the notes it plays */
+
+typedef struct SimArpNote {
+    uint8_t note, vel;
+    int id;
+} SimArpNote;
+
+typedef struct SimArp {
+    uint32_t style_step, pos, ties, clock, rng;
+    int need_sync, empty_ticks, next_id;
+    int nheld;
+    SimArpNote held[SIM_ARP_HELD];   /* in note-on order */
+    int nplaying;
+    struct { int note, id, left; } playing[SIM_ARP_PLAYING];   /* left: ticks to its note-off */
+} SimArp;
+
+typedef struct SimArpIo {
+    void (*note_on)(void *ctx, int note, int velocity, int id);
+    void (*note_off)(void *ctx, int note, int id);
+    void *ctx;
+} SimArpIo;
+
+void sim_arp_init(SimArp *a);
+void sim_arp_play(SimArp *a);                                /* transport start: style and pattern from the top */
+void sim_arp_key(SimArp *a, int note, int velocity, int id); /* a note-on on the track with the arp on: held */
+int sim_arp_release(SimArp *a, int id);                      /* its note-off; 0 if it was not held */
+/* One sequencer tick (tick = 0..23 of the sixteenth, before it advances): note-offs, then maybe one note-on. */
+void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, int running, const SimArpIo *io);
+/* The style's byte change for a note about to play on the track (every note, the arp on or off). */
+void sim_arp_delta(const SimArp *a, uint8_t *bytes);
+int sim_arp_speed_ticks(int byte13);                         /* ticks per arp step; the arp is off below 4 */
+int sim_arp_pattern(int byte14);                             /* 0 manual, 1 up, 2 down, 3 up/down, 4 down/up, 5 random */
+int sim_arp_style(int byte15);                               /* 0..5 */
+
 /* ---- host.c -------------------------------------------------------------------------------------------------- */
 
 #define SIM_VOICE_MEM_BYTES 8192 /* init's mem for instruments: a buffer per voice */
@@ -179,6 +219,7 @@ typedef struct Track {
     int lfo_ok;              /* mod holds this block's words (else engines get current) */
     SimLfo lfo;
     int bend;                /* cents */
+    uint8_t note_length;     /* the track's note length setting (the arpeggiator's gate; default 64 = 10 ticks) */
     int nvoices, max_used, held[16], held_id[16], nheld, last_note, idle_blocks;
     Voice voices[SIM_MAX_VOICES];
     fract32 buf[SIM_BLOCK_VALUES];
@@ -221,6 +262,16 @@ void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own fi
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
 void host_set_fx2_model(int model);             /* FX2's model: 0 fdnreverb (default), 1 reverb; clears its tail */
+void host_set_note_length(int track, int byte); /* a track's note length (arp notes' gate; default 64 = 10 ticks) */
+void host_tick(int tick, int64_t time);         /* one sequencer tick (sim_seq_clock): the arpeggiator */
+extern SimArp g_arp;                            /* the arp track's arpeggiator */
+
+typedef struct SimNoteOn {
+    int64_t time;
+    int track, note, velocity;
+} SimNoteOn;
+extern SimNoteOn *g_note_log;                   /* every note that sounded (arp input excluded) */
+extern int g_note_log_count;
 
 /* ---- chain.c, osdsp.c, fxmodel.c: the OS's chain after the engines ---------------------------------------------- */
 

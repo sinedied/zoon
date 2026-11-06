@@ -1,0 +1,12 @@
+# While the sequencer plays, the arp keeps to the sixteenths: keys at tick 12 of step 2 wait for step 3.
+track arp
+param lfo_speed 43
+transport 0 play
+steps 8
+tail 0.5
+note 2.5 C4 4
+note 2.5 G4 4
+expect notes 2 3 0
+expect note 3 C4
+expect note 4 G4
+expect notes 3 6.5 4

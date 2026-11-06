@@ -1,0 +1,16 @@
+# The arpeggiator (the arp track's default bytes 13-16: speed 1/16, manual, style 1, range 0; here pattern up):
+# a held chord plays one note per sixteenth from the key's tick, and nothing once the keys are up.
+track arp
+param lfo_speed 43
+steps 8
+tail 0.5
+note 0 E4 4
+note 0 C4 4
+note 0 G4 4
+expect note 0 C4
+expect note 1 E4
+expect note 2 G4
+expect note 3 C4
+expect notes 0 4 4
+expect notes 4 8 0
+expect idle 8

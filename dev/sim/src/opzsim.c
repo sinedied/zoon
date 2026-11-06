@@ -279,6 +279,28 @@ int main(int argc, char **argv)
             ok = !s_engine.is_fx && check_add && vpeak < x->value;
             snprintf(what, sizeof what, "voice peak %.1f dBFS below %.1f", vpeak, x->value);
             break;
+        case EXP_NOTE: {   /* events and arp ticks act at the first block boundary at or after their time */
+            int64_t got = -1;
+            for (int n = 0; n < g_note_log_count && got < 0; n++) {
+                const SimNoteOn *o = &g_note_log[n];
+                if (o->track == x->track && o->note == x->note && o->time >= x->from - 1 &&
+                    o->time <= x->from + OPZ_BLOCK_FRAMES)
+                    got = o->time;
+            }
+            ok = got >= 0;
+            snprintf(what, sizeof what, "note %d on %s at frame %lld (%s)", x->note, track_name(x->track),
+                     (long long)x->from, ok ? "played" : "not played");
+            break;
+        }
+        case EXP_NOTES: {
+            int n = 0;
+            for (int k = 0; k < g_note_log_count; k++)
+                n += g_note_log[k].track == x->track && g_note_log[k].time >= x->from && g_note_log[k].time < x->to;
+            ok = n == x->count;
+            snprintf(what, sizeof what, "%d notes on %s in frames %lld-%lld (want %d)", n, track_name(x->track),
+                     (long long)x->from, (long long)x->to, x->count);
+            break;
+        }
         }
         sim_info("expect", "line %d: %s: %s", x->line, what, ok ? "ok" : "FAILED");
         failed += !ok;

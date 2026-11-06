@@ -71,10 +71,14 @@ $(BUILD)/fxmodels: tests/fxmodels.c src/fdn.c src/host.h $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxmodels.c src/fdn.c -lm
 
+$(BUILD)/arpmodel: tests/arpmodel.c src/arp.c src/host.h $(wildcard $(SDK)/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/arpmodel.c src/arp.c
+
 fixtures: $(FIXTURES)
 templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)
 
-test: all fixtures templates $(BUILD)/fxmodels
+test: all fixtures templates $(BUILD)/fxmodels $(BUILD)/arpmodel
 	@sh tests/run.sh $(BUILD)
 
 # ---- WebAssembly: the host and one engine in one module, for an in-browser preview ---------------------------------

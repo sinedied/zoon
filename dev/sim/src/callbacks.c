@@ -189,6 +189,7 @@ void sim_seq_transport(int play, int64_t t)
 void sim_seq_clock(int64_t t)
 {
     while ((double)g_seq.ticks * 27562.5 <= (double)(t - g_seq.origin) * g_seq.bpm) {
+        host_tick(g_seq.tick, t);   /* the arpeggiator, before the tick advances (as the OS's tick) */
         if (++g_seq.tick == 24) {
             g_seq.tick = 0;
             if (++g_seq.step >= 16) g_seq.step = 0;

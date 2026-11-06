@@ -1,0 +1,10 @@
+# Speed 0-3 turns the arpeggiator off: the arp track plays its notes like any synth track.
+track arp
+param lfo_depth 0
+steps 4
+tail 0.5
+note 0 C4 2
+note 0 E4 2
+expect note 0 C4
+expect note 0 E4
+expect notes 0 4 2

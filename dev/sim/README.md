@@ -41,7 +41,7 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 |---|---|
 | `ws_setup(track, params)` | load the engine on a track (0–11) with 18 parameter bytes (or NULL); 0 ok, 2 engine refused |
 | `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend |
-| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten, the chain's delay, FX2 and master state cleared |
+| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten (the arpeggiator's too), the chain's delay, FX2 and master state cleared |
 | `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
@@ -99,6 +99,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Instruments | every voice of a track adds into one interleaved stereo buffer; the voice is freed when its envelope stage is 0 after `render` |
 | Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL, `gain` 1.0 and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
 | Envelopes | the OS's `updateParametersADSR` and `updateParametersAHD`: the attack-step and decay/release tables (formulas that match the device's to 1 LSB), every stage, release from any stage, the steal fade; `+0x14` is the gate, `+0x15` the release request |
+| Arpeggiator | on the arp track, bytes 13–16 are speed, pattern, style and range ([host.md § Arpeggiator](../docs/host.md#arpeggiator)): with speed ≥ 4, its note-ons are held, not played; every sequencer tick (also stopped) it plays the pattern's next note through the normal note path (latch, voices, note style, portamento) for the track's note length (`note_length`, default 64 = 10 ticks; legato: two steps less a tick). Manual, up, down, up/down, down/up, random (its own generator), the six styles, the range's octave copies, the 25-tick reset, the sixteenth grid while playing, and the style's byte change on every note of the track. Not modelled: swing, step components, parameter locks |
 | Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
@@ -144,7 +145,8 @@ The add and globals checks render each voice three times from the same state (in
 One directive per line; `#` starts a comment (so write sharps as flats: `Eb4`, not `D#4`, or use MIDI numbers). Steps
 are sixteenth notes at the scenario's tempo and may be fractional. Defaults: tempo 120, 16 steps, 1 s tail, the
 engine's default track, every parameter byte 0 except sustain 255, filter 128, pan 128, level 200 and TE's "no LFO"
-(depth 128, speed 100, target 255, shape 0), gain 1.
+(depth 128, speed 100, target 255, shape 0), gain 1. The arp track's bytes 13–16 are TE's arp sounds' instead: 127, 0, 0,
+0 (the arpeggiator on at 1/16, manual, style 1, range 0); `param lfo_depth 0` turns it off.
 
 | Directive | |
 |---|---|
@@ -154,7 +156,8 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `preset b0 … b17` | the 18 parameter bytes, from the start, unsmoothed |
 | `param NAME VALUE [STEP]` | one byte; without a step (or 0) from the start, else at that step (smoothed). Names: `p1 p2 attack decay sustain release fx1 fx2 filter resonance pan level portamento lfo_depth lfo_speed lfo_target lfo_shape note_style`, or 0–17 |
 | `sweep NAME FROM TO START END` | a linear byte ramp between two steps |
-| `note STEP NOTE LENGTH [VELOCITY]` | `NOTE` is 0–127 or a name (`C4` = 60, `Bb3`, `C-1` = 0); velocity 1–127, default 100 |
+| `note STEP NOTE LENGTH [VELOCITY]` | `NOTE` is 0–127 or a name (`C4` = 60, `Bb3`, `C-1` = 0); velocity 1–127, default 100. On the arp track with the arpeggiator on, a held note for it |
+| `note_length BYTE` | the track's note length setting: the arpeggiator's gate (3, 6, 10, 24, 48, 96, 192, 384 ticks by `BYTE >> 5`; default 64) |
 | `bend STEP CENTS` | the track's pitch bend, −200…200 |
 | `gain VALUE` | an effect's `gain`, 0–1 |
 | `input KIND …` | an effect's input: `silence`, `sine F AMP`, `saw F AMP`, `noise AMP`, `sweep F0 F1 AMP`, `impulse EVERY_STEPS AMP` |
@@ -169,6 +172,8 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `expect silence FROM TO` | peak below −90 dBFS between two steps |
 | `expect idle STEP` | every voice freed by that step |
 | `expect busy STEP` | a voice still sounding at that step |
+| `expect note STEP NOTE` | the track played NOTE at that step (within a block): a scenario note or the arpeggiator's |
+| `expect notes FROM TO COUNT` | the track played COUNT notes between two steps |
 | `allow NAME…` | skip contract checks the engine breaks on purpose: `p1 p2 level pan pitch velocity filter host env` |
 | `expect unchanged` | the effect's output identical to its input |
 | `expect peak_below DBFS` | the whole render |
@@ -188,7 +193,10 @@ overflow, overwriting `out`, per-voice globals, an envelope that never ends, a t
 half written, writing through `out` on master, reading `params` in `onNoteOn`) and must get its exit code; a clean
 instrument and a pass-through effect (fx1 and master) must pass; the host model's own scenarios must pass (`envelope`:
 release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
-chain); each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
+chain; `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off);
+`tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's) and `tests/arpmodel.c` (every
+pattern's order, the eight speeds, the six styles, the range, the note lengths, the first note, the reset and the
+grid while playing) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
 `no_env_call`, `no_velocity`) must fail; then every template scenario must pass and match its golden.
 
 ## The device bench
