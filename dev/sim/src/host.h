@@ -272,6 +272,7 @@ typedef struct SimNoteOn {
 } SimNoteOn;
 extern SimNoteOn *g_note_log;                   /* every note that sounded (arp input excluded) */
 extern int g_note_log_count;
+void host_note_log(int on);                     /* keep g_note_log (default on); off for a long-running host (websim) */
 
 /* ---- chain.c, osdsp.c, fxmodel.c: the OS's chain after the engines ---------------------------------------------- */
 

@@ -20,6 +20,7 @@ SimArp g_arp;
 SimNoteOn *g_note_log;
 int g_note_log_count;
 static int s_note_log_cap;
+static int s_note_log_on = 1;
 static const Scenario *s_scn;   /* the scenario of host_setup, for the notes the arpeggiator plays */
 HostContract g_contract;
 const char *volatile g_call;
@@ -522,9 +523,20 @@ static void latch(int t)
         if (b[i] != tr->bytes[i]) tr->current[i] = opz_param_from_byte(b[i]);
 }
 
+void host_note_log(int on)
+{
+    s_note_log_on = on;
+    if (!on) {
+        free(g_note_log);
+        g_note_log = NULL;
+        g_note_log_count = s_note_log_cap = 0;
+    }
+}
+
 /* Every note that sounds, for `expect note` and `expect notes`. */
 static void log_note(int t, int64_t time, int note, int velocity)
 {
+    if (!s_note_log_on) return;
     if (g_note_log_count == s_note_log_cap) {
         int cap = s_note_log_cap ? 2 * s_note_log_cap : 256;
         SimNoteOn *n = realloc(g_note_log, sizeof *n * (size_t)cap);

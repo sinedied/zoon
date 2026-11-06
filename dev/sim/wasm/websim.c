@@ -110,6 +110,8 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
     s_sc.fx_track = s_engine.is_fx ? track : OPZ_TRACK_FX1;
     s_sc.input = IN_EXTERNAL;
     if (params) memcpy(s_sc.params[track], params, OPZ_NUM_PARAMS);
+    /* no note log: only scenarios' `expect note` read it, and in a session it would grow (and grow memory) forever */
+    host_note_log(0);
     return host_setup(&s_engine, &s_sc, 1) ? 1 : 0;
 }
 

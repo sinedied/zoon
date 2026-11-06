@@ -28,7 +28,9 @@ workbench ([dev/bench](../bench/README.md)); `npm run opz -- wasm engines/NAME` 
 headers (tweaks, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
 `host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
 `host_set_fx_timing(track, index)`, and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11), after
-`host_setup`. Without the tools it stops and says what is missing (nothing else is affected). Setup on macOS:
+`host_setup`. websim turns the note log off (`host_note_log(0)`: only scenarios' `expect note` read it, and in a long
+session it would grow forever). Without the tools it stops and says what is missing (nothing else is affected). Setup
+on macOS:
 
 ```bash
 brew install llvm lld wasi-libc wasi-runtimes   # clang with wasm32, wasm-ld, the WASI sysroot, compiler-rt for wasm32
