@@ -205,8 +205,8 @@ export class WbApp extends LitElement {
       #menu [role="option"]:focus-visible {
         box-shadow: inset 0 0 0 2px var(--focus);
       }
+      /* the current engine: its blue dot and a heavier name, nothing else (as the snapshots menu) */
       #menu [role="option"][aria-selected="true"] {
-        background: var(--surface-2);
         font-weight: 600;
       }
       #menu .mark {
