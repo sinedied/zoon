@@ -261,7 +261,7 @@ class BenchProcessor extends AudioWorkletProcessor {
       log = this.#readLog(ws);
     }
     const words: number[] = [];
-    for (let i = 0; i < 18; i++) words.push(ws.ws_param_word(this.#track, i) >>> 0);
+    for (let i = 0; i < 18; i++) words.push(ws.ws_engine_word(this.#track, i) >>> 0);
     this.#post({
       type: "meter",
       peak: [this.#peak[0], this.#peak[1]],

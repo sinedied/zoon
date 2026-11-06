@@ -8,7 +8,7 @@ import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
 import { paths } from "../../cli/src/engine/util.ts";
 import { buildWasm } from "../../cli/src/engine/wasm.ts";
 import { BLOCK_FRAMES, instantiate, readCString, renderBlock } from "../src/audio/websim.ts";
-import { TRACK } from "../src/model/params.ts";
+import { enumParam, P, TRACK } from "../src/model/params.ts";
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-"));
@@ -137,6 +137,54 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_voices_active()).toBe(0);
     expect(peak(renderBlock(ws))).toBe(0);
     expect((ws as unknown as Record<string, unknown>).ws_fx2_model).toBeUndefined();
+  }, 120_000);
+
+  it("reports the words the engine got: saw (single) on level restarts at every note, not on a legato one", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    const wasm = buildWasm(e, join(work, "lfo.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    // level 40, a long release, the LFO on level: depth up, a free ~1.1 s cycle, saw (single)
+    const set: Record<number, number> = { 5: 220, 11: 40, 13: 255, 14: 168, 15: 240, 16: 234 };
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.lead,
+      params: PRESET.map((v, i) => set[i] ?? v),
+    });
+    const level = () => ws.ws_engine_word(TRACK.lead, P.level) >>> 0;
+    const style = enumParam(P.noteStyle)!;
+    const run = (blocks: number) => {
+      for (let b = 0; b < blocks; b++) renderBlock(ws);
+    };
+    run(1000);
+    const knob = ws.ws_param_word(TRACK.lead, P.level) >>> 0;
+    expect(level()).toBe(knob);
+    for (const mode of [0, 1]) {
+      ws.ws_param(P.noteStyle, style.byte(mode));
+      // short presses, a fifth of the ramp apart, voices stolen in their release: every one restarts it (when its
+      // note starts: after a stolen voice's fade, a few blocks later)
+      for (let k = 0; k < 6; k++) {
+        ws.ws_note(60 + k, 100);
+        let top = 0;
+        for (let b = 0; b < 8; b++) {
+          run(1);
+          top = Math.max(top, level());
+        }
+        expect(top, `${style.options[mode]} press ${k}`).toBeGreaterThan(0.9 * 2 ** 31);
+        ws.ws_note(60 + k, 0);
+        run(156);
+        expect(level()).toBeLessThan(top);
+        expect(level()).toBeGreaterThan(knob);
+      }
+      run(1000);
+      expect(level()).toBe(knob);
+    }
+    // legato: a second key while the first is held glides on, the ramp goes on falling
+    ws.ws_param(P.noteStyle, style.byte(2));
+    ws.ws_note(60, 100);
+    run(300);
+    const before = level();
+    ws.ws_note(64, 100);
+    run(2);
+    expect(level()).toBeLessThan(before);
   }, 120_000);
 
   it("reads its tweaks live", () => {

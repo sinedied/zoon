@@ -167,6 +167,14 @@ WS_EXPORT("ws_param_word") uint32_t ws_param_word(int track, int index)
     return g_tracks[track].current[index];
 }
 
+/* The word the engine got in the last block: after the LFO (dev/docs/host.md § LFO), else the smoothed one. */
+WS_EXPORT("ws_engine_word") uint32_t ws_engine_word(int track, int index)
+{
+    if (track < 0 || track >= SIM_TRACKS || index < 0 || index >= OPZ_NUM_PARAMS) return 0;
+    const Track *tr = &g_tracks[track];
+    return tr->lfo_ok ? tr->mod[index] : tr->current[index];
+}
+
 /* Silence now: every voice of every track freed (no release), the held notes forgotten (the arpeggiator's too), and
  * the OS chain's state
  * (delay and reverb lines, filters, master) cleared, so no tail rings on. The engine's own state is left alone. */

@@ -54,7 +54,7 @@ export interface Meter {
   voices: VoiceView[];
   errors: number;
   warnings: number;
-  /** The engine track's smoothed parameter words (what the engine reads, after the LFO when the host models it). */
+  /** The engine track's parameter words as the engine got them in the last block: smoothed, then the LFO. */
   words: number[];
   /** The engine contract so far (websim's ws_contract bits, ws_contract_host bits, probe renders). */
   contract: number;

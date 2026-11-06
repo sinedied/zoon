@@ -12,6 +12,7 @@ export interface Ws {
   ws_param(index: number, value: number): void;
   ws_track_param(track: number, index: number, value: number): void;
   ws_param_word(track: number, index: number): number;
+  ws_engine_word(track: number, index: number): number;
   ws_bend(cents: number): void;
   ws_tweak(i: number, v: number): void;
   ws_tweak_get(i: number): number;

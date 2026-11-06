@@ -44,6 +44,7 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 | `ws_panic()` | silence now: every voice freed (no release), held notes forgotten (the arpeggiator's too), the chain's delay, FX2 and master state cleared |
 | `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
+| `ws_engine_word(track, i)` | the word the engine got in the last block, after the LFO |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
 | `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, i)`, `ws_plug_flags(flags)` | the chain's mixer, tempo, FX1/FX2 timing (FX2's is the fdn reverb's pre-delay), the plug's flags |
