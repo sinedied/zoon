@@ -18,6 +18,8 @@ export interface EngineInfo {
 
 export interface BuildResult {
   engine: string;
+  /** The synth linked in for an effect under test (opz wasm --source). */
+  source?: string;
   ok: boolean;
   /** Increases with every successful build of this engine (the page fetches ?v=version). */
   version: number;

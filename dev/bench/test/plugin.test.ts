@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Preset } from "@op-zoo/opz";
 import { afterAll, describe, expect, it } from "vitest";
-import { affected, listEngines, ROOT, savePreset } from "../scripts/engine-plugin.ts";
+import {
+  affected,
+  buildKey,
+  keysToRebuild,
+  listEngines,
+  parseBuildKey,
+  ROOT,
+  savePreset,
+} from "../scripts/engine-plugin.ts";
 import { type EngineInfo, engineGroups } from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
@@ -44,6 +52,18 @@ describe("the dev server's engine plugin", () => {
       ["drum", ["engines/kick"]],
       ["fx", ["engines/verb"]],
     ]);
+  });
+
+  it("builds an effect with a synth linked in under its own key, rebuilt when either changes", () => {
+    expect(buildKey("engines/pingpong")).toBe("engines/pingpong");
+    const key = buildKey("engines/pingpong", "engines/supersaw");
+    expect(key).toBe("engines/pingpong+engines/supersaw");
+    expect(parseBuildKey(key)).toEqual({ id: "engines/pingpong", source: "engines/supersaw" });
+    expect(parseBuildKey("engines/saw")).toEqual({ id: "engines/saw", source: null });
+    const keys = ["engines/saw", key, "engines/pingpong"];
+    expect(keysToRebuild(["engines/supersaw"], keys)).toEqual([key]);
+    expect(keysToRebuild(["engines/pingpong"], keys)).toEqual([key, "engines/pingpong"]);
+    expect(keysToRebuild(keys, keys)).toEqual(keys);
   });
 
   it("knows what a saved file rebuilds", () => {

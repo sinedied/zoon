@@ -10,13 +10,15 @@ async function json<T>(res: Response): Promise<T> {
   return body;
 }
 
-const q = (engine: string) => `?engine=${encodeURIComponent(engine)}`;
+const q = (engine: string, source?: string | null) =>
+  `?engine=${encodeURIComponent(engine)}${source ? `&source=${encodeURIComponent(source)}` : ""}`;
 
 export const server = {
   engines: async (): Promise<EngineInfo[]> => json(await fetch(API.engines)),
-  build: async (engine: string): Promise<BuildResult> => json(await fetch(API.build + q(engine), { method: "POST" })),
-  async wasm(engine: string, version: number): Promise<ArrayBuffer> {
-    const res = await fetch(`${API.wasm}${q(engine)}&v=${version}`);
+  build: async (engine: string, source?: string | null): Promise<BuildResult> =>
+    json(await fetch(API.build + q(engine, source), { method: "POST" })),
+  async wasm(engine: string, version: number, source?: string | null): Promise<ArrayBuffer> {
+    const res = await fetch(`${API.wasm}${q(engine, source)}&v=${version}`);
     if (!res.ok) throw new Error(`the module is not available (${res.status})`);
     return res.arrayBuffer();
   },
