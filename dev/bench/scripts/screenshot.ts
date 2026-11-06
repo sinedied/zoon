@@ -2,7 +2,8 @@
  * Screenshots of the running workbench (npm run bench): node dev/bench/scripts/screenshot.ts OUT_DIR [engine-id].
  * Writes desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up),
  * snapshots-menu.png (the tweaks' snapshots menu, two kept in this browser), global.png (GLOBAL open),
- * presets-write.png (PRESETS in write mode, naming a new one: nothing is written), arp-page.png (the arp track's
+ * presets.png (PRESETS, dark, a preset loaded), presets-write.png (then write mode, naming a new one: nothing is
+ * written), arp-page.png (the arp track's
  * page under the OP-Z, a key held), mobile.png (390 px wide) and mobile-burger.png (its nav menu open). Light mode. For READMEs and reviews; not part of the tests.
  */
 
@@ -20,8 +21,12 @@ async function page(browser: Browser, width: number, height: number): Promise<Pa
   await p.evaluate(() => localStorage.clear());
   await p.reload();
   const menu = p.getByRole("button", { name: "menu" });
-  if (await menu.isVisible()) await menu.click();
-  await p.getByRole("combobox", { name: "engine" }).selectOption(engine);
+  if (await menu.isVisible()) {
+    await menu.click();
+    await p.locator(`[role="option"][data-id="${engine}"]`).click();
+  } else {
+    await p.getByRole("combobox", { name: "engine" }).selectOption(engine);
+  }
   await p.getByRole("button", { name: /^build and checks: ok/ }).waitFor({ timeout: 60_000 });
   return p;
 }
@@ -44,14 +49,6 @@ await desktop
   .nth(1)
   .screenshot({ path: join(dir, "global.png") });
 await desktop.locator("summary", { hasText: "global" }).click();
-await desktop.locator("summary", { hasText: "presets" }).click();
-await desktop.getByRole("button", { name: "write mode" }).click();
-await desktop.getByRole("button", { name: "new preset" }).click();
-await desktop.getByRole("textbox", { name: "new preset name" }).fill("my wide pad");
-await desktop
-  .locator("details")
-  .nth(0)
-  .screenshot({ path: join(dir, "presets-write.png") });
 
 for (const name of ["warm", "wide"]) {
   await desktop.getByRole("button", { name: /^snapshots/ }).click();
@@ -88,6 +85,28 @@ await arp.screenshot({
 });
 await arp.keyboard.up("KeyA");
 
+const dark = await browser.newPage({
+  viewport: { width: 1366, height: 900 },
+  deviceScaleFactor: 2,
+  colorScheme: "dark",
+});
+await dark.goto("http://localhost:5192/");
+await dark.getByRole("combobox", { name: "engine" }).selectOption(engine);
+await dark.getByRole("button", { name: /^build and checks: ok/ }).waitFor({ timeout: 60_000 });
+await dark.locator("summary", { hasText: "presets" }).click();
+await dark.getByRole("button", { name: /^load preset 1 / }).click();
+await dark.mouse.move(0, 0);
+await dark.waitForTimeout(300);
+const presets = dark.locator("details").nth(0);
+await presets.screenshot({ path: join(dir, "presets.png") });
+await dark.getByRole("button", { name: "write mode" }).click();
+await dark.getByRole("button", { name: "new preset" }).click();
+await dark.getByRole("textbox", { name: "new preset name" }).fill("new lead");
+await dark.mouse.move(0, 0);
+await dark.waitForTimeout(300);
+await presets.screenshot({ path: join(dir, "presets-write.png") });
+await dark.close();
+
 const mobile = await page(browser, 390, 844);
 await mobile.screenshot({ path: join(dir, "mobile.png"), fullPage: true });
 await mobile.getByRole("button", { name: "menu" }).click();
@@ -95,5 +114,5 @@ await mobile.waitForTimeout(200);
 await mobile.screenshot({ path: join(dir, "mobile-burger.png") });
 await browser.close();
 console.log(
-  `wrote ${["desktop", "nav", "opz", "global", "presets-write", "snapshots-menu", "arp-page", "mobile", "mobile-burger"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
+  `wrote ${["desktop", "nav", "opz", "global", "presets", "presets-write", "snapshots-menu", "arp-page", "mobile", "mobile-burger"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
 );
