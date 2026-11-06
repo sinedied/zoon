@@ -6,7 +6,7 @@
  */
 
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
-import { BLOCK_FRAMES, instantiate, readCString, SetupError, type Ws } from "./websim.ts";
+import { BLOCK_FRAMES, inputBlock, instantiate, readCString, renderBlock, SetupError, type Ws } from "./websim.ts";
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -215,8 +215,8 @@ class BenchProcessor extends AudioWorkletProcessor {
     }
     try {
       for (let b = 0; b * BLOCK < left.length; b++) {
-        if (this.#isFx) this.#input.fill(new Int32Array(ws.memory.buffer, ws.ws_input(), 2 * BLOCK));
-        const block = new Int32Array(ws.memory.buffer, ws.ws_block(), 2 * BLOCK);
+        if (this.#isFx) this.#input.fill(inputBlock(ws));
+        const block = renderBlock(ws);
         for (let i = 0; i < BLOCK; i++) {
           const l = block[2 * i]! * Q31;
           const r = block[2 * i + 1]! * Q31;

@@ -7,7 +7,7 @@ import { loadEngine } from "../../cli/src/engine/engine-dir.ts";
 import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
 import { paths } from "../../cli/src/engine/util.ts";
 import { buildWasm } from "../../cli/src/engine/wasm.ts";
-import { BLOCK_FRAMES, instantiate, readCString, renderBlock } from "../src/audio/websim.ts";
+import { BLOCK_FRAMES, inputBlock, instantiate, readCString, renderBlock, type Ws } from "../src/audio/websim.ts";
 import { enumParam, P, TRACK } from "../src/model/params.ts";
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
@@ -185,6 +185,65 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     ws.ws_note(64, 100);
     run(2);
     expect(level()).toBeLessThan(before);
+  }, 120_000);
+
+  it("reads a block after a call that grew the memory (no detached buffer)", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    const wasm = buildWasm(e, join(work, "grow.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const bytes = readFileSync(wasm.wasm);
+    const ws = instantiate(bytes, { track: TRACK.lead, params: PRESET });
+    const twin = instantiate(bytes, { track: TRACK.lead, params: PRESET });
+    // the same module, its block call growing the memory as a malloc inside it would
+    const growing: Ws = {
+      ...ws,
+      ws_block: () => {
+        const ptr = ws.ws_block();
+        ws.memory.grow(1);
+        return ptr;
+      },
+    };
+    // the old way read memory.buffer before the call: that buffer is detached by the time the view is made
+    expect(() => new Int32Array(ws.memory.buffer, growing.ws_block(), 2 * BLOCK_FRAMES)).toThrow(TypeError);
+    twin.ws_block();
+    for (const w of [ws, twin]) w.ws_note(60, 100);
+    for (let b = 0; b < 40; b++) {
+      const before = ws.memory.buffer.byteLength;
+      const got = renderBlock(growing);
+      expect(ws.memory.buffer.byteLength).toBeGreaterThan(before);
+      expect([...got]).toEqual([...renderBlock(twin)]);
+    }
+    expect(peak(renderBlock(ws))).toBeGreaterThan(0);
+
+    const fx = loadEngine(join(paths().templates, "fx"));
+    const fxWasm = buildWasm(fx, join(work, "grow-fx.wasm"));
+    expect(fxWasm.ok, fxWasm.log).toBe(true);
+    const fxWs = instantiate(readFileSync(fxWasm.wasm), { track: TRACK.fx1, params: PRESET });
+    const input = inputBlock({
+      ...fxWs,
+      ws_input: () => {
+        const ptr = fxWs.ws_input();
+        fxWs.memory.grow(1);
+        return ptr;
+      },
+    });
+    input.fill(0x10000000);
+    expect(inputBlock(fxWs)[0]).toBe(0x10000000);
+  }, 120_000);
+
+  it("keeps no note log: thousands of notes leave the memory as it was", () => {
+    const e = loadEngine(join(paths().templates, "synth"));
+    const wasm = buildWasm(e, join(work, "notes.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.lead, params: PRESET });
+    for (let b = 0; b < 8; b++) renderBlock(ws);
+    const size = ws.memory.buffer.byteLength;
+    for (let n = 0; n < 40_000; n++) {
+      ws.ws_note(48 + (n % 24), 100);
+      renderBlock(ws);
+      ws.ws_note(48 + (n % 24), 0);
+    }
+    expect(ws.memory.buffer.byteLength).toBe(size);
   }, 120_000);
 
   it("reads its tweaks live", () => {

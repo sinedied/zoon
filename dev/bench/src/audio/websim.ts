@@ -177,7 +177,19 @@ export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
   return ws;
 }
 
+/*
+ * Views into the module's memory: call the export first, then read memory.buffer. A call can grow the memory, which
+ * detaches the ArrayBuffer read before it (`new Int32Array(ws.memory.buffer, ws.ws_block())` throws then).
+ */
+
 /** One block: 128 interleaved Q31 values (a view into the module's memory, valid until the next call). */
 export function renderBlock(ws: Ws): Int32Array {
-  return new Int32Array(ws.memory.buffer, ws.ws_block(), 2 * BLOCK_FRAMES);
+  const ptr = ws.ws_block();
+  return new Int32Array(ws.memory.buffer, ptr, 2 * BLOCK_FRAMES);
+}
+
+/** An effect's input for the next block: 128 interleaved Q31 values to fill before `renderBlock`. */
+export function inputBlock(ws: Ws): Int32Array {
+  const ptr = ws.ws_input();
+  return new Int32Array(ws.memory.buffer, ptr, 2 * BLOCK_FRAMES);
 }
