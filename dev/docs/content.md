@@ -52,7 +52,7 @@ The OS reads the byte in six places (`getPlugFlags` `0x800fc198`) [code]:
 
 | Bit | Read at | Meaning |
 |---|---|---|
-| `0x01` | project load (`0x80112340`), FX1/FX2 plugs | insert-type FX: an **old project upgraded** to 73.x gets FX dry level 0 (else 255). TE: dist, crush, tapetwo |
+| `0x01` | project load (`0x80112340`), FX1/FX2 plugs | insert-type FX: a project older than 73.4 is upgraded by setting FX1/FX2 byte 12 (dry level) in all 16 patterns to 0 if that FX's plug has the flag, else 255; read nowhere else (no runtime, routing or preset effect). TE: dist, crush, tapetwo |
 | `0x02` | adding a user plug, content-mode cleanup | **user sample plug**: content mode's cleanup candidate. **Never set** |
 | `0x04` | note-on (`0x8012d42e`) | the engine filters itself: the OS track filter is skipped, params 8/9 are the engine's (TE `analoga`, which filters on `rFilterCoeffs`; also the sample plugs 144 UserSampler and 145 GrantFX, whose engine does not filter: dead filter page, Q-Z5) |
 | `0x08` / `0x10` | the knob UI (`0x8011f056`) | P1 / P2 bipolar: a centre-detent LED cue only; the engine still splits the knob itself (TE `ep`, `analoga` on P2) |

@@ -323,10 +323,22 @@ smoothed ones; `in` = the summed sends (FX1/FX2), the tape bus (tape) or the mai
 track's gain byte × mute (master: 1.0). After it the OS runs the track filter (params 8/9) and the DC blocker and
 **adds the result to the main mix at unity**. It applies no pan, level or dry/wet.
 
-**TE's convention** (delay, reverb, fdnreverb, dist, crush) [code, emulated]: output **wet only**; `pan` is the
-**left/right balance of the wet return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet; `level × gain` is
-the output level; both ramp a quarter of the way per block. The dry signal is the OS's (byte 12 of the FX track).
-No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it processes `in` in place.
+**TE's convention** (delay, reverb, fdnreverb, dist, crush, chorus2) [code, emulated]: output **wet only**; `pan`
+is the **left/right balance of the wet return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet;
+`level × gain` is the output level; both ramp a quarter of the way per block. The dry signal is the OS's (byte 12 of
+the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it processes `in` in place.
+
+- **Pan and level never reach FX1/FX2 from their bytes**: `setTargetParameters` forces their targets to centre
+  (`0x3FFFFFFF`) and full (`0x7FFFFFFF`) after every byte change, so a TE effect there returns at unity and centre;
+  only the LFO (on the per-block copy) or a note on the FX track (the note latch writes all 18 words, smoothed back
+  to the forced targets) moves them. On tape they apply [code; the op-zoo simulator does not force them yet].
+- **Bend**: MIDI pitch bend on an FX track's channel reaches `renderFX` as `pitchBend`, the same signed word as an
+  instrument's ±200 cents (full ≈ ±1.0); the UI has no bend for FX tracks. dist and crush read it [code; the exact
+  MIDI scaling is not decoded].
+- **Slot lists**: the OP-Z offers FX1 delay, reverb, dist, crush, fdnreverb, chorus2 and FX2 the same without delay
+  (delay's 2 MB request only fits FX1's pool). Picking a plug applies its preset slot 0 index 0 when the pattern
+  has no stored sound for it ([content.md](content.md)); chorus2 has no preset, so it keeps the pattern's bytes
+  [inferred].
 
 - **delay** (FX1, plug 34) [code, emulated]: one mono line (2 MB, 11.9 s), integer read; the tap goes through a
   one-pole low-pass (**P2**: `k_lp_table[34 + (P2 >> 25) + (P2 >> 26)]`, 117 Hz at 0 … flat at 255); that filtered
@@ -367,6 +379,54 @@ No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it
     2–9 or 12–17. `onNoteOn` sets keys 3 and 2 like delay. `memRequest` 239,300 B (allpasses, lines, ring), all
     cleared in `init` with the 180-byte state; the allpass lengths and the scratch pointer sit in **globals** shared
     by the FX1 and FX2 instances (harmless only because both draw the same network).
+- **dist** (plug 99, flags `0x01`, "overdrive distortion": amount, cutoff) [code, emulated: a model matched the
+  interpreter bit for bit]:
+  - **2× oversampled** by using each input sample twice (no interpolation), then **four identical stages in series**
+    at 88.2 kHz, then the first of every two results is kept (no decimation filter). A stage, per channel:
+    an asymmetric shaper `x + d·|x|·min(1, 1 − x)` with `d = P1²/2` (positive half ×(1 + d(1 − x)), negative half
+    ×(1 − d): even harmonics); a one-pole low-pass `k_lp_table[min(36 + ⌊128·P2⌋, 100)]` (DC gain 1); the gain
+    `1 + P1` plus the bend terms; the odd clipper `v + v|v| − v³` on `v` clipped to ±1 (slope 1 at 0, **expands**
+    small signals: `u(0.25)` = 0.297); a DC blocker `c(y + u − u₁)` (the inner sum saturated) with
+    `c = 0.99902 − max(P2 − ½, 0)/64`.
+  - **P1 = drive**: per-stage gain ×1 … ×2, asymmetry 0 … 0.5, the output trimmed by `1 − 0.75·P1` (−12 dB at 255).
+    Small-signal gain at 1 kHz: +0.1 dB (P1 0), +10.9 dB (128), +16.7 dB (255). **P1 0 is not clean**: a −12 dBFS
+    sine comes out at −9.3 dBFS rms with 8.5 % THD (odd).
+  - **P2 = a two-part tone knob**: 0–128 opens the 4-stage low-pass from about 170 Hz to 7.6 kHz (−3 dB); above 128
+    it stays open and the DC blockers rise into a low cut, 21 Hz → 196 Hz at 255. TE's preset sits at 127.
+  - **Bend**: up adds `bend·x'` (this channel's shaped signal, brighter); down subtracts `|bend|·x'` of the **other**
+    channel (with L = R it cancels: −31 dB at full bend down).
+  - Reads P1, P2, pan, level, bend and `gain` each block, no smoothing (P1/P2 jumps zipper). No `memRequest` write
+    (it needs none), 112-byte state cleared in `init`. TE's preset: P1 0, P2 127, **dry level 0** (an insert).
+- **crush** (plug 109, flags `0x01`, "vector semilinear crusher": amount, cutoff) [code, emulated]:
+  - A **sample-and-hold rate reducer, no bit-depth reduction**: each channel grabs the current input sample and
+    holds it for `1 + 128·P1²` samples (44.1 kHz at P1 0, 4.9 kHz at 64, 1.33 kHz at 128, 342 Hz at 255) **plus
+    `64·P1³·|y|`** (a louder output holds longer: the "semilinear" part) **plus `32·|bend|`** on one channel (down:
+    L, up: R), accumulated in a 16.16 phase, so the hold dithers between whole samples.
+  - Then a one-pole smoother `y += a·(h − y)`, `a = 3k`, `k = 0.6581·P2² + 0.00195` (bend moves `k` towards ½):
+    **P2 = cutoff** from 41 Hz (0) through 5.1 kHz (128) to **flat at 181**, then **resonant at Nyquist** (+40 dB at
+    255: a spike on every hold step). `a` falls to `k` when the held sample is below 2⁻¹⁶ (silence decays 3×
+    slower). The output is **one sample late** and keeps the rms (unity gain at P2 ≥ 128).
+  - Bend also subtracts `|bend|` × the other channel's output (up from L, down from R): the image decorrelates
+    (−0.66 at full bend).
+  - Reads P1, P2, pan, level, bend and `gain`; no trim. No `memRequest` write, 32-byte state. TE's preset: P1 90,
+    P2 136, **dry level 0**.
+- **chorus2** (plug 13, "chorus-80, oldschool chorus": speed, depth) [code, emulated]:
+  - Two lines of 4,096 samples, **L into line A, R into line B**, each input high-passed (pole and gain 0.8941:
+    −3 dB at 784 Hz), ×1.4 and `1.5v − 0.5v³` on the way in. Each line is read with linear interpolation at
+    `D0·(1 ± s·tri)`, **D0 = 1493.8 samples (33.87 ms)**, A with `+`, B with `−` (opposite directions).
+  - `tri` is one **triangle LFO**, +1 at the start, phase step `4000 + ⌊60000·P1⌋ / 2³²` per sample: **P1 = speed**,
+    0.041 Hz (24 s) … 0.657 Hz (1.5 s). **P2 = depth** `s = 0.05 + 0.95·P2` (±1.7 ms … ±33.9 ms), gliding to a new
+    value within one block. From the middle up it is a heavy, vibrato-like doubler (±43 cents at 128/128).
+  - Outputs **cross-mixed and inverted**: `L = −(0.126·A + 0.874·B)`, `R = −(0.874·A + 0.126·B)` (each output is
+    mostly the other input). Wet only, no feedback; +4 dB on the cross path at 2–5 kHz, −20 dBFS noise in →
+    −17.4 dBFS out, L/R correlation 0.28 for any input. At depth ≈ 1 the delay touches 0 and TE's read picks the
+    line's oldest sample (a click at the bottom of each sweep; op-zoo's model keeps at least one sample).
+  - Reads P1, P2, pan, level and `gain`; not bend. `memRequest` 32 KB (both lines), cleared in `init` with the
+    48-byte state. **No TE preset**; the user's one use is P1 20, P2 255, dry level 255.
+- **Flag `0x01`** (dist, crush, tapetwo) [code]: read only by the project upgrade to 73.4 (`0x80112340`): every
+  older project gets FX1/FX2 byte 12 (dry level) in all 16 patterns set to 0 if that FX's plug has the flag, else
+  255. Nothing else reads it (not the mixer, the engine switch, note-on or the UI); dist and crush arrive as
+  inserts at run time only because their presets carry dry level 0.
 - **Default timing**: a pattern's FX timing is most likely byte `+5` of the FX track's record [inferred]; every
   project seen has **5** there (3/16: a dotted eighth) [proven: the user's ten projects].
 - Project values on FX1/FX2: dry level 255, level 255, pan 127 in every project seen (TE's plug presets ship level
@@ -376,6 +436,15 @@ No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it
 
 - **Plug** in place (`out` = NULL, `gain` = 1): TE's `chorus` (plug 39) reads P1 only and writes `in`
   [code, emulated]. `engines/master.engine` has a private ABI and is not loaded by `plugs.json` [code].
+  - **The chorus** is a stereo widener: the high-passed (pole and gain 0.9058, 693 Hz) **mono sum** goes into a
+    2,048-sample line; **four taps** `1024 + 256·y_k` samples late (23.2 ± 5.8 ms, linear interpolation) on four
+    coupled-form sine LFOs at **0.114, 0.159, 0.137 and 0.183 Hz**, started at 0 (each tap first moves longer);
+    `wetL = t₀ − t₁/2 + t₃/2 − t₂/4`, `wetR = t₂ + t₁/2 − t₃/2 − t₀/4` (wet L/R correlation −0.64); then
+    `x ← (1 − P1/4)·x + P1·wet` in place. **P1 0 is a bypass** (TE's preset and 147 of the user's 160 pattern
+    slots); 16 is TE's demo flavour (−0.15 dB, correlation 0.99); at 255 a mono mix comes out decorrelated and
+    peaks can reach full scale before the master stage.
+  - `memRequest` 16 KB (8 KB used and cleared in `init`); the four LFOs live in **globals** (shared by any second
+    instance), re-seeded by every `init`.
 - **Filter** (master bytes 8/9, no LFO) and **DC blocker** on the main mix; the **bounce tap** (recordings) is here.
 - **Compressor** (`FUN_11a01254`): a moving average of the peak excess over 255 frames, attack/release one-pole
   (release ≈ 13.03 s / BPM, clamped at 180 BPM), gain `1 − 4·amt·env`, no make-up; its threshold follows itself so
