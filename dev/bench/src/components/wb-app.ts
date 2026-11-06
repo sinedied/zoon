@@ -241,8 +241,13 @@ export class WbApp extends LitElement {
         overflow: hidden;
         clip-path: inset(50%);
       }
+      /* phones: the dot 12 px after "bench", its 32 px tap target flush with the word */
+      :host([narrow]) .brand {
+        margin-right: 0;
+      }
       :host([narrow]) .status {
-        width: 36px;
+        width: 32px;
+        margin-left: calc(-1 * var(--s3));
         justify-content: center;
         padding: 0;
       }

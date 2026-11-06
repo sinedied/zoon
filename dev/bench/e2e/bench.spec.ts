@@ -212,9 +212,16 @@ test.describe("on a phone", () => {
         expect(box.x + box.width).toBeLessThanOrEqual(390);
       }
       // the status is its dot alone (the words stay for screen readers); no picker in the nav itself
-      expect((await nav.getByRole("button", { name: /^build and checks/ }).boundingBox())!.width).toBeLessThanOrEqual(
-        36,
-      );
+      const statusButton = nav.getByRole("button", { name: /^build and checks/ });
+      const status = (await statusButton.boundingBox())!;
+      expect(status.width).toBeGreaterThanOrEqual(32);
+      expect(status.width).toBeLessThanOrEqual(36);
+      // the dot sits right after "bench", about as far as "bench" from the logo
+      const word = (await nav.locator(".brand .word").boundingBox())!;
+      const dot = (await statusButton.locator(".dot").boundingBox())!;
+      const space = dot.x - (word.x + word.width);
+      expect(space).toBeGreaterThanOrEqual(8);
+      expect(space).toBeLessThanOrEqual(16);
       await expect(page.getByRole("combobox", { name: "engine" })).toHaveCount(0);
 
       const burger = page.getByRole("button", { name: "menu" });
