@@ -6,6 +6,8 @@
  *   P2     feedback  one echo (0) .. 90 % (255), darkened a little on every repeat
  *   pan    the echoes' left/right balance, as TE's effects (opz_balance): left = min(2(1 - p), 1), right = min(2p, 1)
  *   level  output level, times the FX track's mixer gain and mute (`gain`)
+ *          FX1/FX2 have no mix page: the OS pins pan to centre and level to full there, and only the track's LFO
+ *          (targets pan, level) moves them; on tape they are the track's bytes. Apply both anyway.
  *
  * Like TE's effects it outputs the wet signal only: the OS adds each sending track's dry signal itself, by the FX
  * track's byte 12 (dry level: 255 keeps it, as this template's preset does; 0 crossfades it into the effect).

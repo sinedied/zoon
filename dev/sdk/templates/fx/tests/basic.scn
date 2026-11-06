@@ -1,15 +1,17 @@
-# my_engine: echoes of a click every beat, balanced right then centred; time and feedback swept.
+# my_engine: echoes of a click every beat, time and feedback swept, panned by the track's LFO (FX1/FX2 have no mix
+# page: the OS pins pan to centre and level to full, and only the LFO moves them).
 tempo 120
 steps 32
 tail 2.0
 track fx1
 input impulse 4 0.5
-param pan 255
-param level 255
 gain 1
 sweep p1 0 255 8 24
 sweep p2 0 255 8 24
-param pan 128 16
+param lfo_depth 255
+param lfo_speed 100
+param lfo_target 200      # pan
+param lfo_shape 0         # sine
 expect sound 0 32
 expect sound 32 36             # the echoes ring on after the steps
 expect peak_below 0

@@ -62,7 +62,9 @@ on a broken rule.
 - TE's conventions, which users expect: output the **wet signal only** (the OS adds each sending track's dry signal
   by the FX track's byte 12, dry level); `params[10]` (pan) is the **left/right balance of the return**
   (`opz_balance`: left `min(2(1−p), 1)`, right `min(2p, 1)`), not dry/wet; `params[11]` × `gain` is the output
-  level. The OS runs the FX track's filter and a DC blocker after you and adds the return at unity. Never read
+  level. Apply both, but on FX1/FX2 the OS pins pan to centre and level to full (they have no mix page): only the
+  track's LFO (targets pan, level) moves them, so never put an effect's own control on pan or level. On tape they
+  are the track's bytes. The OS runs the FX track's filter and a DC blocker after you and adds the return at unity. Never read
   params 2–9 or 13–17.
 - Big buffers: request what FX1 allows via `*memRequest` in `initModule` (up to 2 MB), and clamp by `track` in
   `init`: the device's pools are fixed (FX1 and tape 2 MB, FX2 256 KB, master 16 KB) and `mem` is only the pool of

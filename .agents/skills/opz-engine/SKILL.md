@@ -61,7 +61,8 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
 - **Instruments add into `out`; effects write all 128 values of `out`.** Swapping these is the classic silent or
   doubled-audio bug the simulator flags.
 - **The OS never applies pan or level** (`params[10]`, `[11]`): instruments apply them with velocity
-  (`opz_voice_gains`), effects as the wet return's balance and level (`opz_balance`). Effects output wet only; the
+  (`opz_voice_gains`), effects as the wet return's balance and level (`opz_balance`; on FX1/FX2 the OS pins them
+  to centre and full, only the LFO moves them). Effects output wet only; the
   dry signal is the OS's (FX byte 12). Ignoring this is why op-free engines have dead level/pan knobs.
 - **Contract warnings** (`opz sim`): P1/P2, level, pan, velocity or pitch that change nothing, a skipped
   `updateParametersADSR`, a read of a host parameter or of the filter knobs without flag `0x04`. Fix the engine; only

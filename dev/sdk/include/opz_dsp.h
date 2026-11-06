@@ -39,7 +39,7 @@ static inline fract32 opz_velocity_amp(uint8_t v) { return opz_mul_q31(opz_veloc
 /* The OS never applies params[10] (pan) or params[11] (level): every engine does, as TE's do. */
 
 /* TE's balance law: left = min(2(1 - pan), 1), right = min(2 pan, 1) (centre: both 1.0). Effects use it for their
- * wet return, instruments for their voice. Per block. */
+ * wet return (on FX1/FX2 the OS pins pan to centre: only the LFO moves it), instruments for their voice. Per block. */
 static inline void opz_balance(uint32_t pan, fract32 *left, fract32 *right)
 {
     fract32 p = (fract32)(pan & 0x7fffffffu);

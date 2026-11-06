@@ -111,7 +111,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | | opzsim |
 |---|---|
 | Timing | 44.1 kHz, 64-frame blocks; events take effect at the first block boundary at or after their time |
-| Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on latches all 18. Values at step 0 load unsmoothed |
+| Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on latches all 18. Values at step 0 load unsmoothed. FX1/FX2's pan and level targets are pinned to centre and full (no mix page): only their LFO and a note's latch move them |
 | LFO | the OS's track LFO on the smoothed words of tracks 1–8 (not arp) and FX1/FX2: the 8 targets, 12 shapes, bipolar depth (124–130 off), synced and free speeds, note-triggered shapes (bell … saw (single)) restarted at every voice start, a stolen voice's waiting note included (not on legato glides), and synced free-running ones at play; tilt reads a flat unit. `render` and FX1/FX2's `renderFX` get the LFO'd words; the arp track gets the lead's words 14–17 |
 | Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord. Poly: the same note again, else the last free voice, else the oldest released, else the oldest. Note style (byte 17) 86–170 mono, 171–255 legato (the first voice; a held voice only glides: no `onNoteOn`; releasing returns to a held key); **bass is never poly**; drums 64–127 mono and a key's previous hit fades first. A busy voice fades (stage 5, ~7 ms) and the new note starts when it is idle |
 | Pitch | the note's Q32 increment; portamento (byte 12: 64/rate s whatever the interval, legato 16 ms), a new note glides from the track's previous note; bend (±200 cents) and the LFO's vibrato; `pitchSlope = (end − start) >> 6`; the first block of a note slopes from its target (as the OS). Drum tracks: 1024 moved by the bend |
@@ -123,7 +123,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
-| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer, the OS forcing FX1/FX2's pan and level (host.md § FX tracks: the simulator applies their bytes) |
+| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer |
 
 **The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
@@ -225,7 +225,8 @@ release and attack times; `chain`: the FX returns sound after the voice is freed
 chain; `chain_fx`: dist and chorus2 on FX1/FX2 and the master chorus (`chain_fx_bad`: delay is refused on FX2);
 `fx_source`: an effect fed by a source synth (`fx_source_missing`: a `source` line without `--source` is refused);
 `fx_pool_clamp`: an effect requesting FX1's 2 MB and clamping by track runs on FX2 without a warning (`fx_pool_huge`:
-above 2 MB warns); `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
+above 2 MB warns); `fx_pinned`: FX1's level and pan bytes at 0 leave the return full and centred; `arp`,
+`arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
 `lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
 included, and not on a legato glide);
 `tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's), `tests/fxcolor.c` (dist's gain,

@@ -40,8 +40,8 @@ master renderFX IN PLACE (out = NULL) ─► filter ─► DC ─► bounce tap 
 | 2–5 | attack, decay, sustain, release | smoothed; attack is LFO target 128–159; the ADSR callback turns them into rates | **passes the raw words to `updateParametersADSR` every block**, steps and applies the level |
 | 6, 7 | FX1 / FX2 send | the mixer's sends and dry crossfade | never |
 | 8, 9 | filter, resonance | the track filter (unless plug flag `0x04`); LFO targets 64–95 / 96–127 | only with flag `0x04` (then it must filter itself) |
-| 10 | pan | **nothing on instrument and FX tracks**; LFO target 192–223 | **applies it** ([§ Pan and level](#pan-and-level-the-engines-job)) |
-| 11 | level | **nothing on instrument and FX tracks**; LFO target 224–255 | **applies it**, with velocity |
+| 10 | pan | **nothing on instrument and FX tracks**; LFO target 192–223; FX1/FX2: pinned to centre ([§ FX tracks](#fx-tracks)) | **applies it** ([§ Pan and level](#pan-and-level-the-engines-job)) |
+| 11 | level | **nothing on instrument and FX tracks**; LFO target 224–255; FX1/FX2: pinned to full | **applies it**, with velocity |
 | 12 | portamento (FX tracks: dry level) | pitch glide; on FX1/FX2 the dry level of the sending tracks | never |
 | 13–16 | LFO depth, speed, target, shape (arp track: arpeggiator speed, pattern, style, range) | the LFO; on the arp track the [arpeggiator](#arpeggiator) | never |
 | 17 | note style | voice allocation (poly/mono/legato) | never (TE's drum sampler reads it as its play mode) |
@@ -328,10 +328,14 @@ is the **left/right balance of the wet return** (`L = min(2(1 − p), 1)`, `R = 
 `level × gain` is the output level; both ramp a quarter of the way per block. The dry signal is the OS's (byte 12 of
 the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is the exception: it processes `in` in place.
 
-- **Pan and level never reach FX1/FX2 from their bytes**: `setTargetParameters` forces their targets to centre
-  (`0x3FFFFFFF`) and full (`0x7FFFFFFF`) after every byte change, so a TE effect there returns at unity and centre;
-  only the LFO (on the per-block copy) or a note on the FX track (the note latch writes all 18 words, smoothed back
-  to the forced targets) moves them. On tape they apply [code; the op-zoo simulator does not force them yet].
+- **Pan and level never reach FX1/FX2 from their bytes**: FX1/FX2 have only two pages (P1, P2, filter, resonance
+  and the LFO; no mix page), and `setTargetParameters` pins their targets to centre (`0x3FFFFFFF`) and full
+  (`0x7FFFFFFF`) after every byte change, so a TE effect there returns at unity and centre. Only the LFO (targets
+  pan 192–223 and level 224–255, on the per-block copy) moves them, and briefly a note on the FX track (the note
+  latch writes all 18 words from the bytes; they glide back to the pinned targets) [code; TE's guide]. An effect
+  still applies TE's balance × level × `gain`: that is how the LFO reaches its return. **Tape** gets its smoothed
+  bytes (no LFO, no pinning): pan and level apply as the effect applies them. **Master** gets its smoothed bytes
+  too (no LFO), with `gain` 1.0; TE's chorus reads P1 only.
 - **Bend**: MIDI pitch bend on an FX track's channel reaches `renderFX` as `pitchBend`, the same signed word as an
   instrument's ±200 cents (full ≈ ±1.0); the UI has no bend for FX tracks. dist and crush read it [code; the exact
   MIDI scaling is not decoded].
@@ -472,8 +476,9 @@ it; `opzsim` checks it):
 6. Never read params 6, 7, 12–17. Read 8/9 only with plug flag `0x04`, and then filter (the OS filter is skipped).
 7. Add into `out` with saturation; keep per-voice data in `state`; accept any word.
 
-Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as level; leave the dry signal to the OS
-(byte 12 of the FX track). A send-style preset keeps byte 12 at 255.
+Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as level (on FX1/FX2 the OS pins pan to
+centre and level to full, and only the LFO moves them; on tape they are the track's bytes); leave the dry signal to
+the OS (byte 12 of the FX track). A send-style preset keeps byte 12 at 255.
 
 ### Why engines lose pages
 

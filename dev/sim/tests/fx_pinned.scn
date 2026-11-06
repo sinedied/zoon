@@ -1,0 +1,10 @@
+# FX1/FX2 have no mix page: the OS pins their pan to centre and level to full. The template's echo with level and
+# pan bytes at 0 still returns at full level, both sides (unpinned, level 0 would be silence).
+steps 8
+tail 0.5
+track fx1
+input impulse 2 0.5
+param level 0
+param pan 0
+gain 1
+expect sound 0 8

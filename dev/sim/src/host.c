@@ -185,11 +185,23 @@ static void gen_input(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
 
 /* ---- setup ------------------------------------------------------------------------------------------------------ */
 
+/* A byte's target word. FX1/FX2 have no mix page: the OS pins their pan and level targets to centre and full after
+ * every byte change (only the LFO, on the block's copy, and a note's latch move them). */
+static uint32_t target_word(int t, int i, uint8_t b)
+{
+    if (t == OPZ_TRACK_FX1 || t == OPZ_TRACK_FX2) {
+        if (i == OPZ_P_PAN) return 0x3fffffff;
+        if (i == OPZ_P_LEVEL) return 0x7fffffff;
+    }
+    return opz_param_from_byte(b);
+}
+
 static void load_bytes(Track *tr, const uint8_t *bytes)
 {
+    int t = (int)(tr - g_tracks);
     for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
         tr->bytes[i] = bytes[i];
-        tr->target[i] = tr->current[i] = opz_param_from_byte(bytes[i]);
+        tr->target[i] = tr->current[i] = target_word(t, i, bytes[i]);
     }
 }
 
@@ -292,7 +304,7 @@ void host_set_param(int track, int index, int byte)
 {
     if (track < 0 || track >= SIM_TRACKS || index < 0 || index >= OPZ_NUM_PARAMS) return;
     g_tracks[track].bytes[index] = (uint8_t)byte;
-    g_tracks[track].target[index] = opz_param_from_byte((uint8_t)byte);
+    g_tracks[track].target[index] = target_word(track, index, (uint8_t)byte);
 }
 
 void host_chain(int on)
@@ -532,12 +544,13 @@ static void fx_held_remove(Track *tr, int note)
         }
 }
 
-/* A note's latch: all 18 words of its track jump to the bytes; on the arp track, with the style's byte change (the
- * OS's playNote applies it to every note there, the arpeggiator on or off). */
+/* A note's latch: all 18 words of its track jump to the bytes (on FX1/FX2 pan and level too, then glide back to their
+ * pinned targets); on the arp track, with the style's byte change (the OS's playNote applies it to every note there,
+ * the arpeggiator on or off). */
 static void latch(int t)
 {
     Track *tr = &g_tracks[t];
-    memcpy(tr->current, tr->target, sizeof tr->current);
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) tr->current[i] = opz_param_from_byte(tr->bytes[i]);
     if (t != OPZ_TRACK_ARP) return;
     uint8_t b[OPZ_NUM_PARAMS];
     memcpy(b, tr->bytes, sizeof b);

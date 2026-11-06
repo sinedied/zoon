@@ -77,7 +77,7 @@ the call only. In an effect's `onNoteOn` it can be NULL.
 | 1 | P2 | 7 | FX2 send | 13 | LFO depth |
 | 2 | attack | 8 | filter | 14 | LFO speed |
 | 3 | decay | 9 | resonance | 15 | LFO target |
-| 4 | sustain | 10 | pan (FX: dry/wet) | 16 | LFO shape |
+| 4 | sustain | 10 | pan (FX: the return's balance) | 16 | LFO shape |
 | 5 | release | 11 | level | 17 | note style (0–85 poly, 86–170 mono, 171–255 legato) |
 
 **Envelope.** The host owns an envelope record per voice and moves its stages; the engine calls
@@ -90,7 +90,9 @@ idle. Drum engines use the drum envelope instead
 **Effects.** `in` is what the tracks send (read-only); `out` is separate and every value must be written. The OS runs
 the FX track's filter and a DC blocker after the engine and adds the return to the mix at unity, so by TE's convention
 an effect outputs **only the wet signal**, applies `params[11]` × `gain` itself and uses `params[10]` as the
-left/right balance of the return (left = min(2(1 − p), 1), right = min(2p, 1)); the dry signal is the OS's, set by
+left/right balance of the return (left = min(2(1 − p), 1), right = min(2p, 1)); on FX1/FX2 the OS pins pan to
+centre and level to full (no mix page) and only the track's LFO moves them, on tape they are the track's bytes; the
+dry signal is the OS's, set by
 the FX track's byte 12 (dry level: 255 keeps it, 0 crossfades it into the effect). `init` runs with interrupts
 masked: never clear a big buffer there. `mem` (the `memRequest` buffer, capped by the pool:
 FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs: request what FX1 allows and clamp by

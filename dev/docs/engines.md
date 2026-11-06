@@ -109,7 +109,9 @@ note's state); TE's instruments clear it in every `onNoteOn` too.
 blocker and adds the result to the main mix at unity; it applies no pan, level or dry/wet [code]. **TE convention**
 (delay, reverb, fdnreverb, dist, crush) [code, emulated]: output the **wet signal only**; `params[10]` (pan) is the
 **left/right balance of the return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet; `params[11]` × `gain`
-= output level; both ramped a quarter per block. The dry signal is the OS's, set by the FX track's byte 12 (dry
+= output level; both ramped a quarter per block. On FX1/FX2 the OS pins pan to centre and level to full (no mix
+page): only the track's LFO moves them; on tape they are the track's bytes ([host.md](host.md#fx-tracks)). The dry
+signal is the OS's, set by the FX track's byte 12 (dry
 level, [host.md](host.md#the-instrument-track-after-the-engine)). No TE effect reads params 2–9 or 13–17. Notes on
 an FX track are control input (`onNoteOn`; chords = several calls); TE's `delay` and `fdnreverb` store the note as
 the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
