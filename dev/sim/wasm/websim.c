@@ -226,14 +226,6 @@ WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
 /* FX timing of FX1 (8) or FX2 (9): 0..23, default 5 (3/16). FX1's delay time; FX2's pre-delay (fdn reverb). */
 WS_EXPORT("ws_fx_timing") void ws_fx_timing(int track, int index) { host_set_fx_timing(track, index); }
 
-/* FX2's model in the chain: 0 TE's fdnreverb (default), 1 TE's reverb. Clears FX2's tail; FX2's bytes stay as set
- * (ws_track_param). Call after ws_setup. */
-WS_EXPORT("ws_fx2_model") void ws_fx2_model(int model)
-{
-    s_sc.fx2_model = model == SIM_FX2_REVERB ? SIM_FX2_REVERB : SIM_FX2_FDNREVERB;
-    host_set_fx2_model(s_sc.fx2_model);
-}
-
 /*
  * The engine contract (dev/docs/host.md), as the probe renders saw it so far: a bit per problem opzsim warns about.
  * 1 render skipped updateParametersADSR, 2 velocity changed nothing, 4 P1 never changed the sound, 8 P2 never did,

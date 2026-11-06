@@ -5,18 +5,9 @@ import type { InputKind } from "../audio/messages.ts";
 import { bench } from "../bench.ts";
 import { OCTAVE_MAX, OCTAVE_MIN } from "../model/keys.ts";
 import {
-  DEFAULT_FX_TIMING,
   DEFAULT_MIXER,
   defaultTrack,
   enumParam,
-  FX_TIMING,
-  FX2_MODELS,
-  type Fx2Model,
-  formatFdnDecay,
-  formatFdnTone,
-  formatFxTiming,
-  formatPan,
-  formatPreDelay,
   MIXER_GROUPS,
   modelBytes,
   P,
@@ -30,67 +21,23 @@ import { startBytes } from "../model/presets.ts";
 import { store, TEMPO_MAX, TEMPO_MIN } from "../state.ts";
 import "./wb-knob.ts";
 
-type Knob = { index: number; label?: string; format?: (byte: number) => string };
-/** An FX track's page: its knobs and what its FX timing means (FX1: the delay time, fdn reverb: the pre-delay). */
-type Panel = { track: number; title: string; timing: "delay" | "pre-delay" | null; knobs: Knob[] };
+type Knob = { index: number; label?: string };
 
-/** The knobs every TE effect shares after P1/P2: the track filter, pan = the wet return's balance, the dry level of
- * the sending tracks (byte 12) and level (host.md § FX tracks). */
-const FX_KNOBS: Knob[] = [
+/** The master track's page in the OS chain (track 11): drive, filter and resonance. */
+const MASTER: readonly Knob[] = [
+  { index: P.p2, label: "drive" },
   { index: P.filter },
   { index: P.resonance, label: "reso" },
-  { index: P.pan, label: "balance", format: formatPan },
-  { index: P.portamento, label: "dry level" },
-  { index: P.level },
 ];
-
-const FX2_TITLES: Record<Fx2Model, string> = { fdnreverb: "fdn reverb", reverb: "reverb" };
-
-/** The FX tracks' pages in op-zoo's host model: FX1 = its delay, FX2 = its fdn reverb or reverb (dev/sim/README.md
- * § The chain). */
-function panels(fx2: Fx2Model): Panel[] {
-  return [
-    {
-      track: TRACK.fx1,
-      title: "fx 1 · delay",
-      timing: "delay",
-      knobs: [{ index: P.p1, label: "feedback" }, { index: P.p2, label: "tone" }, ...FX_KNOBS],
-    },
-    fx2 === "fdnreverb"
-      ? {
-          track: TRACK.fx2,
-          title: "fx 2 · fdn reverb",
-          timing: "pre-delay",
-          knobs: [
-            { index: P.p1, label: "decay", format: formatFdnDecay },
-            { index: P.p2, label: "tone", format: formatFdnTone },
-            ...FX_KNOBS,
-          ],
-        }
-      : {
-          track: TRACK.fx2,
-          title: "fx 2 · reverb",
-          timing: null,
-          knobs: [{ index: P.p1, label: "decay" }, { index: P.p2, label: "low cut" }, ...FX_KNOBS],
-        },
-    {
-      track: TRACK.master,
-      title: "master",
-      timing: null,
-      knobs: [{ index: P.p2, label: "drive" }, { index: P.filter }, { index: P.resonance, label: "reso" }],
-    },
-  ];
-}
 
 const INPUTS: readonly InputKind[] = ["loop", "saw", "noise", "keys", "silence"];
 const CHANNELS = ["track", "all"] as const;
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
 /**
- * Everything around the engine's track, as knobs: playing (track, note style, portamento, velocity, bend, octave,
- * an effect's input), the tempo and the project mixer, the OS chain's FX1 delay, FX2 fdn reverb and master (tracks 8, 9,
- * 11, with the FX timing) and MIDI (connected by itself). When the engine is an effect on FX1 or FX2, that page is the
- * engine's: its knobs are the OP-Z's encoders.
+ * Everything around the engine's track but the send effects (their own section), as knobs: playing (track, note
+ * style, portamento, velocity, bend, octave, an effect's input), the tempo and the project mixer, the OS chain's
+ * master (track 11) and which MIDI channels play (MIDI connects by itself).
  */
 export class WbGlobal extends LitElement {
   #state = new StoreController(this, store);
@@ -128,7 +75,7 @@ export class WbGlobal extends LitElement {
       .value=${value}
       .reset=${reset}
       .label=${k.label ?? view.label}
-      .display=${(k.format ?? view.format)(value)}
+      .display=${view.format(value)}
       .bipolar=${view.bipolar}
       @change=${(e: CustomEvent<number>) => bench.setParam(track, index, e.detail)}
     ></wb-knob>`;
@@ -237,60 +184,19 @@ export class WbGlobal extends LitElement {
     </section>`;
   }
 
-  #panel(p: Panel) {
-    const s = this.#state.value;
-    const mine = bench.engine?.kind === "fx" && s.track === p.track;
-    const bytes = bench.bytesOf(p.track);
-    const defaults = modelBytes(p.track, s.chain.fx2);
-    const timing = s.chain.fxTiming[p.track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING;
-    const model =
-      p.track === TRACK.fx2
-        ? html`<wb-knob
-            title="FX2's model: TE's fdn reverb (plug 43, the OP-Z's second reverb) or reverb (plug 35)"
-            .options=${FX2_MODELS.map((m) => FX2_TITLES[m])}
-            .value=${FX2_MODELS.indexOf(s.chain.fx2)}
-            .reset=${0}
-            label="model"
-            @change=${(e: CustomEvent<number>) => bench.setFx2Model(FX2_MODELS[e.detail] ?? "fdnreverb")}
-          ></wb-knob>`
-        : "";
-    return html`<section aria-label=${p.title}>
-      <h3>${mine ? `${p.title.split(" · ")[0]} · ${bench.engine?.name}` : p.title}</h3>
-      ${
-        mine
-          ? html`<p class="note">The engine under test plays here: its knobs are the OP-Z's encoders and rows above.</p>`
-          : html`<div class="knobs">
-              ${model}
-              ${p.knobs.map((k) => this.#trackKnob(k.index, k, p.track, bytes[k.index] ?? 0, defaults[k.index] ?? 0, true))}
-              ${
-                p.timing === "delay"
-                  ? html`<wb-knob
-                      title="FX timing: the delay's time, a fraction of a bar at the tempo (a note held on the FX track)"
-                      .options=${FX_TIMING.map((_, i) => formatFxTiming(i))}
-                      .value=${timing}
-                      .reset=${DEFAULT_FX_TIMING}
-                      label="timing"
-                      @change=${(e: CustomEvent<number>) => bench.setFxTiming(p.track, e.detail)}
-                    ></wb-knob>`
-                  : p.timing === "pre-delay"
-                    ? html`<wb-knob
-                        title="FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
-                        .options=${FX_TIMING.map((_, i) => formatPreDelay(i))}
-                        .value=${timing}
-                        .reset=${DEFAULT_FX_TIMING}
-                        label="pre-delay"
-                        @change=${(e: CustomEvent<number>) => bench.setFxTiming(p.track, e.detail)}
-                      ></wb-knob>`
-                    : ""
-              }
-            </div>`
-      }
+  #master() {
+    const bytes = bench.bytesOf(TRACK.master);
+    const defaults = modelBytes(TRACK.master);
+    return html`<section aria-label="master">
+      <h3>master</h3>
+      <div class="knobs">
+        ${MASTER.map((k) => this.#trackKnob(k.index, k, TRACK.master, bytes[k.index] ?? 0, defaults[k.index] ?? 0, true))}
+      </div>
     </section>`;
   }
 
   #midi() {
-    const s = this.#state.value;
-    const m = s.midi;
+    const m = this.#state.value.midi;
     return html`<section aria-label="midi">
       <h3>midi</h3>
       <div class="knobs">
@@ -303,27 +209,11 @@ export class WbGlobal extends LitElement {
           @change=${(e: CustomEvent<number>) => bench.setOmni(e.detail === 1)}
         ></wb-knob>
       </div>
-      <p class="note">
-        ${
-          m.status === "on"
-            ? m.inputs.length
-              ? html`Listening to ${m.inputs.join(", ")}.`
-              : "No MIDI input yet: plug one in (an OP-Z on USB) and it plays."
-            : m.status === "off"
-              ? "Asking the browser for MIDI…"
-              : m.status === "unsupported"
-                ? "This browser has no Web MIDI (use Chrome or Edge)."
-                : "MIDI access was refused: allow it in the site settings and reload."
-        }
-        Notes on channel ${s.track + 1} (${TRACK_NAMES[s.track]}); the encoders' CCs move that track's knobs and fx 1 /
-        fx 2's (channels 9 and 10); nothing is sent back. ${m.last ? html`Last: <span class="data">${m.last}</span>` : ""}
-      </p>
     </section>`;
   }
 
   render() {
-    const fx2 = this.#state.value.chain.fx2;
-    return html`${this.#play()} ${this.#mixer()} ${panels(fx2).map((p) => this.#panel(p))} ${this.#midi()}`;
+    return html`${this.#play()} ${this.#mixer()} ${this.#master()} ${this.#midi()}`;
   }
 }
 

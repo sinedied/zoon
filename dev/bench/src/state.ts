@@ -9,16 +9,7 @@ import type { ChainSettings, InputKind } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
 import type { MidiStatus } from "./model/midi.ts";
-import {
-  clampByte,
-  DEFAULT_FX_TIMING,
-  DEFAULT_FX2_MODEL,
-  DEFAULT_MIXER,
-  FX2_MODELS,
-  modelBytes,
-  NUM_PARAMS,
-  TRACK,
-} from "./model/params.ts";
+import { clampByte, DEFAULT_FX_TIMING, DEFAULT_MIXER, modelBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
 import type { Snapshot, TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
@@ -67,14 +58,14 @@ export interface BenchState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["presets", "global", "output"] as const;
+export const SECTIONS = ["presets", "fx", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
 export const TEMPO_MAX = 240;
 
 export function defaultSections(): Sections {
-  return { presets: false, global: false, output: true };
+  return { presets: false, fx: false, global: false, output: true };
 }
 
 export function defaultChain(): BenchState["chain"] {
@@ -82,7 +73,6 @@ export function defaultChain(): BenchState["chain"] {
     tempo: 120,
     fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
     mixer: [...DEFAULT_MIXER],
-    fx2: DEFAULT_FX2_MODEL,
   };
 }
 
@@ -208,7 +198,6 @@ function parseChain(x: unknown): BenchState["chain"] {
     tempo: int(c.tempo, TEMPO_MIN, TEMPO_MAX, d.tempo),
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
-    fx2: FX2_MODELS.includes(c.fx2 as never) ? (c.fx2 as BenchState["chain"]["fx2"]) : d.fx2,
   };
 }
 

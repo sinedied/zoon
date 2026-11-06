@@ -322,10 +322,8 @@ export function defaultBytes(): number[] {
   return b;
 }
 
-/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES, FX2 per model); other tracks get
- * defaultBytes(). */
-export function modelBytes(track: number, fx2: Fx2Model = DEFAULT_FX2_MODEL): number[] {
-  if (track === TRACK.fx2 && fx2 === "reverb") return [...REVERB_BYTES];
+/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES); other tracks get defaultBytes(). */
+export function modelBytes(track: number): number[] {
   return [...(MODEL_BYTES[track] ?? defaultBytes())];
 }
 
@@ -340,15 +338,10 @@ export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
   11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
 };
 
-/** FX2's bytes with op-zoo's reverb model (TE's reverb preset, send/return). */
-export const REVERB_BYTES: readonly number[] = [
+/** FX2's bytes before it became the fdn reverb (the reverb's defaults): kept pages that still hold them move on. */
+export const LEGACY_FX2_BYTES: readonly number[] = [
   179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0,
 ];
-
-/** FX2's model in the chain (host_set_fx2_model): TE's fdnreverb (plug 43, the default) or reverb (plug 35). */
-export const FX2_MODELS = ["fdnreverb", "reverb"] as const;
-export type Fx2Model = (typeof FX2_MODELS)[number];
-export const DEFAULT_FX2_MODEL: Fx2Model = "fdnreverb";
 
 /** The fdn reverb's decay (P1): its RT60 with the damping open (P2 255), 0.705 s / −ln g with g = 0.6 + 0.37·P1
  * (host.md: 1.4 s at 0 … 23 s at 255; darker settings decay faster up high). */

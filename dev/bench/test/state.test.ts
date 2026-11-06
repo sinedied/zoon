@@ -213,7 +213,6 @@ describe("state", () => {
       tempo: 96,
       fxTiming: [2, 11] as [number, number],
       mixer: [100, 90, 48, 200],
-      fx2: "reverb" as const,
     };
     save({ ...initialState(), chain }, storage);
     expect(loadSaved(storage).chain).toEqual(chain);
@@ -222,15 +221,15 @@ describe("state", () => {
     expect(parseSaved(JSON.stringify({ chain: { on: false, tempo: 100 } })).chain).not.toHaveProperty("on");
     const bad = parseSaved(JSON.stringify({ chain: { tempo: 9000, fxTiming: [30, 3], mixer: [-1, 300, 7] } }));
     expect(bad.chain).toEqual({ ...defaultChain(), fxTiming: [5, 3], mixer: [128, 128, 7, 128] });
-    // FX2 is the fdn reverb unless the reverb was picked
-    expect(parseSaved(JSON.stringify({ chain: { fx2: "plate" } })).chain.fx2).toBe("fdnreverb");
+    // FX2 is the fdn reverb: an old saved model is dropped
+    expect(parseSaved(JSON.stringify({ chain: { fx2: "reverb" } })).chain).not.toHaveProperty("fx2");
   });
 
   it("remembers the folding sections", () => {
     const storage = new MemoryStorage();
-    expect(parseSaved(null).sections).toEqual({ presets: false, global: false, output: true });
-    save({ ...initialState(), sections: { presets: true, global: true, output: false } }, storage);
-    expect(loadSaved(storage).sections).toEqual({ presets: true, global: true, output: false });
+    expect(parseSaved(null).sections).toEqual({ presets: false, fx: false, global: false, output: true });
+    save({ ...initialState(), sections: { presets: true, fx: true, global: true, output: false } }, storage);
+    expect(loadSaved(storage).sections).toEqual({ presets: true, fx: true, global: true, output: false });
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
     expect(bad.sections).toEqual({ ...defaultSections(), global: true });
   });

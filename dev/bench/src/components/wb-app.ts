@@ -12,6 +12,7 @@ import { startBytes } from "../model/presets.ts";
 import { benchStatus } from "../model/status.ts";
 import { type Sections, store } from "../state.ts";
 import type { DialView } from "./wb-opz.ts";
+import "./wb-fx.ts";
 import "./wb-global.ts";
 import "./wb-log.ts";
 import "./wb-opz.ts";
@@ -504,6 +505,7 @@ export class WbApp extends LitElement {
           ></wb-rows>
         </div>
         ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
+        ${this.#section("fx", "fx", html`<wb-fx></wb-fx>`)}
         ${this.#section("global", "global", html`<wb-global></wb-global>`)}
         ${this.#section("output", "output", html`<wb-scope></wb-scope>`)}
       </main>

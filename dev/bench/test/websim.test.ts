@@ -117,27 +117,26 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(peak(got.subarray(2 * 3.5 * 44100, 2 * 4 * 44100))).toBeGreaterThan(0x00100000);
   }, 120_000);
 
-  it("panics to silence: no voice, no delay or reverb tail (FX2 fdn reverb, then reverb)", () => {
+  it("panics to silence: no voice, no delay or fdn reverb tail", () => {
     const e = loadEngine(join(paths().templates, "synth"));
     const wasm = buildWasm(e, join(work, "panic.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const sends = PRESET.map((v, i) => (i === 6 || i === 7 ? 255 : i === 5 ? 200 : v));
-    for (const fx2 of ["fdnreverb", "reverb"] as const) {
-      const ws = instantiate(readFileSync(wasm.wasm), {
-        track: TRACK.lead,
-        params: sends,
-        chain: { on: true, tempo: 120, fx2 },
-      });
-      ws.ws_note(60, 127);
-      for (let b = 0; b < 400; b++) renderBlock(ws);
-      ws.ws_note(60, 0);
-      for (let b = 0; b < 20; b++) renderBlock(ws);
-      expect(peak(renderBlock(ws)), fx2).toBeGreaterThan(0);
-      ws.ws_panic!();
-      expect(peak(renderBlock(ws)), fx2).toBe(0);
-      expect(ws.ws_voices_active()).toBe(0);
-      expect(peak(renderBlock(ws)), fx2).toBe(0);
-    }
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.lead,
+      params: sends,
+      chain: { on: true, tempo: 120 },
+    });
+    ws.ws_note(60, 127);
+    for (let b = 0; b < 400; b++) renderBlock(ws);
+    ws.ws_note(60, 0);
+    for (let b = 0; b < 20; b++) renderBlock(ws);
+    expect(peak(renderBlock(ws))).toBeGreaterThan(0);
+    ws.ws_panic!();
+    expect(peak(renderBlock(ws))).toBe(0);
+    expect(ws.ws_voices_active()).toBe(0);
+    expect(peak(renderBlock(ws))).toBe(0);
+    expect((ws as unknown as Record<string, unknown>).ws_fx2_model).toBeUndefined();
   }, 120_000);
 
   it("reads its tweaks live", () => {

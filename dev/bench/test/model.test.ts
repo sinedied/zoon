@@ -43,6 +43,7 @@ import {
   formatLfoSpeed,
   formatPan,
   formatPreDelay,
+  LEGACY_FX2_BYTES,
   lfoDepth,
   lfoShape,
   lfoSpeedHz,
@@ -53,7 +54,6 @@ import {
   P,
   paramView,
   paramWord,
-  REVERB_BYTES,
   TRACK,
   tracksFor,
 } from "../src/model/params.ts";
@@ -185,10 +185,9 @@ describe("OS chain", () => {
     expect(MODEL_BYTES[TRACK.fx1]?.[0]).toBe(160);
   });
 
-  it("FX2 is the fdn reverb unless the reverb model is picked", () => {
+  it("FX2 is the fdn reverb, and only that", () => {
     expect(modelBytes(TRACK.fx2)).toEqual([114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0]);
-    expect(modelBytes(TRACK.fx2, "reverb")).toEqual(REVERB_BYTES);
-    expect(modelBytes(TRACK.fx1, "reverb")).toEqual(MODEL_BYTES[TRACK.fx1]);
+    expect(modelBytes(TRACK.fx2)).not.toEqual(LEGACY_FX2_BYTES);
   });
 
   it("reads out the fdn reverb's knobs as host.md has them", () => {
