@@ -357,12 +357,8 @@ export class WbTweaks extends LitElement {
         <span class="changes label ${n ? "" : "none"}">${n} change${n === 1 ? "" : "s"}</span>
         <button
           class="btn mini defaults"
-          ?disabled=${!n || engine.template}
-          title=${
-            engine.template
-              ? "SDK templates are not written to"
-              : "write these values into plug.json as the tweaks' defaults: the constants the device build uses (then run opz sim, golden and cycles)"
-          }
+          ?disabled=${!n}
+          title="write these values into plug.json as the tweaks' defaults: the constants the device build uses (then run opz sim, golden and cycles)"
           @click=${() => bench.bake()}
         >
           save as defaults

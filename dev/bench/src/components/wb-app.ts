@@ -6,7 +6,7 @@ import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { ENCODER_SHARE } from "../model/device.ts";
-import type { EngineInfo } from "../model/engines.ts";
+import { engineGroups } from "../model/engines.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
@@ -577,7 +577,7 @@ export class WbApp extends LitElement {
       <p class="summary">${m.summary}</p>
       <dl>
         <dt class="label">kind</dt>
-        <dd>${e.kind}${e.template ? " (SDK template)" : ""}</dd>
+        <dd>${e.kind}</dd>
         <dt class="label">folder</dt>
         <dd class="data">${e.dir}</dd>
       </dl>
@@ -659,40 +659,30 @@ export class WbApp extends LitElement {
     }
   };
 
-  /** The narrow nav's menu: the engines as a list (engines, then the SDK templates), MIDI's state at the foot. */
+  /** The narrow nav's menu: the engines as a list by kind (synth, drum, fx), MIDI's state at the foot. */
   #menu() {
     const s = this.#state.value;
     const m = s.midi;
-    const groups: Array<[string, EngineInfo[]]> = [
-      ["engines", s.engines.filter((x) => !x.template)],
-      ["sdk templates", s.engines.filter((x) => x.template)],
-    ];
     return html`<div id="menu" popover @beforetoggle=${this.#placeMenu} @toggle=${this.#menuToggled}>
       <div class="list" role="listbox" aria-label="engine" @keydown=${this.#menuKey}>
-        ${groups
-          .filter(([, list]) => list.length)
-          .map(
-            ([title, list]) => html`<div role="group" aria-label=${title}>
-              <div class="group label" aria-hidden="true">${title}</div>
-              ${list.map((x) => {
-                const current = x.id === s.engineId;
-                const name = x.template ? x.kind : x.name;
-                const kind = x.template ? "template" : x.kind;
-                return html`<div
-                  role="option"
-                  tabindex=${current ? 0 : -1}
-                  aria-selected=${current ? "true" : "false"}
-                  aria-label=${`${name} ${kind}`}
-                  data-id=${x.id}
-                  @click=${() => this.#chooseEngine(x.id)}
-                >
-                  <span class="mark" aria-hidden="true"></span>
-                  <span class="name">${name}</span>
-                  <span class="label">${kind}</span>
-                </div>`;
-              })}
-            </div>`,
-          )}
+        ${engineGroups(s.engines).map(
+          (g) => html`<div role="group" aria-label=${g.kind}>
+            <div class="group label" aria-hidden="true">${g.kind}</div>
+            ${g.engines.map((x) => {
+              const current = x.id === s.engineId;
+              return html`<div
+                role="option"
+                tabindex=${current ? 0 : -1}
+                aria-selected=${current ? "true" : "false"}
+                data-id=${x.id}
+                @click=${() => this.#chooseEngine(x.id)}
+              >
+                <span class="mark" aria-hidden="true"></span>
+                <span class="name">${x.name}</span>
+              </div>`;
+            })}
+          </div>`,
+        )}
       </div>
       <div class="foot" title=${m.inputs.join(", ") || "no MIDI input"}>
         <span class="dot ${m.status === "on" && m.inputs.length ? "green" : ""}"></span>
@@ -703,8 +693,6 @@ export class WbApp extends LitElement {
 
   #picker() {
     const s = this.#state.value;
-    const engines = s.engines.filter((x) => !x.template);
-    const templates = s.engines.filter((x) => x.template);
     return html`<span class="picker">
       <label class="visually-hidden" for="engine">engine</label>
       <select
@@ -713,16 +701,11 @@ export class WbApp extends LitElement {
           void bench.selectEngine((ev.target as HTMLSelectElement).value);
         }}
       >
-        ${
-          engines.length
-            ? html`<optgroup label="engines">
-                ${engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
-              </optgroup>`
-            : ""
-        }
-        <optgroup label="sdk templates">
-          ${templates.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.kind} template</option>`)}
-        </optgroup>
+        ${engineGroups(s.engines).map(
+          (g) => html`<optgroup label=${g.kind}>
+            ${g.engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
+          </optgroup>`,
+        )}
       </select>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
     </span>`;

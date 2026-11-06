@@ -8,7 +8,7 @@ import type { TweakDef } from "@op-zoo/opz";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, InputKind, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
-import type { BuildResult, EngineInfo } from "./model/engines.ts";
+import { type BuildResult, type EngineInfo, engineGroups } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
 import {
@@ -79,7 +79,8 @@ export class Bench {
       sections: saved.sections,
     });
     void this.#connectMidi();
-    const first = engines.find((e) => e.id === saved.engineId) ?? engines.find((e) => !e.template) ?? engines[0];
+    // a saved engine that is gone (the SDK templates the bench used to list) falls back to the first one
+    const first = engines.find((e) => e.id === saved.engineId) ?? engineGroups(engines)[0]?.engines[0];
     if (first) await this.selectEngine(first.id);
   }
 
@@ -432,6 +433,8 @@ export class Bench {
       store.set((st) => ({
         engines: st.engines.map((x) => (x.id === e.id ? { ...x, presets: r.presets } : x)),
         presetCurrent: r.preset.index,
+        // one write per arming: write mode goes off once the preset is saved
+        presetWrite: false,
       }));
       this.toast(`${index === null ? "saved" : "wrote"} "${r.preset.name}" (${r.preset.slot}/${r.preset.index})`);
       return true;

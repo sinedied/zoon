@@ -1,35 +1,62 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { Preset } from "@op-zoo/opz";
 import { afterAll, describe, expect, it } from "vitest";
 import { affected, listEngines, ROOT, savePreset } from "../scripts/engine-plugin.ts";
+import { type EngineInfo, engineGroups } from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe("the dev server's engine plugin", () => {
-  it("lists the SDK templates with their manifests", () => {
-    const list = listEngines();
-    const ids = list.map((e) => e.id);
-    expect(ids).toEqual(expect.arrayContaining(["templates/synth", "templates/drum", "templates/fx"]));
-    const synth = list.find((e) => e.id === "templates/synth")!;
-    expect(synth.template).toBe(true);
-    expect(synth.kind).toBe("synth");
-    expect(synth.presets.length).toBeGreaterThan(0);
-    expect(synth.dir).toBe(join("dev", "sdk", "templates", "synth"));
+  it("lists the engines of engines/ only: not the SDK templates, not dev/test-engines", () => {
+    const root = join(work, "root");
+    const copy = (from: string, to: string) =>
+      cpSync(join(ROOT, from), join(root, to), { recursive: true, filter: (f) => !f.includes("/build") });
+    copy("dev/sdk/templates/synth", "engines/saw");
+    copy("dev/sdk/templates/drum", "dev/sdk/templates/drum");
+    copy("dev/sdk/templates/drum", "dev/test-engines/probe");
+    mkdirSync(join(root, "engines/leftover/build"), { recursive: true });
+    const list = listEngines(root);
+    expect(list.map((e) => e.id)).toEqual(["engines/saw"]);
+    const saw = list[0]!;
+    expect(saw.kind).toBe("synth");
+    expect(saw.presets.length).toBeGreaterThan(0);
+    expect(saw.dir).toBe(relative(ROOT, join(root, "engines/saw")));
+    expect(listEngines().every((e) => e.id.startsWith("engines/"))).toBe(true);
+  });
+
+  it("groups the engines by kind, synth, drum, fx, without an empty group", () => {
+    const e = (id: string, kind: EngineInfo["kind"]) => ({ id, kind }) as EngineInfo;
+    expect(engineGroups([]).length).toBe(0);
+    expect(engineGroups([e("engines/supersaw", "synth")]).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([
+      ["synth", ["engines/supersaw"]],
+    ]);
+    const all = [
+      e("engines/verb", "fx"),
+      e("engines/kick", "drum"),
+      e("engines/saw", "synth"),
+      e("engines/pad", "synth"),
+    ];
+    expect(engineGroups(all).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([
+      ["synth", ["engines/saw", "engines/pad"]],
+      ["drum", ["engines/kick"]],
+      ["fx", ["engines/verb"]],
+    ]);
   });
 
   it("knows what a saved file rebuilds", () => {
-    const active = ["engines/saw", "templates/synth"];
+    const active = ["engines/saw", "engines/pad"];
     expect(affected(join(ROOT, "engines/saw/saw.c"), active)).toEqual({ ids: ["engines/saw"], rebuild: true });
     expect(affected(join(ROOT, "engines/saw/plug.json"), active)).toEqual({ ids: ["engines/saw"], rebuild: true });
     expect(affected(join(ROOT, "engines/saw/presets.json"), active)).toEqual({ ids: ["engines/saw"], rebuild: false });
     expect(affected(join(ROOT, "engines/saw/build/wasm/saw.wasm"), active)).toEqual({ ids: [], rebuild: false });
     expect(affected(join(ROOT, "engines/saw/tests/basic.scn"), active)).toEqual({ ids: [], rebuild: false });
-    expect(affected(join(ROOT, "dev/sdk/templates/synth/engine.c"), active)).toEqual({
-      ids: ["templates/synth"],
-      rebuild: true,
+    expect(affected(join(ROOT, "dev/sdk/templates/synth/engine.c"), active)).toEqual({ ids: [], rebuild: false });
+    expect(affected(join(ROOT, "dev/test-engines/host_probe/host_probe.c"), active)).toEqual({
+      ids: [],
+      rebuild: false,
     });
     expect(affected(join(ROOT, "dev/sdk/include/opz_dsp.h"), active)).toEqual({ ids: active, rebuild: true });
     expect(affected(join(ROOT, "dev/sim/src/host.c"), active)).toEqual({ ids: active, rebuild: true });

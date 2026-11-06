@@ -176,7 +176,7 @@ export class WbPresets extends LitElement {
     if (!engine) return html``;
     const slot = presetSlotFor(engine.kind, s.track);
     const list = presetsFor(engine.presets, engine.kind, s.track);
-    const write = s.presetWrite && !engine.template;
+    const write = s.presetWrite;
     const full = nextPresetIndex(engine.presets, slot) === null;
     return html`
       <div class="bar">
@@ -185,8 +185,7 @@ export class WbPresets extends LitElement {
         <button
           class="btn small"
           aria-pressed=${write ? "true" : "false"}
-          ?disabled=${engine.template}
-          title=${engine.template ? "SDK templates are not written to" : "a preset key takes the current sound; + adds a new preset (writes presets.json)"}
+          title="a preset key takes the current sound; + adds a new preset (writes presets.json)"
           @click=${() => bench.setPresetWrite(!s.presetWrite)}
         >
           write mode

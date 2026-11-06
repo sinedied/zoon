@@ -4,14 +4,12 @@ import type { EngineManifest, Preset } from "@op-zoo/opz";
 import type { EngineKind } from "./params.ts";
 
 export interface EngineInfo {
-  /** `engines/<folder>` or `templates/<kind>`. */
+  /** `engines/<folder>`. */
   id: string;
   /** Repository-relative folder. */
   dir: string;
   name: string;
   kind: EngineKind;
-  /** An SDK template (dev/sdk/templates): nothing is written back to it. */
-  template: boolean;
   manifest: EngineManifest;
   presets: Preset[];
   /** First paragraph of its README. */
@@ -51,3 +49,13 @@ export interface PresetRequest {
 }
 
 export const EVENTS = { build: "bench:build", engines: "bench:engines" } as const;
+
+/** The engine list's groups, in this order. */
+export const ENGINE_KINDS: readonly EngineKind[] = ["synth", "drum", "fx"];
+
+/** The engines by kind (synth, drum, fx); a kind without an engine has no group. */
+export function engineGroups(engines: readonly EngineInfo[]): Array<{ kind: EngineKind; engines: EngineInfo[] }> {
+  return ENGINE_KINDS.map((kind) => ({ kind, engines: engines.filter((e) => e.kind === kind) })).filter(
+    (g) => g.engines.length > 0,
+  );
+}

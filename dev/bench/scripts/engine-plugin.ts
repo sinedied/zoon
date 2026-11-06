@@ -1,5 +1,5 @@
 /**
- * The workbench's dev-server side: lists the engines (engines/* and the SDK templates), builds an engine's
+ * The workbench's dev-server side: lists the engines (engines/*, nothing else), builds an engine's
  * WebAssembly module with the host model (`opz wasm`), watches its sources, the SDK headers and the host model, and
  * rebuilds on save. The page gets `bench:build` events and hot-swaps the module into its AudioWorklet.
  *
@@ -22,7 +22,6 @@ import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "dev/cli/src/cli.ts");
-const KINDS = ["synth", "drum", "fx"] as const;
 /** What a change in these folders affects: every engine (host model, SDK headers). */
 const SHARED = [join(ROOT, "dev/sdk/include"), join(ROOT, "dev/sim/src"), join(ROOT, "dev/sim/wasm")];
 
@@ -34,7 +33,7 @@ function firstParagraph(markdown: string): string | undefined {
   return blocks[0]?.replace(/\s+/g, " ");
 }
 
-function readEngine(id: string, dir: string, template: boolean): EngineInfo | null {
+function readEngine(id: string, dir: string): EngineInfo | null {
   const plug = join(dir, "plug.json");
   if (!existsSync(plug)) return null;
   try {
@@ -47,7 +46,6 @@ function readEngine(id: string, dir: string, template: boolean): EngineInfo | nu
       dir: relative(ROOT, dir),
       name: manifest.name,
       kind: manifest.kind,
-      template,
       manifest,
       presets: Array.isArray(presets) ? presets : [],
       description: existsSync(readme) ? firstParagraph(readFileSync(readme, "utf8")) : undefined,
@@ -57,7 +55,7 @@ function readEngine(id: string, dir: string, template: boolean): EngineInfo | nu
   }
 }
 
-/** Every engine folder with a plug.json, then the three SDK templates. */
+/** Every engine folder of engines/ with a plug.json (not the SDK templates, not dev/test-engines). */
 export function listEngines(root = ROOT): EngineInfo[] {
   const engines = join(root, "engines");
   const out: EngineInfo[] = [];
@@ -65,21 +63,17 @@ export function listEngines(root = ROOT): EngineInfo[] {
     for (const folder of readdirSync(engines).sort()) {
       const dir = join(engines, folder);
       if (!statSync(dir).isDirectory()) continue;
-      const e = readEngine(`engines/${folder}`, dir, false);
+      const e = readEngine(`engines/${folder}`, dir);
       if (e) out.push(e);
     }
-  }
-  for (const kind of KINDS) {
-    const e = readEngine(`templates/${kind}`, join(root, "dev/sdk/templates", kind), true);
-    if (e) out.push(e);
   }
   return out;
 }
 
 function engineDir(id: string): string | null {
-  const m = /^(engines|templates)\/([a-z0-9_-]+)$/.exec(id);
+  const m = /^engines\/([a-z0-9_-]+)$/.exec(id);
   if (!m) return null;
-  const dir = m[1] === "engines" ? join(ROOT, "engines", m[2]!) : join(ROOT, "dev/sdk/templates", m[2]!);
+  const dir = join(ROOT, "engines", m[1]!);
   return existsSync(join(dir, "plug.json")) ? dir : null;
 }
 
@@ -93,13 +87,11 @@ export function affected(file: string, active: readonly string[]): { ids: string
   const abs = resolve(file);
   const isSource = /\.(c|h)$/.test(abs);
   if (SHARED.some((d) => abs.startsWith(d + sep))) return { ids: isSource ? [...active] : [], rebuild: isSource };
-  const m =
-    /^engines[/\\]([^/\\]+)[/\\](.+)$/.exec(relative(ROOT, abs)) ??
-    /^dev[/\\]sdk[/\\]templates[/\\]([^/\\]+)[/\\](.+)$/.exec(relative(ROOT, abs));
+  const m = /^engines[/\\]([^/\\]+)[/\\](.+)$/.exec(relative(ROOT, abs));
   if (!m) return { ids: [], rebuild: false };
   const rest = m[2]!;
   if (/^(build|dist|tests|node_modules)[/\\]/.test(rest)) return { ids: [], rebuild: false };
-  const id = `${abs.startsWith(join(ROOT, "engines") + sep) ? "engines" : "templates"}/${m[1]}`;
+  const id = `engines/${m[1]}`;
   if (isSource || rest === "plug.json") return { ids: [id], rebuild: true };
   if (rest === "presets.json" || rest === "README.md") return { ids: [id], rebuild: false };
   return { ids: [], rebuild: false };
@@ -234,7 +226,7 @@ export function enginePlugin(): Plugin {
     apply: "serve",
     configureServer(s) {
       server = s;
-      s.watcher.add([join(ROOT, "engines"), join(ROOT, "dev/sdk/templates"), ...SHARED]);
+      s.watcher.add([join(ROOT, "engines"), ...SHARED]);
       for (const ev of ["change", "add", "unlink"] as const) s.watcher.on(ev, onChange);
 
       s.middlewares.use(async (req, res, next) => {
@@ -257,7 +249,6 @@ export function enginePlugin(): Plugin {
             return send(res, 200, readFileSync(file), "application/wasm");
           }
           if (url.pathname === API.bake && req.method === "POST") {
-            if (id.startsWith("templates/")) return send(res, 400, { error: "the SDK templates are not written to" });
             const { tweaks } = JSON.parse(await readBody(req)) as { tweaks: TweakValues };
             const path = join(dir, "plug.json");
             const baked = bakeTweaks(JSON.parse(readFileSync(path, "utf8")) as EngineManifest, tweaks ?? {});
@@ -267,7 +258,6 @@ export function enginePlugin(): Plugin {
             return send(res, 200, { ok: true, manifest: baked });
           }
           if (url.pathname === API.preset && req.method === "POST") {
-            if (id.startsWith("templates/")) return send(res, 400, { error: "the SDK templates are not written to" });
             try {
               return send(res, 200, savePreset(dir, JSON.parse(await readBody(req)) as PresetRequest));
             } catch (e) {
