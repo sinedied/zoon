@@ -425,7 +425,7 @@ export class WbOpz extends LitElement {
       (_, k) => svg`<line class="seam" x1=${(k + 1) * COL} y1=${BAND_H} x2=${(k + 1) * COL} y2=${DEVICE_H} />`,
     );
     return html`<svg viewBox=${`0 0 ${DEVICE_W} ${DEVICE_H}`} role="group" aria-label=${`OP-Z: ${this.engine}`}>
-      <rect class="body" x="0.75" y="0.75" width=${DEVICE_W - 1.5} height=${DEVICE_H - 1.5} rx="14" />
+      <rect class="body" x="0.75" y="0.75" width=${DEVICE_W - 1.5} height=${DEVICE_H - 1.5} />
       <line class="seam" x1="0" y1=${BAND_H} x2=${DEVICE_W} y2=${BAND_H} />
       ${seams} ${this.#band()} ${this.#inertKeys()} ${this.#octaveKey(-1)} ${this.#octaveKey(1)}
       ${WHITE_KEYS.map((i) => this.#playKey(i, false))} ${BLACK_KEYS.map((i) => this.#playKey(i, true))}
