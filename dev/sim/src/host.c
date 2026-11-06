@@ -245,11 +245,15 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
         return -1;
     }
     uint32_t pool = k_pools[sc->fx_track - OPZ_TRACK_FX1], req = e->mem_request;
-    if (req > pool) {
-        sim_warning("%s: asks for %u bytes of buffer, more than the %s pool (%u): it gets %u", e->name, req,
-                    track_name(sc->fx_track), pool, pool);
-        req = pool;
-    }
+    /* The device hands out fixed pools: an effect requests what FX1 allows and clamps by init's `track`. Above the
+     * largest pool no track can serve it. Only the pool is allocated, so a missing clamp still overruns. */
+    if (req > OPZ_FX1_POOL_BYTES)
+        sim_warning("%s: asks for %u bytes of buffer, more than the largest pool (FX1, tape: %u): %s gets %u",
+                    e->name, req, OPZ_FX1_POOL_BYTES, track_name(sc->fx_track), pool);
+    else if (req > pool && g_verbose)
+        sim_info("mem", "%s asks for %u bytes; the %s pool gives %u (clamp by init's track)", e->name, req,
+                 track_name(sc->fx_track), pool);
+    if (req > pool) req = pool;
     s_fx_mem = req ? malloc(req) : NULL;
     if (s_fx_mem) memset(s_fx_mem, MEM_FILL, req);
     s_fx_state = alloc_state(OPZ_FX_STATE_BYTES);

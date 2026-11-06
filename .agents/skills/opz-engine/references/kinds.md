@@ -64,8 +64,10 @@ on a broken rule.
   (`opz_balance`: left `min(2(1−p), 1)`, right `min(2p, 1)`), not dry/wet; `params[11]` × `gain` is the output
   level. The OS runs the FX track's filter and a DC blocker after you and adds the return at unity. Never read
   params 2–9 or 13–17.
-- Big buffers: request bytes via `*memRequest` in `initModule` (FX1 and tape up to 2 MB, FX2 256 KB); the pool
-  arrives as `mem` in `init`. Don't clear it in `init` (interrupts masked): clear progressively or track how much has
+- Big buffers: request what FX1 allows via `*memRequest` in `initModule` (up to 2 MB), and clamp by `track` in
+  `init`: the device's pools are fixed (FX1 and tape 2 MB, FX2 256 KB, master 16 KB) and `mem` is only the pool of
+  the track it runs on. The simulator logs a larger request than the track's pool as info (`-v`) and allocates
+  exactly the pool, so an engine that forgets to clamp overruns it. Don't clear it in `init` (interrupts masked): clear progressively or track how much has
   been written, as the template does.
 - Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` squares the sending
   tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255

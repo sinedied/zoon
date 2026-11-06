@@ -93,7 +93,8 @@ an effect outputs **only the wet signal**, applies `params[11]` × `gain` itself
 left/right balance of the return (left = min(2(1 − p), 1), right = min(2p, 1)); the dry signal is the OS's, set by
 the FX track's byte 12 (dry level: 255 keeps it, 0 crossfades it into the effect). `init` runs with interrupts
 masked: never clear a big buffer there. `mem` (the `memRequest` buffer, capped by the pool:
-FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs. `track` tells where it runs (8 FX1, 9
+FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs: request what FX1 allows and clamp by
+`track`. `track` tells where it runs (8 FX1, 9
 FX2, 10 tape, 11 master).
 
 **Callbacks** (`cb`, keep it in a global): `sequencerGetValue(OPZ_SEQ_KEY(id, index))` for the tempo (4, whole BPM),

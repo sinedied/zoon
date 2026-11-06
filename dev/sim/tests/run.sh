@@ -48,6 +48,9 @@ check fx_master_null "$F/fx_master_null.dylib" tests/master.scn 4
 check fx_master_null_fx1 "$F/fx_master_null.dylib" tests/effect.scn 0
 check fx_half_out "$F/fx_half_out.dylib" tests/effect.scn 4
 check fx_params_null "$F/fx_params_null.dylib" tests/effect.scn 4
+check fx_pool_clamp "$F/fx_pool_clamp.dylib" tests/effect_fx2.scn 0
+check fx_pool_clamp_fx1 "$F/fx_pool_clamp.dylib" tests/effect.scn 0
+check fx_pool_huge "$F/fx_pool_huge.dylib" tests/effect.scn 4
 # the engine contract (dev/docs/host.md): each fixture breaks one rule
 check latch_p1 "$F/latch_p1.dylib" tests/instrument.scn 4
 check no_gains "$F/no_gains.dylib" tests/instrument.scn 4

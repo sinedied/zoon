@@ -1,0 +1,10 @@
+# Host self-test: a saw on FX2 through the effect, with notes on the FX track (one held across another).
+tempo 120
+steps 8
+tail 0.1
+track fx2
+input saw 220 0.5
+note 1 C4 4 100
+note 2 E4 1 100
+expect sound 0 8
+expect unchanged
