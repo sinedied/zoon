@@ -42,7 +42,8 @@ export class WbRows extends LitElement {
     base,
     css`
       :host {
-        --enc-w: calc(var(--dev-w, 100%) * ${unsafeCSS(ENCODER_SHARE)});
+        /* under its encoder; on the narrowest phones (< 4 × 87 px) a quarter of the width */
+        --enc-w: min(calc(var(--dev-w, 100%) * ${unsafeCSS(ENCODER_SHARE)}), 25cqi);
         display: grid;
         grid-template-columns: minmax(0, 1fr) repeat(4, var(--enc-w));
         row-gap: var(--s4);

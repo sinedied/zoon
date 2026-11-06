@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ARCHIVO, brandPlacement, LETTERS } from "../src/model/brand.ts";
 import { contractMessages } from "../src/model/contract.ts";
 import { ENCODER_SHARE, encoderX, WHITE_COL } from "../src/model/device.ts";
 import {
@@ -212,6 +213,20 @@ describe("OS chain", () => {
     expect(m[1]).toMatch(/^level/);
     expect(m[2]).toMatch(/^pan/);
     expect(m[3]).toMatch(/params\[11\] \(level\)/);
+  });
+});
+
+describe("the nav bar's brand", () => {
+  it(`centres the wordmark's letters and "bench" on the picker text's x-height middle`, () => {
+    const b = brandPlacement(ARCHIVO);
+    // the picker's 14 px text: line box 15 centred in 36 → baseline 22.5; x-height 7.364 → the line at 18.818
+    expect(b.centre).toBeCloseTo(18.818, 3);
+    // the letters are the top 100 of the logo's 133 units: 18.05 of its 24 px, centred on the line
+    expect(b.logoTop + (24 * LETTERS) / 2).toBeCloseTo(b.centre, 6);
+    expect(b.iconTop).toBe(b.logoTop);
+    // "bench" (18 px, line-height 1: its baseline 15 px into its box) has its ascender-to-baseline span centred too
+    const baseline = b.wordTop + 15;
+    expect(baseline - ARCHIVO.word.inkAscent / 2).toBeCloseTo(b.centre, 6);
   });
 });
 

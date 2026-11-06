@@ -6,9 +6,19 @@ import { expect, type Page, test } from "@playwright/test";
 const ROOT = resolve(import.meta.dirname, "../../..");
 const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
+/** Picks an engine: in the nav bar, or in its menu on a narrow screen. */
+async function pick(page: Page, engine: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "menu" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
+}
+
 async function open(page: Page, engine = "templates/synth"): Promise<void> {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
+  await expect(
+    page.getByRole("combobox", { name: "engine" }).or(page.getByRole("button", { name: "menu" })),
+  ).toBeVisible();
+  await pick(page, engine);
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
 }
 
@@ -133,6 +143,27 @@ test("FX has its own section before GLOBAL: the delay and the fdn reverb, nothin
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("keeps the nav bar on one line with a menu for the picker and MIDI", async ({ page }) => {
+    await open(page);
+    // the menu closed after picking: the nav bar holds the brand, the status dot, panic and the menu
+    await expect(page.getByRole("combobox", { name: "engine" })).toBeHidden();
+    const nav = page.locator("header.top");
+    const brand = (await page.getByRole("img", { name: "op-zoo" }).first().boundingBox())!;
+    for (const name of [/^build and checks/, /^panic$/, /^menu$/]) {
+      const box = (await nav.getByRole("button", { name }).boundingBox())!;
+      expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2)), String(name)).toBeLessThan(14);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    // the status is its dot alone (the words stay for screen readers)
+    expect((await nav.getByRole("button", { name: /^build and checks/ }).boundingBox())!.width).toBeLessThanOrEqual(36);
+    await page.getByRole("button", { name: "menu" }).click();
+    await expect(page.getByRole("combobox", { name: "engine" })).toBeVisible();
+    await expect(page.getByText(/^(midi…|no midi|midi blocked|no web midi|midi: .+)$/)).toBeVisible();
+    await page.getByRole("combobox", { name: "engine" }).selectOption("engines/supersaw");
+    await expect(page.getByRole("heading", { name: "supersaw", level: 1 })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "engine" })).toBeHidden();
+  });
+
   test("keeps the encoders in view, never scrolls sideways, and stacks everything in one column", async ({ page }) => {
     await open(page);
     for (const colour of ["green", "blue", "yellow", "red"]) {
@@ -228,7 +259,7 @@ test.describe("on a copy of an engine", () => {
     expect(readFileSync(file, "utf8")).toMatch(/"default_octave": 1,\n {4}"values": \[/);
 
     // another engine: write mode is off again
-    await page.getByRole("combobox", { name: "engine" }).selectOption("templates/synth");
+    await pick(page, "templates/synth");
     await expect(page.getByRole("button", { name: "write mode" })).toHaveAttribute("aria-pressed", "false");
   });
 });

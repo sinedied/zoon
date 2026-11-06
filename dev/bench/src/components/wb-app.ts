@@ -1,9 +1,10 @@
-import { css, html, LitElement, unsafeCSS } from "lit";
+import { css, html, LitElement, svg, unsafeCSS } from "lit";
 import { StoreController } from "../../../../app/src/state/store.ts";
 import { base } from "../../../../app/src/styles/shared.ts";
 import logo from "../assets/op-zoo.svg";
 import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
+import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { ENCODER_SHARE } from "../model/device.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
@@ -20,6 +21,17 @@ import "./wb-presets.ts";
 import "./wb-rows.ts";
 import "./wb-scope.ts";
 import "./wb-tweaks.ts";
+
+/** Below these widths the nav bar folds the picker and MIDI into a menu, then shows the single dial for the wordmark. */
+const NARROW = 640;
+const TINY = 370;
+const BRAND = brandPlacement(ARCHIVO);
+
+/** The logo's yellow dial alone: the nav bar's mark on the narrowest screens (the hub's socket stays dark). */
+const DIAL = svg`<path fill="#f6c700" d="M366.67,54.95 L393.75,50.17 L394.79,56.08 L367.71,60.86 Z M429.21,43.92 L456.29,39.14 L457.33,45.05 L430.25,49.83 Z" />
+  <circle fill="#f6c700" cx="412" cy="50" r="19" />
+  <path fill="#111214" d="M406.85,39.23 L413.15,38.12 L414.60,46.29 L422.77,44.85 L423.88,51.15 L415.71,52.60 L417.15,60.77 L410.85,61.88 L409.40,53.71 L401.23,55.15 L400.12,48.85 L408.29,47.40 Z" />
+  <circle class="ring" cx="412" cy="50" r="45.5" />`;
 
 /** The narrowest the OP-Z is drawn: on smaller screens its left side is cut off, the encoders stay readable. */
 const DEVICE_MIN = 740;
@@ -43,7 +55,18 @@ function isTextField(e: Event): boolean {
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields.
  */
 export class WbApp extends LitElement {
+  static properties = {
+    narrow: { type: Boolean, reflect: true },
+    tiny: { type: Boolean, reflect: true },
+  };
+  /** The nav bar on one line: the picker and MIDI go into the menu, the status keeps its dot. */
+  declare narrow: boolean;
+  /** Narrower still: the single dial instead of the wordmark. */
+  declare tiny: boolean;
+
   #state = new StoreController(this, store);
+  #narrowQuery = matchMedia(`(max-width: ${NARROW}px)`);
+  #tinyQuery = matchMedia(`(max-width: ${TINY}px)`);
 
   static styles = [
     base,
@@ -57,30 +80,113 @@ export class WbApp extends LitElement {
       header.top {
         display: flex;
         align-items: center;
-        gap: var(--s2) var(--s3);
-        flex-wrap: wrap;
+        gap: var(--s3);
+        flex-wrap: nowrap;
         padding-bottom: var(--s3);
         border-bottom: 1px solid var(--rule);
       }
-      /* the wordmark's letters sit on y = 100 of its 133 (the p's stem hangs below): its baseline, for "bench" */
+      /* option C: the wordmark's letters and "bench" centred on the line through the picker's text (model/brand.ts;
+         the page measures the fonts and sets the offsets; these are Chrome's numbers for Archivo) */
       .brand {
+        --logo-top: ${unsafeCSS(BRAND.logoTop.toFixed(2))}px;
+        --word-top: ${unsafeCSS(BRAND.wordTop.toFixed(2))}px;
         display: inline-flex;
-        align-items: baseline;
+        align-items: flex-start;
         gap: var(--s2);
+        height: 36px;
         margin-right: var(--s2);
+        flex: none;
+      }
+      .brand picture,
+      .brand .icon {
+        margin-top: var(--logo-top);
       }
       .brand img {
         height: 24px;
         width: auto;
         display: block;
-        margin-bottom: calc(24px * -33 / 133);
+      }
+      .brand .icon {
+        display: none;
+        width: 18px;
+        height: 18px;
+      }
+      .brand .icon circle.ring {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 9;
       }
       .brand .word {
+        margin-top: var(--word-top);
         font-stretch: 87.5%;
         font-weight: 700;
         font-size: 1.125rem;
         line-height: 1;
         letter-spacing: -0.015em;
+      }
+      .burger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-key);
+        background: transparent;
+        color: var(--ink);
+        cursor: pointer;
+        flex: none;
+      }
+      .burger:hover {
+        background: var(--surface-2);
+      }
+      .burger svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+      }
+      #menu {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        width: min(300px, calc(100vw - 32px));
+        padding: var(--s3) var(--s4);
+        border: 1px solid var(--rule);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
+      }
+      #menu:popover-open {
+        display: grid;
+        gap: var(--s3);
+      }
+      #menu .picker,
+      #menu select {
+        width: 100%;
+        max-width: none;
+      }
+      :host([narrow]) .status .text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      :host([narrow]) .status {
+        width: 36px;
+        justify-content: center;
+        padding: 0;
+      }
+      :host([tiny]) .brand picture {
+        display: none;
+      }
+      :host([tiny]) .brand .icon {
+        display: block;
       }
       .grow {
         flex: 1;
@@ -119,11 +225,13 @@ export class WbApp extends LitElement {
         stroke-linejoin: round;
       }
       .status {
+        position: relative;
         display: inline-flex;
         align-items: center;
         gap: var(--s2);
         height: 36px;
         padding: 0 var(--s2);
+        flex: none;
         border: 0;
         border-radius: var(--radius-key);
         background: transparent;
@@ -305,8 +413,55 @@ export class WbApp extends LitElement {
     `,
   ];
 
+  constructor() {
+    super();
+    this.narrow = this.#narrowQuery.matches;
+    this.tiny = this.#tinyQuery.matches;
+  }
+
+  #media = () => {
+    this.narrow = this.#narrowQuery.matches;
+    this.tiny = this.#tinyQuery.matches;
+  };
+
+  /** The fonts' own metrics, once they are loaded, for the brand's placement. */
+  async #measureBrand(): Promise<void> {
+    await document.fonts.ready;
+    const c = document.createElement("canvas").getContext("2d");
+    if (!c) return;
+    c.font = "400 14px Archivo";
+    const x = c.measureText("x");
+    c.font = "700 18px Archivo";
+    c.fontStretch = "semi-condensed";
+    const w = c.measureText("bench");
+    if (!x.fontBoundingBoxAscent || !w.fontBoundingBoxAscent) return;
+    const b = brandPlacement({
+      ...ARCHIVO,
+      select: {
+        ascent: x.fontBoundingBoxAscent,
+        descent: x.fontBoundingBoxDescent,
+        xHeight: x.actualBoundingBoxAscent,
+      },
+      word: {
+        ascent: w.fontBoundingBoxAscent,
+        descent: w.fontBoundingBoxDescent,
+        size: 18,
+        inkAscent: w.actualBoundingBoxAscent,
+      },
+    });
+    const brand = this.renderRoot.querySelector<HTMLElement>(".brand");
+    brand?.style.setProperty("--logo-top", `${b.logoTop.toFixed(2)}px`);
+    brand?.style.setProperty("--word-top", `${b.wordTop.toFixed(2)}px`);
+  }
+
+  firstUpdated(): void {
+    void this.#measureBrand();
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
+    this.#narrowQuery.addEventListener("change", this.#media);
+    this.#tinyQuery.addEventListener("change", this.#media);
     addEventListener("keydown", this.#keydown, { capture: true });
     addEventListener("keyup", this.#keyup, { capture: true });
     addEventListener("blur", this.#blur);
@@ -315,6 +470,8 @@ export class WbApp extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#narrowQuery.removeEventListener("change", this.#media);
+    this.#tinyQuery.removeEventListener("change", this.#media);
     removeEventListener("keydown", this.#keydown, { capture: true });
     removeEventListener("keyup", this.#keyup, { capture: true });
     removeEventListener("blur", this.#blur);
@@ -385,7 +542,7 @@ export class WbApp extends LitElement {
         aria-label=${`build and checks: ${st.text}`}
         title="the build, the ABI checks and the engine contract"
       >
-        <span class="dot ${st.tone}"></span>${st.text}
+        <span class="dot ${st.tone}"></span><span class="text">${st.text}</span>
       </button>
       <div id="checks" popover @beforetoggle=${this.#placeChecks}><wb-log></wb-log></div>`;
   }
@@ -400,6 +557,50 @@ export class WbApp extends LitElement {
     pop.style.top = `${r.bottom + 6}px`;
     pop.style.left = `${Math.max(16, Math.min(r.left, innerWidth - Math.min(560, innerWidth - 32) - 16))}px`;
   };
+
+  /** The menu opens under the burger, right-aligned to it. */
+  #placeMenu = (e: Event) => {
+    if ((e as ToggleEvent).newState !== "open") return;
+    const button = this.renderRoot.querySelector<HTMLElement>(".burger");
+    const pop = e.target as HTMLElement;
+    if (!button) return;
+    const r = button.getBoundingClientRect();
+    pop.style.top = `${r.bottom + 6}px`;
+    pop.style.right = `${Math.max(16, innerWidth - r.right)}px`;
+  };
+
+  #picker() {
+    const s = this.#state.value;
+    const engines = s.engines.filter((x) => !x.template);
+    const templates = s.engines.filter((x) => x.template);
+    return html`<span class="picker">
+      <label class="visually-hidden" for="engine">engine</label>
+      <select
+        id="engine"
+        @change=${(ev: Event) => {
+          void bench.selectEngine((ev.target as HTMLSelectElement).value);
+          this.renderRoot.querySelector<HTMLElement>("#menu")?.hidePopover();
+        }}
+      >
+        ${
+          engines.length
+            ? html`<optgroup label="engines">
+                ${engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
+              </optgroup>`
+            : ""
+        }
+        <optgroup label="sdk templates">
+          ${templates.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.kind} template</option>`)}
+        </optgroup>
+      </select>
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
+    </span>`;
+  }
+
+  #midi() {
+    const m = this.#state.value.midi;
+    return html`<span class="midi label" title=${m.inputs.join(", ") || "no MIDI input"}>${midiLabel(m.status, m.inputs)}</span>`;
+  }
 
   #section(name: keyof Sections, title: string, body: unknown) {
     const open = this.#state.value.sections[name];
@@ -433,8 +634,6 @@ export class WbApp extends LitElement {
         reset: defaults[i] ?? 0,
       };
     });
-    const engines = s.engines.filter((x) => !x.template);
-    const templates = s.engines.filter((x) => x.template);
     return html`
       <header class="top">
         <span class="brand">
@@ -442,30 +641,24 @@ export class WbApp extends LitElement {
             <source srcset=${logoDark} media="(prefers-color-scheme: dark)" />
             <img src=${logo} alt="op-zoo" width="104" height="24" />
           </picture>
+          <svg class="icon" viewBox="362 0 100 100" role="img" aria-label="op-zoo">${DIAL}</svg>
           <span class="word">bench</span>
         </span>
-        <span class="picker">
-        <label class="visually-hidden" for="engine">engine</label>
-        <select id="engine" @change=${(ev: Event) => bench.selectEngine((ev.target as HTMLSelectElement).value)}>
-          ${
-            engines.length
-              ? html`<optgroup label="engines">
-                ${engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
-              </optgroup>`
-              : ""
-          }
-          <optgroup label="sdk templates">
-            ${templates.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.kind} template</option>`)}
-          </optgroup>
-        </select>
-        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
-        </span>
+        ${this.narrow ? "" : this.#picker()}
         ${this.#status()}
         <span class="grow"></span>
-        <span class="midi label" title=${s.midi.inputs.join(", ") || "no MIDI input"}>${midiLabel(s.midi.status, s.midi.inputs)}</span>
+        ${this.narrow ? "" : this.#midi()}
         <button class="btn small" @click=${() => bench.panic()} title="silence: every note off and the effects' tails cut (Esc)">
           panic
         </button>
+        ${
+          this.narrow
+            ? html`<button class="burger" popovertarget="menu" aria-label="menu" title="engine and MIDI">
+                  <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" /></svg>
+                </button>
+                <div id="menu" popover @beforetoggle=${this.#placeMenu}>${this.#picker()} ${this.#midi()}</div>`
+            : ""
+        }
       </header>
       <p class="notice" aria-live="polite">${s.audioMessage || s.notice}</p>
       ${s.toast ? html`<div class="toast" role="status">${s.toast.text}</div>` : ""}
