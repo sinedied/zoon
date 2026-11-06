@@ -11,7 +11,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve, sep } from "node:path";
 import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/opz";
@@ -60,9 +60,10 @@ export function listEngines(root = ROOT): EngineInfo[] {
   const engines = join(root, "engines");
   const out: EngineInfo[] = [];
   if (existsSync(engines)) {
-    for (const folder of readdirSync(engines).sort()) {
+    // the folder's own types: no stat that a folder removed meanwhile (an e2e copy) could throw on
+    const folders = readdirSync(engines, { withFileTypes: true }).filter((d) => d.isDirectory());
+    for (const folder of folders.map((d) => d.name).sort()) {
       const dir = join(engines, folder);
-      if (!statSync(dir).isDirectory()) continue;
       const e = readEngine(`engines/${folder}`, dir);
       if (e) out.push(e);
     }
@@ -205,7 +206,7 @@ export function enginePlugin(): Plugin {
     return s.running;
   };
 
-  const onChange = (file: string) => {
+  const changed = (file: string) => {
     const { ids, rebuild } = affected(file, [...builds.keys()]);
     if (!ids.length) return;
     server?.ws.send({ type: "custom", event: EVENTS.engines, data: listEngines() });
@@ -218,6 +219,15 @@ export function enginePlugin(): Plugin {
         id,
         setTimeout(() => void build(id, dir), 120),
       );
+    }
+  };
+
+  /** A watcher event; never throws: an exception here would stop the dev server. */
+  const onChange = (file: string) => {
+    try {
+      changed(file);
+    } catch (e) {
+      server?.config.logger.warn(`bench: ${(e as Error).message}`);
     }
   };
 
