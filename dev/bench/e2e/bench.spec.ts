@@ -193,6 +193,39 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
   expect(starts).toBeGreaterThanOrEqual(4);
 });
 
+test("an exception in the worklet that is no WebAssembly trap is the bench's, and the engine plays on", async ({
+  page,
+}) => {
+  await open(page);
+  const peak = page.getByRole("meter", { name: "left peak" });
+  await page.keyboard.down("KeyA");
+  await expect.poll(async () => Number(await peak.getAttribute("aria-valuenow"))).toBeGreaterThan(-40);
+  await page.keyboard.up("KeyA");
+  // a BigInt where the module takes an i32: a TypeError inside the worklet, as a detached buffer was
+  await page.evaluate(async () => {
+    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/bench\.ts(\?|$)/.test(e.name));
+    const { bench } = (await import(
+      /* @vite-ignore */ loaded?.name ?? "/src/bench.ts"
+    )) as typeof import("../src/bench.ts");
+    bench.audio.send({ type: "tweak", index: 1n as unknown as number, value: 1 });
+  });
+  const status = page.getByRole("button", { name: /^build and checks/ });
+  await expect(status).toHaveAccessibleName("build and checks: bench error");
+  await status.click();
+  await expect(page.getByText(/^\s*The bench hit an error \(TypeError: .*\): not your engine/)).toBeVisible();
+  await expect(page.getByText(/reboots the unit/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // the bench loaded the engine again: it plays
+  await expect
+    .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
+    .toBeLessThan(-59);
+  await page.keyboard.down("KeyA");
+  await expect
+    .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
+    .toBeGreaterThan(-40);
+  await page.keyboard.up("KeyA");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

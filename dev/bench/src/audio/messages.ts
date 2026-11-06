@@ -76,5 +76,8 @@ export type FromWorklet =
       log?: string;
     }
   | Meter
+  /** A WebAssembly trap: the engine crashed. */
   | { type: "crash"; message: string }
+  /** Any other exception: the bench's own error; the module stopped until the page loads it again. */
+  | { type: "benchError"; message: string }
   | { type: "print"; text: string };

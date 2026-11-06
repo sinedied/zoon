@@ -44,6 +44,8 @@ export class Bench {
   #meterListeners = new Set<(m: Meter) => void>();
   #module: ArrayBuffer | null = null;
   #moduleVersion = -1;
+  /** When the page last loaded the module again after a bench error (ms). */
+  #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -126,6 +128,7 @@ export class Bench {
       build: null,
       loaded: null,
       crash: null,
+      benchError: null,
       abiLog: "",
       notice: "",
     });
@@ -167,11 +170,15 @@ export class Bench {
     store.set({ engines: list, tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks });
   }
 
-  /** (Re)instantiate the module in the worklet with the current track, bytes, tweaks, chain and held notes. */
-  #load(): void {
+  /**
+   * (Re)instantiate the module in the worklet with the current track, bytes, tweaks, chain and held notes. A
+   * `recovery` after a bench error keeps that error on show; any other load clears it.
+   */
+  #load(recovery = false): void {
     const s = store.value;
     const engine = this.engine;
     if (!this.#module || !this.audio.node) return;
+    if (!recovery && s.benchError) store.set({ benchError: null });
     const tracks: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(s.bytes)) if (Number(t) !== s.track) tracks[Number(t)] = b;
     if (engine?.kind === "fx") {
@@ -232,6 +239,18 @@ export class Bench {
       case "crash":
         store.set({ crash: m.message, held: [] });
         return;
+      case "benchError": {
+        // the worklet stopped the module: load it again, unless that keeps failing (3 times in 10 s)
+        const now = Date.now();
+        this.#recoveries = this.#recoveries.filter((t) => now - t < 10_000);
+        const stopped = this.#recoveries.length >= 3;
+        store.set({ benchError: { message: m.message, stopped } });
+        if (!stopped) {
+          this.#recoveries.push(now);
+          this.#load(true);
+        }
+        return;
+      }
       case "print":
         store.set((s) => ({ abiLog: `${s.abiLog}${m.text}` }));
         return;

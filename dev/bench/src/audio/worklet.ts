@@ -5,6 +5,7 @@
  * held notes.
  */
 
+import { workletError } from "./errors.ts";
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
 import { BLOCK_FRAMES, inputBlock, instantiate, readCString, renderBlock, SetupError, type Ws } from "./websim.ts";
 
@@ -121,25 +122,25 @@ class BenchProcessor extends AudioWorkletProcessor {
         });
         return;
       case "tweak":
-        ws?.ws_tweak(m.index, m.value);
+        this.#safe(() => ws?.ws_tweak(m.index, m.value));
         return;
       case "bend":
-        ws?.ws_bend(m.cents);
+        this.#safe(() => ws?.ws_bend(m.cents));
         return;
       case "input":
         this.#input.kind = m.kind;
         return;
       case "chain":
-        ws?.ws_chain(m.on ? 1 : 0);
+        this.#safe(() => ws?.ws_chain(m.on ? 1 : 0));
         return;
       case "mixer":
-        ws?.ws_mixer(m.group, m.value);
+        this.#safe(() => ws?.ws_mixer(m.group, m.value));
         return;
       case "tempo":
-        ws?.ws_tempo(Math.round(m.bpm));
+        this.#safe(() => ws?.ws_tempo(Math.round(m.bpm)));
         return;
       case "fxTiming":
-        ws?.ws_fx_timing(m.track, m.index);
+        this.#safe(() => ws?.ws_fx_timing(m.track, m.index));
         return;
       case "panic":
         for (const note of [...this.#held.keys()]) this.#safe(() => ws?.ws_note(note, 0));
@@ -158,9 +159,14 @@ class BenchProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /**
+   * Stop playing the module: a WebAssembly trap is the engine crashing (on an OP-Z it reboots the unit); anything
+   * else is the bench's own error, and the page loads the module again with the current sound.
+   */
   #crash(e: unknown): void {
     this.#crashed = true;
-    this.#post({ type: "crash", message: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
+    const { kind, message } = workletError(e);
+    this.#post(kind === "engine" ? { type: "crash", message } : { type: "benchError", message });
   }
 
   #load(m: Extract<ToWorklet, { type: "load" }>): void {
@@ -225,13 +231,12 @@ class BenchProcessor extends AudioWorkletProcessor {
           this.#meter(l, r);
         }
       }
+      if (++this.#quanta % METER_EVERY === 0) this.#report(ws);
     } catch (e) {
       this.#crash(e);
       left.fill(0);
       right.fill(0);
-      return true;
     }
-    if (++this.#quanta % METER_EVERY === 0) this.#report(ws);
     return true;
   }
 

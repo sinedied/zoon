@@ -40,6 +40,11 @@ export interface BenchState {
   audioMessage: string;
   loaded: LoadedEngine | null;
   crash: string | null;
+  /**
+   * The bench's own error in the worklet (not a trap): the module was loaded again with the current sound, unless
+   * that kept failing (`stopped`).
+   */
+  benchError: { message: string; stopped: boolean } | null;
   abiLog: string;
   snapshots: Snapshot[];
   /** MIDI: every input is listened to (asked for at load). */
@@ -100,6 +105,7 @@ export function initialState(): BenchState {
     audioMessage: "",
     loaded: null,
     crash: null,
+    benchError: null,
     abiLog: "",
     snapshots: [],
     midi: { status: "off", inputs: [], omni: false, last: "" },

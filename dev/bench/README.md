@@ -29,13 +29,15 @@ Top to bottom, in one column on a phone:
 
 - **Nav bar:** the engine picker (the engines of `engines/`, grouped synth, drum, fx; a kind without an engine has no
   group; never the SDK templates or `dev/test-engines`); one status dot for the build and the checks (green ok, neutral
-  while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors or a crash;
-  click it for the details: compiler output, the ABI log, the contract's findings); the MIDI inputs; **panic** (every
-  voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click starts the audio; saving a
-  source rebuilds (no buttons for either). The wordmark's letters and "bench" are centred on the line through the
-  picker's text. Under 640 px the nav bar stays on one line: the brand, the status dot alone, panic and a menu: a
-  compact sheet listing the engines under the same groups (tap one, or arrows and Enter; the current one marked), with
-  the MIDI state at its foot (under 370 px the logo's single dial replaces the wordmark).
+  while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors, the engine
+  crashing (a WebAssembly trap: on an OP-Z it reboots the unit) or a bench error (any other exception in the worklet:
+  not the engine's; the bench loads the engine again with the current sound); click it for the details: compiler output,
+  the ABI log, the contract's findings); the MIDI inputs; **panic** (every voice cut and the delay and reverb tails
+  cleared: `ws_panic`). The first key press or click starts the audio; saving a source rebuilds (no buttons for either).
+  The wordmark's letters and "bench" are centred on the line through the picker's text. Under 640 px the nav bar stays
+  on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
+  groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
+  logo's single dial replaces the wordmark).
 - **The engine and its tweaks:** the engine's name and summary, its kind and folder on the left; on the right the
   **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
   ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels

@@ -91,6 +91,8 @@ describe("the nav bar's status", () => {
     expect(benchStatus({ ...base, build: { ...ok, ok: false } })).toEqual({ tone: "red", text: "build failed" });
     expect(benchStatus({ ...base, build: { ...ok, ok: false, missing: "wasm-ld" } }).text).toBe("no toolchain");
     expect(benchStatus({ ...base, crash: "unreachable" }).tone).toBe("red");
+    expect(benchStatus({ ...base, benchError: "TypeError: x" })).toEqual({ tone: "red", text: "bench error" });
+    expect(benchStatus({ ...base, crash: "unreachable", benchError: "TypeError: x" }).text).toBe("crashed");
     expect(benchStatus({ ...base, abiErrors: 2, contract: 1 })).toEqual({ tone: "red", text: "2 ABI errors" });
     expect(benchStatus({ ...base, contract: 1, abiWarnings: 3 })).toEqual({
       tone: "yellow",

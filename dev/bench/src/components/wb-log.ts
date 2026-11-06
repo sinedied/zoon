@@ -78,6 +78,18 @@ export class WbLog extends LitElement {
           </p>`
           : ""
       }
+      ${
+        s.benchError
+          ? html`<p class="note error">
+            The bench hit an error (${s.benchError.message}): not your engine.
+            ${
+              s.benchError.stopped
+                ? "It kept happening, so the bench stopped reloading the engine: save a file or reload the page."
+                : "The bench loaded the engine again with the current sound."
+            }
+          </p>`
+          : ""
+      }
       <div class="status">
         <span class="dot ${errors ? "red" : warnings ? "yellow" : "green"}"></span>
         ABI checks: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}

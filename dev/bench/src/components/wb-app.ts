@@ -592,6 +592,7 @@ export class WbApp extends LitElement {
       build: s.build,
       refused: s.loaded && !s.loaded.ok ? (s.loaded.error ?? "refused") : undefined,
       crash: s.crash,
+      benchError: s.benchError?.message,
       abiErrors: meter?.errors ?? 0,
       abiWarnings: meter?.warnings ?? 0,
       contract: s.contract.length,
