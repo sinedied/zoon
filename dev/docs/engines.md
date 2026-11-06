@@ -135,7 +135,8 @@ Order = the preset byte order ([content.md](content.md#presets)). **Who handles 
 the engine reads **P1 and P2 every block**, passes **attack–release** to `updateParametersADSR` every block and
 applies **level and pan** (with velocity) itself; filter/resonance drive the OS track filter (unless flag `0x04`,
 then they are the engine's); sends, portamento, LFO and note style are the host's (never read them). On the arp
-track `params[14..17]` are the previous track's words. Read `params` only during the call. FX `pitchBend` can be
+track bytes 13–16 drive the OS's [arpeggiator](host.md#arpeggiator) (the engine just gets its notes) and
+`params[14..17]` are the previous track's words. Read `params` only during the call. FX `pitchBend` can be
 `INT32_MIN`.
 
 ## Callbacks (`cb`, 13 entries)

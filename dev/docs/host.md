@@ -43,7 +43,7 @@ master renderFX IN PLACE (out = NULL) ─► filter ─► DC ─► bounce tap 
 | 10 | pan | **nothing on instrument and FX tracks**; LFO target 192–223 | **applies it** ([§ Pan and level](#pan-and-level-the-engines-job)) |
 | 11 | level | **nothing on instrument and FX tracks**; LFO target 224–255 | **applies it**, with velocity |
 | 12 | portamento (FX tracks: dry level) | pitch glide; on FX1/FX2 the dry level of the sending tracks | never |
-| 13–16 | LFO depth, speed, target, shape | the LFO | never |
+| 13–16 | LFO depth, speed, target, shape (arp track: arpeggiator speed, pattern, style, range) | the LFO; on the arp track the [arpeggiator](#arpeggiator) | never |
 | 17 | note style | voice allocation (poly/mono/legato) | never (TE's drum sampler reads it as its play mode) |
 
 [code: every TE synth engine (13 of 14 call the ADSR callback; all 14 read pan and level), the OS mix function, the
@@ -60,8 +60,8 @@ LFO, `Voice::render` `0x8012e2c0`, which reads only `params[12]` before calling 
   sounding voice of the track jumps to the note's bytes (step locks) [code, proven by op-free H-23].
 - **LFO**: after smoothing, a per-block copy (`0x0800b8ac`) with one word rewritten ([§ LFO](#lfo)); that copy is the
   `params` of `render` and of FX1/FX2's `renderFX`. Tape and master get the smoothed words, without LFO [code].
-- **Arp track (6)**: no LFO; the copy takes only words 0–13, so `params[14..17]` are the **previous track's** (lead)
-  words [code].
+- **Arp track (6)**: no LFO (bytes 13–16 drive the [arpeggiator](#arpeggiator)); the copy takes only words 0–13, so
+  `params[14..17]` are the **previous track's** (lead) words [code].
 - **Range**: every word stays in 0…`0x7FFFFFFF` and can jump across the whole range in one block [code, proven].
 
 ## Envelope
@@ -165,6 +165,85 @@ not on the arp track, tape or master [code]:
 - Resets: at every voice start for shapes ≥ 128 (a pan LFO alternates its start phase), at play start for synced
   free-running shapes. S&H draws 15 levels twice per cycle from a shared generator.
 - TE's "no LFO" bytes: depth 128, speed 100, target 255, shape 0 [code: factory presets].
+
+## Arpeggiator
+
+On the arp track (track 7 on the unit, index 6) the LFO page is the arpeggiator: bytes 13–16 are **speed** (green),
+**pattern** (blue), **style** (yellow) and **range** (red), read from the track's current bytes (after the step's
+parameter locks) whenever they are needed. Byte 17 keeps its note-style meaning. `Arpeggio.cpp` in the OS:
+driver `0x80032A38`, called every sequencer tick from `0x8010F0CC`; one arp step `0x80032994` → `0x8003261C`;
+pattern pick `0x800320B8`; reset `0x80031C2A` [code; the note choice, velocity, length and counters confirmed by
+running the OS's own code in an emulator on 33 cases].
+
+| Speed byte 13 | off | 4–31 | 32–63 | 64–95 | 96–127 | 128–159 | 160–191 | 192–223 | 224–255 |
+|---|---|---|---|---|---|---|---|---|---|
+| Ticks per arp step (`byte >> 5`, table `0x81004E74`) | 0–3 | 96 | 48 | 32 | 24 | 16 | 12 | 8 | 6 |
+| Note value | – | 1/4 | 1/8 | 1/8T | 1/16 | 1/16T | 1/32 | 1/32T | 1/64 |
+
+| Pattern byte 14 (`byte·3 >> 7`) | 0–42 | 43–85 | 86–127 | 128–170 | 171–213 | 214–255 |
+|---|---|---|---|---|---|---|
+| Pattern | manual (press order) | up | down | up/down | down/up | random |
+
+| Style byte 15 (`byte·3 >> 7`) | 0–42 | 43–85 | 86–127 | 128–170 | 171–213 | 214–255 |
+|---|---|---|---|---|---|---|
+| Style | 1 plain | 2 top note +12 on steps 2, 5, 8 | 3 bass, arp of the notes above it | 4 as 3, bass +12 on 3 and 6 | 5 arp +0, +7, +12 | 6 bass, soft arp note held two steps |
+
+**Range** (byte 16) is continuous: with `n` notes held, `floor(3·n·byte/256)` octave copies are added (copy `i` =
+held note `i mod n` + 12·(`i div n` + 1), in press order, folded under 128, duplicates dropped, **velocity 100**),
+so 1 to 3.99 octaves; with one note: 0–85 one octave, 86–170 two, 171–255 three [code `0x800320D2`; emulated].
+Random ignores the range.
+
+- **Off**: speed bytes 0–3. The test is made at each note-on (`0x8010D548`, `0x8010DFBE`): with it off, the arp
+  track plays its notes like any synth track (2 voices per layer, note style, portamento). Notes taken in while it
+  was on keep being arpeggiated (at the 1/4 setting) until they are released [code].
+- **Input**: with the arp on, every note-on for the track (keys, MIDI **and the sequencer's own steps** on that
+  track) is only registered as a held note and does not sound; the held list is in note-on order (the OS's
+  50-note active table) [code].
+- **Clock**: the sequencer tick (24 per sixteenth, 96 PPQN, 27,562.5/BPM samples), which runs whether the
+  sequencer plays or not. The arp keeps its own tick counter and fires every `L` ticks. Stopped: after a reset,
+  the first note plays on the first tick after the key, and the grid is anchored there. Playing: the grid is kept on
+  the sixteenths (else "Ouch arp out of sync" and a re-align); after a reset a key in ticks 0–3 of a sixteenth
+  plays at once, later keys wait for the next grid point; grids longer than a sixteenth start at the re-align
+  step, not the bar. Play start restarts the style and pattern [code `0x80032A38`, `0x8010BB90`].
+- **Reset**: 25 consecutive ticks with no held note (one sixteenth and a tick) end its notes and restart the style
+  and the pattern; a key pressed again sooner carries on where it was. Pattern or project changes reset it too
+  [code `0x80031C2A`].
+- **Order**: up/down sort by note number (down/up the reverse); the ping-pong plays the end notes once (C E G →
+  C E G E C E …); position `pos mod N` with `pos` counting steps from the reset, so adding or releasing a note
+  moves the next index without restarting. Random draws from the held notes with the OS's shared, hardware-seeded
+  `rand()` (repeats allowed) [code; emulated].
+- **Styles** are scripts read at boot from `system/content/arpeggiators/01.txt`–`06.txt` on the unit (the OS has
+  identical built-in copies), compiled into steps (`0x80031A02`) [code; data]. A step plays the next arp note, the
+  lowest or the highest held note, or the arp over all held notes but the lowest (or the highest); modifiers add
+  semitones (+12 per octave sign, or a scale degree 0, 2, 4, 5, 7, 9, 11), move the pattern position (+1 or −1), set
+  a velocity level (0–9 → 4, 8, 16, 32, 64, *the key's*, 108, 114, 120, 127; the default is the key's), tie (one
+  more silent step) or change one sound byte by ±12…±60. Per loop, with A = the next arp note (position +1),
+  B = the lowest held note, T = the highest, U = the arp over all but the lowest:
+
+  | Style | Steps |
+  |---|---|
+  | 1 | A |
+  | 2 | A, T+12, A, A, T+12, A, A, T+12 |
+  | 3 | B, U, B, B, U, B, B, U |
+  | 4 | B, U, B+12, B, U, B+12, B, U |
+  | 5 | A, A+7, A+12 (each takes the next arp note) |
+  | 6 | B (with P2 +36), A at velocity 64 lasting two steps, a silent step |
+
+- **Style byte change**: a step's sound-byte change is applied in `playNote` to the copy of the track's bytes that
+  the note latches, for **every** note on the arp track, using the step *after* the one just played: in style 6 the
+  P2 +36 lands on the soft note, and with the arp off (or idle) and style 6 selected, every note on the track gets
+  P2 +36 [code `0x80031DB8`; hardware: Q-Z10]. As any latch, it jumps the smoothed word, which then glides back
+  to the knob's value.
+- **Note length**: poly and mono: the track's note-length setting (3, 6, 10, 24, 48, 96, 192 or 384 ticks by
+  `byte >> 5`; default byte 64 → 10 ticks); legato: `L·(2 + ties) − 1` ticks, so notes overlap and glide (no
+  `onNoteOn`, no envelope restart). Mono with portamento slides from note to note (TE's "sliding arp") [code
+  `0x80032742`, `0x80107936`].
+- **Velocity**: the chosen held note's (octave copies 100), unless the style sets a level [code].
+- **Output**: each note goes through the track's normal step path (the step's parameter locks and components,
+  the master track's transpose) into `playNote` on the sequencer layer, then the usual latch, voice allocation and
+  envelope [code `0x8010CCFC` → `0x8010C894`]. Swing moves the notes in odd sixteenths by 1–10 ticks; a step's
+  *multiply* component divides `L` [code; component names inferred].
+- **No LFO** on the arp track whatever these bytes hold: the mixer skips it (`0x8011881A`) [code].
 
 ## The instrument track after the engine
 
@@ -327,8 +406,9 @@ Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as 
 
 ## What opzsim models
 
-`dev/sim` reproduces this chain in our own C when a scenario says `chain on` (or `opzsim --chain`): exact envelope
-tables and stage machine, LFO, portamento, note styles, track filter, DC blockers, gains, sends, buses, op-zoo's own
-delay (FX1) and fdn reverb (FX2; or its reverb, `fx2 reverb`) with TE's parameter behaviour, and the master
-stage. Engine-only renders (the default)
-stay the golden basis. See [dev/sim/README.md](../sim/README.md).
+`dev/sim` reproduces this in our own C. Every render runs the engine-facing model: exact envelope tables and stage
+machine, LFO, voices and note styles, portamento, and the arpeggiator on the arp track (without swing, step
+components or parameter locks). A scenario with `chain on` (or `opzsim --chain`) adds the chain after the
+engines: track filter, DC blockers, gains, sends, buses, op-zoo's own delay (FX1) and fdn reverb (FX2; or its
+reverb, `fx2 reverb`) with TE's parameter behaviour, and the master stage. Engine-only renders (the default) stay
+the golden basis. See [dev/sim/README.md](../sim/README.md).

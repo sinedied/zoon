@@ -181,5 +181,5 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 | **64-step sequencer** | Patterns hold 16 steps per track (step records 16 × 16); needs format and UI changes. Without firmware: 4 chained patterns ([content.md](content.md#project-files)) |
 | **Button debounce** | Keys are scanned by the PSoC (`SnakeKeyboardModule_*.cyacd`, Cortex-M0, app at `0x1900`): fix may live there [inferred]; not researched |
 | **Bluetooth audio** | The radio is an nRF52832 running BLE MIDI; what it and its firmware could do for audio is not researched |
-| **Arpeggiator / player note styles** | Note style is param 17; arpeggiator moves one parameter byte per step (app `0x0746b8`); device code not mapped |
+| **Arpeggiator / player note styles** | Mapped ([host.md § Arpeggiator](host.md#arpeggiator)): `Arpeggio.cpp` from `0x800318B0` (driver `0x80032A38`, per-tick handler `0x8010F0CC`); its six styles are scripts in `system/content/arpeggiators/` compiled at boot (`0x80031FB8`), so new styles could be a content change rather than an OS patch [code; untested] |
 | **Module updates** | Line module (module port carries I2S audio) and DMX out (USB host, FTDI); not researched |
