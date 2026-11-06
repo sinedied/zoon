@@ -31,32 +31,37 @@ Top to bottom, in one column on a phone:
   (green ok, neutral while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI
   errors or a crash; click it for the details: compiler output, the ABI log, the contract's findings); the MIDI
   inputs; **panic** (every voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click
-  starts the audio; saving a source rebuilds (no buttons for either).
+  starts the audio; saving a source rebuilds (no buttons for either). The wordmark's letters and "bench" are centred
+  on the line through the picker's text. Under 640 px the nav bar stays on one line: the brand, the status dot alone,
+  panic and a menu holding the picker and the MIDI inputs (under 370 px the logo's single dial replaces the wordmark).
 - **The engine and its tweaks:** the engine's name and summary, its kind and folder on the left; on the right the
   **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
   ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels
-  or few steps; a yellow dot marks one changed from plug.json). Under them, two lines that never move: snapshots kept
-  in this browser (keep, load, delete, export), then reset, how many tweaks differ from plug.json and **save as
-  defaults**, which writes the current values into plug.json as the tweaks' defaults: the constants the device build
-  compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound changed).
+  or few steps; a yellow dot marks one changed from plug.json). Under them, one line that never moves: the
+  **snapshots** menu (kept in this browser: click one to load it, × to delete it, + to keep the current tweaks under
+  a name), reset, how many tweaks differ from plug.json ("3 changes") and **save as defaults**, which writes the
+  current values into plug.json as the tweaks' defaults: the constants the device build compiles in (run `opz sim`,
+  `golden` and `cycles` after it: the device sound changed).
 - **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
   (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
   while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other
   keys are drawn and do nothing. On a narrow screen the device keeps its size and its left side is cut off.
-- **envelope, lfo, mix:** three rows of four knobs, each column under its encoder and in its colour, with the page's
-  LED by its name (green, purple, orange) as on the OP-Z: attack, decay, sustain, release; LFO depth (off at 124–130), speed (synced below 128, free above), target and
-  shape (detents through the eight targets and the twelve shapes: free-running, restarted at each note, one-shot);
-  FX1 send, FX2 send, pan, level.
+- **envelope, lfo, mix:** three rows of four knobs, each column under its encoder and in its colour, as the OP-Z's
+  pages: attack, decay, sustain, release; LFO depth (off at 124–130), speed (synced below 128, free above), target
+  and shape (detents through the eight targets and the twelve shapes: free-running, restarted at each note,
+  one-shot); FX1 send, FX2 send, pan, level. The row names stay left of the knobs until the four knob columns leave
+  no room for them.
 - **Presets** (folding): the engine's presets for the track's slot as keys; a click loads one (its 18 bytes and
   octave). **Write mode** (yellow): a key takes the current sound over, keeping its name, and **+** saves it as a new
   preset at the slot's next free index (a name of up to 11 characters; 14 per slot), straight into the engine's
   `presets.json` through the dev server, in the file's own format (never for the SDK templates). **Export all**
   downloads the whole presets.json.
+- **FX** (folding): the send effects, tracks 8 and 9 of the OS chain, starting at the project defaults: FX1 delay
+  (with its FX timing, 1/128 to 4 bars, default 3/16) and FX2 fdn reverb (with its pre-delay, the same FX timing). An
+  effect engine takes the FX1 or FX2 page, and the lead track's sends feed it.
 - **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave; an
-  effect's input), tempo and the project mixer (drum, synth, punch, master), the OS chain's FX1 delay (with its FX
-  timing, 1/128 to 4 bars, default 3/16), FX2 (TE's fdn reverb with its pre-delay, the FX timing, or the reverb:
-  the `model` knob) and master (tracks 8, 9 and 11, starting at the project defaults;
-  an effect engine takes the FX1 or FX2 page and the lead track's sends feed it) and MIDI (which channels play).
+  effect's input), tempo and the project mixer (drum, synth, punch, master), the master track (11) and MIDI (which
+  channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31).
 
@@ -66,7 +71,7 @@ OS-handled bytes read.
 
 Every control is a knob: drag up or right (Shift: fine), the wheel, or the arrows, Page Up/Down, Home and End when
 focused; double click resets it. Which sections are open, the tempo, mixer and FX timing are kept in this browser, the
-track, bytes, tweaks and octave per engine.
+track, bytes, tweaks, octave and snapshots per engine.
 
 The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
 speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
@@ -86,16 +91,18 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 |---|---|
 | [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds, watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode) |
 | [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host |
-| [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, MIDI routing, tweaks, presets (writing, the file format), the status dot, the contract's messages (unit-tested) |
+| [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the status dot, the contract's messages (unit-tested) |
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
-| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
+| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the op-zoo wordmark, light and dark |
 
 Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, and the WebAssembly build against
 opzsim, panic included), `npm run test:e2e:bench` (Playwright: a note moves the meters, no audio/rebuild/monitor/MIDI
 buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the octave, the encoders and
-knobs set bytes, a 390 px phone keeps the encoders in view without scrolling sideways, and on a temporary copy of an
-engine (`engines/zz-e2e-*`, removed after) the tweak actions stay put and write mode writes presets.json).
-`node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, mobile, global and presets-write
-PNGs while `npm run bench` runs (nothing is written to the engine).
+knobs set bytes, FX in its own section with the fdn reverb alone, a 390 px phone keeps the nav bar on one line with
+its menu and the encoders in view without scrolling sideways, and on a temporary copy of an engine
+(`engines/zz-e2e-*`, removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write
+mode writes presets.json). `node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global,
+presets-write, snapshots-menu, mobile and mobile-burger PNGs while `npm run bench` runs (nothing is written to the
+engine).

@@ -47,7 +47,6 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
 | `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, i)`, `ws_plug_flags(flags)` | the chain's mixer, tempo, FX1/FX2 timing (FX2's is the fdn reverb's pre-delay), the plug's flags |
-| `ws_fx2_model(m)` | FX2's model: 0 fdn reverb (default), 1 reverb (`host_set_fx2_model`); clears FX2's tail. Call after `ws_setup` |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23) |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
