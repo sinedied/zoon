@@ -49,6 +49,7 @@ import {
   formatPan,
   formatPreDelay,
   LEGACY_FX2_BYTES,
+  LFO_SHAPES,
   lfoDepth,
   lfoShape,
   lfoSpeedHz,
@@ -110,27 +111,32 @@ describe("parameters", () => {
       "level",
       "level",
     ]);
+    // TE's names; the note-restarted ones marked ↻
     expect([0, 21, 22, 43, 64, 86, 107, 127].map(formatLfoShape)).toEqual([
       "sine",
       "sine",
       "triangle",
       "square",
-      "ramp up",
+      "saw",
       "random",
-      "tilt",
-      "tilt",
+      "gyro",
+      "gyro",
     ]);
-    expect([128, 149, 171, 192, 213, 233, 234, 255].map(formatLfoShape)).toEqual([
-      "sine · note",
-      "triangle · note",
-      "square · note",
-      "ramp up · note",
-      "random · note",
-      "random · note",
-      "one-shot",
-      "one-shot",
+    expect([128, 148, 149, 171, 192, 213, 233, 234, 255].map(formatLfoShape)).toEqual([
+      "bell ↻",
+      "bell ↻",
+      "triangle ↻",
+      "square ↻",
+      "saw ↻",
+      "random ↻",
+      "random ↻",
+      "saw (single)",
+      "saw (single)",
     ]);
-    for (let b = 0; b < 256; b++) expect(lfoShape(b)).toBeDefined();
+    // the zones are the host's shape index ((word >> 16)·6) >> 14, for every byte
+    for (let b = 0; b < 256; b++) {
+      expect(LFO_SHAPES.indexOf(lfoShape(b)), String(b)).toBe(((paramWord(b) >>> 16) * 6) >>> 14);
+    }
     expect([0, 16, 112, 127].map(formatLfoSpeed)).toEqual(["1/64", "1/32", "2 bars", "2 bars"]);
     expect(Math.round(1 / lfoSpeedHz(128)!)).toBe(62);
     expect(lfoSpeedHz(192)!).toBeCloseTo(5.4, 1);
@@ -163,8 +169,8 @@ describe("parameters", () => {
     const shape = enumParam(P.lfoShape)!;
     expect(shape.options).toHaveLength(12);
     expect(shape.options[shape.index(0)]).toBe("sine");
-    expect(shape.options[shape.index(150)]).toBe("triangle · note");
-    expect(shape.options[shape.index(255)]).toBe("one-shot");
+    expect(shape.options[shape.index(150)]).toBe("triangle ↻");
+    expect(shape.options[shape.index(255)]).toBe("saw (single)");
     for (let i = 0; i < shape.options.length; i++) expect(shape.index(shape.byte(i))).toBe(i);
     const style = enumParam(P.noteStyle)!;
     expect(style.options).toEqual(["poly", "mono", "legato"]);

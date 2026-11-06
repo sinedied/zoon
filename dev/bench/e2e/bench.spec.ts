@@ -121,7 +121,7 @@ test("the encoders and the knobs set the engine track's bytes", async ({ page })
   const shape = page.getByRole("slider", { name: "shape", exact: true });
   await shape.focus();
   await page.keyboard.press("End");
-  await expect(shape).toHaveAttribute("aria-valuetext", "one-shot");
+  await expect(shape).toHaveAttribute("aria-valuetext", "saw (single)");
 });
 
 test("FX has its own section before GLOBAL: the delay and the fdn reverb, nothing to switch", async ({ page }) => {

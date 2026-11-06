@@ -104,6 +104,10 @@ export class WbTweaks extends LitElement {
         flex: none;
         white-space: nowrap;
       }
+      /* "will change": the presets' write cue */
+      .defaults:not(:disabled) {
+        border-color: var(--yellow-fill);
+      }
       #snapshots {
         position: fixed;
         inset: auto;

@@ -141,6 +141,10 @@ export class WbKnob extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      /* a long name ("saw (single)") still fits a phone's knob */
+      .value.long {
+        letter-spacing: -0.05em;
+      }
       .label {
         display: inline-flex;
         align-items: center;
@@ -229,7 +233,7 @@ export class WbKnob extends LitElement {
           <path class="socket" d=${crossPath(28, 28, 5.1, 2.9, angle)} />`}
         </svg>
       </div>
-      <span class="value" title=${text}>${text}</span>
+      <span class="value ${text.length > 10 ? "long" : ""}" title=${text}>${text}</span>
       <span class="label">${this.changed ? html`<span class="dot yellow" title="changed"></span>` : ""}${this.label}</span>
     `;
   }

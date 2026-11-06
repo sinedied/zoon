@@ -101,20 +101,24 @@ export interface LfoShape {
   to: number;
 }
 
-/** Byte 16: free-running shapes 0–127, the same restarted at every note 128–233, a one-shot ramp down 234–255. */
+/**
+ * Byte 16, TE's names (dev/docs/host.md § LFO), index `((word >> 16)·6) >> 14`: free-running 0–127; the same waves
+ * restarted at every note 128–233 (sine there is "bell"; ↻ in the readout); saw (single), one ramp down from every
+ * note, 234–255.
+ */
 export const LFO_SHAPES: readonly LfoShape[] = [
   { name: "sine", mode: "free", from: 0, to: 21 },
   { name: "triangle", mode: "free", from: 22, to: 42 },
   { name: "square", mode: "free", from: 43, to: 63 },
-  { name: "ramp up", mode: "free", from: 64, to: 85 },
+  { name: "saw", mode: "free", from: 64, to: 85 },
   { name: "random", mode: "free", from: 86, to: 106 },
-  { name: "tilt", mode: "free", from: 107, to: 127 },
-  { name: "sine", mode: "note", from: 128, to: 148 },
+  { name: "gyro", mode: "free", from: 107, to: 127 },
+  { name: "bell", mode: "note", from: 128, to: 148 },
   { name: "triangle", mode: "note", from: 149, to: 170 },
   { name: "square", mode: "note", from: 171, to: 191 },
-  { name: "ramp up", mode: "note", from: 192, to: 212 },
+  { name: "saw", mode: "note", from: 192, to: 212 },
   { name: "random", mode: "note", from: 213, to: 233 },
-  { name: "ramp down", mode: "one-shot", from: 234, to: 255 },
+  { name: "saw (single)", mode: "one-shot", from: 234, to: 255 },
 ];
 
 export function lfoShape(byte: number): LfoShape {
@@ -124,7 +128,7 @@ export function lfoShape(byte: number): LfoShape {
 
 export function formatLfoShape(byte: number): string {
   const s = lfoShape(byte);
-  return s.mode === "free" ? s.name : s.mode === "note" ? `${s.name} · note` : "one-shot";
+  return s.mode === "note" ? `${s.name} ↻` : s.name;
 }
 
 /**

@@ -49,9 +49,10 @@ Top to bottom, in one column on a phone:
   keys are drawn and do nothing. On a narrow screen the device keeps its size and its left side is cut off.
 - **envelope, lfo, mix:** three rows of four knobs, each column under its encoder and in its colour, as the OP-Z's
   pages: attack, decay, sustain, release; LFO depth (off at 124–130), speed (synced below 128, free above), target
-  and shape (detents through the eight targets and the twelve shapes: free-running, restarted at each note,
-  one-shot); FX1 send, FX2 send, pan, level. The row names stay left of the knobs until the four knob columns leave
-  no room for them. On the **arp** track the lfo row is the arpeggiator, as on the OP-Z (bytes 13–16,
+  and shape (detents through the eight targets and TE's twelve shapes: sine, triangle, square, saw, random, gyro
+  free-running; bell, triangle, square, saw, random restarted at each note, marked ↻; saw (single), one ramp down);
+  FX1 send, FX2 send, pan, level. The row names stay left of the knobs until the four knob columns leave no room for
+  them. On the **arp** track the lfo row is the arpeggiator, as on the OP-Z (bytes 13–16,
   [dev/docs/host.md § Arpeggiator](../docs/host.md)): speed (off, 1/4 … 1/64), pattern (manual, up, down, up/down,
   down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
   manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
