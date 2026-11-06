@@ -31,14 +31,11 @@ static const int k_voices[SIM_INSTR_TRACKS] = { 2, 2, 2, 2, 2, 3, 2, 4 };
 /* Large-buffer pools of FX1, FX2, tape, master. */
 static const uint32_t k_pools[4] = { OPZ_FX1_POOL_BYTES, OPZ_FX2_POOL_BYTES, OPZ_TAPE_POOL_BYTES,
                                      OPZ_MASTER_POOL_BYTES };
-/* With the chain on, the tracks the scenario leaves alone get the bytes a project has: FX1 = op-zoo's delay, FX2 =
- * op-zoo's reverb (send/return: dry level 255), master without drive, its compressor bytes as in every project. */
-static const uint8_t k_model_bytes[4][OPZ_NUM_PARAMS] = {
-    { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx1: delay */
-    { 114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0 },          /* fx2: fdnreverb */
-    { 0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0 }, /* master */
-    { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 },   /* fx2: reverb */
-};
+/* With the chain on, the tracks the scenario leaves alone get the bytes a project has: FX1/FX2 their model's
+ * (sim_fx_bytes: send/return, dry level 255), master without drive or chorus, its compressor bytes as in every
+ * project. */
+static const uint8_t k_master_bytes[OPZ_NUM_PARAMS] = { 0, 0, 127, 127, 127, 255, 127, 127, 127,
+                                                       0, 127, 128, 0, 127, 182, 232, 128, 0 };
 
 #define STATE_FILL     0x5a       /* the OS does not clear state areas: start from a pattern */
 #define MEM_FILL       0x5a
@@ -46,8 +43,9 @@ static const uint8_t k_model_bytes[4][OPZ_NUM_PARAMS] = {
 #define PROBE          0x01000000 /* the add check's probe buffers start at +PROBE and -PROBE */
 #define INIT_MAX_BYTES 4096       /* an effect's init runs with interrupts masked */
 
-static Engine *s_e;
-static int s_check_add;
+static Engine *s_e;      /* the engine under test */
+static Engine *s_inst;   /* the engine of the instrument tracks: s_e, or the source synth an effect under test gets */
+static int s_check_add;  /* the probe renders, on the engine under test's voices only */
 static uint8_t *s_fx_state;
 static uint8_t *s_fx_mem;
 static uint8_t s_scratch[SIM_SCRATCH_BYTES];
@@ -76,12 +74,15 @@ static uint8_t *alloc_state(int bytes)
     return p;
 }
 
+/* The engine a voice state (instrument) or the effect's state belongs to, for messages. */
+static const char *owner(int bytes) { return bytes == OPZ_VOICE_STATE_BYTES && s_inst ? s_inst->name : s_e->name; }
+
 static void check_guard(uint8_t *p, int bytes, const char *fn)
 {
     for (int i = 0; i < SIM_GUARD_BYTES; i++)
         if (p[bytes + i] != (uint8_t)(0xc3 ^ i)) {
-            ONCE_ERROR("%s: %s wrote byte %d of its state, past the %d-byte area (the OS's own data follows)", s_e->name,
-                       fn, bytes + i, bytes);
+            ONCE_ERROR("%s: %s wrote byte %d of its state, past the %d-byte area (the OS's own data follows)",
+                       owner(bytes), fn, bytes + i, bytes);
             for (int k = 0; k < SIM_GUARD_BYTES; k++) p[bytes + k] = (uint8_t)(0xc3 ^ k);
             return;
         }
@@ -91,10 +92,11 @@ static uint32_t s_params_copy[OPZ_NUM_PARAMS];
 
 static void params_before(const uint32_t *params) { memcpy(s_params_copy, params, sizeof s_params_copy); }
 
-static void params_after(uint32_t *params, const char *fn)
+static void params_after(uint32_t *params, const char *fn, int voice)
 {
     if (memcmp(s_params_copy, params, sizeof s_params_copy)) {
-        ONCE_ERROR("%s: %s wrote into params (read-only: the OS reuses them for the next track)", s_e->name, fn);
+        ONCE_ERROR("%s: %s wrote into params (read-only: the OS reuses them for the next track)",
+                   owner(voice ? OPZ_VOICE_STATE_BYTES : OPZ_FX_STATE_BYTES), fn);
         memcpy(params, s_params_copy, sizeof s_params_copy);
     }
 }
@@ -191,11 +193,16 @@ static void load_bytes(Track *tr, const uint8_t *bytes)
     }
 }
 
-int host_setup(Engine *e, const Scenario *sc, int check_add)
+int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
 {
+    if (source && (!e->is_fx || source->is_fx)) {
+        sim_error("a source engine is an instrument that plays into an effect under test");
+        return -1;
+    }
     s_e = e;
+    s_inst = e->is_fx ? source : e;
     s_scn = sc;
-    s_check_add = check_add;
+    s_check_add = check_add && !e->is_fx;
     sim_arp_init(&g_arp);
     g_note_log_count = 0;
     g_host.unchanged = 1;
@@ -206,7 +213,10 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
     g_chain = sc->chain;
     g_mixer.plug_flags = sc->plug_flags;
     g_mixer.fx_engine_track = e->is_fx ? sc->fx_track : -1;
-    g_mixer.fx2_model = sc->fx2_model == SIM_FX2_REVERB ? SIM_FX2_REVERB : SIM_FX2_FDNREVERB;
+    for (int k = 0; k < 2; k++) {
+        int m = sc->fx_model[k];
+        g_mixer.fx_model[k] = m >= 0 && sim_fx_allowed(OPZ_TRACK_FX1 + k, m) ? m : k ? SIM_FX_FDNREVERB : SIM_FX_DELAY;
+    }
     static const uint8_t k_mixer[4] = { 128, 128, 48, 128 };   /* drum, synth, punch (typical), master */
     for (int g = 0; g < 4; g++) g_mixer.level[g] = (uint8_t)(sc->mixer[g] >= 0 ? sc->mixer[g] : k_mixer[g]);
 
@@ -214,12 +224,11 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
         Track *tr = &g_tracks[t];
         load_bytes(tr, sc->params[t]);
         tr->note_length = (uint8_t)(sc->note_length[t] >= 0 ? sc->note_length[t] : 64);
-        int model = t == OPZ_TRACK_FX1    ? 0
-                    : t == OPZ_TRACK_FX2    ? (g_mixer.fx2_model == SIM_FX2_REVERB ? 3 : 1)
-                    : t == OPZ_TRACK_MASTER ? 2
-                                            : -1;
-        if (model >= 0 && !sc->used[t] && t != g_mixer.fx_engine_track) load_bytes(tr, k_model_bytes[model]);
-        if (!e->is_fx && t < SIM_INSTR_TRACKS && sc->used[t]) {
+        const uint8_t *model = t == OPZ_TRACK_FX1 || t == OPZ_TRACK_FX2 ? sim_fx_bytes(g_mixer.fx_model[t - OPZ_TRACK_FX1])
+                               : t == OPZ_TRACK_MASTER                 ? k_master_bytes
+                                                                       : NULL;
+        if (model && !sc->used[t] && t != g_mixer.fx_engine_track) load_bytes(tr, model);
+        if (s_inst && t < SIM_INSTR_TRACKS && sc->used[t]) {
             tr->nvoices = k_voices[t];
             for (int v = 0; v < tr->nvoices; v++) {
                 tr->voices[v].state = alloc_state(OPZ_VOICE_STATE_BYTES);
@@ -238,8 +247,8 @@ int host_setup(Engine *e, const Scenario *sc, int check_add)
         return 0;
     }
     for (int t = 0; t < SIM_INSTR_TRACKS; t++)
-        if (sc->used[t] && !(g_chain && t == OPZ_TRACK_LEAD))
-            sim_warning("track %s: the engine is an effect; its lines are ignored", track_name(t));
+        if (sc->used[t] && !s_inst && !(g_chain && t == OPZ_TRACK_LEAD))
+            sim_warning("track %s: the engine is an effect; its lines are ignored (no source engine)", track_name(t));
     if (sc->fx_track < OPZ_TRACK_FX1) {
         sim_error("an effect plays on fx1, fx2, tape or master, not %s", track_name(sc->fx_track));
         return -1;
@@ -305,10 +314,13 @@ void host_set_note_length(int track, int byte)
     if (track >= 0 && track < SIM_TRACKS) g_tracks[track].note_length = (uint8_t)(byte < 0 ? 0 : byte > 255 ? 255 : byte);
 }
 
-void host_set_fx2_model(int model)
+int host_set_fx_model(int track, int plug)
 {
-    g_mixer.fx2_model = model == SIM_FX2_REVERB ? SIM_FX2_REVERB : SIM_FX2_FDNREVERB;
-    chain_fx2_reset();
+    if (!sim_fx_allowed(track, plug)) return -1;
+    int k = track - OPZ_TRACK_FX1;
+    g_mixer.fx_model[k] = plug;
+    chain_fx_reset(k);
+    return 0;
 }
 
 /* ---- voices ----------------------------------------------------------------------------------------------------- */
@@ -349,9 +361,9 @@ static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time,
     if (s_check_add && g_contract.vel_probes < 8) probe_velocity(t, v, note, params);
     params_before(params);
     g_call = "onNoteOn";
-    s_e->onNoteOn(note, (uint8_t)vel, v->state, params);
+    s_inst->onNoteOn(note, (uint8_t)vel, v->state, params);
     g_call = NULL;
-    params_after(params, "onNoteOn");
+    params_after(params, "onNoteOn", 1);
     check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOn");
 }
 
@@ -373,7 +385,7 @@ static void kill_voice(Voice *v, int call_off)
     v->pending = 0;
     if (call_off) {
         g_call = "onNoteOff";
-        s_e->onNoteOff(v->note, v->state);
+        s_inst->onNoteOff(v->note, v->state);
         g_call = NULL;
         check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
     }
@@ -455,7 +467,7 @@ static void instrument_note_on(const Scenario *sc, const SimEvent *ev)
         memset(s_scratch, 0xa5, sizeof s_scratch);
         uint32_t pack = sc->sample ? SIM_SAMPLE_PACK_ID : 0;
         g_call = "init";
-        s_e->init(v->state, (uint32_t)t, pack, v->mem, s_scratch);
+        s_inst->init(v->state, (uint32_t)t, pack, v->mem, s_scratch);
         g_call = NULL;
         check_guard(v->state, OPZ_VOICE_STATE_BYTES, "init");
         v->initialized = 1;
@@ -485,7 +497,7 @@ static void instrument_note_off(const SimEvent *ev)
         if (v->pending && v->pending_id == ev->id) {   /* the waiting note is cancelled: the fade becomes a release */
             v->pending = 0;
             g_call = "onNoteOff";
-            s_e->onNoteOff(ev->note, v->state);
+            s_inst->onNoteOff(ev->note, v->state);
             g_call = NULL;
             check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
             sim_env_note_off(&v->env);
@@ -495,7 +507,7 @@ static void instrument_note_off(const SimEvent *ev)
                 continue;
             }
             g_call = "onNoteOff";
-            s_e->onNoteOff(ev->note, v->state);
+            s_inst->onNoteOff(ev->note, v->state);
             g_call = NULL;
             check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
             sim_env_note_off(&v->env);
@@ -555,7 +567,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
 {
     Track *tr = &g_tracks[ev->track];
     int fx_track = s_e->is_fx && ev->track == sc->fx_track;
-    int inst_track = !s_e->is_fx && ev->track < SIM_INSTR_TRACKS && tr->nvoices;
+    int inst_track = s_inst && ev->track < SIM_INSTR_TRACKS && tr->nvoices;
     if (g_verbose && ev->type != EV_PARAM)
         sim_info("event", "%8lld %-6s %s note %d vel %d value %d", (long long)ev->time, track_name(ev->track),
                  ev->type == EV_NOTE_ON ? "on" : ev->type == EV_NOTE_OFF ? "off" : ev->type == EV_BEND ? "bend" : "transport",
@@ -590,7 +602,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
             g_call = "onNoteOn";
             s_e->onNoteOn(ev->note, (uint8_t)ev->velocity, s_fx_state, tr->current);
             g_call = NULL;
-            params_after(tr->current, "onNoteOn");
+            params_after(tr->current, "onNoteOn", 0);
             check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "onNoteOn");
         }
         break;
@@ -639,7 +651,7 @@ static void arp_note_off(void *ctx, int note, int id)
 void host_tick(int tick, int64_t time)
 {
     Track *tr = &g_tracks[OPZ_TRACK_ARP];
-    if (!s_e || s_e->is_fx || !tr->nvoices) return;
+    if (!s_inst || !tr->nvoices) return;
     static const SimArpIo io = { arp_note_on, arp_note_off, NULL };
     s_tick_time = time;
     sim_arp_tick(&g_arp, tr->bytes, tr->note_length, tick, g_seq.playing, &io);
@@ -674,10 +686,10 @@ static void probe_velocity(int t, Voice *v, int note, uint32_t *params)
         uint32_t words[OPZ_NUM_PARAMS];
         memcpy(words, params, sizeof words);
         g_call = "onNoteOn";
-        s_e->onNoteOn(note, vels[k], s_probe_state[k], words);
+        s_inst->onNoteOn(note, vels[k], s_probe_state[k], words);
         memset(out[k], 0, sizeof out[k]);
         g_call = "render";
-        s_e->render(out[k], v->target, 0, s_probe_state[k], words, (ADSR *)&e);
+        s_inst->render(out[k], v->target, 0, s_probe_state[k], words, (ADSR *)&e);
         g_call = NULL;
         mem_restore(v);
     }
@@ -700,7 +712,7 @@ static void probe_voice(int t, Voice *v, const uint32_t *params, uint32_t pitch,
         do {                                                                                                   \
             memset(BUF, 0, sizeof BUF);                                                                        \
             g_call = "render";                                                                                 \
-            s_e->render(BUF, PITCH, SLOPE, v->state, words, (ADSR *)&v->env);                                  \
+            s_inst->render(BUF, PITCH, SLOPE, v->state, words, (ADSR *)&v->env);                                  \
             g_call = NULL;                                                                                     \
             memcpy(v->state, save, sizeof save);                                                               \
             mem_restore(v);                                                                                    \
@@ -743,9 +755,9 @@ static void call_render(fract32 *out, Voice *v, uint32_t pitch, int32_t slope, u
 {
     params_before(params);
     g_call = "render";
-    s_e->render(out, pitch, slope, v->state, params, (ADSR *)&v->env);
+    s_inst->render(out, pitch, slope, v->state, params, (ADSR *)&v->env);
     g_call = NULL;
-    params_after(params, "render");
+    params_after(params, "render", 1);
 }
 
 static int saturated(fract32 x) { return x == INT32_MAX || x == INT32_MIN; }
@@ -819,10 +831,10 @@ static void render_voice(int t, Voice *v, uint32_t *params)
         if (any && (probes_differ || real_differs)) {
             if (overwrite)
                 ONCE_ERROR("%s: render overwrites out; it must ADD into it (every voice of the track shares the "
-                           "buffer)", s_e->name);
+                           "buffer)", s_inst->name);
             else
                 ONCE_ERROR("%s: render gave different output from the same state and envelope: keep per-voice data "
-                           "in state, not in globals (one copy of the code serves every voice)", s_e->name);
+                           "in state, not in globals (one copy of the code serves every voice)", s_inst->name);
         }
     } else {
         double t0 = now_ns();
@@ -891,7 +903,7 @@ static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *
     g_call = NULL;
     g_host.fx_ns += now_ns() - ts;
     g_host.fx_blocks++;
-    params_after(words, "renderFX");
+    params_after(words, "renderFX", 0);
     check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "renderFX");
     if (!master) {
         int unwritten = 0;
@@ -904,6 +916,22 @@ static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *
     if (memcmp(copy, master ? in : out, sizeof copy)) g_host.unchanged = 0;
 }
 
+/* An instrument track's voices into its buffer; returns whether any voice rendered. */
+static int render_track(int t, int *active)
+{
+    Track *tr = &g_tracks[t];
+    memset(tr->buf, 0, sizeof tr->buf);
+    int rendered = 0;
+    for (int v = 0; v < tr->nvoices; v++)
+        if (tr->voices[v].active) {
+            render_voice(t, &tr->voices[v], tr->mod);
+            g_host.voice_blocks++;
+            rendered = 1;
+        }
+    for (int v = 0; v < tr->nvoices; v++) *active += tr->voices[v].active;
+    return rendered;
+}
+
 void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
 {
     for (int t = 0; t < SIM_TRACKS; t++) {
@@ -913,21 +941,28 @@ void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
     for (int t = 0; t < SIM_INSTR_TRACKS; t++) track_lfo(t);
     for (int t = OPZ_TRACK_FX1; t <= OPZ_TRACK_FX2; t++) track_lfo(t);
 
+    int active = 0;
     if (!s_e->is_fx) {
-        int active = 0;
+        /* l/r arrive holding external audio in the lead's place (websim's ws_loop_input; silence in opzsim). Without
+         * the chain it stays in the mix; with it, it joins the lead's voices before the lead's filter and sends. */
+        fract32 loop[SIM_BLOCK_VALUES];
+        int has_loop = 0;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            loop[2 * i] = l[i];
+            loop[2 * i + 1] = r[i];
+            has_loop |= l[i] | r[i];
+        }
+        has_loop = has_loop && g_chain;
         if (g_chain) chain_begin_block();
         for (int t = 0; t < SIM_INSTR_TRACKS; t++) {
             Track *tr = &g_tracks[t];
             if (!tr->nvoices) continue;
-            memset(tr->buf, 0, sizeof tr->buf);
-            int rendered = 0;
-            for (int v = 0; v < tr->nvoices; v++)
-                if (tr->voices[v].active) {
-                    render_voice(t, &tr->voices[v], tr->mod);
-                    g_host.voice_blocks++;
-                    rendered = 1;
-                }
-            for (int v = 0; v < tr->nvoices; v++) active += tr->voices[v].active;
+            int rendered = render_track(t, &active);
+            if (has_loop && t == OPZ_TRACK_LEAD) {
+                for (int i = 0; i < SIM_BLOCK_VALUES; i++) tr->buf[i] = opz_add_q31(tr->buf[i], loop[i]);
+                rendered = 1;
+                has_loop = 0;
+            }
             if (g_chain) {
                 chain_track(t, tr->buf, tr->mod, rendered);
                 continue;
@@ -938,19 +973,38 @@ void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r)
             }
         }
         g_host.active = active;
+        if (has_loop) chain_track(OPZ_TRACK_LEAD, loop, g_tracks[OPZ_TRACK_LEAD].mod, 1);   /* no lead voices */
         if (g_chain) chain_end_block(l, r, run_effect);
         return;
     }
 
+    /* An effect under test. Its input (the scenario's `input`, or the external audio of websim's ws_loop_input) is
+     * the lead track's sound; a source synth plays its own tracks, the lead's adding to the input. With the chain
+     * on, every track reaches the effect through its sends; without it, the effect processes their sum. */
     if (sc->input != IN_EXTERNAL) gen_input(sc, t0, l, r);
     fract32 in[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES];
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         in[2 * i] = l[i];
         in[2 * i + 1] = r[i];
     }
-    if (g_chain) {                                  /* the input plays as the lead track's sound, through its sends */
-        chain_begin_block();
-        chain_track(OPZ_TRACK_LEAD, in, g_tracks[OPZ_TRACK_LEAD].mod, 1);
+    if (g_chain) chain_begin_block();
+    int lead_done = 0;
+    for (int t = 0; s_inst && t < SIM_INSTR_TRACKS; t++) {
+        Track *tr = &g_tracks[t];
+        if (!tr->nvoices) continue;
+        int rendered = render_track(t, &active);
+        if (t == OPZ_TRACK_LEAD) {
+            for (int i = 0; i < SIM_BLOCK_VALUES; i++) tr->buf[i] = opz_add_q31(tr->buf[i], in[i]);
+            rendered = lead_done = 1;
+        }
+        if (g_chain) chain_track(t, tr->buf, tr->mod, rendered);
+        else if (t != OPZ_TRACK_LEAD)
+            for (int i = 0; i < SIM_BLOCK_VALUES; i++) in[i] = opz_add_q31(in[i], tr->buf[i]);
+        else memcpy(in, tr->buf, sizeof in);
+    }
+    g_host.active = active;
+    if (g_chain) {
+        if (!lead_done) chain_track(OPZ_TRACK_LEAD, in, g_tracks[OPZ_TRACK_LEAD].mod, 1);
         chain_end_block(l, r, run_effect);
         return;
     }

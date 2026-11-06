@@ -70,6 +70,8 @@ check arp_off "$F/good_sine.dylib" tests/arp_off.scn 0
 check arp_playing "$F/good_sine.dylib" tests/arp_playing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0
+check fx_source "$F/fx_passthrough.dylib" tests/fx_source.scn 0 --source "$F/good_sine.dylib"
+check fx_source_missing "$F/fx_passthrough.dylib" tests/fx_source_dir.scn 1
 
 # the SDK templates: scenarios pass, renders match the golden hashes
 for kind in synth drum fx; do

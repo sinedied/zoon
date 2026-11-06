@@ -106,12 +106,23 @@ wasm-check:
 		"wasm: no compiler-rt for wasm32 (brew install wasi-runtimes, or use wasi-sdk)"; exit 3; }
 
 # OPZ_TWEAKS_LIVE: opz_tweak() reads websim's live table (ws_tweak) instead of the plug.json defaults.
+# SOURCE_DIR (+ SOURCE_GEN_DIR): a synth engine linked in as well, to play into an effect under test (ws_source). Its
+# files compile on their own, with the five entry points renamed opzsrc_* (engine.c finds them) and its tweaks at
+# their plug.json defaults; the two engines may not share any other global name.
+SRC_OBJ    = $(dir $(OUT))source-obj
+SRC_RENAME := -DinitModule=opzsrc_initModule -Dinit=opzsrc_init -DonNoteOn=opzsrc_onNoteOn \
+              -DonNoteOff=opzsrc_onNoteOff -Drender=opzsrc_render -DrenderFX=opzsrc_renderFX
 wasm: wasm-check
-	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm"; exit 2; }
+	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm [SOURCE_DIR=DIR]"; \
+		exit 2; }
 	@mkdir -p "$(dir $(OUT))"
+	@rm -rf "$(SRC_OBJ)"
+	$(if $(SOURCE_DIR),@mkdir -p "$(SRC_OBJ)" && for f in "$(SOURCE_DIR)"/*.c; do \
+		"$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(SRC_RENAME) -I"$(SOURCE_DIR)" \
+		$(if $(SOURCE_GEN_DIR),-I"$(SOURCE_GEN_DIR)") -c "$$f" -o "$(SRC_OBJ)/$$(basename "$$f" .c).o" || exit 1; done)
 	"$(WASM_CC)" $(WASM_FLAGS) -std=c11 -DOPZ_TWEAKS_LIVE $(WASM_LDFLAGS) -I"$(ENGINE_DIR)" \
 		$(if $(GEN_DIR),-I"$(GEN_DIR)") -o "$(OUT)" $(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c \
-		"$(ENGINE_DIR)"/*.c
+		"$(ENGINE_DIR)"/*.c $(if $(SOURCE_DIR),"$(SRC_OBJ)"/*.o)
 
 clean:
 	rm -rf $(BUILD)

@@ -110,7 +110,7 @@ void scenario_defaults(Scenario *sc, int default_track)
     sc->input = IN_SILENCE;
     sc->fx_track = default_track >= OPZ_TRACK_FX1 ? default_track : OPZ_TRACK_FX1;
     for (int g = 0; g < 4; g++) sc->mixer[g] = -1;
-    sc->fx2_model = -1;
+    sc->fx_model[0] = sc->fx_model[1] = -1;
     for (int t = 0; t < SIM_TRACKS; t++) {
         sc->params[t][OPZ_P_SUSTAIN] = 255;
         sc->params[t][OPZ_P_FILTER] = 128;
@@ -289,15 +289,20 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             NEED(2);
             if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) FAIL("chain on|off");
             sc->chain = !strcmp(argv[1], "on");
+        } else if (!strcmp(cmd, "source")) {
+            NEED(2);
+            snprintf(sc->source, sizeof sc->source, "%s", argv[1]);
         } else if (!strcmp(cmd, "note_length")) {
             NEED(2);
             if (byte(argv[1], &b0)) FAIL("note_length is the track's note length byte 0..255");
             sc->note_length[track] = b0;
-        } else if (!strcmp(cmd, "fx2")) {
+        } else if (!strcmp(cmd, "fx1") || !strcmp(cmd, "fx2")) {
             NEED(2);
-            if (!strcmp(argv[1], "fdnreverb")) sc->fx2_model = SIM_FX2_FDNREVERB;
-            else if (!strcmp(argv[1], "reverb")) sc->fx2_model = SIM_FX2_REVERB;
-            else FAIL("fx2 fdnreverb|reverb");
+            int fx_track = cmd[2] == '1' ? OPZ_TRACK_FX1 : OPZ_TRACK_FX2, m = sim_fx_from_name(argv[1]);
+            if (!sim_fx_allowed(fx_track, m))
+                FAIL("%s takes %s", cmd, fx_track == OPZ_TRACK_FX1 ? "delay|reverb|dist|crush|fdnreverb|chorus2"
+                                                                   : "reverb|dist|crush|fdnreverb|chorus2");
+            sc->fx_model[fx_track - OPZ_TRACK_FX1] = m;
         } else if (!strcmp(cmd, "flags")) {
             NEED(2);
             if (byte(argv[1], &b0)) FAIL("flags is the plug's flags byte 0..255");

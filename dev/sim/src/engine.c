@@ -18,9 +18,33 @@
 #pragma weak render
 #pragma weak renderFX
 
+/* A second engine (a source synth for an effect under test) is linked in with its entry points renamed opzsrc_*
+ * (make wasm SOURCE_DIR=...); engine_load(e, "source", ...) resolves those. */
+uint32_t opzsrc_initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest);
+void opzsrc_init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch);
+void opzsrc_onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params);
+void opzsrc_onNoteOff(int note, void *state);
+void opzsrc_render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env);
+void opzsrc_renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
+                     fract32 gain);
+#pragma weak opzsrc_initModule
+#pragma weak opzsrc_init
+#pragma weak opzsrc_onNoteOn
+#pragma weak opzsrc_onNoteOff
+#pragma weak opzsrc_render
+#pragma weak opzsrc_renderFX
+
 static int resolve(Engine *e, const char *path)
 {
-    (void)path;
+    if (!strcmp(path, "source")) {
+        e->initModule = opzsrc_initModule;
+        e->init = opzsrc_init;
+        e->onNoteOn = opzsrc_onNoteOn;
+        e->onNoteOff = opzsrc_onNoteOff;
+        e->render = opzsrc_render;
+        e->renderFX = opzsrc_renderFX;
+        return e->initModule ? 0 : -1;
+    }
     e->initModule = initModule;
     e->init = init;
     e->onNoteOn = onNoteOn;
@@ -29,8 +53,12 @@ static int resolve(Engine *e, const char *path)
     e->renderFX = renderFX;
     return 0;
 }
+
+int engine_linked(const char *path) { return strcmp(path, "source") ? initModule != NULL : opzsrc_initModule != NULL; }
 #else
 #include <dlfcn.h>
+
+int engine_linked(const char *path) { (void)path; return 1; }
 
 static int resolve(Engine *e, const char *path)
 {

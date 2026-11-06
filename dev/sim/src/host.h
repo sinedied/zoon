@@ -110,7 +110,8 @@ typedef struct Scenario {
     int chain;                                  /* `chain on`: the OS's chain after the engines */
     int plug_flags;                             /* `flags N` (else --flags) */
     int mixer[4];                               /* `mixer drum|synth|punch|master BYTE`, -1 = default */
-    int fx2_model;                              /* `fx2 fdnreverb|reverb` (SIM_FX2_*), -1 = default */
+    int fx_model[2];                            /* `fx1 NAME`, `fx2 NAME` (SIM_FX_*), -1 = default */
+    char source[256];                           /* `source DIR`: a synth engine playing into the effect under test */
     int note_length[SIM_TRACKS];                /* `note_length BYTE` per track, -1 = default (64) */
     int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
@@ -144,6 +145,8 @@ typedef struct Engine {
 
 /* Resolve the exports (dlopen, or the linked-in symbols in the wasm build) and call initModule. 0 ok. */
 int engine_load(Engine *e, const char *path, const ModuleCallbackInterface *cb);
+/* In the wasm build: is the engine ("engine") or the source ("source") linked in? (Natively: 1.) */
+int engine_linked(const char *path);
 
 /* ---- lfo.c: the track LFO ------------------------------------------------------------------------------------ */
 
@@ -248,7 +251,8 @@ extern HostStats g_host;
 extern HostContract g_contract;
 
 /* check_add: render each voice into probe buffers first (adds into out, no per-voice globals, voice peak). */
-int host_setup(Engine *e, const Scenario *sc, int check_add);
+/* e: the engine under test; source: an instrument that plays the instrument tracks when e is an effect (or NULL). */
+int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add);
 void host_event(const Scenario *sc, const SimEvent *ev);
 void host_set_param(int track, int index, int byte);
 /* One block into l/r (zeroed by the caller; an effect's input when sc->input is IN_EXTERNAL). With the chain on,
@@ -261,7 +265,9 @@ void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
-void host_set_fx2_model(int model);             /* FX2's model: 0 fdnreverb (default), 1 reverb; clears its tail */
+int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared;
+                                                   its bytes stay (sim_fx_bytes has its defaults). 0, or -1 if the
+                                                   OP-Z doesn't offer it there */
 void host_set_note_length(int track, int byte); /* a track's note length (arp notes' gate; default 64 = 10 ticks) */
 void host_tick(int tick, int64_t time);         /* one sequencer tick (sim_seq_clock): the arpeggiator */
 extern SimArp g_arp;                            /* the arp track's arpeggiator */
@@ -303,22 +309,31 @@ typedef struct SimDelay {
 typedef struct SimReverb {
     fract32 lf, hp, x1, glf[3], acc[3], total, lp[9], g[2];
     uint32_t idx[9];
+    fract32 line[9][6912];
 } SimReverb;
 
 #define SIM_FDN_LINES 6
 typedef struct SimFdn {
     fract32 hp, x1, lp[SIM_FDN_LINES], env, g[2];
     uint32_t pre, pos, ap_pos[SIM_FDN_LINES];
+    fract32 line[SIM_FDN_LINES][6144], ap[SIM_FDN_LINES][512], ring[19880];
 } SimFdn;
 
-/* FX2's model in the chain: TE's `fdnreverb` (plug 43, the default) or `reverb` (plug 35). */
-enum { SIM_FX2_FDNREVERB = 0, SIM_FX2_REVERB = 1 };
+/* The effects the chain can run on FX1/FX2 (op-zoo's models of TE's plugs), by TE's plug id; and the master's. */
+enum { SIM_FX_CHORUS2 = 13, SIM_FX_DELAY = 34, SIM_FX_REVERB = 35, SIM_FX_CHORUS = 39, SIM_FX_FDNREVERB = 43,
+       SIM_FX_DIST = 99, SIM_FX_CRUSH = 109 };
+/* Whether the OP-Z offers `plug` on FX1 (track 8: delay, reverb, dist, crush, fdn reverb, chorus2) or FX2 (track 9:
+ * the same without delay). */
+int sim_fx_allowed(int track, int plug);
+const char *sim_fx_name(int plug);               /* "delay", "fdnreverb", ...; NULL if not a model */
+int sim_fx_from_name(const char *name);          /* a plug id, or -1 */
+const uint8_t *sim_fx_bytes(int plug);           /* the model's 18 bytes in a project (send/return), or NULL */
 
 typedef struct SimMixer {
     uint8_t level[4];        /* drum, synth, punch, master */
     int plug_flags;
     int fx_engine_track;     /* the effect under test's track (8-11), or -1 for an instrument */
-    int fx2_model;           /* SIM_FX2_* */
+    int fx_model[2];         /* FX1's and FX2's model (SIM_FX_*) */
 } SimMixer;
 
 typedef void (*SimFxRender)(int track, const uint32_t *params, fract32 *in, fract32 *out);
@@ -338,7 +353,7 @@ void sim_fdn_reset(SimFdn *s);
 void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
 
 void chain_reset(void);
-void chain_fx2_reset(void);   /* FX2's model state only (its lines cleared) */
+void chain_fx_reset(int k);   /* FX1's (k 0) or FX2's (k 1) model state only (its lines cleared) */
 void chain_begin_block(void);
 /* An instrument track's block (x: its voices' sum, in place); rendered: a voice rendered this block. */
 void chain_track(int t, fract32 *x, const uint32_t *params, int rendered);

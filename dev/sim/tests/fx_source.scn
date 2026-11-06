@@ -1,0 +1,12 @@
+# An effect under test on FX1 with a source synth (opzsim --source) on the lead track: the lead's notes reach the
+# effect through its FX1 send and the mix through its dry level, with the chain on.
+chain on
+steps 8
+tail 1
+track lead
+param fx1 255
+note 0 C4 3
+note 4 G4 3
+expect sound 0 3
+expect sound 4 7
+expect notes 0 8 2

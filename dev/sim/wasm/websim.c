@@ -94,7 +94,15 @@ static ModuleCallbackInterface s_cb;
 static Engine s_engine;
 static Scenario s_sc;
 static int64_t s_time;
-static int s_track;
+static int s_track;                  /* the engine under test's track */
+static Engine s_source;              /* a synth playing into the effect under test (make wasm SOURCE_DIR=...) */
+static int s_src_track = -1;         /* its track, or -1 */
+static uint8_t s_src_params[OPZ_NUM_PARAMS];
+static int s_src_params_set;
+
+/* The track the player's notes, knobs and bend reach, and the voices the page shows: the source synth's when one
+ * plays, else the engine's. */
+static int play_track(void) { return s_src_track >= 0 && s_engine.is_fx ? s_src_track : s_track; }
 static fract32 s_out[SIM_BLOCK_VALUES], s_in[SIM_BLOCK_VALUES];
 
 /* Load the engine on `track` (0-11) with the 18 starting parameter bytes (or NULL for the scenario defaults).
@@ -110,9 +118,16 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
     s_sc.fx_track = s_engine.is_fx ? track : OPZ_TRACK_FX1;
     s_sc.input = IN_EXTERNAL;
     if (params) memcpy(s_sc.params[track], params, OPZ_NUM_PARAMS);
+    Engine *source = NULL;
+    if (s_engine.is_fx && s_src_track >= 0) {
+        if (engine_load(&s_source, "source", &s_cb)) return 2;
+        source = &s_source;
+        s_sc.used[s_src_track] = 1;
+        if (s_src_params_set) memcpy(s_sc.params[s_src_track], s_src_params, OPZ_NUM_PARAMS);
+    }
     /* no note log: only scenarios' `expect note` read it, and in a session it would grow (and grow memory) forever */
     host_note_log(0);
-    return host_setup(&s_engine, &s_sc, 1) ? 1 : 0;
+    return host_setup(&s_engine, source, &s_sc, 1) ? 1 : 0;
 }
 
 /* 1 for an effect (renderFX), 0 for an instrument; valid after ws_setup. */
@@ -135,25 +150,47 @@ WS_EXPORT("ws_tweak_get") int ws_tweak_get(int i) { return i >= 0 && i < WS_TWEA
 
 /* ---- what the player does ------------------------------------------------------------------------------------- */
 
-/* A note on (velocity > 0) or off (velocity 0) on the engine's track, at the next block. */
-WS_EXPORT("ws_note") void ws_note(int note, int velocity)
+/* A note on (velocity > 0) or off (velocity 0) on any track (0-11), at the next block: on FX1/FX2 an effect's notes
+ * (TE's delay and fdn reverb take them as the FX timing). */
+WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
 {
+    if (track < 0 || track >= SIM_TRACKS) return;
     SimEvent ev;
     memset(&ev, 0, sizeof ev);
     ev.time = s_time;
-    ev.track = s_track;
+    ev.track = track;
     ev.note = note & 127;
-    ev.velocity = velocity > 127 ? 127 : velocity;
-    ev.type = velocity > 0 ? EV_NOTE_ON : EV_NOTE_OFF;
-    ev.id = note + 1;   /* one sounding note per key */
+    ev.velocity = velocity > 127 ? 127 : velocity < 0 ? 0 : velocity;
+    ev.type = ev.velocity > 0 ? EV_NOTE_ON : EV_NOTE_OFF;
+    ev.id = track * 128 + (note & 127) + 1;   /* one sounding note per key and track */
     host_event(&s_sc, &ev);
 }
 
-/* A parameter byte (index 0-17) of the engine's track, smoothed from the next block on. */
+/* A note on the engine's track, or the source synth's when one plays. */
+WS_EXPORT("ws_note") void ws_note(int note, int velocity) { ws_track_note(play_track(), note, velocity); }
+
+/* A parameter byte (index 0-17) of the engine's track (or the source synth's), smoothed from the next block on. */
 WS_EXPORT("ws_param") void ws_param(int index, int value)
 {
-    if (index >= 0 && index < OPZ_NUM_PARAMS) host_set_param(s_track, index, value & 255);
+    if (index >= 0 && index < OPZ_NUM_PARAMS) host_set_param(play_track(), index, value & 255);
 }
+
+/* A synth engine linked into this module (make wasm SOURCE_DIR=..., opz wasm --source) plays `track` (bass, lead,
+ * arp or chord: 4-7) with these 18 bytes (or NULL for the defaults) into the effect under test: its sends feed
+ * FX1/FX2, its dry sound the mix, as on the OP-Z. Call before ws_setup. 0, -1 without a linked source, -2 for
+ * another track. */
+WS_EXPORT("ws_source") int ws_source(int track, const uint8_t *params)
+{
+    if (!engine_linked("source")) return -1;
+    if (track < OPZ_TRACK_BASS || track > OPZ_TRACK_CHORD) return -2;
+    s_src_track = track;
+    s_src_params_set = params != NULL;
+    if (params) memcpy(s_src_params, params, OPZ_NUM_PARAMS);
+    return 0;
+}
+
+/* The source synth's track, or -1 when none plays. */
+WS_EXPORT("ws_source_track") int ws_source_track(void) { return s_engine.is_fx ? s_src_track : -1; }
 
 /* A parameter byte of any track (0-11): FX1/FX2 for the send effects, master, ... */
 WS_EXPORT("ws_track_param") void ws_track_param(int track, int index, int value)
@@ -197,10 +234,10 @@ WS_EXPORT("ws_panic") void ws_panic(void)
     host_chain(g_chain);
 }
 
-/* Pitch bend of the engine's track in cents, -200..200. */
+/* Pitch bend of the engine's track (or the source synth's) in cents, -200..200. */
 WS_EXPORT("ws_bend") void ws_bend(int cents)
 {
-    g_tracks[s_track].bend = cents < -200 ? -200 : cents > 200 ? 200 : cents;
+    g_tracks[play_track()].bend = cents < -200 ? -200 : cents > 200 ? 200 : cents;
 }
 
 /* An effect's `gain` (Q31). */
@@ -232,6 +269,19 @@ WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
     s_sc.tempo = bpm;
     host_set_tempo(bpm);
 }
+
+/* The effect FX1 (8) or FX2 (9) runs, by TE's plug id: FX1 34 delay (default), 35 reverb, 99 dist, 109 crush,
+ * 43 fdn reverb, 13 chorus2; FX2 the same without delay (default 43). Its tail is cleared; the track's bytes stay
+ * (ws_fx_model_bytes has the model's). 0, or -1 when the OP-Z does not offer it there. Call after ws_setup. */
+WS_EXPORT("ws_fx_model") int ws_fx_model(int track, int plug)
+{
+    int r = host_set_fx_model(track, plug);
+    if (!r) s_sc.fx_model[track - OPZ_TRACK_FX1] = plug;
+    return r;
+}
+
+/* The 18 bytes a project gives that effect on FX1/FX2 (send/return), or NULL for a plug that is not a model. */
+WS_EXPORT("ws_fx_model_bytes") const uint8_t *ws_fx_model_bytes(int plug) { return sim_fx_bytes(plug); }
 
 /* FX timing of FX1 (8) or FX2 (9): 0..23, default 5 (3/16). FX1's delay time; FX2's pre-delay (fdn reverb). */
 WS_EXPORT("ws_fx_timing") void ws_fx_timing(int track, int index) { host_set_fx_timing(track, index); }
@@ -275,14 +325,22 @@ WS_EXPORT("ws_contract_host") int ws_contract_host(void)
 /* The effect's input for the next block: 128 interleaved values. */
 WS_EXPORT("ws_input") fract32 *ws_input(void) { return s_in; }
 
+/* External audio (a loop) for the next block: 128 interleaved Q31 values the page fills before each ws_block. It
+ * plays in the lead track's place, added to the lead's voices (the engine's, or a source synth's): with the chain on
+ * through the lead's filter, sends to FX1/FX2, pan and level as a track on the OP-Z; without it, an effect under test
+ * processes it and an instrument's output adds it. Cleared after each block, so a loop that stops goes silent. The
+ * same buffer as ws_input. */
+WS_EXPORT("ws_loop_input") fract32 *ws_loop_input(void) { return s_in; }
+
 /* Render one block; returns 128 interleaved Q31 values. */
 WS_EXPORT("ws_block") const fract32 *ws_block(void)
 {
     fract32 l[OPZ_BLOCK_FRAMES], r[OPZ_BLOCK_FRAMES];
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        l[i] = s_engine.is_fx ? s_in[2 * i] : 0;
-        r[i] = s_engine.is_fx ? s_in[2 * i + 1] : 0;
+        l[i] = s_in[2 * i];
+        r[i] = s_in[2 * i + 1];
     }
+    memset(s_in, 0, sizeof s_in);
     sim_seq_clock(s_time);
     host_block(&s_sc, s_time, l, r);
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
@@ -300,24 +358,24 @@ WS_EXPORT("ws_errors") int ws_errors(void) { return g_errors; }
 WS_EXPORT("ws_warnings") int ws_warnings(void) { return g_warnings; }
 
 /* Voices of the engine's track (the host's count: 2 bass, 3 lead, 2 arp, 4 chord ...), and those sounding. */
-WS_EXPORT("ws_voice_count") int ws_voice_count(void) { return g_tracks[s_track].nvoices; }
+WS_EXPORT("ws_voice_count") int ws_voice_count(void) { return g_tracks[play_track()].nvoices; }
 WS_EXPORT("ws_voices_active") int ws_voices_active(void) { return g_host.active; }
 
 /* Voice v of the engine's track: envelope level (Q31), stage (0 idle .. 5 fade), note; -1 when out of range. */
 WS_EXPORT("ws_voice_level") int ws_voice_level(int v)
 {
-    return v >= 0 && v < g_tracks[s_track].nvoices ? g_tracks[s_track].voices[v].env.level : -1;
+    return v >= 0 && v < g_tracks[play_track()].nvoices ? g_tracks[play_track()].voices[v].env.level : -1;
 }
 
 WS_EXPORT("ws_voice_stage") int ws_voice_stage(int v)
 {
-    const Voice *x = v >= 0 && v < g_tracks[s_track].nvoices ? &g_tracks[s_track].voices[v] : NULL;
+    const Voice *x = v >= 0 && v < g_tracks[play_track()].nvoices ? &g_tracks[play_track()].voices[v] : NULL;
     return x ? (x->active ? x->env.stage : 0) : -1;
 }
 
 WS_EXPORT("ws_voice_note") int ws_voice_note(int v)
 {
-    const Voice *x = v >= 0 && v < g_tracks[s_track].nvoices ? &g_tracks[s_track].voices[v] : NULL;
+    const Voice *x = v >= 0 && v < g_tracks[play_track()].nvoices ? &g_tracks[play_track()].voices[v] : NULL;
     return x && x->active ? x->note : -1;
 }
 

@@ -27,7 +27,8 @@ engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<sc
 workbench ([dev/bench](../bench/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
 headers (tweaks, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
 `host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
-`host_set_fx_timing(track, index)`, and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11), after
+`host_set_fx_timing(track, index)`, `host_set_fx_model(track, plug)` (FX1/FX2's effect, by TE's plug id: see
+[The chain](#the-host-model)), and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11), after
 `host_setup`. websim turns the note log off (`host_note_log(0)`: only scenarios' `expect note` read it, and in a long
 session it would grow forever). Without the tools it stops and says what is missing (nothing else is affected). Setup
 on macOS:
@@ -42,17 +43,22 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 | websim export | |
 |---|---|
 | `ws_setup(track, params)` | load the engine on a track (0–11) with 18 parameter bytes (or NULL); 0 ok, 2 engine refused |
-| `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend |
-| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten (the arpeggiator's too), the chain's delay, FX2 and master state cleared |
+| `ws_source(track, params)` | before `ws_setup`, in a build with a source synth: play it on an instrument track (4–7) with 18 bytes (or NULL) into the effect under test; 0 ok, −1 no source linked, −2 bad track |
+| `ws_source_track()` | the source's track, or −1 |
+| `ws_note(note, velocity)`, `ws_bend(cents)` | the engine track's notes (velocity 0 = off) and pitch bend; with a source, the source track's |
+| `ws_track_note(track, note, velocity)` | a note on any track (an effect's own notes on 8/9, another instrument track) |
+| `ws_panic()` | silence now: every voice freed (no release), held notes forgotten (the arpeggiator's too), the chain's FX1, FX2 and master state cleared (not an effect under test's buffer) |
 | `ws_param(i, byte)`, `ws_track_param(track, i, byte)` | a parameter byte of the engine's track, or of any track (FX1 8, FX2 9, master 11: `host_set_param`) |
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
 | `ws_engine_word(track, i)` | the word the engine got in the last block, after the LFO |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
-| `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, i)`, `ws_plug_flags(flags)` | the chain's mixer, tempo, FX1/FX2 timing (FX2's is the fdn reverb's pre-delay), the plug's flags |
-| `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23) |
+| `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
+| `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state; set its bytes after |
+| `ws_fx_model_bytes(plug)` | the 18 bytes a project gives that effect (a pointer), for a reset button; NULL if unknown |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
+| `ws_loop_input()` | external audio (a loop) for the next block, 128 interleaved Q31 values: it plays in the lead track's place (with the chain on, through the lead's filter, sends, pan and level, added to the lead's voices); cleared after each block. The same buffer as `ws_input` |
 | `ws_block()` | render one block: 128 interleaved Q31 values |
 | `ws_errors()`, `ws_warnings()`, `ws_log()`, `ws_log_clear()` | the ABI checks: counts and the text opzsim prints |
 | `ws_voice_count()`, `ws_voices_active()`, `ws_voice_level/stage/note(v)` | the track's voices and their envelopes |
@@ -60,6 +66,16 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 
 Call the reactor's `_initialize` first. Of the WASI imports, only `clock_time_get` matters (host timing stats); the
 others can be stubs returning `ENOSYS` (52): the host prints nothing and reads no file in this build.
+
+**An effect with a source synth.** To hear an effect under test fed by a synth, both engines link into one wasm:
+`npm run opz -- wasm engines/FX --source engines/SYNTH` (`make wasm SOURCE_DIR=… SOURCE_GEN_DIR=…`) writes
+`build/wasm/FX+SYNTH.wasm`. The source's entry points are renamed at compile time (`-DinitModule=opzsrc_initModule`,
+…; its other globals must be `static`, as in every engine), it uses its tweak defaults, and the host loads it as
+the engine of the instrument tracks. The page calls `ws_source(5, bytes)` then `ws_setup(8 or 9, fx bytes)` and
+`ws_chain(1)`; `ws_note`/`ws_param`/`ws_bend` then reach the source track, `ws_track_param(8|9, …)` the effect, and
+the source's FX1/FX2 send feeds it, exactly as `opzsim --source` (bit-identical). Without a source, an effect plays
+its scenario `input` or `ws_loop_input`. A loop plays in the lead's place in either build, so `ws_source(5, …)` with
+a loop mixes both.
 
 ## Running opzsim
 
@@ -76,7 +92,8 @@ dev/sim/build/opzsim -e engines/NAME/build/sim/NAME.dylib -o out.wav -j report.j
 | `--trackmask M` | the plug's trackmask: a warning for tracks outside it |
 | `--chain` | the OS's chain after the engine, as `chain on` |
 | `--flags N` | the plug's flags (`opz` passes the manifest's) |
-| `--fx2 MODEL` | FX2's model in the chain: `fdnreverb` (default) or `reverb`, unless the scenario says `fx2` |
+| `--fx1 MODEL`, `--fx2 MODEL` | FX1/FX2's effect in the chain, unless the scenario says `fx1`/`fx2`: FX1 `delay` (default), `reverb`, `dist`, `crush`, `fdnreverb`, `chorus2`; FX2 the same without `delay` (default `fdnreverb`; `fdn` = `fdnreverb`) |
+| `--source PATH` | for an effect: a synth engine dylib playing the instrument tracks into it (required by a scenario's `source`; `opz sim` builds it) |
 | `--no-check-add` | skip the probe renders |
 | `--werror` | warnings fail the run (`opz` always passes it) |
 | `-v` | log every event and callback |
@@ -166,7 +183,8 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `sample builtin` | the instrument tracks get a sample pack (its id as `init`'s `arg2`, served by `getSample`) |
 | `seq ID VALUE` | `sequencerGetValue` returns VALUE for id 0–15 |
 | `chain on\|off` | the OS's chain after the engine (filter, mixer, sends, FX1 delay, FX2 fdn reverb, master); default off |
-| `fx2 fdnreverb\|reverb` | FX2's model in the chain (default fdnreverb; else `--fx2`) |
+| `fx1 MODEL`, `fx2 MODEL` | FX1/FX2's effect in the chain (the OP-Z's slot lists: FX1 `delay` (default), `reverb`, `dist`, `crush`, `fdnreverb`, `chorus2`; FX2 the same without `delay`, default `fdnreverb`); else `--fx1`/`--fx2` |
+| `source DIR` | for an effect: a synth engine folder (from the repository root) playing the instrument tracks (`track lead`, notes …) into it; `opz sim` builds it and passes `--source` |
 | `flags N` | the plug's flags byte (`0x04` skips the track filter, `0x20` squares FX sends); else `--flags` |
 | `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
 | `transport STEP play\|stop` | the sequencer clock (keys 5–7) |

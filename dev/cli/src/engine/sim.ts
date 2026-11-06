@@ -2,8 +2,8 @@
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { defaultTrack, type EngineDir } from "./engine-dir.ts";
+import { basename, join, resolve } from "node:path";
+import { defaultTrack, type EngineDir, loadEngine } from "./engine-dir.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { exists, paths, run, runOrThrow } from "./util.ts";
 
@@ -69,15 +69,30 @@ export function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/** The effects the OP-Z offers on FX1 and FX2 (op-zoo's models in the simulator's chain), defaults first. */
+export const FX_MODELS = {
+  fx1: ["delay", "reverb", "dist", "crush", "fdnreverb", "chorus2"],
+  fx2: ["fdnreverb", "reverb", "dist", "crush", "chorus2"],
+} as const;
+
 export interface SimOptions {
   out?: string;
   verbose?: boolean;
   werror?: boolean;
   /** The OS's chain after the engine (opzsim --chain); renders go to <scenario>.chain.wav. */
   chain?: boolean;
-  /** FX2's model in the chain (opzsim --fx2): TE's fdnreverb (default) or reverb. */
-  fx2?: "fdnreverb" | "reverb";
+  /** FX1's / FX2's model in the chain (opzsim --fx1/--fx2; FX_MODELS). */
+  fx1?: string;
+  fx2?: string;
+  /** A synth engine (folder) playing into the effect under test; else the scenario's `source DIR` line, if any. */
+  source?: string;
   timeoutMs?: number;
+}
+
+/** A scenario's `source DIR` line (a synth engine folder, relative to the repository root), or null. */
+export function scenarioSource(scenario: string): string | null {
+  const m = /^\s*source\s+(\S+)/m.exec(readFileSync(scenario, "utf8"));
+  return m ? resolve(paths().root, m[1]!) : null;
 }
 
 /** Render one scenario with the ABI checks on. */
@@ -93,6 +108,9 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   if (Number.isInteger(e.manifest.plug?.trackmask)) args.push("--trackmask", String(e.manifest.plug.trackmask));
   if (Number.isInteger(e.manifest.plug?.flags)) args.push("--flags", String(e.manifest.plug.flags));
   if (opts.chain) args.push("--chain");
+  const source = opts.source ?? scenarioSource(scenario);
+  if (source) args.push("--source", buildEngineForSim(loadEngine(source)));
+  if (opts.fx1) args.push("--fx1", opts.fx1);
   if (opts.fx2) args.push("--fx2", opts.fx2);
   if (opts.werror !== false) args.push("--werror");
   if (opts.verbose) args.push("-v");

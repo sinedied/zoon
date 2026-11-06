@@ -91,13 +91,7 @@ static const fract32 k_rev_far[REV_LINES] = { 0x20000000, 0x20000000, 0x1ccccccd
 /* the late stereo image: +1, -1 or 0 per line and channel */
 static const int8_t k_rev_l[REV_LINES] = { 0, -1, 1, 1, 1, 0, 1, 1, 0 };
 static const int8_t k_rev_r[REV_LINES] = { 1, 1, 0, -1, 0, 1, -1, 0, 1 };
-static fract32 s_rev_line[REV_LINES][6912];
-
-void sim_reverb_reset(SimReverb *s)
-{
-    memset(s, 0, sizeof *s);
-    memset(s_rev_line, 0, sizeof s_rev_line);
-}
+void sim_reverb_reset(SimReverb *s) { memset(s, 0, sizeof *s); }
 
 void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain)
 {
@@ -120,11 +114,11 @@ void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, 
         }
         for (int k = 0; k < REV_LINES; k++) {
             uint32_t len = k_rev_len[k], i = s->idx[k];
-            fract32 far = s_rev_line[k][i], near = s_rev_line[k][(i + len - k_rev_tap[k]) % len];
+            fract32 far = s->line[k][i], near = s->line[k][(i + len - k_rev_tap[k]) % len];
             fract32 sum = q(0x66666666, add(q(k_rev_far[k], far), near));
             s->lp[k] = add(s->lp[k], q(damp, sub(sum, s->lp[k])));
             fract32 f = q(fb, s->lp[k]);
-            s_rev_line[k][i] = add(gin[k / 3], f);
+            s->line[k][i] = add(gin[k / 3], f);
             s->idx[k] = i + 1 == len ? 0 : i + 1;
             acc[k / 3] = add(acc[k / 3], sum);
             l = k_rev_l[k] > 0 ? add(l, f) : k_rev_l[k] < 0 ? sub(l, f) : l;

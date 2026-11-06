@@ -1,0 +1,3 @@
+# A scenario naming a source engine needs it built (opz sim does): opzsim alone refuses it (exit 1).
+source engines/supersaw
+steps 2

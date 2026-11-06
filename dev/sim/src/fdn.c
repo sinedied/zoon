@@ -34,17 +34,10 @@ static const uint16_t k_delay[N] = { 1370, 2177, 3165, 4204, 5067, 5941 };
 static const uint16_t k_allpass[N] = { 119, 216, 262, 301, 393, 459 };
 static const int8_t k_sign[N] = { 1, 1, -1, 1, -1, -1 };
 
-static fract32 s_line[N][LINE_LEN];
-static fract32 s_ap[N][AP_LEN];
-static fract32 s_pre[PRE_LEN];
+_Static_assert(sizeof(((SimFdn *)0)->ring) / sizeof(fract32) == PRE_LEN, "the pre-delay ring");
+_Static_assert(sizeof(((SimFdn *)0)->line[0]) / sizeof(fract32) == LINE_LEN, "the lines");
 
-void sim_fdn_reset(SimFdn *s)
-{
-    memset(s, 0, sizeof *s);
-    memset(s_line, 0, sizeof s_line);
-    memset(s_ap, 0, sizeof s_ap);
-    memset(s_pre, 0, sizeof s_pre);
-}
+void sim_fdn_reset(SimFdn *s) { memset(s, 0, sizeof *s); }
 
 /* 0.1 / x in Q31, at most 1.0 (x > 0). */
 static fract32 tenth_over(fract32 x)
@@ -78,14 +71,14 @@ void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32
         fract32 x = add(q(in_gain, in[2 * n]), q(in_gain, in[2 * n + 1]));
         s->hp = q(c, sub(add(x, s->hp), s->x1));
         s->x1 = x;
-        s_pre[s->pre] = s->hp;
-        fract32 xp = s_pre[s->pre >= pre ? s->pre - pre : s->pre + PRE_LEN - pre];
+        s->ring[s->pre] = s->hp;
+        fract32 xp = s->ring[s->pre >= pre ? s->pre - pre : s->pre + PRE_LEN - pre];
         s->pre = s->pre + 1 == PRE_LEN ? 0 : s->pre + 1;
 
         fract32 y[N], sum = 0;
         for (int k = 0; k < N; k++) {
-            fract32 xr = s_line[k][s->pos >= k_delay[k] ? s->pos - k_delay[k] : s->pos + LINE_LEN - k_delay[k]];
-            fract32 *ap = &s_ap[k][s->ap_pos[k]], z = *ap;
+            fract32 xr = s->line[k][s->pos >= k_delay[k] ? s->pos - k_delay[k] : s->pos + LINE_LEN - k_delay[k]];
+            fract32 *ap = &s->ap[k][s->ap_pos[k]], z = *ap;
             fract32 v = sub(xr, q(z, AP_GAIN));
             *ap = v;
             y[k] = add(z, q(v, AP_GAIN));
@@ -94,7 +87,7 @@ void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32
         }
         for (int k = 0; k < N; k++) {
             s->lp[k] = add(sub(q(b[k], sum), q(a[k], y[k])), q(keep, s->lp[k]));
-            s_line[k][s->pos] = add(s->lp[k], xp);
+            s->line[k][s->pos] = add(s->lp[k], xp);
         }
         s->pos = s->pos + 1 == LINE_LEN ? 0 : s->pos + 1;
 
