@@ -93,33 +93,16 @@ export class WbTweaks extends LitElement {
       .changes {
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
+        /* room for "9 changes": "1 change" mustn't move the buttons on a phone */
+        min-width: 4.2em;
+        text-align: right;
       }
-      .changes.none,
-      .defaults:disabled {
+      .changes.none {
         opacity: 0.5;
       }
       .defaults {
-        font: inherit;
-        font-size: var(--text-xs);
-        font-weight: 600;
-        padding: 0 var(--s1);
-        height: 28px;
-        border: 0;
-        background: none;
-        color: var(--ink-2);
-        text-decoration: underline;
-        text-decoration-color: var(--rule);
-        text-underline-offset: 3px;
-        cursor: pointer;
+        flex: none;
         white-space: nowrap;
-      }
-      .defaults:hover:not(:disabled) {
-        color: var(--ink);
-        text-decoration-color: currentColor;
-      }
-      .defaults:disabled {
-        cursor: default;
-        text-decoration: none;
       }
       #snapshots {
         position: fixed;
@@ -369,7 +352,7 @@ export class WbTweaks extends LitElement {
         <span class="grow"></span>
         <span class="changes label ${n ? "" : "none"}">${n} change${n === 1 ? "" : "s"}</span>
         <button
-          class="defaults"
+          class="btn mini defaults"
           ?disabled=${!n || engine.template}
           title=${
             engine.template
