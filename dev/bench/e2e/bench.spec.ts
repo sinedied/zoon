@@ -170,7 +170,9 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
 
   // count voice (re)starts while one key is held: the arpeggiator plays it every sixteenth
   await page.evaluate(async () => {
-    const url = "/src/bench.ts"; // the page's own module instance, as Vite serves it
+    // the page's own module instance: after a hot update Vite serves it as /src/bench.ts?t=…
+    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/bench\.ts(\?|$)/.test(e.name));
+    const url = loaded?.name ?? "/src/bench.ts";
     const { bench } = (await import(/* @vite-ignore */ url)) as typeof import("../src/bench.ts");
     const w = window as unknown as { starts: number };
     w.starts = 0;
