@@ -2,7 +2,7 @@
 
 op-zoo's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this
 folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI
-(`npm run opz -- --help`).
+(`npm run opz -- --help`). Test engines live in [dev/test-engines](../dev/test-engines/README.md).
 
 ## Folder layout
 

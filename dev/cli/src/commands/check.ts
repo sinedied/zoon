@@ -2,15 +2,23 @@ import { join } from "node:path";
 import { OP_ZOO_SLOTS, validateManifest, validatePresets } from "@op-zoo/opz";
 import type { Command } from "../command.ts";
 import { deviceBuild } from "../engine/device.ts";
-import { type EngineDir, listEngines, listTemplates, loadEngine, readJson, rel } from "../engine/engine-dir.ts";
+import {
+  type EngineDir,
+  listEngines,
+  listTemplates,
+  listTestEngines,
+  loadEngine,
+  readJson,
+  rel,
+} from "../engine/engine-dir.ts";
 import { buildEngineForSim, describeRun, readGolden, runScenario } from "../engine/sim.ts";
 import { findToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse } from "../engine/util.ts";
 
 const usage = `usage: opz check [engine-dir...] [--no-device] [--toolchain DIR] [--json]
 
-The engine test command (CI-friendly). For each engine (default: every engines/*/ with a plug.json, and the SDK
-templates):
+The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/test-engines/*/ with a
+plug.json, and the SDK templates):
   manifest  plug.json and presets.json against the schema (packages/opz/src/engine/manifest.ts)
   sim       every tests/*.scn in opzsim with the ABI checks; warnings fail too
   golden    every render matches tests/golden/<scenario>.sha256 (write them with opz golden)
@@ -120,7 +128,7 @@ export default {
         toolchain: { type: "string" },
         json: { type: "boolean" },
       });
-      const dirs = positionals.length ? positionals : [...listEngines(), ...listTemplates()];
+      const dirs = positionals.length ? positionals : [...listEngines(), ...listTestEngines(), ...listTemplates()];
       const results = dirs.map((d) => {
         const e = loadEngine(d);
         return { engine: e, steps: checkEngine(e, !values["no-device"], values.toolchain) };

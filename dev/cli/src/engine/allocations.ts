@@ -1,11 +1,11 @@
 /**
  * op-zoo's slot and plug id allocations: the table in dev/sdk/memory-slots.md (machine-readable, `opz new` appends
- * to it) plus every `engines/<name>/plug.json`.
+ * to it) plus every `engines/<name>/plug.json` and `dev/test-engines/<name>/plug.json`.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { OP_ZOO_SLOTS, PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem } from "@op-zoo/opz";
-import { listEngines, readJson } from "./engine-dir.ts";
+import { listEngines, listTestEngines, readJson } from "./engine-dir.ts";
 import { exists, paths } from "./util.ts";
 
 export const ALLOCATION_HEADER = "| Slot | Class | Engine | Plug id | Kind | Status |";
@@ -62,7 +62,7 @@ export function recordAllocation(a: Allocation, root?: string): void {
   writeFileSync(file, lines.join("\n"));
 }
 
-/** Slots and plug ids already taken by op-zoo engines (table rows and engines/*\/plug.json). */
+/** Slots and plug ids already taken by op-zoo engines (table rows, engines/*\/plug.json and the test engines'). */
 export function usedResources(root?: string): { slots: Map<number, string>; ids: Map<number, string> } {
   const slots = new Map<number, string>();
   const ids = new Map<number, string>();
@@ -70,7 +70,7 @@ export function usedResources(root?: string): { slots: Map<number, string>; ids:
     slots.set(a.slot, a.engine);
     if (a.plugId !== null) ids.set(a.plugId, a.engine);
   }
-  for (const dir of listEngines(root)) {
+  for (const dir of [...listEngines(root), ...listTestEngines(root)]) {
     const m = readJson(`${dir}/plug.json`) as { name?: string; memoryslot?: unknown; plug?: { id?: unknown } };
     const name = m.name ?? dir;
     if (Number.isInteger(m.memoryslot)) slots.set(m.memoryslot as number, name);

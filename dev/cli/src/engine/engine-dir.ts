@@ -62,7 +62,15 @@ export function loadEngine(dirArg: string): EngineDir {
 
 /** Every engine folder under engines/ (those with a plug.json), sorted. */
 export function listEngines(root = ROOT): string[] {
-  const dir = paths(root).engines;
+  return engineFolders(paths(root).engines);
+}
+
+/** The test engines under dev/test-engines/ (test plug ids, never in the catalog), sorted. */
+export function listTestEngines(root = ROOT): string[] {
+  return engineFolders(paths(root).testEngines);
+}
+
+function engineFolders(dir: string): string[] {
   if (!exists(dir)) return [];
   return readdirSync(dir)
     .filter((d) => statSync(join(dir, d)).isDirectory() && exists(join(dir, d, "plug.json")))

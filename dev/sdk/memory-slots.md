@@ -48,9 +48,10 @@ at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 One row per op-zoo engine, added by `opz new` in the same change that adds the engine. Removing an engine from the
 repository does not free its slot if it was ever installed on a unit: mark the row `retired` instead of deleting it.
-Status: `scaffolded` (test plug id), `released` (released plug id, in the catalog), `retired`.
+Status: `scaffolded` (test plug id), `released` (released plug id, in the catalog), `test` (a test engine in
+[dev/test-engines](../test-engines/README.md): test plug id, never released), `retired`.
 
 | Slot | Class | Engine | Plug id | Kind | Status |
 |---|---|---|---|---|---|
 | 26 | 10 KB | `supersaw` | 62900 | synth | scaffolded |
-| 58 | 5 KB | `host_probe` | 62901 | synth | scaffolded |
+| 58 | 5 KB | `host_probe` | 62901 | synth | test |

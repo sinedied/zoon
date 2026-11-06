@@ -16,6 +16,7 @@ export function paths(root = ROOT) {
   return {
     root,
     engines: join(root, "engines"),
+    testEngines: join(root, "dev/test-engines"),
     sdk: join(root, "dev/sdk"),
     include: join(root, "dev/sdk/include"),
     templates: join(root, "dev/sdk/templates"),
