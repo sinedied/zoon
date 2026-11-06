@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -230,8 +230,9 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("keeps the nav bar on one line, its menu a compact list of the engines and MIDI @menu", async ({ page }) => {
-    // six engines: supersaw and five copies (all synths)
-    const copies = [1, 2, 3, 4, 5].map((k) => `zz-e2e-menu-${process.pid}-${k}`);
+    // six engines in the list: copies of supersaw (synths) up to six, at least one
+    const engines = readdirSync(join(ROOT, "engines")).filter((f) => existsSync(join(ROOT, "engines", f, "plug.json")));
+    const copies = Array.from({ length: Math.max(1, 6 - engines.length) }, (_, k) => `zz-e2e-menu-${process.pid}-${k}`);
     for (const id of copies) {
       cpSync(join(ROOT, "engines/supersaw"), join(ROOT, "engines", id), {
         recursive: true,
@@ -265,7 +266,7 @@ test.describe("on a phone", () => {
       const list = page.getByRole("listbox", { name: "engine" });
       await expect(list).toBeVisible();
       const options = list.getByRole("option");
-      expect(await options.count()).toBeGreaterThanOrEqual(6);
+      expect(await options.count()).toBe(6);
       // a compact sheet under the burger, right-aligned to it, as tall as its content
       const sheet = (await page.locator("#menu").boundingBox())!;
       const b = (await burger.boundingBox())!;
@@ -273,9 +274,21 @@ test.describe("on a phone", () => {
       expect(sheet.y).toBeGreaterThanOrEqual(b.y + b.height);
       expect(Math.abs(sheet.x + sheet.width - (b.x + b.width))).toBeLessThanOrEqual(2);
       for (const o of await options.all()) expect((await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      // grouped by kind, and a kind without an engine has no group: only synth today
+      // grouped by kind in the order synth, drum, fx, and a kind without an engine has no group
       const groups = await list.getByRole("group").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-      expect(groups).toEqual(["synth"]);
+      const kinds = new Set(
+        readdirSync(join(ROOT, "engines"), { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => {
+            try {
+              return (JSON.parse(readFileSync(join(ROOT, "engines", d.name, "plug.json"), "utf8")) as { kind: string })
+                .kind;
+            } catch {
+              return null;
+            }
+          }),
+      );
+      expect(groups).toEqual(["synth", "drum", "fx"].filter((k) => kinds.has(k)));
       // the current engine is marked and has the focus; the foot says what MIDI is doing
       const current = list.locator('[aria-selected="true"]');
       await expect(current).toHaveCount(1);
@@ -296,13 +309,16 @@ test.describe("on a phone", () => {
 
       // a tap picks an engine and closes the menu
       await burger.click();
-      await list.locator(`[data-id="engines/${copies[2]}"]`).click();
+      await list.locator(`[data-id="engines/${copies[0]}"]`).click();
       await expect(list).toBeHidden();
-      await expect(page.getByRole("region", { name: "engine" })).toContainText(`engines/${copies[2]}`);
+      await expect(page.getByRole("region", { name: "engine" })).toContainText(`engines/${copies[0]}`);
       await burger.click();
-      await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-id", `engines/${copies[2]}`);
+      await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-id", `engines/${copies[0]}`);
       await page.keyboard.press("Escape");
     } finally {
+      for (const id of copies) rmSync(join(ROOT, "engines", id), { recursive: true, force: true });
+      // a build the dev server started meanwhile can recreate a copy's build/: remove them once more
+      await page.waitForTimeout(300);
       for (const id of copies) rmSync(join(ROOT, "engines", id), { recursive: true, force: true });
     }
   });
