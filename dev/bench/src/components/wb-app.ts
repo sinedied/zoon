@@ -6,12 +6,14 @@ import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { ENCODER_SHARE } from "../model/device.ts";
+import type { EngineInfo } from "../model/engines.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { benchStatus } from "../model/status.ts";
 import { type Sections, store } from "../state.ts";
+import { anchorPopover } from "./popover.ts";
 import type { DialView } from "./wb-opz.ts";
 import "./wb-fx.ts";
 import "./wb-global.ts";
@@ -149,26 +151,88 @@ export class WbApp extends LitElement {
         stroke-width: 1.8;
         stroke-linecap: round;
       }
-      #menu {
+      /* popovers are sheets anchored by script (anchorPopover): every engine's UA geometry neutralised */
+      [popover] {
         position: fixed;
         inset: auto;
         margin: 0;
-        width: min(300px, calc(100vw - 32px));
-        padding: var(--s3) var(--s4);
+        height: auto;
+        max-height: min(70vh, 560px);
         border: 1px solid var(--rule);
         border-radius: 10px;
         background: var(--surface);
         color: var(--ink);
         box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
       }
-      #menu:popover-open {
-        display: grid;
-        gap: var(--s3);
+      #menu {
+        width: min(280px, calc(100vw - 32px));
+        max-height: min(70vh, 480px);
+        padding: 0;
+        overflow: hidden;
+        font-size: var(--text-sm);
       }
-      #menu .picker,
-      #menu select {
-        width: 100%;
-        max-width: none;
+      #menu:popover-open {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+      }
+      #menu .list {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding: var(--s1);
+        outline: none;
+      }
+      #menu .group {
+        padding: var(--s2) var(--s3) var(--s1);
+      }
+      #menu [role="option"] {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        min-height: 44px;
+        padding: 0 var(--s3);
+        border-radius: var(--radius-key);
+        cursor: pointer;
+        outline: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #menu [role="option"]:hover,
+      #menu [role="option"]:focus-visible {
+        background: var(--surface-2);
+      }
+      #menu [role="option"]:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--focus);
+      }
+      #menu [role="option"][aria-selected="true"] {
+        background: var(--surface-2);
+        font-weight: 600;
+      }
+      #menu .mark {
+        width: 8px;
+        height: 8px;
+        flex: none;
+        border-radius: 50%;
+      }
+      #menu [aria-selected="true"] .mark {
+        background: var(--blue-fill);
+      }
+      #menu .name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #menu .foot {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        flex: none;
+        min-height: 40px;
+        padding: 0 var(--s4);
+        border-top: 1px solid var(--rule);
       }
       :host([narrow]) .status .text {
         position: absolute;
@@ -248,18 +312,9 @@ export class WbApp extends LitElement {
         text-overflow: ellipsis;
       }
       #checks {
-        position: fixed;
-        inset: auto;
-        margin: 0;
         width: min(560px, calc(100vw - 32px));
-        max-height: min(70vh, 560px);
         overflow: auto;
         padding: var(--s3) var(--s4);
-        border: 1px solid var(--rule);
-        border-radius: 10px;
-        background: var(--surface);
-        color: var(--ink);
-        box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
       }
       .notice {
         min-height: 1.2em;
@@ -550,24 +605,96 @@ export class WbApp extends LitElement {
   /** The checks popover opens under the status button. */
   #placeChecks = (e: Event) => {
     if ((e as ToggleEvent).newState !== "open") return;
-    const button = this.renderRoot.querySelector<HTMLElement>(".status");
-    const pop = e.target as HTMLElement;
-    if (!button) return;
-    const r = button.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 6}px`;
-    pop.style.left = `${Math.max(16, Math.min(r.left, innerWidth - Math.min(560, innerWidth - 32) - 16))}px`;
+    anchorPopover(e.target as HTMLElement, this.renderRoot.querySelector<HTMLElement>(".status"), "left");
   };
 
-  /** The menu opens under the burger, right-aligned to it. */
+  /** The menu: a sheet under the burger, right-aligned to it; focus goes to the current engine once it shows. */
   #placeMenu = (e: Event) => {
     if ((e as ToggleEvent).newState !== "open") return;
-    const button = this.renderRoot.querySelector<HTMLElement>(".burger");
-    const pop = e.target as HTMLElement;
-    if (!button) return;
-    const r = button.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 6}px`;
-    pop.style.right = `${Math.max(16, innerWidth - r.right)}px`;
+    anchorPopover(e.target as HTMLElement, this.renderRoot.querySelector<HTMLElement>(".burger"), "right");
   };
+
+  #menuToggled = (e: Event) => {
+    if ((e as ToggleEvent).newState !== "open") return;
+    const list = this.renderRoot.querySelector<HTMLElement>("#menu .list");
+    const current =
+      list?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list?.querySelector<HTMLElement>('[role="option"]');
+    current?.focus();
+  };
+
+  #chooseEngine(id: string): void {
+    this.renderRoot.querySelector<HTMLElement>("#menu")?.hidePopover();
+    this.renderRoot.querySelector<HTMLElement>(".burger")?.focus();
+    if (id !== this.#state.value.engineId) void bench.selectEngine(id);
+  }
+
+  /** Arrows, Home and End move between the engines, Enter or Space picks one (Escape closes: the popover's own). */
+  #menuKey = (e: KeyboardEvent) => {
+    const options = [...(this.renderRoot.querySelectorAll<HTMLElement>('#menu [role="option"]') ?? [])];
+    const at = options.indexOf(e.composedPath()[0] as HTMLElement);
+    const go = (i: number) => {
+      e.preventDefault();
+      options[Math.max(0, Math.min(options.length - 1, i))]?.focus();
+    };
+    switch (e.key) {
+      case "ArrowDown":
+        return go(at + 1);
+      case "ArrowUp":
+        return go(at - 1);
+      case "Home":
+        return go(0);
+      case "End":
+        return go(options.length - 1);
+      case "Enter":
+      case " ":
+        if (at < 0) return;
+        e.preventDefault();
+        this.#chooseEngine(options[at]!.dataset.id!);
+        return;
+    }
+  };
+
+  /** The narrow nav's menu: the engines as a list (engines, then the SDK templates), MIDI's state at the foot. */
+  #menu() {
+    const s = this.#state.value;
+    const m = s.midi;
+    const groups: Array<[string, EngineInfo[]]> = [
+      ["engines", s.engines.filter((x) => !x.template)],
+      ["sdk templates", s.engines.filter((x) => x.template)],
+    ];
+    return html`<div id="menu" popover @beforetoggle=${this.#placeMenu} @toggle=${this.#menuToggled}>
+      <div class="list" role="listbox" aria-label="engine" @keydown=${this.#menuKey}>
+        ${groups
+          .filter(([, list]) => list.length)
+          .map(
+            ([title, list]) => html`<div role="group" aria-label=${title}>
+              <div class="group label" aria-hidden="true">${title}</div>
+              ${list.map((x) => {
+                const current = x.id === s.engineId;
+                const name = x.template ? x.kind : x.name;
+                const kind = x.template ? "template" : x.kind;
+                return html`<div
+                  role="option"
+                  tabindex=${current ? 0 : -1}
+                  aria-selected=${current ? "true" : "false"}
+                  aria-label=${`${name} ${kind}`}
+                  data-id=${x.id}
+                  @click=${() => this.#chooseEngine(x.id)}
+                >
+                  <span class="mark" aria-hidden="true"></span>
+                  <span class="name">${name}</span>
+                  <span class="label">${kind}</span>
+                </div>`;
+              })}
+            </div>`,
+          )}
+      </div>
+      <div class="foot" title=${m.inputs.join(", ") || "no MIDI input"}>
+        <span class="dot ${m.status === "on" && m.inputs.length ? "green" : ""}"></span>
+        <span class="label">${midiLabel(m.status, m.inputs)}</span>
+      </div>
+    </div>`;
+  }
 
   #picker() {
     const s = this.#state.value;
@@ -579,7 +706,6 @@ export class WbApp extends LitElement {
         id="engine"
         @change=${(ev: Event) => {
           void bench.selectEngine((ev.target as HTMLSelectElement).value);
-          this.renderRoot.querySelector<HTMLElement>("#menu")?.hidePopover();
         }}
       >
         ${
@@ -653,10 +779,10 @@ export class WbApp extends LitElement {
         </button>
         ${
           this.narrow
-            ? html`<button class="burger" popovertarget="menu" aria-label="menu" title="engine and MIDI">
+            ? html`<button class="burger" popovertarget="menu" aria-label="menu" aria-haspopup="listbox" title="engine and MIDI">
                   <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" /></svg>
                 </button>
-                <div id="menu" popover @beforetoggle=${this.#placeMenu}>${this.#picker()} ${this.#midi()}</div>`
+                ${this.#menu()}`
             : ""
         }
       </header>

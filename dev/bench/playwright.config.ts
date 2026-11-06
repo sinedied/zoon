@@ -11,7 +11,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
   },
-  projects: [{ name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 1000 } } }],
+  projects: [
+    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 1000 } } },
+    // the phone's nav menu in WebKit too (Safari, the app's embedded browser): the tests tagged @menu
+    { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 390, height: 844 } }, grep: /@menu/ },
+  ],
   webServer: {
     command: "npm run dev -- --strictPort",
     url: "http://localhost:5192",

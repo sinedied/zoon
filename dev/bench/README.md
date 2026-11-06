@@ -33,7 +33,8 @@ Top to bottom, in one column on a phone:
   inputs; **panic** (every voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click
   starts the audio; saving a source rebuilds (no buttons for either). The wordmark's letters and "bench" are centred
   on the line through the picker's text. Under 640 px the nav bar stays on one line: the brand, the status dot alone,
-  panic and a menu holding the picker and the MIDI inputs (under 370 px the logo's single dial replaces the wordmark).
+  panic and a menu: a compact sheet listing the engines and the SDK templates (tap one, or arrows and Enter; the
+  current one marked), with the MIDI state at its foot (under 370 px the logo's single dial replaces the wordmark).
 - **The engine and its tweaks:** the engine's name and summary, its kind and folder on the left; on the right the
   **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
   ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels
@@ -102,11 +103,12 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | [src/assets/](src/assets/) | the op-zoo wordmark, light and dark |
 
 Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, and the WebAssembly build against
-opzsim, panic included), `npm run test:e2e:bench` (Playwright: a note moves the meters, no audio/rebuild/monitor/MIDI
-buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the octave, the encoders and
-knobs set bytes, FX in its own section with the fdn reverb alone, the arp track's page and a held key repeating, a 390 px phone keeps the nav bar on one line with
-its menu and the encoders in view without scrolling sideways, and on a temporary copy of an engine
-(`engines/zz-e2e-*`, removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write
-mode writes presets.json). `node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global,
-presets-write, snapshots-menu, mobile and mobile-burger PNGs while `npm run bench` runs (nothing is written to the
-engine).
+opzsim, panic included), `npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit: a note
+moves the meters, no audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays
+F, Z/X change the octave, the encoders and knobs set bytes, FX in its own section with the fdn reverb alone, the arp
+track's page and a held key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the
+engines and the encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`,
+removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write mode writes
+presets.json). `npx playwright install webkit` once for the WebKit run. `node dev/bench/scripts/screenshot.ts DIR
+[engine-id]` writes desktop, nav, opz, global, presets-write, snapshots-menu, arp-page, mobile and mobile-burger PNGs
+while `npm run bench` runs (nothing is written to the engine).

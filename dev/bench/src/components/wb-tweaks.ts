@@ -5,6 +5,7 @@ import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot } from "../model/tweaks.ts";
 import { store } from "../state.ts";
+import { anchorPopover } from "./popover.ts";
 import "./wb-knob.ts";
 
 /**
@@ -124,6 +125,9 @@ export class WbTweaks extends LitElement {
         position: fixed;
         inset: auto;
         margin: 0;
+        height: auto;
+        max-height: min(70vh, 480px);
+        overflow: auto;
         width: min(260px, calc(100vw - 32px));
         padding: var(--s1);
         border: 1px solid var(--rule);
@@ -257,12 +261,7 @@ export class WbTweaks extends LitElement {
       this.naming = false;
       return;
     }
-    const button = this.renderRoot.querySelector<HTMLElement>(".snap");
-    const pop = e.target as HTMLElement;
-    if (!button) return;
-    const r = button.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 4}px`;
-    pop.style.left = `${Math.max(16, Math.min(r.left, innerWidth - Math.min(260, innerWidth - 32) - 16))}px`;
+    anchorPopover(e.target as HTMLElement, this.renderRoot.querySelector<HTMLElement>(".snap"), "left");
   };
 
   #close(): void {

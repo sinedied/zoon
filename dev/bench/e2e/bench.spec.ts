@@ -6,10 +6,14 @@ import { expect, type Page, test } from "@playwright/test";
 const ROOT = resolve(import.meta.dirname, "../../..");
 const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-/** Picks an engine: in the nav bar, or in its menu on a narrow screen. */
+/** Picks an engine: in the nav bar's picker, or in its menu's list on a narrow screen. */
 async function pick(page: Page, engine: string): Promise<void> {
   const menu = page.getByRole("button", { name: "menu" });
-  if (await menu.isVisible()) await menu.click();
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.locator(`[role="option"][data-id="${engine}"]`).click();
+    return;
+  }
   await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
 }
 
@@ -190,25 +194,69 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("keeps the nav bar on one line with a menu for the picker and MIDI", async ({ page }) => {
-    await open(page);
-    // the menu closed after picking: the nav bar holds the brand, the status dot, panic and the menu
-    await expect(page.getByRole("combobox", { name: "engine" })).toBeHidden();
-    const nav = page.locator("header.top");
-    const brand = (await page.getByRole("img", { name: "op-zoo" }).first().boundingBox())!;
-    for (const name of [/^build and checks/, /^panic$/, /^menu$/]) {
-      const box = (await nav.getByRole("button", { name }).boundingBox())!;
-      expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2)), String(name)).toBeLessThan(14);
-      expect(box.x + box.width).toBeLessThanOrEqual(390);
+  test("keeps the nav bar on one line, its menu a compact list of the engines and MIDI @menu", async ({ page }) => {
+    const copy = join(ROOT, "engines", `zz-e2e-menu-${process.pid}`);
+    cpSync(join(ROOT, "engines/supersaw"), copy, {
+      recursive: true,
+      filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f),
+    });
+    try {
+      await open(page);
+      const nav = page.locator("header.top");
+      const brand = (await page.getByRole("img", { name: "op-zoo" }).first().boundingBox())!;
+      for (const name of [/^build and checks/, /^panic$/, /^menu$/]) {
+        const box = (await nav.getByRole("button", { name }).boundingBox())!;
+        expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2)), String(name)).toBeLessThan(14);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+      }
+      // the status is its dot alone (the words stay for screen readers); no picker in the nav itself
+      expect((await nav.getByRole("button", { name: /^build and checks/ }).boundingBox())!.width).toBeLessThanOrEqual(
+        36,
+      );
+      await expect(page.getByRole("combobox", { name: "engine" })).toHaveCount(0);
+
+      const burger = page.getByRole("button", { name: "menu" });
+      await burger.click();
+      const list = page.getByRole("listbox", { name: "engine" });
+      await expect(list).toBeVisible();
+      const options = list.getByRole("option");
+      expect(await options.count()).toBeGreaterThanOrEqual(6);
+      // a compact sheet under the burger, right-aligned to it, as tall as its content
+      const sheet = (await page.locator("#menu").boundingBox())!;
+      const b = (await burger.boundingBox())!;
+      expect(sheet.height).toBeLessThan(844 / 2);
+      expect(sheet.y).toBeGreaterThanOrEqual(b.y + b.height);
+      expect(Math.abs(sheet.x + sheet.width - (b.x + b.width))).toBeLessThanOrEqual(2);
+      for (const o of await options.all()) expect((await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // the current engine is marked and has the focus; the foot says what MIDI is doing
+      const current = list.locator('[aria-selected="true"]');
+      await expect(current).toHaveCount(1);
+      await expect(current).toHaveAttribute("data-id", "templates/synth");
+      await expect(current).toBeFocused();
+      await expect(page.locator("#menu .foot .label")).toHaveText(
+        /^(midi…|no midi|midi blocked|no web midi|midi: .+)$/,
+      );
+
+      // keys move through the list, Enter picks
+      await page.keyboard.press("Home");
+      await expect(options.first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(options.nth(1)).toBeFocused();
+      // Escape closes it
+      await page.keyboard.press("Escape");
+      await expect(list).toBeHidden();
+
+      // a tap picks an engine and closes the menu
+      await burger.click();
+      await list.locator('[data-id="engines/supersaw"]').click();
+      await expect(list).toBeHidden();
+      await expect(page.getByRole("heading", { name: "supersaw", level: 1 })).toBeVisible();
+      await burger.click();
+      await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-id", "engines/supersaw");
+      await page.keyboard.press("Escape");
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
     }
-    // the status is its dot alone (the words stay for screen readers)
-    expect((await nav.getByRole("button", { name: /^build and checks/ }).boundingBox())!.width).toBeLessThanOrEqual(36);
-    await page.getByRole("button", { name: "menu" }).click();
-    await expect(page.getByRole("combobox", { name: "engine" })).toBeVisible();
-    await expect(page.getByText(/^(midi…|no midi|midi blocked|no web midi|midi: .+)$/)).toBeVisible();
-    await page.getByRole("combobox", { name: "engine" }).selectOption("engines/supersaw");
-    await expect(page.getByRole("heading", { name: "supersaw", level: 1 })).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "engine" })).toBeHidden();
   });
 
   test("keeps the encoders in view, never scrolls sideways, and stacks everything in one column", async ({ page }) => {
