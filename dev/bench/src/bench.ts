@@ -113,6 +113,7 @@ export class Bench {
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
       presetWrite: false,
+      presetCurrent: null,
       build: null,
       loaded: null,
       crash: null,
@@ -346,7 +347,11 @@ export class Bench {
     const bytes = [...this.bytesOf(track)];
     if (bytes[index] === v) return;
     bytes[index] = v;
-    store.set((s) => ({ bytes: { ...s.bytes, [track]: bytes } }));
+    /* the engine track's sound moved off the preset it came from */
+    store.set((s) => ({
+      bytes: { ...s.bytes, [track]: bytes },
+      presetCurrent: track === s.track ? null : s.presetCurrent,
+    }));
     this.audio.send({ type: "param", track, index, value: v });
   }
 
@@ -366,6 +371,7 @@ export class Bench {
     store.set((s) => ({
       track,
       bytes: s.bytes[track] ? s.bytes : { ...s.bytes, [track]: startBytes(engine.presets, engine.kind, track) },
+      presetCurrent: null,
     }));
     this.#load();
   }
@@ -399,6 +405,7 @@ export class Bench {
     }
     this.setBytes(presetBytes(p.values, e.kind, s.track));
     if (p.default_octave !== undefined) this.setOctave(p.default_octave);
+    store.set({ presetCurrent: index });
   }
 
   setPresetWrite(on: boolean): void {
@@ -422,7 +429,10 @@ export class Bench {
         values: this.bytesOf(s.track),
         default_octave: s.octave,
       });
-      store.set((st) => ({ engines: st.engines.map((x) => (x.id === e.id ? { ...x, presets: r.presets } : x)) }));
+      store.set((st) => ({
+        engines: st.engines.map((x) => (x.id === e.id ? { ...x, presets: r.presets } : x)),
+        presetCurrent: r.preset.index,
+      }));
       this.toast(`${index === null ? "saved" : "wrote"} "${r.preset.name}" (${r.preset.slot}/${r.preset.index})`);
       return true;
     } catch (err) {

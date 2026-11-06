@@ -56,9 +56,10 @@ Top to bottom, in one column on a phone:
   down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
   manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
   arpeggiate from the sequencer clock, also while it's stopped.
-- **Presets** (folding): the engine's presets for the track's slot as keys; a click loads one (its 18 bytes and
-  octave). **Write mode** (yellow): a key takes the current sound over, keeping its name, and **+** saves it as a new
-  preset at the slot's next free index (a name of up to 11 characters; 14 per slot), straight into the engine's
+- **Presets** (folding): the engine's presets for the track's slot as one-line chips (index, name); a click loads
+  one (its 18 bytes and octave) and fills its chip until a knob changes the sound. **Write mode** (yellow): a chip
+  takes the current sound over, keeping its name, and **+** opens a name field in the row (up to 11 characters,
+  Enter saves) for a new preset at the slot's next free index (14 per slot), straight into the engine's
   `presets.json` through the dev server, in the file's own format (never for the SDK templates). **Export all**
   downloads the whole presets.json.
 - **FX** (folding): the send effects, tracks 8 and 9 of the OS chain, starting at the project defaults: FX1 delay
@@ -110,5 +111,5 @@ track's page and a held key repeating, a 390 px phone keeps the nav bar on one l
 engines and the encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`,
 removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write mode writes
 presets.json). `npx playwright install webkit` once for the WebKit run. `node dev/bench/scripts/screenshot.ts DIR
-[engine-id]` writes desktop, nav, opz, global, presets-write, snapshots-menu, arp-page, mobile and mobile-burger PNGs
-while `npm run bench` runs (nothing is written to the engine).
+[engine-id]` writes desktop, nav, opz, global, presets, presets-write, snapshots-menu, arp-page, mobile and
+mobile-burger PNGs while `npm run bench` runs (nothing is written to the engine).

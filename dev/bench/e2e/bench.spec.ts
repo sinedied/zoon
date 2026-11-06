@@ -373,6 +373,8 @@ test.describe("on a copy of an engine", () => {
     await expect(write).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: /^write over preset 0 / }).click();
     await expect(page.getByRole("status").filter({ hasText: /^wrote "trance lead"/ })).toBeVisible();
+    // the preset just written is the current one: its chip is filled
+    await expect(page.getByRole("button", { name: /^write over preset 0 / })).toHaveAttribute("aria-pressed", "true");
     let presets = JSON.parse(readFileSync(file, "utf8")) as Array<{
       slot: number;
       index: number;
@@ -387,12 +389,23 @@ test.describe("on a copy of an engine", () => {
 
     await page.getByRole("button", { name: "new preset" }).click();
     await page.getByRole("textbox", { name: "new preset name" }).fill("e2e wide pad xyz");
-    await page.getByRole("button", { name: "save", exact: true }).click();
+    await page.getByRole("textbox", { name: "new preset name" }).press("Enter");
     await expect(page.getByRole("status").filter({ hasText: /^saved "e2e wide pa"/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /^write over preset 2 e2e wide pa$/ })).toBeVisible();
     presets = JSON.parse(readFileSync(file, "utf8"));
     expect(presets.find((p) => p.slot === 1 && p.index === 2)?.name).toBe("e2e wide pa");
     expect(readFileSync(file, "utf8")).toMatch(/"default_octave": 1,\n {4}"values": \[/);
+
+    // the chips are one line, 32 px tall
+    expect((await page.getByRole("button", { name: /^write over preset 2 / }).boundingBox())!.height).toBe(32);
+    // loading marks a preset current; a knob moving the sound clears it
+    await page.getByRole("button", { name: "write mode" }).click();
+    const unison = page.getByRole("button", { name: /^load preset 1 / });
+    await unison.click();
+    await expect(unison).toHaveAttribute("aria-pressed", "true");
+    await attack.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(unison).toHaveAttribute("aria-pressed", "false");
 
     // another engine: write mode is off again
     await pick(page, "templates/synth");

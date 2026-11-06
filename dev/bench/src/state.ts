@@ -54,6 +54,8 @@ export interface BenchState {
   notice: string;
   /** Presets: clicking a preset key writes the current sound over it (off again on engine change). */
   presetWrite: boolean;
+  /** The preset of the track's slot last loaded or written (its index), until a knob changes the sound. */
+  presetCurrent: number | null;
   /** A short confirmation shown for a moment (`at` tells two equal messages apart). */
   toast: { text: string; at: number } | null;
 }
@@ -106,6 +108,7 @@ export function initialState(): BenchState {
     contract: [],
     notice: "",
     presetWrite: false,
+    presetCurrent: null,
     toast: null,
   };
 }
