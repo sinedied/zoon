@@ -172,6 +172,9 @@ export function validateTweaks(tweaks: unknown): Validation {
   return { errors, warnings };
 }
 
+/** TE's "no LFO" bytes 13–16, which mean something else on the arp track (dev/docs/host.md § Arpeggiator). */
+const ARP_LFO_OFF = [128, 100, 255, 0];
+
 /** Checks a parsed `presets.json` for an engine of `kind`. */
 export function validatePresets(presets: unknown, kind?: EngineKind): Validation {
   const errors: string[] = [];
@@ -201,6 +204,18 @@ export function validatePresets(presets: unknown, kind?: EngineKind): Validation
     if (p.default_octave !== undefined && !isInt(p.default_octave, -4, 4)) errors.push(`${at}.default_octave: −4…4`);
     if (!Array.isArray(p.values) || p.values.length !== 18 || p.values.some((v: unknown) => !isInt(v, 0, 255))) {
       errors.push(`${at}.values: 18 parameter bytes 0–255`);
+    }
+    if (
+      p.slot === 2 &&
+      kind !== "drum" &&
+      kind !== "fx" &&
+      Array.isArray(p.values) &&
+      ARP_LFO_OFF.every((b, k) => (p.values as unknown[])[13 + k] === b)
+    ) {
+      warnings.push(
+        `${at}: on the arp track (slot 2) bytes 13–16 are the arpeggiator's speed, pattern, style and range; ` +
+          "the LFO's 128, 100, 255, 0 there means 1/16T, down, style 6: use 127, 0, 0, 0 (TE's 1/16, manual)",
+      );
     }
     const key = `${p.slot}/${p.index}`;
     if (seen.has(key)) errors.push(`${at}: slot ${p.slot} index ${p.index} appears twice`);

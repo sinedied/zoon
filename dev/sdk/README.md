@@ -146,7 +146,9 @@ below 128 and raise both with every binary change, or the OP-Z keeps the old one
 `0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar (an LED cue only), `0x20` an
 FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
 `index` 0–13 (index 0 is what a track gets when it switches to the plug), an 11-character `name`, `default_octave`
-−4…4 and the 18 parameter bytes in `params` order.
+−4…4 and the 18 parameter bytes in `params` order. Bytes 13–16 are the LFO (TE's "no LFO": 128, 100, 255, 0), except in
+**slot 2 (arp)**, where they are the arpeggiator: **127, 0, 0, 0** (TE's 1/16, manual, style 1, range 0;
+`opz check` warns about the LFO's bytes there).
 
 ## Tweaks
 

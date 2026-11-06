@@ -41,8 +41,9 @@ on a broken rule.
 - Presets: one per synth track slot (0 bass, 1 lead, 2 arp, 3 chord), index 0 is applied when the track switches to
   the plug. Byte 17 = note style (0–85 poly, 86–170 mono, 171–255 legato).
 - On the arp track bytes 13–16 are the OS's arpeggiator (speed, pattern, style, range; the track keeps them when a
-  preset is applied): the engine just gets the notes it plays. Scenarios on `track arp` arpeggiate by default
-  (`param lfo_depth 0` for plain notes).
+  preset is applied): the engine just gets the notes it plays. In slot-2 (arp) presets write **127, 0, 0, 0** there
+  (TE's 1/16, manual, style 1, range 0), never the LFO's 128, 100, 255, 0 (1/16T, down, style 6; `opz check` warns).
+  Scenarios on `track arp` arpeggiate by default (`param lfo_depth 0` for plain notes).
 
 ## Drum (kick, snare, perc, sample · trackmask `0x0F`)
 

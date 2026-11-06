@@ -169,4 +169,16 @@ describe("validatePresets", () => {
     expect(w).toMatch(/FX tracks only apply slot 0, index 0/);
     expect(w).toMatch(/use "default_octave"/);
   });
+
+  it("warns when an arp-slot preset holds the LFO's off bytes, which drive the arpeggiator there", () => {
+    const lfoOff = new Array(18).fill(0);
+    lfoOff.splice(13, 4, 128, 100, 255, 0);
+    const arp = [...lfoOff];
+    arp.splice(13, 4, 127, 0, 0, 0);
+    const w = (slot: number, values: number[], kind?: "synth" | "drum") =>
+      validatePresets([preset(), preset({ slot, values })], kind).warnings.join("\n");
+    expect(w(2, lfoOff, "synth")).toMatch(/arp track \(slot 2\).*use 127, 0, 0, 0/);
+    expect(w(2, arp, "synth")).toBe("");
+    expect(w(1, lfoOff, "synth")).toBe("");
+  });
 });
