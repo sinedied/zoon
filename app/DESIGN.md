@@ -158,6 +158,15 @@ back-up key (soft drop shadow plus a 6px halo ring), slot keys (a 2px bottom lip
 
 ## Components
 
+### Wordmark and icons
+The logo spells **op-zoo**: light geometric monoline lowercase "op-z", then two OP-Z encoder dials as the "oo", each a
+ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "+" socket (yellow tilted 10°, red
+almost upright). In the app (`oz-logo`, top bar and rail) letters, rings and the "+" follow the ink; in dark mode the
+"+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
+dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity
+here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node app/scripts/make-icons.ts` renders the
+PNG icons.
+
 ### Buttons
 Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
 border, red fill when it is the confirming action. Disabled at 40% opacity. Active nudges 1px down.

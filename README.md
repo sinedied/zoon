@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="app/public/icon-512.png" alt="" width="96" height="96">
-
-# op-z∞
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/op-zoo-dark.svg">
+    <img src="docs/brand/op-zoo.svg" alt="op-zoo" width="280">
+  </picture>
+</h1>
 
 **Back up, restore and extend your teenage engineering OP-Z, from your phone.**
 
@@ -17,7 +20,7 @@
 
 </div>
 
-op-zoo (written **op-z∞**) is a web app that keeps an OP-Z safe and makes it yours. It backs up the whole device in
+op-zoo is a web app that keeps an OP-Z safe and makes it yours. It backs up the whole device in
 one tap and puts it back, showing exactly what will change first. It also installs curated synths and effects. It's
 built as **one self-contained HTML file** that works offline, mobile first, in the OP-Z's own design language.
 
