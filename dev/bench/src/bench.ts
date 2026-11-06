@@ -24,7 +24,15 @@ import {
   tracksFor,
 } from "./model/params.ts";
 import { presetBytes, presetSlotFor, startBytes } from "./model/presets.ts";
-import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
+import {
+  clampTweak,
+  defaultSnapshotName,
+  mergeTweaks,
+  type Snapshot,
+  snapshotName,
+  snapshotsJson,
+  tweakTable,
+} from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
 import { loadSaved, loadSnapshots, type Sections, save, saveSnapshots, store, TEMPO_MAX, TEMPO_MIN } from "./state.ts";
@@ -456,7 +464,7 @@ export class Bench {
     const s = store.value;
     if (!s.engineId) return;
     const snap: Snapshot = {
-      name: name.trim() || `snapshot ${s.snapshots.length + 1}`,
+      name: snapshotName(name) || defaultSnapshotName(s.snapshots),
       at: Date.now(),
       tweaks: s.tweaks,
       params: s.bytes[s.track],

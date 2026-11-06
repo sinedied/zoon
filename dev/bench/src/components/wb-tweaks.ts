@@ -3,7 +3,7 @@ import { css, html, LitElement } from "lit";
 import { StoreController } from "../../../../app/src/state/store.ts";
 import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
-import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot } from "../model/tweaks.ts";
+import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot, snapshotName } from "../model/tweaks.ts";
 import { store } from "../state.ts";
 import { anchorPopover } from "./popover.ts";
 import "./wb-knob.ts";
@@ -108,101 +108,191 @@ export class WbTweaks extends LitElement {
       .defaults:not(:disabled) {
         border-color: var(--yellow-fill);
       }
+      /* the snapshots menu: the engines menu's sheet (surface, hairline, 10 px radius, shadow) */
       #snapshots {
         position: fixed;
         inset: auto;
         margin: 0;
         height: auto;
-        max-height: min(70vh, 480px);
-        overflow: auto;
-        width: min(260px, calc(100vw - 32px));
-        padding: var(--s1);
+        width: min(240px, calc(100vw - 32px));
+        padding: 0;
+        overflow: hidden;
         border: 1px solid var(--rule);
         border-radius: 10px;
         background: var(--surface);
         color: var(--ink);
         box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
-        font-size: var(--text-sm);
+      }
+      .menu .group {
+        display: block;
+        padding: 10px var(--s3) var(--s1);
       }
       .menu ul {
         list-style: none;
         margin: 0;
-        padding: 0;
-        max-height: 240px;
+        padding: var(--s1);
+        max-height: 252px;
         overflow: auto;
       }
       .menu li {
         display: flex;
         align-items: center;
+        height: 36px;
+        padding-right: var(--s2);
         border-radius: var(--radius-key);
       }
-      .menu li:hover,
-      .menu li.current {
+      .menu li:hover {
         background: var(--surface-2);
       }
-      .menu .item,
-      .menu .x,
-      .menu .add {
-        font: inherit;
-        color: inherit;
-        border: 0;
-        background: none;
-        cursor: pointer;
-        min-height: 32px;
-        border-radius: var(--radius-key);
-      }
       .menu .item {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
         flex: 1;
         min-width: 0;
+        height: 100%;
+        padding: 0 0 0 var(--s3);
+        border: 0;
+        border-radius: var(--radius-key);
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-weight: 500;
+        font-size: var(--text-sm);
+        text-transform: lowercase;
         text-align: left;
-        padding: 0 var(--s2);
+        cursor: pointer;
+      }
+      .menu .item:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: -2px;
+      }
+      .menu .item .name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      .menu .mark {
+        width: 8px;
+        height: 8px;
+        flex: none;
+        border-radius: 50%;
+      }
+      /* the current snapshot: the blue dot and a heavier name, nothing else */
+      .menu li.current .item {
+        font-weight: 600;
+      }
+      .menu li.current .mark {
+        background: var(--blue-fill);
+      }
       .menu .x {
-        width: 32px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-key);
+        background: none;
         color: var(--ink-3);
-        font-size: 1rem;
+        cursor: pointer;
+      }
+      .menu .x svg {
+        width: 9px;
+        height: 9px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
       }
       .menu .x:hover {
         color: var(--red);
       }
+      /* × only on the row under the pointer, or the one the keyboard is on; always on a touch screen */
+      @media (hover: hover) {
+        .menu .x {
+          visibility: hidden;
+        }
+        .menu li:hover .x,
+        .menu li:has(:focus-visible) .x {
+          visibility: visible;
+        }
+      }
       .menu .empty {
-        padding: var(--s2);
+        margin: 0;
+        padding: var(--s1) var(--s3) var(--s3);
         color: var(--ink-3);
-        font-size: var(--text-xs);
+        font-size: var(--text-sm);
+      }
+      .menu .foot {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        height: 40px;
+        padding: 0 var(--s3);
+        border-top: 1px solid var(--rule);
       }
       .menu .add {
         display: flex;
         align-items: center;
         gap: var(--s2);
-        width: 100%;
-        padding: 0 var(--s2);
-        border-top: 1px solid var(--rule);
-        border-radius: 0 0 var(--radius-key) var(--radius-key);
+        flex: 1;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
         color: var(--ink-2);
+        font: inherit;
+        font-stretch: 87.5%;
+        font-weight: 600;
+        font-size: 0.8125rem;
+        text-transform: lowercase;
+        cursor: pointer;
       }
       .menu .add:hover {
         color: var(--ink);
       }
       .menu form {
-        display: flex;
-        gap: var(--s1);
-        padding: var(--s1);
-        border-top: 1px solid var(--rule);
+        display: contents;
       }
       .menu input {
         flex: 1;
         min-width: 0;
-        font: inherit;
-        font-size: var(--text-xs);
+        box-sizing: border-box;
         height: 28px;
         padding: 0 var(--s2);
         border: 1px solid var(--rule-strong);
         border-radius: var(--radius-key);
-        background: var(--surface);
+        background: var(--bg);
         color: var(--ink);
+        font: inherit;
+        font-weight: 500;
+        font-size: 0.8125rem;
+        text-transform: lowercase;
+      }
+      .menu input:focus-visible {
+        outline: none;
+        border-color: var(--ink-2);
+      }
+      .menu .keep {
+        flex: none;
+        box-sizing: border-box;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--yellow-fill);
+        border-radius: var(--radius-key);
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        font-stretch: 87.5%;
+        font-weight: 600;
+        font-size: 0.8125rem;
+        text-transform: lowercase;
+        cursor: pointer;
+      }
+      .menu .keep:hover {
+        background: var(--surface-2);
       }
     `,
   ];
@@ -270,7 +360,7 @@ export class WbTweaks extends LitElement {
   #keep(e: Event): void {
     e.preventDefault();
     const input = this.renderRoot.querySelector<HTMLInputElement>("#snapshot-name");
-    const name = (input?.value ?? "").trim() || defaultSnapshotName(this.#state.value.snapshots);
+    const name = snapshotName(input?.value ?? "") || defaultSnapshotName(this.#state.value.snapshots);
     bench.takeSnapshot(name);
     this.#current = name;
     this.naming = false;
@@ -308,40 +398,59 @@ export class WbTweaks extends LitElement {
           <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
         </button>
         <div id="snapshots" class="menu" popover @beforetoggle=${this.#place}>
+          <span class="group label" aria-hidden="true">snapshots</span>
           ${
             s.snapshots.length
               ? html`<ul aria-label="snapshots">
                   ${s.snapshots.map(
                     (x) => html`<li class=${x.name === current ? "current" : ""}>
-                      <button class="item" title=${new Date(x.at).toLocaleString()} @click=${() => this.#load(x)}>${x.name}</button>
-                      <button class="x" aria-label=${`delete ${x.name}`} title="delete" @click=${() => this.#delete(x)}>×</button>
+                      <button
+                        class="item"
+                        aria-current=${x.name === current ? "true" : "false"}
+                        title=${new Date(x.at).toLocaleString()}
+                        @click=${() => this.#load(x)}
+                      >
+                        <span class="mark" aria-hidden="true"></span><span class="name">${x.name}</span>
+                      </button>
+                      <button class="x" aria-label=${`delete ${x.name}`} title="delete" @click=${() => this.#delete(x)}>
+                        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2 L8 8 M8 2 L2 8" /></svg>
+                      </button>
                     </li>`,
                   )}
                 </ul>`
-              : html`<p class="empty">No snapshot yet.</p>`
+              : html`<p class="empty">no snapshots yet</p>`
           }
-          ${
-            this.naming
-              ? html`<form @submit=${(e: Event) => this.#keep(e)}>
-                  <input
-                    id="snapshot-name"
-                    aria-label="snapshot name"
-                    maxlength="40"
-                    .value=${defaultSnapshotName(s.snapshots)}
-                    @keydown=${(e: KeyboardEvent) => {
-                      if (e.key === "Escape") {
-                        e.stopPropagation();
-                        this.naming = false;
-                      }
-                    }}
-                  />
-                  <button class="btn mini primary" type="submit">keep</button>
-                </form>`
-              : html`<button class="add" aria-label="new snapshot" @click=${() => (this.naming = true)}>
-                  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 V8.5 M1.5 5 H8.5" /></svg>
-                  keep these tweaks
-                </button>`
-          }
+          <div class="foot">
+            ${
+              this.naming
+                ? html`<form @submit=${(e: Event) => this.#keep(e)}>
+                    <input
+                      id="snapshot-name"
+                      aria-label="snapshot name"
+                      maxlength="40"
+                      autocomplete="off"
+                      .value=${defaultSnapshotName(s.snapshots)}
+                      @input=${(e: Event) => {
+                        const input = e.target as HTMLInputElement;
+                        const at = input.selectionStart;
+                        input.value = input.value.toLowerCase();
+                        input.setSelectionRange(at, at);
+                      }}
+                      @keydown=${(e: KeyboardEvent) => {
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          this.naming = false;
+                        }
+                      }}
+                    />
+                    <button class="keep" type="submit">keep</button>
+                  </form>`
+                : html`<button class="add" aria-label="new snapshot" @click=${() => (this.naming = true)}>
+                    <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 V8.5 M1.5 5 H8.5" /></svg>
+                    keep these tweaks
+                  </button>`
+            }
+          </div>
         </div>
         <button
           class="btn mini"

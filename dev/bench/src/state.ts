@@ -10,7 +10,7 @@ import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
 import type { MidiStatus } from "./model/midi.ts";
 import { clampByte, DEFAULT_FX_TIMING, DEFAULT_MIXER, modelBytes, NUM_PARAMS, TRACK } from "./model/params.ts";
-import type { Snapshot, TweakValues } from "./model/tweaks.ts";
+import { normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
 
@@ -239,7 +239,9 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
 export function loadSnapshots(engine: string, storage: Storage | undefined = globalThis.localStorage): Snapshot[] {
   try {
     const list = JSON.parse(storage?.getItem(SNAP_KEY(engine)) ?? "[]") as Snapshot[];
-    return Array.isArray(list) ? list.filter((s) => s && typeof s.name === "string" && s.tweaks) : [];
+    return Array.isArray(list)
+      ? normaliseSnapshots(list.filter((s) => s && typeof s.name === "string" && s.tweaks))
+      : [];
   } catch {
     return [];
   }

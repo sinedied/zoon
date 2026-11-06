@@ -25,6 +25,8 @@ import {
   formatTweak,
   manifestJson,
   mergeTweaks,
+  normaliseSnapshots,
+  snapshotName,
   tweakTable,
 } from "../src/model/tweaks.ts";
 import {
@@ -257,5 +259,23 @@ describe("state", () => {
     saveSnapshots("engines/saw", [{ name: "wide", at: 1, tweaks: { voices: 9 } }], storage);
     expect(loadSnapshots("engines/saw", storage)).toHaveLength(1);
     expect(loadSnapshots("engines/other", storage)).toEqual([]);
+  });
+
+  it("names snapshots in lowercase, older capitalised ones too", () => {
+    expect(snapshotName("  Wide   Pad ")).toBe("wide pad");
+    expect(snapshotName("   ")).toBe("");
+    const storage = new MemoryStorage();
+    const kept = [
+      { name: "Gentler", at: 3, tweaks: { voices: 5 } },
+      { name: "gentler", at: 2, tweaks: { voices: 6 } },
+      { name: "wide", at: 1, tweaks: { voices: 9 } },
+    ];
+    saveSnapshots("engines/saw", kept, storage);
+    const loaded = loadSnapshots("engines/saw", storage);
+    expect(loaded.map((x) => [x.name, x.tweaks.voices])).toEqual([
+      ["gentler", 5],
+      ["wide", 9],
+    ]);
+    expect(loaded[1]).toBe(normaliseSnapshots(loaded)[1]);
   });
 });

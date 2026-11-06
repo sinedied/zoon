@@ -83,6 +83,24 @@ export function snapshotsJson(engine: string, snapshots: readonly Snapshot[]): s
   return `${JSON.stringify({ engine, snapshots: [...snapshots].sort((a, b) => b.at - a.at) }, null, 2)}\n`;
 }
 
+/** Snapshot names are lowercase, like every name in the bench, with single spaces. */
+export function snapshotName(name: string): string {
+  return name.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Saved snapshots with their names lowercased (older ones kept capitals); of two that now share a name, the first. */
+export function normaliseSnapshots(list: readonly Snapshot[]): Snapshot[] {
+  const seen = new Set<string>();
+  const out: Snapshot[] = [];
+  for (const x of list) {
+    const name = snapshotName(x.name);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name === x.name ? x : { ...x, name });
+  }
+  return out;
+}
+
 /** The name a new snapshot gets unless one is typed: "snapshot N", the first N not taken. */
 export function defaultSnapshotName(list: readonly Snapshot[]): string {
   const taken = new Set(list.map((x) => x.name));
