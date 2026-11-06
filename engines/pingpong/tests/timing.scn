@@ -7,7 +7,7 @@ track fx1
 input impulse 8 0.5
 param p1 150
 param p2 200
-param level 255
+param level 255             # as in every project: a note on the FX track latches it, then it glides back to full
 gain 1
 note 0 F3 1
 note 16 C4 1

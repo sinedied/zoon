@@ -1,5 +1,5 @@
 # pingpong: every knob at 0, then at 255, on a full-scale sweep on FX2 at 200 BPM, timing 0 (1/128) then 23 (4 bars,
-# clamped), notes on the FX track, a half gain, bend both ways, balanced hard left then hard right.
+# clamped), notes on the FX track, a half gain, bend both ways, then the LFO chopping the level (a fast square).
 tempo 200
 steps 32
 tail 1
@@ -7,14 +7,15 @@ track fx2
 input sweep 30 16000 0.9
 preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 gain 0.5
-param level 255 0
-param pan 255 0
 param p1 255 8
 param p2 255 8
 note 4 F3 8 100
 note 12 E5 2 100
 bend 16 -200
 bend 20 200
-param pan 0 24
+param lfo_depth 0 24
+param lfo_speed 230 24
+param lfo_target 240 24     # level
+param lfo_shape 50 24       # square
 expect sound 0 32
 expect peak_below 0

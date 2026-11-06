@@ -8,7 +8,6 @@ input saw 220 0.25
 seq 2 1
 param p1 180
 param p2 128
-param level 220
 gain 1
 bend 24 200
 expect sound 0 48

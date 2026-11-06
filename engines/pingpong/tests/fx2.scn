@@ -8,7 +8,6 @@ input noise 0.5
 seq 2 18
 param p1 255
 param p2 255
-param level 255
 gain 1
 expect sound 0 32
 expect sound 32 38

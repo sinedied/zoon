@@ -1,15 +1,18 @@
 # pingpong: a click every beat at 120 BPM and the default timing (3/16): echoes left, right, left...; feedback and tone
-# swept up, then the return balanced to the left.
+# swept up, then the track's LFO swings the return's balance (FX1/FX2 have no mix page: the OS pins pan to centre
+# and level to full, and only the LFO moves them).
 tempo 120
 steps 64
 tail 3
 track fx1
 input impulse 4 0.5
-param level 255
 gain 1
 sweep p1 60 230 16 48
 sweep p2 40 255 16 48
-param pan 64 56
+param lfo_depth 255 32
+param lfo_speed 100 32
+param lfo_target 200 32     # pan
+param lfo_shape 0 32        # sine
 expect sound 0 64
 expect sound 64 72             # the echoes ring on after the steps
 expect peak_below 0
