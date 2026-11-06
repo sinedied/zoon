@@ -1,0 +1,31 @@
+# As lfo_oneshot_poly on the filter knob (an engine with plug flag 0x04 that plays louder as it opens): the
+# one-shot restarts at every voice start, stolen voices included. Filter 0, depth 255, synced speed 32.
+track lead
+flags 4
+param filter 0
+param level 255
+param release 64
+param lfo_depth 255
+param lfo_speed 32
+param lfo_target 64
+param lfo_shape 255
+steps 12
+tail 2
+note 0 C4 1
+note 2 E4 1
+note 4 G4 1
+note 6 C5 1
+note 8 E5 1
+note 10 C5 1
+expect sound 0.2 0.6
+expect silence 1.5 1.9
+expect sound 2.2 2.6
+expect silence 3.5 3.9
+expect sound 4.2 4.6
+expect silence 5.5 5.9
+expect sound 6.2 6.6
+expect silence 7.5 7.9
+expect sound 8.2 8.6
+expect silence 9.5 9.9
+expect sound 10.2 10.6
+expect silence 11.5 11.9

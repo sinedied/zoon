@@ -104,6 +104,7 @@ written) and white noise (192–255, item 2). Install on a synth track of the sp
 | 8 | FX1 (delay) send 128 with FX1 byte 12 at 255 then 0; FX2 (fdnreverb) P1 0, 128, 255 and an impulse-like note (or reverb P1 179 and 240); master punch 0 → 255 with a loop playing; master P2 0 → 255 | dry kept / crossfaded; repeats × 0.75·P1; fdnreverb RT60 0.89 / 2.27 / 23 s (P2 alike) and first arrival at pre-delay + 1370 samples (FX `init` gets `arg2` 0), reverb RT60 ≈ 0.5 s / 1.6 s; compressor gain reduction rising with punch; drive saturating | Q-Z1, Q-Z6, Q-Z7 |
 | 9 | canary mode: note A writes a pattern into `mem`, note B on the same voice reads it back and sounds a 1 kHz tone if it matches | tone on note B: per-voice buffer kept | Q-Z4 |
 | 10 | the workbench's demo sequence on the test engine and on TE's `saw013a`, captured and rendered | spectral difference small per band; note anything systematic | Q-Z1 |
+| 11 | LFO saw (single) (shape 255) on level and on filter, depth 255, speed 32, level or filter at 0: notes in poly with more notes than voices (lead, long release), in mono, and a legato key while another is held | each note restarts one straight fall (linear amplitude on level, an exponential sweep in Hz on the filter) lasting one LFO period (125.6 ms at 120 BPM), stolen voices included (after their ~7 ms fade); the legato key does not restart it | host.md § LFO |
 
 When an item passes, update [host.md](host.md) and the simulator, and upgrade the label to [proven] with the date.
 

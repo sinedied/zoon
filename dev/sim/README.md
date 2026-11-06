@@ -91,7 +91,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 |---|---|
 | Timing | 44.1 kHz, 64-frame blocks; events take effect at the first block boundary at or after their time |
 | Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on latches all 18. Values at step 0 load unsmoothed |
-| LFO | the OS's track LFO on the smoothed words of tracks 1–8 (not arp) and FX1/FX2: the 8 targets, 12 shapes, bipolar depth (124–130 off), synced and free speeds, restarts at notes and at play; tilt reads a flat unit. `render` and FX1/FX2's `renderFX` get the LFO'd words; the arp track gets the lead's words 14–17 |
+| LFO | the OS's track LFO on the smoothed words of tracks 1–8 (not arp) and FX1/FX2: the 8 targets, 12 shapes, bipolar depth (124–130 off), synced and free speeds, note-triggered shapes (bell … saw (single)) restarted at every voice start, a stolen voice's waiting note included (not on legato glides), and synced free-running ones at play; tilt reads a flat unit. `render` and FX1/FX2's `renderFX` get the LFO'd words; the arp track gets the lead's words 14–17 |
 | Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord. Poly: the same note again, else the last free voice, else the oldest released, else the oldest. Note style (byte 17) 86–170 mono, 171–255 legato (the first voice; a held voice only glides: no `onNoteOn`; releasing returns to a held key); **bass is never poly**; drums 64–127 mono and a key's previous hit fades first. A busy voice fades (stage 5, ~7 ms) and the new note starts when it is idle |
 | Pitch | the note's Q32 increment; portamento (byte 12: 64/rate s whatever the interval, legato 16 ms), a new note glides from the track's previous note; bend (±200 cents) and the LFO's vibrato; `pitchSlope = (end − start) >> 6`; the first block of a note slopes from its target (as the OS). Drum tracks: 1024 moved by the bend |
 | `init` | instruments: on a voice's first note, `arg2` = the pack id (0 without `sample builtin`), `mem` = an 8 KB buffer per voice filled with `0x5a`; effects: once, with `mem` = the `memRequest` buffer capped by the track's pool and filled with `0x5a` (not cleared, as on the device) |
@@ -192,10 +192,13 @@ overflow, overwriting `out`, per-voice globals, an envelope that never ends, a t
 half written, writing through `out` on master, reading `params` in `onNoteOn`) and must get its exit code; a clean
 instrument and a pass-through effect (fx1 and master) must pass; the host model's own scenarios must pass (`envelope`:
 release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
-chain; `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off);
+chain; `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
+`lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
+included, and not on a legato glide);
 `tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's) and `tests/arpmodel.c` (every
 pattern's order, the eight speeds, the six styles, the range, the note lengths, the first note, the reset and the
-grid while playing) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
+grid while playing) and `tests/lfomodel.c` (the saw (single) curve, its hold and restart, bell and the triggered
+saw) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
 `no_env_call`, `no_velocity`) must fail; then every template scenario must pass and match its golden.
 
 ## The device bench

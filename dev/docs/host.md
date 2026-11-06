@@ -120,7 +120,7 @@ idle: stage = 0; step = 0; coef = 0x70000000
 | Plug switch on a voice | freed abruptly, then `init(state, track, packId, mem, scratch)` |
 | `init`'s `mem` (instruments) | a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, 44 of them, not cleared between plugs); `arg2` = the plug's sample-pack id; `scratch` = 2 KB at `0x8156F2B8` [code `0x8012d3e4`; untested, Q-Z4] |
 | Velocity | the note's byte, unchanged (no curve); sequencer and preview notes default to 100; 0 is reserved for legato [code] |
-| `onNoteOn`'s `params` | a copy of the note's latched words with the LFO applied (`0x0802EEDC`); stolen notes get the block's copy |
+| `onNoteOn`'s `params` | a copy of the note's latched words with the LFO applied (`0x0802EEDC`); a stolen voice's waiting note gets the block's words, re-evaluated by the LFO at its start |
 
 ## Pitch and portamento
 
@@ -143,15 +143,17 @@ not on the arp track, tape or master [code]:
 |---|---|---|---|---|---|---|---|---|
 | Destination | P1 | P2 | filter | resonance | attack | pitch (vibrato) | pan | level |
 
-| Shape | Free-running (bytes) | Restarted at every note (bytes) |
-|---|---|---|
-| sine | 0–21 | 128–148 |
-| triangle | 22–42 | 149–170 |
-| square (P1…level: a clipped sine; pitch and pan: a true square) | 43–63 | 171–191 |
-| ramp up | 64–85 | 192–212 |
-| random (sample and hold) | 86–106 | 213–233 |
-| tilt (the accelerometer; bipolar on every destination) | 107–127 | — |
-| one-shot ramp down (then stays at 0) | — | 234–255 |
+| Free-running (TE's name) | Bytes | Restarted at every voice start (TE's name) | Bytes | Wave (both) |
+|---|---|---|---|---|
+| sine | 0–21 | **bell** | 128–148 | the same wave; on P1…level `(1 − cos)/2` from 0, so a note-triggered one rises from the knob to the top and back: a bell; on pitch and pan a sine from 0 |
+| triangle | 22–42 | triangle | 149–170 | triangle from 0 (up, then down) |
+| square | 43–63 | square | 171–191 | P1…level: a clipped sine (×4), high first; pitch and pan: a true square |
+| saw | 64–85 | saw | 192–212 | ramp **up** from 0 |
+| random | 86–106 | random | 213–233 | sample and hold, 15 levels, a new one twice per cycle (and at each restart) |
+| gyro | 107–127 | **saw (single)** | 234–255 | gyro: the accelerometer's tilt (bipolar on every destination). Saw (single): **one linear ramp down** from the top to 0 over one LFO period, then 0 (the knob's value) until the next voice start |
+
+Shape index `((word >> 16)·6) >> 14` (≈ 21.3 bytes each); wave handlers `0x815C7C28`, one-shot `0x8012DCE0`:
+`v = (0xFFFFFFFF − φ) >> 1`, and its phase stops at `0xFFFFFFFF` [code].
 
 - **Depth** (byte 13, bipolar): bytes **124–130 = off**; up: `pos = 2·max(d − 0x41800000, 0)` (0.977 at 255), down:
   `neg = 0x7C000000 − 2·min(d, 0x3E000000)` (0.969 at 0). Unipolar shapes move the word **multiplicatively**:
@@ -162,8 +164,20 @@ not on the arp track, tape or master [code]:
   `x = (word − 0x3FFFFFFF) >> 23`, which is `byte − 128` for bytes 128–254 but **128 at byte 255** (its word is
   `0x7FFFFFFF`): 62 s per cycle at 128, 2.8 s at 160, 5.4 Hz at 192, 27 Hz at 224, 81 Hz at 254, **86 Hz (8 blocks)
   at 255** [code, proven by op-free H-23].
-- Resets: at every voice start for shapes ≥ 128 (a pan LFO alternates its start phase), at play start for synced
-  free-running shapes. S&H draws 15 levels twice per cycle from a shared generator.
+- **Saw (single)** is linear in the parameter word, unipolar on every destination (not halved on pitch: up to
+  +381 cents): with depth up it falls from `knob + 0.954·(1 − knob)` to the knob, with depth down it rises from
+  `0.06·knob` to the knob. It is not an exponential: on level (a linear gain in every engine) it is a straight
+  amplitude fade; on the filter (third-octave columns) a sweep that is exponential in Hz; on pitch linear in cents
+  [code].
+- **Restarts** (`0x8012D8E2`: phase 0, a new random value; a pan LFO alternates its start phase 0 / ½): at every
+  **voice start** of the track when the shape byte is ≥ 128, through `Voice::noteOn` → `0x801182B0` → `0x8012DDCE`
+  (reset, then one evaluation that also advances the phase a block) [code]. That covers a free voice, **a stolen or
+  fading voice's waiting note** (it starts from `Voice::render` through the same `Voice::noteOn`, evaluating into
+  the block's words, which the track's later voices then render with), mono (every note steals voice 0) and a
+  same-note retrigger. Not on a **legato** glide (a key while another is held: no voice start), not on the arp
+  track (no LFO). The LFO is per track and layer, so a restart moves every voice of the track; with the sequencer
+  stopped, a live key (layer 1) restarts the sequencer layer's LFO of the track too [code `0x80118316`]. Synced
+  free-running shapes also restart at play start. S&H draws 15 levels twice per cycle from a shared generator.
 - TE's "no LFO" bytes: depth 128, speed 100, target 255, shape 0 [code: factory presets].
 
 ## Arpeggiator

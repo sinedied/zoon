@@ -820,7 +820,10 @@ static void render_voice(int t, Voice *v, uint32_t *params)
         sim_env_free(&v->env);
         v->active = 0;
         v->legato = 0;
-        if (v->pending) {                         /* the block's words, no new LFO evaluation */
+        if (v->pending) {
+            /* the waiting note starts as any voice does (Voice::noteOn): the LFO restarts its note-triggered
+             * shapes and is evaluated into the block's words, which the track's later voices render with too */
+            if (t != OPZ_TRACK_ARP) sim_lfo_note(&tr->lfo, tr->current, params);
             memcpy(tr->note_params, params, sizeof tr->note_params);
             start_note(t, v, v->pending_note, v->pending_id, v->pending_vel, v->started, tr->note_params);
         }
