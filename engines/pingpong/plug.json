@@ -1,0 +1,58 @@
+{
+  "name": "pingpong",
+  "kind": "fx",
+  "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay.",
+  "memoryslot": 25,
+  "engine_version": 1,
+  "plug": {
+    "id": 62902,
+    "version": 1,
+    "name": "pingpong",
+    "trackmask": 768,
+    "flags": 32,
+    "parameter_names": ["feedback", "tone"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "spread",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "how far the echoes swing: 100 hard left and right, 0 both in the middle"
+    },
+    {
+      "name": "start",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "labels": ["left", "right"],
+      "description": "the side of the first echo"
+    },
+    {
+      "name": "offset",
+      "default": 100,
+      "min": 25,
+      "max": 200,
+      "unit": "%",
+      "description": "the second side's delay against the first: 100 even, 75 or 150 for a swung or dotted feel"
+    },
+    {
+      "name": "saturation",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "soft clipping in the loop: warmer, rounder repeats at high feedback"
+    },
+    {
+      "name": "wow",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "tape-like drift of the repeats' pitch (a slow wow and a little flutter, up to 2.2 ms)"
+    }
+  ]
+}

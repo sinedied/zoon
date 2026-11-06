@@ -1,0 +1,15 @@
+# pingpong: a fast tempo (180 BPM) and a sixteenth (timing 1, set with seq 2), on a saw: dense echoes; then pitch
+# bend pushes the tempo (the time glides).
+tempo 180
+steps 48
+tail 1.5
+track fx1
+input saw 220 0.25
+seq 2 1
+param p1 180
+param p2 128
+param level 220
+gain 1
+bend 24 200
+expect sound 0 48
+expect peak_below 0
