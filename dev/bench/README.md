@@ -50,7 +50,11 @@ Top to bottom, in one column on a phone:
   pages: attack, decay, sustain, release; LFO depth (off at 124–130), speed (synced below 128, free above), target
   and shape (detents through the eight targets and the twelve shapes: free-running, restarted at each note,
   one-shot); FX1 send, FX2 send, pan, level. The row names stay left of the knobs until the four knob columns leave
-  no room for them.
+  no room for them. On the **arp** track the lfo row is the arpeggiator, as on the OP-Z (bytes 13–16,
+  [dev/docs/host.md § Arpeggiator](../docs/host.md)): speed (off, 1/4 … 1/64), pattern (manual, up, down, up/down,
+  down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
+  manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
+  arpeggiate from the sequencer clock, also while it's stopped.
 - **Presets** (folding): the engine's presets for the track's slot as keys; a click loads one (its 18 bytes and
   octave). **Write mode** (yellow): a key takes the current sound over, keeping its name, and **+** saves it as a new
   preset at the slot's next free index (a name of up to 11 characters; 14 per slot), straight into the engine's
@@ -100,7 +104,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, and the WebAssembly build against
 opzsim, panic included), `npm run test:e2e:bench` (Playwright: a note moves the meters, no audio/rebuild/monitor/MIDI
 buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the octave, the encoders and
-knobs set bytes, FX in its own section with the fdn reverb alone, a 390 px phone keeps the nav bar on one line with
+knobs set bytes, FX in its own section with the fdn reverb alone, the arp track's page and a held key repeating, a 390 px phone keeps the nav bar on one line with
 its menu and the encoders in view without scrolling sideways, and on a temporary copy of an engine
 (`engines/zz-e2e-*`, removed after) the tweak line stays put, the snapshots menu keeps, loads and deletes, and write
 mode writes presets.json). `node dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global,

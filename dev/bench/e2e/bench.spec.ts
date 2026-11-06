@@ -140,6 +140,53 @@ test("FX has its own section before GLOBAL: the delay and the fdn reverb, nothin
   await expect(page.getByRole("region", { name: "midi" }).locator("p")).toHaveCount(0);
 });
 
+test("on the arp track the lfo row is the arpeggiator, and a held key repeats", async ({ page }) => {
+  await open(page);
+  await page.locator("summary", { hasText: "global" }).click();
+  const track = page.getByRole("slider", { name: "track" });
+  await track.focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(track).toHaveAttribute("aria-valuetext", "arp");
+
+  const rows = page.locator("wb-rows");
+  await expect(rows.getByRole("heading", { name: "arp", exact: true })).toBeVisible();
+  await expect(rows.getByRole("heading", { name: "lfo", exact: true })).toHaveCount(0);
+  // TE's arp bytes 127, 0, 0, 0 (the template's arp preset still held the LFO page's defaults: moved)
+  const knobs = { speed: "1/16", pattern: "manual", style: "1 plain", range: "1 oct" } as const;
+  for (const [name, text] of Object.entries(knobs)) {
+    await expect(rows.getByRole("slider", { name, exact: true })).toHaveAttribute("aria-valuetext", text);
+  }
+  const pattern = rows.getByRole("slider", { name: "pattern", exact: true });
+  await pattern.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(pattern).toHaveAttribute("aria-valuetext", "up");
+  await page.keyboard.press("ArrowDown");
+
+  // count voice (re)starts while one key is held: the arpeggiator plays it every sixteenth
+  await page.evaluate(async () => {
+    const url = "/src/bench.ts"; // the page's own module instance, as Vite serves it
+    const { bench } = (await import(/* @vite-ignore */ url)) as typeof import("../src/bench.ts");
+    const w = window as unknown as { starts: number };
+    w.starts = 0;
+    const last: number[] = [];
+    bench.onMeter((m) => {
+      m.voices.forEach((v, i) => {
+        const was = last[i] ?? 0;
+        if ((was === 0 || was >= 4) && v.stage >= 1 && v.stage <= 3) w.starts++;
+        last[i] = v.stage;
+      });
+    });
+  });
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+  await page.keyboard.down("KeyA");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("KeyA");
+  const starts = await page.evaluate(() => (window as unknown as { starts: number }).starts);
+  expect(starts).toBeGreaterThanOrEqual(4);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

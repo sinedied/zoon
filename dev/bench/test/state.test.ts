@@ -6,6 +6,7 @@ import { modelBytes, P, TRACK } from "../src/model/params.ts";
 import {
   nextPresetIndex,
   PRESET_NAME_MAX,
+  presetBytes,
   presetName,
   presetSlot,
   presetSlotFor,
@@ -128,6 +129,15 @@ describe("presets", () => {
     expect(startBytes(presets, "synth", TRACK.lead)).toEqual(values(2));
     expect(startBytes(presets, "synth", TRACK.chord)[P.lfoDepth]).toBe(128);
     expect(startBytes([], "fx", TRACK.fx1)).toEqual(modelBytes(TRACK.fx1));
+  });
+
+  it("gives the arp track's preset the arpeggiator's bytes when it holds the LFO page's defaults", () => {
+    const lfo = [...values(5).slice(0, 13), 128, 100, 255, 0, 0];
+    const arpPreset = [{ slot: 2, index: 0, name: "pluck", values: lfo }];
+    expect(startBytes(arpPreset, "synth", TRACK.arp).slice(13, 17)).toEqual([127, 0, 0, 0]);
+    expect(presetBytes(lfo, "synth", TRACK.lead)).toEqual(lfo);
+    expect(presetBytes(lfo, "drum", TRACK.arp)).toEqual(lfo);
+    expect(startBytes([], "synth", TRACK.arp).slice(13, 17)).toEqual([127, 0, 0, 0]);
   });
 
   it("overwrites a preset in place, keeping its name, place and other fields", () => {

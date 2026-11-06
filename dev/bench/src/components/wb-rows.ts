@@ -1,10 +1,12 @@
 import { css, html, LitElement, unsafeCSS } from "lit";
 import { base } from "../../../../app/src/styles/shared.ts";
 import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
-import { enumParam, P, type ParamView, paramView } from "../model/params.ts";
+import { ARP_STYLE_HINTS, arpParam, enumParam, formatArpRange, P, type ParamView, paramView } from "../model/params.ts";
 import "./wb-knob.ts";
 
-const ROWS: ReadonlyArray<{ title: string; params: number[]; labels: string[] }> = [
+type Row = { title: string; params: number[]; labels: string[] };
+
+const ROWS: readonly Row[] = [
   {
     title: "envelope",
     params: [P.attack, P.decay, P.sustain, P.release],
@@ -22,8 +24,16 @@ const ROWS: ReadonlyArray<{ title: string; params: number[]; labels: string[] }>
   },
 ];
 
+/** On the arp track the LFO page is the arpeggiator: the same bytes 13–16 (dev/docs/host.md § Arpeggiator). */
+const ARP_ROW: Row = {
+  title: "arp",
+  params: [P.lfoDepth, P.lfoSpeed, P.lfoTarget, P.lfoShape],
+  labels: ["speed", "pattern", "style", "range"],
+};
+
 /**
- * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, lfo, mix.
+ * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, lfo, mix; on
+ * the arp track the lfo row is the arpeggiator (speed, pattern, style, range).
  * Each column sits under its encoder and wears its colour (green, blue, yellow, red), as the pages do on the OP-Z. The
  * columns take the device's proportions from `--dev-w` (the drawn device's width, set by the page). Fires `param`
  * {index, value}.
@@ -33,10 +43,13 @@ export class WbRows extends LitElement {
     bytes: { attribute: false },
     defaults: { attribute: false },
     fx: { type: Boolean },
+    arp: { type: Boolean },
   };
   declare bytes: number[];
   declare defaults: number[];
   declare fx: boolean;
+  /** The engine's track is the arp track: the lfo row is the arpeggiator. */
+  declare arp: boolean;
 
   static styles = [
     base,
@@ -85,6 +98,7 @@ export class WbRows extends LitElement {
     this.bytes = new Array(18).fill(0);
     this.defaults = new Array(18).fill(0);
     this.fx = false;
+    this.arp = false;
   }
 
   #param(index: number, value: number): void {
@@ -96,10 +110,12 @@ export class WbRows extends LitElement {
     const byte = this.bytes[index] ?? 0;
     const reset = this.defaults[index] ?? 0;
     const tone = ENCODER_COLOURS[column]!;
-    const e = enumParam(index);
+    const arp = this.arp && index >= P.lfoDepth && index <= P.lfoShape;
+    const e = arp ? arpParam(index) : enumParam(index);
     if (e) {
       return html`<wb-knob
         tone=${tone}
+        title=${arp && index === P.lfoTarget ? (ARP_STYLE_HINTS[e.index(byte)] ?? "") : ""}
         .options=${e.options}
         .value=${e.index(byte)}
         .reset=${e.index(reset)}
@@ -112,14 +128,14 @@ export class WbRows extends LitElement {
       .value=${byte}
       .reset=${reset}
       .label=${label || view.label}
-      .display=${view.format(byte)}
-      .bipolar=${view.bipolar}
+      .display=${arp ? formatArpRange(byte) : view.format(byte)}
+      .bipolar=${arp ? false : view.bipolar}
       @change=${(ev: CustomEvent<number>) => this.#param(index, ev.detail)}
     ></wb-knob>`;
   }
 
   render() {
-    return ROWS.map(
+    return ROWS.map((row) => (this.arp && row.title === "lfo" ? ARP_ROW : row)).map(
       (row) => html`<section class="row" aria-label=${row.title}>
         <h2>${row.title}</h2>
         ${row.params.map((index, column) => this.#knob(index, row.labels[column]!, column))}

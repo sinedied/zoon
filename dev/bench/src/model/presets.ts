@@ -4,7 +4,7 @@
  */
 
 import type { Preset } from "@op-zoo/opz";
-import { clampByte, defaultBytes, type EngineKind, modelBytes, NUM_PARAMS, TRACK } from "./params.ts";
+import { clampByte, defaultBytes, type EngineKind, migrateArpBytes, modelBytes, NUM_PARAMS, TRACK } from "./params.ts";
 
 /** The preset slot of a track: synth tracks 0 bass … 3 chord, everything else 0. */
 export function presetSlot(track: number): number {
@@ -17,11 +17,20 @@ export function presetsFor(presets: readonly Preset[], kind: EngineKind, track: 
   return presets.filter((p) => p.slot === slot).sort((a, b) => a.index - b.index);
 }
 
-/** What a track gets when it switches to the plug: slot/index 0 of its preset slot, else the defaults. */
+/**
+ * What a track gets when it switches to the plug: slot/index 0 of its preset slot, else the defaults. On the arp track
+ * a preset whose bytes 13–16 are the LFO page's defaults gets the arpeggiator's (presetBytes).
+ */
 export function startBytes(presets: readonly Preset[], kind: EngineKind, track: number): number[] {
   const p = presetsFor(presets, kind, track).find((x) => x.index === 0);
-  if (p && p.values.length === NUM_PARAMS) return p.values.map(clampByte);
-  return kind === "fx" ? modelBytes(track) : defaultBytes();
+  if (p && p.values.length === NUM_PARAMS) return presetBytes(p.values, kind, track);
+  return kind === "fx" ? modelBytes(track) : defaultBytes(kind === "synth" ? track : undefined);
+}
+
+/** A preset's bytes on a track: clamped, and on the synth arp track off the LFO page's defaults (migrateArpBytes). */
+export function presetBytes(values: readonly number[], kind: EngineKind, track: number): number[] {
+  const b = values.map(clampByte);
+  return kind === "synth" && track === TRACK.arp ? migrateArpBytes(b) : b;
 }
 
 /** The device keeps 11 characters of a name and 14 presets per slot. */

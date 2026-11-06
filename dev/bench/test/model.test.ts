@@ -31,11 +31,15 @@ import {
 } from "../src/model/keys.ts";
 import { parseMidi, routeMidi } from "../src/model/midi.ts";
 import {
+  ARP_DEFAULTS,
+  ARP_STYLES,
+  arpParam,
   ccToByte,
   DEFAULT_FX_TIMING,
   defaultBytes,
   enumParam,
   FX_TIMING,
+  formatArpRange,
   formatFdnDecay,
   formatFdnTone,
   formatFilter,
@@ -50,6 +54,7 @@ import {
   lfoSpeedHz,
   lfoTarget,
   MODEL_BYTES,
+  migrateArpBytes,
   modelBytes,
   noteStyle,
   P,
@@ -167,6 +172,72 @@ describe("parameters", () => {
     expect(style.index(200)).toBe(2);
     expect(style.byte(9)).toBe(255);
     expect(enumParam(P.p1)).toBeNull();
+  });
+
+  it("reads the arp track's page as the arpeggiator (host.md § Arpeggiator)", () => {
+    const speed = arpParam(P.lfoDepth)!;
+    const name = (e: typeof speed, b: number) => e.options[e.index(b)];
+    expect([0, 3, 4, 31, 32, 63, 64, 96, 127, 128, 160, 192, 224, 255].map((b) => name(speed, b))).toEqual([
+      "off",
+      "off",
+      "1/4",
+      "1/4",
+      "1/8",
+      "1/8",
+      "1/8T",
+      "1/16",
+      "1/16",
+      "1/16T",
+      "1/32",
+      "1/32T",
+      "1/64",
+      "1/64",
+    ]);
+    // choosing a speed sets its zone's top byte: 1/16 is TE's 127
+    expect(speed.options.map((_, i) => speed.byte(i))).toEqual([0, 31, 63, 95, 127, 159, 191, 223, 255]);
+    const pattern = arpParam(P.lfoSpeed)!;
+    expect([0, 42, 43, 85, 86, 127, 128, 170, 171, 213, 214, 255].map((b) => name(pattern, b))).toEqual([
+      "manual",
+      "manual",
+      "up",
+      "up",
+      "down",
+      "down",
+      "up/down",
+      "up/down",
+      "down/up",
+      "down/up",
+      "random",
+      "random",
+    ]);
+    expect(pattern.options.map((_, i) => pattern.byte(i))).toEqual([0, 43, 86, 128, 171, 214]);
+    const style = arpParam(P.lfoTarget)!;
+    expect(style.options).toEqual(ARP_STYLES);
+    expect([0, 42, 43, 128, 214, 255].map((b) => style.index(b))).toEqual([0, 0, 1, 3, 5, 5]);
+    for (const e of [speed, pattern, style])
+      for (let i = 0; i < e.options.length; i++) expect(e.index(e.byte(i))).toBe(i);
+    // range is continuous: 1 + floor(3 · byte / 256) octaves for one held note
+    expect(arpParam(P.lfoShape)).toBeNull();
+    expect([0, 85, 86, 170, 171, 255].map(formatArpRange)).toEqual([
+      "1 oct",
+      "1 oct",
+      "2 oct",
+      "2 oct",
+      "3 oct",
+      "3 oct",
+    ]);
+  });
+
+  it("starts the arp track at TE's arp bytes, and moves an old page off the LFO defaults", () => {
+    expect(ARP_DEFAULTS).toEqual([127, 0, 0, 0]);
+    expect(defaultBytes(TRACK.arp).slice(13, 17)).toEqual([127, 0, 0, 0]);
+    expect(defaultBytes(TRACK.arp)[P.noteStyle]).toBe(defaultBytes()[P.noteStyle]);
+    expect(defaultBytes(TRACK.lead).slice(13, 17)).toEqual([128, 100, 255, 0]);
+    const old = defaultBytes(TRACK.lead);
+    expect(migrateArpBytes(old).slice(13, 17)).toEqual([127, 0, 0, 0]);
+    expect(migrateArpBytes(old).slice(0, 13)).toEqual(old.slice(0, 13));
+    const set = [...old.slice(0, 13), 200, 43, 86, 255, old[17]!];
+    expect(migrateArpBytes(set)).toEqual(set);
   });
 
   it("maps 7-bit CCs onto bytes with the centre at 128", () => {

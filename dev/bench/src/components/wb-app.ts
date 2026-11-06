@@ -8,7 +8,7 @@ import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { ENCODER_SHARE } from "../model/device.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
-import { P, paramView } from "../model/params.ts";
+import { P, paramView, TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { benchStatus } from "../model/status.ts";
 import { type Sections, store } from "../state.ts";
@@ -693,6 +693,7 @@ export class WbApp extends LitElement {
             .bytes=${bytes}
             .defaults=${defaults}
             .fx=${e?.kind === "fx"}
+            .arp=${e?.kind === "synth" && s.track === TRACK.arp}
             @param=${(ev: CustomEvent<{ index: number; value: number }>) =>
               bench.setParam(s.track, ev.detail.index, ev.detail.value)}
           ></wb-rows>

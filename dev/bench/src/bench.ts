@@ -16,13 +16,14 @@ import {
   defaultBytes,
   defaultTrack,
   LEGACY_FX2_BYTES,
+  migrateArpBytes,
   modelBytes,
   NUM_PARAMS,
   P,
   TRACK,
   tracksFor,
 } from "./model/params.ts";
-import { presetSlotFor, startBytes } from "./model/presets.ts";
+import { presetBytes, presetSlotFor, startBytes } from "./model/presets.ts";
 import { clampTweak, mergeTweaks, type Snapshot, snapshotsJson, tweakTable } from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
@@ -100,6 +101,8 @@ export class Bench {
     /* saved before FX2 became the fdn reverb: untouched reverb defaults become the fdn reverb's */
     if (bytes[TRACK.fx2]?.every((b, i) => b === LEGACY_FX2_BYTES[i])) bytes[TRACK.fx2] = modelBytes(TRACK.fx2);
     if (!bytes[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
+    /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */
+    if (engine.kind === "synth" && bytes[TRACK.arp]) bytes[TRACK.arp] = migrateArpBytes(bytes[TRACK.arp]);
     this.#module = null;
     this.#moduleVersion = -1;
     store.set({
@@ -394,7 +397,7 @@ export class Bench {
       void this.#writePreset(index);
       return;
     }
-    this.setBytes(p.values);
+    this.setBytes(presetBytes(p.values, e.kind, s.track));
     if (p.default_octave !== undefined) this.setOctave(p.default_octave);
   }
 

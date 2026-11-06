@@ -223,6 +223,73 @@ export function enumParam(index: number): EnumParam | null {
   }
 }
 
+/*
+ * The arp track's page (dev/docs/host.md § Arpeggiator): on track 6 the LFO bytes 13–16 are the arpeggiator's speed,
+ * pattern, style and range. TE's arp sounds ship them as 127, 0, 0, 0 (1/16, manual, style 1, range 0).
+ */
+
+export const ARP_DEFAULTS: readonly number[] = [127, 0, 0, 0];
+/** The bytes every other track's LFO page starts with (TE's "no LFO"): an arp page holding them is the old default. */
+const NO_LFO: readonly number[] = [128, 100, 255, 0];
+
+/** Byte 13: off below 4, then one step per 32 bytes (`byte >> 5`). */
+export const ARP_SPEEDS = ["off", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64"] as const;
+export const ARP_PATTERNS = ["manual", "up", "down", "up/down", "down/up", "random"] as const;
+/** Byte 15's six styles: a short name, then what it does. */
+export const ARP_STYLES = ["1 plain", "2 top +12", "3 bass, arp", "4 bass +12", "5 +0/+7/+12", "6 bass, hold"] as const;
+export const ARP_STYLE_HINTS = [
+  "plain",
+  "top note +12 on steps 2, 5 and 8",
+  "bass, then the arp of the notes above it",
+  "as 3, the bass +12 on steps 3 and 6",
+  "arp +0, +7, +12",
+  "bass with P2 +36, the soft arp note held two steps, a rest",
+] as const;
+
+/** Bytes 14 and 15: six zones cut at `byte·3 >> 7`; choosing one sets its first byte. */
+function sixths(options: readonly string[]): EnumParam {
+  return {
+    options,
+    index: (b) => (clampByte(b) * 3) >> 7,
+    byte: (i) => Math.ceil((Math.max(0, Math.min(5, Math.round(i))) * 128) / 3),
+  };
+}
+
+/** The arp page's knobs as enums (speed, pattern, style); null for range (continuous) and every other byte. */
+export function arpParam(index: number): EnumParam | null {
+  switch (index) {
+    case P.lfoDepth:
+      return {
+        options: ARP_SPEEDS,
+        index: (b) => (clampByte(b) < 4 ? 0 : (clampByte(b) >> 5) + 1),
+        // a speed sets its zone's top byte: 1/16 is 127, as TE's arp sounds have it
+        byte: (i) => {
+          const n = Math.max(0, Math.min(8, Math.round(i)));
+          return n === 0 ? 0 : n * 32 - 1;
+        },
+      };
+    case P.lfoSpeed:
+      return sixths(ARP_PATTERNS);
+    case P.lfoTarget:
+      return sixths(ARP_STYLES);
+    default:
+      return null;
+  }
+}
+
+/** Byte 16, range: `1 + floor(3·byte/256)` octaves for one held note (more notes, more copies; random ignores it). */
+export function formatArpRange(byte: number): string {
+  const n = 1 + Math.floor((3 * clampByte(byte)) / 256);
+  return `${n} oct`;
+}
+
+/** An arp page still holding the LFO page's defaults gets the arp's; anything else is kept. */
+export function migrateArpBytes(bytes: readonly number[]): number[] {
+  const out = [...bytes];
+  if (NO_LFO.every((b, i) => out[P.lfoDepth + i] === b)) out.splice(P.lfoDepth, 4, ...ARP_DEFAULTS);
+  return out;
+}
+
 export function clampByte(v: number): number {
   return Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 0;
 }
@@ -308,9 +375,10 @@ export function formatPan(byte: number): string {
 
 /**
  * Bytes a track starts with in the workbench when the engine has no preset for it: the simulator's defaults
- * (sustain 255, filter and pan centred, level 200) with the LFO off (depth 128) and TE's "no LFO" speed/target.
+ * (sustain 255, filter and pan centred, level 200) with the LFO off (depth 128) and TE's "no LFO" speed/target; the
+ * arp track's page is its arpeggiator's instead (ARP_DEFAULTS).
  */
-export function defaultBytes(): number[] {
+export function defaultBytes(track?: number): number[] {
   const b = new Array<number>(NUM_PARAMS).fill(0);
   b[P.sustain] = 255;
   b[P.filter] = 128;
@@ -319,6 +387,7 @@ export function defaultBytes(): number[] {
   b[P.lfoDepth] = 128;
   b[P.lfoSpeed] = 100;
   b[P.lfoTarget] = 255;
+  if (track === TRACK.arp) b.splice(P.lfoDepth, 4, ...ARP_DEFAULTS);
   return b;
 }
 
