@@ -2,8 +2,8 @@
  * Screenshots of the running workbench (npm run bench): node dev/bench/scripts/screenshot.ts OUT_DIR [engine-id].
  * Writes desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up),
  * snapshots-menu.png (the tweaks' snapshots menu, two kept in this browser), global.png (GLOBAL open),
- * presets-write.png (PRESETS in write mode, naming a new one: nothing is written), mobile.png (390 px wide) and
- * mobile-burger.png (its nav menu open). Light mode. For READMEs and reviews; not part of the tests.
+ * presets-write.png (PRESETS in write mode, naming a new one: nothing is written), arp-page.png (the arp track's
+ * page under the OP-Z, a key held), mobile.png (390 px wide) and mobile-burger.png (its nav menu open). Light mode. For READMEs and reviews; not part of the tests.
  */
 
 import { mkdirSync } from "node:fs";
@@ -64,8 +64,29 @@ await desktop.waitForTimeout(200);
 const tweaks = (await desktop.locator("wb-tweaks").boundingBox())!;
 await desktop.screenshot({
   path: join(dir, "snapshots-menu.png"),
+  fullPage: true,
   clip: { x: tweaks.x - 16, y: tweaks.y + tweaks.height - 260, width: tweaks.width + 32, height: 400 },
 });
+
+await desktop.keyboard.press("Escape");
+const arp = await page(browser, 1366, 1000);
+await arp.locator("summary", { hasText: "global" }).click();
+await arp.getByRole("slider", { name: "track" }).focus();
+await arp.keyboard.press("Home");
+await arp.keyboard.press("ArrowUp");
+await arp.keyboard.press("ArrowUp");
+await arp.locator("summary", { hasText: "global" }).click();
+await arp.locator("body").click({ position: { x: 2, y: 2 } });
+await arp.keyboard.down("KeyA");
+await arp.waitForTimeout(700);
+const device = (await arp.locator("wb-opz").boundingBox())!;
+const rows = (await arp.locator("wb-rows").boundingBox())!;
+await arp.screenshot({
+  path: join(dir, "arp-page.png"),
+  fullPage: true,
+  clip: { x: device.x - 16, y: device.y - 16, width: device.width + 32, height: rows.y + rows.height - device.y + 32 },
+});
+await arp.keyboard.up("KeyA");
 
 const mobile = await page(browser, 390, 844);
 await mobile.screenshot({ path: join(dir, "mobile.png"), fullPage: true });
@@ -74,5 +95,5 @@ await mobile.waitForTimeout(200);
 await mobile.screenshot({ path: join(dir, "mobile-burger.png") });
 await browser.close();
 console.log(
-  `wrote ${["desktop", "nav", "opz", "global", "presets-write", "snapshots-menu", "mobile", "mobile-burger"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
+  `wrote ${["desktop", "nav", "opz", "global", "presets-write", "snapshots-menu", "arp-page", "mobile", "mobile-burger"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
 );
