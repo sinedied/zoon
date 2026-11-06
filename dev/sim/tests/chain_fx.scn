@@ -1,0 +1,18 @@
+# Host self-test: FX1/FX2 effect selection and the master chorus. FX1 = dist and FX2 = chorus2 (wet only, sent from
+# the lead), the master chorus at P1 128 on the mix, with a pitch bend on FX1 (dist reads it).
+chain on
+fx1 dist
+fx2 chorus2
+tempo 120
+steps 8
+tail 0.5
+track lead
+preset 0 0 0 40 200 10 200 160 128 0 128 200 0 128 100 255 0 0
+note 0 C4 6 120
+track fx1
+param p1 128
+bend 3 -100
+track master
+param p1 128
+expect sound 0 6
+expect peak_below -1

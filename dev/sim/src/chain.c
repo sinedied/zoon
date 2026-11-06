@@ -2,8 +2,9 @@
  * chain.c — the OS's audio chain after the engines, opt-in (`chain on`, `--chain`, host_chain): per instrument track
  * the track filter (unless plug flag 0x04), the DC blocker, the group and track gains, the FX1/FX2/tape sends and the
  * dry crossfade; the drum and synth buses and their soft clip; FX1 and FX2 run op-zoo's models of TE's effects
- * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model) or the effect under test on its track, each followed by its track filter and DC blocker; tape (only the effect under
- * test); the master stage. dev/docs/host.md describes the OS behaviour this models; the code is our own.
+ * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model) or the effect under test on its track, each
+ * followed by its track filter and DC blocker; tape (only the effect under test); the master plug (op-zoo's model
+ * of TE's chorus, or the effect under test) and the master stage. dev/docs/host.md describes the OS behaviour this models; the code is our own.
  *
  * Integer Q31 maths on interleaved stereo blocks, like the engines, so renders are the same on every machine.
  */
@@ -26,6 +27,10 @@ static fract32 s_group[2];                          /* smoothed drum/synth level
 static SimDelay s_delay;             /* FX1 only (its 2 MB line fits FX1's pool only) */
 static SimReverb s_reverb[2];         /* one per FX track */
 static SimFdn s_fdn[2];
+static SimDist s_dist[2];
+static SimCrush s_crush[2];
+static SimChorus2 s_chorus2[2];
+static SimChorus s_chorus;            /* the master plug */
 static SimMaster s_master;
 
 static fract32 q(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
@@ -48,20 +53,31 @@ void chain_reset(void)
     for (int g = 0; g < 2; g++) s_group[g] = (fract32)opz_param_from_byte(g_mixer.level[g]);
     chain_fx_reset(0);
     chain_fx_reset(1);
+    sim_chorus_reset(&s_chorus);
     sim_master_reset(&s_master);
 }
 
 /* ---- the effects on FX1/FX2: TE's plug ids, the OP-Z's slot lists, a project's bytes for each ---------------- */
 
+/* Each effect's memRequest as TE's plug asks it; a track offers it only if it fits that track's pool. Bytes: a
+ * project's (delay, reverb, fdn reverb, chorus2) or TE's preset (dist, crush: dry level 0, insert-like), LFO off. */
 static const struct {
     int plug;
     const char *name;
-    uint8_t fx1, fx2;            /* offered on FX1 / FX2 */
+    uint8_t fx1, fx2;            /* in the OP-Z's slot list of FX1 / FX2 */
+    uint32_t mem;
     uint8_t bytes[OPZ_NUM_PARAMS];
 } k_fx[] = {
-    { SIM_FX_DELAY, "delay", 1, 0, { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
-    { SIM_FX_REVERB, "reverb", 1, 1, { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
-    { SIM_FX_FDNREVERB, "fdnreverb", 1, 1, { 114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
+    { SIM_FX_DELAY, "delay", 1, 0, 0x200000,
+      { 160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
+    { SIM_FX_REVERB, "reverb", 1, 1, 0x1c740,
+      { 179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
+    { SIM_FX_DIST, "dist", 1, 1, 0, { 0, 127, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 0, 128, 100, 255, 0, 0 } },
+    { SIM_FX_CRUSH, "crush", 1, 1, 0, { 90, 136, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 0, 128, 100, 255, 0, 0 } },
+    { SIM_FX_FDNREVERB, "fdnreverb", 1, 1, 0x3a6c4,
+      { 114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
+    { SIM_FX_CHORUS2, "chorus2", 1, 1, 0x8000,
+      { 20, 255, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0 } },
 };
 
 static int fx_index(int plug)
@@ -74,7 +90,10 @@ static int fx_index(int plug)
 int sim_fx_allowed(int track, int plug)
 {
     int i = fx_index(plug);
-    return i >= 0 && (track == OPZ_TRACK_FX1 ? k_fx[i].fx1 : track == OPZ_TRACK_FX2 ? k_fx[i].fx2 : 0);
+    if (i < 0) return 0;
+    if (track == OPZ_TRACK_FX1) return k_fx[i].fx1 && k_fx[i].mem <= OPZ_FX1_POOL_BYTES;
+    if (track == OPZ_TRACK_FX2) return k_fx[i].fx2 && k_fx[i].mem <= OPZ_FX2_POOL_BYTES;
+    return 0;
 }
 
 const char *sim_fx_name(int plug)
@@ -103,6 +122,9 @@ void chain_fx_reset(int k)
     case SIM_FX_DELAY: sim_delay_reset(&s_delay); break;
     case SIM_FX_REVERB: sim_reverb_reset(&s_reverb[k]); break;
     case SIM_FX_FDNREVERB: sim_fdn_reset(&s_fdn[k]); break;
+    case SIM_FX_DIST: sim_dist_reset(&s_dist[k]); break;
+    case SIM_FX_CRUSH: sim_crush_reset(&s_crush[k]); break;
+    case SIM_FX_CHORUS2: sim_chorus2_reset(&s_chorus2[k]); break;
     default: break;
     }
 }
@@ -184,13 +206,19 @@ static void fx_return(int track, fract32 *out)
     for (int i = 0; i < SIM_BLOCK_VALUES; i++) s_main[i] = add(s_main[i], out[i]);
 }
 
-/* FX1's or FX2's model on its input (the gain byte x mute is 255: gain 1). */
+/* FX1's or FX2's model on its input (the gain byte x mute is 255: gain 1). dist and crush read the track's bend
+ * (MIDI pitch bend on its channel), +/-200 cents as +/-1.0. */
 static void fx_model_render(int k, int track, const uint32_t *p, const fract32 *in, fract32 *out)
 {
+    int cents = g_tracks[track].bend;
+    fract32 bend = cents >= 200 ? SIM_FULL : (fract32)((int64_t)cents * 2147483647 / 200);
     switch (g_mixer.fx_model[k]) {
     case SIM_FX_DELAY: sim_delay_render(&s_delay, p, fx_timing(track), in, out, SIM_FULL); break;
     case SIM_FX_REVERB: sim_reverb_render(&s_reverb[k], p, in, out, SIM_FULL); break;
     case SIM_FX_FDNREVERB: sim_fdn_render(&s_fdn[k], p, fx_timing(track), in, out, SIM_FULL); break;
+    case SIM_FX_DIST: sim_dist_render(&s_dist[k], p, bend, in, out, SIM_FULL); break;
+    case SIM_FX_CRUSH: sim_crush_render(&s_crush[k], p, bend, in, out, SIM_FULL); break;
+    case SIM_FX_CHORUS2: sim_chorus2_render(&s_chorus2[k], p, in, out, SIM_FULL); break;
     default: memset(out, 0, sizeof(fract32) * SIM_BLOCK_VALUES); break;
     }
 }
@@ -221,8 +249,10 @@ void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx)
         else fx_model_render(k, track, p, s_fxin[k], out);
         fx_return(track, out);
     }
-    if (g_mixer.fx_engine_track == OPZ_TRACK_MASTER)       /* in place on the main mix */
+    if (g_mixer.fx_engine_track == OPZ_TRACK_MASTER)       /* the master plug, in place on the main mix */
         render_fx(OPZ_TRACK_MASTER, g_tracks[OPZ_TRACK_MASTER].current, s_main, NULL);
+    else
+        sim_chorus_render(&s_chorus, g_tracks[OPZ_TRACK_MASTER].current, s_main);
     sim_master_render(&s_master, g_tracks[OPZ_TRACK_MASTER].current, s_main);
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         l[i] = s_main[2 * i];

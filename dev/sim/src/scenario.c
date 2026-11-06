@@ -198,6 +198,8 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 if (byte(argv[1 + i], &b0)) FAIL("preset values are 18 bytes 0..255");
                 sc->params[track][i] = (uint8_t)b0;
             }
+            sc->preset[track] = 1;
+            sc->param_set[track] = 0;
         } else if (!strcmp(cmd, "param")) {
             if (argc != 3 && argc != 4) FAIL("param NAME VALUE [STEP]");
             int idx = param_from_name(argv[1]);
@@ -206,6 +208,7 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             if (argc == 4 && (!num(argv[3], &d) || d < 0)) FAIL("bad step %s", argv[3]);
             if (d == 0) {
                 sc->params[track][idx] = (uint8_t)b0;   /* loaded with the project: no smoothing */
+                sc->param_set[track] |= 1u << idx;
             } else {
                 SimEvent *e = new_event(sc, EV_PARAM, track, at_step(sc, d), 0);
                 e->index = idx;

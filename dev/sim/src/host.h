@@ -104,6 +104,8 @@ typedef struct Scenario {
     int64_t frames;
     uint8_t params[SIM_TRACKS][OPZ_NUM_PARAMS]; /* bytes at the start, loaded unsmoothed */
     uint8_t used[SIM_TRACKS];
+    uint8_t preset[SIM_TRACKS];      /* a `preset` line set the track's bytes */
+    uint32_t param_set[SIM_TRACKS];  /* bytes a step-0 `param` line set (a bit per index) */
     int fx_track;                               /* the effect's track when the engine is an effect */
     int sample;                                 /* `sample builtin` on the instrument tracks */
     fract32 gain;
@@ -265,9 +267,9 @@ void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
-int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared;
-                                                   its bytes stay (sim_fx_bytes has its defaults). 0, or -1 if the
-                                                   OP-Z doesn't offer it there */
+int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared
+                                                   and its bytes loaded (sim_fx_bytes, as picking the plug). 0, or
+                                                   -1 if the OP-Z doesn't offer it there */
 void host_set_note_length(int track, int byte); /* a track's note length (arp notes' gate; default 64 = 10 ticks) */
 void host_tick(int tick, int64_t time);         /* one sequencer tick (sim_seq_clock): the arpeggiator */
 extern SimArp g_arp;                            /* the arp track's arpeggiator */
@@ -319,6 +321,29 @@ typedef struct SimFdn {
     fract32 line[SIM_FDN_LINES][6144], ap[SIM_FDN_LINES][512], ring[19880];
 } SimFdn;
 
+typedef struct SimDist {
+    fract32 lp[2][4], y[2][4], u1[2][4], g[2];   /* per channel, per stage: low-pass, DC blocker; output gains */
+} SimDist;
+
+typedef struct SimCrush {
+    int32_t phase[2];        /* the next grab, 16.16 samples from the block start */
+    fract32 y[2], h[2], g[2];
+} SimCrush;
+
+#define SIM_CHORUS2_LEN 4096
+typedef struct SimChorus2 {
+    uint32_t w, phase;
+    fract32 hp[2], x1[2], g[2], depth;
+    fract32 line[2][SIM_CHORUS2_LEN];   /* 32 KB, TE's memRequest */
+} SimChorus2;
+
+#define SIM_CHORUS_LEN 2048
+typedef struct SimChorus {
+    uint32_t w;
+    fract32 hp[2], x1[2], x[4], y[4];
+    fract32 line[SIM_CHORUS_LEN];
+} SimChorus;
+
 /* The effects the chain can run on FX1/FX2 (op-zoo's models of TE's plugs), by TE's plug id; and the master's. */
 enum { SIM_FX_CHORUS2 = 13, SIM_FX_DELAY = 34, SIM_FX_REVERB = 35, SIM_FX_CHORUS = 39, SIM_FX_FDNREVERB = 43,
        SIM_FX_DIST = 99, SIM_FX_CRUSH = 109 };
@@ -351,6 +376,14 @@ void sim_reverb_reset(SimReverb *s);
 void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain);
 void sim_fdn_reset(SimFdn *s);
 void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
+void sim_dist_reset(SimDist *s);
+void sim_dist_render(SimDist *s, const uint32_t *params, fract32 bend, const fract32 *in, fract32 *out, fract32 gain);
+void sim_crush_reset(SimCrush *s);
+void sim_crush_render(SimCrush *s, const uint32_t *params, fract32 bend, const fract32 *in, fract32 *out, fract32 gain);
+void sim_chorus2_reset(SimChorus2 *s);
+void sim_chorus2_render(SimChorus2 *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain);
+void sim_chorus_reset(SimChorus *s);
+void sim_chorus_render(SimChorus *s, const uint32_t *params, fract32 *main_mix);   /* master, in place */
 
 void chain_reset(void);
 void chain_fx_reset(int k);   /* FX1's (k 0) or FX2's (k 1) model state only (its lines cleared) */

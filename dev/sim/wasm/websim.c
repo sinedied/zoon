@@ -271,8 +271,9 @@ WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
 }
 
 /* The effect FX1 (8) or FX2 (9) runs, by TE's plug id: FX1 34 delay (default), 35 reverb, 99 dist, 109 crush,
- * 43 fdn reverb, 13 chorus2; FX2 the same without delay (default 43). Its tail is cleared; the track's bytes stay
- * (ws_fx_model_bytes has the model's). 0, or -1 when the OP-Z does not offer it there. Call after ws_setup. */
+ * 43 fdn reverb, 13 chorus2; FX2 the same without delay (default 43). Its tail is cleared and the track gets the
+ * model's bytes (ws_fx_model_bytes), as picking the plug on the OP-Z applies its preset; ws_track_param after it to
+ * change them. 0, or -1 when the OP-Z does not offer it there (nothing changes). Call after ws_setup. */
 WS_EXPORT("ws_fx_model") int ws_fx_model(int track, int plug)
 {
     int r = host_set_fx_model(track, plug);

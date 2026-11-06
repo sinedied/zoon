@@ -54,8 +54,8 @@ Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WAS
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
-| `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state; set its bytes after |
-| `ws_fx_model_bytes(plug)` | the 18 bytes a project gives that effect (a pointer), for a reset button; NULL if unknown |
+| `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
+| `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
 | `ws_loop_input()` | external audio (a loop) for the next block, 128 interleaved Q31 values: it plays in the lead track's place (with the chain on, through the lead's filter, sends, pan and level, added to the lead's voices); cleared after each block. The same buffer as `ws_input` |
@@ -122,7 +122,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
-| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the master plug (TE's chorus), the volume knob, the IIR helpers, the overload killer, the second voice layer |
+| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer, the OS forcing FX1/FX2's pan and level (host.md § FX tracks: the simulator applies their bytes) |
 
 **The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
@@ -131,10 +131,18 @@ the dry crossfade by FX1/FX2's byte 12, the drum and synth buses and their soft 
 (tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = op-zoo's fdn reverb** (TE's `fdnreverb`, plug 43:
 six feedback delay lines with allpasses, P1 decay, P2 damping and low cut, the FX timing as pre-delay; `fx2 reverb`
 or `--fx2 reverb` for op-zoo's model of TE's `reverb`, plug 35: P1 decay, P2 low cut and early taps), both wet-only
-with pan as balance, then their filter and DC blocker; the master filter, DC blocker,
-compressor (driven by the mixer's punch level) and the master level × drive (master P2). Tracks a scenario does not
-set get a project's bytes (FX1 delay 160/200, FX2 fdn reverb 114/52 with filter 112 as TE sets them, or reverb
-179/127; dry level 255, level 255; master compressor bytes
+with pan as balance, then their filter and DC blocker. `fx1`/`fx2` (`--fx1`/`--fx2`, `host_set_fx_model`) pick
+another effect from the OP-Z's slot lists, each op-zoo's model of TE's plug: **dist** (99: four 2×-rate drive stages,
+P1 drive, P2 low-pass then low cut, bend), **crush** (109: a sample-and-hold rate reducer with a level-dependent
+hold, P2 smoother resonant above 181, bend) and **chorus2** (13: two cross-mixed lines on a triangle LFO, P1 speed,
+P2 depth), plus reverb and fdnreverb on either track (each slot has its own state; a model is offered on a track
+only if TE's memory request fits its pool). Then the master plug, op-zoo's **chorus** (39: four LFO taps on the
+mono sum, master P1 = amount, 0 = bypass; skipped when an effect under test is on master), the master filter, DC
+blocker,
+compressor (driven by the mixer's punch level) and the master level × drive (master P2). FX1, FX2 and
+master tracks without a `preset` line get a project's bytes (FX1 delay 160/200, FX2 fdn reverb 114/52 with filter 112 as TE sets them, reverb
+179/127, chorus2 20/255; dry level 255, level 255) or TE's preset (dist 0/127, crush 90/136, both dry level 0: inserts),
+with the LFO off (`ws_fx_model_bytes` gives them; master P1 0, the chorus bypassed; master compressor bytes
 182/232). Mixer defaults: drum and synth 128, punch 48, master 128 (`mixer`). An effect under test replaces the model
 on its track (or runs on tape or in place on master); the scenario's input plays as the lead track, routed by the
 lead's sends. The output is the OP-Z's before its volume knob.
@@ -183,7 +191,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `sample builtin` | the instrument tracks get a sample pack (its id as `init`'s `arg2`, served by `getSample`) |
 | `seq ID VALUE` | `sequencerGetValue` returns VALUE for id 0–15 |
 | `chain on\|off` | the OS's chain after the engine (filter, mixer, sends, FX1 delay, FX2 fdn reverb, master); default off |
-| `fx1 MODEL`, `fx2 MODEL` | FX1/FX2's effect in the chain (the OP-Z's slot lists: FX1 `delay` (default), `reverb`, `dist`, `crush`, `fdnreverb`, `chorus2`; FX2 the same without `delay`, default `fdnreverb`); else `--fx1`/`--fx2` |
+| `fx1 MODEL`, `fx2 MODEL` | FX1/FX2's effect in the chain (the OP-Z's slot lists: FX1 `delay` (default), `reverb`, `dist`, `crush`, `fdnreverb`, `chorus2`; FX2 the same without `delay`, default `fdnreverb`); else `--fx1`/`--fx2`. The track starts from the model's bytes unless a `preset` line gives them; `param` lines apply on top |
 | `source DIR` | for an effect: a synth engine folder (from the repository root) playing the instrument tracks (`track lead`, notes …) into it; `opz sim` builds it and passes `--source` |
 | `flags N` | the plug's flags byte (`0x04` skips the track filter, `0x20` squares FX sends); else `--flags` |
 | `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
@@ -213,10 +221,15 @@ overflow, overwriting `out`, per-voice globals, an envelope that never ends, a t
 half written, writing through `out` on master, reading `params` in `onNoteOn`) and must get its exit code; a clean
 instrument and a pass-through effect (fx1 and master) must pass; the host model's own scenarios must pass (`envelope`:
 release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
-chain; `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
+chain; `chain_fx`: dist and chorus2 on FX1/FX2 and the master chorus (`chain_fx_bad`: delay is refused on FX2);
+`fx_source`: an effect fed by a source synth (`fx_source_missing`: a `source` line without `--source` is refused);
+`fx_pool_clamp`: an effect requesting FX1's 2 MB and clamping by track runs on FX2 without a warning (`fx_pool_huge`:
+above 2 MB warns); `arp`, `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
 `lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
 included, and not on a legato glide);
-`tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's) and `tests/arpmodel.c` (every
+`tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's), `tests/fxcolor.c` (dist's gain,
+tone and bend laws, crush's impulse, hold law, smoother and Nyquist resonance, chorus2's delays along its LFO and
+stereo, the master chorus's bypass and widening, against TE's measured values) and `tests/arpmodel.c` (every
 pattern's order, the eight speeds, the six styles, the range, the note lengths, the first note, the reset and the
 grid while playing) and `tests/lfomodel.c` (the saw (single) curve, its hold and restart, bell and the triggered
 saw) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,

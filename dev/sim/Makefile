@@ -79,10 +79,14 @@ $(BUILD)/lfomodel: tests/lfomodel.c src/lfo.c src/callbacks.c src/host.h $(wildc
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/lfomodel.c src/lfo.c src/callbacks.c -lm
 
+$(BUILD)/fxcolor: tests/fxcolor.c src/drive.c src/chorus.c src/callbacks.c src/host.h $(wildcard $(SDK)/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxcolor.c src/drive.c src/chorus.c src/callbacks.c -lm
+
 fixtures: $(FIXTURES)
 templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)
 
-test: all fixtures templates $(BUILD)/fxmodels $(BUILD)/arpmodel $(BUILD)/lfomodel
+test: all fixtures templates $(BUILD)/fxmodels $(BUILD)/fxcolor $(BUILD)/arpmodel $(BUILD)/lfomodel
 	@sh tests/run.sh $(BUILD)
 
 # ---- WebAssembly: the host and one engine in one module, for an in-browser preview ---------------------------------

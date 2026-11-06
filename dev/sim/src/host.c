@@ -227,7 +227,13 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
         const uint8_t *model = t == OPZ_TRACK_FX1 || t == OPZ_TRACK_FX2 ? sim_fx_bytes(g_mixer.fx_model[t - OPZ_TRACK_FX1])
                                : t == OPZ_TRACK_MASTER                 ? k_master_bytes
                                                                        : NULL;
-        if (model && !sc->used[t] && t != g_mixer.fx_engine_track) load_bytes(tr, model);
+        /* FX1/FX2's model and the master: a project's bytes unless a `preset` line gives them (`param` lines apply on
+         * top); the effect under test's track keeps the scenario's */
+        if (model && !sc->preset[t] && t != g_mixer.fx_engine_track) {
+            uint8_t bytes[OPZ_NUM_PARAMS];
+            for (int i = 0; i < OPZ_NUM_PARAMS; i++) bytes[i] = sc->param_set[t] >> i & 1 ? sc->params[t][i] : model[i];
+            load_bytes(tr, bytes);
+        }
         if (s_inst && t < SIM_INSTR_TRACKS && sc->used[t]) {
             tr->nvoices = k_voices[t];
             for (int v = 0; v < tr->nvoices; v++) {
@@ -320,6 +326,7 @@ int host_set_fx_model(int track, int plug)
     int k = track - OPZ_TRACK_FX1;
     g_mixer.fx_model[k] = plug;
     chain_fx_reset(k);
+    if (g_mixer.fx_engine_track != track) load_bytes(&g_tracks[track], sim_fx_bytes(plug));   /* as picking the plug */
     return 0;
 }
 

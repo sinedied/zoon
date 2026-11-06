@@ -1,0 +1,4 @@
+# FX2 does not offer the delay (exit 1).
+chain on
+fx2 delay
+steps 1

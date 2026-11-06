@@ -24,7 +24,7 @@ check() { # check NAME ENGINE SCENARIO EXPECTED_EXIT [opzsim options...]
 }
 
 F="$B/fixtures"
-for model in fxmodels arpmodel lfomodel; do
+for model in fxmodels fxcolor arpmodel lfomodel; do
     if "$B/$model" >"$OUT/$model.log" 2>&1; then
         passed=$((passed + 1))
         echo "ok      $model ($(grep -c '^ok' "$OUT/$model.log") checks)"
@@ -69,6 +69,8 @@ check lfo_oneshot_legato "$F/good_sine.dylib" tests/lfo_oneshot_legato.scn 0
 check arp_off "$F/good_sine.dylib" tests/arp_off.scn 0
 check arp_playing "$F/good_sine.dylib" tests/arp_playing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
+check chain_fx "$F/good_sine.dylib" tests/chain_fx.scn 0
+check chain_fx_bad "$F/good_sine.dylib" tests/chain_fx_bad.scn 1
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0
 check fx_source "$F/fx_passthrough.dylib" tests/fx_source.scn 0 --source "$F/good_sine.dylib"
 check fx_source_missing "$F/fx_passthrough.dylib" tests/fx_source_dir.scn 1
