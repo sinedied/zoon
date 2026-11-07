@@ -1,5 +1,5 @@
-import type { CatalogEntry } from "@op-zoo/opz";
-import { TRACKS } from "@op-zoo/opz";
+import type { CatalogEntry } from "@op-zoo/core";
+import { TRACKS } from "@op-zoo/core";
 import { describe, expect, it } from "vitest";
 import { base64ToBytes, bundleFromCatalog, fitsTrack } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";

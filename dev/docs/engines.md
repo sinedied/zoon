@@ -200,7 +200,7 @@ missing → 0) [code]:
 |---|---|
 | **TE (never use)** | 4 ep · 9 tapetwo, 10 sampleplayergain, 13 fm003b, 16 saw013a, 18 organ, 27 analoga · 59 chord, 60 chorus, 61 delay, 62 digital, 66 reverb, 68 synthsampler, 70 volt, 77 electric, 78 dist, 79 crush, 82 ministringshort, 83 cluster, 88 chorus2, 89 fdnreverb |
 | op-free (avoid: a user may run both) | 50 KB 7, 6, 5, 3, 2 · 10 KB 57→28 · 5 KB 87→84, 81, 80, 76→71, 69, 67, 65→63 |
-| **op-zoo** (allocated top down; authority `dev/sdk/memory-slots.md`, `packages/opz` `OP_ZOO_SLOTS`) | 50 KB **1** · 10 KB **26→19, 17, 15, 14, 12, 11, 8** · 5 KB **58**. Slot 0 is the missing-slot fallback: avoid |
+| **op-zoo** (allocated top down; authority `dev/sdk/memory-slots.md`, `packages/core` `OP_ZOO_SLOTS`) | 50 KB **1** · 10 KB **26→19, 17, 15, 14, 12, 11, 8** · 5 KB **58**. Slot 0 is the missing-slot fallback: avoid |
 
 Rules: **one engine per slot, ever** (all `plugs.json` engines load at boot; the later path overwrites the earlier,
 whose pointers then jump into foreign code). **Removing a plug never frees its slot** (orphan definitions still

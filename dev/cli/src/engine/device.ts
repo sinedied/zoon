@@ -10,7 +10,7 @@ import {
   type SlotWindow,
   slotWindow,
   verifyEngine,
-} from "@op-zoo/opz";
+} from "@op-zoo/core";
 import type { EngineDir } from "./engine-dir.ts";
 import type { Toolchain } from "./toolchain.ts";
 import { writeTweakHeader } from "./tweaks.ts";

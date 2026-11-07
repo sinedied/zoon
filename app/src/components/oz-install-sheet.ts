@@ -1,4 +1,4 @@
-import type { CatalogLookup } from "@op-zoo/opz";
+import type { CatalogLookup } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../flows/restore.ts";
 import { executeInstall, type PreparedInstall, prepareInstall, type SlotEdit } from "../flows/sounds.ts";

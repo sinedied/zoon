@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type CatalogEntry, type EngineManifest, PLUG_IDS, verifyEngine } from "@op-zoo/opz";
+import { type CatalogEntry, type EngineManifest, PLUG_IDS, verifyEngine } from "@op-zoo/core";
 import type { Plugin } from "vite";
 
 const VIRTUAL_ID = "virtual:op-zoo-catalog";

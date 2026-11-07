@@ -37,7 +37,7 @@
 #error "opz_tweak_defs.h is missing: build with the dev CLI (npm run opz -- sim|build|wasm), which generates it from plug.json"
 #endif
 
-/* The size of the workbench's live table (packages/opz MAX_TWEAKS). */
+/* The size of the workbench's live table (packages/core MAX_TWEAKS). */
 #define OPZ_TWEAK_MAX 32
 
 #ifdef OPZ_TWEAKS_LIVE

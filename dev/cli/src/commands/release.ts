@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLUG_IDS } from "@op-zoo/opz";
+import { PLUG_IDS } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { pickReleasedPlugId, updateAllocation, usedResources } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";

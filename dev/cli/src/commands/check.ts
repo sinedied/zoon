@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { OP_ZOO_SLOTS, validateManifest, validatePresets } from "@op-zoo/opz";
+import { OP_ZOO_SLOTS, validateManifest, validatePresets } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { deviceBuild } from "../engine/device.ts";
 import {
@@ -19,7 +19,7 @@ const usage = `usage: opz check [engine-dir...] [--no-device] [--toolchain DIR] 
 
 The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/test-engines/*/ with a
 plug.json, and the SDK templates):
-  manifest  plug.json and presets.json against the schema (packages/opz/src/engine/manifest.ts)
+  manifest  plug.json and presets.json against the schema (packages/core/src/engine/manifest.ts)
   sim       every tests/*.scn in opzsim with the ABI checks; warnings fail too
   golden    every render matches tests/golden/<scenario>.sha256 (write them with opz golden)
   device    the Blackfin build links into its slot and verifies (SDK templates: in slot ${OP_ZOO_SLOTS[5][0]}, the 5 KB class);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Preset, validateManifest, validatePresets, verifyEngine } from "@op-zoo/opz";
+import { type Preset, validateManifest, validatePresets, verifyEngine } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { readAllocations } from "../engine/allocations.ts";
 import { type EngineDir, listEngines, loadEngine, readJson, rel, sourcesMtime } from "../engine/engine-dir.ts";

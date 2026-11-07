@@ -4,7 +4,7 @@
  * tweaks. Components read `store` and call these actions; no DOM here beyond the audio and MIDI APIs.
  */
 
-import type { TweakDef } from "@op-zoo/opz";
+import type { TweakDef } from "@op-zoo/core";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";

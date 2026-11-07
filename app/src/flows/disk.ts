@@ -13,7 +13,7 @@ import {
   quickBackup,
   runDiskRestore,
   snapshotFromBackup,
-} from "@op-zoo/opz";
+} from "@op-zoo/core";
 import { getMeta, setMeta } from "../services/backup-db.ts";
 import { APP_ID, type AppController, backupSteps, message } from "../state/app.ts";
 

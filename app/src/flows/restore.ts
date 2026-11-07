@@ -10,7 +10,7 @@ import {
   type RestorePlan,
   runRestore,
   snapshotFromBackup,
-} from "@op-zoo/opz";
+} from "@op-zoo/core";
 import type { GridTrack } from "../components/oz-slot-grid.ts";
 import type { StepLight } from "../components/oz-steps.ts";
 import type { BackupRecord } from "../services/backup-db.ts";

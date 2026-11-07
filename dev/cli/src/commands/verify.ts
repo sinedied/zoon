@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineKind, verifyEngine } from "@op-zoo/opz";
+import { type EngineKind, verifyEngine } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { formatReport } from "../engine/device.ts";
 import { loadEngine, rel } from "../engine/engine-dir.ts";

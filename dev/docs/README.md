@@ -48,7 +48,7 @@ also bind anyone testing by hand.
 
 1. **Never send unknown SysEx or update-mode console commands.** The update-mode console is a root shell: type
    `0x15` formats the NAND on its header alone; others write SPI flash, files, or run code. Only the whitelisted
-   frames in `packages/opz` and `dev/cli` may reach a device ([firmware.md](firmware.md#update-mode-console)).
+   frames in `packages/core` and `dev/cli` may reach a device ([firmware.md](firmware.md#update-mode-console)).
 2. **Never send `debug-crash`**, nor `restart-into-bootloader` from a script ([device.md](device.md#hidden-sysex-text-commands)).
 3. **Never write into the factory sample-pack folders** of the content-mode disk (`samplepacks/<track>-<name>/…`):
    files written there cannot be removed from the computer again.

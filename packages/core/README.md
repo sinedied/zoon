@@ -1,4 +1,4 @@
-# @op-zoo/opz
+# @op-zoo/core
 
 Everything op-zoo does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync
 probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app
@@ -10,7 +10,7 @@ The protocol logic, timings and safety rules are ported from [op-free](https://g
 ## Quick start
 
 ```ts
-import { MessageQueue, Opz, quickBackup, backupToZip, readSnapshot, planRestore, runRestore } from "@op-zoo/opz";
+import { MessageQueue, Opz, quickBackup, backupToZip, readSnapshot, planRestore, runRestore } from "@op-zoo/core";
 
 // Web MIDI: a push-style input becomes the pull-style transport the library wants.
 const queue = new MessageQueue((m) => output.send(m));

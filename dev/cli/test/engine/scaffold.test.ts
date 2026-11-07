@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateManifest, validatePresets } from "@op-zoo/opz";
+import { validateManifest, validatePresets } from "@op-zoo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations } from "../../src/engine/allocations.ts";
 import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";

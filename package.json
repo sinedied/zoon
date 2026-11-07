@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "workspaces": [
-    "packages/opz",
+    "packages/core",
     "dev/cli",
     "dev/bench",
     "app"

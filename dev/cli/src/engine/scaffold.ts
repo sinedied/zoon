@@ -2,7 +2,7 @@
 
 import { cpSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/opz";
+import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/core";
 import {
   pickSlot,
   pickTestPlugId,

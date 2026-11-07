@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@julusian/midi": "3.8.1",
-    "@op-zoo/opz": "*",
+    "@op-zoo/core": "*",
     "fflate": "0.8.3",
     "serialport": "13.0.0"
   }

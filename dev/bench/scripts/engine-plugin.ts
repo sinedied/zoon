@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve, sep } from "node:path";
-import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/opz";
+import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/core";
 import type { Plugin, ViteDevServer } from "vite";
 import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../src/model/engines.ts";
 import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";

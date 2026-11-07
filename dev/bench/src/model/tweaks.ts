@@ -3,7 +3,7 @@
  * plug.json as the device's defaults. Pure: no DOM, no storage.
  */
 
-import type { EngineManifest, TweakDef } from "@op-zoo/opz";
+import type { EngineManifest, TweakDef } from "@op-zoo/core";
 
 export type TweakValues = Record<string, number>;
 

@@ -3,7 +3,7 @@
 Every engine is linked for one fixed address window, chosen by its `memoryslot`, and only runs there. The OS loads
 **every** engine listed on the unit at boot, so two engines in one slot overwrite each other and crash the OP-Z, and a
 slot used once on a unit stays used. This file is op-zoo's allocation record: `npm run opz -- new` reads it and
-appends to it, `opz catalog` checks against it, and `packages/opz/src/engine/slots.ts` holds the same tables as
+appends to it, `opz catalog` checks against it, and `packages/core/src/engine/slots.ts` holds the same tables as
 constants (a test keeps them equal).
 
 ## Windows

@@ -6,7 +6,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type TweakDef, validateTweaks } from "@op-zoo/opz";
+import { type TweakDef, validateTweaks } from "@op-zoo/core";
 import type { EngineDir } from "./engine-dir.ts";
 import { exists } from "./util.ts";
 

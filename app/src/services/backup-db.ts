@@ -3,7 +3,7 @@
  * library can list and inspect backups without unzipping them.
  */
 
-import type { BackupManifest } from "@op-zoo/opz";
+import type { BackupManifest } from "@op-zoo/core";
 
 export interface BackupRecord {
   id: string;

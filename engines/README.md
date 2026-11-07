@@ -8,7 +8,7 @@ folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) a
 
 ```text
 engines/<name>/
-  plug.json             the manifest (EngineManifest: packages/opz/src/engine/manifest.ts)
+  plug.json             the manifest (EngineManifest: packages/core/src/engine/manifest.ts)
   presets.json          the presets (Preset[]): at least slot 0, index 0
   <name>.c              the engine (more .c/.h files may sit next to it)
   README.md             the engine's one-page manual; its first paragraph is the catalog description
@@ -28,7 +28,7 @@ teenage engineering or op-free engine name.
 The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
 `CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, and the README's first paragraph as the
 description). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
-an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@op-zoo/opz`
+an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@op-zoo/core`
 (the OS loader's checks plus op-zoo's slot rules) and refuses it when that fails.
 
 ## From idea to catalog

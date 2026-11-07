@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@op-zoo/app": "*",
-    "@op-zoo/opz": "*",
+    "@op-zoo/core": "*",
     "lit": "3.3.3"
   },
   "devDependencies": {

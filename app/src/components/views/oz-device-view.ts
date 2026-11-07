@@ -1,4 +1,4 @@
-import type { Backup, DiskDir, DiskRestorePlan } from "@op-zoo/opz";
+import type { Backup, DiskDir, DiskRestorePlan } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import {
   diskLines,

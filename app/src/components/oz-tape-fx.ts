@@ -1,4 +1,4 @@
-import { type CatalogEntry, TRACKS } from "@op-zoo/opz";
+import { type CatalogEntry, TRACKS } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { executeTape, type PreparedTape, prepareTapeFx, prepareTapeRevert, tapeLines } from "../flows/sounds.ts";
 import { fitsTrack } from "../services/catalog.ts";

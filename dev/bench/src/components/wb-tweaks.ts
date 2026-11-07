@@ -1,6 +1,6 @@
 import { StoreController } from "@op-zoo/app/state/store.ts";
 import { base } from "@op-zoo/app/styles/shared.ts";
-import type { TweakDef } from "@op-zoo/opz";
+import type { TweakDef } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
 import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot, snapshotName } from "../model/tweaks.ts";

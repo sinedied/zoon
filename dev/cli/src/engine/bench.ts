@@ -6,7 +6,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { blocksFromElf, type Elf32, parseElf32 } from "@op-zoo/opz";
+import { blocksFromElf, type Elf32, parseElf32 } from "@op-zoo/core";
 import { type BenchCase, MAX_VOICES } from "./cases.ts";
 import { BFIN_CFLAGS, type DeviceBuild, deviceBuild } from "./device.ts";
 import type { EngineDir } from "./engine-dir.ts";

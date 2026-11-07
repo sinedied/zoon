@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/opz";
+import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/core";
 import { describe, expect, it } from "vitest";
 import { modelBytes, P, TRACK } from "../src/model/params.ts";
 import {

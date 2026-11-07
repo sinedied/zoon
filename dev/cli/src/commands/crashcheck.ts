@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Preset, validatePresets } from "@op-zoo/opz";
+import { type Preset, validatePresets } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { type Finding, runBench } from "../engine/bench.ts";
 import { crashCases } from "../engine/cases.ts";

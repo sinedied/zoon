@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@op-zoo/opz";
+import type { CatalogEntry } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import type { SlotTarget } from "../flows/sounds.ts";
 import { base } from "../styles/shared.ts";

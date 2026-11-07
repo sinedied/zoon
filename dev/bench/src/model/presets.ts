@@ -3,7 +3,7 @@
  * sound over one or as a new one, and the file's own formatting. Pure: no DOM, no files.
  */
 
-import type { Preset } from "@op-zoo/opz";
+import type { Preset } from "@op-zoo/core";
 import { clampByte, defaultBytes, type EngineKind, migrateArpBytes, modelBytes, NUM_PARAMS, TRACK } from "./params.ts";
 
 /** The preset slot of a track: synth tracks 0 bass … 3 chord, everything else 0. */

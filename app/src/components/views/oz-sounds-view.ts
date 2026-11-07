@@ -1,5 +1,5 @@
 import catalog from "virtual:op-zoo-catalog";
-import { type CatalogEntry, TRACKS } from "@op-zoo/opz";
+import { type CatalogEntry, TRACKS } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import type { SlotEdit, SlotTarget } from "../../flows/sounds.ts";

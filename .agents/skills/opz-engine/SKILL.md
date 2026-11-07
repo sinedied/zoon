@@ -7,7 +7,7 @@ description: >-
   count, or adding it to the app's catalog. Triggers: "new synth", "new fx/effect engine", "make a drum engine",
   "port this DSP to the OP-Z", "engine crashes/too slow/over budget", "release engine", `npm run opz -- new|sim|golden|
   check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI, backups/restores or installing
-  through the app, the @op-zoo/opz device package, firmware dumps or custom firmware (CFW) work.
+  through the app, the @op-zoo/core device package, firmware dumps or custom firmware (CFW) work.
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
 ---
 

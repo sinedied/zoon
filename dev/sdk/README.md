@@ -127,7 +127,7 @@ playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared 
 ## Engine file
 
 `opz build` links the engine with `bfin-elf-gcc -mcpu=bf592-none -O2 -ffreestanding` into its window and packs the ELF
-into the LDR stream the OS loader reads (`packages/opz/src/engine/ldr.ts`, also used by the app):
+into the LDR stream the OS loader reads (`packages/core/src/engine/ldr.ts`, also used by the app):
 
 ```text
 header: u16 flags, u8 checksum (the 16 bytes XOR to 0), u8 0xAD, u32 target, u32 count, u32 argument
@@ -142,7 +142,7 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 
 ## Manifest and presets
 
-`plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/opz/src/engine/manifest.ts`;
+`plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
 `validateManifest` and `validatePresets` in `validate.ts`). Plug ids: test 62900–62999 (`opz new` picks one), released
 62000–62899 (`opz catalog` requires one). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,

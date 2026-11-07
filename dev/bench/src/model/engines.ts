@@ -1,6 +1,6 @@
 /** What the workbench's dev server (scripts/engine-plugin.ts) tells the page about engines and builds. */
 
-import type { EngineManifest, Preset } from "@op-zoo/opz";
+import type { EngineManifest, Preset } from "@op-zoo/core";
 import type { EngineKind } from "./params.ts";
 
 export interface EngineInfo {

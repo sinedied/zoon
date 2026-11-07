@@ -16,7 +16,7 @@ import {
   runTapeFx,
   snapshotFromBackup,
   type TapeFxPlan,
-} from "@op-zoo/opz";
+} from "@op-zoo/core";
 import type { StepLight } from "../components/oz-steps.ts";
 import type { BackupRecord } from "../services/backup-db.ts";
 import { bundleFromCatalog } from "../services/catalog.ts";

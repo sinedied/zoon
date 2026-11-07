@@ -1,4 +1,4 @@
-import type { EngineManifest } from "@op-zoo/opz";
+import type { EngineManifest } from "@op-zoo/core";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToWorklet } from "../src/audio/messages.ts";
 import { bench } from "../src/bench.ts";

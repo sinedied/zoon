@@ -69,7 +69,7 @@ content mode.
 ## Hidden SysEx text commands
 
 `F0 00 20 76 01 62 <~len & 0x7F> <ascii command> F7` [notes]. The check byte is the bitwise NOT of the ASCII length,
-masked to 7 bits: `restart-into-content` (20 = `0x14`) → `0x6B`. Handled in `Midi.cpp` [notes]. `packages/opz`
+masked to 7 bits: `restart-into-content` (20 = `0x14`) → `0x6B`. Handled in `Midi.cpp` [notes]. `packages/core`
 builds only the four "allowed" commands below and refuses every other string.
 
 | Command | Effect | op-zoo use |

@@ -4,7 +4,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { OP_ZOO_SLOTS, PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem } from "@op-zoo/opz";
+import { OP_ZOO_SLOTS, PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem } from "@op-zoo/core";
 import { listEngines, listTestEngines, readJson } from "./engine-dir.ts";
 import { exists, paths } from "./util.ts";
 

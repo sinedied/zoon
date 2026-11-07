@@ -95,7 +95,7 @@ npm run build          # app/dist/index.html
 | Path | What |
 |---|---|
 | [`app/`](app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](app/DESIGN.md)) |
-| [`packages/opz/`](packages/opz/README.md) | `@op-zoo/opz`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
+| [`packages/core/`](packages/core/README.md) | `@op-zoo/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/cli/`](dev/cli/) | The `opz` dev CLI: `npm run opz -- --help` |

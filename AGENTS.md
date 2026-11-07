@@ -7,7 +7,7 @@ op-zoo: tools and curated sounds for the teenage engineering OP-Z.
 | Path | What |
 |---|---|
 | `app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
-| `packages/opz/` | `@op-zoo/opz`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
+| `packages/core/` | `@op-zoo/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
 | `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/bench/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
@@ -32,11 +32,11 @@ npm run opz -- --help  # dev CLI
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(opz): …`, `docs(dev): …`, `chore: …`. Scopes:
-  `app`, `opz`, `cli`, `sim`, `sdk`, `bench`, `engines`, `skills`, `docs`, `ci`.
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes:
+  `app`, `core`, `cli`, `sim`, `sdk`, `bench`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
   components use `static properties` with `declare` fields (no decorators).
-- Keep code split by responsibility: no DOM in `packages/opz`, no device logic in components.
+- Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
 
 ## Hard rules
 
@@ -44,5 +44,5 @@ npm run opz -- --help  # dev CLI
   `dev/firmware-dump/` is git-ignored and `npm run guard` (`dev/scripts/guard-forbidden.ts`) enforces it.
 - Every write to an OP-Z is backed up first, shown as a diff, confirmed, verified by reading back, and rolled back
   on failure. Never orphan user samples (flag 2 plugs): content mode deletes samples that sit in no slot.
-- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/opz` and
+- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and
   `dev/cli` may reach a device.

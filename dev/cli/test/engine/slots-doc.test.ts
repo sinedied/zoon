@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { OP_FREE_SLOTS, OP_ZOO_SLOTS, TE_SLOTS } from "@op-zoo/opz";
+import { OP_FREE_SLOTS, OP_ZOO_SLOTS, TE_SLOTS } from "@op-zoo/core";
 import { describe, expect, it } from "vitest";
 import { ALLOCATION_HEADER } from "../../src/engine/allocations.ts";
 import { paths } from "../../src/engine/util.ts";
