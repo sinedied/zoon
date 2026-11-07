@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The workbench's WebAssembly toolchain (dev/sim/README.md): clang, wasm-ld, the WASI sysroot and compiler-rt in one
+  WASI_SDK_VERSION: "34"
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,9 +27,65 @@ jobs:
         run: npm run guard
       - run: npm run lint
       - run: npm run typecheck
+      - name: Cache wasi-sdk
+        id: wasi-sdk
+        uses: actions/cache@v6
+        with:
+          path: ~/wasi-sdk
+          key: wasi-sdk-${{ env.WASI_SDK_VERSION }}-x86_64-linux
+      - name: Install wasi-sdk
+        if: steps.wasi-sdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/wasi-sdk
+          curl -sSLf "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz" \
+            | tar -xz --strip-components=1 -C ~/wasi-sdk
+      - name: Use wasi-sdk for the WebAssembly builds
+        run: |
+          echo "WASM_CC=$HOME/wasi-sdk/bin/clang" >> "$GITHUB_ENV"
+          echo "WASM_LD=$HOME/wasi-sdk/bin/wasm-ld" >> "$GITHUB_ENV"
+          echo "WASI_SYSROOT=$HOME/wasi-sdk/share/wasi-sysroot" >> "$GITHUB_ENV"
+      - name: WebAssembly toolchain check (the workbench's tests skip without it)
+        run: make -s -C dev/sim wasm-check
       - run: npm test
       - name: Engine simulator self-tests
         run: make -C dev/sim test
       - name: Engines (simulator and goldens; device steps need the Blackfin toolchain)
         run: npm run opz -- check --no-device
       - run: npm run build
+
+  bench-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Cache wasi-sdk
+        id: wasi-sdk
+        uses: actions/cache@v6
+        with:
+          path: ~/wasi-sdk
+          key: wasi-sdk-${{ env.WASI_SDK_VERSION }}-x86_64-linux
+      - name: Install wasi-sdk
+        if: steps.wasi-sdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/wasi-sdk
+          curl -sSLf "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz" \
+            | tar -xz --strip-components=1 -C ~/wasi-sdk
+      - name: Use wasi-sdk for the WebAssembly builds
+        run: |
+          echo "WASM_CC=$HOME/wasi-sdk/bin/clang" >> "$GITHUB_ENV"
+          echo "WASM_LD=$HOME/wasi-sdk/bin/wasm-ld" >> "$GITHUB_ENV"
+          echo "WASI_SYSROOT=$HOME/wasi-sdk/share/wasi-sysroot" >> "$GITHUB_ENV"
+      - name: Playwright's Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Workbench e2e (Chromium; the phone menu's WebKit run stays local)
+        run: npm run test:e2e -w dev/bench -- --project=desktop
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: bench-e2e-results
+          path: dev/bench/test-results/
+          if-no-files-found: ignore
