@@ -41,7 +41,7 @@ npm run opz -- --help  # dev CLI
 ## Hard rules
 
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
-  `dev/firmware-dump/` is git-ignored and `npm run guard` enforces it.
+  `dev/firmware-dump/` is git-ignored and `npm run guard` (`dev/scripts/guard-forbidden.ts`) enforces it.
 - Every write to an OP-Z is backed up first, shown as a diff, confirmed, verified by reading back, and rolled back
   on failure. Never orphan user samples (flag 2 plugs): content mode deletes samples that sit in no slot.
 - Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/opz` and
