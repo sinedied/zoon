@@ -1,5 +1,5 @@
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement, nothing, svg } from "lit";
-import { base } from "../../../../app/src/styles/shared.ts";
 import {
   BAND_H,
   COL,

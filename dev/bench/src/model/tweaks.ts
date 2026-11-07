@@ -62,25 +62,11 @@ export function manifestJson(manifest: EngineManifest): string {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-/** A unified-style diff of the "default" lines that change, for review before writing plug.json. */
-export function bakeDiff(defs: readonly TweakDef[] = [], values: TweakValues = {}): string {
-  return changedTweaks(defs, values)
-    .map((c) => `  ${c.name}\n-   "default": ${c.from},\n+   "default": ${c.to},`)
-    .join("\n");
-}
-
 export interface Snapshot {
   name: string;
   /** ms since the epoch */
   at: number;
   tweaks: TweakValues;
-  /** The engine track's 18 bytes when it was taken. */
-  params?: number[];
-}
-
-/** A snapshot list as JSON for export, newest first. */
-export function snapshotsJson(engine: string, snapshots: readonly Snapshot[]): string {
-  return `${JSON.stringify({ engine, snapshots: [...snapshots].sort((a, b) => b.at - a.at) }, null, 2)}\n`;
 }
 
 /** Snapshot names are lowercase, like every name in the bench, with single spaces. */
@@ -88,7 +74,10 @@ export function snapshotName(name: string): string {
   return name.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** Saved snapshots with their names lowercased (older ones kept capitals); of two that now share a name, the first. */
+/**
+ * Saved snapshots with their names lowercased (older ones kept capitals); of two that now share a name, the first.
+ * Snapshots hold tweaks only: the sound's bytes older ones kept are dropped.
+ */
 export function normaliseSnapshots(list: readonly Snapshot[]): Snapshot[] {
   const seen = new Set<string>();
   const out: Snapshot[] = [];
@@ -96,7 +85,7 @@ export function normaliseSnapshots(list: readonly Snapshot[]): Snapshot[] {
     const name = snapshotName(x.name);
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    out.push(name === x.name ? x : { ...x, name });
+    out.push(name === x.name && !("params" in x) ? x : { name, at: x.at, tweaks: x.tweaks });
   }
   return out;
 }

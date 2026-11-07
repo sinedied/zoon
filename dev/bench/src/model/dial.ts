@@ -62,6 +62,19 @@ export function wheelSteps(r: KnobRange, acc: number, deltaY: number, fine: bool
   return { steps, acc: total - steps * per };
 }
 
+/** How long a wheel gesture holds on to what it moves (ms): the page as it scrolls, or a knob as it turns. */
+export const WHEEL_LATCH_MS = 400;
+
+/**
+ * Whether a wheel event over a knob turns it, else the page scrolls on (scroll latching): a knob the wheel is turning
+ * keeps it until it rests; a page that scrolled within the latch keeps it too (the wheel only passed over the knob);
+ * otherwise the knob takes it. Times in ms, one clock.
+ */
+export function wheelTurnsKnob(now: number, knobLatchedUntil: number, pageScrolledAt: number): boolean {
+  if (now < knobLatchedUntil) return true;
+  return now - pageScrolledAt >= WHEEL_LATCH_MS;
+}
+
 /** A key on a focused knob; null when the key isn't one of the knob's (letters never are: they play notes). */
 export function keyKnob(r: KnobRange, value: number, key: string, shift: boolean): number | null {
   const detents = isDetented(r);

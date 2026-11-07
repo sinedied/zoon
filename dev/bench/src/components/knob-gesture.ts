@@ -1,4 +1,28 @@
-import { dragKnob, type KnobRange, keyKnob, snapKnob, wheelSteps } from "../model/dial.ts";
+import {
+  dragKnob,
+  type KnobRange,
+  keyKnob,
+  snapKnob,
+  WHEEL_LATCH_MS,
+  wheelSteps,
+  wheelTurnsKnob,
+} from "../model/dial.ts";
+
+/** When the page (or anything in it) last scrolled: a wheel passing over a knob then keeps scrolling it. */
+let pageScrolledAt = Number.NEGATIVE_INFINITY;
+let watchingScroll = false;
+
+function watchScroll(): void {
+  if (watchingScroll || typeof window === "undefined") return;
+  watchingScroll = true;
+  window.addEventListener(
+    "scroll",
+    () => {
+      pageScrolledAt = performance.now();
+    },
+    { capture: true, passive: true },
+  );
+}
 
 /** What a gesture turns: the knob's current value, its range, its reset value, whether it springs back. */
 export interface KnobTarget {
@@ -11,12 +35,15 @@ export interface KnobTarget {
 /**
  * Pointer, wheel and keyboard handling of one knob, shared by the page's knobs and the OP-Z's encoders: drag up or
  * right to turn (Shift for fine), the wheel, arrows / Page Up / Page Down / Home / End when focused (never letters:
- * they play notes), double click for the reset value. A spring knob (pitch bend) returns to its reset value when
- * released. Bind the handlers to the knob's element; `set` receives every new value.
+ * they play notes), double click for the reset value. The wheel turns a knob only when the page isn't scrolling under
+ * it (scroll latching: `wheelTurnsKnob`). A spring knob (pitch bend) returns to its reset value when released. Bind
+ * the handlers to the knob's element; `set` receives every new value.
  */
 export class KnobGesture {
   #drag: { id: number; x: number; y: number; start: number } | null = null;
   #wheel = 0;
+  /** Until when the wheel stays on this knob (ms, performance.now()). */
+  #wheelUntil = 0;
   #springTimer: ReturnType<typeof setTimeout> | undefined;
   readonly target: () => KnobTarget;
   readonly set: (value: number) => void;
@@ -24,6 +51,7 @@ export class KnobGesture {
   constructor(target: () => KnobTarget, set: (value: number) => void) {
     this.target = target;
     this.set = set;
+    watchScroll();
   }
 
   #emit(v: number): void {
@@ -59,6 +87,9 @@ export class KnobGesture {
   };
 
   wheel = (e: WheelEvent): void => {
+    const now = performance.now();
+    if (!wheelTurnsKnob(now, this.#wheelUntil, pageScrolledAt)) return;
+    this.#wheelUntil = now + WHEEL_LATCH_MS;
     e.preventDefault();
     const t = this.target();
     const { steps, acc } = wheelSteps(t.range, this.#wheel, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY, e.shiftKey);

@@ -16,7 +16,8 @@ export interface ChainSettings {
 export type ToWorklet =
   | {
       type: "load";
-      bytes: ArrayBuffer;
+      /** The engine's build, compiled by the page (the audio thread only instantiates it), or its bytes. */
+      module: WebAssembly.Module | ArrayBuffer;
       track: number;
       /** The engine track's 18 bytes. */
       params: number[];
@@ -77,6 +78,8 @@ export type FromWorklet =
       type: "loaded";
       ok: boolean;
       error?: string;
+      /** Not loaded because the engine trapped while loading (initModule, init): a crash, not a refusal. */
+      crashed?: boolean;
       isFx?: boolean;
       track?: number;
       voices?: number;
@@ -88,4 +91,6 @@ export type FromWorklet =
   | { type: "crash"; message: string }
   /** Any other exception: the bench's own error; the module stopped until the page loads it again. */
   | { type: "benchError"; message: string }
+  /** A message the worklet couldn't receive (a compiled module, in a browser that can't pass one): send the bytes. */
+  | { type: "moduleRefused" }
   | { type: "print"; text: string };

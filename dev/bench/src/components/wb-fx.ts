@@ -1,6 +1,6 @@
+import { StoreController } from "@op-zoo/app/state/store.ts";
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { StoreController } from "../../../../app/src/state/store.ts";
-import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import {
   DEFAULT_FX_MODELS,

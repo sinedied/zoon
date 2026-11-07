@@ -33,7 +33,6 @@ import {
   mergeTweaks,
   type Snapshot,
   snapshotName,
-  snapshotsJson,
   tweakTable,
 } from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
@@ -45,10 +44,18 @@ export class Bench {
   /** The latest meter message (~60 per second), outside the store so it doesn't re-render the page. */
   meter: Meter | null = null;
   #meterListeners = new Set<(m: Meter) => void>();
-  #module: ArrayBuffer | null = null;
+  /** The module, compiled here (off the audio thread), and its bytes for a worklet that can't receive a module. */
+  #module: WebAssembly.Module | null = null;
+  #moduleBytes: ArrayBuffer | null = null;
   #moduleVersion = -1;
   /** The build the module came from (engine, or effect + source synth). */
   #moduleKey = "";
+  /** The build being fetched and compiled (key@version): the server's reply and its build event load it once. */
+  #fetching = "";
+  /** Post the compiled module to the worklet; false once it couldn't receive one (then the bytes go). */
+  #postModule = true;
+  /** The loop's sound file, decoded at 44.1 kHz: sent to the worklet again when the audio starts. */
+  #loopFile: { left: Float32Array; right: Float32Array } | null = null;
   /** When the page last loaded the module again after a bench error (ms). */
   #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
@@ -109,7 +116,7 @@ export class Bench {
       this.#saveTimer = setTimeout(() => save(s), 300);
     });
     onServerEvents({
-      build: (r) => void this.#onBuild(r),
+      build: (r) => void this.onBuild(r),
       engines: (list) => this.#onEngines(list),
     });
     let engines: EngineInfo[] = [];
@@ -161,9 +168,7 @@ export class Bench {
     }
     /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */
     if (engine.kind === "synth" && bytes[TRACK.arp]) bytes[TRACK.arp] = migrateArpBytes(bytes[TRACK.arp]);
-    this.#module = null;
-    this.#moduleVersion = -1;
-    this.#moduleKey = "";
+    this.#forgetModule();
     store.set({
       engineId: id,
       track,
@@ -189,28 +194,54 @@ export class Bench {
     if (!id) return;
     store.set({ building: true });
     try {
-      await this.#onBuild(await server.build(id, this.sourceEngine?.id));
+      await this.onBuild(await server.build(id, this.sourceEngine?.id));
     } catch (e) {
       store.set({ building: false, notice: `build request failed: ${(e as Error).message}` });
     }
   }
 
-  async #onBuild(r: BuildResult): Promise<void> {
-    if (r.engine !== store.value.engineId || (r.source ?? undefined) !== this.sourceEngine?.id) return;
+  /** A build of the engine (and source) the page plays now, not of one it left meanwhile. */
+  #isCurrent(r: BuildResult): boolean {
+    return r.engine === store.value.engineId && (r.source ?? undefined) === this.sourceEngine?.id;
+  }
+
+  /** Another engine or source: the module is no longer the one to play, nor one being fetched. */
+  #forgetModule(): void {
+    this.#module = null;
+    this.#moduleBytes = null;
+    this.#moduleVersion = -1;
+    this.#moduleKey = "";
+    this.#fetching = "";
+  }
+
+  /**
+   * A build result, from the build request's reply or the dev server's event (both come for the same build): its
+   * module is fetched and compiled once, and loaded only if the page still plays that engine and no newer build came.
+   */
+  async onBuild(r: BuildResult): Promise<void> {
+    if (!this.#isCurrent(r)) return;
     if (r.building) {
       store.set({ building: true });
       return;
     }
     store.set({ build: r, building: false });
     const key = r.source ? `${r.engine}+${r.source}` : r.engine;
-    if (!r.ok || (r.version === this.#moduleVersion && key === this.#moduleKey)) return;
+    const tag = `${key}@${r.version}`;
+    if (!r.ok || (r.version === this.#moduleVersion && key === this.#moduleKey) || tag === this.#fetching) return;
+    this.#fetching = tag;
     try {
-      this.#module = await server.wasm(r.engine, r.version, r.source);
+      const bytes = await server.wasm(r.engine, r.version, r.source);
+      const module = await WebAssembly.compile(bytes);
+      if (this.#fetching !== tag || !this.#isCurrent(r)) return;
+      this.#module = module;
+      this.#moduleBytes = bytes;
       this.#moduleVersion = r.version;
       this.#moduleKey = key;
       this.#load();
     } catch (e) {
-      store.set({ notice: (e as Error).message });
+      if (this.#fetching === tag) store.set({ notice: (e as Error).message });
+    } finally {
+      if (this.#fetching === tag) this.#fetching = "";
     }
   }
 
@@ -222,12 +253,13 @@ export class Bench {
 
   /**
    * (Re)instantiate the module in the worklet with the current track, bytes, tweaks, chain and held notes. A
-   * `recovery` after a bench error keeps that error on show; any other load clears it.
+   * `recovery` after a bench error keeps that error on show; any other load clears it. The compiled module goes, so
+   * the audio thread only instantiates it; its bytes go instead to a worklet that couldn't receive a module.
    */
   #load(recovery = false): void {
     const s = store.value;
     const engine = this.engine;
-    if (!this.#module || !this.audio.node) return;
+    if (!this.#module || !this.#moduleBytes || !this.audio.node) return;
     if (!recovery && s.benchError) store.set({ benchError: null });
     const tracks: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(s.bytes)) if (Number(t) !== s.track) tracks[Number(t)] = b;
@@ -235,9 +267,8 @@ export class Bench {
     if (fx) tracks[TRACK.lead] = s.bytes[TRACK.lead] ?? this.#sourceBytes(this.sourceEngine, s.track);
     const src = this.sourceEngine;
     this.#contractKey = "";
-    this.audio.send({
-      type: "load",
-      bytes: this.#module.slice(0),
+    const load = {
+      type: "load" as const,
       track: s.track,
       params: s.bytes[s.track] ?? startBytes([], engine?.kind ?? "synth", s.track),
       tracks,
@@ -245,7 +276,17 @@ export class Bench {
       source: src && this.#moduleKey.includes("+") ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
       loop: fx && s.source.kind === "loop" && s.loop.playing,
       chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
-    });
+    };
+    if (this.#postModule) {
+      try {
+        this.audio.send({ ...load, module: this.#module });
+        return;
+      } catch (e) {
+        if ((e as Error).name !== "DataCloneError") throw e;
+        this.#postModule = false;
+      }
+    }
+    this.audio.send({ ...load, module: this.#moduleBytes.slice(0) });
   }
 
   /* ---- audio ----------------------------------------------------------------------------------------------- */
@@ -264,6 +305,7 @@ export class Bench {
         audioMessage: rate === 44100 ? "" : `this browser runs audio at ${rate} Hz, not 44.1 kHz: pitch is off`,
       });
       this.#load();
+      if (this.#loopFile) this.audio.send({ type: "loopFile", ...this.#loopFile });
     } catch (e) {
       store.set({ audio: "error", audioMessage: (e as Error).message });
     }
@@ -279,10 +321,16 @@ export class Bench {
         return;
       case "loaded":
         store.set({
-          loaded: { ok: m.ok, error: m.error, isFx: !!m.isFx, voices: m.voices ?? 0 },
-          crash: null,
+          loaded: { ok: m.ok, error: m.error, crashed: !!m.crashed, isFx: !!m.isFx, voices: m.voices ?? 0 },
+          crash: m.crashed ? (m.error ?? "crashed") : null,
           abiLog: m.log ?? "",
         });
+        return;
+      case "moduleRefused":
+        // the worklet couldn't receive a compiled module (messageerror): send it the bytes from now on
+        if (!this.#postModule) return;
+        this.#postModule = false;
+        this.#load();
         return;
       case "crash":
         store.set({ crash: m.message, held: [] });
@@ -401,6 +449,14 @@ export class Bench {
     store.set({ held: [] });
   }
 
+  /**
+   * The keys held on the computer keyboard or the on-screen OP-Z released: the page lost the focus, so their key-ups
+   * won't come. MIDI notes (their device sends the note-offs) and the effects' tails go on.
+   */
+  releaseKeys(): void {
+    for (const index of [...this.#keyNotes.keys()]) this.keyUp(index);
+  }
+
   /** A folding section of the page opened or closed (remembered). */
   setSection(name: keyof Sections, open: boolean): void {
     if (store.value.sections[name] === open) return;
@@ -447,9 +503,7 @@ export class Bench {
     if (kind === "engine" && s.loop.playing) this.setLoop(false);
     if (src?.id !== before) {
       this.panic();
-      this.#module = null;
-      this.#moduleVersion = -1;
-      this.#moduleKey = "";
+      this.#forgetModule();
       void this.rebuild();
     }
   }
@@ -467,49 +521,60 @@ export class Bench {
   /** A WAV or AIFF file instead of the groove: decoded, resampled to 44.1 kHz (at most 60 s). */
   async setLoopFile(file: File): Promise<void> {
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const ctx = new OfflineAudioContext(1, 1, 44100);
-      let buffer: AudioBuffer;
-      if (isAiff(bytes)) {
-        const d = decodeAiff(bytes);
-        buffer = new AudioBuffer({
-          length: Math.max(1, d.channels[0]!.length),
-          sampleRate: d.sampleRate,
-          numberOfChannels: d.channels.length,
-        });
-        d.channels.forEach((c, i) => {
-          buffer.copyToChannel(c, i);
-        });
-      } else {
-        buffer = await ctx.decodeAudioData(bytes.slice().buffer);
-      }
-      if (buffer.sampleRate !== 44100) {
-        const off = new OfflineAudioContext(
-          buffer.numberOfChannels,
-          Math.ceil((buffer.length * 44100) / buffer.sampleRate),
-          44100,
-        );
-        const node = off.createBufferSource();
-        node.buffer = buffer;
-        node.connect(off.destination);
-        node.start();
-        buffer = await off.startRendering();
-      }
-      const frames = Math.min(buffer.length, 60 * 44100);
-      const left = buffer.getChannelData(0).slice(0, frames);
-      const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice(
-        0,
-        frames,
-      );
-      this.audio.send({ type: "loopFile", left, right });
-      store.set((s) => ({ loop: { ...s.loop, file: file.name } }));
+      const { left, right } = await this.#decodeLoopFile(file);
+      this.setLoopSound(file.name, left, right);
     } catch (e) {
       this.toast(`${file.name}: ${(e as Error).message || "not a sound file the browser reads"}`);
     }
   }
 
+  /** The loop's sound at 44.1 kHz instead of the groove; kept, so a file chosen before the audio starts still plays. */
+  setLoopSound(name: string, left: Float32Array, right: Float32Array): void {
+    this.#loopFile = { left, right };
+    this.audio.send({ type: "loopFile", left, right });
+    store.set((s) => ({ loop: { ...s.loop, file: name } }));
+  }
+
+  /** At most the first 60 s, resampled to 44.1 kHz (only the part kept is resampled). */
+  async #decodeLoopFile(file: File): Promise<{ left: Float32Array; right: Float32Array }> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let buffer: AudioBuffer;
+    if (isAiff(bytes)) {
+      const d = decodeAiff(bytes);
+      const keep = Math.min(d.channels[0]!.length, Math.ceil(60 * d.sampleRate));
+      buffer = new AudioBuffer({
+        length: Math.max(1, keep),
+        sampleRate: d.sampleRate,
+        numberOfChannels: d.channels.length,
+      });
+      d.channels.forEach((c, i) => {
+        buffer.copyToChannel(c.subarray(0, keep), i);
+      });
+    } else {
+      buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes.slice().buffer);
+    }
+    if (buffer.sampleRate !== 44100) {
+      const keep = Math.min(buffer.length, Math.ceil(60 * buffer.sampleRate));
+      const off = new OfflineAudioContext(
+        buffer.numberOfChannels,
+        Math.max(1, Math.ceil((keep * 44100) / buffer.sampleRate)),
+        44100,
+      );
+      const node = off.createBufferSource();
+      node.buffer = buffer;
+      node.connect(off.destination);
+      node.start();
+      buffer = await off.startRendering();
+    }
+    const frames = Math.min(buffer.length, 60 * 44100);
+    const left = buffer.getChannelData(0).slice(0, frames);
+    const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice(0, frames);
+    return { left, right };
+  }
+
   /** The groove again instead of the file. */
   clearLoopFile(): void {
+    this.#loopFile = null;
     this.audio.send({ type: "loopGroove" });
     store.set((s) => ({ loop: { ...s.loop, file: null } }));
   }
@@ -652,16 +717,15 @@ export class Bench {
       name: snapshotName(name) || defaultSnapshotName(s.snapshots),
       at: Date.now(),
       tweaks: s.tweaks,
-      params: s.bytes[s.track],
     };
     const list = [snap, ...s.snapshots.filter((x) => x.name !== snap.name)];
     saveSnapshots(s.engineId, list);
     store.set({ snapshots: list });
   }
 
-  applySnapshot(snap: Snapshot, withParams = false): void {
+  /** A snapshot's tweaks (the sound's bytes stay as they are). */
+  applySnapshot(snap: Snapshot): void {
     for (const [name, v] of Object.entries(snap.tweaks)) this.setTweak(name, v);
-    if (withParams && snap.params) this.setBytes(snap.params);
   }
 
   deleteSnapshot(snap: Snapshot): void {
@@ -670,10 +734,6 @@ export class Bench {
     const list = s.snapshots.filter((x) => x !== snap);
     saveSnapshots(s.engineId, list);
     store.set({ snapshots: list });
-  }
-
-  exportSnapshots(): string {
-    return snapshotsJson(store.value.engineId ?? "", store.value.snapshots);
   }
 
   /** Write the current tweaks into plug.json as the defaults (the dev server does it; the watcher rebuilds). */
@@ -693,7 +753,7 @@ export class Bench {
   async #connectMidi(): Promise<void> {
     try {
       await connectMidi(
-        (e) => this.#onMidi(e),
+        (e) => this.onMidi(e),
         (inputs) => store.set((s) => ({ midi: { ...s.midi, status: "on", inputs } })),
       );
     } catch (e) {
@@ -706,16 +766,13 @@ export class Bench {
     store.set((s) => ({ midi: { ...s.midi, omni } }));
   }
 
-  #onMidi(e: MidiEvent): void {
+  /**
+   * A MIDI message from any input, routed by the track the keys play: the engine's, or the lead (its source synth)
+   * when an effect is under test. A message that routes nowhere changes nothing.
+   */
+  onMidi(e: MidiEvent): void {
     const s = store.value;
-    const a = routeMidi(e, { track: s.track, omni: s.midi.omni });
-    const last =
-      e.type === "note"
-        ? `ch ${e.channel + 1} note ${e.note} ${e.velocity}`
-        : e.type === "cc"
-          ? `ch ${e.channel + 1} cc ${e.cc} ${e.value}`
-          : `ch ${e.channel + 1} bend ${e.value}`;
-    store.set((st) => ({ midi: { ...st.midi, last } }));
+    const a = routeMidi(e, { track: this.playTrack, omni: s.midi.omni });
     if (!a) return;
     if (a.kind === "note") {
       if (a.velocity > 0) this.noteOn(a.note, a.velocity);

@@ -5,6 +5,11 @@
   "description": "op-zoo web app: OP-Z backup, restore and sounds, built as one offline HTML file",
   "type": "module",
   "license": "MIT",
+  "exports": {
+    "./state/*": "./src/state/*",
+    "./styles/*": "./src/styles/*",
+    "./assets/*": "./src/assets/*"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -1,12 +1,19 @@
 /** What an exception in the AudioWorklet means. Pure: no worklet globals but WebAssembly. */
 
 export interface WorkletError {
-  /** `engine`: a WebAssembly trap (unreachable, out-of-bounds memory…), what reboots an OP-Z; `bench`: anything else. */
+  /**
+   * `engine`: what reboots an OP-Z: a WebAssembly trap (unreachable, out-of-bounds memory, a C stack overflow, which
+   * traps with the stack first in memory) or the call stack overflowing (deep recursion in the engine); `bench`:
+   * anything else.
+   */
   kind: "engine" | "bench";
   message: string;
 }
 
+/** The worklet's own code doesn't recurse: a call-stack overflow there comes from the engine. */
+const isStackOverflow = (e: unknown) => e instanceof RangeError && /call stack/i.test(e.message);
+
 export function workletError(e: unknown): WorkletError {
   const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  return { kind: e instanceof WebAssembly.RuntimeError ? "engine" : "bench", message };
+  return { kind: e instanceof WebAssembly.RuntimeError || isStackOverflow(e) ? "engine" : "bench", message };
 }

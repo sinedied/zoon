@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import "../src/components/wb-knob.ts";
 import type { WbKnob } from "../src/components/wb-knob.ts";
+import { WHEEL_LATCH_MS, wheelTurnsKnob } from "../src/model/dial.ts";
 
 async function knob(props: Partial<WbKnob>): Promise<{ el: WbKnob; dial: HTMLElement; changes: number[] }> {
   const el = document.createElement("wb-knob");
@@ -76,5 +77,39 @@ describe("wb-knob", () => {
     expect(el.shadowRoot!.querySelector(".value")!.textContent).toBe("200 cents");
     key(dial, "keydown", "ArrowUp");
     expect(changes).toEqual([210]);
+  });
+});
+
+describe("the wheel over a knob", () => {
+  const wheel = (dial: HTMLElement, deltaY: number) => {
+    const e = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+    dial.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  it("turns the knob, or scrolls the page on while the page is scrolling (scroll latching)", () => {
+    expect(wheelTurnsKnob(1000, 0, Number.NEGATIVE_INFINITY)).toBe(true);
+    // the page scrolled 100 ms ago: the wheel passes over the knob
+    expect(wheelTurnsKnob(1000, 0, 900)).toBe(false);
+    expect(wheelTurnsKnob(1000, 0, 1000 - WHEEL_LATCH_MS)).toBe(true);
+    // a knob the wheel is turning keeps it, the page scrolling or not
+    expect(wheelTurnsKnob(1000, 1200, 990)).toBe(true);
+  });
+
+  // in this order: the page's last scroll is shared by every knob
+  it("turns a knob when the page isn't scrolling, and keeps it while it turns", async () => {
+    const { dial, changes } = await knob({ value: 100 });
+    expect(wheel(dial, -100)).toBe(true);
+    expect(changes).toEqual([104]);
+    window.dispatchEvent(new Event("scroll"));
+    expect(wheel(dial, -100)).toBe(true);
+    expect(changes).toHaveLength(2);
+  });
+
+  it("lets the page scroll on when the wheel arrives over a knob mid-scroll", async () => {
+    const { dial, changes } = await knob({ value: 100 });
+    window.dispatchEvent(new Event("scroll"));
+    expect(wheel(dial, -100)).toBe(false);
+    expect(changes).toEqual([]);
   });
 });

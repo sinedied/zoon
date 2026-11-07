@@ -40,6 +40,8 @@ class BenchProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent<ToWorklet>) => this.#message(e.data);
+    /* only a load carries what may not cross into the worklet (a compiled module): the page sends the bytes then */
+    this.port.onmessageerror = () => this.#post({ type: "moduleRefused" });
   }
 
   #post(m: FromWorklet): void {
@@ -127,7 +129,7 @@ class BenchProcessor extends AudioWorkletProcessor {
   #load(m: Extract<ToWorklet, { type: "load" }>): void {
     let ws: Ws;
     try {
-      ws = instantiate(m.bytes, {
+      ws = instantiate(m.module, {
         track: m.track,
         params: m.params,
         tracks: m.tracks,
@@ -138,6 +140,13 @@ class BenchProcessor extends AudioWorkletProcessor {
       });
       for (const [note, velocity] of this.#held) ws.ws_note(note, velocity);
     } catch (e) {
+      /* a trap in initModule or init is the engine crashing; anything else (refused, a bad module) is no crash. The
+         module playing so far goes on. */
+      if (workletError(e).kind === "engine") {
+        const error = `while loading (initModule, init): ${workletError(e).message}`;
+        this.#post({ type: "loaded", ok: false, crashed: true, error });
+        return;
+      }
       const error = e instanceof Error ? `${e.name === "Error" ? "" : `${e.name}: `}${e.message}` : String(e);
       this.#post({ type: "loaded", ok: false, error, log: e instanceof SetupError ? e.log : undefined });
       return;

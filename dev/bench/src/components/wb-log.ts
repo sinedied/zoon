@@ -1,6 +1,6 @@
+import { StoreController } from "@op-zoo/app/state/store.ts";
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { StoreController } from "../../../../app/src/state/store.ts";
-import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { store } from "../state.ts";
 
@@ -69,11 +69,12 @@ export class WbLog extends LitElement {
           : ""
       }
       ${b?.log ? html`<pre class=${b.ok ? "" : "error"} aria-label="build output">${b.log}</pre>` : ""}
-      ${s.loaded && !s.loaded.ok ? html`<p class="note error">${s.loaded.error}</p>` : ""}
+      ${s.loaded && !s.loaded.ok && !s.loaded.crashed ? html`<p class="note error">${s.loaded.error}</p>` : ""}
       ${
         s.crash
           ? html`<p class="note error">
-            The engine crashed in the browser (${s.crash}): on an OP-Z this reboots the unit. Fix it and save; run
+            The engine crashed in the browser: ${s.crash}. On an OP-Z this reboots the unit.
+            ${s.loaded?.crashed ? "The last good build keeps playing." : ""} Fix it and save; run
             <code>npm run opz -- sim</code> and <code>crashcheck</code>.
           </p>`
           : ""

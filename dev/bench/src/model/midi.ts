@@ -37,8 +37,9 @@ export type MidiAction =
 
 /**
  * What a MIDI event does in the workbench. The OP-Z sends each track on its own channel (1 kick … 8 chord, 9 FX1,
- * 10 FX2): notes play the engine when their channel is the engine's track (or always with `omni`); encoder CCs 1–16
- * move the matching parameter of the engine's track or of FX1/FX2; pitch bend is ±200 cents like the OP-Z's.
+ * 10 FX2): notes play when their channel is `track`, the track the keys play (the engine's, or the lead when an effect
+ * is under test and a synth plays into it), or always with `omni`; encoder CCs 1–16 move the matching parameter of
+ * that track or of FX1/FX2; pitch bend is ±200 cents like the OP-Z's.
  */
 export function routeMidi(e: MidiEvent, opts: { track: number; omni: boolean }): MidiAction | null {
   const mine = e.channel === opts.track;

@@ -11,6 +11,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@op-zoo/app": "*",
     "@op-zoo/opz": "*",
     "lit": "3.3.3"
   },

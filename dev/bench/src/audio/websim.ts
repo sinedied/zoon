@@ -153,9 +153,12 @@ export class SetupError extends Error {
   }
 }
 
-/** Compile, instantiate, set the tweaks, load the engine on its track with its bytes, then the other tracks' bytes. */
-export function instantiate(bytes: BufferSource, opts: SetupOptions): Ws {
-  const module = new WebAssembly.Module(bytes);
+/**
+ * Compile (unless the page did), instantiate, set the tweaks, load the engine on its track with its bytes, then the
+ * other tracks' bytes.
+ */
+export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: SetupOptions): Ws {
+  const module = bytes instanceof WebAssembly.Module ? bytes : new WebAssembly.Module(bytes);
   let memory: WebAssembly.Memory | null = null;
   const instance = new WebAssembly.Instance(
     module,

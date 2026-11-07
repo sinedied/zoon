@@ -1,5 +1,5 @@
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement, svg } from "lit";
-import { base } from "../../../../app/src/styles/shared.ts";
 import {
   arcPath,
   crossPath,
@@ -35,7 +35,6 @@ export class WbKnob extends LitElement {
     reset: { type: Number },
     spring: { type: Boolean },
     changed: { type: Boolean },
-    disabled: { type: Boolean, reflect: true },
   };
   declare value: number;
   declare min: number;
@@ -49,7 +48,6 @@ export class WbKnob extends LitElement {
   declare reset: number;
   declare spring: boolean;
   declare changed: boolean;
-  declare disabled: boolean;
 
   #gesture = new KnobGesture(
     () => ({ value: this.value, range: this.range, reset: this.reset, spring: this.spring }),
@@ -73,10 +71,6 @@ export class WbKnob extends LitElement {
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
-      }
-      :host([disabled]) {
-        opacity: 0.4;
-        pointer-events: none;
       }
       :host([tone="green"]) {
         --knob: var(--green-fill);
@@ -176,7 +170,6 @@ export class WbKnob extends LitElement {
     this.reset = 0;
     this.spring = false;
     this.changed = false;
-    this.disabled = false;
   }
 
   get range(): KnobRange {

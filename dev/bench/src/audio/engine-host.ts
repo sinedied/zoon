@@ -6,13 +6,13 @@
 import type { FromWorklet, ToWorklet } from "./messages.ts";
 
 export const SAMPLE_RATE = 44100;
+/** What you hear, after the engine (the meters read the engine's output): a little under full scale. */
+const MONITOR_GAIN = 200 / 255;
 
 export class AudioHost {
   context: AudioContext | null = null;
   node: AudioWorkletNode | null = null;
   analyser: AnalyserNode | null = null;
-  #output: GainNode | null = null;
-  #volume = 200 / 255;
   #listener: (m: FromWorklet) => void;
   #starting: Promise<void> | null = null;
 
@@ -46,33 +46,18 @@ export class AudioHost {
     analyser.fftSize = 4096;
     analyser.smoothingTimeConstant = 0.6;
     const output = context.createGain();
-    output.gain.value = this.#volume;
+    output.gain.value = MONITOR_GAIN;
     node.connect(output);
     output.connect(context.destination);
     node.connect(analyser);
     this.context = context;
     this.node = node;
     this.analyser = analyser;
-    this.#output = output;
     await context.resume();
   }
 
-  /** Monitor volume 0..1 (after the engine: what you hear, not what the meters read); kept across restarts. */
-  set volume(v: number) {
-    this.#volume = Math.max(0, Math.min(1, v));
-    if (this.#output) this.#output.gain.value = this.#volume;
-  }
-
   send(m: ToWorklet): void {
-    if (m.type === "load") this.node?.port.postMessage(m, [m.bytes]);
+    if (m.type === "load" && m.module instanceof ArrayBuffer) this.node?.port.postMessage(m, [m.module]);
     else this.node?.port.postMessage(m);
-  }
-
-  async stop(): Promise<void> {
-    await this.context?.close();
-    this.context = null;
-    this.node = null;
-    this.analyser = null;
-    this.#output = null;
   }
 }

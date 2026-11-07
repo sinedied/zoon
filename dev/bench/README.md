@@ -21,8 +21,8 @@ smoothing, LFO, voices, note styles, portamento) and the chain after it, always 
 (delay and fdn reverb by default) and the master with its chorus,
 so the output is the OP-Z's (opzsim's `chain on`; websim's `ws_chain` can still turn it off). Saving an engine's `.c`,
 `.h` or `plug.json`, an SDK header or the host model rebuilds the module and swaps it into the running audio, keeping
-the track, knobs, tweaks, chain settings and held notes; a build error turns the status dot red and the last good
-build keeps playing.
+the track, knobs, tweaks, chain settings and held notes (the page compiles it, so the audio thread only instantiates
+it); a build error turns the status dot red and the last good build keeps playing.
 
 ## The page
 
@@ -31,10 +31,11 @@ Top to bottom, in one column on a phone:
 - **Nav bar:** the engine picker (the engines of `engines/`, grouped synth, drum, fx; a kind without an engine has no
   group; never the SDK templates or `dev/test-engines`); one status dot for the build and the checks (green ok, neutral
   while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors, the engine
-  crashing (a WebAssembly trap: on an OP-Z it reboots the unit) or a bench error (any other exception in the worklet:
-  not the engine's; the bench loads the engine again with the current sound); click it for the details: compiler output,
-  the ABI log, the contract's findings); the MIDI inputs; **panic** (every voice cut and the delay and reverb tails
-  cleared: `ws_panic`). The first key press or click starts the audio; saving a source rebuilds (no buttons for either).
+  crashing (a WebAssembly trap or the call stack overflowing, also while it loads: on an OP-Z it reboots the unit) or
+  a bench error (any other exception in the worklet: not the engine's; the bench loads the engine again with the
+  current sound); click it for the details: compiler output, the ABI log, the contract's findings); the MIDI inputs;
+  **panic** (every voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click starts
+  the audio; saving a source rebuilds (no buttons for either).
   The wordmark's letters and "bench" are centred on the line through the picker's text. Under 640 px the nav bar stays
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
   groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
@@ -43,10 +44,11 @@ Top to bottom, in one column on a phone:
   **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
   ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels
   or few steps; a yellow dot marks one changed from plug.json). Under them, one line that never moves: the **snapshots**
-  menu (kept in this browser, lowercase names: click one to load it, × on the hovered row deletes it, "+ keep these
-  tweaks" names the current ones; the current snapshot has the blue dot), reset, how many tweaks differ from plug.json
-  ("3 changes") and **save as defaults**, which writes the current values into plug.json as the tweaks' defaults: the
-  constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound changed).
+  menu (the tweaks only, kept in this browser, lowercase names: click one to load it, × on the hovered row deletes it,
+  "+ keep these tweaks" names the current ones; the current snapshot has the blue dot), reset, how many tweaks differ
+  from plug.json ("3 changes") and **save as defaults**, which writes the current values into plug.json as the tweaks'
+  defaults: the constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound
+  changed).
 - **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
   (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
   while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other
@@ -90,8 +92,9 @@ picked); then **Synth**, its source, which plays in the lead track's place so th
   rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
   (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
 - **loop**: op-zoo's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
-  deterministic) or a WAV/AIFF file dropped or chosen (decoded, resampled to 44.1 kHz, at most 60 s), with **start** and
-  **stop**; it plays through `ws_loop_input`, and the lead's mix row (sends, pan, level) sits under it.
+  deterministic) or a WAV/AIFF file dropped or chosen (decoded, its first 60 s resampled to 44.1 kHz; one chosen before
+  the audio started plays once it starts), with **start** and **stop**; it plays through `ws_loop_input`, and the
+  lead's mix row (sends, pan, level) sits under it.
 
 Then Global and Output as for any engine.
 
@@ -100,8 +103,10 @@ the envelope not updated, velocity, P1, P2, level, pan or pitch doing nothing, t
 OS-handled bytes read.
 
 Every control is a knob: drag up or right (Shift: fine), the wheel, or the arrows, Page Up/Down, Home and End when
-focused; double click resets it. Which sections are open, the tempo, mixer, FX timing and effects and an effect's
-source are kept in this browser, the track, bytes, tweaks, octave and snapshots per engine.
+focused; double click resets it. The wheel turns a knob unless the page was scrolling (in the last 0.4 s): then the
+page scrolls on past it; a knob the wheel is turning keeps it until the wheel rests. Which sections are open, the
+tempo, mixer, FX timing and effects and an effect's source are kept in this browser, the track, bytes, tweaks, octave
+and snapshots per engine.
 
 The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
 speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
@@ -111,9 +116,9 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | | |
 |---|---|
-| Computer keyboard | white keys on A S D F G H J K L ; ' (A = F, the OP-Z's first key, to ' = B); black keys above them: W E R (F# G# A#), Y U (C# D#), O P [ (F# G# A#); Z and X octave down and up; Esc all notes off. By physical position (`KeyboardEvent.code`), so any layout works; the keys play whatever has the focus, except a text field |
+| Computer keyboard | white keys on A S D F G H J K L ; ' (A = F, the OP-Z's first key, to ' = B); black keys above them: W E R (F# G# A#), Y U (C# D#), O P [ (F# G# A#); Z and X octave down and up; Esc all notes off. By physical position (`KeyboardEvent.code`), so any layout works; the keys play whatever has the focus, except a text field; keys held when the page loses the focus are released (MIDI notes and the effects' tails go on) |
 | Mouse, touch | the keys (slide across them), the encoders and knobs |
-| MIDI | asked for when the page loads; every input plays, devices plugged in later too (the OP-Z first in the nav bar). Notes on the engine track's channel (the OP-Z sends track n on channel n: 6 = lead), or every channel; the encoders' CCs 1–16 move the matching knobs of that track and of FX1/FX2 (channels 9, 10); pitch bend ±200 cents. Nothing is ever sent to the device |
+| MIDI | asked for when the page loads; every input plays, devices plugged in later too (the OP-Z first in the nav bar). Notes on the channel of the track the keys play (the OP-Z sends track n on channel n: 6 = lead; for an effect under test, the lead's, where its source synth plays), or every channel; the encoders' CCs 1–16 move the matching knobs of that track and of FX1/FX2 (channels 9, 10); pitch bend ±200 cents. Nothing is ever sent to the device |
 
 ## Layout
 
@@ -127,9 +132,13 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the op-zoo wordmark, light and dark |
 
-Tests: `npm test` (the model, the knobs, MIDI hot-plug, preset writing, the plugin, FX1/FX2's lists and reset, the loop
-and AIFF decoding, and the WebAssembly build against opzsim, panic, the effects' bytes and a source synth included),
-`npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit: a note moves the meters, no
+Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin,
+FX1/FX2's lists and reset, the loop and AIFF decoding, the controller (a build loaded once, a stale one dropped, MIDI
+routed to an effect's source, focus loss, a loop file chosen before the audio, a worklet that takes bytes only), the
+errors that count as a crash, and the WebAssembly build against opzsim, panic, the effects' bytes, a source synth and
+two builds of one effect at the same time included; CI runs them with wasi-sdk),
+`npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit; CI runs the Chromium project: a
+note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, an effect under test (the sections' order, the
 FX1/FX2 switch, the engine and loop sources, the loop started and stopped, its presets), the arp track's page and a held

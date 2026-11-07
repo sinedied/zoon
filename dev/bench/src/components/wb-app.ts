@@ -1,6 +1,6 @@
+import { StoreController } from "@op-zoo/app/state/store.ts";
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement, svg, unsafeCSS } from "lit";
-import { StoreController } from "../../../../app/src/state/store.ts";
-import { base } from "../../../../app/src/styles/shared.ts";
 import logo from "../assets/op-zoo.svg";
 import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
@@ -577,7 +577,7 @@ export class WbApp extends LitElement {
     if (!isTextField(e)) e.stopPropagation();
   };
 
-  #blur = () => bench.panic();
+  #blur = () => bench.releaseKeys();
 
   #facts() {
     const e = bench.engine;
@@ -601,7 +601,7 @@ export class WbApp extends LitElement {
     const st = benchStatus({
       building: s.building,
       build: s.build,
-      refused: s.loaded && !s.loaded.ok ? (s.loaded.error ?? "refused") : undefined,
+      refused: s.loaded && !s.loaded.ok && !s.loaded.crashed ? (s.loaded.error ?? "refused") : undefined,
       crash: s.crash,
       benchError: s.benchError?.message,
       abiErrors: meter?.errors ?? 0,

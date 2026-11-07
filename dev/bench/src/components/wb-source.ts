@@ -1,6 +1,6 @@
+import { StoreController } from "@op-zoo/app/state/store.ts";
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { StoreController } from "../../../../app/src/state/store.ts";
-import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
@@ -153,7 +153,11 @@ export class WbSource extends LitElement {
         }}
         @drop=${this.#drop}
       >
-        <span>${s.loop.file ? html`playing <span class="name">${s.loop.file}</span> in a loop` : "drop WAV or AIFF to loop"}</span>
+        <span>${
+          s.loop.file
+            ? html`${s.loop.playing ? "playing" : "start plays"} <span class="name">${s.loop.file}</span> in a loop`
+            : "drop WAV or AIFF to loop"
+        }</span>
         <button class="btn mini" @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}>
           choose a file
         </button>

@@ -16,7 +16,6 @@ import {
   writePreset,
 } from "../src/model/presets.ts";
 import {
-  bakeDiff,
   bakeTweaks,
   changedTweaks,
   clampTweak,
@@ -106,15 +105,12 @@ describe("tweaks", () => {
     expect(formatTweak(defs[2]!, 1)).toBe("reset");
   });
 
-  it("bakes the values into plug.json as defaults, with a diff to review first", () => {
+  it("bakes the values into plug.json as defaults", () => {
     const now = { voices: 5, spread: 100, phase: 1 };
     expect(changedTweaks(defs, now)).toEqual([
       { name: "voices", from: 7, to: 5 },
       { name: "phase", from: 0, to: 1 },
     ]);
-    expect(bakeDiff(defs, now)).toBe(
-      '  voices\n-   "default": 7,\n+   "default": 5,\n  phase\n-   "default": 0,\n+   "default": 1,',
-    );
     const baked = bakeTweaks(manifest, now);
     expect(baked.tweaks?.map((t) => t.default)).toEqual([5, 100, 1]);
     expect(validateManifest(baked).errors).toEqual([]);
@@ -293,5 +289,14 @@ describe("state", () => {
       ["wide", 9],
     ]);
     expect(loaded[1]).toBe(normaliseSnapshots(loaded)[1]);
+  });
+
+  it("keeps tweaks only: an older snapshot's sound bytes are dropped", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      "op-zoo-bench:snapshots:engines/saw",
+      JSON.stringify([{ name: "old", at: 1, tweaks: { voices: 3 }, params: new Array(18).fill(9) }]),
+    );
+    expect(loadSnapshots("engines/saw", storage)).toEqual([{ name: "old", at: 1, tweaks: { voices: 3 } }]);
   });
 });

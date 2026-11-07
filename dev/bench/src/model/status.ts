@@ -7,7 +7,7 @@ export type StatusTone = "" | "green" | "yellow" | "red";
 export interface StatusInput {
   building: boolean;
   build: BuildResult | null;
-  /** The engine refused to load (initModule), or crashed in the browser. */
+  /** The engine refused to load (initModule). */
   refused?: string;
   crash?: string | null;
   /** The bench's own error (not the engine's). */

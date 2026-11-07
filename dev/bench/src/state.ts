@@ -4,7 +4,7 @@
  * so tests can pass their own.
  */
 
-import { Store } from "../../../app/src/state/store.ts";
+import { Store } from "@op-zoo/app/state/store.ts";
 import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
@@ -26,6 +26,8 @@ export type AudioStatus = "off" | "starting" | "on" | "error";
 export interface LoadedEngine {
   ok: boolean;
   error?: string;
+  /** The engine trapped while loading: shown as a crash, not a refusal. */
+  crashed?: boolean;
   isFx: boolean;
   voices: number;
 }
@@ -67,7 +69,7 @@ export interface BenchState {
   abiLog: string;
   snapshots: Snapshot[];
   /** MIDI: every input is listened to (asked for at load). */
-  midi: { status: MidiStatus; inputs: string[]; omni: boolean; last: string };
+  midi: { status: MidiStatus; inputs: string[]; omni: boolean };
   /** The OS chain after the engine: always on (the plug flags come from plug.json). */
   chain: Omit<ChainSettings, "plugFlags" | "on">;
   /** Which of the page's folding sections are open. */
@@ -129,7 +131,7 @@ export function initialState(): BenchState {
     benchError: null,
     abiLog: "",
     snapshots: [],
-    midi: { status: "off", inputs: [], omni: false, last: "" },
+    midi: { status: "off", inputs: [], omni: false },
     chain: defaultChain(),
     sections: defaultSections(),
     contract: [],

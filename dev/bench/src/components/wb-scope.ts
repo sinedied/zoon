@@ -1,5 +1,5 @@
+import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { base } from "../../../../app/src/styles/shared.ts";
 import type { Meter } from "../audio/messages.ts";
 import { bench } from "../bench.ts";
 import { noteName } from "../model/keys.ts";

@@ -1,7 +1,7 @@
+import { StoreController } from "@op-zoo/app/state/store.ts";
+import { base } from "@op-zoo/app/styles/shared.ts";
 import type { TweakDef } from "@op-zoo/opz";
 import { css, html, LitElement } from "lit";
-import { StoreController } from "../../../../app/src/state/store.ts";
-import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot, snapshotName } from "../model/tweaks.ts";
 import { store } from "../state.ts";
@@ -330,6 +330,15 @@ export class WbTweaks extends LitElement {
 
   /** The snapshot last loaded or kept, shown on the menu's button. */
   #current = "";
+  /** The engine `#current` belongs to: another engine's snapshot of the same name is not it. */
+  #engineId: string | null = null;
+
+  willUpdate(): void {
+    const id = this.#state.value.engineId;
+    if (id === this.#engineId) return;
+    this.#engineId = id;
+    this.#current = "";
+  }
 
   /** The snapshots menu opens under its button. */
   #place = (e: Event) => {
