@@ -111,10 +111,6 @@ export class WbSource extends LitElement {
       input[type="file"] {
         display: none;
       }
-      .note {
-        color: var(--ink-3);
-        font-size: var(--text-xs);
-      }
     `,
   ];
 
@@ -157,7 +153,7 @@ export class WbSource extends LitElement {
         }}
         @drop=${this.#drop}
       >
-        <span>${s.loop.file ? html`playing <span class="name">${s.loop.file}</span> in a loop` : "drop a WAV or AIFF file here to loop it instead of the groove"}</span>
+        <span>${s.loop.file ? html`playing <span class="name">${s.loop.file}</span> in a loop` : "drop WAV or AIFF to loop"}</span>
         <button class="btn mini" @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}>
           choose a file
         </button>
@@ -173,7 +169,6 @@ export class WbSource extends LitElement {
           }}
         />
       </div>
-      <p class="note">The loop plays as the lead track: its sends feed the effects.</p>
       <wb-rows
         .only=${["mix"]}
         .bytes=${lead}
@@ -209,7 +204,7 @@ export class WbSource extends LitElement {
                 </select>
                 <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
               </span>
-              <span class="label">on the lead track, played by the keys</span>`
+              <span class="label">on the lead track</span>`
             : ""
         }
       </div>

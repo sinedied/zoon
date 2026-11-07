@@ -47,6 +47,10 @@ test("has no audio, rebuild, monitor or MIDI-connect controls: keys start the au
   page,
 }) => {
   await open(page);
+  // all well: the status is its green dot alone (its name still says it)
+  const status = page.getByRole("button", { name: "build and checks: ok" });
+  await expect(status).not.toContainText("ok");
+  expect((await status.boundingBox())!.width).toBeLessThanOrEqual(36);
   await expect(page.getByRole("button", { name: /start audio|audio on|rebuild|connect midi/ })).toHaveCount(0);
   await page.locator("summary", { hasText: "global" }).click();
   await expect(page.getByRole("region", { name: "midi" })).toBeVisible();
@@ -124,7 +128,7 @@ test("the encoders and the knobs set the engine track's bytes", async ({ page })
   await expect(shape).toHaveAttribute("aria-valuetext", "saw (single)");
 });
 
-test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, reset gives delay and fdn reverb back", async ({
+test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, each reset gives its default back", async ({
   page,
 }) => {
   await open(page);
@@ -173,10 +177,17 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, res
   if (!(await pick1.isVisible())) await page.locator("summary", { hasText: "fx" }).click();
   await expect(pick1).toHaveValue("99");
   await expect(pick2).toHaveValue("13");
-  await page.locator("wb-fx").getByRole("button", { name: "reset", exact: true }).click();
+  // no intro line, no shared reset: each track has its own, muted, after its picker
+  await expect(page.locator("wb-fx").getByText(/sends feed them/)).toHaveCount(0);
+  await expect(page.locator("wb-fx").getByRole("button", { name: "reset", exact: true })).toHaveCount(0);
+  const reset1 = fx1.getByRole("button", { name: "reset fx 1" });
+  await expect(reset1).toHaveClass(/quiet/);
+  await reset1.click();
   await expect(pick1).toHaveValue("34");
-  await expect(pick2).toHaveValue("43");
+  await expect(pick2).toHaveValue("13");
   await expect(fx1.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "160");
+  await fx2.getByRole("button", { name: "reset fx 2" }).click();
+  await expect(pick2).toHaveValue("43");
   await page.locator("summary", { hasText: "global" }).click();
   const global = page.locator("wb-global");
   await expect(global.getByRole("region", { name: "fx 1" })).toHaveCount(0);
@@ -197,7 +208,14 @@ test.describe("an effect under test", () => {
     const fx = page.getByRole("region", { name: "fx", exact: true });
     const presets = page.locator("summary", { hasText: "presets" });
     expect((await fx.boundingBox())!.y).toBeLessThan((await presets.boundingBox())!.y);
+    // no "FX" title, no intro line, no shared reset
+    await expect(fx.getByRole("heading", { name: "fx", exact: true })).toHaveCount(0);
+    await expect(fx.getByText(/under test, fed by/)).toHaveCount(0);
     const under = page.getByRole("region", { name: "fx 1 · pingpong" });
+    // the engine's track: the blue dot instead of a reset; the other track keeps its picker and reset
+    await expect(under.getByRole("img", { name: "the engine under test plays here" })).toBeVisible();
+    await expect(under.getByRole("button", { name: /^reset/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "reset fx 2" })).toBeVisible();
     await expect(under.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
     await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();
@@ -223,6 +241,8 @@ test.describe("an effect under test", () => {
     await expect(page.locator("wb-opz")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
     await expect(page.locator("wb-source").getByRole("region", { name: "mix" })).toBeVisible();
+    await expect(page.locator("wb-source").getByText("drop WAV or AIFF to loop")).toBeVisible();
+    await expect(page.locator("wb-source").getByText(/its sends feed/)).toHaveCount(0);
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
     await page.getByRole("button", { name: "start", exact: true }).click();
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
@@ -461,8 +481,9 @@ test.describe("on a copy of an effect", () => {
     await page.locator("summary", { hasText: "presets" }).click();
     await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 3 of 14$/)).toBeVisible();
     const first = page.getByRole("button", { name: /^load preset 0 pingpong/ });
-    await expect(first).toContainText("used by the OP-Z");
-    await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("used by the OP-Z");
+    await expect(first).toContainText("default");
+    await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("default");
+    await expect(page.locator("wb-presets").getByRole("button", { name: "export all" })).toHaveClass(/quiet/);
     // turn the effect's feedback, write it over preset 0
     const feedback = page.getByRole("region", { name: `fx 1 · pingpong` }).getByRole("slider", { name: "feedback" });
     await feedback.focus();

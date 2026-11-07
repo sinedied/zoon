@@ -425,10 +425,10 @@ export class Bench {
     this.audio.send({ type: "fxModel", track, plug });
   }
 
-  /** FX1 back to delay, FX2 to fdn reverb (the tested track's effect only changes in the page). */
-  resetFx(): void {
-    this.setFxModel(TRACK.fx1, DEFAULT_FX_MODELS[0]);
-    this.setFxModel(TRACK.fx2, DEFAULT_FX_MODELS[1]);
+  /** A track's default effect back (FX1 delay, FX2 fdn reverb) with its bytes; both tracks without one. */
+  resetFx(track?: number): void {
+    if (track !== TRACK.fx2) this.setFxModel(TRACK.fx1, DEFAULT_FX_MODELS[0]);
+    if (track !== TRACK.fx1) this.setFxModel(TRACK.fx2, DEFAULT_FX_MODELS[1]);
   }
 
   /** What plays into the effect under test: a synth of engines/ (a build with it linked in) or the loop. */

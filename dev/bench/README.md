@@ -72,18 +72,19 @@ Top to bottom, in one column on a phone:
   loads the bytes a project gives it; its knobs are P1/P2 by the effect's names, filter, reso, the sending tracks' dry
   level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars, default 3/16; the fdn
   reverb's pre-delay) and the track's LFO. No pan or level: the OS pins them at centre and full on FX tracks (only the
-  LFO moves them). **reset** gives FX1 its delay and FX2 its fdn reverb back. The picks are kept in this browser.
+  LFO moves them). Each track's **reset** gives it its default back (FX1 delay, FX2 fdn reverb). The picks are kept in
+  this browser.
 - **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave), tempo and
   the project mixer (drum, synth, punch, master), the master track (11: chorus on P1, off at 0, drive, filter,
   resonance) and MIDI (which channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31).
 
-**An effect engine** (kind `fx`) is tested in place, with the page reordered around it: its name, summary and
-tweaks; then **FX**, the engine on FX1 or FX2 (a switch moves it; its P1/P2 by plug.json's names, filter, reso, dry
-level, FX timing and LFO; the other track keeps its picker); then **Presets** (slot 0; index 0 is marked "used by the
-OP-Z", the only one the device applies, when the plug is picked); then **Synth**, its source, which plays in the lead
-track's place so the lead's sends feed it:
+**An effect engine** (kind `fx`) is tested in place, with the page reordered around it: its name, summary and tweaks;
+then its FX block, without a title as the OP-Z for a synth: the engine on FX1 or FX2 (marked with the blue dot; a switch
+moves it; its P1/P2 by plug.json's names, filter, reso, dry level, FX timing and LFO; the other track keeps its picker
+and reset); then **Presets** (slot 0; index 0 is marked "default": the only one the device applies, when the plug is
+picked); then **Synth**, its source, which plays in the lead track's place so the lead's sends feed it:
 
 - **engine**: a synth of `engines/` (supersaw at first) on the lead, played by the keys and drawn on the OP-Z with its
   rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
@@ -137,5 +138,5 @@ encoders in view without scrolling sideways, and on a temporary copy of an engin
 the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase with × on the hovered row only, and
 write mode writes presets.json and turns off). `npx playwright install webkit` once for the WebKit run. `node
 dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
-snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode and fx-mode-loop PNGs while
-`npm run bench` runs (the engine's own files are never written).
+snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode, fx-mode-top and
+fx-mode-loop PNGs while `npm run bench` runs (the engine's own files are never written).

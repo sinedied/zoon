@@ -308,6 +308,12 @@ export class WbApp extends LitElement {
         cursor: pointer;
         white-space: nowrap;
       }
+      /* all well: the green dot says it (the name still does, for screen readers) */
+      .status.dot-only {
+        width: 32px;
+        justify-content: center;
+        padding: 0;
+      }
       .status:hover {
         background: var(--surface-2);
       }
@@ -395,18 +401,9 @@ export class WbApp extends LitElement {
       .device {
         overflow: clip;
       }
+      /* an effect under test: its FX block right after the header, as the OP-Z is for a synth */
       .fx-main {
         display: grid;
-        gap: var(--s3);
-        border-top: 1px solid var(--rule-strong);
-        padding-top: var(--s3);
-      }
-      .fx-main h2 {
-        font-stretch: 87.5%;
-        font-weight: 700;
-        font-size: var(--text-lg);
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
       }
       .device wb-opz {
         width: var(--dev-w);
@@ -612,12 +609,12 @@ export class WbApp extends LitElement {
       contract: s.contract.length,
     });
     return html`<button
-        class="status label"
+        class="status label ${st.tone === "green" ? "dot-only" : ""}"
         popovertarget="checks"
         aria-label=${`build and checks: ${st.text}`}
         title="the build, the ABI checks and the engine contract"
       >
-        <span class="dot ${st.tone}"></span><span class="text">${st.text}</span>
+        <span class="dot ${st.tone}"></span>${st.tone === "green" ? "" : html`<span class="text">${st.text}</span>`}
       </button>
       <div id="checks" popover @beforetoggle=${this.#placeChecks}><wb-log></wb-log></div>`;
   }
@@ -839,7 +836,6 @@ export class WbApp extends LitElement {
           ${
             fxMode
               ? html`<section class="fx-main" aria-label="fx">
-                  <h2>fx</h2>
                   <wb-fx></wb-fx>
                 </section>`
               : this.#device()

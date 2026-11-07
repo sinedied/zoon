@@ -3,6 +3,7 @@ import { StoreController } from "../../../../app/src/state/store.ts";
 import { base } from "../../../../app/src/styles/shared.ts";
 import { bench } from "../bench.ts";
 import {
+  DEFAULT_FX_MODELS,
   DEFAULT_FX_TIMING,
   enumParam,
   FX_TIMING,
@@ -29,16 +30,18 @@ const LFO: readonly Knob[] = [
 ];
 
 const title = (track: number) => (track === TRACK.fx2 ? "fx 2" : "fx 1");
+const defaultFx = (track: number) => DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
 
 /**
  * The send effects, FX1 and FX2 (tracks 8 and 9 of the OS chain): each one's effect, picked from the OP-Z's list for
  * that track (FX1: delay, reverb, dist, crush, fdn reverb, chorus; FX2 the same without delay), with its P1/P2 by the
  * effect's names, the track filter, the sending tracks' dry level (byte 12), the FX timing where the effect uses it
  * (the delay's time, the fdn reverb's pre-delay) and the track's LFO. No pan or level: the OS holds them at centre
- * and full on FX tracks (dev/docs/host.md § FX tracks). "reset" gives FX1 its delay and FX2 its fdn reverb back.
+ * and full on FX tracks (dev/docs/host.md § FX tracks). Each track's "reset" gives it its default back (FX1 delay,
+ * FX2 fdn reverb).
  *
- * With an effect under test (an fx engine) one of the two is the engine: an FX1/FX2 switch moves it, its knobs are
- * its own P1/P2 (plug.json's names), and the other track keeps its picker.
+ * With an effect under test (an fx engine) one of the two is the engine, marked with the blue dot: an FX1/FX2 switch
+ * moves it, its knobs are its own P1/P2 (plug.json's names), and the other track keeps its picker.
  */
 export class WbFx extends LitElement {
   #state = new StoreController(this, store);
@@ -49,15 +52,6 @@ export class WbFx extends LitElement {
       :host {
         display: grid;
         gap: var(--s3);
-      }
-      .bar {
-        display: flex;
-        align-items: center;
-        gap: var(--s2);
-        min-height: 30px;
-      }
-      .bar .grow {
-        flex: 1;
       }
       .tracks {
         display: grid;
@@ -157,6 +151,14 @@ export class WbFx extends LitElement {
         border-color: var(--ink);
         color: var(--bg);
       }
+      /* the track the engine under test plays on: the menus' selection mark */
+      .mark {
+        width: 8px;
+        height: 8px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--blue-fill);
+      }
     `,
   ];
 
@@ -243,6 +245,14 @@ export class WbFx extends LitElement {
           </select>
           <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
         </span>
+        <button
+          class="btn mini quiet"
+          aria-label=${`reset ${title(track)}`}
+          title=${`back to ${fxModel(defaultFx(track))?.name}, with its project bytes`}
+          @click=${() => bench.resetFx(track)}
+        >
+          reset
+        </button>
       </header>
       ${this.#page(track, model.labels, [...model.bytes], model, model.timing)}
     </section>`;
@@ -264,6 +274,7 @@ export class WbFx extends LitElement {
             </button>`,
           )}
         </span>
+        <span class="mark" role="img" aria-label="the engine under test plays here"></span>
       </header>
       ${this.#page(track, [names[0] ?? "p1", names[1] ?? "p2"], startBytes(e.presets, "fx", track), undefined, "delay")}
     </section>`;
@@ -272,16 +283,9 @@ export class WbFx extends LitElement {
   render() {
     const s = this.#state.value;
     const testing = bench.isFxMode ? s.track : -1;
-    return html`<div class="bar">
-        <span class="label">${testing < 0 ? "send effects: every track's fx 1 and fx 2 sends feed them" : `${bench.engine?.name} under test, fed by its source`}</span>
-        <span class="grow"></span>
-        <button class="btn mini" title="FX1 back to delay, FX2 to fdn reverb (their project bytes)" @click=${() => bench.resetFx()}>
-          reset
-        </button>
-      </div>
-      <div class="tracks">
-        ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
-      </div>`;
+    return html`<div class="tracks">
+      ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
+    </div>`;
   }
 }
 

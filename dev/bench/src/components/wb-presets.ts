@@ -87,7 +87,7 @@ export class WbPresets extends LitElement {
       .chip:hover {
         background: var(--surface-2);
       }
-      /* an effect's preset 0: the only one the OP-Z applies (when the plug is picked) */
+      /* an effect's preset 0: its default, the only one the OP-Z applies (when the plug is picked) */
       .chip .used {
         font-family: var(--font);
         font-stretch: 75%;
@@ -209,7 +209,7 @@ export class WbPresets extends LitElement {
         >
           write mode
         </button>
-        <button class="btn mini" @click=${() => this.#export()} ?disabled=${!engine.presets.length}>
+        <button class="btn mini quiet" @click=${() => this.#export()} ?disabled=${!engine.presets.length}>
           export all
         </button>
       </div>
@@ -225,9 +225,7 @@ export class WbPresets extends LitElement {
                   @click=${() => bench.presetKey(p.index)}
                 >
                   <span class="idx">${p.index}</span>${p.name}${
-                    engine.kind === "fx" && slot === 0 && p.index === 0
-                      ? html`<span class="used">used by the OP-Z</span>`
-                      : ""
+                    engine.kind === "fx" && slot === 0 && p.index === 0 ? html`<span class="used">default</span>` : ""
                   }
                 </button>`,
               )
