@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import {
 import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "../src/model/params.ts";
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
+const CLI = join(import.meta.dirname, "../../cli/src/cli.ts");
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
@@ -328,4 +329,36 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     renderBlock(ws);
     expect(ws.ws_param_word(TRACK.fx2, 11)).toBeGreaterThan(0);
   }, 120_000);
+
+  it("builds an effect alone and with a source synth at the same time, into one folder", async () => {
+    const fx = join(paths().templates, "fx");
+    const synth = join(paths().templates, "synth");
+    const out = join(work, "race");
+    mkdirSync(out, { recursive: true });
+    const opz = (...args: string[]) =>
+      new Promise<{ code: number | null; log: string }>((done) => {
+        const child = spawn(process.execPath, [CLI, "wasm", ...args]);
+        let log = "";
+        child.stdout.on("data", (d) => (log += d));
+        child.stderr.on("data", (d) => (log += d));
+        child.on("close", (code) => done({ code, log }));
+      });
+    // the dev server's debounced rebuilds start a few hundred ms apart: the second one used to delete the first one's
+    // source objects before it linked them
+    for (const delay of [250, 600]) {
+      const both = opz(fx, "--source", synth, "-o", join(out, "fx+synth.wasm"));
+      await new Promise((r) => setTimeout(r, delay));
+      const alone = await opz(fx, "-o", join(out, "fx.wasm"));
+      const linked = await both;
+      expect(linked.code, linked.log).toBe(0);
+      expect(alone.code, alone.log).toBe(0);
+    }
+    expect(readdirSync(out).sort()).toEqual(["fx+synth.wasm", "fx.wasm"]);
+    const ws = instantiate(readFileSync(join(out, "fx+synth.wasm")), {
+      track: TRACK.fx1,
+      params: PRESET,
+      source: { track: TRACK.lead, params: PRESET },
+    });
+    expect(ws.ws_source_track()).toBe(TRACK.lead);
+  }, 180_000);
 });

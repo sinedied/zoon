@@ -38,7 +38,12 @@ brew install llvm lld wasi-libc wasi-runtimes   # clang with wasm32, wasm-ld, th
 make -C dev/sim wasm-check                      # silent when everything is found
 ```
 
-Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WASM_CC`, `WASM_LD` and `WASI_SYSROOT`.
+Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WASM_CC`, `WASM_LD` and `WASI_SYSROOT`
+(wasi-sdk: `bin/clang`, `bin/wasm-ld`, `share/wasi-sysroot`; CI pins a wasi-sdk release in
+[ci.yml](../../.github/workflows/ci.yml)). Each build works in its own temporary folder next to its output and moves
+the module into place once linked, so builds can run at the same time (the workbench builds an effect alone and with
+a source synth) and a failed one keeps the last good module. The module puts the C stack first in memory
+(`--stack-first`): a stack overflow traps, as a crash, instead of overwriting the engine's globals.
 
 | websim export | |
 |---|---|

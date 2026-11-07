@@ -4,7 +4,7 @@
  * in opzsim, and to a live table in the workbench's WebAssembly build.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TweakDef, validateTweaks } from "@op-zoo/opz";
 import type { EngineDir } from "./engine-dir.ts";
@@ -37,14 +37,20 @@ export function tweakHeader(tweaks: readonly TweakDef[] = []): string {
   return lines.join("\n");
 }
 
-/** build/gen/ of an engine, with a fresh opz_tweak_defs.h (rewritten only when it changes, to keep make quiet). */
+/**
+ * build/gen/ of an engine, with a fresh opz_tweak_defs.h (rewritten only when it changes, to keep make quiet). Written
+ * to a temporary file and renamed over it: a build running meanwhile (the workbench builds an engine more than once at
+ * a time) reads the old header or the new one, never half of it.
+ */
 export function writeTweakHeader(e: EngineDir): string {
   const dir = join(e.build, "gen");
   const path = join(dir, TWEAK_HEADER);
   const text = tweakHeader(e.manifest.tweaks ?? []);
   if (!exists(path) || readFileSync(path, "utf8") !== text) {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path, text);
+    const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
   }
   return dir;
 }
