@@ -51,8 +51,8 @@ package, the engine SDK, a simulator and the dev tools to build them.
 
 ## Use it
 
-Open the app (GitHub Pages, once the repository is public), or build it and open `app/dist/index.html`. Then plug
-the OP-Z in with a USB-C data cable, switch it on normally, close teenage engineering's OP-Z app, and tap
+Open the app (GitHub Pages, once the repository is public), or build it and open `packages/app/dist/index.html`.
+Then plug the OP-Z in with a USB-C data cable, switch it on normally, close teenage engineering's OP-Z app, and tap
 **connect**.
 
 | Browser | Back up / restore (USB MIDI) | Full backup (disk) | Keep and share backups |
@@ -89,12 +89,12 @@ npm test               # unit tests: package, CLI, workbench, app
 npm run test:e2e       # Playwright on phone, tablet and desktop against the demo OP-Z
 npm run test:e2e:bench # Playwright on the workbench: plays a note, the meters move
 npm run lint && npm run typecheck
-npm run build          # app/dist/index.html
+npm run build          # packages/app/dist/index.html
 ```
 
 | Path | What |
 |---|---|
-| [`app/`](app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](app/DESIGN.md)) |
+| [`packages/app/`](packages/app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](packages/app/DESIGN.md)) |
 | [`packages/core/`](packages/core/README.md) | `@op-zoo/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |

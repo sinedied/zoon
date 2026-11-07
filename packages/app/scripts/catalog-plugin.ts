@@ -63,7 +63,7 @@ export function readCatalog(enginesDir: string, options: CatalogOptions = {}): C
   return entries;
 }
 
-export function catalogPlugin(enginesDir = resolve(import.meta.dirname, "../../engines")): Plugin {
+export function catalogPlugin(enginesDir = resolve(import.meta.dirname, "../../../engines")): Plugin {
   let includeBuilds = false;
   return {
     name: "op-zoo-catalog",

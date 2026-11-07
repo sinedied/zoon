@@ -4,7 +4,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 import { catalogPlugin } from "./scripts/catalog-plugin.ts";
 import { faviconPlugin } from "./scripts/favicon-plugin.ts";
 
-const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 
 export default defineConfig({
   base: "./",

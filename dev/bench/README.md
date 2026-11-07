@@ -1,7 +1,7 @@
 # op-zoo bench
 
 The engine workbench: play and tune an OP-Z engine in the browser before it meets an OP-Z. A dev tool (not shipped),
-same stack and design language as the app (Vite + Lit + TS, [app/DESIGN.md](../../app/DESIGN.md)).
+same stack and design language as the app (Vite + Lit + TS, [packages/app/DESIGN.md](../../packages/app/DESIGN.md)).
 
 ```bash
 npm run bench          # http://localhost:5192

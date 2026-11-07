@@ -6,7 +6,7 @@ op-zoo: tools and curated sounds for the teenage engineering OP-Z.
 
 | Path | What |
 |---|---|
-| `app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
+| `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
 | `packages/core/` | `@op-zoo/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
 | `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
@@ -14,7 +14,7 @@ op-zoo: tools and curated sounds for the teenage engineering OP-Z.
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated op-zoo engines (source + built artifacts); only real engines, the app's catalog reads it |
 | `dev/test-engines/` | Test engines (test plug ids, never in the catalog), e.g. `host_probe` for the hardware A/B |
-| `docs/brand/` | Logo sources: wordmark (light, dark), favicon, app icon. `node app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg` |
+| `docs/brand/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg` |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |
 
 ## Commands
@@ -26,7 +26,7 @@ npm run bench          # engine workbench (needs the WASM toolchain: dev/sim/REA
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
-npm run build          # app → app/dist/index.html
+npm run build          # app → packages/app/dist/index.html
 npm run opz -- --help  # dev CLI
 ```
 

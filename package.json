@@ -13,14 +13,14 @@
     "packages/core",
     "dev/cli",
     "dev/bench",
-    "app"
+    "packages/app"
   ],
   "scripts": {
-    "dev": "npm run dev -w app",
+    "dev": "npm run dev -w packages/app",
     "bench": "npm run dev -w dev/bench",
-    "build": "npm run build -w app",
+    "build": "npm run build -w packages/app",
     "test": "vitest run",
-    "test:e2e": "npm run test:e2e -w app",
+    "test:e2e": "npm run test:e2e -w packages/app",
     "test:e2e:bench": "npm run test:e2e -w dev/bench",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check .",

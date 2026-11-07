@@ -80,7 +80,7 @@ describe("the dev server's engine plugin", () => {
     });
     expect(affected(join(ROOT, "dev/sdk/include/opz_dsp.h"), active)).toEqual({ ids: active, rebuild: true });
     expect(affected(join(ROOT, "dev/sim/src/host.c"), active)).toEqual({ ids: active, rebuild: true });
-    expect(affected(join(ROOT, "app/src/main.ts"), active)).toEqual({ ids: [], rebuild: false });
+    expect(affected(join(ROOT, "packages/app/src/main.ts"), active)).toEqual({ ids: [], rebuild: false });
   });
 
   it("writes presets into a copy of an engine, as the repository formats them", () => {

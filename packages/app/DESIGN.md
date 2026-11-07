@@ -164,7 +164,7 @@ ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "
 almost upright). In the app (`oz-logo`, top bar and rail) letters, rings and the "+" follow the ink; in dark mode the
 "+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
 dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity
-here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node app/scripts/make-icons.ts` renders the
+here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node packages/app/scripts/make-icons.ts` renders the
 PNG icons.
 
 ### Buttons
