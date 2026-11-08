@@ -7,7 +7,7 @@
  *   POST /@bench/build?engine=ID[&source=SYNTH]   build if needed → BuildResult (an effect with a synth linked in:
  *                                                 opz wasm --source, NAME+SOURCE.wasm)
  *   GET  /@bench/wasm?engine=ID[&source=SYNTH]    the last good module
- *   POST /@bench/bake?engine=ID       { tweaks } → plug.json with them as defaults (an explicit button in the page)
+ *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
  *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
  */
 
@@ -19,6 +19,7 @@ import { type EngineManifest, type Preset, validateManifest, validatePresets } f
 import type { Plugin, ViteDevServer } from "vite";
 import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../src/model/engines.ts";
 import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";
+import { bakeTables, type TableValues } from "../src/model/tables.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
@@ -294,9 +295,10 @@ export function enginePlugin(): Plugin {
             return send(res, 200, readFileSync(file), "application/wasm");
           }
           if (url.pathname === API.bake && req.method === "POST") {
-            const { tweaks } = JSON.parse(await readBody(req)) as { tweaks: TweakValues };
+            const { tweaks, tables } = JSON.parse(await readBody(req)) as { tweaks: TweakValues; tables?: TableValues };
             const path = join(dir, "plug.json");
-            const baked = bakeTweaks(JSON.parse(readFileSync(path, "utf8")) as EngineManifest, tweaks ?? {});
+            const manifest = JSON.parse(readFileSync(path, "utf8")) as EngineManifest;
+            const baked = bakeTables(bakeTweaks(manifest, tweaks ?? {}), tables ?? {});
             const v = validateManifest(baked);
             if (v.errors.length) return send(res, 400, { error: v.errors.join("\n") });
             writeFileSync(path, manifestJson(baked));

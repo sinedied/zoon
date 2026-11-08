@@ -206,6 +206,16 @@ describe("state", () => {
     });
   });
 
+  it("remembers an engine's tables, and only when it has some", () => {
+    const storage = new MemoryStorage();
+    save({ ...initialState(), engineId: "engines/kit", tables: { kit: [[1, 2]] } }, storage);
+    expect(loadSaved(storage).engines["engines/kit"]?.tables).toEqual({ kit: [[1, 2]] });
+    save({ ...initialState(), engineId: "engines/saw" }, storage);
+    expect(loadSaved(storage).engines["engines/saw"]).not.toHaveProperty("tables");
+    const bad = parseSaved(JSON.stringify({ engines: { x: { track: 6, tables: { kit: [[1, "x"]], ok: [[3]] } } } }));
+    expect(bad.engines.x?.tables).toEqual({ ok: [[3]] });
+  });
+
   it("drops what is malformed", () => {
     expect(parseSaved("{")).toEqual(parseSaved(null));
     const p = parseSaved(
@@ -251,8 +261,15 @@ describe("state", () => {
 
   it("remembers the folding sections", () => {
     const storage = new MemoryStorage();
-    expect(parseSaved(null).sections).toEqual({ presets: false, fx: false, synth: true, global: false, output: true });
-    const open = { presets: true, fx: true, synth: false, global: true, output: false };
+    expect(parseSaved(null).sections).toEqual({
+      tables: true,
+      presets: false,
+      fx: false,
+      synth: true,
+      global: false,
+      output: true,
+    });
+    const open = { tables: false, presets: true, fx: true, synth: false, global: true, output: false };
     save({ ...initialState(), sections: open }, storage);
     expect(loadSaved(storage).sections).toEqual(open);
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
@@ -289,6 +306,14 @@ describe("state", () => {
       ["wide", 9],
     ]);
     expect(loaded[1]).toBe(normaliseSnapshots(loaded)[1]);
+  });
+
+  it("keeps a snapshot's tables", () => {
+    const storage = new MemoryStorage();
+    saveSnapshots("engines/kit", [{ name: "deep", at: 1, tweaks: {}, tables: { kit: [[1]] } }], storage);
+    expect(loadSnapshots("engines/kit", storage)).toEqual([
+      { name: "deep", at: 1, tweaks: {}, tables: { kit: [[1]] } },
+    ]);
   });
 
   it("keeps tweaks only: an older snapshot's sound bytes are dropped", () => {

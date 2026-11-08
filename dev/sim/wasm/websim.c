@@ -2,9 +2,9 @@
  * websim.c — the host model with one engine linked in, as a WebAssembly reactor for the engine workbench (dev/bench)
  * and other in-browser previews (make -C dev/sim wasm). Same host code as opzsim, so the audio is bit-identical.
  *
- * The page calls _initialize, optionally ws_tweak for the tweak values, then ws_setup once; then per 64-frame block
- * ws_note / ws_param / ws_track_param / ws_bend for what the player did, ws_block to render, and reads 128
- * interleaved Q31 values from the returned pointer. Effects read their input from ws_input() (fill it before
+ * The page calls _initialize, optionally ws_tweak and ws_table for the tweaks and tables, then ws_setup once; then per
+ * 64-frame block ws_note / ws_param / ws_track_param / ws_bend for what the player did, ws_block to render, and reads
+ * 128 interleaved Q31 values from the returned pointer. Effects read their input from ws_input() (fill it before
  * ws_block). Errors and warnings (the ABI checks) go to a text log: ws_log, ws_log_clear.
  */
 #include <stdarg.h>
@@ -23,6 +23,10 @@
 #define OPZ_TWEAK_COUNT 0
 #define OPZ_TWEAK_DEFAULTS { 0 }
 #endif
+#ifndef OPZ_TABLE_COUNT
+#define OPZ_TABLE_CELLS 0
+#define OPZ_TABLE_DEFAULTS { 0 }
+#endif
 
 #if defined(__wasm__)
 #define WS_EXPORT(name) __attribute__((export_name(name)))
@@ -34,8 +38,10 @@
 
 int g_errors, g_warnings, g_verbose;
 
-/* What opz_tweak() reads in this build (OPZ_TWEAKS_LIVE): plug.json's defaults until the page sets them. */
+/* What opz_tweak() and opz_table() read in this build (OPZ_TWEAKS_LIVE): plug.json's values until the page sets
+ * them. The tables are one array, each table at its OPZ_TABLE_<NAME>_OFFSET, row by row. */
 int32_t opz_tweak_live[WS_TWEAK_MAX] = OPZ_TWEAK_DEFAULTS;
+int32_t opz_table_live[OPZ_TABLE_CELLS > 0 ? OPZ_TABLE_CELLS : 1] = OPZ_TABLE_DEFAULTS;
 
 /* ---- the log: what opzsim prints on stderr ------------------------------------------------------------------- */
 
@@ -147,6 +153,23 @@ WS_EXPORT("ws_tweak") void ws_tweak(int i, int value)
 }
 
 WS_EXPORT("ws_tweak_get") int ws_tweak_get(int i) { return i >= 0 && i < WS_TWEAK_MAX ? opz_tweak_live[i] : 0; }
+
+/* ---- tables -------------------------------------------------------------------------------------------------- */
+
+/* The cells of every table (plug.json "tables"), the size of the live table. */
+WS_EXPORT("ws_table_cells") int ws_table_cells(void) { return OPZ_TABLE_CELLS; }
+
+/* Set one cell: `cell` = the table's offset + row x columns + column (the page computes it and clamps the value to the
+ * column's min..max). The engine reads it at its next opz_table(). */
+WS_EXPORT("ws_table") void ws_table(int cell, int value)
+{
+    if (cell >= 0 && cell < OPZ_TABLE_CELLS) opz_table_live[cell] = value;
+}
+
+WS_EXPORT("ws_table_get") int ws_table_get(int cell)
+{
+    return cell >= 0 && cell < OPZ_TABLE_CELLS ? opz_table_live[cell] : 0;
+}
 
 /* ---- what the player does ------------------------------------------------------------------------------------- */
 

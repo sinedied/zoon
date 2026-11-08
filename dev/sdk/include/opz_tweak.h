@@ -20,6 +20,17 @@
  * and anything you compute from it per sample (a division above all) is paid for on the device too. When the sound is
  * right, bake the values into plug.json (the workbench writes them) and they become the device's constants.
  *
+ * Tables are the same for rows of values (one sound per key, a waypoint per model…): plug.json "tables" lists each
+ * table's row labels, its columns (as tweaks, without a default) and the values. Read a cell with
+ *
+ *     int32_t hz = opz_table(KIT, key, HZ);              // table "kit", column "hz"; OPZ_TABLE_KIT_ROWS rows
+ *     int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_HZ); // the same with the column as a number (a loop)
+ *
+ *   - on the OP-Z and in opzsim a constant array (int16_t when every column's range fits, else int32_t) in the slot;
+ *   - in the workbench a live table the page edits (ws_table), like the tweaks.
+ * The row is not checked: keep it below OPZ_TABLE_<NAME>_ROWS (render() can run while onNoteOn is half done). Read
+ * tables per note or per block, as tweaks.
+ *
  * MIT licence.
  */
 #ifndef OPZ_TWEAK_H
@@ -40,13 +51,24 @@
 /* The size of the workbench's live table (packages/core MAX_TWEAKS). */
 #define OPZ_TWEAK_MAX 32
 
+/* A header generated before tables existed has none. */
+#ifndef OPZ_TABLE_COUNT
+#define OPZ_TABLE_COUNT 0
+#define OPZ_TABLE_CELLS 0
+#define OPZ_TABLE_DEFAULTS { 0 }
+#endif
+
 #ifdef OPZ_TWEAKS_LIVE
 extern int32_t opz_tweak_live[OPZ_TWEAK_MAX];
+extern int32_t opz_table_live[];
 #define opz_tweak(i) (opz_tweak_live[(i)])
+#define opz_table_at(T, row, col) (opz_table_live[OPZ_TABLE_##T##_OFFSET + (row) * OPZ_TABLE_##T##_COLS + (col)])
 #else
 __attribute__((unused)) static const int32_t opz_tweak_defaults_[OPZ_TWEAK_COUNT > 0 ? OPZ_TWEAK_COUNT : 1] =
     OPZ_TWEAK_DEFAULTS;
 #define opz_tweak(i) (opz_tweak_defaults_[(i)])
+#define opz_table_at(T, row, col) ((int32_t)opz_table_##T##_[(row) * OPZ_TABLE_##T##_COLS + (col)])
 #endif
+#define opz_table(T, row, COL) opz_table_at(T, row, OPZ_COL_##T##_##COL)
 
 #endif /* OPZ_TWEAK_H */

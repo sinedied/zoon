@@ -9,6 +9,8 @@ import {
   MAX_TWEAKS,
   PLUG_IDS,
   type Preset,
+  RESERVED_TABLE_NAMES,
+  TABLE_LIMITS,
   TRACKMASK,
   TWEAK_NAME_RE,
 } from "./manifest.ts";
@@ -37,10 +39,13 @@ const MANIFEST_KEYS = [
   "tape",
   "caution",
   "tweaks",
+  "tables",
 ];
 const PLUG_KEYS = ["id", "version", "name", "trackmask", "flags", "parameter_names"];
 const PRESET_KEYS = ["slot", "index", "name", "default_octave", "values"];
-const TWEAK_KEYS = ["name", "default", "min", "max", "step", "unit", "labels", "description"];
+const TWEAK_KEYS = ["name", "default", "min", "max", "step", "unit", "labels", "decimals", "description"];
+const COLUMN_KEYS = TWEAK_KEYS.filter((k) => k !== "default");
+const TABLE_KEYS = ["name", "description", "follow", "rows", "columns", "values"];
 const INT32 = { min: -0x80000000, max: 0x7fffffff };
 
 /** Track bits a plug of each kind may carry. */
@@ -83,6 +88,11 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   if (m.caution !== undefined && typeof m.caution !== "string") errors.push("caution: a string or absent");
   if (m.tweaks !== undefined) {
     const t = validateTweaks(m.tweaks);
+    errors.push(...t.errors);
+    warnings.push(...t.warnings);
+  }
+  if (m.tables !== undefined) {
+    const t = validateTables(m.tables);
     errors.push(...t.errors);
     warnings.push(...t.warnings);
   }
@@ -132,6 +142,57 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   return { errors, warnings };
 }
 
+/**
+ * One knob's fields, shared by tweaks and table columns: name (unique in `names`), min ≤ max (and `default` between them
+ * for a tweak), step, unit, labels (one per value), decimals, description. Returns the range when it is valid.
+ */
+function checkKnob(
+  t: unknown,
+  at: string,
+  keys: readonly string[],
+  names: Set<string>,
+  withDefault: boolean,
+  errors: string[],
+  warnings: string[],
+): { min: number; max: number } | undefined {
+  if (!isObject(t)) {
+    errors.push(`${at}: must be an object`);
+    return undefined;
+  }
+  for (const k of Object.keys(t)) if (!keys.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
+  if (typeof t.name !== "string" || !TWEAK_NAME_RE.test(t.name)) {
+    errors.push(`${at}.name: lowercase letters, digits and _, starting with a letter (it becomes a C macro)`);
+  } else if (names.has(t.name)) errors.push(`${at}.name: "${t.name}" appears twice`);
+  else names.add(t.name);
+  const ints = (withDefault ? ["default", "min", "max"] : ["min", "max"]).filter(
+    (k) => !isInt(t[k], INT32.min, INT32.max),
+  );
+  for (const k of ints) errors.push(`${at}.${k}: a 32-bit integer`);
+  let range: { min: number; max: number } | undefined;
+  if (!ints.length) {
+    const lo = t.min as number;
+    const hi = t.max as number;
+    if (lo > hi) errors.push(`${at}: min is above max`);
+    else {
+      range = { min: lo, max: hi };
+      if (withDefault && ((t.default as number) < lo || (t.default as number) > hi)) {
+        errors.push(`${at}.default: ${t.default} is outside ${lo}…${hi}`);
+      }
+      if (Array.isArray(t.labels) && t.labels.length !== hi - lo + 1) {
+        errors.push(`${at}.labels: one label per value ${lo}…${hi} (${hi - lo + 1})`);
+      }
+    }
+  }
+  if (t.step !== undefined && !isInt(t.step, 1, INT32.max)) errors.push(`${at}.step: a positive integer`);
+  if (t.unit !== undefined && typeof t.unit !== "string") errors.push(`${at}.unit: a string`);
+  if (t.decimals !== undefined && !isInt(t.decimals, 0, 3)) errors.push(`${at}.decimals: an integer 0–3`);
+  if (t.description !== undefined && typeof t.description !== "string") errors.push(`${at}.description: a string`);
+  if (t.labels !== undefined && (!Array.isArray(t.labels) || t.labels.some((l: unknown) => typeof l !== "string"))) {
+    errors.push(`${at}.labels: an array of strings`);
+  }
+  return range;
+}
+
 /** Checks `plug.json` "tweaks": integer constants the workbench tunes live (dev/sdk/include/opz_tweak.h). */
 export function validateTweaks(tweaks: unknown): Validation {
   const errors: string[] = [];
@@ -140,35 +201,81 @@ export function validateTweaks(tweaks: unknown): Validation {
   if (tweaks.length > MAX_TWEAKS) errors.push(`tweaks: ${tweaks.length} entries, at most ${MAX_TWEAKS}`);
   const names = new Set<string>();
   tweaks.forEach((t: unknown, i) => {
-    const at = `tweaks[${i}]`;
+    checkKnob(t, `tweaks[${i}]`, TWEAK_KEYS, names, true, errors, warnings);
+  });
+  return { errors, warnings };
+}
+
+/**
+ * Checks `plug.json` "tables": rows × integer columns the workbench edits live (dev/sdk/include/opz_tweak.h): names,
+ * columns as tweaks without a default, one label per row, every value an integer within its column, the limits
+ * (TABLE_LIMITS).
+ */
+export function validateTables(tables: unknown): Validation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!Array.isArray(tables)) return { errors: ["tables: an array of { name, rows, columns, values }"], warnings };
+  const L = TABLE_LIMITS;
+  if (tables.length > L.tables) errors.push(`tables: ${tables.length} tables, at most ${L.tables}`);
+  const names = new Set<string>();
+  let total = 0;
+  tables.forEach((t: unknown, i) => {
+    const at = `tables[${i}]`;
     if (!isObject(t)) {
       errors.push(`${at}: must be an object`);
       return;
     }
-    for (const k of Object.keys(t)) if (!TWEAK_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
+    for (const k of Object.keys(t)) if (!TABLE_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
     if (typeof t.name !== "string" || !TWEAK_NAME_RE.test(t.name)) {
-      errors.push(`${at}.name: lowercase letters, digits and _, starting with a letter (it becomes OPZ_TWEAK_<NAME>)`);
-    } else if (names.has(t.name)) errors.push(`${at}.name: "${t.name}" appears twice`);
+      errors.push(`${at}.name: lowercase letters, digits and _, starting with a letter (it becomes OPZ_TABLE_<NAME>)`);
+    } else if (RESERVED_TABLE_NAMES.includes(t.name)) errors.push(`${at}.name: "${t.name}" is reserved`);
+    else if (names.has(t.name)) errors.push(`${at}.name: "${t.name}" appears twice`);
     else names.add(t.name);
-    const ints = ["default", "min", "max"].filter((k) => !isInt(t[k], INT32.min, INT32.max));
-    for (const k of ints) errors.push(`${at}.${k}: a 32-bit integer`);
-    if (!ints.length) {
-      const d = t.default as number;
-      const lo = t.min as number;
-      const hi = t.max as number;
-      if (lo > hi) errors.push(`${at}: min is above max`);
-      else if (d < lo || d > hi) errors.push(`${at}.default: ${d} is outside ${lo}…${hi}`);
-      if (Array.isArray(t.labels) && t.labels.length !== hi - lo + 1) {
-        errors.push(`${at}.labels: one label per value ${lo}…${hi} (${hi - lo + 1})`);
-      }
-    }
-    if (t.step !== undefined && !isInt(t.step, 1, INT32.max)) errors.push(`${at}.step: a positive integer`);
-    if (t.unit !== undefined && typeof t.unit !== "string") errors.push(`${at}.unit: a string`);
     if (t.description !== undefined && typeof t.description !== "string") errors.push(`${at}.description: a string`);
-    if (t.labels !== undefined && (!Array.isArray(t.labels) || t.labels.some((l: unknown) => typeof l !== "string"))) {
-      errors.push(`${at}.labels: an array of strings`);
+    if (t.follow !== undefined && t.follow !== "key") errors.push(`${at}.follow: "key" or absent`);
+    const rows = t.rows;
+    if (!Array.isArray(rows) || !rows.length || rows.some((r: unknown) => typeof r !== "string")) {
+      errors.push(`${at}.rows: an array of row labels (strings)`);
+      return;
     }
+    if (rows.length > L.rows) errors.push(`${at}.rows: ${rows.length} rows, at most ${L.rows}`);
+    if (t.follow === "key" && rows.length !== 24) {
+      warnings.push(`${at}.follow: "key" picks one of 24 rows (one per drum key); this table has ${rows.length}`);
+    }
+    const cols = t.columns;
+    if (!Array.isArray(cols) || !cols.length) {
+      errors.push(`${at}.columns: an array of { name, min, max }`);
+      return;
+    }
+    if (cols.length > L.columns) errors.push(`${at}.columns: ${cols.length} columns, at most ${L.columns}`);
+    const colNames = new Set<string>();
+    const ranges = cols.map((c: unknown, j) =>
+      checkKnob(c, `${at}.columns[${j}]`, COLUMN_KEYS, colNames, false, errors, warnings),
+    );
+    const cells = rows.length * cols.length;
+    total += cells;
+    if (cells > L.cells) errors.push(`${at}: ${cells} cells, at most ${L.cells}`);
+    const values = t.values;
+    if (!Array.isArray(values) || values.length !== rows.length) {
+      errors.push(`${at}.values: one array per row (${rows.length})`);
+      return;
+    }
+    values.forEach((row: unknown, r) => {
+      if (!Array.isArray(row) || row.length !== cols.length) {
+        errors.push(`${at}.values[${r}]: one value per column (${cols.length})`);
+        return;
+      }
+      row.forEach((v: unknown, c) => {
+        const range = ranges[c];
+        if (!isInt(v, INT32.min, INT32.max)) errors.push(`${at}.values[${r}][${c}]: a 32-bit integer`);
+        else if (range && (v < range.min || v > range.max)) {
+          const name = (cols[c] as { name?: unknown }).name;
+          errors.push(`${at}.values[${r}][${c}]: ${v} is outside ${range.min}…${range.max} (column "${String(name)}")`);
+        }
+      });
+    });
   });
+  if (total > L.total) errors.push(`tables: ${total} cells in all, at most ${L.total}`);
   return { errors, warnings };
 }
 

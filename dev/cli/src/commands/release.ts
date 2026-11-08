@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLUG_IDS } from "@op-zoo/core";
+import { PLUG_IDS, prettyJson } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { pickReleasedPlugId, updateAllocation, usedResources } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";
@@ -46,7 +46,7 @@ const command: Command = {
         const path = join(e.dir, "plug.json");
         const manifest = JSON.parse(readFileSync(path, "utf8"));
         manifest.plug.id = id;
-        writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+        writeFileSync(path, prettyJson(manifest));
         if (!updateAllocation(name, { plugId: id, status: "released" })) {
           console.error(`warning: ${name} has no row in dev/sdk/memory-slots.md; add it by hand`);
         }

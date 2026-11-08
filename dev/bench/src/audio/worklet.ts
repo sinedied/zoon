@@ -1,9 +1,9 @@
 /**
  * The workbench's AudioWorklet: runs the engine's WebAssembly build (engine + op-zoo's host model, websim.c) one
  * 64-frame block at a time, two blocks per 128-frame render quantum, at 44.1 kHz like the OP-Z. A new module
- * (rebuild on save) is instantiated and swapped in between two quanta, with the same track, parameters, tweaks and
- * held notes. The loop (op-zoo's groove at the tempo, or a sound file) plays through ws_loop_input, in the lead's
- * place, while it is started.
+ * (rebuild on save) is instantiated and swapped in between two quanta, with the same track, parameters, tweaks,
+ * tables and held notes. The loop (op-zoo's groove at the tempo, or a sound file) plays through ws_loop_input, in the
+ * lead's place, while it is started.
  */
 
 import { workletError } from "./errors.ts";
@@ -65,6 +65,9 @@ class BenchProcessor extends AudioWorkletProcessor {
         return;
       case "tweak":
         this.#safe(() => ws?.ws_tweak(m.index, m.value));
+        return;
+      case "table":
+        this.#safe(() => ws?.ws_table?.(m.cell, m.value));
         return;
       case "bend":
         this.#safe(() => ws?.ws_bend(m.cents));
@@ -134,6 +137,7 @@ class BenchProcessor extends AudioWorkletProcessor {
         params: m.params,
         tracks: m.tracks,
         tweaks: m.tweaks,
+        tables: m.tables,
         chain: m.chain,
         source: m.source,
         print: (text) => this.#post({ type: "print", text }),
@@ -166,6 +170,7 @@ class BenchProcessor extends AudioWorkletProcessor {
       track: this.#track,
       voices: ws.ws_voice_count(),
       tweakCount: ws.ws_tweak_count(),
+      tableCells: ws.ws_table_cells?.() ?? 0,
       log: this.#readLog(ws),
     });
   }

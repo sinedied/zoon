@@ -17,6 +17,11 @@ export interface Ws {
   ws_tweak(i: number, v: number): void;
   ws_tweak_get(i: number): number;
   ws_tweak_count(): number;
+  /** A cell of the live tables (plug.json "tables": the table's offset + row × columns + column). */
+  ws_table?(cell: number, v: number): void;
+  ws_table_get?(cell: number): number;
+  /** Cells of every table (modules built before tables existed lack these). */
+  ws_table_cells?(): number;
   ws_input(): number;
   ws_gain(g: number): void;
   ws_block(): number;
@@ -130,6 +135,8 @@ export interface SetupOptions {
   tracks?: Readonly<Record<number, readonly number[]>>;
   /** Tweak values in table order. */
   tweaks?: readonly number[];
+  /** Every table's cells, table after table, row by row (tableCells in model/tables.ts). */
+  tables?: readonly number[];
   /** The OS chain after the engine; absent: off (the engine's tracks summed, like opzsim without `chain on`). */
   chain?: {
     on: boolean;
@@ -154,7 +161,7 @@ export class SetupError extends Error {
 }
 
 /**
- * Compile (unless the page did), instantiate, set the tweaks, load the engine on its track with its bytes, then the
+ * Compile (unless the page did), instantiate, set the tweaks and tables, load the engine on its track with its bytes, then the
  * other tracks' bytes.
  */
 export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: SetupOptions): Ws {
@@ -169,6 +176,9 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
   (instance.exports._initialize as (() => void) | undefined)?.();
   opts.tweaks?.forEach((v, i) => {
     ws.ws_tweak(i, v);
+  });
+  opts.tables?.forEach((v, i) => {
+    ws.ws_table?.(i, v);
   });
   const bytes18 = (b: readonly number[]) => {
     const ptr = ws.malloc(18);

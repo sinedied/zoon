@@ -25,6 +25,8 @@ export type ToWorklet =
       tracks: Record<number, number[]>;
       /** Tweak values in table order. */
       tweaks: number[];
+      /** Every table's cells, table after table, row by row. */
+      tables: number[];
       /** An effect under test with a source synth linked in: the synth's track and bytes (ws_source). */
       source?: { track: number; params: number[] };
       /** The loop plays (ws_loop_input, in the lead's place). */
@@ -34,6 +36,8 @@ export type ToWorklet =
   | { type: "note"; note: number; velocity: number }
   | { type: "param"; track?: number; index: number; value: number }
   | { type: "tweak"; index: number; value: number }
+  /** One cell of the tables (ws_table): its index in the cells sent with the load. */
+  | { type: "table"; cell: number; value: number }
   | { type: "bend"; cents: number }
   /** FX1 (8) or FX2 (9)'s effect (ws_fx_model): its tail cleared, its bytes loaded (the page sends them after). */
   | { type: "fxModel"; track: number; plug: number }
@@ -84,6 +88,7 @@ export type FromWorklet =
       track?: number;
       voices?: number;
       tweakCount?: number;
+      tableCells?: number;
       log?: string;
     }
   | Meter

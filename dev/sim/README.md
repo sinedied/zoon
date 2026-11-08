@@ -25,7 +25,7 @@ engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<sc
 
 `make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, the API of the engine
 workbench ([dev/bench](../bench/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
-headers (tweaks, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
+headers (tweaks and tables, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
 `host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
 `host_set_fx_timing(track, index)`, `host_set_fx_model(track, plug)` (FX1/FX2's effect, by TE's plug id: see
 [The chain](#the-host-model)), and `host_set_param(track, index, byte)` for FX1 (8), FX2 (9) and master (11), after
@@ -58,6 +58,7 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_param_word(track, i)` | the smoothed word the engine gets in the next block |
 | `ws_engine_word(track, i)` | the word the engine got in the last block, after the LFO |
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
+| `ws_table(cell, value)`, `ws_table_get(cell)`, `ws_table_cells()` | the live tables (`opz_table()` in this build): every table's cells, table after table, row by row (`cell` = the table's offset + row × columns + column) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |

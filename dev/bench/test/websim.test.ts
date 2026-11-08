@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -328,6 +328,37 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     ws.ws_track_param(TRACK.fx2, 11, 77);
     renderBlock(ws);
     expect(ws.ws_param_word(TRACK.fx2, 11)).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("reads its tables live", () => {
+    const dir = join(work, "t_table");
+    cpSync(join(paths().templates, "drum"), dir, { recursive: true, filter: (src) => !/[/\\]build$/.test(src) });
+    const plug = JSON.parse(readFileSync(join(dir, "plug.json"), "utf8"));
+    plug.tables = [{ name: "mix", rows: ["all"], columns: [{ name: "shift", min: 0, max: 4 }], values: [[0]] }];
+    writeFileSync(join(dir, "plug.json"), JSON.stringify(plug));
+    const amp = "s->amp = opz_mul_q31(opz_velocity_q31(velocity), s->track_gain);";
+    const code = readFileSync(join(dir, "engine.c"), "utf8");
+    expect(code).toContain(amp);
+    writeFileSync(
+      join(dir, "engine.c"),
+      code
+        .replace('#include "opz_env.h"', '#include "opz_env.h"\n#include "opz_tweak.h"')
+        .replace(amp, amp.replace(";", " >> opz_table(MIX, 0, SHIFT);")),
+    );
+    const wasm = buildWasm(loadEngine(dir), join(work, "t_table.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const loudness = (shift: number) => {
+      const ws = instantiate(readFileSync(wasm.wasm), { track: 0, params: PRESET, tables: [shift] });
+      expect(ws.ws_table_cells?.()).toBe(1);
+      expect(ws.ws_table_get?.(0)).toBe(shift);
+      ws.ws_note(60, 127);
+      let max = 0;
+      for (let b = 0; b < 40; b++) max = Math.max(max, peak(renderBlock(ws)));
+      return max;
+    };
+    const full = loudness(0);
+    expect(full).toBeGreaterThan(0x01000000);
+    expect(loudness(3)).toBeLessThan(full / 6);
   }, 120_000);
 
   it("builds an effect alone and with a source synth at the same time, into one folder", async () => {

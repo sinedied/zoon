@@ -23,6 +23,7 @@ import "./wb-presets.ts";
 import "./wb-rows.ts";
 import "./wb-scope.ts";
 import "./wb-source.ts";
+import "./wb-tables.ts";
 import "./wb-tweaks.ts";
 
 /** Below these widths the nav bar folds the picker and MIDI into a menu, then shows the single dial for the wordmark. */
@@ -52,7 +53,8 @@ function isTextField(e: Event): boolean {
 
 /**
  * The workbench: the engine and its tweaks, the OP-Z (its encoders are P1, P2, filter and resonance; its keys play),
- * the envelope, LFO and mix rows under the encoders, then folding sections: presets, the global controls (play,
+ * the envelope, LFO and mix rows under the encoders, then folding sections: the engine's tables (plug.json "tables",
+ * when it has some), presets, the global controls (play,
  * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters). The nav bar
  * holds the engine picker, one dot for the build and the checks (its popover has the details), the MIDI inputs and
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields.
@@ -841,6 +843,7 @@ export class WbApp extends LitElement {
               : this.#device()
           }
         </div>
+        ${bench.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<wb-tables></wb-tables>`) : ""}
         ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
         ${
           fxMode

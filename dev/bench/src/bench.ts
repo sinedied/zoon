@@ -4,7 +4,7 @@
  * tweaks. Components read `store` and call these actions; no DOM here beyond the audio and MIDI APIs.
  */
 
-import type { TweakDef } from "@op-zoo/core";
+import type { TableDef, TweakDef } from "@op-zoo/core";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
@@ -27,6 +27,7 @@ import {
   tracksFor,
 } from "./model/params.ts";
 import { presetBytes, presetSlotFor, startBytes } from "./model/presets.ts";
+import { cellIndex, clampCell, keyRow, mergeTables, type TableValues, tableCells } from "./model/tables.ts";
 import {
   clampTweak,
   defaultSnapshotName,
@@ -70,6 +71,10 @@ export class Bench {
 
   get tweakDefs(): TweakDef[] {
     return this.engine?.manifest.tweaks ?? [];
+  }
+
+  get tableDefs(): TableDef[] {
+    return this.engine?.manifest.tables ?? [];
   }
 
   get isDrum(): boolean {
@@ -174,6 +179,8 @@ export class Bench {
       track,
       bytes,
       tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks),
+      tables: mergeTables(engine.manifest.tables, memory?.tables),
+      tableRows: {},
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
       presetWrite: false,
@@ -248,11 +255,15 @@ export class Bench {
   #onEngines(list: EngineInfo[]): void {
     const s = store.value;
     const engine = list.find((e) => e.id === s.engineId);
-    store.set({ engines: list, tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks });
+    store.set({
+      engines: list,
+      tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks,
+      tables: engine ? mergeTables(engine.manifest.tables, s.tables) : s.tables,
+    });
   }
 
   /**
-   * (Re)instantiate the module in the worklet with the current track, bytes, tweaks, chain and held notes. A
+   * (Re)instantiate the module in the worklet with the current track, bytes, tweaks, tables, chain and held notes. A
    * `recovery` after a bench error keeps that error on show; any other load clears it. The compiled module goes, so
    * the audio thread only instantiates it; its bytes go instead to a worklet that couldn't receive a module.
    */
@@ -273,6 +284,7 @@ export class Bench {
       params: s.bytes[s.track] ?? startBytes([], engine?.kind ?? "synth", s.track),
       tracks,
       tweaks: tweakTable(this.tweakDefs, s.tweaks),
+      tables: tableCells(this.tableDefs, s.tables),
       source: src && this.#moduleKey.includes("+") ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
       loop: fx && s.source.kind === "loop" && s.loop.playing,
       chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
@@ -398,6 +410,11 @@ export class Bench {
     if (note < 0 || note > 127) return;
     const v = Math.max(1, Math.min(127, velocity));
     store.set((s) => ({ held: s.held.includes(note) ? s.held : [...s.held, note] }));
+    const follow = this.tableDefs.filter((t) => t.follow === "key");
+    if (follow.length) {
+      const row = keyRow(note);
+      store.set((s) => ({ tableRows: { ...s.tableRows, ...Object.fromEntries(follow.map((t) => [t.name, row])) } }));
+    }
     if (this.audio.node) {
       this.audio.send({ type: "note", note, velocity: v });
       return;
@@ -648,6 +665,55 @@ export class Bench {
     for (const d of this.tweakDefs) this.setTweak(d.name, d.default);
   }
 
+  /* ---- tables ------------------------------------------------------------------------------------------------- */
+
+  /** One cell of a table, live: clamped to its column, sent to the engine's next opz_table(). */
+  setCell(table: string, row: number, col: number, value: number): void {
+    const defs = this.tableDefs;
+    const t = defs.find((d) => d.name === table);
+    const cell = cellIndex(defs, table, row, col);
+    if (!t || cell < 0) return;
+    const v = clampCell(t.columns[col]!, value, t.values[row]![col]);
+    store.set((s) => {
+      const rows = (s.tables[table] ?? t.values).map((r, i) => (i === row ? r.map((x, j) => (j === col ? v : x)) : r));
+      return { tables: { ...s.tables, [table]: rows } };
+    });
+    this.audio.send({ type: "table", cell, value: v });
+  }
+
+  /** A row (or with row −1 the whole table) back to plug.json's values. */
+  resetTable(table: string, row = -1): void {
+    const t = this.tableDefs.find((d) => d.name === table);
+    if (!t) return;
+    t.values.forEach((r, i) => {
+      if (row >= 0 && i !== row) return;
+      r.forEach((d, j) => {
+        if ((store.value.tables[table]?.[i]?.[j] ?? d) !== d) this.setCell(table, i, j, d);
+      });
+    });
+  }
+
+  /** The row a table shows (a "key" table moves on with the next key played). */
+  setTableRow(table: string, row: number): void {
+    const t = this.tableDefs.find((d) => d.name === table);
+    if (!t) return;
+    store.set((s) => ({ tableRows: { ...s.tableRows, [table]: Math.max(0, Math.min(t.rows.length - 1, row)) } }));
+  }
+
+  /** Every cell of `values` that differs from what plays now, sent. */
+  #applyTables(values: TableValues): void {
+    for (const t of this.tableDefs) {
+      const rows = values[t.name];
+      if (!rows) continue;
+      t.values.forEach((r, i) => {
+        r.forEach((d, j) => {
+          const v = rows[i]?.[j];
+          if (typeof v === "number" && v !== (store.value.tables[t.name]?.[i]?.[j] ?? d)) this.setCell(t.name, i, j, v);
+        });
+      });
+    }
+  }
+
   /* ---- presets ------------------------------------------------------------------------------------------------ */
 
   /** A preset key: loads it, or in write mode writes the current sound over it. */
@@ -718,14 +784,16 @@ export class Bench {
       at: Date.now(),
       tweaks: s.tweaks,
     };
+    if (this.tableDefs.length) snap.tables = s.tables;
     const list = [snap, ...s.snapshots.filter((x) => x.name !== snap.name)];
     saveSnapshots(s.engineId, list);
     store.set({ snapshots: list });
   }
 
-  /** A snapshot's tweaks (the sound's bytes stay as they are). */
+  /** A snapshot's tweaks and tables (the sound's bytes stay as they are). */
   applySnapshot(snap: Snapshot): void {
     for (const [name, v] of Object.entries(snap.tweaks)) this.setTweak(name, v);
+    if (snap.tables) this.#applyTables(mergeTables(this.tableDefs, snap.tables));
   }
 
   deleteSnapshot(snap: Snapshot): void {
@@ -736,12 +804,15 @@ export class Bench {
     store.set({ snapshots: list });
   }
 
-  /** Write the current tweaks into plug.json as the defaults (the dev server does it; the watcher rebuilds). */
+  /**
+   * Write the current tweaks and tables into plug.json as the defaults (the dev server does it; the watcher
+   * rebuilds).
+   */
   async bake(): Promise<void> {
     const s = store.value;
     if (!s.engineId) return;
     try {
-      await server.bake(s.engineId, s.tweaks);
+      await server.bake(s.engineId, s.tweaks, s.tables);
       this.toast("saved as plug.json's defaults: run opz sim and golden, the device sound changed");
     } catch (e) {
       this.toast(`could not write plug.json: ${(e as Error).message}`);

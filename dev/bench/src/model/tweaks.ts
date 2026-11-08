@@ -3,7 +3,8 @@
  * plug.json as the device's defaults. Pure: no DOM, no storage.
  */
 
-import type { EngineManifest, TweakDef } from "@op-zoo/core";
+import { type EngineManifest, prettyJson, type TweakDef } from "@op-zoo/core";
+import type { TableValues } from "./tables.ts";
 
 export type TweakValues = Record<string, number>;
 
@@ -30,11 +31,13 @@ export function tweakTable(defs: readonly TweakDef[] = [], values: TweakValues =
   return defs.map((d) => clampTweak(d, values[d.name] ?? d.default));
 }
 
-/** How a value reads: its label, or the number and unit. */
-export function formatTweak(def: TweakDef, value: number): string {
+/** How a value of a tweak or a table column reads: its label, or the number (divided by 10^decimals) and unit. */
+export function formatTweak(def: Omit<TweakDef, "default">, value: number): string {
   const label = def.labels?.[value - def.min];
   if (label !== undefined) return label;
-  return def.unit ? `${value} ${def.unit}` : String(value);
+  const d = def.decimals ?? 0;
+  const n = d > 0 ? (value / 10 ** d).toFixed(d) : String(value);
+  return def.unit ? `${n} ${def.unit}` : n;
 }
 
 export interface TweakChange {
@@ -58,8 +61,9 @@ export function bakeTweaks(manifest: EngineManifest, values: TweakValues): Engin
   };
 }
 
+/** plug.json as the repository writes it (biome's style; a table's rows one line each). */
 export function manifestJson(manifest: EngineManifest): string {
-  return `${JSON.stringify(manifest, null, 2)}\n`;
+  return prettyJson(manifest);
 }
 
 export interface Snapshot {
@@ -67,6 +71,8 @@ export interface Snapshot {
   /** ms since the epoch */
   at: number;
   tweaks: TweakValues;
+  /** The tables' values, for an engine with tables. */
+  tables?: TableValues;
 }
 
 /** Snapshot names are lowercase, like every name in the bench, with single spaces. */
@@ -76,7 +82,7 @@ export function snapshotName(name: string): string {
 
 /**
  * Saved snapshots with their names lowercased (older ones kept capitals); of two that now share a name, the first.
- * Snapshots hold tweaks only: the sound's bytes older ones kept are dropped.
+ * Snapshots hold tweaks and tables only: the sound's bytes older ones kept are dropped.
  */
 export function normaliseSnapshots(list: readonly Snapshot[]): Snapshot[] {
   const seen = new Set<string>();
@@ -85,7 +91,9 @@ export function normaliseSnapshots(list: readonly Snapshot[]): Snapshot[] {
     const name = snapshotName(x.name);
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    out.push(name === x.name && !("params" in x) ? x : { name, at: x.at, tweaks: x.tweaks });
+    const keep: Snapshot = { name, at: x.at, tweaks: x.tweaks };
+    if (x.tables && typeof x.tables === "object") keep.tables = x.tables;
+    out.push(name === x.name && !("params" in x) ? x : keep);
   }
   return out;
 }

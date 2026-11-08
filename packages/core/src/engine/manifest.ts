@@ -48,6 +48,8 @@ export interface TweakDef {
   unit?: string;
   /** Names of the values min…max (one per value), for choices such as `["free", "reset"]`. */
   labels?: string[];
+  /** Display only: the value is shown divided by 10^decimals (`2200` with 1 reads `220.0`). 0–3. */
+  decimals?: number;
   /** One line shown as the slider's hint. */
   description?: string;
 }
@@ -55,6 +57,33 @@ export interface TweakDef {
 /** At most this many tweaks per engine (the size of the workbench's live table). */
 export const MAX_TWEAKS = 32;
 export const TWEAK_NAME_RE = /^[a-z][a-z0-9_]{0,23}$/;
+
+/** One column of an engine table: an integer per row, with the knob's range and how it reads (as a tweak). */
+export type ColumnDef = Omit<TweakDef, "default">;
+
+/**
+ * A table of hidden integer parameters (plug.json "tables"): rows × typed columns, such as one sound per key. On the
+ * device and in opzsim `opz_table(NAME, row, COLUMN)` reads constants (dev/sdk/include/opz_tweak.h); the workbench
+ * edits them live and saves them back here.
+ */
+export interface TableDef {
+  /** C identifier part, as a tweak's (`kit` → `OPZ_TABLE_KIT`, column `hz` → `OPZ_COL_KIT_HZ`). */
+  name: string;
+  /** One line shown in the workbench. */
+  description?: string;
+  /** "key": the workbench shows the row of the last drum key played, (note − 53) mod 24. Otherwise a row menu. */
+  follow?: "key";
+  /** One label per row. */
+  rows: string[];
+  columns: ColumnDef[];
+  /** values[row][column], each within its column's min…max. */
+  values: number[][];
+}
+
+/** Engine tables' limits: tables, columns and rows per table, cells per table and in all (the live table's size). */
+export const TABLE_LIMITS = { tables: 4, columns: 32, rows: 128, cells: 1024, total: 2048 } as const;
+/** Table names that would clash with the SDK's generated macros. */
+export const RESERVED_TABLE_NAMES: readonly string[] = ["tweak", "table", "col"];
 
 export interface EngineManifest {
   /** Engine name: lowercase letters, digits and `_`. The device file is `engines/<name>.engine`. */
@@ -75,6 +104,8 @@ export interface EngineManifest {
   caution?: string;
   /** Hidden parameters tuned in the workbench; constants on the device. */
   tweaks?: TweakDef[];
+  /** Hidden parameter tables (rows × columns) edited in the workbench; constants on the device. */
+  tables?: TableDef[];
 }
 
 export interface Preset {

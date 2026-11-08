@@ -1,6 +1,6 @@
 /**
  * The workbench's state: one store for what the page shows, and what is kept per engine in localStorage (track,
- * parameter bytes per track, FX tracks, tweaks, octave) plus tweak snapshots. The persistence helpers take a Storage
+ * parameter bytes per track, FX tracks, tweaks, tables, octave) plus tweak snapshots. The persistence helpers take a Storage
  * so tests can pass their own.
  */
 
@@ -19,6 +19,7 @@ import {
   TRACK,
   validFxModel,
 } from "./model/params.ts";
+import type { TableValues } from "./model/tables.ts";
 import { normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
@@ -46,6 +47,10 @@ export interface BenchState {
   /** Bytes of every track the page has touched: the engine track, FX1 (8), FX2 (9), master (11). */
   bytes: Record<number, number[]>;
   tweaks: TweakValues;
+  /** The tables' values (plug.json "tables"), edited live. */
+  tables: TableValues;
+  /** The row each table shows, by table name (a "key" table follows the drum key played). */
+  tableRows: Record<string, number>;
   octave: number;
   velocity: number;
   /** Notes held, any source (keys, computer keyboard, MIDI). */
@@ -86,14 +91,14 @@ export interface BenchState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["presets", "fx", "synth", "global", "output"] as const;
+export const SECTIONS = ["tables", "presets", "fx", "synth", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
 export const TEMPO_MAX = 240;
 
 export function defaultSections(): Sections {
-  return { presets: false, fx: false, synth: true, global: false, output: true };
+  return { tables: true, presets: false, fx: false, synth: true, global: false, output: true };
 }
 
 export function defaultChain(): BenchState["chain"] {
@@ -116,6 +121,8 @@ export function initialState(): BenchState {
       [TRACK.master]: modelBytes(TRACK.master),
     },
     tweaks: {},
+    tables: {},
+    tableRows: {},
     octave: 0,
     velocity: 100,
     held: [],
@@ -154,6 +161,8 @@ export interface EngineMemory {
   track: number;
   bytes: Record<number, number[]>;
   tweaks: TweakValues;
+  /** Kept only for an engine with tables. */
+  tables?: TableValues;
   octave: number;
 }
 
@@ -200,6 +209,8 @@ export function parseSaved(text: string | null): Saved {
       tweaks,
       octave: clampOctave(Number(m.octave) || 0),
     };
+    const tables = parseTables(m.tables);
+    if (tables) engines[id]!.tables = tables;
   }
   return {
     engineId: typeof raw.engineId === "string" ? raw.engineId : null,
@@ -209,6 +220,18 @@ export function parseSaved(text: string | null): Saved {
     sections: parseSections(raw.sections),
     engines,
   };
+}
+
+/** Tables as saved: rows of numbers by name (their shape is checked against plug.json by mergeTables). */
+function parseTables(x: unknown): TableValues | undefined {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return undefined;
+  const out: TableValues = {};
+  for (const [name, rows] of Object.entries(x)) {
+    if (Array.isArray(rows) && rows.every((r) => Array.isArray(r) && r.every((v) => typeof v === "number"))) {
+      out[name] = rows as number[][];
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function parseSource(x: unknown): SourceSettings {
@@ -264,6 +287,7 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
       tweaks: state.tweaks,
       octave: state.octave,
     };
+    if (Object.keys(state.tables).length) saved.engines[state.engineId]!.tables = state.tables;
   }
   try {
     storage.setItem(KEY, JSON.stringify(saved));

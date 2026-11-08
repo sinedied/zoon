@@ -80,7 +80,7 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
 - The simulator's cycle counts are a floor and its fixed-point helpers match the device by design, not by proof:
   leave headroom.
 
-## Workbench and tweaks
+## Workbench, tweaks and tables
 
 - **Tune by ear in the workbench:** `npm run bench` plays the engine's WebAssembly build (`npm run opz -- wasm
   engines/<name>`: the same host code as opzsim, so the same bits) on an OP-Z drawn on screen, with keys, MIDI and
@@ -90,5 +90,10 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
   `opz_tweak(OPZ_TWEAK_<NAME>)` (`dev/sdk/include/opz_tweak.h`, details in `dev/sdk/README.md` § Tweaks): live
   sliders in the workbench, plug.json's defaults (folded constants) in opzsim and on the device. Read them per block
   or per note, never per sample, and accept every value in `min…max`. P1/P2 may act as macros over them.
-- **Baking tweaks changes the sound:** after the workbench writes new defaults into `plug.json`, run `sim`, listen,
-  `golden`, then `check`, `crashcheck` and `cycles` again (a tweak like a voice count moves the cycle count).
+- **Tables** are the same for rows of values (one sound per key, a waypoint per model): `plug.json` `"tables"`, read
+  with `opz_table(NAME, row, COLUMN)` or `opz_table_at(NAME, row, index)` (`dev/sdk/README.md` § Tables): constant
+  arrays on the device, a live table in the workbench (its **tables** section; `"follow": "key"` shows the row of the
+  drum key played). Keep the row below `OPZ_TABLE_<NAME>_ROWS` and read cells per note or per block.
+- **Baking tweaks or tables changes the sound:** after the workbench writes new values into `plug.json`, run `sim`,
+  listen, `golden`, then `check`, `crashcheck` and `cycles` again (a tweak like a voice count moves the cycle count).
+  Moving C constants into tweaks or tables should keep every golden: check it before changing any value.

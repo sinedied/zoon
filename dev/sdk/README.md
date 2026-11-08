@@ -10,7 +10,7 @@ in [engines/](../../engines/README.md).
 | [include/opz_engine.h](include/opz_engine.h) | The ABI: entry points, callback table, envelope record, state budgets, export table, Q31 helpers |
 | [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with op-zoo's knob mapping |
-| [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters: constants tuned live in the workbench, compiled to plug.json's defaults on the device |
+| [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the workbench, compiled to plug.json's values on the device |
 | [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, op-zoo's range and allocations |
@@ -166,8 +166,8 @@ in `plug.json` (at most 32, integers):
 ]
 ```
 
-`name` (lowercase, digits, `_`), `default`, `min`, `max` are required; `step`, `unit`, `labels` (one per value) and
-`description` only change how the workbench shows them. Read them through
+`name` (lowercase, digits, `_`), `default`, `min`, `max` are required; `step`, `unit`, `labels` (one per value),
+`decimals` (0–3: `2200` with 1 reads `220.0`) and `description` only change how the workbench shows them. Read them through
 [include/opz_tweak.h](include/opz_tweak.h):
 
 ```c
@@ -183,6 +183,52 @@ the sample loop needs from tweaks per block (a live value is a memory load, and 
 division on the device too), and accept every value from `min` to `max`. P1 and P2 can act as macros over tweaks
 (P1 sweeps a range whose ends are tweaks). When the sound is right, the workbench writes the values back into
 `plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed).
+
+## Tables
+
+When the hidden numbers come in rows (one sound per key, a waypoint per model…), list them as a **table** in
+`plug.json` `"tables"` (at most 4 tables, 32 columns and 128 rows each, 1,024 cells per table, 2,048 in all):
+
+```json
+"tables": [
+  {
+    "name": "kit",
+    "description": "one sound per key",
+    "follow": "key",
+    "rows": ["deep kick", "punch kick"],
+    "columns": [
+      { "name": "model", "min": 0, "max": 5, "labels": ["kick", "snare", "clap", "tom", "hat", "perc"] },
+      { "name": "hz", "min": 20, "max": 5000, "unit": "Hz" },
+      { "name": "tone_t", "min": 1, "max": 30000, "unit": "ms", "decimals": 1 }
+    ],
+    "values": [
+      [0, 45, 2200],
+      [0, 55, 900]
+    ]
+  }
+]
+```
+
+`name` as a tweak's (`tweak`, `table` and `col` are reserved), one label per row, the columns as tweaks without a
+default, `values[row][column]` within each column's range; `description` and `follow` only change the workbench:
+with `"follow": "key"` it shows the row of the last drum key played, `(note − 53) mod 24` (24 rows), else a row menu.
+Read a cell through [include/opz_tweak.h](include/opz_tweak.h):
+
+```c
+#include "opz_tweak.h"
+int32_t hz = opz_table(KIT, key, HZ);                    /* table "kit", column "hz" */
+int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_TONE_T);  /* the column as a number, for a loop */
+```
+
+The dev CLI generates the sizes (`OPZ_TABLE_KIT_ROWS`, `_COLS`), the column indices (`OPZ_COL_KIT_HZ`) and the
+values into the same `opz_tweak_defs.h`. On the OP-Z and in opzsim a table is a constant array in the slot (`int16_t`
+when every column's range fits, else `int32_t`): no more than the C table it replaces, no cycles beyond the load. In
+the workbench it is live (`ws_table`): the **tables** section shows a row's columns as knobs, edits reach the engine at
+its next `opz_table()`, and **save as defaults** writes the values back into `plug.json` (each row on one line). The
+same rules as tweaks follow: read cells per note or per block, accept any value in a column's range, and keep the
+row below `_ROWS` yourself (`render` can run while `onNoteOn` is half done). Changed values change the device's
+sound: `opz sim`, listen, `golden`, `check`, `crashcheck` and `cycles` again. [engines/tonic](../../engines/tonic) keeps
+its kit and its P2 paths in two tables.
 
 ## Sources
 

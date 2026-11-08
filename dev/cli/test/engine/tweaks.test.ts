@@ -5,8 +5,16 @@ import { afterAll, describe, expect, it } from "vitest";
 import { loadEngine } from "../../src/engine/engine-dir.ts";
 import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
 import { buildEngineForSim, readGolden, runScenario } from "../../src/engine/sim.ts";
-import { TWEAK_HEADER, tweakHeader, tweakMacro, writeTweakHeader } from "../../src/engine/tweaks.ts";
-import { fakeRoot, removeScratch } from "./helpers.ts";
+import {
+  columnMacro,
+  TWEAK_HEADER,
+  tableMacro,
+  tableType,
+  tweakHeader,
+  tweakMacro,
+  writeTweakHeader,
+} from "../../src/engine/tweaks.ts";
+import { fakeRoot, removeScratch, scratchDir } from "./helpers.ts";
 
 const hasClang = spawnSync("clang", ["--version"]).status === 0 && spawnSync("make", ["--version"]).status === 0;
 const root = fakeRoot("tweaks");
@@ -27,7 +35,87 @@ describe("tweak headers", () => {
 
   it("has an empty table without tweaks, and refuses a bad list", () => {
     expect(tweakHeader()).toMatch(/OPZ_TWEAK_COUNT 0\n[\s\S]*OPZ_TWEAK_DEFAULTS \{ 0 \}/);
+    expect(tweakHeader()).toMatch(/OPZ_TABLE_COUNT 0\n[\s\S]*OPZ_TABLE_CELLS 0\n#define OPZ_TABLE_DEFAULTS \{ 0 \}/);
     expect(() => tweakHeader([{ name: "Bad", default: 0, min: 0, max: 1 }])).toThrow(/name/);
+    expect(() => tweakHeader([], [{ name: "kit", rows: ["a"], columns: [], values: [] }])).toThrow(/columns/);
+  });
+});
+
+const KIT = {
+  name: "kit",
+  description: "one sound per key",
+  rows: ["deep", "tight"],
+  columns: [
+    { name: "model", min: 0, max: 5 },
+    { name: "hz", min: 20, max: 5000, unit: "Hz" },
+  ],
+  values: [
+    [0, 45],
+    [3, 180],
+  ],
+};
+const BIG = { name: "big", rows: ["only"], columns: [{ name: "x", min: 0, max: 100000 }], values: [[70000]] };
+
+describe("table headers", () => {
+  it("names each table, its sizes, offset and columns, and lists the values", () => {
+    const h = tweakHeader([], [KIT, BIG]);
+    expect(tableMacro("kit")).toBe("OPZ_TABLE_KIT");
+    expect(columnMacro("kit", "hz")).toBe("OPZ_COL_KIT_HZ");
+    expect(h).toMatch(/#define OPZ_TABLE_COUNT 2\n/);
+    expect(h).toMatch(
+      /#define OPZ_TABLE_KIT 0\n#define OPZ_TABLE_KIT_ROWS 2\n#define OPZ_TABLE_KIT_COLS 2\n#define OPZ_TABLE_KIT_OFFSET 0\n/,
+    );
+    expect(h).toMatch(/#define OPZ_COL_KIT_HZ 1 \/\* 20\.\.5000 Hz \*\//);
+    expect(h).toMatch(
+      /static const int16_t opz_table_KIT_\[2 \* 2\] = \{\n {4}0, 45, \/\* deep \*\/\n {4}3, 180, \/\* tight \*\/\n\};/,
+    );
+    expect(h).toMatch(/#define OPZ_TABLE_BIG_OFFSET 4\n/);
+    expect(h).toMatch(/static const int32_t opz_table_BIG_\[1 \* 1\]/);
+    expect(h).toMatch(/#define OPZ_TABLE_CELLS 5\n#define OPZ_TABLE_DEFAULTS \{ 0, 45, 3, 180, 70000 \}/);
+    expect(tableType(KIT)).toBe("int16_t");
+    expect(tableType(BIG)).toBe("int32_t");
+  });
+
+  const hasCc = spawnSync("cc", ["--version"]).status === 0;
+  it.skipIf(!hasCc)("compiles opz_table() to the constants, and to the live table in the workbench build", () => {
+    const dir = scratchDir("tables");
+    writeFileSync(join(dir, TWEAK_HEADER), tweakHeader([{ name: "gain", default: 3, min: 0, max: 9 }], [KIT, BIG]));
+    const sdk = join(import.meta.dirname, "../../../sdk/include");
+    const main = (live: boolean) =>
+      [
+        "#include <stdio.h>",
+        '#include "opz_tweak.h"',
+        live ? "int32_t opz_tweak_live[OPZ_TWEAK_MAX] = OPZ_TWEAK_DEFAULTS;" : "",
+        live ? "int32_t opz_table_live[OPZ_TABLE_CELLS] = OPZ_TABLE_DEFAULTS;" : "",
+        "int main(void) {",
+        live ? "    opz_table_live[OPZ_TABLE_KIT_OFFSET + 1 * OPZ_TABLE_KIT_COLS + OPZ_COL_KIT_HZ] = 200;" : "",
+        '    printf("%d %d %d %d %d", (int)opz_table(KIT, 0, HZ), (int)opz_table(KIT, 1, HZ), (int)opz_table(BIG, 0, X),',
+        "           (int)opz_tweak(OPZ_TWEAK_GAIN), (int)opz_table_at(KIT, 1, OPZ_COL_KIT_MODEL));",
+        "    return 0;",
+        "}",
+      ].join("\n");
+    for (const live of [false, true]) {
+      writeFileSync(join(dir, "main.c"), main(live));
+      const exe = join(dir, live ? "live" : "const");
+      const cc = spawnSync(
+        "cc",
+        [
+          ...(live ? ["-DOPZ_TWEAKS_LIVE"] : []),
+          "-Wall",
+          "-Werror",
+          `-I${dir}`,
+          `-I${sdk}`,
+          "-o",
+          exe,
+          join(dir, "main.c"),
+        ],
+        {
+          encoding: "utf8",
+        },
+      );
+      expect(cc.status, cc.stderr).toBe(0);
+      expect(spawnSync(exe, { encoding: "utf8" }).stdout).toBe(live ? "45 200 70000 3 3" : "45 180 70000 3 3");
+    }
   });
 });
 

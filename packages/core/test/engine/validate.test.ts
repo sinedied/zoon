@@ -139,6 +139,77 @@ describe("validateManifest", () => {
     expect(errors([tweak({ labels: ["a", "b"] })])).toMatch(/one label per value/);
     expect(errors(new Array(33).fill(0).map((_, i) => tweak({ name: `t${i}` })))).toMatch(/at most 32/);
     expect(check([tweak({ colour: "red" })]).warnings.join()).toMatch(/unknown field "colour"/);
+    expect(errors([tweak({ decimals: 4 })])).toMatch(/decimals: an integer 0–3/);
+    expect(check([tweak({ decimals: 1, unit: "ms" })]).errors).toEqual([]);
+  });
+
+  it("checks tables", () => {
+    const table = (over: Record<string, unknown> = {}) => ({
+      name: "kit",
+      follow: "key",
+      rows: Array.from({ length: 24 }, (_, i) => `key ${i + 1}`),
+      columns: [
+        { name: "model", min: 0, max: 2, labels: ["kick", "snare", "hat"] },
+        { name: "decay", min: 1, max: 30000, unit: "ms", decimals: 1 },
+      ],
+      values: Array.from({ length: 24 }, (_, i) => [i % 3, 100 + i]),
+      ...over,
+    });
+    const check = (tables: unknown) => validateManifest(manifest({ tables } as Partial<EngineManifest>));
+    const errors = (tables: unknown) => check(tables).errors.join("\n");
+    expect(check([table(), table({ name: "zones", follow: undefined })])).toEqual({ errors: [], warnings: [] });
+    expect(errors({})).toMatch(/tables: an array/);
+    expect(errors([table({ name: "Kit" })])).toMatch(/name: lowercase/);
+    expect(errors([table({ name: "tweak" })])).toMatch(/"tweak" is reserved/);
+    expect(errors([table(), table()])).toMatch(/"kit" appears twice/);
+    expect(errors([table({ follow: "note" })])).toMatch(/follow: "key" or absent/);
+    expect(errors([table({ rows: [] })])).toMatch(/rows: an array of row labels/);
+    expect(errors([table({ columns: [] })])).toMatch(/columns: an array/);
+    expect(
+      errors([
+        table({
+          columns: [
+            { name: "a", min: 3, max: 1 },
+            { name: "a", min: 0, max: 1 },
+          ],
+        }),
+      ]),
+    ).toMatch(/min is above max[\s\S]*"a" appears twice/);
+    expect(errors([table({ values: [[0, 1]] })])).toMatch(/values: one array per row \(24\)/);
+    const bad = table();
+    (bad.values as number[][])[3] = [0];
+    expect(errors([bad])).toMatch(/values\[3\]: one value per column \(2\)/);
+    (bad.values as number[][])[3] = [5, 0];
+    expect(errors([bad])).toMatch(
+      /values\[3\]\[0\]: 5 is outside 0…2 \(column "model"\)[\s\S]*values\[3\]\[1\]: 0 is outside/,
+    );
+    (bad.values as number[][])[3] = [1.5, 10];
+    expect(errors([bad])).toMatch(/values\[3\]\[0\]: a 32-bit integer/);
+    expect(
+      check([
+        table({
+          rows: ["a", "b"],
+          values: [
+            [0, 1],
+            [1, 2],
+          ],
+        }),
+      ]).warnings.join(),
+    ).toMatch(/one of 24 rows/);
+    expect(check([table({ colour: "red" })]).warnings.join()).toMatch(/unknown field "colour"/);
+    const wide = (name: string, cols: number) =>
+      table({
+        name,
+        follow: undefined,
+        rows: Array.from({ length: 64 }, (_, i) => `r${i}`),
+        columns: Array.from({ length: cols }, (_, j) => ({ name: `c${j}`, min: 0, max: 1 })),
+        values: Array.from({ length: 64 }, () => new Array(cols).fill(0)),
+      });
+    expect(errors([wide("a", 17)])).toMatch(/1088 cells, at most 1024/);
+    expect(errors([wide("a", 16), wide("b", 16), wide("c", 1)])).toMatch(/2112 cells in all, at most 2048/);
+    expect(
+      errors([table({ name: "a" }), table({ name: "b" }), table({ name: "c" }), table({ name: "d" }), table()]),
+    ).toMatch(/5 tables, at most 4/);
   });
 });
 

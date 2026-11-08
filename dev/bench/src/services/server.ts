@@ -1,7 +1,8 @@
-/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks, presets. */
+/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables, presets. */
 
 import type { EngineManifest, Preset } from "@op-zoo/core";
 import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../model/engines.ts";
+import type { TableValues } from "../model/tables.ts";
 import type { TweakValues } from "../model/tweaks.ts";
 
 async function json<T>(res: Response): Promise<T> {
@@ -22,12 +23,16 @@ export const server = {
     if (!res.ok) throw new Error(`the module is not available (${res.status})`);
     return res.arrayBuffer();
   },
-  bake: async (engine: string, tweaks: TweakValues): Promise<{ ok: boolean; manifest: EngineManifest }> =>
+  bake: async (
+    engine: string,
+    tweaks: TweakValues,
+    tables: TableValues = {},
+  ): Promise<{ ok: boolean; manifest: EngineManifest }> =>
     json(
       await fetch(API.bake + q(engine), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tweaks }),
+        body: JSON.stringify({ tweaks, tables }),
       }),
     ),
   preset: async (engine: string, req: PresetRequest): Promise<{ presets: Preset[]; preset: Preset }> =>
