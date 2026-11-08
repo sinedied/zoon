@@ -1,7 +1,7 @@
 {
   "name": "tonic",
   "kind": "drum",
-  "summary": "A 24-key synthesized drum kit after the PO-32: kicks, snares, claps, toms, perc and TR-808-style hats.",
+  "summary": "A synthesized 24-key drum kit: kicks, snares, claps, toms, perc and TR-808-style hats; P2 a per-model macro.",
   "memoryslot": 24,
   "engine_version": 1,
   "plug": {
@@ -12,5 +12,406 @@
     "flags": 8,
     "parameter_names": ["pitch", "shape"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "level",
+      "default": 70,
+      "min": 10,
+      "max": 100,
+      "unit": "%",
+      "description": "every sound's output level (70: a hit at level 255, velocity 127 peaks near -9 dBFS)"
+    },
+    {
+      "name": "choke",
+      "default": 29,
+      "min": 5,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "how fast a closed hat cuts an open one"
+    },
+    {
+      "name": "bursts",
+      "default": 3,
+      "min": 0,
+      "max": 8,
+      "description": "a clap's extra bursts before its tail"
+    },
+    {
+      "name": "burst_decay",
+      "default": -200,
+      "min": -400,
+      "max": 0,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "a clap burst's decay against its spacing (-2: a quarter of it)"
+    },
+    {
+      "name": "silence",
+      "default": -90,
+      "min": -120,
+      "max": -48,
+      "step": 6,
+      "unit": "dB",
+      "description": "a voice whose tone and noise are below this ends itself"
+    }
+  ],
+  "tables": [
+    {
+      "name": "kit",
+      "description": "one sound per key",
+      "follow": "key",
+      "rows": [
+        "deep kick",
+        "punch kick",
+        "hard kick",
+        "zap kick",
+        "classic snare",
+        "tight snare",
+        "noisy snare",
+        "fat snare",
+        "tight clap",
+        "roomy clap",
+        "floor tom",
+        "low tom",
+        "mid tom",
+        "high tom",
+        "rim",
+        "clave",
+        "cowbell",
+        "wood block",
+        "blip",
+        "closed hat",
+        "bright closed hat",
+        "dark closed hat",
+        "open hat",
+        "long open hat"
+      ],
+      "columns": [
+        {
+          "name": "model",
+          "min": 0,
+          "max": 5,
+          "labels": ["kick", "snare", "clap", "tom", "hat", "perc"],
+          "description": "which P2 path the key follows (the zones table) and, for a clap, its bursts"
+        },
+        {
+          "name": "voice",
+          "min": 0,
+          "max": 2,
+          "labels": ["tone", "metal", "metal duo"],
+          "description": "tone: two sines with a pitch sweep plus filtered noise; metal: six (duo: two) square oscillators at TR-808 ratios with noise, filtered"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed hat cuts the open hats ringing on its track"
+        },
+        {
+          "name": "click",
+          "min": 0,
+          "max": 1,
+          "labels": ["off", "on"],
+          "description": "the tone starts at the top of its cycle: a click"
+        },
+        {
+          "name": "hz",
+          "min": 20,
+          "max": 5000,
+          "unit": "Hz",
+          "description": "the tone, or the lowest metal oscillator"
+        },
+        {
+          "name": "sweep",
+          "min": 0,
+          "max": 60,
+          "unit": "st",
+          "description": "the tone starts this many semitones up and falls back"
+        },
+        {
+          "name": "ratio",
+          "min": -36,
+          "max": 36,
+          "unit": "st",
+          "description": "osc 2 above the tone; metal: the oscillators' spread (0 = TR-808)"
+        },
+        {
+          "name": "sweep_t",
+          "min": 1,
+          "max": 10000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the sweep's time constant"
+        },
+        {
+          "name": "tone_t",
+          "min": 1,
+          "max": 30000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the tone's decay time constant"
+        },
+        {
+          "name": "tone",
+          "min": 0,
+          "max": 255,
+          "description": "tone level"
+        },
+        {
+          "name": "osc2",
+          "min": 0,
+          "max": 255,
+          "description": "osc 2's level within the tone"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the filtered source's level: 64 unity, 255 4x (metal: 16 unity, 255 16x)"
+        },
+        {
+          "name": "res",
+          "min": 0,
+          "max": 255,
+          "description": "filter resonance"
+        },
+        {
+          "name": "noise_t",
+          "min": 1,
+          "max": 30000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the filtered source's decay time constant (clap: its tail)"
+        },
+        {
+          "name": "cut",
+          "min": 20,
+          "max": 16000,
+          "unit": "Hz",
+          "description": "filter cutoff"
+        },
+        {
+          "name": "fmode",
+          "min": 0,
+          "max": 255,
+          "description": "filter: low-pass 0, band-pass 128, high-pass 255, blends between"
+        },
+        {
+          "name": "metal",
+          "min": 0,
+          "max": 255,
+          "description": "metal voice: the squares (255) against noise (0) into the filter"
+        },
+        {
+          "name": "drive",
+          "min": 0,
+          "max": 255,
+          "description": "soft clip: x1 (0) to x8 (255)"
+        },
+        {
+          "name": "spacing",
+          "min": 0,
+          "max": 50,
+          "unit": "ms",
+          "description": "clap: time between its bursts"
+        }
+      ],
+      "values": [
+        [0, 0, 0, 0, 45, 14, 0, 250, 2200, 255, 0, 40, 0, 12, 5000, 0, 0, 20, 0],
+        [0, 0, 0, 1, 55, 24, 0, 80, 900, 255, 0, 70, 0, 20, 4000, 100, 0, 60, 0],
+        [0, 0, 0, 1, 60, 36, 0, 40, 600, 255, 0, 110, 30, 30, 2500, 200, 0, 170, 0],
+        [0, 0, 0, 0, 50, 48, 0, 300, 1500, 255, 0, 0, 0, 10, 3000, 0, 0, 40, 0],
+        [1, 0, 0, 0, 180, 5, 8, 60, 600, 230, 150, 150, 40, 700, 5000, 200, 0, 30, 0],
+        [1, 0, 0, 0, 240, 7, 7, 40, 350, 220, 120, 170, 30, 450, 7000, 220, 0, 50, 0],
+        [1, 0, 0, 0, 200, 3, 9, 50, 300, 140, 60, 200, 20, 1100, 6500, 0, 0, 20, 0],
+        [1, 0, 0, 0, 140, 8, 5, 100, 900, 240, 160, 140, 60, 900, 3000, 128, 0, 90, 0],
+        [2, 0, 0, 0, 1000, 0, 0, 10, 10, 0, 0, 230, 90, 600, 1200, 128, 0, 30, 9],
+        [2, 0, 0, 0, 1000, 0, 0, 10, 10, 0, 0, 230, 70, 1800, 1000, 128, 0, 50, 13],
+        [3, 0, 0, 0, 80, 10, 0, 400, 1800, 255, 0, 25, 0, 200, 2000, 0, 0, 20, 0],
+        [3, 0, 0, 0, 110, 10, 0, 350, 1500, 255, 0, 25, 0, 180, 2500, 0, 0, 20, 0],
+        [3, 0, 0, 0, 150, 9, 0, 300, 1200, 255, 0, 25, 0, 150, 3000, 0, 0, 20, 0],
+        [3, 0, 0, 0, 200, 8, 0, 250, 1000, 255, 0, 25, 0, 120, 3500, 0, 0, 20, 0],
+        [5, 0, 0, 1, 1700, 0, -23, 10, 80, 220, 160, 120, 20, 30, 3000, 255, 0, 80, 0],
+        [5, 0, 0, 0, 2500, 0, 0, 10, 250, 255, 0, 30, 0, 20, 4000, 255, 0, 20, 0],
+        [5, 2, 0, 0, 540, 0, 0, 10, 10, 0, 0, 32, 40, 700, 800, 128, 255, 40, 0],
+        [5, 0, 0, 0, 900, 4, 17, 30, 300, 230, 70, 40, 0, 20, 3000, 128, 0, 20, 0],
+        [5, 0, 0, 0, 1200, 24, 0, 100, 400, 255, 0, 0, 0, 10, 3000, 0, 0, 30, 0],
+        [4, 1, 1, 0, 410, 0, 0, 10, 10, 0, 0, 150, 40, 250, 7000, 255, 180, 60, 0],
+        [4, 1, 1, 0, 300, 0, 0, 10, 10, 0, 0, 170, 70, 180, 9000, 255, 140, 60, 0],
+        [4, 1, 1, 0, 205, 0, 0, 10, 10, 0, 0, 60, 50, 350, 4500, 150, 200, 40, 0],
+        [4, 1, 2, 0, 205, 0, 0, 10, 10, 0, 0, 140, 40, 1800, 7000, 255, 180, 60, 0],
+        [4, 1, 2, 0, 250, 0, 0, 10, 10, 0, 0, 80, 50, 4500, 8000, 190, 150, 50, 0]
+      ]
+    },
+    {
+      "name": "zones",
+      "description": "P2's path per model: the modifiers at P2 = 0, 85, 170 and 255 (128 plays the kit as written)",
+      "rows": [
+        "kick 0",
+        "kick 85",
+        "kick 170",
+        "kick 255",
+        "snare 0",
+        "snare 85",
+        "snare 170",
+        "snare 255",
+        "clap 0",
+        "clap 85",
+        "clap 170",
+        "clap 255",
+        "tom 0",
+        "tom 85",
+        "tom 170",
+        "tom 255",
+        "hat 0",
+        "hat 85",
+        "hat 170",
+        "hat 255",
+        "perc 0",
+        "perc 85",
+        "perc 170",
+        "perc 255"
+      ],
+      "columns": [
+        {
+          "name": "pitch",
+          "min": -4800,
+          "max": 4800,
+          "unit": "cents",
+          "description": "added to the tone, metal and filter"
+        },
+        {
+          "name": "sweep",
+          "min": -10000,
+          "max": 40000,
+          "unit": "%",
+          "decimals": 2,
+          "description": "the sweep's range, scaled"
+        },
+        {
+          "name": "sweep_t",
+          "min": -400,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "the sweep's time, in octaves (+1 doubles it)"
+        },
+        {
+          "name": "tone_t",
+          "min": -400,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "the tone's decay, in octaves"
+        },
+        {
+          "name": "tone",
+          "min": -10000,
+          "max": 40000,
+          "unit": "%",
+          "decimals": 2,
+          "description": "tone level, scaled"
+        },
+        {
+          "name": "osc2",
+          "min": -10000,
+          "max": 40000,
+          "unit": "%",
+          "decimals": 2,
+          "description": "osc 2's level, scaled"
+        },
+        {
+          "name": "ratio",
+          "min": -4800,
+          "max": 4800,
+          "unit": "cents",
+          "description": "osc 2's interval (metal: the spread) moved"
+        },
+        {
+          "name": "noise",
+          "min": -10000,
+          "max": 40000,
+          "unit": "%",
+          "decimals": 2,
+          "description": "the filtered source's level, scaled"
+        },
+        {
+          "name": "noise_t",
+          "min": -400,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "the filtered source's decay, in octaves"
+        },
+        {
+          "name": "cut",
+          "min": -4800,
+          "max": 4800,
+          "unit": "cents",
+          "description": "filter cutoff moved"
+        },
+        {
+          "name": "res",
+          "min": -255,
+          "max": 255,
+          "description": "resonance added"
+        },
+        {
+          "name": "fmode",
+          "min": -255,
+          "max": 255,
+          "description": "filter mode moved (low 0, band 128, high 255)"
+        },
+        {
+          "name": "metal",
+          "min": -255,
+          "max": 255,
+          "description": "metal against noise, added"
+        },
+        {
+          "name": "drive",
+          "min": -255,
+          "max": 255,
+          "description": "drive added"
+        },
+        {
+          "name": "spacing",
+          "min": -400,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "clap: the burst spacing, in octaves"
+        }
+      ],
+      "values": [
+        [0, -7813, -120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, -120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 3125, 120, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 160, 0],
+        [-400, 0, 0, 80, 2344, 0, 0, -6250, -60, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 2344, 0, 0, -6250, -60, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, -3125, 0, 0, 6250, 60, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, -3125, 0, 0, 6250, 60, 1200, 0, 0, 0, 140, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, -100, 0, 0, 0, 0, 0, -80],
+        [0, 0, 0, 0, 0, 0, 0, 0, -100, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 100, 900, 90, 0, 0, 0, 0],
+        [0, -8594, 0, -70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, -70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 70, 0, 0, 0, 20000, 0, 0, 0, 0, 0, 140, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, -2400, 0, 0, -100, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -100, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76, 0, 0],
+        [0, 0, 0, 0, 0, 0, 300, 0, 0, 0, 110, 0, 76, 0, 0],
+        [0, 0, 0, -100, 0, 0, 0, -5000, -100, 0, -60, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, -5000, 0, 0, -60, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 10000, 0, 0, 100, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 5000, 500, 10000, 0, 0, 100, 0, 0, 0, 0]
+      ]
+    }
+  ]
 }

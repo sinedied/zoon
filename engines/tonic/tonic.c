@@ -1,37 +1,39 @@
 /*
- * tonic — a synthesized drum kit for the OP-Z's drum tracks (kick, snare, perc, sample), after the PO-32 tonic and
- * Sonic Charge's Microtonic: every key plays its own sound, made of a tone with a pitch sweep and a filtered noise.
+ * tonic — a synthesized drum kit for the OP-Z's drum tracks (kick, snare, perc, sample): every key plays its own
+ * sound, made of a tone with a pitch sweep and a filtered noise (or, for hats and cowbell, filtered metal squares).
  *
  *   keys     a 24-key kit: kicks (1-4), snares (5-8), claps (9-10), toms (11-14), perc (15-19), hats (20-24); each
  *            octave press moves the kit 12 semitones
- *   P1       pitch   -12 (0) .. +12 (255) semitones: tone, metal and filter together, as a sample's speed
+ *   P1       pitch in whole semitones as TE's drum sampler reads it: -32 (0) .. -1 (123), 0 (124..132, a centre
+ *            detent), +1 (133) .. +31 (255); tone, metal and filter together, as a sample's speed
  *   P2       the model's macro, in three zones (0-85, 85-170, 170-255) that each move other parameters, on one
- *            continuous path (no jump at a zone's edge); 128 plays the sound as voiced. See s_zones.
+ *            continuous path (no jump at a zone's edge); 128 plays the sound as voiced
  *   attack, decay, sustain, release: the host's drum envelope over the sound, as a sampler (opz_env.h: attack
  *            0-100 ms, decay 20 ms-2 s, hold, the decay's curve); the sound's own decays run inside it
  *
  * Six models share one voice: a tone (two sines, the second at an interval, with an exponential pitch sweep), a
- * source into a state-variable filter (white noise, or for hats and cowbell six or two square oscillators at the
- * TR-808's ratios blended with noise), their own exponential decays, and a soft-clip drive. Each key is a patch in
- * s_kit; P2 moves the patch along its model's waypoints (s_zones).
+ * source into a state-variable filter (white noise, or six or two square oscillators at the TR-808's ratios blended
+ * with noise), their own exponential decays, and a soft-clip drive. The sounds are data, in plug.json's tables
+ * (dev/sdk/README.md § Tables), constants on the OP-Z and live in the workbench: "kit", one patch per key, read at
+ * the hit; "zones", each model's P2 path, the modifiers at P2 = 0, 85, 170 and 255. The few numbers around them are
+ * tweaks: the output level, the choke's fade, a clap's bursts, the silence a voice ends at.
  *
- * The voice frees itself early: when the tone and noise have decayed below -90 dB, or when a closed hat on the same
- * track chokes an open one, it moves the drum envelope's end to now (a 1.5 ms or 3 ms fade). Only the open/closed
- * choke counters (s_choke, one per track) are global; everything else is per voice.
+ * Every hit is the same: the phases, the filter and the noise generator restart at each note (one noise per key).
+ *
+ * The voice frees itself early: when the tone and noise are below the silence threshold, or when a closed hat on the
+ * same track chokes an open one, it moves the drum envelope's end to now (a 1.5 ms or ~3 ms fade). Only the choke
+ * counters (s_choke, one per track) are global; everything else is per voice.
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block,
- * level, pan and velocity applied here (opz_voice_gains). Our own DSP: no Sonic Charge or teenage engineering code.
+ * level, pan and velocity applied here (opz_voice_gains). Our own DSP.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
 #include "opz_env.h"
+#include "opz_tweak.h"
 
 #define INC_MAX      0x3fffffffu   /* ~11 kHz: every oscillator and the sweep stay below it */
 #define CUT_MAX      0x55555555u   /* ~14.7 kHz: the filter's limit */
-#define QUIET        0x00010000    /* -90 dB: below it the voice ends itself */
-#define CHOKE_FRAMES 128u          /* an open hat choked by a closed one fades in ~3 ms */
-#define OUT_GAIN     0x5999999a    /* 0.7: a full-scale hit at level 255, velocity 127 peaks around -9 dBFS */
-#define BURSTS       3             /* a clap's extra bursts before its tail */
 
 enum { KICK, SNARE, CLAP, TOM, HAT, PERC, MODELS };
 
@@ -44,7 +46,7 @@ enum { KICK, SNARE, CLAP, TOM, HAT, PERC, MODELS };
 /*
  * A sound's parameters while it plays, in units that P2's waypoints add to: Q8 semitones (pitch, sweep, ratio,
  * cutoff), Q8 log2 of samples (times), Q8 levels (256 = 1; noise 256 = 4x). Fields in MULT scale instead of adding
- * (x (1 + mod / 256)), so a sound without noise keeps none.
+ * (x (1 + mod / 256)), so a sound without noise keeps none. The zones table's columns are these fields, in this order.
  */
 enum {
     F_PITCH, F_SWEEP, F_SWEEP_T, F_TONE_DEC, F_TONE_LVL, F_OSC2, F_RATIO, F_NOISE_LVL, F_NOISE_DEC, F_CUTOFF, F_RES,
@@ -52,96 +54,25 @@ enum {
 };
 #define MULT ((1u << F_SWEEP) | (1u << F_TONE_LVL) | (1u << F_OSC2) | (1u << F_NOISE_LVL))
 #define ST(n)  ((n) * 256)        /* semitones, Q8 */
-#define OCT(t) ((t) * 256 / 10)   /* tenths of an octave of time (OCT(10) doubles it), Q8 */
 
-/* A key's sound, in the units it is voiced in. Times are 1/e time constants in 0.1 ms. */
-typedef struct Patch {
-    uint8_t model, flags;
-    uint16_t hz;         /* tone; metal: the lowest oscillator */
-    int8_t sweep;        /* the tone starts this many semitones up and falls back */
-    int8_t ratio;        /* osc 2 above the tone, semitones; metal: spread (0 = TR-808 ratios, 12 = twice as wide) */
-    uint16_t sweep_t;    /* the sweep's time constant */
-    uint16_t tone_t;     /* the tone's decay */
-    uint8_t tone, osc2;  /* tone level, osc 2's level within it, /255 */
-    uint8_t noise, res;  /* filtered source level (64 = unity, 255 = 4x; metal 16 = unity, 255 = 16x), resonance */
-    uint16_t noise_t;    /* the filtered source's decay (clap: its tail) */
-    uint16_t cut;        /* filter cutoff, Hz */
-    uint8_t fmode;       /* low-pass 0, band-pass 128, high-pass 255, blends between */
-    uint8_t metal;       /* metal: square oscillators (255) vs noise (0) into the filter */
-    uint8_t drive;       /* soft clip: x1 (0) .. x8 (255) */
-    uint8_t spacing;     /* clap: ms between bursts */
-} Patch;
+_Static_assert(OPZ_TABLE_KIT_ROWS == 24, "the kit table has one row per key");
+_Static_assert(OPZ_TABLE_ZONES_ROWS == 4 * MODELS && OPZ_TABLE_ZONES_COLS == NF, "zones: 4 waypoints x model, NF");
 
-/*         model  flags                 hz sweep ratio sw_t tone_t tone osc2 noise res noise_t   cut fmode metal drive sp */
-static const Patch s_kit[24] = {
-    { KICK,  0,                     45, 14,   0,  250, 2200, 255,   0,  40,   0,   12,  5000,   0,    0,  20,  0 }, /* F3  deep */
-    { KICK,  FL_CLICK,              55, 24,   0,   80,  900, 255,   0,  70,   0,   20,  4000, 100,    0,  60,  0 }, /* F#3 punch */
-    { KICK,  FL_CLICK,              60, 36,   0,   40,  600, 255,   0, 110,  30,   30,  2500, 200,    0, 170,  0 }, /* G3  hard */
-    { KICK,  0,                     50, 48,   0,  300, 1500, 255,   0,   0,   0,   10,  3000,   0,    0,  40,  0 }, /* G#3 zap */
-    { SNARE, 0,                    180,  5,   8,   60,  600, 230, 150, 150,  40,  700,  5000, 200,    0,  30,  0 }, /* A3  classic */
-    { SNARE, 0,                    240,  7,   7,   40,  350, 220, 120, 170,  30,  450,  7000, 220,    0,  50,  0 }, /* A#3 tight */
-    { SNARE, 0,                    200,  3,   9,   50,  300, 140,  60, 200,  20, 1100,  6500,   0,    0,  20,  0 }, /* B3  noisy */
-    { SNARE, 0,                    140,  8,   5,  100,  900, 240, 160, 140,  60,  900,  3000, 128,    0,  90,  0 }, /* C4  fat */
-    { CLAP,  0,                   1000,  0,   0,   10,   10,   0,   0, 230,  90,  600,  1200, 128,    0,  30,  9 }, /* C#4 tight */
-    { CLAP,  0,                   1000,  0,   0,   10,   10,   0,   0, 230,  70, 1800,  1000, 128,    0,  50, 13 }, /* D4  roomy */
-    { TOM,   0,                     80, 10,   0,  400, 1800, 255,   0,  25,   0,  200,  2000,   0,    0,  20,  0 }, /* D#4 floor */
-    { TOM,   0,                    110, 10,   0,  350, 1500, 255,   0,  25,   0,  180,  2500,   0,    0,  20,  0 }, /* E4  low */
-    { TOM,   0,                    150,  9,   0,  300, 1200, 255,   0,  25,   0,  150,  3000,   0,    0,  20,  0 }, /* F4  mid */
-    { TOM,   0,                    200,  8,   0,  250, 1000, 255,   0,  25,   0,  120,  3500,   0,    0,  20,  0 }, /* F#4 high */
-    { PERC,  FL_CLICK,            1700,  0, -23,   10,   80, 220, 160, 120,  20,   30,  3000, 255,    0,  80,  0 }, /* G4  rim */
-    { PERC,  0,                   2500,  0,   0,   10,  250, 255,   0,  30,   0,   20,  4000, 255,    0,  20,  0 }, /* G#4 clave */
-    { PERC,  FL_METAL | FL_DUO,    540,  0,   0,   10,   10,   0,   0,  32,  40,  700,   800, 128,  255,  40,  0 }, /* A4  cowbell */
-    { PERC,  0,                    900,  4,  17,   30,  300, 230,  70,  40,   0,   20,  3000, 128,    0,  20,  0 }, /* A#4 wood */
-    { PERC,  0,                   1200, 24,   0,  100,  400, 255,   0,   0,   0,   10,  3000,   0,    0,  30,  0 }, /* B4  blip */
-    { HAT,   FL_METAL | FL_CLOSED, 410,  0,   0,   10,   10,   0,   0, 150,  40,  250,  7000, 255,  180,  60,  0 }, /* C5  closed */
-    { HAT,   FL_METAL | FL_CLOSED, 300,  0,   0,   10,   10,   0,   0, 170,  70,  180,  9000, 255,  140,  60,  0 }, /* C#5 bright */
-    { HAT,   FL_METAL | FL_CLOSED, 205,  0,   0,   10,   10,   0,   0,  60,  50,  350,  4500, 150,  200,  40,  0 }, /* D5  dark */
-    { HAT,   FL_METAL | FL_OPEN,   205,  0,   0,   10,   10,   0,   0, 140,  40, 1800,  7000, 255,  180,  60,  0 }, /* D#5 open */
-    { HAT,   FL_METAL | FL_OPEN,   250,  0,   0,   10,   10,   0,   0,  80,  50, 4500,  8000, 190,  150,  50,  0 }, /* E5  long */
+/* The zones table's units, column by column, and how each becomes a Q8 modifier (exact for the voiced values). */
+enum { U_CENTS, U_PCT, U_OCT, U_STEP, U_FMODE };
+static const uint8_t s_unit[NF] = {
+    U_CENTS, U_PCT, U_OCT, U_OCT, U_PCT, U_PCT, U_CENTS, U_PCT, U_OCT, U_CENTS, U_STEP, U_FMODE, U_STEP, U_STEP, U_OCT,
 };
 
-/*
- * P2's path per model: the modifier at P2 = 0, 85, 170 and 255, linear between them. Each zone moves its own fields
- * and every waypoint table is zero at 128 (the middle of zone B), so P2 = 128 plays the patch as written.
- */
-static const int16_t s_zones[MODELS][4][NF] = {
-    [KICK] = {   /* A: sweep range · B: sweep time · C: drive, longer body, a bit more sweep */
-        { [F_SWEEP] = -200, [F_SWEEP_T] = -OCT(12) },
-        { [F_SWEEP_T] = -OCT(12) },
-        { [F_SWEEP_T] = OCT(12) },
-        { [F_SWEEP_T] = OCT(12), [F_SWEEP] = 80, [F_TONE_DEC] = OCT(8), [F_DRIVE] = 160 },
-    },
-    [SNARE] = {  /* A: body, low and long to tight · B: snap (noise up, tone down) · C: brighter noise, drive */
-        { [F_PITCH] = -ST(4), [F_TONE_DEC] = OCT(8), [F_TONE_LVL] = 60, [F_NOISE_LVL] = -160, [F_NOISE_DEC] = -OCT(6) },
-        { [F_TONE_LVL] = 60, [F_NOISE_LVL] = -160, [F_NOISE_DEC] = -OCT(6) },
-        { [F_TONE_LVL] = -80, [F_NOISE_LVL] = 160, [F_NOISE_DEC] = OCT(6) },
-        { [F_TONE_LVL] = -80, [F_NOISE_LVL] = 160, [F_NOISE_DEC] = OCT(6), [F_CUTOFF] = ST(12), [F_DRIVE] = 140 },
-    },
-    [CLAP] = {   /* A: burst spacing, tight to spread · B: tail length · C: brighter, more resonant */
-        { [F_SPACING] = -OCT(8), [F_NOISE_DEC] = -OCT(10) },
-        { [F_NOISE_DEC] = -OCT(10) },
-        { [F_NOISE_DEC] = OCT(10) },
-        { [F_NOISE_DEC] = OCT(10), [F_CUTOFF] = ST(9), [F_RES] = 90 },
-    },
-    [TOM] = {    /* A: sweep depth · B: decay · C: skin noise and drive */
-        { [F_SWEEP] = -220, [F_TONE_DEC] = -OCT(7) },
-        { [F_TONE_DEC] = -OCT(7) },
-        { [F_TONE_DEC] = OCT(7) },
-        { [F_TONE_DEC] = OCT(7), [F_NOISE_LVL] = 512, [F_DRIVE] = 140 },
-    },
-    [HAT] = {    /* A: cutoff, dark to bright · B: noise to metal · C: resonance, wider metal ratios */
-        { [F_CUTOFF] = -ST(24), [F_METAL] = -100 },
-        { [F_METAL] = -100 },
-        { [F_METAL] = 76 },
-        { [F_METAL] = 76, [F_RES] = 110, [F_RATIO] = ST(3) },
-    },
-    [PERC] = {   /* A: ring (decay) · B: resonance and click · C: detune, inharmonic */
-        { [F_TONE_DEC] = -OCT(10), [F_NOISE_DEC] = -OCT(10), [F_RES] = -60, [F_NOISE_LVL] = -128 },
-        { [F_RES] = -60, [F_NOISE_LVL] = -128 },
-        { [F_RES] = 100, [F_NOISE_LVL] = 256 },
-        { [F_RES] = 100, [F_NOISE_LVL] = 256, [F_RATIO] = ST(5), [F_OSC2] = 128 },
-    },
-};
+/* A zones cell in Q8: cents and 1/100 octave x 2.56, 1/100 % x 0.0256 (toward zero), byte steps as they are. */
+static int32_t zone_q8(int32_t v, uint32_t unit)
+{
+    if (unit == U_STEP) return v;
+    if (unit == U_FMODE) return 2 * v;
+    uint32_t m = (uint32_t)(v < 0 ? -v : v);
+    int32_t q = unit == U_PCT ? (int32_t)((m * 6711u) >> 18) : (int32_t)((m * 167773u) >> 16);
+    return v < 0 ? -q : q;
+}
 
 /* The TR-808 hi-hat's six oscillator ratios (1, 1.483, 1.800, 2.546, 2.630, 3.897), in Q8 semitones. */
 static const int16_t s_metal[6] = { 0, 1746, 2606, 4142, 4285, 6029 };
@@ -175,7 +106,7 @@ typedef struct State {
     OpzSvf svf;
     uint32_t seed;
     fract32 track_gain;  /* TE's gain for this track, from init */
-    fract32 amp;         /* velocity x track gain x OUT_GAIN */
+    fract32 amp;         /* velocity x track gain x the level tweak */
     uint32_t base_inc;   /* the patch's tone */
     uint32_t cut_inc;    /* the patch's cutoff */
     uint32_t burst_pos;  /* clap: where the last burst started */
@@ -243,6 +174,15 @@ static uint32_t shift_inc(uint32_t inc, int32_t semis_q8, uint32_t tune6, uint32
     return r > max ? max : r;
 }
 
+/* P1 as TE's drum sampler reads it, in semitones: byte 0..123 -> -32..-1 (four bytes each), 124..132 -> 0 (the
+ * centre detent), 133..255 -> +1..+31. */
+static int32_t p1_semis(uint32_t p1)
+{
+    int32_t b = (int32_t)((p1 >> 23) & 0xffu);
+    if (b > 123) return b < 133 ? 0 : ((b - 133) >> 2) + 1;
+    return ((b + 3) >> 2) - 32;
+}
+
 /* The patch moved along its model's P2 path. */
 static void patch_at(const State *s, uint32_t m, uint32_t p2, int32_t *v)
 {
@@ -250,10 +190,13 @@ static void patch_at(const State *s, uint32_t m, uint32_t p2, int32_t *v)
     uint32_t z = u >> 16;
     int32_t f = (int32_t)((u >> 4) & 0xfff);
     if (z > 2) { z = 2; f = 0xfff; }
-    const int16_t *a = s_zones[m][z], *b = s_zones[m][z + 1];
+    uint32_t row = m * 4 + z;
     for (int i = 0; i < NF; i++) {
-        int32_t mod = a[i] + (((b[i] - a[i]) * f) >> 12);
-        int32_t base = s->v[i];
+        int32_t ra = opz_table_at(ZONES, row, i), rb = opz_table_at(ZONES, row + 1, i), base = s->v[i];
+        v[i] = base;
+        if (!(ra | rb)) continue;   /* most of the path leaves most fields alone */
+        int32_t a = zone_q8(ra, s_unit[i]), b = zone_q8(rb, s_unit[i]);
+        int32_t mod = a + (((b - a) * f) >> 12);
         v[i] = (MULT >> i) & 1u ? base + ((base * (mod < -256 ? -256 : mod)) >> 8) : base + mod;
     }
 }
@@ -265,12 +208,12 @@ static void derive(State *s, uint32_t m, uint32_t p1, uint32_t p2, uint32_t pitc
     int32_t v[NF];
     patch_at(s, m, p2, v);
     uint32_t tune6 = (pitch > 4 * OPZ_DRUM_UNITY_PITCH ? 4 * OPZ_DRUM_UNITY_PITCH : pitch) << 6;
-    int32_t semis = v[F_PITCH] + s->shift + ((opz_param_bipolar(p1) >> 16) * ST(12) >> 15);
+    int32_t semis = v[F_PITCH] + s->shift + ST(p1_semis(p1));
     int metal = s->flags & FL_METAL;
 
     b->nc = decay64(v[F_NOISE_DEC]);
     if (m == CLAP) {
-        b->bc = decay64(v[F_SPACING] - OCT(20));   /* a burst decays in a quarter of the spacing */
+        b->bc = decay64(v[F_SPACING] + zone_q8(opz_tweak(OPZ_TWEAK_BURST_DECAY), U_OCT));   /* -2 oct: a quarter */
         b->spacing = samples_q8(v[F_SPACING]);
     }
     b->g = (int16_t)(opz_mul_u32_shr16_sat(opz_exp2_q16(clampi(v[F_DRIVE], 0, 255) * 768), 0x10000000u) >> 16);
@@ -348,67 +291,80 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     (void)arg2; (void)mem; (void)scratch;
     State *s = state;
     opz_clear(s, sizeof(State));
-    s->seed = 0x2545f491u + 7919u * track;   /* a different noise per track */
+    s->seed = 0x2545f491u + 7919u * track;   /* replaced at every note: one noise per key */
     s->track_gain = opz_track_gain(track);
     s->track = (uint8_t)(track & 15u);
 }
 
-/* A hit: the key picks the patch, the octave shifts it. Compute into locals, store last: render() can run before this
- * returns (and clamps what it indexes with). */
+/* The level tweak (%) as a Q31 gain: 70 % is 0x5999999a. On the OP-Z the tweak is a constant and so is this. */
+static fract32 level_gain(void)
+{
+    int64_t g = (((int64_t)clampi(opz_tweak(OPZ_TWEAK_LEVEL), 0, 100) << 31) + 50) / 100;
+    return g > 0x7fffffff ? 0x7fffffff : (fract32)g;
+}
+
+/* A hit: the key picks its row of the kit table, the octave shifts it. Compute into locals, store last: render() can
+ * run before this returns (and clamps what it indexes with). */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     State *s = state;
     int rel = (note < 0 ? 0 : note > 127 ? 127 : note) - OPZ_DRUM_FIRST_KEY, oct = 0;
     while (rel < 0) { rel += 24; oct--; }
     while (rel >= 24) { rel -= 24; oct++; }
-    const Patch *p = &s_kit[rel];
     OpzAhd ahd;
     opz_ahd_layout(&ahd, params);
 
+    int32_t model = clampi(opz_table(KIT, rel, MODEL), 0, MODELS - 1);
+    int32_t voice = opz_table(KIT, rel, VOICE), choke = opz_table(KIT, rel, CHOKE);
+    uint32_t flags = (voice >= 1 ? FL_METAL : 0) | (voice >= 2 ? FL_DUO : 0) | (choke == 1 ? FL_CLOSED : 0) |
+                     (choke == 2 ? FL_OPEN : 0) | (opz_table(KIT, rel, CLICK) ? FL_CLICK : 0);
     int16_t v[NF];
     v[F_PITCH] = 0;
-    v[F_SWEEP] = (int16_t)ST(p->sweep);
-    v[F_SWEEP_T] = (int16_t)time_q8(p->sweep_t);
-    v[F_TONE_DEC] = (int16_t)time_q8(p->tone_t);
-    v[F_TONE_LVL] = p->tone;
-    v[F_OSC2] = p->osc2;
-    v[F_RATIO] = (int16_t)ST(p->ratio);
-    v[F_NOISE_LVL] = (int16_t)(p->noise << 2);
-    v[F_NOISE_DEC] = (int16_t)time_q8(p->noise_t);
+    v[F_SWEEP] = (int16_t)ST(clampi(opz_table(KIT, rel, SWEEP), 0, 60));
+    v[F_SWEEP_T] = (int16_t)time_q8((uint32_t)clampi(opz_table(KIT, rel, SWEEP_T), 1, 30000));
+    v[F_TONE_DEC] = (int16_t)time_q8((uint32_t)clampi(opz_table(KIT, rel, TONE_T), 1, 30000));
+    v[F_TONE_LVL] = (int16_t)clampi(opz_table(KIT, rel, TONE), 0, 255);
+    v[F_OSC2] = (int16_t)clampi(opz_table(KIT, rel, OSC2), 0, 255);
+    v[F_RATIO] = (int16_t)ST(clampi(opz_table(KIT, rel, RATIO), -36, 36));
+    v[F_NOISE_LVL] = (int16_t)(clampi(opz_table(KIT, rel, NOISE), 0, 255) << 2);
+    v[F_NOISE_DEC] = (int16_t)time_q8((uint32_t)clampi(opz_table(KIT, rel, NOISE_T), 1, 30000));
     v[F_CUTOFF] = 0;
-    v[F_RES] = p->res;
-    v[F_FMODE] = (int16_t)(p->fmode << 1);
-    v[F_METAL] = p->metal;
-    v[F_DRIVE] = p->drive;
-    v[F_SPACING] = (int16_t)time_q8(p->spacing * 10u);
+    v[F_RES] = (int16_t)clampi(opz_table(KIT, rel, RES), 0, 255);
+    v[F_FMODE] = (int16_t)(clampi(opz_table(KIT, rel, FMODE), 0, 255) << 1);
+    v[F_METAL] = (int16_t)clampi(opz_table(KIT, rel, METAL), 0, 255);
+    v[F_DRIVE] = (int16_t)clampi(opz_table(KIT, rel, DRIVE), 0, 255);
+    v[F_SPACING] = (int16_t)time_q8((uint32_t)clampi(opz_table(KIT, rel, SPACING), 0, 50) * 10u);
+    uint32_t hz = (uint32_t)clampi(opz_table(KIT, rel, HZ), 1, 20000);
+    uint32_t cut = (uint32_t)clampi(opz_table(KIT, rel, CUT), 1, 20000);
 
     if (oct < -3) oct = -3;
     if (oct > 3) oct = 3;
-    if (p->flags & FL_CLOSED) s_choke[s->track]++;
+    if (flags & FL_CLOSED) s_choke[s->track]++;
     s->b.valid = 0;
     s->b.ratio[0] = 0;
     for (int i = 0; i < NF; i++) s->v[i] = v[i];
     s->shift = (int16_t)(oct * ST(12));
-    s->base_inc = p->hz * 97391u;    /* Hz -> Q32 turns per sample */
-    s->cut_inc = p->cut * 97391u;
-    s->amp = opz_mul_q31(opz_mul_q31(opz_velocity_q31(velocity), s->track_gain), OUT_GAIN);
+    s->base_inc = hz * 97391u;    /* Hz -> Q32 turns per sample */
+    s->cut_inc = cut * 97391u;
+    s->amp = opz_mul_q31(opz_mul_q31(opz_velocity_q31(velocity), s->track_gain), level_gain());
     s->gains.started = 0;
     for (int i = 0; i < 6; i++) s->ph[i] = 0;
-    if (p->flags & FL_CLICK) s->ph[0] = 0x40000000u;
+    if (flags & FL_CLICK) s->ph[0] = 0x40000000u;
     s->inc = 0;
     s->penv = OPZ_ONE;
-    s->tenv = (p->flags & FL_METAL) ? 0 : OPZ_ONE;
+    s->tenv = (flags & FL_METAL) ? 0 : OPZ_ONE;
     s->nenv = OPZ_ONE;
     s->svf.low = 0;
     s->svf.band = 0;
-    s->bursts = p->model == CLAP ? BURSTS : 0;
+    s->seed = 0x2545f491u + 7919u * (uint32_t)rel;   /* the same noise at every hit of a key */
+    s->bursts = (uint8_t)(model == CLAP ? clampi(opz_tweak(OPZ_TWEAK_BURSTS), 0, 8) : 0);
     s->burst_pos = 0;
     s->choke = s_choke[s->track];
     s->ending = 0;
     s->ahd = ahd;
     s->pos = 0;
-    s->flags = p->flags;
-    s->model = p->model;
+    s->flags = (uint8_t)flags;
+    s->model = (uint8_t)model;
 }
 
 void onNoteOff(int note, void *state)
@@ -565,8 +521,11 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->burst_pos = s->pos;
     }
     if (!s->ending) {
-        if ((s->flags & FL_OPEN) && s->choke != s_choke[s->track & 15u]) end_soon(s, CHOKE_FRAMES);
-        else if (s->tenv < QUIET && s->nenv < QUIET && !s->bursts) end_soon(s, OPZ_BLOCK_FRAMES);
+        /* the choke tweak in 0.1 ms; the silence tweak in dB, as a power of two (-90 dB: 2^16 of 2^31) */
+        int32_t quiet = 1 << (31 - (clampi(-opz_tweak(OPZ_TWEAK_SILENCE), 48, 120) * 100 + 301) / 602);
+        if ((s->flags & FL_OPEN) && s->choke != s_choke[s->track & 15u])
+            end_soon(s, (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_CHOKE), 5, 500) * 441 + 50) / 100);
+        else if (s->tenv < quiet && s->nenv < quiet && !s->bursts) end_soon(s, OPZ_BLOCK_FRAMES);
     }
     s_cb->updateParametersAHD(env, s->pos, s->ahd.attack_end, s->ahd.hold_end, s->ahd.decay_end, s->ahd.coef,
                               s->ahd.shape);
