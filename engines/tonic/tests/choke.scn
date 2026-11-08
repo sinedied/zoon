@@ -1,0 +1,14 @@
+# tonic: a closed hat chokes the open hat ringing on its track (a 3 ms fade, the voice freed), and only on its track.
+tempo 120
+steps 32
+tail 2.0
+track sample
+preset 128 128 0 200 0 220 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 E5 1 120
+note 4 C5 1 120
+expect idle 7
+note 16 E5 1 120
+track snare
+preset 128 128 0 200 0 220 0 0 128 0 128 200 0 128 100 255 0 0
+note 20 C5 1 120
+expect busy 23

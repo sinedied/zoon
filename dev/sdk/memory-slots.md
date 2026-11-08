@@ -56,3 +56,4 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 | 26 | 10 KB | `supersaw` | 62900 | synth | scaffolded |
 | 58 | 5 KB | `host_probe` | 62901 | synth | test |
 | 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
+| 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |

@@ -1,0 +1,89 @@
+# tonic: one key per model (kick, snare, clap, tom, rim, cowbell, closed and open hat) at P2 0, 85, 128, 170 and 255:
+# each zone of the P2 path and its edges. P2 is set a beat before each hit (the OS smooths it).
+tempo 120
+steps 328
+tail 1.0
+track perc
+preset 128 128 0 200 0 220 0 0 128 0 128 200 0 128 100 255 0 0
+param p2 0 2
+note 8 F3 1 127
+param p2 85 10
+note 16 F3 1 127
+param p2 128 18
+note 24 F3 1 127
+param p2 170 26
+note 32 F3 1 127
+param p2 255 34
+note 40 F3 1 127
+param p2 0 42
+note 48 A3 1 127
+param p2 85 50
+note 56 A3 1 127
+param p2 128 58
+note 64 A3 1 127
+param p2 170 66
+note 72 A3 1 127
+param p2 255 74
+note 80 A3 1 127
+param p2 0 82
+note 88 Db4 1 127
+param p2 85 90
+note 96 Db4 1 127
+param p2 128 98
+note 104 Db4 1 127
+param p2 170 106
+note 112 Db4 1 127
+param p2 255 114
+note 120 Db4 1 127
+param p2 0 122
+note 128 E4 1 127
+param p2 85 130
+note 136 E4 1 127
+param p2 128 138
+note 144 E4 1 127
+param p2 170 146
+note 152 E4 1 127
+param p2 255 154
+note 160 E4 1 127
+param p2 0 162
+note 168 G4 1 127
+param p2 85 170
+note 176 G4 1 127
+param p2 128 178
+note 184 G4 1 127
+param p2 170 186
+note 192 G4 1 127
+param p2 255 194
+note 200 G4 1 127
+param p2 0 202
+note 208 A4 1 127
+param p2 85 210
+note 216 A4 1 127
+param p2 128 218
+note 224 A4 1 127
+param p2 170 226
+note 232 A4 1 127
+param p2 255 234
+note 240 A4 1 127
+param p2 0 242
+note 248 C5 1 127
+param p2 85 250
+note 256 C5 1 127
+param p2 128 258
+note 264 C5 1 127
+param p2 170 266
+note 272 C5 1 127
+param p2 255 274
+note 280 C5 1 127
+param p2 0 282
+note 288 Eb5 1 127
+param p2 85 290
+note 296 Eb5 1 127
+param p2 128 298
+note 304 Eb5 1 127
+param p2 170 306
+note 312 Eb5 1 127
+param p2 255 314
+note 320 Eb5 1 127
+expect sound 8 328
+expect voice_peak_below -6

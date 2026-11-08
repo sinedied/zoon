@@ -1,0 +1,41 @@
+# tonic: more hits than the track's two voices (sixteenths of long kicks and an open hat), the OS stealing the oldest;
+# every hit sounds and the last ones end by themselves.
+tempo 160
+steps 32
+tail 3.0
+track kick
+preset 128 128 0 200 0 220 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 F3 1 90
+note 1 F3 1 105
+note 2 F3 1 120
+note 3 Eb5 1 110
+note 4 F3 1 105
+note 5 F3 1 120
+note 6 F3 1 90
+note 7 Eb5 1 110
+note 8 F3 1 120
+note 9 F3 1 90
+note 10 F3 1 105
+note 11 Eb5 1 110
+note 12 F3 1 90
+note 13 F3 1 105
+note 14 F3 1 120
+note 15 Eb5 1 110
+note 16 F3 1 105
+note 17 F3 1 120
+note 18 F3 1 90
+note 19 Eb5 1 110
+note 20 F3 1 120
+note 21 F3 1 90
+note 22 F3 1 105
+note 23 Eb5 1 110
+note 24 F3 1 90
+note 25 F3 1 105
+note 26 F3 1 120
+note 27 Eb5 1 110
+note 28 F3 1 105
+note 29 F3 1 120
+note 30 F3 1 90
+note 31 Eb5 1 110
+expect sound 0 32
+expect idle 60

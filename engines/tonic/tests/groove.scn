@@ -1,0 +1,51 @@
+# tonic: a groove on all four drum tracks through the OP-Z's chain (track filter, mixer, sends, FX, master): kicks,
+# snare and clap, toms and perc, hats with sends to the delay and reverb.
+tempo 118
+steps 64
+tail 2.0
+chain on
+track kick
+preset 128 128 0 200 0 220 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 F3 1 127
+note 10 F3 1 127
+note 16 F3 1 127
+note 32 F3 1 127
+note 42 F3 1 127
+note 48 F3 1 127
+note 58 F3 1 127
+track snare
+preset 128 128 0 200 0 220 0 60 128 0 128 200 0 128 100 255 0 0
+note 8 A3 1 120
+note 24 A3 1 120
+note 40 A3 1 120
+note 56 A3 1 120
+note 60 D4 1 120
+track perc
+preset 128 150 0 200 0 220 40 0 128 0 100 180 0 128 100 255 0 0
+note 14 Ab4 1 110
+note 30 Ab4 1 110
+note 46 Ab4 1 110
+note 52 Eb4 1 120
+note 54 E4 1 120
+note 62 Gb4 1 120
+track sample
+preset 128 128 0 200 0 220 30 40 128 0 156 160 0 128 100 255 0 0
+note 2 C5 1 88
+note 6 C5 1 104
+note 10 C5 1 88
+note 14 C5 1 104
+note 18 C5 1 88
+note 22 C5 1 104
+note 26 C5 1 88
+note 30 C5 1 104
+note 34 C5 1 88
+note 38 C5 1 104
+note 42 C5 1 88
+note 46 C5 1 104
+note 50 C5 1 88
+note 54 C5 1 104
+note 58 C5 1 88
+note 62 C5 1 104
+note 28 Eb5 1 110
+note 60 E5 1 110
+expect sound 0 64

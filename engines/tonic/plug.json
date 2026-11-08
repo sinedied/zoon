@@ -1,0 +1,16 @@
+{
+  "name": "tonic",
+  "kind": "drum",
+  "summary": "A 24-key synthesized drum kit after the PO-32: kicks, snares, claps, toms, perc and TR-808-style hats.",
+  "memoryslot": 24,
+  "engine_version": 1,
+  "plug": {
+    "id": 62903,
+    "version": 1,
+    "name": "tonic",
+    "trackmask": 15,
+    "flags": 8,
+    "parameter_names": ["pitch", "shape"]
+  },
+  "presets": "presets.json"
+}
