@@ -99,6 +99,17 @@ FX1 2 MB, FX2 256 KB, tape 2 MB, master 16 KB) is not cleared between plugs: req
 `track`. `track` tells where it runs (8 FX1, 9
 FX2, 10 tape, 11 master).
 
+**Tape effects** (`"tape": true`, trackmask `0x400`; `opz new <name> --kind fx --tape`): `in` is the tracks marked
+for tape at full level; params are the tape's smoothed bytes (no LFO), and the tape has two pages only (P1, P2 with a
+centre cue, filter, resonance; FX1/FX2 sends, pan, level), so bytes 2–5 and 12–17 only come from a preset. The OS
+**adds** the return to the mix; to **replace** the marked tracks, set the ducker
+(`sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), v)`): it scales their dry signal and sends by `1 − v` from the
+**next** block, so output `in × e × …` with `e` the value set one block earlier. The OS clears the ducker only at boot:
+**write it every block** (0 for an effect that adds, as the FX template does on tape). Selecting the plug calls
+`init` then `onNoteOn(OPZ_NOTE_PLUG_SWITCH, …)`: ignore notes above 127. The FX timing key of index 10 is saved with
+the pattern (TE's tape keeps its black key's loop length there). [dev/docs/host.md § Tape
+track](../docs/host.md#tape-track); [engines/trancegate](../../engines/trancegate) is the worked example.
+
 **Callbacks** (`cb`, keep it in a global): `sequencerGetValue(OPZ_SEQ_KEY(id, index))` for the tempo (4, whole BPM),
 playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared tables (`g_sine` 8,193 × Q31,
 `g_sineTable` 256 × int16, `k_lp_table` 129 one-pole coefficients, `rFilterCoeffs` 5 × [9][65] biquads,

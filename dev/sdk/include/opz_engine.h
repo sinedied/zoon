@@ -124,10 +124,16 @@ typedef struct OpzSampleSlice {
 
 /* Sequencer keys: key = (index << 16) | id. Get: 2 FX timing of track index (0..23), 3 has-FX-timing flag,
  * 4 tempo (whole BPM 40..200), 5 playing, 6 global step, 7 tick in the step (0..23, 96 per beat).
- * Set: 1 tape ducker, 2 FX timing of track index, 3 has-FX-timing flag. Unknown ids get -1. */
+ * Set: 0 tape freeze byte (TE's tape writes !playing every block), 1 tape ducker (Q31: the tape-marked tracks' dry
+ * and sends x (1 - v) from the next block on; reset only at boot, so a tape engine writes it every block), 2 FX
+ * timing of track index (saved with the current pattern), 3 has-FX-timing flag. Unknown ids get -1.
+ * dev/docs/host.md "Tape track". */
 #define OPZ_SEQ_KEY(id, index) ((int)(((uint32_t)(index) << 16) | (uint32_t)(id)))
 enum { OPZ_SEQ_FX_TIMING = 2, OPZ_SEQ_HAS_FX_TIMING = 3, OPZ_SEQ_TEMPO = 4, OPZ_SEQ_PLAYING = 5, OPZ_SEQ_STEP = 6,
-       OPZ_SEQ_TICK = 7, OPZ_SEQ_TAPE_DUCKER = 1 };
+       OPZ_SEQ_TICK = 7, OPZ_SEQ_TAPE_DUCKER = 1, OPZ_SEQ_TAPE_FREEZE = 0 };
+
+/* Selecting a plug on an FX or the tape track calls init, then onNoteOn with this note: not a key, ignore it. */
+#define OPZ_NOTE_PLUG_SWITCH 0xff
 
 /* ---- the five entry points ----------------------------------------------------------------------------------- */
 

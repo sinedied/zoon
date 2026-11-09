@@ -39,6 +39,7 @@ typedef struct State {
     int32_t bpm;        /* the tempo and note value the delay was computed for */
     int32_t division;
     fract32 tone[2];    /* the feedback low-pass, left and right */
+    uint32_t track;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
@@ -63,9 +64,11 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     opz_clear(s, sizeof(State));
     s->buf = track == OPZ_TRACK_MASTER ? 0 : (int16_t *)mem;
     s->delay = 1;
+    s->track = track;
 }
 
-/* Notes on an FX track are control input; this effect ignores them. params can be NULL here: never read it. */
+/* Notes on an FX track are control input; this effect ignores them. params can be NULL here: never read it. Note
+ * OPZ_NOTE_PLUG_SWITCH (255) comes right after init when the plug is selected: an engine that reads notes skips it. */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)note; (void)velocity; (void)state; (void)params;
@@ -82,6 +85,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     (void)pitchBend;
     State *s = state;
     fract32 *dst = out ? out : (fract32 *)in;
+    /* On tape the OS ducks the marked tracks' dry signal by the ducker until something resets it (only a restart
+     * does): an effect that adds writes 0 every block. */
+    if (s->track == OPZ_TRACK_TAPE) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), 0);
 
     /* ---- per block: the delay from the tempo (recomputed only when it or P1 changes) ---- */
     int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
