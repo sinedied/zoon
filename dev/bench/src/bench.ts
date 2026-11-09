@@ -38,7 +38,21 @@ import {
 } from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
-import { loadSaved, loadSnapshots, type Sections, save, saveSnapshots, store, TEMPO_MAX, TEMPO_MIN } from "./state.ts";
+import {
+  DEFAULT_TAPE_KEY,
+  defaultTapeSteps,
+  loadSaved,
+  loadSnapshots,
+  type Sections,
+  save,
+  saveSnapshots,
+  store,
+  TEMPO_MAX,
+  TEMPO_MIN,
+} from "./state.ts";
+
+/** The tape keys send MIDI 53–76: key k is note 53 + k. */
+const TAPE_FIRST_NOTE = 53;
 
 export class Bench {
   readonly audio = new AudioHost((m) => this.#fromWorklet(m));
@@ -86,6 +100,17 @@ export class Bench {
     return this.engine?.kind === "fx";
   }
 
+  /** The tracks the engine plays on here (an effect's from its trackmask: FX1, FX2, tape). */
+  get engineTracks(): number[] {
+    const e = this.engine;
+    return e ? tracksFor(e.kind, e.manifest.plug?.trackmask ?? 0) : [];
+  }
+
+  /** An effect under test on the tape track: the source is marked for tape instead of sent. */
+  get isTapeMode(): boolean {
+    return this.isFxMode && store.value.track === TRACK.tape;
+  }
+
   /** The synths of engines/ an effect can be fed by. */
   get synths(): EngineInfo[] {
     return store.value.engines.filter((e) => e.kind === "synth");
@@ -111,7 +136,7 @@ export class Bench {
     const b = src ? startBytes(src.presets, "synth", TRACK.lead) : [...(keep ?? startBytes([], "synth", TRACK.lead))];
     b[P.fx1] = keep ? (keep[P.fx1] ?? 0) : 0;
     b[P.fx2] = keep ? (keep[P.fx2] ?? 0) : 0;
-    b[testTrack === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
+    if (testTrack !== TRACK.tape) b[testTrack === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
     return b;
   }
 
@@ -152,8 +177,9 @@ export class Bench {
     if (!engine) return;
     this.panic();
     const memory = loadSaved().engines[id];
-    const tracks = tracksFor(engine.kind);
-    const track = memory && tracks.includes(memory.track) ? memory.track : defaultTrack(engine.kind);
+    const mask = engine.manifest.plug?.trackmask ?? 0;
+    const tracks = tracksFor(engine.kind, mask);
+    const track = memory && tracks.includes(memory.track) ? memory.track : defaultTrack(engine.kind, mask);
     const bytes: Record<number, number[]> = {
       [TRACK.fx1]: modelBytes(TRACK.fx1),
       [TRACK.fx2]: modelBytes(TRACK.fx2),
@@ -181,6 +207,8 @@ export class Bench {
       tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks),
       tables: mergeTables(engine.manifest.tables, memory?.tables),
       tableRows: {},
+      tapeSteps: memory?.tapeSteps ?? defaultTapeSteps(),
+      tapeKey: memory?.tapeKey ?? DEFAULT_TAPE_KEY,
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
       presetWrite: false,
@@ -288,6 +316,7 @@ export class Bench {
       source: src && this.#moduleKey.includes("+") ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
       loop: fx && s.source.kind === "loop" && s.loop.playing,
       chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
+      tapeSteps: this.#tapeNotes(),
     };
     if (this.#postModule) {
       try {
@@ -386,6 +415,52 @@ export class Bench {
     store.set((s) => ({ chain: { ...s.chain, tempo: t } }));
   }
 
+  /** The lead (source synth, loop) marked for tape or not: what an effect under test on tape gets and ducks. */
+  setTapeLead(marked: boolean): void {
+    this.audio.send({ type: "tapeLead", marked });
+    store.set((s) => ({ chain: { ...s.chain, tapeLead: marked } }));
+  }
+
+  /** The sequencer's play key: play from the first step, or stop. */
+  setPlaying(playing: boolean): void {
+    this.audio.send({ type: "transport", playing });
+    store.set((s) => ({ chain: { ...s.chain, playing } }));
+  }
+
+  /** A key of the tape track (its own keyboard: the player's keys play the source synth): the grid's next key, and
+   * the row a `follow: "key"` table shows. */
+  tapeNote(note: number, velocity: number): void {
+    this.audio.send({ type: "trackNote", track: TRACK.tape, note, velocity });
+    if (velocity <= 0) return;
+    const key = keyRow(note);
+    const follow = this.tableDefs.filter((t) => t.follow === "key");
+    store.set((s) => ({
+      tapeKey: key,
+      tableRows: { ...s.tableRows, ...Object.fromEntries(follow.map((t) => [t.name, key])) },
+    }));
+  }
+
+  /** A step of the tape grid: the last tapped key, or none when it already holds that key. */
+  toggleTapeStep(step: number): void {
+    if (step < 0 || step > 15) return;
+    store.set((s) => ({
+      tapeSteps: s.tapeSteps.map((k, i) => (i !== step ? k : k === s.tapeKey ? -1 : s.tapeKey)),
+    }));
+    this.audio.send({ type: "tapeSteps", steps: this.#tapeNotes() });
+  }
+
+  /** Every grid step empty, or back to the x1 key everywhere. */
+  setTapeSteps(steps: number[]): void {
+    store.set({ tapeSteps: steps.slice(0, 16) });
+    this.audio.send({ type: "tapeSteps", steps: this.#tapeNotes() });
+  }
+
+  /** The grid as notes for websim: only an effect on tape plays it. */
+  #tapeNotes(): number[] {
+    const tape = this.isTapeMode;
+    return store.value.tapeSteps.map((k) => (tape && k >= 0 ? TAPE_FIRST_NOTE + k : -1));
+  }
+
   /** FX timing of FX1 (track 8) or FX2 (track 9), 0..23. */
   setFxTiming(track: number, index: number): void {
     const i = Math.max(0, Math.min(23, Math.round(index)));
@@ -410,7 +485,8 @@ export class Bench {
     if (note < 0 || note > 127) return;
     const v = Math.max(1, Math.min(127, velocity));
     store.set((s) => ({ held: s.held.includes(note) ? s.held : [...s.held, note] }));
-    const follow = this.tableDefs.filter((t) => t.follow === "key");
+    /* a "key" table follows the engine's keys; an effect's are the tape's (tapeNote), not its source synth's */
+    const follow = this.isFxMode ? [] : this.tableDefs.filter((t) => t.follow === "key");
     if (follow.length) {
       const row = keyRow(note);
       store.set((s) => ({ tableRows: { ...s.tableRows, ...Object.fromEntries(follow.map((t) => [t.name, row])) } }));
@@ -626,7 +702,7 @@ export class Bench {
   /** Another track: a fresh instance of the module (the host allocates voices per track). */
   setTrack(track: number): void {
     const engine = this.engine;
-    if (!engine || !tracksFor(engine.kind).includes(track) || track === store.value.track) return;
+    if (!engine || !this.engineTracks.includes(track) || track === store.value.track) return;
     this.panic();
     store.set((s) => {
       const bytes = s.bytes[track]

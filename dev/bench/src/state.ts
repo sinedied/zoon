@@ -83,6 +83,10 @@ export interface BenchState {
   contract: string[];
   /** A short message for the status line. */
   notice: string;
+  /** The tape's 16-step grid in the workbench: a tape key (0–23, `(note − 53) mod 24`) per step, −1 none. */
+  tapeSteps: number[];
+  /** The tape key last tapped: what a grid step takes when clicked. */
+  tapeKey: number;
   /** Presets: clicking a preset key writes the current sound over it (off again on engine change). */
   presetWrite: boolean;
   /** The preset of the track's slot last loaded or written (its index), until a knob changes the sound. */
@@ -107,6 +111,8 @@ export function defaultChain(): BenchState["chain"] {
     fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
     fxModels: [...DEFAULT_FX_MODELS],
     mixer: [...DEFAULT_MIXER],
+    tapeLead: true,
+    playing: true,
   };
 }
 
@@ -146,7 +152,15 @@ export function initialState(): BenchState {
     presetWrite: false,
     presetCurrent: null,
     toast: null,
+    tapeSteps: defaultTapeSteps(),
+    tapeKey: DEFAULT_TAPE_KEY,
   };
+}
+
+/** The grid's starting point: the x1 key (white key 4, B) on every step: the classic chop. */
+export const DEFAULT_TAPE_KEY = 6;
+export function defaultTapeSteps(): number[] {
+  return new Array(16).fill(DEFAULT_TAPE_KEY);
 }
 
 export const store = new Store<BenchState>(initialState());
@@ -164,6 +178,9 @@ export interface EngineMemory {
   /** Kept only for an engine with tables. */
   tables?: TableValues;
   octave: number;
+  /** Kept only for an effect on the tape track. */
+  tapeSteps?: number[];
+  tapeKey?: number;
 }
 
 export interface Saved {
@@ -211,6 +228,11 @@ export function parseSaved(text: string | null): Saved {
     };
     const tables = parseTables(m.tables);
     if (tables) engines[id]!.tables = tables;
+    const steps = m.tapeSteps;
+    if (Array.isArray(steps) && steps.length === 16 && steps.every((k) => Number.isInteger(k) && k >= -1 && k < 24)) {
+      engines[id]!.tapeSteps = [...steps];
+    }
+    if (Number.isInteger(m.tapeKey) && m.tapeKey! >= 0 && m.tapeKey! < 24) engines[id]!.tapeKey = m.tapeKey!;
   }
   return {
     engineId: typeof raw.engineId === "string" ? raw.engineId : null,
@@ -260,6 +282,8 @@ function parseChain(x: unknown): BenchState["chain"] {
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
     fxModels: [validFxModel(TRACK.fx1, c.fxModels?.[0]), validFxModel(TRACK.fx2, c.fxModels?.[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
+    tapeLead: typeof c.tapeLead === "boolean" ? c.tapeLead : d.tapeLead,
+    playing: typeof c.playing === "boolean" ? c.playing : d.playing,
   };
 }
 
@@ -288,6 +312,10 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
       octave: state.octave,
     };
     if (Object.keys(state.tables).length) saved.engines[state.engineId]!.tables = state.tables;
+    if (state.track === TRACK.tape) {
+      saved.engines[state.engineId]!.tapeSteps = state.tapeSteps;
+      saved.engines[state.engineId]!.tapeKey = state.tapeKey;
+    }
   }
   try {
     storage.setItem(KEY, JSON.stringify(saved));

@@ -70,13 +70,19 @@ export const TRACK_VOICES = [2, 2, 2, 2, 2, 3, 2, 4] as const;
 
 export type EngineKind = "synth" | "drum" | "fx";
 
-/** The tracks an engine of a kind plays on in the workbench. */
-export function tracksFor(kind: EngineKind): number[] {
-  return kind === "drum" ? [0, 1, 2, 3] : kind === "fx" ? [8, 9] : [4, 5, 6, 7];
+/**
+ * The tracks an engine of a kind plays on in the workbench; an effect's from its trackmask: FX1 (0x100), FX2 (0x200),
+ * tape (0x400), FX1 and FX2 when it names none of them.
+ */
+export function tracksFor(kind: EngineKind, trackmask = 0): number[] {
+  if (kind === "drum") return [0, 1, 2, 3];
+  if (kind !== "fx") return [4, 5, 6, 7];
+  const fx = [TRACK.fx1, TRACK.fx2, TRACK.tape].filter((t) => trackmask & (1 << t));
+  return fx.length ? fx : [TRACK.fx1, TRACK.fx2];
 }
 
-export function defaultTrack(kind: EngineKind): number {
-  return kind === "drum" ? 0 : kind === "fx" ? 8 : 5;
+export function defaultTrack(kind: EngineKind, trackmask = 0): number {
+  return tracksFor(kind, trackmask)[kind === "synth" ? 1 : 0]!;
 }
 
 /*

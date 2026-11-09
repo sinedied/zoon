@@ -37,6 +37,7 @@ import {
   ccToByte,
   DEFAULT_FX_TIMING,
   defaultBytes,
+  defaultTrack,
   enumParam,
   FX_TIMING,
   formatArpRange,
@@ -157,6 +158,13 @@ describe("parameters", () => {
     expect(tracksFor("synth")).toEqual([4, 5, 6, 7]);
     expect(tracksFor("drum")).toEqual([0, 1, 2, 3]);
     expect(tracksFor("fx")).toEqual([TRACK.fx1, TRACK.fx2]);
+    // an effect's from its trackmask: a tape effect plays on the tape track only
+    expect(tracksFor("fx", 0x300)).toEqual([TRACK.fx1, TRACK.fx2]);
+    expect(tracksFor("fx", 0x400)).toEqual([TRACK.tape]);
+    expect(tracksFor("fx", 0x700)).toEqual([TRACK.fx1, TRACK.fx2, TRACK.tape]);
+    expect(defaultTrack("fx", 0x400)).toBe(TRACK.tape);
+    expect(defaultTrack("synth")).toBe(TRACK.lead);
+    expect(defaultTrack("drum")).toBe(0);
   });
 
   it("turns LFO target, LFO shape and note style through their named zones", () => {

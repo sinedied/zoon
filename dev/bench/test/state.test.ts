@@ -230,6 +230,20 @@ describe("state", () => {
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
+  it("remembers the tape grid of an effect on the tape track, and drops a malformed one", () => {
+    const storage = new MemoryStorage();
+    const tapeSteps = [6, -1, 1, -1, 6, -1, 23, -1, 6, -1, 1, -1, 6, -1, 0, -1];
+    save({ ...initialState(), engineId: "engines/x", track: TRACK.tape, tapeSteps, tapeKey: 1 }, storage);
+    expect(loadSaved(storage).engines["engines/x"]).toMatchObject({ tapeSteps, tapeKey: 1 });
+    save({ ...initialState(), engineId: "engines/y", track: TRACK.lead }, storage);
+    expect(loadSaved(storage).engines["engines/y"]).not.toHaveProperty("tapeSteps");
+    const bad = parseSaved(
+      JSON.stringify({ engines: { z: { track: 10, bytes: {}, tapeSteps: [1, 2], tapeKey: 30 } } }),
+    );
+    expect(bad.engines.z).not.toHaveProperty("tapeSteps");
+    expect(bad.engines.z).not.toHaveProperty("tapeKey");
+  });
+
   it("remembers the OS chain, within its ranges", () => {
     const storage = new MemoryStorage();
     const chain = {
@@ -237,6 +251,8 @@ describe("state", () => {
       fxTiming: [2, 11] as [number, number],
       fxModels: [99, 13] as [number, number],
       mixer: [100, 90, 48, 200],
+      tapeLead: false,
+      playing: false,
     };
     save({ ...initialState(), chain }, storage);
     expect(loadSaved(storage).chain).toEqual(chain);

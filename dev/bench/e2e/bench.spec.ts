@@ -254,6 +254,62 @@ test.describe("an effect under test", () => {
   });
 });
 
+test.describe("an effect for the tape track", () => {
+  test("plays on tape only: its two pages, the sequencer, the lead marked for tape, the ducker, the keys and the step grid", async ({
+    page,
+  }) => {
+    await open(page, "engines/trancegate");
+    const tape = page.getByRole("region", { name: "tape · trancegate" });
+    await expect(tape).toBeVisible();
+    // tape only: FX1 and FX2 keep their built-in effects, under the tape; no track switch
+    const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
+    expect((await tape.boundingBox())!.y).toBeLessThan((await fx1.boundingBox())!.y);
+    await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();
+    await expect(tape.getByRole("group", { name: "the engine plays on" })).toHaveCount(0);
+    // the tape's pages: P1, P2, filter, reso; its sends, pan and level; no LFO, no dry level
+    for (const name of ["length", "shape", "filter", "reso", "fx 1", "fx 2", "pan", "level"]) {
+      await expect(tape.getByRole("slider", { name, exact: true })).toBeVisible();
+    }
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "140");
+    await expect(tape.getByRole("slider", { name: "dry level" })).toHaveCount(0);
+    // the tape's keys, named by the engine's 24-row keys table
+    const keys = tape.getByRole("group", { name: "tape keys" }).getByRole("button");
+    await expect(keys).toHaveCount(24);
+    await expect(tape.getByRole("button", { name: "tape white key 1, hold" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape black key 3, ratchet 4" })).toBeVisible();
+    // the grid: x1 on every step at first, the playhead moving while the sequencer plays
+    const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
+    await expect(steps).toHaveCount(16);
+    await expect(steps.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(steps.first()).toHaveAccessibleName("step 1: ×1");
+    // the source synth plays into it and the gate sets the ducker
+    const peak = page.getByRole("meter", { name: "left peak" });
+    await page.keyboard.down("KeyA");
+    await expect
+      .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
+      .toBeGreaterThan(-40);
+    await expect(tape.getByText(/ducker 100 %/)).toBeVisible();
+    await expect(tape.locator(".steps button.playing")).toHaveCount(1);
+    await page.keyboard.up("KeyA");
+    // a tapped key goes into the step clicked; a second click empties it
+    await tape.getByRole("button", { name: "tape black key 1, ratchet 2" }).click();
+    await steps.nth(2).click();
+    await expect(steps.nth(2)).toHaveAccessibleName("step 3: ratchet 2");
+    await steps.nth(2).click();
+    await expect(steps.nth(2)).toHaveAttribute("aria-pressed", "false");
+    await tape.getByRole("button", { name: "clear" }).click();
+    await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(0);
+    const transport = tape.getByRole("button", { name: "sequencer plays" });
+    await expect(transport).toHaveAttribute("aria-pressed", "true");
+    await transport.click();
+    await expect(transport).toHaveAttribute("aria-pressed", "false");
+    await expect(tape.locator(".steps button.playing")).toHaveCount(0);
+    await tape.getByRole("checkbox", { name: "lead marked for tape" }).uncheck();
+    await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+  });
+});
+
 test("on the arp track the lfo row is the arpeggiator, and a held key repeats", async ({ page }) => {
   await open(page);
   await page.locator("summary", { hasText: "global" }).click();
@@ -340,7 +396,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("keeps the nav bar on one line, its menu a compact list of the engines and MIDI @menu", async ({ page }) => {
-    // six engines in the list: copies of supersaw (synths) up to six, at least one
+    // at least six engines in the list: copies of supersaw (synths) up to six, at least one
     const engines = readdirSync(join(ROOT, "engines")).filter((f) => existsSync(join(ROOT, "engines", f, "plug.json")));
     const copies = Array.from({ length: Math.max(1, 6 - engines.length) }, (_, k) => `zz-e2e-menu-${process.pid}-${k}`);
     for (const id of copies) {
@@ -376,11 +432,12 @@ test.describe("on a phone", () => {
       const list = page.getByRole("listbox", { name: "engine" });
       await expect(list).toBeVisible();
       const options = list.getByRole("option");
-      expect(await options.count()).toBe(6);
+      expect(await options.count()).toBe(engines.length + copies.length);
       // a compact sheet under the burger, right-aligned to it, as tall as its content
       const sheet = (await page.locator("#menu").boundingBox())!;
       const b = (await burger.boundingBox())!;
-      expect(sheet.height).toBeLessThan(844 / 2);
+      // six entries fit in half the screen; more real engines grow it, still on screen
+      expect(sheet.height).toBeLessThan(engines.length + copies.length <= 6 ? 844 / 2 : 844);
       expect(sheet.y).toBeGreaterThanOrEqual(b.y + b.height);
       expect(Math.abs(sheet.x + sheet.width - (b.x + b.width))).toBeLessThanOrEqual(2);
       for (const o of await options.all()) expect((await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);

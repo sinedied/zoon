@@ -11,6 +11,10 @@ export interface ChainSettings {
   fxModels: [number, number];
   /** drum, synth, punch, master */
   mixer: number[];
+  /** The lead (the source synth, the loop) is marked for tape: it feeds an effect under test on tape, which ducks it. */
+  tapeLead: boolean;
+  /** The sequencer plays (the tempo-synced engines lock to its step and tick) or is stopped. */
+  playing: boolean;
 }
 
 export type ToWorklet =
@@ -32,8 +36,15 @@ export type ToWorklet =
       /** The loop plays (ws_loop_input, in the lead's place). */
       loop: boolean;
       chain: ChainSettings;
+      /** The tape's 16-step grid: a note per step, −1 none (ws_tape_step). */
+      tapeSteps: number[];
     }
   | { type: "note"; note: number; velocity: number }
+  /** A note on another track (the tape's keys while a source synth has the player's). */
+  | { type: "trackNote"; track: number; note: number; velocity: number }
+  | { type: "tapeLead"; marked: boolean }
+  | { type: "transport"; playing: boolean }
+  | { type: "tapeSteps"; steps: number[] }
   | { type: "param"; track?: number; index: number; value: number }
   | { type: "tweak"; index: number; value: number }
   /** One cell of the tables (ws_table): its index in the cells sent with the load. */
@@ -75,6 +86,11 @@ export interface Meter {
   probes: number;
   /** The ABI log, when it changed. */
   log?: string;
+  /** The tape ducker the engine left (0..1; effects on tape), and whether the sequencer plays. */
+  ducker: number;
+  playing: boolean;
+  /** The step the sequencer plays, 0–15, or −1 stopped. */
+  step: number;
 }
 
 export type FromWorklet =

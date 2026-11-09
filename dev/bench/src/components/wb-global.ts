@@ -84,7 +84,7 @@ export class WbGlobal extends LitElement {
     const s = this.#state.value;
     const e = bench.engine;
     if (!e) return "";
-    const tracks = tracksFor(e.kind);
+    const tracks = tracksFor(e.kind, e.manifest.plug?.trackmask ?? 0);
     /* an effect under test: the keys play its source synth (on the lead) */
     const track = bench.playTrack;
     const src = bench.isFxMode ? bench.sourceEngine : e;
@@ -102,7 +102,7 @@ export class WbGlobal extends LitElement {
                 title=${tracks.map((t) => `${TRACK_NAMES[t]}: ${t < TRACK_VOICES.length ? TRACK_VOICES[t] : 1} voices`).join(", ")}
                 .options=${tracks.map((t) => TRACK_NAMES[t]!)}
                 .value=${Math.max(0, tracks.indexOf(s.track))}
-                .reset=${Math.max(0, tracks.indexOf(defaultTrack(e.kind)))}
+                .reset=${Math.max(0, tracks.indexOf(defaultTrack(e.kind, e.manifest.plug?.trackmask ?? 0)))}
                 label="track"
                 @change=${(ev: CustomEvent<number>) => bench.setTrack(tracks[ev.detail]!)}
               ></wb-knob>`

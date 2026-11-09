@@ -316,6 +316,38 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(loud).toBeGreaterThan(0x01000000);
   }, 180_000);
 
+  it("plays the tape's step grid into an effect on tape while the sequencer runs", () => {
+    const e = loadEngine(join(paths().engines, "trancegate"));
+    const wasm = buildWasm(e, join(work, "trancegate.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const steps = Array.from({ length: 16 }, (_, i) => (i === 0 ? 59 : -1)); // B3 (x1) on step 1 only
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.tape,
+      params: [140, 0, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0],
+      chain: { on: true, tempo: 120, tapeLead: true, playing: true },
+      tapeSteps: steps,
+    });
+    // a step's loudest block: the loop's sine plays as the lead (marked for tape), the gate opens on step 1 only
+    const loudest = new Array(16).fill(0);
+    let ph = 0;
+    for (let b = 0; b < Math.ceil((32 * STEP) / BLOCK_FRAMES); b++) {
+      const inp = loopInput(ws);
+      for (let i = 0; i < BLOCK_FRAMES; i++) {
+        const v = Math.round(Math.sin(ph) * 0.3 * 2 ** 31);
+        ph += (2 * Math.PI * 220) / 44100;
+        inp[2 * i] = v;
+        inp[2 * i + 1] = v;
+      }
+      const p = peak(renderBlock(ws));
+      const step = ws.ws_seq_step!(); // the step that block played
+      if (b * BLOCK_FRAMES > 16 * STEP && step >= 0) loudest[step] = Math.max(loudest[step], p);
+    }
+    expect(loudest[0]).toBeGreaterThan(0x08000000);
+    for (const p of loudest.slice(2)) expect(p).toBeLessThan(loudest[0] / 100);
+    ws.ws_transport!(0);
+    expect(ws.ws_seq_step!()).toBe(-1);
+  }, 120_000);
+
   it("reads its tweaks live", () => {
     const e = loadEngine(join(paths().templates, "fx"));
     const wasm = buildWasm(e, join(work, "fx.wasm"));

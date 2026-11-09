@@ -104,6 +104,20 @@ picked); then **Synth**, its source, which plays in the lead track's place so th
 
 Then Global and Output as for any engine.
 
+**An effect for the tape track** (trackmask with `0x400`; a tape-only one plays nowhere else) gets a **tape** block at
+the top of the FX section, above FX1 and FX2, which keep their built-in effects: the tape's two pages as on the OP-Z
+(P1 and P2 by plug.json's names, filter, reso; FX1 send, FX2 send, pan as the return's balance, level: no LFO, no dry
+level), **sequencer** (the play key: tempo-synced effects lock to step and tick while it plays, `ws_transport`),
+**lead marked for tape** (the source synth or the loop feeds the tape and is ducked by it; off, it plays on dry:
+`ws_tape_mask`), the **ducker** the engine sets (`ws_tape_ducker`;
+[dev/docs/host.md § Tape track](../docs/host.md#tape-track)), the tape's 24 keys (MIDI 53–76, named by the engine's
+tables: a 24-row `"follow": "key"` table names every key, else a 14-row table the white keys and a 10-row one the
+black; the player's keys still play the source, and the tables section follows the tape key tapped), and the tape's
+**16-step grid** (`ws_tape_step`), as the OP-Z's sequencer on the tape track: a click puts the last tapped key in a
+step, again empties it, **fill** and **clear** do every step; each step plays its key for one step while the sequencer
+runs, the playhead lit. The grid and the key are kept per engine. The source sends nothing to FX1/FX2: on tape it is
+marked instead.
+
 The **engine contract** in the status popover is what opzsim warns about, from its probe renders of the first notes:
 the envelope not updated, velocity, P1, P2, level, pan or pitch doing nothing, the filter read without flag `0x04`,
 OS-handled bytes read.
@@ -147,7 +161,9 @@ two builds of one effect at the same time included; CI runs them with wasi-sdk),
 note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, an effect under test (the sections' order, the
-FX1/FX2 switch, the engine and loop sources, the loop started and stopped, its presets), the arp track's page and a held
+FX1/FX2 switch, the engine and loop sources, the loop started and stopped, its presets), an effect for the tape (its
+two pages, the tape keys, the step grid and its playhead, the sequencer, the lead marked for tape, the ducker), the
+arp track's page and a held
 key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the engines by kind and the
 encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`, removed after)
 the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase with × on the hovered row only, and

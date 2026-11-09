@@ -72,6 +72,22 @@ class BenchProcessor extends AudioWorkletProcessor {
       case "bend":
         this.#safe(() => ws?.ws_bend(m.cents));
         return;
+      case "trackNote":
+        this.#safe(() => ws?.ws_track_note(m.track, m.note, m.velocity));
+        return;
+      case "tapeLead":
+        this.#safe(() => ws?.ws_tape_mask?.(m.marked ? 1 << 5 : 0));
+        return;
+      case "transport":
+        this.#safe(() => ws?.ws_transport?.(m.playing ? 1 : 0));
+        return;
+      case "tapeSteps":
+        this.#safe(() => {
+          m.steps.forEach((note, step) => {
+            ws?.ws_tape_step?.(step, note);
+          });
+        });
+        return;
       case "fxModel":
         this.#safe(() => ws?.ws_fx_model(m.track, m.plug));
         return;
@@ -140,6 +156,7 @@ class BenchProcessor extends AudioWorkletProcessor {
         tables: m.tables,
         chain: m.chain,
         source: m.source,
+        tapeSteps: m.tapeSteps,
         print: (text) => this.#post({ type: "print", text }),
       });
       for (const [note, velocity] of this.#held) ws.ws_note(note, velocity);
@@ -251,6 +268,9 @@ class BenchProcessor extends AudioWorkletProcessor {
       contractHost: ws.ws_contract_host(),
       probes: ws.ws_contract_probes(),
       log,
+      ducker: Math.max(0, ws.ws_tape_ducker?.() ?? 0) * Q31,
+      playing: (ws.ws_playing?.() ?? 1) !== 0,
+      step: ws.ws_seq_step?.() ?? -1,
     });
     this.#peak = [0, 0];
     this.#sum = [0, 0];

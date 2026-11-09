@@ -29,7 +29,12 @@ const LFO: readonly Knob[] = [
   { index: P.lfoShape, label: "shape" },
 ];
 
-const title = (track: number) => (track === TRACK.fx2 ? "fx 2" : "fx 1");
+const title = (track: number) => (track === TRACK.tape ? "tape" : track === TRACK.fx2 ? "fx 2" : "fx 1");
+
+/** The tape's 24 keys from F (MIDI 53): white (index 0–13) or black (0–9), as TE's keys send them. */
+const WHITE_KEYS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23];
+const BLACK_KEYS = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22];
+const TAPE_FIRST_NOTE = 53;
 const defaultFx = (track: number) => DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
 
 /**
@@ -151,6 +156,101 @@ export class WbFx extends LitElement {
         border-color: var(--ink);
         color: var(--bg);
       }
+      /* the tape's keys: 14 white keys in a row, the 10 black ones above them, labelled by the engine's tables */
+      .tapekeys {
+        display: grid;
+        grid-template-columns: repeat(28, minmax(0, 1fr));
+        gap: 2px;
+      }
+      .tapekeys > span {
+        display: grid;
+        min-width: 0;
+      }
+      .tapekeys > .b {
+        grid-row: 1;
+        padding: 0 8%;
+      }
+      .tapekeys > .w {
+        grid-row: 2;
+      }
+      .tapekeys button {
+        box-sizing: border-box;
+        width: 100%;
+        font: inherit;
+        font-size: var(--text-xs);
+        min-height: 40px;
+        padding: 2px;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+        color: var(--ink);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+        touch-action: none;
+      }
+      .tapekeys button.current {
+        outline: 2px solid var(--blue-fill);
+        outline-offset: -2px;
+      }
+      /* the tape's 16 steps: filled when a step holds a key, the playhead outlined */
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(16, minmax(0, 1fr));
+        gap: 2px;
+      }
+      .steps button {
+        box-sizing: border-box;
+        display: grid;
+        align-content: start;
+        gap: 2px;
+        min-width: 0;
+        min-height: 44px;
+        padding: 3px 2px;
+        font: inherit;
+        font-size: var(--text-xs);
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .steps button[aria-pressed="true"] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--bg);
+      }
+      .steps button.playing {
+        outline: 2px solid var(--blue-fill);
+        outline-offset: 1px;
+      }
+      .steps .n {
+        opacity: 0.6;
+      }
+      .steps .k {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tapekeys button.black {
+        background: var(--ink);
+        color: var(--bg);
+        min-height: 32px;
+      }
+      .tapekeys button:active {
+        outline: 2px solid var(--blue-fill);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s2) var(--s3);
+      }
+      .readout {
+        font-size: var(--text-xs);
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-soft, inherit);
+      }
       /* the track the engine under test plays on: the menus' selection mark */
       .mark {
         width: 8px;
@@ -162,7 +262,7 @@ export class WbFx extends LitElement {
     `,
   ];
 
-  #knob(track: number, k: Knob, bytes: number[], defaults: number[]) {
+  #knob(track: number, k: Knob, bytes: number[], defaults: number[], tape = false) {
     const value = bytes[k.index] ?? 0;
     const reset = defaults[k.index] ?? 0;
     const e = enumParam(k.index);
@@ -175,7 +275,8 @@ export class WbFx extends LitElement {
         @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, e.byte(ev.detail))}
       ></wb-knob>`;
     }
-    const view = paramView(k.index, { fx: true });
+    /* on tape pan and level are the track's (balance and level) */
+    const view = paramView(k.index, tape ? {} : { fx: true });
     return html`<wb-knob
       .value=${value}
       .reset=${reset}
@@ -258,34 +359,187 @@ export class WbFx extends LitElement {
     </section>`;
   }
 
-  /** The effect under test on its track, with the FX1/FX2 switch. */
+  /** The switch between the tracks the effect under test is offered on (FX1, FX2, tape), when there are several. */
+  #switch(track: number) {
+    const tracks = bench.engineTracks;
+    if (tracks.length < 2) return "";
+    return html`<span class="switch" role="group" aria-label="the engine plays on">
+      ${tracks.map(
+        (
+          t,
+        ) => html`<button class="btn mini" aria-pressed=${t === track ? "true" : "false"} @click=${() => bench.setTrack(t)}>
+          ${title(t)}
+        </button>`,
+      )}
+    </span>`;
+  }
+
+  /** The effect under test on FX1 or FX2, with the track switch. */
   #underTest(track: number) {
     const e = bench.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
     return html`<section aria-label=${`${title(track)} · ${e.name}`}>
       <header>
         <h3>${title(track)} · ${e.name}</h3>
-        <span class="switch" role="group" aria-label="the engine plays on">
-          ${[TRACK.fx1, TRACK.fx2].map(
-            (
-              t,
-            ) => html`<button class="btn mini" aria-pressed=${t === track ? "true" : "false"} @click=${() => bench.setTrack(t)}>
-              ${title(t)}
-            </button>`,
-          )}
-        </span>
+        ${this.#switch(track)}
         <span class="mark" role="img" aria-label="the engine under test plays here"></span>
       </header>
       ${this.#page(track, [names[0] ?? "p1", names[1] ?? "p2"], startBytes(e.presets, "fx", track), undefined, "delay")}
     </section>`;
   }
 
+  /**
+   * A key's name from the engine's tables: a 24-row `follow: "key"` table names every key (row = (note − 53) mod 24);
+   * else a 14-row table names the white keys and a 10-row one the black; else its number.
+   */
+  #keyLabel(k: number): string {
+    const tables = bench.tableDefs;
+    const all = tables.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
+    if (all) return all[k]!;
+    const black = BLACK_KEYS.includes(k);
+    const index = black ? BLACK_KEYS.indexOf(k) : WHITE_KEYS.indexOf(k);
+    return tables.find((t) => t.rows.length === (black ? 10 : 14))?.rows[index] ?? String(index + 1);
+  }
+
+  #tapeKey(k: number) {
+    const black = BLACK_KEYS.includes(k);
+    const index = black ? BLACK_KEYS.indexOf(k) : WHITE_KEYS.indexOf(k);
+    const label = this.#keyLabel(k);
+    const note = TAPE_FIRST_NOTE + k;
+    const off = () => bench.tapeNote(note, 0);
+    const current = this.#state.value.tapeKey === k;
+    return html`<button
+      class=${`${black ? "black" : ""}${current ? " current" : ""}`}
+      title=${`${black ? "black" : "white"} key ${index + 1}: ${label} (MIDI ${note})`}
+      aria-label=${`tape ${black ? "black" : "white"} key ${index + 1}, ${label}`}
+      @pointerdown=${() => bench.tapeNote(note, 100)}
+      @pointerup=${off}
+      @pointerleave=${off}
+      @keydown=${(ev: KeyboardEvent) => (ev.key === " " || ev.key === "Enter") && !ev.repeat && bench.tapeNote(note, 100)}
+      @keyup=${(ev: KeyboardEvent) => (ev.key === " " || ev.key === "Enter") && off()}
+    >
+      ${label}
+    </button>`;
+  }
+
+  /**
+   * The effect under test on the tape track: the tape's two pages (P1, P2, filter, reso; FX1 and FX2 sends, pan,
+   * level: no LFO, no dry level on tape), the sequencer's play key, whether the lead (the source) is marked for tape,
+   * the ducker the engine sets (dev/docs/host.md § Tape track), and the tape's 24 keys.
+   */
+  #tape() {
+    const s = this.#state.value;
+    const e = bench.engine!;
+    const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    const bytes = bench.bytesOf(TRACK.tape);
+    const defaults = startBytes(e.presets, "fx", TRACK.tape);
+    const pages: Knob[] = [
+      { index: P.p1, label: names[0] ?? "p1" },
+      { index: P.p2, label: names[1] ?? "p2" },
+      { index: P.filter, label: "filter" },
+      { index: P.resonance, label: "reso" },
+      { index: P.fx1, label: "fx 1" },
+      { index: P.fx2, label: "fx 2" },
+      { index: P.pan, label: "pan" },
+      { index: P.level, label: "level" },
+    ];
+    return html`<section aria-label=${`tape · ${e.name}`}>
+      <header>
+        <h3>tape · ${e.name}</h3>
+        ${this.#switch(TRACK.tape)}
+        <span class="mark" role="img" aria-label="the engine under test plays here"></span>
+      </header>
+      <div class="row">
+        <button
+          class="btn mini"
+          aria-pressed=${s.chain.playing ? "true" : "false"}
+          aria-label="sequencer plays"
+          title="the sequencer's play key: tempo-synced effects lock to its step and tick while it plays"
+          @click=${() => bench.setPlaying(!s.chain.playing)}
+        >
+          ${s.chain.playing ? "sequencer: playing" : "sequencer: stopped"}
+        </button>
+        <label class="readout">
+          <input
+            type="checkbox"
+            .checked=${s.chain.tapeLead}
+            @change=${(ev: Event) => bench.setTapeLead((ev.target as HTMLInputElement).checked)}
+          />
+          lead marked for tape
+        </label>
+        <span class="readout" aria-live="off" title="the ducker the engine set: the marked tracks' dry signal x (1 - ducker)">
+          ducker <span id="ducker">–</span>
+        </span>
+      </div>
+      <div class="knobs">${pages.map((k) => this.#knob(TRACK.tape, k, bytes, defaults, true))}</div>
+      ${this.#grid()}
+      <div class="tapekeys" role="group" aria-label="tape keys">
+        ${BLACK_KEYS.map(
+          (k) =>
+            html`<span class="b" style=${`grid-column: ${2 * WHITE_KEYS.filter((w) => w < k).length} / span 2`}>${this.#tapeKey(k)}</span>`,
+        )}
+        ${WHITE_KEYS.map((k, i) => html`<span class="w" style=${`grid-column: ${2 * i + 1} / span 2`}>${this.#tapeKey(k)}</span>`)}
+      </div>
+    </section>`;
+  }
+
+  /**
+   * The tape's 16 steps, as the OP-Z's sequencer on the tape track: each holds a tape key (a click puts the last
+   * tapped key there, again takes it away) and plays it for one step while the sequencer runs; the playhead is lit.
+   */
+  #grid() {
+    const s = this.#state.value;
+    const name = this.#keyLabel(s.tapeKey);
+    return html`<div class="row">
+        <span class="readout">steps · a click puts <strong>${name}</strong> there</span>
+        <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(s.tapeKey))}>fill</button>
+        <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(-1))}>clear</button>
+      </div>
+      <div class="steps" role="group" aria-label="tape steps">
+        ${s.tapeSteps.map((k, i) => {
+          const label = k >= 0 ? this.#keyLabel(k) : "";
+          return html`<button
+            data-step=${i}
+            aria-pressed=${k >= 0 ? "true" : "false"}
+            aria-label=${`step ${i + 1}${k >= 0 ? `: ${label}` : ""}`}
+            title=${k >= 0 ? `step ${i + 1}: ${label}` : `step ${i + 1}: empty`}
+            @click=${() => bench.toggleTapeStep(i)}
+          >
+            <span class="n">${i + 1}</span><span class="k">${label}</span>
+          </button>`;
+        })}
+      </div>`;
+  }
+
+  #off: (() => void) | undefined;
+  #step = -2;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.#off = bench.onMeter((m) => {
+      const el = this.renderRoot.querySelector("#ducker");
+      if (el) el.textContent = `${Math.round(m.ducker * 100)} %`;
+      if (m.step === this.#step) return;
+      this.#step = m.step;
+      for (const b of this.renderRoot.querySelectorAll<HTMLElement>(".steps button")) {
+        b.classList.toggle("playing", Number(b.dataset.step) === m.step);
+      }
+    });
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#off?.();
+  }
+
   render() {
     const s = this.#state.value;
     const testing = bench.isFxMode ? s.track : -1;
-    return html`<div class="tracks">
-      ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
-    </div>`;
+    /* an effect under test on the tape comes first, FX1 and FX2's built-in effects under it */
+    return html`${testing === TRACK.tape ? this.#tape() : ""}
+      <div class="tracks">
+        ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
+      </div>`;
   }
 }
 

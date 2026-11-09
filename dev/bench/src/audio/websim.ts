@@ -57,9 +57,20 @@ export interface Ws {
   ws_contract_host(): number;
   /** Every voice freed and the chain's tails cleared (modules built before it lack it). */
   ws_panic?(): void;
+  /** The instrument tracks marked for tape (bit n = track n) and the ducker an effect on tape left (Q31). */
+  ws_tape_mask?(mask: number): void;
+  ws_tape_ducker?(): number;
+  /** The sequencer's transport: play from the first step or stop; whether it plays. */
+  ws_transport?(play: number): void;
+  ws_playing?(): number;
+  /** The tape's 16-step grid: a note per step (−1 none), played on the tape track while the sequencer runs. */
+  ws_tape_step?(step: number, note: number): void;
+  /** The step the sequencer plays (0–15), −1 stopped. */
+  ws_seq_step?(): number;
 }
 
 export const BLOCK_FRAMES = 64;
+const LEAD = 5;
 const ENOSYS = 52;
 const EBADF = 8;
 
@@ -146,7 +157,12 @@ export interface SetupOptions {
     /** FX1 and FX2's effects by TE's plug id (not on the engine's own track). */
     fxModels?: readonly [number, number];
     mixer?: readonly number[];
+    /** The lead is marked for tape (the default: every instrument track). */
+    tapeLead?: boolean;
+    playing?: boolean;
   };
+  /** The tape's 16-step grid (ws_tape_step): a note per step, −1 none. */
+  tapeSteps?: readonly number[];
   /** An effect under test with a synth linked in (opz wasm --source): the synth's track (4–7) and its bytes. */
   source?: { track: number; params: readonly number[] };
   print?: (text: string) => void;
@@ -205,11 +221,16 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
     chain.mixer?.forEach((byte, group) => {
       ws.ws_mixer(group, byte);
     });
+    if (chain.tapeLead !== undefined) ws.ws_tape_mask?.(chain.tapeLead ? 1 << LEAD : 0);
+    if (chain.playing === false) ws.ws_transport?.(0);
     ws.ws_chain(chain.on ? 1 : 0);
     chain.fxModels?.forEach((plug, i) => {
       if (8 + i !== opts.track) ws.ws_fx_model(8 + i, plug);
     });
   }
+  opts.tapeSteps?.forEach((note, step) => {
+    ws.ws_tape_step?.(step, note);
+  });
   for (const [track, b] of Object.entries(opts.tracks ?? {})) {
     b.forEach((v, i) => {
       ws.ws_track_param(Number(track), i, v);
