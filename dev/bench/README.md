@@ -82,7 +82,12 @@ Top to bottom, in one column on a phone:
   level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars, default 3/16; the fdn
   reverb's pre-delay) and the track's LFO. No pan or level: the OS pins them at centre and full on FX tracks (only the
   LFO moves them). Each track's **reset** gives it its default back (FX1 delay, FX2 fdn reverb). The picks are kept in
-  this browser.
+  this browser. Under TE's effects each picker lists the **op-zoo** effects of `engines/` the OP-Z offers on that
+  track (trackmask `0x100` FX1, `0x200` FX2, or neither FX bit; never a tape-only effect, never the engine under
+  test): one picked is linked into the module (`opz wasm … --fx1/--fx2 <fx>`, a rebuild the first time, rebuilt when
+  it changes), runs in TE's effect's place (`ws_fx_engine`, its plug flags, its first preset's bytes, its P1/P2 by
+  plug.json's names) and gets at most the track's pool, as on the OP-Z: FX1 2 MB, FX2 256 KB (the header shows what it
+  asked for against the pool; an effect clamps by init's track).
 - **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave), tempo and
   the project mixer (drum, synth, punch, master), the master track (11: chorus on P1, off at 0, drive, filter,
   resonance) and MIDI (which channels play).

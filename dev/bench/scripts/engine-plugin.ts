@@ -4,9 +4,9 @@
  * rebuilds on save. The page gets `bench:build` events and hot-swaps the module into its AudioWorklet.
  *
  *   GET  /@bench/engines              EngineInfo[]
- *   POST /@bench/build?engine=ID[&source=SYNTH]   build if needed → BuildResult (an effect with a synth linked in:
- *                                                 opz wasm --source, NAME+SOURCE.wasm)
- *   GET  /@bench/wasm?engine=ID[&source=SYNTH]    the last good module
+ *   POST /@bench/build?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]   build if needed → BuildResult (an effect with a
+ *        synth linked in: opz wasm --source, NAME+SOURCE.wasm; op-zoo effects on FX1/FX2: --fx1/--fx2, +fx1-FX)
+ *   GET  /@bench/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
  *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
  *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
  */
@@ -17,7 +17,16 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve, sep } from "node:path";
 import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/core";
 import type { Plugin, ViteDevServer } from "vite";
-import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../src/model/engines.ts";
+import {
+  API,
+  type BuildResult,
+  type BuildTarget,
+  buildKey,
+  type EngineInfo,
+  EVENTS,
+  type PresetRequest,
+  parseBuildKey,
+} from "../src/model/engines.ts";
 import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";
 import { bakeTables, type TableValues } from "../src/model/tables.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
@@ -82,26 +91,47 @@ function engineDir(id: string): string | null {
 
 const nameOf = (dir: string) => (JSON.parse(readFileSync(join(dir, "plug.json"), "utf8")) as EngineManifest).name;
 
-function wasmFile(dir: string, sourceDir?: string | null): string {
-  return join(dir, "build", "wasm", `${nameOf(dir)}${sourceDir ? `+${nameOf(sourceDir)}` : ""}.wasm`);
+export { buildKey, parseBuildKey };
+
+/** A target's engine folders (null when one is gone). */
+interface BuildDirs {
+  dir: string;
+  source: string | null;
+  fx1: string | null;
+  fx2: string | null;
 }
 
-/** A build's key: the engine, or an effect with the synth linked in ("engines/fx+engines/synth"). */
-export function buildKey(id: string, source?: string | null): string {
-  return source ? `${id}+${source}` : id;
+function buildDirs(t: BuildTarget): BuildDirs | null {
+  const dir = engineDir(t.engine);
+  const linked = (id: string | null) => (id ? engineDir(id) : null);
+  const d = { dir: dir ?? "", source: linked(t.source), fx1: linked(t.fx1), fx2: linked(t.fx2) };
+  if (!dir || (t.source && !d.source) || (t.fx1 && !d.fx1) || (t.fx2 && !d.fx2)) return null;
+  return d;
 }
 
-export function parseBuildKey(key: string): { id: string; source: string | null } {
-  const [id = "", source] = key.split("+");
-  return { id, source: source ?? null };
+/** Where `opz wasm` writes a target's module (dev/cli/src/engine/wasm.ts wasmPath). */
+function wasmFile(d: BuildDirs): string {
+  const name = `${nameOf(d.dir)}${d.source ? `+${nameOf(d.source)}` : ""}${d.fx1 ? `+fx1-${nameOf(d.fx1)}` : ""}${
+    d.fx2 ? `+fx2-${nameOf(d.fx2)}` : ""
+  }`;
+  return join(d.dir, "build", "wasm", `${name}.wasm`);
 }
 
-/** The builds a change rebuilds: `affected`'s engines, whether built alone or as an effect's source. */
+/** The builds a change rebuilds: `affected`'s engines, whether built alone or linked in (source, FX1, FX2). */
 export function keysToRebuild(ids: readonly string[], keys: readonly string[]): string[] {
   return keys.filter((k) => {
-    const { id, source } = parseBuildKey(k);
-    return ids.includes(k) || ids.includes(id) || (source !== null && ids.includes(source));
+    const t = parseBuildKey(k);
+    return ids.includes(k) || [t.engine, t.source, t.fx1, t.fx2].some((id) => id !== null && ids.includes(id));
   });
+}
+
+/** A result's linked engines, as the page matches them (absent when none). */
+function tagOf(t: BuildTarget): Pick<BuildResult, "source" | "fx1" | "fx2"> {
+  return {
+    ...(t.source ? { source: t.source } : {}),
+    ...(t.fx1 ? { fx1: t.fx1 } : {}),
+    ...(t.fx2 ? { fx2: t.fx2 } : {}),
+  };
 }
 
 /** The engine ids a changed file affects, and whether the module must be rebuilt (vs only the list re-read). */
@@ -154,13 +184,18 @@ interface BuildState {
   dirty: boolean;
 }
 
-/** `opz wasm <dir> [--source <synth>] --json` in a child process (the dev server stays responsive). */
-function runBuild(key: string, dir: string, sourceDir: string | null, version: number): Promise<BuildResult> {
+/** `opz wasm <dir> [--source <synth>] [--fx1 <fx>] [--fx2 <fx>] --json` in a child process (the dev server stays
+ * responsive). */
+function runBuild(key: string, d: BuildDirs, version: number): Promise<BuildResult> {
   const t0 = Date.now();
-  const { id, source } = parseBuildKey(key);
-  const tag = source ? { source } : {};
+  const target = parseBuildKey(key);
+  const id = target.engine;
+  const tag = tagOf(target);
   return new Promise((done) => {
-    const args = [CLI, "wasm", dir, "--json", ...(sourceDir ? ["--source", sourceDir] : [])];
+    const args = [CLI, "wasm", d.dir, "--json"];
+    if (d.source) args.push("--source", d.source);
+    if (d.fx1) args.push("--fx1", d.fx1);
+    if (d.fx2) args.push("--fx2", d.fx2);
     const child = spawn(process.execPath, args, { cwd: ROOT });
     let stdout = "";
     let stderr = "";
@@ -211,26 +246,25 @@ export function enginePlugin(): Plugin {
   };
 
   /** Build now, or once more after the running build when sources changed meanwhile. */
-  const build = (key: string, dir: string, sourceDir: string | null): Promise<BuildResult> => {
+  const build = (key: string, dirs: BuildDirs): Promise<BuildResult> => {
     const s = state(key);
     if (s.running) {
       s.dirty = true;
       return s.running;
     }
     s.dirty = false;
-    const { id, source } = parseBuildKey(key);
-    const tag = source ? { source } : {};
+    const target = parseBuildKey(key);
     server?.ws.send({
       type: "custom",
       event: EVENTS.build,
-      data: { ...(s.last ?? {}), engine: id, ...tag, building: true },
+      data: { ...(s.last ?? {}), engine: target.engine, ...tagOf(target), building: true },
     });
-    s.running = runBuild(key, dir, sourceDir, s.version).then((r) => {
+    s.running = runBuild(key, dirs, s.version).then((r) => {
       s.version = r.version;
       s.last = r;
       s.running = null;
       server?.ws.send({ type: "custom", event: EVENTS.build, data: r });
-      if (s.dirty) void build(key, dir, sourceDir);
+      if (s.dirty) void build(key, dirs);
       return r;
     });
     return s.running;
@@ -242,14 +276,12 @@ export function enginePlugin(): Plugin {
     server?.ws.send({ type: "custom", event: EVENTS.engines, data: listEngines() });
     if (!rebuild) return;
     for (const key of keysToRebuild(ids, [...builds.keys()])) {
-      const { id, source } = parseBuildKey(key);
-      const dir = engineDir(id);
-      const sourceDir = source ? engineDir(source) : null;
-      if (!dir || (source && !sourceDir)) continue;
+      const dirs = buildDirs(parseBuildKey(key));
+      if (!dirs) continue;
       clearTimeout(timers.get(key));
       timers.set(
         key,
-        setTimeout(() => void build(key, dir, sourceDir), 120),
+        setTimeout(() => void build(key, dirs), 120),
       );
     }
   };
@@ -276,21 +308,25 @@ export function enginePlugin(): Plugin {
         if (!url.pathname.startsWith("/@bench/")) return next();
         try {
           if (url.pathname === API.engines) return send(res, 200, listEngines());
-          const id = url.searchParams.get("engine") ?? "";
-          const dir = engineDir(id);
-          if (!dir) return send(res, 404, { error: `no engine ${id}` });
-          const source = url.searchParams.get("source") || null;
-          const sourceDir = source ? engineDir(source) : null;
-          if (source && !sourceDir) return send(res, 404, { error: `no engine ${source}` });
-          const key = buildKey(id, source);
+          const p = (name: string) => url.searchParams.get(name) || null;
+          const target: BuildTarget = { engine: p("engine") ?? "", source: p("source"), fx1: p("fx1"), fx2: p("fx2") };
+          const dirs = buildDirs(target);
+          if (!dirs) {
+            const gone = [target.engine, target.source, target.fx1, target.fx2].find(
+              (x) => x !== null && !engineDir(x),
+            );
+            return send(res, 404, { error: `no engine ${gone ?? target.engine}` });
+          }
+          const dir = dirs.dir;
+          const key = buildKey(target);
 
           if (url.pathname === API.build && req.method === "POST") {
             const st = state(key);
-            const r = st.last && !st.dirty && !st.running ? st.last : await build(key, dir, sourceDir);
+            const r = st.last && !st.dirty && !st.running ? st.last : await build(key, dirs);
             return send(res, 200, r);
           }
           if (url.pathname === API.wasm) {
-            const file = wasmFile(dir, sourceDir);
+            const file = wasmFile(dirs);
             if (!existsSync(file)) return send(res, 404, { error: "not built" });
             return send(res, 200, readFileSync(file), "application/wasm");
           }

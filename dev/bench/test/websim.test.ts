@@ -294,6 +294,53 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(fxModelBytes(ws, 1)).toBeNull();
   }, 120_000);
 
+  it("runs op-zoo effects on FX1 and FX2 beside the engine under test, the pool capped by track", () => {
+    const synth = loadEngine(join(paths().templates, "synth"));
+    const pingpong = loadEngine(join(paths().engines, "pingpong"));
+    const both = buildWasm(synth, join(work, "synth+fx.wasm"), { fx1: pingpong, fx2: pingpong });
+    expect(both.ok, both.log).toBe(true);
+    const preset = JSON.parse(readFileSync(join(pingpong.dir, "presets.json"), "utf8"))[0].values as number[];
+    const lead = PRESET.map((v, i) => (i === P.fx1 || i === P.fx2 ? 255 : v));
+    /* the lead sends to FX2 only: what follows the note is FX2's tail, pingpong's echoes or the fdn reverb's */
+    const tail = (fxEngines: [number | null, number | null]) => {
+      const ws = instantiate(readFileSync(both.wasm), {
+        track: TRACK.lead,
+        params: lead.map((v, i) => (i === P.fx1 ? 0 : v)),
+        tracks: { [TRACK.fx1]: preset, [TRACK.fx2]: preset },
+        chain: { on: true, tempo: 120, fxModels: [34, 43], fxEngines },
+      });
+      ws.ws_note(60, 100);
+      for (let b = 0; b < 40; b++) renderBlock(ws);
+      ws.ws_note(60, 0);
+      const out: number[] = [];
+      for (let b = 0; b < 600; b++) out.push(peak(renderBlock(ws)));
+      expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      return { ws, out };
+    };
+    const echoes = tail([0x20, 0x20]);
+    expect(echoes.ws.ws_fx_engine_mem!(TRACK.fx1)).toBe(0x200000);
+    expect(echoes.ws.ws_fx_engine_mem!(TRACK.fx2)).toBe(0x200000);
+    expect(Math.max(...echoes.out.slice(300))).toBeGreaterThan(0x00100000);
+    const reverb = tail([null, null]);
+    expect(reverb.ws.ws_fx_engine_mem!(TRACK.fx2)).toBe(-1);
+    expect(echoes.out).not.toEqual(reverb.out);
+    // the model back: the same as never leaving it
+    const ws = echoes.ws;
+    expect(ws.ws_fx_model(TRACK.fx2, 43)).toBe(0);
+    expect(ws.ws_fx_engine_mem!(TRACK.fx2)).toBe(-1);
+    expect(ws.ws_fx_engine!(TRACK.tape, 0)).toBe(-2);
+
+    // a module without one linked refuses it: the page falls back to the model
+    const alone = buildWasm(synth, join(work, "synth-alone.wasm"));
+    const plain = instantiate(readFileSync(alone.wasm), {
+      track: TRACK.lead,
+      params: lead,
+      chain: { on: true, fxModels: [34, 43], fxEngines: [0x20, null] },
+    });
+    expect(plain.ws_fx_engine!(TRACK.fx1, 0x20)).toBe(-1);
+    expect(plain.ws_fx_engine_mem!(TRACK.fx1)).toBe(-1);
+  }, 180_000);
+
   it("plays a source synth into an effect under test, and the loop in the lead's place", () => {
     const fx = loadEngine(join(paths().templates, "fx"));
     const synth = loadEngine(join(paths().templates, "synth"));

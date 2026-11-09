@@ -2,11 +2,14 @@ import { StoreController } from "@op-zoo/app/state/store.ts";
 import { base } from "@op-zoo/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
+import type { EngineInfo } from "../model/engines.ts";
 import {
   DEFAULT_FX_MODELS,
   DEFAULT_FX_TIMING,
   enumParam,
+  FX_POOL_BYTES,
   FX_TIMING,
+  type FxChoice,
   type FxModel,
   formatFxTiming,
   formatPreDelay,
@@ -37,6 +40,17 @@ const BLACK_KEYS = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22];
 const TAPE_FIRST_NOTE = 53;
 const defaultFx = (track: number) => DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
 
+/** Bytes as the OP-Z's pools are counted: 2 MB, 256 KB, 112 KB. */
+export function formatBytes(n: number): string {
+  if (n >= 0x100000 && n % 0x100000 === 0) return `${n / 0x100000} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+/** The picker's value for a choice ("34", "engines/pingpong") and back. */
+const choiceValue = (c: FxChoice) => String(c);
+const parseChoice = (v: string): FxChoice => (/^\d+$/.test(v) ? Number(v) : v);
+
 /**
  * The send effects, FX1 and FX2 (tracks 8 and 9 of the OS chain): each one's effect, picked from the OP-Z's list for
  * that track (FX1: delay, reverb, dist, crush, fdn reverb, chorus; FX2 the same without delay), with its P1/P2 by the
@@ -44,6 +58,10 @@ const defaultFx = (track: number) => DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 :
  * (the delay's time, the fdn reverb's pre-delay) and the track's LFO. No pan or level: the OS holds them at centre
  * and full on FX tracks (dev/docs/host.md § FX tracks). Each track's "reset" gives it its default back (FX1 delay,
  * FX2 fdn reverb).
+ *
+ * Each picker also lists op-zoo's effects (engines/) the OP-Z offers on that track (trackmask 0x100 FX1, 0x200 FX2;
+ * never a tape-only effect, never the engine under test): one picked is linked into the module (a rebuild), starts
+ * from its first preset, and gets at most the track's pool (FX1 2 MB, FX2 256 KB), as on the OP-Z.
  *
  * With an effect under test (an fx engine) one of the two is the engine, marked with the blue dot: an FX1/FX2 switch
  * moves it, its knobs are its own P1/P2 (plug.json's names), and the other track keeps its picker.
@@ -329,20 +347,44 @@ export class WbFx extends LitElement {
       </div>`;
   }
 
-  /** A built-in effect: its picker, then its page. */
+  /** The buffer an op-zoo effect asked for against the track's pool, once its module plays. */
+  #memory(track: number) {
+    const asked = this.#state.value.loaded?.fxMem?.[track === TRACK.fx2 ? 1 : 0] ?? -1;
+    if (asked < 0) return "";
+    const pool = FX_POOL_BYTES[track]!;
+    const text =
+      asked === 0
+        ? "no buffer"
+        : asked > pool
+          ? `buffer ${formatBytes(pool)} (asks ${formatBytes(asked)}: ${title(track)}'s pool)`
+          : `buffer ${formatBytes(asked)} of ${formatBytes(pool)}`;
+    return html`<span class="readout" title="memRequest against the track's pool: the OS gives at most the pool"
+      >${text}</span
+    >`;
+  }
+
+  /** FX1/FX2's effect: TE's or an op-zoo one, its picker, then its page. */
   #builtIn(track: number) {
-    const s = this.#state.value;
-    const plug = s.chain.fxModels[track === TRACK.fx2 ? 1 : 0]!;
-    const model = fxModel(plug) ?? fxModelsFor(track)[0]!;
+    const engine = bench.fxEngineOn(track);
+    const model = fxModel(bench.fxModelOn(track)) ?? fxModelsFor(track)[0]!;
+    const current = engine ? engine.id : model.plug;
+    const engines = bench.fxEnginesFor(track);
+    const option = (value: FxChoice, name: string) =>
+      html`<option value=${choiceValue(value)} ?selected=${value === current}>${name}</option>`;
     return html`<section aria-label=${title(track)}>
       <header>
         <h3>${title(track)}</h3>
         <span class="picker">
           <select
             aria-label=${`${title(track)} effect`}
-            @change=${(e: Event) => bench.setFxModel(track, Number((e.target as HTMLSelectElement).value))}
+            @change=${(e: Event) => bench.setFxModel(track, parseChoice((e.target as HTMLSelectElement).value))}
           >
-            ${fxModelsFor(track).map((m) => html`<option value=${m.plug} ?selected=${m.plug === model.plug}>${m.name}</option>`)}
+            ${fxModelsFor(track).map((m) => option(m.plug, m.name))}
+            ${
+              engines.length
+                ? html`<optgroup label="op-zoo">${engines.map((x) => option(x.id, x.name))}</optgroup>`
+                : ""
+            }
           </select>
           <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
         </span>
@@ -354,9 +396,22 @@ export class WbFx extends LitElement {
         >
           reset
         </button>
+        ${engine ? this.#memory(track) : ""}
       </header>
-      ${this.#page(track, model.labels, [...model.bytes], model, model.timing)}
+      ${engine ? this.#engine(track, engine) : this.#page(track, model.labels, [...model.bytes], model, model.timing)}
     </section>`;
+  }
+
+  /** An op-zoo effect's page: its P1/P2 by plug.json's names, its first preset as the knobs' reset. */
+  #engine(track: number, e: EngineInfo) {
+    const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    return this.#page(
+      track,
+      [names[0] ?? "p1", names[1] ?? "p2"],
+      startBytes(e.presets, "fx", track),
+      undefined,
+      "delay",
+    );
   }
 
   /** The switch between the tracks the effect under test is offered on (FX1, FX2, tape), when there are several. */

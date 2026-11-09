@@ -9,13 +9,24 @@ import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
-import { type BuildResult, type EngineInfo, engineGroups } from "./model/engines.ts";
+import {
+  type BuildResult,
+  type BuildTarget,
+  buildKey,
+  buildTarget,
+  type EngineInfo,
+  engineGroups,
+  fxEnginesFor,
+  parseBuildKey,
+  resultTarget,
+} from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
 import {
   clampByte,
   DEFAULT_FX_MODELS,
   defaultTrack,
+  type FxChoice,
   fxModel,
   fxModelsFor,
   LEGACY_FX2_BYTES,
@@ -63,7 +74,7 @@ export class Bench {
   #module: WebAssembly.Module | null = null;
   #moduleBytes: ArrayBuffer | null = null;
   #moduleVersion = -1;
-  /** The build the module came from (engine, or effect + source synth). */
+  /** The build the module came from (buildKey: the engine, its source synth, the op-zoo effects on FX1/FX2). */
   #moduleKey = "";
   /** The build being fetched and compiled (key@version): the server's reply and its build event load it once. */
   #fetching = "";
@@ -126,6 +137,50 @@ export class Bench {
     );
   }
 
+  /** The op-zoo effects FX1 (8) or FX2 (9) offers here: the OP-Z's for that track, not the engine under test. */
+  fxEnginesFor(track: number): EngineInfo[] {
+    const s = store.value;
+    return fxEnginesFor(s.engines, track, s.engineId);
+  }
+
+  /**
+   * The op-zoo effect FX1 or FX2 runs: the one picked there, while the OP-Z offers it there and the engine under test
+   * doesn't play on that track.
+   */
+  fxEngineOn(track: number): EngineInfo | undefined {
+    const s = store.value;
+    const choice = s.chain.fxModels[track === TRACK.fx2 ? 1 : 0];
+    if (typeof choice !== "string" || (this.isFxMode && s.track === track)) return undefined;
+    return this.fxEnginesFor(track).find((e) => e.id === choice);
+  }
+
+  /** TE's effect FX1 or FX2 runs when no op-zoo effect does: the one picked, else the track's default. */
+  fxModelOn(track: number): number {
+    const k = track === TRACK.fx2 ? 1 : 0;
+    const choice = store.value.chain.fxModels[k];
+    return typeof choice === "number" ? choice : DEFAULT_FX_MODELS[k]!;
+  }
+
+  /** What the module links: the engine, the synth playing into an effect, the op-zoo effects on FX1 and FX2. */
+  get buildTarget(): BuildTarget {
+    return buildTarget(store.value.engineId ?? "", {
+      source: this.sourceEngine?.id,
+      fx1: this.fxEngineOn(TRACK.fx1)?.id,
+      fx2: this.fxEngineOn(TRACK.fx2)?.id,
+    });
+  }
+
+  /** The bytes picking a choice gives FX1/FX2: an op-zoo effect's first preset, TE's effect's project bytes. */
+  #choiceBytes(track: number, choice: FxChoice, testing: string | null): number[] {
+    const e =
+      typeof choice === "string"
+        ? fxEnginesFor(store.value.engines, track, testing).find((x) => x.id === choice)
+        : undefined;
+    if (e) return startBytes(e.presets, "fx", track);
+    const plug = typeof choice === "number" ? choice : DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
+    return [...(fxModel(plug)?.bytes ?? modelBytes(track))];
+  }
+
   /** The track the keys, the OP-Z and its rows play: the engine's, or in FX-engine mode the source's (lead). */
   get playTrack(): number {
     return this.isFxMode ? TRACK.lead : store.value.track;
@@ -180,9 +235,10 @@ export class Bench {
     const mask = engine.manifest.plug?.trackmask ?? 0;
     const tracks = tracksFor(engine.kind, mask);
     const track = memory && tracks.includes(memory.track) ? memory.track : defaultTrack(engine.kind, mask);
+    const fxModels = store.value.chain.fxModels;
     const bytes: Record<number, number[]> = {
-      [TRACK.fx1]: modelBytes(TRACK.fx1),
-      [TRACK.fx2]: modelBytes(TRACK.fx2),
+      [TRACK.fx1]: this.#choiceBytes(TRACK.fx1, fxModels[0], id),
+      [TRACK.fx2]: this.#choiceBytes(TRACK.fx2, fxModels[1], id),
       [TRACK.master]: modelBytes(TRACK.master),
       ...memory?.bytes,
     };
@@ -229,15 +285,22 @@ export class Bench {
     if (!id) return;
     store.set({ building: true });
     try {
-      await this.onBuild(await server.build(id, this.sourceEngine?.id));
+      await this.onBuild(await server.build(this.buildTarget));
     } catch (e) {
       store.set({ building: false, notice: `build request failed: ${(e as Error).message}` });
     }
   }
 
-  /** A build of the engine (and source) the page plays now, not of one it left meanwhile. */
+  /** A build of what the page plays now (engine, source, FX1/FX2's effects), not of one it left meanwhile. */
   #isCurrent(r: BuildResult): boolean {
-    return r.engine === store.value.engineId && (r.source ?? undefined) === this.sourceEngine?.id;
+    return buildKey(resultTarget(r)) === buildKey(this.buildTarget);
+  }
+
+  /** What the module must link changed (FX1/FX2's op-zoo effects, the engine's track): build or fetch that one. */
+  #relink(): void {
+    if (buildKey(this.buildTarget) === this.#moduleKey) return;
+    this.#forgetModule();
+    void this.rebuild();
   }
 
   /** Another engine or source: the module is no longer the one to play, nor one being fetched. */
@@ -260,12 +323,12 @@ export class Bench {
       return;
     }
     store.set({ build: r, building: false });
-    const key = r.source ? `${r.engine}+${r.source}` : r.engine;
+    const key = buildKey(resultTarget(r));
     const tag = `${key}@${r.version}`;
     if (!r.ok || (r.version === this.#moduleVersion && key === this.#moduleKey) || tag === this.#fetching) return;
     this.#fetching = tag;
     try {
-      const bytes = await server.wasm(r.engine, r.version, r.source);
+      const bytes = await server.wasm(resultTarget(r), r.version);
       const module = await WebAssembly.compile(bytes);
       if (this.#fetching !== tag || !this.#isCurrent(r)) return;
       this.#module = module;
@@ -288,6 +351,8 @@ export class Bench {
       tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks,
       tables: engine ? mergeTables(engine.manifest.tables, s.tables) : s.tables,
     });
+    /* an effect on FX1/FX2 gone or no longer offered there (its trackmask changed) */
+    if (this.#moduleKey) this.#relink();
   }
 
   /**
@@ -305,6 +370,11 @@ export class Bench {
     const fx = engine?.kind === "fx";
     if (fx) tracks[TRACK.lead] = s.bytes[TRACK.lead] ?? this.#sourceBytes(this.sourceEngine, s.track);
     const src = this.sourceEngine;
+    const linked = parseBuildKey(this.#moduleKey);
+    const flagsOf = (id: string | null) => {
+      const e = id ? s.engines.find((x) => x.id === id) : undefined;
+      return e ? (e.manifest.plug?.flags ?? 0) : null;
+    };
     this.#contractKey = "";
     const load = {
       type: "load" as const,
@@ -313,9 +383,15 @@ export class Bench {
       tracks,
       tweaks: tweakTable(this.tweakDefs, s.tweaks),
       tables: tableCells(this.tableDefs, s.tables),
-      source: src && this.#moduleKey.includes("+") ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
+      source: src && linked.source ? { track: TRACK.lead, params: tracks[TRACK.lead]! } : undefined,
       loop: fx && s.source.kind === "loop" && s.loop.playing,
-      chain: { ...s.chain, on: true, plugFlags: engine?.manifest.plug?.flags ?? 0 },
+      chain: {
+        ...s.chain,
+        on: true,
+        plugFlags: engine?.manifest.plug?.flags ?? 0,
+        fxModels: [this.fxModelOn(TRACK.fx1), this.fxModelOn(TRACK.fx2)] as [number, number],
+        fxEngines: [flagsOf(linked.fx1), flagsOf(linked.fx2)] as [number | null, number | null],
+      },
       tapeSteps: this.#tapeNotes(),
     };
     if (this.#postModule) {
@@ -362,7 +438,14 @@ export class Bench {
         return;
       case "loaded":
         store.set({
-          loaded: { ok: m.ok, error: m.error, crashed: !!m.crashed, isFx: !!m.isFx, voices: m.voices ?? 0 },
+          loaded: {
+            ok: m.ok,
+            error: m.error,
+            crashed: !!m.crashed,
+            isFx: !!m.isFx,
+            voices: m.voices ?? 0,
+            fxMem: m.fxMem,
+          },
           crash: m.crashed ? (m.error ?? "crashed") : null,
           abiLog: m.log ?? "",
         });
@@ -558,20 +641,30 @@ export class Bench {
 
   /* ---- FX1/FX2's effects, and an effect under test's source --------------------------------------------------- */
 
-  /** FX1 (8) or FX2 (9)'s effect, as picking it on the OP-Z: its bytes are the effect's, its tail cleared. */
-  setFxModel(track: number, plug: number): void {
-    const model = fxModel(plug);
-    if (!model || !fxModelsFor(track).includes(model)) return;
+  /**
+   * FX1 (8) or FX2 (9)'s effect, as picking it on the OP-Z: TE's (its plug id) or an op-zoo effect the track offers
+   * (its id: a build with it linked in). Its bytes are the effect's (an op-zoo effect's first preset), its tail cleared.
+   */
+  setFxModel(track: number, choice: FxChoice): void {
+    if (typeof choice === "string") {
+      if (!this.fxEnginesFor(track).some((e) => e.id === choice)) return;
+    } else {
+      const model = fxModel(choice);
+      if (!model || !fxModelsFor(track).includes(model)) return;
+    }
     const k = track === TRACK.fx2 ? 1 : 0;
+    const bytes = this.#choiceBytes(track, choice, store.value.engineId);
     /* the effect under test's track keeps its bytes: the choice applies when the engine moves to the other track */
     const testing = this.isFxMode && store.value.track === track;
     store.set((s) => {
-      const fxModels: [number, number] = [...s.chain.fxModels];
-      fxModels[k] = plug;
-      return { chain: { ...s.chain, fxModels }, bytes: testing ? s.bytes : { ...s.bytes, [track]: [...model.bytes] } };
+      const fxModels: [FxChoice, FxChoice] = [...s.chain.fxModels];
+      fxModels[k] = choice;
+      return { chain: { ...s.chain, fxModels }, bytes: testing ? s.bytes : { ...s.bytes, [track]: bytes } };
     });
     if (testing) return;
-    this.audio.send({ type: "fxModel", track, plug });
+    /* TE's effect at once (the module may still link the op-zoo one it leaves); an op-zoo effect with its build */
+    if (typeof choice === "number") this.audio.send({ type: "fxModel", track, plug: choice });
+    this.#relink();
   }
 
   /** A track's default effect back (FX1 delay, FX2 fdn reverb) with its bytes; both tracks without one. */
@@ -713,8 +806,7 @@ export class Bench {
       if (engine.kind === "fx") {
         const from = s.track;
         bytes[track] = [...(s.bytes[from] ?? startBytes(engine.presets, engine.kind, track))];
-        const plug = s.chain.fxModels[from === TRACK.fx2 ? 1 : 0]!;
-        bytes[from] = [...(fxModel(plug)?.bytes ?? startBytes([], "fx", from))];
+        bytes[from] = this.#choiceBytes(from, s.chain.fxModels[from === TRACK.fx2 ? 1 : 0]!, s.engineId);
       }
       const lead = bytes[TRACK.lead];
       if (engine.kind === "fx" && lead) {
@@ -725,7 +817,9 @@ export class Bench {
       }
       return { track, bytes, presetCurrent: null };
     });
-    this.#load();
+    /* the track it leaves may run an op-zoo effect again, the one it takes no longer: another build */
+    if (buildKey(this.buildTarget) !== this.#moduleKey) this.#relink();
+    else this.#load();
   }
 
   setTweak(name: string, value: number): void {

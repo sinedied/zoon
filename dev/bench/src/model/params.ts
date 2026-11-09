@@ -500,6 +500,20 @@ export function validFxModel(track: number, plug: unknown): number {
   return fxModelsFor(track).some((m) => m.plug === plug) ? (plug as number) : fallback;
 }
 
+/** What FX1/FX2 runs: TE's effect (its plug id) or an op-zoo effect of engines/ (its id, "engines/pingpong"). */
+export type FxChoice = number | string;
+
+const ENGINE_ID = /^engines\/[a-z0-9_-]+$/;
+
+/** A saved choice: an engine id as it is (whether the engine still exists is checked when it plays), else
+ * validFxModel. */
+export function validFxChoice(track: number, v: unknown): FxChoice {
+  return typeof v === "string" && ENGINE_ID.test(v) ? v : validFxModel(track, v);
+}
+
+/** The OS's large-buffer pool of FX1 and FX2 (opz_engine.h): an effect asks for FX1's and gets at most its track's. */
+export const FX_POOL_BYTES: Readonly<Record<number, number>> = { 8: 0x200000, 9: 0x40000 };
+
 /** FX2's bytes before it became the fdn reverb (the reverb's defaults): kept pages that still hold them move on. */
 export const LEGACY_FX2_BYTES: readonly number[] = [
   179, 127, 0, 127, 127, 255, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0,

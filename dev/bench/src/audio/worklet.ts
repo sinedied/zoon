@@ -189,6 +189,7 @@ class BenchProcessor extends AudioWorkletProcessor {
       tweakCount: ws.ws_tweak_count(),
       tableCells: ws.ws_table_cells?.() ?? 0,
       log: this.#readLog(ws),
+      fxMem: [ws.ws_fx_engine_mem?.(8) ?? -1, ws.ws_fx_engine_mem?.(9) ?? -1],
     });
   }
 

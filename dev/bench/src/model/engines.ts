@@ -20,6 +20,9 @@ export interface BuildResult {
   engine: string;
   /** The synth linked in for an effect under test (opz wasm --source). */
   source?: string;
+  /** op-zoo effects linked in to run on FX1/FX2 (opz wasm --fx1/--fx2). */
+  fx1?: string;
+  fx2?: string;
   ok: boolean;
   /** Increases with every successful build of this engine (the page fetches ?v=version). */
   version: number;
@@ -67,7 +70,61 @@ export function isTapeFx(e: EngineInfo): boolean {
   return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x400) !== 0;
 }
 
+/**
+ * Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask names that track, or no FX or tape track
+ * (dev/cli/src/engine/engine-dir.ts offeredOn). A tape-only effect never.
+ */
+export function offeredOn(e: EngineInfo, track: number): boolean {
+  const mask = e.manifest.plug?.trackmask ?? 0;
+  return e.kind === "fx" && (track === 8 || track === 9) && ((mask & (1 << track)) !== 0 || (mask & 0x700) === 0);
+}
+
+/** The op-zoo effects FX1 (8) or FX2 (9) offers beside the engine under test (never that one: it has its track). */
+export function fxEnginesFor(engines: readonly EngineInfo[], track: number, testing?: string | null): EngineInfo[] {
+  return engines.filter((e) => e.id !== testing && offeredOn(e, track));
+}
+
 /** An engine's name in a native select, which can't hold a pill: "gater [tape]" for a tape effect. */
 export function pickerLabel(e: EngineInfo): string {
   return isTapeFx(e) ? `${e.name} [tape]` : e.name;
+}
+
+/** What a module links: the engine, a synth playing into it (an effect's source), op-zoo effects on FX1 and FX2. */
+export interface BuildTarget {
+  engine: string;
+  source: string | null;
+  fx1: string | null;
+  fx2: string | null;
+}
+
+/** A target from loose parts (absent = null). */
+export function buildTarget(
+  engine: string,
+  linked: { source?: string | null; fx1?: string | null; fx2?: string | null } = {},
+): BuildTarget {
+  return { engine, source: linked.source ?? null, fx1: linked.fx1 ?? null, fx2: linked.fx2 ?? null };
+}
+
+/** A build's key: "engines/fx", "engines/fx+engines/synth", then "|fx1=engines/e", "|fx2=engines/e". */
+export function buildKey(t: BuildTarget): string {
+  return `${t.engine}${t.source ? `+${t.source}` : ""}${t.fx1 ? `|fx1=${t.fx1}` : ""}${t.fx2 ? `|fx2=${t.fx2}` : ""}`;
+}
+
+export function parseBuildKey(key: string): BuildTarget {
+  const [head = "", ...rest] = key.split("|");
+  const [engine = "", source] = head.split("+");
+  const part = (name: string) => rest.find((r) => r.startsWith(`${name}=`))?.slice(name.length + 1) || null;
+  return { engine, source: source || null, fx1: part("fx1"), fx2: part("fx2") };
+}
+
+/** The target a build result is for. */
+export function resultTarget(r: BuildResult): BuildTarget {
+  return buildTarget(r.engine, r);
+}
+
+/** The query naming a target: ?engine=…[&source=…][&fx1=…][&fx2=…]. */
+export function buildQuery(t: BuildTarget): string {
+  const q = new URLSearchParams({ engine: t.engine });
+  for (const k of ["source", "fx1", "fx2"] as const) if (t[k]) q.set(k, t[k]);
+  return `?${q}`;
 }

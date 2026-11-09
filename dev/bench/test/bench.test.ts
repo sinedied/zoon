@@ -2,7 +2,7 @@ import type { EngineManifest } from "@op-zoo/core";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToWorklet } from "../src/audio/messages.ts";
 import { bench } from "../src/bench.ts";
-import type { BuildResult, EngineInfo } from "../src/model/engines.ts";
+import { type BuildResult, type BuildTarget, buildTarget, type EngineInfo } from "../src/model/engines.ts";
 import { keyNote } from "../src/model/keys.ts";
 import { P, TRACK } from "../src/model/params.ts";
 import { server } from "../src/services/server.ts";
@@ -42,7 +42,11 @@ const wasm = vi.spyOn(server, "wasm");
 
 beforeEach(() => {
   sent = [];
-  build.mockReset().mockImplementation(async (id, source) => ok(id, 1, source ?? undefined));
+  build.mockReset().mockImplementation(async (t: BuildTarget) => ({
+    ...ok(t.engine, 1, t.source ?? undefined),
+    ...(t.fx1 ? { fx1: t.fx1 } : {}),
+    ...(t.fx2 ? { fx2: t.fx2 } : {}),
+  }));
   wasm.mockReset().mockImplementation(async () => wasmBytes());
   store.set({ ...initialState(), engines: [SYNTH, OTHER, FX] });
   audioOn();
@@ -85,7 +89,7 @@ describe("the controller", () => {
     store.set({ source: { kind: "engine", engineId: SYNTH.id } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
-    expect(build).toHaveBeenLastCalledWith(FX.id, SYNTH.id);
+    expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id }));
     sent = [];
     bench.onMidi({ type: "note", channel: TRACK.lead, note: 60, velocity: 100 });
     expect(store.value.held).toEqual([60]);
@@ -124,6 +128,63 @@ describe("the controller", () => {
     expect(sent).toEqual([{ type: "note", note: key, velocity: 0 }]);
     bench.keyUp(0);
     expect(sent).toHaveLength(1);
+  });
+
+  it("links an op-zoo effect picked on FX1/FX2 into the build, with its first preset and its plug flags", async () => {
+    const values = [130, 170, 0, 0, 255, 0, 0, 0, 128, 0, 128, 200, 255, 128, 100, 255, 0, 0];
+    const PP: EngineInfo = {
+      ...engine("engines/pingpong", "fx"),
+      presets: [{ slot: 0, index: 0, name: "pingpong", default_octave: 0, values }],
+    };
+    PP.manifest = { ...PP.manifest, plug: { id: 62902, flags: 0x20, trackmask: 0x300 } } as EngineManifest;
+    const TAPE = engine("engines/gater", "fx");
+    TAPE.manifest = { ...TAPE.manifest, plug: { id: 62906, flags: 0, trackmask: 0x400 } } as EngineManifest;
+    store.set({ engines: [SYNTH, FX, PP, TAPE] });
+    await bench.selectEngine(SYNTH.id);
+    // FX's trackmask names no track: both; gater is tape-only: neither
+    expect(bench.fxEnginesFor(TRACK.fx1).map((e) => e.id)).toEqual([FX.id, PP.id]);
+    expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([FX.id, PP.id]);
+    sent = [];
+    bench.setFxModel(TRACK.fx2, PP.id);
+    expect(store.value.chain.fxModels).toEqual([34, PP.id]);
+    expect(store.value.bytes[TRACK.fx2]).toEqual(values);
+    await vi.waitFor(() => expect(loads()).toHaveLength(1));
+    expect(build).toHaveBeenLastCalledWith(buildTarget(SYNTH.id, { fx2: PP.id }));
+    const load = loads()[0]!;
+    expect(load.chain.fxEngines).toEqual([null, 0x20]);
+    expect(load.chain.fxModels).toEqual([34, 43]);
+    expect(load.tracks[TRACK.fx2]).toEqual(values);
+    // TE's effect back: at once, then the build without the op-zoo one
+    sent = [];
+    bench.setFxModel(TRACK.fx2, 35);
+    expect(sent[0]).toEqual({ type: "fxModel", track: TRACK.fx2, plug: 35 });
+    await vi.waitFor(() => expect(loads()).toHaveLength(1));
+    expect(build).toHaveBeenLastCalledWith(buildTarget(SYNTH.id));
+    expect(loads()[0]!.chain.fxEngines).toEqual([null, null]);
+    bench.setFxModel(TRACK.fx1, TAPE.id); // not offered: nothing changes
+    expect(store.value.chain.fxModels).toEqual([34, 35]);
+  });
+
+  it("never offers the engine under test on the other FX track, and moves the build with it", async () => {
+    const PP = engine("engines/pingpong", "fx");
+    store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id } });
+    await bench.selectEngine(FX.id);
+    expect(store.value.track).toBe(TRACK.fx1);
+    expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([PP.id]);
+    bench.setFxModel(TRACK.fx2, FX.id); // the engine under test: nothing changes
+    expect(store.value.chain.fxModels).toEqual([34, 43]);
+    bench.setFxModel(TRACK.fx2, PP.id);
+    await vi.waitFor(() =>
+      expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id, fx2: PP.id })),
+    );
+    // the engine moves to FX2: pingpong no longer plays there, FX1 gets its delay back
+    bench.setTrack(TRACK.fx2);
+    await vi.waitFor(() => expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id })));
+    expect(bench.fxEngineOn(TRACK.fx2)).toBeUndefined();
+    bench.setTrack(TRACK.fx1);
+    await vi.waitFor(() =>
+      expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id, fx2: PP.id })),
+    );
   });
 
   it("keeps a loop file chosen before the audio started, and sends it once it starts", async () => {

@@ -12,7 +12,16 @@ import {
   ROOT,
   savePreset,
 } from "../scripts/engine-plugin.ts";
-import { type EngineInfo, engineGroups, isTapeFx, pickerLabel } from "../src/model/engines.ts";
+import {
+  buildQuery,
+  buildTarget,
+  type EngineInfo,
+  engineGroups,
+  fxEnginesFor,
+  isTapeFx,
+  offeredOn,
+  pickerLabel,
+} from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -63,16 +72,42 @@ describe("the dev server's engine plugin", () => {
     expect(isTapeFx({ ...tape[0]!, kind: "synth" })).toBe(false);
   });
 
+  it("offers FX1/FX2 the effects their trackmask names, never a tape-only one or the engine under test", () => {
+    const fx = (name: string, trackmask?: number) =>
+      ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
+    const all = [fx("gater", 0x400), fx("pingpong", 0x300), fx("any"), fx("both", 0x500)];
+    expect(fxEnginesFor(all, 8).map((e) => e.name)).toEqual(["pingpong", "any", "both"]);
+    expect(fxEnginesFor(all, 9).map((e) => e.name)).toEqual(["pingpong", "any"]);
+    expect(fxEnginesFor(all, 9, "engines/pingpong").map((e) => e.name)).toEqual(["any"]);
+    expect(fxEnginesFor(all, 10)).toEqual([]);
+    expect(offeredOn({ ...all[2]!, kind: "synth" }, 8)).toBe(false);
+  });
+
   it("builds an effect with a synth linked in under its own key, rebuilt when either changes", () => {
-    expect(buildKey("engines/pingpong")).toBe("engines/pingpong");
-    const key = buildKey("engines/pingpong", "engines/supersaw");
+    expect(buildKey(buildTarget("engines/pingpong"))).toBe("engines/pingpong");
+    const key = buildKey(buildTarget("engines/pingpong", { source: "engines/supersaw" }));
     expect(key).toBe("engines/pingpong+engines/supersaw");
-    expect(parseBuildKey(key)).toEqual({ id: "engines/pingpong", source: "engines/supersaw" });
-    expect(parseBuildKey("engines/saw")).toEqual({ id: "engines/saw", source: null });
+    expect(parseBuildKey(key)).toEqual(buildTarget("engines/pingpong", { source: "engines/supersaw" }));
+    expect(parseBuildKey("engines/saw")).toEqual(buildTarget("engines/saw"));
     const keys = ["engines/saw", key, "engines/pingpong"];
     expect(keysToRebuild(["engines/supersaw"], keys)).toEqual([key]);
     expect(keysToRebuild(["engines/pingpong"], keys)).toEqual([key, "engines/pingpong"]);
     expect(keysToRebuild(keys, keys)).toEqual(keys);
+  });
+
+  it("keys a build with op-zoo effects on FX1/FX2, rebuilt when one of them changes", () => {
+    const t = buildTarget("engines/supersaw", { fx1: "engines/pingpong", fx2: "engines/echo" });
+    const key = buildKey(t);
+    expect(key).toBe("engines/supersaw|fx1=engines/pingpong|fx2=engines/echo");
+    expect(parseBuildKey(key)).toEqual(t);
+    const fx2 = buildTarget("engines/gater", { source: "engines/supersaw", fx2: "engines/pingpong" });
+    expect(buildKey(fx2)).toBe("engines/gater+engines/supersaw|fx2=engines/pingpong");
+    expect(parseBuildKey(buildKey(fx2))).toEqual(fx2);
+    expect(buildQuery(fx2)).toBe("?engine=engines%2Fgater&source=engines%2Fsupersaw&fx2=engines%2Fpingpong");
+    const keys = ["engines/supersaw", key, buildKey(fx2)];
+    expect(keysToRebuild(["engines/pingpong"], keys)).toEqual([key, buildKey(fx2)]);
+    expect(keysToRebuild(["engines/echo"], keys)).toEqual([key]);
+    expect(keysToRebuild(["engines/supersaw"], keys)).toEqual(keys);
   });
 
   it("knows what a saved file rebuilds", () => {

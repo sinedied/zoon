@@ -1,7 +1,16 @@
 /** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables, presets. */
 
 import type { EngineManifest, Preset } from "@op-zoo/core";
-import { API, type BuildResult, type EngineInfo, EVENTS, type PresetRequest } from "../model/engines.ts";
+import {
+  API,
+  type BuildResult,
+  type BuildTarget,
+  buildQuery,
+  buildTarget,
+  type EngineInfo,
+  EVENTS,
+  type PresetRequest,
+} from "../model/engines.ts";
 import type { TableValues } from "../model/tables.ts";
 import type { TweakValues } from "../model/tweaks.ts";
 
@@ -11,15 +20,15 @@ async function json<T>(res: Response): Promise<T> {
   return body;
 }
 
-const q = (engine: string, source?: string | null) =>
-  `?engine=${encodeURIComponent(engine)}${source ? `&source=${encodeURIComponent(source)}` : ""}`;
+const q = (engine: string) => buildQuery(buildTarget(engine));
 
 export const server = {
   engines: async (): Promise<EngineInfo[]> => json(await fetch(API.engines)),
-  build: async (engine: string, source?: string | null): Promise<BuildResult> =>
-    json(await fetch(API.build + q(engine, source), { method: "POST" })),
-  async wasm(engine: string, version: number, source?: string | null): Promise<ArrayBuffer> {
-    const res = await fetch(`${API.wasm}${q(engine, source)}&v=${version}`);
+  /** Build what `target` links (the engine, a source synth, op-zoo effects on FX1/FX2) if needed. */
+  build: async (target: BuildTarget): Promise<BuildResult> =>
+    json(await fetch(API.build + buildQuery(target), { method: "POST" })),
+  async wasm(target: BuildTarget, version: number): Promise<ArrayBuffer> {
+    const res = await fetch(`${API.wasm}${buildQuery(target)}&v=${version}`);
     if (!res.ok) throw new Error(`the module is not available (${res.status})`);
     return res.arrayBuffer();
   },

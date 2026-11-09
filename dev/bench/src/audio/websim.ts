@@ -43,6 +43,11 @@ export interface Ws {
   ws_fx_timing(track: number, index: number): void;
   /** FX1/FX2's effect by TE's plug id: 0, or −1 when the track doesn't offer it. */
   ws_fx_model(track: number, plug: number): number;
+  /** FX1/FX2 run the op-zoo effect linked for them (opz wasm --fx1/--fx2) with its plug flags: 0, −1 none linked,
+   * −2 not FX1/FX2 or the engine under test's track, −3 refused (modules built before it lack it). */
+  ws_fx_engine?(track: number, flags: number): number;
+  /** The buffer that effect asked for (bytes), −1 when the track runs a model. */
+  ws_fx_engine_mem?(track: number): number;
   /** The 18 bytes an effect starts with (a pointer), 0 if unknown. */
   ws_fx_model_bytes(plug: number): number;
   /** Before ws_setup, in a build with a source synth: its track and bytes; 0, −1 without a source, −2 bad track. */
@@ -174,6 +179,8 @@ export interface SetupOptions {
     fxTiming?: readonly [number, number];
     /** FX1 and FX2's effects by TE's plug id (not on the engine's own track). */
     fxModels?: readonly [number, number];
+    /** An op-zoo effect linked for FX1/FX2 runs there instead of the model: its plug flags (null: the model). */
+    fxEngines?: readonly [number | null, number | null];
     mixer?: readonly number[];
     /** The lead is marked for tape (the default: every instrument track). */
     tapeLead?: boolean;
@@ -242,9 +249,15 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
     if (chain.tapeLead !== undefined) ws.ws_tape_mask?.(chain.tapeLead ? 1 << LEAD : 0);
     if (chain.playing === false) ws.ws_transport?.(0);
     ws.ws_chain(chain.on ? 1 : 0);
-    chain.fxModels?.forEach((plug, i) => {
-      if (8 + i !== opts.track) ws.ws_fx_model(8 + i, plug);
-    });
+    for (const i of [0, 1]) {
+      const track = 8 + i;
+      if (track === opts.track) continue;
+      const flags = chain.fxEngines?.[i];
+      /* the linked effect, else (none linked: a module of another build) the model */
+      if (flags !== null && flags !== undefined && ws.ws_fx_engine?.(track, flags) === 0) continue;
+      const plug = chain.fxModels?.[i];
+      if (plug !== undefined) ws.ws_fx_model(track, plug);
+    }
   }
   opts.tapeSteps?.forEach((note, step) => {
     ws.ws_tape_step?.(step, note);

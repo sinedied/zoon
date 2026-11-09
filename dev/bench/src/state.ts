@@ -14,10 +14,11 @@ import {
   DEFAULT_FX_MODELS,
   DEFAULT_FX_TIMING,
   DEFAULT_MIXER,
+  type FxChoice,
   modelBytes,
   NUM_PARAMS,
   TRACK,
-  validFxModel,
+  validFxChoice,
 } from "./model/params.ts";
 import type { TableValues } from "./model/tables.ts";
 import { normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
@@ -31,6 +32,8 @@ export interface LoadedEngine {
   crashed?: boolean;
   isFx: boolean;
   voices: number;
+  /** The buffer the op-zoo effects on FX1 and FX2 asked for (bytes), −1 for a model. */
+  fxMem?: [number, number];
 }
 
 /** What plays into an effect under test: a synth engine of engines/ on the lead track, or the loop. */
@@ -75,8 +78,11 @@ export interface BenchState {
   snapshots: Snapshot[];
   /** MIDI: every input is listened to (asked for at load). */
   midi: { status: MidiStatus; inputs: string[]; omni: boolean };
-  /** The OS chain after the engine: always on (the plug flags come from plug.json). */
-  chain: Omit<ChainSettings, "plugFlags" | "on">;
+  /**
+   * The OS chain after the engine: always on (the plug flags come from plug.json). FX1 and FX2 run TE's effects or
+   * op-zoo effects of engines/ (their ids): the page resolves them into ChainSettings' models and linked engines.
+   */
+  chain: Omit<ChainSettings, "plugFlags" | "on" | "fxModels" | "fxEngines"> & { fxModels: [FxChoice, FxChoice] };
   /** Which of the page's folding sections are open. */
   sections: Sections;
   /** What the host model's probe renders found against the engine contract (opzsim's warnings). */
@@ -280,7 +286,7 @@ function parseChain(x: unknown): BenchState["chain"] {
   return {
     tempo: int(c.tempo, TEMPO_MIN, TEMPO_MAX, d.tempo),
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
-    fxModels: [validFxModel(TRACK.fx1, c.fxModels?.[0]), validFxModel(TRACK.fx2, c.fxModels?.[1])],
+    fxModels: [validFxChoice(TRACK.fx1, c.fxModels?.[0]), validFxChoice(TRACK.fx2, c.fxModels?.[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
     tapeLead: typeof c.tapeLead === "boolean" ? c.tapeLead : d.tapeLead,
     playing: typeof c.playing === "boolean" ? c.playing : d.playing,
