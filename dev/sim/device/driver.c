@@ -305,14 +305,50 @@ done:
     s_cb_cycles += cycles() - t0;
 }
 
-static void seq_set(int key, int value) { (void)key; (void)value; }
+/* A sequencer that moves: per case a tempo of 120, 40 or 200 BPM, playing 24 blocks in 32 (stopped in
+ * the fourth, where the step jumps back as the OS's stop does), the step and tick advancing at the tempo, the FX
+ * timings and the tape ducker kept as the engine writes them (any value: the OS saturates the ducker). */
+static uint32_t s_seq_bpm = 120, s_seq_blocks, s_seq_ticks_q16;
+static int s_seq_timing[16], s_seq_flag[16], s_seq_ducker;
+
+static void seq_reset(int idx)
+{
+    static const uint8_t bpm[3] = { 120, 40, 200 };
+    s_seq_bpm = bpm[idx % 3];
+    s_seq_blocks = 0;
+    s_seq_ticks_q16 = 0;
+    for (int i = 0; i < 16; i++) s_seq_timing[i] = 5, s_seq_flag[i] = 0;
+}
+
+static int seq_playing(void) { return ((s_seq_blocks >> 3) & 3) != 3; }
+
+/* After each block: ticks += 64 frames * bpm * 96 / (60 * 44100) (= bpm * 0.0023220 ticks, 152.18 in Q16). */
+static void seq_advance(void)
+{
+    s_seq_blocks++;
+    s_seq_ticks_q16 += s_seq_bpm * 152u;
+}
+
+static void seq_set(int key, int value)
+{
+    int id = key & 0xffff, index = (key >> 16) & 15;
+    if (id == OPZ_SEQ_TAPE_DUCKER) s_seq_ducker = value;
+    else if (id == OPZ_SEQ_FX_TIMING) s_seq_timing[index] = value & 0x1f;
+    else if (id == OPZ_SEQ_HAS_FX_TIMING) s_seq_flag[index] = value > 0;
+}
 
 static int seq_get(int key)
 {
+    int index = (key >> 16) & 15;
+    uint32_t ticks = s_seq_ticks_q16 >> 16;
     switch (key & 0xffff) {
-    case OPZ_SEQ_TEMPO: return 120;
-    case OPZ_SEQ_PLAYING: return 1;
-    case 2: case 3: case 6: case 7: case 8: return 0;
+    case OPZ_SEQ_FX_TIMING: return s_seq_timing[index];
+    case OPZ_SEQ_HAS_FX_TIMING: return s_seq_flag[index];
+    case OPZ_SEQ_TEMPO: return (int)s_seq_bpm;
+    case OPZ_SEQ_PLAYING: return seq_playing();
+    case OPZ_SEQ_STEP: return seq_playing() ? (int)((ticks / 24) & 15) : 0;
+    case OPZ_SEQ_TICK: return (int)(ticks % 24);
+    case 8: return 0;
     default: return -1;
     }
 }
@@ -618,6 +654,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     stat_reset(&off);
     uint32_t active_blocks = 0, dt;
     s_case = (uint32_t)idx;
+    seq_reset(idx);
     for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
     put("C");
     kv("case", (uint64_t)idx);
@@ -641,6 +678,11 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         call(E_INIT, f_init, (uint32_t)s_state[v], c->track, 0, ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
              (uint32_t)s_scratch, 0, v, 0);
         if (!ENGINE_IS_FX) host_note_on(v);
+        else {                                    /* selecting an FX plug: init, then this note (OPZ_NOTE_PLUG_SWITCH) */
+            call(E_ON, f_note_on, OPZ_NOTE_PLUG_SWITCH, c->velocity, (uint32_t)s_state[v], (uint32_t)s_params, 0, 0, v,
+                 &dt);
+            stat_add(&on, dt);
+        }
         if (c->notes[v] != 255) {
             if (BENCH_TORN && v == 0)
                 for (int i = 0; i < STATE_WORDS; i++) s_before[i] = s_state[0][i];
@@ -654,6 +696,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     while (nnotes < MAX_VOICES && c->notes[nnotes] != 255) nnotes++;
 
     for (int b = 0; b < c->blocks; b++) {
+        if (b) seq_advance();
         int run = b >= c->warmup;
         const uint32_t *row = c->stream_rows && run ? c->stream + (uint32_t)((b - c->warmup) % c->stream_rows) * STREAM_WORDS : 0;
         if (row)

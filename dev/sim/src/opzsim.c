@@ -222,6 +222,7 @@ int main(int argc, char **argv)
     int64_t frames = sc.frames, nblocks = frames / OPZ_BLOCK_FRAMES;
     fract32 *buf = calloc((size_t)frames * 2, sizeof(fract32));
     int *active = calloc((size_t)nblocks + 1, sizeof(int));
+    int *ducker = calloc((size_t)nblocks + 1, sizeof(int));   /* the tape ducker each block left */
     int ev = 0;
     for (int64_t b = 0; b < nblocks; b++) {
         int64_t t0 = b * OPZ_BLOCK_FRAMES;
@@ -237,6 +238,7 @@ int main(int argc, char **argv)
         fract32 l[OPZ_BLOCK_FRAMES] = { 0 }, r[OPZ_BLOCK_FRAMES] = { 0 };
         host_block(&sc, t0, l, r);
         active[b] = g_host.active;
+        ducker[b] = g_seq.ducker;
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
             buf[(t0 + i) * 2] = l[i];
             buf[(t0 + i) * 2 + 1] = r[i];
@@ -307,6 +309,18 @@ int main(int argc, char **argv)
                      (long long)x->from, ok ? "played" : "not played");
             break;
         }
+        case EXP_DUCKER: {   /* the value each block in FROM..TO left (it acts on the next block) */
+            double lo = 2, hi = -2;
+            for (int64_t b = from / OPZ_BLOCK_FRAMES; b < nblocks && b * OPZ_BLOCK_FRAMES < to; b++) {
+                double d = ducker[b] / 2147483648.0;
+                lo = d < lo ? d : lo;
+                hi = d > hi ? d : hi;
+            }
+            ok = lo <= hi && lo >= x->value && hi <= x->value2;
+            snprintf(what, sizeof what, "tape ducker in frames %lld-%lld: %.3f..%.3f (want %.3f..%.3f)", (long long)from,
+                     (long long)to, lo, hi, x->value, x->value2);
+            break;
+        }
         case EXP_NOTES: {
             int n = 0;
             for (int k = 0; k < g_note_log_count; k++)
@@ -372,6 +386,8 @@ int main(int argc, char **argv)
         fprintf(f, ",\n  \"exit\": %d,\n  \"frames\": %lld,\n  \"peak_dbfs\": %.2f,\n  \"rms_dbfs\": %.2f,\n", rc,
                 (long long)frames, peak, rms);
         if (!s_engine.is_fx && check_add) fprintf(f, "  \"voice_peak_dbfs\": %.2f,\n", vpeak);
+        if (s_engine.is_fx && sc.fx_track == OPZ_TRACK_TAPE)
+            fprintf(f, "  \"tape_ducker_at_end\": %.4f,\n", (nblocks ? ducker[nblocks - 1] : 0) / 2147483648.0);
         fprintf(f, "  \"voices_active_at_end\": %d,\n  \"expectations\": [", active_end);
         for (int i = 0; i < nresults; i++) {
             fprintf(f, "%s\n    { \"ok\": %s, \"what\": ", i ? "," : "", result_ok[i] ? "true" : "false");

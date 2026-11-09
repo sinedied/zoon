@@ -75,6 +75,8 @@ check chain_fx_bad "$F/good_sine.dylib" tests/chain_fx_bad.scn 1
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0
 check fx_source "$F/fx_passthrough.dylib" tests/fx_source.scn 0 --source "$F/good_sine.dylib"
 check fx_source_missing "$F/fx_passthrough.dylib" tests/fx_source_dir.scn 1
+check tape_duck "$F/fx_tape_duck.dylib" tests/tape_duck.scn 0
+check tape_unmarked "$F/fx_tape_duck.dylib" tests/tape_unmarked.scn 0
 
 # the SDK templates: scenarios pass, renders match the golden hashes
 for kind in synth drum fx; do

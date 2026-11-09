@@ -78,7 +78,7 @@ enum { SIM_ALLOW_P1 = 1, SIM_ALLOW_P2 = 2, SIM_ALLOW_LEVEL = 4, SIM_ALLOW_PAN = 
        SIM_ALLOW_VELOCITY = 32, SIM_ALLOW_FILTER = 64, SIM_ALLOW_HOST = 128, SIM_ALLOW_ENV = 256 };
 enum { IN_SILENCE, IN_SINE, IN_SAW, IN_NOISE, IN_SWEEP, IN_IMPULSE, IN_EXTERNAL };
 enum { EXP_SOUND, EXP_SILENCE, EXP_IDLE, EXP_BUSY, EXP_UNCHANGED, EXP_PEAK_BELOW, EXP_VOICE_PEAK_BELOW, EXP_NOTE,
-       EXP_NOTES };
+       EXP_NOTES, EXP_DUCKER };
 
 typedef struct SimEvent {
     int64_t time;   /* frame */
@@ -95,7 +95,7 @@ typedef struct SimSweep {
 typedef struct SimExpect {
     int type, line, track, note, count;
     int64_t from, to;
-    double value;
+    double value, value2;
 } SimExpect;
 
 typedef struct Scenario {
@@ -115,6 +115,7 @@ typedef struct Scenario {
     int fx_model[2];                            /* `fx1 NAME`, `fx2 NAME` (SIM_FX_*), -1 = default */
     char source[256];                           /* `source DIR`: a synth engine playing into the effect under test */
     int note_length[SIM_TRACKS];                /* `note_length BYTE` per track, -1 = default (64) */
+    int tape_mask;                              /* `tape TRACK...`: tracks marked for tape (bit n = track n) */
     int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
     double in_f0, in_f1, in_amp;
@@ -265,6 +266,7 @@ void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r);
 void host_chain(int on);                        /* the OS's chain after the engines on/off (resets its state) */
 void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth, 2 punch, 3 master (default 128) */
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
+void host_set_tape_mask(int mask);              /* instrument tracks marked for tape (bit n = track n) */
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
 int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared
@@ -359,6 +361,7 @@ typedef struct SimMixer {
     int plug_flags;
     int fx_engine_track;     /* the effect under test's track (8-11), or -1 for an instrument */
     int fx_model[2];         /* FX1's and FX2's model (SIM_FX_*) */
+    int tape_mask;           /* instrument tracks marked for tape (bit n = track n): they feed an effect on tape */
 } SimMixer;
 
 typedef void (*SimFxRender)(int track, const uint32_t *params, fract32 *in, fract32 *out);

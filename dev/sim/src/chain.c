@@ -171,7 +171,15 @@ void chain_track(int t, fract32 *x, const uint32_t *params, int rendered)
     fract32 nd2 = sub(SIM_FULL, (fract32)g_tracks[OPZ_TRACK_FX2].current[OPZ_P_PORTAMENTO]);
     fract32 keep1 = sub(SIM_FULL, q(s1, nd1)), keep2 = sub(SIM_FULL, q(s2, nd2));
     fract32 g1 = s1, g2 = q(s2, keep1);                   /* FX2 gets what FX1's crossfade left */
-    fract32 tape = g_mixer.fx_engine_track == OPZ_TRACK_TAPE ? SIM_FULL : 0;
+    int marked = g_mixer.fx_engine_track == OPZ_TRACK_TAPE && (g_mixer.tape_mask >> t & 1);
+    fract32 tape = marked ? SIM_FULL : 0;
+    /* the tape ducker as the tape left it last block (read before the tape renders): a marked track's FX sends and
+     * dry bus x (1 - v), saturating (v <= 0 ducks nothing); the tape input is never ducked */
+    fract32 duck = marked ? sub(SIM_FULL, (fract32)g_seq.ducker) : SIM_FULL;
+    if (duck != SIM_FULL) {
+        g1 = q(g1, duck);
+        g2 = q(g2, duck);
+    }
     fract32 dry = q(keep1, keep2);
     fract32 group = group_gain(s_group[t >= OPZ_TRACK_BASS]);
     if (!s_dry_init[t]) {
@@ -185,7 +193,7 @@ void chain_track(int t, fract32 *x, const uint32_t *params, int rendered)
         s_fxin[0][i] = add(s_fxin[0][i], q(g1, y));
         s_fxin[1][i] = add(s_fxin[1][i], q(g2, y));
         s_fxin[2][i] = add(s_fxin[2][i], q(tape, y));
-        bus[i] = add(bus[i], q(m, y));
+        bus[i] = add(bus[i], duck == SIM_FULL ? q(m, y) : q(q(m, duck), y));
         m = add(m, step);
     }
     s_dry[t] = dry;

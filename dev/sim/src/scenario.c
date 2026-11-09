@@ -111,6 +111,7 @@ void scenario_defaults(Scenario *sc, int default_track)
     sc->fx_track = default_track >= OPZ_TRACK_FX1 ? default_track : OPZ_TRACK_FX1;
     for (int g = 0; g < 4; g++) sc->mixer[g] = -1;
     sc->fx_model[0] = sc->fx_model[1] = -1;
+    sc->tape_mask = (1 << SIM_INSTR_TRACKS) - 1;
     for (int t = 0; t < SIM_TRACKS; t++) {
         sc->params[t][OPZ_P_SUSTAIN] = 255;
         sc->params[t][OPZ_P_FILTER] = 128;
@@ -306,6 +307,17 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 FAIL("%s takes %s", cmd, fx_track == OPZ_TRACK_FX1 ? "delay|reverb|dist|crush|fdnreverb|chorus2"
                                                                    : "reverb|dist|crush|fdnreverb|chorus2");
             sc->fx_model[fx_track - OPZ_TRACK_FX1] = m;
+        } else if (!strcmp(cmd, "tape")) {
+            if (argc < 2) FAIL("tape TRACK... | all | none (the instrument tracks marked for tape)");
+            int mask = 0;
+            for (int a = 1; a < argc; a++) {
+                int t = track_from_name(argv[a]);
+                if (!strcmp(argv[a], "all")) mask = (1 << SIM_INSTR_TRACKS) - 1;
+                else if (!strcmp(argv[a], "none")) mask = 0;
+                else if (t < 0 || t >= SIM_INSTR_TRACKS) FAIL("tape: %s is not an instrument track", argv[a]);
+                else mask |= 1 << t;
+            }
+            sc->tape_mask = mask;
         } else if (!strcmp(cmd, "flags")) {
             NEED(2);
             if (byte(argv[1], &b0)) FAIL("flags is the plug's flags byte 0..255");
@@ -370,6 +382,14 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 x->type = EXP_NOTE;
                 x->track = track;
                 x->from = at_step(sc, d);
+            } else if (!strcmp(k, "ducker")) {
+                NEED(6);
+                if (!num(argv[2], &d) || !num(argv[3], &d2) || d < 0 || d2 <= d || !num(argv[4], &x->value) ||
+                    !num(argv[5], &x->value2) || x->value > x->value2)
+                    FAIL("expect ducker FROM TO MIN MAX (steps; the tape ducker as a fraction, -1..1)");
+                x->type = EXP_DUCKER;
+                x->from = at_step(sc, d);
+                x->to = at_step(sc, d2);
             } else if (!strcmp(k, "notes")) {
                 NEED(5);
                 if (!num(argv[2], &d) || !num(argv[3], &d2) || d < 0 || d2 <= d || !num(argv[4], &d3) || d3 < 0 ||

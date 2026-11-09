@@ -189,6 +189,31 @@ WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
     host_event(&s_sc, &ev);
 }
 
+/* ---- the tape's step grid (the workbench's 16 steps) ------------------------------------------------------------- */
+
+/* A note per step (-1 none) played on the tape track while the sequencer runs: each step's note starts with the step
+ * and ends with it, as a one-step note of the OP-Z's sequencer. */
+static int s_grid[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+static int s_grid_step = -1, s_grid_note = -1;
+
+WS_EXPORT("ws_tape_step") void ws_tape_step(int step, int note)
+{
+    if (step >= 0 && step < 16) s_grid[step] = note >= 0 && note < 128 ? note : -1;
+}
+
+/* The step the sequencer plays (0-15), or -1 while it is stopped. */
+WS_EXPORT("ws_seq_step") int ws_seq_step(void) { return g_seq.playing ? g_seq.step : -1; }
+
+static void grid_block(void)
+{
+    int step = g_seq.playing ? g_seq.step : -1;
+    if (step == s_grid_step) return;
+    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);
+    s_grid_note = step >= 0 ? s_grid[step] : -1;
+    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 100);
+    s_grid_step = step;
+}
+
 /* A note on the engine's track, or the source synth's when one plays. */
 WS_EXPORT("ws_note") void ws_note(int note, int velocity) { ws_track_note(play_track(), note, velocity); }
 
@@ -254,6 +279,8 @@ WS_EXPORT("ws_panic") void ws_panic(void)
         tr->nheld = 0;
     }
     sim_arp_init(&g_arp);   /* the arpeggiator's held keys and the notes it plays */
+    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);   /* the tape grid starts its step again */
+    s_grid_note = s_grid_step = -1;
     host_chain(g_chain);
 }
 
@@ -291,6 +318,21 @@ WS_EXPORT("ws_plug_flags") void ws_plug_flags(int flags)
     s_sc.plug_flags = flags & 0xff;
     host_set_plug_flags(flags);
 }
+
+/* The instrument tracks marked for tape (bit n = track n): they feed an effect under test on tape, and its ducker
+ * ducks their dry signal and sends (with the chain on). */
+WS_EXPORT("ws_tape_mask") void ws_tape_mask(int mask)
+{
+    s_sc.tape_mask = mask & 0xff;
+    host_set_tape_mask(mask);
+}
+
+/* The tape ducker the effect under test left (Q31, as sequencerSetValue(1) got it). */
+WS_EXPORT("ws_tape_ducker") int ws_tape_ducker(void) { return g_seq.ducker; }
+
+/* The sequencer's transport: play from the first step (1) or stop (0), as the OS's play key; ws_playing reads it. */
+WS_EXPORT("ws_transport") void ws_transport(int play) { sim_seq_transport(play != 0, s_time); }
+WS_EXPORT("ws_playing") int ws_playing(void) { return g_seq.playing; }
 
 /* Sequencer tempo in BPM (the tempo key, the LFO's sync, the delay). */
 WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
@@ -372,6 +414,7 @@ WS_EXPORT("ws_block") const fract32 *ws_block(void)
     }
     memset(s_in, 0, sizeof s_in);
     sim_seq_clock(s_time);
+    grid_block();
     host_block(&s_sc, s_time, l, r);
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         s_out[2 * i] = l[i];

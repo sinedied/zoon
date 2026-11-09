@@ -1,0 +1,13 @@
+# Host self-test: an effect on tape that ducks fully and outputs nothing. The input plays as the lead, marked for
+# tape: its dry signal is gone from the block after the effect first sets the ducker (the master's DC blocker
+# decays for a while after).
+chain on
+tempo 120
+steps 8
+tail 0.25
+track tape
+tape lead
+input sine 440 0.5
+expect ducker 0 8 0.99 1
+expect sound 0 0.05
+expect silence 4 8

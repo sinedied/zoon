@@ -60,6 +60,10 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_tweak(i, value)`, `ws_tweak_get(i)`, `ws_tweak_count()` | the live tweak table (`opz_tweak()` in this build) |
 | `ws_table(cell, value)`, `ws_table_get(cell)`, `ws_table_cells()` | the live tables (`opz_table()` in this build): every table's cells, table after table, row by row (`cell` = the table's offset + row × columns + column) |
 | `ws_chain(on)` | the OS chain after the engine (`host_chain`): with it on, `ws_block` returns the master output |
+| `ws_tape_mask(mask)` | the instrument tracks marked for tape (bit n = track n; default all): they feed an effect under test on tape, and its ducker ducks them |
+| `ws_tape_ducker()` | the tape ducker the effect left (Q31, as `sequencerSetValue(1)` got it) |
+| `ws_transport(play)`, `ws_playing()`, `ws_seq_step()` | the sequencer's play key (1 plays from the first step, 0 stops), whether it plays, and the step it plays (−1 stopped) |
+| `ws_tape_step(step, note)` | the tape's 16-step grid: a note per step (−1 none) played on the tape track while the sequencer runs, each one step long (the workbench's grid) |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
 | `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |
@@ -126,10 +130,11 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL, `gain` 1.0 and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
 | Envelopes | the OS's `updateParametersADSR` and `updateParametersAHD`: the attack-step and decay/release tables (formulas that match the device's to 1 LSB), every stage, release from any stage, the steal fade; `+0x14` is the gate, `+0x15` the release request |
 | Arpeggiator | on the arp track, bytes 13–16 are speed, pattern, style and range ([host.md § Arpeggiator](../docs/host.md#arpeggiator)): with speed ≥ 4, its note-ons are held, not played; every sequencer tick (also stopped) it plays the pattern's next note through the normal note path (latch, voices, note style, portamento) for the track's note length (`note_length`, default 64 = 10 ticks; legato: two steps less a tick). Manual, up, down, up/down, down/up, random (its own generator), the six styles, the range's octave copies, the 25-tick reset, the sixteenth grid while playing, and the style's byte change on every note of the track. Not modelled: swing, step components, parameter locks |
-| Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 |
+| Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 (1, the tape ducker, is reset only when a render starts, as the OS only at boot) |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
-| Not modelled | tape track sources (tape marks, `tapetwo`), the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer |
+| Tape | an effect under test on `tape` gets the instrument tracks marked for tape (`tape`, default all) at full level; with the chain on, its ducker (`sequencerSetValue(1)`) scales those tracks' FX sends and dry bus by `1 − v` from the next block (saturating: `v ≤ 0` ducks nothing), and its return goes through the tape filter, DC blocker and sends ([host.md § Tape track](../docs/host.md#tape-track)). Engine-only renders are the effect's output |
+| Not modelled | `tapetwo` itself, the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer |
 
 **The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
@@ -201,6 +206,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `fx1 MODEL`, `fx2 MODEL` | FX1/FX2's effect in the chain (the OP-Z's slot lists: FX1 `delay` (default), `reverb`, `dist`, `crush`, `fdnreverb`, `chorus2`; FX2 the same without `delay`, default `fdnreverb`); else `--fx1`/`--fx2`. The track starts from the model's bytes unless a `preset` line gives them; `param` lines apply on top |
 | `source DIR` | for an effect: a synth engine folder (from the repository root) playing the instrument tracks (`track lead`, notes …) into it; `opz sim` builds it and passes `--source` |
 | `flags N` | the plug's flags byte (`0x04` skips the track filter, `0x20` squares FX sends); else `--flags` |
+| `tape TRACK…\|all\|none` | the instrument tracks marked for tape (default all): what feeds an effect under test on `track tape`, and what its ducker ducks (chain only) |
 | `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
 | `transport STEP play\|stop` | the sequencer clock (keys 5–7) |
 | `expect sound FROM TO` | RMS above −60 dBFS between two steps |
@@ -209,6 +215,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `expect busy STEP` | a voice still sounding at that step |
 | `expect note STEP NOTE` | the track played NOTE at that step (within a block): a scenario note or the arpeggiator's |
 | `expect notes FROM TO COUNT` | the track played COUNT notes between two steps |
+| `expect ducker FROM TO MIN MAX` | every block between two steps left the tape ducker between MIN and MAX (fractions, −1…1; it acts on the next block) |
 | `allow NAME…` | skip contract checks the engine breaks on purpose: `p1 p2 level pan pitch velocity filter host env` |
 | `expect unchanged` | the effect's output identical to its input |
 | `expect peak_below DBFS` | the whole render |
@@ -230,7 +237,7 @@ instrument and a pass-through effect (fx1 and master) must pass; the host model'
 release and attack times; `chain`: the FX returns sound after the voice is freed; `fx_chain`: an effect inside the
 chain; `chain_fx`: dist and chorus2 on FX1/FX2 and the master chorus (`chain_fx_bad`: delay is refused on FX2);
 `fx_source`: an effect fed by a source synth (`fx_source_missing`: a `source` line without `--source` is refused);
-`fx_pool_clamp`: an effect requesting FX1's 2 MB and clamping by track runs on FX2 without a warning (`fx_pool_huge`:
+`tape_duck`, `tape_unmarked`: an effect on tape that ducks fully silences the marked lead from the next block and leaves an unmarked one alone; `fx_pool_clamp`: an effect requesting FX1's 2 MB and clamping by track runs on FX2 without a warning (`fx_pool_huge`:
 above 2 MB warns); `fx_pinned`: FX1's level and pan bytes at 0 leave the return full and centred; `arp`,
 `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
 `lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
