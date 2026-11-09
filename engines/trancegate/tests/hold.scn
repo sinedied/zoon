@@ -1,0 +1,21 @@
+# trancegate: the hold key (F3) follows the sequencer's note length: notes of 1, 2, 3 and 4 steps; then the hold key
+# at half volume (F4) for 2 steps.
+tempo 120
+steps 24
+tail 0.5
+track tape
+input saw 110 0.4
+preset 140 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 0 F3 1 100
+note 4 F3 2 100
+note 8 F3 3 100
+note 13 F3 4 100
+note 19 F4 2 100
+expect sound 0 1
+expect sound 4 6
+expect silence 6.5 8
+expect sound 8 11
+expect sound 13 17
+expect sound 19 21
+expect ducker 1 24 0.99 1
+expect peak_below 0

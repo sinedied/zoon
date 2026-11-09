@@ -1,0 +1,44 @@
+# trancegate: a saw pad on the tape at 120 BPM, a tape note (B3: x1) on every step of two bars: the classic chop, each
+# gate open for P1's length (55 % of a sixteenth) with hard edges, level 255 (only the gated signal).
+tempo 120
+steps 32
+tail 0.5
+track tape
+input saw 110 0.4
+preset 140 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+gain 1
+note 0 B3 1 100
+note 1 B3 1 100
+note 2 B3 1 100
+note 3 B3 1 100
+note 4 B3 1 100
+note 5 B3 1 100
+note 6 B3 1 100
+note 7 B3 1 100
+note 8 B3 1 100
+note 9 B3 1 100
+note 10 B3 1 100
+note 11 B3 1 100
+note 12 B3 1 100
+note 13 B3 1 100
+note 14 B3 1 100
+note 15 B3 1 100
+note 16 B3 1 100
+note 17 B3 1 100
+note 18 B3 1 100
+note 19 B3 1 100
+note 20 B3 1 100
+note 21 B3 1 100
+note 22 B3 1 100
+note 23 B3 1 100
+note 24 B3 1 100
+note 25 B3 1 100
+note 26 B3 1 100
+note 27 B3 1 100
+note 28 B3 1 100
+note 29 B3 1 100
+note 30 B3 1 100
+note 31 B3 1 100
+expect sound 0 32
+expect ducker 1 32 0.99 1
+expect peak_below 0

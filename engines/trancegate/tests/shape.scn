@@ -1,0 +1,77 @@
+# trancegate: x1 notes on every step; P1 (length) from 2 % to a whole sixteenth over two bars, then P2 (shape) from
+# hard edges to a pumping swell over the next two.
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 110 0.4
+preset 0 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+sweep p1 0 255 0 32
+param p1 140 32
+sweep p2 0 255 32 64
+note 0 B3 1 100
+note 1 B3 1 100
+note 2 B3 1 100
+note 3 B3 1 100
+note 4 B3 1 100
+note 5 B3 1 100
+note 6 B3 1 100
+note 7 B3 1 100
+note 8 B3 1 100
+note 9 B3 1 100
+note 10 B3 1 100
+note 11 B3 1 100
+note 12 B3 1 100
+note 13 B3 1 100
+note 14 B3 1 100
+note 15 B3 1 100
+note 16 B3 1 100
+note 17 B3 1 100
+note 18 B3 1 100
+note 19 B3 1 100
+note 20 B3 1 100
+note 21 B3 1 100
+note 22 B3 1 100
+note 23 B3 1 100
+note 24 B3 1 100
+note 25 B3 1 100
+note 26 B3 1 100
+note 27 B3 1 100
+note 28 B3 1 100
+note 29 B3 1 100
+note 30 B3 1 100
+note 31 B3 1 100
+note 32 B3 1 100
+note 33 B3 1 100
+note 34 B3 1 100
+note 35 B3 1 100
+note 36 B3 1 100
+note 37 B3 1 100
+note 38 B3 1 100
+note 39 B3 1 100
+note 40 B3 1 100
+note 41 B3 1 100
+note 42 B3 1 100
+note 43 B3 1 100
+note 44 B3 1 100
+note 45 B3 1 100
+note 46 B3 1 100
+note 47 B3 1 100
+note 48 B3 1 100
+note 49 B3 1 100
+note 50 B3 1 100
+note 51 B3 1 100
+note 52 B3 1 100
+note 53 B3 1 100
+note 54 B3 1 100
+note 55 B3 1 100
+note 56 B3 1 100
+note 57 B3 1 100
+note 58 B3 1 100
+note 59 B3 1 100
+note 60 B3 1 100
+note 61 B3 1 100
+note 62 B3 1 100
+note 63 B3 1 100
+expect sound 0 64
+expect peak_below 0

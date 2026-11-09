@@ -1,0 +1,43 @@
+# trancegate: every byte 0, then 255 (a whole sixteenth, the swell, pan hard right, level 255), on a full-scale sweep at
+# 200 BPM, half gain; every key in a row (one per step), notes 0 and 127, the sequencer stopped near the end.
+tempo 200
+steps 48
+tail 0.5
+track tape
+input sweep 30 16000 0.9
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+gain 0.5
+note 1 B3 1 100
+param p1 255 8
+param p2 255 8
+param pan 255 8
+param level 255 8
+note 9 53 1 100
+note 10 54 1 100
+note 11 55 1 100
+note 12 56 1 100
+note 13 57 1 100
+note 14 58 1 100
+note 15 59 1 100
+note 16 60 1 100
+note 17 61 1 100
+note 18 62 1 100
+note 19 63 1 100
+note 20 64 1 100
+note 21 65 1 100
+note 22 66 1 100
+note 23 67 1 100
+note 24 68 1 100
+note 25 69 1 100
+note 26 70 1 100
+note 27 71 1 100
+note 28 72 1 100
+note 29 73 1 100
+note 30 74 1 100
+note 31 75 1 100
+note 32 76 1 100
+note 34 0 1 100
+note 35 127 4 100
+transport 40 stop
+expect sound 10 40
+expect peak_below 0

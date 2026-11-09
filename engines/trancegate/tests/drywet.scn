@@ -1,0 +1,42 @@
+# trancegate in the OS chain: a sine on the lead, marked for tape; x1 notes on every other step. Level 255: only the
+# gated signal (the dry lead ducked from the block after the gate's ducker rises); 128: half dry, half gated; 0: the
+# lead as without tape.
+chain on
+tempo 120
+steps 48
+tail 0.5
+track tape
+tape lead
+input sine 220 0.4
+preset 140 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+param level 128 16
+param level 0 32
+note 0 B3 1 100
+note 2 B3 1 100
+note 4 B3 1 100
+note 6 B3 1 100
+note 8 B3 1 100
+note 10 B3 1 100
+note 12 B3 1 100
+note 14 B3 1 100
+note 16 B3 1 100
+note 18 B3 1 100
+note 20 B3 1 100
+note 22 B3 1 100
+note 24 B3 1 100
+note 26 B3 1 100
+note 28 B3 1 100
+note 30 B3 1 100
+note 32 B3 1 100
+note 34 B3 1 100
+note 36 B3 1 100
+note 38 B3 1 100
+note 40 B3 1 100
+note 42 B3 1 100
+note 44 B3 1 100
+note 46 B3 1 100
+expect ducker 1 15 0.99 1
+expect ducker 24 31 0.49 0.51
+expect ducker 40 48 0 0.001
+expect sound 0 48
+expect peak_below 0

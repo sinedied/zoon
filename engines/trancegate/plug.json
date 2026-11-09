@@ -1,0 +1,105 @@
+{
+  "name": "trancegate",
+  "kind": "fx",
+  "tape": true,
+  "summary": "A trance gate for the tape track, programmed with its 16-step sequencer: each key a gate length, volume or ratchet.",
+  "memoryslot": 21,
+  "engine_version": 2,
+  "plug": {
+    "id": 62906,
+    "version": 2,
+    "name": "trancegate",
+    "trackmask": 1024,
+    "flags": 0,
+    "parameter_names": ["length", "shape"]
+  },
+  "presets": "presets.json",
+  "tables": [
+    {
+      "name": "keys",
+      "description": "what a note on each key does (white 1-7: hold and lengths; 8-14: the same at half volume; black: ratchets and sides, then at half volume)",
+      "follow": "key",
+      "rows": [
+        "hold",
+        "ratchet 2",
+        "×1/4",
+        "ratchet 3",
+        "×1/2",
+        "ratchet 4",
+        "×1",
+        "×1.5",
+        "left",
+        "×2",
+        "right",
+        "×4",
+        "hold half",
+        "ratchet 2 half",
+        "×1/4 half",
+        "ratchet 3 half",
+        "×1/2 half",
+        "ratchet 4 half",
+        "×1 half",
+        "×1.5 half",
+        "left half",
+        "×2 half",
+        "right half",
+        "×4 half"
+      ],
+      "columns": [
+        {
+          "name": "length",
+          "min": 0,
+          "max": 800,
+          "unit": "%",
+          "description": "how long each hit stays open, in % of P1's length; 0 = hold: open until the note ends"
+        },
+        {
+          "name": "level",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "the gate's volume when open"
+        },
+        {
+          "name": "hits",
+          "min": 1,
+          "max": 4,
+          "description": "hits in a sixteenth: 1, or a ratchet of 2 to 4 (a hold ratchet repeats while the note lasts)"
+        },
+        {
+          "name": "side",
+          "min": 0,
+          "max": 3,
+          "labels": ["both", "left", "right", "ping-pong"],
+          "description": "which channels open: both, one side, or left and right in turn"
+        }
+      ],
+      "values": [
+        [0, 100, 1, 0],
+        [100, 100, 2, 0],
+        [25, 100, 1, 0],
+        [100, 100, 3, 0],
+        [50, 100, 1, 0],
+        [100, 100, 4, 0],
+        [100, 100, 1, 0],
+        [150, 100, 1, 0],
+        [100, 100, 1, 1],
+        [200, 100, 1, 0],
+        [100, 100, 1, 2],
+        [400, 100, 1, 0],
+        [0, 50, 1, 0],
+        [100, 50, 2, 0],
+        [25, 50, 1, 0],
+        [100, 50, 3, 0],
+        [50, 50, 1, 0],
+        [100, 50, 4, 0],
+        [100, 50, 1, 0],
+        [150, 50, 1, 0],
+        [100, 50, 1, 1],
+        [200, 50, 1, 0],
+        [100, 50, 1, 2],
+        [400, 50, 1, 0]
+      ]
+    }
+  ]
+}
