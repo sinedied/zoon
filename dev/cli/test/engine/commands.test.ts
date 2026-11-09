@@ -5,7 +5,10 @@ import crashcheck from "../../src/commands/crashcheck.ts";
 import cycles from "../../src/commands/cycles.ts";
 import newCommand from "../../src/commands/new.ts";
 import verify from "../../src/commands/verify.ts";
+import wasm from "../../src/commands/wasm.ts";
+import { loadEngine } from "../../src/engine/engine-dir.ts";
 import { paths } from "../../src/engine/util.ts";
+import { wasmPath } from "../../src/engine/wasm.ts";
 import { removeScratch, scratchDir } from "./helpers.ts";
 
 let out: string[] = [];
@@ -43,6 +46,20 @@ describe("exit codes", () => {
     expect(await newCommand.run(["fuzz"])).toBe(2);
     expect(await newCommand.run(["fuzz", "--kind", "fx", "--bogus"])).toBe(2);
     expect(await verify.run(["/nonexistent.engine"])).toBe(2);
+  });
+
+  it("links only effects the OP-Z offers on FX1/FX2 into a WebAssembly build, named after them", async () => {
+    const synth = join(paths().templates, "synth");
+    const gater = join(paths().engines, "gater");
+    const pingpong = join(paths().engines, "pingpong");
+    expect(await wasm.run([synth, "--fx1", gater])).toBe(2);
+    expect(out.join("\n")).toMatch(/gater is no effect for FX1 \(trackmask 0x100\)/);
+    expect(await wasm.run([pingpong, "--fx2", pingpong])).toBe(2);
+    expect(await wasm.run([synth, "--fx2", synth])).toBe(2);
+    const s = loadEngine(synth);
+    const p = loadEngine(pingpong);
+    expect(wasmPath(s, { fx1: p, fx2: p })).toBe(join(s.build, "wasm", `${s.name}+fx1-pingpong+fx2-pingpong.wasm`));
+    expect(wasmPath(p, { source: s })).toBe(join(p.build, "wasm", `pingpong+${s.name}.wasm`));
   });
 
   it("exits 1 when new refuses a name, and dry runs write nothing", async () => {

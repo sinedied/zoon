@@ -88,6 +88,12 @@ export function tapeOnly(e: EngineDir): boolean {
   return e.kind === "fx" && (mask & 0x400) !== 0 && (mask & 0x300) === 0;
 }
 
+/** Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask has that track's bit, or no FX/tape bit. */
+export function offeredOn(e: EngineDir, track: 8 | 9): boolean {
+  const mask = Number(e.manifest.plug?.trackmask ?? 0);
+  return e.kind === "fx" && ((mask & (1 << track)) !== 0 || (mask & 0x700) === 0);
+}
+
 /** The track an effect's device-bench cases run on: tape (10) for a tape-only effect, else FX1 (8). */
 export function fxTrack(e: EngineDir): number {
   return tapeOnly(e) ? 10 : 8;

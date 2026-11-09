@@ -279,7 +279,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
   it("plays a source synth into an effect under test, and the loop in the lead's place", () => {
     const fx = loadEngine(join(paths().templates, "fx"));
     const synth = loadEngine(join(paths().templates, "synth"));
-    const both = buildWasm(fx, join(work, "fx+synth.wasm"), synth);
+    const both = buildWasm(fx, join(work, "fx+synth.wasm"), { source: synth });
     expect(both.ok, both.log).toBe(true);
     const lead = PRESET.map((v, i) => (i === P.fx1 ? 255 : v));
     const ws = instantiate(readFileSync(both.wasm), {
