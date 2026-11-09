@@ -108,7 +108,7 @@ centre cue, filter, resonance; FX1/FX2 sends, pan, level), so bytes 2–5 and 12
 **write it every block** (0 for an effect that adds, as the FX template does on tape). Selecting the plug calls
 `init` then `onNoteOn(OPZ_NOTE_PLUG_SWITCH, …)`: ignore notes above 127. The FX timing key of index 10 is saved with
 the pattern (TE's tape keeps its black key's loop length there). [dev/docs/host.md § Tape
-track](../docs/host.md#tape-track); [engines/trancegate](../../engines/trancegate) is the worked example.
+track](../docs/host.md#tape-track); [engines/gater](../../engines/gater) is the worked example.
 
 **Callbacks** (`cb`, keep it in a global): `sequencerGetValue(OPZ_SEQ_KEY(id, index))` for the tempo (4, whole BPM),
 playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared tables (`g_sine` 8,193 × Q31,

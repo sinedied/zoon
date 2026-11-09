@@ -1,14 +1,14 @@
 {
-  "name": "trancegate",
+  "name": "gater",
   "kind": "fx",
   "tape": true,
   "summary": "A trance gate for the tape track, programmed with its 16-step sequencer: each key a gate length, volume or ratchet.",
   "memoryslot": 21,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62906,
-    "version": 2,
-    "name": "trancegate",
+    "version": 3,
+    "name": "gater",
     "trackmask": 1024,
     "flags": 0,
     "parameter_names": ["length", "shape"]

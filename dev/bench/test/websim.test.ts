@@ -317,8 +317,8 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
   }, 180_000);
 
   it("plays the tape's step grid into an effect on tape while the sequencer runs", () => {
-    const e = loadEngine(join(paths().engines, "trancegate"));
-    const wasm = buildWasm(e, join(work, "trancegate.wasm"));
+    const e = loadEngine(join(paths().engines, "gater"));
+    const wasm = buildWasm(e, join(work, "gater.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const steps = Array.from({ length: 16 }, (_, i) => (i === 0 ? 59 : -1)); // B3 (x1) on step 1 only
     const ws = instantiate(readFileSync(wasm.wasm), {

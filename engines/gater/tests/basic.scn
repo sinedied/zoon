@@ -1,4 +1,4 @@
-# trancegate: a saw pad on the tape at 120 BPM, a tape note (B3: x1) on every step of two bars: the classic chop, each
+# gater: a saw pad on the tape at 120 BPM, a tape note (B3: x1) on every step of two bars: the classic chop, each
 # gate open for P1's length (55 % of a sixteenth) with hard edges, level 255 (only the gated signal).
 tempo 120
 steps 32

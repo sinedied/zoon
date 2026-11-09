@@ -1,4 +1,4 @@
-# trancegate with the tape muted (gain 0): the gate lets the marked tracks through dry (ducker 0) and outputs nothing;
+# gater with the tape muted (gain 0): the gate lets the marked tracks through dry (ducker 0) and outputs nothing;
 # in the chain the lead plays on, ungated.
 chain on
 tempo 120

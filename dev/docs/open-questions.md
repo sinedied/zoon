@@ -20,7 +20,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
 | **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | master effects | slot map can hold it, OS would render it [code]; every current engine would crash there | Only with an engine that has a master mode, on a disposable project |
-| **H-R2** | Does an FX plug on the tape track run and sound right? | **tape → FX per project**, `trancegate` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
+| **H-R2** | Does an FX plug on the tape track run and sound right? | **tape → FX per project**, `gater` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
 | **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. op-zoo's tape engines write `!playing` too | A/B with an engine that never writes it |
 | **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
 | **Q-13** | Does mic/line input reach our FX? | FX on external input | yes per manual p.54–55; input is summed into the FX input buffers [code] | Hear it with an op-zoo FX on FX1 |
@@ -60,7 +60,7 @@ op-zoo's own numbering (Q-Z*): what only an OP-Z can settle about the audio chai
 | **Q-Z13** | Do FX1/FX2's pan and level stay at centre and full (the OS pins them after every byte change), moved only by the LFO and, briefly, by a note on the FX track? | FX engines' pan/level contract (the simulator pins them) | `setTargetParameters` pins both targets [code `0x80117808`]; TE's guide shows no mix page on FX1/FX2 | A/B item 12 (LFO on pan and level of FX1) |
 | **Q-Z14** | TE's FX presets carry LFO bytes depth 0, target level, shape one-shot (crush: all 0): does picking dist, delay or reverb on a fresh pattern pull the return down until a note on the FX track restarts the LFO? And which bytes does chorus2 (no preset) get? | FX defaults in the simulator and the bench | preset bytes [proven: files]; the LFO runs on FX1/FX2's words [code] | A/B item 12 |
 | **Q-Z15** | How does MIDI pitch bend on an FX track's channel scale into `renderFX`'s `pitchBend` (a 16-bit multiply by a `0x0666…` constant near `0x80107fe0` is not decoded)? | dist's and crush's bend, an FX engine's bend | the handler stores it per FX track [code `0x8012d024`] | A/B item 12 |
-| **Q-Z16** | Does the tape ducker act exactly one block after it is set, as a step (not a ramp), on the marked tracks' dry and FX sends but not on the tape input; and does it stay set after the tape's plug changes to one that never writes it (until a restart)? | click-free "replace" tape effects (`trancegate` mirrors the lag) | read before the tape renders, per-block constant, reset only by the boot-time Synth reset [code `0x80118a02`, `0x80117ce4`] | Checklist #6 items 4–6 |
+| **Q-Z16** | Does the tape ducker act exactly one block after it is set, as a step (not a ramp), on the marked tracks' dry and FX sends but not on the tape input; and does it stay set after the tape's plug changes to one that never writes it (until a restart)? | click-free "replace" tape effects (`gater` mirrors the lag) | read before the tape renders, per-block constant, reset only by the boot-time Synth reset [code `0x80118a02`, `0x80117ce4`] | Checklist #6 items 4–6 |
 | **Q-Z17** | Does the tape track show only two pages (P1, P2, filter, resonance with the centre cue on P2 and filter; FX1, FX2, pan, level), and does selecting a plug send `onNoteOn(0xff)`? | which bytes a tape engine can own | per-track page list `0x811131cc`, FX plug switch `0x8012ced0` [code] | Checklist #6 item 3 |
 
 ## Hardware A/B checklist (host fidelity)
@@ -176,7 +176,7 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
 
 ### 6. Tape becomes an FX (H-R2, then per project)
 
-1. Install a tested op-zoo FX (trackmask incl. `0x400`; `trancegate` once built) into **tape slot 2** (dry run
+1. Install a tested op-zoo FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run
    first). Read back. On the tape track, count the pages (expect two, Q-Z17).
 2. On a disposable project: tape + black key 2; mark two tracks for tape (shift + track on tape); play. Expect our
    effect on the marked tracks; tape + black key 1 restores `tapetwo`.
@@ -184,7 +184,7 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    patterns the device wrote** (Q-50), write it, verify by read-back, switch to it. Expect tape = our FX in those
    patterns. Then repeat with the FX **removed from tape's slot map**: does the OS still run a plug id that only the
    project names (`FUN_80107e20` re-selects tracks 8–11 from the project) [inferred]?
-4. With `trancegate` (the first effect built for tape) on the marked tracks: the dry signal is replaced, not doubled
+4. With `gater` (the first effect built for tape) on the marked tracks: the dry signal is replaced, not doubled
    (level 255: silence between the gates; level 0: the tracks as without tape; 128: half and half); no click when
    the plug is selected, at play and stop, or when the level moves; mute tape: the marked tracks come back dry.
 5. Program tape steps with notes on different keys: each step opens the gate as its key says (the hold key for the

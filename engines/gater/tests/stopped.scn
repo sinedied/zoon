@@ -1,4 +1,4 @@
-# trancegate with the sequencer stopped: keys played live (off the grid) still open the gate, and between them it
+# gater with the sequencer stopped: keys played live (off the grid) still open the gate, and between them it
 # stays closed.
 tempo 100
 steps 16

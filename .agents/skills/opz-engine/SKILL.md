@@ -74,7 +74,7 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
 - **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
   `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
   the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the
-  plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/trancegate` is the
+  plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/gater` is the
   worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the workbench has a tape
   block. Unheard on hardware (H-R2): say so.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.

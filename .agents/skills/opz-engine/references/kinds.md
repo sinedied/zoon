@@ -91,7 +91,7 @@ on a broken rule.
     black key). Write the freeze byte (`OPZ_SEQ_TAPE_FREEZE`) = `!playing` every block, as TE's tape.
   - Let the tape's own sequencer drive the effect: notes on its steps reach `onNoteOn`/`onNoteOff` at their step and
     length, are saved with the pattern and edited with the step buttons; the key (row of a 24-row `"follow": "key"`
-    table) picks what the note does (`engines/trancegate`). Don't keep a pattern in the state: it is lost at restart.
+    table) picks what the note does (`engines/gater`). Don't keep a pattern in the state: it is lost at restart.
   - The tape return skips the drum/synth bus's soft clip (`x + (x − x³)/2`, +3.5 dB on quiet signals) that the dry
     signal goes through: a replacing effect matches the level by shaping its output the same way.
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN

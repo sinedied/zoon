@@ -1,4 +1,4 @@
-# trancegate: the hold key (F3) follows the sequencer's note length: notes of 1, 2, 3 and 4 steps; then the hold key
+# gater: the hold key (F3) follows the sequencer's note length: notes of 1, 2, 3 and 4 steps; then the hold key
 # at half volume (F4) for 2 steps.
 tempo 120
 steps 24

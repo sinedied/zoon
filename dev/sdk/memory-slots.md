@@ -57,4 +57,4 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 | 58 | 5 KB | `host_probe` | 62901 | synth | test |
 | 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
-| 21 | 10 KB | `trancegate` | 62906 | fx | scaffolded |
+| 21 | 10 KB | `gater` | 62906 | fx | scaffolded |

@@ -1,5 +1,5 @@
 /*
- * trancegate — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer: every note
+ * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer: every note
  * on the tape track opens the gate on the tracks marked for tape, and the key it is on decides how.
  *
  *   P1     length    the gate's length, 2 % .. 100 % of a sixteenth at the tempo (the keys' lengths multiply it)

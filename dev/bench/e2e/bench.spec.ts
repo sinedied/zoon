@@ -258,8 +258,8 @@ test.describe("an effect for the tape track", () => {
   test("plays on tape only: its two pages, the sequencer, the lead marked for tape, the ducker, the keys and the step grid", async ({
     page,
   }) => {
-    await open(page, "engines/trancegate");
-    const tape = page.getByRole("region", { name: "tape · trancegate" });
+    await open(page, "engines/gater");
+    const tape = page.getByRole("region", { name: "tape · gater" });
     await expect(tape).toBeVisible();
     // tape only: FX1 and FX2 keep their built-in effects, under the tape; no track switch
     const fx1 = page.getByRole("region", { name: "fx 1", exact: true });

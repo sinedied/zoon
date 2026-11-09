@@ -1,4 +1,4 @@
-# trancegate: every byte 0, then 255 (a whole sixteenth, the swell, pan hard right, level 255), on a full-scale sweep at
+# gater: every byte 0, then 255 (a whole sixteenth, the swell, pan hard right, level 255), on a full-scale sweep at
 # 200 BPM, half gain; every key in a row (one per step), notes 0 and 127, the sequencer stopped near the end.
 tempo 200
 steps 48

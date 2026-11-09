@@ -1,4 +1,4 @@
-# trancegate
+# gater
 
 A trance gate for the tape track, programmed with the tape's own 16-step sequencer: every note on the tape track opens
 the gate on the tracks marked for tape, and the key it is on picks the gate: held for the note's length, a length from
@@ -8,7 +8,7 @@ a quarter to four times P1's, half volume, a ratchet of 2 to 4 hits, or one side
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 0). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 21 (10 KB) |
-| Plug id | 62906 (test), version 2 |
+| Plug id | 62906 (test), version 3 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Programming | put notes on the tape track's steps (or play its keys live): each note opens the gate once. The sequencer's own step length, note length and pattern length shape the rhythm, and everything is saved with the pattern. With no note the gate stays closed |
 | P1 **length** | how long a gate stays open: 2 % to 100 % of a sixteenth at the tempo (the preset: 55 %); the keys multiply it |
@@ -31,7 +31,7 @@ Each row: `length` (% of P1's length; 0 = hold), `level` (%), `hits` (1–4; a h
 lasts) and `side` (both, left, right, or ping-pong: left and right in turn). Velocity is ignored: the key sets the
 volume. The latest note starts a new gate from where the last one is (no click).
 
-Preset ([presets.json](presets.json)): `trancegate`, slot 0 index 0 (the only one the OP-Z applies on the tape):
+Preset ([presets.json](presets.json)): `gater`, slot 0 index 0 (the only one the OP-Z applies on the tape):
 length 140 (55 %), shape 0, level 255 (only the gated signal), pan centre.
 
 Tests ([tests/](tests/)): `basic` (×1 on every step: the classic chop), `keys` (all 24 keys), `hold` (notes of 1 to 4
