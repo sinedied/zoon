@@ -70,6 +70,24 @@ export interface Ws {
 }
 
 export const BLOCK_FRAMES = 64;
+
+/** UTF-8 to text without TextDecoder, which an AudioWorklet's global scope lacks (Chrome): ASCII and 2–4 byte
+ * sequences, a malformed byte as U+FFFD. */
+export function decodeUtf8(b: Uint8Array): string {
+  if (typeof TextDecoder !== "undefined") return new TextDecoder().decode(b);
+  let out = "";
+  for (let i = 0; i < b.length; ) {
+    const c = b[i]!;
+    const n = c < 0x80 ? 0 : c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : -1;
+    let cp = n === 0 ? c : n > 0 ? c & (0x3f >> n) : 0xfffd;
+    let k = 1;
+    for (; k <= n && i + k < b.length && (b[i + k]! & 0xc0) === 0x80; k++) cp = (cp << 6) | (b[i + k]! & 0x3f);
+    if (n > 0 && k <= n) cp = 0xfffd;
+    out += String.fromCodePoint(cp);
+    i += n > 0 ? k : 1;
+  }
+  return out;
+}
 const LEAD = 5;
 const ENOSYS = 52;
 const EBADF = 8;
@@ -100,7 +118,7 @@ export function wasiImports(
       for (let i = 0; i < n!; i++) {
         const ptr = view.getUint32(iovs! + i * 8, true);
         const len = view.getUint32(iovs! + i * 8 + 4, true);
-        text += new TextDecoder().decode(new Uint8Array(memory().buffer, ptr, len));
+        text += decodeUtf8(new Uint8Array(memory().buffer, ptr, len));
         total += len;
       }
       view.setUint32(written!, total, true);
@@ -135,7 +153,7 @@ export function readCString(ws: Ws, ptr: number): string {
   const mem = new Uint8Array(ws.memory.buffer);
   let end = ptr;
   while (end < mem.length && mem[end] !== 0) end++;
-  return new TextDecoder().decode(mem.subarray(ptr, end));
+  return decodeUtf8(mem.subarray(ptr, end));
 }
 
 export interface SetupOptions {

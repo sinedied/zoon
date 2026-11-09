@@ -10,6 +10,7 @@ import { buildWasm } from "../../cli/src/engine/wasm.ts";
 import { GrooveLoop } from "../src/audio/loop.ts";
 import {
   BLOCK_FRAMES,
+  decodeUtf8,
   fxModelBytes,
   inputBlock,
   instantiate,
@@ -68,6 +69,23 @@ function wavData(path: string): Int32Array {
   }
   throw new Error(`${path}: no data chunk`);
 }
+
+describe("the module's text", () => {
+  it("decodes UTF-8 without TextDecoder, which an AudioWorklet lacks", () => {
+    const text = "init: ok · 2 MB → FX2 ✓ 𝄞";
+    const bytes = new TextEncoder().encode(text);
+    const saved = globalThis.TextDecoder;
+    // @ts-expect-error: the worklet's global scope
+    delete globalThis.TextDecoder;
+    try {
+      expect(decodeUtf8(bytes)).toBe(text);
+      expect(decodeUtf8(new Uint8Array([0x41, 0xc3]))).toBe("A\ufffd");
+      expect(decodeUtf8(new Uint8Array([0x80, 0x42]))).toBe("\ufffdB");
+    } finally {
+      globalThis.TextDecoder = saved;
+    }
+  });
+});
 
 describe.skipIf(!hasWasm)("the WebAssembly build", () => {
   it("plays the same bits as opzsim", () => {
