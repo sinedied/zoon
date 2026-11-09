@@ -152,6 +152,7 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 |---|---|
 | Audio block | callback `0x8002325c` → mix `FUN_801184c0`; `renderFX` calls tape `0x80119536`, FX1 `0x801196ee`, FX2 `0x801197f2`, master `0x801198b0`; FX plug switch `FUN_8012ced0`, pool offsets `0x8156f21c` |
 | **Overload line** | timed stage `CYCLES` `0x80118670` → `0x80118dbe`; u64 **290,000 at `0x8110f5fc`**, u64 **265,000 at `0x8110f604`** (plain data, file offset `0xc1054`), read at `0x80118e0a`/`0x80119bdc`; `handleOverload` `0x8012d142` |
+| Tape | mask `Synth+0x5298` (u16), ducker `Synth+0x56a0` (set `0x8011799c`, read `0x80118a02`, reset only by `0x80117ce4` at boot); FX note/plug switch `0x8012ced0`; knob pages per track `0x811131cc`, page → byte `0x81112f3c`, centre cue `0x8111318c`; sequencer get/set `0x80109978`/`0x801098ce` |
 | Voice counts | 8 × u32 at `0x815C7ACC` (default), `0x815C7AEC` (`generous_chords`); read by `0x8012d1e0` |
 | Engines | loader `FUN_8002ae50`/`FUN_8002ac00`/`FUN_8002b02c`, symbols `FUN_801419a8`, slot window `FUN_800fb556`, `loadRequestedEngines` `FUN_800fff1c` |
 | Plugs | `importPatch` `0x801001d6`; boot plug init `0x801007c2` (boot-file import `0x8010086c`, delete `0x80100894`); `loadPresets` `0x800fce20` |

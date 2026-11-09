@@ -92,7 +92,8 @@ per plug (4 × 14). Re-importing a plug **merges** (given slot/index replaced); 
 - Note style (synths): 0–85 poly, 86–170 mono, 171–255 legato (no `onNoteOn` for glided notes).
 - On FX1/FX2, byte 12 is the effect's **dry level**: the dry signal of each sending track is scaled by
   `1 − send·(1 − dry)`: 255 send/return, 0 crossfade (insert-like) ([host.md](host.md#the-instrument-track-after-the-engine)).
-  TE's `tapetwo` reads its byte 12 as the ducker depth.
+  TE's `tapetwo` reads its byte 12 as the tape's dry level while it loops (ducker = 1 − byte 12); the tape track
+  has no page for it, so it only comes from a preset ([host.md](host.md#tape-track)).
 - Applying a preset keeps the track's pan (and on arp its LFO bytes); level is rescaled to the track.
 
 **Lifetime.** Imported presets live **in RAM only**: at boot the OS zeroes all plug records, reloads `plugs.json`

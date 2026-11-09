@@ -23,6 +23,7 @@ instrument track (0-7) ─► track filter p8/p9 (unless flag 0x04; bass track: 
                                     ├─► FX2 in    × s2' · (1 − s1'(1 − dry1))
                                     ├─► tape in   × 1 if the track is marked for tape
                                     └─► drum bus (1-4) / synth bus (5-8) × (1 − s1'(1 − dry1))(1 − s2'(1 − dry2)) × mute
+   (a track marked for tape: its FX1, FX2 and bus gains × (1 − tape ducker), the ducker set in the previous block)
 buses ─► sum ─► soft clip 1.5x − 0.5x³ ─► main
 external input (track 13) ─► filter ─► DC ─► OS pan/level ─► main / FX1 / FX2 / tape
 tape   renderFX ─► filter ─► DC ─► main × (1 − tape s2), FX1 in × tape s1, FX2 in × tape s2
@@ -285,9 +286,10 @@ Random ignores the range.
   |---|---|
   | FX1 in | `s1'` with `s1' = s1²` if FX1's plug is TE's `delay` (id 34) or has flag `0x20`, else `s1` |
   | FX2 in | `s2'·(1 − s1'(1 − dry1))` (`s2'` squared likewise for FX2's plug) |
-  | tape in | 1 if the track is marked for tape |
+  | tape in | 1 if the track is marked for tape (never ducked) |
   | drum/synth bus | `(1 − s1'(1 − dry1))·(1 − s2'(1 − dry2))` × mute, ramped per sample |
-  | all of the above | × `(1 − ducker)` if marked for tape; × `(1 − module send)` with a module |
+  | FX1, FX2, bus | × `(1 − ducker)` if marked for tape ([§ Tape track](#tape-track)) |
+  | all of the above | × `(1 − module send)` with a module |
 
   Dry level 255 keeps the dry signal (send/return); 0 crossfades it into the effect (insert-like). Mute acts on the
   bus path only: a muted track still feeds FX and tape.
@@ -436,6 +438,62 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
 - Project values on FX1/FX2: dry level 255, level 255, pan 127 in every project seen (TE's plug presets ship level
   128, dry level 0) [proven: the user's ten projects].
 
+## Tape track
+
+Track 10 runs its plug (TE's `tapetwo`, plug 38, or any effect put in a tape slot) through the same `renderFX` as
+FX1/FX2, on a bus of its own. Desk research, November 2026, on 1.2.45 and TE's `tapetwo` [code unless noted]; not
+heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-becomes-an-fx-h-r2-then-per-project)).
+
+- **Input**: every instrument track marked for tape (bit *t* of the u16 tape mask, `Synth+0x5298`, set from the
+  pattern's tape routing mask by `setTargetParameters`) sends `y` (after its filter, DC blocker and gains, the same
+  signal as its FX sends) × `(1 − module send)` at **full level** into the tape bus; unmarked tracks send nothing.
+  The external input (track 13) has its own tape send. The tape input itself is never ducked.
+- **Call** (`0x80119536`, after the timed instrument stage, before FX1 and FX2): `renderFX(params, bend, state, in,
+  out, gain)` with track 10's **smoothed** words (`Synth+0x45d0`, no LFO, no pinning), the FX record's bend
+  (`+0xd8`), its state (`+0x10`, 200 B), the tape bus, a separate `out` and `gain` = track 10's gain × mute. The FX
+  wrapper (`0x8012ce7a`) skips the call when the record has no plug. Cost: like FX1/FX2, untimed (never killed),
+  inside the 580,499-cycle block ([engines.md](engines.md#cpu-budget)).
+- **After it**: the tape filter (bytes 8/9) and DC blocker, then `main += (1 − s2)·out`, `FX1 in += s1·out`,
+  `FX2 in += s2·out` with the tape's own sends `s1, s2` (bytes 6/7; FX1 and FX2 render later in the same block, so
+  they hear the tape this block). A tape FX2 send therefore crossfades the return out of the main mix.
+- **Ducker** (`sequencerSetValue(1, v)`, Q31, stored at `Synth+0x56a0`; FX1/FX2's `+0x5698`/`+0x569c` are their own
+  `1 − dry level`, written by the mixer): every marked track's **dry bus and FX1/FX2 sends** are scaled by
+  `1 − v` (saturating: `v ≤ 0` ducks nothing, it never boosts). It is read at the start of each block's track loop,
+  before the tape renders: **a value set in block N acts from block N + 1**, as a constant for that block (the
+  per-sample ramp there is the track's gain, not the ducker) [code `0x80118a02`]. So a "replace" effect outputs
+  `in × e × g(t)` with `e` the ducker it set one block earlier: the marked tracks then sound `in·(1 − e + e·g)`.
+  - **Reset only at boot** (`0x80117ce4`, from `0x8002de54`): not on a plug switch, a pattern change or stop. An
+    engine that ducks and is then replaced by one that never writes the ducker leaves the marked tracks ducked
+    until the OP-Z restarts. **Every tape engine writes it every block** (0 if it only adds).
+- **Pages** (the knob UI's per-track page list, `0x811131cc`) [code]: tape has **two pages**: P1, P2, filter,
+  resonance (centre-detent LED cue on P2 and filter, whatever the plug's flags) and FX1 send, FX2 send, pan, level.
+  No envelope, LFO or dry-level page: bytes 2–5 and 12–17 only change through a preset (or a project write). For
+  reference: drums sound (cue P1, filter), envelope, LFO, mix; synths sound, envelope, LFO (arp: arpeggiator), mix;
+  FX1/FX2 sound, LFO; master sound, envelope.
+- **Notes**: keys on the tape track and its recorded steps reach `onNoteOn`/`onNoteOff` as on FX tracks; TE's keys
+  send MIDI 53–76 (`key = (note − 53) mod 24`, 14 white and 10 black keys). **Selecting a plug** on an FX or tape
+  track calls its `init` (interrupts masked) and then **`onNoteOn(0xff, velocity, state, params)`**: note 255 is
+  the switch, not a key; ignore notes above 127 [code `0x8012ced0`]. The plug, and so `init`, changes only when the
+  pattern's tape plug does: patterns that share the plug share its state.
+- **FX timing** (sequencer keys 2/3, `index` 10 for tape): byte `+5` of the track's 12-byte record **in the current
+  pattern** (`& 0x1f`; a write keeps bit `0x80`), so a value written there is saved with the pattern and follows
+  pattern changes; key 3 is a per-track flag. The freeze byte (key 0) is a sequencer field whose reader is still
+  unknown (Q-32).
+- **`tapetwo`** (plug 38, slot 9, flags `0x01`, 2 MB): a 2 × 1 MB recorder that loops the marked tracks.
+  - Reads P1 (speed coarse), P2 (speed fine) + bend/16, pan, level, **byte 12** and `gain`; no other byte. Sequencer
+    keys: 4 (tempo, at loop start), 5 (playing), 2 and 3 of index 10. Every block it writes **key 0 = !playing** and
+    the **ducker = ramp × (1 − byte 12)**: `ramp` is one global moving ±`0x17C0000` per block (a full swing in 86
+    blocks, ≈ 125 ms) towards +1 while a loop plays and towards −1 otherwise (saturating; negative ducks nothing).
+    Byte 12 is thus the tape's **dry level** while looping; TE's preset has 0 (full replace) and no page edits it.
+  - Notes 53–76 only (others, 255 included, are ignored); every note sets key 3 of index 10. A **white key** starts a
+    loop at one of 14 positions; a **black key** writes its key into track 10's **FX timing** (the loop length,
+    TE's delay table: white keys 1/128 … 4 bars, black keys 1–10 sixteenths) without restarting; the held key's
+    note-off ends the loop at its boundary.
+  - `init` clears its whole 2 MB pool with interrupts masked; `initModule` keeps `cb` and asks for 2 MB.
+  - Preset: `0, 127, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 0, 0, 127, 255, 255, 0` (byte 12 = 0).
+  - `apetape` and `recplaytape` (in `engines/`, not in TE's plug list) are older tape players built as
+    instruments (`render`), not effects.
+
 ## Master
 
 - **Plug** in place (`out` = NULL, `gain` = 1): TE's `chorus` (plug 39) reads P1 only and writes `in`
@@ -478,7 +536,8 @@ it; `opzsim` checks it):
 
 Effects: write all of `out`, **wet only**, `pan` as balance, `level × gain` as level (on FX1/FX2 the OS pins pan to
 centre and level to full, and only the LFO moves them; on tape they are the track's bytes); leave the dry signal to
-the OS (byte 12 of the FX track). A send-style preset keeps byte 12 at 255.
+the OS (byte 12 of the FX track). A send-style preset keeps byte 12 at 255. On tape, write the ducker every block
+(0 for an effect that adds; [§ Tape track](#tape-track)) and ignore note 255 (a plug switch).
 
 ### Why engines lose pages
 

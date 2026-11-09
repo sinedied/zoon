@@ -120,7 +120,7 @@ the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
 |---|---|---|---|---|---|
 | FX1 (8) | Σ track + input sends + tape's send | separate | **2 MB** | LFO-modulated | |
 | FX2 (9) | Σ track + input sends + tape's send | separate | **256 KB** | LFO-modulated | |
-| **Tape (10)** | the **tape-marked tracks at full level** (mask in the pattern, +module bit 13 = input) | separate | **2 MB** | plain (no LFO) | notes = control: white keys loop start, black keys loop length; `sequencerSetValue(1)` = **ducker** (scales marked tracks' dry and sends by 1 − v); TE's `tapetwo` has flag `0x01`. Any FX1-style engine runs unchanged [code; H-R2 open] |
+| **Tape (10)** | the **tape-marked tracks at full level** (mask in the pattern, +module bit 13 = input), never ducked | separate | **2 MB** | plain (no LFO, not pinned); pages P1, P2, filter, res and FX1, FX2, pan, level only | notes = control (TE: white keys loop start, black keys loop length into the FX timing); `sequencerSetValue(1)` = **ducker**: marked tracks' dry and sends × (1 − v) from the **next** block, reset only at boot, so **write it every block**; plug select = `init` + `onNoteOn(0xff, …)`. Any FX1-style engine runs unchanged ([host.md § Tape track](host.md#tape-track)) [code; H-R2 open] |
 | **Master (11)** | the **main mix** | **NULL**: process `in` in place | **16 KB** | plain | P2 is also the OS drive; `gain` = `0x7fffffff`. **Every current engine writes `out` → address 0 → crash, probably at every start of that project.** Needs a master mode (`dst = out ? out : in`, read before write) and H-R1 |
 
 Pools sit at `0x8112B21C` + `0x000000` / `0x200000` / `0x240000` / `0x440000` [code]. TE requests: chorus 16 KB,
@@ -163,8 +163,8 @@ Reach tables only through `cb` (addresses are version-specific). **Sequencer key
 | get | 6 / 7 | global step (0..pattern length − 1) / tick 0..23 (24 per step, 96 PPQN; one tick ahead; runs while stopped) |
 | get | 8 | sample-edit flag (**not** "samples ready") |
 | set | 0 | tape freeze byte (`tapetwo` writes `!playing` each block; reader unknown, Q-32) |
-| set | 1 | **tape ducker** (Q31) |
-| set | 2 / 3 | FX timing of track `index` / its flag |
+| set | 1 | **tape ducker** (Q31): track 10 only; acts from the next block, reset only at boot ([host.md](host.md#tape-track)) |
+| set | 2 / 3 | FX timing of track `index` (byte `+5` of its record in the current pattern: saved with the pattern) / its flag |
 
 Not exposed: swing, per-track step/length/position.
 
