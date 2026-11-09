@@ -6,7 +6,7 @@ import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { ENCODER_SHARE } from "../model/device.ts";
-import { engineGroups } from "../model/engines.ts";
+import { engineGroups, isTapeFx, pickerLabel } from "../model/engines.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
@@ -36,6 +36,9 @@ const DIAL = svg`<path fill="#f6c700" d="M366.67,54.95 L393.75,50.17 L394.79,56.
   <circle fill="#f6c700" cx="412" cy="50" r="19" />
   <path fill="#111214" d="M406.85,39.23 L413.15,38.12 L414.60,46.29 L422.77,44.85 L423.88,51.15 L415.71,52.60 L417.15,60.77 L410.85,61.88 L409.40,53.71 L401.23,55.15 L400.12,48.85 L408.29,47.40 Z" />
   <circle class="ring" cx="412" cy="50" r="45.5" />`;
+
+/** A tape effect's mark next to its name (the native picker writes "[tape]" instead). */
+const TAPE_PILL = html`<span class="pill" title="an effect for the tape track">tape</span>`;
 
 /** The narrowest the OP-Z is drawn: on smaller screens its left side is cut off, the encoders stay readable. */
 const DEVICE_MIN = 740;
@@ -228,6 +231,20 @@ export class WbApp extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      .pill {
+        display: inline-block;
+        flex: none;
+        padding: 1px 7px;
+        border: 1px solid var(--rule-strong);
+        border-radius: 999px;
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        line-height: 1.3;
+        letter-spacing: 0.04em;
+        color: var(--ink-2);
+        vertical-align: middle;
+      }
       #menu .foot {
         display: flex;
         align-items: center;
@@ -376,6 +393,10 @@ export class WbApp extends LitElement {
         min-width: 0;
       }
       h1 {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s1) var(--s3);
         font-size: var(--text-3xl);
         margin-bottom: var(--s2);
       }
@@ -586,7 +607,7 @@ export class WbApp extends LitElement {
     if (!e) return html`<p class="note">No engine: <code>npm run opz -- new NAME --kind synth</code>.</p>`;
     const m = e.manifest;
     return html`
-      <h1>${e.name}</h1>
+      <h1>${e.name}${isTapeFx(e) ? TAPE_PILL : ""}</h1>
       <p class="summary">${m.summary}</p>
       <dl>
         <dt class="label">kind</dt>
@@ -693,6 +714,7 @@ export class WbApp extends LitElement {
               >
                 <span class="mark" aria-hidden="true"></span>
                 <span class="name">${x.name}</span>
+                ${isTapeFx(x) ? TAPE_PILL : ""}
               </div>`;
             })}
           </div>`,
@@ -717,7 +739,7 @@ export class WbApp extends LitElement {
       >
         ${engineGroups(s.engines).map(
           (g) => html`<optgroup label=${g.kind}>
-            ${g.engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
+            ${g.engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${pickerLabel(x)}</option>`)}
           </optgroup>`,
         )}
       </select>

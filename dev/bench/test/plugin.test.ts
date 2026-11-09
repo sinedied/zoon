@@ -12,7 +12,7 @@ import {
   ROOT,
   savePreset,
 } from "../scripts/engine-plugin.ts";
-import { type EngineInfo, engineGroups } from "../src/model/engines.ts";
+import { type EngineInfo, engineGroups, isTapeFx, pickerLabel } from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -52,6 +52,15 @@ describe("the dev server's engine plugin", () => {
       ["drum", ["engines/kick"]],
       ["fx", ["engines/verb"]],
     ]);
+  });
+
+  it("marks the tape effects: [tape] in the picker's text", () => {
+    const fx = (name: string, trackmask?: number) =>
+      ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
+    const tape = [fx("gater", 0x400), fx("pingpong", 0x300), fx("any"), fx("both", 0x500)];
+    expect(tape.map(isTapeFx)).toEqual([true, false, false, true]);
+    expect(tape.map(pickerLabel)).toEqual(["gater [tape]", "pingpong", "any", "both [tape]"]);
+    expect(isTapeFx({ ...tape[0]!, kind: "synth" })).toBe(false);
   });
 
   it("builds an effect with a synth linked in under its own key, rebuilt when either changes", () => {

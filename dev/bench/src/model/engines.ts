@@ -61,3 +61,13 @@ export function engineGroups(engines: readonly EngineInfo[]): Array<{ kind: Engi
     (g) => g.engines.length > 0,
   );
 }
+
+/** An effect that plays on the tape track (trackmask bit 0x400, plug.json "tape"): the picker marks it "tape". */
+export function isTapeFx(e: EngineInfo): boolean {
+  return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x400) !== 0;
+}
+
+/** An engine's name in a native select, which can't hold a pill: "gater [tape]" for a tape effect. */
+export function pickerLabel(e: EngineInfo): string {
+  return isTapeFx(e) ? `${e.name} [tape]` : e.name;
+}

@@ -261,6 +261,11 @@ test.describe("an effect for the tape track", () => {
     await open(page, "engines/gater");
     const tape = page.getByRole("region", { name: "tape · gater" });
     await expect(tape).toBeVisible();
+    // marked as a tape effect: in the picker's text, a pill by its name
+    await expect(page.getByRole("combobox", { name: "engine", exact: true }).locator("option:checked")).toHaveText(
+      "gater [tape]",
+    );
+    await expect(page.getByRole("region", { name: "engine" }).locator("h1 .pill")).toHaveText("tape");
     // tape only: FX1 and FX2 keep their built-in effects, under the tape; no track switch
     const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
     expect((await tape.boundingBox())!.y).toBeLessThan((await fx1.boundingBox())!.y);
@@ -456,6 +461,9 @@ test.describe("on a phone", () => {
           }),
       );
       expect(groups).toEqual(["synth", "drum", "fx"].filter((k) => kinds.has(k)));
+      // a tape effect has its pill, the others none
+      await expect(list.locator('[data-id="engines/gater"] .pill')).toHaveText("tape");
+      await expect(list.locator('[data-id="engines/supersaw"] .pill')).toHaveCount(0);
       // the current engine is marked and has the focus; the foot says what MIDI is doing
       const current = list.locator('[aria-selected="true"]');
       await expect(current).toHaveCount(1);
