@@ -60,8 +60,9 @@ interface Setup {
   warmup: number;
 }
 
-function setup(kind: EngineKind): Setup {
-  if (kind === "fx") return { isFx: true, drum: false, notes: [], track: 8, warmup: 8 };
+/** Effects run on FX1 (8), or on tape (10) when that is the only track they are offered on. */
+function setup(kind: EngineKind, fxTrack = 8): Setup {
+  if (kind === "fx") return { isFx: true, drum: false, notes: [], track: fxTrack, warmup: 8 };
   if (kind === "drum") return { isFx: false, drum: true, notes: DRUM_NOTES, track: 0, warmup: 0 };
   return { isFx: false, drum: false, notes: CHORD, track: 4, warmup: 0 };
 }
@@ -94,8 +95,8 @@ function mk(
 }
 
 /** The cycle benchmark: P1/P2 corners, a release, the knobs moving, and every device voice at once. */
-export function cycleCases(kind: EngineKind, quick = false): BenchCase[] {
-  const s = setup(kind);
+export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
+  const s = setup(kind, fxTrack);
   const b = quick ? 24 : 100;
   const out: BenchCase[] = [];
   const p1s = s.isFx ? [0, 255] : [0, 128, 255];
@@ -162,8 +163,8 @@ function lfoWord(shape: string, phase: number, seed: { v: number }): number {
 
 /** The OS's worst streams: the LFO at full depth and its fastest rate (8 blocks a cycle), every word at its extremes,
  * jumps across the whole range with notes, pitch past Nyquist and across it in one block, FX pitch bend extremes. */
-export function streamCases(kind: EngineKind, quick = false): BenchCase[] {
-  const s = setup(kind);
+export function streamCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
+  const s = setup(kind, fxTrack);
   const rows = quick ? 32 : 96;
   const base = DEFAULT_PARAMS.map(paramWord);
   const pitchLow = s.drum ? 408 : 0x4d8c7;
@@ -263,16 +264,16 @@ export function streamCases(kind: EngineKind, quick = false): BenchCase[] {
 }
 
 /** What crashcheck adds to the cycle cases: presets, raw words, note storms, double note-offs, streams. */
-export function crashCases(kind: EngineKind, presets: readonly Preset[], quick = true): BenchCase[] {
-  const s = setup(kind);
+export function crashCases(kind: EngineKind, presets: readonly Preset[], quick = true, fxTrack = 8): BenchCase[] {
+  const s = setup(kind, fxTrack);
   const b = quick ? 24 : 64;
-  const out: BenchCase[] = [...cycleCases(kind, true)];
+  const out: BenchCase[] = [...cycleCases(kind, true, fxTrack)];
   for (const pr of presets) {
     const values = pr.values.slice(0, 18);
     if (values.length !== 18) continue;
     const shift = 12 * (pr.default_octave ?? 0);
     const notes = s.isFx ? [] : s.drum ? s.notes : CHORD.map((n) => Math.min(127, Math.max(0, n + shift)));
-    const track = s.isFx ? 8 : s.drum ? 0 : 4 + (pr.slot % 4);
+    const track = s.isFx ? s.track : s.drum ? 0 : 4 + (pr.slot % 4);
     const label = `preset ${pr.slot}/${pr.index} "${pr.name}"`;
     out.push(mk(s, label, "presets", values, b, { notes, track }));
     out.push(mk(s, `${label}, knobs moving`, "presets", values, Math.max(b, 24), { notes, track, knobs: 8 }));
@@ -320,6 +321,12 @@ export function crashCases(kind: EngineKind, presets: readonly Preset[], quick =
         retrigger: 2,
       }),
     );
+    out.push(
+      mk(s, "every key of the FX track (MIDI 53-76), one per block", "notes", DEFAULT_PARAMS, b * 2, {
+        notes: Array.from({ length: MAX_VOICES }, (_, i) => 53 + i),
+        retrigger: 1,
+      }),
+    );
   }
-  return [...out, ...streamCases(kind, quick)];
+  return [...out, ...streamCases(kind, quick, fxTrack)];
 }

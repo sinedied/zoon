@@ -5,7 +5,7 @@ import type { Command } from "../command.ts";
 import { type Finding, runBench } from "../engine/bench.ts";
 import { crashCases } from "../engine/cases.ts";
 import { deviceBuild } from "../engine/device.ts";
-import { loadEngine, readJson, rel } from "../engine/engine-dir.ts";
+import { fxTrack, loadEngine, readJson, rel } from "../engine/engine-dir.ts";
 import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
@@ -76,7 +76,7 @@ export default {
       let divisions: Record<string, string[]> = {};
       let callbacks: string[] = [];
 
-      const allCases = crashCases(e.kind, presets, !values.full);
+      const allCases = crashCases(e.kind, presets, !values.full, fxTrack(e));
       if (values["static-only"]) {
         const b = deviceBuild(e, tc, slot);
         if (!b.report.ok) throw new Error(`the device build does not verify:\n${b.report.errors.join("\n")}`);

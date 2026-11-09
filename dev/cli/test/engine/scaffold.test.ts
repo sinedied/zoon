@@ -83,4 +83,20 @@ describe("opz new", () => {
     expect(existsSync(join(root, "lab", "elsewhere", "elsewhere.c"))).toBe(true);
     expect(readAllocations(root).map((a) => a.engine)).toContain("elsewhere");
   });
+
+  it("scaffolds a tape effect with --tape: tape bit only, a tape scenario and no FX1/FX2 goldens", () => {
+    expect(() => planScaffold({ name: "tapesynth", kind: "synth", tape: true }, root)).toThrow(/only effects/);
+    const plan = planScaffold({ name: "tape_one", kind: "fx", tape: true }, root);
+    expect(plan.tape).toBe(true);
+    scaffold(plan, root);
+    const dir = join(root, "engines", "tape_one");
+    const m = json(join(dir, "plug.json"));
+    expect(m).toMatchObject({ kind: "fx", tape: true, plug: { trackmask: 0x400, flags: 0 } });
+    expect(validateManifest(m)).toEqual({ errors: [], warnings: [] });
+    const scn = readFileSync(join(dir, "tests", "basic.scn"), "utf8");
+    expect(scn).toContain("track tape");
+    expect(scn).toContain("tape_one:");
+    expect(existsSync(join(dir, "tests", "extremes.scn"))).toBe(false);
+    expect(existsSync(join(dir, "tests", "golden"))).toBe(false);
+  });
 });

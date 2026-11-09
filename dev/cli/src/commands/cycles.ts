@@ -1,7 +1,7 @@
 import type { Command } from "../command.ts";
 import { type BenchResult, type CaseResult, runBench } from "../engine/bench.ts";
 import { cycleCases } from "../engine/cases.ts";
-import { loadEngine, rel } from "../engine/engine-dir.ts";
+import { fxTrack, loadEngine, rel } from "../engine/engine-dir.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
 
@@ -94,7 +94,7 @@ export default {
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");
       const tc = requireToolchain(values.toolchain, true);
       const isFx = e.kind === "fx";
-      const r = runBench(e, tc, cycleCases(e.kind, values.quick), { slot });
+      const r = runBench(e, tc, cycleCases(e.kind, values.quick, fxTrack(e)), { slot });
       const rep = cyclesReport(r, isFx);
       if (values.json) {
         console.log(

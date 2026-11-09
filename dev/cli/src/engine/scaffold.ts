@@ -1,6 +1,6 @@
 /** `opz new`: start an engine from an SDK template with a free test plug id and memory slot. */
 
-import { cpSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/core";
 import {
@@ -25,6 +25,8 @@ export interface ScaffoldRequest {
   plugId?: number;
   /** Folder that receives `<name>/` (default: engines/). */
   into?: string;
+  /** An effect for the tape track only (trackmask 0x400, "tape": true). */
+  tape?: boolean;
 }
 
 export interface ScaffoldPlan {
@@ -35,6 +37,7 @@ export interface ScaffoldPlan {
   plugId: number;
   template: string;
   dest: string;
+  tape: boolean;
 }
 
 /** Check everything and choose the slot and plug id. Writes nothing; throws an Error with the reason. */
@@ -44,6 +47,8 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
   if (nameProblem) throw new Error(nameProblem);
   if (!KINDS.includes(req.kind as EngineKind)) throw new Error(`--kind must be one of ${KINDS.join(", ")}`);
   const kind = req.kind as EngineKind;
+  if (req.tape && kind !== "fx")
+    throw new Error("--tape is for effects (--kind fx): only effects run on the tape track");
   const dest = join(resolve(req.into ?? p.engines), req.name);
   if (exists(dest)) throw new Error(`${dest} already exists`);
   const used = usedResources(root);
@@ -80,7 +85,16 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     plugId = pickTestPlugId(used.ids) ?? undefined;
     if (plugId === undefined) throw new Error("every test plug id 62900–62999 is taken; pass --plug-id");
   }
-  return { name: req.name, kind, slot, classKb: slotClassOf(slot), plugId, template: join(p.templates, kind), dest };
+  return {
+    name: req.name,
+    kind,
+    slot,
+    classKb: slotClassOf(slot),
+    plugId,
+    template: join(p.templates, kind),
+    dest,
+    tape: !!req.tape,
+  };
 }
 
 function fill(text: string, plan: ScaffoldPlan): string {
@@ -89,6 +103,46 @@ function fill(text: string, plan: ScaffoldPlan): string {
     .replaceAll("@SLOT@", String(plan.slot))
     .replaceAll("@SLOT_CLASS@", `${plan.classKb} KB`)
     .replaceAll("@PLUG_ID@", String(plan.plugId));
+}
+
+/** The tape template's first scenario (the FX template's scenarios and goldens are FX1/FX2's). */
+const TAPE_SCENARIO = `# ${TEMPLATE_NAME}: on the tape track, fed by the tracks marked for tape (the input plays as the lead, marked). The
+# tape has no LFO and two pages (P1, P2, filter, resonance; FX1, FX2, pan, level): P1, P2, pan and level are swept,
+# notes 53-76 are its keys. Listen, then \`opz golden\`.
+tempo 120
+steps 32
+tail 1.0
+track tape
+input saw 110 0.4
+gain 1
+sweep p1 0 255 4 12
+sweep p2 0 255 12 20
+sweep pan 0 255 20 24
+sweep level 255 64 24 28
+note 8 53 4 100
+note 16 54 4 100
+note 24 76 4 100
+expect sound 0 32
+expect peak_below 0
+`;
+
+/** Make a fresh effect a tape effect: trackmask 0x400, "tape": true, no flags; a tape scenario, no goldens. */
+function makeTape(dest: string): void {
+  const plug = join(dest, "plug.json");
+  let text = readFileSync(plug, "utf8");
+  for (const [from, to] of [
+    ['"kind": "fx",', '"kind": "fx",\n  "tape": true,'],
+    ['"trackmask": 768,', '"trackmask": 1024,'],
+    ['"flags": 1,', '"flags": 0,'],
+  ] as const) {
+    if (!text.includes(from)) throw new Error(`template plug.json has no ${from}`);
+    text = text.replace(from, to);
+  }
+  writeFileSync(plug, text);
+  const tests = join(dest, "tests");
+  for (const f of readdirSync(tests)) if (f.endsWith(".scn")) rmSync(join(tests, f));
+  rmSync(join(tests, "golden"), { recursive: true, force: true });
+  writeFileSync(join(tests, "basic.scn"), TAPE_SCENARIO);
 }
 
 function walk(dir: string): string[] {
@@ -106,6 +160,7 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
     filter: (src) => !/[/\\](build|dist|node_modules)$/.test(src) && !src.endsWith(".DS_Store"),
   });
   renameSync(join(plan.dest, "engine.c"), join(plan.dest, `${plan.name}.c`));
+  if (plan.tape) makeTape(plan.dest);
   const files = walk(plan.dest);
   for (const file of files) {
     if (file.endsWith(".sha256")) continue;

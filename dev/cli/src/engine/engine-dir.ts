@@ -82,9 +82,20 @@ export function listTemplates(root = ROOT): string[] {
   return KINDS.map((k) => join(paths(root).templates, k));
 }
 
+/** An effect offered only on the tape track (trackmask with the tape bit and neither FX1 nor FX2). */
+export function tapeOnly(e: EngineDir): boolean {
+  const mask = Number(e.manifest.plug?.trackmask ?? 0);
+  return e.kind === "fx" && (mask & 0x400) !== 0 && (mask & 0x300) === 0;
+}
+
+/** The track an effect's device-bench cases run on: tape (10) for a tape-only effect, else FX1 (8). */
+export function fxTrack(e: EngineDir): number {
+  return tapeOnly(e) ? 10 : 8;
+}
+
 /** The track a scenario plays on when it names none. */
 export function defaultTrack(e: EngineDir): string {
-  return e.kind === "fx" ? "fx1" : e.kind === "drum" ? "kick" : "lead";
+  return e.kind === "fx" ? (tapeOnly(e) ? "tape" : "fx1") : e.kind === "drum" ? "kick" : "lead";
 }
 
 /** Newest modification time of the engine's sources and the SDK headers (to detect a stale build). */
