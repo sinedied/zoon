@@ -61,6 +61,30 @@ static fract32 bus_shape(fract32 x)
     return opz_add_q31(x, opz_sub_q31(x, opz_mul_q31(x, opz_mul_q31(x, x))) >> 1);
 }
 
+/* n frames of a steady gate: each channel's gain (env x ducker x balance) is fixed, so the bus shape and one multiply
+ * per sample, or nothing for a closed side. */
+static void steady(const fract32 *in, fract32 *out, uint32_t n, fract32 wl, fract32 wr)
+{
+    if (wl && wr) {
+        for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
+            out[0] = opz_mul_q31(bus_shape(in[0]), wl);
+            out[1] = opz_mul_q31(bus_shape(in[1]), wr);
+        }
+    } else if (wl) {
+        for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
+            out[0] = opz_mul_q31(bus_shape(in[0]), wl);
+            out[1] = 0;
+        }
+    } else if (wr) {
+        for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
+            out[0] = 0;
+            out[1] = opz_mul_q31(bus_shape(in[1]), wr);
+        }
+    } else {
+        for (uint32_t k = 0; k < 2 * n; k++) out[k] = 0;
+    }
+}
+
 /* Move `env` towards `target` by at most `up` or `down`. */
 static fract32 slope(fract32 env, fract32 target, fract32 up, fract32 down)
 {
@@ -170,20 +194,59 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t pos = s->pos, hit = s->hit;
     int held = s->held;
     fract32 el = s->env[0], er = s->env[1];
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        int on = hit < last && (hold ? held && (hits == 1 || pos < open) : pos < open);
-        int left = side == SIDE_BOTH || side == SIDE_LEFT || (side == SIDE_PINGPONG && !(hit & 1));
-        int right = side == SIDE_BOTH || side == SIDE_RIGHT || (side == SIDE_PINGPONG && (hit & 1));
-        el = slope(el, on && left ? level : 0, up, down);
-        er = slope(er, on && right ? level : 0, up, down);
-        if (++pos >= period) {
+    /* closed for the whole block (no note yet, its hits over, a hold released, past a single hit's open time) and
+     * silent: zeros, the gains and the hit count moved on as the loop below would, for a fraction of its cost */
+    int closed = !el && !er && (hit >= last || (hold ? !held : period == NEVER && pos >= open));
+    if (closed) {
+        for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = 0;
+        gl += gl_step * OPZ_BLOCK_FRAMES;                    /* a quarter of the way: never saturates */
+        gr += gr_step * OPZ_BLOCK_FRAMES;
+        for (uint32_t n = OPZ_BLOCK_FRAMES; n;) {            /* the loop's ++pos >= period, a step at a time */
+            uint32_t until = pos + 1 >= period ? 1 : period - pos;
+            if (n < until) {
+                pos += n;
+                break;
+            }
+            n -= until;
             pos = 0;
             if (hit < NEVER) hit++;
         }
-        gl = opz_add_q31(gl, gl_step);
-        gr = opz_add_q31(gr, gr_step);
-        out[2 * i] = opz_mul_q31(bus_shape(in[2 * i]), opz_mul_q31(opz_mul_q31(el, duck), gl));
-        out[2 * i + 1] = opz_mul_q31(bus_shape(in[2 * i + 1]), opz_mul_q31(opz_mul_q31(er, duck), gr));
+    } else {
+        int one = hold && hits == 1;                         /* a plain hold: open while the note lasts */
+        int ramping = gl_step || gr_step;
+        const fract32 *x = in;
+        fract32 *o = out;
+        for (uint32_t rest = OPZ_BLOCK_FRAMES; rest;) {
+            /* a stretch with one target for the gate: up to the block's end, the next hit or the open time's end */
+            int on = hit < last && (hold ? held && (one || pos < open) : pos < open);
+            int lft = side != SIDE_RIGHT && (side != SIDE_PINGPONG || !(hit & 1));
+            int rgt = side != SIDE_LEFT && (side != SIDE_PINGPONG || (hit & 1));
+            fract32 tl = on && lft ? level : 0, tr = on && rgt ? level : 0;
+            uint32_t until = pos + 1 >= period ? 1 : period - pos;   /* samples to the next hit, its first included */
+            uint32_t n = rest < until ? rest : until, k = 0;
+            if (!one && pos < open && open - pos < n) n = open - pos;
+            for (; k < n && (el != tl || er != tr || ramping); k++, x += 2, o += 2) {   /* an edge, the gain moving */
+                el = slope(el, tl, up, down);
+                er = slope(er, tr, up, down);
+                gl = opz_add_q31(gl, gl_step);
+                gr = opz_add_q31(gr, gr_step);
+                fract32 wl = opz_mul_q31(opz_mul_q31(el, duck), gl), wr = opz_mul_q31(opz_mul_q31(er, duck), gr);
+                o[0] = wl ? opz_mul_q31(bus_shape(x[0]), wl) : 0;
+                o[1] = wr ? opz_mul_q31(bus_shape(x[1]), wr) : 0;
+            }
+            if (k < n) {                                     /* the gate at its target, the gain still */
+                steady(x, o, n - k, opz_mul_q31(opz_mul_q31(el, duck), gl), opz_mul_q31(opz_mul_q31(er, duck), gr));
+                x += 2 * (n - k);
+                o += 2 * (n - k);
+            }
+            rest -= n;
+            if (n == until) {
+                pos = 0;
+                if (hit < NEVER) hit++;
+            } else {
+                pos += n;
+            }
+        }
     }
     if (pos > 0x7FFFFFFFu) pos = 0x7FFFFFFFu;                /* a very long hold: stay open, never wrap */
     s->pos = pos;

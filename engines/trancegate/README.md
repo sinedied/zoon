@@ -18,7 +18,7 @@ a quarter to four times P1's, half volume, a ratchet of 2 to 4 hits, or one side
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the gated signal (a tape FX2 send crossfades it out of the main mix, as the OS does) |
 | Mute | muting the tape lets the marked tracks through, ungated |
 | Memory | none (`memRequest` 0) |
-| CPU | 194 cycles per sample at most (`opz cycles`; budget 600) |
+| CPU | `opz cycles` (budget 600): about 14 cycles per sample while the gate is closed, about 50 while it is open, about 105 on its edges or while the output gain ramps after `init`; 172 at most |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 
@@ -54,5 +54,8 @@ step plays the last key tapped while the sequencer runs) and the ducker.
   while inside a hit's open time (hold: while the note lasts), else 0; the gate moves towards it no faster than the
   rise and fall slopes (P2, never shorter than 1 ms), so a new note, key or knob never clicks. A sixteenth is the
   tempo's (key 4); ratchets space their hits by a sixteenth / hits.
+- **CPU.** The block is cut where the gate's target changes (a hit starts, an open time ends). A closed, silent
+  block writes zeros; a stretch where the gate sits at its target and the gain is still costs the bus shape and one
+  multiply per sample; only the edges and the gain's ramp run the full maths. All three give the same bits.
 - Like TE's tape it writes the freeze byte (`!playing`) every block. It ignores note 255, which the OS sends right
   after `init` when the plug is selected, and the velocity-0 re-sends of a held note.
