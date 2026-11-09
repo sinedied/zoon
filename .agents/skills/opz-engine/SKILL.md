@@ -21,6 +21,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 1. **Scaffold, never hand-pick ids or slots.** `npm run opz -- new <name> --kind synth|drum|fx` (add `--dry-run` to
    preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot and
    records the slot in `dev/sdk/memory-slots.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
+   An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
    need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.
@@ -71,7 +72,11 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
 - **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
-  `trackmask`. Only effects; never synths or drums.
+  `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
+  the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the
+  plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/trancegate` is the
+  worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the workbench has a tape
+  block. Unheard on hardware (H-R2): say so.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
 - **One engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines in one
   slot overwrite each other. Don't reuse or move a released engine's slot.

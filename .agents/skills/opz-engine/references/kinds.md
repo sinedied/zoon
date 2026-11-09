@@ -75,7 +75,26 @@ on a broken rule.
   tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255
   send/return: the usual choice; 0 insert-like).
 - Notes on an FX track are control input (`onNoteOn` may get `params == NULL`).
-- **Tape track:** the same `renderFX` path with a separate `out` and plain params (no LFO). Input = the tracks
-  marked for tape at full level. `cb->sequencerSetValue(1, v)` is the tape ducker (scales the marked tracks' dry by
-  1 − v) for "replace" rather than "add" effects. Unproven on hardware: say so to the user.
+- **Tape track** (`dev/docs/host.md` § Tape track): the same `renderFX` path with a separate `out` and the tape's
+  smoothed params (no LFO, pan and level not pinned). Input = the tracks marked for tape at full level (never ducked).
+  - **Two pages only:** P1, P2 (the OS shows a centre cue on P2), filter, resonance; FX1 send, FX2 send, pan, level.
+    No envelope, LFO or dry-level page: bytes 2–5 and 12–17 come only from the preset, so don't put a control there.
+  - **Add or replace:** the return is added to the mix. To replace the marked tracks, set the **ducker**
+    (`sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), v)`, Q31): their dry signal and FX sends × (1 − v),
+    from the **next** block, constant over it. Output `in × e × …` with `e` the value you set one block earlier and
+    the marked tracks sound `in·(1 − e + e·…)`: no doubling. Ramp `v` (tens of ms). Muted tape (`gain` 0): ducker 0.
+  - **The OS clears the ducker only at boot**, never on a plug switch: every tape engine writes it **every block**
+    (0 if it only adds). The FX template does.
+  - Selecting the plug calls `init`, then `onNoteOn(OPZ_NOTE_PLUG_SWITCH = 255, …)`: ignore notes above 127. Keys
+    send 53–76 (`(note − 53) mod 24`: 14 white, 10 black). TE's tape: white keys start a loop, black keys set its length
+    in the tape's **FX timing** (key 2 of index 10), which is saved with the pattern; a project's default is 5 (the third
+    black key). Write the freeze byte (`OPZ_SEQ_TAPE_FREEZE`) = `!playing` every block, as TE's tape.
+  - Let the tape's own sequencer drive the effect: notes on its steps reach `onNoteOn`/`onNoteOff` at their step and
+    length, are saved with the pattern and edited with the step buttons; the key (row of a 24-row `"follow": "key"`
+    table) picks what the note does (`engines/trancegate`). Don't keep a pattern in the state: it is lost at restart.
+  - The tape return skips the drum/synth bus's soft clip (`x + (x − x³)/2`, +3.5 dB on quiet signals) that the dry
+    signal goes through: a replacing effect matches the level by shaping its output the same way.
+  - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
+    MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Unheard on hardware (H-R2):
+    say so to the user and offer checklist #6 of `dev/docs/open-questions.md`.
 - **Never master:** `out` is NULL on master; it needs a dedicated in-place mode that op-zoo doesn't support yet.
