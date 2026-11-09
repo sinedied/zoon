@@ -48,6 +48,14 @@ static Engine *s_inst;   /* the engine of the instrument tracks: s_e, or the sou
 static int s_check_add;  /* the probe renders, on the engine under test's voices only */
 static uint8_t *s_fx_state;
 static uint8_t *s_fx_mem;
+/* op-zoo effects on FX1/FX2 beside the engine under test (host_set_fx_engine): only with the chain on */
+typedef struct FxSlot {
+    Engine *e;
+    uint8_t *state, *mem;
+    uint32_t mem_bytes;
+} FxSlot;
+static FxSlot s_slot[2];
+static Engine *s_cur_fx;  /* the effect being called, for messages: the engine under test or one of FX1/FX2's */
 static uint8_t s_scratch[SIM_SCRATCH_BYTES];
 static uint32_t s_in_phase, s_in_inc, s_rng_l = 0x12345678u, s_rng_r = 0x9e3779b9u;
 static fract32 s_in_amp;
@@ -75,7 +83,11 @@ static uint8_t *alloc_state(int bytes)
 }
 
 /* The engine a voice state (instrument) or the effect's state belongs to, for messages. */
-static const char *owner(int bytes) { return bytes == OPZ_VOICE_STATE_BYTES && s_inst ? s_inst->name : s_e->name; }
+static const char *owner(int bytes)
+{
+    if (bytes == OPZ_VOICE_STATE_BYTES && s_inst) return s_inst->name;
+    return s_cur_fx ? s_cur_fx->name : s_e->name;
+}
 
 static void check_guard(uint8_t *p, int bytes, const char *fn)
 {
@@ -212,6 +224,7 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
         return -1;
     }
     s_e = e;
+    s_cur_fx = NULL;
     s_inst = e->is_fx ? source : e;
     s_scn = sc;
     s_check_add = check_add && !e->is_fx;
@@ -229,6 +242,7 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
     g_seq.ducker = 0;                                         /* the OS clears it only at boot */
     for (int k = 0; k < 2; k++) {
         int m = sc->fx_model[k];
+        g_mixer.fx_engine[k] = 0;
         g_mixer.fx_model[k] = m >= 0 && sim_fx_allowed(OPZ_TRACK_FX1 + k, m) ? m : k ? SIM_FX_FDNREVERB : SIM_FX_DELAY;
     }
     static const uint8_t k_mixer[4] = { 128, 128, 48, 128 };   /* drum, synth, punch (typical), master */
@@ -341,9 +355,69 @@ int host_set_fx_model(int track, int plug)
     if (!sim_fx_allowed(track, plug)) return -1;
     int k = track - OPZ_TRACK_FX1;
     g_mixer.fx_model[k] = plug;
+    g_mixer.fx_engine[k] = 0;
     chain_fx_reset(k);
     if (g_mixer.fx_engine_track != track) load_bytes(&g_tracks[track], sim_fx_bytes(plug));   /* as picking the plug */
     return 0;
+}
+
+/* The effect on a track: the engine under test on its own, an op-zoo effect on FX1/FX2 (host_set_fx_engine), or
+ * NULL; *state gets its state. */
+static Engine *fx_on(int track, uint8_t **state)
+{
+    if (s_e->is_fx && track == g_mixer.fx_engine_track) {
+        *state = s_fx_state;
+        return s_e;
+    }
+    int k = track - OPZ_TRACK_FX1;
+    if ((k == 0 || k == 1) && g_mixer.fx_engine[k] && s_slot[k].e) {
+        *state = s_slot[k].state;
+        return s_slot[k].e;
+    }
+    *state = NULL;
+    return NULL;
+}
+
+static void fx_slot_start(int k)
+{
+    FxSlot *f = &s_slot[k];
+    memset(f->state, STATE_FILL, OPZ_FX_STATE_BYTES);
+    if (f->mem) memset(f->mem, MEM_FILL, f->mem_bytes);
+    g_tracks[OPZ_TRACK_FX1 + k].nheld = 0;
+    s_cur_fx = f->e;
+    g_call = "init";
+    f->e->init(f->state, (uint32_t)(OPZ_TRACK_FX1 + k), 0, f->mem, s_scratch);
+    g_call = NULL;
+    check_guard(f->state, OPZ_FX_STATE_BYTES, "init");
+}
+
+int host_set_fx_engine(int track, Engine *e, int flags)
+{
+    int k = track - OPZ_TRACK_FX1;
+    if (k < 0 || k > 1 || track == g_mixer.fx_engine_track || !e || !e->is_fx || !e->renderFX) return -1;
+    FxSlot *f = &s_slot[k];
+    if (f->e != e) {   /* its state and pool once: the OS's are fixed, an effect requests FX1's and clamps by track */
+        static const uint32_t pools[2] = { OPZ_FX1_POOL_BYTES, OPZ_FX2_POOL_BYTES };
+        free(f->state);
+        free(f->mem);
+        f->e = e;
+        f->state = alloc_state(OPZ_FX_STATE_BYTES);
+        f->mem_bytes = e->mem_request < pools[k] ? e->mem_request : pools[k];
+        f->mem = f->mem_bytes ? malloc(f->mem_bytes) : NULL;
+        if (e->mem_request > OPZ_FX1_POOL_BYTES)
+            sim_warning("%s: asks for %u bytes of buffer, more than the largest pool: %s gets %u", e->name,
+                        e->mem_request, track_name(track), f->mem_bytes);
+    }
+    g_mixer.fx_engine[k] = 1;
+    g_mixer.fx_engine_flags[k] = flags & 0xff;
+    fx_slot_start(k);
+    return 0;
+}
+
+void host_fx_engines_restart(void)
+{
+    for (int k = 0; k < 2; k++)
+        if (g_mixer.fx_engine[k] && s_slot[k].e) fx_slot_start(k);
 }
 
 /* ---- voices ----------------------------------------------------------------------------------------------------- */
@@ -590,7 +664,9 @@ static void log_note(int t, int64_t time, int note, int velocity)
 void host_event(const Scenario *sc, const SimEvent *ev)
 {
     Track *tr = &g_tracks[ev->track];
-    int fx_track = s_e->is_fx && ev->track == sc->fx_track;
+    uint8_t *fx_state;
+    Engine *fx = fx_on(ev->track, &fx_state);
+    int fx_track = fx != NULL;
     int inst_track = s_inst && ev->track < SIM_INSTR_TRACKS && tr->nvoices;
     if (g_verbose && ev->type != EV_PARAM)
         sim_info("event", "%8lld %-6s %s note %d vel %d value %d", (long long)ev->time, track_name(ev->track),
@@ -623,11 +699,12 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         } else {
             if (tr->nheld < 16) tr->held[tr->nheld++] = ev->note;
             params_before(tr->current);
+            s_cur_fx = fx;
             g_call = "onNoteOn";
-            s_e->onNoteOn(ev->note, (uint8_t)ev->velocity, s_fx_state, tr->current);
+            fx->onNoteOn(ev->note, (uint8_t)ev->velocity, fx_state, tr->current);
             g_call = NULL;
             params_after(tr->current, "onNoteOn", 0);
-            check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "onNoteOn");
+            check_guard(fx_state, OPZ_FX_STATE_BYTES, "onNoteOn");
         }
         break;
     case EV_NOTE_OFF:
@@ -636,15 +713,16 @@ void host_event(const Scenario *sc, const SimEvent *ev)
             instrument_note_off(ev);
         } else if (fx_track) {
             fx_held_remove(tr, ev->note);
+            s_cur_fx = fx;
             if (tr->nheld) {   /* another note is still held: the OS re-sends it, velocity 0 and no params */
                 g_call = "onNoteOn (re-sent held note, params = NULL)";
-                s_e->onNoteOn(tr->held[tr->nheld - 1], 0, s_fx_state, NULL);
+                fx->onNoteOn(tr->held[tr->nheld - 1], 0, fx_state, NULL);
             } else {
                 g_call = "onNoteOff";
-                s_e->onNoteOff(ev->note, s_fx_state);
+                fx->onNoteOff(ev->note, fx_state);
             }
             g_call = NULL;
-            check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "onNoteOn/onNoteOff");
+            check_guard(fx_state, OPZ_FX_STATE_BYTES, "onNoteOn/onNoteOff");
         }
         break;
     }
@@ -906,12 +984,19 @@ static void track_lfo(int t)
     tr->lfo_ok = 1;
 }
 
-/* Run the effect under test on its track, with the ABI checks: in read-only and out fully written (fx1, fx2, tape),
- * or in place with out = NULL (master). */
+/* Run the effect on its track (the engine under test, or an op-zoo effect on FX1/FX2: full gain, no stats), with the
+ * ABI checks: in read-only and out fully written (fx1, fx2, tape), or in place with out = NULL (master). */
 static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *out)
 {
     Track *ft = &g_tracks[track];
     int master = out == NULL;
+    uint8_t *state;
+    Engine *e = fx_on(track, &state);
+    if (!e) {
+        if (!master) memset(out, 0, sizeof(fract32) * SIM_BLOCK_VALUES);
+        return;
+    }
+    int tested = e == s_e;
     fract32 bend = ft->bend >= 200 ? SIM_FULL : (fract32)((int64_t)ft->bend * 2147483647 / 200);
     fract32 copy[SIM_BLOCK_VALUES];
     uint32_t words[OPZ_NUM_PARAMS];
@@ -921,23 +1006,26 @@ static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) out[i] = (fract32)FX_OUT_FILL;
     params_before(words);
     double ts = now_ns();
+    s_cur_fx = e;
     g_call = "renderFX";
     g_call_master = master;
-    s_e->renderFX(words, bend, s_fx_state, in, out, track == OPZ_TRACK_MASTER ? SIM_FULL : s_fx_gain);
+    e->renderFX(words, bend, state, in, out, !tested || track == OPZ_TRACK_MASTER ? SIM_FULL : s_fx_gain);
     g_call = NULL;
-    g_host.fx_ns += now_ns() - ts;
-    g_host.fx_blocks++;
+    if (tested) {
+        g_host.fx_ns += now_ns() - ts;
+        g_host.fx_blocks++;
+    }
     params_after(words, "renderFX", 0);
-    check_guard(s_fx_state, OPZ_FX_STATE_BYTES, "renderFX");
+    check_guard(state, OPZ_FX_STATE_BYTES, "renderFX");
     if (!master) {
         int unwritten = 0;
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) unwritten += out[i] == (fract32)FX_OUT_FILL;
         if (unwritten)
             ONCE_ERROR("%s: renderFX left %d of the %d values of out unwritten; it must write all of them (out does "
-                       "not hold the input)", s_e->name, unwritten, SIM_BLOCK_VALUES);
-        if (memcmp(copy, in, sizeof copy)) ONCE_ERROR("%s: renderFX wrote into in (read-only on fx1, fx2 and tape)", s_e->name);
+                       "not hold the input)", e->name, unwritten, SIM_BLOCK_VALUES);
+        if (memcmp(copy, in, sizeof copy)) ONCE_ERROR("%s: renderFX wrote into in (read-only on fx1, fx2 and tape)", e->name);
     }
-    if (memcmp(copy, master ? in : out, sizeof copy)) g_host.unchanged = 0;
+    if (tested && memcmp(copy, master ? in : out, sizeof copy)) g_host.unchanged = 0;
 }
 
 /* An instrument track's voices into its buffer; returns whether any voice rendered. */

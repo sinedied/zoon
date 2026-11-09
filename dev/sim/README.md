@@ -67,6 +67,8 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
 | `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |
+| `ws_fx_engine(track, flags)` | FX1 (8) or FX2 (9) runs the op-zoo effect linked for it (`--fx1`/`--fx2`, `host_set_fx_engine`) with its plug flags (0x20 squared sends): init with the track, its buffer capped at the track's pool. The track keeps its bytes (give it the engine's preset); `ws_fx_model` puts a model back. 0, −1 none linked, −2 not FX1/FX2 or the engine under test's track, −3 refused |
+| `ws_fx_engine_mem(track)` | the buffer that effect asked for (memRequest, bytes; it got at most FX1's 2 MB or FX2's 256 KB), −1 when the track runs a model |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
 | `ws_loop_input()` | external audio (a loop) for the next block, 128 interleaved Q31 values: it plays in the lead track's place (with the chain on, through the lead's filter, sends, pan and level, added to the lead's voices); cleared after each block. The same buffer as `ws_input` |
@@ -87,6 +89,13 @@ the engine of the instrument tracks. The page calls `ws_source(5, bytes)` then `
 the source's FX1/FX2 send feeds it, exactly as `opzsim --source` (bit-identical). Without a source, an effect plays
 its scenario `input` or `ws_loop_input`. A loop plays in the lead's place in either build, so `ws_source(5, …)` with
 a loop mixes both.
+
+**op-zoo effects on FX1/FX2.** `npm run opz -- wasm engines/NAME --fx1 engines/FX --fx2 engines/FX` (`make wasm
+FX1_DIR=… FX2_DIR=…`, entry points renamed `opzfx1_*`, `opzfx2_*`; with `--source` too) writes
+`NAME+fx1-FX+fx2-FX.wasm`: after `ws_setup`, `ws_fx_engine(8|9, flags)` runs them in the chain in place of TE's
+models, with the same ABI checks as the engine under test (its gain is 1, its timing and contract stats are not
+counted). Only effects the OP-Z offers on that track (trackmask `0x100` FX1, `0x200` FX2, or neither FX bit), never
+the engine built; the same effect may be linked for both. Native opzsim has no such option.
 
 ## Running opzsim
 

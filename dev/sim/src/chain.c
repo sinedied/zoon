@@ -2,9 +2,10 @@
  * chain.c — the OS's audio chain after the engines, opt-in (`chain on`, `--chain`, host_chain): per instrument track
  * the track filter (unless plug flag 0x04), the DC blocker, the group and track gains, the FX1/FX2/tape sends and the
  * dry crossfade; the drum and synth buses and their soft clip; FX1 and FX2 run op-zoo's models of TE's effects
- * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model) or the effect under test on its track, each
- * followed by its track filter and DC blocker; tape (only the effect under test); the master plug (op-zoo's model
- * of TE's chorus, or the effect under test) and the master stage. dev/docs/host.md describes the OS behaviour this models; the code is our own.
+ * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model), an op-zoo effect (host_set_fx_engine) or the
+ * effect under test on its track, each followed by its track filter and DC blocker; tape (only the effect under
+ * test); the master plug (op-zoo's model of TE's chorus, or the effect under test) and the master stage.
+ * dev/docs/host.md describes the OS behaviour this models; the code is our own.
  *
  * Integer Q31 maths on interleaved stereo blocks, like the engines, so renders are the same on every machine.
  */
@@ -144,8 +145,10 @@ void chain_begin_block(void)
  * effects has it). */
 static int send_squared(int fx_track)
 {
+    int k = fx_track - OPZ_TRACK_FX1;
     if (g_mixer.fx_engine_track == fx_track) return (g_mixer.plug_flags & 0x20) != 0;
-    return g_mixer.fx_model[fx_track - OPZ_TRACK_FX1] == SIM_FX_DELAY;
+    if (g_mixer.fx_engine[k]) return (g_mixer.fx_engine_flags[k] & 0x20) != 0;
+    return g_mixer.fx_model[k] == SIM_FX_DELAY;
 }
 
 static const uint32_t *fx_words(int track)
@@ -253,7 +256,7 @@ void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx)
     for (int k = 0; k < 2; k++) {
         int track = OPZ_TRACK_FX1 + k;
         const uint32_t *p = fx_words(track);
-        if (g_mixer.fx_engine_track == track) render_fx(track, p, s_fxin[k], out);
+        if (g_mixer.fx_engine_track == track || g_mixer.fx_engine[k]) render_fx(track, p, s_fxin[k], out);
         else fx_model_render(k, track, p, s_fxin[k], out);
         fx_return(track, out);
     }

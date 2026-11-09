@@ -105,6 +105,14 @@ static Engine s_source;              /* a synth playing into the effect under te
 static int s_src_track = -1;         /* its track, or -1 */
 static uint8_t s_src_params[OPZ_NUM_PARAMS];
 static int s_src_params_set;
+#ifndef WS_FX1_NAME
+#define WS_FX1_NAME "fx1"
+#endif
+#ifndef WS_FX2_NAME
+#define WS_FX2_NAME "fx2"
+#endif
+static Engine s_fx[2];               /* op-zoo effects linked for FX1 and FX2 (make wasm FX1_DIR=... FX2_DIR=...) */
+static int s_fx_loaded[2];
 
 /* The track the player's notes, knobs and bend reach, and the voices the page shows: the source synth's when one
  * plays, else the engine's. */
@@ -282,6 +290,7 @@ WS_EXPORT("ws_panic") void ws_panic(void)
     if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);   /* the tape grid starts its step again */
     s_grid_note = s_grid_step = -1;
     host_chain(g_chain);
+    host_fx_engines_restart();   /* the op-zoo effects on FX1/FX2 start again: no tail either */
 }
 
 /* Pitch bend of any track in cents, -200..200: FX1/FX2's reaches their effect (dist and crush read it). */
@@ -350,6 +359,33 @@ WS_EXPORT("ws_fx_model") int ws_fx_model(int track, int plug)
     int r = host_set_fx_model(track, plug);
     if (!r) s_sc.fx_model[track - OPZ_TRACK_FX1] = plug;
     return r;
+}
+
+/* FX1 (8) or FX2 (9) runs the op-zoo effect linked for it (make wasm FX1_DIR=/FX2_DIR=, opz wasm --fx1/--fx2)
+ * instead of its model, with its plug flags (0x20 squared sends): init with the track, its buffer capped at the
+ * track's pool. The track keeps its bytes: give it the engine's preset with ws_track_param. ws_fx_model puts a
+ * model back. Call after ws_setup. 0, -1 when no effect is linked for that track, -2 for another track or the
+ * engine under test's, -3 when the linked engine is refused (ws_log). */
+WS_EXPORT("ws_fx_engine") int ws_fx_engine(int track, int flags)
+{
+    if (track != OPZ_TRACK_FX1 && track != OPZ_TRACK_FX2) return -2;
+    int k = track - OPZ_TRACK_FX1;
+    if (!engine_linked(k ? "fx2" : "fx1")) return -1;
+    if (!s_fx_loaded[k]) {
+        if (engine_load(&s_fx[k], k ? "fx2" : "fx1", &s_cb) || !s_fx[k].is_fx) return -3;
+        snprintf(s_fx[k].name, sizeof s_fx[k].name, "%s", k ? WS_FX2_NAME : WS_FX1_NAME);
+        s_fx_loaded[k] = 1;
+    }
+    return host_set_fx_engine(track, &s_fx[k], flags) ? -2 : 0;
+}
+
+/* The buffer the op-zoo effect on FX1 (8) or FX2 (9) asked for (memRequest, bytes; it got at most the track's pool),
+ * or -1 when the track runs a model. */
+WS_EXPORT("ws_fx_engine_mem") int ws_fx_engine_mem(int track)
+{
+    if (track != OPZ_TRACK_FX1 && track != OPZ_TRACK_FX2) return -1;
+    int k = track - OPZ_TRACK_FX1;
+    return g_mixer.fx_engine[k] && s_fx_loaded[k] ? (int)s_fx[k].mem_request : -1;
 }
 
 /* The 18 bytes a project gives that effect on FX1/FX2 (send/return), or NULL for a plug that is not a model. */

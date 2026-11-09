@@ -18,43 +18,74 @@
 #pragma weak render
 #pragma weak renderFX
 
-/* A second engine (a source synth for an effect under test) is linked in with its entry points renamed opzsrc_*
- * (make wasm SOURCE_DIR=...); engine_load(e, "source", ...) resolves those. */
-uint32_t opzsrc_initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest);
-void opzsrc_init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch);
-void opzsrc_onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params);
-void opzsrc_onNoteOff(int note, void *state);
-void opzsrc_render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env);
-void opzsrc_renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
-                     fract32 gain);
+/* Other engines are linked in with their entry points renamed (make wasm SOURCE_DIR=, FX1_DIR=, FX2_DIR=): a source
+ * synth for an effect under test (opzsrc_*), op-zoo effects on FX1 (opzfx1_*) and FX2 (opzfx2_*) beside the engine
+ * under test; engine_load(e, "source" | "fx1" | "fx2", ...) resolves them. */
+#define LINKED(P)                                                                                                     \
+    uint32_t P##_initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest);              \
+    void P##_init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch);                              \
+    void P##_onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params);                              \
+    void P##_onNoteOff(int note, void *state);                                                                        \
+    void P##_render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params,           \
+                    ADSR *env);                                                                                       \
+    void P##_renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,       \
+                      fract32 gain);
+LINKED(opzsrc)
+LINKED(opzfx1)
+LINKED(opzfx2)
 #pragma weak opzsrc_initModule
 #pragma weak opzsrc_init
 #pragma weak opzsrc_onNoteOn
 #pragma weak opzsrc_onNoteOff
 #pragma weak opzsrc_render
 #pragma weak opzsrc_renderFX
+#pragma weak opzfx1_initModule
+#pragma weak opzfx1_init
+#pragma weak opzfx1_onNoteOn
+#pragma weak opzfx1_onNoteOff
+#pragma weak opzfx1_render
+#pragma weak opzfx1_renderFX
+#pragma weak opzfx2_initModule
+#pragma weak opzfx2_init
+#pragma weak opzfx2_onNoteOn
+#pragma weak opzfx2_onNoteOff
+#pragma weak opzfx2_render
+#pragma weak opzfx2_renderFX
+
+#define RESOLVE(E, P)                                                                                                 \
+    do {                                                                                                              \
+        (E)->initModule = P##_initModule;                                                                             \
+        (E)->init = P##_init;                                                                                         \
+        (E)->onNoteOn = P##_onNoteOn;                                                                                 \
+        (E)->onNoteOff = P##_onNoteOff;                                                                               \
+        (E)->render = P##_render;                                                                                     \
+        (E)->renderFX = P##_renderFX;                                                                                 \
+    } while (0)
 
 static int resolve(Engine *e, const char *path)
 {
-    if (!strcmp(path, "source")) {
-        e->initModule = opzsrc_initModule;
-        e->init = opzsrc_init;
-        e->onNoteOn = opzsrc_onNoteOn;
-        e->onNoteOff = opzsrc_onNoteOff;
-        e->render = opzsrc_render;
-        e->renderFX = opzsrc_renderFX;
-        return e->initModule ? 0 : -1;
+    if (!strcmp(path, "source")) RESOLVE(e, opzsrc);
+    else if (!strcmp(path, "fx1")) RESOLVE(e, opzfx1);
+    else if (!strcmp(path, "fx2")) RESOLVE(e, opzfx2);
+    else {
+        e->initModule = initModule;
+        e->init = init;
+        e->onNoteOn = onNoteOn;
+        e->onNoteOff = onNoteOff;
+        e->render = render;
+        e->renderFX = renderFX;
+        return 0;
     }
-    e->initModule = initModule;
-    e->init = init;
-    e->onNoteOn = onNoteOn;
-    e->onNoteOff = onNoteOff;
-    e->render = render;
-    e->renderFX = renderFX;
-    return 0;
+    return e->initModule ? 0 : -1;
 }
 
-int engine_linked(const char *path) { return strcmp(path, "source") ? initModule != NULL : opzsrc_initModule != NULL; }
+int engine_linked(const char *path)
+{
+    if (!strcmp(path, "source")) return opzsrc_initModule != NULL;
+    if (!strcmp(path, "fx1")) return opzfx1_initModule != NULL;
+    if (!strcmp(path, "fx2")) return opzfx2_initModule != NULL;
+    return initModule != NULL;
+}
 #else
 #include <dlfcn.h>
 

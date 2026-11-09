@@ -115,22 +115,30 @@ wasm-check:
 # SOURCE_DIR (+ SOURCE_GEN_DIR): a synth engine linked in as well, to play into an effect under test (ws_source). Its
 # files compile on their own, with the five entry points renamed opzsrc_* (engine.c finds them) and its tweaks at
 # their plug.json defaults; the two engines may not share any other global name.
+# FX1_DIR, FX2_DIR (+ FX1_GEN_DIR, FX2_GEN_DIR; FX1_NAME, FX2_NAME for messages, else the folder's): op-zoo effects
+# linked the same way (opzfx1_*, opzfx2_*) to run on FX1 and FX2 beside the engine under test (ws_fx_engine); the
+# same engine may be linked for both.
 # Every build works in its own temporary folder next to OUT and moves the module over OUT once linked: builds running
 # at the same time (the workbench rebuilds an effect alone and with a source synth) never share a file, a failed build
 # keeps the last good module, and a reader never sees a half-written one.
-SRC_RENAME := -DinitModule=opzsrc_initModule -Dinit=opzsrc_init -DonNoteOn=opzsrc_onNoteOn \
-              -DonNoteOff=opzsrc_onNoteOff -Drender=opzsrc_render -DrenderFX=opzsrc_renderFX
+rename = -DinitModule=$(1)_initModule -Dinit=$(1)_init -DonNoteOn=$(1)_onNoteOn -DonNoteOff=$(1)_onNoteOff \
+         -Drender=$(1)_render -DrenderFX=$(1)_renderFX
+# $(call linked,DIR,GEN_DIR,PREFIX): compile a linked engine's files into $$tmp/PREFIX-*.o
+linked = $(if $(1),for f in "$(1)"/*.c; do "$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(call rename,$(3)) -I"$(1)" \
+         $(if $(2),-I"$(2)") -c "$$f" -o "$$tmp/$(3)-$$(basename "$$f" .c).o"; done;)
 wasm: wasm-check
-	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm [SOURCE_DIR=DIR]"; \
-		exit 2; }
+	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make wasm ENGINE_DIR=DIR OUT=FILE.wasm [SOURCE_DIR=DIR]" \
+		"[FX1_DIR=DIR] [FX2_DIR=DIR]"; exit 2; }
 	@mkdir -p "$(dir $(OUT))"
 	@set -e; tmp=$$(mktemp -d "$(dir $(OUT)).wasm-build.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
-	$(if $(SOURCE_DIR),for f in "$(SOURCE_DIR)"/*.c; do \
-		"$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(SRC_RENAME) -I"$(SOURCE_DIR)" \
-		$(if $(SOURCE_GEN_DIR),-I"$(SOURCE_GEN_DIR)") -c "$$f" -o "$$tmp/$$(basename "$$f" .c).o"; done;) \
+	$(call linked,$(SOURCE_DIR),$(SOURCE_GEN_DIR),opzsrc) \
+	$(call linked,$(FX1_DIR),$(FX1_GEN_DIR),opzfx1) \
+	$(call linked,$(FX2_DIR),$(FX2_GEN_DIR),opzfx2) \
 	"$(WASM_CC)" $(WASM_FLAGS) -std=c11 -DOPZ_TWEAKS_LIVE $(WASM_LDFLAGS) -I"$(ENGINE_DIR)" \
-		$(if $(GEN_DIR),-I"$(GEN_DIR)") -o "$$tmp/module.wasm" $(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c \
-		"$(ENGINE_DIR)"/*.c $(if $(SOURCE_DIR),"$$tmp"/*.o); \
+		$(if $(GEN_DIR),-I"$(GEN_DIR)") $(if $(FX1_DIR),-DWS_FX1_NAME='"$(or $(FX1_NAME),$(notdir $(FX1_DIR)))"') \
+		$(if $(FX2_DIR),-DWS_FX2_NAME='"$(or $(FX2_NAME),$(notdir $(FX2_DIR)))"') -o "$$tmp/module.wasm" \
+		$(filter-out src/opzsim.c,$(SIM_SRC)) wasm/websim.c "$(ENGINE_DIR)"/*.c \
+		$(if $(SOURCE_DIR)$(FX1_DIR)$(FX2_DIR),"$$tmp"/*.o); \
 	mv -f "$$tmp/module.wasm" "$(OUT)"
 
 clean:
