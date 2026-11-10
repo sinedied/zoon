@@ -88,7 +88,7 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   leave headroom.
 - **Cost must not grow with pitch:** `opz cycles` plays synths up to the top notes, past Nyquist and with the LFO on
   pitch. A per-sample branch on each oscillator wrap (PolyBLEP) runs on every sample up there; find the wraps per
-  block instead and fade what the top notes can't afford (`engines/supersaw`, dev/docs/engines.md § CPU budget).
+  block instead and fade what the top notes can't afford (`engines/supasaw`, dev/docs/engines.md § CPU budget).
 
 ## Workbench, tweaks and tables
 

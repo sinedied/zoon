@@ -92,16 +92,16 @@ pattern drowns the test notes), and the OP-Z must take MIDI in: `incoming_midi` 
 the sequence's tracks in `config/midi.json` (the user's unit had only kick and chord enabled, and channel 9 shared
 by arp, FX1 and module). Send one test note and check the recording before a sequence.
 
-**Hang repro (`stress`).** For an engine that froze the OP-Z (`supersaw`, 2026-11-10: stuck on a high note, lead
-track only). About 2 minutes on the lead track (MIDI ch 6), one risky dimension per labelled segment with a silence
-between: notes 24…127, chords and 6 notes on 3 voices, fast retriggers, P1/P2 extremes and sweeps, ADSR extremes
-(release 255 under 16ths), the LFO at full depth and speed on pitch, P1 and P2, bend extremes and 5 ms jumps, level
-and pan sweeps, then the pitch extremes together on note 127. It ends with all notes off, bend 0 and every CC
-restored (P1/P2 128, LFO off).
+**Hang repro (`stress`).** For an engine that froze the OP-Z (`supersaw` v1, now `supasaw`, 2026-11-10: stuck on a high
+note, lead track only). About 2 minutes on the lead track (MIDI ch 6), one risky dimension per labelled segment with a
+silence between: notes 24…127, chords and 6 notes on 3 voices, fast retriggers, P1/P2 extremes and sweeps, ADSR extremes
+(release 255 under 16ths), the LFO at full depth and speed on pitch, P1 and P2, bend extremes and 5 ms jumps, level and
+pan sweeps, then the pitch extremes together on note 127. It ends with all notes off, bend 0 and every CC restored
+(P1/P2 128, LFO off).
 
 1. Spare project, fresh backup (`opz ab snapshot`), the engine on the lead track, MIDI in enabled for it.
 2. Verbose log on: the dev app's Device page (`npm run dev`), "verbose log", turn on.
-3. `npm run opz -- ab run stress --engine engines/supersaw`. Each segment is printed as it starts.
+3. `npm run opz -- ab run stress --engine engines/supasaw`. Each segment is printed as it starts.
 4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power
    off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share
    the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or

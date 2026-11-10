@@ -221,7 +221,7 @@ Above the wall: glitches and starved tasks (UI, USB). A hang (a call that never 
 A cost that grows with pitch is the classic trap: a band-limited oscillator that branches on every wrap costs several
 times more at the top of the keyboard, where held notes and attacks (never killed) can push the stage over the line.
 `opz cycles` plays synths up to G9, past Nyquist and with the LFO on pitch for this reason. Find the wraps per block
-(`engines/supersaw`) and fade or drop partials the top notes can't afford.
+(`engines/supasaw`) and fade or drop partials the top notes can't afford.
 
 ## Toolchain
 
