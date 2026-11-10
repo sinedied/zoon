@@ -203,3 +203,27 @@ Rollback: write the original project; tape + black key 1; restore the slot map.
    `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
 4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report.
    The dump holds TE files (engines, presets): it never leaves `dev/firmware-dump/`.
+
+### 8. Extra-parameter routes (param_probe)
+
+Settles routes 2–4, 6, 8, 9 and 12 of [extra-params.md](extra-params.md). Install `dev/test-engines/param_probe`
+(shared probe identity: [dev/test-engines](../test-engines/README.md); `npm run opz -- build
+dev/test-engines/param_probe`, then the dev app's Sounds tab, "test engine param_probe") on the kick track of a
+disposable project; restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 ×
+(semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says
+otherwise; one change at a time.
+
+| # | Do | Expect | Settles |
+|---|---|---|---|
+| 1 | key 1 (F); hold track + red dial (portamento) 0 → 100 % while it rings; then a pattern with the portamento step component (glide 1 … 8) on key 1 steps | the tone follows the dial (0 → byte 0 … 100 % → 255) at once; with the component, note whether each step's tone moves | route 2; whether the step component writes byte 12 |
+| 2 | key 2 (F♯); hold track + blue dial through retrig, mono, gate, loop | four distinct bytes; write each down (mono expected 64–127) | route 3's bytes |
+| 3 | key 5 (A) held 1 s then released, in each note style; then a sequenced step with a long note length | 440 Hz while held; on release 220 Hz (`onNoteOff` came) or 330 Hz (only the gate byte cleared) or no change | route 4 per style |
+| 4 | key 3 (G) on steps with the velocity step component −4 … +3 and random; MIDI velocities 1, 64, 127 | byte = 2 × velocity; write down the velocities (expected 4, 8, 16, 32, 64, the step's own 100, 108, 114, 120, 127) | route 5 |
+| 5 | key 4 (G♯) at every octave from −4 to +4 | byte = note + 64 = 120 + 24·octave (24, 48 … 216) if every page is delivered; below 64 or above 191 = a note outside MIDI 0–127 (Q-35); silence = dropped | route 6 |
+| 6 | key 6 (A♯), filter dial 0 → 255, resonance 0 and 255; key 7 (B) with the resonance dial | the tone follows the dial and is **never** muffled or resonant: the OS filter is skipped (flag `0x04`) | route 8, Q-08 |
+| 7 | key 8 (C) on the kick, snare, perc and sample tracks (the plug in each) | 110, 175, 277, 440 Hz (bytes 0, 32, 64, 96) | route 7 |
+| 8 | key 9 (C♯) with an LFO on pitch (target 160–191), then saw (single) | 440 Hz moving ±191 cents; the one-shot rising up to +381 cents per hit | route 9 on drums |
+| 9 | key 12 (E) with an LFO on attack (target 128–159), sine, speed 192 | the tone wobbles at 5.4 Hz around the attack byte | route 9: the LFO reaches a remapped knob |
+| 10 | key 10 (D) at 90 and 150 BPM, stopped then playing | byte = BPM; while playing, a click every sixteenth | route 10 |
+
+Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.

@@ -16,6 +16,7 @@ disagree (pan and level are the engine's).
 | [content.md](content.md) | read or write device data: plugs, slots, presets, samples, the content-mode disk, the project file format |
 | [engines.md](engines.md) | write or install an engine: ABI, memory slots, loader, CPU budget, toolchain, build pipeline |
 | [host.md](host.md) | write an engine's DSP or model the OP-Z: what the OS does with the 18 parameters (envelope, LFO, filter, mixer, FX, tape, master) and the engine contract |
+| [extra-params.md](extra-params.md) | want more than P1 and P2: every route to an extra parameter on stock firmware, its evidence and its probe test |
 | [firmware.md](firmware.md) | open a `.zfw`, the update-mode console or a CFW idea; how to dump **your own** firmware (`opz firmware`) |
 | [open-questions.md](open-questions.md) | build a feature that depends on an unknown; the hardware checklist for op-zoo's experimental features |
 
