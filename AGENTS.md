@@ -21,8 +21,8 @@ op-zoo: tools and curated sounds for the teenage engineering OP-Z.
 
 ```bash
 npm install
-npm run dev            # app dev server
-npm run bench          # engine workbench (needs the WASM toolchain: dev/sim/README.md)
+npm run dev            # app dev server, http://localhost:5190
+npm run bench          # engine workbench, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
@@ -37,6 +37,15 @@ npm run opz -- --help  # dev CLI
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
   components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
+
+## Workflow
+
+- **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files.
+- **One dev server of each kind:** at most one app (`npm run dev`) and one bench (`npm run bench`) server run at a
+  time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the bench); if it's already
+  running, just open its URL. The ports are strict: a second server fails instead of taking the next port.
+- **Open the bench after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>`
+  (start `npm run bench` first if it isn't running).
 
 ## Hard rules
 

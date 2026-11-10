@@ -54,7 +54,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 9. **Changing a released engine:** raise `engine_version` and `plug.version` together (both < 128) for every binary
    change, re-run steps 4–6, `build`, `catalog`, and commit as `feat(engines): <name> v<n>` or `fix(engines): …`.
 
-Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported.
+Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported, the
+workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes committed.
 
 ## Gotchas
 
@@ -91,7 +92,8 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
 
 ## Workbench, tweaks and tables
 
-- **Tune by ear in the workbench:** `npm run bench` plays the engine's WebAssembly build (`npm run opz -- wasm
+- **Tune by ear in the workbench:** `npm run bench` (one server only: if port 5192 already answers, reuse it) and open
+  `http://localhost:5192/?engine=<name>`. It plays the engine's WebAssembly build (`npm run opz -- wasm
   engines/<name>`: the same host code as opzsim, so the same bits) on an OP-Z drawn on screen, with keys, MIDI and
   every track parameter; saving a `.c`, `.h` or `plug.json` rebuilds and hot-swaps it. The listening step, not a
   gate: steps 4–6 still decide.
