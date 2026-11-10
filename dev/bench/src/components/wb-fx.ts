@@ -20,7 +20,7 @@ import {
   TRACK,
 } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
-import { store } from "../state.ts";
+import { defaultTapeSteps, store } from "../state.ts";
 import "./wb-knob.ts";
 
 type Knob = { index: number; label: string; format?: (byte: number) => string };
@@ -549,6 +549,14 @@ export class WbFx extends LitElement {
         <span class="readout">steps · a click puts <strong>${name}</strong> there</span>
         <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(s.tapeKey))}>fill</button>
         <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(-1))}>clear</button>
+        <button
+          class="btn mini quiet"
+          aria-label="reset steps"
+          title="back to the classic trance gate: ×1 ×1 ×2 and a rest, four times"
+          @click=${() => bench.setTapeSteps(defaultTapeSteps())}
+        >
+          reset
+        </button>
       </div>
       <div class="steps" role="group" aria-label="tape steps">
         ${s.tapeSteps.map((k, i) => {

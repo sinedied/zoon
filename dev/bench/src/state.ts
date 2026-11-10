@@ -163,10 +163,13 @@ export function initialState(): BenchState {
   };
 }
 
-/** The grid's starting point: the x1 key (white key 4, B) on every step: the classic chop. */
+/** The key a grid step takes at first: x1 (white key 4, B). */
 export const DEFAULT_TAPE_KEY = 6;
+/** x2 (white key 6, D). */
+const TAPE_KEY_X2 = 9;
+/** The grid's starting point, the classic trance gate: x1 x1 x2 and a rest, four times. */
 export function defaultTapeSteps(): number[] {
-  return new Array(16).fill(DEFAULT_TAPE_KEY);
+  return Array.from({ length: 16 }, (_, i) => [DEFAULT_TAPE_KEY, DEFAULT_TAPE_KEY, TAPE_KEY_X2, -1][i % 4]!);
 }
 
 export const store = new Store<BenchState>(initialState());

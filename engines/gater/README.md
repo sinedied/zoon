@@ -40,7 +40,8 @@ level 255, half and half at 128, dry at 0), `mute`, `stopped` (live keys with th
 (every byte 0 and 255, every key, notes 0 and 127, 200 BPM, half gain).
 
 In the workbench (`npm run bench`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
-step plays the last key tapped while the sequencer runs) and the ducker.
+step plays the last key tapped while the sequencer runs; it starts as the classic trance gate, ×1 ×1 ×2 and a rest,
+four times) and the ducker.
 
 ## How it works
 

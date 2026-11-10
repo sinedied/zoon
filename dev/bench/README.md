@@ -121,9 +121,10 @@ level), **sequencer** (the play key: tempo-synced effects lock to step and tick 
 tables: a 24-row `"follow": "key"` table names every key, else a 14-row table the white keys and a 10-row one the
 black; the player's keys still play the source, and the tables section follows the tape key tapped), and the tape's
 **16-step grid** (`ws_tape_step`), as the OP-Z's sequencer on the tape track: a click puts the last tapped key in a
-step, again empties it, **fill** and **clear** do every step; each step plays its key for one step while the sequencer
-runs, the playhead lit. The grid and the key are kept per engine. The source sends nothing to FX1/FX2: on tape it is
-marked instead.
+step, again empties it, **fill** and **clear** do every step, **reset** gives the grid its start back (the classic
+trance gate: ×1 ×1 ×2 and a rest, four times, the keys of white keys 4 and 6); each step plays its key for one step
+while the sequencer runs, the playhead lit. The grid and the key are kept per engine. The source sends nothing to
+FX1/FX2: on tape it is marked instead.
 
 The **engine contract** in the status popover is what opzsim warns about, from its probe renders of the first notes:
 the envelope not updated, velocity, P1, P2, level, pan or pitch doing nothing, the filter read without flag `0x04`,

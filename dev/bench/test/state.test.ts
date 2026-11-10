@@ -31,6 +31,7 @@ import {
 import {
   defaultChain,
   defaultSections,
+  defaultTapeSteps,
   initialState,
   loadSaved,
   loadSnapshots,
@@ -228,6 +229,11 @@ describe("state", () => {
     expect(p.velocity).toBe(127);
     expect(p.source).toEqual({ kind: "engine", engineId: null });
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
+  });
+
+  it("starts the tape grid as the classic trance gate: x1 x1 x2 and a rest, four times", () => {
+    expect(defaultTapeSteps()).toEqual([6, 6, 9, -1, 6, 6, 9, -1, 6, 6, 9, -1, 6, 6, 9, -1]);
+    expect(initialState().tapeSteps).toEqual(defaultTapeSteps());
   });
 
   it("remembers the tape grid of an effect on the tape track, and drops a malformed one", () => {
