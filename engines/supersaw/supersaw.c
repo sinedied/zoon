@@ -281,6 +281,19 @@ static inline fract32 env_block(fract32 *out, fract32 level, fract32 coef, fract
     return level;
 }
 
+/* sqrt(num / den) in Q15, for num and den in [1, 2^30) and a ratio clamped to 0.4..1.6: the ratio through a
+ * reciprocal (no division), the root by its series around 1 to the cube (within 1 % there). Per block. */
+static int32_t root_ratio_q15(uint32_t num, uint32_t den)
+{
+    int sh = opz_norm32((int32_t)den);                          /* den << sh in [2^30, 2^31) */
+    fract32 h = opz_recip_q31((int32_t)(den << sh));            /* 1 / (2 den'), den' = (den << sh) / 2^31 */
+    fract32 x = sh ? (fract32)(num << (sh - 1)) : (fract32)(num >> 1);
+    int32_t r = opz_mul_q31(x, h);                              /* num / den, Q29 */
+    r = clampi(r, 214748365, 858993459);                        /* 0.4 .. 1.6 */
+    int32_t t = r - (1 << 29), t2 = opz_mul_q31(t, t) << 2, t3 = opz_mul_q31(t2, t) << 2;
+    return ((1 << 29) + (t >> 1) - (t2 >> 3) + (t3 >> 4)) >> 14;
+}
+
 void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
 {
     State *s = state;
@@ -357,6 +370,16 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     int32_t u = opz_param_u16(params[OPZ_P_PAN]);
     int32_t width = u <= 32896 ? u * 22848 : 751619277 + (u - 32896) * 26318;
     k.gw = opz_mul_q31(gs, width) >> 14;
+
+    /* The same loudness at every width as at 70 %: L^2 + R^2 = 2 (mid^2 + side^2), and with uncorrelated saws of one
+     * energy, three to a group at an eighth of the centre's scale, mid^2 ~ 64 gc^2 + 6 gs^2, side^2 ~ 6 gw^2. All three
+     * gains scale by sqrt(power at 70 % / power now). */
+    uint32_t c2 = 64u * (uint32_t)((k.gc >> 2) * (k.gc >> 2)), s2 = 6u * (uint32_t)((k.gs >> 2) * (k.gs >> 2));
+    uint32_t w2 = 6u * (uint32_t)((k.gw >> 2) * (k.gw >> 2));
+    int32_t loud = root_ratio_q15(c2 + s2 + opz_mul_u32_shr16(s2, 32113) + 1, c2 + s2 + w2 + 1);   /* 0.49 */
+    k.gc = (k.gc * loud) >> 15;
+    k.gs = (k.gs * loud) >> 15;
+    k.gw = (k.gw * loud) >> 15;
 
     /* level x velocity x track x key: the OS applies no level; pan is the width, so both sides get the same gain */
     fract32 gain = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), opz_key_gain(inc));
