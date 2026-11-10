@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 
-const [dir = "bench-shots", engine = "engines/supersaw"] = process.argv.slice(2);
+const [dir = "bench-shots", engine = "engines/supasaw"] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const CHORD = ["KeyA", "KeyD", "KeyG", "KeyK"];
 

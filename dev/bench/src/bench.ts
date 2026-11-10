@@ -129,13 +129,13 @@ export class Bench {
     return store.value.engines.filter((e) => e.kind === "synth");
   }
 
-  /** In FX-engine mode with an engine source: the synth linked in (the chosen one, else supersaw, else the first). */
+  /** In FX-engine mode with an engine source: the synth linked in (the chosen one, else supasaw, else the first). */
   get sourceEngine(): EngineInfo | undefined {
     const s = store.value;
     if (!this.isFxMode || s.source.kind !== "engine") return undefined;
     const synths = this.synths;
     return (
-      synths.find((e) => e.id === s.source.engineId) ?? synths.find((e) => e.id === "engines/supersaw") ?? synths[0]
+      synths.find((e) => e.id === s.source.engineId) ?? synths.find((e) => e.id === "engines/supasaw") ?? synths[0]
     );
   }
 
@@ -256,7 +256,7 @@ export class Bench {
     if (engine.kind === "fx" && !bytes[TRACK.lead]) {
       const synths = store.value.engines.filter((x) => x.kind === "synth");
       const src =
-        synths.find((x) => x.id === store.value.source.engineId) ?? synths.find((x) => x.id === "engines/supersaw");
+        synths.find((x) => x.id === store.value.source.engineId) ?? synths.find((x) => x.id === "engines/supasaw");
       bytes[TRACK.lead] = this.#sourceBytes(src ?? synths[0], track);
     }
     /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */

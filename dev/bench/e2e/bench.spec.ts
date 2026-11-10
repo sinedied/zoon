@@ -17,7 +17,7 @@ async function pick(page: Page, engine: string): Promise<void> {
   await page.getByRole("combobox", { name: "engine" }).selectOption(engine);
 }
 
-async function open(page: Page, engine = "engines/supersaw"): Promise<void> {
+async function open(page: Page, engine = "engines/supasaw"): Promise<void> {
   await page.goto("/");
   await expect(
     page.getByRole("combobox", { name: "engine" }).or(page.getByRole("button", { name: "menu" })),
@@ -26,7 +26,7 @@ async function open(page: Page, engine = "engines/supersaw"): Promise<void> {
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
 }
 
-/** Loads supersaw, plays a note from the computer keyboard and waits for the meters to move. */
+/** Loads supasaw, plays a note from the computer keyboard and waits for the meters to move. */
 test("plays a note and the meters move", async ({ page }) => {
   await open(page);
   const peak = page.getByRole("meter", { name: "left peak" });
@@ -78,7 +78,7 @@ test("the keys play whatever has the focus: a knob, the engine picker", async ({
   await page.keyboard.down("KeyS");
   await expect(page.getByRole("button", { name: /^key G3/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.up("KeyS");
-  await expect(picker).toHaveValue("engines/supersaw");
+  await expect(picker).toHaveValue("engines/supasaw");
 });
 
 test("A plays F, the black keys sit on W E R · Y U, Z and X change the octave", async ({ page }) => {
@@ -133,7 +133,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
 }) => {
   await open(page);
   const titles = await page.locator("details > summary h2").allTextContents();
-  expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "presets", "fx", "global", "output"]);
+  expect(titles.map((t) => t.toLowerCase())).toEqual(["presets", "fx", "global", "output"]);
   await page.locator("summary", { hasText: "fx" }).click();
   const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
   const fx2 = page.getByRole("region", { name: "fx 2", exact: true });
@@ -222,20 +222,21 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
 });
 
 test("the tweaks and the tables fold, under the engine and above the OP-Z; none, no section", async ({ page }) => {
+  // supasaw has neither: no tweaks section, no tables section
   await open(page);
-  // the tweaks fold; supersaw has no tables: no tables section
-  const tweakFold = page.locator("summary", { hasText: "tweaks" });
-  await tweakFold.click();
-  await expect(page.getByRole("slider", { name: "phase" })).toHaveCount(0);
-  await tweakFold.click();
-  await expect(page.getByRole("slider", { name: "phase" })).toBeVisible();
+  await expect(page.locator("summary", { hasText: "tweaks" })).toHaveCount(0);
   await expect(page.locator("summary", { hasText: "tables" })).toHaveCount(0);
-  const engineBox = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
-  expect((await tweakFold.boundingBox())!.y).toBeGreaterThanOrEqual(engineBox.y + engineBox.height - 1);
 
-  // tonic has both: the tables right under the tweaks, above the OP-Z, folding too
+  // tonic has both: the tweaks fold right under the engine, the tables under them, above the OP-Z, folding too
   await pick(page, "engines/tonic");
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+  const tweakFold = page.locator("summary", { hasText: "tweaks" });
+  await tweakFold.click();
+  await expect(page.getByRole("slider", { name: "bursts" })).toHaveCount(0);
+  await tweakFold.click();
+  await expect(page.getByRole("slider", { name: "bursts" })).toBeVisible();
+  const engineBox = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
+  expect((await tweakFold.boundingBox())!.y).toBeGreaterThanOrEqual(engineBox.y + engineBox.height - 1);
   const tweaks = (await page.getByRole("region", { name: "tweaks" }).boundingBox())!;
   const tables = page.locator("summary", { hasText: "tables" });
   const device = (await page.getByRole("region", { name: "op-z" }).boundingBox())!;
@@ -291,7 +292,7 @@ test.describe("an effect under test", () => {
     await open(page, "engines/pingpong");
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
-    await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supersaw");
+    await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supasaw");
     await expect(page.locator("wb-opz")).toHaveCount(1);
     await page.keyboard.down("KeyA");
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-40);
@@ -396,7 +397,7 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
   const rows = page.locator("wb-rows");
   await expect(rows.getByRole("heading", { name: "arp", exact: true })).toBeVisible();
   await expect(rows.getByRole("heading", { name: "lfo", exact: true })).toHaveCount(0);
-  // TE's arp bytes 127, 0, 0, 0, as supersaw's arp preset holds them
+  // TE's arp bytes 127, 0, 0, 0, as supasaw's arp preset holds them
   const knobs = { speed: "1/16", pattern: "manual", style: "1 plain", range: "1 oct" } as const;
   for (const [name, text] of Object.entries(knobs)) {
     await expect(rows.getByRole("slider", { name, exact: true })).toHaveAttribute("aria-valuetext", text);
@@ -469,11 +470,11 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("keeps the nav bar on one line, its menu a compact list of the engines and MIDI @menu", async ({ page }) => {
-    // at least six engines in the list: copies of supersaw (synths) up to six, at least one
+    // at least six engines in the list: copies of supasaw (synths) up to six, at least one
     const engines = readdirSync(join(ROOT, "engines")).filter((f) => existsSync(join(ROOT, "engines", f, "plug.json")));
     const copies = Array.from({ length: Math.max(1, 6 - engines.length) }, (_, k) => `zz-e2e-menu-${process.pid}-${k}`);
     for (const id of copies) {
-      cpSync(join(ROOT, "engines/supersaw"), join(ROOT, "engines", id), {
+      cpSync(join(ROOT, "engines/supasaw"), join(ROOT, "engines", id), {
         recursive: true,
         filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f),
       });
@@ -531,11 +532,11 @@ test.describe("on a phone", () => {
       expect(groups).toEqual(["synth", "drum", "fx"].filter((k) => kinds.has(k)));
       // a tape effect has its pill, the others none
       await expect(list.locator('[data-id="engines/gater"] .pill')).toHaveText("tape");
-      await expect(list.locator('[data-id="engines/supersaw"] .pill')).toHaveCount(0);
+      await expect(list.locator('[data-id="engines/supasaw"] .pill')).toHaveCount(0);
       // the current engine is marked and has the focus; the foot says what MIDI is doing
       const current = list.locator('[aria-selected="true"]');
       await expect(current).toHaveCount(1);
-      await expect(current).toHaveAttribute("data-id", "engines/supersaw");
+      await expect(current).toHaveAttribute("data-id", "engines/supasaw");
       await expect(current).toBeFocused();
       await expect(page.locator("#menu .foot .label")).toHaveText(
         /^(midi…|no midi|midi blocked|no web midi|midi: .+)$/,
@@ -576,8 +577,8 @@ test.describe("on a phone", () => {
     const attack = (await page.getByRole("slider", { name: "attack", exact: true }).boundingBox())!;
     expect(attack.x).toBeGreaterThanOrEqual(0);
     const engine = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
-    const tweaks = (await page.getByRole("region", { name: "tweaks" }).boundingBox())!;
-    expect(tweaks.y).toBeGreaterThanOrEqual(engine.y + engine.height - 1);
+    const device = (await page.getByRole("region", { name: "op-z" }).boundingBox())!;
+    expect(device.y).toBeGreaterThanOrEqual(engine.y + engine.height - 1);
 
     await page.locator("summary", { hasText: "fx" }).click();
     await page.locator("summary", { hasText: "global" }).click();
@@ -631,12 +632,11 @@ test.describe("on a copy of an effect", () => {
   });
 });
 
-test.describe("on a copy of an engine", () => {
-  const id = `zz-e2e-${process.pid}`;
+/** A copy of `engine` in engines/ for the tests of a describe block; the real engine's files must not change. */
+function engineCopy(engine: string, id: string): void {
   const dir = join(ROOT, "engines", id);
-  const real = join(ROOT, "engines/supersaw");
+  const real = join(ROOT, "engines", engine);
   const realSums: string[] = [];
-
   test.beforeAll(() => {
     realSums.push(sha(join(real, "presets.json")), sha(join(real, "plug.json")));
     cpSync(real, dir, { recursive: true, filter: (f) => !/[/\\](build|dist)([/\\]|$)/.test(f) });
@@ -645,6 +645,11 @@ test.describe("on a copy of an engine", () => {
     rmSync(dir, { recursive: true, force: true });
     expect([sha(join(real, "presets.json")), sha(join(real, "plug.json"))]).toEqual(realSums);
   });
+}
+
+test.describe("on a copy of an engine with tweaks", () => {
+  const id = `zz-e2e-tw-${process.pid}`;
+  engineCopy("tonic", id);
 
   test("the tweaks' action line stays put when a tweak changes", async ({ page }) => {
     await open(page, `engines/${id}`);
@@ -654,8 +659,8 @@ test.describe("on a copy of an engine", () => {
     const before = await boxes();
     await expect(save).toBeDisabled();
     await expect(line.getByText("0 changes")).toBeVisible();
-    const phase = page.getByRole("slider", { name: "phase" });
-    await phase.focus();
+    const bursts = page.getByRole("slider", { name: "bursts" });
+    await bursts.focus();
     await page.keyboard.press("ArrowUp");
     await expect(line.getByText("1 change", { exact: true })).toBeVisible();
     await expect(save).toBeEnabled();
@@ -669,8 +674,8 @@ test.describe("on a copy of an engine", () => {
     await open(page, `engines/${id}`);
     const line = page.getByRole("group", { name: "tweak actions" });
     const menu = line.getByRole("button", { name: /^snapshots/ });
-    const phase = page.getByRole("slider", { name: "phase" });
-    const original = await phase.getAttribute("aria-valuenow");
+    const bursts = page.getByRole("slider", { name: "bursts" });
+    const original = await bursts.getAttribute("aria-valuenow");
     await expect(menu).toHaveText("snapshots");
 
     // + keeps the current tweaks under a name (a default one is offered); names are lowercase as they are typed
@@ -685,9 +690,9 @@ test.describe("on a copy of an engine", () => {
     await expect(page.getByRole("list", { name: "snapshots" })).toBeHidden();
 
     // change a tweak, keep it as a second one: the current snapshot
-    await phase.focus();
+    await bursts.focus();
     await page.keyboard.press("ArrowUp");
-    await expect(phase).not.toHaveAttribute("aria-valuenow", original!);
+    await expect(bursts).not.toHaveAttribute("aria-valuenow", original!);
     await menu.click();
     await page.getByRole("button", { name: "new snapshot" }).click();
     await name.fill("");
@@ -710,7 +715,7 @@ test.describe("on a copy of an engine", () => {
 
     // a click loads one back
     await page.getByRole("button", { name: "wide", exact: true }).click();
-    await expect(phase).toHaveAttribute("aria-valuenow", original!);
+    await expect(bursts).toHaveAttribute("aria-valuenow", original!);
     await expect(line.getByText("0 changes")).toBeVisible();
     await expect(menu).toHaveText("wide");
 
@@ -726,6 +731,12 @@ test.describe("on a copy of an engine", () => {
     // no export here any more
     await expect(page.getByRole("button", { name: "export", exact: true })).toHaveCount(0);
   });
+});
+
+test.describe("on a copy of a synth", () => {
+  const id = `zz-e2e-${process.pid}`;
+  const dir = join(ROOT, "engines", id);
+  engineCopy("supasaw", id);
 
   test("write mode writes the sound over a preset and adds a new one to presets.json, then turns off", async ({
     page,
@@ -787,7 +798,7 @@ test.describe("on a copy of an engine", () => {
     // another engine: write mode is off again
     await write.click();
     await expect(write).toHaveAttribute("aria-pressed", "true");
-    await pick(page, "engines/supersaw");
+    await pick(page, "engines/supasaw");
     await expect(page.getByRole("button", { name: "write mode" })).toHaveAttribute("aria-pressed", "false");
   });
 });

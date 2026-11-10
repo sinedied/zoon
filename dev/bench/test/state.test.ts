@@ -178,7 +178,7 @@ describe("presets", () => {
   });
 
   it("writes presets.json exactly as the repository formats it", () => {
-    for (const file of ["engines/supersaw/presets.json", "dev/sdk/templates/synth/presets.json"]) {
+    for (const file of ["engines/supasaw/presets.json", "dev/sdk/templates/synth/presets.json"]) {
       const text = readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
       expect(presetsFileJson(JSON.parse(text) as Preset[]), file).toBe(text);
     }

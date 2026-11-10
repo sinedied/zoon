@@ -89,14 +89,14 @@ export function pickerLabel(e: EngineInfo): string {
   return isTapeFx(e) ? `${e.name} [tape]` : e.name;
 }
 
-/** The engine a page URL links to: `?engine=supersaw` or `?engine=engines/supersaw` → "engines/supersaw". */
+/** The engine a page URL links to: `?engine=supasaw` or `?engine=engines/supasaw` → "engines/supasaw". */
 export function linkedEngine(search: string): string | null {
   const name = new URLSearchParams(search).get("engine")?.trim();
   if (!name) return null;
   return name.startsWith("engines/") ? name : `engines/${name}`;
 }
 
-/** A URL query naming an engine (`?engine=supersaw`), keeping the query's other parameters. */
+/** A URL query naming an engine (`?engine=supasaw`), keeping the query's other parameters. */
 export function engineQuery(search: string, id: string): string {
   const params = new URLSearchParams(search);
   params.set("engine", id.replace(/^engines\//, ""));

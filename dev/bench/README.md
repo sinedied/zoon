@@ -105,7 +105,7 @@ moves it; its P1/P2 by plug.json's names, filter, reso, dry level, FX timing and
 and reset); then **Presets** (slot 0; index 0 is marked "default": the only one the device applies, when the plug is
 picked); then **Synth**, its source, which plays in the lead track's place so the lead's sends feed it:
 
-- **engine**: a synth of `engines/` (supersaw at first) on the lead, played by the keys and drawn on the OP-Z with its
+- **engine**: a synth of `engines/` (supasaw at first) on the lead, played by the keys and drawn on the OP-Z with its
   rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
   (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
 - **loop**: op-zoo's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
