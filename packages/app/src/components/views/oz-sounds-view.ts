@@ -14,7 +14,6 @@ import type { OzInstallSheet } from "../oz-install-sheet.ts";
 import "../oz-install-sheet.ts";
 import "../oz-slot-keys.ts";
 import "../oz-slot-picker.ts";
-import "../oz-tape-fx.ts";
 
 const GROUPS: Array<{ name: string; tracks: number[] }> = [
   { name: "drums", tracks: [0, 1, 2, 3] },
@@ -24,7 +23,7 @@ const GROUPS: Array<{ name: string; tracks: number[] }> = [
 
 /**
  * Sounds: every sound slot as the OP-Z's black keys, filled with what is on the device now. Pick curated engines,
- * see what will change (yellow), reset to current, apply. The tape track adds tape → fx per project.
+ * see what will change (yellow), reset to current, apply.
  */
 export class OzSoundsView extends LitElement {
   static properties = {
@@ -268,7 +267,6 @@ export class OzSoundsView extends LitElement {
                 </p>`
                 : null
             }
-            ${this.track === 10 ? html`<oz-tape-fx .tapeCells=${cells} .catalog=${this.#catalog}></oz-tape-fx>` : null}
           `
       }
       ${

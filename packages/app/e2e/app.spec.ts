@@ -69,18 +69,41 @@ test("demo: change a sound, then restore the backup to undo it", async ({ page }
   await expect(page.getByText("Restored and read back")).toBeVisible({ timeout: 45_000 });
 });
 
-test("demo: an effect on the tape track of one project", async ({ page }) => {
+test("demo: with the safety backup off, changes save no backup and the choice is remembered", async ({ page }) => {
   await page.goto("/");
   await connectDemo(page);
   await backUp(page);
+  await page.getByRole("link", { name: "device" }).filter({ visible: true }).click();
+  const safety = page.getByRole("checkbox", { name: "back up the OP-Z before every change" });
+  await expect(safety).toBeChecked();
+  await safety.uncheck();
+
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "back up the OP-Z before every change" })).not.toBeChecked();
+  await connectDemo(page);
+
   await page.getByRole("link", { name: "sounds" }).filter({ visible: true }).click();
-  await page.getByRole("tab", { name: "tape" }).click();
-  await expect(page.getByRole("heading", { name: /tape → fx, per project/ })).toBeVisible();
-  await page.getByRole("button", { name: "use an fx…" }).nth(1).click();
-  await page.getByRole("button", { name: /smear/ }).click();
-  await expect(page.getByRole("button", { name: "apply", exact: true })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("tab", { name: "bass" }).click();
+  await page.getByRole("button", { name: /^slot 3:/ }).click();
+  await page.getByRole("button", { name: /drift/ }).click();
+  await page.getByRole("button", { name: "review & apply" }).click();
+  await expect(page.getByText("No safety backup (turned off on the Device page).")).toBeVisible({ timeout: 45_000 });
   await page.getByRole("button", { name: "apply", exact: true }).click();
-  await expect(page.getByText("Written and read back.")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Installed and read back.")).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "done", exact: true }).click();
+
+  await page.getByRole("link", { name: "backups" }).filter({ visible: true }).click();
+  await page.getByRole("link").filter({ hasText: "quick" }).last().click();
+  await page.getByRole("button", { name: "restore…" }).click();
+  await page.getByRole("button", { name: "check what changes" }).click();
+  await expect(page.getByText(/No safety backup .* the backup's copy/)).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "restore", exact: true }).click();
+  await expect(page.getByText("Restored and read back")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "done", exact: true }).click();
+
+  await page.getByRole("link", { name: "← backups" }).click();
+  await expect(page.getByRole("link").filter({ hasText: "quick" })).toHaveCount(1);
+  await expect(page.getByRole("link").filter({ hasText: "auto" })).toHaveCount(0);
 });
 
 test("demo: a downloaded backup comes back in as the same backup", async ({ page }) => {
@@ -124,4 +147,27 @@ test("demo: full backup through disk mode, then the disk restore plan", async ({
   });
   await page.getByRole("button", { name: "pick the OP-Z disk…" }).click();
   await expect(page.getByText(/already match|Nothing to write/).first()).toBeVisible({ timeout: 45_000 });
+});
+
+test("demo: the disk restore plan with the safety backup off reads the settings only", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await page.getByRole("link", { name: "device" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "start", exact: true }).click();
+  await page.getByRole("button", { name: "the disk is there" }).click({ timeout: 45_000 });
+  await expect(page.getByRole("link", { name: "open the full backup" })).toBeVisible({ timeout: 45_000 });
+
+  await page.getByRole("checkbox", { name: "back up the OP-Z before every change" }).uncheck();
+  await expect(page.getByText("read the op-z over usb")).toBeVisible();
+  await page.getByRole("button", { name: "read it first" }).click();
+  await expect(page.locator("li[data-state=now]").getByText("switch the OP-Z to disk mode")).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByRole("button", { name: "pick the OP-Z disk…" }).click();
+  await expect(page.getByText(/already match|Nothing to write/).first()).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "cancel" }).click();
+
+  await page.getByRole("link", { name: "backups" }).filter({ visible: true }).click();
+  await expect(page.getByRole("link").filter({ hasText: "full" })).toHaveCount(1);
+  await expect(page.getByRole("link").filter({ hasText: "auto" })).toHaveCount(0);
 });

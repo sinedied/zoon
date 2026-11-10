@@ -11,8 +11,8 @@ import "./oz-steps.ts";
 type Stage = "preparing" | "review" | "running" | "done" | "error";
 
 /**
- * Applying slot changes: safety backup → plan → review (every slot before → after) → install + one slot-map write,
- * verified by the package. Opened with `start(edits)`; emits `applied` on success and `close`.
+ * Applying slot changes: baseline (safety backup unless off) → plan → review (every slot before → after) → install +
+ * one slot-map write, verified by the package. Opened with `start(edits)`; emits `applied` on success and `close`.
  */
 export class OzInstallSheet extends LitElement {
   static properties = {
@@ -135,7 +135,11 @@ export class OzInstallSheet extends LitElement {
                 </ul>`
                 : null
             }
-            <p class="note">A safety backup of the OP-Z as it was is in your list (auto).</p>
+            ${
+              this.prepared?.safety
+                ? html`<p class="note">A safety backup of the OP-Z as it was is in your list (auto).</p>`
+                : html`<p class="note warn">No safety backup (turned off on the Device page).</p>`
+            }
           </div>
           <button slot="actions" class="btn quiet" @click=${this.#close}>cancel</button>
           <button slot="actions" class="btn primary" ?disabled=${plan.problems.length > 0 || plan.changes.length === 0} @click=${() => this.#apply()}>
@@ -161,7 +165,7 @@ export class OzInstallSheet extends LitElement {
 
   render() {
     const heading = {
-      preparing: "safety backup first",
+      preparing: this.#state.value.safetyBackup ? "safety backup first" : "reading the op-z",
       review: "review the changes",
       running: "installing",
       done: "done",

@@ -37,16 +37,17 @@ from a single HTML file on a phone.
 - Device modes matter: normal mode speaks MIDI (settings, slot map, projects); content mode (hold *track* at
   power-on) is a USB disk (samples, presets, config) and only desktop Chrome/Edge can read/write it.
 - Teenage engineering's own app must be closed while op-zoo talks to the device.
-- Writes to the device can lose the owner's work: every write is backed up, shown, confirmed, verified and
-  reversible.
+- Writes to the device can lose the owner's work: every write is backed up (unless the owner turns the safety
+  backup off because they keep their own), shown, confirmed and verified.
 
 ## Capabilities and Constraints
 
 - Quick backup over Web MIDI (slot map, plugs, 10 projects, op-zoo engines in use); full backup adds the
   content-mode disk where the browser allows. Backups live in IndexedDB; download, share, upload as zip.
-- Restore: one tap, one confirm sheet with the diff; automatic pre-restore backup; verify and roll back.
+- Restore: one tap, one confirm sheet with the diff; automatic pre-restore backup (on by default, can be turned
+  off on the Device page); verify and roll back.
 - Sounds: 16 tracks of which 11 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
-  fx 2, tape, master); curated engines; changed slots highlighted; reset to current; tape → FX per project.
+  fx 2, tape, master); curated engines; changed slots highlighted; reset to current.
 - A demo OP-Z (in-memory) lets anyone try everything without hardware.
 - One self-contained HTML file, offline; installable as a PWA on GitHub Pages. Lit web components.
 - Terminology follows the OP-Z: track, slot (black key), plug, engine, project, pattern, content mode.

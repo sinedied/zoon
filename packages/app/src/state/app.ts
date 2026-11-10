@@ -2,7 +2,8 @@
  * The app controller: one state object, every user action. No DOM here except the browser services it calls
  * (MIDI, IndexedDB, file pickers); components render the state and call these actions.
  *
- * Device safety model (dev/docs/README.md): every write is preceded by an automatic backup, shown as a diff,
+ * Device safety model (dev/docs/README.md): every write is preceded by an automatic backup (on by default; the user
+ * may turn it off in this browser, then plans start from settings read fresh from the OP-Z), shown as a diff,
  * confirmed, verified by reading back, and rolled back on failure. The package does verify/rollback; this layer
  * guarantees the backup-first and confirm steps and runs one device operation at a time.
  */
@@ -37,6 +38,7 @@ import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
 import { download, pickZip, share, zipFileName } from "../services/files.ts";
 import { listPorts, type MidiLink, openPort, requestMidi } from "../services/midi.ts";
 import { type Capabilities, detectCapabilities } from "../services/platform.ts";
+import { loadSafetyBackup, saveSafetyBackup } from "../services/prefs.ts";
 import { Store } from "./store.ts";
 
 export const APP_ID = `op-zoo ${__APP_VERSION__}`;
@@ -56,7 +58,7 @@ export interface LiveDevice {
 
 export interface Job {
   id: number;
-  kind: "backup" | "restore" | "install" | "disk" | "tapefx" | "import";
+  kind: "backup" | "read" | "restore" | "install" | "disk" | "import";
   title: string;
   steps: StepLight[];
   phase: string;
@@ -89,6 +91,8 @@ export interface AppState {
   log: LogLine[];
   /** The connection sheet is open. */
   connectOpen: boolean;
+  /** Back up the OP-Z before every change (remembered in this browser). */
+  safetyBackup: boolean;
 }
 
 const LOG_LIMIT = 400;
@@ -106,6 +110,7 @@ export class AppController {
     usage: null,
     log: [],
     connectOpen: false,
+    safetyBackup: loadSafetyBackup(),
   });
 
   #opz: Opz | null = null;
@@ -285,6 +290,39 @@ export class AppController {
     }, true);
   }
 
+  /** Turns the backup before every change on or off, remembered in this browser. */
+  setSafetyBackup(on: boolean): void {
+    saveSafetyBackup(on);
+    this.store.set({ safetyBackup: on });
+    this.log(on ? "safety backup on: every change backs up the OP-Z first" : "safety backup off");
+  }
+
+  /**
+   * What a change plans from when the safety backup is off: the slot map and the plug list, read now. Nothing is
+   * saved; the projects and the open project are not read.
+   */
+  async readSettingsNow(): Promise<DeviceSettings | null> {
+    const opz = this.#opz;
+    if (!opz) {
+      this.toast("Connect the OP-Z first", "info");
+      return null;
+    }
+    const job = this.#startJob("read", "reading the op-z", readSteps(), "reading the slot map…");
+    return this.#exclusive(async () => {
+      try {
+        const settings = await opz.readSettings((p) => this.#progress(job.id, p.file, p.phase, p.done, p.total));
+        this.store.set({
+          device: { settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() },
+        });
+        this.#finishJob(job.id, "read");
+        return settings;
+      } catch (e) {
+        this.#failJob(job.id, e);
+        return null;
+      }
+    }, true);
+  }
+
   async #store(backup: Backup, auto = false): Promise<BackupRecord> {
     const zip = backupToZip(backup);
     const m = backup.manifest;
@@ -362,14 +400,14 @@ export class AppController {
     }
   }
 
-  #startJob(kind: Job["kind"], title: string, steps: StepLight[]): Job {
-    // Every flow starts by asking which project is open; the OP-Z can take a few seconds to answer that.
+  #startJob(kind: Job["kind"], title: string, steps: StepLight[], phase?: string): Job {
+    // Most flows start by asking which project is open; the OP-Z can take a few seconds to answer that.
     const job: Job = {
       id: ++counter,
       kind,
       title,
       steps,
-      phase: "asking the OP-Z which project is open…",
+      phase: phase ?? "asking the OP-Z which project is open…",
       status: "running",
     };
     this.store.set({ job });
@@ -468,6 +506,13 @@ export function backupSteps(): StepLight[] {
     { key: "slots", label: "slots", state: "off" },
     { key: "plugs", label: "plugs", state: "off" },
     ...Array.from({ length: 10 }, (_, i): StepLight => ({ key: `p${i + 1}`, label: String(i + 1), state: "off" })),
+  ];
+}
+
+export function readSteps(): StepLight[] {
+  return [
+    { key: "slots", label: "slots", state: "off" },
+    { key: "plugs", label: "plugs", state: "off" },
   ];
 }
 

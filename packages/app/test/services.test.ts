@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { base64ToBytes, bundleFromCatalog, fitsTrack } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
 import { capabilityNote, detectOs } from "../src/services/platform.ts";
+import { loadSafetyBackup, saveSafetyBackup } from "../src/services/prefs.ts";
 import { stepKeyFor } from "../src/state/app.ts";
 
 const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean): CatalogEntry => ({
@@ -84,6 +85,35 @@ describe("platform", () => {
     expect(capabilityNote(caps)).toBeNull();
     expect(capabilityNote({ ...caps, midi: false, os: "ios" })).toMatch(/Web MIDI browser/);
     expect(capabilityNote({ ...caps, midi: false })).toMatch(/Chrome or Edge/);
+  });
+});
+
+describe("prefs", () => {
+  const memory = () => {
+    const items = new Map<string, string>();
+    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
+  };
+
+  it("keeps the safety backup on until it is turned off, and remembers the choice", () => {
+    const storage = memory();
+    expect(loadSafetyBackup(storage)).toBe(true);
+    saveSafetyBackup(false, storage);
+    expect(loadSafetyBackup(storage)).toBe(false);
+    saveSafetyBackup(true, storage);
+    expect(loadSafetyBackup(storage)).toBe(true);
+  });
+
+  it("falls back to on when storage is blocked", () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(loadSafetyBackup(blocked)).toBe(true);
+    expect(() => saveSafetyBackup(false, blocked)).not.toThrow();
   });
 });
 

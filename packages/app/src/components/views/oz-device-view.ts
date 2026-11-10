@@ -1,5 +1,6 @@
-import type { Backup, DiskDir, DiskRestorePlan } from "@op-zoo/core";
+import type { Backup, DeviceSettings, DiskDir, DiskRestorePlan } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
+import { takeBaseline } from "../../flows/baseline.ts";
 import {
   diskLines,
   fullBackupDiskPart,
@@ -43,8 +44,8 @@ export class OzDeviceView extends LitElement {
 
   #state = new StoreController(this, app.store);
   #disk: DiskDir | null = null;
-  /** The safety backup made just before disk mode: what the OP-Z held. */
-  #current: Backup | null = null;
+  /** What the OP-Z held just before disk mode (read over USB in step 1). */
+  #current: DeviceSettings | null = null;
 
   static styles = [
     base,
@@ -181,6 +182,19 @@ export class OzDeviceView extends LitElement {
         gap: var(--s2);
         align-items: baseline;
       }
+      label.check {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        min-height: var(--tap);
+        cursor: pointer;
+      }
+      input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        accent-color: var(--ink);
+        margin: 0;
+      }
     `,
   ];
 
@@ -305,7 +319,10 @@ export class OzDeviceView extends LitElement {
 
   // ── disk part of a full restore ───────────────────────────────────────────
 
-  /** Step 1: a safety backup over USB. It is also the baseline that keeps the OP-Z's current samples safe. */
+  /**
+   * Step 1: the safety backup over USB (or, when it is off, the settings alone): what the OP-Z holds now, which keeps
+   * its current samples safe.
+   */
   async #restoreSafety() {
     this.rError = "";
     if (app.state.connection.status !== "on") {
@@ -313,13 +330,13 @@ export class OzDeviceView extends LitElement {
       return;
     }
     this.rStage = "safety";
-    const record = await app.backupNow("before putting samples back", true);
-    if (!record) {
-      this.rError = app.state.job?.error ?? "The safety backup failed, so nothing was changed.";
+    try {
+      this.#current = (await takeBaseline(app, "before putting samples back")).snapshot.settings;
+    } catch (e) {
+      this.rError = message(e);
       this.rStage = "error";
       return;
     }
-    this.#current = await app.loadBackup(record.id);
     this.rStage = "switch";
   }
 
@@ -355,7 +372,7 @@ export class OzDeviceView extends LitElement {
     const fulls = s.backups.filter((b) => b.kind === "full" && !b.auto);
     const can = s.caps.disk || s.connection.via === "demo";
     if (!can) return null;
-    const job = s.job && (s.job.kind === "disk" || s.job.kind === "backup") ? s.job : null;
+    const job = s.job && (s.job.kind === "disk" || s.job.kind === "backup" || s.job.kind === "read") ? s.job : null;
     const plan = this.rPlan;
     const chosen = this.rBackup || fulls[0]?.id;
     const at = {
@@ -391,12 +408,18 @@ export class OzDeviceView extends LitElement {
               <li data-state=${st(1)}>
                 <b>1</b>
                 <div>
-                  <strong>safety backup over usb</strong>
-                  <p class="note">Keeps how the OP-Z is now, and tells op-zoo which of your samples must keep a slot.</p>
+                  <strong>${s.safetyBackup ? "safety backup over usb" : "read the op-z over usb"}</strong>
+                  <p class="note">
+                    ${
+                      s.safetyBackup
+                        ? "Keeps how the OP-Z is now, and tells op-zoo which of your samples must keep a slot."
+                        : "Reads the slot map and plug list (safety backup off), so op-zoo knows which of your samples must keep a slot."
+                    }
+                  </p>
                   ${job && this.rStage === "safety" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
                   <div class="row">
                     <button class="btn primary" ?disabled=${this.rStage === "safety"} @click=${this.#restoreSafety}>
-                      ${s.connection.status === "on" ? "back up first" : "connect first"}
+                      ${s.connection.status !== "on" ? "connect first" : s.safetyBackup ? "back up first" : "read it first"}
                     </button>
                   </div>
                 </div>
@@ -484,6 +507,25 @@ export class OzDeviceView extends LitElement {
             : html`<p class="note">Not connected.</p>
               <div class="row"><button class="btn primary" @click=${() => app.openConnect()}>connect</button></div>`
         }
+      </section>
+      <section aria-labelledby="sb">
+        <h2 id="sb">safety backup</h2>
+        <label class="check"
+          ><input
+            type="checkbox"
+            .checked=${s.safetyBackup}
+            ?disabled=${s.job?.status === "running"}
+            @change=${(e: Event) => app.setSafetyBackup((e.target as HTMLInputElement).checked)}
+          />
+          back up the OP-Z before every change</label
+        >
+        <p class="note ${s.safetyBackup ? "" : "warn"}">
+          ${
+            s.safetyBackup
+              ? "Before a restore or a sound change, op-zoo saves a quick backup (listed as auto) so you can go back. It reads all 10 projects over USB, which takes a while."
+              : "Off: op-zoo reads only the slot map and plug list before a change, and a restore puts back every project you pick without comparing first. Nothing puts the OP-Z back but a backup of your own. Remembered in this browser."
+          }
+        </p>
       </section>
       ${this.#fullSection()} ${this.#restoreSection()}
       <section aria-labelledby="st">

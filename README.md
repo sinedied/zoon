@@ -38,13 +38,13 @@ package, the engine SDK, a simulator and the dev tools to build them.
   (the OP-Z can't give those back).
 - 🗂️ **Full backup** (desktop Chrome/Edge): also reads the content-mode disk, for the audio of your own samples,
   the presets you stored by hand and the device settings.
-- ↩️ **Safe restore**: a safety backup first, then a before → after review, then it writes, reads back to verify and
-  rolls back on failure. Your own samples are never left without a slot.
+- ↩️ **Safe restore**: a safety backup first (you can turn it off if you keep your own), then a before → after
+  review, then it writes, reads back to verify and rolls back on failure. Your own samples are never left without a
+  slot.
 - 📦 **A library of backups** kept in the browser. Download, share or add `.zip` files, each with a manifest and
   per-file hashes.
 - 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
   in curated engines, see what will change, reset to current, apply.
-- 📼 **Tape → FX per project** (experimental): an effect plays the tape track's role in one project only.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
   over https.

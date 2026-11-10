@@ -84,13 +84,11 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 | `planDiskRestore(disk, backup, current)`, `runDiskRestore` | The content-mode part of a full restore: user samples into their slot folders, config files, projects; each write read back. `current` must be the settings read from the OP-Z just before content mode (not the backup's): a sample file the plan would push out of every slot is refused unless it is a factory pack those settings name |
 | `DiskDir`, `DiskFile` | Structural subsets of `FileSystemDirectoryHandle`/`FileSystemFileHandle` (pass a picked folder as is); `readDiskFile`, `writeDiskFile`, `listDir`, … |
 
-### Install and tape FX
+### Install
 
 | Export | What |
 |---|---|
 | `planInstall(snapshot, edits)`, `runInstall` | Per cell: an engine (installed if missing or older), an installed plug, or empty → `InstallPlan` with problems; engines first, then one verified slot-map write |
-| `planTapeFx(snapshot, { project, fx, slot? })`, `planTapeRevert`, `runTapeFx` | The effect on a free tape slot (2–10) and the project's tape track switched in the patterns the OP-Z has used; never the open project (checked again when it runs, with the project's bytes); revert to tape slot 1 |
-| `projectTapeState` | Whether a project's tape is replaced, by which plugs, in which patterns |
 
 ### Fake OP-Z
 
@@ -110,7 +108,7 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
   restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
 - TE engine names, memory slots in use, plug ids outside op-zoo's ranges, plug versions ≥ 128 and paths more than one
   folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
-- The open project is never patched (tape FX) and is restored last.
+- The open project is restored last.
 
 ## What is proven on hardware, and what is not
 
@@ -121,9 +119,7 @@ transcripts in the tests (`test/vectors/`).
 
 Not proven: the text-command length byte (`~len & 0x7F` with `len` = command length, from the firmware notes),
 restoring through content mode (slot folders, eject import; modelled in `FakeDisk` from op-free's research), the
-device re-requesting a lost upload part (the fake does), tape effects on the tape track (op-free Q-50 says only
-patterns the device has used take a written plug, which is what op-zoo writes), and anything about engines beyond
-install.
+device re-requesting a lost upload part (the fake does), and anything about engines beyond install.
 
 ## Tests
 

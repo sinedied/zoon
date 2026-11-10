@@ -7,12 +7,12 @@
 import {
   addDiskToBackup,
   type Backup,
+  type DeviceSettings,
   type DiskDir,
   type DiskRestorePlan,
   planDiskRestore,
   quickBackup,
   runDiskRestore,
-  snapshotFromBackup,
 } from "@op-zoo/core";
 import { getMeta, setMeta } from "../services/backup-db.ts";
 import { APP_ID, type AppController, backupSteps, message } from "../state/app.ts";
@@ -123,19 +123,19 @@ export async function fullBackupDiskPart(app: AppController, usbPart: Backup, di
 }
 
 /**
- * Plans the disk half of a full restore. `current` must be what the OP-Z holds now (the safety backup made over USB
- * just before switching to disk mode): a sample on the OP-Z that the backup doesn't have must never lose its slot,
- * or the OP-Z deletes it on eject.
+ * Plans the disk half of a full restore. `current` must be what the OP-Z holds now (the settings read over USB just
+ * before switching to disk mode, by the safety backup or on their own): a sample on the OP-Z that the backup doesn't
+ * have must never lose its slot, or the OP-Z deletes it on eject.
  */
 export async function planDiskPart(
   app: AppController,
   backupId: string,
   disk: DiskDir,
-  current: Backup,
+  current: DeviceSettings,
 ): Promise<{ backup: Backup; plan: DiskRestorePlan }> {
   const backup = await app.loadBackup(backupId);
   if (backup.manifest.kind !== "full") throw new Error("Only a full backup has the samples and config to put back.");
-  const plan = await planDiskRestore(disk, backup, snapshotFromBackup(current).settings);
+  const plan = await planDiskRestore(disk, backup, current);
   return { backup, plan };
 }
 

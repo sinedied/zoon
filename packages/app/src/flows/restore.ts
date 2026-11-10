@@ -1,20 +1,22 @@
 /**
- * Restore flow: safety backup of the device as it is → plan against the chosen backup → (user confirms) → run.
- * The package plans and verifies; this flow guarantees the safety backup comes first and keeps the step lights lit.
+ * Restore flow: baseline of the device as it is (the safety backup, unless turned off) → plan against the chosen
+ * backup → (user confirms) → run. The package plans and verifies; this flow takes the baseline first and keeps the
+ * step lights lit.
  */
 
 import {
   type Backup,
   type BackupManifest,
+  type DeviceSnapshot,
   planRestore,
   type RestorePlan,
   runRestore,
-  snapshotFromBackup,
 } from "@op-zoo/core";
 import type { GridTrack } from "../components/oz-slot-grid.ts";
 import type { StepLight } from "../components/oz-steps.ts";
 import type { BackupRecord } from "../services/backup-db.ts";
 import { type AppController, message } from "../state/app.ts";
+import { takeBaseline } from "./baseline.ts";
 
 export interface RestoreParts {
   slots: boolean;
@@ -24,9 +26,15 @@ export interface RestoreParts {
 export interface PreparedRestore {
   record: BackupRecord;
   backup: Backup;
-  safety: BackupRecord;
+  /** The safety backup, or null when it is turned off (then `snapshot` has no projects: every one picked counts as changed). */
+  safety: BackupRecord | null;
+  snapshot: DeviceSnapshot;
   plan: RestorePlan;
   parts: RestoreParts;
+}
+
+function planFor(snapshot: DeviceSnapshot, backup: Backup, parts: RestoreParts): RestorePlan {
+  return planRestore(snapshot, backup, { slots: parts.slots, projects: parts.projects, engines: parts.slots });
 }
 
 export async function prepareRestore(
@@ -36,27 +44,13 @@ export async function prepareRestore(
 ): Promise<PreparedRestore> {
   if (!app.opz) throw new Error("Connect the OP-Z first.");
   const backup = await app.loadBackup(record.id);
-  const safety = await app.backupNow(`before restoring ${record.label || record.createdAt.slice(0, 16)}`, true);
-  if (!safety) throw new Error(app.state.job?.error ?? "The safety backup failed, so nothing was restored.");
-  const baseline = await app.loadBackup(safety.id);
-  const plan = planRestore(snapshotFromBackup(baseline), backup, {
-    slots: parts.slots,
-    projects: parts.projects,
-    engines: parts.slots,
-  });
-  return { record, backup, safety, plan, parts };
+  const label = `before restoring ${record.label || record.createdAt.slice(0, 16)}`;
+  const { safety, snapshot } = await takeBaseline(app, label);
+  return { record, backup, safety, snapshot, plan: planFor(snapshot, backup, parts), parts };
 }
 
-export function replan(app: AppController, prepared: PreparedRestore, parts: RestoreParts): Promise<PreparedRestore> {
-  return app.loadBackup(prepared.safety.id).then((baseline) => ({
-    ...prepared,
-    parts,
-    plan: planRestore(snapshotFromBackup(baseline), prepared.backup, {
-      slots: parts.slots,
-      projects: parts.projects,
-      engines: parts.slots,
-    }),
-  }));
+export function replan(prepared: PreparedRestore, parts: RestoreParts): PreparedRestore {
+  return { ...prepared, parts, plan: planFor(prepared.snapshot, prepared.backup, parts) };
 }
 
 export function restoreSteps(plan: RestorePlan): StepLight[] {

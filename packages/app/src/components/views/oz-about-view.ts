@@ -173,7 +173,10 @@ export class OzAboutView extends LitElement {
       <section aria-labelledby="safe">
         <h2 id="safe">how op-zoo writes to your OP-Z</h2>
         <ol>
-          <li>It backs up the OP-Z as it is now, every time, before anything else.</li>
+          <li>
+            It backs up the OP-Z as it is now, every time, before anything else. If you keep your own backups, you can
+            turn this off on the Device page: then it reads only the slot map and plug list first.
+          </li>
           <li>It shows every slot and project that will change, before → after, and waits for your yes.</li>
           <li>It reads back what it wrote and puts the previous state back if anything differs.</li>
           <li>It never moves your own samples out of a slot: the OP-Z deletes samples that sit in no slot.</li>

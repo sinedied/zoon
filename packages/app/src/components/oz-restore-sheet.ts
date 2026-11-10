@@ -10,7 +10,7 @@ import "./oz-steps.ts";
 
 type Stage = "choose" | "preparing" | "review" | "running" | "done" | "error";
 
-/** Restore one backup onto the connected OP-Z: choose parts → safety backup + plan → review the diff → run. */
+/** Restore one backup onto the connected OP-Z: choose parts → baseline + plan → review the diff → run. */
 export class OzRestoreSheet extends LitElement {
   static properties = {
     record: { attribute: false },
@@ -155,6 +155,8 @@ export class OzRestoreSheet extends LitElement {
       this.projects = this.record.manifest.summary.projects.map((p) => p.n);
       this.prepared = null;
       this.error = "";
+    } else if ((changed.has("slots") || changed.has("projects")) && this.stage === "review") {
+      this.#replan();
     }
   }
 
@@ -186,9 +188,9 @@ export class OzRestoreSheet extends LitElement {
     }
   }
 
-  async #replan() {
+  #replan() {
     if (!this.prepared) return;
-    this.prepared = await replan(app, this.prepared, { slots: this.slots, projects: this.projects });
+    this.prepared = replan(this.prepared, { slots: this.slots, projects: this.projects });
   }
 
   async #run() {
@@ -204,8 +206,12 @@ export class OzRestoreSheet extends LitElement {
     const connected = this.#state.value.connection.status === "on";
     return html`<div class="stack">
       <p class="note">
-        First op-zoo backs up the OP-Z as it is now, then shows exactly what this restore would change. Nothing is written
-        until you say yes.
+        ${
+          this.#state.value.safetyBackup
+            ? "First op-zoo backs up the OP-Z as it is now, then shows exactly what this restore would change."
+            : "The safety backup is off (Device page): op-zoo reads only the slot map and plug list, then shows what this restore would change. Every project you pick ends up as the backup's copy."
+        }
+        Nothing is written until you say yes.
       </p>
       <fieldset>
         <legend class="label">put back</legend>
@@ -283,7 +289,11 @@ export class OzRestoreSheet extends LitElement {
           </ul>`
           : null
       }
-      <p class="note">Safety backup saved: ${p.safety.createdAt.slice(11, 16)}, listed as auto. It puts everything back if you change your mind.</p>
+      ${
+        p.safety
+          ? html`<p class="note">Safety backup saved: ${p.safety.createdAt.slice(11, 16)}, listed as auto. It puts everything back if you change your mind.</p>`
+          : html`<p class="note warn">No safety backup (turned off on the Device page). The projects were not compared first: each one you picked ends up as the backup's copy.</p>`
+      }
     </div>
     <button slot="actions" class="btn quiet" @click=${this.#close}>cancel</button>
     <button slot="actions" class="btn" @click=${() => {
@@ -309,7 +319,15 @@ export class OzRestoreSheet extends LitElement {
         ok
           ? html`<p><span class="dot green"></span> Restored and read back: the OP-Z matches the backup for what you picked.</p>`
           : html`<p class="note error" role="alert">${this.error}</p>
-            <p class="note">The safety backup ${this.prepared ? "is in your list (auto)" : "may not exist"}: restore it to go back to how the OP-Z was.</p>`
+            ${
+              this.prepared?.safety
+                ? html`<p class="note">The safety backup is in your list (auto): restore it to go back to how the OP-Z was.</p>`
+                : this.prepared
+                  ? html`<p class="note">No safety backup was made: restore a backup of your own to go back.</p>`
+                  : this.#state.value.safetyBackup
+                    ? html`<p class="note">The safety backup may not exist: restore it to go back to how the OP-Z was.</p>`
+                    : null
+            }`
       }
     </div>
     <button slot="actions" class="btn primary" @click=${this.#close}>done</button>`;
@@ -332,7 +350,9 @@ export class OzRestoreSheet extends LitElement {
     })();
     const heading =
       this.stage === "preparing"
-        ? "safety backup first"
+        ? this.#state.value.safetyBackup
+          ? "safety backup first"
+          : "reading the op-z"
         : this.stage === "review"
           ? "review the changes"
           : this.stage === "running"
@@ -345,10 +365,6 @@ export class OzRestoreSheet extends LitElement {
     return html`<oz-sheet .open=${this.open} heading=${heading} .dismissible=${this.stage !== "preparing" && this.stage !== "running"} @close=${this.#close}
       >${body}</oz-sheet
     >`;
-  }
-
-  updated(changed: Map<string, unknown>): void {
-    if ((changed.has("slots") || changed.has("projects")) && this.stage === "review") void this.#replan();
   }
 }
 
