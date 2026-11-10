@@ -1,26 +1,21 @@
 /*
  * supersaw — a JP-8000-style supersaw for the OP-Z's synth tracks (bass, lead, arp, chord).
  *
- *   P1  detune  macros: by default the side saws' spread, unison (0) to 100 cents for the outer pair (255) on a curve
- *               that keeps the bottom fine, with a little drift rising along it
- *   P2  mix     macros: by default the side saws over the centre on the JP-8000's curves (0 to 192), then a pair
- *               stacked a fifth, then an octave up (192 to 255)
+ *   P1   detune  how far the side saws spread around the centre one: unison (0) .. 100 cents for the outer pair (255),
+ *                on a curve that keeps the bottom of the knob fine and the top wide
+ *   P2   mix     0..128: the centre saw alone .. the side saws over it, on the JP-8000's gain curves;
+ *                129..255: the same mix back down to the centre alone, the centre saw an octave lower
+ *   pan  width   the side saws' stereo width: mono (0), 70 % (centre), 150 % (255); the voice itself is not panned
  *
- * What the knobs do is data: plug.json's table "macros" (dev/sdk/README.md § Tables) gives five columns (detune, side
- * level, width, drift, stack) as a base row plus a path per knob, waypoints at 0, 64, 128, 192 and 255. Constants on
- * the device, live in the workbench (npm run bench), like the tweaks.
+ * Seven band-limited saws per voice: a centre saw and three pairs of side saws at the JP-8000's relative offsets. The
+ * side saws are split into two groups spread apart (width); a high-pass that follows the centre saw takes the low
+ * beating mud out, as on the original. The host's ADSR (updated every block), velocity, the track's gain and level set
+ * the output, as on TE's engines (the OS applies neither level nor pan). P1, P2, the envelope knobs, level and pan are
+ * read each block, so the OP-Z's LFO on any of them works; the filter is the OS's (no flag 0x04).
  *
- * Up to 9 band-limited saws per voice: a centre saw and pairs of side saws at the JP-8000's relative offsets, each
- * drifting slowly at random (a new target every drift_time). The side saws are split into two groups panned apart
- * (width); a high-pass that follows the note takes the low beating mud out, as on the original. The host's ADSR
- * (updated every block), velocity, the track's gain, level and pan set the output, as on TE's engines
- * (opz_voice_gains: the OS applies neither level nor pan). P1, P2, the envelope knobs, level and pan are read each
- * block, so the OP-Z's LFO on any of them works; the filter is the OS's (no flag 0x04).
- *
- * CPU (opz cycles): about 126 Blackfin cycles per sample per voice with 7 saws on a chord around C4, 179 in the worst
- * block at the top of the keyboard. Each saw is a branch-free naive pass (two saws per loop) plus a PolyBLEP correction on the two samples
- * around each wrap, found per block, never per sample: the cost grows with the wraps, so the side saws fade out
- * above 5.5 kHz and every saw is silent past Nyquist.
+ * CPU (opz cycles): each saw is a branch-free naive pass (two saws per loop) plus a PolyBLEP correction on the two
+ * samples around each wrap, found per block, never per sample: the cost grows with the wraps, so the side saws fade
+ * out above 5.5 kHz and every saw is silent past Nyquist.
  *
  * The offsets and the mix curves follow Adam Szabo's published measurements of the JP-8000 ("How to Emulate the Super
  * Saw", 2010). No Roland or teenage engineering code.
@@ -30,12 +25,12 @@
 #include "opz_env.h"
 #include "opz_tweak.h"
 
-#define MAX_SAWS  9
-#define MAX_SIDE  4                     /* side saws per group: (MAX_SAWS - 1) / 2 */
+#define SAWS      7
+#define SIDE      3                     /* side saws per group: (SAWS - 1) / 2 */
 #define PCT       21474836              /* 1 % in Q31 */
-#define PERMIL    2147483               /* 0.1 % in Q31 */
-#define CENTS_OCT 3579139u              /* cents -> octaves in Q16, times 2^16 (65536 / 1200 * 65536) */
-#define DECI_OCT  357914u               /* tenths of a cent -> octaves in Q16, times 2^16 */
+#define CURVE     (50 * PCT)            /* P1's curve: halfway between straight and cubic */
+#define OUTER     5461                  /* 100 cents in octaves, Q16: the outer pair's detune at P1 = 255 */
+#define P2_MID    33024                 /* opz_param_u16 between bytes 128 (32896) and 129 (33153) */
 #define TOP_FADE  536870912u            /* 2^29: the side saws start fading (5.5 kHz) */
 #define TOP_GONE  759250125u            /* 2^29.5: they are gone (7.8 kHz); 158217 = 2^31 / ((TOP_GONE - TOP_FADE) >> 14) */
 
@@ -47,27 +42,19 @@
 
 /*
  * The side saws' offsets relative to the outer one (JP-8000: -0.110, -0.063, -0.020, 0, +0.020, +0.062, +0.107 of the
- * frequency at full detune), Q15, in the order they are added as the voice count grows: the outer pair, the middle
- * pair, the inner pair, then a pair between inner and middle. Group A plays left of centre, group B right of it; each
- * pair gives one saw to each group, alternating which side gets the flat one.
+ * frequency at full detune), Q15: the outer pair, the middle pair, the inner pair. Group A plays left of centre,
+ * group B right of it; each pair gives one saw to each group, alternating which side gets the flat one.
  */
-static const int16_t k_pos_a[MAX_SIDE] = { -32768, 18514, -5816, 12124 };
-static const int16_t k_pos_b[MAX_SIDE] = { 32002, -18730, 5931, -12452 };
-/* How many saws each group has for 1..9 saws (side saws are added in the order A0 B0 B1 A1 A2 B2 B3 A3). */
-static const uint8_t k_count_a[MAX_SAWS + 1] = { 0, 0, 1, 1, 1, 2, 3, 3, 3, 4 };
-static const uint8_t k_count_b[MAX_SAWS + 1] = { 0, 0, 0, 1, 2, 2, 2, 3, 4, 4 };
+static const int16_t k_pos_a[SIDE] = { -32768, 18514, -5816 };
+static const int16_t k_pos_b[SIDE] = { 32002, -18730, 5931 };
 
 /* ---- per-voice state: the host does not clear it between notes, init() does ------------------------------------ */
 typedef struct State {
-    uint32_t saw[MAX_SAWS];     /* naive saw values, phase + 2^31 (Q32 turns): [0] centre, [1..4] group A, [5..8] B */
+    uint32_t saw[SAWS];         /* naive saw values, phase + 2^31 (Q32 turns): [0] centre, [1..3] group A, [4..6] B */
     fract32 lp_l, lp_r;         /* the low-pass the high-pass subtracts */
     fract32 track_gain;         /* TE's gain for the voice's track, from init */
     fract32 amp;                /* velocity x track gain, set at note-on */
-    OpzGains gains;             /* the output gains (level, pan, key), ramped per sample */
-    uint32_t seed;              /* the drift's random generator */
-    int16_t drift[MAX_SAWS];    /* each saw's drift, -1..1 (Q15) of the macro's amount, gliding to its target */
-    int16_t target[MAX_SAWS];
-    int32_t drift_left;         /* blocks until the next targets */
+    OpzGains gains;             /* the output gains (level, key), ramped per sample */
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_VOICE_STATE_BYTES, "the voice state must fit in OPZ_VOICE_STATE_BYTES");
@@ -89,25 +76,22 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->track_gain = opz_track_gain(track);
-    s->seed = 0x2545f491u + track;
     uint32_t p = 0;
-    for (int k = 0; k < MAX_SAWS; k++, p += 0x9e3779b9u) s->saw[k] = p;
+    for (int k = 0; k < SAWS; k++, p += 0x9e3779b9u) s->saw[k] = p;
 }
 
-/* Velocity (x the track's gain, as TE's engines), the output gains restarting at their targets, the note stirred into
- * the drift's generator (the voices of a chord drift apart, the same way every time), and with the `phase` tweak on
- * "reset" every saw back to phase 0: the same hard attack on every note. Each store is one word, so render() can run
- * in the middle. Never store a frequency here (legato skips onNoteOn); params are not read (they are the note's
- * latched words, render gets every block's). */
+/* Velocity (x the track's gain, as TE's engines), the output gains restarting at their targets, and with the `phase`
+ * tweak on "reset" every saw back to phase 0: the same hard attack on every note. Each store is one word, so render()
+ * can run in the middle. Never store a frequency here (legato skips onNoteOn); params are not read (they are the
+ * note's latched words, render gets every block's). */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
-    (void)params;
+    (void)note; (void)params;
     State *s = state;
     s->amp = opz_mul_q31(opz_velocity_q31(velocity), s->track_gain);
-    s->seed ^= (uint32_t)note * 0x9e3779b9u;
     s->gains.started = 0;
     if (opz_tweak(OPZ_TWEAK_PHASE))
-        for (int k = 0; k < MAX_SAWS; k++) s->saw[k] = 0x80000000u;
+        for (int k = 0; k < SAWS; k++) s->saw[k] = 0x80000000u;
 }
 
 void onNoteOff(int note, void *state)
@@ -297,49 +281,6 @@ static inline fract32 env_block(fract32 *out, fract32 level, fract32 coef, fract
     return level;
 }
 
-/* P1 and P2 through the macro table: each column's base, plus where each knob sits on its path (four segments between
- * five waypoints, linear), clamped by the caller. Per block. */
-#define NCOL OPZ_TABLE_MACROS_COLS
-static void macros(int32_t *v, uint32_t p1, uint32_t p2)
-{
-    uint32_t a = (uint32_t)opz_param_u16(p1) << 2, b = (uint32_t)opz_param_u16(p2) << 2;   /* 0..3.99, Q16 */
-    int ra = 1 + (int)(a >> 16), rb = 6 + (int)(b >> 16);
-    int32_t fa = (int32_t)(a & 0xffff), fb = (int32_t)(b & 0xffff);
-    for (int c = 0; c < NCOL; c++) {
-        int32_t a0 = opz_table_at(MACROS, ra, c), a1 = opz_table_at(MACROS, ra + 1, c);
-        int32_t b0 = opz_table_at(MACROS, rb, c), b1 = opz_table_at(MACROS, rb + 1, c);
-        v[c] = opz_table_at(MACROS, 0, c) + a0 + (((a1 - a0) * fa) >> 16) + b0 + (((b1 - b0) * fb) >> 16);
-    }
-}
-
-/* The drift: every `period` blocks each saw draws a new target in -1..1, and glides to it by `leak` (Q15) a block. */
-static void drift_step(State *s, int32_t period, int32_t leak)
-{
-    if (s->drift_left <= 0) {
-        s->drift_left = period;
-        for (int k = 0; k < MAX_SAWS; k++) {
-            s->seed = s->seed * 1664525u + 1013904223u;
-            s->target[k] = (int16_t)(s->seed >> 16);
-        }
-    }
-    s->drift_left--;
-    for (int k = 0; k < MAX_SAWS; k++) s->drift[k] = (int16_t)(s->drift[k] + (((s->target[k] - s->drift[k]) * leak) >> 15));
-}
-
-/* The stack's interval in cents, rounded as the stack_snap tweak says: as it is, to semitones, or to the nearest of
- * unison, fifth, octave, octave and fifth, two octaves. */
-static int32_t snap_stack(int32_t cents)
-{
-    static const int16_t fifths[5] = { 0, 700, 1200, 1900, 2400 };
-    int32_t snap = opz_tweak(OPZ_TWEAK_STACK_SNAP);
-    if (snap == 1) return (cents + 50) / 100 * 100;
-    if (snap != 2) return cents;
-    int32_t best = 0;
-    for (int i = 1; i < 5; i++)
-        if (2 * cents >= fifths[i - 1] + fifths[i]) best = fifths[i];
-    return best;
-}
-
 void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
 {
     State *s = state;
@@ -347,100 +288,92 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], params[OPZ_P_DECAY], params[OPZ_P_SUSTAIN],
                                params[OPZ_P_RELEASE]);
 
-    /* ---- per block: the macros, the drift, the increments ------------------------------------------------------ */
-    int32_t saws = clampi(opz_tweak(OPZ_TWEAK_VOICES), 1, MAX_SAWS);
-    int na = k_count_a[saws], nb = k_count_b[saws];
-
+    /* ---- per block: the knobs, the increments ------------------------------------------------------------------ */
     /* pitch at the middle of the block (a glide moves in 1.5 ms steps), held below Nyquist */
     uint32_t inc = pitch + (uint32_t)(pitchSlope * (OPZ_BLOCK_FRAMES / 2));
     if (inc > 0x7fffffffu) inc = 0x7fffffffu;
 
-    /* P1 and P2 -> detune (the outer pair's offset, octaves Q16), side level, width, drift and stack */
-    int32_t v[NCOL];
-    macros(v, params[OPZ_P_P1], params[OPZ_P_P2]);
-    int32_t outer = (int32_t)(((uint32_t)clampi(v[OPZ_COL_MACROS_DETUNE], 0, 6000) * DECI_OCT) >> 16);
-    int32_t side = clampi(v[OPZ_COL_MACROS_SIDE], 0, 1000), width = clampi(v[OPZ_COL_MACROS_WIDTH], 0, 100);
-    int32_t drift = (int32_t)(((uint32_t)clampi(v[OPZ_COL_MACROS_DRIFT], 0, 500) * DECI_OCT) >> 16);
-    int32_t stack = (int32_t)(((uint32_t)snap_stack(clampi(v[OPZ_COL_MACROS_STACK], 0, 2400)) * CENTS_OCT) >> 16);
-    int pair = clampi(opz_tweak(OPZ_TWEAK_STACK_PAIR), 0, MAX_SIDE - 1);
+    /* P1 -> detune: d = x + curve (x^3 - x), then the outer pair's offset in octaves (Q16) */
+    fract32 x = opz_param_q31(params[OPZ_P_P1]);
+    fract32 d = opz_add_q31(x, opz_mul_q31(CURVE, opz_mul_q31(opz_mul_q31(x, x), x) - x));
+    int32_t outer = opz_mul_q31(d, OUTER);
 
-    /* the drift moves on even at 0, so turning it up never starts from a standstill */
-    int32_t period = (clampi(opz_tweak(OPZ_TWEAK_DRIFT_TIME), 100, 5000) * 45158) >> 16;   /* ms -> blocks */
-    drift_step(s, period, 65536 / period);
+    /* P2 -> the side mix m (0..1) and the centre's octave: up to byte 128 m rises with the knob, from 129 it falls
+     * back, the centre saw an octave down */
+    int32_t u2 = opz_param_u16(params[OPZ_P_P2]);
+    int sub = u2 > P2_MID;
+    uint32_t mu = sub ? (uint32_t)(65535 - u2) * 65795u : (uint32_t)u2 * 65281u;   /* 2^31 / 32639, 2^31 / 32896 */
+    fract32 m = mu > 0x7fffffffu ? OPZ_ONE : (fract32)mu;
 
-    /* the saws: the centre (silent at or past Nyquist, where a band-limited saw has nothing left), then each group
-     * (an empty group is cleared: the scratch holds another voice's block), two at a time. A saw's BLEP reciprocal is
-     * the note's divided by its pitch ratio: one multiply instead of a reciprocal. */
-    uint32_t r0 = opz_saw_recip(inc), c0 = s->saw[0], ic = inc, rc = r0;
-    if (drift) {
-        int32_t oct = (s->drift[0] * drift) >> 15;
-        ic = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(oct));
-        rc = ic >= 0x7fffffffu ? opz_saw_recip(ic) : opz_mul_u32_shr16(r0, opz_exp2_q16(-oct));
-    }
+    /* the saws: the centre (an octave down in P2's upper half; silent at or past Nyquist, where a band-limited saw has
+     * nothing left), then each group, two at a time. A saw's BLEP reciprocal is the note's divided by its pitch ratio:
+     * one multiply instead of a reciprocal. */
+    uint32_t r0 = opz_saw_recip(inc), c0 = s->saw[0];
+    uint32_t ic = sub ? inc >> 1 : inc, rc = sub && r0 < 0x80000000u ? r0 << 1 : r0;
     if (ic < 0x7fffffffu) {
         saw1(s_saws[0], &s->saw[0], ic, 1);
         saw_wraps(s_saws[0], c0, ic, rc);
     } else {
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) s_saws[0][i] = 0;
     }
-    uint32_t incs[2][MAX_SIDE], recips[2][MAX_SIDE], top = 0;
+    uint32_t incs[2][SIDE], recips[2][SIDE], top = 0;
     for (int g = 0; g < 2; g++) {
         const int16_t *pos = g ? k_pos_b : k_pos_a;
-        const int16_t *dr = &s->drift[1 + g * MAX_SIDE];
-        for (int j = 0; j < (g ? nb : na); j++) {
-            int32_t oct = ((pos[j] * outer) >> 15) + ((dr[j] * drift) >> 15) + (j == pair ? stack : 0);
+        for (int j = 0; j < SIDE; j++) {
+            int32_t oct = (pos[j] * outer) >> 15;
             uint32_t i = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(oct));
             incs[g][j] = i;
             recips[g][j] = i >= 0x7fffffffu ? opz_saw_recip(i) : opz_mul_u32_shr16(r0, opz_exp2_q16(-oct));
             if (i > top) top = i;
         }
     }
-    /* The side saws fade out while the highest one goes from 5.5 to 7.8 kHz (inc 2^29 to 2^29.5, notes from about F8;
-     * a stacked pair gets there sooner): only their first three harmonics are below Nyquist by then, and their wraps
-     * (one every eight samples or more often) would cost more than the OP-Z can give. Above, only the centre plays. */
+    /* The side saws fade out while the highest one goes from 5.5 to 7.8 kHz (inc 2^29 to 2^29.5, notes from about F8):
+     * only their first three harmonics are below Nyquist by then, and their wraps (one every eight samples or more
+     * often) would cost more than the OP-Z can give. Above, only the centre plays. */
     int32_t fade = top <= TOP_FADE ? 32767 : top >= TOP_GONE ? 0 : (int32_t)((((TOP_GONE - top) >> 14) * 158217u) >> 16);
-    if (!fade) na = nb = 0;
     for (int g = 0; g < 2; g++) {
-        int n = g ? nb : na;
-        uint32_t *saw = &s->saw[1 + g * MAX_SIDE];
+        uint32_t *saw = &s->saw[1 + g * SIDE];
         fract32 *acc = s_saws[1 + g];
-        if (!n)
+        if (!fade) {   /* the scratch holds another voice's block */
             for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) acc[i] = 0;
-        for (int j = 0; j < n; j += 2) {
-            uint32_t a = saw[j];
-            if (j + 1 < n) {
-                uint32_t b = saw[j + 1];
-                saw2(acc, &saw[j], incs[g][j], incs[g][j + 1], !j);
-                saw_wraps(acc, b, incs[g][j + 1], recips[g][j + 1]);
-            } else {
-                saw1(acc, &saw[j], incs[g][j], !j);
-            }
-            saw_wraps(acc, a, incs[g][j], recips[g][j]);
+            continue;
         }
+        uint32_t a = saw[0], b = saw[1], c = saw[2];
+        saw2(acc, &saw[0], incs[g][0], incs[g][1], 1);
+        saw1(acc, &saw[2], incs[g][2], 0);
+        saw_wraps(acc, a, incs[g][0], recips[g][0]);
+        saw_wraps(acc, b, incs[g][1], recips[g][1]);
+        saw_wraps(acc, c, incs[g][2], recips[g][2]);
     }
 
-    /* the side level -> the JP-8000's centre and side gains (halved), faded at the top, and the stereo width */
-    fract32 m = side * PERMIL;
+    /* the side mix -> the JP-8000's centre and side gains (halved), faded at the top */
     fract32 gs = GS_C0 + opz_mul_q31(m, GS_C1) - opz_mul_q31(opz_mul_q31(m, m), GS_C2);
     gs = opz_mul_q31(gs, fade << 16);
     Mix k;
     k.gc = (OPZ_ONE - opz_mul_q31(m, GC_SLOPE)) >> 18;   /* a quarter: c16 is a full-scale saw */
     k.gs = gs >> 15;                                      /* the full side gain: the groups' sum is an eighth */
-    k.gw = opz_mul_q31(gs, width * PCT) >> 15;
 
-    /* level x velocity x track x key, balanced by pan: the OS applies neither level nor pan */
-    fract32 dl, dr;
-    opz_voice_gains(&s->gains, params, s->amp, opz_key_gain(inc), &dl, &dr);
+    /* pan -> the stereo width, Q30: mono (0), 70 % (128), 150 % (255), linear on each side */
+    int32_t u = opz_param_u16(params[OPZ_P_PAN]);
+    int32_t width = u <= 32896 ? u * 22848 : 751619277 + (u - 32896) * 26318;
+    k.gw = opz_mul_q31(gs, width) >> 14;
 
-    /* the high-pass's corner: `hpf` % of the note's frequency (0: off) */
-    int32_t hpf = clampi(opz_tweak(OPZ_TWEAK_HPF), 0, 200);
-    k.a = hpf ? opz_onepole_coef(opz_mul_u32_shr16_sat(inc, (uint32_t)(hpf * 5243) >> 3)) >> 16 : 0;
-    fract32 lp[2] = { hpf ? s->lp_l : 0, hpf ? s->lp_r : 0 };
+    /* level x velocity x track x key: the OS applies no level; pan is the width, so both sides get the same gain */
+    fract32 gain = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), opz_key_gain(inc));
+    if (!s->gains.started) {
+        s->gains.l = gain;
+        s->gains.r = gain;
+        s->gains.started = 1;
+    }
+    fract32 dl = opz_sub_q31(gain, s->gains.l) >> 8, dr = opz_sub_q31(gain, s->gains.r) >> 8;
+
+    /* the high-pass's corner at the centre saw's fundamental */
+    k.a = opz_onepole_coef(ic) >> 16;
+    fract32 lp[2] = { s->lp_l, s->lp_r };
 
     /* ---- per sample ------------------------------------------------------------------------------------------- */
     fract32 level = OPZ_ADSR_LEVEL(env), coef = OPZ_ADSR_COEF(env), step = OPZ_ADSR_STEP(env);
-    if (hpf) stereo_block(&k, lp, 1);
-    else stereo_block(&k, lp, 0);
+    stereo_block(&k, lp, 1);
     if (!step) {
         level = env_block(out, level, coef, 0, &s->gains, dl, dr, 0);
     } else if (coef == OPZ_ONE && OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN) {

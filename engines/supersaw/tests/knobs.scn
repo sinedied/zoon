@@ -1,5 +1,5 @@
-# supersaw: P1 (detune) and P2 (mix) swept under a chord with pitch bends, then both at 0 and at 255 on the lowest and
-# highest notes.
+# supersaw: P1 (detune), P2 (mix) and pan (width: mono, 70 %, 150 %) swept under a chord with pitch bends, then P1 and
+# P2 at 0 and at 255 on the lowest and highest notes.
 tempo 120
 steps 32
 tail 2.0
@@ -8,6 +8,7 @@ track chord
 preset 0   0   10 80  220 60 0   0   128 0   128 200 0   128        100   255    0      0
 sweep p1 0 255 0 16
 sweep p2 0 255 0 16
+sweep pan 0 255 0 16
 note 0 C3 14 90
 note 0 E3 14 90
 note 0 G3 14 90
@@ -17,6 +18,7 @@ bend 10 -200
 bend 14 0
 param p1 255 16
 param p2 255 16
+param pan 128 16
 note 16 C-1 6 127
 note 24 G9 6 127
 param p1 0 24

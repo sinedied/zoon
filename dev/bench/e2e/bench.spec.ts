@@ -133,7 +133,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
 }) => {
   await open(page);
   const titles = await page.locator("details > summary h2").allTextContents();
-  expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "tables", "presets", "fx", "global", "output"]);
+  expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "presets", "fx", "global", "output"]);
   await page.locator("summary", { hasText: "fx" }).click();
   const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
   const fx2 = page.getByRole("region", { name: "fx 2", exact: true });
@@ -223,23 +223,27 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
 
 test("the tweaks and the tables fold, under the engine and above the OP-Z; none, no section", async ({ page }) => {
   await open(page);
-  // the tweaks fold as the tables do
+  // the tweaks fold; supersaw has no tables: no tables section
   const tweakFold = page.locator("summary", { hasText: "tweaks" });
   await tweakFold.click();
-  await expect(page.getByRole("slider", { name: "voices" })).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "phase" })).toHaveCount(0);
   await tweakFold.click();
-  await expect(page.getByRole("slider", { name: "voices" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "phase" })).toBeVisible();
+  await expect(page.locator("summary", { hasText: "tables" })).toHaveCount(0);
   const engineBox = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
   expect((await tweakFold.boundingBox())!.y).toBeGreaterThanOrEqual(engineBox.y + engineBox.height - 1);
+
+  // tonic has both: the tables right under the tweaks, above the OP-Z, folding too
+  await pick(page, "engines/tonic");
+  await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
   const tweaks = (await page.getByRole("region", { name: "tweaks" }).boundingBox())!;
   const tables = page.locator("summary", { hasText: "tables" });
   const device = (await page.getByRole("region", { name: "op-z" }).boundingBox())!;
   const top = (await tables.boundingBox())!.y;
   expect(top).toBeGreaterThanOrEqual(tweaks.y + tweaks.height - 1);
   expect(top).toBeLessThan(device.y);
-  // still a fold
   await tables.click();
-  await expect(page.getByRole("combobox", { name: /macros/ })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: /kit/ })).toHaveCount(0);
   await tables.click();
   await expect(page.locator("wb-tables")).toBeVisible();
 
@@ -650,9 +654,9 @@ test.describe("on a copy of an engine", () => {
     const before = await boxes();
     await expect(save).toBeDisabled();
     await expect(line.getByText("0 changes")).toBeVisible();
-    const voices = page.getByRole("slider", { name: "voices" });
-    await voices.focus();
-    await page.keyboard.press("ArrowDown");
+    const phase = page.getByRole("slider", { name: "phase" });
+    await phase.focus();
+    await page.keyboard.press("ArrowUp");
     await expect(line.getByText("1 change", { exact: true })).toBeVisible();
     await expect(save).toBeEnabled();
     expect(await boxes()).toEqual(before);
@@ -665,8 +669,8 @@ test.describe("on a copy of an engine", () => {
     await open(page, `engines/${id}`);
     const line = page.getByRole("group", { name: "tweak actions" });
     const menu = line.getByRole("button", { name: /^snapshots/ });
-    const voices = page.getByRole("slider", { name: "voices" });
-    const original = await voices.getAttribute("aria-valuenow");
+    const phase = page.getByRole("slider", { name: "phase" });
+    const original = await phase.getAttribute("aria-valuenow");
     await expect(menu).toHaveText("snapshots");
 
     // + keeps the current tweaks under a name (a default one is offered); names are lowercase as they are typed
@@ -681,9 +685,9 @@ test.describe("on a copy of an engine", () => {
     await expect(page.getByRole("list", { name: "snapshots" })).toBeHidden();
 
     // change a tweak, keep it as a second one: the current snapshot
-    await voices.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(voices).not.toHaveAttribute("aria-valuenow", original!);
+    await phase.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(phase).not.toHaveAttribute("aria-valuenow", original!);
     await menu.click();
     await page.getByRole("button", { name: "new snapshot" }).click();
     await name.fill("");
@@ -706,7 +710,7 @@ test.describe("on a copy of an engine", () => {
 
     // a click loads one back
     await page.getByRole("button", { name: "wide", exact: true }).click();
-    await expect(voices).toHaveAttribute("aria-valuenow", original!);
+    await expect(phase).toHaveAttribute("aria-valuenow", original!);
     await expect(line.getByText("0 changes")).toBeVisible();
     await expect(menu).toHaveText("wide");
 
