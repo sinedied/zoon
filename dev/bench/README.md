@@ -41,15 +41,22 @@ Top to bottom, in one column on a phone:
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
   groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
   logo's single dial replaces the wordmark).
-- **The engine and its tweaks:** the engine's name and summary, its kind and folder on the left; on the right the
-  **tweaks**, hidden integer parameters from `plug.json` `"tweaks"` read by the engine with `opz_tweak()`
-  ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs in four columns (in detents when a tweak has labels
-  or few steps; a yellow dot marks one changed from plug.json). Under them, one line that never moves: the **snapshots**
-  menu (the tweaks and tables, kept in this browser, lowercase names: click one to load it, × on the hovered row deletes it,
-  "+ keep these tweaks" names the current ones; the current snapshot has the blue dot), reset, how many tweaks differ
-  from plug.json ("3 changes") and **save as defaults**, which writes the current values into plug.json as the tweaks'
-  defaults (and the tables' values): the constants the device build compiles in (run `opz sim`, `golden` and `cycles`
-  after it: the device sound changed). Snapshots keep the tables too.
+- **The engine:** its name and summary, its kind and folder.
+- **Tweaks** (folding, open at first; only for an engine with `plug.json` `"tweaks"`): hidden integer parameters read by
+  the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs laid out as the
+  tables' columns (in detents when a tweak has labels or few steps; a yellow dot marks one changed from plug.json).
+  Under them, one line that never moves: the **snapshots** menu (the tweaks and tables, kept in this browser, lowercase
+  names: click one to load it, × on the hovered row deletes it, "+ keep these tweaks" names the current ones; the
+  current snapshot has the blue dot), reset, how many tweaks differ from plug.json ("3 changes") and **save as
+  defaults**, which writes the current values into plug.json as the tweaks' defaults (and the tables' values): the
+  constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound changed).
+  Snapshots keep the tables too.
+- **Tables**, under the tweaks and above the OP-Z (folding, open at first; only for an engine with `plug.json`
+  `"tables"`, [dev/sdk/README.md § Tables](../sdk/README.md#tables)): for each table the row it shows (a
+  `"follow": "key"` table jumps to the drum key you play; ‹ › and the menu pick any row), that row's columns as knobs
+  (labels, units, decimals; a yellow dot marks a cell changed from plug.json), reset row and reset table; under them
+  how many cells differ and **save as defaults**, which writes the tables (and the tweaks) into plug.json. Edits reach
+  the engine live (`ws_table`), as tweaks do.
 - **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
   (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
   while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other
@@ -64,12 +71,6 @@ Top to bottom, in one column on a phone:
   down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
   manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
   arpeggiate from the sequencer clock, also while it's stopped.
-- **Tables** (folding, open at first; only for an engine with `plug.json` `"tables"`,
-  [dev/sdk/README.md § Tables](../sdk/README.md#tables)): for each table the row it shows (a `"follow": "key"` table
-  jumps to the drum key you play; ‹ › and the menu pick any row), that row's columns as knobs (labels, units,
-  decimals; a yellow dot marks a cell changed from plug.json), reset row and reset table; under them how many cells
-  differ and **save as defaults**, which writes the tables (and the tweaks) into plug.json. Edits reach the engine
-  live (`ws_table`), as tweaks do.
 - **Presets** (folding): the engine's presets for the track's slot as one-line chips (index, name); a click loads one
   (its 18 bytes and octave) and fills its chip until a knob changes the sound. **Write mode** (yellow): a chip takes the
   current sound over, keeping its name, and **+** opens a name field in the row (up to 11 characters, Enter saves) for a

@@ -9,11 +9,11 @@ import { anchorPopover } from "./popover.ts";
 import "./wb-knob.ts";
 
 /**
- * Hidden tweak parameters of the engine (plug.json "tweaks") as knobs in four columns (in detents when a tweak has
- * labels or few steps), then one action line that keeps its place whatever happens: the snapshots menu (kept in this
- * browser: click one to load it, × to delete it, + to keep the current tweaks under a name), reset, how many tweaks
- * differ from plug.json and "save as defaults", which writes the values into plug.json as the tweaks' defaults (the
- * device build's constants).
+ * Hidden tweak parameters of the engine (plug.json "tweaks") as knobs (in detents when a tweak has labels or few
+ * steps), laid out as the tables' columns, then one action line that keeps its place whatever happens: the snapshots
+ * menu (kept in this browser: click one to load it, × to delete it, + to keep the current tweaks under a name), reset,
+ * how many tweaks differ from plug.json and "save as defaults", which writes the values into plug.json as the tweaks'
+ * defaults (the device build's constants).
  */
 export class WbTweaks extends LitElement {
   static properties = { naming: { state: true } };
@@ -37,7 +37,7 @@ export class WbTweaks extends LitElement {
       }
       .grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
         row-gap: var(--s3);
         justify-items: center;
       }
@@ -384,13 +384,7 @@ export class WbTweaks extends LitElement {
     const s = this.#state.value;
     const engine = bench.engine;
     const defs = engine?.manifest.tweaks ?? [];
-    if (!engine) return html``;
-    if (!defs.length) {
-      return html`<p class="note">
-        No tweaks: list hidden parameters in plug.json <code>"tweaks"</code> and read them with
-        <code>opz_tweak(OPZ_TWEAK_NAME)</code> (dev/sdk/README.md § Tweaks).
-      </p>`;
-    }
+    if (!engine || !defs.length) return html``;
     const n = changedTweaks(defs, s.tweaks).length;
     const current = s.snapshots.some((x) => x.name === this.#current) ? this.#current : "";
     return html`

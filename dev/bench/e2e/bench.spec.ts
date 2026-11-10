@@ -133,7 +133,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
 }) => {
   await open(page);
   const titles = await page.locator("details > summary h2").allTextContents();
-  expect(titles.map((t) => t.toLowerCase())).toEqual(["presets", "fx", "global", "output"]);
+  expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "tables", "presets", "fx", "global", "output"]);
   await page.locator("summary", { hasText: "fx" }).click();
   const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
   const fx2 = page.getByRole("region", { name: "fx 2", exact: true });
@@ -221,11 +221,46 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(page.getByRole("region", { name: "midi" }).locator("p")).toHaveCount(0);
 });
 
+test("the tweaks and the tables fold, under the engine and above the OP-Z; none, no section", async ({ page }) => {
+  await open(page);
+  // the tweaks fold as the tables do
+  const tweakFold = page.locator("summary", { hasText: "tweaks" });
+  await tweakFold.click();
+  await expect(page.getByRole("slider", { name: "voices" })).toHaveCount(0);
+  await tweakFold.click();
+  await expect(page.getByRole("slider", { name: "voices" })).toBeVisible();
+  const engineBox = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
+  expect((await tweakFold.boundingBox())!.y).toBeGreaterThanOrEqual(engineBox.y + engineBox.height - 1);
+  const tweaks = (await page.getByRole("region", { name: "tweaks" }).boundingBox())!;
+  const tables = page.locator("summary", { hasText: "tables" });
+  const device = (await page.getByRole("region", { name: "op-z" }).boundingBox())!;
+  const top = (await tables.boundingBox())!.y;
+  expect(top).toBeGreaterThanOrEqual(tweaks.y + tweaks.height - 1);
+  expect(top).toBeLessThan(device.y);
+  // still a fold
+  await tables.click();
+  await expect(page.getByRole("combobox", { name: /macros/ })).toHaveCount(0);
+  await tables.click();
+  await expect(page.locator("wb-tables")).toBeVisible();
+
+  // gater has a table but no tweaks: no tweaks label, knobs or blurb; its table right under the engine
+  await pick(page, "engines/gater");
+  await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "tweaks" })).toHaveCount(0);
+  await expect(page.locator("summary", { hasText: "tweaks" })).toHaveCount(0);
+  await expect(page.getByText(/no tweaks/i)).toHaveCount(0);
+  const engine = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
+  const gaterTables = (await page.locator("summary", { hasText: "tables" }).boundingBox())!;
+  const tape = (await page.getByRole("region", { name: "tape · gater" }).boundingBox())!;
+  expect(gaterTables.y).toBeGreaterThanOrEqual(engine.y + engine.height - 1);
+  expect(gaterTables.y).toBeLessThan(tape.y);
+});
+
 test.describe("an effect under test", () => {
   test("comes first, its source after the presets; the FX1/FX2 switch moves it", async ({ page }) => {
     await open(page, "engines/pingpong");
     const titles = await page.locator("details > summary h2").allTextContents();
-    expect(titles.map((t) => t.toLowerCase())).toEqual(["presets", "synth", "global", "output"]);
+    expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "presets", "synth", "global", "output"]);
     const fx = page.getByRole("region", { name: "fx", exact: true });
     const presets = page.locator("summary", { hasText: "presets" });
     expect((await fx.boundingBox())!.y).toBeLessThan((await presets.boundingBox())!.y);

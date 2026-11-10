@@ -5,7 +5,6 @@ import logo from "../assets/op-zoo.svg";
 import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement } from "../model/brand.ts";
-import { ENCODER_SHARE } from "../model/device.ts";
 import { engineGroups, isTapeFx, pickerLabel } from "../model/engines.ts";
 import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
@@ -55,9 +54,9 @@ function isTextField(e: Event): boolean {
 }
 
 /**
- * The workbench: the engine and its tweaks, the OP-Z (its encoders are P1, P2, filter and resonance; its keys play),
- * the envelope, LFO and mix rows under the encoders, then folding sections: the engine's tables (plug.json "tables",
- * when it has some), presets, the global controls (play,
+ * The workbench: the engine, then its tweaks and its tables in folding sections (each only when it has some), the
+ * OP-Z (its encoders are P1, P2, filter and resonance; its keys play), the envelope, LFO and mix rows under the
+ * encoders, then folding sections: presets, the global controls (play,
  * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters). The nav bar
  * holds the engine picker, one dot for the build and the checks (its popover has the details), the MIDI inputs and
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields.
@@ -371,25 +370,11 @@ export class WbApp extends LitElement {
       .stage {
         container-type: inline-size;
         --dev-w: max(100cqi, ${unsafeCSS(DEVICE_MIN)}px);
-        --enc-w: calc(var(--dev-w) * ${unsafeCSS(ENCODER_SHARE)});
         display: grid;
         gap: var(--s4);
       }
-      .head {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) repeat(4, var(--enc-w));
-        gap: var(--s4) 0;
-        padding-top: var(--s3);
-      }
       .facts {
-        padding-right: var(--s5);
-        min-width: 0;
-      }
-      .tweaks {
-        grid-column: 2 / -1;
-        display: grid;
-        gap: var(--s2);
-        align-content: start;
+        padding-top: var(--s3);
         min-width: 0;
       }
       h1 {
@@ -399,9 +384,6 @@ export class WbApp extends LitElement {
         gap: var(--s1) var(--s3);
         font-size: var(--text-3xl);
         margin-bottom: var(--s2);
-      }
-      h2.label {
-        font-size: var(--text-xs);
       }
       .summary {
         font-size: var(--text-sm);
@@ -446,15 +428,6 @@ export class WbApp extends LitElement {
         color: var(--ink-2);
       }
       @container (max-width: 760px) {
-        .head {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .facts {
-          padding-right: 0;
-        }
-        .tweaks {
-          grid-column: 1;
-        }
         h1 {
           font-size: var(--text-2xl);
         }
@@ -465,6 +438,18 @@ export class WbApp extends LitElement {
       }
       details + details {
         margin-top: 0;
+      }
+      /* the tweaks and the tables, between the engine and the OP-Z: the stage's gap spaces them, and two folds in a row
+       * stack as the sections below do */
+      .stage > details {
+        margin-top: 0;
+      }
+      .stage > details + details {
+        margin-top: calc(-1 * var(--s4));
+      }
+      /* the last fold sits right on the OP-Z, as folds sit on each other */
+      .stage > details:last-of-type {
+        margin-bottom: calc(-1 * var(--s4));
       }
       summary {
         display: flex;
@@ -850,13 +835,17 @@ export class WbApp extends LitElement {
       ${s.toast ? html`<div class="toast" role="status">${s.toast.text}</div>` : ""}
       <main>
         <div class="stage">
-          <div class="head">
-            <section class="facts" aria-label="engine">${this.#facts()}</section>
-            <section class="tweaks" aria-label="tweaks">
-              <h2 class="label">tweaks</h2>
-              <wb-tweaks></wb-tweaks>
-            </section>
-          </div>
+          <section class="facts" aria-label="engine">${this.#facts()}</section>
+          ${
+            bench.engine?.manifest.tweaks?.length
+              ? this.#section(
+                  "tweaks",
+                  "tweaks",
+                  html`<section class="tweaks" aria-label="tweaks"><wb-tweaks></wb-tweaks></section>`,
+                )
+              : ""
+          }
+          ${bench.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<wb-tables></wb-tables>`) : ""}
           ${
             fxMode
               ? html`<section class="fx-main" aria-label="fx">
@@ -865,7 +854,6 @@ export class WbApp extends LitElement {
               : this.#device()
           }
         </div>
-        ${bench.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<wb-tables></wb-tables>`) : ""}
         ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
         ${
           fxMode

@@ -101,14 +101,14 @@ export interface BenchState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["tables", "presets", "fx", "synth", "global", "output"] as const;
+export const SECTIONS = ["tweaks", "tables", "presets", "fx", "synth", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
 export const TEMPO_MAX = 240;
 
 export function defaultSections(): Sections {
-  return { tables: true, presets: false, fx: false, synth: true, global: false, output: true };
+  return { tweaks: true, tables: true, presets: false, fx: false, synth: true, global: false, output: true };
 }
 
 export function defaultChain(): BenchState["chain"] {

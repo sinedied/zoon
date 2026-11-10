@@ -281,6 +281,7 @@ describe("state", () => {
   it("remembers the folding sections", () => {
     const storage = new MemoryStorage();
     expect(parseSaved(null).sections).toEqual({
+      tweaks: true,
       tables: true,
       presets: false,
       fx: false,
@@ -288,7 +289,7 @@ describe("state", () => {
       global: false,
       output: true,
     });
-    const open = { tables: false, presets: true, fx: true, synth: false, global: true, output: false };
+    const open = { tweaks: false, tables: false, presets: true, fx: true, synth: false, global: true, output: false };
     save({ ...initialState(), sections: open }, storage);
     expect(loadSaved(storage).sections).toEqual(open);
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
