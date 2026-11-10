@@ -1,0 +1,28 @@
+# param_probe: keys 1-12 once each, two steps apart, every source with a known value. The mono note style (byte 100)
+# keeps one voice, so each source sounds alone for 250 ms. The tone's pitch reads the byte: f = 110 Hz x 2^(byte / 48).
+allow p1 p2 pitch filter host
+tempo 120
+steps 26
+tail 2.5
+track kick
+param portamento 200
+param note_style 100
+param filter 40
+param resonance 200
+param attack 77
+note 0 F3 1 100
+note 2 Gb3 1 100
+note 4 G3 1 80
+note 6 Ab3 1 100
+note 8 A3 1 100
+note 10 Bb3 1 100
+note 12 B3 1 100
+note 14 C4 1 100
+note 16 Db4 1 100
+bend 16 100
+bend 18 0
+note 18 D4 1 100
+note 20 Eb4 1 100
+note 22 E4 1 100
+expect sound 0 24
+expect busy 24

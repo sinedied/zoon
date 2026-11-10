@@ -1,8 +1,35 @@
 # Test engines
 
-Engines that exist to test the host, not to play: they keep test plug ids (62900–62999), are never released or
-added to the app's catalog (which reads only [engines/](../../engines/README.md)), and are built and checked with
-the same `opz` commands as any engine (`npm run opz -- check|sim|crashcheck|cycles dev/test-engines/<name>`; `opz
-check` with no argument includes them). Their slots stay recorded in
-[dev/sdk/memory-slots.md](../sdk/memory-slots.md). `host_probe` is the hardware A/B's test instrument
-([dev/docs/open-questions.md](../docs/open-questions.md), "Hardware A/B checklist").
+Engines that exist to test the host, not to play: they are never released or added to the app's release catalog
+(which reads only [engines/](../../engines/README.md)), and are built and checked with the same `opz` commands as any
+engine (`npm run opz -- check|sim|crashcheck|cycles dev/test-engines/<name>`; `opz check` with no argument includes
+them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the Sounds tab, on a
+spare project.
+
+| Folder | What it tests |
+|---|---|
+| [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../docs/open-questions.md), "Hardware A/B checklist") |
+| [param_probe](param_probe/README.md) | the extra-parameter routes of [dev/docs/extra-params.md](../docs/extra-params.md) (a drum engine with plug flag `0x04`) |
+
+## One identity for every test engine
+
+A plug can't be removed from an OP-Z: removing it leaves its definition and its memory slot in use, and every engine
+listed loads at boot. So every test engine uses **the probe identity** and replaces the last one installed instead of
+adding another:
+
+| | |
+|---|---|
+| `name` (device path `engines/host_probe.engine`) | `host_probe` |
+| Plug id | 62901 |
+| Memory slot | 58 (5 KB: keep test engines small) |
+
+- Don't run `opz new` for a test engine (it would allocate a new id and slot): copy a test engine's folder, keep the
+  identity, change `kind`, `trackmask` and `flags` as the test needs.
+- The OP-Z only re-imports a plug whose version increased: give the engine you install `engine_version` and
+  `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
+- Replacing an engine that is already loaded needs an OP-Z restart.
+
+**Highest version given so far: 2** (`param_probe`; `host_probe` has 1). Installing `host_probe` again after
+`param_probe` needs 3.
+
+The slot's row in [dev/sdk/memory-slots.md](../sdk/memory-slots.md) is the shared test identity.

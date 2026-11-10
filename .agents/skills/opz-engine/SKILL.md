@@ -22,6 +22,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot and
    records the slot in `dev/sdk/memory-slots.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
    An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
+   Test engines (`dev/test-engines/`) are the exception: they share the probe identity (AGENTS.md), never `opz new`.
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
    need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.

@@ -1,0 +1,16 @@
+{
+  "name": "host_probe",
+  "kind": "drum",
+  "summary": "Test drum engine for the extra-parameter routes: a click, then a tone whose pitch reads one source per key.",
+  "memoryslot": 58,
+  "engine_version": 2,
+  "plug": {
+    "id": 62901,
+    "version": 2,
+    "name": "host_probe",
+    "trackmask": 15,
+    "flags": 4,
+    "parameter_names": ["unused", "unused"]
+  },
+  "presets": "presets.json"
+}

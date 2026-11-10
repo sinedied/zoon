@@ -1,0 +1,14 @@
+# param_probe: key 5 (note-off and gate) held for 4 steps then released: 440 Hz while held, 220 Hz after the
+# note-off; key 1 (portamento) while the byte moves; key 13 repeats key 1.
+allow p1 p2 pitch filter host
+tempo 120
+steps 24
+tail 2.5
+track kick
+note 0 A3 4 100
+param portamento 0
+note 8 F3 8 100
+param portamento 255 12
+note 16 F4 1 100
+expect sound 0 20
+expect idle 40

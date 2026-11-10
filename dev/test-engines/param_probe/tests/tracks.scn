@@ -1,0 +1,18 @@
+# param_probe: key 8 (init's track) on the four drum tracks, and key 4 (the raw note) two octave presses down and up.
+allow p1 p2 pitch filter host
+tempo 120
+steps 20
+tail 2.5
+track kick
+note 0 C4 1 100
+note 8 Ab3 1 100
+track snare
+note 2 C4 1 100
+note 10 32 1 100
+track perc
+note 4 C4 1 100
+note 12 80 1 100
+track sample
+note 6 C4 1 100
+note 14 104 1 127
+expect sound 0 16

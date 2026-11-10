@@ -1,0 +1,16 @@
+# param_probe: key 10 (tempo) at 90 BPM while the sequencer plays (a click at every step), key 11 (no sample pack:
+# 110 Hz) and key 12 (the attack word) with the LFO on attack (target 128-159, sine, free 5.4 Hz, full depth).
+allow p1 p2 pitch filter host
+tempo 90
+steps 16
+tail 2.5
+track kick
+transport 0 play
+note 0 D4 8 100
+note 6 Eb4 1 100
+param lfo_depth 255
+param lfo_speed 192
+param lfo_target 140
+param lfo_shape 0
+note 10 E4 1 100
+expect sound 0 14
