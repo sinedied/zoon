@@ -53,10 +53,11 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 
 | Slot | Class | Engine | Plug id | Kind | Status |
 |---|---|---|---|---|---|
-| 26 | 10 KB | `supersaw` | 62900 | synth | scaffolded |
+| 26 | 10 KB | `supersaw` | 62900 | synth | retired: renamed `supasaw` (installed on a unit) |
 | 58 | 5 KB | `host_probe` | 62901 | any | test: the identity every test engine shares ([dev/test-engines](../test-engines/README.md)) |
 | 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
 | 23 | 10 KB | `thump` | 62904 | drum | scaffolded |
 | 22 | 10 KB | `kicklab` | 62905 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | scaffolded |
+| 20 | 10 KB | `supasaw` | 62907 | synth | scaffolded |

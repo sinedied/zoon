@@ -1,4 +1,4 @@
-# supersaw: the legato note style (byte 17 >= 171) moves the sounding voice to each new note without a new
+# supasaw: the legato note style (byte 17 >= 171) moves the sounding voice to each new note without a new
 # onNoteOn: the engine must follow `pitch` every block. Then mono (86..170) through the host's fade.
 tempo 120
 steps 16

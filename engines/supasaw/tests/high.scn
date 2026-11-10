@@ -1,4 +1,4 @@
-# supersaw: the top of the keyboard, where every saw's band-limiting works hardest: high notes held with full detune,
+# supasaw: the top of the keyboard, where every saw's band-limiting works hardest: high notes held with full detune,
 # bends past them, the LFO's vibrato at full depth and speed, then the lowest notes for contrast. No crash, no runaway
 # level, every voice freed.
 tempo 120
@@ -6,7 +6,7 @@ steps 32
 tail 1.5
 track lead
 #      P1  P2  A  D   S   R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 255 255 0  60  220 20 0   0   128 0   128 200 0   128        100   255    0      0
+preset 128 255 0  60  220 20 0   0   128 0   128 200 0   128        100   255    0      0
 note 0 C7 4 127
 note 0 G7 4 127
 note 0 C8 4 127

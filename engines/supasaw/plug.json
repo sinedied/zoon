@@ -1,0 +1,16 @@
+{
+  "name": "supasaw",
+  "kind": "synth",
+  "summary": "A JP-8000-style supersaw: seven saws spread in stereo; P1's upper half drives them, P2's drops the centre saw an octave.",
+  "memoryslot": 20,
+  "engine_version": 5,
+  "plug": {
+    "id": 62907,
+    "version": 5,
+    "name": "supasaw",
+    "trackmask": 240,
+    "flags": 0,
+    "parameter_names": ["detune", "mix"]
+  },
+  "presets": "presets.json"
+}

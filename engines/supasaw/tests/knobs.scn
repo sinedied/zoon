@@ -1,5 +1,5 @@
-# supersaw: P1 (detune), P2 (mix) and pan (width: mono, 70 %, 150 %) swept under a chord with pitch bends, then P1 and
-# P2 at 0 and at 255 on the lowest and highest notes.
+# supasaw: P1 (detune, then drive), P2 (mix) and pan (width: mono, 70 %, 150 %) swept under a chord with pitch
+# bends, then P1 and P2 at 0 and at 255 on the lowest and highest notes.
 tempo 120
 steps 32
 tail 2.0

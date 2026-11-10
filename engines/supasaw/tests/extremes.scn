@@ -1,4 +1,4 @@
-# supersaw: every parameter byte at 255 (legato, full LFO, portamento, long release; attack aside so the voice is heard
+# supasaw: every parameter byte at 255 (legato, full LFO, portamento, long release; attack aside so the voice is heard
 # from the start), then every byte at 0 (level 0 mutes), on the lowest and highest notes at full velocity: no crash, no
 # runaway level, every voice freed.
 tempo 120
