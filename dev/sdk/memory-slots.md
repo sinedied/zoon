@@ -57,4 +57,5 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 | 58 | 5 KB | `host_probe` | 62901 | any | test: the identity every test engine shares ([dev/test-engines](../test-engines/README.md)) |
 | 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
+| 23 | 10 KB | `thump` | 62904 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | scaffolded |

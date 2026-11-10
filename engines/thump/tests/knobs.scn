@@ -1,0 +1,48 @@
+# thump: P1 (tune), P2 (punch/boom) and CHARACTER (release) swept on long ringing hits, the transient's length
+# (portamento) at 0, 128 and 255, a bend, then every knob at 0 and at 255 on the lowest and highest notes.
+allow host
+tempo 120
+steps 60
+tail 5.0
+track kick
+preset 128 128 0 255 128 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 G3 1 100
+sweep p1 0 255 0 8
+note 8 G3 1 100
+param p1 128 8
+sweep p2 0 255 8 16
+note 16 G3 1 100
+param p2 128 16
+sweep release 0 255 16 24
+param release 0 24
+param decay 90 24
+param portamento 0 24
+note 24 G3 1 100
+param portamento 128 28
+note 28 G3 1 100
+param portamento 255 32
+note 32 G3 1 100
+note 36 G3 1 100
+bend 37 200
+bend 39 -200
+bend 40 0
+param p1 0 42
+param p2 0 42
+param attack 0 42
+param decay 0 42
+param sustain 0 42
+param release 0 42
+param portamento 0 42
+note 42 5 1 127
+note 44 124 1 127
+param p1 255 48
+param p2 255 48
+param attack 255 48
+param decay 255 48
+param sustain 255 48
+param release 255 48
+param portamento 255 48
+note 48 5 1 127
+note 52 124 1 127
+expect sound 0 56
+expect voice_peak_below -6

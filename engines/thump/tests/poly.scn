@@ -1,0 +1,44 @@
+# thump: sixteenths with a long decay on two drum voices (each new hit steals the oldest), then the same in the
+# mono note style (byte 100: every hit fades the last).
+allow host
+tempo 140
+steps 32
+tail 2.5
+track kick
+preset 128 160 0 200 60 40 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 53 1 100
+note 1 58 1 100
+note 2 63 1 100
+note 3 68 1 100
+note 4 73 1 100
+note 5 54 1 100
+note 6 59 1 100
+note 7 64 1 100
+note 8 69 1 100
+note 9 74 1 100
+note 10 55 1 100
+note 11 60 1 100
+note 12 65 1 100
+note 13 70 1 100
+note 14 75 1 100
+note 15 56 1 100
+param note_style 100 16
+note 16 45 1 100
+note 17 52 1 100
+note 18 35 1 100
+note 19 42 1 100
+note 20 49 1 100
+note 21 32 1 100
+note 22 39 1 100
+note 23 46 1 100
+note 24 29 1 100
+note 25 36 1 100
+note 26 43 1 100
+note 27 50 1 100
+note 28 33 1 100
+note 29 40 1 100
+note 30 47 1 100
+note 31 30 1 100
+expect sound 0 31
+expect voice_peak_below -6
+expect busy 33

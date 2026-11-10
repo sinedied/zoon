@@ -1,0 +1,21 @@
+# thump: velocity 1, 30, 64, 100 and 127 at CHARACTER 0 (level and transient) and 200 (also the drive).
+allow host
+tempo 120
+steps 40
+tail 1.0
+track kick
+preset 128 128 0 110 0 0 0 0 128 0 128 200 0 128 100 255 0 0
+param release 0 0
+note 0 G3 1 1
+note 4 G3 1 30
+note 8 G3 1 64
+note 12 G3 1 100
+note 16 G3 1 127
+param release 200 20
+note 20 G3 1 1
+note 24 G3 1 30
+note 28 G3 1 64
+note 32 G3 1 100
+note 36 G3 1 127
+expect sound 0 38
+expect voice_peak_below -6

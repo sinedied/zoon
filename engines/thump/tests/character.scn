@@ -1,0 +1,61 @@
+# thump: every model (octave pages -2..+2: 808, 909, punch, fm, hard) at CHARACTER 0, 64, 128, 192 and 255
+# (the release knob), one G1 hit each, 4 steps apart.
+allow host
+tempo 120
+steps 100
+tail 1.0
+track kick
+preset 128 128 0 110 0 0 0 0 128 0 128 200 0 128 100 255 0 0
+param release 0 0
+note 0 7 1 100
+param release 64 4
+note 4 7 1 100
+param release 128 8
+note 8 7 1 100
+param release 192 12
+note 12 7 1 100
+param release 255 16
+note 16 7 1 100
+param release 0 20
+note 20 31 1 100
+param release 64 24
+note 24 31 1 100
+param release 128 28
+note 28 31 1 100
+param release 192 32
+note 32 31 1 100
+param release 255 36
+note 36 31 1 100
+param release 0 40
+note 40 55 1 100
+param release 64 44
+note 44 55 1 100
+param release 128 48
+note 48 55 1 100
+param release 192 52
+note 52 55 1 100
+param release 255 56
+note 56 55 1 100
+param release 0 60
+note 60 79 1 100
+param release 64 64
+note 64 79 1 100
+param release 128 68
+note 68 79 1 100
+param release 192 72
+note 72 79 1 100
+param release 255 76
+note 76 79 1 100
+param release 0 80
+note 80 103 1 100
+param release 64 84
+note 84 103 1 100
+param release 128 88
+note 88 103 1 100
+param release 192 92
+note 92 103 1 100
+param release 255 96
+note 96 103 1 100
+expect sound 0 99
+expect voice_peak_below -6
+expect idle 108
