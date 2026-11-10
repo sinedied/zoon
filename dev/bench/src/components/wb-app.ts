@@ -596,7 +596,7 @@ export class WbApp extends LitElement {
       <p class="summary">${m.summary}</p>
       <dl>
         <dt class="label">kind</dt>
-        <dd>${e.kind}</dd>
+        <dd class="data">${e.kind}</dd>
         <dt class="label">folder</dt>
         <dd class="data">${e.dir}</dd>
       </dl>
