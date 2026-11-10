@@ -44,7 +44,8 @@ package, the engine SDK, a simulator and the dev tools to build them.
 - 📦 **A library of backups** kept in the browser. Download, share or add `.zip` files, each with a manifest and
   per-file hashes.
 - 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
-  in curated engines, see what will change, reset to current, apply.
+  in curated engines, see what will change, reset to current, apply. A new engine's presets can be kept after a
+  restart (desktop Chrome/Edge, through disk mode); presets you stored yourself are never overwritten.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
   over https.

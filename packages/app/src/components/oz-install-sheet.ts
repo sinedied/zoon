@@ -1,5 +1,14 @@
-import type { CatalogLookup } from "@op-zoo/core";
+import type { Backup, CatalogLookup, UserPresetsEntry } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
+import { fullBackupUsbPart, pickDisk, switchToDiskMode } from "../flows/disk.ts";
+import {
+  cancelKeepPresets,
+  keepLines,
+  keepPresetsEntries,
+  type PreparedKeep,
+  prepareKeepPresets,
+  runKeepPresets,
+} from "../flows/presets.ts";
 import { TRACK_LABELS } from "../flows/restore.ts";
 import { executeInstall, type PreparedInstall, prepareInstall, type SlotEdit } from "../flows/sounds.ts";
 import { app, message } from "../state/app.ts";
@@ -8,11 +17,27 @@ import { base } from "../styles/shared.ts";
 import "./oz-sheet.ts";
 import "./oz-steps.ts";
 
-type Stage = "preparing" | "review" | "running" | "done" | "error";
+type Stage =
+  | "preparing"
+  | "review"
+  | "running"
+  | "done"
+  | "error"
+  | "keep-backup"
+  | "keep-disk"
+  | "keep-reading"
+  | "keep-review"
+  | "keep-running"
+  | "keep-done";
+
+/** Stages that must not be closed: something is being read or written. */
+const BUSY: readonly Stage[] = ["preparing", "running", "keep-backup", "keep-reading", "keep-running"];
 
 /**
  * Applying slot changes: baseline (safety backup unless off) → plan → review (every slot before → after) → install +
  * one slot-map write, verified by the package. Opened with `start(edits)`; emits `applied` on success and `close`.
+ * When the install added engines with presets, "done" offers to keep those presets after a restart: full safety
+ * backup (unless off) → disk mode → plan → confirm → write to the OP-Z's preset store, read back.
  */
 export class OzInstallSheet extends LitElement {
   static properties = {
@@ -21,14 +46,22 @@ export class OzInstallSheet extends LitElement {
     error: { state: true },
     restart: { state: true },
     open: { state: true },
+    keep: { state: true },
+    keepPlan: { state: true },
   };
   declare stage: Stage;
   declare prepared: PreparedInstall | null;
   declare error: string;
   declare restart: boolean;
   declare open: boolean;
+  /** Engines this install added that have presets. */
+  declare keep: UserPresetsEntry[];
+  declare keepPlan: PreparedKeep | null;
 
   #state = new StoreController(this, app.store);
+  #usbPart: Backup | null = null;
+  /** The keep-presets flow started (the demo's disk may be open). */
+  #keeping = false;
 
   static styles = [
     base,
@@ -53,6 +86,16 @@ export class OzInstallSheet extends LitElement {
       s {
         color: var(--ink-3);
       }
+      .xp {
+        display: inline-flex;
+        padding: 0 var(--s2);
+        border: 1px solid var(--yellow);
+        border-radius: var(--radius-round);
+        color: var(--yellow);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-xs);
+      }
     `,
   ];
 
@@ -63,6 +106,8 @@ export class OzInstallSheet extends LitElement {
     this.error = "";
     this.restart = false;
     this.open = false;
+    this.keep = [];
+    this.keepPlan = null;
   }
 
   async start(edits: SlotEdit[], catalog?: CatalogLookup): Promise<void> {
@@ -70,6 +115,10 @@ export class OzInstallSheet extends LitElement {
     this.stage = "preparing";
     this.error = "";
     this.prepared = null;
+    this.keep = [];
+    this.keepPlan = null;
+    this.#usbPart = null;
+    this.#keeping = false;
     try {
       this.prepared = await prepareInstall(app, edits, catalog);
       this.stage = "review";
@@ -84,6 +133,7 @@ export class OzInstallSheet extends LitElement {
     this.stage = "running";
     const result = await executeInstall(app, this.prepared);
     this.restart = result.restart;
+    this.keep = result.ok ? keepPresetsEntries(this.prepared.plan, result.added) : [];
     if (result.ok) {
       this.stage = "done";
       this.dispatchEvent(new CustomEvent("applied"));
@@ -94,10 +144,140 @@ export class OzInstallSheet extends LitElement {
   }
 
   #close = () => {
-    if (this.stage === "preparing" || this.stage === "running") return;
+    if (BUSY.includes(this.stage)) return;
+    if (this.#keeping && this.stage !== "keep-done") cancelKeepPresets(app);
+    this.#keeping = false;
     this.open = false;
     this.dispatchEvent(new CustomEvent("close"));
   };
+
+  // ── keep presets after a restart ──────────────────────────────────────────
+
+  #keepStart = async () => {
+    this.error = "";
+    this.#usbPart = null;
+    this.#keeping = true;
+    if (app.state.safetyBackup) {
+      this.stage = "keep-backup";
+      try {
+        this.#usbPart = await fullBackupUsbPart(app, "before keeping presets");
+      } catch (e) {
+        this.error = message(e);
+      }
+      if (!this.#usbPart) {
+        this.error ||= app.state.job?.error ?? "The safety backup failed, so nothing was changed.";
+        this.stage = "error";
+        return;
+      }
+    }
+    this.stage = "keep-disk";
+  };
+
+  #keepSwitch = async () => {
+    this.error = "";
+    try {
+      await switchToDiskMode(app);
+    } catch (e) {
+      this.error = message(e);
+    }
+  };
+
+  #keepPick = async () => {
+    this.error = "";
+    try {
+      const disk = await pickDisk(app, "readwrite");
+      if (!disk) return;
+      this.stage = "keep-reading";
+      const prepared = await prepareKeepPresets(app, disk, this.keep, this.#usbPart);
+      if (prepared) {
+        this.keepPlan = prepared;
+        this.stage = "keep-review";
+        return;
+      }
+      this.error = app.state.job?.error ?? "Reading the disk failed.";
+    } catch (e) {
+      this.error = message(e);
+    }
+    this.stage = "keep-disk";
+  };
+
+  async #keepRun() {
+    if (!this.keepPlan) return;
+    this.stage = "keep-running";
+    if (await runKeepPresets(app, this.keepPlan)) this.stage = "keep-done";
+    else {
+      this.error = app.state.job?.error ?? "Stopped.";
+      this.stage = "error";
+    }
+  }
+
+  #keepBody() {
+    const s = this.#state.value;
+    const job = s.job;
+    const demo = s.connection.via === "demo";
+    switch (this.stage) {
+      case "keep-disk":
+        return html`<div class="stack">
+            <p class="note">
+              ${this.#usbPart ? "Safety backup done. " : ""}Switch the OP-Z off, then on while holding <b>track</b>: it
+              shows up as a disk named OP-Z. Or let op-zoo ask it to restart as a disk.
+            </p>
+            ${this.error ? html`<p class="note error" role="alert">${this.error}</p>` : null}
+          </div>
+          ${
+            s.connection.status === "on"
+              ? html`<button slot="actions" class="btn" @click=${this.#keepSwitch}>
+                switch for me <span class="xp">experimental</span>
+              </button>`
+              : null
+          }
+          <button slot="actions" class="btn primary" @click=${this.#keepPick}>pick the OP-Z disk…</button>`;
+      case "keep-review": {
+        const prepared = this.keepPlan;
+        if (!prepared) return null;
+        const changed = prepared.plan.changed;
+        return html`<div class="stack">
+            <ul>
+              ${keepLines(prepared.plan).map(
+                (l) => html`<li><span class="dot ${l.skipped ? "" : "yellow"}"></span><span>${l.text}</span></li>`,
+              )}
+            </ul>
+            ${
+              !changed
+                ? null
+                : prepared.backupId
+                  ? html`<p class="note">A full safety backup with the OP-Z's preset store is in your list (auto).</p>`
+                  : html`<p class="note warn">No safety backup (turned off on the Device page).</p>`
+            }
+          </div>
+          ${
+            changed
+              ? html`<button slot="actions" class="btn quiet" @click=${this.#close}>cancel</button>
+                <button slot="actions" class="btn primary" @click=${() => this.#keepRun()}>write to the disk</button>`
+              : html`<button slot="actions" class="btn primary" @click=${this.#close}>close</button>`
+          }`;
+      }
+      case "keep-done":
+        return html`<div class="stack">
+            <p><span class="dot green"></span> Written and read back.</p>
+            <p class="note">
+              ${
+                demo
+                  ? "The demo OP-Z took the presets and restarted."
+                  : "Eject the OP-Z disk (Finder or Explorer): the OP-Z takes the presets and restarts. They stay after every restart."
+              }
+            </p>
+          </div>
+          <button slot="actions" class="btn primary" @click=${this.#close}>done</button>`;
+      default:
+        return html`<div class="stack">
+          <oz-steps .steps=${job?.steps ?? []} .phase=${job?.phase ?? ""}></oz-steps>
+          <p class="note">
+            ${this.stage === "keep-backup" ? "Keep the OP-Z connected and switched on." : "Keep the OP-Z disk connected."}
+          </p>
+        </div>`;
+    }
+  }
 
   #body() {
     const job = this.#state.value.job;
@@ -145,7 +325,9 @@ export class OzInstallSheet extends LitElement {
           <button slot="actions" class="btn primary" ?disabled=${plan.problems.length > 0 || plan.changes.length === 0} @click=${() => this.#apply()}>
             apply
           </button>`;
-      case "done":
+      case "done": {
+        const s = this.#state.value;
+        const canKeep = this.keep.length > 0 && (s.caps.disk || s.connection.via === "demo");
         return html`<div class="stack">
             <p><span class="dot green"></span> Installed and read back.</p>
             <p class="note ${this.restart ? "warn" : ""}">
@@ -155,8 +337,29 @@ export class OzInstallSheet extends LitElement {
                   : "On the OP-Z: hold the track key and tap a black key to pick a sound."
               }
             </p>
+            ${
+              this.keep.length
+                ? html`<p class="note">
+                  Presets of ${this.keep.map((k) => k.name).join(", ")} last until the OP-Z restarts.
+                  ${canKeep ? "op-zoo can add them to the OP-Z's preset store through disk mode; presets you stored stay as they are." : ""}
+                </p>`
+                : null
+            }
           </div>
+          ${
+            canKeep
+              ? html`<button slot="actions" class="btn" @click=${this.#keepStart}>keep presets after a restart</button>`
+              : null
+          }
           <button slot="actions" class="btn primary" @click=${this.#close}>done</button>`;
+      }
+      case "keep-backup":
+      case "keep-disk":
+      case "keep-reading":
+      case "keep-review":
+      case "keep-running":
+      case "keep-done":
+        return this.#keepBody();
       default:
         return html`<p class="note error" role="alert">${this.error}</p>
           <button slot="actions" class="btn primary" @click=${this.#close}>close</button>`;
@@ -170,11 +373,17 @@ export class OzInstallSheet extends LitElement {
       running: "installing",
       done: "done",
       error: "stopped",
+      "keep-backup": "safety backup first",
+      "keep-disk": "switch to disk mode",
+      "keep-reading": "reading the disk",
+      "keep-review": "keep these presets",
+      "keep-running": "writing the presets",
+      "keep-done": "presets kept",
     }[this.stage];
     return html`<oz-sheet
       .heading=${heading}
       .open=${this.open}
-      .dismissible=${this.stage !== "preparing" && this.stage !== "running"}
+      .dismissible=${!BUSY.includes(this.stage)}
       @close=${this.#close}
       >${this.#body()}</oz-sheet
     >`;

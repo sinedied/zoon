@@ -25,7 +25,7 @@ function picker(): Picker | null {
 }
 
 /** The demo has no Finder: eject its disk right after use so it is back in normal mode. */
-function ejectDemo(app: AppController): void {
+export function ejectDemo(app: AppController): void {
   if (!app.demo?.inContentMode) return;
   app.demo.eject();
   app.log("demo: disk ejected, the demo OP-Z imported it and restarted in normal mode");

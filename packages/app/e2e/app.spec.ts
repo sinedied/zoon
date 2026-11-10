@@ -69,6 +69,30 @@ test("demo: change a sound, then restore the backup to undo it", async ({ page }
   await expect(page.getByText("Restored and read back")).toBeVisible({ timeout: 45_000 });
 });
 
+test("demo: a new engine's presets are kept after a restart, with a full safety backup first", async ({ page }) => {
+  await page.goto("/");
+  await connectDemo(page);
+  await page.getByRole("link", { name: "sounds" }).filter({ visible: true }).click();
+  await page.getByRole("tab", { name: "bass" }).click();
+  await page.getByRole("button", { name: /^slot 3:/ }).click();
+  await page.getByRole("button", { name: /drift/ }).click();
+  await page.getByRole("button", { name: "review & apply" }).click();
+  await expect(page.getByRole("heading", { name: "review the changes" })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  await expect(page.getByText("Installed and read back.")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/Presets of drift last until the OP-Z restarts/)).toBeVisible();
+  await page.getByRole("button", { name: "keep presets after a restart" }).click();
+  await page.getByRole("button", { name: "pick the OP-Z disk…" }).click({ timeout: 45_000 });
+  await expect(page.getByText("drift: 4 presets kept after a restart.")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/full safety backup with the OP-Z's preset store/)).toBeVisible();
+  await page.getByRole("button", { name: "write to the disk" }).click();
+  await expect(page.getByText("The demo OP-Z took the presets and restarted.")).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "done", exact: true }).click();
+
+  await page.getByRole("link", { name: "backups" }).filter({ visible: true }).click();
+  await expect(page.getByRole("link").filter({ hasText: "full" }).filter({ hasText: "auto" })).toHaveCount(1);
+});
+
 test("demo: with the safety backup off, changes save no backup and the choice is remembered", async ({ page }) => {
   await page.goto("/");
   await connectDemo(page);

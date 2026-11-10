@@ -62,10 +62,15 @@ export function installSteps(plan: InstallPlan): StepLight[] {
   ];
 }
 
-export async function executeInstall(
-  app: AppController,
-  prepared: PreparedInstall,
-): Promise<{ ok: boolean; restart: boolean }> {
+export interface InstallOutcome {
+  ok: boolean;
+  /** An engine already on the OP-Z changed: it must restart. */
+  restart: boolean;
+  /** Engines whose plug was new on the OP-Z (not an update). */
+  added: string[];
+}
+
+export async function executeInstall(app: AppController, prepared: PreparedInstall): Promise<InstallOutcome> {
   const opz = app.opz;
   if (!opz) throw new Error("The OP-Z is no longer connected. Nothing was changed.");
   const job = app.startJob("install", "installing", installSteps(prepared.plan));
@@ -78,11 +83,11 @@ export async function executeInstall(
     );
     app.finishJob(job.id, "installed and verified");
     await app.readDevice();
-    return { ok: true, restart: Boolean(result?.restartNeeded) };
+    return { ok: true, restart: Boolean(result?.restartNeeded), added: result?.added ?? [] };
   } catch (e) {
     app.failJob(job.id, e);
     app.log(`install stopped: ${message(e)}`);
     await app.readDevice();
-    return { ok: false, restart: false };
+    return { ok: false, restart: false, added: [] };
   }
 }
