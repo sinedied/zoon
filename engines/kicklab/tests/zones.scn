@@ -1,0 +1,49 @@
+# kicklab: one key per family (808 long, techno, fm zap, gabber, lo-fi) at P2 0 (clean), 85 (punchy), 170
+# (driven) and 255 (destroyed), 4 steps apart.
+tempo 120
+steps 80
+tail 1.0
+track kick
+preset 128 85 0 110 0 0 0 0 128 0 128 200 0 128 100 255 0 0
+param p2 0 0
+note 0 53 1 100
+param p2 85 4
+note 4 53 1 100
+param p2 170 8
+note 8 53 1 100
+param p2 255 12
+note 12 53 1 100
+param p2 0 16
+note 16 60 1 100
+param p2 85 20
+note 20 60 1 100
+param p2 170 24
+note 24 60 1 100
+param p2 255 28
+note 28 60 1 100
+param p2 0 32
+note 32 65 1 100
+param p2 85 36
+note 36 65 1 100
+param p2 170 40
+note 40 65 1 100
+param p2 255 44
+note 44 65 1 100
+param p2 0 48
+note 48 70 1 100
+param p2 85 52
+note 52 70 1 100
+param p2 170 56
+note 56 70 1 100
+param p2 255 60
+note 60 70 1 100
+param p2 0 64
+note 64 74 1 100
+param p2 85 68
+note 68 74 1 100
+param p2 170 72
+note 72 74 1 100
+param p2 255 76
+note 76 74 1 100
+expect sound 0 79
+expect voice_peak_below -6

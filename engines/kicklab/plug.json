@@ -1,0 +1,369 @@
+{
+  "name": "kicklab",
+  "kind": "drum",
+  "summary": "A 24-key kick kit: 808s, techno, FM, hard and lo-fi kicks; P1 pitch, P2 clean to punchy, driven, destroyed.",
+  "memoryslot": 22,
+  "engine_version": 1,
+  "plug": {
+    "id": 62905,
+    "version": 1,
+    "name": "kicklab",
+    "trackmask": 15,
+    "flags": 8,
+    "parameter_names": ["pitch", "drive"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "level",
+      "default": 70,
+      "min": 10,
+      "max": 100,
+      "unit": "%",
+      "description": "every key's output level"
+    },
+    {
+      "name": "vel_drive",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "drive added per velocity step above 100 (removed below)"
+    }
+  ],
+  "tables": [
+    {
+      "name": "kit",
+      "description": "one kick per key",
+      "follow": "key",
+      "rows": [
+        "808 long",
+        "808 short",
+        "trap 808",
+        "909",
+        "909 hard",
+        "analog thud",
+        "house",
+        "techno",
+        "rumble",
+        "minimal",
+        "psy",
+        "dnb punch",
+        "fm zap",
+        "fm wood",
+        "electro",
+        "fm metal",
+        "hardstyle",
+        "gabber",
+        "industrial",
+        "distorted 808",
+        "boom bap",
+        "lo-fi",
+        "sub drop",
+        "tok"
+      ],
+      "columns": [
+        {
+          "name": "family",
+          "min": 0,
+          "max": 4,
+          "labels": ["analog", "techno", "fm", "hard", "lofi"],
+          "description": "which P2 path the key follows (the zones table)"
+        },
+        {
+          "name": "hz",
+          "min": 20,
+          "max": 200,
+          "unit": "Hz",
+          "description": "the body's pitch, before P1 and the octave"
+        },
+        {
+          "name": "sweep1",
+          "min": 0,
+          "max": 72,
+          "unit": "st",
+          "description": "punch sweep: the body starts this many semitones up and falls fast"
+        },
+        {
+          "name": "t1",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the punch sweep's time constant (1/e)"
+        },
+        {
+          "name": "sweep2",
+          "min": 0,
+          "max": 48,
+          "unit": "st",
+          "description": "boom sweep: a slower fall on top"
+        },
+        {
+          "name": "t2",
+          "min": 1,
+          "max": 5000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the boom sweep's time constant"
+        },
+        {
+          "name": "start",
+          "min": 0,
+          "max": 90,
+          "unit": "deg",
+          "description": "the body's starting phase: 90 starts at the top of the wave, a snap"
+        },
+        {
+          "name": "fm_ratio",
+          "min": 25,
+          "max": 800,
+          "decimals": 2,
+          "description": "the FM modulator's frequency over the body's"
+        },
+        {
+          "name": "fm_index",
+          "min": 0,
+          "max": 255,
+          "description": "FM depth (255: one turn of phase modulation), falling with fm_t"
+        },
+        {
+          "name": "fm_t",
+          "min": 1,
+          "max": 5000,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the FM depth's time constant"
+        },
+        {
+          "name": "fm_fb",
+          "min": 0,
+          "max": 255,
+          "description": "the modulator's feedback: grit"
+        },
+        {
+          "name": "click",
+          "min": 0,
+          "max": 255,
+          "description": "the transient's tick: a short high sine burst"
+        },
+        {
+          "name": "click_hz",
+          "min": 100,
+          "max": 8000,
+          "unit": "Hz",
+          "description": "the tick's pitch"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the transient's noise burst"
+        },
+        {
+          "name": "ncut",
+          "min": 100,
+          "max": 16000,
+          "unit": "Hz",
+          "description": "the noise's one-pole cutoff"
+        },
+        {
+          "name": "nhp",
+          "min": 0,
+          "max": 1,
+          "labels": ["low-pass", "high-pass"],
+          "description": "the noise's filter: low-pass, or high-pass at ncut"
+        },
+        {
+          "name": "tlen",
+          "min": 1,
+          "max": 200,
+          "unit": "ms",
+          "decimals": 1,
+          "description": "the transient's time constant"
+        },
+        {
+          "name": "curve",
+          "min": -100,
+          "max": 100,
+          "description": "an exponential under the decay: -100 a fast drop and a tail, 0 none (the release knob still shapes it)"
+        },
+        {
+          "name": "drive",
+          "min": 0,
+          "max": 255,
+          "description": "drive added to the zone's: a key already driven at P2 0"
+        },
+        {
+          "name": "level",
+          "min": 10,
+          "max": 200,
+          "unit": "%",
+          "description": "the key's output level"
+        }
+      ],
+      "values": [
+        [0, 45, 12, 40, 10, 800, 0, 100, 0, 80, 0, 40, 1200, 0, 4000, 0, 10, 10, 0, 100],
+        [0, 50, 14, 30, 8, 300, 0, 100, 0, 80, 0, 60, 1500, 0, 4000, 0, 10, -60, 0, 100],
+        [0, 40, 10, 50, 14, 1200, 0, 100, 0, 80, 0, 30, 1200, 0, 4000, 0, 10, 40, 20, 100],
+        [0, 50, 36, 25, 12, 250, 90, 100, 0, 80, 0, 150, 3000, 110, 7000, 1, 12, -55, 0, 100],
+        [0, 52, 42, 20, 14, 200, 90, 100, 0, 80, 0, 200, 3500, 150, 8000, 1, 10, -50, 40, 100],
+        [0, 55, 20, 30, 6, 150, 0, 100, 0, 80, 0, 50, 900, 40, 1500, 0, 20, -70, 0, 100],
+        [1, 52, 40, 18, 12, 200, 90, 100, 0, 80, 0, 160, 3500, 80, 8000, 1, 8, -45, 10, 100],
+        [1, 49, 48, 15, 14, 180, 90, 100, 0, 80, 0, 190, 4000, 70, 9000, 1, 8, -40, 20, 100],
+        [1, 45, 40, 20, 18, 400, 90, 100, 0, 80, 0, 120, 3000, 60, 600, 0, 20, -10, 60, 95],
+        [1, 60, 30, 10, 6, 60, 90, 100, 0, 80, 0, 220, 5000, 40, 10000, 1, 5, -80, 0, 100],
+        [1, 55, 48, 10, 10, 80, 90, 100, 0, 80, 0, 200, 4500, 60, 9000, 1, 6, -75, 30, 100],
+        [1, 58, 36, 12, 10, 120, 90, 100, 0, 80, 0, 230, 4000, 120, 7000, 1, 10, -70, 30, 100],
+        [2, 50, 24, 20, 8, 300, 0, 160, 150, 250, 40, 80, 2500, 30, 6000, 1, 10, -50, 0, 95],
+        [2, 65, 12, 10, 4, 60, 0, 270, 200, 60, 20, 60, 2000, 20, 5000, 1, 8, -80, 0, 95],
+        [2, 55, 60, 30, 12, 200, 0, 100, 120, 150, 80, 50, 2000, 0, 5000, 0, 10, -40, 20, 95],
+        [2, 50, 30, 15, 10, 200, 0, 350, 180, 120, 60, 80, 3000, 30, 8000, 1, 8, -55, 10, 90],
+        [3, 50, 36, 20, 20, 400, 90, 100, 0, 80, 0, 160, 2000, 60, 5000, 0, 15, -25, 120, 90],
+        [3, 52, 48, 15, 24, 300, 90, 100, 0, 80, 0, 200, 2500, 80, 6000, 1, 10, -30, 200, 85],
+        [3, 48, 40, 20, 16, 250, 90, 150, 60, 100, 100, 150, 1500, 200, 3000, 0, 20, -40, 150, 85],
+        [3, 45, 12, 40, 12, 900, 0, 100, 0, 80, 0, 40, 1200, 0, 4000, 0, 10, 0, 180, 85],
+        [4, 55, 20, 25, 8, 200, 90, 100, 0, 80, 0, 100, 2000, 150, 2500, 0, 25, -60, 30, 100],
+        [4, 50, 24, 25, 10, 250, 0, 100, 0, 80, 0, 80, 1500, 100, 3000, 0, 20, -50, 40, 100],
+        [4, 40, 6, 100, 24, 1500, 0, 100, 0, 80, 0, 0, 1000, 0, 2000, 0, 10, 30, 0, 100],
+        [4, 70, 30, 8, 4, 40, 90, 200, 80, 30, 0, 250, 5000, 60, 9000, 1, 5, -90, 20, 100]
+      ]
+    },
+    {
+      "name": "zones",
+      "description": "P2's path per family: waypoints at 0 (clean), 85 (punchy), 170 (driven) and 255 (destroyed), linear between",
+      "rows": [
+        "analog clean",
+        "analog punchy",
+        "analog driven",
+        "analog destroyed",
+        "techno clean",
+        "techno punchy",
+        "techno driven",
+        "techno destroyed",
+        "fm clean",
+        "fm punchy",
+        "fm driven",
+        "fm destroyed",
+        "hard clean",
+        "hard punchy",
+        "hard driven",
+        "hard destroyed",
+        "lofi clean",
+        "lofi punchy",
+        "lofi driven",
+        "lofi destroyed"
+      ],
+      "columns": [
+        {
+          "name": "drive",
+          "min": 0,
+          "max": 255,
+          "description": "gain into the soft clip (255: x32), plus the key's"
+        },
+        {
+          "name": "asym",
+          "min": 0,
+          "max": 255,
+          "description": "an offset before the clip: even harmonics"
+        },
+        {
+          "name": "fold",
+          "min": 0,
+          "max": 255,
+          "description": "the sine folder's share and gain"
+        },
+        {
+          "name": "clip",
+          "min": 0,
+          "max": 255,
+          "description": "a hard clip after them (255: x17 into it)"
+        },
+        {
+          "name": "crush",
+          "min": 0,
+          "max": 255,
+          "description": "fewer bits (up to 12 dropped) and, past 128, a lower rate"
+        },
+        {
+          "name": "fm",
+          "min": 0,
+          "max": 255,
+          "description": "added to the key's FM depth: grit"
+        },
+        {
+          "name": "trans",
+          "min": 0,
+          "max": 400,
+          "unit": "%",
+          "description": "the transient's level"
+        },
+        {
+          "name": "tlen",
+          "min": -200,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "the transient's length, in octaves"
+        },
+        {
+          "name": "tone",
+          "min": 200,
+          "max": 20000,
+          "unit": "Hz",
+          "description": "a one-pole low-pass after the shaping (16 kHz and up: open)"
+        },
+        {
+          "name": "clean",
+          "min": 0,
+          "max": 255,
+          "description": "the clean body mixed back in parallel"
+        },
+        {
+          "name": "gain",
+          "min": 10,
+          "max": 200,
+          "unit": "%",
+          "description": "make-up level"
+        },
+        {
+          "name": "sweep",
+          "min": -36,
+          "max": 36,
+          "unit": "st",
+          "description": "added to the punch sweep"
+        },
+        {
+          "name": "stime",
+          "min": -400,
+          "max": 400,
+          "unit": "oct",
+          "decimals": 2,
+          "description": "both sweeps' times, in octaves"
+        }
+      ],
+      "values": [
+        [0, 0, 0, 0, 0, 0, 70, 0, 20000, 0, 100, -6, 0],
+        [30, 40, 0, 0, 0, 0, 100, 0, 16000, 0, 85, 0, 0],
+        [110, 80, 20, 0, 0, 0, 120, 50, 10000, 30, 60, 6, 30],
+        [220, 60, 140, 140, 60, 30, 150, 50, 6000, 110, 50, 12, 50],
+        [0, 0, 0, 0, 0, 0, 60, -50, 20000, 0, 100, -12, -50],
+        [40, 20, 0, 0, 0, 0, 100, 0, 16000, 0, 80, 0, 0],
+        [130, 30, 0, 60, 0, 0, 150, 50, 9000, 40, 55, 6, 0],
+        [240, 40, 60, 200, 80, 20, 180, 100, 6000, 120, 55, 12, 20],
+        [0, 0, 0, 0, 0, 0, 70, 0, 20000, 0, 100, -6, 0],
+        [30, 0, 0, 0, 0, 60, 100, 0, 16000, 0, 85, 0, 0],
+        [80, 0, 30, 0, 0, 160, 120, 0, 10000, 40, 65, 6, 0],
+        [200, 30, 120, 120, 100, 220, 140, 50, 6000, 110, 60, 12, 30],
+        [0, 0, 0, 0, 0, 0, 80, 0, 16000, 0, 90, -6, 0],
+        [40, 30, 0, 30, 0, 0, 100, 0, 12000, 0, 70, 0, 0],
+        [120, 40, 40, 120, 0, 0, 130, 50, 8000, 60, 65, 6, 20],
+        [230, 50, 150, 220, 100, 40, 160, 50, 5000, 140, 60, 12, 40],
+        [0, 0, 0, 0, 0, 0, 70, 0, 12000, 0, 100, -6, 0],
+        [30, 30, 0, 0, 80, 0, 100, 0, 8000, 0, 90, 0, 0],
+        [80, 30, 0, 0, 160, 0, 120, 50, 5000, 40, 75, 6, 30],
+        [160, 40, 60, 80, 240, 30, 140, 50, 3000, 100, 60, 12, 50]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+# kicklab: sixteenths with a long decay on two drum voices (each new hit steals the oldest), every key in turn.
+tempo 140
+steps 24
+tail 2.5
+track kick
+preset 128 120 0 200 60 40 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 53 1 100
+note 1 54 1 100
+note 2 55 1 100
+note 3 56 1 100
+note 4 57 1 100
+note 5 58 1 100
+note 6 59 1 100
+note 7 60 1 100
+note 8 61 1 100
+note 9 62 1 100
+note 10 63 1 100
+note 11 64 1 100
+note 12 65 1 100
+note 13 66 1 100
+note 14 67 1 100
+note 15 68 1 100
+note 16 69 1 100
+note 17 70 1 100
+note 18 71 1 100
+note 19 72 1 100
+note 20 73 1 100
+note 21 74 1 100
+note 22 75 1 100
+note 23 76 1 100
+expect sound 0 23
+expect voice_peak_below -6
+expect busy 25
