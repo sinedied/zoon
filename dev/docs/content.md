@@ -104,7 +104,7 @@ user-mask presets of `config/userPresets.dat` [code, proven]. Ways back after a 
 |---|---|---|
 | Re-push a `plugs[]` patch (no version bump) | until the next restart | proven (H-6) |
 | Boot file `settings/plugs_patch.json` | **one** restart per write | code only (H-7 not run) |
-| **Bake into `config/userPresets.dat` on the content disk** | yes, OS-maintained, no computer needed | proven (H-9) |
+| **Bake into `config/userPresets.dat` on the content disk** | yes, OS-maintained, no computer needed | proven (H-9); the app offers it after an install that adds a plug (below) |
 | User stores by hand (track + white key 2 s) | yes | proven |
 
 **`userPresets.dat`** (LE): `u16` version **1** + exactly **200 records × 1,756 B** = **351,202 B**. Record: preset
@@ -118,6 +118,12 @@ bit past 13, parse→write round-trips; back the file up; change only op-zoo plu
 a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in
 place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even
 if the device had none; an identical checksum is skipped.
+
+op-zoo's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@op-zoo/core`) is stricter: the app offers it
+only for engines an install just **added** (their plug id was not in `plugs.json`), and only a plug with **no
+record** gets one (a free id-0 record, zeroed). A plug the file already lists is skipped and its record left byte
+for byte, so presets the user stored always win; updates never bake. The app takes a full safety backup first
+(unless turned off), which holds the file as it was.
 
 ## Samples
 

@@ -59,6 +59,8 @@ export type ProgressFn = (p: Progress) => void;
 export interface InstallResult {
   /** Engine names installed (or upgraded) now. */
   installed: string[];
+  /** Of those, the ones whose plug was not on the OP-Z before (a new install, not an update). */
+  added: string[];
   /** Engine names already on the OP-Z at this version: nothing sent for them. */
   skipped: string[];
   /** An engine already registered was replaced with a different engine_version: the OP-Z must restart to run it. */
@@ -326,6 +328,7 @@ export class Opz {
       const current = await this.settings(options.onProgress);
       const plugs = current.plugsFile;
       const todo: EngineBundle[] = [];
+      const added: string[] = [];
       const skipped: string[] = [];
       let restartNeeded = false;
       for (const b of bundles) {
@@ -346,6 +349,7 @@ export class Opz {
           );
         }
         if (registered && registered.version !== m.engine_version) restartNeeded = true;
+        if (!plug) added.push(m.name);
         todo.push(b);
       }
       if (refusals.length) {
@@ -353,7 +357,7 @@ export class Opz {
       }
       if (!todo.length) {
         this.log(`install: already installed (${skipped.join(", ")})`);
-        return { installed: [], skipped, restartNeeded: false };
+        return { installed: [], added: [], skipped, restartNeeded: false };
       }
       this.nonce += 1;
       const patch = buildPatch(todo, { nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100) });
@@ -387,7 +391,7 @@ export class Opz {
         this.log("warning: the slot map changed during the install");
       }
       this.log(`installed and verified: ${todo.map((b) => b.manifest.name).join(", ")}`);
-      return { installed: todo.map((b) => b.manifest.name), skipped, restartNeeded };
+      return { installed: todo.map((b) => b.manifest.name), added, skipped, restartNeeded };
     });
   }
 

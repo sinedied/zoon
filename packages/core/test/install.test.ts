@@ -35,6 +35,7 @@ describe("planInstall / runInstall", () => {
     const result = await runInstall(r.opz, plan);
     expect(result).toEqual({
       installed: ["zoo_lead", "zoo_echo"],
+      added: ["zoo_lead", "zoo_echo"],
       skipped: [],
       restartNeeded: false,
       slotsWritten: true,

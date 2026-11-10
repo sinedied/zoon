@@ -156,7 +156,12 @@ describe("Opz.install", () => {
     const a = bundle("zoo_lead");
     const b = bundle("zoo_echo", { kind: "fx", memoryslot: 87 }, { id: 62002, trackmask: 0x300, flags: 1 });
     const result = await opz.install([a, b]);
-    expect(result).toEqual({ installed: ["zoo_lead", "zoo_echo"], skipped: [], restartNeeded: false });
+    expect(result).toEqual({
+      installed: ["zoo_lead", "zoo_echo"],
+      added: ["zoo_lead", "zoo_echo"],
+      skipped: [],
+      restartNeeded: false,
+    });
     expect(fake.syncCount).toBe(1);
     expect(bytesEqual(fake.files.get("engines/zoo_lead.engine")!, a.engine)).toBe(true);
     const plugs = fake.plugs();
@@ -171,11 +176,26 @@ describe("Opz.install", () => {
     await opz.install([bundle("zoo_lead")]);
     expect(await opz.install([bundle("zoo_lead")])).toEqual({
       installed: [],
+      added: [],
       skipped: ["zoo_lead"],
       restartNeeded: false,
     });
     const v2 = bundle("zoo_lead", { engine_version: 2 }, { version: 2 });
-    expect(await opz.install([v2])).toEqual({ installed: ["zoo_lead"], skipped: [], restartNeeded: true });
+    expect(await opz.install([v2])).toEqual({
+      installed: ["zoo_lead"],
+      added: [],
+      skipped: [],
+      restartNeeded: true,
+    });
+  });
+
+  it("tells a new plug from an update of one already on the OP-Z", async () => {
+    const { opz } = rig();
+    await opz.install([bundle("zoo_lead")]);
+    const kick = bundle("zoo_kick", { kind: "drum", memoryslot: 56 }, { id: 62003, trackmask: 0x001 });
+    const result = await opz.install([bundle("zoo_lead", {}, { version: 2 }), kick]);
+    expect(result.installed).toEqual(["zoo_lead", "zoo_kick"]);
+    expect(result.added).toEqual(["zoo_kick"]);
   });
 
   it("re-imports after a failed import even though the device kept patch.json", async () => {

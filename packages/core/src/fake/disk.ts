@@ -3,9 +3,9 @@
  * real picked folder. `new FakeDisk(fake)` puts the fake into content mode and builds the disk content mode shows:
  * `projects/`, `config/`, `bounces/`, `rejected/` and the slot view `samplepacks/1-kick/01/ … 8-chord/10/` (one pack
  * per slot folder, a pack already shown elsewhere as a 0-byte `~name.aif`). `eject()` imports it back like the OP-Z
- * does when the disk is ejected: projects and config files replaced, each slot folder's file put in that slot (a new
- * file becomes a user sample, flag 2, id = crc32 of `samplepacks/user/<name>`), then user samples in no slot are
- * deleted, and the OP-Z restarts in normal mode.
+ * does when the disk is ejected: projects and config files replaced (a config file only if the device has one, except
+ * userPresets.dat), each slot folder's file put in that slot (a new file becomes a user sample, flag 2, id = crc32 of
+ * `samplepacks/user/<name>`), then user samples in no slot are deleted, and the OP-Z restarts in normal mode.
  */
 
 import { bytesEqual, utf8 } from "../bytes.ts";
@@ -13,6 +13,7 @@ import { crc32 } from "../crc32.ts";
 import type { DiskDir, DiskEntry, DiskFile, DiskFileData, DiskWritable } from "../disk.ts";
 import { emptyProjectLike, projectPath } from "../formats/project.ts";
 import { type DevicePlug, getCell, isUserSample } from "../formats/settings.ts";
+import { USER_PRESETS } from "../formats/userpresets.ts";
 import { SAMPLE_FOLDER_TRACKS, sampleSlotFolder, sampleTrackFolder } from "../trackrules.ts";
 import { PROJECT_COUNT, SLOTS_PER_TRACK } from "../tracks.ts";
 import { demoState } from "./demo.ts";
@@ -262,6 +263,8 @@ export class FakeDisk extends FakeDiskDir {
     for (const [path, data] of files) {
       if (!/^config\/[^/]+\.(json|dat)$/.test(path)) continue;
       const current = fake.files.get(path);
+      // Only a file the device already has is taken (userPresets.dat always): others go to rejected/.
+      if (current === undefined && path !== USER_PRESETS) continue;
       if (current === undefined || !bytesEqual(current, data)) {
         fake.files.set(path, data.slice());
         report.config.push(path);

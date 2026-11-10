@@ -13,6 +13,7 @@
  *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
  * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
  *   `restart-into-synth` restarts (presets sent by patch are dropped); the verbose-log pair sets a flag.
+ * - Every start (and restart) loads the user-mask presets of `config/userPresets.dat` for installed plugs.
  *
  * Time is `clock`: real time by default (the app's demo), a VirtualClock in tests (no real waiting).
  */
@@ -32,6 +33,7 @@ import {
   serializePlugs,
   serializeSlotMap,
 } from "../formats/settings.ts";
+import { storedUserPresets, USER_PRESETS, userPresetsProblems } from "../formats/userpresets.ts";
 import { decodeFrame, frame } from "../sysex.ts";
 import { decodeTextCommand } from "../textcommands.ts";
 import { PROJECT_COUNT, SLOTS_PER_TRACK } from "../tracks.ts";
@@ -167,6 +169,7 @@ export class FakeOpz {
     this.keepPatch = options.keepPatch ?? true;
     if (!this.files.has(PLUGS)) this.files.set(PLUGS, serializePlugs({ engines: [], plugs: [] }));
     if (!this.files.has(SLOT_CONFIGURATION)) this.files.set(SLOT_CONFIGURATION, serializeSlotMap({ tracks: [] }));
+    this.presets = this.storedPresets();
   }
 
   // -- inspection ------------------------------------------------------------------------------------------------
@@ -213,9 +216,19 @@ export class FakeOpz {
     };
   }
 
-  /** A restart: StateSync and file sessions end, presets sent by patch are gone. */
+  /** What a start loads: the user-mask presets of `config/userPresets.dat` for installed plugs (none if it is bad). */
+  private storedPresets(): Map<number, DevicePreset[]> {
+    const out = new Map<number, DevicePreset[]>();
+    const file = this.files.get(USER_PRESETS);
+    if (file === undefined || userPresetsProblems(file).length) return out;
+    const installed = new Set(this.plugs().plugs.map((p) => p.id));
+    for (const [id, presets] of storedUserPresets(file)) if (installed.has(id)) out.set(id, presets);
+    return out;
+  }
+
+  /** A restart: StateSync and file sessions end, presets sent by patch are gone, stored presets are loaded. */
   restart(): void {
-    this.presets = new Map();
+    this.presets = this.storedPresets();
     this.lastHello = null;
     this.hello = false;
     this.serverId = null;

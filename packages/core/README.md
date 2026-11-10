@@ -56,7 +56,7 @@ Without a clock the fake runs in real time (the app's demo); `latencyMs` sets it
 | `push(files, { remove })` | One raw sync job (paths at most one folder deep), no checks |
 | `writeSlotMap(next, expected)` | Conflict check against `expected`, `slotMapProblems`, write, read back, roll back on a difference |
 | `writeProject(n, data)` | `projectProblems`, write, read back byte for byte, previous file back on a difference |
-| `install(bundles)` | `engines/<name>.engine` files + one `settings/patch.json` (with a nonce, so a kept identical patch can't block a re-import), verified in plugs.json; `restartNeeded` when a registered engine changed |
+| `install(bundles)` | `engines/<name>.engine` files + one `settings/patch.json` (with a nonce, so a kept identical patch can't block a re-import), verified in plugs.json; `added` names the engines whose plug was new on the OP-Z (not updates); `restartNeeded` when a registered engine changed |
 | `textCommand(cmd)`, `close()` | |
 
 Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`, `protocol`, `format`), a
@@ -69,7 +69,7 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 | settings | `SlotMap`, `PlugsFile`, `DevicePlug`, `parseSlotMap`/`parsePlugs`/`serialize*`, `slotGrid` (`SlotCell` with name and origin `te`/`user-sample`/`op-zoo`/`other`/`empty`), `setCell`, `getCell`, `diffSlotMaps`, `sameSlots`, `assignments`, `unassignedUserSamples`, `slotMapProblems` |
 | project | `parseProject` (version, tempo, per pattern track plugs, note count, `used`), `projectProblems`, `getTrackPlug`, `setTrackPlug` (copy), `usedPatterns`, `projectPath`, `projectDownloadId`, `emptyProjectLike`, `makeDemoProject`, `defaultPattern`, `defaultGlobal` |
 | patch | `buildPatch` (auto_import, empty `tracks`, device preset keys), `buildPresetsPush` (top-level `plugs[]`), `bundleProblems`, `deviceInstallProblems`, `presetProblems` |
-| userpresets | `parseUserPresets` (strict), `userPresetsProblems`, `emptyUserPresets` |
+| userpresets | `parseUserPresets` (strict), `userPresetsProblems`, `emptyUserPresets`, `storedUserPresets` (what a start loads, by plug id), `bakeUserPresets(current, entries)` (a new record per op-zoo plug the file doesn't list yet; a listed plug is skipped, its record untouched) |
 | trackrules | Content-mode folders (`sampleSlotFolder`, `parseSampleSlotPath`), `lockedSlot`, `engineSlotProblem`, `plugSlotProblem` |
 
 ### Backup and restore
@@ -82,6 +82,7 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 | `readSnapshot`, `snapshotFromBackup` | `DeviceSnapshot` from the device, or from the safety backup made just before a restore |
 | `planRestore`, `runRestore` | `RestorePlan` (cell changes, projects with the open one last, engines, warnings, blocked) → engines, slot map, projects (the project open at run time written last); stops at the first failure and reports what was applied |
 | `planDiskRestore(disk, backup, current)`, `runDiskRestore` | The content-mode part of a full restore: user samples into their slot folders, config files, projects; each write read back. `current` must be the settings read from the OP-Z just before content mode (not the backup's): a sample file the plan would push out of every slot is refused unless it is a factory pack those settings name |
+| `planDiskBake(disk, entries)`, `runDiskBake` | Presets that stay after a restart: `bakeUserPresets` on the content-mode disk's `config/userPresets.dat` (none: an empty store), written only if unchanged since the plan, read back, the previous file put back on a difference; removes macOS `config/._userPresets.dat` |
 | `DiskDir`, `DiskFile` | Structural subsets of `FileSystemDirectoryHandle`/`FileSystemFileHandle` (pass a picked folder as is); `readDiskFile`, `writeDiskFile`, `listDir`, … |
 
 ### Install
@@ -92,10 +93,12 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 ### Fake OP-Z
 
-`FakeOpz` (`fake.transport()`, `files`, `slotMap()`, `plugs()`, `mode`, `active`, `inject(fault)`), `demoState()` (a
+`FakeOpz` (`fake.transport()`, `files`, `slotMap()`, `plugs()`, `mode`, `active`, `presets`: patch presets until a
+restart, then the user presets of `config/userPresets.dat`, `inject(fault)`), `demoState()` (a
 factory-like unit: every drum and synth slot full, three user samples on the sample track, ten projects, six with
 used patterns) and `FakeDisk` (`new FakeDisk(fake)` enters content mode and shows its disk; `eject()` imports it back
-like the OP-Z: projects, config, slot folders, then deletes user samples in no slot). Faults: lost parts both ways,
+like the OP-Z: projects, config (only files the device has, `userPresets.dat` always), slot folders, then deletes user
+samples in no slot). Faults: lost parts both ways,
 corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
 
 ## Safety model
@@ -109,6 +112,8 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
 - TE engine names, memory slots in use, plug ids outside op-zoo's ranges, plug versions ≥ 128 and paths more than one
   folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
 - The open project is restored last.
+- `config/userPresets.dat` only ever gains a record for an op-zoo plug it doesn't list yet, after strict checks
+  (size, version, no plug twice, no mask bit past 13, clean round trip); no existing record changes.
 
 ## What is proven on hardware, and what is not
 

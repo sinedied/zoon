@@ -1,4 +1,5 @@
 export * from "./backup/index.ts";
+export * from "./bake.ts";
 export * from "./bytes.ts";
 export * from "./crc32.ts";
 export * from "./device.ts";

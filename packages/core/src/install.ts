@@ -160,7 +160,7 @@ export async function runInstall(
       details: plan.problems,
     });
   }
-  let result: InstallResult = { installed: [], skipped: [], restartNeeded: false };
+  let result: InstallResult = { installed: [], added: [], skipped: [], restartNeeded: false };
   if (plan.engines.length) result = await opz.install(plan.engines, options);
   let slotsWritten = false;
   if (plan.changes.length) {
