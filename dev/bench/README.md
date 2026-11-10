@@ -7,6 +7,10 @@ same stack and design language as the app (Vite + Lit + TS, [packages/app/DESIGN
 npm run bench          # http://localhost:5192
 ```
 
+`http://localhost:5192/?engine=<name>` opens on `engines/<name>` (else on the engine played last); the URL follows the
+picker, so a reload stays on the engine picked. The port is strict: a second `npm run bench` fails instead of taking
+the next port, so open the running one.
+
 It needs the WebAssembly toolchain once (macOS: `brew install llvm lld wasi-libc wasi-runtimes`;
 [dev/sim/README.md](../sim/README.md)). Without it the page says what to install.
 

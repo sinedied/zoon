@@ -15,10 +15,12 @@ import {
   buildKey,
   buildTarget,
   type EngineInfo,
-  engineGroups,
+  engineQuery,
   fxEnginesFor,
+  linkedEngine,
   parseBuildKey,
   resultTarget,
+  startEngine,
 } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
@@ -220,8 +222,8 @@ export class Bench {
       sections: saved.sections,
     });
     void this.#connectMidi();
-    // a saved engine that is gone (the SDK templates the bench used to list) falls back to the first one
-    const first = engines.find((e) => e.id === saved.engineId) ?? engineGroups(engines)[0]?.engines[0];
+    // ?engine=<name> wins; a saved engine that is gone (the SDK templates the bench used to list) falls back to the first
+    const first = startEngine(engines, linkedEngine(globalThis.location?.search ?? ""), saved.engineId);
     if (first) await this.selectEngine(first.id);
   }
 
@@ -231,6 +233,10 @@ export class Bench {
     const engine = store.value.engines.find((e) => e.id === id);
     if (!engine) return;
     this.panic();
+    // the URL follows the picker, so a reload stays on this engine rather than the one the page was opened with
+    if (globalThis.location && globalThis.history) {
+      history.replaceState(history.state, "", engineQuery(location.search, id) + location.hash);
+    }
     const memory = loadSaved().engines[id];
     const mask = engine.manifest.plug?.trackmask ?? 0;
     const tracks = tracksFor(engine.kind, mask);

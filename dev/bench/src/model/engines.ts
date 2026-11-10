@@ -89,6 +89,30 @@ export function pickerLabel(e: EngineInfo): string {
   return isTapeFx(e) ? `${e.name} [tape]` : e.name;
 }
 
+/** The engine a page URL links to: `?engine=supersaw` or `?engine=engines/supersaw` → "engines/supersaw". */
+export function linkedEngine(search: string): string | null {
+  const name = new URLSearchParams(search).get("engine")?.trim();
+  if (!name) return null;
+  return name.startsWith("engines/") ? name : `engines/${name}`;
+}
+
+/** A URL query naming an engine (`?engine=supersaw`), keeping the query's other parameters. */
+export function engineQuery(search: string, id: string): string {
+  const params = new URLSearchParams(search);
+  params.set("engine", id.replace(/^engines\//, ""));
+  return `?${params}`;
+}
+
+/** The engine the page opens on: the one its URL links to, else the one played last, else the first listed. */
+export function startEngine(
+  engines: readonly EngineInfo[],
+  linked: string | null,
+  saved: string | null,
+): EngineInfo | undefined {
+  const find = (id: string | null) => (id ? engines.find((e) => e.id === id) : undefined);
+  return find(linked) ?? find(saved) ?? engineGroups(engines)[0]?.engines[0];
+}
+
 /** What a module links: the engine, a synth playing into it (an effect's source), op-zoo effects on FX1 and FX2. */
 export interface BuildTarget {
   engine: string;

@@ -17,10 +17,13 @@ import {
   buildTarget,
   type EngineInfo,
   engineGroups,
+  engineQuery,
   fxEnginesFor,
   isTapeFx,
+  linkedEngine,
   offeredOn,
   pickerLabel,
+  startEngine,
 } from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
@@ -61,6 +64,21 @@ describe("the dev server's engine plugin", () => {
       ["drum", ["engines/kick"]],
       ["fx", ["engines/verb"]],
     ]);
+  });
+
+  it("opens on the engine ?engine= links to, else the saved one, else the first listed", () => {
+    expect(linkedEngine("?engine=supersaw")).toBe("engines/supersaw");
+    expect(linkedEngine("?x=1&engine=engines/gater")).toBe("engines/gater");
+    expect(linkedEngine("?engine=")).toBeNull();
+    expect(linkedEngine("")).toBeNull();
+    const e = (id: string, kind: EngineInfo["kind"]) => ({ id, kind }) as EngineInfo;
+    const all = [e("engines/verb", "fx"), e("engines/kick", "drum"), e("engines/saw", "synth")];
+    expect(startEngine(all, "engines/kick", "engines/verb")?.id).toBe("engines/kick");
+    expect(startEngine(all, "engines/gone", "engines/verb")?.id).toBe("engines/verb");
+    expect(startEngine(all, null, "engines/gone")?.id).toBe("engines/saw");
+    expect(startEngine([], "engines/kick", null)).toBeUndefined();
+    expect(engineQuery("", "engines/saw")).toBe("?engine=saw");
+    expect(engineQuery("?x=1&engine=kick", "engines/saw")).toBe("?x=1&engine=saw");
   });
 
   it("marks the tape effects: [tape] in the picker's text", () => {
