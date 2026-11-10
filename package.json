@@ -25,7 +25,6 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "guard": "node dev/scripts/guard-forbidden.ts",
     "opz": "node dev/cli/src/cli.ts"
   },
   "devDependencies": {

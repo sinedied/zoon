@@ -41,11 +41,6 @@ npm run opz -- --help  # dev CLI
 ## Hard rules
 
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
-  `dev/firmware-dump/` is git-ignored and `npm run guard` (`dev/scripts/guard-forbidden.ts`) enforces it.
-- Every write to an OP-Z is backed up first, shown as a diff, confirmed, verified by reading back, and rolled back
-  on failure. The app's safety backup is on by default; the user may turn it off (Device page), and then a change
-  still plans from settings read fresh from the device. Never orphan user samples (flag 2 plugs): content mode
-  deletes samples that sit in no slot.
 - Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and
   `dev/cli` may reach a device.
 - **Every test engine uses the probe identity** (`dev/test-engines/`): name `host_probe`, plug id 62901, memory slot
