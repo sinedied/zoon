@@ -71,6 +71,8 @@ typedef struct ADSR ADSR;
 #define OPZ_ADSR_COEF(env)  (*(volatile int32_t *)((uint8_t *)(env) + 8))
 #define OPZ_ADSR_STEP(env)  (*(volatile int32_t *)((uint8_t *)(env) + 12))
 #define OPZ_ADSR_STAGE(env) (*(volatile int32_t *)((uint8_t *)(env) + 16))
+/* Read only: 1 while the key is held (the OS clears it at note-off, steal, kill and free). */
+#define OPZ_ADSR_GATE(env)  (*(volatile const uint8_t *)((const uint8_t *)(env) + 20))
 enum {
     OPZ_STAGE_IDLE = 0, OPZ_STAGE_ATTACK, OPZ_STAGE_DECAY, OPZ_STAGE_SUSTAIN, OPZ_STAGE_RELEASE, OPZ_STAGE_FADE,
     OPZ_STAGE_FADE2, OPZ_STAGE_HOLD /* drums */
