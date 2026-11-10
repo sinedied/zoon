@@ -85,6 +85,9 @@ Done = check, crashcheck and cycles pass, goldens committed, README and presets 
   that is already loaded also needs an OP-Z restart.
 - The simulator's cycle counts are a floor and its fixed-point helpers match the device by design, not by proof:
   leave headroom.
+- **Cost must not grow with pitch:** `opz cycles` plays synths up to the top notes, past Nyquist and with the LFO on
+  pitch. A per-sample branch on each oscillator wrap (PolyBLEP) runs on every sample up there; find the wraps per
+  block instead and fade what the top notes can't afford (`engines/supersaw`, dev/docs/engines.md § CPU budget).
 
 ## Workbench, tweaks and tables
 
