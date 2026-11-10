@@ -10,6 +10,7 @@ import {
   runDiskPart,
   switchToDiskMode,
 } from "../../flows/disk.ts";
+import { setVerboseLog, VERBOSE_LOG_CONTROL } from "../../flows/verbose-log.ts";
 import { requestPersistence } from "../../services/backup-db.ts";
 import { formatBytes, formatDate } from "../../services/files.ts";
 import { app, message } from "../../state/app.ts";
@@ -32,6 +33,8 @@ export class OzDeviceView extends LitElement {
     rBackup: { state: true },
     rPlan: { state: true },
     rError: { state: true },
+    verbose: { state: true },
+    vError: { state: true },
   };
   declare full: FullStage;
   declare usbPart: Backup | null;
@@ -41,6 +44,9 @@ export class OzDeviceView extends LitElement {
   declare rBackup: string;
   declare rPlan: DiskRestorePlan | null;
   declare rError: string;
+  /** What the dev-only verbose-log control last sent (the OP-Z doesn't report it). */
+  declare verbose: boolean | null;
+  declare vError: string;
 
   #state = new StoreController(this, app.store);
   #disk: DiskDir | null = null;
@@ -208,6 +214,8 @@ export class OzDeviceView extends LitElement {
     this.rBackup = "";
     this.rPlan = null;
     this.rError = "";
+    this.verbose = null;
+    this.vError = "";
   }
 
   // ── full backup ───────────────────────────────────────────────────────────
@@ -481,6 +489,40 @@ export class OzDeviceView extends LitElement {
     </section>`;
   }
 
+  // ── verbose log (dev server only) ──────────────────────────────────────────
+
+  async #setVerbose(on: boolean) {
+    this.vError = "";
+    try {
+      await setVerboseLog(app, on);
+      this.verbose = on;
+    } catch (e) {
+      this.vError = message(e);
+    }
+  }
+
+  #verboseSection() {
+    const s = this.#state.value;
+    const on = s.connection.status === "on";
+    return html`<section aria-labelledby="vl">
+      <h2 id="vl">verbose log <span class="xp">dev server</span></h2>
+      <p class="note">
+        Asks the OP-Z to log more: engine loads and CPU errors land in system.log, which update mode shows in
+        systeminfo/ (hold <b>screen</b> at power-on). The OP-Z doesn't say whether it is on: send it again after a restart.
+      </p>
+      <div class="row">
+        ${
+          on
+            ? html`<button class="btn" ?disabled=${s.job?.status === "running"} @click=${() => this.#setVerbose(true)}>turn on</button>
+              <button class="btn quiet" ?disabled=${s.job?.status === "running"} @click=${() => this.#setVerbose(false)}>turn off</button>`
+            : html`<button class="btn primary" @click=${() => app.openConnect()}>connect first</button>`
+        }
+      </div>
+      ${this.verbose !== null ? html`<p class="note">Sent ${this.verbose ? "enable" : "disable"}-verbose-log.</p>` : null}
+      ${this.vError ? html`<p class="note error" role="alert">${this.vError}</p>` : null}
+    </section>`;
+  }
+
   render() {
     const s = this.#state.value;
     const d = s.device;
@@ -549,6 +591,7 @@ export class OzDeviceView extends LitElement {
             : null
         }
       </section>
+      ${VERBOSE_LOG_CONTROL ? this.#verboseSection() : null}
       <section aria-labelledby="lg">
         <h2 id="lg">activity</h2>
         ${
