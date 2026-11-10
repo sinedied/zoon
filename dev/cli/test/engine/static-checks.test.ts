@@ -71,6 +71,14 @@ describe("bench cases", () => {
       }
       expect(cases.some((c) => c.group === "presets")).toBe(true);
       expect(cases.some((c) => c.group === "streams")).toBe(true);
+      expect(cases.some((c) => c.group === "pitch")).toBe(kind === "synth");
     }
+  });
+
+  it("plays synths up to the top notes and past Nyquist", () => {
+    const pitch = cycleCases("synth").filter((c) => c.group === "pitch");
+    expect(Math.max(...pitch.flatMap((c) => c.notes))).toBe(127);
+    expect(pitch.some((c) => c.pitch.some((p) => p > 0x7fffffff))).toBe(true);
+    expect(pitch.some((c) => c.stream?.some((r) => r[18] !== r[19]))).toBe(true);
   });
 });

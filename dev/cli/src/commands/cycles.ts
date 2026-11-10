@@ -12,7 +12,8 @@ export const BUDGET = { target: 150, steady: 167, block: 188, fxTarget: 600 } as
 const usage = `usage: opz cycles <engine-dir> [--quick] [--toolchain DIR] [--json]
 
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
-(P1/P2 corners, knobs moving, a release, ${19} voices at once; effects with notes on their track) reports the
+(P1/P2 corners, knobs moving, a release, ${19} voices at once; synths also up to the top notes, past Nyquist and
+with the LFO on pitch; effects with notes on their track) reports the
 cycles per sample of one render call, mean (steady state) and max. Budgets per sample: instruments target
 ${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before the OS
 starts killing notes; effects target ${BUDGET.fxTarget}. The simulator counts one cycle per instruction (no stalls):

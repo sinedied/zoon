@@ -94,7 +94,39 @@ function mk(
   };
 }
 
-/** The cycle benchmark: P1/P2 corners, a release, the knobs moving, and every device voice at once. */
+/** Synths only: the cost of a band-limited oscillator grows with pitch (more wraps per block), so the high notes, the
+ * pitch at and past Nyquist, the LFO on pitch and every device voice up high, all at full P1/P2. */
+function pitchCases(s: Setup, b: number): BenchCase[] {
+  const p = params({ p1: 255, p2: 255 });
+  const chord = (shift: number) => CHORD.map((n) => Math.min(127, n + shift));
+  const words = p.map(paramWord);
+  const centre = notePitch(96);
+  const vibrato = (x: number) => Math.min(0xffffffff, Math.round(centre * 2 ** (2 * triangle(x % 1) - 1))) >>> 0;
+  const rows = 8 * 3;
+  const high = Array.from({ length: DEVICE_VOICES }, (_, i) => Math.min(127, 84 + 2 * i));
+  return [
+    mk(s, "chord two octaves up (C5-E6), P1 255, P2 255", "pitch", p, b, { notes: chord(24), velocity: 127 }),
+    mk(s, "chord four octaves up (C7-E8), P1 255, P2 255", "pitch", p, b, { notes: chord(48), velocity: 127 }),
+    mk(s, "top notes (C8, G8, C9, G9), P1 255, P2 255", "pitch", p, b, { notes: [108, 115, 120, 127], velocity: 127 }),
+    mk(s, "pitch at and past Nyquist (0x7FFFFFFF .. 0xFFFFFFFF), P1 255, P2 255", "pitch", p, b, {
+      notes: [124, 125, 126, 127],
+      pitch: [0x7fffffff, 0x80000000, 0xb66e2be5, 0xffffffff],
+      velocity: 127,
+    }),
+    mk(s, "LFO on pitch, +-1 octave around C7, fastest rate, P1 255, P2 255", "pitch", p, rows * 4, {
+      notes: [96, 96, 96, 96],
+      velocity: 127,
+      stream: Array.from({ length: rows }, (_, r) => [...words, vibrato(r / 8), vibrato((r + 1) / 8)]),
+    }),
+    mk(s, `${DEVICE_VOICES} voices at once, notes 84-120, P1 255, P2 255`, "stress", p, b > 24 ? 40 : 12, {
+      notes: high,
+      velocity: 127,
+    }),
+  ];
+}
+
+/** The cycle benchmark: P1/P2 corners, a release, the knobs moving, every device voice at once and, on synths, the
+ * high notes and the pitch past Nyquist. */
 export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
   const b = quick ? 24 : 100;
@@ -113,6 +145,7 @@ export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchC
       }),
     );
   }
+  if (!s.isFx && !s.drum) out.push(...pitchCases(s, b));
   if (!s.isFx) {
     out.push(
       mk(s, "P1 255, P2 255, released at block 20", "release", params({ p1: 255, p2: 255 }), b, {
