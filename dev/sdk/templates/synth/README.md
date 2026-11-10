@@ -16,7 +16,7 @@ note.
 | Envelope | the OP-Z's ADSR (attack, decay, sustain, release knobs) |
 | Filter, resonance | the OP-Z's own track filter |
 | Level, pan | applied by the engine as TE's synths do: level × velocity × track × key, balanced by pan (lead, level 200, velocity 127, C4: about −13 dBFS per voice) |
-| CPU | ~115 cycles per sample per voice (`opz cycles`; budget ~150) |
+| CPU | ~112 cycles per sample per voice (`opz cycles`; budget ~150), up to ~181 in the worst block at the top of the keyboard. From 11 kHz the saws play their fundamentals: their PolyBLEP would run on most samples there |
 
 Presets ([presets.json](presets.json)), one per synth track: `round bass`, `bright lead`, `pluck` (arp), `wide pad`
 (chord).
