@@ -1,12 +1,12 @@
 {
   "name": "supersaw",
   "kind": "synth",
-  "summary": "A JP-8000-style supersaw: up to nine detuned saws, spread in stereo, high-passed with the note.",
+  "summary": "A JP-8000-style supersaw: up to nine drifting saws spread in stereo; the top of P2 stacks a fifth or an octave.",
   "memoryslot": 26,
-  "engine_version": 1,
+  "engine_version": 2,
   "plug": {
     "id": 62900,
-    "version": 1,
+    "version": 2,
     "name": "supersaw",
     "trackmask": 240,
     "flags": 0,
@@ -21,31 +21,6 @@
       "max": 9,
       "unit": "saws",
       "description": "saws per voice: the centre one and pairs around it (CPU grows with each)"
-    },
-    {
-      "name": "detune_curve",
-      "default": 70,
-      "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "P1's curve: 0 straight, 100 cubic (fine detune at the bottom, wide at the top)"
-    },
-    {
-      "name": "spread",
-      "default": 200,
-      "min": 10,
-      "max": 600,
-      "step": 5,
-      "unit": "cents",
-      "description": "the outer pair's detune with P1 at 255 (the JP-8000 reaches about 200)"
-    },
-    {
-      "name": "side_level",
-      "default": 100,
-      "min": 0,
-      "max": 150,
-      "unit": "%",
-      "description": "the side saws against the centre one, on top of P2's mix curve"
     },
     {
       "name": "hpf",
@@ -65,12 +40,89 @@
       "description": "free-running saws (every note different), or all reset to 0 at each note (a hard, repeatable attack)"
     },
     {
-      "name": "width",
-      "default": 70,
+      "name": "drift_time",
+      "default": 700,
+      "min": 100,
+      "max": 5000,
+      "step": 50,
+      "unit": "ms",
+      "description": "how often each saw's drift picks a new random target, gliding to it in half that time"
+    },
+    {
+      "name": "stack_snap",
+      "default": 2,
       "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "stereo width of the side saws (0 mono)"
+      "max": 2,
+      "labels": ["free", "semitones", "fifths"],
+      "description": "the stack column's interval: as it is, rounded to semitones, or to unison, fifth, octave, octave and fifth, two octaves"
+    },
+    {
+      "name": "stack_pair",
+      "default": 1,
+      "min": 0,
+      "max": 3,
+      "labels": ["outer", "middle", "inner", "inner-middle"],
+      "description": "the side pair the stack moves up (one saw on each side; absent with too few voices)"
+    }
+  ],
+  "tables": [
+    {
+      "name": "macros",
+      "description": "what P1 and P2 do: each column is base + P1's path + P2's path (waypoints at 0, 64, 128, 192 and 255, linear between), then clamped to its range",
+      "rows": ["base", "P1 0", "P1 64", "P1 128", "P1 192", "P1 255", "P2 0", "P2 64", "P2 128", "P2 192", "P2 255"],
+      "columns": [
+        {
+          "name": "detune",
+          "min": -6000,
+          "max": 6000,
+          "unit": "cents",
+          "decimals": 1,
+          "description": "the outer pair's detune (0 to 600 cents); the other pairs follow at the JP-8000's ratios"
+        },
+        {
+          "name": "side",
+          "min": -1000,
+          "max": 1000,
+          "unit": "%",
+          "decimals": 1,
+          "description": "the side saws' mix along the JP-8000's curves (0 to 100 %): the centre falls as they rise"
+        },
+        {
+          "name": "width",
+          "min": -100,
+          "max": 100,
+          "unit": "%",
+          "description": "stereo width of the side saws (0 mono to 100 %)"
+        },
+        {
+          "name": "drift",
+          "min": -500,
+          "max": 500,
+          "unit": "cents",
+          "decimals": 1,
+          "description": "each saw's slow random pitch wander, at most (0 to 50 cents)"
+        },
+        {
+          "name": "stack",
+          "min": -2400,
+          "max": 2400,
+          "unit": "cents",
+          "description": "the stack pair moved up (0 to 2400 cents), rounded by the stack_snap tweak"
+        }
+      ],
+      "values": [
+        [0, 0, 70, 0, 0],
+        [0, 0, 0, 0, 0],
+        [133, 0, 0, 10, 0],
+        [314, 0, 0, 20, 0],
+        [590, 0, 0, 40, 0],
+        [1000, 0, 0, 60, 0],
+        [0, 0, 0, 0, 0],
+        [0, 333, 0, 0, 0],
+        [0, 667, 0, 0, 0],
+        [0, 1000, 0, 0, 0],
+        [0, 1000, 0, 0, 1200]
+      ]
     }
   ]
 }
