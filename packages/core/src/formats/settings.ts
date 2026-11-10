@@ -305,6 +305,15 @@ export interface SlotMapCheckOptions {
   knownPacks?: ReadonlySet<string>;
 }
 
+/** One track's cells as a comparable key ("slot:id,…"), over every entry with that index. */
+function trackCells(map: SlotMap, index: unknown): string {
+  return map.tracks
+    .filter((t) => t.index === index)
+    .flatMap((t) => t.packs.map((p) => `${p.slot}:${p.id}`))
+    .sort()
+    .join();
+}
+
 /**
  * Why `next` must not be written over `current` (empty: safe). Checks: well-formed tracks and slots; every plug
  * placed by this change installed; no user sample (flag 2) placed in `current` left in no slot (content mode would delete it); a plug with
@@ -321,7 +330,10 @@ export function slotMapProblems(
   const seenTracks = new Set<number>();
   for (const t of next.tracks) {
     if (!isInt(t.index) || t.index < 0 || t.index >= SLOT_TRACKS) {
-      problems.push(`Track ${t.index} has no sound slots.`);
+      // The OP-Z's own map lists the control tracks (perform, module, lights, motion): kept as they are, they are fine.
+      if (trackCells(next, t.index) !== trackCells(current, t.index)) {
+        problems.push(`Track ${t.index} has no sound slots.`);
+      }
       continue;
     }
     if (seenTracks.has(t.index)) problems.push(`The ${trackLabel(t.index)} track is listed twice.`);

@@ -108,6 +108,21 @@ describe("settings", () => {
       "samplepacks/user/my-sample-2.aif",
     ]);
   });
+
+  it("accepts the control tracks a real OP-Z lists, as long as the write leaves them alone", () => {
+    const device = structuredClone(slotMap);
+    for (const [index, id] of [
+      [12, 146],
+      [13, 147],
+      [14, 148],
+      [15, 149],
+    ])
+      device.tracks.push({ index, packs: [{ id, slot: 1 }] });
+    expect(slotMapProblems(setCell(device, 4, 1, null), plugs, device)).toEqual([]);
+    const changed = structuredClone(device);
+    changed.tracks.find((t) => t.index === 14)!.packs = [{ id: 1, slot: 2 }];
+    expect(slotMapProblems(changed, plugs, device)).toEqual(["Track 14 has no sound slots."]);
+  });
 });
 
 describe("projects", () => {
