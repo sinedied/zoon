@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { audioInputs, midiOutputs, openMidiOutput, pickAudio, pickPort, startCapture } from "../ab/devices.ts";
 import { type MidiLink, MidiSender } from "../ab/midi.ts";
@@ -6,9 +6,11 @@ import { projectReference } from "../ab/project.ts";
 import { compareRun } from "../ab/report.ts";
 import {
   type AbSequence,
+  cues,
   DEFAULT_REFERENCE,
   type ReferenceState,
   SEQUENCES,
+  segmentLine,
   sequence,
   toScenario,
 } from "../ab/sequences.ts";
@@ -34,7 +36,9 @@ in a markdown report with plots.
   snapshot         read-only: the OP-Z's quick backup over the file service (active project, settings, the ten
                    projects) as an op-zoo backup zip the app restores from, plus each project file (--project)
   run              --dry-run (or no OP-Z): print every MIDI message and render the simulator's side only. Live:
-                   record the OP-Z while sending the sequence, then render and compare
+                   record the OP-Z while sending the sequence (each segment printed as it starts; Ctrl-C stops
+                   it and keeps the recording), then render and compare. stress: a hang repro for a synth on
+                   the lead track, levels per segment and no checks (--engine the synth under test)
   compare          re-render the simulator's side of a run and rewrite its report
 
   --project FILE   the spare project's file from a fresh backup: tempo, mixer, FX and master bytes for the
@@ -59,18 +63,42 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, Math.max(0, ms)));
+/** Waits `ms`, or less when `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((r) => {
+    if (signal?.aborted) return r();
+    const done = () => {
+      clearTimeout(id);
+      signal?.removeEventListener("abort", done);
+      r();
+    };
+    const id = setTimeout(done, Math.max(0, ms));
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
-/** Sends the sequence in real time from `t0` (performance.now() ms); all notes off on every channel it used at the
- * end, even after an error. */
-async function play(seq: AbSequence, tx: MidiSender, t0: number): Promise<void> {
+/** A segment's start as a midi.log line. */
+const markLine = (seq: AbSequence, t: number, segment: number) =>
+  `${t.toFixed(3).padStart(8)} s  ${segmentLine(seq, segment)}`;
+
+/** Sends the sequence in real time from `t0` (performance.now() ms), calling `mark` at each segment's start; all
+ * notes off on every channel it used at the end, even after an error. Returns the time it stopped at when `signal`
+ * aborted it, else null. */
+async function play(
+  seq: AbSequence,
+  tx: MidiSender,
+  t0: number,
+  mark: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<number | null> {
   try {
-    for (const e of seq.events) {
-      await sleep(t0 + e.t * 1000 - performance.now());
-      tx.send(e.msg, e.t);
+    for (const c of cues(seq)) {
+      await sleep(t0 + c.t * 1000 - performance.now(), signal);
+      if (signal?.aborted) return (performance.now() - t0) / 1000;
+      if ("msg" in c) tx.send(c.msg, c.t);
+      else mark(markLine(seq, c.t, c.segment));
     }
+    return null;
   } finally {
     for (const ch of new Set(seq.events.map((e) => e.msg.channel)))
       if (ch <= 8) tx.send({ type: "allNotesOff", channel: ch });
@@ -91,6 +119,8 @@ export interface RunInfo {
   reference: ReferenceState;
   engine: string;
   leadIn: number;
+  /** seconds into the sequence where a live run stopped early (Ctrl-C, or the recording ended) */
+  stopped?: number;
 }
 
 function renderSim(dir: string, info: RunInfo): string {
@@ -101,6 +131,20 @@ function renderSim(dir: string, info: RunInfo): string {
   if (r.exit !== 0) throw new Error(`opzsim failed (exit ${r.exit}):\n${r.log.split("\n").slice(-8).join("\n")}`);
   return r.wav;
 }
+
+/** Renders the simulator's side; a run without checks (timeline) reports the recording alone when that fails. */
+function renderForReport(dir: string, info: RunInfo, seq: AbSequence): void {
+  try {
+    renderSim(dir, info);
+  } catch (e) {
+    if (seq.analysis !== "timeline") throw e;
+    const why = `no simulator render: ${(e as Error).message.split("\n")[0]}`;
+    info.warnings.push(why);
+    console.log(`warning: ${why}`);
+  }
+}
+
+const json = (info: RunInfo) => `${JSON.stringify(info, null, 2)}\n`;
 
 export default {
   summary: "A/B an OP-Z against the simulator: scripted MIDI, USB audio capture, a report",
@@ -157,7 +201,7 @@ export default {
         const dir = resolve(arg);
         const info = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as RunInfo;
         if (values.engine) info.engine = resolve(values.engine);
-        renderSim(dir, info);
+        renderForReport(dir, info, sequence(info.sequence));
         const report = compareRun(dir, info);
         console.log(`report: ${rel(report)}`);
         return EXIT.ok;
@@ -195,7 +239,6 @@ export default {
       const dir = resolve(values.out ?? join(RUNS, `${stamp()}-${seq.id}`));
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "scenario.scn"), toScenario(seq, info.reference));
-      const log: string[] = [];
       for (const w of info.warnings) console.log(`warning: ${w}`);
 
       let link: MidiLink | null = null;
@@ -206,33 +249,88 @@ export default {
         const opened = await openMidiOutput(values.midi);
         link = opened.link;
         Object.assign(info, { midi: port, audio: input.name });
+        writeFileSync(join(dir, "run.json"), json(info)); /* kept if the run is killed */
         console.log(`recording "${input.name}" and sending to "${port}" for ${seq.seconds.toFixed(1)} s…`);
+        console.log("Ctrl-C stops the run (all notes off), keeps the recording and writes the report");
         const cap = startCapture(input, seq.seconds + 1.5, join(dir, "device.wav"));
-        const tx = new MidiSender(link, (l) => log.push(l));
+        /* midi.log is written as the run goes, so a frozen OP-Z or a killed run leaves it complete to that point */
+        const midiLog = openSync(join(dir, "midi.log"), "w");
+        const write = (l: string) => writeSync(midiLog, `${l}\n`);
+        const tx = new MidiSender(link, write);
+        const stop = new AbortController();
+        const onSigint = () => {
+          console.log("stopping (Ctrl-C again quits at once)…");
+          stop.abort();
+        };
+        process.once("SIGINT", onSigint);
+        /* the capture may end early (OP-Z unplugged or off): stop playing, keep what was recorded */
+        const capEnd = cap.done.then(
+          () => null,
+          (e: unknown) => {
+            stop.abort();
+            return e;
+          },
+        );
         try {
           await cap.started;
-          await sleep(500);
+          await sleep(500, stop.signal);
           info.leadIn = 0.5;
-          await play(seq, tx, performance.now());
-          await cap.done;
+          const stopped = await play(
+            seq,
+            tx,
+            performance.now(),
+            (line) => {
+              write(line);
+              console.log(line);
+            },
+            stop.signal,
+          );
+          if (stopped !== null) {
+            info.stopped = stopped;
+            cap.stop();
+          }
+          const capError = await capEnd;
+          const warn = (w: string) => {
+            info.warnings.push(w);
+            console.log(`warning: ${w}`);
+          };
+          if (capError) {
+            if (!exists(join(dir, "device.wav"))) throw capError;
+            warn(`the recording ended early: ${(capError as Error).message.split("\n")[0]}`);
+          }
+          if (stopped !== null)
+            warn(
+              `stopped at ${stopped.toFixed(1)} s of ${seq.seconds.toFixed(1)} s: the later segments were not played`,
+            );
         } catch (e) {
           cap.stop();
           throw e;
         } finally {
+          process.off("SIGINT", onSigint);
           tx.close();
-          writeFileSync(join(dir, "midi.log"), `${log.join("\n")}\n`);
+          closeSync(midiLog);
+          writeFileSync(join(dir, "run.json"), json(info));
         }
       } else {
+        const log: string[] = [];
         const tx = new MidiSender(null, (l) => log.push(l));
-        for (const e of seq.events) tx.send(e.msg, e.t);
+        for (const c of cues(seq)) {
+          if ("msg" in c) tx.send(c.msg, c.t);
+          else log.push(markLine(seq, c.t, c.segment));
+        }
         writeFileSync(join(dir, "midi.log"), `${log.join("\n")}\n`);
         console.log(log.join("\n"));
       }
-      writeFileSync(join(dir, "run.json"), `${JSON.stringify(info, null, 2)}\n`);
-      renderSim(dir, info);
-      if (info.live) console.log(`report: ${rel(compareRun(dir, info))}`);
-      else
-        console.log(`dry run: ${seq.events.length} messages (nothing sent); simulator render in ${rel(dir)}/sim.wav`);
+      writeFileSync(join(dir, "run.json"), json(info));
+      if (info.live) {
+        renderForReport(dir, info, seq);
+        console.log(`report: ${rel(compareRun(dir, info))}`);
+      } else {
+        renderSim(dir, info);
+        console.log(
+          `dry run: ${seq.events.length} messages in ${seq.segments.length} segments (nothing sent); simulator render in ${rel(dir)}/sim.wav`,
+        );
+      }
       return EXIT.ok;
     }),
 } satisfies Command;

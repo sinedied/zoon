@@ -35,7 +35,8 @@ const PARAM_NAMES = [
 ];
 const PARAM_CC: Record<number, number> = Object.fromEntries(Object.entries(CC_PARAM).map(([cc, p]) => [p, Number(cc)]));
 
-export type Analysis = "levels" | "filter" | "envelope" | "lfo" | "fx" | "master";
+/** What the report measures; `timeline` is playback and recording only (levels per segment, no checks). */
+export type Analysis = "levels" | "filter" | "envelope" | "lfo" | "fx" | "master" | "timeline";
 
 export interface AbEvent {
   t: number;
@@ -94,12 +95,24 @@ class Timeline {
   events: AbEvent[] = [];
   segments: Segment[] = [];
 
-  set(track: number, param: number, byte: number): void {
+  set(track: number, param: number, byte: number, at = this.t): void {
     const cc = PARAM_CC[param];
     if (cc === undefined) throw new Error(`parameter ${param} has no CC`);
     const v = ccValueFor(byte);
     if (ccByte(v) !== byte) throw new Error(`byte ${byte} (parameter ${param}) is not CC-reachable`);
-    this.events.push({ t: this.t, msg: { type: "cc", channel: track + 1, cc, value: v } });
+    this.events.push({ t: at, msg: { type: "cc", channel: track + 1, cc, value: v } });
+  }
+
+  send(msg: AbMidi, at = this.t): void {
+    this.events.push({ t: at, msg });
+  }
+
+  /** A segment of `seconds` from now; `fill` adds its events (absolute times, from `t0`). */
+  span(name: string, seconds: number, meta: Segment["meta"], fill: (t0: number) => void): void {
+    const t0 = this.t;
+    fill(t0);
+    this.segments.push({ name, from: t0, to: t0 + seconds, meta });
+    this.t = t0 + seconds;
   }
 
   reference(track: number, over: Record<number, number> = {}): void {
@@ -272,7 +285,265 @@ function master(): AbSequence {
   );
 }
 
-export const SEQUENCES: ReadonlyArray<() => AbSequence> = [levels, filter, envelope, lfo, fx, master];
+/** What a stress run starts from and leaves on the lead track: the reference with P1 and P2 centred. */
+export const STRESS_REST: Readonly<Record<number, number>> = Object.freeze({ ...REFERENCE, 0: 128, 1: 128 });
+
+/** A hang repro for a synth engine on the lead track: every risky dimension in its own labelled segment, one at a
+ * time, with a short silence between them; the log and the report name the segment playing when the OP-Z froze. */
+function stress(): AbSequence {
+  const L = new Timeline();
+  const tr = TRACK.lead;
+  const ch = tr + 1;
+  const hold = (notes: readonly number[], on: number, off: number) => {
+    for (const note of notes) {
+      L.send({ type: "noteOn", channel: ch, note, velocity: 100 }, on);
+      L.send({ type: "noteOff", channel: ch, note }, off);
+    }
+  };
+  /** A hit every `every` s for `seconds`, each held `len` s, cycling through `hits` (a note or a chord each). */
+  const strike = (
+    hits: readonly (number | readonly number[])[],
+    t0: number,
+    seconds: number,
+    every: number,
+    len = 0,
+  ) => {
+    for (let k = 0; k < Math.round(seconds / every); k++) {
+      const hit = hits[k % hits.length]!;
+      hold(typeof hit === "number" ? [hit] : hit, t0 + k * every, t0 + k * every + len);
+    }
+  };
+  /** A parameter's CC value moved linearly through `values`, a step every 20 ms. */
+  const sweep = (param: number, values: readonly number[], t0: number, seconds: number) => {
+    const steps = Math.round(seconds / 0.02);
+    const legs = values.length - 1;
+    let last = -1;
+    for (let k = 0; k <= steps; k++) {
+      const x = (k / steps) * legs;
+      const i = Math.min(legs - 1, Math.floor(x));
+      const v = Math.round(values[i]! + (values[i + 1]! - values[i]!) * (x - i));
+      if (v !== last) L.set(tr, param, ccByte(v), t0 + k * 0.02);
+      last = v;
+    }
+  };
+  const bend = (value: number, at: number) => L.send({ type: "bend", channel: ch, value }, at);
+  const seg = (name: string, seconds: number, meta: Segment["meta"], fill: (t0: number) => void, gap = 0.5) => {
+    L.span(name, seconds, meta, fill);
+    L.wait(gap);
+  };
+  /* in the silence before the next segment, so the log shows them before its start */
+  const restore = (...params: number[]) => {
+    for (const p of params) L.set(tr, p, STRESS_REST[p]!, L.t - 0.25);
+  };
+
+  L.reference(tr, STRESS_REST);
+  L.wait(0.5);
+
+  for (let note = 24; note <= 127; note = note === 126 ? 127 : note + 6)
+    seg(`range: note ${note}`, 0.6, { group: "range", note }, (t) => hold([note], t, t + 0.4), 0.15);
+  L.wait(0.35);
+
+  const low = [36, 40, 43, 48];
+  const high = [96, 100, 103, 108];
+  seg("poly: 4-note chord, low", 2.6, { group: "poly", notes: low.join(" ") }, (t) => hold(low, t, t + 2));
+  seg("poly: 4-note chord, high", 2.6, { group: "poly", notes: high.join(" ") }, (t) => hold(high, t, t + 2));
+  const six = [36, 48, 60, 72, 84, 96];
+  seg("poly: 6 notes, twice the lead's 3 voices", 3, { group: "poly", notes: six.join(" ") }, (t) => {
+    six.forEach((n, i) => {
+      hold([n], t + 0.05 * i, t + 2.5);
+    });
+  });
+
+  const hits = (every: string, len: number, notes: readonly (number | readonly number[])[]) => ({
+    every,
+    held: `${len} s`,
+    notes: notes.map((h) => (typeof h === "number" ? h : h.join("+"))).join(" "),
+  });
+  const r16 = [60, 64, 67, 72];
+  const r32 = [96, 100, 103, 108, 115, 120];
+  const chords = [
+    [48, 55, 60, 64],
+    [84, 91, 96, 100],
+  ];
+  seg("retrigger: 16ths, overlapping", 3.3, { group: "retrigger", ...hits("1/16", 0.3, r16) }, (t) =>
+    strike(r16, t, 3, 0.125, 0.3),
+  );
+  seg("retrigger: 32nds, overlapping, high", 3.3, { group: "retrigger", ...hits("1/32", 0.2, r32) }, (t) =>
+    strike(r32, t, 3, 0.0625, 0.2),
+  );
+  seg("retrigger: same note, 64ths", 2.3, { group: "retrigger", ...hits("1/64", 0.02, [72]) }, (t) =>
+    strike([72], t, 2, 0.03125, 0.02),
+  );
+  seg("retrigger: 4-note chords every 16th", 3.3, { group: "retrigger", ...hits("1/16", 0.1, chords) }, (t) =>
+    strike(chords, t, 3, 0.125, 0.1),
+  );
+
+  for (const [where, note] of [
+    ["low", 36],
+    ["high", 108],
+  ] as const) {
+    const corners = [
+      [0, 0],
+      [255, 0],
+      [0, 255],
+      [255, 255],
+    ] as const;
+    seg(`p1/p2: 0 and 255, ${where} note`, 3.6, { group: "p1/p2", note, "p1/p2": "0/0 255/0 0/255 255/255" }, (t) => {
+      corners.forEach(([p1, p2], i) => {
+        L.set(tr, 0, p1, t + 0.8 * i);
+        L.set(tr, 1, p2, t + 0.8 * i);
+      });
+      hold([note], t, t + 3.2);
+    });
+    seg(`p1/p2: swept, ${where} note`, 4.4, { group: "p1/p2", note, p1: "0→255→0", p2: "255→0→255" }, (t) => {
+      sweep(0, [0, 127, 0], t, 4);
+      sweep(1, [127, 0, 127], t, 4);
+      hold([note], t, t + 4);
+    });
+  }
+  restore(0, 1);
+
+  seg("adsr: attack 255 (slowest), held", 2.4, { group: "adsr", attack: 255, note: 60 }, (t) => {
+    L.set(tr, 2, 255, t);
+    hold([60], t, t + 2);
+  });
+  const quick = [60, 64, 67, 72];
+  seg(
+    "adsr: attack, decay, sustain, release 0, 32nds",
+    2.3,
+    { group: "adsr", adsr: "0 0 0 0", ...hits("1/32", 0.04, quick) },
+    (t) => {
+      for (const p of [2, 3, 4, 5]) L.set(tr, p, 0, t);
+      strike(quick, t, 2, 0.0625, 0.04);
+    },
+  );
+  const spread = [36, 43, 50, 57, 64, 71, 78, 85, 92, 99, 106, 113];
+  seg(
+    "adsr: release 255, 16ths across the range, then their tails",
+    6,
+    { group: "adsr", release: 255, ...hits("1/16", 0.06, spread) },
+    (t) => {
+      L.set(tr, 3, 64, t);
+      L.set(tr, 4, 255, t);
+      L.set(tr, 5, 255, t);
+      strike(spread, t, 4, 0.125, 0.06);
+    },
+  );
+  restore(5);
+  L.wait(1); /* the release tails fade */
+  restore(2, 3, 4);
+
+  /* LFO bytes: target P1 0–31, P2 32–63, pitch 160–191; shape sine 0, square 48, saw (single) 255; depth 128 = off */
+  const lfo = (
+    name: string,
+    target: number,
+    shape: number,
+    depth: number,
+    extra: Segment["meta"],
+    fill: (t: number) => void,
+  ) =>
+    seg(`lfo: ${name}`, 3, { group: "lfo", target, shape, depth, speed: 255, ...extra }, (t) => {
+      L.set(tr, 15, target, t);
+      L.set(tr, 16, shape, t);
+      L.set(tr, 14, 255, t);
+      L.set(tr, 13, depth, t);
+      fill(t);
+    });
+  lfo("pitch, sine, depth 255, speed 255", 160, 0, 255, { note: 60 }, (t) => hold([60], t, t + 2.5));
+  lfo("pitch, square, high note", 160, 48, 255, { note: 120 }, (t) => hold([120], t, t + 2.5));
+  lfo("pitch, depth 0 (full down), low note", 160, 0, 0, { note: 36 }, (t) => hold([36], t, t + 2.5));
+  const saws = [60, 67, 72, 79];
+  lfo("pitch, saw (single) restarted by 16ths", 160, 255, 255, { notes: saws.join(" ") }, (t) =>
+    strike(saws, t, 2.5, 0.125, 0.1),
+  );
+  lfo("p1, sine, depth 255, speed 255", 0, 0, 255, { note: 60 }, (t) => hold([60], t, t + 2.5));
+  lfo("p2, sine, depth 255, speed 255", 32, 0, 255, { note: 60 }, (t) => hold([60], t, t + 2.5));
+  restore(13, 14, 15, 16);
+
+  for (const note of [36, 127])
+    seg(`bend: -8192 then +8191, note ${note}`, 2.8, { group: "bend", note, bend: "-8192 / +8191" }, (t) => {
+      bend(-8192, t);
+      hold([note], t, t + 2.4);
+      bend(8191, t + 1);
+      bend(0, t + 2);
+    });
+  for (const note of [36, 120])
+    seg(`bend: jumps every 5 ms, note ${note}`, 2.3, { group: "bend", note, bend: "±max every 5 ms" }, (t) => {
+      hold([note], t, t + 2);
+      for (let k = 0; k < 400; k++) bend(k % 2 ? 8191 : -8192, t + k * 0.005);
+      bend(0, t + 2);
+    });
+
+  const pad = [48, 55, 60, 64];
+  seg("mix: level 255 → 0 → 255", 3.4, { group: "mix", level: "255→0→255", notes: pad.join(" ") }, (t) => {
+    hold(pad, t, t + 3);
+    sweep(11, [127, 0, 127], t, 3);
+  });
+  seg("mix: pan 0 → 255 → 0", 3.4, { group: "mix", pan: "0→255→0", notes: pad.join(" ") }, (t) => {
+    hold(pad, t, t + 3);
+    sweep(10, [0, 127, 0], t, 3);
+  });
+  restore(10, 11);
+
+  seg("combo: note 127, bend +8191, LFO on pitch at full, P1/P2 255", 3.4, { group: "combo", note: 127 }, (t) => {
+    for (const [p, b] of [
+      [0, 255],
+      [1, 255],
+      [15, 160],
+      [16, 0],
+      [14, 255],
+      [13, 255],
+    ] as const)
+      L.set(tr, p, b, t);
+    bend(8191, t);
+    hold([127], t, t + 3);
+    bend(0, t + 3);
+  });
+
+  seg(
+    "end: all notes off, every CC restored, bend 0",
+    1,
+    { group: "end" },
+    (t) => {
+      L.send({ type: "allNotesOff", channel: ch }, t);
+      bend(0, t);
+      L.reference(tr, STRESS_REST);
+    },
+    0,
+  );
+  return L.done(
+    "stress",
+    "a synth on the lead track through every risky dimension, one labelled segment at a time",
+    "hang repro; playback and recording only (levels per segment, no checks)",
+    "timeline",
+    [tr],
+  );
+}
+
+export const SEQUENCES: ReadonlyArray<() => AbSequence> = [levels, filter, envelope, lfo, fx, master, stress];
+
+/** A segment's meta as `key value, …` (its group left out: the name starts with it). */
+export function metaText(meta: Segment["meta"]): string {
+  return Object.entries(meta)
+    .filter(([k]) => k !== "group")
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ");
+}
+
+/** One log line naming segment `i`: number, times, name and meta. */
+export function segmentLine(seq: AbSequence, i: number): string {
+  const s = seq.segments[i]!;
+  const meta = metaText(s.meta);
+  return `── segment ${i + 1}/${seq.segments.length} (${s.from.toFixed(2)}–${s.to.toFixed(2)} s): ${s.name}${meta ? ` · ${meta}` : ""}`;
+}
+
+/** A sequence's messages and segment starts in time order (a segment's start before the messages at its time). */
+export type Cue = { t: number; msg: AbMidi } | { t: number; segment: number };
+
+export function cues(seq: AbSequence): Cue[] {
+  const starts: Cue[] = seq.segments.map((s, segment) => ({ t: s.from, segment }));
+  return [...starts, ...seq.events].sort((a, b) => a.t - b.t);
+}
 
 export function sequence(id: string): AbSequence {
   for (const make of SEQUENCES) {

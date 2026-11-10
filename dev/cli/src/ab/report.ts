@@ -3,7 +3,7 @@
  * segment (sequences.ts) and compared, as report.md with PNG plots in the run folder.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RunInfo } from "../commands/ab.ts";
 import {
@@ -14,13 +14,14 @@ import {
   decayT60,
   edcDb,
   lfoRate,
+  peak,
   pitchTrack,
   rms,
   thirdOctaveBands,
   toDb,
 } from "./analyze.ts";
 import { linePlot, type Series } from "./plot.ts";
-import { type AbSequence, type Segment, sequence } from "./sequences.ts";
+import { type AbSequence, metaText, type Segment, sequence } from "./sequences.ts";
 import { type Audio, readWav, resample } from "./wav.ts";
 
 export const RATE = 44100;
@@ -40,6 +41,11 @@ function load(path: string): { side: Side; rate: number } {
   const mono = new Float64Array(l.length);
   for (let i = 0; i < l.length; i++) mono[i] = 0.5 * (l[i]! + r[i]!);
   return { side: { l, r, mono }, rate: a.rate };
+}
+
+function silence(frames: number): Side {
+  const z = new Float64Array(frames);
+  return { l: z, r: z, mono: z };
 }
 
 function shift(s: Side, lag: number): Side {
@@ -437,17 +443,107 @@ function master(seq: AbSequence, dev: Side, sim: Side): Section {
   };
 }
 
-const ANALYSES = { levels, filter, envelope, lfo, fx, master } as const;
+/** One segment of a timeline run (no checks): levels in dBFS on each side, during it and in the silence after it. */
+export interface SegmentLevels {
+  index: number;
+  segment: Segment;
+  /** false when the recording (or the run) ended before the segment started */
+  recorded: boolean;
+  device: { rms: number; peak: number };
+  /** NaN without a simulator render */
+  sim: { rms: number; peak: number };
+  /** the silence until the next segment (or the end), when it lasts 0.1 s or more */
+  after: { device: number; sim: number } | null;
+  /** what stands out: "not recorded", and against the render: "silent on the OP-Z", "sounds after its end" */
+  flag: string;
+}
+
+/** Levels per segment of a timeline run; `end` is where the usable recording stops (seconds into the sequence),
+ * `sim` null without a simulator render. */
+export function segmentLevels(
+  seq: AbSequence,
+  dev: Float64Array,
+  sim: Float64Array | null,
+  end: number,
+): SegmentLevels[] {
+  const db = (x: Float64Array | null, a: number, b: number, f: typeof rms) =>
+    x ? toDb(f(x, idx(a), idx(b))) : Number.NaN;
+  return seq.segments.map((segment, index) => {
+    const next = seq.segments[index + 1]?.from ?? seq.seconds;
+    const recorded = segment.from < end;
+    const to = Math.min(segment.to, end);
+    const device = { rms: db(dev, segment.from, to, rms), peak: db(dev, segment.from, to, peak) };
+    const s = { rms: db(sim, segment.from, segment.to, rms), peak: db(sim, segment.from, segment.to, peak) };
+    const gapEnd = Math.min(next, end);
+    const after =
+      gapEnd - segment.to >= 0.1
+        ? { device: db(dev, segment.to, gapEnd, rms), sim: db(sim, segment.to, gapEnd, rms) }
+        : null;
+    let flag = "";
+    if (!recorded) flag = "not recorded";
+    else if (!sim) flag = "";
+    else if (device.rms < -70 && s.rms > -50) flag = "silent on the OP-Z";
+    else if (after && after.device > -50 && after.sim < -70) flag = "sounds after its end";
+    return { index, segment, recorded, device, sim: s, after, flag };
+  });
+}
+
+function timeline(seq: AbSequence, dev: Side, sim: Side, run: RunSpan): Section {
+  const per = segmentLevels(seq, dev.mono, run.noSim ? null : sim.mono, run.end);
+  const pair = (r: number, p: number) => `${fmt(r)} / ${fmt(p)}`;
+  const rows = per.map(
+    (l) =>
+      `| ${l.index + 1} | ${l.segment.from.toFixed(2)} | ${l.segment.name}${metaText(l.segment.meta) ? ` · ${metaText(l.segment.meta)}` : ""} | ${l.recorded ? pair(l.device.rms, l.device.peak) : "—"} | ${pair(l.sim.rms, l.sim.peak)} | ${l.after && l.recorded ? `${fmt(l.after.device)} / ${fmt(l.after.sim)}` : "—"} | ${l.flag ? `**${l.flag}**` : ""} |`,
+  );
+  const last = per.filter((l) => l.recorded).at(-1);
+  const flagged = per.find((l) => l.flag && l.flag !== "not recorded");
+  const notes = [
+    run.stopped !== undefined || per.some((l) => !l.recorded)
+      ? `The run or the recording stopped at ${fmt(Math.min(run.end, run.stopped ?? run.end), 1)} s, in segment ${last ? `${last.index + 1} (${last.segment.name})` : "—"}.`
+      : "",
+    flagged
+      ? `First flag: segment ${flagged.index + 1} (${flagged.segment.name}): ${flagged.flag}; the trigger is this segment or the one before.`
+      : "",
+  ].filter(Boolean);
+  return {
+    md: [
+      "Playback and recording only, no checks: each segment's RMS and peak (dBFS) on the OP-Z and in the simulator, then the RMS of the silence after it. A freeze shows from the segment that triggered it on: the OP-Z silent, or sounding through the silences (a stuck note). `midi.log` has every message and segment start with its time.",
+      ...notes,
+      "",
+      "| # | start (s) | segment | OP-Z RMS / peak | simulator RMS / peak | silence after: OP-Z / sim | |",
+      "|---|---|---|---|---|---|---|",
+      ...rows,
+    ].join("\n"),
+    plots: {},
+    rows: [],
+  };
+}
+
+/** What a run covered: the usable recording's end and where the run stopped (seconds into the sequence). */
+interface RunSpan {
+  end: number;
+  stopped?: number;
+  noSim: boolean;
+}
+
+const ANALYSES = { levels, filter, envelope, lfo, fx, master, timeline } as const;
 
 /** Measures a run folder (device.wav, sim.wav, run.json) and writes report.md and its plots; returns the report's path. */
 export function compareRun(dir: string, info: RunInfo): string {
   const seq = sequence(info.sequence);
   const dev0 = load(join(dir, "device.wav"));
-  const sim = load(join(dir, "sim.wav")).side;
+  const simPath = join(dir, "sim.wav");
+  /* a timeline run has no checks: without a render it reports the recording alone, aligned by the run's lead-in */
+  const noSim = seq.analysis === "timeline" && !existsSync(simPath);
+  const sim = noSim ? silence(Math.round(seq.seconds * RATE)) : load(simPath).side;
   /* alignLag's lag is −d when the recording runs d frames behind the render (smoothed envelopes, 16 samples apart) */
-  const lagFrames = -alignLag(amEnvelope(sim.mono), amEnvelope(dev0.side.mono), Math.round((1.5 * RATE) / 16)).lag;
+  const lagFrames = noSim
+    ? Math.round((info.leadIn * RATE) / 16)
+    : -alignLag(amEnvelope(sim.mono), amEnvelope(dev0.side.mono), Math.round((1.5 * RATE) / 16)).lag;
   const dev = shift(dev0.side, lagFrames * 16);
-  const section = ANALYSES[seq.analysis](seq, dev, sim);
+  const recorded = Math.min(seq.seconds, (dev0.side.mono.length - Math.max(0, lagFrames * 16)) / RATE);
+  const end = Math.min(recorded, info.stopped ?? recorded);
+  const section = ANALYSES[seq.analysis](seq, dev, sim, { end, stopped: info.stopped, noSim });
   const plots: Record<string, Uint8Array> = {
     "overview.png": envelopePlot(dev, sim, `${seq.id}: RMS envelope`),
     ...section.plots,
@@ -455,12 +551,13 @@ export function compareRun(dir: string, info: RunInfo): string {
   for (const [name, png] of Object.entries(plots)) writeFileSync(join(dir, name), png);
   const ref = info.reference;
   const fails = section.rows.filter((r) => r.ok === false).length;
+  const checked = section.rows.filter((r) => r.ok !== null).length;
   const md = [
     `# opz ab ${seq.id}: ${seq.title}`,
     "",
     `${info.started} · ${info.live ? `OP-Z "${info.audio}" / "${info.midi}"` : "dry run"} · settles ${seq.settles}`,
     "",
-    `Device recorded at ${dev0.rate} Hz (resampled to 44.1 kHz), aligned by ${fmt((lagFrames * 16 * 1000) / RATE, 1)} ms. Simulator: \`${info.engine.replace(/^.*\/(engines|dev)\//, "$1/")}\` with the OS chain.`,
+    `Device recorded at ${dev0.rate} Hz (resampled to 44.1 kHz), aligned by ${fmt((lagFrames * 16 * 1000) / RATE, 1)} ms${noSim ? " (the run's lead-in). No simulator render." : `. Simulator: \`${info.engine.replace(/^.*\/(engines|dev)\//, "$1/")}\` with the OS chain.`}`,
     "",
     `Reference: tempo ${ref.tempo}, mixer drum ${ref.mixer.drum} / synth ${ref.mixer.synth} / punch ${ref.mixer.punch} / master ${ref.mixer.master}, FX2 ${ref.fx2}, FX timing ${ref.fxTiming}${info.project ? `, from ${info.project.split("/").pop()} pattern ${info.pattern}` : " (defaults)"}${
       info.plugs
@@ -471,10 +568,11 @@ export function compareRun(dir: string, info: RunInfo): string {
     }.`,
     ...info.warnings.map((w) => `\n> warning: ${w}`),
     "",
-    `**${section.rows.filter((r) => r.ok === true).length} of ${section.rows.filter((r) => r.ok !== null).length} checks within tolerance${fails ? `, ${fails} differ` : ""}.** ${section.md}`,
+    checked
+      ? `**${section.rows.filter((r) => r.ok === true).length} of ${checked} checks within tolerance${fails ? `, ${fails} differ` : ""}.** ${section.md}`
+      : section.md,
     "",
-    table(section.rows),
-    "",
+    ...(section.rows.length ? [table(section.rows), ""] : []),
     ...Object.keys(plots).map((p) => `![${p}](${p})`),
     "",
   ].join("\n");

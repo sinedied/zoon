@@ -83,13 +83,29 @@ for `--project`); take it right before a run. `run` sends a sequence's MIDI
 OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo,
 mixer, FX and master bytes from the spare project's file in a fresh backup) and writes `report.md` with PNG plots
 into the git-ignored `dev/ab-runs/`. Sequences: `levels` (#1, #4), `filter` (#2), `envelope` (#5), `lfo` (#3), `fx`
-and `master` (#8); each says which tracks' MIDI channels must be enabled. `--mixer D,S,P,M` gives the mixer as
+and `master` (#8); each says which tracks' MIDI channels must be enabled. `stress` is a hang repro (below), not a
+comparison. `--mixer D,S,P,M` gives the mixer as
 set by hand (the unit has no screen: set punch fully down; master and group levels only move the absolute level).
 
 **Before a run** (learned on 2026-11-05, first attempt stopped): the sequencer must be **stopped** (a playing
 pattern drowns the test notes), and the OP-Z must take MIDI in: `incoming_midi` true and `track_enable` true for
 the sequence's tracks in `config/midi.json` (the user's unit had only kick and chord enabled, and channel 9 shared
 by arp, FX1 and module). Send one test note and check the recording before a sequence.
+
+**Hang repro (`stress`).** For an engine that froze the OP-Z (`supersaw`, 2026-11-10: stuck on a high note, lead
+track only). About 2 minutes on the lead track (MIDI ch 6), one risky dimension per labelled segment with a silence
+between: notes 24…127, chords and 6 notes on 3 voices, fast retriggers, P1/P2 extremes and sweeps, ADSR extremes
+(release 255 under 16ths), the LFO at full depth and speed on pitch, P1 and P2, bend extremes and 5 ms jumps, level
+and pan sweeps, then the pitch extremes together on note 127. It ends with all notes off, bend 0 and every CC
+restored (P1/P2 128, LFO off).
+
+1. Spare project, fresh backup (`opz ab snapshot`), the engine on the lead track, MIDI in enabled for it.
+2. Verbose log on: the dev app's Device page (`npm run dev`), "verbose log", turn on.
+3. `npm run opz -- ab run stress --engine engines/supersaw`. Each segment is printed as it starts.
+4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power
+   off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share
+   the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or
+   sounds through a silence) and `systeminfo/`.
 
 **Test engine.** `dev/test-engines/host_probe` (op-zoo test plug id, slot 58; `opz_` names are op-free's; not in
 the app's catalog, so installing it needs its own route): P1 picks a mode
