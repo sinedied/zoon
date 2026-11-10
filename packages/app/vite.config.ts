@@ -18,6 +18,6 @@ export default defineConfig({
     assetsInlineLimit: 100_000_000,
     chunkSizeWarningLimit: 2_000,
   },
-  server: { port: 5190 },
+  server: { port: 5190, strictPort: true },
   preview: { port: 5191 },
 });
