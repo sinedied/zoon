@@ -48,8 +48,9 @@ at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 One row per op-zoo engine, added by `opz new` in the same change that adds the engine. Removing an engine from the
 repository does not free its slot if it was ever installed on a unit: mark the row `retired` instead of deleting it.
-Status: `scaffolded` (test plug id), `released` (released plug id, in the catalog), `test` (a test engine in
-[dev/test-engines](../test-engines/README.md): test plug id, never released), `retired`.
+Status: `scaffolded` (not released yet), `released` (in the catalog; same plug id as before: an engine keeps the
+one `opz new` gave it for life), `test` (a test engine in [dev/test-engines](../test-engines/README.md): the shared
+probe identity, never released), `retired`.
 
 | Slot | Class | Engine | Plug id | Kind | Status |
 |---|---|---|---|---|---|
@@ -60,6 +61,6 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 | 23 | 10 KB | `thump` | 62904 | drum | scaffolded |
 | 22 | 10 KB | `kicklab` | 62905 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | scaffolded |
-| 20 | 10 KB | `supasaw` | 62000 | synth | released |
+| 20 | 10 KB | `supasaw` | 62907 | synth | released |
 | 19 | 10 KB | `orbit` | 62908 | fx | scaffolded |
 | 17 | 10 KB | `grit` | 62909 | fx | scaffolded |
