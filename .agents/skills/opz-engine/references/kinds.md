@@ -37,7 +37,7 @@ on a broken rule.
   `out[L] += y·gl`, `out[R] += y·gr`, `gl += dl`, `gr += dr`, and store `gl`/`gr` back. A full-scale oscillator then
   peaks at −8 dBFS at most (level 255, velocity 127, bass), about −13 dBFS on lead at level 200.
 - Filter only with plug flag `0x04` (then filter on `params[8]/[9]` yourself); otherwise the OS's track filter runs
-  after you.
+  after you. More than P1/P2: [extra-params.md](extra-params.md).
 - Presets: one per synth track slot (0 bass, 1 lead, 2 arp, 3 chord), index 0 is applied when the track switches to
   the plug. Byte 17 = note style (0–85 poly, 86–170 mono, 171–255 legato).
 - On the arp track bytes 13–16 are the OS's arpeggiator (speed, pattern, style, range; the track keeps them when a
@@ -53,8 +53,8 @@ on a broken rule.
 - Use the AHD envelope (`cb->updateParametersAHD`, positions in frames); note-off is ignored, the voice ends when the
   envelope does.
 - The green page is the engine's: the drum envelope only takes the landmarks the engine computes, so attack…release
-  may mean anything (`opz_ahd_layout` is one choice). More free routes (portamento, velocity, octave pages) and
-  their evidence: `dev/docs/extra-params.md`.
+  may mean anything (`opz_ahd_layout` is one choice). More free routes (portamento, velocity, octave pages):
+  [extra-params.md](extra-params.md).
 - Level, pan and velocity as synths, with `opz_voice_gains(..., OPZ_ONE, ...)` (no key tracking: `pitch` is the
   unity rate).
 - Presets: slot 0 only.
@@ -77,7 +77,8 @@ on a broken rule.
 - Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` squares the sending
   tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255
   send/return: the usual choice; 0 insert-like).
-- Notes on an FX track are control input (`onNoteOn` may get `params == NULL`).
+- Notes on an FX track are control input (`onNoteOn` may get `params == NULL`). More than P1/P2 (notes, FX timing,
+  bend), FX1/FX2 and tape: [extra-params.md](extra-params.md).
 - **Tape track** (`dev/docs/host.md` § Tape track): the same `renderFX` path with a separate `out` and the tape's
   smoothed params (no LFO, pan and level not pinned). Input = the tracks marked for tape at full level (never ducked).
   - **Two pages only:** P1, P2 (the OS shows a centre cue on P2), filter, resonance; FX1 send, FX2 send, pan, level.

@@ -1,6 +1,6 @@
 # param_probe
 
-A test drum engine for the extra-parameter routes of [dev/docs/extra-params.md](../../docs/extra-params.md): each hit
+A test drum engine for the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md): each hit
 plays a short click, then a tone whose pitch reads the value of one source, so you can hear (or measure with a tuner)
 what an engine receives on a drum track. Not a musical engine: a test engine in `dev/test-engines`, using the shared
 probe identity (name `host_probe`, plug id 62901, slot 58, [README](../README.md)), so installing it replaces

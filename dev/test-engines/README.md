@@ -9,7 +9,7 @@ spare project.
 | Folder | What it tests |
 |---|---|
 | [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../docs/open-questions.md), "Hardware A/B checklist") |
-| [param_probe](param_probe/README.md) | the extra-parameter routes of [dev/docs/extra-params.md](../docs/extra-params.md) (a drum engine with plug flag `0x04`) |
+| [param_probe](param_probe/README.md) | the extra-parameter routes of [the opz-engine skill](../../.agents/skills/opz-engine/references/extra-params.md) (a drum engine with plug flag `0x04`) |
 
 ## One identity for every test engine
 

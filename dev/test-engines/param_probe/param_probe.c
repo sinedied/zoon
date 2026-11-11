@@ -1,6 +1,6 @@
 /*
- * param_probe — a test drum engine for the extra-parameter routes (dev/docs/extra-params.md). Each hit starts with a
- * short noise click, then a sine whose pitch tells the value of one source, read every block:
+ * param_probe — a test drum engine for the extra-parameter routes (.agents/skills/opz-engine/references/extra-params.md).
+ * Each hit starts with a short noise click, then a sine whose pitch tells the value of one source, read every block:
  *
  *     f = 110 Hz x 2^(byte / 48)      (4 bytes a semitone: byte 0 = 110 Hz, 48 = 220 Hz, 96 = 440 Hz, 255 = 4.4 kHz)
  *

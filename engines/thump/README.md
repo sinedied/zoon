@@ -18,7 +18,7 @@ portamento knob and velocity drives the transient and the drive.
 | Decay | 20 ms – 2 s (squared), shortened by punch, lengthened by boom; each model has its own curve (exponential to held) |
 | Sustain | the hold: 0–500 ms at full level before the decay (squared) |
 | Release → **CHARACTER** | 0 clean · 64 **warm** (drive, even harmonics) · 128 **transient noise** (a louder, longer click and noise burst) · 192 **FM grit** · 255 **destroyed** (sine folder, hard clip, bit crusher, a darker tone, the clean body under it). One continuous path per model, linear between those five points |
-| Portamento → **transient length** | hold track + red dial: from a tick (0) to a ~60 ms burst (255). Glide does nothing on a drum track, so op-zoo uses the word ([extra-params.md](../../dev/docs/extra-params.md), route 2) |
+| Portamento → **transient length** | hold track + red dial: from a tick (0) to a ~60 ms burst (255). Glide does nothing on a drum track, so op-zoo uses the word ([extra parameters](../../.agents/skills/opz-engine/references/extra-params.md), Drum) |
 | Velocity | level as TE's engines, plus the transient's level and the drive (neutral at 100, the sequencer's default); the velocity step component moves them per step |
 | Filter, resonance, sends, LFO | the OP-Z's own (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (70 %); the output is capped 2 dB over the clean body's peak, about −11 dBFS at level 200, velocity 100, −7 dBFS at most |

@@ -18,7 +18,8 @@
  * counter, derives three landmarks from the knobs (opz_ahd_layout) and calls once per block
  * cb->updateParametersAHD(env, pos, attack_end, hold_end, decay_end, coef, shape). Past decay_end the stage is 0 and
  * the voice is freed. Note-off does nothing (drums are one-shots). The engine steps the level with opz_ahd_tick.
- * The knobs' meaning is the engine's: opz_ahd_layout is op-zoo's usual one, not the host's (dev/docs/extra-params.md).
+ * The knobs' meaning is the engine's: opz_ahd_layout is op-zoo's usual one, not the host's
+ * (.agents/skills/opz-engine/references/extra-params.md).
  *
  * Both steps use opz_mul_q31 (floor), so the simulator and the device give the same bits. MIT licence.
  */

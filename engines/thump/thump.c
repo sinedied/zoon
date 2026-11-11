@@ -10,7 +10,8 @@
  *   sustain    hold 0..500 ms     release    CHARACTER: clean (0) > warm (64) > transient noise (128) > fm grit
  *                                            (192) > destroyed (255), one continuous path per model
  *   portamento (hold track + red dial) the transient's length: a tick (0) to a ~60 ms burst (255). Glide does nothing
- *              on a drum track (its pitch is fixed), so the word is free: dev/docs/extra-params.md, route 2
+ *              on a drum track (its pitch is fixed), so the word is free
+ *              (.agents/skills/opz-engine/references/extra-params.md, Drum)
  *   velocity   level, the transient's level and the drive (neutral at 100, the sequencer's default)
  *
  * One voice: a sine body with a two-stage exponential pitch sweep (punch, then boom), optionally phase-modulated by a

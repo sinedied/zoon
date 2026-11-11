@@ -6,7 +6,8 @@ description: >-
   engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
   count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page
   (plug.json doc block, icon.svg). Triggers: "new synth", "new fx/effect engine", "make a drum engine",
-  "port this DSP to the OP-Z", "engine crashes/too slow/over budget", "release engine", "engine doc/icon",
+  "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
+  "release engine", "engine doc/icon",
   `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI
   (the engines page's code included), backups/restores or installing through the app, the @op-zoo/core device
   package, firmware dumps or custom firmware (CFW) work.
@@ -29,6 +30,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
    need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.
+   If the engine needs more controls than P1/P2 (hidden knobs, repurposed pages, notes as control), read
+   [references/extra-params.md](references/extra-params.md) first.
    Start from the generated `<name>.c`; keep its structure, its contract code (P1/P2 read every block,
    `updateParametersADSR` every block, `opz_voice_gains` for level/pan/velocity) and the `_Static_assert` on the
    state size.
