@@ -1,0 +1,12 @@
+# orbit: an FX timing outside the 24 keys (31: another plug's, or a project's stray byte) plays the default key, the
+# stereo flanger.
+tempo 120
+steps 16
+tail 0.25
+track tape
+input saw 110 0.4
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+seq 2 31
+expect sound 0 16
+expect ducker 1 16 0.99 1
+expect peak_below 0

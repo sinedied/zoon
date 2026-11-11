@@ -1,0 +1,170 @@
+{
+  "name": "orbit",
+  "kind": "fx",
+  "tape": true,
+  "summary": "Modulation for the tape track: flanger, through-zero, chorus, ensemble, vibrato and phaser, a type per key.",
+  "memoryslot": 19,
+  "engine_version": 1,
+  "plug": {
+    "id": 62908,
+    "version": 1,
+    "name": "orbit",
+    "trackmask": 1024,
+    "flags": 16,
+    "parameter_names": ["rate", "feedback"]
+  },
+  "presets": "presets.json",
+  "tables": [
+    {
+      "name": "keys",
+      "description": "what each key latches (the tape's FX timing): off, then flangers, chorus, ensemble, phasers and vibratos",
+      "follow": "key",
+      "rows": [
+        "off",
+        "jet flanger",
+        "flanger",
+        "short flanger",
+        "through-zero",
+        "stereo flanger",
+        "stereo through-zero",
+        "chorus",
+        "deep chorus",
+        "wide chorus",
+        "shimmer chorus",
+        "ensemble",
+        "phaser 4",
+        "stereo phaser 4",
+        "phaser 6",
+        "stereo phaser 6",
+        "phaser 8",
+        "stereo phaser 8",
+        "phaser 12",
+        "vibrato",
+        "stereo vibrato",
+        "deep vibrato",
+        "stereo phaser 12",
+        "doubler"
+      ],
+      "columns": [
+        {
+          "name": "type",
+          "min": 0,
+          "max": 5,
+          "labels": ["off", "flanger", "through-zero", "chorus", "vibrato", "phaser"],
+          "description": "the algorithm: off lets the marked tracks through (ducker 0)"
+        },
+        {
+          "name": "delay",
+          "min": 1,
+          "max": 3000,
+          "unit": "ms",
+          "decimals": 2,
+          "description": "delay types: the taps' centre delay (through-zero: the dry tap's delay)"
+        },
+        {
+          "name": "depth",
+          "min": 0,
+          "max": 1500,
+          "unit": "ms",
+          "decimals": 2,
+          "description": "delay types: how far the sweep moves the taps either side of the centre"
+        },
+        {
+          "name": "voices",
+          "min": 1,
+          "max": 3,
+          "description": "chorus and vibrato: taps, spread evenly over the sweep's cycle"
+        },
+        {
+          "name": "stages",
+          "min": 1,
+          "max": 12,
+          "description": "phaser: allpass stages (notches = stages / 2)"
+        },
+        {
+          "name": "low",
+          "min": 20,
+          "max": 8000,
+          "unit": "Hz",
+          "description": "phaser: the allpasses' lowest corner"
+        },
+        {
+          "name": "span",
+          "min": 0,
+          "max": 80,
+          "unit": "oct",
+          "decimals": 1,
+          "description": "phaser: how many octaves the sweep climbs above low (stops at 8.4 kHz)"
+        },
+        {
+          "name": "spread",
+          "min": 0,
+          "max": 180,
+          "unit": "°",
+          "description": "the right channel's sweep ahead of the left: 0 mono, 90 or 180 stereo"
+        },
+        {
+          "name": "shape",
+          "min": 0,
+          "max": 1,
+          "labels": ["sine", "triangle"],
+          "description": "the sweep's shape"
+        },
+        {
+          "name": "rate",
+          "min": 25,
+          "max": 400,
+          "unit": "%",
+          "description": "the sweep's speed against P1's"
+        },
+        {
+          "name": "mix",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "the wet part of the type's own mix (50 = the deepest notches; vibrato is all wet)"
+        },
+        {
+          "name": "feedback",
+          "min": 0,
+          "max": 95,
+          "unit": "%",
+          "description": "the feedback at P2 0 (negative) and 255 (positive); none at the centre"
+        },
+        {
+          "name": "gain",
+          "min": 0,
+          "max": 200,
+          "unit": "%",
+          "description": "the type's output level, to match the dry signal's loudness"
+        }
+      ],
+      "values": [
+        [0, 250, 220, 1, 4, 200, 40, 0, 0, 100, 50, 0, 100],
+        [1, 400, 380, 1, 4, 200, 40, 0, 1, 25, 50, 95, 141],
+        [1, 250, 220, 1, 4, 200, 40, 0, 1, 100, 50, 90, 141],
+        [1, 80, 70, 1, 4, 200, 40, 0, 0, 200, 50, 95, 115],
+        [2, 200, 200, 1, 4, 200, 40, 0, 1, 100, 50, 80, 126],
+        [1, 250, 220, 1, 4, 200, 40, 90, 1, 100, 50, 90, 141],
+        [2, 200, 200, 1, 4, 200, 40, 180, 1, 100, 50, 80, 126],
+        [3, 1200, 300, 1, 4, 200, 40, 180, 0, 100, 50, 30, 141],
+        [3, 2000, 800, 1, 4, 200, 40, 180, 0, 50, 50, 30, 141],
+        [3, 1500, 400, 2, 4, 200, 40, 90, 0, 100, 50, 20, 140],
+        [3, 700, 80, 2, 4, 200, 40, 90, 0, 400, 50, 20, 134],
+        [3, 1000, 200, 3, 4, 200, 40, 120, 0, 300, 60, 0, 116],
+        [5, 250, 220, 1, 4, 250, 40, 0, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 4, 250, 40, 90, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 6, 200, 45, 0, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 6, 200, 45, 90, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 8, 150, 50, 0, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 8, 150, 50, 90, 0, 100, 50, 60, 125],
+        [5, 250, 220, 1, 12, 100, 55, 0, 0, 100, 50, 60, 125],
+        [4, 500, 150, 1, 4, 200, 40, 0, 0, 400, 100, 0, 100],
+        [4, 500, 150, 1, 4, 200, 40, 180, 0, 400, 100, 0, 100],
+        [4, 800, 600, 1, 4, 200, 40, 0, 0, 400, 100, 0, 100],
+        [5, 250, 220, 1, 12, 100, 55, 90, 0, 100, 50, 60, 125],
+        [3, 600, 60, 2, 4, 200, 40, 180, 0, 150, 50, 0, 150]
+      ]
+    }
+  ]
+}

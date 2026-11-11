@@ -61,3 +61,4 @@ Status: `scaffolded` (test plug id), `released` (released plug id, in the catalo
 | 22 | 10 KB | `kicklab` | 62905 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | scaffolded |
 | 20 | 10 KB | `supasaw` | 62907 | synth | scaffolded |
+| 19 | 10 KB | `orbit` | 62908 | fx | scaffolded |

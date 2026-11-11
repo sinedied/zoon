@@ -1,0 +1,15 @@
+# orbit: P1 (rate) from 0.05 Hz to 10 Hz on the wide chorus (D4), then on the stereo phaser 4 (F#4).
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 220 0.4
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 0 D4 1 100
+sweep p1 0 255 1 31
+note 32 Gb4 1 100
+param p1 0 32
+sweep p1 0 255 33 63
+expect sound 0 64
+expect ducker 1 64 0.99 1
+expect peak_below 0

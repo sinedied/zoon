@@ -1,0 +1,16 @@
+# orbit: P2 (feedback) from full negative through none (the centre) to full positive on the stereo flanger (default
+# key), then the same on the stereo phaser 8 (A#4) from step 32.
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 110 0.4
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+param p2 0
+sweep p2 0 255 0 30
+param p2 0 32
+note 31 Bb4 1 100
+sweep p2 0 255 33 62
+expect sound 0 64
+expect ducker 1 64 0.99 1
+expect peak_below 0
