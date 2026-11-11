@@ -12,5 +12,22 @@
     "flags": 0,
     "parameter_names": ["detune", "mix"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "doc": {
+    "type": "seven-saw supersaw",
+    "p1": {
+      "text": "Spreads the six side saws from unison to 100 cents, then switches the drive on and brings them back together.",
+      "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }]
+    },
+    "p2": {
+      "text": "Mixes the side saws in over the centre saw, then back out over a centre saw an octave down.",
+      "zones": [{ "to": 128, "name": "mix" }, { "to": 255, "name": "sub" }]
+    },
+    "knobs": {
+      "pan": {
+        "name": "width",
+        "text": "The side saws' stereo width, from mono to 150 %. The voice itself stays centred."
+      }
+    }
+  }
 }
