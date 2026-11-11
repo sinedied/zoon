@@ -1,0 +1,120 @@
+{
+  "name": "grit",
+  "kind": "fx",
+  "tape": true,
+  "summary": "Distortion for the tape track: overdrive, fuzz, fold, rectifier, tape and crushers, a type per key.",
+  "memoryslot": 17,
+  "engine_version": 1,
+  "plug": {
+    "id": 62909,
+    "version": 1,
+    "name": "grit",
+    "trackmask": 1024,
+    "flags": 0,
+    "parameter_names": ["amount", "character"]
+  },
+  "presets": "presets.json",
+  "tables": [
+    {
+      "name": "keys",
+      "description": "what each key latches (the tape's FX timing): off, then overdrives, distortions, fuzzes, folders, tape and crushers",
+      "follow": "key",
+      "rows": [
+        "off",
+        "warm drive",
+        "crunch",
+        "drive blend",
+        "distortion",
+        "overdrive",
+        "fuzz",
+        "octave fuzz",
+        "fuzz blend",
+        "wavefolder",
+        "soft fold",
+        "tape",
+        "bitcrush",
+        "bitcrush blend",
+        "downsample",
+        "downsample blend",
+        "hot crush",
+        "lo-fi",
+        "rectifier",
+        "heavy distortion",
+        "distortion blend",
+        "heavy fold",
+        "hot tape",
+        "heavy fuzz"
+      ],
+      "columns": [
+        {
+          "name": "type",
+          "min": 0,
+          "max": 8,
+          "labels": ["off", "overdrive", "fuzz", "distortion", "fold", "rectify", "tape", "bitcrush", "downsample"],
+          "description": "the shaper: off lets the marked tracks through (ducker 0)"
+        },
+        {
+          "name": "drive",
+          "min": 0,
+          "max": 48,
+          "unit": "dB",
+          "description": "clippers: the gain at P1 255 (0 dB at 0); crushers: a fixed gain before them"
+        },
+        {
+          "name": "tone",
+          "min": 500,
+          "max": 16000,
+          "unit": "Hz",
+          "description": "a one-pole low-pass after the shaper (16000: open); tape's wear and the downsampler's smoothing pull it down"
+        },
+        {
+          "name": "char",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "how much of the type's character P2 reaches at 255"
+        },
+        {
+          "name": "mix",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "the shaped part of the type's own mix (50: parallel distortion)"
+        },
+        {
+          "name": "gain",
+          "min": 0,
+          "max": 200,
+          "unit": "%",
+          "description": "the shaped part's level against the input's (the auto gain matches them at 100)"
+        }
+      ],
+      "values": [
+        [0, 0, 16000, 100, 100, 100],
+        [1, 18, 5000, 100, 100, 100],
+        [1, 24, 7000, 100, 100, 100],
+        [1, 30, 7000, 100, 50, 100],
+        [3, 36, 6000, 100, 100, 100],
+        [1, 30, 7000, 100, 100, 100],
+        [2, 42, 5000, 100, 100, 100],
+        [5, 36, 6000, 100, 100, 100],
+        [2, 42, 5000, 100, 50, 100],
+        [4, 24, 16000, 100, 100, 100],
+        [4, 12, 8000, 50, 70, 100],
+        [6, 18, 12000, 100, 100, 100],
+        [7, 0, 16000, 100, 100, 100],
+        [7, 0, 16000, 100, 50, 100],
+        [8, 0, 16000, 100, 100, 100],
+        [8, 0, 16000, 100, 50, 100],
+        [7, 18, 16000, 100, 100, 100],
+        [8, 6, 4000, 100, 100, 100],
+        [5, 12, 16000, 100, 100, 100],
+        [3, 48, 4000, 100, 100, 100],
+        [3, 36, 6000, 100, 50, 100],
+        [4, 36, 16000, 100, 100, 100],
+        [6, 30, 8000, 100, 100, 100],
+        [2, 48, 3500, 100, 100, 100]
+      ]
+    }
+  ]
+}

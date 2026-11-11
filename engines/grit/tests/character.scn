@@ -1,0 +1,28 @@
+# grit: P2 (character) from 0 to 255 at amount 200: overdrive bias (default key), distortion tightness (A3, step
+# 16), fold symmetry (D4, step 32), octave fuzz half to full wave (C4, step 48), then tape wear (E4, step 64) and
+# the bitcrusher's rate (F4, step 80).
+tempo 120
+steps 96
+tail 0.5
+track tape
+input saw 110 0.4
+preset 200 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+sweep p2 0 255 0 15
+param p2 0 16
+sweep p2 0 255 17 31
+param p2 0 32
+sweep p2 0 255 33 47
+param p2 0 48
+sweep p2 0 255 49 63
+param p2 0 64
+sweep p2 0 255 65 79
+param p2 0 80
+sweep p2 0 255 81 95
+note 15 A3 1 100
+note 31 D4 1 100
+note 47 C4 1 100
+note 63 E4 1 100
+note 79 F4 1 100
+expect sound 0 96
+expect ducker 1 96 0.99 1
+expect peak_below 0

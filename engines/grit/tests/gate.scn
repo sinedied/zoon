@@ -1,0 +1,21 @@
+# grit: the fuzz's gate. A supasaw lead with a long release through the fuzz (B3): the tails sustain with P2 0,
+# and from step 16 (P2 255, gate at -18 dBFS) they cut off as they fade.
+source engines/supasaw
+tempo 120
+steps 32
+tail 1
+track lead
+param release 200
+note 0 C3 2 100
+note 8 C3 2 100
+note 16 C3 2 100
+note 24 C3 2 100
+track tape
+preset 200 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+param p2 255 16
+note 0 B3 1 100
+expect sound 0 2
+expect sound 16 18
+expect silence 23 24
+expect silence 31 32
+expect peak_below 0

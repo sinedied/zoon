@@ -1,0 +1,39 @@
+# grit: two steps of the default (a fresh pattern's FX timing 5: the overdrive), then every key latched in turn, two
+# steps each (key = (note - 53) mod 24): off (F3) lets the marked tracks through (ducker 0), then the overdrives,
+# distortions, fuzzes, folders, tape and crushers, each fading in from the last.
+tempo 120
+steps 50
+tail 0.5
+track tape
+input saw 110 0.4
+preset 128 64 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 2 53 1 100
+note 4 54 1 100
+note 6 55 1 100
+note 8 56 1 100
+note 10 57 1 100
+note 12 58 1 100
+note 14 59 1 100
+note 16 60 1 100
+note 18 61 1 100
+note 20 62 1 100
+note 22 63 1 100
+note 24 64 1 100
+note 26 65 1 100
+note 28 66 1 100
+note 30 67 1 100
+note 32 68 1 100
+note 34 69 1 100
+note 36 70 1 100
+note 38 71 1 100
+note 40 72 1 100
+note 42 73 1 100
+note 44 74 1 100
+note 46 75 1 100
+note 48 76 1 100
+expect sound 0 2
+expect ducker 1 2 0.99 1
+expect ducker 3 4 0 0
+expect ducker 6 50 0.99 1
+expect sound 5 50
+expect peak_below 0

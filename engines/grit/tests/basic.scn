@@ -1,0 +1,12 @@
+# grit: a saw pad on the tape at 120 BPM and no note: a fresh pattern's FX timing (5, A#) plays the overdrive, amount
+# 128 (15 dB), a little bias, level 255 (only the distorted signal).
+tempo 120
+steps 32
+tail 0.5
+track tape
+input saw 110 0.4
+preset 128 64 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+gain 1
+expect sound 0 32
+expect ducker 1 32 0.99 1
+expect peak_below 0

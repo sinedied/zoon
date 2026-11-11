@@ -1,0 +1,15 @@
+# grit with the tape muted (gain 0): the marked tracks go through dry (ducker 0) and grit outputs nothing; in the
+# chain the lead plays on, clean.
+chain on
+tempo 120
+steps 16
+tail 0.25
+track tape
+tape lead
+input saw 110 0.4
+gain 0
+preset 128 64 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 4 B3 1 100
+note 8 F4 1 100
+expect ducker 0 16 0 0
+expect sound 1 16

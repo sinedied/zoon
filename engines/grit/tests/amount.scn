@@ -1,0 +1,22 @@
+# grit: P1 (amount) from 0 to 255 on the overdrive (default key), the fuzz (B3, step 16), the bitcrusher (F4, bits
+# 16 .. 2, step 32) and the downsampler (G4, 44.1 kHz .. 690 Hz, step 48); the level holds (auto gain).
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 220 0.4
+preset 128 64 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+param p1 0
+sweep p1 0 255 0 15
+param p1 0 16
+sweep p1 0 255 17 31
+param p1 0 32
+sweep p1 0 255 33 47
+param p1 0 48
+sweep p1 0 255 49 63
+note 15 B3 1 100
+note 31 F4 1 100
+note 47 G4 1 100
+expect sound 0 64
+expect ducker 1 64 0.99 1
+expect peak_below 0
