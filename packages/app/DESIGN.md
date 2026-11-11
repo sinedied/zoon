@@ -193,7 +193,7 @@ The read-only overview of a backup: one ruled row per track with ten small keys;
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
 drums, fx, tape fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
-dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the tracks it plays on, one
+dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, one
 ruled row per knob (dial glyph, the engine's name for it, its OP-Z name and page, one line, and a 0–255 strip under
 it when its travel is split, ruled in the knob's colour), then the key map. An index of icons sits on top;
 `#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the

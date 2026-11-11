@@ -1,15 +1,6 @@
 import type { CatalogEntry, EngineManifest } from "@op-zoo/core";
 import { describe, expect, it } from "vitest";
-import {
-  docSections,
-  documented,
-  docView,
-  iconMask,
-  keyMap,
-  knobPlace,
-  tracksOf,
-  zonesOf,
-} from "../src/services/engine-docs.ts";
+import { docSections, documented, docView, iconMask, keyMap, knobPlace, zonesOf } from "../src/services/engine-docs.ts";
 
 const entry = (over: Partial<EngineManifest> = {}, plug: Partial<EngineManifest["plug"]> = {}): CatalogEntry => ({
   manifest: {
@@ -81,11 +72,6 @@ describe("engine docs", () => {
     expect(keys.filter((k) => k.black)).toHaveLength(10);
     expect(keys[23]).toMatchObject({ note: "E", black: false, name: "key 24" });
     expect(keyMap(entry())).toBeNull();
-  });
-
-  it("lists the tracks an engine plays on", () => {
-    expect(tracksOf(0xf0)).toEqual(["bass", "lead", "arp", "chord"]);
-    expect(tracksOf(0x400)).toEqual(["tape"]);
   });
 
   it("reads an engine as the guide does, its knobs in page and dial order", () => {

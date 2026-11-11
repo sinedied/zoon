@@ -13,7 +13,6 @@ import {
   type EngineStatus,
   engineGroup,
   PLUG_IDS,
-  TRACKS,
 } from "@op-zoo/core";
 
 export type DialColour = "green" | "blue" | "yellow" | "red";
@@ -99,8 +98,6 @@ export interface EngineDocView {
   group: EngineGroup;
   type: string;
   summary: string;
-  /** The track labels it plays on. */
-  tracks: string[];
   icon?: string;
   status?: EngineStatus;
   p1: ParamView;
@@ -152,10 +149,6 @@ export function keyMap(entry: CatalogEntry): KeyView[] | null {
   });
 }
 
-export function tracksOf(trackmask: number): string[] {
-  return TRACKS.filter((t) => t.slots && t.index < 11 && trackmask & (1 << t.index)).map((t) => t.label);
-}
-
 export function docView(entry: CatalogEntry): EngineDocView {
   const m = entry.manifest;
   const doc = m.doc!;
@@ -182,7 +175,6 @@ export function docView(entry: CatalogEntry): EngineDocView {
     group,
     type: doc.type,
     summary: m.summary,
-    tracks: tracksOf(m.plug.trackmask),
     icon: entry.icon,
     status: entry.status,
     p1: param(doc.p1, m.plug.parameter_names[0]),

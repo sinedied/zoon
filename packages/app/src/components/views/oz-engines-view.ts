@@ -202,12 +202,6 @@ export class OzEnginesView extends LitElement {
       .summary {
         max-width: 62ch;
       }
-      .meta {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--s2) var(--s3);
-      }
       .status {
         display: inline-flex;
         padding: 1px var(--s2);
@@ -427,7 +421,6 @@ export class OzEnginesView extends LitElement {
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>
-        <p class="meta"><span class="label">plays on ${v.tracks.join(" · ")}</span></p>
         <dl class="params">
           ${this.#param(v.p1, "green", "p1")}
           ${this.#param(v.p2, "blue", "p2")}
