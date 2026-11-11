@@ -78,9 +78,7 @@ export function bundleProblems(bundle: EngineBundle): string[] {
   else if (TE_ENGINES.has(m.name)) out.push(`"${m.name}" is a teenage engineering engine name`);
   const plug = m.plug;
   if (!plug || !isInt(plug.id) || !isOpZooPlugId(plug.id)) {
-    out.push(
-      `${label}: plug id ${plug?.id} is outside op-zoo's ranges (${PLUG_IDS.released.first}–${PLUG_IDS.test.last})`,
-    );
+    out.push(`${label}: plug id ${plug?.id} is outside op-zoo's range (${PLUG_IDS.first}–${PLUG_IDS.last})`);
   }
   if (!plug || !isInt(plug.version) || plug.version < 1 || plug.version >= 128) {
     out.push(`${label}: plug version must be 1..127 (the OP-Z keeps one byte)`);

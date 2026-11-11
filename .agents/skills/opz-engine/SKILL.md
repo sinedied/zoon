@@ -21,7 +21,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 ## Procedure
 
 1. **Scaffold, never hand-pick ids or slots.** `npm run opz -- new <name> --kind synth|drum|fx` (add `--dry-run` to
-   preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot,
+   preview, `--size 10` if the code won't fit 5 KB). It picks a free plug id (the engine's for life) and memory slot,
    records the slot in `dev/sdk/memory-slots.md` and adds an `in development` row to the status table of
    `engines/README.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
    An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
@@ -50,14 +50,14 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    others on a copy to measure every one, and let effects settle (warm-up, ramps) before reading a steady figure. Exit code 3 = no toolchain: run `dev/toolchain/setup.sh` once
    (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
-   app embeds engines from `build/` (test ids included). Install it from the Sounds tab, which backs up first. Tell
+   app embeds engines from `build/`. Install it from the Sounds tab, which backs up first. Tell
    the user to test in a spare project, never the one the OP-Z starts with. Once it has played on an OP-Z, set its
    status row to `experimental` (by hand).
 8. **Release (only when asked, once validated on hardware):** first bake the tweaks into the code (constants, drop
    `"tweaks"`: the goldens must not move), write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
    the knobs that differ from the OS; format in `engines/README.md` § The engines page) and an original `icon.svg`
-   (square, one colour, shapes only). Then `npm run opz -- release engines/<name>` (released plug id 62000–62899,
-   status row `released`), write the `opz cycles` figure in that row's CPU, `build` again and
+   (square, one colour, shapes only). Then `npm run opz -- release engines/<name>` (both table rows `released`; the
+   plug id never changes, so the build tried on an OP-Z updates in place), write the `opz cycles` figure in that row's CPU, `build` again and
    `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Preview the entry with
    `npm run dev` at `http://localhost:5190/#/engines/<name>`. Commit the engine folder including `dist/`, `icon.svg`
    and `tests/golden/`, plus `dev/sdk/memory-slots.md` and `engines/README.md`, as `feat(engines): add <name>`.

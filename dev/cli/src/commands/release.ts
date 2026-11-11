@@ -1,28 +1,27 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { engineGroup, PLUG_IDS, prettyJson } from "@op-zoo/core";
+import { resolve } from "node:path";
+import { engineGroup } from "@op-zoo/core";
 import type { Command } from "../command.ts";
-import { pickReleasedPlugId, updateAllocation, usedResources } from "../engine/allocations.ts";
+import { readAllocations, updateAllocation } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";
-import { writeEngineStatus } from "../engine/engine-status.ts";
-import { EXIT, guard, parse, rel, UsageError } from "../engine/util.ts";
+import { readEngineStatus, writeEngineStatus } from "../engine/engine-status.ts";
+import { EXIT, guard, parse, paths, rel, UsageError } from "../engine/util.ts";
 
 const usage = `usage: opz release <engine-dir> [--dry-run] [--json]
 
-Give a test engine its released identity: the first free released plug id (62000-62899) goes into plug.json, its
-row in dev/sdk/memory-slots.md (status "released") and its row in the status table of engines/README.md (status
-"released": fill in its CPU from opz cycles). Then run opz build (catalog wants a build newer than plug.json)
-and opz catalog to check it (doc, icon.svg, no tweaks, the status row) and copy build/<name>.engine to dist/.
-An engine that already has a released id is left as it is. To ship a new version of a released engine, raise
-engine_version and plug.version together in plug.json instead, rebuild, and run opz catalog.
+Mark an engine released: its row in dev/sdk/memory-slots.md and its row in the status table of engines/README.md
+say "released" (fill in its CPU there from opz cycles). Its plug id stays the one opz new gave it: the OP-Z updates
+a plug in place only under its id, so the build tried on an OP-Z and the released one are the same plug.
+Then run opz build and opz catalog to check it (doc, icon.svg, no tweaks, the status row) and copy
+build/<name>.engine to dist/. To ship a new version of a released engine, raise engine_version and plug.version
+together in plug.json, rebuild, and run opz catalog. Test engines (dev/test-engines) are never released.
 
   --dry-run   only print what would change
   --json      print the result as JSON
 
-exit: 0 released (or already released), 1 refused (no free id), 2 usage`;
+exit: 0 released (or already released), 1 refused (a test engine, no slot row), 2 usage`;
 
 const command: Command = {
-  summary: "give a test engine a released plug id and record it (before opz catalog)",
+  summary: "mark an engine released in the slot and status tables (before opz catalog); its plug id stays",
   usage,
   run: (args) =>
     guard(usage, async () => {
@@ -30,35 +29,32 @@ const command: Command = {
       if (positionals.length !== 1) throw new UsageError("give one engine folder");
       const e = loadEngine(positionals[0]!);
       const name = e.manifest.name;
-      const current = e.manifest.plug.id;
+      const plugId = e.manifest.plug.id;
       const say = (o: Record<string, unknown>, text: string) =>
-        console.log(values.json ? JSON.stringify({ engine: name, ...o }) : text);
-      if (current >= PLUG_IDS.released.first && current <= PLUG_IDS.released.last) {
-        say({ plugId: current, changed: false }, `${name}: already released as plug ${current}; nothing to do`);
-        return EXIT.ok;
-      }
-      const used = usedResources().ids;
-      used.delete(current);
-      const id = pickReleasedPlugId(used);
-      if (id === null) {
-        console.error(`${name}: no free released plug id left in ${PLUG_IDS.released.first}-${PLUG_IDS.released.last}`);
+        console.log(values.json ? JSON.stringify({ engine: name, plugId, ...o }) : text);
+      if (resolve(e.dir).startsWith(resolve(paths().testEngines))) {
+        console.error(`${name}: a test engine (dev/test-engines) is never released`);
         return EXIT.failed;
       }
+      const slotRow = readAllocations().find((a) => a.engine === name && !a.status.startsWith("retired"));
+      if (!slotRow) {
+        console.error(`${name}: no row in dev/sdk/memory-slots.md; add it by hand first`);
+        return EXIT.failed;
+      }
+      const statusRow = readEngineStatus().find((r) => r.engine === name);
+      if (slotRow.status === "released" && statusRow?.status === "released") {
+        say({ changed: false }, `${name}: already released as plug ${plugId}; nothing to do`);
+        return EXIT.ok;
+      }
       if (!values["dry-run"]) {
-        const path = join(e.dir, "plug.json");
-        const manifest = JSON.parse(readFileSync(path, "utf8"));
-        manifest.plug.id = id;
-        writeFileSync(path, prettyJson(manifest));
-        if (!updateAllocation(name, { plugId: id, status: "released" })) {
-          console.error(`warning: ${name} has no row in dev/sdk/memory-slots.md; add it by hand`);
-        }
+        updateAllocation(name, { plugId, status: "released" });
         if (!writeEngineStatus({ engine: name, kind: engineGroup(e.manifest), status: "released" })) {
           console.error("warning: engines/README.md has no status table; add the engine's row by hand");
         }
       }
       say(
-        { plugId: id, previous: current, changed: !values["dry-run"], dryRun: Boolean(values["dry-run"]) },
-        `${name}: plug ${current} → ${id}${values["dry-run"] ? " (dry run, nothing written)" : ""}\n` +
+        { changed: !values["dry-run"], dryRun: Boolean(values["dry-run"]) },
+        `${name}: released as plug ${plugId}${values["dry-run"] ? " (dry run, nothing written)" : ""}\n` +
           `next: write its CPU (opz cycles) in engines/README.md's status table, then\n` +
           `      npm run opz -- build ${rel(e.dir)} && npm run opz -- catalog ${rel(e.dir)}`,
       );

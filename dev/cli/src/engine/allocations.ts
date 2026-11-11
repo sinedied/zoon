@@ -92,15 +92,16 @@ export function slotRefusal(slot: number, used: ReadonlyMap<number, string>): st
   return owner ? `memory slot ${slot} is already taken by ${owner}` : null;
 }
 
-/** The first free test plug id (62900–62999), or null. */
-export function pickTestPlugId(used: ReadonlyMap<number, string>): number | null {
-  for (let id = PLUG_IDS.test.first; id <= PLUG_IDS.test.last; id++) if (!used.has(id)) return id;
+/** The first free plug id, from PLUG_IDS.next up, then from the start of the range; null when all are taken. */
+export function pickPlugId(used: ReadonlyMap<number, string>): number | null {
+  for (let id = PLUG_IDS.next; id <= PLUG_IDS.last; id++) if (!used.has(id)) return id;
+  for (let id = PLUG_IDS.first; id < PLUG_IDS.next; id++) if (!used.has(id)) return id;
   return null;
 }
 
 export function plugIdRefusal(id: number, used: ReadonlyMap<number, string>): string | null {
-  if (!Number.isInteger(id) || id < PLUG_IDS.released.first || id > PLUG_IDS.test.last) {
-    return `plug id ${id} is outside op-zoo's range ${PLUG_IDS.released.first}–${PLUG_IDS.test.last}`;
+  if (!Number.isInteger(id) || id < PLUG_IDS.first || id > PLUG_IDS.last) {
+    return `plug id ${id} is outside op-zoo's range ${PLUG_IDS.first}–${PLUG_IDS.last}`;
   }
   const owner = used.get(id);
   return owner ? `plug id ${id} is already taken by ${owner}` : null;
@@ -131,10 +132,4 @@ export function updateAllocation(
     return true;
   }
   return false;
-}
-
-/** The first free released plug id (62000–62899), or null. */
-export function pickReleasedPlugId(used: ReadonlyMap<number, string>): number | null {
-  for (let id = PLUG_IDS.released.first; id <= PLUG_IDS.released.last; id++) if (!used.has(id)) return id;
-  return null;
 }

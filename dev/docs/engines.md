@@ -26,7 +26,7 @@ new ──► sim ──► golden ──► build ──► verify ──► cr
 
 **Definition of done**: verify passes and the slot is recorded; crash check 0 errors; goldens pass; CPU measured and
 documented (worst block); presets (index 0 of every slot the tracks read; FX: one) and a README (knobs, presets,
-CPU, slot, credits); ported DSP only MIT/BSD/ISC/public domain, credited; released plug id (62000–62899); installed,
+CPU, slot, credits); ported DSP only MIT/BSD/ISC/public domain, credited; the plug id it was tested with; installed,
 played, removed and reinstalled on hardware without errors. Bump `plug.version` **and** `engine_version` on every
 binary change.
 

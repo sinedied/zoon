@@ -50,8 +50,9 @@ describe("engine catalog", () => {
     expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("never embeds test ids in a production build", () => {
-    expect(readCatalog(engines(62900, "dist"))).toEqual([]);
+  it("embeds a released engine under the plug id it was tested with", () => {
+    const [entry] = readCatalog(engines(62907, "dist"));
+    expect(entry.manifest.plug.id).toBe(62907);
   });
 
   it("embeds work in progress from build/ on the dev server only", () => {

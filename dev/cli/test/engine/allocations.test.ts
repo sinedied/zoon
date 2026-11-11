@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  pickPlugId,
   pickSlot,
-  pickTestPlugId,
   plugIdRefusal,
   readAllocations,
   recordAllocation,
@@ -60,11 +60,13 @@ describe("picking", () => {
     expect(slotRefusal(25, used)).toBeNull();
   });
 
-  it("picks test plug ids in order", () => {
+  it("picks plug ids in order from 62900, then from 62000", () => {
     const used = new Map([[62900, "a"]]);
-    expect(pickTestPlugId(used)).toBe(62901);
+    expect(pickPlugId(used)).toBe(62901);
+    const full = new Map(Array.from({ length: 100 }, (_, i) => [62900 + i, "x"] as const));
+    expect(pickPlugId(full)).toBe(62000);
     expect(plugIdRefusal(62900, used)).toMatch(/taken by a/);
-    expect(plugIdRefusal(61000, used)).toMatch(/outside op-zoo's range/);
+    expect(plugIdRefusal(61000, used)).toMatch(/outside op-zoo's range 62000–62999/);
     expect(plugIdRefusal(62005, used)).toBeNull();
   });
 });

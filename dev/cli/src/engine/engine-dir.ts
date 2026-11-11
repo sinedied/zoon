@@ -65,7 +65,7 @@ export function listEngines(root = ROOT): string[] {
   return engineFolders(paths(root).engines);
 }
 
-/** The test engines under dev/test-engines/ (test plug ids, never in the catalog), sorted. */
+/** The test engines under dev/test-engines/ (the shared probe identity, never in the catalog), sorted. */
 export function listTestEngines(root = ROOT): string[] {
   return engineFolders(paths(root).testEngines);
 }

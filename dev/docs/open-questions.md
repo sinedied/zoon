@@ -107,7 +107,7 @@ pan sweeps, then the pitch extremes together on note 127. It ends with all notes
    the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or
    sounds through a silence) and `systeminfo/`.
 
-**Test engine.** `dev/test-engines/host_probe` (op-zoo test plug id, slot 58; `opz_` names are op-free's; not in
+**Test engine.** `dev/test-engines/host_probe` (the probe plug id 62901, slot 58; `opz_` names are op-free's; not in
 the app's catalog, so installing it needs its own route): P1 picks a mode
 at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine
 **ignoring** level, pan and velocity (64–127, item 4), a `mem` canary (128–191, item 9: 250 Hz when it writes,

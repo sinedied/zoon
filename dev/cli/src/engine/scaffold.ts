@@ -1,16 +1,9 @@
-/** `opz new`: start an engine from an SDK template with a free test plug id and memory slot. */
+/** `opz new`: start an engine from an SDK template with a free plug id (its own for life) and memory slot. */
 
 import { cpSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/core";
-import {
-  pickSlot,
-  pickTestPlugId,
-  plugIdRefusal,
-  recordAllocation,
-  slotRefusal,
-  usedResources,
-} from "./allocations.ts";
+import { pickPlugId, pickSlot, plugIdRefusal, recordAllocation, slotRefusal, usedResources } from "./allocations.ts";
 import { writeEngineStatus } from "./engine-status.ts";
 import { exists, paths, ROOT } from "./util.ts";
 
@@ -83,8 +76,8 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     const refusal = plugIdRefusal(plugId, used.ids);
     if (refusal) throw new Error(refusal);
   } else {
-    plugId = pickTestPlugId(used.ids) ?? undefined;
-    if (plugId === undefined) throw new Error("every test plug id 62900–62999 is taken; pass --plug-id");
+    plugId = pickPlugId(used.ids) ?? undefined;
+    if (plugId === undefined) throw new Error("every op-zoo plug id 62000–62999 is taken");
   }
   return {
     name: req.name,

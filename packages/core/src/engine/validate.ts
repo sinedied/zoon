@@ -25,8 +25,8 @@ export interface Validation {
 
 export interface ManifestOptions {
   /**
-   * Release rules: a released plug id (62000–62899) instead of accepting test ids too, a `doc` block, and no
-   * `tweaks` left (a released engine has its constants in its code).
+   * Release rules: a `doc` block and no `tweaks` left (a released engine has its constants in its code). The plug id
+   * stays the one the engine was tested with: an OP-Z updates a plug in place only under its id.
    */
   release?: boolean;
 }
@@ -116,16 +116,9 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     return { errors, warnings };
   }
   for (const k of Object.keys(plug)) if (!PLUG_KEYS.includes(k)) warnings.push(`unknown field "plug.${k}"`);
-  const { released, test } = PLUG_IDS;
   if (!Number.isInteger(plug.id)) errors.push("plug.id: must be an integer");
-  else if (opts.release && !isInt(plug.id, released.first, released.last)) {
-    errors.push(
-      isInt(plug.id, test.first, test.last)
-        ? `plug.id: ${plug.id} is a test id; a released engine needs one in ${released.first}–${released.last}`
-        : `plug.id: ${plug.id} is outside op-zoo's released range ${released.first}–${released.last}`,
-    );
-  } else if (!isInt(plug.id, released.first, test.last)) {
-    errors.push(`plug.id: ${plug.id} is outside op-zoo's range ${released.first}–${test.last}`);
+  else if (!isInt(plug.id, PLUG_IDS.first, PLUG_IDS.last)) {
+    errors.push(`plug.id: ${plug.id} is outside op-zoo's range ${PLUG_IDS.first}–${PLUG_IDS.last}`);
   }
   if (!isInt(plug.version, 1, 127)) errors.push("plug.version: an integer 1–127 (one byte on the device)");
   if (typeof plug.name !== "string" || !plug.name) errors.push("plug.name: missing");

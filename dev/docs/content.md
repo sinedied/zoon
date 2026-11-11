@@ -41,7 +41,7 @@ record `+0`, below).
 | `crc32(samples path)` (any value) | the user's own samples, flag 2 [proven, 12 of 12] |
 | 60000+ | user plugs by convention [notes] |
 | 60900–60999 test, 61000–61399 released, **61400–61499** sample packs | op-free |
-| **62000–62899 released, 62900–62999 test** | **op-zoo** (`packages/core` `PLUG_IDS`) |
+| **62000–62999** (handed out from 62900, each engine's for life; 62901 the test engines' probe) | **op-zoo** (`packages/core` `PLUG_IDS`) |
 
 Plug record limits: `samples` ≤ 95 characters; `flags` **one byte**; `version` **one byte, keep < 128** (the app
 compares it signed); engine `version` and `memoryslot` one byte each [code].

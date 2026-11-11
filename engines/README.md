@@ -14,8 +14,9 @@ An engine goes through three states:
   `icon.svg` and `doc` block: it is in the app's catalog and on its engines page.
 
 `opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
-first hardware test. CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required for a
-release. `opz catalog` checks the row.
+first hardware test. An engine keeps its plug id through all three: a released engine updates the build tried on an
+OP-Z in place (raise the versions). CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required
+for a release. `opz catalog` checks the row.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
@@ -80,7 +81,7 @@ an engine, the app checks the binary against its manifest with `verifyEngine(byt
 ## From idea to catalog
 
 ```bash
-npm run opz -- new fuzz --kind fx          # engines/fuzz/ from the template: test plug id, free memory slot
+npm run opz -- new fuzz --kind fx          # engines/fuzz/ from the template: its plug id for life, free memory slot
 npm run opz -- sim engines/fuzz            # render the scenarios, listen to engines/fuzz/build/sim/renders/
 npm run opz -- golden engines/fuzz         # accept the renders
 npm run opz -- check engines/fuzz          # manifest, scenarios, goldens, device build
@@ -88,7 +89,7 @@ npm run opz -- crashcheck engines/fuzz     # what would crash an OP-Z
 npm run opz -- cycles engines/fuzz         # CPU against the budget
 # tried on an OP-Z: mark it experimental in the status table above
 # to release: bake its tweaks into the code, write its "doc" block and icon.svg, then
-npm run opz -- release engines/fuzz        # released plug id, status row released: write its CPU there
+npm run opz -- release engines/fuzz        # marks it released (same plug id): write its CPU in its status row
 npm run opz -- build engines/fuzz
 npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine
 ```

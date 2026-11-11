@@ -12,7 +12,7 @@ afterAll(() => removeScratch(root));
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
 describe("opz new", () => {
-  it("scaffolds a synth with the first test id and the 5 KB slot", () => {
+  it("scaffolds a synth with the first free plug id and the 5 KB slot", () => {
     const plan = planScaffold({ name: "bass_one", kind: "synth" }, root);
     expect(plan).toMatchObject({ name: "bass_one", kind: "synth", slot: 58, classKb: 5, plugId: 62900 });
     const files = scaffold(plan, root);

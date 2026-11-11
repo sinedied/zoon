@@ -180,10 +180,7 @@ export function isUserSample(plug: DevicePlug | null | undefined): boolean {
 }
 
 export function isOpZooPlugId(id: number): boolean {
-  return (
-    (id >= PLUG_IDS.released.first && id <= PLUG_IDS.released.last) ||
-    (id >= PLUG_IDS.test.first && id <= PLUG_IDS.test.last)
-  );
+  return id >= PLUG_IDS.first && id <= PLUG_IDS.last;
 }
 
 export function plugOrigin(id: number | null, plug: DevicePlug | null | undefined): CellOrigin {

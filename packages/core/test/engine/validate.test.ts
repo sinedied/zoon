@@ -97,17 +97,17 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest())).toEqual({ errors: [], warnings: [] });
   });
 
-  it("needs a released plug id for a release", () => {
-    expect(validateManifest(manifest(), { release: true }).errors.join()).toMatch(/62900 is a test id/);
+  it("releases an engine under the plug id it was tested with, in op-zoo's range", () => {
+    expect(validateManifest(manifest({ doc }), { release: true }).errors).toEqual([]);
     expect(validateManifest(manifest({ doc }, { id: 62001 }), { release: true }).errors).toEqual([]);
-    expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside op-zoo's range/);
+    expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside op-zoo's range 62000–62999/);
   });
 
   it("needs a doc and no tweaks for a release", () => {
     const errors = (m: EngineManifest) => validateManifest(m, { release: true }).errors.join("\n");
-    expect(errors(manifest({}, { id: 62001 }))).toMatch(/doc: a released engine needs its doc block/);
+    expect(errors(manifest())).toMatch(/doc: a released engine needs its doc block/);
     const tweaks = [{ name: "voices", default: 7, min: 1, max: 9 }];
-    expect(errors(manifest({ doc, tweaks }, { id: 62001 }))).toMatch(/tweaks: a released engine has none/);
+    expect(errors(manifest({ doc, tweaks }))).toMatch(/tweaks: a released engine has none/);
     expect(validateManifest(manifest({ tweaks })).errors).toEqual([]);
   });
 

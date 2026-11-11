@@ -214,7 +214,7 @@ describe("Opz.install", () => {
     const { fake, opz } = rig();
     const cases: [EngineBundle, RegExp][] = [
       [bundle("analoga"), /teenage engineering engine name/],
-      [bundle("zoo_x", {}, { id: 61000 }), /outside op-zoo's ranges/],
+      [bundle("zoo_x", {}, { id: 61000 }), /outside op-zoo's range/],
       [bundle("zoo_x", {}, { version: 128 }), /plug version must be 1..127/],
       [bundle("zoo_x", { memoryslot: 27 }), /memory slot 27, which engines\/analoga.engine uses/],
       [bundle("zoo_x", { caution: "froze an OP-Z" }), /not offered for a real OP-Z/],

@@ -57,7 +57,7 @@ export const DEMO_CATALOG: CatalogEntry[] = [
       memoryslot: 86,
       engine_version: 1,
       plug: {
-        id: PLUG_IDS.test.first + 80,
+        id: PLUG_IDS.next + 80,
         version: 1,
         name: "drift",
         trackmask: 0xf0,
@@ -79,7 +79,7 @@ export const DEMO_CATALOG: CatalogEntry[] = [
       memoryslot: 85,
       engine_version: 1,
       plug: {
-        id: PLUG_IDS.test.first + 81,
+        id: PLUG_IDS.next + 81,
         version: 1,
         name: "tick",
         trackmask: 0x0f,
@@ -101,7 +101,7 @@ export const DEMO_CATALOG: CatalogEntry[] = [
       memoryslot: 84,
       engine_version: 1,
       plug: {
-        id: PLUG_IDS.test.first + 82,
+        id: PLUG_IDS.next + 82,
         version: 1,
         name: "smear",
         trackmask: 0x700,

@@ -12,7 +12,6 @@ import {
   type EngineGroup,
   type EngineStatus,
   engineGroup,
-  PLUG_IDS,
 } from "@op-zoo/core";
 
 export type DialColour = "green" | "blue" | "yellow" | "red";
@@ -108,16 +107,12 @@ export interface EngineDocView {
 
 const NOTES = ["F", "F♯", "G", "G♯", "A", "A♯", "B", "C", "C♯", "D", "D♯", "E"];
 
-export function isReleasedId(plugId: number): boolean {
-  return plugId >= PLUG_IDS.released.first && plugId <= PLUG_IDS.released.last;
-}
-
 /**
- * The entries the page documents: those with a doc block; released ones only, unless `preview` (the dev server, which
- * also shows engines in progress with their status).
+ * The entries the page documents: those with a doc block; released ones only (their status row), unless `preview`
+ * (the dev server, which also shows engines in progress with their status).
  */
 export function documented(entries: readonly CatalogEntry[], preview = false): CatalogEntry[] {
-  return entries.filter((e) => e.manifest.doc && (preview || isReleasedId(e.manifest.plug.id)));
+  return entries.filter((e) => e.manifest.doc && (preview || e.status === "released"));
 }
 
 /** A knob's zones with their starts; none when its travel is not split. */

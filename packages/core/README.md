@@ -109,7 +109,7 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
   back on a difference.
 - User samples (flag 2) are never left in no slot (content mode would delete them), never replaced in a plan, and a
   restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
-- TE engine names, memory slots in use, plug ids outside op-zoo's ranges, plug versions ≥ 128 and paths more than one
+- TE engine names, memory slots in use, plug ids outside op-zoo's range, plug versions ≥ 128 and paths more than one
   folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
 - The open project is restored last.
 - `config/userPresets.dat` only ever gains a record for an op-zoo plug it doesn't list yet, after strict checks

@@ -2,9 +2,9 @@
  * Embeds the curated engine catalog into the app at build time as the virtual module `virtual:op-zoo-catalog`.
  *
  * - Released: every `engines/<name>/` with `plug.json`, its presets file and `dist/<name>.engine` (written by
- *   `npm run opz -- catalog`). Test plug ids (62900–62999) are never released.
+ *   `npm run opz -- catalog`, which checks the release first), under the plug id it was tested with.
  * - Dev server only (`npm run dev`): engines still in progress are added from `build/<name>.engine` (written by
- *   `npm run opz -- build`), test ids included, so a fresh build can be tried on an OP-Z; so are the test engines of
+ *   `npm run opz -- build`), so a fresh build can be tried on an OP-Z; so are the test engines of
  *   `dev/test-engines/` (they share one probe identity: the newest build wins).
  *
  * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md`, for the
@@ -19,7 +19,6 @@ import {
   type EngineManifest,
   type EngineStatus,
   isEngineStatus,
-  PLUG_IDS,
   parseEngineStatus,
   svgIconProblems,
   verifyEngine,
@@ -125,9 +124,7 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const manifest = readManifest(dir);
     const released = join(dir, "dist", `${manifest.name}.engine`);
     const built = join(dir, "build", `${manifest.name}.engine`);
-    const isTest = manifest.plug.id >= PLUG_IDS.test.first;
-    const enginePath =
-      options.includeBuilds && existsSync(built) ? built : !isTest && existsSync(released) ? released : null;
+    const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
     if (!enginePath) continue;
     const label = enginePath === built ? "dev build" : null;
     const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, statuses.get(manifest.name));

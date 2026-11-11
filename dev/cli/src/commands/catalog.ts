@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { type Preset, svgIconProblems, validateManifest, validatePresets, verifyEngine } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { readAllocations } from "../engine/allocations.ts";
-import { type EngineDir, listEngines, loadEngine, readJson, rel, sourcesMtime } from "../engine/engine-dir.ts";
+import {
+  type EngineDir,
+  listEngines,
+  listTestEngines,
+  loadEngine,
+  readJson,
+  rel,
+  sourcesMtime,
+} from "../engine/engine-dir.ts";
 import { readEngineStatus } from "../engine/engine-status.ts";
 import { EXIT, exists, guard, parse, table } from "../engine/util.ts";
 
@@ -12,10 +20,11 @@ const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
 
 Check engines for release and put each one's built binary where the app picks it up: engines/<name>/dist/<name>.engine
 (engines/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
-  - plug.json is valid with a released plug id (62000-62899, not a test id), versions 1-127, its name is its folder's,
-    a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS) and no "tweaks" left;
+  - plug.json is valid (its plug id in op-zoo's 62000-62999, the one it was tested with), versions 1-127, its name is
+    its folder's, a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS) and no
+    "tweaks" left;
   - its memory slot is op-zoo's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
-    plug id is used by no other engine;
+    plug id is used by no other engine, test engine or row of that table;
   - its row in the status table of engines/README.md says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
   - README.md is there (its first paragraph is the catalog description);
@@ -72,6 +81,13 @@ function checkRelease(e: EngineDir): Entry {
     const o = readJson(join(other, "plug.json")) as { name?: string; memoryslot?: number; plug?: { id?: number } };
     if (o.memoryslot === m.memoryslot) problems.push(`memory slot ${m.memoryslot} is also used by ${o.name}`);
     if (o.plug?.id === m.plug?.id) problems.push(`plug id ${m.plug?.id} is also used by ${o.name}`);
+  }
+  for (const test of listTestEngines()) {
+    const o = readJson(join(test, "plug.json")) as { name?: string; plug?: { id?: number } };
+    if (o.plug?.id === m.plug?.id) problems.push(`plug id ${m.plug?.id} is a test engine's (${o.name})`);
+  }
+  for (const a of readAllocations().filter((a) => a.plugId === m.plug?.id && a.engine !== m.name)) {
+    problems.push(`plug id ${m.plug?.id} is recorded for ${a.engine} in dev/sdk/memory-slots.md`);
   }
 
   const presetsFile = join(e.dir, typeof m.presets === "string" ? m.presets : "presets.json");

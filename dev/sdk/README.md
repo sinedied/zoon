@@ -19,7 +19,7 @@ in [engines/](../../engines/README.md).
 ## Workflow
 
 ```bash
-npm run opz -- new mysynth --kind synth   # engines/mysynth/ from templates/synth, slot and test plug id recorded
+npm run opz -- new mysynth --kind synth   # engines/mysynth/ from templates/synth, slot and plug id recorded
 npm run opz -- sim engines/mysynth        # host simulator: scenarios, ABI and contract checks, WAVs in build/sim/renders/
 npm run opz -- sim engines/mysynth --chain  # the same through the OS's filter, mixer, FX and master
 npm run opz -- golden engines/mysynth     # accept the renders as golden hashes
@@ -155,9 +155,10 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 ## Manifest and presets
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
-`validateManifest` and `validatePresets` in `validate.ts`). Plug ids: test 62900–62999 (`opz new` picks one), released
-62000–62899 (`opz catalog` requires one, a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
-[engines/README.md § The engines page](../../engines/README.md#the-engines-page)). `engine_version` and `plug.version` are one byte on the device: keep them
+`validateManifest` and `validatePresets` in `validate.ts`). Plug ids: op-zoo's 62000–62999; `opz new` picks one and
+the engine keeps it for life, released or not (the OP-Z updates a plug in place only under its id). A release
+(`opz release`, `opz catalog`) needs a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
+[engines/README.md § The engines page](../../engines/README.md#the-engines-page). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
 `0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar (an LED cue only), `0x20` an
 FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),

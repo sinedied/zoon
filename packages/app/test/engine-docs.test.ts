@@ -29,11 +29,11 @@ const entry = (over: Partial<EngineManifest> = {}, plug: Partial<EngineManifest[
 
 describe("engine docs", () => {
   it("documents released engines with a doc, and in progress ones only in a preview", () => {
-    const released = entry();
-    const test = entry({}, { id: 62907 });
-    const undocumented = entry({ doc: undefined });
-    expect(documented([released, test, undocumented])).toEqual([released]);
-    expect(documented([released, test, undocumented], true)).toEqual([released, test]);
+    const released = { ...entry({}, { id: 62907 }), status: "released" as const };
+    const experimental = { ...entry({}, { id: 62908 }), status: "experimental" as const };
+    const undocumented = { ...entry({ doc: undefined }), status: "released" as const };
+    expect(documented([released, experimental, undocumented])).toEqual([released]);
+    expect(documented([released, experimental, undocumented], true)).toEqual([released, experimental]);
   });
 
   it("splits a knob's travel into zones", () => {

@@ -215,7 +215,7 @@ export interface UserPresetsBake {
  * set, its plug id. A plug that already has a record is skipped and its record left byte for byte (presets the user
  * stored win), as is a plug without presets, or every plug once no record is free. No other byte changes.
  * Refused (OpzRefusedError) for a file the OP-Z could not have written (size, version, a plug twice, mask bits past
- * 13, no clean round trip), a plug id outside op-zoo's ranges, a plug listed twice, or presets with problems.
+ * 13, no clean round trip), a plug id outside op-zoo's range, a plug listed twice, or presets with problems.
  */
 export function bakeUserPresets(current: Uint8Array | null, entries: readonly UserPresetsEntry[]): UserPresetsBake {
   const before = current ?? emptyUserPresets();

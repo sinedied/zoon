@@ -111,7 +111,7 @@ conventions and the hard rules.
 Engines are fixed-point C for the OP-Z's Blackfin DSP. The `opz` CLI takes one from scaffold to the catalog:
 
 ```bash
-npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and test plug id
+npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and plug id
 npm run opz -- sim engines/wobble          # render the scenarios, with the ABI checks
 npm run opz -- golden engines/wobble       # accept the renders
 npm run opz -- check engines/wobble        # manifest, scenarios, goldens, device build

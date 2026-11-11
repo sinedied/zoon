@@ -6,9 +6,9 @@ import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
 const usage = `usage: opz new <name> --kind synth|drum|fx [--tape] [--size 5|10|50] [--slot N] [--plug-id ID] [--dir DIR] [--dry-run] [--json]
 
 Start an engine from the SDK template of its kind: engines/<name>/ with <name>.c, plug.json, presets.json,
-tests/*.scn (and their golden hashes), README.md. Picks the next free test plug id (62900-62999) and the next free
-memory slot of op-zoo's range, top down: the 5 KB class, then 10 KB when it is full (dev/sdk/memory-slots.md), and
-records the slot there. Refuses teenage engineering's and op-free's engine names and slots, and slots above 89.
+tests/*.scn (and their golden hashes), README.md. Picks the next free plug id (from 62900; the engine keeps it for
+life, released or not) and the next free memory slot of op-zoo's range, top down: the 5 KB class, then 10 KB when it
+is full (dev/sdk/memory-slots.md), and records the slot there. Refuses teenage engineering's and op-free's engine names and slots, and slots above 89.
 
   <name>          lowercase letters, digits and _, 2-24 characters (the device file is engines/<name>.engine)
   --kind K        synth (bass, lead, arp, chord), drum (kick, snare, perc, sample) or fx (FX1, FX2)
@@ -16,7 +16,7 @@ records the slot there. Refuses teenage engineering's and op-free's engine names
                   scenario and no goldens yet (dev/docs/host.md "Tape track")
   --size KB       slot class: 5, 10 or 50
   --slot N        a specific free slot instead of the next one
-  --plug-id ID    a specific free plug id (62000-62999) instead of the next test id
+  --plug-id ID    a specific free plug id (62000-62999) instead of the next one
   --dir DIR       create <DIR>/<name>/ instead of engines/<name>/ (the slot is still recorded)
   --dry-run       only print what would be created
   --json          print the plan as JSON
@@ -30,7 +30,7 @@ function int(v: string | undefined, what: string): number | undefined {
 }
 
 export default {
-  summary: "start an engine from an SDK template (free slot and test plug id)",
+  summary: "start an engine from an SDK template (free slot and plug id)",
   usage,
   run: (args) =>
     guard(usage, () => {
@@ -72,7 +72,7 @@ export default {
         return EXIT.ok;
       }
       console.log(
-        `${plan.tape ? "tape " : ""}${plan.kind} engine ${plan.name}: plug id ${plan.plugId} (test), memory slot ${plan.slot} (${plan.classKb} KB)`,
+        `${plan.tape ? "tape " : ""}${plan.kind} engine ${plan.name}: plug id ${plan.plugId}, memory slot ${plan.slot} (${plan.classKb} KB)`,
       );
       if (values["dry-run"]) {
         console.log(`dry run: would create ${rel(plan.dest)}/ from ${rel(plan.template)}/`);
@@ -85,7 +85,7 @@ export default {
   npm run opz -- sim ${dir}          render the scenarios (WAVs in ${dir}/build/sim/)
   npm run opz -- golden ${dir}       accept the renders as golden hashes
   npm run opz -- check ${dir}        scenarios, goldens and the device build
-  npm run opz -- crashcheck ${dir}   then: cycles, and catalog with a released plug id (62000-62899)`);
+  npm run opz -- crashcheck ${dir}   then: cycles; to ship it: release, build, catalog`);
       return EXIT.ok;
     }),
 } satisfies Command;
