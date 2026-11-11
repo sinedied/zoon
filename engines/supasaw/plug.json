@@ -1,11 +1,11 @@
 {
   "name": "supasaw",
   "kind": "synth",
-  "summary": "A JP-8000-style supersaw: seven saws spread in stereo; P1's upper half drives them, P2's drops the centre saw an octave.",
+  "summary": "A JP-8000-style supersaw, with drive and stereo spread.",
   "memoryslot": 20,
   "engine_version": 5,
   "plug": {
-    "id": 62907,
+    "id": 62000,
     "version": 5,
     "name": "supasaw",
     "trackmask": 240,
@@ -14,19 +14,37 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "seven-saw supersaw",
+    "type": "overdriven seven-saw",
     "p1": {
-      "text": "Spreads the six side saws from unison to 100 cents, then switches the drive on and brings them back together.",
-      "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }]
+      "text": "From unison to detuned, then switches the drive on.",
+      "zones": [
+        {
+          "to": 128,
+          "name": "detune"
+        },
+        {
+          "to": 255,
+          "name": "+ drive"
+        }
+      ]
     },
     "p2": {
-      "text": "Mixes the side saws in over the centre saw, then back out over a centre saw an octave down.",
-      "zones": [{ "to": 128, "name": "mix" }, { "to": 255, "name": "sub" }]
+      "text": "The side saws' mix, then back out over a centre saw an octave down.",
+      "zones": [
+        {
+          "to": 128,
+          "name": "mix"
+        },
+        {
+          "to": 255,
+          "name": "+ sub"
+        }
+      ]
     },
     "knobs": {
       "pan": {
         "name": "width",
-        "text": "The side saws' stereo width, from mono to 150 %. The voice itself stays centred."
+        "text": "The side saws' stereo width."
       }
     }
   }

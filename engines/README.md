@@ -19,7 +19,7 @@ release. `opz catalog` checks the row.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
-| `supasaw` | synth | experimental | 121 per voice |
+| `supasaw` | synth | released | 121 per voice, 137 driven |
 | `pingpong` | fx | in development | |
 | `tonic` | drum | in development | |
 | `thump` | drum | in development | |

@@ -9,7 +9,7 @@ then back out over the centre an octave down; pan sets the stereo width. Every s
 |---|---|
 | Kind | synth: bass, lead, arp, chord (`trackmask` 240 = 0xF0) |
 | Slot | 20 (10 KB; 5.6 KB used) |
-| Plug id | 62907 (test), version 5 |
+| Plug id | 62000 (released), version 5 |
 | P1 **detune** | 0–128: the side saws from unison (0) to 100 cents for the outer pair (128), on a curve that keeps the bottom of the knob fine (halfway between straight and cubic). 129–255: the drive on (a switch at 129: a soft clip at +24 dB), the detune back down from 100 cents (129) to unison (255), at the loudness of 128 (within about 0.8 dB; at 255 the unison saws partly cancel, as at P1 0) |
 | P2 **mix** | 0–128: the centre saw alone (0) to the side saws over it (128), on the JP-8000's gain curves. 129–255: the same mix back down to the centre alone (255), the centre saw an octave lower (a switch at 129). Every mix at the loudness of the centre saw alone (within about 0.6 dB from P1 80 up, 1 dB from 32; below, the saws barely move apart and the mix reshapes one waveform) |
 | Pan **width** | the side saws' stereo width: mono (0), 70 % (centre), 150 % (255), linear on each side, at one loudness (as the mix). The voice itself is not panned. Applying a preset keeps the track's pan, so a sound starts at the track's width |
@@ -38,7 +38,8 @@ octave down from 129, the mix back down, a sweep through the middle), `zone` (P1
 the drive from 129 as the detune falls back, then with the centre an octave down, then swept back).
 
 Formerly `supersaw` (slot 26, plug 62900, retired: an OP-Z that installed it keeps it, and the installer won't put
-another engine in its slot or under its id).
+another engine in its slot or under its id). Before its release supasaw was plug 62907 (test): an OP-Z that installed
+that build keeps it, and the installer refuses the released one there (same engine file, another plug).
 
 ## How it works
 
