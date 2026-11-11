@@ -289,4 +289,4 @@ loops in issue slots (one per instruction or parallel bundle); results in [dev/d
 | Budget per sample | |
 |---|---|
 | instruments, per voice | target 150; the OS kills notes above ~167 sustained or ~188 in one block with 19 voices sounding |
-| effects | target 600 (effects run after the timed instrument stage, in the same 580,499-cycle block) |
+| effects | target 600 (effects run after the timed instrument stage, in the same 580,499-cycle block); on the tape aim near TE's tape's own ~200 ([dev/docs/cpu.md](../docs/cpu.md)) |
