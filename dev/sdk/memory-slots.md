@@ -64,3 +64,4 @@ probe identity, never released), `retired`.
 | 20 | 10 KB | `supasaw` | 62907 | synth | released |
 | 19 | 10 KB | `orbit` | 62908 | fx | scaffolded |
 | 17 | 10 KB | `grit` | 62909 | fx | scaffolded |
+| 1 | 50 KB | `bonze` | 62910 | synth | scaffolded |

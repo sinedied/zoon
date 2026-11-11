@@ -28,6 +28,7 @@ for a release. `opz catalog` checks the row.
 | `gater` | tape fx | in development | |
 | `orbit` | tape fx | in development | |
 | `grit` | tape fx | in development | |
+| `bonze` | synth | in development | |
 
 ## Folder layout
 
