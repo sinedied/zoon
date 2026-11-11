@@ -4,10 +4,12 @@ description: >-
   Use when creating, changing, testing or releasing an OP-Z sound engine in the op-zoo repo: a new synth (bass, lead,
   arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, or the tape track), its DSP code in
   engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
-  count, or adding it to the app's catalog. Triggers: "new synth", "new fx/effect engine", "make a drum engine",
-  "port this DSP to the OP-Z", "engine crashes/too slow/over budget", "release engine", `npm run opz -- new|sim|golden|
-  check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI, backups/restores or installing
-  through the app, the @op-zoo/core device package, firmware dumps or custom firmware (CFW) work.
+  count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page
+  (plug.json doc block, icon.svg). Triggers: "new synth", "new fx/effect engine", "make a drum engine",
+  "port this DSP to the OP-Z", "engine crashes/too slow/over budget", "release engine", "engine doc/icon",
+  `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI
+  (the engines page's code included), backups/restores or installing through the app, the @op-zoo/core device
+  package, firmware dumps or custom firmware (CFW) work.
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
 ---
 
@@ -19,8 +21,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 ## Procedure
 
 1. **Scaffold, never hand-pick ids or slots.** `npm run opz -- new <name> --kind synth|drum|fx` (add `--dry-run` to
-   preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot and
-   records the slot in `dev/sdk/memory-slots.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
+   preview, `--size 10` if the code won't fit 5 KB). It picks a free test plug id (62900–62999) and memory slot,
+   records the slot in `dev/sdk/memory-slots.md` and adds an `in development` row to the status table of
+   `engines/README.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
    An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
    Test engines (`dev/test-engines/`) are the exception: they share the probe identity (AGENTS.md), never `opz new`.
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
@@ -48,13 +51,19 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
    app embeds engines from `build/` (test ids included). Install it from the Sounds tab, which backs up first. Tell
-   the user to test in a spare project, never the one the OP-Z starts with.
-8. **Release (only when asked):** `npm run opz -- release engines/<name>` (released plug id 62000–62899), then
-   `build` again and `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Commit the
-   engine folder including `dist/` and `tests/golden/`, plus `dev/sdk/memory-slots.md`, as
-   `feat(engines): add <name>`.
+   the user to test in a spare project, never the one the OP-Z starts with. Once it has played on an OP-Z, set its
+   status row to `experimental` (by hand).
+8. **Release (only when asked, once validated on hardware):** first bake the tweaks into the code (constants, drop
+   `"tweaks"`: the goldens must not move), write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
+   the knobs that differ from the OS; format in `engines/README.md` § The engines page) and an original `icon.svg`
+   (square, one colour, shapes only). Then `npm run opz -- release engines/<name>` (released plug id 62000–62899,
+   status row `released`), write the `opz cycles` figure in that row's CPU, `build` again and
+   `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Preview the entry with
+   `npm run dev` at `http://localhost:5190/#/engines/<name>`. Commit the engine folder including `dist/`, `icon.svg`
+   and `tests/golden/`, plus `dev/sdk/memory-slots.md` and `engines/README.md`, as `feat(engines): add <name>`.
 9. **Changing a released engine:** raise `engine_version` and `plug.version` together (both < 128) for every binary
-   change, re-run steps 4–6, `build`, `catalog`, and commit as `feat(engines): <name> v<n>` or `fix(engines): …`.
+   change, re-run steps 4–6, `build`, `catalog`, keep its doc and CPU figure true, and commit as
+   `feat(engines): <name> v<n>` or `fix(engines): …`.
 
 Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported, the
 workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes committed.
