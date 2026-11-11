@@ -21,7 +21,7 @@
  * The knobs' meaning is the engine's: opz_ahd_layout is op-zoo's usual one, not the host's
  * (.agents/skills/opz-engine/references/extra-params.md).
  *
- * Both steps use opz_mul_q31 (floor), so the simulator and the device give the same bits. MIT licence.
+ * Both steps use opz_mul_q31 (floor), so the simulator and the device give the same bits. GPL-3.0-only licence.
  */
 #ifndef OPZ_ENV_H
 #define OPZ_ENV_H

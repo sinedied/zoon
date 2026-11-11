@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Backup, restore and curated sounds for the teenage engineering OP-Z",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "author": "sinedied",
   "engines": {
     "node": ">=24"

@@ -188,7 +188,7 @@ export class OzAboutView extends LitElement {
       </section>
 
       <footer>
-        op-zoo ${__APP_VERSION__} · MIT · an independent project, not affiliated with teenage engineering. OP-Z is a
+        op-zoo ${__APP_VERSION__} · GPL-3.0-only · an independent project, not affiliated with teenage engineering. OP-Z is a
         trademark of teenage engineering. Built on the research of
         <a href="https://github.com/mutlisensor/op-free" rel="noopener">op-free</a>.
       </footer>

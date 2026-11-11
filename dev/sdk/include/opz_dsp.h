@@ -4,7 +4,7 @@
  * Integer only (the Blackfin has no FPU), no libc, header-only. Audio and gains are Q31, phases and pitch words are
  * Q32 turns per sample (the unit of render's pitch), control values Q16 where named. Everything marked "per sample" is
  * 32-bit maths that maps to a few Blackfin instructions; "per block" or "per note" helpers may cost tens to hundreds
- * of cycles. MIT licence.
+ * of cycles. GPL-3.0-only licence.
  */
 #ifndef OPZ_DSP_H
 #define OPZ_DSP_H

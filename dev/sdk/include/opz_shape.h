@@ -3,7 +3,7 @@
  *
  * Integer only, header-only, per sample unless named. Work on Q15 values held in int32 (±32767 = ±1.0): a gain stage
  * can go past ±1 before a shaper brings it back. The 16 x 16 multiply is one Blackfin instruction; on the host it is
- * the same bits. MIT licence.
+ * the same bits. GPL-3.0-only licence.
  *
  *   opz_mul16(a, b)          Q15 x Q15 -> Q31 (-1 x -1 saturates)
  *   opz_gain15(x, g8)        x times a Q8 gain (256 = 1.0), unclamped

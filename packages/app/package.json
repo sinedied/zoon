@@ -4,7 +4,7 @@
   "private": true,
   "description": "op-zoo web app: OP-Z backup, restore and sounds, built as one offline HTML file",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "exports": {
     "./state/*": "./src/state/*",
     "./styles/*": "./src/styles/*",

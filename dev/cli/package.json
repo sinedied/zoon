@@ -4,7 +4,7 @@
   "private": true,
   "description": "op-zoo dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog) and firmware dumps",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "bin": {
     "opz": "./src/cli.ts"
   },

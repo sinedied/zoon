@@ -12,7 +12,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/sinedied/op-zoo/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/sinedied/op-zoo/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%3E%3D24-3c873a?style=flat-square)
 ![Lit](https://img.shields.io/badge/ui-lit-324fff?style=flat-square)
-[![License](https://img.shields.io/badge/license-MIT-111214?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-111214?style=flat-square)](LICENSE)
 
 [Features](#features) · [Use it](#use-it) · [Development](#development) · [Engines](#building-engines) · [Firmware](#firmware) · [Docs](dev/docs/README.md)
 
