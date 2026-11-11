@@ -117,10 +117,13 @@ export function updateAllocation(
   const start = lines.findIndex((l) => l.startsWith(ALLOCATION_HEADER));
   if (start < 0) return false;
   const rows = readAllocations(root);
-  const row = rows.find((r) => r.engine === engine);
+  const row =
+    rows.find((r) => r.engine === engine && !r.status.startsWith("retired")) ?? rows.find((r) => r.engine === engine);
   if (!row) return false;
   for (let i = start + 2; i < lines.length && lines[i]!.startsWith("|"); i++) {
-    if (!lines[i]!.includes(`\`${engine}\``)) continue;
+    const cells = lines[i]!.split("|").map((c) => c.trim());
+    // cells[0] is the empty text before the first "|": slot, class, engine follow.
+    if (Number.parseInt(cells[1] ?? "", 10) !== row.slot || (cells[3] ?? "").replace(/`/g, "") !== engine) continue;
     const next = { ...row, ...patch };
     lines[i] =
       `| ${next.slot} | ${slotClassOf(next.slot)} KB | \`${next.engine}\` | ${next.plugId ?? "—"} | ${next.kind} | ${next.status} |`;

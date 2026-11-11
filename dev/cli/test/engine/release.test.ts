@@ -38,6 +38,15 @@ describe("release", () => {
     expect(updateAllocation("nobody", { status: "released" }, root)).toBe(false);
   });
 
+  it("rewrites the engine's own row, never an earlier one whose note names it", () => {
+    recordAllocation({ slot: 24, engine: "old", plugId: 62902, kind: "fx", status: "retired: renamed `pad`" }, root);
+    recordAllocation({ slot: 23, engine: "pad", plugId: 62903, kind: "synth", status: "scaffolded" }, root);
+    expect(updateAllocation("pad", { plugId: 62001, status: "released" }, root)).toBe(true);
+    const table = readFileSync(paths(root).slotsTable, "utf8");
+    expect(table).toContain("| 24 | 10 KB | `old` | 62902 | fx | retired: renamed `pad` |");
+    expect(table).toContain("| 23 | 10 KB | `pad` | 62001 | synth | released |");
+  });
+
   it("marks the status table row released and keeps its CPU", () => {
     expect(writeEngineStatus({ engine: "fuzz", kind: "fx" }, root)).toBe(true);
     expect(writeEngineStatus({ engine: "fuzz", cpu: "180" }, root)).toBe(true);
