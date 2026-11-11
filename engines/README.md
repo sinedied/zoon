@@ -4,14 +4,39 @@ op-zoo's curated synth, drum and FX engines for the OP-Z, one folder each. The a
 folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI
 (`npm run opz -- --help`). Test engines live in [dev/test-engines](../dev/test-engines/README.md).
 
+## Status
+
+An engine goes through three states:
+
+- **in development**: early stage, not optimized, not tested on hardware.
+- **experimental**: tested on an OP-Z, but its parameters or its sound may still change, and it may have quirks.
+- **released**: tweaks baked into its code, optimized, validated on hardware, its CPU cost below, its own
+  `icon.svg` and `doc` block: it is in the app's catalog and on its engines page.
+
+`opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
+first hardware test. CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required for a
+release. `opz catalog` checks the row.
+
+| Engine | Kind | Status | CPU |
+|---|---|---|---|
+| `supasaw` | synth | experimental | 121 per voice |
+| `pingpong` | fx | in development | |
+| `tonic` | drum | in development | |
+| `thump` | drum | in development | |
+| `kicklab` | drum | in development | |
+| `gater` | tape fx | in development | |
+| `orbit` | tape fx | in development | |
+| `grit` | tape fx | in development | |
+
 ## Folder layout
 
 ```text
 engines/<name>/
-  plug.json             the manifest (EngineManifest: packages/core/src/engine/manifest.ts)
+  plug.json             the manifest (EngineManifest: packages/core/src/engine/manifest.ts), with its "doc" block
   presets.json          the presets (Preset[]): at least slot 0, index 0
   <name>.c              the engine (more .c/.h files may sit next to it)
   README.md             the engine's one-page manual; its first paragraph is the catalog description
+  icon.svg              the engine's icon on the app's engines page (released engines)
   tests/*.scn           simulator scenarios (dev/sim/README.md)
   tests/golden/*.sha256 the golden render of each scenario (opz golden)
   build/                opz build, opz sim, opz crashcheck, opz cycles outputs (git-ignored)
@@ -23,11 +48,32 @@ engines/<name>/
 `<name>` is the device file name (`engines/<name>.engine` on the OP-Z): lowercase letters, digits and `_`, never a
 teenage engineering or op-free engine name.
 
+## The engines page
+
+The app's **engines** tab documents the released engines the way teenage engineering's OP-Z guide documents its own
+(guide § 24.1 synth engines): grouped as synths, drums, fx and tape fx, each with its icon, a type line, P1 (green)
+and P2 (blue), the knobs that do something else than on TE's engines, and a key map. It reads plug.json's `doc`:
+
+```jsonc
+"doc": {
+  "type": "seven-saw supersaw",                          // TE's type line: two to four lowercase words
+  "p1": { "text": "…", "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }] },
+  "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names
+  "knobs": { "pan": { "name": "width", "text": "…" } },  // only what differs from the OS (EngineDoc's DOC_KNOBS)
+  "keys": "keys"                                         // the key map's table; default: the "follow": "key" one
+}
+```
+
+`zones` (optional, any knob) split a knob's 0–255 travel where it changes job. The key map names the 24 keys after
+the key table's rows (`false`: none). `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in its
+ink), shapes only: no script, links or images, at most 16 KB; an abstract pattern of the sound, like TE's. The dev
+server (`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
+
 ## What the app embeds
 
 The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
-`CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, and the README's first paragraph as the
-description). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
+`CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the
+description, `icon.svg` and the status row). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
 an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@op-zoo/core`
 (the OS loader's checks plus op-zoo's slot rules) and refuses it when that fails.
 
@@ -40,8 +86,9 @@ npm run opz -- golden engines/fuzz         # accept the renders
 npm run opz -- check engines/fuzz          # manifest, scenarios, goldens, device build
 npm run opz -- crashcheck engines/fuzz     # what would crash an OP-Z
 npm run opz -- cycles engines/fuzz         # CPU against the budget
-# give it a released plug id (62000-62899) in plug.json, bump the versions, mark its row released in
-# dev/sdk/memory-slots.md, rebuild:
+# tried on an OP-Z: mark it experimental in the status table above
+# to release: bake its tweaks into the code, write its "doc" block and icon.svg, then
+npm run opz -- release engines/fuzz        # released plug id, status row released: write its CPU there
 npm run opz -- build engines/fuzz
 npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine
 ```

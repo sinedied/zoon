@@ -6,6 +6,7 @@ import {
   recordAllocation,
   updateAllocation,
 } from "../../src/engine/allocations.ts";
+import { readEngineStatus, writeEngineStatus } from "../../src/engine/engine-status.ts";
 import { paths } from "../../src/engine/util.ts";
 import { fakeRoot, removeScratch } from "./helpers.ts";
 
@@ -35,5 +36,13 @@ describe("release", () => {
     ]);
     expect(readFileSync(paths(root).slotsTable, "utf8")).toContain("| 58 | 5 KB | `fuzz` | 62000 | fx | released |");
     expect(updateAllocation("nobody", { status: "released" }, root)).toBe(false);
+  });
+
+  it("marks the status table row released and keeps its CPU", () => {
+    expect(writeEngineStatus({ engine: "fuzz", kind: "fx" }, root)).toBe(true);
+    expect(writeEngineStatus({ engine: "fuzz", cpu: "180" }, root)).toBe(true);
+    expect(writeEngineStatus({ engine: "fuzz", status: "released" }, root)).toBe(true);
+    expect(readEngineStatus(root)).toEqual([{ engine: "fuzz", kind: "fx", status: "released", cpu: "180" }]);
+    expect(writeEngineStatus({ engine: "fuzz" }, `${root}/nowhere`)).toBe(false);
   });
 });

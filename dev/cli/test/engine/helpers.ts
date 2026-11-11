@@ -28,6 +28,10 @@ export function fakeRoot(prefix: string): string {
   const rows = (l: string, i: number) => i <= header + 1 || !/^\|\s*\d/.test(l);
   writeFileSync(join(root, "dev/sdk/memory-slots.md"), lines.filter(rows).join("\n"));
   mkdirSync(join(root, "engines"));
+  writeFileSync(
+    join(root, "engines/README.md"),
+    "# Engines\n\n## Status\n\n| Engine | Kind | Status | CPU |\n|---|---|---|---|\n\n## Folder layout\n",
+  );
   return root;
 }
 

@@ -1,21 +1,25 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Preset, validateManifest, validatePresets, verifyEngine } from "@op-zoo/core";
+import { type Preset, svgIconProblems, validateManifest, validatePresets, verifyEngine } from "@op-zoo/core";
 import type { Command } from "../command.ts";
 import { readAllocations } from "../engine/allocations.ts";
 import { type EngineDir, listEngines, loadEngine, readJson, rel, sourcesMtime } from "../engine/engine-dir.ts";
+import { readEngineStatus } from "../engine/engine-status.ts";
 import { EXIT, exists, guard, parse, table } from "../engine/util.ts";
 
 const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
 
 Check engines for release and put each one's built binary where the app picks it up: engines/<name>/dist/<name>.engine
 (engines/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
-  - plug.json is valid with a released plug id (62000-62899, not a test id), versions 1-127, its name is its folder's;
+  - plug.json is valid with a released plug id (62000-62899, not a test id), versions 1-127, its name is its folder's,
+    a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS) and no "tweaks" left;
   - its memory slot is op-zoo's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
     plug id is used by no other engine;
+  - its row in the status table of engines/README.md says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
   - README.md is there (its first paragraph is the catalog description);
+  - icon.svg is there: square, one colour, self-contained (no script, links or images);
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them.
 
@@ -81,6 +85,19 @@ function checkRelease(e: EngineDir): Entry {
   if (!exists(readme) || !firstParagraph(readFileSync(readme, "utf8")))
     problems.push("README.md is missing or has no description paragraph");
   else if (readFileSync(readme, "utf8").includes("@SLOT@")) problems.push("README.md still has template placeholders");
+
+  const icon = join(e.dir, "icon.svg");
+  if (!exists(icon)) problems.push("no icon.svg (the engine's icon on the app's engines page)");
+  else problems.push(...svgIconProblems(readFileSync(icon, "utf8")).map((x) => `icon.svg: ${x}`));
+
+  const status = readEngineStatus().find((r) => r.engine === m.name);
+  if (!status) problems.push(`no row for ${m.name} in the status table of engines/README.md`);
+  else {
+    if (status.status !== "released") {
+      problems.push(`engines/README.md status is "${status.status}": mark it released (opz release does)`);
+    }
+    if (!/\d/.test(status.cpu)) problems.push("engines/README.md: write its CPU (opz cycles) in the status table");
+  }
 
   const built = join(e.build, `${e.name}.engine`);
   if (!exists(built)) problems.push(`no ${rel(built)}: run opz build`);

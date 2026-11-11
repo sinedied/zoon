@@ -156,7 +156,8 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
 `validateManifest` and `validatePresets` in `validate.ts`). Plug ids: test 62900–62999 (`opz new` picks one), released
-62000–62899 (`opz catalog` requires one). `engine_version` and `plug.version` are one byte on the device: keep them
+62000–62899 (`opz catalog` requires one, a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
+[engines/README.md § The engines page](../../engines/README.md#the-engines-page)). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
 `0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar (an LED cue only), `0x20` an
 FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is `slot` (synth track: 0 bass, 1 lead, 2 arp, 3 chord; drums and effects 0),
@@ -194,7 +195,9 @@ and golden renders don't move when you play with the workbench. In the workbench
 the sample loop needs from tweaks per block (a live value is a memory load, and a division computed from it is a
 division on the device too), and accept every value from `min` to `max`. P1 and P2 can act as macros over tweaks
 (P1 sweeps a range whose ends are tweaks). When the sound is right, the workbench writes the values back into
-`plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed).
+`plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed). Before a release, bake
+them in: replace each `opz_tweak()` with its constant and drop `"tweaks"` (`opz catalog` refuses an engine that still
+has them; tables stay).
 
 ## Tables
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { validateManifest, validatePresets } from "@op-zoo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations } from "../../src/engine/allocations.ts";
+import { readEngineStatus } from "../../src/engine/engine-status.ts";
 import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
 import { fakeRoot, removeScratch } from "./helpers.ts";
 
@@ -40,6 +41,8 @@ describe("opz new", () => {
     expect(readAllocations(root)).toEqual([
       { slot: 58, engine: "bass_one", plugId: 62900, kind: "synth", status: "scaffolded" },
     ]);
+    expect(readEngineStatus(root)).toEqual([{ engine: "bass_one", kind: "synth", status: "in development", cpu: "" }]);
+    expect(files).toContain(join(root, "engines", "README.md"));
   });
 
   it("falls back to the 10 KB class when the 5 KB one is full", () => {
@@ -82,6 +85,7 @@ describe("opz new", () => {
     scaffold(plan, root);
     expect(existsSync(join(root, "lab", "elsewhere", "elsewhere.c"))).toBe(true);
     expect(readAllocations(root).map((a) => a.engine)).toContain("elsewhere");
+    expect(readEngineStatus(root).map((r) => r.engine)).not.toContain("elsewhere");
   });
 
   it("scaffolds a tape effect with --tape: tape bit only, a tape scenario and no FX1/FX2 goldens", () => {
@@ -98,5 +102,6 @@ describe("opz new", () => {
     expect(scn).toContain("tape_one:");
     expect(existsSync(join(dir, "tests", "extremes.scn"))).toBe(false);
     expect(existsSync(join(dir, "tests", "golden"))).toBe(false);
+    expect(readEngineStatus(root).find((r) => r.engine === "tape_one")?.kind).toBe("tape fx");
   });
 });

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import build from "../../src/commands/build.ts";
+import catalog from "../../src/commands/catalog.ts";
 import crashcheck from "../../src/commands/crashcheck.ts";
 import cycles from "../../src/commands/cycles.ts";
 import newCommand from "../../src/commands/new.ts";
@@ -46,6 +47,16 @@ describe("exit codes", () => {
     expect(await newCommand.run(["fuzz"])).toBe(2);
     expect(await newCommand.run(["fuzz", "--kind", "fx", "--bogus"])).toBe(2);
     expect(await verify.run(["/nonexistent.engine"])).toBe(2);
+  });
+
+  it("keeps an engine without its doc, icon and released status row out of the catalog", async () => {
+    expect(await catalog.run([template, "--list", "--json"])).toBe(1);
+    const [entry] = JSON.parse(out.join("\n")) as Array<{ ready: boolean; problems: string[] }>;
+    const problems = entry!.problems.join("\n");
+    expect(entry!.ready).toBe(false);
+    expect(problems).toMatch(/doc: a released engine needs its doc block/);
+    expect(problems).toMatch(/no icon\.svg/);
+    expect(problems).toMatch(/no row for my_engine in the status table of engines\/README\.md/);
   });
 
   it("links only effects the OP-Z offers on FX1/FX2 into a WebAssembly build, named after them", async () => {

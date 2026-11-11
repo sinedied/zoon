@@ -22,6 +22,7 @@ export function paths(root = ROOT) {
     templates: join(root, "dev/sdk/templates"),
     linkerScript: join(root, "dev/sdk/ld/engine.ld.in"),
     slotsTable: join(root, "dev/sdk/memory-slots.md"),
+    statusTable: join(root, "engines/README.md"),
     sim: join(root, "dev/sim"),
     simBuild: join(root, "dev/sim/build"),
     device: join(root, "dev/sim/device"),

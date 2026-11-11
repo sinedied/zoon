@@ -11,6 +11,7 @@ import {
   slotRefusal,
   usedResources,
 } from "./allocations.ts";
+import { writeEngineStatus } from "./engine-status.ts";
 import { exists, paths, ROOT } from "./util.ts";
 
 export const TEMPLATE_NAME = "my_engine";
@@ -180,5 +181,10 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
     { slot: plan.slot, engine: plan.name, plugId: plan.plugId, kind: plan.kind, status: "scaffolded" },
     root,
   );
-  return [...files.sort(), paths(root).slotsTable];
+  const written = [...files.sort(), paths(root).slotsTable];
+  if (resolve(plan.dest, "..") === resolve(paths(root).engines)) {
+    const row = { engine: plan.name, kind: plan.tape ? "tape fx" : plan.kind, status: "in development" };
+    if (writeEngineStatus(row, root)) written.push(paths(root).statusTable);
+  }
+  return written;
 }
