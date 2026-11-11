@@ -200,7 +200,7 @@ it when its travel is split, ruled in the knob's colour), then the key map. An i
 sound (never TE's art).
 
 ### Dial glyph and key map
-The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket) at 28–44px; an empty dashed ring is
+The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket), always flat, at 28–44px; an empty dashed ring is
 a knob with no dial on that track. The key map is the OP-Z's 24 keys in its two rows, black keys a half step up
 between the white ones, each key's job printed on it vertically. Its keys keep their physical colours (paper white,
 black) in both modes.
