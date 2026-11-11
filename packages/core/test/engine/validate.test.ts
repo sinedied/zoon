@@ -8,6 +8,7 @@ import {
   slotClassOf,
   slotProblem,
   slotWindow,
+  svgIconProblems,
   TE_SLOTS,
   validateManifest,
   validatePresets,
@@ -32,6 +33,8 @@ const preset = (over: Record<string, unknown> = {}) => ({
   values: new Array(18).fill(128),
   ...over,
 });
+
+const doc = { type: "fuzz pedal", p1: { text: "how hard it clips" }, p2: { text: "dark to bright" } };
 
 describe("memory slots", () => {
   it("computes the three classes' windows", () => {
@@ -96,8 +99,85 @@ describe("validateManifest", () => {
 
   it("needs a released plug id for a release", () => {
     expect(validateManifest(manifest(), { release: true }).errors.join()).toMatch(/62900 is a test id/);
-    expect(validateManifest(manifest({}, { id: 62001 }), { release: true }).errors).toEqual([]);
+    expect(validateManifest(manifest({ doc }, { id: 62001 }), { release: true }).errors).toEqual([]);
     expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside op-zoo's range/);
+  });
+
+  it("needs a doc and no tweaks for a release", () => {
+    const errors = (m: EngineManifest) => validateManifest(m, { release: true }).errors.join("\n");
+    expect(errors(manifest({}, { id: 62001 }))).toMatch(/doc: a released engine needs its doc block/);
+    const tweaks = [{ name: "voices", default: 7, min: 1, max: 9 }];
+    expect(errors(manifest({ doc, tweaks }, { id: 62001 }))).toMatch(/tweaks: a released engine has none/);
+    expect(validateManifest(manifest({ tweaks })).errors).toEqual([]);
+  });
+
+  it("checks the doc", () => {
+    const keys = {
+      name: "keys",
+      follow: "key",
+      rows: Array.from({ length: 24 }, (_, i) => `key ${i + 1}`),
+      columns: [{ name: "kind", min: 0, max: 3 }],
+      values: Array.from({ length: 24 }, () => [0]),
+    };
+    const check = (d: unknown, over: Partial<EngineManifest> = {}) =>
+      validateManifest(manifest({ doc: d, ...over } as Partial<EngineManifest>));
+    const errors = (d: unknown, over: Partial<EngineManifest> = {}) => check(d, over).errors.join("\n");
+    expect(check(doc)).toEqual({ errors: [], warnings: [] });
+    expect(
+      check(
+        {
+          ...doc,
+          p1: {
+            text: "detune, then drive",
+            zones: [
+              { to: 128, name: "detune" },
+              { to: 255, name: "drive" },
+            ],
+          },
+          knobs: { pan: { name: "width", text: "the stereo width" }, level: { text: "dry/wet" } },
+          keys: "keys",
+        },
+        { tables: [keys] as EngineManifest["tables"] },
+      ),
+    ).toEqual({ errors: [], warnings: [] });
+    expect(errors("fuzz")).toMatch(/doc: an object/);
+    expect(errors({ ...doc, type: "" })).toMatch(/doc.type/);
+    expect(errors({ ...doc, p2: undefined })).toMatch(/doc.p2: \{ text/);
+    expect(errors({ ...doc, p1: { name: "gain" } })).toMatch(/doc.p1.text/);
+    expect(errors({ ...doc, knobs: { wobble: { text: "x" } } })).toMatch(/doc.knobs.wobble: not a knob/);
+    expect(errors({ ...doc, knobs: { pan: { name: 3, text: "x" } } })).toMatch(/doc.knobs.pan.name/);
+    expect(errors({ ...doc, p1: { text: "x", zones: [{ to: 255, name: "all" }] } })).toMatch(/2–8 zones/);
+    expect(
+      errors({
+        ...doc,
+        p1: {
+          text: "x",
+          zones: [
+            { to: 128, name: "a" },
+            { to: 200, name: "b" },
+          ],
+        },
+      }),
+    ).toMatch(/last zone ends at 255/);
+    expect(
+      errors({
+        ...doc,
+        p1: {
+          text: "x",
+          zones: [
+            { to: 128, name: "a" },
+            { to: 100, name: "b" },
+          ],
+        },
+      }),
+    ).toMatch(/zones\[1\].to: an integer 129–255/);
+    expect(errors({ ...doc, keys: "kit" })).toMatch(/doc.keys: the name of a table/);
+    expect(errors({ ...doc, keys: "keys" }, { tables: [{ ...keys, rows: ["a"], values: [[0]] }] as never })).toMatch(
+      /needs 24 rows/,
+    );
+    expect(check({ ...doc, keys: false }).errors).toEqual([]);
+    expect(check({ ...doc, type: "a very long type line for an engine" }).warnings.join()).toMatch(/longer than 32/);
+    expect(check({ ...doc, colour: "red" }).warnings.join()).toMatch(/doc: unknown field "colour"/);
   });
 
   it("checks versions, flags, trackmask and slot", () => {
@@ -210,6 +290,29 @@ describe("validateManifest", () => {
     expect(
       errors([table({ name: "a" }), table({ name: "b" }), table({ name: "c" }), table({ name: "d" }), table()]),
     ).toMatch(/5 tables, at most 4/);
+  });
+});
+
+describe("svgIconProblems", () => {
+  const icon = (body = '<path d="M0 0h10v10z"/>', box = "0 0 24 24") =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${body}</svg>`;
+
+  it("accepts a square, self-contained svg", () => {
+    expect(svgIconProblems(icon())).toEqual([]);
+    expect(svgIconProblems(`<?xml version="1.0"?>\n<!-- supasaw -->\n${icon('<use href="#a"/>')}`)).toEqual([]);
+    expect(svgIconProblems(icon('<path fill="url(#g)" d="M0 0h1z"/>'))).toEqual([]);
+  });
+
+  it("refuses what could run, load or not fit", () => {
+    const problems = (svg: string) => svgIconProblems(svg).join("\n");
+    expect(problems("<div/>")).toMatch(/start with <svg>[\s\S]*needs a viewBox/);
+    expect(problems(icon(undefined, "0 0 24 12"))).toMatch(/square/);
+    expect(problems(icon("<script>alert(1)</script>"))).toMatch(/no <script>/);
+    expect(problems(icon('<rect onclick="x()"/>'))).toMatch(/event handlers/);
+    expect(problems(icon('<image href="a.png"/>'))).toMatch(/no <image>[\s\S]*href/);
+    expect(problems(icon("<foreignObject/>"))).toMatch(/foreignObject/);
+    expect(problems(icon('<rect style="fill: url(https://x/y)"/>'))).toMatch(/url\(\)/);
+    expect(problems(icon(`<path d="${"M0 0".repeat(5000)}"/>`))).toMatch(/at most 16384/);
   });
 });
 

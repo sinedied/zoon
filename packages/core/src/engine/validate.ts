@@ -4,6 +4,7 @@
  */
 
 import {
+  DOC_KNOBS,
   type EngineKind,
   type EngineManifest,
   MAX_TWEAKS,
@@ -23,7 +24,10 @@ export interface Validation {
 }
 
 export interface ManifestOptions {
-  /** Require a released plug id (62000–62899) instead of accepting test ids too. */
+  /**
+   * Release rules: a released plug id (62000–62899) instead of accepting test ids too, a `doc` block, and no
+   * `tweaks` left (a released engine has its constants in its code).
+   */
   release?: boolean;
 }
 
@@ -40,6 +44,7 @@ const MANIFEST_KEYS = [
   "caution",
   "tweaks",
   "tables",
+  "doc",
 ];
 const PLUG_KEYS = ["id", "version", "name", "trackmask", "flags", "parameter_names"];
 const PRESET_KEYS = ["slot", "index", "name", "default_octave", "values"];
@@ -90,11 +95,19 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     const t = validateTweaks(m.tweaks);
     errors.push(...t.errors);
     warnings.push(...t.warnings);
+    if (opts.release) errors.push("tweaks: a released engine has none: bake them into its code first");
   }
   if (m.tables !== undefined) {
     const t = validateTables(m.tables);
     errors.push(...t.errors);
     warnings.push(...t.warnings);
+  }
+  if (m.doc !== undefined) {
+    const d = validateDoc(m.doc, Array.isArray(m.tables) ? m.tables : []);
+    errors.push(...d.errors);
+    warnings.push(...d.warnings);
+  } else if (opts.release) {
+    errors.push("doc: a released engine needs its doc block (type, p1, p2) for the app's engines page");
   }
 
   const plug = m.plug;
@@ -277,6 +290,91 @@ export function validateTables(tables: unknown): Validation {
   });
   if (total > L.total) errors.push(`tables: ${total} cells in all, at most ${L.total}`);
   return { errors, warnings };
+}
+
+const DOC_KEYS = ["type", "p1", "p2", "knobs", "keys"];
+const DOC_PARAM_KEYS = ["name", "text", "zones"];
+
+function checkDocParam(p: unknown, at: string, errors: string[], warnings: string[]): void {
+  if (!isObject(p)) {
+    errors.push(`${at}: { text, name?, zones? }`);
+    return;
+  }
+  for (const k of Object.keys(p)) if (!DOC_PARAM_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
+  if (p.name !== undefined && (typeof p.name !== "string" || !p.name.trim())) errors.push(`${at}.name: a string`);
+  else if (typeof p.name === "string" && p.name.length > 16) warnings.push(`${at}.name: longer than 16 characters`);
+  if (typeof p.text !== "string" || !p.text.trim()) errors.push(`${at}.text: one line on what it does`);
+  else if (p.text.length > 200) warnings.push(`${at}.text: longer than 200 characters (keep it to one line)`);
+  if (p.zones === undefined) return;
+  if (!Array.isArray(p.zones) || p.zones.length < 2 || p.zones.length > 8) {
+    errors.push(`${at}.zones: 2–8 zones { to, name }`);
+    return;
+  }
+  let from = 0;
+  p.zones.forEach((z: unknown, i) => {
+    if (!isObject(z) || typeof z.name !== "string" || !z.name.trim()) {
+      errors.push(`${at}.zones[${i}]: { to, name }`);
+      return;
+    }
+    if (!isInt(z.to, from, 255)) errors.push(`${at}.zones[${i}].to: an integer ${from}–255, after the previous zone`);
+    else from = (z.to as number) + 1;
+  });
+  const last = p.zones[p.zones.length - 1] as { to?: unknown };
+  if (isObject(last) && last.to !== 255) errors.push(`${at}.zones: the last zone ends at 255`);
+}
+
+/** Checks `plug.json` "doc" (EngineDoc), against the engine's `tables` for its key map. */
+export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Validation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!isObject(doc)) return { errors: ["doc: an object { type, p1, p2, knobs?, keys? }"], warnings };
+  for (const k of Object.keys(doc)) if (!DOC_KEYS.includes(k)) warnings.push(`doc: unknown field "${k}"`);
+  if (typeof doc.type !== "string" || !doc.type.trim()) errors.push("doc.type: TE's type line, a few words");
+  else if (doc.type.length > 32) warnings.push("doc.type: longer than 32 characters (two to four words)");
+  checkDocParam(doc.p1, "doc.p1", errors, warnings);
+  checkDocParam(doc.p2, "doc.p2", errors, warnings);
+  if (doc.knobs !== undefined) {
+    if (!isObject(doc.knobs)) errors.push(`doc.knobs: an object keyed by knob (${DOC_KNOBS.join(", ")})`);
+    else {
+      for (const [k, p] of Object.entries(doc.knobs)) {
+        if (!(DOC_KNOBS as readonly string[]).includes(k)) {
+          errors.push(`doc.knobs.${k}: not a knob (${DOC_KNOBS.join(", ")})`);
+        } else checkDocParam(p, `doc.knobs.${k}`, errors, warnings);
+      }
+    }
+  }
+  if (doc.keys !== undefined && doc.keys !== false) {
+    const t = tables.find((x) => isObject(x) && x.name === doc.keys) as Record<string, unknown> | undefined;
+    if (typeof doc.keys !== "string" || !t) errors.push("doc.keys: the name of a table, or false");
+    else if (!Array.isArray(t.rows) || t.rows.length !== 24) errors.push(`doc.keys: table "${doc.keys}" needs 24 rows`);
+  }
+  return { errors, warnings };
+}
+
+/** Largest `icon.svg` accepted. */
+export const ICON_MAX_BYTES = 16 * 1024;
+
+/**
+ * What keeps an engine's `icon.svg` out of the catalog: it must be one `<svg>` with a square `viewBox`, at most
+ * ICON_MAX_BYTES, with no script, event handler, foreign content, embedded image or reference outside itself. The app
+ * draws it as a mask, in the ink colour: only its shapes count, not their colours.
+ */
+export function svgIconProblems(svg: string): string[] {
+  const problems: string[] = [];
+  const size = new TextEncoder().encode(svg).length;
+  if (size > ICON_MAX_BYTES) problems.push(`${size} bytes, at most ${ICON_MAX_BYTES}`);
+  const body = svg.replace(/^\uFEFF?\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*/, "");
+  if (!/^<svg[\s>]/.test(body)) problems.push("must start with <svg>");
+  const box = /<svg[^>]*\sviewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/.exec(body);
+  if (!box) problems.push("needs a viewBox");
+  else if (Number(box[3]) <= 0 || Number(box[3]) !== Number(box[4])) problems.push("its viewBox must be square");
+  if (/<script/i.test(svg)) problems.push("no <script>");
+  if (/<foreignObject/i.test(svg)) problems.push("no <foreignObject>");
+  if (/<image/i.test(svg)) problems.push("no <image>: draw it with shapes");
+  if (/\son[a-z]+\s*=/i.test(svg)) problems.push("no event handlers (on…=)");
+  if (/(?:xlink:)?href\s*=\s*["'](?!#)/i.test(svg)) problems.push("no links outside the file (href)");
+  if (/url\(\s*["']?(?!#)/i.test(svg) || /@import/i.test(svg)) problems.push("no url() outside the file");
+  return problems;
 }
 
 /** TE's "no LFO" bytes 13–16, which mean something else on the arp track (dev/docs/host.md § Arpeggiator). */

@@ -106,7 +106,87 @@ export interface EngineManifest {
   tweaks?: TweakDef[];
   /** Hidden parameter tables (rows × columns) edited in the workbench; constants on the device. */
   tables?: TableDef[];
+  /** The engine's entry on the app's engines page. Required for release. */
+  doc?: EngineDoc;
 }
+
+/**
+ * The knobs a doc may describe besides P1 and P2, by opzsim's names (dev/sim/README.md). Each sits on one of the
+ * OP-Z's pages of four dials: sound (P1, P2, filter, resonance), envelope (attack, decay, sustain, release), LFO
+ * (depth, speed, target, shape) and mix (FX1, FX2, pan, level); portamento and note style are on no dial.
+ */
+export const DOC_KNOBS = [
+  "filter",
+  "resonance",
+  "attack",
+  "decay",
+  "sustain",
+  "release",
+  "lfo_depth",
+  "lfo_speed",
+  "lfo_target",
+  "lfo_shape",
+  "fx1",
+  "fx2",
+  "pan",
+  "level",
+  "portamento",
+  "note_style",
+] as const;
+export type DocKnob = (typeof DOC_KNOBS)[number];
+
+/** A stretch of a knob's 0–255 travel, from the previous zone's `to` + 1 (0 for the first) up to `to`. */
+export interface DocZone {
+  to: number;
+  name: string;
+}
+
+/** What one knob does on this engine. */
+export interface DocParam {
+  /** The knob's name on this engine (P1/P2: `plug.parameter_names`; other knobs: the OP-Z's name when absent). */
+  name?: string;
+  /** One line. */
+  text: string;
+  /** For a knob whose travel is split (supasaw's P1: detune, then drive): its zones, in order, the last up to 255. */
+  zones?: DocZone[];
+}
+
+/**
+ * plug.json "doc": the engine's entry on the app's engines page, modelled on TE's OP-Z reference: a type line, P1 and
+ * P2, the knobs that differ from the OS default, and a key map from the key table.
+ */
+export interface EngineDoc {
+  /** TE's type line: two to four lowercase words ("seven-saw supersaw"). */
+  type: string;
+  p1: DocParam;
+  p2: DocParam;
+  /** Only the knobs that do something else than on TE's engines (supasaw's pan is the stereo width). */
+  knobs?: Partial<Record<DocKnob, DocParam>>;
+  /** The table whose rows name the 24 keys; default: the table with `"follow": "key"`; `false`: no key map. */
+  keys?: string | false;
+}
+
+/** The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx". */
+export type EngineGroup = "synth" | "drum" | "fx" | "tape fx";
+
+export function engineGroup(m: Pick<EngineManifest, "kind" | "tape" | "plug">): EngineGroup {
+  if (m.kind !== "fx") return m.kind;
+  return m.tape === true && (m.plug.trackmask & TRACKMASK.fx) === 0 ? "tape fx" : "fx";
+}
+
+/** The key table of a doc: the one it names, else the table that follows the key; null when there is none. */
+export function docKeyTable(m: Pick<EngineManifest, "doc" | "tables">): TableDef | null {
+  const keys = m.doc?.keys;
+  if (keys === false) return null;
+  const tables = m.tables ?? [];
+  return (
+    (typeof keys === "string" ? tables.find((t) => t.name === keys) : tables.find((t) => t.follow === "key")) ?? null
+  );
+}
+
+/** An engine's state (engines/README.md § Status): early work, tried on an OP-Z, or in the app's catalog. */
+export const ENGINE_STATUSES = ["in development", "experimental", "released"] as const;
+export type EngineStatus = (typeof ENGINE_STATUSES)[number];
 
 export interface Preset {
   /** Synth track the preset is for: 0 bass, 1 lead, 2 arp, 3 chord. Drums and FX use slot 0. */
@@ -139,6 +219,12 @@ export interface CatalogEntry {
   sha256: string;
   /** Longer description (first paragraph of the engine README). */
   description?: string;
+  /** The engine's `icon.svg` (square, one colour: drawn as a mask in the ink colour). */
+  icon?: string;
+  /** Its row in the status table of engines/README.md. */
+  status?: EngineStatus;
+  /** Dev server only: where an unreleased binary comes from ("dev build", "test engine host_probe"). */
+  label?: string;
 }
 
 export const ENGINE_NAME_RE = /^[a-z][a-z0-9_]{1,23}$/;
