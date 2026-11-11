@@ -14,6 +14,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   verify: () => import("./commands/verify.ts"),
   crashcheck: () => import("./commands/crashcheck.ts"),
   cycles: () => import("./commands/cycles.ts"),
+  estimate: () => import("./commands/estimate.ts"),
   release: () => import("./commands/release.ts"),
   catalog: () => import("./commands/catalog.ts"),
   check: () => import("./commands/check.ts"),

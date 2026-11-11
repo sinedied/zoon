@@ -278,6 +278,14 @@ slot window. The simulator stops on misaligned accesses, the NULL page, unmapped
 The host side is the same envelope model as opzsim's, in integers; the tempo key returns 120. Cycle counts are one per
 instruction (the simulator models no stalls or memory timing): read them as a floor, and keep a margin.
 
+**Engines without source.** `opz cycles --binary FILE.engine [--kind …] [--track fx1|fx2|tape]` runs an `.engine` file
+as it is: its image comes from the file's LDR blocks, into a temporary directory removed after the run (so a TE engine
+from a local backup never lands in the repository). The simulator runs the classic Blackfin ISA only: TE's engines are
+built for the BF70x and use Blackfin+ instructions (32-bit immediates and absolute addresses in 64-bit opcodes,
+loop setups with an immediate count), so they stop on an illegal instruction. For them, `opz estimate FILE.engine`
+disassembles the file with Ghidra (headless, the Blackfin+ extension) and counts `render`'s or `renderFX`'s hardware
+loops in issue slots (one per instruction or parallel bundle); results in [dev/docs/cpu.md](../docs/cpu.md).
+
 | Budget per sample | |
 |---|---|
 | instruments, per voice | target 150; the OS kills notes above ~167 sustained or ~188 in one block with 19 voices sounding |

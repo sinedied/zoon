@@ -646,12 +646,13 @@ __attribute__((noinline)) static void torn_states(const BenchCase *c, const uint
 
 __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
 {
-    Stat all, steady, block, on, off;
+    Stat all, steady, block, on, off, ini;
     stat_reset(&all);
     stat_reset(&steady);
     stat_reset(&block);
     stat_reset(&on);
     stat_reset(&off);
+    stat_reset(&ini);
     uint32_t active_blocks = 0, dt;
     s_case = (uint32_t)idx;
     seq_reset(idx);
@@ -676,7 +677,8 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         zero(&s_env[v].e, sizeof(Env));
         paint(s_env[v].guard, GUARD_WORDS, PAINT);
         call(E_INIT, f_init, (uint32_t)s_state[v], c->track, 0, ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
-             (uint32_t)s_scratch, 0, v, 0);
+             (uint32_t)s_scratch, 0, v, &dt);
+        stat_add(&ini, dt);
         if (!ENGINE_IS_FX) host_note_on(v);
         else {                                    /* selecting an FX plug: init, then this note (OPZ_NOTE_PLUG_SWITCH) */
             call(E_ON, f_note_on, OPZ_NOTE_PLUG_SWITCH, c->velocity, (uint32_t)s_state[v], (uint32_t)s_params, 0, 0, v,
@@ -796,6 +798,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     put_stat("block", &block);
     put_stat("on", &on);
     put_stat("off", &off);
+    put_stat("init", &ini);
     kv("cb", s_cb_cycles);
     line_end();
 }
