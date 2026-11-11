@@ -9,7 +9,7 @@ then back out over the centre an octave down; pan sets the stereo width. Every s
 |---|---|
 | Kind | synth: bass, lead, arp, chord (`trackmask` 240 = 0xF0) |
 | Slot | 20 (10 KB; 5.6 KB used) |
-| Plug id | 62907, version 5 |
+| Plug id | 62907, version 6; flags 0x18: P1 and P2 bipolar, a centre cue on the LED at 128, the last value before each knob's switch |
 | P1 **detune** | 0–128: the side saws from unison (0) to 100 cents for the outer pair (128), on a curve that keeps the bottom of the knob fine (halfway between straight and cubic). 129–255: the drive on (a switch at 129: a soft clip at +24 dB), the detune back down from 100 cents (129) to unison (255), at the loudness of 128 (within about 0.8 dB; at 255 the unison saws partly cancel, as at P1 0) |
 | P2 **mix** | 0–128: the centre saw alone (0) to the side saws over it (128), on the JP-8000's gain curves. 129–255: the same mix back down to the centre alone (255), the centre saw an octave lower (a switch at 129). Every mix at the loudness of the centre saw alone (within about 0.6 dB from P1 80 up, 1 dB from 32; below, the saws barely move apart and the mix reshapes one waveform) |
 | Pan **width** | the side saws' stereo width: mono (0), 70 % (centre), 150 % (255), linear on each side, at one loudness (as the mix). The voice itself is not panned. Applying a preset keeps the track's pan, so a sound starts at the track's width |
