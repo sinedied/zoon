@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readCatalog } from "../scripts/catalog-plugin.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/fx_fixture");
@@ -57,7 +57,9 @@ describe("engine catalog", () => {
   it("embeds work in progress from build/ on the dev server only", () => {
     const dir = engines(62900, "build");
     expect(readCatalog(dir)).toEqual([]);
-    expect(readCatalog(dir, { includeBuilds: true })[0].manifest.summary).toMatch(/dev build/);
+    const [entry] = readCatalog(dir, { includeBuilds: true });
+    expect(entry.label).toBe("dev build");
+    expect(entry.manifest.summary).not.toMatch(/dev build/);
   });
 
   it("embeds the newest test-engine build per plug id on the dev server only", () => {
@@ -66,14 +68,33 @@ describe("engine catalog", () => {
     const entries = readCatalog(enginesDir, { includeBuilds: true, testEnginesDir });
     expect(entries).toHaveLength(1);
     expect(entries[0].manifest.plug.id).toBe(62901);
-    expect(entries[0].manifest.summary).toMatch(/test engine newer_probe$/);
+    expect(entries[0].label).toBe("test engine newer_probe");
   });
 
   it("never lets a test engine shadow an engine with the same plug id", () => {
     const { enginesDir, testEnginesDir } = withTestEngines(62901);
     const entries = readCatalog(enginesDir, { includeBuilds: true, testEnginesDir });
     expect(entries).toHaveLength(1);
-    expect(entries[0].manifest.summary).toMatch(/dev build$/);
+    expect(entries[0].label).toBe("dev build");
+  });
+
+  it("embeds the icon and the status row, and leaves out an icon opz catalog would refuse", () => {
+    const dir = engines(62000, "dist");
+    const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>';
+    writeFileSync(join(dir, "fx_fixture", "icon.svg"), icon);
+    writeFileSync(
+      join(dir, "README.md"),
+      "| Engine | Kind | Status | CPU |\n|---|---|---|---|\n| `fx_fixture` | fx | released | 90 |\n",
+    );
+    const [entry] = readCatalog(dir);
+    expect(entry.icon).toBe(icon);
+    expect(entry.status).toBe("released");
+    expect(entry.label).toBeUndefined();
+    writeFileSync(join(dir, "fx_fixture", "icon.svg"), icon.replace("<path", '<path onload="x()"'));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(readCatalog(dir)[0].icon).toBeUndefined();
+    expect(warn.mock.calls.join()).toMatch(/icon.svg left out: no event handlers/);
+    warn.mockRestore();
   });
 
   it("fails the build on a binary the OP-Z loader would refuse", () => {

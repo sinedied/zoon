@@ -1,6 +1,7 @@
 import type { CatalogEntry } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import type { SlotTarget } from "../flows/sounds.ts";
+import { documented, iconMask } from "../services/engine-docs.ts";
 import { base } from "../styles/shared.ts";
 import { ORIGIN_LABEL } from "./oz-slot-grid.ts";
 import type { KeyCell } from "./oz-slot-keys.ts";
@@ -82,6 +83,31 @@ export class OzSlotPicker extends LitElement {
         font-weight: 700;
         font-size: var(--text-xs);
       }
+      li.with-guide {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 64px;
+        gap: var(--s2);
+      }
+      .guide {
+        display: grid;
+        place-items: center;
+        align-content: center;
+        gap: var(--s1);
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-key);
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .guide:hover {
+        border-color: var(--ink-3);
+      }
+      .guide .art {
+        width: 24px;
+        height: 24px;
+        -webkit-mask: var(--icon) center / contain no-repeat;
+        mask: var(--icon) center / contain no-repeat;
+        background: currentColor;
+      }
     `,
   ];
 
@@ -123,19 +149,28 @@ export class OzSlotPicker extends LitElement {
           ${
             keepsTape
               ? null
-              : this.options.map(
-                  (e) => html`<li>
+              : this.options.map((e) => {
+                  const guide = documented([e], import.meta.env.DEV).length > 0;
+                  return html`<li class=${guide ? "with-guide" : ""}>
                     <button
                       class="option"
                       aria-pressed=${this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name}
                       @click=${() => this.#choose({ kind: "engine", entry: e })}
                     >
                       <b>${e.manifest.plug.name}</b>
-                      <span class="sub">${e.manifest.summary}</span>
+                      <span class="sub">${e.manifest.summary}${e.label ? ` · ${e.label}` : ""}</span>
                       <span class="tag label">${e.manifest.kind}${e.sha256 === "demo" ? " · demo" : ""}</span>
                     </button>
-                  </li>`,
-                )
+                    ${
+                      guide
+                        ? html`<a class="guide" href="#/engines/${e.manifest.name}" aria-label="${e.manifest.plug.name} guide">
+                          ${e.icon ? html`<span class="art" aria-hidden="true" style="--icon: ${iconMask(e.icon)}"></span>` : null}
+                          <span class="label">guide</span>
+                        </a>`
+                        : null
+                    }
+                  </li>`;
+                })
           }
         </ul>
         ${!keepsTape && this.options.length === 0 ? html`<p class="note">No curated engine for this track yet.</p>` : null}

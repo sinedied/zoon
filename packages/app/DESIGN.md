@@ -121,6 +121,8 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
 - **The Dial Rule:** green = kept / safe / op-zoo engine; blue = yours (your samples) / selected; yellow = will
   change; red = destructive or error. Never use a dial colour for decoration, and never without a word or label
   beside it.
+- **The Knob Exception:** on the engines page a dial glyph wears its knob's colour on the OP-Z (green, blue, yellow,
+  red: its place on its page), always beside the knob's name. That is the device's own legend, not a status.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
 
 ## Typography
@@ -137,8 +139,9 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 
 ## Layout
 
-- Mobile first: sticky top bar (wordmark, connection chip), content, sticky bottom tab bar (backups, sounds, device,
-  about). At ≥ 900px the tab bar becomes a 208px left rail holding the wordmark and the chip; content max 1120px.
+- Mobile first: sticky top bar (wordmark, connection chip), content, sticky bottom tab bar (backups, sounds, engines,
+  device, about). At ≥ 900px the tab bar becomes a 208px left rail holding the wordmark and the chip; content max
+  1120px.
 - Backups home: device panel and ruled library list; side by side (panel sticky) at ≥ 900px.
 - Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects.
 - Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
@@ -186,6 +189,21 @@ engines are green; a pending change gets the yellow ring and shows the old name 
 
 ### Slot grid
 The read-only overview of a backup: one ruled row per track with ten small keys; tap a row to list the names.
+
+### Engine spec (engines page)
+Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
+drums, fx, tape fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
+dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the tracks it plays on, one
+ruled row per knob (dial glyph, the engine's name for it, its OP-Z name and page, one line, and a 0–255 strip under
+it when its travel is split, ruled in the knob's colour), then the key map. An index of icons sits on top;
+`#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the
+sound (never TE's art).
+
+### Dial glyph and key map
+The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket) at 28–44px; an empty dashed ring is
+a knob with no dial on that track. The key map is the OP-Z's 24 keys in its two rows, black keys a half step up
+between the white ones, each key's job printed on it vertically. Its keys keep their physical colours (paper white,
+black) in both modes.
 
 ### Sheets
 `<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:

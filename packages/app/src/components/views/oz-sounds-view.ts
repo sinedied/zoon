@@ -21,6 +21,9 @@ const GROUPS: Array<{ name: string; tracks: number[] }> = [
   { name: "effects", tracks: [8, 9, 10] },
 ];
 
+/** The picks not applied yet, kept for the session: reading an engine's guide from the picker loses nothing. */
+const kept: { track: number; edits: Map<string, SlotTarget> } = { track: 4, edits: new Map() };
+
 /**
  * Sounds: every sound slot as the OP-Z's black keys, filled with what is on the device now. Pick curated engines,
  * see what will change (yellow), reset to current, apply.
@@ -155,13 +158,15 @@ export class OzSoundsView extends LitElement {
 
   constructor() {
     super();
-    this.track = 4;
-    this.edits = new Map();
+    this.track = kept.track;
+    this.edits = kept.edits;
     this.picking = null;
   }
 
   /** Reads the slots on demand: connecting stays light so the next backup's first read is fresh and fast. */
   updated(): void {
+    kept.track = this.track;
+    kept.edits = this.edits;
     const s = app.state;
     if (s.connection.status === "on" && !s.device && !app.busy && !this.#reading) {
       this.#reading = true;

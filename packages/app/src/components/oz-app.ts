@@ -7,14 +7,16 @@ import "./oz-connection.ts";
 import "./views/oz-backups-view.ts";
 import "./views/oz-backup-detail.ts";
 import "./views/oz-sounds-view.ts";
+import "./views/oz-engines-view.ts";
 import "./views/oz-device-view.ts";
 import "./views/oz-about-view.ts";
 
-type Route = { view: "backups" | "backup" | "sounds" | "device" | "about"; id?: string };
+type Route = { view: "backups" | "backup" | "sounds" | "engines" | "device" | "about"; id?: string };
 
 function parseRoute(hash: string): Route {
   const [view, id] = hash.replace(/^#\/?/, "").split("/");
   if (view === "backups" && id) return { view: "backup", id: decodeURIComponent(id) };
+  if (view === "engines") return id ? { view, id: decodeURIComponent(id) } : { view };
   if (view === "sounds" || view === "device" || view === "about") return { view };
   return { view: "backups" };
 }
@@ -29,6 +31,11 @@ const NAV: Array<{ view: Route["view"]; label: string; icon: TemplateResult }> =
     view: "sounds",
     label: "sounds",
     icon: html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M8 6v7m4-7v7m4-7v7" /></svg>`,
+  },
+  {
+    view: "engines",
+    label: "engines",
+    icon: html`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" /><path d="M3.5 12H9m6 0h5.5" /></svg>`,
   },
   {
     view: "device",
@@ -95,7 +102,7 @@ export class OzApp extends LitElement {
         bottom: 0;
         z-index: 5;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         background: var(--surface);
         border-top: 1px solid var(--rule);
         padding-bottom: env(safe-area-inset-bottom);
@@ -273,6 +280,8 @@ export class OzApp extends LitElement {
         return html`<oz-backup-detail .backupId=${this.route.id ?? ""}></oz-backup-detail>`;
       case "sounds":
         return html`<oz-sounds-view></oz-sounds-view>`;
+      case "engines":
+        return html`<oz-engines-view .engine=${this.route.id ?? ""}></oz-engines-view>`;
       case "device":
         return html`<oz-device-view></oz-device-view>`;
       case "about":

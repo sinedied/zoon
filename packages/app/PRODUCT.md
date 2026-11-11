@@ -48,6 +48,8 @@ from a single HTML file on a phone.
   off on the Device page); verify and roll back.
 - Sounds: 16 tracks of which 11 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
   fx 2, tape, master); curated engines; changed slots highlighted; reset to current.
+- Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
+  from the OS, key maps), linked from the slot picker.
 - A demo OP-Z (in-memory) lets anyone try everything without hardware.
 - One self-contained HTML file, offline; installable as a PWA on GitHub Pages. Lit web components.
 - Terminology follows the OP-Z: track, slot (black key), plug, engine, project, pattern, content mode.

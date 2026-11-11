@@ -25,6 +25,15 @@ test("first visit: empty library and a way to connect", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "what a backup holds" })).toBeVisible();
 });
 
+test("engines: the guide lists released engines only", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "engines" }).filter({ visible: true }).click();
+  await expect(page.getByRole("heading", { name: "engines", exact: true })).toBeVisible();
+  await expect(page.getByText(/P1 on the green dial/)).toBeVisible();
+  await expect(page.getByText("in development")).toHaveCount(0);
+  await expect(page.getByText("experimental")).toHaveCount(0);
+});
+
 test("demo: back up, inspect, restore finds nothing to change", async ({ page }) => {
   await page.goto("/");
   await connectDemo(page);

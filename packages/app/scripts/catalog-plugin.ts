@@ -7,13 +7,23 @@
  *   `npm run opz -- build`), test ids included, so a fresh build can be tried on an OP-Z; so are the test engines of
  *   `dev/test-engines/` (they share one probe identity: the newest build wins).
  *
- * Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
+ * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md`, for the
+ * engines page. Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
  */
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type CatalogEntry, type EngineManifest, PLUG_IDS, verifyEngine } from "@op-zoo/core";
+import {
+  type CatalogEntry,
+  type EngineManifest,
+  type EngineStatus,
+  isEngineStatus,
+  PLUG_IDS,
+  parseEngineStatus,
+  svgIconProblems,
+  verifyEngine,
+} from "@op-zoo/core";
 import type { Plugin } from "vite";
 
 const VIRTUAL_ID = "virtual:op-zoo-catalog";
@@ -45,13 +55,14 @@ interface Found {
   mtimeMs: number;
 }
 
-/** The entry of the engine folder `dir` (`where` names it in errors), its binary and a summary label. */
+/** The entry of the engine folder `dir` (`where` names it in errors), its binary and a dev label. */
 function entryFrom(
   dir: string,
   where: string,
   manifest: EngineManifest,
   enginePath: string,
   label: string | null,
+  status?: EngineStatus,
 ): CatalogEntry {
   const engine = readFileSync(enginePath);
   const report = verifyEngine(new Uint8Array(engine), manifest);
@@ -60,13 +71,38 @@ function entryFrom(
   }
   const presets = JSON.parse(readFileSync(join(dir, manifest.presets ?? "presets.json"), "utf8"));
   const readme = join(dir, "README.md");
-  return {
-    manifest: label ? { ...manifest, summary: `${manifest.summary} · ${label}` } : manifest,
+  const entry: CatalogEntry = {
+    manifest,
     presets,
     engine: engine.toString("base64"),
     sha256: createHash("sha256").update(engine).digest("hex"),
     description: existsSync(readme) ? firstParagraph(readFileSync(readme, "utf8")) : undefined,
   };
+  const icon = readIcon(dir, where);
+  if (icon) entry.icon = icon;
+  if (status) entry.status = status;
+  if (label) entry.label = label;
+  return entry;
+}
+
+/** The folder's icon.svg; one opz catalog would refuse is left out (with a warning), never embedded. */
+function readIcon(dir: string, where: string): string | undefined {
+  const file = join(dir, "icon.svg");
+  if (!existsSync(file)) return undefined;
+  const svg = readFileSync(file, "utf8");
+  const problems = svgIconProblems(svg);
+  if (problems.length) {
+    console.warn(`${where}/icon.svg left out: ${problems.join("; ")}`);
+    return undefined;
+  }
+  return svg;
+}
+
+/** Each engine's status from the table in `engines/README.md`. */
+function readStatuses(enginesDir: string): Map<string, EngineStatus> {
+  const file = join(enginesDir, "README.md");
+  const rows = existsSync(file) ? parseEngineStatus(readFileSync(file, "utf8")) : [];
+  return new Map(rows.flatMap((r) => (isEngineStatus(r.status) ? [[r.engine, r.status] as const] : [])));
 }
 
 function folders(dir: string): string[] {
@@ -83,6 +119,7 @@ function readManifest(dir: string): EngineManifest {
 
 function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
   const found: Found[] = [];
+  const statuses = readStatuses(enginesDir);
   for (const folder of folders(enginesDir)) {
     const dir = join(enginesDir, folder);
     const manifest = readManifest(dir);
@@ -92,7 +129,8 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const enginePath =
       options.includeBuilds && existsSync(built) ? built : !isTest && existsSync(released) ? released : null;
     if (!enginePath) continue;
-    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, enginePath === built ? "dev build" : null);
+    const label = enginePath === built ? "dev build" : null;
+    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, statuses.get(manifest.name));
     found.push({ entry, folder: dir, mtimeMs: statSync(enginePath).mtimeMs });
   }
   return found;
@@ -143,7 +181,11 @@ export function catalogPlugin(
     load(id) {
       if (id !== RESOLVED_ID) return undefined;
       const found = find(enginesDir, { includeBuilds, testEnginesDir });
-      for (const f of found) this.addWatchFile(join(f.folder, "plug.json"));
+      for (const f of found) {
+        this.addWatchFile(join(f.folder, "plug.json"));
+        if (existsSync(join(f.folder, "icon.svg"))) this.addWatchFile(join(f.folder, "icon.svg"));
+      }
+      if (existsSync(join(enginesDir, "README.md"))) this.addWatchFile(join(enginesDir, "README.md"));
       return `export default ${JSON.stringify(found.map((f) => f.entry))};`;
     },
   };
