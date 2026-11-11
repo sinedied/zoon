@@ -1,0 +1,16 @@
+# orbit: on the chorus types P2 is the depth: near no sweep at 0, the key's at the centre, the widest the delay
+# allows at 255. The chorus (C4), then the deep vibrato (D5) from step 32, each swept 0 -> 255 at P1 120 (0.5 Hz).
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 220 0.4
+preset 120 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 0 C4 1 100
+sweep p2 0 255 1 31
+param p2 0 32
+note 32 D5 1 100
+sweep p2 0 255 33 63
+expect sound 0 64
+expect ducker 1 64 0.99 1
+expect peak_below 0

@@ -1,4 +1,5 @@
-# orbit: P1 (rate) from 0.05 Hz to 10 Hz on the wide chorus (D4), then on the stereo phaser 4 (F#4).
+# orbit: P1 (rate) from 0.05 Hz to 10 Hz on the wide chorus (D4), then on the slow phaser 4 (F#4: a quarter of P1's
+# rate).
 tempo 120
 steps 64
 tail 0.5

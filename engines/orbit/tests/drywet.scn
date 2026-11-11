@@ -1,4 +1,4 @@
-# orbit in the OS chain: a sine on the lead, marked for tape, through the stereo flanger. Level 255: only the
+# orbit in the OS chain: a sine on the lead, marked for tape, through the flanger. Level 255: only the
 # flanged signal (the dry lead ducked); 128: half dry, half flanged; 0: the lead as without tape; then the off key
 # (F3) at level 255: the lead dry again (ducker 0).
 chain on

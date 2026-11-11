@@ -1,0 +1,20 @@
+# orbit: pan is the spread (the right channel's sweep against the left): from 0 (mono: both sides sweep together)
+# to 255 (180°: opposite sweeps) on the flanger (default key), then on the chorus (C4) from step 16, then on the
+# phaser 6 (A4) from step 32.
+tempo 120
+steps 48
+tail 0.5
+track tape
+input saw 110 0.4
+preset 90 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+param pan 0
+sweep pan 0 255 1 15
+param pan 0 16
+sweep pan 0 255 17 31
+param pan 0 32
+sweep pan 0 255 33 47
+note 15 C4 1 100
+note 31 A4 1 100
+expect sound 0 48
+expect ducker 1 48 0.99 1
+expect peak_below 0

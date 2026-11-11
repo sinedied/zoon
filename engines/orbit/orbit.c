@@ -3,31 +3,36 @@
  * on the tracks marked for tape, the type picked with the tape's keys (live, or from notes on its 16-step sequencer).
  *
  *   P1     rate      the sweep's speed, 0.05 Hz .. 10 Hz (exponential); each key's row scales it (rate %)
- *   P2     feedback  bipolar around the centre cue: negative (hollow) .. none (128) .. positive (resonant), up to the
- *                    key's feedback %
+ *   P2     flanger, through-zero, phaser: feedback, bipolar around the centre cue: negative (hollow) .. none (128) ..
+ *          positive (resonant), up to the key's feedback %
+ *          chorus, ensemble, doubler, vibrato: depth: near none at 0, the key's depth at 128, as wide as the type
+ *          allows at 255
+ *   pan    spread: the right channel's sweep against the left, 0 (mono) .. 90° (128) .. 180° (255)
  *   level  dry/wet   the tape ducker: 0 the marked tracks as without tape, 255 only the modulated signal (each type
  *                    mixes its own dry part, as a flanger or a phaser must)
- *   pan    the return's left/right balance (opz_balance)
- *   keys   latch: a key picks a row of the "keys" table (type, delay, depth, voices, stages, spread, shape, rate, mix,
- *          feedback, gain) and it stays until the next key; the first key (F) is off. The key is the tape's FX timing
- *          (sequencer keys 2/3 of track 10), saved with the pattern: a fresh pattern holds 5 (A#), the stereo flanger
+ *   keys   latch: a key picks a row of the "keys" table and it stays until the next key; the first key (F) is off.
+ *          The key is the tape's FX timing (sequencer keys 2/3 of track 10), saved with the pattern: a fresh pattern
+ *          holds 5 (A#), the flanger
  *   filter, resonance, FX1/FX2 sends: the OS's, on the return
  *
  * Replacing, as gater (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends by
  * 1 - ducker from the block after it is set. The engine sets ducker = level (ramped; 0 when off or muted) and outputs
- * fx(in) x e, with e the ducker it set one block earlier: the marked tracks sound in x (1 - e) + fx(in) x e. The input
- * goes through the drum/synth bus's soft clip first, as the dry signal does, so the level keeps the loudness.
+ * fx(in) x e, with e the ducker it set one block earlier: the marked tracks sound in x (1 - e) + fx(in) x e. The
+ * return goes through the drum/synth bus's soft clip, x + (x - x^3) / 2, as the dry signal does, so the level keeps
+ * the loudness; the same curve rounds off a phaser's spikes and resonant feedback.
  *
  * A key change fades the playing type into its own dry signal (11.6 ms), switches, and fades the new type in once
- * the ducker has settled: no click, and only one type renders at a time. The fade, the type's dry/wet mix, the ducker and the output gain fold
- * into two coefficients per channel (dry, wet), computed at the block's start and end and stepped per sample.
+ * the ducker has settled: no click, and one type renders at a time. The fade, the type's dry/wet mix, the ducker and
+ * the output gain fold into a dry and a wet coefficient computed per block.
  *
- * The delay types share one stereo line (46 ms, int16) in mem, written by the playing type with its feedback; their
- * taps' delays (Q16 frames) come per block from the sweep at the block's start and end and step per sample. The
- * audio runs in Q15 with 16 x 16 multiplies (opz_shape.h); the phaser's first-order allpasses (one multiply each)
- * keep Q31 states at half scale, so low corners don't add rumble.
+ * Cost first (the tape runs inside the OS's block, untimed: dev/docs/cpu.md): Q15 audio and 16 x 16 multiplies; one
+ * multiply per interpolated tap, on a mirrored line walked by pointers; feedback only where the type has it and P2 is
+ * off its centre; one loop per channel and variant, the coefficients held still unless they move this block; the
+ * sweep computed once per block (its end; the start is the last block's end); no buffer clearing (the fade waits until
+ * the lines have refilled themselves). The delay types read one line per channel (46 ms, int16) in mem; the phaser's
+ * first-order allpasses (one multiply each) keep Q31 states at half scale, so low corners add no rumble.
  *
- * Integers only, no division in the sample loop, 32-byte state, 8.4 KB in mem.
+ * Integers only, no division in the sample loop, 60-byte state, 16 KB in mem.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -36,16 +41,17 @@
 
 #define LINE        2048u               /* frames per channel: 46 ms */
 #define LINE_MASK   (LINE - 1)
-#define MIN_DELAY   (1 << 16)           /* the shortest tap: one frame, Q16 */
-#define MAX_DELAY   ((int32_t)(LINE - 3) << 16)
-#define STAGES      12                  /* the phaser's longest chain */
+#define MIN_DELAY   (1 << 15)           /* the shortest tap: one frame, Q15 */
+#define MAX_DELAY   ((int32_t)(LINE - 3) << 15)
+#define STAGES      6                   /* the phaser's longest chain */
 #define FADE_STEP   0x10000000          /* a key change: 1/8 per block out, then in (11.6 ms each way) */
 #define DUCK_STEP   0x05D1745D          /* the ducker moves 1/22 per block at most: a full swing in 32 ms */
+#define WARM_BLOCKS (LINE / OPZ_BLOCK_FRAMES)   /* blocks until the line holds only this plug's audio */
 #define DEFAULT_KEY 5                   /* a fresh pattern's FX timing (the third black key) */
 #define Q30_ONE     0x40000000
 #define PCT         0x0147AE14          /* 1 / 100 in Q31 */
 #define PCT_Q30     10737418            /* 1 / 100 in Q30 */
-#define FRAMES_CMS  28901               /* frames per 0.01 ms, Q16 (0.441 x 65536) */
+#define FRAMES_CMS  14451               /* frames per 0.01 ms, Q15 (0.441 x 32768) */
 #define RATE_MIN    4870u               /* 0.05 Hz, Q32 per sample */
 #define RATE_OCT    500948              /* log2(200) in Q16: P1 spans 0.05 .. 10 Hz */
 #define PI_FS       152983              /* pi / 44100 in Q31, per Hz */
@@ -56,34 +62,38 @@ enum { T_OFF, T_FLANGER, T_THROUGH_ZERO, T_CHORUS, T_VIBRATO, T_PHASER };
 /* 1/sqrt(taps): the wet voices' gain, so more voices don't get louder. */
 static const fract32 k_voice_gain[4] = { 0, 0x7FFFFFFF, 0x5A82799A, 0x49E69D16 };
 
-/* The effect's buffer (memRequest): the delay line, the block's shaped input and the phaser's states. */
+/* The effect's buffer (memRequest): a delay line per channel, mirrored (every frame written at w and w + LINE, so a
+ * tap reads LINE + w - d without wrapping), and the phaser's states. */
 typedef struct Mem {
-    int16_t line[2 * LINE];             /* interleaved stereo, Q15 */
-    int16_t x[2 * OPZ_BLOCK_FRAMES];    /* the block's input through the bus shape, Q15 */
+    int16_t line[2][2 * LINE];          /* Q15 */
     fract32 ap[2][STAGES + 1];          /* per channel: each stage's last input, then the chain's last output */
 } Mem;
 
 typedef struct State {
     Mem *mem;
-    uint32_t write;                     /* the line's write position, frames */
+    uint32_t write;                     /* the lines' write position, frames */
     uint32_t lfo;                       /* the sweep's phase */
     fract32 duck;                       /* the ducker set last block: the OS applies it to this one */
-    fract32 gain[2];                    /* balance x gain, ramped */
+    fract32 gain;                       /* the output gain, ramped */
     fract32 fade;                       /* the playing type against its dry signal: 0 .. 1 */
+    int32_t d[3][2];                    /* the taps' delays at the last block's end (Q15 frames) */
+    fract32 a[2];                       /* the phaser's coefficients at the last block's end */
     uint8_t key;                        /* the keys table's row playing */
+    uint8_t warm;                       /* blocks left before the line holds only this plug's audio */
+    uint8_t swept;                      /* d / a hold the playing row's last block end */
     uint8_t started;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
 
-/* The playing row's block: what the sample loops need. dry and wet (Q30) already hold the fade, the ducker, the
- * output gain and the type's mix; each steps linearly from the block's start to its end. */
+/* The playing row's block: what the sample loops need. dry and wet (Q30) hold the fade, the ducker, the output gain
+ * and the type's mix; they and the feedback step linearly from the block's start to its end. */
 typedef struct Plan {
     int32_t type, taps, stages, tz;     /* tz: the through-zero flanger's dry tap, frames */
-    int32_t fb, dfb;                    /* feedback (Q31, signed) x the fade, and per sample */
-    int32_t dry[2], ddry[2], wet[2], dwet[2];
-    int32_t fx[2], dfx[2];              /* through-zero: the fade's dry part, on the undelayed input */
-    int32_t d[3][2], dd[3][2];          /* each tap's delay (Q16 frames) at the block's start, and per sample */
+    int32_t fb, dfb, soft;              /* feedback (Q31, signed) x the fade; its soft limit |fb| / 4 (Q15) */
+    int32_t dry, ddry, wet, dwet;
+    int32_t fx, dfx;                    /* through-zero: the fade's dry part, on the undelayed input */
+    int32_t d[3][2], dd[3][2];          /* each tap's delay (Q15 frames) at the block's start, and per sample */
     fract32 a[2], da[2];                /* the phaser's allpass coefficient at the block's start, and per sample */
 } Plan;
 
@@ -91,42 +101,29 @@ static const ModuleCallbackInterface *s_cb;
 
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-/* The drum/synth bus's soft clip, x + (x - x^3) / 2 (host.md "The instrument track after the engine"), in Q15: the
- * marked tracks' dry signal goes through it, the tape's return does not. */
-static inline int32_t bus_shape15(int32_t x)
-{
-    int32_t x3 = opz_mul16(opz_mul16(x, x) >> 16, x) >> 16;
-    return opz_clamp15(x + ((x - x3) >> 1));
-}
-
-/* x plus the feedback fb (Q15) x t, limited by u - k u^3 with k = |fb| / 4: nothing without feedback, and no jump
- * when P2 crosses the centre or a key fades. */
-static inline int32_t feed(int32_t x, int32_t t, int32_t fb)
+/* x plus the feedback fb (Q15) x t, limited by u - k u^3 (k = |fb| / 4, Q15: nothing without feedback). */
+static inline int32_t feed(int32_t x, int32_t t, int32_t fb, int32_t k)
 {
     int32_t u = opz_clamp15(x + (opz_mul16(fb, t) >> 16));
     int32_t u3 = opz_mul16(opz_mul16(u, u) >> 16, u) >> 16;
-    return u - (opz_mul16(u3, opz_abs_q31(fb) >> 2) >> 16);
+    return u - (opz_mul16(u3, k) >> 16);
 }
 
-/* The return's soft limit, from Q30 (+-2) to Q31: unity up to half scale, then v - (|v| - 1/2)^2 / 2, reaching full
- * scale at 1.5. A phaser turns a step into a spike, feedback piles resonance up: they round off instead of clipping. */
-static inline fract32 limit(fract32 v)
+/* A mirrored line (`head` = its frame LINE + w) `d` frames (Q15) back, linearly interpolated with one multiply, Q15. */
+static inline int32_t tap15(const int16_t *head, int32_t d)
 {
-    fract32 a = opz_abs_q31(v) - 0x20000000;
-    if (a > 0) {
-        if (a >= Q30_ONE) return v < 0 ? -OPZ_ONE : OPZ_ONE;
-        fract32 k = opz_mul_q31(a, a);                       /* (|v| - 1/2)^2 / 2, Q30 */
-        v = v < 0 ? v + k : v - k;
-    }
-    return opz_shl_q31(v, 1);
+    const int16_t *q = head - (d >> 15);
+    int32_t a = q[0], b = q[-1];
+    return a + (opz_mul16((b - a) >> 1, d & 0x7FFF) >> 15);
 }
 
-/* One channel of the line (stride 2), `d` frames (Q16) behind `w`, linearly interpolated, Q15. */
-static inline int32_t tap15(const int16_t *ln, uint32_t w, int32_t d)
+/* The return, Q30 (+-2) -> Q31 through the bus's soft clip, 1.5 x - 0.5 x^3, full scale from 1 (the truncated cube
+ * gives 32768 at +1: clamped, as opz_soft15). */
+static inline fract32 shape_out(int32_t acc)
 {
-    uint32_t p0 = (w - (uint32_t)(d >> 16)) & LINE_MASK, p1 = (p0 - 1) & LINE_MASK;
-    int32_t f = (d & 0xFFFF) >> 1;
-    return opz_add_q31(opz_mul16(ln[2 * p0], 32767 - f), opz_mul16(ln[2 * p1], f)) >> 16;
+    int32_t x = opz_clamp15(acc >> 15);
+    int32_t x3 = opz_mul16(opz_mul16(x, x) >> 16, x) >> 16, y = x + (x >> 1) - (x3 >> 1);
+    return opz_clamp15(y) << 16;
 }
 
 static fract32 lfo_at(uint32_t phase, int tri) { return tri ? opz_tri(phase) : opz_sine(phase); }
@@ -145,7 +142,7 @@ static fract32 phaser_coef(uint32_t phase, int tri, uint32_t low_w, int32_t span
     return allpass_coef((fract32)(w > W_MAX ? W_MAX : w));
 }
 
-/* The fold of the fade f (0 dry .. 1 the type), the type's mix and the gain g: dry and wet, Q30. */
+/* The fade f (0 dry .. 1 the type) and the gain g folded with the type's dry (Q30) or wet (Q30) part: Q30. */
 static int32_t fold_dry(fract32 f, int32_t dry, fract32 g)
 {
     return opz_mul_q31(opz_add_q31((OPZ_ONE - f) >> 1, opz_mul_q31(f, dry)), g);
@@ -153,156 +150,224 @@ static int32_t fold_dry(fract32 f, int32_t dry, fract32 g)
 
 static int32_t fold_wet(fract32 f, int32_t wet, fract32 g) { return opz_mul_q31(opz_mul_q31(f, wet), g); }
 
-/* The playing row's block: its type, feedback (P2, bipolar), the sweep from `lfo` to `lfo + span`, and the dry and wet
- * coefficients from the fade (f0 -> f1) and each channel's output gain (g0 -> g1). */
-static void plan(Plan *p, int row, uint32_t lfo, uint32_t span, fract32 p2, fract32 f0, fract32 f1,
-                 const fract32 g0[2], const fract32 g1[2])
+/* P2 as a chorus type's depth (Q15 frames): 1/16 of the key's at 0, the key's at the centre, the widest the line
+ * and the delay allow at 255. */
+static int32_t chorus_depth(uint32_t p2, int32_t depth, int32_t centre)
+{
+    int32_t widest = clampi(centre - MIN_DELAY, 0, MAX_DELAY - centre);
+    if (depth > widest) depth = widest;
+    fract32 p = opz_param_q31(p2);
+    if (p < 0x40000000) return opz_add_q31(depth >> 4, opz_mul_q31(depth - (depth >> 4), p << 1));
+    return opz_add_q31(depth, opz_mul_q31(widest - depth, (p - 0x40000000) << 1));
+}
+
+/* The playing row's block. The sweep runs from `lfo` to `lfo + span`; its start comes from the last block's end
+ * (s->d, s->a) when it is the same row, so only the end is computed. */
+static void plan(Plan *p, State *s, int row, const uint32_t *params, uint32_t span, fract32 f0, fract32 f1,
+                 fract32 g0, fract32 g1)
 {
     int32_t type = clampi(opz_table(KEYS, row, TYPE), T_OFF, T_PHASER);
     int tri = opz_table(KEYS, row, SHAPE) != 0;
-    uint32_t spread = (uint32_t)clampi(opz_table(KEYS, row, SPREAD), 0, 180) * 11930465u;   /* degrees -> Q32 */
+    uint32_t spread = (uint32_t)opz_param_q31(params[OPZ_P_PAN]);          /* 0 .. half a turn */
     int32_t mix = clampi(opz_table(KEYS, row, MIX), 0, 100);
     fract32 trim = clampi(opz_table(KEYS, row, GAIN), 0, 200) * PCT_Q30;
     int32_t taps = type == T_CHORUS || type == T_VIBRATO ? clampi(opz_table(KEYS, row, VOICES), 1, 3) : 1;
-    fract32 fb = opz_mul_q31(p2, clampi(opz_table(KEYS, row, FEEDBACK), 0, 95) * PCT);
+    int feedback = type == T_FLANGER || type == T_THROUGH_ZERO || type == T_PHASER;
+    fract32 fb = feedback ? opz_mul_q31(opz_param_bipolar(params[OPZ_P_P2]),
+                                        clampi(opz_table(KEYS, row, FEEDBACK), 0, 95) * PCT) : 0;
+    int32_t centre = clampi(opz_table(KEYS, row, DELAY), 1, 3000) * FRAMES_CMS;
     p->type = type;
     p->taps = taps;
     p->fb = opz_mul_q31(fb, f0);                             /* the feedback fades with the type: the line */
     p->dfb = (opz_mul_q31(fb, f1) - p->fb) >> 6;             /* holds the plain input when keys switch */
-    p->tz = type == T_THROUGH_ZERO ? clampi(clampi(opz_table(KEYS, row, DELAY), 1, 3000) * FRAMES_CMS >> 16, 1,
-                                            (int32_t)LINE - 3) : 0;
+    p->soft = opz_abs_q31(opz_mul_q31(fb, f1)) >> 18;        /* |fb| / 4, faded too */
+    p->tz = type == T_THROUGH_ZERO ? clampi(centre >> 15, 1, (int32_t)LINE - 3) : 0;
 
     /* the type's own mix, Q30: off is its dry signal; the phaser's chain runs at half scale (wet x 2) */
     int32_t dry = type == T_OFF ? Q30_ONE : type == T_VIBRATO ? 0 : opz_mul_q31((100 - mix) * PCT, trim);
     int32_t wet = type == T_OFF ? 0 : opz_mul_q31(opz_mul_q31(type == T_VIBRATO ? OPZ_ONE : mix * PCT,
                                                               k_voice_gain[taps]), trim);
     if (type == T_PHASER) wet = opz_shl_q31(wet, 1);
-    for (int c = 0; c < 2; c++) {
-        /* through-zero's dry is a delayed tap: the fade's dry part stays on the undelayed input */
-        int32_t d0 = p->tz ? fold_wet(f0, dry, g0[c]) : fold_dry(f0, dry, g0[c]), w0 = fold_wet(f0, wet, g0[c]);
-        int32_t d1 = p->tz ? fold_wet(f1, dry, g1[c]) : fold_dry(f1, dry, g1[c]);
-        int32_t x0 = p->tz ? fold_dry(f0, 0, g0[c]) : 0, x1 = p->tz ? fold_dry(f1, 0, g1[c]) : 0;
-        p->dry[c] = d0;
-        p->ddry[c] = (d1 - d0) >> 6;
-        p->wet[c] = w0;
-        p->dwet[c] = (fold_wet(f1, wet, g1[c]) - w0) >> 6;
-        p->fx[c] = x0;
-        p->dfx[c] = (x1 - x0) >> 6;
-    }
+    /* through-zero's dry is a delayed tap: the fade's dry part stays on the undelayed input */
+    int32_t d0 = p->tz ? fold_wet(f0, dry, g0) : fold_dry(f0, dry, g0);
+    int32_t d1 = p->tz ? fold_wet(f1, dry, g1) : fold_dry(f1, dry, g1);
+    p->dry = d0;
+    p->ddry = (d1 - d0) >> 6;
+    p->wet = fold_wet(f0, wet, g0);
+    p->dwet = (fold_wet(f1, wet, g1) - p->wet) >> 6;
+    p->fx = p->tz ? fold_dry(f0, 0, g0) : 0;
+    p->dfx = p->tz ? (fold_dry(f1, 0, g1) - p->fx) >> 6 : 0;
 
+    int fresh = !s->swept;
+    s->swept = 1;
     if (type == T_PHASER) {
         p->stages = clampi(opz_table(KEYS, row, STAGES), 1, STAGES);
         uint32_t low_w = (uint32_t)clampi(opz_table(KEYS, row, LOW), 20, 8000) * PI_FS;
         int32_t oct = clampi(opz_table(KEYS, row, SPAN), 0, 80) * 6554;   /* tenths of an octave -> Q16 */
         for (int c = 0; c < 2; c++) {
-            uint32_t ph = lfo + (c ? spread : 0);
-            fract32 a0 = phaser_coef(ph, tri, low_w, oct), a1 = phaser_coef(ph + span, tri, low_w, oct);
+            uint32_t ph = s->lfo + (c ? spread : 0);
+            fract32 a0 = fresh ? phaser_coef(ph, tri, low_w, oct) : s->a[c], a1 = phaser_coef(ph + span, tri, low_w, oct);
             p->a[c] = a0;
             p->da[c] = (a1 - a0) >> 6;
+            s->a[c] = a1;
         }
     } else if (type != T_OFF) {
-        int32_t centre = clampi(opz_table(KEYS, row, DELAY), 1, 3000) * FRAMES_CMS;
         int32_t depth = clampi(opz_table(KEYS, row, DEPTH), 0, 1500) * FRAMES_CMS;
+        if (!feedback) depth = chorus_depth(params[OPZ_P_P2], depth, centre);
         uint32_t voice = taps == 2 ? 0x80000000u : taps == 3 ? 0x55555555u : 0;
         for (int v = 0; v < taps; v++)
             for (int c = 0; c < 2; c++) {
-                uint32_t ph = lfo + (uint32_t)v * voice + (c ? spread : 0);
-                int32_t d0 = clampi(centre + opz_mul_q31(depth, lfo_at(ph, tri)), MIN_DELAY, MAX_DELAY);
-                int32_t d1 = clampi(centre + opz_mul_q31(depth, lfo_at(ph + span, tri)), MIN_DELAY, MAX_DELAY);
-                p->d[v][c] = d0;
-                p->dd[v][c] = (d1 - d0) >> 6;
+                uint32_t ph = s->lfo + (uint32_t)v * voice + (c ? spread : 0);
+                int32_t e = clampi(centre + opz_mul_q31(depth, lfo_at(ph + span, tri)), MIN_DELAY, MAX_DELAY);
+                int32_t b = fresh ? clampi(centre + opz_mul_q31(depth, lfo_at(ph, tri)), MIN_DELAY, MAX_DELAY) : s->d[v][c];
+                p->d[v][c] = b;
+                p->dd[v][c] = (e - b) >> 6;
+                s->d[v][c] = e;
             }
     }
 }
 
-/* The delay types, one channel: dry x (or through-zero's fixed tap) + the taps x wet, the line written with x plus the
- * first tap's feedback. Inlined with constant `taps` and `tz` into one loop per variant. */
-static inline __attribute__((always_inline)) void delay_channel(const Plan *p, int c, int16_t *line, uint32_t w,
-                                                                const int16_t *x, fract32 *out, const int taps,
-                                                                const int tz)
+/* The delay types, one channel: dry x x (through-zero: its fixed tap, and the fade's part on x) + the taps x wet,
+ * through the bus shape; the line written with x, plus the first tap's feedback where the type has one. The taps'
+ * delays step every frame; the mix and the feedback too while they move (`ramp`: a fade, the gain or the level), else
+ * they hold. A block never wraps the line (LINE is a multiple of 64): plain pointers walk it. Inlined with constant
+ * `taps`, `fb_on`, `tz` and `ramp` into one loop per variant. */
+static inline __attribute__((always_inline)) void delay_channel(const Plan *p, int c, int16_t *ln, uint32_t w,
+                                                                const fract32 *in, fract32 *out, const int taps,
+                                                                const int fb_on, const int tz, const int ramp)
 {
-    int16_t *ln = line + c;
-    int32_t dry = p->dry[c], ddry = p->ddry[c], wet = p->wet[c], dwet = p->dwet[c], fb = p->fb, dfb = p->dfb;
-    int32_t fx = tz ? p->fx[c] : 0, dfx = tz ? p->dfx[c] : 0;
     int32_t d0 = p->d[0][c], dd0 = p->dd[0][c];
     int32_t d1 = taps > 1 ? p->d[1][c] : 0, dd1 = taps > 1 ? p->dd[1][c] : 0;
     int32_t d2 = taps > 2 ? p->d[2][c] : 0, dd2 = taps > 2 ? p->dd[2][c] : 0;
-    uint32_t back = (uint32_t)p->tz;
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        int32_t xv = x[2 * i + c];
-        int32_t t0 = tap15(ln, w, d0), wh = wet >> 16;
+    int32_t dry = p->dry, wet = p->wet, fb = fb_on ? p->fb : 0, fx = tz ? p->fx : 0, k = p->soft;
+    int32_t dh = dry >> 16, wh = wet >> 16, fh = fb >> 16, xh = fx >> 16;
+    int32_t back = p->tz;
+    int16_t *wp = ln + w, *hp = ln + LINE + w;               /* the frame written, and its mirror (the taps' head) */
+    in += c;
+    out += c;
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, in += 2, out += 2) {
+        if (ramp) {
+            dh = dry >> 16;
+            wh = wet >> 16;
+            if (fb_on) fh = fb >> 16;
+            if (tz) xh = fx >> 16;
+        }
+        int32_t x = *in >> 16;
+        int32_t t0 = tap15(hp, d0);
         fract32 acc = opz_mul16(t0, wh);
-        if (taps > 1) acc = opz_add_q31(acc, opz_mul16(tap15(ln, w, d1), wh));
-        if (taps > 2) acc = opz_add_q31(acc, opz_mul16(tap15(ln, w, d2), wh));
-        int32_t dv = tz ? ln[2 * ((w - back) & LINE_MASK)] : xv;
-        if (tz) acc = opz_add_q31(acc, opz_mul16(xv, fx >> 16));
-        out[2 * i + c] = limit(opz_add_q31(acc, opz_mul16(dv, dry >> 16)));
-        ln[2 * w] = (int16_t)feed(xv, t0, fb >> 16);
-        fb += dfb;
-        fx += dfx;
+        if (taps > 1) acc = opz_add_q31(acc, opz_mul16(tap15(hp, d1), wh));
+        if (taps > 2) acc = opz_add_q31(acc, opz_mul16(tap15(hp, d2), wh));
+        if (tz) acc = opz_add_q31(opz_add_q31(acc, opz_mul16(hp[-back], dh)), opz_mul16(x, xh));
+        else acc = opz_add_q31(acc, opz_mul16(x, dh));
+        *out = shape_out(acc);
+        int16_t v = (int16_t)(fb_on ? feed(x, t0, fh, k) : x);
+        *wp++ = v;
+        *hp++ = v;
         d0 += dd0;
-        d1 += dd1;
-        d2 += dd2;
-        dry += ddry;
-        wet += dwet;
-        w = (w + 1) & LINE_MASK;
-    }
-}
-
-static void run_delay(const Plan *p, int16_t *line, uint32_t write, const int16_t *x, fract32 *out)
-{
-    for (int c = 0; c < 2; c++) {
-        if (p->tz) delay_channel(p, c, line, write, x, out, 1, 1);
-        else if (p->taps == 1) delay_channel(p, c, line, write, x, out, 1, 0);
-        else if (p->taps == 2) delay_channel(p, c, line, write, x, out, 2, 0);
-        else delay_channel(p, c, line, write, x, out, 3, 0);
-    }
-}
-
-/* The phaser, one channel at a time: x plus the fed-back output, at half scale through the allpass chain
- * (y = a (x - y1) + x1, one multiply per stage), then dry x x + wet x chain. */
-static void run_phaser(const Plan *p, Mem *m, fract32 *out)
-{
-    int stages = p->stages;
-    for (int c = 0; c < 2; c++) {
-        fract32 *z = m->ap[c];
-        fract32 a = p->a[c], da = p->da[c];
-        int32_t dry = p->dry[c], ddry = p->ddry[c], wet = p->wet[c], dwet = p->dwet[c], fb = p->fb;
-        const int16_t *x = m->x + c;
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-            int32_t xv = x[2 * i];
-            int32_t last = opz_clamp15(z[stages] >> 15);     /* the chain's last output, Q15 at full scale */
-            fract32 cur = feed(xv, last, fb >> 16) << 15;    /* Q31 at half scale */
-            for (int k = 0; k < stages; k++) {
-                fract32 y = opz_add_q31(opz_mul_q31(a, opz_sub_q31(cur, z[k + 1])), z[k]);
-                z[k] = cur;
-                cur = y;
-            }
-            z[stages] = cur;
-            out[2 * i + c] = limit(opz_add_q31(opz_mul16(xv, dry >> 16), opz_mul16(cur >> 16, wet >> 16)));
-            a += da;
-            dry += ddry;
-            wet += dwet;
-            fb += p->dfb;
+        if (taps > 1) d1 += dd1;
+        if (taps > 2) d2 += dd2;
+        if (ramp) {
+            dry += p->ddry;
+            wet += p->dwet;
+            if (fb_on) fb += p->dfb;
+            if (tz) fx += p->dfx;
         }
     }
 }
 
-/* Off: the dry signal x dry, and the line written with it. */
-static void run_dry(const Plan *p, int16_t *x, fract32 *out)
+/* Feedback this block (none at P2's centre, nor on the chorus types). */
+static int fed(const Plan *p) { return p->fb | p->dfb | p->soft; }
+
+/* The variant for this block's type, feedback and whether its mix moves. */
+static inline __attribute__((always_inline)) void delay_variant(const Plan *p, int c, int16_t *ln, uint32_t w,
+                                                                const fract32 *in, fract32 *out, const int ramp)
 {
+    int fb_on = fed(p);
+    if (p->tz && fb_on) delay_channel(p, c, ln, w, in, out, 1, 1, 1, ramp);
+    else if (p->tz) delay_channel(p, c, ln, w, in, out, 1, 0, 1, ramp);
+    else if (fb_on) delay_channel(p, c, ln, w, in, out, 1, 1, 0, ramp);
+    else if (p->taps == 1) delay_channel(p, c, ln, w, in, out, 1, 0, 0, ramp);
+    else if (p->taps == 2) delay_channel(p, c, ln, w, in, out, 2, 0, 0, ramp);
+    else delay_channel(p, c, ln, w, in, out, 3, 0, 0, ramp);
+}
+
+static int moving(const Plan *p) { return p->ddry | p->dwet | p->dfb | p->dfx; }
+
+static void run_delay(const Plan *p, Mem *m, uint32_t write, const fract32 *in, fract32 *out)
+{
+    int ramp = moving(p);
     for (int c = 0; c < 2; c++) {
-        int32_t dry = p->dry[c], ddry = p->ddry[c];
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, dry += ddry) out[2 * i + c] = limit(opz_mul16(x[2 * i + c], dry >> 16));
+        if (ramp) delay_variant(p, c, m->line[c], write, in, out, 1);
+        else delay_variant(p, c, m->line[c], write, in, out, 0);
     }
 }
 
-/* The line written with the block's input, for the types that don't write it themselves. */
-static void write_line(Mem *m, uint32_t write)
+/* The phaser, one channel: x plus the fed-back output, at half scale through the allpass chain (y = a (x - y1) + x1,
+ * one multiply per stage, Q31: at low corners the poles near DC would amplify a shorter product's error), then
+ * dry x x + wet x chain through the bus shape. The coefficient steps every frame; the mix and the feedback too while
+ * they move (`ramp`). Inlined with a constant `ramp`. */
+static inline __attribute__((always_inline)) void phaser_channel(const Plan *p, int c, fract32 *z, const fract32 *in,
+                                                                 fract32 *out, const int ramp, const int fb_on)
 {
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, write = (write + 1) & LINE_MASK) {
-        m->line[2 * write] = m->x[2 * i];
-        m->line[2 * write + 1] = m->x[2 * i + 1];
+    int stages = p->stages;
+    fract32 a = p->a[c], da = p->da[c];
+    int32_t dry = p->dry, wet = p->wet, fb = p->fb, k = p->soft;
+    int32_t dh = dry >> 16, wh = wet >> 16, fh = fb >> 16;
+    in += c;
+    out += c;
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, in += 2, out += 2) {
+        if (ramp) {
+            dh = dry >> 16;
+            wh = wet >> 16;
+            fh = fb >> 16;
+            dry += p->ddry;
+            wet += p->dwet;
+            fb += p->dfb;
+        }
+        int32_t x = *in >> 16;
+        fract32 cur = (fb_on ? feed(x, opz_clamp15(z[stages] >> 15), fh, k) : x) << 15;   /* Q31, half scale */
+        for (int j = 0; j < stages; j++) {
+            fract32 y = opz_add_q31(opz_mul_q31(a, opz_sub_q31(cur, z[j + 1])), z[j]);
+            z[j] = cur;
+            cur = y;
+        }
+        z[stages] = cur;
+        *out = shape_out(opz_add_q31(opz_mul16(x, dh), opz_mul16(cur >> 16, wh)));
+        a += da;
+    }
+}
+
+static void run_phaser(const Plan *p, Mem *m, const fract32 *in, fract32 *out)
+{
+    int ramp = moving(p), fb_on = fed(p);
+    for (int c = 0; c < 2; c++) {
+        if (ramp) phaser_channel(p, c, m->ap[c], in, out, 1, 1);
+        else if (fb_on) phaser_channel(p, c, m->ap[c], in, out, 0, 1);
+        else phaser_channel(p, c, m->ap[c], in, out, 0, 0);
+    }
+}
+
+/* The lines written with the block's input (the types that don't write them, and blocks with nothing taken). */
+static void write_lines(Mem *m, uint32_t write, const fract32 *in)
+{
+    for (int c = 0; c < 2; c++) {
+        int16_t *ln = m->line[c] + write;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {                /* a block never wraps: LINE is a multiple of 64 */
+            int16_t x = (int16_t)(in[2 * i + c] >> 16);
+            ln[i] = x;
+            ln[i + LINE] = x;
+        }
+    }
+}
+
+/* Off: the input x dry, through the bus shape. */
+static void run_dry(const Plan *p, const fract32 *in, fract32 *out)
+{
+    int32_t dry = p->dry, ddry = p->ddry;
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, dry += ddry) {
+        int32_t d = dry >> 16;
+        out[2 * i] = shape_out(opz_mul16(in[2 * i] >> 16, d));
+        out[2 * i + 1] = shape_out(opz_mul16(in[2 * i + 1] >> 16, d));
     }
 }
 
@@ -313,7 +378,7 @@ static uint32_t lfo_inc(uint32_t p1, int32_t pct)
     return (uint32_t)opz_mul_q31((fract32)(inc * (uint32_t)pct), PCT);
 }
 
-/* Once at boot: the line and the phaser's states (8.4 KB: every track's pool holds it). */
+/* Once at boot: the lines and the phaser's states (16 KB: every track's pool holds it). */
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version;
@@ -322,7 +387,7 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
-/* When the tape switches to this plug (interrupts masked): the state only; mem is cleared by the first block. */
+/* When the tape switches to this plug (interrupts masked): the state only; mem refills as it plays. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)track; (void)arg2; (void)scratch;
@@ -367,9 +432,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- the key: the tape's FX timing; a new one fades the playing type out, then in as the new one ---- */
     int32_t key = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, OPZ_TRACK_TAPE));
     if (key < 0 || key >= OPZ_TABLE_KEYS_ROWS) key = DEFAULT_KEY;
-    if (!s->started) {                                       /* the first block: mem still holds the last plug's bytes */
-        opz_clear(m, sizeof(Mem));
+    if (!s->started) {                                       /* mem holds the last plug's bytes: the line refills */
+        opz_clear(m->ap, sizeof(m->ap));                     /* while the fade waits (WARM_BLOCKS) */
         s->key = (uint8_t)key;
+        s->warm = WARM_BLOCKS;
         s->started = 1;
     }
     int pending = key != s->key;
@@ -384,47 +450,38 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* ---- the fade: out to the dry signal for a new key; in only once the ducker has (nearly) settled. The OS steps
      * the ducker per block: against the dry signal those steps cancel, against the effect they would tick. With
-     * nothing ducked (off, muted, level 0) the type rests at its dry signal ---- */
+     * nothing ducked (off, muted, level 0) or the line still refilling, the type rests at its dry signal ---- */
     fract32 f0 = s->fade, f1 = f0;
-    if (!next) f1 = 0;
+    if (!next || s->warm) f1 = 0;
     else if (pending) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
     else if (opz_abs_q31(next - duck) <= DUCK_STEP >> 2) f1 = OPZ_ONE - f0 > FADE_STEP ? f0 + FADE_STEP : OPZ_ONE;
+    if (s->warm) s->warm--;
 
-    /* ---- the output gains: TE's balance x gain, a quarter of the way per block, times the ducker ---- */
-    fract32 bl, br, g0[2], g1[2];
-    opz_balance(params[OPZ_P_PAN], &bl, &br);
-    fract32 gl = s->gain[0], gr = s->gain[1];
-    fract32 gl1 = gl + (opz_sub_q31(opz_mul_q31(gain, bl), gl) >> 2);   /* a quarter of the way: never saturates */
-    fract32 gr1 = gr + (opz_sub_q31(opz_mul_q31(gain, br), gr) >> 2);
-    g0[0] = opz_mul_q31(duck, gl);
-    g0[1] = opz_mul_q31(duck, gr);
-    g1[0] = opz_mul_q31(duck, gl1);
-    g1[1] = opz_mul_q31(duck, gr1);
-    s->gain[0] = gl1;
-    s->gain[1] = gr1;
+    /* ---- the output gain (the tape's gain x mute), a quarter of the way per block, times the ducker ---- */
+    fract32 g = s->gain, g1 = g + (opz_sub_q31(gain, g) >> 2);   /* a quarter of the way: never saturates */
+    s->gain = g1;
 
-    /* ---- the sweep (P1 x the playing row's rate) and the block's input through the bus shape ---- */
     uint32_t span = lfo_inc(params[OPZ_P_P1], clampi(opz_table(KEYS, s->key, RATE), 25, 400)) << 6;
-    for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) m->x[i] = (int16_t)bus_shape15(in[i] >> 16);
-
     if (!duck) {                                             /* the OS takes nothing of the marked tracks this block */
-        write_line(m, s->write);
+        write_lines(m, s->write, in);
         for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = 0;
+        s->swept = 0;
     } else {
         Plan p;
-        plan(&p, s->key, s->lfo, span, opz_param_bipolar(params[OPZ_P_P2]), f0, f1, g0, g1);
+        plan(&p, s, s->key, params, span, f0, f1, opz_mul_q31(duck, g), opz_mul_q31(duck, g1));
         if (p.type == T_PHASER) {
-            write_line(m, s->write);
-            run_phaser(&p, m, out);
+            write_lines(m, s->write, in);
+            run_phaser(&p, m, in, out);
         } else if (p.type == T_OFF) {
-            write_line(m, s->write);
-            run_dry(&p, m->x, out);
+            write_lines(m, s->write, in);
+            run_dry(&p, in, out);
         } else {
-            run_delay(&p, m->line, s->write, m->x, out);
+            run_delay(&p, m, s->write, in, out);
         }
     }
     if (pending && !f1) {                                    /* faded out: the new key, the phaser from rest */
         s->key = (uint8_t)key;
+        s->swept = 0;
         opz_clear(m->ap, sizeof(m->ap));
     }
     s->fade = f1;

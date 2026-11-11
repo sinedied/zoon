@@ -1,5 +1,5 @@
-# orbit: P2 (feedback) from full negative through none (the centre) to full positive on the stereo flanger (default
-# key), then the same on the stereo phaser 8 (A#4) from step 32.
+# orbit: P2 (feedback) from full negative through none (the centre) to full positive on the flanger (default key),
+# then the same on the deep phaser 6 (A#4) from step 32.
 tempo 120
 steps 64
 tail 0.5
