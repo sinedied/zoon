@@ -29,7 +29,6 @@ test("engines: the guide lists released engines only", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "engines" }).filter({ visible: true }).click();
   await expect(page.getByRole("heading", { name: "engines", exact: true })).toBeVisible();
-  await expect(page.getByText(/P1 on the green dial/)).toBeVisible();
   await expect(page.getByText("in development")).toHaveCount(0);
   await expect(page.getByText("experimental")).toHaveCount(0);
 });

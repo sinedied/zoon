@@ -41,14 +41,6 @@ export class OzEnginesView extends LitElement {
       h1 {
         font-size: var(--text-3xl);
       }
-      .intro {
-        display: grid;
-        gap: var(--s3);
-      }
-      .lede {
-        font-size: var(--text-lg);
-        max-width: 46ch;
-      }
 
       /* the index: every engine's icon, one tap from its spec */
       .index {
@@ -452,20 +444,7 @@ export class OzEnginesView extends LitElement {
     const views = documented(catalog, PREVIEW).map(docView);
     const sections = docSections(views);
     return html`
-      <div class="intro">
-        <h1>engines</h1>
-        <p class="lede">
-          op-zoo's engines, read the way the OP-Z's guide reads its own: P1 on the green dial, P2 on the blue, and
-          every knob that works differently here.
-        </p>
-        ${
-          PREVIEW
-            ? html`<p class="note">
-              Dev server: engines in progress show here with their status. A build lists released engines only.
-            </p>`
-            : nothing
-        }
-      </div>
+      <h1>engines</h1>
       ${
         sections.length === 0
           ? html`<div class="empty-state">
