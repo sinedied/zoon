@@ -30,6 +30,8 @@ extern int g_errors, g_warnings, g_verbose;
 /* The engine entry point running now, for the crash report (opzsim.c installs the signal handlers). */
 extern const char *volatile g_call;
 extern volatile int g_call_master;
+/* 1 while an instrument's onNoteOn runs: it may call getSample, no other callback (callbacks.c reports it). */
+extern volatile int g_call_note_on;
 
 /* ---- callbacks.c: the callback table, envelopes, sequencer, tables, samples ----------------------------------- */
 

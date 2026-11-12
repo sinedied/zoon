@@ -184,8 +184,13 @@ static void env_idle(Env *e)
     e->step = 0;
 }
 
+/* An instrument's onNoteOn may call getSample only (dev/docs/engines.md, rule 6): the callbacks report any other. */
+static int s_in_note_on;
+static void note_on_call(uint32_t which);
+
 static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
 {
+    note_on_call(2);
     uint32_t t0 = cycles();
     Env *e = (Env *)env;
     int32_t sustain = (int32_t)(s & 0x7fffffff);
@@ -248,6 +253,7 @@ static int32_t mul_q31(int64_t a, int64_t b)
 
 static void update_ahd(ADSR *env, uint32_t pos, uint32_t ae, uint32_t he, uint32_t de, fract32 coef, fract32 shape)
 {
+    note_on_call(3);
     uint32_t t0 = cycles();
     Env *e = (Env *)env;
     e->release = 0;
@@ -331,6 +337,7 @@ static void seq_advance(void)
 
 static void seq_set(int key, int value)
 {
+    note_on_call(0);
     int id = key & 0xffff, index = (key >> 16) & 15;
     if (id == OPZ_SEQ_TAPE_DUCKER) s_seq_ducker = value;
     else if (id == OPZ_SEQ_FX_TIMING) s_seq_timing[index] = value & 0x1f;
@@ -339,6 +346,7 @@ static void seq_set(int key, int value)
 
 static int seq_get(int key)
 {
+    note_on_call(1);
     int index = (key >> 16) & 15;
     uint32_t ticks = s_seq_ticks_q16 >> 16;
     switch (key & 0xffff) {
@@ -409,7 +417,7 @@ static uint32_t s_fx_guard;
 
 enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
 enum { F_LREG = 1, F_LC, F_CALLEE, F_SP, F_STATE, F_OUT, F_ENV, F_PARAMS, F_INPUT, F_FXMEM, F_CODE, F_TAIL, F_STACK,
-       F_SCRATCH };
+       F_SCRATCH, F_NOTE_ON_CALL };
 
 typedef struct CallRegs { uint32_t ret, l[4], lc[2], saved[8], sp; } CallRegs;
 extern CallRegs bench_regs;
@@ -455,6 +463,11 @@ static void finding(int code, int entry, uint32_t a, uint32_t b)
     line_end();
 }
 
+static void note_on_call(uint32_t which)
+{
+    if (s_in_note_on) finding(F_NOTE_ON_CALL, E_ON, which, 0);
+}
+
 static void check_after(int e, int voice, int fx_render)
 {
     int i;
@@ -493,9 +506,11 @@ static uint32_t call(int e, const void *fn, uint32_t a0, uint32_t a1, uint32_t a
     uint32_t args[6] = { a0, a1, a2, a3, a4, a5 };
     uint32_t *top = s_stack[e] + STACK_WORDS;
     for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params_copy[i] = s_params[i];
+    s_in_note_on = e == E_ON && !ENGINE_IS_FX;
     uint32_t t0 = cycles();
     uint32_t r = bench_call(fn, args, top);
     uint32_t t = cycles() - t0 - s_call_overhead;
+    s_in_note_on = 0;
     if (dt) *dt = t;
     for (int i = 0; i < 4; i++)
         if (bench_regs.l[i]) finding(F_LREG, e, (uint32_t)i, bench_regs.l[i]);

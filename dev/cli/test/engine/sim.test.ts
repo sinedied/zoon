@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import check from "../../src/commands/check.ts";
@@ -40,5 +41,26 @@ describe.skipIf(!hasClang)("the native simulator on scaffolded templates", () =>
       console.log = log;
     }
     expect(lines.join("\n")).toMatch(/ok\s+golden\s+2 match/);
+  }, 120_000);
+
+  it("fails an instrument whose onNoteOn calls the OS, not an effect's or a render's call", () => {
+    const tempo = "(void)s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));";
+    const errors = (kind: "synth" | "fx", name: string, at: RegExp) => {
+      const plan = planScaffold({ name, kind }, root);
+      scaffold(plan, root);
+      const c = join(plan.dest, `${name}.c`);
+      const src = readFileSync(c, "utf8");
+      expect(src).toMatch(at);
+      writeFileSync(
+        c,
+        src.replace(at, (m) => `${m}\n    ${tempo}`),
+      );
+      const e = loadEngine(plan.dest);
+      const r = runScenario(e, buildEngineForSim(e), e.scenarios[0]);
+      return r.report?.errors.join("\n") ?? r.log;
+    };
+    expect(errors("synth", "t_noteos", /void onNoteOn\([^)]*\)\n\{/)).toMatch(/onNoteOn calls sequencerGetValue/);
+    expect(errors("synth", "t_renderos", /void render\([^)]*\)\n\{/)).toBe("");
+    expect(errors("fx", "t_fxnoteos", /void onNoteOn\([^)]*\)\n\{/)).toBe("");
   }, 120_000);
 });

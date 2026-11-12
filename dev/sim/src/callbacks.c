@@ -143,11 +143,24 @@ const fract32 *sim_sine_table(void) { return s_sine; }
 const fract32 *sim_klp_table(void) { return s_klp; }
 const fract32 *const *sim_rf_tables(void) { return s_rf_ptr; }
 
+/* An instrument's onNoteOn runs in a task, or inside a stolen voice's render: it may call getSample and nothing else
+ * of the OS (ph3 v1 read the sequencer there and hung the OP-Z twice; dev/docs/engines.md, rule 6). Reported once per
+ * callback. Effects are exempt: TE's delay and reverbs set the sequencer from theirs. */
+static void note_on_call(const char *name, int bit)
+{
+    static int reported;
+    if (!g_call_note_on || (reported & bit)) return;
+    reported |= bit;
+    sim_error("onNoteOn calls %s: an instrument's onNoteOn may call getSample only; read the sequencer and drive the "
+              "envelope from render (dev/docs/engines.md, rule 6)", name);
+}
+
 /* ---- sequencer ------------------------------------------------------------------------------------------------ */
 
 static void seq_set(int key, int value)
 {
     int id = key & 0xffff, index = (key >> 16) & 0xffff;
+    note_on_call("sequencerSetValue", 1);
     if (g_verbose) sim_info("cb", "sequencerSetValue(id %d, index %d, %d)", id, index, value);
     if (id == 1) g_seq.ducker = value;
     else if (id == 2 && index < SIM_TRACKS) g_seq.fx_timing[index] = value & 0x1f;
@@ -157,6 +170,7 @@ static void seq_set(int key, int value)
 static int seq_get(int key)
 {
     int id = key & 0xffff, index = (key >> 16) & 0xffff, v;
+    note_on_call("sequencerGetValue", 2);
     if (id < 16 && g_seq.override_set[id]) v = g_seq.override_value[id];
     else if (id == 2) v = index < SIM_TRACKS ? g_seq.fx_timing[index] : 0;
     else if (id == 3) v = index < SIM_TRACKS ? g_seq.fx_flag[index] : 0;
@@ -223,6 +237,7 @@ static int fade_step(SimEnv *e)
 
 static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t r)
 {
+    note_on_call("updateParametersADSR", 4);
     SimEnv *e = (SimEnv *)env;
     g_env_calls++;
     int32_t sustain = (int32_t)(s & 0x7fffffff);
@@ -280,6 +295,7 @@ static void update_adsr(ADSR *env, uint32_t a, uint32_t d, uint32_t s, uint32_t 
 static void update_ahd(ADSR *env, uint32_t pos, uint32_t attack_end, uint32_t hold_end, uint32_t decay_end,
                        fract32 coef, fract32 shape)
 {
+    note_on_call("updateParametersAHD", 8);
     SimEnv *e = (SimEnv *)env;
     g_env_calls++;
     switch (e->stage) {
@@ -384,12 +400,14 @@ static const void *get_sample(int pack, uint8_t note)
 
 static int get_preset_data(int a, int b, void *out)
 {
+    note_on_call("getPresetData", 16);
     (void)a; (void)b; (void)out;
     return 0;
 }
 
 static void iir_peak(IIRFilter *f, uint16_t freq, uint8_t gain)
 {
+    note_on_call("IIRFilter_updateCoefficientsPeak", 32);
     (void)f; (void)freq; (void)gain;
     static int warned;
     if (!warned++) sim_warning("IIRFilter_updateCoefficientsPeak is not modelled (no TE engine uses it)");
@@ -397,6 +415,7 @@ static void iir_peak(IIRFilter *f, uint16_t freq, uint8_t gain)
 
 static void iir_filter(IIRFilter *f, fract16 *buf, uint8_t n)
 {
+    note_on_call("IIRFilter_filter", 64);
     (void)f; (void)buf; (void)n;
 }
 

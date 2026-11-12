@@ -25,6 +25,7 @@ static const Scenario *s_scn;   /* the scenario of host_setup, for the notes the
 HostContract g_contract;
 const char *volatile g_call;
 volatile int g_call_master;
+volatile int g_call_note_on;
 
 /* Voices per instrument track (kick, snare, perc, sample, bass, lead, arp, chord). */
 static const int k_voices[SIM_INSTR_TRACKS] = { 2, 2, 2, 2, 2, 3, 2, 4 };
@@ -458,7 +459,9 @@ static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time,
     if (s_check_add && g_contract.vel_probes < 8) probe_velocity(t, v, note, params);
     params_before(params);
     g_call = "onNoteOn";
+    g_call_note_on = 1;
     s_inst->onNoteOn(note, (uint8_t)vel, v->state, params);
+    g_call_note_on = 0;
     g_call = NULL;
     params_after(params, "onNoteOn", 1);
     check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOn");
@@ -788,7 +791,9 @@ static void probe_velocity(int t, Voice *v, int note, uint32_t *params)
         uint32_t words[OPZ_NUM_PARAMS];
         memcpy(words, params, sizeof words);
         g_call = "onNoteOn";
+        g_call_note_on = 1;
         s_inst->onNoteOn(note, vels[k], s_probe_state[k], words);
+        g_call_note_on = 0;
         memset(out[k], 0, sizeof out[k]);
         g_call = "render";
         s_inst->render(out[k], v->target, 0, s_probe_state[k], words, (ADSR *)&e);

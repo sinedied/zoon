@@ -46,6 +46,8 @@ export interface Finding {
   detail: string;
 }
 
+/** The callbacks the driver reports when an instrument's onNoteOn calls them (finding 15's `a`). */
+const NOTE_ON_CALLS = ["sequencerSetValue", "sequencerGetValue", "updateParametersADSR", "updateParametersAHD"];
 /** Driver finding codes ("F" lines). */
 const FINDINGS: Record<number, [string, Level, (f: Record<string, number>, isFx: boolean) => string]> = {
   1: ["L register", "error", (f) => `L${f.a} = 0x${(f.b ?? 0).toString(16)} on return: the OS assumes L0-L3 = 0`],
@@ -83,6 +85,13 @@ const FINDINGS: Record<number, [string, Level, (f: Record<string, number>, isFx:
   ],
   13: ["stack overflow", "error", () => "used the whole 8 KB test stack"],
   14: ["scratch", "warning", (f) => `used ${f.a} bytes of the scratch buffer (TE's engines use at most 256)`],
+  15: [
+    "OS call",
+    "error",
+    (f) =>
+      `onNoteOn called ${NOTE_ON_CALLS[f.a ?? 0] ?? "a callback"}: an instrument's onNoteOn may call getSample only, ` +
+      "the rest belongs in render (dev/docs/engines.md, rule 6)",
+  ],
 };
 
 const EXCAUSE: Record<number, string> = {
