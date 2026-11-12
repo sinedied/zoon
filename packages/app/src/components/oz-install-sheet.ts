@@ -1,4 +1,4 @@
-import type { Backup, CatalogLookup, UserPresetsEntry } from "@op-zoo/core";
+import type { Backup, CatalogEntry, CatalogLookup, UserPresetsEntry } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { fullBackupUsbPart, pickDisk, switchToDiskMode } from "../flows/disk.ts";
 import {
@@ -110,7 +110,7 @@ export class OzInstallSheet extends LitElement {
     this.keepPlan = null;
   }
 
-  async start(edits: SlotEdit[], catalog?: CatalogLookup): Promise<void> {
+  async start(edits: SlotEdit[], catalog?: CatalogLookup, updates: readonly CatalogEntry[] = []): Promise<void> {
     this.open = true;
     this.stage = "preparing";
     this.error = "";
@@ -120,7 +120,7 @@ export class OzInstallSheet extends LitElement {
     this.#usbPart = null;
     this.#keeping = false;
     try {
-      this.prepared = await prepareInstall(app, edits, catalog);
+      this.prepared = await prepareInstall(app, edits, catalog, updates);
       this.stage = "review";
     } catch (e) {
       this.error = message(e);
@@ -289,8 +289,12 @@ export class OzInstallSheet extends LitElement {
           <oz-steps .steps=${job?.steps ?? []} .phase=${job?.phase ?? ""}></oz-steps>
           <p class="note">Keep the OP-Z connected and switched on.</p>
         </div>`;
-      case "review":
+      case "review": {
         if (!plan) return null;
+        const updating = new Set(plan.updates.map((u) => u.plugId));
+        const added = plan.engines.filter((e) => !updating.has(e.manifest.plug.id));
+        const plugName = (id: number) => plan.engines.find((e) => e.manifest.plug.id === id)?.manifest.plug.name;
+        const empty = plan.changes.length === 0 && plan.engines.length === 0;
         return html`<div class="stack">
             <ul>
               ${plan.changes.map(
@@ -299,14 +303,26 @@ export class OzInstallSheet extends LitElement {
                   <span><b>${TRACK_LABELS[c.track]} ${c.slot}</b> · <s>${c.before.name}</s> → ${c.after.name}</span>
                 </li>`,
               )}
+              ${plan.updates.map(
+                (u) => html`<li>
+                  <span class="dot yellow"></span>
+                  <span><b>${plugName(u.plugId) || u.name}</b> · update <s>v${u.from}</s> → v${u.to}, in every slot that holds it</span>
+                </li>`,
+              )}
             </ul>
             ${
-              plan.engines.length
+              added.length
                 ? html`<p class="note">
-                  Sends ${plan.engines.length} engine${plan.engines.length > 1 ? "s" : ""}: ${plan.engines.map((e) => e.manifest.name).join(", ")}.
+                  Sends ${added.length} new engine${added.length > 1 ? "s" : ""}: ${added.map((e) => e.manifest.name).join(", ")}.
                 </p>`
                 : null
             }
+            ${
+              plan.updates.length
+                ? html`<p class="note">Switch the OP-Z off and on afterwards so it loads the new version.</p>`
+                : null
+            }
+            ${empty && !plan.problems.length ? html`<p class="note">Nothing to change: your OP-Z already has these.</p>` : null}
             ${
               plan.problems.length || plan.warnings.length
                 ? html`<ul>
@@ -322,9 +338,10 @@ export class OzInstallSheet extends LitElement {
             }
           </div>
           <button slot="actions" class="btn quiet" @click=${this.#close}>cancel</button>
-          <button slot="actions" class="btn primary" ?disabled=${plan.problems.length > 0 || plan.changes.length === 0} @click=${() => this.#apply()}>
+          <button slot="actions" class="btn primary" ?disabled=${plan.problems.length > 0 || empty} @click=${() => this.#apply()}>
             apply
           </button>`;
+      }
       case "done": {
         const s = this.#state.value;
         const canKeep = this.keep.length > 0 && (s.caps.disk || s.connection.via === "demo");

@@ -116,4 +116,17 @@ describe("keep presets after a restart", () => {
     expect(app.demo?.inContentMode).toBe(false);
     expect(bytesEqual(app.demo!.fake.files.get(USER_PRESETS)!, before)).toBe(true);
   });
+
+  it("updates the demo's older tick where it is: no slot change, a restart, no presets to offer", async () => {
+    const app = await demoApp();
+    const tick = DEMO_CATALOG[1];
+    const prepared = await prepareInstall(app, [], undefined, [tick]);
+    expect(prepared.plan.problems).toEqual([]);
+    expect(prepared.plan.changes).toEqual([]);
+    expect(prepared.plan.updates).toEqual([{ name: "demo_tick", plugId: tick.manifest.plug.id, from: 1, to: 2 }]);
+    const outcome = await executeInstall(app, prepared);
+    expect(outcome).toEqual({ ok: true, restart: true, added: [] });
+    expect(keepPresetsEntries(prepared.plan, outcome.added)).toEqual([]);
+    expect(app.demo!.fake.plugs().plugs.find((p) => p.id === tick.manifest.plug.id)?.version).toBe(2);
+  });
 });

@@ -7,7 +7,10 @@ import { ORIGIN_LABEL } from "./oz-slot-grid.ts";
 import type { KeyCell } from "./oz-slot-keys.ts";
 import "./oz-sheet.ts";
 
-/** Choose what goes in one slot: as it is now, or a curated engine that fits the track. Emits `choose`. */
+/**
+ * Choose what goes in one slot: as it is now, or a curated engine that fits the track. The engine already in the slot,
+ * when op-zoo has a newer version, offers that update. Emits `choose`.
+ */
 export class OzSlotPicker extends LitElement {
   static properties = {
     open: { type: Boolean },
@@ -15,6 +18,7 @@ export class OzSlotPicker extends LitElement {
     tape: { type: Boolean },
     cell: { attribute: false },
     edit: { attribute: false },
+    updating: { type: Boolean },
     options: { attribute: false },
   };
   declare open: boolean;
@@ -23,6 +27,8 @@ export class OzSlotPicker extends LitElement {
   declare tape: boolean;
   declare cell: KeyCell | null;
   declare edit: SlotTarget | undefined;
+  /** The pending changes bring the engine in this slot up to date. */
+  declare updating: boolean;
   declare options: CatalogEntry[];
 
   static styles = [
@@ -118,6 +124,7 @@ export class OzSlotPicker extends LitElement {
     this.tape = false;
     this.cell = null;
     this.edit = undefined;
+    this.updating = false;
     this.options = [];
   }
 
@@ -128,6 +135,7 @@ export class OzSlotPicker extends LitElement {
   render() {
     const cell = this.cell;
     const keepsTape = this.tape && cell?.slot === 1;
+    const update = cell?.update;
     return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
       <div class="stack">
         ${
@@ -139,11 +147,19 @@ export class OzSlotPicker extends LitElement {
             : null
         }
         ${keepsTape ? html`<p class="note">Slot 1 keeps teenage engineering's tape so every project can go back to it.</p>` : null}
+        ${
+          update && cell
+            ? html`<p class="note">
+              op-zoo has version ${update.to} of ${cell.name}; your OP-Z has ${update.from}. Updating it changes every
+              slot that holds it.
+            </p>`
+            : null
+        }
         <ul>
           <li>
-            <button class="option" aria-pressed=${!this.edit} @click=${() => this.#choose(null)}>
+            <button class="option" aria-pressed=${!this.edit && !this.updating} @click=${() => this.#choose(null)}>
               <b>${cell && cell.origin !== "empty" ? cell.name : "empty"}</b>
-              <span class="sub">as it is now · ${cell ? ORIGIN_LABEL[cell.origin] : "empty"}</span>
+              <span class="sub">as it is now · ${cell ? ORIGIN_LABEL[cell.origin] : "empty"}${update ? ` · v${update.from}` : ""}</span>
             </button>
           </li>
           ${
@@ -151,14 +167,17 @@ export class OzSlotPicker extends LitElement {
               ? null
               : this.options.map((e) => {
                   const guide = documented([e], import.meta.env.DEV).length > 0;
+                  const here = cell?.plugId === e.manifest.plug.id;
+                  const picked = this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name;
+                  const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
                   return html`<li class=${guide ? "with-guide" : ""}>
                     <button
                       class="option"
-                      aria-pressed=${this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name}
+                      aria-pressed=${picked || (here && !this.edit && this.updating)}
                       @click=${() => this.#choose({ kind: "engine", entry: e })}
                     >
                       <b>${e.manifest.plug.name}</b>
-                      <span class="sub">${e.manifest.summary}${e.label ? ` · ${e.label}` : ""}</span>
+                      <span class="sub">${e.manifest.summary}${e.label ? ` · ${e.label}` : ""}${status ? ` · ${status}` : ""}</span>
                       <span class="tag label">${e.manifest.kind}${e.sha256 === "demo" ? " · demo" : ""}</span>
                     </button>
                     ${

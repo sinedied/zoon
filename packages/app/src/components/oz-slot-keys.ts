@@ -9,6 +9,8 @@ export interface KeyCell {
   plugId: number | null;
   name: string;
   origin: CellOrigin;
+  /** An op-zoo engine the OP-Z has in an older version than the catalog's (live slots only). */
+  update?: { from: number; to: number };
 }
 
 export function targetName(t: SlotTarget): string {
@@ -17,7 +19,8 @@ export function targetName(t: SlotTarget): string {
 
 /**
  * One track's ten sound slots as the OP-Z's black keys. Changed keys get a yellow ring and show what they replace;
- * your own samples are blue and locked. Emits `pick` with the slot number.
+ * your own samples are blue and locked; an op-zoo engine with a newer version in the catalog is marked "update".
+ * Emits `pick` with the slot number.
  */
 export class OzSlotKeys extends LitElement {
   static properties = {
@@ -25,11 +28,14 @@ export class OzSlotKeys extends LitElement {
     trackLabel: { type: String, attribute: "track-label" },
     cells: { attribute: false },
     edits: { attribute: false },
+    updates: { attribute: false },
   };
   declare track: number;
   declare trackLabel: string;
   declare cells: KeyCell[];
   declare edits: Map<number, SlotTarget>;
+  /** Plug ids of the engines the pending changes bring up to date. */
+  declare updates: ReadonlySet<number>;
 
   static styles = [
     base,
@@ -89,6 +95,12 @@ export class OzSlotKeys extends LitElement {
         font-stretch: 75%;
         text-decoration: line-through;
       }
+      .ver {
+        display: block;
+        font-size: 10px;
+        font-stretch: 75%;
+        font-weight: 700;
+      }
       .key.empty {
         background: transparent;
         color: var(--ink-3);
@@ -114,6 +126,19 @@ export class OzSlotKeys extends LitElement {
         width: 12px;
         height: 12px;
       }
+      .badge {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        padding: 1px 5px;
+        border-radius: var(--radius-round);
+        background: var(--yellow-fill);
+        color: #111214;
+        font-stretch: 75%;
+        font-weight: 800;
+        font-size: 10px;
+        line-height: 1.3;
+      }
     `,
   ];
 
@@ -123,6 +148,7 @@ export class OzSlotKeys extends LitElement {
     this.trackLabel = "";
     this.cells = [];
     this.edits = new Map();
+    this.updates = new Set();
   }
 
   connectedCallback(): void {
@@ -155,11 +181,18 @@ export class OzSlotKeys extends LitElement {
       const locked = cell.origin === "user-sample";
       const origin = edit?.kind === "engine" ? "op-zoo" : cell.origin;
       const now = edit ? targetName(edit) : cell.origin === "empty" ? "—" : cell.name;
+      const update = edit ? undefined : cell.update;
+      const updating = update !== undefined && cell.plugId !== null && this.updates.has(cell.plugId);
+      const label = edit
+        ? `${now}, replaces ${cell.name}`
+        : update
+          ? `${now}, ${updating ? `updates from version ${update.from} to ${update.to}` : `version ${update.to} available`}`
+          : now;
       return html`<button
-        class="key ${origin} ${edit ? "changed" : ""}"
+        class="key ${origin} ${edit || updating ? "changed" : ""}"
         aria-disabled=${locked}
         @click=${() => this.#press(slot, locked)}
-        aria-label="slot ${slot}: ${edit ? `${now}, replaces ${cell.name}` : now}${locked ? ", your sample, locked" : ""}"
+        aria-label="slot ${slot}: ${label}${locked ? ", your sample, locked" : ""}"
       >
         <span class="n">${slot}</span>
         ${
@@ -170,7 +203,12 @@ export class OzSlotKeys extends LitElement {
             </svg>`
             : null
         }
-        <span>${edit ? html`<span class="was">${cell.name}</span>` : null}<span class="name">${now}</span></span>
+        ${update && !updating ? html`<span class="badge" aria-hidden="true">update</span>` : null}
+        <span>
+          ${edit ? html`<span class="was">${cell.name}</span>` : null}
+          ${updating ? html`<span class="ver"><s>v${update.from}</s> → v${update.to}</span>` : null}
+          <span class="name">${now}</span>
+        </span>
       </button>`;
     });
   }

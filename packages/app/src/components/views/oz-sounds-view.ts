@@ -1,5 +1,5 @@
 import catalog from "virtual:op-zoo-catalog";
-import { type CatalogEntry, TRACKS } from "@op-zoo/core";
+import { type CatalogEntry, type OutdatedEngine, outdatedEngines, TRACKS } from "@op-zoo/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import type { SlotEdit, SlotTarget } from "../../flows/sounds.ts";
@@ -22,21 +22,30 @@ const GROUPS: Array<{ name: string; tracks: number[] }> = [
 ];
 
 /** The picks not applied yet, kept for the session: reading an engine's guide from the picker loses nothing. */
-const kept: { track: number; edits: Map<string, SlotTarget> } = { track: 4, edits: new Map() };
+const kept: { track: number; edits: Map<string, SlotTarget>; updates: Set<number> } = {
+  track: 4,
+  edits: new Map(),
+  updates: new Set(),
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Sounds: every sound slot as the OP-Z's black keys, filled with what is on the device now. Pick curated engines,
- * see what will change (yellow), reset to current, apply.
+ * bring the ones on the OP-Z up to date, see what will change (yellow), reset to current, apply.
  */
 export class OzSoundsView extends LitElement {
   static properties = {
     track: { state: true },
     edits: { state: true },
+    updates: { state: true },
     picking: { state: true },
   };
   declare track: number;
   /** `track:slot` → what goes there. */
   declare edits: Map<string, SlotTarget>;
+  /** Plug ids of the engines on the OP-Z to bring up to date where they are. */
+  declare updates: Set<number>;
   declare picking: number | null;
 
   #state = new StoreController(this, app.store);
@@ -153,6 +162,24 @@ export class OzSoundsView extends LitElement {
       .empty-state h2 {
         font-size: var(--text-lg);
       }
+      .updates {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s2) var(--s3);
+        padding: var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+      }
+      .updates p {
+        display: flex;
+        align-items: baseline;
+        gap: var(--s2);
+        margin: 0;
+        font-size: var(--text-sm);
+      }
     `,
   ];
 
@@ -160,6 +187,7 @@ export class OzSoundsView extends LitElement {
     super();
     this.track = kept.track;
     this.edits = kept.edits;
+    this.updates = kept.updates;
     this.picking = null;
   }
 
@@ -167,6 +195,7 @@ export class OzSoundsView extends LitElement {
   updated(): void {
     kept.track = this.track;
     kept.edits = this.edits;
+    kept.updates = this.updates;
     const s = app.state;
     if (s.connection.status === "on" && !s.device && !app.busy && !this.#reading) {
       this.#reading = true;
@@ -182,6 +211,22 @@ export class OzSoundsView extends LitElement {
     return this.#state.value.connection.via === "demo" ? [...catalog, ...DEMO_CATALOG] : catalog;
   }
 
+  /** The catalog engines the OP-Z has in an older version (none without a live read). */
+  get #outdated(): OutdatedEngine<CatalogEntry>[] {
+    const device = this.#state.value.device;
+    return device ? outdatedEngines(device.settings.plugsFile, this.#catalog) : [];
+  }
+
+  /** Plug ids of the engines the pending changes bring up to date: queued updates, or placed in another slot. */
+  #pendingUpdates(outdated: OutdatedEngine<CatalogEntry>[]): Set<number> {
+    const ids = new Set(outdated.map((o) => o.entry.manifest.plug.id));
+    const out = new Set([...this.updates].filter((id) => ids.has(id)));
+    for (const t of this.edits.values()) {
+      if (t.kind === "engine" && ids.has(t.entry.manifest.plug.id)) out.add(t.entry.manifest.plug.id);
+    }
+    return out;
+  }
+
   #trackEdits(track: number): Map<number, SlotTarget> {
     const out = new Map<number, SlotTarget>();
     for (const [key, target] of this.edits) {
@@ -193,12 +238,31 @@ export class OzSoundsView extends LitElement {
 
   #choose(target: SlotTarget | null) {
     if (this.picking === null) return;
+    const cell = currentSlots(app.state, this.#catalog)
+      ?.cells.get(this.track)
+      ?.find((c) => c.slot === this.picking);
     const next = new Map(this.edits);
+    const updates = new Set(this.updates);
     const key = `${this.track}:${this.picking}`;
-    if (target) next.set(key, target);
-    else next.delete(key);
+    next.delete(key);
+    if (target?.kind === "engine" && cell?.plugId === target.entry.manifest.plug.id) {
+      // the engine already here: bring it up to date (everywhere it is) instead of changing the slot
+      if (cell.update) updates.add(cell.plugId);
+    } else if (target) next.set(key, target);
+    else if (cell?.plugId != null) updates.delete(cell.plugId);
     this.edits = next;
+    this.updates = updates;
     this.picking = null;
+  }
+
+  #reset() {
+    this.edits = new Map();
+    this.updates = new Set();
+  }
+
+  #updateAll() {
+    this.updates = new Set([...this.updates, ...this.#outdated.map((o) => o.entry.manifest.plug.id)]);
+    this.#apply();
   }
 
   #apply() {
@@ -210,9 +274,10 @@ export class OzSoundsView extends LitElement {
       const [track, slot] = key.split(":").map(Number);
       return { track, slot, target };
     });
+    const updates = this.#outdated.filter((o) => this.updates.has(o.entry.manifest.plug.id)).map((o) => o.entry);
     const entries = this.#catalog;
     const lookup = (id: number) => entries.find((e) => e.manifest.plug.id === id)?.manifest;
-    void this.renderRoot.querySelector<OzInstallSheet>("oz-install-sheet")?.start(edits, lookup);
+    void this.renderRoot.querySelector<OzInstallSheet>("oz-install-sheet")?.start(edits, lookup, updates);
   }
 
   render() {
@@ -222,9 +287,20 @@ export class OzSoundsView extends LitElement {
         <p class="note">Reading the slots from the OP-Z…</p>`;
     }
     const current = currentSlots(s, this.#catalog);
-    const changes = this.edits.size;
+    const outdated = current?.live ? this.#outdated : [];
+    const pending = this.#pendingUpdates(outdated);
+    const changed = (track: number) =>
+      this.#trackEdits(track).size > 0 ||
+      (current?.cells.get(track) ?? []).some((c) => c.plugId !== null && pending.has(c.plugId));
+    const summary = [
+      this.edits.size ? `${plural(this.edits.size, "slot", "slots")} will change` : "",
+      pending.size ? `${plural(pending.size, "engine", "engines")} will update` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const cells = current?.cells.get(this.track) ?? [];
     const pickingCell = this.picking !== null ? (cells.find((c) => c.slot === this.picking) ?? null) : null;
+    const running = s.job?.status === "running";
     return html`
       <h1>sounds</h1>
       ${
@@ -241,6 +317,22 @@ export class OzSoundsView extends LitElement {
               <span class="label">${current.live ? "from the OP-Z, read" : "from your backup of"} ${formatDate(current.at)}</span>
               ${current.live ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
             </div>
+            ${
+              outdated.length
+                ? html`<div class="updates" role="region" aria-label="engine updates">
+                  <p>
+                    <span class="dot yellow" aria-hidden="true"></span>
+                    <span>
+                      Newer in op-zoo:
+                      ${outdated.map((o, i) => html`${i ? ", " : ""}<b>${o.entry.manifest.plug.name}</b> v${o.from} → v${o.to}`)}
+                    </span>
+                  </p>
+                  <button class="btn small" ?disabled=${running} @click=${() => this.#updateAll()}>
+                    update ${outdated.length > 1 ? "all" : outdated[0].entry.manifest.plug.name}
+                  </button>
+                </div>`
+                : null
+            }
             <div class="tabs" role="tablist" aria-label="tracks">
               ${GROUPS.map(
                 (g) => html`<div class="group">
@@ -250,7 +342,7 @@ export class OzSoundsView extends LitElement {
                       (
                         t,
                       ) => html`<button class="tab" role="tab" aria-selected=${this.track === t} @click=${() => (this.track = t)}>
-                        ${TRACK_LABELS[t]}${this.#trackEdits(t).size ? html`<span class="dot yellow" aria-label="changed"></span>` : null}
+                        ${TRACK_LABELS[t]}${changed(t) ? html`<span class="dot yellow" aria-label="changed"></span>` : null}
                       </button>`,
                     )}
                   </div>
@@ -262,6 +354,7 @@ export class OzSoundsView extends LitElement {
               .trackLabel=${TRACK_LABELS[this.track]}
               .cells=${cells}
               .edits=${this.#trackEdits(this.track)}
+              .updates=${pending}
               @pick=${(e: CustomEvent<{ slot: number }>) => (this.picking = e.detail.slot)}
             ></oz-slot-keys>
             ${
@@ -275,12 +368,12 @@ export class OzSoundsView extends LitElement {
           `
       }
       ${
-        changes > 0
+        summary
           ? html`<div class="bar" role="region" aria-label="pending changes">
-            <strong>${changes} ${changes === 1 ? "slot" : "slots"} will change</strong>
+            <strong>${summary}</strong>
             <div>
-              <button class="btn quiet" @click=${() => (this.edits = new Map())}>reset to current</button>
-              <button class="btn primary" ?disabled=${s.job?.status === "running"} @click=${() => this.#apply()}>
+              <button class="btn quiet" @click=${() => this.#reset()}>reset to current</button>
+              <button class="btn primary" ?disabled=${running} @click=${() => this.#apply()}>
                 review &amp; apply
               </button>
             </div>
@@ -293,11 +386,12 @@ export class OzSoundsView extends LitElement {
         .tape=${this.track === 10}
         .cell=${pickingCell}
         .edit=${this.picking !== null ? this.edits.get(`${this.track}:${this.picking}`) : undefined}
+        .updating=${pickingCell?.plugId != null && pending.has(pickingCell.plugId)}
         .options=${this.#catalog.filter((e) => fitsTrack(e, TRACKS[this.track]))}
         @choose=${(e: CustomEvent<{ target: SlotTarget | null }>) => this.#choose(e.detail.target)}
         @close=${() => (this.picking = null)}
       ></oz-slot-picker>
-      <oz-install-sheet @applied=${() => (this.edits = new Map())}></oz-install-sheet>
+      <oz-install-sheet @applied=${() => this.#reset()}></oz-install-sheet>
     `;
   }
 }

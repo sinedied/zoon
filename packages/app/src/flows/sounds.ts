@@ -36,8 +36,10 @@ export async function prepareInstall(
   app: AppController,
   edits: SlotEdit[],
   catalog?: CatalogLookup,
+  updates: readonly CatalogEntry[] = [],
 ): Promise<PreparedInstall> {
   for (const e of edits) if (e.target.kind === "engine") bundleFromCatalog(e.target.entry);
+  for (const u of updates) bundleFromCatalog(u);
   const { safety, snapshot } = await takeBaseline(app, "before changing sounds");
   const plan = planInstall(
     snapshot,
@@ -49,7 +51,11 @@ export async function prepareInstall(
           ? { kind: "engine" as const, bundle: bundleFromCatalog(e.target.entry) }
           : { kind: "plug" as const, plugId: e.target.plugId },
     })),
-    { catalog, allowCaution: app.state.connection.via === "demo" },
+    {
+      catalog,
+      allowCaution: app.state.connection.via === "demo",
+      updates: updates.map(bundleFromCatalog),
+    },
   );
   return { safety, snapshot, plan };
 }
@@ -58,7 +64,7 @@ export function installSteps(plan: InstallPlan): StepLight[] {
   return [
     ...plan.engines.map((e): StepLight => ({ key: "engines", label: e.manifest.plug.name.slice(0, 5), state: "off" })),
     { key: "plugs", label: "plugs", state: plan.engines.length ? "off" : "skip" },
-    { key: "slots", label: "slots", state: "off" },
+    { key: "slots", label: "slots", state: plan.changes.length ? "off" : "skip" },
   ];
 }
 
