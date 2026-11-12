@@ -59,7 +59,7 @@ content-mode paths are relative to `/yaffs2/user/`.
 |---|---|---|---|
 | Plain power-on | **Synth (normal)** | USB/BLE MIDI, SysEx file service, StateSync, USB audio | All op-zoo MIDI work. "Manual save mode": hold PROJECT at power-on [manual p.32] |
 | Hold **TRACK** at power-on, or `restart-into-content` | **Content** ("OP-Z Disk") | USB mass storage of a fresh FAT RAM disk: `projects/`, `config/`, `bounces/`, `samplepacks/` slot view, `rejected/` | Eject or press PLAY → import → restart. **No `settings/`, no `engines/`.** Deletes unassigned user samples. All track LEDs green ([content.md](content.md#content-mode-disk)) |
-| Hold **SCREEN** at power-on, or `restart-into-bootloader` | **Update** ("OP-Z Boot") | Disk for the `.zfw` and `systeminfo/` (crash logs, `system.log`, versions); CDC serial **root console** | Bootloader only, always reachable. Kick LED blinks white [manual p.63]. Factory reset: SCREEN + STOP for 1 s (removes all user content) ([firmware.md](firmware.md)) |
+| Hold **SCREEN** at power-on, or `restart-into-bootloader` | **Update** ("OP-Z Boot"; named "OP-Z" on a 1.1.35 bootloader, 2026-11-12) | Disk for the `.zfw` and `systeminfo/` (crash logs, `system.log`, versions); CDC serial **root console** | Bootloader only, always reachable. Kick LED blinks white [manual p.63]. Factory reset: SCREEN + STOP for 1 s (removes all user content) ([firmware.md](firmware.md)) |
 
 Boot order [code, `main_task` `0x8002ce54`]: bootloader (SCREEN? → update mode) → OS boot init (`plugs.json`, slot
 map, boot-file import, every engine's `initModule`) → TRACK held or `contentmode.plz`? → content mode → else audio

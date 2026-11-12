@@ -77,7 +77,10 @@ What the OP-Z does with a pulled `syncjob.json` [code, device FileSync; Q-49]:
 2. **Skip rule** (`FUN_8012bb00`): request the file **unless** manifest `crc` ≠ 0 **and** crc32 of
    `/yaffs2/user/<path>` (computed from flash now) equals it. No stored CRCs, no tracked list: same for every path.
    `crc` 0 = always requested. So **an identical re-push being skipped proves the bytes are there** (the only way to
-   verify packs and engines, which can't be read back).
+   verify packs and engines, which can't be read back over MIDI). Afterwards, `system.log` (update mode,
+   `systeminfo/`) names each downloaded file with its CRC-32 (`Download complete: [/yaffs2/user/inbox/engines/x.engine]`
+   then `file complete. crc: 14882e94 == 14882e94?`): the zlib CRC-32 of the file, so it tells which build an install
+   wrote [proven 2026-11-12].
 3. **Stage** in `user/inbox/<path>`, folder made with **one `mkdir`** (`FUN_80129454`). **Paths must be one folder
    deep** (`engines/x.engine`, `settings/x.json`, `projects/projectNN.opz`, `samplepacks/x.aif`). For `a/b/x` the
    parts are accepted and thrown away unless `inbox/a/` already exists.
