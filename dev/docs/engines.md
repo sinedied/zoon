@@ -180,11 +180,12 @@ Not exposed: swing, per-track step/length/position.
 5. L0–L3 = 0 at every return and call; stack ≤ 1 KB per call (10 KB shared interrupt stack, no guard), no recursion,
    no VLAs.
 6. `render` can run while `onNoteOn` is half done (task vs interrupt): compute into locals, store indices/pointers
-   last, clamp table indices in `render`. Keep `onNoteOn` to the voice's own state (and `getSample`): no
-   `sequencerGetValue`, no writes to data other voices share; do those in `render`. `ph3` v1, which did both in
-   `onNoteOn`, froze the OP-Z in two sessions; a build with both in `render` (the sequencer read at nearly every
-   note) played 20 minutes [inferred, 2026-11-12; Q-ph3]. TE's effects call it (tempo, playing, FX timing) from
-   `renderFX` [code].
+   last, clamp table indices in `render`. **An instrument's `onNoteOn` calls no OS callback but `getSample`**: read
+   the sequencer and drive the envelope in `render`. `ph3` v1 read the sequencer (and divided) in `onNoteOn` and
+   froze the OP-Z in two sessions; the same code with the reads in `render` (at nearly every note) played 20
+   minutes, and v3 played the pattern that froze v1 [inferred, 2026-11-12; Q-ph3]. Writes to data the track's
+   voices share and hardware loops are fine there (`bonze`). Effects may call the sequencer from `onNoteOn` (TE's
+   delay and reverbs set the FX timing there). `opz sim` and `opz crashcheck` fail an instrument that does.
 7. `onNoteOff` short and idempotent. Saturate, never wrap. Clamp everything derived from `pitch`.
 8. `_Static_assert(sizeof(State) <= 280)` (or 200 for FX).
 

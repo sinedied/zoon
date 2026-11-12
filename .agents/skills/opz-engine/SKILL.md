@@ -54,8 +54,14 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
    app embeds engines from `build/`. Install it from the Sounds tab, which backs up first. Tell
-   the user to test in a spare project, never the one the OP-Z starts with. Once it has played on an OP-Z, set its
-   status row to `experimental` (by hand).
+   the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
+   OP-Z runs only after a restart**: until then the old code plays, and a test proves nothing (ph3's "v2" test ran
+   v1). Once it has played on an OP-Z, set its status row to `experimental` (by hand).
+   **If the OP-Z freezes or reboots:** power off with the knob, power on holding SCREEN (update mode; its disk is
+   "OP-Z" or "OP-Z Boot") and copy `systeminfo/` read-only, changing nothing. `crash0N.log` exists only after a reboot
+   (an exception); a hang leaves no line. `system.log` lists each boot (`create task main_task`) and each installed
+   file with its CRC-32 (`Download complete: …/engines/<name>.engine`, then `crc: <hex>`): compare it with the zlib
+   CRC-32 of `build/<name>.engine` to know which build ran in each session before suspecting any code.
 8. **Release (only when asked, once validated on hardware):** first bake the tweaks into the code (constants, drop
    `"tweaks"`: the goldens must not move), write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
    the knobs that differ from the OS; format in `engines/README.md` § The engines page) and an original `icon.svg`
@@ -84,6 +90,11 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
 - **Contract warnings** (`opz sim`): P1/P2, level, pan, velocity or pitch that change nothing, a skipped
   `updateParametersADSR`, a read of a host parameter or of the filter knobs without flag `0x04`. Fix the engine; only
   if the behaviour is intended, list it in the scenario with `allow p1|p2|level|pan|pitch|velocity|filter|host|env`.
+- **An instrument's `onNoteOn` calls no OS callback but `getSample`** (no `sequencerGetValue`, no envelope calls):
+  it runs in a task or inside a stolen voice's render. Read the sequencer and drive the envelope in `render`. `ph3`
+  v1 read the sequencer from `onNoteOn` and hung the OP-Z twice (frozen screen, a buzz, no log); the same code with
+  the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Shared writes and loops there are
+  fine (bonze); effects may call the sequencer there (TE's delay does).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
