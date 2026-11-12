@@ -29,7 +29,7 @@ for a release. `opz catalog` checks the row.
 | `orbit` | tape fx | in development | |
 | `grit` | tape fx | in development | |
 | `bonze` | synth | experimental | |
-| `ph3` | synth | in development | |
+| `ph3` | synth | experimental | |
 
 ## Folder layout
 
