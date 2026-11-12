@@ -47,11 +47,18 @@ export interface CatalogOptions {
   testEnginesDir?: string;
 }
 
-/** A catalog entry and the folder it came from. */
+/** A catalog entry, the folder it came from and the files it was read from (the dev server reloads when one changes). */
 interface Found {
   entry: CatalogEntry;
   folder: string;
   mtimeMs: number;
+  files: string[];
+}
+
+/** The files `dir`'s entry is read from: a rebuilt binary or saved presets must reach the app, not only plug.json. */
+function sources(dir: string, manifest: EngineManifest, enginePath: string): string[] {
+  const optional = ["icon.svg", "README.md"].map((f) => join(dir, f)).filter((f) => existsSync(f));
+  return [join(dir, "plug.json"), join(dir, manifest.presets ?? "presets.json"), enginePath, ...optional];
 }
 
 /** The entry of the engine folder `dir` (`where` names it in errors), its binary and a dev label. */
@@ -128,7 +135,12 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     if (!enginePath) continue;
     const label = enginePath === built ? "dev build" : null;
     const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, statuses.get(manifest.name));
-    found.push({ entry, folder: dir, mtimeMs: statSync(enginePath).mtimeMs });
+    found.push({
+      entry,
+      folder: dir,
+      mtimeMs: statSync(enginePath).mtimeMs,
+      files: sources(dir, manifest, enginePath),
+    });
   }
   return found;
 }
@@ -144,7 +156,7 @@ function findTestEngines(testDir: string, taken: ReadonlySet<number>): Found[] {
     const best = newest.get(manifest.plug.id);
     if (best && best.mtimeMs >= mtimeMs) continue;
     const entry = entryFrom(dir, `dev/test-engines/${folder}`, manifest, built, `test engine ${folder}`);
-    newest.set(manifest.plug.id, { entry, folder: dir, mtimeMs });
+    newest.set(manifest.plug.id, { entry, folder: dir, mtimeMs, files: sources(dir, manifest, built) });
   }
   return [...newest.values()];
 }
@@ -178,10 +190,7 @@ export function catalogPlugin(
     load(id) {
       if (id !== RESOLVED_ID) return undefined;
       const found = find(enginesDir, { includeBuilds, testEnginesDir });
-      for (const f of found) {
-        this.addWatchFile(join(f.folder, "plug.json"));
-        if (existsSync(join(f.folder, "icon.svg"))) this.addWatchFile(join(f.folder, "icon.svg"));
-      }
+      for (const f of found) for (const file of f.files) this.addWatchFile(file);
       if (existsSync(join(enginesDir, "README.md"))) this.addWatchFile(join(enginesDir, "README.md"));
       return `export default ${JSON.stringify(found.map((f) => f.entry))};`;
     },

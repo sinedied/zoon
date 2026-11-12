@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readCatalog } from "../scripts/catalog-plugin.ts";
+import { catalogPlugin, readCatalog } from "../scripts/catalog-plugin.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/fx_fixture");
 let root = "";
@@ -100,5 +100,24 @@ describe("engine catalog", () => {
 
   it("fails the build on a binary the OP-Z loader would refuse", () => {
     expect(() => readCatalog(engines(62000, "dist", true))).toThrow(/loader checks/);
+  });
+
+  it("reloads on the dev server when a build or the presets change, not only plug.json", () => {
+    const { enginesDir, testEnginesDir } = withTestEngines(62000);
+    const plugin = catalogPlugin(enginesDir, testEnginesDir);
+    const hook = <T>(h: unknown) => (typeof h === "function" ? h : (h as { handler: T }).handler) as T;
+    hook<(c: unknown) => void>(plugin.configResolved)({ command: "serve", mode: "development" });
+    const id = hook<(id: string) => string>(plugin.resolveId)("virtual:op-zoo-catalog");
+    const watched: string[] = [];
+    hook<(this: unknown, id: string) => string>(plugin.load).call({ addWatchFile: (f: string) => watched.push(f) }, id);
+    const engine = join(enginesDir, "fx_fixture");
+    expect(watched).toEqual(
+      expect.arrayContaining([
+        join(engine, "plug.json"),
+        join(engine, "presets.json"),
+        join(engine, "build", "fx_fixture.engine"),
+        join(testEnginesDir, "newer_probe", "build", "fx_fixture.engine"),
+      ]),
+    );
   });
 });
