@@ -14,7 +14,7 @@ import {
   WHITE_COL,
 } from "../model/device.ts";
 import { arcPath, BYTE_RANGE, crossPath, knobAngle, polar } from "../model/dial.ts";
-import { BLACK_KEYS, blackAfter, keyNote, noteName, WHITE_KEYS } from "../model/keys.ts";
+import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } from "../model/keys.ts";
 import { KnobGesture } from "./knob-gesture.ts";
 
 export interface DialView {
@@ -42,7 +42,8 @@ const LEFT_KEYS: ReadonlyArray<readonly [number, number, string]> = [
  * the four encoders in their wells (green P1, blue P2, yellow filter, red resonance) with their value and name under
  * them, and the 17 × 3 keys. The encoders turn like every knob (drag, wheel, arrows, double click to reset); the 14
  * white keys and the 10 numbered black keys play (lit while held, from any input), − and + change the octave; the
- * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down`/`key-up` {index}, `octave` {delta}.
+ * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down` {index, velocity: 127 with shift, else
+ * undefined}, `key-up` {index}, `octave` {delta}.
  */
 export class WbOpz extends LitElement {
   static properties = {
@@ -326,7 +327,7 @@ export class WbOpz extends LitElement {
     e.preventDefault();
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     this.#pointers.set(e.pointerId, index);
-    this.#fire("key-down", { index });
+    this.#fire("key-down", { index, velocity: keyVelocity(e.shiftKey) });
   }
 
   #keyEnter(e: PointerEvent, index: number): void {
@@ -334,7 +335,7 @@ export class WbOpz extends LitElement {
     if (was === undefined || was === index) return;
     if (was >= 0) this.#fire("key-up", { index: was });
     this.#pointers.set(e.pointerId, index);
-    this.#fire("key-down", { index });
+    this.#fire("key-down", { index, velocity: keyVelocity(e.shiftKey) });
   }
 
   #keyLeave(e: PointerEvent, index: number): void {

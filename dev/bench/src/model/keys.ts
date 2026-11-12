@@ -88,6 +88,15 @@ export const KEYBOARD: Readonly<Record<string, number>> = {
   Quote: 18,
 };
 
+/** The velocity of a key played with shift held (computer keyboard or pointer): the OP-Z's loudest step, an accent on
+ * engines that accent above its default 100 (the velocity knob's default). */
+export const ACCENT_VELOCITY = 127;
+
+/** The velocity a key plays at: ACCENT_VELOCITY with shift held, else the velocity knob's (undefined). */
+export function keyVelocity(shift: boolean): number | undefined {
+  return shift ? ACCENT_VELOCITY : undefined;
+}
+
 /** Octave down / up keys (Z, X), as the OP-Z's − and + keys. */
 export const OCTAVE_KEYS: Readonly<Record<string, -1 | 1>> = { KeyZ: -1, KeyX: 1 };
 

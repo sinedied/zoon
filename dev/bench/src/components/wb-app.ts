@@ -6,7 +6,7 @@ import logoDark from "../assets/op-zoo-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement } from "../model/brand.ts";
 import { engineGroups, isTapeFx, pickerLabel } from "../model/engines.ts";
-import { KEYBOARD, OCTAVE_KEYS } from "../model/keys.ts";
+import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
@@ -59,7 +59,8 @@ function isTextField(e: Event): boolean {
  * encoders, then folding sections: presets, the global controls (play,
  * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters). The nav bar
  * holds the engine picker, one dot for the build and the checks (its popover has the details), the MIDI inputs and
- * panic. The computer keyboard always plays, whatever has the focus, except in text fields.
+ * panic. The computer keyboard always plays, whatever has the focus, except in text fields; with shift, at velocity
+ * 127.
  */
 export class WbApp extends LitElement {
   static properties = {
@@ -571,7 +572,7 @@ export class WbApp extends LitElement {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (key !== undefined) bench.keyDown(key);
+      if (key !== undefined) bench.keyDown(key, keyVelocity(e.shiftKey));
       else bench.setOctave(store.value.octave + oct!);
       return;
     }
@@ -783,7 +784,8 @@ export class WbApp extends LitElement {
           .engine=${e?.name ?? ""}
           @dial=${(ev: CustomEvent<{ index: number; value: number }>) =>
             bench.setParam(track, [P.p1, P.p2, P.filter, P.resonance][ev.detail.index]!, ev.detail.value)}
-          @key-down=${(ev: CustomEvent<{ index: number }>) => bench.keyDown(ev.detail.index)}
+          @key-down=${(ev: CustomEvent<{ index: number; velocity?: number }>) =>
+            bench.keyDown(ev.detail.index, ev.detail.velocity)}
           @key-up=${(ev: CustomEvent<{ index: number }>) => bench.keyUp(ev.detail.index)}
           @octave=${(ev: CustomEvent<{ delta: number }>) => bench.setOctave(s.octave + ev.detail.delta)}
         ></wb-opz>

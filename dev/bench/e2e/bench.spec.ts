@@ -81,6 +81,35 @@ test("the keys play whatever has the focus: a knob, the engine picker", async ({
   await expect(picker).toHaveValue("engines/supasaw");
 });
 
+test("keys play at the velocity knob's 100, at 127 with shift (keyboard and pointer)", async ({ page }) => {
+  // record the notes the page sends to the worklet
+  await page.addInitScript(() => {
+    const notes: number[] = [];
+    (window as unknown as { notes: number[] }).notes = notes;
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (this: MessagePort, m: unknown, ...rest: unknown[]) {
+      const n = m as { type?: string; velocity?: number };
+      if (n?.type === "note" && n.velocity) notes.push(n.velocity);
+      return (post as (...a: unknown[]) => void).call(this, m, ...rest);
+    };
+  });
+  await open(page);
+  const notes = () => page.evaluate(() => (window as unknown as { notes: number[] }).notes);
+  await page.keyboard.down("KeyA");
+  await expect.poll(notes).toEqual([100]);
+  await page.keyboard.up("KeyA");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("KeyS");
+  await page.keyboard.up("KeyS");
+  await page.keyboard.up("Shift");
+  await expect.poll(notes).toEqual([100, 127]);
+  const key = page.getByRole("button", { name: /^key G3$/ });
+  await key.click({ modifiers: ["Shift"] });
+  await expect.poll(notes).toEqual([100, 127, 127]);
+  await key.click();
+  await expect.poll(notes).toEqual([100, 127, 127, 100]);
+});
+
 test("A plays F, the black keys sit on W E R · Y U, Z and X change the octave", async ({ page }) => {
   await open(page);
   const pressed = (name: string) => page.getByRole("button", { name: new RegExp(`^key ${name}$`) });
