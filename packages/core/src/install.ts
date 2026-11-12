@@ -6,7 +6,7 @@
 import type { InstallResult, Opz, ProgressFn } from "./device.ts";
 import type { EngineBundle, EngineManifest } from "./engine/index.ts";
 import { afterWrite, NOTHING_CHANGED, OpzError, OpzRefusedError } from "./errors.ts";
-import { bundleProblems, deviceInstallProblems } from "./formats/patch.ts";
+import { bundleProblems, deviceInstallProblems, enginePath } from "./formats/patch.ts";
 import {
   type CatalogLookup,
   fileStem,
@@ -34,12 +34,24 @@ export interface InstallEdit {
   target: InstallTarget;
 }
 
+/** An engine the OP-Z has in an older version, replaced by a newer one (every slot holding it gets the new one). */
+export interface EngineUpdate {
+  name: string;
+  plugId: number;
+  /** The plug version on the OP-Z. */
+  from: number;
+  /** The plug version that replaces it. */
+  to: number;
+}
+
 export interface InstallPlan {
   nextSlotMap: SlotMap;
   /** The slot map the plan started from (writeSlotMap refuses if the OP-Z changed since). */
   baseSlotConfiguration: Uint8Array;
   /** Engines to install first (missing or older on the OP-Z). */
   engines: EngineBundle[];
+  /** Those of `engines` that replace an older version on the OP-Z. */
+  updates: EngineUpdate[];
   changes: SlotCellChange[];
   /** Reasons not to run (nothing is written while any is listed). */
   problems: string[];
@@ -51,6 +63,8 @@ export interface PlanOptions {
   catalog?: CatalogLookup;
   /** Allow engines with a `caution` (the demo OP-Z only). */
   allowCaution?: boolean;
+  /** Engines already on the OP-Z to bring up to date where they are, without changing a slot. */
+  updates?: readonly EngineBundle[];
 }
 
 function where(track: number, slot: number): string {
@@ -61,6 +75,49 @@ function where(track: number, slot: number): string {
 function needsInstall(bundle: EngineBundle, plugs: PlugsFile): boolean {
   const plug = findPlug(plugs, bundle.manifest.plug.id);
   return plug === undefined || plug.version < bundle.manifest.plug.version;
+}
+
+/** An engine of `entries` that the OP-Z holding `plugs` has in an older version. */
+export interface OutdatedEngine<T> {
+  entry: T;
+  /** The plug version on the OP-Z. */
+  from: number;
+  /** The entry's plug version. */
+  to: number;
+}
+
+/** The entries (catalog entries or bundles) whose plug the OP-Z has, from the same engine, in an older version. */
+export function outdatedEngines<T extends { manifest: EngineManifest }>(
+  plugs: PlugsFile,
+  entries: readonly T[],
+): OutdatedEngine<T>[] {
+  const out = new Map<number, OutdatedEngine<T>>();
+  for (const entry of entries) {
+    const m = entry.manifest;
+    const plug = findPlug(plugs, m.plug.id);
+    if (out.has(m.plug.id) || !plug || plug.engine !== enginePath(m.name) || plug.version >= m.plug.version) continue;
+    out.set(m.plug.id, { entry, from: plug.version, to: m.plug.version });
+  }
+  return [...out.values()];
+}
+
+/** Why `b` can't go to the OP-Z holding `plugs` along with the plan's other engines (empty: fine). */
+function engineProblems(
+  b: EngineBundle,
+  plugs: PlugsFile,
+  manifests: ReadonlyMap<number, EngineManifest>,
+  allowCaution?: boolean,
+): string[] {
+  const m = b.manifest;
+  const issues = [...bundleProblems(b), ...deviceInstallProblems(b, plugs)];
+  if (m.caution && !allowCaution) issues.push(`${m.name} is not offered for a real OP-Z: ${m.caution}`);
+  const other = manifests.get(m.plug.id);
+  if (other && other.name !== m.name) issues.push(`${other.name} and ${m.name} share plug id ${m.plug.id}`);
+  for (const [id, o] of manifests) {
+    if (id !== m.plug.id && o.memoryslot === m.memoryslot)
+      issues.push(`${o.name} and ${m.name} share memory slot ${m.memoryslot}`);
+  }
+  return issues;
 }
 
 /** Plan slot edits: each cell gets an engine (installed if needed), an installed plug, or nothing. */
@@ -75,6 +132,16 @@ export function planInstall(
   const engines = new Map<number, EngineBundle>();
   const manifests = new Map<number, EngineManifest>();
   const seen = new Set<string>();
+  /** Send `b` when the OP-Z lacks it or has an older version; keep a newer one. */
+  const queue = (b: EngineBundle) => {
+    const m = b.manifest;
+    manifests.set(m.plug.id, m);
+    const installed = findPlug(plugsFile, m.plug.id);
+    if (needsInstall(b, plugsFile)) engines.set(m.plug.id, b);
+    else if (installed && installed.version > m.plug.version) {
+      warnings.push(`Your OP-Z has a newer version of ${m.name} (${installed.version}); it is kept.`);
+    }
+  };
   let next = structuredClone(slotMap);
   for (const e of edits) {
     const at = where(e.track, e.slot);
@@ -96,27 +163,14 @@ export function planInstall(
     }
     if (e.target.kind === "engine") {
       const b = e.target.bundle;
-      const m = b.manifest;
-      const issues = [...bundleProblems(b), ...deviceInstallProblems(b, plugsFile)];
-      if (m.caution && !options.allowCaution) issues.push(`${m.name} is not offered for a real OP-Z: ${m.caution}`);
-      const slotIssue = engineSlotProblem(m, e.track, e.slot);
+      const issues = engineProblems(b, plugsFile, manifests, options.allowCaution);
+      const slotIssue = engineSlotProblem(b.manifest, e.track, e.slot);
       if (slotIssue) issues.push(slotIssue);
-      const other = manifests.get(m.plug.id);
-      if (other && other.name !== m.name) issues.push(`${other.name} and ${m.name} share plug id ${m.plug.id}`);
-      for (const [id, o] of manifests) {
-        if (id !== m.plug.id && o.memoryslot === m.memoryslot)
-          issues.push(`${o.name} and ${m.name} share memory slot ${m.memoryslot}`);
-      }
       if (issues.length) {
         problems.push(...issues.map((i) => `${at}: ${i}.`));
         continue;
       }
-      manifests.set(m.plug.id, m);
-      const installed = findPlug(plugsFile, m.plug.id);
-      if (needsInstall(b, plugsFile)) engines.set(m.plug.id, b);
-      else if (installed && installed.version > m.plug.version) {
-        warnings.push(`Your OP-Z has a newer version of ${m.name} (${installed.version}); it is kept.`);
-      }
+      queue(b);
     } else if (e.target.kind === "plug") {
       const plug = findPlug(plugsFile, e.target.plugId);
       if (plug === undefined) {
@@ -131,6 +185,19 @@ export function planInstall(
     }
     next = setCell(next, e.track, e.slot, targetId);
   }
+  for (const b of options.updates ?? []) {
+    const m = b.manifest;
+    if (!findPlug(plugsFile, m.plug.id)) {
+      problems.push(`${m.name} is not on your OP-Z: pick a slot for it to install it.`);
+      continue;
+    }
+    const issues = engineProblems(b, plugsFile, manifests, options.allowCaution);
+    if (issues.length) {
+      problems.push(...issues.map((i) => `${i}.`));
+      continue;
+    }
+    queue(b);
+  }
   const bundles = [...engines.values()];
   const afterPlugs = withPendingEngines(plugsFile, bundles);
   problems.push(...slotMapProblems(next, afterPlugs, slotMap));
@@ -139,9 +206,14 @@ export function planInstall(
     nextSlotMap: next,
     baseSlotConfiguration: slotConfiguration,
     engines: bundles,
+    updates: bundles.flatMap((b) => {
+      const m = b.manifest;
+      const plug = findPlug(plugsFile, m.plug.id);
+      return plug ? [{ name: m.name, plugId: m.plug.id, from: plug.version, to: m.plug.version }] : [];
+    }),
     changes: cellChanges(slotMap, next, plugsFile, afterPlugs, catalog),
     problems: [...new Set(problems)],
-    warnings,
+    warnings: [...new Set(warnings)],
   };
 }
 

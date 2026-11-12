@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { OpzConflictError, OpzRefusedError } from "../src/errors.ts";
 import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
 import { getCell } from "../src/formats/settings.ts";
-import { planInstall, runInstall } from "../src/install.ts";
+import { outdatedEngines, planInstall, runInstall } from "../src/install.ts";
 import { readSnapshot } from "../src/restore.ts";
 import { TRACK_TAPE } from "../src/tracks.ts";
 import { bundle, rig } from "./helpers.ts";
@@ -122,5 +122,37 @@ describe("planInstall / runInstall", () => {
     const other = planInstall(snapshot, [{ track: 4, slot: 9, target: { kind: "plug", plugId: 3 } }]);
     await runInstall(r.opz, other);
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzConflictError);
+  });
+
+  it("updates an engine already in its slot: picked again, or as an update, with no slot change", async () => {
+    const r = rig();
+    await runInstall(
+      r.opz,
+      planInstall(await readSnapshot(r.opz), [{ track: 5, slot: 3, target: { kind: "engine", bundle: lead() } }]),
+    );
+    const v2 = bundle("zoo_lead", { engine_version: 2 }, { version: 2 });
+    const snapshot = await readSnapshot(r.opz);
+    expect(outdatedEngines(snapshot.settings.plugsFile, [lead(), v2, kick()]).map((o) => [o.from, o.to])).toEqual([
+      [1, 2],
+    ]);
+
+    const again = planInstall(snapshot, [{ track: 5, slot: 3, target: { kind: "engine", bundle: v2 } }]);
+    expect(again.problems).toEqual([]);
+    expect(again.changes).toEqual([]);
+    expect(again.updates).toEqual([{ name: "zoo_lead", plugId: 62001, from: 1, to: 2 }]);
+
+    const update = planInstall(snapshot, [], { updates: [v2] });
+    expect(update.problems).toEqual([]);
+    expect(update.changes).toEqual([]);
+    expect(update.engines.map((b) => b.manifest.plug.version)).toEqual([2]);
+    const result = await runInstall(r.opz, update);
+    expect(result).toMatchObject({ installed: ["zoo_lead"], added: [], restartNeeded: true, slotsWritten: false });
+    expect(r.fake.plugs().plugs.find((p) => p.id === 62001)?.version).toBe(2);
+    expect(getCell(r.fake.slotMap(), 5, 3)).toBe(62001);
+
+    const after = await readSnapshot(r.opz);
+    expect(planInstall(after, [], { updates: [v2] }).engines).toEqual([]);
+    expect(planInstall(after, [], { updates: [lead()] }).warnings.join()).toMatch(/newer version of zoo_lead \(2\)/);
+    expect(planInstall(after, [], { updates: [echo()] }).problems.join()).toMatch(/zoo_echo is not on your OP-Z/);
   });
 });
