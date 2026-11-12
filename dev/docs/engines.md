@@ -180,7 +180,10 @@ Not exposed: swing, per-track step/length/position.
 5. L0–L3 = 0 at every return and call; stack ≤ 1 KB per call (10 KB shared interrupt stack, no guard), no recursion,
    no VLAs.
 6. `render` can run while `onNoteOn` is half done (task vs interrupt): compute into locals, store indices/pointers
-   last, clamp table indices in `render`.
+   last, clamp table indices in `render`. Keep `onNoteOn` to the voice's own state (and `getSample`): no
+   `sequencerGetValue`, no writes to data other voices share; do those in `render`. `ph3` v1, which read the
+   sequencer and wrote a per-track record there, froze the OP-Z twice; v2, which moved both to `render`, played
+   [inferred, 2026-11-12; Q-ph3].
 7. `onNoteOff` short and idempotent. Saturate, never wrap. Clamp everything derived from `pitch`.
 8. `_Static_assert(sizeof(State) <= 280)` (or 200 for FX).
 
