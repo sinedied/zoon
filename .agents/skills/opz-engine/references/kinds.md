@@ -33,6 +33,17 @@ on a broken rule.
   `cb->updateParametersADSR(env, params[2], params[3], params[4], params[5])` **every block** with the raw words (it
   is the only place a note-off reaches the voice); multiply by `env->level` per sample. A voice is freed only when the
   envelope reaches stage 0, so own envelopes must still get there (and fade within ms in stage 5).
+- **No clicks** (`ph3` v4 clicked on the OP-Z, not on the bench: a sequencer steals, kills and switches more):
+  - The OS's release, steal and kill fades (stage 4, 5; ~7 ms) act where the engine applies `env->level`. Applied
+    **before a nonlinearity** (a drive, a clip), they get squashed: the voice stops loud. Fade the output after it
+    too, once the gate is off, down to 0 at the level the OS frees the voice (`0x0010624D`, −66 dB), including the
+    block the voice goes idle in (stage 0 after `updateParametersADSR`: render it silent, not loud). On a mono track
+    (bass always) every overlapping note steals.
+  - Never switch an algorithm on a knob mid-note at once: fade the old one out over a block, start the new one from
+    silence with its states set, fade it in.
+  - A state kept at a per-block scale (a normalisation shift, a gain's whole octaves in a shift) must be rescaled
+    when the scale moves, or it steps; ramp gains across the block from the last block's end.
+  - Clear per-note states (filters, tone stacks) in `onNoteOn`: a voice is reused.
 - **Level, pan, velocity** as TE's synths (`opz_dsp.h`): in `init` keep `opz_track_gain(track)`; in `onNoteOn`
   `amp = opz_mul_q31(opz_velocity_q31(velocity), track_gain)` and `gains.started = 0`; in `render`
   `opz_voice_gains(&s->gains, params, amp, opz_key_gain(pitch), &dl, &dr)`, then per sample

@@ -95,6 +95,10 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   v1 read the sequencer from `onNoteOn` and hung the OP-Z twice (frozen screen, a buzz, no log); the same code with
   the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Shared writes and loops there are
   fine (bonze); effects may call the sequencer there (TE's delay does).
+- **Clicks on the OP-Z, not on the bench:** a sequencer steals (every overlapping note on a mono track), kills
+  (pattern changes) and switches mid-note. Fade after any drive or clip once the key is up, dip an algorithm switch,
+  rescale per-block-scaled states, clear per-note states in `onNoteOn` ([references/kinds.md](references/kinds.md)
+  § Synth; `ph3` v5).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
