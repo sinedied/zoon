@@ -12,7 +12,7 @@ the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/
 | **Note** | keys send MIDI 53–76 (`key = (note − 53) mod 24`), MIDI, sequencer steps | `onNoteOn`'s `note`: key zones, a sound per key, a mode per key | [code] | none; FX notes are control input, not pitch |
 | **Velocity** | MIDI, the velocity step component (−4…+3, mute, random) | `onNoteOn`'s `velocity`: map it to timbre (transient, drive, brightness), not only level | [manual]; levels 4…127, default 100 [inferred] | none if neutral at 100; FX may get 0 (`params == NULL`) |
 | **Track** | the track the plug sits on | `init`'s `track` (0–3 drums, 4–7 synths, 8 FX1, 9 FX2, 10 tape) | [code] | a different character per track; document it |
-| **Sequencer clock** | tempo, play | `cb->sequencerGetValue`: tempo (key 4, whole BPM), playing (5), step (6), tick (7) | [code]; **effects only for now**: instruments that called it on most notes froze the OP-Z (dev/docs/open-questions.md, Q-ph3) | tempo-synced times, per-step variation; nothing to turn |
+| **Sequencer clock** | tempo, play | `cb->sequencerGetValue`: tempo (key 4, whole BPM), playing (5), step (6), tick (7) | [code]; instruments: from `render` only, never `onNoteOn` (dev/docs/open-questions.md, Q-ph3) | tempo-synced times, per-step variation; nothing to turn |
 
 ## Synth
 
