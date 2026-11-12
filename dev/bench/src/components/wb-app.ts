@@ -792,7 +792,8 @@ export class WbApp extends LitElement {
       </section>
       <p class="hint">
         <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·
-        <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Z</kbd> <kbd>X</kbd> octave, <kbd>Esc</kbd> all notes off.
+        <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Shift</kbd> + key velocity 127, <kbd>Z</kbd> <kbd>X</kbd>
+        octave, <kbd>Esc</kbd> all notes off.
       </p>
       <wb-rows
         .bytes=${bytes}
