@@ -43,7 +43,9 @@ on a broken rule.
     silence with its states set, fade it in.
   - A state kept at a per-block scale (a normalisation shift, a gain's whole octaves in a shift) must be rescaled
     when the scale moves, or it steps; ramp gains across the block from the last block's end.
-  - Clear per-note states (filters, tone stacks) in `onNoteOn`: a voice is reused.
+  - Reset per-note states (filters, tone stacks: a voice is reused) in `render` on the note's first block, from a
+    flag `onNoteOn` stores last. `render` can run while `onNoteOn` is half done: a reset stored after that flag
+    lands mid-note, a click only the OP-Z makes (`ph3` v5).
 - **Level, pan, velocity** as TE's synths (`opz_dsp.h`): in `init` keep `opz_track_gain(track)`; in `onNoteOn`
   `amp = opz_mul_q31(opz_velocity_q31(velocity), track_gain)` and `gains.started = 0`; in `render`
   `opz_voice_gains(&s->gains, params, amp, opz_key_gain(pitch), &dl, &dr)`, then per sample

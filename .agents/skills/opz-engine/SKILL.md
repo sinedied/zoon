@@ -97,8 +97,8 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   fine (bonze); effects may call the sequencer there (TE's delay does).
 - **Clicks on the OP-Z, not on the bench:** a sequencer steals (every overlapping note on a mono track), kills
   (pattern changes) and switches mid-note. Fade after any drive or clip once the key is up, dip an algorithm switch,
-  rescale per-block-scaled states, clear per-note states in `onNoteOn` ([references/kinds.md](references/kinds.md)
-  § Synth; `ph3` v5).
+  rescale per-block-scaled states, reset per-note states in `render` on the note's first block, never after
+  `onNoteOn`'s last store ([references/kinds.md](references/kinds.md) § Synth; `ph3` v7).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
