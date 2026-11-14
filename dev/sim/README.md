@@ -143,7 +143,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs`, `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
 | Tape | an effect under test on `tape` gets the instrument tracks marked for tape (`tape`, default all) at full level; with the chain on, its ducker (`sequencerSetValue(1)`) scales those tracks' FX sends and dry bus by `1 − v` from the next block (saturating: `v ≤ 0` ducks nothing), and its return goes through the tape filter, DC blocker and sends ([host.md § Tape track](../docs/host.md#tape-track)). Engine-only renders are the effect's output |
-| Not modelled | `tapetwo` itself, the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer |
+| Not modelled | `tapetwo` itself, the external input, mute, the volume knob, the IIR helpers, the overload killer, the second voice layer, plug switches on a track (the OS's track filter follows the last one, [host.md](../docs/host.md#the-instrument-track-after-the-engine); `flags` holds for the whole run) |
 
 **The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the

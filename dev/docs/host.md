@@ -118,7 +118,7 @@ idle: stage = 0; step = 0; coef = 0x70000000
 | Note style (drums) | 64–127 mono, else retrigger; a retriggered key fades its previous voice first |
 | Poly allocation | same note on the same plug > the last free voice > the oldest released > the oldest held |
 | Mono, legato | always the track's first voice. Legato on a gated voice: new target pitch only, **no `onNoteOn`, no envelope or LFO retrigger**; releasing the last key returns to a held one by legato too |
-| Plug switch on a voice | freed abruptly, then `init(state, track, packId, mem, scratch)` |
+| Plug switch on a voice | freed abruptly, then `init(state, track, packId, mem, scratch)`, and the track's filter byte rewritten from the new plug's flag `0x04` (only then: [§ track filter](#the-instrument-track-after-the-engine)) |
 | `init`'s `mem` (instruments) | a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, 44 of them, not cleared between plugs); `arg2` = the plug's sample-pack id; `scratch` = 2 KB at `0x8156F2B8` [code `0x8012d3e4`; untested, Q-Z4] |
 | Velocity | the note's byte, unchanged (no curve); sequencer and preview notes default to 100; 0 is reserved for legato [code] |
 | `onNoteOn`'s `params` | a copy of the note's latched words with the LFO applied (`0x0802EEDC`); a stolen voice's waiting note gets the block's words, re-evaluated by the LFO at its start |
@@ -274,7 +274,17 @@ Random ignores the range.
     rendered, flag `0x04`) the next run starts from zero state.
   - **Bass track (4)**: after the filter, `x·(1 + 3b)` with `b = 4·max(0, 0.25 − f)`: up to +12 dB as the low-pass
     closes below 1 kHz.
-  - Runs only if a voice rendered this block and the plug has no flag `0x04`.
+  - Runs only if a voice rendered this block and the track's filter byte (`0x1190576c + track`) is set [code].
+    That byte is not read from the plug playing: it is set to 1 for every track at boot (`0x80117f2c`) and written
+    only in the voice note-on, **when the voice changes plug** (`0x8012d39c` skips `init` and the write when the
+    voice already holds the note's plug): 0 if the new plug has flag `0x04` (`0x8012d42e`), else 1. So it follows the
+    last plug switch on any voice of the track. On a track whose patterns play a `0x04` plug and other engines, after
+    a pattern change the OS filter can run on top of the `0x04` plug's own (double filtering, clicks: heard with
+    `ph3`, 2026-11-14) until one of its notes takes a voice another plug held; the voice allocator prefers a voice
+    that already holds the plug, so it can stick. The other way, the other engine plays unfiltered. Each flip starts
+    or stops the filter mid-sound (from zero state: a step). A `0x04` plug on a track no other plug uses in any
+    pattern never meets it: every switch on that track is to it. [code; the mechanism behind what was heard is
+    inferred, Q-Z18]
 - **DC blocker** (`FUN_11a01548`): `y = x − x₁ + (1 − 2⁻¹⁰)·y₁` (−3 dB at 6.85 Hz), on every instrument, FX, tape
   and master path [code].
 - **Gains**: `y = 8·Gg·gain·x`, saturating. `Gg` is the mixer's drum (tracks 1–4) or synth (5–8) level `w`: `0.1w +
