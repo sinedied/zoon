@@ -43,6 +43,10 @@ on a broken rule.
     silence with its states set, fade it in.
   - A state kept at a per-block scale (a normalisation shift, a gain's whole octaves in a shift) must be rescaled
     when the scale moves, or it steps; ramp gains across the block from the last block's end.
+  - A note latches all 18 bytes onto every sounding voice of its track: a step lock, or a pattern change putting
+    another engine's sound on the tails. A drive jumping 60 dB in one block pops: ease it on sounding voices (a
+    bounded step per block, never on a note's first block), and ramp every gain after a clip across the block
+    (`ph3` v9).
   - Reset per-note states (filters, tone stacks: a voice is reused) in `render` on the note's first block, from a
     flag `onNoteOn` stores last. `render` can run while `onNoteOn` is half done: a reset stored after that flag
     lands mid-note, a click only the OP-Z makes (`ph3` v5).
@@ -52,7 +56,10 @@ on a broken rule.
   `out[L] += y·gl`, `out[R] += y·gr`, `gl += dl`, `gr += dr`, and store `gl`/`gr` back. A full-scale oscillator then
   peaks at −8 dBFS at most (level 255, velocity 127, bass), about −13 dBFS on lead at level 200.
 - Filter only with plug flag `0x04` (then filter on `params[8]/[9]` yourself); otherwise the OS's track filter runs
-  after you. More than P1/P2: [extra-params.md](extra-params.md).
+  after you. The OS skips its filter by the last plug switch on the track, not by the plug playing: a `0x04` engine
+  sharing its track with another engine across patterns can get the OS filter on top of its own after a pattern
+  change. Its README tells users to keep it on a track of its own (`ph3`). More than P1/P2:
+  [extra-params.md](extra-params.md).
 - Presets: one per synth track slot (0 bass, 1 lead, 2 arp, 3 chord), index 0 is applied when the track switches to
   the plug. Byte 17 = note style (0–85 poly, 86–170 mono, 171–255 legato).
 - On the arp track bytes 13–16 are the OS's arpeggiator (speed, pattern, style, range; the track keeps them when a

@@ -96,9 +96,14 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Shared writes and loops there are
   fine (bonze); effects may call the sequencer there (TE's delay does).
 - **Clicks on the OP-Z, not on the bench:** a sequencer steals (every overlapping note on a mono track), kills
-  (pattern changes) and switches mid-note. Fade after any drive or clip once the key is up, dip an algorithm switch,
-  rescale per-block-scaled states, reset per-note states in `render` on the note's first block, never after
-  `onNoteOn`'s last store ([references/kinds.md](references/kinds.md) § Synth; `ph3` v7).
+  (pattern changes), switches mid-note and latches (a note jumps every sounding voice of its track to its bytes).
+  Fade after any drive or clip once the key is up, dip an algorithm switch, rescale per-block-scaled states, reset
+  per-note states in `render` on the note's first block, never after `onNoteOn`'s last store, ease a drive's latch
+  jumps on sounding voices ([references/kinds.md](references/kinds.md) § Synth; `ph3` v7, v9).
+- **An engine with flag `0x04` (it filters itself) wants a track of its own:** the OS doesn't skip its filter by the
+  plug playing but by the last plug switch on a voice of the track, so on a track another engine uses in some pattern
+  the OS filter can stay on over the engine after a pattern change (double resonance, clicks: `ph3`). Not fixable
+  from the engine; say so in its README (dev/docs/host.md § The instrument track after the engine).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
