@@ -176,6 +176,8 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 
 ## Planned mods
 
+OS bugs to fix along the way: [cfw-fixes.md](cfw-fixes.md).
+
 | Mod | State of research |
 |---|---|
 | **More CPU for instruments** | Best lever: raise the overload line (16-byte data patch; first candidate 265,000 → 330,000 and 290,000 → 355,000, ≈ 221 cycles/sample/voice). Waits for the tasks' idle time (Q-46) and recovery |

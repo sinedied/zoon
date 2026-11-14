@@ -19,6 +19,7 @@ disagree (pan and level are the engine's).
 | [host.md](host.md) | write an engine's DSP or model the OP-Z: what the OS does with the 18 parameters (envelope, LFO, filter, mixer, FX, tape, master) and the engine contract |
 | [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md) (opz-engine skill) | want more than P1 and P2: every route to an extra parameter on stock firmware, per engine kind, and its evidence |
 | [firmware.md](firmware.md) | open a `.zfw`, the update-mode console or a CFW idea; how to dump **your own** firmware (`opz firmware`) |
+| [cfw-fixes.md](cfw-fixes.md) | hit an OS bug a custom firmware should fix (the list grows as they turn up): its cause, a fix idea, the stock workaround |
 | [open-questions.md](open-questions.md) | build a feature that depends on an unknown; the hardware checklist for op-zoo's experimental features |
 
 Terms (the OP-Z's own): **track** 1–16 (zero-based 0–15 in every file and message), **sound slot** = one of the 10
