@@ -42,7 +42,7 @@ yet.
 | `chorus2` on tape | TE | ~74 | estimate | |
 | [`gater`](../../engines/gater/README.md) | op-zoo | 14 closed, ~50 open, ~105 on its edges; 172 max | `opz cycles` | |
 | [`grit`](../../engines/grit/README.md) | op-zoo | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
-| [`orbit`](../../engines/orbit/README.md) v2 | op-zoo | steady / max: chorus and vibratos 100 / 102, flangers 98 / 142, through-zero 108 / 140, wide chorus 153 / 157, ensemble 185 / 191, phaser 2, 4, 6 at 149 / 195, 189 / 235, 229 / 275; off 18; a key change ≤ 264 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12) |
+| [`orbit`](../../engines/orbit/README.md) v3 | op-zoo | steady / max: chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus 129 / 133, ensemble 176 / 181, phaser 2, 4 at 122 / 171, 154 / 203; off 18; a key change ≤ 249 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6). v3: 4 stages at most, a 32 × 16 multiply per stage, the return's clamps as saturating shifts |
 
 **Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464) and `reverb`
 (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the instabilities seen when

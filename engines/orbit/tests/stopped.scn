@@ -1,5 +1,5 @@
 # orbit with the sequencer stopped: keys played live (off the grid) latch their type, which stays after the note
-# ends (no gate): soft flanger, phaser 6, off, vibrato.
+# ends (no gate): soft flanger, wide phaser 4, off, vibrato.
 tempo 100
 steps 24
 tail 0.5

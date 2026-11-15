@@ -30,7 +30,8 @@
  * off its centre; one loop per channel and variant, the coefficients held still unless they move this block; the
  * sweep computed once per block (its end; the start is the last block's end); no buffer clearing (the fade waits until
  * the lines have refilled themselves). The delay types read one line per channel (46 ms, int16) in mem; the phaser's
- * first-order allpasses (one multiply each) keep Q31 states at half scale, so low corners add no rumble.
+ * first-order allpasses (up to 4, one 32 x 16 multiply each) keep Q31 states at half scale, so low corners add no
+ * rumble.
  *
  * Integers only, no division in the sample loop, 60-byte state, 16 KB in mem.
  */
@@ -43,7 +44,7 @@
 #define LINE_MASK   (LINE - 1)
 #define MIN_DELAY   (1 << 15)           /* the shortest tap: one frame, Q15 */
 #define MAX_DELAY   ((int32_t)(LINE - 3) << 15)
-#define STAGES      6                   /* the phaser's longest chain */
+#define STAGES      4                   /* the phaser's longest chain */
 #define FADE_STEP   0x10000000          /* a key change: 1/8 per block out, then in (11.6 ms each way) */
 #define DUCK_STEP   0x05D1745D          /* the ducker moves 1/22 per block at most: a full swing in 32 ms */
 #define WARM_BLOCKS (LINE / OPZ_BLOCK_FRAMES)   /* blocks until the line holds only this plug's audio */
@@ -117,13 +118,27 @@ static inline int32_t tap15(const int16_t *head, int32_t d)
     return a + (opz_mul16((b - a) >> 1, d & 0x7FFF) >> 15);
 }
 
-/* The return, Q30 (+-2) -> Q31 through the bus's soft clip, 1.5 x - 0.5 x^3, full scale from 1 (the truncated cube
- * gives 32768 at +1: clamped, as opz_soft15). */
+/* The return, Q30 (+-2) -> Q31 through the bus's soft clip, 1.5 x - 0.5 x^3, full scale from 1. Saturating shifts
+ * clamp its input and output (the truncated cube gives 32768 at +1), cheaper than two clamps: the return reaches +-1. */
 static inline fract32 shape_out(int32_t acc)
 {
-    int32_t x = opz_clamp15(acc >> 15);
-    int32_t x3 = opz_mul16(opz_mul16(x, x) >> 16, x) >> 16, y = x + (x >> 1) - (x3 >> 1);
-    return opz_clamp15(y) << 16;
+    int32_t x = opz_shl_q31(acc, 1) >> 16;
+    int32_t x3 = opz_mul16(opz_mul16(x, x) >> 16, x) >> 16;
+    return opz_shl_q31(x + (x >> 1) - (x3 >> 1), 16);
+}
+
+/* d x a's top half (a Q15 coefficient in a Q31 word): a 32 x 16 fractional product, floor, three instructions on the
+ * Blackfin instead of opz_mul_q31's six; the same bits as opz_mul_q31(a & 0xffff0000, d). */
+static inline fract32 mul_coef(fract32 a, fract32 d)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A1 = %1.H * %2.L (M), A0 = %1.H * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
+            : "=d"(r) : "d"(a), "d"(d) : "A0", "A1");
+    return r;
+#else
+    return opz_mul_q31((fract32)((uint32_t)a & 0xffff0000u), d);
+#endif
 }
 
 static fract32 lfo_at(uint32_t phase, int tri) { return tri ? opz_tri(phase) : opz_sine(phase); }
@@ -303,7 +318,8 @@ static void run_delay(const Plan *p, Mem *m, uint32_t write, const fract32 *in, 
 }
 
 /* The phaser, one channel: x plus the fed-back output, at half scale through the allpass chain (y = a (x - y1) + x1,
- * one multiply per stage, Q31: at low corners the poles near DC would amplify a shorter product's error), then
+ * one 32 x 16 multiply per stage: the coefficient in Q15, the signal in Q31, as at low corners the poles near DC
+ * would amplify a 16-bit signal's error), then
  * dry x x + wet x chain through the bus shape. The coefficient steps every frame; the mix and the feedback too while
  * they move (`ramp`). Inlined with a constant `ramp`. */
 static inline __attribute__((always_inline)) void phaser_channel(const Plan *p, int c, fract32 *z, const fract32 *in,
@@ -327,7 +343,7 @@ static inline __attribute__((always_inline)) void phaser_channel(const Plan *p, 
         int32_t x = *in >> 16;
         fract32 cur = (fb_on ? feed(x, opz_clamp15(z[stages] >> 15), fh, k) : x) << 15;   /* Q31, half scale */
         for (int j = 0; j < stages; j++) {
-            fract32 y = opz_add_q31(opz_mul_q31(a, opz_sub_q31(cur, z[j + 1])), z[j]);
+            fract32 y = opz_add_q31(mul_coef(a, opz_sub_q31(cur, z[j + 1])), z[j]);
             z[j] = cur;
             cur = y;
         }

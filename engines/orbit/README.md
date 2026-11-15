@@ -8,7 +8,7 @@ switch it on any step. P1 sets the sweep's rate, P2 the feedback (or the depth o
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 19 (10 KB) |
-| Plug id | 62908 (test), version 2 |
+| Plug id | 62908 (test), version 3 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | **latch**: a key (live or a note on a tape step) picks a type and it stays until the next key; the note's length doesn't matter. The first key (F) is **off**. The key is stored as the tape's FX timing, so each pattern keeps its own and a restart keeps it; a fresh pattern holds 5 (A#), the flanger |
 | P1 **rate** | the sweep's speed: 0.05 Hz at 0 to 10 Hz at 255 (exponential; the preset: 0.32 Hz); each key scales it (×¼ for the jet flanger up to ×4 for the vibratos) |
@@ -18,7 +18,7 @@ switch it on any step. P1 sets the sweep's rate, P2 the feedback (or the depth o
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the return (with the level up, the tape's sends replace the marked tracks' own) |
 | Mute | muting the tape lets the marked tracks through, unmodulated |
 | Memory | 16 KB (`memRequest`): two mirrored 46 ms lines and the phaser's states; nothing cleared (the first 32 blocks only refill the lines) |
-| CPU | `opz cycles` (cycles per sample, steady / with feedback or moving knobs): chorus and vibratos 100 / 102, flangers 98 / 142, through-zero 108 / 140, wide chorus and doubler 153 / 157, ensemble and chorale 185 / 191, phaser 2, 4, 6 at 149 / 195, 189 / 235, 229 / 275; off 18. A key change costs up to ~40 more for the 16 blocks of its fade. Where these sit against TE's own engines: [dev/docs/cpu.md](../../dev/docs/cpu.md) |
+| CPU | `opz cycles` (cycles per sample, steady / with feedback or moving knobs): chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus and doubler 129 / 133, ensemble and chorale 176 / 181, phaser 2 and 4 at 122 / 171 and 154 / 203; off 18. During a key change's fade (16 blocks) a type costs its second number; the stock `opz cycles` cases peak at 249. Where these sit against TE's own engines: [dev/docs/cpu.md](../../dev/docs/cpu.md) |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 
@@ -28,9 +28,9 @@ The keys (`keys` table in plug.json, one row per key, retunable in the workbench
 | F# | jet flanger (slow, deep, ×¼) | F# | slow phaser 4 (×¼) |
 | G | soft flanger (sine, less feedback) | G | phaser 4 |
 | G# | short flanger (metallic, ×2) | G# | fast phaser 4 (×4) |
-| A | through-zero flanger | A | phaser 6 |
-| A# | **flanger** (a fresh pattern's) | A# | deep phaser 6 (from 100 Hz, more feedback) |
-| B | slow through-zero (×½) | B | high phaser 6 (from 800 Hz) |
+| A | through-zero flanger | A | wide phaser 4 (from 150 Hz, 5 octaves) |
+| A# | **flanger** (a fresh pattern's) | A# | deep phaser 4 (from 100 Hz, more feedback) |
+| B | slow through-zero (×½) | B | high phaser 4 (from 800 Hz) |
 | C | chorus | C | vibrato (×4) |
 | C# | deep chorus (×½) | C# | slow deep vibrato |
 | D | wide chorus (2 voices) | D | deep vibrato (×4) |
@@ -39,7 +39,7 @@ The keys (`keys` table in plug.json, one row per key, retunable in the workbench
 
 Each row: `type` (off, flanger, through-zero, chorus, vibrato, phaser), `delay` and `depth` (the delay types' centre and
 swing, ms; on chorus types the depth P2's centre gives), `voices` (chorus and vibrato taps, spread over the sweep),
-`stages`, `low` and `span` (the phaser's allpasses, lowest corner and octaves above it), `shape` (sine or triangle),
+`stages`, `low` and `span` (the phaser's allpasses, 1 to 4, lowest corner and octaves above it), `shape` (sine or triangle),
 `rate` (% of P1's), `mix` (the type's own wet part), `feedback` (% at P2's ends, flanger, through-zero and phaser) and
 `gain` (% to match the dry loudness). Velocity is ignored.
 
@@ -48,9 +48,9 @@ Preset ([presets.json](presets.json)): `orbit`, slot 0 index 0 (the only one the
 modulated signal).
 
 Tests ([tests/](tests/)): `basic` (no note: the flanger), `keys` (all 24 keys latched in turn), `feedback` (P2 across
-its range on the flanger and the deep phaser 6), `depth` (P2 across its range on the chorus and the deep vibrato),
+its range on the flanger and the deep phaser 4), `depth` (P2 across its range on the chorus and the deep vibrato),
 `rate` (P1 across its range on the wide chorus and a phaser), `spread` (pan across its range on the flanger, the
-chorus and the phaser 6), `drywet` (in the OS chain: level 255, 128, 0, then the off key), `mute`, `stopped` (live
+chorus and the wide phaser 4), `drywet` (in the OS chain: level 255, 128, 0, then the off key), `mute`, `stopped` (live
 keys with the sequencer stopped: the type stays after the note), `timing` (an FX timing outside the keys plays the
 default) and `extremes` (every byte 0 and 255, every key, notes 0 and 127, 200 BPM, half gain).
 
@@ -80,9 +80,10 @@ ducker.
   `delay + depth × sweep`, its delay in Q15 frames computed at the block's end (the start is the last block's end)
   and stepped per sample. Through-zero mixes a tap fixed at `delay` with one swept from 0 to twice that, so the comb
   passes through zero.
-- **Phaser**: a chain of first-order allpasses `y = a (x − y₁) + x₁` (one multiply each, 32 × 32 with Q31 states at
-  half scale: at low corners, where the poles sit near DC, a 16-bit product's error came out at −39 dBFS under a
-  −26 dBFS signal), `a = (tan w − 1)/(tan w + 1)` with the corner swept exponentially from `low` over `span` octaves
+- **Phaser**: a chain of up to 4 first-order allpasses `y = a (x − y₁) + x₁` (two notches at most; each stage costs
+  ~16 cycles per sample, the classic 4-stage sound for the least), one 32 × 16 multiply each: the coefficient in Q15
+  (three instructions on the Blackfin instead of six), the Q31 states at half scale (at low corners, where the poles
+  sit near DC, a 16-bit signal's error came out at −39 dBFS under a −26 dBFS signal), `a = (tan w − 1)/(tan w + 1)` with the corner swept exponentially from `low` over `span` octaves
   (at most 8.4 kHz), the chain's output fed back by P2 and mixed with the input.
 - **Gains and cost.** The fade, the type's mix, the ducker and the tape's gain fold into a dry and a wet coefficient
   computed per block. Each type renders one channel at a time in a loop specialised for its taps, its feedback (none
