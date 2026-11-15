@@ -4,8 +4,7 @@ What the OP-Z's audio path and its engines cost per block, to size an engine aga
 1.2.45, November 2026. **Unit: cycles per sample** = cycles of one call for a 64-frame block / 64 (one stereo frame:
 both channels). Every number here is a **floor**: the simulator and the static count both take one cycle per
 instruction and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB)
-cost more on the device. Filled for the tape track first; the rest of the built-in engines are listed, not measured
-yet.
+cost more on the device. Filled for the tape track, the effects and TE's instruments.
 
 ## The audio path
 
@@ -25,9 +24,19 @@ yet.
 - **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless,
   Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one
   per instruction or parallel bundle), multiplied by their counts (nested loops included). The per-call total adds
-  every loop, so engines with alternative paths (tapetwo) are read loop by loop below. TE's loops hold no branches:
-  the count is close to the instruction stream, still without stalls. The files stay in a temporary directory: no TE
-  code or listing enters the repository [code].
+  every loop, so engines with alternative paths (tapetwo) are read loop by loop below. TE's effect loops hold no
+  branches: the count is close to the instruction stream, still without stalls. The files stay in a temporary
+  directory: no TE code or listing enters the repository [code].
+- **Path count** (TE's instruments, whose `render` branches): the unit's own copies (read off it in update mode, kept
+  in the git-ignored `dev/firmware-dump/`) analysed in Ghidra, switch tables resolved (`ep`'s second one read from
+  the binary), then the paths through `render` counted in the same issue slots: a hardware loop is its count × its
+  iteration (branches out of the loop and back included), a call adds its callee (the compiler's division and
+  `memset` helpers: quotient loops at 16 bits for steady, 32 for max) and each call of the OS's ADSR callback
+  (`updateParametersADSR`, 27–51 slots) is added. **Steady** = the longest path with every per-frame loop on its
+  common path (no edge correction taken); **max** = the longest path with every branch taken. Mode ranges are the arms
+  of the engine's switch. `opz estimate` alone under-counts these engines: it never reaches `ep`'s and `organ`'s
+  switch arms, leaves loops counted by a register and helper calls out, and adds up loops on separate paths. The
+  listings and scripts stay in the dump [code].
 
 ## Tape track (10)
 
@@ -61,6 +70,33 @@ the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops. T
 
 ## Instruments
 
-Not measured yet: TE's synths and drums (`analoga`, `chord`, `cluster`, `digital`, `electric`, `ep`, `fm003b`,
-`ministringshort`, `organ`, `sampleplayergain`, `saw013a`, `synthsampler`, `volt`, …) can be estimated the same way
-(`opz estimate`: `render` per voice); op-zoo's are in each engine's README (`opz cycles`).
+Per voice: one `render` call per sounding voice and block, / 64. The OS's ADSR callback is included (~0.8 per sample
+per call); `analoga` drives its own envelope and makes none. Every figure is TE's 1.2.45 engine, by path count
+[code, estimate].
+
+| Engine | Owner | Cycles per sample, per voice | How | Notes |
+|---|---|---|---|---|
+| `analoga` | TE | **~146** between oscillator edges; each edge adds ~185 (≤ 296): +~1.8 per sample per edge kind at A4, ~17 at C8, ~52 at G9 | path count | a 64-frame loop of 76 slots, four more 64-frame loops (30, 16, 3, 1) and a 63-frame one (6). Six edge corrections leave the main loop: ~30 slots and a 64-bit division each [inferred: they fire on the oscillators' wraps and edges] |
+| `chord` | TE | **~70**, 72 max | path count | one 64-frame loop of 65 slots |
+| `cluster` | TE | **~149**, 153 max | path count | five passes of a 63-frame loop (22 slots, ~30 around each pass), a 63-frame loop of 24, a 64-frame one of 1 |
+| `digital` | TE | **~66**, 68 max | path count | one 64-frame loop of 60 slots |
+| `electric` | TE | **~129**, 130 max | path count | one 64-frame loop of 123 slots |
+| `ep` | TE | **~195–237** by mode, 211–253 max | path count | P1's zone (its top 3 bits) picks one of seven 64-frame loops (105–136 slots); by zone, before the tail: 0–1 177, 2 181, 3 190, **4 174**, 5 180, 6 193, **7 205**. A second 12-way selector then picks one of five tails (63/64-frame loops) for 21–31 more. `opz estimate` reaches only zone 7's loop |
+| `fm003b` | TE | **~315**, 321 max | path count | one 64-frame loop: 244 slots and three small helper calls per frame (~40); the ADSR callback three times per block. The heaviest, ~1.9× the per-voice budget |
+| `ministringshort` | TE | **~200**, 202 max | path count | three 64-frame loops (135, 55, 3 slots) |
+| `organ` | TE | **~153–187** by mode, 174–208 max | path count | P1's zone picks one of six 64-frame loops (84–118 slots), then four 63-frame loops (~49 per sample); by zone: **0, 3, 4 153**, 1 180, **2 187**, 5 160, 6 174, 7 183 |
+| `sampleplayergain` | TE | **~131**, 136 max | path count | every drum pack and the user samples on tracks 1–4: a 64-frame loop of 95 slots and a 63-frame one of 18, per-octave shift loops once per block. It reads its sample in SDRAM every frame: those stalls aren't counted |
+| `saw013a` | TE | **~166** between wraps; each wrap adds ~185 (≤ 296, a 64-bit division): ~+17 at C8, ~+52 at G9 | path count | one 64-frame loop of 156 slots whose wrap branch [inferred] divides; the ADSR callback twice per block |
+| `synthsampler` | TE | **~134** (its per-frame division on the fast path), ~165 on the slow one, 217 max | path count | the sampler plugs and the user's sampler recordings: one of two resampling loops over the block's frames (44–48 slots plus an unsigned division per frame), then a 63-frame loop of 43 |
+| `volt` | TE | **~134**, 140 max | path count | one 64-frame loop of 128 slots (+5 on a rare branch) |
+
+**Reading** [inferred]: op-zoo's per-voice figure (167, target 150) is an average for the worst case, 19 voices at
+once. Under it: `chord`, `digital`, `electric`, `volt`, `sampleplayergain`, `cluster`, `analoga` below the top
+octaves and `synthsampler` on its fast division; `saw013a` sits on it (~166). Over it: `fm003b` (~315), `ep`
+(195–237), `ministringshort` (~200), half of `organ`'s zones (174–187) and, at the top of the keyboard, `analoga` and
+`saw013a`, whose edge corrections grow with pitch ([engines.md](engines.md#cpu-budget)). TE leans on the shared pool
+instead: the stage leaves ~3,180 per sample for every voice together (265,000 − 61,500 per block), which holds ~10
+voices of `fm003b`, ~13 of `ep` at its heaviest and 19 of anything at 167 or less; the OS kills a voice past it.
+op-zoo's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
+
+op-zoo's instruments are measured in each engine's README (`opz cycles`).
