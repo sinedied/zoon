@@ -72,7 +72,7 @@ also bind anyone testing by hand.
 11. **Never use a two-folder-deep upload path** (`samplepacks/user/x.aif`): the device drops it silently and still
     reports success ([protocol.md](protocol.md#write-rules)).
 12. **Never commit or share TE material**: firmware (`*.zfw`, `*.ldr`), keys, TE engines, dumps, decompiled code.
-    `dev/firmware-dump/` is git-ignored and `npm run guard` enforces it ([firmware.md](firmware.md)).
+    `.gitignore` keeps them out: `dev/firmware-dump/`, `*.zfw`, `*.ldr`, `*.key`, `keys/` ([firmware.md](firmware.md)).
 
 ### Always
 

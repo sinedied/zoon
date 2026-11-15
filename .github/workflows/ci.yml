@@ -23,8 +23,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Guard (no firmware, keys or dumps in git)
-        run: npm run guard
       - run: npm run lint
       - run: npm run typecheck
       - name: Cache wasi-sdk

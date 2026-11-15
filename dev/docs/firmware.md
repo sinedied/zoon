@@ -4,8 +4,8 @@ The update package, update mode and its console, how to dump **your own** firmwa
 and the CFW plan. Labels: [README](README.md#evidence-labels).
 
 **Hard rule:** op-zoo never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can
-be found. `dev/firmware-dump/` is git-ignored and `npm run guard` (also in CI) refuses `*.zfw`, `*.ldr`, `*.key`,
-`keys/` and anything under `dev/firmware-dump/` except its README.
+be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/firmware-dump/` except its
+README out of git.
 
 ## The `.zfw` update package
 
