@@ -2,7 +2,7 @@
 
 Two ways to run an engine before it meets an OP-Z:
 
-- **opzsim** (`src/`): the engine built for the host and driven by a scenario through op-zoo's model of the OP-Z
+- **opzsim** (`src/`): the engine built for the host and driven by a scenario through zoon's model of the OP-Z
   engine host, with the ABI checks. Fast, renders WAVs, gives the golden hashes. `opz sim`, `opz golden`, `opz check`.
 - **the device bench** (`device/`): the engine's Blackfin build run bare-metal in the GNU Blackfin simulator
   (`bfin-elf-run`), for crash checks and cycle counts. `opz crashcheck`, `opz cycles`.
@@ -67,7 +67,7 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
 | `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |
-| `ws_fx_engine(track, flags)` | FX1 (8) or FX2 (9) runs the op-zoo effect linked for it (`--fx1`/`--fx2`, `host_set_fx_engine`) with its plug flags (0x20 squared sends): init with the track, its buffer capped at the track's pool. The track keeps its bytes (give it the engine's preset); `ws_fx_model` puts a model back. 0, −1 none linked, −2 not FX1/FX2 or the engine under test's track, −3 refused |
+| `ws_fx_engine(track, flags)` | FX1 (8) or FX2 (9) runs the zoon effect linked for it (`--fx1`/`--fx2`, `host_set_fx_engine`) with its plug flags (0x20 squared sends): init with the track, its buffer capped at the track's pool. The track keeps its bytes (give it the engine's preset); `ws_fx_model` puts a model back. 0, −1 none linked, −2 not FX1/FX2 or the engine under test's track, −3 refused |
 | `ws_fx_engine_mem(track)` | the buffer that effect asked for (memRequest, bytes; it got at most FX1's 2 MB or FX2's 256 KB), −1 when the track runs a model |
 | `ws_contract()`, `ws_contract_probes()`, `ws_contract_host()` | the engine contract checks opzsim warns about: a bit per problem, the probe renders so far, the OS-handled bytes render read |
 | `ws_input()`, `ws_gain(q31)` | an effect's input for the next block (128 values) and its `gain` |
@@ -90,7 +90,7 @@ the source's FX1/FX2 send feeds it, exactly as `opzsim --source` (bit-identical)
 its scenario `input` or `ws_loop_input`. A loop plays in the lead's place in either build, so `ws_source(5, …)` with
 a loop mixes both.
 
-**op-zoo effects on FX1/FX2.** `npm run opz -- wasm engines/NAME --fx1 engines/FX --fx2 engines/FX` (`make wasm
+**zoon effects on FX1/FX2.** `npm run opz -- wasm engines/NAME --fx1 engines/FX --fx2 engines/FX` (`make wasm
 FX1_DIR=… FX2_DIR=…`, entry points renamed `opzfx1_*`, `opzfx2_*`; with `--source` too) writes
 `NAME+fx1-FX+fx2-FX.wasm`: after `ws_setup`, `ws_fx_engine(8|9, flags)` runs them in the chain in place of TE's
 models, with the same ABI checks as the engine under test (its gain is 1, its timing and contract stats are not
@@ -148,16 +148,16 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 **The chain** (`chain on`, `opzsim --chain`, `host_chain(1)`): per instrument track the track filter (biquad on
 the `rFilterCoeffs` grid, resonance drive, bass-track make-up; skipped with plug flag `0x04`, `flags`/`--flags`), the
 DC blocker, the mixer's group level × 8, the FX1/FX2 sends (squared for FX1's delay or a plug with flag `0x20`) and
-the dry crossfade by FX1/FX2's byte 12, the drum and synth buses and their soft clip; **FX1 = op-zoo's delay**
-(tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = op-zoo's fdn reverb** (TE's `fdnreverb`, plug 43:
+the dry crossfade by FX1/FX2's byte 12, the drum and synth buses and their soft clip; **FX1 = zoon's delay**
+(tempo-synced to the FX timing, P1 feedback, P2 tone) and **FX2 = zoon's fdn reverb** (TE's `fdnreverb`, plug 43:
 six feedback delay lines with allpasses, P1 decay, P2 damping and low cut, the FX timing as pre-delay; `fx2 reverb`
-or `--fx2 reverb` for op-zoo's model of TE's `reverb`, plug 35: P1 decay, P2 low cut and early taps), both wet-only
+or `--fx2 reverb` for zoon's model of TE's `reverb`, plug 35: P1 decay, P2 low cut and early taps), both wet-only
 with pan as balance, then their filter and DC blocker. `fx1`/`fx2` (`--fx1`/`--fx2`, `host_set_fx_model`) pick
-another effect from the OP-Z's slot lists, each op-zoo's model of TE's plug: **dist** (99: four 2×-rate drive stages,
+another effect from the OP-Z's slot lists, each zoon's model of TE's plug: **dist** (99: four 2×-rate drive stages,
 P1 drive, P2 low-pass then low cut, bend), **crush** (109: a sample-and-hold rate reducer with a level-dependent
 hold, P2 smoother resonant above 181, bend) and **chorus2** (13: two cross-mixed lines on a triangle LFO, P1 speed,
 P2 depth), plus reverb and fdnreverb on either track (each slot has its own state; a model is offered on a track
-only if TE's memory request fits its pool). Then the master plug, op-zoo's **chorus** (39: four LFO taps on the
+only if TE's memory request fits its pool). Then the master plug, zoon's **chorus** (39: four LFO taps on the
 mono sum, master P1 = amount, 0 = bypass; skipped when an effect under test is on master), the master filter, DC
 blocker,
 compressor (driven by the mixer's punch level) and the master level × drive (master P2). FX1, FX2 and

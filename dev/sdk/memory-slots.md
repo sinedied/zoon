@@ -2,7 +2,7 @@
 
 Every engine is linked for one fixed address window, chosen by its `memoryslot`, and only runs there. The OS loads
 **every** engine listed on the unit at boot, so two engines in one slot overwrite each other and crash the OP-Z, and a
-slot used once on a unit stays used. This file is op-zoo's allocation record: `npm run opz -- new` reads it and
+slot used once on a unit stays used. This file is zoon's allocation record: `npm run opz -- new` reads it and
 appends to it, `opz catalog` checks against it, and `packages/core/src/engine/slots.ts` holds the same tables as
 constants (a test keeps them equal).
 
@@ -27,10 +27,10 @@ how much it uses.
 | op-free (its engines and the rest of its allocation range, which it fills top down) | 2, 3, 5, 6, 7; 28–57; 63, 64, 65, 67, 69, 71–76, 80, 81, 84–87 |
 | nobody | 0 (where a definition without a slot lands); 90–255 (not proven safe on hardware); 256 and up (alias 0–255) |
 
-A unit can carry op-free's engines and op-zoo's at the same time, so op-zoo avoids every slot op-free uses or will
+A unit can carry op-free's engines and zoon's at the same time, so zoon avoids every slot op-free uses or will
 use, not only the ones it has released (op-free's `sdk/docs/memory-slots.md`, 2026-11-03).
 
-## op-zoo's range
+## zoon's range
 
 What is left, allocated top down in each class. `opz new` takes the 5 KB class first, then 10 KB when it is full;
 `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
@@ -46,7 +46,7 @@ at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 ## Allocations
 
-One row per op-zoo engine, added by `opz new` in the same change that adds the engine. Removing an engine from the
+One row per zoon engine, added by `opz new` in the same change that adds the engine. Removing an engine from the
 repository does not free its slot if it was ever installed on a unit: mark the row `retired` instead of deleting it.
 Status: `scaffolded` (not released yet), `released` (in the catalog; same plug id as before: an engine keeps the
 one `opz new` gave it for life), `test` (a test engine in [dev/test-engines](../test-engines/README.md): the shared

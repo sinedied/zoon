@@ -1,6 +1,6 @@
 # Open questions and hardware checklist
 
-The unknowns that matter for op-zoo, and the hardware checks that settle them. Numbers (Q-NN, H-xx) are op-free's
+The unknowns that matter for zoon, and the hardware checks that settle them. Numbers (Q-NN, H-xx) are op-free's
 (`research/OPEN_QUESTIONS.md`) so evidence can be traced. When a check passes, update the doc it belongs to and
 upgrade the label to [proven] with the date. Labels: [README](README.md#evidence-labels).
 
@@ -12,19 +12,19 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Does reinstalling TE's `.zfw` recover a unit after a deliberately bad `os.ldr`? | all CFW | update mode runs before the OS [code] | Spare unit only |
 | **Q-50** | Which bytes of a never-used pattern make the OS drop a written pattern? | project patching, tape-FX-per-project | patterns built on a copy of a device-written pattern load (incl. foreign plug ids, long notes); built on a never-used one they stay dark, via file service and content mode [proven] | Bisect on a disposable project (`copy_pattern` of a used pattern, then change byte ranges) |
 | **Q-39** | What happens when the project open on the device is reloaded by a write (playback, current pattern, unsaved edits)? | restoring the open project | reload calls `0x80108644`, `0x801091ac` after `loadProject` [code]; unsaved edits likely lost [inferred] | Checklist #3b |
-| **Q-41** | Does a StateSync `$09` bank write persist without `debug-save`? | live pattern edits (not planned) | receiver sets no dirty flag [code]; notes saw persistence after `debug-save` + reload [notes] | Not needed by op-zoo (file-service writes) |
+| **Q-41** | Does a StateSync `$09` bank write persist without `debug-save`? | live pattern edits (not planned) | receiver sets no dirty flag [code]; notes saw persistence after `debug-save` + reload [notes] | Not needed by zoon (file-service writes) |
 | **Q-43** | Does content mode check project files on import? | content-mode project restore | not found in code | Checklist #5 (device-written files only) |
 | **Q-51** | Do staged copies stay in `user/inbox/` after a sync (flash space for big uploads)? | large restores | finalise copies, then two yaffs calls that are not unlink [inferred: stays] | `0x21` listing in update mode before/after a push (checklist #7) |
-| — | Does a stalled sync apply anything? A two-engine update hung on `patch.json` (op-zoo's old upload window, fixed 2026-11-18); after a power cycle the OP-Z had the **first engine's new plug version** | whether a stopped push can leave a half-applied install | files are finalised and `patch.json` imported only after the last queued file arrived; `$55` aborts [code `0x80128324`, `0x80127338`]; the observation [proven 2026-11-18, one run] contradicts it | `systeminfo/system.log` (update mode) after a deliberately stopped two-engine push: which `Download complete` and import lines appear |
+| — | Does a stalled sync apply anything? A two-engine update hung on `patch.json` (zoon's old upload window, fixed 2026-11-18); after a power cycle the OP-Z had the **first engine's new plug version** | whether a stopped push can leave a half-applied install | files are finalised and `patch.json` imported only after the last queued file arrived; `$55` aborts [code `0x80128324`, `0x80127338`]; the observation [proven 2026-11-18, one run] contradicts it | `systeminfo/system.log` (update mode) after a deliberately stopped two-engine push: which `Download complete` and import lines appear |
 | — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | one-tap content mode in the app | [notes]; flag file `contentmode.plz` [code] | Checklist #1 |
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
 | **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | master effects | slot map can hold it, OS would render it [code]; every current engine would crash there | Only with an engine that has a master mode, on a disposable project |
 | **H-R2** | Does an FX plug on the tape track run and sound right? | **effects on tape slots 2–10**, `gater` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
-| **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. op-zoo's tape engines write `!playing` too | A/B with an engine that never writes it |
+| **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. zoon's tape engines write `!playing` too | A/B with an engine that never writes it |
 | **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
-| **Q-13** | Does mic/line input reach our FX? | FX on external input | yes per manual p.54–55; input is summed into the FX input buffers [code] | Hear it with an op-zoo FX on FX1 |
+| **Q-13** | Does mic/line input reach our FX? | FX on external input | yes per manual p.54–55; input is summed into the FX input buffers [code] | Hear it with a zoon FX on FX1 |
 | **Q-16 (H-16)** | Are memory slots 90–255 safe? | more engine slots | nothing references `0x81C09000`–`0x826FFFFF` except the content-mode disk [code] | Probe engine with an audible canary in slots 90 and 255 |
 | **Q-08** | Do flags `0x04`, `0x08`/`0x10` behave on the device as read? | engine manifests | [code, app + device] | One test engine, flags 4 then 24, rollback by version bump |
 | **Q-25/Q-27 (H-S1/H-S2)** | Does a third-party pack written one folder deep + our plug load and play; does our engine get its slices? | curated sample packs | [code] yes; first run failed on a two-level path (Q-49) | Tiny test kit at `samplepacks/<ours>.aif`, empty slot, skip probe, rollback by `remove` |
@@ -40,9 +40,9 @@ receive the panned signal [code, [host.md](host.md#pan-and-level-the-engines-job
 Q-44 the bank arrives part by part on `$0B` acks [proven]; Q-49 uploads must be one folder deep [code + proven];
 Q-28 never use the `import` op [code]; Q-52 `os.ldr` is readable with console `0x19`, no key [proven].
 
-## Host fidelity questions (op-zoo, [host.md](host.md))
+## Host fidelity questions (zoon, [host.md](host.md))
 
-op-zoo's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain the simulator models. The
+zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain the simulator models. The
 [hardware A/B checklist](#hardware-ab-checklist-host-fidelity) below runs them.
 
 | Id | Question | Blocks | Evidence so far | Settled by |
@@ -80,7 +80,7 @@ sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and c
 envelope (RMS per block), pitch track, stereo balance.
 
 **Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (dev/cli/src/ab). `snapshot` is a
-read-only quick backup over the file service (an op-zoo backup zip the app restores from, plus each project file
+read-only quick backup over the file service (a zoon backup zip the app restores from, plus each project file
 for `--project`); take it right before a run. `run` sends a sequence's MIDI
 (only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the
 OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo,
@@ -134,7 +134,7 @@ written) and white noise (192–255, item 2). Install on a synth track of the sp
 
 When an item passes, update [host.md](host.md) and the simulator, and upgrade the label to [proven] with the date.
 
-## Hardware checklist for op-zoo's experimental features
+## Hardware checklist for zoon's experimental features
 
 **Before every item**: TE's app closed; a fresh full backup (MIDI: ids 0, 1, 3–12; content mode: `projects/`,
 `config/`, every slot folder); **every user sample (flag 2) in a slot** (compare `plugs.json` with the slot map);
@@ -187,7 +187,7 @@ Rollback: write the pre-test backup of B again.
 1. On a spare unit, or the main unit right after a verified full backup: change slots, a project, a user preset.
 2. Content mode: copy back `projects/`, `config/userPresets.dat` and every user sample into its original slot
    folder (same file names); delete `._*`; eject (import + cleanup + restart).
-3. Normal mode: push the backed-up `settings/slotConfiguration.json` (and reinstall op-zoo engines/patch if any).
+3. Normal mode: push the backed-up `settings/slotConfiguration.json` (and reinstall zoon engines/patch if any).
 4. Read back ids 0, 1, 3–12; compare with the backup: slot map identical, user-sample plug ids identical, projects
    byte-identical; content mode again (read-only): `userPresets.dat` identical; no user sample in no slot.
 Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would
@@ -195,7 +195,7 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
 
 ### 6. Tape becomes an FX (H-R2, then per project)
 
-1. Install a tested op-zoo FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run
+1. Install a tested zoon FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run
    first). Read back. On the tape track, count the pages (expect two, Q-Z17).
 2. On a disposable project: tape + black key 2; mark two tracks for tape (shift + track on tape); play. Expect our
    effect on the marked tracks; tape + black key 1 restores `tapetwo`.
@@ -209,7 +209,7 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
 5. Program tape steps with notes on different keys: each step opens the gate as its key says (the hold key for the
    note's length, ×¼ … ×4, the ratchets, left/right, the half-volume octave); live keys gate too with the sequencer
    stopped; the steps stay with the pattern after a restart. Is the hold gate's length the step's note length?
-6. Back to `tapetwo` (tape + black key 1) and to another op-zoo effect on tape: the marked tracks are not left
+6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.
 Rollback: write the original project; tape + black key 1; restore the slot map.
 

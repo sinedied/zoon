@@ -1,23 +1,23 @@
-# @op-zoo/core
+# @zoon/core
 
-Everything op-zoo does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync
+Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync
 probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app
 (`packages/app/`) and the dev CLI (`dev/cli/`) use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
 
 The protocol logic, timings and safety rules are ported from [op-free](https://github.com/mutlisensor/op-free)
-(MIT), whose Python and TypeScript tools were proven on hardware; the code here is op-zoo's own.
+(MIT), whose Python and TypeScript tools were proven on hardware; the code here is zoon's own.
 
 ## Quick start
 
 ```ts
-import { MessageQueue, Opz, quickBackup, backupToZip, readSnapshot, planRestore, runRestore } from "@op-zoo/core";
+import { MessageQueue, Opz, quickBackup, backupToZip, readSnapshot, planRestore, runRestore } from "@zoon/core";
 
 // Web MIDI: a push-style input becomes the pull-style transport the library wants.
 const queue = new MessageQueue((m) => output.send(m));
 input.onmidimessage = (e) => queue.push(e.data);
 const opz = new Opz(queue, { log: console.log });
 
-const backup = await quickBackup(opz, { app: "op-zoo 0.1.0", label: "before restore", engines: catalogLookup });
+const backup = await quickBackup(opz, { app: "zoon 0.1.0", label: "before restore", engines: catalogLookup });
 download(backupToZip(backup));
 
 const plan = planRestore(await readSnapshot(opz), olderBackup);   // show plan.slotChanges, warnings, blocked
@@ -66,19 +66,19 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 | Module | Exports |
 |---|---|
-| settings | `SlotMap`, `PlugsFile`, `DevicePlug`, `parseSlotMap`/`parsePlugs`/`serialize*`, `slotGrid` (`SlotCell` with name and origin `te`/`user-sample`/`op-zoo`/`other`/`empty`), `setCell`, `getCell`, `diffSlotMaps`, `sameSlots`, `assignments`, `unassignedUserSamples`, `slotMapProblems` |
+| settings | `SlotMap`, `PlugsFile`, `DevicePlug`, `parseSlotMap`/`parsePlugs`/`serialize*`, `slotGrid` (`SlotCell` with name and origin `te`/`user-sample`/`zoon`/`other`/`empty`), `setCell`, `getCell`, `diffSlotMaps`, `sameSlots`, `assignments`, `unassignedUserSamples`, `slotMapProblems` |
 | project | `parseProject` (version, tempo, per pattern track plugs, note count, `used`), `projectProblems`, `getTrackPlug`, `setTrackPlug` (copy), `usedPatterns`, `projectPath`, `projectDownloadId`, `emptyProjectLike`, `makeDemoProject`, `defaultPattern`, `defaultGlobal` |
 | patch | `buildPatch` (auto_import, empty `tracks`, device preset keys), `buildPresetsPush` (top-level `plugs[]`), `bundleProblems`, `deviceInstallProblems`, `presetProblems` |
-| userpresets | `parseUserPresets` (strict), `userPresetsProblems`, `emptyUserPresets`, `storedUserPresets` (what a start loads, by plug id), `bakeUserPresets(current, entries)` (a new record per op-zoo plug the file doesn't list yet; a listed plug is skipped, its record untouched) |
+| userpresets | `parseUserPresets` (strict), `userPresetsProblems`, `emptyUserPresets`, `storedUserPresets` (what a start loads, by plug id), `bakeUserPresets(current, entries)` (a new record per zoon plug the file doesn't list yet; a listed plug is skipped, its record untouched) |
 | trackrules | Content-mode folders (`sampleSlotFolder`, `parseSampleSlotPath`), `lockedSlot`, `engineSlotProblem`, `plugSlotProblem` |
 
 ### Backup and restore
 
 | Export | What |
 |---|---|
-| `quickBackup(opz, { app, label, engines })` | Active project, settings, ten projects, op-zoo engines installed (from the catalog: they can't be read back) |
+| `quickBackup(opz, { app, label, engines })` | Active project, settings, ten projects, zoon engines installed (from the catalog: they can't be read back) |
 | `addDiskToBackup(backup, disk)` | Full backup: user samples from the content-mode slot folders (matched to flag-2 plugs by `crc32("samplepacks/user/<name>")`), config files, newer disk copies of projects; factory packs listed, not copied |
-| `backupToZip`, `backupFromZip` | Zip with `op-zoo.json` (`BackupManifest`: files with size and SHA-256, a summary); reading checks everything and throws `BackupError` |
+| `backupToZip`, `backupFromZip` | Zip with `zoon.json` (`BackupManifest`: files with size and SHA-256, a summary); reading checks everything and throws `BackupError` |
 | `readSnapshot`, `snapshotFromBackup` | `DeviceSnapshot` from the device, or from the safety backup made just before a restore |
 | `planRestore`, `runRestore` | `RestorePlan` (cell changes, projects with the open one last, engines, warnings, blocked) → engines, slot map, projects (the project open at run time written last); stops at the first failure and reports what was applied |
 | `planDiskRestore(disk, backup, current)`, `runDiskRestore` | The content-mode part of a full restore: user samples into their slot folders, config files, projects; each write read back. `current` must be the settings read from the OP-Z just before content mode (not the backup's): a sample file the plan would push out of every slot is refused unless it is a factory pack those settings name |
@@ -109,17 +109,17 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
   back on a difference.
 - User samples (flag 2) are never left in no slot (content mode would delete them), never replaced in a plan, and a
   restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
-- TE engine names, memory slots in use, plug ids outside op-zoo's range, plug versions ≥ 128 and paths more than one
+- TE engine names, memory slots in use, plug ids outside zoon's range, plug versions ≥ 128 and paths more than one
   folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
 - The open project is restored last.
-- `config/userPresets.dat` only ever gains a record for an op-zoo plug it doesn't list yet, after strict checks
+- `config/userPresets.dat` only ever gains a record for a zoon plug it doesn't list yet, after strict checks
   (size, version, no plug twice, no mask bit past 13, clean round trip); no existing record changes.
 
 ## What is proven on hardware, and what is not
 
 Proven by op-free on a real OP-Z (firmware 1.2.45) and ported unchanged: the file service (open, pulls, sync jobs,
 200-byte parts, pacing, completion rules, CRC skip, one-folder rule), downloads 0, 1 and 3–12, project writes and
-reload, patch.json import, the `$07` play state burst. op-zoo's own `FileSession` replays op-free's recorded
+reload, patch.json import, the `$07` play state burst. zoon's own `FileSession` replays op-free's recorded
 transcripts in the tests (`test/vectors/`).
 
 Not proven: the text-command length byte (`~len & 0x7F` with `len` = command length, from the firmware notes),

@@ -1,18 +1,18 @@
 # AGENTS.md
 
-op-zoo: tools and curated sounds for the teenage engineering OP-Z.
+zoon: tools and curated sounds for the teenage engineering OP-Z.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
-| `packages/core/` | `@op-zoo/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
+| `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
 | `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/bench/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
-| `engines/` | Curated op-zoo engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
+| `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
 | `dev/test-engines/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
 | `docs/brand/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg` |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |

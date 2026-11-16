@@ -57,7 +57,7 @@ content-mode paths are relative to `/yaffs2/user/`.
 
 | Enter | Mode | Exposes | Notes |
 |---|---|---|---|
-| Plain power-on | **Synth (normal)** | USB/BLE MIDI, SysEx file service, StateSync, USB audio | All op-zoo MIDI work. "Manual save mode": hold PROJECT at power-on [manual p.32] |
+| Plain power-on | **Synth (normal)** | USB/BLE MIDI, SysEx file service, StateSync, USB audio | All zoon MIDI work. "Manual save mode": hold PROJECT at power-on [manual p.32] |
 | Hold **TRACK** at power-on, or `restart-into-content` | **Content** ("OP-Z Disk") | USB mass storage of a fresh FAT RAM disk: `projects/`, `config/`, `bounces/`, `samplepacks/` slot view, `rejected/` | Eject or press PLAY → import → restart. **No `settings/`, no `engines/`.** Deletes unassigned user samples. All track LEDs green ([content.md](content.md#content-mode-disk)) |
 | Hold **SCREEN** at power-on, or `restart-into-bootloader` | **Update** ("OP-Z Boot"; named "OP-Z" on a 1.1.35 bootloader, 2026-11-12) | Disk for the `.zfw` and `systeminfo/` (crash logs, `system.log`, versions); CDC serial **root console** | Bootloader only, always reachable. Kick LED blinks white [manual p.63]. Factory reset: SCREEN + STOP for 1 s (removes all user content) ([firmware.md](firmware.md)) |
 
@@ -72,7 +72,7 @@ content mode.
 masked to 7 bits: `restart-into-content` (20 = `0x14`) → `0x6B`. Handled in `Midi.cpp` [notes]. `packages/core`
 builds only the four "allowed" commands below and refuses every other string.
 
-| Command | Effect | op-zoo use |
+| Command | Effect | zoon use |
 |---|---|---|
 | `restart-into-content` | Sets the `contentmode.plz` flag [code], restarts into content mode | **Allowed after the hardware check** ([open-questions #1](open-questions.md#1-restart-into-content-switches-to-content-mode)), and only after every user sample is in a slot |
 | `restart-into-synth` | Restart into normal mode | Allowed after a check |

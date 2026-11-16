@@ -20,7 +20,7 @@ The commands look for it in `--toolchain DIR`, then `$OPZ_BFIN_TOOLCHAIN`, then 
 
 It needs Homebrew's `gmp`, `mpfr`, `libmpc` and `isl` (installed if missing), `curl` and the Xcode command line tools.
 It is idempotent: an installed tool of the right version is kept, downloads are reused once their hash matches. Sources
-and builds go to `~/.cache/op-zoo/toolchain` (no spaces allowed in that path or the prefix: GNU's sub-configures break
+and builds go to `~/.cache/zoon/toolchain` (no spaces allowed in that path or the prefix: GNU's sub-configures break
 on them).
 
 Two fixes to the GDB 18.1 simulator, applied by the script, are needed on macOS/arm64:

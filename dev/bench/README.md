@@ -1,4 +1,4 @@
-# op-zoo bench
+# zoon bench
 
 The engine workbench: play and tune an OP-Z engine in the browser before it meets an OP-Z. A dev tool (not shipped),
 same stack and design language as the app (Vite + Lit + TS, [packages/app/DESIGN.md](../../packages/app/DESIGN.md)).
@@ -16,7 +16,7 @@ It needs the WebAssembly toolchain once (macOS: `brew install llvm lld wasi-libc
 
 ## What plays
 
-The engine's real fixed-point C, linked with op-zoo's model of the OP-Z host (`dev/sim/src` + `dev/sim/wasm/websim.c`)
+The engine's real fixed-point C, linked with zoon's model of the OP-Z host (`dev/sim/src` + `dev/sim/wasm/websim.c`)
 into one WebAssembly module (`npm run opz -- wasm <engine>`), run block by block in an AudioWorklet at 44.1 kHz. It is
 the same code as opzsim, so the same bits (tests render scenarios both ways, with and without the OS chain, and compare
 every sample): what the host model does is what you hear. That is the OS around the engine (envelopes, parameter
@@ -87,7 +87,7 @@ Top to bottom, in one column on a phone:
   level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars, default 3/16; the fdn
   reverb's pre-delay) and the track's LFO. No pan or level: the OS pins them at centre and full on FX tracks (only the
   LFO moves them). Each track's **reset** gives it its default back (FX1 delay, FX2 fdn reverb). The picks are kept in
-  this browser. Under TE's effects each picker lists the **op-zoo** effects of `engines/` the OP-Z offers on that
+  this browser. Under TE's effects each picker lists the **zoon** effects of `engines/` the OP-Z offers on that
   track (trackmask `0x100` FX1, `0x200` FX2, or neither FX bit; never a tape-only effect, never the engine under
   test): one picked is linked into the module (`opz wasm … --fx1/--fx2 <fx>`, a rebuild the first time, rebuilt when
   it changes), runs in TE's effect's place (`ws_fx_engine`, its plug flags, its first preset's bytes, its P1/P2 by
@@ -108,7 +108,7 @@ picked); then **Synth**, its source, which plays in the lead track's place so th
 - **engine**: a synth of `engines/` (supasaw at first) on the lead, played by the keys and drawn on the OP-Z with its
   rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
   (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
-- **loop**: op-zoo's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
+- **loop**: zoon's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
   deterministic) or a WAV/AIFF file dropped or chosen (decoded, its first 60 s resampled to 44.1 kHz; one chosen before
   the audio started plays once it starts), with **start** and **stop**; it plays through `ws_loop_input`, and the
   lead's mix row (sends, pan, level) sits under it.

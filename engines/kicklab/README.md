@@ -12,7 +12,7 @@ driven and destroyed.
 | Keys | a 24-key kit ([below](#the-kit)); each octave press moves the whole kit 12 semitones |
 | P1 **pitch** | whole semitones as TE's drum sampler reads its P1: −32 (0) … −1 (123), 0 in a centre detent (124–132), +1 (133) … +31 (255), read every block |
 | P2 **drive** | the key's family path in three zones: clean (0) → punchy (85: the kit as voiced) → driven (170) → destroyed (255), continuous between |
-| Attack, decay, sustain, release | the OP-Z's drum envelope as op-zoo maps it: attack 0–100 ms, decay 20 ms–2 s, sustain = a hold up to 0.5 s, release = the fall's curve (0 straight, 255 held then dropping); each key adds its own exponential under the fall |
+| Attack, decay, sustain, release | the OP-Z's drum envelope as zoon maps it: attack 0–100 ms, decay 20 ms–2 s, sustain = a hold up to 0.5 s, release = the fall's curve (0 straight, 255 held then dropping); each key adds its own exponential under the fall |
 | Velocity | level as TE's engines, plus the transient's level and the drive (neutral at 100) |
 | Filter, resonance, sends, LFO, portamento | the OP-Z's own (no flag `0x04`; portamento does nothing on a drum track) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (70 %); the output is capped 2 dB over the clean body's peak, about −11 dBFS at level 200, velocity 100, −7 dBFS at most |

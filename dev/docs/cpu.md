@@ -13,13 +13,13 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 | **Block wall** | 580,499 cycles per block = **9,070 per sample** (1.45 ms at 400 MHz) | everything: the OS, the instrument voices, the four effect calls, the tasks (UI, USB). Over it: glitches and starved tasks; a call that never returns freezes the unit ([engines.md](engines.md#cpu-budget)) [code] |
 | **Instrument stage** (tracks 1–8: renders, the OS's filter and mix) | **timed**: over 290,000 in one block (4,531 per sample) the OS kills a voice at once; over 265,000 three blocks running (4,141 per sample), one per block | its own share ~61,500 per block (961 per sample) with 8 tracks and 19 voices; that leaves ≈ 167 per sample per voice (target 150) [code, estimate] |
 | **Tape, FX1, FX2, master** (`renderFX`) | **untimed, never killed** | after the instrument stage: tape first (`0x80119536`), then FX1 and FX2 (they hear the tape's sends in the same block) [code]; master works in place on the main mix. Whatever they take comes out of the same wall, after the instruments: with the instruments at their sustained limit, ~4,900 per sample are left for the four calls and the OS's other work, whose share is not measured |
-| **Selecting a plug** on an FX or the tape track | `init`, with **interrupts masked** | TE's tape clears its 2 MB there: ~524,000 cycles, about 90 % of a block (four one-store-per-cycle `memset` calls) [code, estimate]. op-zoo's effects clear nothing in `init` |
+| **Selecting a plug** on an FX or the tape track | `init`, with **interrupts masked** | TE's tape clears its 2 MB there: ~524,000 cycles, about 90 % of a block (four one-store-per-cycle `memset` calls) [code, estimate]. zoon's effects clear nothing in `init` |
 
 ## How the numbers are made
 
-- **`opz cycles <engine>`** (op-zoo's engines, and `--binary FILE` for any classic-Blackfin `.engine`): the device
+- **`opz cycles <engine>`** (zoon's engines, and `--binary FILE` for any classic-Blackfin `.engine`): the device
   build run in the GNU Blackfin simulator ([dev/sim/README.md](../sim/README.md#the-device-bench)); per case the steady
-  mean and the worst block. op-zoo's tables give **steady** (the knobs still, the effect settled) and **max** (a knob
+  mean and the worst block. zoon's tables give **steady** (the knobs still, the effect settled) and **max** (a knob
   moving, a key fading).
 - **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless,
   Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one
@@ -49,13 +49,13 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 | `dist` on tape | TE | **~464** | estimate | four stages × 2× oversampling: 4 × 127 iterations of 56 slots |
 | `crush` on tape | TE | ~64 | estimate | |
 | `chorus2` on tape | TE | ~74 | estimate | |
-| [`gater`](../../engines/gater/README.md) | op-zoo | 14 closed, ~50 open, ~105 on its edges; 172 max | `opz cycles` | |
-| [`grit`](../../engines/grit/README.md) | op-zoo | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
-| [`orbit`](../../engines/orbit/README.md) v3 | op-zoo | steady / max: chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus 129 / 133, ensemble 176 / 181, phaser 2, 4 at 122 / 171, 154 / 203; off 18; a key change ≤ 249 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6). v3: 4 stages at most, a 32 × 16 multiply per stage, the return's clamps as saturating shifts |
+| [`gater`](../../engines/gater/README.md) | zoon | 14 closed, ~50 open, ~105 on its edges; 172 max | `opz cycles` | |
+| [`grit`](../../engines/grit/README.md) | zoon | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
+| [`orbit`](../../engines/orbit/README.md) v3 | zoon | steady / max: chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus 129 / 133, ensemble 176 / 181, phaser 2, 4 at 122 / 171, 154 / 203; off 18; a key change ≤ 249 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6). v3: 4 stages at most, a 32 × 16 multiply per stage, the return's clamps as saturating shifts |
 
 **Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464) and `reverb`
 (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the instabilities seen when
-TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). op-zoo's
+TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). zoon's
 effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the ballpark of an instrument voice:
 an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops (on the tape,
 to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), H-R2).
@@ -66,7 +66,7 @@ to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), 
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
-| [`rebound`](../../engines/rebound/README.md) v11 | op-zoo | steady / max: 111 / 112 at P2's centre, 114 / 116 modulated, 120 / 122 with the stereo mix (P2 left); 91–94 holding, 130 in a hold's fade block; the filter at either end +1–2 | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant; v6 107 / 130. v7's per-block additions cost ~4; with its segment set-up inlined, four of the six loops lost their hardware loop (120 / 141): kept out of line |
+| [`rebound`](../../engines/rebound/README.md) v11 | zoon | steady / max: 111 / 112 at P2's centre, 114 / 116 modulated, 120 / 122 with the stereo mix (P2 left); 91–94 holding, 130 in a hold's fade block; the filter at either end +1–2 | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant; v6 107 / 130. v7's per-block additions cost ~4; with its segment set-up inlined, four of the six loops lost their hardware loop (120 / 141): kept out of line |
 
 ## Instruments
 
@@ -90,13 +90,13 @@ per call); `analoga` drives its own envelope and makes none. Every figure is TE'
 | `synthsampler` | TE | **~134** (its per-frame division on the fast path), ~165 on the slow one, 217 max | path count | the sampler plugs and the user's sampler recordings: one of two resampling loops over the block's frames (44–48 slots plus an unsigned division per frame), then a 63-frame loop of 43 |
 | `volt` | TE | **~134**, 140 max | path count | one 64-frame loop of 128 slots (+5 on a rare branch) |
 
-**Reading** [inferred]: op-zoo's per-voice figure (167, target 150) is an average for the worst case, 19 voices at
+**Reading** [inferred]: zoon's per-voice figure (167, target 150) is an average for the worst case, 19 voices at
 once. Under it: `chord`, `digital`, `electric`, `volt`, `sampleplayergain`, `cluster`, `analoga` below the top
 octaves and `synthsampler` on its fast division; `saw013a` sits on it (~166). Over it: `fm003b` (~315), `ep`
 (195–237), `ministringshort` (~200), half of `organ`'s zones (174–187) and, at the top of the keyboard, `analoga` and
 `saw013a`, whose edge corrections grow with pitch ([engines.md](engines.md#cpu-budget)). TE leans on the shared pool
 instead: the stage leaves ~3,180 per sample for every voice together (265,000 − 61,500 per block), which holds ~10
 voices of `fm003b`, ~13 of `ep` at its heaviest and 19 of anything at 167 or less; the OS kills a voice past it.
-op-zoo's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
+zoon's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
 
-op-zoo's instruments are measured in each engine's README (`opz cycles`).
+zoon's instruments are measured in each engine's README (`opz cycles`).

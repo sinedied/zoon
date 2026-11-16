@@ -1,6 +1,6 @@
 # my_engine
 
-<!-- Made from op-zoo's synth template by `opz new`. This page is the engine's one-page manual: the app shows its first
+<!-- Made from zoon's synth template by `opz new`. This page is the engine's one-page manual: the app shows its first
 paragraph in the catalog. Rewrite it as the engine becomes yours; keep the table's rows up to date. -->
 
 A synth for the bass, lead, arp and chord tracks: two saws, the second detuned, through a low-pass that follows the

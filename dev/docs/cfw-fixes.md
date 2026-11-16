@@ -1,6 +1,6 @@
 # CFW fixes
 
-OS bugs found while building op-zoo that a custom firmware should fix, collected as they turn up. Each entry: what
+OS bugs found while building zoon that a custom firmware should fix, collected as they turn up. Each entry: what
 users hit, the cause in OS 1.2.45, a fix idea, what works on stock firmware meanwhile. A fix becomes a mod only
 through the [CFW approach](firmware.md#cfw-approach) (patches to the user's own `os.ldr`, recovery proven first).
 Addresses are 1.2.45 device addresses. Labels: [README](README.md#evidence-labels).
@@ -12,7 +12,7 @@ Addresses are 1.2.45 device addresses. Labels: [README](README.md#evidence-label
 
 ## CF-1: the track filter's skip flag sticks after a pattern change
 
-- **Symptom**: a plug with flag `0x04` (it filters itself: TE's `analoga`, op-zoo's `ph3`) gets the OS track filter on
+- **Symptom**: a plug with flag `0x04` (it filters itself: TE's `analoga`, zoon's `ph3`) gets the OS track filter on
   top of its own after some pattern changes, when another engine plays on its track in another pattern: a doubled
   resonance, clicks as the cutoff moves. It sticks until a restart or a lucky voice allocation. The other way, the
   other engine can play unfiltered. Heard with `ph3` [proven 2026-11-14, by ear]; reproduced in the simulator [num].

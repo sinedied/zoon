@@ -1,5 +1,5 @@
 ---
-name: op-zoo
+name: zoon
 description: Field instrument for the OP-Z — the device's own grid, keys and dial colours as the interface.
 colors:
   aluminium: "#e6e7e8"
@@ -83,7 +83,7 @@ components:
     textColor: "{colors.paper}"
     rounded: "{rounded.pad}"
     height: "92px"
-  slot-key-op-zoo:
+  slot-key-zoon:
     backgroundColor: "{colors.dial-green}"
     textColor: "{colors.ink}"
   slot-key-user-sample:
@@ -96,11 +96,11 @@ components:
     height: "36px"
 ---
 
-# Design System: op-zoo
+# Design System: zoon
 
 ## Overview
 
-op-zoo is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware:
+zoon is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware:
 aluminium paper with black ink in light mode, a black panel with white ink in dark mode (following the system), 1px
 hairlines, condensed lowercase legends, tabular numerals, and round and rounded-square keys. The device's own grid
 (tracks × ten black keys) is the interface wherever sounds are shown. It refuses the cloud-dashboard look: no
@@ -118,7 +118,7 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
 - Dark mode swaps to **panel-black** / **panel-surface** with white ink; keys invert (white keys on black).
 
 ### Named Rules
-- **The Dial Rule:** green = kept / safe / op-zoo engine; blue = yours (your samples) / selected; yellow = will
+- **The Dial Rule:** green = kept / safe / zoon engine; blue = yours (your samples) / selected; yellow = will
   change; red = destructive or error. Never use a dial colour for decoration, and never without a word or label
   beside it.
 - **The Knob Exception:** on the engines page a dial glyph wears its knob's colour on the OP-Z (green, blue, yellow,
@@ -162,7 +162,7 @@ back-up key (soft drop shadow plus a 6px halo ring), slot keys (a 2px bottom lip
 ## Components
 
 ### Wordmark and icons
-The logo spells **op-zoo**: light geometric monoline lowercase "op-z", then two OP-Z encoder dials as the "oo", each a
+The logo spells **zoon**: light geometric monoline lowercase "z" and "n" around two OP-Z encoder dials as the "oo", each a
 ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "+" socket (yellow tilted 10°, red
 almost upright). In the app (`oz-logo`, top bar and rail) letters, rings and the "+" follow the ink; in dark mode the
 "+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
@@ -184,7 +184,7 @@ active = blinking yellow, done = green, error = red, skipped = outlined. The pha
 happening in plain words; screen readers get the phase and count.
 
 ### Slot keys (signature)
-Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; op-zoo
+Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; zoon
 engines are green; a pending change gets the yellow ring and shows the old name struck through.
 
 ### Slot grid

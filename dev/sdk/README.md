@@ -1,4 +1,4 @@
-# op-zoo engine SDK
+# zoon engine SDK
 
 Everything needed to write a synth, drum or effect engine for the OP-Z: the C headers, three templates, the linker
 script and the memory-slot allocations. The simulator is in [dev/sim](../sim/README.md), the Blackfin toolchain in
@@ -9,12 +9,12 @@ in [engines/](../../engines/README.md).
 |---|---|
 | [include/opz_engine.h](include/opz_engine.h) | The ABI: entry points, callback table, envelope record (level, stage, the gate as `OPZ_ADSR_GATE`), state budgets, export table, Q31 helpers |
 | [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
-| [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with op-zoo's knob mapping |
+| [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with zoon's knob mapping |
 | [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, gain, hard and soft clip, sine folder, bit crusher |
 | [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the workbench, compiled to plug.json's values on the device |
 | [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
-| [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, op-zoo's range and allocations |
+| [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, zoon's range and allocations |
 
 ## Workflow
 
@@ -151,12 +151,12 @@ FINAL (0x8000) at 0x11A00000
 ```
 
 The loader refuses a bad marker or checksum, any block outside the window, a missing export table or export.
-`verifyEngine(bytes, manifest)` runs the same checks plus op-zoo's slot rules (`opz verify`).
+`verifyEngine(bytes, manifest)` runs the same checks plus zoon's slot rules (`opz verify`).
 
 ## Manifest and presets
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
-`validateManifest` and `validatePresets` in `validate.ts`). Plug ids: op-zoo's 62000–62999; `opz new` picks one and
+`validateManifest` and `validatePresets` in `validate.ts`). Plug ids: zoon's 62000–62999; `opz new` picks one and
 the engine keeps it for life, released or not (the OP-Z updates a plug in place only under its id). A release
 (`opz release`, `opz catalog`) needs a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
 [engines/README.md § The engines page](../../engines/README.md#the-engines-page). `engine_version` and `plug.version` are one byte on the device: keep them
@@ -249,5 +249,5 @@ its kit and its P2 paths in two tables.
 
 ## Sources
 
-This SDK is op-zoo's own, written from the interface documentation of the sibling project op-free (MIT), whose
+This SDK is zoon's own, written from the interface documentation of the sibling project op-free (MIT), whose
 reverse-engineering notes are the evidence for the ABI above. No teenage engineering code, engines, firmware or data.

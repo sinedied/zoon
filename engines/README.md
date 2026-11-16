@@ -1,6 +1,6 @@
 # Engines
 
-op-zoo's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this
+zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this
 folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI
 (`npm run opz -- --help`). Test engines live in [dev/test-engines](../dev/test-engines/README.md).
 
@@ -81,8 +81,8 @@ server (`npm run dev`) also shows unreleased engines that have a doc, with their
 The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
 `CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the
 description, `icon.svg` and the status row). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
-an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@op-zoo/core`
-(the OS loader's checks plus op-zoo's slot rules) and refuses it when that fails.
+an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@zoon/core`
+(the OS loader's checks plus zoon's slot rules) and refuses it when that fails.
 
 ## From idea to catalog
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-11-03T16:45:00+01:00",
-  "title": "Design System: op-zoo",
+  "title": "Design System: zoon",
   "extensions": {
     "colorMeta": {
       "aluminium": {
@@ -9,7 +9,7 @@
         "displayName": "Aluminium",
         "tonalRamp": ["#0b0c0d", "#1f2023", "#44474c", "#5f6268", "#93969b", "#c3c5c8", "#e6e7e8", "#f4f4f3"]
       },
-      "dial-green": { "role": "semantic", "displayName": "Dial green: kept, safe, op-zoo" },
+      "dial-green": { "role": "semantic", "displayName": "Dial green: kept, safe, zoon" },
       "dial-blue": { "role": "semantic", "displayName": "Dial blue: yours, selected" },
       "dial-yellow": { "role": "semantic", "displayName": "Dial yellow: will change" },
       "dial-red": { "role": "semantic", "displayName": "Dial red: destructive, error" }
@@ -89,7 +89,7 @@
     "rules": [
       {
         "name": "The Dial Rule",
-        "body": "Green kept/op-zoo, blue yours/selected, yellow will change, red destructive. Always with a word beside it.",
+        "body": "Green kept/zoon, blue yours/selected, yellow will change, red destructive. Always with a word beside it.",
         "section": "colors"
       },
       {

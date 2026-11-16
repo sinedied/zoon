@@ -1,6 +1,6 @@
 # my_engine
 
-<!-- Made from op-zoo's effect template by `opz new`. This page is the engine's one-page manual: the app shows its first
+<!-- Made from zoon's effect template by `opz new`. This page is the engine's one-page manual: the app shows its first
 paragraph in the catalog. Rewrite it as the engine becomes yours; keep the table's rows up to date. -->
 
 An echo for FX1 and FX2, synced to the tempo, whose repeats darken as they fade.

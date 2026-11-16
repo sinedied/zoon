@@ -1,6 +1,6 @@
 # Content: plugs, slots, presets, samples, projects
 
-What the device stores and how op-zoo may read or change it. Transport: [protocol.md](protocol.md). Labels:
+What the device stores and how zoon may read or change it. Transport: [protocol.md](protocol.md). Labels:
 [README](README.md#evidence-labels).
 
 ## Engine, plug, slot
@@ -41,7 +41,7 @@ record `+0`, below).
 | `crc32(samples path)` (any value) | the user's own samples, flag 2 [proven, 12 of 12] |
 | 60000+ | user plugs by convention [notes] |
 | 60900–60999 test, 61000–61399 released, **61400–61499** sample packs | op-free |
-| **62000–62999** (handed out from 62900, each engine's for life; 62901 the test engines' probe) | **op-zoo** (`packages/core` `PLUG_IDS`) |
+| **62000–62999** (handed out from 62900, each engine's for life; 62901 the test engines' probe) | **zoon** (`packages/core` `PLUG_IDS`) |
 
 Plug record limits: `samples` ≤ 95 characters; `flags` **one byte**; `version` **one byte, keep < 128** (the app
 compares it signed); engine `version` and `memoryslot` one byte each [code].
@@ -62,7 +62,7 @@ The OS reads the byte in six places (`getPlugFlags` `0x800fc198`) [code]:
 No flag changes voicing: voices are fixed per track; note style (param 17) picks poly/mono/legato.
 
 **Trackmask** (u16, bit *n* = track *n*): drums `0x1`–`0x8`, synths `0xF0`, FX1 `0x100`, FX1/FX2 `0x300`, tape
-`0x400`, master `0x800`. Informational only: the device never reads it; op-zoo uses it to decide where to offer an
+`0x400`, master `0x800`. Informational only: the device never reads it; zoon uses it to decide where to offer an
 engine. Never offer an instrument on tracks 8–11, nor any current engine on master (`out = NULL`,
 [engines.md](engines.md#effects-renderfx)).
 
@@ -114,12 +114,12 @@ bit is set, for installed plugs. A wrong size/version → no user presets load t
 preset rewrites the file from RAM: the user's presets are lost [code]. `plugPresets.dat` has the same layout.
 
 **Bake rules** (op-free `presets bake`): content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask
-bit past 13, parse→write round-trips; back the file up; change only op-zoo plug ids' records (a free id-0 record for
+bit past 13, parse→write round-trips; back the file up; change only zoon plug ids' records (a free id-0 record for
 a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in
 place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even
 if the device had none; an identical checksum is skipped.
 
-op-zoo's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@op-zoo/core`) is stricter: the app offers it
+zoon's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@zoon/core`) is stricter: the app offers it
 only for engines an install just **added** (their plug id was not in `plugs.json`), and only a plug with **no
 record** gets one (a free id-0 record, zeroed). A plug the file already lists is skipped and its record left byte
 for byte, so presets the user stored always win; updates never bake. The app takes a full safety backup first

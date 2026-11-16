@@ -20,7 +20,7 @@ the author are expected, the app is published on GitHub Pages)*
 ## Product Purpose
 
 A pocket companion for the OP-Z: one-tap backups and restores of the device, stored in the browser and exportable
-as a single zip with metadata; then installation of curated op-zoo engines with a clear view of which slots change
+as a single zip with metadata; then installation of curated zoon engines with a clear view of which slots change
 and a way back to the current state; and an experimental "tape becomes an FX for this project" feature. Success:
 the owner trusts it enough to make a backup before every session and to restore without fear.
 
@@ -36,13 +36,13 @@ from a single HTML file on a phone.
   light or on stage. *(inferred)*
 - Device modes matter: normal mode speaks MIDI (settings, slot map, projects); content mode (hold *track* at
   power-on) is a USB disk (samples, presets, config) and only desktop Chrome/Edge can read/write it.
-- Teenage engineering's own app must be closed while op-zoo talks to the device.
+- Teenage engineering's own app must be closed while zoon talks to the device.
 - Writes to the device can lose the owner's work: every write is backed up (unless the owner turns the safety
   backup off because they keep their own), shown, confirmed and verified.
 
 ## Capabilities and Constraints
 
-- Quick backup over Web MIDI (slot map, plugs, 10 projects, op-zoo engines in use); full backup adds the
+- Quick backup over Web MIDI (slot map, plugs, 10 projects, zoon engines in use); full backup adds the
   content-mode disk where the browser allows. Backups live in IndexedDB; download, share, upload as zip.
 - Restore: one tap, one confirm sheet with the diff; automatic pre-restore backup (on by default, can be turned
   off on the Device page); verify and roll back.
@@ -56,8 +56,9 @@ from a single HTML file on a phone.
 
 ## Brand Commitments
 
-- Name **op-zoo**. The logo spells it in light geometric lowercase, the "oo" drawn as two OP-Z encoder dials
-  (yellow, red); sources in `docs/brand/`.
+- Name **zoon**: Greek for "living being", the root of "zoo": new life for the OP-Z, its "z" a nod to the OP-Z. The
+  logo spells it in light geometric lowercase, the "oo" drawn as two OP-Z encoder dials (yellow, red); sources in
+  `docs/brand/`.
 - Must follow the **teenage engineering / OP-Z design language: minimal, esthetic and functional** (owner's
   explicit requirement).
 - Mobile first; must work great on tablet and desktop.

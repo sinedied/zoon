@@ -1,7 +1,7 @@
 ---
 name: opz-engine
 description: >-
-  Use when creating, changing, testing or releasing an OP-Z sound engine in the op-zoo repo: a new synth (bass, lead,
+  Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a new synth (bass, lead,
   arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, or the tape track), its DSP code in
   engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
   count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page
@@ -9,7 +9,7 @@ description: >-
   "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
   "release engine", "engine doc/icon",
   `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI
-  (the engines page's code included), backups/restores or installing through the app, the @op-zoo/core device
+  (the engines page's code included), backups/restores or installing through the app, the @zoon/core device
   package, firmware dumps or custom firmware (CFW) work.
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
 ---

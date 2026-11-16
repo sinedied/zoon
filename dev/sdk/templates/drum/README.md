@@ -1,6 +1,6 @@
 # my_engine
 
-<!-- Made from op-zoo's drum template by `opz new`. This page is the engine's one-page manual: the app shows its first
+<!-- Made from zoon's drum template by `opz new`. This page is the engine's one-page manual: the app shows its first
 paragraph in the catalog. Rewrite it as the engine becomes yours; keep the table's rows up to date. -->
 
 A drum voice for the kick, snare, perc and sample tracks: a tuned sine that falls in pitch at the hit, blended with

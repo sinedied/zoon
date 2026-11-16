@@ -1,9 +1,9 @@
 # Engines
 
-The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and op-zoo's build
+The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and zoon's build
 pipeline. Source: op-free `sdk/docs/engine-abi.md`, `memory-slots.md`, `research/cpu-budget.md`,
-`research/toolchain-setup.md`, corrected by op-zoo's own reading of the OS and TE's engines ([host.md](host.md):
-what the OS does with each parameter, and the engine contract). op-zoo's own SDK (`dev/sdk`: headers, templates,
+`research/toolchain-setup.md`, corrected by zoon's own reading of the OS and TE's engines ([host.md](host.md):
+what the OS does with each parameter, and the engine contract). zoon's own SDK (`dev/sdk`: headers, templates,
 linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`dev/cli`) implement this. Labels:
 [README](README.md#evidence-labels).
 
@@ -15,7 +15,7 @@ new ──► sim ──► golden ──► build ──► verify ──► cr
 
 | Step | Command (see `npm run opz -- --help`) | Gate |
 |---|---|---|
-| Scaffold | `npm run opz -- new <name> --kind synth\|drum\|fx` | picks a free op-zoo plug id and memory slot, records them |
+| Scaffold | `npm run opz -- new <name> --kind synth\|drum\|fx` | picks a free zoon plug id and memory slot, records them |
 | Simulate | `npm run opz -- sim …` | hear it (`--chain` or `chain on`: through the OS's filter, mixer, FX and master); host checks (state budget, adds-into-`out`, voice freeing) and the [engine contract](host.md#the-engine-contract) |
 | Golden | `npm run opz -- golden <name>` | render hashes committed; re-render only for intended sound changes |
 | Build | `npm run opz -- build <name>` | `bfin-elf-gcc` into the slot window, LDR pack; linker refuses overflow |
@@ -99,7 +99,7 @@ note's state); TE's instruments clear it in every `onNoteOn` too.
   `[11]` on instrument tracks]: gain = level × velocity × a per-track gain × a key-tracked gain, panned with
   `L = min(2(1 − p), 1)`, `R = min(2p, 1)`, ramped a quarter per block ([host.md](host.md#pan-and-level-the-engines-job)).
   TE's loudest voice is level 255 × velocity 127 × 0.5 (bass, arp) × 0.8 = **−8 dBFS** × the oscillator's peak;
-  `OPZ_VOICE_PEAK` (−12 dBFS) is the oscillator peak op-zoo's helpers assume [proven against TE's saw].
+  `OPZ_VOICE_PEAK` (−12 dBFS) is the oscillator peak zoon's helpers assume [proven against TE's saw].
 - Bigger per-voice buffers: a static pool in the slot (shared by all tracks using the engine).
 
 ## Effects: `renderFX`
@@ -126,7 +126,7 @@ the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
 Pools sit at `0x8112B21C` + `0x000000` / `0x200000` / `0x240000` / `0x440000` [code]. TE requests: chorus 16 KB,
 chorus2 32 KB, reverb 114 KB, fdnreverb 239 KB, delay/tapetwo 2 MB. TE's reverb, fdnreverb and tapetwo clear their
 whole pool in `init` (interrupts masked; tapetwo 2 MB); TE's delay never clears it and mutes its output until the
-line was written once. op-zoo: clear big buffers progressively in `renderFX`, not in `init`.
+line was written once. zoon: clear big buffers progressively in `renderFX`, not in `init`.
 
 ## Parameters
 
@@ -205,7 +205,7 @@ missing → 0) [code]:
 |---|---|
 | **TE (never use)** | 4 ep · 9 tapetwo, 10 sampleplayergain, 13 fm003b, 16 saw013a, 18 organ, 27 analoga · 59 chord, 60 chorus, 61 delay, 62 digital, 66 reverb, 68 synthsampler, 70 volt, 77 electric, 78 dist, 79 crush, 82 ministringshort, 83 cluster, 88 chorus2, 89 fdnreverb |
 | op-free (avoid: a user may run both) | 50 KB 7, 6, 5, 3, 2 · 10 KB 57→28 · 5 KB 87→84, 81, 80, 76→71, 69, 67, 65→63 |
-| **op-zoo** (allocated top down; authority `dev/sdk/memory-slots.md`, `packages/core` `OP_ZOO_SLOTS`) | 50 KB **1** · 10 KB **26→19, 17, 15, 14, 12, 11, 8** · 5 KB **58**. Slot 0 is the missing-slot fallback: avoid |
+| **zoon** (allocated top down; authority `dev/sdk/memory-slots.md`, `packages/core` `ZOON_SLOTS`) | 50 KB **1** · 10 KB **26→19, 17, 15, 14, 12, 11, 8** · 5 KB **58**. Slot 0 is the missing-slot fallback: avoid |
 
 Rules: **one engine per slot, ever** (all `plugs.json` engines load at boot; the later path overwrites the earlier,
 whose pointers then jump into foreign code). **Removing a plug never frees its slot** (orphan definitions still

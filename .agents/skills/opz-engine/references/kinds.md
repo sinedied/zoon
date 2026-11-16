@@ -127,4 +127,4 @@ on a broken rule.
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
     MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Unheard on hardware (H-R2):
     say so to the user and offer checklist #6 of `dev/docs/open-questions.md`.
-- **Never master:** `out` is NULL on master; it needs a dedicated in-place mode that op-zoo doesn't support yet.
+- **Never master:** `out` is NULL on master; it needs a dedicated in-place mode that zoon doesn't support yet.

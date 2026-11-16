@@ -30,7 +30,7 @@ with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Ever
 | `$62` | host→ | `~len & 0x7F`, ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
 | `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
 | `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
-| `$0F`, `$13`, `$15`, `$61` | | [notes] | MIDI-config query, autosave flag, sample visualisation, gate step: not used by op-zoo |
+| `$0F`, `$13`, `$15`, `$61` | | [notes] | MIDI-config query, autosave flag, sample visualisation, gate step: not used by zoon |
 
 ## File-service session
 
@@ -43,7 +43,7 @@ push : $52 (active 1)                               → $35 for syncjob.json (id
 close: $52 (active 0), $55
 ```
 
-| Step | op-free values (pacing and completion corrected by op-zoo from the firmware) |
+| Step | op-free values (pacing and completion corrected by zoon from the firmware) |
 |---|---|
 | Server id | `0x4242` (any u16) |
 | Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |
@@ -156,7 +156,7 @@ until boot; a brand-new engine path loads at once [proven]. Bump both versions o
 
 **Boot file `settings/plugs_patch.json`**: imported at boot (after `plugs.json` and the slot map, before the preset
 caches), then **deleted even if it fails to parse**; also imported at once when written (path contains
-`patch.json`). It restores RAM-only presets for one restart. Only op-zoo `plugs[]` entries; a crash inside its import
+`patch.json`). It restores RAM-only presets for one restart. Only zoon `plugs[]` entries; a crash inside its import
 repeats at every start. Not served, so it can't be read back [code; hardware check H-7 not run].
 
 ## Recipes
@@ -165,7 +165,7 @@ repeats at every start. Not served, so it can't be read back [code; hardware che
 |---|---|
 | Install an engine | back up ids 0/1 → `[engines/<n>.engine, settings/patch.json, (settings/slotConfiguration.json)]` → read 0/1 back, check plug, engine definition, slots → on mismatch push the backed-up slot map |
 | Assign / move / restore slots | push only `settings/slotConfiguration.json`; read back id 0; compare. op-free never writes `plugs.json` directly |
-| Remove a plug | `{"operation":"remove","plugId":N}` (+ a slot map without it); refuse flag-2 plugs and packs op-zoo did not write |
+| Remove a plug | `{"operation":"remove","plugId":N}` (+ a slot map without it); refuse flag-2 plugs and packs zoon did not write |
 | Prove an unreadable file landed | push it, then push the identical file again: it must be **skipped** |
 | Write a project | see [content.md § Project files](content.md#project-files) |
 
@@ -198,4 +198,4 @@ open project.
 Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads
 (patterns 1…N of project `address >> 4`, RAM only, no dirty flag, Q-41) are risky: compressed bank > 65,504 B wraps
 onto itself, address ≥ `0xA0` writes past the ten projects (no bounds check), a failed inflate leaves a half-written
-bank [code]. op-zoo writes projects through the file service instead.
+bank [code]. zoon writes projects through the file service instead.

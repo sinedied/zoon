@@ -3,7 +3,7 @@
 The update package, update mode and its console, how to dump **your own** firmware, the map of the OS for CFW work,
 and the CFW plan. Labels: [README](README.md#evidence-labels).
 
-**Hard rule:** op-zoo never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can
+**Hard rule:** zoon never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can
 be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/firmware-dump/` except its
 README out of git.
 
@@ -91,7 +91,7 @@ command reads raw NAND pages.
 
 ## Dumping your firmware (`opz firmware`)
 
-op-zoo's dev CLI (`dev/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
+zoon's dev CLI (`dev/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
 `dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share
 anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
 

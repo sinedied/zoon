@@ -9,7 +9,7 @@
 
 **Back up, restore and extend your teenage engineering OP-Z, from your phone.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/sinedied/op-zoo/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/sinedied/op-zoo/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/sinedied/zoon/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/sinedied/zoon/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%3E%3D24-3c873a?style=flat-square)
 ![Lit](https://img.shields.io/badge/ui-lit-324fff?style=flat-square)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-111214?style=flat-square)](LICENSE)
@@ -20,21 +20,21 @@
 
 </div>
 
-op-zoo is a web app that keeps an OP-Z safe and makes it yours. It backs up the whole device in
+zoon is a web app that keeps an OP-Z safe and makes it yours. It backs up the whole device in
 one tap and puts it back, showing exactly what will change first. It also installs curated synths and effects. It's
 built as **one self-contained HTML file** that works offline, mobile first, in the OP-Z's own design language.
 
-The repo is also home to op-zoo's own engines and, later, a curated custom firmware. It ships the TypeScript device
+The repo is also home to zoon's own engines and, later, a curated custom firmware. It ships the TypeScript device
 package, the engine SDK, a simulator and the dev tools to build them.
 
 > [!IMPORTANT]
-> An independent project, not affiliated with teenage engineering. OP-Z is their product and trademark. op-zoo
+> An independent project, not affiliated with teenage engineering. OP-Z is their product and trademark. zoon
 > ships no teenage engineering firmware, engines, keys or artwork. Features marked **experimental** in the app have
 > not been tried on a real OP-Z yet: see the [hardware checklist](dev/docs/open-questions.md).
 
 ## Features
 
-- 💾 **One-tap backup** over USB: what sits in every sound slot, all 10 projects, and the op-zoo engines in use
+- 💾 **One-tap backup** over USB: what sits in every sound slot, all 10 projects, and the zoon engines in use
   (the OP-Z can't give those back).
 - 🗂️ **Full backup** (desktop Chrome/Edge): also reads the content-mode disk, for the audio of your own samples,
   the presets you stored by hand and the device settings.
@@ -70,7 +70,7 @@ Then plug the OP-Z in with a USB-C data cable, switch it on normally, close teen
 |---|---|---|
 | Sound slots of every track (synths, effects, drum kits, your samples) | ✅ | ✅ |
 | The 10 projects | ✅ | ✅ |
-| op-zoo engines in use | ✅ | ✅ |
+| zoon engines in use | ✅ | ✅ |
 | Audio of your own samples | — | ✅ |
 | Presets stored by hand, MIDI and device settings | — | ✅ |
 
@@ -96,12 +96,12 @@ npm run build          # packages/app/dist/index.html
 | Path | What |
 |---|---|
 | [`packages/app/`](packages/app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](packages/app/DESIGN.md)) |
-| [`packages/core/`](packages/core/README.md) | `@op-zoo/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
+| [`packages/core/`](packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/cli/`](dev/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
 | [`dev/bench/`](dev/bench/README.md) | The engine workbench: an engine and the host model in the browser, on an on-screen OP-Z |
-| [`engines/`](engines/README.md) | op-zoo's curated engines; the app embeds the released ones |
+| [`engines/`](engines/README.md) | zoon's curated engines; the app embeds the released ones |
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See [AGENTS.md](AGENTS.md) for
 conventions and the hard rules.
@@ -126,7 +126,7 @@ OP-Z, and its Device page can turn the OP-Z's verbose log on (engine and CPU err
 the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run bench` opens the [workbench](dev/bench/README.md): the engine's C and
-op-zoo's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen
+zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen
 OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters
 ([dev/sdk/README.md](dev/sdk/README.md#tweaks)) get live sliders there and become constants on the device. It needs
 clang with WebAssembly support once: `brew install llvm lld wasi-libc wasi-runtimes` on macOS.
@@ -144,7 +144,7 @@ safety rules are in [dev/docs/firmware.md](dev/docs/firmware.md).
 
 ## Credits
 
-op-zoo stands on the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens
+zoon stands on the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens
 Smit and the op-z-engines contributors): how the OP-Z's file service, engines, projects, samples and firmware work,
 and the hardware checks behind them. op-free in turn credits the
 [opz-firmware-notes](https://github.com/ioma8/opz-firmware-notes) project.
