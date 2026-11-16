@@ -29,7 +29,7 @@ for a release. `opz catalog` checks the row.
 | `orbit` | tape fx | in development | |
 | `grit` | tape fx | in development | |
 | `bonze` | synth | experimental | |
-| `ph3` | synth | experimental | |
+| `ph3` | synth | released | 112–137 per voice by model, worst block 161 |
 
 ## Folder layout
 
