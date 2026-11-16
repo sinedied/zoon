@@ -1,10 +1,10 @@
 import { StoreController } from "@op-zoo/app/state/store.ts";
 import { base } from "@op-zoo/app/styles/shared.ts";
-import { css, html, LitElement, svg, unsafeCSS } from "lit";
-import logo from "../assets/op-zoo.svg";
-import logoDark from "../assets/op-zoo-dark.svg";
+import { css, html, LitElement, unsafeCSS } from "lit";
+import logo from "../assets/zoon.svg";
+import logoDark from "../assets/zoon-dark.svg";
 import { bench } from "../bench.ts";
-import { ARCHIVO, brandPlacement } from "../model/brand.ts";
+import { ARCHIVO, brandPlacement, LETTERS } from "../model/brand.ts";
 import { engineGroups, isTapeFx, pickerLabel } from "../model/engines.ts";
 import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
@@ -25,16 +25,10 @@ import "./wb-source.ts";
 import "./wb-tables.ts";
 import "./wb-tweaks.ts";
 
-/** Below these widths the nav bar folds the picker and MIDI into a menu, then shows the single dial for the wordmark. */
+/** Below these widths the nav bar folds the picker and MIDI into a menu, then drops "bench" beside the wordmark. */
 const NARROW = 640;
 const TINY = 370;
 const BRAND = brandPlacement(ARCHIVO);
-
-/** The logo's yellow dial alone: the nav bar's mark on the narrowest screens (the hub's socket stays dark). */
-const DIAL = svg`<path fill="#f6c700" d="M366.67,54.95 L393.75,50.17 L394.79,56.08 L367.71,60.86 Z M429.21,43.92 L456.29,39.14 L457.33,45.05 L430.25,49.83 Z" />
-  <circle fill="#f6c700" cx="412" cy="50" r="19" />
-  <path fill="#111214" d="M406.85,39.23 L413.15,38.12 L414.60,46.29 L422.77,44.85 L423.88,51.15 L415.71,52.60 L417.15,60.77 L410.85,61.88 L409.40,53.71 L401.23,55.15 L400.12,48.85 L408.29,47.40 Z" />
-  <circle class="ring" cx="412" cy="50" r="45.5" />`;
 
 /** A tape effect's mark next to its name (the native picker writes "[tape]" instead). */
 const TAPE_PILL = html`<span class="pill" title="an effect for the tape track">tape</span>`;
@@ -69,7 +63,7 @@ export class WbApp extends LitElement {
   };
   /** The nav bar on one line: the picker and MIDI go into the menu, the status keeps its dot. */
   declare narrow: boolean;
-  /** Narrower still: the single dial instead of the wordmark. */
+  /** Narrower still: the wordmark alone, "bench" only for screen readers. */
   declare tiny: boolean;
 
   #state = new StoreController(this, store);
@@ -105,24 +99,14 @@ export class WbApp extends LitElement {
         margin-right: var(--s2);
         flex: none;
       }
-      .brand picture,
-      .brand .icon {
+      .brand picture {
         margin-top: var(--logo-top);
       }
+      /* the image is the wordmark's letters, nothing above or below them */
       .brand img {
-        height: 24px;
+        height: ${unsafeCSS((ARCHIVO.logoH * LETTERS).toFixed(2))}px;
         width: auto;
         display: block;
-      }
-      .brand .icon {
-        display: none;
-        width: 18px;
-        height: 18px;
-      }
-      .brand .icon circle.ring {
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 9;
       }
       .brand .word {
         margin-top: var(--word-top);
@@ -271,11 +255,13 @@ export class WbApp extends LitElement {
         justify-content: center;
         padding: 0;
       }
-      :host([tiny]) .brand picture {
-        display: none;
-      }
-      :host([tiny]) .brand .icon {
-        display: block;
+      /* the smallest screens: the wordmark alone ("bench" stays for screen readers) */
+      :host([tiny]) .brand .word {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
       }
       .grow {
         flex: 1;
@@ -813,9 +799,8 @@ export class WbApp extends LitElement {
         <span class="brand">
           <picture>
             <source srcset=${logoDark} media="(prefers-color-scheme: dark)" />
-            <img src=${logo} alt="op-zoo" width="104" height="24" />
+            <img src=${logo} alt="zoon" width="73" height="18" />
           </picture>
-          <svg class="icon" viewBox="362 0 100 100" role="img" aria-label="op-zoo">${DIAL}</svg>
           <span class="word">bench</span>
         </span>
         ${this.narrow ? "" : this.#picker()}

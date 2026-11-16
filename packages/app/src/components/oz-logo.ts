@@ -1,20 +1,22 @@
 import { css, html, LitElement, svg } from "lit";
 
-/** Geometry of docs/brand/op-zoo.svg (viewBox 574 × 133; the letters are 100 tall, the p's stem hangs to 133). */
-const W = 574;
-const H = 133;
-const X = 100;
+/** Geometry of docs/brand/zoon.svg (viewBox 405 × 100: the letters, nothing above or below them). */
+const W = 405;
+const H = 100;
+/** The em the wordmark is sized by: 133 units, so its letters are 100/133 of `size` (as zoon's were). */
+const EM = 133;
 const Z =
-  "M274.00,0.00 L348.00,0.00 L348.00,9.00 L285.33,91.00 L348.00,91.00 L348.00,100.00 L274.00,100.00 L274.00,91.00 L336.67,9.00 L274.00,9.00 Z";
+  "M0.00,0.00 L74.00,0.00 L74.00,9.00 L11.33,91.00 L74.00,91.00 L74.00,100.00 L0.00,100.00 L0.00,91.00 L62.67,9.00 L0.00,9.00 Z";
+const N = "M319.50,100 V45.00 A40.5,40.5 0 0 1 400.50,45.00 V100";
 const YELLOW = {
-  bars: "M366.67,54.95 L393.75,50.17 L394.79,56.08 L367.71,60.86 Z M429.21,43.92 L456.29,39.14 L457.33,45.05 L430.25,49.83 Z",
-  hub: "M393.00,50.00 a19.0,19.0 0 1 0 38.00,0 a19.0,19.0 0 1 0 -38.00,0 Z",
-  plus: "M406.85,39.23 L413.15,38.12 L414.60,46.29 L422.77,44.85 L423.88,51.15 L415.71,52.60 L417.15,60.77 L410.85,61.88 L409.40,53.71 L401.23,55.15 L400.12,48.85 L408.29,47.40 Z",
+  bars: "M92.67,54.95 L119.75,50.17 L120.79,56.08 L93.71,60.86 Z M155.21,43.92 L182.29,39.14 L183.33,45.05 L156.25,49.83 Z",
+  hub: "M119.00,50.00 a19.00,19.00 0 1 0 38.00,0 a19.00,19.00 0 1 0 -38.00,0 Z",
+  plus: "M132.85,39.23 L139.15,38.12 L140.60,46.29 L148.77,44.85 L149.88,51.15 L141.71,52.60 L143.15,60.77 L136.85,61.88 L135.40,53.71 L127.23,55.15 L126.12,48.85 L134.29,47.40 Z",
 };
 const RED = {
-  bars: "M511.61,93.88 L517.32,66.98 L523.19,68.23 L517.47,95.13 Z M524.81,31.77 L530.53,4.87 L536.39,6.12 L530.68,33.02 Z",
-  hub: "M505.00,50.00 a19.0,19.0 0 1 0 38.00,0 a19.0,19.0 0 1 0 -38.00,0 Z",
-  plus: "M512.09,50.74 L513.42,44.48 L521.54,46.20 L523.26,38.09 L529.52,39.42 L527.80,47.54 L535.91,49.26 L534.58,55.52 L526.46,53.80 L524.74,61.91 L518.48,60.58 L520.20,52.46 Z",
+  bars: "M237.61,93.88 L243.32,66.98 L249.19,68.23 L243.47,95.13 Z M250.81,31.77 L256.53,4.87 L262.39,6.12 L256.68,33.02 Z",
+  hub: "M231.00,50.00 a19.00,19.00 0 1 0 38.00,0 a19.00,19.00 0 1 0 -38.00,0 Z",
+  plus: "M238.09,50.74 L239.42,44.48 L247.54,46.20 L249.26,38.09 L255.52,39.42 L253.80,47.54 L261.91,49.26 L260.58,55.52 L252.46,53.80 L250.74,61.91 L244.48,60.58 L246.20,52.46 Z",
 };
 
 function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
@@ -23,14 +25,13 @@ function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
       <g class="solid"><path d=${d.hub} /><path class="plus" d=${d.plus} /></g>
       <path class="cut" fill-rule="evenodd" d="${d.hub} ${d.plus}" />
     </g>
-    <circle class="ring" cx=${cx} cy="50" r="45.5" />`;
+    <circle class="line" cx=${cx} cy="50" r="45.5" />`;
 }
 
 /**
- * The op-zoo wordmark: light monoline "op-z", then two OP-Z encoder dials (yellow, red) as the "oo". Letters, rings
- * and the hubs' "+" follow the ink; in dark mode the "+" is cut out of the hubs. `size` is the full height in px;
- * only the letters take up layout space, the p's stem hangs below them like a descender so the wordmark centres
- * optically next to other content.
+ * The zoon wordmark: light monoline "z" and "n", the "oo" two OP-Z encoder dials (yellow, red). Letters, rings and
+ * the hubs' "+" follow the ink; in dark mode the "+" is cut out of the hubs. `size` is the em in px: the letters are
+ * 100/133 of it, the same size whatever the wordmark.
  */
 export class OzLogo extends LitElement {
   static properties = { size: { type: Number } };
@@ -50,7 +51,7 @@ export class OzLogo extends LitElement {
     .plus {
       fill: currentColor;
     }
-    .ring {
+    .line {
       fill: none;
       stroke: currentColor;
       stroke-width: 9;
@@ -80,24 +81,11 @@ export class OzLogo extends LitElement {
   }
 
   render() {
-    const width = Math.round((this.size * W * 100) / H) / 100;
-    const descender = Math.round((this.size * (H - X) * 100) / H) / 100;
-    return html`<svg
-      viewBox="0 0 ${W} ${H}"
-      width=${width}
-      height=${this.size}
-      style="margin-bottom:-${descender}px"
-      role="img"
-      aria-label="op-zoo"
-    >
-      <g class="ink">
-        <circle class="ring" cx="50" cy="50" r="45.5" />
-        <rect x="115" y="0" width="9" height="133" />
-        <circle class="ring" cx="165" cy="50" r="45.5" />
-        <rect x="230" y="45.5" width="34" height="9" />
-        <path d=${Z} />
-      </g>
-      ${dial(412, "yellow", YELLOW)} ${dial(524, "red", RED)}
+    const px = (units: number) => Math.round((this.size * units * 100) / EM) / 100;
+    return html`<svg viewBox="0 0 ${W} ${H}" width=${px(W)} height=${px(H)} role="img" aria-label="zoon">
+      <path class="ink" d=${Z} />
+      ${dial(138, "yellow", YELLOW)} ${dial(250, "red", RED)}
+      <path class="line" d=${N} />
     </svg>`;
   }
 }

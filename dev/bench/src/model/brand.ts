@@ -1,6 +1,6 @@
 /**
- * Where the nav bar's wordmark and "bench" sit (the validated option C): the logo's letters (the top 100 units of its
- * 133-unit viewBox; the p's stem hangs below) and "bench" (from its ascenders to its baseline) are both centred on the
+ * Where the nav bar's wordmark and "bench" sit (the validated option C): the logo's letters (100 units of its 133-unit
+ * em; zoon has nothing above or below them) and "bench" (from its ascenders to its baseline) are both centred on the
  * line through the middle of the engine picker's text (its baseline minus half its x-height). The picker doesn't
  * move. Pure: the page measures the fonts and applies the offsets.
  */
@@ -14,7 +14,7 @@ export interface FontBox {
 export interface BrandInput {
   /** Height of the picker and of the brand's box (they share their top). */
   boxH: number;
-  /** Rendered height of the wordmark image (its 133 units). */
+  /** The wordmark's em in px: 133 of its units, the letters (its image) 100 of them. */
   logoH: number;
   /** The picker's font: line box, and its x-height (the "x" glyph's ascent). */
   select: FontBox & { xHeight: number };
@@ -22,11 +22,11 @@ export interface BrandInput {
   word: FontBox & { size: number; inkAscent: number };
 }
 
-/** The wordmark's letters span 100 of its 133 units. */
+/** The wordmark's letters span 100 of its 133-unit em. */
 export const LETTERS = 100 / 133;
 
-/** Offsets from the top of the shared box: the line, the wordmark, the single-dial icon (letter height), "bench". */
-export function brandPlacement(m: BrandInput): { centre: number; logoTop: number; iconTop: number; wordTop: number } {
+/** Offsets from the top of the shared box: the line, the wordmark, "bench". */
+export function brandPlacement(m: BrandInput): { centre: number; logoTop: number; wordTop: number } {
   const lineBox = m.select.ascent + m.select.descent;
   const baseline = (m.boxH - lineBox) / 2 + m.select.ascent;
   const centre = baseline - m.select.xHeight / 2;
@@ -35,7 +35,6 @@ export function brandPlacement(m: BrandInput): { centre: number; logoTop: number
   return {
     centre,
     logoTop: centre - letters / 2,
-    iconTop: centre - letters / 2,
     wordTop: centre + m.word.inkAscent / 2 - wordBaselineInBox,
   };
 }

@@ -301,7 +301,7 @@ export class OzApp extends LitElement {
       </header>
       <main>${this.#view()}</main>
       <nav aria-label="sections">
-        <a class="rail-logo" href="#/backups" aria-label="op-zoo home"><oz-logo size="28"></oz-logo></a>
+        <a class="rail-logo" href="#/backups" aria-label="zoon home"><oz-logo size="28"></oz-logo></a>
         ${NAV.map(
           (n) =>
             html`<a href="#/${n.view}" aria-current=${n.view === current ? "page" : "false"}>${n.icon}<span>${n.label}</span></a>`,

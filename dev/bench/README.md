@@ -44,7 +44,7 @@ Top to bottom, in one column on a phone:
   The wordmark's letters and "bench" are centred on the line through the picker's text. Under 640 px the nav bar stays
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
   groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
-  logo's single dial replaces the wordmark).
+  wordmark stands alone, without "bench").
 - **The engine:** its name and summary, its kind and folder.
 - **Tweaks** (folding, open at first; only for an engine with `plug.json` `"tweaks"`): hidden integer parameters read by
   the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs laid out as the
@@ -162,7 +162,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
 | [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
-| [src/assets/](src/assets/) | the op-zoo wordmark, light and dark |
+| [src/assets/](src/assets/) | the zoon wordmark, light and dark |
 
 Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin,
 FX1/FX2's lists and reset, the loop and AIFF decoding, the controller (a build loaded once, a stale one dropped, MIDI

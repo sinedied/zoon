@@ -2,8 +2,8 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/op-zoo-dark.svg">
-    <img src="docs/brand/op-zoo.svg" alt="op-zoo" width="280">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/zoon-dark.svg">
+    <img src="docs/brand/zoon.svg" alt="zoon" width="200">
   </picture>
 </h1>
 

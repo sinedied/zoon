@@ -526,7 +526,7 @@ test.describe("on a phone", () => {
     try {
       await open(page);
       const nav = page.locator("header.top");
-      const brand = (await page.getByRole("img", { name: "op-zoo" }).first().boundingBox())!;
+      const brand = (await page.getByRole("img", { name: "zoon" }).first().boundingBox())!;
       for (const name of [/^build and checks/, /^panic$/, /^menu$/]) {
         const box = (await nav.getByRole("button", { name }).boundingBox())!;
         expect(Math.abs(box.y + box.height / 2 - (brand.y + brand.height / 2)), String(name)).toBeLessThan(14);
