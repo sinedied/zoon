@@ -1,6 +1,6 @@
 /** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables, presets. */
 
-import type { EngineManifest, Preset } from "@op-zoo/core";
+import type { EngineManifest, Preset } from "@zoon/core";
 import {
   API,
   type BuildResult,
@@ -24,7 +24,7 @@ const q = (engine: string) => buildQuery(buildTarget(engine));
 
 export const server = {
   engines: async (): Promise<EngineInfo[]> => json(await fetch(API.engines)),
-  /** Build what `target` links (the engine, a source synth, op-zoo effects on FX1/FX2) if needed. */
+  /** Build what `target` links (the engine, a source synth, zoon effects on FX1/FX2) if needed. */
   build: async (target: BuildTarget): Promise<BuildResult> =>
     json(await fetch(API.build + buildQuery(target), { method: "POST" })),
   async wasm(target: BuildTarget, version: number): Promise<ArrayBuffer> {

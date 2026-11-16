@@ -10,7 +10,7 @@ import {
   quickBackup,
   USER_PRESETS,
   VirtualClock,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import { describe, expect, it, vi } from "vitest";
 import { pickDisk } from "../src/flows/disk.ts";
 import {

@@ -36,7 +36,7 @@ describe("checkOutputDir", () => {
 
   it("accepts a git-ignored folder (this test's scratch folder) and a folder outside every checkout", () => {
     expect(checkOutputDir(join(scratch, "fw"), roots)).toBe(resolveReal(join(scratch, "fw")));
-    const outside = "/op-zoo-nonexistent-test-root/fw";
+    const outside = "/zoon-nonexistent-test-root/fw";
     expect(checkOutputDir(outside, roots)).toBe(outside);
   });
 
@@ -64,7 +64,7 @@ describe("checkOutputDir", () => {
   it("refuses a checkout git cannot answer for", () => {
     const fake = join(scratch, "not-a-repo");
     mkdirSync(fake, { recursive: true });
-    writeFileSync(join(fake, ".git"), "gitdir: /op-zoo-nonexistent-gitdir\n");
+    writeFileSync(join(fake, ".git"), "gitdir: /zoon-nonexistent-gitdir\n");
     expect(() => checkOutputDir(join(fake, "fw"), roots)).toThrow(/git cannot tell/);
   });
 });

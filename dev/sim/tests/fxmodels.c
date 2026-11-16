@@ -1,5 +1,5 @@
 /*
- * Self-tests of the chain's FX2 model, op-zoo's fdn reverb (src/fdn.c), against what TE's fdnreverb measures
+ * Self-tests of the chain's FX2 model, zoon's fdn reverb (src/fdn.c), against what TE's fdnreverb measures
  * (dev/docs/host.md "FX tracks"): the impulse response's onset, the decay time against P1 and P2, the stereo
  * correlation of the tail and the level of a steady input through its gain control. Exit 1 on a failure.
  */

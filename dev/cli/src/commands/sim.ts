@@ -15,7 +15,7 @@ WAVs go to <engine-dir>/build/sim/renders/<scenario>.wav.
   --chain          add the OS's chain after the engine (track filter, mixer, FX1 delay, FX2 reverb, master), as
                    a scenario's \`chain on\`; WAVs go to <scenario>.chain.wav. Goldens stay engine-only
   --fx1 MODEL      FX1's model in the chain unless a scenario says \`fx1 …\`: delay (default), reverb, dist,
-                   crush, fdnreverb, chorus2 (op-zoo's models of TE's effects)
+                   crush, fdnreverb, chorus2 (zoon's models of TE's effects)
   --fx2 MODEL      FX2's, unless \`fx2 …\`: fdnreverb (default), reverb, dist, crush, chorus2
   --source DIR     for an effect: a synth engine playing the instrument tracks into it (else a scenario's
                    \`source DIR\`); with the chain on it reaches the effect through its sends

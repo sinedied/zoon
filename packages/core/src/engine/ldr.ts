@@ -314,7 +314,7 @@ function hex(n: number, width = 8): string {
 
 /**
  * The checks of the OP-Z OS loader (0xAD marker, header checksum, every block inside the slot window, export table
- * magic, required exports by name), plus op-zoo's safety rules for the slot. Pass the manifest (or its slot and kind)
+ * magic, required exports by name), plus zoon's safety rules for the slot. Pass the manifest (or its slot and kind)
  * to check the engine against the plug that will install it.
  */
 export function verifyEngine(

@@ -1,6 +1,6 @@
 /**
  * Conformance with op-free's recorded transcripts (test/vectors/, see README there). The device side of each
- * file-service transcript is replayed against op-zoo's FileSession: a recorded device frame is released once the host
+ * file-service transcript is replayed against zoon's FileSession: a recorded device frame is released once the host
  * has sent the same significant frames that preceded it (adverts, requests, file parts, closes, sync-active changes;
  * keep-alive counts and timing may differ). Host file parts are compared after inflating (fflate compresses
  * differently from the recorder's zlib).

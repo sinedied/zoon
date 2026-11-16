@@ -147,7 +147,7 @@ test("demo: a downloaded backup comes back in as the same backup", async ({ page
     page.waitForEvent("download"),
     page.getByRole("button", { name: "download .zip" }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^op-zoo-.*\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^zoon-.*\.zip$/);
   const file = await download.path();
   await page.getByRole("link", { name: "← backups" }).click();
   const [chooser] = await Promise.all([

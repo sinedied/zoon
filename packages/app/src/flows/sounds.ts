@@ -11,7 +11,7 @@ import {
   type InstallPlan,
   planInstall,
   runInstall,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import type { StepLight } from "../components/oz-steps.ts";
 import type { BackupRecord } from "../services/backup-db.ts";
 import { bundleFromCatalog } from "../services/catalog.ts";

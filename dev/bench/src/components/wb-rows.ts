@@ -1,4 +1,4 @@
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, unsafeCSS } from "lit";
 import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
 import { ARP_STYLE_HINTS, arpParam, enumParam, formatArpRange, P, type ParamView, paramView } from "../model/params.ts";

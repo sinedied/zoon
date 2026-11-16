@@ -1,7 +1,7 @@
 import { css, html, LitElement } from "lit";
 import { base } from "../styles/shared.ts";
 
-export type CellOrigin = "te" | "user-sample" | "op-zoo" | "other" | "empty";
+export type CellOrigin = "te" | "user-sample" | "zoon" | "other" | "empty";
 
 export interface GridCell {
   slot: number;
@@ -22,14 +22,14 @@ export interface GridTrack {
 export const ORIGIN_LABEL: Record<CellOrigin, string> = {
   te: "teenage engineering",
   "user-sample": "your sample",
-  "op-zoo": "op-zoo engine",
+  zoon: "zoon engine",
   other: "other",
   empty: "empty",
 };
 
 /**
  * Every track's ten sound slots at a glance, as rows of keys. Read-only overview: tap a track to list the names.
- * Colour follows the dial meanings: blue your samples, green op-zoo, yellow will change.
+ * Colour follows the dial meanings: blue your samples, green zoon, yellow will change.
  */
 export class OzSlotGrid extends LitElement {
   static properties = {
@@ -122,7 +122,7 @@ export class OzSlotGrid extends LitElement {
         background: var(--blue-fill);
         color: #fff;
       }
-      .k.op-zoo {
+      .k.zoon {
         background: var(--green-fill);
         color: #06140c;
       }
@@ -196,7 +196,7 @@ export class OzSlotGrid extends LitElement {
       <div class="legend label" aria-hidden="true">
         <span><i class="sw" style="background:var(--key-off)"></i>teenage engineering</span>
         <span><i class="sw" style="background:var(--blue-fill)"></i>your samples</span>
-        <span><i class="sw" style="background:var(--green-fill)"></i>op-zoo</span>
+        <span><i class="sw" style="background:var(--green-fill)"></i>zoon</span>
         ${this.tracks.some((t) => t.cells.some((c) => c.changed)) ? html`<span><i class="sw" style="box-shadow:0 0 0 2px var(--yellow-fill)"></i>will change</span>` : null}
       </div>
       <ul>

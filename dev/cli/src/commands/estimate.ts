@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseLdr, verifyEngine } from "@op-zoo/core";
+import { parseLdr, verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { estimate, type HwLoop, parseListing } from "../engine/estimate.ts";
 import { EXIT, guard, parse, paths, run, ToolchainMissing, table, UsageError } from "../engine/util.ts";

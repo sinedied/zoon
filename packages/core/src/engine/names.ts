@@ -1,5 +1,5 @@
 /**
- * Engine names op-zoo must never use. On the OP-Z an engine is the file `engines/<name>.engine`: reusing a name would
+ * Engine names zoon must never use. On the OP-Z an engine is the file `engines/<name>.engine`: reusing a name would
  * replace that engine on a unit that has it.
  */
 
@@ -67,7 +67,7 @@ export const OP_FREE_ENGINE_NAMES: readonly string[] = [
   "vowel",
 ];
 
-/** Why a name can't be an op-zoo engine, or null when it can. */
+/** Why a name can't be a zoon engine, or null when it can. */
 export function engineNameProblem(name: string): string | null {
   if (!ENGINE_NAME_RE.test(name)) {
     return `engine name "${name}": 2–24 characters, lowercase letters, digits and _, starting with a letter`;

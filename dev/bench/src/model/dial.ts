@@ -132,7 +132,7 @@ export function arcPath(cx: number, cy: number, r: number, from: number, to: num
 }
 
 /**
- * The LEGO cross-axle socket of an OP-Z encoder's hub (the op-zoo logo's dials): a plus of arms `len` from the centre
+ * The LEGO cross-axle socket of an OP-Z encoder's hub (the zoon logo's dials): a plus of arms `len` from the centre
  * and `w` wide, turned by `deg`.
  */
 export function crossPath(cx: number, cy: number, len: number, w: number, deg: number): string {

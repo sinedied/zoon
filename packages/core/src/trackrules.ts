@@ -61,13 +61,13 @@ function where(track: number, slot: number): string {
 export function lockedSlot(track: number, slot: number): string | null {
   if (!Number.isInteger(track) || track < 0 || track > TRACK_MASTER) return `track ${track} has no sound slots`;
   if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS_PER_TRACK) return `slot ${slot} does not exist (1 to 10)`;
-  if (track === TRACK_MASTER) return "op-zoo does not change the master track";
+  if (track === TRACK_MASTER) return "zoon does not change the master track";
   if (track === TRACK_TAPE && slot === 1) return "tape slot 1 keeps teenage engineering's tape";
   return null;
 }
 
 /**
- * Why an op-zoo engine may not go in this slot (null: allowed). Synth engines on synth tracks and drum engines on
+ * Why a zoon engine may not go in this slot (null: allowed). Synth engines on synth tracks and drum engines on
  * drum tracks their trackmask names; effects on fx1/fx2 (trackmask), and on tape slots 2–10 when they are effects or
  * declare `tape`; nothing on master.
  */

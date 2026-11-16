@@ -2,7 +2,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
-import type { EngineKind, EngineManifest } from "@op-zoo/core";
+import type { EngineKind, EngineManifest } from "@zoon/core";
 import { exists, paths, ROOT, UsageError } from "./util.ts";
 
 export { rel } from "./util.ts";

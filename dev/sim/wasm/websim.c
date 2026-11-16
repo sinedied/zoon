@@ -111,7 +111,7 @@ static int s_src_params_set;
 #ifndef WS_FX2_NAME
 #define WS_FX2_NAME "fx2"
 #endif
-static Engine s_fx[2];               /* op-zoo effects linked for FX1 and FX2 (make wasm FX1_DIR=... FX2_DIR=...) */
+static Engine s_fx[2];               /* zoon effects linked for FX1 and FX2 (make wasm FX1_DIR=... FX2_DIR=...) */
 static int s_fx_loaded[2];
 
 /* The track the player's notes, knobs and bend reach, and the voices the page shows: the source synth's when one
@@ -290,7 +290,7 @@ WS_EXPORT("ws_panic") void ws_panic(void)
     if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);   /* the tape grid starts its step again */
     s_grid_note = s_grid_step = -1;
     host_chain(g_chain);
-    host_fx_engines_restart();   /* the op-zoo effects on FX1/FX2 start again: no tail either */
+    host_fx_engines_restart();   /* the zoon effects on FX1/FX2 start again: no tail either */
 }
 
 /* Pitch bend of any track in cents, -200..200: FX1/FX2's reaches their effect (dist and crush read it). */
@@ -361,7 +361,7 @@ WS_EXPORT("ws_fx_model") int ws_fx_model(int track, int plug)
     return r;
 }
 
-/* FX1 (8) or FX2 (9) runs the op-zoo effect linked for it (make wasm FX1_DIR=/FX2_DIR=, opz wasm --fx1/--fx2)
+/* FX1 (8) or FX2 (9) runs the zoon effect linked for it (make wasm FX1_DIR=/FX2_DIR=, opz wasm --fx1/--fx2)
  * instead of its model, with its plug flags (0x20 squared sends): init with the track, its buffer capped at the
  * track's pool. The track keeps its bytes: give it the engine's preset with ws_track_param. ws_fx_model puts a
  * model back. Call after ws_setup. 0, -1 when no effect is linked for that track, -2 for another track or the
@@ -379,7 +379,7 @@ WS_EXPORT("ws_fx_engine") int ws_fx_engine(int track, int flags)
     return host_set_fx_engine(track, &s_fx[k], flags) ? -2 : 0;
 }
 
-/* The buffer the op-zoo effect on FX1 (8) or FX2 (9) asked for (memRequest, bytes; it got at most the track's pool),
+/* The buffer the zoon effect on FX1 (8) or FX2 (9) asked for (memRequest, bytes; it got at most the track's pool),
  * or -1 when the track runs a model. */
 WS_EXPORT("ws_fx_engine_mem") int ws_fx_engine_mem(int track)
 {

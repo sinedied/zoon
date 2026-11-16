@@ -1,10 +1,10 @@
 /**
- * op-zoo's slot and plug id allocations: the table in dev/sdk/memory-slots.md (machine-readable, `opz new` appends
+ * zoon's slot and plug id allocations: the table in dev/sdk/memory-slots.md (machine-readable, `opz new` appends
  * to it) plus every `engines/<name>/plug.json` and `dev/test-engines/<name>/plug.json`.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { OP_ZOO_SLOTS, PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem } from "@op-zoo/core";
+import { PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem, ZOON_SLOTS } from "@zoon/core";
 import { listEngines, listTestEngines, readJson } from "./engine-dir.ts";
 import { exists, paths } from "./util.ts";
 
@@ -62,7 +62,7 @@ export function recordAllocation(a: Allocation, root?: string): void {
   writeFileSync(file, lines.join("\n"));
 }
 
-/** Slots and plug ids already taken by op-zoo engines (table rows, engines/*\/plug.json and the test engines'). */
+/** Slots and plug ids already taken by zoon engines (table rows, engines/*\/plug.json and the test engines'). */
 export function usedResources(root?: string): { slots: Map<number, string>; ids: Map<number, string> } {
   const slots = new Map<number, string>();
   const ids = new Map<number, string>();
@@ -79,9 +79,9 @@ export function usedResources(root?: string): { slots: Map<number, string>; ids:
   return { slots, ids };
 }
 
-/** The next free slot of op-zoo's range in a class (top down), or null when the class is full. */
+/** The next free slot of zoon's range in a class (top down), or null when the class is full. */
 export function pickSlot(used: ReadonlyMap<number, string>, classKb: SlotClassKb): number | null {
-  return OP_ZOO_SLOTS[classKb].find((s) => !used.has(s) && slotProblem(s) === null) ?? null;
+  return ZOON_SLOTS[classKb].find((s) => !used.has(s) && slotProblem(s) === null) ?? null;
 }
 
 /** Why `slot` can't go to a new engine, or null. */
@@ -101,7 +101,7 @@ export function pickPlugId(used: ReadonlyMap<number, string>): number | null {
 
 export function plugIdRefusal(id: number, used: ReadonlyMap<number, string>): string | null {
   if (!Number.isInteger(id) || id < PLUG_IDS.first || id > PLUG_IDS.last) {
-    return `plug id ${id} is outside op-zoo's range ${PLUG_IDS.first}–${PLUG_IDS.last}`;
+    return `plug id ${id} is outside zoon's range ${PLUG_IDS.first}–${PLUG_IDS.last}`;
   }
   const owner = used.get(id);
   return owner ? `plug id ${id} is already taken by ${owner}` : null;

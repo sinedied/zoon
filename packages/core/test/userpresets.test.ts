@@ -25,7 +25,7 @@ const presets: Preset[] = [
   { slot: 3, index: 4, name: "low", default_octave: -4, values: values(200) },
 ];
 
-/** A store with a TE plug's hand-stored preset (record 0) and an op-zoo plug listed without presets (record 1). */
+/** A store with a TE plug's hand-stored preset (record 0) and a zoon plug listed without presets (record 1). */
 function storeWithRecords(): Uint8Array {
   const data = emptyUserPresets();
   data.set(utf8("factory"), RECORD(0));
@@ -118,8 +118,8 @@ describe("bakeUserPresets", () => {
     }
   });
 
-  it("refuses plugs that are not op-zoo's, a plug listed twice, and broken presets", () => {
-    expect(() => bakeUserPresets(null, [{ plugId: 10, presets }])).toThrow(/not an op-zoo plug/);
+  it("refuses plugs that are not zoon's, a plug listed twice, and broken presets", () => {
+    expect(() => bakeUserPresets(null, [{ plugId: 10, presets }])).toThrow(/not a zoon plug/);
     expect(() => bakeUserPresets(null, [{ plugId: 61016, presets }])).toThrow(OpzRefusedError);
     expect(() =>
       bakeUserPresets(null, [
@@ -148,7 +148,7 @@ describe("bakeUserPresets", () => {
     const c = v.cases.find((x) => x.name === "bake")!;
     const before = expand(c.before);
     const after = expand(c.after);
-    // vperc (61017, op-free's range) had no record: op-free gave it record 2. The same bake under an op-zoo id.
+    // vperc (61017, op-free's range) had no record: op-free gave it record 2. The same bake under a zoon id.
     const vperc = v.engines.vperc;
     expect(readU32le(after, RECORD(2) + 1752)).toBe(vperc.manifest.plug.id);
     const bake = bakeUserPresets(before, [{ plugId: 62001, presets: vperc.presets }]);

@@ -36,7 +36,7 @@ export class AudioHost {
   async #create(): Promise<void> {
     const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" });
     await context.audioWorklet.addModule(new URL("./worklet.ts", import.meta.url).href);
-    const node = new AudioWorkletNode(context, "op-zoo-bench", {
+    const node = new AudioWorkletNode(context, "zoon-bench", {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],

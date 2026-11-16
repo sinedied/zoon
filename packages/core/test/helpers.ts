@@ -29,7 +29,7 @@ export async function rejection(promise: Promise<unknown>): Promise<Error> {
   throw new Error("expected a rejection");
 }
 
-/** A small op-zoo engine bundle (synth by default). */
+/** A small zoon engine bundle (synth by default). */
 export function bundle(
   name: string,
   over: Partial<EngineManifest> = {},

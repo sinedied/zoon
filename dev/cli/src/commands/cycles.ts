@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { EngineKind } from "@op-zoo/core";
-import { verifyEngine } from "@op-zoo/core";
+import type { EngineKind } from "@zoon/core";
+import { verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { type BenchRun, type CaseResult, runBench, runBinaryBench } from "../engine/bench.ts";
 import { cycleCases } from "../engine/cases.ts";
@@ -27,7 +27,7 @@ treat the numbers as a floor.
   --quick           24 blocks per case instead of 100
   --slot N          link for another slot than plug.json's (SDK templates have none); with --binary, the slot the
                     file loads into (default: the window that holds its blocks)
-  --binary FILE     measure an .engine file as it is, without its source: an engine op-zoo didn't build (TE's,
+  --binary FILE     measure an .engine file as it is, without its source: an engine zoon didn't build (TE's,
                     from a local backup). Its bytes stay in a temporary directory, removed after the run
   --kind KIND       with --binary: synth, drum or fx (default: fx for an effect, synth for an instrument)
   --track NAME      with --binary and an effect: fx1 (default), fx2 or tape

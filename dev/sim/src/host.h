@@ -1,5 +1,5 @@
 /*
- * host.h — opzsim, op-zoo's model of the OP-Z engine host (dev/sim/README.md).
+ * host.h — opzsim, zoon's model of the OP-Z engine host (dev/sim/README.md).
  *
  * Our own model of how the OS calls an engine: 44.1 kHz, 64-frame blocks, 18 parameter words smoothed per block,
  * voices per instrument track adding into one interleaved stereo buffer, effects on separate in/out buffers (master in
@@ -275,7 +275,7 @@ void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23
 int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared
                                                    and its bytes loaded (sim_fx_bytes, as picking the plug). 0, or
                                                    -1 if the OP-Z doesn't offer it there */
-/* FX1 (8) or FX2 (9) runs `e`, an op-zoo effect beside the engine under test (websim's ws_fx_engine), with its plug
+/* FX1 (8) or FX2 (9) runs `e`, a zoon effect beside the engine under test (websim's ws_fx_engine), with its plug
  * flags (0x20 squared sends): its state and its buffer (memRequest, capped at the track's pool as the OS does) start
  * again and init gets the track. The track keeps its bytes (the caller gives the engine's preset); host_set_fx_model
  * puts a model back. 0, or -1 (not FX1/FX2, the track of the engine under test, not an effect). */
@@ -355,7 +355,7 @@ typedef struct SimChorus {
     fract32 line[SIM_CHORUS_LEN];
 } SimChorus;
 
-/* The effects the chain can run on FX1/FX2 (op-zoo's models of TE's plugs), by TE's plug id; and the master's. */
+/* The effects the chain can run on FX1/FX2 (zoon's models of TE's plugs), by TE's plug id; and the master's. */
 enum { SIM_FX_CHORUS2 = 13, SIM_FX_DELAY = 34, SIM_FX_REVERB = 35, SIM_FX_CHORUS = 39, SIM_FX_FDNREVERB = 43,
        SIM_FX_DIST = 99, SIM_FX_CRUSH = 109 };
 /* Whether the OP-Z offers `plug` on FX1 (track 8: delay, reverb, dist, crush, fdn reverb, chorus2) or FX2 (track 9:
@@ -370,7 +370,7 @@ typedef struct SimMixer {
     int plug_flags;
     int fx_engine_track;     /* the effect under test's track (8-11), or -1 for an instrument */
     int fx_model[2];         /* FX1's and FX2's model (SIM_FX_*) */
-    int fx_engine[2];        /* FX1/FX2 run an op-zoo effect instead of their model (host_set_fx_engine) */
+    int fx_engine[2];        /* FX1/FX2 run a zoon effect instead of their model (host_set_fx_engine) */
     int fx_engine_flags[2];  /* its plug flags */
     int tape_mask;           /* instrument tracks marked for tape (bit n = track n): they feed an effect on tape */
 } SimMixer;
@@ -404,7 +404,7 @@ void chain_fx_reset(int k);   /* FX1's (k 0) or FX2's (k 1) model state only (it
 void chain_begin_block(void);
 /* An instrument track's block (x: its voices' sum, in place); rendered: a voice rendered this block. */
 void chain_track(int t, fract32 *x, const uint32_t *params, int rendered);
-/* After every instrument track: buses, FX1, FX2 (render_fx runs the effect under test on its track, and the op-zoo
+/* After every instrument track: buses, FX1, FX2 (render_fx runs the effect under test on its track, and the zoon
  * effects of host_set_fx_engine), master. */
 void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx);
 

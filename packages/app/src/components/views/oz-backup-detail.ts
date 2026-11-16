@@ -267,7 +267,7 @@ export class OzBackupDetail extends LitElement {
       ${
         m.summary.engines.length
           ? html`<section aria-labelledby="en">
-            <h2 id="en">op-zoo engines kept</h2>
+            <h2 id="en">zoon engines kept</h2>
             <ul class="plain">
               ${m.summary.engines.map((e) => html`<li><span>${e.name}</span><span class="label">plug ${e.plugId} · v${e.version}</span></li>`)}
             </ul>

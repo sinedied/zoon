@@ -1,5 +1,5 @@
-import { StoreController } from "@op-zoo/app/state/store.ts";
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { StoreController } from "@zoon/app/state/store.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
 import type { EngineInfo } from "../model/engines.ts";
@@ -59,7 +59,7 @@ const parseChoice = (v: string): FxChoice => (/^\d+$/.test(v) ? Number(v) : v);
  * and full on FX tracks (dev/docs/host.md § FX tracks). Each track's "reset" gives it its default back (FX1 delay,
  * FX2 fdn reverb).
  *
- * Each picker also lists op-zoo's effects (engines/) the OP-Z offers on that track (trackmask 0x100 FX1, 0x200 FX2;
+ * Each picker also lists zoon's effects (engines/) the OP-Z offers on that track (trackmask 0x100 FX1, 0x200 FX2;
  * never a tape-only effect, never the engine under test): one picked is linked into the module (a rebuild), starts
  * from its first preset, and gets at most the track's pool (FX1 2 MB, FX2 256 KB), as on the OP-Z.
  *
@@ -352,7 +352,7 @@ export class WbFx extends LitElement {
       </div>`;
   }
 
-  /** The buffer an op-zoo effect asked for against the track's pool, once its module plays. */
+  /** The buffer a zoon effect asked for against the track's pool, once its module plays. */
   #memory(track: number) {
     const asked = this.#state.value.loaded?.fxMem?.[track === TRACK.fx2 ? 1 : 0] ?? -1;
     if (asked < 0) return "";
@@ -368,7 +368,7 @@ export class WbFx extends LitElement {
     >`;
   }
 
-  /** FX1/FX2's effect: TE's or an op-zoo one, its picker, then its page. */
+  /** FX1/FX2's effect: TE's or a zoon one, its picker, then its page. */
   #builtIn(track: number) {
     const engine = bench.fxEngineOn(track);
     const model = fxModel(bench.fxModelOn(track)) ?? fxModelsFor(track)[0]!;
@@ -385,11 +385,7 @@ export class WbFx extends LitElement {
             @change=${(e: Event) => bench.setFxModel(track, parseChoice((e.target as HTMLSelectElement).value))}
           >
             ${fxModelsFor(track).map((m) => option(m.plug, m.name))}
-            ${
-              engines.length
-                ? html`<optgroup label="op-zoo">${engines.map((x) => option(x.id, x.name))}</optgroup>`
-                : ""
-            }
+            ${engines.length ? html`<optgroup label="zoon">${engines.map((x) => option(x.id, x.name))}</optgroup>` : ""}
           </select>
           <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>
         </span>
@@ -407,7 +403,7 @@ export class WbFx extends LitElement {
     </section>`;
   }
 
-  /** An op-zoo effect's page: its P1/P2 by plug.json's names, its first preset as the knobs' reset. */
+  /** A zoon effect's page: its P1/P2 by plug.json's names, its first preset as the knobs' reset. */
   #engine(track: number, e: EngineInfo) {
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
     const keys = e.manifest.tables?.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;

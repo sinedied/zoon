@@ -1,8 +1,8 @@
 /**
- * The workbench's AudioWorklet: runs the engine's WebAssembly build (engine + op-zoo's host model, websim.c) one
+ * The workbench's AudioWorklet: runs the engine's WebAssembly build (engine + zoon's host model, websim.c) one
  * 64-frame block at a time, two blocks per 128-frame render quantum, at 44.1 kHz like the OP-Z. A new module
  * (rebuild on save) is instantiated and swapped in between two quanta, with the same track, parameters, tweaks,
- * tables and held notes. The loop (op-zoo's groove at the tempo, or a sound file) plays through ws_loop_input, in the
+ * tables and held notes. The loop (zoon's groove at the tempo, or a sound file) plays through ws_loop_input, in the
  * lead's place, while it is started.
  */
 
@@ -279,4 +279,4 @@ class BenchProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("op-zoo-bench", BenchProcessor);
+registerProcessor("zoon-bench", BenchProcessor);

@@ -1,5 +1,5 @@
 /*
- * my_engine — an echo for the OP-Z's FX1 and FX2 tracks, made from op-zoo's effect template.
+ * my_engine — an echo for the OP-Z's FX1 and FX2 tracks, made from zoon's effect template.
  *
  *   P1     time      synced to the tempo: 1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4 (halved until it fits
  *                    the 0.74 s buffer)

@@ -1,5 +1,5 @@
-import "@op-zoo/app/styles/tokens.css";
-import favicon from "@op-zoo/app/assets/favicon.svg?no-inline";
+import "@zoon/app/styles/tokens.css";
+import favicon from "@zoon/app/assets/favicon.svg?no-inline";
 import { bench } from "./bench.ts";
 import "./components/wb-app.ts";
 

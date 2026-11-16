@@ -1,8 +1,8 @@
 {
-  "name": "@op-zoo/cli",
+  "name": "@zoon/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "op-zoo dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog) and firmware dumps",
+  "description": "zoon dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog) and firmware dumps",
   "type": "module",
   "license": "GPL-3.0-only",
   "bin": {
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@julusian/midi": "3.8.1",
-    "@op-zoo/core": "*",
+    "@zoon/core": "*",
     "fflate": "0.8.3",
     "serialport": "13.0.0"
   }

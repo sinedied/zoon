@@ -4,7 +4,7 @@
  * so tests can pass their own.
  */
 
-import { Store } from "@op-zoo/app/state/store.ts";
+import { Store } from "@zoon/app/state/store.ts";
 import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
@@ -32,7 +32,7 @@ export interface LoadedEngine {
   crashed?: boolean;
   isFx: boolean;
   voices: number;
-  /** The buffer the op-zoo effects on FX1 and FX2 asked for (bytes), −1 for a model. */
+  /** The buffer the zoon effects on FX1 and FX2 asked for (bytes), −1 for a model. */
   fxMem?: [number, number];
 }
 
@@ -80,7 +80,7 @@ export interface BenchState {
   midi: { status: MidiStatus; inputs: string[]; omni: boolean };
   /**
    * The OS chain after the engine: always on (the plug flags come from plug.json). FX1 and FX2 run TE's effects or
-   * op-zoo effects of engines/ (their ids): the page resolves them into ChainSettings' models and linked engines.
+   * zoon effects of engines/ (their ids): the page resolves them into ChainSettings' models and linked engines.
    */
   chain: Omit<ChainSettings, "plugFlags" | "on" | "fxModels" | "fxEngines"> & { fxModels: [FxChoice, FxChoice] };
   /** Which of the page's folding sections are open. */
@@ -176,8 +176,8 @@ export const store = new Store<BenchState>(initialState());
 
 /* ---- persistence --------------------------------------------------------------------------------------------- */
 
-const KEY = "op-zoo-bench:v2";
-const SNAP_KEY = (engine: string) => `op-zoo-bench:snapshots:${engine}`;
+const KEY = "zoon-bench:v2";
+const SNAP_KEY = (engine: string) => `zoon-bench:snapshots:${engine}`;
 
 /** What is kept for one engine. */
 export interface EngineMemory {

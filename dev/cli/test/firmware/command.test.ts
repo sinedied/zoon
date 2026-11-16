@@ -3,7 +3,7 @@ import firmware, { runFirmware } from "../../src/commands/firmware.ts";
 import { findOpzPort, TE_USB_VENDOR_ID } from "../../src/firmware/serial.ts";
 import { testContext } from "./helpers.ts";
 
-const ctx = () => testContext({ dumpRoot: "/op-zoo-nonexistent-test-root/dump" });
+const ctx = () => testContext({ dumpRoot: "/zoon-nonexistent-test-root/dump" });
 
 describe("opz firmware", () => {
   it("has a summary and a usage covering every subcommand", () => {

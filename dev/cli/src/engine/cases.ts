@@ -3,7 +3,7 @@
  * extreme parameter and pitch streams, note storms, double note-offs).
  */
 
-import type { EngineKind, Preset } from "@op-zoo/core";
+import type { EngineKind, Preset } from "@zoon/core";
 
 export const MAX_VOICES = 24;
 /** Most voices the OS renders at once (2 + 2 + 2 + 2 + 2 + 3 + 2 + 4 over the instrument tracks). */

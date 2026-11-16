@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * opz — the op-zoo dev CLI. Each command lives in ./commands/<name>.ts and exports a `Command`.
+ * opz — the zoon dev CLI. Each command lives in ./commands/<name>.ts and exports a `Command`.
  * Run with `npm run opz -- <command> [args]` or `node dev/cli/src/cli.ts <command> [args]`.
  */
 

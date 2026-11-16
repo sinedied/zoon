@@ -93,7 +93,7 @@ describe("planRestore + runRestore", () => {
     expect(getCell(r.fake.slotMap(), 4, 1)).toBe(5);
   });
 
-  it("re-installs op-zoo engines from the backup before placing them", async () => {
+  it("re-installs zoon engines from the backup before placing them", async () => {
     const r = rig();
     const zoo = bundle("zoo_lead");
     await r.opz.install([zoo]);

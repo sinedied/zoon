@@ -4,7 +4,6 @@ import {
   engineNameProblem,
   inferSlot,
   OP_FREE_SLOTS,
-  OP_ZOO_SLOTS,
   slotClassOf,
   slotProblem,
   slotWindow,
@@ -12,6 +11,7 @@ import {
   TE_SLOTS,
   validateManifest,
   validatePresets,
+  ZOON_SLOTS,
 } from "../../src/engine/index.ts";
 
 const manifest = (over: Partial<EngineManifest> = {}, plug: Partial<EngineManifest["plug"]> = {}): EngineManifest => ({
@@ -54,8 +54,8 @@ describe("memory slots", () => {
     expect(inferSlot([[0x1000, 4]])).toBeNull();
   });
 
-  it("keeps op-zoo's range clear of teenage engineering, op-free and unproven slots", () => {
-    for (const [kb, slots] of Object.entries(OP_ZOO_SLOTS)) {
+  it("keeps zoon's range clear of teenage engineering, op-free and unproven slots", () => {
+    for (const [kb, slots] of Object.entries(ZOON_SLOTS)) {
       for (const s of slots) {
         expect(slotProblem(s)).toBeNull();
         expect(slotClassOf(s)).toBe(Number(kb));
@@ -63,8 +63,8 @@ describe("memory slots", () => {
         expect(OP_FREE_SLOTS).not.toContain(s);
       }
     }
-    // every slot 1-89 is TE's, op-free's or op-zoo's
-    const ours = Object.values(OP_ZOO_SLOTS).flat();
+    // every slot 1-89 is TE's, op-free's or zoon's
+    const ours = Object.values(ZOON_SLOTS).flat();
     for (let s = 1; s <= 89; s++)
       expect(Boolean(TE_SLOTS[s]) || OP_FREE_SLOTS.includes(s) || ours.includes(s)).toBe(true);
   });
@@ -97,10 +97,10 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest())).toEqual({ errors: [], warnings: [] });
   });
 
-  it("releases an engine under the plug id it was tested with, in op-zoo's range", () => {
+  it("releases an engine under the plug id it was tested with, in zoon's range", () => {
     expect(validateManifest(manifest({ doc }), { release: true }).errors).toEqual([]);
     expect(validateManifest(manifest({ doc }, { id: 62001 }), { release: true }).errors).toEqual([]);
-    expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside op-zoo's range 62000–62999/);
+    expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside zoon's range 62000–62999/);
   });
 
   it("needs a doc and no tweaks for a release", () => {

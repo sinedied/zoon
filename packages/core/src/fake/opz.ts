@@ -67,7 +67,7 @@ export interface FakeOpzOptions {
   clientId?: number;
   /**
    * Keep settings/patch.json after importing it (default true, as the device does): pushing identical bytes again
-   * is then skipped by the CRC rule and nothing is re-imported (op-zoo adds a nonce to every patch).
+   * is then skipped by the CRC rule and nothing is re-imported (zoon adds a nonce to every patch).
    */
   keepPatch?: boolean;
 }

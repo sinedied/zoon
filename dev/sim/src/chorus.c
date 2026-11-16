@@ -1,5 +1,5 @@
 /*
- * chorus.c — op-zoo's own "chorus2" (FX1/FX2) and master "chorus" for the simulator's OS chain, built to behave like
+ * chorus.c — zoon's own "chorus2" (FX1/FX2) and master "chorus" for the simulator's OS chain, built to behave like
  * TE's `chorus2` (plug 13, "chorus-80") and `chorus` (plug 39, the master plug) (dev/docs/host.md "FX tracks",
  * "Master"): the same structure, delays, LFOs and parameter laws, our own code.
  *

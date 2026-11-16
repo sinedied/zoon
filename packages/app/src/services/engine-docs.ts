@@ -12,7 +12,7 @@ import {
   type EngineGroup,
   type EngineStatus,
   engineGroup,
-} from "@op-zoo/core";
+} from "@zoon/core";
 
 export type DialColour = "green" | "blue" | "yellow" | "red";
 export type PageName = "sound" | "envelope" | "lfo" | "mix";

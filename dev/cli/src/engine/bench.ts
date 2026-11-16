@@ -2,7 +2,7 @@
  * The device bench (dev/sim/device): an engine's Blackfin build run bare-metal in bfin-elf-run, for `opz crashcheck`
  * and `opz cycles`. Generates bench.h (cases, layout, tables) and image.c (the slot image), builds the driver, runs it
  * and parses its output lines. `runBinaryBench` runs an `.engine` file as it is (its LDR blocks), for measuring
- * engines op-zoo has no source for, such as TE's, from a local copy: its work files go to a temporary directory
+ * engines zoon has no source for, such as TE's, from a local copy: its work files go to a temporary directory
  * outside the repository and are removed after the run.
  */
 
@@ -18,7 +18,7 @@ import {
   parseLdr,
   type SlotWindow,
   slotWindow,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import { type BenchCase, MAX_VOICES } from "./cases.ts";
 import { BFIN_CFLAGS, type DeviceBuild, deviceBuild } from "./device.ts";
 import type { EngineDir } from "./engine-dir.ts";

@@ -1,4 +1,4 @@
-import type { EngineManifest } from "@op-zoo/core";
+import type { EngineManifest } from "@zoon/core";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToWorklet } from "../src/audio/messages.ts";
 import { bench } from "../src/bench.ts";
@@ -130,7 +130,7 @@ describe("the controller", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("links an op-zoo effect picked on FX1/FX2 into the build, with its first preset and its plug flags", async () => {
+  it("links a zoon effect picked on FX1/FX2 into the build, with its first preset and its plug flags", async () => {
     const values = [130, 170, 0, 0, 255, 0, 0, 0, 128, 0, 128, 200, 255, 128, 100, 255, 0, 0];
     const PP: EngineInfo = {
       ...engine("engines/rebound", "fx"),
@@ -154,7 +154,7 @@ describe("the controller", () => {
     expect(load.chain.fxEngines).toEqual([null, 0x20]);
     expect(load.chain.fxModels).toEqual([34, 43]);
     expect(load.tracks[TRACK.fx2]).toEqual(values);
-    // TE's effect back: at once, then the build without the op-zoo one
+    // TE's effect back: at once, then the build without the zoon one
     sent = [];
     bench.setFxModel(TRACK.fx2, 35);
     expect(sent[0]).toEqual({ type: "fxModel", track: TRACK.fx2, plug: 35 });

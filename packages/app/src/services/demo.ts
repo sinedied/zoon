@@ -1,5 +1,5 @@
 /**
- * The demo OP-Z: an in-memory device from `@op-zoo/core` (FakeOpz + its content-mode disk) so the whole app can be
+ * The demo OP-Z: an in-memory device from `@zoon/core` (FakeOpz + its content-mode disk) so the whole app can be
  * tried without hardware. Its catalog entries are synthetic and can only ever be installed on the demo device.
  */
 
@@ -18,7 +18,7 @@ import {
   serializeSlotMap,
   setCell,
   type Transport,
-} from "@op-zoo/core";
+} from "@zoon/core";
 
 /** The demo OP-Z. Like the real one, it answers MIDI in normal mode and shows its disk only in content mode. */
 export class DemoDevice {

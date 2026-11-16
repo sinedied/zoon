@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@op-zoo/core";
+import type { CatalogEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import type { SlotTarget } from "../flows/sounds.ts";
 import { documented, iconMask } from "../services/engine-docs.ts";
@@ -9,7 +9,7 @@ import "./oz-sheet.ts";
 
 /**
  * Choose what goes in one slot: as it is now, or a curated engine that fits the track. The engine already in the slot,
- * when op-zoo has a newer version, offers that update. Emits `choose`.
+ * when zoon has a newer version, offers that update. Emits `choose`.
  */
 export class OzSlotPicker extends LitElement {
   static properties = {
@@ -150,7 +150,7 @@ export class OzSlotPicker extends LitElement {
         ${
           update && cell
             ? html`<p class="note">
-              op-zoo has version ${update.to} of ${cell.name}; your OP-Z has ${update.from}. Updating it changes every
+              zoon has version ${update.to} of ${cell.name}; your OP-Z has ${update.from}. Updating it changes every
               slot that holds it.
             </p>`
             : null

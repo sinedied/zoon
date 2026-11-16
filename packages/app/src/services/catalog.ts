@@ -1,6 +1,6 @@
 /** The curated engine catalog embedded at build time, plus helpers to turn entries into installable bundles. */
 
-import { type CatalogEntry, type EngineBundle, type EngineKind, type TrackInfo, verifyEngine } from "@op-zoo/core";
+import { type CatalogEntry, type EngineBundle, type EngineKind, type TrackInfo, verifyEngine } from "@zoon/core";
 
 export function catalogByPlugId(entries: readonly CatalogEntry[], plugId: number): CatalogEntry | undefined {
   return entries.find((e) => e.manifest.plug.id === plugId);

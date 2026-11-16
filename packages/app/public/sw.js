@@ -1,7 +1,7 @@
-// op-zoo service worker: the whole app is one HTML file, so offline = keep the latest copy of it.
+// zoon service worker: the whole app is one HTML file, so offline = keep the latest copy of it.
 // Network first (so a new version arrives as soon as the page is online), cache as the fallback.
 
-const CACHE = "op-zoo-v1";
+const CACHE = "zoon-v1";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 
 self.addEventListener("install", (event) => {

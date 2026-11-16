@@ -1,5 +1,5 @@
 /*
- * osdsp.c — op-zoo's models of the OS's own DSP stages (dev/docs/host.md): the track filter (a 12 dB/oct biquad on
+ * osdsp.c — zoon's models of the OS's own DSP stages (dev/docs/host.md): the track filter (a 12 dB/oct biquad on
  * the rFilterCoeffs grid, bilinear in its coefficients, cubic state drive from the resonance, bass-track make-up
  * gain), the DC blocker, and the master stage (peak compressor driven by the mixer's punch level, master level gain
  * and drive). Written from the behaviour described in the docs; no teenage engineering code.

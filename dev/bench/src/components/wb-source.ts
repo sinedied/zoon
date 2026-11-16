@@ -1,5 +1,5 @@
-import { StoreController } from "@op-zoo/app/state/store.ts";
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { StoreController } from "@zoon/app/state/store.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
 import { TRACK } from "../model/params.ts";
@@ -9,7 +9,7 @@ import "./wb-rows.ts";
 
 /**
  * What plays into an effect under test (the SYNTH section in FX-engine mode): a synth of engines/ on the lead track,
- * played from the OP-Z below (the dev server links it into the effect's module), or the loop: op-zoo's groove at the
+ * played from the OP-Z below (the dev server links it into the effect's module), or the loop: zoon's groove at the
  * tempo or a dropped WAV/AIFF file, started and stopped here. Either way it plays in the lead's place, so the lead's
  * sends feed the effect; with the loop its mix row (sends, pan, level) is shown here.
  */

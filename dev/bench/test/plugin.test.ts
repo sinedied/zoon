@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import type { Preset } from "@op-zoo/core";
+import type { Preset } from "@zoon/core";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   affected,
@@ -26,7 +26,7 @@ import {
   startEngine,
 } from "../src/model/engines.ts";
 
-const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-presets-"));
+const work = mkdtempSync(join(tmpdir(), "zoon-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe("the dev server's engine plugin", () => {
@@ -113,7 +113,7 @@ describe("the dev server's engine plugin", () => {
     expect(keysToRebuild(keys, keys)).toEqual(keys);
   });
 
-  it("keys a build with op-zoo effects on FX1/FX2, rebuilt when one of them changes", () => {
+  it("keys a build with zoon effects on FX1/FX2, rebuilt when one of them changes", () => {
     const t = buildTarget("engines/supasaw", { fx1: "engines/rebound", fx2: "engines/echo" });
     const key = buildKey(t);
     expect(key).toBe("engines/supasaw|fx1=engines/rebound|fx2=engines/echo");

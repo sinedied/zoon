@@ -3,7 +3,7 @@ import { app } from "../../state/app.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 
-/** What op-zoo does, what each kind of backup holds, what this browser can do, and the safety rules. */
+/** What zoon does, what each kind of backup holds, what this browser can do, and the safety rules. */
 export class OzAboutView extends LitElement {
   #state = new StoreController(this, app.store);
 
@@ -93,7 +93,7 @@ export class OzAboutView extends LitElement {
     return html`
       <h1>about</h1>
       <p class="lede">
-        op-zoo keeps your OP-Z safe: one tap to back it up, one confirmed tap to put it back. Next come curated synths
+        zoon keeps your OP-Z safe: one tap to back it up, one confirmed tap to put it back. Next come curated synths
         and effects, installed slot by slot.
       </p>
 
@@ -119,7 +119,7 @@ export class OzAboutView extends LitElement {
               <td class="yes">yes</td>
             </tr>
             <tr>
-              <td>op-zoo engines in use (the OP-Z can't give them back)</td>
+              <td>zoon engines in use (the OP-Z can't give them back)</td>
               <td class="yes">yes</td>
               <td class="yes">yes</td>
             </tr>
@@ -166,12 +166,12 @@ export class OzAboutView extends LitElement {
         </table>
         <p class="small">
           Android: Chrome over a USB-C cable. iPhone and iPad: Safari has no Web MIDI; a Web MIDI browser app works.
-          Install op-zoo from the browser menu to use it offline.
+          Install zoon from the browser menu to use it offline.
         </p>
       </section>
 
       <section aria-labelledby="safe">
-        <h2 id="safe">how op-zoo writes to your OP-Z</h2>
+        <h2 id="safe">how zoon writes to your OP-Z</h2>
         <ol>
           <li>
             It backs up the OP-Z as it is now, every time, before anything else. If you keep your own backups, you can
@@ -182,13 +182,13 @@ export class OzAboutView extends LitElement {
           <li>It never moves your own samples out of a slot: the OP-Z deletes samples that sit in no slot.</li>
         </ol>
         <p class="small">
-          Close teenage engineering's OP-Z app while op-zoo is connected. Parts marked experimental have not been
+          Close teenage engineering's OP-Z app while zoon is connected. Parts marked experimental have not been
           tried on a real OP-Z yet.
         </p>
       </section>
 
       <footer>
-        op-zoo ${__APP_VERSION__} · GPL-3.0-only · an independent project, not affiliated with teenage engineering. OP-Z is a
+        zoon ${__APP_VERSION__} · GPL-3.0-only · an independent project, not affiliated with teenage engineering. OP-Z is a
         trademark of teenage engineering. Built on the research of
         <a href="https://github.com/mutlisensor/op-free" rel="noopener">op-free</a>.
       </footer>

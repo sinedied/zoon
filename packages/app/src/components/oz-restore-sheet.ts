@@ -208,8 +208,8 @@ export class OzRestoreSheet extends LitElement {
       <p class="note">
         ${
           this.#state.value.safetyBackup
-            ? "First op-zoo backs up the OP-Z as it is now, then shows exactly what this restore would change."
-            : "The safety backup is off (Device page): op-zoo reads only the slot map and plug list, then shows what this restore would change. Every project you pick ends up as the backup's copy."
+            ? "First zoon backs up the OP-Z as it is now, then shows exactly what this restore would change."
+            : "The safety backup is off (Device page): zoon reads only the slot map and plug list, then shows what this restore would change. Every project you pick ends up as the backup's copy."
         }
         Nothing is written until you say yes.
       </p>

@@ -1,6 +1,6 @@
 import { css } from "lit";
 
-/** Shared component styles: labels, buttons, keys, rules. Adopted by every op-zoo component. */
+/** Shared component styles: labels, buttons, keys, rules. Adopted by every zoon component. */
 export const base = css`
   :host {
     box-sizing: border-box;

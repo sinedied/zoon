@@ -1,5 +1,5 @@
 /**
- * Presets that stay after a restart: op-zoo presets baked into `config/userPresets.dat` on the content-mode disk
+ * Presets that stay after a restart: zoon presets baked into `config/userPresets.dat` on the content-mode disk
  * (dev/docs/content.md, "Bake rules"). Plan first (which plug gets how many presets, which is skipped and why), then
  * write in place, read back, and put the previous file back on a difference. The OP-Z imports the file when the disk
  * is ejected and loads those presets at every start.
@@ -64,7 +64,7 @@ export async function runDiskBake(
     }
     if (!same(await readDiskFile(disk, USER_PRESETS), plan.previous)) {
       throw new OpzConflictError(
-        "The preset store on the OP-Z disk changed since op-zoo read it. Nothing was written: pick the disk again.",
+        "The preset store on the OP-Z disk changed since zoon read it. Nothing was written: pick the disk again.",
       );
     }
     progress("write-disk", 0);

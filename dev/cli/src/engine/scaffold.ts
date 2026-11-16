@@ -2,7 +2,7 @@
 
 import { cpSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@op-zoo/core";
+import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@zoon/core";
 import { pickPlugId, pickSlot, plugIdRefusal, recordAllocation, slotRefusal, usedResources } from "./allocations.ts";
 import { writeEngineStatus } from "./engine-status.ts";
 import { exists, paths, ROOT } from "./util.ts";
@@ -66,7 +66,7 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     }
     if (slot === undefined) {
       throw new Error(
-        `no free slot left in op-zoo's ${classes.join(" and ")} KB range (dev/sdk/memory-slots.md); try --size 10 or --size 50`,
+        `no free slot left in zoon's ${classes.join(" and ")} KB range (dev/sdk/memory-slots.md); try --size 10 or --size 50`,
       );
     }
   }
@@ -77,7 +77,7 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     if (refusal) throw new Error(refusal);
   } else {
     plugId = pickPlugId(used.ids) ?? undefined;
-    if (plugId === undefined) throw new Error("every op-zoo plug id 62000–62999 is taken");
+    if (plugId === undefined) throw new Error("every zoon plug id 62000–62999 is taken");
   }
   return {
     name: req.name,

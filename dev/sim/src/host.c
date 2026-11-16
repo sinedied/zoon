@@ -49,7 +49,7 @@ static Engine *s_inst;   /* the engine of the instrument tracks: s_e, or the sou
 static int s_check_add;  /* the probe renders, on the engine under test's voices only */
 static uint8_t *s_fx_state;
 static uint8_t *s_fx_mem;
-/* op-zoo effects on FX1/FX2 beside the engine under test (host_set_fx_engine): only with the chain on */
+/* zoon effects on FX1/FX2 beside the engine under test (host_set_fx_engine): only with the chain on */
 typedef struct FxSlot {
     Engine *e;
     uint8_t *state, *mem;
@@ -362,7 +362,7 @@ int host_set_fx_model(int track, int plug)
     return 0;
 }
 
-/* The effect on a track: the engine under test on its own, an op-zoo effect on FX1/FX2 (host_set_fx_engine), or
+/* The effect on a track: the engine under test on its own, a zoon effect on FX1/FX2 (host_set_fx_engine), or
  * NULL; *state gets its state. */
 static Engine *fx_on(int track, uint8_t **state)
 {
@@ -989,7 +989,7 @@ static void track_lfo(int t)
     tr->lfo_ok = 1;
 }
 
-/* Run the effect on its track (the engine under test, or an op-zoo effect on FX1/FX2: full gain, no stats), with the
+/* Run the effect on its track (the engine under test, or a zoon effect on FX1/FX2: full gain, no stats), with the
  * ABI checks: in read-only and out fully written (fx1, fx2, tape), or in place with out = NULL (master). */
 static void run_effect(int track, const uint32_t *params, fract32 *in, fract32 *out)
 {

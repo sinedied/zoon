@@ -81,7 +81,7 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/snare slot 1: zoo_kick plug is not made for the snare track/);
     expect(text).toMatch(/bass slot 1: zoo_echo plug is an effect: it goes on fx 1 or fx 2/);
     expect(text).toMatch(/sample slot 4 holds your sample "my-sample-1": your samples stay where they are/);
-    expect(text).toMatch(/master slot 2: op-zoo does not change the master track/);
+    expect(text).toMatch(/master slot 2: zoon does not change the master track/);
     expect(text).toMatch(/tape slot 1: tape slot 1 keeps teenage engineering's tape/);
     expect(text).toMatch(/fx 2 slot 9: analoga is not an effect/);
     expect(text).toMatch(/sound 99999 is not on your OP-Z/);

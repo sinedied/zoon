@@ -1,18 +1,18 @@
 /**
- * The op-zoo engine manifest (`engines/<name>/plug.json`) and the bundle the app installs.
+ * The zoon engine manifest (`engines/<name>/plug.json`) and the bundle the app installs.
  * Shared contract between the dev CLI (writes it), the catalog build (embeds it) and the installer (reads it).
  */
 
 export type EngineKind = "synth" | "drum" | "fx";
 
 /**
- * Plug ids owned by op-zoo (op-free uses 60900–61499, TE stays below 200). An engine keeps the id `opz new` gave it
+ * Plug ids owned by zoon (op-free uses 60900–61499, TE stays below 200). An engine keeps the id `opz new` gave it
  * for life, released or not: the OP-Z re-imports a plug in place only under its id (a new id is a second plug,
  * and a plug can't be removed). `opz new` hands them out from `next`; 62901 is the test engines' shared probe.
  */
 export const PLUG_IDS = { first: 62000, last: 62999, next: 62900 } as const;
 
-/** Track masks: bit n = track n. The device does not read it; op-zoo uses it to offer an engine on a track. */
+/** Track masks: bit n = track n. The device does not read it; zoon uses it to offer an engine on a track. */
 export const TRACKMASK = {
   drums: 0x00f,
   synths: 0x0f0,
@@ -22,7 +22,7 @@ export const TRACKMASK = {
 } as const;
 
 export interface PlugRecord {
-  /** op-zoo's 62000–62999 (PLUG_IDS), the engine's for life. */
+  /** zoon's 62000–62999 (PLUG_IDS), the engine's for life. */
   id: number;
   /** Re-imported by the OP-Z only when it increases. One byte on the device: keep below 128. */
   version: number;

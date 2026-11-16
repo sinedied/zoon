@@ -7,7 +7,7 @@
  *   P1         pitch in whole semitones as TE's drum sampler reads it: -32 (0) .. -1 (123), 0 (124..132, a centre
  *              detent), +1 (133) .. +31 (255)
  *   P2         the key's family path: clean (0), punchy (85: the kit as voiced), driven (170), destroyed (255)
- *   attack, decay, sustain, release: the OP-Z's drum envelope as op-zoo maps it (opz_env.h: attack 0-100 ms, decay
+ *   attack, decay, sustain, release: the OP-Z's drum envelope as zoon maps it (opz_env.h: attack 0-100 ms, decay
  *              20 ms-2 s, a hold up to 0.5 s, the fall's curve), with the key's own exponential under it
  *   velocity   level, the transient's level and the drive (neutral at 100)
  *

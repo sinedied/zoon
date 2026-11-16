@@ -1,6 +1,6 @@
-/** Web MIDI: find the OP-Z's ports and turn them into an `@op-zoo/core` Transport. */
+/** Web MIDI: find the OP-Z's ports and turn them into an `@zoon/core` Transport. */
 
-import { MessageQueue, type Transport } from "@op-zoo/core";
+import { MessageQueue, type Transport } from "@zoon/core";
 
 export interface MidiPortPair {
   id: string;

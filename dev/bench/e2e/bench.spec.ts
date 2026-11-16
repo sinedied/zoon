@@ -185,7 +185,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   const pick2 = page.getByRole("combobox", { name: "fx 2 effect" });
   await expect(pick1).toHaveValue("34");
   await expect(pick2).toHaveValue("43");
-  // TE's effects, then op-zoo's effects for that track (never a tape-only one)
+  // TE's effects, then zoon's effects for that track (never a tape-only one)
   expect(await pick1.locator(":scope > option").allTextContents()).toEqual([
     "delay",
     "reverb",
@@ -202,7 +202,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
     "chorus",
   ]);
   for (const p of [pick1, pick2]) {
-    const ours = await p.locator('optgroup[label="op-zoo"] option').allTextContents();
+    const ours = await p.locator('optgroup[label="zoon"] option').allTextContents();
     expect(ours).toContain("pingpong");
     expect(ours).not.toContain("gater");
   }
@@ -221,7 +221,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(fx1.getByRole("slider", { name: "amount", exact: true })).toHaveAttribute("aria-valuenow", "0");
   await expect(fx1.getByRole("slider", { name: "cutoff", exact: true })).toHaveAttribute("aria-valuenow", "127");
   await expect(fx1.getByRole("slider", { name: "timing" })).toHaveCount(0);
-  // an op-zoo effect: linked into the module, its preset and names, at most FX2's pool (known once it plays: a key
+  // a zoon effect: linked into the module, its preset and names, at most FX2's pool (known once it plays: a key
   // starts the audio)
   await page.keyboard.press("KeyA");
   await pick2.selectOption("engines/rebound");
@@ -234,7 +234,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(fx2.getByText(/^buffer/)).toHaveCount(0);
   // kept in this browser (saved a moment after a change)
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("op-zoo-bench:v2") ?? "{}").chain?.fxModels))
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("zoon-bench:v2") ?? "{}").chain?.fxModels))
     .toEqual([99, 13]);
   await page.reload();
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();

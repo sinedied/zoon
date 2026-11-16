@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@op-zoo/core";
+import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { modelBytes, P, TRACK } from "../src/model/params.ts";
 import {
@@ -272,7 +272,7 @@ describe("state", () => {
     // an effect a track doesn't offer (FX2 has no delay) or doesn't exist: the track's default
     expect(parseSaved(JSON.stringify({ chain: { fxModels: [7, 34] } })).chain.fxModels).toEqual([34, 43]);
     expect(parseSaved(JSON.stringify({ chain: { fxModels: [109, 35] } })).chain.fxModels).toEqual([109, 35]);
-    // an op-zoo effect by its id (whether it still exists is checked when it plays); anything else: the default
+    // a zoon effect by its id (whether it still exists is checked when it plays); anything else: the default
     const ids = { chain: { fxModels: ["engines/rebound", "../etc/passwd"] } };
     expect(parseSaved(JSON.stringify(ids)).chain.fxModels).toEqual(["engines/rebound", 43]);
   });
@@ -345,7 +345,7 @@ describe("state", () => {
   it("keeps tweaks only: an older snapshot's sound bytes are dropped", () => {
     const storage = new MemoryStorage();
     storage.setItem(
-      "op-zoo-bench:snapshots:engines/saw",
+      "zoon-bench:snapshots:engines/saw",
       JSON.stringify([{ name: "old", at: 1, tweaks: { voices: 3 }, params: new Array(18).fill(9) }]),
     );
     expect(loadSnapshots("engines/saw", storage)).toEqual([{ name: "old", at: 1, tweaks: { voices: 3 } }]);

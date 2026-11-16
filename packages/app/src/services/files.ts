@@ -7,7 +7,7 @@ export function zipFileName(label: string, createdAt: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 40);
-  return `op-zoo-${day}${slug ? `-${slug}` : ""}.zip`;
+  return `zoon-${day}${slug ? `-${slug}` : ""}.zip`;
 }
 
 export function download(data: Uint8Array, name: string): void {

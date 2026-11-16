@@ -1,5 +1,5 @@
 /*
- * drive.c — op-zoo's own "dist" and "crush" for the simulator's OS chain, built to behave like TE's `dist` (plug 99)
+ * drive.c — zoon's own "dist" and "crush" for the simulator's OS chain, built to behave like TE's `dist` (plug 99)
  * and `crush` (plug 109) on FX1/FX2 (dev/docs/host.md "FX tracks"): the same structure, parameter laws, bend and
  * output convention (wet only, pan = left/right balance, level x gain), our own code.
  *

@@ -5,7 +5,7 @@
  *
  *   GET  /@bench/engines              EngineInfo[]
  *   POST /@bench/build?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]   build if needed → BuildResult (an effect with a
- *        synth linked in: opz wasm --source, NAME+SOURCE.wasm; op-zoo effects on FX1/FX2: --fx1/--fx2, +fx1-FX)
+ *        synth linked in: opz wasm --source, NAME+SOURCE.wasm; zoon effects on FX1/FX2: --fx1/--fx2, +fx1-FX)
  *   GET  /@bench/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
  *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
  *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve, sep } from "node:path";
-import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@op-zoo/core";
+import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@zoon/core";
 import type { Plugin, ViteDevServer } from "vite";
 import {
   API,
@@ -296,7 +296,7 @@ export function enginePlugin(): Plugin {
   };
 
   return {
-    name: "op-zoo-bench-engines",
+    name: "zoon-bench-engines",
     apply: "serve",
     configureServer(s) {
       server = s;

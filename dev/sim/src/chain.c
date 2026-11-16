@@ -1,10 +1,10 @@
 /*
  * chain.c — the OS's audio chain after the engines, opt-in (`chain on`, `--chain`, host_chain): per instrument track
  * the track filter (unless plug flag 0x04), the DC blocker, the group and track gains, the FX1/FX2/tape sends and the
- * dry crossfade; the drum and synth buses and their soft clip; FX1 and FX2 run op-zoo's models of TE's effects
- * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model), an op-zoo effect (host_set_fx_engine) or the
+ * dry crossfade; the drum and synth buses and their soft clip; FX1 and FX2 run zoon's models of TE's effects
+ * (default FX1 delay, FX2 fdn reverb; `fx1`/`fx2`, host_set_fx_model), a zoon effect (host_set_fx_engine) or the
  * effect under test on its track, each followed by its track filter and DC blocker; tape (only the effect under
- * test); the master plug (op-zoo's model of TE's chorus, or the effect under test) and the master stage.
+ * test); the master plug (zoon's model of TE's chorus, or the effect under test) and the master stage.
  * dev/docs/host.md describes the OS behaviour this models; the code is our own.
  *
  * Integer Q31 maths on interleaved stereo blocks, like the engines, so renders are the same on every machine.

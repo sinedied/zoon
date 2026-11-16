@@ -3,7 +3,7 @@
  * plug.json as the device's defaults. Pure: no DOM, no storage.
  */
 
-import { type EngineManifest, prettyJson, type TweakDef } from "@op-zoo/core";
+import { type EngineManifest, prettyJson, type TweakDef } from "@zoon/core";
 import type { TableValues } from "./tables.ts";
 
 export type TweakValues = Record<string, number>;

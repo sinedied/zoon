@@ -1,9 +1,9 @@
 /**
- * Backups kept in this browser (IndexedDB `op-zoo`). Each record holds the zip as a Blob plus its manifest, so the
+ * Backups kept in this browser (IndexedDB `zoon`). Each record holds the zip as a Blob plus its manifest, so the
  * library can list and inspect backups without unzipping them.
  */
 
-import type { BackupManifest } from "@op-zoo/core";
+import type { BackupManifest } from "@zoon/core";
 
 export interface BackupRecord {
   id: string;
@@ -20,7 +20,7 @@ interface StoredBackup extends BackupRecord {
   zip: Blob;
 }
 
-const DB_NAME = "op-zoo";
+const DB_NAME = "zoon";
 const DB_VERSION = 1;
 const BACKUPS = "backups";
 const META = "meta";

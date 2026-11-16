@@ -4,7 +4,7 @@
  * tweaks. Components read `store` and call these actions; no DOM here beyond the audio and MIDI APIs.
  */
 
-import type { TableDef, TweakDef } from "@op-zoo/core";
+import type { TableDef, TweakDef } from "@zoon/core";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
@@ -76,7 +76,7 @@ export class Bench {
   #module: WebAssembly.Module | null = null;
   #moduleBytes: ArrayBuffer | null = null;
   #moduleVersion = -1;
-  /** The build the module came from (buildKey: the engine, its source synth, the op-zoo effects on FX1/FX2). */
+  /** The build the module came from (buildKey: the engine, its source synth, the zoon effects on FX1/FX2). */
   #moduleKey = "";
   /** The build being fetched and compiled (key@version): the server's reply and its build event load it once. */
   #fetching = "";
@@ -139,14 +139,14 @@ export class Bench {
     );
   }
 
-  /** The op-zoo effects FX1 (8) or FX2 (9) offers here: the OP-Z's for that track, not the engine under test. */
+  /** The zoon effects FX1 (8) or FX2 (9) offers here: the OP-Z's for that track, not the engine under test. */
   fxEnginesFor(track: number): EngineInfo[] {
     const s = store.value;
     return fxEnginesFor(s.engines, track, s.engineId);
   }
 
   /**
-   * The op-zoo effect FX1 or FX2 runs: the one picked there, while the OP-Z offers it there and the engine under test
+   * The zoon effect FX1 or FX2 runs: the one picked there, while the OP-Z offers it there and the engine under test
    * doesn't play on that track.
    */
   fxEngineOn(track: number): EngineInfo | undefined {
@@ -156,14 +156,14 @@ export class Bench {
     return this.fxEnginesFor(track).find((e) => e.id === choice);
   }
 
-  /** TE's effect FX1 or FX2 runs when no op-zoo effect does: the one picked, else the track's default. */
+  /** TE's effect FX1 or FX2 runs when no zoon effect does: the one picked, else the track's default. */
   fxModelOn(track: number): number {
     const k = track === TRACK.fx2 ? 1 : 0;
     const choice = store.value.chain.fxModels[k];
     return typeof choice === "number" ? choice : DEFAULT_FX_MODELS[k]!;
   }
 
-  /** What the module links: the engine, the synth playing into an effect, the op-zoo effects on FX1 and FX2. */
+  /** What the module links: the engine, the synth playing into an effect, the zoon effects on FX1 and FX2. */
   get buildTarget(): BuildTarget {
     return buildTarget(store.value.engineId ?? "", {
       source: this.sourceEngine?.id,
@@ -172,7 +172,7 @@ export class Bench {
     });
   }
 
-  /** The bytes picking a choice gives FX1/FX2: an op-zoo effect's first preset, TE's effect's project bytes. */
+  /** The bytes picking a choice gives FX1/FX2: a zoon effect's first preset, TE's effect's project bytes. */
   #choiceBytes(track: number, choice: FxChoice, testing: string | null): number[] {
     const e =
       typeof choice === "string"
@@ -315,7 +315,7 @@ export class Bench {
     return buildKey(resultTarget(r)) === buildKey(this.buildTarget);
   }
 
-  /** What the module must link changed (FX1/FX2's op-zoo effects, the engine's track): build or fetch that one. */
+  /** What the module must link changed (FX1/FX2's zoon effects, the engine's track): build or fetch that one. */
   #relink(): void {
     if (buildKey(this.buildTarget) === this.#moduleKey) return;
     this.#forgetModule();
@@ -665,8 +665,8 @@ export class Bench {
   /* ---- FX1/FX2's effects, and an effect under test's source --------------------------------------------------- */
 
   /**
-   * FX1 (8) or FX2 (9)'s effect, as picking it on the OP-Z: TE's (its plug id) or an op-zoo effect the track offers
-   * (its id: a build with it linked in). Its bytes are the effect's (an op-zoo effect's first preset), its tail cleared.
+   * FX1 (8) or FX2 (9)'s effect, as picking it on the OP-Z: TE's (its plug id) or a zoon effect the track offers
+   * (its id: a build with it linked in). Its bytes are the effect's (a zoon effect's first preset), its tail cleared.
    */
   setFxModel(track: number, choice: FxChoice): void {
     if (typeof choice === "string") {
@@ -685,7 +685,7 @@ export class Bench {
       return { chain: { ...s.chain, fxModels }, bytes: testing ? s.bytes : { ...s.bytes, [track]: bytes } };
     });
     if (testing) return;
-    /* TE's effect at once (the module may still link the op-zoo one it leaves); an op-zoo effect with its build */
+    /* TE's effect at once (the module may still link the zoon one it leaves); a zoon effect with its build */
     if (typeof choice === "number") this.audio.send({ type: "fxModel", track, plug: choice });
     this.#relink();
   }
@@ -846,7 +846,7 @@ export class Bench {
       }
       return { track, bytes, tableRows, presetCurrent: null };
     });
-    /* the track it leaves may run an op-zoo effect again, the one it takes no longer: another build */
+    /* the track it leaves may run a zoon effect again, the one it takes no longer: another build */
     if (buildKey(this.buildTarget) !== this.#moduleKey) this.#relink();
     else this.#load();
   }

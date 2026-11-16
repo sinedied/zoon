@@ -1,5 +1,5 @@
-import type { CatalogEntry } from "@op-zoo/core";
-import { TRACKS } from "@op-zoo/core";
+import type { CatalogEntry } from "@zoon/core";
+import { TRACKS } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { base64ToBytes, bundleFromCatalog, fitsTrack } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
@@ -51,10 +51,8 @@ describe("catalog", () => {
 
 describe("files", () => {
   it("names zips by date and label", () => {
-    expect(zipFileName("Before the gig!", "2026-11-03T15:02:12.000Z")).toBe(
-      "op-zoo-2026-11-03-15-02-before-the-gig.zip",
-    );
-    expect(zipFileName("", "2026-11-03T15:02:12.000Z")).toBe("op-zoo-2026-11-03-15-02.zip");
+    expect(zipFileName("Before the gig!", "2026-11-03T15:02:12.000Z")).toBe("zoon-2026-11-03-15-02-before-the-gig.zip");
+    expect(zipFileName("", "2026-11-03T15:02:12.000Z")).toBe("zoon-2026-11-03-15-02.zip");
   });
 
   it("formats sizes", () => {

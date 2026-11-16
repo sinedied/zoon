@@ -1,11 +1,11 @@
 /**
  * A read-only snapshot of the OP-Z before an A/B run: packages/core's quick backup (the active project, both settings
- * files, the ten projects) over its file-service SysEx, which reads only. Saved as an op-zoo backup zip the app can
+ * files, the ten projects) over its file-service SysEx, which reads only. Saved as a zoon backup zip the app can
  * restore from with its normal flow (backed up, diffed, confirmed, verified). Nothing here writes to the OP-Z: the
  * MIDI link carries only what quickBackup's reads send, and none of opz ab's own MIDI goes through it.
  */
 
-import { backupToZip, MessageQueue, Opz, projectPath, quickBackup } from "@op-zoo/core";
+import { backupToZip, MessageQueue, Opz, projectPath, quickBackup } from "@zoon/core";
 import { DeviceError, midiModule, pickPort } from "./devices.ts";
 
 export interface Snapshot {
@@ -32,7 +32,7 @@ export async function snapshot(match: string | undefined, log: (line: string) =>
   const opz = new Opz(queue, { log });
   try {
     const backup = await quickBackup(opz, {
-      app: "op-zoo opz ab",
+      app: "zoon opz ab",
       label: "before an opz ab run",
       onProgress: (p) => {
         if (p.phase === "backup") log(`read ${p.done} of ${p.total} (settings, then projects 1–10)`);

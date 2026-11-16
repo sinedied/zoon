@@ -68,7 +68,7 @@ export async function runDecrypt(a: DecryptArgs, ctx: FirmwareContext): Promise<
 
   const version = known?.version ?? "unknown";
   const dir = a.check ? null : checkOutputDir(a.out ?? join(ctx.dumpRoot, version, "zfw"), ctx);
-  if (!a.keyFile) throw new FirmwareError("--key-file is needed to decrypt (op-zoo ships no key)");
+  if (!a.keyFile) throw new FirmwareError("--key-file is needed to decrypt (zoon ships no key)");
 
   const key = await readKey(a.keyFile);
   let decrypted: ReturnType<typeof decryptPackage>;

@@ -12,7 +12,7 @@ export interface WasmBuild {
   log: string;
 }
 
-/** Engines linked in beside the one built: a synth playing into an effect (source), op-zoo effects on FX1/FX2. */
+/** Engines linked in beside the one built: a synth playing into an effect (source), zoon effects on FX1/FX2. */
 export interface Linked {
   source?: EngineDir;
   fx1?: EngineDir;

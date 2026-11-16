@@ -107,7 +107,7 @@ describe("engine catalog", () => {
     const plugin = catalogPlugin(enginesDir, testEnginesDir);
     const hook = <T>(h: unknown) => (typeof h === "function" ? h : (h as { handler: T }).handler) as T;
     hook<(c: unknown) => void>(plugin.configResolved)({ command: "serve", mode: "development" });
-    const id = hook<(id: string) => string>(plugin.resolveId)("virtual:op-zoo-catalog");
+    const id = hook<(id: string) => string>(plugin.resolveId)("virtual:zoon-catalog");
     const watched: string[] = [];
     hook<(this: unknown, id: string) => string>(plugin.load).call({ addWatchFile: (f: string) => watched.push(f) }, id);
     const engine = join(enginesDir, "fx_fixture");

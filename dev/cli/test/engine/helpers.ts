@@ -14,7 +14,7 @@ export function scratchDir(prefix: string): string {
 
 /**
  * A fake repository root with the SDK templates and the slot table, and an empty engines/ folder. The table keeps its
- * rules but none of the repository's own allocations, so the tests don't depend on the engines op-zoo has.
+ * rules but none of the repository's own allocations, so the tests don't depend on the engines zoon has.
  */
 export function fakeRoot(prefix: string): string {
   const root = scratchDir(prefix);

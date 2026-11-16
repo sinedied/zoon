@@ -45,7 +45,7 @@ export interface PlugsFile {
   plugs: DevicePlug[];
 }
 
-export type CellOrigin = "te" | "user-sample" | "op-zoo" | "other" | "empty";
+export type CellOrigin = "te" | "user-sample" | "zoon" | "other" | "empty";
 
 export interface SlotCell {
   track: number;
@@ -64,7 +64,7 @@ export interface SlotChange {
   after: number | null;
 }
 
-/** Looks up an op-zoo engine by plug id (the app's catalog), for names. */
+/** Looks up a zoon engine by plug id (the app's catalog), for names. */
 export type CatalogLookup = (plugId: number) => EngineManifest | undefined;
 
 /** Plug flag of the user's own samples (made on the OP-Z, by TE's app or in content mode). */
@@ -179,14 +179,14 @@ export function isUserSample(plug: DevicePlug | null | undefined): boolean {
   return plug != null && (plug.flags & USER_SAMPLE_FLAG) !== 0;
 }
 
-export function isOpZooPlugId(id: number): boolean {
+export function isZoonPlugId(id: number): boolean {
   return id >= PLUG_IDS.first && id <= PLUG_IDS.last;
 }
 
 export function plugOrigin(id: number | null, plug: DevicePlug | null | undefined): CellOrigin {
   if (id === null) return "empty";
   if (isUserSample(plug)) return "user-sample";
-  if (isOpZooPlugId(id)) return "op-zoo";
+  if (isZoonPlugId(id)) return "zoon";
   if (id < TE_PLUG_LIMIT) return "te";
   return "other";
 }
@@ -298,7 +298,7 @@ export function trackLabel(index: number): string {
 }
 
 export interface SlotMapCheckOptions {
-  /** Sample-pack paths known to be on the OP-Z; without it, packs named by plugs outside op-zoo's range are trusted. */
+  /** Sample-pack paths known to be on the OP-Z; without it, packs named by plugs outside zoon's range are trusted. */
   knownPacks?: ReadonlySet<string>;
 }
 
@@ -348,7 +348,7 @@ export function slotMapProblems(
         continue;
       }
       if (plug.samples && !isUserSample(plug)) {
-        const unknown = options.knownPacks ? !options.knownPacks.has(plug.samples) : isOpZooPlugId(plug.id);
+        const unknown = options.knownPacks ? !options.knownPacks.has(plug.samples) : isZoonPlugId(plug.id);
         if (unknown) {
           problems.push(`${where}: sound ${p.id} names a sample pack that is not on the OP-Z (${plug.samples}).`);
         }

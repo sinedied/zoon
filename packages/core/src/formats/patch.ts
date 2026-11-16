@@ -2,7 +2,7 @@
  * `settings/patch.json`: writing it makes the OP-Z run PlugManager::importPatch (op-free
  * research/architecture/03-content-and-delivery.md, research/presets.md). For each `auto_import` entry it registers
  * the engine, imports the plug unless one with the same id and an equal or newer version exists, and assigns it to
- * the listed tracks; op-zoo always sends `tracks: []` and places plugs with one slot-map write. A top-level `plugs[]`
+ * the listed tracks; zoon always sends `tracks: []` and places plugs with one slot-map write. A top-level `plugs[]`
  * entry is imported without a version check (used to send presets again).
  */
 
@@ -10,10 +10,10 @@ import { ENGINE_NAME_RE, type EngineBundle, PLUG_IDS, type Preset } from "../eng
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
-import { isOpZooPlugId, TE_ENGINES } from "./settings.ts";
+import { isZoonPlugId, TE_ENGINES } from "./settings.ts";
 
 export const PATCH = "settings/patch.json";
-/** Memory slots op-zoo may use: 1–89 (0 catches definitions without a slot; 90+ not proven). */
+/** Memory slots zoon may use: 1–89 (0 catches definitions without a slot; 90+ not proven). */
 export const MEMORY_SLOT_MIN = 1;
 export const MEMORY_SLOT_MAX = 89;
 export const PRESET_NAME_MAX = 11;
@@ -77,8 +77,8 @@ export function bundleProblems(bundle: EngineBundle): string[] {
   if (typeof m.name !== "string" || !ENGINE_NAME_RE.test(m.name)) out.push(`"${label}" is not a valid engine name`);
   else if (TE_ENGINES.has(m.name)) out.push(`"${m.name}" is a teenage engineering engine name`);
   const plug = m.plug;
-  if (!plug || !isInt(plug.id) || !isOpZooPlugId(plug.id)) {
-    out.push(`${label}: plug id ${plug?.id} is outside op-zoo's range (${PLUG_IDS.first}–${PLUG_IDS.last})`);
+  if (!plug || !isInt(plug.id) || !isZoonPlugId(plug.id)) {
+    out.push(`${label}: plug id ${plug?.id} is outside zoon's range (${PLUG_IDS.first}–${PLUG_IDS.last})`);
   }
   if (!plug || !isInt(plug.version) || plug.version < 1 || plug.version >= 128) {
     out.push(`${label}: plug version must be 1..127 (the OP-Z keeps one byte)`);
@@ -161,9 +161,9 @@ export function buildPresetsPush(
 ): Uint8Array {
   const doc: Record<string, unknown> = {
     plugs: entries.map(({ plug, presets }) => {
-      if (!isOpZooPlugId(plug.id)) {
+      if (!isZoonPlugId(plug.id)) {
         throw new OpzRefusedError(
-          `Plug ${plug.id} is not an op-zoo plug; its presets are not ours to send. ${NOTHING_CHANGED}`,
+          `Plug ${plug.id} is not a zoon plug; its presets are not ours to send. ${NOTHING_CHANGED}`,
         );
       }
       return {

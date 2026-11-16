@@ -116,7 +116,7 @@ export interface RestoreParts {
   slots?: boolean;
   /** Which projects (default "all"). */
   projects?: number[] | "all";
-  /** op-zoo engines missing or older on the OP-Z (default true). */
+  /** zoon engines missing or older on the OP-Z (default true). */
   engines?: boolean;
 }
 

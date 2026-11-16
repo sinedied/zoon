@@ -1,5 +1,5 @@
-# Host self-test: the OS chain after the engine. The lead track sends to FX1 (op-zoo's delay, 3/16 at 120 BPM) and
-# FX2 (op-zoo's reverb); after the voice is freed the returns keep sounding, then die out.
+# Host self-test: the OS chain after the engine. The lead track sends to FX1 (zoon's delay, 3/16 at 120 BPM) and
+# FX2 (zoon's reverb); after the voice is freed the returns keep sounding, then die out.
 chain on
 tempo 120
 steps 16

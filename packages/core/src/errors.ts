@@ -80,7 +80,7 @@ export class OpzFormatError extends OpzError {
   }
 }
 
-/** A backup file can't be used (damaged, changed, or not an op-zoo backup). */
+/** A backup file can't be used (damaged, changed, or not a zoon backup). */
 export class BackupError extends OpzError {
   override name = "BackupError";
   constructor(message: string, options?: OpzErrorOptions) {

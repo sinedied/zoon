@@ -9,7 +9,7 @@ export interface ChainSettings {
   fxTiming: [number, number];
   /** FX1 and FX2's effects, by TE's plug id (ws_fx_model; a track playing the engine under test ignores its own). */
   fxModels: [number, number];
-  /** An op-zoo effect linked in runs on FX1/FX2 instead (ws_fx_engine): its plug flags, null for the model. */
+  /** A zoon effect linked in runs on FX1/FX2 instead (ws_fx_engine): its plug flags, null for the model. */
   fxEngines: [number | null, number | null];
   /** drum, synth, punch, master */
   mixer: number[];
@@ -108,7 +108,7 @@ export type FromWorklet =
       tweakCount?: number;
       tableCells?: number;
       log?: string;
-      /** The buffer the op-zoo effects on FX1 and FX2 asked for (bytes), −1 for a model. */
+      /** The buffer the zoon effects on FX1 and FX2 asked for (bytes), −1 for a model. */
       fxMem?: [number, number];
     }
   | Meter

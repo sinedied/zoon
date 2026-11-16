@@ -1,5 +1,5 @@
 /**
- * The firmware versions op-zoo knows, from teenage engineering's download page
+ * The firmware versions zoon knows, from teenage engineering's download page
  * (https://teenage.engineering/downloads/op-z) and op-free's research (OPZ_FIRMWARE_MAP.md §2, update-console.md §8).
  */
 

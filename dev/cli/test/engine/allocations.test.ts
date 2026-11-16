@@ -39,7 +39,7 @@ describe("allocation table", () => {
 });
 
 describe("picking", () => {
-  it("takes op-zoo's slots top down and skips used ones", () => {
+  it("takes zoon's slots top down and skips used ones", () => {
     const used = new Map<number, string>();
     expect(pickSlot(used, 5)).toBe(58);
     used.set(58, "a");
@@ -66,7 +66,7 @@ describe("picking", () => {
     const full = new Map(Array.from({ length: 100 }, (_, i) => [62900 + i, "x"] as const));
     expect(pickPlugId(full)).toBe(62000);
     expect(plugIdRefusal(62900, used)).toMatch(/taken by a/);
-    expect(plugIdRefusal(61000, used)).toMatch(/outside op-zoo's range 62000–62999/);
+    expect(plugIdRefusal(61000, used)).toMatch(/outside zoon's range 62000–62999/);
     expect(plugIdRefusal(62005, used)).toBeNull();
   });
 });

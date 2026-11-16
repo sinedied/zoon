@@ -1,5 +1,5 @@
 /**
- * The engine's WebAssembly build (engine + op-zoo's host model, dev/sim/wasm/websim.c): its exports, the WASI
+ * The engine's WebAssembly build (engine + zoon's host model, dev/sim/wasm/websim.c): its exports, the WASI
  * imports it needs, instantiation and setup. Shared by the AudioWorklet and the tests; no DOM, no Web Audio.
  */
 
@@ -43,7 +43,7 @@ export interface Ws {
   ws_fx_timing(track: number, index: number): void;
   /** FX1/FX2's effect by TE's plug id: 0, or −1 when the track doesn't offer it. */
   ws_fx_model(track: number, plug: number): number;
-  /** FX1/FX2 run the op-zoo effect linked for them (opz wasm --fx1/--fx2) with its plug flags: 0, −1 none linked,
+  /** FX1/FX2 run the zoon effect linked for them (opz wasm --fx1/--fx2) with its plug flags: 0, −1 none linked,
    * −2 not FX1/FX2 or the engine under test's track, −3 refused (modules built before it lack it). */
   ws_fx_engine?(track: number, flags: number): number;
   /** The buffer that effect asked for (bytes), −1 when the track runs a model. */
@@ -179,7 +179,7 @@ export interface SetupOptions {
     fxTiming?: readonly [number, number];
     /** FX1 and FX2's effects by TE's plug id (not on the engine's own track). */
     fxModels?: readonly [number, number];
-    /** An op-zoo effect linked for FX1/FX2 runs there instead of the model: its plug flags (null: the model). */
+    /** A zoon effect linked for FX1/FX2 runs there instead of the model: its plug flags (null: the model). */
     fxEngines?: readonly [number | null, number | null];
     mixer?: readonly number[];
     /** The lead is marked for tape (the default: every instrument track). */

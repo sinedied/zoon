@@ -1,6 +1,6 @@
 /** What the workbench's dev server (scripts/engine-plugin.ts) tells the page about engines and builds. */
 
-import type { EngineManifest, Preset } from "@op-zoo/core";
+import type { EngineManifest, Preset } from "@zoon/core";
 import type { EngineKind } from "./params.ts";
 
 export interface EngineInfo {
@@ -20,7 +20,7 @@ export interface BuildResult {
   engine: string;
   /** The synth linked in for an effect under test (opz wasm --source). */
   source?: string;
-  /** op-zoo effects linked in to run on FX1/FX2 (opz wasm --fx1/--fx2). */
+  /** zoon effects linked in to run on FX1/FX2 (opz wasm --fx1/--fx2). */
   fx1?: string;
   fx2?: string;
   ok: boolean;
@@ -79,7 +79,7 @@ export function offeredOn(e: EngineInfo, track: number): boolean {
   return e.kind === "fx" && (track === 8 || track === 9) && ((mask & (1 << track)) !== 0 || (mask & 0x700) === 0);
 }
 
-/** The op-zoo effects FX1 (8) or FX2 (9) offers beside the engine under test (never that one: it has its track). */
+/** The zoon effects FX1 (8) or FX2 (9) offers beside the engine under test (never that one: it has its track). */
 export function fxEnginesFor(engines: readonly EngineInfo[], track: number, testing?: string | null): EngineInfo[] {
   return engines.filter((e) => e.id !== testing && offeredOn(e, track));
 }
@@ -113,7 +113,7 @@ export function startEngine(
   return find(linked) ?? find(saved) ?? engineGroups(engines)[0]?.engines[0];
 }
 
-/** What a module links: the engine, a synth playing into it (an effect's source), op-zoo effects on FX1 and FX2. */
+/** What a module links: the engine, a synth playing into it (an effect's source), zoon effects on FX1 and FX2. */
 export interface BuildTarget {
   engine: string;
   source: string | null;

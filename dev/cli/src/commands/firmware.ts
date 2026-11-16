@@ -68,7 +68,7 @@ const USAGE = `usage: opz firmware <subcommand> [options]
 
 Backs up your own OP-Z firmware into dev/firmware-dump/ (git-ignored): decrypt your .zfw update package, or read
 the installed OS off the unit. Everything written there is teenage engineering's code: keep it on this computer,
-never commit or share it. op-zoo ships no key, and nothing here writes to the OP-Z.
+never commit or share it. zoon ships no key, and nothing here writes to the OP-Z.
 
 subcommands:
   decrypt   decrypt and check your own .zfw update package, offline, with your own key

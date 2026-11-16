@@ -1,5 +1,5 @@
-import catalog from "virtual:op-zoo-catalog";
-import { type CatalogEntry, type OutdatedEngine, outdatedEngines, TRACKS } from "@op-zoo/core";
+import catalog from "virtual:zoon-catalog";
+import { type CatalogEntry, type OutdatedEngine, outdatedEngines, TRACKS } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import type { SlotEdit, SlotTarget } from "../../flows/sounds.ts";
@@ -323,7 +323,7 @@ export class OzSoundsView extends LitElement {
                   <p>
                     <span class="dot yellow" aria-hidden="true"></span>
                     <span>
-                      Newer in op-zoo:
+                      Newer in zoon:
                       ${outdated.map((o, i) => html`${i ? ", " : ""}<b>${o.entry.manifest.plug.name}</b> v${o.from} → v${o.to}`)}
                     </span>
                   </p>
@@ -360,7 +360,7 @@ export class OzSoundsView extends LitElement {
             ${
               this.#catalog.length === 0
                 ? html`<p class="note">
-                  No curated engines yet: the first op-zoo synths and effects are on the way. Until then this shows what
+                  No curated engines yet: the first zoon synths and effects are on the way. Until then this shows what
                   sits in every slot.
                 </p>`
                 : null

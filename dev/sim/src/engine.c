@@ -19,7 +19,7 @@
 #pragma weak renderFX
 
 /* Other engines are linked in with their entry points renamed (make wasm SOURCE_DIR=, FX1_DIR=, FX2_DIR=): a source
- * synth for an effect under test (opzsrc_*), op-zoo effects on FX1 (opzfx1_*) and FX2 (opzfx2_*) beside the engine
+ * synth for an effect under test (opzsrc_*), zoon effects on FX1 (opzfx1_*) and FX2 (opzfx2_*) beside the engine
  * under test; engine_load(e, "source" | "fx1" | "fx2", ...) resolves them. */
 #define LINKED(P)                                                                                                     \
     uint32_t P##_initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest);              \

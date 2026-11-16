@@ -3,7 +3,7 @@
  * core/src/userpresets.ts, research/presets.md). A u16 version (1), then exactly 200 records of 0x6dc bytes; a
  * record's plug id is the u32 at +0x6d8 (0 = free); slot s index i is 31 bytes at s·434 + i·31 (name 12 bytes,
  * NUL-terminated, 18 values, defaultOctave i8); preset masks u16[4] at 1736, user masks u16[4] at 1744. At boot the
- * OS loads the user-mask presets of installed plugs. Checked strictly; op-zoo only ever adds a record for an op-zoo
+ * OS loads the user-mask presets of installed plugs. Checked strictly; zoon only ever adds a record for a zoon
  * plug that has none (`bakeUserPresets`), never changes an existing one.
  */
 
@@ -11,7 +11,7 @@ import { readU16le, readU32le, writeU32le } from "../bytes.ts";
 import type { Preset } from "../engine/index.ts";
 import { OpzFormatError, OpzRefusedError } from "../errors.ts";
 import { type DevicePreset, devicePresets, PRESET_NAME_MAX, presetProblems } from "./patch.ts";
-import { isOpZooPlugId } from "./settings.ts";
+import { isZoonPlugId } from "./settings.ts";
 
 export const USER_PRESETS = "config/userPresets.dat";
 export const USER_PRESETS_VERSION = 1;
@@ -183,7 +183,7 @@ function writeRecord(data: Uint8Array, n: number, plugId: number, presets: reado
   writeU32le(data, record + ID_AT, plugId);
 }
 
-/** One op-zoo plug whose presets should stay after a restart. */
+/** One zoon plug whose presets should stay after a restart. */
 export interface UserPresetsEntry {
   plugId: number;
   /** What to call it in the plan (default "plug <id>"). */
@@ -209,13 +209,13 @@ export interface UserPresetsBake {
 }
 
 /**
- * Bake op-zoo presets into userPresets.dat as user presets, so the OP-Z loads them at every start (content.md,
+ * Bake zoon presets into userPresets.dat as user presets, so the OP-Z loads them at every start (content.md,
  * "Bake rules"). `current` is the file on the content-mode disk (null: none there yet, start from an empty store).
  * Only a plug without a record gets one (a free id-0 record, zeroed): its presets at their slot/index, both mask bits
  * set, its plug id. A plug that already has a record is skipped and its record left byte for byte (presets the user
  * stored win), as is a plug without presets, or every plug once no record is free. No other byte changes.
  * Refused (OpzRefusedError) for a file the OP-Z could not have written (size, version, a plug twice, mask bits past
- * 13, no clean round trip), a plug id outside op-zoo's range, a plug listed twice, or presets with problems.
+ * 13, no clean round trip), a plug id outside zoon's range, a plug listed twice, or presets with problems.
  */
 export function bakeUserPresets(current: Uint8Array | null, entries: readonly UserPresetsEntry[]): UserPresetsBake {
   const before = current ?? emptyUserPresets();
@@ -231,8 +231,8 @@ export function bakeUserPresets(current: Uint8Array | null, entries: readonly Us
   const seen = new Set<number>();
   for (const e of entries) {
     const label = e.name ?? `plug ${e.plugId}`;
-    if (!Number.isInteger(e.plugId) || !isOpZooPlugId(e.plugId)) {
-      refusals.push(`${label}: plug ${e.plugId} is not an op-zoo plug, its presets are not ours to store`);
+    if (!Number.isInteger(e.plugId) || !isZoonPlugId(e.plugId)) {
+      refusals.push(`${label}: plug ${e.plugId} is not a zoon plug, its presets are not ours to store`);
     } else if (seen.has(e.plugId)) refusals.push(`plug ${e.plugId} is listed twice`);
     seen.add(e.plugId);
     refusals.push(...presetProblems(e.presets).map((p) => `${label}: ${p}`));

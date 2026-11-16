@@ -1,5 +1,5 @@
 /*
- * opzsim — run an op-zoo engine (built for the host) the way the OP-Z OS calls it, from a scenario.
+ * opzsim — run a zoon engine (built for the host) the way the OP-Z OS calls it, from a scenario.
  *
  *   opzsim -e build/sim/NAME.dylib [-o out.wav] [-j report.json] [--track NAME] scenario.scn
  *

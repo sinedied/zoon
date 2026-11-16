@@ -1,8 +1,8 @@
 {
-  "name": "@op-zoo/app",
+  "name": "@zoon/app",
   "version": "0.1.0",
   "private": true,
-  "description": "op-zoo web app: OP-Z backup, restore and sounds, built as one offline HTML file",
+  "description": "zoon web app: OP-Z backup, restore and sounds, built as one offline HTML file",
   "type": "module",
   "license": "GPL-3.0-only",
   "exports": {
@@ -18,7 +18,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@op-zoo/core": "*",
+    "@zoon/core": "*",
     "fflate": "0.8.3",
     "lit": "3.3.3"
   },

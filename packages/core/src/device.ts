@@ -298,7 +298,7 @@ export class Opz {
   }
 
   /**
-   * Install op-zoo engines: `engines/<name>.engine` for each plus one `settings/patch.json`, in one sync job, then
+   * Install zoon engines: `engines/<name>.engine` for each plus one `settings/patch.json`, in one sync job, then
    * verified in plugs.json. Slots are not changed (patch tracks are empty); place the plugs with writeSlotMap.
    */
   install(

@@ -1,5 +1,5 @@
 /*
- * fxmodel.c — op-zoo's own FX1 delay and FX2 reverb for the simulator's OS chain, built to behave like TE's `delay`
+ * fxmodel.c — zoon's own FX1 delay and FX2 reverb for the simulator's OS chain, built to behave like TE's `delay`
  * and `reverb` plugs (dev/docs/host.md "FX tracks"): the same knobs, ranges, tempo sync and output convention (wet
  * only, pan = left/right balance, level x gain), our own code and delay-line layout.
  */
@@ -82,7 +82,7 @@ void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, const fra
 /* ---- FX2: feedback-comb reverb -------------------------------------------------------------------------------- */
 
 /* Nine recirculating lines in three groups, each read at a near tap (x0.8) and at its end (x0.8 x 0.25 or 0.225),
- * damped by a one-pole and fed back x P1^2. Lengths are op-zoo's own (mutually prime, 9..155 ms). */
+ * damped by a one-pole and fed back x P1^2. Lengths are zoon's own (mutually prime, 9..155 ms). */
 #define REV_LINES 9
 static const uint16_t k_rev_len[REV_LINES] = { 401, 1259, 5297, 3359, 1871, 5839, 617, 3463, 6829 };
 static const uint16_t k_rev_tap[REV_LINES] = { 97, 241, 1609, 953, 1163, 1511, 211, 541, 2213 };

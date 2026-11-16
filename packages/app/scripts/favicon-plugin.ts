@@ -16,7 +16,7 @@ export function svgDataUri(svg: string): string {
 
 export function faviconPlugin(root: string): Plugin {
   return {
-    name: "op-zoo:favicon",
+    name: "zoon:favicon",
     transformIndexHtml: {
       order: "pre",
       handler(html) {

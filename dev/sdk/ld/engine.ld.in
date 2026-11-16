@@ -1,4 +1,4 @@
-/* op-zoo engine linker script. `opz build` fills in the engine's memory slot window:
+/* zoon engine linker script. `opz build` fills in the engine's memory slot window:
  *   @BASE@  first byte of the window      @SIZE@  window size (0xC800, 0x2800 or 0x1400)
  * Everything (export table, code, constants, data, .bss) must fit the window: the OS loader refuses any block
  * outside it and relocates nothing. The export table must be the first thing at the base. */

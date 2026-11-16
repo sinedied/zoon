@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { OP_ZOO_SLOTS, validateManifest, validatePresets } from "@op-zoo/core";
+import { validateManifest, validatePresets, ZOON_SLOTS } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { deviceBuild } from "../engine/device.ts";
 import {
@@ -22,7 +22,7 @@ plug.json, and the SDK templates):
   manifest  plug.json and presets.json against the schema (packages/core/src/engine/manifest.ts)
   sim       every tests/*.scn in opzsim with the ABI checks; warnings fail too
   golden    every render matches tests/golden/<scenario>.sha256 (write them with opz golden)
-  device    the Blackfin build links into its slot and verifies (SDK templates: in slot ${OP_ZOO_SLOTS[5][0]}, the 5 KB class);
+  device    the Blackfin build links into its slot and verifies (SDK templates: in slot ${ZOON_SLOTS[5][0]}, the 5 KB class);
             skipped, not failed, when the toolchain is missing
 Crash checks and cycle counts are separate: opz crashcheck, opz cycles.
 
@@ -101,7 +101,7 @@ function checkEngine(e: EngineDir, device: boolean, toolchain?: string): Step[] 
       add("device", "skip", "no Blackfin toolchain (dev/toolchain/setup.sh, or --toolchain DIR)");
     } else {
       try {
-        const b = deviceBuild(e, tc, e.template ? OP_ZOO_SLOTS[5][0] : undefined);
+        const b = deviceBuild(e, tc, e.template ? ZOON_SLOTS[5][0] : undefined);
         const r = b.report;
         add(
           "device",

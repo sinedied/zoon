@@ -65,7 +65,7 @@ export const TRACK_NAMES = [
 ] as const;
 export const TRACK = { bass: 4, lead: 5, arp: 6, chord: 7, fx1: 8, fx2: 9, tape: 10, master: 11 } as const;
 
-/** Voices per instrument track in op-zoo's host model (dev/sim/src/host.c). */
+/** Voices per instrument track in zoon's host model (dev/sim/src/host.c). */
 export const TRACK_VOICES = [2, 2, 2, 2, 2, 3, 2, 4] as const;
 
 export type EngineKind = "synth" | "drum" | "fx";
@@ -407,8 +407,8 @@ export function modelBytes(track: number): number[] {
 }
 
 /**
- * What the OS chain's tracks hold in a project when nothing sets them (dev/sim/src/host.c): FX1 = op-zoo's delay
- * (P1 feedback, P2 tone), FX2 = op-zoo's fdn reverb with the bytes TE's fdnreverb gets when picked (the user's
+ * What the OS chain's tracks hold in a project when nothing sets them (dev/sim/src/host.c): FX1 = zoon's delay
+ * (P1 feedback, P2 tone), FX2 = zoon's fdn reverb with the bytes TE's fdnreverb gets when picked (the user's
  * projects), both send/return (dry level 255); master without drive, its compressor bytes 14/15 as in every project.
  */
 export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
@@ -500,7 +500,7 @@ export function validFxModel(track: number, plug: unknown): number {
   return fxModelsFor(track).some((m) => m.plug === plug) ? (plug as number) : fallback;
 }
 
-/** What FX1/FX2 runs: TE's effect (its plug id) or an op-zoo effect of engines/ (its id, "engines/rebound"). */
+/** What FX1/FX2 runs: TE's effect (its plug id) or a zoon effect of engines/ (its id, "engines/rebound"). */
 export type FxChoice = number | string;
 
 const ENGINE_ID = /^engines\/[a-z0-9_-]+$/;

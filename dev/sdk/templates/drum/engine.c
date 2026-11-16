@@ -1,5 +1,5 @@
 /*
- * my_engine — a drum voice for the OP-Z's drum tracks (kick, snare, perc, sample), made from op-zoo's drum template.
+ * my_engine — a drum voice for the OP-Z's drum tracks (kick, snare, perc, sample), made from zoon's drum template.
  *
  *   keys     the 24 keys play 24 semitones from C2 (first key) up; each octave press moves them two octaves
  *   P1       pitch   -12 (0) .. +12 (255) semitones

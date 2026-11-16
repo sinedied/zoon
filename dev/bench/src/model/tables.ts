@@ -3,7 +3,7 @@
  * engine's WebAssembly build lays them out, and baking them back into plug.json. Pure: no DOM, no storage.
  */
 
-import type { ColumnDef, EngineManifest, TableDef } from "@op-zoo/core";
+import type { ColumnDef, EngineManifest, TableDef } from "@zoon/core";
 import { FIRST_KEY, KEY_COUNT } from "./keys.ts";
 
 /** Each table's rows of values, by table name. */

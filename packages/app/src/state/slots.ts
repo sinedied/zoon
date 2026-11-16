@@ -1,6 +1,6 @@
 /** The slots as they are now: live from the OP-Z when connected, else from the newest backup. */
 
-import { type CatalogEntry, outdatedEngines, slotGrid } from "@op-zoo/core";
+import { type CatalogEntry, outdatedEngines, slotGrid } from "@zoon/core";
 import type { KeyCell } from "../components/oz-slot-keys.ts";
 import type { AppState } from "./app.ts";
 

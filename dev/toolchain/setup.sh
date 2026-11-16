@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build the Blackfin cross toolchain used to build op-zoo engines for the OP-Z:
+# Build the Blackfin cross toolchain used to build zoon engines for the OP-Z:
 #   binutils 2.47, GCC 15.3.0 (C only + libgcc) and the GDB 18.1 instruction-set simulator (bfin-elf-run).
 #
 # usage: dev/toolchain/setup.sh [--prefix DIR] [--work DIR] [--jobs N] [--clean]
 #
 #   --prefix DIR  install location (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
-#   --work DIR    download and build folder (default: ~/.cache/op-zoo/toolchain), must not contain spaces
+#   --work DIR    download and build folder (default: ~/.cache/zoon/toolchain), must not contain spaces
 #   --jobs N      parallel make jobs (default: number of CPUs)
 #   --clean       remove the build folders and unpacked sources (not the downloads) when done
 #
@@ -23,7 +23,7 @@ GDB_SHA256=cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f
 MIRRORS=("https://ftp.gnu.org/gnu" "https://ftpmirror.gnu.org/gnu")
 
 PREFIX="${OPZ_BFIN_TOOLCHAIN:-$HOME/opt/bfin-elf}"
-WORK="$HOME/.cache/op-zoo/toolchain"
+WORK="$HOME/.cache/zoon/toolchain"
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
 CLEAN=0
 

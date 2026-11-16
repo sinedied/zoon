@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { engineGroup } from "@op-zoo/core";
+import { engineGroup } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { readAllocations, updateAllocation } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";

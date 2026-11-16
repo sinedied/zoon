@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { OP_FREE_SLOTS, OP_ZOO_SLOTS, TE_SLOTS } from "@op-zoo/core";
+import { OP_FREE_SLOTS, TE_SLOTS, ZOON_SLOTS } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { ALLOCATION_HEADER } from "../../src/engine/allocations.ts";
 import { paths } from "../../src/engine/util.ts";
@@ -27,10 +27,10 @@ describe("dev/sdk/memory-slots.md", () => {
     expect(expand(row.split("|")[2]!)).toEqual([...OP_FREE_SLOTS]);
   });
 
-  it("gives op-zoo's range in allocation order as slots.ts does", () => {
+  it("gives zoon's range in allocation order as slots.ts does", () => {
     for (const kb of [5, 10, 50] as const) {
       const row = doc.split("\n").find((l) => l.startsWith(`| ${kb} KB |`))!;
-      expect(expand(row.split("|")[2]!)).toEqual([...OP_ZOO_SLOTS[kb]]);
+      expect(expand(row.split("|")[2]!)).toEqual([...ZOON_SLOTS[kb]]);
     }
   });
 

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineKind, verifyEngine } from "@op-zoo/core";
+import { type EngineKind, verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { formatReport } from "../engine/device.ts";
 import { loadEngine, rel } from "../engine/engine-dir.ts";
@@ -10,7 +10,7 @@ const usage = `usage: opz verify <file.engine|engine-dir> [--slot N] [--kind syn
 
 Check a built .engine the way the OP-Z OS loader does before it is installed: every header's 0xAD marker and
 checksum, every block inside the slot window, the export table at the slot base with initModule, init, onNoteOn,
-onNoteOff and render (instruments) or renderFX (effects), plus op-zoo's slot rules (never a teenage engineering or
+onNoteOff and render (instruments) or renderFX (effects), plus zoon's slot rules (never a teenage engineering or
 op-free slot, never above 89). An engine folder means its build/<name>.engine, checked against plug.json's slot
 and kind.
 

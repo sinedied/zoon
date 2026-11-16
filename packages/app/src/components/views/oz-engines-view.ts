@@ -1,4 +1,4 @@
-import catalog from "virtual:op-zoo-catalog";
+import catalog from "virtual:zoon-catalog";
 import { css, html, LitElement, nothing } from "lit";
 import {
   docSections,
@@ -17,7 +17,7 @@ import "../oz-dial.ts";
 const PREVIEW = import.meta.env.DEV;
 
 /**
- * Engines: the manual of op-zoo's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
+ * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
  * sections of synths, drums, fx and tape fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
  * and blue dials) beside what its knobs do and what its keys play. `#/engines/<name>` scrolls to one.
  */
@@ -443,7 +443,7 @@ export class OzEnginesView extends LitElement {
           ? html`<div class="empty-state">
             <h2>No released engines yet</h2>
             <p class="note">
-              The first op-zoo synths and effects are being tried on real OP-Zs. Each one gets its page here once it
+              The first zoon synths and effects are being tried on real OP-Zs. Each one gets its page here once it
               is released, ready to install from the sounds tab.
             </p>
           </div>`

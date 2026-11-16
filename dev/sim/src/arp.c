@@ -1,5 +1,5 @@
 /*
- * arp.c — op-zoo's own arpeggiator for the arp track, built to behave like the OP-Z's (dev/docs/host.md
+ * arp.c — zoon's own arpeggiator for the arp track, built to behave like the OP-Z's (dev/docs/host.md
  * "Arpeggiator"): with byte 13 at 4 or more, the notes played on the track are held as its input; on every
  * sequencer tick (24 per sixteenth, also while stopped) the arpeggiator picks a note from them by the pattern
  * (byte 14), the style's step (byte 15) and the range (byte 16), every 96, 48, 32, 24, 16, 12, 8 or 6 ticks

@@ -1,10 +1,10 @@
 /**
- * The status table of engines/README.md (in development, experimental, released; CPU), through @op-zoo/core's
+ * The status table of engines/README.md (in development, experimental, released; CPU), through @zoon/core's
  * parser: `opz new` adds a row, `opz release` marks it released, `opz catalog` checks it.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { type EngineStatusRow, parseEngineStatus, setEngineStatus } from "@op-zoo/core";
+import { type EngineStatusRow, parseEngineStatus, setEngineStatus } from "@zoon/core";
 import { exists, paths } from "./util.ts";
 
 export function readEngineStatus(root?: string): EngineStatusRow[] {

@@ -1,7 +1,7 @@
 import type { Opz, ProgressFn } from "../device.ts";
 import type { EngineBundle } from "../engine/index.ts";
 import { projectPath } from "../formats/project.ts";
-import { isOpZooPlugId, PLUGS, SLOT_CONFIGURATION } from "../formats/settings.ts";
+import { isZoonPlugId, PLUGS, SLOT_CONFIGURATION } from "../formats/settings.ts";
 import { PROJECT_COUNT } from "../tracks.ts";
 import {
   BACKUP_FORMAT,
@@ -17,7 +17,7 @@ export interface QuickBackupOptions {
   label?: string;
   /** Name and version of the app making the backup. */
   app: string;
-  /** The op-zoo engine for a plug id (the app's catalog): engines can't be read back from the OP-Z. */
+  /** The zoon engine for a plug id (the app's catalog): engines can't be read back from the OP-Z. */
   engines?: (plugId: number) => EngineBundle | undefined;
   onProgress?: ProgressFn;
   /** For tests: the time to record. */
@@ -26,7 +26,7 @@ export interface QuickBackupOptions {
 
 /**
  * Read everything the OP-Z shares in normal mode: the active project, both settings files and the ten projects;
- * add the op-zoo engines installed on it from the catalog.
+ * add the zoon engines installed on it from the catalog.
  */
 export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promise<Backup> {
   const progress = options.onProgress;
@@ -45,17 +45,17 @@ export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promis
   }
   const warnings: string[] = [];
   for (const plug of settings.plugsFile.plugs) {
-    if (!isOpZooPlugId(plug.id)) continue;
+    if (!isZoonPlugId(plug.id)) continue;
     const bundle = options.engines?.(plug.id);
     if (bundle === undefined || bundle.manifest.plug.id !== plug.id) {
       warnings.push(
-        `The op-zoo sound ${plug.id} (${plug.engine}) is not in this app's catalog, so it is not in the backup.`,
+        `The zoon sound ${plug.id} (${plug.engine}) is not in this app's catalog, so it is not in the backup.`,
       );
       continue;
     }
     if (`engines/${bundle.manifest.name}.engine` !== plug.engine) {
       warnings.push(
-        `The op-zoo sound ${plug.id} on the OP-Z uses ${plug.engine}, not ${bundle.manifest.name}: left out.`,
+        `The zoon sound ${plug.id} on the OP-Z uses ${plug.engine}, not ${bundle.manifest.name}: left out.`,
       );
       continue;
     }

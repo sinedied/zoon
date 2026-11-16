@@ -15,7 +15,7 @@ function render(loop: { fill(out: Int32Array): void }, frames: number): Int32Arr
 }
 
 describe("the loop", () => {
-  it("is op-zoo's groove: the same bits every time, repeating every two bars at 120 BPM", () => {
+  it("is zoon's groove: the same bits every time, repeating every two bars at 120 BPM", () => {
     const frames = 8 * BEAT_120 + 4096;
     const a = render(new GrooveLoop(120), frames);
     const b = render(new GrooveLoop(120), frames);

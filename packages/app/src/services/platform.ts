@@ -51,7 +51,7 @@ export function detectCapabilities(): Capabilities {
 /** One plain sentence on what this browser can't do, or null when everything works. */
 export function capabilityNote(c: Capabilities): string | null {
   if (!c.midi && c.os === "ios") {
-    return "Safari can't talk to MIDI devices. Open op-zoo in a Web MIDI browser app (for example “Web MIDI Browser”) to back up and restore; here you can still keep, share and inspect backups.";
+    return "Safari can't talk to MIDI devices. Open zoon in a Web MIDI browser app (for example “Web MIDI Browser”) to back up and restore; here you can still keep, share and inspect backups.";
   }
   if (!c.midi) {
     return "This browser has no Web MIDI, so it can't reach the OP-Z. Use Chrome or Edge (desktop or Android) to back up and restore; you can still keep, share and inspect backups here.";

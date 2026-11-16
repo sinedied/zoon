@@ -1,5 +1,5 @@
-import { StoreController } from "@op-zoo/app/state/store.ts";
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { StoreController } from "@zoon/app/state/store.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
 import { store } from "../state.ts";

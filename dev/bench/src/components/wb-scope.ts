@@ -1,4 +1,4 @@
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import type { Meter } from "../audio/messages.ts";
 import { bench } from "../bench.ts";

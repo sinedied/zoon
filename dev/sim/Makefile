@@ -1,4 +1,4 @@
-# opzsim — op-zoo's OP-Z engine host simulator (dev/sim/README.md).
+# opzsim — zoon's OP-Z engine host simulator (dev/sim/README.md).
 #
 #   make -C dev/sim                     build/opzsim
 #   make -C dev/sim engine ENGINE_DIR=DIR OUT=FILE.dylib [GEN_DIR=DIR]
@@ -115,7 +115,7 @@ wasm-check:
 # SOURCE_DIR (+ SOURCE_GEN_DIR): a synth engine linked in as well, to play into an effect under test (ws_source). Its
 # files compile on their own, with the five entry points renamed opzsrc_* (engine.c finds them) and its tweaks at
 # their plug.json defaults; the two engines may not share any other global name.
-# FX1_DIR, FX2_DIR (+ FX1_GEN_DIR, FX2_GEN_DIR; FX1_NAME, FX2_NAME for messages, else the folder's): op-zoo effects
+# FX1_DIR, FX2_DIR (+ FX1_GEN_DIR, FX2_GEN_DIR; FX1_NAME, FX2_NAME for messages, else the folder's): zoon effects
 # linked the same way (opzfx1_*, opzfx2_*) to run on FX1 and FX2 beside the engine under test (ws_fx_engine); the
 # same engine may be linked for both.
 # Every build works in its own temporary folder next to OUT and moves the module over OUT once linked: builds running

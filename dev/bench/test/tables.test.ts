@@ -1,4 +1,4 @@
-import { type EngineManifest, type TableDef, validateManifest } from "@op-zoo/core";
+import { type EngineManifest, type TableDef, validateManifest } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import {
   bakeTables,

@@ -1,5 +1,5 @@
 /**
- * The loop an effect under test can play through (websim's ws_loop_input, in the lead track's place): op-zoo's own
+ * The loop an effect under test can play through (websim's ws_loop_input, in the lead track's place): zoon's own
  * two-bar groove at the bench tempo (kick, snare, hats, a bass line and chord stabs over Am F C G) or a sound file.
  * Pure and deterministic: every sound is a function of the sample position, so two loops started together play the
  * same bits, and at 120 BPM (22,050 samples a beat) the groove repeats exactly every two bars. No DOM, no audio API.
@@ -42,7 +42,7 @@ export interface LoopSource {
   rewind(): void;
 }
 
-/** op-zoo's groove at a tempo (change it with `tempo`: it keeps its place in the bar). */
+/** zoon's groove at a tempo (change it with `tempo`: it keeps its place in the bar). */
 export class GrooveLoop implements LoopSource {
   #bpm: number;
   /** Beats into the loop when the tempo was last set, and samples since. */

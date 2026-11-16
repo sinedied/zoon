@@ -25,21 +25,21 @@ async function installedRig() {
 }
 
 describe("quickBackup", () => {
-  it("reads settings, ten projects, the active project and the op-zoo engines in use", async () => {
+  it("reads settings, ten projects, the active project and the zoon engines in use", async () => {
     const { fake, opz, zoo } = await installedRig();
     fake.active = { project: 3, pattern: 2 };
     const phases = new Set<string>();
     const b = await quickBackup(opz, {
       label: "before restore",
-      app: "op-zoo 0.1.0",
+      app: "zoon 0.1.0",
       engines: (id) => (id === 62001 ? zoo : undefined),
       onProgress: (p) => phases.add(p.phase),
       now: NOW,
     });
     expect(b.manifest).toMatchObject({
-      format: "op-zoo-backup",
+      format: "zoon-backup",
       version: 1,
-      app: "op-zoo 0.1.0",
+      app: "zoon 0.1.0",
       label: "before restore",
       kind: "quick",
       createdAt: "2026-11-03T12:00:00.000Z",
@@ -58,7 +58,7 @@ describe("quickBackup", () => {
     expect(bytesEqual(b.files.get(projectPath(4))!, fake.project(4))).toBe(true);
     const s = b.manifest.summary;
     expect(s.tracks).toHaveLength(12);
-    expect(s.tracks[5].cells[0]).toEqual({ slot: 1, plugId: 62001, name: "zoo_lead plug", origin: "op-zoo" });
+    expect(s.tracks[5].cells[0]).toEqual({ slot: 1, plugId: 62001, name: "zoo_lead plug", origin: "zoon" });
     expect(s.projects[1]).toMatchObject({
       n: 2,
       version: "73.7",
@@ -76,7 +76,7 @@ describe("quickBackup", () => {
     expect(b.manifest.warnings).toBeUndefined();
   });
 
-  it("warns about op-zoo engines the catalog does not have", async () => {
+  it("warns about zoon engines the catalog does not have", async () => {
     const { opz } = await installedRig();
     const b = await quickBackup(opz, { app: "test", now: NOW });
     expect(b.manifest.warnings?.[0]).toMatch(/62001.*not in this app's catalog/);
@@ -116,23 +116,23 @@ describe("backup zip", () => {
     expect(tampered).toBeInstanceOf(BackupError);
     expect(tampered.message).toMatch(/changed or damaged: projects\/project02.opz/);
     expect((await variant((e) => delete e["settings/plugs.json"])).message).toMatch(/incomplete: settings\/plugs.json/);
-    expect((await variant((e) => delete e["op-zoo.json"])).message).toMatch(/not an op-zoo backup/);
-    const manifest = JSON.parse(new TextDecoder().decode(entries["op-zoo.json"]));
+    expect((await variant((e) => delete e["zoon.json"])).message).toMatch(/not a zoon backup/);
+    const manifest = JSON.parse(new TextDecoder().decode(entries["zoon.json"]));
     expect(
-      (await variant((e) => (e["op-zoo.json"] = strToU8(JSON.stringify({ ...manifest, version: 2 }))))).message,
-    ).toMatch(/newer version of op-zoo/);
+      (await variant((e) => (e["zoon.json"] = strToU8(JSON.stringify({ ...manifest, version: 2 }))))).message,
+    ).toMatch(/newer version of zoon/);
     expect(
       (
         await variant(
           (e) =>
-            (e["op-zoo.json"] = strToU8(
+            (e["zoon.json"] = strToU8(
               JSON.stringify({ ...manifest, files: [...manifest.files, { path: "../evil", size: 0, sha256: "" }] }),
             )),
         )
       ).message,
     ).toMatch(/does not expect/);
     const noProject = { ...manifest, files: manifest.files.filter((f: { path: string }) => f.path !== projectPath(5)) };
-    expect((await variant((e) => (e["op-zoo.json"] = strToU8(JSON.stringify(noProject))))).message).toMatch(
+    expect((await variant((e) => (e["zoon.json"] = strToU8(JSON.stringify(noProject))))).message).toMatch(
       /project 5 is missing/,
     );
     expect((await rejection(backupFromZip(utf8("not a zip")))).message).toMatch(/not a readable zip/);

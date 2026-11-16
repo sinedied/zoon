@@ -1,5 +1,5 @@
 /*
- * fdn.c — op-zoo's own FX2 "fdn reverb" for the simulator's OS chain, built to behave like TE's `fdnreverb` plug
+ * fdn.c — zoon's own FX2 "fdn reverb" for the simulator's OS chain, built to behave like TE's `fdnreverb` plug
  * (43; dev/docs/host.md "FX tracks"): the same network, parameter laws, pre-delay and output convention (wet only,
  * pan = left/right balance, level x gain). Our own code; the line lengths and signs are the values the OS's network
  * gets (data, listed in host.md).

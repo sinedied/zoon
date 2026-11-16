@@ -1,5 +1,5 @@
 /*
- * my_engine — a synth for the OP-Z's synth tracks (bass, lead, arp, chord), made from op-zoo's synth template.
+ * my_engine — a synth for the OP-Z's synth tracks (bass, lead, arp, chord), made from zoon's synth template.
  *
  *   P1  tone    a low-pass that follows the note: cutoff at the note's pitch (0) .. 6 octaves above it (255)
  *   P2  detune  a second saw, in unison (0) .. 30 cents sharp (255)

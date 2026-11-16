@@ -1,5 +1,5 @@
 /**
- * Put sounds in slots, installing op-zoo engines as needed. Plans are pure: they check every rule and list problems;
+ * Put sounds in slots, installing zoon engines as needed. Plans are pure: they check every rule and list problems;
  * `runInstall` refuses a plan with problems and writes in a safe order (engines, then one verified slot-map write).
  */
 
@@ -59,7 +59,7 @@ export interface InstallPlan {
 }
 
 export interface PlanOptions {
-  /** op-zoo manifests by plug id, to check where installed op-zoo plugs may go and to name them. */
+  /** zoon manifests by plug id, to check where installed zoon plugs may go and to name them. */
   catalog?: CatalogLookup;
   /** Allow engines with a `caution` (the demo OP-Z only). */
   allowCaution?: boolean;

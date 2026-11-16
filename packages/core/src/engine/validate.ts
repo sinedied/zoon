@@ -118,7 +118,7 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   for (const k of Object.keys(plug)) if (!PLUG_KEYS.includes(k)) warnings.push(`unknown field "plug.${k}"`);
   if (!Number.isInteger(plug.id)) errors.push("plug.id: must be an integer");
   else if (!isInt(plug.id, PLUG_IDS.first, PLUG_IDS.last)) {
-    errors.push(`plug.id: ${plug.id} is outside op-zoo's range ${PLUG_IDS.first}–${PLUG_IDS.last}`);
+    errors.push(`plug.id: ${plug.id} is outside zoon's range ${PLUG_IDS.first}–${PLUG_IDS.last}`);
   }
   if (!isInt(plug.version, 1, 127)) errors.push("plug.version: an integer 1–127 (one byte on the device)");
   if (typeof plug.name !== "string" || !plug.name) errors.push("plug.name: missing");

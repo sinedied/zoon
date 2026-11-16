@@ -9,7 +9,7 @@ export interface KeyCell {
   plugId: number | null;
   name: string;
   origin: CellOrigin;
-  /** An op-zoo engine the OP-Z has in an older version than the catalog's (live slots only). */
+  /** A zoon engine the OP-Z has in an older version than the catalog's (live slots only). */
   update?: { from: number; to: number };
 }
 
@@ -19,7 +19,7 @@ export function targetName(t: SlotTarget): string {
 
 /**
  * One track's ten sound slots as the OP-Z's black keys. Changed keys get a yellow ring and show what they replace;
- * your own samples are blue and locked; an op-zoo engine with a newer version in the catalog is marked "update".
+ * your own samples are blue and locked; a zoon engine with a newer version in the catalog is marked "update".
  * Emits `pick` with the slot number.
  */
 export class OzSlotKeys extends LitElement {
@@ -111,7 +111,7 @@ export class OzSlotKeys extends LitElement {
         color: #fff;
         cursor: not-allowed;
       }
-      .key.op-zoo {
+      .key.zoon {
         background: var(--green-fill);
         color: #06140c;
       }
@@ -179,7 +179,7 @@ export class OzSlotKeys extends LitElement {
       };
       const edit = this.edits.get(slot);
       const locked = cell.origin === "user-sample";
-      const origin = edit?.kind === "engine" ? "op-zoo" : cell.origin;
+      const origin = edit?.kind === "engine" ? "zoon" : cell.origin;
       const now = edit ? targetName(edit) : cell.origin === "empty" ? "—" : cell.name;
       const update = edit ? undefined : cell.update;
       const updating = update !== undefined && cell.plugId !== null && this.updates.has(cell.plugId);

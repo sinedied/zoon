@@ -69,7 +69,7 @@ export function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-/** The effects the OP-Z offers on FX1 and FX2 (op-zoo's models in the simulator's chain), defaults first. */
+/** The effects the OP-Z offers on FX1 and FX2 (zoon's models in the simulator's chain), defaults first. */
 export const FX_MODELS = {
   fx1: ["delay", "reverb", "dist", "crush", "fdnreverb", "chorus2"],
   fx2: ["fdnreverb", "reverb", "dist", "crush", "chorus2"],

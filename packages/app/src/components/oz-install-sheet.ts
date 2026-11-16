@@ -1,4 +1,4 @@
-import type { Backup, CatalogEntry, CatalogLookup, UserPresetsEntry } from "@op-zoo/core";
+import type { Backup, CatalogEntry, CatalogLookup, UserPresetsEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { fullBackupUsbPart, pickDisk, switchToDiskMode } from "../flows/disk.ts";
 import {
@@ -220,7 +220,7 @@ export class OzInstallSheet extends LitElement {
         return html`<div class="stack">
             <p class="note">
               ${this.#usbPart ? "Safety backup done. " : ""}Switch the OP-Z off, then on while holding <b>track</b>: it
-              shows up as a disk named OP-Z. Or let op-zoo ask it to restart as a disk.
+              shows up as a disk named OP-Z. Or let zoon ask it to restart as a disk.
             </p>
             ${this.error ? html`<p class="note error" role="alert">${this.error}</p>` : null}
           </div>
@@ -358,7 +358,7 @@ export class OzInstallSheet extends LitElement {
               this.keep.length
                 ? html`<p class="note">
                   Presets of ${this.keep.map((k) => k.name).join(", ")} last until the OP-Z restarts.
-                  ${canKeep ? "op-zoo can add them to the OP-Z's preset store through disk mode; presets you stored stay as they are." : ""}
+                  ${canKeep ? "zoon can add them to the OP-Z's preset store through disk mode; presets you stored stay as they are." : ""}
                 </p>`
                 : null
             }

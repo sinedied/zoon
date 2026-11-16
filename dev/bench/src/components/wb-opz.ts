@@ -1,4 +1,4 @@
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, nothing, svg } from "lit";
 import {
   BAND_H,

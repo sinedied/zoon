@@ -1,4 +1,4 @@
-import { base } from "@op-zoo/app/styles/shared.ts";
+import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, svg } from "lit";
 import {
   arcPath,
@@ -16,7 +16,7 @@ import { KnobGesture } from "./knob-gesture.ts";
 export type KnobTone = "ink" | "green" | "blue" | "yellow" | "red";
 
 /**
- * Every control of the workbench: a knob drawn like the op-zoo logo's dials (a ring with the value's arc, a pointer,
+ * Every control of the workbench: a knob drawn like the zoon logo's dials (a ring with the value's arc, a pointer,
  * a hub with the LEGO socket), its value in small mono under it and its label below. Continuous over `min`…`max`
  * (a byte by default), in detents when the range is small, or stepping through named `options` (the value is then
  * the option's index). `spring` returns it to `reset` when released (pitch bend). Fires `change` with the new value.

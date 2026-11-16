@@ -1,9 +1,9 @@
 /**
- * The op-zoo backup: a zip with `op-zoo.json` (this manifest) and the files it lists, each with its size and SHA-256.
+ * The zoon backup: a zip with `zoon.json` (this manifest) and the files it lists, each with its size and SHA-256.
  *
  *     settings/slotConfiguration.json, settings/plugs.json
  *     projects/project01.opz … project10.opz
- *     engines/<name>.engine, .plug.json, .presets.json      op-zoo engines on the OP-Z (they can't be read back)
+ *     engines/<name>.engine, .plug.json, .presets.json      zoon engines on the OP-Z (they can't be read back)
  *     disk/samplepacks/<n-track>/<NN>/<file>.aif            full backups: the user's own samples, by slot
  *     disk/config/userPresets.dat, general.json, …          full backups: content-mode config files
  */
@@ -28,9 +28,9 @@ import {
 import { sha256Hex } from "../hash.ts";
 import { PROJECT_COUNT, TRACK_TAPE } from "../tracks.ts";
 
-export const BACKUP_FORMAT = "op-zoo-backup";
+export const BACKUP_FORMAT = "zoon-backup";
 export const BACKUP_VERSION = 1;
-export const BACKUP_MANIFEST = "op-zoo.json";
+export const BACKUP_MANIFEST = "zoon.json";
 
 export interface BackupFileEntry {
   path: string;

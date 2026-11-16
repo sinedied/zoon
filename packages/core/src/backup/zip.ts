@@ -17,7 +17,7 @@ import {
   DISK_PREFIX,
 } from "./manifest.ts";
 
-/** The backup as a zip file: `op-zoo.json` first, then the listed files. */
+/** The backup as a zip file: `zoon.json` first, then the listed files. */
 export function backupToZip(backup: Backup): Uint8Array {
   const entries: Zippable = { [BACKUP_MANIFEST]: utf8(JSON.stringify(backup.manifest, null, 2)) };
   for (const f of backup.manifest.files) {
@@ -28,7 +28,7 @@ export function backupToZip(backup: Backup): Uint8Array {
   return zipSync(entries, { mtime: new Date(backup.manifest.createdAt) });
 }
 
-const NOT_A_BACKUP = "This file is not an op-zoo backup.";
+const NOT_A_BACKUP = "This file is not a zoon backup.";
 
 /**
  * Read and check a backup zip: the manifest's format and version, every listed file present with its size and
@@ -54,7 +54,7 @@ export async function backupFromZip(bytes: Uint8Array): Promise<Backup> {
   if (manifest.version !== BACKUP_VERSION) {
     throw new BackupError(
       typeof manifest.version === "number" && manifest.version > BACKUP_VERSION
-        ? "This backup was made by a newer version of op-zoo. Update the app to use it."
+        ? "This backup was made by a newer version of zoon. Update the app to use it."
         : "This backup's format version is not supported.",
     );
   }
@@ -64,7 +64,7 @@ export async function backupFromZip(bytes: Uint8Array): Promise<Backup> {
   const files = new Map<string, Uint8Array>();
   for (const f of manifest.files) {
     if (typeof f?.path !== "string" || !allowedBackupPath(f.path)) {
-      throw new BackupError(`This backup holds a file op-zoo does not expect (${String(f?.path)}); it was not used.`);
+      throw new BackupError(`This backup holds a file zoon does not expect (${String(f?.path)}); it was not used.`);
     }
     const data = entries[f.path];
     if (data === undefined) throw new BackupError(`This backup is incomplete: ${f.path} is missing.`);

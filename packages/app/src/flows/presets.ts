@@ -1,6 +1,6 @@
 /**
  * Presets that stay after a restart. An install sends presets to the OP-Z's memory only; for engines the install
- * added (new plugs), op-zoo can bake them into the OP-Z's own preset store (`config/userPresets.dat`) through disk
+ * added (new plugs), zoon can bake them into the OP-Z's own preset store (`config/userPresets.dat`) through disk
  * mode, never touching a sound the store already lists. Same safety model as the other flows: full safety backup
  * (unless turned off) → plan → confirm → write + read back + put back (in the package) → eject.
  */
@@ -14,12 +14,12 @@ import {
   planDiskBake,
   runDiskBake,
   type UserPresetsEntry,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import type { StepLight } from "../components/oz-steps.ts";
 import { type AppController, message } from "../state/app.ts";
 import { ejectDemo } from "./disk.ts";
 
-/** The engines an install added (their plug is new on the OP-Z) that have presets: the ones op-zoo offers to keep. */
+/** The engines an install added (their plug is new on the OP-Z) that have presets: the ones zoon offers to keep. */
 export function keepPresetsEntries(plan: Pick<InstallPlan, "engines">, added: readonly string[]): UserPresetsEntry[] {
   return plan.engines
     .filter((b) => added.includes(b.manifest.name) && b.presets.length > 0)
@@ -41,7 +41,7 @@ export function keepLines(plan: DiskBakePlan): { text: string; skipped: boolean 
       : { text: `${p.name}: ${p.baked} preset${p.baked === 1 ? "" : "s"} kept after a restart.`, skipped: false },
   );
   if (plan.changed && plan.previous === null) {
-    lines.push({ text: "The OP-Z has no preset store yet: op-zoo starts one.", skipped: false });
+    lines.push({ text: "The OP-Z has no preset store yet: zoon starts one.", skipped: false });
   }
   if (!plan.changed) lines.push({ text: "Nothing to write.", skipped: true });
   return lines;

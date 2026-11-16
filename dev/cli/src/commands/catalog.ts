@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Preset, svgIconProblems, validateManifest, validatePresets, verifyEngine } from "@op-zoo/core";
+import { type Preset, svgIconProblems, validateManifest, validatePresets, verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { readAllocations } from "../engine/allocations.ts";
 import {
@@ -20,10 +20,10 @@ const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
 
 Check engines for release and put each one's built binary where the app picks it up: engines/<name>/dist/<name>.engine
 (engines/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
-  - plug.json is valid (its plug id in op-zoo's 62000-62999, the one it was tested with), versions 1-127, its name is
+  - plug.json is valid (its plug id in zoon's 62000-62999, the one it was tested with), versions 1-127, its name is
     its folder's, a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS) and no
     "tweaks" left;
-  - its memory slot is op-zoo's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
+  - its memory slot is zoon's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
     plug id is used by no other engine, test engine or row of that table;
   - its row in the status table of engines/README.md says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);

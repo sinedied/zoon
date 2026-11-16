@@ -1,5 +1,5 @@
 /*
- * opz_engine.h — the OP-Z engine ABI (OS 1.2.x) for op-zoo engines.
+ * opz_engine.h — the OP-Z engine ABI (OS 1.2.x) for zoon engines.
  *
  * An engine is a freestanding C module linked into a fixed memory slot. The OS looks up five functions by name in
  * the export table at the slot base and calls them from its audio path: 44.1 kHz, 64-frame blocks of interleaved

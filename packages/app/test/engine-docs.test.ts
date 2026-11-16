@@ -1,4 +1,4 @@
-import type { CatalogEntry, EngineManifest } from "@op-zoo/core";
+import type { CatalogEntry, EngineManifest } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { docSections, documented, docView, iconMask, keyMap, knobPlace, zonesOf } from "../src/services/engine-docs.ts";
 

@@ -1,4 +1,4 @@
-import type { Backup, DeviceSettings, DiskDir, DiskRestorePlan } from "@op-zoo/core";
+import type { Backup, DeviceSettings, DiskDir, DiskRestorePlan } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { takeBaseline } from "../../flows/baseline.ts";
 import {
@@ -294,7 +294,7 @@ export class OzDeviceView extends LitElement {
               <div>
                 <strong>switch the OP-Z to disk mode</strong>
                 <p class="note">
-                  Switch it off, then on while holding <b>track</b>. It shows up as a disk named OP-Z. Or let op-zoo ask it
+                  Switch it off, then on while holding <b>track</b>. It shows up as a disk named OP-Z. Or let zoon ask it
                   to restart as a disk.
                 </p>
                 <div class="row">
@@ -307,7 +307,7 @@ export class OzDeviceView extends LitElement {
               <b>3</b>
               <div>
                 <strong>read the disk</strong>
-                <p class="note">Pick the OP-Z disk itself (the top folder). op-zoo only reads it.</p>
+                <p class="note">Pick the OP-Z disk itself (the top folder). zoon only reads it.</p>
                 ${job && this.full === "reading" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
               </div>
             </li>
@@ -420,8 +420,8 @@ export class OzDeviceView extends LitElement {
                   <p class="note">
                     ${
                       s.safetyBackup
-                        ? "Keeps how the OP-Z is now, and tells op-zoo which of your samples must keep a slot."
-                        : "Reads the slot map and plug list (safety backup off), so op-zoo knows which of your samples must keep a slot."
+                        ? "Keeps how the OP-Z is now, and tells zoon which of your samples must keep a slot."
+                        : "Reads the slot map and plug list (safety backup off), so zoon knows which of your samples must keep a slot."
                     }
                   </p>
                   ${job && this.rStage === "safety" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
@@ -436,7 +436,7 @@ export class OzDeviceView extends LitElement {
                 <b>2</b>
                 <div>
                   <strong>switch the OP-Z to disk mode</strong>
-                  <p class="note">Switch it off, then on while holding <b>track</b>, or let op-zoo ask it to.</p>
+                  <p class="note">Switch it off, then on while holding <b>track</b>, or let zoon ask it to.</p>
                   <div class="row">
                     ${s.connection.status === "on" ? html`<button class="btn" @click=${this.#switch}>switch for me <span class="xp">experimental</span></button>` : null}
                     <button class="btn primary" @click=${this.#planRestore}>pick the OP-Z disk…</button>
@@ -447,7 +447,7 @@ export class OzDeviceView extends LitElement {
                 <b>3</b>
                 <div>
                   <strong>review and write</strong>
-                  <p class="note">op-zoo shows every file it would write, then reads each one back.</p>
+                  <p class="note">zoon shows every file it would write, then reads each one back.</p>
                 </div>
               </li>
               <li data-state=${st(4)}>
@@ -564,8 +564,8 @@ export class OzDeviceView extends LitElement {
         <p class="note ${s.safetyBackup ? "" : "warn"}">
           ${
             s.safetyBackup
-              ? "Before a restore or a sound change, op-zoo saves a quick backup (listed as auto) so you can go back. It reads all 10 projects over USB, which takes a while."
-              : "Off: op-zoo reads only the slot map and plug list before a change, and a restore puts back every project you pick without comparing first. Nothing puts the OP-Z back but a backup of your own. Remembered in this browser."
+              ? "Before a restore or a sound change, zoon saves a quick backup (listed as auto) so you can go back. It reads all 10 projects over USB, which takes a while."
+              : "Off: zoon reads only the slot map and plug list before a change, and a restore puts back every project you pick without comparing first. Nothing puts the OP-Z back but a backup of your own. Remembered in this browser."
           }
         </p>
       </section>
@@ -600,7 +600,7 @@ export class OzDeviceView extends LitElement {
                 .slice(-120)
                 .map((l) => `${new Date(l.at).toLocaleTimeString()}  ${l.text}`)
                 .join("\n")}</pre>`
-            : html`<p class="note">What op-zoo says to the OP-Z shows up here.</p>`
+            : html`<p class="note">What zoon says to the OP-Z shows up here.</p>`
         }
       </section>
     `;

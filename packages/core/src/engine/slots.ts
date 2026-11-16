@@ -52,15 +52,15 @@ export const TE_SLOTS: Readonly<Record<number, string>> = {
 
 /**
  * Slots of the sibling project op-free: its engines (released and test) plus the rest of its allocation range, which
- * it keeps filling top down. A unit can carry both projects' engines, so op-zoo never takes these.
+ * it keeps filling top down. A unit can carry both projects' engines, so zoon never takes these.
  */
 export const OP_FREE_SLOTS: readonly number[] = [
   2, 3, 5, 6, 7, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
   54, 55, 56, 57, 63, 64, 65, 67, 69, 71, 72, 73, 74, 75, 76, 80, 81, 84, 85, 86, 87,
 ];
 
-/** op-zoo's own slots per class, in allocation order (top down). */
-export const OP_ZOO_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
+/** zoon's own slots per class, in allocation order (top down). */
+export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
   50: [1],
   10: [26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8],
   5: [58],
@@ -96,8 +96,8 @@ export function inferSlot(ranges: ReadonlyArray<readonly [number, number]>): num
 }
 
 /**
- * Why op-zoo must not put an engine in this slot, or null when the slot is one op-zoo may use. Only safety rules
- * (TE, op-free, unproven or aliasing slots, slot 0); the allocation table decides which op-zoo engine owns it.
+ * Why zoon must not put an engine in this slot, or null when the slot is one zoon may use. Only safety rules
+ * (TE, op-free, unproven or aliasing slots, slot 0); the allocation table decides which zoon engine owns it.
  */
 export function slotProblem(slot: number): string | null {
   if (!Number.isInteger(slot) || slot < 0) return `memory slot ${slot} is not a slot number`;

@@ -4,8 +4,8 @@
  * so the snapshot has none (a restore then plans every project picked as changed; writeProject skips identical ones).
  */
 
-import type { DeviceSnapshot } from "@op-zoo/core";
-import { snapshotFromBackup } from "@op-zoo/core";
+import type { DeviceSnapshot } from "@zoon/core";
+import { snapshotFromBackup } from "@zoon/core";
 import type { BackupRecord } from "../services/backup-db.ts";
 import type { AppController } from "../state/app.ts";
 

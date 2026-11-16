@@ -71,7 +71,7 @@ describe("settings", () => {
     const catalog = (id: number) =>
       id === 62001 ? ({ name: "zoo", plug: { name: "Zoo Lead" } } as EngineManifest) : undefined;
     const withZoo = setCell(slotMap, 5, 1, 62001);
-    expect(slotGrid(withZoo, plugs, catalog)[5][0]).toMatchObject({ name: "Zoo Lead", origin: "op-zoo", plug: null });
+    expect(slotGrid(withZoo, plugs, catalog)[5][0]).toMatchObject({ name: "Zoo Lead", origin: "zoon", plug: null });
     expect(plugOrigin(5000, undefined)).toBe("other");
   });
 

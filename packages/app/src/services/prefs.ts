@@ -3,7 +3,7 @@
  * back to the defaults.
  */
 
-const SAFETY_BACKUP = "op-zoo:safety-backup";
+const SAFETY_BACKUP = "zoon:safety-backup";
 
 type KeyValue = Pick<Storage, "getItem" | "setItem">;
 

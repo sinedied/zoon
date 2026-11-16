@@ -1,5 +1,5 @@
 /**
- * The status table of engines/README.md: one row per op-zoo engine, its state and CPU cost. Pure text in, text out:
+ * The status table of engines/README.md: one row per zoon engine, its state and CPU cost. Pure text in, text out:
  * the dev CLI updates it (`opz new`, `opz release`) and checks it (`opz catalog`), the app's catalog build reads it.
  *
  * | Engine | Kind | Status | CPU |

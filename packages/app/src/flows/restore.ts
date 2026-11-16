@@ -11,7 +11,7 @@ import {
   planRestore,
   type RestorePlan,
   runRestore,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import type { GridTrack } from "../components/oz-slot-grid.ts";
 import type { StepLight } from "../components/oz-steps.ts";
 import type { BackupRecord } from "../services/backup-db.ts";

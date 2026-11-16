@@ -6,7 +6,7 @@ import { buildWasm, wasmPath } from "../engine/wasm.ts";
 
 const usage = `usage: opz wasm <engine-dir> [--source <synth-dir>] [--fx1 <fx-dir>] [--fx2 <fx-dir>] [-o out.wasm] [--json]
 
-Build the engine with op-zoo's model of the OP-Z host as one WebAssembly module (make -C dev/sim wasm), for the
+Build the engine with zoon's model of the OP-Z host as one WebAssembly module (make -C dev/sim wasm), for the
 engine workbench (npm run bench). The host is the same code as opzsim, so it plays the same bits; its tweaks
 (plug.json "tweaks", dev/sdk/include/opz_tweak.h) are live: the page sets them while the engine plays.
 Writes <engine-dir>/build/wasm/<name>.wasm. Needs clang with wasm32, wasm-ld and a WASI sysroot
@@ -14,7 +14,7 @@ Writes <engine-dir>/build/wasm/<name>.wasm. Needs clang with wasm32, wasm-ld and
 
   --source DIR     link a synth engine in too, for an effect: it plays a synth track into the effect (websim's
                    ws_source); writes <name>+<source>.wasm
-  --fx1 DIR        link an op-zoo effect in to run on FX1 instead of TE's (websim's ws_fx_engine): one the OP-Z
+  --fx1 DIR        link a zoon effect in to run on FX1 instead of TE's (websim's ws_fx_engine): one the OP-Z
   --fx2 DIR        offers there (trackmask 0x100 / 0x200), not the engine built; adds +fx1-<name>, +fx2-<name>
   -o, --out FILE   write the module there
   --json           print { ok, wasm, log } as JSON

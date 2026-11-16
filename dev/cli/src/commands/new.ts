@@ -7,7 +7,7 @@ const usage = `usage: opz new <name> --kind synth|drum|fx [--tape] [--size 5|10|
 
 Start an engine from the SDK template of its kind: engines/<name>/ with <name>.c, plug.json, presets.json,
 tests/*.scn (and their golden hashes), README.md. Picks the next free plug id (from 62900; the engine keeps it for
-life, released or not) and the next free memory slot of op-zoo's range, top down: the 5 KB class, then 10 KB when it
+life, released or not) and the next free memory slot of zoon's range, top down: the 5 KB class, then 10 KB when it
 is full (dev/sdk/memory-slots.md), and records the slot there. Refuses teenage engineering's and op-free's engine names and slots, and slots above 89.
 
   <name>          lowercase letters, digits and _, 2-24 characters (the device file is engines/<name>.engine)

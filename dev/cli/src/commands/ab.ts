@@ -34,7 +34,7 @@ in a markdown report with plots.
   devices          list MIDI outputs and audio inputs (the OP-Z's are picked by name)
   list             the sequences, what they measure and which tracks' MIDI they need
   snapshot         read-only: the OP-Z's quick backup over the file service (active project, settings, the ten
-                   projects) as an op-zoo backup zip the app restores from, plus each project file (--project)
+                   projects) as a zoon backup zip the app restores from, plus each project file (--project)
   run              --dry-run (or no OP-Z): print every MIDI message and render the simulator's side only. Live:
                    record the OP-Z while sending the sequence (each segment printed as it starts; Ctrl-C stops
                    it and keeps the recording), then render and compare. stress: a hang repro for a synth on
@@ -42,7 +42,7 @@ in a markdown report with plots.
   compare          re-render the simulator's side of a run and rewrite its report
 
   --project FILE   the spare project's file from a fresh backup: tempo, mixer, FX and master bytes for the
-                   simulator (else op-zoo's defaults: punch 0, FX2 fdn reverb)
+                   simulator (else zoon's defaults: punch 0, FX2 fdn reverb)
   --pattern N      the project's pattern (default 1)
   --mixer D,S,P,M  the mixer as set on the OP-Z for the run (drum, synth, punch, master bytes), over the project's
   --midi NAME      the MIDI output whose name contains NAME (default OP-Z)
@@ -227,7 +227,7 @@ export default {
         const p = projectReference(new Uint8Array(readFileSync(values.project)), pattern);
         Object.assign(info, { project: resolve(values.project), plugs: p.plugs, reference: p.reference });
         info.warnings.push(...p.warnings);
-      } else info.warnings.push("no --project: the simulator uses op-zoo's defaults (punch 0, FX2 fdn reverb)");
+      } else info.warnings.push("no --project: the simulator uses zoon's defaults (punch 0, FX2 fdn reverb)");
       if (values.mixer) {
         const m = values.mixer.split(",").map(Number);
         if (m.length !== 4 || !m.every((b) => Number.isInteger(b) && b >= 0 && b <= 255))

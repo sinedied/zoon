@@ -8,7 +8,7 @@
  * guarantees the backup-first and confirm steps and runs one device operation at a time.
  */
 
-import catalog from "virtual:op-zoo-catalog";
+import catalog from "virtual:zoon-catalog";
 import {
   type Backup,
   type BackupManifest,
@@ -19,7 +19,7 @@ import {
   Opz,
   quickBackup,
   snapshotFromBackup,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import type { StepLight } from "../components/oz-steps.ts";
 import {
   type BackupRecord,
@@ -41,7 +41,7 @@ import { type Capabilities, detectCapabilities } from "../services/platform.ts";
 import { loadSafetyBackup, saveSafetyBackup } from "../services/prefs.ts";
 import { Store } from "./store.ts";
 
-export const APP_ID = `op-zoo ${__APP_VERSION__}`;
+export const APP_ID = `zoon ${__APP_VERSION__}`;
 
 export interface Connection {
   status: "off" | "connecting" | "on" | "error";
@@ -252,7 +252,7 @@ export class AppController {
     }
   }
 
-  /** The engines op-zoo can put back: the embedded catalog plus the ones stored in older backups. */
+  /** The engines zoon can put back: the embedded catalog plus the ones stored in older backups. */
   engineFor = (plugId: number): EngineBundle | undefined => {
     const entry = catalogByPlugId(catalog, plugId);
     return entry ? bundleFromCatalog(entry) : undefined;
@@ -359,7 +359,7 @@ export class AppController {
     const zip = await getBackupZip(record.id);
     const name = zipFileName(record.label, record.createdAt);
     if (how === "share") {
-      if (await share(zip, name, `op-zoo backup ${record.label || record.createdAt}`)) this.toast("Shared", "ok");
+      if (await share(zip, name, `zoon backup ${record.label || record.createdAt}`)) this.toast("Shared", "ok");
     } else {
       download(zip, name);
     }

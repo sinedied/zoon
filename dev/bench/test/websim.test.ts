@@ -23,7 +23,7 @@ import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "../src/model/params
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
 const CLI = join(import.meta.dirname, "../../cli/src/cli.ts");
-const work = mkdtempSync(join(tmpdir(), "op-zoo-bench-"));
+const work = mkdtempSync(join(tmpdir(), "zoon-bench-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const PRESET = [200, 120, 8, 90, 200, 50, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0];
@@ -294,7 +294,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(fxModelBytes(ws, 1)).toBeNull();
   }, 120_000);
 
-  it("runs op-zoo effects on FX1 and FX2 beside the engine under test, the pool capped by track", () => {
+  it("runs zoon effects on FX1 and FX2 beside the engine under test, the pool capped by track", () => {
     const synth = loadEngine(join(paths().templates, "synth"));
     const rebound = loadEngine(join(paths().engines, "rebound"));
     const both = buildWasm(synth, join(work, "synth+fx.wasm"), { fx1: rebound, fx2: rebound });

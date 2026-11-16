@@ -1,5 +1,5 @@
 /**
- * Embeds the curated engine catalog into the app at build time as the virtual module `virtual:op-zoo-catalog`.
+ * Embeds the curated engine catalog into the app at build time as the virtual module `virtual:zoon-catalog`.
  *
  * - Released: every `engines/<name>/` with `plug.json`, its presets file and `dist/<name>.engine` (written by
  *   `npm run opz -- catalog`, which checks the release first), under the plug id it was tested with.
@@ -22,10 +22,10 @@ import {
   parseEngineStatus,
   svgIconProblems,
   verifyEngine,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import type { Plugin } from "vite";
 
-const VIRTUAL_ID = "virtual:op-zoo-catalog";
+const VIRTUAL_ID = "virtual:zoon-catalog";
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
 
 function firstParagraph(markdown: string): string | undefined {
@@ -180,7 +180,7 @@ export function catalogPlugin(
 ): Plugin {
   let includeBuilds = false;
   return {
-    name: "op-zoo-catalog",
+    name: "zoon-catalog",
     configResolved(config) {
       includeBuilds = config.command === "serve" && config.mode !== "test";
     },

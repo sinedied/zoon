@@ -18,7 +18,7 @@
  * counter, derives three landmarks from the knobs (opz_ahd_layout) and calls once per block
  * cb->updateParametersAHD(env, pos, attack_end, hold_end, decay_end, coef, shape). Past decay_end the stage is 0 and
  * the voice is freed. Note-off does nothing (drums are one-shots). The engine steps the level with opz_ahd_tick.
- * The knobs' meaning is the engine's: opz_ahd_layout is op-zoo's usual one, not the host's
+ * The knobs' meaning is the engine's: opz_ahd_layout is zoon's usual one, not the host's
  * (.agents/skills/opz-engine/references/extra-params.md).
  *
  * Both steps use opz_mul_q31 (floor), so the simulator and the device give the same bits. GPL-3.0-only licence.
@@ -57,7 +57,7 @@ typedef struct OpzAhd {
 } OpzAhd;
 
 /*
- * op-zoo's mapping of a drum track's green knobs (attack, decay, sustain, release) to the drum envelope:
+ * zoon's mapping of a drum track's green knobs (attack, decay, sustain, release) to the drum envelope:
  *   attack   0 .. 100 ms rise
  *   decay    20 ms .. 2 s fall (squared: fine control of short hits)
  *   sustain  64 frames .. 500 ms hold at full level before the fall (the hold is what sets the level to full)

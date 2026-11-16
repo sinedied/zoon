@@ -13,7 +13,7 @@ import {
   planDiskRestore,
   quickBackup,
   runDiskRestore,
-} from "@op-zoo/core";
+} from "@zoon/core";
 import { getMeta, setMeta } from "../services/backup-db.ts";
 import { APP_ID, type AppController, backupSteps, message } from "../state/app.ts";
 

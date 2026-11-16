@@ -1,6 +1,6 @@
 {
-  "name": "op-zoo",
-  "short_name": "op-zoo",
+  "name": "zoon",
+  "short_name": "zoon",
   "description": "One-tap backup and restore for the teenage engineering OP-Z, and curated synths and effects.",
   "start_url": "./",
   "scope": "./",

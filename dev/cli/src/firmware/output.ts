@@ -68,7 +68,7 @@ export function checkOutputDir(out: string, roots: OutputRoots): string {
   const where = "write inside dev/firmware-dump/, outside any git checkout, or in a git-ignored folder";
   const checkout = findCheckout(real);
   if (checkout === null) {
-    if (isInside(real, repo) && !inDump) throw new FirmwareError(`${out} is inside op-zoo: ${where}`);
+    if (isInside(real, repo) && !inDump) throw new FirmwareError(`${out} is inside zoon: ${where}`);
     return real;
   }
   const rel = relative(checkout, real);

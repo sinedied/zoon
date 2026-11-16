@@ -2,7 +2,7 @@
  * teenage engineering's OP-Z update package (.zfw), after op-free's tools/opz_zfw.py and OPZ_FIRMWARE_MAP.md §2:
  * AES-256-CBC; the IV is the 16 bytes at 0x70; the ZIP's length is the little-endian u32 at 0x80; one CBC stream
  * runs from 0x300 to the end: a 256-byte NUL-padded file-name field, then from 0x400 the ZIP, padded to a whole
- * block (PKCS#7). The key is the user's own; op-zoo ships none and never prints, logs or writes it.
+ * block (PKCS#7). The key is the user's own; zoon ships none and never prints, logs or writes it.
  */
 
 import { createDecipheriv } from "node:crypto";
