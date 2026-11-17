@@ -1,0 +1,34 @@
+# sh1: every byte at 0 on the lowest and highest notes (level 0: silent); then every knob at 255 but the attack (the
+# narrowest pulse, the envelope's full push on the high-pass, hold, full vibrato, the sub two octaves down with full
+# noise, full resonance, legato with the slowest glide) at full velocity; then the attack at 255 too (minutes long:
+# barely a sound).
+tempo 120
+steps 32
+tail 1.5
+track lead
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+allow host
+note 0 C-1 3 1
+note 4 G9 3 127
+note 8 C4 3 100
+param p1 255 10
+param p2 255 10
+param decay 255 10
+param sustain 255 10
+param release 255 10
+param filter 255 10
+param resonance 255 10
+param pan 255 10
+param level 255 10
+param portamento 255 10
+param note_style 255 10
+note 12 C-1 2 127
+note 15 G9 2 127
+note 18 C4 2 100
+note 19 G4 2 127
+param attack 255 22
+note 24 C-1 2 127
+note 26 G9 2 127
+note 28 C4 2 100
+expect sound 12 21
+expect idle 38

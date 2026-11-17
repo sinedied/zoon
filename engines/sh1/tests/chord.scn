@@ -1,0 +1,31 @@
+# sh1 on the chord track: four voices, one envelope each over the filter (a soft pad: slow attack, hold, the envelope
+# lowered by P2), one shared vibrato (a slow triangle), then a square stab with the sub and a velocity sweep.
+tempo 120
+steps 32
+tail 1.5
+track chord
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 192 90  40 255 24 0   0   0   70  50  128 200 0   128  168   255   22     0
+allow host
+note 0 C3 14 100
+note 0 E3 14 100
+note 0 G3 14 100
+note 0 B3 14 100
+param p1 128 16
+param p2 220 16
+param attack 0 16
+param decay 50 16
+param sustain 0 16
+param release 140 16
+note 16 C3 1 60
+note 16 Eb3 1 60
+note 16 G3 1 60
+note 20 C3 1 100
+note 20 Eb3 1 100
+note 20 G3 1 100
+note 24 C3 1 127
+note 24 Eb3 1 127
+note 24 G3 1 127
+expect sound 0 14
+expect sound 16 26
+expect idle 42

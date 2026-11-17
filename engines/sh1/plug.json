@@ -1,0 +1,108 @@
+{
+  "name": "sh1",
+  "kind": "synth",
+  "summary": "An SH-101-style synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
+  "memoryslot": 12,
+  "engine_version": 1,
+  "plug": {
+    "id": 62913,
+    "version": 1,
+    "name": "sh1",
+    "trackmask": 240,
+    "flags": 20,
+    "parameter_names": [
+      "wave",
+      "env mod"
+    ]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "mix_level",
+      "default": 50,
+      "min": 20,
+      "max": 100,
+      "unit": "%",
+      "description": "P1 64: the saw's and the square's gains, each (of the saw alone at P1 0)"
+    },
+    {
+      "name": "square_level",
+      "default": 60,
+      "min": 20,
+      "max": 100,
+      "unit": "%",
+      "description": "P1 128: the square's gain"
+    },
+    {
+      "name": "pulse_level",
+      "default": 75,
+      "min": 20,
+      "max": 100,
+      "unit": "%",
+      "description": "P1 255: the narrowest pulse's gain (its loudness falls as it narrows)"
+    },
+    {
+      "name": "pw_min",
+      "default": 5,
+      "min": 1,
+      "max": 45,
+      "unit": "%",
+      "description": "P1 255: the narrowest pulse's width"
+    },
+    {
+      "name": "sub_level",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "the sub-oscillator's gain (release 86 and up)"
+    },
+    {
+      "name": "noise_max",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "the noise's gain at the top of each release zone"
+    },
+    {
+      "name": "env_span",
+      "default": 112,
+      "min": 16,
+      "max": 255,
+      "unit": "bytes",
+      "description": "how far P2 at either end turns the filter knob at full envelope (about 12.6 bytes an octave)"
+    },
+    {
+      "name": "vel_depth",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "the env mod added at velocity 127 (100 plays the knob's depth)"
+    },
+    {
+      "name": "vib_max",
+      "default": 1200,
+      "min": 50,
+      "max": 2400,
+      "unit": "cents",
+      "description": "the vibrato's depth at sustain 255 (squared below)"
+    },
+    {
+      "name": "hold_from",
+      "default": 250,
+      "min": 128,
+      "max": 255,
+      "unit": "byte",
+      "description": "decay bytes from which the note holds"
+    },
+    {
+      "name": "hold_release",
+      "default": 1,
+      "min": 0,
+      "max": 127,
+      "description": "the release in hold, as the OS's release index (0: 5 ms, 1: 41 ms, 2: 80 ms, 10: 0.5 s)"
+    }
+  ]
+}

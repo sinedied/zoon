@@ -1,0 +1,23 @@
+# sh1: the fade after the filter once the key is up. Plucks whose level has fallen below -30 dB when their key goes up
+# (101 bass, held 0.45 s) or when a mono note steals them (acid: resonant, the envelope's push closing the low-pass on a
+# ringing harmonic): the output ramps down from the gain it had, never a step.
+tempo 120
+steps 24
+tail 0.6
+track bass
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   205 0  38  0  110 0   0   40  70  128 200 0   128  100   255   0      128
+allow host
+note 0 C2 3.6 100
+param p2 235 8
+param decay 24 8
+param filter 28 8
+param resonance 210 8
+param release 0 8
+param level 160 8
+note 8 C2 3.4 100
+note 11.4 G1 3 100
+note 16 C2 2.3 127
+expect sound 0 3.6
+expect sound 8 12
+expect idle 23

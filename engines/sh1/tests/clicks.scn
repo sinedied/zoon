@@ -1,0 +1,43 @@
+# sh1: what clicks on an OP-Z and not on a bench. A mono bass at high resonance with the envelope wide open: every note
+# steals the voice before it (the OS's ~7 ms fade), the filter's tail must fade with it; under a held note, P1 jumps
+# across its waypoints and release jumps across the sub zones; then short notes in hold (41 ms release) at full
+# resonance, the filter low.
+tempo 120
+steps 40
+tail 0.6
+track bass
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   240 0  70  0  100 0   0   30  230 128 160 0   128  100   255   0      128
+allow host
+note 0 C2 1 100
+note 1 C2 1 127
+note 2 G2 0.5 100
+note 3 C3 1 100
+note 4 C2 1 127
+note 5 Eb2 1 100
+note 6 C2 0.5 100
+note 7 Bb2 1 127
+param p2 160 10
+param decay 255 10
+note 10 C2 14 100
+param p1 128 12
+param p1 0 13
+param p1 255 14
+param release 180 16
+param release 0 17
+param release 100 18
+param p1 64 19
+param release 255 20
+param p1 200 21
+param filter 20 26
+param resonance 255 26
+note 26 C2 0.3 100
+note 27 C2 0.3 127
+note 28 G2 0.3 100
+note 29 C3 0.3 100
+note 30 C2 0.3 127
+note 31 Eb2 0.3 100
+expect sound 0 8
+expect sound 10 24
+expect sound 26 32
+expect idle 39

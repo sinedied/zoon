@@ -1,0 +1,17 @@
+# sh1: a plucked saw on the lead track, the envelope opening a resonant low-pass, notes across the range; the note goes
+# on decaying after the key (release = decay), every voice freed, the level of one voice.
+tempo 120
+steps 16
+tail 1.5
+track lead
+#      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   200 0  40  0  0  0   0   56  60  128 200 0   128  100   255   0      0
+allow host
+note 0  C2 2 100
+note 4  C4 2 100
+note 8  C6 2 100
+note 12 A4 2 127
+expect sound   0 2
+expect sound   12 14
+expect idle    26
+expect voice_peak_below -10

@@ -1,0 +1,39 @@
+# sh1: sustain is the LFO's pitch depth, at the OS's LFO speed and shape. Sustain swept up on a held note (sine, free,
+# about 5 Hz); then each shape at sustain 48: triangle, square (a trill), saw, random, then the shapes restarted at each
+# note (bell, saw single: a pitch drop) on repeated notes; a synced speed (1/8) with play restarting it.
+tempo 120
+steps 80
+tail 0.5
+track lead
+#      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   180 0  255 0  0  0   0   72  60  128 200 0   128  192   255   0      0
+allow host
+transport 0 stop
+note 0 C4 15.5 100
+sweep sustain 0 160 0 15
+param sustain 48 16
+param lfo_shape 32 16
+note 16 C4 7.5 100
+param lfo_shape 53 24
+note 24 C4 7.5 100
+param lfo_shape 75 32
+note 32 C4 7.5 100
+param lfo_shape 96 40
+note 40 C4 7.5 100
+param lfo_shape 140 48
+param lfo_speed 176 48
+note 48 C4 1.5 100
+note 50 E4 1.5 100
+note 52 G4 1.5 100
+param lfo_shape 245 54
+param sustain 100 54
+note 54 C4 1.5 100
+note 56 E4 1.5 100
+note 58 G4 1.5 100
+param lfo_shape 0 64
+param lfo_speed 48 64
+param sustain 40 64
+transport 64 play
+note 64 C4 15.5 100
+expect sound 0 79
+expect idle 79.9

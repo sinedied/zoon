@@ -1,0 +1,30 @@
+# sh1: one envelope for the amplitude and the filter. Short and long plucks (decay 10, 90: the release follows, a note
+# decays the same whatever its length), a slow attack sweeping the filter up, then hold (decay 250..255: full sustain
+# until the key, then a 41 ms release); a long note in hold, the decay knob swept from hold into a pluck.
+tempo 120
+steps 64
+tail 1.0
+track lead
+#      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 40  210 0  10  0  0  0   0   48  80  128 200 0   128  100   255   0      0
+allow host
+note 0 C3 0.5 100
+note 2 C3 3 100
+param decay 90 6
+note 6 C3 0.5 100
+note 10 C3 3 100
+param attack 60 16
+note 16 C3 6 100
+param attack 0 24
+param decay 255 24
+note 24 C3 4 100
+note 30 E3 1 100
+note 32 G3 0.25 100
+param decay 252 36
+note 36 C3 20 100
+sweep decay 252 60 44 52
+expect sound 0 1
+expect sound 24 28
+expect silence 29 29.9
+expect sound 36 52
+expect idle 62

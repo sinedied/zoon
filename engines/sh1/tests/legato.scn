@@ -1,0 +1,20 @@
+# sh1: the OS's glide and note styles: legato with portamento (an overlapping note glides, no new attack, the filter's
+# envelope carries on), then mono (each note steals the voice: a short gap, a new attack), with the sub.
+tempo 120
+steps 16
+tail 1.0
+track bass
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   190 0  70  0  100 0   0   50  120 128 110 80  128  100   255   0      255
+allow host
+note 0 C2 3 100
+note 2 G2 3 100
+note 4 C3 2 100
+param note_style 128 6
+param portamento 0 6
+note 8 C2 2 100
+note 9 Eb2 2 100
+note 10 G2 4 100
+expect sound 0 6
+expect sound 8 14
+expect idle 30

@@ -1,0 +1,22 @@
+# sh1: the filter page as the OP-Z's own filter, on the bass track (its make-up gain as the low-pass closes): a sweep from
+# the low-pass's bottom through flat (120..139) to the high-pass's top, at no, half and full resonance; P2 at the centre
+# (no envelope), a held saw with the sub.
+tempo 120
+steps 48
+tail 0.5
+track bass
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   128 0  255 0  120 0   0   0   0   128 110 0   128  100   255   0      0
+allow host
+note 0 C2 15.5 100
+sweep filter 0 255 0 15
+param filter 0 16
+param resonance 128 16
+note 16 C2 15.5 100
+sweep filter 0 255 16 31
+param filter 0 32
+param resonance 255 32
+note 32 C2 15.5 100
+sweep filter 0 255 32 47
+expect sound 0 47
+expect idle 47.9
