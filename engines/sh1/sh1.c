@@ -21,7 +21,8 @@
  *                         OS's LFO page (params[14], [16]: one phase per track, in step with the OS's LFO while notes
  *                         sound); on the arp track those are the lead track's words
  *   release    sub/noise  three zones: no sub (0..85), the sub an octave down (86..170), two octaves down (171..255);
- *                         across each, noise rises from 0 to `noise_max` % (squared)
+ *                         across each, noise rises from 0 to `noise_max` % (squared): an analog generator's, rolling
+ *                         off from `noise_tone` at 12 dB an octave, Gaussian, at the white noise's loudness
  *
  * The voice in passes per block, into a scratch buffer at a quarter of full scale (room for the saws, sub and noise):
  * the naive saws, the noise, then the PolyBLEP corrections on the two samples around each saw wrap, found per block
@@ -63,6 +64,7 @@ typedef struct State {
     uint32_t phi, psi;          /* the saws' phases (Q32): psi = phi + the pulse's width */
     uint32_t cnt;               /* phi's wraps: the subs (bit 0 an octave down, bit 1 two) */
     uint32_t seed;              /* the noise */
+    fract32 nr, ny1, ny2;       /* its last draw (a quarter) and its two low-pass states */
     fract32 s1, s2;             /* the filter's states */
     fract32 c[5];               /* its coefficients (b0, b1/2, b2, a1/2, a2) at the last block's end */
     fract32 g;                  /* level x velocity x track x key, TE's ramp */
@@ -105,6 +107,7 @@ typedef struct Lfo {
 } Lfo;
 static Lfo s_lfo[4];
 static uint32_t s_sh_seed = 0x2545f491u;
+static uint32_t s_seeds;                /* each voice's noise starts elsewhere (the same seed, chords: one noise) */
 static const uint16_t k_sync[8] = { 256, 128, 64, 32, 16, 8, 4, 2 };
 
 /* Scratch for one render call: the oscillator's block. Shared by every voice: the OS renders them one after the
@@ -200,7 +203,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->track_gain = opz_track_gain(track);
     s->trk = (uint8_t)(track & 3);
     s->bass = track == OPZ_TRACK_BASS;
-    s->seed = 0x9e3779b9u + track;
+    s->seed = s_seeds += 0x9e3779b9u;
 }
 
 /* A new note (never on legato). Each store leaves a state render can use; the note's states are reset by render on
@@ -351,17 +354,41 @@ __attribute__((noinline)) static void osc_saws(State *s, const Mix *m, uint32_t 
     s->psi = psi;
 }
 
-/* The noise added in, from a 32-bit LCG. */
+/*
+ * The noise, an analog generator's rather than a bare LCG's: white draws through a zero at Nyquist and two one-pole
+ * low-passes, so its top rolls off at 12 dB an octave from `noise_tone` (-3 dB) to nothing at Nyquist and, filtered,
+ * its levels spread as a transistor's do (Gaussian, not a flat spread). Its loudness is the white noise's: the make-up
+ * restores the RMS the filter takes. Rows: a (Q31), the make-up (Q27, with the draws' quarter); from the -3 dB
+ * frequency, computed offline. No sound at the top that the OS's filter or the envelope would not shape anyway.
+ */
+static const int32_t k_tone[8][2] = {
+    { 608412986, 934471277 }, { 771842178, 811063124 }, { 1052305482, 666399693 }, { 1282241306, 581901949 },
+    { 1472183550, 525669404 }, { 1630515436, 485284431 }, { 1878362572, 430594000 }, { 2147483647, 379625062 } };
+
 __attribute__((noinline)) static void osc_noise(State *s, const Mix *m)
 {
+    int t = clampi(opz_tweak(OPZ_TWEAK_NOISE_TONE), 0, 7);
+    fract32 a = k_tone[t][0], mk = k_tone[t][1];
     uint32_t seed = s->seed;
-    fract32 gn = m->n, dn = m->dn;
+    fract32 r0 = s->nr, y1 = s->ny1, y2 = s->ny2;
+    fract32 gn = opz_mul_q31(m->n, mk), dn = opz_mul_q31(m->dn, mk);
+    uint32_t mul = 1664525u;
+#if defined(__bfin__)
+    __asm__("" : "+d"(mul));   /* kept in a register, not rebuilt every sample */
+#endif
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        seed = seed * 1664525u + 1013904223u;
-        s_x[i] += mul16((int32_t)seed >> 16, gn >> 16);
+        seed = seed * mul + 1u;   /* an LCG of full period: any odd increment */
+        fract32 r = (int32_t)seed >> 2;   /* (r + r0) / 4 within +-0.5: the states never overflow */
+        y1 += mulhh(r + r0 - y1, a);
+        y2 += mulhh(y1 - y2, a);
+        r0 = r;
+        s_x[i] += mulhh(y2, gn) << 4;
         gn += dn;
     }
     s->seed = seed;
+    s->nr = r0;
+    s->ny1 = y1;
+    s->ny2 = y2;
 }
 
 /*
@@ -372,7 +399,21 @@ __attribute__((noinline)) static void osc_noise(State *s, const Mix *m)
  */
 #define TOP_INC  0x20000000u            /* 5.5 kHz: from here the partials */
 #define TWO_PI_R 0x517cc1b7             /* 2/pi */
-__attribute__((noinline)) static void osc_top(State *s, const Mix *m, uint32_t inc, uint32_t incp, int sub)
+
+/* One sub's fundamental (4/pi of its square, as 2/pi doubled) from its phase q (Q32) and increment dq, added in. */
+__attribute__((noinline)) static void sub_top(uint32_t q, uint32_t dq, fract32 a, fract32 da)
+{
+    const fract32 *sine = s_cb->g_sine;
+    a = opz_mul_q31(a, TWO_PI_R);
+    da = opz_mul_q31(da, TWO_PI_R);
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        s_x[i] += mulhh(sine[q >> 19], a) << 1;
+        q += dq;
+        a += da;
+    }
+}
+
+__attribute__((noinline)) static void osc_top(State *s, const Mix *m, uint32_t inc, uint32_t incp)
 {
     const fract32 *sine = s_cb->g_sine;
     uint32_t phi = s->phi, psi = s->psi, cnt = s->cnt;
@@ -387,24 +428,14 @@ __attribute__((noinline)) static void osc_top(State *s, const Mix *m, uint32_t i
         g1 += d1;
         g2 += d2;
     }
-    if (sub) {   /* 4/pi as 2/pi, doubled */
-        uint32_t ph = s->phi;
-        fract32 a1 = opz_mul_q31(m->a1, TWO_PI_R), da1 = opz_mul_q31(m->da1, TWO_PI_R);
-        fract32 a2 = opz_mul_q31(m->a2, TWO_PI_R), da2 = opz_mul_q31(m->da2, TWO_PI_R);
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-            uint32_t p1 = (ph >> 1) | (cnt << 31), p2 = (ph >> 2) | (cnt << 30), n = ph + inc;
-            s_x[i] += (mulhh(sine[p1 >> 19], a1) + mulhh(sine[p2 >> 19], a2)) << 1;
-            cnt += n < ph;
-            ph = n;
-            a1 += da1;
-            a2 += da2;
-        }
-    } else {   /* phi's wraps over the block: inc 64 = (inc >> 26) 2^32 + (inc << 6) */
-        cnt += (inc >> 26) + (s->phi + (inc << 6) < s->phi);
-    }
+    /* the subs, each from phi and its wrap count at the block's start (phi >> 1 with cnt's bit 0 on top, phi >> 2
+     * with its two low bits): one pass each, both only while release crosses a zone */
+    uint32_t p0 = s->phi;
+    if (m->a1 | m->da1) sub_top((p0 >> 1) | (cnt << 31), inc >> 1, m->a1, m->da1);
+    if (m->a2 | m->da2) sub_top((p0 >> 2) | (cnt << 30), inc >> 2, m->a2, m->da2);
     s->phi = phi;
     s->psi = psi;
-    s->cnt = cnt;
+    s->cnt = cnt + (inc >> 26) + (p0 + (inc << 6) < p0);   /* phi's wraps over the block: 64 inc */
 }
 
 /* ---- pass 2: the band-limiting -------------------------------------------------------------------------------- */
@@ -833,7 +864,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     uint32_t phi0 = s->phi, psi0 = s->psi, cnt0 = s->cnt;
     int sub = (s->gs1 | ns1 | s->gs2 | ns2) != 0, noise = (s->gn | nn) != 0;
     if (inc >= TOP_INC) {
-        osc_top(s, &m, inc, incp, sub);
+        osc_top(s, &m, inc, incp);
         if (noise) osc_noise(s, &m);
     } else {
         osc_saws(s, &m, inc, incp);
