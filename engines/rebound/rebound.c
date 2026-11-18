@@ -1,5 +1,5 @@
 /*
- * pingpong — a stereo ping pong delay for the OP-Z's FX1 and FX2 tracks: the echoes bounce from one side to the other,
+ * rebound — a stereo ping pong delay for the OP-Z's FX1 and FX2 tracks: the echoes bounce from one side to the other,
  * timed by the track's FX timing like TE's delay.
  *
  *   P1     feedback  one echo (0) .. long trails (255): each echo is the previous one x 0.92 P1, through the loop's

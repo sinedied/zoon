@@ -1,4 +1,4 @@
-# pingpong on FX2: its 256 KB pool holds 1.49 s per line, so a bar at 60 BPM (4 s, timing 18) clamps to that;
+# rebound on FX2: its 256 KB pool holds 1.49 s per line, so a bar at 60 BPM (4 s, timing 18) clamps to that;
 # noise bursts at full feedback stay bounded by the loop's soft clip and the tone filter.
 tempo 60
 steps 32

@@ -209,7 +209,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   // an op-zoo effect: linked into the module, its preset and names, at most FX2's pool (known once it plays: a key
   // starts the audio)
   await page.keyboard.press("KeyA");
-  await pick2.selectOption("engines/pingpong");
+  await pick2.selectOption("engines/rebound");
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible({ timeout: 30_000 });
   await expect(fx2.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
   await expect(fx2.getByRole("slider", { name: "tone" })).toBeVisible();
@@ -292,7 +292,7 @@ test("the tweaks and the tables fold, under the engine and above the OP-Z; none,
 
 test.describe("an effect under test", () => {
   test("comes first, its source after the presets; the FX1/FX2 switch moves it", async ({ page }) => {
-    await open(page, "engines/pingpong");
+    await open(page, "engines/rebound");
     const titles = await page.locator("details > summary h2").allTextContents();
     expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "presets", "synth", "global", "output"]);
     const fx = page.getByRole("region", { name: "fx", exact: true });
@@ -318,7 +318,7 @@ test.describe("an effect under test", () => {
   });
 
   test("plays from a synth on the keys or from the loop, started and stopped", async ({ page }) => {
-    await open(page, "engines/pingpong");
+    await open(page, "engines/rebound");
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
     await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supasaw");
@@ -626,7 +626,7 @@ test.describe("on a phone", () => {
 test.describe("on a copy of an effect", () => {
   const id = `zz-e2e-fx-${process.pid}`;
   const dir = join(ROOT, "engines", id);
-  const real = join(ROOT, "engines/pingpong");
+  const real = join(ROOT, "engines/rebound");
   const realSums: string[] = [];
 
   test.beforeAll(() => {
@@ -643,7 +643,7 @@ test.describe("on a copy of an effect", () => {
     await open(page, `engines/${id}`);
     await page.locator("summary", { hasText: "presets" }).click();
     await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 3 of 14$/)).toBeVisible();
-    const first = page.getByRole("button", { name: /^load preset 0 pingpong/ });
+    const first = page.getByRole("button", { name: /^load preset 0 rebound/ });
     await expect(first).toContainText("default");
     await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("default");
     await expect(page.locator("wb-presets").getByRole("button", { name: "export all" })).toHaveClass(/quiet/);
@@ -654,7 +654,7 @@ test.describe("on a copy of an effect", () => {
     const write = page.getByRole("button", { name: "write mode" });
     await write.click();
     await page.getByRole("button", { name: /^write over preset 0 / }).click();
-    await expect(page.getByRole("status").filter({ hasText: /^wrote "pingpong"/ })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^wrote "rebound"/ })).toBeVisible();
     await expect(write).toHaveAttribute("aria-pressed", "false");
     const saved = JSON.parse(readFileSync(file, "utf8")) as Array<{ slot: number; index: number; values: number[] }>;
     expect(saved.find((x) => x.slot === 0 && x.index === 0)!.values[0]).toBe(255);

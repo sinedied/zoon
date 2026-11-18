@@ -296,12 +296,12 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
 
   it("runs op-zoo effects on FX1 and FX2 beside the engine under test, the pool capped by track", () => {
     const synth = loadEngine(join(paths().templates, "synth"));
-    const pingpong = loadEngine(join(paths().engines, "pingpong"));
-    const both = buildWasm(synth, join(work, "synth+fx.wasm"), { fx1: pingpong, fx2: pingpong });
+    const rebound = loadEngine(join(paths().engines, "rebound"));
+    const both = buildWasm(synth, join(work, "synth+fx.wasm"), { fx1: rebound, fx2: rebound });
     expect(both.ok, both.log).toBe(true);
-    const preset = JSON.parse(readFileSync(join(pingpong.dir, "presets.json"), "utf8"))[0].values as number[];
+    const preset = JSON.parse(readFileSync(join(rebound.dir, "presets.json"), "utf8"))[0].values as number[];
     const lead = PRESET.map((v, i) => (i === P.fx1 || i === P.fx2 ? 255 : v));
-    /* the lead sends to FX2 only: what follows the note is FX2's tail, pingpong's echoes or the fdn reverb's */
+    /* the lead sends to FX2 only: what follows the note is FX2's tail, rebound's echoes or the fdn reverb's */
     const tail = (fxEngines: [number | null, number | null]) => {
       const ws = instantiate(readFileSync(both.wasm), {
         track: TRACK.lead,

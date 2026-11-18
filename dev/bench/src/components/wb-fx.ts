@@ -47,7 +47,7 @@ export function formatBytes(n: number): string {
   return `${n} B`;
 }
 
-/** The picker's value for a choice ("34", "engines/pingpong") and back. */
+/** The picker's value for a choice ("34", "engines/rebound") and back. */
 const choiceValue = (c: FxChoice) => String(c);
 const parseChoice = (v: string): FxChoice => (/^\d+$/.test(v) ? Number(v) : v);
 

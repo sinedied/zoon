@@ -62,13 +62,13 @@ describe("exit codes", () => {
   it("links only effects the OP-Z offers on FX1/FX2 into a WebAssembly build, named after them", async () => {
     const synth = join(paths().templates, "synth");
     const gater = join(paths().engines, "gater");
-    const pingpong = join(paths().engines, "pingpong");
+    const rebound = join(paths().engines, "rebound");
     expect(await wasm.run([synth, "--fx1", gater])).toBe(2);
     expect(out.join("\n")).toMatch(/gater is no effect for FX1 \(trackmask 0x100\)/);
-    expect(await wasm.run([pingpong, "--fx2", pingpong])).toBe(2);
+    expect(await wasm.run([rebound, "--fx2", rebound])).toBe(2);
     expect(await wasm.run([synth, "--fx2", synth])).toBe(2);
     const s = loadEngine(synth);
-    const p = loadEngine(pingpong);
+    const p = loadEngine(rebound);
     expect(wasmPath(s, { fx1: p, fx2: p })).toBe(join(s.build, "wasm", `${s.name}+fx1-pingpong+fx2-pingpong.wasm`));
     expect(wasmPath(p, { source: s })).toBe(join(p.build, "wasm", `pingpong+${s.name}.wasm`));
   });

@@ -1,4 +1,4 @@
-# pingpong: every knob at 0, then at 255, on a full-scale sweep on FX2 at 200 BPM, timing 0 (1/128) then 23 (4 bars,
+# rebound: every knob at 0, then at 255, on a full-scale sweep on FX2 at 200 BPM, timing 0 (1/128) then 23 (4 bars,
 # clamped), notes on the FX track, a half gain, bend both ways, then the LFO chopping the level (a fast square).
 tempo 200
 steps 32

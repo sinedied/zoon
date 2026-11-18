@@ -66,7 +66,7 @@ the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops. T
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
-| [`pingpong`](../../engines/pingpong/README.md) | op-zoo | ~292 | `opz cycles` | |
+| [`rebound`](../../engines/rebound/README.md) | op-zoo | ~292 | `opz cycles` | |
 
 ## Instruments
 

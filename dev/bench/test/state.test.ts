@@ -273,8 +273,8 @@ describe("state", () => {
     expect(parseSaved(JSON.stringify({ chain: { fxModels: [7, 34] } })).chain.fxModels).toEqual([34, 43]);
     expect(parseSaved(JSON.stringify({ chain: { fxModels: [109, 35] } })).chain.fxModels).toEqual([109, 35]);
     // an op-zoo effect by its id (whether it still exists is checked when it plays); anything else: the default
-    const ids = { chain: { fxModels: ["engines/pingpong", "../etc/passwd"] } };
-    expect(parseSaved(JSON.stringify(ids)).chain.fxModels).toEqual(["engines/pingpong", 43]);
+    const ids = { chain: { fxModels: ["engines/rebound", "../etc/passwd"] } };
+    expect(parseSaved(JSON.stringify(ids)).chain.fxModels).toEqual(["engines/rebound", 43]);
   });
 
   it("remembers an effect's source", () => {

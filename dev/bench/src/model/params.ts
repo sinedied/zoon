@@ -500,7 +500,7 @@ export function validFxModel(track: number, plug: unknown): number {
   return fxModelsFor(track).some((m) => m.plug === plug) ? (plug as number) : fallback;
 }
 
-/** What FX1/FX2 runs: TE's effect (its plug id) or an op-zoo effect of engines/ (its id, "engines/pingpong"). */
+/** What FX1/FX2 runs: TE's effect (its plug id) or an op-zoo effect of engines/ (its id, "engines/rebound"). */
 export type FxChoice = number | string;
 
 const ENGINE_ID = /^engines\/[a-z0-9_-]+$/;

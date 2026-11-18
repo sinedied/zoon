@@ -5,7 +5,7 @@
  * mobile-burger.png (its nav menu open). Dark: snapshots-menu.png (three kept in this browser, a row hovered),
  * presets.png (a preset loaded), presets-write.png (write mode, naming a new one), presets-after-save.png (a preset
  * written: write mode is off again; into a temporary copy of the engine, removed after) and menu-phone.png (the
- * phone's engine menu), fx-section.png (FX open, FX2 on chorus), fx-mode.png (pingpong under test, the whole page),
+ * phone's engine menu), fx-section.png (FX open, FX2 on chorus), fx-mode.png (rebound under test, the whole page),
  * fx-mode-top.png (its header and FX block) and fx-mode-loop.png (its loop playing). The engine's own files are never written. For READMEs and reviews; not part
  * of the tests.
  */
@@ -173,7 +173,7 @@ await fx
   .locator("details", { has: fx.locator("summary", { hasText: "fx" }) })
   .screenshot({ path: join(dir, "fx-section.png") });
 await fx.getByRole("button", { name: "reset fx 2" }).click();
-await fx.getByRole("combobox", { name: "engine" }).selectOption("engines/pingpong");
+await fx.getByRole("combobox", { name: "engine" }).selectOption("engines/rebound");
 await fx.getByRole("button", { name: ready }).waitFor({ timeout: 120_000 });
 await fx.locator("body").click({ position: { x: 2, y: 2 } });
 for (const key of CHORD) await fx.keyboard.down(key);

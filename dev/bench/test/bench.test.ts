@@ -133,8 +133,8 @@ describe("the controller", () => {
   it("links an op-zoo effect picked on FX1/FX2 into the build, with its first preset and its plug flags", async () => {
     const values = [130, 170, 0, 0, 255, 0, 0, 0, 128, 0, 128, 200, 255, 128, 100, 255, 0, 0];
     const PP: EngineInfo = {
-      ...engine("engines/pingpong", "fx"),
-      presets: [{ slot: 0, index: 0, name: "pingpong", default_octave: 0, values }],
+      ...engine("engines/rebound", "fx"),
+      presets: [{ slot: 0, index: 0, name: "rebound", default_octave: 0, values }],
     };
     PP.manifest = { ...PP.manifest, plug: { id: 62902, flags: 0x20, trackmask: 0x300 } } as EngineManifest;
     const TAPE = engine("engines/gater", "fx");
@@ -166,7 +166,7 @@ describe("the controller", () => {
   });
 
   it("never offers the engine under test on the other FX track, and moves the build with it", async () => {
-    const PP = engine("engines/pingpong", "fx");
+    const PP = engine("engines/rebound", "fx");
     store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
@@ -177,7 +177,7 @@ describe("the controller", () => {
     await vi.waitFor(() =>
       expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id, fx2: PP.id })),
     );
-    // the engine moves to FX2: pingpong no longer plays there, FX1 gets its delay back
+    // the engine moves to FX2: rebound no longer plays there, FX1 gets its delay back
     bench.setTrack(TRACK.fx2);
     await vi.waitFor(() => expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id })));
     expect(bench.fxEngineOn(TRACK.fx2)).toBeUndefined();

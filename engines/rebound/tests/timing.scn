@@ -1,4 +1,4 @@
-# pingpong: notes on the FX track set its timing, as TE's delay: F3 (1/128), C4 (1/32), F4 (1/6), Bb4 (8/16), E5
+# rebound: notes on the FX track set its timing, as TE's delay: F3 (1/128), C4 (1/32), F4 (1/6), Bb4 (8/16), E5
 # (4 bars, 10 s at 96 BPM: it still fits FX1's 11.9 s); clicks every 8 steps.
 tempo 96
 steps 80
