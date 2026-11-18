@@ -7,6 +7,7 @@ import {
   type CatalogEntry,
   type CatalogLookup,
   type DeviceSnapshot,
+  enginePath,
   type InstallPlan,
   planInstall,
   runInstall,
@@ -62,7 +63,9 @@ export async function prepareInstall(
 
 export function installSteps(plan: InstallPlan): StepLight[] {
   return [
-    ...plan.engines.map((e): StepLight => ({ key: "engines", label: e.manifest.plug.name.slice(0, 5), state: "off" })),
+    ...plan.engines.map(
+      (e): StepLight => ({ key: enginePath(e.manifest.name), label: e.manifest.plug.name.slice(0, 5), state: "off" }),
+    ),
     { key: "plugs", label: "plugs", state: plan.engines.length ? "off" : "skip" },
     { key: "slots", label: "slots", state: plan.changes.length ? "off" : "skip" },
   ];

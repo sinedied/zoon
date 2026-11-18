@@ -416,11 +416,14 @@ export class AppController {
 
   #lastProgress = { key: "", at: 0 };
 
-  /** Lights the step that matches the file being transferred; earlier steps go green. Throttled to ~10 fps. */
+  /**
+   * Lights the step that matches the file being transferred (a step keyed by its exact path, else by stepKeyFor);
+   * earlier steps go green. Throttled to ~10 fps.
+   */
   #progress(jobId: number, file: string | undefined, phase: string, done: number, total: number): void {
     const job = this.state.job;
     if (!job || job.id !== jobId) return;
-    const key = file ? stepKeyFor(file) : null;
+    const key = file ? (job.steps.some((s) => s.key === file) ? file : stepKeyFor(file)) : null;
     const now = performance.now();
     const finished = total > 0 && done >= total;
     if (key === this.#lastProgress.key && !finished && now - this.#lastProgress.at < 100) return;

@@ -5,7 +5,7 @@ import { base64ToBytes, bundleFromCatalog, fitsTrack } from "../src/services/cat
 import { formatBytes, zipFileName } from "../src/services/files.ts";
 import { capabilityNote, detectOs } from "../src/services/platform.ts";
 import { loadSafetyBackup, saveSafetyBackup } from "../src/services/prefs.ts";
-import { stepKeyFor } from "../src/state/app.ts";
+import { AppController, stepKeyFor } from "../src/state/app.ts";
 
 const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean): CatalogEntry => ({
   manifest: {
@@ -124,5 +124,17 @@ describe("step lights", () => {
     expect(stepKeyFor("projects/project07.opz")).toBe("p7");
     expect(stepKeyFor("engines/drift.engine")).toBe("engines");
     expect(stepKeyFor("something/else")).toBeNull();
+  });
+
+  it("gives each engine of an install its own light", () => {
+    const app = new AppController();
+    const job = app.startJob("install", "installing", [
+      { key: "engines/a.engine", label: "a", state: "off" },
+      { key: "engines/b.engine", label: "b", state: "off" },
+      { key: "plugs", label: "plugs", state: "off" },
+    ]);
+    app.progress(job.id, "engines/b.engine", "install", 100, 1000);
+    expect(app.state.job?.steps.map((s) => s.state)).toEqual(["done", "active", "off"]);
+    expect(app.state.job?.phase).toBe("sending b.engine 10%");
   });
 });
