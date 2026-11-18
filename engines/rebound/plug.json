@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay.",
   "memoryslot": 25,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62902,
-    "version": 2,
+    "version": 3,
     "name": "rebound",
     "trackmask": 768,
     "flags": 32,

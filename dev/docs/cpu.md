@@ -66,7 +66,7 @@ to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), 
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
-| [`rebound`](../../engines/rebound/README.md) | op-zoo | ~292 | `opz cycles` | |
+| [`rebound`](../../engines/rebound/README.md) v3 | op-zoo | steady / max: 94 / 107; 114 / 120 with every tweak moved | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads). v3: Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop |
 
 ## Instruments
 

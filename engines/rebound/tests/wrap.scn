@@ -1,0 +1,13 @@
+# rebound past a full line (FX1's 11.88 s): a 4-bar delay at 100 BPM (9.6 s), a click every 8 steps at full tone;
+# from 11.88 s on the echoes are read across the lines' wrap.
+tempo 100
+steps 136
+tail 2
+track fx1
+input impulse 8 0.5
+seq 2 23
+param p1 200
+param p2 255
+gain 1
+expect sound 64 136            # the echoes, before and after the lines fill
+expect peak_below 0
