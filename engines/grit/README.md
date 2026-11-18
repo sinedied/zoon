@@ -19,7 +19,7 @@ gain keeps the level.
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the return (with the level up, the tape's sends replace the marked tracks' own) |
 | Mute | muting the tape lets the marked tracks through, clean |
 | Memory | none (`memRequest` 0), 92-byte state |
-| CPU | `opz cycles` (budget 600): about 210–290 cycles per sample (the fuzz and its gate the most), 32 when off |
+| CPU | `opz cycles` (target 150, 200 at the worst): **over budget**, about 210–290 cycles per sample (the fuzz and its gate the most), 32 when off |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 

@@ -18,7 +18,7 @@ a quarter to four times P1's, half volume, a ratchet of 2 to 4 hits, or one side
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the gated signal (a tape FX2 send crossfades it out of the main mix, as the OS does) |
 | Mute | muting the tape lets the marked tracks through, ungated |
 | Memory | none (`memRequest` 0) |
-| CPU | `opz cycles` (budget 600): about 14 cycles per sample while the gate is closed, about 50 while it is open, about 105 on its edges or while the output gain ramps after `init`; 172 at most |
+| CPU | `opz cycles` (target 150, 200 at the worst): about 14 cycles per sample while the gate is closed, about 50 while it is open, about 105 on its edges or while the output gain ramps after `init`; 172 at most |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 

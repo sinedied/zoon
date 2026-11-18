@@ -16,7 +16,7 @@ OP-Z's own delay, darker or brighter with the tone knob, and as long as you like
 | Filter, resonance | the OP-Z's own track filter, after the echoes |
 | Notes on the FX track | set its timing (keys 53–76), as TE's delay |
 | Memory | asks for 2 MB (`memRequest`): two lines of 11.9 s on FX1; FX2's 256 KB pool gives 1.49 s each |
-| CPU | 295 cycles per sample at most (`opz cycles`; budget 600) |
+| CPU | 295 cycles per sample at most (`opz cycles`): **over budget** (target 150, 200 at the worst) |
 
 Tweaks (plug.json, live in the workbench; constants on the device):
 

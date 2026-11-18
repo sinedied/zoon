@@ -9,8 +9,9 @@ import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
 
 /** Cycles per sample per voice an instrument can afford: the OS kills notes above 265,000 cycles three blocks running
- * (290,000 in one) for its whole instrument stage, of which its own work takes ~61,500 with 19 voices sounding. */
-export const BUDGET = { target: 150, steady: 167, block: 188, fxTarget: 600 } as const;
+ * (290,000 in one) for its whole instrument stage, of which its own work takes ~61,500 with 19 voices sounding.
+ * Effects: per sample, the same ballpark as a voice (target), never above `fxMax` in any block. */
+export const BUDGET = { target: 150, steady: 167, block: 188, fxTarget: 150, fxMax: 200 } as const;
 
 const usage = `usage: opz cycles <engine-dir> [--quick] [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--json]
@@ -20,7 +21,7 @@ Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run
 with the LFO on pitch; effects with notes on their track) reports the
 cycles per sample of one render call, mean (steady state) and max. Budgets per sample: instruments target
 ${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before the OS
-starts killing notes; effects target ${BUDGET.fxTarget}. The simulator counts one cycle per instruction (no stalls):
+starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block. The simulator counts one cycle per instruction (no stalls):
 treat the numbers as a floor.
 
   --quick           24 blocks per case instead of 100
@@ -51,7 +52,9 @@ export function summarise(c: CaseResult, isFx: boolean): CycleSummary {
   const verdict = isFx
     ? max <= BUDGET.fxTarget
       ? "ok"
-      : "over"
+      : max <= BUDGET.fxMax
+        ? "tight"
+        : "over"
     : max <= BUDGET.target
       ? "ok"
       : mean <= BUDGET.steady && max <= BUDGET.block
@@ -118,7 +121,7 @@ export default {
               engine: e.name,
               kind: e.kind,
               slot: r.build.slot,
-              budget: isFx ? { perSample: BUDGET.fxTarget } : BUDGET,
+              budget: isFx ? { perSample: BUDGET.fxTarget, max: BUDGET.fxMax } : BUDGET,
               initModuleCycles: r.initModuleCycles,
               memRequest: r.memRequest,
               ...rep,
@@ -179,7 +182,7 @@ function binary(values: {
           kind,
           slot: r.slot,
           track: isFx ? track : undefined,
-          budget: isFx ? { perSample: BUDGET.fxTarget } : BUDGET,
+          budget: isFx ? { perSample: BUDGET.fxTarget, max: BUDGET.fxMax } : BUDGET,
           initModuleCycles: r.initModuleCycles,
           initMaxCycles: initMax,
           memRequest: r.memRequest,
@@ -221,7 +224,9 @@ function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesRe
   );
   console.log(
     `worst: max ${rep.worstMax.toFixed(1)}, mean ${rep.worstMean.toFixed(1)} (mean over cases ${rep.meanAll.toFixed(1)}); budget ${
-      isFx ? `${BUDGET.fxTarget}` : `target ${BUDGET.target}, sustained ${BUDGET.steady}, one block ${BUDGET.block}`
+      isFx
+        ? `target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax}`
+        : `target ${BUDGET.target}, sustained ${BUDGET.steady}, one block ${BUDGET.block}`
     }: ${rep.verdict}`,
   );
 }

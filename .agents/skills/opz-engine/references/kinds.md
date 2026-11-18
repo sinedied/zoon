@@ -122,7 +122,7 @@ on a broken rule.
     signal goes through: a replacing effect matches the level by shaping its output the same way.
   - **CPU: as low as you can.** The tape runs untimed inside the OS's block, after the instruments; TE's own tape costs
     ~25 cycles/sample, ~185 while it loops, and TE's heavier effects put on the tape misbehaved
-    (`dev/docs/cpu.md`). Aim near ~200 at the worst, not at the 600 FX budget: Q15 and 16 × 16 multiplies, loops
+    (`dev/docs/cpu.md`). The FX budget (target 150, 200 at the worst) is a ceiling, not a goal: Q15 and 16 × 16 multiplies, loops
     specialised per variant, coefficients held unless they move, no buffer clearing (`engines/orbit`).
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
     MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Unheard on hardware (H-R2):

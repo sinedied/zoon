@@ -17,7 +17,7 @@ An echo for FX1 and FX2, synced to the tempo, whose repeats darken as they fade.
 | Filter, resonance | the OP-Z's own track filter |
 | Notes on the FX track | ignored |
 | Memory | asks for 128 KB (`memRequest`): the delay line |
-| CPU | ~125 cycles per sample (`opz cycles`; budget ~600) |
+| CPU | ~125 cycles per sample (`opz cycles`; target 150, 200 at the worst) |
 
 Preset ([presets.json](presets.json)): `eighths`. FX tracks apply only slot 0, index 0, when the plug is chosen.
 

@@ -219,7 +219,7 @@ load). Never reuse a TE engine path or name. A binary is valid for one slot only
 | Overload rule | the OS times only the **instrument stage** (tracks 0–7 render + its own filter/mix): > **290,000** → kill one voice now; > **265,000** three blocks running → kill one per block. Victim: quietest voice in release/fade/drum tail (~10 ms fade); attacks, held notes and FX are never killed [code] |
 | OS share | ~61,500 cycles of the stage (8 tracks, 19 voices) [code, estimate] |
 | **Instrument budget** | **≈ 167 cycles/sample/voice** with 19 voices (188 for one block); **target ≤ 150**, check the worst block. TE's own instruments run ~66 (`digital`) to ~315 (`fm003b`) ([cpu.md](cpu.md#instruments)) |
-| **Effect budget** | **≈ 600 cycles/sample** per FX (not timed, never killed, but shares the block wall); **tape**: TE's own tape costs ~25, ~185 while it loops, and TE's effects put there misbehaved: aim near ~200 ([cpu.md](cpu.md)) |
+| **Effect budget** | **target ≤ 150 cycles/sample, ≤ 200 at the worst** per FX, the ballpark of an instrument voice (not timed, never killed, but the tape, FX1, FX2 and master share the block wall after the instruments); **tape**: TE's own tape costs ~25, ~185 while it loops, and TE's effects put there misbehaved: as low as you can ([cpu.md](cpu.md)) |
 
 Above the wall: glitches and starved tasks (UI, USB). A hang (a call that never returns) freezes the unit.
 

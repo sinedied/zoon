@@ -55,10 +55,10 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 
 **Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464) and `reverb`
 (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the instabilities seen when
-TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). So the
-600 per sample op-zoo allows an effect (`opz cycles`' budget) is no safe figure for the tape: an effect that stays near
-the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops. To confirm on a device (checklist #6 of
-[open-questions.md](open-questions.md), H-R2) before it becomes a rule; `opz cycles`' budget is unchanged until then.
+TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). op-zoo's
+effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the ballpark of an instrument voice:
+an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops (on the tape,
+to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), H-R2).
 
 ## FX1, FX2 and master
 

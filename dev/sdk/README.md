@@ -127,7 +127,8 @@ playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared 
    six instructions); a plain `(int64_t)a * b` is a slow library call. No division per sample (`opz_div_one_by`,
    `opz_recip_q31` per block); a division by 0 does not trap on the Blackfin, it returns garbage.
 4. CPU: an instrument may use about **150 cycles per sample per voice** (~167 sustained and ~188 in one block before the
-   OS starts killing notes, with all 19 voices sounding); an effect about 600 per sample. `opz cycles` measures it.
+   OS starts killing notes, with all 19 voices sounding); an effect the same: target 150 per sample, 200 at the worst.
+   `opz cycles` measures it.
 5. Never raise an exception: a NULL or wild pointer, a misaligned 16/32-bit access, an illegal instruction, `EXCPT`
    reboot the OP-Z. Never run `CLI`/`STI`, `RAISE`, `IDLE`, `RTI`, cache flushes or system-register writes. Hand back
    R4–R7, P3–P5, FP, SP, and L0–L3 at 0. At most 1 KB of stack per call, no recursion. `opz crashcheck` checks all of

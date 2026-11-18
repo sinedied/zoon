@@ -48,7 +48,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
-   167 hard; effects ≤ 600; **tape effects: as low as you can, near TE's tape's own ~200**, see
+   167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can, see
    `dev/docs/cpu.md`). Report both numbers. `opz cycles` measures the key or mode the engine starts in: force the
    others on a copy to measure every one, and let effects settle (warm-up, ramps) before reading a steady figure. Exit code 3 = no toolchain: run `dev/toolchain/setup.sh` once
    (~6 min), then retry.
