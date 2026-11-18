@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
+import { Opz } from "../src/device.ts";
 import type { EngineBundle } from "../src/engine/index.ts";
 import { OpzConflictError, OpzRefusedError, OpzVerifyError } from "../src/errors.ts";
 import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
@@ -169,6 +170,34 @@ describe("Opz.install", () => {
     expect(plugs.engines.find((e) => e.path === "engines/zoo_lead.engine")).toMatchObject({ memoryslot: 57 });
     expect(bytesEqual(fake.files.get(SLOT_CONFIGURATION)!, slots)).toBe(true);
     expect(fake.presets.get(62001)?.[0]).toMatchObject({ name: "init", defaultOctave: -1 });
+  });
+
+  it("installs several large engines in one sync job", async () => {
+    const { clock, fake } = rig();
+    // A stalled sync loops in virtual time and would never yield to the test timeout: fail it instead.
+    const link = fake.transport();
+    const opz = new Opz({
+      clock,
+      send: (m) => link.send(m),
+      receive: (ms) => {
+        if (clock.now() > 120) throw new Error("the install is still running after 120 s");
+        return link.receive(ms);
+      },
+    });
+    const sized = (b: EngineBundle, size: number): EngineBundle => ({
+      ...b,
+      engine: Uint8Array.from({ length: size }, (_, i) => (i * 31 + b.manifest.name.length) & 0xff),
+    });
+    const engines = [
+      sized(bundle("zoo_lead"), 17_062),
+      sized(bundle("zoo_kick", { kind: "drum", memoryslot: 56 }, { id: 62003, trackmask: 0x001 }), 9_898),
+      sized(bundle("zoo_echo", { kind: "fx", memoryslot: 87 }, { id: 62002, trackmask: 0x300, flags: 1 }), 9_948),
+    ];
+    expect((await opz.install(engines)).installed).toEqual(["zoo_lead", "zoo_kick", "zoo_echo"]);
+    expect(fake.syncCount).toBe(1);
+    for (const b of engines)
+      expect(bytesEqual(fake.files.get(`engines/${b.manifest.name}.engine`)!, b.engine)).toBe(true);
+    expect(fake.log.filter((l) => l.startsWith("asking again"))).toEqual([]);
   });
 
   it("skips what is installed, and asks for a restart when an engine changes", async () => {

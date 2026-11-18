@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
+import { bytesEqual, concat, fromUtf8, u16le, u32le, utf8 } from "../src/bytes.ts";
 import { crc32 } from "../src/crc32.ts";
 import { OpzProtocolError, OpzRefusedError, OpzTimeoutError } from "../src/errors.ts";
 import { demoState } from "../src/fake/demo.ts";
@@ -14,7 +14,8 @@ import {
   SLOT_CONFIGURATION_PATH,
   UploadState,
 } from "../src/session.ts";
-import { VirtualClock } from "../src/transport.ts";
+import { decodeFrame, frame } from "../src/sysex.ts";
+import { type Transport, VirtualClock } from "../src/transport.ts";
 import { rejection } from "./helpers.ts";
 
 function setup(options: { keepPatch?: boolean } = {}) {
@@ -57,6 +58,33 @@ describe("file ids and paths", () => {
           { path: "A.json", data: Uint8Array.of(2) },
         ]),
     ).toThrow(OpzRefusedError);
+  });
+
+  it("counts parts in flight per file, as the OP-Z reports them", () => {
+    const engine = { path: "engines/a.engine", data: new Uint8Array(200 * 70).fill(1) };
+    const patch = { path: "settings/patch.json", data: new Uint8Array(200 * 20).fill(2) };
+    const u = new UploadState([engine, patch]);
+    const ask = (path: string, part: number) => concat(u16le(1), u32le(fileId(path)), u16le(part));
+    let t = 0;
+    const drain = () => {
+      let n = 0;
+      while (u.nextFrame(1, (t += 1)) !== null) n++;
+      return n;
+    };
+    expect(u.acceptRequest(ask(engine.path, 0))).toBe(true);
+    expect(drain()).toBe(64);
+    expect(u.observeExpectedPart(64)).toBe(true);
+    expect(drain()).toBe(6);
+    // the next file starts with nothing in flight: the OP-Z counts its parts from 0 again
+    expect(u.acceptRequest(ask(patch.path, 0))).toBe(true);
+    expect(u.inFlightParts).toBe(0);
+    expect(u.observeExpectedPart(0)).toBe(false);
+    expect(drain()).toBe(20);
+    expect(u.sentAllFiles).toBe(true);
+    // a lost part: asked for again (it got the ones before), then again without progress
+    expect(u.acceptRequest(ask(patch.path, 12))).toBe(true);
+    expect(u.acceptRequest(ask(patch.path, 12))).toBe(false);
+    expect(drain()).toBe(8);
   });
 });
 
@@ -153,4 +181,51 @@ describe("FileSession against the fake OP-Z", () => {
     expect(fake.plugs().plugs.length).toBe(before - 1);
     expect(fake.plugs().plugs.some((p) => p.id === 31)).toBe(false);
   });
+
+  it("gives up on an OP-Z that keeps asking for the same part without taking it", async () => {
+    const clock = new VirtualClock();
+    const session = new FileSession(stalledOpz(clock), { clock });
+    await session.open();
+    const start = clock.now();
+    const e = await rejection(session.push([{ path: "engines/x.engine", data: Uint8Array.of(1, 2, 3) }]));
+    expect(e).toBeInstanceOf(OpzTimeoutError);
+    expect(e.message).toMatch(/stopped taking files for 15 seconds.*restart it/s);
+    expect(clock.now() - start).toBeLessThan(17);
+  });
 });
+
+/**
+ * An OP-Z stuck in a sync: it takes no part, asks for part 0 of syncjob.json again every second and reports the same
+ * progress every 200 ms, as the firmware does while a part is missing.
+ */
+function stalledOpz(clock: VirtualClock): Transport {
+  const client = 7;
+  const out: Uint8Array[] = [];
+  let syncAt: number | null = null;
+  let asks = 0;
+  let reports = 0;
+  return {
+    clock,
+    send(message) {
+      const f = decodeFrame(message);
+      if (f.id === 0x51) out.push(frame(0x34, concat(u16le(client), u32le(0))));
+      if (f.id === 0x52 && f.payload[2] === 1) syncAt ??= clock.now();
+    },
+    async receive(timeoutMs) {
+      const until = clock.now() + timeoutMs / 1000;
+      for (;;) {
+        if (clock.now() > 120) throw new Error("still waiting after 120 s");
+        if (syncAt !== null) {
+          const t = clock.now() - syncAt + 1e-9;
+          for (; asks <= t; asks++) out.push(frame(0x35, concat(u16le(client), u32le(2), u16le(0))));
+          for (; reports * 0.2 <= t; reports++)
+            out.push(frame(0x33, concat(u16le(client), Uint8Array.of(1), u32le(0))));
+        }
+        const next = out.shift();
+        if (next !== undefined) return next;
+        if (clock.now() >= until) return null;
+        await clock.sleep(Math.min(until - clock.now(), 0.05) * 1000);
+      }
+    },
+  };
+}

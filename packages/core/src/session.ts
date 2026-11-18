@@ -6,7 +6,8 @@
  *     pull:  host $52 (sync-active 0), $35 request (file id, first part)  ->  OP-Z $53 parts, auto-advancing;
  *            a stream that pauses is asked again from the first missing part
  *     push:  host $52 (sync-active 1)  ->  OP-Z $35 for syncjob.json (id 2), then for each listed file it wants;
- *            host $53 parts (200 bytes, zlib)  <-  OP-Z $33 progress (1..126 parts done, 127 sync done)
+ *            host $53 parts (200 bytes, zlib)  <-  OP-Z $33 every 200 ms (status 1..126 = share of the bytes,
+ *            value = the part of the file it expects next; 127 sync done), $35 again for a part missing after 1 s
  *     close: host $52 (sync-active 0), $55
  *
  * The hello and the file session both time out after ~6 s on the OP-Z, so both are refreshed every second.
@@ -93,18 +94,25 @@ interface Descriptor {
   size: number;
 }
 
-/** The host side of one sync job: serves syncjob.json and the listed files as the OP-Z asks for them. */
+/**
+ * The host side of one sync job: serves syncjob.json and the listed files as the OP-Z asks for them. Parts in flight
+ * are counted per file: the OP-Z's `$33` value is the part of the file it fetches that it expects next, back to 0 at
+ * every file it asks for (firmware 1.2.45 [code `0x8012702c`, `0x8012bb00`, `0x8012c4bc`]).
+ */
 export class UploadState {
   static maximumInFlightParts = 64;
 
   readonly descriptors: Descriptor[] = [];
   readonly syncJob: Uint8Array;
+  /** The file being sent: the OP-Z's last request, until its last part is out. */
   activeFileId: number | null = null;
+  /** The file the OP-Z asked for last; kept after its last part is out. */
+  requestedFileId: number | null = null;
   nextPart = 0;
+  /** The part of `requestedFileId` the OP-Z expects next: set by its `$35`, raised by its `$33`. */
+  expectedPart = 0;
   lastPartSentAt = Number.NEGATIVE_INFINITY;
   readonly sentLastFileIds = new Set<number>();
-  sentPartCount = 0;
-  clientCompletedPartCount: number | null = null;
   /** Per file id: bytes sent so far (the furthest part end). */
   readonly sentBytes = new Map<number, number>();
   private readonly files = new Map<number, Uint8Array>();
@@ -134,18 +142,28 @@ export class UploadState {
     this.syncJob = deviceJson({ files: entries });
   }
 
-  acceptRequest(payload: Uint8Array): void {
-    this.activeFileId = readU32le(payload, 2);
-    this.nextPart = readU16le(payload, 6);
+  /** A `$35` request: send from that part. True when the OP-Z moved on (another file, a later part), not a retry. */
+  acceptRequest(payload: Uint8Array): boolean {
+    const id = readU32le(payload, 2);
+    const part = readU16le(payload, 6);
+    const moved = id !== this.requestedFileId || part > this.expectedPart;
+    this.requestedFileId = id;
+    this.activeFileId = id;
+    this.nextPart = part;
+    this.expectedPart = part;
     this.lastPartSentAt = Number.NEGATIVE_INFINITY;
+    return moved;
   }
 
-  observeCompletedParts(count: number): void {
-    this.clientCompletedPartCount = Math.max(this.clientCompletedPartCount ?? 0, count);
+  /** A `$33` progress value: the part of the requested file the OP-Z expects next. True when it moved forward. */
+  observeExpectedPart(part: number): boolean {
+    if (part <= this.expectedPart) return false;
+    this.expectedPart = part;
+    return true;
   }
 
   get inFlightParts(): number {
-    return Math.max(0, this.sentPartCount - (this.clientCompletedPartCount ?? 0));
+    return Math.max(0, this.nextPart - this.expectedPart);
   }
 
   get sentAllFiles(): boolean {
@@ -184,7 +202,6 @@ export class UploadState {
       deflate(data.subarray(start, end)),
     );
     this.lastPartSentAt = now;
-    this.sentPartCount += 1;
     if (id !== SYNC_JOB_ID) this.sentBytes.set(id, Math.max(this.sentBytes.get(id) ?? 0, end));
     if (last) {
       if (id !== SYNC_JOB_ID) this.sentLastFileIds.add(id);
@@ -215,7 +232,10 @@ export interface PullOptions {
 export interface PushOptions {
   /** Plug ids to remove in the same sync job (`{"operation":"remove","plugId":…}`). */
   remove?: readonly number[];
-  /** Seconds without any progress before giving up (default 15). */
+  /**
+   * Seconds without the OP-Z moving forward (a new file or a later part asked for, more progress) before giving up
+   * (default 15).
+   */
   idleTimeout?: number;
   /** Seconds to wait after `$33 127` for files the OP-Z did not ask for (default 2). */
   grace?: number;
@@ -398,7 +418,8 @@ export class FileSession {
   /**
    * Serve one sync job. The OP-Z downloads syncjob.json, then each listed file unless the file already at its path
    * has the listed CRC. Done when it reports `$33 127` and every file was sent, or `grace` seconds after 127 for the
-   * files it skipped.
+   * files it skipped. Gives up when the OP-Z stops moving forward: while a sync stalls it keeps asking for the same
+   * part and reporting the same progress, which is not progress.
    */
   async push(files: readonly UploadFile[], options: PushOptions = {}): Promise<PushResult> {
     const clientId = this.requireOpen();
@@ -420,7 +441,8 @@ export class FileSession {
     };
     this.active = 1;
     this.keepalive(true);
-    let lastActivity = this.clock.now();
+    let lastProgress = this.clock.now();
+    let lastStatus = 0;
     let doneAt: number | null = null;
     for (;;) {
       const now = this.clock.now();
@@ -428,41 +450,42 @@ export class FileSession {
       const out = state.nextFrame(this.serverId, now);
       if (out !== null) {
         this.transport.send(out);
-        lastActivity = now;
         if (activeId !== null && activeId !== SYNC_JOB_ID) progress(paths.get(activeId) ?? "");
       }
       const msg = await this.recv(0.002);
       if (msg) {
         const [id, p] = msg;
         if (id === 0x35 && p.length === 8 && readU16le(p, 0) === clientId) {
-          state.acceptRequest(p);
+          if (state.acceptRequest(p)) lastProgress = now;
           const fid = state.activeFileId;
           if (fid !== null && paths.has(fid)) requested.add(fid);
           if (fid !== null && !state.isHosted(fid)) this.log(`the OP-Z asked for unknown file id ${fid}`);
-          lastActivity = now;
           doneAt = null;
         } else if (id === 0x33 && p.length >= 7 && readU16le(p, 0) === clientId) {
           const status = p[2];
           const value = readU32le(p, 3);
           if (status >= 1 && status <= 126) {
-            state.observeCompletedParts(value);
-            lastActivity = now;
+            if (state.observeExpectedPart(value) || status > lastStatus) lastProgress = now;
+            lastStatus = Math.max(lastStatus, status);
           } else if (status === STATUS_DONE && doneAt === null) {
             doneAt = now;
-            this.active = 0; // keep-alives must not start a second sync
+            lastProgress = now;
             this.log("OP-Z reports sync complete");
           }
         }
       }
       if (doneAt !== null && state.activeFileId === null) {
+        // The status can read 127 just before the last part lands (it is the share of bytes received), so the
+        // last parts still go out first.
+        this.active = 0; // keep-alives must not start a second sync
         if (state.sentAllFiles || now - doneAt >= grace) break;
       }
-      if (now - lastActivity > idleTimeout) {
+      if (now - lastProgress > idleTimeout) {
         this.active = 0;
         this.keepalive(true);
         throw new OpzTimeoutError(
           `Your OP-Z stopped taking files for ${idleTimeout} seconds. The transfer did not finish; some files may ` +
-            "or may not have been written.",
+            "or may not have been written. If your OP-Z seems stuck, restart it, then try again.",
           { deviceChange: "unknown" },
         );
       }

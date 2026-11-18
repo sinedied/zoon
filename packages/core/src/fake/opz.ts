@@ -8,7 +8,9 @@
  * - Downloads: ids 0 (slot map), 1 (plugs.json), 3–12 (projects 1–10), auto-advancing `$53` parts. Others: silence.
  * - Sync jobs: syncjob.json, then each listed file unless the file at that path has the listed CRC (0 is always
  *   fetched); paths more than one folder deep are fetched but dropped at the end, and the sync still reports `$33 127`.
- *   A part that does not arrive is asked for again after 1 s. After the sync: files written, `remove` operations
+ *   While syncing, `$33` every 200 ms: status 1 + received/listed bytes × 127, value the part of the current file
+ *   expected next (0 at each file). A part that does not arrive is asked for again after 1 s. `$55` (close) ends a
+ *   sync without writing anything. After the sync: files written, `remove` operations
  *   delete the plug and its sample, `settings/patch.json` is imported (engine registered, plug imported if new or newer,
  *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
  * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
@@ -46,6 +48,8 @@ const OPZ_SESSION = 0x95f5;
 const BANK_CHUNK = 178;
 const UPLOAD_RETRY = 1.0;
 const UPLOAD_RETRIES = 10;
+const SYNC_STATUS = 0.2;
+const STATUS_DONE = 127;
 
 export interface FakeState {
   /** Every file under the OP-Z's user root, by path. */
@@ -156,7 +160,11 @@ export class FakeOpz {
   private queue: ManifestEntry[] = [];
   private staged = new Map<string, Uint8Array>();
   private waiting: { fid: number; since: number; retries: number } | null = null;
-  private partsReceived = 0;
+  /** Bytes of the files the sync job lists, and of those received so far (`$33` status is their ratio). */
+  private jobBytes = 0;
+  private bytesReceived = 0;
+  /** When the next `$33` progress report is due during a sync. */
+  private statusAt: number | null = null;
   private readonly partCache = new Map<string, { data: Uint8Array; frames: Uint8Array[] }>();
 
   constructor(state?: FakeState, options: FakeOpzOptions = {}) {
@@ -311,7 +319,7 @@ export class FakeOpz {
     if (f.id === 0x00) this.on00(f.payload);
     else if (f.id === 0x51) this.on51(f.payload);
     else if (f.id === 0x52) this.on52(f.payload);
-    else if (f.id === 0x55) this.serverId = null;
+    else if (f.id === 0x55) this.on55();
     else if (f.id === 0x35) this.on35(f.payload);
     else if (f.id === 0x53) this.on53(f.payload);
   }
@@ -332,28 +340,46 @@ export class FakeOpz {
         if (head !== undefined) wake = Math.min(wake, head.readyAt);
         const retryAt = this.waiting !== null && this.syncing ? this.waiting.since + UPLOAD_RETRY : null;
         if (retryAt !== null && retryAt > now) wake = Math.min(wake, retryAt);
+        if (this.syncing && this.statusAt !== null && this.statusAt > now) wake = Math.min(wake, this.statusAt);
       }
       if (wake <= now) wake = deadline;
       await this.clock.sleep((wake - now) * 1000);
     }
   }
 
-  /** Time-based device behaviour: ask again for an upload part that did not come. */
+  /** Time-based device behaviour: report sync progress every 200 ms, ask again for an upload part that did not come. */
   private tick(): void {
-    const w = this.waiting;
-    if (w === null || !this.syncing || this.silent) return;
+    if (!this.syncing || this.silent) return;
     const now = this.clock.now();
-    if (now - w.since < UPLOAD_RETRY) return;
+    if (this.statusAt !== null && now >= this.statusAt - 1e-9) {
+      this.reportProgress();
+      this.statusAt = now + SYNC_STATUS;
+    }
+    const w = this.waiting;
+    if (w === null || now - w.since < UPLOAD_RETRY) return;
     if (w.retries >= UPLOAD_RETRIES) {
       this.log.push("sync abandoned: the host stopped sending");
       this.syncing = false;
       this.waiting = null;
+      this.statusAt = null;
       return;
     }
     const part = Math.floor(this.receivedSize(w.fid) / PART);
     this.log.push(`asking again for file ${w.fid} part ${part}`);
     this.request(w.fid, part);
     this.waiting = { fid: w.fid, since: now, retries: w.retries + 1 };
+  }
+
+  /**
+   * `$33` during a sync: status 1 + the share of the listed bytes received × 127 (so it can read 127 just before the
+   * last part lands), value the part of the file being fetched that is expected next (0 at each new file).
+   */
+  private reportProgress(): void {
+    const w = this.waiting;
+    const share = this.jobBytes > 0 ? Math.floor((this.bytesReceived * 127) / this.jobBytes) : 0;
+    const status = Math.min(STATUS_DONE, 1 + share);
+    const part = w === null ? 0 : Math.floor(this.receivedSize(w.fid) / PART);
+    this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(status), u32le(part))));
   }
 
   // -- StateSync -------------------------------------------------------------------------------------------------
@@ -412,6 +438,15 @@ export class FakeOpz {
     this.emit(frame(0x34, concat(u16le(this.clientId), u32le(this.stateCrc()))));
   }
 
+  /** Close: the file session ends, and a sync in progress with it (nothing written) [code `0x80127338`]. */
+  private on55(): void {
+    this.serverId = null;
+    if (!this.syncing) return;
+    this.log.push("sync aborted: the host closed the session");
+    this.syncing = false;
+    this.waiting = null;
+  }
+
   private on52(p: Uint8Array): void {
     if (p.length >= 3 && p[2] === 1 && !this.syncing && this.serverId !== null) {
       this.syncing = true;
@@ -422,7 +457,9 @@ export class FakeOpz {
       this.incomingSize = new Map();
       this.manifest = [];
       this.queue = [];
-      this.partsReceived = 0;
+      this.jobBytes = 0;
+      this.bytesReceived = 0;
+      this.statusAt = this.clock.now() + SYNC_STATUS;
       this.request(2, 0);
       this.waiting = { fid: 2, since: this.clock.now(), retries: 0 };
     }
@@ -520,12 +557,9 @@ export class FakeOpz {
     if (!this.incoming.has(fid)) this.incoming.set(fid, []);
     this.incoming.get(fid)!.push(chunk);
     this.incomingSize.set(fid, this.receivedSize(fid) + chunk.length);
-    this.partsReceived += 1;
+    if (fid !== 2) this.bytesReceived += chunk.length;
     this.waiting = { fid, since: this.clock.now(), retries: 0 };
-    if (!last) {
-      this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(1), u32le(this.partsReceived))));
-      return;
-    }
+    if (!last) return;
     const data = concat(...this.incoming.get(fid)!);
     this.incoming.delete(fid);
     this.incomingSize.delete(fid);
@@ -539,6 +573,7 @@ export class FakeOpz {
       this.manifest = entries;
       this.queue = entries.filter((e) => e.fileId !== undefined && this.differs(e));
       this.requested = new Set(this.queue.map((e) => e.path ?? ""));
+      this.jobBytes = entries.reduce((n, e) => n + (e.fileId !== undefined ? (e.size ?? 0) : 0), 0);
       this.log.push(`sync job: ${entries.length} entries, ${this.queue.length} to fetch`);
     } else {
       const entry = this.queue.shift();
@@ -592,7 +627,7 @@ export class FakeOpz {
     }
     this.syncing = false;
     this.syncCount += 1;
-    this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(127), u32le(0))));
+    this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(STATUS_DONE), u32le(0))));
   }
 
   // -- plug manager ----------------------------------------------------------------------------------------------
