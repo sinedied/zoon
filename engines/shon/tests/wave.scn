@@ -1,4 +1,4 @@
-# sh1: P1 across its range on a held chord, the filter open: saw, saw and square (64), square (128), the pulse narrowing
+# shön: P1 across its range on a held chord, the filter open: saw, saw and square (64), square (128), the pulse narrowing
 # to 5 % (255); then the OP-Z's LFO on P1 from 192 (pulse-width modulation), then from 64 down (through saw, saw and
 # square, square: no jump anywhere).
 tempo 120

@@ -1,4 +1,4 @@
-# sh1: release sweeps the sub and noise zones on a held note: no sub with noise rising (0..85), the sub an octave down
+# shön: release sweeps the sub and noise zones on a held note: no sub with noise rising (0..85), the sub an octave down
 # (86..170), two octaves down (171..255), the noise rising again in each; then jumps across the zones (each eases over
 # about 9 ms); then noise alone, the filter low (a hiss shaped by the envelope).
 tempo 120

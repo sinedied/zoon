@@ -31,7 +31,7 @@ for a release. `opz catalog` checks the row.
 | `bonze` | synth | experimental | |
 | `ph3` | synth | released | 112–137 per voice by model, worst block 161 |
 | `mf2` | synth | experimental | |
-| `sh1` | synth | in development | |
+| `shon` | synth | in development | |
 
 ## Folder layout
 

@@ -1,4 +1,4 @@
-# sh1: sustain is the LFO's pitch depth, at the OS's LFO speed and shape. Sustain swept up on a held note (sine, free,
+# shön: sustain is the LFO's pitch depth, at the OS's LFO speed and shape. Sustain swept up on a held note (sine, free,
 # about 5 Hz); then each shape at sustain 48: triangle, square (a trill), saw, random, then the shapes restarted at each
 # note (bell, saw single: a pitch drop) on repeated notes; a synced speed (1/8) with play restarting it.
 tempo 120

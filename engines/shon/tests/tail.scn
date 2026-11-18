@@ -1,4 +1,4 @@
-# sh1: the fade after the filter once the key is up. Plucks whose level has fallen below -30 dB when their key goes up
+# shön: the fade after the filter once the key is up. Plucks whose level has fallen below -30 dB when their key goes up
 # (101 bass, held 0.45 s) or when a mono note steals them (acid: resonant, the envelope's push closing the low-pass on a
 # ringing harmonic): the output ramps down from the gain it had, never a step.
 tempo 120

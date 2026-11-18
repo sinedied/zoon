@@ -1,5 +1,5 @@
 {
-  "name": "sh1",
+  "name": "shon",
   "kind": "synth",
   "summary": "An SH-101-style synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
   "memoryslot": 12,
@@ -7,7 +7,7 @@
   "plug": {
     "id": 62913,
     "version": 1,
-    "name": "sh1",
+    "name": "shön",
     "trackmask": 240,
     "flags": 20,
     "parameter_names": [

@@ -1,4 +1,4 @@
-# sh1
+# shön
 
 An SH-101-style everyday synth for the bass, lead, arp and chord tracks: one oscillator from saw through square to a
 narrow pulse, a sub-oscillator one or two octaves down with noise, one envelope for both the volume and the filter, and
@@ -42,11 +42,11 @@ bass track), `envelope` (plucks, hold, its release), `subnoise` (release across 
 go and notes stolen below −30 dB: the fade after the filter ramps from the gain it had),
 `latch` (step locks jumping every knob under held notes), `extremes`.
 
-**Keep sh1 on a track of its own.** The OP-Z doesn't skip its track filter by the plug playing but by the last plug
+**Keep shön on a track of its own.** The OP-Z doesn't skip its track filter by the plug playing but by the last plug
 switch on a voice of the track ([host.md](../../dev/docs/host.md#the-instrument-track-after-the-engine)). If another
-engine plays on sh1's track in some pattern of the project, after a pattern change the OS's filter can stay on over
-sh1's own: two filters, a doubled resonance, clicks as the cutoff moves. sh1 can neither see nor change it. If it
-happens, pick another engine on that track, play a note, pick sh1 again and play, or restart the OP-Z (from the OS's
+engine plays on shön's track in some pattern of the project, after a pattern change the OS's filter can stay on over
+shön's own: two filters, a doubled resonance, clicks as the cutoff moves. shön can neither see nor change it. If it
+happens, pick another engine on that track, play a note, pick shön again and play, or restart the OP-Z (from the OS's
 code, not yet tried: Q-Z18 in [open-questions.md](../../dev/docs/open-questions.md)).
 
 Not yet played on an OP-Z.

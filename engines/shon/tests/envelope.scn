@@ -1,4 +1,4 @@
-# sh1: one envelope for the amplitude and the filter. Short and long plucks (decay 10, 90: the release follows, a note
+# shön: one envelope for the amplitude and the filter. Short and long plucks (decay 10, 90: the release follows, a note
 # decays the same whatever its length), a slow attack sweeping the filter up, then hold (decay 250..255: full sustain
 # until the key, then a 41 ms release); a long note in hold, the decay knob swept from hold into a pluck.
 tempo 120

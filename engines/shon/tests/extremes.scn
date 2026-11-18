@@ -1,4 +1,4 @@
-# sh1: every byte at 0 on the lowest and highest notes (level 0: silent); then every knob at 255 but the attack (the
+# shön: every byte at 0 on the lowest and highest notes (level 0: silent); then every knob at 255 but the attack (the
 # narrowest pulse, the envelope's full push on the high-pass, hold, full vibrato, the sub two octaves down with full
 # noise, full resonance, legato with the slowest glide) at full velocity; then the attack at 255 too (minutes long:
 # barely a sound).

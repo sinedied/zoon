@@ -1,4 +1,4 @@
-# sh1: a note latches its 18 bytes onto every sounding voice of its track (a step lock, a pattern change). Two held notes
+# shön: a note latches its 18 bytes onto every sounding voice of its track (a step lock, a pattern change). Two held notes
 # on the chord track while short notes jump P1 (saw to narrow pulse), P2 (open to closed), release (no sub to two octaves
 # down with full noise), sustain (no vibrato to full) and the filter: the held notes follow without a click.
 tempo 120

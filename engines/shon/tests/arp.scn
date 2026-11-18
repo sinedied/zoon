@@ -1,4 +1,4 @@
-# sh1 on the arp track: the OS's arpeggiator (1/16, manual) plays a held chord as plucks, P1 swept from saw to square;
+# shön on the arp track: the OS's arpeggiator (1/16, manual) plays a held chord as plucks, P1 swept from saw to square;
 # the arp track's LFO bytes are the arpeggiator's, so the vibrato runs on the lead track's speed and shape.
 tempo 120
 steps 16

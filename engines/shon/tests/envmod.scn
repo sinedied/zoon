@@ -1,4 +1,4 @@
-# sh1: P2 on a bass pluck through a resonant low-pass: the envelope opening it (right of centre), none (centre), closing
+# shön: P2 on a bass pluck through a resonant low-pass: the envelope opening it (right of centre), none (centre), closing
 # it (left: dark at the attack, opening as it decays), each at velocities 50, 100 and 127 (the accent: more sweep);
 # then on the high-pass side (filter 180): the envelope raising the high-pass, then lowering it.
 tempo 120

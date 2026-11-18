@@ -1,5 +1,5 @@
 /*
- * sh1 — an SH-101-style synth for the OP-Z's synth tracks (bass, lead, arp, chord): one oscillator with a
+ * shön — an SH-101-style synth for the OP-Z's synth tracks (bass, lead, arp, chord): one oscillator with a
  * sub-oscillator and noise, one envelope for the amplitude and the filter, an LFO on the pitch, and the OP-Z's own
  * filter, copied into the engine so the envelope can sweep it.
  *

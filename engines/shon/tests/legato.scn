@@ -1,4 +1,4 @@
-# sh1: the OS's glide and note styles: legato with portamento (an overlapping note glides, no new attack, the filter's
+# shön: the OS's glide and note styles: legato with portamento (an overlapping note glides, no new attack, the filter's
 # envelope carries on), then mono (each note steals the voice: a short gap, a new attack), with the sub.
 tempo 120
 steps 16
