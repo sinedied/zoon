@@ -1,0 +1,18 @@
+# rebound: the track's LFO on attack (target 128-159) pushes the delay later by up to lfo_time (5 ms): a sine at 5.4 Hz
+# (free speed 192) wobbles the echoes' pitch, then a slow square jumps it. Its pitch target can't reach an effect.
+tempo 120
+steps 48
+tail 1
+track fx1
+input saw 330 0.3
+param p1 160
+param p2 128
+gain 1
+param lfo_depth 255
+param lfo_speed 192
+param lfo_target 140         # attack
+param lfo_shape 0            # sine
+param lfo_speed 150 24
+param lfo_shape 50 24        # square
+expect sound 0 48
+expect peak_below 0

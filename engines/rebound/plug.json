@@ -1,27 +1,19 @@
 {
   "name": "pingpong",
   "kind": "fx",
-  "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay.",
+  "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 4,
+  "engine_version": 5,
   "plug": {
     "id": 62902,
-    "version": 4,
+    "version": 5,
     "name": "rebound",
     "trackmask": 768,
-    "flags": 32,
-    "parameter_names": ["feedback", "tone"]
+    "flags": 48,
+    "parameter_names": ["feedback", "width/mod"]
   },
   "presets": "presets.json",
   "tweaks": [
-    {
-      "name": "spread",
-      "default": 100,
-      "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "how far the echoes swing: 100 hard left and right, 0 both in the middle"
-    },
     {
       "name": "start",
       "default": 0,
@@ -44,7 +36,7 @@
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "soft clipping in the loop: warmer, rounder repeats at high feedback"
+      "description": "soft clipping in the loop: warmer, rounder repeats at high feedback (at least 100 % at P1 254)"
     },
     {
       "name": "lowcut",
@@ -55,12 +47,48 @@
       "description": "a high-pass in the loop, once per round trip: the repeats lose their low end instead of piling up mud; 0 off"
     },
     {
+      "name": "tone",
+      "default": 170,
+      "min": 0,
+      "max": 255,
+      "unit": "byte",
+      "description": "the repeats' low-pass, as TE's delay's P2: 117 Hz at 0, about 3 kHz at 170, flat at 255"
+    },
+    {
       "name": "wow",
-      "default": 0,
+      "default": 22,
       "min": 0,
       "max": 100,
-      "unit": "%",
-      "description": "tape-like drift of the repeats' pitch (a slow wow and a little flutter, up to 2.2 ms)"
+      "unit": "ms",
+      "decimals": 1,
+      "description": "P2's tape wow (0.55 Hz, a 6.5 Hz flutter) on both taps, reached at three quarters of the knob"
+    },
+    {
+      "name": "chorus",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "each side's own drift at P2's top, added from three quarters up: the repeats detune against each other"
+    },
+    {
+      "name": "chorus_rate",
+      "default": 70,
+      "min": 1,
+      "max": 500,
+      "unit": "Hz",
+      "decimals": 2,
+      "description": "the chorus drift's rate on the start side; the other side runs 1.31 times faster"
+    },
+    {
+      "name": "lfo_time",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "how far the LFO on attack pushes the time: it wobbles the echoes' pitch (the pitch target can't reach effects)"
     }
   ]
 }

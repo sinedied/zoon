@@ -1,4 +1,4 @@
-# rebound: a 5 Hz sine (sub-audio rumble) into long trails, full tone so only the loop's low cut (100 Hz) acts: it
+# rebound: a 5 Hz sine (sub-audio rumble) into long trails, so only the loop's low cut (100 Hz) acts on it: it
 # takes ~25 dB off each round trip, so the echoes stay around -39 dBFS RMS (-12 to -17 without it, peaking at -7.5).
 # The loudest moment is the first echo's onset (-12.3 dBFS): the input's right channel starts at its peak, a step the
 # high-pass lets through once.
@@ -8,7 +8,7 @@ tail 2
 track fx1
 input sine 5 0.5
 param p1 230
-param p2 255
+param p2 128
 gain 1
 expect sound 0 32
 expect peak_below -10

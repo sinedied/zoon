@@ -1,0 +1,13 @@
+# rebound: P1 254 runs away: unity feedback with the input still feeding in. A saw in short bursts (impulses every 2
+# steps through a sixteenth delay) builds up into the soft clip and stays bounded; the low cut and tone shape it.
+tempo 120
+steps 48
+tail 1
+track fx1
+input saw 110 0.4
+seq 2 1
+param p1 254
+param p2 128
+gain 1
+expect sound 0 48
+expect peak_below 0

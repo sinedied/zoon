@@ -348,6 +348,10 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
   still applies TE's balance × level × `gain`: that is how the LFO reaches its return. **Tape** gets its smoothed
   bytes (no LFO, no pinning): pan and level apply as the effect applies them. **Master** gets its smoothed bytes
   too (no LFO), with `gain` 1.0; TE's chorus reads P1 only.
+- **LFO on FX1/FX2**: every target rewrites the per-block copy `renderFX` gets, so an effect can read the attack word
+  (`params[2]`, target 128–159; no page edits it on FX tracks) as a free modulation source; the **pitch** target's word
+  only reaches instrument voices (`Voice::render`), so on an FX track it changes nothing [inferred; `engines/rebound`
+  v5 reads attack, unheard].
 - **Bend**: MIDI pitch bend on an FX track's channel reaches `renderFX` as `pitchBend`, the same signed word as an
   instrument's ±200 cents (full ≈ ±1.0); the UI has no bend for FX tracks. dist and crush read it [code; the exact
   MIDI scaling is not decoded].

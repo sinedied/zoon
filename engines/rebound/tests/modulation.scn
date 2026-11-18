@@ -1,0 +1,14 @@
+# rebound: P2's right half on a sustained saw with long trails: the wow comes in up to three quarters (P2 192), then
+# each side's own chorus drift on top (P2 255): the repeats waver, then detune against each other.
+tempo 100
+steps 48
+tail 2
+track fx1
+input saw 220 0.3
+param p1 200
+param p2 160
+gain 1
+param p2 192 16
+param p2 255 32
+expect sound 0 48
+expect peak_below 0

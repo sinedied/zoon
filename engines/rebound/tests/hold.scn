@@ -1,0 +1,15 @@
+# rebound: P1 255 holds. Clicks on 3/16 at 120 BPM with long feedback, then P1 to 255 at step 16: the input fades out
+# over a block and the loop repeats what it holds unchanged (the later clicks don't enter it), to the end; then P1
+# back down at step 56 lets the trail decay and the clicks in again.
+tempo 120
+steps 72
+tail 2
+track fx1
+input impulse 8 0.9
+param p1 200
+param p2 128
+gain 1
+param p1 255 16
+param p1 150 56
+expect sound 16 56
+expect peak_below 0

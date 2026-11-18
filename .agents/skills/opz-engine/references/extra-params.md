@@ -52,6 +52,12 @@ is read only at instrument note-on), so filter and resonance are not free.
 | **FX timing** | the engine stores a key's note in `onNoteOn`, as TE's delay does | `cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, track), note − 53)` and `OPZ_SEQ_HAS_FX_TIMING` = 1; read it back each block: 0…23, saved per pattern (default 5) | [code] | a 24-step setting that follows pattern changes; TE's delay table maps it to a note value |
 | **Pitch bend** | MIDI pitch bend on the FX track's channel; no UI | `renderFX`'s `pitchBend` (±1.0 at full, can be `INT32_MIN`) | [code] | MIDI-only: a performance control, never a needed one |
 | **Preset-only bytes** | the plug's preset (slot 0 index 0) | `params[2..5]` | [code] | no page edits them; a pattern may keep an older plug's bytes: accept any value, prefer a constant or a tweak |
+| **LFO on attack** | the FX track's LFO, target attack (128–159) | `params[2]`: the preset's byte (0) moved by the LFO, every block | [code], unheard (`engines/rebound` v5) | a free LFO destination: a modulation source of any shape and speed (rebound pushes its delay with it). Keep the preset's byte 2 at 0 |
+| **P2 bipolar** (plug flag `0x10`) | the centre LED cue on P2 | split P2 yourself (`opz_param_bipolar`) | [code] | two controls on one knob (rebound: stereo width left, modulation right) |
+
+The LFO's **pitch** target reaches no effect: its pitch word only goes to instrument voices, and `renderFX` gets only
+MIDI bend [inferred from code]. The **filter** page always runs the OS filter after the effect (flag `0x04` acts only
+at instrument note-on), so filter and resonance can't be repurposed.
 
 Taken on FX1/FX2: pan and level (pinned, LFO-only: keep them balance and level), dry level (12), LFO (13–16).
 

@@ -1,4 +1,4 @@
-# rebound: a fast tempo (180 BPM) and a sixteenth (timing 1, set with seq 2), on a saw: dense echoes; then pitch
+# rebound (P2 at its centre: full ping pong, no modulation): a fast tempo (180 BPM) and a sixteenth (timing 1, set with seq 2), on a saw: dense echoes; then pitch
 # bend pushes the tempo (the time glides).
 tempo 180
 steps 48

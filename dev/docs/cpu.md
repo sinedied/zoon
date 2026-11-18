@@ -66,7 +66,7 @@ to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), 
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
-| [`rebound`](../../engines/rebound/README.md) v4 | op-zoo | steady / max: 102 / 115; 125 / 131 with every tweak moved | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop). v4 adds a low cut in the loop: interleaved lines and two constants per register keep the hardware loop |
+| [`rebound`](../../engines/rebound/README.md) v5 | op-zoo | steady / max: 107 / 108 at P2's centre, 110 / 112 modulated, 119 / 120 with the stereo mix (P2 left); 79–92 holding, 130 in a hold's fade block | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant |
 
 ## Instruments
 

@@ -1,0 +1,13 @@
+# rebound: P2's left half. Clicks every 8 steps: P2 at 0 (both echoes in the middle, mono), 64 (half), then 128 (hard
+# left and right).
+tempo 120
+steps 48
+tail 1
+track fx1
+input impulse 8 0.9
+param p1 170
+param p2 0
+gain 1
+param p2 64 16
+param p2 128 32
+expect sound 0 48

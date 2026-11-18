@@ -1,12 +1,13 @@
-# rebound on FX2: its 256 KB pool holds 1.49 s per line, so a bar at 60 BPM (4 s, timing 18) clamps to that;
-# noise bursts at full feedback stay bounded by the loop's soft clip and the tone filter.
+# rebound on FX2: its 256 KB pool holds 1.48 s per line, so a bar at 60 BPM (4 s, timing 18) clamps to that; noise
+# into the runaway (P1 254: unity feedback, the input still feeding in) and full modulation stays bounded by the loop's
+# soft clip, low cut and tone.
 tempo 60
 steps 32
 tail 3
 track fx2
 input noise 0.5
 seq 2 18
-param p1 255
+param p1 254
 param p2 255
 gain 1
 expect sound 0 32
