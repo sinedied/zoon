@@ -1,0 +1,15 @@
+# space: the three mode banks at blur 7. Normal starts the tail, shimmer adds octave-up feedback, then dark shimmer
+# changes to octave-down feedback after a short crossfade.
+steps 80
+tail 4
+track fx1
+input impulse 8 0.7
+gain 1
+param p1 220
+param p2 170
+note 0 C4 1
+note 24 Ab4 1
+note 48 E5 1
+expect sound 0 80
+expect sound 80 88
+expect peak_below 0

@@ -1,0 +1,25 @@
+# space: every parameter at both extremes on FX2, invalid notes, every mode's clearest and blurriest key, half gain,
+# and the return's level moved by the LFO.
+tempo 200
+steps 64
+tail 2
+track fx2
+input sweep 30 16000 0.9
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+gain 0.5
+note 0 F3 1
+note 8 C4 1
+note 16 Db4 1
+note 24 Ab4 1
+note 32 A4 1
+note 40 E5 1
+note 48 0 1
+note 50 127 1
+param p1 255 8
+param p2 255 8
+param lfo_depth 255
+param lfo_speed 100
+param lfo_target 240
+param lfo_shape 50
+expect sound 0 64
+expect peak_below 0

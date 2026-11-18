@@ -1,0 +1,18 @@
+# space: all eight normal blur values in order on a continuous saw input.
+steps 64
+tail 1
+track fx1
+input saw 220 0.35
+gain 1
+param p1 120
+param p2 150
+note 0 F3 1
+note 8 Gb3 1
+note 16 G3 1
+note 24 Ab3 1
+note 32 A3 1
+note 40 Bb3 1
+note 48 B3 1
+note 56 C4 1
+expect sound 0 64
+expect peak_below 0

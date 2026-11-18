@@ -1,0 +1,90 @@
+{
+  "name": "space",
+  "kind": "fx",
+  "summary": "A wide space reverb with eight blur levels and normal, shimmer, and dark shimmer feedback modes selected from the keys.",
+  "memoryslot": 11,
+  "engine_version": 1,
+  "plug": {
+    "id": 62914,
+    "version": 1,
+    "name": "space",
+    "trackmask": 768,
+    "flags": 1,
+    "parameter_names": ["space", "tone"]
+  },
+  "presets": "presets.json",
+  "tables": [
+    {
+      "name": "keys",
+      "description": "three banks of eight persisted choices: normal, shimmer, and dark shimmer, each from clear to fully blurred",
+      "follow": "key",
+      "rows": [
+        "normal clear",
+        "normal blur 1",
+        "normal blur 2",
+        "normal blur 3",
+        "normal blur 4",
+        "normal blur 5",
+        "normal blur 6",
+        "normal blur 7",
+        "shimmer clear",
+        "shimmer blur 1",
+        "shimmer blur 2",
+        "shimmer blur 3",
+        "shimmer blur 4",
+        "shimmer blur 5",
+        "shimmer blur 6",
+        "shimmer blur 7",
+        "dark shimmer clear",
+        "dark shimmer blur 1",
+        "dark shimmer blur 2",
+        "dark shimmer blur 3",
+        "dark shimmer blur 4",
+        "dark shimmer blur 5",
+        "dark shimmer blur 6",
+        "dark shimmer blur 7"
+      ],
+      "columns": [
+        {
+          "name": "mode",
+          "min": 0,
+          "max": 2,
+          "labels": ["normal", "shimmer", "dark shimmer"],
+          "description": "the feedback mode"
+        },
+        {
+          "name": "blur",
+          "min": 0,
+          "max": 7,
+          "description": "the amount of short allpass diffusion before the reverb network"
+        }
+      ],
+      "values": [
+        [0, 0],
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [0, 5],
+        [0, 6],
+        [0, 7],
+        [1, 0],
+        [1, 1],
+        [1, 2],
+        [1, 3],
+        [1, 4],
+        [1, 5],
+        [1, 6],
+        [1, 7],
+        [2, 0],
+        [2, 1],
+        [2, 2],
+        [2, 3],
+        [2, 4],
+        [2, 5],
+        [2, 6],
+        [2, 7]
+      ]
+    }
+  ]
+}
