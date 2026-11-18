@@ -25,8 +25,8 @@ with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Ever
 | `$52` | host→ | `u16 server id, u8 sync-active` | 1 = start a sync job (push), 0 = idle/pull; re-sent as keep-alive |
 | `$35` | both | `u16 id, u32 file id, u16 first part` | Request a file from part *n* (host→ for pulls with its server id; OP-Z→ during a push with its client id) |
 | `$53` | both | `u16 sender id, u32 file id, u16 part, u8 last (1/0), zlib stream of ≤ 200 raw bytes` | One file part |
-| `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress: status 1–126 → value = parts completed; **127 = done**; 255 = state CRC |
-| `$55` | host→ | `u16 server id` | Close the file server |
+| `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress, **every 200 ms** while syncing: status `1 + bytes received × 127 / bytes listed` (can read 127 just before the last part lands), value = **the part of the current file it expects next** (back to 0 at each file); **127 = done** (queue empty); 255 = state CRC (every 1 s when not syncing) [code `0x8012702c`, `0x8012712c`, `0x8012bb00`, `0x8012c4bc`] |
+| `$55` | host→ | `u16 server id` | Close the file server; a sync in progress ends with nothing written [code `0x80127338`] |
 | `$62` | host→ | `~len & 0x7F`, ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
 | `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
 | `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
@@ -38,18 +38,19 @@ with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Ever
 open : $00 hello + $51 advertise                    → $34 (client id, state CRC)
 pull : $52 (active 0), $35 (file id, part n)        → $53 parts, auto-advancing to the last
 push : $52 (active 1)                               → $35 for syncjob.json (id 2), then for each file it wants
-       host $53 parts                               ← $33 progress …, $33 127 done
+       host $53 parts                               ← $33 progress every 200 ms, $35 again for a part missing
+                                                      after 1 s, $33 127 done
 close: $52 (active 0), $55
 ```
 
-| Step | op-free values |
+| Step | op-free values (pacing and completion corrected by op-zoo from the firmware) |
 |---|---|
 | Server id | `0x4242` (any u16) |
 | Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |
 | **Keep-alive** | every **1.0 s**: `$00` hello + `$52` (current sync-active). Both sessions expire after ~6 s without it |
 | Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]); cap 12 MB |
-| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight (in flight = sent − `$33` count) |
-| **Completion** | on `$33` 127: set sync-active 0 at once (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped); idle timeout 15 s |
+| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18) |
+| **Completion** | on `$33` 127: once every requested part is out, set sync-active 0 (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped). Give up after 15 s **without forward progress** (a new file or a later part asked for, a higher `$33` value or status): a stalled device keeps re-asking and reporting the same progress |
 
 Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty
 files are not supported. A project (342,848 B) is ~1,715 parts; ~10–15 s each way over USB [inferred from H-P1].
@@ -86,8 +87,10 @@ What the OP-Z does with a pulled `syncjob.json` [code, device FileSync; Q-49]:
    deep** (`engines/x.engine`, `settings/x.json`, `projects/projectNN.opz`, `samplepacks/x.aif`). For `a/b/x` the
    parts are accepted and thrown away unless `inbox/a/` already exists.
 4. **Report** `$33` 127 when the queue is empty, **whether or not anything could be written** (`FUN_8012702c`).
-5. **Finalise** (`FUN_80127a24`), per write entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid
-   file crc, can't finalize" otherwise), copy in place (makes folders); a path containing **`projects/project`**
+5. **Finalise** (`FUN_80127a24`), only once the last queued file arrived (a closed session writes nothing [code];
+   a stalled sync was seen to keep part of a job, [open-questions](open-questions.md#open-questions)), per write
+   entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid file crc, can't finalize" otherwise),
+   copy in place (makes folders); a path containing **`projects/project`**
    reloads that project into RAM at once; a path containing **`patch.json`** is imported (`importPatch`, any such
    path, `plugs_patch.json` too). Then `remove` ops, then `import` ops, then the new state CRC and a **slot-map
    reload** (`FUN_800ff1cc`).
