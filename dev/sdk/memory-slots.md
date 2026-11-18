@@ -66,5 +66,5 @@ probe identity, never released), `retired`.
 | 17 | 10 KB | `grit` | 62909 | fx | scaffolded |
 | 1 | 50 KB | `bonze` | 62910 | synth | scaffolded |
 | 15 | 10 KB | `ph3` | 62911 | synth | released |
-| 14 | 10 KB | `fuse` | 62912 | synth | scaffolded |
+| 14 | 10 KB | `mf2` | 62912 | synth | scaffolded |
 | 12 | 10 KB | `sh1` | 62913 | synth | scaffolded |
