@@ -11,15 +11,16 @@
  *   level  output level, times the FX track's mixer gain and mute (`gain`); pan and level ramp a quarter per block
  *
  * Tweaks (plug.json): spread (how far the echoes swing), start (the first echo's side), offset (the second side's
- * delay against the first: a dotted or swung feel), saturation (soft clipping in the loop) and wow (tape-like drift).
+ * delay against the first: a dotted or swung feel), saturation (soft clipping in the loop), low cut (a high-pass in
+ * the loop: the repeats lose their low end instead of piling up mud) and wow (tape-like drift).
  *
  * Wet only, like TE's effects: the OS adds each sending track's dry signal by the FX track's byte 12 (dry level).
  *
  * Two mono lines in the effect's pool (memRequest 2 MB: 11.88 s per line on FX1; FX2's pool is 256 KB, so 1.48 s
- * there: the time clamps to what fits). The input (L + R) / 2 plus B's echo x feedback, soft clipped, goes into line
- * A; A's echo plays on the start side and, x feedback, goes into line B; B's echo plays on the other side. The lines
- * are written backwards, each followed by a guard frame (a copy of its frame 0) so a read never wraps between its two
- * frames. The pool still holds the previous plug's bytes and is never cleared: until a line is full, a tap reads
+ * there: the time clamps to what fits). The input (L + R) / 2 plus B's echo x feedback, low cut and soft clipped, goes
+ * into line A; A's echo plays on the start side and, x feedback, goes into line B; B's echo plays on the other side. The lines
+ * are interleaved (A and B side by side in each frame), written backwards and followed by a guard frame (a copy of
+ * frame 0) so a read never wraps between its two frames. The pool still holds the previous plug's bytes and is never cleared: until a line is full, a tap reads
  * silence wherever it would reach past what was written since init.
  *
  * Integers only: Q15 audio (int16 in the lines) with 16 x 16 multiplies, the tone filters' states in Q30; no division
@@ -49,13 +50,13 @@ static const int32_t k_frames_1bpm[24] = {
 };
 
 typedef struct State {
-    int16_t *line[2];   /* A (fed by the input), B (fed by A); NULL on master: pass the input through */
-    int32_t frames;     /* frames per line (a multiple of 64), each followed by a guard frame: a copy of its frame 0 */
-    int32_t half;       /* B's offset from A, frames */
+    int16_t *line;      /* the two lines interleaved: A (fed by the input), B (fed by A); NULL on master */
+    int32_t frames;     /* frames per line (a multiple of 64), followed by a guard frame: a copy of frame 0 */
     int32_t write;      /* the frame written first in the next block: the lines are written backwards */
     int32_t filled;     /* frames written since init (up to `frames`): older frames are another plug's */
     int32_t delay[2];   /* the lines' delays, frames << FRAC, gliding to their targets */
     int32_t tone[2];    /* the one-pole low-pass on each line's echo, Q30 */
+    int32_t low;        /* the low cut's low-pass (subtracted from A's input), Q30 */
     int32_t gain[2];    /* the output gains, left and right, Q15, ramped */
     uint32_t wow, flutter;   /* the drift's phases */
     int32_t drift;      /* the drift at the end of the last block, frames << FRAC */
@@ -89,14 +90,12 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     opz_clear(s, sizeof(State));
     s->track = (int32_t)track;
     if (track == OPZ_TRACK_MASTER || !mem) return;
-    int32_t half = (int32_t)((track == OPZ_TRACK_FX2 ? OPZ_FX2_POOL_BYTES : MEM_BYTES) / 4);   /* two int16 lines */
-    s->frames = half - OPZ_BLOCK_FRAMES;                     /* a block's room for the guard frame */
+    int32_t frames = (int32_t)((track == OPZ_TRACK_FX2 ? OPZ_FX2_POOL_BYTES : MEM_BYTES) / 4);   /* two int16 */
+    s->frames = frames - OPZ_BLOCK_FRAMES;                   /* a block's room for the guard frame */
     s->write = s->frames - 1;
-    s->half = half;
-    s->line[0] = (int16_t *)mem;
-    s->line[1] = (int16_t *)mem + half;
-    s->line[0][s->frames] = 0;                               /* the guard frames read as silence until frame 0 */
-    s->line[1][s->frames] = 0;
+    s->line = (int16_t *)mem;
+    s->line[2 * s->frames] = 0;                              /* the guard frame reads as silence until frame 0 */
+    s->line[2 * s->frames + 1] = 0;
 }
 
 /* Notes on an FX track set its timing, as TE's delay does (keys 3 and 2 of the track). params may be NULL. */
@@ -146,12 +145,12 @@ static inline int32_t add2x16(int32_t a, int32_t b)
 }
 #endif
 
-/* The lines at read position r (frames << FRAC from line A's start; the lines run backwards, so the next frame is
- * one frame older, the guard frame after the last), linearly interpolated with one 16 x 16 multiply, Q15. */
-static inline int32_t tap(const int16_t *lines, uint32_t r)
+/* Line `lane` (0: A, 1: B) at read position r (frames << FRAC; the lines run backwards, so the next frame is one frame
+ * older, the guard frame after the last), linearly interpolated with one 16 x 16 multiply, Q15. */
+static inline int32_t tap(const int16_t *lines, uint32_t r, const int lane)
 {
-    const int16_t *p = lines + (r >> FRAC);
-    int32_t a = p[0], b = p[1];
+    const int16_t *p = lines + 2 * (r >> FRAC);
+    int32_t a = p[lane], b = p[lane + 2];
     return a * 32768 + mul_lh((b - a) >> 1, (int32_t)((r << (32 - FRAC)) >> 1));   /* the fraction, Q15, high half */
 }
 
@@ -219,16 +218,14 @@ static int32_t same_side(uint32_t x, int32_t inc, uint32_t fq, int32_t n)
 /* One tap through a block: where it reads its line (from `on` to `off`; silence elsewhere), its first read position
  * (unwrapped: below 2 fq) and step, and where the position wraps round the line. */
 typedef struct Tap {
-    uint32_t base;      /* the line's start, frames << FRAC from line A's */
     uint32_t first;
     int32_t inc, on, off, wrap;
 } Tap;
 
-static void plan_tap(Tap *t, uint32_t base, int32_t w, int32_t back, int32_t inc, int32_t frames, int32_t filled)
+static void plan_tap(Tap *t, int32_t w, int32_t back, int32_t inc, int32_t frames, int32_t filled)
 {
     uint32_t fq = (uint32_t)frames << FRAC;
     int32_t v = back + inc + (1 << FRAC);                    /* the first read's distance behind the write head */
-    t->base = base;
     t->inc = inc;
     t->first = ((uint32_t)w << FRAC) + (uint32_t)v;          /* frame w - i reads at first + i inc, minus fq above */
     t->on = 0;
@@ -248,53 +245,66 @@ static void plan_tap(Tap *t, uint32_t base, int32_t w, int32_t back, int32_t inc
 static void seg_tap(const Tap *t, int32_t i, uint32_t fq, uint32_t *r, int32_t *inc)
 {
     if (i < t->on || i >= t->off) {
-        *r = t->base + fq;
+        *r = fq;
         *inc = 0;
         return;
     }
     uint32_t x = t->first + (uint32_t)(i * t->inc);
     if (x >= fq) x -= fq;
-    *r = t->base + x - (uint32_t)t->inc;
+    *r = x - (uint32_t)t->inc;
     *inc = t->inc;
 }
 
 typedef struct Run {
     const fract32 *in;
     fract32 *out;
-    int16_t *wa, *wb;           /* the frames written next, walking down */
-    uint32_t ra, rb;            /* read positions, frames << FRAC from line A's start */
+    int16_t *wp;                /* the frame written next, walking down */
+    uint32_t ra, rb;            /* read positions, frames << FRAC */
     int32_t ia, ib;             /* their steps per frame */
     int32_t ya, yb;             /* the tone filters, Q30 */
+    int32_t yl;                 /* the low cut's low-pass, Q30 */
     int32_t g, gs;              /* the output gains, Q15: A's echo in the high half, B's in the low; their steps */
 } Run;
 
-/* n frames of the ping pong; A's echo on channel ca, B's on cb. Inlined once: one loop for every segment.
+/* Two Q15 constants in one register: hi in the high half (for mul_c15, mul_lh), lo in the low half (mul_ll): the
+ * sample loop holds fewer registers and keeps its hardware loop. */
+static inline int32_t pack(int32_t hi, int32_t lo) { return (int32_t)(((uint32_t)hi << 16) | ((uint32_t)lo & 0xffffu)); }
+
+/* n frames of the ping pong; A's echo on channel ca, B's on cb; the low cut when `cut`, a constant on the device.
+ * Packed constants: tf = tone | fb, lf = low cut | -fb, mc = cross | main. Inlined once: one loop for every segment.
  * The echoes round to nearest, B's feedback rounds up and A's down: whatever is left of a sound dies within a round
  * trip instead of circling at -1 LSB. */
-static inline __attribute__((always_inline)) void run(Run *u, int32_t n, const int16_t *lines, fract32 tone,
-                                                      int32_t fb, int32_t k, int32_t main, int32_t cross,
+static inline __attribute__((always_inline)) void run(Run *u, int32_t n, const int16_t *lines, int32_t tf, int32_t lf,
+                                                      int32_t k, int32_t mc, const int cross, const int cut,
                                                       const int ca, const int cb)
 {
     const fract32 *in = u->in;
     fract32 *out = u->out;
-    int16_t *wa = u->wa, *wb = u->wb;
+    int16_t *wp = u->wp;
     uint32_t ra = u->ra, rb = u->rb;
-    int32_t ia = u->ia, ib = u->ib, ya = u->ya, yb = u->yb, g = u->g, gs = u->gs, nfb = -fb;
+    int32_t ia = u->ia, ib = u->ib, ya = u->ya, yb = u->yb, yl = u->yl, g = u->g, gs = u->gs;
     for (int32_t i = 0; i < n; i++) {
         g = add2x16(g, gs);
         ra += (uint32_t)ia;
-        ya += mul_c15(tone, tap(lines, ra) - ya);
+        ya += mul_c15(tf, tap(lines, ra, 0) - ya);
         int32_t ea = (ya + (1 << 14)) >> 15;                 /* A's echo, Q15 */
-        *wb-- = (int16_t)-(mul_ll(ea, nfb) >> 16);
+        wp[1] = (int16_t)-(mul_ll(ea, lf) >> 16);
         if (!cross) out[ca] = mul_lh(ea, g);                 /* the wet signal only */
         rb += (uint32_t)ib;
-        yb += mul_c15(tone, tap(lines, rb) - yb);
+        yb += mul_c15(tf, tap(lines, rb, 1) - yb);
         int32_t eb = (yb + (1 << 14)) >> 15;                 /* B's echo */
         fract32 x = (in[0] >> 1) + (in[1] >> 1);
-        *wa-- = (int16_t)(saturate(opz_add_q31(x, mul_ll(eb, fb)), k) >> 16);   /* the add clamps */
+        fract32 v = opz_add_q31(x, mul_ll(eb, tf));          /* the add clamps */
+        if (cut) {                                           /* v minus its low-pass: a one-pole high-pass */
+            int32_t h = (v >> 1) - yl;
+            yl += mul_c15(lf, h);
+            v = opz_shl_q31(h, 1);
+        }
+        wp[0] = (int16_t)(saturate(v, k) >> 16);
+        wp -= 2;
         if (cross) {
-            out[ca] = mul_lh((mul_ll(ea, main) + mul_ll(eb, cross)) >> 16, g);
-            out[cb] = mul_ll((mul_ll(eb, main) + mul_ll(ea, cross)) >> 16, g);
+            out[ca] = mul_lh((mul_ll(ea, mc) + mul_lh(eb, mc)) >> 16, g);
+            out[cb] = mul_ll((mul_ll(eb, mc) + mul_lh(ea, mc)) >> 16, g);
         } else {
             out[cb] = mul_ll(eb, g);
         }
@@ -303,12 +313,12 @@ static inline __attribute__((always_inline)) void run(Run *u, int32_t n, const i
     }
     u->in = in;
     u->out = out;
-    u->wa = wa;
-    u->wb = wb;
+    u->wp = wp;
     u->ra = ra;
     u->rb = rb;
     u->ya = ya;
     u->yb = yb;
+    u->yl = yl;
     u->g = g;
 }
 
@@ -316,7 +326,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 {
     State *s = state;
     fract32 *dst = out ? out : (fract32 *)in;
-    if (!s->line[0]) {                                       /* master (in place): the mix stays as it is */
+    if (!s->line) {                                          /* master (in place): the mix stays as it is */
         if (out)
             for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) dst[i] = in[i];
         return;
@@ -362,8 +372,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* the taps through the block: where they read, wrap, and read the lines at all (else another plug's audio) */
     int32_t w = s->write, filled = s->filled;
     Tap ta, tb;
-    plan_tap(&ta, 0, w, da + dr, sa + ds - (1 << FRAC), frames, filled);
-    plan_tap(&tb, (uint32_t)s->half << FRAC, w, db + dr, sb + ds - (1 << FRAC), frames, filled);
+    plan_tap(&ta, w, da + dr, sa + ds - (1 << FRAC), frames, filled);
+    plan_tap(&tb, w, db + dr, sb + ds - (1 << FRAC), frames, filled);
 
     /* the knobs and tweaks */
     int32_t fb = opz_mul_q31(opz_param_q31(params[OPZ_P_P1]), FB_MAX) >> 16;                       /* Q15 */
@@ -373,6 +383,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t cross = clampi((100 - clampi(opz_tweak(OPZ_TWEAK_SPREAD), 0, 100)) * 164, 0, 16384);   /* Q15 */
     int32_t main = 32767 - cross;
     int right_first = opz_tweak(OPZ_TWEAK_START) != 0;
+    int32_t lowcut = clampi(opz_tweak(OPZ_TWEAK_LOWCUT), 0, 500);                                  /* Hz */
+    fract32 lc = lowcut ? opz_onepole_coef((uint32_t)lowcut * 97391u) : 0;
+    int32_t tf = pack(tone >> 16, fb), lf = pack(lc >> 16, -fb), mc = pack(cross, main);
 
     /* the output: TE's balance x level x gain, a quarter of the way per block; A's echo on the start side */
     fract32 out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain), bl, br;
@@ -384,10 +397,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Run u;
     u.in = in;
     u.out = dst;
-    u.wa = s->line[0] + w;                                   /* a block never wraps: 64 frames down from w */
-    u.wb = s->line[1] + w;
+    u.wp = s->line + 2 * w;                                  /* a block never wraps: 64 frames down from w */
     u.ya = s->tone[0];
     u.yb = s->tone[1];
+    u.yl = s->low;
     u.g = ga * 65536 + gb;
     u.gs = (int32_t)(((uint32_t)sga << 16) | ((uint32_t)sgb & 0xffff));
 
@@ -399,14 +412,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             if (cut[c] > from && cut[c] < to) to = cut[c];
         seg_tap(&ta, from, fq, &u.ra, &u.ia);
         seg_tap(&tb, from, fq, &u.rb, &u.ib);
-        if (right_first) run(&u, to - from, s->line[0], tone, fb, k, main, cross, 1, 0);
-        else run(&u, to - from, s->line[0], tone, fb, k, main, cross, 0, 1);
+        if (right_first) run(&u, to - from, s->line, tf, lf, k, mc, cross != 0, lowcut != 0, 1, 0);
+        else run(&u, to - from, s->line, tf, lf, k, mc, cross != 0, lowcut != 0, 0, 1);
         from = to;
     }
 
     if (w == OPZ_BLOCK_FRAMES - 1) {                         /* frame 0 written: its copy after the last frame */
-        s->line[0][frames] = s->line[0][0];
-        s->line[1][frames] = s->line[1][0];
+        s->line[2 * frames] = s->line[0];
+        s->line[2 * frames + 1] = s->line[1];
     }
     w -= OPZ_BLOCK_FRAMES;
     s->write = w < 0 ? w + frames : w;
@@ -416,6 +429,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->drift = dr + ds * OPZ_BLOCK_FRAMES;
     s->tone[0] = u.ya;
     s->tone[1] = u.yb;
+    s->low = u.yl;
     s->gain[right_first] = u.g >> 16;
     s->gain[right_first ^ 1] = u.g & 0xffff;
 }

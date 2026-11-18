@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay.",
   "memoryslot": 25,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62902,
-    "version": 3,
+    "version": 4,
     "name": "rebound",
     "trackmask": 768,
     "flags": 32,
@@ -45,6 +45,14 @@
       "max": 100,
       "unit": "%",
       "description": "soft clipping in the loop: warmer, rounder repeats at high feedback"
+    },
+    {
+      "name": "lowcut",
+      "default": 100,
+      "min": 0,
+      "max": 500,
+      "unit": "Hz",
+      "description": "a high-pass in the loop, once per round trip: the repeats lose their low end instead of piling up mud; 0 off"
     },
     {
       "name": "wow",

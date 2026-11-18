@@ -55,6 +55,10 @@ is read only at instrument note-on), so filter and resonance are not free.
 
 Taken on FX1/FX2: pan and level (pinned, LFO-only: keep them balance and level), dry level (12), LFO (13–16).
 
+No key lights: the callbacks have no UI or LED call. The only lit key on an FX track is the OS showing its FX timing
+(one value, 0–23), so a second key control (a toggle, a mode) would be unlit and, unless written into the FX timing,
+not saved; momentary holds (note-on/off) work from sequencer steps [code: the callback table; inferred: the light].
+
 ## Tape
 
 Same `renderFX` path as FX, with the tape's smoothed words (no LFO). Pages: P1, P2, filter, resonance; FX1, FX2,
