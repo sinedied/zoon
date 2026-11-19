@@ -5,6 +5,7 @@ tempo 120
 steps 64
 tail 3
 track fx1
+param attack 128         # the presets' centre: the LFO on attack moves the time both ways
 input impulse 4 0.5
 gain 1
 sweep p1 60 230 16 48

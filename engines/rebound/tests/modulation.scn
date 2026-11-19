@@ -1,9 +1,10 @@
-# rebound: P2's right half on a sustained saw with long trails: the wow comes in up to three quarters (P2 192), then
-# each side's own chorus drift on top (P2 255): the repeats waver, then detune against each other.
+# rebound: P2's right half on a sustained saw with long trails: the flutter on both taps and each side's own chorus
+# drift rise together from the centre (P2 160, 192, 255): the repeats waver and detune against each other.
 tempo 100
 steps 48
 tail 2
 track fx1
+param attack 128         # the presets' centre: the LFO on attack moves the time both ways
 input saw 220 0.3
 param p1 200
 param p2 160

@@ -657,7 +657,7 @@ test.describe("on a copy of an effect", () => {
     const file = join(dir, "presets.json");
     await open(page, `engines/${id}`);
     await page.locator("summary", { hasText: "presets" }).click();
-    await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 3 of 14$/)).toBeVisible();
+    await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 4 of 14$/)).toBeVisible();
     const first = page.getByRole("button", { name: /^load preset 0 rebound/ });
     await expect(first).toContainText("default");
     await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("default");

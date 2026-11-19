@@ -1,0 +1,19 @@
+# rebound: the filter knob steers the loop's filters too (follow: an octave outside the OS filter's cutoff; the OS
+# filter itself runs after the engine, not in this render). Clicks into long trails: flat at 128 (the tone tweak), then
+# the low-pass side (filter 64, 1 kHz: the loop's low-pass at 2 kHz, each repeat darker than the last), then the
+# high-pass side (filter 200, 630 Hz: the loop's low-pass opens and its low cut rises to 315 Hz, each repeat thinner),
+# then back to the centre.
+tempo 120
+steps 64
+tail 2
+track fx1
+param attack 128
+input impulse 8 0.9
+param p1 220
+param p2 128
+gain 1
+param filter 64 16
+param filter 200 32
+param filter 128 48
+expect sound 0 64
+expect peak_below 0

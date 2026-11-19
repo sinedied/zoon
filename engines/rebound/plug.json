@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62902,
-    "version": 6,
+    "version": 7,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -52,16 +52,16 @@
       "min": 0,
       "max": 255,
       "unit": "byte",
-      "description": "the repeats' low-pass, as TE's delay's P2: 117 Hz at 0, about 3 kHz at 170, flat at 255"
+      "description": "the repeats' low-pass with the filter at its centre, as TE's delay's P2: 117 Hz at 0, about 3 kHz at 170, flat at 255"
     },
     {
-      "name": "wow",
-      "default": 19,
+      "name": "follow",
+      "default": 10,
       "min": 0,
-      "max": 100,
-      "unit": "ms",
+      "max": 40,
+      "unit": "oct",
       "decimals": 1,
-      "description": "P2's tape wow on both taps: a slow 0.55 Hz pitch drift, its depth reached at three quarters of the knob"
+      "description": "how far outside the OS filter's cutoff the loop's filters follow it (its low-pass on the left, its low cut on the right): lower, each repeat darker or thinner"
     },
     {
       "name": "flutter",
@@ -70,7 +70,7 @@
       "max": 100,
       "unit": "ms",
       "decimals": 2,
-      "description": "P2's tape flutter on both taps, with the wow: a fast 6.5 Hz warble, its depth reached at three quarters of the knob"
+      "description": "P2's tape flutter on both taps: a 6.5 Hz warble, rising from the centre to its depth at the top"
     },
     {
       "name": "chorus",
@@ -79,7 +79,7 @@
       "max": 100,
       "unit": "ms",
       "decimals": 1,
-      "description": "each side's own drift at P2's top, added from three quarters up: the repeats detune against each other"
+      "description": "each side's own drift, rising from P2's centre to the top: the repeats detune against each other"
     },
     {
       "name": "chorus_rate",

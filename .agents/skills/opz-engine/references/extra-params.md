@@ -44,7 +44,8 @@ Taken on drums: sends (6, 7), LFO bytes (13–16), level (11), pan (10).
 ## Effect (FX1, FX2)
 
 FX1/FX2 have two pages (P1, P2, filter, resonance; the LFO). The OS filter always runs after `renderFX` (flag `0x04`
-is read only at instrument note-on), so filter and resonance are not free.
+is read only at instrument note-on), so filter and resonance are not free; an effect may still read the filter word
+and follow it in its own filters, on top of the OS's (rebound's loop).
 
 | Route | How the user reaches it | What the engine reads | Evidence | Cost, risk |
 |---|---|---|---|---|
@@ -52,12 +53,13 @@ is read only at instrument note-on), so filter and resonance are not free.
 | **FX timing** | the engine stores a key's note in `onNoteOn`, as TE's delay does | `cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, track), note − 53)` and `OPZ_SEQ_HAS_FX_TIMING` = 1; read it back each block: 0…23, saved per pattern (default 5) | [code] | a 24-step setting that follows pattern changes; TE's delay table maps it to a note value |
 | **Pitch bend** | MIDI pitch bend on the FX track's channel; no UI | `renderFX`'s `pitchBend` (±1.0 at full, can be `INT32_MIN`) | [code] | MIDI-only: a performance control, never a needed one |
 | **Preset-only bytes** | the plug's preset (slot 0 index 0) | `params[2..5]` | [code] | no page edits them; a pattern may keep an older plug's bytes: accept any value, prefer a constant or a tweak |
-| **LFO on attack** | the FX track's LFO, target attack (128–159) | `params[2]`: the preset's byte (0) moved by the LFO, every block | [code], unheard (`engines/rebound` v5) | a free LFO destination: a modulation source of any shape and speed (rebound pushes its delay with it). Keep the preset's byte 2 at 0 |
+| **LFO on attack** | the FX track's LFO, target attack (128–159) | `params[2]`: the preset's byte moved by the LFO, every block | [code], unheard (`engines/rebound` v5, v7) | a free LFO destination: a modulation source of any shape and speed (rebound moves its delay with it). The LFO moves a word from its value in proportion, so a 0 byte only goes up: for the depth to work both ways, put 128 in the preset and read it bipolar (`opz_param_bipolar`) with a dead zone at the centre. Patterns saved with an older preset keep its byte |
 | **P2 bipolar** (plug flag `0x10`) | the centre LED cue on P2 | split P2 yourself (`opz_param_bipolar`) | [code] | two controls on one knob (rebound: stereo width left, modulation right) |
 
 The LFO's **pitch** target reaches no effect: its pitch word only goes to instrument voices, and `renderFX` gets only
 MIDI bend [inferred from code]. The **filter** page always runs the OS filter after the effect (flag `0x04` acts only
-at instrument note-on), so filter and resonance can't be repurposed.
+at instrument note-on), so filter and resonance can't be repurposed: an effect can only add to what the knob does
+(rebound v7 maps the filter's column onto its loop's filters, so each repeat darkens or thins).
 
 Taken on FX1/FX2: pan and level (pinned, LFO-only: keep them balance and level), dry level (12), LFO (13–16).
 

@@ -1,9 +1,10 @@
-# rebound past a full line (FX1's 11.88 s): a 4-bar delay at 100 BPM (9.6 s), a click every 8 steps, with P2's wow;
+# rebound past a full line (FX1's 11.88 s): a 4-bar delay at 100 BPM (9.6 s), a click every 8 steps, with P2's modulation;
 # from 11.88 s on the echoes are read across the lines' wrap, their read positions drifting.
 tempo 100
 steps 136
 tail 2
 track fx1
+param attack 128         # the presets' centre: the LFO on attack moves the time both ways
 input impulse 8 0.9
 seq 2 23
 param p1 200

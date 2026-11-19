@@ -8,19 +8,24 @@
  *                    low cut, tone and soft clip (at least x - x^3/3) shaping a dub build-up; 255 hold: the input
  *                    fades out and the loop repeats unchanged
  *   P2     bipolar (the centre LED cue): left of the centre the stereo depth, both echoes in the middle at 0 to hard
- *          left and right at the centre; right of it the modulation, a tape wow and flutter on both taps up to three
- *          quarters, then each side's own chorus drift on top (the repeats detune against each other)
- *   filter, resonance  the OS's track filter on the echoes (it always runs on FX tracks)
- *   LFO    every target but pitch: P1, P2, filter, resonance, pan, level; attack (no page on FX tracks: the preset's 0)
- *          pushes the time later by up to the lfo_time tweak, so the LFO wobbles the echoes' pitch. Its pitch word only
- *          reaches instrument voices
+ *          left and right at the centre; right of it the modulation, a tape flutter on both taps and each side's own
+ *          chorus drift, both rising to the top (the repeats waver and detune against each other)
+ *   filter the OS's track filter on the echoes (it always runs on FX tracks), and the loop's filters `follow` octaves
+ *          outside it: left of its flat centre the loop's low-pass follows it down (each repeat darker than the last),
+ *          right of it the loop's low-pass opens to flat and its low cut follows the high-pass up (thinner repeats)
+ *   resonance  the OS's
+ *   LFO    every target but pitch: P1, P2, filter (the loop's filters too), resonance, pan, level; attack (no page on
+ *          FX tracks: the presets' 128, the centre) moves the time by up to the lfo_time tweak, later with the depth
+ *          up and earlier with it down, so the LFO wobbles the echoes' pitch. Its pitch word only reaches instrument
+ *          voices
  *   pan    the echoes' left/right balance, as TE's effects (opz_balance): left = min(2(1 - p), 1), right = min(2p, 1)
  *   level  output level, times the FX track's mixer gain and mute (`gain`); pan and level ramp a quarter per block
  *
  * Tweaks (plug.json): start (the first echo's side), offset (the second side's delay against the first: a dotted or
  * swung feel), saturation (soft clipping in the loop), lowcut (a high-pass in the loop: the repeats lose their low end
- * instead of piling up mud), tone (the repeats' low-pass), wow, flutter, chorus and chorus_rate (P2's modulation at
- * its extremes) and lfo_time (the LFO on attack).
+ * instead of piling up mud), tone (the repeats' low-pass at the filter's centre), follow (the loop's filters against
+ * the OS filter's cutoff), flutter, chorus and chorus_rate (P2's modulation at its top) and lfo_time (the LFO on
+ * attack).
  *
  * Wet only, like TE's effects: the OS adds each sending track's dry signal by the FX track's byte 12 (dry level).
  *
@@ -49,8 +54,11 @@
 #define TENTH_MS     18063                       /* 0.1 ms, frames << FRAC */
 #define HUNDREDTH_MS 1806                        /* 0.01 ms, frames << FRAC */
 #define DRIFT_ROOM   2048                        /* frames kept at the long end for the drift (40 ms at most) */
-#define WOW_INC      3428183u                    /* 0.55 Hz, per block */
 #define FLUTTER_INC  40514000u                   /* 6.5 Hz, per block */
+#define KLP_25HZ     1011249                     /* k_lp_table's index (Q16) of 25 Hz: the OS filter's first column */
+#define KLP_THIRD    1913172931                  /* a third of an octave in that table: 3 + this (Q31) indices */
+#define KLP_TENTH    76498                       /* a tenth of an octave there, Q16 */
+#define KLP_ONEPOLE  488594                      /* a table entry, as one pole, is -3 dB 0.64 octave above its label */
 #define CHORUS_INC   62331                       /* 0.01 Hz, per block */
 #define SIDE_RATIO   0x27ae147b                  /* B's chorus runs 1.31 times A's: the sides drift apart */
 #define START_TIMING 5                           /* 3/16: the default FX timing of every project */
@@ -70,12 +78,12 @@ typedef struct State {
     int32_t write;      /* the frame written first in the next block: the lines are written backwards */
     int32_t filled;     /* frames written since init (up to `frames`): older frames are another plug's */
     int32_t delay[2];   /* the lines' delays, frames << FRAC, gliding to their targets */
-    int32_t drift[2];   /* each tap's drift at the end of the last block (wow, chorus, the LFO's push), frames << FRAC */
+    int32_t drift[2];   /* each tap's drift at the end of the last block (flutter, chorus, the LFO's push), frames << FRAC */
     int32_t tone[2];    /* the one-pole low-pass on each line's echo, Q30 */
     int32_t low;        /* the low cut's low-pass (subtracted from A's input), Q30 */
     int32_t gain[2];    /* the output gains, left and right, Q15, ramped */
     int32_t in_gain;    /* the input's gain at the end of the last block, Q15: 0 while holding */
-    uint32_t wow, flutter, chorus[2];   /* the drifts' phases */
+    uint32_t flutter, chorus[2];   /* the drifts' phases */
     int32_t timing, bpm, offset;   /* what the delays below were computed for (bpm 0: not yet) */
     int32_t frames_a, frames_b;   /* the delays' targets, frames */
     int32_t track;
@@ -88,6 +96,19 @@ static const ModuleCallbackInterface *s_cb;
 
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int32_t mini(int32_t a, int32_t b) { return a < b ? a : b; }
+
+/* k_lp_table (one-pole coefficients, labelled 10 Hz x 2000^(i/128)) at a Q16 index, interpolated, clamped. */
+static fract32 klp(int32_t iq)
+{
+    const fract32 *t = s_cb->k_lp_table;
+    if (iq <= 0) return t[0];
+    if (iq >= 128 << 16) return t[128];
+    int32_t i = iq >> 16;
+    return t[i] + opz_mul_q31(t[i + 1] - t[i], (iq & 0xffff) << 15);
+}
+
+/* The OS filter's column (Q16, a third of an octave each) as k_lp_table indices (Q16) from 25 Hz. */
+static int32_t thirds(int32_t colq) { return KLP_25HZ + 3 * colq + opz_mul_q31(colq, KLP_THIRD); }
 
 /* Once at boot: FX1's whole pool (FX2's is 256 KB: init sizes the lines by the track). */
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
@@ -258,8 +279,10 @@ static void plan_tap(Tap *t, int32_t w, int32_t back, int32_t inc, int32_t frame
 }
 
 /* The tap's read position (before the first step) and step for a segment starting at frame i. Where its line holds
- * another plug's audio (only before the line is full) it reads the guard frame, still silent then, without moving. */
-static void seg_tap(const Tap *t, int32_t i, uint32_t fq, uint32_t *r, int32_t *inc)
+ * another plug's audio (only before the line is full) it reads the guard frame, still silent then, without moving.
+ * Not inlined: inside the segment loop it crowds renderFX's registers until the sample loops lose their hardware loop
+ * (version 7: 120 cycles per sample instead of 113). */
+static __attribute__((noinline)) void seg_tap(const Tap *t, int32_t i, uint32_t fq, uint32_t *r, int32_t *inc)
 {
     if (i < t->on || i >= t->off) {
         *r = fq;
@@ -420,21 +443,29 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (cross < 96) cross = 0;                               /* the centre (the smoothed word's last steps) */
     fract32 m = bp > 0x00800000 ? bp : 0;
 
-    /* the drift of each tap: a wow and flutter on both up to three quarters of P2, each side's own chorus from the
-     * middle of the right half; the swing both ways fits what the shortest delay this block leaves */
-    int32_t to[2] = { 0, 0 }, wow = 0, flutter = 0, chorus = 0;
-    if (m) {
+    /* the LFO on attack (params[2], 128 in the presets: no page edits it on FX tracks) moves both taps: later above the
+     * centre, earlier below it; in whole frames while holding, so that the copy stays exact */
+    uint32_t p1 = params[OPZ_P_P1] & 0x7fffffffu;
+    int hold = p1 >= HOLD_WORD, unity = p1 >= UNITY_WORD;
+    fract32 ab = opz_param_bipolar(params[OPZ_P_ATTACK]);
+    int32_t push = 0;
+    if (ab > 0x00800000 || ab < -0x00800000)
+        push = opz_mul_q31(ab, clampi(opz_tweak(OPZ_TWEAK_LFO_TIME), 0, 200) * TENTH_MS);
+    if (hold) push = (push + (1 << (FRAC - 1))) & -(1 << FRAC);
+
+    /* the drift of each tap: from P2's centre up, a flutter on both and each side's own chorus; the push earlier, then
+     * the swing both ways fit what the shortest delay this block leaves */
+    int32_t to[2] = { 0, 0 }, flutter = 0, chorus = 0;
+    if (m || push < 0) {
         int32_t room = mini(mini(da, a << FRAC), mini(db, b << FRAC)) - (4 << FRAC);
-        fract32 m2 = opz_shl_q31(m, 1), m3 = m > 0x40000000 ? (m - 0x40000000) * 2 : 0;
-        wow = clampi(opz_mul_q31(m2, clampi(opz_tweak(OPZ_TWEAK_WOW), 0, 100) * TENTH_MS), 0, room);
-        flutter = clampi(opz_mul_q31(m2, clampi(opz_tweak(OPZ_TWEAK_FLUTTER), 0, 100) * HUNDREDTH_MS), 0, room - wow);
-        chorus = clampi(opz_mul_q31(m3, clampi(opz_tweak(OPZ_TWEAK_CHORUS), 0, 100) * TENTH_MS), 0,
-                        room - wow - flutter);
+        if (push < -room) push = -(room & -(1 << FRAC));
+        if (push < 0) room += push;
+        flutter = clampi(opz_mul_q31(m, clampi(opz_tweak(OPZ_TWEAK_FLUTTER), 0, 100) * HUNDREDTH_MS), 0, room);
+        chorus = clampi(opz_mul_q31(m, clampi(opz_tweak(OPZ_TWEAK_CHORUS), 0, 100) * TENTH_MS), 0, room - flutter);
     }
-    if (wow | flutter) {
-        s->wow += WOW_INC;
+    if (flutter) {
         s->flutter += FLUTTER_INC;
-        to[0] = to[1] = opz_add_q31(opz_mul_q31(wow, opz_sine(s->wow)), opz_mul_q31(flutter, opz_sine(s->flutter)));
+        to[0] = to[1] = opz_mul_q31(flutter, opz_sine(s->flutter));
     }
     if (chorus) {
         uint32_t inc = (uint32_t)clampi(opz_tweak(OPZ_TWEAK_CHORUS_RATE), 1, 500) * CHORUS_INC;
@@ -443,11 +474,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         to[0] += opz_mul_q31(chorus, opz_sine(s->chorus[0]));
         to[1] += opz_mul_q31(chorus, opz_sine(s->chorus[1]));
     }
-    /* the LFO on attack (params[2], 0 in the preset: no page edits it on FX tracks) pushes both taps later */
-    uint32_t att = params[OPZ_P_ATTACK] & 0x7fffffffu;
-    int32_t push = att ? opz_mul_q31((fract32)att, clampi(opz_tweak(OPZ_TWEAK_LFO_TIME), 0, 200) * TENTH_MS) : 0;
+    to[0] += push;
+    to[1] += push;
     int32_t dr0 = s->drift[0], dr1 = s->drift[1];
-    int32_t ds0 = (to[0] + push - dr0) >> 6, ds1 = (to[1] + push - dr1) >> 6;
+    int32_t ds0 = (to[0] - dr0) >> 6, ds1 = (to[1] - dr1) >> 6;
 
     /* the taps through the block: where they read, wrap, and read the lines at all (else another plug's audio) */
     int32_t w = s->write, filled = s->filled;
@@ -456,8 +486,6 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     plan_tap(&tb, w, db + dr1, sb + ds1 - (1 << FRAC), frames, filled);
 
     /* ---- P1: feedback up to 0.96 at 253; 254 unity (runaway); 255 hold: the input fades out, then the loop copies ---- */
-    uint32_t p1 = params[OPZ_P_P1] & 0x7fffffffu;
-    int hold = p1 >= HOLD_WORD, unity = p1 >= UNITY_WORD;
     int32_t fb = unity ? 32767 : opz_mul_q31((fract32)p1, FB_K) >> 16;                           /* Q15 */
     int32_t k = (clampi(opz_tweak(OPZ_TWEAK_SATURATION), 0, 100) * 7158279) >> 16;   /* d / 3, Q15 */
     if (unity && k < K_UNITY) k = K_UNITY;
@@ -468,10 +496,29 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* the tweaks: the repeats' tone (byte: as TE's delay's P2), the low cut, the first echo's side */
     int32_t tone_byte = clampi(opz_tweak(OPZ_TWEAK_TONE), 0, 255);
     uint32_t tw = (uint32_t)tone_byte * 0x808080u + (uint32_t)(tone_byte >> 1);
-    fract32 tone = s_cb->k_lp_table[34 + (tw >> 25) + (tw >> 26)];
+    int32_t tone_i = (34 + (int32_t)(tw >> 25) + (int32_t)(tw >> 26)) << 16;
+    fract32 tone = klp(tone_i);
     int right_first = opz_tweak(OPZ_TWEAK_START) != 0;
     int32_t lowcut = clampi(opz_tweak(OPZ_TWEAK_LOWCUT), 0, 500);                                  /* Hz */
     fract32 lc = lowcut ? opz_onepole_coef((uint32_t)lowcut * 97391u) : 0;
+
+    /* the filter knob steers the loop too (the OS filter still runs on the return), `follow` octaves outside its
+     * cutoff: left of its flat centre the loop's low-pass follows the OS low-pass down (each repeat darker than the
+     * last); right of it the loop's low-pass opens from the tone to flat and its low cut follows the OS high-pass up */
+    int32_t colq = (int32_t)((params[OPZ_P_FILTER] & 0x7fffffffu) >> 9);   /* the OS filter's column, Q16 */
+    int32_t gap = clampi(opz_tweak(OPZ_TWEAK_FOLLOW), 0, 40) * KLP_TENTH;
+    fract32 lc_f = 0;
+    if (colq < 30 << 16) {                                   /* columns 0-29: a low-pass, 25 Hz .. 20 kHz */
+        int32_t i = thirds(colq) + gap - KLP_ONEPOLE;
+        if (i < tone_i) tone = klp(i);
+    } else if (colq > 35 << 16) {                            /* 35-64: a high-pass, 25 Hz .. 20 kHz */
+        int32_t c = colq - (35 << 16);                       /* below 29 columns */
+        tone = klp(tone_i + opz_mul_q31((128 << 16) - tone_i, c * 1129));
+        lc_f = klp(thirds(c) - gap - KLP_ONEPOLE);
+        if (lc_f > lc) lc = lc_f;
+    }
+    int low_on = lowcut != 0 || lc_f != 0;                   /* a constant on the device unless lowcut is 0 */
+    if (!low_on) s->low = 0;                                 /* so the low cut starts from silence when it comes in */
     int32_t tf = pack(tone >> 16, fb), lf = pack(lc >> 16, k), mc = pack(2 * cross, 0);
 
     /* the output: TE's balance x level x gain, a quarter of the way per block; A's echo on the start side */
@@ -501,7 +548,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             if (cut[c] > from && cut[c] < to_i) to_i = cut[c];
         seg_tap(&ta, from, fq, &u.ra, &u.ia);
         seg_tap(&tb, from, fq, &u.rb, &u.ib);
-        segment(&u, to_i - from, s->line, tf, lf, mc, frozen, cross != 0, fade, lowcut != 0, right_first);
+        segment(&u, to_i - from, s->line, tf, lf, mc, frozen, cross != 0, fade, low_on, right_first);
         from = to_i;
     }
 
@@ -514,8 +561,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->filled = filled + OPZ_BLOCK_FRAMES < frames ? filled + OPZ_BLOCK_FRAMES : frames;
     s->delay[0] = da + sa * OPZ_BLOCK_FRAMES;
     s->delay[1] = db + sb * OPZ_BLOCK_FRAMES;
-    s->drift[0] = dr0 + ds0 * OPZ_BLOCK_FRAMES;
-    s->drift[1] = dr1 + ds1 * OPZ_BLOCK_FRAMES;
+    s->drift[0] = ds0 ? dr0 + ds0 * OPZ_BLOCK_FRAMES : to[0];   /* the last step (under 1/64 frame) lands exactly */
+    s->drift[1] = ds1 ? dr1 + ds1 * OPZ_BLOCK_FRAMES : to[1];
     s->tone[0] = u.ya;
     s->tone[1] = u.yb;
     s->low = u.yl;
