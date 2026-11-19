@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62902,
-    "version": 8,
+    "version": 9,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -45,14 +45,6 @@
       "max": 500,
       "unit": "Hz",
       "description": "a high-pass in the loop, once per round trip: the repeats lose their low end instead of piling up mud; 0 off"
-    },
-    {
-      "name": "tone",
-      "default": 255,
-      "min": 0,
-      "max": 255,
-      "unit": "byte",
-      "description": "the repeats' low-pass with the filter at its centre, as TE's delay's P2: 117 Hz at 0, about 3 kHz at 170, flat at 255"
     },
     {
       "name": "slope",
