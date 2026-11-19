@@ -1,7 +1,7 @@
 # rebound: the filter knob steers the loop's filters too (the OS filter itself runs after the engine, not in this
-# render). Clicks into long trails: flat at 128, then the low-pass side (filter 64, the OS label 1 kHz: the loop's
-# low-pass at 230 Hz with slope 1.5, each repeat darker than the last), then the high-pass side (filter 200, the OS
-# label 840 Hz: the loop's low cut there too, each repeat thinner), then back to the centre.
+# render). Clicks into long trails: flat at 128, then the low-pass side (filter 64, the OS label 1 kHz, really 3 dB down
+# at 210 Hz: the loop's low-pass there but for the floor, 500 Hz; each repeat darker than the last), then the high-pass
+# side (filter 200, the OS label 840 Hz: the loop's low cut there too, each repeat thinner), then back to the centre.
 tempo 120
 steps 64
 tail 2

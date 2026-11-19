@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 9,
+  "engine_version": 10,
   "plug": {
     "id": 62902,
-    "version": 9,
+    "version": 10,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -47,13 +47,12 @@
       "description": "a high-pass in the loop, once per round trip: the repeats lose their low end instead of piling up mud; 0 off"
     },
     {
-      "name": "slope",
-      "default": 15,
-      "min": 10,
-      "max": 30,
-      "unit": "×",
-      "decimals": 1,
-      "description": "left of the filter's centre, how many times as many octaves as the OS low-pass's cutoff the loop's low-pass falls: 1.0 at the OS cutoff, more for trails that darken faster than the OS filter"
+      "name": "floor",
+      "default": 500,
+      "min": 100,
+      "max": 2000,
+      "unit": "Hz",
+      "description": "the lowest the loop's low-pass goes left of the filter's centre, where it follows the OS low-pass's real -3 dB: the darkest the repeats get per echo"
     },
     {
       "name": "flutter",

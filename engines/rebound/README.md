@@ -8,13 +8,13 @@ knob darkens or thins the trails a little more with each repeat.
 | | |
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sending tracks' sends squared (as for TE's delay) |
-| Slot | 25 (10 KB; 6.7 KB used) |
+| Slot | 25 (10 KB; 7.3 KB used) |
 | Name | **rebound** in the apps (the plug's name); the device file is still `engines/pingpong.engine` (`plug.json` `name`, its working name), so that a new version updates the version 1 tried on an OP-Z in place: on the device an engine is its path, and slot 25 and plug id 62902 belong to `pingpong`'s. The status table and `dev/sdk/memory-slots.md` say `pingpong` until the rename below |
-| Plug id | 62902, version 9 |
+| Plug id | 62902, version 10 |
 | Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths) at the project tempo; pitch bend pushes the tempo by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
 | P1 **feedback** | 0 to 253: one echo to long trails, each echo up to 0.96 × the previous one. **254, runaway**: unity feedback with the input still feeding in; the loop's low cut, soft clip (at least `x − x³/3` there) and, left of the filter's centre, its low-pass shape a dub build-up that stays bounded and keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other unchanged: the loop repeats as it is, bit for bit, while new sounds pass by; turn it down to let the trail decay and the input in again. The sending tracks still play dry over the loop (see the freeze below) |
 | P2 **width/mod** | bipolar, the centre for a plain ping pong. Left of the centre: the stereo depth, both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it: the modulation, a tape flutter on both taps and each side's own chorus drift (the second side runs 1.31 × faster), both rising from the centre to the `flutter` and `chorus` tweaks at 255: each repeat wavers a bit more, and the two sides detune against each other |
-| Filter | the OP-Z's own track filter on the echoes (it runs after every FX engine: the flag that hands the filter page to an engine only acts on instruments), and the loop's filters with it, so the trails change with each repeat. Its centre (bytes 116–139 for the loop): the loop flat but for the `lowcut` tweak (100 Hz). Left of it: the loop's low-pass falls from 20 kHz `slope` times as many octaves as the OS low-pass's label (1.5 ×: 11 kHz at byte 108, 5 kHz at 99, 2.2 kHz at 90, 920 Hz at 80, 230 Hz at 64, 37 Hz at 43, where the OS shows 13 kHz, 7.8 kHz, 4.6 kHz, 2.6 kHz, 1 kHz and 300 Hz): the echoes darken faster than the OS filter alone, and more with each repeat. Right of it: the loop's low-pass stays flat and its low cut sits at the OS high-pass's label once that is above `lowcut` (150 Hz at byte 170, 350 Hz at 184, 570 Hz at 192, 950 Hz at 200, 2.4 kHz at 213; ahead of the label above that: 7 kHz at 224, everything from 240): each repeat thinner. The OS filter at resonance 0 is gentle (Q 0.2): its real −3 dB is about 2.3 octaves inside its label (a fifth of it on the low-pass side, 4.8 × on the high-pass side). The LFO on the filter sweeps the trails too |
+| Filter | the OP-Z's own track filter on the echoes (it runs after every FX engine: the flag that hands the filter page to an engine only acts on instruments), and the loop's filters with it, so the trails change with each repeat. Its centre (bytes 118–139 for the loop): the loop flat but for the `lowcut` tweak (100 Hz). Left of it: the loop's low-pass sits where the OS low-pass really is 3 dB down, no lower than `floor` (500 Hz): at resonance 0 (Q 0.2) the OS filter is gentle and its real −3 dB about 2.3 octaves below its label (the loop's low-pass at 6.4 kHz at byte 112, 2.6 kHz at 104, 1.4 kHz at 96, 990 Hz at 90, 730 Hz at 85, 540 Hz at 80, then the floor, where the OS shows 16.5 kHz, 10.4 kHz, 6.5 kHz, 4.6 kHz, 3.5 kHz and 2.6 kHz); with resonance up it rises with the OS's (at 25 %, Q 1: 1.3 kHz at byte 64, 3.2 kHz at 80, 7.9 kHz at 96). The first echo is filtered about twice, by the OS and the loop, and each repeat once more. Right of it: the loop stays flat and its low cut sits at the OS high-pass's label once that is above `lowcut` (150 Hz at byte 170, 330 Hz at 184, 520 Hz at 192, 840 Hz at 200, 1.8 kHz at 213, 3.3 kHz at 224, 8.4 kHz at 240): each repeat thinner. The LFO on the filter sweeps the trails too |
 | Resonance | the OS filter's only |
 | LFO | every target does something but pitch: P1 (feedback; down from 255 it lets a hold go and come back), P2 (width or modulation), filter, resonance, pan (the echoes' balance), level, and **attack**: the time moved by up to `lfo_time`, later with the LFO's depth up and earlier with it down, so the LFO wobbles the echoes' pitch (a sine: vibrato, a square: jumps). Attack has no page on FX tracks: the presets hold it at 128, its centre, since the LFO moves a word from the knob's value in proportion (from 0, as before version 7, the depth down had nothing to move). A pattern that stored rebound's sound before version 7 keeps attack at 0: there the echoes come `lfo_time` (5 ms) early and only the depth up moves them; picking rebound where it has no stored sound applies the preset. The workbench keeps its bytes in the browser the same way: load a preset there. The pitch target only reaches instrument voices: on an FX track it does nothing |
 | Pan, level | the OS holds them at centre and full on FX tracks; the track's LFO can move them: pan is then the echoes' left/right balance, as TE's effects (left = min(2(1 − p), 1), right = min(2p, 1)), and level the output level, times the FX track's mixer level and mute. The output is wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the presets) |
@@ -35,7 +35,7 @@ Tweaks (plug.json, live in the workbench; constants on the device):
 | offset | 100 % | the second side's delay against the first: 75 or 150 for a swung or dotted feel |
 | saturation | 30 % | soft clipping in the loop (`y − d·y³/3`): rounder repeats at high feedback; at least 100 % at P1 254 |
 | lowcut | 100 Hz | a one-pole high-pass in the loop, 0 to 500 Hz (0 off unless the filter's right side asks for one): once per round trip, so each repeat is thinner than the last instead of piling up low end |
-| slope | 1.5 × | left of the filter's centre, how many times as many octaves as the OS low-pass's label the loop's low-pass falls, 1.0 to 3.0: 1.0 at the label (5 kHz at byte 90), 1.5 (5 kHz at 99), 2.0 (5 kHz at 104, 1 kHz at 90, 50 Hz at 64) |
+| floor | 500 Hz | the lowest the loop's low-pass goes left of the filter's centre, 100 to 2000 Hz: the darkest a single pass gets (the trails still darken below it repeat after repeat, and the OS filter on top) |
 | flutter | 0.33 ms | P2's flutter on both taps at its top: a 6.5 Hz drift of the time, heard as a warble (±23 cents at 0.33 ms) |
 | chorus | 2.5 ms | each side's own drift at P2's top |
 | chorus_rate | 0.70 Hz | the start side's chorus rate; the other side runs 1.31 × faster |
@@ -58,7 +58,7 @@ stays ~25 dB down), `hold` (clicks, then P1 255: the loop repeats bit for bit an
 down), `runaway` (a saw into P1 254 builds up and stays bounded), `stereo` (P2 0, 64, 128: L/R correlation 1, 0.63,
 0), `modulation` (P2 160, 192, 255 on a held saw: the sides decorrelate), `lfo_time` (the LFO on attack around 128, depth
 up: a sine at 5.4 Hz then a square; depth down: the sine earlier), `filter` (clicks into long trails, the filter at 64
-then 200 then 128: the trails' highs 22–31 dB down on the left, their lows 9 dB down on the right).
+then 200 then 128: the trails' highs 20–24 dB down on the left, their lows 8–9 dB down on the right).
 Every scenario sets attack to 128, as the presets.
 
 Experimental: version 1 (as `pingpong`) played on an OP-Z. Version 2 changed only the plug's name; version 3 is the
@@ -71,7 +71,9 @@ holds exactly with the push on (in whole frames while holding); version 8 makes 
 and replaces `follow`: the loop's low-pass falls `slope` times faster than the OS low-pass's label, its low cut sits at the
 OS high-pass's label (version 7 kept both an octave outside the label, so about 3.3 octaves outside what the OS filter
 does at resonance 0: barely heard); version 9 drops the `tone` tweak (the loop is flat at the filter's centre and right
-of it), rendering as version 8. Versions 3 to 9 are checked in the simulator, the device build, the crash check and the cycle count only; an
+of it), rendering as version 8; version 10 puts the loop's low-pass where the OS low-pass really is 3 dB down (with its
+resonance), down to `floor` (replacing `slope`), and its low cut exactly at the OS high-pass's label, both from tables
+of the OS filter's columns. Versions 3 to 10 are checked in the simulator, the device build, the crash check and the cycle count only; an
 update runs on the OP-Z after a restart. With P2 at its centre and the old feedback slope, version 5 renders exactly as
 version 4 with its P2 at 170.
 
@@ -92,10 +94,11 @@ the other) and the app refuses the install.
   drifts) and goes through the loop's one-pole low-pass (flat but left of the filter's centre). Left of P2's centre each side moves towards the other by the
   cross-mix (`a − c·(a − b)`), then TE's balance × level × gain, ramped a quarter per block.
 - **The filter knob**, per block: its word gives the OS filter's column (a third of an octave each, 25 Hz to 20 kHz on
-  either side of the flat columns), which maps onto `k_lp_table`'s indices (10 Hz × 2000^(i/128), interpolated),
-  less the 0.64 octave between a table entry's label and its −3 dB as a single pole. On the left the distance below
-  the 20 kHz column, × `slope`, below 20 kHz gives the loop's low-pass; on the right the low cut takes the higher of
-  the column's cutoff and `lowcut`.
+  either side of the flat columns) and its resonance the row (Q 0.2 to 16). Two tables of one-pole coefficients
+  (`k_loop_lp`, `k_loop_hp`), computed from the OS filter's RBJ coefficients at 44.1 kHz, give the loop's low-pass 3 dB
+  down where each low-pass column and row really is, and its low cut 3 dB down at each high-pass column's label; the
+  engine interpolates them between columns and rows as the OS interpolates its coefficients (so the low-pass goes
+  flat over the column before the centre, as the OS's). The floor and the `lowcut` tweak bound them.
 - **Hold** swaps in a loop where each line gets the other's raw tap (no input, feedback, filter, clip or rounding: with
   the delay on a whole frame the copy is exact; the LFO's push is rounded to whole frames while holding, and a drift
   lands exactly once it stops moving); the echoes still play through the loop's low-pass. The input fades over the block before
