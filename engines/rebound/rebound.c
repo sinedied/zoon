@@ -10,9 +10,10 @@
  *   P2     bipolar (the centre LED cue): left of the centre the stereo depth, both echoes in the middle at 0 to hard
  *          left and right at the centre; right of it the modulation, a tape flutter on both taps and each side's own
  *          chorus drift, both rising to the top (the repeats waver and detune against each other)
- *   filter the OS's track filter on the echoes (it always runs on FX tracks), and the loop's filters `follow` octaves
- *          outside it: left of its flat centre the loop's low-pass follows it down (each repeat darker than the last),
- *          right of it the loop's low-pass opens to flat and its low cut follows the high-pass up (thinner repeats)
+ *   filter the OS's track filter on the echoes (it always runs on FX tracks), and the loop's filters: left of its flat
+ *          centre the loop's low-pass falls `slope` times as many octaves as the OS low-pass's cutoff (each repeat
+ *          darker than the last, faster than the OS filter), right of it the loop's low-pass opens to flat and its low
+ *          cut sits at the OS high-pass's cutoff (thinner repeats)
  *   resonance  the OS's
  *   LFO    every target but pitch: P1, P2, filter (the loop's filters too), resonance, pan, level; attack (no page on
  *          FX tracks: the presets' 128, the centre) moves the time by up to the lfo_time tweak, later with the depth
@@ -23,8 +24,8 @@
  *
  * Tweaks (plug.json): start (the first echo's side), offset (the second side's delay against the first: a dotted or
  * swung feel), saturation (soft clipping in the loop), lowcut (a high-pass in the loop: the repeats lose their low end
- * instead of piling up mud), tone (the repeats' low-pass at the filter's centre), follow (the loop's filters against
- * the OS filter's cutoff), flutter, chorus and chorus_rate (P2's modulation at its top) and lfo_time (the LFO on
+ * instead of piling up mud), tone (the repeats' low-pass at the filter's centre: flat at 255), slope (how fast the
+ * loop's low-pass falls against the OS filter's), flutter, chorus and chorus_rate (P2's modulation at its top) and lfo_time (the LFO on
  * attack).
  *
  * Wet only, like TE's effects: the OS adds each sending track's dry signal by the FX track's byte 12 (dry level).
@@ -57,7 +58,7 @@
 #define FLUTTER_INC  40514000u                   /* 6.5 Hz, per block */
 #define KLP_25HZ     1011249                     /* k_lp_table's index (Q16) of 25 Hz: the OS filter's first column */
 #define KLP_THIRD    1913172931                  /* a third of an octave in that table: 3 + this (Q31) indices */
-#define KLP_TENTH    76498                       /* a tenth of an octave there, Q16 */
+#define TENTH_Q31    214748365                   /* 0.1, Q31 */
 #define KLP_ONEPOLE  488594                      /* a table entry, as one pole, is -3 dB 0.64 octave above its label */
 #define CHORUS_INC   62331                       /* 0.01 Hz, per block */
 #define SIDE_RATIO   0x27ae147b                  /* B's chorus runs 1.31 times A's: the sides drift apart */
@@ -97,14 +98,16 @@ static const ModuleCallbackInterface *s_cb;
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int32_t mini(int32_t a, int32_t b) { return a < b ? a : b; }
 
-/* k_lp_table (one-pole coefficients, labelled 10 Hz x 2000^(i/128)) at a Q16 index, interpolated, clamped. */
+/* k_lp_table (one-pole coefficients, labelled 10 Hz x 2000^(i/128)) at a Q16 index, interpolated, clamped; flat
+ * (1.0) from index 128 on: the table's last entry still loses 1.5 dB at Nyquist, which piles up over the repeats. */
 static fract32 klp(int32_t iq)
 {
     const fract32 *t = s_cb->k_lp_table;
     if (iq <= 0) return t[0];
-    if (iq >= 128 << 16) return t[128];
+    if (iq >= 128 << 16) return OPZ_ONE;
     int32_t i = iq >> 16;
-    return t[i] + opz_mul_q31(t[i + 1] - t[i], (iq & 0xffff) << 15);
+    fract32 next = i < 127 ? t[i + 1] : OPZ_ONE;
+    return t[i] + opz_mul_q31(next - t[i], (iq & 0xffff) << 15);
 }
 
 /* The OS filter's column (Q16, a third of an octave each) as k_lp_table indices (Q16) from 25 Hz. */
@@ -502,19 +505,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t lowcut = clampi(opz_tweak(OPZ_TWEAK_LOWCUT), 0, 500);                                  /* Hz */
     fract32 lc = lowcut ? opz_onepole_coef((uint32_t)lowcut * 97391u) : 0;
 
-    /* the filter knob steers the loop too (the OS filter still runs on the return), `follow` octaves outside its
-     * cutoff: left of its flat centre the loop's low-pass follows the OS low-pass down (each repeat darker than the
-     * last); right of it the loop's low-pass opens from the tone to flat and its low cut follows the OS high-pass up */
+    /* the filter knob steers the loop too (the OS filter still runs on the return): left of its flat centre the loop's
+     * low-pass falls from 20 kHz `slope` times as many octaves as the OS low-pass's cutoff (each repeat darker than the
+     * last, and faster than the OS filter); right of it the loop's low-pass opens from the tone to flat and its low cut
+     * sits at the OS high-pass's cutoff. Cutoffs as -3 dB points (a table entry, as one pole, is 0.64 octave above) */
     int32_t colq = (int32_t)((params[OPZ_P_FILTER] & 0x7fffffffu) >> 9);   /* the OS filter's column, Q16 */
-    int32_t gap = clampi(opz_tweak(OPZ_TWEAK_FOLLOW), 0, 40) * KLP_TENTH;
     fract32 lc_f = 0;
-    if (colq < 30 << 16) {                                   /* columns 0-29: a low-pass, 25 Hz .. 20 kHz */
-        int32_t i = thirds(colq) + gap - KLP_ONEPOLE;
+    if (colq < 29 << 16) {                                   /* columns 0-29: a low-pass, 25 Hz .. 20 kHz */
+        int32_t top = thirds(29 << 16);
+        int32_t down = opz_mul_q31((top - thirds(colq)) * clampi(opz_tweak(OPZ_TWEAK_SLOPE), 10, 30), TENTH_Q31);
+        int32_t i = top - KLP_ONEPOLE - down;
         if (i < tone_i) tone = klp(i);
     } else if (colq > 35 << 16) {                            /* 35-64: a high-pass, 25 Hz .. 20 kHz */
         int32_t c = colq - (35 << 16);                       /* below 29 columns */
         tone = klp(tone_i + opz_mul_q31((128 << 16) - tone_i, c * 1129));
-        lc_f = klp(thirds(c) - gap - KLP_ONEPOLE);
+        lc_f = klp(thirds(c) - KLP_ONEPOLE);
         if (lc_f > lc) lc = lc_f;
     }
     int low_on = lowcut != 0 || lc_f != 0;                   /* a constant on the device unless lowcut is 0 */

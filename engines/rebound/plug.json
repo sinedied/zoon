@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62902,
-    "version": 7,
+    "version": 8,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -48,20 +48,20 @@
     },
     {
       "name": "tone",
-      "default": 170,
+      "default": 255,
       "min": 0,
       "max": 255,
       "unit": "byte",
       "description": "the repeats' low-pass with the filter at its centre, as TE's delay's P2: 117 Hz at 0, about 3 kHz at 170, flat at 255"
     },
     {
-      "name": "follow",
-      "default": 10,
-      "min": 0,
-      "max": 40,
-      "unit": "oct",
+      "name": "slope",
+      "default": 15,
+      "min": 10,
+      "max": 30,
+      "unit": "×",
       "decimals": 1,
-      "description": "how far outside the OS filter's cutoff the loop's filters follow it (its low-pass on the left, its low cut on the right): lower, each repeat darker or thinner"
+      "description": "left of the filter's centre, how many times as many octaves as the OS low-pass's cutoff the loop's low-pass falls: 1.0 at the OS cutoff, more for trails that darken faster than the OS filter"
     },
     {
       "name": "flutter",
