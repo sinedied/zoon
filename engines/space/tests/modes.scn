@@ -3,7 +3,7 @@
 steps 80
 tail 4
 track fx1
-input impulse 8 0.7
+input impulse 8 1
 gain 1
 param p1 220
 param p2 170

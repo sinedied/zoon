@@ -1,0 +1,12 @@
+# space: maximum blur must retain the long P1 tail instead of attenuating the feedback loop.
+tempo 120
+steps 16
+tail 1
+track fx1
+input impulse 8 1
+gain 1
+param p1 255
+param p2 180
+note 0 C4 1
+expect sound 13 15
+expect peak_below 0
