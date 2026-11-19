@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 10,
+  "engine_version": 11,
   "plug": {
     "id": 62902,
-    "version": 10,
+    "version": 11,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -88,7 +88,7 @@
       "max": 200,
       "unit": "ms",
       "decimals": 1,
-      "description": "how far the LFO on attack pushes the time: it wobbles the echoes' pitch (the pitch target can't reach effects)"
+      "description": "how far the LFO on pan moves the time, both ways (the depth up or down): it wobbles the echoes' pitch"
     }
   ]
 }

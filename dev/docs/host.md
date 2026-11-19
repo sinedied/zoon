@@ -354,7 +354,10 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
   v5 reads attack, unheard]. The LFO moves a word from its value in proportion ([§ LFO](#lfo)): from the byte 0 a
   negative depth has nothing to move, so a source read both ways needs 128 in the preset (`engines/rebound` v7). An
   effect may also read the filter word (`params[8]`, LFO'd) and follow it in its own filters: the OS filter still runs
-  after it (rebound v7's loop).
+  after it (rebound v7's loop). **Pan** is the one LFO target centred in every pattern on FX1/FX2 (pinned to
+  `0x3FFFFFFF` whatever the bytes hold, a bipolar target: the depth up and down both move it), so an effect that needs
+  no balance can take it as a two-way modulation source (`engines/rebound` v11, for its time). Attack keeps whatever a
+  pattern stored (no page edits it), 0 in most: a negative depth has nothing to move.
 - **Bend**: MIDI pitch bend on an FX track's channel reaches `renderFX` as `pitchBend`, the same signed word as an
   instrument's ±200 cents (full ≈ ±1.0); the UI has no bend for FX tracks. dist and crush read it [code; the exact
   MIDI scaling is not decoded].

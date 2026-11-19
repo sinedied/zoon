@@ -15,12 +15,12 @@
  *          down (at resonance 0 about 2.3 octaves below its label), no lower than the floor tweak (each repeat
  *          darker than the last); right of it the loop's low cut sits at the OS high-pass's label (thinner repeats)
  *   resonance  the OS's
- *   LFO    every target but pitch: P1, P2, filter (the loop's filters too), resonance, pan, level; attack (no page on
- *          FX tracks: the presets' 128, the centre) moves the time by up to the lfo_time tweak, later with the depth
- *          up and earlier with it down, so the LFO wobbles the echoes' pitch. Its pitch word only reaches instrument
- *          voices
- *   pan    the echoes' left/right balance, as TE's effects (opz_balance): left = min(2(1 - p), 1), right = min(2p, 1)
- *   level  output level, times the FX track's mixer gain and mute (`gain`); pan and level ramp a quarter per block
+ *   LFO    P1, P2, filter (the loop's filters too), resonance, level; on pan it moves the time by up to the lfo_time
+ *          tweak, both ways (a ping pong needs no balance), so it wobbles the echoes' pitch: on FX1/FX2 the OS pins pan
+ *          to its centre whatever the pattern holds, so the depth works up and down everywhere. Attack only moves from
+ *          its byte (0 in most patterns: nothing to move down), and the LFO's pitch word only reaches instrument voices
+ *   pan    held at the centre by the OS on FX tracks: only the LFO moves it (the time, above); the echoes stay centred
+ *   level  output level, times the FX track's mixer gain and mute (`gain`), ramped a quarter per block
  *
  * Tweaks (plug.json): start (the first echo's side), offset (the second side's delay against the first: a dotted or
  * swung feel), saturation (soft clipping in the loop), lowcut (a high-pass in the loop: the repeats lose their low end
@@ -57,6 +57,7 @@
 #define FLUTTER_INC  40514000u                   /* 6.5 Hz, per block */
 #define CHORUS_INC   62331                       /* 0.01 Hz, per block */
 #define SIDE_RATIO   0x27ae147b                  /* B's chorus runs 1.31 times A's: the sides drift apart */
+#define PAN_CENTRE   0x3fffffffu                 /* where the OS pins FX1/FX2's pan */
 #define START_TIMING 5                           /* 3/16: the default FX timing of every project */
 #define MIN_FRAMES   98                          /* the shortest delay, frames (2.2 ms) */
 
@@ -446,14 +447,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (cross < 96) cross = 0;                               /* the centre (the smoothed word's last steps) */
     fract32 m = bp > 0x00800000 ? bp : 0;
 
-    /* the LFO on attack (params[2], 128 in the presets: no page edits it on FX tracks) moves both taps: later above the
-     * centre, earlier below it; in whole frames while holding, so that the copy stays exact */
+    /* the LFO on pan (the OS pins it to PAN_CENTRE on FX1/FX2: only the LFO moves it, both ways) moves both taps: later
+     * one way, earlier the other; in whole frames while holding, so that the copy stays exact */
     uint32_t p1 = params[OPZ_P_P1] & 0x7fffffffu;
     int hold = p1 >= HOLD_WORD, unity = p1 >= UNITY_WORD;
-    fract32 ab = opz_param_bipolar(params[OPZ_P_ATTACK]);
+    fract32 lb = opz_shl_q31((fract32)((params[OPZ_P_PAN] & 0x7fffffffu) - PAN_CENTRE), 1);   /* -1 .. 1, saturated */
     int32_t push = 0;
-    if (ab > 0x00800000 || ab < -0x00800000)
-        push = opz_mul_q31(ab, clampi(opz_tweak(OPZ_TWEAK_LFO_TIME), 0, 200) * TENTH_MS);
+    if (lb > 0x01000000 || lb < -0x01000000)                 /* past the centre's dead zone (a note's latched byte) */
+        push = opz_mul_q31(lb, clampi(opz_tweak(OPZ_TWEAK_LFO_TIME), 0, 200) * TENTH_MS);
     if (hold) push = (push + (1 << (FRAC - 1))) & -(1 << FRAC);
 
     /* the drift of each tap: from P2's centre up, a flutter on both and each side's own chorus; the push earlier, then
@@ -525,12 +526,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!low_on) s->low = 0;                                 /* so the low cut starts from silence when it comes in */
     int32_t tf = pack(tone >> 16, fb), lf = pack(lc >> 16, k), mc = pack(2 * cross, 0);
 
-    /* the output: TE's balance x level x gain, a quarter of the way per block; A's echo on the start side */
-    fract32 out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain), bl, br;
-    opz_balance(params[OPZ_P_PAN], &bl, &br);
+    /* the output: level x gain, a quarter of the way per block (pan moves the time, not the balance); A's echo on the
+     * start side */
+    int32_t out_gain = opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain) >> 16;
     int32_t ga = s->gain[right_first], gb = s->gain[right_first ^ 1];
-    int32_t sga = ramp(&ga, opz_mul_q31(out_gain, right_first ? br : bl) >> 16);
-    int32_t sgb = ramp(&gb, opz_mul_q31(out_gain, right_first ? bl : br) >> 16);
+    int32_t sga = ramp(&ga, out_gain), sgb = ramp(&gb, out_gain);
 
     Run u;
     u.in = in;

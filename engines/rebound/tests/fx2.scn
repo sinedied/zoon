@@ -5,7 +5,6 @@ tempo 60
 steps 32
 tail 3
 track fx2
-param attack 128         # the presets' centre: the LFO on attack moves the time both ways
 input noise 0.5
 seq 2 18
 param p1 254

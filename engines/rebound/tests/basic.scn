@@ -1,11 +1,10 @@
 # rebound: a click every beat at 120 BPM and the default timing (3/16): echoes left, right, left...; feedback swept up
-# and P2 from narrow (left half) through the centre into the modulation, then the track's LFO swings the return's
-# balance (FX1/FX2 have no mix page: the OS pins pan to centre and level to full, and only the LFO moves them).
+# and P2 from narrow (left half) through the centre into the modulation, then the track's LFO on pan wobbles the
+# time (FX1/FX2 have no mix page: the OS pins pan to centre and level to full, and only the LFO moves them).
 tempo 120
 steps 64
 tail 3
 track fx1
-param attack 128         # the presets' centre: the LFO on attack moves the time both ways
 input impulse 4 0.5
 gain 1
 sweep p1 60 230 16 48
