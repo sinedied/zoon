@@ -43,6 +43,21 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect(page.getByText("ABI checks: 0 errors")).toBeVisible();
 });
 
+test("an FX key table follows its persisted key selector", async ({ page }) => {
+  await open(page, "engines/space");
+  const fx1 = page.getByRole("region", { name: "fx 1 · space" });
+  const key = fx1.getByRole("slider", { name: "key" });
+  const rows = page.getByRole("group", { name: "table keys" }).getByRole("combobox", { name: "keys row" });
+  await expect(key).toHaveAttribute("aria-valuetext", "normal blur 5");
+  await expect(rows).toHaveValue("5");
+  await key.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(key).toHaveAttribute("aria-valuetext", "shimmer clear");
+  await expect(rows).toHaveValue("8");
+});
+
 test("has no audio, rebuild, monitor or MIDI-connect controls: keys start the audio, MIDI connects by itself", async ({
   page,
 }) => {

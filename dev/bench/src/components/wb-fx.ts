@@ -305,19 +305,22 @@ export class WbFx extends LitElement {
     ></wb-knob>`;
   }
 
-  #timing(track: number, kind: "delay" | "pre-delay") {
+  #timing(track: number, kind: "delay" | "pre-delay", keyRows?: readonly string[]) {
     const s = this.#state.value;
     const delay = kind === "delay";
+    const keys = keyRows?.length === 24 ? keyRows : undefined;
     return html`<wb-knob
       title=${
-        delay
-          ? "FX timing: a fraction of a bar at the tempo (on the OP-Z: a note held on the FX track)"
-          : "FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
+        keys
+          ? "The engine's persisted key choice: the same 0–23 value set by a note on the FX track"
+          : delay
+            ? "FX timing: a fraction of a bar at the tempo (on the OP-Z: a note held on the FX track)"
+            : "FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
       }
-      .options=${FX_TIMING.map((_, i) => (delay ? formatFxTiming(i) : formatPreDelay(i)))}
+      .options=${keys ?? FX_TIMING.map((_, i) => (delay ? formatFxTiming(i) : formatPreDelay(i)))}
       .value=${s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING}
       .reset=${DEFAULT_FX_TIMING}
-      .label=${delay ? "timing" : "pre-delay"}
+      .label=${keys ? "key" : delay ? "timing" : "pre-delay"}
       @change=${(e: CustomEvent<number>) => bench.setFxTiming(track, e.detail)}
     ></wb-knob>`;
   }
@@ -329,6 +332,7 @@ export class WbFx extends LitElement {
     defaults: number[],
     model?: FxModel,
     timing?: "delay" | "pre-delay",
+    keyRows?: readonly string[],
   ) {
     const bytes = bench.bytesOf(track);
     const knobs: Knob[] = [
@@ -339,7 +343,8 @@ export class WbFx extends LitElement {
       { index: P.portamento, label: "dry level" },
     ];
     return html`<div class="knobs">
-        ${knobs.map((k) => this.#knob(track, k, bytes, defaults))} ${timing ? this.#timing(track, timing) : ""}
+        ${knobs.map((k) => this.#knob(track, k, bytes, defaults))}
+        ${timing ? this.#timing(track, timing, keyRows) : ""}
       </div>
       <div class="lfo" role="group" aria-label=${`${title(track)} lfo`}>
         <span class="label">lfo</span>
@@ -405,12 +410,14 @@ export class WbFx extends LitElement {
   /** An op-zoo effect's page: its P1/P2 by plug.json's names, its first preset as the knobs' reset. */
   #engine(track: number, e: EngineInfo) {
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    const keys = e.manifest.tables?.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
     return this.#page(
       track,
       [names[0] ?? "p1", names[1] ?? "p2"],
       startBytes(e.presets, "fx", track),
       undefined,
       "delay",
+      keys,
     );
   }
 
@@ -433,13 +440,21 @@ export class WbFx extends LitElement {
   #underTest(track: number) {
     const e = bench.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    const keys = e.manifest.tables?.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
     return html`<section aria-label=${`${title(track)} · ${e.name}`}>
       <header>
         <h3>${title(track)} · ${e.name}</h3>
         ${this.#switch(track)}
         <span class="mark" role="img" aria-label="the engine under test plays here"></span>
       </header>
-      ${this.#page(track, [names[0] ?? "p1", names[1] ?? "p2"], startBytes(e.presets, "fx", track), undefined, "delay")}
+      ${this.#page(
+        track,
+        [names[0] ?? "p1", names[1] ?? "p2"],
+        startBytes(e.presets, "fx", track),
+        undefined,
+        "delay",
+        keys,
+      )}
     </section>`;
   }
 

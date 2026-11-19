@@ -261,6 +261,19 @@ export class Bench {
     }
     /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */
     if (engine.kind === "synth" && bytes[TRACK.arp]) bytes[TRACK.arp] = migrateArpBytes(bytes[TRACK.arp]);
+    const tapeKey = memory?.tapeKey ?? DEFAULT_TAPE_KEY;
+    const tableKey =
+      engine.kind !== "fx"
+        ? undefined
+        : track === TRACK.tape
+          ? tapeKey
+          : store.value.chain.fxTiming[track === TRACK.fx2 ? 1 : 0];
+    const tableRows =
+      tableKey === undefined
+        ? {}
+        : Object.fromEntries(
+            (engine.manifest.tables ?? []).filter((t) => t.follow === "key").map((t) => [t.name, tableKey]),
+          );
     this.#forgetModule();
     store.set({
       engineId: id,
@@ -268,9 +281,9 @@ export class Bench {
       bytes,
       tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks),
       tables: mergeTables(engine.manifest.tables, memory?.tables),
-      tableRows: {},
+      tableRows,
       tapeSteps: memory?.tapeSteps ?? defaultTapeSteps(),
-      tapeKey: memory?.tapeKey ?? DEFAULT_TAPE_KEY,
+      tapeKey,
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
       presetWrite: false,
@@ -557,7 +570,11 @@ export class Bench {
     store.set((s) => {
       const fxTiming: [number, number] = [...s.chain.fxTiming];
       fxTiming[track === TRACK.fx2 ? 1 : 0] = i;
-      return { chain: { ...s.chain, fxTiming } };
+      const follow = this.isFxMode && s.track === track ? this.tableDefs.filter((t) => t.follow === "key") : [];
+      return {
+        chain: { ...s.chain, fxTiming },
+        tableRows: { ...s.tableRows, ...Object.fromEntries(follow.map((t) => [t.name, i])) },
+      };
     });
   }
 
@@ -807,12 +824,18 @@ export class Bench {
       const bytes = s.bytes[track]
         ? { ...s.bytes }
         : { ...s.bytes, [track]: startBytes(engine.presets, engine.kind, track) };
+      let tableRows = s.tableRows;
       /* an effect moving between FX1 and FX2: its bytes and the source's sends follow it, the track it leaves gets its
          built-in effect back */
       if (engine.kind === "fx") {
         const from = s.track;
         bytes[track] = [...(s.bytes[from] ?? startBytes(engine.presets, engine.kind, track))];
         bytes[from] = this.#choiceBytes(from, s.chain.fxModels[from === TRACK.fx2 ? 1 : 0]!, s.engineId);
+        const key = track === TRACK.tape ? s.tapeKey : s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0];
+        tableRows = {
+          ...tableRows,
+          ...Object.fromEntries(this.tableDefs.filter((t) => t.follow === "key").map((t) => [t.name, key])),
+        };
       }
       const lead = bytes[TRACK.lead];
       if (engine.kind === "fx" && lead) {
@@ -821,7 +844,7 @@ export class Bench {
         swapped[P.fx2] = lead[P.fx1]!;
         bytes[TRACK.lead] = swapped;
       }
-      return { track, bytes, presetCurrent: null };
+      return { track, bytes, tableRows, presetCurrent: null };
     });
     /* the track it leaves may run an op-zoo effect again, the one it takes no longer: another build */
     if (buildKey(this.buildTarget) !== this.#moduleKey) this.#relink();

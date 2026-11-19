@@ -137,6 +137,14 @@ export class WbTables extends LitElement {
     const row = Math.min(s.tableRows[t.name] ?? 0, t.rows.length - 1);
     const inRow = changedInRow(t, s.tables, row);
     const label = (i: number) => `${i + 1} · ${t.rows[i]}`;
+    const follows =
+      t.follow !== "key"
+        ? ""
+        : bench.isTapeMode
+          ? "follows the tape key"
+          : bench.isFxMode
+            ? "follows the key selector"
+            : "follows the key played";
     return html`<div class="table" role="group" aria-label=${`table ${t.name}`}>
       <div class="bar">
         <h3 class="label">${t.name}</h3>
@@ -163,7 +171,7 @@ export class WbTables extends LitElement {
         >
           ›
         </button>
-        <span class="hint">${t.follow === "key" ? "follows the key played" : ""}${t.description ? ` ${t.follow === "key" ? "· " : ""}${t.description}` : ""}</span>
+        <span class="hint">${follows}${t.description ? ` ${follows ? "· " : ""}${t.description}` : ""}</span>
         <span class="grow"></span>
         <button class="btn mini" ?disabled=${!inRow} @click=${() => bench.resetTable(t.name, row)}>reset row</button>
         <button class="btn mini" ?disabled=${!changedCells([t], s.tables)} @click=${() => bench.resetTable(t.name)}>
