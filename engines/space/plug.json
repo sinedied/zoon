@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A wide space reverb with eight blur levels and normal, shimmer, and dark shimmer feedback modes selected from the keys.",
   "memoryslot": 11,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62914,
-    "version": 2,
+    "version": 3,
     "name": "space",
     "trackmask": 768,
     "flags": 1,
@@ -56,7 +56,7 @@
           "name": "blur",
           "min": 0,
           "max": 7,
-          "description": "the normalized excitation density across the eight-line reverb network"
+          "description": "the excitation density across the six-line reverb network"
         }
       ],
       "values": [

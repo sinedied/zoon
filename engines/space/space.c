@@ -1,80 +1,125 @@
 /*
- * space — an eight-line stereo reverb for the OP-Z's FX1 and FX2 tracks.
+ * Space
  *
- *   P1     space   short, tight rooms to a large, long tail
- *   P2     tone    dark and damped to bright and open
- *   keys   0..7 normal, 8..15 shimmer, 16..23 dark shimmer; eight blur levels in each bank
- *   LFO    attack moves the half-rate taps by up to 63 frames for slow pitch drift and movement
+ * A six-line half-rate reverb adapted from Rebonze for the OP-Z budget. A
+ * short stereo multi-tap diffuser excites six unequal, modulated tank lines.
+ * Each line has its own RT60 gain and tone lowpass; a Householder matrix closes
+ * the loop. The attack LFO target adds bounded tank modulation.
  *
- * Eight unequal Q15 delay lines feed an orthogonal Householder matrix. Blur changes only the normalized input
- * distribution, so it increases excitation density without changing the feedback gain or decay time. Shimmer uses
- * a DC-blocked full-wave octave texture; dark shimmer uses a zero-crossing suboctave divider and darker damping.
- *
- * Wet only, as an OP-Z effect: the OS adds the dry signal by the FX track's dry-level byte.
+ * P1: size and decay (0.2 .. 30 seconds)
+ * P2: tone (2 .. 10 kHz at the tank's 22.05 kHz rate)
+ * Keys 0..7: normal, 8..15: shimmer, 16..23: dark shimmer; each bank raises
+ * diffusion/blur. The halo modes use inexpensive octave textures in the tank.
  */
+
 #include "opz_dsp.h"
 #include "opz_engine.h"
 #include "opz_shape.h"
 #include "opz_tweak.h"
 
-#define LINE_COUNT    8
-#define LINE_FRAMES   4096u
-#define LINE_MASK     (LINE_FRAMES - 1u)
-#define MEM_SAMPLES   (LINE_COUNT * LINE_FRAMES)
-#define MEM_BYTES     (MEM_SAMPLES * 2u)
-#define MODE_STEP     1024
-#define SHIMMER_MIX   3072
-#define DARK_MIX      3584
+#define CHANNELS 6
+#define DIFF_STAGES 1
+#define LINE_FRAMES 4096
+#define LINE_MASK (LINE_FRAMES - 1)
+#define DIFF0_FRAMES 1024
+#define DIFF1_FRAMES 512
+#define DIFF0_SAMPLES (DIFF0_FRAMES * 2)
+#define DIFF1_SAMPLES (DIFF1_FRAMES * 2)
+#define TANK_SAMPLES (CHANNELS * LINE_FRAMES)
+#define MEM_SAMPLES (DIFF0_SAMPLES + DIFF1_SAMPLES + TANK_SAMPLES)
 
-static const uint16_t k_input_gain[8] = {
-    32767, 23170, 18919, 16384, 14654, 13377, 12385, 11585
+#define INV_SQRT6 13377
+#define SPACE_DIFFUSION 1
+
+static const uint16_t k_size[33] = {
+    220, 241, 264, 289, 316, 346, 379, 415,
+    454, 497, 544, 596, 652, 713, 781, 855,
+    936, 1024, 1121, 1227, 1343, 1470, 1608, 1760,
+    1927, 2109, 2308, 2527, 2765, 3027, 3313, 3626,
+    3969,
 };
-static const uint16_t k_delay_base[8] = { 131, 169, 211, 261, 317, 373, 439, 507 };
-static const uint16_t k_delay_span[8] = { 500, 650, 800, 1000, 1200, 1450, 1750, 2150 };
+
+static const uint16_t k_gain[CHANNELS][33] = {
+    {27428, 27742, 28040, 28321, 28587, 28838, 29076, 29299, 29510, 29709, 29896,
+     30072, 30238, 30394, 30541, 30679, 30809, 30931, 31045, 31153, 31254, 31349,
+     31438, 31522, 31600, 31674, 31743, 31807, 31868, 31925, 31978, 32028, 32075},
+    {26865, 27209, 27535, 27844, 28136, 28413, 28673, 28920, 29152, 29372, 29578,
+     29773, 29957, 30129, 30292, 30445, 30589, 30724, 30851, 30970, 31082, 31188,
+     31287, 31380, 31467, 31549, 31625, 31697, 31765, 31828, 31887, 31943, 31995},
+    {26178, 26558, 26918, 27259, 27583, 27889, 28179, 28453, 28711, 28955, 29186,
+     29403, 29608, 29801, 29983, 30154, 30315, 30467, 30609, 30743, 30869, 30987,
+     31099, 31203, 31301, 31393, 31479, 31560, 31636, 31708, 31775, 31837, 31896},
+    {25465, 25880, 26274, 26649, 27004, 27341, 27660, 27962, 28248, 28518, 28773,
+     29014, 29241, 29455, 29657, 29847, 30027, 30195, 30354, 30503, 30643, 30775,
+     30899, 31016, 31125, 31228, 31324, 31415, 31500, 31580, 31654, 31725, 31790},
+    {24685, 25138, 25568, 25978, 26368, 26738, 27089, 27421, 27736, 28034, 28316,
+     28582, 28834, 29071, 29295, 29506, 29705, 29892, 30069, 30235, 30391, 30538,
+     30676, 30806, 30928, 31043, 31151, 31252, 31347, 31436, 31520, 31598, 31672},
+    {23847, 24338, 24806, 25253, 25678, 26083, 26467, 26832, 27178, 27506, 27816,
+     28110, 28387, 28650, 28897, 29131, 29352, 29559, 29755, 29940, 30114, 30277,
+     30431, 30575, 30711, 30839, 30959, 31072, 31178, 31278, 31371, 31459, 31541},
+};
+
+static const int16_t k_direct_gain[8] = {32767, 30336, 27693, 24770, 21451, 17515, 12385, 0};
+static const int16_t k_diffuse_gain[8] = {0, 12385, 17515, 21451, 24770, 27693, 30336, 32767};
+static const uint16_t k_blur_q15[8] = {0, 4681, 9362, 14043, 18724, 23405, 28086, 32767};
+static const uint16_t k_tank_mul[CHANNELS] = {33751, 37683, 42598, 47841, 53740, 60293};
+static const uint16_t k_diff_frac[DIFF_STAGES][2] = {{12000, 20400}};
+
 
 typedef struct State {
-    int16_t *line[LINE_COUNT];
-    uint32_t pos;
+    int16_t *mem;
+    uint32_t tank_pos;
     uint32_t filled;
-    int32_t damp[LINE_COUNT];
-    int32_t prev_wet[2];
-    int32_t out_gain[2];
-    int32_t shine_dc;
+    uint32_t diff_pos[DIFF_STAGES];
+    uint32_t mod_phase;
+    int32_t damp[CHANNELS];
+    int32_t shift_hp;
     int32_t shift_last;
-    int32_t shift_mix;
-    int32_t active_mode;
-    int32_t requested_mode;
-    int32_t track;
     int32_t sub_sign;
+    int32_t prev_wet[2];
+    uint16_t diff_age[DIFF_STAGES];
+    uint32_t last_p1;
+    uint32_t last_p2;
+    uint32_t last_attack;
+    uint8_t track;
+    uint8_t last_choice;
+    uint8_t plan_valid;
+    uint8_t timing_set;
 } State;
 
-typedef struct Plan {
-    uint32_t delay[LINE_COUNT];
-    uint32_t max_delay;
-    uint32_t fill_delay;
-    int32_t input_count;
-    int32_t input_gain;
-    int32_t feedback;
-    int32_t texture_feedback;
-    int32_t damp;
-    int32_t gl, gr, dgl, dgr;
-    int32_t shift_mix, dshift;
-} Plan;
+_Static_assert(sizeof(State) <= 200, "FX state exceeds the host limit");
+_Static_assert(MEM_SAMPLES * 2 <= 256 * 1024, "FX memory request exceeds FX2 memory");
 
-_Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+typedef struct Plan {
+    uint16_t delay[CHANNELS];
+    uint16_t gain[CHANNELS];
+    uint16_t diff_delay[DIFF_STAGES][2];
+    uint16_t max_delay;
+    uint16_t base_max_delay;
+    uint16_t size;
+    uint16_t mod_depth;
+    uint16_t base_mod_depth;
+    int16_t direct_gain;
+    int16_t diffuse_gain;
+    uint32_t mod_inc;
+    uint8_t blur;
+    uint8_t mode;
+    uint8_t damp_shift;
+    uint8_t output_shift;
+    uint8_t tone;
+} Plan;
 
 static const ModuleCallbackInterface *s_cb;
 
-static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-static inline __attribute__((always_inline)) int32_t sat16(int32_t x)
-{
-    return opz_shl_q31(x, 16) >> 16;
-}
+#define MEM_DIFF0(s) ((s)->mem)
+#define MEM_DIFF1(s) (MEM_DIFF0(s) + DIFF0_SAMPLES)
+#define MEM_TANK(s) (MEM_DIFF1(s) + DIFF1_SAMPLES)
+#define MEM_PLAN(s) ((Plan *)MEM_DIFF1(s))
 
 static inline __attribute__((always_inline)) int32_t mul15(int32_t a, int32_t b)
 {
-    return opz_mul16(a, b) >> 16;
+    return opz_mul16((int16_t)a, (int16_t)b) >> 16;
 }
 
 static inline __attribute__((always_inline)) int32_t mul_delta15(int32_t coefficient, int32_t delta)
@@ -91,192 +136,240 @@ static inline __attribute__((always_inline)) int32_t mul_delta15(int32_t coeffic
 #endif
 }
 
-static int32_t move_towards(int32_t value, int32_t target, int32_t step)
+static inline __attribute__((always_inline)) int32_t mul14(int32_t a, int32_t b)
 {
-    if (value < target) return value + step > target ? target : value + step;
-    if (value > target) return value - step < target ? target : value - step;
-    return value;
+    return opz_mul16((int16_t)a, (int16_t)b) >> 15;
 }
 
-static inline __attribute__((always_inline)) void add_input(int32_t *v, int32_t count, int32_t x)
+static inline __attribute__((always_inline)) int16_t sat16(int32_t x)
 {
-    switch (count) {
-    case 8: v[7] -= x; /* fall through */
-    case 7: v[6] += x; /* fall through */
-    case 6: v[5] -= x; /* fall through */
-    case 5: v[4] += x; /* fall through */
-    case 4: v[3] -= x; /* fall through */
-    case 3: v[2] += x; /* fall through */
-    case 2: v[1] -= x; /* fall through */
-    default: v[0] += x;
+    return (int16_t)(opz_shl_q31(x, 16) >> 16);
+}
+
+static int32_t clampi(int32_t x, int32_t lo, int32_t hi)
+{
+    return x < lo ? lo : x > hi ? hi : x;
+}
+
+static int32_t div3(int32_t x)
+{
+    return mul_delta15(10923, x);
+}
+
+static uint16_t table_at(const uint16_t *table, uint8_t value)
+{
+    uint32_t row = value >> 3;
+    uint32_t frac = (value & 7) << 12;
+    return (uint16_t)(table[row] + (((int32_t)table[row + 1] - table[row]) * (int32_t)frac >> 15));
+}
+
+static void set_choice(Plan *p, uint8_t mode, uint8_t blur)
+{
+    p->blur = blur;
+    p->mode = mode;
+    p->direct_gain = k_direct_gain[blur];
+    p->diffuse_gain = k_diffuse_gain[blur];
+    p->mod_depth = p->base_mod_depth + blur * 2;
+    p->max_delay = p->base_max_delay + p->mod_depth + 2;
+}
+
+static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blur)
+{
+    uint8_t space = (uint8_t)((params[OPZ_P_P1] & 0x7fffffffu) >> 23);
+    uint8_t tone = (uint8_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 23);
+    uint8_t attack = (uint8_t)((params[OPZ_P_ATTACK] & 0x7fffffffu) >> 23);
+    static const uint16_t diff_caps[DIFF_STAGES] = {DIFF0_FRAMES};
+    p->size = table_at(k_size, space) >> 1;
+    p->tone = tone;
+    p->damp_shift = (uint8_t)(1 + ((uint32_t)tone * 5 >> 8));
+    p->output_shift = tone < 128 ? 1 : 2;
+    p->mod_inc = (24348 + ((uint32_t)tone * 73331 >> 8)) << 1;
+    p->base_mod_depth = (uint16_t)(2 + ((uint32_t)tone * tone * 30 >> 16) + (attack >> 4));
+    p->base_max_delay = 0;
+    for (int c = 0; c < CHANNELS; c++) {
+        p->delay[c] = (uint16_t)(((uint32_t)p->size * k_tank_mul[c]) >> 15);
+        uint16_t gain = (table_at(k_gain[c], space) + 1) >> 1;
+        gain += (uint16_t)(((uint32_t)(16350 - gain) * space * (255 - tone)) >> 16);
+        p->gain[c] = gain;
+        if (p->delay[c] > p->base_max_delay) p->base_max_delay = p->delay[c];
+    }
+    set_choice(p, mode, blur);
+    for (int st = 0; st < DIFF_STAGES; st++) {
+        uint32_t base = p->size >> (st + 3);
+        if (base < 4) base = 4;
+        uint32_t range = base + ((uint32_t)(diff_caps[st] - 2 - base) * k_blur_q15[blur] >> 15);
+        p->diff_delay[st][0] = (uint16_t)(1 + (range * k_diff_frac[st][0] >> 15));
+        p->diff_delay[st][1] = (uint16_t)(1 + (range * k_diff_frac[st][1] >> 15));
     }
 }
-
-static inline __attribute__((always_inline)) void run(const Plan *p, State *s, const fract32 *in, fract32 *out,
-                                                       const int shimmer, const int dark)
-{
-    uint32_t pos = s->pos, filled = s->filled;
-    int32_t gl = p->gl, gr = p->gr;
-    int32_t shine_dc = s->shine_dc, last = s->shift_last, sign = s->sub_sign;
-    int32_t texture_feedback = p->texture_feedback;
-    int32_t prev_l = s->prev_wet[0], prev_r = s->prev_wet[1];
-    int32_t d0 = s->damp[0], d1 = s->damp[1], d2 = s->damp[2], d3 = s->damp[3];
-    int32_t d4 = s->damp[4], d5 = s->damp[5], d6 = s->damp[6], d7 = s->damp[7];
-    for (int n = 0; n < OPZ_BLOCK_FRAMES; n += 2) {
-        int32_t v0 = s->line[0][(pos - p->delay[0]) & LINE_MASK];
-        int32_t v1 = s->line[1][(pos - p->delay[1]) & LINE_MASK];
-        int32_t v2 = s->line[2][(pos - p->delay[2]) & LINE_MASK];
-        int32_t v3 = s->line[3][(pos - p->delay[3]) & LINE_MASK];
-        int32_t v4 = s->line[4][(pos - p->delay[4]) & LINE_MASK];
-        int32_t v5 = s->line[5][(pos - p->delay[5]) & LINE_MASK];
-        int32_t v6 = s->line[6][(pos - p->delay[6]) & LINE_MASK];
-        int32_t v7 = s->line[7][(pos - p->delay[7]) & LINE_MASK];
-
-        d0 += mul_delta15(p->damp, v0 - d0);
-        d1 += mul_delta15(p->damp, v1 - d1);
-        d2 += mul_delta15(p->damp, v2 - d2);
-        d3 += mul_delta15(p->damp, v3 - d3);
-        d4 += mul_delta15(p->damp, v4 - d4);
-        d5 += mul_delta15(p->damp, v5 - d5);
-        d6 += mul_delta15(p->damp, v6 - d6);
-        d7 += mul_delta15(p->damp, v7 - d7);
-
-        int32_t mean2 = (d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7) >> 2;
-        int32_t f[LINE_COUNT];
-        f[0] = mul15(sat16(d0 - mean2), p->feedback);
-        f[1] = mul15(sat16(d1 - mean2), p->feedback);
-        f[2] = mul15(sat16(d2 - mean2), p->feedback);
-        f[3] = mul15(sat16(d3 - mean2), p->feedback);
-        f[4] = mul15(sat16(d4 - mean2), p->feedback);
-        f[5] = mul15(sat16(d5 - mean2), p->feedback);
-        f[6] = mul15(sat16(d6 - mean2), p->feedback);
-        f[7] = mul15(sat16(d7 - mean2), p->feedback);
-
-        int32_t texture = 0;
-        if (shimmer) {
-            int32_t shift_in = sat16((d0 - d1 + d2 - d3 + d4 - d5 + d6 - d7) >> 2);
-            int32_t shifted;
-            if (dark) {
-                int32_t crossing = (last <= 0) & (shift_in > 0);
-                sign ^= -crossing;
-                shifted = (shift_in ^ sign) - sign;
-                last = shift_in;
-            } else {
-                int32_t mag = shift_in < 0 ? -shift_in : shift_in;
-                shine_dc += (mag - shine_dc) >> 8;
-                shifted = sat16(mag - shine_dc);
-            }
-            texture = mul15(shifted, texture_feedback);
-        }
-
-        int32_t x = sat16((in[2 * n] >> 18) + (in[2 * n + 1] >> 18)
-                          + (in[2 * n + 2] >> 18) + (in[2 * n + 3] >> 18));
-        x -= x >> 2;
-        if (shimmer) x = sat16(x + texture);
-        add_input(f, p->input_count, mul15(x, p->input_gain));
-
-        s->line[0][pos] = (int16_t)sat16(f[0]);
-        s->line[1][pos] = (int16_t)sat16(f[1]);
-        s->line[2][pos] = (int16_t)sat16(f[2]);
-        s->line[3][pos] = (int16_t)sat16(f[3]);
-        s->line[4][pos] = (int16_t)sat16(f[4]);
-        s->line[5][pos] = (int16_t)sat16(f[5]);
-        s->line[6][pos] = (int16_t)sat16(f[6]);
-        s->line[7][pos] = (int16_t)sat16(f[7]);
-
-        int32_t wet_l = sat16((v0 - v1 + v2 - v3 + v4 - v5 + v6 - v7) >> 1);
-        int32_t wet_r = sat16((v0 + v1 - v2 - v3 + v4 + v5 - v6 - v7) >> 1);
-        out[2 * n] = ((prev_l + wet_l) >> 1) * gl * 2;
-        out[2 * n + 1] = ((prev_r + wet_r) >> 1) * gr * 2;
-        gl += p->dgl;
-        gr += p->dgr;
-        out[2 * n + 2] = wet_l * gl * 2;
-        out[2 * n + 3] = wet_r * gr * 2;
-        gl += p->dgl;
-        gr += p->dgr;
-        prev_l = wet_l;
-        prev_r = wet_r;
-        texture_feedback += p->dshift * 2;
-        pos = (pos + 1u) & LINE_MASK;
-        if (filled < LINE_FRAMES) filled++;
-    }
-    s->pos = pos;
-    s->filled = filled;
-    s->damp[0] = d0;
-    s->damp[1] = d1;
-    s->damp[2] = d2;
-    s->damp[3] = d3;
-    s->damp[4] = d4;
-    s->damp[5] = d5;
-    s->damp[6] = d6;
-    s->damp[7] = d7;
-    s->prev_wet[0] = prev_l;
-    s->prev_wet[1] = prev_r;
-    s->shine_dc = shine_dc;
-    s->shift_last = last;
-    s->sub_sign = sign;
-}
-
-/* Before every tap holds this plug's audio, fill all eight line regions and keep the wet return silent. */
-static void fill(const Plan *p, State *s, const fract32 *in, fract32 *out)
-{
-    uint32_t pos = s->pos, filled = s->filled;
-    for (int n = 0; n < OPZ_BLOCK_FRAMES; n += 2) {
-        int32_t v[LINE_COUNT] = { 0 };
-        int32_t x = sat16((in[2 * n] >> 18) + (in[2 * n + 1] >> 18)
-                          + (in[2 * n + 2] >> 18) + (in[2 * n + 3] >> 18));
-        x -= x >> 2;
-        add_input(v, p->input_count, mul15(x, p->input_gain));
-        s->line[0][(pos + p->fill_delay - p->delay[0]) & LINE_MASK] = (int16_t)v[0];
-        s->line[1][(pos + p->fill_delay - p->delay[1]) & LINE_MASK] = (int16_t)v[1];
-        s->line[2][(pos + p->fill_delay - p->delay[2]) & LINE_MASK] = (int16_t)v[2];
-        s->line[3][(pos + p->fill_delay - p->delay[3]) & LINE_MASK] = (int16_t)v[3];
-        s->line[4][(pos + p->fill_delay - p->delay[4]) & LINE_MASK] = (int16_t)v[4];
-        s->line[5][(pos + p->fill_delay - p->delay[5]) & LINE_MASK] = (int16_t)v[5];
-        s->line[6][(pos + p->fill_delay - p->delay[6]) & LINE_MASK] = (int16_t)v[6];
-        s->line[7][(pos + p->fill_delay - p->delay[7]) & LINE_MASK] = (int16_t)v[7];
-        out[2 * n] = 0;
-        out[2 * n + 1] = 0;
-        out[2 * n + 2] = 0;
-        out[2 * n + 3] = 0;
-        pos = (pos + 1u) & LINE_MASK;
-        if (filled < LINE_FRAMES) filled++;
-    }
-    s->pos = pos;
-    s->filled = filled;
-}
-
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version;
     s_cb = cb;
-    *memRequest = MEM_BYTES;
+    *memRequest = MEM_SAMPLES * 2;
     return 1;
 }
 
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
-    (void)arg2; (void)scratch;
+    (void)arg2;
+    (void)scratch;
     State *s = state;
     opz_clear(s, sizeof(State));
-    s->track = (int32_t)track;
-    if (track == OPZ_TRACK_MASTER || !mem) return;
-    int16_t *base = (int16_t *)mem;
-    for (int i = 0; i < LINE_COUNT; i++) s->line[i] = base + i * LINE_FRAMES;
+    s->track = (uint8_t)track;
+    if (track != OPZ_TRACK_MASTER) s->mem = mem;
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
-    (void)velocity; (void)params;
+    (void)velocity;
+    (void)params;
     State *s = state;
     if (note < 53 || note > 76) return;
-    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), note - 53);
 }
 
 void onNoteOff(int note, void *state)
 {
-    (void)note; (void)state;
+    (void)note;
+    (void)state;
+}
+
+static void diffuse(State *s, const Plan *p, uint32_t pos[DIFF_STAGES], uint16_t age[DIFF_STAGES],
+                    int32_t *left, int32_t *right)
+{
+#if SPACE_DIFFUSION
+    int16_t *base = MEM_DIFF0(s);
+    uint32_t write = pos[0];
+    base[write * 2] = sat16(*left);
+    base[write * 2 + 1] = sat16(*right);
+    uint32_t i0l = ((write - p->diff_delay[0][0]) & (DIFF0_FRAMES - 1)) * 2;
+    uint32_t i0r = ((write - p->diff_delay[0][1]) & (DIFF0_FRAMES - 1)) * 2 + 1;
+    uint32_t i1l = ((write - p->diff_delay[1][0]) & (DIFF0_FRAMES - 1)) * 2;
+    uint32_t i1r = ((write - p->diff_delay[1][1]) & (DIFF0_FRAMES - 1)) * 2 + 1;
+    int32_t l0 = age[0] > p->diff_delay[0][0] ? base[i0l] : 0;
+    int32_t r0 = age[0] > p->diff_delay[0][1] ? base[i0r] : 0;
+    int32_t l1 = age[0] > p->diff_delay[1][0] ? base[i1l] : 0;
+    int32_t r1 = age[0] > p->diff_delay[1][1] ? base[i1r] : 0;
+    *left = (l0 - l1) >> 1;
+    *right = (r0 + r1) >> 1;
+    pos[0] = (write + 1) & (DIFF0_FRAMES - 1);
+    if (age[0] < DIFF0_FRAMES) age[0]++;
+#else
+    (void)s;
+    (void)p;
+    (void)pos;
+    (void)age;
+    (void)left;
+    (void)right;
+#endif
+}
+
+static void inject(int32_t line[CHANNELS], int32_t left, int32_t right)
+{
+    int32_t l = left >> 1;
+    int32_t r = right >> 1;
+    line[0] += l;
+    line[1] += r;
+    line[2] += l;
+    line[3] += r;
+    line[4] += l;
+    line[5] += r;
+}
+
+static void fill(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DIFF_STAGES],
+                 uint16_t diff_age[DIFF_STAGES], int32_t left, int32_t right, int32_t *wet_l, int32_t *wet_r)
+{
+    int32_t dl = left;
+    int32_t dr = right;
+    diffuse(s, p, diff_pos, diff_age, &dl, &dr);
+    left = mul15(left, p->direct_gain) + mul15(dl, p->diffuse_gain);
+    right = mul15(right, p->direct_gain) + mul15(dr, p->diffuse_gain);
+    int32_t line[CHANNELS] = {0};
+    inject(line, left, right);
+    int16_t *tank = MEM_TANK(s);
+    for (int c = 0; c < CHANNELS; c++) {
+        tank[c * LINE_FRAMES + tank_pos] = sat16(mul15(line[c], 24576));
+    }
+    *wet_l = 0;
+    *wet_r = 0;
+}
+
+static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DIFF_STAGES],
+                uint16_t diff_age[DIFF_STAGES], int32_t damp[CHANNELS], const uint16_t delay[CHANNELS],
+                int32_t left, int32_t right, int32_t *wet_l, int32_t *wet_r)
+{
+    int16_t *tank_mem = MEM_TANK(s);
+    int32_t v0 = tank_mem[(tank_pos - delay[0]) & LINE_MASK];
+    int32_t v1 = tank_mem[LINE_FRAMES + ((tank_pos - delay[1]) & LINE_MASK)];
+    int32_t v2 = tank_mem[2 * LINE_FRAMES + ((tank_pos - delay[2]) & LINE_MASK)];
+    int32_t v3 = tank_mem[3 * LINE_FRAMES + ((tank_pos - delay[3]) & LINE_MASK)];
+    int32_t v4 = tank_mem[4 * LINE_FRAMES + ((tank_pos - delay[4]) & LINE_MASK)];
+    int32_t v5 = tank_mem[5 * LINE_FRAMES + ((tank_pos - delay[5]) & LINE_MASK)];
+    int32_t d0 = v0 - damp[0];
+    int32_t d1 = v1 - damp[1];
+    int32_t d2 = v2 - damp[2];
+    int32_t d3 = v3 - damp[3];
+    int32_t d4 = v4 - damp[4];
+    int32_t d5 = v5 - damp[5];
+    damp[0] += d0 - (d0 >> p->damp_shift);
+    damp[1] += d1 - (d1 >> p->damp_shift);
+    damp[2] += d2 - (d2 >> p->damp_shift);
+    damp[3] += d3 - (d3 >> p->damp_shift);
+    damp[4] += d4 - (d4 >> p->damp_shift);
+    damp[5] += d5 - (d5 >> p->damp_shift);
+
+    int32_t tank[CHANNELS];
+    tank[0] = mul14(damp[0], p->gain[0]);
+    tank[1] = mul14(damp[1], p->gain[1]);
+    tank[2] = mul14(damp[2], p->gain[2]);
+    tank[3] = mul14(damp[3], p->gain[3]);
+    tank[4] = mul14(damp[4], p->gain[4]);
+    tank[5] = mul14(damp[5], p->gain[5]);
+    int32_t feedback_sum = tank[0] + tank[1] + tank[2] + tank[3] + tank[4] + tank[5];
+    int32_t out_l = damp[0] + damp[1] - damp[2] + damp[3] - damp[4] - damp[5];
+    int32_t out_r = damp[0] - damp[1] + damp[2] - damp[3] - damp[4] + damp[5];
+
+    int32_t tail_l = sat16(out_l >> p->output_shift);
+    int32_t tail_r = sat16(out_r >> p->output_shift);
+
+    int32_t halo = 0;
+    if (p->mode) {
+        int32_t shift_in = (tail_l + tail_r) >> 1;
+        if (p->mode == 1) {
+            int32_t magnitude = shift_in < 0 ? -shift_in : shift_in;
+            s->shift_hp += (magnitude - s->shift_hp) >> 7;
+            halo = (magnitude - s->shift_hp) >> (2 - (p->blur >> 2));
+        } else {
+            int32_t crossing = (s->shift_last <= 0) & (shift_in > 0);
+            s->sub_sign ^= -crossing;
+            halo = ((shift_in ^ s->sub_sign) - s->sub_sign) >> (2 - (p->blur >> 2));
+            s->shift_last = shift_in;
+        }
+    }
+
+    int32_t feedback_mean2 = div3(feedback_sum);
+    int32_t line[CHANNELS];
+    line[0] = tank[0] - feedback_mean2;
+    line[1] = tank[1] - feedback_mean2;
+    line[2] = tank[2] - feedback_mean2;
+    line[3] = tank[3] - feedback_mean2;
+    line[4] = tank[4] - feedback_mean2;
+    line[5] = tank[5] - feedback_mean2;
+    inject(line, left, right);
+    if (p->mode) {
+        line[0] += halo;
+        line[3] += halo;
+    }
+    tank_mem[tank_pos] = sat16(line[0]);
+    tank_mem[LINE_FRAMES + tank_pos] = sat16(line[1]);
+    tank_mem[2 * LINE_FRAMES + tank_pos] = sat16(line[2]);
+    tank_mem[3 * LINE_FRAMES + tank_pos] = sat16(line[3]);
+    tank_mem[4 * LINE_FRAMES + tank_pos] = sat16(line[4]);
+    tank_mem[5 * LINE_FRAMES + tank_pos] = sat16(line[5]);
+
+    *wet_l = tail_l;
+    *wet_r = tail_r;
 }
 
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
@@ -284,78 +377,104 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     (void)pitchBend;
     State *s = state;
     fract32 *dst = out ? out : (fract32 *)in;
-    if (!s->line[0]) {
+    if (!s->mem) {
         if (out)
-            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) dst[i] = in[i];
+            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = in[i];
         return;
+    }
+    if (!s->timing_set) {
+        s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
+        s->timing_set = 1;
     }
 
     int32_t choice = clampi(s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track)), 0, 23);
-    int32_t requested = clampi(opz_table(KEYS, choice, MODE), 0, 2);
-    int32_t blur = clampi(opz_table(KEYS, choice, BLUR), 0, 7);
-    s->requested_mode = requested;
-
-    int32_t shift_to;
-    if (s->active_mode != requested) {
-        shift_to = move_towards(s->shift_mix, 0, MODE_STEP);
-        if (!shift_to) {
-            s->active_mode = requested;
-            s->sub_sign = 0;
-            s->shift_last = 0;
-            s->shine_dc = 0;
+    Plan *cached = MEM_PLAN(s);
+    uint32_t p1 = params[OPZ_P_P1];
+    uint32_t p2 = params[OPZ_P_P2];
+    uint32_t attack = params[OPZ_P_ATTACK];
+    if (!s->plan_valid || s->last_p1 != p1 || s->last_p2 != p2) {
+        uint8_t mode = (uint8_t)(choice >> 3);
+        uint8_t blur = (uint8_t)(choice & 7);
+        make_plan(cached, params, mode, blur);
+        s->last_p1 = p1;
+        s->last_p2 = p2;
+        s->plan_valid = 1;
+    } else if (s->last_choice != choice || s->last_attack != attack) {
+        uint8_t mode = (uint8_t)(choice >> 3);
+        uint8_t blur = (uint8_t)(choice & 7);
+        if (s->last_attack != attack) {
+            uint8_t attack_byte = (uint8_t)((attack & 0x7fffffffu) >> 23);
+            cached->base_mod_depth = (uint16_t)(2 + ((uint32_t)cached->tone * cached->tone * 30 >> 16)
+                                                + (attack_byte >> 4));
         }
-    } else {
-        shift_to = requested == 1 ? SHIMMER_MIX : requested == 2 ? DARK_MIX : 0;
-        shift_to = move_towards(s->shift_mix, shift_to, MODE_STEP);
+        set_choice(cached, mode, blur);
     }
+    s->last_choice = (uint8_t)choice;
+    s->last_attack = attack;
+    Plan local_plan = *cached;
+    Plan *p = &local_plan;
 
-    uint32_t p1 = params[OPZ_P_P1] & 0x7fffffffu;
-    int32_t room = (int32_t)(p1 >> 16);
-    int32_t mod = (int32_t)((params[OPZ_P_ATTACK] & 0x7fffffffu) >> 25);
-    Plan p;
-    p.max_delay = 0;
-    for (int i = 0; i < LINE_COUNT; i++) {
-        p.delay[i] = (uint32_t)(k_delay_base[i] + ((k_delay_span[i] * room) >> 15) + mod);
-        if (p.delay[i] > p.max_delay) p.max_delay = p.delay[i];
-    }
-    p.fill_delay = (p.max_delay + 31u) & ~31u;
-    p.input_count = blur + 1;
-    p.input_gain = k_input_gain[blur];
-
-    fract32 p1q = (fract32)p1;
-    int32_t feedback = clampi(19005 + (opz_mul_q31(p1q, p1q) >> 16), 0, 32358); /* 0.58 .. 0.99 */
-    int32_t base_scale = 32767 - (s->shift_mix >> 1);
-    p.feedback = mul15(feedback, base_scale);
-    p.texture_feedback = mul15(feedback, s->shift_mix);
-    int32_t texture_to = mul15(feedback, shift_to);
-    int32_t tone = (int32_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 23);
-    int32_t tone_index = 10 + ((tone * 110) >> 8) - (s->active_mode == 2 ? 20 : 0);
-    p.damp = s_cb->k_lp_table[clampi(tone_index, 4, 120)] >> 16;
-
-    fract32 out_gain = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain), 0x73333333), bl, br;
+    fract32 bl;
+    fract32 br;
     opz_balance(params[OPZ_P_PAN], &bl, &br);
-    int32_t gl_to = opz_mul_q31(out_gain, bl) >> 16;
-    int32_t gr_to = opz_mul_q31(out_gain, br) >> 16;
-    p.gl = s->out_gain[0];
-    p.gr = s->out_gain[1];
-    p.dgl = (gl_to - p.gl) >> 6;
-    p.dgr = (gr_to - p.gr) >> 6;
-    p.shift_mix = s->shift_mix;
-    p.dshift = (texture_to - p.texture_feedback) >> 6;
+    fract32 level = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain), 0x73333333);
+    int32_t gl_to = opz_mul_q31(level, bl) >> 16;
+    int32_t gr_to = opz_mul_q31(level, br) >> 16;
+    int32_t previous_l = s->prev_wet[0];
+    int32_t previous_r = s->prev_wet[1];
+    uint32_t tank_pos = s->tank_pos;
+    uint32_t mod_phase = s->mod_phase;
+    uint32_t diff_pos[DIFF_STAGES];
+    uint16_t diff_age[DIFF_STAGES];
+    int32_t damp[CHANNELS];
+    for (int st = 0; st < DIFF_STAGES; st++) {
+        diff_pos[st] = s->diff_pos[st];
+        diff_age[st] = s->diff_age[st];
+    }
+    for (int c = 0; c < CHANNELS; c++) damp[c] = s->damp[c];
+    int32_t sine = s_cb->g_sineTable[mod_phase >> 24];
+    int32_t cosine = s_cb->g_sineTable[((mod_phase >> 24) + 64) & 255];
+    int32_t m0 = mul15(sine, p->mod_depth);
+    int32_t m1 = mul15((sine + cosine) >> 1, p->mod_depth);
+    int32_t m2 = mul15((cosine - sine) >> 1, p->mod_depth);
+    uint16_t delay[CHANNELS] = {
+        (uint16_t)(p->delay[0] + m0), (uint16_t)(p->delay[1] + m1),
+        (uint16_t)(p->delay[2] + m2), (uint16_t)(p->delay[3] - m0),
+        (uint16_t)(p->delay[4] - m1), (uint16_t)(p->delay[5] - m2),
+    };
 
-    if (s->filled < p.fill_delay) {
-        fill(&p, s, in, dst);
-    } else if (s->active_mode == 1 && (p.shift_mix | p.dshift)) {
-        run(&p, s, in, dst, 1, 0);
-    } else if (s->active_mode == 2 && (p.shift_mix | p.dshift)) {
-        run(&p, s, in, dst, 1, 1);
-    } else {
-        run(&p, s, in, dst, 0, 0);
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 2) {
+        int32_t left = (in[i * 2] >> 17) + (in[i * 2 + 2] >> 17);
+        int32_t right = (in[i * 2 + 1] >> 17) + (in[i * 2 + 3] >> 17);
+        int32_t wet_l;
+        int32_t wet_r;
+        if (s->filled < p->max_delay)
+            fill(p, s, tank_pos, diff_pos, diff_age, left, right, &wet_l, &wet_r);
+        else
+            run(p, s, tank_pos, diff_pos, diff_age, damp, delay,
+                left, right, &wet_l, &wet_r);
+
+        dst[i * 2] = sat16((previous_l + wet_l) >> 1) * gl_to * 2;
+        dst[i * 2 + 1] = sat16((previous_r + wet_r) >> 1) * gr_to * 2;
+        dst[i * 2 + 2] = sat16(wet_l) * gl_to * 2;
+        dst[i * 2 + 3] = sat16(wet_r) * gr_to * 2;
+        previous_l = wet_l;
+        previous_r = wet_r;
+
+        tank_pos = (tank_pos + 1) & LINE_MASK;
+        if (s->filled < LINE_FRAMES) s->filled++;
     }
 
-    s->out_gain[0] = gl_to;
-    s->out_gain[1] = gr_to;
-    s->shift_mix = shift_to;
+    s->prev_wet[0] = previous_l;
+    s->prev_wet[1] = previous_r;
+    s->tank_pos = tank_pos;
+    s->mod_phase = mod_phase;
+    s->mod_phase += p->mod_inc * (OPZ_BLOCK_FRAMES / 2);
+    for (int st = 0; st < DIFF_STAGES; st++) {
+        s->diff_pos[st] = diff_pos[st];
+        s->diff_age[st] = diff_age[st];
+    }
+    for (int c = 0; c < CHANNELS; c++) s->damp[c] = damp[c];
 }
 
 OPZ_EXPORTS_FX();
