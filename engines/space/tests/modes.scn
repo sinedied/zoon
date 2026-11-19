@@ -1,5 +1,5 @@
-# space: the three mode banks at blur 7. Normal starts the tail, shimmer adds octave-up feedback, then dark shimmer
-# changes to octave-down feedback after a short crossfade.
+# space: the three mode banks at blur 7. Normal starts the tail, shimmer adds an octave-up texture, then dark shimmer
+# changes to an octave-down texture.
 steps 80
 tail 4
 track fx1

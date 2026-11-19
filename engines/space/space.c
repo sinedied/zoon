@@ -9,7 +9,7 @@
  * P1: size and decay (0.2 .. 30 seconds)
  * P2: tone (2 .. 10 kHz at the tank's 22.05 kHz rate)
  * Keys 0..7: normal, 8..15: shimmer, 16..23: dark shimmer; each bank raises
- * diffusion/blur. The halo modes use inexpensive octave textures in the tank.
+ * diffusion/blur. The halo modes add inexpensive octave textures to the tail.
  */
 
 #include "opz_dsp.h"
@@ -97,7 +97,6 @@ typedef struct Plan {
     uint16_t diff_delay[DIFF_STAGES][2];
     uint16_t max_delay;
     uint16_t base_max_delay;
-    uint16_t size;
     uint16_t mod_depth;
     uint16_t base_mod_depth;
     int16_t direct_gain;
@@ -179,7 +178,7 @@ static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blu
     uint8_t tone = (uint8_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 23);
     uint8_t attack = (uint8_t)((params[OPZ_P_ATTACK] & 0x7fffffffu) >> 23);
     static const uint16_t diff_caps[DIFF_STAGES] = {DIFF0_FRAMES};
-    p->size = table_at(k_size, space) >> 1;
+    uint16_t size = table_at(k_size, space) >> 1;
     p->tone = tone;
     p->damp_shift = (uint8_t)(1 + ((uint32_t)tone * 5 >> 8));
     p->output_shift = tone < 128 ? 1 : 2;
@@ -187,7 +186,7 @@ static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blu
     p->base_mod_depth = (uint16_t)(2 + ((uint32_t)tone * tone * 30 >> 16) + (attack >> 4));
     p->base_max_delay = 0;
     for (int c = 0; c < CHANNELS; c++) {
-        p->delay[c] = (uint16_t)(((uint32_t)p->size * k_tank_mul[c]) >> 15);
+        p->delay[c] = (uint16_t)(((uint32_t)size * k_tank_mul[c]) >> 15);
         uint16_t gain = (table_at(k_gain[c], space) + 1) >> 1;
         gain += (uint16_t)(((uint32_t)(16350 - gain) * space * (255 - tone)) >> 16);
         p->gain[c] = gain;
@@ -195,7 +194,7 @@ static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blu
     }
     set_choice(p, mode, blur);
     for (int st = 0; st < DIFF_STAGES; st++) {
-        uint32_t base = p->size >> (st + 3);
+        uint32_t base = size >> (st + 3);
         if (base < 4) base = 4;
         uint32_t range = base + ((uint32_t)(diff_caps[st] - 2 - base) * k_blur_q15[blur] >> 15);
         p->diff_delay[st][0] = (uint16_t)(1 + (range * k_diff_frac[st][0] >> 15));
@@ -333,18 +332,21 @@ static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DI
     int32_t tail_l = sat16(out_l >> p->output_shift);
     int32_t tail_r = sat16(out_r >> p->output_shift);
 
-    int32_t halo = 0;
     if (p->mode) {
         int32_t shift_in = (tail_l + tail_r) >> 1;
         if (p->mode == 1) {
             int32_t magnitude = shift_in < 0 ? -shift_in : shift_in;
             s->shift_hp += (magnitude - s->shift_hp) >> 7;
-            halo = (magnitude - s->shift_hp) >> (2 - (p->blur >> 2));
+            int32_t halo = (magnitude - s->shift_hp) >> (1 - (p->blur >> 2));
+            tail_l += halo << 1;
+            tail_r -= halo;
         } else {
             int32_t crossing = (s->shift_last <= 0) & (shift_in > 0);
             s->sub_sign ^= -crossing;
-            halo = ((shift_in ^ s->sub_sign) - s->sub_sign) >> (2 - (p->blur >> 2));
+            int32_t halo = ((shift_in ^ s->sub_sign) - s->sub_sign) >> (1 - (p->blur >> 2));
             s->shift_last = shift_in;
+            tail_l += halo << 1;
+            tail_r += halo << 1;
         }
     }
 
@@ -357,10 +359,6 @@ static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DI
     line[4] = tank[4] - feedback_mean2;
     line[5] = tank[5] - feedback_mean2;
     inject(line, left, right);
-    if (p->mode) {
-        line[0] += halo;
-        line[3] += halo;
-    }
     tank_mem[tank_pos] = sat16(line[0]);
     tank_mem[LINE_FRAMES + tank_pos] = sat16(line[1]);
     tank_mem[2 * LINE_FRAMES + tank_pos] = sat16(line[2]);
