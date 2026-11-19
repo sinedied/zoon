@@ -8,8 +8,8 @@
  *                    low cut, tone and soft clip (at least x - x^3/3) shaping a dub build-up; 255 hold: the input
  *                    fades out and the loop repeats unchanged
  *   P2     bipolar (the centre LED cue): left of the centre the stereo depth, both echoes in the middle at 0 to hard
- *          left and right at the centre; right of it the modulation, a tape wow on both taps up to three quarters,
- *          then each side's own chorus drift on top (the repeats detune against each other)
+ *          left and right at the centre; right of it the modulation, a tape wow and flutter on both taps up to three
+ *          quarters, then each side's own chorus drift on top (the repeats detune against each other)
  *   filter, resonance  the OS's track filter on the echoes (it always runs on FX tracks)
  *   LFO    every target but pitch: P1, P2, filter, resonance, pan, level; attack (no page on FX tracks: the preset's 0)
  *          pushes the time later by up to the lfo_time tweak, so the LFO wobbles the echoes' pitch. Its pitch word only
@@ -19,8 +19,8 @@
  *
  * Tweaks (plug.json): start (the first echo's side), offset (the second side's delay against the first: a dotted or
  * swung feel), saturation (soft clipping in the loop), lowcut (a high-pass in the loop: the repeats lose their low end
- * instead of piling up mud), tone (the repeats' low-pass), wow, chorus and chorus_rate (P2's modulation at its
- * extremes) and lfo_time (the LFO on attack).
+ * instead of piling up mud), tone (the repeats' low-pass), wow, flutter, chorus and chorus_rate (P2's modulation at
+ * its extremes) and lfo_time (the LFO on attack).
  *
  * Wet only, like TE's effects: the OS adds each sending track's dry signal by the FX track's byte 12 (dry level).
  *
@@ -47,6 +47,7 @@
 #define K_UNITY      10922                       /* at unity the soft clip is at least x - x^3/3 (Q15): smooth at 1 */
 #define PCT          21474836                    /* 1 % in Q31 */
 #define TENTH_MS     18063                       /* 0.1 ms, frames << FRAC */
+#define HUNDREDTH_MS 1806                        /* 0.01 ms, frames << FRAC */
 #define DRIFT_ROOM   2048                        /* frames kept at the long end for the drift (40 ms at most) */
 #define WOW_INC      3428183u                    /* 0.55 Hz, per block */
 #define FLUTTER_INC  40514000u                   /* 6.5 Hz, per block */
@@ -421,18 +422,19 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* the drift of each tap: a wow and flutter on both up to three quarters of P2, each side's own chorus from the
      * middle of the right half; the swing both ways fits what the shortest delay this block leaves */
-    int32_t to[2] = { 0, 0 }, wow = 0, chorus = 0;
+    int32_t to[2] = { 0, 0 }, wow = 0, flutter = 0, chorus = 0;
     if (m) {
         int32_t room = mini(mini(da, a << FRAC), mini(db, b << FRAC)) - (4 << FRAC);
-        fract32 m3 = m > 0x40000000 ? (m - 0x40000000) * 2 : 0;
-        wow = clampi(opz_mul_q31(opz_shl_q31(m, 1), clampi(opz_tweak(OPZ_TWEAK_WOW), 0, 100) * TENTH_MS), 0, room);
-        chorus = clampi(opz_mul_q31(m3, clampi(opz_tweak(OPZ_TWEAK_CHORUS), 0, 100) * TENTH_MS), 0, room - wow);
+        fract32 m2 = opz_shl_q31(m, 1), m3 = m > 0x40000000 ? (m - 0x40000000) * 2 : 0;
+        wow = clampi(opz_mul_q31(m2, clampi(opz_tweak(OPZ_TWEAK_WOW), 0, 100) * TENTH_MS), 0, room);
+        flutter = clampi(opz_mul_q31(m2, clampi(opz_tweak(OPZ_TWEAK_FLUTTER), 0, 100) * HUNDREDTH_MS), 0, room - wow);
+        chorus = clampi(opz_mul_q31(m3, clampi(opz_tweak(OPZ_TWEAK_CHORUS), 0, 100) * TENTH_MS), 0,
+                        room - wow - flutter);
     }
-    if (wow) {
+    if (wow | flutter) {
         s->wow += WOW_INC;
         s->flutter += FLUTTER_INC;
-        to[0] = to[1] = opz_mul_q31(wow, opz_add_q31(opz_mul_q31(opz_sine(s->wow), 0x6ccccccd),
-                                                     opz_mul_q31(opz_sine(s->flutter), 0x13333333)));
+        to[0] = to[1] = opz_add_q31(opz_mul_q31(wow, opz_sine(s->wow)), opz_mul_q31(flutter, opz_sine(s->flutter)));
     }
     if (chorus) {
         uint32_t inc = (uint32_t)clampi(opz_tweak(OPZ_TWEAK_CHORUS_RATE), 1, 500) * CHORUS_INC;

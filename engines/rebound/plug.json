@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
   "memoryslot": 25,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62902,
-    "version": 5,
+    "version": 6,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -56,12 +56,21 @@
     },
     {
       "name": "wow",
-      "default": 22,
+      "default": 19,
       "min": 0,
       "max": 100,
       "unit": "ms",
       "decimals": 1,
-      "description": "P2's tape wow (0.55 Hz, a 6.5 Hz flutter) on both taps, reached at three quarters of the knob"
+      "description": "P2's tape wow on both taps: a slow 0.55 Hz pitch drift, its depth reached at three quarters of the knob"
+    },
+    {
+      "name": "flutter",
+      "default": 33,
+      "min": 0,
+      "max": 100,
+      "unit": "ms",
+      "decimals": 2,
+      "description": "P2's tape flutter on both taps, with the wow: a fast 6.5 Hz warble, its depth reached at three quarters of the knob"
     },
     {
       "name": "chorus",
