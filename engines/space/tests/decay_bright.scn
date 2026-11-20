@@ -7,6 +7,6 @@ input impulse 64 1
 gain 1
 param p1 255
 param p2 224
-note 0 C4 1
+note 0 E5 1
 expect sound 72 80
 expect peak_below 0

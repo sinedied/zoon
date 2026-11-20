@@ -1,0 +1,12 @@
+# space: high blur retains the same requested six-line tank decay.
+tempo 120
+steps 8
+tail 12
+track fx1
+input impulse 8 1
+gain 1
+param p1 255
+param p2 180
+note 0 Bb4 1
+expect sound 80 96
+expect peak_below 0

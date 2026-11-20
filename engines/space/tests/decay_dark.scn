@@ -1,4 +1,4 @@
-# space: maximum normal blur and a dark tone retain an isolated long tail.
+# space: maximum blur and a dark tone retain an isolated long tail.
 tempo 120
 steps 64
 tail 8
@@ -7,6 +7,6 @@ input impulse 64 1
 gain 1
 param p1 255
 param p2 32
-note 0 C4 1
+note 0 E5 1
 expect sound 72 80
 expect peak_below 0

@@ -1,35 +1,32 @@
 /*
  * Space
  *
- * A six-line half-rate reverb adapted from Rebonze for the OP-Z budget. A
- * short stereo multi-tap diffuser excites six unequal, modulated tank lines.
- * Each line has its own RT60 gain and tone lowpass; a Householder matrix closes
- * the loop. The attack LFO target adds bounded tank modulation.
+ * A six-line half-rate reverb adapted from Rebonze. A long stereo allpass
+ * bloom feeds unequal, modulated tank lines. Each line has its own RT60 gain
+ * and tone lowpass; a Householder matrix closes the loop.
  *
  * P1: size and decay (0.2 .. 30 seconds)
  * P2: tone (2 .. 10 kHz at the tank's 22.05 kHz rate)
- * Keys 0..7: normal, 8..15: shimmer, 16..23: dark shimmer; each bank raises
- * diffusion/blur. The halo modes add inexpensive octave textures to the tail.
+ * Keys 0..23: progressively raise diffusion/blur.
  */
 
 #include "opz_dsp.h"
 #include "opz_engine.h"
 #include "opz_shape.h"
-#include "opz_tweak.h"
 
 #define CHANNELS 6
-#define DIFF_STAGES 1
+#define DIFF_STAGES 2
 #define LINE_FRAMES 4096
 #define LINE_MASK (LINE_FRAMES - 1)
-#define DIFF0_FRAMES 1024
-#define DIFF1_FRAMES 512
+#define DIFF0_FRAMES 4096
 #define DIFF0_SAMPLES (DIFF0_FRAMES * 2)
+#define DIFF1_FRAMES 2048
 #define DIFF1_SAMPLES (DIFF1_FRAMES * 2)
+#define PLAN_SAMPLES 64
 #define TANK_SAMPLES (CHANNELS * LINE_FRAMES)
-#define MEM_SAMPLES (DIFF0_SAMPLES + DIFF1_SAMPLES + TANK_SAMPLES)
+#define MEM_SAMPLES (DIFF0_SAMPLES + DIFF1_SAMPLES + TANK_SAMPLES + PLAN_SAMPLES)
 
-#define INV_SQRT6 13377
-#define SPACE_DIFFUSION 1
+#define INV_SQRT2 23170
 
 static const uint16_t k_size[33] = {
     220, 241, 264, 289, 316, 346, 379, 415,
@@ -60,11 +57,41 @@ static const uint16_t k_gain[CHANNELS][33] = {
      30431, 30575, 30711, 30839, 30959, 31072, 31178, 31278, 31371, 31459, 31541},
 };
 
-static const int16_t k_direct_gain[8] = {32767, 30336, 27693, 24770, 21451, 17515, 12385, 0};
-static const int16_t k_diffuse_gain[8] = {0, 12385, 17515, 21451, 24770, 27693, 30336, 32767};
-static const uint16_t k_blur_q15[8] = {0, 4681, 9362, 14043, 18724, 23405, 28086, 32767};
+static const int16_t k_direct_gain[24] = {
+    32767, 32475, 31655, 30392, 28774, 26881, 24793, 22578,
+    20299, 18012, 15762, 13588, 11521, 9587, 7805, 6190,
+    4751, 3496, 2430, 1556, 876, 389, 97, 0,
+};
+static const int16_t k_diffuse_gain[24] = {
+    0, 4365, 8465, 12247, 15676, 18737, 21424, 23747,
+    25722, 27372, 28727, 29817, 30675, 31333, 31824, 32177,
+    32421, 32580, 32677, 32730, 32755, 32765, 32767, 32767,
+};
+static const uint16_t k_blur_q15[24] = {
+    0, 2787, 5451, 7990, 10406, 12698, 14866, 16910,
+    18830, 20626, 22299, 23847, 25272, 26573, 27750, 28803,
+    29732, 30537, 31218, 31776, 32210, 32519, 32705, 32767,
+};
+static const int16_t k_early_gain[24] = {
+    19661, 17989, 16390, 14867, 13417, 12042, 10741, 9515,
+    8362, 7285, 6281, 5352, 4497, 3717, 3010, 2379,
+    1821, 1338, 929, 595, 334, 149, 37, 0,
+};
+static const int16_t k_ap_gain[24] = {
+    0, 1951, 3816, 5594, 7285, 8889, 10407, 11838,
+    13182, 14439, 15610, 16694, 17691, 18602, 19426, 20163,
+    20813, 21377, 21854, 22244, 22548, 22765, 22895, 22938,
+};
+static const uint8_t k_blur_mod[24] = {
+    0, 1, 2, 3, 4, 5, 6, 7,
+    8, 9, 10, 10, 11, 11, 12, 12,
+    13, 13, 13, 14, 14, 14, 14, 14,
+};
 static const uint16_t k_tank_mul[CHANNELS] = {33751, 37683, 42598, 47841, 53740, 60293};
-static const uint16_t k_diff_frac[DIFF_STAGES][2] = {{12000, 20400}};
+static const uint16_t k_diff_frac[DIFF_STAGES][2] = {
+    {17408, 28672},
+    {20480, 30720},
+};
 
 
 typedef struct State {
@@ -74,10 +101,9 @@ typedef struct State {
     uint32_t diff_pos[DIFF_STAGES];
     uint32_t mod_phase;
     int32_t damp[CHANNELS];
-    int32_t shift_hp;
-    int32_t shift_last;
-    int32_t sub_sign;
     int32_t prev_wet[2];
+    int32_t quarter_prev[2];
+    int32_t quarter_hold[2];
     uint16_t diff_age[DIFF_STAGES];
     uint32_t last_p1;
     uint32_t last_p2;
@@ -86,6 +112,7 @@ typedef struct State {
     uint8_t last_choice;
     uint8_t plan_valid;
     uint8_t timing_set;
+    uint8_t quarter_phase;
 } State;
 
 _Static_assert(sizeof(State) <= 200, "FX state exceeds the host limit");
@@ -97,24 +124,28 @@ typedef struct Plan {
     uint16_t diff_delay[DIFF_STAGES][2];
     uint16_t max_delay;
     uint16_t base_max_delay;
+    uint16_t size;
     uint16_t mod_depth;
     uint16_t base_mod_depth;
     int16_t direct_gain;
     int16_t diffuse_gain;
+    int16_t early_gain;
+    int16_t ap_gain;
     uint32_t mod_inc;
     uint8_t blur;
-    uint8_t mode;
     uint8_t damp_shift;
     uint8_t output_shift;
     uint8_t tone;
 } Plan;
+
+_Static_assert(sizeof(Plan) <= PLAN_SAMPLES * 2, "cached plan exceeds reserved external memory");
 
 static const ModuleCallbackInterface *s_cb;
 
 #define MEM_DIFF0(s) ((s)->mem)
 #define MEM_DIFF1(s) (MEM_DIFF0(s) + DIFF0_SAMPLES)
 #define MEM_TANK(s) (MEM_DIFF1(s) + DIFF1_SAMPLES)
-#define MEM_PLAN(s) ((Plan *)MEM_DIFF1(s))
+#define MEM_PLAN(s) ((Plan *)(MEM_TANK(s) + TANK_SAMPLES))
 
 static inline __attribute__((always_inline)) int32_t mul15(int32_t a, int32_t b)
 {
@@ -145,40 +176,49 @@ static inline __attribute__((always_inline)) int16_t sat16(int32_t x)
     return (int16_t)(opz_shl_q31(x, 16) >> 16);
 }
 
-static int32_t clampi(int32_t x, int32_t lo, int32_t hi)
+static inline __attribute__((always_inline)) int32_t clampi(int32_t x, int32_t lo, int32_t hi)
 {
     return x < lo ? lo : x > hi ? hi : x;
 }
 
-static int32_t div3(int32_t x)
+static inline __attribute__((always_inline)) int32_t div3(int32_t x)
 {
     return mul_delta15(10923, x);
 }
 
-static uint16_t table_at(const uint16_t *table, uint8_t value)
+static void set_blur(Plan *p, uint8_t blur)
 {
-    uint32_t row = value >> 3;
-    uint32_t frac = (value & 7) << 12;
-    return (uint16_t)(table[row] + (((int32_t)table[row + 1] - table[row]) * (int32_t)frac >> 15));
-}
-
-static void set_choice(Plan *p, uint8_t mode, uint8_t blur)
-{
+    static const uint16_t diff_caps[DIFF_STAGES] = {DIFF0_FRAMES - 2, 1534};
     p->blur = blur;
-    p->mode = mode;
     p->direct_gain = k_direct_gain[blur];
     p->diffuse_gain = k_diffuse_gain[blur];
-    p->mod_depth = p->base_mod_depth + blur * 2;
+    p->early_gain = k_early_gain[blur];
+    p->ap_gain = k_ap_gain[blur];
+    p->mod_depth = p->base_mod_depth + k_blur_mod[blur];
     p->max_delay = p->base_max_delay + p->mod_depth + 2;
+    uint32_t base = p->size >> 2;
+    if (base < 4) base = 4;
+    for (int st = 0; st < DIFF_STAGES; st++) {
+        uint32_t stage_base = st == 0 ? base : base >> 2;
+        if (stage_base < 2) stage_base = 2;
+        uint32_t range = stage_base
+                         + ((uint32_t)(diff_caps[st] - stage_base) * k_blur_q15[blur] >> 15);
+        p->diff_delay[st][0] = (uint16_t)(1 + (range * k_diff_frac[st][0] >> 15));
+        p->diff_delay[st][1] = (uint16_t)(1 + (range * k_diff_frac[st][1] >> 15));
+    }
 }
 
-static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blur)
+static void make_plan(Plan *p, const uint32_t *params, uint8_t blur)
 {
     uint8_t space = (uint8_t)((params[OPZ_P_P1] & 0x7fffffffu) >> 23);
     uint8_t tone = (uint8_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 23);
     uint8_t attack = (uint8_t)((params[OPZ_P_ATTACK] & 0x7fffffffu) >> 23);
-    static const uint16_t diff_caps[DIFF_STAGES] = {DIFF0_FRAMES};
-    uint16_t size = table_at(k_size, space) >> 1;
+    uint32_t row = space >> 3;
+    uint32_t frac = (space & 7) << 12;
+    uint16_t size = (uint16_t)(k_size[row]
+                               + (((int32_t)k_size[row + 1] - k_size[row]) * (int32_t)frac >> 15))
+                    >> 1;
+    p->size = size;
     p->tone = tone;
     p->damp_shift = (uint8_t)(1 + ((uint32_t)tone * 5 >> 8));
     p->output_shift = tone < 128 ? 1 : 2;
@@ -187,19 +227,16 @@ static void make_plan(Plan *p, const uint32_t *params, uint8_t mode, uint8_t blu
     p->base_max_delay = 0;
     for (int c = 0; c < CHANNELS; c++) {
         p->delay[c] = (uint16_t)(((uint32_t)size * k_tank_mul[c]) >> 15);
-        uint16_t gain = (table_at(k_gain[c], space) + 1) >> 1;
+        uint16_t gain = (uint16_t)(k_gain[c][row]
+                                   + (((int32_t)k_gain[c][row + 1] - k_gain[c][row])
+                                      * (int32_t)frac
+                                      >> 15));
+        gain = (gain + 1) >> 1;
         gain += (uint16_t)(((uint32_t)(16350 - gain) * space * (255 - tone)) >> 16);
         p->gain[c] = gain;
-        if (p->delay[c] > p->base_max_delay) p->base_max_delay = p->delay[c];
     }
-    set_choice(p, mode, blur);
-    for (int st = 0; st < DIFF_STAGES; st++) {
-        uint32_t base = size >> (st + 3);
-        if (base < 4) base = 4;
-        uint32_t range = base + ((uint32_t)(diff_caps[st] - 2 - base) * k_blur_q15[blur] >> 15);
-        p->diff_delay[st][0] = (uint16_t)(1 + (range * k_diff_frac[st][0] >> 15));
-        p->diff_delay[st][1] = (uint16_t)(1 + (range * k_diff_frac[st][1] >> 15));
-    }
+    p->base_max_delay = p->delay[CHANNELS - 1];
+    set_blur(p, blur);
 }
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
@@ -234,37 +271,73 @@ void onNoteOff(int note, void *state)
     (void)state;
 }
 
-static void diffuse(State *s, const Plan *p, uint32_t pos[DIFF_STAGES], uint16_t age[DIFF_STAGES],
-                    int32_t *left, int32_t *right)
+static inline __attribute__((always_inline)) void delay_pair(
+    int16_t *base, uint32_t mask, uint32_t write, uint16_t age,
+    uint16_t delay_l, uint16_t delay_r,
+    int32_t left, int32_t right, int32_t *out_l, int32_t *out_r)
 {
-#if SPACE_DIFFUSION
-    int16_t *base = MEM_DIFF0(s);
-    uint32_t write = pos[0];
-    base[write * 2] = sat16(*left);
-    base[write * 2 + 1] = sat16(*right);
-    uint32_t i0l = ((write - p->diff_delay[0][0]) & (DIFF0_FRAMES - 1)) * 2;
-    uint32_t i0r = ((write - p->diff_delay[0][1]) & (DIFF0_FRAMES - 1)) * 2 + 1;
-    uint32_t i1l = ((write - p->diff_delay[1][0]) & (DIFF0_FRAMES - 1)) * 2;
-    uint32_t i1r = ((write - p->diff_delay[1][1]) & (DIFF0_FRAMES - 1)) * 2 + 1;
-    int32_t l0 = age[0] > p->diff_delay[0][0] ? base[i0l] : 0;
-    int32_t r0 = age[0] > p->diff_delay[0][1] ? base[i0r] : 0;
-    int32_t l1 = age[0] > p->diff_delay[1][0] ? base[i1l] : 0;
-    int32_t r1 = age[0] > p->diff_delay[1][1] ? base[i1r] : 0;
-    *left = (l0 - l1) >> 1;
-    *right = (r0 + r1) >> 1;
-    pos[0] = (write + 1) & (DIFF0_FRAMES - 1);
-    if (age[0] < DIFF0_FRAMES) age[0]++;
-#else
-    (void)s;
-    (void)p;
-    (void)pos;
-    (void)age;
-    (void)left;
-    (void)right;
-#endif
+    *out_l = age > delay_l ? base[(write - delay_l) & mask] : 0;
+    *out_r = age > delay_r ? base[(mask + 1) + ((write - delay_r) & mask)] : 0;
+    base[write] = sat16(left);
+    base[(mask + 1) + write] = sat16(right);
 }
 
-static void inject(int32_t line[CHANNELS], int32_t left, int32_t right)
+static inline __attribute__((always_inline)) void diffuse(
+    State *s, const Plan *p, uint32_t pos[DIFF_STAGES], uint16_t age[DIFF_STAGES],
+    uint8_t *quarter_phase, int32_t quarter_prev[2], int32_t quarter_hold[2],
+    int32_t left, int32_t right, int32_t out[CHANNELS], int32_t *early_l, int32_t *early_r)
+{
+    int16_t *base = MEM_DIFF0(s);
+    uint32_t write = pos[0];
+    int32_t dl = age[0] > p->diff_delay[0][0]
+                     ? base[(write - p->diff_delay[0][0]) & (DIFF0_FRAMES - 1)]
+                     : 0;
+    int32_t dr = age[0] > p->diff_delay[0][1]
+                     ? base[DIFF0_FRAMES + ((write - p->diff_delay[0][1]) & (DIFF0_FRAMES - 1))]
+                     : 0;
+    *early_l = dl;
+    *early_r = dr;
+    int32_t yl = dl - mul15(p->ap_gain, left);
+    int32_t yr = dr - mul15(p->ap_gain, right);
+    base[write] = sat16(left + mul15(p->ap_gain, yl));
+    base[DIFF0_FRAMES + write] = sat16(right + mul15(p->ap_gain, yr));
+    left = mul14((yl + yr) >> 1, INV_SQRT2);
+    right = mul14((yl - yr) >> 1, INV_SQRT2);
+    pos[0] = (write + 1) & (DIFF0_FRAMES - 1);
+    if (age[0] < DIFF0_FRAMES) age[0]++;
+
+    if (*quarter_phase == 0) {
+        quarter_prev[0] = left;
+        quarter_prev[1] = right;
+        *quarter_phase = 1;
+    } else {
+        left = (left + quarter_prev[0]) >> 1;
+        right = (right + quarter_prev[1]) >> 1;
+        delay_pair(MEM_DIFF1(s), DIFF1_FRAMES - 1, pos[1], age[1],
+                   p->diff_delay[1][0], p->diff_delay[1][1],
+                   left, right, &yl, &yr);
+        pos[1] = (pos[1] + 1) & (DIFF1_FRAMES - 1);
+        if (age[1] < DIFF1_FRAMES) age[1]++;
+        left = mul14((yl - yr) >> 1, INV_SQRT2);
+        right = mul14((yl + yr) >> 1, INV_SQRT2);
+        quarter_hold[0] = left;
+        quarter_hold[1] = right;
+        *quarter_phase = 0;
+    }
+
+    left = quarter_hold[0];
+    right = quarter_hold[1];
+    int32_t l = left >> 1;
+    int32_t r = right >> 1;
+    out[0] = l;
+    out[1] = r;
+    out[2] = -r;
+    out[3] = l;
+    out[4] = -l;
+    out[5] = r;
+}
+
+static inline __attribute__((always_inline)) void inject(int32_t line[CHANNELS], int32_t left, int32_t right)
 {
     int32_t l = left >> 1;
     int32_t r = right >> 1;
@@ -276,35 +349,71 @@ static void inject(int32_t line[CHANNELS], int32_t left, int32_t right)
     line[5] += r;
 }
 
-static void fill(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DIFF_STAGES],
-                 uint16_t diff_age[DIFF_STAGES], int32_t left, int32_t right, int32_t *wet_l, int32_t *wet_r)
+static inline __attribute__((always_inline)) void prepare_input(
+    const Plan *p, State *s, uint32_t diff_pos[DIFF_STAGES], uint16_t diff_age[DIFF_STAGES],
+    uint8_t *quarter_phase, int32_t quarter_prev[2], int32_t quarter_hold[2],
+    int32_t left, int32_t right, int32_t line[CHANNELS], int32_t *early_l, int32_t *early_r)
 {
-    int32_t dl = left;
-    int32_t dr = right;
-    diffuse(s, p, diff_pos, diff_age, &dl, &dr);
-    left = mul15(left, p->direct_gain) + mul15(dl, p->diffuse_gain);
-    right = mul15(right, p->direct_gain) + mul15(dr, p->diffuse_gain);
-    int32_t line[CHANNELS] = {0};
+    int32_t diff[CHANNELS];
+    diffuse(s, p, diff_pos, diff_age, quarter_phase, quarter_prev, quarter_hold,
+            left, right, diff, early_l, early_r);
+    left = mul15(left, p->direct_gain);
+    right = mul15(right, p->direct_gain);
     inject(line, left, right);
+    if (p->diffuse_gain) {
+        int32_t dl = mul15(diff[0], p->diffuse_gain);
+        int32_t dr = mul15(diff[1], p->diffuse_gain);
+        line[0] += dl;
+        line[1] += dr;
+        line[2] -= dr;
+        line[3] += dl;
+        line[4] -= dl;
+        line[5] += dr;
+    }
+    *early_l = mul15(*early_l, p->early_gain);
+    *early_r = mul15(*early_r, p->early_gain);
+}
+
+static void fill(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DIFF_STAGES],
+                 uint16_t diff_age[DIFF_STAGES], uint8_t *quarter_phase,
+                 int32_t quarter_prev[2], int32_t quarter_hold[2],
+                 int32_t left, int32_t right, int32_t *wet_l, int32_t *wet_r)
+{
+    int32_t line[CHANNELS] = {0};
+    prepare_input(p, s, diff_pos, diff_age, quarter_phase, quarter_prev, quarter_hold,
+                  left, right, line, wet_l, wet_r);
     int16_t *tank = MEM_TANK(s);
     for (int c = 0; c < CHANNELS; c++) {
         tank[c * LINE_FRAMES + tank_pos] = sat16(mul15(line[c], 24576));
     }
-    *wet_l = 0;
-    *wet_r = 0;
 }
 
 static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DIFF_STAGES],
-                uint16_t diff_age[DIFF_STAGES], int32_t damp[CHANNELS], const uint16_t delay[CHANNELS],
+                uint16_t diff_age[DIFF_STAGES], uint8_t *quarter_phase,
+                int32_t quarter_prev[2], int32_t quarter_hold[2],
+                int32_t damp[CHANNELS], const uint16_t delay[CHANNELS],
                 int32_t left, int32_t right, int32_t *wet_l, int32_t *wet_r)
 {
+    int32_t input[CHANNELS] = {0};
+    int32_t early_l = 0;
+    int32_t early_r = 0;
+    prepare_input(p, s, diff_pos, diff_age, quarter_phase, quarter_prev, quarter_hold,
+                  left, right, input, &early_l, &early_r);
     int16_t *tank_mem = MEM_TANK(s);
-    int32_t v0 = tank_mem[(tank_pos - delay[0]) & LINE_MASK];
-    int32_t v1 = tank_mem[LINE_FRAMES + ((tank_pos - delay[1]) & LINE_MASK)];
-    int32_t v2 = tank_mem[2 * LINE_FRAMES + ((tank_pos - delay[2]) & LINE_MASK)];
-    int32_t v3 = tank_mem[3 * LINE_FRAMES + ((tank_pos - delay[3]) & LINE_MASK)];
-    int32_t v4 = tank_mem[4 * LINE_FRAMES + ((tank_pos - delay[4]) & LINE_MASK)];
-    int32_t v5 = tank_mem[5 * LINE_FRAMES + ((tank_pos - delay[5]) & LINE_MASK)];
+    int32_t value[CHANNELS] = {
+        tank_mem[(tank_pos - delay[0]) & LINE_MASK],
+        tank_mem[LINE_FRAMES + ((tank_pos - delay[1]) & LINE_MASK)],
+        tank_mem[2 * LINE_FRAMES + ((tank_pos - delay[2]) & LINE_MASK)],
+        tank_mem[3 * LINE_FRAMES + ((tank_pos - delay[3]) & LINE_MASK)],
+        tank_mem[4 * LINE_FRAMES + ((tank_pos - delay[4]) & LINE_MASK)],
+        tank_mem[5 * LINE_FRAMES + ((tank_pos - delay[5]) & LINE_MASK)],
+    };
+    int32_t v0 = value[0];
+    int32_t v1 = value[1];
+    int32_t v2 = value[2];
+    int32_t v3 = value[3];
+    int32_t v4 = value[4];
+    int32_t v5 = value[5];
     int32_t d0 = v0 - damp[0];
     int32_t d1 = v1 - damp[1];
     int32_t d2 = v2 - damp[2];
@@ -329,26 +438,8 @@ static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DI
     int32_t out_l = damp[0] + damp[1] - damp[2] + damp[3] - damp[4] - damp[5];
     int32_t out_r = damp[0] - damp[1] + damp[2] - damp[3] - damp[4] + damp[5];
 
-    int32_t tail_l = sat16(out_l >> p->output_shift);
-    int32_t tail_r = sat16(out_r >> p->output_shift);
-
-    if (p->mode) {
-        int32_t shift_in = (tail_l + tail_r) >> 1;
-        if (p->mode == 1) {
-            int32_t magnitude = shift_in < 0 ? -shift_in : shift_in;
-            s->shift_hp += (magnitude - s->shift_hp) >> 7;
-            int32_t halo = (magnitude - s->shift_hp) >> (1 - (p->blur >> 2));
-            tail_l += halo << 1;
-            tail_r -= halo;
-        } else {
-            int32_t crossing = (s->shift_last <= 0) & (shift_in > 0);
-            s->sub_sign ^= -crossing;
-            int32_t halo = ((shift_in ^ s->sub_sign) - s->sub_sign) >> (1 - (p->blur >> 2));
-            s->shift_last = shift_in;
-            tail_l += halo << 1;
-            tail_r += halo << 1;
-        }
-    }
+    int32_t tail_l = sat16(out_l >> p->output_shift) + early_l;
+    int32_t tail_r = sat16(out_r >> p->output_shift) + early_r;
 
     int32_t feedback_mean2 = div3(feedback_sum);
     int32_t line[CHANNELS];
@@ -358,7 +449,7 @@ static void run(const Plan *p, State *s, uint32_t tank_pos, uint32_t diff_pos[DI
     line[3] = tank[3] - feedback_mean2;
     line[4] = tank[4] - feedback_mean2;
     line[5] = tank[5] - feedback_mean2;
-    inject(line, left, right);
+    for (int c = 0; c < CHANNELS; c++) line[c] += input[c];
     tank_mem[tank_pos] = sat16(line[0]);
     tank_mem[LINE_FRAMES + tank_pos] = sat16(line[1]);
     tank_mem[2 * LINE_FRAMES + tank_pos] = sat16(line[2]);
@@ -391,21 +482,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t p2 = params[OPZ_P_P2];
     uint32_t attack = params[OPZ_P_ATTACK];
     if (!s->plan_valid || s->last_p1 != p1 || s->last_p2 != p2) {
-        uint8_t mode = (uint8_t)(choice >> 3);
-        uint8_t blur = (uint8_t)(choice & 7);
-        make_plan(cached, params, mode, blur);
+        make_plan(cached, params, (uint8_t)choice);
         s->last_p1 = p1;
         s->last_p2 = p2;
         s->plan_valid = 1;
     } else if (s->last_choice != choice || s->last_attack != attack) {
-        uint8_t mode = (uint8_t)(choice >> 3);
-        uint8_t blur = (uint8_t)(choice & 7);
+        if (s->last_choice != choice) {
+            set_blur(cached, (uint8_t)choice);
+        }
         if (s->last_attack != attack) {
             uint8_t attack_byte = (uint8_t)((attack & 0x7fffffffu) >> 23);
             cached->base_mod_depth = (uint16_t)(2 + ((uint32_t)cached->tone * cached->tone * 30 >> 16)
                                                 + (attack_byte >> 4));
+            cached->mod_depth = cached->base_mod_depth + k_blur_mod[cached->blur];
+            cached->max_delay = cached->base_max_delay + cached->mod_depth + 2;
         }
-        set_choice(cached, mode, blur);
     }
     s->last_choice = (uint8_t)choice;
     s->last_attack = attack;
@@ -424,6 +515,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t mod_phase = s->mod_phase;
     uint32_t diff_pos[DIFF_STAGES];
     uint16_t diff_age[DIFF_STAGES];
+    uint8_t quarter_phase = s->quarter_phase;
+    int32_t quarter_prev[2] = {s->quarter_prev[0], s->quarter_prev[1]};
+    int32_t quarter_hold[2] = {s->quarter_hold[0], s->quarter_hold[1]};
     int32_t damp[CHANNELS];
     for (int st = 0; st < DIFF_STAGES; st++) {
         diff_pos[st] = s->diff_pos[st];
@@ -446,11 +540,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         int32_t right = (in[i * 2 + 1] >> 17) + (in[i * 2 + 3] >> 17);
         int32_t wet_l;
         int32_t wet_r;
-        if (s->filled < p->max_delay)
-            fill(p, s, tank_pos, diff_pos, diff_age, left, right, &wet_l, &wet_r);
-        else
-            run(p, s, tank_pos, diff_pos, diff_age, damp, delay,
+        if (s->filled < p->max_delay) {
+            fill(p, s, tank_pos, diff_pos, diff_age, &quarter_phase, quarter_prev, quarter_hold,
+                 left, right, &wet_l, &wet_r);
+        } else {
+            run(p, s, tank_pos, diff_pos, diff_age, &quarter_phase, quarter_prev, quarter_hold,
+                damp, delay,
                 left, right, &wet_l, &wet_r);
+        }
 
         dst[i * 2] = sat16((previous_l + wet_l) >> 1) * gl_to * 2;
         dst[i * 2 + 1] = sat16((previous_r + wet_r) >> 1) * gr_to * 2;
@@ -472,6 +569,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->diff_pos[st] = diff_pos[st];
         s->diff_age[st] = diff_age[st];
     }
+    s->quarter_phase = quarter_phase;
+    s->quarter_prev[0] = quarter_prev[0];
+    s->quarter_prev[1] = quarter_prev[1];
+    s->quarter_hold[0] = quarter_hold[0];
+    s->quarter_hold[1] = quarter_hold[1];
     for (int c = 0; c < CHANNELS; c++) s->damp[c] = damp[c];
 }
 

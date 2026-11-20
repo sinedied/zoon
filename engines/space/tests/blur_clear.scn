@@ -1,0 +1,11 @@
+# space: normal blur 0 keeps distinct early reflections before the tank tail.
+steps 32
+tail 4
+track fx1
+input impulse 32 0.8
+gain 1
+param p1 220
+param p2 170
+note 0 F3 1
+expect sound 32 44
+expect peak_below 0
