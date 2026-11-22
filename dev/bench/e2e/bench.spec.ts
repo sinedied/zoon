@@ -227,7 +227,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await pick2.selectOption("engines/rebound");
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible({ timeout: 30_000 });
   await expect(fx2.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
-  await expect(fx2.getByRole("slider", { name: "width/mod" })).toBeVisible();
+  await expect(fx2.getByRole("slider", { name: "width", exact: true })).toBeVisible();
   await expect(fx2.getByText("buffer 256 KB (asks 2 MB: fx 2's pool)")).toBeVisible({ timeout: 15_000 });
   await pick2.selectOption("13");
   await expect(fx2.getByRole("slider", { name: "depth", exact: true }).first()).toHaveAttribute("aria-valuenow", "255");

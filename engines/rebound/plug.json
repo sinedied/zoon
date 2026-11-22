@@ -10,7 +10,7 @@
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
-    "parameter_names": ["feedback", "width/mod"]
+    "parameter_names": ["feedback", "width"]
   },
   "presets": "presets.json",
   "doc": {
