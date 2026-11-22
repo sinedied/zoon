@@ -1,4 +1,4 @@
-# spaced: the largest space (30 s at the loop's peak) at key 7 (plain, blur 1): a click still rings 1.6 s on. (The first click, at
+# e/space: the largest space (30 s at the loop's peak) at key 7 (plain, blur 1): a click still rings 1.6 s on. (The first click, at
 # frame 0, falls in the pool's clearing: the second one is heard.)
 tempo 120
 steps 32

@@ -1,5 +1,5 @@
 {
-  "name": "spaced",
+  "name": "espace",
   "kind": "fx",
   "summary": "A four-line reverb after rebonze's: space, tone then grit, and 24 keys of blur in three banks: plain, halo up, down.",
   "memoryslot": 11,
@@ -7,7 +7,7 @@
   "plug": {
     "id": 62914,
     "version": 1,
-    "name": "spaced",
+    "name": "e/space",
     "trackmask": 768,
     "flags": 1,
     "parameter_names": ["space", "tone"]

@@ -1,4 +1,4 @@
-# spaced: key 0 (blur 0): a click's three echoes per side, then the tail starting 1.75 sizes after it, no diffusion.
+# e/space: key 0 (blur 0): a click's three echoes per side, then the tail starting 1.75 sizes after it, no diffusion.
 # (The first click, at frame 0, falls in the pool's clearing: the second one is heard.)
 tempo 120
 steps 32

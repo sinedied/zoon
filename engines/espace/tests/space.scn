@@ -1,4 +1,4 @@
-# spaced: clicks every half beat while space sweeps from 0 to 255: the tank glides (its tail's pitch follows the size),
+# e/space: clicks every half beat while space sweeps from 0 to 255: the tank glides (its tail's pitch follows the size),
 # the input side jumps under dips, the decay goes from 0.2 s to 30 s.
 tempo 120
 steps 64

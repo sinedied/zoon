@@ -32,7 +32,7 @@ for a release. `opz catalog` checks the row. The engines page lists each kind in
 | `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
-| `spaced` | fx | in development | |
+| `espace` | fx | in development | |
 | `lush` | fx | in development | |
 
 ## Folder layout

@@ -68,5 +68,5 @@ probe identity, never released), `retired`.
 | 15 | 10 KB | `ph3` | 62911 | synth | released |
 | 14 | 10 KB | `mf2` | 62912 | synth | scaffolded |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
-| 11 | 10 KB | `spaced` | 62914 | fx | scaffolded (took over retired `space`'s slot and plug id; `space` was never installed) |
+| 11 | 10 KB | `espace` | 62914 | fx | scaffolded (shown as e/space; named `spaced` before, never installed; took over retired `space`'s slot and plug id; `space` was never installed) |
 | 8 | 10 KB | `lush` | 62915 | fx | scaffolded |

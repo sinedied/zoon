@@ -1,4 +1,4 @@
-# spaced: a held 440 Hz sine into a long space at key 21 (halo down, blur 5/7): the tail sinks an octave a pass (220,
+# e/space: a held 440 Hz sine into a long space at key 21 (halo down, blur 5/7): the tail sinks an octave a pass (220,
 # 110 Hz, then the loop's 160 Hz high-pass takes it).
 tempo 120
 steps 64
