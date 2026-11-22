@@ -26,6 +26,9 @@ const LEDS: Record<PageName, string> = {
   mix: "--led-orange",
 };
 
+/** A zone's values: `254` for a single one, `0–127` for a stretch. */
+const range = (z: { from: number; to: number }) => (z.from === z.to ? `${z.from}` : `${z.from}–${z.to}`);
+
 /**
  * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
  * sections of synths, drums, fx and tape fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
@@ -488,15 +491,26 @@ export class OzEnginesView extends LitElement {
       <dd class="text">${k.text}</dd>
       ${
         k.zones.length
-          ? html`<dd class="zones" style="grid-template-columns: ${k.zones.map((z) => `${z.to - z.from + 1}fr`).join(" ")}">
+          ? html`<dd class="zones" style="grid-template-columns: ${this.#columns(k.zones)}">
             ${k.zones.map(
               (z) =>
-                html`<span title="${z.name} ${z.from}–${z.to}"><b>${z.name}</b><span class="label">${z.from}–${z.to}</span></span>`,
+                html`<span title="${z.name} ${range(z)}"><b>${z.name}</b><span class="label">${range(z)}</span></span>`,
             )}
           </dd>`
           : nothing
       }
     </div>`;
+  }
+
+  /**
+   * Each zone as wide as its share of the travel, but never narrower than its name and range on a line (a one-value
+   * zone included), up to 1/(n + 1) of the strip so the floors alone always fit.
+   */
+  #columns(zones: KnobView["zones"]) {
+    const cap = `${(100 / (zones.length + 1)).toFixed(2)}%`;
+    return zones
+      .map((z) => `minmax(min(${z.name.length + range(z).length + 3}ch, ${cap}), ${z.to - z.from + 1}fr)`)
+      .join(" ");
   }
 
   /** A page of knobs under its LED; the knobs with no dial under an unlit one. */

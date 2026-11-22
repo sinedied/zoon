@@ -71,11 +71,11 @@ and P2 (blue), the knobs that do something else than on TE's engines, and a key 
 }
 ```
 
-`zones` (optional, any knob) split a knob's 0–255 travel where it changes job. The key map names the 24 keys after
-the key table's rows (`false`: none). `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in its
-ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
-`<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev
-server (`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
+`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. The key map
+names the 24 keys after the key table's rows (`false`: none). `icon.svg`: square `viewBox`, one colour (the app draws
+it as a mask in its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`,
+never an inner `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
+(`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
 
 ## What the app embeds
 
