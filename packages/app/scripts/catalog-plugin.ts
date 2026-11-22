@@ -7,8 +7,9 @@
  *   `npm run opz -- build`), so a fresh build can be tried on an OP-Z; so are the test engines of
  *   `dev/test-engines/` (they share one probe identity: the newest build wins).
  *
- * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md`, for the
- * engines page. Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
+ * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md` (its status
+ * and the row's place), for the engines page. Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a
+ * bad one fails the build.
  */
 
 import { createHash } from "node:crypto";
@@ -61,6 +62,12 @@ function sources(dir: string, manifest: EngineManifest, enginePath: string): str
   return [join(dir, "plug.json"), join(dir, manifest.presets ?? "presets.json"), enginePath, ...optional];
 }
 
+/** Its row of the status table in `engines/README.md`: the engine's status and the row's place. */
+interface Row {
+  status?: EngineStatus;
+  order: number;
+}
+
 /** The entry of the engine folder `dir` (`where` names it in errors), its binary and a dev label. */
 function entryFrom(
   dir: string,
@@ -68,7 +75,7 @@ function entryFrom(
   manifest: EngineManifest,
   enginePath: string,
   label: string | null,
-  status?: EngineStatus,
+  row?: Row,
 ): CatalogEntry {
   const engine = readFileSync(enginePath);
   const report = verifyEngine(new Uint8Array(engine), manifest);
@@ -86,7 +93,8 @@ function entryFrom(
   };
   const icon = readIcon(dir, where);
   if (icon) entry.icon = icon;
-  if (status) entry.status = status;
+  if (row?.status) entry.status = row.status;
+  if (row) entry.order = row.order;
   if (label) entry.label = label;
   return entry;
 }
@@ -104,11 +112,13 @@ function readIcon(dir: string, where: string): string | undefined {
   return svg;
 }
 
-/** Each engine's status from the table in `engines/README.md`. */
-function readStatuses(enginesDir: string): Map<string, EngineStatus> {
+/** Each engine's row of the table in `engines/README.md`. */
+function readRows(enginesDir: string): Map<string, Row> {
   const file = join(enginesDir, "README.md");
   const rows = existsSync(file) ? parseEngineStatus(readFileSync(file, "utf8")) : [];
-  return new Map(rows.flatMap((r) => (isEngineStatus(r.status) ? [[r.engine, r.status] as const] : [])));
+  return new Map(
+    rows.map((r, order) => [r.engine, isEngineStatus(r.status) ? { status: r.status, order } : { order }] as const),
+  );
 }
 
 function folders(dir: string): string[] {
@@ -125,7 +135,7 @@ function readManifest(dir: string): EngineManifest {
 
 function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
   const found: Found[] = [];
-  const statuses = readStatuses(enginesDir);
+  const rows = readRows(enginesDir);
   for (const folder of folders(enginesDir)) {
     const dir = join(enginesDir, folder);
     const manifest = readManifest(dir);
@@ -134,7 +144,7 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
     if (!enginePath) continue;
     const label = enginePath === built ? "dev build" : null;
-    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, statuses.get(manifest.name));
+    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name));
     found.push({
       entry,
       folder: dir,

@@ -224,6 +224,8 @@ export interface CatalogEntry {
   icon?: string;
   /** Its row in the status table of engines/README.md. */
   status?: EngineStatus;
+  /** That row's place in the table: the engines page lists each group in this order. */
+  order?: number;
   /** Dev server only: where an unreleased binary comes from ("dev build", "test engine host_probe"). */
   label?: string;
 }

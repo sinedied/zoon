@@ -131,12 +131,14 @@ describe("engine docs", () => {
     ]);
   });
 
-  it("sorts engines into the guide's sections", () => {
+  it("sorts engines into the guide's sections, in the status table's order", () => {
     const tape = docView(entry({ name: "gate", kind: "fx", tape: true }, { name: "gate", trackmask: 0x400 }));
     const b = docView(entry({}, { name: "b" }));
     const a = docView(entry({}, { name: "a" }));
-    expect(docSections([tape, b, a]).map((s) => [s.group, s.engines.map((v) => v.name)])).toEqual([
-      ["synth", ["a", "b"]],
+    const z = docView({ ...entry({}, { name: "z" }), order: 9 });
+    const y = docView({ ...entry({}, { name: "y" }), order: 2 });
+    expect(docSections([tape, b, z, a, y]).map((s) => [s.group, s.engines.map((v) => v.name)])).toEqual([
+      ["synth", ["y", "z", "a", "b"]],
       ["tape fx", ["gate"]],
     ]);
   });

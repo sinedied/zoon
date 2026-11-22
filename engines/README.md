@@ -16,7 +16,7 @@ An engine goes through three states:
 `opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
 first hardware test. An engine keeps its plug id through all three: a released engine updates the build tried on an
 OP-Z in place (raise the versions). CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required
-for a release. `opz catalog` checks the row.
+for a release. `opz catalog` checks the row. The engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
@@ -28,8 +28,8 @@ for a release. `opz catalog` checks the row.
 | `gater` | tape fx | in development | |
 | `orbit` | tape fx | in development | |
 | `grit` | tape fx | in development | |
-| `bonze` | synth | experimental | |
 | `ph3` | synth | released | 112–137 per voice by model, worst block 161 |
+| `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
 | `space` | fx | in development | |

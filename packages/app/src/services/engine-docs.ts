@@ -104,6 +104,8 @@ export interface EngineDocView {
   summary: string;
   icon?: string;
   status?: EngineStatus;
+  /** Its row's place in the status table: its place in its section. */
+  order?: number;
   p1: ParamView;
   p2: ParamView;
   /** The track's pages in device order, P1 and P2 first on sound, then the knobs with no dial; empty ones left out. */
@@ -187,6 +189,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
     summary: m.summary,
     icon: entry.icon,
     status: entry.status,
+    order: entry.order,
     p1,
     p2,
     pages,
@@ -194,11 +197,15 @@ export function docView(entry: CatalogEntry): EngineDocView {
   };
 }
 
-/** The documented engines in the guide's sections: synths, drums, fx, tape fx (empty ones left out), by name. */
+/**
+ * The documented engines in the guide's sections: synths, drums, fx, tape fx (empty ones left out), each in the status
+ * table's order, the engines without a row last by name.
+ */
 export function docSections(views: readonly EngineDocView[]): Array<{ group: EngineGroup; engines: EngineDocView[] }> {
+  const place = (v: EngineDocView) => v.order ?? Number.POSITIVE_INFINITY;
   return GROUP_ORDER.map((group) => ({
     group,
-    engines: views.filter((v) => v.group === group).sort((a, b) => a.name.localeCompare(b.name)),
+    engines: views.filter((v) => v.group === group).sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name)),
   })).filter((s) => s.engines.length > 0);
 }
 
