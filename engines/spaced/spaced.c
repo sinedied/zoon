@@ -20,10 +20,16 @@
  *         LFOs -> Schroeder allpass (g = 0.7 blur) -> 1-pole low-pass (tone) -> 1-pole high-pass 160 Hz -> output
  *         taps; x the RT60 gain -> 4 x 4 Householder -> back into the lines with the tank input
  *   output: two Hadamard rows of the lines (L, R) / 4 + the echoes, x the wet level
- * Space and blur change the delay lengths through 50 ms crossfades of the old and new reads (no pitch bend); the
- * smoothed parameters (decay, tone, blur) follow 50 ms one-poles per block; the reverb sleeps after its tail dies.
+ * The smoothed parameters (decay, tone, blur) follow 50 ms one-poles per block; the reverb sleeps after its tail dies.
  *
- * The one simplification (approved): the diffuser, the blend and the tank run at 22.05 kHz. The tail start is
+ * Two changes to the flow (approved):
+ * - Space and blur move the delays without rebonze's 50 ms crossfades (every read twice): the tank's lines and
+ *   allpasses glide (tweaks `glide`, a one-pole of 200 ms, and `rate`, at most 24 semitones per second: a resized
+ *   recirculating line carries its tail along, whose pitch follows the size, an octave down per doubling); the input
+ *   side (tail start, echoes, diffuser) jumps at the bottom of a dip, ~3 ms down and ~3 ms up, of the tank's input and
+ *   the echoes (the tail is never dipped). A dip starts when blur moved, space moved by 1/8 of the size, or rested
+ *   25 ms off the delays' target, at most one per ~50 ms.
+ * - The diffuser, the blend and the tank run at 22.05 kHz. The tail start is
  * averaged in pairs (its FIR, 3 taps, keeps the four softenings' response to 10 kHz over the average), the tank's
  * filters, softening and gains are set for the half rate (the low-pass's input x the 44.1 kHz high-pass's passband
  * over the half-rate one's, so the loop's peak gain, and rebonze's 0.999 clamp, stay as at 44.1 kHz), and the rows
@@ -38,6 +44,7 @@
 #include "opz_dsp.h"
 #include "opz_engine.h"
 #include "opz_shape.h"
+#include "opz_tweak.h"
 
 #define BLOCK  OPZ_BLOCK_FRAMES
 #define N      4                    /* lines, diffuser channels */
@@ -61,14 +68,19 @@
 #define SOFT2_B        2102
 #define IN_NORM        23170        /* 1/sqrt 2: L on the even channels, R on the odd, Q15 */
 #define PARAM_COEF     1875         /* 1 - exp(-64 / (0.05 s x sr)): the 50 ms one-poles per block, Q16 */
-#define JUMP_INC1      486958       /* 1 / (0.05 s x 44.1 kHz) per frame, Q30 */
-#define JUMP_INC2      973915       /* the same per half-rate frame */
-#define ONE_Q30        0x40000000
+#define DIP_SPACE      2398         /* a space change (Q16) moving the size by 1/8: the input side dips at once */
+#define REST_BLOCKS    17           /* ~25 ms of a still space target: a dip to land on it */
+#define DIP_GAP        32           /* blocks (~46 ms) after a dip before the next may start */
+#define GLIDE_SNAP     64           /* the glided size lands on its target within 1/1024 frame (Q16) */
+#define GLIDE_K        137212       /* log2(e) x 64 / 44.1 kHz x 1000, Q16: a one-pole of T ms per block is
+                                     * 1 - 2^-(GLIDE_K / T) */
+#define RATE_K         519423       /* 64 / (12 x 44100) x 2^32: a glide of R semitones per second is
+                                     * 2^((R RATE_K >> 16) / 2^16) per block */
 #define LFO_HZ_INC     6233059u     /* phase per block for 1 Hz */
 #define QUIET_IN       2147         /* -120 dB, Q31 */
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
 #define CLEAR_BYTES    65536        /* per block while the pool is cleared (about 256 cycles per sample) */
-#define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 232 KB used) */
+#define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
 
 /* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
  * of the total spread); its shuffles and polarity flips are in k_lanes. */
@@ -158,15 +170,20 @@ typedef struct Line32 {
     int32_t pos;
 } Line32;
 
-/* Delay lengths set by space and blur (frames; Q8 for the sizes compared and interpolated): the tail start and the
- * echoes at 44.1 kHz, the rest at 22.05 kHz. */
+/* The input side's delays, set by space and blur (frames; Q8 for the sizes): the tail start and the echoes at
+ * 44.1 kHz, the diffuser at 22.05 kHz. They jump at the bottom of a dip; the tank's lines glide instead. */
 typedef struct Geo {
     int32_t size, spread, late_q8;  /* Q8: size and spread at half rate, late at full rate */
     int32_t late;                   /* the tail start's delay */
     int32_t echo[2][TAPS];
     int32_t diff[STEPS][N];
-    int32_t line[N], ap[N];
 } Geo;
+
+/* The dips' echo gains, made once: per side and dip block, per frame, g0 | g1 and g2 x the envelope, Q15 (one row
+ * more: the echo asm reads one past). */
+typedef struct Tabs {
+    int32_t echo[2][4][BLOCK + 1][2];
+} Tabs;
 
 /* Per block coefficients (Q15 unless said), kept while the smoothed parameters and the size don't move. */
 typedef struct Coef {
@@ -187,9 +204,20 @@ typedef struct Ctl {
     Line32 tank[N];
     int32_t *ap;                    /* N allpass lines of AP_LEN, Q23 */
     int32_t ap_pos;
-    Geo geo[2];                     /* the current geometry, and the target while jumping */
-    int32_t jumping, jump;          /* jump: the crossfade's position, Q30 */
-    int32_t space_t, blur_t;        /* the targets geo[1] was made for (-1: none) */
+    Tabs *tabs;
+    Geo geo;                        /* the input side's delays */
+    int32_t space_g, blur_g;        /* the targets geo was made for */
+    int32_t space_p, still;         /* the last block's space target, and blocks it stayed */
+    int32_t dip, gap;               /* the input side's dip: its block, 1 .. 4 (0: none); blocks before the next */
+    int32_t gsz;                    /* the tank's glided size, half-rate frames Q16 */
+    int32_t tsz, tsz_space;         /* its target, and the space target it was made for */
+    int32_t glide_t, rate_t;        /* the tweaks glide_a and glide_r were made for (0: none yet) */
+    int32_t glide_a, glide_r;       /* the glide's one-pole and its step's cap per block, a share of the size (Q16) */
+    int32_t ld[N];                  /* each tank line's delay at the end of the last block, frames Q16 */
+    int32_t lt[N], apt[N];          /* the lines' and allpasses' delays for gsz (frames Q16, frames) */
+    int32_t apd[N];                 /* each tank allpass's delay, frames */
+    int32_t ap_turn;                /* the line whose allpass may move this block: ap_turn & 3 */
+    int32_t coef_skip;              /* the coefficients were made last block (while they move: every other block) */
     int32_t space_s, color_s, blur_s;   /* smoothed parameters, Q16 */
     Coef k;
     int32_t mod[N];                 /* each line's modulation at the end of the last block, half-rate frames Q16 */
@@ -216,7 +244,6 @@ typedef struct Scratch {
     int16_t v[N][HB];               /* the diffuser's output (half rate) */
     int32_t tin[N][HB];             /* the tank's input: the blur blend, Q23 */
     int32_t o[N][HB];               /* the lines after their filters, Q23 */
-    int32_t yb[HB];                 /* a line's reads at the crossfade's new geometry */
 } Scratch;
 
 typedef struct State {
@@ -237,14 +264,12 @@ static const ModuleCallbackInterface *s_cb;
 #define INLINE static inline __attribute__((always_inline))
 /* Rare per-block or one-off code, compiled for size (the slot is 10 KB). */
 #if defined(__GNUC__) && !defined(__clang__)
-#define COLD static __attribute__((noinline, optimize("Os")))
-/* Loops GCC must not turn into memcpy or memset calls (there are none on the device) */
-#define NO_LIBCALLS static __attribute__((noinline, optimize("Os", "no-tree-loop-distribute-patterns")))
-#define NO_LIBCALLS_FAST static __attribute__((noinline, optimize("no-tree-loop-distribute-patterns")))
+/* Loops GCC must not turn into memcpy or memset calls (there are none on the device): COLD's, NO_LIBCALLS' */
+#define COLD static __attribute__((noinline, optimize("Os", "no-tree-loop-distribute-patterns")))
+#define NO_LIBCALLS static __attribute__((noinline, optimize("no-tree-loop-distribute-patterns")))
 #else
 #define COLD static __attribute__((noinline))
 #define NO_LIBCALLS static __attribute__((noinline))
-#define NO_LIBCALLS_FAST static __attribute__((noinline))
 #endif
 
 /* (c x d) >> 15 for a Q15 coefficient c (0 .. 32767) held in the high half of `ch`, and any d: 32 x 16, three
@@ -338,6 +363,8 @@ INLINE int32_t soften16(int32_t x, int32_t z) { return x - ((mul16i(SOFT_B, x - 
 static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 static inline int32_t maxi(int32_t a, int32_t b) { return a > b ? a : b; }
 static inline int32_t absi(int32_t a) { return a < 0 ? -a : a; }
+/* floor(a k / 2^16) for a 16-bit k, exactly, inline: mulu's for small constants. */
+static inline uint32_t mulk(uint32_t a, uint32_t k) { return (a >> 16) * k + (((a & 0xffffu) * k) >> 16); }
 /* Per-block maths, out of line (the slot is 10 KB). */
 static __attribute__((noinline)) uint32_t mulu(uint32_t a, uint32_t b) { return opz_mul_u32_shr16(a, b); }
 static __attribute__((noinline)) uint32_t exp2q(int32_t x) { return opz_exp2_q16(x); }
@@ -428,9 +455,15 @@ static inline void advance32(Line32 *l)
 
 static int32_t round8(int32_t q8) { return (q8 + 128) >> 8; }
 
+/* The size for a space (Q16, 0 .. 1): 5 .. 125 ms, 44.1 kHz frames Q8. */
+static int32_t size1_q8(int32_t space)
+{
+    return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)space, LOG2_MAX_Q16)));
+}
+
 COLD void geometry(Geo *g, const Ctl *c, int32_t space, int32_t blur)
 {
-    int32_t size1 = (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)space, LOG2_MAX_Q16)));   /* 44.1 kHz */
+    int32_t size1 = size1_q8(space);                                                                  /* 44.1 kHz */
     int32_t size = size1 >> 1;                                                                        /* 22.05 kHz */
     int32_t lo = size >> 2, hi = maxi(size << 3, BLOOM_Q8);
     int32_t spread = lo + (int32_t)mulu((uint32_t)(hi - lo), (uint32_t)blur);
@@ -445,27 +478,28 @@ COLD void geometry(Geo *g, const Ctl *c, int32_t space, int32_t blur)
     for (int st = 0; st < STEPS; st++)
         for (int ch = 0; ch < N; ch++) {
             int32_t len = st ? c->bank[st - 1][ch].len : c->bank0[ch & 1].len;
-            g->diff[st][ch] = clampi(round8((int32_t)mulu((uint32_t)spread, k_step_delay[st][ch])), 0, len - HB - 2);
+            g->diff[st][ch] = clampi(round8((int32_t)mulk((uint32_t)spread, k_step_delay[st][ch])), 0, len - HB - 2);
         }
+}
+
+/* A tank line's delay for the glided size (frames Q16), and its allpass's (frames). */
+static int32_t line_q16(const Ctl *c, int ch)
+{
+    return clampi((int32_t)mulu((uint32_t)c->gsz, k_line[ch]), 4 << 16, (c->tank[ch].len - HB - 64) << 16);
+}
+
+static int32_t ap_frames(const Ctl *c, int ch)
+{
+    return clampi((int32_t)((mulk((uint32_t)c->gsz, k_ap[ch]) + 32768u) >> 16), 1, AP_LEN - 1);
+}
+
+/* The tank's lines' and allpasses' delays for the glided size. */
+static void targets(Ctl *c)
+{
     for (int ch = 0; ch < N; ch++) {
-        g->line[ch] = clampi(round8((int32_t)mulu((uint32_t)size, k_line[ch])), 4, c->tank[ch].len - HB - 64);
-        g->ap[ch] = clampi(round8((int32_t)mulu((uint32_t)size, k_ap[ch])), 1, AP_LEN - 1);
+        c->lt[ch] = line_q16(c, ch);
+        c->apt[ch] = ap_frames(c, ch);
     }
-}
-
-/* A Geo copy as a word loop (a struct copy inlines 34 moves, or calls memcpy under Os). */
-NO_LIBCALLS void copy_geo(Geo *d, const Geo *s)
-{
-    const int32_t *a = (const int32_t *)s;
-    int32_t *b = (int32_t *)d;
-    for (uint32_t i = 0; i < sizeof(Geo) / 4; i++) b[i] = a[i];
-}
-
-static int differs(int32_t a, int32_t b) { return absi(a - b) > (b >> 10); }
-
-static int geo_differs(const Geo *a, const Geo *b)
-{
-    return differs(a->size, b->size) || differs(a->spread, b->spread) || differs(a->late_q8, b->late_q8);
 }
 
 /* ---- layout ---------------------------------------------------------------------------------------------------- */
@@ -498,6 +532,8 @@ COLD uint32_t layout(State *s)
     opz_clear(c, sizeof(Ctl));
     p += (sizeof(Ctl) + 3) & ~3u;
     p += (sizeof(Scratch) + 3) & ~3u;
+    c->tabs = (Tabs *)p;
+    p += sizeof(Tabs);
     int32_t smax1 = (int32_t)mulu(MIN_SIZE_Q8, exp2q(LOG2_MAX_Q16)), smax = smax1 >> 1;   /* Q8, full and half rate */
     int32_t spread = maxi(smax << 3, BLOOM_Q8);
     for (int i = 0; i < 2; i++) line(&c->in[i], &p, (int32_t)mulu((uint32_t)smax1, k_er_time[1][2]) / 256 + BLOCK + 4);
@@ -551,15 +587,8 @@ void onNoteOff(int note, void *state)
     (void)state;
 }
 
-/* ---- DSP stages: each runs a block; J: the geometry crossfades (every read twice) ------------------------------- */
+/* ---- DSP stages: each runs a block ------------------------------------------------------------------------------- */
 
-/* The crossfade's weight at a block's frames: xj (Q30) at its first frame minus one step, + a step per frame
- * (xstep1 at 44.1 kHz, xstep2 at 22.05 kHz). */
-INLINE int32_t xfade(int32_t a, int32_t b, int32_t xj) { return a + mulq(xj >> 15, b - a); }
-INLINE int32_t xstep1(int32_t xj) { xj += JUMP_INC1; return xj > ONE_Q30 - 1 ? ONE_Q30 - 1 : xj; }
-INLINE int32_t xstep2(int32_t xj) { xj += JUMP_INC2; return xj > ONE_Q30 - 1 ? ONE_Q30 - 1 : xj; }
-
-/* One side: the input into its line (half scale); returns whether it held anything above -90 dB. */
 #if defined(__bfin__)
 /* Both sides: 4 bundles per frame, the inputs' high halves packed and halved (in >> 17), stored as L and R; loud
  * when a frame is outside 0 and -1 (the halves' running max above 0 or min below -1). The last frame is peeled: no
@@ -641,11 +670,14 @@ __asm__(".section .text.spaced_soften,\"ax\",@progbits\n"
         "\t.text\n");
 #endif
 
-/* One side's echoes without a crossfade: e = (g0 e0 + g1 e1 + g2 e2) >> 15, es = soften16(e, ze) << 8, the low-pass
- * and high-pass (Q23), x their level, into eo. st = soft_echo[s] (ze), then er_lp[s], er_hp[s] (stride 8 bytes);
- * k = g0 | g1, g2, SOFT_B | 16384, 1, the low-pass's 1 - d | d, the high-pass's, the level (high half). */
+/* One side's echoes: e = (g0 e0 + g1 e1 + g2 e2) >> 15, es = soften16(e, ze) << 8, the low-pass and high-pass
+ * (Q23), x their level, into eo. The gains come in rows (g0 | g1, g2), one per frame in a dip (the envelope in them),
+ * else one row for the block. st = soft_echo[s] (ze), then er_lp[s], er_hp[s] (stride 8 bytes); k = the rows, the
+ * stride between rows' second and next first words (bytes: -4 for one row, +4 for one per frame), SOFT_B | 16384, 1,
+ * the low-pass's 1 - d | d, the high-pass's, the level (high half). */
 #if defined(__bfin__)
-/* 23 bundles per frame: the taps through P0 .. P2, the coefficients reloaded through P3 beside the ALU, soften16's
+/* 23 bundles per frame: the taps through P0 .. P2, the gains through I1 and the coefficients through P3, reloaded
+ * beside the ALU, soften16's
  * (int16)(e - ze) as the low half of the difference; the frame goes out in the next frame's first bundle. Reads one
  * frame past each tap's run (unused, inside the line's guard). */
 void spaced_echo(const int16_t *e0, const int16_t *e1, const int16_t *e2, int32_t *eo, int32_t *st, const int32_t *k);
@@ -657,13 +689,14 @@ __asm__(".section .text.spaced_echo,\"ax\",@progbits\n"
         "\tP0 = R0;\n\tP1 = R1;\n\tP2 = R2;\n"
         "\tR0 = [SP + 40];\n\tI0 = R0;\n"
         "\tP4 = [SP + 44];\n\tP3 = [SP + 48];\n"
+        "\tR3 = [P3];\n\tI1 = R3;\n\tR3 = [P3 + 4];\n\tM1 = R3;\n"
         "\tR5 = [P4];\n\tR6 = [P4 + 8];\n\tR7 = [P4 + 16];\n"
-        "\tR3 = [P3];\n"
+        "\tR3 = [I1++];\n"
         "\tR0 = W[P0++] (X);\n\tR1 = W[P1++] (X);\n\tR2 = W[P2++] (X);\n"
         "\tP5 = 64 (X);\n"
         "\tA0 = R3.L * R0.L (IS);\n"
         "\tLSETUP(1f, 2f) LC0 = P5;\n"
-        "1:\tA0 += R3.H * R1.L (IS) || R4 = [P3 + 4] || NOP;\n"             /* the taps */
+        "1:\tA0 += R3.H * R1.L (IS) || R4 = [I1 ++ M1] || NOP;\n"          /* the taps */
         "\tR0 = (A0 += R4.L * R2.L) (IS) || R3 = [P3 + 8] || NOP;\n"
         "\tR2 = R0 >>> 15 || R4 = [P3 + 12] || NOP;\n"                       /* e */
         "\tR1 = R2 - R5 (NS);\n"                                             /* soften16 */
@@ -682,7 +715,7 @@ __asm__(".section .text.spaced_echo,\"ax\",@progbits\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR7 = (A0 += A1);\n"
         "\tR4 = R6 - R7 (S);\n"                                              /* x the level */
-        "\tA1 = R3.H * R4.L (M), A0 = R3.H * R4.H || R3 = [P3] || NOP;\n"
+        "\tA1 = R3.H * R4.L (M), A0 = R3.H * R4.H || R3 = [I1++] || NOP;\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR4 = (A0 += A1);\n"
         "2:\tA0 = R3.L * R0.L (IS) || [I0++] = R4 || NOP;\n"
@@ -691,92 +724,74 @@ __asm__(".section .text.spaced_echo,\"ax\",@progbits\n"
         "\tRTS;\n"
         "\t.size _spaced_echo, . - _spaced_echo\n"
         "\t.text\n");
-#endif
-
-/* One side's echoes, softened, filtered and x their level, into echo; with J (a crossfade) its tail start too (the
- * tail start's crossfade into pl). */
-INLINE void side(Ctl *c, Scratch *x, int s, int32_t xj0, const int J)
+#else
+/* The C reference: gains from rows of g0 | g1, g2, `gs` words apart (0: one row for the block). */
+static void side(Ctl *c, Scratch *x, int s, const int32_t *g, int32_t gs)
 {
-    const Geo *ga = &c->geo[0], *gb = &c->geo[1];
     const Line *l = &c->in[s];
-    const int16_t *ra = run_at(l, ga->late), *rb = run_at(l, gb->late);
-    const int16_t *e0 = run_at(l, ga->echo[s][0]), *e1 = run_at(l, ga->echo[s][1]), *e2 = run_at(l, ga->echo[s][2]);
-    const int16_t *f0 = run_at(l, gb->echo[s][0]), *f1 = run_at(l, gb->echo[s][1]), *f2 = run_at(l, gb->echo[s][2]);
-    const int32_t g0 = k_er_gain[s][0], g1 = k_er_gain[s][1], g2 = k_er_gain[s][2];
-    int16_t *pl = (int16_t *)x->pk + s;                      /* stride 2: this side's halves */
+    const int16_t *e0 = run_at(l, c->geo.echo[s][0]), *e1 = run_at(l, c->geo.echo[s][1]), *e2 = run_at(l, c->geo.echo[s][2]);
     int32_t *eo = x->echo[s];
-    int32_t z = c->soft_tail[s], ze = c->soft_echo[s], lp = c->er_lp[s], hp = c->er_hp[s];
+    int32_t ze = c->soft_echo[s], lp = c->er_lp[s], hp = c->er_hp[s];
     const int32_t kd = pack2(32768 - c->k.damp, c->k.damp), kh = pack2(32768 - HP_A, HP_A), er = c->k.er_level << 16;
-    int32_t xj = xj0;
-    for (int t = 0; t < BLOCK; t++) {
-        int32_t e;
-        if (J) {
-            xj = xstep1(xj);
-            int32_t a = xfade(ra[t], rb[t], xj);
-            pl[2 * t] = (int16_t)soften16(a, z);
-            z = a;
-            e = mul16i(g0, xfade(e0[t], f0[t], xj)) + mul16i(g1, xfade(e1[t], f1[t], xj))
-                + mul16i(g2, xfade(e2[t], f2[t], xj));
-        } else {
-            e = mul16i(g0, e0[t]) + mul16i(g1, e1[t]) + mul16i(g2, e2[t]);
-        }
-        e >>= 15;
+    for (int t = 0; t < BLOCK; t++, g += gs) {
+        int32_t e = (mul16i(g[0], e0[t]) + mul16i(g[0] >> 16, e1[t]) + mul16i(g[1], e2[t])) >> 15;
         int32_t es = soften16(e, ze) << 8;                   /* Q23 */
         ze = e;
         lp = dot2(kd, lp, es);
         hp = dot2(kh, hp, lp);
         eo[t] = mulh(er, lp - hp);
     }
-    if (J) c->soft_tail[s] = z;
     c->soft_echo[s] = ze;
     c->er_lp[s] = lp;
     c->er_hp[s] = hp;
 }
+#endif
 
-/* While crossfading the echoes always run (at level 0 when off: the same output). */
-static __attribute__((noinline)) void stage_sides(Ctl *c, Scratch *x, int32_t xj0, int J, int E)
+/* The tail start, softened, both sides into pk; the echoes when on (E), their gains x the dip's envelope in a dip. */
+static __attribute__((noinline)) void stage_sides(Ctl *c, Scratch *x, int E)
 {
-    if (J) {
-        for (int s = 0; s < 2; s++) side(c, x, s, xj0, 1);
-    } else {
-        const int16_t *l = run_at(&c->in[0], c->geo[0].late), *r = run_at(&c->in[1], c->geo[0].late);
+    const int16_t *l = run_at(&c->in[0], c->geo.late), *r = run_at(&c->in[1], c->geo.late);
 #if defined(__bfin__)
-        spaced_soften(l, r, x->pk, c->soft_tail);
-        c->soft_tail[0] = l[BLOCK - 1];
-        c->soft_tail[1] = r[BLOCK - 1];
+    spaced_soften(l, r, x->pk, c->soft_tail);
+    c->soft_tail[0] = l[BLOCK - 1];
+    c->soft_tail[1] = r[BLOCK - 1];
 #else
-        for (int s = 0; s < 2; s++) {
-            const int16_t *ra = s ? r : l;
-            int16_t *pl = (int16_t *)x->pk + s;
-            int32_t z = c->soft_tail[s];
-            for (int t = 0; t < BLOCK; t++) {
-                pl[2 * t] = (int16_t)soften16(ra[t], z);
-                z = ra[t];
-            }
-            c->soft_tail[s] = z;
+    for (int s = 0; s < 2; s++) {
+        const int16_t *ra = s ? r : l;
+        int16_t *pl = (int16_t *)x->pk + s;
+        int32_t z = c->soft_tail[s];
+        for (int t = 0; t < BLOCK; t++) {
+            pl[2 * t] = (int16_t)soften16(ra[t], z);
+            z = ra[t];
         }
-#endif
-        if (E) {
-#if defined(__bfin__)
-            int32_t k[7];
-            k[2] = pack2(SOFT_B, 16384);
-            k[3] = 1;
-            k[4] = pack2(32768 - c->k.damp, c->k.damp);
-            k[5] = pack2(32768 - HP_A, HP_A);
-            k[6] = c->k.er_level << 16;
-            for (int s = 0; s < 2; s++) {
-                const Line *l = &c->in[s];
-                const int32_t *d = c->geo[0].echo[s];
-                k[0] = pack2(k_er_gain[s][0], k_er_gain[s][1]);
-                k[1] = k_er_gain[s][2];
-                spaced_echo(run_at(l, d[0]), run_at(l, d[1]), run_at(l, d[2]), x->echo[s], &c->soft_echo[s], k);
-            }
-#else
-            for (int s = 0; s < 2; s++) side(c, x, s, xj0, 0);
-#endif
-        }
+        c->soft_tail[s] = z;
     }
-    if (J || E) {
+#endif
+    if (E) {
+        int32_t rest[2];                                     /* one row of gains outside a dip */
+#if defined(__bfin__)
+        int32_t k[7];
+        k[2] = pack2(SOFT_B, 16384);
+        k[3] = 1;
+        k[4] = pack2(32768 - c->k.damp, c->k.damp);
+        k[5] = pack2(32768 - HP_A, HP_A);
+        k[6] = c->k.er_level << 16;
+#endif
+        for (int s = 0; s < 2; s++) {
+            const int32_t *g = rest;
+            rest[0] = pack2(k_er_gain[s][0], k_er_gain[s][1]);
+            rest[1] = k_er_gain[s][2];
+            if (c->dip) g = c->tabs->echo[s][c->dip - 1][0];
+#if defined(__bfin__)
+            const Line *ln = &c->in[s];
+            const int32_t *d = c->geo.echo[s];
+            k[0] = (int32_t)g;
+            k[1] = c->dip ? 4 : -4;
+            spaced_echo(run_at(ln, d[0]), run_at(ln, d[1]), run_at(ln, d[2]), x->echo[s], &c->soft_echo[s], k);
+#else
+            side(c, x, s, g, c->dip ? 2 : 0);
+#endif
+        }
         c->echo_on = 1;
     } else {
         for (int s = 0; s < 2; s++) c->soft_echo[s] = c->er_lp[s] = c->er_hp[s] = 0;
@@ -955,6 +970,83 @@ static void dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const
 }
 #endif
 
+/* The same in a dip: the four reads x the envelope first, e (Q15) from env, + denv per frame (env, denv: e | e). The
+ * asm, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated: floor(u e / 2^15)), then
+ * dstep's five ALU bundles, the next frame's loads and the stores beside them, and e + de. */
+#if defined(__bfin__)
+void spaced_dstep_e(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0,
+                    int16_t *w1, int16_t *w2, int16_t *w3, int32_t env, int32_t denv);
+__asm__(".section .text.spaced_dstep_e,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_dstep_e, STT_FUNC\n"
+        "_spaced_dstep_e:\n"
+        "\t[--SP] = (R7:4, P5:3);\n"
+        "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
+        "\tR0 = [SP + 40];\n\tI3 = R0;\n"
+        "\tP0 = [SP + 44];\n\tP1 = [SP + 48];\n\tP2 = [SP + 52];\n\tP3 = [SP + 56];\n"
+        "\tR5 = [SP + 60];\n\tR4 = [SP + 64];\n"
+        "\tP5 = 32 (X);\n"
+        "\tMNOP || R0.L = W[I0++] || R1.L = W[I2++];\n"
+        "\tMNOP || R0.H = W[I1++] || R1.H = W[I3++];\n"
+        "\tLSETUP(1f, 2f) LC0 = P5;\n"
+        "1:\tR0.H = R0.H * R5.H, R0.L = R0.L * R5.L (T);\n"
+        "\tR1.H = R1.H * R5.H, R1.L = R1.L * R5.L (T);\n"
+        "\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
+        "\tR6.L = R2.L + R2.H (S) || R0.H = W[I1++] || R1.H = W[I3++];\n"
+        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || NOP;\n"
+        "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
+        "\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
+        "2:\tR5 = R5 +|+ R4 || W[P3++] = R7 || NOP;\n"
+        "\t(R7:4, P5:3) = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _spaced_dstep_e, . - _spaced_dstep_e\n"
+        "\t.text\n");
+#define dstep_e spaced_dstep_e
+#else
+static void dstep_e(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0,
+                    int16_t *w1, int16_t *w2, int16_t *w3, int32_t env, int32_t denv)
+{
+    int32_t e = (int16_t)env, de = (int16_t)denv;
+    for (int t = 0; t < HB; t++, e += de) {
+        int32_t y[N];
+        lanes((xl[t] * e) >> 15, (xh[t] * e) >> 15, (yl[t] * e) >> 15, (yh[t] * e) >> 15, -1, 1, 1, y);
+        w0[t] = (int16_t)y[0];
+        w1[t] = (int16_t)y[1];
+        w2[t] = (int16_t)y[2];
+        w3[t] = (int16_t)y[3];
+    }
+}
+#endif
+
+/* A dip's half-rate envelope per block (Q15, at its first frame and its step): down to 0 at the second block's last
+ * frame, up from 0 at the third's first (the delays jump between them), 1 again after the fourth. */
+static const int16_t k_env[4][2] = { { 32256, -512 }, { 15872, -512 }, { 0, 512 }, { 16384, 512 } };
+/* The same at 44.1 kHz (the echoes). */
+static const int16_t k_env1[4][2] = { { 32512, -256 }, { 16128, -256 }, { 0, 256 }, { 16384, 256 } };
+
+/* In a dip: the half-rate tail start x the envelope (the plain path and the diffuser's input). */
+static __attribute__((noinline)) void dip_tail(Scratch *x, int dip)
+{
+    int32_t e = k_env[dip - 1][0], de = k_env[dip - 1][1];
+    for (int n = 0; n < HB; n++, e += de) {
+        int32_t v = x->pk2[4 + n];
+        x->pk2[4 + n] = pack2(((int16_t)v * e) >> 15, ((v >> 16) * e) >> 15);
+    }
+}
+
+/* The dips' echo gains (Tabs), once. */
+COLD void build_tabs(Tabs *tb)
+{
+    for (int s = 0; s < 2; s++)
+        for (int d = 0; d < 4; d++) {
+            int32_t e = k_env1[d][0];
+            for (int t = 0; t <= BLOCK; t++, e += k_env1[d][1]) {
+                tb->echo[s][d][t][0] = pack2((k_er_gain[s][0] * e) >> 15, (k_er_gain[s][1] * e) >> 15);
+                tb->echo[s][d][t][1] = (k_er_gain[s][2] * e) >> 15;
+            }
+        }
+}
+
 /* The blur blend into the tank's input (Q23): sqrt(1 - blur) / sqrt 2 x the tail start + sqrt(blur) x the diffused. */
 #if defined(__bfin__)
 /* 8 bundles per frame: channels 0, 1 and 2, 3 as pairs on the dual MAC (the tail start's L | R and two channels' v,
@@ -1006,55 +1098,29 @@ static __attribute__((noinline)) void blend(Ctl *c, Scratch *x)
 
 static void step(Ctl *c, Scratch *x, int st)
 {
-    const Geo *g = &c->geo[0];
+    const Geo *g = &c->geo;
     const Lanes *k = &k_lanes[st];
     const int16_t *a[N];
     for (int ch = 0; ch < N; ch++) a[ch] = run_at(st ? &c->bank[st - 1][ch] : &c->bank0[ch & 1], g->diff[st][ch]);
     int16_t *w[N];
     for (int ch = 0; ch < N; ch++) w[ch] = st + 1 < STEPS ? run_w(&c->bank[st][ch]) : x->v[ch];
     const int px = k->px;
-    dstep(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px]);
-    if (st + 1 < STEPS)
-        for (int ch = 0; ch < N; ch++) fixup(&c->bank[st][ch], HB);
-}
-
-/* While the geometry crossfades: one generic loop per step (its shuffle and flips read from the tables). */
-static __attribute__((noinline)) void step_jump(Ctl *c, Scratch *x, int st, int32_t xj0)
-{
-    const Geo *ga = &c->geo[0], *gb = &c->geo[1];
-    const int16_t *a[N], *b[N];
-    int16_t *w[N];
-    for (int ch = 0; ch < N; ch++) {
-        const Line *src = st ? &c->bank[st - 1][ch] : &c->bank0[ch & 1];
-        a[ch] = run_at(src, ga->diff[st][ch]);
-        b[ch] = run_at(src, gb->diff[st][ch]);
-        w[ch] = st + 1 < STEPS ? run_w(&c->bank[st][ch]) : 0;
-    }
-    const int32_t dv = c->k.diff_v, plain = c->k.plain;
-    const Lanes *k = &k_lanes[st];
-    int32_t xj = xj0;
-    for (int t = 0; t < HB; t++) {
-        int32_t u[N], y[N];
-        xj = xstep2(xj);
-        for (int ch = 0; ch < N; ch++) u[ch] = xfade(a[ch][t], b[ch][t], xj);
-        lanes(u[k->xl], u[k->xh], u[k->yl], u[k->yh], k->sl, k->sh, k->o, y);
-        for (int ch = 0; ch < N; ch++) {
-            if (w[ch]) w[ch][t] = (int16_t)y[ch];
-            else x->tin[ch][t] = (mul16i(plain, ((const int16_t *)(x->pk2 + 4 + t))[ch & 1]) + mul16i(dv, y[ch])) >> 7;
-        }
-    }
-    if (st + 1 < STEPS)
-        for (int ch = 0; ch < N; ch++) fixup(&c->bank[st][ch], HB);
-}
-
-static __attribute__((noinline)) void stage_diffuser(Ctl *c, Scratch *x, int32_t xj0, int J)
-{
-    if (J) {
-        for (int st = 0; st < STEPS; st++) step_jump(c, x, st, xj0);
+    if (c->dip) {
+        const int16_t *e = k_env[c->dip - 1];
+        dstep_e(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px], pack2(e[0], e[0]),
+                pack2(e[1], e[1]));
     } else {
-        for (int st = 0; st < STEPS; st++) step(c, x, st);
-        blend(c, x);
+        dstep(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px]);
     }
+    if (st + 1 < STEPS)
+        for (int ch = 0; ch < N; ch++) fixup(&c->bank[st][ch], HB);
+}
+
+/* The diffuser's steps (each step's reads dipped in a dip: its delays jump at the dip's bottom), then the blend. */
+static __attribute__((noinline)) void stage_diffuser(Ctl *c, Scratch *x)
+{
+    for (int st = 0; st < STEPS; st++) step(c, x, st);
+    blend(c, x);
 }
 
 /* 4-point Hermite (Catmull-Rom, de Soras' form) of Q23 frames p[-1] .. p[2] (newer at higher addresses), at f
@@ -1215,19 +1281,50 @@ static void tank_run(Run *r, int32_t n)
 }
 #endif
 
-/* Each line's modulated read covers `top` frames more than its length (the modulation's furthest this block, and the
- * Hermite's older frame): frame t reads at the run's start + t + top - m_t, never before it (nor past its guard). */
-static void tank_line(Ctl *c, Scratch *x, int ch, int32_t mod_end)
+/* A tank line's allpass and filters through the block while the allpass's delay moves by one frame: the read at ds
+ * (masked: the run may wrap) and the frame before it, w0 = e + g (pr - e), g (Q15) + dg per frame (from 0 up: the
+ * delay grows from ds; from 31744 down: it shrinks to ds). C: it runs one line in a block at most. */
+static __attribute__((noinline)) void tank_run_glide(Run *r, int32_t *ap, int32_t rd, int32_t g, int32_t dg)
 {
-    int32_t m = c->mod[ch], dm = (mod_end - m) >> 5;
-    const int32_t top = (maxi(m, mod_end) >> 16) + 3;
-    /* frame t: (t + top) - m_t / 65536 frames on; the reads go into o, the allpass then overwrites them */
-    tank_read(run_at32(&c->tank[ch], c->geo[0].line[ch] + top), (top << 16) - m, 65536 - dm, x->o[ch]);
+    const int32_t *y = r->y;
+    int32_t *apw = r->apw, *o = r->o;
+    int32_t z = r->z, lp = r->lp, hp = r->hp;
+    const int32_t kg = r->kg, kd = r->kd, ks = r->ks, kh = r->kh;
+    int32_t pr = ap[(rd - 1) & AP_MASK];
+    for (int32_t t = 0; t < HB; t++, g += dg) {
+        int32_t e = ap[(rd + t) & AP_MASK];
+        int32_t w0 = e + mulq(g, pr - e);
+        pr = e;
+        int32_t ws = dot2(ks, w0, z);
+        z = w0;
+        int32_t w = *y++ - mulh(kg, ws);
+        *apw++ = w;
+        lp = dot3(kd, lp, ws, kg, w);
+        hp = dot2(kh, hp, lp);
+        *o++ = lp - hp;
+    }
+    r->z = z;
+    r->lp = lp;
+    r->hp = hp;
+}
+
+/* A tank line through the block. Its delay (the glided size's, frames Q16) and its modulation both ramp across the
+ * block: frame t reads d0 + t (d1 - d0) / 32 back, from a run starting b frames back, b past the furthest read and the
+ * Hermite's older frame (never before the run, nor past its guard). The allpass's delay follows the glided size by
+ * one frame per block at most, on `turn` (one line per block). */
+static void tank_line(Ctl *c, Scratch *x, int ch, int32_t mod_end, int turn)
+{
+    int32_t l1 = c->lt[ch];
+    int32_t d0 = c->ld[ch] + c->mod[ch], d1 = l1 + mod_end;
+    const int32_t b = (maxi(d0, d1) >> 16) + 3;
+    /* the reads go into o, the allpass then overwrites them */
+    tank_read(run_at32(&c->tank[ch], b), (b << 16) - d0, 65536 - ((d1 - d0) >> 5), x->o[ch]);
+    c->ld[ch] = l1;
+    c->mod[ch] = mod_end;
     Run r;
     r.y = x->o[ch];
     int32_t *ap = c->ap + ch * AP_LEN;
-    int32_t pos = c->ap_pos, rd = (pos - c->geo[0].ap[ch]) & AP_MASK;
-    r.apr = ap + rd;
+    int32_t pos = c->ap_pos, d = c->apd[ch], to = c->apt[ch];
     r.apw = ap + pos;                                        /* pos is a multiple of HB: the writes never wrap */
     r.z = c->soft_ap[ch];
     r.lp = c->lp[ch];
@@ -1237,60 +1334,36 @@ static void tank_line(Ctl *c, Scratch *x, int ch, int32_t mod_end)
     r.kd = pack2(32768 - c->k.damp2, c->k.damp2r);
     r.ks = pack2(SOFT2_A, SOFT2_B);
     r.kh = pack2(32768 - HP2_A, HP2_A);
-    int32_t n = AP_LEN - rd;                                 /* the read pointer wraps after n frames */
-    if (n < HB) {
-        tank_run(&r, n);
-        r.apr = ap;
-        tank_run(&r, HB - n);
+    if (turn && to != d) {
+        if (to > d) {
+            tank_run_glide(&r, ap, (pos - d) & AP_MASK, 0, 1024);
+            c->apd[ch] = d + 1;
+        } else {
+            tank_run_glide(&r, ap, (pos - d + 1) & AP_MASK, 31744, -1024);
+            c->apd[ch] = d - 1;
+        }
     } else {
-        tank_run(&r, HB);
+        int32_t rd = (pos - d) & AP_MASK;
+        r.apr = ap + rd;
+        int32_t n = AP_LEN - rd;                             /* the read pointer wraps after n frames */
+        if (n < HB) {
+            tank_run(&r, n);
+            r.apr = ap;
+            tank_run(&r, HB - n);
+        } else {
+            tank_run(&r, HB);
+        }
     }
     c->soft_ap[ch] = r.z;
     c->lp[ch] = r.lp;
     c->hp[ch] = r.hp;
-    c->mod[ch] = mod_end;
 }
 
-/* The same while the geometry crossfades: every read twice (the modulated reads at both geometries, then crossfaded),
- * masked allpass indices. */
-static __attribute__((noinline)) void tank_line_jump(Ctl *c, Scratch *x, int ch, int32_t mod_end, int32_t xj0)
+/* One allpass may move per block, not in a dip (its blocks cost more). */
+static __attribute__((noinline)) void stage_tank(Ctl *c, Scratch *x, const int32_t *mod_end)
 {
-    const Line32 *l = &c->tank[ch];
-    int32_t m = c->mod[ch], dm = (mod_end - m) >> 5;
-    const int32_t top = (maxi(m, mod_end) >> 16) + 3;
-    int32_t *o = x->o[ch];
-    tank_read(run_at32(l, c->geo[0].line[ch] + top), (top << 16) - m, 65536 - dm, o);
-    tank_read(run_at32(l, c->geo[1].line[ch] + top), (top << 16) - m, 65536 - dm, x->yb);
-    const int32_t apa = c->geo[0].ap[ch], apb = c->geo[1].ap[ch];
-    int32_t *ap = c->ap + ch * AP_LEN;
-    int32_t pos = c->ap_pos, z = c->soft_ap[ch], lp = c->lp[ch], hp = c->hp[ch];
-    const int32_t g = c->k.ap_g << 16, kd = pack2(32768 - c->k.damp2, c->k.damp2r), dg = (c->k.damp2r * c->k.ap_g) >> 15;
-    const int32_t ks = pack2(SOFT2_A, SOFT2_B), kh = pack2(32768 - HP2_A, HP2_A);
-    int32_t xj = xj0;
-    for (int t = 0; t < HB; t++) {
-        xj = xstep2(xj);
-        int32_t y = xfade(o[t], x->yb[t], xj);
-        int32_t w0 = xfade(ap[(pos + t - apa) & AP_MASK], ap[(pos + t - apb) & AP_MASK], xj);
-        int32_t ws = dot2(ks, w0, z);
-        z = w0;
-        int32_t w = y - mulh(g, ws);
-        ap[(pos + t) & AP_MASK] = w;
-        lp = dot3(kd, lp, ws, dg, w);
-        hp = dot2(kh, hp, lp);
-        o[t] = lp - hp;
-    }
-    c->soft_ap[ch] = z;
-    c->lp[ch] = lp;
-    c->hp[ch] = hp;
-    c->mod[ch] = mod_end;
-}
-
-static __attribute__((noinline)) void stage_tank(Ctl *c, Scratch *x, const int32_t *mod_end, int32_t xj0, int J)
-{
-    for (int ch = 0; ch < N; ch++) {
-        if (J) tank_line_jump(c, x, ch, mod_end[ch], xj0);
-        else tank_line(c, x, ch, mod_end[ch]);
-    }
+    const int turn = c->dip ? -1 : (c->ap_turn & 3);
+    for (int ch = 0; ch < N; ch++) tank_line(c, x, ch, mod_end[ch], ch == turn);
 }
 
 /* The Householder feedback into the lines with the tank input: line c gets g_c o_c - (1/2) sum g o + tin_c. */
@@ -1523,23 +1596,30 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t co, int32_t bl, int32_t size
     k->rate = 16384 + (((uint32_t)co * 3) >> 2);             /* 0.25 + 0.75 tone, Hz Q16 */
 }
 
-/* The smoothed parameters jump to their targets, a new geometry at once, the filters and LFOs from rest. */
+/* The smoothed parameters jump to their targets, the delays to theirs (no dip, no glide), the filters and LFOs from
+ * rest. */
 COLD void snap(Ctl *c, int32_t space, int32_t color, int32_t blur)
 {
-    geometry(&c->geo[0], c, space, blur);
-    copy_geo(&c->geo[1], &c->geo[0]);
-    c->space_t = space;
-    c->blur_t = blur;
-    c->jumping = 0;
-    c->jump = 0;
+    geometry(&c->geo, c, space, blur);
+    c->space_g = c->space_p = space;
+    c->blur_g = blur;
+    c->still = c->dip = c->gap = 0;
+    c->tsz = c->gsz = size1_q8(space) << 7;
+    c->tsz_space = space;
     c->space_s = space;
     c->color_s = color;
     c->blur_s = blur;
-    coefficients(&c->k, space, color, blur, c->geo[0].size);
+    coefficients(&c->k, space, color, blur, c->gsz >> 8);
+    c->coef_skip = 0;
     for (int ch = 0; ch < N; ch++) {
         c->lfo[ch] = k_lfo_phase[ch];
         c->mod[ch] = opz_mul_q31(c->k.depth, opz_sine(c->lfo[ch]));
         c->lp[ch] = c->hp[ch] = c->soft_ap[ch] = 0;
+    }
+    targets(c);
+    for (int ch = 0; ch < N; ch++) {
+        c->ld[ch] = c->lt[ch];
+        c->apd[ch] = c->apt[ch];
     }
     for (int i = 0; i < 2; i++) {
         c->soft_tail[i] = c->soft_echo[i] = 0;
@@ -1572,27 +1652,68 @@ COLD void advance_all(Ctl *c)
     c->ap_pos = (c->ap_pos + HB) & AP_MASK;
 }
 
-/* Per block: the smoothed parameters, a new geometry when the targets move (a crossfade), the coefficients, the output
- * gains' targets (the wet level x level x balance, Q31: mulh reads their high half) and their steps across the block. */
+/* The tank's size glides to its target: a one-pole of `glide` ms, at most `rate` semitones per second (tweaks, per
+ * block). A recirculating line resized carries its tail along: the tail's pitch follows the size (an octave down per
+ * doubling), at most that fast. */
+static void glide(Ctl *c, int32_t space_t)
+{
+    if (space_t != c->tsz_space) {
+        c->tsz = size1_q8(space_t) << 7;
+        c->tsz_space = space_t;
+    }
+    int32_t d = c->tsz - c->gsz, a = absi(d);
+    if (!d) return;
+    if (a > GLIDE_SNAP) {
+        int32_t gt = opz_tweak(OPZ_TWEAK_GLIDE), rt = opz_tweak(OPZ_TWEAK_RATE);
+        if (gt != c->glide_t || rt != c->rate_t) {
+            c->glide_t = gt;
+            c->rate_t = rt;
+            c->glide_a = (int32_t)(65536u - exp2q(-GLIDE_K / gt));
+            c->glide_r = (int32_t)(exp2q((rt * RATE_K) >> 16) - 65536u);
+        }
+        int32_t cap = maxi((int32_t)mulu((uint32_t)c->gsz, (uint32_t)c->glide_r), GLIDE_SNAP);
+        a = clampi((int32_t)mulu((uint32_t)a, (uint32_t)c->glide_a), GLIDE_SNAP, cap);
+    }
+    c->gsz += d < 0 ? -a : a;
+    targets(c);
+}
+
+/* Per block: the smoothed parameters, the tank's glide, the input side's dip (when blur moved, space moved by 1/8, or
+ * rested off its delays' target; its delays jump at the dip's bottom), the coefficients (every other block while
+ * they move), the output gains' targets (the wet level x level x balance, Q31: mulh reads their high half) and their
+ * steps across the block. */
 COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t, int32_t color_t, int32_t blur_t)
 {
     c->space_s = smooth(c->space_s, space_t);
     c->color_s = smooth(c->color_s, color_t);
     c->blur_s = smooth(c->blur_s, blur_t);
-    if (!c->jumping && (space_t != c->space_t || blur_t != c->blur_t)) {
-        geometry(&c->geo[1], c, space_t, blur_t);
-        c->space_t = space_t;
-        c->blur_t = blur_t;
-        if (geo_differs(&c->geo[1], &c->geo[0])) {
-            c->jumping = 1;
-            c->jump = 0;
+    glide(c, space_t);
+    if (c->dip == 3) {
+        geometry(&c->geo, c, space_t, blur_t);
+        c->space_g = space_t;
+        c->blur_g = blur_t;
+    } else if (!c->dip) {
+        if (c->gap) c->gap--;
+        if (space_t != c->space_g || blur_t != c->blur_g) {
+            if (space_t != c->space_p) c->still = 0;
+            else if (c->still < REST_BLOCKS) c->still++;
+            c->space_p = space_t;
+            if (!c->gap && (blur_t != c->blur_g || absi(space_t - c->space_g) > DIP_SPACE || c->still >= REST_BLOCKS))
+                c->dip = 1;
         }
     }
-    int32_t size = c->geo[0].size;
-    if (c->jumping) size += opz_mul_q31(c->geo[1].size - c->geo[0].size, c->jump << 1);
     Coef *k = &c->k;
-    if (k->sp != c->space_s || k->co != c->color_s || k->bl != c->blur_s || k->size != size)
-        coefficients(k, c->space_s, c->color_s, c->blur_s, size);
+    int32_t size = c->gsz >> 8;
+    if (k->sp != c->space_s || k->co != c->color_s || k->bl != c->blur_s || k->size != size) {
+        if (c->coef_skip || c->dip) {                        /* nor in a dip: its blocks cost more */
+            c->coef_skip = 0;
+        } else {
+            coefficients(k, c->space_s, c->color_s, c->blur_s, size);
+            c->coef_skip = 1;
+        }
+    } else {
+        c->coef_skip = 0;
+    }
     fract32 bal_l, bal_r;
     opz_balance(params[OPZ_P_PAN], &bal_l, &bal_r);
     fract32 wl = opz_mul_q31(k->wet, opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain));
@@ -1606,27 +1727,23 @@ COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t,
     c->dg_r = (c->gr_to - c->gain_r) >> 6;
 }
 
-/* After the block: the gains at their targets, the lines on, the crossfade's progress; sleep once silent longer than
- * the longest path (tail start + spread + 2.5 size + 0.25 s, at 44.1 kHz). */
+/* After the block: the gains at their targets, the lines on, the dip's next block; sleep once silent longer than the
+ * longest path (tail start + spread + 2.5 size + 0.25 s, at 44.1 kHz). */
 COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 {
     c->gain_l = c->gl_to;
     c->gain_r = c->gr_to;
     advance_all(c);
-    if (c->jumping) {
-        c->jump += JUMP_INC1 * BLOCK;
-        if (c->jump >= ONE_Q30) {
-            copy_geo(&c->geo[0], &c->geo[1]);
-            c->jumping = 0;
-            c->jump = 0;
-            c->space_t = -1;                                 /* re-target at once if the knob moved on */
-        }
+    c->ap_turn++;
+    if (c->dip && ++c->dip > 4) {
+        c->dip = 0;
+        c->gap = DIP_GAP;
     }
     if (!loud && tail <= QUIET_TAIL) {
         c->quiet += BLOCK;
-        const Geo *g = &c->geo[0];
+        const Geo *g = &c->geo;
         int32_t path = (g->late_q8 + 2 * g->spread + 5 * g->size) / 256 + 11025;
-        if (c->quiet > path && !c->jumping) {
+        if (c->quiet > path && !c->dip) {
             c->sleeping = 1;
             c->quiet = 0;
         }
@@ -1637,7 +1754,7 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 
 /* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile). The layout's size is a multiple of 4
  * bytes; the loop stores 16 bytes per pass and may clear up to 12 bytes past it, inside the pool. */
-NO_LIBCALLS_FAST void clear_some(State *s, fract32 *dst)
+NO_LIBCALLS void clear_some(State *s, fract32 *dst)
 {
     uint32_t end = s->cleared + CLEAR_BYTES;
     if (end > s->used) end = s->used;
@@ -1682,9 +1799,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t key = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track));
     if (key < 0 || key > 23) key = 5;
     int32_t blur_t = k_blur[key];
-    if (!c->started) {
+    if (!c->started) {                                       /* the dips' tables, the state from rest: silent */
+        build_tabs(c->tabs);
         snap(c, space_t, color_t, blur_t);
         c->started = 1;
+        for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
+        return;
     }
 
     /* ---- the input into its lines; sleep while silent ---- */
@@ -1700,16 +1820,15 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     control(c, params, gain, space_t, color_t, blur_t);
-    int J = c->jumping;
     int32_t mod_end[N];
     lfos(c, mod_end);
 
-    int32_t xj0 = c->jump;
-    stage_sides(c, x, xj0, J, c->k.er_level != 0);
+    stage_sides(c, x, c->k.er_level != 0);
     decimate(x);
+    if (c->dip) dip_tail(x, c->dip);
     stage_fir(c, x);
-    stage_diffuser(c, x, xj0, J);
-    stage_tank(c, x, mod_end, xj0, J);
+    stage_diffuser(c, x);
+    stage_tank(c, x, mod_end);
     int32_t tail = stage_mix(c, x, dst, c->gain_l, c->dg_l, c->gain_r, c->dg_r);
     finish(c, loud, tail);
 }

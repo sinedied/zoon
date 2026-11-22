@@ -1,0 +1,20 @@
+# spaced: a sustained sine while space jumps (200, 60, 230), sweeps down to 40 and back, and keys change the blur: no
+# clicks; the tank glides (its tail's pitch follows the size), the input side jumps under ~6 ms dips.
+tempo 120
+steps 96
+tail 1
+track fx1
+input sine 440 0.1
+preset 100 160 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+param p1 200 8
+param p1 60 16
+param p1 230 24
+sweep p1 230 40 32 56
+note 60 F3 1
+note 66 E4 1
+note 72 E5 1
+note 78 C4 1
+param p1 140 84
+expect sound 0 96
+expect peak_below 0

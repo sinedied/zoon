@@ -15,13 +15,14 @@ slow swell into a dense wash.
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak), and the size, 5 to 125 ms, together; the echoes' level rises over its first half |
 | P2 **tone** | the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.25 to 1.6 ms deep, 0.25 to 1 Hz) and a tilt of the wet level |
 | Keys | notes 53–76 on the FX track latch the blur, key / 23, in the FX timing (a fresh pattern's 5 is 22 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread, a shorter wait before the tail and the echoes fading out. The `keys` table in [plug.json](plug.json) lists them |
-| LFO | on P1 it moves the space (every change of size goes through a 50 ms crossfade, no pitch bend); on P2 the tone |
+| LFO | on P1 it moves the space: the tank glides, so the tail's pitch wobbles with the size (see [Moving space and blur](#moving-space-and-blur)); on P2 the tone |
 | Pan | the return's left/right balance, as TE's effects. FX1/FX2 pin it to centre: only the track's LFO moves it |
 | Level | output level × the FX track's mixer level and mute. FX1/FX2 pin it to full: only the track's LFO moves it |
 | Filter, resonance | the OP-Z's track filter after the return |
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
-| Memory | asks for 256 KB on either track (`memRequest`), uses 226 KB: the stereo input line (80 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB) |
-| CPU | 226 cycles per sample settled at P1 0, 278 at P1 255 (the echoes); ~1,080 while a space or blur change crossfades (50 ms), 1,131 at the worst block (`opz cycles`). Over zoon's effect budget (150, 200 at the worst): not tried on an OP-Z yet |
+| Memory | asks for 256 KB on either track (`memRequest`), uses 230 KB: the stereo input line (80 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the echoes' dip tables (4 KB) |
+| CPU | 229 cycles per sample settled at P1 0, 281 at P1 255 (the echoes); ~312 while space or blur move, 343 at the worst block; 364 while the pool is cleared, once, output muted (`opz cycles`). Over zoon's effect budget (150, 200 at the worst): not tried on an OP-Z yet |
+| Tweaks | `glide` (200 ms) and `rate` (24 semitones per second): how the tank follows the space, in the workbench |
 
 Preset ([presets.json](presets.json)): `spaced`, space 150 (about 33 ms, 3.8 s) and tone 128. FX tracks apply only
 slot 0, index 0, when the plug is chosen.
@@ -29,7 +30,8 @@ slot 0, index 0, when the plug is chosen.
 Tests ([tests/](tests/)): `basic` (clicks into the preset), `space` and `tone` (each swept 0 to 255), `blur` (keys 0,
 5, 11, 17, 23), `echoes` (key 0), `decay` (the longest space), `sleep` (the tail dies, the reverb sleeps, a click
 wakes it), `lfo` (the track LFO on P1), `fx2`, `loud` (full-scale noise into the largest, brightest space) and
-`extremes` (every knob at 0 then 255 on a full-scale sweep, notes latching the blur).
+`extremes` (every knob at 0 then 255 on a full-scale sweep, notes latching the blur) and `motion` (a held sine while
+space jumps and sweeps and keys change the blur: no clicks).
 
 ## How it works
 
@@ -48,11 +50,29 @@ The flow is rebonze's Reverb8 at Mix 1 (wet only) with 4 channels instead of 8:
 - **Output**: two Hadamard rows of the lines (L and R) / 4, plus the echoes, × the wet level (rebonze's, from the
   decay, the tone and the echoes' level) and the return's level and balance.
 
-Space and blur change the delay lengths through 50 ms crossfades of the old and new reads; decay, tone and blur
-follow 50 ms smoothing. The reverb sleeps (silent output, no processing) once its input and tail have been silent
-longer than its longest path, and wakes on the next sound.
+Decay, tone and blur follow 50 ms smoothing. The reverb sleeps (silent output, no processing) once its input and
+tail have been silent longer than its longest path, and wakes on the next sound.
 
-### The one simplification: a half-rate tank
+Two changes to rebonze's flow, both approved to fit the CPU: how space and blur move the delays, and a half-rate tank.
+
+### Moving space and blur
+
+rebonze crossfades every read for 50 ms when a delay changes, which reads each delay twice: about 1,080 cycles per
+sample here, over 4 × the steady cost. spaced moves them without reading twice, and without clicks:
+
+- **The tank glides.** Its four lines and allpasses follow the size with a one-pole of 200 ms (tweak `glide`), at most
+  24 semitones per second (tweak `rate`); the lines move by fractions of a sample under their Hermite reads, the
+  allpasses by a sample at a time, one line per block. A line that changes length while it recirculates carries its
+  tail along: **the tail's pitch follows the size**, an octave down when the size doubles, up when it halves (a full
+  sweep of space moves a held tail by about 4.6 octaves). New sound enters at its own pitch. The LFO on P1 gives the
+  tail a vibrato as wide as the size swing.
+- **The input side jumps under a dip.** The tail start, the echoes and the diffuser's delays take their new lengths at
+  the bottom of a ~6 ms dip (3 ms down, 3 ms up) of the tank's input and the echoes; the tail is never dipped. A dip
+  starts when blur changes, when space moves by an eighth of the size, or when space rests 25 ms away from where the
+  input side stands; at most one per ~50 ms.
+- The level holds while space moves (the crossfading build lost 3 to 8 dB meanwhile).
+
+### A half-rate tank
 
 The diffuser, the blend and the tank run at 22.05 kHz (approved to fit the CPU budget). The tail start is averaged
 in pairs, its FIR (3 taps) keeps the four softenings' response to 10 kHz over that average; the tank's filters,
@@ -69,7 +89,7 @@ passes above ~10 kHz.
   limit cycles), 16 × 16 and 32 × 16 multiplies; coefficients per 64-frame block; the LFOs per block, ramped across it.
 - The steady loops are Blackfin assembly, software pipelined around the processor's parallel issue (a multiply or
   ALU operation beside two loads or stores per cycle), each with a C reference giving the same bits (the simulator
-  and the workbench run the C). The crossfades run in C: that is their cost.
+  and the workbench run the C). The allpasses' one-sample glides run in C, one line per block.
 - The pool holds the previous plug's bytes: it is cleared once, 64 KB per block, the output muted meanwhile (the
   first ~6 ms after the plug is chosen).
 - Full-scale dense input into the largest, brightest space saturates the return (rebonze would go past full scale).

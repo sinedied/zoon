@@ -13,6 +13,24 @@
     "parameter_names": ["space", "tone"]
   },
   "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "glide",
+      "default": 200,
+      "min": 10,
+      "max": 2000,
+      "unit": "ms",
+      "description": "the tank's size follows space through a one-pole of this time (the input side jumps under a dip)"
+    },
+    {
+      "name": "rate",
+      "default": 24,
+      "min": 1,
+      "max": 96,
+      "unit": "st/s",
+      "description": "how fast the size may glide: the tail's pitch follows the size (an octave down per doubling), at most this many semitones per second"
+    }
+  ],
   "tables": [
     {
       "name": "keys",
