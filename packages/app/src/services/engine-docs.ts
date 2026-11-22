@@ -76,12 +76,17 @@ export interface ParamView {
 }
 
 export interface KnobView extends ParamView {
-  knob: DocKnob;
-  /** The OP-Z's own name for it. */
+  /** The OP-Z's own name for it: p1, p2 or the knob's label. */
   label: string;
-  /** Where it sits on this engine's track; null for portamento, note style, or a page the track lacks. */
-  page: PageName | null;
+  /** Its dial on its page; null when the track has no dial for it. */
   colour: DialColour | null;
+}
+
+/** One of the track's pages and the knobs the engine changes on it, in dial order. */
+export interface PageView {
+  /** null: the knobs the track has no dial for (portamento, note style, a page it lacks). */
+  page: PageName | null;
+  knobs: KnobView[];
 }
 
 export interface KeyView {
@@ -101,7 +106,8 @@ export interface EngineDocView {
   status?: EngineStatus;
   p1: ParamView;
   p2: ParamView;
-  knobs: KnobView[];
+  /** The track's pages in device order, P1 and P2 first on sound, then the knobs with no dial; empty ones left out. */
+  pages: PageView[];
   keys: KeyView[] | null;
 }
 
@@ -149,22 +155,31 @@ export function docView(entry: CatalogEntry): EngineDocView {
   const doc = m.doc!;
   const group = engineGroup(m);
   const param = (p: DocParam, name: string): ParamView => ({ name: p.name ?? name, text: p.text, zones: zonesOf(p) });
-  const knobs = Object.entries(doc.knobs ?? {}).map(([k, p]): KnobView => {
-    const knob = k as DocKnob;
+  const p1 = param(doc.p1, m.plug.parameter_names[0]);
+  const p2 = param(doc.p2, m.plug.parameter_names[1]);
+  const placed = [
+    { knob: "p1", label: "p1", view: p1 },
+    { knob: "p2", label: "p2", view: p2 },
+    ...Object.entries(doc.knobs ?? {}).map(([k, p]) => ({
+      knob: k,
+      label: KNOB_LABELS[k as DocKnob],
+      view: param(p!, KNOB_LABELS[k as DocKnob]),
+    })),
+  ].map(({ knob, label, view }) => {
     const place = knobPlace(knob, group);
-    return {
-      ...param(p!, KNOB_LABELS[knob]),
-      knob,
-      label: KNOB_LABELS[knob],
-      page: place?.page ?? null,
-      colour: place?.colour ?? null,
-    };
+    // a dial's place on its page; the knobs with no dial in the guide's knob order
+    const at = place ? PAGES[place.page].indexOf(knob) : Object.keys(KNOB_LABELS).indexOf(knob);
+    return { page: place?.page ?? null, at, view: { ...view, label, colour: place?.colour ?? null } };
   });
-  const order = (k: KnobView) => {
-    const pages = GROUP_PAGES[group];
-    return k.page ? pages.indexOf(k.page) * 4 + PAGES[k.page].indexOf(k.knob) : 99;
-  };
-  knobs.sort((a, b) => order(a) - order(b));
+  const pages = [...GROUP_PAGES[group], null]
+    .map((page) => ({
+      page,
+      knobs: placed
+        .filter((k) => k.page === page)
+        .sort((a, b) => a.at - b.at)
+        .map((k) => k.view),
+    }))
+    .filter((p) => p.knobs.length > 0);
   return {
     name: m.plug.name,
     group,
@@ -172,9 +187,9 @@ export function docView(entry: CatalogEntry): EngineDocView {
     summary: m.summary,
     icon: entry.icon,
     status: entry.status,
-    p1: param(doc.p1, m.plug.parameter_names[0]),
-    p2: param(doc.p2, m.plug.parameter_names[1]),
-    knobs,
+    p1,
+    p2,
+    pages,
     keys: keyMap(entry),
   };
 }

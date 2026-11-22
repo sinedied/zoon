@@ -74,23 +74,60 @@ describe("engine docs", () => {
     expect(keyMap(entry())).toBeNull();
   });
 
-  it("reads an engine as the guide does, its knobs in page and dial order", () => {
+  it("reads an engine as the guide does, its knobs on their pages in dial order", () => {
     const e = entry({
       doc: {
         type: "saw synth",
         p1: { text: "spread", name: "spread" },
         p2: { text: "mix" },
-        knobs: { pan: { name: "width", text: "stereo width" }, attack: { text: "a click" }, portamento: { text: "x" } },
+        knobs: {
+          pan: { name: "width", text: "stereo width" },
+          resonance: { text: "q" },
+          attack: { text: "a click" },
+          note_style: { text: "y" },
+          portamento: { text: "x" },
+        },
       },
     });
     const v = docView({ ...e, icon: "<svg/>", status: "experimental" });
     expect(v).toMatchObject({ name: "saw", group: "synth", type: "saw synth", icon: "<svg/>", status: "experimental" });
     expect(v.p1.name).toBe("spread");
     expect(v.p2.name).toBe("mix");
-    expect(v.knobs.map((k) => [k.knob, k.name, k.page, k.colour])).toEqual([
-      ["attack", "attack", "envelope", "green"],
-      ["pan", "width", "mix", "yellow"],
-      ["portamento", "portamento", null, null],
+    expect(v.pages.map((p) => [p.page, p.knobs.map((k) => [k.name, k.label, k.colour])])).toEqual([
+      [
+        "sound",
+        [
+          ["spread", "p1", "green"],
+          ["mix", "p2", "blue"],
+          ["resonance", "resonance", "red"],
+        ],
+      ],
+      ["envelope", [["attack", "attack", "green"]]],
+      ["mix", [["width", "pan", "yellow"]]],
+      [
+        null,
+        [
+          ["portamento", "portamento", null],
+          ["note style", "note style", null],
+        ],
+      ],
+    ]);
+  });
+
+  it("puts the knobs of a page an fx track lacks with the ones with no dial", () => {
+    const fx = entry({
+      kind: "fx",
+      doc: {
+        type: "delay",
+        p1: { text: "time" },
+        p2: { text: "feedback" },
+        knobs: { lfo_speed: { text: "rate" }, attack: { text: "a" } },
+      },
+    });
+    expect(docView(fx).pages.map((p) => [p.page, p.knobs.map((k) => k.label)])).toEqual([
+      ["sound", ["p1", "p2"]],
+      ["lfo", ["lfo speed"]],
+      [null, ["attack"]],
     ]);
   });
 

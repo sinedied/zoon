@@ -68,6 +68,12 @@
   --red: #c4271d;
   --red-fill: #e8392c;
 
+  /* the page LEDs (sound, envelope, lfo, mix): physical light, the same in both themes */
+  --led-white: #ffffff;
+  --led-green: #19b06a;
+  --led-purple: #8f5ce0;
+  --led-orange: #ff8a1f;
+
   --focus: #1d5fd6;
   --shadow-sheet: 0 -12px 40px -12px rgb(17 18 20 / 0.28);
   --scrim: rgb(17 18 20 / 0.42);

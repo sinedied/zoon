@@ -8,13 +8,23 @@ import {
   GROUP_TITLES,
   iconMask,
   type KeyView,
-  type ParamView,
+  type KnobView,
+  type PageName,
+  type PageView,
 } from "../../services/engine-docs.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-dial.ts";
 
 /** The dev server previews engines in progress (with their status); a build documents released engines only. */
 const PREVIEW = import.meta.env.DEV;
+
+/** Each page's LED on the OP-Z. */
+const LEDS: Record<PageName, string> = {
+  sound: "--led-white",
+  envelope: "--led-green",
+  lfo: "--led-purple",
+  mix: "--led-orange",
+};
 
 /**
  * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
@@ -222,71 +232,130 @@ export class OzEnginesView extends LitElement {
         opacity: 0.8;
       }
 
-      /* what each knob does: the dial, the engine's name for it, one line, its zones */
-      .params {
+      /* what each knob does, page by page: the page's LED by its name, a bar of its light down its knobs */
+      .pages {
         display: grid;
+        gap: var(--s4);
+        container-type: inline-size;
+      }
+      .page {
+        display: grid;
+        grid-template-columns: 12px minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        gap: 0 var(--s3);
+      }
+      .led {
+        grid-area: 1 / 1;
+        align-self: center;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .page h4 {
+        grid-area: 1 / 2;
         margin: 0;
+        font-stretch: 87.5%;
+        font-weight: 700;
+        font-size: var(--text-sm);
+      }
+      .bar {
+        grid-area: 2 / 1;
+        justify-self: center;
+        width: 4px;
+        margin-top: 6px;
+        border-radius: 2px;
+        background: var(--c);
+      }
+
+      /* one knob a row: its dial, the engine's name over the OP-Z's, one line, its zones */
+      .rows {
+        grid-area: 2 / 2;
+        margin: 2px 0 0;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 20px 6.5rem minmax(0, 1fr);
+        gap: 0 var(--s3);
+        padding: var(--s2) 0;
         border-top: 1px solid var(--rule);
       }
-      .param {
+      .row:first-child {
+        border-top: 0;
+      }
+      .row oz-dial {
+        grid-area: 1 / 1;
+        margin-top: 1px;
+      }
+      .row dt {
+        grid-row: 1 / span 2;
+        grid-column: 2;
         display: grid;
-        grid-template-columns: 32px minmax(0, 1fr);
-        gap: var(--s1) var(--s3);
-        padding: var(--s3) 0;
-        border-bottom: 1px solid var(--rule);
+        align-content: start;
+        line-height: 1.2;
       }
-      .param oz-dial {
-        grid-row: span 3;
-        margin-top: 2px;
-      }
-      .param dt {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0 var(--s2);
-      }
-      .param dt b {
+      .row dt b {
         font-stretch: 87.5%;
         font-size: var(--text-md);
+        overflow-wrap: anywhere;
       }
-      .param dd {
+      .row dd {
+        min-width: 0;
         margin: 0;
+      }
+      .row .text {
+        grid-area: 1 / 3;
+        padding-top: 1px;
         color: var(--ink-2);
         font-size: var(--text-sm);
+        line-height: 1.4;
         max-width: 62ch;
       }
-      .zones {
+
+      /* a knob's zones as chips as wide as their share of its travel; a name too long ends in an ellipsis */
+      .row .zones {
+        grid-area: 2 / 3;
         display: grid;
-        margin-top: var(--s2);
-        border-top: 2px solid var(--zone, var(--ink));
+        gap: 0 2px;
+        margin-top: 6px;
+      }
+      /* a narrow page: the strip runs under the name too, so four ranges still fit */
+      @container (width < 400px) {
+        .row .zones {
+          grid-area: 3 / 2 / auto / -1;
+        }
       }
       .zones > span {
-        display: grid;
-        gap: 2px;
-        padding: var(--s1) var(--s2) 0;
-        border-left: 1px solid var(--rule);
+        display: flex;
+        align-items: baseline;
+        column-gap: 4px;
         min-width: 0;
+        padding: 3px 5px;
+        border-radius: 2px;
+        background: var(--surface);
+        line-height: 1.2;
       }
-      .zones > span:first-child {
-        border-left: 0;
-        padding-left: 0;
+      /* every range under its name, as soon as one chip can't hold both on a line */
+      .zones.stack > span {
+        flex-direction: column;
+        align-items: stretch;
       }
       .zones b {
+        min-width: 0;
         font-stretch: 87.5%;
         font-size: var(--text-sm);
         color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      .zone-green {
-        --zone: var(--green-fill);
+      .zones .label {
+        white-space: nowrap;
       }
-      .zone-blue {
-        --zone: var(--blue-fill);
-      }
-      .zone-yellow {
-        --zone: var(--yellow-fill);
-      }
-      .zone-red {
-        --zone: var(--red-fill);
+      @media (prefers-color-scheme: dark) {
+        .zones > span {
+          background: var(--surface-2);
+        }
       }
 
       /* the keys, as the OP-Z lays them out: black keys a half step up, between the white ones */
@@ -356,9 +425,44 @@ export class OzEnginesView extends LitElement {
     this.engine = "";
   }
 
+  /** Restacks the zone strips when the page's width changes (a phone turned, a window resized). */
+  #width = -1;
+  #resize = new ResizeObserver(([entry]) => {
+    const width = entry?.contentRect.width ?? 0;
+    if (width === this.#width) return;
+    this.#width = width;
+    requestAnimationFrame(() => this.#fit());
+  });
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.#resize.observe(this);
+  }
+
+  disconnectedCallback(): void {
+    this.#resize.disconnect();
+    super.disconnectedCallback();
+  }
+
   updated(changed: Map<string, unknown>): void {
+    void document.fonts.ready.then(() => this.#fit());
     if (changed.has("engine") && this.engine) {
       this.renderRoot.querySelector(`#engine-${CSS.escape(this.engine)}`)?.scrollIntoView({ block: "start" });
+    }
+  }
+
+  /** Puts a strip's ranges under their names when one chip can't hold its name and range on a line. */
+  #fit() {
+    for (const strip of this.renderRoot.querySelectorAll<HTMLElement>(".zones")) {
+      const tight = [...strip.children].some((chip) => {
+        const name = chip.querySelector("b");
+        const range = chip.querySelector(".label");
+        if (!name || !range) return false;
+        const style = getComputedStyle(chip);
+        const room = chip.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+        return name.scrollWidth + 4 + range.scrollWidth > room - 2;
+      });
+      strip.classList.toggle("stack", tight);
     }
   }
 
@@ -376,19 +480,34 @@ export class OzEnginesView extends LitElement {
       : nothing;
   }
 
-  #param(p: ParamView, colour: string, label: string) {
-    return html`<div class="param">
-      <oz-dial colour=${colour} size="28"></oz-dial>
-      <dt><b>${p.name}</b><span class="label">${label}</span></dt>
-      <dd>${p.text}</dd>
+  /** One knob: its dial (an empty ring with no dial), its name over the OP-Z's when they differ, its text, its zones. */
+  #knob(k: KnobView) {
+    return html`<div class="row">
+      <oz-dial colour=${k.colour ?? ""} size="20"></oz-dial>
+      <dt><b>${k.name}</b>${k.name === k.label ? nothing : html`<span class="label">${k.label}</span>`}</dt>
+      <dd class="text">${k.text}</dd>
       ${
-        p.zones.length
-          ? html`<dd class="zones zone-${colour || "none"}" style="grid-template-columns: ${p.zones.map((z) => `${z.to - z.from + 1}fr`).join(" ")}">
-            ${p.zones.map((z) => html`<span><b>${z.name}</b><span class="label">${z.from}–${z.to}</span></span>`)}
+        k.zones.length
+          ? html`<dd class="zones" style="grid-template-columns: ${k.zones.map((z) => `${z.to - z.from + 1}fr`).join(" ")}">
+            ${k.zones.map(
+              (z) =>
+                html`<span title="${z.name} ${z.from}–${z.to}"><b>${z.name}</b><span class="label">${z.from}–${z.to}</span></span>`,
+            )}
           </dd>`
           : nothing
       }
     </div>`;
+  }
+
+  /** A page of knobs under its LED; the knobs with no dial under an unlit one. */
+  #page(v: EngineDocView, p: PageView) {
+    const id = `page-${v.name}-${p.page ?? "none"}`;
+    return html`<section class="page" aria-labelledby=${id} style="--c: var(${p.page ? LEDS[p.page] : "--key-off"})">
+      <span class="led" aria-hidden="true"></span>
+      <h4 id=${id}>${p.page ?? "no dial"}</h4>
+      <span class="bar" aria-hidden="true"></span>
+      <dl class="rows">${p.knobs.map((k) => this.#knob(k))}</dl>
+    </section>`;
   }
 
   #keys(keys: KeyView[]) {
@@ -421,13 +540,7 @@ export class OzEnginesView extends LitElement {
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>
-        <dl class="params">
-          ${this.#param(v.p1, "green", "p1")}
-          ${this.#param(v.p2, "blue", "p2")}
-          ${v.knobs.map((k) =>
-            this.#param(k, k.colour ?? "", k.page ? `${k.label} · ${k.page} page` : `${k.label} · no dial`),
-          )}
-        </dl>
+        <div class="pages">${v.pages.map((p) => this.#page(v, p))}</div>
         ${v.keys ? this.#keys(v.keys) : nothing}
       </div>
     </article>`;
