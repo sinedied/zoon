@@ -1,7 +1,7 @@
 {
   "name": "pingpong",
   "kind": "fx",
-  "summary": "A stereo ping pong delay: echoes bounce left and right, timed like the OP-Z's delay; runaway and hold at the top of the feedback, stereo depth and tape-like modulation on P2.",
+  "summary": "A stereo ping pong delay with modulation.",
   "memoryslot": 25,
   "engine_version": 11,
   "plug": {
@@ -13,6 +13,24 @@
     "parameter_names": ["feedback", "width/mod"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "stereo ping pong delay",
+    "p1": {
+      "text": "From one echo to long trails; 254 runs away into a dub build-up, 255 holds the loop as it is."
+    },
+    "p2": {
+      "text": "Left of the centre narrows the echoes to mono; right of it adds tape flutter and chorus drift.",
+      "zones": [{ "to": 127, "name": "width" }, { "to": 255, "name": "mod" }]
+    },
+    "knobs": {
+      "filter": {
+        "text": "Filters the echoes and each repeat once more: darker to the left, thinner to the right."
+      },
+      "lfo_target": {
+        "text": "On pan it moves the delay time both ways, wobbling the echoes' pitch."
+      }
+    }
+  },
   "tweaks": [
     {
       "name": "start",

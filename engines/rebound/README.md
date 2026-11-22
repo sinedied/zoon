@@ -1,86 +1,77 @@
 # rebound
 
-A stereo ping pong delay for FX1 and FX2: each echo bounces to the other side, timed by the track's FX timing like the
-OP-Z's own delay. Feedback runs from a single echo to endless trails, then runaway and hold at the top of the knob; P2
-narrows the stereo image to the left of its centre and adds tape-like flutter and chorus drift to the right; the filter
-knob darkens or thins the trails a little more with each repeat.
+A stereo ping pong delay for FX1 and FX2: each echo bounces to the other side, timed by the FX track like the OP-Z's
+own delay. Feedback runs from one echo to endless trails, then runaway and hold; P2 narrows the stereo image left of
+its centre and adds tape flutter and chorus drift right of it; the filter darkens or thins the trails a little more
+with each repeat.
 
 | | |
 |---|---|
-| Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sending tracks' sends squared (as for TE's delay) |
+| Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sends squared (as for TE's delay) |
 | Slot | 25 (10 KB; 7.2 KB used) |
-| Name | **rebound** in the apps (the plug's name); the device file is still `engines/pingpong.engine` (`plug.json` `name`, its working name), so that a new version updates the version 1 tried on an OP-Z in place: on the device an engine is its path, and slot 25 and plug id 62902 belong to `pingpong`'s. The status table and `dev/sdk/memory-slots.md` say `pingpong` until the rename below |
+| Name | **rebound** in the apps; the device file stays `engines/pingpong.engine` (`plug.json` `name`) so that new versions update the version 1 tried on an OP-Z in place (on the device an engine is its path; slot 25 and plug id 62902 are `pingpong`'s, as the status table and `dev/sdk/memory-slots.md` say) until the rename below |
 | Plug id | 62902, version 11 |
-| Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths) at the project tempo; pitch bend pushes the tempo by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
-| P1 **feedback** | 0 to 253: one echo to long trails, each echo up to 0.96 × the previous one. **254, runaway**: unity feedback with the input still feeding in; the loop's low cut, soft clip (at least `x − x³/3` there) and, left of the filter's centre, its low-pass shape a dub build-up that stays bounded and keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other unchanged: the loop repeats as it is, bit for bit, while new sounds pass by; turn it down to let the trail decay and the input in again. The sending tracks still play dry over the loop (see the freeze below) |
-| P2 **width/mod** | bipolar, the centre for a plain ping pong. Left of the centre: the stereo depth, both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it: the modulation, a tape flutter on both taps and each side's own chorus drift (the second side runs 1.31 × faster), both rising from the centre to the `flutter` and `chorus` tweaks at 255: each repeat wavers a bit more, and the two sides detune against each other |
-| Filter | the OP-Z's own track filter on the echoes (it runs after every FX engine: the flag that hands the filter page to an engine only acts on instruments), and the loop's filters with it, so the trails change with each repeat. Its centre (bytes 118–139 for the loop): the loop flat but for the `lowcut` tweak (100 Hz). Left of it: the loop's low-pass sits where the OS low-pass really is 3 dB down, no lower than `floor` (500 Hz): at resonance 0 (Q 0.2) the OS filter is gentle and its real −3 dB about 2.3 octaves below its label (the loop's low-pass at 6.4 kHz at byte 112, 2.6 kHz at 104, 1.4 kHz at 96, 990 Hz at 90, 730 Hz at 85, 540 Hz at 80, then the floor, where the OS shows 16.5 kHz, 10.4 kHz, 6.5 kHz, 4.6 kHz, 3.5 kHz and 2.6 kHz); with resonance up it rises with the OS's (at 25 %, Q 1: 1.3 kHz at byte 64, 3.2 kHz at 80, 7.9 kHz at 96). The first echo is filtered about twice, by the OS and the loop, and each repeat once more. Right of it: the loop stays flat and its low cut sits at the OS high-pass's label once that is above `lowcut` (150 Hz at byte 170, 330 Hz at 184, 520 Hz at 192, 840 Hz at 200, 1.8 kHz at 213, 3.3 kHz at 224, 8.4 kHz at 240): each repeat thinner. The LFO on the filter sweeps the trails too |
+| Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths), or play notes 53–76 on it; at the project tempo, which pitch bend pushes by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
+| P1 **feedback** | 0–253: one echo to long trails, up to 0.96 per echo. **254, runaway**: unity feedback with the input still in; the loop's low cut, soft clip (at least `x − x³/3`) and low-pass shape a bounded dub build-up that keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other bit for bit while new sounds pass by; turn it down to let the trail decay and the input back in. The sending tracks still play dry (see the freeze below) |
+| P2 **width/mod** | bipolar, a plain ping pong at the centre. Left of it, the stereo depth: both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it, a tape flutter on both taps and each side's own chorus drift (the second side 1.31 × faster), rising to the `flutter` and `chorus` tweaks at 255: the repeats waver and the sides detune |
+| Filter | the OS track filter on the echoes (it runs after every FX engine; the filter-page flag acts on instruments only), and the loop's filters follow it, so each repeat is filtered once more. Centre (bytes 118–139): the loop flat but for `lowcut`. Left: the loop's low-pass at the OS low-pass's real −3 dB, no lower than `floor`; at resonance 0 (Q 0.2) ~2.3 octaves below the OS label (6.4 kHz at byte 112, 1.4 kHz at 96, 540 Hz at 80, labelled 16.5, 6.5 and 2.6 kHz), higher with resonance (at 25 %, Q 1: 1.3 kHz at 64, 7.9 kHz at 96): darker repeats. Right: the loop's low cut at the OS high-pass's label once above `lowcut` (150 Hz at 170, 520 Hz at 192, 1.8 kHz at 213, 8.4 kHz at 240): thinner repeats |
 | Resonance | the OS filter's only |
-| LFO | every target does something but pitch and attack: P1 (feedback; down from 255 it lets a hold go and come back), P2 (width or modulation), filter (the loop's filters too), resonance, level, and **pan: the time**, moved by up to `lfo_time` both ways, so the LFO wobbles the echoes' pitch (a sine: vibrato, a square: jumps; the depth down inverts it). Pan, because on FX1/FX2 the OS pins it to its centre whatever the pattern holds: the LFO swings it both ways in every project. Attack would only move from the byte a pattern stored (0 in most: nothing to move down; versions 5 to 10 read it), and the LFO's pitch word only reaches instrument voices |
-| Pan, level | the OS holds them at centre and full on FX tracks; only the track's LFO moves them. Pan moves the time (above): the echoes stay centred, bouncing on their own. Level is the output level, times the FX track's mixer level and mute. The output is wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the presets) |
-| Notes on the FX track | set its timing (keys 53–76), as TE's delay |
+| LFO | every target but pitch and attack: P1 (down from 255, a hold lets go and comes back), P2, filter (the loop's too), resonance, level, and **pan: the time**, by up to `lfo_time` both ways (a sine: vibrato, a square: jumps; the depth down inverts it). Pan because on FX1/FX2 the OS pins it to its centre whatever the pattern holds, so it swings both ways in every project; attack only moves from its stored byte (0 in most; versions 5 to 10 read it), and the pitch word only reaches instrument voices |
+| Pan, level | pinned at centre and full by the OS on FX tracks; only the LFO moves them. The echoes stay centred; level × the FX track's mixer level and mute is the output. Wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the presets) |
 | Memory | asks for 2 MB (`memRequest`): two lines of 11.88 s on FX1; FX2's 256 KB pool gives 1.48 s each |
-| CPU | `opz cycles` (target 150, 200 at the worst), steady / worst block: 111 / 112 at P2's centre, 114 / 115 with full modulation, 120 / 121 with P2 left of the centre (the stereo mix); 91–94 while holding, 130 in a block where the input fades into or out of a hold; the filter at either end adds 1 or 2. Version 2 took 295, version 4 102 / 115, version 6 107 / 130 |
+| CPU | `opz cycles` (target 150, 200 at the worst), steady / worst block: 111 / 112 at P2's centre, 114 / 115 full modulation, 120 / 121 left of the centre; 91–94 holding, 130 in a block fading into or out of a hold; the filter at either end adds 1 or 2 |
 
 **A clean freeze**: the OS mixes each sending track's dry signal by the FX track's **dry level** (255, send/return, in
-the presets), which an engine can't change. For hold to play the loop alone, set the FX track's dry level to 0 %: the
-send then crossfades each track's dry signal into rebound (`dry × (1 − send²)`: gone at a full send, three quarters
-left at half), so the tracks only sound through the echoes, and once P1 is at 255 only the loop sounds.
+the presets), which an engine can't change. For hold to play the loop alone, set it to 0 %: the send then crossfades
+each track's dry signal into rebound (`dry × (1 − send²)`: gone at a full send, three quarters left at half), so the
+tracks only sound through the echoes, and at P1 255 only the loop sounds.
 
 Tweaks (plug.json, live in the workbench; constants on the device):
 
 | Tweak | Default | |
 |---|---|---|
-| start | left | the side of the first echo |
+| start | left | the first echo's side |
 | offset | 100 % | the second side's delay against the first: 75 or 150 for a swung or dotted feel |
-| saturation | 30 % | soft clipping in the loop (`y − d·y³/3`): rounder repeats at high feedback; at least 100 % at P1 254 |
-| lowcut | 100 Hz | a one-pole high-pass in the loop, 0 to 500 Hz (0 off unless the filter's right side asks for one): once per round trip, so each repeat is thinner than the last instead of piling up low end |
-| floor | 500 Hz | the lowest the loop's low-pass goes left of the filter's centre, 100 to 2000 Hz: the darkest a single pass gets (the trails still darken below it repeat after repeat, and the OS filter on top) |
-| flutter | 0.33 ms | P2's flutter on both taps at its top: a 6.5 Hz drift of the time, heard as a warble (±23 cents at 0.33 ms) |
+| saturation | 30 % | soft clip in the loop (`y − d·y³/3`): rounder repeats at high feedback; at least 100 % at P1 254 |
+| lowcut | 100 Hz | a one-pole high-pass in the loop, 0–500 Hz (0: off unless the filter's right side asks for one), once per round trip: repeats thin out instead of piling up low end |
+| floor | 500 Hz | the lowest the loop's low-pass goes, 100–2000 Hz: the darkest single pass (the trails still darken repeat after repeat) |
+| flutter | 0.33 ms | P2's flutter on both taps at its top: a 6.5 Hz drift of the time, a warble (±23 cents) |
 | chorus | 2.5 ms | each side's own drift at P2's top |
 | chorus_rate | 0.70 Hz | the start side's chorus rate; the other side runs 1.31 × faster |
 | lfo_time | 5.0 ms | how far the LFO on pan moves the time, either way |
 
-The drift (flutter, chorus and the LFO's push, the push earlier first) is clamped to what the shortest delay leaves: at the shortest times
-(1/128 at fast tempos, a few ms) the modulation gets shallower instead of reading ahead of the write head.
+The drift (flutter, chorus, the LFO's push; the push earlier first) is clamped to what the shortest delay leaves: at
+the shortest times (1/128 at fast tempos) the modulation gets shallower instead of reading ahead of the write head.
 
-Presets ([presets.json](presets.json)), slot 0: `rebound` (index 0,
-what the OP-Z applies when the plug is chosen: P1 130, P2 at the centre), `dub` (P1 225, a little flutter and chorus,
-the OS filter at 2.5 kHz), `bright taps` (short) and `mod` (P1 189, full modulation).
+Presets ([presets.json](presets.json)), slot 0: `rebound` (index 0, applied when the plug is chosen: P1 130, P2 at the
+centre), `dub` (P1 225, a little flutter and chorus, the OS filter at 2.5 kHz), `bright taps` (short) and `mod` (P1
+189, full modulation).
 
-Tests ([tests/](tests/)): `basic` (a click per beat, the default 3/16, feedback swept, P2 from narrow through the centre
-into the modulation, the LFO on pan moving the time), `timing` (notes on the FX track from 1/128 to 4 bars at 96 BPM), `tempo` (a
-sixteenth at 180 BPM on a saw, then pitch bend), `fx2` (noise into the runaway and full modulation on FX2, a bar at
-60 BPM clamped to 1.48 s), `extremes` (every knob at 0, then 255: hold and full modulation, on a full-scale sweep, the
-shortest and longest timings, half gain, bend both ways, the LFO chopping the level, the filter's low-pass at 25 Hz, the notes latching pan 0 for a moment), `wrap`
-(a 4-bar delay at 100 BPM for 20 s with P2's modulation: echoes read across the wrap once FX1's lines are full), `lowcut` (a 5 Hz rumble into long trails
-stays ~25 dB down), `hold` (clicks, then P1 255: the loop repeats bit for bit and the later clicks stay out, then P1
-down), `runaway` (a saw into P1 254 builds up and stays bounded), `stereo` (P2 0, 64, 128: L/R correlation 1, 0.63,
-0), `modulation` (P2 160, 192, 255 on a held saw: the sides decorrelate), `lfo_time` (the LFO on pan, depth up: a sine at 5.4 Hz
-then a square; depth down: the sine inverted), `filter` (clicks into long trails, the filter at 64
-then 200 then 128: the trails' highs 20–24 dB down on the left, their lows 8–9 dB down on the right).
+Tests ([tests/](tests/)): `basic` (clicks at the default 3/16; feedback, P2 and the LFO on pan swept), `timing` (FX
+track notes, 1/128 to 4 bars), `tempo` (180 BPM, then bend), `fx2` (runaway and full modulation on FX2, clamped to
+1.48 s), `extremes` (every knob at 0 then 255 on a full-scale sweep, the shortest and longest timings, half gain, bend
+both ways, the LFO on level, the filter at 25 Hz, notes latching pan 0), `wrap` (4 bars at 100 BPM for 20 s: reads
+across the wrap), `lowcut` (a 5 Hz rumble stays ~25 dB down), `hold` (bit for bit, later clicks kept out), `runaway`
+(builds up, stays bounded), `stereo` (P2 0, 64, 128: L/R correlation 1, 0.63, 0), `modulation` (P2 160–255: the sides
+decorrelate), `lfo_time` (a 5.4 Hz sine then a square, the depth both ways), `filter` (the trails' highs 20–24 dB down
+at 64, their lows 8–9 dB down at 200).
 
-Experimental: version 1 (as `pingpong`) played on an OP-Z. Version 2 changed only the plug's name; version 3 is the
-CPU rewrite (295 → 107 cycles per sample at the worst); version 4 adds the low cut in the loop; version 5 the new
-controls (P1's runaway and hold, P2's width and modulation, the LFO on attack; the tone moves to a tweak); version 6
-splits the flutter from the wow (its own tweak; the wow was 2.2 ms with the flutter fixed at 15 % of it, 1.87 and
-0.33 ms); version 7 removes the wow (P2's flutter and chorus both rise from its centre), lets the filter knob steer the
-loop's filters (`follow`), centres the LFO on attack (128 in the presets: the depth down moves the echoes earlier) and
-holds exactly with the push on (in whole frames while holding); version 8 makes the centre flat (`tone` 255, truly flat)
-and replaces `follow`: the loop's low-pass falls `slope` times faster than the OS low-pass's label, its low cut sits at the
-OS high-pass's label (version 7 kept both an octave outside the label, so about 3.3 octaves outside what the OS filter
-does at resonance 0: barely heard); version 9 drops the `tone` tweak (the loop is flat at the filter's centre and right
-of it), rendering as version 8; version 10 puts the loop's low-pass where the OS low-pass really is 3 dB down (with its
-resonance), down to `floor` (replacing `slope`), and its low cut exactly at the OS high-pass's label, both from tables
-of the OS filter's columns; version 11 moves the time's LFO from attack to pan (the depth down did nothing where a
-pattern held attack 0, as every one saved before version 7 and the workbench's) and drops the echoes' balance (the
-presets' attack back to 0). Versions 3 to 11 are checked in the simulator, the device build, the crash check and the cycle count only; an
-update runs on the OP-Z after a restart. With P2 at its centre and the old feedback slope, version 5 renders exactly as
-version 4 with its P2 at 170.
+**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 11 are checked in the simulator, the
+device build, the crash check and the cycle count only (an update runs on the OP-Z after a restart).
+
+- v2 the plug's name; v3 the CPU rewrite (295 → 107 cycles); v4 the loop's low cut (102 / 115); v5 runaway, hold, P2's
+  width and modulation, the LFO on attack (at P2's centre it renders as v4 with P2 at 170); v6 the flutter split from
+  the wow (107 / 130).
+- v7 no wow, the filter steering the loop, the LFO on attack centred (128 in the presets), exact holds with the push;
+  v8 a truly flat centre and the loop's low cut at the OS high-pass's label (v7 sat both filters an octave outside the
+  label, ~3.3 octaves from the OS filter at resonance 0: barely heard); v9 drops the `tone` tweak, rendering as v8.
+- v10 the loop's low-pass at the OS low-pass's real −3 dB, down to `floor`, both filters from tables of the OS's
+  columns; v11 the time's LFO from attack to pan (the depth down did nothing where a pattern held attack 0, as every
+  one saved before v7), the echoes' balance dropped.
 
 To try on an OP-Z: P2's centre LED cue; P1 at 254 (runaway) and 255 (hold, then back down; with the dry level at 0 %);
-the LFO on pan, depth up and down, in an old project (and that its pitch target does nothing); the LFO on P1 down from 255 (a hold that
-lets go and comes back); the filter both ways, and the LFO on it, on long trails.
+the LFO on pan, depth up and down, in an old project (and that its pitch target does nothing); the LFO on P1 down from
+255 (a hold that lets go and comes back); the filter both ways, and the LFO on it, on long trails.
 
 **Before release, rename the device file to `rebound`**: `name` in `plug.json`, the rows of `engines/README.md` and
 `dev/sdk/memory-slots.md`, keeping slot 25 and plug id 62902, and raise both versions. Only on an OP-Z that holds no
@@ -89,38 +80,33 @@ the other) and the app refuses the install.
 
 ## How it works
 
-- Two mono lines (int16) in the effect's pool. The input, (L + R) / 2, plus B's echo × feedback goes through the low
-  cut (`v − LP(v)`, a one-pole) and the soft clip into line A; A's echo plays on the start side and, × feedback, goes
-  into line B; B's echo plays on the other side. Each tap is read with linear interpolation (the time glides and
-  drifts) and goes through the loop's one-pole low-pass (flat but left of the filter's centre). Left of P2's centre each side moves towards the other by the
-  cross-mix (`a − c·(a − b)`), then level × gain, ramped a quarter per block.
-- **The filter knob**, per block: its word gives the OS filter's column (a third of an octave each, 25 Hz to 20 kHz on
-  either side of the flat columns) and its resonance the row (Q 0.2 to 16). Two tables of one-pole coefficients
-  (`k_loop_lp`, `k_loop_hp`), computed from the OS filter's RBJ coefficients at 44.1 kHz, give the loop's low-pass 3 dB
-  down where each low-pass column and row really is, and its low cut 3 dB down at each high-pass column's label; the
-  engine interpolates them between columns and rows as the OS interpolates its coefficients (so the low-pass goes
-  flat over the column before the centre, as the OS's). The floor and the `lowcut` tweak bound them.
-- **Hold** swaps in a loop where each line gets the other's raw tap (no input, feedback, filter, clip or rounding: with
-  the delay on a whole frame the copy is exact; the LFO's push is rounded to whole frames while holding, and a drift
-  lands exactly once it stops moving); the echoes still play through the loop's low-pass. The input fades over the block before
-  (and the block after), through a gain ramp in that block's loop.
-- The delay is `frames = whole-note frames at 1 BPM × the timing's fraction / tempo`, computed with a reciprocal (no
-  division) when the timing, tempo or offset changes, and glides 1/256 of the way per block to a new value, landing
-  exactly. Each tap adds its drift: the flutter (both taps), its own chorus sine, the LFO's push; computed per block
-  and folded into the tap's per-sample step, so modulation costs nothing per sample.
-- **Cost.** Audio in Q15 with 16 × 16 multiplies picking register halves (one instruction each), the low-pass filters' states
-  and the low cut's in Q30 with a 32 × 16 multiply, both output gains in one register (a two-lane add ramps them),
-  two Q15 constants per register (low-pass and feedback, low cut and the clip's k), one hardware loop per variant (hold,
-  the stereo mix, a fade block: six on the device). The lines are interleaved (A and B side by side: one write
-  pointer) and written backwards, so a tap's two frames are one frame apart; a guard frame after the last (a copy of
-  frame 0, written once per block) means no read needs a wrap mask. A block runs in segments where nothing changes:
-  usually one; a second where a tap's position wraps round its line (once per line length) or starts reading written
-  frames. The hardware loops are fragile: renderFX's registers run short around them, and with the segment's tap
-  set-up inlined in version 7 four of the six lost theirs (120 cycles per sample instead of 113): `seg_tap` stays out
-  of line, and `build/pingpong.lst` should show 8 `LSETUP` (the 6 loops, plus two small copies).
-- **No clearing.** `init` (interrupts masked) clears the state and the two guard frames, and sizes the lines by the
-  track. The pool still holds the previous plug's bytes: until a line is full, a tap reads its silent guard frame
-  wherever it would reach past what was written since `init`, to the exact frame, so no stale audio ever sounds or
-  feeds back and no block clears memory.
-- **Silence.** The echoes round to nearest, B's feedback rounds up and A's down: what is left of a sound dies within a
-  round trip instead of circling at −1 LSB.
+- **The loop.** Two mono int16 lines in the effect's pool. The input, (L + R) / 2, plus B's echo × feedback goes
+  through the low cut (`v − LP(v)`, one-pole) and the soft clip into line A; A's echo plays on the start side and,
+  × feedback, goes into line B; B's echo plays on the other. Each tap is read with linear interpolation through the
+  loop's one-pole low-pass (so the first echo is filtered about twice, by it and the OS). Left of P2's centre each
+  side moves towards the other (`a − c·(a − b)`), then level × gain, ramped a quarter per block.
+- **The filter knob**, per block: its word gives the OS filter's column (a third of an octave, 25 Hz to 20 kHz on
+  either side of the flat columns), resonance the row (Q 0.2 to 16). Two tables of one-pole coefficients
+  (`k_loop_lp`, `k_loop_hp`, from the OS filter's RBJ coefficients at 44.1 kHz), interpolated as the OS interpolates
+  its own, give the loop's filters (so the low-pass goes flat over the column before the centre, as the OS's).
+- **Hold** swaps in a loop where each line gets the other's raw tap (no input, feedback, filter, clip or rounding:
+  exact on a whole frame; the LFO's push rounds to whole frames while holding, a drift lands exactly once it stops);
+  the echoes still play through the loop's low-pass. The input fades over the block before (and after) through a gain
+  ramp in that block's loop.
+- **The time**: `frames = whole-note frames at 1 BPM × the timing's fraction / tempo`, with a reciprocal (no division)
+  when the timing, tempo or offset changes, gliding 1/256 of the way per block and landing exactly. Each tap's drift
+  (flutter, its own chorus sine, the LFO's push) is computed per block and folded into its per-sample step: free per
+  sample.
+- **Cost.** Q15 audio with 16 × 16 multiplies on register halves; the filters' states in Q30 (32 × 16); both output
+  gains in one register (a two-lane add ramps them); two Q15 constants per register; one hardware loop per variant
+  (hold, the stereo mix, a fade block: six on the device). The lines are interleaved (one write pointer) and written
+  backwards, with a guard frame after the last (a copy of frame 0, once per block): no read needs a wrap mask. A block
+  runs in segments where nothing changes: usually one, two where a tap wraps or starts reading written frames.
+  renderFX's registers run short around the hardware loops: with the segment's tap set-up inlined (v7) four of the
+  six lost theirs (120 cycles instead of 113), so `seg_tap` stays out of line; `build/pingpong.lst` should show 8
+  `LSETUP` (the 6 loops, plus two small copies).
+- **No clearing.** `init` (interrupts masked) clears the state and the guard frames and sizes the lines by the track.
+  The pool still holds the previous plug's bytes: until a line is full, a tap reads its silent guard frame wherever it
+  would reach past what was written since `init`, so no stale audio sounds or feeds back and no block clears memory.
+- **Silence.** The echoes round to nearest, B's feedback up and A's down: what is left of a sound dies within a round
+  trip instead of circling at −1 LSB.
