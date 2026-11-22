@@ -163,8 +163,11 @@ export interface EngineDoc {
   p2: DocParam;
   /** Only the knobs that do something else than on TE's engines (supasaw's pan is the stereo width). */
   knobs?: Partial<Record<DocKnob, DocParam>>;
-  /** The table whose rows name the 24 keys; default: the table with `"follow": "key"`; `false`: no key map. */
-  keys?: string | false;
+  /**
+   * The 24 keys' names, F to E twice: the name of a table whose rows name them, or the 24 names themselves (keys that
+   * no table drives: rebound's FX timing); default: the table with `"follow": "key"`; `false`: no key map.
+   */
+  keys?: string | string[] | false;
 }
 
 /** The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx". */
@@ -175,14 +178,18 @@ export function engineGroup(m: Pick<EngineManifest, "kind" | "tape" | "plug">): 
   return m.tape === true && (m.plug.trackmask & TRACKMASK.fx) === 0 ? "tape fx" : "fx";
 }
 
-/** The key table of a doc: the one it names, else the table that follows the key; null when there is none. */
-export function docKeyTable(m: Pick<EngineManifest, "doc" | "tables">): TableDef | null {
+/**
+ * The names of a doc's 24 keys: its own list, else the rows of the table it names, else of the table that follows the
+ * key; null when there is none or it doesn't name 24 keys.
+ */
+export function docKeyNames(m: Pick<EngineManifest, "doc" | "tables">): string[] | null {
   const keys = m.doc?.keys;
   if (keys === false) return null;
   const tables = m.tables ?? [];
-  return (
-    (typeof keys === "string" ? tables.find((t) => t.name === keys) : tables.find((t) => t.follow === "key")) ?? null
-  );
+  const names = Array.isArray(keys)
+    ? keys
+    : (typeof keys === "string" ? tables.find((t) => t.name === keys) : tables.find((t) => t.follow === "key"))?.rows;
+  return names?.length === 24 ? names : null;
 }
 
 /** An engine's state (engines/README.md § Status): early work, tried on an OP-Z, or in the app's catalog. */

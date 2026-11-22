@@ -67,14 +67,16 @@ and P2 (blue), the knobs that do something else than on TE's engines, and a key 
   "p1": { "text": "…", "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }] },
   "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names
   "knobs": { "pan": { "name": "width", "text": "…" } },  // only what differs from the OS (EngineDoc's DOC_KNOBS)
-  "keys": "keys"                                         // the key map's table; default: the "follow": "key" one
+  "keys": "keys"                                         // the key map: a table, 24 names, or false
 }
 ```
 
 `zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. The key map
-names the 24 keys after the key table's rows (`false`: none). `icon.svg`: square `viewBox`, one colour (the app draws
-it as a mask in its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`,
-never an inner `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
+draws the 24 keys as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with its name: the rows of the
+table `keys` names, else of the table with `"follow": "key"`, or `keys` itself as 24 names when no table drives the
+keys (rebound's delay times); `false`: none. `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
+its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
+`<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
 (`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
 
 ## What the app embeds

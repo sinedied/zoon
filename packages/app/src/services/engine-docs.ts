@@ -8,7 +8,7 @@ import {
   type CatalogEntry,
   type DocKnob,
   type DocParam,
-  docKeyTable,
+  docKeyNames,
   type EngineGroup,
   type EngineStatus,
   engineGroup,
@@ -94,6 +94,8 @@ export interface KeyView {
   index: number;
   note: string;
   black: boolean;
+  /** A black key's number as the OP-Z prints it: 1 to 9, then 0. */
+  digit?: string;
   name: string;
 }
 
@@ -144,12 +146,14 @@ export function knobPlace(knob: string, group: EngineGroup): { page: PageName; c
 }
 
 export function keyMap(entry: CatalogEntry): KeyView[] | null {
-  const table = docKeyTable(entry.manifest);
-  if (table?.rows.length !== 24) return null;
-  return table.rows.map((name, index) => {
-    const note = NOTES[index % 12]!;
-    return { index, note, black: note.endsWith("♯"), name };
-  });
+  let blacks = 0;
+  return (
+    docKeyNames(entry.manifest)?.map((name, index) => {
+      const note = NOTES[index % 12]!;
+      if (!note.endsWith("♯")) return { index, note, black: false, name };
+      return { index, note, black: true, digit: String(++blacks % 10), name };
+    }) ?? null
+  );
 }
 
 export function docView(entry: CatalogEntry): EngineDocView {

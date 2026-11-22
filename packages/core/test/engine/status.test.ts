@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  docKeyTable,
+  docKeyNames,
   type EngineManifest,
   engineGroup,
   isEngineStatus,
@@ -57,12 +57,16 @@ describe("engine docs helpers", () => {
     expect(engineGroup(m({ kind: "fx", tape: true }, 0x700))).toBe("fx");
   });
 
-  it("finds the key table", () => {
-    const kit = { name: "kit", follow: "key" as const, rows: [], columns: [], values: [] };
-    const zones = { name: "zones", rows: [], columns: [], values: [] };
-    expect(docKeyTable({ tables: [zones, kit] })).toBe(kit);
-    expect(docKeyTable({ tables: [zones, kit], doc: { keys: "zones" } as EngineManifest["doc"] })).toBe(zones);
-    expect(docKeyTable({ tables: [kit], doc: { keys: false } as EngineManifest["doc"] })).toBeNull();
-    expect(docKeyTable({})).toBeNull();
+  it("names the keys from the doc or the key table", () => {
+    const names = (n: string) => Array.from({ length: 24 }, (_, i) => `${n}${i}`);
+    const kit = { name: "kit", follow: "key" as const, rows: names("k"), columns: [], values: [] };
+    const zones = { name: "zones", rows: names("z"), columns: [], values: [] };
+    const doc = (keys: unknown) => ({ keys }) as EngineManifest["doc"];
+    expect(docKeyNames({ tables: [zones, kit] })).toBe(kit.rows);
+    expect(docKeyNames({ tables: [zones, kit], doc: doc("zones") })).toBe(zones.rows);
+    expect(docKeyNames({ tables: [kit], doc: doc(names("d")) })).toEqual(names("d"));
+    expect(docKeyNames({ tables: [kit], doc: doc(false) })).toBeNull();
+    expect(docKeyNames({ tables: [{ ...kit, rows: ["a"] }] })).toBeNull();
+    expect(docKeyNames({})).toBeNull();
   });
 });

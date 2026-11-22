@@ -46,9 +46,11 @@ export class OzEnginesView extends LitElement {
         display: grid;
         gap: var(--s6);
         max-width: 1000px;
-        --white-key: #f4f4f3;
-        --white-key-ink: #111214;
-        --black-key: #16171a;
+        /* the OP-Z's keys: physical, the same in both themes */
+        --white-key: #dcdddf;
+        --white-key-edge: #b4b6ba;
+        --white-key-led: #9a9ca0;
+        --black-key: #3a3b3f;
         --black-key-ink: #f4f4f3;
       }
       h1 {
@@ -361,10 +363,14 @@ export class OzEnginesView extends LitElement {
         }
       }
 
-      /* the keys, as the OP-Z lays them out: black keys a half step up, between the white ones */
+      /*
+       * the keys as the OP-Z prints them: round caps, the black ones numbered and a half step up between the white
+       * ones, each key's name under it; on a narrow page the second octave goes under the first
+       */
       .keys {
         display: grid;
         gap: var(--s2);
+        container-type: inline-size;
       }
       .keys h4 {
         margin: 0;
@@ -372,41 +378,66 @@ export class OzEnginesView extends LitElement {
       .keyboard {
         display: grid;
         grid-template-columns: repeat(28, minmax(0, 1fr));
-        grid-template-rows: auto auto;
-        gap: 3px 0;
+        gap: var(--s1) 0;
         margin: 0;
         padding: 0;
         list-style: none;
       }
       .keyboard li {
+        grid-area: var(--wide);
         display: flex;
-        justify-content: center;
-        min-height: 96px;
-        margin: 0 1.5px;
-        padding: var(--s2) 0;
-        border-radius: var(--radius-key);
-        overflow: hidden;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        padding: 0 3px;
       }
-      .keyboard li > span[aria-hidden] {
-        writing-mode: vertical-rl;
-        font-stretch: 75%;
+      @container (width < 560px) {
+        .keyboard {
+          grid-template-columns: repeat(14, minmax(0, 1fr));
+        }
+        .keyboard li {
+          grid-area: var(--narrow);
+        }
+        .keyboard .second.black {
+          margin-top: var(--s3);
+        }
+      }
+      .keyboard .cap {
+        display: grid;
+        place-items: center;
+        width: min(72%, 34px);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        font-stretch: 87.5%;
         font-weight: 600;
         font-size: var(--text-xs);
         line-height: 1;
-        letter-spacing: 0.02em;
-        white-space: nowrap;
       }
-      .keyboard .white {
-        grid-row: 2;
+      .keyboard .white .cap {
         background: var(--white-key);
-        color: var(--white-key-ink);
-        box-shadow: inset 0 0 0 1px var(--rule);
+        box-shadow: inset 0 0 0 1.5px var(--white-key-edge);
       }
-      .keyboard .black {
-        grid-row: 1;
+      /* a white key's LED */
+      .keyboard .white .cap::after {
+        content: "";
+        width: 16%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: var(--white-key-led);
+      }
+      .keyboard .black .cap {
         background: var(--black-key);
         color: var(--black-key-ink);
-        box-shadow: inset 0 0 0 1px var(--rule);
+      }
+      .keyboard .name {
+        max-width: 100%;
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: 0.6875rem;
+        line-height: 1.1;
+        text-align: center;
+        overflow-wrap: break-word;
       }
 
       .empty-state {
@@ -525,14 +556,20 @@ export class OzEnginesView extends LitElement {
   }
 
   #keys(keys: KeyView[]) {
-    // 14 white keys on 28 half columns: white i spans 2i+1..2i+2, the black key after it straddles the gap,
-    // 2i+2..2i+3 (none after B and E, as on the OP-Z).
+    // An octave on 14 half columns: white key i spans 2i+1..2i+2, the black key after it straddles the gap,
+    // 2i+2..2i+3 (none after B and E, as on the OP-Z). Wide, the octaves sit side by side; narrow, one under the other.
     let white = 0;
     const cells = keys.map((k) => {
+      const octave = k.index < 12 ? 0 : 1;
+      if (k.index === 12) white = 0;
       const col = k.black ? 2 * white : 2 * white + 1;
       if (!k.black) white++;
-      return html`<li class=${k.black ? "black" : "white"} style="grid-column: ${col} / span 2">
-        <span class="visually-hidden">${k.note}: ${k.name}</span><span aria-hidden="true">${k.name}</span>
+      const row = k.black ? 1 : 2;
+      const place = `--wide: ${row} / ${col + 14 * octave} / auto / span 2; --narrow: ${row + 2 * octave} / ${col} / auto / span 2`;
+      return html`<li class="${k.black ? "black" : "white"} ${octave ? "second" : ""}" style=${place}>
+        <span class="visually-hidden">${k.note}: ${k.name}</span>
+        <span class="cap" aria-hidden="true">${k.digit ?? nothing}</span>
+        <span class="name" aria-hidden="true">${k.name}</span>
       </li>`;
     });
     return html`<div class="keys">

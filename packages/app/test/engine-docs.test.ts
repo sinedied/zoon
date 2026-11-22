@@ -62,14 +62,14 @@ describe("engine docs", () => {
     expect(knobPlace("portamento", "synth")).toBeNull();
   });
 
-  it("names the 24 keys from the key table, F to E twice", () => {
+  it("names the 24 keys from the key table or the doc, F to E twice, black keys numbered as on the OP-Z", () => {
     const rows = Array.from({ length: 24 }, (_, i) => `key ${i + 1}`);
     const table = { name: "keys", follow: "key" as const, rows, columns: [], values: [] };
     const keys = keyMap(entry({ tables: [table] }))!;
     expect(keys).toHaveLength(24);
     expect(keys[0]).toEqual({ index: 0, note: "F", black: false, name: "key 1" });
-    expect(keys[1]).toMatchObject({ note: "F♯", black: true });
-    expect(keys.filter((k) => k.black)).toHaveLength(10);
+    expect(keys[1]).toEqual({ index: 1, note: "F♯", black: true, digit: "1", name: "key 2" });
+    expect(keys.filter((k) => k.black).map((k) => k.digit)).toEqual([..."1234567890"]);
     expect(keys[23]).toMatchObject({ note: "E", black: false, name: "key 24" });
     expect(keyMap(entry())).toBeNull();
   });

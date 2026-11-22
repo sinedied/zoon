@@ -336,9 +336,13 @@ export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Vali
       }
     }
   }
-  if (doc.keys !== undefined && doc.keys !== false) {
+  if (Array.isArray(doc.keys)) {
+    if (doc.keys.length !== 24 || !doc.keys.every((k) => typeof k === "string" && k.trim())) {
+      errors.push("doc.keys: 24 names, one per key (F to E twice)");
+    }
+  } else if (doc.keys !== undefined && doc.keys !== false) {
     const t = tables.find((x) => isObject(x) && x.name === doc.keys) as Record<string, unknown> | undefined;
-    if (typeof doc.keys !== "string" || !t) errors.push("doc.keys: the name of a table, or false");
+    if (typeof doc.keys !== "string" || !t) errors.push("doc.keys: the name of a table, 24 names, or false");
     else if (!Array.isArray(t.rows) || t.rows.length !== 24) errors.push(`doc.keys: table "${doc.keys}" needs 24 rows`);
   }
   return { errors, warnings };

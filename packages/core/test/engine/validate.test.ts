@@ -176,6 +176,10 @@ describe("validateManifest", () => {
       /needs 24 rows/,
     );
     expect(check({ ...doc, keys: false }).errors).toEqual([]);
+    const labels = Array.from({ length: 24 }, (_, i) => `${i + 1}/16`);
+    expect(check({ ...doc, keys: labels }).errors).toEqual([]);
+    expect(errors({ ...doc, keys: labels.slice(1) })).toMatch(/doc.keys: 24 names/);
+    expect(errors({ ...doc, keys: [...labels.slice(1), " "] })).toMatch(/doc.keys: 24 names/);
     expect(check({ ...doc, type: "a very long type line for an engine" }).warnings.join()).toMatch(/longer than 32/);
     expect(check({ ...doc, colour: "red" }).warnings.join()).toMatch(/doc: unknown field "colour"/);
   });
