@@ -41,15 +41,14 @@
  *
  * Two twists of spaced's own, in the loop (they cost nothing while off):
  * - the grit (P2 above 128): the four writes after the Householder held between the wraps of one phase, a sample rate
- *   falling to `grit_low` semitones below 22.05 kHz and drifting up by up to `grit_drift` (tweaks): every pass folds
+ *   falling to `grit_low` semitones below 22.05 kHz (tweak; fixed: the track's LFO on P2 moves it): every pass folds
  *   the tail again;
  * - the halo (keys 8 .. 23), rebonze's modes in mono: the tank's mixdown, low-passed, an octave up or down (two heads,
  *   93 ms grains, power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's
  *   input at rebonze's level (growing with space; tweaks `halo_up`, `halo_down`): each pass shifts again.
  * The decay is calibrated to its formula in every mode: the RT60's offset measured (CAL_RT), the bright tone's and the
- * grit's losses per pass given back in the line gains (up to their 0.999 clamp: the darkest full grit at P1 255 falls
- * ~11 % short), the halo's lengthening taken off the RT60 (k_halo), its injection and smear capped in short rooms
- * (CAL_HALO, CAL_SMEAR).
+ * grit's losses per pass given back in the line gains, the halo's lengthening taken off the RT60 (k_halo), its
+ * injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR).
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
@@ -108,7 +107,6 @@
 #define CAL_GRIT       2296         /* the grit's loss per pass at full grit (Q17 of the gain): 0.15 dB, given back */
 #define CAL_GRIT_SP    2790         /* + 0.18 dB x space^2 */
 #define CAL_TONE       350          /* the bright tone's loss per pass (the lines' interpolation): 0.023 dB x tone */
-#define CAL_GRIT_DK    3780         /* + 0.25 dB x space^8 x darkness^4 (P2 192 .. 255) */
 #define CAL_HALO       39190        /* the halo's loop (~60 ms: its latency, line 0), x log2(10^3) (Q16) */
 #define CAL_SMEAR      26150        /* its smear's ring (~40 ms), x log2(10^3) (Q16) */
 #define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
@@ -117,8 +115,8 @@
  * its lengthening, taken off the RT60 (log2, Q16), measured: g0 + g1 tone + space^8 (gg grit^2 + gd d (1 - d) - gs),
  * d the darkness from P2 192 to 255 (the grit folds the shifted tail back into the band, the less so the darker). */
 static const uint16_t k_halo[2][8] = {
-    { SH_UP_A, 18350, 14680, 7209, 10486, 28180, 49807, 3277 },       /* 0.28 x (1 + 0.8 u); x 1.08 .. 1.21 */
-    { SH_DN_A, 19661, 31457, 15073, 15073, 19661, 38666, 15073 },     /* 0.30 x (1 + 1.6 u) */
+    { SH_UP_A, 18350, 14680, 7209, 10486, 28180, 6554, 3277 },        /* 0.28 x (1 + 0.8 u); x 1.08 .. 1.21 */
+    { SH_DN_A, 19661, 31457, 15073, 15073, 19661, 9830, 15073 },      /* 0.30 x (1 + 1.6 u) */
 };
 
 /* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
@@ -282,7 +280,6 @@ typedef struct Ctl {
     int32_t started;
     Halo ha;
     uint32_t grit[2 + N];           /* the hold: its phase, increment per half-rate frame (0: off), the held writes */
-    uint32_t grit_lfo;              /* its drift's phase */
 } Ctl;
 
 /* One block's intermediate signals, after Ctl. */
@@ -1762,8 +1759,8 @@ static void spaced_hold(int32_t *const *w, uint32_t *st)
 #endif
 
 /* Per block: the halo's mode and amount for a key bank (a change ramps it out, switches, refills a grain, ramps it
- * in), the grit's hold rate: P2 above 128 lowers it from 22.05 kHz to `grit_low` semitones below, drifting up by up to
- * `grit_drift` on a slow sine (`grit_rate` mHz), both scaled by the grit. */
+ * in), the grit's hold rate: P2 above 128 lowers it from 22.05 kHz to `grit_low` semitones below (a fixed rate: the
+ * track's LFO on P2 moves it). */
 COLD void twists(Ctl *c, int32_t bank)
 {
     Halo *s = &c->ha;
@@ -1783,10 +1780,7 @@ COLD void twists(Ctl *c, int32_t bank)
     int32_t d = c->color_s - TONE_TOP;
     c->grit[1] = 0;
     if (d > 0) {
-        c->grit_lfo += (uint32_t)opz_tweak(OPZ_TWEAK_GRIT_RATE) * (LFO_HZ_INC / 1000);
-        uint32_t u = (uint32_t)((opz_sine(c->grit_lfo) >> 16) + 32768);
-        int32_t oct = opz_tweak(OPZ_TWEAK_GRIT_LOW) * 5461 - (int32_t)mulk((uint32_t)opz_tweak(OPZ_TWEAK_GRIT_DRIFT) * 5461u, u);
-        uint32_t r = exp2q(-(int32_t)mulk((uint32_t)maxi(oct, 0), (uint32_t)(2 * d + (d >> 7))));
+        uint32_t r = exp2q(-(int32_t)mulk((uint32_t)opz_tweak(OPZ_TWEAK_GRIT_LOW) * 5461u, (uint32_t)(2 * d + (d >> 7))));
         c->grit[1] = (r > 65535 ? 65535 : r) << 16;
     }
 }
@@ -1984,7 +1978,7 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
         cal -= give;
         lg = mulk(lg, dk);                                   /* bright grit: none */
     } else {
-        lg += mulk(mulk(g0, mulk(s8, mulu(d2, d2))), CAL_GRIT_DK);   /* up to the gains' clamp */
+        lg -= mulk(lg, mulk(s8, dk - d2));                    /* half dark: x (1 - d (1 - d) space^8) */
     }
     const int32_t boost = (int32_t)(mulk((uint32_t)co, CAL_TONE) + lg);
     uint32_t a = mulu((uint32_t)size, exp2q(-log2rt - cal)); /* 256 size / rt (half-rate frames) */

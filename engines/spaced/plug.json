@@ -40,27 +40,11 @@
     },
     {
       "name": "grit_low",
-      "default": 42,
+      "default": 32,
       "min": 12,
       "max": 60,
       "unit": "st",
       "description": "the grit's lowest hold rate at P2 255, in semitones below 22.05 kHz (42: 1.95 kHz, 24: 5.5 kHz, 60: 690 Hz)"
-    },
-    {
-      "name": "grit_drift",
-      "default": 12,
-      "min": 0,
-      "max": 36,
-      "unit": "st",
-      "description": "how far the hold rate drifts up from there, on a slow sine (scaled by the grit)"
-    },
-    {
-      "name": "grit_rate",
-      "default": 104,
-      "min": 10,
-      "max": 2000,
-      "unit": "mHz",
-      "description": "the drift's rate"
     },
     {
       "name": "spread",
