@@ -14,7 +14,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "stereo ping pong delay",
+    "type": "wobbly ping pong delay",
     "p1": {
       "text": "Adjust feedback level. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
       "zones": [{ "to": 253, "name": "feedback" }, { "to": 254, "name": "infinite" }, { "to": 255, "name": "hold" }]
