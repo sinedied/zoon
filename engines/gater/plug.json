@@ -14,6 +14,14 @@
     "parameter_names": ["length", "shape"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "sequenced trance gate",
+    "p1": { "text": "Gate length, from 2 to 100 % of a sixteenth. The keys multiply it." },
+    "p2": { "text": "Gate edges: hard at 0, then softer up to a pumping swell." },
+    "knobs": {
+      "level": { "name": "dry/wet", "text": "The marked tracks as without tape at 0, only the gated signal at 255." }
+    }
+  },
   "tables": [
     {
       "name": "keys",
