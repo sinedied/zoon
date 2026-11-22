@@ -38,5 +38,79 @@
       "unit": "mHz",
       "description": "the modulation's rate at tone 0, rising to 1 Hz at the tone's top (rebonze: 250)"
     }
+  ],
+  "tables": [
+    {
+      "name": "keys",
+      "description": "the key names the workbench shows (the engine reads the key itself): three banks of eight blur levels, plain, halo up (an octave up a pass) and halo down (an octave down); blur = (key & 7) / 7, from clear echoes into the tail (fading over keys 0 to 2) to a swell into a dense wash",
+      "follow": "key",
+      "rows": [
+        "plain 0",
+        "plain 1",
+        "plain 2",
+        "plain 3",
+        "plain 4",
+        "plain 5",
+        "plain 6",
+        "plain 7",
+        "up 0",
+        "up 1",
+        "up 2",
+        "up 3",
+        "up 4",
+        "up 5",
+        "up 6",
+        "up 7",
+        "down 0",
+        "down 1",
+        "down 2",
+        "down 3",
+        "down 4",
+        "down 5",
+        "down 6",
+        "down 7"
+      ],
+      "columns": [
+        {
+          "name": "mode",
+          "min": 0,
+          "max": 2,
+          "description": "0 plain, 1 halo up (an octave up each pass), 2 halo down (an octave down each pass)"
+        },
+        {
+          "name": "blur",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "the diffuser's share of the tank input, the allpasses' gain, the spread and the echoes' fade (gone from 43 %)"
+        }
+      ],
+      "values": [
+        [0, 0],
+        [0, 14],
+        [0, 29],
+        [0, 43],
+        [0, 57],
+        [0, 71],
+        [0, 86],
+        [0, 100],
+        [1, 0],
+        [1, 14],
+        [1, 29],
+        [1, 43],
+        [1, 57],
+        [1, 71],
+        [1, 86],
+        [1, 100],
+        [2, 0],
+        [2, 14],
+        [2, 29],
+        [2, 43],
+        [2, 57],
+        [2, 71],
+        [2, 86],
+        [2, 100]
+      ]
+    }
   ]
 }
