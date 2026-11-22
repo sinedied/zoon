@@ -1,5 +1,6 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
+import { docKeyNames } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { bench } from "../bench.ts";
 import type { EngineInfo } from "../model/engines.ts";
@@ -406,7 +407,7 @@ export class WbFx extends LitElement {
   /** A zoon effect's page: its P1/P2 by plug.json's names, its first preset as the knobs' reset. */
   #engine(track: number, e: EngineInfo) {
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
-    const keys = e.manifest.tables?.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
+    const keys = docKeyNames(e.manifest) ?? undefined;
     return this.#page(
       track,
       [names[0] ?? "p1", names[1] ?? "p2"],
@@ -436,7 +437,7 @@ export class WbFx extends LitElement {
   #underTest(track: number) {
     const e = bench.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
-    const keys = e.manifest.tables?.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
+    const keys = docKeyNames(e.manifest) ?? undefined;
     return html`<section aria-label=${`${title(track)} · ${e.name}`}>
       <header>
         <h3>${title(track)} · ${e.name}</h3>
@@ -455,12 +456,12 @@ export class WbFx extends LitElement {
   }
 
   /**
-   * A key's name from the engine's tables: a 24-row `follow: "key"` table names every key (row = (note − 53) mod 24);
-   * else a 14-row table names the white keys and a 10-row one the black; else its number.
+   * A key's name: the doc's 24 key names (doc.keys, or the table that follows the key; row = (note − 53) mod 24, as the
+   * engines page shows them); else a 14-row table names the white keys and a 10-row one the black; else its number.
    */
   #keyLabel(k: number): string {
     const tables = bench.tableDefs;
-    const all = tables.find((t) => t.follow === "key" && t.rows.length === 24)?.rows;
+    const all = bench.engine ? docKeyNames(bench.engine.manifest) : null;
     if (all) return all[k]!;
     const black = BLACK_KEYS.includes(k);
     const index = black ? BLACK_KEYS.indexOf(k) : WHITE_KEYS.indexOf(k);
