@@ -16,7 +16,8 @@
   "doc": {
     "type": "stereo ping pong delay",
     "p1": {
-      "text": "From one echo to long trails; 254 runs away into a dub build-up, 255 holds the loop as it is."
+      "text": "From one echo to long trails; 254 runs away into a dub build-up, 255 holds the loop as it is.",
+      "zones": [{ "to": 253, "name": "trails" }, { "to": 254, "name": "runaway" }, { "to": 255, "name": "hold" }]
     },
     "p2": {
       "text": "Left of the centre narrows the echoes to mono; right of it adds tape flutter and chorus drift.",
