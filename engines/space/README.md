@@ -37,8 +37,10 @@ quieter mid-way than with rebonze's sizes.
 | size | 5 ms | 11.6 ms | 24 ms | 44 ms | 69 ms | 96 ms | 117 ms | 125 ms |
 | rebonze's size | 5 ms | 7.9 ms | 12.6 ms | 20 ms | 32 ms | 50 ms | 79 ms | 125 ms |
 
-Preset ([presets.json](presets.json)): `space`, space 150 (about 72 ms, 3.8 s) and tone 64 (the middle of the tone). FX tracks apply only
-slot 0, index 0, when the plug is chosen.
+Presets ([presets.json](presets.json)): `space` (P1 200, about 107 ms and 10 s; P2 120, near the brightest tone),
+`bathroom` (P1 96, 36 ms and 1.3 s; P2 90; the filter at 168), `old chapel` (P1 220, 118 ms and 15 s; P2 148, a
+touch of grit; filter 158) and `dark cave` (P1 244, 24 s; P2 40, dark). An FX track applies only the first, slot 0
+index 0, when the plug is chosen: the others are for the workbench.
 
 Tests ([tests/](tests/)): `basic` (clicks into the preset), `space` (swept 0 to 255), `tone` (0 to 128), `grit` (128
 to 255 on a held saw, darkening from 192), `blur` (keys 0, 2, 4, 5, 7), `echoes` (key 0), `decay` (the longest space), `sleep` (the tail
