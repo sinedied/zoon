@@ -12,7 +12,7 @@ slow swell into a dense wash.
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 1 |
 | Slot | 11 (10 KB) |
 | Plug id | 62914, version 1 |
-| P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak), and the size, 5 to 125 ms, together; the echoes' level rises over its first half |
+| P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak), and the size, 5 to 125 ms, together, the size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.25 to 1.6 ms deep, 0.25 to 1 Hz) and a tilt of the wet level |
 | Keys | notes 53–76 on the FX track latch the blur, key / 23, in the FX timing (a fresh pattern's 5 is 22 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread, a shorter wait before the tail and the echoes fading out. The `keys` table in [plug.json](plug.json) lists them |
 | LFO | on P1 it moves the space: the tank glides, so the tail's pitch wobbles with the size (see [Moving space and blur](#moving-space-and-blur)); on P2 the tone |
@@ -21,10 +21,22 @@ slow swell into a dense wash.
 | Filter, resonance | the OP-Z's track filter after the return |
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
 | Memory | asks for 256 KB on either track (`memRequest`), uses 230 KB: the stereo input line (80 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the echoes' dip tables (4 KB) |
-| CPU | 229 cycles per sample settled at P1 0, 281 at P1 255 (the echoes); ~312 while space or blur move, 343 at the worst block; 364 while the pool is cleared, once, output muted (`opz cycles`). Over zoon's effect budget (150, 200 at the worst): not tried on an OP-Z yet |
-| Tweaks | `glide` (200 ms) and `rate` (24 semitones per second): how the tank follows the space, in the workbench |
+| CPU | 229 cycles per sample settled at P1 0, 281 at P1 255 (the echoes); ~320 while space or blur move, 344 at the worst block; 364 while the pool is cleared, once, output muted (`opz cycles`). Over zoon's effect budget (150, 200 at the worst): not tried on an OP-Z yet |
+| Tweaks | `bend` (100 %): how much faster the size grows than the decay; `glide` (200 ms) and `rate` (24 semitones per second): how the tank follows the space. Live in the workbench |
 
-Preset ([presets.json](presets.json)): `spaced`, space 150 (about 33 ms, 3.8 s) and tone 128. FX tracks apply only
+Space sets the decay as rebonze does, exponentially, but the size grows faster: rebonze's size (5 × 25^space ms) at
+mid space is 25 ms, metallic with four lines ringing several seconds. Its exponent is bent to 1 − (1 − space)² (tweak
+`bend` 100 %; 0 is rebonze's, 200 bends it twice); the ends stay 5 and 125 ms. The tank's four lines are 1.02 to
+1.81 × the size, the echoes and the wait before the tail follow it; the tail is ~1 dB quieter mid-way than with
+rebonze's sizes.
+
+| P1 | 0 | 36 | 73 | 109 | 146 | 182 | 219 | 255 |
+|---|---|---|---|---|---|---|---|---|
+| decay | 0.2 s | 0.41 s | 0.84 s | 1.7 s | 3.5 s | 7.2 s | 14.8 s | 30 s |
+| size | 5 ms | 11.6 ms | 24 ms | 44 ms | 69 ms | 96 ms | 117 ms | 125 ms |
+| rebonze's size | 5 ms | 7.9 ms | 12.6 ms | 20 ms | 32 ms | 50 ms | 79 ms | 125 ms |
+
+Preset ([presets.json](presets.json)): `spaced`, space 150 (about 72 ms, 3.8 s) and tone 128. FX tracks apply only
 slot 0, index 0, when the plug is chosen.
 
 Tests ([tests/](tests/)): `basic` (clicks into the preset), `space` and `tone` (each swept 0 to 255), `blur` (keys 0,

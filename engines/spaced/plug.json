@@ -29,6 +29,14 @@
       "max": 96,
       "unit": "st/s",
       "description": "how fast the size may glide: the tail's pitch follows the size (an octave down per doubling), at most this many semitones per second"
+    },
+    {
+      "name": "bend",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "how much faster the size grows than the decay over space: 0 is rebonze's (25 ms at P1 128), 100 gives 56 ms there, 200 gives 102 ms; the ends stay 5 and 125 ms"
     }
   ],
   "tables": [

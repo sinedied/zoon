@@ -1,7 +1,8 @@
 /*
  * spaced: rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
  *
- *   P1     space   decay 0.2 .. 30 s and size 5 .. 125 ms together, the echoes' level
+ *   P1     space   decay 0.2 .. 30 s and size 5 .. 125 ms together, the echoes' level; the size grows faster than the
+ *                  decay (tweak `bend`: 56 ms at P1 128 instead of rebonze's 25 ms, less metallic with four lines)
  *   P2     tone    the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines' modulation
  *                  (depth and rate), the wet level's tilt
  *   keys   blur    24 keys, latched in the FX track's timing: blur = key / 23, from distinct echoes (key 0) to a slow
@@ -68,8 +69,8 @@
 #define SOFT2_B        2102
 #define IN_NORM        23170        /* 1/sqrt 2: L on the even channels, R on the odd, Q15 */
 #define PARAM_COEF     1875         /* 1 - exp(-64 / (0.05 s x sr)): the 50 ms one-poles per block, Q16 */
-#define DIP_SPACE      2398         /* a space change (Q16) moving the size by 1/8: the input side dips at once */
-#define REST_BLOCKS    17           /* ~25 ms of a still space target: a dip to land on it */
+#define DIP_SPACE      2398         /* a room change (Q16) moving the size by 1/8: the input side dips at once */
+#define REST_BLOCKS    17           /* ~25 ms of a still room target: a dip to land on it */
 #define DIP_GAP        32           /* blocks (~46 ms) after a dip before the next may start */
 #define GLIDE_SNAP     64           /* the glided size lands on its target within 1/1024 frame (Q16) */
 #define GLIDE_K        137212       /* log2(e) x 64 / 44.1 kHz x 1000, Q16: a one-pole of T ms per block is
@@ -206,11 +207,12 @@ typedef struct Ctl {
     int32_t ap_pos;
     Tabs *tabs;
     Geo geo;                        /* the input side's delays */
-    int32_t space_g, blur_g;        /* the targets geo was made for */
-    int32_t space_p, still;         /* the last block's space target, and blocks it stayed */
+    int32_t room_g, blur_g;         /* the targets geo was made for */
+    int32_t room_p, still;          /* the last block's room target, and blocks it stayed */
     int32_t dip, gap;               /* the input side's dip: its block, 1 .. 4 (0: none); blocks before the next */
     int32_t gsz;                    /* the tank's glided size, half-rate frames Q16 */
-    int32_t tsz, tsz_space;         /* its target, and the space target it was made for */
+    int32_t tsz, room_t;            /* its target, and the room target (the size's exponent, Q16) */
+    int32_t tsz_space, bend_t;      /* the space target and the tweak bend the room target was made for */
     int32_t glide_t, rate_t;        /* the tweaks glide_a and glide_r were made for (0: none yet) */
     int32_t glide_a, glide_r;       /* the glide's one-pole and its step's cap per block, a share of the size (Q16) */
     int32_t ld[N];                  /* each tank line's delay at the end of the last block, frames Q16 */
@@ -455,15 +457,27 @@ static inline void advance32(Line32 *l)
 
 static int32_t round8(int32_t q8) { return (q8 + 128) >> 8; }
 
-/* The size for a space (Q16, 0 .. 1): 5 .. 125 ms, 44.1 kHz frames Q8. */
-static int32_t size1_q8(int32_t space)
+/* The room for a space (both Q16, 0 .. 1): the size's exponent, bent above the space (rebonze's room is the space) by
+ * `bend` % (tweak): r + b r (1 - r), once to 100 %, twice to 200 % (1 - (1 - space)^2 at 100: 56 ms at P1 128). */
+static int32_t room(int32_t space, int32_t bend)
 {
-    return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)space, LOG2_MAX_Q16)));
+    int32_t r = space;
+    for (int32_t b = bend; b > 0; b -= 100) {
+        uint32_t k = (uint32_t)((b < 100 ? b : 100) * 65536 + 50) / 100u;          /* Q16 (folded on the device) */
+        r += (int32_t)(((((uint32_t)r * (uint32_t)(65536 - r)) >> 16) * k) >> 16);
+    }
+    return r;
 }
 
-COLD void geometry(Geo *g, const Ctl *c, int32_t space, int32_t blur)
+/* The size for a room (Q16, 0 .. 1): 5 .. 125 ms, 44.1 kHz frames Q8. */
+static int32_t size1_q8(int32_t room)
 {
-    int32_t size1 = size1_q8(space);                                                                  /* 44.1 kHz */
+    return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)room, LOG2_MAX_Q16)));
+}
+
+COLD void geometry(Geo *g, const Ctl *c, int32_t room, int32_t blur)
+{
+    int32_t size1 = size1_q8(room);                                                                   /* 44.1 kHz */
     int32_t size = size1 >> 1;                                                                        /* 22.05 kHz */
     int32_t lo = size >> 2, hi = maxi(size << 3, BLOOM_Q8);
     int32_t spread = lo + (int32_t)mulu((uint32_t)(hi - lo), (uint32_t)blur);
@@ -1600,12 +1614,13 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t co, int32_t bl, int32_t size
  * rest. */
 COLD void snap(Ctl *c, int32_t space, int32_t color, int32_t blur)
 {
-    geometry(&c->geo, c, space, blur);
-    c->space_g = c->space_p = space;
+    c->bend_t = opz_tweak(OPZ_TWEAK_BEND);
+    c->tsz_space = space;
+    c->room_t = c->room_g = c->room_p = room(space, c->bend_t);
+    geometry(&c->geo, c, c->room_t, blur);
     c->blur_g = blur;
     c->still = c->dip = c->gap = 0;
-    c->tsz = c->gsz = size1_q8(space) << 7;
-    c->tsz_space = space;
+    c->tsz = c->gsz = size1_q8(c->room_t) << 7;
     c->space_s = space;
     c->color_s = color;
     c->blur_s = blur;
@@ -1657,9 +1672,12 @@ COLD void advance_all(Ctl *c)
  * doubling), at most that fast. */
 static void glide(Ctl *c, int32_t space_t)
 {
-    if (space_t != c->tsz_space) {
-        c->tsz = size1_q8(space_t) << 7;
+    int32_t bend = opz_tweak(OPZ_TWEAK_BEND);
+    if (space_t != c->tsz_space || bend != c->bend_t) {
+        c->room_t = room(space_t, bend);
+        c->tsz = size1_q8(c->room_t) << 7;
         c->tsz_space = space_t;
+        c->bend_t = bend;
     }
     int32_t d = c->tsz - c->gsz, a = absi(d);
     if (!d) return;
@@ -1689,16 +1707,16 @@ COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t,
     c->blur_s = smooth(c->blur_s, blur_t);
     glide(c, space_t);
     if (c->dip == 3) {
-        geometry(&c->geo, c, space_t, blur_t);
-        c->space_g = space_t;
+        geometry(&c->geo, c, c->room_t, blur_t);
+        c->room_g = c->room_t;
         c->blur_g = blur_t;
     } else if (!c->dip) {
         if (c->gap) c->gap--;
-        if (space_t != c->space_g || blur_t != c->blur_g) {
-            if (space_t != c->space_p) c->still = 0;
+        if (c->room_t != c->room_g || blur_t != c->blur_g) {
+            if (c->room_t != c->room_p) c->still = 0;
             else if (c->still < REST_BLOCKS) c->still++;
-            c->space_p = space_t;
-            if (!c->gap && (blur_t != c->blur_g || absi(space_t - c->space_g) > DIP_SPACE || c->still >= REST_BLOCKS))
+            c->room_p = c->room_t;
+            if (!c->gap && (blur_t != c->blur_g || absi(c->room_t - c->room_g) > DIP_SPACE || c->still >= REST_BLOCKS))
                 c->dip = 1;
         }
     }
