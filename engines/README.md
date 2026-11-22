@@ -33,6 +33,7 @@ for a release. `opz catalog` checks the row.
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
+| `spaced` | fx | in development | |
 
 ## Folder layout
 

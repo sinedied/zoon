@@ -1,5 +1,9 @@
 # space
 
+> **Comparison only.** `spaced` took over this engine's slot (11) and plug id (62914): space was never installed
+> and stays here to compare the two in the workbench. Never install both on an OP-Z (the app refuses a second engine
+> in one slot).
+
 A wide six-line reverb for FX1 and FX2 with 24 progressive blur levels, from distinct stereo reflections to a long
 Rebonze-inspired multistage bloom.
 

@@ -1,0 +1,84 @@
+{
+  "name": "spaced",
+  "kind": "fx",
+  "summary": "A four-line reverb after rebonze's: space, tone and 24 latched blur levels, from distinct echoes to a dense wash.",
+  "memoryslot": 11,
+  "engine_version": 1,
+  "plug": {
+    "id": 62914,
+    "version": 1,
+    "name": "spaced",
+    "trackmask": 768,
+    "flags": 1,
+    "parameter_names": ["space", "tone"]
+  },
+  "presets": "presets.json",
+  "tables": [
+    {
+      "name": "keys",
+      "description": "what each key latches (the FX track's timing): the blur, key / 23, from distinct echoes into the tail to a slow swell into a dense wash",
+      "follow": "key",
+      "rows": [
+        "echoes",
+        "blur 1",
+        "blur 2",
+        "blur 3",
+        "blur 4",
+        "blur 5",
+        "blur 6",
+        "blur 7",
+        "blur 8",
+        "blur 9",
+        "blur 10",
+        "blur 11",
+        "blur 12",
+        "blur 13",
+        "blur 14",
+        "blur 15",
+        "blur 16",
+        "blur 17",
+        "blur 18",
+        "blur 19",
+        "blur 20",
+        "blur 21",
+        "blur 22",
+        "wash"
+      ],
+      "columns": [
+        {
+          "name": "blur",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "the diffuser's share of the tank input, the allpasses' gain, the spread and the echoes' fade"
+        }
+      ],
+      "values": [
+        [0],
+        [4],
+        [9],
+        [13],
+        [17],
+        [22],
+        [26],
+        [30],
+        [35],
+        [39],
+        [43],
+        [48],
+        [52],
+        [57],
+        [61],
+        [65],
+        [70],
+        [74],
+        [78],
+        [83],
+        [87],
+        [91],
+        [96],
+        [100]
+      ]
+    }
+  ]
+}

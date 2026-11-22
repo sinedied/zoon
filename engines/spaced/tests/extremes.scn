@@ -1,0 +1,15 @@
+# spaced: every knob at 0, then at 255 from step 8, on a full-scale sweep on fx2, a tempo change, and notes on the FX
+# track latching the blur (C4 = key 7, then E4 = key 11; their latch briefly pulls pan and level to their bytes, 0
+# here, before the OS pins them back to centre and full).
+tempo 200
+steps 24
+tail 0.5
+track fx2
+input sweep 30 16000 0.9
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+gain 1
+param p1 255 8
+param p2 255 8
+note 4 C4 8 100
+note 6 E4 2 100
+expect sound 0 24

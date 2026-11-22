@@ -1,0 +1,12 @@
+# spaced: clicks every two beats into the default (space and tone at the preset, blur 5 from a fresh pattern's FX
+# timing), then the tail rings out.
+tempo 120
+steps 16
+tail 3.0
+track fx1
+input impulse 8 0.5
+preset 150 128 0 0 0 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+expect sound 0 16
+expect sound 16 20
+expect peak_below 0

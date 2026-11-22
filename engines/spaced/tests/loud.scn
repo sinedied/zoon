@@ -1,0 +1,11 @@
+# spaced: headroom: full-scale noise into the largest, brightest space at key 23 (the tank saturates within 16 x the
+# input's full scale; the output saturates at 0 dBFS).
+tempo 120
+steps 32
+tail 2
+track fx1
+input noise 0.9
+preset 255 255 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 E5 1
+expect sound 0 32

@@ -1,0 +1,12 @@
+# spaced: clicks every half beat while space sweeps from 0 to 255: the geometry follows through 50 ms crossfades (no
+# pitch bend), the decay from 0.2 s to 30 s.
+tempo 120
+steps 64
+tail 4
+track fx1
+input impulse 2 0.5
+preset 0 128 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+sweep p1 0 255 0 56
+expect sound 0 64
+expect peak_below 0

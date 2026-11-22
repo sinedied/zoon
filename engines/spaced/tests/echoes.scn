@@ -1,0 +1,12 @@
+# spaced: key 0 (blur 0): a click's three echoes per side, then the tail starting 1.75 sizes after it, no diffusion.
+# (The first click, at frame 0, falls in the pool's clearing: the second one is heard.)
+tempo 120
+steps 32
+tail 2
+track fx1
+input impulse 16 0.8
+preset 220 170 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 F3 1
+expect sound 16 20
+expect peak_below 0

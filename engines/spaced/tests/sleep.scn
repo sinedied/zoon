@@ -1,0 +1,13 @@
+# spaced: the smallest space (0.2 s): after a click the tail dies, the reverb sleeps (silent output, no processing),
+# and the next click wakes it. (The first click, at frame 0, falls in the pool's clearing.)
+tempo 120
+steps 64
+tail 1
+track fx1
+input impulse 16 0.8
+preset 0 128 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+expect sound 16 20
+expect silence 28 32
+expect sound 32 36
+expect peak_below 0

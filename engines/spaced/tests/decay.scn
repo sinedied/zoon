@@ -1,0 +1,12 @@
+# spaced: the largest space (30 s at the loop's peak) at key 23: a click still rings 1.6 s on. (The first click, at
+# frame 0, falls in the pool's clearing: the second one is heard.)
+tempo 120
+steps 32
+tail 1
+track fx1
+input impulse 16 1
+preset 255 180 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 E5 1
+expect sound 29 32
+expect peak_below 0

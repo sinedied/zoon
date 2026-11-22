@@ -1,0 +1,17 @@
+# spaced: one click per bar at keys 0, 5, 11, 17 and 23 (notes on the FX track latch the blur): from distinct echoes
+# into the tail to a slow swell into a dense wash.
+tempo 120
+steps 80
+tail 4
+track fx1
+input impulse 16 0.8
+preset 200 170 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 F3 1
+note 16 Bb3 1
+note 32 E4 1
+note 48 Bb4 1
+note 64 E5 1
+expect sound 0 80
+expect sound 80 96
+expect peak_below 0

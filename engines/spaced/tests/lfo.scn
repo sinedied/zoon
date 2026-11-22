@@ -1,0 +1,10 @@
+# spaced: the track LFO on P1 (space): a slow sine sweeps the size and decay, the geometry crossfading all along.
+tempo 120
+steps 64
+tail 2
+track fx1
+input saw 330 0.3
+preset 120 150 0 0 255 0 0 0 128 0 128 255 255 255 150 16 0 0
+gain 1
+expect sound 0 64
+expect peak_below 0
