@@ -1,4 +1,4 @@
-# e/space on FX2 (the same 256 KB pool and geometry as FX1): clicks every two beats into a long, bright space.
+# space on FX2 (the same 256 KB pool and geometry as FX1): clicks every two beats into a long, bright space.
 tempo 110
 steps 32
 tail 4

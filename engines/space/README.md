@@ -1,13 +1,12 @@
-# e/space
+# space
 
 A four-line stereo reverb for FX1 and FX2 after rebonze's: **space** grows the room and its decay together, **tone**
 opens the tail from dark to bright, then grinds it with a sample-rate **grit** as it darkens again, and 24 keys latch the
 **blur** in three banks, plain, **halo up** (the tail climbs an octave a pass) and **halo down** (it sinks one), each
 from clear echoes leading into the tail to a swell into a dense wash.
 
-> **Name and slot.** e/space (id `espace`, said “espace”, the slash is styling) was `spaced` until it was named,
-> never installed under either name. It took the retired `space` engine's slot (11) and plug id (62914). `space`
-> was never installed on hardware, so there is no device collision.
+> **Name and slot.** Developed as `spaced`, then `e/space`, never installed under either name. It keeps slot 11 and
+> plug id 62914 from an earlier `space` engine that was never installed either, so there is no device collision.
 
 | | |
 |---|---|
@@ -38,7 +37,7 @@ quieter mid-way than with rebonze's sizes.
 | size | 5 ms | 11.6 ms | 24 ms | 44 ms | 69 ms | 96 ms | 117 ms | 125 ms |
 | rebonze's size | 5 ms | 7.9 ms | 12.6 ms | 20 ms | 32 ms | 50 ms | 79 ms | 125 ms |
 
-Preset ([presets.json](presets.json)): `e/space`, space 150 (about 72 ms, 3.8 s) and tone 64 (the middle of the tone). FX tracks apply only
+Preset ([presets.json](presets.json)): `space`, space 150 (about 72 ms, 3.8 s) and tone 64 (the middle of the tone). FX tracks apply only
 slot 0, index 0, when the plug is chosen.
 
 Tests ([tests/](tests/)): `basic` (clicks into the preset), `space` (swept 0 to 255), `tone` (0 to 128), `grit` (128
@@ -72,13 +71,13 @@ Decay, tone and blur follow 50 ms smoothing. The reverb sleeps (silent output, n
 tail have been silent longer than its longest path, and wakes on the next sound.
 
 Two changes to rebonze's flow, both approved to fit the CPU: how space and blur move the delays, and a half-rate tank.
-Two twists run inside the loop: e/space's grit, on the lines' writes after the Householder, and rebonze's halo, into
+Two twists run inside the loop: its own grit, on the lines' writes after the Householder, and rebonze's halo, into
 line 0's input.
 
 ### Moving space and blur
 
 rebonze crossfades every read for 50 ms when a delay changes, which reads each delay twice: about 1,080 cycles per
-sample here, over 4 × the steady cost. e/space moves them without reading twice, and without clicks:
+sample here, over 4 × the steady cost. space moves them without reading twice, and without clicks:
 
 - **The tank glides.** Its four lines and allpasses follow the size with a one-pole of 200 ms, at most
   24 semitones per second; the lines move by fractions of a sample under their Hermite reads, the

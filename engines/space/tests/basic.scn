@@ -1,4 +1,4 @@
-# e/space: clicks every two beats into the default (space and tone at the preset, blur 5 from a fresh pattern's FX
+# space: clicks every two beats into the default (space and tone at the preset, blur 5 from a fresh pattern's FX
 # timing), then the tail rings out.
 tempo 120
 steps 16

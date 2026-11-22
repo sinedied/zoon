@@ -1,4 +1,4 @@
-# e/space: headroom with the halo: full-scale noise at key 23 (halo down, blur 7/7) with the grit (P2 255) while space
+# space: headroom with the halo: full-scale noise at key 23 (halo down, blur 7/7) with the grit (P2 255) while space
 # sweeps from the largest room to the smallest (the halo's caps), then at key 15 (halo up) back up. No runaway: the
 # tank saturates within 16 x the input's full scale, the output at 0 dBFS.
 tempo 120

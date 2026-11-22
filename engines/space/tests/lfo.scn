@@ -1,4 +1,4 @@
-# e/space: the track LFO on P1 (space): a slow sine sweeps the size and decay, the geometry crossfading all along.
+# space: the track LFO on P1 (space): a slow sine sweeps the size and decay, the geometry crossfading all along.
 tempo 120
 steps 64
 tail 2

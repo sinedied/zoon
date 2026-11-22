@@ -1,4 +1,4 @@
-# e/space: the smallest space (0.2 s): after a click the tail dies, the reverb sleeps (silent output, no processing),
+# space: the smallest space (0.2 s): after a click the tail dies, the reverb sleeps (silent output, no processing),
 # and the next click wakes it. (The first click, at frame 0, falls in the pool's clearing.)
 tempo 120
 steps 64

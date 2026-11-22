@@ -1,4 +1,4 @@
-# e/space: a sustained sine while space jumps (200, 60, 230), sweeps down to 40 and back, and keys 0, 4, 7, 2 change the
+# space: a sustained sine while space jumps (200, 60, 230), sweeps down to 40 and back, and keys 0, 4, 7, 2 change the
 # blur (the plain bank): no clicks; the tank glides (its tail's pitch follows the size), the input side jumps under
 # ~6 ms dips.
 tempo 120

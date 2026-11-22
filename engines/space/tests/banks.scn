@@ -1,4 +1,4 @@
-# e/space: a held sine while the keys switch banks: plain (key 5), halo up (13), down (21), up (8), plain (0), down at
+# space: a held sine while the keys switch banks: plain (key 5), halo up (13), down (21), up (8), plain (0), down at
 # P2 255 (23) with the grit: each switch ramps the halo out, refills a grain and ramps it in; no clicks.
 tempo 120
 steps 112

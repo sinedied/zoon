@@ -1,5 +1,5 @@
 /*
- * e/space (espace): rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
+ * space: rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
  *
  *   P1     space   decay 0.2 .. 30 s (the same in every mode and tone) and size 5 .. 125 ms together, the echoes'
  *                  level; the tank's size grows faster than the decay (56 ms at P1 128 instead of rebonze's 25 ms,
@@ -39,7 +39,7 @@
  * over the half-rate one's, so the loop's peak gain, and rebonze's 0.999 clamp, stay as at 44.1 kHz), and the rows
  * go back to 44.1 kHz linearly before the echoes, which stay at 44.1 kHz. Nothing passes above ~10 kHz but the echoes.
  *
- * Two twists of e/space's own, in the loop (they cost nothing while off):
+ * Two twists of its own, in the loop (they cost nothing while off):
  * - the grit (P2 above 128): the four writes after the Householder held between the wraps of one phase, a sample rate
  *   falling to `grit_low` semitones below 22.05 kHz (tweak; fixed: the track's LFO on P2 moves it): every pass folds
  *   the tail again;
@@ -523,7 +523,7 @@ static int32_t size1_q8(int32_t room)
     return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)room, LOG2_MAX_Q16)));
 }
 
-/* The lines' lengths for the largest size (125 ms) and rebonze's spread (8 x its half; e/space's is 4): the inputs (the
+/* The lines' lengths for the largest size (125 ms) and rebonze's spread (8 x its half; ours is 4): the inputs (the
  * longest echo + BLOCK + 4), bank 0 (its longest step delays: channels 0, 2 on L, 1, 3 on R) and the banks (step
  * delay + HB + 4), the tank (line + 160): as lens() makes them (checked off the device). */
 static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
@@ -678,11 +678,11 @@ void onNoteOff(int note, void *state)
 /* Both sides: 4 bundles per frame, the inputs' high halves packed and halved (in >> 17), stored as L and R; loud
  * when a frame is outside 0 and -1 (the halves' running max above 0 or min below -1). The last frame is peeled: no
  * read past the input. */
-int32_t espace_write(const fract32 *in, int16_t *wl, int16_t *wr);
-__asm__(".section .text.espace_write,\"ax\",@progbits\n"
+int32_t space_write(const fract32 *in, int16_t *wl, int16_t *wr);
+__asm__(".section .text.space_write,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_write, STT_FUNC\n"
-        "_espace_write:\n"
+        "\t.type _space_write, STT_FUNC\n"
+        "_space_write:\n"
         "\t[--SP] = (R7:6);\n"
         "\tI0 = R0;\n\tR0 += 4;\n\tI1 = R0;\n\tP0 = R1;\n\tI2 = R2;\n"
         "\tM0 = 8 (X);\n\tR6 = 0;\n\tR7 = -1;\n\tP1 = 63 (X);\n"
@@ -699,7 +699,7 @@ __asm__(".section .text.espace_write,\"ax\",@progbits\n"
         "\tR7 = ~R7;\n\tR0 = R6 | R7;\n"
         "\t(R7:6) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_write, . - _espace_write\n"
+        "\t.size _space_write, . - _space_write\n"
         "\t.text\n");
 #endif
 
@@ -708,7 +708,7 @@ static __attribute__((noinline)) int32_t stage_write(Ctl *c, const fract32 *in)
 {
     int32_t loud = 0;
 #if defined(__bfin__)
-    loud = espace_write(in, run_w(&c->in[0]), run_w(&c->in[1]));
+    loud = space_write(in, run_w(&c->in[0]), run_w(&c->in[1]));
 #else
     for (int s = 0; s < 2; s++) {
         int16_t *w = run_w(&c->in[s]);
@@ -730,11 +730,11 @@ static __attribute__((noinline)) int32_t stage_write(Ctl *c, const fract32 *in)
 /* 3 bundles per frame: A x and B z for both sides on the dual MAC (fractional: x 2), then + 2 x 16383 and both
  * halves out truncated (bits 31 .. 16); z is the frame before x (the runs are contiguous), the first frame's from the
  * state. Reads two frames past the runs (unused, inside their lines' guards). */
-void espace_soften(const int16_t *l, const int16_t *r, int32_t *pk, const int32_t *z);
-__asm__(".section .text.espace_soften,\"ax\",@progbits\n"
+void space_soften(const int16_t *l, const int16_t *r, int32_t *pk, const int32_t *z);
+__asm__(".section .text.space_soften,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_soften, STT_FUNC\n"
-        "_espace_soften:\n"
+        "\t.type _space_soften, STT_FUNC\n"
+        "_space_soften:\n"
         "\t[--SP] = (R7:5);\n"
         "\tI0 = R0;\n\tI2 = R0;\n\tI1 = R1;\n\tI3 = R1;\n\tP0 = R2;\n"
         "\tP1 = [SP + 24];\n"
@@ -751,7 +751,7 @@ __asm__(".section .text.espace_soften,\"ax\",@progbits\n"
         "2:\tA1 = R5.L * R0.H, A0 = R5.L * R0.L || R0.L = W[I0++] || [P0++] = R3;\n"
         "\t(R7:5) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_soften, . - _espace_soften\n"
+        "\t.size _space_soften, . - _space_soften\n"
         "\t.text\n");
 #endif
 
@@ -765,11 +765,11 @@ __asm__(".section .text.espace_soften,\"ax\",@progbits\n"
  * beside the ALU, soften16's
  * (int16)(e - ze) as the low half of the difference; the frame goes out in the next frame's first bundle. Reads one
  * frame past each tap's run (unused, inside the line's guard). */
-void espace_echo(const int16_t *e0, const int16_t *e1, const int16_t *e2, int32_t *eo, int32_t *st, const int32_t *k);
-__asm__(".section .text.espace_echo,\"ax\",@progbits\n"
+void space_echo(const int16_t *e0, const int16_t *e1, const int16_t *e2, int32_t *eo, int32_t *st, const int32_t *k);
+__asm__(".section .text.space_echo,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_echo, STT_FUNC\n"
-        "_espace_echo:\n"
+        "\t.type _space_echo, STT_FUNC\n"
+        "_space_echo:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tP0 = R0;\n\tP1 = R1;\n\tP2 = R2;\n"
         "\tR0 = [SP + 40];\n\tI0 = R0;\n"
@@ -807,7 +807,7 @@ __asm__(".section .text.espace_echo,\"ax\",@progbits\n"
         "\t[P4] = R5;\n\t[P4 + 8] = R6;\n\t[P4 + 16] = R7;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_echo, . - _espace_echo\n"
+        "\t.size _space_echo, . - _space_echo\n"
         "\t.text\n");
 #else
 /* The C reference: gains from rows of g0 | g1, g2, `gs` words apart (0: one row for the block). */
@@ -837,7 +837,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
 {
     const int16_t *l = run_at(&c->in[0], c->geo.late), *r = run_at(&c->in[1], c->geo.late);
 #if defined(__bfin__)
-    espace_soften(l, r, x->pk, c->soft_tail);
+    space_soften(l, r, x->pk, c->soft_tail);
     c->soft_tail[0] = l[BLOCK - 1];
     c->soft_tail[1] = r[BLOCK - 1];
 #else
@@ -872,7 +872,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
             const int32_t *d = c->geo.echo[s];
             k[0] = (int32_t)g;
             k[1] = c->dip ? 4 : -4;
-            espace_echo(run_at(ln, d[0]), run_at(ln, d[1]), run_at(ln, d[2]), x->echo[s], &c->soft_echo[s], k);
+            space_echo(run_at(ln, d[0]), run_at(ln, d[1]), run_at(ln, d[2]), x->echo[s], &c->soft_echo[s], k);
 #else
             side(c, x, s, g, c->dip ? 2 : 0);
 #endif
@@ -915,11 +915,11 @@ static __attribute__((noinline)) void decimate(Scratch *x)
  * truncated (bits 31 .. 16); the taps reload each frame (I1: p[n + 3] down to p[n + 1], then up 3); a frame's two
  * stores go out beside the next one's MACs (frame 0 peeled). k01 = k0 | k1, k2x = k2 | 16384. Reads three frames past
  * (inside Scratch). */
-void espace_fir(const int32_t *p, int16_t *wl, int16_t *wr, int32_t k01, int32_t k2x);
-__asm__(".section .text.espace_fir,\"ax\",@progbits\n"
+void space_fir(const int32_t *p, int16_t *wl, int16_t *wr, int32_t k01, int32_t k2x);
+__asm__(".section .text.space_fir,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_fir, STT_FUNC\n"
-        "_espace_fir:\n"
+        "\t.type _space_fir, STT_FUNC\n"
+        "_space_fir:\n"
         "\t[--SP] = (R7:4);\n"
         "\tI1 = R0;\n\tP0 = R1;\n\tI0 = R2;\n"
         "\tR4 = [SP + 28];\n\tR5 = [SP + 32];\n"
@@ -939,7 +939,7 @@ __asm__(".section .text.espace_fir,\"ax\",@progbits\n"
         "\tW[P0++] = R3;\n\tW[I0++] = R3.H;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_fir, . - _espace_fir\n"
+        "\t.size _space_fir, . - _space_fir\n"
         "\t.text\n");
 #else
 INLINE void fir3(const int32_t *p, int32_t k01, int32_t k2, int32_t *l, int32_t *r)
@@ -960,7 +960,7 @@ static __attribute__((noinline)) void stage_fir(Ctl *c, Scratch *x)
     int16_t *wl = run_w(&c->bank0[0]), *wr = run_w(&c->bank0[1]);
     const int32_t k01 = pack2(k_fir[0], k_fir[1]);
 #if defined(__bfin__)
-    espace_fir(x->pk2 + 2, wl, wr, k01, pack2(k_fir[2], 16384));
+    space_fir(x->pk2 + 2, wl, wr, k01, pack2(k_fir[2], 16384));
 #else
     const int32_t *a = x->pk2 + 2;                       /* a[2 + n] is half-rate frame n */
     for (int n = 0; n < HB; n++) {
@@ -1013,12 +1013,12 @@ INLINE void lanes(int32_t xl, int32_t xh, int32_t yl, int32_t yh, int sl, int sh
  * bundle). In a dip, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated:
  * floor(u e / 2^15)), then the five ALU bundles, the next frame's loads and the stores beside them, and e + de. Never
  * both halves of one register in a bundle: the simulator commits each from the old value and keeps one. */
-void espace_dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
+void space_dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
                   int16_t *w2, int16_t *w3, int32_t env, int32_t denv);
-__asm__(".section .text.espace_dstep,\"ax\",@progbits\n"
+__asm__(".section .text.space_dstep,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_dstep, STT_FUNC\n"
-        "_espace_dstep:\n"
+        "\t.type _space_dstep, STT_FUNC\n"
+        "_space_dstep:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
         "\tR0 = [SP + 40];\n\tI3 = R0;\n"
@@ -1054,9 +1054,9 @@ __asm__(".section .text.espace_dstep,\"ax\",@progbits\n"
         "\tW[P3++] = R7;\n"
         "5:\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_dstep, . - _espace_dstep\n"
+        "\t.size _space_dstep, . - _space_dstep\n"
         "\t.text\n");
-#define dstep espace_dstep
+#define dstep space_dstep
 #else
 static void dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
                   int16_t *w2, int16_t *w3, int32_t env, int32_t denv)
@@ -1111,11 +1111,11 @@ COLD void build_tabs(Tabs *tb)
 /* 8 bundles per frame: channels 0, 1 and 2, 3 as pairs on the dual MAC (the tail start's L | R and two channels' v,
  * integer), each pair's second MAC out to a register pair; v's channels through I0 .. I3 (half loads take only I
  * registers), tin's through P2 .. P5. k = dv | plain. */
-void espace_blend(const int32_t *p, const int16_t *v, int32_t *o, int32_t k);
-__asm__(".section .text.espace_blend,\"ax\",@progbits\n"
+void space_blend(const int32_t *p, const int16_t *v, int32_t *o, int32_t k);
+__asm__(".section .text.space_blend,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_blend, STT_FUNC\n"
-        "_espace_blend:\n"
+        "\t.type _space_blend, STT_FUNC\n"
+        "_space_blend:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tP1 = R0;\n"
         "\tI0 = R1;\n\tM0 = 64 (X);\n\tI1 = I0;\n\tI1 += M0;\n\tI2 = I1;\n\tI2 += M0;\n\tI3 = I2;\n\tI3 += M0;\n"
@@ -1137,7 +1137,7 @@ __asm__(".section .text.espace_blend,\"ax\",@progbits\n"
         "2:\tA1 = R5.L * R0.H, A0 = R5.L * R0.L (IS) || [P5++] = R7 || NOP;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_blend, . - _espace_blend\n"
+        "\t.size _space_blend, . - _space_blend\n"
         "\t.text\n");
 #endif
 
@@ -1145,7 +1145,7 @@ static __attribute__((noinline)) void blend(Ctl *c, Scratch *x)
 {
     const int32_t dv = c->k.diff_v, plain = c->k.plain;
 #if defined(__bfin__)
-    espace_blend(x->pk2 + 4, x->v[0], x->tin[0], pack2(plain, dv));
+    space_blend(x->pk2 + 4, x->v[0], x->tin[0], pack2(plain, dv));
 #else
     for (int ch = 0; ch < N; ch++) {
         const int16_t *p = (const int16_t *)(x->pk2 + 4) + (ch & 1), *v = x->v[ch];
@@ -1198,11 +1198,11 @@ INLINE int32_t hermite(const int32_t *p, int32_t f)
 /* 21 bundles per frame: the index into P2 (two pointer instructions), the four frames loaded beside f, f^2 and f^3
  * (their high halves truncated: opz_mul16's), the polynomial in integer MACs whose last shift (16) is the Hermite's
  * / 2; the frame goes out beside the next frame's index. */
-void espace_tank_read(const int32_t *base, int32_t q, int32_t dq, int32_t *y);
-__asm__(".section .text.espace_tank_read,\"ax\",@progbits\n"
+void space_tank_read(const int32_t *base, int32_t q, int32_t dq, int32_t *y);
+__asm__(".section .text.space_tank_read,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_tank_read, STT_FUNC\n"
-        "_espace_tank_read:\n"
+        "\t.type _space_tank_read, STT_FUNC\n"
+        "_space_tank_read:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\t[--SP] = R2;\n"                                                  /* dq at [SP] */
         "\tP3 = R0;\n\tP3 += -4;\n"
@@ -1235,9 +1235,9 @@ __asm__(".section .text.espace_tank_read,\"ax\",@progbits\n"
         "\tSP += 4;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_tank_read, . - _espace_tank_read\n"
+        "\t.size _space_tank_read, . - _space_tank_read\n"
         "\t.text\n");
-#define tank_read espace_tank_read
+#define tank_read space_tank_read
 #else
 static void tank_read(const int32_t *base, int32_t q, int32_t dq, int32_t *y)
 {
@@ -1269,11 +1269,11 @@ typedef struct Run {
  * contiguous: z is the frame before w0, the first frame's from the state), the coefficients reload beside the ALU, the
  * output goes out in the next frame's first bundle. Reads one frame of y and two of the allpass past the run (unused,
  * inside the pool). */
-void espace_tank_run(Run *r, int32_t n);
-__asm__(".section .text.espace_tank_run,\"ax\",@progbits\n"
+void space_tank_run(Run *r, int32_t n);
+__asm__(".section .text.space_tank_run,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_tank_run, STT_FUNC\n"
-        "_espace_tank_run:\n"
+        "\t.type _space_tank_run, STT_FUNC\n"
+        "_space_tank_run:\n"
         "\t[--SP] = (R7:4);\n"
         "\tP1 = R0;\n\tP2 = R1;\n"
         "\tR0 = [P1];\n\tI0 = R0;\n"
@@ -1310,9 +1310,9 @@ __asm__(".section .text.espace_tank_run,\"ax\",@progbits\n"
         "\t[P1 + 16] = R3;\n\t[P1 + 20] = R0;\n\t[P1 + 24] = R1;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_tank_run, . - _espace_tank_run\n"
+        "\t.size _space_tank_run, . - _space_tank_run\n"
         "\t.text\n");
-#define tank_run espace_tank_run
+#define tank_run space_tank_run
 #else
 static void tank_run(Run *r, int32_t n)
 {
@@ -1431,11 +1431,11 @@ static __attribute__((noinline)) void stage_tank(Ctl *c, Scratch *x, const int32
  * tin walk their channels (M0, M1), the lines' writes go through P0 .. P3. o3 is loaded in its own frame, the others
  * a frame ahead (one frame read past o, inside the pool); line 3's write goes out beside the next frame's first MAC.
  * k01 = g0 | g1, k23 = g2 | g3. */
-void espace_feedback(const int32_t *o, const int32_t *tin, int32_t *const *w, int32_t k01, int32_t k23);
-__asm__(".section .text.espace_feedback,\"ax\",@progbits\n"
+void space_feedback(const int32_t *o, const int32_t *tin, int32_t *const *w, int32_t k01, int32_t k23);
+__asm__(".section .text.space_feedback,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_feedback, STT_FUNC\n"
-        "_espace_feedback:\n"
+        "\t.type _space_feedback, STT_FUNC\n"
+        "_space_feedback:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tP5 = R2;\n"
         "\tP0 = [P5];\n\tP1 = [P5 + 4];\n\tP2 = [P5 + 8];\n\tP3 = [P5 + 12];\n"
@@ -1478,7 +1478,7 @@ __asm__(".section .text.espace_feedback,\"ax\",@progbits\n"
         "2:\tA1 = R6.L * R0.L (M), A0 = R6.L * R0.H || [P3++] = R3 || NOP;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_feedback, . - _espace_feedback\n"
+        "\t.size _space_feedback, . - _space_feedback\n"
         "\t.text\n");
 #endif
 
@@ -1490,11 +1490,11 @@ __asm__(".section .text.espace_feedback,\"ax\",@progbits\n"
 /* 11 bundles per frame: o0, o1 through I0, o2, o3 through I1, the next frame's loads beside this one's products; a
  * frame's output goes out beside the next one's first add (into the frame before the run first: a spare word in the
  * layout, or the previous block's last frame, which holds it already). */
-void espace_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2);
-__asm__(".section .text.espace_halo_src,\"ax\",@progbits\n"
+void space_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2);
+__asm__(".section .text.space_halo_src,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_halo_src, STT_FUNC\n"
-        "_espace_halo_src:\n"
+        "\t.type _space_halo_src, STT_FUNC\n"
+        "_space_halo_src:\n"
         "\t[--SP] = (R7:4);\n"
         "\tI0 = R0;\n\tR3 = 256 (X);\n\tR3 = R3 + R0;\n\tI1 = R3;\n"
         "\tP0 = R1;\n\tP0 += -4;\n\tP1 = R2;\n"
@@ -1520,10 +1520,10 @@ __asm__(".section .text.espace_halo_src,\"ax\",@progbits\n"
         "\t[P1] = R4;\n\t[P1 + 4] = R5;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_halo_src, . - _espace_halo_src\n"
+        "\t.size _space_halo_src, . - _space_halo_src\n"
         "\t.text\n");
 #else
-static void espace_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2)
+static void space_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2)
 {
     int32_t a = st[0], b = st[1];
     for (int t = 0; t < HB; t++) {
@@ -1543,11 +1543,11 @@ static void espace_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k
 #if defined(__bfin__)
 /* 7 bundles per frame, the next frame's reads beside this one's products. Reads one frame past each head's run (inside
  * the line's guard). */
-void espace_halo_heads(const Halo *h, int32_t *y);
-__asm__(".section .text.espace_halo_heads,\"ax\",@progbits\n"
+void space_halo_heads(const Halo *h, int32_t *y);
+__asm__(".section .text.space_halo_heads,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_halo_heads, STT_FUNC\n"
-        "_espace_halo_heads:\n"
+        "\t.type _space_halo_heads, STT_FUNC\n"
+        "_space_halo_heads:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tP1 = R0;\n\tP0 = R1;\n"
         "\tR3 = [P1 + 20];\n"                                 /* ga, gb */
@@ -1585,10 +1585,10 @@ __asm__(".section .text.espace_halo_heads,\"ax\",@progbits\n"
         "2:\tR6 = R6 +|+ R7 || [P0++] = R4 || NOP;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_halo_heads, . - _espace_halo_heads\n"
+        "\t.size _space_halo_heads, . - _space_halo_heads\n"
         "\t.text\n");
 #else
-static void espace_halo_heads(const Halo *h, int32_t *y)
+static void space_halo_heads(const Halo *h, int32_t *y)
 {
     const int32_t ga = h->ph, gb = (ga + GRAIN / 2) & (GRAIN - 1), up = h->mode == 1;
     const int32_t *xa = run_at32(&h->l, up ? GRAIN - ga : ga >> 1), *xb = run_at32(&h->l, up ? GRAIN - gb : gb >> 1);
@@ -1612,11 +1612,11 @@ static void espace_halo_heads(const Halo *h, int32_t *y)
 #if defined(__bfin__)
 /* 5 bundles per frame, rotated: a frame's difference is formed beside the previous frame's store. Reads one frame past
  * the runs (inside the smear's lines). */
-void espace_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g);
-__asm__(".section .text.espace_halo_ap,\"ax\",@progbits\n"
+void space_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g);
+__asm__(".section .text.space_halo_ap,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_halo_ap, STT_FUNC\n"
-        "_espace_halo_ap:\n"
+        "\t.type _space_halo_ap, STT_FUNC\n"
+        "_space_halo_ap:\n"
         "\t[--SP] = R7;\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
         "\tP0 = [SP + 16];\n\tR7 = [SP + 20];\n"
@@ -1632,14 +1632,14 @@ __asm__(".section .text.espace_halo_ap,\"ax\",@progbits\n"
         "2:\tR2 = R2 - R0 (S) || [P0++] = R3 || NOP;\n"
         "\tR7 = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_halo_ap, . - _espace_halo_ap\n"
+        "\t.size _space_halo_ap, . - _space_halo_ap\n"
         "\t.text\n");
 /* The smear's output into line 0's input: tin += y (2 bundles per frame). */
-void espace_halo_add(const int32_t *y, int32_t *tin);
-__asm__(".section .text.espace_halo_add,\"ax\",@progbits\n"
+void space_halo_add(const int32_t *y, int32_t *tin);
+__asm__(".section .text.space_halo_add,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_halo_add, STT_FUNC\n"
-        "_espace_halo_add:\n"
+        "\t.type _space_halo_add, STT_FUNC\n"
+        "_space_halo_add:\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tP0 = R1;\n"
         "\tMNOP || R0 = [I0++] || R1 = [I1++];\n"
         "\tP1 = 32 (X);\n"
@@ -1647,14 +1647,14 @@ __asm__(".section .text.espace_halo_add,\"ax\",@progbits\n"
         "1:\tR2 = R0 + R1 (S) || R0 = [I0++] || R1 = [I1++];\n"
         "2:\tMNOP || [P0++] = R2 || NOP;\n"
         "\tRTS;\n"
-        "\t.size _espace_halo_add, . - _espace_halo_add\n"
+        "\t.size _space_halo_add, . - _space_halo_add\n"
         "\t.text\n");
 #else
-static void espace_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g)
+static void space_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g)
 {
     for (int t = 0; t < HB; t++) y[t] = xd[t] + mulL(g, yd[t] - x[t]);
 }
-static void espace_halo_add(const int32_t *y, int32_t *tin)
+static void space_halo_add(const int32_t *y, int32_t *tin)
 {
     for (int t = 0; t < HB; t++) tin[t] += y[t];
 }
@@ -1671,7 +1671,7 @@ COLD void halo(Ctl *c, Scratch *x)
 {
     Halo *h = &c->ha;
     const int32_t a = k_halo[h->mode - 1][0];
-    espace_halo_src(x->o[0], h->l.d + h->l.pos, h->lp, pack2(32768 - a, a >> 1), pack2(32768 - a, a));
+    space_halo_src(x->o[0], h->l.d + h->l.pos, h->lp, pack2(32768 - a, a >> 1), pack2(32768 - a, a));
     fixup32(&h->l);
     const int32_t g = mulq(h->amt, c->k.halo);
     const uint32_t p = (uint32_t)((h->ph + HB) & (GRAIN - 1)) << 20;
@@ -1679,13 +1679,13 @@ COLD void halo(Ctl *c, Scratch *x)
     h->dwin = pack2((wb - (int16_t)h->win) >> 5, (wa - (h->win >> 16)) >> 5);  /* the ends on multiples of HB: exact */
     int32_t *s = h->sm + h->sm_pos;
     if (h->amt) {
-        espace_halo_heads(h, s);
+        space_halo_heads(h, s);
         const int32_t sg = c->k.smear;
         for (int k = 1; k < 4; k++) {
             const int32_t r = h->sm_pos - k_smear[k - 1], o = (r < 0 ? r + SM_LEN : r) + (k - 1) * SM_LEN;
-            espace_halo_ap(s + (k - 1) * SM_LEN, h->sm + o, h->sm + o + SM_LEN, s + k * SM_LEN, sg);
+            space_halo_ap(s + (k - 1) * SM_LEN, h->sm + o, h->sm + o + SM_LEN, s + k * SM_LEN, sg);
         }
-        espace_halo_add(s + 3 * SM_LEN, x->tin[0]);
+        space_halo_add(s + 3 * SM_LEN, x->tin[0]);
     } else if (h->fill > GRAIN / HB + 2 - SM_CLEARS) {
         clear32(h->sm + (GRAIN / HB + 2 - h->fill) * 2 * BLOCK, 2 * BLOCK);
     }
@@ -1699,11 +1699,11 @@ COLD void halo(Ctl *c, Scratch *x)
  * every pass through the loop folds the tail again. st: the phase, inc, the four held values. */
 #if defined(__bfin__)
 /* 10 bundles per frame: the phase's carry picks, per line, the new write or the held one. */
-void espace_hold(int32_t *const *w, uint32_t *st);
-__asm__(".section .text.espace_hold,\"ax\",@progbits\n"
+void space_hold(int32_t *const *w, uint32_t *st);
+__asm__(".section .text.space_hold,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_hold, STT_FUNC\n"
-        "_espace_hold:\n"
+        "\t.type _space_hold, STT_FUNC\n"
+        "_space_hold:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tP5 = R0;\n\tP4 = R1;\n"
         "\tP0 = [P5];\n\tP1 = [P5 + 4];\n\tP2 = [P5 + 8];\n\tP3 = [P5 + 12];\n"
@@ -1726,10 +1726,10 @@ __asm__(".section .text.espace_hold,\"ax\",@progbits\n"
         "\t[P4 + 8] = R0;\n\t[P4 + 12] = R1;\n\t[P4 + 16] = R2;\n\t[P4 + 20] = R3;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_hold, . - _espace_hold\n"
+        "\t.size _space_hold, . - _space_hold\n"
         "\t.text\n");
 #else
-static void espace_hold(int32_t *const *w, uint32_t *st)
+static void space_hold(int32_t *const *w, uint32_t *st)
 {
     uint32_t ph = st[0];
     for (int t = 0; t < HB; t++) {
@@ -1777,7 +1777,7 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
     for (int ch = 0; ch < N; ch++) w[ch] = c->tank[ch].d + c->tank[ch].pos;
     const int32_t k01 = pack2(c->k.gain[0], c->k.gain[1]), k23 = pack2(c->k.gain[2], c->k.gain[3]);
 #if defined(__bfin__)
-    espace_feedback(x->o[0], x->tin[0], w, k01, k23);
+    space_feedback(x->o[0], x->tin[0], w, k01, k23);
 #else
     for (int t = 0; t < HB; t++) {
         int32_t f0 = mulL(k01, x->o[0][t]), f1 = mulh(k01, x->o[1][t]);
@@ -1789,7 +1789,7 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
         w[3][t] = sat_tank(f3 - sum + x->tin[3][t]);
     }
 #endif
-    if (c->grit[1]) espace_hold(w, c->grit);
+    if (c->grit[1]) space_hold(w, c->grit);
     for (int ch = 0; ch < N; ch++) fixup32(&c->tank[ch]);
 }
 
@@ -1799,11 +1799,11 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
 /* 34 bundles per half-rate frame: o0 .. o3 through I0 (o0, o1) and I3 (o2, o3) and the echoes through I1 (L, R, L, R)
  * by their strides (M0 .. M3); st = row_l, row_r, dg_l, dg_r reloaded beside the ALU; the frame's last output goes
  * out in the next frame's first bundle. Reads one frame of o past the block (unused, inside the pool). */
-void espace_out(const int32_t *o, const int32_t *echo, fract32 *out, int32_t *st, int32_t gl, int32_t gr);
-__asm__(".section .text.espace_out,\"ax\",@progbits\n"
+void space_out(const int32_t *o, const int32_t *echo, fract32 *out, int32_t *st, int32_t gl, int32_t gr);
+__asm__(".section .text.space_out,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _espace_out, STT_FUNC\n"
-        "_espace_out:\n"
+        "\t.type _space_out, STT_FUNC\n"
+        "_space_out:\n"
         "\t[--SP] = (R7:4);\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tP0 = R2;\n"
         "\tP1 = [SP + 28];\n\tR6 = [SP + 32];\n\tR7 = [SP + 36];\n"
@@ -1850,7 +1850,7 @@ __asm__(".section .text.espace_out,\"ax\",@progbits\n"
         "2:\tR4 = R4 + R5, R5 = R4 - R5 || [P0++] = R3 || NOP;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _espace_out, . - _espace_out\n"
+        "\t.size _space_out, . - _space_out\n"
         "\t.text\n");
 #endif
 
@@ -1860,7 +1860,7 @@ static __attribute__((noinline)) int32_t stage_out(Ctl *c, Scratch *x, fract32 *
 #if defined(__bfin__)
     c->dg_l = dgl;
     c->dg_r = dgr;
-    espace_out(x->o[0], x->echo[0], out, &c->row_l, gl, gr);
+    space_out(x->o[0], x->echo[0], out, &c->row_l, gl, gr);
 #else
     int32_t pl = c->row_l, pr = c->row_r;
     const int32_t *el = x->echo[0], *er = x->echo[1];

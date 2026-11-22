@@ -1,4 +1,4 @@
-# e/space: headroom: full-scale noise into the largest, brightest space at key 7 (the tank saturates within 16 x the
+# space: headroom: full-scale noise into the largest, brightest space at key 7 (the tank saturates within 16 x the
 # input's full scale; the output saturates at 0 dBFS).
 tempo 120
 steps 32
