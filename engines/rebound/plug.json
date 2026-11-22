@@ -24,7 +24,8 @@
       "zones": [{ "to": 127, "name": "width" }, { "to": 255, "name": "mod" }]
     },
     "keys": {
-      "text": "The delay time, as on TE's delay: hold the FX track and press a key, or play its notes. At the project tempo; a change glides.",
+      "name": "delay time",
+      "text": "As on TE's delay: hold the FX track and press a key, or play its notes. At the project tempo; a change glides.",
       "names": [
         "1/128",
         "1/16",

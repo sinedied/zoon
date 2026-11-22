@@ -67,12 +67,13 @@ and P2 (blue), the knobs that do something else than on TE's engines, and a key 
   "p1": { "text": "…", "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }] },
   "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names
   "knobs": { "pan": { "name": "width", "text": "…" } },  // only what differs from the OS (EngineDoc's DOC_KNOBS)
-  "keys": { "text": "…", "names": "keys" }              // the key map: what the keys do, and their names; or false
+  "keys": { "name": "gate", "text": "…", "names": "keys" } // the key map: what they set, how, their names; or false
 }
 ```
 
 `zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. The key map
-draws the 24 keys as on the OP-Z (F to E twice, the black keys numbered 1 to 0) under its one-line `text`, each with
+is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as a knob's name) and the one-line `text`,
+over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with
 its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names
 when no table drives the keys (rebound's delay times); `false`: none (an engine whose table follows the key needs one
 or the other). `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in

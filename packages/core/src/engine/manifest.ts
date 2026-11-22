@@ -154,6 +154,8 @@ export interface DocParam {
 
 /** What the 24 keys do on this engine, F to E twice. */
 export interface DocKeys {
+  /** What they set, named as a knob would be ("delay time"). */
+  name: string;
   /** One line. */
   text: string;
   /**

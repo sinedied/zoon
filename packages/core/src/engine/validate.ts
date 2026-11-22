@@ -287,7 +287,7 @@ export function validateTables(tables: unknown): Validation {
 
 const DOC_KEYS = ["type", "p1", "p2", "knobs", "keys"];
 const DOC_PARAM_KEYS = ["name", "text", "zones"];
-const DOC_KEYS_KEYS = ["text", "names"];
+const DOC_KEYS_KEYS = ["name", "text", "names"];
 
 function checkText(text: unknown, at: string, errors: string[], warnings: string[]): void {
   if (typeof text !== "string" || !text.trim()) errors.push(`${at}.text: one line on what it does`);
@@ -351,14 +351,17 @@ function checkDocKeys(keys: unknown, tables: readonly unknown[], errors: string[
   const follow = table((t) => t.follow === "key");
   if (keys === false) return;
   if (keys === undefined) {
-    if (follow) errors.push(`doc.keys: { text } on what the keys of table "${follow.name}" do, or false`);
+    if (follow) errors.push(`doc.keys: { name, text } on what the keys of table "${follow.name}" do, or false`);
     return;
   }
   if (!isObject(keys)) {
-    errors.push("doc.keys: { text, names? } or false");
+    errors.push("doc.keys: { name, text, names? } or false");
     return;
   }
   for (const k of Object.keys(keys)) if (!DOC_KEYS_KEYS.includes(k)) warnings.push(`doc.keys: unknown field "${k}"`);
+  if (typeof keys.name !== "string" || !keys.name.trim())
+    errors.push("doc.keys.name: what the keys set, a word or two");
+  else if (keys.name.length > 16) warnings.push("doc.keys.name: longer than 16 characters");
   checkText(keys.text, "doc.keys", errors, warnings);
   const names = keys.names;
   if (Array.isArray(names)) {

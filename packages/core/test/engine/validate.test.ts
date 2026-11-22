@@ -135,7 +135,7 @@ describe("validateManifest", () => {
             ],
           },
           knobs: { pan: { name: "width", text: "the stereo width" }, level: { text: "dry/wet" } },
-          keys: { text: "what each key plays" },
+          keys: { name: "pattern", text: "what each key plays" },
         },
         { tables: [keys] as EngineManifest["tables"] },
       ),
@@ -172,19 +172,27 @@ describe("validateManifest", () => {
       }),
     ).toMatch(/zones\[1\].to: an integer 129–255/);
     const tables = { tables: [keys] as EngineManifest["tables"] };
-    expect(errors(doc, tables)).toMatch(/doc.keys: \{ text \} on what the keys of table "keys" do, or false/);
+    expect(errors(doc, tables)).toMatch(/doc.keys: \{ name, text \} on what the keys of table "keys" do, or false/);
     expect(check({ ...doc, keys: false }, tables).errors).toEqual([]);
-    expect(errors({ ...doc, keys: { names: "keys" } }, tables)).toMatch(/doc.keys.text/);
-    expect(errors({ ...doc, keys: "keys" }, tables)).toMatch(/doc.keys: \{ text, names\? \} or false/);
-    expect(errors({ ...doc, keys: { text: "x" } })).toMatch(/doc.keys.names: the name of a table/);
-    expect(errors({ ...doc, keys: { text: "x", names: "kit" } })).toMatch(/doc.keys.names: the name of a table/);
+    expect(errors({ ...doc, keys: { name: "pattern", names: "keys" } }, tables)).toMatch(/doc.keys.text/);
+    expect(errors({ ...doc, keys: { text: "x" } }, tables)).toMatch(/doc.keys.name: what the keys set/);
+    expect(errors({ ...doc, keys: "keys" }, tables)).toMatch(/doc.keys: \{ name, text, names\? \} or false/);
+    expect(errors({ ...doc, keys: { name: "k", text: "x" } })).toMatch(/doc.keys.names: the name of a table/);
+    expect(errors({ ...doc, keys: { name: "k", text: "x", names: "kit" } })).toMatch(
+      /doc.keys.names: the name of a table/,
+    );
     expect(
-      errors({ ...doc, keys: { text: "x" } }, { tables: [{ ...keys, rows: ["a"], values: [[0]] }] as never }),
+      errors(
+        { ...doc, keys: { name: "k", text: "x" } },
+        { tables: [{ ...keys, rows: ["a"], values: [[0]] }] as never },
+      ),
     ).toMatch(/needs 24 rows/);
     const labels = Array.from({ length: 24 }, (_, i) => `${i + 1}/16`);
-    expect(check({ ...doc, keys: { text: "x", names: labels } })).toEqual({ errors: [], warnings: [] });
-    expect(errors({ ...doc, keys: { text: "x", names: labels.slice(1) } })).toMatch(/doc.keys.names: 24 names/);
-    expect(errors({ ...doc, keys: { text: "x", names: [...labels.slice(1), " "] } })).toMatch(/24 names/);
+    expect(check({ ...doc, keys: { name: "k", text: "x", names: labels } })).toEqual({ errors: [], warnings: [] });
+    expect(errors({ ...doc, keys: { name: "k", text: "x", names: labels.slice(1) } })).toMatch(
+      /doc.keys.names: 24 names/,
+    );
+    expect(errors({ ...doc, keys: { name: "k", text: "x", names: [...labels.slice(1), " "] } })).toMatch(/24 names/);
     expect(check({ ...doc, type: "a very long type line for an engine" }).warnings.join()).toMatch(/longer than 32/);
     expect(check({ ...doc, colour: "red" }).warnings.join()).toMatch(/doc: unknown field "colour"/);
   });
