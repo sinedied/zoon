@@ -5,7 +5,7 @@ steps 64
 tail 4
 track fx1
 input impulse 2 0.5
-preset 0 128 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+preset 0 64 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
 gain 1
 sweep p1 0 255 0 56
 expect sound 0 64

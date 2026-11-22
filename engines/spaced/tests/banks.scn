@@ -1,0 +1,18 @@
+# spaced: a held sine while the keys switch banks: plain (key 5), shimmer (13), dark (21), shimmer (8), plain (0), dark
+# at P2 255 (23) with the grit: each switch ramps the shimmer out, refills a grain and ramps it in; no clicks.
+tempo 120
+steps 112
+tail 2
+track fx1
+input sine 330 0.1
+preset 160 64 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 Bb3 1
+note 16 66 1
+note 32 D5 1
+note 48 61 1
+note 64 F3 1
+param p2 255 80
+note 88 E5 1
+expect sound 0 112
+expect peak_below 0

@@ -1,0 +1,12 @@
+# spaced: a held saw into a mid-size space while P2 rises from 128 (the tone's top) to 255: the grit, the lines' writes
+# held at a sample rate falling from 22.05 kHz to ~2 kHz (drifting up to ~3.9 kHz), folding the tail again each pass.
+tempo 120
+steps 64
+tail 3
+track fx1
+input saw 220 0.2
+preset 170 128 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+sweep p2 128 255 8 48
+expect sound 0 64
+expect peak_below 0

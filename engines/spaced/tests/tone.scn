@@ -1,4 +1,4 @@
-# spaced: clicks every beat into a mid-size space while tone sweeps from dark (2 kHz loop low-pass, little
+# spaced: clicks every beat into a mid-size space while tone (P2 0 .. 128) sweeps from dark (2 kHz loop low-pass, little
 # modulation) to bright (9.9 kHz, deeper and faster modulation).
 tempo 120
 steps 48
@@ -7,6 +7,6 @@ track fx1
 input impulse 4 0.5
 preset 180 0 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
 gain 1
-sweep p2 0 255 0 40
+sweep p2 0 128 0 40
 expect sound 0 48
 expect peak_below 0

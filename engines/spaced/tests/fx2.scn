@@ -4,7 +4,7 @@ steps 32
 tail 4
 track fx2
 input impulse 8 0.5
-preset 220 200 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+preset 220 100 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
 gain 1
 expect sound 8 40
 expect peak_below 0

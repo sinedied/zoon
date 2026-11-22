@@ -3,10 +3,11 @@
  *
  *   P1     space   decay 0.2 .. 30 s and size 5 .. 125 ms together, the echoes' level; the size grows faster than the
  *                  decay (tweak `bend`: 56 ms at P1 128 instead of rebonze's 25 ms, less metallic with four lines)
- *   P2     tone    the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines' modulation
- *                  (depth and rate), the wet level's tilt
- *   keys   blur    24 keys, latched in the FX track's timing: blur = key / 23, from distinct echoes (key 0) to a slow
- *                  swell into a dense wash (key 23)
+ *   P2     tone    0 .. 128: the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines'
+ *                  modulation (depth and rate), the wet level's tilt; 129 .. 255: the tone at its top, the grit
+ *   keys   blur    24 keys, latched in the FX track's timing: three banks, plain (0 .. 7), shimmer (8 .. 15: an octave
+ *                  up a pass) and dark (16 .. 23: down), each with blur = (key & 7) / 7, from distinct echoes to a
+ *                  slow swell into a dense wash
  *   pan    the return's left/right balance (opz_balance); level: output level x the FX track's gain. FX1/FX2 pin
  *          both: only the track's LFO moves them
  *
@@ -35,6 +36,13 @@
  * filters, softening and gains are set for the half rate (the low-pass's input x the 44.1 kHz high-pass's passband
  * over the half-rate one's, so the loop's peak gain, and rebonze's 0.999 clamp, stay as at 44.1 kHz), and the rows
  * go back to 44.1 kHz linearly before the echoes, which stay at 44.1 kHz. Nothing passes above ~10 kHz but the echoes.
+ *
+ * Two twists of spaced's own, in the loop, on the lines' writes after the Householder (they cost nothing while off):
+ * - the grit (P2 above 128): the four writes held between the wraps of one phase, a sample rate falling to `grit_low`
+ *   semitones below 22.05 kHz and drifting up by up to `grit_drift` (tweaks): every pass folds the tail again;
+ * - the shimmer (keys 8 .. 23): line 0's write crossfaded (tweaks `shimmer`, `dark`) with itself an octave up or down,
+ *   from a granular shifter (two heads, 93 ms grains, triangular windows) over its low-passed copy: a crossfade, so
+ *   the shifted part decays with the tail.
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
@@ -81,6 +89,10 @@
 #define QUIET_IN       2147         /* -120 dB, Q31 */
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
 #define CLEAR_BYTES    65536        /* per block while the pool is cleared (about 256 cycles per sample) */
+#define TONE_TOP       32896        /* P2 128 (Q16): the tone's top, then the grit */
+#define GRAIN          2048         /* the shimmer's grain, half-rate frames (93 ms; a power of two, of blocks) */
+#define SH_LP          25920        /* the shimmer source's two one-poles, 5.5 kHz each at 22.05 kHz, Q15 */
+#define SH_STEP        1024         /* the shimmer's amount per block while it ramps (Q15: full in ~46 ms) */
 #define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
 
 /* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
@@ -104,11 +116,8 @@ static const uint32_t k_lfo_phase[N] = { 72548868u, 1274021168u, 1070638652u, 15
 /* The four further softenings of the diffuser's input, (SOFT_A + SOFT_B z^-1)^4 at 44.1 kHz, over the decimator's
  * pair average, times 1/sqrt 2 (the input vector's L, R, L, R): 3 taps at 22.05 kHz, Q15 (within 0.2 dB to 10 kHz). */
 static const int16_t k_fir[3] = { 19806, 3691, -327 };
-/* blur = key / 23, Q16 */
-static const uint16_t k_blur[24] = {
-    0, 2849, 5699, 8548, 11398, 14247, 17096, 19946, 22795, 25645, 28494, 31343,
-    34193, 37042, 39892, 42741, 45590, 48440, 51289, 54139, 56988, 59837, 62687, 65535,
-};
+/* blur = (key & 7) / 7, Q16 (keys 0 .. 7 plain, 8 .. 15 shimmer up, 16 .. 23 down) */
+static const uint16_t k_blur[8] = { 0, 9362, 18725, 28087, 37449, 46811, 56174, 65535 };
 /* Per tone (65 points, 2 .. 16 kHz): the echoes' low-pass coefficient at 44.1 kHz (Q15); the loop's at 22.05 kHz
  * (capped at 0.45 x 22.05 kHz, as rebonze caps it), and its input's, x peak44 / peak22: with rebonze's 1 / the peak of
  * the loop's low-pass x high-pass at 44.1 kHz (Q14, the gains' compensation: the RT60 holds at the loop filters' peak,
@@ -197,6 +206,17 @@ typedef struct Coef {
     int32_t sp, co, bl, size;       /* what they were computed for */
 } Coef;
 
+/* The shimmer's state (the asm reads the fields at fixed offsets). */
+typedef struct Shim {
+    Line32 l;                       /* 0 .. 8: its source, line 0's write low-passed (Q23) */
+    int32_t mode;                   /* 12: 0 off, 1 up, 2 down */
+    int32_t amt;                    /* 16: its amount (Q15) */
+    int32_t ph;                     /* 20: head A's phase in its grain (frames) */
+    int32_t dwin;                   /* 24: the windows' step per frame (the kernel's) */
+    int32_t fill;                   /* blocks to fill before it ramps in */
+    int32_t lp[2];                  /* the source's low-passes */
+} Shim;
+
 /* Everything but the 200-byte state, at the start of the pool. The input lines run at 44.1 kHz, the diffuser's banks,
  * the tank and its allpasses at 22.05 kHz. Bank 0 holds the diffuser's input, whose four channels are L, R, L, R:
  * two lines, read at the four channels' delays. */
@@ -236,6 +256,9 @@ typedef struct Ctl {
     int32_t quiet;                  /* frames of silence in and out */
     int32_t sleeping;
     int32_t started;
+    Shim sh;
+    uint32_t grit[2 + N];           /* the hold: its phase, increment per half-rate frame (0: off), the held writes */
+    uint32_t grit_lfo;              /* its drift's phase */
 } Ctl;
 
 /* One block's intermediate signals, after Ctl. */
@@ -364,6 +387,7 @@ INLINE int32_t soften16(int32_t x, int32_t z) { return x - ((mul16i(SOFT_B, x - 
 
 static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 static inline int32_t maxi(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t mini(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t absi(int32_t a) { return a < 0 ? -a : a; }
 /* floor(a k / 2^16) for a 16-bit k, exactly, inline: mulu's for small constants. */
 static inline uint32_t mulk(uint32_t a, uint32_t k) { return (a >> 16) * k + (((a & 0xffffu) * k) >> 16); }
@@ -422,7 +446,7 @@ static void fixup(Line *l, int32_t n)
     }
 }
 
-static inline void advance(Line *l, int32_t n)
+static inline __attribute__((always_inline)) void advance(Line *l, int32_t n)
 {
     int32_t p = l->pos + n;
     l->pos = p >= l->len ? p - l->len : p;
@@ -447,7 +471,7 @@ static __attribute__((noinline)) void fixup32(Line32 *l)
     }
 }
 
-static inline void advance32(Line32 *l)
+static inline __attribute__((always_inline)) void advance32(Line32 *l)
 {
     int32_t p = l->pos + HB;
     l->pos = p >= l->len ? p - l->len : p;
@@ -559,6 +583,7 @@ COLD uint32_t layout(State *s)
     for (int ch = 0; ch < N; ch++) line32(&c->tank[ch], &p, (int32_t)mulu((uint32_t)smax, k_line[ch]) / 256 + 160);
     c->ap = (int32_t *)p;
     p += N * AP_LEN * 4;
+    line32(&c->sh.l, &p, GRAIN + 2 * HB);
     return (uint32_t)(p - s->mem);
 }
 
@@ -762,7 +787,7 @@ static void side(Ctl *c, Scratch *x, int s, const int32_t *g, int32_t gs)
 #endif
 
 /* The tail start, softened, both sides into pk; the echoes when on (E), their gains x the dip's envelope in a dip. */
-static __attribute__((noinline)) void stage_sides(Ctl *c, Scratch *x, int E)
+COLD void stage_sides(Ctl *c, Scratch *x, int E)
 {
     const int16_t *l = run_at(&c->in[0], c->geo.late), *r = run_at(&c->in[1], c->geo.late);
 #if defined(__bfin__)
@@ -1437,7 +1462,232 @@ __asm__(".section .text.spaced_feedback,\"ax\",@progbits\n"
         "\t.text\n");
 #endif
 
-static __attribute__((noinline)) void stage_feedback(Ctl *c, Scratch *x)
+/* ---- the twists, in the loop: the shimmer (keys 8 .. 23) and the grit (P2 above 128) ---- */
+
+/* The shimmer's source: line 0's write through two one-poles (k = 1 - a | a), into its line. */
+#if defined(__bfin__)
+/* 9 bundles per frame. Reads one frame of w past the block (inside the line's guard). */
+void spaced_shim_src(const int32_t *w, int32_t *d, int32_t *st, int32_t k);
+__asm__(".section .text.spaced_shim_src,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_shim_src, STT_FUNC\n"
+        "_spaced_shim_src:\n"
+        "\t[--SP] = (R7:4);\n"
+        "\tI0 = R0;\n\tP0 = R1;\n\tP1 = R2;\n"
+        "\tR7 = [SP + 28];\n"
+        "\tR4 = [P1];\n\tR5 = [P1 + 4];\n"
+        "\tP2 = 32 (X);\n"
+        "\tR0 = [I0++];\n"
+        "\tLSETUP(1f, 2f) LC0 = P2;\n"
+        "1:\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
+        "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H || R0 = [I0++] || NOP;\n"
+        "\tA1 = A1 >>> 15;\n"
+        "\tR4 = (A0 += A1);\n"
+        "\tA1 = R7.L * R5.L (M), A0 = R7.L * R5.H;\n"
+        "\tA1 += R7.H * R4.L (M), A0 += R7.H * R4.H;\n"
+        "\tA1 = A1 >>> 15;\n"
+        "\tR5 = (A0 += A1);\n"
+        "2:\t[P0++] = R5;\n"
+        "\t[P1] = R4;\n\t[P1 + 4] = R5;\n"
+        "\t(R7:4) = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _spaced_shim_src, . - _spaced_shim_src\n"
+        "\t.text\n");
+#else
+static void spaced_shim_src(const int32_t *w, int32_t *d, int32_t *st, int32_t k)
+{
+    int32_t a = st[0], b = st[1];
+    for (int t = 0; t < HB; t++) {
+        a = dot2(k, a, w[t]);
+        b = dot2(k, b, a);
+        d[t] = b;
+    }
+    st[0] = a;
+    st[1] = b;
+}
+#endif
+
+/* The shimmer's heads over line 0's write, for head A's phase ga (head B's: half a grain on). Each head reads its run
+ * from GRAIN - g frames back at twice the speed (up), or g / 2 back at half (down); per frame, its two reads summed
+ * (x + y: one frame twice, or two neighbours: their midpoint x 2), v = (wb B + wa A) / 2^15 under triangular windows
+ * (wa = 16 min(ga, GRAIN - ga), wb = 2^14 - wa, 16 a frame), then w = ((32767 - amt) w + amt v) / 2^15. After even
+ * and odd frames the reads step by m[] bytes (x: m0, m1; y: m2, m3). */
+#if defined(__bfin__)
+/* 11 bundles per frame, the next frame's reads beside this one's products; dwin reloaded beside the ALU. Reads one
+ * frame past each head's run (inside the line's guard). */
+void spaced_shim(Shim *s, int32_t *w);
+__asm__(".section .text.spaced_shim,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_shim, STT_FUNC\n"
+        "_spaced_shim:\n"
+        "\t[--SP] = (R7:4, P5:3);\n"
+        "\tP1 = R0;\n\tP0 = R1;\n"
+        "\tR3 = [P1 + 20];\n"                                 /* ga, gb */
+        "\tR2 = 1024 (X);\n\tR2 = R2 + R3;\n\tR0 = 2047 (X);\n\tR2 = R2 & R0;\n"
+        "\tR0 = [P1 + 12];\n\tCC = R0 == 1;\n"                /* up */
+        "\tR0 = R3 >>> 1;\n\tR1 = R2 >>> 1;\n"                /* the delays */
+        "\tR4 = 2048 (X);\n\tR5 = R4 - R3;\n\tR4 = R4 - R2;\n"
+        "\tIF CC R0 = R5;\n\tIF CC R1 = R4;\n"
+        "\tR4 = CC;\n"                                        /* the steps */
+        "\tR5 = R4 << 3;\n\tM0 = R5;\n\tM3 = R5;\n"
+        "\tR5 = R4 << 2;\n\tR5 += 4;\n\tM1 = R5;\n\tM2 = R5;\n"
+        "\tR4 = [P1 + 8];\n\tR5 = [P1 + 4];\n\tP2 = [P1];\n"  /* the runs */
+        "\tR0 = R4 - R0;\n\tR6 = R0 + R5;\n\tCC = R0 < 0;\n\tIF CC R0 = R6;\n"
+        "\tP3 = R0;\n\tP3 = P2 + (P3 << 2);\n\tI0 = P3;\n\tI1 = P3;\n"
+        "\tR1 = R4 - R1;\n\tR6 = R1 + R5;\n\tCC = R1 < 0;\n\tIF CC R1 = R6;\n"
+        "\tP3 = R1;\n\tP3 = P2 + (P3 << 2);\n\tI2 = P3;\n\tI3 = P3;\n"
+        "\tR0 = 2048 (X);\n\tR0 = R0 - R3;\n\tR0 = MIN (R0, R3);\n\tR0 <<= 4;\n"   /* the windows */
+        "\tR1 = 16384 (X);\n\tR1 = R1 - R0;\n\tR6 = PACK (R0.L, R1.L);\n"
+        "\tR0 = 16;\n\tR1 = -R0;\n\tR2 = 1023 (X);\n\tCC = R3 <= R2;\n\tIF !CC R0 = R1;\n"
+        "\tR1 = -R0;\n\tR5 = PACK (R0.L, R1.L);\n\t[P1 + 24] = R5;\n"
+        "\tR0 = [P1 + 16];\n\tR1 = 32767 (X);\n\tR1 = R1 - R0;\n\tR7 = PACK (R0.L, R1.L);\n"
+        "\tP2 = 16 (X);\n"
+        "\tMNOP || R0 = [I0 ++ M0] || R1 = [I1 ++ M2];\n"
+        "\tMNOP || R2 = [I2 ++ M0] || R3 = [I3 ++ M2];\n"
+        "\tLSETUP(1f, 2f) LC0 = P2;\n"
+        "1:\tR0 = R0 + R1 (NS) || R4 = [P0] || NOP;\n"                               /* even frame */
+        "\tR2 = R2 + R3 (NS);\n"
+        "\tA1 = R6.L * R2.L (M), A0 = R6.L * R2.H || R1 = [I1 ++ M3] || R3 = [I3 ++ M3];\n"
+        "\tA1 += R6.H * R0.L (M), A0 += R6.H * R0.H;\n"
+        "\tA1 = A1 >>> 15 || R0 = [I0 ++ M1] || R2 = [I2 ++ M1];\n"
+        "\tR5 = (A0 += A1);\n"
+        "\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
+        "\tA1 += R7.H * R5.L (M), A0 += R7.H * R5.H || R5 = [P1 + 24] || NOP;\n"
+        "\tA1 = A1 >>> 15;\n"
+        "\tR4 = (A0 += A1);\n"
+        "\tR6 = R6 +|+ R5 || [P0++] = R4 || NOP;\n"
+        "\tR0 = R0 + R1 (NS) || R4 = [P0] || NOP;\n"                                 /* odd frame */
+        "\tR2 = R2 + R3 (NS);\n"
+        "\tA1 = R6.L * R2.L (M), A0 = R6.L * R2.H || R1 = [I1 ++ M2] || R3 = [I3 ++ M2];\n"
+        "\tA1 += R6.H * R0.L (M), A0 += R6.H * R0.H;\n"
+        "\tA1 = A1 >>> 15 || R0 = [I0 ++ M0] || R2 = [I2 ++ M0];\n"
+        "\tR5 = (A0 += A1);\n"
+        "\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
+        "\tA1 += R7.H * R5.L (M), A0 += R7.H * R5.H || R5 = [P1 + 24] || NOP;\n"
+        "\tA1 = A1 >>> 15;\n"
+        "\tR4 = (A0 += A1);\n"
+        "2:\tR6 = R6 +|+ R5 || [P0++] = R4 || NOP;\n"
+        "\t(R7:4, P5:3) = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _spaced_shim, . - _spaced_shim\n"
+        "\t.text\n");
+#else
+static void spaced_shim(Shim *s, int32_t *w)
+{
+    const int32_t ga = s->ph, gb = (ga + GRAIN / 2) & (GRAIN - 1), up = s->mode == 1;
+    const int32_t *xa = run_at32(&s->l, up ? GRAIN - ga : ga >> 1), *xb = run_at32(&s->l, up ? GRAIN - gb : gb >> 1);
+    const int32_t *ya = xa, *yb = xb;
+    const int32_t m[4] = { up << 3, 4 + (up << 2), 4 + (up << 2), up << 3 };
+    const int32_t wa = mini(ga, GRAIN - ga) << 4, dw = ga < GRAIN / 2 ? 16 : -16, amt = pack2(32767 - s->amt, s->amt);
+    int32_t win = pack2(16384 - wa, wa);
+    s->dwin = pack2(-dw, dw);
+    for (int t = 0; t < HB; t++) {
+        const int32_t a2 = *xa + *ya, b2 = *xb + *yb, mx = m[t & 1] >> 2, my = m[2 + (t & 1)] >> 2;
+        xa += mx;
+        xb += mx;
+        ya += my;
+        yb += my;
+        w[t] = dot2(amt, w[t], dot2(win, b2, a2));
+        win = pack2(win + s->dwin, (win >> 16) + (s->dwin >> 16));
+    }
+}
+#endif
+
+/* The shimmer: line 0's write crossfaded (amt) with itself an octave up (mode 1) or down (2), so the tail climbs or
+ * sinks an octave a pass at the loop's own decay (a crossfade: no runaway). Two heads half a grain apart read the
+ * low-passed source at twice the speed (every other frame) or half (each frame, then the midpoint to the next) under
+ * complementary triangular windows; the grain is a whole number of blocks, so the heads jump, and the windows turn,
+ * only between blocks. */
+COLD void shimmer(Shim *s, int32_t *w)
+{
+    spaced_shim_src(w, s->l.d + s->l.pos, s->lp, pack2(32768 - SH_LP, SH_LP));
+    fixup32(&s->l);
+    if (s->amt) spaced_shim(s, w);
+    advance32(&s->l);
+    s->ph = (s->ph + HB) & (GRAIN - 1);
+}
+
+/* The grit: the four lines' writes held between the wraps of one phase (a sample rate of 22.05 kHz x inc / 2^32), so
+ * every pass through the loop folds the tail again. st: the phase, inc, the four held values. */
+#if defined(__bfin__)
+/* 10 bundles per frame: the phase's carry picks, per line, the new write or the held one. */
+void spaced_hold(int32_t *const *w, uint32_t *st);
+__asm__(".section .text.spaced_hold,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_hold, STT_FUNC\n"
+        "_spaced_hold:\n"
+        "\t[--SP] = (R7:4, P5:3);\n"
+        "\tP5 = R0;\n\tP4 = R1;\n"
+        "\tP0 = [P5];\n\tP1 = [P5 + 4];\n\tP2 = [P5 + 8];\n\tP3 = [P5 + 12];\n"
+        "\tI0 = P0;\n\tI1 = P1;\n\tI2 = P2;\n\tI3 = P3;\n"
+        "\tR4 = [P4];\n\tR5 = [P4 + 4];\n"
+        "\tR0 = [P4 + 8];\n\tR1 = [P4 + 12];\n\tR2 = [P4 + 16];\n\tR3 = [P4 + 20];\n"
+        "\tP5 = 32 (X);\n"
+        "\tLSETUP(1f, 2f) LC0 = P5;\n"
+        "1:\tR4 = R4 + R5 (NS) || R6 = [I0++] || R7 = [I1++];\n"
+        "\tCC = AC0;\n"
+        "\tIF CC R0 = R6;\n"
+        "\tIF CC R1 = R7;\n"
+        "\tMNOP || [P0++] = R0 || R6 = [I2++];\n"
+        "\tMNOP || [P1++] = R1 || R7 = [I3++];\n"
+        "\tIF CC R2 = R6;\n"
+        "\tIF CC R3 = R7;\n"
+        "\t[P2++] = R2;\n"
+        "2:\t[P3++] = R3;\n"
+        "\t[P4] = R4;\n"
+        "\t[P4 + 8] = R0;\n\t[P4 + 12] = R1;\n\t[P4 + 16] = R2;\n\t[P4 + 20] = R3;\n"
+        "\t(R7:4, P5:3) = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _spaced_hold, . - _spaced_hold\n"
+        "\t.text\n");
+#else
+static void spaced_hold(int32_t *const *w, uint32_t *st)
+{
+    uint32_t ph = st[0];
+    for (int t = 0; t < HB; t++) {
+        const uint32_t q = ph + st[1];
+        for (int ch = 0; ch < N; ch++) {
+            if (q < ph) st[2 + ch] = (uint32_t)w[ch][t];
+            w[ch][t] = (int32_t)st[2 + ch];
+        }
+        ph = q;
+    }
+    st[0] = ph;
+}
+#endif
+
+/* Per block: the shimmer's mode and amount for a key bank (a change ramps it out, switches, refills a grain, ramps it
+ * in), the grit's hold rate: P2 above 128 lowers it from 22.05 kHz to `grit_low` semitones below, drifting up by up to
+ * `grit_drift` on a slow sine (`grit_rate` mHz), both scaled by the grit. */
+COLD void twists(Ctl *c, int32_t bank)
+{
+    Shim *s = &c->sh;
+    if (s->mode != bank) {
+        if (s->amt > 0) {
+            s->amt = maxi(s->amt - SH_STEP, 0);
+        } else {
+            s->mode = bank;
+            s->fill = GRAIN / HB + 2;
+        }
+    } else if (bank) {
+        if (s->fill)
+            s->fill--;
+        else
+            s->amt = mini(s->amt + SH_STEP,
+                             (bank == 1 ? opz_tweak(OPZ_TWEAK_SHIMMER) : opz_tweak(OPZ_TWEAK_DARK)) * 32767 / 100);
+    }
+    int32_t d = c->color_s - TONE_TOP;
+    c->grit[1] = 0;
+    if (d > 0) {
+        c->grit_lfo += (uint32_t)opz_tweak(OPZ_TWEAK_GRIT_RATE) * (LFO_HZ_INC / 1000);
+        uint32_t u = (uint32_t)((opz_sine(c->grit_lfo) >> 16) + 32768);
+        int32_t oct = opz_tweak(OPZ_TWEAK_GRIT_LOW) * 5461 - (int32_t)mulk((uint32_t)opz_tweak(OPZ_TWEAK_GRIT_DRIFT) * 5461u, u);
+        uint32_t r = exp2q(-(int32_t)mulk((uint32_t)maxi(oct, 0), (uint32_t)(2 * d + (d >> 7))));
+        c->grit[1] = (r > 65535 ? 65535 : r) << 16;
+    }
+}
+
+COLD void stage_feedback(Ctl *c, Scratch *x)
 {
     int32_t *w[N];
     for (int ch = 0; ch < N; ch++) w[ch] = c->tank[ch].d + c->tank[ch].pos;
@@ -1455,6 +1705,8 @@ static __attribute__((noinline)) void stage_feedback(Ctl *c, Scratch *x)
         w[3][t] = sat_tank(f3 - sum + x->tin[3][t]);
     }
 #endif
+    if (c->sh.mode) shimmer(&c->sh, w[0]);
+    if (c->grit[1]) spaced_hold(w, c->grit);
     for (int ch = 0; ch < N; ch++) fixup32(&c->tank[ch]);
 }
 
@@ -1575,12 +1827,13 @@ static int32_t mod_depth(int32_t color, int32_t blur)
 }
 
 /* The coefficients for the smoothed parameters and the size. */
-COLD void coefficients(Coef *k, int32_t sp, int32_t co, int32_t bl, int32_t size)
+COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size)
 {
     k->sp = sp;
-    k->co = co;
+    k->co = p2;
     k->bl = bl;
     k->size = size;
+    const int32_t co = p2 < 32768 ? p2 << 1 : 65535;        /* the tone: P2 0 .. 128, its top above */
     int32_t log2rt = LOG2_RT0_Q16 + (int32_t)mulu((uint32_t)sp, LOG2_RTK_Q16);
     uint32_t invrt = exp2q(-log2rt);
     k->damp = table65(k_damp, co);
@@ -1670,7 +1923,7 @@ COLD void advance_all(Ctl *c)
 /* The tank's size glides to its target: a one-pole of `glide` ms, at most `rate` semitones per second (tweaks, per
  * block). A recirculating line resized carries its tail along: the tail's pitch follows the size (an octave down per
  * doubling), at most that fast. */
-static void glide(Ctl *c, int32_t space_t)
+COLD void glide(Ctl *c, int32_t space_t)
 {
     int32_t bend = opz_tweak(OPZ_TWEAK_BEND);
     if (space_t != c->tsz_space || bend != c->bend_t) {
@@ -1770,6 +2023,12 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
     }
 }
 
+/* A silent block. */
+NO_LIBCALLS void silence(fract32 *dst)
+{
+    for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
+}
+
 /* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile). The layout's size is a multiple of 4
  * bytes; the loop stores 16 bytes per pass and may clear up to 12 bytes past it, inside the pool. */
 NO_LIBCALLS void clear_some(State *s, fract32 *dst)
@@ -1785,10 +2044,10 @@ NO_LIBCALLS void clear_some(State *s, fract32 *dst)
         p += 4;
     }
     s->cleared = end;
-    for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
+    silence(dst);
 }
 
-void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend;
     State *s = state;
@@ -1816,12 +2075,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t color_t = (int32_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 15);
     int32_t key = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track));
     if (key < 0 || key > 23) key = 5;
-    int32_t blur_t = k_blur[key];
+    int32_t blur_t = k_blur[key & 7];
     if (!c->started) {                                       /* the dips' tables, the state from rest: silent */
         build_tabs(c->tabs);
         snap(c, space_t, color_t, blur_t);
         c->started = 1;
-        for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
+        silence(dst);
         return;
     }
 
@@ -1830,7 +2089,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (c->sleeping) {
         if (!loud) {
             for (int side = 0; side < 2; side++) advance(&c->in[side], BLOCK);
-            for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
+            silence(dst);
             return;
         }
         c->sleeping = 0;
@@ -1838,6 +2097,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     control(c, params, gain, space_t, color_t, blur_t);
+    twists(c, key >> 3);
     int32_t mod_end[N];
     lfos(c, mod_end);
 

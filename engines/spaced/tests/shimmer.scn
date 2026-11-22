@@ -1,0 +1,12 @@
+# spaced: a held 440 Hz sine into a long space at key 13 (shimmer, blur 5/7): the tail climbs an octave a pass (880,
+# 1760 Hz ...), its source low-passed at 5.5 kHz twice.
+tempo 120
+steps 64
+tail 4
+track fx1
+input sine 440 0.2
+preset 200 64 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
+gain 1
+note 0 66 1
+expect sound 0 64
+expect peak_below 0
