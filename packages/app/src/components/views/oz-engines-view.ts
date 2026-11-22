@@ -375,9 +375,11 @@ export class OzEnginesView extends LitElement {
       .keys h4 {
         margin: 0;
       }
+      /* a key is two 25px columns wide: 700px for the two octaves side by side, shrinking only below 350px */
       .keyboard {
         display: grid;
-        grid-template-columns: repeat(28, minmax(0, 1fr));
+        grid-template-columns: repeat(28, minmax(0, 25px));
+        justify-content: start;
         gap: var(--s1) 0;
         margin: 0;
         padding: 0;
@@ -392,9 +394,9 @@ export class OzEnginesView extends LitElement {
         min-width: 0;
         padding: 0 3px;
       }
-      @container (width < 560px) {
+      @container (width < 700px) {
         .keyboard {
-          grid-template-columns: repeat(14, minmax(0, 1fr));
+          grid-template-columns: repeat(14, minmax(0, 25px));
         }
         .keyboard li {
           grid-area: var(--narrow);
@@ -406,7 +408,7 @@ export class OzEnginesView extends LitElement {
       .keyboard .cap {
         display: grid;
         place-items: center;
-        width: min(72%, 34px);
+        width: min(80%, 34px);
         aspect-ratio: 1;
         border-radius: 50%;
         font-stretch: 87.5%;
