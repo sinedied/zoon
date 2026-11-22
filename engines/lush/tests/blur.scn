@@ -1,4 +1,4 @@
-# space: all 24 blur values in order on a continuous saw input.
+# lush: all 24 blur values in order on a continuous saw input.
 steps 96
 tail 1
 track fx1

@@ -1,4 +1,4 @@
-# space: middle blur retains the same requested six-line tank decay.
+# lush: clear reflections retain the same requested six-line tank decay.
 tempo 120
 steps 8
 tail 12
@@ -7,6 +7,6 @@ input impulse 8 1
 gain 1
 param p1 255
 param p2 180
-note 0 E4 1
+note 0 F3 1
 expect sound 80 96
 expect peak_below 0

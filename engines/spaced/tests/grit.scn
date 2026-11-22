@@ -1,5 +1,5 @@
 # spaced: a held saw into a mid-size space while P2 rises from 128 (the tone's top) to 255: the grit, the lines' writes
-# held at a sample rate falling from 22.05 kHz to ~2 kHz, folding the tail again each pass;
+# held at a sample rate falling from 22.05 kHz to ~3.5 kHz, folding the tail again each pass;
 # from 192 the tone darkens back to its bottom.
 tempo 120
 steps 64

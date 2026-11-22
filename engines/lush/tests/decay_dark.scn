@@ -1,4 +1,4 @@
-# space: maximum blur and a dark tone retain an isolated long tail.
+# lush: maximum blur and a dark tone retain an isolated long tail.
 tempo 120
 steps 64
 tail 8

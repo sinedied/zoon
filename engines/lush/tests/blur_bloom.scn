@@ -1,4 +1,4 @@
-# space: blur 23 replaces the direct excitation with the maximum multistage bloom.
+# lush: blur 23 replaces the direct excitation with the maximum multistage bloom.
 steps 32
 tail 4
 track fx1

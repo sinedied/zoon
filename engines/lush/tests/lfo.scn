@@ -1,4 +1,4 @@
-# space: the LFO attack destination moves the delay scale; a slow sine becomes a faster triangle.
+# lush: the LFO attack destination moves the delay scale; a slow sine becomes a faster triangle.
 steps 64
 tail 2
 track fx1

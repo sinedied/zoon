@@ -15,68 +15,12 @@
   "presets": "presets.json",
   "tweaks": [
     {
-      "name": "glide",
-      "default": 200,
-      "min": 10,
-      "max": 2000,
-      "unit": "ms",
-      "description": "the tank's size follows space through a one-pole of this time (the input side jumps under a dip)"
-    },
-    {
-      "name": "rate",
-      "default": 24,
-      "min": 1,
-      "max": 96,
-      "unit": "st/s",
-      "description": "how fast the size may glide: the tail's pitch follows the size (an octave down per doubling), at most this many semitones per second"
-    },
-    {
-      "name": "bend",
-      "default": 100,
-      "min": 0,
-      "max": 200,
-      "unit": "%",
-      "description": "how much faster the size grows than the decay over space: 0 is rebonze's (25 ms at P1 128), 100 gives 56 ms there, 200 gives 102 ms; the ends stay 5 and 125 ms"
-    },
-    {
       "name": "grit_low",
       "default": 32,
       "min": 12,
       "max": 60,
       "unit": "st",
-      "description": "the grit's lowest hold rate at P2 255, in semitones below 22.05 kHz (42: 1.95 kHz, 24: 5.5 kHz, 60: 690 Hz)"
-    },
-    {
-      "name": "spread",
-      "default": 4,
-      "min": 1,
-      "max": 8,
-      "unit": "x size",
-      "description": "the diffuser's spread at blur 1 (the wash's swell), in rebonze's sizes (rebonze: 8)"
-    },
-    {
-      "name": "bloom",
-      "default": 200,
-      "min": 50,
-      "max": 400,
-      "unit": "ms",
-      "description": "the shortest spread at blur 1, in small spaces (rebonze: 400)"
-    },
-    {
-      "name": "halo_up",
-      "default": 100,
-      "min": 0,
-      "max": 200,
-      "unit": "%",
-      "description": "keys 8-15: the halo's injection, % of rebonze's (0.28 to 0.50 with space)"
-    },
-    {
-      "name": "halo_down",
-      "default": 100,
-      "min": 0,
-      "max": 200,
-      "unit": "%",
-      "description": "keys 16-23: the halo's injection, % of rebonze's (0.30 to 0.78 with space)"
+      "description": "the grit's lowest hold rate at P2 255, in semitones below 22.05 kHz (32: 3.5 kHz, 24: 5.5 kHz, 42: 1.95 kHz, 60: 690 Hz)"
     },
     {
       "name": "mod_depth",
@@ -93,80 +37,6 @@
       "max": 1000,
       "unit": "mHz",
       "description": "the modulation's rate at tone 0, rising to 1 Hz at the tone's top (rebonze: 250)"
-    }
-  ],
-  "tables": [
-    {
-      "name": "keys",
-      "description": "what each key latches (the FX track's timing): three banks of eight blur levels, plain, halo up (an octave up a pass) and halo down (an octave down); blur = (key & 7) / 7, from clear echoes into the tail (fading over keys 0 to 2) to a swell into a dense wash",
-      "follow": "key",
-      "rows": [
-        "plain 0",
-        "plain 1",
-        "plain 2",
-        "plain 3",
-        "plain 4",
-        "plain 5",
-        "plain 6",
-        "plain 7",
-        "up 0",
-        "up 1",
-        "up 2",
-        "up 3",
-        "up 4",
-        "up 5",
-        "up 6",
-        "up 7",
-        "down 0",
-        "down 1",
-        "down 2",
-        "down 3",
-        "down 4",
-        "down 5",
-        "down 6",
-        "down 7"
-      ],
-      "columns": [
-        {
-          "name": "mode",
-          "min": 0,
-          "max": 2,
-          "description": "0 plain, 1 halo up (an octave up each pass), 2 halo down (an octave down each pass)"
-        },
-        {
-          "name": "blur",
-          "min": 0,
-          "max": 100,
-          "unit": "%",
-          "description": "the diffuser's share of the tank input, the allpasses' gain, the spread and the echoes' fade (gone from 43 %)"
-        }
-      ],
-      "values": [
-        [0, 0],
-        [0, 14],
-        [0, 29],
-        [0, 43],
-        [0, 57],
-        [0, 71],
-        [0, 86],
-        [0, 100],
-        [1, 0],
-        [1, 14],
-        [1, 29],
-        [1, 43],
-        [1, 57],
-        [1, 71],
-        [1, 86],
-        [1, 100],
-        [2, 0],
-        [2, 14],
-        [2, 29],
-        [2, 43],
-        [2, 57],
-        [2, 71],
-        [2, 86],
-        [2, 100]
-      ]
     }
   ]
 }

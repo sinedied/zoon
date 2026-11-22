@@ -2,8 +2,8 @@
  * spaced: rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
  *
  *   P1     space   decay 0.2 .. 30 s (the same in every mode and tone) and size 5 .. 125 ms together, the echoes'
- *                  level; the tank's size grows faster than the decay (tweak `bend`: 56 ms at P1 128 instead of
- *                  rebonze's 25 ms, less metallic with four lines), the input side keeps rebonze's
+ *                  level; the tank's size grows faster than the decay (56 ms at P1 128 instead of rebonze's 25 ms,
+ *                  less metallic with four lines), the input side keeps rebonze's
  *   P2     tone    0 .. 128: the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines'
  *                  modulation (depth and rate, from `mod_depth` and `mod_rate`), the wet level's tilt; 129 .. 255:
  *                  the grit; from 192 the tone falls back to its darkest at 255 (but for the modulation)
@@ -18,7 +18,7 @@
  *                                  -> the tail start, (0.25 + 1.5 (1 - blur)) x size later (rebonze's size)
  *   tail start -> softening -> plain vector [L, R, L, R] / sqrt 2
  *              -> 4 more softenings -> diffuser: 4 steps of (a delay per channel, shuffle, polarity flips, 4 x 4
- *                 Hadamard), the spread halving per step (at blur 1: `spread` x the size, at least `bloom` ms)
+ *                 Hadamard), the spread halving per step (at blur 1: 4 x the size, at least 0.2 s)
  *   tank input = sqrt(1 - blur) plain + sqrt(blur) diffused
  *   tank: 4 lines (an octave of lengths over size) read with 4-point Hermite interpolation, modulated by 4 sine
  *         LFOs -> Schroeder allpass (g = 0.7 blur) -> 1-pole low-pass (tone) -> 1-pole high-pass 160 Hz -> output
@@ -28,7 +28,7 @@
  *
  * Two changes to the flow (approved):
  * - Space and blur move the delays without rebonze's 50 ms crossfades (every read twice): the tank's lines and
- *   allpasses glide (tweaks `glide`, a one-pole of 200 ms, and `rate`, at most 24 semitones per second: a resized
+ *   allpasses glide (a one-pole of 200 ms, at most 24 semitones per second: a resized
  *   recirculating line carries its tail along, whose pitch follows the size, an octave down per doubling); the input
  *   side (tail start, echoes, diffuser) jumps at the bottom of a dip, ~3 ms down and ~3 ms up, of the tank's input and
  *   the echoes (the tail is never dipped). A dip starts when blur moved, space moved by 1/8 of the size, or rested
@@ -45,7 +45,7 @@
  *   the tail again;
  * - the halo (keys 8 .. 23), rebonze's modes in mono: the tank's mixdown, low-passed, an octave up or down (two heads,
  *   93 ms grains, power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's
- *   input at rebonze's level (growing with space; tweaks `halo_up`, `halo_down`): each pass shifts again.
+ *   input at rebonze's level (growing with space): each pass shifts again.
  * The decay is calibrated to its formula in every mode: the RT60's offset measured (CAL_RT), the bright tone's and the
  * grit's losses per pass given back in the line gains, the halo's lengthening taken off the RT60 (k_halo), its
  * injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR).
@@ -72,7 +72,8 @@
 
 #define MIN_SIZE_Q8    56448        /* 5 ms = 220.5 frames (full rate), Q8 */
 #define LOG2_MAX_Q16   304341       /* log2(125 ms / 5 ms): the largest size */
-#define BLOOM_Q8       2257920      /* 0.4 s, half-rate frames Q8: the longest `bloom` (the banks' length) */
+#define SPREAD         4            /* the diffuser's spread at blur 1: 4 x rebonze's size (rebonze: 8), */
+#define BLOOM_Q8       1128960      /* at least 0.2 s (rebonze: 0.4 s), half-rate frames Q8 */
 #define LOG2_RT0_Q16   (-152170)    /* log2(0.2 s) */
 #define LOG2_RTK_Q16   473750       /* log2(150) */
 #define HP_A           739          /* the echoes' high-pass at 160 Hz, 1-pole at 44.1 kHz, Q15 */
@@ -87,10 +88,8 @@
 #define REST_BLOCKS    17           /* ~25 ms of a still space target: a dip to land on it */
 #define DIP_GAP        32           /* blocks (~46 ms) after a dip before the next may start */
 #define GLIDE_SNAP     64           /* the glided size lands on its target within 1/1024 frame (Q16) */
-#define GLIDE_K        137212       /* log2(e) x 64 / 44.1 kHz x 1000, Q16: a one-pole of T ms per block is
-                                     * 1 - 2^-(GLIDE_K / T) */
-#define RATE_K         519423       /* 64 / (12 x 44100) x 2^32: a glide of R semitones per second is
-                                     * 2^((R RATE_K >> 16) / 2^16) per block */
+#define GLIDE_A        474          /* the tank's glide: a one-pole of 200 ms per block, 1 - 2^-(64 log2(e) / 8820) */
+#define GLIDE_R        132          /* at most 24 semitones per second: 2^(24 x 64 / (12 x 44100)) - 1 per block (Q16) */
 #define LFO_HZ_INC     6233059u     /* phase per block for 1 Hz */
 #define QUIET_IN       2147         /* -120 dB, Q31 */
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
@@ -254,9 +253,7 @@ typedef struct Ctl {
     int32_t dip, gap;               /* the input side's dip: its block, 1 .. 4 (0: none); blocks before the next */
     int32_t gsz;                    /* the tank's glided size, half-rate frames Q16 */
     int32_t tsz, room_t;            /* its target, and the room target (the size's exponent, Q16) */
-    int32_t tsz_space, bend_t;      /* the space target and the tweak bend the room target was made for */
-    int32_t glide_t, rate_t;        /* the tweaks glide_a and glide_r were made for (glide_a 0: none yet) */
-    int32_t glide_a, glide_r;       /* the glide's one-pole and its step's cap per block, a share of the size (Q16) */
+    int32_t tsz_space;              /* the space target the room target was made for */
     int32_t ld[N];                  /* each tank line's delay at the end of the last block, frames Q16 */
     int32_t lt[N], apt[N];          /* the lines' and allpasses' delays for gsz (frames Q16, frames) */
     int32_t apd[N];                 /* each tank allpass's delay, frames */
@@ -308,12 +305,6 @@ static const ModuleCallbackInterface *s_cb;
 /* ---- arithmetic ------------------------------------------------------------------------------------------------ */
 
 #define INLINE static inline __attribute__((always_inline))
-/* A tweak moved since a value was made from it: only in the workbench (elsewhere tweaks are constants). */
-#if defined(OPZ_TWEAKS_LIVE)
-#define TWEAK_MOVED(v, made) ((v) != (made))
-#else
-#define TWEAK_MOVED(v, made) 0
-#endif
 /* Rare per-block or one-off code, compiled for size (the slot is 10 KB). */
 #if defined(__GNUC__) && !defined(__clang__)
 /* Loops GCC must not turn into memcpy or memset calls (there are none on the device): COLD's, NO_LIBCALLS' */
@@ -519,16 +510,11 @@ static inline __attribute__((always_inline)) void advance32(Line32 *l)
 
 static int32_t round8(int32_t q8) { return (q8 + 128) >> 8; }
 
-/* The room for a space (both Q16, 0 .. 1): the size's exponent, bent above the space (rebonze's room is the space) by
- * `bend` % (tweak): r + b r (1 - r), once to 100 %, twice to 200 % (1 - (1 - space)^2 at 100: 56 ms at P1 128). */
-static int32_t room(int32_t space, int32_t bend)
+/* The room for a space (both Q16, 0 .. 1): the size's exponent, bent above the space (rebonze's room is the space):
+ * 1 - (1 - space)^2 = space + space (1 - space) (56 ms at P1 128, rebonze's 25 ms). */
+static int32_t room(int32_t space)
 {
-    int32_t r = space;
-    for (int32_t b = bend; b > 0; b -= 100) {
-        uint32_t k = (uint32_t)((b < 100 ? b : 100) * 65536 + 50) / 100u;          /* Q16 (folded on the device) */
-        r += (int32_t)(((((uint32_t)r * (uint32_t)(65536 - r)) >> 16) * k) >> 16);
-    }
-    return r;
+    return space + (int32_t)(((uint32_t)space * (uint32_t)(65536 - space)) >> 16);
 }
 
 /* The size for a room (Q16, 0 .. 1): 5 .. 125 ms, 44.1 kHz frames Q8. */
@@ -537,7 +523,7 @@ static int32_t size1_q8(int32_t room)
     return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)room, LOG2_MAX_Q16)));
 }
 
-/* The lines' lengths for the largest size (125 ms) and spread (8 x its half, at least `bloom`'s 0.4 s): the inputs (the
+/* The lines' lengths for the largest size (125 ms) and rebonze's spread (8 x its half; spaced's is 4): the inputs (the
  * longest echo + BLOCK + 4), bank 0 (its longest step delays: channels 0, 2 on L, 1, 3 on R) and the banks (step
  * delay + HB + 4), the tank (line + 160): as lens() makes them (checked off the device). */
 static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
@@ -546,12 +532,12 @@ static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
 };
 
 /* The input side's delays for a space and a blur: on rebonze's size (the space unbent: the bent size is the tank's
- * only), the spread at blur 1 `spread` x the size, at least `bloom` ms (tweaks). */
+ * only), the spread at blur 1 SPREAD x the size, at least BLOOM_Q8. */
 COLD void geometry(Geo *g, int32_t space, int32_t blur)
 {
     int32_t size1 = size1_q8(space);                                                                  /* 44.1 kHz */
     int32_t size = size1 >> 1;                                                                        /* 22.05 kHz */
-    int32_t lo = size >> 2, hi = maxi(size * opz_tweak(OPZ_TWEAK_SPREAD), opz_tweak(OPZ_TWEAK_BLOOM) * 28224 / 5);
+    int32_t lo = size >> 2, hi = maxi(size * SPREAD, BLOOM_Q8);
     int32_t spread = lo + (int32_t)mulu((uint32_t)(hi - lo), (uint32_t)blur);
     int32_t late = (size1 >> 2) + (int32_t)mulu((uint32_t)size1, (uint32_t)(65536 - blur) * 3 / 2) + 256;
     g->spread = spread;
@@ -614,7 +600,7 @@ static void line32(Line32 *l, uint8_t **p, int32_t len)
 static int32_t lens(int i)
 {
     int32_t smax1 = (int32_t)mulu(MIN_SIZE_Q8, exp2q(LOG2_MAX_Q16)), smax = smax1 >> 1;   /* Q8, full and half rate */
-    int32_t spread = maxi(smax << 3, BLOOM_Q8);
+    int32_t spread = smax << 3;
     if (i < 2) return (int32_t)mulu((uint32_t)smax1, k_er_time[1][2]) / 256 + BLOCK + 4;
     if (i < 4) return (int32_t)mulu((uint32_t)spread, k_step_delay[0][i]) / 256 + HB + 4;
     if (i < 4 + (STEPS - 1) * N) return (int32_t)mulu((uint32_t)spread, k_step_delay[i / N][i % N]) / 256 + HB + 4;
@@ -1926,19 +1912,17 @@ INLINE int32_t mod_depth(int32_t color, int32_t blur)
 }
 
 /* The halo's injection (Q14, full amount) and smear for the coefficients k was made for, in the block after them (20
- * cycles a sample). As rebonze's: k = min(0.9, share x (1 + grow x (space - 0.3) / 0.7)) x `halo_up` or `halo_down`
- * %; the shifted signal brings k^2 x the energy the lines lose per pass at min(RT60, 2.5 s) (line 0's: the shortest).
- * Both capped so that their loops decay as fast as the lines (short rooms). */
+ * cycles a sample). As rebonze's: k = min(0.9, share x (1 + grow x (space - 0.3) / 0.7)); the shifted signal brings
+ * k^2 x the energy the lines lose per pass at min(RT60, 2.5 s) (line 0's: the shortest). Both capped so that their
+ * loops decay as fast as the lines (short rooms). */
 COLD void halo_coef(Coef *k)
 {
     const int32_t hm = k->hm, lrt = k->lrt;
     k->halo = 0;
     if (!hm) return;
     const uint16_t *m = k_halo[hm - 1];
-    const int32_t pc = hm == 1 ? opz_tweak(OPZ_TWEAK_HALO_UP) : opz_tweak(OPZ_TWEAK_HALO_DOWN);
     const uint32_t v = (uint32_t)maxi(k->sp - 19661, 0);
     int32_t kq = (int32_t)(m[1] + mulu(m[2], (uint32_t)mini((int32_t)(v + mulk(v, 28087)), 65536)));
-    if (pc != 100) kq = kq * pc / 100;                       /* folded on the device */
     const uint32_t e = mulu(mulu((uint32_t)k->size, exp2q(-mini(lrt, 86630))), k_gain_k[0]);
     const uint32_t loss = 65536 - exp2q(-(int32_t)(e << 1)), ir = exp2q(-lrt - CAL_RT);
     k->halo = mini((int32_t)(mulu((uint32_t)mini(kq, 58982), isqrt(loss << 16)) >> 1),
@@ -1971,10 +1955,8 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
     uint32_t lg = mulk(g0, CAL_GRIT + mulk(s2, CAL_GRIT_SP));
     if (hm) {
         const uint16_t *m = k_halo[hm - 1] + 3;
-        const int32_t pc = hm == 1 ? opz_tweak(OPZ_TWEAK_HALO_UP) : opz_tweak(OPZ_TWEAK_HALO_DOWN);
         const int32_t in = (int32_t)(mulk(mulu(g0, g0), m[2]) + mulk(dk - d2, m[3])) - m[4];
-        int32_t give = m[0] + (int32_t)mulk((uint32_t)co, m[1]) + (((int32_t)(s8 >> 1) * in) >> 15);
-        if (pc != 100) give = give * pc / 100;               /* folded on the device */
+        const int32_t give = m[0] + (int32_t)mulk((uint32_t)co, m[1]) + (((int32_t)(s8 >> 1) * in) >> 15);
         cal -= give;
         lg = mulk(lg, dk);                                   /* bright grit: none */
     } else {
@@ -2011,9 +1993,8 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
  * rest. */
 COLD void snap(Ctl *c, int32_t space, int32_t color, int32_t blur)
 {
-    c->bend_t = opz_tweak(OPZ_TWEAK_BEND);
     c->tsz_space = space;
-    c->room_t = room(space, c->bend_t);
+    c->room_t = room(space);
     c->space_g = c->space_p = space;
     geometry(&c->geo, space, blur);
     c->blur_g = blur;
@@ -2056,30 +2037,21 @@ COLD void advance_all(Ctl *c)
     c->ap_pos = (c->ap_pos + HB) & AP_MASK;
 }
 
-/* The tank's size glides to its target: a one-pole of `glide` ms, at most `rate` semitones per second (tweaks, per
- * block). A recirculating line resized carries its tail along: the tail's pitch follows the size (an octave down per
- * doubling), at most that fast. */
+/* The tank's size glides to its target: a one-pole of 200 ms, at most 24 semitones per second (per block). A
+ * recirculating line resized carries its tail along: the tail's pitch follows the size (an octave down per doubling),
+ * at most that fast. */
 COLD void glide(Ctl *c, int32_t space_t)
 {
-    int32_t bend = opz_tweak(OPZ_TWEAK_BEND);
-    if (space_t != c->tsz_space || TWEAK_MOVED(bend, c->bend_t)) {
-        c->room_t = room(space_t, bend);
+    if (space_t != c->tsz_space) {
+        c->room_t = room(space_t);
         c->tsz = size1_q8(c->room_t) << 7;
         c->tsz_space = space_t;
-        c->bend_t = bend;
     }
     int32_t d = c->tsz - c->gsz, a = absi(d);
     if (!d) return;
     if (a > GLIDE_SNAP) {
-        int32_t gt = opz_tweak(OPZ_TWEAK_GLIDE), rt = opz_tweak(OPZ_TWEAK_RATE);
-        if (!c->glide_a || TWEAK_MOVED(gt, c->glide_t) || TWEAK_MOVED(rt, c->rate_t)) {
-            c->glide_t = gt;
-            c->rate_t = rt;
-            c->glide_a = (int32_t)(65536u - exp2q(-GLIDE_K / gt));
-            c->glide_r = (int32_t)(exp2q((rt * RATE_K) >> 16) - 65536u);
-        }
-        int32_t cap = maxi((int32_t)mulu((uint32_t)c->gsz, (uint32_t)c->glide_r), GLIDE_SNAP);
-        a = clampi((int32_t)mulu((uint32_t)a, (uint32_t)c->glide_a), GLIDE_SNAP, cap);
+        int32_t cap = maxi((int32_t)mulu((uint32_t)c->gsz, GLIDE_R), GLIDE_SNAP);
+        a = clampi((int32_t)mulu((uint32_t)a, GLIDE_A), GLIDE_SNAP, cap);
     }
     c->gsz += d < 0 ? -a : a;
     targets(c);

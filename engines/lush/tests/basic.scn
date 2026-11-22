@@ -1,4 +1,4 @@
-# space: the fresh-pattern choice (normal, blur 5), with P1 growing the room and tail and P2 opening the damping.
+# lush: the fresh-pattern choice (blur 5), with P1 growing the room and tail and P2 opening the damping.
 steps 48
 tail 3
 track fx1

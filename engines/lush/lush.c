@@ -1,5 +1,5 @@
 /*
- * Space
+ * Lush
  *
  * A six-line half-rate reverb adapted from Rebonze. A long stereo allpass
  * bloom feeds unequal, modulated tank lines. Each line has its own RT60 gain

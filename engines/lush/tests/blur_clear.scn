@@ -1,4 +1,4 @@
-# space: normal blur 0 keeps distinct early reflections before the tank tail.
+# lush: blur 0 keeps distinct early reflections before the tank tail.
 steps 32
 tail 4
 track fx1

@@ -1,13 +1,13 @@
 {
-  "name": "space",
+  "name": "lush",
   "kind": "fx",
   "summary": "A wide six-line reverb with 24 progressive blur levels, from distinct reflections to a long multistage bloom.",
-  "memoryslot": 11,
-  "engine_version": 5,
+  "memoryslot": 8,
+  "engine_version": 1,
   "plug": {
-    "id": 62914,
-    "version": 5,
-    "name": "space",
+    "id": 62915,
+    "version": 1,
+    "name": "lush",
     "trackmask": 768,
     "flags": 1,
     "parameter_names": ["space", "tone"]
@@ -16,7 +16,7 @@
   "tables": [
     {
       "name": "keys",
-      "description": "24 persisted blur choices from distinct early reflections to Space's maximum multistage bloom",
+      "description": "24 persisted blur choices from distinct early reflections to Lush's maximum multistage bloom",
       "follow": "key",
       "rows": [
         "clear",

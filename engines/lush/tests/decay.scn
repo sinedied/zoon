@@ -1,4 +1,4 @@
-# space: maximum blur must retain the long P1 tail instead of attenuating the feedback loop.
+# lush: maximum blur must retain the long P1 tail instead of attenuating the feedback loop.
 tempo 120
 steps 16
 tail 1
