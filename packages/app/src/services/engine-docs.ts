@@ -99,6 +99,12 @@ export interface KeyView {
   name: string;
 }
 
+/** What the keys do and the 24 keys. */
+export interface KeyMapView {
+  text?: string;
+  keys: KeyView[];
+}
+
 export interface EngineDocView {
   name: string;
   group: EngineGroup;
@@ -112,7 +118,7 @@ export interface EngineDocView {
   p2: ParamView;
   /** The track's pages in device order, P1 and P2 first on sound, then the knobs with no dial; empty ones left out. */
   pages: PageView[];
-  keys: KeyView[] | null;
+  keys: KeyMapView | null;
 }
 
 const NOTES = ["F", "F♯", "G", "G♯", "A", "A♯", "B", "C", "C♯", "D", "D♯", "E"];
@@ -186,6 +192,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
         .map((k) => k.view),
     }))
     .filter((p) => p.knobs.length > 0);
+  const keys = keyMap(entry);
   return {
     name: m.plug.name,
     group,
@@ -197,7 +204,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
     p1,
     p2,
     pages,
-    keys: keyMap(entry),
+    keys: keys && { text: doc.keys ? doc.keys.text : undefined, keys },
   };
 }
 

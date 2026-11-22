@@ -7,7 +7,7 @@ import {
   type EngineDocView,
   GROUP_TITLES,
   iconMask,
-  type KeyView,
+  type KeyMapView,
   type KnobView,
   type PageName,
   type PageView,
@@ -365,22 +365,35 @@ export class OzEnginesView extends LitElement {
 
       /*
        * the keys as the OP-Z prints them: round caps, the black ones numbered and a half step up between the white
-       * ones, each key's name under it; on a narrow page the second octave goes under the first
+       * ones, each key's name under it; on a narrow page the second octave goes under the first. A page of its own,
+       * under a grey LED
        */
-      .keys {
+      .page.keys {
+        --c: var(--white-key-led);
+      }
+      .board {
+        grid-area: 2 / 2;
         display: grid;
-        gap: var(--s2);
+        gap: var(--s3);
+        margin-top: calc(var(--s2) + 2px);
         container-type: inline-size;
       }
-      .keys h4 {
+      .board .text {
         margin: 0;
+        color: var(--ink-2);
+        font-size: var(--text-sm);
+        line-height: 1.4;
+        max-width: 62ch;
       }
-      /* a key is two 25px columns wide: 700px for the two octaves side by side, shrinking only below 350px */
+      /*
+       * a key is two columns of 17 to 21px: the space between the caps shrinks (17px still fits a name's longest word,
+       * "ratchet"), keeping the two octaves side by side down to 476px; narrower, they stack on 14 columns of up to 21px
+       */
       .keyboard {
         display: grid;
-        grid-template-columns: repeat(28, minmax(0, 25px));
+        grid-template-columns: repeat(28, minmax(17px, 21px));
         justify-content: start;
-        gap: var(--s1) 0;
+        gap: 2px 0;
         margin: 0;
         padding: 0;
         list-style: none;
@@ -390,40 +403,40 @@ export class OzEnginesView extends LitElement {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 5px;
+        gap: 3px;
         min-width: 0;
-        padding: 0 3px;
+        padding: 0 2px;
       }
-      @container (width < 700px) {
+      @container (width < 476px) {
         .keyboard {
-          grid-template-columns: repeat(14, minmax(0, 25px));
+          grid-template-columns: repeat(14, minmax(0, 21px));
         }
         .keyboard li {
           grid-area: var(--narrow);
         }
         .keyboard .second.black {
-          margin-top: var(--s3);
+          margin-top: var(--s2);
         }
       }
       .keyboard .cap {
         display: grid;
         place-items: center;
-        width: min(80%, 34px);
+        width: min(100%, 18px);
         aspect-ratio: 1;
         border-radius: 50%;
         font-stretch: 87.5%;
         font-weight: 600;
-        font-size: var(--text-xs);
+        font-size: 0.5625rem;
         line-height: 1;
       }
       .keyboard .white .cap {
         background: var(--white-key);
-        box-shadow: inset 0 0 0 1.5px var(--white-key-edge);
+        box-shadow: inset 0 0 0 1px var(--white-key-edge);
       }
       /* a white key's LED */
       .keyboard .white .cap::after {
         content: "";
-        width: 16%;
+        width: 20%;
         aspect-ratio: 1;
         border-radius: 50%;
         background: var(--white-key-led);
@@ -434,8 +447,8 @@ export class OzEnginesView extends LitElement {
       }
       .keyboard .name {
         max-width: 100%;
+        color: var(--ink-2);
         font-stretch: 75%;
-        font-weight: 600;
         font-size: 0.6875rem;
         line-height: 1.1;
         text-align: center;
@@ -557,11 +570,11 @@ export class OzEnginesView extends LitElement {
     </section>`;
   }
 
-  #keys(keys: KeyView[]) {
+  #keys(v: EngineDocView, map: KeyMapView) {
     // An octave on 14 half columns: white key i spans 2i+1..2i+2, the black key after it straddles the gap,
     // 2i+2..2i+3 (none after B and E, as on the OP-Z). Wide, the octaves sit side by side; narrow, one under the other.
     let white = 0;
-    const cells = keys.map((k) => {
+    const cells = map.keys.map((k) => {
       const octave = k.index < 12 ? 0 : 1;
       if (k.index === 12) white = 0;
       const col = k.black ? 2 * white : 2 * white + 1;
@@ -574,10 +587,16 @@ export class OzEnginesView extends LitElement {
         <span class="name" aria-hidden="true">${k.name}</span>
       </li>`;
     });
-    return html`<div class="keys">
-      <h4 class="label">keys</h4>
-      <ol class="keyboard">${cells}</ol>
-    </div>`;
+    const id = `page-${v.name}-keys`;
+    return html`<section class="page keys" aria-labelledby=${id}>
+      <span class="led" aria-hidden="true"></span>
+      <h4 id=${id}>keys</h4>
+      <span class="bar" aria-hidden="true"></span>
+      <div class="board">
+        ${map.text ? html`<p class="text">${map.text}</p>` : nothing}
+        <ol class="keyboard">${cells}</ol>
+      </div>
+    </section>`;
   }
 
   #engine(v: EngineDocView) {
@@ -593,8 +612,9 @@ export class OzEnginesView extends LitElement {
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>
-        <div class="pages">${v.pages.map((p) => this.#page(v, p))}</div>
-        ${v.keys ? this.#keys(v.keys) : nothing}
+        <div class="pages">
+          ${v.pages.map((p) => this.#page(v, p))} ${v.keys ? this.#keys(v, v.keys) : nothing}
+        </div>
       </div>
     </article>`;
   }
