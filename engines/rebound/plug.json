@@ -16,19 +16,19 @@
   "doc": {
     "type": "stereo ping pong delay",
     "p1": {
-      "text": "From one echo to long trails; 254 runs away into a dub build-up, 255 holds the loop as it is.",
-      "zones": [{ "to": 253, "name": "trails" }, { "to": 254, "name": "runaway" }, { "to": 255, "name": "hold" }]
+      "text": "Adjust feedback level. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
+      "zones": [{ "to": 253, "name": "feedback" }, { "to": 254, "name": "infinite" }, { "to": 255, "name": "hold" }]
     },
     "p2": {
-      "text": "Left of the centre narrows the echoes to mono; right of it adds tape flutter and chorus drift.",
+      "text": "From the center: going left narrows the echoes to mono, going right adds tape flutter and chorus drift.",
       "zones": [{ "to": 127, "name": "width" }, { "to": 255, "name": "mod" }]
     },
     "knobs": {
       "filter": {
-        "text": "Filters the echoes and each repeat once more: darker to the left, thinner to the right."
+        "text": "Filters the repetitions in addition to the main signal."
       },
       "lfo_target": {
-        "text": "On pan it moves the delay time both ways, wobbling the echoes' pitch."
+        "text": "Pan moves the delay time both ways, wobbling the echoes' pitch."
       }
     }
   },
