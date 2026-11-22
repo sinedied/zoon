@@ -24,9 +24,10 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 - **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless,
   Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one
   per instruction or parallel bundle), multiplied by their counts (nested loops included). The per-call total adds
-  every loop, so engines with alternative paths (tapetwo) are read loop by loop below. TE's effect loops hold no
-  branches: the count is close to the instruction stream, still without stalls. The files stay in a temporary
-  directory: no TE code or listing enters the repository [code].
+  every loop, so engines with alternative paths (tapetwo) are read loop by loop below. It doesn't follow calls: a
+  helper called inside a loop is missed (fdnreverb's per-frame division, below, is half its cost), so an effect whose
+  loops call out is read by path count instead. The files stay in a temporary directory: no TE code or listing enters
+  the repository [code].
 - **Path count** (TE's instruments, whose `render` branches): the unit's own copies (read off it in update mode, kept
   in the git-ignored `dev/firmware-dump/`) analysed in Ghidra, switch tables resolved (`ep`'s second one read from
   the binary), then the paths through `render` counted in the same issue slots: a hardware loop is its count × its
@@ -44,8 +45,8 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 |---|---|---|---|---|
 | `tapetwo` (the tape) | TE | **~25** without a loop playing (one of two short loops, 13 or 17, plus ~8 outside); **~185** while a loop plays (175 per frame: two interpolated reads per channel at the speed of P1/P2, plus ~8); 213 if every path ran | estimate | the reference: what the OP-Z already runs on track 10. `init`: ~524,000 cycles (see above) |
 | `delay` on tape | TE | ~35 | estimate | the same `renderFX` as on FX1 (2 MB pool on tape too) |
-| `reverb` on tape | TE | ~374 | estimate | one 64-frame loop of 372 slots |
-| `fdnreverb` on tape | TE | ~207 | estimate | six lines (two passes of 6 × 64), then a 64-frame mix |
+| `reverb` on tape | TE | **~374**, every block | path count | one 64-frame loop of 372 slots; no call, no branch: the same cost always (silence included) |
+| `fdnreverb` on tape | TE | **~398** while its limiter's level is low (below ~0.025, silence included), **~383** at 0.4 and over | path count | six lines (two passes of 6 × 64), then a 64-frame mix whose limiter (gain 0.1 / (level + 0.1)) divides every frame: a 64-bit division by the compiler's helper, 28–31 quotient bits by the level (175–190 slots, ~180 per sample); a 256-byte `memset` per block. No other branch. `opz estimate` reads ~207: it doesn't follow the division |
 | `dist` on tape | TE | **~464** | estimate | four stages × 2× oversampling: 4 × 127 iterations of 56 slots |
 | `crush` on tape | TE | ~64 | estimate | |
 | `chorus2` on tape | TE | ~74 | estimate | |
@@ -53,12 +54,13 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 | [`grit`](../../engines/grit/README.md) | zoon | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
 | [`orbit`](../../engines/orbit/README.md) v3 | zoon | steady / max: chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus 129 / 133, ensemble 176 / 181, phaser 2, 4 at 122 / 171, 154 / 203; off 18; a key change ≤ 249 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6). v3: 4 stages at most, a 32 × 16 multiply per stage, the return's clamps as saturating shifts |
 
-**Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464) and `reverb`
-(~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the instabilities seen when
-TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). zoon's
-effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the ballpark of an instrument voice:
-an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops (on the tape,
-to confirm on a device: checklist #6 of [open-questions.md](open-questions.md), H-R2).
+**Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464), `fdnreverb`
+(~398) and `reverb` (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the
+instabilities seen when TE's effects were put on the tape (not measured on a device: the stalls and the OS's other
+work are unknown). zoon's effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the
+ballpark of an instrument voice: an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already
+carry when it loops (on the tape, to confirm on a device: checklist #6 of [open-questions.md](open-questions.md),
+H-R2).
 
 ## FX1, FX2 and master
 
