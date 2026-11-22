@@ -287,6 +287,12 @@ export function validateTables(tables: unknown): Validation {
 
 const DOC_KEYS = ["type", "p1", "p2", "knobs", "keys"];
 const DOC_PARAM_KEYS = ["name", "text", "zones"];
+const DOC_KEYS_KEYS = ["text", "names"];
+
+function checkText(text: unknown, at: string, errors: string[], warnings: string[]): void {
+  if (typeof text !== "string" || !text.trim()) errors.push(`${at}.text: one line on what it does`);
+  else if (text.length > 200) warnings.push(`${at}.text: longer than 200 characters (keep it to one line)`);
+}
 
 function checkDocParam(p: unknown, at: string, errors: string[], warnings: string[]): void {
   if (!isObject(p)) {
@@ -296,8 +302,7 @@ function checkDocParam(p: unknown, at: string, errors: string[], warnings: strin
   for (const k of Object.keys(p)) if (!DOC_PARAM_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
   if (p.name !== undefined && (typeof p.name !== "string" || !p.name.trim())) errors.push(`${at}.name: a string`);
   else if (typeof p.name === "string" && p.name.length > 16) warnings.push(`${at}.name: longer than 16 characters`);
-  if (typeof p.text !== "string" || !p.text.trim()) errors.push(`${at}.text: one line on what it does`);
-  else if (p.text.length > 200) warnings.push(`${at}.text: longer than 200 characters (keep it to one line)`);
+  checkText(p.text, at, errors, warnings);
   if (p.zones === undefined) return;
   if (!Array.isArray(p.zones) || p.zones.length < 2 || p.zones.length > 8) {
     errors.push(`${at}.zones: 2–8 zones { to, name }`);
@@ -336,16 +341,35 @@ export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Vali
       }
     }
   }
-  if (Array.isArray(doc.keys)) {
-    if (doc.keys.length !== 24 || !doc.keys.every((k) => typeof k === "string" && k.trim())) {
-      errors.push("doc.keys: 24 names, one per key (F to E twice)");
-    }
-  } else if (doc.keys !== undefined && doc.keys !== false) {
-    const t = tables.find((x) => isObject(x) && x.name === doc.keys) as Record<string, unknown> | undefined;
-    if (typeof doc.keys !== "string" || !t) errors.push("doc.keys: the name of a table, 24 names, or false");
-    else if (!Array.isArray(t.rows) || t.rows.length !== 24) errors.push(`doc.keys: table "${doc.keys}" needs 24 rows`);
-  }
+  checkDocKeys(doc.keys, tables, errors, warnings);
   return { errors, warnings };
+}
+
+function checkDocKeys(keys: unknown, tables: readonly unknown[], errors: string[], warnings: string[]): void {
+  const table = (match: (t: Record<string, unknown>) => boolean) =>
+    tables.find((t) => isObject(t) && match(t)) as Record<string, unknown> | undefined;
+  const follow = table((t) => t.follow === "key");
+  if (keys === false) return;
+  if (keys === undefined) {
+    if (follow) errors.push(`doc.keys: { text } on what the keys of table "${follow.name}" do, or false`);
+    return;
+  }
+  if (!isObject(keys)) {
+    errors.push("doc.keys: { text, names? } or false");
+    return;
+  }
+  for (const k of Object.keys(keys)) if (!DOC_KEYS_KEYS.includes(k)) warnings.push(`doc.keys: unknown field "${k}"`);
+  checkText(keys.text, "doc.keys", errors, warnings);
+  const names = keys.names;
+  if (Array.isArray(names)) {
+    if (names.length !== 24 || !names.every((k) => typeof k === "string" && k.trim())) {
+      errors.push("doc.keys.names: 24 names, one per key (F to E twice)");
+    }
+    return;
+  }
+  const t = names === undefined ? follow : typeof names === "string" ? table((x) => x.name === names) : undefined;
+  if (!t) errors.push("doc.keys.names: the name of a table or 24 names (no table follows the key)");
+  else if (!Array.isArray(t.rows) || t.rows.length !== 24) errors.push(`doc.keys: table "${t.name}" needs 24 rows`);
 }
 
 /** Largest `icon.svg` accepted. */

@@ -63,8 +63,9 @@ describe("engine docs helpers", () => {
     const zones = { name: "zones", rows: names("z"), columns: [], values: [] };
     const doc = (keys: unknown) => ({ keys }) as EngineManifest["doc"];
     expect(docKeyNames({ tables: [zones, kit] })).toBe(kit.rows);
-    expect(docKeyNames({ tables: [zones, kit], doc: doc("zones") })).toBe(zones.rows);
-    expect(docKeyNames({ tables: [kit], doc: doc(names("d")) })).toEqual(names("d"));
+    expect(docKeyNames({ tables: [zones, kit], doc: doc({ text: "x" }) })).toBe(kit.rows);
+    expect(docKeyNames({ tables: [zones, kit], doc: doc({ text: "x", names: "zones" }) })).toBe(zones.rows);
+    expect(docKeyNames({ tables: [kit], doc: doc({ text: "x", names: names("d") }) })).toEqual(names("d"));
     expect(docKeyNames({ tables: [kit], doc: doc(false) })).toBeNull();
     expect(docKeyNames({ tables: [{ ...kit, rows: ["a"] }] })).toBeNull();
     expect(docKeyNames({})).toBeNull();

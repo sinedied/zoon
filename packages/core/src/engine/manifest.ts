@@ -152,6 +152,17 @@ export interface DocParam {
   zones?: DocZone[];
 }
 
+/** What the 24 keys do on this engine, F to E twice. */
+export interface DocKeys {
+  /** One line. */
+  text: string;
+  /**
+   * Their names: the name of a table whose rows name them, or the 24 names themselves (keys that no table drives:
+   * rebound's FX timing); default: the table with `"follow": "key"`.
+   */
+  names?: string | string[];
+}
+
 /**
  * plug.json "doc": the engine's entry on the app's engines page, modelled on TE's OP-Z reference: a type line, P1 and
  * P2, the knobs that differ from the OS default, and a key map from the key table.
@@ -163,11 +174,8 @@ export interface EngineDoc {
   p2: DocParam;
   /** Only the knobs that do something else than on TE's engines (supasaw's pan is the stereo width). */
   knobs?: Partial<Record<DocKnob, DocParam>>;
-  /**
-   * The 24 keys' names, F to E twice: the name of a table whose rows name them, or the 24 names themselves (keys that
-   * no table drives: rebound's FX timing); default: the table with `"follow": "key"`; `false`: no key map.
-   */
-  keys?: string | string[] | false;
+  /** The key map; `false`: none. Without it, an engine whose key table follows the key fails validation. */
+  keys?: DocKeys | false;
 }
 
 /** The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx". */
@@ -185,11 +193,12 @@ export function engineGroup(m: Pick<EngineManifest, "kind" | "tape" | "plug">): 
 export function docKeyNames(m: Pick<EngineManifest, "doc" | "tables">): string[] | null {
   const keys = m.doc?.keys;
   if (keys === false) return null;
+  const names = keys?.names;
   const tables = m.tables ?? [];
-  const names = Array.isArray(keys)
-    ? keys
-    : (typeof keys === "string" ? tables.find((t) => t.name === keys) : tables.find((t) => t.follow === "key"))?.rows;
-  return names?.length === 24 ? names : null;
+  const rows = Array.isArray(names)
+    ? names
+    : (typeof names === "string" ? tables.find((t) => t.name === names) : tables.find((t) => t.follow === "key"))?.rows;
+  return rows?.length === 24 ? rows : null;
 }
 
 /** An engine's state (engines/README.md § Status): early work, tried on an OP-Z, or in the app's catalog. */

@@ -20,6 +20,9 @@
     "p2": { "text": "Gate edges: hard at 0, then softer up to a pumping swell." },
     "knobs": {
       "level": { "name": "dry/wet", "text": "The marked tracks as without tape at 0, only the gated signal at 255." }
+    },
+    "keys": {
+      "text": "Each note opens the gate once, as its key says: hold it for the note, a length, ratchets or one side. The upper octave plays the same at half volume."
     }
   },
   "tables": [
