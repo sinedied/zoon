@@ -72,8 +72,13 @@ describe("engine docs", () => {
     expect(keys.filter((k) => k.black).map((k) => k.digit)).toEqual([..."1234567890"]);
     expect(keys[23]).toMatchObject({ note: "E", black: false, name: "key 24" });
     expect(keyMap(entry())).toBeNull();
-    const doc = { type: "gate", p1: { text: "a" }, p2: { text: "b" }, keys: { text: "what the keys do" } };
-    expect(docView(entry({ doc, tables: [table] })).keys).toEqual({ text: "what the keys do", keys });
+    const doc = {
+      type: "gate",
+      p1: { text: "a" },
+      p2: { text: "b" },
+      keys: { name: "gate", text: "what the keys do" },
+    };
+    expect(docView(entry({ doc, tables: [table] })).keys).toEqual({ name: "gate", text: "what the keys do", keys });
   });
 
   it("reads an engine as the guide does, its knobs on their pages in dial order", () => {

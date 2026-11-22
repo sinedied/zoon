@@ -99,8 +99,9 @@ export interface KeyView {
   name: string;
 }
 
-/** What the keys do and the 24 keys. */
+/** What the keys set, what they do and the 24 keys. */
 export interface KeyMapView {
+  name?: string;
   text?: string;
   keys: KeyView[];
 }
@@ -204,7 +205,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
     p1,
     p2,
     pages,
-    keys: keys && { text: doc.keys ? doc.keys.text : undefined, keys },
+    keys: keys && { name: doc.keys ? doc.keys.name : undefined, text: doc.keys ? doc.keys.text : undefined, keys },
   };
 }
 

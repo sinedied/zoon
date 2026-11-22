@@ -366,35 +366,40 @@ export class OzEnginesView extends LitElement {
       /*
        * the keys as the OP-Z prints them: round caps, the black ones numbered and a half step up between the white
        * ones, each key's name under it; on a narrow page the second octave goes under the first. A page of its own,
-       * under a grey LED
+       * under a grey LED, with one row as a knob's: a key cap for the dial, what the keys set, its line, the keys
        */
       .page.keys {
         --c: var(--white-key-led);
       }
-      .board {
-        grid-area: 2 / 2;
-        display: grid;
-        gap: var(--s3);
-        margin-top: calc(var(--s2) + 2px);
-        container-type: inline-size;
+      .row .key {
+        grid-area: 1 / 1;
+        margin-top: 1px;
       }
-      .board .text {
-        margin: 0;
-        color: var(--ink-2);
-        font-size: var(--text-sm);
-        line-height: 1.4;
-        max-width: 62ch;
+      .key .cap {
+        fill: var(--white-key);
+        stroke: var(--ink);
+        stroke-width: 9;
+      }
+      .key .dot {
+        fill: var(--white-key-led);
+      }
+      .row .board {
+        grid-area: 2 / 1 / auto / -1;
+        margin-top: var(--s2);
+        container-type: inline-size;
       }
       /*
        * a key is two columns of 17 to 21px: the space between the caps shrinks (17px still fits a name's longest word,
-       * "ratchet"), keeping the two octaves side by side down to 476px; narrower, they stack on 14 columns of up to 21px
+       * "ratchet"), keeping the two octaves side by side down to 476px; narrower, they stack on 14 columns of up to 21px.
+       * A cap (18px) is centred on its key, a column from its start: the keyboard moves left by that inset so the first
+       * cap lines up with the key icon and the page's title
        */
       .keyboard {
+        --col: clamp(17px, 100cqi / 28, 21px);
         display: grid;
-        grid-template-columns: repeat(28, minmax(17px, 21px));
-        justify-content: start;
+        grid-template-columns: repeat(28, var(--col));
         gap: 2px 0;
-        margin: 0;
+        margin: 0 0 0 calc(9px - var(--col));
         padding: 0;
         list-style: none;
       }
@@ -409,7 +414,8 @@ export class OzEnginesView extends LitElement {
       }
       @container (width < 476px) {
         .keyboard {
-          grid-template-columns: repeat(14, minmax(0, 21px));
+          --col: min(21px, 100cqi / 14);
+          grid-template-columns: repeat(14, var(--col));
         }
         .keyboard li {
           grid-area: var(--narrow);
@@ -592,10 +598,17 @@ export class OzEnginesView extends LitElement {
       <span class="led" aria-hidden="true"></span>
       <h4 id=${id}>keys</h4>
       <span class="bar" aria-hidden="true"></span>
-      <div class="board">
-        ${map.text ? html`<p class="text">${map.text}</p>` : nothing}
-        <ol class="keyboard">${cells}</ol>
-      </div>
+      <dl class="rows">
+        <div class="row">
+          <svg class="key" width="20" height="20" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="cap" cx="50" cy="50" r="45.5" />
+            <circle class="dot" cx="50" cy="50" r="12" />
+          </svg>
+          <dt><b>${map.name ?? nothing}</b></dt>
+          ${map.text ? html`<dd class="text">${map.text}</dd>` : nothing}
+          <dd class="board"><ol class="keyboard">${cells}</ol></dd>
+        </div>
+      </dl>
     </section>`;
   }
 
