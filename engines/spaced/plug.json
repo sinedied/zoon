@@ -56,7 +56,7 @@
     },
     {
       "name": "grit_rate",
-      "default": 150,
+      "default": 104,
       "min": 10,
       "max": 2000,
       "unit": "mHz",
@@ -93,6 +93,22 @@
       "max": 200,
       "unit": "%",
       "description": "keys 16-23: the halo's injection, % of rebonze's (0.30 to 0.78 with space)"
+    },
+    {
+      "name": "mod_depth",
+      "default": 50,
+      "min": 25,
+      "max": 160,
+      "unit": "0.01 ms",
+      "description": "the lines' modulation depth at tone 0 (P2 0), rising to 1.6 ms at the tone's top (rebonze: 25, metallic in small, dark rooms)"
+    },
+    {
+      "name": "mod_rate",
+      "default": 500,
+      "min": 250,
+      "max": 1000,
+      "unit": "mHz",
+      "description": "the modulation's rate at tone 0, rising to 1 Hz at the tone's top (rebonze: 250)"
     }
   ],
   "tables": [

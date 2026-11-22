@@ -5,7 +5,8 @@
  *                  level; the tank's size grows faster than the decay (tweak `bend`: 56 ms at P1 128 instead of
  *                  rebonze's 25 ms, less metallic with four lines), the input side keeps rebonze's
  *   P2     tone    0 .. 128: the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines'
- *                  modulation (depth and rate), the wet level's tilt; 129 .. 255: the tone at its top, the grit
+ *                  modulation (depth and rate, from `mod_depth` and `mod_rate`), the wet level's tilt; 129 .. 255:
+ *                  the grit; from 192 the tone falls back to its darkest at 255 (but for the modulation)
  *   keys   blur    24 keys, latched in the FX track's timing: three banks, plain (0 .. 7), halo up (8 .. 15: an
  *                  octave up a pass) and halo down (16 .. 23), each with blur = (key & 7) / 7, from clear echoes
  *                  (fading over keys 0 .. 2 of a bank, none from 3) to a quick swell into a dense wash
@@ -46,8 +47,9 @@
  *   93 ms grains, power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's
  *   input at rebonze's level (growing with space; tweaks `halo_up`, `halo_down`): each pass shifts again.
  * The decay is calibrated to its formula in every mode: the RT60's offset measured (CAL_RT), the bright tone's and the
- * grit's losses per pass given back in the line gains, the halo's lengthening taken off the RT60 (GIVE_*), its
- * injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR).
+ * grit's losses per pass given back in the line gains (up to their 0.999 clamp: the darkest full grit at P1 255 falls
+ * ~11 % short), the halo's lengthening taken off the RT60 (k_halo), its injection and smear capped in short rooms
+ * (CAL_HALO, CAL_SMEAR).
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
@@ -95,6 +97,7 @@
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
 #define CLEAR_BYTES    65536        /* per block while the pool is cleared (about 256 cycles per sample) */
 #define TONE_TOP       32896        /* P2 128 (Q16): the tone's top, then the grit */
+#define DARK_K         16585        /* from P2 192 the tone falls back to 0 at 255: (65535 - p2) x 65535 / 16191, Q12 */
 #define GRAIN          2048         /* the halo's grain, half-rate frames (93 ms; a power of two, of blocks) */
 #define SH_STEP        1024         /* the halo's amount per block while it ramps (Q15: full in ~46 ms) */
 #define SM_LEN         352          /* the halo's smear lines, half-rate frames (a multiple of HB past the longest) */
@@ -105,22 +108,21 @@
 #define CAL_GRIT       2296         /* the grit's loss per pass at full grit (Q17 of the gain): 0.15 dB, given back */
 #define CAL_GRIT_SP    2790         /* + 0.18 dB x space^2 */
 #define CAL_TONE       350          /* the bright tone's loss per pass (the lines' interpolation): 0.023 dB x tone */
-#define GIVE_UP        13250        /* the halo's lengthening, given back (log2 of the RT60, Q16): x 1.15 */
-#define GIVE_DOWN      21100        /* and x 1.25 */
-#define GIVE_GRIT_UP   31785        /* + x 1.4 x grit^2 space^8: the grit folds the shifted tail back */
-#define GIVE_GRIT_DN   14830        /* + x 1.17 */
+#define CAL_GRIT_DK    3780         /* + 0.25 dB x space^8 x darkness^4 (P2 192 .. 255) */
 #define CAL_HALO       39190        /* the halo's loop (~60 ms: its latency, line 0), x log2(10^3) (Q16) */
 #define CAL_SMEAR      26150        /* its smear's ring (~40 ms), x log2(10^3) (Q16) */
 #define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
 
+/* The halo's modes (up, down): its source's one-poles, its injection's share and growth (share x grow, Q16), then
+ * its lengthening, taken off the RT60 (log2, Q16), measured: g0 + g1 tone + space^8 (gg grit^2 + gd d (1 - d) - gs),
+ * d the darkness from P2 192 to 255 (the grit folds the shifted tail back into the band, the less so the darker). */
+static const uint16_t k_halo[2][8] = {
+    { SH_UP_A, 18350, 14680, 7209, 10486, 28180, 49807, 3277 },       /* 0.28 x (1 + 0.8 u); x 1.08 .. 1.21 */
+    { SH_DN_A, 19661, 31457, 15073, 15073, 19661, 38666, 15073 },     /* 0.30 x (1 + 1.6 u) */
+};
+
 /* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
  * of the total spread); its shuffles and polarity flips are in k_lanes. */
-/* The halo's modes (up, down): its source's one-poles, its injection's share and growth (share x grow, Q16), its
- * lengthening given back and the grit's part of it. */
-static const uint16_t k_halo[2][5] = {
-    { SH_UP_A, 18350, 14680, GIVE_UP, GIVE_GRIT_UP },     /* 0.28 x (1 + 0.8 u) */
-    { SH_DN_A, 19661, 31457, GIVE_DOWN, GIVE_GRIT_DN },   /* 0.30 x (1 + 1.6 u) */
-};
 
 static const uint16_t k_step_delay[STEPS][N] = {
     { 2394, 8746, 20544, 24910 },
@@ -296,7 +298,6 @@ typedef struct Scratch {
 typedef struct State {
     uint8_t *mem;                   /* the pool (NULL on master and tape) */
     Ctl *c;                         /* set up on the first render */
-    uint32_t pool;                  /* the pool's size, bytes */
     uint32_t used;                  /* bytes the layout takes */
     uint32_t cleared;               /* bytes cleared so far */
     int32_t track;
@@ -436,10 +437,9 @@ static __attribute__((noinline)) uint32_t mulu(uint32_t a, uint32_t b) { return 
 static __attribute__((noinline)) uint32_t exp2q(int32_t x) { return opz_exp2_q16(x); }
 static __attribute__((noinline)) fract32 mulq31(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
 
-/* A 33-point table at x (Q16, 0 .. 65536). */
+/* A 33-point table at x (Q16, 0 .. 65535). */
 static int32_t table33(const int16_t *t, int32_t x)
 {
-    x = clampi(x, 0, 65535);
     int32_t i = x >> 11, f = x & 2047;
     return t[i] + (((t[i + 1] - t[i]) * f) >> 11);
 }
@@ -559,26 +559,26 @@ COLD void geometry(Geo *g, int32_t space, int32_t blur)
     int32_t late = (size1 >> 2) + (int32_t)mulu((uint32_t)size1, (uint32_t)(65536 - blur) * 3 / 2) + 256;
     g->spread = spread;
     g->late_q8 = late;
-    g->late = clampi(round8(late), 1, k_len[0] - BLOCK - 2) - 1;
+    g->late = mini(round8(late), k_len[0] - BLOCK - 2) - 1;   /* late: 1 ms at least */
     for (int s = 0; s < 2; s++)
         for (int k = 0; k < TAPS; k++)
-            g->echo[s][k] = clampi(round8((int32_t)mulu((uint32_t)size1, k_er_time[s][k])), 0, k_len[0] - BLOCK - 2);
+            g->echo[s][k] = mini(round8((int32_t)mulu((uint32_t)size1, k_er_time[s][k])), k_len[0] - BLOCK - 2);
     for (int st = 0; st < STEPS; st++)
         for (int ch = 0; ch < N; ch++) {
             int32_t len = k_len[st ? st * N + ch : 2 + (ch & 1)];
-            g->diff[st][ch] = clampi(round8((int32_t)mulk((uint32_t)spread, k_step_delay[st][ch])), 0, len - HB - 2);
+            g->diff[st][ch] = mini(round8((int32_t)mulk((uint32_t)spread, k_step_delay[st][ch])), len - HB - 2);
         }
 }
 
 /* A tank line's delay for the glided size (frames Q16), and its allpass's (frames). */
 static int32_t line_q16(const Ctl *c, int ch)
 {
-    return clampi((int32_t)mulu((uint32_t)c->gsz, k_line[ch]), 4 << 16, (c->tank[ch].len - HB - 64) << 16);
+    return mini((int32_t)mulu((uint32_t)c->gsz, k_line[ch]), (c->tank[ch].len - HB - 64) << 16);   /* >= 112 frames */
 }
 
 static int32_t ap_frames(const Ctl *c, int ch)
 {
-    return clampi((int32_t)((mulk((uint32_t)c->gsz, k_ap[ch]) + 32768u) >> 16), 1, AP_LEN - 1);
+    return mini((int32_t)((mulk((uint32_t)c->gsz, k_ap[ch]) + 32768u) >> 16), AP_LEN - 1);   /* 12 frames at least */
 }
 
 /* The tank's lines' and allpasses' delays for the glided size. */
@@ -647,6 +647,9 @@ COLD uint32_t layout(State *s)
     line32(&c->ha.l, &p, GRAIN + 2 * HB);
     c->ha.sm = (int32_t *)p;
     p += (4 * SM_LEN + 1) * 4;                       /* the kernels read a frame past */
+#if !defined(__bfin__)
+    if (p - s->mem > MEM_BYTES) __builtin_trap();    /* the same constants on the device: checked here */
+#endif
     return (uint32_t)(p - s->mem);
 }
 
@@ -667,10 +670,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->track = (int32_t)track;
-    if (track == OPZ_TRACK_FX1 || track == OPZ_TRACK_FX2) {
-        s->mem = mem;
-        s->pool = MEM_BYTES;
-    }
+    if (track == OPZ_TRACK_FX1 || track == OPZ_TRACK_FX2) s->mem = mem;   /* MEM_BYTES */
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -1922,11 +1922,13 @@ static int32_t stage_mix(Ctl *c, Scratch *x, fract32 *out, int32_t gl, int32_t d
 
 static int32_t smooth(int32_t s, int32_t t) { return s + (((t - s) * PARAM_COEF) >> 16); }
 
+/* The lines' modulation depth, half-rate frames Q16: (min + (1.6 ms - min) color^2 + 0.5 ms blur) x 22.05 kHz, min
+ * `mod_depth` hundredths of a ms (tweak; rebonze's 0.25 ms). */
 INLINE int32_t mod_depth(int32_t color, int32_t blur)
 {
-    /* (0.25 ms + 1.35 ms color^2 + 0.5 ms blur) x 22.05 kHz, half-rate frames Q16 */
+    const int32_t lo = opz_tweak(OPZ_TWEAK_MOD_DEPTH) * 14451;
     uint32_t c2 = mulu((uint32_t)color, (uint32_t)color);
-    return 361267 + (int32_t)mulu(c2, 1950843u) + (int32_t)mulu((uint32_t)blur, 722534u);
+    return lo + (int32_t)mulu(c2, (uint32_t)(2312110 - lo)) + (int32_t)mulu((uint32_t)blur, 722534u);
 }
 
 /* The halo's injection (Q14, full amount) and smear for the coefficients k was made for, in the block after them (20
@@ -1958,26 +1960,33 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
     k->bl = bl;
     k->size = size;
     k->hm = hm;
-    const int32_t co = p2 < 32768 ? p2 << 1 : 65535;        /* the tone: P2 0 .. 128, its top above */
+    const int32_t cm = p2 < 32768 ? p2 << 1 : 65535;        /* the tone: P2 0 .. 128, its top above (the modulation) */
+    const int32_t co = mini(cm, ((65535 - p2) * DARK_K) >> 12);   /* the filters': back to 0 from P2 192 to 255 */
     int32_t log2rt = LOG2_RT0_Q16 + (int32_t)mulu((uint32_t)sp, LOG2_RTK_Q16);
     int32_t cal = CAL_RT;
     k->damp = table33(k_damp, co);
     k->damp2 = table33(k_damp2, mini(co, 25 << 11));
     k->damp2r = table33(k_damp2r, co);
-    /* The bright tone's and the grit's losses per pass given back in the gains (with the halo, the grit folds its
-     * shifted tail back: the halo's part covers it), the halo's lengthening taken off the RT60 (its injection:
+    /* The bright tone's and the grit's losses per pass given back in the gains (with the halo, the grit's only as dark
+     * as the tone: in a bright tone the halo makes it up), the halo's lengthening taken off the RT60 (its injection:
      * halo_coef). */
     k->lrt = log2rt;
     const uint32_t g0 = (uint32_t)maxi(p2 - TONE_TOP, 0) << 1, s2 = mulu((uint32_t)sp, (uint32_t)sp);
-    const int32_t boost = (int32_t)(mulk((uint32_t)co, CAL_TONE) + mulk(hm ? 0 : g0, CAL_GRIT + mulk(s2, CAL_GRIT_SP)));
+    const uint32_t dk = g0 ? (uint32_t)(65535 - co) : 0, s4 = mulu(s2, s2), s8 = mulu(s4, s4);  /* the dark grit */
+    const uint32_t d2 = mulu(dk, dk);
+    uint32_t lg = mulk(g0, CAL_GRIT + mulk(s2, CAL_GRIT_SP));
     if (hm) {
+        const uint16_t *m = k_halo[hm - 1] + 3;
         const int32_t pc = hm == 1 ? opz_tweak(OPZ_TWEAK_HALO_UP) : opz_tweak(OPZ_TWEAK_HALO_DOWN);
-        uint32_t f = mulu(s2, s2);
-        f = mulu(mulu(f, f), mulu(g0, g0));
-        int32_t give = k_halo[hm - 1][3] + (int32_t)mulk(f, k_halo[hm - 1][4]);
+        const int32_t in = (int32_t)(mulk(mulu(g0, g0), m[2]) + mulk(dk - d2, m[3])) - m[4];
+        int32_t give = m[0] + (int32_t)mulk((uint32_t)co, m[1]) + (((int32_t)(s8 >> 1) * in) >> 15);
         if (pc != 100) give = give * pc / 100;               /* folded on the device */
         cal -= give;
+        lg = mulk(lg, dk);                                   /* bright grit: none */
+    } else {
+        lg += mulk(mulk(g0, mulk(s8, mulu(d2, d2))), CAL_GRIT_DK);   /* up to the gains' clamp */
     }
+    const int32_t boost = (int32_t)(mulk((uint32_t)co, CAL_TONE) + lg);
     uint32_t a = mulu((uint32_t)size, exp2q(-log2rt - cal)); /* 256 size / rt (half-rate frames) */
     for (int ch = 0; ch < N; ch++) {
         int32_t e = (int32_t)mulu(a, k_gain_k[ch]);
@@ -1987,8 +1996,7 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
         k->gain[ch] = g >> 1;
     }
     k->ap_g = (bl * 22938) >> 16;                            /* 0.7 blur */
-    k->diff_v = (int32_t)isqrt((uint32_t)bl << 14);
-    if (k->diff_v > 32767) k->diff_v = 32767;
+    k->diff_v = (int32_t)isqrt((uint32_t)bl << 14);         /* bl < 65536: < 32768 */
     k->plain = (int32_t)((isqrt((uint32_t)(65536 - bl) << 14) * IN_NORM) >> 15);
     /* the echoes: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3 on (their kernel skipped), x min(1, 2 space) */
     int32_t echo = (int32_t)mulu((uint32_t)maxi(65536 - (int32_t)(((uint32_t)bl * 39322u) >> 14), 0),
@@ -1997,11 +2005,12 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
     /* the wet level: 2 max(1, rt / 2)^-0.1 (5 kHz / cutoff)^0.12 / sqrt(1 + 0.5 echo^2), Q16 */
     uint32_t n1 = exp2q(-(int32_t)(((uint32_t)maxi(0, log2rt - 65536) * 6554u) >> 16));
     uint32_t n2 = exp2q(10396 - (int32_t)(((uint32_t)co * 23593u) >> 16));
-    int32_t n3 = k_echo_norm[clampi(echo >> 11, 0, 32)];
+    int32_t n3 = k_echo_norm[echo >> 11];                    /* echo: 0 .. 65536 */
     uint32_t wet = (mulu(n1, n2) * (uint32_t)n3) >> 14;      /* x 2: Q16 */
     k->wet = (int32_t)(wet << 13);                           /* x 2 / 8, Q31 */
-    k->depth = mod_depth(co, bl);
-    k->rate = 16384 + (((uint32_t)co * 3) >> 2);             /* 0.25 + 0.75 tone, Hz Q16 */
+    k->depth = mod_depth(cm, bl);
+    const int32_t rlo = opz_tweak(OPZ_TWEAK_MOD_RATE) * 65536 / 1000;    /* folded on the device */
+    k->rate = (uint32_t)(rlo + (int32_t)mulk((uint32_t)cm, (uint32_t)(65536 - rlo)));   /* `mod_rate` .. 1 Hz, Q16 */
 }
 
 /* The smoothed parameters jump to their targets, the delays to theirs (no dip, no glide), the filters and LFOs from
@@ -2155,20 +2164,13 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 }
 
 
-/* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile). The layout's size is a multiple of 4
- * bytes; the loop stores 16 bytes per pass and may clear up to 12 bytes past it, inside the pool. */
+/* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile); the layout's size and where it starts
+ * are multiples of 4 bytes. */
 NO_LIBCALLS void clear_some(State *s, fract32 *dst)
 {
     uint32_t end = s->cleared + CLEAR_BYTES;
     if (end > s->used) end = s->used;
-    uint32_t *p = (uint32_t *)(s->mem + s->cleared);
-    for (int32_t n = (int32_t)(end - s->cleared + 15) >> 4; n > 0; n--) {
-        p[0] = 0;
-        p[1] = 0;
-        p[2] = 0;
-        p[3] = 0;
-        p += 4;
-    }
+    clear32(s->mem + s->cleared, (int32_t)(end - s->cleared) >> 2);
     s->cleared = end;
     silence(dst);
 }
@@ -2187,7 +2189,6 @@ SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, cons
         s->used = layout(s);
         s->c = (Ctl *)s->mem;
         s->cleared = (sizeof(Ctl) + 3) & ~3u;
-        if (s->used > s->pool) s->used = s->pool;           /* never: the layout fits each pool */
     }
     Ctl *c = s->c;
     if (s->cleared < s->used) {                              /* the pool holds another plug's bytes: clear it first */

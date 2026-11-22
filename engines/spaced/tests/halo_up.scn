@@ -4,7 +4,7 @@ tempo 120
 steps 64
 tail 4
 track fx1
-input sine 440 0.2
+input sine 440 0.15
 preset 200 64 0 0 255 0 0 0 128 0 128 255 255 128 100 255 0 0
 gain 1
 note 0 66 1

@@ -1,5 +1,5 @@
-# spaced: clicks every beat into a mid-size space while tone (P2 0 .. 128) sweeps from dark (2 kHz loop low-pass, little
-# modulation) to bright (9.9 kHz, deeper and faster modulation).
+# spaced: clicks every beat into a mid-size space while tone (P2 0 .. 128) sweeps from dark (2 kHz loop low-pass, the
+# modulation at its floor) to bright (9.9 kHz, deeper and faster modulation).
 tempo 120
 steps 48
 tail 3
