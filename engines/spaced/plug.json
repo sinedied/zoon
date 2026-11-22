@@ -1,7 +1,7 @@
 {
   "name": "spaced",
   "kind": "fx",
-  "summary": "A four-line reverb after rebonze's: space, tone then grit, and 24 keys of blur in three banks: plain, shimmer, dark.",
+  "summary": "A four-line reverb after rebonze's: space, tone then grit, and 24 keys of blur in three banks: plain, halo up, down.",
   "memoryslot": 11,
   "engine_version": 1,
   "plug": {
@@ -63,26 +63,42 @@
       "description": "the drift's rate"
     },
     {
-      "name": "shimmer",
-      "default": 50,
-      "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "keys 8-15: how much of line 0's write goes an octave up each pass"
+      "name": "spread",
+      "default": 4,
+      "min": 1,
+      "max": 8,
+      "unit": "x size",
+      "description": "the diffuser's spread at blur 1 (the wash's swell), in rebonze's sizes (rebonze: 8)"
     },
     {
-      "name": "dark",
-      "default": 50,
+      "name": "bloom",
+      "default": 200,
+      "min": 50,
+      "max": 400,
+      "unit": "ms",
+      "description": "the shortest spread at blur 1, in small spaces (rebonze: 400)"
+    },
+    {
+      "name": "halo_up",
+      "default": 100,
       "min": 0,
-      "max": 100,
+      "max": 200,
       "unit": "%",
-      "description": "keys 16-23: how much of line 0's write goes an octave down each pass"
+      "description": "keys 8-15: the halo's injection, % of rebonze's (0.28 to 0.50 with space)"
+    },
+    {
+      "name": "halo_down",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "keys 16-23: the halo's injection, % of rebonze's (0.30 to 0.78 with space)"
     }
   ],
   "tables": [
     {
       "name": "keys",
-      "description": "what each key latches (the FX track's timing): three banks of eight blur levels, plain, shimmer (an octave up) and dark (an octave down); blur = (key & 7) / 7, from distinct echoes into the tail to a slow swell into a dense wash",
+      "description": "what each key latches (the FX track's timing): three banks of eight blur levels, plain, halo up (an octave up a pass) and halo down (an octave down); blur = (key & 7) / 7, from clear echoes into the tail (fading over keys 0 to 2) to a swell into a dense wash",
       "follow": "key",
       "rows": [
         "plain 0",
@@ -93,36 +109,36 @@
         "plain 5",
         "plain 6",
         "plain 7",
-        "shimmer 0",
-        "shimmer 1",
-        "shimmer 2",
-        "shimmer 3",
-        "shimmer 4",
-        "shimmer 5",
-        "shimmer 6",
-        "shimmer 7",
-        "dark 0",
-        "dark 1",
-        "dark 2",
-        "dark 3",
-        "dark 4",
-        "dark 5",
-        "dark 6",
-        "dark 7"
+        "up 0",
+        "up 1",
+        "up 2",
+        "up 3",
+        "up 4",
+        "up 5",
+        "up 6",
+        "up 7",
+        "down 0",
+        "down 1",
+        "down 2",
+        "down 3",
+        "down 4",
+        "down 5",
+        "down 6",
+        "down 7"
       ],
       "columns": [
         {
           "name": "mode",
           "min": 0,
           "max": 2,
-          "description": "0 plain, 1 shimmer (an octave up each pass), 2 dark (an octave down each pass)"
+          "description": "0 plain, 1 halo up (an octave up each pass), 2 halo down (an octave down each pass)"
         },
         {
           "name": "blur",
           "min": 0,
           "max": 100,
           "unit": "%",
-          "description": "the diffuser's share of the tank input, the allpasses' gain, the spread and the echoes' fade"
+          "description": "the diffuser's share of the tank input, the allpasses' gain, the spread and the echoes' fade (gone from 43 %)"
         }
       ],
       "values": [

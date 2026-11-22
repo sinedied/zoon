@@ -1,22 +1,23 @@
 /*
  * spaced: rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
  *
- *   P1     space   decay 0.2 .. 30 s and size 5 .. 125 ms together, the echoes' level; the size grows faster than the
- *                  decay (tweak `bend`: 56 ms at P1 128 instead of rebonze's 25 ms, less metallic with four lines)
+ *   P1     space   decay 0.2 .. 30 s (the same in every mode and tone) and size 5 .. 125 ms together, the echoes'
+ *                  level; the tank's size grows faster than the decay (tweak `bend`: 56 ms at P1 128 instead of
+ *                  rebonze's 25 ms, less metallic with four lines), the input side keeps rebonze's
  *   P2     tone    0 .. 128: the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines'
  *                  modulation (depth and rate), the wet level's tilt; 129 .. 255: the tone at its top, the grit
- *   keys   blur    24 keys, latched in the FX track's timing: three banks, plain (0 .. 7), shimmer (8 .. 15: an octave
- *                  up a pass) and dark (16 .. 23: down), each with blur = (key & 7) / 7, from distinct echoes to a
- *                  slow swell into a dense wash
+ *   keys   blur    24 keys, latched in the FX track's timing: three banks, plain (0 .. 7), halo up (8 .. 15: an
+ *                  octave up a pass) and halo down (16 .. 23), each with blur = (key & 7) / 7, from clear echoes
+ *                  (fading over keys 0 .. 2 of a bank, none from 3) to a quick swell into a dense wash
  *   pan    the return's left/right balance (opz_balance); level: output level x the FX track's gain. FX1/FX2 pin
  *          both: only the track's LFO moves them
  *
  * The flow, as rebonze's Reverb8 at Mix 1 (wet only) with 4 channels instead of 8:
  *   input -> stereo pre-delay line -> 3 echoes per side (Blur 0) through the loop's low-pass and high-pass
- *                                  -> the tail start, (0.25 + 1.5 (1 - blur)) x size later
+ *                                  -> the tail start, (0.25 + 1.5 (1 - blur)) x size later (rebonze's size)
  *   tail start -> softening -> plain vector [L, R, L, R] / sqrt 2
  *              -> 4 more softenings -> diffuser: 4 steps of (a delay per channel, shuffle, polarity flips, 4 x 4
- *                 Hadamard), the spread halving per step
+ *                 Hadamard), the spread halving per step (at blur 1: `spread` x the size, at least `bloom` ms)
  *   tank input = sqrt(1 - blur) plain + sqrt(blur) diffused
  *   tank: 4 lines (an octave of lengths over size) read with 4-point Hermite interpolation, modulated by 4 sine
  *         LFOs -> Schroeder allpass (g = 0.7 blur) -> 1-pole low-pass (tone) -> 1-pole high-pass 160 Hz -> output
@@ -37,12 +38,16 @@
  * over the half-rate one's, so the loop's peak gain, and rebonze's 0.999 clamp, stay as at 44.1 kHz), and the rows
  * go back to 44.1 kHz linearly before the echoes, which stay at 44.1 kHz. Nothing passes above ~10 kHz but the echoes.
  *
- * Two twists of spaced's own, in the loop, on the lines' writes after the Householder (they cost nothing while off):
- * - the grit (P2 above 128): the four writes held between the wraps of one phase, a sample rate falling to `grit_low`
- *   semitones below 22.05 kHz and drifting up by up to `grit_drift` (tweaks): every pass folds the tail again;
- * - the shimmer (keys 8 .. 23): line 0's write crossfaded (tweaks `shimmer`, `dark`) with itself an octave up or down,
- *   from a granular shifter (two heads, 93 ms grains, triangular windows) over its low-passed copy: a crossfade, so
- *   the shifted part decays with the tail.
+ * Two twists of spaced's own, in the loop (they cost nothing while off):
+ * - the grit (P2 above 128): the four writes after the Householder held between the wraps of one phase, a sample rate
+ *   falling to `grit_low` semitones below 22.05 kHz and drifting up by up to `grit_drift` (tweaks): every pass folds
+ *   the tail again;
+ * - the halo (keys 8 .. 23), rebonze's modes in mono: the tank's mixdown, low-passed, an octave up or down (two heads,
+ *   93 ms grains, power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's
+ *   input at rebonze's level (growing with space; tweaks `halo_up`, `halo_down`): each pass shifts again.
+ * The decay is calibrated to its formula in every mode: the RT60's offset measured (CAL_RT), the bright tone's and the
+ * grit's losses per pass given back in the line gains, the halo's lengthening taken off the RT60 (GIVE_*), its
+ * injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR).
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
@@ -66,7 +71,7 @@
 
 #define MIN_SIZE_Q8    56448        /* 5 ms = 220.5 frames (full rate), Q8 */
 #define LOG2_MAX_Q16   304341       /* log2(125 ms / 5 ms): the largest size */
-#define BLOOM_Q8       2257920      /* 0.4 s, half-rate frames Q8: the shortest blur 1 spread */
+#define BLOOM_Q8       2257920      /* 0.4 s, half-rate frames Q8: the longest `bloom` (the banks' length) */
 #define LOG2_RT0_Q16   (-152170)    /* log2(0.2 s) */
 #define LOG2_RTK_Q16   473750       /* log2(150) */
 #define HP_A           739          /* the echoes' high-pass at 160 Hz, 1-pole at 44.1 kHz, Q15 */
@@ -77,8 +82,8 @@
 #define SOFT2_B        2102
 #define IN_NORM        23170        /* 1/sqrt 2: L on the even channels, R on the odd, Q15 */
 #define PARAM_COEF     1875         /* 1 - exp(-64 / (0.05 s x sr)): the 50 ms one-poles per block, Q16 */
-#define DIP_SPACE      2398         /* a room change (Q16) moving the size by 1/8: the input side dips at once */
-#define REST_BLOCKS    17           /* ~25 ms of a still room target: a dip to land on it */
+#define DIP_SPACE      2398         /* a space change (Q16) moving the size by 1/8: the input side dips at once */
+#define REST_BLOCKS    17           /* ~25 ms of a still space target: a dip to land on it */
 #define DIP_GAP        32           /* blocks (~46 ms) after a dip before the next may start */
 #define GLIDE_SNAP     64           /* the glided size lands on its target within 1/1024 frame (Q16) */
 #define GLIDE_K        137212       /* log2(e) x 64 / 44.1 kHz x 1000, Q16: a one-pole of T ms per block is
@@ -90,13 +95,33 @@
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
 #define CLEAR_BYTES    65536        /* per block while the pool is cleared (about 256 cycles per sample) */
 #define TONE_TOP       32896        /* P2 128 (Q16): the tone's top, then the grit */
-#define GRAIN          2048         /* the shimmer's grain, half-rate frames (93 ms; a power of two, of blocks) */
-#define SH_LP          25920        /* the shimmer source's two one-poles, 5.5 kHz each at 22.05 kHz, Q15 */
-#define SH_STEP        1024         /* the shimmer's amount per block while it ramps (Q15: full in ~46 ms) */
+#define GRAIN          2048         /* the halo's grain, half-rate frames (93 ms; a power of two, of blocks) */
+#define SH_STEP        1024         /* the halo's amount per block while it ramps (Q15: full in ~46 ms) */
+#define SM_LEN         352          /* the halo's smear lines, half-rate frames (a multiple of HB past the longest) */
+#define SM_CLEARS      (4 * SM_LEN / (2 * BLOCK))   /* the blocks that clear them (128 words each) as a grain fills */
+#define SH_UP_A        19602        /* the halo source's two one-poles (Q15), up: 3.2 kHz (no aliasing: ~5 kHz after) */
+#define SH_DN_A        29416        /* down: 8 kHz (~4 kHz after, as rebonze) */
+#define CAL_RT         11010        /* log2 (1 / 0.89) (Q16): the decay measured 11 % short of its formula */
+#define CAL_GRIT       2296         /* the grit's loss per pass at full grit (Q17 of the gain): 0.15 dB, given back */
+#define CAL_GRIT_SP    2790         /* + 0.18 dB x space^2 */
+#define CAL_TONE       350          /* the bright tone's loss per pass (the lines' interpolation): 0.023 dB x tone */
+#define GIVE_UP        13250        /* the halo's lengthening, given back (log2 of the RT60, Q16): x 1.15 */
+#define GIVE_DOWN      21100        /* and x 1.25 */
+#define GIVE_GRIT_UP   31785        /* + x 1.4 x grit^2 space^8: the grit folds the shifted tail back */
+#define GIVE_GRIT_DN   14830        /* + x 1.17 */
+#define CAL_HALO       39190        /* the halo's loop (~60 ms: its latency, line 0), x log2(10^3) (Q16) */
+#define CAL_SMEAR      26150        /* its smear's ring (~40 ms), x log2(10^3) (Q16) */
 #define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
 
 /* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
  * of the total spread); its shuffles and polarity flips are in k_lanes. */
+/* The halo's modes (up, down): its source's one-poles, its injection's share and growth (share x grow, Q16), its
+ * lengthening given back and the grit's part of it. */
+static const uint16_t k_halo[2][5] = {
+    { SH_UP_A, 18350, 14680, GIVE_UP, GIVE_GRIT_UP },     /* 0.28 x (1 + 0.8 u) */
+    { SH_DN_A, 19661, 31457, GIVE_DOWN, GIVE_GRIT_DN },   /* 0.30 x (1 + 1.6 u) */
+};
+
 static const uint16_t k_step_delay[STEPS][N] = {
     { 2394, 8746, 20544, 24910 },
     { 2003, 7405, 9519, 14030 },
@@ -116,44 +141,30 @@ static const uint32_t k_lfo_phase[N] = { 72548868u, 1274021168u, 1070638652u, 15
 /* The four further softenings of the diffuser's input, (SOFT_A + SOFT_B z^-1)^4 at 44.1 kHz, over the decimator's
  * pair average, times 1/sqrt 2 (the input vector's L, R, L, R): 3 taps at 22.05 kHz, Q15 (within 0.2 dB to 10 kHz). */
 static const int16_t k_fir[3] = { 19806, 3691, -327 };
-/* blur = (key & 7) / 7, Q16 (keys 0 .. 7 plain, 8 .. 15 shimmer up, 16 .. 23 down) */
+/* the halo's smear: three allpasses' delays (half-rate frames, multiples of HB: 4.4, 8.7, 14.5 ms; rebonze's 4.7, 8.3,
+ * 13.9 ms) */
+static const int16_t k_smear[3] = { 96, 192, 320 };
+/* blur = (key & 7) / 7, Q16 (keys 0 .. 7 plain, 8 .. 15 halo up, 16 .. 23 down) */
 static const uint16_t k_blur[8] = { 0, 9362, 18725, 28087, 37449, 46811, 56174, 65535 };
-/* Per tone (65 points, 2 .. 16 kHz): the echoes' low-pass coefficient at 44.1 kHz (Q15); the loop's at 22.05 kHz
- * (capped at 0.45 x 22.05 kHz, as rebonze caps it), and its input's, x peak44 / peak22: with rebonze's 1 / the peak of
- * the loop's low-pass x high-pass at 44.1 kHz (Q14, the gains' compensation: the RT60 holds at the loop filters' peak,
- * up to the 0.999 clamp), the loop's peak gain is rebonze's (the one-pole high-pass loses about h / 2 in its passband,
- * twice as much at half rate). */
-static const int16_t k_damp[65] = {
-    8125, 8356, 8592, 8833, 9080, 9333, 9591, 9854, 10124, 10398, 10678, 10964,
-    11256, 11553, 11855, 12163, 12476, 12795, 13119, 13448, 13782, 14121, 14465, 14814,
-    15167, 15524, 15886, 16252, 16621, 16994, 17371, 17750, 18132, 18516, 18903, 19291,
-    19681, 20072, 20463, 20855, 21246, 21637, 22027, 22415, 22802, 23186, 23567, 23945,
-    24320, 24689, 25054, 25414, 25768, 26116, 26457, 26792, 27118, 27437, 27747, 28049,
-    28341, 28624, 28898, 29162, 29415,
+/* Per tone (33 points, 2 .. 16 kHz): the echoes' low-pass coefficient at 44.1 kHz (Q15); the loop's at 22.05 kHz
+ * (capped at 0.45 x 22.05 kHz, as rebonze caps it), and its input's, x peak44 / peak22 x rebonze's 1 / the peak of the
+ * loop's low-pass x high-pass at 44.1 kHz: the loop's peak gain is 1 (the one-pole high-pass loses about h / 2 in its
+ * passband, twice as much at half rate), so the RT60 holds at the loop filters' peak; rebonze puts that compensation
+ * in the line gains, clamped at 0.999 with it, which cut the longest dark decays by half. */
+static const int16_t k_damp[33] = {
+    8125, 8592, 9080, 9591, 10124, 10678, 11256, 11855, 12476, 13119, 13782, 14465,
+    15167, 15886, 16621, 17371, 18132, 18903, 19681, 20463, 21246, 22027, 22802, 23567,
+    24320, 25054, 25768, 26457, 27118, 27747, 28341, 28898, 29415,
 };
-static const int16_t k_damp2[65] = {
-    14235, 14581, 14931, 15285, 15644, 16008, 16375, 16745, 17119, 17497, 17877, 18260,
-    18645, 19032, 19421, 19811, 20202, 20594, 20985, 21377, 21767, 22157, 22545, 22930,
-    23314, 23694, 24071, 24443, 24812, 25175, 25533, 25885, 26231, 26570, 26901, 27225,
-    27541, 27849, 28147, 28437, 28717, 28987, 29247, 29497, 29737, 29966, 30185, 30393,
-    30590, 30776, 30829, 30829, 30829, 30829, 30829, 30829, 30829, 30829, 30829, 30829,
-    30829, 30829, 30829, 30829, 30829,
+static const int16_t k_damp2[26] = {   /* then 30829 (the cap) */
+    14235, 14931, 15644, 16375, 17119, 17877, 18645, 19421, 20202, 20985, 21767, 22545,
+    23314, 24071, 24812, 25533, 26231, 26901, 27541, 28147, 28717, 29247, 29737, 30185,
+    30590, 30829,
 };
-static const int16_t k_damp2r[65] = {
-    14388, 14737, 15090, 15448, 15811, 16177, 16548, 16922, 17299, 17680, 18064, 18450,
-    18838, 19229, 19621, 20014, 20409, 20803, 21198, 21593, 21986, 22379, 22770, 23158,
-    23544, 23927, 24307, 24682, 25053, 25419, 25779, 26133, 26481, 26822, 27156, 27482,
-    27799, 28108, 28409, 28700, 28981, 29253, 29515, 29766, 30007, 30237, 30457, 30666,
-    30865, 31052, 31118, 31134, 31150, 31166, 31181, 31195, 31210, 31223, 31237, 31250,
-    31263, 31275, 31287, 31298, 31310,
-};
-static const int16_t k_comp[65] = {
-    17893, 17851, 17809, 17770, 17731, 17694, 17657, 17622, 17588, 17555, 17524, 17493,
-    17463, 17434, 17406, 17379, 17353, 17327, 17303, 17279, 17256, 17233, 17211, 17190,
-    17170, 17150, 17131, 17113, 17095, 17077, 17060, 17044, 17028, 17013, 16998, 16984,
-    16970, 16956, 16943, 16930, 16918, 16906, 16894, 16883, 16872, 16861, 16851, 16841,
-    16831, 16822, 16812, 16804, 16795, 16787, 16778, 16771, 16763, 16756, 16748, 16741,
-    16735, 16728, 16722, 16715, 16709,
+static const int16_t k_damp2r[33] = {
+    15713, 16402, 17111, 17834, 18570, 19321, 20079, 20845, 21616, 22387, 23156, 23919,
+    24673, 25415, 26140, 26843, 27522, 28174, 28793, 29378, 29926, 30434, 30901, 31325,
+    31707, 31931, 31931, 31931, 31932, 31931, 31933, 31932, 31931,
 };
 /* 1 / sqrt(1 + 0.5 e^2) for the echo amount e = 0 .. 1 (33 points, Q15): Blur keeps the level. */
 static const int16_t k_echo_norm[33] = {
@@ -183,7 +194,7 @@ typedef struct Line32 {
 /* The input side's delays, set by space and blur (frames; Q8 for the sizes): the tail start and the echoes at
  * 44.1 kHz, the diffuser at 22.05 kHz. They jump at the bottom of a dip; the tank's lines glide instead. */
 typedef struct Geo {
-    int32_t size, spread, late_q8;  /* Q8: size and spread at half rate, late at full rate */
+    int32_t spread, late_q8;        /* Q8: the spread at half rate, late at full rate */
     int32_t late;                   /* the tail start's delay */
     int32_t echo[2][TAPS];
     int32_t diff[STEPS][N];
@@ -203,37 +214,48 @@ typedef struct Coef {
     int32_t wet;                    /* wet x 2 / 8 */
     int32_t depth;                  /* the lines' modulation depth, half-rate frames Q16 */
     uint32_t rate;                  /* the LFOs' rate, Hz Q16 */
-    int32_t sp, co, bl, size;       /* what they were computed for */
+    int32_t halo;                   /* the halo's injection at full amount (Q14) */
+    int32_t smear;                  /* its allpasses' gain */
+    int32_t sp, co, bl, size, hm;   /* what they were computed for (hm: the halo's mode while it sounds) */
+    int32_t lrt;                    /* log2 of the RT60 (Q16) */
 } Coef;
 
-/* The shimmer's state (the asm reads the fields at fixed offsets). */
-typedef struct Shim {
-    Line32 l;                       /* 0 .. 8: its source, line 0's write low-passed (Q23) */
+/* The halo's state (the asm reads the first fields at fixed offsets). */
+typedef struct Halo {
+    Line32 l;                       /* 0 .. 8: its source, the tank's mixdown low-passed (Q23) */
     int32_t mode;                   /* 12: 0 off, 1 up, 2 down */
-    int32_t amt;                    /* 16: its amount (Q15) */
+    int32_t win;                    /* 16: the heads' windows at the block's start, B | A (Q14 x the injection) */
     int32_t ph;                     /* 20: head A's phase in its grain (frames) */
-    int32_t dwin;                   /* 24: the windows' step per frame (the kernel's) */
+    int32_t dwin;                   /* 24: the windows' step per frame */
+    int32_t amt;                    /* its amount (Q15), ramped */
     int32_t fill;                   /* blocks to fill before it ramps in */
     int32_t lp[2];                  /* the source's low-passes */
-} Shim;
+    int32_t *sm;                    /* the smear: the heads' output and the three allpasses', SM_LEN frames each */
+    int32_t sm_pos;                 /* their write position (a multiple of HB) */
+} Halo;
 
 /* Everything but the 200-byte state, at the start of the pool. The input lines run at 44.1 kHz, the diffuser's banks,
  * the tank and its allpasses at 22.05 kHz. Bank 0 holds the diffuser's input, whose four channels are L, R, L, R:
  * two lines, read at the four channels' delays. */
 typedef struct Ctl {
-    Line in[2], bank0[2], bank[STEPS - 1][N];
+    union {
+        struct {
+            Line in[2], bank0[2], bank[STEPS - 1][N];
+        };
+        Line lines[4 + (STEPS - 1) * N];  /* all of them, in that order */
+    };
     Line32 tank[N];
     int32_t *ap;                    /* N allpass lines of AP_LEN, Q23 */
     int32_t ap_pos;
     Tabs *tabs;
     Geo geo;                        /* the input side's delays */
-    int32_t room_g, blur_g;         /* the targets geo was made for */
-    int32_t room_p, still;          /* the last block's room target, and blocks it stayed */
+    int32_t space_g, blur_g;        /* the targets geo was made for */
+    int32_t space_p, still;         /* the last block's space target, and blocks it stayed */
     int32_t dip, gap;               /* the input side's dip: its block, 1 .. 4 (0: none); blocks before the next */
     int32_t gsz;                    /* the tank's glided size, half-rate frames Q16 */
     int32_t tsz, room_t;            /* its target, and the room target (the size's exponent, Q16) */
     int32_t tsz_space, bend_t;      /* the space target and the tweak bend the room target was made for */
-    int32_t glide_t, rate_t;        /* the tweaks glide_a and glide_r were made for (0: none yet) */
+    int32_t glide_t, rate_t;        /* the tweaks glide_a and glide_r were made for (glide_a 0: none yet) */
     int32_t glide_a, glide_r;       /* the glide's one-pole and its step's cap per block, a share of the size (Q16) */
     int32_t ld[N];                  /* each tank line's delay at the end of the last block, frames Q16 */
     int32_t lt[N], apt[N];          /* the lines' and allpasses' delays for gsz (frames Q16, frames) */
@@ -256,7 +278,7 @@ typedef struct Ctl {
     int32_t quiet;                  /* frames of silence in and out */
     int32_t sleeping;
     int32_t started;
-    Shim sh;
+    Halo ha;
     uint32_t grit[2 + N];           /* the hold: its phase, increment per half-rate frame (0: off), the held writes */
     uint32_t grit_lfo;              /* its drift's phase */
 } Ctl;
@@ -281,21 +303,39 @@ typedef struct State {
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+_Static_assert(SM_CLEARS * 2 * BLOCK == 4 * SM_LEN && SM_CLEARS <= GRAIN / HB, "the smear clears in whole blocks");
 
 static const ModuleCallbackInterface *s_cb;
 
 /* ---- arithmetic ------------------------------------------------------------------------------------------------ */
 
 #define INLINE static inline __attribute__((always_inline))
+/* A tweak moved since a value was made from it: only in the workbench (elsewhere tweaks are constants). */
+#if defined(OPZ_TWEAKS_LIVE)
+#define TWEAK_MOVED(v, made) ((v) != (made))
+#else
+#define TWEAK_MOVED(v, made) 0
+#endif
 /* Rare per-block or one-off code, compiled for size (the slot is 10 KB). */
 #if defined(__GNUC__) && !defined(__clang__)
 /* Loops GCC must not turn into memcpy or memset calls (there are none on the device): COLD's, NO_LIBCALLS' */
-#define COLD static __attribute__((noinline, optimize("Os", "no-tree-loop-distribute-patterns")))
+#define SMALL __attribute__((optimize("Os", "no-tree-loop-distribute-patterns")))
+#define COLD static __attribute__((noinline)) SMALL
 #define NO_LIBCALLS static __attribute__((noinline, optimize("no-tree-loop-distribute-patterns")))
 #else
+#define SMALL
 #define COLD static __attribute__((noinline))
 #define NO_LIBCALLS static __attribute__((noinline))
 #endif
+
+/* Clears n words, a store a cycle (opz_clear's bytes are volatile: 1408 of them cost a block 40 cycles a sample). */
+NO_LIBCALLS void clear32(void *p, int32_t n)
+{
+    for (int32_t i = 0; i < n; i++) ((int32_t *)p)[i] = 0;
+}
+
+/* A silent block. */
+#define silence(dst) clear32(dst, 2 * BLOCK)
 
 /* (c x d) >> 15 for a Q15 coefficient c (0 .. 32767) held in the high half of `ch`, and any d: 32 x 16, three
  * instructions. */
@@ -394,13 +434,14 @@ static inline uint32_t mulk(uint32_t a, uint32_t k) { return (a >> 16) * k + (((
 /* Per-block maths, out of line (the slot is 10 KB). */
 static __attribute__((noinline)) uint32_t mulu(uint32_t a, uint32_t b) { return opz_mul_u32_shr16(a, b); }
 static __attribute__((noinline)) uint32_t exp2q(int32_t x) { return opz_exp2_q16(x); }
+static __attribute__((noinline)) fract32 mulq31(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
 
-/* A 65-point table at x (Q16, 0 .. 65536). */
-static int32_t table65(const int16_t *t, int32_t x)
+/* A 33-point table at x (Q16, 0 .. 65536). */
+static int32_t table33(const int16_t *t, int32_t x)
 {
     x = clampi(x, 0, 65535);
-    int32_t i = x >> 10, f = x & 1023;
-    return t[i] + (((t[i + 1] - t[i]) * f) >> 10);
+    int32_t i = x >> 11, f = x & 2047;
+    return t[i] + (((t[i + 1] - t[i]) * f) >> 11);
 }
 
 /* floor(sqrt(x)) */
@@ -499,23 +540,32 @@ static int32_t size1_q8(int32_t room)
     return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)room, LOG2_MAX_Q16)));
 }
 
-COLD void geometry(Geo *g, const Ctl *c, int32_t room, int32_t blur)
+/* The lines' lengths for the largest size (125 ms) and spread (8 x its half, at least `bloom`'s 0.4 s): the inputs (the
+ * longest echo + BLOCK + 4), bank 0 (its longest step delays: channels 0, 2 on L, 1, 3 on R) and the banks (step
+ * delay + HB + 4), the tank (line + 160): as lens() makes them (checked off the device). */
+static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
+    20206, 20206, 6948, 8417, 709, 2527, 3238, 4756, 649, 911, 2020, 2770, 104, 585, 1016, 1092,
+    2980, 3654, 4150, 5149,
+};
+
+/* The input side's delays for a space and a blur: on rebonze's size (the space unbent: the bent size is the tank's
+ * only), the spread at blur 1 `spread` x the size, at least `bloom` ms (tweaks). */
+COLD void geometry(Geo *g, int32_t space, int32_t blur)
 {
-    int32_t size1 = size1_q8(room);                                                                   /* 44.1 kHz */
+    int32_t size1 = size1_q8(space);                                                                  /* 44.1 kHz */
     int32_t size = size1 >> 1;                                                                        /* 22.05 kHz */
-    int32_t lo = size >> 2, hi = maxi(size << 3, BLOOM_Q8);
+    int32_t lo = size >> 2, hi = maxi(size * opz_tweak(OPZ_TWEAK_SPREAD), opz_tweak(OPZ_TWEAK_BLOOM) * 28224 / 5);
     int32_t spread = lo + (int32_t)mulu((uint32_t)(hi - lo), (uint32_t)blur);
     int32_t late = (size1 >> 2) + (int32_t)mulu((uint32_t)size1, (uint32_t)(65536 - blur) * 3 / 2) + 256;
-    g->size = size;
     g->spread = spread;
     g->late_q8 = late;
-    g->late = clampi(round8(late), 1, c->in[0].len - BLOCK - 2) - 1;
+    g->late = clampi(round8(late), 1, k_len[0] - BLOCK - 2) - 1;
     for (int s = 0; s < 2; s++)
         for (int k = 0; k < TAPS; k++)
-            g->echo[s][k] = clampi(round8((int32_t)mulu((uint32_t)size1, k_er_time[s][k])), 0, c->in[s].len - BLOCK - 2);
+            g->echo[s][k] = clampi(round8((int32_t)mulu((uint32_t)size1, k_er_time[s][k])), 0, k_len[0] - BLOCK - 2);
     for (int st = 0; st < STEPS; st++)
         for (int ch = 0; ch < N; ch++) {
-            int32_t len = st ? c->bank[st - 1][ch].len : c->bank0[ch & 1].len;
+            int32_t len = k_len[st ? st * N + ch : 2 + (ch & 1)];
             g->diff[st][ch] = clampi(round8((int32_t)mulk((uint32_t)spread, k_step_delay[st][ch])), 0, len - HB - 2);
         }
 }
@@ -562,28 +612,41 @@ static void line32(Line32 *l, uint8_t **p, int32_t len)
     *p += (uint32_t)(len + GUARD) * 4;
 }
 
-/* The lines for the largest size (125 ms), on FX1 and FX2 alike. Returns the bytes used. */
+
+#if !defined(__bfin__)
+static int32_t lens(int i)
+{
+    int32_t smax1 = (int32_t)mulu(MIN_SIZE_Q8, exp2q(LOG2_MAX_Q16)), smax = smax1 >> 1;   /* Q8, full and half rate */
+    int32_t spread = maxi(smax << 3, BLOOM_Q8);
+    if (i < 2) return (int32_t)mulu((uint32_t)smax1, k_er_time[1][2]) / 256 + BLOCK + 4;
+    if (i < 4) return (int32_t)mulu((uint32_t)spread, k_step_delay[0][i]) / 256 + HB + 4;
+    if (i < 4 + (STEPS - 1) * N) return (int32_t)mulu((uint32_t)spread, k_step_delay[i / N][i % N]) / 256 + HB + 4;
+    return (int32_t)mulu((uint32_t)smax, k_line[i % N]) / 256 + 160;
+}
+#endif
+
+/* The lines for the largest size, on FX1 and FX2 alike. Returns the bytes used. */
 COLD uint32_t layout(State *s)
 {
     uint8_t *p = s->mem;
     Ctl *c = (Ctl *)p;
-    opz_clear(c, sizeof(Ctl));
+    clear32(c, sizeof(Ctl) / 4);
     p += (sizeof(Ctl) + 3) & ~3u;
     p += (sizeof(Scratch) + 3) & ~3u;
     c->tabs = (Tabs *)p;
     p += sizeof(Tabs);
-    int32_t smax1 = (int32_t)mulu(MIN_SIZE_Q8, exp2q(LOG2_MAX_Q16)), smax = smax1 >> 1;   /* Q8, full and half rate */
-    int32_t spread = maxi(smax << 3, BLOOM_Q8);
-    for (int i = 0; i < 2; i++) line(&c->in[i], &p, (int32_t)mulu((uint32_t)smax1, k_er_time[1][2]) / 256 + BLOCK + 4);
-    for (int i = 0; i < 2; i++)                      /* bank 0: channels 0, 2 on L, 1, 3 on R */
-        line(&c->bank0[i], &p, (int32_t)mulu((uint32_t)spread, k_step_delay[0][i + 2]) / 256 + HB + 4);
-    for (int st = 1; st < STEPS; st++)
-        for (int ch = 0; ch < N; ch++)
-            line(&c->bank[st - 1][ch], &p, (int32_t)mulu((uint32_t)spread, k_step_delay[st][ch]) / 256 + HB + 4);
-    for (int ch = 0; ch < N; ch++) line32(&c->tank[ch], &p, (int32_t)mulu((uint32_t)smax, k_line[ch]) / 256 + 160);
+#if !defined(__bfin__)
+    for (int i = 0; i < (int)(sizeof k_len / sizeof k_len[0]); i++)
+        if (lens(i) != k_len[i]) __builtin_trap();
+#endif
+    for (int i = 0; i < 4 + (STEPS - 1) * N; i++) line(&c->lines[i], &p, k_len[i]);
+    for (int ch = 0; ch < N; ch++) line32(&c->tank[ch], &p, k_len[4 + (STEPS - 1) * N + ch]);
     c->ap = (int32_t *)p;
     p += N * AP_LEN * 4;
-    line32(&c->sh.l, &p, GRAIN + 2 * HB);
+    p += 4;                                          /* the source's kernel writes a frame before its run */
+    line32(&c->ha.l, &p, GRAIN + 2 * HB);
+    c->ha.sm = (int32_t *)p;
+    p += (4 * SM_LEN + 1) * 4;                       /* the kernels read a frame past */
     return (uint32_t)(p - s->mem);
 }
 
@@ -959,74 +1022,30 @@ INLINE void lanes(int32_t xl, int32_t xh, int32_t yl, int32_t yh, int sl, int sh
 
 /* One step through a block without a crossfade, with step 1's lanes (sl -1, sh +1, o +1): reads at xl, xh, yl, yh,
  * writes w0 .. w3. Step 0's lanes are these with outputs 0 <-> 1 and 2 <-> 3 swapped (S and D trade places), step 3's
- * with 0 <-> 2 and 1 <-> 3 (o = -1): the caller permutes the outputs (px). The asm, 5 bundles per frame, software
- * pipelined: the quad add/subtract (ASR) or a saturating half on the ALU, the next frame's four half loads and the
- * four stores beside them (y3 goes out in the next frame's second bundle). Never both halves of one register in a
- * bundle: the simulator commits each from the old value and keeps one. */
+ * with 0 <-> 2 and 1 <-> 3 (o = -1): the caller permutes the outputs (px). In a dip (denv not 0), the four reads x the
+ * envelope first, e (Q15) from env, + denv per frame (env, denv: e | e). */
 #if defined(__bfin__)
+/* Without the envelope, 5 bundles per frame, software pipelined: the quad add/subtract (ASR) or a saturating half on
+ * the ALU, the next frame's four half loads and the four stores beside them (y3 goes out in the next frame's second
+ * bundle). In a dip, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated:
+ * floor(u e / 2^15)), then the five ALU bundles, the next frame's loads and the stores beside them, and e + de. Never
+ * both halves of one register in a bundle: the simulator commits each from the old value and keeps one. */
 void spaced_dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
-                  int16_t *w2, int16_t *w3);
+                  int16_t *w2, int16_t *w3, int32_t env, int32_t denv);
 __asm__(".section .text.spaced_dstep,\"ax\",@progbits\n"
         "\t.align 4\n"
         "\t.type _spaced_dstep, STT_FUNC\n"
         "_spaced_dstep:\n"
-        "\t[--SP] = (R7:6, P5:3);\n"
-        "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
-        "\tR0 = [SP + 32];\n\tI3 = R0;\n"
-        "\tP0 = [SP + 36];\n\tP1 = [SP + 40];\n\tP2 = [SP + 44];\n\tP3 = [SP + 48];\n"
-        "\tP5 = 31 (X);\n"
-        "\tMNOP || R0.L = W[I0++] || R1.L = W[I2++];\n"
-        "\tMNOP || R0.H = W[I1++] || R1.H = W[I3++];\n"
-        "\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
-        "\tR6.L = R2.L + R2.H (S) || R0.H = W[I1++] || NOP;\n"
-        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
-        "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
-        "\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
-        "\tLSETUP(1f, 2f) LC0 = P5;\n"
-        "1:\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
-        "\tR6.L = R2.L + R2.H (S) || W[P3++] = R7 || R0.H = W[I1++];\n"
-        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
-        "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
-        "2:\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
-        "\tW[P3++] = R7;\n"
-        "\t(R7:6, P5:3) = [SP++];\n"
-        "\tRTS;\n"
-        "\t.size _spaced_dstep, . - _spaced_dstep\n"
-        "\t.text\n");
-#define dstep spaced_dstep
-#else
-static void dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
-                  int16_t *w2, int16_t *w3)
-{
-    for (int t = 0; t < HB; t++) {
-        int32_t y[N];
-        lanes(xl[t], xh[t], yl[t], yh[t], -1, 1, 1, y);
-        w0[t] = (int16_t)y[0];
-        w1[t] = (int16_t)y[1];
-        w2[t] = (int16_t)y[2];
-        w3[t] = (int16_t)y[3];
-    }
-}
-#endif
-
-/* The same in a dip: the four reads x the envelope first, e (Q15) from env, + denv per frame (env, denv: e | e). The
- * asm, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated: floor(u e / 2^15)), then
- * dstep's five ALU bundles, the next frame's loads and the stores beside them, and e + de. */
-#if defined(__bfin__)
-void spaced_dstep_e(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0,
-                    int16_t *w1, int16_t *w2, int16_t *w3, int32_t env, int32_t denv);
-__asm__(".section .text.spaced_dstep_e,\"ax\",@progbits\n"
-        "\t.align 4\n"
-        "\t.type _spaced_dstep_e, STT_FUNC\n"
-        "_spaced_dstep_e:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
         "\tR0 = [SP + 40];\n\tI3 = R0;\n"
         "\tP0 = [SP + 44];\n\tP1 = [SP + 48];\n\tP2 = [SP + 52];\n\tP3 = [SP + 56];\n"
         "\tR5 = [SP + 60];\n\tR4 = [SP + 64];\n"
-        "\tP5 = 32 (X);\n"
         "\tMNOP || R0.L = W[I0++] || R1.L = W[I2++];\n"
         "\tMNOP || R0.H = W[I1++] || R1.H = W[I3++];\n"
+        "\tCC = R4 == 0;\n"
+        "\tIF CC JUMP 3f;\n"
+        "\tP5 = 32 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P5;\n"
         "1:\tR0.H = R0.H * R5.H, R0.L = R0.L * R5.L (T);\n"
         "\tR1.H = R1.H * R5.H, R1.L = R1.L * R5.L (T);\n"
@@ -1036,19 +1055,36 @@ __asm__(".section .text.spaced_dstep_e,\"ax\",@progbits\n"
         "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
         "\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
         "2:\tR5 = R5 +|+ R4 || W[P3++] = R7 || NOP;\n"
-        "\t(R7:4, P5:3) = [SP++];\n"
+        "\tJUMP.S 5f;\n"
+        "3:\tP5 = 31 (X);\n"
+        "\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
+        "\tR6.L = R2.L + R2.H (S) || R0.H = W[I1++] || NOP;\n"
+        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
+        "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
+        "\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
+        "\tLSETUP(1f, 4f) LC0 = P5;\n"
+        "1:\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
+        "\tR6.L = R2.L + R2.H (S) || W[P3++] = R7 || R0.H = W[I1++];\n"
+        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
+        "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
+        "4:\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
+        "\tW[P3++] = R7;\n"
+        "5:\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _spaced_dstep_e, . - _spaced_dstep_e\n"
+        "\t.size _spaced_dstep, . - _spaced_dstep\n"
         "\t.text\n");
-#define dstep_e spaced_dstep_e
+#define dstep spaced_dstep
 #else
-static void dstep_e(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0,
-                    int16_t *w1, int16_t *w2, int16_t *w3, int32_t env, int32_t denv)
+static void dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
+                  int16_t *w2, int16_t *w3, int32_t env, int32_t denv)
 {
     int32_t e = (int16_t)env, de = (int16_t)denv;
     for (int t = 0; t < HB; t++, e += de) {
         int32_t y[N];
-        lanes((xl[t] * e) >> 15, (xh[t] * e) >> 15, (yl[t] * e) >> 15, (yh[t] * e) >> 15, -1, 1, 1, y);
+        if (de)
+            lanes((xl[t] * e) >> 15, (xh[t] * e) >> 15, (yl[t] * e) >> 15, (yh[t] * e) >> 15, -1, 1, 1, y);
+        else
+            lanes(xl[t], xh[t], yl[t], yh[t], -1, 1, 1, y);
         w0[t] = (int16_t)y[0];
         w1[t] = (int16_t)y[1];
         w2[t] = (int16_t)y[2];
@@ -1076,14 +1112,15 @@ static __attribute__((noinline)) void dip_tail(Scratch *x, int dip)
 /* The dips' echo gains (Tabs), once. */
 COLD void build_tabs(Tabs *tb)
 {
-    for (int s = 0; s < 2; s++)
-        for (int d = 0; d < 4; d++) {
-            int32_t e = k_env1[d][0];
-            for (int t = 0; t <= BLOCK; t++, e += k_env1[d][1]) {
-                tb->echo[s][d][t][0] = pack2((k_er_gain[s][0] * e) >> 15, (k_er_gain[s][1] * e) >> 15);
-                tb->echo[s][d][t][1] = (k_er_gain[s][2] * e) >> 15;
-            }
+    int32_t(*o)[2] = tb->echo[0][0];
+    for (int sd = 0; sd < 8; sd++) {
+        const int16_t *g = k_er_gain[sd >> 2], *v = k_env1[sd & 3];
+        __asm__("" : "+r"(g));                               /* one loop for both sides (the slot is 10 KB) */
+        for (int32_t t = 0, e = v[0]; t <= BLOCK; t++, e += v[1], o++) {
+            (*o)[0] = pack2((g[0] * e) >> 15, (g[1] * e) >> 15);
+            (*o)[1] = (g[2] * e) >> 15;
         }
+    }
 }
 
 /* The blur blend into the tank's input (Q23): sqrt(1 - blur) / sqrt 2 x the tail start + sqrt(blur) x the diffused. */
@@ -1144,13 +1181,13 @@ static void step(Ctl *c, Scratch *x, int st)
     int16_t *w[N];
     for (int ch = 0; ch < N; ch++) w[ch] = st + 1 < STEPS ? run_w(&c->bank[st][ch]) : x->v[ch];
     const int px = k->px;
+    int32_t env = 0, denv = 0;                               /* no envelope: denv 0 (a dip's steps are +-512) */
     if (c->dip) {
         const int16_t *e = k_env[c->dip - 1];
-        dstep_e(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px], pack2(e[0], e[0]),
-                pack2(e[1], e[1]));
-    } else {
-        dstep(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px]);
+        env = pack2(e[0], e[0]);
+        denv = pack2(e[1], e[1]);
     }
+    dstep(a[k->xl], a[k->xh], a[k->yl], a[k->yh], w[px], w[1 ^ px], w[2 ^ px], w[3 ^ px], env, denv);
     if (st + 1 < STEPS)
         for (int ch = 0; ch < N; ch++) fixup(&c->bank[st][ch], HB);
 }
@@ -1462,44 +1499,53 @@ __asm__(".section .text.spaced_feedback,\"ax\",@progbits\n"
         "\t.text\n");
 #endif
 
-/* ---- the twists, in the loop: the shimmer (keys 8 .. 23) and the grit (P2 above 128) ---- */
+/* ---- the twists, in the loop: the halo (keys 8 .. 23) and the grit (P2 above 128) ---- */
 
-/* The shimmer's source: line 0's write through two one-poles (k = 1 - a | a), into its line. */
+/* The halo's source: the tank's mixdown (o0 + o1 - o2 - o3) / 2 (one line's power) through two one-poles
+ * (k1 = 1 - a | a / 2: the sum is not halved; k2 = 1 - a | a), into its line. */
 #if defined(__bfin__)
-/* 9 bundles per frame. Reads one frame of w past the block (inside the line's guard). */
-void spaced_shim_src(const int32_t *w, int32_t *d, int32_t *st, int32_t k);
-__asm__(".section .text.spaced_shim_src,\"ax\",@progbits\n"
+/* 11 bundles per frame: o0, o1 through I0, o2, o3 through I1, the next frame's loads beside this one's products; a
+ * frame's output goes out beside the next one's first add (into the frame before the run first: a spare word in the
+ * layout, or the previous block's last frame, which holds it already). */
+void spaced_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2);
+__asm__(".section .text.spaced_halo_src,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _spaced_shim_src, STT_FUNC\n"
-        "_spaced_shim_src:\n"
+        "\t.type _spaced_halo_src, STT_FUNC\n"
+        "_spaced_halo_src:\n"
         "\t[--SP] = (R7:4);\n"
-        "\tI0 = R0;\n\tP0 = R1;\n\tP1 = R2;\n"
-        "\tR7 = [SP + 28];\n"
+        "\tI0 = R0;\n\tR3 = 256 (X);\n\tR3 = R3 + R0;\n\tI1 = R3;\n"
+        "\tP0 = R1;\n\tP0 += -4;\n\tP1 = R2;\n"
+        "\tR6 = [SP + 28];\n\tR7 = [SP + 32];\n"
         "\tR4 = [P1];\n\tR5 = [P1 + 4];\n"
+        "\tM0 = 128 (X);\n\tM1 = -124 (X);\n"
+        "\tMNOP || R0 = [I0 ++ M0] || R2 = [I1 ++ M0];\n"
+        "\tMNOP || R1 = [I0 ++ M1] || R3 = [I1 ++ M1];\n"
         "\tP2 = 32 (X);\n"
-        "\tR0 = [I0++];\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
-        "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H || R0 = [I0++] || NOP;\n"
+        "1:\tR0 = R0 + R1 (NS) || [P0++] = R5 || NOP;\n"
+        "\tR2 = R2 + R3 (NS);\n"
+        "\tR0 = R0 - R2 (NS) || R2 = [I1 ++ M0] || NOP;\n"
+        "\tA1 = R6.H * R0.L (M), A0 = R6.H * R0.H || R0 = [I0 ++ M0] || R3 = [I1 ++ M1];\n"
+        "\tA1 += R6.L * R4.L (M), A0 += R6.L * R4.H || R1 = [I0 ++ M1] || NOP;\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR4 = (A0 += A1);\n"
         "\tA1 = R7.L * R5.L (M), A0 = R7.L * R5.H;\n"
         "\tA1 += R7.H * R4.L (M), A0 += R7.H * R4.H;\n"
         "\tA1 = A1 >>> 15;\n"
-        "\tR5 = (A0 += A1);\n"
-        "2:\t[P0++] = R5;\n"
+        "2:\tR5 = (A0 += A1);\n"
+        "\t[P0] = R5;\n"
         "\t[P1] = R4;\n\t[P1 + 4] = R5;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _spaced_shim_src, . - _spaced_shim_src\n"
+        "\t.size _spaced_halo_src, . - _spaced_halo_src\n"
         "\t.text\n");
 #else
-static void spaced_shim_src(const int32_t *w, int32_t *d, int32_t *st, int32_t k)
+static void spaced_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1, int32_t k2)
 {
     int32_t a = st[0], b = st[1];
     for (int t = 0; t < HB; t++) {
-        a = dot2(k, a, w[t]);
-        b = dot2(k, b, a);
+        a = dot2(k1, a, o[t] + o[HB + t] - o[2 * HB + t] - o[3 * HB + t]);
+        b = dot2(k2, b, a);
         d[t] = b;
     }
     st[0] = a;
@@ -1507,19 +1553,18 @@ static void spaced_shim_src(const int32_t *w, int32_t *d, int32_t *st, int32_t k
 }
 #endif
 
-/* The shimmer's heads over line 0's write, for head A's phase ga (head B's: half a grain on). Each head reads its run
- * from GRAIN - g frames back at twice the speed (up), or g / 2 back at half (down); per frame, its two reads summed
- * (x + y: one frame twice, or two neighbours: their midpoint x 2), v = (wb B + wa A) / 2^15 under triangular windows
- * (wa = 16 min(ga, GRAIN - ga), wb = 2^14 - wa, 16 a frame), then w = ((32767 - amt) w + amt v) / 2^15. After even
+/* The halo's heads, for head A's phase ga (head B's: half a grain on). Each head reads its run from GRAIN - g frames
+ * back at twice the speed (up), or g / 2 back at half (down); per frame, its two reads summed (x + y: one frame twice,
+ * or two neighbours: their midpoint x 2), y = (wb B + wa A) / 2^15, the windows (B | A) stepping by dwin. After even
  * and odd frames the reads step by m[] bytes (x: m0, m1; y: m2, m3). */
 #if defined(__bfin__)
-/* 11 bundles per frame, the next frame's reads beside this one's products; dwin reloaded beside the ALU. Reads one
- * frame past each head's run (inside the line's guard). */
-void spaced_shim(Shim *s, int32_t *w);
-__asm__(".section .text.spaced_shim,\"ax\",@progbits\n"
+/* 7 bundles per frame, the next frame's reads beside this one's products. Reads one frame past each head's run (inside
+ * the line's guard). */
+void spaced_halo_heads(const Halo *h, int32_t *y);
+__asm__(".section .text.spaced_halo_heads,\"ax\",@progbits\n"
         "\t.align 4\n"
-        "\t.type _spaced_shim, STT_FUNC\n"
-        "_spaced_shim:\n"
+        "\t.type _spaced_halo_heads, STT_FUNC\n"
+        "_spaced_halo_heads:\n"
         "\t[--SP] = (R7:4, P5:3);\n"
         "\tP1 = R0;\n\tP0 = R1;\n"
         "\tR3 = [P1 + 20];\n"                                 /* ga, gb */
@@ -1536,75 +1581,135 @@ __asm__(".section .text.spaced_shim,\"ax\",@progbits\n"
         "\tP3 = R0;\n\tP3 = P2 + (P3 << 2);\n\tI0 = P3;\n\tI1 = P3;\n"
         "\tR1 = R4 - R1;\n\tR6 = R1 + R5;\n\tCC = R1 < 0;\n\tIF CC R1 = R6;\n"
         "\tP3 = R1;\n\tP3 = P2 + (P3 << 2);\n\tI2 = P3;\n\tI3 = P3;\n"
-        "\tR0 = 2048 (X);\n\tR0 = R0 - R3;\n\tR0 = MIN (R0, R3);\n\tR0 <<= 4;\n"   /* the windows */
-        "\tR1 = 16384 (X);\n\tR1 = R1 - R0;\n\tR6 = PACK (R0.L, R1.L);\n"
-        "\tR0 = 16;\n\tR1 = -R0;\n\tR2 = 1023 (X);\n\tCC = R3 <= R2;\n\tIF !CC R0 = R1;\n"
-        "\tR1 = -R0;\n\tR5 = PACK (R0.L, R1.L);\n\t[P1 + 24] = R5;\n"
-        "\tR0 = [P1 + 16];\n\tR1 = 32767 (X);\n\tR1 = R1 - R0;\n\tR7 = PACK (R0.L, R1.L);\n"
+        "\tR6 = [P1 + 16];\n\tR7 = [P1 + 24];\n"              /* the windows */
         "\tP2 = 16 (X);\n"
         "\tMNOP || R0 = [I0 ++ M0] || R1 = [I1 ++ M2];\n"
         "\tMNOP || R2 = [I2 ++ M0] || R3 = [I3 ++ M2];\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\tR0 = R0 + R1 (NS) || R4 = [P0] || NOP;\n"                               /* even frame */
+        "1:\tR0 = R0 + R1 (NS);\n"                                                   /* even frame */
         "\tR2 = R2 + R3 (NS);\n"
         "\tA1 = R6.L * R2.L (M), A0 = R6.L * R2.H || R1 = [I1 ++ M3] || R3 = [I3 ++ M3];\n"
         "\tA1 += R6.H * R0.L (M), A0 += R6.H * R0.H;\n"
         "\tA1 = A1 >>> 15 || R0 = [I0 ++ M1] || R2 = [I2 ++ M1];\n"
-        "\tR5 = (A0 += A1);\n"
-        "\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
-        "\tA1 += R7.H * R5.L (M), A0 += R7.H * R5.H || R5 = [P1 + 24] || NOP;\n"
-        "\tA1 = A1 >>> 15;\n"
         "\tR4 = (A0 += A1);\n"
-        "\tR6 = R6 +|+ R5 || [P0++] = R4 || NOP;\n"
-        "\tR0 = R0 + R1 (NS) || R4 = [P0] || NOP;\n"                                 /* odd frame */
+        "\tR6 = R6 +|+ R7 || [P0++] = R4 || NOP;\n"
+        "\tR0 = R0 + R1 (NS);\n"                                                     /* odd frame */
         "\tR2 = R2 + R3 (NS);\n"
         "\tA1 = R6.L * R2.L (M), A0 = R6.L * R2.H || R1 = [I1 ++ M2] || R3 = [I3 ++ M2];\n"
         "\tA1 += R6.H * R0.L (M), A0 += R6.H * R0.H;\n"
         "\tA1 = A1 >>> 15 || R0 = [I0 ++ M0] || R2 = [I2 ++ M0];\n"
-        "\tR5 = (A0 += A1);\n"
-        "\tA1 = R7.L * R4.L (M), A0 = R7.L * R4.H;\n"
-        "\tA1 += R7.H * R5.L (M), A0 += R7.H * R5.H || R5 = [P1 + 24] || NOP;\n"
-        "\tA1 = A1 >>> 15;\n"
         "\tR4 = (A0 += A1);\n"
-        "2:\tR6 = R6 +|+ R5 || [P0++] = R4 || NOP;\n"
+        "2:\tR6 = R6 +|+ R7 || [P0++] = R4 || NOP;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
-        "\t.size _spaced_shim, . - _spaced_shim\n"
+        "\t.size _spaced_halo_heads, . - _spaced_halo_heads\n"
         "\t.text\n");
 #else
-static void spaced_shim(Shim *s, int32_t *w)
+static void spaced_halo_heads(const Halo *h, int32_t *y)
 {
-    const int32_t ga = s->ph, gb = (ga + GRAIN / 2) & (GRAIN - 1), up = s->mode == 1;
-    const int32_t *xa = run_at32(&s->l, up ? GRAIN - ga : ga >> 1), *xb = run_at32(&s->l, up ? GRAIN - gb : gb >> 1);
+    const int32_t ga = h->ph, gb = (ga + GRAIN / 2) & (GRAIN - 1), up = h->mode == 1;
+    const int32_t *xa = run_at32(&h->l, up ? GRAIN - ga : ga >> 1), *xb = run_at32(&h->l, up ? GRAIN - gb : gb >> 1);
     const int32_t *ya = xa, *yb = xb;
     const int32_t m[4] = { up << 3, 4 + (up << 2), 4 + (up << 2), up << 3 };
-    const int32_t wa = mini(ga, GRAIN - ga) << 4, dw = ga < GRAIN / 2 ? 16 : -16, amt = pack2(32767 - s->amt, s->amt);
-    int32_t win = pack2(16384 - wa, wa);
-    s->dwin = pack2(-dw, dw);
+    int32_t win = h->win;
     for (int t = 0; t < HB; t++) {
         const int32_t a2 = *xa + *ya, b2 = *xb + *yb, mx = m[t & 1] >> 2, my = m[2 + (t & 1)] >> 2;
         xa += mx;
         xb += mx;
         ya += my;
         yb += my;
-        w[t] = dot2(amt, w[t], dot2(win, b2, a2));
-        win = pack2(win + s->dwin, (win >> 16) + (s->dwin >> 16));
+        y[t] = dot2(win, b2, a2);
+        win = pack2(win + h->dwin, (win >> 16) + (h->dwin >> 16));
     }
 }
 #endif
 
-/* The shimmer: line 0's write crossfaded (amt) with itself an octave up (mode 1) or down (2), so the tail climbs or
- * sinks an octave a pass at the loop's own decay (a crossfade: no runaway). Two heads half a grain apart read the
- * low-passed source at twice the speed (every other frame) or half (each frame, then the midpoint to the next) under
- * complementary triangular windows; the grain is a whole number of blocks, so the heads jump, and the windows turn,
- * only between blocks. */
-COLD void shimmer(Shim *s, int32_t *w)
+/* One of the smear's allpasses, one multiply (rebonze's Schroeder allpass): y[n] = x[n - M] + g (y[n - M] - x[n]),
+ * xd = x M frames back, yd = y M frames back. */
+#if defined(__bfin__)
+/* 5 bundles per frame, rotated: a frame's difference is formed beside the previous frame's store. Reads one frame past
+ * the runs (inside the smear's lines). */
+void spaced_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g);
+__asm__(".section .text.spaced_halo_ap,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_halo_ap, STT_FUNC\n"
+        "_spaced_halo_ap:\n"
+        "\t[--SP] = R7;\n"
+        "\tI0 = R0;\n\tI1 = R1;\n\tI2 = R2;\n"
+        "\tP0 = [SP + 16];\n\tR7 = [SP + 20];\n"
+        "\tMNOP || R0 = [I0++] || R2 = [I2++];\n"
+        "\tR1 = [I1++];\n"
+        "\tR2 = R2 - R0 (S);\n"
+        "\tP1 = 32 (X);\n"
+        "\tLSETUP(1f, 2f) LC0 = P1;\n"
+        "1:\tA1 = R7.L * R2.L (M), A0 = R7.L * R2.H || R0 = [I0++] || R2 = [I2++];\n"
+        "\tA1 = A1 >>> 15;\n"
+        "\tR3 = (A0 += A1);\n"
+        "\tR3 = R1 + R3 (S) || R1 = [I1++] || NOP;\n"
+        "2:\tR2 = R2 - R0 (S) || [P0++] = R3 || NOP;\n"
+        "\tR7 = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _spaced_halo_ap, . - _spaced_halo_ap\n"
+        "\t.text\n");
+/* The smear's output into line 0's input: tin += y (2 bundles per frame). */
+void spaced_halo_add(const int32_t *y, int32_t *tin);
+__asm__(".section .text.spaced_halo_add,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _spaced_halo_add, STT_FUNC\n"
+        "_spaced_halo_add:\n"
+        "\tI0 = R0;\n\tI1 = R1;\n\tP0 = R1;\n"
+        "\tMNOP || R0 = [I0++] || R1 = [I1++];\n"
+        "\tP1 = 32 (X);\n"
+        "\tLSETUP(1f, 2f) LC0 = P1;\n"
+        "1:\tR2 = R0 + R1 (S) || R0 = [I0++] || R1 = [I1++];\n"
+        "2:\tMNOP || [P0++] = R2 || NOP;\n"
+        "\tRTS;\n"
+        "\t.size _spaced_halo_add, . - _spaced_halo_add\n"
+        "\t.text\n");
+#else
+static void spaced_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g)
 {
-    spaced_shim_src(w, s->l.d + s->l.pos, s->lp, pack2(32768 - SH_LP, SH_LP));
-    fixup32(&s->l);
-    if (s->amt) spaced_shim(s, w);
-    advance32(&s->l);
-    s->ph = (s->ph + HB) & (GRAIN - 1);
+    for (int t = 0; t < HB; t++) y[t] = xd[t] + mulL(g, yd[t] - x[t]);
+}
+static void spaced_halo_add(const int32_t *y, int32_t *tin)
+{
+    for (int t = 0; t < HB; t++) tin[t] += y[t];
+}
+#endif
+
+/* The halo (keys 8 .. 23), after rebonze's modes (mono, without its splice search): the tank's mixdown, low-passed, an
+ * octave up (mode 1) or down (2) by two heads half a grain apart (twice or half the speed) under power-complementary
+ * windows (sin, |cos| of the grain's phase, x the injection: the grains are uncorrelated), smeared by three allpasses
+ * (g = 0.45 + 0.3 blur, at most a ring as long as the RT60) and added into line 0's input. Each pass shifts again: a
+ * one-way cascade, out through the loop's filters. The windows are exact at the blocks' ends, ramped across them; the
+ * grain is a whole number of blocks, so the heads jump only between blocks. While it fills (no amount yet), the
+ * smear's lines are cleared, 128 words a block. */
+COLD void halo(Ctl *c, Scratch *x)
+{
+    Halo *h = &c->ha;
+    const int32_t a = k_halo[h->mode - 1][0];
+    spaced_halo_src(x->o[0], h->l.d + h->l.pos, h->lp, pack2(32768 - a, a >> 1), pack2(32768 - a, a));
+    fixup32(&h->l);
+    const int32_t g = mulq(h->amt, c->k.halo);
+    const uint32_t p = (uint32_t)((h->ph + HB) & (GRAIN - 1)) << 20;
+    const int32_t wa = mulq31(opz_sine(p), g) & -HB, wb = mulq31(absi(opz_sine(p + 0x40000000u)), g) & -HB;
+    h->dwin = pack2((wb - (int16_t)h->win) >> 5, (wa - (h->win >> 16)) >> 5);  /* the ends on multiples of HB: exact */
+    int32_t *s = h->sm + h->sm_pos;
+    if (h->amt) {
+        spaced_halo_heads(h, s);
+        const int32_t sg = c->k.smear;
+        for (int k = 1; k < 4; k++) {
+            const int32_t r = h->sm_pos - k_smear[k - 1], o = (r < 0 ? r + SM_LEN : r) + (k - 1) * SM_LEN;
+            spaced_halo_ap(s + (k - 1) * SM_LEN, h->sm + o, h->sm + o + SM_LEN, s + k * SM_LEN, sg);
+        }
+        spaced_halo_add(s + 3 * SM_LEN, x->tin[0]);
+    } else if (h->fill > GRAIN / HB + 2 - SM_CLEARS) {
+        clear32(h->sm + (GRAIN / HB + 2 - h->fill) * 2 * BLOCK, 2 * BLOCK);
+    }
+    h->win = pack2(wb, wa);
+    advance32(&h->l);
+    h->ph = (h->ph + HB) & (GRAIN - 1);
+    h->sm_pos = h->sm_pos + HB < SM_LEN ? h->sm_pos + HB : 0;
 }
 
 /* The grit: the four lines' writes held between the wraps of one phase (a sample rate of 22.05 kHz x inc / 2^32), so
@@ -1656,12 +1761,12 @@ static void spaced_hold(int32_t *const *w, uint32_t *st)
 }
 #endif
 
-/* Per block: the shimmer's mode and amount for a key bank (a change ramps it out, switches, refills a grain, ramps it
+/* Per block: the halo's mode and amount for a key bank (a change ramps it out, switches, refills a grain, ramps it
  * in), the grit's hold rate: P2 above 128 lowers it from 22.05 kHz to `grit_low` semitones below, drifting up by up to
  * `grit_drift` on a slow sine (`grit_rate` mHz), both scaled by the grit. */
 COLD void twists(Ctl *c, int32_t bank)
 {
-    Shim *s = &c->sh;
+    Halo *s = &c->ha;
     if (s->mode != bank) {
         if (s->amt > 0) {
             s->amt = maxi(s->amt - SH_STEP, 0);
@@ -1673,8 +1778,7 @@ COLD void twists(Ctl *c, int32_t bank)
         if (s->fill)
             s->fill--;
         else
-            s->amt = mini(s->amt + SH_STEP,
-                             (bank == 1 ? opz_tweak(OPZ_TWEAK_SHIMMER) : opz_tweak(OPZ_TWEAK_DARK)) * 32767 / 100);
+            s->amt = mini(s->amt + SH_STEP, 32767);
     }
     int32_t d = c->color_s - TONE_TOP;
     c->grit[1] = 0;
@@ -1705,7 +1809,6 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
         w[3][t] = sat_tank(f3 - sum + x->tin[3][t]);
     }
 #endif
-    if (c->sh.mode) shimmer(&c->sh, w[0]);
     if (c->grit[1]) spaced_hold(w, c->grit);
     for (int ch = 0; ch < N; ch++) fixup32(&c->tank[ch]);
 }
@@ -1819,31 +1922,67 @@ static int32_t stage_mix(Ctl *c, Scratch *x, fract32 *out, int32_t gl, int32_t d
 
 static int32_t smooth(int32_t s, int32_t t) { return s + (((t - s) * PARAM_COEF) >> 16); }
 
-static int32_t mod_depth(int32_t color, int32_t blur)
+INLINE int32_t mod_depth(int32_t color, int32_t blur)
 {
     /* (0.25 ms + 1.35 ms color^2 + 0.5 ms blur) x 22.05 kHz, half-rate frames Q16 */
     uint32_t c2 = mulu((uint32_t)color, (uint32_t)color);
     return 361267 + (int32_t)mulu(c2, 1950843u) + (int32_t)mulu((uint32_t)blur, 722534u);
 }
 
+/* The halo's injection (Q14, full amount) and smear for the coefficients k was made for, in the block after them (20
+ * cycles a sample). As rebonze's: k = min(0.9, share x (1 + grow x (space - 0.3) / 0.7)) x `halo_up` or `halo_down`
+ * %; the shifted signal brings k^2 x the energy the lines lose per pass at min(RT60, 2.5 s) (line 0's: the shortest).
+ * Both capped so that their loops decay as fast as the lines (short rooms). */
+COLD void halo_coef(Coef *k)
+{
+    const int32_t hm = k->hm, lrt = k->lrt;
+    k->halo = 0;
+    if (!hm) return;
+    const uint16_t *m = k_halo[hm - 1];
+    const int32_t pc = hm == 1 ? opz_tweak(OPZ_TWEAK_HALO_UP) : opz_tweak(OPZ_TWEAK_HALO_DOWN);
+    const uint32_t v = (uint32_t)maxi(k->sp - 19661, 0);
+    int32_t kq = (int32_t)(m[1] + mulu(m[2], (uint32_t)mini((int32_t)(v + mulk(v, 28087)), 65536)));
+    if (pc != 100) kq = kq * pc / 100;                       /* folded on the device */
+    const uint32_t e = mulu(mulu((uint32_t)k->size, exp2q(-mini(lrt, 86630))), k_gain_k[0]);
+    const uint32_t loss = 65536 - exp2q(-(int32_t)(e << 1)), ir = exp2q(-lrt - CAL_RT);
+    k->halo = mini((int32_t)(mulu((uint32_t)mini(kq, 58982), isqrt(loss << 16)) >> 1),
+                   (int32_t)(exp2q(-(int32_t)mulu(ir, CAL_HALO)) >> 2));
+    k->smear = mini(14746 + (int32_t)mulk((uint32_t)k->bl, 9830), (int32_t)(exp2q(-(int32_t)mulu(ir, CAL_SMEAR)) >> 1));
+}
+
 /* The coefficients for the smoothed parameters and the size. */
-COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size)
+COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size, int32_t hm)
 {
     k->sp = sp;
     k->co = p2;
     k->bl = bl;
     k->size = size;
+    k->hm = hm;
     const int32_t co = p2 < 32768 ? p2 << 1 : 65535;        /* the tone: P2 0 .. 128, its top above */
     int32_t log2rt = LOG2_RT0_Q16 + (int32_t)mulu((uint32_t)sp, LOG2_RTK_Q16);
-    uint32_t invrt = exp2q(-log2rt);
-    k->damp = table65(k_damp, co);
-    k->damp2 = table65(k_damp2, co);
-    k->damp2r = table65(k_damp2r, co);
-    int32_t comp = table65(k_comp, co);
-    uint32_t a = mulu((uint32_t)size, invrt);                /* 256 size / rt (half-rate frames) */
+    int32_t cal = CAL_RT;
+    k->damp = table33(k_damp, co);
+    k->damp2 = table33(k_damp2, mini(co, 25 << 11));
+    k->damp2r = table33(k_damp2r, co);
+    /* The bright tone's and the grit's losses per pass given back in the gains (with the halo, the grit folds its
+     * shifted tail back: the halo's part covers it), the halo's lengthening taken off the RT60 (its injection:
+     * halo_coef). */
+    k->lrt = log2rt;
+    const uint32_t g0 = (uint32_t)maxi(p2 - TONE_TOP, 0) << 1, s2 = mulu((uint32_t)sp, (uint32_t)sp);
+    const int32_t boost = (int32_t)(mulk((uint32_t)co, CAL_TONE) + mulk(hm ? 0 : g0, CAL_GRIT + mulk(s2, CAL_GRIT_SP)));
+    if (hm) {
+        const int32_t pc = hm == 1 ? opz_tweak(OPZ_TWEAK_HALO_UP) : opz_tweak(OPZ_TWEAK_HALO_DOWN);
+        uint32_t f = mulu(s2, s2);
+        f = mulu(mulu(f, f), mulu(g0, g0));
+        int32_t give = k_halo[hm - 1][3] + (int32_t)mulk(f, k_halo[hm - 1][4]);
+        if (pc != 100) give = give * pc / 100;               /* folded on the device */
+        cal -= give;
+    }
+    uint32_t a = mulu((uint32_t)size, exp2q(-log2rt - cal)); /* 256 size / rt (half-rate frames) */
     for (int ch = 0; ch < N; ch++) {
         int32_t e = (int32_t)mulu(a, k_gain_k[ch]);
-        int32_t g = (int32_t)((exp2q(-e) * (uint32_t)comp) >> 14);
+        int32_t g = (int32_t)exp2q(-e);
+        g += ((g >> 4) * (boost >> 2)) >> 11;                   /* x (1 + boost / 2) */
         if (g > 65470) g = 65470;                            /* 0.999 */
         k->gain[ch] = g >> 1;
     }
@@ -1851,7 +1990,9 @@ COLD void coefficients(Coef *k, int32_t sp, int32_t p2, int32_t bl, int32_t size
     k->diff_v = (int32_t)isqrt((uint32_t)bl << 14);
     if (k->diff_v > 32767) k->diff_v = 32767;
     k->plain = (int32_t)((isqrt((uint32_t)(65536 - bl) << 14) * IN_NORM) >> 15);
-    int32_t echo = (int32_t)mulu((uint32_t)(65536 - bl), sp < 32768 ? (uint32_t)sp << 1 : 65536u);
+    /* the echoes: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3 on (their kernel skipped), x min(1, 2 space) */
+    int32_t echo = (int32_t)mulu((uint32_t)maxi(65536 - (int32_t)(((uint32_t)bl * 39322u) >> 14), 0),
+                                 sp < 32768 ? (uint32_t)sp << 1 : 65536u);
     k->er_level = (echo * 19661) >> 16;                      /* 0.6 echo */
     /* the wet level: 2 max(1, rt / 2)^-0.1 (5 kHz / cutoff)^0.12 / sqrt(1 + 0.5 echo^2), Q16 */
     uint32_t n1 = exp2q(-(int32_t)(((uint32_t)maxi(0, log2rt - 65536) * 6554u) >> 16));
@@ -1869,29 +2010,26 @@ COLD void snap(Ctl *c, int32_t space, int32_t color, int32_t blur)
 {
     c->bend_t = opz_tweak(OPZ_TWEAK_BEND);
     c->tsz_space = space;
-    c->room_t = c->room_g = c->room_p = room(space, c->bend_t);
-    geometry(&c->geo, c, c->room_t, blur);
+    c->room_t = room(space, c->bend_t);
+    c->space_g = c->space_p = space;
+    geometry(&c->geo, space, blur);
     c->blur_g = blur;
     c->still = c->dip = c->gap = 0;
     c->tsz = c->gsz = size1_q8(c->room_t) << 7;
     c->space_s = space;
     c->color_s = color;
     c->blur_s = blur;
-    coefficients(&c->k, space, color, blur, c->gsz >> 8);
-    c->coef_skip = 0;
+    coefficients(&c->k, space, color, blur, c->gsz >> 8, c->ha.amt ? c->ha.mode : 0);
+    c->coef_skip = 1;                                        /* control: the halo's next */
     for (int ch = 0; ch < N; ch++) {
         c->lfo[ch] = k_lfo_phase[ch];
-        c->mod[ch] = opz_mul_q31(c->k.depth, opz_sine(c->lfo[ch]));
-        c->lp[ch] = c->hp[ch] = c->soft_ap[ch] = 0;
+        c->mod[ch] = mulq31(c->k.depth, opz_sine(c->lfo[ch]));
     }
+    clear32(c->lp, (int32_t)(c->er_hp + 2 - c->lp));        /* the filters and softenings */
     targets(c);
     for (int ch = 0; ch < N; ch++) {
         c->ld[ch] = c->lt[ch];
         c->apd[ch] = c->apt[ch];
-    }
-    for (int i = 0; i < 2; i++) {
-        c->soft_tail[i] = c->soft_echo[i] = 0;
-        c->er_lp[i] = c->er_hp[i] = 0;
     }
     c->gain_l = c->gain_r = -1;     /* the output gains start at their targets */
     c->row_l = c->row_r = 0;
@@ -1903,19 +2041,14 @@ COLD void lfos(Ctl *c, int32_t *mod_end)
 {
     for (int ch = 0; ch < N; ch++) {
         c->lfo[ch] += mulu((c->k.rate * k_lfo_mul[ch]) >> 15, LFO_HZ_INC);
-        mod_end[ch] = clampi(opz_mul_q31(c->k.depth, opz_sine(c->lfo[ch])), c->mod[ch] - (8 << 16),
+        mod_end[ch] = clampi(mulq31(c->k.depth, opz_sine(c->lfo[ch])), c->mod[ch] - (8 << 16),
                              c->mod[ch] + (8 << 16));
     }
 }
 
 COLD void advance_all(Ctl *c)
 {
-    for (int side = 0; side < 2; side++) {
-        advance(&c->in[side], BLOCK);
-        advance(&c->bank0[side], HB);
-    }
-    for (int st = 0; st < STEPS - 1; st++)
-        for (int ch = 0; ch < N; ch++) advance(&c->bank[st][ch], HB);
+    for (int i = 0; i < 4 + (STEPS - 1) * N; i++) advance(&c->lines[i], i < 2 ? BLOCK : HB);
     for (int ch = 0; ch < N; ch++) advance32(&c->tank[ch]);
     c->ap_pos = (c->ap_pos + HB) & AP_MASK;
 }
@@ -1926,7 +2059,7 @@ COLD void advance_all(Ctl *c)
 COLD void glide(Ctl *c, int32_t space_t)
 {
     int32_t bend = opz_tweak(OPZ_TWEAK_BEND);
-    if (space_t != c->tsz_space || bend != c->bend_t) {
+    if (space_t != c->tsz_space || TWEAK_MOVED(bend, c->bend_t)) {
         c->room_t = room(space_t, bend);
         c->tsz = size1_q8(c->room_t) << 7;
         c->tsz_space = space_t;
@@ -1936,7 +2069,7 @@ COLD void glide(Ctl *c, int32_t space_t)
     if (!d) return;
     if (a > GLIDE_SNAP) {
         int32_t gt = opz_tweak(OPZ_TWEAK_GLIDE), rt = opz_tweak(OPZ_TWEAK_RATE);
-        if (gt != c->glide_t || rt != c->rate_t) {
+        if (!c->glide_a || TWEAK_MOVED(gt, c->glide_t) || TWEAK_MOVED(rt, c->rate_t)) {
             c->glide_t = gt;
             c->rate_t = rt;
             c->glide_a = (int32_t)(65536u - exp2q(-GLIDE_K / gt));
@@ -1960,36 +2093,34 @@ COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t,
     c->blur_s = smooth(c->blur_s, blur_t);
     glide(c, space_t);
     if (c->dip == 3) {
-        geometry(&c->geo, c, c->room_t, blur_t);
-        c->room_g = c->room_t;
+        geometry(&c->geo, space_t, blur_t);
+        c->space_g = space_t;
         c->blur_g = blur_t;
     } else if (!c->dip) {
         if (c->gap) c->gap--;
-        if (c->room_t != c->room_g || blur_t != c->blur_g) {
-            if (c->room_t != c->room_p) c->still = 0;
+        if (space_t != c->space_g || blur_t != c->blur_g) {
+            if (space_t != c->space_p) c->still = 0;
             else if (c->still < REST_BLOCKS) c->still++;
-            c->room_p = c->room_t;
-            if (!c->gap && (blur_t != c->blur_g || absi(c->room_t - c->room_g) > DIP_SPACE || c->still >= REST_BLOCKS))
+            c->space_p = space_t;
+            if (!c->gap && (blur_t != c->blur_g || absi(space_t - c->space_g) > DIP_SPACE || c->still >= REST_BLOCKS))
                 c->dip = 1;
         }
     }
     Coef *k = &c->k;
-    int32_t size = c->gsz >> 8;
-    if (k->sp != c->space_s || k->co != c->color_s || k->bl != c->blur_s || k->size != size) {
-        if (c->coef_skip || c->dip) {                        /* nor in a dip: its blocks cost more */
-            c->coef_skip = 0;
-        } else {
-            coefficients(k, c->space_s, c->color_s, c->blur_s, size);
-            c->coef_skip = 1;
-        }
+    int32_t size = c->gsz >> 8, hm = c->ha.amt ? c->ha.mode : 0;
+    if (c->coef_skip) halo_coef(k);                          /* the block after them */
+    if ((k->sp != c->space_s || k->co != c->color_s || k->bl != c->blur_s || k->size != size || k->hm != hm) &&
+        !c->coef_skip && !c->dip) {                          /* nor in a dip: its blocks cost more */
+        coefficients(k, c->space_s, c->color_s, c->blur_s, size, hm);
+        c->coef_skip = 1;
     } else {
         c->coef_skip = 0;
     }
     fract32 bal_l, bal_r;
     opz_balance(params[OPZ_P_PAN], &bal_l, &bal_r);
-    fract32 wl = opz_mul_q31(k->wet, opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), gain));
-    c->gl_to = opz_mul_q31(wl, bal_l);
-    c->gr_to = opz_mul_q31(wl, bal_r);
+    fract32 wl = mulq31(k->wet, mulq31(opz_param_q31(params[OPZ_P_LEVEL]), gain));
+    c->gl_to = mulq31(wl, bal_l);
+    c->gr_to = mulq31(wl, bal_r);
     if (c->gain_l < 0) {
         c->gain_l = c->gl_to;
         c->gain_r = c->gr_to;
@@ -2013,7 +2144,7 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
     if (!loud && tail <= QUIET_TAIL) {
         c->quiet += BLOCK;
         const Geo *g = &c->geo;
-        int32_t path = (g->late_q8 + 2 * g->spread + 5 * g->size) / 256 + 11025;
+        int32_t path = ((g->late_q8 + 2 * g->spread + 5 * (c->gsz >> 8)) >> 8) + 11025;
         if (c->quiet > path && !c->dip) {
             c->sleeping = 1;
             c->quiet = 0;
@@ -2023,11 +2154,6 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
     }
 }
 
-/* A silent block. */
-NO_LIBCALLS void silence(fract32 *dst)
-{
-    for (int i = 0; i < 2 * BLOCK; i++) dst[i] = 0;
-}
 
 /* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile). The layout's size is a multiple of 4
  * bytes; the loop stores 16 bytes per pass and may clear up to 12 bytes past it, inside the pool. */
@@ -2047,7 +2173,7 @@ NO_LIBCALLS void clear_some(State *s, fract32 *dst)
     silence(dst);
 }
 
-__attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
+SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend;
     State *s = state;
@@ -2107,6 +2233,7 @@ __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void renderF
     stage_fir(c, x);
     stage_diffuser(c, x);
     stage_tank(c, x, mod_end);
+    if (c->ha.mode) halo(c, x);
     int32_t tail = stage_mix(c, x, dst, c->gain_l, c->dg_l, c->gain_r, c->dg_r);
     finish(c, loud, tail);
 }

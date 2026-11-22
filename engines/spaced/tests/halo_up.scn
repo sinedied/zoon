@@ -1,5 +1,5 @@
-# spaced: a held 440 Hz sine into a long space at key 13 (shimmer, blur 5/7): the tail climbs an octave a pass (880,
-# 1760 Hz ...), its source low-passed at 5.5 kHz twice.
+# spaced: a held 440 Hz sine into a long space at key 13 (halo up, blur 5/7): the tail climbs an octave a pass (880,
+# 1760 Hz ...), its source low-passed at 3.2 kHz twice.
 tempo 120
 steps 64
 tail 4
