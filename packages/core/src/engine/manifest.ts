@@ -166,11 +166,11 @@ export interface DocKeys {
 }
 
 /**
- * A fold at the end of the engine's entry, closed until opened: what its one-line rows can't hold (each key's P1 and
- * P2 on an engine whose keys play different effects). A paragraph, a table, or both.
+ * A page at the end of the engine's entry, its title folding it until pressed: what the one-line rows can't hold
+ * (each key's P1 and P2 on an engine whose keys play different effects). A paragraph, a table, or both.
  */
 export interface DocNote {
-  /** On the fold. */
+  /** The page's title, on its fold. */
   title: string;
   /** One paragraph, before the table. */
   text?: string;
@@ -178,7 +178,7 @@ export interface DocNote {
   columns?: string[];
   /** The table's rows, a cell per column ("" for none). */
   rows?: string[][];
-  /** The rows are the 24 keys, F to E twice: each shows its key and its name from the key map before its cells. */
+  /** The rows are the 24 keys, F to E twice: each shows its key's name from the key map before its cells. */
   keys?: boolean;
 }
 
@@ -195,7 +195,7 @@ export interface EngineDoc {
   knobs?: Partial<Record<DocKnob, DocParam>>;
   /** The key map; `false`: none. Without it, an engine whose key table follows the key fails validation. */
   keys?: DocKeys | false;
-  /** Folds under the knobs and keys, closed until opened. */
+  /** Pages under the knobs and keys, each folded until its title is pressed. */
   notes?: DocNote[];
 }
 

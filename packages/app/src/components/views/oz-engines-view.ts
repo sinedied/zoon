@@ -425,8 +425,7 @@ export class OzEnginesView extends LitElement {
           margin-top: var(--s2);
         }
       }
-      .keyboard .cap,
-      .note .cap {
+      .keyboard .cap {
         display: grid;
         place-items: center;
         width: min(100%, 18px);
@@ -437,22 +436,19 @@ export class OzEnginesView extends LitElement {
         font-size: 0.5625rem;
         line-height: 1;
       }
-      .keyboard .white .cap,
-      .note .white .cap {
+      .keyboard .white .cap {
         background: var(--white-key);
         box-shadow: inset 0 0 0 1px var(--white-key-edge);
       }
       /* a white key's LED */
-      .keyboard .white .cap::after,
-      .note .white .cap::after {
+      .keyboard .white .cap::after {
         content: "";
         width: 20%;
         aspect-ratio: 1;
         border-radius: 50%;
         background: var(--white-key-led);
       }
-      .keyboard .black .cap,
-      .note .black .cap {
+      .keyboard .black .cap {
         background: var(--black-key);
         color: var(--black-key-ink);
       }
@@ -466,24 +462,62 @@ export class OzEnginesView extends LitElement {
         overflow-wrap: break-word;
       }
 
-      /* notes: folds closed until opened, under an unlit LED; a table's rows may be the keys, each after its cap */
-      .notes .rows {
-        display: grid;
-      }
+      /*
+       * a note: a page of its own under an unlit LED, folded until its title is pressed; the caret after the title
+       * turns down when open, and the bar runs down what it holds
+       */
       .note {
-        border-top: 1px solid var(--rule);
-      }
-      .note:first-child {
-        border-top: 0;
+        --c: var(--key-off);
       }
       .note summary {
-        padding: var(--s2) 0;
+        display: grid;
+        grid-template-columns: 12px minmax(0, 1fr);
+        gap: 0 var(--s3);
         cursor: pointer;
+        list-style: none;
+      }
+      .note summary::-webkit-details-marker {
+        display: none;
+      }
+      .note h4 {
+        display: flex;
+        align-items: center;
+        gap: var(--s1);
+        margin: 0;
         font-stretch: 87.5%;
         font-weight: 700;
-        font-size: var(--text-md);
+        font-size: var(--text-sm);
       }
-      .note > p {
+      .caret {
+        flex: none;
+        width: 12px;
+        height: 12px;
+        fill: none;
+        stroke: var(--ink-2);
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        transition: transform var(--t-fast) var(--ease-out);
+      }
+      .note summary:hover .caret {
+        stroke: var(--ink);
+      }
+      .note[open] .caret {
+        transform: rotate(90deg);
+      }
+      .note .fold {
+        display: grid;
+        grid-template-columns: 12px minmax(0, 1fr);
+        gap: 0 var(--s3);
+      }
+      .note .bar {
+        grid-area: 1 / 1;
+      }
+      .note .rows {
+        grid-area: 1 / 2;
+        padding-top: var(--s2);
+      }
+      .note .rows > p {
         max-width: 62ch;
         margin: 0 0 var(--s3);
         color: var(--ink-2);
@@ -492,7 +526,6 @@ export class OzEnginesView extends LitElement {
       }
       .note .scroll {
         overflow-x: auto;
-        margin-bottom: var(--s3);
       }
       .note table {
         width: 100%;
@@ -524,16 +557,7 @@ export class OzEnginesView extends LitElement {
       .note tbody th {
         font-stretch: 87.5%;
         font-weight: 600;
-      }
-      .note .keyname {
-        display: flex;
-        align-items: center;
-        gap: var(--s2);
-        min-width: 8.5rem;
-      }
-      .note .cap {
-        flex: none;
-        width: 18px;
+        white-space: nowrap;
       }
       /* the second octave */
       .note tr.octave > * {
@@ -691,57 +715,55 @@ export class OzEnginesView extends LitElement {
     </section>`;
   }
 
-  /** The notes under an unlit LED, each a fold closed until opened. */
-  #notes(v: EngineDocView) {
-    const id = `page-${v.name}-notes`;
-    return html`<section class="page notes" aria-labelledby=${id} style="--c: var(--key-off)">
-      <span class="led" aria-hidden="true"></span>
-      <h4 id=${id}>notes</h4>
-      <span class="bar" aria-hidden="true"></span>
-      <div class="rows">${v.notes.map((n) => this.#note(n))}</div>
-    </section>`;
-  }
-
+  /** A note: a page under an unlit LED, its title the fold's handle, closed until pressed. */
   #note(n: NoteView) {
     return html`<details class="note">
-      <summary>${n.title}</summary>
-      ${n.text ? html`<p>${n.text}</p>` : nothing}
-      ${
-        n.columns.length
-          ? html`<div class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  ${n.keyHeader ? html`<th scope="col">${n.keyHeader}</th>` : nothing}
-                  ${n.columns.map(
-                    (c) =>
-                      html`<th scope="col">
-                        ${c.colour ? html`<oz-dial colour=${c.colour} size="16"></oz-dial>` : nothing}${c.name}
-                      </th>`,
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                ${n.rows.map(
-                  (r) => html`<tr class=${r.key?.index === 12 ? "octave" : ""}>
-                    ${
-                      r.key
-                        ? html`<th scope="row" class=${r.key.black ? "black" : "white"}>
-                          <span class="keyname">
-                            <span class="cap" aria-hidden="true">${r.key.digit ?? nothing}</span>
-                            <span><span class="visually-hidden">${r.key.note}: </span>${r.key.name}</span>
-                          </span>
-                        </th>`
-                        : nothing
-                    }
-                    ${r.cells.map((c) => html`<td>${c || "—"}</td>`)}
-                  </tr>`,
-                )}
-              </tbody>
-            </table>
-          </div>`
-          : nothing
-      }
+      <summary>
+        <span class="led" aria-hidden="true"></span>
+        <h4>
+          ${n.title}
+          <svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg>
+        </h4>
+      </summary>
+      <div class="fold">
+        <span class="bar" aria-hidden="true"></span>
+        <div class="rows">
+          ${n.text ? html`<p>${n.text}</p>` : nothing}
+          ${
+            n.columns.length
+              ? html`<div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      ${n.keyHeader ? html`<th scope="col">${n.keyHeader}</th>` : nothing}
+                      ${n.columns.map(
+                        (c) =>
+                          html`<th scope="col">
+                            ${c.colour ? html`<oz-dial colour=${c.colour} size="16"></oz-dial>` : nothing}${c.name}
+                          </th>`,
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${n.rows.map(
+                      (r) => html`<tr class=${r.key?.index === 12 ? "octave" : ""}>
+                        ${
+                          r.key
+                            ? html`<th scope="row">
+                              <span class="visually-hidden">${r.key.note}: </span>${r.key.name}
+                            </th>`
+                            : nothing
+                        }
+                        ${r.cells.map((c) => html`<td>${c || "—"}</td>`)}
+                      </tr>`,
+                    )}
+                  </tbody>
+                </table>
+              </div>`
+              : nothing
+          }
+        </div>
+      </div>
     </details>`;
   }
 
@@ -760,7 +782,7 @@ export class OzEnginesView extends LitElement {
         <p class="summary">${v.summary}</p>
         <div class="pages">
           ${v.pages.map((p) => this.#page(v, p))} ${v.keys ? this.#keys(v, v.keys) : nothing}
-          ${v.notes.length ? this.#notes(v) : nothing}
+          ${v.notes.map((n) => this.#note(n))}
         </div>
       </div>
     </article>`;

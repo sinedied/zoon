@@ -78,10 +78,11 @@ is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as 
 over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with
 its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names
 when no table drives the keys (rebound's delay times); `false`: none (an engine whose table follows the key needs one
-or the other). `notes` (optional, 1–8) hold what a one-line row can't, under the key map: each a fold, closed until
-opened, with its `title`, a paragraph (`text`), a table (`columns`, then `rows` of one string per column, `""` for
-none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial. `"keys": true` makes the 24 rows the
-keys, F to E twice: each row starts with its key cap and its name from the key map (buffer: each key's P1 and P2).
+or the other). `notes` (optional, 1–8) hold what a one-line row can't, under the key map: each a page of its own, its
+`title` by an unlit LED, folded until pressed (a caret), holding a paragraph (`text`), a table (`columns`, then `rows`
+of one string per column, `""` for none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial.
+`"keys": true` makes the 24 rows the keys, F to E twice: each row starts with its key's name from the key map
+(buffer: each effect's P1 and P2). Ranges read with arrows: `1/64 → 1/2`.
 `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
 its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
 `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server

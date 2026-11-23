@@ -118,7 +118,7 @@ export interface NoteRow {
   cells: string[];
 }
 
-/** A fold, closed until opened: a paragraph and a table. */
+/** A page folded until its title is pressed: a paragraph and a table. */
 export interface NoteView {
   title: string;
   text?: string;
