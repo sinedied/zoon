@@ -1,4 +1,4 @@
-# mangle: the lower octave, the tape effects, each two steps with a step's gap: retrigger, roll, reverser, shuffler,
+# buffer: the lower octave, the tape effects, each two steps with a step's gap: retrigger, roll, reverser, shuffler,
 # stretcher, freeze, tape stop, backspin, scratch, pitch shift, cloud. The ducker is up while each plays, 0 between.
 tempo 120
 steps 36

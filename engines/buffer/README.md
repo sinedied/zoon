@@ -1,4 +1,4 @@
-# mangle
+# buffer
 
 A glitch multi-effect for the tape track, after dblue's Glitch: every key plays its own effect on the tracks marked
 for tape while it is held, live or from notes on the tape's sequencer (a step and its length), from retrigger, roll,
@@ -13,7 +13,7 @@ needs; with no note the marked tracks pass untouched.
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | **momentary**: an effect plays from its note's start to its end (a held key, or a step's length on the tape's sequencer), then the marked tracks pass again. The last note wins; the same key struck again restarts its effect from there (a new capture). Delay, reverse delay and comb ring out after their note; any other key cuts their tail, the first key (F, no effect) too |
 | P1, P2 | per key, below. Lengths are synced to the tempo (16ths, triplets T, dotted); a P1 or P2 step lock gives each step its own |
-| Level | **dry/wet** while an effect plays: 0 the marked tracks as without tape, 255 only the effect. It is the tape **ducker**: mangle takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and mangle returns nothing |
+| Level | **dry/wet** while an effect plays: 0 the marked tracks as without tape, 255 only the effect. It is the tape **ducker**: buffer takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and buffer returns nothing |
 | Pan | the return's left/right balance (TE's law) |
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the effect only (they don't touch the marked tracks while no effect plays) |
 | Mute | muting the tape lets the marked tracks through, clean |
@@ -72,7 +72,7 @@ the same glitches on every loop; turn P2 for others.
 Each row: `type` (the effect: rearrange the keys in the workbench), `chance` (random's weight) and `gain` (% to match
 the dry loudness).
 
-Preset ([presets.json](presets.json)): `mangle`, slot 0 index 0 (the only one the OP-Z applies on the tape): P1 128,
+Preset ([presets.json](presets.json)): `buffer`, slot 0 index 0 (the only one the OP-Z applies on the tape): P1 128,
 P2 128 (the centre: every effect's middle setting), pan 128, level 255 (only the effect while one plays).
 
 Tests ([tests/](tests/)): `basic` (retrigger, delay with its tail, tape stop, the dry signal between), `tape` (the 11
@@ -88,7 +88,7 @@ steps, their length is the effect's.
 
 ## How it works
 
-- **Passing, then replacing.** With no effect playing mangle sets the ducker to 0 and returns nothing, so the marked
+- **Passing, then replacing.** With no effect playing buffer sets the ducker to 0 and returns nothing, so the marked
   tracks pass as without tape (the tape's filter and sends don't touch them). A note ramps the ducker to the level
   over 4 blocks while the return carries the dry signal, `shape(x) − shape((1 − e) x)` with `shape` the drum/synth
   bus's soft clip (`x + (x − x³)/2`): with the ducked dry signal through the bus it sums to the undisturbed one

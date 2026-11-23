@@ -1,4 +1,4 @@
-# mangle switching: retrigger then reverser back to back (a fade through the dry signal), the reverser struck again on
+# buffer switching: retrigger then reverser back to back (a fade through the dry signal), the reverser struck again on
 # three steps (restarts in place), a delay cut short by the no-effect key (F) in its tail, distortion then stretcher
 # back to back.
 tempo 120

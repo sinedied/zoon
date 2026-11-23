@@ -1,4 +1,4 @@
-# mangle: a saw on the tape track, three notes: retrigger (F#), delay (the upper F#), tape stop (C). Between them the
+# buffer: a saw on the tape track, three notes: retrigger (F#), delay (the upper F#), tape stop (C). Between them the
 # marked tracks pass: ducker 0 and nothing returned. The delay rings out after its note (the tape stop cuts it).
 tempo 120
 steps 32

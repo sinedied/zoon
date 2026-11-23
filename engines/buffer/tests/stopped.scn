@@ -1,4 +1,4 @@
-# mangle with the sequencer stopped: keys played live still work (clock from the tempo), the freeze byte set.
+# buffer with the sequencer stopped: keys played live still work (clock from the tempo), the freeze byte set.
 tempo 120
 steps 16
 tail 0.5

@@ -1,4 +1,4 @@
-# mangle: random (the last key) held 16 steps: each step draws an effect (P1 200: mostly) with its own P1/P2 from P2's
+# buffer: random (the last key) held 16 steps: each step draws an effect (P1 200: mostly) with its own P1/P2 from P2's
 # seed, the same draws on the same steps every time.
 tempo 120
 steps 24

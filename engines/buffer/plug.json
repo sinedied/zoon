@@ -1,5 +1,5 @@
 {
-  "name": "mangle",
+  "name": "buffer",
   "kind": "fx",
   "tape": true,
   "summary": "Glitch multi-effect for the tape track: each key a momentary effect, from retrigger and tape stop to delay and lofi.",
@@ -8,7 +8,7 @@
   "plug": {
     "id": 62916,
     "version": 1,
-    "name": "mangle",
+    "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
     "parameter_names": ["p1 (per key)", "p2 (per key)"]
@@ -27,7 +27,7 @@
   "tables": [
     {
       "name": "keys",
-      "description": "what each key plays while it is held: the tape (retrigger \u2026 cloud), then echoes and processors, random last",
+      "description": "what each key plays while it is held: the tape (retrigger … cloud), then echoes and processors, random last",
       "follow": "key",
       "rows": [
         "no effect",
@@ -130,5 +130,64 @@
         [23, 0, 100]
       ]
     }
-  ]
+  ],
+  "doc": {
+    "type": "glitch multi-effect",
+    "p1": {
+      "text": "The playing effect's first setting, most often a length synced to the tempo. Each key's is in the notes."
+    },
+    "p2": {
+      "text": "The playing effect's second setting. Where it has two sides, the centre is neutral."
+    },
+    "knobs": {
+      "level": {
+        "name": "dry/wet",
+        "text": "While an effect plays: the marked tracks as without tape at 0, only the effect at 255."
+      }
+    },
+    "keys": {
+      "name": "effect",
+      "text": "A key plays its effect on the marked tracks while it is held, live or for a step's length; struck again, it restarts. With no note they pass untouched."
+    },
+    "notes": [
+      {
+        "title": "p1 and p2 by effect",
+        "text": "Lengths follow the tempo (16ths, T triplets, dotted); a P1 or P2 step lock gives each step its own. Delay, reverse delay and comb ring out after their note.",
+        "keys": true,
+        "columns": ["p1", "p2"],
+        "rows": [
+          ["", ""],
+          ["length 1/64 … 1/2", "pitch per repeat −12 … +12 st (centre none)"],
+          ["first repeat 1/32 … 1/4", "each repeat ×1 … ×½ (down to 9 ms)"],
+          ["chunk 1/32 … 1 bar", "speed ½× … 1× (centre) … 2×"],
+          ["slice 1/64 … 1/4", "chaos: 25 % … every slice (centre), then reversed, double and half-speed slices too"],
+          ["speed ½ … 1/16, the pitch kept", "grain 10 … 150 ms"],
+          ["grain 20 … 500 ms", "spread 0 … 1 s around the note's start"],
+          ["stop 1/32 … 2 bars", "brakes late (left) … linear (centre) … early (right)"],
+          ["length 1/16 … 1 bar", "speed 1× … 4× backwards"],
+          ["one stroke 1/2 … 1/32", "depth 5 … 200 ms"],
+          ["window 10 … 100 ms", "−12 … +12 st (centre unison)"],
+          ["grain 10 … 200 ms", "pitch scatter 0 … ±12 st, up to half the grains backwards"],
+          ["rate 0.05 … 10 Hz", "chorus, deeper to the left; flanger from the centre, more feedback to the right"],
+          ["time 1/64 … 1/2", "feedback 0 … 95 %, darker repeats"],
+          ["chunk 1/16 … 1/2", "feedback 0 … 95 %"],
+          ["pitch C1 … C6", "feedback −95 % (hollow) … +95 % (ringing)"],
+          ["rate 1/4 … 1/64", "open 10 … 90 %, edges from 1 ms to a swell"],
+          ["rate 1 bar … 1/32", "tremolo (left), half each (centre), auto-pan (right)"],
+          [
+            "model by quarters: overdrive, distortion, fuzz, wavefolder; each bright to dark across its quarter",
+            "drive 0 … +60 dB, the level held"
+          ],
+          ["bits 12 … 1, counted from the signal's own level", "sample rate 44.1 … 1 kHz"],
+          ["20 Hz … 4 kHz", "glides over a bar: down 3 octaves (left) … none (centre) … up (right)"],
+          ["feedback 0 … 90 %", "shift −2 kHz … 0 (centre) … +2 kHz, finer near the centre"],
+          [
+            "sweep 1/16 … 4 bars",
+            "low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right); more resonance towards each end"
+          ],
+          ["chance of an effect per step, never … always", "seed: each value its own sequence of effects"]
+        ]
+      }
+    ]
+  }
 }

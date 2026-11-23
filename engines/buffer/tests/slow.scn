@@ -1,4 +1,4 @@
-# mangle at 40 BPM with the longest lengths (P1 255): a two-bar tape stop (held 10 steps), a one-bar reverser, a
+# buffer at 40 BPM with the longest lengths (P1 255): a two-bar tape stop (held 10 steps), a one-bar reverser, a
 # half-note delay. The ring holds 5.9 s: lengths that would overrun it are halved or held.
 tempo 40
 steps 40

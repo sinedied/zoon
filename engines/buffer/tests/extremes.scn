@@ -1,4 +1,4 @@
-# mangle at the knobs' ends: every key for a step, back to back (each switches to the next), first with P1 and P2 at 0,
+# buffer at the knobs' ends: every key for a step, back to back (each switches to the next), first with P1 and P2 at 0,
 # then at 255. Nothing may click, run away or go silent for good.
 tempo 120
 steps 52

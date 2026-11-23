@@ -1,4 +1,4 @@
-# mangle: the processors, two steps each: gater, tremolo/pan, distortion, lofi, ring mod, freq shifter, filter sweep.
+# buffer: the processors, two steps each: gater, tremolo/pan, distortion, lofi, ring mod, freq shifter, filter sweep.
 tempo 120
 steps 24
 tail 0.5

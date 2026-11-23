@@ -1,4 +1,4 @@
-# mangle at 200 BPM with the shortest lengths (P1 0): retrigger at 1/64, roll, shuffler, gater, tremolo.
+# buffer at 200 BPM with the shortest lengths (P1 0): retrigger at 1/64, roll, shuffler, gater, tremolo.
 tempo 200
 steps 20
 tail 0.5

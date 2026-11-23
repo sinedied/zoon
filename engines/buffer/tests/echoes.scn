@@ -1,4 +1,4 @@
-# mangle: modulation (the upper F), delay, reverse delay and comb, P2 at 200 (feedback). The echoes ring out after
+# buffer: modulation (the upper F), delay, reverse delay and comb, P2 at 200 (feedback). The echoes ring out after
 # their note, the ducker held until their tail is below -60 dBFS; modulation stops with its note.
 tempo 120
 steps 64

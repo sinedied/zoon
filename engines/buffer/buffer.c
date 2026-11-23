@@ -1,5 +1,5 @@
 /*
- * mangle — a glitch multi-effect for the OP-Z's tape track, after dblue's Glitch: every key plays its own effect on
+ * buffer — a glitch multi-effect for the OP-Z's tape track, after dblue's Glitch: every key plays its own effect on
  * the tracks marked for tape while it is held (live, or a note on the tape's 16-step sequencer: its step and length),
  * and P1/P2 mean what that effect needs. With no note the marked tracks pass untouched.
  *

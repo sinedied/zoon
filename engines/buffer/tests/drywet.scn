@@ -1,4 +1,4 @@
-# mangle in the OS chain: a sine on the lead, marked for tape, distorted (B, the upper octave) for 56 steps. Level
+# buffer in the OS chain: a sine on the lead, marked for tape, distorted (B, the upper octave) for 56 steps. Level
 # 255: only the effect; 128: half and half (ducker 0.5); 0: the lead as without tape (ducker 0); then 255 again.
 chain on
 tempo 120

@@ -1,4 +1,4 @@
-# mangle's knobs turned while an effect plays (none may click): the delay's time (P1, a crossfade per time), the
+# buffer's knobs turned while an effect plays (none may click): the delay's time (P1, a crossfade per time), the
 # modulation across P2's centre (chorus to flanger, a dip to the dry signal), the filter sweep across P2's centre
 # (high-pass to low-pass), the tape stop's length (P1: its speed, not where it is), the distortion through its four
 # models (P1, a dip each) at a high drive, the lofi's bits (P1).
