@@ -147,7 +147,7 @@ typedef union Fx {
         uint32_t quiet, tail, span, xf;
         uint8_t alt;                    /* modulation: the flanger playing (else the chorus) */
     } ec;
-    struct { fract32 env; uint32_t pos; } gt;
+    struct { fract32 env; uint32_t pos, end; } gt;     /* end: a hold's or silence's tail, closed up to there */
     struct { uint32_t phase; fract32 g[2]; } tr;
     struct {
         uint32_t tone;                  /* the darkening low-pass (v2) */
@@ -169,11 +169,12 @@ typedef struct State {
     uint32_t need;                      /* the furthest back the playing effect will read, frames */
     uint32_t t;                         /* samples since the effect started */
     uint32_t since;                     /* samples since the note started */
-    uint32_t rnext, rstep;              /* random: samples to the next draw, and the draw count */
+    uint32_t rcount, rstep;             /* random: its notes so far (live, stopped: each its own), its draw's seed */
     fract32 duck, fade;                 /* the ducker set last block (the OS applies it now); dry -> effect */
     fract32 gain[2];                    /* balance x gain, ramped */
     Fx fx;
     uint8_t track, cur, want, mode, pending, rnd, rp1, rp2, started;
+    uint8_t rknobs;                     /* the effect playing is random's draw: its P1/P2, to the end of its tail */
     uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
@@ -931,12 +932,16 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 
 /* ---- processors ---------------------------------------------------------------------------------------------- */
 
-/* Gater: open for P2's share (10 .. 90 %) of each period (P1: 1/4 .. 1/64), its edges 1 ms up to a swell (P2). */
+/* Gater: P1 0 a hold (open while the note lasts), 255 a silence, between them a rate (1/4 .. 1/64) open for P2's
+ * share of each period (10 .. 90 %); the edges 1 ms up to a swell (P2: up to 45 % of the open time to rise, 50 % to
+ * fall; a hold's of a step). After the note a hold or a silence stays closed to the end of the step its release
+ * falls in (renderFX's tail), so short notes chop. */
 static void gater_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.gt) *g = &s->fx.gt;
-    uint32_t period = ticks(c, ZONE(k_gate, c->p1b));
-    uint32_t open = (uint32_t)opz_mul_q31((fract32)period, 0x0ccccccd + opz_mul_q31(c->q2, 0x66666666));
+    int hold = c->p1b == 0, mute = c->p1b == 255 || s->mode == M_TAIL;
+    uint32_t period = ticks(c, k_gate[((uint32_t)(c->p1b > 0 ? c->p1b - 1 : 0) * 3096u) >> 16]);
+    uint32_t open = hold || mute ? ticks(c, 24) : (uint32_t)opz_mul_q31((fract32)period, 0x0ccccccd + opz_mul_q31(c->q2, 0x66666666));
     int32_t a = opz_mul_q31(opz_mul_q31(c->q2, 0x39999999), (fract32)open);
     int32_t r = opz_mul_q31(c->q2 >> 1, (fract32)open);
     fract32 up = (fract32)opz_div_one_by((uint32_t)(a > EDGE ? a : EDGE));
@@ -945,7 +950,7 @@ static void gater_render(State *s, const Ctx *c, v2 *y)
     uint32_t pos = g->pos;
     for (uint32_t i = 0; i < BLOCK; i++, pos++) {
         if (pos >= period) pos = 0;
-        if (pos < open) env = OPZ_ONE - env > up ? env + up : OPZ_ONE;
+        if (!mute && (hold || pos < open)) env = OPZ_ONE - env > up ? env + up : OPZ_ONE;
         else env = env > down ? env - down : 0;
         y[i] = vmul(c->x[i], vsplat(env >> 16));
     }
@@ -1408,7 +1413,8 @@ static void request(State *s, const Ctx *c, int type)
     }
 }
 
-/* Random: a new draw every step while its key is held: an effect (by the keys' chance) with its own P1/P2, or none. */
+/* Random: a draw when its key is struck, held for the note: an effect (by the keys' chance) with its own P1/P2, or
+ * none. */
 static int draw(State *s, uint32_t chance, uint32_t seed)
 {
     uint32_t h = hash32(s->rstep++ * 0x9e3779b9u + seed * 0x85ebca6bu + 1);
@@ -1634,26 +1640,23 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             s->key = (uint8_t)key;
             s->rnd = type == T_RANDOM;
             s->rstep = (uint32_t)(g > 0 ? g : 0);            /* random's draws repeat with the pattern */
-            s->rnext = 0;
-            if (!s->rnd) req = type;
+            if (s->rnd) {                                    /* random: one draw, held for the note */
+                s->rcount++;
+                if (!playing) s->rstep += s->rcount << 8;    /* live and stopped: each press its own */
+                req = draw(s, (uint32_t)(tp1 >> 23), (uint32_t)(tp2 >> 23));
+                s->rknobs = 1;
+            } else {
+                req = type;
+                s->rknobs = 0;
+            }
         }
     }
     if (s->stale && s->since >= snap) s->stale = 0;
-    if (s->rnd) {                                            /* random: a draw at every step */
-        if (!s->held) {
-            s->rnd = 0;
-        } else {
-            if (s->rnext < BLOCK) {
-                req = draw(s, (uint32_t)(tp1 >> 23), (uint32_t)(tp2 >> 23));
-                s->rnext += step;
-            }
-            s->rnext -= BLOCK;
-        }
-    }
+    if (s->rnd && !s->held) s->rnd = 0;
 
     /* ---- the knobs: P1/P2 of the track, or of random's draw ---- */
-    c.p1b = s->rnd ? s->rp1 : tp1 >> 23;
-    c.p2b = s->rnd ? s->rp2 : tp2 >> 23;
+    c.p1b = s->rknobs ? s->rp1 : tp1 >> 23;
+    c.p2b = s->rknobs ? s->rp2 : tp2 >> 23;
     c.q1 = (fract32)(opz_param_from_byte((uint8_t)c.p1b) & 0x7fffffffu);
     c.q2 = (fract32)(opz_param_from_byte((uint8_t)c.p2b) & 0x7fffffffu);
     c.b2 = opz_param_bipolar((uint32_t)c.q2);
@@ -1662,6 +1665,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!s->held && !s->rnd && s->mode == M_ON) {             /* released */
         if (s->pending) s->want = T_NONE;
         s->mode = is_echo(s->cur) ? M_TAIL : M_OFF;
+        if (s->cur == T_GATER && (c.p1b == 0 || c.p1b == 255)) {   /* closed to the end of the release's step */
+            uint32_t at = s->since, edge = (opz_mul_u32_shr16(at, opz_div_one_by(step)) >> 15) * step;
+            if (edge > at) edge -= step;                     /* the step it falls in, from the note's start */
+            else if (at - edge >= step) edge += step;
+            s->fx.gt.end = at - edge <= snap ? edge : edge + step;   /* within a tick and a block of an edge: on it */
+            s->mode = s->fx.gt.end > at ? M_TAIL : M_OFF;
+        }
     }
     if (s->pending && !s->fade) {                            /* faded out: the next effect, from the dry signal */
         int type = s->want;
@@ -1679,6 +1689,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->cur = T_NONE;
     }
     if (s->cur == T_NONE) s->dip = 0;
+    if (s->mode == M_IDLE && !s->rnd) s->rknobs = 0;
 
     /* ---- the ducker: the level while an effect plays; fast while the return is the dry signal at unity ---- */
     fract32 bl, br;
@@ -1740,7 +1751,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             s->epos += BLOCK;
             s->efill = s->efill + BLOCK < ECHO ? s->efill + BLOCK : ECHO;
         }
-        if (s->mode == M_TAIL) {                             /* rung out: past an echo, both lanes below -54 dBFS */
+        if (s->mode == M_TAIL && s->cur == T_GATER) {
+            if (s->since >= s->fx.gt.end) s->mode = M_OFF;  /* the step's end: the tracks pass again */
+        } else if (s->mode == M_TAIL) {                      /* rung out: past an echo, both lanes below -54 dBFS */
             __typeof__(s->fx.ec) *ec = &s->fx.ec;               /* for 16 blocks */
             ec->quiet = (peak & 0xffc0ffc0u) ? 0 : ec->quiet + 1;
             ec->tail += BLOCK;

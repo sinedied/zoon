@@ -161,7 +161,10 @@
           ["time 1/64 → 1/2", "feedback 0 → 95 %, darker repeats"],
           ["chunk 1/16 → 1/2", "feedback 0 → 95 %"],
           ["pitch C1 → C6", "feedback −95 % (hollow) → +95 % (ringing)"],
-          ["rate 1/4 → 1/64", "open 10 → 90 %, edges from 1 ms to a swell"],
+          [
+            "0 hold (open while the note lasts), then rates 1/4 → 1/64, 255 silence; a hold or silence stays closed to the end of its step",
+            "open 10 → 90 % (rates), edges from 1 ms to a swell"
+          ],
           ["rate 1 bar → 1/32", "tremolo (left), half each (centre), auto-pan (right)"],
           [
             "model by quarters: overdrive, distortion, fuzz, wavefolder; each bright to dark across its quarter",
@@ -185,7 +188,7 @@
           ["one stroke 1/2 → 1/32", "depth 5 → 200 ms"],
           ["window 10 → 100 ms", "−12 → +12 st (centre unison)"],
           ["grain 10 → 200 ms", "pitch scatter 0 → ±12 st, up to half the grains backwards"],
-          ["chance of an effect per step, never → always", "seed: each value its own sequence of effects"]
+          ["chance of an effect per note, never → always", "seed: each value its own draws (a pattern repeats them)"]
         ]
       }
     ]

@@ -1,0 +1,24 @@
+# buffer's gater (A#): P1 0 holds, open while the note lasts, then closed to the end of the step its release falls in
+# (notes of a quarter, half, one and two steps); P1 swept from the hold through the rates (1/4 .. 1/64) to the silence
+# (255), on one held note; then two silences, closed for their note and to their step's end.
+tempo 120
+steps 28
+tail 0.5
+track tape
+input saw 110 0.4
+preset 0 0 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 1 58 0.25 100
+note 2 58 0.5 100
+note 3 58 1 100
+note 5 58 2 100
+note 9 58 10 100
+sweep p1 0 255 9 18
+note 21 58 1.5 100
+note 24 58 2 100
+expect ducker 1.2 3.9 0.99 1
+expect ducker 5.2 6.9 0.99 1
+expect ducker 9.2 18.9 0.99 1
+expect ducker 21.2 22.9 0.99 1
+expect sound 1 2
+expect sound 5 7
+expect peak_below 0

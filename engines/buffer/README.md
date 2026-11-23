@@ -31,7 +31,7 @@ octave replays the tape (the last seconds of the marked tracks), the upper one e
 | G | **delay** | time 1/64 → 1/2 | feedback 0 → 95 %, darker repeats |
 | G# | **reverse delay**: each chunk echoed backwards | chunk 1/16 → 1/2 | feedback 0 → 95 % |
 | A | **comb**: a pitched resonance | pitch C1 → C6 | feedback −95 % (hollow) → +95 % (ringing) |
-| A# | **gater** | rate 1/4 → 1/64 | open 10 → 90 %, edges from 1 ms to a swell |
+| A# | **gater** | 0 **hold** (open while the note lasts), then rate 1/4 → 1/64, 255 **silence**; after its note a hold or a silence stays closed to the end of its step, so short notes chop | open 10 → 90 % (rates), edges from 1 ms to a swell |
 | B | **tremolo/pan** | rate 1 bar → 1/32 | tremolo (left), half each (centre), auto-pan (right) |
 | C | **distortion** (its level held) | the model by quarters: overdrive, distortion, fuzz, wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 → +60 dB (the `drive` tweak; the wavefolder's half of it) |
 | C# | **lofi** | bits 12 → 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 → 1 kHz |
@@ -49,7 +49,7 @@ octave replays the tape (the last seconds of the marked tracks), the upper one e
 | C# | **scratch**: back and forth behind the note's start | one stroke 1/2 → 1/32 | depth 5 → 200 ms |
 | D | **pitch shift** | window 10 → 100 ms | −12 → +12 st (centre unison) |
 | D# | **cloud**: grains from the last half second | grain 10 → 200 ms | pitch scatter 0 → ±12 st, up to half the grains backwards |
-| E | **random**: an effect per step | chance per step, never → always | seed: each value its own sequence |
+| E | **random**: an effect per note, held while it lasts | chance per note, never → always | seed: each value its own draws |
 
 The knobs turn without clicks: a new delay time crossfades its taps (23 ms), the tape stop's, backspin's and filter
 sweep's lengths change their speed, not where they are, every feedback ramps per sample, and a knob crossing a mode
@@ -65,9 +65,10 @@ distortion 97–114 by model / 167, lofi 64–78 / 130, ring mod 54 / 107, freq 
 172, random up to 132 / 184. The stock `opz cycles` cases: 13 without notes, 130 / 176 with notes switching effects every
 four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
-**Random** draws on every step its key is held: with P1's chance an effect (each row weighted by its `chance`
-column) with its own random P1 and P2, else nothing. The draws follow the sequencer's step and P2, so a pattern plays
-the same glitches on every loop; turn P2 for others.
+**Random** draws once when its note starts and holds the draw while the note lasts: with P1's chance an effect (each
+row weighted by its `chance` column) with its own random P1 and P2, else nothing; an echo it drew rings out with its
+own knobs. The draws follow the step the note starts on and P2, so a pattern plays the same glitches on every loop
+(turn P2 for others); with the sequencer stopped each live press draws anew.
 
 Each row: `type` (the effect: rearrange the keys in the workbench), `chance` (random's weight) and `gain` (% to match
 the dry loudness).
@@ -77,7 +78,8 @@ P2 128 (the centre: every effect's middle setting), pan 128, level 255 (only the
 
 Tests ([tests/](tests/)): `basic` (retrigger, delay with its tail, tape stop, the dry signal between), `tape` (the 11
 tape effects), `echoes` (modulation, delay, reverse delay and comb, with their tails), `processors` (the 7
-processors), `random` (16 steps of draws), `switch` (effects back to back, the same key on consecutive steps, a tail
+processors), `random` (8 one-step notes, then a note of 8 steps holding its draw), `gater` (holds of
+a quarter to two steps, P1 from the hold through the rates to the silence, silences), `switch` (effects back to back, the same key on consecutive steps, a tail
 cut by the no-effect key), `drywet` (in the OS chain: level 255, 128, 0, 255), `mute`, `stopped` (live keys, the
 sequencer stopped), `extremes` (every key with P1 and P2 at 0, then 255, back to back), `slow` (40 BPM, the longest
 lengths), `fast` (200 BPM, the shortest) and `knobs` (knobs turned while effects play: the delay's time, modulation
