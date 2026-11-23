@@ -323,7 +323,7 @@ static void heads_render(Heads *h, const uint32_t *ring, v2 *y, uint32_t n)
     }
     if (i < n) {
         if (!dr && (r0 == UNITY || r0 == -UNITY) && !(p0 & FRAC_MASK)) {
-            uint32_t idx = p0 >> FRAC, step = r0 > 0 ? 1u : RING_MASK;
+            uint32_t idx = (p0 >> FRAC) & RING_MASK, step = r0 > 0 ? 1u : RING_MASK;
             for (; i < n; i++, idx = (idx + step) & RING_MASK) y[i] = V(ring[idx]);
             p0 = idx << FRAC;
         } else if (!dr) {
@@ -354,7 +354,7 @@ static void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
         len = ticks(c, ZONE(k_retrig, c->p1b));
         if (k) {                                             /* a repeat: the captured slice, pitched per repeat */
             int32_t semis = ((c->p2b * 25) >> 8) - 12;
-            rate = semis_rate(clampi(semis * (int32_t)(k < 24 ? k : 24), -24, 24) << 16);
+            rate = semis_rate(clampi(semis * (int32_t)(k < 24 ? k : 24), -24, 24) * 65536);
             uint32_t got = c->wbase + done - sl->start_frame, span = len < got ? len : got;
             pos = sl->start;
             sl->span = (span > XF ? span : XF) << FRAC;
@@ -466,7 +466,7 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
     if (s->cur == T_SCRATCH) {                               /* back and forth behind the note's start */
         uint32_t depth = 220 + (((uint32_t)c->p2b * 8600) >> 8);
         v->phase += inc_of(ticks(c, ZONE(k_scratch, c->p1b))) * BLOCK;
-        fract32 u = (OPZ_ONE - opz_sine(v->phase + 0x40000000u)) >> 1;
+        fract32 u = 0x3fffffff - (opz_sine(v->phase + 0x40000000u) >> 1);   /* (1 - cos) / 2 */
         uint32_t target = v->start - (uint32_t)opz_mul_q31(u, (fract32)(depth << FRAC));
         h->rate[0] = (int32_t)(target - h->pos[0]) >> 6;
         h->drate = 0;
@@ -477,8 +477,8 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
             fract32 u = t1 >= T ? OPZ_ONE : (fract32)(t1 * opz_div_one_by(T)), w = OPZ_ONE - u, r;
             if (c->b2 >= 0) r = opz_lerp(w, opz_mul_q31(opz_mul_q31(w, w), w), c->b2);
             else r = opz_lerp(w, OPZ_ONE - opz_mul_q31(opz_mul_q31(u, u), u), -c->b2);
-            rate1 = r >> 17;
-            amp1 = rate1 < UNITY / 8 ? rate1 << 4 : Q15;
+            rate1 = r > 0 ? r >> 17 : 0;
+            amp1 = rate1 < UNITY / 8 ? rate1 * 16 : Q15;
         } else {                                             /* T_BACKSPIN: to -S in a 1/64, then slowing to 0 */
             uint32_t Ta = ticks(c, 6), T = ticks(c, ZONE(k_spin, c->p1b));
             int32_t S = UNITY + opz_mul_q31(c->q2, 3 * UNITY);
@@ -487,7 +487,7 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
             } else {
                 fract32 u = t1 - Ta >= T ? OPZ_ONE : (fract32)((t1 - Ta) * opz_div_one_by(T)), w = OPZ_ONE - u;
                 rate1 = -opz_mul_q31(opz_mul_q31(w, w), S);
-                amp1 = -rate1 < UNITY / 8 ? -rate1 << 4 : Q15;
+                amp1 = -rate1 < UNITY / 8 ? -rate1 * 16 : Q15;
             }
         }
         h->drate = (rate1 - h->rate[0]) >> 6;
@@ -524,7 +524,7 @@ static inline __attribute__((always_inline)) void grain_pass(Grain *g, const uin
         pos += (uint32_t)rate * n;
         ph += inc * n;
     } else if ((rate == UNITY || rate == -UNITY) && !(pos & FRAC_MASK)) {
-        uint32_t idx = pos >> FRAC, step = rate > 0 ? 1u : mask;
+        uint32_t idx = (pos >> FRAC) & mask, step = rate > 0 ? 1u : mask;   /* the echo line is half the ring */
         for (uint32_t i = 0; i < n; i++, idx = (idx + step) & mask, ph += inc) {
             v2 s = vmul(V(buf[idx]), vsplat(mul15(tri(ph), amp)));
             y[i] = add ? vadd(y[i], s) : s;
@@ -861,9 +861,9 @@ static void tremolo_render(State *s, const Ctx *c, v2 *y)
     tr->phase += inc_of(ticks(c, ZONE(k_trem, c->p1b))) * BLOCK;
     fract32 pan = (c->b2 >> 1) + 0x40000000, depth = OPZ_ONE - pan;
     fract32 mc = opz_sine(tr->phase + 0x40000000u), ms = opz_sine(tr->phase);
-    fract32 dip = opz_mul_q31(depth, (OPZ_ONE - mc) >> 1);
+    fract32 dip = opz_mul_q31(depth, 0x3fffffff - (mc >> 1));    /* (1 - cos) / 2 */
     fract32 gl = OPZ_ONE - dip - opz_mul_q31(pan, ms > 0 ? ms : 0);
-    fract32 gr = OPZ_ONE - dip - opz_mul_q31(pan, ms < 0 ? -ms : 0);
+    fract32 gr = OPZ_ONE - dip - opz_mul_q31(pan, ms < 0 ? opz_sub_q31(0, ms) : 0);
     int32_t l = tr->g[0], r = tr->g[1], dl = (gl - l) >> 6, dr = (gr - r) >> 6;
     for (uint32_t i = 0; i < BLOCK; i++, l += dl, r += dr) y[i] = vmul(c->x[i], vpair(l >> 16, r >> 16));
     tr->g[0] = gl;
@@ -958,7 +958,7 @@ static inline int32_t rotate(v2 a, int32_t *re, const fract32 *sine, uint32_t ph
 {
     int32_t out = mul15(*re, sine15(sine, ph + 0x40000000u)) + mul15(vr(a), sine15(sine, ph));
     *re = vl(a);
-    return opz_clamp15(out << 1);
+    return opz_clamp15(out * 2);
 }
 
 /* Frequency shifter (mono): the sum through Niemitalo's 90-degree allpass pair (the two chains as the two lanes; each
@@ -1009,8 +1009,8 @@ static inline __attribute__((always_inline)) void tpt_loop(const Ctx *c, v2 *y, 
     fract32 c1l = st[0], c2l = st[1], c1r = st[2], c2r = st[3];
     for (uint32_t i = 0; i < BLOCK; i++) {
         fract32 ol, orr;
-        tpt(vl(c->x[i]) << 13, &c1l, &c2l, a1, a2, g4, k2, &ol, hp);
-        tpt(vr(c->x[i]) << 13, &c1r, &c2r, a1, a2, g4, k2, &orr, hp);
+        tpt(vl(c->x[i]) * 8192, &c1l, &c2l, a1, a2, g4, k2, &ol, hp);
+        tpt(vr(c->x[i]) * 8192, &c1r, &c2r, a1, a2, g4, k2, &orr, hp);
         y[i] = vpair(opz_clamp15(ol >> 13), opz_clamp15(orr >> 13));
     }
     st[0] = c1l;
@@ -1189,7 +1189,7 @@ static inline v2 vcoef(const fract32 *k) { return vpair(k[0] >> 16, k[1] >> 16);
 
 static inline void put(fract32 *out, uint32_t i, v2 o)
 {
-    out[2 * i] = vl(o) << 16;
+    out[2 * i] = (fract32)((uint32_t)vl(o) << 16);
     out[2 * i + 1] = (fract32)(W(o) & 0xffff0000u);
 }
 
@@ -1350,6 +1350,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     c.q1 = (fract32)(opz_param_from_byte((uint8_t)c.p1b) & 0x7fffffffu);
     c.q2 = (fract32)(opz_param_from_byte((uint8_t)c.p2b) & 0x7fffffffu);
     c.b2 = opz_param_bipolar((uint32_t)c.q2);
+    if (c.b2 < -OPZ_ONE) c.b2 = -OPZ_ONE;                    /* byte 0 saturates to INT32_MIN: keep -b2 a number */
     if (req >= 0) request(s, &c, req);
     if (!s->held && !s->rnd && s->mode == M_ON) {             /* released */
         if (s->pending) s->want = T_NONE;
