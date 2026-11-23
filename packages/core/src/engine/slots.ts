@@ -52,16 +52,17 @@ export const TE_SLOTS: Readonly<Record<number, string>> = {
 
 /**
  * Slots of the sibling project op-free: its engines (released and test) plus the rest of its allocation range, which
- * it keeps filling top down. A unit can carry both projects' engines, so zoon never takes these.
+ * it keeps filling top down. A unit can carry both projects' engines, so zoon never takes these. Slot 2, the last
+ * op-free would fill, moved to zoon when zoon's range ran out (dev/sdk/memory-slots.md).
  */
 export const OP_FREE_SLOTS: readonly number[] = [
-  2, 3, 5, 6, 7, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+  3, 5, 6, 7, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
   54, 55, 56, 57, 63, 64, 65, 67, 69, 71, 72, 73, 74, 75, 76, 80, 81, 84, 85, 86, 87,
 ];
 
 /** zoon's own slots per class, in allocation order (top down). */
 export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
-  50: [1],
+  50: [2, 1],
   10: [26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8],
   5: [58],
 };

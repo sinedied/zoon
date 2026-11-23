@@ -24,11 +24,13 @@ how much it uses.
 | Owner | Slots |
 |---|---|
 | teenage engineering | 4 `ep`; 9 `tapetwo`, 10 `sampleplayergain`, 13 `fm003b`, 16 `saw013a`, 18 `organ`, 27 `analoga`; 59 `chord`, 60 `chorus`, 61 `delay`, 62 `digital`, 66 `reverb`, 68 `synthsampler`, 70 `volt`, 77 `electric`, 78 `dist`, 79 `crush`, 82 `ministringshort`, 83 `cluster`, 88 `chorus2`, 89 `fdnreverb` |
-| op-free (its engines and the rest of its allocation range, which it fills top down) | 2, 3, 5, 6, 7; 28–57; 63, 64, 65, 67, 69, 71–76, 80, 81, 84–87 |
+| op-free (its engines and the rest of its allocation range, which it fills top down) | 3, 5, 6, 7; 28–57; 63, 64, 65, 67, 69, 71–76, 80, 81, 84–87 |
 | nobody | 0 (where a definition without a slot lands); 90–255 (not proven safe on hardware); 256 and up (alias 0–255) |
 
 A unit can carry op-free's engines and zoon's at the same time, so zoon avoids every slot op-free uses or will
-use, not only the ones it has released (op-free's `sdk/docs/memory-slots.md`, 2026-11-03).
+use, not only the ones it has released (op-free's `sdk/docs/memory-slots.md`, 2026-11-03). One exception: when
+zoon's range ran out (2026-11-23), slot 2, the last 50 KB slot op-free would fill (top down), moved to zoon. A unit
+carrying an op-free engine in slot 2 can't carry the zoon engine there.
 
 ## zoon's range
 
@@ -39,9 +41,9 @@ What is left, allocated top down in each class. `opz new` takes the 5 KB class f
 |---|---|---|
 | 5 KB | 58 | 1 |
 | 10 KB | 26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8 | 14 |
-| 50 KB | 1 | 1 |
+| 50 KB | 2, 1 | 2 |
 
-That is 16 engines. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them; aim new engines
+That is 17 engines. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them; aim new engines
 at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 ## Allocations
