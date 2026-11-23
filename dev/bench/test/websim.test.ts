@@ -385,15 +385,16 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const e = loadEngine(join(paths().engines, "gater"));
     const wasm = buildWasm(e, join(work, "gater.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const steps = Array.from({ length: 16 }, (_, i) => (i === 0 ? 59 : -1)); // B3 (x1) on step 1 only
+    const steps = Array.from({ length: 16 }, (_, i) => (i === 2 ? 60 : -1)); // C4 (silence) on step 3 only
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.tape,
       params: [140, 0, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0],
       chain: { on: true, tempo: 120, tapeLead: true, playing: true },
       tapeSteps: steps,
     });
-    // a step's loudest block: the loop's sine plays as the lead (marked for tape), the gate opens on step 1 only
-    const loudest = new Array(16).fill(0);
+    // each step's median block: the loop's sine plays as the lead (marked for tape); the tracks pass, but step 3 is
+    // cut (its edges, a block or two, aside)
+    const blocks: number[][] = Array.from({ length: 16 }, () => []);
     let ph = 0;
     for (let b = 0; b < Math.ceil((32 * STEP) / BLOCK_FRAMES); b++) {
       const inp = loopInput(ws);
@@ -405,10 +406,13 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       }
       const p = peak(renderBlock(ws));
       const step = ws.ws_seq_step!(); // the step that block played
-      if (b * BLOCK_FRAMES > 16 * STEP && step >= 0) loudest[step] = Math.max(loudest[step], p);
+      if (b * BLOCK_FRAMES > 16 * STEP && step >= 0) blocks[step]!.push(p);
     }
-    expect(loudest[0]).toBeGreaterThan(0x08000000);
-    for (const p of loudest.slice(2)) expect(p).toBeLessThan(loudest[0] / 100);
+    const median = blocks.map((ps) => ps.sort((x, y) => x - y)[ps.length >> 1]!);
+    for (const [i, p] of median.entries()) {
+      if (i === 2) expect(p, `step ${i + 1}`).toBeLessThan(median[0]! / 100);
+      else expect(p, `step ${i + 1}`).toBeGreaterThan(0x08000000);
+    }
     ws.ws_transport!(0);
     expect(ws.ws_seq_step!()).toBe(-1);
   }, 120_000);

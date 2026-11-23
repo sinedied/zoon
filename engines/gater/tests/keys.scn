@@ -1,36 +1,40 @@
-# gater: every key once, two steps apart, each note one step long (key = (note - 53) mod 24): white 1-7 hold
-# (the note's step), x1/4, x1/2, x1, x1.5, x2, x4; white 8-14 the same at half volume; black: ratchets of 2, 3, 4,
-# left, right, then the same at half volume.
+# gater: every key once, two steps apart, each note one step long (key = (note - 53) mod 24): white keys hold at 100,
+# 75, 50, 25 %, silence, ping-pong of 2 and 4 hits; black keys ratchets of 2, 3, 4 hits, hold left, hold right; the
+# upper octave the same. Between the notes the tracks pass.
 tempo 120
 steps 48
 tail 0.5
 track tape
 input saw 220 0.4
 preset 140 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
-note 0 F3 1 100
-note 2 Gb3 1 100
-note 4 G3 1 100
-note 6 Ab3 1 100
-note 8 A3 1 100
-note 10 Bb3 1 100
-note 12 B3 1 100
-note 14 C4 1 100
-note 16 Db4 1 100
-note 18 D4 1 100
-note 20 Eb4 1 100
-note 22 E4 1 100
-note 24 F4 1 100
-note 26 Gb4 1 100
-note 28 G4 1 100
-note 30 Ab4 1 100
-note 32 A4 1 100
-note 34 Bb4 1 100
-note 36 B4 1 100
-note 38 C5 1 100
-note 40 Db5 1 100
-note 42 D5 1 100
-note 44 Eb5 1 100
-note 46 E5 1 100
+note 0 53 1 100
+note 2 54 1 100
+note 4 55 1 100
+note 6 56 1 100
+note 8 57 1 100
+note 10 58 1 100
+note 12 59 1 100
+note 14 60 1 100
+note 16 61 1 100
+note 18 62 1 100
+note 20 63 1 100
+note 22 64 1 100
+note 24 65 1 100
+note 26 66 1 100
+note 28 67 1 100
+note 30 68 1 100
+note 32 69 1 100
+note 34 70 1 100
+note 36 71 1 100
+note 38 72 1 100
+note 40 73 1 100
+note 42 74 1 100
+note 44 75 1 100
+note 46 76 1 100
+expect sound 1.1 1.9
+expect silence 14.1 14.95
+expect sound 15.1 15.9
+expect silence 38.1 38.95
 expect sound 0 48
 expect ducker 1 48 0.99 1
 expect peak_below 0

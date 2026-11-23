@@ -1,21 +1,31 @@
-# gater: the hold key (F3) follows the sequencer's note length: notes of 1, 2, 3 and 4 steps; then the hold key
-# at half volume (F4) for 2 steps.
+# gater: holds follow the sequencer's note lengths. P1 at 100 %: a half-step note opens half its step and cuts the
+# rest; notes of 2 and 1.5 steps stay open with no gap at the step edges; holds at 75, 50 and 25 %; a 2-step silence.
+# Then P1 at 55 %: a 4-step hold opens 55 % of each step. The tracks pass between the notes.
 tempo 120
 steps 24
 tail 0.5
 track tape
 input saw 110 0.4
-preset 140 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
-note 0 F3 1 100
-note 4 F3 2 100
-note 8 F3 3 100
-note 13 F3 4 100
-note 19 F4 2 100
-expect sound 0 1
-expect sound 4 6
-expect silence 6.5 8
-expect sound 8 11
-expect sound 13 17
-expect sound 19 21
+preset 255 0 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+note 0 F3 0.5 100
+note 2 F3 2 100
+note 6 G3 1 100
+note 7 A3 1 100
+note 8 B3 1 100
+note 10 C4 2 100
+note 13 F3 1.5 100
+param p1 140 15
+note 16 F3 4 100
+expect sound 0 0.45
+expect silence 0.6 0.95
+expect sound 1.1 1.9
+expect sound 2 4
+expect silence 10.1 11.95
+expect sound 13 14.45
+expect silence 14.6 14.95
+expect sound 15.1 15.9
+expect silence 18.7 18.95
+expect silence 19.7 19.95
+expect sound 20.1 24
 expect ducker 1 24 0.99 1
 expect peak_below 0

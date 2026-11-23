@@ -388,15 +388,13 @@ test.describe("an effect for the tape track", () => {
     await expect(keys).toHaveCount(24);
     await expect(tape.getByRole("button", { name: "tape white key 1, hold" })).toBeVisible();
     await expect(tape.getByRole("button", { name: "tape black key 3, ratchet 4" })).toBeVisible();
-    // the grid: the classic trance gate at first (x1 x1 x2 and a rest, four times), the playhead moving while the
-    // sequencer plays
+    // the grid: the classic trance gate at first (hold, hold, hold, silence, four times), the playhead moving while
+    // the sequencer plays
     const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
     await expect(steps).toHaveCount(16);
     for (const k of [0, 4, 8, 12]) {
-      await expect(steps.nth(k)).toHaveAccessibleName(`step ${k + 1}: ×1`);
-      await expect(steps.nth(k + 1)).toHaveAccessibleName(`step ${k + 2}: ×1`);
-      await expect(steps.nth(k + 2)).toHaveAccessibleName(`step ${k + 3}: ×2`);
-      await expect(steps.nth(k + 3)).toHaveAttribute("aria-pressed", "false");
+      for (const j of [0, 1, 2]) await expect(steps.nth(k + j)).toHaveAccessibleName(`step ${k + j + 1}: hold`);
+      await expect(steps.nth(k + 3)).toHaveAccessibleName(`step ${k + 4}: silence`);
     }
     // the source synth plays into it and the gate sets the ducker
     const peak = page.getByRole("meter", { name: "left peak" });
@@ -416,8 +414,8 @@ test.describe("an effect for the tape track", () => {
     await tape.getByRole("button", { name: "clear" }).click();
     await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(0);
     await tape.getByRole("button", { name: "reset steps" }).click();
-    await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(12);
-    await expect(steps.nth(2)).toHaveAccessibleName("step 3: ×2");
+    await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(16);
+    await expect(steps.nth(3)).toHaveAccessibleName("step 4: silence");
     const transport = tape.getByRole("button", { name: "sequencer plays" });
     await expect(transport).toHaveAttribute("aria-pressed", "true");
     await transport.click();

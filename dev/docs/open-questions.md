@@ -203,12 +203,15 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    patterns the device wrote** (Q-50), write it, verify by read-back, switch to it. Expect tape = our FX in those
    patterns. Then repeat with the FX **removed from tape's slot map**: does the OS still run a plug id that only the
    project names (`FUN_80107e20` re-selects tracks 8–11 from the project) [inferred]?
-4. With `gater` (the first effect built for tape) on the marked tracks: the dry signal is replaced, not doubled
-   (level 255: silence between the gates; level 0: the tracks as without tape; 128: half and half); no click when
-   the plug is selected, at play and stop, or when the level moves; mute tape: the marked tracks come back dry.
-5. Program tape steps with notes on different keys: each step opens the gate as its key says (the hold key for the
-   note's length, ×¼ … ×4, the ratchets, left/right, the half-volume octave); live keys gate too with the sequencer
-   stopped; the steps stay with the pattern after a restart. Is the hold gate's length the step's note length?
+4. With `gater` (the first effect built for tape) on the marked tracks: nothing programmed, the tracks pass as without
+   tape (same loudness); the dry signal is replaced, not doubled (level 255: silence on a silence step; level 0: the
+   tracks as without tape; 128: half and half); no click when the plug is selected, at play and stop, or when the
+   level moves; mute tape: the marked tracks come back dry.
+5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (hold at 100, 75,
+   50, 25 %, silence, ping-pong, the ratchets, hold left/right; both octaves alike) and the tracks pass after it;
+   live keys gate too with the sequencer stopped; the steps stay with the pattern after a restart. Can a tape note be
+   shorter than a step? Does a note's gate end where the sequencer ends the note, and do holds on consecutive steps
+   (same key) join with no gap (the note-off and next note-on order at a step's edge)?
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.
 Rollback: write the original project; tape + black key 1; restore the slot map.

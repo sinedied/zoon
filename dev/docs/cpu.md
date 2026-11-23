@@ -50,7 +50,7 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 | `dist` on tape | TE | **~464** | estimate | four stages × 2× oversampling: 4 × 127 iterations of 56 slots |
 | `crush` on tape | TE | ~64 | estimate | |
 | `chorus2` on tape | TE | ~74 | estimate | |
-| [`gater`](../../engines/gater/README.md) | zoon | 14 closed, ~50 open, ~105 on its edges; 172 max | `opz cycles` | |
+| [`gater`](../../engines/gater/README.md) v4 | zoon | ~63 passing, or a gate open or closed; more on its edges, 157 max (ping-pong hits shorter than an edge) | `opz cycles` | |
 | [`grit`](../../engines/grit/README.md) | zoon | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
 | [`orbit`](../../engines/orbit/README.md) v3 | zoon | steady / max: chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus 129 / 133, ensemble 176 / 181, phaser 2, 4 at 122 / 171, 154 / 203; off 18; a key change ≤ 249 in the stock cases | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6). v3: 4 stages at most, a 32 × 16 multiply per stage, the return's clamps as saturating shifts |
 

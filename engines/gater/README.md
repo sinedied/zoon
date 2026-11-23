@@ -1,47 +1,55 @@
 # gater
 
-A trance gate for the tape track, programmed with the tape's own 16-step sequencer: every note on the tape track opens
-the gate on the tracks marked for tape, and the key it is on picks the gate: held for the note's length, a length from
-a quarter to four times P1's, half volume, a ratchet of 2 to 4 hits, or one side only.
+A trance gate for the tape track, programmed with the tape's own 16-step sequencer: the tracks marked for tape pass
+untouched until a note plays on the tape track, and while it lasts its key holds them at a volume, cuts them, ratchets
+them or sends them to one side; the sequencer's note lengths say how long.
 
 | | |
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 0). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 21 (10 KB) |
-| Plug id | 62906 (test), version 3 |
+| Plug id | 62906 (test), version 4 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
-| Programming | put notes on the tape track's steps (or play its keys live): each note opens the gate once. The sequencer's own step length, note length and pattern length shape the rhythm, and everything is saved with the pattern. With no note the gate stays closed |
-| P1 **length** | how long a gate stays open: 2 % to 100 % of a sixteenth at the tempo (the preset: 55 %); the keys multiply it |
-| P2 **shape** | the edges: hard at 0 (1 ms, no clicks), softer and longer up to a pumping swell at 255 (45 % of the gate to rise, 50 % to fall) |
+| Programming | put notes on the tape track's steps (or play its keys live). A note acts from its start to the end of the step its release falls in; then the tracks pass again. With no note (nothing programmed, the sequencer stopped) they pass untouched. The sequencer's step length, note length and pattern length shape the rhythm, and everything is saved with the pattern |
+| P1 **length** | how much of each step (or of each ratchet hit) stays open while a note lasts: 2 % to 100 % (the preset: 55 %). At 100 % only the note's own length cuts a hold, and ratchets have no gaps |
+| P2 **shape** | the edges: hard at 0 (1 ms, no clicks), softer and longer up to a pumping swell at 255 (45 % of the open time to rise, 50 % to fall) |
 | Level | **dry/wet**: 0 the marked tracks as without tape, 128 half dry, half gated, 255 only the gated signal. It is the tape **ducker**: the engine takes the marked tracks' dry signal away by that much and plays the gated signal in its place, so nothing doubles, and the gate keeps their loudness |
 | Pan | the gated signal's left/right balance (TE's law) |
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the gated signal (a tape FX2 send crossfades it out of the main mix, as the OS does) |
 | Mute | muting the tape lets the marked tracks through, ungated |
 | Memory | none (`memRequest` 0) |
-| CPU | `opz cycles` (target 150, 200 at the worst): about 14 cycles per sample while the gate is closed, about 50 while it is open, about 105 on its edges or while the output gain ramps after `init`; 172 at most |
+| CPU | `opz cycles` (target 150, 200 at the worst): about 63 cycles per sample while the tracks pass or a gate sits open or closed; edges cost more, 157 at the worst (ping-pong hits shorter than an edge, P1 at 0) |
 
-The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
+The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24; both
+octaves alike):
 
-| Keys | White (F to E) | Black (F# to D#) |
-|---|---|---|
-| first octave | **hold** (open while the note lasts: the sequencer's gate time), ×¼, ×½, ×1, ×1½, ×2, ×4 of P1's length | ratchet 2, 3, 4 (that many hits in a sixteenth, each P1's share of its slot), left only, right only |
-| second octave | the same seven at half volume | the same five at half volume |
+| White (F to E) | | Black (F# to D#) | |
+|---|---|---|---|
+| 1 | **hold**: open at 100 % | 1 | **ratchet 2**: 2 hits per step |
+| 2 | hold 75 % | 2 | ratchet 3 |
+| 3 | hold 50 % | 3 | ratchet 4 |
+| 4 | hold 25 % | 4 | **hold left**: the right side cut |
+| 5 | **silence**: cut | 5 | **hold right**: the left side cut |
+| 6 | **ping-pong 2**: 2 hits per step, left then right | | |
+| 7 | ping-pong 4 | | |
 
-Each row: `length` (% of P1's length; 0 = hold), `level` (%), `hits` (1–4; a hold ratchet repeats while the note
-lasts) and `side` (both, left, right, or ping-pong: left and right in turn). Velocity is ignored: the key sets the
-volume. The latest note starts a new gate from where the last one is (no click).
+Each row: `level` (% when open; 0 = silence), `hits` (per step, each open for P1's share of it) and `side` (both,
+left, right, or ping-pong: left and right in turn). Velocity is ignored: the key sets the volume. A newer note takes
+over from where the gate is (no click); a note still held when a later one is released plays on.
 
 Preset ([presets.json](presets.json)): `gater`, slot 0 index 0 (the only one the OP-Z applies on the tape):
 length 140 (55 %), shape 0, level 255 (only the gated signal), pan centre.
 
-Tests ([tests/](tests/)): `basic` (×1 on every step: the classic chop), `keys` (all 24 keys), `hold` (notes of 1 to 4
-steps on the hold key), `shape` (P1 and P2 across their range), `drywet` (in the OS chain: the marked lead replaced at
-level 255, half and half at 128, dry at 0), `mute`, `stopped` (live keys with the sequencer stopped) and `extremes`
-(every byte 0 and 255, every key, notes 0 and 127, 200 BPM, half gain).
+Tests ([tests/](tests/)): `basic` (the classic trance gate, hold hold hold silence, then the tracks passing), `keys`
+(all 24 keys, passing between them), `hold` (holds of half a step to 4 steps at P1 100 % and 55 %, the volumes, a
+2-step silence), `pass` (no note: the marked lead as without tape, in the OS chain), `shape` (P1 and P2 across their
+range), `drywet` (in the OS chain: the marked lead replaced at level 255, half and half at 128, dry at 0), `mute`,
+`stopped` (live keys with the sequencer stopped) and `extremes` (every byte 0 and 255, every key, notes 0 and 127,
+200 BPM, half gain).
 
 In the workbench (`npm run bench`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
-step plays the last key tapped while the sequencer runs; it starts as the classic trance gate, ×1 ×1 ×2 and a rest,
-four times) and the ducker.
+step plays the last key tapped for one step while the sequencer runs; it starts as the classic trance gate, hold,
+hold, hold, silence, four times) and the ducker.
 
 ## How it works
 
@@ -51,12 +59,19 @@ four times) and the ducker.
   outputs `in × e × gate`, with `e` the ducker it set one block earlier, the one the OS applies now: the marked tracks
   sound `in × (1 − e + e × gate)`. The gated signal goes through the drum/synth bus's soft clip (`x + (x − x³)/2`), as
   the dry signal does before the OS adds the tape, so turning the level up keeps the loudness.
-- **The gate.** A note (from the next block) restarts the hit counter. Per sample the gate's target is the key's level
-  while inside a hit's open time (hold: while the note lasts), else 0; the gate moves towards it no faster than the
-  rise and fall slopes (P2, never shorter than 1 ms), so a new note, key or knob never clicks. A sixteenth is the
-  tempo's (key 4); ratchets space their hits by a sixteenth / hits.
-- **CPU.** The block is cut where the gate's target changes (a hit starts, an open time ends). A closed, silent
-  block writes zeros; a stretch where the gate sits at its target and the gain is still costs the bus shape and one
-  multiply per sample; only the edges and the gain's ramp run the full maths. All three give the same bits.
+- **The gate.** With no note the gate is open at 100 % on both sides: the tracks pass. A note (from the next block)
+  starts its first step: each step it covers is cut into the key's hits (a step / hits apart), and the gate's target is
+  the key's level on the key's side(s) inside a hit's open time (P1's share of the hit), else 0. Its release ends it at
+  the end of that step: closed until then, then the gate passes again. A release within a tick and a block of a step's
+  edge counts as on it, so notes of whole steps leave no gap. After each step's end the gate holds where it is for two
+  blocks: the note-off or the next note arrives with the block, not with the sample. The gate moves towards its target
+  no faster than the rise and fall slopes (P2, never shorter than 1 ms), so a new note, key or knob never clicks. A step
+  is the tempo's sixteenth (key 4), counted from the note's start (a sequenced note starts on its step).
+- **Note order.** A note-off of the same key that arrives just after that key was struck again is the old note's: the
+  new one plays on. A note re-sent with velocity 0 (the OS does this for a note still held when a later one is
+  released) takes over again without restarting its steps.
+- **CPU.** The block is cut where the gate's target changes (a step or hit starts, an open time ends). A stretch where
+  the gate sits at its target costs the bus shape and one multiply per sample (zeros when closed); only the edges run
+  the full maths, and a gliding output gain (after a pan or gain change) one add more.
 - Like TE's tape it writes the freeze byte (`!playing`) every block. It ignores note 255, which the OS sends right
-  after `init` when the plug is selected, and the velocity-0 re-sends of a held note.
+  after `init` when the plug is selected.

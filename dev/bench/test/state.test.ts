@@ -231,8 +231,8 @@ describe("state", () => {
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
-  it("starts the tape grid as the classic trance gate: x1 x1 x2 and a rest, four times", () => {
-    expect(defaultTapeSteps()).toEqual([6, 6, 9, -1, 6, 6, 9, -1, 6, 6, 9, -1, 6, 6, 9, -1]);
+  it("starts the tape grid as the classic trance gate: hold, hold, hold, silence, four times", () => {
+    expect(defaultTapeSteps()).toEqual([0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 7]);
     expect(initialState().tapeSteps).toEqual(defaultTapeSteps());
   });
 

@@ -2,12 +2,12 @@
   "name": "gater",
   "kind": "fx",
   "tape": true,
-  "summary": "Trance gate for the tape track, programmed with its 16-step sequencer: each key a gate length, volume or ratchet.",
+  "summary": "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds, silences or ratchets.",
   "memoryslot": 21,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62906,
-    "version": 3,
+    "version": 4,
     "name": "gater",
     "trackmask": 1024,
     "flags": 0,
@@ -16,101 +16,96 @@
   "presets": "presets.json",
   "doc": {
     "type": "sequenced trance gate",
-    "p1": { "text": "Gate length, from 2 to 100 % of a sixteenth. The keys multiply it." },
+    "p1": {
+      "text": "How much of each step, or of each ratchet hit, stays open: 2 to 100 %. At 100 % only the note's length cuts it."
+    },
     "p2": { "text": "Gate edges: hard at 0, then softer up to a pumping swell." },
     "knobs": {
       "level": { "name": "dry/wet", "text": "The marked tracks as without tape at 0, only the gated signal at 255." }
     },
     "keys": {
       "name": "gate",
-      "text": "Each note opens the gate once, as its key says: hold it for the note, a length, ratchets or one side. The upper octave plays the same at half volume."
+      "text": "The tracks pass until a note plays: its key holds them at a volume, cuts them, ratchets or pans them while it lasts. Both octaves alike."
     }
   },
   "tables": [
     {
       "name": "keys",
-      "description": "what a note on each key does (white 1-7: hold and lengths; 8-14: the same at half volume; black: ratchets and sides, then at half volume)",
+      "description": "what a note on each key does while it lasts (white: hold at 100, 75, 50, 25 %, silence, ping-pong 2 and 4; black: ratchets 2, 3, 4, hold left, hold right; both octaves alike)",
       "follow": "key",
       "rows": [
         "hold",
         "ratchet 2",
-        "×1/4",
+        "hold 75 %",
         "ratchet 3",
-        "×1/2",
+        "hold 50 %",
         "ratchet 4",
-        "×1",
-        "×1.5",
-        "left",
-        "×2",
-        "right",
-        "×4",
-        "hold half",
-        "ratchet 2 half",
-        "×1/4 half",
-        "ratchet 3 half",
-        "×1/2 half",
-        "ratchet 4 half",
-        "×1 half",
-        "×1.5 half",
-        "left half",
-        "×2 half",
-        "right half",
-        "×4 half"
+        "hold 25 %",
+        "silence",
+        "hold left",
+        "ping-pong 2",
+        "hold right",
+        "ping-pong 4",
+        "hold",
+        "ratchet 2",
+        "hold 75 %",
+        "ratchet 3",
+        "hold 50 %",
+        "ratchet 4",
+        "hold 25 %",
+        "silence",
+        "hold left",
+        "ping-pong 2",
+        "hold right",
+        "ping-pong 4"
       ],
       "columns": [
-        {
-          "name": "length",
-          "min": 0,
-          "max": 800,
-          "unit": "%",
-          "description": "how long each hit stays open, in % of P1's length; 0 = hold: open until the note ends"
-        },
         {
           "name": "level",
           "min": 0,
           "max": 100,
           "unit": "%",
-          "description": "the gate's volume when open"
+          "description": "the gate's volume when open; 0 = silence"
         },
         {
           "name": "hits",
           "min": 1,
           "max": 4,
-          "description": "hits in a sixteenth: 1, or a ratchet of 2 to 4 (a hold ratchet repeats while the note lasts)"
+          "description": "hits per step: 1, or a ratchet of 2 to 4, each open for P1's share of it"
         },
         {
           "name": "side",
           "min": 0,
           "max": 3,
           "labels": ["both", "left", "right", "ping-pong"],
-          "description": "which channels open: both, one side, or left and right in turn"
+          "description": "which channels open: both, one side (the other cut), or left and right in turn"
         }
       ],
       "values": [
-        [0, 100, 1, 0],
-        [100, 100, 2, 0],
-        [25, 100, 1, 0],
-        [100, 100, 3, 0],
-        [50, 100, 1, 0],
-        [100, 100, 4, 0],
-        [100, 100, 1, 0],
-        [150, 100, 1, 0],
-        [100, 100, 1, 1],
-        [200, 100, 1, 0],
-        [100, 100, 1, 2],
-        [400, 100, 1, 0],
-        [0, 50, 1, 0],
-        [100, 50, 2, 0],
-        [25, 50, 1, 0],
-        [100, 50, 3, 0],
-        [50, 50, 1, 0],
-        [100, 50, 4, 0],
-        [100, 50, 1, 0],
-        [150, 50, 1, 0],
-        [100, 50, 1, 1],
-        [200, 50, 1, 0],
-        [100, 50, 1, 2],
-        [400, 50, 1, 0]
+        [100, 1, 0],
+        [100, 2, 0],
+        [75, 1, 0],
+        [100, 3, 0],
+        [50, 1, 0],
+        [100, 4, 0],
+        [25, 1, 0],
+        [0, 1, 0],
+        [100, 1, 1],
+        [100, 2, 3],
+        [100, 1, 2],
+        [100, 4, 3],
+        [100, 1, 0],
+        [100, 2, 0],
+        [75, 1, 0],
+        [100, 3, 0],
+        [50, 1, 0],
+        [100, 4, 0],
+        [25, 1, 0],
+        [0, 1, 0],
+        [100, 1, 1],
+        [100, 2, 3],
+        [100, 1, 2],
+        [100, 4, 3]
       ]
     }
   ]
