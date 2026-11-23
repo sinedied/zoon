@@ -1,6 +1,6 @@
-# gater: holds follow the sequencer's note lengths. P1 at 100 %: a half-step note opens half its step and cuts the
+# gater: holds follow the sequencer's note lengths, whatever P1: a half-step note opens half its step and cuts the
 # rest; notes of 2 and 1.5 steps stay open with no gap at the step edges; holds at 75, 50 and 25 %; a 2-step silence.
-# Then P1 at 55 %: a 4-step hold opens 55 % of each step. The tracks pass between the notes.
+# Then P1 at 55 %: a 4-step hold still stays open all along (P1 shapes only ratchet hits). The tracks pass between.
 tempo 120
 steps 24
 tail 0.5
@@ -24,8 +24,7 @@ expect silence 10.1 11.95
 expect sound 13 14.45
 expect silence 14.6 14.95
 expect sound 15.1 15.9
-expect silence 18.7 18.95
-expect silence 19.7 19.95
+expect sound 16 19.9
 expect sound 20.1 24
 expect ducker 1 24 0.99 1
 expect peak_below 0

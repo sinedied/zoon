@@ -2,18 +2,17 @@
  * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer. The tracks marked
  * for tape pass untouched until a note plays on the tape track; the key decides what the gate does while it lasts.
  *
- *   P1     length    how much of each step (or of each ratchet hit) stays open, 2 % .. 100 %: at 100 % only the
- *                    note's own length cuts a hold
- *   P2     shape     hard edges (0) .. soft, long edges up to a pumping swell (255)
+ *   P1     length    how much of each ratchet or ping-pong hit stays open, 2 % .. 100 % (holds follow the note)
+ *   P2     shape     hard edges (0) .. soft, long edges up to a pumping swell (255), scaled to P1's share of a hit
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
  *   keys   one row each in the "keys" table (white: hold at 100, 75, 50, 25 %, silence, ping-pong of 2 and 4 hits;
  *          black: ratchets of 2, 3, 4 hits, hold left, hold right; the upper octave the same)
  *   filter, resonance, FX1/FX2 sends: the OS's, on the gated signal
  *
- * A note acts from its start to the end of the step its release falls in: each step it covers is cut into the key's
- * hits, each open for P1's share at the key's volume and side(s); after the release the gate stays closed to the end of
- * that step, then passes again. A release within a tick and a block of a step's edge counts as on it, so a note that
+ * A note acts from its start to the end of the step its release falls in: a hold (and silence) stays at the key's
+ * volume on its side(s) while the note lasts; a ratchet or ping-pong cuts each step it covers into the key's hits, each
+ * open for P1's share. After the release the gate stays closed to the end of that step, then passes again. A release within a tick and a block of a step's edge counts as on it, so a note that
  * lasts whole steps leaves no gap. Steps count from the note's start (a sequenced note starts on its step).
  *
  * How it replaces the tracks (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends
@@ -216,7 +215,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t side = clampi(opz_table(KEYS, key, SIDE), SIDE_BOTH, SIDE_PINGPONG);
     uint32_t spacing = hits > 1 ? (uint32_t)opz_mul_q31((fract32)step, k_inv_hits[hits]) : step;
     fract32 fraction = opz_add_q31(OPZ_ONE / 50, opz_mul_q31(opz_param_q31(params[OPZ_P_P1]), OPZ_ONE / 50 * 49));
-    uint32_t open = (uint32_t)opz_mul_q31(fraction, (fract32)spacing);
+    uint32_t share = (uint32_t)opz_mul_q31(fraction, (fract32)spacing);   /* P1's share of a hit */
+    uint32_t open = hits > 1 ? share : spacing;               /* a hold stays open while its note lasts */
     if (spacing - open <= EDGE) open = spacing;              /* no gap shorter than an edge */
 
     /* ---- the note's place: tempo changes, a late old note-off's window, its release ---- */
@@ -237,10 +237,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
-    /* ---- P2: the edges, from 1 ms to a swell (45 % of the open time up, 50 % down) ---- */
+    /* ---- P2: the edges, from 1 ms to a swell (45 % of P1's share up, 50 % down) ---- */
     fract32 sh = opz_param_q31(params[OPZ_P_P2]);
-    int32_t a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)open);
-    int32_t r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)open);
+    int32_t a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
+    int32_t r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
     fract32 up = (fract32)opz_div_one_by((uint32_t)(a > EDGE ? a : EDGE));
     fract32 down = (fract32)opz_div_one_by((uint32_t)(r > EDGE ? r : EDGE));
 
