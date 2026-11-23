@@ -166,8 +166,25 @@ export interface DocKeys {
 }
 
 /**
+ * A fold at the end of the engine's entry, closed until opened: what its one-line rows can't hold (each key's P1 and
+ * P2 on an engine whose keys play different effects). A paragraph, a table, or both.
+ */
+export interface DocNote {
+  /** On the fold. */
+  title: string;
+  /** One paragraph, before the table. */
+  text?: string;
+  /** The table's headers; one naming a knob ("p1", "p2", "level"…) shows its dial. */
+  columns?: string[];
+  /** The table's rows, a cell per column ("" for none). */
+  rows?: string[][];
+  /** The rows are the 24 keys, F to E twice: each shows its key and its name from the key map before its cells. */
+  keys?: boolean;
+}
+
+/**
  * plug.json "doc": the engine's entry on the app's engines page, modelled on TE's OP-Z reference: a type line, P1 and
- * P2, the knobs that differ from the OS default, and a key map from the key table.
+ * P2, the knobs that differ from the OS default, a key map from the key table, and notes.
  */
 export interface EngineDoc {
   /** TE's type line: two to four lowercase words ("seven-saw supersaw"). */
@@ -178,6 +195,8 @@ export interface EngineDoc {
   knobs?: Partial<Record<DocKnob, DocParam>>;
   /** The key map; `false`: none. Without it, an engine whose key table follows the key fails validation. */
   keys?: DocKeys | false;
+  /** Folds under the knobs and keys, closed until opened. */
+  notes?: DocNote[];
 }
 
 /** The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx". */

@@ -285,7 +285,8 @@ export function validateTables(tables: unknown): Validation {
   return { errors, warnings };
 }
 
-const DOC_KEYS = ["type", "p1", "p2", "knobs", "keys"];
+const DOC_KEYS = ["type", "p1", "p2", "knobs", "keys", "notes"];
+const DOC_NOTE_KEYS = ["title", "text", "columns", "rows", "keys"];
 const DOC_PARAM_KEYS = ["name", "text", "zones"];
 const DOC_KEYS_KEYS = ["name", "text", "names"];
 
@@ -325,7 +326,7 @@ function checkDocParam(p: unknown, at: string, errors: string[], warnings: strin
 export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Validation {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (!isObject(doc)) return { errors: ["doc: an object { type, p1, p2, knobs?, keys? }"], warnings };
+  if (!isObject(doc)) return { errors: ["doc: an object { type, p1, p2, knobs?, keys?, notes? }"], warnings };
   for (const k of Object.keys(doc)) if (!DOC_KEYS.includes(k)) warnings.push(`doc: unknown field "${k}"`);
   if (typeof doc.type !== "string" || !doc.type.trim()) errors.push("doc.type: TE's type line, a few words");
   else if (doc.type.length > 32) warnings.push("doc.type: longer than 32 characters (two to four words)");
@@ -342,7 +343,56 @@ export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Vali
     }
   }
   checkDocKeys(doc.keys, tables, errors, warnings);
+  checkDocNotes(doc.notes, doc.keys === false, errors, warnings);
   return { errors, warnings };
+}
+
+function checkDocNotes(notes: unknown, noKeys: boolean, errors: string[], warnings: string[]): void {
+  if (notes === undefined) return;
+  if (!Array.isArray(notes) || notes.length < 1 || notes.length > 8) {
+    errors.push("doc.notes: 1–8 notes { title, text?, columns?, rows?, keys? }");
+    return;
+  }
+  notes.forEach((n: unknown, i) => {
+    const at = `doc.notes[${i}]`;
+    if (!isObject(n)) {
+      errors.push(`${at}: { title, text?, columns?, rows?, keys? }`);
+      return;
+    }
+    for (const k of Object.keys(n)) if (!DOC_NOTE_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
+    if (typeof n.title !== "string" || !n.title.trim()) errors.push(`${at}.title: what the fold holds, a few words`);
+    else if (n.title.length > 40) warnings.push(`${at}.title: longer than 40 characters`);
+    if (n.text !== undefined && (typeof n.text !== "string" || !n.text.trim())) errors.push(`${at}.text: a paragraph`);
+    else if (typeof n.text === "string" && n.text.length > 600) warnings.push(`${at}.text: longer than 600 characters`);
+    if (n.keys !== undefined && typeof n.keys !== "boolean") errors.push(`${at}.keys: true or false`);
+    if (n.columns === undefined && n.rows === undefined) {
+      if (n.text === undefined) errors.push(`${at}: a text, a table (columns and rows) or both`);
+      if (n.keys === true) errors.push(`${at}.keys: a table of 24 rows, one per key`);
+      return;
+    }
+    const columns = n.columns;
+    if (!Array.isArray(columns) || columns.length < 1 || columns.length > 6) {
+      errors.push(`${at}.columns: 1–6 headers`);
+      return;
+    }
+    if (!columns.every((c) => typeof c === "string" && c.trim())) errors.push(`${at}.columns: each a header`);
+    const rows = n.rows;
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 48) {
+      errors.push(`${at}.rows: 1–48 rows, a cell per column`);
+      return;
+    }
+    rows.forEach((row: unknown, r) => {
+      if (!Array.isArray(row) || row.length !== columns.length || !row.every((c) => typeof c === "string")) {
+        errors.push(`${at}.rows[${r}]: ${columns.length} cells, one per column ("" for none)`);
+      } else if (row.some((c: string) => c.length > 200)) {
+        warnings.push(`${at}.rows[${r}]: a cell longer than 200 characters`);
+      }
+    });
+    if (n.keys === true) {
+      if (rows.length !== 24) errors.push(`${at}.keys: 24 rows, one per key (F to E twice)`);
+      if (noKeys) errors.push(`${at}.keys: the doc has no key map (doc.keys is false)`);
+    }
+  });
 }
 
 function checkDocKeys(keys: unknown, tables: readonly unknown[], errors: string[], warnings: string[]): void {

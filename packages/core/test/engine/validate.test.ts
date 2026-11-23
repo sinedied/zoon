@@ -197,6 +197,28 @@ describe("validateManifest", () => {
     expect(check({ ...doc, colour: "red" }).warnings.join()).toMatch(/doc: unknown field "colour"/);
   });
 
+  it("checks the doc's notes", () => {
+    const keyRows = Array.from({ length: 24 }, (_, i) => [`p1 of ${i}`, ""]);
+    const names = Array.from({ length: 24 }, (_, i) => `key ${i}`);
+    const keyed = { ...doc, keys: { name: "effect", text: "x", names } };
+    const errors = (d: unknown) => validateManifest(manifest({ doc: d } as Partial<EngineManifest>)).errors.join("\n");
+    const note = { title: "by key", keys: true, columns: ["p1", "p2"], rows: keyRows };
+    expect(
+      validateManifest(manifest({ doc: { ...keyed, notes: [note, { title: "why", text: "a paragraph" }] } })),
+    ).toEqual({
+      errors: [],
+      warnings: [],
+    });
+    expect(errors({ ...doc, notes: [] })).toMatch(/doc.notes: 1–8 notes/);
+    expect(errors({ ...doc, notes: [{ title: "empty" }] })).toMatch(/doc.notes\[0\]: a text, a table/);
+    expect(errors({ ...doc, notes: [{ text: "x" }] })).toMatch(/doc.notes\[0\].title/);
+    expect(errors({ ...keyed, notes: [{ ...note, rows: [["a"], ...keyRows.slice(1)] }] })).toMatch(
+      /doc.notes\[0\].rows\[0\]: 2 cells/,
+    );
+    expect(errors({ ...keyed, notes: [{ ...note, rows: keyRows.slice(1) }] })).toMatch(/keys: 24 rows/);
+    expect(errors({ ...doc, keys: false, notes: [note] })).toMatch(/the doc has no key map/);
+  });
+
   it("checks versions, flags, trackmask and slot", () => {
     const errors = (m: EngineManifest) => validateManifest(m).errors.join("\n");
     expect(errors(manifest({ engine_version: 128 }))).toMatch(/engine_version/);
