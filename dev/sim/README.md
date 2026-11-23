@@ -278,6 +278,13 @@ slot window. The simulator stops on misaligned accesses, the NULL page, unmapped
 The host side is the same envelope model as opzsim's, in integers; the tempo key returns 120. Cycle counts are one per
 instruction (the simulator models no stalls or memory timing): read them as a floor, and keep a margin.
 
+**Inline asm.** opzsim and the goldens run an engine's C code natively, so they never run a `#if defined(__bfin__)`
+asm path: only its C fallback. The device bench hashes every rendered block's output per case (FNV-1a, outside the
+timed calls; `outHash` in `opz cycles --json`). Build a copy of the engine with the asm turned off (each
+`#if defined(__bfin__)` around asm made `#if 0`) and compare: the same hashes on every case mean the asm renders the
+fallback's bits on the device build. `opz cycles` plays one key or type per case: for an engine whose keys pick
+different loops, force each one in a copy and compare them all.
+
 **Engines without source.** `opz cycles --binary FILE.engine [--kind …] [--track fx1|fx2|tape]` runs an `.engine` file
 as it is: its image comes from the file's LDR blocks, into a temporary directory removed after the run (so a TE engine
 from a local backup never lands in the repository). The simulator runs the classic Blackfin ISA only: TE's engines are

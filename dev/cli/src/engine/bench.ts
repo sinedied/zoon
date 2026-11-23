@@ -119,6 +119,8 @@ export interface CaseResult {
   /** The longest `init` call (an effect clearing its buffer there does it with interrupts masked). */
   initMax: number;
   callbackCycles: number;
+  /** FNV-1a of every rendered block's output: the same for two builds that render the same bits. */
+  outHash: number;
 }
 
 /** A bench run of an engine image. */
@@ -442,6 +444,7 @@ function runImage(
     noteOffMax: k.off_max ?? 0,
     initMax: k.init_max ?? 0,
     callbackCycles: k.cb ?? 0,
+    outHash: k.out ?? 0,
   }));
   const stacks: Record<string, number> = {};
   for (const [k, name] of [

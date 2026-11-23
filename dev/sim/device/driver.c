@@ -659,6 +659,20 @@ __attribute__((noinline)) static void torn_states(const BenchCase *c, const uint
 
 /* ---- one case --------------------------------------------------------------------------------------------------- */
 
+/* FNV-1a over every rendered block's output (outside the timed calls): two builds of an engine that agree on every
+ * case's hash render the same bits, e.g. its inline asm against a copy with the asm turned off. */
+static uint32_t s_out_hash;
+
+static void hash_out(void)
+{
+    uint32_t h = s_out_hash;
+    for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) {
+        uint32_t v = (uint32_t)s_out[i];
+        for (int k = 0; k < 4; k++, v >>= 8) h = (h ^ (v & 0xffu)) * 16777619u;
+    }
+    s_out_hash = h;
+}
+
 __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
 {
     Stat all, steady, block, on, off, ini;
@@ -670,6 +684,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     stat_reset(&ini);
     uint32_t active_blocks = 0, dt;
     s_case = (uint32_t)idx;
+    s_out_hash = 2166136261u;
     seq_reset(idx);
     for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
     put("C");
@@ -793,6 +808,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
             if (c->retrigger) continue;               /* every voice has ended: wait for the next retrigger */
             break;
         }
+        hash_out();
         active_blocks++;
         stat_add(&block, total);
     }
@@ -815,6 +831,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     put_stat("off", &off);
     put_stat("init", &ini);
     kv("cb", s_cb_cycles);
+    kv("out", s_out_hash);
     line_end();
 }
 

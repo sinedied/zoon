@@ -115,6 +115,9 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the workbench has a tape
   block. Unheard on hardware (H-R2): say so.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
+- **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
+  asm, compare `opz cycles --json`'s `outHash` per case with a copy whose asm is turned off (dev/sim/README.md §
+  The device bench).
 - **One engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines in one
   slot overwrite each other. Don't reuse or move a released engine's slot.
 - **No version bump = no update:** the OP-Z only re-imports a plug whose version increased; replacing an engine

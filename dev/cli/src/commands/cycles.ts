@@ -32,7 +32,9 @@ treat the numbers as a floor.
   --kind KIND       with --binary: synth, drum or fx (default: fx for an effect, synth for an instrument)
   --track NAME      with --binary and an effect: fx1 (default), fx2 or tape
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
-  --json            print the results as JSON
+  --json            print the results as JSON, with each case's output hash (outHash): two builds of an engine
+                    with the same hashes render the same bits on the device build (its inline asm against a copy
+                    with the asm turned off, say), which the goldens can't show
 
 exit: 0 within budget, 1 over budget, crashed or build failed, 2 usage, 3 no toolchain (dev/toolchain/setup.sh)`;
 
@@ -43,6 +45,8 @@ export interface CycleSummary {
   meanPerSample: number;
   maxPerSample: number;
   verdict: "ok" | "tight" | "over";
+  /** The case's output hash (8 hex digits): equal across builds that render the same bits. */
+  outHash: string;
 }
 
 export function summarise(c: CaseResult, isFx: boolean): CycleSummary {
@@ -67,6 +71,7 @@ export function summarise(c: CaseResult, isFx: boolean): CycleSummary {
     meanPerSample: Math.round(mean * 10) / 10,
     maxPerSample: Math.round(max * 10) / 10,
     verdict,
+    outHash: c.outHash.toString(16).padStart(8, "0"),
   };
 }
 
