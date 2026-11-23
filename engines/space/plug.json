@@ -1,7 +1,7 @@
 {
   "name": "space",
   "kind": "fx",
-  "summary": "Flexible reverb, from small rooms to lush spaces, with grit and shimmer.",
+  "summary": "Reverb stretching from small rooms to outer space, with grit and shimmer.",
   "memoryslot": 11,
   "engine_version": 1,
   "plug": {
@@ -40,7 +40,7 @@
     }
   ],
   "doc": {
-    "type": "lush gritty shimmer reverb",
+    "type": "elastic space reverb",
     "p1": {
       "text": "Room size and decay together."
     },
