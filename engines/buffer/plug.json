@@ -157,35 +157,35 @@
         "columns": ["p1", "p2"],
         "rows": [
           ["", ""],
-          ["length 1/64 … 1/2", "pitch per repeat −12 … +12 st (centre none)"],
-          ["first repeat 1/32 … 1/4", "each repeat ×1 … ×½ (down to 9 ms)"],
-          ["chunk 1/32 … 1 bar", "speed ½× … 1× (centre) … 2×"],
-          ["slice 1/64 … 1/4", "chaos: 25 % … every slice (centre), then reversed, double and half-speed slices too"],
-          ["speed ½ … 1/16, the pitch kept", "grain 10 … 150 ms"],
-          ["grain 20 … 500 ms", "spread 0 … 1 s around the note's start"],
-          ["stop 1/32 … 2 bars", "brakes late (left) … linear (centre) … early (right)"],
-          ["length 1/16 … 1 bar", "speed 1× … 4× backwards"],
-          ["one stroke 1/2 … 1/32", "depth 5 … 200 ms"],
-          ["window 10 … 100 ms", "−12 … +12 st (centre unison)"],
-          ["grain 10 … 200 ms", "pitch scatter 0 … ±12 st, up to half the grains backwards"],
-          ["rate 0.05 … 10 Hz", "chorus, deeper to the left; flanger from the centre, more feedback to the right"],
-          ["time 1/64 … 1/2", "feedback 0 … 95 %, darker repeats"],
-          ["chunk 1/16 … 1/2", "feedback 0 … 95 %"],
-          ["pitch C1 … C6", "feedback −95 % (hollow) … +95 % (ringing)"],
-          ["rate 1/4 … 1/64", "open 10 … 90 %, edges from 1 ms to a swell"],
-          ["rate 1 bar … 1/32", "tremolo (left), half each (centre), auto-pan (right)"],
+          ["length 1/64 → 1/2", "pitch per repeat −12 → +12 st (centre none)"],
+          ["first repeat 1/32 → 1/4", "each repeat ×1 → ×½ (down to 9 ms)"],
+          ["chunk 1/32 → 1 bar", "speed ½× → 1× (centre) → 2×"],
+          ["slice 1/64 → 1/4", "chaos: 25 % → every slice (centre), then reversed, double and half-speed slices too"],
+          ["speed ½ → 1/16, the pitch kept", "grain 10 → 150 ms"],
+          ["grain 20 → 500 ms", "spread 0 → 1 s around the note's start"],
+          ["stop 1/32 → 2 bars", "brakes late (left) → linear (centre) → early (right)"],
+          ["length 1/16 → 1 bar", "speed 1× → 4× backwards"],
+          ["one stroke 1/2 → 1/32", "depth 5 → 200 ms"],
+          ["window 10 → 100 ms", "−12 → +12 st (centre unison)"],
+          ["grain 10 → 200 ms", "pitch scatter 0 → ±12 st, up to half the grains backwards"],
+          ["rate 0.05 → 10 Hz", "chorus, deeper to the left; flanger from the centre, more feedback to the right"],
+          ["time 1/64 → 1/2", "feedback 0 → 95 %, darker repeats"],
+          ["chunk 1/16 → 1/2", "feedback 0 → 95 %"],
+          ["pitch C1 → C6", "feedback −95 % (hollow) → +95 % (ringing)"],
+          ["rate 1/4 → 1/64", "open 10 → 90 %, edges from 1 ms to a swell"],
+          ["rate 1 bar → 1/32", "tremolo (left), half each (centre), auto-pan (right)"],
           [
             "model by quarters: overdrive, distortion, fuzz, wavefolder; each bright to dark across its quarter",
-            "drive 0 … +60 dB, the level held"
+            "drive 0 → +60 dB, the level held"
           ],
-          ["bits 12 … 1, counted from the signal's own level", "sample rate 44.1 … 1 kHz"],
-          ["20 Hz … 4 kHz", "glides over a bar: down 3 octaves (left) … none (centre) … up (right)"],
-          ["feedback 0 … 90 %", "shift −2 kHz … 0 (centre) … +2 kHz, finer near the centre"],
+          ["bits 12 → 1, counted from the signal's own level", "sample rate 44.1 → 1 kHz"],
+          ["20 Hz → 4 kHz", "glides over a bar: down 3 octaves (left) → none (centre) → up (right)"],
+          ["feedback 0 → 90 %", "shift −2 kHz → 0 (centre) → +2 kHz, finer near the centre"],
           [
-            "sweep 1/16 … 4 bars",
+            "sweep 1/16 → 4 bars",
             "low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right); more resonance towards each end"
           ],
-          ["chance of an effect per step, never … always", "seed: each value its own sequence of effects"]
+          ["chance of an effect per step, never → always", "seed: each value its own sequence of effects"]
         ]
       }
     ]

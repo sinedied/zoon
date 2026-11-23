@@ -27,29 +27,29 @@ octave replays the tape (the last seconds of the marked tracks), the upper one e
 | Key | Effect | P1 | P2 |
 |---|---|---|---|
 | F | **no effect** | | |
-| F# | **retrigger**: the slice at the note's start, repeated | length 1/64 … 1/2 | pitch per repeat −12 … +12 st (centre none) |
-| G | **roll**: a repeat that keeps getting shorter | first repeat 1/32 … 1/4 | each repeat ×1 … ×½ (to 9 ms) |
-| G# | **reverser**: the last chunk, backwards, chunk after chunk | chunk 1/32 … 1 bar | speed ½× … 1× (centre) … 2× |
-| A | **shuffler**: slices of the last 8 played out of order | slice 1/64 … 1/4 | chaos: 25 % … every slice (centre), then reversed, double and half-speed slices too |
-| A# | **stretcher**: slow motion, the pitch kept | speed ½ … 1/16 | grain 10 … 150 ms |
-| B | **freeze**: the instant at the note's start, held | grain 20 … 500 ms | spread 0 … 1 s around it |
-| C | **tape stop** | stop 1/32 … 2 bars | brakes late (left) … linear (centre) … early (right) |
-| C# | **backspin**: spun back, slowing to a stop | length 1/16 … 1 bar | speed 1× … 4× backwards |
-| D | **scratch**: back and forth behind the note's start | one stroke 1/2 … 1/32 | depth 5 … 200 ms |
-| D# | **pitch shift** | window 10 … 100 ms | −12 … +12 st (centre unison) |
-| E | **cloud**: grains from the last half second | grain 10 … 200 ms | pitch scatter 0 … ±12 st, up to half the grains backwards |
-| F | **modulation**: chorus or flanger | rate 0.05 … 10 Hz | chorus, deeper to the left; flanger (centre), more feedback to the right |
-| F# | **delay** | time 1/64 … 1/2 | feedback 0 … 95 %, darker repeats |
-| G | **reverse delay**: each chunk echoed backwards | chunk 1/16 … 1/2 | feedback 0 … 95 % |
-| G# | **comb**: a pitched resonance | pitch C1 … C6 | feedback −95 % (hollow) … +95 % (ringing) |
-| A | **gater** | rate 1/4 … 1/64 | open 10 … 90 %, edges from 1 ms to a swell |
-| A# | **tremolo/pan** | rate 1 bar … 1/32 | tremolo (left), half each (centre), auto-pan (right) |
-| B | **distortion** (its level held) | the model by quarters: overdrive, distortion, fuzz, wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 … +60 dB (the `drive` tweak; the wavefolder's half of it) |
-| C | **lofi** | bits 12 … 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 … 1 kHz |
-| C# | **ring mod** | 20 Hz … 4 kHz | glides over a bar: down 3 octaves (left) … none (centre) … up (right) |
-| D | **freq shifter** (mono) | feedback 0 … 90 % | shift −2 kHz … 0 (centre) … +2 kHz, finer near the centre |
-| D# | **filter sweep** over the note | sweep 1/16 … 4 bars | low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right); resonance grows towards each end |
-| E | **random**: an effect per step | chance per step, never … always | seed: each value its own sequence |
+| F# | **retrigger**: the slice at the note's start, repeated | length 1/64 → 1/2 | pitch per repeat −12 → +12 st (centre none) |
+| G | **roll**: a repeat that keeps getting shorter | first repeat 1/32 → 1/4 | each repeat ×1 → ×½ (to 9 ms) |
+| G# | **reverser**: the last chunk, backwards, chunk after chunk | chunk 1/32 → 1 bar | speed ½× → 1× (centre) → 2× |
+| A | **shuffler**: slices of the last 8 played out of order | slice 1/64 → 1/4 | chaos: 25 % → every slice (centre), then reversed, double and half-speed slices too |
+| A# | **stretcher**: slow motion, the pitch kept | speed ½ → 1/16 | grain 10 → 150 ms |
+| B | **freeze**: the instant at the note's start, held | grain 20 → 500 ms | spread 0 → 1 s around it |
+| C | **tape stop** | stop 1/32 → 2 bars | brakes late (left) → linear (centre) → early (right) |
+| C# | **backspin**: spun back, slowing to a stop | length 1/16 → 1 bar | speed 1× → 4× backwards |
+| D | **scratch**: back and forth behind the note's start | one stroke 1/2 → 1/32 | depth 5 → 200 ms |
+| D# | **pitch shift** | window 10 → 100 ms | −12 → +12 st (centre unison) |
+| E | **cloud**: grains from the last half second | grain 10 → 200 ms | pitch scatter 0 → ±12 st, up to half the grains backwards |
+| F | **modulation**: chorus or flanger | rate 0.05 → 10 Hz | chorus, deeper to the left; flanger (centre), more feedback to the right |
+| F# | **delay** | time 1/64 → 1/2 | feedback 0 → 95 %, darker repeats |
+| G | **reverse delay**: each chunk echoed backwards | chunk 1/16 → 1/2 | feedback 0 → 95 % |
+| G# | **comb**: a pitched resonance | pitch C1 → C6 | feedback −95 % (hollow) → +95 % (ringing) |
+| A | **gater** | rate 1/4 → 1/64 | open 10 → 90 %, edges from 1 ms to a swell |
+| A# | **tremolo/pan** | rate 1 bar → 1/32 | tremolo (left), half each (centre), auto-pan (right) |
+| B | **distortion** (its level held) | the model by quarters: overdrive, distortion, fuzz, wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 → +60 dB (the `drive` tweak; the wavefolder's half of it) |
+| C | **lofi** | bits 12 → 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 → 1 kHz |
+| C# | **ring mod** | 20 Hz → 4 kHz | glides over a bar: down 3 octaves (left) → none (centre) → up (right) |
+| D | **freq shifter** (mono) | feedback 0 → 90 % | shift −2 kHz → 0 (centre) → +2 kHz, finer near the centre |
+| D# | **filter sweep** over the note | sweep 1/16 → 4 bars | low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right); resonance grows towards each end |
+| E | **random**: an effect per step | chance per step, never → always | seed: each value its own sequence |
 
 The knobs turn without clicks: a new delay time crossfades its taps (23 ms), the tape stop's, backspin's and filter
 sweep's lengths change their speed, not where they are, every feedback ramps per sample, and a knob crossing a mode
