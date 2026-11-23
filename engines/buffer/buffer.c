@@ -166,7 +166,8 @@ typedef union Fx {
         uint32_t quiet, tail, span, xf;
         uint8_t alt;                    /* modulation: the flanger playing (else the chorus) */
     } ec;
-    struct { fract32 env; uint32_t pos, end; } gt;     /* end: a hold's or silence's tail, closed up to there */
+    struct { fract32 env; uint32_t pos, end, ka, kr; fract32 up, down; } gt;   /* end: a hold's or silence's tail,
+                                                        closed up to there; up, down: the edges' steps for ka, kr */
     struct { uint32_t phase; fract32 g[2]; } tr;
     struct {
         fract32 m1[2], m2[2];           /* the RAT's filter per channel (lp, s, Q31); the overdrive's high-pass */
@@ -345,6 +346,18 @@ static inline fract32 mul_lo(fract32 a, fract32 d)
     return r;
 #else
     return (fract32)(((int64_t)d * (int16_t)(a & 0xffff)) >> 15);
+#endif
+}
+
+/* Both lanes of a x g's high half (Q15, truncated): vmul(a, vsplat(g >> 16)) in one instruction. */
+static inline v2 vmul_h(v2 a, fract32 g)
+{
+#if defined(__bfin__)
+    v2 r;
+    __asm__("%0.H = %1.H * %2.H, %0.L = %1.L * %2.H (T);" : "=d"(r) : "d"(a), "d"(g));
+    return r;
+#else
+    return vmul(a, vsplat(g >> 16));
 #endif
 }
 
@@ -984,15 +997,29 @@ static void gater_render(State *s, const Ctx *c, v2 *y)
     uint32_t open = hold || mute ? ticks(c, 24) : (uint32_t)opz_mul_q31((fract32)period, 0x0ccccccd + opz_mul_q31(c->q2, 0x66666666));
     int32_t a = opz_mul_q31(opz_mul_q31(c->q2, 0x39999999), (fract32)open);
     int32_t r = opz_mul_q31(c->q2 >> 1, (fract32)open);
-    fract32 up = (fract32)opz_div_one_by((uint32_t)(a > EDGE ? a : EDGE));
-    fract32 down = (fract32)opz_div_one_by((uint32_t)(r > EDGE ? r : EDGE));
-    fract32 env = g->env;
+    uint32_t ka = (uint32_t)(a > EDGE ? a : EDGE), kr = (uint32_t)(r > EDGE ? r : EDGE);
+    if (ka != g->ka) g->ka = ka, g->up = (fract32)opz_div_one_by(ka);      /* the edges' steps, when they change */
+    if (kr != g->kr) g->kr = kr, g->down = (fract32)opz_div_one_by(kr);
+    fract32 up = g->up, down = g->down, env = g->env;
     uint32_t pos = g->pos;
-    for (uint32_t i = 0; i < BLOCK; i++, pos++) {
+    const v2 *x = c->x;
+    for (v2 *o = y, *end = y + BLOCK; o < end;) {            /* runs of one way, each without a branch */
         if (pos >= period) pos = 0;
-        if (!mute && (hold || pos < open)) env = OPZ_ONE - env > up ? env + up : OPZ_ONE;
-        else env = env > down ? env - down : 0;
-        y[i] = vmul(c->x[i], vsplat(env >> 16));
+        int on = !mute && (hold || pos < open);
+        uint32_t n = (on && !hold ? open : period) - pos, left = (uint32_t)(end - o);
+        if (n > left) n = left;
+        pos += n;
+        if (on)
+            for (uint32_t i = 0; i < n; i++) {
+                env = opz_add_q31(env, up);                  /* rising: saturates at 1 */
+                *o++ = vmul_h(*x++, env);
+            }
+        else
+            for (uint32_t i = 0; i < n; i++) {
+                env -= down;
+                env = env < 0 ? 0 : env;                     /* falling to 0 */
+                *o++ = vmul_h(*x++, env);
+            }
     }
     g->env = env;
     g->pos = pos;
