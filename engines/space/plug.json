@@ -40,7 +40,7 @@
     }
   ],
   "doc": {
-    "type": "elastic space reverb",
+    "type": "elastic void reverb",
     "p1": {
       "text": "Room size and decay together."
     },
