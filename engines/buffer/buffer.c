@@ -837,8 +837,9 @@ static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const
     int32_t send = e->send, ds = send_step(s);
     int ok = (uint32_t)(d0 > d1 ? d0 : d1) <= ef;
     v2 k = vsplat(0x5000), lp = V(e->lp);
+    const v2 *xp = c->x;
     for (uint32_t i = 0; i < BLOCK; i++, w++, send += ds, f += df) {
-        v2 x = c->x[i], t = vsplat(0);
+        v2 x = *xp++, t = vsplat(0);
         if (ok || (uint32_t)d0 <= ef + i) t = V(line[(w - (uint32_t)d0) & ECHO_MASK]);
         if (xfade) {
             v2 t1 = vsplat(0);
@@ -848,7 +849,7 @@ static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const
         }
         lp = vadd(lp, vmul(vsub(t, lp), k));                 /* the repeats darken */
         line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(lp, vsplat(f >> 16))));
-        y[i] = vadd(x, vhalf(t));
+        *y++ = vadd(x, vhalf(t));
         pk |= W(vabs(t));
     }
     e->lp = W(lp);
@@ -892,11 +893,12 @@ static void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
     int32_t dd = (d1 - d) >> 6, send = e->send, ds = send_step(s), ok = all_valid(s, d, d1), df;
     int32_t f = mul15(c->b2 >> 16, 31130), fq = fb_ramp(&e->fb, f * 65536, &df);
     v2 k = vsplat(absi(f) >> 2);
+    const v2 *xp = c->x;
     for (uint32_t i = 0; i < BLOCK; i++, w++, d += dd, send += ds, fq += df) {
-        v2 x = c->x[i], t = vsplat(0);
+        v2 x = *xp++, t = vsplat(0);
         if (ok || (uint32_t)(d >> FRAC) + 2 <= ef + i) t = tapv(line, ECHO_MASK, (w << FRAC) - (uint32_t)d);
         line[w & ECHO_MASK] = W(vlimit(vadd(vmul(x, vsplat(send)), vmul(t, vsplat(fq >> 16))), k));
-        y[i] = vadd(vhalf(x), vhalf(t));
+        *y++ = vadd(vhalf(x), vhalf(t));
         pk |= W(vabs(t));
     }
     e->d[0] = d1;
@@ -916,8 +918,9 @@ static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *
     uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
     int32_t send = s->fx.ec.send, ds = ramp ? send_step(s) : 0;
     v2 g = vsplat(22938), sv = vsplat(send);
+    const v2 *xp = c->x;
     for (uint32_t i = 0; i < BLOCK; i++, w++, dl += ddl, dr += ddr) {
-        v2 x = c->x[i], t = vsplat(0);
+        v2 x = *xp++, t = vsplat(0);
         uint32_t now = w << FRAC;
         if (ok || (uint32_t)((dl > dr ? dl : dr) >> FRAC) + 2 <= ef + i)
             t = vpair(vl(tapv(line, ECHO_MASK, now - (uint32_t)dl)), vr(tapv(line, ECHO_MASK, now - (uint32_t)dr)));
@@ -931,7 +934,7 @@ static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *
             f += df;
         }
         line[w & ECHO_MASK] = W(u);
-        y[i] = vadd(vmul(x, g), vmul(t, g));
+        *y++ = vadd(vmul(x, g), vmul(t, g));
     }
     s->fx.ec.send = send;
 }
