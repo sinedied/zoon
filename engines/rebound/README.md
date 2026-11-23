@@ -8,9 +8,9 @@ with each repeat.
 | | |
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sends squared (as for TE's delay) |
-| Slot | 25 (10 KB; 7.2 KB used) |
+| Slot | 25 (10 KB; 7.8 KB used) |
 | Name | **rebound** in the apps; the device file stays `engines/pingpong.engine` (`plug.json` `name`) so that new versions update the version 1 tried on an OP-Z in place (on the device an engine is its path; slot 25 and plug id 62902 are `pingpong`'s, as the status table and `dev/sdk/memory-slots.md` say) until the rename below |
-| Plug id | 62902, version 11 |
+| Plug id | 62902, version 12 |
 | Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths), or play notes 53–76 on it; at the project tempo, which pitch bend pushes by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
 | P1 **feedback** | 0–253: one echo to long trails, up to 0.96 per echo. **254, runaway**: unity feedback with the input still in; the loop's low cut, soft clip (at least `x − x³/3`) and low-pass shape a bounded dub build-up that keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other bit for bit while new sounds pass by; turn it down to let the trail decay and the input back in. The sending tracks still play dry (see the freeze below) |
 | P2 **width** | bipolar, a plain ping pong at the centre. Left of it, the stereo depth: both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it, a tape flutter on both taps and each side's own chorus drift (the second side 1.31 × faster), rising to the `flutter` and `chorus` tweaks at 255: the repeats waver and the sides detune |
@@ -19,7 +19,7 @@ with each repeat.
 | LFO | every target but pitch and attack: P1 (down from 255, a hold lets go and comes back), P2, filter (the loop's too), resonance, level, and **pan: the time**, by up to `lfo_time` both ways (a sine: vibrato, a square: jumps; the depth down inverts it). Pan because on FX1/FX2 the OS pins it to its centre whatever the pattern holds, so it swings both ways in every project; attack only moves from its stored byte (0 in most; versions 5 to 10 read it), and the pitch word only reaches instrument voices |
 | Pan, level | pinned at centre and full by the OS on FX tracks; only the LFO moves them. The echoes stay centred; level × the FX track's mixer level and mute is the output. Wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the presets) |
 | Memory | asks for 2 MB (`memRequest`): two lines of 11.88 s on FX1; FX2's 256 KB pool gives 1.48 s each |
-| CPU | `opz cycles` (target 150, 200 at the worst), steady / worst block: 111 / 112 at P2's centre, 114 / 115 full modulation, 120 / 121 left of the centre; 91–94 holding, 130 in a block fading into or out of a hold; the filter at either end adds 1 or 2 |
+| CPU | `opz cycles` (target 150, 200 at the worst), steady / worst block: 72 / 75 at P2's centre (78 once the line is full), 76 / 79 full modulation (87 full line), 83 / 86 left of the centre (89 full line); 64–74 holding, 104 in a block fading into or out of a hold; the filter at either end adds 2–3 (worst real steady LP + stereo/mod + LFO: 90–94) |
 
 **A clean freeze**: the OS mixes each sending track's dry signal by the FX track's **dry level** (255, send/return, in
 the presets), which an engine can't change. For hold to play the loop alone, set it to 0 %: the send then crossfades
@@ -56,7 +56,7 @@ across the wrap), `lowcut` (a 5 Hz rumble stays ~25 dB down), `hold` (bit for bi
 decorrelate), `lfo_time` (a 5.4 Hz sine then a square, the depth both ways), `filter` (the trails' highs 20–24 dB down
 at 64, their lows 8–9 dB down at 200).
 
-**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 11 are checked in the simulator, the
+**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 12 are checked in the simulator, the
 device build, the crash check and the cycle count only (an update runs on the OP-Z after a restart).
 
 - v2 the plug's name; v3 the CPU rewrite (295 → 107 cycles); v4 the loop's low cut (102 / 115); v5 runaway, hold, P2's
@@ -68,6 +68,11 @@ device build, the crash check and the cycle count only (an update runs on the OP
 - v10 the loop's low-pass at the OS low-pass's real −3 dB, down to `floor`, both filters from tables of the OS's
   columns; v11 the time's LFO from attack to pan (the depth down did nothing where a pattern held attack 0, as every
   one saved before v7), the echoes' balance dropped.
+- v12 bit-identical Blackfin assembly leaf loops (same, adjacent-frame, dual, fade and hold, with and without cross-mix;
+  C twin `run_c` kept for the simulator and WASM), out-of-line cold per-block helpers, fast single-segment path, cached
+  `lowcut` / `floor` coefficients, scalar gain ramp (clamping negative `gain`), guard frame initialized before publishing
+  `s->line`, and unsigned mask for whole-frame hold push: 72 / 75 (78 full line) vs 111 / 112 in v11, worst 104 vs 130,
+  fast-path stack 200 B (312 B worst case vs 332 B), 0 LSB difference across all 13 goldens.
 
 To try on an OP-Z: P2's centre LED cue; P1 at 254 (runaway) and 255 (hold, then back down; with the dry level at 0 %);
 the LFO on pan, depth up and down, in an old project (and that its pitch target does nothing); the LFO on P1 down from
@@ -97,14 +102,17 @@ the other) and the app refuses the install.
   when the timing, tempo or offset changes, gliding 1/256 of the way per block and landing exactly. Each tap's drift
   (flutter, its own chorus sine, the LFO's push) is computed per block and folded into its per-sample step: free per
   sample.
-- **Cost.** Q15 audio with 16 × 16 multiplies on register halves; the filters' states in Q30 (32 × 16); both output
-  gains in one register (a two-lane add ramps them); two Q15 constants per register; one hardware loop per variant
-  (hold, the stereo mix, a fade block: six on the device). The lines are interleaved (one write pointer) and written
-  backwards, with a guard frame after the last (a copy of frame 0, once per block): no read needs a wrap mask. A block
-  runs in segments where nothing changes: usually one, two where a tap wraps or starts reading written frames.
-  renderFX's registers run short around the hardware loops: with the segment's tap set-up inlined (v7) four of the
-  six lost theirs (120 cycles instead of 113), so `seg_tap` stays out of line; `build/pingpong.lst` should show 8
-  `LSETUP` (the 6 loops, plus two small copies).
+- **Cost.** Q15 audio with 16 × 16 multiplies on register halves; the filters' states in Q30 (32 × 16); a scalar output
+  gain ramp; two Q15 constants per register. On Blackfin, ten standalone leaf assembly loops (`same`, `adj`, `dual`,
+  `fade`, `hold` × plain / cross-mix, tail-called through `segment()` with 0 stack bytes, bit-identical to the C twin
+  `run_c()` used in the simulator and WASM) run zero-overhead `LSETUP` hardware loops with zero stack spills, zero
+  `I += M` arithmetic, paired loads/stores, dual-MAC interpolation, and 32-bit packed `[P2--]` line writes; `adj`
+  handles steady full-line play at `offset == 100 %` (where `frames_b == frames_a - 1`). Cold per-block helpers
+  (`recompute_delays`, `mod_drift`, `loop_filter`, `onepole_hz`, `glide`, `run_split`) stay out of line so `renderFX`
+  keeps a single-segment fast path (~200 B stack on 99.9 % of blocks, 312 B worst case). The lines are interleaved (one
+  write pointer) and written backwards, with a guard frame after the last (a copy of frame 0, once per block): no read
+  needs a wrap mask. `build/pingpong.lst` shows 12 `LSETUP` (the 10 leaf loops, plus `init` and the `start == right`
+  stereo swap).
 - **No clearing.** `init` (interrupts masked) clears the state and the guard frames and sizes the lines by the track.
   The pool still holds the previous plug's bytes: until a line is full, a tap reads its silent guard frame wherever it
   would reach past what was written since `init`, so no stale audio sounds or feeds back and no block clears memory.
