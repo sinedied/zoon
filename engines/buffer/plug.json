@@ -21,7 +21,7 @@
       "min": 12,
       "max": 72,
       "unit": "dB",
-      "description": "the distortion's drive at P2 255 (the wavefolder's is half of it): 60 dB takes a -40 dBFS input to a square wave; the auto gain holds the level at any value"
+      "description": "the distortion's drive at P2 255 past the signal's own level (the wavefolder's is half of it); the auto gain holds the loudness at any value"
     }
   ],
   "tables": [
@@ -167,8 +167,8 @@
           ],
           ["rate 1 bar → 1/32", "tremolo (left), half each (centre), auto-pan (right)"],
           [
-            "model by quarters: overdrive, distortion, fuzz, wavefolder; each bright to dark across its quarter",
-            "drive 0 → +60 dB, the level held"
+            "model by quarters: overdrive (Tube Screamer), distortion (RAT), fuzz (Big Muff), wavefolder; each bright to dark across its quarter",
+            "drive 0 → +60 dB past the signal's own level, its loudness held"
           ],
           ["bits 12 → 1, counted from the signal's own level", "sample rate 44.1 → 1 kHz"],
           ["20 Hz → 4 kHz", "glides over a bar: down 3 octaves (left) → none (centre) → up (right)"],

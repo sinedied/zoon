@@ -19,7 +19,7 @@ needs; with no note the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 13; while an effect plays 43–132 by key and knobs, 184 in its worst block (a switch or a start: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 13; while an effect plays 43–144 by key and knobs, 196 in its worst block (a switch or a start: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24). The lower
 octave replays the tape (the last seconds of the marked tracks), the upper one echoes and processes them:
@@ -33,7 +33,7 @@ octave replays the tape (the last seconds of the marked tracks), the upper one e
 | A | **comb**: a pitched resonance | pitch C1 → C6 | feedback −95 % (hollow) → +95 % (ringing) |
 | A# | **gater** | 0 **hold** (open while the note lasts), then rate 1/4 → 1/64, 255 **silence**; after its note a hold or a silence stays closed to the end of its step, so short notes chop | open 10 → 90 % (rates), edges from 1 ms to a swell |
 | B | **tremolo/pan** | rate 1 bar → 1/32 | tremolo (left), half each (centre), auto-pan (right) |
-| C | **distortion** (its level held) | the model by quarters: overdrive, distortion, fuzz, wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 → +60 dB (the `drive` tweak; the wavefolder's half of it) |
+| C | **distortion** (its loudness held) | the model by quarters: overdrive (Tube Screamer), distortion (ProCo RAT), fuzz (Big Muff), wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 → +60 dB past the signal's own level: 0 at the edge of breakup at any track level (the `drive` tweak; the wavefolder's half of it) |
 | C# | **lofi** | bits 12 → 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 → 1 kHz |
 | D | **ring mod** | 20 Hz → 4 kHz | glides over a bar: down 3 octaves (left) → none (centre) → up (right) |
 | D# | **freq shifter** (mono) | feedback 0 → 90 % | shift −2 kHz → 0 (centre) → +2 kHz, finer near the centre |
@@ -55,15 +55,15 @@ The knobs turn without clicks: a new delay time crossfades its taps (23 ms), the
 sweep's lengths change their speed, not where they are, every feedback ramps per sample, and a knob crossing a mode
 (distortion's quarters, modulation's and filter sweep's centre) dips to the dry signal for ~7 ms and switches there.
 
-Tweak (`plug.json` `"tweaks"`, live in the workbench): `drive`, the distortion's drive at P2 255, 12–72 dB (60).
+Tweak (`plug.json` `"tweaks"`, live in the workbench): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
 
 CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block): retrigger 47–89 / 116, roll
 47–64 / 112, reverser 56–72 / 170, shuffler 47–59 / 111, stretcher 54–76 / 106, freeze 54 / 106, tape stop 44 /
 96, backspin 43–44 / 96, scratch 62 / 115, pitch shift 43–109 / 115, cloud 43–102 / 117, modulation 99–118 / 171,
-delay 102–106 / 158, reverse delay 108 / 160, comb 110–127 / 180, gater 79–86 / 138, tremolo/pan 49 / 102,
-distortion 97–114 by model / 167, lofi 64–78 / 130, ring mod 54 / 107, freq shifter 131 / 183, filter sweep 105–119 /
-172, random up to 132 / 184. The stock `opz cycles` cases: 13 without notes, 130 / 176 with notes switching effects every
-four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
+delay 102–106 / 158, reverse delay 108 / 160, comb 110–127 / 180, gater 87–114 / 170, tremolo/pan 49 / 102,
+distortion by model 102–106 (overdrive), 139–144 (distortion), 112–116 (fuzz), 103–107 (wavefolder) / 196, lofi 64–78
+/ 130, ring mod 54 / 107, freq shifter 131 / 183, filter sweep 105–119 / 172, random as the effect it draws. The stock
+`opz cycles` cases: 13 without notes, 147 / 177 with notes switching effects every four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws once when its note starts and holds the draw while the note lasts: with P1's chance an effect (each
 row weighted by its `chance` column) with its own random P1 and P2, else nothing; an echo it drew rings out with its
@@ -109,14 +109,25 @@ steps, their length is the effect's.
 - **The echo line** (512 KB, 3 s) is written only while an echo effect plays; its taps read nothing written before
   the effect started (the first echo comes a delay after the note), the send ramps over two blocks, and an echo's
   tail holds the ducker until it falls below −54 dBFS for 16 blocks after a whole echo.
-- **Distortion**: the drive (P2, linear in dB, ramped per sample, at most half an octave per block) into the model:
-  overdrive a soft clip plus its square (asymmetric, even harmonics), distortion a low cut at 720 Hz then a hard clip
-  (tight, odd), fuzz a dead zone (its sputter on decays) then a hard lower rail and a soft upper one, wavefolder
-  `sin(π/2 · drive · x)` unclipped (it folds on). Then the darkening (a one-pole low-pass) and, for the asymmetric
-  two, a DC estimate per block. An auto gain matches the effect's energy to the input's (`√(in / out)`, measured every
-  fourth frame, fast for 16 blocks after a start or a model change, held below −60 dBFS), so the drive and the tone
-  change the sound, not the level (within ±2 dB from −57 to −4 dBFS in); a gate fades it out below −66 dBFS, so 60 dB
-  of drive doesn't raise the noise.
+- **Distortion**: ph3's three pedal models, plus a wavefolder. A peak follower (instant attack, 1.5 s release, from
+  −50 dBFS) scales the input so its peaks reach 0.7, then the drive (P2, linear in dB, ramped per sample, at most half
+  an octave per block) goes into the model:
+  - **overdrive** (a Tube Screamer): the clean signal plus its part above 720 Hz times the drive − 1, soft clipped (the
+    bass stays clean, the mids break up);
+  - **distortion** (a ProCo RAT): its gain stage, the LM308's two-pole filter of the gain (a treble shelf at low gain,
+    then a resonant hump moving down from 2 kHz to 400 Hz as it rises), in 32 bits, then the clip and the diodes'
+    knee;
+  - **fuzz** (a Big Muff): two stages of √drive, a soft clip then a hard one, then its tone stack at noon (a 9 dB scoop
+    around 870 Hz);
+  - **wavefolder**: `sin(π/2 · drive · x)` unclipped (it folds on).
+
+  Then the darkening (a one-pole low-pass), a DC blocker at 20 Hz, and the input's level back. An auto gain matches
+  the effect's loudness to the input's: both through BS.1770's weighting (two high-passes at 38 Hz, a shelf +4 dB
+  above 1.5 kHz) every fourth frame, at the output's level, averaged over ~190 ms (fast after a start or a model
+  change, held below −54 dBFS). The drive and the tone change the sound, not the loudness: within ±2 LU over the four
+  models, the whole darkening, every drive, from −40 to −3 dBFS on sines, saws and drums (the overdrive on a −3 dBFS
+  saw −2.7 LU: the bus's own clip). A heavy drive still sustains. A gate fades it out below −60 dBFS, so 60 dB of
+  drive doesn't raise the noise.
 - **Lofi**: a peak follower (instant attack, ~190 ms release) sets the crusher's level, so P1's bits count from the
   signal and a quiet track crushes as much as a loud one. The input is scaled so that level is half scale, rounded to
   a multiple of 2^K by a mask (mid-tread: silence stays silent) and scaled back, on both channels at once.

@@ -65,15 +65,21 @@
 #define RATE_OCT    500948                  /* log2(200) in Q16 */
 #define DB_OCT      10885                   /* octaves per dB, Q16 (65536 / 6.02) */
 #define DRIVE_GLIDE 32768                   /* the drive's fastest move: half an octave per block */
-#define E_FLOOR     537                     /* a block's energy at -60 dBFS: the auto gain holds below, the gate */
-#define E_CLOSE     134                     /* opens above; it closes below -66 dBFS */
-#define AGC_FAST    16                      /* blocks of fast matching after a start or a model change */
-#define AGC_MIN     16                      /* the auto gain's range, Q16: -72 dB (72 dB of drive into a clip) */
-#define AGC_MAX     0x7ffff                 /* .. +18 dB (the darkest tone on a fold) */
-#define FUZZ_DZ     64                      /* the fuzz's dead zone (-54 dBFS): its sputter */
-#define FUZZ_NEG    (-19661)                /* and its lower rail (-0.6) */
-#define DC_K        0x1556a1a8              /* the DC estimate's step per block: ~20 Hz (Q31) */
-#define LOW_CUT     29720                   /* distortion's low cut before the drive: 720 Hz (its pole, Q15) */
+#define PK_OPEN     66                      /* a block's peak at -54 dBFS (Q15): the auto gain holds below, the */
+#define PK_CLOSE    33                      /* gate opens above; it closes below -60 dBFS */
+#define AGC_SLOW    7                       /* the auto gain's window: 128 blocks (186 ms), 32 while a knob moves */
+#define AGC_MIN     (-12 * 65536)           /* the auto gain's range, octaves Q16: -72 dB */
+#define AGC_MAX     (3 << 16)               /* .. +18 dB */
+#define NORM_OCT    33724                   /* log2(1 / 0.7), Q16 */
+#define LVL_FLOOR   104                     /* that level never under -50 dBFS (Q15); */
+#define LVL_REL     10                      /* its release 1/1024 a block (1.5 s), its attack at once */
+#define TS_HP       29573                   /* overdrive: the Tube Screamer's 720 Hz split, as a high-pass's pole */
+#define BM_LO       1851                    /* fuzz: the Big Muff's tone stack at noon, a low-pass at 408 Hz (Q15) */
+#define BM_HI       7610                    /* and a high-pass at 1.85 kHz */
+#define KW_LP       18832                   /* the loudness weighting (every 4th frame): a 1.5 kHz low-pass, Q15, */
+#define KW_GAIN     19169                   /* the shelf +4 dB above it (0.585 of the high part), and */
+#define KW_HP       (2720 << 16)            /* two high-passes at 38 Hz (every 16th frame, Q31 states): BS.1770's */
+#define DC_R        32675                   /* the effect's DC blocker: its pole at 20 Hz (Q15) */
 #define LOFI_FLOOR  33                      /* the crusher's level, never under -60 dBFS */
 #define DXF_BITS    10
 #define DXF         (1u << DXF_BITS)        /* a delay time change crossfades its taps over 1024 samples (23 ms) */
@@ -81,6 +87,7 @@
 /* A frame: both channels in a word, left in the low half, Q15 (the Blackfin's 2 x 16 vector registers). */
 typedef int16_t v2 __attribute__((vector_size(4)));
 typedef union { uint32_t w; v2 v; } V2W;
+typedef int16_t lane16 __attribute__((may_alias));      /* a frame's lanes in place: left at 2 i, right at 2 i + 1 */
 
 enum {
     T_NONE, T_RETRIGGER, T_ROLL, T_REVERSER, T_SHUFFLER, T_STRETCHER, T_FREEZE, T_TAPESTOP, T_BACKSPIN, T_SCRATCH,
@@ -107,6 +114,18 @@ static const uint16_t k_sweep[] = { 24, 48, 96, 192, 384, 768, 1536 };
 static const uint16_t k_stretch[] = { 8192, 5461, 4096, 2731, 2048, 1365, 1024 };
 /* The frequency shifter's two allpass chains (Niemitalo's 90-degree pair): a^2 in Q15, chain 1 low, chain 2 high. */
 static const uint32_t k_hil[4] = { 0x14b53d5du, 0x5dd47028u, 0x79017d01u, 0x7ecc7faeu };
+
+/* distortion: a ProCo RAT's gain stage (ph3's), its LM308 as one two-pole filter of the gain G (up to 45 dB, a boost
+ * before it above): a treble shelf at low gain, past 25 dB a resonant hump moving down as the gain rises (2 kHz at
+ * 24 dB, 400 Hz at 45). A Chamberlin state-variable filter, G (lp + s): lp += A s, hp = v - lp - B s, s += C hp; A, B
+ * and C / 16 (Q15) every eighth of an octave of G to 1 octave, then every half octave to 7.5 octaves. */
+#define RAT_ROWS    22
+static const uint16_t k_rat[RAT_ROWS * 3] = {
+    7092, 32767, 2880, 3568, 18931, 5756, 2451, 12935, 8431, 1904, 9990, 10925, 1581, 8239, 13261,
+    1367, 7076, 15457, 1217, 6245, 17534, 1105, 5619, 19513, 1019, 5129, 21413, 814, 3858, 28739,
+    717, 3369, 21670, 661, 3123, 15376, 627, 2989, 10895, 605, 2926, 7715, 590, 2917, 5460,
+    580, 2956, 3863, 573, 3045, 2733, 568, 3195, 1933, 565, 3423, 1367, 563, 3758, 967,
+    561, 4239, 684, 560, 4911, 486 };
 
 #define ZONE(tab, b) ((uint32_t)(tab)[((uint32_t)(b) * (uint32_t)(sizeof(tab) / sizeof((tab)[0]))) >> 8])
 
@@ -150,12 +169,17 @@ typedef union Fx {
     struct { fract32 env; uint32_t pos, end; } gt;     /* end: a hold's or silence's tail, closed up to there */
     struct { uint32_t phase; fract32 g[2]; } tr;
     struct {
-        uint32_t tone;                  /* the darkening low-pass (v2) */
-        fract32 dc[2];                  /* the DC estimate (Q31) */
-        uint32_t hp, hx;                /* distortion's low cut before the drive: its output, its last input (v2) */
-        int32_t ex, ey;                 /* the input's and the effect's energy per block, smoothed */
-        int32_t agc, gate, oct;         /* the auto gain (Q16), the gate (Q15), the drive (octaves, Q16) */
-        uint8_t zone, fast, open;       /* the model playing, blocks of fast matching left, the gate open */
+        fract32 m1[2], m2[2];           /* the RAT's filter per channel (lp, s, Q31); the overdrive's high-pass */
+        uint32_t lo, lh;                /* the fuzz's tone stack (v2) */
+        uint32_t tone, kx, ky;          /* the darkening; the loudness weighting's low-passes, input and effect (v2) */
+        fract32 hx[2][2], hy[2][2];     /* its high-passes' low-passes, per stage and channel, input and effect */
+        uint32_t dch, dcx;              /* the effect's DC blocker: its output (half scale) and last input (v2) */
+        int32_t env;                    /* the input's level, Q15 */
+        int32_t ex, ey;                 /* the input's (scaled to its level) and the effect's weighted energy */
+        int32_t agc, gate, oct;         /* the auto gain and the drive (octaves, Q16), the gate (Q15) */
+        uint8_t zone, n, open, odd;     /* the model playing, blocks since it started (to 255), the gate open,
+                                         * the block measuring the effect (else the input) */
+        int8_t rk;                      /* the RAT's whole octaves of drive last block (its filter's scale) */
     } ds;
     struct { uint32_t acc, hold; int32_t env; } lf;
     struct { uint32_t phase; int32_t fb, g; } rm;
@@ -310,6 +334,22 @@ static inline fract32 mul_coef(fract32 a, fract32 d)
     return opz_mul_q31((fract32)((uint32_t)a & 0xffff0000u), d);
 #endif
 }
+
+/* d x a's low half (a positive Q15 coefficient), as mul_coef: two coefficients in a register (the RAT's A and B). */
+static inline fract32 mul_lo(fract32 a, fract32 d)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
+            : "=d"(r) : "d"(a), "d"(d) : "A0", "A1");
+    return r;
+#else
+    return (fract32)(((int64_t)d * (int16_t)(a & 0xffff)) >> 15);
+#endif
+}
+
+/* x 2^n, saturating up, any n. */
+static inline fract32 shl_s(fract32 x, int n) { return n >= 0 ? opz_shl_q31(x, n) : x >> (-n > 31 ? 31 : -n); }
 
 /* The triangle window at phase ph, Q15. */
 static inline int32_t tri(uint32_t ph) { return (int32_t)((ph ^ (uint32_t)((int32_t)ph >> 31)) >> 16); }
@@ -974,30 +1014,52 @@ static void tremolo_render(State *s, const Ctx *c, v2 *y)
     tr->g[1] = gr;
 }
 
-static uint32_t isqrt(uint32_t v)
+/* log2(x) in octaves, Q16, for x >= 2: its mantissa through a cubic, within 0.0013 octave (0.008 dB). */
+static int32_t log2_q16(uint32_t x)
 {
-    uint32_t r = 0, b = 1u << 30;
-    while (b > v) b >>= 2;
-    while (b) {
-        if (v >= r + b) {
-            v -= r + b;
-            r = (r >> 1) + b;
-        } else {
-            r >>= 1;
-        }
-        b >>= 2;
-    }
-    return r;
+    uint32_t y = x >> 1;
+    int n = opz_norm32((int32_t)y);
+    fract32 t = (fract32)(((y << n) - 0x40000000u) << 1);  /* the mantissa - 1, Q31 */
+    fract32 p = opz_add_q31(opz_mul_q31(177804528, t), -631116703);
+    p = opz_add_q31(opz_mul_q31(p, t), 1528466315);
+    return ((31 - n) << 16) + (opz_mul_q31(p, t) >> 14);   /* Q30 -> Q16 */
 }
 
-/* sqrt(ex / ey), Q16, AGC_MIN .. AGC_MAX: both scaled up alike first, so a small ratio keeps its precision. */
-static int32_t agc_of(int32_t ex, int32_t ey)
+/* A gain m / 2^31 x 2^e, m in [1/4, 1) (a product of two in [1/2, 1)). */
+typedef struct Gain { fract32 m; int e; } Gain;
+
+static Gain gain_q16(uint32_t q16)
 {
-    int n = opz_norm32(ex > ey ? ex : ey) & ~1;
-    uint32_t sx = isqrt((uint32_t)ex << n), sy = isqrt((uint32_t)ey << n);
-    if (!sy) return AGC_MAX;
-    uint32_t r = opz_mul_u32_shr16_sat(sx << 13, opz_div_one_by(sy));   /* Q28 */
-    return clampi((int32_t)(r >> 12), AGC_MIN, AGC_MAX);
+    Gain g = { 0, 0 };
+    if (q16 < 2) return g;
+    int n = opz_norm32((int32_t)(q16 >> 1));                /* q16 < 2^32: halved first, m in [1/2, 1) */
+    g.m = (fract32)((q16 >> 1) << n);
+    g.e = 16 - n;
+    return g;
+}
+
+static Gain gain_mul(Gain a, Gain b)
+{
+    Gain g = { opz_mul_q31(a.m, b.m), a.e + b.e };
+    return g;
+}
+
+/* 2^oct, oct Q16 (>= 0). */
+static Gain gain_oct(int32_t oct)
+{
+    Gain g = gain_q16(opz_exp2_q16(oct & 0xffff));
+    g.e += oct >> 16;
+    return g;
+}
+
+/* a and b on a common exponent (returned): a's mantissa, and its step per sample to b's over the block. */
+static int gain_ramp(Gain a, Gain b, fract32 *m, int32_t *dm)
+{
+    int e = a.e > b.e ? a.e : b.e, da = e - a.e, db = e - b.e;
+    fract32 ma = da > 31 ? 0 : a.m >> da, mb = db > 31 ? 0 : b.m >> db;
+    *m = ma;
+    *dm = (mb - ma) >> 6;
+    return e;
 }
 
 /* The drive P2 asks of the model (octaves, Q16): 0 .. the tweak's dB; the folder half of it (20 folds at 60 dB). */
@@ -1010,81 +1072,149 @@ static int32_t drive_of(const Ctx *c, int zone)
 static void distortion_start(State *s, const Ctx *c, int fresh)
 {
     __typeof__(s->fx.ds) *d = &s->fx.ds;
-    if (fresh) {
-        d->zone = (uint8_t)(c->p1b >> 6);
-        d->oct = drive_of(c, d->zone);
-        d->agc = 1 << 16;
-    }
-    d->fast = AGC_FAST;
+    if (!fresh) return;                                      /* a restart: the same model, its estimates kept */
+    d->zone = (uint8_t)(c->p1b >> 6);
+    d->oct = drive_of(c, d->zone);
+    d->agc = 0;
 }
 
-/* A model's block into y (Q15, before the auto gain), inlined with a constant `model`: the drive (m Q31 x 2^sh,
- * stepping by dm), the model, the darkening low-pass (kt). Returns the mean of y (v2), for the models with DC. */
-static inline __attribute__((always_inline)) v2 dist_shape(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y,
-                                                           int32_t m, int32_t dm, int sh, int32_t kt, const int model)
+/* The RAT's filter at the drive o (octaves of G, Q16; ph3's knob_rat): A and B in ab's halves, C's mantissa in cc's
+ * high half and its shift (0 .. 4) in its low half. */
+static void rat_coefs(int32_t o, fract32 *ab, fract32 *cc)
 {
-    v2 lp = V(d->tone), sum = vsplat(0), sixty4th = vsplat(512), hp = V(d->hp), hx = V(d->hx);
-    for (uint32_t i = 0; i < BLOCK; i++, m += dm) {
-        v2 a = x[i], o;
-        if (model == Z_DIST) {                               /* the low cut, a tight low end into the clip: */
-            v2 h = vhalf(a);                                 /* hp = a (hp + x - x[n-1]), at half scale, rounded */
-            hp = vmulr(vadd(hp, vsub(h, hx)), vsplat(LOW_CUT));
-            hx = h;
-            a = hp;
-        }
-        if (model == Z_FUZZ) a = vsub(a, vmax(vmin(a, vsplat(FUZZ_DZ)), vsplat(-FUZZ_DZ)));
-        v2 u = vshl(vmul(a, vsplat(m >> 16)), sh);           /* the shift saturates: the hard clip */
-        if (model == Z_OVER) {                               /* soft, plus its square: even harmonics */
-            v2 q = vshape(u);
-            o = vadd(vsub(q, vshl(q, -2)), vshl(vmul(q, q), -2));
-        } else if (model == Z_DIST) {
-            o = u;
-        } else {                                             /* the lower rail clips hard, the upper soft */
-            o = vshape(vmax(u, vsplat(FUZZ_NEG)));
-        }
-        lp = vmix(lp, o, kt);
-        y[i] = lp;
-        if (model != Z_DIST) sum = vadd(sum, vmulr(lp, sixty4th));
-    }
-    d->tone = W(lp);
-    d->hp = W(hp);
-    d->hx = W(hx);
-    return sum;
+    o = o < 0 ? 0 : o > (15 << 15) - 1 ? (15 << 15) - 1 : o;
+    int32_t p = o < 65536 ? o << 2 : o + (3 << 16), f = (p & 32767) >> 1;   /* rows Q15, f Q14 */
+    const uint16_t *r = &k_rat[(p >> 15) * 3];
+    int32_t v[3];
+    for (int k = 0; k < 3; k++) v[k] = (r[k] << 15) + opz_mul16(r[k + 3] - r[k], f);   /* Q30 */
+    int32_t cv = v[2], cs = 4;
+    while (cs && cv < (1 << 29)) cv <<= 1, cs--;
+    *ab = (fract32)((uint32_t)(v[0] >> 15) << 16 | (uint32_t)(v[1] >> 15));
+    *cc = (fract32)((uint32_t)(cv >> 15) << 16 | (uint32_t)cs);
 }
 
-/* The wavefolder: sin(pi/2 x drive x x), the drive (D Q15, stepping by dD) unclipped: the phase wraps, it folds on. */
-static void dist_fold(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y, uint32_t D, int32_t dD, int32_t kt)
+/* The RAT's gain stage on one channel, in place: its filter on the input already scaled by the level and a quarter of
+ * D's mantissa (lane ch of y), then everything else of D and the quarter in one shift (us, saturating: the clip). */
+static inline __attribute__((always_inline)) void rat_chan(__typeof__(((Fx *)0)->ds) *d, v2 *y, const int ch,
+                                                           fract32 ab, fract32 cc, int us)
+{
+    lane16 *v = (lane16 *)y + ch;
+    fract32 lp = d->m1[ch], sb = d->m2[ch];
+    int cs = (int16_t)cc;
+    for (uint32_t i = 0; i < BLOCK; i++) {
+        fract32 a = v[2 * i] * 65536;
+        lp = opz_add_q31(lp, mul_coef(ab, sb));
+        fract32 hp = opz_sub_q31(opz_sub_q31(a, lp), mul_lo(ab, sb));
+        sb = opz_add_q31(sb, opz_shl_q31(mul_coef(cc, hp), cs));
+        v[2 * i] = (int16_t)(opz_shl_q31(opz_add_q31(lp, sb), us) >> 16);
+    }
+    d->m1[ch] = lp;
+    d->m2[ch] = sb;
+}
+
+/* The wavefolder: sin(pi/2 x G), G the level's and the drive's gain (Q15, stepping by dG) unclipped: the phase wraps,
+ * it folds on. */
+static void dist_fold(const v2 *x, v2 *y, uint32_t G, int32_t dG)
 {
     const fract32 *sine = s_cb->g_sine;
-    v2 lp = V(d->tone);
-    for (uint32_t i = 0; i < BLOCK; i++, D += (uint32_t)dD) {
-        uint32_t pl = (uint32_t)vl(x[i]) * D, pr = (uint32_t)vr(x[i]) * D;
-        lp = vmix(lp, vpair(sine[pl >> 19] >> 16, sine[pr >> 19] >> 16), kt);
-        y[i] = lp;
+    for (uint32_t i = 0; i < BLOCK; i++, G += (uint32_t)dG) {
+        uint32_t pl = (uint32_t)vl(x[i]) * G, pr = (uint32_t)vr(x[i]) * G;
+        y[i] = vpair(sine[pl >> 19] >> 16, sine[pr >> 19] >> 16);
+    }
+}
+
+/* A gain as both halves of a vector (Q15) and its step per frame: m (Q31) to m + 64 dm, x 2^e. */
+static inline v2 vgain(fract32 m) { return vsplat(m >> 16); }
+static inline v2 vstep(fract32 m, int32_t dm) { return vsplat((((m + dm * 64) >> 16) - (m >> 16)) >> 6); }
+
+/* A model on both channels at once into y: the input scaled by the level (gl x 2^el) for the overdrive; the drive's
+ * gain g (stepping by dg) x 2^e before the clip, g2 (dg2) x 2^e2 after it. Inlined with constant `model`:
+ *   overdrive (a Tube Screamer): the clean signal plus its part above 720 Hz times D - 1, soft clipped: the bass stays
+ *     clean, the mids break up;
+ *   distortion (a ProCo RAT): rat_chan's clipped gain stage (in y), then the diodes' knee u + (u - u^3) / 4;
+ *   fuzz (a Big Muff): two stages of sqrt(D), the soft clip then a hard one (the saturating shift), then its tone
+ *     stack at noon: half a low-pass at 408 Hz plus half a high-pass at 1.85 kHz, a 9 dB scoop around 870 Hz. */
+static inline __attribute__((always_inline)) void dist_vec(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y, v2 gl,
+                                                           int el, v2 g, v2 dg, int e, v2 g2, v2 dg2, int e2,
+                                                           const int model)
+{
+    if (model == Z_OVER) {
+        v2 hp = V((uint32_t)d->m1[0]), hx = V((uint32_t)d->m1[1]), k = vsplat(TS_HP);
+        for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+            v2 h = vhalf(vshl(vmul(x[i], gl), el));          /* the input at its level (peaks 0.7), halved */
+            hp = vmulr(vadd(hp, vsub(h, hx)), k);            /* its part above 720 Hz */
+            hx = h;
+            y[i] = vadd(vhalf(vshape(vshl(vmul(hp, g), e + 1))), h);
+        }
+        d->m1[0] = (fract32)W(hp);
+        d->m1[1] = (fract32)W(hx);
+    } else if (model == Z_DIST) {
+        for (uint32_t i = 0; i < BLOCK; i++) {
+            v2 u = y[i];
+            y[i] = vadd(u, vshl(vsub(u, vmul(vmul(u, u), u)), -2));
+        }
+    } else {
+        v2 lo = V(d->lo), lh = V(d->lh), klo = vsplat(BM_LO), khi = vsplat(BM_HI);
+        for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg), g2 = vadd(g2, dg2)) {
+            v2 o = vhalf(vshl(vmul(vshape(vmul(vshl(x[i], e), g)), g2), e2));   /* shifted first (it clips) */
+            lo = vadd(lo, vmul(vsub(o, lo), klo));
+            lh = vadd(lh, vmul(vsub(o, lh), khi));
+            y[i] = vadd(vsub(o, lh), lo);
+        }
+        d->lo = W(lo);
+        d->lh = W(lh);
+    }
+}
+
+/* The darkening: a one-pole low-pass (kt, Q15) on y in place, at half scale (no overflow); with `knee`, y first through
+ * the RAT's diodes' knee u + (u - u^3) / 4. */
+static inline __attribute__((always_inline)) void dist_dark(__typeof__(((Fx *)0)->ds) *d, v2 *y, int32_t kt,
+                                                            const int knee)
+{
+    v2 lp = V(d->tone), k = vsplat(kt);
+    for (uint32_t i = 0; i < BLOCK; i++) {
+        v2 o = y[i];
+        if (knee) o = vadd(o, vshl(vsub(o, vmul(vmul(o, o), o)), -2));
+        lp = vadd(lp, vmul(vsub(vhalf(o), lp), k));
+        y[i] = vshl(lp, 1);
     }
     d->tone = W(lp);
 }
 
-/* The distortion's output: (y - the DC, stepping) x m (Q31, stepping) x 2^sh, inlined with a constant `has_dc`. */
-static inline __attribute__((always_inline)) void dist_out(v2 *y, int32_t m, int32_t dm, int sh, fract32 dl,
-                                                           int32_t ddl, fract32 dr, int32_t ddr, const int has_dc)
+/* One path's weighted energy, every 4th frame of a, scaled by g x 2^e to a quarter of the output's level: BS.1770's
+ * two high-passes at 38 Hz (their low-passes h in Q31, stepped every 16th frame), then a shelf +4 dB above 1.5 kHz
+ * (its low-pass k): near enough for a ratio. Without `full` only the high-passes step (the other path's block). */
+static int32_t weigh(const v2 *a, v2 g, int e, uint32_t *k, fract32 h[2][2], int full)
 {
-    for (uint32_t i = 0; i < BLOCK; i++, m += dm) {
-        v2 a = y[i];
-        if (has_dc) {
-            a = vsub(a, vpair(dl >> 16, dr >> 16));
-            dl += ddl;
-            dr += ddr;
+    v2 kv = V(*k), kl = vsplat(KW_LP), kg = vsplat(KW_GAIN);
+    int32_t se = 0;
+    for (uint32_t j = 0; j < BLOCK; j += 16) {
+        v2 b0 = vshl(vmul(a[j], g), e);
+        for (int ch = 0; ch < 2; ch++) {                     /* the high-passes' low-passes, at a 16th of the rate */
+            fract32 x = (ch ? vr(b0) : vl(b0)) * 65536, h1 = opz_sub_q31(x, h[0][ch]);
+            h[0][ch] = opz_add_q31(h[0][ch], mul_coef(KW_HP, h1));
+            h[1][ch] = opz_add_q31(h[1][ch], mul_coef(KW_HP, opz_sub_q31(h1, h[1][ch])));
         }
-        y[i] = vshl(vmul(a, vsplat(m >> 16)), sh);
+        if (!full) continue;
+        v2 hv = vpair(opz_add_q31(h[0][0], h[1][0]) >> 16, opz_add_q31(h[0][1], h[1][1]) >> 16);
+        for (uint32_t i = j; i < j + 16; i += 4) {
+            v2 b = vsub(vshl(vmul(a[i], g), e), hv);
+            kv = vadd(kv, vmul(vsub(b, kv), kl));
+            b = vadd(b, vmul(vsub(b, kv), kg));
+            se += ((vl(b) * vl(b)) >> 3) + ((vr(b) * vr(b)) >> 3);   /* up to 2^30.4 a block (the shelf: 0.56) */
+        }
     }
+    *k = W(kv);
+    return se;
 }
 
-/* Distortion: P1 the model by quarters (overdrive, distortion, fuzz, wavefolder), each darker across its quarter
- * (open, then 16 kHz .. 700 Hz); P2 the drive, 0 .. 60 dB (the "drive" tweak). An auto gain matches the effect's
- * energy to the input's (fast after a start or a model change, held below -60 dBFS), so the drive changes the sound,
- * not the level; a gate fades it out below -66 dBFS, so the drive doesn't raise the noise. A new model dips to the
- * dry signal and starts there. */
+/* Distortion: P1 the model by quarters (ph3's overdrive, distortion and fuzz, and a wavefolder), each darker across
+ * its quarter (open, then 16 kHz .. 700 Hz); P2 the drive, 0 .. 60 dB (the "drive" tweak) counted from the signal's
+ * own level (a peak follower: its peaks reach the clip at 0, 60 dB past it at 255, whatever the tracks' level). An
+ * auto gain matches the effect's weighted loudness to the input's over ~190 ms (fast after a start or a model change,
+ * held below -54 dBFS), so the drive and the tone change the sound, not the level, and a heavy drive still sustains;
+ * a gate fades it out below -60 dBFS. A DC blocker after it (asymmetric clips). A new model dips to the dry signal and
+ * starts there. */
 static void distortion_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.ds) *d = &s->fx.ds;
@@ -1092,12 +1222,13 @@ static void distortion_render(State *s, const Ctx *c, v2 *y)
     if (zone != d->zone) {
         if (c->dry) {                                        /* unheard: the new model from rest */
             d->zone = (uint8_t)zone;
-            d->tone = 0;
-            d->dc[0] = d->dc[1] = 0;
-            d->hp = d->hx = 0;
+            d->m1[0] = d->m1[1] = d->m2[0] = d->m2[1] = 0;
+            d->tone = d->lo = d->lh = d->ky = 0;
+            d->dch = d->dcx = 0;
+            opz_clear(d->hy, sizeof(d->hy));
             d->ex = d->ey = 0;
+            d->n = 0;
             d->oct = drive_of(c, zone);
-            d->fast = AGC_FAST;
         }
         s->dip = !c->dry;
     } else {
@@ -1109,74 +1240,122 @@ static void distortion_render(State *s, const Ctx *c, v2 *y)
     int32_t pos = clampi(c->p1b - (zone << 6), 0, 63), kt = Q15;
     if (pos) {
         uint32_t oct = (uint32_t)(63 - pos) * 4757u;           /* 4.5 octaves over 62 steps, Q16 */
-        int32_t x = (int32_t)opz_mul_u32_shr16(9430, opz_exp2_q16((int32_t)oct));   /* w log2(e) at 700 Hz x 2^oct */
-        kt = (int32_t)((65536 - opz_exp2_q16(-x)) >> 1);       /* 1 - e^-w */
+        int32_t w = (int32_t)opz_mul_u32_shr16(9430, opz_exp2_q16((int32_t)oct));   /* w log2(e) at 700 Hz x 2^oct */
+        kt = (int32_t)((65536 - opz_exp2_q16(-w)) >> 1);       /* 1 - e^-w */
         if (kt > Q15) kt = Q15;
     }
+
+    /* the level: the block's peak at once, a 1.5 s release, -50 dBFS at least; the input scaled by 0.7 / level */
+    v2 pk = vsplat(0);
+    for (uint32_t i = 0; i < BLOCK; i += 2) pk = vmax(pk, vabs(c->x[i]));   /* every other frame: near enough */
+    int32_t env = d->env - (d->env >> LVL_REL), p = vl(pk) > vr(pk) ? vl(pk) : vr(pk);
+    if (env < p) env = p;
+    if (env < LVL_FLOOR) env = LVL_FLOOR;
+    d->env = env;
+    int32_t lvl = log2_q16((uint32_t)env) - (15 << 16), gin = -NORM_OCT - lvl;   /* octaves: the level, 0.7 / it */
+    Gain gl = gain_oct(gin);
+    uint32_t lv = opz_exp2_q16(gin);                         /* the same in Q16 */
 
     /* the drive, gliding at most half an octave per block */
     int32_t o0 = d->oct, o1 = o0 + clampi(drive_of(c, zone) - o0, -DRIVE_GLIDE, DRIVE_GLIDE);
     d->oct = o1;
-    v2 mean = vsplat(0);
+    int moving = o0 != o1;
+    v2 glv = vgain(gl.m);
     if (zone == Z_FOLD) {
-        uint32_t D0 = opz_exp2_q16(o0) >> 1, D1 = opz_exp2_q16(o1) >> 1;
-        dist_fold(d, c->x, y, D0, ((int32_t)D1 - (int32_t)D0) >> 6, kt);
-    } else {
-        int sh = ((o0 > o1 ? o0 : o1) >> 16) + 1;           /* 2^oct = m 2^sh, m in [1/4, 1) */
-        int32_t m0 = (int32_t)(opz_exp2_q16(o0 - (sh << 16)) << 15), m1 = (int32_t)(opz_exp2_q16(o1 - (sh << 16)) << 15);
-        int32_t dm = (m1 - m0) >> 6;
-        if (zone == Z_OVER) mean = dist_shape(d, c->x, y, m0, dm, sh, kt, Z_OVER);
-        else if (zone == Z_DIST) dist_shape(d, c->x, y, m0, dm, sh + 1, kt, Z_DIST);   /* its low cut at half scale */
-        else mean = dist_shape(d, c->x, y, m0, dm, sh, kt, Z_FUZZ);
+        uint32_t G0 = opz_mul_u32_shr16(opz_exp2_q16(o0) >> 1, lv), G1 = opz_mul_u32_shr16(opz_exp2_q16(o1) >> 1, lv);
+        dist_fold(c->x, y, G0, ((int32_t)G1 - (int32_t)G0) >> 6);
+    } else if (zone == Z_OVER) {                             /* (D - 1) on the part above 720 Hz */
+        fract32 m;
+        int32_t dm;
+        int e = gain_ramp(gain_q16(opz_exp2_q16(o0) - 65536), gain_q16(opz_exp2_q16(o1) - 65536), &m, &dm);
+        dist_vec(d, c->x, y, glv, gl.e, vgain(m), vstep(m, dm), clampi(e, -16, 14), glv, glv, 0, Z_OVER);
+    } else if (zone == Z_DIST) {                             /* D's octaves after the filter, a quarter before */
+        int k = (o0 > o1 ? o0 : o1) >> 16, dk = k - d->rk;
+        if (d->n && dk) {                                    /* the filter's state to this block's scale */
+            for (int ch = 0; ch < 2; ch++) {
+                d->m1[ch] = dk > 0 ? d->m1[ch] >> dk : opz_shl_q31(d->m1[ch], -dk);
+                d->m2[ch] = dk > 0 ? d->m2[ch] >> dk : opz_shl_q31(d->m2[ch], -dk);
+            }
+        }
+        d->rk = (int8_t)k;
+        Gain a = gain_mul(gl, gain_q16(opz_exp2_q16(o0 - (k << 16)) >> 2));
+        Gain b = gain_mul(gl, gain_q16(opz_exp2_q16(o1 - (k << 16)) >> 2));
+        fract32 m, ab, cc;
+        int32_t dm;
+        int e = clampi(gain_ramp(a, b, &m, &dm), -15, 15);
+        v2 g = vgain(m), dg = vstep(m, dm);
+        if (e > 0)                                           /* shifted first: the gain's mantissa keeps its bits */
+            for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) y[i] = vmul(vshl(c->x[i], e), g);
+        else
+            for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) y[i] = vshl(vmul(c->x[i], g), e);
+        rat_coefs(o1, &ab, &cc);
+        rat_chan(d, y, 0, ab, cc, k + 2);
+        rat_chan(d, y, 1, ab, cc, k + 2);
+        if (kt < Q15) dist_dark(d, y, kt, 1);               /* the knee and the darkening in one pass */
+        else dist_vec(d, c->x, y, glv, 0, glv, glv, 0, glv, glv, 0, Z_DIST);
+    } else {                                                 /* sqrt(D) into each stage */
+        Gain h0 = gain_oct(o0 >> 1), h1 = gain_oct(o1 >> 1);
+        fract32 m, m2;
+        int32_t dm, dm2;
+        int e = clampi(gain_ramp(gain_mul(gl, h0), gain_mul(gl, h1), &m, &dm), -15, 15);
+        int e2 = clampi(gain_ramp(h0, h1, &m2, &dm2), -15, 15);
+        dist_vec(d, c->x, y, glv, 0, vgain(m), vstep(m, dm), e, vgain(m2), vstep(m2, dm2), e2, Z_FUZZ);
     }
+    if (kt < Q15 && zone != Z_DIST) dist_dark(d, y, kt, 0);
 
-    /* the DC the asymmetric models make, estimated per block (a one-pole at ~20 Hz on the block's mean) */
-    fract32 dl0 = d->dc[0], dr0 = d->dc[1];
-    d->dc[0] = opz_add_q31(dl0, opz_mul_q31(DC_K, opz_sub_q31(vl(mean) * 65536, dl0)));
-    d->dc[1] = opz_add_q31(dr0, opz_mul_q31(DC_K, opz_sub_q31(vr(mean) * 65536, dr0)));
-    v2 dc1 = vpair(d->dc[0] >> 16, d->dc[1] >> 16);
+    /* the weighted energies at the output's level (a quarter): the input's, and the effect's scaled back by the level,
+     * so the gain matches what goes out (the level's release included); one each block in turn, both on the first */
+    Gain gb = gain_oct(lvl + NORM_OCT);
+    int both = !d->ey, mx = both || !d->odd, my = both || d->odd;
+    int32_t ex = weigh(c->x, vsplat(Q15), -2, &d->kx, d->hx, mx);
+    int32_t ey = weigh(y, vgain(gb.m), gb.e - 2, &d->ky, d->hy, my);
+    d->odd ^= 1;
 
-    /* the energies, every fourth frame: the input's and the effect's (without its DC) */
-    int32_t e0 = 0, e1 = 0;
-    for (uint32_t i = 0; i < BLOCK; i += 4) {
-        v2 a = c->x[i], b = vsub(y[i], dc1);
-        e0 += ((vl(a) * vl(a)) >> 6) + ((vr(a) * vr(a)) >> 6);
-        e1 += ((vl(b) * vl(b)) >> 6) + ((vr(b) * vr(b)) >> 6);
-    }
-
-    /* the auto gain: sqrt(input / effect); the first measure taken as it is */
-    int32_t a0 = d->agc, a1 = a0;
-    if (!d->ey) {
-        if (e0 >= E_FLOOR && e1 > 0) d->ex = e0, d->ey = e1;
-    } else {
-        int k = d->fast ? 2 : 5;
-        d->ex += (e0 - d->ex) >> k;
-        d->ey += (e1 - d->ey) >> k;
-        if (d->ey < 1) d->ey = 1;
-    }
-    if (d->fast) d->fast--;
-    if (d->ey && d->ex >= E_FLOOR) {
-        a1 = agc_of(d->ex, d->ey);
-        if (d->ey == e1 && d->ex == e0) a0 = a1;             /* the first: no ramp from the guess */
+    /* the auto gain: sqrt(input's / effect's loudness); the first measure taken as it is, then an average over the
+     * blocks so far, up to 128 (32 while the drive moves); held below -54 dBFS */
+    int32_t a0 = d->agc, a1 = a0, loud = p >= PK_OPEN;
+    if (loud) {
+        if (both) {
+            if (ey > 0) d->ex = ex, d->ey = ey;
+        } else {
+            int k = 30 - opz_norm32(((int32_t)d->n >> 1) + 1);   /* each path every other block */
+            if (k < 1) k = 1;
+            if (k > AGC_SLOW - 1) k = AGC_SLOW - 1;
+            if (moving && k > 4) k = 4;
+            if (mx) d->ex += (ex - d->ex) >> k;
+            if (my) d->ey += (ey - d->ey) >> k;
+            if (d->ey < 1) d->ey = 1;
+        }
+        d->n = d->n < 255 ? d->n + 1 : 252;
+        if (d->ey && (d->n < 16 || !(d->n & 3) || moving)) {   /* settled: every 4th block */
+            a1 = clampi((log2_q16((uint32_t)d->ex | 2) - log2_q16((uint32_t)d->ey | 2)) >> 1, AGC_MIN, AGC_MAX);
+            if (both) a0 = a1;                               /* the first: no ramp from the guess */
+        }
     }
     d->agc = a1;
 
-    /* the gate: open on a block above -60 dBFS, closing over 8 blocks once the smoothed input is below -66 */
+    /* the gate: open on a block above -54 dBFS, closing over 8 blocks once below -60 */
     int32_t g0 = d->gate;
-    d->open = e0 >= E_FLOOR || (d->open && d->ex >= E_CLOSE);
+    d->open = loud || (d->open && p >= PK_CLOSE);
     int32_t g1 = d->open ? Q15 : g0 > 4096 ? g0 - 4096 : 0;
     d->gate = g1;
 
-    /* out: (y - dc) x the auto gain x the gate, all three ramped; the gain as a mantissa (the larger end in
-     * [1/2, 1)) and a shift, so -72 dB keeps its precision */
-    int32_t G0 = opz_mul_q31(a0 << 12, g0 << 16), G1 = opz_mul_q31(a1 << 12, g1 << 16);   /* gain / 8, Q31 */
-    int k = G0 | G1 ? opz_norm32(G0 > G1 ? G0 : G1) : 0;
-    if (k > 15) k = 15;
-    int32_t m = G0 << k, dm = ((G1 << k) - m) >> 6;
-    if (zone == Z_OVER || zone == Z_FUZZ)
-        dist_out(y, m, dm, 3 - k, dl0, (d->dc[0] - dl0) >> 6, dr0, (d->dc[1] - dr0) >> 6, 1);
-    else
-        dist_out(y, m, dm, 3 - k, 0, 0, 0, 0, 0);
+    /* out: y x the auto gain x the gate (both ramped) x the level back (0.7: the clean signal's own) */
+    Gain G0 = gain_oct(a0 + lvl + NORM_OCT), G1 = gain_oct(a1 + lvl + NORM_OCT);
+    G0.m = opz_mul_q31(G0.m, g0 << 16);
+    G1.m = opz_mul_q31(G1.m, g1 << 16);
+    fract32 m;
+    int32_t dm;
+    int sh = clampi(gain_ramp(G0, G1, &m, &dm) + 1, -15, 15);
+    v2 g = vgain(m), dg = vstep(m, dm), h = V(d->dch), x1 = V(d->dcx), r = vsplat(DC_R);
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {   /* without its DC (asymmetric clips): at half scale */
+        v2 xh = vhalf(y[i]);
+        h = vmulr(vadd(h, vsub(xh, x1)), r);
+        x1 = xh;
+        y[i] = vshl(vmul(h, g), sh);
+    }
+    d->dch = W(h);
+    d->dcx = W(x1);
 }
 
 /* Lofi: P1 the bits (12 .. 1) counted from the signal's own level (a peak follower, ~190 ms release): the same crush
