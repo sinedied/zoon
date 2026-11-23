@@ -53,7 +53,7 @@ describe("opz new", () => {
   });
 
   it("honours --size and --slot, and records nothing on a dry run", () => {
-    expect(planScaffold({ name: "big", kind: "fx", size: 50 }, root)).toMatchObject({ slot: 1, classKb: 50 });
+    expect(planScaffold({ name: "big", kind: "fx", size: 50 }, root)).toMatchObject({ slot: 2, classKb: 50 });
     expect(planScaffold({ name: "big", kind: "fx", size: 10 }, root)).toMatchObject({ slot: 25 });
     expect(planScaffold({ name: "big", kind: "fx", slot: 8 }, root)).toMatchObject({ slot: 8, classKb: 10 });
     expect(() => planScaffold({ name: "big", kind: "fx", size: 5 }, root)).toThrow(/no free slot left/);

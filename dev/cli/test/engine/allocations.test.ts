@@ -47,6 +47,8 @@ describe("picking", () => {
     expect(pickSlot(used, 10)).toBe(26);
     used.set(26, "b");
     expect(pickSlot(used, 10)).toBe(25);
+    expect(pickSlot(used, 50)).toBe(2);
+    used.set(2, "c");
     expect(pickSlot(used, 50)).toBe(1);
   });
 
