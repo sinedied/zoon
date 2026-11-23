@@ -30,8 +30,10 @@
  * off its centre; one loop per channel and variant, the coefficients held still unless they move this block; the
  * sweep computed once per block (its end; the start is the last block's end); no buffer clearing (the fade waits until
  * the lines have refilled themselves). The delay types read one line per channel (46 ms, int16) in mem; the phaser's
- * first-order allpasses (up to 4, one 32 x 16 multiply each) keep Q31 states at half scale, so low corners add no
- * rumble.
+ * first-order allpasses (up to 4, one 32 x 16 multiply each, unrolled for 2 and 4) keep Q31 states at half scale, so
+ * low corners add no rumble. On the Blackfin a few multiplies are inline asm that does in one or two instructions what
+ * the C needs shifts, masks and saturations for, with the same bits (the C fallbacks are what opzsim and the goldens
+ * run; `opz cycles --json`'s outHash compares the two on the device build).
  *
  * Integers only, no division in the sample loop, 60-byte state, 16 KB in mem.
  */
@@ -102,29 +104,102 @@ static const ModuleCallbackInterface *s_cb;
 
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-/* x plus the feedback fb (Q15) x t, limited by u - k u^3 (k = |fb| / 4, Q15: nothing without feedback). */
-static inline int32_t feed(int32_t x, int32_t t, int32_t fb, int32_t k)
+/* A mirrored line (`head` = its frame LINE + w) D frames (Q16) back, linearly interpolated with one multiply, Q15.
+ * D's low half is the fraction (even: D is twice a Q15 delay), so the Blackfin multiplies it as an unsigned half
+ * against the signed step without a mask: h x 2f >> 15 = opz_mul16(h, f) >> 15. */
+static inline int32_t tap16(const int16_t *head, int32_t D)
 {
-    int32_t u = opz_clamp15(x + (opz_mul16(fb, t) >> 16));
+    const int16_t *q = head - (D >> 16);
+    int32_t a = q[0], h = (q[-1] - a) >> 1;
+#if defined(__bfin__)
+    int32_t p;
+    __asm__("%0 = %1.L * %2.L (M, IS);" : "=W"(p) : "d"(h), "d"(D));
+    return a + (p >> 15);
+#else
+    return a + (opz_mul16(h, (D >> 1) & 0x7FFF) >> 15);
+#endif
+}
+
+/* The bus's soft clip, 1.5 x - 0.5 x^3, on r's top half (Q15), full scale from 1; the output's saturating shift
+ * clamps it (the truncated cube gives 32768 at +1), so the return reaches +-1. The cube: a truncated 16-bit square
+ * times x, two instructions on the Blackfin. */
+static inline fract32 shape_sat(fract32 r)
+{
+    int32_t x = r >> 16, x3;
+#if defined(__bfin__)
+    int32_t t;
+    __asm__("%0.L = %2.H * %2.H (T);\n\t%1 = %0.L * %2.H;" : "=&d"(t), "=D"(x3) : "d"(r));
+#else
+    x3 = opz_mul16(opz_mul16(x, x) >> 16, x);
+#endif
+    return opz_shl_q31(x + (x >> 1) - (x3 >> 17), 16);
+}
+
+/* The return, Q30 (+-2) -> Q31 through the soft clip; the doubling saturates its input. */
+static inline fract32 shape_out(int32_t acc) { return shape_sat(opz_shl_q31(acc, 1)); }
+
+/* The mixes. The per-block coefficients (dry, wet, fx, the feedback) are words whose top half is the Q15 factor:
+ * the Blackfin multiplies that half where it sits, so the ramping loops step the words with no shift per sample. A
+ * mix sums its products in an accumulator and extracts it once, doubled and saturated (S2RND): the same bits as
+ * opz_add_q31 then opz_shl_q31(.., 1) (a sum past full scale saturates the same way), and shape_sat's input. The
+ * one exception, a -1 x -1 product (the accumulator holds +1 where opz_mul16 saturates), needs a gain of -1: dry,
+ * wet and fx are never negative. */
+
+/* x (Q15) x dw's top half + c's top half x ww's top half, doubled, saturating once. */
+static inline fract32 mix_hh(int32_t x, fract32 dw, fract32 c, fract32 ww)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A0 = %1.L * %2.H;\n\t%0 = (A0 += %3.H * %4.H) (S2RND);" : "=D"(r) : "d"(x), "d"(dw), "d"(c), "d"(ww) : "A0");
+    return r;
+#else
+    return opz_shl_q31(opz_add_q31(opz_mul16(x, dw >> 16), opz_mul16(c >> 16, ww >> 16)), 1);
+#endif
+}
+
+/* t x ww's top half + x x dw's top half (t, x Q15), doubled, saturating once. */
+static inline fract32 mix_lh(int32_t t, fract32 ww, int32_t x, fract32 dw)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A0 = %1.L * %2.H;\n\t%0 = (A0 += %3.L * %4.H) (S2RND);" : "=D"(r) : "d"(t), "d"(ww), "d"(x), "d"(dw) : "A0");
+    return r;
+#else
+    return opz_shl_q31(opz_add_q31(opz_mul16(t, ww >> 16), opz_mul16(x, dw >> 16)), 1);
+#endif
+}
+
+/* acc + x x dw's top half, doubled, saturating once. */
+static inline fract32 mac_lh(fract32 acc, int32_t x, fract32 dw)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A0 = %1;\n\t%0 = (A0 += %2.L * %3.H) (S2RND);" : "=D"(r) : "d"(acc), "d"(x), "d"(dw) : "A0");
+    return r;
+#else
+    return opz_shl_q31(opz_add_q31(acc, opz_mul16(x, dw >> 16)), 1);
+#endif
+}
+
+/* The word w's top half x t (Q15): opz_mul16(w >> 16, t). */
+static inline fract32 mul_hl(fract32 w, int32_t t)
+{
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("%0 = %1.H * %2.L;" : "=D"(r) : "d"(w), "d"(t));
+    return r;
+#else
+    return opz_mul16(w >> 16, t);
+#endif
+}
+
+/* x plus the feedback (fbw's top half, Q15) x t, limited by u - k u^3 (k = |fb| / 4, Q15: nothing without
+ * feedback). */
+static inline int32_t feed(int32_t x, int32_t t, fract32 fbw, int32_t k)
+{
+    int32_t u = opz_clamp15(x + (mul_hl(fbw, t) >> 16));
     int32_t u3 = opz_mul16(opz_mul16(u, u) >> 16, u) >> 16;
     return u - (opz_mul16(u3, k) >> 16);
-}
-
-/* A mirrored line (`head` = its frame LINE + w) `d` frames (Q15) back, linearly interpolated with one multiply, Q15. */
-static inline int32_t tap15(const int16_t *head, int32_t d)
-{
-    const int16_t *q = head - (d >> 15);
-    int32_t a = q[0], b = q[-1];
-    return a + (opz_mul16((b - a) >> 1, d & 0x7FFF) >> 15);
-}
-
-/* The return, Q30 (+-2) -> Q31 through the bus's soft clip, 1.5 x - 0.5 x^3, full scale from 1. Saturating shifts
- * clamp its input and output (the truncated cube gives 32768 at +1), cheaper than two clamps: the return reaches +-1. */
-static inline fract32 shape_out(int32_t acc)
-{
-    int32_t x = opz_shl_q31(acc, 1) >> 16;
-    int32_t x3 = opz_mul16(opz_mul16(x, x) >> 16, x) >> 16;
-    return opz_shl_q31(x + (x >> 1) - (x3 >> 1), 16);
 }
 
 /* d x a's top half (a Q15 coefficient in a Q31 word): a 32 x 16 fractional product, floor, three instructions on the
@@ -244,38 +319,37 @@ static void plan(Plan *p, State *s, int row, const uint32_t *params, uint32_t sp
 
 /* The delay types, one channel: dry x x (through-zero: its fixed tap, and the fade's part on x) + the taps x wet,
  * through the bus shape; the line written with x, plus the first tap's feedback where the type has one. The taps'
- * delays step every frame; the mix and the feedback too while they move (`ramp`: a fade, the gain or the level), else
- * they hold. A block never wraps the line (LINE is a multiple of 64): plain pointers walk it. Inlined with constant
- * `taps`, `fb_on`, `tz` and `ramp` into one loop per variant. */
+ * delays (Q16 here, for tap16) step every frame; the mix and the feedback too while they move (`ramp`: a fade, the
+ * gain or the level), else they hold. A block never wraps the line (LINE is a multiple of 64): plain pointers walk
+ * it. Inlined with constant `taps`, `fb_on`, `tz` and `ramp` into one loop per variant. */
 static inline __attribute__((always_inline)) void delay_channel(const Plan *p, int c, int16_t *ln, uint32_t w,
                                                                 const fract32 *in, fract32 *out, const int taps,
                                                                 const int fb_on, const int tz, const int ramp)
 {
-    int32_t d0 = p->d[0][c], dd0 = p->dd[0][c];
-    int32_t d1 = taps > 1 ? p->d[1][c] : 0, dd1 = taps > 1 ? p->dd[1][c] : 0;
-    int32_t d2 = taps > 2 ? p->d[2][c] : 0, dd2 = taps > 2 ? p->dd[2][c] : 0;
+    int32_t d0 = p->d[0][c] << 1, dd0 = p->dd[0][c] << 1;   /* Q16 */
+    int32_t d1 = taps > 1 ? p->d[1][c] << 1 : 0, dd1 = taps > 1 ? p->dd[1][c] << 1 : 0;
+    int32_t d2 = taps > 2 ? p->d[2][c] << 1 : 0, dd2 = taps > 2 ? p->dd[2][c] << 1 : 0;
     int32_t dry = p->dry, wet = p->wet, fb = fb_on ? p->fb : 0, fx = tz ? p->fx : 0, k = p->soft;
-    int32_t dh = dry >> 16, wh = wet >> 16, fh = fb >> 16, xh = fx >> 16;
     int32_t back = p->tz;
     int16_t *wp = ln + w, *hp = ln + LINE + w;               /* the frame written, and its mirror (the taps' head) */
     in += c;
     out += c;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, in += 2, out += 2) {
-        if (ramp) {
-            dh = dry >> 16;
-            wh = wet >> 16;
-            if (fb_on) fh = fb >> 16;
-            if (tz) xh = fx >> 16;
-        }
         int32_t x = *in >> 16;
-        int32_t t0 = tap15(hp, d0);
-        fract32 acc = opz_mul16(t0, wh);
-        if (taps > 1) acc = opz_add_q31(acc, opz_mul16(tap15(hp, d1), wh));
-        if (taps > 2) acc = opz_add_q31(acc, opz_mul16(tap15(hp, d2), wh));
-        if (tz) acc = opz_add_q31(opz_add_q31(acc, opz_mul16(hp[-back], dh)), opz_mul16(x, xh));
-        else acc = opz_add_q31(acc, opz_mul16(x, dh));
-        *out = shape_out(acc);
-        int16_t v = (int16_t)(fb_on ? feed(x, t0, fh, k) : x);
+        int32_t t0 = tap16(hp, d0);
+        if (tz) {
+            fract32 acc = mul_hl(wet, t0);
+            acc = opz_add_q31(opz_add_q31(acc, mul_hl(dry, hp[-back])), mul_hl(fx, x));
+            *out = shape_out(acc);
+        } else if (taps == 1) {
+            *out = shape_sat(mix_lh(t0, wet, x, dry));
+        } else {
+            fract32 acc = mul_hl(wet, t0);
+            acc = opz_add_q31(acc, mul_hl(wet, tap16(hp, d1)));
+            if (taps > 2) acc = opz_add_q31(acc, mul_hl(wet, tap16(hp, d2)));
+            *out = shape_sat(mac_lh(acc, x, dry));
+        }
+        int16_t v = (int16_t)(fb_on ? feed(x, t0, fb, k) : x);
         *wp++ = v;
         *hp++ = v;
         d0 += dd0;
@@ -319,59 +393,79 @@ static void run_delay(const Plan *p, Mem *m, uint32_t write, const fract32 *in, 
 
 /* The phaser, one channel: x plus the fed-back output, at half scale through the allpass chain (y = a (x - y1) + x1,
  * one 32 x 16 multiply per stage: the coefficient in Q15, the signal in Q31, as at low corners the poles near DC
- * would amplify a 16-bit signal's error), then
- * dry x x + wet x chain through the bus shape. The coefficient steps every frame; the mix and the feedback too while
- * they move (`ramp`). Inlined with a constant `ramp`. */
+ * would amplify a 16-bit signal's error), then dry x x + wet x chain through the bus shape. The coefficient steps
+ * every frame; the mix and the feedback too while they move (`ramp`). Inlined with constant `ramp`, `fb_on` and `ns`
+ * (2 or 4: the chain unrolled; 0: p->stages, in a loop). */
 static inline __attribute__((always_inline)) void phaser_channel(const Plan *p, int c, fract32 *z, const fract32 *in,
-                                                                 fract32 *out, const int ramp, const int fb_on)
+                                                                 fract32 *out, const int ramp, const int fb_on,
+                                                                 const int ns)
 {
-    int stages = p->stages;
+    int stages = ns ? ns : p->stages;
     fract32 a = p->a[c], da = p->da[c];
     int32_t dry = p->dry, wet = p->wet, fb = p->fb, k = p->soft;
-    int32_t dh = dry >> 16, wh = wet >> 16, fh = fb >> 16;
     in += c;
     out += c;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, in += 2, out += 2) {
+        int32_t x = *in >> 16;
+        fract32 cur = (fb_on ? feed(x, opz_clamp15(z[stages] >> 15), fb, k) : x) << 15;   /* Q31, half scale */
+        if (ns) {
+#pragma GCC unroll 4
+            for (int j = 0; j < ns; j++) {
+                fract32 y = opz_add_q31(mul_coef(a, opz_sub_q31(cur, z[j + 1])), z[j]);
+                z[j] = cur;
+                cur = y;
+            }
+        } else {
+            for (int j = 0; j < stages; j++) {
+                fract32 y = opz_add_q31(mul_coef(a, opz_sub_q31(cur, z[j + 1])), z[j]);
+                z[j] = cur;
+                cur = y;
+            }
+        }
+        z[stages] = cur;
+        *out = shape_sat(mix_hh(x, dry, cur, wet));
+        a += da;
         if (ramp) {
-            dh = dry >> 16;
-            wh = wet >> 16;
-            fh = fb >> 16;
             dry += p->ddry;
             wet += p->dwet;
             fb += p->dfb;
         }
-        int32_t x = *in >> 16;
-        fract32 cur = (fb_on ? feed(x, opz_clamp15(z[stages] >> 15), fh, k) : x) << 15;   /* Q31, half scale */
-        for (int j = 0; j < stages; j++) {
-            fract32 y = opz_add_q31(mul_coef(a, opz_sub_q31(cur, z[j + 1])), z[j]);
-            z[j] = cur;
-            cur = y;
-        }
-        z[stages] = cur;
-        *out = shape_out(opz_add_q31(opz_mul16(x, dh), opz_mul16(cur >> 16, wh)));
-        a += da;
     }
+}
+
+/* The variant for this block's stages, feedback and whether its mix moves. */
+static inline __attribute__((always_inline)) void phaser_variant(const Plan *p, int c, fract32 *z, const fract32 *in,
+                                                                 fract32 *out, const int ramp, const int fb_on)
+{
+    if (p->stages == 4) phaser_channel(p, c, z, in, out, ramp, fb_on, 4);
+    else if (p->stages == 2) phaser_channel(p, c, z, in, out, ramp, fb_on, 2);
+    else phaser_channel(p, c, z, in, out, ramp, fb_on, 0);
 }
 
 static void run_phaser(const Plan *p, Mem *m, const fract32 *in, fract32 *out)
 {
     int ramp = moving(p), fb_on = fed(p);
     for (int c = 0; c < 2; c++) {
-        if (ramp) phaser_channel(p, c, m->ap[c], in, out, 1, 1);
-        else if (fb_on) phaser_channel(p, c, m->ap[c], in, out, 0, 1);
-        else phaser_channel(p, c, m->ap[c], in, out, 0, 0);
+        if (ramp) phaser_variant(p, c, m->ap[c], in, out, 1, 1);
+        else if (fb_on) phaser_variant(p, c, m->ap[c], in, out, 0, 1);
+        else phaser_variant(p, c, m->ap[c], in, out, 0, 0);
     }
 }
 
-/* The lines written with the block's input (the types that don't write them, and blocks with nothing taken). */
+/* Two int16 frames in one word: the first in the low half (the Blackfin is little-endian). */
+typedef uint32_t __attribute__((may_alias)) pair16;
+
+/* The lines written with the block's input (the types that don't write them, and blocks with nothing taken), two
+ * frames per store. */
 static void write_lines(Mem *m, uint32_t write, const fract32 *in)
 {
     for (int c = 0; c < 2; c++) {
-        int16_t *ln = m->line[c] + write;
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {                /* a block never wraps: LINE is a multiple of 64 */
-            int16_t x = (int16_t)(in[2 * i + c] >> 16);
-            ln[i] = x;
-            ln[i + LINE] = x;
+        pair16 *ln = (pair16 *)(m->line[c] + write);               /* write is a multiple of 64: aligned */
+        const fract32 *x = in + c;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES / 2; i++, x += 4) {    /* a block never wraps: LINE is a multiple of 64 */
+            uint32_t v = ((uint32_t)x[2] & 0xffff0000u) | ((uint32_t)x[0] >> 16);   /* two frames, the first low */
+            ln[i] = v;
+            ln[i + LINE / 2] = v;
         }
     }
 }

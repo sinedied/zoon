@@ -8,7 +8,7 @@ switch it on any step. P1 sets the sweep's rate, P2 the feedback (or the depth o
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 19 (10 KB) |
-| Plug id | 62908 (test), version 3 |
+| Plug id | 62908 (test), version 4 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | **latch**: a key (live or a note on a tape step) picks a type and it stays until the next key; the note's length doesn't matter. The first key (F) is **off**. The key is stored as the tape's FX timing, so each pattern keeps its own and a restart keeps it; a fresh pattern holds 5 (A#), the flanger |
 | P1 **rate** | the sweep's speed: 0.05 Hz at 0 to 10 Hz at 255 (exponential; the preset: 0.32 Hz); each key scales it (×¼ for the jet flanger up to ×4 for the vibratos) |
@@ -18,7 +18,7 @@ switch it on any step. P1 sets the sweep's rate, P2 the feedback (or the depth o
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the return (with the level up, the tape's sends replace the marked tracks' own) |
 | Mute | muting the tape lets the marked tracks through, unmodulated |
 | Memory | 16 KB (`memRequest`): two mirrored 46 ms lines and the phaser's states; nothing cleared (the first 32 blocks only refill the lines) |
-| CPU | `opz cycles` (cycles per sample, steady / with feedback or moving knobs): chorus and vibratos 90 / 92, flangers 89 / 122, through-zero 96 / 131, wide chorus and doubler 129 / 133, ensemble and chorale 176 / 181, phaser 2 and 4 at 122 / 171 and 154 / 203; off 18. During a key change's fade (16 blocks) a type costs its second number; the stock `opz cycles` cases peak at 249. Where these sit against TE's own engines: [dev/docs/cpu.md](../../dev/docs/cpu.md) |
+| CPU | `opz cycles` (cycles per sample, steady / with feedback, then the worst block: a fade, the gain or the level moving the mix): chorus and vibratos 78, worst 88; flangers 77 / 120, worst 131; through-zero 88 / 126, worst 142; wide chorus and doubler 128, worst 131; ensemble and chorale 162, worst 183; phaser 2 95 / 137, worst 155; phaser 4 126 / 175, worst 183; off 17. The effect budget (target 150, at most 200 in a block): the ensemble, the chorale and the phasers with feedback pass 150, every block stays under 200 (tight). v3 peaked at 248 (phaser 4 fading), the same sound. Where these sit against TE's own engines: [dev/docs/cpu.md](../../dev/docs/cpu.md) |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 
@@ -88,4 +88,10 @@ ducker.
 - **Gains and cost.** The fade, the type's mix, the ducker and the tape's gain fold into a dry and a wet coefficient
   computed per block. Each type renders one channel at a time in a loop specialised for its taps, its feedback (none
   at P2's centre), through-zero, and whether the coefficients move this block (a fade, the gain or the level: they
-  then step per sample, else they hold). Audio in Q15 with 16 × 16 multiplies; no division, no buffer clearing.
+  then step per sample, else they hold); the phaser's chain unrolled for 2 and 4 stages. Audio in Q15 with 16 × 16
+  multiplies; no division, no buffer clearing. On the Blackfin a few multiplies are inline asm, with the same bits
+  as their C (which opzsim and the goldens run; the device build's output hashes match a copy with the asm off on
+  every key): a mix sums in the accumulator and saturates once on the way out, reading the per-block coefficients'
+  top halves where they sit (no shift per sample while they ramp); the clip's cube is a truncated 16-bit square;
+  the taps' delays are Q16, so the interpolation multiplies the fraction as an unsigned half, without a mask; the
+  lines take two frames per store.
