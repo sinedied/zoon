@@ -194,6 +194,7 @@ typedef struct State {
     uint32_t need;                      /* the furthest back the playing effect will read, frames */
     uint32_t t;                         /* samples since the effect started */
     uint32_t since;                     /* samples since the note started */
+    uint32_t tempo;                     /* the tempo (top 9 bits) and its samples per tick (Q8) */
     uint32_t rcount, rstep;             /* random: its notes so far (live, stopped: each its own), its draw's seed */
     fract32 duck, fade;                 /* the ducker set last block (the OS applies it now); dry -> effect */
     fract32 gain[2];                    /* balance x gain, ramped */
@@ -358,6 +359,40 @@ static inline v2 vmul_h(v2 a, fract32 g)
     return r;
 #else
     return vmul(a, vsplat(g >> 16));
+#endif
+}
+
+/* A frame from two Q31 samples (PACK): hi's high half in the high lane, lo's in the low one. */
+static inline uint32_t pack_hi(uint32_t hi, uint32_t lo)
+{
+#if defined(__bfin__)
+    uint32_t r;
+    __asm__("%0 = PACK(%1.H, %2.H);" : "=d"(r) : "d"(hi), "d"(lo));
+    return r;
+#else
+    return (hi & 0xffff0000u) | (lo >> 16);
+#endif
+}
+
+/* A zero the compiler can't see through, so it stays in a register across a loop (hi_only's). */
+static inline uint32_t zero_reg(void)
+{
+    uint32_t z = 0;
+#if defined(__bfin__)
+    __asm__("%0 = 0;" : "=d"(z));
+#endif
+    return z;
+}
+
+/* x's high half, its low half cleared (PACK with z, a zero_reg()). */
+static inline uint32_t hi_only(uint32_t x, uint32_t z)
+{
+#if defined(__bfin__)
+    uint32_t r;
+    __asm__("%0 = PACK(%1.H, %2.L);" : "=d"(r) : "d"(x), "d"(z));
+    return r;
+#else
+    return (x & 0xffff0000u) | (z & 0xffffu);
 #endif
 }
 
@@ -1706,10 +1741,12 @@ typedef struct Mix {
 
 static inline v2 vcoef(const fract32 *k) { return vpair(k[0] >> 16, k[1] >> 16); }
 
-static inline void put(fract32 *out, uint32_t i, v2 o)
+/* A frame out as two Q31 samples, z a zero_reg(). The loops below walk pointers: GCC indexes their stack arrays by
+ * recomputing the address before each access (a stall each on the Blackfin). */
+static inline void put(fract32 *out, v2 o, uint32_t z)
 {
-    out[2 * i] = (fract32)((uint32_t)vl(o) << 16);
-    out[2 * i + 1] = (fract32)(W(o) & 0xffff0000u);
+    out[0] = (fract32)(W(o) << 16);
+    out[1] = (fract32)hi_only(W(o), z);
 }
 
 /* The dry part shape(a x) - shape(b x): with the marked tracks' ducked dry signal through the bus shape it sums to
@@ -1728,13 +1765,14 @@ static inline v2 wet(v2 y, v2 w) { return vshape(vshl(vmul(y, w), 1)); }
 static inline __attribute__((always_inline)) void output_moving(const v2 *x, const v2 *y, fract32 *out, const Mix *m0,
                                                                 const Mix *m1, int32_t f, int32_t df, const int fx)
 {
+    uint32_t z = zero_reg();
     fract32 al = m0->a[0], ar = m0->a[1], bl = m0->b[0], br = m0->b[1], wl = m0->w[0], wr = m0->w[1];
     fract32 dal = (m1->a[0] - al) >> 6, dar = (m1->a[1] - ar) >> 6, dbl = (m1->b[0] - bl) >> 6;
     fract32 dbr = (m1->b[1] - br) >> 6, dwl = (m1->w[0] - wl) >> 6, dwr = (m1->w[1] - wr) >> 6;
-    for (uint32_t i = 0; i < BLOCK; i++, f += df) {
-        v2 o = dry(x[i], vpair(al >> 16, ar >> 16), vpair(bl >> 16, br >> 16), 1);
-        if (fx) o = vmix(o, wet(y[i], vpair(wl >> 16, wr >> 16)), smooth15(f));
-        put(out, i, o);
+    for (const v2 *end = x + BLOCK; x < end; f += df, out += 2) {
+        v2 o = dry(*x++, vpair(al >> 16, ar >> 16), vpair(bl >> 16, br >> 16), 1), e = *y++;
+        if (fx) o = vmix(o, wet(e, vpair(wl >> 16, wr >> 16)), smooth15(f));
+        put(out, o, z);
         al += dal;
         ar += dar;
         bl += dbl;
@@ -1748,7 +1786,9 @@ static inline __attribute__((always_inline)) void output_moving(const v2 *x, con
 static inline __attribute__((always_inline)) void output_fade(const v2 *x, const v2 *y, fract32 *out, v2 a, v2 b, v2 w,
                                                               int32_t f, int32_t df, const int has_b)
 {
-    for (uint32_t i = 0; i < BLOCK; i++, f += df) put(out, i, vmix(dry(x[i], a, b, has_b), wet(y[i], w), smooth15(f)));
+    uint32_t z = zero_reg();
+    for (const v2 *end = x + BLOCK; x < end; f += df, out += 2)
+        put(out, vmix(dry(*x++, a, b, has_b), wet(*y++, w), smooth15(f)), z);
 }
 
 /* The return, f (Q31) from f0 to f1 across the block. */
@@ -1763,11 +1803,13 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
         return;
     }
     v2 a = vcoef(m0->a), b = vcoef(m0->b), w = vcoef(m0->w);
+    uint32_t z = zero_reg();
+    const v2 *end = x + BLOCK;
     if (!f0 && !f1) {                                        /* the dry signal alone */
-        if (!W(b)) for (uint32_t i = 0; i < BLOCK; i++) put(out, i, dry(x[i], a, b, 0));
-        else for (uint32_t i = 0; i < BLOCK; i++) put(out, i, dry(x[i], a, b, 1));
+        if (!W(b)) for (; x < end; out += 2) put(out, dry(*x++, a, b, 0), z);
+        else for (; x < end; out += 2) put(out, dry(*x++, a, b, 1), z);
     } else if (f0 == OPZ_ONE && f1 == OPZ_ONE) {             /* the effect alone */
-        for (uint32_t i = 0; i < BLOCK; i++) put(out, i, wet(y[i], w));
+        for (end = y + BLOCK; y < end; out += 2) put(out, wet(*y++, w), z);
     } else if (!W(b)) {
         output_fade(x, y, out, a, b, w, f, df, 0);
     } else {
@@ -1792,9 +1834,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- no effect: the ring records, the marked tracks pass, nothing returns ---- */
     if (s->mode == M_IDLE && !s->duck && !s->trigger && !s->rnd) {
         uint32_t *r = m->ring + (s->wpos & RING_MASK);           /* a block never wraps: RING is a multiple of 64 */
-        for (int i = 0; i < BLOCK; i++) {
-            r[i] = ((uint32_t)in[2 * i] >> 16) | ((uint32_t)in[2 * i + 1] & 0xffff0000u);
-            out[2 * i] = out[2 * i + 1] = 0;
+        const uint32_t *ip = (const uint32_t *)in;
+        for (uint32_t *end = r + BLOCK; r < end; ip += 2, out += 2) {
+            *r++ = pack_hi(ip[1], ip[0]);
+            out[0] = out[1] = 0;
         }
         s->wpos += BLOCK;
         if (s->filled < RING) s->filled += BLOCK;
@@ -1809,17 +1852,19 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Ctx c;
     c.x = x;
     c.wbase = s->wpos;
+    const uint32_t *ip = (const uint32_t *)in;
+    v2 *xp = x, *xe = x + BLOCK;
     if (s->need + 2 * MARGIN < RING) {
         uint32_t *r = m->ring + (s->wpos & RING_MASK);
-        for (int i = 0; i < BLOCK; i++) {
-            uint32_t w = ((uint32_t)in[2 * i] >> 16) | ((uint32_t)in[2 * i + 1] & 0xffff0000u);
-            r[i] = w;
-            x[i] = V(w);
+        for (; xp < xe; ip += 2) {
+            uint32_t w = pack_hi(ip[1], ip[0]);
+            *r++ = w;
+            *xp++ = V(w);
         }
         s->wpos += BLOCK;
         if (s->filled < RING) s->filled += BLOCK;
     } else {
-        for (int i = 0; i < BLOCK; i++) x[i] = V(((uint32_t)in[2 * i] >> 16) | ((uint32_t)in[2 * i + 1] & 0xffff0000u));
+        for (; xp < xe; ip += 2) *xp++ = V(pack_hi(ip[1], ip[0]));
         c.wbase = s->wpos - BLOCK;                           /* stopped: the effect reads behind it anyway */
     }
     c.avail = s->filled > MARGIN ? s->filled - MARGIN : 0;
@@ -1827,7 +1872,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- the clock: ticks (24 per step) at the tempo ---- */
     int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
     if (bpm < 20 || bpm > 400) bpm = 120;
-    c.tick_q8 = (uint32_t)opz_mul_q31(TICK_Q8_K, (fract32)opz_div_one_by((uint32_t)bpm));
+    if (s->tempo >> 23 != (uint32_t)bpm)                     /* its samples per tick, on a change only */
+        s->tempo = (uint32_t)bpm << 23 | (uint32_t)opz_mul_q31(TICK_Q8_K, (fract32)opz_div_one_by((uint32_t)bpm));
+    c.tick_q8 = s->tempo & 0x7fffffu;
     uint32_t step = ticks(&c, 24), snap = (c.tick_q8 >> 8) + BLOCK;
 
     /* ---- notes: a new one takes over at this block (its effect starts below, with the knobs) ---- */
