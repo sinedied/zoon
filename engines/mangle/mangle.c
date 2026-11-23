@@ -63,6 +63,20 @@
 #define EDGE        44                      /* the gate's fastest edge (1 ms) */
 #define HZ_INC      97391                   /* Q32 phase increment per Hz at 44.1 kHz */
 #define RATE_OCT    500948                  /* log2(200) in Q16 */
+#define DB_OCT      10885                   /* octaves per dB, Q16 (65536 / 6.02) */
+#define DRIVE_GLIDE 32768                   /* the drive's fastest move: half an octave per block */
+#define E_FLOOR     537                     /* a block's energy at -60 dBFS: the auto gain holds below, the gate */
+#define E_CLOSE     134                     /* opens above; it closes below -66 dBFS */
+#define AGC_FAST    16                      /* blocks of fast matching after a start or a model change */
+#define AGC_MIN     16                      /* the auto gain's range, Q16: -72 dB (72 dB of drive into a clip) */
+#define AGC_MAX     0x7ffff                 /* .. +18 dB (the darkest tone on a fold) */
+#define FUZZ_DZ     64                      /* the fuzz's dead zone (-54 dBFS): its sputter */
+#define FUZZ_NEG    (-19661)                /* and its lower rail (-0.6) */
+#define DC_K        0x1556a1a8              /* the DC estimate's step per block: ~20 Hz (Q31) */
+#define LOW_CUT     29720                   /* distortion's low cut before the drive: 720 Hz (its pole, Q15) */
+#define LOFI_FLOOR  33                      /* the crusher's level, never under -60 dBFS */
+#define DXF_BITS    10
+#define DXF         (1u << DXF_BITS)        /* a delay time change crossfades its taps over 1024 samples (23 ms) */
 
 /* A frame: both channels in a word, left in the low half, Q15 (the Blackfin's 2 x 16 vector registers). */
 typedef int16_t v2 __attribute__((vector_size(4)));
@@ -74,6 +88,7 @@ enum {
     T_FSHIFT, T_FILTER, T_RANDOM, T_COUNT
 };
 enum { M_IDLE, M_ON, M_TAIL, M_OFF };       /* no effect; a note's; ringing out after it; fading to the dry signal */
+enum { Z_OVER, Z_DIST, Z_FUZZ, Z_FOLD };    /* the distortion's models, by P1's quarters */
 
 /* P1 zones, in ticks (24 per step: 6 = 1/64, 384 = a bar). */
 static const uint16_t k_retrig[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96, 144, 192 };
@@ -124,12 +139,27 @@ typedef union Fx {
     struct { Heads h; uint32_t start, start_frame, len, at, k, span, inv, seed; uint8_t wrap; } sl;
     struct { Heads h; uint32_t start, start_frame, phase; int32_t amp; } vs;
     struct { Grain g[2]; uint32_t src, start_frame, seed; } gr;
-    struct { Grain g[2]; int32_t d[2]; uint32_t lp, lfo; int32_t send; uint32_t quiet, tail, span; } ec;
+    struct {
+        Grain g[2];
+        int32_t d[2];                   /* delay: the time and, while xf runs, the one it crossfades from (frames) */
+        uint32_t lp, lfo;
+        int32_t send, fb;               /* the send (Q15) and the feedback the last block ended at (Q31) */
+        uint32_t quiet, tail, span, xf;
+        uint8_t alt;                    /* modulation: the flanger playing (else the chorus) */
+    } ec;
     struct { fract32 env; uint32_t pos; } gt;
     struct { uint32_t phase; fract32 g[2]; } tr;
-    struct { uint32_t acc, hold; } lf;
-    struct { uint32_t phase; int32_t fb; } rm;
-    struct { fract32 st[4]; } fl;
+    struct {
+        uint32_t tone;                  /* the darkening low-pass (v2) */
+        fract32 dc[2];                  /* the DC estimate (Q31) */
+        uint32_t hp, hx;                /* distortion's low cut before the drive: its output, its last input (v2) */
+        int32_t ex, ey;                 /* the input's and the effect's energy per block, smoothed */
+        int32_t agc, gate, oct;         /* the auto gain (Q16), the gate (Q15), the drive (octaves, Q16) */
+        uint8_t zone, fast, open;       /* the model playing, blocks of fast matching left, the gate open */
+    } ds;
+    struct { uint32_t acc, hold; int32_t env; } lf;
+    struct { uint32_t phase; int32_t fb, g; } rm;
+    struct { fract32 st[4]; fract32 u; uint8_t hp; } fl;
 } Fx;
 
 typedef struct State {
@@ -144,6 +174,7 @@ typedef struct State {
     fract32 gain[2];                    /* balance x gain, ramped */
     Fx fx;
     uint8_t track, cur, want, mode, pending, rnd, rp1, rp2, started;
+    uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
@@ -159,6 +190,7 @@ typedef struct Ctx {
     int32_t p1b, p2b;                   /* P1, P2 as bytes (random: its own draw) */
     fract32 q1, q2, b2;                 /* the same as Q31 0..1, and P2 bipolar -1..1 */
     const v2 *x;                        /* the block's input */
+    int dry;                            /* the return is the dry signal for the whole block: the effect unheard */
 } Ctx;
 
 static const ModuleCallbackInterface *s_cb;
@@ -168,6 +200,15 @@ static int32_t absi(int32_t x) { return x < 0 ? -x : x; }
 static uint32_t ticks(const Ctx *c, uint32_t n) { return (n * c->tick_q8) >> 8; }
 static uint32_t live(const Ctx *c, uint32_t done) { return (c->wbase + done) << FRAC; }
 static uint32_t inc_of(uint32_t samples) { return opz_div_one_by(samples) << 1; }   /* a turn in `samples` */
+
+/* A sweep's progress u (Q31, 0..1, held at 1) moved on by n samples of a T-sample sweep: a new T changes its speed,
+ * not where it is. */
+static fract32 advance(fract32 u, uint32_t n, uint32_t T)
+{
+    if (T < BLOCK) return OPZ_ONE;
+    fract32 du = (fract32)(n * opz_div_one_by(T));
+    return OPZ_ONE - u > du ? u + du : OPZ_ONE;
+}
 
 static uint32_t hash32(uint32_t x)
 {
@@ -194,6 +235,8 @@ static inline v2 vmul(v2 a, v2 b) { return __builtin_bfin_mult_fr2x16(a, b); }  
 static inline v2 vmulr(v2 a, v2 b) { return __builtin_bfin_multr_fr2x16(a, b); }         /* Q15, rounded to even */
 static inline v2 vshl(v2 a, int n) { return __builtin_bfin_shl_fr2x16(a, (short)n); }   /* saturating; < 0: >>> */
 static inline v2 vabs(v2 a) { return __builtin_bfin_abs_fr2x16(a); }
+static inline v2 vmin(v2 a, v2 b) { return __builtin_bfin_min_fr2x16(a, b); }
+static inline v2 vmax(v2 a, v2 b) { return __builtin_bfin_max_fr2x16(a, b); }
 static inline v2 vpair(int32_t l, int32_t r) { return __builtin_bfin_compose_2x16((short)r, (short)l); }
 static inline int32_t vl(v2 a) { return __builtin_bfin_extract_lo(a); }
 static inline int32_t vr(v2 a) { return __builtin_bfin_extract_hi(a); }
@@ -225,6 +268,8 @@ static inline v2 vshl(v2 a, int n)
     return n >= 0 ? vpair(sat16(a[0] * (1 << n)), sat16(a[1] * (1 << n))) : vpair(a[0] >> -n, a[1] >> -n);
 }
 static inline v2 vabs(v2 a) { return vpair(sat16(a[0] < 0 ? -a[0] : a[0]), sat16(a[1] < 0 ? -a[1] : a[1])); }
+static inline v2 vmin(v2 a, v2 b) { return vpair(a[0] < b[0] ? a[0] : b[0], a[1] < b[1] ? a[1] : b[1]); }
+static inline v2 vmax(v2 a, v2 b) { return vpair(a[0] > b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]); }
 #endif
 
 static inline v2 vsplat(int32_t x) { return vpair(x, x); }
@@ -473,8 +518,8 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
         s->need = c->wbase + 2 * BLOCK - v->start_frame + depth;
     } else {
         if (s->cur == T_TAPESTOP) {                          /* 1 -> 0 over P1, eased in or out by P2 */
-            uint32_t T = ticks(c, ZONE(k_stop, c->p1b));
-            fract32 u = t1 >= T ? OPZ_ONE : (fract32)(t1 * opz_div_one_by(T)), w = OPZ_ONE - u, r;
+            v->phase = (uint32_t)advance((fract32)v->phase, BLOCK, ticks(c, ZONE(k_stop, c->p1b)));
+            fract32 u = (fract32)v->phase, w = OPZ_ONE - u, r;
             if (c->b2 >= 0) r = opz_lerp(w, opz_mul_q31(opz_mul_q31(w, w), w), c->b2);
             else r = opz_lerp(w, OPZ_ONE - opz_mul_q31(opz_mul_q31(u, u), u), -c->b2);
             rate1 = r > 0 ? r >> 17 : 0;
@@ -485,7 +530,8 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
             if (t1 < Ta) {
                 rate1 = UNITY - opz_mul_q31((fract32)(t1 * opz_div_one_by(Ta)), UNITY + S);
             } else {
-                fract32 u = t1 - Ta >= T ? OPZ_ONE : (fract32)((t1 - Ta) * opz_div_one_by(T)), w = OPZ_ONE - u;
+                v->phase = (uint32_t)advance((fract32)v->phase, t1 - Ta < BLOCK ? t1 - Ta : BLOCK, T);
+                fract32 u = (fract32)v->phase, w = OPZ_ONE - u;
                 rate1 = -opz_mul_q31(opz_mul_q31(w, w), S);
                 amp1 = -rate1 < UNITY / 8 ? -rate1 * 16 : Q15;
             }
@@ -656,16 +702,17 @@ static void grains_render(State *s, const Ctx *c, v2 *y)
 static void echo_start(State *s, const Ctx *c, int fresh)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    (void)c;
     s->need = 0;
     e->quiet = e->tail = 0;
     if (!fresh) return;                                      /* a restart keeps the line and its echoes */
     s->efill = 0;
-    e->send = 0;
+    e->send = e->fb = 0;
     e->d[0] = e->d[1] = 0;
+    e->xf = 0;
     e->lp = 0;
     e->lfo = 0;
     e->g[0].left = e->g[1].left = 0;
+    e->alt = c->b2 >= 0;
 }
 
 /* The send (Q15) ramps up over two blocks while the note is held, down after its release: a step per sample. */
@@ -677,36 +724,71 @@ static int32_t send_step(State *s)
     return send - target >= 256 * BLOCK ? -256 : (target - send) >> 6;
 }
 
+/* A feedback from the last block's (*fb, Q31) to `to` across this one: its start, *fb its end, *step per sample. */
+static int32_t fb_ramp(int32_t *fb, int32_t to, int32_t *step)
+{
+    int32_t f = *fb, d = ((to >> 1) - (f >> 1)) >> 5;
+    *fb = f + d * BLOCK;
+    *step = d;
+    return f;
+}
+
 /* A tap is valid once the effect has written as far back: per sample only while it hasn't for the whole block. */
 static int all_valid(const State *s, int32_t d0, int32_t d1)
 {
     return (uint32_t)((d0 > d1 ? d0 : d1) >> FRAC) + 2 <= s->efill;
 }
 
-/* Delay: synced to P1 (1/64 .. 1/2), feedback on P2 (up to 95 %), the repeats darkened. */
-static void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+/* The delay's block, inlined with a constant `xfade`: t1 (d1 frames back) crossfading into t0 (d0) by g. */
+static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const Ctx *c, v2 *y, int32_t d0, int32_t d1,
+                                                                 int32_t g, int32_t f, int32_t df, const int xfade)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
     uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill, pk = 0;
-    int32_t D = (int32_t)(ticks(c, ZONE(k_delay, c->p1b)) << FRAC);
-    if (D > (int32_t)((ECHO - 4 * BLOCK) << FRAC)) D = (int32_t)((ECHO - 4 * BLOCK) << FRAC);
-    int32_t d = e->d[0] ? e->d[0] : D, d1 = d + ((D - d) >> 3);
-    if (absi(D - d1) < (1 << 10)) d1 = D;                    /* a time change glides (~12 ms) */
-    int32_t dd = (d1 - d) >> 6, send = e->send, ds = send_step(s), ok = all_valid(s, d, d1);
-    v2 fb = vsplat(mul15(c->q2 >> 16, 31130)), k = vsplat(0x5000), lp = V(e->lp);
-    for (uint32_t i = 0; i < BLOCK; i++, w++, d += dd, send += ds) {
+    int32_t send = e->send, ds = send_step(s);
+    int ok = (uint32_t)(d0 > d1 ? d0 : d1) <= ef;
+    v2 k = vsplat(0x5000), lp = V(e->lp);
+    for (uint32_t i = 0; i < BLOCK; i++, w++, send += ds, f += df) {
         v2 x = c->x[i], t = vsplat(0);
-        if (ok || (uint32_t)(d >> FRAC) + 2 <= ef + i) t = tapv(line, ECHO_MASK, (w << FRAC) - (uint32_t)d);
+        if (ok || (uint32_t)d0 <= ef + i) t = V(line[(w - (uint32_t)d0) & ECHO_MASK]);
+        if (xfade) {
+            v2 t1 = vsplat(0);
+            if (ok || (uint32_t)d1 <= ef + i) t1 = V(line[(w - (uint32_t)d1) & ECHO_MASK]);
+            t = vmix(t1, t, g);
+            g += 1 << (15 - DXF_BITS);
+        }
         lp = vadd(lp, vmul(vsub(t, lp), k));                 /* the repeats darken */
-        line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(lp, fb)));
+        line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(lp, vsplat(f >> 16))));
         y[i] = vadd(x, vhalf(t));
         pk |= W(vabs(t));
     }
-    e->d[0] = d1;
     e->lp = W(lp);
     e->send = send;
-    e->span = (uint32_t)d1 >> FRAC;
-    *peak = pk;
+    return pk;
+}
+
+/* Delay: synced to P1 (1/64 .. 1/2), feedback on P2 (up to 95 %), the repeats darkened. A new time (P1, the tempo)
+ * crossfades the old tap into the new one (23 ms; the next waits for it): a sweep never speeds the echoes up. */
+static void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+{
+    __typeof__(s->fx.ec) *e = &s->fx.ec;
+    int32_t D = (int32_t)ticks(c, ZONE(k_delay, c->p1b)), df;
+    D = clampi(D, 1, (int32_t)(ECHO - 4 * BLOCK));
+    if (!e->d[0]) e->d[0] = D;
+    if (!e->xf && D != e->d[0]) {
+        e->d[1] = e->d[0];
+        e->d[0] = D;
+        e->xf = DXF;
+    }
+    int32_t f = fb_ramp(&e->fb, mul15(c->q2 >> 16, 31130) * 65536, &df), d0 = e->d[0];
+    if (e->xf) {
+        *peak = delay_loop(s, c, y, d0, e->d[1], (int32_t)(DXF - e->xf) << (15 - DXF_BITS), f, df, 1);
+        e->xf -= BLOCK;
+        e->span = (uint32_t)(d0 > e->d[1] ? d0 : e->d[1]);
+    } else {
+        *peak = delay_loop(s, c, y, d0, d0, 0, f, df, 0);
+        e->span = (uint32_t)d0;
+    }
 }
 
 /* Comb: a feedback comb tuned to P1 (C1 .. C6), its feedback bipolar on P2, soft-limited in the loop. */
@@ -716,15 +798,15 @@ static void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
     uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill, pk = 0;
     uint32_t inc = opz_note_inc(24 + ((c->p1b * 61) >> 8));
     int32_t D = (int32_t)(opz_div_one_by(inc >> 8) << 7);    /* 2^46 / inc: frames per cycle, Q14 */
-    int32_t d = e->d[0] ? e->d[0] : D, d1 = d + ((D - d) >> 2);
-    if (absi(D - d1) < (1 << 8)) d1 = D;
-    int32_t dd = (d1 - d) >> 6, send = e->send, ds = send_step(s), ok = all_valid(s, d, d1);
-    int32_t f = mul15(c->b2 >> 16, 31130);
-    v2 fb = vsplat(f), k = vsplat(absi(f) >> 2);
-    for (uint32_t i = 0; i < BLOCK; i++, w++, d += dd, send += ds) {
+    int32_t d = e->d[0] ? e->d[0] : D, d1 = d + ((D - d) >> 3);   /* a pitch change glides (~15 ms) */
+    if (absi(D - d1) < (1 << 7)) d1 = D;
+    int32_t dd = (d1 - d) >> 6, send = e->send, ds = send_step(s), ok = all_valid(s, d, d1), df;
+    int32_t f = mul15(c->b2 >> 16, 31130), fq = fb_ramp(&e->fb, f * 65536, &df);
+    v2 k = vsplat(absi(f) >> 2);
+    for (uint32_t i = 0; i < BLOCK; i++, w++, d += dd, send += ds, fq += df) {
         v2 x = c->x[i], t = vsplat(0);
         if (ok || (uint32_t)(d >> FRAC) + 2 <= ef + i) t = tapv(line, ECHO_MASK, (w << FRAC) - (uint32_t)d);
-        line[w & ECHO_MASK] = W(vlimit(vadd(vmul(x, vsplat(send)), vmul(t, fb)), k));
+        line[w & ECHO_MASK] = W(vlimit(vadd(vmul(x, vsplat(send)), vmul(t, vsplat(fq >> 16))), k));
         y[i] = vadd(vhalf(x), vhalf(t));
         pk |= W(vabs(t));
     }
@@ -735,15 +817,16 @@ static void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 }
 
 /* Modulation: chorus (P2 left of centre, deeper to the left) or flanger (right, more feedback to the right), its sweep
- * on P1 (0.05 .. 10 Hz), the right channel a quarter turn behind. Inlined with constant `fed` (the flanger's feedback),
- * `ok` (every tap already written) and `ramp` (the send moving). */
+ * on P1 (0.05 .. 10 Hz), the right channel a quarter turn behind. Crossing the centre dips to the dry signal and
+ * switches there. Inlined with constant `fed` (the flanger's feedback, f Q31 stepping by df), `ok` (every tap already
+ * written) and `ramp` (the send moving). */
 static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *c, v2 *y, int32_t dl, int32_t ddl,
-                                                           int32_t dr, int32_t ddr, int32_t f, const int fed,
-                                                           const int ok, const int ramp)
+                                                           int32_t dr, int32_t ddr, int32_t f, int32_t df, v2 k,
+                                                           const int fed, const int ok, const int ramp)
 {
     uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
     int32_t send = s->fx.ec.send, ds = ramp ? send_step(s) : 0;
-    v2 fb = vsplat(f), k = vsplat(f >> 2), g = vsplat(22938), sv = vsplat(send);
+    v2 g = vsplat(22938), sv = vsplat(send);
     for (uint32_t i = 0; i < BLOCK; i++, w++, dl += ddl, dr += ddr) {
         v2 x = c->x[i], t = vsplat(0);
         uint32_t now = w << FRAC;
@@ -754,7 +837,10 @@ static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *
             send += ds;
         }
         v2 u = vmul(x, sv);
-        if (fed) u = vlimit(vadd(u, vmul(t, fb)), k);
+        if (fed) {
+            u = vlimit(vadd(u, vmul(t, vsplat(f >> 16))), k);
+            f += df;
+        }
         line[w & ECHO_MASK] = W(u);
         y[i] = vadd(vmul(x, g), vmul(t, g));
     }
@@ -764,28 +850,41 @@ static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *
 static void mod_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
+    int alt = c->b2 >= 0;
+    if (alt != e->alt) {                                     /* across the centre: switch once unheard */
+        if (c->dry) {
+            e->alt = (uint8_t)alt;
+            e->d[0] = e->d[1] = 0;
+            e->fb = 0;
+        }
+        s->dip = !c->dry;
+    } else {
+        s->dip = 0;
+    }
     uint32_t inc = opz_mul_u32_shr16(4870, opz_exp2_q16(opz_mul_q31(c->q1, RATE_OCT)));   /* 0.05 .. 10 Hz */
-    int32_t centre, depth, fb = 0;
-    if (c->b2 < 0) {                                         /* chorus: 15 ms, swept 2 .. 8 ms */
+    int32_t centre, depth, fb = 0, df;
+    if (!e->alt) {                                           /* chorus: 15 ms, swept 2 .. 8 ms */
         centre = 661 << FRAC;
-        depth = (88 << FRAC) + opz_mul_q31(-c->b2, 265 << FRAC);
+        depth = (88 << FRAC) + opz_mul_q31(c->b2 < 0 ? -c->b2 : 0, 265 << FRAC);
     } else {                                                 /* flanger: 3 ms, swept 2.8 ms, feedback to 90 % */
         centre = 132 << FRAC;
         depth = 123 << FRAC;
-        fb = mul15(c->b2 >> 16, 29491);
+        fb = mul15((c->b2 > 0 ? c->b2 : 0) >> 16, 29491);
     }
+    int32_t f = fb_ramp(&e->fb, fb * 65536, &df);
+    v2 k = vsplat(fb >> 2);
     e->lfo += inc * BLOCK;
     int32_t dl = e->d[0] ? e->d[0] : centre, dr = e->d[1] ? e->d[1] : centre;
     int32_t l1 = centre + opz_mul_q31(opz_sine(e->lfo), depth), r1 = centre + opz_mul_q31(opz_sine(e->lfo + 0x40000000u), depth);
     int32_t ddl = (l1 - dl) >> 6, ddr = (r1 - dr) >> 6;
     int ok = all_valid(s, dl > dr ? dl : dr, l1 > r1 ? l1 : r1), ramp = send_step(s) != 0;
     if (!ok || ramp) {
-        if (fb) mod_loop(s, c, y, dl, ddl, dr, ddr, fb, 1, 0, 1);
-        else mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, 0, 1);
-    } else if (fb) {
-        mod_loop(s, c, y, dl, ddl, dr, ddr, fb, 1, 1, 0);
+        if (e->alt) mod_loop(s, c, y, dl, ddl, dr, ddr, f, df, k, 1, 0, 1);
+        else mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, k, 0, 0, 1);
+    } else if (e->alt) {
+        mod_loop(s, c, y, dl, ddl, dr, ddr, f, df, k, 1, 1, 0);
     } else {
-        mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, 1, 0);
+        mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, k, 0, 1, 0);
     }
     e->d[0] = l1;
     e->d[1] = r1;
@@ -798,8 +897,8 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
     uint32_t *line = s->mem->echo, pk = 0;
     uint32_t len = ticks(c, ZONE(k_revdelay, c->p1b));
     if (len > ECHO / 2) len = ECHO / 2;
-    int32_t send = e->send, ds = send_step(s);
-    v2 fb = vsplat(mul15(c->q2 >> 16, 31130));
+    int32_t send = e->send, ds = send_step(s), df;
+    int32_t f = fb_ramp(&e->fb, mul15(c->q2 >> 16, 31130) * 65536, &df);
     for (uint32_t done = 0; done < BLOCK;) {
         int first = e->g[0].left <= 0 && e->g[1].left <= 0;
         for (int gi = 0; gi < 2; gi++) {
@@ -813,9 +912,9 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
         if (n > (uint32_t)e->g[1].left) n = (uint32_t)e->g[1].left;
         grains_run(e->g, line, ECHO_MASK, y + done, n);
         uint32_t w = s->epos;
-        for (uint32_t i = done; i < done + n; i++, send += ds, w++) {
+        for (uint32_t i = done; i < done + n; i++, send += ds, w++, f += df) {
             v2 x = c->x[i], r = y[i];
-            line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(r, fb)));
+            line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(r, vsplat(f >> 16))));
             y[i] = vadd(x, vhalf(r));
             pk |= W(vabs(r));
         }
@@ -870,53 +969,242 @@ static void tremolo_render(State *s, const Ctx *c, v2 *y)
     tr->g[1] = gr;
 }
 
-/* Distortion: P1 the drive (0 .. +40 dB, the level held), P2 soft clip -> hard clip (centre) -> wavefolder. */
-static void distortion_render(State *s, const Ctx *c, v2 *y)
+static uint32_t isqrt(uint32_t v)
 {
-    (void)s;
-    int32_t oct = opz_mul_q31(c->q1, 435420);                /* 40 dB in octaves, Q16 */
-    int32_t down = oct < 170394 ? oct : 170394 + opz_mul_q31(oct - 170394, 0x15555555);   /* the level held: -drive to */
-    int32_t comp = (int32_t)(opz_exp2_q16(-down) >> 1), z = c->p2b;   /* 15.6 dB, then a sixth of the rest */
-    if (comp > Q15) comp = Q15;
-    if (z < 128) {                                           /* soft -> hard: the drive in saturating shifts */
-        int32_t n = oct >> 16;
-        int32_t frac = (int32_t)(opz_exp2_q16(oct & 0xffff) >> 2);   /* 2^(fraction) / 2, Q15 */
-        v2 dv = vsplat(frac > Q15 ? Q15 : frac), cv = vsplat(comp);
-        int32_t mix = z << 8;
-        for (uint32_t i = 0; i < BLOCK; i++) {
-            v2 u = vshl(vmul(c->x[i], dv), n + 1);
-            y[i] = vmul(vmix(vshape(vmul(u, vsplat(21845))), u, mix), cv);   /* soft: unity slope, 2/3 in */
+    uint32_t r = 0, b = 1u << 30;
+    while (b > v) b >>= 2;
+    while (b) {
+        if (v >= r + b) {
+            v -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
         }
-    } else {                                                 /* hard -> fold: the sine folder needs the unclipped drive */
-        int32_t drive = (int32_t)(opz_exp2_q16(oct) >> 8), mix = (z - 128) << 8;
-        const fract32 *sine = s_cb->g_sine;
-        for (uint32_t i = 0; i < BLOCK; i++) {
-            int32_t o[2];
-            for (int ch = 0; ch < 2; ch++) {
-                int32_t u = ((ch ? vr(c->x[i]) : vl(c->x[i])) * drive) >> 8, hard = opz_clamp15(u);
-                int32_t fold = sine[opz_fold_phase(u, 256) >> 19] >> 16;   /* the phase wraps: it folds on */
-                o[ch] = mul15(lerp15(hard, fold, mix), comp);
-            }
-            y[i] = vpair(o[0], o[1]);
+        b >>= 2;
+    }
+    return r;
+}
+
+/* sqrt(ex / ey), Q16, AGC_MIN .. AGC_MAX: both scaled up alike first, so a small ratio keeps its precision. */
+static int32_t agc_of(int32_t ex, int32_t ey)
+{
+    int n = opz_norm32(ex > ey ? ex : ey) & ~1;
+    uint32_t sx = isqrt((uint32_t)ex << n), sy = isqrt((uint32_t)ey << n);
+    if (!sy) return AGC_MAX;
+    uint32_t r = opz_mul_u32_shr16_sat(sx << 13, opz_div_one_by(sy));   /* Q28 */
+    return clampi((int32_t)(r >> 12), AGC_MIN, AGC_MAX);
+}
+
+/* The drive P2 asks of the model (octaves, Q16): 0 .. the tweak's dB; the folder half of it (20 folds at 60 dB). */
+static int32_t drive_of(const Ctx *c, int zone)
+{
+    int32_t oct = opz_mul_q31(c->q2, clampi(opz_tweak(OPZ_TWEAK_DRIVE), 12, 72) * DB_OCT);
+    return zone == Z_FOLD ? oct >> 1 : oct;
+}
+
+static void distortion_start(State *s, const Ctx *c, int fresh)
+{
+    __typeof__(s->fx.ds) *d = &s->fx.ds;
+    if (fresh) {
+        d->zone = (uint8_t)(c->p1b >> 6);
+        d->oct = drive_of(c, d->zone);
+        d->agc = 1 << 16;
+    }
+    d->fast = AGC_FAST;
+}
+
+/* A model's block into y (Q15, before the auto gain), inlined with a constant `model`: the drive (m Q31 x 2^sh,
+ * stepping by dm), the model, the darkening low-pass (kt). Returns the mean of y (v2), for the models with DC. */
+static inline __attribute__((always_inline)) v2 dist_shape(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y,
+                                                           int32_t m, int32_t dm, int sh, int32_t kt, const int model)
+{
+    v2 lp = V(d->tone), sum = vsplat(0), sixty4th = vsplat(512), hp = V(d->hp), hx = V(d->hx);
+    for (uint32_t i = 0; i < BLOCK; i++, m += dm) {
+        v2 a = x[i], o;
+        if (model == Z_DIST) {                               /* the low cut, a tight low end into the clip: */
+            v2 h = vhalf(a);                                 /* hp = a (hp + x - x[n-1]), at half scale, rounded */
+            hp = vmulr(vadd(hp, vsub(h, hx)), vsplat(LOW_CUT));
+            hx = h;
+            a = hp;
         }
+        if (model == Z_FUZZ) a = vsub(a, vmax(vmin(a, vsplat(FUZZ_DZ)), vsplat(-FUZZ_DZ)));
+        v2 u = vshl(vmul(a, vsplat(m >> 16)), sh);           /* the shift saturates: the hard clip */
+        if (model == Z_OVER) {                               /* soft, plus its square: even harmonics */
+            v2 q = vshape(u);
+            o = vadd(vsub(q, vshl(q, -2)), vshl(vmul(q, q), -2));
+        } else if (model == Z_DIST) {
+            o = u;
+        } else {                                             /* the lower rail clips hard, the upper soft */
+            o = vshape(vmax(u, vsplat(FUZZ_NEG)));
+        }
+        lp = vmix(lp, o, kt);
+        y[i] = lp;
+        if (model != Z_DIST) sum = vadd(sum, vmulr(lp, sixty4th));
+    }
+    d->tone = W(lp);
+    d->hp = W(hp);
+    d->hx = W(hx);
+    return sum;
+}
+
+/* The wavefolder: sin(pi/2 x drive x x), the drive (D Q15, stepping by dD) unclipped: the phase wraps, it folds on. */
+static void dist_fold(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y, uint32_t D, int32_t dD, int32_t kt)
+{
+    const fract32 *sine = s_cb->g_sine;
+    v2 lp = V(d->tone);
+    for (uint32_t i = 0; i < BLOCK; i++, D += (uint32_t)dD) {
+        uint32_t pl = (uint32_t)vl(x[i]) * D, pr = (uint32_t)vr(x[i]) * D;
+        lp = vmix(lp, vpair(sine[pl >> 19] >> 16, sine[pr >> 19] >> 16), kt);
+        y[i] = lp;
+    }
+    d->tone = W(lp);
+}
+
+/* The distortion's output: (y - the DC, stepping) x m (Q31, stepping) x 2^sh, inlined with a constant `has_dc`. */
+static inline __attribute__((always_inline)) void dist_out(v2 *y, int32_t m, int32_t dm, int sh, fract32 dl,
+                                                           int32_t ddl, fract32 dr, int32_t ddr, const int has_dc)
+{
+    for (uint32_t i = 0; i < BLOCK; i++, m += dm) {
+        v2 a = y[i];
+        if (has_dc) {
+            a = vsub(a, vpair(dl >> 16, dr >> 16));
+            dl += ddl;
+            dr += ddr;
+        }
+        y[i] = vshl(vmul(a, vsplat(m >> 16)), sh);
     }
 }
 
-/* Lofi: P1 the bits (16 .. 2), P2 the sample rate (44.1 kHz .. 1 kHz), sample and hold. */
+/* Distortion: P1 the model by quarters (overdrive, distortion, fuzz, wavefolder), each darker across its quarter
+ * (open, then 16 kHz .. 700 Hz); P2 the drive, 0 .. 60 dB (the "drive" tweak). An auto gain matches the effect's
+ * energy to the input's (fast after a start or a model change, held below -60 dBFS), so the drive changes the sound,
+ * not the level; a gate fades it out below -66 dBFS, so the drive doesn't raise the noise. A new model dips to the
+ * dry signal and starts there. */
+static void distortion_render(State *s, const Ctx *c, v2 *y)
+{
+    __typeof__(s->fx.ds) *d = &s->fx.ds;
+    int zone = c->p1b >> 6;
+    if (zone != d->zone) {
+        if (c->dry) {                                        /* unheard: the new model from rest */
+            d->zone = (uint8_t)zone;
+            d->tone = 0;
+            d->dc[0] = d->dc[1] = 0;
+            d->hp = d->hx = 0;
+            d->ex = d->ey = 0;
+            d->oct = drive_of(c, zone);
+            d->fast = AGC_FAST;
+        }
+        s->dip = !c->dry;
+    } else {
+        s->dip = 0;
+    }
+    zone = d->zone;
+
+    /* the darkening: open at the quarter's start, then a one-pole low-pass from 16 kHz down to 700 Hz */
+    int32_t pos = clampi(c->p1b - (zone << 6), 0, 63), kt = Q15;
+    if (pos) {
+        uint32_t oct = (uint32_t)(63 - pos) * 4757u;           /* 4.5 octaves over 62 steps, Q16 */
+        int32_t x = (int32_t)opz_mul_u32_shr16(9430, opz_exp2_q16((int32_t)oct));   /* w log2(e) at 700 Hz x 2^oct */
+        kt = (int32_t)((65536 - opz_exp2_q16(-x)) >> 1);       /* 1 - e^-w */
+        if (kt > Q15) kt = Q15;
+    }
+
+    /* the drive, gliding at most half an octave per block */
+    int32_t o0 = d->oct, o1 = o0 + clampi(drive_of(c, zone) - o0, -DRIVE_GLIDE, DRIVE_GLIDE);
+    d->oct = o1;
+    v2 mean = vsplat(0);
+    if (zone == Z_FOLD) {
+        uint32_t D0 = opz_exp2_q16(o0) >> 1, D1 = opz_exp2_q16(o1) >> 1;
+        dist_fold(d, c->x, y, D0, ((int32_t)D1 - (int32_t)D0) >> 6, kt);
+    } else {
+        int sh = ((o0 > o1 ? o0 : o1) >> 16) + 1;           /* 2^oct = m 2^sh, m in [1/4, 1) */
+        int32_t m0 = (int32_t)(opz_exp2_q16(o0 - (sh << 16)) << 15), m1 = (int32_t)(opz_exp2_q16(o1 - (sh << 16)) << 15);
+        int32_t dm = (m1 - m0) >> 6;
+        if (zone == Z_OVER) mean = dist_shape(d, c->x, y, m0, dm, sh, kt, Z_OVER);
+        else if (zone == Z_DIST) dist_shape(d, c->x, y, m0, dm, sh + 1, kt, Z_DIST);   /* its low cut at half scale */
+        else mean = dist_shape(d, c->x, y, m0, dm, sh, kt, Z_FUZZ);
+    }
+
+    /* the DC the asymmetric models make, estimated per block (a one-pole at ~20 Hz on the block's mean) */
+    fract32 dl0 = d->dc[0], dr0 = d->dc[1];
+    d->dc[0] = opz_add_q31(dl0, opz_mul_q31(DC_K, opz_sub_q31(vl(mean) * 65536, dl0)));
+    d->dc[1] = opz_add_q31(dr0, opz_mul_q31(DC_K, opz_sub_q31(vr(mean) * 65536, dr0)));
+    v2 dc1 = vpair(d->dc[0] >> 16, d->dc[1] >> 16);
+
+    /* the energies, every fourth frame: the input's and the effect's (without its DC) */
+    int32_t e0 = 0, e1 = 0;
+    for (uint32_t i = 0; i < BLOCK; i += 4) {
+        v2 a = c->x[i], b = vsub(y[i], dc1);
+        e0 += ((vl(a) * vl(a)) >> 6) + ((vr(a) * vr(a)) >> 6);
+        e1 += ((vl(b) * vl(b)) >> 6) + ((vr(b) * vr(b)) >> 6);
+    }
+
+    /* the auto gain: sqrt(input / effect); the first measure taken as it is */
+    int32_t a0 = d->agc, a1 = a0;
+    if (!d->ey) {
+        if (e0 >= E_FLOOR && e1 > 0) d->ex = e0, d->ey = e1;
+    } else {
+        int k = d->fast ? 2 : 5;
+        d->ex += (e0 - d->ex) >> k;
+        d->ey += (e1 - d->ey) >> k;
+        if (d->ey < 1) d->ey = 1;
+    }
+    if (d->fast) d->fast--;
+    if (d->ey && d->ex >= E_FLOOR) {
+        a1 = agc_of(d->ex, d->ey);
+        if (d->ey == e1 && d->ex == e0) a0 = a1;             /* the first: no ramp from the guess */
+    }
+    d->agc = a1;
+
+    /* the gate: open on a block above -60 dBFS, closing over 8 blocks once the smoothed input is below -66 */
+    int32_t g0 = d->gate;
+    d->open = e0 >= E_FLOOR || (d->open && d->ex >= E_CLOSE);
+    int32_t g1 = d->open ? Q15 : g0 > 4096 ? g0 - 4096 : 0;
+    d->gate = g1;
+
+    /* out: (y - dc) x the auto gain x the gate, all three ramped; the gain as a mantissa (the larger end in
+     * [1/2, 1)) and a shift, so -72 dB keeps its precision */
+    int32_t G0 = opz_mul_q31(a0 << 12, g0 << 16), G1 = opz_mul_q31(a1 << 12, g1 << 16);   /* gain / 8, Q31 */
+    int k = G0 | G1 ? opz_norm32(G0 > G1 ? G0 : G1) : 0;
+    if (k > 15) k = 15;
+    int32_t m = G0 << k, dm = ((G1 << k) - m) >> 6;
+    if (zone == Z_OVER || zone == Z_FUZZ)
+        dist_out(y, m, dm, 3 - k, dl0, (d->dc[0] - dl0) >> 6, dr0, (d->dc[1] - dr0) >> 6, 1);
+    else
+        dist_out(y, m, dm, 3 - k, 0, 0, 0, 0, 0);
+}
+
+/* Lofi: P1 the bits (12 .. 1) counted from the signal's own level (a peak follower, ~190 ms release): the same crush
+ * at any level, never silent; P2 the sample rate (44.1 kHz .. 1 kHz), sample and hold. The crush on 2 x 16 lanes:
+ * scaled so the level is half scale (G = gm 2^gs), rounded to a multiple of 2^K by a mask (silence stays silent),
+ * scaled back; K and G take the bits' whole and fractional parts. */
 static void lofi_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.lf) *lf = &s->fx.lf;
-    int drop = (c->p1b * 15) >> 8;
-    uint32_t mask = (uint32_t)(0xffff << drop) & 0xffffu;
+    v2 m = vsplat(0);
+    for (uint32_t i = 0; i < BLOCK; i++) m = vmax(m, vabs(c->x[i]));
+    int32_t pk = vl(m) > vr(m) ? vl(m) : vr(m), env = lf->env - (lf->env >> 7);
+    if (env < pk) env = pk;
+    if (env < LOFI_FLOOR) env = LOFI_FLOOR;
+    lf->env = env;
+    fract32 p = c->q1;                                       /* bits 1 + 11 (1 - p) (1 - 3/4 p): even steps */
+    int32_t bits = 65536 + opz_mul_q31(opz_mul_q31(OPZ_ONE - p, OPZ_ONE - (p >> 1) - (p >> 2)), 11 << 16);
+    int32_t whole = (bits + 0xffff) >> 16, K = 15 - whole;   /* the level at 2^(14 - frac): 2^(bits - 1) steps */
+    uint32_t G = opz_mul_u32_shr16(opz_div_one_by((uint32_t)env), opz_exp2_q16(bits - (whole << 16))) >> 1;   /* Q16 */
+    int n = opz_norm32((int32_t)G), gs = 15 - n;
+    fract32 g31 = (fract32)(G << n);                         /* G = g31 / 2^31 x 2^gs, g31 in [1/2, 1) */
+    int32_t im = opz_recip_q31(g31) >> 16;                   /* 1 / (2 g31) */
+    v2 gm = vsplat(g31 >> 16), iv = vsplat(im > Q15 ? Q15 : im), half = vsplat(1 << (K - 1));
+    uint32_t mask = (0xffffu << K) & 0xffffu;
     mask |= mask << 16;
-    v2 half = vsplat(drop ? 1 << (drop - 1) : 0);
     uint32_t inc = opz_exp2_q16(-opz_mul_q31(c->q2, 357826));   /* log2(44.1) octaves down, Q16 of a sample */
     uint32_t acc = lf->acc, hold = lf->hold;
     for (uint32_t i = 0; i < BLOCK; i++) {
         acc += inc;
         if (acc >= 0x10000u) {
             acc -= 0x10000u;
-            hold = W(vadd(c->x[i], half)) & mask;
+            uint32_t q = W(vadd(vshl(vmul(vshl(c->x[i], gs - 1), gm), 1), half)) & mask;
+            hold = W(vshl(vmul(V(q), iv), 1 - gs));
         }
         y[i] = V(hold);
     }
@@ -971,14 +1259,16 @@ static void fshift_render(State *s, const Ctx *c, v2 *y)
     const fract32 *sine = s_cb->g_sine;
     int32_t hz = opz_mul_q31(opz_mul_q31(c->b2, opz_abs_q31(c->b2)), 2000);
     uint32_t inc = (uint32_t)(hz * HZ_INC), ph = rm->phase;
-    int32_t fb = mul15(c->q1 >> 16, 29491), prev = rm->fb, re = s->mem->hil_d;
+    int32_t df, fb = fb_ramp(&rm->g, mul15(c->q1 >> 16, 29491) * 65536, &df), prev = rm->fb, re = s->mem->hil_d;
     const v2 *x = c->x;
     for (uint32_t i = 0; i < BLOCK; i += 2, x += 2, y += 2) {
-        int32_t m = opz_clamp15(((vl(x[0]) + vr(x[0])) >> 1) + mul15(prev, fb));
+        int32_t m = opz_clamp15(((vl(x[0]) + vr(x[0])) >> 1) + mul15(prev, fb >> 16));
         prev = rotate(hilbert(vsplat(m >> 1), z[0], z[1]), &re, sine, ph);
         y[0] = vsplat(prev);
         ph += inc;
-        m = opz_clamp15(((vl(x[1]) + vr(x[1])) >> 1) + mul15(prev, fb));
+        fb += df;
+        m = opz_clamp15(((vl(x[1]) + vr(x[1])) >> 1) + mul15(prev, fb >> 16));
+        fb += df;
         prev = rotate(hilbert(vsplat(m >> 1), z[2], z[3]), &re, sine, ph);
         y[1] = vsplat(prev);
         ph += inc;
@@ -989,7 +1279,7 @@ static void fshift_render(State *s, const Ctx *c, v2 *y)
 }
 
 /* Filter sweep over P1: a low-pass closing from 15 kHz to 150 Hz (P2 left, more resonance to the left) or a high-pass
- * opening from 20 Hz to 6 kHz (right). A trapezoidal state-variable filter (Zavalishin's, Simper's form): stable at
+ * opening from 20 Hz to 6 kHz (right); crossing the centre dips to the dry signal and switches there. A trapezoidal state-variable filter (Zavalishin's, Simper's form): stable at
  * any cutoff at the sample rate. With g = tan(w), s, c = sin w, cos w and D = 1 / (1 + k s c): v1 = c^2 D ic1 +
  * s c D v3, v2 = ic2 + g v1. Q31 states at an eighth of full scale (headroom for the resonance), Q15 coefficients
  * (g / 4: up to 2.6 at 16 kHz). */
@@ -1021,10 +1311,20 @@ static inline __attribute__((always_inline)) void tpt_loop(const Ctx *c, v2 *y, 
 
 static void filter_render(State *s, const Ctx *c, v2 *y)
 {
-    uint32_t T = ticks(c, ZONE(k_sweep, c->p1b));
-    fract32 u = s->t >= T ? OPZ_ONE : (fract32)(s->t * opz_div_one_by(T));
+    __typeof__(s->fx.fl) *fl = &s->fx.fl;
     int hp = c->b2 >= 0;
-    fract32 res = hp ? c->b2 : -c->b2;
+    if (hp != fl->hp) {
+        if (c->dry) {
+            fl->hp = (uint8_t)hp;
+            opz_clear(fl->st, sizeof(fl->st));
+        }
+        s->dip = !c->dry;
+    } else {
+        s->dip = 0;
+    }
+    hp = fl->hp;
+    fract32 u = fl->u, res = hp ? (c->b2 > 0 ? c->b2 : 0) : (c->b2 < 0 ? -c->b2 : 0);
+    fl->u = advance(u, BLOCK, ticks(c, ZONE(k_sweep, c->p1b)));
     uint32_t inc = hp ? opz_mul_u32_shr16(20 * HZ_INC, opz_exp2_q16(opz_mul_q31(u, 537395)))           /* 8.2 oct */
                       : opz_mul_u32_shr16(15000 * HZ_INC >> 4, opz_exp2_q16(4 * 65536 - opz_mul_q31(u, 437256)));
     if (inc > 0x5c71c71cu) inc = 0x5c71c71cu;                /* 16 kHz */
@@ -1034,8 +1334,8 @@ static void filter_render(State *s, const Ctx *c, v2 *y)
     fract32 a1 = opz_mul_q31(opz_mul_q31(cs, cs), d), a2 = opz_mul_q31(sc, d);
     int32_t n = opz_norm32(cs);                              /* g / 4 = s / 4c (c >= 0.41: n <= 1) */
     fract32 g4 = (fract32)((opz_mul_u32_shr16((uint32_t)sn, (uint32_t)opz_recip_q31(cs << n) >> 15) << n) >> 1);
-    if (hp) tpt_loop(c, y, s->fx.fl.st, a1, a2, g4, k2, 1);
-    else tpt_loop(c, y, s->fx.fl.st, a1, a2, g4, k2, 0);
+    if (hp) tpt_loop(c, y, fl->st, a1, a2, g4, k2, 1);
+    else tpt_loop(c, y, fl->st, a1, a2, g4, k2, 0);
 }
 
 /* ---- the effect's life ---------------------------------------------------------------------------------------- */
@@ -1049,6 +1349,7 @@ static void fx_start(State *s, const Ctx *c, int type, int fresh)
     }
     s->t = 0;
     s->need = 0;
+    s->dip = 0;
     switch (type) {
     case T_RETRIGGER: case T_ROLL: case T_REVERSER: case T_SHUFFLER:
         slicer_start(s, c, fresh);
@@ -1069,6 +1370,12 @@ static void fx_start(State *s, const Ctx *c, int type, int fresh)
     case T_TREMOLO:
         s->fx.tr.phase = 0;
         if (fresh) s->fx.tr.g[0] = s->fx.tr.g[1] = OPZ_ONE;
+        break;
+    case T_DISTORTION:
+        distortion_start(s, c, fresh);
+        break;
+    case T_FILTER:
+        s->fx.fl.hp = c->b2 >= 0;
         break;
     case T_FSHIFT:
         if (fresh) {
@@ -1371,6 +1678,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->mode = M_IDLE;
         s->cur = T_NONE;
     }
+    if (s->cur == T_NONE) s->dip = 0;
 
     /* ---- the ducker: the level while an effect plays; fast while the return is the dry signal at unity ---- */
     fract32 bl, br;
@@ -1392,13 +1700,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), next);
     s->duck = next;
 
-    /* ---- the fade: to the dry signal for a switch, a release or nothing to replace; to the effect once the ducker
-     * holds still (its steps cancel only against the dry signal) ---- */
+    /* ---- the fade: to the dry signal for a switch, a release, nothing to replace or the effect's own switch (a
+     * dip); to the effect once the ducker holds still (its steps cancel only against the dry signal) ---- */
     fract32 f0 = s->fade, f1 = f0;
     int playing_fx = s->cur != T_NONE;
-    if (!playing_fx || s->pending || s->mode == M_OFF || !target) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
+    if (!playing_fx || s->pending || s->mode == M_OFF || !target || s->dip) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
     else if (next == e && opz_abs_q31(next - target) <= DUCK_SLOW >> 2) f1 = OPZ_ONE - f0 > FADE_STEP ? f0 + FADE_STEP : OPZ_ONE;
     s->fade = f1;
+    c.dry = !f0 && !f1;
 
     s->since = s->since < 0x7fffffffu - BLOCK ? s->since + BLOCK : 0x7fffffffu;
     if (!e && s->mode == M_IDLE) {                           /* nothing taken from the marked tracks: nothing back */

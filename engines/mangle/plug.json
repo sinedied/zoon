@@ -14,10 +14,20 @@
     "parameter_names": ["p1 (per key)", "p2 (per key)"]
   },
   "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "drive",
+      "default": 60,
+      "min": 12,
+      "max": 72,
+      "unit": "dB",
+      "description": "the distortion's drive at P2 255 (the wavefolder's is half of it): 60 dB takes a -40 dBFS input to a square wave; the auto gain holds the level at any value"
+    }
+  ],
   "tables": [
     {
       "name": "keys",
-      "description": "what each key plays while it is held: the tape (retrigger … cloud), then echoes and processors, random last",
+      "description": "what each key plays while it is held: the tape (retrigger \u2026 cloud), then echoes and processors, random last",
       "follow": "key",
       "rows": [
         "no effect",

@@ -19,7 +19,7 @@ needs; with no note the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 13; while an effect plays 42–129 by key and knobs, 182 in its worst block (a switch or a start: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 13; while an effect plays 43–132 by key and knobs, 184 in its worst block (a switch or a start: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24). The lower
 octave replays the tape (the last seconds of the marked tracks), the upper one echoes and processes them:
@@ -44,19 +44,25 @@ octave replays the tape (the last seconds of the marked tracks), the upper one e
 | G# | **comb**: a pitched resonance | pitch C1 … C6 | feedback −95 % (hollow) … +95 % (ringing) |
 | A | **gater** | rate 1/4 … 1/64 | open 10 … 90 %, edges from 1 ms to a swell |
 | A# | **tremolo/pan** | rate 1 bar … 1/32 | tremolo (left), half each (centre), auto-pan (right) |
-| B | **distortion** (its level held) | drive 0 … +40 dB | soft clip … hard clip (centre) … wavefolder |
-| C | **lofi** | bits 16 … 2 | sample rate 44.1 … 1 kHz |
+| B | **distortion** (its level held) | the model by quarters: overdrive, distortion, fuzz, wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 … +60 dB (the `drive` tweak; the wavefolder's half of it) |
+| C | **lofi** | bits 12 … 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 … 1 kHz |
 | C# | **ring mod** | 20 Hz … 4 kHz | glides over a bar: down 3 octaves (left) … none (centre) … up (right) |
 | D | **freq shifter** (mono) | feedback 0 … 90 % | shift −2 kHz … 0 (centre) … +2 kHz, finer near the centre |
 | D# | **filter sweep** over the note | sweep 1/16 … 4 bars | low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right); resonance grows towards each end |
 | E | **random**: an effect per step | chance per step, never … always | seed: each value its own sequence |
 
+The knobs turn without clicks: a new delay time crossfades its taps (23 ms), the tape stop's, backspin's and filter
+sweep's lengths change their speed, not where they are, every feedback ramps per sample, and a knob crossing a mode
+(distortion's quarters, modulation's and filter sweep's centre) dips to the dry signal for ~7 ms and switches there.
+
+Tweak (`plug.json` `"tweaks"`, live in the workbench): `drive`, the distortion's drive at P2 255, 12–72 dB (60).
+
 CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block): retrigger 47–89 / 116, roll
-47–64 / 112, reverser 56–72 / 170, shuffler 47–59 / 111, stretcher 54–76 / 106, freeze 54 / 106, tape stop 42–43 /
-96, backspin 42–43 / 95, scratch 62 / 115, pitch shift 43–109 / 115, cloud 43–102 / 117, modulation 105–111 / 164,
-delay 102–118 / 154, reverse delay 109–113 / 161, comb 119–122 / 174, gater 79–86 / 138, tremolo/pan 49 / 102,
-distortion 59–119 / 172, lofi 50–59 / 112, ring mod 54 / 107, freq shifter 129 / 181, filter sweep 107–118 / 171,
-random up to 129 / 182. The stock `opz cycles` cases: 13 without notes, 130 / 176 with notes switching effects every
+47–64 / 112, reverser 56–72 / 170, shuffler 47–59 / 111, stretcher 54–76 / 106, freeze 54 / 106, tape stop 44 /
+96, backspin 43–44 / 96, scratch 62 / 115, pitch shift 43–109 / 115, cloud 43–102 / 117, modulation 99–118 / 171,
+delay 102–106 / 158, reverse delay 108 / 160, comb 110–127 / 180, gater 79–86 / 138, tremolo/pan 49 / 102,
+distortion 97–114 by model / 167, lofi 64–78 / 130, ring mod 54 / 107, freq shifter 131 / 183, filter sweep 105–119 /
+172, random up to 132 / 184. The stock `opz cycles` cases: 13 without notes, 130 / 176 with notes switching effects every
 four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws on every step its key is held: with P1's chance an effect (each row weighted by its `chance`
@@ -74,7 +80,8 @@ tape effects), `echoes` (modulation, delay, reverse delay and comb, with their t
 processors), `random` (16 steps of draws), `switch` (effects back to back, the same key on consecutive steps, a tail
 cut by the no-effect key), `drywet` (in the OS chain: level 255, 128, 0, 255), `mute`, `stopped` (live keys, the
 sequencer stopped), `extremes` (every key with P1 and P2 at 0, then 255, back to back), `slow` (40 BPM, the longest
-lengths) and `fast` (200 BPM, the shortest).
+lengths), `fast` (200 BPM, the shortest) and `knobs` (knobs turned while effects play: the delay's time, modulation
+and filter sweep across P2's centre, the tape stop's length, distortion through its four models, lofi's bits).
 
 In the workbench (`npm run bench`), the tape block has the 24 keys named by the table and a 16-step grid: put keys on
 steps, their length is the effect's.
@@ -100,6 +107,17 @@ steps, their length is the effect's.
 - **The echo line** (512 KB, 3 s) is written only while an echo effect plays; its taps read nothing written before
   the effect started (the first echo comes a delay after the note), the send ramps over two blocks, and an echo's
   tail holds the ducker until it falls below −54 dBFS for 16 blocks after a whole echo.
+- **Distortion**: the drive (P2, linear in dB, ramped per sample, at most half an octave per block) into the model:
+  overdrive a soft clip plus its square (asymmetric, even harmonics), distortion a low cut at 720 Hz then a hard clip
+  (tight, odd), fuzz a dead zone (its sputter on decays) then a hard lower rail and a soft upper one, wavefolder
+  `sin(π/2 · drive · x)` unclipped (it folds on). Then the darkening (a one-pole low-pass) and, for the asymmetric
+  two, a DC estimate per block. An auto gain matches the effect's energy to the input's (`√(in / out)`, measured every
+  fourth frame, fast for 16 blocks after a start or a model change, held below −60 dBFS), so the drive and the tone
+  change the sound, not the level (within ±2 dB from −57 to −4 dBFS in); a gate fades it out below −66 dBFS, so 60 dB
+  of drive doesn't raise the noise.
+- **Lofi**: a peak follower (instant attack, ~190 ms release) sets the crusher's level, so P1's bits count from the
+  signal and a quiet track crushes as much as a loud one. The input is scaled so that level is half scale, rounded to
+  a multiple of 2^K by a mask (mid-tread: silence stays silent) and scaled back, on both channels at once.
 - **Freq shifter**: Niemitalo's 90° allpass pair (four second-order sections each, the two chains as the two lanes of
   one vector register; in z⁻² so the even and odd samples run separate states), rounded multiplies (truncation left a
   DC that leaked the carrier at −30 dB), rotated by a sine from the OS's table. Image rejection ~−50 dB, noise

@@ -1,0 +1,36 @@
+# mangle's knobs turned while an effect plays (none may click): the delay's time (P1, a crossfade per time), the
+# modulation across P2's centre (chorus to flanger, a dip to the dry signal), the filter sweep across P2's centre
+# (high-pass to low-pass), the tape stop's length (P1: its speed, not where it is), the distortion through its four
+# models (P1, a dip each) at a high drive, the lofi's bits (P1).
+tempo 120
+steps 56
+tail 0.5
+track tape
+input saw 110 0.4
+preset 0 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 1 66 8 100
+sweep p1 0 255 1 9
+param p1 128 10
+sweep p2 0 255 10 18
+note 10 65 8 100
+param p1 96 19
+sweep p2 255 0 19 27
+note 19 75 8 100
+param p2 128 28
+sweep p1 0 255 28 36
+note 28 60 8 100
+param p2 200 37
+sweep p1 0 255 37 45
+note 37 71 8 100
+param p2 0 46
+sweep p1 0 255 46 54
+note 46 72 8 100
+expect ducker 1.2 9 0.99 1
+expect ducker 10.2 18 0.99 1
+expect ducker 19.2 27 0.99 1
+expect ducker 28.2 36 0.99 1
+expect ducker 37.2 45 0.99 1
+expect ducker 46.2 54 0.99 1
+expect sound 1 27
+expect sound 37 54
+expect peak_below 0
