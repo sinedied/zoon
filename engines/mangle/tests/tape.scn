@@ -1,0 +1,31 @@
+# mangle: the lower octave, the tape effects, each two steps with a step's gap: retrigger, roll, reverser, shuffler,
+# stretcher, freeze, tape stop, backspin, scratch, pitch shift, cloud. The ducker is up while each plays, 0 between.
+tempo 120
+steps 36
+tail 0.5
+track tape
+input saw 110 0.4
+preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 54 2 100
+note 5 55 2 100
+note 8 56 2 100
+note 11 57 2 100
+note 14 58 2 100
+note 17 59 2 100
+note 20 60 2 100
+note 23 61 2 100
+note 26 62 2 100
+note 29 63 2 100
+note 32 64 2 100
+expect ducker 0 2 0 0
+expect ducker 2.2 4 0.99 1
+expect ducker 4.2 5 0 0
+expect ducker 14.2 16 0.99 1
+expect ducker 31.2 32 0 0
+expect sound 2 4
+expect sound 8 10
+expect sound 14 16
+expect sound 17 19
+expect sound 26 28
+expect sound 32 34
+expect peak_below 0

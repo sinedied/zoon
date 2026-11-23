@@ -1,0 +1,22 @@
+# mangle in the OS chain: a sine on the lead, marked for tape, distorted (B, the upper octave) for 56 steps. Level
+# 255: only the effect; 128: half and half (ducker 0.5); 0: the lead as without tape (ducker 0); then 255 again.
+chain on
+tempo 120
+steps 64
+tail 0.5
+track tape
+tape lead
+input sine 220 0.4
+preset 200 60 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 71 56 100
+param level 128 16
+param level 0 32
+param level 255 44
+expect ducker 0 2 0 0
+expect ducker 3 15 0.99 1
+expect ducker 26 31 0.49 0.51
+expect ducker 40 43 0 0.001
+expect ducker 54 57 0.99 1
+expect ducker 60 64 0 0
+expect sound 0 64
+expect peak_below 0

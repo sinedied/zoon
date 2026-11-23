@@ -34,6 +34,7 @@ for a release. `opz catalog` checks the row. The engines page lists each kind in
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
 | `lush` | fx | in development | |
+| `mangle` | tape fx | in development | |
 
 ## Folder layout
 

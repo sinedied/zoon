@@ -72,3 +72,4 @@ probe identity, never released), `retired`.
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
 | 11 | 10 KB | `space` | 62914 | fx | scaffolded (developed as `spaced`, then `espace` shown as e/space, never installed under either; the slot and plug id of an earlier `space`, never installed) |
 | 8 | 10 KB | `lush` | 62915 | fx | scaffolded |
+| 2 | 50 KB | `mangle` | 62916 | fx | scaffolded |

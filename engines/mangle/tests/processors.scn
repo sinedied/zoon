@@ -1,0 +1,19 @@
+# mangle: the processors, two steps each: gater, tremolo/pan, distortion, lofi, ring mod, freq shifter, filter sweep.
+tempo 120
+steps 24
+tail 0.5
+track tape
+input saw 110 0.4
+preset 160 90 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 69 2 100
+note 5 70 2 100
+note 8 71 2 100
+note 11 72 2 100
+note 14 73 2 100
+note 17 74 2 100
+note 20 75 2 100
+expect ducker 0 2 0 0
+expect ducker 2.2 4 0.99 1
+expect ducker 4.2 5 0 0
+expect sound 2 22
+expect peak_below 0

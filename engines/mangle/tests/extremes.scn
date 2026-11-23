@@ -1,0 +1,59 @@
+# mangle at the knobs' ends: every key for a step, back to back (each switches to the next), first with P1 and P2 at 0,
+# then at 255. Nothing may click, run away or go silent for good.
+tempo 120
+steps 52
+tail 1.0
+track tape
+input saw 110 0.4
+preset 0 0 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 54 1 100
+note 3 55 1 100
+note 4 56 1 100
+note 5 57 1 100
+note 6 58 1 100
+note 7 59 1 100
+note 8 60 1 100
+note 9 61 1 100
+note 10 62 1 100
+note 11 63 1 100
+note 12 64 1 100
+note 13 65 1 100
+note 14 66 1 100
+note 15 67 1 100
+note 16 68 1 100
+note 17 69 1 100
+note 18 70 1 100
+note 19 71 1 100
+note 20 72 1 100
+note 21 73 1 100
+note 22 74 1 100
+note 23 75 1 100
+note 24 76 1 100
+param p1 255 26
+param p2 255 26
+note 27 54 1 100
+note 28 55 1 100
+note 29 56 1 100
+note 30 57 1 100
+note 31 58 1 100
+note 32 59 1 100
+note 33 60 1 100
+note 34 61 1 100
+note 35 62 1 100
+note 36 63 1 100
+note 37 64 1 100
+note 38 65 1 100
+note 39 66 1 100
+note 40 67 1 100
+note 41 68 1 100
+note 42 69 1 100
+note 43 70 1 100
+note 44 71 1 100
+note 45 72 1 100
+note 46 73 1 100
+note 47 74 1 100
+note 48 75 1 100
+note 49 76 1 100
+expect sound 2 24
+expect sound 27 49
+expect peak_below 0

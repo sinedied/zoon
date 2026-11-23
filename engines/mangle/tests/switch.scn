@@ -1,0 +1,24 @@
+# mangle switching: retrigger then reverser back to back (a fade through the dry signal), the reverser struck again on
+# three steps (restarts in place), a delay cut short by the no-effect key (F) in its tail, distortion then stretcher
+# back to back.
+tempo 120
+steps 22
+tail 0.5
+track tape
+input saw 110 0.4
+preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 54 2 100
+note 4 56 2 100
+note 6 56 1 100
+note 7 56 1 100
+note 8 56 1 100
+note 9 66 2 100
+note 12 53 1 100
+note 14 71 2 100
+note 16 58 2 100
+expect ducker 2.2 9 0.99 1
+expect ducker 9.2 12 0.99 1
+expect ducker 12.2 14 0 0
+expect ducker 14.2 18 0.99 1
+expect sound 2 18
+expect peak_below 0

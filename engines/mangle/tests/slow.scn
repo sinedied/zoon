@@ -1,0 +1,15 @@
+# mangle at 40 BPM with the longest lengths (P1 255): a two-bar tape stop (held 10 steps), a one-bar reverser, a
+# half-note delay. The ring holds 5.9 s: lengths that would overrun it are halved or held.
+tempo 40
+steps 40
+tail 2.0
+track tape
+input saw 110 0.4
+preset 255 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 60 10 100
+note 14 56 12 100
+note 28 66 4 100
+expect sound 2 12
+expect sound 14 26
+expect sound 28 32
+expect peak_below 0

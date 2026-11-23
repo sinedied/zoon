@@ -1,0 +1,14 @@
+# mangle at 200 BPM with the shortest lengths (P1 0): retrigger at 1/64, roll, shuffler, gater, tremolo.
+tempo 200
+steps 20
+tail 0.5
+track tape
+input saw 110 0.4
+preset 0 200 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 54 3 100
+note 5 55 3 100
+note 8 57 3 100
+note 11 69 3 100
+note 14 70 3 100
+expect sound 2 17
+expect peak_below 0

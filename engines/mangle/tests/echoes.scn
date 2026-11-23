@@ -1,0 +1,22 @@
+# mangle: modulation (the upper F), delay, reverse delay and comb, P2 at 200 (feedback). The echoes ring out after
+# their note, the ducker held until their tail is below -60 dBFS; modulation stops with its note.
+tempo 120
+steps 64
+tail 1.0
+track tape
+input saw 110 0.4
+preset 128 200 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 2 65 4 100
+note 10 66 2 100
+note 26 67 4 100
+note 44 68 2 100
+expect ducker 2.2 6 0.99 1
+expect ducker 6.2 10 0 0
+expect sound 10 12
+expect ducker 10.2 16 0.99 1
+expect sound 12 16
+expect ducker 26.2 34 0.99 1
+expect sound 30 34
+expect ducker 44.2 46 0.99 1
+expect ducker 50 64 0 0
+expect peak_below 0
