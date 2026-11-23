@@ -1,4 +1,4 @@
-# buffer: a saw on the tape track, three notes: retrigger (F#), delay (the upper F#), tape stop (C). Between them the
+# buffer: a saw on the tape track, three notes: retrigger (the upper F), delay (G), tape stop (the upper B). Between them the
 # marked tracks pass: ducker 0 and nothing returned. The delay rings out after its note (the tape stop cuts it).
 tempo 120
 steps 32
@@ -6,9 +6,9 @@ tail 1.0
 track tape
 input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
-note 4 54 4 100
-note 12 66 4 100
-note 24 60 4 100
+note 4 65 4 100
+note 12 55 4 100
+note 24 71 4 100
 expect silence 0 4
 expect ducker 0 4 0 0
 expect ducker 4.2 8 0.99 1

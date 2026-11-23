@@ -8,23 +8,23 @@ tail 0.5
 track tape
 input saw 110 0.4
 preset 0 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
-note 1 66 8 100
+note 1 55 8 100
 sweep p1 0 255 1 9
 param p1 128 10
 sweep p2 0 255 10 18
-note 10 65 8 100
+note 10 54 8 100
 param p1 96 19
 sweep p2 255 0 19 27
-note 19 75 8 100
+note 19 64 8 100
 param p2 128 28
 sweep p1 0 255 28 36
-note 28 60 8 100
+note 28 71 8 100
 param p2 200 37
 sweep p1 0 255 37 45
-note 37 71 8 100
+note 37 60 8 100
 param p2 0 46
 sweep p1 0 255 46 54
-note 46 72 8 100
+note 46 61 8 100
 expect ducker 1.2 9 0.99 1
 expect ducker 10.2 18 0.99 1
 expect ducker 19.2 27 0.99 1

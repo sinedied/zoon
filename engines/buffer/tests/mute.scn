@@ -6,7 +6,7 @@ track tape
 gain 0
 input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
-note 2 54 4 100
-note 8 66 4 100
+note 2 65 4 100
+note 8 55 4 100
 expect ducker 0 16 0 0
 expect silence 0 16

@@ -4,12 +4,12 @@
  * and P1/P2 mean what that effect needs. With no note the marked tracks pass untouched.
  *
  *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24:
- *            lower octave, the tape (the recent audio, replayed):
- *              F  no effect        F# retrigger      G  roll           G# reverser      A  shuffler     A# stretcher
- *              B  freeze           C  tape stop      C# backspin       D  scratch       D# pitch shift  E  cloud
- *            upper octave, echoes and processors:
- *              F  modulation       F# delay          G  reverse delay  G# comb          A  gater        A# tremolo/pan
- *              B  distortion       C  lofi           C# ring mod       D  freq shifter  D# filter sweep E  random
+ *            lower octave, echoes and processors:
+ *              F  no effect        F# modulation     G  delay          G# reverse delay A  comb         A# gater
+ *              B  tremolo/pan      C  distortion     C# lofi           D  ring mod      D# freq shifter E  filter sweep
+ *            upper octave, the buffer (the recent audio, replayed):
+ *              F  retrigger        F# roll           G  reverser       G# shuffler      A  stretcher    A# freeze
+ *              B  tape stop        C  backspin       C# scratch        D  pitch shift   D# cloud        E  random
  *   P1/P2  per effect (README.md); P2 is bipolar (the tape shows its centre cue) where the effect has two sides
  *   level  dry/wet: the tape ducker while an effect plays (0 the marked tracks as without tape, 255 only the effect)
  *   pan    the return's left/right balance (opz_balance)
