@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds, retrigs, silences or ratchets.",
   "memoryslot": 21,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62906,
-    "version": 6,
+    "version": 7,
     "name": "gater",
     "trackmask": 1024,
     "flags": 0,

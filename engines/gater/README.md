@@ -9,7 +9,7 @@ how long.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 0). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 21 (10 KB) |
-| Plug id | 62906 (test), version 6 |
+| Plug id | 62906 (test), version 7 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Programming | put notes on the tape track's steps (or play its keys live). A note acts from its start to the end of the step its release falls in; then the tracks pass again. With no note (nothing programmed, the sequencer stopped) they pass untouched. The sequencer's step length, note length and pattern length shape the rhythm (a note can be shorter than a step: set the sequencer's default step duration, and holds chop), and everything is saved with the pattern |
 | P1 **length** | how much of each retrig, ratchet or ping-pong hit stays open: 2 % to 100 % (the preset: 55 %; at 100 % no gaps). Holds and silences ignore it: they last as long as the note, so a hold of 4 steps stays open for 4 steps |
@@ -19,7 +19,7 @@ how long.
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the gated signal (a tape FX2 send crossfades it out of the main mix, as the OS does) |
 | Mute | muting the tape lets the marked tracks through, ungated |
 | Memory | none (`memRequest` 0) |
-| CPU | `opz cycles` (target 150, 200 at the worst): about 63 cycles per sample while the tracks pass or a gate sits open or closed; edges cost more, 156 at the worst (ping-pong hits shorter than an edge, P1 at 0) |
+| CPU | `opz cycles` (target 150, 200 at the worst): about 28 cycles per sample while the tracks pass or a gate sits open or closed; edges cost a few more, 56 at the worst (ping-pong hits shorter than an edge, P1 at 0) |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 
@@ -82,8 +82,10 @@ retrig, hold, silence, four times) and the ducker.
 - **Note order.** A note-off of the same key that arrives just after that key was struck again is the old note's: the
   new one plays on. A note re-sent with velocity 0 (the OS does this for a note still held when a later one is
   released) takes over again without restarting its steps.
-- **CPU.** The block is cut where the gate's target changes (a step or hit starts, an open time ends). A stretch where
-  the gate sits at its target costs the bus shape and one multiply per sample (zeros when closed); only the edges run
-  the full maths, and a gliding output gain (after a pan or gain change) one add more.
+- **CPU.** The block is cut where the gate's target changes (a step or hit starts, an open time ends), then into runs
+  where each side's weight (gate × ducker × output gain) is fixed or moves by a fixed step: an edge lands exactly on
+  its target, a gain glide (after a pan or gain change) adds to the step. The bus shape and the weight fold into one
+  16-bit gain on the 32-bit signal, x w (1.5 − 0.5 x²) = 2 x (a − b x²): seven Blackfin instructions per sample, in asm
+  with the loads and stores paired (a C twin gives the simulator and the workbench the same bits); zeros when closed.
 - Like TE's tape it writes the freeze byte (`!playing`) every block. It ignores note 255, which the OS sends right
   after `init` when the plug is selected.

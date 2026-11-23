@@ -24,10 +24,13 @@
  * in x (1 - e + e x gate), and nothing doubles. Muting the tape lets the tracks through dry. The gate goes through the
  * drum/synth bus's soft clip as the dry signal does (the OS adds the tape after it), so dry/wet keeps the loudness.
  *
- * Integers only, no division in the sample loop, 200-byte state, no buffer.
+ * Integers only, no division in the sample loop, 200-byte state, no buffer. The sample loops are Blackfin asm (the
+ * bus's soft clip and the gate in seven instructions a sample) with a C twin that gives the same bits for the simulator
+ * and the workbench.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
+#include "opz_shape.h"
 #include "opz_tweak.h"
 
 #define DUCK_STEP   0x05D1745D              /* the ducker moves 1/22 per block at most: a full swing in 32 ms */
@@ -36,6 +39,7 @@
 #define PCT         0x0147AE14              /* 1 / 100 in Q31 */
 #define TICK        0x05555555              /* 1 / 24 in Q31: a sequencer tick is 1/24 of a step */
 #define FULL        0x7FFFFFFF
+#define WEIGHT_MAX  0x7FFF7FFF              /* the weights' top: room for their rounding bias (0x8000) */
 #define GRACE       (2 * OPZ_BLOCK_FRAMES)  /* after a step's end the gate waits this long for the note-off or the next
                                                note, which arrive with the block, not with the sample */
 
@@ -61,6 +65,12 @@ typedef struct State {
     uint8_t held;          /* that note is still down */
     uint8_t stale;         /* the same key struck while still down: its old note-off may still come, just after */
     uint8_t started;       /* a block rendered: the output gains glide from then on */
+    /* per-block values kept until what they come from changes (a reciprocal costs ~60 cycles) */
+    int32_t c_bpm;         /* the tempo of c_step */
+    uint32_t c_step;       /* a step at that tempo, in samples */
+    uint32_t c_p2, c_share;     /* the P2 word and P1's share of a hit the edges below come from */
+    fract32 up, down;      /* the gate's rise and fall per sample */
+    uint32_t up_len, down_len;  /* their lengths, in samples (a full swing) */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
@@ -71,53 +81,165 @@ static const ModuleCallbackInterface *s_cb;
 
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-/* The drum/synth bus's soft clip, x + (x - x^3) / 2: the marked tracks' dry signal goes through it, the tape's
- * return does not (host.md "The instrument track after the engine"), so the open gate keeps their level and warmth. */
-static fract32 bus_shape(fract32 x)
+/* x through the drum/synth bus's soft clip, x + (x - x^3) / 2, times the gate's weight w: the marked tracks' dry signal
+ * goes through that clip, the tape's return does not (host.md "The instrument track after the engine"), so the open
+ * gate keeps their level and warmth. x w (1.5 - 0.5 x^2) = 2 x (a - b x^2), with b = w / 4 and a = w - b: x^2 and
+ * the gain a - b x^2 at 16 bits (an error near -90 dBFS; w's 0x8000 bias rounds the gain), x at 32 bits.
+ * Seven instructions on the Blackfin, with orbit's 32 x 16 product; the C below gives the same bits. */
+static inline fract32 shape_gate(fract32 x, int32_t a, int32_t b)
 {
-    return opz_add_q31(x, opz_sub_q31(x, opz_mul_q31(x, opz_mul_q31(x, x))) >> 1);
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("%0 = %1.H * %1.H;\n\t"
+            "%0 = %0.H * %3.H;\n\t"
+            "%0 = %2 - %0;\n\t"
+            "A1 = %0.H * %1.L (M), A0 = %0.H * %1.H;\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "%0 = (A0 += A1);\n\t"
+            "%0 = %0 << 1 (S);"
+            : "=&d"(r) : "d"(x), "d"(a), "d"(b) : "A0", "A1");
+    return r;
+#else
+    int32_t h = x >> 16;
+    int32_t g = a - opz_mul16(opz_mul16(h, h) >> 16, b >> 16);
+    return opz_shl_q31(opz_mul_q31((fract32)((uint32_t)g & 0xffff0000u), x), 1);
+#endif
 }
 
-/* n frames of a steady gate: each channel's gain (env x ducker x balance) is fixed, so the bus shape and one multiply
- * per sample, or nothing for a closed side. */
-static void steady(const fract32 *in, fract32 *out, uint32_t n, fract32 wl, fract32 wr)
+/* n frames at fixed weights (wl, wr biased; below 0x10000 = closed, exact zeros): a closed side writes zeros. Both
+ * sides open is the common case (passing, a hold): on the Blackfin one asm frame does both shape_gates with the loads
+ * and stores paired with the multiplies, 16 instructions. */
+static void steady(const fract32 *in, fract32 *out, uint32_t n, int32_t wl, int32_t wr)
 {
-    if (wl && wr) {
-        for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
-            out[0] = opz_mul_q31(bus_shape(in[0]), wl);
-            out[1] = opz_mul_q31(bus_shape(in[1]), wr);
+    int32_t bl = wl >> 2, br = wr >> 2, al = wl - bl, ar = wr - br;
+    int l = wl >> 16 != 0, r = wr >> 16 != 0;
+    if (l && r) {
+#if defined(__bfin__)
+        for (uint32_t k = 0; k < n; k++) {
+            int32_t xl, xr, t;
+            __asm__ volatile("%2 = [%0++];\n\t"
+                             "%4 = %2.H * %2.H || %3 = [%0++] || NOP;\n\t"
+                             "%4 = %4.H * %6.H;\n\t"
+                             "%4 = %5 - %4;\n\t"
+                             "A1 = %4.H * %2.L (M), A0 = %4.H * %2.H;\n\t"
+                             "A1 = A1 >>> 15;\n\t"
+                             "%4 = (A0 += A1);\n\t"
+                             "%4 = %4 << 1 (S);\n\t"
+                             "%2 = %3.H * %3.H || [%1++] = %4 || NOP;\n\t"
+                             "%2 = %2.H * %8.H;\n\t"
+                             "%2 = %7 - %2;\n\t"
+                             "A1 = %2.H * %3.L (M), A0 = %2.H * %3.H;\n\t"
+                             "A1 = A1 >>> 15;\n\t"
+                             "%2 = (A0 += A1);\n\t"
+                             "%2 = %2 << 1 (S);\n\t"
+                             "[%1++] = %2;"
+                             : "+a"(in), "+a"(out), "=&d"(xl), "=&d"(xr), "=&d"(t)
+                             : "d"(al), "d"(bl), "d"(ar), "d"(br)
+                             : "A0", "A1", "memory");
         }
-    } else if (wl) {
+#else
         for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
-            out[0] = opz_mul_q31(bus_shape(in[0]), wl);
+            out[0] = shape_gate(in[0], al, bl);
+            out[1] = shape_gate(in[1], ar, br);
+        }
+#endif
+    } else if (l) {
+        for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
+            out[0] = shape_gate(in[0], al, bl);
             out[1] = 0;
         }
-    } else if (wr) {
+    } else if (r) {
         for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
             out[0] = 0;
-            out[1] = opz_mul_q31(bus_shape(in[1]), wr);
+            out[1] = shape_gate(in[1], ar, br);
         }
     } else {
         for (uint32_t k = 0; k < 2 * n; k++) out[k] = 0;
     }
 }
 
-/* n frames of a steady gate while the output gain glides: each channel's gain moves by a fixed step per frame. */
-static void glide(const fract32 *in, fract32 *out, uint32_t n, fract32 wl, fract32 wr, fract32 dl, fract32 dr)
+/* One frame of moving weights: each weight grows by its d, then shapes and gates its side as steady() does. On the
+ * Blackfin the weights' updates, loads and stores pair with the multiplies: 21 instructions a frame. */
+static inline void ramp_frame(const fract32 **in, fract32 **out, int32_t *wl, int32_t *wr, int32_t dl, int32_t dr)
 {
-    for (uint32_t k = 0; k < n; k++, in += 2, out += 2) {
-        out[0] = opz_mul_q31(bus_shape(in[0]), wl);
-        out[1] = opz_mul_q31(bus_shape(in[1]), wr);
-        wl = opz_add_q31(wl, dl);
-        wr = opz_add_q31(wr, dr);
+#if defined(__bfin__)
+    const fract32 *i = *in;
+    fract32 *o = *out;
+    int32_t l = *wl, r = *wr, x, t, b;
+    __asm__ volatile("%2 = %2 + %7 (NS) || %4 = [%0++] || NOP;\n\t"
+                     "%6 = %2 >>> 2;\n\t"
+                     "%5 = %4.H * %4.H;\n\t"
+                     "%5 = %5.H * %6.H;\n\t"
+                     "%6 = %2 - %6;\n\t"
+                     "%5 = %6 - %5;\n\t"
+                     "A1 = %5.H * %4.L (M), A0 = %5.H * %4.H;\n\t"
+                     "A1 = A1 >>> 15 || %4 = [%0++] || NOP;\n\t"
+                     "%5 = (A0 += A1);\n\t"
+                     "%5 = %5 << 1 (S);\n\t"
+                     "%3 = %3 + %8 (NS) || [%1++] = %5 || NOP;\n\t"
+                     "%6 = %3 >>> 2;\n\t"
+                     "%5 = %4.H * %4.H;\n\t"
+                     "%5 = %5.H * %6.H;\n\t"
+                     "%6 = %3 - %6;\n\t"
+                     "%5 = %6 - %5;\n\t"
+                     "A1 = %5.H * %4.L (M), A0 = %5.H * %4.H;\n\t"
+                     "A1 = A1 >>> 15;\n\t"
+                     "%5 = (A0 += A1);\n\t"
+                     "%5 = %5 << 1 (S);\n\t"
+                     "[%1++] = %5;"
+                     : "+a"(i), "+a"(o), "+d"(l), "+d"(r), "=&d"(x), "=&d"(t), "=&d"(b)
+                     : "d"(dl), "d"(dr)
+                     : "A0", "A1", "memory");
+    *in = i;
+    *out = o;
+    *wl = l;
+    *wr = r;
+#else
+    const fract32 *i = *in;
+    fract32 *o = *out;
+    int32_t l = *wl + dl, r = *wr + dr;
+    o[0] = shape_gate(i[0], l - (l >> 2), l >> 2);
+    o[1] = shape_gate(i[1], r - (r >> 2), r >> 2);
+    *in = i + 2;
+    *out = o + 2;
+    *wl = l;
+    *wr = r;
+#endif
+}
+
+/* n frames of moving weights: each grows by d per frame, and d by dd (a gate edge and a gain glide at once). */
+static void ramp(const fract32 *in, fract32 *out, uint32_t n, int32_t wl, int32_t wr, int32_t dl, int32_t dr,
+                 int32_t ddl, int32_t ddr)
+{
+    if (!ddl && !ddr) {
+        for (uint32_t k = 0; k < n; k++) ramp_frame(&in, &out, &wl, &wr, dl, dr);
+    } else {
+        for (uint32_t k = 0; k < n; k++) {
+            ramp_frame(&in, &out, &wl, &wr, dl, dr);
+            dl += ddl;
+            dr += ddr;
+        }
     }
 }
 
-/* Move `env` towards `target` by at most `up` or `down`. */
-static fract32 slope(fract32 env, fract32 target, fract32 up, fract32 down)
+/* The gate's way from e to its target t: the step per sample, and the samples it moves by that step before the last
+ * one lands on t (m - 1 of m = ceil(|t - e| / slope)); with one sample left, the step is the whole way. 0: at t. */
+static uint32_t edge(fract32 e, fract32 t, const State *s, fract32 *step)
 {
-    if (env < target) return opz_sub_q31(target, env) > up ? env + up : target;
-    return opz_sub_q31(env, target) > down ? env - down : target;
+    *step = 0;
+    if (e == t) return 0;
+    int rise = e < t;
+    uint32_t d = rise ? (uint32_t)(t - e) : (uint32_t)(e - t);
+    uint32_t sz = (uint32_t)(rise ? s->up : s->down), len = rise ? s->up_len : s->down_len;
+    uint32_t m = (uint32_t)opz_mul_q31((fract32)d, (fract32)len) + 1;   /* about d / sz, then exact */
+    while (m > 1 && sz * (m - 1) >= d) m--;
+    while (sz * m < d) m++;
+    if (m == 1) {
+        *step = t - e;
+        return 1;
+    }
+    *step = rise ? (fract32)sz : -(fract32)sz;
+    return m - 1;
 }
 
 /* A step's end: the next one starts at its first hit; a released note's last step is over, so the gate passes. Either
@@ -210,7 +332,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- timing, in samples: a step at the tempo, the key's hits and how long each stays open ---- */
     int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
     if (bpm < 20 || bpm > 400) bpm = 120;
-    uint32_t step = (uint32_t)opz_mul_q31(SIXTEENTH_K, (fract32)opz_div_one_by((uint32_t)bpm));
+    if (bpm != s->c_bpm) {
+        s->c_bpm = bpm;
+        s->c_step = (uint32_t)opz_mul_q31(SIXTEENTH_K, (fract32)opz_div_one_by((uint32_t)bpm));
+    }
+    uint32_t step = s->c_step;
     uint32_t snap = (uint32_t)opz_mul_q31((fract32)step, TICK) + OPZ_BLOCK_FRAMES;
     uint32_t key = s->key;
     fract32 level = clampi(opz_table(KEYS, key, LEVEL), 0, 100) * PCT;
@@ -242,11 +368,17 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     /* ---- P2: the edges, from 1 ms to a swell (45 % of P1's share up, 50 % down) ---- */
-    fract32 sh = opz_param_q31(params[OPZ_P_P2]);
-    int32_t a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
-    int32_t r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
-    fract32 up = (fract32)opz_div_one_by((uint32_t)(a > EDGE ? a : EDGE));
-    fract32 down = (fract32)opz_div_one_by((uint32_t)(r > EDGE ? r : EDGE));
+    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share) {
+        fract32 sh = opz_param_q31(params[OPZ_P_P2]);
+        int32_t a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
+        int32_t r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
+        s->c_p2 = params[OPZ_P_P2];
+        s->c_share = share;
+        s->up_len = (uint32_t)(a > EDGE ? a : EDGE);
+        s->down_len = (uint32_t)(r > EDGE ? r : EDGE);
+        s->up = (fract32)opz_div_one_by(s->up_len);
+        s->down = (fract32)opz_div_one_by(s->down_len);
+    }
 
     /* ---- level: the dry/wet mix, which is the ducker; the OS applies last block's ---- */
     fract32 duck = s->duck, target = gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
@@ -266,7 +398,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
     fract32 gl_step = opz_sub_q31(opz_mul_q31(gain, bl), gl) >> 8;
     fract32 gr_step = opz_sub_q31(opz_mul_q31(gain, br), gr) >> 8;
-    int ramping = gl_step || gr_step;
+    fract32 dk = opz_mul_q31(duck, WEIGHT_MAX);              /* a weight is gate x ducker x gain, below WEIGHT_MAX */
+    fract32 kql = opz_mul_q31(dk, gl_step), kqr = opz_mul_q31(dk, gr_step);
 
     /* ---- per sample, in stretches with one target for the gate: up to the block's end, the step's, the next hit or
      * the open time's end ---- */
@@ -299,40 +432,29 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 if (on && open - pos < n) n = open - pos;
             }
         }
-        uint32_t k = 0;
-        if (ramping) {                                       /* the output gain moving (a pan or gain change) */
-            for (; k < n && (el != tl || er != tr); k++, x += 2, o += 2) {
-                el = slope(el, tl, up, down);
-                er = slope(er, tr, up, down);
-                gl = opz_add_q31(gl, gl_step);
-                gr = opz_add_q31(gr, gr_step);
-                fract32 wl = opz_mul_q31(opz_mul_q31(el, duck), gl), wr = opz_mul_q31(opz_mul_q31(er, duck), gr);
-                o[0] = wl ? opz_mul_q31(bus_shape(x[0]), wl) : 0;
-                o[1] = wr ? opz_mul_q31(bus_shape(x[1]), wr) : 0;
+        /* the stretch in runs where each weight is a + b j + c j^2 (j = 1.. the frame): the gate rising or falling by a
+         * fixed step until the sample before it lands on its target, the gain gliding by its step */
+        for (uint32_t left = n; left;) {
+            fract32 sl = 0, sr = 0;
+            uint32_t k = left, ml = el != tl ? edge(el, tl, s, &sl) : 0, mr = er != tr ? edge(er, tr, s, &sr) : 0;
+            if (ml && ml < k) k = ml;
+            if (mr && mr < k) k = mr;
+            fract32 kl = opz_mul_q31(dk, gl), kr = opz_mul_q31(dk, gr);
+            int32_t al = opz_mul_q31(el, kl) + 0x8000, ar = opz_mul_q31(er, kr) + 0x8000;
+            if (sl || sr || kql || kqr) {
+                int32_t bl1 = opz_add_q31(opz_mul_q31(el, kql), opz_mul_q31(sl, kl));
+                int32_t br1 = opz_add_q31(opz_mul_q31(er, kqr), opz_mul_q31(sr, kr));
+                int32_t cl = opz_mul_q31(sl, kql), cr = opz_mul_q31(sr, kqr);
+                ramp(x, o, k, al, ar, bl1 + cl, br1 + cr, 2 * cl, 2 * cr);
             }
-            if (k < n) {                                     /* the gate at its target */
-                fract32 cl = opz_mul_q31(el, duck), cr = opz_mul_q31(er, duck);
-                glide(x, o, n - k, opz_mul_q31(cl, gl), opz_mul_q31(cr, gr), opz_mul_q31(cl, gl_step),
-                      opz_mul_q31(cr, gr_step));
-                gl = opz_add_q31(gl, gl_step * (int32_t)(n - k));   /* a quarter of the way at most: no overflow */
-                gr = opz_add_q31(gr, gr_step * (int32_t)(n - k));
-                x += 2 * (n - k);
-                o += 2 * (n - k);
-            }
-        } else {                                             /* the output gain still: ducker x gain once */
-            fract32 kl = opz_mul_q31(duck, gl), kr = opz_mul_q31(duck, gr);
-            for (; k < n && (el != tl || er != tr); k++, x += 2, o += 2) {   /* an edge */
-                el = slope(el, tl, up, down);
-                er = slope(er, tr, up, down);
-                fract32 wl = opz_mul_q31(el, kl), wr = opz_mul_q31(er, kr);
-                o[0] = wl ? opz_mul_q31(bus_shape(x[0]), wl) : 0;
-                o[1] = wr ? opz_mul_q31(bus_shape(x[1]), wr) : 0;
-            }
-            if (k < n) {                                     /* the gate at its target */
-                steady(x, o, n - k, opz_mul_q31(el, kl), opz_mul_q31(er, kr));
-                x += 2 * (n - k);
-                o += 2 * (n - k);
-            }
+            else steady(x, o, k, al, ar);
+            el = (fract32)((uint32_t)el + (uint32_t)sl * k);  /* within [0, 1]: the unsigned sum is exact */
+            er = (fract32)((uint32_t)er + (uint32_t)sr * k);
+            gl = opz_add_q31(gl, gl_step * (int32_t)k);      /* a quarter of the way at most: no overflow */
+            gr = opz_add_q31(gr, gr_step * (int32_t)k);
+            x += 2 * k;
+            o += 2 * k;
+            left -= k;
         }
         rest -= n;
         if (s->wait) s->wait -= n;
