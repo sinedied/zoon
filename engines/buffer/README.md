@@ -19,7 +19,7 @@ needs; with no note the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 13; while an effect plays 43–144 by key and knobs, 196 in its worst block (a switch or a start: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 40–133 by key and knobs, 174 in its worst block (a switch or a start: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24). The lower
 octave replays the tape (the last seconds of the marked tracks), the upper one echoes and processes them:
@@ -57,13 +57,13 @@ sweep's lengths change their speed, not where they are, every feedback ramps per
 
 Tweak (`plug.json` `"tweaks"`, live in the workbench): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
 
-CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block): retrigger 47–89 / 116, roll
-47–64 / 112, reverser 56–72 / 170, shuffler 47–59 / 111, stretcher 54–76 / 106, freeze 54 / 106, tape stop 44 /
-96, backspin 43–44 / 96, scratch 62 / 115, pitch shift 43–109 / 115, cloud 43–102 / 117, modulation 99–118 / 171,
-delay 102–106 / 158, reverse delay 108 / 160, comb 110–127 / 180, gater 87–114 / 170, tremolo/pan 49 / 102,
-distortion by model 102–106 (overdrive), 139–144 (distortion), 112–116 (fuzz), 103–107 (wavefolder) / 196, lofi 64–78
-/ 130, ring mod 54 / 107, freq shifter 131 / 183, filter sweep 105–119 / 172, random as the effect it draws. The stock
-`opz cycles` cases: 13 without notes, 147 / 177 with notes switching effects every four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
+CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block): retrigger 45–87 / 113, roll
+45–61 / 110, reverser 54–70 / 156, shuffler 45–56 / 109, stretcher 52–74 / 92, freeze 51 / 92, tape stop 41–42 / 91,
+backspin 41–42 / 90, scratch 61 / 101, pitch shift 40–106 / 113, cloud 40–100 / 114, modulation 97–109 / 149, delay
+88–95 / 141, reverse delay 112–116 / 152, comb 110–112 / 152, gater 42–45 / 82, tremolo/pan 47 / 88, distortion by
+model 96–106 (overdrive), 127–133 (distortion), 106–114 (fuzz), 97–105 (wavefolder) / 174, lofi 61–75 / 115, ring mod
+52 / 93, freq shifter 129 / 169, filter sweep 104–118 / 158, random as the effect it draws. The stock `opz cycles`
+cases: 12 without notes, 133 / 163 with notes switching effects every four blocks. Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws once when its note starts and holds the draw while the note lasts: with P1's chance an effect (each
 row weighted by its `chance` column) with its own random P1 and P2, else nothing; an echo it drew rings out with its
@@ -115,8 +115,8 @@ steps, their length is the effect's.
   - **overdrive** (a Tube Screamer): the clean signal plus its part above 720 Hz times the drive − 1, soft clipped (the
     bass stays clean, the mids break up);
   - **distortion** (a ProCo RAT): its gain stage, the LM308's two-pole filter of the gain (a treble shelf at low gain,
-    then a resonant hump moving down from 2 kHz to 400 Hz as it rises), in 32 bits, then the clip and the diodes'
-    knee;
+    then a resonant hump moving down from 2 kHz to 400 Hz as it rises), in 32 bits from its scaled input on (one
+    hand-written hardware loop on the device, the same bits as its C), then the clip and the diodes' knee;
   - **fuzz** (a Big Muff): two stages of √drive, a soft clip then a hard one, then its tone stack at noon (a 9 dB scoop
     around 870 Hz);
   - **wavefolder**: `sin(π/2 · drive · x)` unclipped (it folds on).

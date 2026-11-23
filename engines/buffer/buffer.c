@@ -1158,21 +1158,59 @@ static void rat_coefs(int32_t o, fract32 *ab, fract32 *cc)
     *cc = (fract32)((uint32_t)(cv >> 15) << 16 | (uint32_t)cs);
 }
 
-/* The RAT's gain stage on one channel, in place: its filter on the input already scaled by the level and a quarter of
- * D's mantissa (lane ch of y), then everything else of D and the quarter in one shift (us, saturating: the clip). */
-static inline __attribute__((always_inline)) void rat_chan(__typeof__(((Fx *)0)->ds) *d, v2 *y, const int ch,
-                                                           fract32 ab, fract32 cc, int us)
+/* The RAT's gain stage on one channel of x into y: its input x the level and a quarter of D's mantissa (g Q15,
+ * stepping by dg, then 2^e: an exact product, shifted saturating), its filter, then everything else of D and the
+ * quarter in one shift (us, saturating: the clip). The device runs it as one hardware loop of 21 instructions (GCC's
+ * spilled the coefficients); the C below is the same, operation for operation. */
+static inline __attribute__((always_inline)) void rat_chan(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y,
+                                                           const int ch, fract32 ab, fract32 cc, int us, int32_t g,
+                                                           int32_t dg, int e)
 {
+    const lane16 *u = (const lane16 *)x + ch;
     lane16 *v = (lane16 *)y + ch;
     fract32 lp = d->m1[ch], sb = d->m2[ch];
+#if defined(__bfin__)
+    /* gu: g in the high half, us in the low; ge: dg and e; the lanes 4 bytes apart */
+    uint32_t gu = (uint32_t)(uint16_t)g << 16 | (uint16_t)us, ge = (uint32_t)(uint16_t)dg << 16 | (uint16_t)e;
+    int32_t st = 4, n = BLOCK;
+    fract32 t0, t1;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0] = W[%[u] ++ %[st]] (X);\n\t"
+        "%[t0] = %[t0].L * %[gu].H;\n\t"                              /* a = x g 2^e */
+        "%[t0] = ASHIFT %[t0] BY %[ge].L (S);\n\t"
+        "A1 = %[ab].H * %[sb].L (M), A0 = %[ab].H * %[sb].H;\n\t"     /* lp += A sb */
+        "A1 = A1 >>> 15;\n\t"
+        "%[t1] = (A0 += A1);\n\t"
+        "%[lp] = %[lp] + %[t1] (S);\n\t"
+        "%[t0] = %[t0] - %[lp] (S);\n\t"                              /* hp = a - lp - B sb */
+        "A1 = %[ab].L * %[sb].L (M), A0 = %[ab].L * %[sb].H;\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "%[t1] = (A0 += A1);\n\t"
+        "%[t0] = %[t0] - %[t1] (S);\n\t"
+        "A1 = %[cc].H * %[t0].L (M), A0 = %[cc].H * %[t0].H;\n\t"     /* sb += C hp 2^cs */
+        "A1 = A1 >>> 15;\n\t"
+        "%[t1] = (A0 += A1);\n\t"
+        "%[t1] = ASHIFT %[t1] BY %[cc].L (S);\n\t"
+        "%[sb] = %[sb] + %[t1] (S);\n\t"
+        "%[t0] = %[lp] + %[sb] (S);\n\t"                              /* out (lp + sb) 2^us */
+        "%[t0] = ASHIFT %[t0] BY %[gu].L (S);\n\t"
+        "W[%[v] ++ %[st]] = %[t0].H;\n"
+        "2: %[gu].H = %[gu].H + %[ge].H (S);"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [lp] "+d"(lp), [sb] "+d"(sb), [gu] "+d"(gu), [u] "+a"(u), [v] "+a"(v)
+        : [ab] "d"(ab), [cc] "d"(cc), [ge] "d"(ge), [st] "a"(st), [n] "a"(n)
+        : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+#else
     int cs = (int16_t)cc;
-    for (uint32_t i = 0; i < BLOCK; i++) {
-        fract32 a = v[2 * i] * 65536;
+    v2 gv = vsplat(g), dgv = vsplat(dg);
+    for (uint32_t i = 0; i < BLOCK; i++, u += 2, v += 2, gv = vadd(gv, dgv)) {
+        fract32 a = shl_s(opz_mul16(*u, vl(gv)), e);
         lp = opz_add_q31(lp, mul_coef(ab, sb));
         fract32 hp = opz_sub_q31(opz_sub_q31(a, lp), mul_lo(ab, sb));
         sb = opz_add_q31(sb, opz_shl_q31(mul_coef(cc, hp), cs));
-        v[2 * i] = (int16_t)(opz_shl_q31(opz_add_q31(lp, sb), us) >> 16);
+        *v = (int16_t)(opz_shl_q31(opz_add_q31(lp, sb), us) >> 16);
     }
+#endif
     d->m1[ch] = lp;
     d->m2[ch] = sb;
 }
@@ -1348,14 +1386,10 @@ static void distortion_render(State *s, const Ctx *c, v2 *y)
         fract32 m, ab, cc;
         int32_t dm;
         int e = clampi(gain_ramp(a, b, &m, &dm), -15, 15);
-        v2 g = vgain(m), dg = vstep(m, dm);
-        if (e > 0)                                           /* shifted first: the gain's mantissa keeps its bits */
-            for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) y[i] = vmul(vshl(c->x[i], e), g);
-        else
-            for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) y[i] = vshl(vmul(c->x[i], g), e);
+        int32_t g = vl(vgain(m)), dg = vl(vstep(m, dm));
         rat_coefs(o1, &ab, &cc);
-        rat_chan(d, y, 0, ab, cc, k + 2);
-        rat_chan(d, y, 1, ab, cc, k + 2);
+        rat_chan(d, c->x, y, 0, ab, cc, k + 2, g, dg, e);
+        rat_chan(d, c->x, y, 1, ab, cc, k + 2, g, dg, e);
         if (kt < Q15) dist_dark(d, y, kt, 1);               /* the knee and the darkening in one pass */
         else dist_vec(d, c->x, y, glv, 0, glv, glv, 0, glv, glv, 0, Z_DIST);
     } else {                                                 /* sqrt(D) into each stage */
