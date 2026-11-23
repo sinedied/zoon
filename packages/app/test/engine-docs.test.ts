@@ -150,6 +150,42 @@ describe("engine docs", () => {
     ]);
   });
 
+  it("reads notes, a table's rows as the keys with their names, a knob's header with its dial", () => {
+    const names = Array.from({ length: 24 }, (_, i) => `fx ${i}`);
+    const rows = Array.from({ length: 24 }, (_, i) => [`len ${i}`, `amt ${i}`]);
+    const doc = {
+      type: "glitch",
+      p1: { text: "a" },
+      p2: { text: "b" },
+      keys: { name: "effect", text: "what the keys play", names },
+      notes: [
+        { title: "by effect", text: "why", keys: true, columns: ["p1", "p2"], rows },
+        { title: "levels", columns: ["model", "level"], rows: [["fuzz", "-3 dB"]] },
+      ],
+    };
+    const [byKey, plain] = docView(entry({ kind: "fx", tape: true, doc }, { trackmask: 0x400 })).notes;
+    expect(byKey).toMatchObject({ title: "by effect", text: "why", keyHeader: "effect" });
+    expect(byKey!.columns).toEqual([
+      { name: "p1", colour: "green" },
+      { name: "p2", colour: "blue" },
+    ]);
+    expect(byKey!.rows[1]).toEqual({
+      key: { index: 1, note: "F♯", black: true, digit: "1", name: "fx 1" },
+      cells: rows[1],
+    });
+    expect(plain).toEqual({
+      title: "levels",
+      text: undefined,
+      keyHeader: undefined,
+      columns: [
+        { name: "model", colour: null },
+        { name: "level", colour: "red" },
+      ],
+      rows: [{ cells: ["fuzz", "-3 dB"] }],
+    });
+    expect(docView(entry()).notes).toEqual([]);
+  });
+
   it("turns an icon into a CSS mask", () => {
     expect(iconMask('<svg viewBox="0 0 1 1"/>')).toBe(
       'url("data:image/svg+xml;charset=utf-8,%3Csvg%20viewBox%3D%220%200%201%201%22%2F%3E")',

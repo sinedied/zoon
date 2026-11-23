@@ -9,6 +9,7 @@ import {
   iconMask,
   type KeyMapView,
   type KnobView,
+  type NoteView,
   type PageName,
   type PageView,
 } from "../../services/engine-docs.ts";
@@ -424,7 +425,8 @@ export class OzEnginesView extends LitElement {
           margin-top: var(--s2);
         }
       }
-      .keyboard .cap {
+      .keyboard .cap,
+      .note .cap {
         display: grid;
         place-items: center;
         width: min(100%, 18px);
@@ -435,19 +437,22 @@ export class OzEnginesView extends LitElement {
         font-size: 0.5625rem;
         line-height: 1;
       }
-      .keyboard .white .cap {
+      .keyboard .white .cap,
+      .note .white .cap {
         background: var(--white-key);
         box-shadow: inset 0 0 0 1px var(--white-key-edge);
       }
       /* a white key's LED */
-      .keyboard .white .cap::after {
+      .keyboard .white .cap::after,
+      .note .white .cap::after {
         content: "";
         width: 20%;
         aspect-ratio: 1;
         border-radius: 50%;
         background: var(--white-key-led);
       }
-      .keyboard .black .cap {
+      .keyboard .black .cap,
+      .note .black .cap {
         background: var(--black-key);
         color: var(--black-key-ink);
       }
@@ -459,6 +464,80 @@ export class OzEnginesView extends LitElement {
         line-height: 1.1;
         text-align: center;
         overflow-wrap: break-word;
+      }
+
+      /* notes: folds closed until opened, under an unlit LED; a table's rows may be the keys, each after its cap */
+      .notes .rows {
+        display: grid;
+      }
+      .note {
+        border-top: 1px solid var(--rule);
+      }
+      .note:first-child {
+        border-top: 0;
+      }
+      .note summary {
+        padding: var(--s2) 0;
+        cursor: pointer;
+        font-stretch: 87.5%;
+        font-weight: 700;
+        font-size: var(--text-md);
+      }
+      .note > p {
+        max-width: 62ch;
+        margin: 0 0 var(--s3);
+        color: var(--ink-2);
+        font-size: var(--text-sm);
+        line-height: 1.4;
+      }
+      .note .scroll {
+        overflow-x: auto;
+        margin-bottom: var(--s3);
+      }
+      .note table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--text-sm);
+        line-height: 1.35;
+      }
+      .note th,
+      .note td {
+        padding: var(--s1) var(--s3) var(--s1) 0;
+        border-top: 1px solid var(--rule);
+        text-align: left;
+        vertical-align: top;
+      }
+      .note thead th {
+        border-top: 0;
+        padding-bottom: var(--s2);
+        font-stretch: 87.5%;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .note thead oz-dial {
+        margin-right: 4px;
+        vertical-align: -3px;
+      }
+      .note td {
+        color: var(--ink-2);
+      }
+      .note tbody th {
+        font-stretch: 87.5%;
+        font-weight: 600;
+      }
+      .note .keyname {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        min-width: 8.5rem;
+      }
+      .note .cap {
+        flex: none;
+        width: 18px;
+      }
+      /* the second octave */
+      .note tr.octave > * {
+        border-top-color: var(--rule-strong);
       }
 
       .empty-state {
@@ -612,6 +691,60 @@ export class OzEnginesView extends LitElement {
     </section>`;
   }
 
+  /** The notes under an unlit LED, each a fold closed until opened. */
+  #notes(v: EngineDocView) {
+    const id = `page-${v.name}-notes`;
+    return html`<section class="page notes" aria-labelledby=${id} style="--c: var(--key-off)">
+      <span class="led" aria-hidden="true"></span>
+      <h4 id=${id}>notes</h4>
+      <span class="bar" aria-hidden="true"></span>
+      <div class="rows">${v.notes.map((n) => this.#note(n))}</div>
+    </section>`;
+  }
+
+  #note(n: NoteView) {
+    return html`<details class="note">
+      <summary>${n.title}</summary>
+      ${n.text ? html`<p>${n.text}</p>` : nothing}
+      ${
+        n.columns.length
+          ? html`<div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  ${n.keyHeader ? html`<th scope="col">${n.keyHeader}</th>` : nothing}
+                  ${n.columns.map(
+                    (c) =>
+                      html`<th scope="col">
+                        ${c.colour ? html`<oz-dial colour=${c.colour} size="16"></oz-dial>` : nothing}${c.name}
+                      </th>`,
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                ${n.rows.map(
+                  (r) => html`<tr class=${r.key?.index === 12 ? "octave" : ""}>
+                    ${
+                      r.key
+                        ? html`<th scope="row" class=${r.key.black ? "black" : "white"}>
+                          <span class="keyname">
+                            <span class="cap" aria-hidden="true">${r.key.digit ?? nothing}</span>
+                            <span><span class="visually-hidden">${r.key.note}: </span>${r.key.name}</span>
+                          </span>
+                        </th>`
+                        : nothing
+                    }
+                    ${r.cells.map((c) => html`<td>${c || "—"}</td>`)}
+                  </tr>`,
+                )}
+              </tbody>
+            </table>
+          </div>`
+          : nothing
+      }
+    </details>`;
+  }
+
   #engine(v: EngineDocView) {
     return html`<article id="engine-${v.name}" aria-labelledby="name-${v.name}">
       <div class="spec">
@@ -627,6 +760,7 @@ export class OzEnginesView extends LitElement {
         <p class="summary">${v.summary}</p>
         <div class="pages">
           ${v.pages.map((p) => this.#page(v, p))} ${v.keys ? this.#keys(v, v.keys) : nothing}
+          ${v.notes.length ? this.#notes(v) : nothing}
         </div>
       </div>
     </article>`;

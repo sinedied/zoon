@@ -34,7 +34,7 @@ for a release. `opz catalog` checks the row. The engines page lists each kind in
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
 | `lush` | fx | in development | |
-| `mangle` | tape fx | in development | |
+| `buffer` | tape fx | in development | |
 
 ## Folder layout
 
@@ -60,7 +60,7 @@ teenage engineering or op-free engine name.
 
 The app's **engines** tab documents the released engines the way teenage engineering's OP-Z guide documents its own
 (guide § 24.1 synth engines): grouped as synths, drums, fx and tape fx, each with its icon, a type line, P1 (green)
-and P2 (blue), the knobs that do something else than on TE's engines, and a key map. It reads plug.json's `doc`:
+and P2 (blue), the knobs that do something else than on TE's engines, a key map and notes. It reads plug.json's `doc`:
 
 ```jsonc
 "doc": {
@@ -68,7 +68,8 @@ and P2 (blue), the knobs that do something else than on TE's engines, and a key 
   "p1": { "text": "…", "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }] },
   "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names
   "knobs": { "pan": { "name": "width", "text": "…" } },  // only what differs from the OS (EngineDoc's DOC_KNOBS)
-  "keys": { "name": "gate", "text": "…", "names": "keys" } // the key map: what they set, how, their names; or false
+  "keys": { "name": "gate", "text": "…", "names": "keys" }, // the key map: what they set, how, their names; or false
+  "notes": [{ "title": "p1 and p2 by effect", "text": "…", "keys": true, "columns": ["p1", "p2"], "rows": [["…", "…"]] }]
 }
 ```
 
@@ -77,7 +78,11 @@ is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as 
 over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with
 its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names
 when no table drives the keys (rebound's delay times); `false`: none (an engine whose table follows the key needs one
-or the other). `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
+or the other). `notes` (optional, 1–8) hold what a one-line row can't, under the key map: each a fold, closed until
+opened, with its `title`, a paragraph (`text`), a table (`columns`, then `rows` of one string per column, `""` for
+none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial. `"keys": true` makes the 24 rows the
+keys, F to E twice: each row starts with its key cap and its name from the key map (buffer: each key's P1 and P2).
+`icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
 its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
 `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
 (`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.

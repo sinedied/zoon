@@ -106,6 +106,28 @@ export interface KeyMapView {
   keys: KeyView[];
 }
 
+/** A table's header: a knob's shows its dial. */
+export interface NoteColumn {
+  name: string;
+  colour: DialColour | null;
+}
+
+export interface NoteRow {
+  /** The key the row is (a note whose rows are the keys). */
+  key?: KeyView;
+  cells: string[];
+}
+
+/** A fold, closed until opened: a paragraph and a table. */
+export interface NoteView {
+  title: string;
+  text?: string;
+  /** The header of the keys' column (the key map's name), for rows that are keys. */
+  keyHeader?: string;
+  columns: NoteColumn[];
+  rows: NoteRow[];
+}
+
 export interface EngineDocView {
   name: string;
   group: EngineGroup;
@@ -120,6 +142,7 @@ export interface EngineDocView {
   /** The track's pages in device order, P1 and P2 first on sound, then the knobs with no dial; empty ones left out. */
   pages: PageView[];
   keys: KeyMapView | null;
+  notes: NoteView[];
 }
 
 const NOTES = ["F", "F♯", "G", "G♯", "A", "A♯", "B", "C", "C♯", "D", "D♯", "E"];
@@ -194,6 +217,16 @@ export function docView(entry: CatalogEntry): EngineDocView {
     }))
     .filter((p) => p.knobs.length > 0);
   const keys = keyMap(entry);
+  const notes = (doc.notes ?? []).map((n): NoteView => {
+    const byKey = n.keys === true && keys !== null;
+    return {
+      title: n.title,
+      text: n.text,
+      keyHeader: byKey ? (doc.keys ? doc.keys.name : "key") : undefined,
+      columns: (n.columns ?? []).map((name) => ({ name, colour: knobPlace(name, group)?.colour ?? null })),
+      rows: (n.rows ?? []).map((cells, i) => (byKey && keys[i] ? { key: keys[i], cells } : { cells })),
+    };
+  });
   return {
     name: m.plug.name,
     group,
@@ -206,6 +239,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
     p2,
     pages,
     keys: keys && { name: doc.keys ? doc.keys.name : undefined, text: doc.keys ? doc.keys.text : undefined, keys },
+    notes,
   };
 }
 
