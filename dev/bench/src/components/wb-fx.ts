@@ -564,7 +564,7 @@ export class WbFx extends LitElement {
         <button
           class="btn mini quiet"
           aria-label="reset steps"
-          title="back to the classic trance gate: hold, hold, hold, silence, four times"
+          title="back to the classic trance gate: retrig, retrig, hold, silence, four times"
           @click=${() => bench.setTapeSteps(defaultTapeSteps())}
         >
           reset

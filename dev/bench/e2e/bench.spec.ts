@@ -388,13 +388,16 @@ test.describe("an effect for the tape track", () => {
     await expect(keys).toHaveCount(24);
     await expect(tape.getByRole("button", { name: "tape white key 1, hold" })).toBeVisible();
     await expect(tape.getByRole("button", { name: "tape black key 3, ratchet 4" })).toBeVisible();
-    // the grid: the classic trance gate at first (hold, hold, hold, silence, four times), the playhead moving while
-    // the sequencer plays
+    await expect(tape.getByRole("button", { name: "tape white key 8, retrig" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape black key 9, ping-pong 2 half" })).toBeVisible();
+    // the grid: the classic trance gate at first (retrig, retrig, hold, silence, four times), the playhead moving
+    // while the sequencer plays
     const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
     await expect(steps).toHaveCount(16);
     for (const k of [0, 4, 8, 12]) {
-      for (const j of [0, 1, 2]) await expect(steps.nth(k + j)).toHaveAccessibleName(`step ${k + j + 1}: hold`);
-      await expect(steps.nth(k + 3)).toHaveAccessibleName(`step ${k + 4}: silence`);
+      for (const [j, name] of ["retrig", "retrig", "hold", "silence"].entries()) {
+        await expect(steps.nth(k + j)).toHaveAccessibleName(`step ${k + j + 1}: ${name}`);
+      }
     }
     // the source synth plays into it and the gate sets the ducker
     const peak = page.getByRole("meter", { name: "left peak" });

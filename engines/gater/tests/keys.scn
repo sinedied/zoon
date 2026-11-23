@@ -1,6 +1,6 @@
 # gater: every key once, two steps apart, each note one step long (key = (note - 53) mod 24): white keys hold at 100,
-# 75, 50, 25 %, silence, ping-pong of 2 and 4 hits; black keys ratchets of 2, 3, 4 hits, hold left, hold right; the
-# upper octave the same. Between the notes the tracks pass.
+# 75, 50, 25 %, hold left, hold right, silence, then the same as retrigs (open for P1's 55 % of the step); black keys
+# ratchets of 2, 3, 4 hits, ping-pong of 2 and 4, then the same at half volume. Between the notes the tracks pass.
 tempo 120
 steps 48
 tail 0.5
@@ -32,9 +32,10 @@ note 42 74 1 100
 note 44 75 1 100
 note 46 76 1 100
 expect sound 1.1 1.9
-expect silence 14.1 14.95
+expect silence 22.1 22.95
+expect silence 24.65 24.95
 expect sound 15.1 15.9
-expect silence 38.1 38.95
+expect silence 46.1 46.95
 expect sound 0 48
 expect ducker 1 48 0.99 1
 expect peak_below 0

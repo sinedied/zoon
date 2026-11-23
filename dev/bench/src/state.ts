@@ -165,11 +165,13 @@ export function initialState(): BenchState {
 
 /** The key a grid step takes at first: white key 1 (F, gater's hold). */
 export const DEFAULT_TAPE_KEY = 0;
-/** White key 5 (C, gater's silence). */
-const TAPE_KEY_SILENCE = 7;
-/** The grid's starting point, the classic trance gate: hold, hold, hold, silence, four times. */
+/** White key 8 (the upper F, gater's retrig) and white key 7 (E, gater's silence). */
+const TAPE_KEY_RETRIG = 12;
+const TAPE_KEY_SILENCE = 11;
+/** The grid's starting point, the classic trance gate: retrig, retrig, hold, silence, four times. */
 export function defaultTapeSteps(): number[] {
-  return Array.from({ length: 16 }, (_, i) => (i % 4 === 3 ? TAPE_KEY_SILENCE : DEFAULT_TAPE_KEY));
+  const bar = [TAPE_KEY_RETRIG, TAPE_KEY_RETRIG, DEFAULT_TAPE_KEY, TAPE_KEY_SILENCE];
+  return Array.from({ length: 16 }, (_, i) => bar[i % 4]!);
 }
 
 export const store = new Store<BenchState>(initialState());

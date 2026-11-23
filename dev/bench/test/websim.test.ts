@@ -385,7 +385,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const e = loadEngine(join(paths().engines, "gater"));
     const wasm = buildWasm(e, join(work, "gater.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const steps = Array.from({ length: 16 }, (_, i) => (i === 2 ? 60 : -1)); // C4 (silence) on step 3 only
+    const steps = Array.from({ length: 16 }, (_, i) => (i === 2 ? 64 : -1)); // E4 (silence) on step 3 only
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.tape,
       params: [140, 0, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0],

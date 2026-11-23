@@ -207,12 +207,12 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    tape (same loudness); the dry signal is replaced, not doubled (level 255: silence on a silence step; level 0: the
    tracks as without tape; 128: half and half); no click when the plug is selected, at play and stop, or when the
    level moves; mute tape: the marked tracks come back dry.
-5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (hold at 100, 75,
-   50, 25 %, silence, ping-pong, the ratchets, hold left/right; both octaves alike) and the tracks pass after it;
-   live keys gate too with the sequencer stopped; the steps stay with the pattern after a restart. A tape note can be
-   shorter than a step: the sequencer's default step duration sets it [proven, 2026-11-23]. Does a note's gate end
-   where the sequencer ends the note, and do holds on consecutive steps (same key) join with no gap (the note-off and
-   next note-on order at a step's edge)?
+5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (white: hold at
+   100, 75, 50, 25 %, left, right, silence, the upper octave retrigging every step; black: the ratchets and ping-pong,
+   the upper octave at half volume) and the tracks pass after it; live keys gate too with the sequencer stopped; the
+   steps stay with the pattern after a restart. A tape note can be shorter than a step: the sequencer's default step
+   duration sets it [proven, 2026-11-23]. Does a note's gate end where the sequencer ends the note, and do holds on
+   consecutive steps (same key) join with no gap (the note-off and next note-on order at a step's edge)?
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.
 Rollback: write the original project; tape + black key 1; restore the slot map.

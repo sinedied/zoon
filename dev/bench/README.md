@@ -126,7 +126,7 @@ tables: a 24-row `"follow": "key"` table names every key, else a 14-row table th
 black; the player's keys still play the source, and the tables section follows the tape key tapped), and the tape's
 **16-step grid** (`ws_tape_step`), as the OP-Z's sequencer on the tape track: a click puts the last tapped key in a
 step, again empties it, **fill** and **clear** do every step, **reset** gives the grid its start back (the classic
-trance gate for gater: hold, hold, hold, silence, four times, white keys 1 and 5); each step plays its key for one step
+trance gate for gater: retrig, retrig, hold, silence, four times, white keys 8, 8, 1 and 7); each step plays its key for one step
 while the sequencer runs, the playhead lit. The grid and the key are kept per engine. The source sends nothing to
 FX1/FX2: on tape it is marked instead.
 
