@@ -1,7 +1,7 @@
 {
   "name": "pingpong",
   "kind": "fx",
-  "summary": "A stereo ping pong delay with modulation.",
+  "summary": "Stereo ping pong delay with modulation.",
   "memoryslot": 25,
   "engine_version": 11,
   "plug": {
@@ -25,7 +25,7 @@
     },
     "keys": {
       "name": "delay time",
-      "text": "As on TE's delay: hold the FX track and press a key, or play its notes. At the project tempo; a change glides.",
+      "text": "Set the delay time, synced to the project tempo. A change glides.",
       "names": [
         "1/128",
         "1/16",

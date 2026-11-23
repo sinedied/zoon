@@ -1,7 +1,7 @@
 {
   "name": "space",
   "kind": "fx",
-  "summary": "A four-line reverb after rebonze's: space, tone then grit, and 24 keys of blur in three banks: plain, halo up, down.",
+  "summary": "Flexible reverb, from small rooms to lush spaces, with grit and shimmer.",
   "memoryslot": 11,
   "engine_version": 1,
   "plug": {
@@ -42,7 +42,7 @@
   "doc": {
     "type": "lush gritty shimmer reverb",
     "p1": {
-      "text": "Room size and decay together, from a small 0.2 s room to a vast 30 s space; the echoes come in over the first half."
+      "text": "Room size and decay together."
     },
     "p2": {
       "text": "Tone from dark to bright, then a sample-rate grit rising; from 192 the gritty tail darkens again.",
@@ -63,16 +63,16 @@
     },
     "keys": {
       "name": "blur",
-      "text": "Hold the FX track and press a key: eight blurs, from clear echoes to a dense wash, plain, with a halo up (shimmer) or down (dark shimmer).",
+      "text": "Set the mode and reverb blur level, from clear echoes to a dense wash. There are 3 modes: normal, halo up (shimmer) or down (dark shimmer).",
       "names": [
-        "plain 0",
-        "plain 1",
-        "plain 2",
-        "plain 3",
-        "plain 4",
-        "plain 5",
-        "plain 6",
-        "plain 7",
+        "normal 0",
+        "normal 1",
+        "normal 2",
+        "normal 3",
+        "normal 4",
+        "normal 5",
+        "normal 6",
+        "normal 7",
         "up 0",
         "up 1",
         "up 2",

@@ -1,7 +1,7 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "An SH-101-style synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
+  "summary": "SH-101-inspired synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
   "memoryslot": 12,
   "engine_version": 1,
   "plug": {

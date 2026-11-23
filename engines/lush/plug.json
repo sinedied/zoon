@@ -1,7 +1,7 @@
 {
   "name": "lush",
   "kind": "fx",
-  "summary": "A wide six-line reverb with 24 progressive blur levels, from distinct reflections to a long multistage bloom.",
+  "summary": "Wide six-line reverb with 24 progressive blur levels, from distinct reflections to a long multistage bloom.",
   "memoryslot": 8,
   "engine_version": 1,
   "plug": {
