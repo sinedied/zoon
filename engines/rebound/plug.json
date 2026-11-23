@@ -16,7 +16,7 @@
   "doc": {
     "type": "wobbly ping pong delay",
     "p1": {
-      "text": "Adjust feedback level. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
+      "text": "Feedback level, increasing repetitions. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
       "zones": [{ "to": 253, "name": "feedback" }, { "to": 254, "name": "infinite" }, { "to": 255, "name": "hold" }]
     },
     "p2": {
@@ -25,7 +25,7 @@
     },
     "keys": {
       "name": "delay time",
-      "text": "Set the delay time, synced to the project tempo. A change glides.",
+      "text": "Time between repetitions, synced to the project tempo.",
       "names": [
         "1/128",
         "1/16",
