@@ -282,8 +282,9 @@ instruction (the simulator models no stalls or memory timing): read them as a fl
 asm path: only its C fallback. The device bench hashes every rendered block's output per case (FNV-1a, outside the
 timed calls; `outHash` in `opz cycles --json`). Build a copy of the engine with the asm turned off (each
 `#if defined(__bfin__)` around asm made `#if 0`) and compare: the same hashes on every case mean the asm renders the
-fallback's bits on the device build. `opz cycles` plays one key or type per case: for an engine whose keys pick
-different loops, force each one in a copy and compare them all.
+fallback's bits on the device build. A copy that outgrows its slot (the fallbacks are larger) links into a bigger one
+with `--slot N` (the hashes don't depend on the address). `opz cycles` plays one key or type per case: for an engine
+whose keys pick different loops, force each one in a copy and compare them all.
 
 **Engines without source.** `opz cycles --binary FILE.engine [--kind …] [--track fx1|fx2|tape]` runs an `.engine` file
 as it is: its image comes from the file's LDR blocks, into a temporary directory removed after the run (so a TE engine
