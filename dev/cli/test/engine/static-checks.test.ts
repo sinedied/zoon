@@ -93,6 +93,20 @@ describe("bench cases", () => {
       expect(cycleCases(kind).some((c) => c.fxKey !== undefined)).toBe(false);
   });
 
+  it("zeroes an effect's pool under it last, front to back and at once, as a third STOP press does", () => {
+    for (const cases of [cycleCases("fx"), cycleCases("fx", false, 11), crashCases("fx", [])]) {
+      const wipes = cases.slice(-2); // last: the input noise runs on across cases, the others keep theirs
+      expect(wipes.map((c) => c.wipe?.[1])).toEqual([13, 1]);
+      for (const c of wipes) {
+        const [at, steps] = c.wipe!;
+        expect(at).toBeGreaterThanOrEqual(c.warmup);
+        expect(at + steps + 16).toBeLessThan(c.blocks); // renders after it: the rebuild and the sound coming back
+      }
+      expect(cases.slice(0, -2).some((c) => c.wipe)).toBe(false);
+    }
+    expect([...cycleCases("synth"), ...cycleCases("drum")].some((c) => c.wipe)).toBe(false);
+  });
+
   it("fails an effect whose block writes a bulk of its pool, not one clearing it in init", () => {
     const pool = (max: number, init: number): PoolTraffic => ({
       key: 10,

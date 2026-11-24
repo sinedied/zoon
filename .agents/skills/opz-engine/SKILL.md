@@ -117,6 +117,10 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   from the engine; say so in its README (dev/docs/host.md § The instrument track after the engine).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
+- **An effect's pool can turn to zeros between two renders, without `init`** (a third STOP press: the OS memsets
+  every FX pool while effects render on). Keep pointers, positions and modes in the state, or mark the pool and touch
+  nothing there while a mark is gone ([references/kinds.md](references/kinds.md) § Effect; `space` v10 rebooted the
+  OP-Z, v11 survives). `opz crashcheck` zeroes it under every effect.
 - **Master is in place:** `renderFX` gets `out` = NULL there (writing it crashes the OP-Z at every load of the
   project that picks the plug). Only `--master` engines (`"master": true`, trackmask `0x800`, from the master template)
   go there, on master slots 2–10; their CPU limit is TE's chorus's 116 in every block, and P1 0 should be a bit-exact

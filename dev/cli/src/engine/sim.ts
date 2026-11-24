@@ -77,7 +77,8 @@ export interface PoolTraffic {
   /** The distinct 32-byte lines (the data cache's line) they touch, per block. */
   lines: { median: number; max: number };
   /** The distinct 32-byte lines the engine writes in the pool per renderFX call, in bytes, over every block (the
-   * first ones after init included): the max and its block. A buffer rewritten every block counts once. */
+   * first ones after init, and those after the pool is zeroed without init, as the OS does, included): the max and
+   * its block. A buffer rewritten every block counts once. */
   written: { median: number; max: number; maxBlock: number };
   /** The bytes of distinct lines init wrote in the pool (interrupts masked there on the device). */
   initWritten: number;

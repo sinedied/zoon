@@ -98,6 +98,12 @@ on a broken rule.
   the rest as silence, as the template does, or clear it in `init` as TE's FX2 reverbs do (interrupts masked; up to an
   FX2 pool). Never clear big pieces per block in `renderFX`: external memory's writes cost far more on the OP-Z than
   the simulator counts (`space`: 64 KB a block, over 1,000 cycles per sample).
+- **The pool can turn to zeros between any two renders, without `init`:** a third STOP press makes the OS memset
+  every FX pool in its sequencer task while effects render on (`dev/docs/host.md` § The FX pools). Keep pointers,
+  positions and modes in the 200-byte state and only audio in the pool, or put a mark at each end of what the pool
+  holds: while either is gone, output silence and touch nothing there; once both are, rebuild the control data (no
+  bulk clear: it is zero) and start from rest (`engines/space` v11). `space` v10 kept its line pointers in its pool
+  and stored to address 0 (a reboot). `opz crashcheck` zeroes the pool under every effect.
 - Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` squares the sending
   tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255
   send/return: the usual choice; 0 insert-like).

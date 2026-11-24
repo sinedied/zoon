@@ -458,6 +458,28 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
 - Project values on FX1/FX2: dry level 255, level 255, pan 127 in every project seen (TE's plug presets ship level
   128, dry level 0) [proven: the user's ten projects].
 
+### The FX pools
+
+The four effect tracks' pools are one fixed block of 4.27 MB at `0x8112B21C`: FX1 2 MB, FX2 256 KB (`+0x200000`),
+tape 2 MB (`+0x240000`), master 16 KB (`+0x440000`); `init`'s `mem` is the track's ([engines.md](engines.md#effects-renderfx))
+[code]. TE's reverbs clear theirs in `init`. The OS also **zeroes all of them without calling `init`** [code]:
+
+- STOP while playing sets a count (sequencer `+0x62`) to 1, each STOP while stopped adds 1. At 3, two presses after the
+  stop, the stop handler (`0x8010c228`) calls `0x8010af30`: `Synth+0x577e` = 1, which fades every FX return to 0 in
+  the parameter smoother (`0x801183d8`), and a timer (sequencer `+0x64`) = 0.
+- The sequencer tick (`0x8010d5c8`) adds 20 to the timer; past 50, about three ticks on, it calls `0x8012d088`:
+  `memset(0x8112B21C, 0, 0x444000)` (the ROM's memset), then `0x577e` = 0 and the timer off (`0xFFFF`). A bounce's
+  start also clears `0x577e`.
+- The memset runs in the sequencer task, interrupts not masked: effects go on rendering while it zeroes their pools
+  front to back (FX1 first, FX2 2 MB in), over many blocks; no `init`, no `onNoteOn`. TE's effects keep their
+  control state in the ≤ 200-byte state and only audio in the pool: it kills their tails, nothing else.
+- `space` v10 kept its line pointers at the start of its pool: on the render after it restarted from the zeroed
+  record, it stored to address 0 (`ADI_EXC_DATA_CPLB_MISS`, `DCPLB_FAULT_ADDR` 0, RETX in slot 11; a reboot after
+  a double STOP press, 2026-11-24) [proven].
+
+An effect must survive its pool turning to zeros between any two renders ([engines.md](engines.md#rules) rule 9);
+`opz crashcheck` zeroes it under every effect (over 13 blocks from the start, then at once).
+
 ## Tape track
 
 Track 10 runs its plug (TE's `tapetwo`, plug 38, or any effect put in a tape slot) through the same `renderFX` as

@@ -36,6 +36,9 @@ export interface BenchCase {
   quiet?: [number, number];
   /** Effects: a full-scale input (peaks at -0.9 dBFS) instead of the -12 dBFS one: master's whole mix at its loudest. */
   loud?: boolean;
+  /** Effects: from block `[0]`, the OS zeroes the pool without init, front to back over `[1]` blocks, the zeroed part
+   * doubling each block (1: all at once): its memset of every FX pool on a third STOP press (dev/docs/host.md). */
+  wipe?: [number, number];
 }
 
 //                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
@@ -139,12 +142,19 @@ const FX_BLOCKS = 192;
 
 /** The cycle benchmark: P1/P2 corners, a release, the knobs moving, every device voice at once and, on synths, the
  * high notes and the pitch past Nyquist; effects also every FX key, the OS's streams, a long random walk and
- * sleeping and waking; master effects last a full-scale input (last: the input noise runs on across cases). */
+ * sleeping and waking; master effects a full-scale input, then every effect its pool zeroed (last: the input noise
+ * runs on across cases). */
 export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
   const core = coreCases(s, quick);
   if (!s.isFx) return core;
-  return [...core, ...effectCases(s, quick), ...streamCases(kind, quick, fxTrack), ...loudCases(s, quick)];
+  return [
+    ...core,
+    ...effectCases(s, quick),
+    ...streamCases(kind, quick, fxTrack),
+    ...loudCases(s, quick),
+    ...wipeCases(s, quick),
+  ];
 }
 
 /** Master only: the input at full scale, the whole mix at its loudest, where a dynamics effect takes its costliest
@@ -290,6 +300,26 @@ function effectCases(s: Setup, quick: boolean): BenchCase[] {
   return out;
 }
 
+/**
+ * Effects only: the pool zeroed under the effect without init, rendering on, as the OS does on a third STOP press
+ * (dev/docs/host.md): from its start over 13 blocks (1/4096 of it first, then doubling: the cut lands inside the first
+ * bytes, where an effect may keep its control data), then at once; on FX key 8 (space's costliest), the knobs moving.
+ * Last of every list: the bench's input noise runs on across cases, so the cases before keep their inputs.
+ */
+function wipeCases(s: Setup, quick: boolean): BenchCase[] {
+  if (!s.isFx) return [];
+  return [13, 1].map((steps) =>
+    mk(
+      s,
+      `the OS zeroes the pool, no init (a third STOP press), ${steps > 1 ? `front to back over ${steps} blocks` : "at once"}`,
+      "wipe",
+      DEFAULT_PARAMS,
+      quick ? 64 : FX_BLOCKS,
+      { fxKey: 8, knobs: 40, wipe: [s.warmup + 24, steps] },
+    ),
+  );
+}
+
 const triangle = (x: number) => (x < 0.5 ? 2 * x : 2 - 2 * x);
 
 function lfoWord(shape: string, phase: number, seed: { v: number }): number {
@@ -411,7 +441,7 @@ export function streamCases(kind: EngineKind, quick = false, fxTrack = 8): Bench
   return out;
 }
 
-/** What crashcheck adds to the cycle cases: presets, raw words, note storms, double note-offs, streams. */
+/** What crashcheck adds to the cycle cases: presets, raw words, note storms, double note-offs, streams, the pool zeroed. */
 export function crashCases(kind: EngineKind, presets: readonly Preset[], quick = true, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
   const b = quick ? 24 : 64;
@@ -476,5 +506,5 @@ export function crashCases(kind: EngineKind, presets: readonly Preset[], quick =
       }),
     );
   }
-  return [...out, ...streamCases(kind, quick, fxTrack)];
+  return [...out, ...streamCases(kind, quick, fxTrack), ...wipeCases(s, quick)];
 }

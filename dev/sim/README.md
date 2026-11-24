@@ -285,7 +285,10 @@ For effects, a case can set the FX timing (the key) before its first block, sile
 period or make it full scale (`fxKey`, `quiet`, `loud` in `cases.ts`; master effects get two loud cases, the whole mix
 at its loudest): `opz cycles` and `opz crashcheck` play every one of the 24 keys with the
 knobs moving, a long random walk of P1, P2 and keys with jumps, and a wake case (sound, then 1,080 silent blocks: a
-reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once). An effect offered only on
+reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once). Last, every effect has its
+pool zeroed under it without `init`, rendering on, as the OS does on a third STOP press ([host.md § The FX
+pools](../docs/host.md#the-fx-pools); `wipe` in `cases.ts`): front to back over 13 blocks, 1/4096 of it first, then
+doubling (the cut lands inside an effect's first bytes), then all at once. An effect offered only on
 tape plays its cases on track 10; one offered only on master on track 11, as the OS calls it there: `out` NULL (a
 write through it hits the unmapped NULL page), the result read back from `in` (hashed instead of `out`, and not
 checked as read-only), and its pool guarded at master's 16 KB.
@@ -294,9 +297,10 @@ checked as read-only), and its pool guarded at master's 16 KB.
 For effects, `opz cycles` also builds the engine natively with `-fsanitize=thread` and no sanitizer runtime
 (`make -C dev/sim pool`): every load and store calls `pool/pool.c`'s counters, which count the accesses and distinct
 32-byte lines falling in the pool per block, at the costliest FX key with the knobs moving, and the distinct lines
-each block writes over every block from the first after `init` (and those `init` writes): `opz cycles` fails past
-16 KB written in a block, a bulk clear or copy in the audio callback, which costs far more on the OP-Z than here. The
-C build counts: an asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
+each block writes over every block from the first after `init` and the 8 after it zeroes the pool as the OS can
+(and those `init` writes): `opz cycles` fails past 16 KB written in a block, a bulk clear or copy in the audio
+callback, which costs far more on the OP-Z than here. The C build counts, not vectorised (the sanitizer doesn't see
+NEON's interleaving stores): an asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
 the loads and stores of parallel bundles.)
 
 **Diagnostic builds.** `opz build` and `opz cycles` take `--define NAME[=VALUE]` (repeatable): a C macro for a

@@ -36,11 +36,12 @@ function fxBudgetText(b: { target: number; max: number; label: string }): string
   return b.target === b.max ? `${b.label}: at most ${b.max}` : `${b.label}: target ${b.target}, at most ${b.max}`;
 }
 
-/** The most bytes an effect may write to its pool in one renderFX call, the first blocks after init included. A bulk
+/** The most bytes an effect may write to its pool in one renderFX call, the first blocks after init and those after
+ * the OS zeroed the pool (a third STOP press: no init, the effect rebuilds what it keeps there) included. A bulk
  * clear or copy in the audio callback costs far more on the OP-Z than the simulator counts (space clearing 64 KB a
  * block: over 1,000 cycles per sample on the device, 312 simulated; it hung the unit). Distinct 32-byte lines: a
  * buffer rewritten every block stays in the data cache, a partial write still moves a line. space's blocks write up to
- * 8.5 KB of lines, its old bulk clear 65 KB. */
+ * 8.6 KB of lines, its old bulk clear 65 KB. */
 export const POOL_WRITE_MAX = 16384;
 
 const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--toolchain DIR] [--json]
@@ -60,7 +61,7 @@ a few (a jump 5, a branch taken 5 or 9, a predicted one not taken 9, a multi-reg
 the OP-Z's external memory, where each access can cost many cycles; for effects the "pool" line counts, on the host,
 the accesses and 32-byte lines its costliest FX key makes per block (keep per-block buffers on the stack), and the
 "pool writes" line the most bytes one block writes to the pool (distinct 32-byte lines), the first blocks after init
-included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear in renderFX; clear in init or read lines as silence until written).
+and after the OS zeroes the pool (a third STOP press, no init) included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear in renderFX; clear in init or read lines as silence until written).
 
   --quick           fewer blocks per case (24, effects' extra cases 48)
   --define NAME[=V] a C macro for a diagnostic build (repeatable), as opz build
@@ -279,7 +280,7 @@ function binary(values: {
 }
 
 /** What zoon's effects that played on an OP-Z make at most, per block (dev/docs/cpu.md § Memory). */
-export const POOL_PROVEN = { accesses: 1400, lines: 32 } as const;
+export const POOL_PROVEN = { accesses: 1500, lines: 32 } as const;
 
 /** Whether one block writes more than POOL_WRITE_MAX bytes to the pool (`opz cycles` fails). */
 export const poolWriteOver = (p: PoolTraffic): boolean => p.written.max > POOL_WRITE_MAX;

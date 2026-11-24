@@ -201,7 +201,8 @@ export function benchHeader(
       `    { { ${c.params.join(", ")} }, ${c.track}, ${c.velocity}, ${Math.max(1, c.notes.length)}, ${c.raw ? 1 : 0}, ` +
         `{ ${notes.join(", ")} }, { ${pitch.map(u32).join(", ")} }, ${c.blocks}, ${c.warmup}, ${c.releaseAt}, ` +
         `${c.knobs}, ${c.retrigger}, ${c.stream?.length ?? 0}, ${c.doubleOff ? 1 : 0}, ${c.fxKey ?? 255}, ` +
-        `${c.quiet?.[0] ?? 0}, ${c.quiet?.[1] ?? 0}, ${c.loud ? 1 : 0}, { ${u32(raw[0])}, ${u32(raw[1])} }, ` +
+        `${c.quiet?.[0] ?? 0}, ${c.quiet?.[1] ?? 0}, ${c.loud ? 1 : 0}, ${c.wipe?.[1] ?? 0}, ${c.wipe?.[0] ?? 0}, ` +
+        `{ ${u32(raw[0])}, ${u32(raw[1])} }, ` +
         `${c.stream ? `bench_stream_${i}` : "0"} },`,
     );
   });

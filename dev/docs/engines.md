@@ -130,7 +130,9 @@ whole pool in `init` (interrupts masked; tapetwo 2 MB); TE's delay never clears 
 line was written once. Clearing in `renderFX` costs more than the simulator counts: 64 KB a block took over 1,000
 cycles per sample on the OP-Z (312 simulated; `space` v6). zoon: clear in `init` as TE's FX2 reverbs do (up to an FX2
 pool; `opz sim` warns past it), or don't clear and read a line as silence until written (`rebound`, the FX template);
-never big pieces per block.
+never big pieces per block. The OS also **zeroes every pool without `init`** on a third STOP press, while the effects
+keep rendering ([host.md § The FX pools](host.md#the-fx-pools)): nothing an effect needs to stay valid (pointers,
+positions, modes) may live only in its pool (rule 9).
 
 ## Parameters
 
@@ -192,6 +194,11 @@ Not exposed: swing, per-track step/length/position.
    delay and reverbs set the FX timing there). `opz sim` and `opz crashcheck` fail an instrument that does.
 7. `onNoteOff` short and idempotent. Saturate, never wrap. Clamp everything derived from `pitch`.
 8. `_Static_assert(sizeof(State) <= 280)` (or 200 for FX).
+9. **An effect's pool can turn to zeros between any two renders, without `init`** (a third STOP press, the OS's
+   memset of every FX pool: [host.md § The FX pools](host.md#the-fx-pools)). Keep pointers, positions and modes in
+   `state` and only audio in the pool (TE's effects), or mark the pool at both ends of what it uses and, while a mark
+   is gone, touch nothing in it; once both are, rebuild without a bulk clear (`space` v11; v10 kept its line pointers
+   there and stored to address 0: a reboot) [proven]. `opz crashcheck` zeroes the pool under every effect.
 
 ## Memory slots
 

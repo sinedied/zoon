@@ -59,12 +59,13 @@ engine:
 		"$(ENGINE_DIR)"/*.c
 	$(call LINK_CHECK,$(OUT))
 
-# The engine instrumented (every load and store calls pool.c's counters, no sanitizer runtime), pool.c not.
+# The engine instrumented (every load and store calls pool.c's counters, no sanitizer runtime), pool.c not. Not
+# vectorised: the sanitizer doesn't see NEON's interleaving stores (st2), and the Blackfin has none.
 pool:
 	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make pool ENGINE_DIR=DIR OUT=FILE"; exit 2; }
 	@mkdir -p "$(OUT).obj"
 	@for f in "$(ENGINE_DIR)"/*.c; do \
-		$(CC) $(ENGINE_CFLAGS) -w -fsanitize=thread $(DEFINES) -I"$(ENGINE_DIR)" $(if $(GEN_DIR),-I"$(GEN_DIR)") \
+		$(CC) $(ENGINE_CFLAGS) -w -fno-vectorize -fno-slp-vectorize -fsanitize=thread $(DEFINES) -I"$(ENGINE_DIR)" $(if $(GEN_DIR),-I"$(GEN_DIR)") \
 			-c "$$f" -o "$(OUT).obj/$$(basename "$$f" .c).o" || exit 1; \
 	done
 	$(CC) $(CFLAGS) -o "$(OUT)" pool/pool.c "$(OUT).obj"/*.o

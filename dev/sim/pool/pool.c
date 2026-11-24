@@ -10,6 +10,9 @@
  *                                  of distinct 32-byte lines written per block over every block, the first ones after
  *                                  init included (median, max and its block), and those init wrote
  *
+ * After the counted blocks the pool is zeroed, as the OS does without init on a third STOP press (dev/docs/host.md),
+ * and WIPE_BLOCKS more blocks render: their writes count with the others (an effect rebuilding after it).
+ *
  * The lines written catch a bulk clear or copy in renderFX: external memory's writes cost several times what the
  * Blackfin simulator counts (space clearing 64 KB a block took over 1,000 cycles per sample on the OP-Z). Distinct
  * lines, not bytes: a buffer rewritten every block stays in the data cache.
@@ -101,6 +104,8 @@ static int tri(int b, int period)
     int t = b % period, h = period / 2, v = t <= h ? t * 255 / h : (period - t) * 255 / (period - h);
     return v > 255 ? 255 : v;
 }
+#define WIPE_BLOCKS 8
+
 static int cmp(const void *a, const void *b)
 {
     uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
@@ -127,7 +132,8 @@ int main(int argc, char **argv)
     s_seen = calloc(1, (req >> 5) + 2);
     s_wseen = calloc(1, (req >> 5) + 2);
     uint64_t *acc = calloc((size_t)blocks, sizeof *acc), *lines = calloc((size_t)blocks, sizeof *lines);
-    uint64_t *wr = calloc((size_t)blocks, sizeof *wr);
+    const int total = blocks + WIPE_BLOCKS;
+    uint64_t *wr = calloc((size_t)total, sizeof *wr);
     if (!pool || !s_seen || !s_wseen || !acc || !lines || !wr) return 1;
     s_lo = (uintptr_t)pool;
     s_hi = s_lo + req;
@@ -137,7 +143,8 @@ int main(int argc, char **argv)
     s_key = key;
     static const uint8_t bytes[OPZ_NUM_PARAMS] = { 128, 128, 0, 64, 200, 64, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0 };
     uint32_t seed = 1;
-    for (int b = 0; b < blocks; b++) {
+    for (int b = 0; b < total; b++) {
+        if (b == blocks) memset(pool, 0, req);               /* the OS's clear: not the engine's writes */
         for (int i = 0; i < OPZ_NUM_PARAMS; i++) params[i] = word(bytes[i]);
         if (b >= 8) {
             params[OPZ_P_P1] = word(tri(b - 8, 40));
@@ -156,15 +163,17 @@ int main(int argc, char **argv)
         memset(s_seen, 0, (req >> 5) + 2);
         memset(s_wseen, 0, (req >> 5) + 2);
         renderFX(params, 0, state, in, out, 0x7fffffff);
-        acc[b] = s_acc;
-        lines[b] = s_lines;
+        if (b < blocks) {
+            acc[b] = s_acc;
+            lines[b] = s_lines;
+        }
         wr[b] = s_written;
     }
-    int wmax = 0;                                            /* every block, the first ones included */
-    for (int b = 1; b < blocks; b++)
+    int wmax = 0;                                            /* every block, the first ones and the wipe's included */
+    for (int b = 1; b < total; b++)
         if (wr[b] > wr[wmax]) wmax = b;
     const uint64_t wpeak = wr[wmax];
-    qsort(wr, (size_t)blocks, sizeof *wr, cmp);
+    qsort(wr, (size_t)total, sizeof *wr, cmp);
     int n = blocks - warm;
     qsort(acc + warm, (size_t)n, sizeof *acc, cmp);
     qsort(lines + warm, (size_t)n, sizeof *lines, cmp);
@@ -173,6 +182,6 @@ int main(int argc, char **argv)
            "\"written\":{\"median\":%llu,\"max\":%llu,\"maxBlock\":%d},\"initWritten\":%llu}\n",
            key, n, req, (unsigned long long)acc[warm + n / 2], (unsigned long long)acc[blocks - 1],
            (unsigned long long)lines[warm + n / 2], (unsigned long long)lines[blocks - 1],
-           (unsigned long long)wr[blocks / 2], (unsigned long long)wpeak, wmax, (unsigned long long)init_written);
+           (unsigned long long)wr[total / 2], (unsigned long long)wpeak, wmax, (unsigned long long)init_written);
     return 0;
 }

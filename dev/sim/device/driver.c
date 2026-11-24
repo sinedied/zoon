@@ -5,8 +5,8 @@
  * `opz` generates bench.h (the cases, the engine's layout, the OS tables) and image.c (the engine's slot image, byte
  * for byte at the slot base). Like the OS, the driver finds the entry points through the export table at the slot
  * base, zero-fills the engine's .bss, calls initModule once, then per case: init and onNoteOn for each voice, render
- * or renderFX for N blocks (with knob sweeps, parameter and pitch streams, retriggers and note-offs), and reads the
- * CYCLES counter around every call.
+ * or renderFX for N blocks (with knob sweeps, parameter and pitch streams, retriggers and note-offs, effects' pools
+ * zeroed without init as the OS does), and reads the CYCLES counter around every call.
  *
  * Every engine call goes through bench_call (checks.S) on a painted stack of its own per entry point, with L0-L3,
  * LC0/LC1 = 0 and known callee-saved registers. After each call: registers, guards after the state areas (280/200
@@ -46,6 +46,9 @@ typedef struct BenchCase {
     uint16_t quiet_every, quiet_for;   /* > 0: from warmup, the last `quiet_for` of every `quiet_every` blocks get a
                                           silent input (an effect sleeping and waking) */
     uint8_t loud;                   /* effects: a full-scale input (master's whole mix) instead of the -12 dBFS one */
+    uint8_t wipe_steps;             /* effects, > 0: from block wipe_at, the pool zeroed without init, front to back
+                                       over wipe_steps blocks, the zeroed part doubling each block (1: all at once) */
+    uint16_t wipe_at;
     uint32_t p_raw[2];
     const uint32_t *stream;
 } BenchCase;
@@ -416,7 +419,7 @@ static uint32_t s_pitch[MAX_VOICES];
 static uint8_t s_pending[MAX_VOICES];
 static uint32_t s_scratch[1024 / 4];
 static uint32_t s_seed = 1;
-static uint32_t s_fx_guard, s_fx_mem;
+static uint32_t s_fx_guard, s_fx_mem, s_fx_len;
 static int s_master;                    /* the case runs on master (track 11): renderFX gets out = NULL, works in place */
 
 enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
@@ -699,7 +702,8 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         uint32_t pool = c->track == OPZ_TRACK_MASTER ? OPZ_MASTER_POOL_BYTES
                         : c->track == OPZ_TRACK_FX2  ? OPZ_FX2_POOL_BYTES
                                                      : OPZ_FX1_POOL_BYTES;
-        uint32_t guard = (uint32_t)FX_MEM + (((s_fx_mem < pool ? s_fx_mem : pool) + 3) & ~3u);
+        s_fx_len = ((s_fx_mem < pool ? s_fx_mem : pool) + 3) & ~3u;
+        uint32_t guard = (uint32_t)FX_MEM + s_fx_len;
         if (guard != s_fx_guard) {
             s_fx_guard = guard;
             paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
@@ -796,6 +800,10 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         uint32_t total = 0;
         int any = 0;
         if (ENGINE_IS_FX) {
+            /* the OS's pool clear on a third STOP press (dev/docs/host.md): a memset of every FX pool in the
+             * sequencer task, front to back, between renders, and no init */
+            if (c->wipe_steps && b >= c->wipe_at && b - c->wipe_at < c->wipe_steps)
+                zero(FX_MEM, (s_fx_len >> (c->wipe_steps - 1 - (b - c->wipe_at))) & ~3u);
             fill_input(b, c->loud);
             if (c->quiet_every && run && (b - c->warmup) % c->quiet_every >= c->quiet_every - c->quiet_for)
                 zero(s_in, sizeof s_in);
