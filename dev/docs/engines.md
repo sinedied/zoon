@@ -122,7 +122,7 @@ the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
 | FX1 (8) | Σ track + input sends + tape's send | separate | **2 MB** | LFO-modulated | |
 | FX2 (9) | Σ track + input sends + tape's send | separate | **256 KB** | LFO-modulated | |
 | **Tape (10)** | the **tape-marked tracks at full level** (mask in the pattern, +module bit 13 = input), never ducked | separate | **2 MB** | plain (no LFO, not pinned); pages P1, P2, filter, res and FX1, FX2, pan, level only | notes = control (TE: white keys loop start, black keys loop length into the FX timing); `sequencerSetValue(1)` = **ducker**: marked tracks' dry and sends × (1 − v) from the **next** block, reset only at boot, so **write it every block**; plug select = `init` + `onNoteOn(0xff, …)`. Any FX1-style engine runs unchanged ([host.md § Tape track](host.md#tape-track)) [code; H-R2 open] |
-| **Master (11)** | the **main mix** | **NULL**: process `in` in place | **16 KB** | plain | P2 is also the OS drive; `gain` = `0x7fffffff`. **Every current engine writes `out` → address 0 → crash, probably at every start of that project.** Needs a master mode (`dst = out ? out : in`, read before write) and H-R1 |
+| **Master (11)** | the **main mix** | **NULL**: process `in` in place | **16 KB** | plain (smoothed, no LFO) | one page: P1, P2 (the OS's drive, after the engine: never read it), filter, resonance; no pan, level or notes; `gain` = `0x7fffffff`. **An engine that writes `out` there writes address 0 → crash, at every load of a project that selects it.** zoon offers only `"master": true` effects there (master slots 2–10; [`opz new --master`](../sdk/templates/master/engine.c)), H-R1 open |
 
 Pools sit at `0x8112B21C` + `0x000000` / `0x200000` / `0x240000` / `0x440000` [code]. TE requests: chorus 16 KB,
 chorus2 32 KB, reverb 114 KB, fdnreverb 239 KB, delay/tapetwo 2 MB. TE's reverb, fdnreverb and tapetwo clear their
@@ -220,7 +220,7 @@ repository. Never reuse a TE engine path or name. A binary is valid for one slot
 | Overload rule | the OS times only the **instrument stage** (tracks 0–7 render + its own filter/mix): > **290,000** → kill one voice now; > **265,000** three blocks running → kill one per block. Victim: quietest voice in release/fade/drum tail (~10 ms fade); attacks, held notes and FX are never killed [code] |
 | OS share | ~61,500 cycles of the stage (8 tracks, 19 voices) [code, estimate] |
 | **Instrument budget** | **≈ 167 cycles/sample/voice** with 19 voices (188 for one block); **target ≤ 150**, check the worst block. TE's own instruments run ~66 (`digital`) to ~315 (`fm003b`) ([cpu.md](cpu.md#instruments)) |
-| **Effect budget** | **target ≤ 150 cycles/sample, ≤ 200 at the worst** per FX, the ballpark of an instrument voice (not timed, never killed, but the tape, FX1, FX2 and master share the block wall after the instruments); **tape**: TE's own tape costs ~25, ~185 while it loops, and TE's effects put there misbehaved: as low as you can ([cpu.md](cpu.md)) |
+| **Effect budget** | **target ≤ 150 cycles/sample, ≤ 200 at the worst** per FX, the ballpark of an instrument voice (not timed, never killed, but the tape, FX1, FX2 and master share the block wall after the instruments); **tape**: TE's own tape costs ~25, ~185 while it loops, and TE's effects put there misbehaved: as low as you can; **master**: ≤ 116, what TE's chorus costs there in every block, P1 0 included, ≤ 150 at the worst ([cpu.md](cpu.md#master-11)) |
 
 Above the wall: glitches and starved tasks (UI, USB). A hang (a call that never returns) freezes the unit.
 

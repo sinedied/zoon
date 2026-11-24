@@ -20,7 +20,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
-| **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | master effects | slot map can hold it, OS would render it [code]; every current engine would crash there | Only with an engine that has a master mode, on a disposable project |
+| **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | **master effects on master slots 2–10**, `push` | master's call goes through the same FX dispatch as FX1/FX2/tape (`0x801198b0` → `0x8012ce7a`), the FX plug switch (`0x8012ced0`) takes any plug id on tracks 8–11 and calls `init(state, 11, 0, pool, scratch)`, TE's chorus uses the standard ABI ([host.md § Master](host.md#master)) [code]; an engine that writes `out` crashes there | Checklist #9 |
 | **H-R2** | Does an FX plug on the tape track run and sound right? | **effects on tape slots 2–10**, `gater` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
 | **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. zoon's tape engines write `!playing` too | A/B with an engine that never writes it |
 | **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
@@ -252,3 +252,18 @@ otherwise; one change at a time.
 | 10 | key 10 (D) at 90 and 150 BPM, stopped then playing | byte = BPM; while playing, a click every sixteenth | sequencer clock |
 
 Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.
+
+### 9. An effect on master (H-R1)
+
+1. Install a tested master effect (`"master": true`, trackmask `0x800`; `push`) into **master slot 2** (dry run
+   first). Read back. Restart the OP-Z (a new engine loads at boot).
+2. On a **disposable project**: master + black key 2. Expect no change at all with P1 0 (the preset's P1): the mix as
+   through TE's chorus at 0, no click on the switch. Count the master's pages (expect one: P1, P2, filter, resonance).
+3. Play a loop with loud and quiet parts; turn P1 up slowly: quiet parts and tails come up, peaks come down; at 255
+   the dynamics are squeezed; back to 0, the mix is as before. P2 is still the OS's drive, filter/resonance the OS's.
+4. Leave it playing for minutes with P1 high, with every track and FX1/FX2 busy (the OS's heaviest load): no glitch,
+   no freeze. Stop and start the sequencer, change patterns, change projects and come back.
+5. Restart the OP-Z with that project open (it loads with the plug picked): it must start and play normally.
+6. Master + black key 1: TE's chorus is back, the mix as before.
+Note `system.log`'s CRC of the installed `push.engine` against the build (SKILL step 7) if anything misbehaves.
+Rollback: master + black key 1 in the project; restore the slot map.

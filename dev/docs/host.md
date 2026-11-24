@@ -518,6 +518,16 @@ heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-become
 
 - **Plug** in place (`out` = NULL, `gain` = 1): TE's `chorus` (plug 39) reads P1 only and writes `in`
   [code, emulated]. `engines/master.engine` has a private ABI and is not loaded by `plugs.json` [code].
+  - **Any FX plug can sit there** [code]: master's call (`0x801198b0`) goes through the same dispatcher as tape, FX1
+    and FX2 (`0x8012ce7a`: the FX record of track 11, called when its plug id is non-zero) with `params` = master's
+    smoothed words, `in` = the main mix, `out` = 0, `gain` = `0x7fffffff`. The FX plug switch (`0x8012ced0`) takes
+    any registered plug id on tracks 8–11: with interrupts masked it copies the plug's entry points and calls
+    `init(state, 11, 0, master pool, scratch)`, then `onNoteOn(0xff, …)`. TE's chorus exports the standard
+    five entry points (empty `onNoteOn`/`onNoteOff`, `memRequest` 16 KB). An engine that writes `out` writes address
+    0. zoon offers master slots 2–10 to `"master": true` effects ([engines/push](../../engines/push/README.md)); H-R1
+    is open until one has played on an OP-Z.
+  - **Cost**: the chorus's `renderFX` has no branch, 116.2 cycles per sample in every block, P1 0 included; the OS's
+    master stage after it 106–132 ([cpu.md § Master](cpu.md#master-11)) [code, estimate].
   - **The chorus** is a stereo widener: the high-passed (pole and gain 0.9058, 693 Hz) **mono sum** goes into a
     2,048-sample line; **four taps** `1024 + 256·y_k` samples late (23.2 ± 5.8 ms, linear interpolation) on four
     coupled-form sine LFOs at **0.114, 0.159, 0.137 and 0.183 Hz**, started at 0 (each tap first moves longer);

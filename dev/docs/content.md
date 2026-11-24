@@ -62,8 +62,8 @@ No flag changes voicing: voices are fixed per track; note style (param 17) picks
 
 **Trackmask** (u16, bit *n* = track *n*): drums `0x1`–`0x8`, synths `0xF0`, FX1 `0x100`, FX1/FX2 `0x300`, tape
 `0x400`, master `0x800`. Informational only: the device never reads it; zoon uses it to decide where to offer an
-engine. Never offer an instrument on tracks 8–11, nor any current engine on master (`out = NULL`,
-[engines.md](engines.md#effects-renderfx)).
+engine. Never offer an instrument on tracks 8–11; on master only effects that declare `"master": true` and work in
+place (`out = NULL`, [engines.md](engines.md#effects-renderfx)), on master slots 2–10 (slot 1 keeps TE's chorus).
 
 ## Presets
 
