@@ -33,6 +33,7 @@ engines page lists each kind in the table's order.
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
 | `buffer` | tape fx | in development | |
+| `push` | master fx | in development | |
 
 ## Folder layout
 
@@ -57,7 +58,7 @@ teenage engineering engine name.
 ## The engines page
 
 The app's **engines** tab documents the released engines the way teenage engineering's OP-Z guide documents its own
-(guide § 24.1 synth engines): grouped as synths, drums, fx and tape fx, each with its icon, a type line, P1 (green)
+(guide § 24.1 synth engines): grouped as synths, drums, fx, tape fx and master fx, each with its icon, a type line, P1 (green)
 and P2 (blue), the knobs that do something else than on TE's engines, a key map and notes. It reads plug.json's `doc`:
 
 ```jsonc

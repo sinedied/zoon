@@ -1,0 +1,62 @@
+# push
+
+One-knob "OTT"-style compression for the master track: the mix is split into three bands, and each band is squashed
+from above and lifted from below at once, so quiet detail, tails and room come up while peaks come down. P1 sets how
+much, from untouched at 0 to the full squeeze at 255.
+
+| | |
+|---|---|
+| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. **Experimental**: no zoon engine has played on the OP-Z's master yet (H-R1, [dev/docs/open-questions.md](../../dev/docs/open-questions.md)) |
+| Slot | 87 (5 KB) |
+| Plug id | 62904 |
+| P1 **amount** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); up to 255 every band's gain in dB (compression, lift and make-up) scales from none to full |
+| P2 **drive** | the OP-Z's own master drive, after the engine: push never reads it |
+| Filter, resonance | the OP-Z's own master filter, after the engine |
+| Memory | none (`memRequest` 0); 688 bytes of stack, 512 of them the band buffers |
+| CPU | 103.5 cycles per sample at most, 1.8 at P1 0 (`opz cycles`; master's budget: TE's chorus costs 116 there in every block, P1 0 included) |
+
+Preset ([presets.json](presets.json)): `default`, P1 0 and the master bytes most projects hold (drive 0, filter open,
+the OS compressor's bytes 14 and 15 at 182 and 232): choosing push changes nothing until P1 turns. Master applies only
+slot 0, index 0, when the plug is chosen.
+
+Tests ([tests/](tests/)): `bypass` (P1 0: noise passes bit for bit, P2 moving), `mix` (a supasaw lead through the
+OP-Z's whole chain, loud chords and soft notes, P1 swept up: at 255 the chords come down ~2.5 dB, the soft notes up
+~10 dB), `lift` (a −40 dBFS saw comes up), `squash` (−1 dBFS noise comes down ~9 dB), `floor` (−90 dBFS hiss is not
+lifted), `extremes` (a full-scale sweep with P1 jumping in and out of the bypass).
+
+## How it works
+
+On master the OS calls `renderFX` with `out` NULL: push works in place on the main mix, after FX1 and FX2 and before
+the OS's master filter, compressor, level and drive. Master has one page and no LFO; its words are smoothed by the OS.
+
+Each block runs as two halves of 32 frames (0.73 ms):
+
+1. **Split** (pass 1), per channel, on the mix halved for headroom: `low` = two one-pole low-passes at `xlow`
+   (12 dB/oct), `mid` = a one-pole low-pass of the rest at `xhigh`, `high` = the rest minus `mid`. The three always
+   add back to the mix exactly. Each band's peak over both channels is taken on the way; `low` and `mid` are kept on
+   the stack (`high` is rebuilt from the mix).
+2. **Gain**, per band: the peak in log2 (dB); an envelope (`attack`, `release`); down by `ratio_down` above `above`,
+   up by `ratio_up` below `below`, the lift capped at `boost` and faded out under `floor` (12 dB) so silence and hiss
+   stay down; plus the band's make-up; all of it times P1. The half is measured before it is gained (no lag: a hit
+   after a quiet stretch isn't lifted into a clip), and a falling gain jumps 7/8 of the way at the half's start.
+3. **Apply** (pass 2): the three bands times their gains, ramped across the half, summed and saturated.
+
+P1 0 returns before touching the mix once every gain is back at 1 (two halves after P1 reaches 0), so the plug costs
+almost nothing there and the mix is bit for bit the input. The two passes are Blackfin assembly leaf loops (32 × 16
+fractional products, the three band products summed in the accumulators, vector peaks) with a C twin that renders the
+same bits: the simulator and the goldens run the C, `opz cycles --define PUSH_NO_ASM` checks the asm against it
+(`outHash`).
+
+## Tweaks
+
+Hidden constants, tuned in the workbench (`npm run bench`, `?engine=push`), baked into the device build:
+`xlow` 100 Hz, `xhigh` 2,500 Hz, `above` −24 dB, `ratio_down` 10:1, `below` −28 dB, `ratio_up` 4:1, `boost` 18 dB,
+`floor` −70 dB, `attack` 0.5 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +7 dB. The levels
+are band peaks against full scale.
+
+## Trying it on an OP-Z
+
+Install it from the app's Sounds tab (master, slot 2–10: slot 1 keeps TE's chorus), restart the OP-Z, then in a
+**spare project** (never the one the OP-Z starts with: a plug that misbehaves on master does so at every load of the
+project that picks it) press master + the slot's black key and turn P1. Master + black key 1 goes back to the chorus.
+What to check: [dev/docs/open-questions.md](../../dev/docs/open-questions.md) checklist #9.

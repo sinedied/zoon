@@ -1,0 +1,13 @@
+# push: a full-scale sweep, P1 jumping between 0 and 255 (the bypass left and re-entered), silence at the end: no
+# wrap, no stuck gain, silence stays silent.
+tempo 200
+steps 24
+tail 0.5
+track master
+input sweep 30 16000 0.99
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+param p1 255 4
+param p1 0 8
+param p1 255 12
+param p1 128 16
+expect sound 0 24

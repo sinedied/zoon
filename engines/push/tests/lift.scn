@@ -1,0 +1,11 @@
+# push: a quiet saw (-40 dBFS) at full amount: below the upward threshold in every band, so it comes up (~18 dB at
+# its peak), bounded by the lift cap and the make-up.
+tempo 120
+steps 16
+tail 0.2
+track master
+input saw 110 0.01
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 255
+expect sound 0 16
+expect peak_below -12

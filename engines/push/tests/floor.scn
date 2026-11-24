@@ -1,0 +1,9 @@
+# push: hiss at -90 dBFS at full amount: under the floor nothing is lifted (only the make-up), so it stays down.
+tempo 120
+steps 16
+tail 0.2
+track master
+input noise 0.00003
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 255
+expect peak_below -80

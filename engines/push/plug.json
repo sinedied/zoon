@@ -1,0 +1,101 @@
+{
+  "name": "push",
+  "kind": "fx",
+  "master": true,
+  "summary": "One-knob upward and downward 3-band compression for the master track.",
+  "memoryslot": 87,
+  "engine_version": 1,
+  "plug": {
+    "id": 62904,
+    "version": 1,
+    "name": "push",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["amount", "drive"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "xlow",
+      "default": 100,
+      "min": 40,
+      "max": 400,
+      "step": 5,
+      "unit": "Hz",
+      "description": "low / mid crossover"
+    },
+    {
+      "name": "xhigh",
+      "default": 2500,
+      "min": 800,
+      "max": 8000,
+      "step": 50,
+      "unit": "Hz",
+      "description": "mid / high crossover"
+    },
+    {
+      "name": "above",
+      "default": -24,
+      "min": -48,
+      "max": 0,
+      "unit": "dB",
+      "description": "downward threshold: a band's peak above it is squashed"
+    },
+    {
+      "name": "ratio_down",
+      "default": 100,
+      "min": 10,
+      "max": 500,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "downward ratio above the threshold"
+    },
+    {
+      "name": "below",
+      "default": -28,
+      "min": -72,
+      "max": -6,
+      "unit": "dB",
+      "description": "upward threshold: a band's peak below it is lifted"
+    },
+    {
+      "name": "ratio_up",
+      "default": 40,
+      "min": 10,
+      "max": 100,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "upward ratio below the threshold"
+    },
+    { "name": "boost", "default": 18, "min": 0, "max": 23, "unit": "dB", "description": "the most a band is lifted" },
+    {
+      "name": "floor",
+      "default": -70,
+      "min": -96,
+      "max": -40,
+      "unit": "dB",
+      "description": "no lift under it, faded in over the 12 dB above (silence and hiss stay down)"
+    },
+    {
+      "name": "attack",
+      "default": 5,
+      "min": 1,
+      "max": 500,
+      "decimals": 1,
+      "unit": "ms",
+      "description": "envelope attack, per 0.73 ms half block"
+    },
+    {
+      "name": "release",
+      "default": 150,
+      "min": 10,
+      "max": 2000,
+      "step": 10,
+      "unit": "ms",
+      "description": "envelope release"
+    },
+    { "name": "gain_low", "default": 6, "min": -12, "max": 12, "unit": "dB", "description": "low band make-up" },
+    { "name": "gain_mid", "default": 5, "min": -12, "max": 12, "unit": "dB", "description": "mid band make-up" },
+    { "name": "gain_high", "default": 7, "min": -12, "max": 12, "unit": "dB", "description": "high band make-up" }
+  ]
+}
