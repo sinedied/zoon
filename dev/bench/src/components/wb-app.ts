@@ -5,7 +5,7 @@ import logo from "../assets/zoon.svg";
 import logoDark from "../assets/zoon-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement, LETTERS } from "../model/brand.ts";
-import { engineGroups, isTapeFx, pickerLabel } from "../model/engines.ts";
+import { type EngineInfo, engineGroups, isMasterFx, isTapeFx, pickerLabel } from "../model/engines.ts";
 import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
@@ -32,6 +32,8 @@ const BRAND = brandPlacement(ARCHIVO);
 
 /** A tape effect's mark next to its name (the native picker writes "[tape]" instead). */
 const TAPE_PILL = html`<span class="pill" title="an effect for the tape track">tape</span>`;
+const MASTER_PILL = html`<span class="pill" title="an effect for the master track, in place on the main mix">master</span>`;
+const pill = (e: EngineInfo) => (isTapeFx(e) ? TAPE_PILL : isMasterFx(e) ? MASTER_PILL : "");
 
 /** The narrowest the OP-Z is drawn: on smaller screens its left side is cut off, the encoders stay readable. */
 const DEVICE_MIN = 740;
@@ -579,7 +581,7 @@ export class WbApp extends LitElement {
     if (!e) return html`<p class="note">No engine: <code>npm run opz -- new NAME --kind synth</code>.</p>`;
     const m = e.manifest;
     return html`
-      <h1>${e.name}${isTapeFx(e) ? TAPE_PILL : ""}</h1>
+      <h1>${e.name}${pill(e)}</h1>
       <p class="summary">${m.summary}</p>
       <dl>
         <dt class="label">kind</dt>
@@ -686,7 +688,7 @@ export class WbApp extends LitElement {
               >
                 <span class="mark" aria-hidden="true"></span>
                 <span class="name">${x.name}</span>
-                ${isTapeFx(x) ? TAPE_PILL : ""}
+                ${pill(x)}
               </div>`;
             })}
           </div>`,

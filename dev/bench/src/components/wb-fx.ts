@@ -33,7 +33,8 @@ const LFO: readonly Knob[] = [
   { index: P.lfoShape, label: "shape" },
 ];
 
-const title = (track: number) => (track === TRACK.tape ? "tape" : track === TRACK.fx2 ? "fx 2" : "fx 1");
+const title = (track: number) =>
+  track === TRACK.master ? "master" : track === TRACK.tape ? "tape" : track === TRACK.fx2 ? "fx 2" : "fx 1";
 
 /** The tape's 24 keys from F (MIDI 53): white (index 0–13) or black (0–9), as TE's keys send them. */
 const WHITE_KEYS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23];
@@ -551,6 +552,33 @@ export class WbFx extends LitElement {
   }
 
   /**
+   * The effect under test on the master track, in place on the main mix (dev/docs/host.md § Master): master's one page,
+   * P1 the engine's, P2 the OS's drive after it (the engine never reads it), the OS's master filter and resonance.
+   * The source plays on the lead into the mix, without a send.
+   */
+  #master() {
+    const e = bench.engine!;
+    const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
+    const bytes = bench.bytesOf(TRACK.master);
+    const defaults = startBytes(e.presets, "fx", TRACK.master);
+    const page: Knob[] = [
+      { index: P.p1, label: names[0] ?? "p1" },
+      { index: P.p2, label: "drive" },
+      { index: P.filter, label: "filter" },
+      { index: P.resonance, label: "reso" },
+    ];
+    return html`<section aria-label=${`master · ${e.name}`}>
+      <header>
+        <h3>master · ${e.name}</h3>
+        ${this.#switch(TRACK.master)}
+        <span class="mark" role="img" aria-label="the engine under test plays here"></span>
+      </header>
+      <p class="readout">in place on the main mix, before the OS's master filter, compressor, level and drive (P2)</p>
+      <div class="knobs">${page.map((k) => this.#knob(TRACK.master, k, bytes, defaults, true))}</div>
+    </section>`;
+  }
+
+  /**
    * The tape's 16 steps, as the OP-Z's sequencer on the tape track: each holds a tape key (a click puts the last
    * tapped key there, again takes it away) and plays it for one step while the sequencer runs; the playhead is lit.
    */
@@ -610,8 +638,8 @@ export class WbFx extends LitElement {
   render() {
     const s = this.#state.value;
     const testing = bench.isFxMode ? s.track : -1;
-    /* an effect under test on the tape comes first, FX1 and FX2's built-in effects under it */
-    return html`${testing === TRACK.tape ? this.#tape() : ""}
+    /* an effect under test on the tape or master comes first, FX1 and FX2's built-in effects under it */
+    return html`${testing === TRACK.tape ? this.#tape() : testing === TRACK.master ? this.#master() : ""}
       <div class="tracks">
         ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
       </div>`;

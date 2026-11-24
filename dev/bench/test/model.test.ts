@@ -162,6 +162,7 @@ describe("parameters", () => {
     expect(tracksFor("fx", 0x300)).toEqual([TRACK.fx1, TRACK.fx2]);
     expect(tracksFor("fx", 0x400)).toEqual([TRACK.tape]);
     expect(tracksFor("fx", 0x700)).toEqual([TRACK.fx1, TRACK.fx2, TRACK.tape]);
+    expect(tracksFor("fx", 0x800)).toEqual([TRACK.master]);
     expect(defaultTrack("fx", 0x400)).toBe(TRACK.tape);
     expect(defaultTrack("synth")).toBe(TRACK.lead);
     expect(defaultTrack("drum")).toBe(0);

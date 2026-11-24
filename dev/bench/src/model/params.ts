@@ -72,12 +72,12 @@ export type EngineKind = "synth" | "drum" | "fx";
 
 /**
  * The tracks an engine of a kind plays on in the workbench; an effect's from its trackmask: FX1 (0x100), FX2 (0x200),
- * tape (0x400), FX1 and FX2 when it names none of them.
+ * tape (0x400), master (0x800, in place on the main mix), FX1 and FX2 when it names none of them.
  */
 export function tracksFor(kind: EngineKind, trackmask = 0): number[] {
   if (kind === "drum") return [0, 1, 2, 3];
   if (kind !== "fx") return [4, 5, 6, 7];
-  const fx = [TRACK.fx1, TRACK.fx2, TRACK.tape].filter((t) => trackmask & (1 << t));
+  const fx = [TRACK.fx1, TRACK.fx2, TRACK.tape, TRACK.master].filter((t) => trackmask & (1 << t));
   return fx.length ? fx : [TRACK.fx1, TRACK.fx2];
 }
 

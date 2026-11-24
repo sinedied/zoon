@@ -207,7 +207,8 @@ export class WbGlobal extends LitElement {
   }
 
   render() {
-    return html`${this.#play()} ${this.#mixer()} ${this.#master()} ${this.#midi()}`;
+    /* an effect under test on master has the master page in the effects section */
+    return html`${this.#play()} ${this.#mixer()} ${bench.isMasterMode ? "" : this.#master()} ${this.#midi()}`;
   }
 }
 

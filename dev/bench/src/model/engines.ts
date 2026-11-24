@@ -70,13 +70,18 @@ export function isTapeFx(e: EngineInfo): boolean {
   return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x400) !== 0;
 }
 
+/** An effect that plays on the master track (trackmask bit 0x800, plug.json "master"): the picker marks it "master". */
+export function isMasterFx(e: EngineInfo): boolean {
+  return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x800) !== 0;
+}
+
 /**
- * Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask names that track, or no FX or tape track
- * (dev/cli/src/engine/engine-dir.ts offeredOn). A tape-only effect never.
+ * Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask names that track, or no FX, tape or master
+ * track (dev/cli/src/engine/engine-dir.ts offeredOn). A tape-only or master-only effect never.
  */
 export function offeredOn(e: EngineInfo, track: number): boolean {
   const mask = e.manifest.plug?.trackmask ?? 0;
-  return e.kind === "fx" && (track === 8 || track === 9) && ((mask & (1 << track)) !== 0 || (mask & 0x700) === 0);
+  return e.kind === "fx" && (track === 8 || track === 9) && ((mask & (1 << track)) !== 0 || (mask & 0xf00) === 0);
 }
 
 /** The zoon effects FX1 (8) or FX2 (9) offers beside the engine under test (never that one: it has its track). */
@@ -84,9 +89,9 @@ export function fxEnginesFor(engines: readonly EngineInfo[], track: number, test
   return engines.filter((e) => e.id !== testing && offeredOn(e, track));
 }
 
-/** An engine's name in a native select, which can't hold a pill: "gater [tape]" for a tape effect. */
+/** An engine's name in a native select, which can't hold a pill: "gater [tape]" for a tape effect, "push [master]". */
 export function pickerLabel(e: EngineInfo): string {
-  return isTapeFx(e) ? `${e.name} [tape]` : e.name;
+  return isTapeFx(e) ? `${e.name} [tape]` : isMasterFx(e) ? `${e.name} [master]` : e.name;
 }
 
 /** The engine a page URL links to: `?engine=supasaw` or `?engine=engines/supasaw` → "engines/supasaw". */

@@ -19,6 +19,7 @@ import {
   engineGroups,
   engineQuery,
   fxEnginesFor,
+  isMasterFx,
   isTapeFx,
   linkedEngine,
   offeredOn,
@@ -82,19 +83,20 @@ describe("the dev server's engine plugin", () => {
     expect(engineQuery("?x=1&engine=kick", "engines/saw")).toBe("?x=1&engine=saw");
   });
 
-  it("marks the tape effects: [tape] in the picker's text", () => {
+  it("marks the tape and master effects: [tape], [master] in the picker's text", () => {
     const fx = (name: string, trackmask?: number) =>
       ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
-    const tape = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500)];
-    expect(tape.map(isTapeFx)).toEqual([true, false, false, true]);
-    expect(tape.map(pickerLabel)).toEqual(["gater [tape]", "rebound", "any", "both [tape]"]);
+    const tape = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500), fx("push", 0x800)];
+    expect(tape.map(isTapeFx)).toEqual([true, false, false, true, false]);
+    expect(tape.map(isMasterFx)).toEqual([false, false, false, false, true]);
+    expect(tape.map(pickerLabel)).toEqual(["gater [tape]", "rebound", "any", "both [tape]", "push [master]"]);
     expect(isTapeFx({ ...tape[0]!, kind: "synth" })).toBe(false);
   });
 
-  it("offers FX1/FX2 the effects their trackmask names, never a tape-only one or the engine under test", () => {
+  it("offers FX1/FX2 the effects their trackmask names, never a tape- or master-only one or the engine under test", () => {
     const fx = (name: string, trackmask?: number) =>
       ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
-    const all = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500)];
+    const all = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500), fx("push", 0x800)];
     expect(fxEnginesFor(all, 8).map((e) => e.name)).toEqual(["rebound", "any", "both"]);
     expect(fxEnginesFor(all, 9).map((e) => e.name)).toEqual(["rebound", "any"]);
     expect(fxEnginesFor(all, 9, "engines/rebound").map((e) => e.name)).toEqual(["any"]);

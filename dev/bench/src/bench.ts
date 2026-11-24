@@ -124,6 +124,11 @@ export class Bench {
     return this.isFxMode && store.value.track === TRACK.tape;
   }
 
+  /** An effect under test on the master track: in place on the main mix, where the source plays without a send. */
+  get isMasterMode(): boolean {
+    return this.isFxMode && store.value.track === TRACK.master;
+  }
+
   /** The synths of engines/ an effect can be fed by. */
   get synths(): EngineInfo[] {
     return store.value.engines.filter((e) => e.kind === "synth");
@@ -188,12 +193,12 @@ export class Bench {
     return this.isFxMode ? TRACK.lead : store.value.track;
   }
 
-  /** The lead's bytes for a source synth: its lead preset, its FX send to the tested track turned up. */
+  /** The lead's bytes for a source synth: its lead preset, its FX send to the tested track (FX1, FX2) turned up. */
   #sourceBytes(src: EngineInfo | undefined, testTrack: number, keep?: readonly number[]): number[] {
     const b = src ? startBytes(src.presets, "synth", TRACK.lead) : [...(keep ?? startBytes([], "synth", TRACK.lead))];
     b[P.fx1] = keep ? (keep[P.fx1] ?? 0) : 0;
     b[P.fx2] = keep ? (keep[P.fx2] ?? 0) : 0;
-    if (testTrack !== TRACK.tape) b[testTrack === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
+    if (testTrack === TRACK.fx1 || testTrack === TRACK.fx2) b[testTrack === TRACK.fx2 ? P.fx2 : P.fx1] = 255;
     return b;
   }
 
