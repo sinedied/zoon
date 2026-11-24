@@ -6,8 +6,8 @@ project saved with a high load still boots (a hang needs only a power cycle).
 
 | | |
 |---|---|
-| Identity | the probe identity: `host_probe`, plug 62901, slot 58, version 3 ([README](../README.md)); shown as `load_probe` |
-| Kind | effect: FX1, FX2 (`trackmask` 768) |
+| Identity | the probe identity: `host_probe`, plug 62901, slot 58, version 4 ([README](../README.md)); shown as `load_probe` |
+| Kind | effect: FX1, FX2 (`trackmask` 768), flags 24 (0x18): the centre LED cue on P1 and P2 (step 8) |
 | Arming | any note 53–76 on its track (a key with the track selected); reset at every boot or plug selection |
 | P1 **load** | 16 steps (its top 4 bits): step k burns k × 100 cycles per sample, 0 to 1,500, timed on the `CYCLES` counter (the same on any core) |
 | P2 **memory** | 16 steps: step m reads and writes m KB of its pool per block, one word per 32-byte line along 64 KB (every access a cache miss); `space` makes ~12 KB |

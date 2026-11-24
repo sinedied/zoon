@@ -3,13 +3,13 @@
   "kind": "fx",
   "summary": "Test effect: burns a set CPU load (P1) and memory traffic (P2) once armed by a note, to find the OP-Z's ceiling for an effect.",
   "memoryslot": 58,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62901,
-    "version": 3,
+    "version": 4,
     "name": "load_probe",
     "trackmask": 768,
-    "flags": 0,
+    "flags": 24,
     "parameter_names": ["load", "memory"]
   },
   "presets": "presets.json"

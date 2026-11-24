@@ -30,6 +30,6 @@ adding another:
   `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
 - Replacing an engine that is already loaded needs an OP-Z restart.
 
-**Highest version given so far: 3** (`load_probe`; `param_probe` has 2, `host_probe` 1). The next install needs 4.
+**Highest version given so far: 4** (`load_probe`; `param_probe` has 2, `host_probe` 1). The next install needs 5.
 
 The slot's row in [dev/sdk/memory-slots.md](../../sdk/memory-slots.md) is the shared test identity.
