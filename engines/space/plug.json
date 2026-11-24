@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "Reverb stretching from small rooms to outer space, with grit and shimmer.",
   "memoryslot": 11,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62914,
-    "version": 7,
+    "version": 8,
     "name": "space",
     "trackmask": 768,
     "flags": 25,
