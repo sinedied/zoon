@@ -61,7 +61,7 @@ describe("planRestore + runRestore", () => {
       [4, 1, 5, 1],
       [8, 9, 33, null],
     ]);
-    expect(plan.slotChanges[0].after.name).toBe("analoga");
+    expect(plan.slotChanges[0].after.name).toBe("analog");
     expect(plan.projects.filter((p) => p.changed).map((p) => p.n)).toEqual([1, 5, 2]);
     expect(plan.projects.at(-1)).toMatchObject({ n: 2, isActive: true, changed: true });
     expect(plan.warnings.join()).toMatch(/Project 2 is open on your OP-Z: it is restored last/);

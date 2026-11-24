@@ -1,6 +1,7 @@
 /**
- * A factory-like OP-Z for the demo and the tests: every drum and synth slot filled, effects on fx 1 and fx 2
- * (slots 8–10 free), TE's tape on tape slot 1 and chorus on master slot 1,
+ * A factory-like OP-Z for the demo and the tests: every drum and synth slot filled, TE's effects on fx 1 and the same
+ * without delay on fx 2 (slots 7–10 free), TE's tape on tape slot 1 and chorus on master slot 1 (a second chorus plug
+ * registered in no slot),
  * three of the user's own samples on the sample track (one in slot 4), ten projects (1–6 with used patterns) and the
  * content-mode config files. Plug ids, sample names and contents are made up; TE engine names appear only as strings.
  */
@@ -34,7 +35,9 @@ const SYNTHS = [
   "chord",
   "ministringshort",
 ];
+/** TE's effect plugs (ids 30–36), then the order the OP-Z lists them on fx 1; fx 2 the same without delay. */
 const FX = ["delay", "reverb", "fdnreverb", "chorus", "chorus2", "dist", "crush"];
+const FX1_SLOTS = ["delay", "reverb", "dist", "crush", "fdnreverb", "chorus2"];
 /** Memory slots of the TE engines above. */
 const MEMORY: Record<string, number> = {
   analoga: 27,
@@ -120,7 +123,10 @@ export function demoState(): FakeState {
   FX.forEach((name, i) => {
     plugs.push({ id: 30 + i, engine: `engines/${name}.engine`, samples: "", flags: 1, version: 3 });
   });
-  for (const t of [8, 9]) tracks.push({ index: t, packs: FX.map((_, i) => ({ id: 30 + i, slot: i + 1 })) });
+  for (const t of [8, 9]) {
+    const names = t === 8 ? FX1_SLOTS : FX1_SLOTS.filter((name) => name !== "delay");
+    tracks.push({ index: t, packs: names.map((name, i) => ({ id: 30 + FX.indexOf(name), slot: i + 1 })) });
+  }
   plugs.push({ id: DEMO_TAPE_PLUG, engine: "engines/tapetwo.engine", samples: "", flags: 1, version: 1 });
   tracks.push({ index: 10, packs: [{ id: DEMO_TAPE_PLUG, slot: 1 }] });
   plugs.push({ id: DEMO_MASTER_PLUG, engine: "engines/chorus.engine", samples: "", flags: 1, version: 3 });

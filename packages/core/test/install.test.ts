@@ -27,10 +27,10 @@ describe("planInstall / runInstall", () => {
     expect(plan.problems).toEqual([]);
     expect(plan.engines.map((b) => b.manifest.name)).toEqual(["zoo_lead", "zoo_echo"]);
     expect(plan.changes.map((c) => `${c.track}:${c.slot} ${c.before.name} -> ${c.after.name || "empty"}`)).toEqual([
-      "4:10 ministringshort -> fm003b",
-      "5:3 fm003b -> zoo_lead plug",
-      "6:3 fm003b -> zoo_lead plug",
-      "7:10 ministringshort -> empty",
+      "4:10 bow -> uranus",
+      "5:3 uranus -> zoo_lead plug",
+      "6:3 uranus -> zoo_lead plug",
+      "7:10 bow -> empty",
       "8:8  -> zoo_echo plug",
     ]);
     const syncs = r.fake.syncCount;
@@ -87,18 +87,25 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/master slot 2: zoo_echo plug is not made for the master track/);
     expect(text).toMatch(/master slot 1: master slot 1 keeps teenage engineering's chorus/);
     expect(text).toMatch(/tape slot 1: tape slot 1 keeps teenage engineering's tape/);
-    expect(text).toMatch(/fx 2 slot 9: analoga is not an effect/);
+    expect(text).toMatch(/fx 2 slot 9: analog is not an effect/);
     expect(text).toMatch(/sound 99999 is not on your OP-Z/);
     expect(text).toMatch(/lead slot 2: your sample "my-sample-3" belongs on a drum track/);
     expect(text).not.toMatch(/perc slot 1/); // a copy of a drum sample on another drum track is fine
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
   });
 
-  it("allows effects on tape slots 2–10 and refuses engines that clash with the device", async () => {
+  it("allows tape effects and TE's effects on tape slots 2–10 and refuses engines that clash with the device", async () => {
     const r = rig();
     const snapshot = await readSnapshot(r.opz);
-    const ok = planInstall(snapshot, [{ track: TRACK_TAPE, slot: 2, target: { kind: "engine", bundle: echo() } }]);
+    const tapeEcho = bundle("zoo_echo", { kind: "fx", tape: true, memoryslot: 87 }, { id: 62002, trackmask: 0x300 });
+    const ok = planInstall(snapshot, [
+      { track: TRACK_TAPE, slot: 2, target: { kind: "engine", bundle: tapeEcho } },
+      { track: TRACK_TAPE, slot: 3, target: { kind: "plug", plugId: 30 } },
+      { track: TRACK_TAPE, slot: 4, target: { kind: "plug", plugId: 32 } },
+    ]);
     expect(ok.problems).toEqual([]);
+    const fxOnly = planInstall(snapshot, [{ track: TRACK_TAPE, slot: 2, target: { kind: "engine", bundle: echo() } }]);
+    expect(fxOnly.problems).toEqual(["tape slot 2: zoo_echo plug is not made for the tape track."]);
     const clash = planInstall(snapshot, [
       { track: 5, slot: 1, target: { kind: "engine", bundle: bundle("zoo_x", { memoryslot: 27 }) } },
       {
@@ -138,6 +145,16 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/tape slot 2: zoo_squash plug is made for the master track/);
     expect(text).toMatch(/master slot 4: delay can't go on the master track/);
     expect(text).toMatch(/fx 2 slot 10: chorus only goes on the master track/);
+  });
+
+  it("keeps TE's delay off fx 2: its buffer only fits fx 1 and tape", async () => {
+    const r = rig();
+    const plan = planInstall(await readSnapshot(r.opz), [
+      { track: 9, slot: 7, target: { kind: "plug", plugId: 30 } },
+      { track: 9, slot: 8, target: { kind: "plug", plugId: 31 } },
+      { track: 8, slot: 7, target: { kind: "plug", plugId: 31 } },
+    ]);
+    expect(plan.problems).toEqual(["fx 2 slot 7: delay can't go on fx 2: its 2 MB buffer only fits fx 1 and tape."]);
   });
 
   it("refuses to write if the slots changed on the device since the snapshot", async () => {

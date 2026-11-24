@@ -3,7 +3,8 @@
  */
 
 import { type EngineManifest, TRACKMASK } from "./engine/index.ts";
-import { type DevicePlug, fileStem, isUserSample } from "./formats/settings.ts";
+import { type DevicePlug, fileStem, isUserSample, plugName } from "./formats/settings.ts";
+import { type TeSoundKind, teSound } from "./tesounds.ts";
 import { SLOTS_PER_TRACK, TRACK_MASTER, TRACK_TAPE, TRACKS, type TrackKind } from "./tracks.ts";
 
 /** Tracks with a sample folder on the content-mode disk: kick … chord. */
@@ -42,16 +43,9 @@ export function trackmaskHas(mask: number, track: number): boolean {
   return ((mask >> track) & 1) === 1;
 }
 
-const TE_FX_ENGINES = new Set(["delay", "reverb", "fdnreverb", "chorus2", "dist", "crush"]);
-
-/** The kind of sound a device plug most likely is (plugs.json has no trackmask). */
-export function plugKind(plug: DevicePlug): "drum" | "synth" | "fx" | "tape" | "master" {
-  const engine = fileStem(plug.engine);
-  if (engine === "sampleplayergain") return "drum";
-  if (engine === "tapetwo") return "tape";
-  if (engine === "chorus") return "master";
-  if (TE_FX_ENGINES.has(engine)) return "fx";
-  return "synth";
+/** The kind of sound a device plug most likely is (plugs.json has no trackmask): TE's engines are known, others synths. */
+export function plugKind(plug: DevicePlug): TeSoundKind {
+  return teSound(plug.engine)?.kind ?? "synth";
 }
 
 function where(track: number, slot: number): string {
@@ -74,8 +68,8 @@ function masterOnly(manifest: EngineManifest): boolean {
 
 /**
  * Why a zoon engine may not go in this slot (null: allowed). Synth engines on synth tracks and drum engines on
- * drum tracks their trackmask names; effects on fx1/fx2 (trackmask), on tape slots 2–10 when they are effects or
- * declare `tape`, and on master slots 2–10 only when they declare `master` (in place, out = NULL).
+ * drum tracks their trackmask names; effects on fx1/fx2 (trackmask), on tape slots 2–10 when they declare `tape` or
+ * the tape track in their trackmask, and on master slots 2–10 only when they declare `master` (in place, out = NULL).
  */
 export function engineSlotProblem(manifest: EngineManifest, track: number, slot: number): string | null {
   const locked = lockedSlot(track, slot);
@@ -86,12 +80,11 @@ export function engineSlotProblem(manifest: EngineManifest, track: number, slot:
     return manifest.kind === "fx" && manifest.master === true ? null : `${name} is not made for the master track`;
   }
   if (masterOnly(manifest)) return `${name} is made for the master track`;
-  if (kind === "tape") {
-    return manifest.kind === "fx" || manifest.tape
-      ? null
-      : `${name} is not an effect, so it can't go on the tape track`;
-  }
   const mask = manifest.plug?.trackmask ?? 0;
+  if (kind === "tape") {
+    if (manifest.kind !== "fx") return `${name} is not an effect, so it can't go on the tape track`;
+    return manifest.tape === true || (mask & TRACKMASK.tape) !== 0 ? null : `${name} is not made for the tape track`;
+  }
   if (manifest.kind === "fx") {
     if (kind !== "fx") return `${name} is an effect: it goes on fx 1 or fx 2`;
     return trackmaskHas(mask, track) ? null : `${name} is not made for ${where(track, slot)}`;
@@ -114,19 +107,23 @@ export function plugSlotProblem(
   const locked = lockedSlot(track, slot);
   if (locked) return locked;
   const kind = trackKind(track);
-  const guess = plugKind(plug);
-  const name = fileStem(plug.samples || plug.engine);
+  const te = teSound(plug.engine);
+  const guess = te?.kind ?? "synth";
+  const name = isUserSample(plug) ? fileStem(plug.samples) : plugName(plug.id, plug);
   if (isUserSample(plug)) {
     const wants = guess === "drum" ? "drum" : "synth";
     return kind === wants ? null : `your sample "${name}" belongs on a ${wants} track`;
   }
   if (kind === "master") return guess === "master" ? null : `${name} can't go on the master track`;
   if (guess === "master") return `${name} only goes on the master track`;
-  if (kind === "tape") return guess === "fx" || guess === "tape" ? null : `${name} can't go on the tape track`;
-  if (guess === "tape") return `${name} only goes on the tape track`;
-  if (guess === "fx") return kind === "fx" ? null : `${name} is an effect: it goes on fx 1 or fx 2`;
-  if (kind === "fx") return `${name} is not an effect`;
+  if (kind === "tape" && guess !== "fx" && guess !== "tape") return `${name} can't go on the tape track`;
+  if (guess === "tape" && kind !== "tape") return `${name} only goes on the tape track`;
+  if (guess === "fx" && kind !== "fx" && kind !== "tape") return `${name} is an effect: it goes on fx 1 or fx 2`;
+  if (kind === "fx" && guess !== "fx") return `${name} is not an effect`;
   if (guess === "drum" && kind !== "drum") return `${name} is a drum sound: it goes on kick, snare, perc or sample`;
   if (guess === "synth" && kind !== "synth") return `${name} is a synth: it goes on bass, lead, arp or chord`;
+  if (te && !trackmaskHas(te.tracks, track)) {
+    return `${name} can't go on ${TRACKS[track].label}${te.limit ? `: ${te.limit}` : ""}`;
+  }
   return null;
 }

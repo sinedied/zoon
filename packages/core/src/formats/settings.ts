@@ -8,6 +8,7 @@ import { fromUtf8 } from "../bytes.ts";
 import { type EngineManifest, PLUG_IDS } from "../engine/index.ts";
 import { OpzFormatError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
+import { teSound } from "../tesounds.ts";
 import { SLOTS_PER_TRACK, TRACKS } from "../tracks.ts";
 
 export interface SlotPack {
@@ -191,11 +192,15 @@ export function plugOrigin(id: number | null, plug: DevicePlug | null | undefine
   return "other";
 }
 
-/** What to call a plug: the catalog's name for ours, else the sample file or engine file name. */
+/** What to call a plug: the catalog's name for ours, else its sample file, TE's name for its engine or the file name. */
 export function plugName(id: number, plug: DevicePlug | null | undefined, catalog?: CatalogLookup): string {
   const manifest = catalog?.(id);
   if (manifest) return manifest.plug.name || manifest.name;
-  if (plug) return fileStem(plug.samples || plug.engine);
+  if (plug?.samples) return fileStem(plug.samples);
+  if (plug) {
+    const te = teSound(plug.engine);
+    return te && te.kind !== "drum" ? te.name : fileStem(plug.engine);
+  }
   return `plug ${id}`;
 }
 

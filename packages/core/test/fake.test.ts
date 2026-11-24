@@ -23,7 +23,8 @@ describe("demo state", () => {
     expect(slotMapProblems(map, plugs, map)).toEqual([]);
     expect(unassignedUserSamples(map, plugs)).toEqual([]);
     for (let t = 0; t < 8; t++) for (let s = 1; s <= 10; s++) expect(getCell(map, t, s)).not.toBeNull();
-    expect(getCell(map, 8, 8)).toBeNull();
+    expect(getCell(map, 8, 7)).toBeNull();
+    expect(map.tracks.find((t) => t.index === 9)?.packs.map((p) => p.id)).not.toContain(30); // delay: fx 1 only
     expect(getCell(map, 10, 1)).toBe(DEMO_TAPE_PLUG);
     expect(getCell(map, 3, 4)).toBe(crc32(utf8("samplepacks/user/my-sample-1.aif")));
     const users = plugs.plugs.filter((p) => p.flags & 2);
@@ -65,7 +66,7 @@ describe("FakeOpz", () => {
     expect(fake.slotMap().tracks.some((t) => t.packs.some((p) => p.id === 62001))).toBe(false);
     fake.importPatch({ auto_import: [entry(1, [8])] });
     expect(fake.log).toContain("plug 62001 skipped (version 1 <= 1)");
-    expect(getCell(fake.slotMap(), 8, 8)).toBe(62001);
+    expect(getCell(fake.slotMap(), 8, 7)).toBe(62001);
     fake.importPatch({ plugs: [{ id: 62001, version: 1, engine: "engines/zoo.engine", presets: [] }] });
     expect(fake.log.filter((l) => l === "imported plug 62001 v1")).toHaveLength(2);
   });

@@ -37,6 +37,7 @@ import {
   USER_PRESETS_SIZE,
   userPresetsProblems,
 } from "../src/formats/userpresets.ts";
+import { teDisplayName } from "../src/tesounds.ts";
 import { bundle } from "./helpers.ts";
 
 const demo = demoState();
@@ -65,14 +66,23 @@ describe("settings", () => {
     expect(grid.every((t) => t.length === 10)).toBe(true);
     expect(grid[0][0]).toMatchObject({ track: 0, slot: 1, plugId: 101, name: "demo-kick-1", origin: "te" });
     expect(grid[3][3]).toMatchObject({ name: "my-sample-1", origin: "user-sample" });
-    expect(grid[4][0]).toMatchObject({ name: "analoga", origin: "te" });
+    expect(grid[4][0]).toMatchObject({ name: "analog", origin: "te" });
     expect(grid[8][9]).toMatchObject({ plugId: null, name: "", origin: "empty" });
-    expect(grid[10][0]).toMatchObject({ name: "tapetwo" });
+    expect(grid[10][0]).toMatchObject({ name: "tape" });
+    expect(grid[9][0]).toMatchObject({ name: "rymd" });
     const catalog = (id: number) =>
       id === 62001 ? ({ name: "zoo", plug: { name: "Zoo Lead" } } as EngineManifest) : undefined;
     const withZoo = setCell(slotMap, 5, 1, 62001);
     expect(slotGrid(withZoo, plugs, catalog)[5][0]).toMatchObject({ name: "Zoo Lead", origin: "zoon", plug: null });
     expect(plugOrigin(5000, undefined)).toBe("other");
+    // names older backups stored: TE's engine files read as the guide names them, guide names and packs keep theirs
+    expect(["fdnreverb", "reverb", "chorus2", "sampleplayergain", "demo-kick-1"].map(teDisplayName)).toEqual([
+      "reverb",
+      "reverb",
+      "chorus-80",
+      "sampleplayergain",
+      "demo-kick-1",
+    ]);
   });
 
   it("edits cells as copies and diffs maps", () => {
