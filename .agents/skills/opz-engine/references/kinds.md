@@ -145,9 +145,10 @@ OP-Z's master); still offer checklist #9 of `dev/docs/open-questions.md` for eac
   Return before touching `in` once the engine has settled (the template does), so choosing the plug changes nothing.
 - **Preset:** slot 0 index 0 with P1 0 and the master bytes projects hold: `0, 0, 127, 127, 127, 255, 127, 127, 127,
   0, 127, 128, 0, 127, 182, 232, 128, 0` (bytes 14/15 drive the OS compressor; the template has them).
-- **CPU: ≤ 116 cycles per sample**, what TE's chorus costs there in every block (P1 0 included: it has no branch), at
-  most 150 in any block (`opz cycles` judges master-only effects so); the OS's master stage adds 106–132 after it
-  (`dev/docs/cpu.md` § Master). Pool 16 KB at most; stack ≤ 1 KB (push measures in two 32-frame halves to keep its
+- **CPU: ≤ 116 cycles per sample in every block**, what TE's chorus costs there (P1 0 included: it has no branch);
+  `opz cycles` judges master-only effects so, with two full-scale input cases (a dynamics effect's costliest paths);
+  the OS's master stage adds 106–132 after it (`dev/docs/cpu.md` § Master). In the simulator a branch costs 5–9
+  cycles: keep hot control code branch-free (`engines/push`'s band loop). Pool 16 KB at most; stack ≤ 1 KB (push measures in two 32-frame halves to keep its
   band buffers at 512 bytes).
 - Slots: zoon offers master effects on master slots 2–10; slot 1 keeps TE's chorus so every project can go back.
 - Tests: scenarios on `track master` (`input …`, or a `source` synth with `chain on` for the OS's whole chain);

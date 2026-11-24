@@ -50,8 +50,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
    167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can; master
-   effects ≤ 116, what TE's chorus costs there in every block, 150 at the worst; see `dev/docs/cpu.md`). Report both
-   numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
+   effects ≤ 116 in every block, what TE's chorus costs there, a full-scale input included; see
+   `dev/docs/cpu.md`). Report both numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
    a wake from sleep); an instrument in the mode it starts in: force the others (`--define` a macro your code tests)
    to measure every one. Let effects settle (warm-up, ramps) before reading a steady figure. For effects it also prints
    a **pool** line (the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time)
@@ -119,7 +119,7 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   static pool shared by every voice and track.
 - **Master is in place:** `renderFX` gets `out` = NULL there (writing it crashes the OP-Z at every load of the
   project that picks the plug). Only `--master` engines (`"master": true`, trackmask `0x800`, from the master template)
-  go there, on master slots 2–10; their CPU target is TE's chorus's 116, not 150, and P1 0 should be a bit-exact
+  go there, on master slots 2–10; their CPU limit is TE's chorus's 116 in every block, and P1 0 should be a bit-exact
   bypass. Read [references/kinds.md](references/kinds.md) § Master track; `engines/push` is the worked example.
   Proven on hardware with `push` (H-R1); a new master effect still gets checklist #9.
 - **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
