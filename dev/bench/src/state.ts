@@ -5,6 +5,7 @@
  */
 
 import { Store } from "@zoon/app/state/store.ts";
+import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "./audio/loop.ts";
 import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
@@ -41,6 +42,8 @@ export interface SourceSettings {
   kind: "engine" | "loop";
   /** The synth (engines/…); null: the first synth there is. */
   engineId: string | null;
+  /** The loop's gain trim in dB, LOOP_GAIN_MIN…LOOP_GAIN_MAX (0: the groove or file as it is). */
+  loopGain: number;
 }
 
 export interface BenchState {
@@ -139,7 +142,7 @@ export function initialState(): BenchState {
     velocity: 100,
     held: [],
     bend: 0,
-    source: { kind: "engine", engineId: null },
+    source: { kind: "engine", engineId: null, loopGain: 0 },
     loop: { playing: false, file: null },
     build: null,
     building: false,
@@ -212,7 +215,7 @@ export function parseSaved(text: string | null): Saved {
   const empty: Saved = {
     engineId: null,
     velocity: 100,
-    source: { kind: "engine", engineId: null },
+    source: { kind: "engine", engineId: null, loopGain: 0 },
     chain: defaultChain(),
     sections: defaultSections(),
     engines: {},
@@ -272,6 +275,8 @@ function parseSource(x: unknown): SourceSettings {
   return {
     kind: o.kind === "loop" ? "loop" : "engine",
     engineId: typeof o.engineId === "string" && o.engineId.startsWith("engines/") ? o.engineId : null,
+    loopGain:
+      Number.isInteger(o.loopGain) && o.loopGain! >= LOOP_GAIN_MIN && o.loopGain! <= LOOP_GAIN_MAX ? o.loopGain! : 0,
   };
 }
 

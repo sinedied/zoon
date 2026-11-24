@@ -1,17 +1,20 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
+import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "../audio/loop.ts";
 import { bench } from "../bench.ts";
 import { TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { store } from "../state.ts";
+import "./wb-knob.ts";
 import "./wb-rows.ts";
 
 /**
  * What plays into an effect under test (the SYNTH section in FX-engine mode): a synth of engines/ on the lead track,
  * played from the OP-Z below (the dev server links it into the effect's module), or the loop: zoon's groove at the
  * tempo or a dropped WAV/AIFF file, started and stopped here. Either way it plays in the lead's place, so the lead's
- * sends feed the effect; with the loop its mix row (sends, pan, level) is shown here.
+ * sends feed the effect; with the loop its gain trim (−24 to +6 dB: the level a mix has inside the OP-Z) and its mix
+ * row (sends, pan, level) are shown here.
  */
 export class WbSource extends LitElement {
   #state = new StoreController(this, store);
@@ -89,6 +92,15 @@ export class WbSource extends LitElement {
         stroke-linecap: round;
         stroke-linejoin: round;
       }
+      .trim {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+      }
+      .trim .drop {
+        flex: 1;
+        min-width: 0;
+      }
       .drop {
         border: 1px dashed var(--rule-strong);
         border-radius: var(--radius-key);
@@ -142,36 +154,50 @@ export class WbSource extends LitElement {
         </button>
         <span class="label">${s.loop.file ? s.loop.file : `groove · ${s.chain.tempo} bpm`}</span>
       </div>
-      <div
-        class="drop ${this.over ? "over" : ""}"
-        @dragover=${(e: DragEvent) => {
-          e.preventDefault();
-          this.over = true;
-        }}
-        @dragleave=${() => {
-          this.over = false;
-        }}
-        @drop=${this.#drop}
-      >
-        <span>${
-          s.loop.file
-            ? html`${s.loop.playing ? "playing" : "start plays"} <span class="name">${s.loop.file}</span> in a loop`
-            : "drop WAV or AIFF to loop"
-        }</span>
-        <button class="btn mini" @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}>
-          choose a file
-        </button>
-        ${s.loop.file ? html`<button class="btn mini" @click=${() => bench.clearLoopFile()}>groove</button>` : ""}
-        <input
-          type="file"
-          accept=".wav,.wave,.aif,.aiff,.aifc,audio/wav,audio/aiff"
-          @change=${(e: Event) => {
-            const input = e.target as HTMLInputElement;
-            const file = input.files?.[0];
-            if (file) void bench.setLoopFile(file);
-            input.value = "";
+      <div class="trim">
+        <div
+          class="drop ${this.over ? "over" : ""}"
+          @dragover=${(e: DragEvent) => {
+            e.preventDefault();
+            this.over = true;
           }}
-        />
+          @dragleave=${() => {
+            this.over = false;
+          }}
+          @drop=${this.#drop}
+        >
+          <span>${
+            s.loop.file
+              ? html`${s.loop.playing ? "playing" : "start plays"} <span class="name">${s.loop.file}</span> in a loop`
+              : "drop WAV or AIFF to loop"
+          }</span>
+          <button class="btn mini" @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}>
+            choose a file
+          </button>
+          ${s.loop.file ? html`<button class="btn mini" @click=${() => bench.clearLoopFile()}>groove</button>` : ""}
+          <input
+            type="file"
+            accept=".wav,.wave,.aif,.aiff,.aifc,audio/wav,audio/aiff"
+            @change=${(e: Event) => {
+              const input = e.target as HTMLInputElement;
+              const file = input.files?.[0];
+              if (file) void bench.setLoopFile(file);
+              input.value = "";
+            }}
+          />
+        </div>
+        <wb-knob
+          title="the loop's level into the chain, in dB (double-click: 0)"
+          .min=${LOOP_GAIN_MIN}
+          .max=${LOOP_GAIN_MAX}
+          .step=${1}
+          .value=${s.source.loopGain}
+          .reset=${0}
+          .label=${"gain"}
+          .display=${`${s.source.loopGain > 0 ? "+" : ""}${s.source.loopGain} dB`}
+          .changed=${s.source.loopGain !== 0}
+          @change=${(e: CustomEvent<number>) => bench.setLoopGain(e.detail)}
+        ></wb-knob>
       </div>
       <wb-rows
         .only=${["mix"]}

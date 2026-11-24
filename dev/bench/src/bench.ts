@@ -7,6 +7,7 @@
 import type { TableDef, TweakDef } from "@zoon/core";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
+import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "./audio/loop.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
 import {
@@ -447,6 +448,7 @@ export class Bench {
       });
       this.#load();
       if (this.#loopFile) this.audio.send({ type: "loopFile", ...this.#loopFile });
+      this.audio.send({ type: "loopGain", gain: dbGain(store.value.source.loopGain) });
     } catch (e) {
       store.set({ audio: "error", audioMessage: (e as Error).message });
     }
@@ -705,7 +707,11 @@ export class Bench {
   setSource(kind: "engine" | "loop", engineId?: string): void {
     const s = store.value;
     const before = this.sourceEngine?.id;
-    const next = { kind, engineId: kind === "engine" ? (engineId ?? s.source.engineId) : s.source.engineId };
+    const next = {
+      ...s.source,
+      kind,
+      engineId: kind === "engine" ? (engineId ?? s.source.engineId) : s.source.engineId,
+    };
     store.set({ source: next });
     const src = this.sourceEngine;
     if (src && src.id !== before) {
@@ -730,6 +736,13 @@ export class Bench {
       return;
     }
     this.audio.send({ type: "loop", playing });
+  }
+
+  /** The loop's gain trim in dB (LOOP_GAIN_MIN…LOOP_GAIN_MAX): the level the effect under test gets. */
+  setLoopGain(db: number): void {
+    const loopGain = Math.max(LOOP_GAIN_MIN, Math.min(LOOP_GAIN_MAX, Math.round(db)));
+    store.set((s) => ({ source: { ...s.source, loopGain } }));
+    this.audio.send({ type: "loopGain", gain: dbGain(loopGain) });
   }
 
   /** A WAV or AIFF file instead of the groove: decoded, resampled to 44.1 kHz (at most 60 s). */

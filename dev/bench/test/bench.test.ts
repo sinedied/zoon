@@ -86,7 +86,7 @@ describe("the controller", () => {
   });
 
   it("routes MIDI to the lead when an effect is under test: its source synth plays, FX1/FX2's knobs still move", async () => {
-    store.set({ source: { kind: "engine", engineId: SYNTH.id } });
+    store.set({ source: { kind: "engine", engineId: SYNTH.id, loopGain: 0 } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
     expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id }));
@@ -167,7 +167,7 @@ describe("the controller", () => {
 
   it("never offers the engine under test on the other FX track, and moves the build with it", async () => {
     const PP = engine("engines/rebound", "fx");
-    store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id } });
+    store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id, loopGain: 0 } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
     expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([PP.id]);
@@ -198,6 +198,21 @@ describe("the controller", () => {
     bench.clearLoopFile();
     expect(store.value.loop.file).toBeNull();
     expect(sent.at(-1)).toEqual({ type: "loopGroove" });
+  });
+
+  it("trims the loop's gain within −24…+6 dB, keeps it with the source and sends it again when the audio starts", async () => {
+    bench.setLoopGain(-30);
+    expect(store.value.source.loopGain).toBe(-24);
+    expect(sent.at(-1)).toEqual({ type: "loopGain", gain: 10 ** (-24 / 20) });
+    bench.setSource("loop");
+    expect(store.value.source.loopGain).toBe(-24);
+    bench.audio.node = null;
+    const start = vi.spyOn(bench.audio, "start").mockImplementation(async () => audioOn());
+    await bench.startAudio();
+    start.mockRestore();
+    expect(sent).toContainEqual({ type: "loopGain", gain: 10 ** (-24 / 20) });
+    bench.setLoopGain(0);
+    bench.setSource("engine");
   });
 
   // last: once the worklet can't take a compiled module, this page sends bytes from then on

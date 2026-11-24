@@ -222,12 +222,12 @@ describe("state", () => {
     const p = parseSaved(
       JSON.stringify({
         velocity: 500,
-        source: { kind: "laser", engineId: "dev/x" },
+        source: { kind: "laser", engineId: "dev/x", loopGain: 40 },
         engines: { x: { track: 6, bytes: { 6: [1, 2] }, octave: 9 } },
       }),
     );
     expect(p.velocity).toBe(127);
-    expect(p.source).toEqual({ kind: "engine", engineId: null });
+    expect(p.source).toEqual({ kind: "engine", engineId: null, loopGain: 0 });
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
@@ -279,9 +279,9 @@ describe("state", () => {
 
   it("remembers an effect's source", () => {
     const storage = new MemoryStorage();
-    save({ ...initialState(), source: { kind: "loop", engineId: "engines/saw" } }, storage);
-    expect(loadSaved(storage).source).toEqual({ kind: "loop", engineId: "engines/saw" });
-    expect(parseSaved(null).source).toEqual({ kind: "engine", engineId: null });
+    save({ ...initialState(), source: { kind: "loop", engineId: "engines/saw", loopGain: -12 } }, storage);
+    expect(loadSaved(storage).source).toEqual({ kind: "loop", engineId: "engines/saw", loopGain: -12 });
+    expect(parseSaved(null).source).toEqual({ kind: "engine", engineId: null, loopGain: 0 });
   });
 
   it("remembers the folding sections", () => {

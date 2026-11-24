@@ -35,9 +35,17 @@ function noise(n: number): number {
   return x / 2147483648;
 }
 
+/** The loop's gain trim, in dB: down to the level a mix sits at inside the OP-Z, or up to push an effect harder. */
+export const LOOP_GAIN_MIN = -24;
+export const LOOP_GAIN_MAX = 6;
+
+/** A gain in dB as a factor. */
+export const dbGain = (db: number) => 10 ** (db / 20);
+
 export interface LoopSource {
-  /** One block of interleaved stereo Q31 into `out` (128 values for 64 frames). */
-  fill(out: Int32Array): void;
+  /** One block of interleaved stereo Q31 into `out` (128 values for 64 frames), times `gain` and clipped at full
+   * scale. */
+  fill(out: Int32Array, gain?: number): void;
   /** Back to the loop's start. */
   rewind(): void;
 }
@@ -105,12 +113,12 @@ export class GrooveLoop implements LoopSource {
     return [(mid + hat * 0.6 + stab * 1.2) * GROOVE_GAIN, (mid + hat * 1.2 + stab * 0.8) * GROOVE_GAIN];
   }
 
-  fill(out: Int32Array): void {
+  fill(out: Int32Array, gain = 1): void {
     for (let i = 0; i < out.length / 2; i++) {
       const [l, r] = this.frame(this.#beatAt(this.#n));
       this.#n++;
-      out[2 * i] = Math.round(Math.max(-1, Math.min(1, l)) * FULL);
-      out[2 * i + 1] = Math.round(Math.max(-1, Math.min(1, r)) * FULL);
+      out[2 * i] = Math.round(Math.max(-1, Math.min(1, l * gain)) * FULL);
+      out[2 * i + 1] = Math.round(Math.max(-1, Math.min(1, r * gain)) * FULL);
     }
   }
 }
@@ -134,15 +142,15 @@ export class FileLoop implements LoopSource {
     this.#pos = 0;
   }
 
-  fill(out: Int32Array): void {
+  fill(out: Int32Array, gain = 1): void {
     const n = this.#left.length;
     for (let i = 0; i < out.length / 2; i++) {
       if (!n) {
         out[2 * i] = out[2 * i + 1] = 0;
         continue;
       }
-      out[2 * i] = Math.round(Math.max(-1, Math.min(1, this.#left[this.#pos]!)) * FULL);
-      out[2 * i + 1] = Math.round(Math.max(-1, Math.min(1, this.#right[this.#pos]!)) * FULL);
+      out[2 * i] = Math.round(Math.max(-1, Math.min(1, this.#left[this.#pos]! * gain)) * FULL);
+      out[2 * i + 1] = Math.round(Math.max(-1, Math.min(1, this.#right[this.#pos]! * gain)) * FULL);
       this.#pos = (this.#pos + 1) % n;
     }
   }

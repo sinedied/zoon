@@ -48,6 +48,20 @@ describe("the loop", () => {
     expect(after.some((v) => v !== 0)).toBe(true);
   });
 
+  it("trims its level, clipping at full scale", () => {
+    const f = new FileLoop(new Float32Array([0.5, -0.8]));
+    const out = new Int32Array(4);
+    f.fill(out, 0.5);
+    expect([...out].map((v) => Math.round((v / 2 ** 31) * 100) / 100)).toEqual([0.25, 0.25, -0.4, -0.4]);
+    f.fill(out, 2);
+    expect([...out].map((v) => Math.round((v / 2 ** 31) * 100) / 100)).toEqual([1, 1, -1, -1]);
+    const a = new Int32Array(128);
+    const b = new Int32Array(128);
+    new GrooveLoop(120).fill(a);
+    new GrooveLoop(120).fill(b, 10 ** (-24 / 20));
+    for (let i = 0; i < 128; i++) expect(Math.abs(b[i]! - a[i]! * 10 ** (-24 / 20))).toBeLessThanOrEqual(1);
+  });
+
   it("plays a sound file round and round", () => {
     const left = new Float32Array([0, 0.5, -0.5]);
     const f = new FileLoop(left);

@@ -28,6 +28,7 @@ class BenchProcessor extends AudioWorkletProcessor {
   #groove = new GrooveLoop();
   #file: FileLoop | null = null;
   #looping = false;
+  #loopGain = 1;
   #crashed = false;
   #quanta = 0;
   #peak = [0, 0];
@@ -94,6 +95,9 @@ class BenchProcessor extends AudioWorkletProcessor {
       case "loop":
         if (m.playing && !this.#looping) this.#source().rewind();
         this.#looping = m.playing;
+        return;
+      case "loopGain":
+        this.#loopGain = m.gain;
         return;
       case "loopFile":
         this.#file = new FileLoop(m.left, m.right);
@@ -210,7 +214,7 @@ class BenchProcessor extends AudioWorkletProcessor {
     }
     try {
       for (let b = 0; b * BLOCK < left.length; b++) {
-        if (this.#looping) this.#source().fill(loopInput(ws));
+        if (this.#looping) this.#source().fill(loopInput(ws), this.#loopGain);
         const block = renderBlock(ws);
         for (let i = 0; i < BLOCK; i++) {
           const l = block[2 * i]! * Q31;

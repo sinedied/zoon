@@ -56,6 +56,8 @@ export type ToWorklet =
   | { type: "fxModel"; track: number; plug: number }
   /** The loop: playing or not; a sound file at 44.1 kHz instead of the groove (null: the groove again). */
   | { type: "loop"; playing: boolean }
+  /** The loop's gain trim, a factor (1: as the groove or file is). */
+  | { type: "loopGain"; gain: number }
   | { type: "loopFile"; left: Float32Array; right: Float32Array }
   | { type: "loopGroove" }
   | { type: "chain"; on: boolean }
