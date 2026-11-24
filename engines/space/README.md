@@ -190,7 +190,10 @@ fdnreverb does on FX2. Version 4 hung while moving P1 armed either way (the timi
 the timing read. Version 5 hung in every mode, but not as intended: unarmed, pressing play hung it at once (notes on
 FX2 in the pattern arm it, in their key's mode), and armed on G, P1 still moved the decay. The instant hang points at
 what follows arming: the pool's clearing, 64 KB a block in the audio callback, which no device measure covered (TE's
-fdnreverb clears its 239 KB in `init`).
+fdnreverb clears its 239 KB in `init`). But version 6, which beeps on any block over 1,000 cycles per sample (the
+clearing included), hung without a beep, and version 5 unarmed with no notes on FX2 (it only wrote silence) hung at
+once on play: the reverb's processing is not what hangs. What an idle plug brings checks out against the OS's code
+(fixed pools, a 200-byte state, slot windows, preset bytes); next, space on FX1 and rebound on FX2.
 
 The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
 jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
