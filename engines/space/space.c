@@ -69,6 +69,8 @@
  * - SPACE_NO_SLEEP: never sleeps (the whole flow runs on silence);
  * - SPACE_ARM: silent, nothing processed, until a note on the FX track (a hang then needs only a power cycle); a
  *   white key arms it reading the FX timing every block (as usual), a black key never reading it (its notes kept);
+ * - SPACE_TRIP=N: every renderFX timed (the pool's clearing included); a block over N cycles per sample adds a beep
+ *   to the output for 100 ms, high (2.8 kHz) for a clearing block, low (690 Hz) otherwise. No OS call;
  * - SPACE_MODES (with SPACE_ARM): the arming key picks a mode, keys 0, 2, 4, 6 (the first four white keys): 1 as
  *   usual, 2 P1 ignored (the space held where it was when armed), 3 the allpasses jump (no glide), 4 the input side
  *   jumps (no dip); any other key: 1;
@@ -329,6 +331,10 @@ typedef struct State {
     int32_t armed;                  /* 0 idle; the first note: 1 a white key (the timing read), 2 a black key (not) */
     int32_t key;                    /* the last note's key */
     int32_t space_a;                /* SPACE_MODES 2: the space held, + 1 (0: not yet) */
+#endif
+#if defined(SPACE_TRIP)
+    int32_t beep;                   /* blocks of beep left */
+    int32_t beep_hi;                /* the slow block was clearing the pool */
 #endif
 #if defined(SPACE_METER)
     uint32_t meter_worst;           /* the slowest block since the last note, cycles */
@@ -2258,7 +2264,32 @@ NO_LIBCALLS void clear_some(State *s, fract32 *dst)
     silence(dst);
 }
 
-#if defined(SPACE_METER) && defined(__bfin__)
+#if defined(SPACE_TRIP) && defined(__bfin__)
+#define RENDER_FX render_block
+static void render_block(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
+                         fract32 gain);
+
+/* The tripwire: a block slower than SPACE_TRIP cycles per sample beeps for 100 ms (high: it cleared the pool). */
+SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
+{
+    State *s = state;
+    const int clearing = s->mem && (!s->c || s->cleared < s->used);
+    uint32_t t0, t1;
+    __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
+    render_block(params, pitchBend, state, in, out, gain);
+    __asm__ volatile("%0 = CYCLES;" : "=d"(t1));
+    if (!s->mem || !out) return;
+    if (t1 - t0 > 64u * (SPACE_TRIP)) {
+        s->beep = 69;
+        s->beep_hi = clearing;
+    }
+    if (s->beep) {                                           /* the beep replaces the output */
+        s->beep--;
+        const int32_t m = s->beep_hi ? 8 : 32;               /* half periods of 8 or 32 frames */
+        for (int32_t t = 0; t < BLOCK; t++) out[2 * t] = out[2 * t + 1] = (t & m) ? 0x10000000 : -0x10000000;
+    }
+}
+#elif defined(SPACE_METER) && defined(__bfin__)
 #define RENDER_FX render_block
 static void render_block(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
                          fract32 gain);
