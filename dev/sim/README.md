@@ -281,7 +281,10 @@ instruction (the simulator models no stalls or memory timing): read them as a fl
 For effects, a case can set the FX timing (the key) before its first block and silence the input for part of every
 period (`fxKey`, `quiet` in `cases.ts`): `opz cycles` and `opz crashcheck` play every one of the 24 keys with the
 knobs moving, a long random walk of P1, P2 and keys with jumps, and a wake case (sound, then 1,080 silent blocks: a
-reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once).
+reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once). An effect offered only on
+tape plays its cases on track 10; one offered only on master on track 11, as the OS calls it there: `out` NULL (a
+write through it hits the unmapped NULL page), the result read back from `in` (hashed instead of `out`, and not
+checked as read-only), and its pool guarded at master's 16 KB.
 
 **Pool traffic.** The simulator times no memory, and an effect's `memRequest` pool is in the OP-Z's external memory.
 For effects, `opz cycles` also builds the engine natively with `-fsanitize=thread` and no sanitizer runtime

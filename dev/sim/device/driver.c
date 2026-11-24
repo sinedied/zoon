@@ -415,7 +415,8 @@ static uint32_t s_pitch[MAX_VOICES];
 static uint8_t s_pending[MAX_VOICES];
 static uint32_t s_scratch[1024 / 4];
 static uint32_t s_seed = 1;
-static uint32_t s_fx_guard;
+static uint32_t s_fx_guard, s_fx_mem;
+static int s_master;                    /* the case runs on master (track 11): renderFX gets out = NULL, works in place */
 
 enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
 enum { F_LREG = 1, F_LC, F_CALLEE, F_SP, F_STATE, F_OUT, F_ENV, F_PARAMS, F_INPUT, F_FXMEM, F_CODE, F_TAIL, F_STACK,
@@ -489,7 +490,7 @@ static void check_after(int e, int voice, int fx_render)
             s_params[i] = s_params_copy[i];
         }
     if (fx_render) {
-        for (i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++)
+        for (i = 0; i < 2 * OPZ_BLOCK_FRAMES && !s_master; i++)
             if (s_in[i] != s_in_copy[i]) {
                 finding(F_INPUT, e, (uint32_t)i, 0);
                 break;
@@ -618,7 +619,8 @@ __attribute__((noinline)) static void torn_render(const BenchCase *c)
     if (ENGINE_IS_FX) {
         fill_input(0);
         for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
-        call(E_RENDER, f_render, (uint32_t)s_params, 0, (uint32_t)st, (uint32_t)s_in, (uint32_t)s_out, Q31_ONE, TORN, 0);
+        call(E_RENDER, f_render, (uint32_t)s_params, 0, (uint32_t)st, (uint32_t)s_in, s_master ? 0 : (uint32_t)s_out,
+             Q31_ONE, TORN, 0);
         return;
     }
     host_note_on(TORN);
@@ -689,6 +691,17 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     s_out_hash = 2166136261u;
     seq_reset(idx);
     if (ENGINE_IS_FX && c->fx_key != 255) s_seq_timing[c->track & 15] = c->fx_key;
+    s_master = ENGINE_IS_FX && c->track == OPZ_TRACK_MASTER;
+    if (ENGINE_IS_FX) {   /* the pool ends where the track's pool ends when it is smaller than the request */
+        uint32_t pool = c->track == OPZ_TRACK_MASTER ? OPZ_MASTER_POOL_BYTES
+                        : c->track == OPZ_TRACK_FX2  ? OPZ_FX2_POOL_BYTES
+                                                     : OPZ_FX1_POOL_BYTES;
+        uint32_t guard = (uint32_t)FX_MEM + (((s_fx_mem < pool ? s_fx_mem : pool) + 3) & ~3u);
+        if (guard != s_fx_guard) {
+            s_fx_guard = guard;
+            paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
+        }
+    }
     for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
     put("C");
     kv("case", (uint64_t)idx);
@@ -785,7 +798,9 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
                 zero(s_in, sizeof s_in);
             for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
             call(E_RENDER, f_render, (uint32_t)s_params, row ? row[OPZ_NUM_PARAMS] : 0, (uint32_t)s_state[0],
-                 (uint32_t)s_in, (uint32_t)s_out, Q31_ONE, 0, &dt);
+                 (uint32_t)s_in, s_master ? 0 : (uint32_t)s_out, Q31_ONE, 0, &dt);
+            if (s_master)   /* in place: the mix the engine left in `in` is its output */
+                for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_out[i] = s_in[i];
             stat_add(&all, dt);
             if (run) stat_add(&steady, dt);
             total = dt;
@@ -890,6 +905,7 @@ int main(void)
         line_end();
         return 3;
     }
+    s_fx_mem = mem;
     s_fx_guard = (uint32_t)FX_MEM + ((mem + 3) & ~3u);
     paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
 
