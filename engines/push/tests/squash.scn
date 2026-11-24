@@ -1,5 +1,5 @@
 # push: loud noise (-1 dBFS peaks) at full amount: every band is over its downward threshold and comes down after its
-# attack; the transients the attacks let through keep their make-up, but the output never reaches full scale.
+# attack; the transients the attacks let through keep their make-up and round off in the soft clip, under full scale.
 tempo 120
 steps 16
 tail 0.2

@@ -26,7 +26,9 @@
  * one's. A falling one drops at once past ~2 dB above its target (an onset, which masks the step), then ramps the
  * rest as fast as the band's value at the half's edge allows without a click: at once on a quiet band, over 8 frames
  * or over the half on a loud one (versions 3 and 4 dropped at once: on a loud bass, ~20 clicks a second).
- * Two halves keep the band buffers at 512 bytes of stack.
+ * Two halves keep the band buffers at 512 bytes of stack. Last, on a half whose band peaks and gains can reach the
+ * `clip` knee, a third pass rounds the overs off (a soft clip, flat at full scale): the OP-Z is fixed point, an over
+ * push clips hard is lost and the master level after it only adds gain.
  *
  * CPU: TE's chorus costs ~116 cycles per sample on master in every block (dev/docs/cpu.md § Master): stay under it.
  * Integers only; per-track data in `state` (OPZ_FX_STATE_BYTES); no pool.
@@ -70,6 +72,7 @@ typedef struct State {
     int32_t slope_up[3];            /* and below `below` */
     int32_t makeup[3];              /* its make-up, log2 Q16 */
     int32_t k;                      /* crossover coefficients, Q15: the low split's in the top half, the high's below */
+    int32_t clip_t, clip_l, clip_k; /* the soft clip's knee and end (Q14, in both halves) and its curve (top half) */
     uint8_t hold;                   /* the envelopes' hold, in half blocks */
     uint8_t held[3];                /* the half blocks each band's envelope still holds */
     uint8_t fresh;                  /* the next block starts from the bypass: filters and envelopes start over */
@@ -96,7 +99,15 @@ typedef struct Apply {
     const fract32 *low, *mid;        /* +4, +8 */
     int32_t g[3], d[3];              /* +12 .. +32 */
     int32_t n;                       /* +36: frames, 1..HALF */
+    int32_t shift;                   /* +40: 5 (full scale 2^31), or 4 when the clip pass follows (2^30, 2x headroom) */
 } Apply;
+
+/* Pass 3 (push_clip), both channels, a half: the output (full scale 2^30), the knee T and its end L (Q14, in both
+ * halves) and K = 2^26 / (1 - T) (Q14 units, in the top half). */
+typedef struct Clip {
+    fract32 *x;                      /* +0 */
+    int32_t t, l, k;                 /* +4, +8, +12 */
+} Clip;
 
 /* d x the top half of c (c16 = c >> 16, a Q15 coefficient): a 32 x 16 fractional product, floor; the same bits as the
  * Blackfin's "A1 = c.H * d.L (M), A0 = c.H * d.H; A1 = A1 >>> 15; r = (A0 += A1)" (engines/rebound mul_c15). */
@@ -159,7 +170,28 @@ static void apply_c(Apply *ap)
         int64_t c0 = g0 >> 16, c1 = g1 >> 16, c2 = g2 >> 16;
         int64_t hh = 2 * (c0 * (lo >> 16) + c1 * (mi >> 16) + c2 * (hi >> 16));
         int64_t hl = c0 * (lo & 0xffff) + c1 * (mi & 0xffff) + c2 * (hi & 0xffff);
-        x[i] = opz_shl_q31(opz_sat32(hh + (hl >> 15)), 5);
+        x[i] = opz_shl_q31(opz_sat32(hh + (hl >> 15)), ap->shift);
+    }
+}
+
+/* Pass 3 in C, bit for bit the asm: per value, on its top half v (full scale 2^14), u = min(max(|v|, T), L) - T and
+ * the correction u^2 / 4(1 - T), toward 0: identity under T, then a parabola that reaches full scale, flat, at
+ * L = 2 - T; past L the final doubling saturates. 16-bit products truncated, as "(T)". */
+static void clip_c(const Clip *cp)
+{
+    fract32 *x = cp->x;
+    int32_t t = (int16_t)cp->t, l = (int16_t)cp->l, k = cp->k >> 16;
+    for (int i = 0; i < 2 * HALF; i++) {
+        int32_t v = x[i] >> 16, sign = v >> 15;
+        int32_t a = v < 0 ? (v == -32768 ? 32767 : -v) : v;
+        a = a > t ? a : t;
+        a = a < l ? a : l;
+        int32_t u = a - t;
+        int32_t m = (u * u * 2) >> 16;
+        m = (m * k * 2) >> 16;
+        m = (m << 2) & 0xffff;
+        m = (m ^ sign) - sign;
+        x[i] = opz_shl_q31(opz_sub_q31(x[i], (fract32)((uint32_t)m << 16)), 1);
     }
 }
 
@@ -216,7 +248,7 @@ __asm__(".section .text.push_split,\"ax\",@progbits\n"
         "\t.text\n");
 
 /* Pass 2, both channels, `n` frames: 32 instructions a frame. R5-R7 the gains, M1-M3 their steps; the three products
- * of a value summed in A0/A1. */
+ * of a value summed in A0/A1, scaled up by R4 (`shift`). */
 __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\t.align 4\n"
         "\t.type _push_apply, STT_FUNC\n"
@@ -231,6 +263,7 @@ __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\tR1 = [P0 + 28];\n\tM2 = R1;\n"
         "\tR1 = [P0 + 32];\n\tM3 = R1;\n"
         "\tP1 = [P0 + 36];\n"
+        "\tR4 = [P0 + 40];\n"
         "\tLSETUP(1f, 2f) LC0 = P1;\n"
         "1:\tR0 = M1;\n"
         "\tR5 = R5 + R0;\n"
@@ -248,7 +281,7 @@ __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H;\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR0 = (A0 += A1);\n"
-        "\tR0 = R0 << 5 (S);\n"
+        "\tR0 = ASHIFT R0 BY R4.L (S);\n"
         "\t[I3 ++] = R0;\n"
         "\tMNOP || R0 = [I0 ++] || R1 = [I1 ++];\n"
         "\tR2 = [I2 ++];\n"
@@ -260,15 +293,54 @@ __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H;\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR0 = (A0 += A1);\n"
-        "\tR0 = R0 << 5 (S);\n"
+        "\tR0 = ASHIFT R0 BY R4.L (S);\n"
         "2:\t[I3 ++] = R0;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _push_apply, . - _push_apply\n"
         "\t.text\n");
+
+/* Pass 3, both channels of a frame at once in the halves of R2: 16 instructions a frame. R4 T, R5 L, R6 K (top), R3
+ * the signs; the correction comes off each value's top half (|v - c| stays under 2^15: no saturation, no borrow). */
+__asm__(".section .text.push_clip,\"ax\",@progbits\n"
+        "\t.align 4\n"
+        "\t.type _push_clip, STT_FUNC\n"
+        "_push_clip:\n"
+        "\t[--SP] = (R7:4);\n"
+        "\tP0 = R0;\n"
+        "\tR1 = [P0 + 0];\n\tI0 = R1;\n\tI2 = R1;\n"
+        "\tR1 += 4;\n\tI1 = R1;\n\tI3 = R1;\n"
+        "\tR4 = [P0 + 4];\n\tR5 = [P0 + 8];\n\tR6 = [P0 + 12];\n"
+        "\tR1 = 8;\n\tM0 = R1;\n"
+        "\tP1 = 32 (X);\n"
+        "\tLSETUP(1f, 2f) LC0 = P1;\n"
+        "1:\tMNOP || R0 = [I0 ++ M0] || R1 = [I1 ++ M0];\n"
+        "\tR2 = PACK (R1.H, R0.H);\n"
+        "\tR3 = R2 >>> 15 (V);\n"
+        "\tR2 = ABS R2 (V);\n"
+        "\tR2 = MAX (R2, R4) (V);\n"
+        "\tR2 = MIN (R2, R5) (V);\n"
+        "\tR2 = R2 -|- R4 (S);\n"
+        "\tR2.H = R2.H * R2.H, R2.L = R2.L * R2.L (T);\n"
+        "\tR2.H = R2.H * R6.H, R2.L = R2.L * R6.H (T);\n"
+        "\tR2 = R2 << 2 (V);\n"
+        "\tR2 = R2 ^ R3;\n"
+        "\tR2 = R2 -|- R3 (S);\n"
+        "\tR0.H = R0.H - R2.L (S);\n"
+        "\tR1.H = R1.H - R2.H (S);\n"
+        "\tR0 = R0 << 1 (S);\n"
+        "\tR1 = R1 << 1 (S) || [I2 ++ M0] = R0 || NOP;\n"
+        "2:\t[I3 ++ M0] = R1;\n"
+        "\t(R7:4) = [SP++];\n"
+        "\tRTS;\n"
+        "\t.size _push_clip, . - _push_clip\n"
+        "\t.text\n");
+void push_clip(const Clip *cp);
+#define CLIP push_clip
 #else
 #define SPLIT split_c
 #define APPLY apply_c
+#define CLIP clip_c
 #endif
 
 /* log2(p / 2^30) in Q16 for a block peak p (0: LOG_MIN). Per block. */
@@ -332,6 +404,11 @@ static void constants(State *s)
         s->att[b] = a > 0 ? smoothing(10 * a) | 1 : 0;
         s->rel[b] = smoothing(10 * opz_tweak(k_release[b]));
     }
+    /* the soft clip: knee T (Q14), its end L = 2 - T, K = 2^26 / (1 - T) */
+    int32_t t = (int32_t)(opz_exp2_q16(DB(opz_tweak(OPZ_TWEAK_CLIP))) >> 2), l = 32768 - t;
+    s->clip_t = t << 16 | t;
+    s->clip_l = l << 16 | l;
+    s->clip_k = (int32_t)(opz_div_one_by((uint32_t)(16384 - t)) >> 5) << 16;   /* (2^31 / (1 - T)) >> 5 */
 }
 
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
@@ -431,7 +508,7 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
     /* ---- levels, envelopes (rise at once, hold, release), this half's gains (`attack`), ramped from the last
      * half's ---- */
     fract32 peak[3] = { (sp.p01 >> 16) << 16, (int32_t)((uint32_t)sp.p01 << 16), sp.p2 };
-    Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 }, 0 };
+    Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 }, 0, 5 };
     /* each band's largest |value| over both channels in the half's first frame, in Q15 */
     fract32 h0 = opz_sub_q31(opz_sub_q31(x[0] >> 1, low[0]), mid[0]);
     fract32 h1 = opz_sub_q31(opz_sub_q31(x[1] >> 1, low[1]), mid[1]);
@@ -474,6 +551,15 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
     }
     s->fresh = 0;
 
+    /* ---- the soft clip only if this half can reach its knee: |out| <= 2 sum(band peak x band gain), each gain the
+     * larger of its ramp's ends (the low and mid peaks are top halves: one step more), with 1/64 of margin ---- */
+    int32_t bound = 0;
+    for (int b = 0; b < 3; b++) {
+        fract32 pk = b < 2 ? opz_add_q31(peak[b], 0x10000) : peak[b];
+        bound = opz_add_q31(bound, opz_mul_q31(pk, ap.g[b] > s->gain[b] ? ap.g[b] : s->gain[b]));
+    }
+    ap.shift = opz_add_q31(bound, bound >> 6) < (s->clip_t & 0xffff) << 12 ? 5 : 4;
+
     /* ---- pass 2, per sample: the three bands, each by its gain ramped from the last half's (a falling one over its
      * own length, then held), summed and scaled back up by 32 (the gains' 16 and the halving) ---- */
     ap.n = HALF;
@@ -490,6 +576,10 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
         ap.n = HALF - PART;
     }
     APPLY(&ap);
+    if (ap.shift == 4) {
+        Clip cp = { x, s->clip_t, s->clip_l, s->clip_k };
+        CLIP(&cp);
+    }
 }
 
 /* 64 frames of interleaved stereo. On master out is NULL: read and write `in`. Elsewhere (not offered there) write
