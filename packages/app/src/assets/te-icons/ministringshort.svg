@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><title>bow</title><g fill="none" stroke="#000" stroke-width="12"><path stroke-opacity=".35" d="M26 96 86 36"/><path d="M42 36 94 92"/><path stroke-width="8" stroke-linejoin="round" d="M37 41V22h19"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><title>bow</title><path fill="#000" fill-opacity=".35" d="M48 15 57 24 48 33 39 24zM68 35 77 44 68 53 59 44zM50 58 14 94v12h12l36-36z"/><path fill="#000" d="M106 100h-14L38 46V24l68 68zM48 14h20q16 0 16 16v20z"/></svg>
