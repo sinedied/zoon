@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { OpzConflictError, OpzRefusedError } from "../src/errors.ts";
-import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
+import { DEMO_MASTER_PLUG, DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
 import { getCell } from "../src/formats/settings.ts";
 import { outdatedEngines, planInstall, runInstall } from "../src/install.ts";
 import { readSnapshot } from "../src/restore.ts";
-import { TRACK_TAPE } from "../src/tracks.ts";
+import { TRACK_MASTER, TRACK_TAPE } from "../src/tracks.ts";
 import { bundle, rig } from "./helpers.ts";
 
 const lead = () => bundle("zoo_lead");
 const kick = () => bundle("zoo_kick", { kind: "drum", memoryslot: 56 }, { id: 62003, trackmask: 0x001 });
 const echo = () => bundle("zoo_echo", { kind: "fx", memoryslot: 87 }, { id: 62002, trackmask: 0x300, flags: 1 });
+const squash = () =>
+  bundle("zoo_squash", { kind: "fx", master: true, memoryslot: 86 }, { id: 62004, trackmask: 0x800, flags: 0 });
 
 describe("planInstall / runInstall", () => {
   it("installs an engine and places it, with a plug move and an emptied slot, in one slot-map write", async () => {
@@ -68,6 +70,7 @@ describe("planInstall / runInstall", () => {
       { track: 4, slot: 1, target: { kind: "engine", bundle: echo() } },
       { track: 3, slot: DEMO_USER_SAMPLES[0].slot, target: { kind: "empty" } },
       { track: 11, slot: 2, target: { kind: "engine", bundle: echo() } },
+      { track: 11, slot: 1, target: { kind: "empty" } },
       { track: 10, slot: 1, target: { kind: "empty" } },
       { track: 9, slot: 9, target: { kind: "plug", plugId: 1 } },
       { track: 9, slot: 10, target: { kind: "plug", plugId: 99999 } },
@@ -81,7 +84,8 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/snare slot 1: zoo_kick plug is not made for the snare track/);
     expect(text).toMatch(/bass slot 1: zoo_echo plug is an effect: it goes on fx 1 or fx 2/);
     expect(text).toMatch(/sample slot 4 holds your sample "my-sample-1": your samples stay where they are/);
-    expect(text).toMatch(/master slot 2: zoon does not change the master track/);
+    expect(text).toMatch(/master slot 2: zoo_echo plug is not made for the master track/);
+    expect(text).toMatch(/master slot 1: master slot 1 keeps teenage engineering's chorus/);
     expect(text).toMatch(/tape slot 1: tape slot 1 keeps teenage engineering's tape/);
     expect(text).toMatch(/fx 2 slot 9: analoga is not an effect/);
     expect(text).toMatch(/sound 99999 is not on your OP-Z/);
@@ -113,6 +117,27 @@ describe("planInstall / runInstall", () => {
       },
     );
     expect(demo.problems).toEqual([]);
+  });
+
+  it("allows master effects on master slots 2–10 only, and TE's chorus nowhere else", async () => {
+    const r = rig();
+    const snapshot = await readSnapshot(r.opz);
+    const ok = planInstall(snapshot, [
+      { track: TRACK_MASTER, slot: 2, target: { kind: "engine", bundle: squash() } },
+      { track: TRACK_MASTER, slot: 3, target: { kind: "plug", plugId: DEMO_MASTER_PLUG } },
+    ]);
+    expect(ok.problems).toEqual([]);
+    const bad = planInstall(snapshot, [
+      { track: 8, slot: 9, target: { kind: "engine", bundle: squash() } },
+      { track: TRACK_TAPE, slot: 2, target: { kind: "engine", bundle: squash() } },
+      { track: TRACK_MASTER, slot: 4, target: { kind: "plug", plugId: 30 } },
+      { track: 9, slot: 10, target: { kind: "plug", plugId: DEMO_MASTER_PLUG } },
+    ]);
+    const text = bad.problems.join("\n");
+    expect(text).toMatch(/fx 1 slot 9: zoo_squash plug is made for the master track/);
+    expect(text).toMatch(/tape slot 2: zoo_squash plug is made for the master track/);
+    expect(text).toMatch(/master slot 4: delay can't go on the master track/);
+    expect(text).toMatch(/fx 2 slot 10: chorus only goes on the master track/);
   });
 
   it("refuses to write if the slots changed on the device since the snapshot", async () => {

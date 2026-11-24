@@ -49,12 +49,14 @@ describe("engine docs helpers", () => {
   const m = (over: Partial<EngineManifest>, trackmask = 0xf0) =>
     ({ kind: "synth", plug: { trackmask }, ...over }) as EngineManifest;
 
-  it("groups effects for the tape track alone as tape fx", () => {
+  it("groups effects for the tape or master track alone as tape fx or master fx", () => {
     expect(engineGroup(m({}))).toBe("synth");
     expect(engineGroup(m({ kind: "drum" }, 0xf))).toBe("drum");
     expect(engineGroup(m({ kind: "fx" }, 0x300))).toBe("fx");
     expect(engineGroup(m({ kind: "fx", tape: true }, 0x400))).toBe("tape fx");
     expect(engineGroup(m({ kind: "fx", tape: true }, 0x700))).toBe("fx");
+    expect(engineGroup(m({ kind: "fx", master: true }, 0x800))).toBe("master fx");
+    expect(engineGroup(m({ kind: "fx", master: true }, 0xb00))).toBe("fx");
   });
 
   it("names the keys from the doc or the key table", () => {

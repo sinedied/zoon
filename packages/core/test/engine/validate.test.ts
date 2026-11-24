@@ -230,7 +230,10 @@ describe("validateManifest", () => {
     expect(errors(manifest({}, { parameter_names: ["one"] as unknown as [string, string] }))).toMatch(
       /parameter_names/,
     );
-    expect(validateManifest(manifest({}, { trackmask: 0xb00 })).warnings.join()).toMatch(/master passes out = NULL/);
+    expect(errors(manifest({}, { trackmask: 0xb00 }))).toMatch(/master bit needs "master": true/);
+    expect(errors(manifest({ master: true }, { trackmask: 0x800 }))).toBe("");
+    expect(errors(manifest({ master: true }, { trackmask: 0x300 }))).toMatch(/needs the trackmask bit 0x800/);
+    expect(errors(manifest({ kind: "synth", master: true }, { trackmask: 0xf0 }))).toMatch(/master: only effects/);
   });
 
   it("refuses what is not an object", () => {

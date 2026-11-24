@@ -26,7 +26,7 @@ import {
   slotGrid,
 } from "../formats/settings.ts";
 import { sha256Hex } from "../hash.ts";
-import { PROJECT_COUNT, TRACK_TAPE } from "../tracks.ts";
+import { PROJECT_COUNT, TRACK_MASTER, TRACK_TAPE } from "../tracks.ts";
 
 export const BACKUP_FORMAT = "zoon-backup";
 export const BACKUP_VERSION = 1;
@@ -56,7 +56,14 @@ export interface BackupDiskSlot {
 
 export interface BackupSummary {
   tracks: { index: number; cells: BackupCell[] }[];
-  projects: { n: number; version: string; usedPatterns: number[]; tapePlugIds: number[] }[];
+  projects: {
+    n: number;
+    version: string;
+    usedPatterns: number[];
+    tapePlugIds: number[];
+    /** The master track's plugs in the used patterns (absent from backups made before zoon offered master). */
+    masterPlugIds?: number[];
+  }[];
   userSamples: { id: number; path: string; slot?: { track: number; slot: number }; file?: string }[];
   engines: { name: string; plugId: number; version: number }[];
   /** Full backups: what the content-mode disk showed. */
@@ -161,11 +168,13 @@ export function summarize(files: Map<string, Uint8Array>, disk?: BackupSummary["
     const info = parseProject(data);
     const used = info.patterns.filter((p) => p.used);
     const tape = new Set(used.map((p) => p.tracks[TRACK_TAPE].plugId).filter((id) => id !== 0));
+    const master = new Set(used.map((p) => p.tracks[TRACK_MASTER].plugId).filter((id) => id !== 0));
     projects.push({
       n,
       version: info.version,
       usedPatterns: used.map((p) => p.n),
       tapePlugIds: [...tape].sort((a, b) => a - b),
+      masterPlugIds: [...master].sort((a, b) => a - b),
     });
   }
   const diskFiles = [...files.keys()].filter((p) => p.startsWith(`${DISK_PREFIX}samplepacks/`));

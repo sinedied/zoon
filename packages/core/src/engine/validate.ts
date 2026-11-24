@@ -41,6 +41,7 @@ const MANIFEST_KEYS = [
   "plug",
   "presets",
   "tape",
+  "master",
   "caution",
   "tweaks",
   "tables",
@@ -90,6 +91,8 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     errors.push('presets: the presets file name, usually "presets.json"');
   if (m.tape !== undefined && typeof m.tape !== "boolean") errors.push("tape: true or absent");
   if (m.tape === true && kind !== "fx") errors.push("tape: only effects can be offered on the tape track");
+  if (m.master !== undefined && typeof m.master !== "boolean") errors.push("master: true or absent");
+  if (m.master === true && kind !== "fx") errors.push("master: only effects can be offered on the master track");
   if (m.caution !== undefined && typeof m.caution !== "string") errors.push("caution: a string or absent");
   if (m.tweaks !== undefined) {
     const t = validateTweaks(m.tweaks);
@@ -129,9 +132,11 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
       errors.push(`plug.trackmask: 0x${mask.toString(16)} has tracks a ${kind} engine can't play on`);
     }
     if (mask & TRACKMASK.tape && m.tape !== true) errors.push('plug.trackmask: the tape bit needs "tape": true');
-    if (mask & TRACKMASK.master) {
-      warnings.push("plug.trackmask: master passes out = NULL to renderFX; the engine must process in place");
+    if (mask & TRACKMASK.master && m.master !== true) {
+      errors.push('plug.trackmask: the master bit needs "master": true (renderFX gets out = NULL there: in place)');
     }
+    if (m.master === true && !(mask & TRACKMASK.master))
+      errors.push('master: "master": true needs the trackmask bit 0x800');
   }
   if (!isInt(plug.flags, 0, 255)) errors.push("plug.flags: an integer 0–255 (one byte on the device)");
   else {

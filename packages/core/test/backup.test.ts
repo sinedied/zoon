@@ -6,7 +6,7 @@ import { quickBackup } from "../src/backup/quick.ts";
 import { backupFromZip, backupToZip } from "../src/backup/zip.ts";
 import { bytesEqual, utf8 } from "../src/bytes.ts";
 import { BackupError } from "../src/errors.ts";
-import { DEMO_TAPE_PLUG } from "../src/fake/demo.ts";
+import { DEMO_MASTER_PLUG, DEMO_TAPE_PLUG } from "../src/fake/demo.ts";
 import { FakeDisk } from "../src/fake/disk.ts";
 import { projectPath } from "../src/formats/project.ts";
 import { setCell } from "../src/formats/settings.ts";
@@ -64,6 +64,7 @@ describe("quickBackup", () => {
       version: "73.7",
       usedPatterns: [1, 2, 3],
       tapePlugIds: [DEMO_TAPE_PLUG],
+      masterPlugIds: [DEMO_MASTER_PLUG],
     });
     expect(s.projects[9].usedPatterns).toEqual([]);
     expect(s.userSamples.map((u) => u.slot).sort((a, b) => a!.slot - b!.slot)).toEqual([

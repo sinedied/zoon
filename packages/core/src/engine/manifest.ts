@@ -101,6 +101,11 @@ export interface EngineManifest {
   presets: string;
   /** FX only: offered on the tape track (experimental, research/routing.md §4). */
   tape?: boolean;
+  /**
+   * FX only: offered on master slots 2–10 (experimental). The OS calls `renderFX` there with `out` NULL: the engine
+   * processes `in` in place (dev/docs/host.md § Master). Needs trackmask bit 0x800.
+   */
+  master?: boolean;
   /** Never offered for a real OP-Z (crashed or froze one); allowed on the demo device. */
   caution?: string;
   /** Hidden parameters tuned in the workbench; constants on the device. */
@@ -199,11 +204,15 @@ export interface EngineDoc {
   notes?: DocNote[];
 }
 
-/** The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx". */
-export type EngineGroup = "synth" | "drum" | "fx" | "tape fx";
+/**
+ * The engine's group on the engines page and in the status table: an effect for the tape track alone is "tape fx",
+ * one for the master track alone "master fx".
+ */
+export type EngineGroup = "synth" | "drum" | "fx" | "tape fx" | "master fx";
 
-export function engineGroup(m: Pick<EngineManifest, "kind" | "tape" | "plug">): EngineGroup {
+export function engineGroup(m: Pick<EngineManifest, "kind" | "tape" | "master" | "plug">): EngineGroup {
   if (m.kind !== "fx") return m.kind;
+  if (m.master === true && (m.plug.trackmask & (TRACKMASK.fx | TRACKMASK.tape)) === 0) return "master fx";
   return m.tape === true && (m.plug.trackmask & TRACKMASK.fx) === 0 ? "tape fx" : "fx";
 }
 

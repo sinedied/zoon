@@ -2,7 +2,7 @@
  * Track helpers on top of `tracks.ts`: content-mode sample folders and which sound may go in which slot.
  */
 
-import type { EngineManifest } from "./engine/index.ts";
+import { type EngineManifest, TRACKMASK } from "./engine/index.ts";
 import { type DevicePlug, fileStem, isUserSample } from "./formats/settings.ts";
 import { SLOTS_PER_TRACK, TRACK_MASTER, TRACK_TAPE, TRACKS, type TrackKind } from "./tracks.ts";
 
@@ -42,13 +42,14 @@ export function trackmaskHas(mask: number, track: number): boolean {
   return ((mask >> track) & 1) === 1;
 }
 
-const TE_FX_ENGINES = new Set(["delay", "reverb", "fdnreverb", "chorus", "chorus2", "dist", "crush"]);
+const TE_FX_ENGINES = new Set(["delay", "reverb", "fdnreverb", "chorus2", "dist", "crush"]);
 
 /** The kind of sound a device plug most likely is (plugs.json has no trackmask). */
-export function plugKind(plug: DevicePlug): "drum" | "synth" | "fx" | "tape" {
+export function plugKind(plug: DevicePlug): "drum" | "synth" | "fx" | "tape" | "master" {
   const engine = fileStem(plug.engine);
   if (engine === "sampleplayergain") return "drum";
   if (engine === "tapetwo") return "tape";
+  if (engine === "chorus") return "master";
   if (TE_FX_ENGINES.has(engine)) return "fx";
   return "synth";
 }
@@ -61,21 +62,30 @@ function where(track: number, slot: number): string {
 export function lockedSlot(track: number, slot: number): string | null {
   if (!Number.isInteger(track) || track < 0 || track > TRACK_MASTER) return `track ${track} has no sound slots`;
   if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS_PER_TRACK) return `slot ${slot} does not exist (1 to 10)`;
-  if (track === TRACK_MASTER) return "zoon does not change the master track";
+  if (track === TRACK_MASTER && slot === 1) return "master slot 1 keeps teenage engineering's chorus";
   if (track === TRACK_TAPE && slot === 1) return "tape slot 1 keeps teenage engineering's tape";
   return null;
 }
 
+/** An effect made for master alone: it processes in place and has no business on fx 1, fx 2 or tape. */
+function masterOnly(manifest: EngineManifest): boolean {
+  return manifest.master === true && ((manifest.plug?.trackmask ?? 0) & (TRACKMASK.fx | TRACKMASK.tape)) === 0;
+}
+
 /**
  * Why a zoon engine may not go in this slot (null: allowed). Synth engines on synth tracks and drum engines on
- * drum tracks their trackmask names; effects on fx1/fx2 (trackmask), and on tape slots 2–10 when they are effects or
- * declare `tape`; nothing on master.
+ * drum tracks their trackmask names; effects on fx1/fx2 (trackmask), on tape slots 2–10 when they are effects or
+ * declare `tape`, and on master slots 2–10 only when they declare `master` (in place, out = NULL).
  */
 export function engineSlotProblem(manifest: EngineManifest, track: number, slot: number): string | null {
   const locked = lockedSlot(track, slot);
   if (locked) return locked;
   const kind = trackKind(track);
   const name = manifest.plug?.name || manifest.name;
+  if (kind === "master") {
+    return manifest.kind === "fx" && manifest.master === true ? null : `${name} is not made for the master track`;
+  }
+  if (masterOnly(manifest)) return `${name} is made for the master track`;
   if (kind === "tape") {
     return manifest.kind === "fx" || manifest.tape
       ? null
@@ -110,6 +120,8 @@ export function plugSlotProblem(
     const wants = guess === "drum" ? "drum" : "synth";
     return kind === wants ? null : `your sample "${name}" belongs on a ${wants} track`;
   }
+  if (kind === "master") return guess === "master" ? null : `${name} can't go on the master track`;
+  if (guess === "master") return `${name} only goes on the master track`;
   if (kind === "tape") return guess === "fx" || guess === "tape" ? null : `${name} can't go on the tape track`;
   if (guess === "tape") return `${name} only goes on the tape track`;
   if (guess === "fx") return kind === "fx" ? null : `${name} is an effect: it goes on fx 1 or fx 2`;
