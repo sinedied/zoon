@@ -2,7 +2,7 @@
 name: opz-engine
 description: >-
   Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a new synth (bass, lead,
-  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, or the tape track), its DSP code in
+  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, the tape or the master track), its DSP code in
   engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
   count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page
   (plug.json doc block, icon.svg). Triggers: "new synth", "new fx/effect engine", "make a drum engine",
@@ -25,7 +25,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    preview, `--size 10` if the code won't fit 5 KB). It picks a free plug id and memory slot; keep both once installed,
    records the slot in `dev/sdk/memory-slots.md` and adds an `in development` row to the status table of
    `engines/README.md`. Name: lowercase, digits, `_`; never a TE engine name.
-   An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
+   An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario); for the
+   master track: `--kind fx --master` (the master template: in place, trackmask 0x800, `"master": true`).
    Test engines (`dev/engines/test/`) are the exception: they share the probe identity (AGENTS.md), never `opz new`.
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
@@ -48,8 +49,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
-   167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can, see
-   `dev/docs/cpu.md`). Report both numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
+   167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can; master
+   effects ≤ 116, what TE's chorus costs there in every block, 150 at the worst; see `dev/docs/cpu.md`). Report both
+   numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
    a wake from sleep); an instrument in the mode it starts in: force the others (`--define` a macro your code tests)
    to measure every one. Let effects settle (warm-up, ramps) before reading a steady figure. For effects it also prints
    a **pool** line: the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time.
@@ -113,7 +115,11 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   from the engine; say so in its README (dev/docs/host.md § The instrument track after the engine).
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
-- **Never offer an engine on master** (`out` is NULL there: every engine that writes `out` crashes the OP-Z).
+- **Master is in place:** `renderFX` gets `out` = NULL there (writing it crashes the OP-Z at every load of the
+  project that picks the plug). Only `--master` engines (`"master": true`, trackmask `0x800`, from the master template)
+  go there, on master slots 2–10; their CPU target is TE's chorus's 116, not 150, and P1 0 should be a bit-exact
+  bypass. Read [references/kinds.md](references/kinds.md) § Master track; `engines/push` is the worked example.
+  Unheard on hardware (H-R1): say so.
 - **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
   `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
   the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the

@@ -81,7 +81,7 @@ on a broken rule.
   unity rate).
 - Presets: slot 0 only.
 
-## Effect (fx 1, fx 2 · trackmask `0x300`; tape `0x400` with `"tape": true`)
+## Effect (fx 1, fx 2 · trackmask `0x300`; tape `0x400` with `"tape": true`; master `0x800` with `"master": true`)
 
 - **Write all 128 values of `out`** every block (whatever isn't written is silence). Read `in`, don't modify it.
 - TE's conventions, which users expect: output the **wet signal only** (the OS adds each sending track's dry signal
@@ -127,4 +127,26 @@ on a broken rule.
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
     MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Unheard on hardware (H-R2):
     say so to the user and offer checklist #6 of `dev/docs/open-questions.md`.
-- **Never master:** `out` is NULL on master; it needs a dedicated in-place mode that zoon doesn't support yet.
+
+## Master track (`opz new NAME --kind fx --master` · trackmask `0x800` with `"master": true`)
+
+`dev/docs/host.md` § Master; `engines/push` is the worked example. Experimental: unheard on hardware (H-R1), say so to
+the user and offer checklist #9 of `dev/docs/open-questions.md`.
+
+- **In place:** the OS calls `renderFX(params, bend, state, in, NULL, 0x7fffffff)` on the main mix, after FX1 and FX2
+  and before its own master filter, DC blocker, compressor, level and drive. Read and write `in`; never touch `out`
+  (address 0: a crash at every load of a project that picks the plug). What is left in `in` is the mix: no wet/dry.
+- **One page:** P1, P2, filter, resonance. **P2 is the OS's drive**, applied after the engine: never read it (name it
+  "drive" in `parameter_names`). Filter and resonance are the OS's master filter. No pan, level, LFO, envelope or notes
+  (only the plug switch, note 255); the words are the smoothed bytes (~93 ms), `gain` is always 1.0.
+- **P1 0 = bypass, bit for bit:** TE's chorus at 0 leaves the mix as it is, and 147 of 160 patterns seen hold 0.
+  Return before touching `in` once the engine has settled (the template does), so choosing the plug changes nothing.
+- **Preset:** slot 0 index 0 with P1 0 and the master bytes projects hold: `0, 0, 127, 127, 127, 255, 127, 127, 127,
+  0, 127, 128, 0, 127, 182, 232, 128, 0` (bytes 14/15 drive the OS compressor; the template has them).
+- **CPU: ≤ 116 cycles per sample**, what TE's chorus costs there in every block (P1 0 included: it has no branch), at
+  most 150 in any block (`opz cycles` judges master-only effects so); the OS's master stage adds 106–132 after it
+  (`dev/docs/cpu.md` § Master). Pool 16 KB at most; stack ≤ 1 KB (push measures in two 32-frame halves to keep its
+  band buffers at 512 bytes).
+- Slots: zoon offers master effects on master slots 2–10; slot 1 keeps TE's chorus so every project can go back.
+- Tests: scenarios on `track master` (`input …`, or a `source` synth with `chain on` for the OS's whole chain);
+  `expect unchanged` for the bypass; crashcheck and cycles run a master-only effect on track 11 with `out` NULL.
