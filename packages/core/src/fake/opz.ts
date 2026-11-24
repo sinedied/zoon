@@ -1,6 +1,6 @@
 /**
  * An in-memory OP-Z speaking the device side of the same SysEx protocols, for tests and the app's demo mode. It
- * models what op-free's research and hardware runs say the firmware does (op-free core/src/fake.ts), not everything:
+ * models the documented firmware behavior from reverse-engineering notes and hardware runs, not everything:
  *
  * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$07` (play state), `$0C` (global block)
  *   and part 0 of the active project's bank. The session ends 5 s after the last hello.
@@ -644,7 +644,7 @@ export class FakeOpz {
     this.files.set(SLOT_CONFIGURATION, serializeSlotMap(slots));
   }
 
-  /** PlugManager::importPatch, as far as op-free knows it. */
+  /** PlugManager::importPatch, as far as the initial protocol research documented it. */
   // biome-ignore lint/suspicious/noExplicitAny: a parsed patch.json
   importPatch(doc: any): void {
     const plugs = this.plugs();

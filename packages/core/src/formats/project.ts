@@ -1,6 +1,7 @@
 /**
- * Project files `projects/project01.opz` … `project10.opz` (op-free research/patterns.md): `u32 major`, a 568-byte
- * global block, 16 patterns of 21,392 bytes, `u32 minor` (73.7: 342,848 bytes; 71 and 72 have no minor word: 342,844).
+ * Project files `projects/project01.opz` … `project10.opz`: `u32 major`, a 568-byte global block, 16 patterns of
+ * 21,392 bytes, `u32 minor` (73.7: 342,848 bytes; 71 and 72 have no minor word: 342,844). Initial format notes came
+ * from op-free `research/patterns.md`.
  * Little-endian. A pattern starts with 16 track records of 12 bytes (`+0` active plug id u32, `+4` step count, `+5`
  * timing, `+6` step length, …), then 880 note records of 8 bytes (16 steps × 55 slots), 256 step records, sounds,
  * mute groups and the tape/master routing masks. Functions take bytes and return new bytes; nothing is mutated.
@@ -47,7 +48,7 @@ const SELECTED_CHAIN_AT = 564;
 const STEP_LENGTH_MAX = 10;
 /** One step in note-duration units. */
 export const STEP_UNITS = 6200;
-/** A neutral sound per track: P1, P2 centred, sustain full, filter open, pan centre (op-free's fake). */
+/** A neutral sound per track: P1, P2 centred, sustain full, filter open, pan centre. */
 export const DEFAULT_SOUND: readonly number[] = [128, 128, 0, 64, 255, 64, 0, 0, 255, 0, 128, 200, 0, 0, 128, 0, 0, 0];
 
 export interface PatternTrack {
@@ -62,7 +63,7 @@ export interface PatternInfo {
   /** 16 track records (0 kick … 15 motion). */
   tracks: PatternTrack[];
   noteCount: number;
-  /** Has any note. The OP-Z ignores written changes to patterns it has never used (op-free Q-50). */
+  /** Has any note. The OP-Z ignores written changes to patterns it has never used. */
   used: boolean;
 }
 

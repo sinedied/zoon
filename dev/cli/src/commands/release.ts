@@ -13,7 +13,7 @@ say "released" (fill in its CPU there from opz cycles). Its plug id stays the on
 a plug in place only under its id, so the build tried on an OP-Z and the released one are the same plug.
 Then run opz build and opz catalog to check it (doc, icon.svg, no tweaks, the status row) and copy
 build/<name>.engine to dist/. To ship a new version of a released engine, raise engine_version and plug.version
-together in plug.json, rebuild, and run opz catalog. Test engines (dev/test-engines) are never released.
+together in plug.json, rebuild, and run opz catalog. Test engines (dev/engines/test) are never released.
 
   --dry-run   only print what would change
   --json      print the result as JSON
@@ -33,7 +33,7 @@ const command: Command = {
       const say = (o: Record<string, unknown>, text: string) =>
         console.log(values.json ? JSON.stringify({ engine: name, plugId, ...o }) : text);
       if (resolve(e.dir).startsWith(resolve(paths().testEngines))) {
-        console.error(`${name}: a test engine (dev/test-engines) is never released`);
+        console.error(`${name}: a test engine (dev/engines/test) is never released`);
         return EXIT.failed;
       }
       const slotRow = readAllocations().find((a) => a.engine === name && !a.status.startsWith("retired"));

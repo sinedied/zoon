@@ -5,7 +5,7 @@
  *   `npm run opz -- catalog`, which checks the release first), under the plug id it was tested with.
  * - Dev server only (`npm run dev`): engines still in progress are added from `build/<name>.engine` (written by
  *   `npm run opz -- build`), so a fresh build can be tried on an OP-Z; so are the test engines of
- *   `dev/test-engines/` (they share one probe identity: the newest build wins).
+ *   `dev/engines/test/` (they share one probe identity: the newest build wins).
  *
  * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md` (its status
  * and the row's place), for the engines page. Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a
@@ -41,7 +41,7 @@ export interface CatalogOptions {
   /** Also embed work in progress from `build/` (dev server). */
   includeBuilds?: boolean;
   /**
-   * With `includeBuilds`: also embed the builds of the test engines in this folder (`dev/test-engines/`). They share
+   * With `includeBuilds`: also embed the builds of the test engines in this folder (`dev/engines/test/`). They share
    * one probe identity (one plug id), so only the newest build per plug id is kept, and never one whose id an engine
    * of the catalog already has.
    */
@@ -165,7 +165,7 @@ function findTestEngines(testDir: string, taken: ReadonlySet<number>): Found[] {
     const mtimeMs = statSync(built).mtimeMs;
     const best = newest.get(manifest.plug.id);
     if (best && best.mtimeMs >= mtimeMs) continue;
-    const entry = entryFrom(dir, `dev/test-engines/${folder}`, manifest, built, `test engine ${folder}`);
+    const entry = entryFrom(dir, `dev/engines/test/${folder}`, manifest, built, `test engine ${folder}`);
     newest.set(manifest.plug.id, { entry, folder: dir, mtimeMs, files: sources(dir, manifest, built) });
   }
   return [...newest.values()];
@@ -186,7 +186,7 @@ export function readCatalog(enginesDir: string, options: CatalogOptions = {}): C
 
 export function catalogPlugin(
   enginesDir = resolve(import.meta.dirname, "../../../engines"),
-  testEnginesDir = resolve(import.meta.dirname, "../../../dev/test-engines"),
+  testEnginesDir = resolve(import.meta.dirname, "../../../dev/engines/test"),
 ): Plugin {
   let includeBuilds = false;
   return {

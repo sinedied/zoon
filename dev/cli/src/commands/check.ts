@@ -17,7 +17,7 @@ import { EXIT, exists, guard, parse } from "../engine/util.ts";
 
 const usage = `usage: opz check [engine-dir...] [--no-device] [--toolchain DIR] [--json]
 
-The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/test-engines/*/ with a
+The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/engines/test/*/ with a
 plug.json, and the SDK templates):
   manifest  plug.json and presets.json against the schema (packages/core/src/engine/manifest.ts)
   sim       every tests/*.scn in opzsim with the ABI checks; warnings fail too

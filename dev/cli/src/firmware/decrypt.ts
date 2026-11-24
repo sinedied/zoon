@@ -1,6 +1,7 @@
 /**
  * `opz firmware decrypt`: decrypt the user's own copy of TE's update package offline, check it, and write the ZIP,
- * its files and dump.json under dev/firmware-dump/<version>/zfw/. Port of op-free's tools/opz_zfw.py.
+ * its files and dump.json under dev/firmware-dump/<version>/zfw/. Initial format notes from op-free's
+ * `tools/opz_zfw.py`.
  *
  * Checks, stopping at the first failure: package size and SHA-256 (or --allow-unknown); decryption; the ZIP's
  * structure; every entry's CRC-32 (our own); for a known version, the SHA-256 of firmware/blackfin/bin/opz.ldr.

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -36,27 +36,36 @@ describe("allocation table", () => {
     expect([...used.slots.keys()].sort()).toEqual([26, 58]);
     expect(used.ids.get(62901)).toBe("bass");
   });
+
+  it("does not reserve inactive engines", () => {
+    const dir = join(root, "dev", "engines", "inactive", "parked");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "plug.json"), JSON.stringify({ name: "parked", memoryslot: 57, plug: { id: 62950 } }));
+    const used = usedResources(root);
+    expect(used.slots.has(57)).toBe(false);
+    expect(used.ids.has(62950)).toBe(false);
+  });
 });
 
 describe("picking", () => {
   it("takes zoon's slots top down and skips used ones", () => {
     const used = new Map<number, string>();
-    expect(pickSlot(used, 5)).toBe(58);
-    used.set(58, "a");
-    expect(pickSlot(used, 5)).toBeNull();
-    expect(pickSlot(used, 10)).toBe(26);
-    used.set(26, "b");
-    expect(pickSlot(used, 10)).toBe(25);
-    expect(pickSlot(used, 50)).toBe(2);
-    used.set(2, "c");
-    expect(pickSlot(used, 50)).toBe(1);
+    expect(pickSlot(used, 5)).toBe(87);
+    used.set(87, "a");
+    expect(pickSlot(used, 5)).toBe(86);
+    expect(pickSlot(used, 10)).toBe(57);
+    used.set(57, "b");
+    expect(pickSlot(used, 10)).toBe(56);
+    expect(pickSlot(used, 50)).toBe(7);
+    used.set(7, "c");
+    expect(pickSlot(used, 50)).toBe(6);
   });
 
-  it("refuses TE, op-free, used and unproven slots", () => {
-    const used = new Map([[58, "fuzz"]]);
-    expect(slotRefusal(58, used)).toMatch(/taken by fuzz/);
+  it("refuses TE, used and unproven slots", () => {
+    const used = new Map([[87, "fuzz"]]);
+    expect(slotRefusal(87, used)).toMatch(/taken by fuzz/);
     expect(slotRefusal(61, used)).toMatch(/teenage engineering/);
-    expect(slotRefusal(84, used)).toMatch(/op-free/);
+    expect(slotRefusal(84, used)).toBeNull();
     expect(slotRefusal(95, used)).toMatch(/not proven safe/);
     expect(slotRefusal(0, used)).toMatch(/never use it/);
     expect(slotRefusal(25, used)).toBeNull();

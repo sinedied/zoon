@@ -208,9 +208,9 @@ describe("verifyEngine", () => {
     expect(verifyEngine(bytes, { slot: 58 }).errors.join()).toMatch(/no export table/);
   });
 
-  it("refuses teenage engineering's and op-free's slots and slots above 89", () => {
+  it("refuses teenage engineering's slots and slots above 89", () => {
     expect(verifyEngine(packElf(makeEngineElf({ slot: 61 })), { slot: 61 }).errors.join()).toMatch(/delay/);
-    expect(verifyEngine(packElf(makeEngineElf({ slot: 87 })), { slot: 87 }).errors.join()).toMatch(/op-free/);
+    expect(verifyEngine(packElf(makeEngineElf({ slot: 87 })), { slot: 87 }).errors).toEqual([]);
     expect(verifyEngine(packElf(makeEngineElf({ slot: 90 })), { slot: 90 }).errors.join()).toMatch(/not proven safe/);
   });
 

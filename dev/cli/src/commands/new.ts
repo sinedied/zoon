@@ -6,9 +6,9 @@ import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
 const usage = `usage: opz new <name> --kind synth|drum|fx [--tape] [--size 5|10|50] [--slot N] [--plug-id ID] [--dir DIR] [--dry-run] [--json]
 
 Start an engine from the SDK template of its kind: engines/<name>/ with <name>.c, plug.json, presets.json,
-tests/*.scn (and their golden hashes), README.md. Picks the next free plug id (from 62900; the engine keeps it for
-life, released or not) and the next free memory slot of zoon's range, top down: the 5 KB class, then 10 KB when it
-is full (dev/sdk/memory-slots.md), and records the slot there. Refuses teenage engineering's and op-free's engine names and slots, and slots above 89.
+tests/*.scn (and their golden hashes), README.md. Picks the next free plug id (from 62900) and the next free memory
+slot of zoon's range, top down: the 5 KB class, then 10 KB when it is full (dev/sdk/memory-slots.md), and records the
+slot there. Refuses teenage engineering's engine names and slots, and slots above 89.
 
   <name>          lowercase letters, digits and _, 2-24 characters (the device file is engines/<name>.engine)
   --kind K        synth (bass, lead, arp, chord), drum (kick, snare, perc, sample) or fx (FX1, FX2)
@@ -17,7 +17,7 @@ is full (dev/sdk/memory-slots.md), and records the slot there. Refuses teenage e
   --size KB       slot class: 5, 10 or 50
   --slot N        a specific free slot instead of the next one
   --plug-id ID    a specific free plug id (62000-62999) instead of the next one
-  --dir DIR       create <DIR>/<name>/ instead of engines/<name>/ (the slot is still recorded)
+  --dir DIR       create <DIR>/<name>/ instead of engines/<name>/ (except dev/engines/inactive, the slot is recorded)
   --dry-run       only print what would be created
   --json          print the plan as JSON
 

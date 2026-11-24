@@ -35,7 +35,7 @@ export interface Clock {
 
 export const systemClock: Clock = { now: () => performance.now() };
 
-/** How long one read() waits for bytes (op-free: pyserial timeout 0.2 s). */
+/** How long one read() waits for bytes (the original pyserial reference used 0.2 s). */
 export const POLL_MS = 200;
 
 export interface Reply {

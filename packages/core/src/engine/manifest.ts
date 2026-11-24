@@ -6,9 +6,9 @@
 export type EngineKind = "synth" | "drum" | "fx";
 
 /**
- * Plug ids owned by zoon (op-free uses 60900–61499, TE stays below 200). An engine keeps the id `opz new` gave it
- * for life, released or not: the OP-Z re-imports a plug in place only under its id (a new id is a second plug,
- * and a plug can't be removed). `opz new` hands them out from `next`; 62901 is the test engines' shared probe.
+ * Plug ids owned by zoon. An engine keeps the id `opz new` gave it after it has been installed: the OP-Z
+ * re-imports a plug in place only under its id (a new id is a second plug, and a plug can't be removed).
+ * `opz new` hands them out from `next`; 62901 is the test engines' shared probe.
  */
 export const PLUG_IDS = { first: 62000, last: 62999, next: 62900 } as const;
 
@@ -22,7 +22,7 @@ export const TRACKMASK = {
 } as const;
 
 export interface PlugRecord {
-  /** zoon's 62000–62999 (PLUG_IDS), the engine's for life. */
+  /** zoon's 62000–62999 (PLUG_IDS). Keep it after the engine has been installed. */
   id: number;
   /** Re-imported by the OP-Z only when it increases. One byte on the device: keep below 128. */
   version: number;

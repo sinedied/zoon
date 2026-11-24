@@ -1,15 +1,15 @@
 # Test engines
 
 Engines that exist to test the host, not to play: they are never released or added to the app's release catalog
-(which reads only [engines/](../../engines/README.md)), and are built and checked with the same `opz` commands as any
-engine (`npm run opz -- check|sim|crashcheck|cycles dev/test-engines/<name>`; `opz check` with no argument includes
+(which reads only [engines/](../../../engines/README.md)), and are built and checked with the same `opz` commands as any
+engine (`npm run opz -- check|sim|crashcheck|cycles dev/engines/test/<name>`; `opz check` with no argument includes
 them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the Sounds tab, on a
 spare project.
 
 | Folder | What it tests |
 |---|---|
-| [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../docs/open-questions.md), "Hardware A/B checklist") |
-| [param_probe](param_probe/README.md) | the extra-parameter routes of [the opz-engine skill](../../.agents/skills/opz-engine/references/extra-params.md) (a drum engine with plug flag `0x04`) |
+| [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../../docs/open-questions.md), "Hardware A/B checklist") |
+| [param_probe](param_probe/README.md) | the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md) (a drum engine with plug flag `0x04`) |
 
 ## One identity for every test engine
 
@@ -32,4 +32,4 @@ adding another:
 **Highest version given so far: 2** (`param_probe`; `host_probe` has 1). Installing `host_probe` again after
 `param_probe` needs 3.
 
-The slot's row in [dev/sdk/memory-slots.md](../sdk/memory-slots.md) is the shared test identity.
+The slot's row in [dev/sdk/memory-slots.md](../../sdk/memory-slots.md) is the shared test identity.

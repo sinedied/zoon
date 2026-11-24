@@ -252,7 +252,7 @@ describe("Opz.install", () => {
     for (const [b, why] of cases) await expect(opz.install([b]), why.source).rejects.toThrow(why);
     await opz.install([bundle("zoo_a")]);
     await expect(opz.install([bundle("zoo_b")])).rejects.toThrow(/belongs to engines\/zoo_a.engine|memory slot 57/);
-    // another project's engine with the same file name (op-free's echo, plug 60901)
+    // another project's engine with the same file name
     const plugs = fake.plugs();
     plugs.plugs.push({ id: 60901, engine: "engines/echo.engine", samples: "", flags: 1, version: 1 });
     plugs.engines.push({ path: "engines/echo.engine", memoryslot: 85, version: 1 });

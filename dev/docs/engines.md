@@ -1,9 +1,10 @@
 # Engines
 
 The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and zoon's build
-pipeline. Source: op-free `sdk/docs/engine-abi.md`, `memory-slots.md`, `research/cpu-budget.md`,
-`research/toolchain-setup.md`, corrected by zoon's own reading of the OS and TE's engines ([host.md](host.md):
-what the OS does with each parameter, and the engine contract). zoon's own SDK (`dev/sdk`: headers, templates,
+pipeline. Initial research references included op-free's `sdk/docs/engine-abi.md`, `memory-slots.md`,
+`research/cpu-budget.md`, and `research/toolchain-setup.md`; the implementation below is zoon's own reading of the
+OS and TE's engines ([host.md](host.md): what the OS does with each parameter, and the engine contract). zoon's own
+SDK (`dev/sdk`: headers, templates,
 linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`dev/cli`) implement this. Labels:
 [README](README.md#evidence-labels).
 
@@ -168,7 +169,7 @@ Reach tables only through `cb` (addresses are version-specific). **Sequencer key
 
 Not exposed: swing, per-track step/length/position.
 
-## Rules (condensed from op-free engine-abi §6)
+## Rules
 
 1. Everything (code, constants, globals, export table, strings) inside the slot window. One code image serves every
    voice and track: per-voice data in `state`, globals only for truly global data.
@@ -204,12 +205,12 @@ missing → 0) [code]:
 | | Slots |
 |---|---|
 | **TE (never use)** | 4 ep · 9 tapetwo, 10 sampleplayergain, 13 fm003b, 16 saw013a, 18 organ, 27 analoga · 59 chord, 60 chorus, 61 delay, 62 digital, 66 reverb, 68 synthsampler, 70 volt, 77 electric, 78 dist, 79 crush, 82 ministringshort, 83 cluster, 88 chorus2, 89 fdnreverb |
-| op-free (avoid: a user may run both) | 50 KB 7, 6, 5, 3 · 10 KB 57→28 · 5 KB 87→84, 81, 80, 76→71, 69, 67, 65→63 |
-| **zoon** (allocated top down; authority `dev/sdk/memory-slots.md`, `packages/core` `ZOON_SLOTS`) | 50 KB **2** (op-free's last, taken when zoon's range ran out), **1** · 10 KB **26→19, 17, 15, 14, 12, 11, 8** · 5 KB **58**. Slot 0 is the missing-slot fallback: avoid |
+| **zoon** (every proven non-TE slot, allocated top down; authority `dev/sdk/memory-slots.md`, `packages/core` `ZOON_SLOTS`) | 50 KB **7, 6, 5, 3, 2, 1** · 10 KB **57→8 excluding TE** · 5 KB **87→58 excluding TE**. Slot 0 is the missing-slot fallback: avoid |
 
-Rules: **one engine per slot, ever** (all `plugs.json` engines load at boot; the later path overwrites the earlier,
-whose pointers then jump into foreign code). **Removing a plug never frees its slot** (orphan definitions still
-load). Never reuse a TE engine path or name. A binary is valid for one slot only (no relocation).
+Rules: **one installed engine per slot, forever on that unit** (all `plugs.json` engines load at boot; the later path
+overwrites the earlier, whose pointers then jump into foreign code). **Removing a plug never frees its slot on the
+unit** (orphan definitions still load). A never-installed source in `dev/engines/inactive/` reserves nothing in the
+repository. Never reuse a TE engine path or name. A binary is valid for one slot only (no relocation).
 
 ## CPU budget
 

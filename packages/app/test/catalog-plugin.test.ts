@@ -29,11 +29,11 @@ function engines(plugId: number, where: "dist" | "build", corrupt = false): stri
   return root;
 }
 
-/** engines/ (one dev build with `engineId`, or none) and test-engines/ with two builds sharing the probe id 62901. */
+/** engines/ (one dev build with `engineId`, or none) and dev/engines/test/ with two shared-probe builds. */
 function withTestEngines(engineId = 0): { enginesDir: string; testEnginesDir: string } {
   root = mkdtempSync(join(tmpdir(), "oz-catalog-"));
   const enginesDir = join(root, "engines");
-  const testEnginesDir = join(root, "test-engines");
+  const testEnginesDir = join(root, "dev", "engines", "test");
   mkdirSync(enginesDir);
   if (engineId) engine(enginesDir, "fx_fixture", engineId, "build");
   engine(testEnginesDir, "older_probe", 62901, "build", false, 1_000_000);

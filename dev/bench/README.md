@@ -33,7 +33,8 @@ it); a build error turns the status dot red and the last good build keeps playin
 Top to bottom, in one column on a phone:
 
 - **Nav bar:** the engine picker (the engines of `engines/`, grouped synth, drum, fx; a kind without an engine has no
-  group; never the SDK templates or `dev/test-engines`; an effect for the tape reads "name [tape]", a **tape** pill in
+  group; never the SDK templates, `dev/engines/test`, or `dev/engines/inactive`; an effect for the tape reads "name
+  [tape]", a **tape** pill in
   the phone menu and next to the engine's name); one status dot for the build and the checks (green ok, neutral
   while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors, the engine
   crashing (a WebAssembly trap or the call stack overflowing, also while it loads: on an OP-Z it reboots the unit) or

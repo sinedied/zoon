@@ -22,11 +22,11 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 ## Procedure
 
 1. **Scaffold, never hand-pick ids or slots.** `npm run opz -- new <name> --kind synth|drum|fx` (add `--dry-run` to
-   preview, `--size 10` if the code won't fit 5 KB). It picks a free plug id (the engine's for life) and memory slot,
+   preview, `--size 10` if the code won't fit 5 KB). It picks a free plug id and memory slot; keep both once installed,
    records the slot in `dev/sdk/memory-slots.md` and adds an `in development` row to the status table of
-   `engines/README.md`. Name: lowercase, digits, `_`; never a TE or op-free engine name.
+   `engines/README.md`. Name: lowercase, digits, `_`; never a TE engine name.
    An effect made for the tape track: `--kind fx --tape` (trackmask 0x400, `"tape": true`, a tape scenario).
-   Test engines (`dev/test-engines/`) are the exception: they share the probe identity (AGENTS.md), never `opz new`.
+   Test engines (`dev/engines/test/`) are the exception: they share the probe identity (AGENTS.md), never `opz new`.
 2. **Before writing DSP, read [references/kinds.md](references/kinds.md)** for the rules of the engine's kind, and
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
    need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.
@@ -87,7 +87,7 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
 - **The OS never applies pan or level** (`params[10]`, `[11]`): instruments apply them with velocity
   (`opz_voice_gains`), effects as the wet return's balance and level (`opz_balance`; on FX1/FX2 the OS pins them
   to centre and full, only the LFO moves them). Effects output wet only; the
-  dry signal is the OS's (FX byte 12). Ignoring this is why op-free engines have dead level/pan knobs.
+  dry signal is the OS's (FX byte 12). An engine that omits its level/pan gains has dead mix knobs.
 - **Contract warnings** (`opz sim`): P1/P2, level, pan, velocity or pitch that change nothing, a skipped
   `updateParametersADSR`, a read of a host parameter or of the filter knobs without flag `0x04`. Fix the engine; only
   if the behaviour is intended, list it in the scenario with `allow p1|p2|level|pan|pitch|velocity|filter|host|env`.
@@ -118,8 +118,9 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
 - **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
   asm, compare `opz cycles --json`'s `outHash` per case with a copy whose asm is turned off (dev/sim/README.md §
   The device bench).
-- **One engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines in one
-  slot overwrite each other. Don't reuse or move a released engine's slot.
+- **One installed engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines
+  in one slot overwrite each other. Don't reuse or move an installed/released engine's slot. A never-installed source
+  folder in `dev/engines/inactive/` does not reserve its old slot.
 - **No version bump = no update:** the OP-Z only re-imports a plug whose version increased; replacing an engine
   that is already loaded also needs an OP-Z restart.
 - The simulator's cycle counts are a floor and its fixed-point helpers match the device by design, not by proof:

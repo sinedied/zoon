@@ -47,7 +47,7 @@ in a markdown report with plots.
   --mixer D,S,P,M  the mixer as set on the OP-Z for the run (drum, synth, punch, master bytes), over the project's
   --midi NAME      the MIDI output whose name contains NAME (default OP-Z)
   --audio NAME     the audio input whose name contains NAME (default OP-Z)
-  --engine DIR     the engine the simulator plays (default dev/test-engines/host_probe: a sine, or noise at P1 224; the
+  --engine DIR     the engine the simulator plays (default dev/engines/test/host_probe: a sine, or noise at P1 224; the
                    device's synth cancels out in the ratio measurements)
   --out DIR        the run folder (default dev/ab-runs/<time>-<sequence>/, git-ignored)
 
@@ -219,7 +219,7 @@ export default {
         pattern,
         warnings: [],
         reference: DEFAULT_REFERENCE,
-        engine: resolve(values.engine ?? join(ROOT, "dev/test-engines/host_probe")),
+        engine: resolve(values.engine ?? join(ROOT, "dev/engines/test/host_probe")),
         leadIn: 0,
       };
       if (values.project) {

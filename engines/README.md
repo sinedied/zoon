@@ -2,7 +2,8 @@
 
 zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this
 folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI
-(`npm run opz -- --help`). Test engines live in [dev/test-engines](../dev/test-engines/README.md).
+(`npm run opz -- --help`). Test engines live in [dev/engines/test](../dev/engines/test/README.md), and source kept for
+later work lives in [dev/engines/inactive](../dev/engines/inactive/README.md) without an active memory allocation.
 
 ## Status
 
@@ -14,26 +15,23 @@ An engine goes through three states:
   `icon.svg` and `doc` block: it is in the app's catalog and on its engines page.
 
 `opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
-first hardware test. An engine keeps its plug id through all three: a released engine updates the build tried on an
-OP-Z in place (raise the versions). CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required
-for a release. `opz catalog` checks the row. The engines page lists each kind in the table's order.
+first hardware test. An active engine keeps its plug id; once installed, a released engine updates the build tried on
+an OP-Z in place (raise the versions). A never-installed parked engine releases its repository id. CPU: `opz cycles`,
+in cycles per sample (per voice for synths and drums), required for a release. `opz catalog` checks the row. The
+engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
 | `supasaw` | synth | released | 121 per voice, 137 driven |
 | `pingpong` | fx | experimental | |
 | `tonic` | drum | in development | |
-| `thump` | drum | in development | |
-| `kicklab` | drum | in development | |
 | `gater` | tape fx | in development | |
 | `orbit` | tape fx | in development | |
-| `grit` | tape fx | in development | |
 | `ph3` | synth | released | 112–137 per voice by model, worst block 161 |
 | `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
-| `lush` | fx | in development | |
 | `buffer` | tape fx | in development | |
 
 ## Folder layout
@@ -54,7 +52,7 @@ engines/<name>/
 ```
 
 `<name>` is the device file name (`engines/<name>.engine` on the OP-Z): lowercase letters, digits and `_`, never a
-teenage engineering or op-free engine name.
+teenage engineering engine name.
 
 ## The engines page
 
@@ -99,7 +97,7 @@ an engine, the app checks the binary against its manifest with `verifyEngine(byt
 ## From idea to catalog
 
 ```bash
-npm run opz -- new fuzz --kind fx          # engines/fuzz/ from the template: its plug id for life, free memory slot
+npm run opz -- new fuzz --kind fx          # engines/fuzz/ from the template: free plug id and memory slot
 npm run opz -- sim engines/fuzz            # render the scenarios, listen to engines/fuzz/build/sim/renders/
 npm run opz -- golden engines/fuzz         # accept the renders
 npm run opz -- check engines/fuzz          # manifest, scenarios, goldens, device build

@@ -13,7 +13,8 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 | `dev/bench/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
-| `dev/test-engines/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
+| `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
+| `dev/engines/inactive/` | Engine source retained without an active slot reservation or default catalog/check inclusion |
 | `docs/brand/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg` |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine) |
 
@@ -52,8 +53,8 @@ npm run opz -- --help  # dev CLI
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
 - Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and
   `dev/cli` may reach a device.
-- **Every test engine uses the probe identity** (`dev/test-engines/`): name `host_probe`, plug id 62901, memory slot
+- **Every test engine uses the probe identity** (`dev/engines/test/`): name `host_probe`, plug id 62901, memory slot
   58 (5 KB). A plug can't be removed from an OP-Z (its definition and slot stay), so test engines replace each
   other instead of piling up. Don't run `opz new` for one: copy the identity into its `plug.json`, raise
   `engine_version` and `plug.version` past the highest version given so far (one shared counter, < 128, kept in
-  [dev/test-engines/README.md](dev/test-engines/README.md)) and restart the OP-Z after installing.
+  [dev/engines/test/README.md](dev/engines/test/README.md)) and restart the OP-Z after installing.

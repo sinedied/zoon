@@ -1,6 +1,6 @@
 /**
- * The OP-Z's hidden text commands: `F0 00 20 76 01 62 <~len & 0x7F> <ascii> F7` (Midi.cpp, op-free
- * research/architecture/04-hidden-and-unreleased.md; the notes' FUN_80040922). Only a whitelist may be built:
+ * The OP-Z's hidden text commands: `F0 00 20 76 01 62 <~len & 0x7F> <ascii> F7` (Midi.cpp; initial notes in op-free
+ * `research/architecture/04-hidden-and-unreleased.md` and the notes' FUN_80040922). Only a whitelist may be built:
  * `debug-crash`, `debug-save`, `restart-into-bootloader` and anything else are refused.
  */
 

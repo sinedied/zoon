@@ -8,7 +8,7 @@ needs; with no note the marked tracks pass untouched.
 | | |
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. In development: an effect on tape has not been heard on an OP-Z yet (H-R2) |
-| Slot | 2 (50 KB; op-free's last slot, taken when zoon's range ran out: [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
+| Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
 | Plug id | 62916, version 1 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | **momentary**: an effect plays from its note's start to its end (a held key, or a step's length on the tape's sequencer), then the marked tracks pass again. The last note wins; the same key struck again restarts its effect from there (a new capture). Delay, reverse delay and comb ring out after their note; any other key cuts their tail, the first key (F, no effect) too |

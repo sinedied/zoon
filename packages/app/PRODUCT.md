@@ -66,7 +66,7 @@ from a single HTML file on a phone.
 
 ## Evidence on Hand
 
-- The op-free research (proven/inferred labels) summarized in `dev/docs/`.
+- Initial op-free research notes (with proven/inferred labels), summarized alongside zoon's own findings in `dev/docs/`.
 - No testimonials, users, screenshots or press yet. Do not fabricate any.
 
 ## Product Principles

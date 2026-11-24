@@ -66,7 +66,7 @@ function readEngine(id: string, dir: string): EngineInfo | null {
   }
 }
 
-/** Every engine folder of engines/ with a plug.json (not the SDK templates, not dev/test-engines). */
+/** Every active engine folder of engines/ with a plug.json (not SDK templates, tests, or inactive source). */
 export function listEngines(root = ROOT): EngineInfo[] {
   const engines = join(root, "engines");
   const out: EngineInfo[] = [];

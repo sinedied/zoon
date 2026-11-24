@@ -2,7 +2,7 @@
 
 A test drum engine for the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md): each hit
 plays a short click, then a tone whose pitch reads the value of one source, so you can hear (or measure with a tuner)
-what an engine receives on a drum track. Not a musical engine: a test engine in `dev/test-engines`, using the shared
+what an engine receives on a drum track. Not a musical engine: a test engine in `dev/engines/test`, using the shared
 probe identity (name `host_probe`, plug id 62901, slot 58, [README](../README.md)), so installing it replaces
 `host_probe` and installing `host_probe` later replaces it. Plug flag `0x04` (the engine owns filter and resonance),
 to test that flag too.
@@ -28,7 +28,7 @@ above A2)`.
 
 Fixed envelope: 1.5 ms attack, 2 s hold, 0.2 s fall. Level, pan and velocity apply as usual; P1, P2 and the other
 knobs do nothing. Never calls `getPresetData` or `getSample`. The hardware steps are in
-[dev/docs/open-questions.md](../../docs/open-questions.md#8-extra-parameter-routes-param_probe).
+[dev/docs/open-questions.md](../../../docs/open-questions.md#8-extra-parameter-routes-param_probe).
 
 | | |
 |---|---|

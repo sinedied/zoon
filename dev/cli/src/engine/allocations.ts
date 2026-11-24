@@ -1,6 +1,6 @@
 /**
  * zoon's slot and plug id allocations: the table in dev/sdk/memory-slots.md (machine-readable, `opz new` appends
- * to it) plus every `engines/<name>/plug.json` and `dev/test-engines/<name>/plug.json`.
+ * to it) plus every `engines/<name>/plug.json` and `dev/engines/test/<name>/plug.json`.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";

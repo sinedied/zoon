@@ -29,7 +29,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | **Q-08** | Do flags `0x04`, `0x08`/`0x10` behave on the device as read? | engine manifests | [code, app + device] | One test engine, flags 4 then 24, rollback by version bump |
 | **Q-25/Q-27 (H-S1/H-S2)** | Does a third-party pack written one folder deep + our plug load and play; does our engine get its slices? | curated sample packs | [code] yes; first run failed on a two-level path (Q-49) | Tiny test kit at `samplepacks/<ours>.aif`, empty slot, skip probe, rollback by `remove` |
 | **Q-22/Q-33** | After a hang, does the power knob still cut power (PSoC)? | any risky test | OS never answers the PSoC in a hang [code]; units came back after power-off [proven] | Ask before tests that may hang |
-| **Q-ph3** | Why did `ph3` v1 hang the OP-Z (frozen screen, a buzz, no reboot, no log line)? Its `onNoteOn` called `sequencerGetValue` (playing, step, tick, and the tempo across gaps), divided twice and wrote a record the track's voices share. | the mechanism behind rule 6 of [engines.md](engines.md#rules-condensed-from-op-free-engine-abi-6) (the rule itself stands on the evidence) | From `system.log`, each install's CRC and the boots (an update to a loaded engine runs from the next boot) [proven 2026-11-12]: v1 froze in two sessions; the same code with the calls in `render` played 20 minutes of an accented pattern, and v3 played the pattern that froze v1. The getter is straight-line code (a jump table, loads, the tempo's 40–200 clamp; no loop, no lock) [code]; `bonze` writes a shared record and loops in `onNoteOn` and plays. `onNoteOn` runs in a task or inside a stolen voice's `Voice::render` [code] | A test engine (probe identity) calling `sequencerGetValue` in `onNoteOn` on every note, on a spare unit (it may hang) |
+| **Q-ph3** | Why did `ph3` v1 hang the OP-Z (frozen screen, a buzz, no reboot, no log line)? Its `onNoteOn` called `sequencerGetValue` (playing, step, tick, and the tempo across gaps), divided twice and wrote a record the track's voices share. | the mechanism behind rule 6 of [engines.md](engines.md#rules) (the rule itself stands on the evidence) | From `system.log`, each install's CRC and the boots (an update to a loaded engine runs from the next boot) [proven 2026-11-12]: v1 froze in two sessions; the same code with the calls in `render` played 20 minutes of an accented pattern, and v3 played the pattern that froze v1. The getter is straight-line code (a jump table, loads, the tempo's 40–200 clamp; no loop, no lock) [code]; `bonze` writes a shared record and loops in `onNoteOn` and plays. `onNoteOn` runs in a task or inside a stolen voice's `Voice::render` [code] | A test engine (probe identity) calling `sequencerGetValue` in `onNoteOn` on every note, on a spare unit (it may hang) |
 | **Q-24** | Why did a hardware crash leave no `crash0N.log`? | crash diagnosis | `system.log` stops, unit reboots, no exception line [proven] | Next crash: copy `systeminfo/` read-only |
 | **Q-45/46/47** | L2 speed for engine data; tasks' idle time (how far the overload line can move); Blackfin+ multiply on device | CPU mods, faster engines | probe engines built; idle counter read 0 [proven, wrong address?] | Probe engines (`opz_test_l2`, `opz_test_load`) |
 | Q-35, Q-40, Q-42 | Notes > 127 (garbage `pitch`); track bytes `+8/+11` (`+5` is most likely the FX timing, [content.md](content.md#project-files)); chains 14 or 15 | engines and project editing | see op-free | as listed there |
@@ -110,7 +110,7 @@ pan sweeps, then the pitch extremes together on note 127. It ends with all notes
    the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or
    sounds through a silence) and `systeminfo/`.
 
-**Test engine.** `dev/test-engines/host_probe` (the probe plug id 62901, slot 58; `opz_` names are op-free's; not in
+**Test engine.** `dev/engines/test/host_probe` (the probe plug id 62901, slot 58; `opz_` is an ordinary engine prefix; not in
 the app's catalog, so installing it needs its own route): P1 picks a mode
 at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine
 **ignoring** level, pan and velocity (64–127, item 4), a `mem` canary (128–191, item 9: 250 Hz when it writes,
@@ -230,9 +230,9 @@ Rollback: write the original project; tape + black key 1; restore the slot map.
 ### 8. Extra-parameter routes (param_probe)
 
 Settles the unproven drum routes (portamento, note style, note-off, octave pages, filter page, LFO on pitch, sample
-pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/test-engines/param_probe`
-(shared probe identity: [dev/test-engines](../test-engines/README.md); `npm run opz -- build
-dev/test-engines/param_probe`, then the dev app's Sounds tab, "test engine param_probe") on the kick track of a
+pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/engines/test/param_probe`
+(shared probe identity: [dev/engines/test](../engines/test/README.md); `npm run opz -- build
+dev/engines/test/param_probe`, then the dev app's Sounds tab, "test engine param_probe") on the kick track of a
 disposable project; restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 ×
 (semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says
 otherwise; one change at a time.

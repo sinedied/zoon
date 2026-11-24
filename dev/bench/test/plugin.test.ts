@@ -30,13 +30,14 @@ const work = mkdtempSync(join(tmpdir(), "zoon-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe("the dev server's engine plugin", () => {
-  it("lists the engines of engines/ only: not the SDK templates, not dev/test-engines", () => {
+  it("lists active engines only", () => {
     const root = join(work, "root");
     const copy = (from: string, to: string) =>
       cpSync(join(ROOT, from), join(root, to), { recursive: true, filter: (f) => !f.includes("/build") });
     copy("dev/sdk/templates/synth", "engines/saw");
     copy("dev/sdk/templates/drum", "dev/sdk/templates/drum");
-    copy("dev/sdk/templates/drum", "dev/test-engines/probe");
+    copy("dev/sdk/templates/drum", "dev/engines/test/probe");
+    copy("dev/sdk/templates/drum", "dev/engines/inactive/parked");
     mkdirSync(join(root, "engines/leftover/build"), { recursive: true });
     const list = listEngines(root);
     expect(list.map((e) => e.id)).toEqual(["engines/saw"]);
@@ -136,7 +137,7 @@ describe("the dev server's engine plugin", () => {
     expect(affected(join(ROOT, "engines/saw/build/wasm/saw.wasm"), active)).toEqual({ ids: [], rebuild: false });
     expect(affected(join(ROOT, "engines/saw/tests/basic.scn"), active)).toEqual({ ids: [], rebuild: false });
     expect(affected(join(ROOT, "dev/sdk/templates/synth/engine.c"), active)).toEqual({ ids: [], rebuild: false });
-    expect(affected(join(ROOT, "dev/test-engines/host_probe/host_probe.c"), active)).toEqual({
+    expect(affected(join(ROOT, "dev/engines/test/host_probe/host_probe.c"), active)).toEqual({
       ids: [],
       rebuild: false,
     });

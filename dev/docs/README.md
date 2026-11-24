@@ -2,10 +2,10 @@
 
 What zoon developers (humans and agents) must know about the teenage engineering OP-Z to build the backup/restore
 app, engines and, later, the curated custom firmware (CFW). Everything describes **firmware 1.2.45**, the only
-version researched. Distilled from the evidence-labelled research of
-[op-free](https://github.com/mutlisensor/op-free) (MIT); follow its paths (e.g. `research/samples.md`) for deep dives.
-[host.md](host.md) is zoon's own reading of the OS's audio chain and of TE's engines, and corrects op-free where they
-disagree (pan and level are the engine's).
+version researched. Initial references include the evidence-labelled research of
+[op-free](https://github.com/mutlisensor/op-free) (MIT), the firmware dump, and zoon's own code and hardware checks;
+follow its paths (e.g. `research/samples.md`) for deep dives into that research.
+[host.md](host.md) is zoon's own reading of the OS's audio chain and of TE's engines (pan and level are the engine's).
 
 ## Index
 

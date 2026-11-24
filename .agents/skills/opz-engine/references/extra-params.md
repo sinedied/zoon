@@ -3,7 +3,7 @@
 Open this when an engine needs more control than P1 and P2. The OS hands an engine more than two knobs: some words
 the host ignores on that kind of track, the note, the velocity, the track, the sequencer's clock and a few
 callbacks. Routes below work on stock firmware 1.2.45. Evidence labels: `dev/docs/README.md` § Evidence labels;
-the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/test-engines/param_probe`).
+the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/engines/test/param_probe`).
 
 ## Every kind
 

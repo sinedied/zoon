@@ -1,6 +1,6 @@
 /**
  * The real serial link (the `serialport` package, loaded only when a port is opened) and OP-Z port discovery.
- * Settings as op-free's opz_os_read.py: 115200 baud, 8N1, no flow control.
+ * Update-console serial settings: 115200 baud, 8N1, no flow control.
  */
 
 import { existsSync } from "node:fs";
@@ -27,7 +27,7 @@ async function listPorts(): Promise<PortInfo[]> {
   return SerialPort.list();
 }
 
-/** On macOS, the callout device (/dev/cu.*) rather than the dial-in one (/dev/tty.*), as op-free uses. */
+/** On macOS, the callout device (/dev/cu.*) rather than the dial-in one (/dev/tty.*). */
 function calloutPath(path: string): string {
   if (process.platform !== "darwin" || !path.startsWith("/dev/tty.")) return path;
   const cu = `/dev/cu.${path.slice("/dev/tty.".length)}`;

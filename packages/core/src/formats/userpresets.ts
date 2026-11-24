@@ -1,6 +1,6 @@
 /**
- * `config/userPresets.dat` on the content-mode disk: the OP-Z's store of presets saved by hand (op-free
- * core/src/userpresets.ts, research/presets.md). A u16 version (1), then exactly 200 records of 0x6dc bytes; a
+ * `config/userPresets.dat` on the content-mode disk: the OP-Z's store of presets saved by hand (initial notes from
+ * op-free `core/src/userpresets.ts` and `research/presets.md`). A u16 version (1), then exactly 200 records of 0x6dc bytes; a
  * record's plug id is the u32 at +0x6d8 (0 = free); slot s index i is 31 bytes at s·434 + i·31 (name 12 bytes,
  * NUL-terminated, 18 values, defaultOctave i8); preset masks u16[4] at 1736, user masks u16[4] at 1744. At boot the
  * OS loads the user-mask presets of installed plugs. Checked strictly; zoon only ever adds a record for a zoon

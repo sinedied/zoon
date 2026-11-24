@@ -40,8 +40,7 @@ record `+0`, below).
 | < 200 (≈ 1–153 used) | TE. Factory packs 71, 121–145; 146–149 control-track plugs without engine; unreleased ids 15, 16, 42, 66 (`engines/fmedit.engine`), 67 [code: TE's factory files] |
 | `crc32(samples path)` (any value) | the user's own samples, flag 2 [proven, 12 of 12] |
 | 60000+ | user plugs by convention [notes] |
-| 60900–60999 test, 61000–61399 released, **61400–61499** sample packs | op-free |
-| **62000–62999** (handed out from 62900, each engine's for life; 62901 the test engines' probe) | **zoon** (`packages/core` `PLUG_IDS`) |
+| **62000–62999** (handed out from 62900, kept after install; 62901 the test engines' probe) | **zoon** (`packages/core` `PLUG_IDS`) |
 
 Plug record limits: `samples` ≤ 95 characters; `flags` **one byte**; `version` **one byte, keep < 128** (the app
 compares it signed); engine `version` and `memoryslot` one byte each [code].
@@ -113,7 +112,7 @@ user-mask presets of `config/userPresets.dat` [code, proven]. Ways back after a 
 bit is set, for installed plugs. A wrong size/version → no user presets load that start, and the next hand-stored
 preset rewrites the file from RAM: the user's presets are lost [code]. `plugPresets.dat` has the same layout.
 
-**Bake rules** (op-free `presets bake`): content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask
+**Bake rules** (initially documented by op-free's `presets bake`): content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask
 bit past 13, parse→write round-trips; back the file up; change only zoon plug ids' records (a free id-0 record for
 a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in
 place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even

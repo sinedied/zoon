@@ -18,7 +18,7 @@ portamento knob and velocity drives the transient and the drive.
 | Decay | 20 ms – 2 s (squared), shortened by punch, lengthened by boom; each model has its own curve (exponential to held) |
 | Sustain | the hold: 0–500 ms at full level before the decay (squared) |
 | Release → **CHARACTER** | 0 clean · 64 **warm** (drive, even harmonics) · 128 **transient noise** (a louder, longer click and noise burst) · 192 **FM grit** · 255 **destroyed** (sine folder, hard clip, bit crusher, a darker tone, the clean body under it). One continuous path per model, linear between those five points |
-| Portamento → **transient length** | hold track + red dial: from a tick (0) to a ~60 ms burst (255). Glide does nothing on a drum track, so zoon uses the word ([extra parameters](../../.agents/skills/opz-engine/references/extra-params.md), Drum) |
+| Portamento → **transient length** | hold track + red dial: from a tick (0) to a ~60 ms burst (255). Glide does nothing on a drum track, so zoon uses the word ([extra parameters](../../../../.agents/skills/opz-engine/references/extra-params.md), Drum) |
 | Velocity | level as TE's engines, plus the transient's level and the drive (neutral at 100, the sequencer's default); the velocity step component moves them per step |
 | Filter, resonance, sends, LFO | the OP-Z's own (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (70 %); the output is capped 2 dB over the clean body's peak, about −11 dBFS at level 200, velocity 100, −7 dBFS at most |
@@ -45,7 +45,7 @@ can't target CHARACTER (only attack on that page); it can target P1 and P2.
 
 ## The sound as data: tables and tweaks
 
-The voicing lives in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)):
+The voicing lives in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
 constants on the OP-Z, live in the workbench (`npm run bench`, the **tables** section), saved back with **save as
 defaults**. Then run `opz sim`, listen, `golden`, `check`, `crashcheck` and `cycles` again.
 
@@ -74,7 +74,7 @@ drive).
 - **Repeats are identical.** The phases, the filters and the noise restart at each note (one noise per key).
 - **Not yet proven on hardware:** no custom drum engine has run on an OP-Z yet, nor has the portamento word's
   delivery on a drum track (both are read from the OS's code). Try it in a spare project first;
-  [param_probe](../../dev/test-engines/param_probe/README.md) checks the portamento word on its key 1.
+  [param_probe](../../test/param_probe/README.md) checks the portamento word on its key 1.
 
 Tests ([tests/](tests/)): `keys` (every key on the punch model, the edges of every octave page and beyond, each hit
 ends by itself), `character` (every model at CHARACTER 0, 64, 128, 192, 255), `p2` (every model at P2 0, 64, 128,
@@ -104,4 +104,4 @@ then mono), `groove` (a pattern through the OP-Z's chain moving across models an
 - The scratch buffers are shared by every voice (the OS renders voices one after the other, and each call writes
   what it reads); everything that lasts lives in the voice state.
 
-Our own DSP: no teenage engineering code or data. Shapers from [opz_shape.h](../../dev/sdk/include/opz_shape.h).
+Our own DSP: no teenage engineering code or data. Shapers from [opz_shape.h](../../../sdk/include/opz_shape.h).

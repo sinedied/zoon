@@ -3,7 +3,6 @@ import {
   type EngineManifest,
   engineNameProblem,
   inferSlot,
-  OP_FREE_SLOTS,
   slotClassOf,
   slotProblem,
   slotWindow,
@@ -54,25 +53,23 @@ describe("memory slots", () => {
     expect(inferSlot([[0x1000, 4]])).toBeNull();
   });
 
-  it("keeps zoon's range clear of teenage engineering, op-free and unproven slots", () => {
+  it("keeps zoon's range clear of teenage engineering and unproven slots", () => {
     for (const [kb, slots] of Object.entries(ZOON_SLOTS)) {
       for (const s of slots) {
         expect(slotProblem(s)).toBeNull();
         expect(slotClassOf(s)).toBe(Number(kb));
         expect(TE_SLOTS[s]).toBeUndefined();
-        expect(OP_FREE_SLOTS).not.toContain(s);
       }
     }
-    // every slot 1-89 is TE's, op-free's or zoon's
+    // every slot 1-89 is TE's or zoon's
     const ours = Object.values(ZOON_SLOTS).flat();
-    for (let s = 1; s <= 89; s++)
-      expect(Boolean(TE_SLOTS[s]) || OP_FREE_SLOTS.includes(s) || ours.includes(s)).toBe(true);
+    for (let s = 1; s <= 89; s++) expect(Boolean(TE_SLOTS[s]) || ours.includes(s)).toBe(true);
   });
 
   it("explains why a slot is refused", () => {
     expect(slotProblem(0)).toMatch(/without a memory slot/);
     expect(slotProblem(61)).toMatch(/teenage engineering's delay/);
-    expect(slotProblem(57)).toMatch(/op-free/);
+    expect(slotProblem(57)).toBeNull();
     expect(slotProblem(90)).toMatch(/not proven safe/);
     expect(slotProblem(256)).toMatch(/aliases slot 0/);
     expect(slotProblem(58)).toBeNull();
@@ -80,15 +77,15 @@ describe("memory slots", () => {
 });
 
 describe("engine names", () => {
-  it("refuses bad, teenage engineering and op-free names", () => {
+  it("refuses bad and teenage engineering names", () => {
     expect(engineNameProblem("fuzz")).toBeNull();
     expect(engineNameProblem("Fuzz")).toMatch(/lowercase/);
     expect(engineNameProblem("x")).toMatch(/2–24/);
     for (const n of ["delay", "sampleplayergain", "tapetwo", "synthsampler", "reverb", "chorus", "dist", "crush"]) {
       expect(engineNameProblem(n)).toMatch(/teenage engineering/);
     }
-    expect(engineNameProblem("swirl")).toMatch(/op-free/);
-    expect(engineNameProblem("opz_test_sine")).toMatch(/op-free/);
+    expect(engineNameProblem("swirl")).toBeNull();
+    expect(engineNameProblem("opz_test_sine")).toBeNull();
   });
 });
 

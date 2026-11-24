@@ -53,7 +53,7 @@ Each family has its own path; P2 = 85 plays the kit as voiced.
 
 ## The sound as data: tables and tweaks
 
-The kit and the paths live in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)):
+The kit and the paths live in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
 constants on the OP-Z, live in the workbench (`npm run bench`, the **tables** section, where the kit follows the key
 you play), saved back with **save as defaults**. Then run `opz sim`, listen, `golden`, `check`, `crashcheck` and
 `cycles` again.
@@ -107,4 +107,4 @@ then the sweeps, the transient and the chain) and runs thump's stages (body with
 folder, destruction, tone and clean, output), each a small loop run only when it does something.
 
 Our own DSP: no teenage engineering code or data. P1's mapping is TE's drum sampler's as op-free read it
-(`research/samples.md` §8). Shapers from [opz_shape.h](../../dev/sdk/include/opz_shape.h).
+(`research/samples.md` §8). Shapers from [opz_shape.h](../../../sdk/include/opz_shape.h).

@@ -133,7 +133,7 @@ describe("bakeUserPresets", () => {
     expect(() => bakeUserPresets(null, [{ plugId: 62001, presets: octave }])).toThrow(/default octave/);
   });
 
-  it("writes a new record as op-free's proven bake does", () => {
+  it("writes a new record in the historically verified layout", () => {
     type Sparse = { size: number; runs: [number, string][] };
     type Engine = { manifest: { plug: { id: number } }; presets: Preset[] };
     const v = JSON.parse(readFileSync(new URL("./vectors/userpresets.json", import.meta.url), "utf8")) as {
@@ -148,7 +148,7 @@ describe("bakeUserPresets", () => {
     const c = v.cases.find((x) => x.name === "bake")!;
     const before = expand(c.before);
     const after = expand(c.after);
-    // vperc (61017, op-free's range) had no record: op-free gave it record 2. The same bake under a zoon id.
+    // The third-party vperc fixture (61017) had no record; the historical fixture used record 2.
     const vperc = v.engines.vperc;
     expect(readU32le(after, RECORD(2) + 1752)).toBe(vperc.manifest.plug.id);
     const bake = bakeUserPresets(before, [{ plugId: 62001, presets: vperc.presets }]);

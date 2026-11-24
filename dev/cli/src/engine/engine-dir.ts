@@ -65,9 +65,14 @@ export function listEngines(root = ROOT): string[] {
   return engineFolders(paths(root).engines);
 }
 
-/** The test engines under dev/test-engines/ (the shared probe identity, never in the catalog), sorted. */
+/** The test engines under dev/engines/test/ (the shared probe identity, never in the catalog), sorted. */
 export function listTestEngines(root = ROOT): string[] {
   return engineFolders(paths(root).testEngines);
+}
+
+/** Dormant engines kept out of active allocation, release, catalog, and default checks. */
+export function listInactiveEngines(root = ROOT): string[] {
+  return engineFolders(paths(root).inactiveEngines);
 }
 
 function engineFolders(dir: string): string[] {

@@ -1,6 +1,6 @@
 /**
- * The OP-Z bootloader's update-mode serial console (hold SCREEN at power-on), after op-free's
- * tools/opz_os_read.py and research/update-console.md.
+ * The OP-Z bootloader's update-mode serial console (hold SCREEN at power-on), initially informed by op-free's
+ * `tools/opz_os_read.py` and `research/update-console.md`.
  *
  * SAFETY: the console is a root shell. Type 0x15 formats the NAND on its header alone; 0x11, 0x29 and 0x37 write,
  * delete or rename files; 0x10 and 0x14 write SPI flash; 0x23 installs firmware; 0x31 runs code. This module can
@@ -50,8 +50,8 @@ export type ReadName = (typeof READ_NAMES)[number];
  * The longest name a 0x19 frame may carry. The bootloader copies the name byte by byte, with no length check, into
  * a 64-byte field (0x82852e74; the next name field starts at 0x82852eb4), so a name over 63 bytes overruns the
  * fields after it (SPI offset and length, the argument byte, the upload counter) [update-console.md §2]; the path it
- * then builds ("/yaffs2/" + name) has 256 bytes. op-free's MAX_NAME keeps names to 32 bytes, half the field, as a
- * margin on a boundary read from disassembly rather than tested; so do we.
+ * then builds ("/yaffs2/" + name) has 256 bytes. `MAX_NAME` keeps names to 32 bytes, half the field, as a margin on a
+ * boundary read from disassembly rather than tested.
  */
 export const MAX_NAME = 32;
 

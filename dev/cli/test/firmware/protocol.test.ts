@@ -31,7 +31,7 @@ function validPayload(type: number): Uint8Array {
 }
 
 describe("frames", () => {
-  it("are exactly op-free's five", () => {
+  it("has exactly the five whitelisted console frames", () => {
     expect(frameKey(PING)).toBe("c0 01 00 00 00 00 00");
     expect(frameKey(STATS)).toBe("c0 01 27 00 00 00 00");
     expect(frameKey(LIST)).toBe("c0 01 21 00 00 00 01 02");

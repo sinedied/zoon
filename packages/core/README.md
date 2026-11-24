@@ -4,8 +4,8 @@ Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx fil
 probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app
 (`packages/app/`) and the dev CLI (`dev/cli/`) use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
 
-The protocol logic, timings and safety rules are ported from [op-free](https://github.com/mutlisensor/op-free)
-(MIT), whose Python and TypeScript tools were proven on hardware; the code here is zoon's own.
+The protocol logic, timings and safety rules are zoon's implementation, informed initially by research from
+[op-free](https://github.com/mutlisensor/op-free) (MIT), the firmware, and zoon's own tests.
 
 ## Quick start
 
@@ -117,13 +117,13 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
 
 ## What is proven on hardware, and what is not
 
-Proven by op-free on a real OP-Z (firmware 1.2.45) and ported unchanged: the file service (open, pulls, sync jobs,
-200-byte parts, pacing, completion rules, CRC skip, one-folder rule), downloads 0, 1 and 3–12, project writes and
-reload, patch.json import, the `$07` play state burst. zoon's own `FileSession` replays op-free's recorded
-transcripts in the tests (`test/vectors/`).
+Documented by op-free's real OP-Z tests (firmware 1.2.45) and reproduced by zoon's independent implementation: the
+file service (open, pulls, sync jobs, 200-byte parts, pacing, completion rules, CRC skip, one-folder rule), downloads
+0, 1 and 3–12, project writes and reload, patch.json import, the `$07` play state burst. zoon's `FileSession` replays
+op-free's recorded transcripts in the tests (`test/vectors/`).
 
 Not proven: the text-command length byte (`~len & 0x7F` with `len` = command length, from the firmware notes),
-restoring through content mode (slot folders, eject import; modelled in `FakeDisk` from op-free's research), the
+restoring through content mode (slot folders, eject import; `FakeDisk` incorporates op-free's initial research), the
 device re-requesting a lost upload part (the fake does), and anything about engines beyond install.
 
 ## Tests

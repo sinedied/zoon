@@ -43,18 +43,14 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect(page.getByText("ABI checks: 0 errors")).toBeVisible();
 });
 
-test("an FX key table follows its persisted key selector", async ({ page }) => {
-  await open(page, "engines/lush");
-  const fx1 = page.getByRole("region", { name: "fx 1 · lush" });
-  const key = fx1.getByRole("slider", { name: "key" });
+test("an FX key table follows the selected tape key", async ({ page }) => {
+  await open(page, "engines/gater");
+  const tape = page.getByRole("region", { name: "tape · gater" });
   const rows = page.getByRole("group", { name: "table keys" }).getByRole("combobox", { name: "keys row" });
-  await expect(key).toHaveAttribute("aria-valuetext", "blur 5");
+  await expect(rows).toHaveValue("0");
+  await tape.getByRole("button", { name: "tape black key 3, ratchet 4" }).click();
   await expect(rows).toHaveValue("5");
-  await key.focus();
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
-  await expect(key).toHaveAttribute("aria-valuetext", "blur 8");
+  await tape.getByRole("button", { name: "tape black key 4, ping-pong 2" }).click();
   await expect(rows).toHaveValue("8");
 });
 

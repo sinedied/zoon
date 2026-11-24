@@ -50,21 +50,14 @@ export const TE_SLOTS: Readonly<Record<number, string>> = {
   89: "fdnreverb",
 };
 
-/**
- * Slots of the sibling project op-free: its engines (released and test) plus the rest of its allocation range, which
- * it keeps filling top down. A unit can carry both projects' engines, so zoon never takes these. Slot 2, the last
- * op-free would fill, moved to zoon when zoon's range ran out (dev/sdk/memory-slots.md).
- */
-export const OP_FREE_SLOTS: readonly number[] = [
-  3, 5, 6, 7, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
-  54, 55, 56, 57, 63, 64, 65, 67, 69, 71, 72, 73, 74, 75, 76, 80, 81, 84, 85, 86, 87,
-];
-
 /** zoon's own slots per class, in allocation order (top down). */
 export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
-  50: [2, 1],
-  10: [26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8],
-  5: [58],
+  50: [7, 6, 5, 3, 2, 1],
+  10: [
+    57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29,
+    28, 26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8,
+  ],
+  5: [87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 71, 69, 67, 65, 64, 63, 58],
 };
 
 export function slotClassOf(slot: number): SlotClassKb {
@@ -98,7 +91,7 @@ export function inferSlot(ranges: ReadonlyArray<readonly [number, number]>): num
 
 /**
  * Why zoon must not put an engine in this slot, or null when the slot is one zoon may use. Only safety rules
- * (TE, op-free, unproven or aliasing slots, slot 0); the allocation table decides which zoon engine owns it.
+ * (TE, unproven or aliasing slots, slot 0); the allocation table decides which zoon engine owns it.
  */
 export function slotProblem(slot: number): string | null {
   if (!Number.isInteger(slot) || slot < 0) return `memory slot ${slot} is not a slot number`;
@@ -107,6 +100,5 @@ export function slotProblem(slot: number): string | null {
   if (slot === 0) return "memory slot 0 is where a definition without a memory slot lands: never use it";
   const te = TE_SLOTS[slot];
   if (te) return `memory slot ${slot} is used by teenage engineering's ${te} engine`;
-  if (OP_FREE_SLOTS.includes(slot)) return `memory slot ${slot} belongs to op-free (a unit may carry its engines too)`;
   return null;
 }

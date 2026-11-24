@@ -1,4 +1,4 @@
-/** `opz new`: start an engine from an SDK template with a free plug id (its own for life) and memory slot. */
+/** `opz new`: start an engine from an SDK template with a free plug id and memory slot. */
 
 import { cpSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -170,14 +170,20 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
     }
     writeFileSync(file, fill(text, plan));
   }
-  recordAllocation(
-    { slot: plan.slot, engine: plan.name, plugId: plan.plugId, kind: plan.kind, status: "scaffolded" },
-    root,
-  );
-  const written = [...files.sort(), paths(root).slotsTable];
-  if (resolve(plan.dest, "..") === resolve(paths(root).engines)) {
+  const p = paths(root);
+  const parent = resolve(plan.dest, "..");
+  const inactive = parent === resolve(p.inactiveEngines);
+  const written = [...files.sort()];
+  if (!inactive) {
+    recordAllocation(
+      { slot: plan.slot, engine: plan.name, plugId: plan.plugId, kind: plan.kind, status: "scaffolded" },
+      root,
+    );
+    written.push(p.slotsTable);
+  }
+  if (parent === resolve(p.engines)) {
     const row = { engine: plan.name, kind: plan.tape ? "tape fx" : plan.kind, status: "in development" };
-    if (writeEngineStatus(row, root)) written.push(paths(root).statusTable);
+    if (writeEngineStatus(row, root)) written.push(p.statusTable);
   }
   return written;
 }

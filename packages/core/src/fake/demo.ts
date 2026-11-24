@@ -1,6 +1,6 @@
 /**
- * A factory-like OP-Z for the demo and the tests (adapted from op-free's site/src/loader/demo.ts): every drum and
- * synth slot filled, effects on fx 1 and fx 2 (slots 8–10 free), TE's tape on tape slot 1 and chorus on master slot 1,
+ * A factory-like OP-Z for the demo and the tests: every drum and synth slot filled, effects on fx 1 and fx 2
+ * (slots 8–10 free), TE's tape on tape slot 1 and chorus on master slot 1,
  * three of the user's own samples on the sample track (one in slot 4), ten projects (1–6 with used patterns) and the
  * content-mode config files. Plug ids, sample names and contents are made up; TE engine names appear only as strings.
  */
@@ -35,7 +35,7 @@ const SYNTHS = [
   "ministringshort",
 ];
 const FX = ["delay", "reverb", "fdnreverb", "chorus", "chorus2", "dist", "crush"];
-/** Memory slots of those engines (op-free sdk/docs/memory-slots.md, "Slots used by TE"). */
+/** Memory slots of the TE engines above. */
 const MEMORY: Record<string, number> = {
   analoga: 27,
   digital: 62,

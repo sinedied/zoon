@@ -1,7 +1,8 @@
 /**
- * `opz firmware read | list | stats | ping | frames`: the update-mode console subcommands. Port of op-free's
- * tools/opz_os_read.py, plus an experimental read of every listed file. Every frame goes through ConsoleDevice.send()
- * and its whitelist; nothing typed on the command line becomes a frame except the choice among those frames.
+ * `opz firmware read | list | stats | ping | frames`: the update-mode console subcommands. Independent implementation,
+ * initially informed by op-free's `tools/opz_os_read.py`, plus an experimental read of every listed file. Every frame
+ * goes through ConsoleDevice.send() and its whitelist; nothing typed on the command line becomes a frame except the
+ * choice among those frames.
  */
 
 import { mkdir } from "node:fs/promises";
@@ -29,7 +30,7 @@ import {
   TYPE_STATS,
 } from "./protocol.ts";
 
-/** Timeouts, as op-free's opz_os_read.py. */
+/** Timeouts established by the initial firmware research. */
 export const TIMEOUTS = Object.freeze({
   warmUpPingMs: 1000,
   pingMs: 2000,

@@ -1,8 +1,8 @@
 # The MIDI protocol
 
-SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Device-proven by
-opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise. Timings are op-free's (`core/src/session.ts`,
-`fileprotocol.ts`), which work on hardware. Labels: [README](README.md#evidence-labels).
+SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Initial observations came from
+opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise; zoon checked the timings in its implementation
+(`core/src/session.ts`, `fileprotocol.ts`). Labels: [README](README.md#evidence-labels).
 
 **One client at a time: close TE's OP-Z app.** Two clients fighting over the session break both [notes].
 
@@ -43,7 +43,7 @@ push : $52 (active 1)                               → $35 for syncjob.json (id
 close: $52 (active 0), $55
 ```
 
-| Step | op-free values (pacing and completion corrected by zoon from the firmware) |
+| Step | Initial values (pacing and completion checked by zoon against the firmware) |
 |---|---|
 | Server id | `0x4242` (any u16) |
 | Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |

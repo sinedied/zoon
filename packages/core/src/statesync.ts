@@ -1,9 +1,10 @@
 /**
  * StateSync, minimal and read-only: which project and pattern are active. The first `$00` hello of a StateSync
  * session makes the OP-Z send `$01`, then `$07` (play state: byte 17 = project × 16 + pattern, byte 19 = project),
- * `$0C` and part 0 of the active project's pattern bank (firmware 1.2.45, op-free research/patterns.md §5).
+ * `$0C` and part 0 of the active project's pattern bank (firmware 1.2.45; initially mapped in op-free
+ * research/patterns.md §5).
  *
- * Nothing is written and the bank is not acked (op-free's file session ignores it the same way, on hardware): the
+ * Nothing is written and the bank is not acked; initial hardware research observed the same behavior: the
  * OP-Z ends the session about 5 s after the last hello. A session still live from an earlier hello sends no new
  * `$07`; then this waits for it to expire and says hello again.
  */

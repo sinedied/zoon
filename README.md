@@ -144,7 +144,7 @@ safety rules are in [dev/docs/firmware.md](dev/docs/firmware.md).
 
 ## Credits
 
-zoon stands on the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens
-Smit and the op-z-engines contributors): how the OP-Z's file service, engines, projects, samples and firmware work,
-and the hardware checks behind them. op-free in turn credits the
+zoon began with the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens
+Smit and the op-z-engines contributors), alongside the OP-Z firmware dump and zoon's own implementation and hardware
+checks. op-free in turn credits the
 [opz-firmware-notes](https://github.com/ioma8/opz-firmware-notes) project.

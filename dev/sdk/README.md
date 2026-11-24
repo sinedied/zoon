@@ -157,7 +157,8 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
 `validateManifest` and `validatePresets` in `validate.ts`). Plug ids: zoon's 62000–62999; `opz new` picks one and
-the engine keeps it for life, released or not (the OP-Z updates a plug in place only under its id). A release
+the engine keeps it after install (the OP-Z updates a plug in place only under its id). A never-installed engine
+parked under `dev/engines/inactive/` releases its repository plug-id allocation. A release
 (`opz release`, `opz catalog`) needs a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
 [engines/README.md § The engines page](../../engines/README.md#the-engines-page). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
@@ -249,5 +250,5 @@ its kit and its P2 paths in two tables.
 
 ## Sources
 
-This SDK is zoon's own, written from the interface documentation of the sibling project op-free (MIT), whose
-reverse-engineering notes are the evidence for the ABI above. No teenage engineering code, engines, firmware or data.
+This SDK is zoon's own, initially informed by interface notes from op-free (MIT) and checked against the OP-Z
+firmware and hardware. No teenage engineering code, engines, firmware or data.
