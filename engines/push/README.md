@@ -12,8 +12,8 @@ much, from untouched at 0 to the full squeeze at 255.
 | P1 **amount** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); up to 255 every band's gain in dB (compression, lift and make-up) scales from none to full |
 | P2 **drive** | the OP-Z's own master drive, after the engine: push never reads it |
 | Filter, resonance | the OP-Z's own master filter, after the engine |
-| Memory | none (`memRequest` 0); 716 bytes of stack, 512 of them the band buffers |
-| CPU | 107.7 cycles per sample at most (109.8 in the worst block), 1.7 at P1 0 (`opz cycles`; master's budget: TE's chorus costs 116 there in every block, P1 0 included) |
+| Memory | none (`memRequest` 0); 720 bytes of stack, 512 of them the band buffers |
+| CPU | 107.2 cycles per sample at most (109.3 in the worst block), 1.7 at P1 0 (`opz cycles`; master's budget: TE's chorus costs 116 there in every block, P1 0 included) |
 
 Preset ([presets.json](presets.json)): `default`, P1 0 and the master bytes most projects hold (drive 0, filter open,
 the OS compressor's bytes 14 and 15 at 182 and 232): choosing push changes nothing until P1 turns. Master applies only
@@ -39,9 +39,9 @@ Each block runs as two halves of 32 frames (0.73 ms):
 2. **Gain**, per band: the peak in log2 (dB); an envelope that rises at once, holds a peak for `hold` (renewed by any
    level within 1 dB of it) and then releases (`release`). The hold spans a bass period, so the gain stays still on a
    sustained note instead of riding each cycle, which would distort it; every band holds, as the gentle crossovers
-   leave some bass in the mid and high bands. Then down by `ratio_down` above `above`, up by `ratio_up` below `below`,
-   the lift capped at `boost` and faded out under `floor` (12 dB) so silence and hiss stay down; plus the band's
-   make-up; all of it times P1. The half is measured before it is gained (a look-ahead of up to 32 frames). A rising
+   leave some bass in the mid and high bands. Then, each band with its own values, down by `ratio_down` above
+   `above`, up by `ratio_up` below `below`, the lift capped at `boost` and faded out under `floor` (12 dB) so silence
+   and hiss stay down; plus the band's make-up (`gain`); all of it times P1. The half is measured before it is gained (a look-ahead of up to 32 frames). A rising
    gain ramps across the half. A falling one drops at once past ~2 dB above its new value (an onset, which masks the
    step), then ramps the rest as fast as the band's value at the half's first frame allows without a click (its
    output moving under 2⁻¹¹ of full scale a frame): at once on a quiet band, over 8 frames or over the half on a loud
@@ -58,10 +58,13 @@ same bits: the simulator and the goldens run the C, `opz cycles --define PUSH_NO
 ## Tweaks
 
 Hidden constants, tuned in the workbench (`npm run bench`, `?engine=push`), baked into the device build:
-`xlow` 100 Hz, `xhigh` 2,500 Hz, `above` −22 dB, `ratio_down` 10:1, `below` −26 dB, `ratio_up` 4:1, `boost` 18 dB,
-`floor` −70 dB, `hold` 30 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +7 dB. The levels
-are band peaks against full scale. Versions 1 and 4 had `above` −24 and `below` −28; versions 2 and 3 `gain_high`
-+6; versions 1 and 2 an `attack` (0.5 ms) instead of the hold.
+`xlow` 100 Hz, `xhigh` 2,500 Hz; per band (`_low`, `_mid`, `_high`, listed band by band) `above` −22 dB,
+`ratio_down` 10:1, `below` −26 dB, `ratio_up` 4:1 (the same in every band so far) and the make-up `gain` +6, +5,
++7 dB; `boost` 18 dB, `floor` −70 dB, `hold` 30 ms, `release` 150 ms. The levels are band peaks against full scale.
+Each band's values are worked out once, in `init` (every block only in the workbench), so per-band settings cost no
+cycles. Versions 1 and 4 had `above` −24 and `below` −28; versions 2 and 3 `gain_high` +6; versions 1 and 2 an
+`attack` (0.5 ms) instead of the hold; versions 1 to 5 one `above`, `ratio_down`, `below` and `ratio_up` for all
+three bands.
 
 The OS multiplies push's output by its master level (×1.75 at 128, up to ×4) and clips hard at full scale after it:
 push's peaks sit around −9 dBFS at P1 255 and −5 dBFS at 128 on a full-scale mix, so a master level well above 128

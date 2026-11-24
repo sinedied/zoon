@@ -42,38 +42,130 @@
       "description": "mid / high crossover"
     },
     {
-      "name": "above",
+      "name": "above_low",
       "default": -22,
       "min": -48,
       "max": 0,
       "unit": "dB",
-      "description": "downward threshold: a band's peak above it is squashed"
+      "description": "low band: downward threshold: a band's peak above it is squashed"
     },
     {
-      "name": "ratio_down",
+      "name": "ratio_down_low",
       "default": 100,
       "min": 10,
       "max": 500,
       "decimals": 1,
       "unit": ":1",
-      "description": "downward ratio above the threshold"
+      "description": "low band: downward ratio above the threshold"
     },
     {
-      "name": "below",
+      "name": "below_low",
       "default": -26,
       "min": -72,
       "max": -6,
       "unit": "dB",
-      "description": "upward threshold: a band's peak below it is lifted"
+      "description": "low band: upward threshold: a band's peak below it is lifted"
     },
     {
-      "name": "ratio_up",
+      "name": "ratio_up_low",
       "default": 40,
       "min": 10,
       "max": 100,
       "decimals": 1,
       "unit": ":1",
-      "description": "upward ratio below the threshold"
+      "description": "low band: upward ratio below the threshold"
+    },
+    {
+      "name": "gain_low",
+      "default": 6,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "low band make-up"
+    },
+    {
+      "name": "above_mid",
+      "default": -22,
+      "min": -48,
+      "max": 0,
+      "unit": "dB",
+      "description": "mid band: downward threshold: a band's peak above it is squashed"
+    },
+    {
+      "name": "ratio_down_mid",
+      "default": 100,
+      "min": 10,
+      "max": 500,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "mid band: downward ratio above the threshold"
+    },
+    {
+      "name": "below_mid",
+      "default": -26,
+      "min": -72,
+      "max": -6,
+      "unit": "dB",
+      "description": "mid band: upward threshold: a band's peak below it is lifted"
+    },
+    {
+      "name": "ratio_up_mid",
+      "default": 40,
+      "min": 10,
+      "max": 100,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "mid band: upward ratio below the threshold"
+    },
+    {
+      "name": "gain_mid",
+      "default": 5,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "mid band make-up"
+    },
+    {
+      "name": "above_high",
+      "default": -22,
+      "min": -48,
+      "max": 0,
+      "unit": "dB",
+      "description": "high band: downward threshold: a band's peak above it is squashed"
+    },
+    {
+      "name": "ratio_down_high",
+      "default": 100,
+      "min": 10,
+      "max": 500,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "high band: downward ratio above the threshold"
+    },
+    {
+      "name": "below_high",
+      "default": -26,
+      "min": -72,
+      "max": -6,
+      "unit": "dB",
+      "description": "high band: upward threshold: a band's peak below it is lifted"
+    },
+    {
+      "name": "ratio_up_high",
+      "default": 40,
+      "min": 10,
+      "max": 100,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "high band: upward ratio below the threshold"
+    },
+    {
+      "name": "gain_high",
+      "default": 7,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "high band make-up"
     },
     {
       "name": "boost",
@@ -107,30 +199,6 @@
       "step": 10,
       "unit": "ms",
       "description": "envelope release"
-    },
-    {
-      "name": "gain_low",
-      "default": 6,
-      "min": -12,
-      "max": 12,
-      "unit": "dB",
-      "description": "low band make-up"
-    },
-    {
-      "name": "gain_mid",
-      "default": 5,
-      "min": -12,
-      "max": 12,
-      "unit": "dB",
-      "description": "mid band make-up"
-    },
-    {
-      "name": "gain_high",
-      "default": 7,
-      "min": -12,
-      "max": 12,
-      "unit": "dB",
-      "description": "high band make-up"
     }
   ]
 }
