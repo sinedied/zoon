@@ -1,0 +1,146 @@
+/*
+ * opz pool: an effect's traffic to its pool, counted on the host. The engine is compiled with clang's (or GCC's)
+ * -fsanitize=thread instrumentation and no sanitizer runtime: every load and store it makes calls one of the
+ * __tsan_* functions below, which count the accesses that land in the pool given to init, and the distinct 32-byte
+ * lines (the Blackfin data cache's line) they touch, per renderFX call. The device keeps the pool in external
+ * memory, which the Blackfin simulator doesn't time: this is the number behind that gap. The engine runs its C
+ * references here (no Blackfin asm): the same data, the asm may keep a little more in registers.
+ *
+ *   pool KEY TRACK BLOCKS WARMUP   one JSON line: per settled block, the accesses and lines (median, max)
+ *
+ * The case: the effect at FX key KEY on TRACK (8 FX1, 10 tape), P1 and P2 sweeping (periods 40 and 61 blocks) after
+ * 8 blocks, the bench's input (a -12 dBFS saw and a little noise); blocks before WARMUP are left out.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "opz_engine.h"
+
+static uintptr_t s_lo, s_hi;
+static uint64_t s_acc;
+static uint8_t *s_seen;
+static uint32_t s_lines;
+
+static void hit(const void *p, size_t n)
+{
+    uintptr_t a = (uintptr_t)p;
+    if (a < s_lo || a >= s_hi || !n) return;
+    s_acc++;
+    for (uintptr_t l = (a - s_lo) >> 5, e = (a + n - 1 - s_lo) >> 5; l <= e; l++)
+        if (!s_seen[l]) s_seen[l] = 1, s_lines++;
+}
+
+#define RW(n)                                                                                                          \
+    void __tsan_read##n(void *p) { hit(p, n); }                                                                        \
+    void __tsan_write##n(void *p) { hit(p, n); }                                                                       \
+    void __tsan_unaligned_read##n(void *p) { hit(p, n); }                                                              \
+    void __tsan_unaligned_write##n(void *p) { hit(p, n); }                                                             \
+    void __tsan_volatile_read##n(void *p) { hit(p, n); }                                                               \
+    void __tsan_volatile_write##n(void *p) { hit(p, n); }
+RW(1)
+RW(2)
+RW(4)
+RW(8)
+RW(16)
+void __tsan_read_range(void *p, size_t n) { hit(p, n); }
+void __tsan_write_range(void *p, size_t n) { hit(p, n); }
+void *__tsan_memcpy(void *d, const void *s, size_t n)
+{
+    hit(d, n);
+    hit(s, n);
+    return memcpy(d, s, n);
+}
+void *__tsan_memmove(void *d, const void *s, size_t n)
+{
+    hit(d, n);
+    hit(s, n);
+    return memmove(d, s, n);
+}
+void *__tsan_memset(void *d, int c, size_t n)
+{
+    hit(d, n);
+    return memset(d, c, n);
+}
+void __tsan_func_entry(void *pc) { (void)pc; }
+void __tsan_func_exit(void) {}
+void __tsan_init(void) {}
+
+static int s_key = 5;
+static void seq_set(int key, int value)
+{
+    if ((key & 0xffff) == OPZ_SEQ_FX_TIMING) s_key = value & 0x1f;
+}
+static int seq_get(int key)
+{
+    int id = key & 0xffff;
+    return id == OPZ_SEQ_FX_TIMING ? s_key : id == OPZ_SEQ_TEMPO ? 120 : id == OPZ_SEQ_PLAYING ? 1 : 0;
+}
+static uint32_t word(int b) { return (uint32_t)b * 0x808080u + (uint32_t)(b >> 1); }
+static int tri(int b, int period)
+{
+    int t = b % period, h = period / 2, v = t <= h ? t * 255 / h : (period - t) * 255 / (period - h);
+    return v > 255 ? 255 : v;
+}
+static int cmp(const void *a, const void *b)
+{
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 5) {
+        fprintf(stderr, "usage: pool KEY TRACK BLOCKS WARMUP\n");
+        return 2;
+    }
+    int key = atoi(argv[1]), track = atoi(argv[2]), blocks = atoi(argv[3]), warm = atoi(argv[4]);
+    if (blocks <= warm || blocks > 100000) return 2;
+    static ModuleCallbackInterface cb;
+    cb.sequencerSetValue = seq_set;
+    cb.sequencerGetValue = seq_get;
+    uint32_t req = 0;
+    initModule(0, &cb, &req);
+    static uint32_t state[64];
+    static fract32 in[2 * OPZ_BLOCK_FRAMES], out[2 * OPZ_BLOCK_FRAMES];
+    static uint32_t params[OPZ_NUM_PARAMS];
+    uint8_t *pool = calloc(1, req ? req : 4);
+    s_seen = calloc(1, (req >> 5) + 2);
+    uint64_t *acc = calloc((size_t)blocks, sizeof *acc), *lines = calloc((size_t)blocks, sizeof *lines);
+    if (!pool || !s_seen || !acc || !lines) return 1;
+    s_lo = (uintptr_t)pool;
+    s_hi = s_lo + req;
+    init(state, (uint32_t)track, 0, req ? pool : 0, 0);
+    s_key = key;
+    static const uint8_t bytes[OPZ_NUM_PARAMS] = { 128, 128, 0, 64, 200, 64, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0 };
+    uint32_t seed = 1;
+    for (int b = 0; b < blocks; b++) {
+        for (int i = 0; i < OPZ_NUM_PARAMS; i++) params[i] = word(bytes[i]);
+        if (b >= 8) {
+            params[OPZ_P_P1] = word(tri(b - 8, 40));
+            params[OPZ_P_P2] = word(tri(b - 8 + 13, 61));
+        }
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            uint32_t ph = (uint32_t)(b * OPZ_BLOCK_FRAMES + i) * 33554432u;
+            seed = seed * 1664525u + 1013904223u;
+            int32_t x = ((int32_t)ph >> 2) + ((int32_t)seed >> 6);
+            in[2 * i] = x;
+            in[2 * i + 1] = -x;
+        }
+        s_acc = 0;
+        s_lines = 0;
+        memset(s_seen, 0, (req >> 5) + 2);
+        renderFX(params, 0, state, in, out, 0x7fffffff);
+        acc[b] = s_acc;
+        lines[b] = s_lines;
+    }
+    int n = blocks - warm;
+    qsort(acc + warm, (size_t)n, sizeof *acc, cmp);
+    qsort(lines + warm, (size_t)n, sizeof *lines, cmp);
+    printf("{\"key\":%d,\"blocks\":%d,\"memRequest\":%u,\"accesses\":{\"median\":%llu,\"max\":%llu},"
+           "\"lines\":{\"median\":%llu,\"max\":%llu}}\n",
+           key, n, req, (unsigned long long)acc[warm + n / 2], (unsigned long long)acc[blocks - 1],
+           (unsigned long long)lines[warm + n / 2], (unsigned long long)lines[blocks - 1]);
+    return 0;
+}

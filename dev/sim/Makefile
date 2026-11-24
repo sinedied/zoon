@@ -6,6 +6,8 @@
 #   make -C dev/sim test                host self-tests (tests/fixtures) and the SDK templates against their goldens
 #   make -C dev/sim wasm ENGINE_DIR=DIR OUT=FILE.wasm [GEN_DIR=DIR]
 #                                       an engine linked with the host as WebAssembly (needs LLVM, wasm-ld, wasi-libc)
+#   make -C dev/sim pool ENGINE_DIR=DIR OUT=FILE [GEN_DIR=DIR] [DEFINES="-DNAME[=V] ..."]
+#                                       an effect counting its pool's traffic per block (pool/pool.c; opz cycles)
 #   make -C dev/sim clean
 #
 # GEN_DIR holds the engine's generated headers (opz_tweak_defs.h, from plug.json "tweaks"): the dev CLI writes it.
@@ -41,7 +43,7 @@ SIM_DEPS  := $(SIM_SRC) src/host.h $(wildcard $(SDK)/*.h)
 FIXTURES  := $(patsubst tests/fixtures/%.c,$(BUILD)/fixtures/%.dylib,$(wildcard tests/fixtures/*.c))
 TEMPLATES := synth drum fx
 
-.PHONY: all engine test templates fixtures wasm wasm-check clean
+.PHONY: all engine pool test templates fixtures wasm wasm-check clean
 
 all: $(BUILD)/opzsim
 
@@ -56,6 +58,16 @@ engine:
 	$(CC) $(ENGINE_CFLAGS) -I"$(ENGINE_DIR)" $(if $(GEN_DIR),-I"$(GEN_DIR)") $(ENGINE_LDFLAGS) -o "$(OUT)" \
 		"$(ENGINE_DIR)"/*.c
 	$(call LINK_CHECK,$(OUT))
+
+# The engine instrumented (every load and store calls pool.c's counters, no sanitizer runtime), pool.c not.
+pool:
+	@test -n "$(ENGINE_DIR)" -a -n "$(OUT)" || { echo "usage: make pool ENGINE_DIR=DIR OUT=FILE"; exit 2; }
+	@mkdir -p "$(OUT).obj"
+	@for f in "$(ENGINE_DIR)"/*.c; do \
+		$(CC) $(ENGINE_CFLAGS) -w -fsanitize=thread $(DEFINES) -I"$(ENGINE_DIR)" $(if $(GEN_DIR),-I"$(GEN_DIR)") \
+			-c "$$f" -o "$(OUT).obj/$$(basename "$$f" .c).o" || exit 1; \
+	done
+	$(CC) $(CFLAGS) -o "$(OUT)" pool/pool.c "$(OUT).obj"/*.o
 
 $(BUILD)/fixtures/%.dylib: tests/fixtures/%.c $(wildcard tests/fixtures/*.h) $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)/fixtures

@@ -65,6 +65,48 @@ export function buildEngineForSim(e: EngineDir): string {
   return out;
 }
 
+/** An effect's traffic to its pool per renderFX call, counted on the host (dev/sim/pool): the external memory the
+ * Blackfin simulator doesn't time. */
+export interface PoolTraffic {
+  key: number;
+  /** The settled blocks counted. */
+  blocks: number;
+  memRequest: number;
+  /** The engine's loads and stores into its pool, per block. */
+  accesses: { median: number; max: number };
+  /** The distinct 32-byte lines (the data cache's line) they touch, per block. */
+  lines: { median: number; max: number };
+}
+
+/** Build the effect instrumented and count its pool traffic at FX key `key` on `track`, the knobs moving. */
+export function poolTraffic(
+  e: EngineDir,
+  key: number,
+  track: number,
+  quick = false,
+  defines: string[] = [],
+): PoolTraffic {
+  const out = join(e.build, "sim", "pool");
+  const gen = writeTweakHeader(e);
+  runOrThrow(
+    "make",
+    [
+      "-s",
+      "-C",
+      paths().sim,
+      "pool",
+      `ENGINE_DIR=${e.dir}`,
+      `GEN_DIR=${gen}`,
+      `OUT=${out}`,
+      `DEFINES=${defines.map((d) => `-D${d}`).join(" ")}`,
+    ],
+    `building ${e.name}'s pool counter`,
+  );
+  const blocks = quick ? 112 : 160;
+  const r = runOrThrow(out, [String(key), String(track), String(blocks), "96"], `${e.name}'s pool counter`);
+  return JSON.parse(r.trim().split("\n").at(-1)!) as PoolTraffic;
+}
+
 export function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
