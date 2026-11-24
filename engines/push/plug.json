@@ -4,10 +4,10 @@
   "master": true,
   "summary": "One-knob upward and downward 3-band compression for the master track.",
   "memoryslot": 87,
-  "engine_version": 4,
+  "engine_version": 5,
   "plug": {
     "id": 62904,
-    "version": 4,
+    "version": 5,
     "name": "push",
     "trackmask": 2048,
     "flags": 0,
@@ -43,7 +43,7 @@
     },
     {
       "name": "above",
-      "default": -24,
+      "default": -22,
       "min": -48,
       "max": 0,
       "unit": "dB",
@@ -60,7 +60,7 @@
     },
     {
       "name": "below",
-      "default": -28,
+      "default": -26,
       "min": -72,
       "max": -6,
       "unit": "dB",

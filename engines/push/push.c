@@ -20,9 +20,11 @@
  * holds a peak for at least one period of the bass (`hold`; every band, as the gentle crossovers leave some bass in
  * the mid and high bands) before it releases, so the gain doesn't ride each bass cycle (that modulation is
  * distortion); the gain from it (down above `above` by `ratio_down`, up below `below` by `ratio_up`, the lift capped
- * at `boost` and faded out under `floor` so silence and hiss stay down; plus the band's make-up), times P1. A falling
- * gain applies from the half's first frame (no overshoot), a rising one ramps across the half. Two halves keep the
- * band buffers at 512 bytes of stack.
+ * at `boost` and faded out under `floor` so silence and hiss stay down; plus the band's make-up), times P1. A rising
+ * gain ramps across the half from the last one's. A falling one drops at once past ~2 dB above its target (an
+ * onset, which masks the step), then ramps the rest as fast as the band's value at the half's edge allows without a
+ * click: at once on a quiet band, over 8 frames or over the half on a loud one (versions 3 and 4 dropped at once:
+ * on a loud bass, ~20 clicks a second on a busy pattern). Two halves keep the band buffers at 512 bytes of stack.
  *
  * CPU: TE's chorus costs ~116 cycles per sample on master in every block (dev/docs/cpu.md § Master): stay under it.
  * Integers only; per-track data in `state` (OPZ_FX_STATE_BYTES); no pool.
@@ -39,6 +41,11 @@
 #define FADE    (2 * 65536)                 /* the lift fades out over 2 octaves (12 dB) above `floor` */
 #define HALF    32                          /* frames per detection: a block is measured and gained in two halves */
 #define KEEP    DB(1)                       /* a level within 1 dB of the envelope renews its hold */
+#define CLICK_SHIFT 15                      /* a falling gain moves a band's output by at most 2^-11 of full scale
+                                             * (-66 dB) a frame at the half's edge: a step on a quiet band, a ramp
+                                             * of up to the whole half on a loud one */
+#define PART_SHIFT 3
+#define PART    (1 << PART_SHIFT)           /* the short ramp, 8 frames */
 
 /* log2(1 + i/32) in Q16, i = 0..32. */
 static const uint16_t k_log2[33] = {
@@ -79,6 +86,7 @@ typedef struct Apply {
     fract32 *x;                      /* +0 */
     const fract32 *low, *mid;        /* +4, +8 */
     int32_t g[3], d[3];              /* +12 .. +32 */
+    int32_t n;                       /* +36: frames, 1..HALF */
 } Apply;
 
 /* d x the top half of c (c16 = c >> 16, a Q15 coefficient): a 32 x 16 fractional product, floor; the same bits as the
@@ -131,7 +139,7 @@ static void apply_c(Apply *ap)
     fract32 *x = ap->x;
     const fract32 *lp = ap->low, *mp = ap->mid;
     int32_t g0 = ap->g[0], g1 = ap->g[1], g2 = ap->g[2];
-    for (int i = 0; i < 2 * HALF; i++) {
+    for (int i = 0; i < 2 * ap->n; i++) {
         if ((i & 1) == 0) {
             g0 += ap->d[0];
             g1 += ap->d[1];
@@ -198,8 +206,8 @@ __asm__(".section .text.push_split,\"ax\",@progbits\n"
         "\t.size _push_split, . - _push_split\n"
         "\t.text\n");
 
-/* Pass 2, both channels: 32 instructions a frame. R5-R7 the gains, M1-M3 their steps; the three products of a value
- * summed in A0/A1. */
+/* Pass 2, both channels, `n` frames: 32 instructions a frame. R5-R7 the gains, M1-M3 their steps; the three products
+ * of a value summed in A0/A1. */
 __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\t.align 4\n"
         "\t.type _push_apply, STT_FUNC\n"
@@ -213,7 +221,7 @@ __asm__(".section .text.push_apply,\"ax\",@progbits\n"
         "\tR1 = [P0 + 24];\n\tM1 = R1;\n"
         "\tR1 = [P0 + 28];\n\tM2 = R1;\n"
         "\tR1 = [P0 + 32];\n\tM3 = R1;\n"
-        "\tP1 = 32 (X);\n"
+        "\tP1 = [P0 + 36];\n"
         "\tLSETUP(1f, 2f) LC0 = P1;\n"
         "1:\tR0 = M1;\n"
         "\tR5 = R5 + R0;\n"
@@ -350,6 +358,14 @@ static int32_t band_gain(const State *s, int32_t e, int32_t makeup_db, fract32 a
     return (int32_t)(opz_exp2_q16(g) << 11);
 }
 
+/* The larger |value| of two, in Q15. */
+static inline uint32_t larger(fract32 a, fract32 b)
+{
+    a = opz_abs_q31(a);
+    b = opz_abs_q31(b);
+    return (uint32_t)(a > b ? a : b) >> 16;
+}
+
 /* Half a block, 32 frames: split and measure (pass 1), this half's gains, then apply them (pass 2). The band buffers
  * live on the stack, 512 bytes. */
 static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
@@ -373,10 +389,15 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
     s->lp2[1] = sp.b;
     s->lph[1] = sp.h;
 
-    /* ---- levels, envelopes (rise at once, hold, release), this half's gains (a falling one at once) ---- */
+    /* ---- levels, envelopes (rise at once, hold, release), this half's gains, ramped from the last half's ---- */
     static const int8_t k_makeup[3] = { OPZ_TWEAK_GAIN_LOW, OPZ_TWEAK_GAIN_MID, OPZ_TWEAK_GAIN_HIGH };
     fract32 peak[3] = { (sp.p01 >> 16) << 16, (int32_t)((uint32_t)sp.p01 << 16), sp.p2 };
-    Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 } };
+    Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 }, 0 };
+    /* each band's largest |value| over both channels in the half's first frame, in Q15 */
+    fract32 h0 = opz_sub_q31(opz_sub_q31(x[0] >> 1, low[0]), mid[0]);
+    fract32 h1 = opz_sub_q31(opz_sub_q31(x[1] >> 1, low[1]), mid[1]);
+    uint32_t edge[3] = { larger(low[0], low[1]), larger(mid[0], mid[1]), larger(h0, h1) };
+    int part = 0;                                             /* the bands that fall over the first PART frames */
     for (int b = 0; b < 3; b++) {
         int32_t l = level(peak[b]), e = s->env[b];
         if (s->fresh || l > e) e = l;
@@ -385,15 +406,45 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
         else e += opz_mul_q31(l - e, s->rel);
         s->env[b] = e;
         int32_t g = s->gain[b], t = band_gain(s, e, opz_tweak(k_makeup[b]), amount);
-        if (t < g) g = t;
+        int32_t d = (t - g) >> 5;
+        if (t < g) {
+            /* a falling gain: past ~2 dB (a quarter) above its target at once (an onset, which masks the step; a
+             * ramp from there would let it through), then as fast as the band's value at the half's edge allows
+             * without a click (edge value x (g - t) / frames, in output units, under 2^-11 of full scale): at once,
+             * over PART frames or over the half. From the bypass, at once */
+            int32_t cap = opz_add_q31(t, t >> 2);
+            g = g < cap ? g : cap;
+            d = (t - g) >> 5;
+            uint32_t need = edge[b] * (uint32_t)((g - t) >> 15) >> CLICK_SHIFT;
+            if (need <= 1 || s->fresh) {
+                g = t;
+                d = 0;
+            } else if (need <= PART) {
+                d = (t - g) >> PART_SHIFT;
+                part |= 1 << b;
+            }
+        }
         ap.g[b] = g;
-        ap.d[b] = (t - g) >> 5;
+        ap.d[b] = d;
         s->gain[b] = t;
     }
     s->fresh = 0;
 
-    /* ---- pass 2, per sample: the three bands, each by its gain ramped across the half, summed and scaled back up by
-     * 32 (the gains' 16 and the halving) ---- */
+    /* ---- pass 2, per sample: the three bands, each by its gain ramped from the last half's (a falling one over its
+     * own length, then held), summed and scaled back up by 32 (the gains' 16 and the halving) ---- */
+    ap.n = HALF;
+    if (part) {
+        ap.n = PART;
+        APPLY(&ap);
+        ap.x += 2 * PART;
+        ap.low += 2 * PART;
+        ap.mid += 2 * PART;
+        for (int b = 0; b < 3; b++) {
+            ap.g[b] = part & (1 << b) ? s->gain[b] : ap.g[b] + PART * ap.d[b];
+            if (part & (1 << b)) ap.d[b] = 0;
+        }
+        ap.n = HALF - PART;
+    }
     APPLY(&ap);
 }
 
