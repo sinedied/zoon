@@ -175,8 +175,8 @@ passes above ~10 kHz.
 
 ## On hardware
 
-First try (2026-11-24, version 1, CRC `838cdb0`, the build measured above): space on FX2, TE's delay on FX1, two
-sample drum tracks, `ph3` on the lead, the LFO off; moving P1 and P2 and changing keys with a halo bank and a long
+First try (2026-11-24, version 1, CRC `838cdb0`, the build measured above): space on FX2, TE's delay on FX1, TE's tape on
+the tape track, two sample drum tracks, `ph3` on the lead, the LFO off; moving P1 and P2 and changing keys with a halo bank and a long
 tail, the OP-Z hung twice: a stuck beep, then, after a stop, the first LED white, then blinking, no sound until a
 reboot. `system.log` ends both sessions with no shutdown line, no crash log and no overload line: hangs, not
 exceptions ([open-questions.md](../../dev/docs/open-questions.md) Q-space).
