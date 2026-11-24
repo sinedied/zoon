@@ -6,7 +6,7 @@ much, from untouched at 0 to the full squeeze at 255.
 
 | | |
 |---|---|
-| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: version 1 played on an OP-Z's master, as intended (2026-11-24); version 2 retuned in the workbench (thresholds 2 dB higher, high band make-up 1 dB lower); version 3 fixes the distortion heard on v2: each band's detector holds its peak for a bass period (the gain rode every bass cycle: ~1.3 % THD on a 55 Hz tone, now none measurable) and rises at once (no overshoot after a quiet stretch) |
+| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: version 1 played on an OP-Z's master, as intended (2026-11-24); version 2 retuned in the workbench (thresholds 2 dB higher, high band make-up 1 dB lower); version 3 fixes the distortion heard on v2: each band's detector holds its peak for a bass period (the gain rode every bass cycle: ~1.3 % THD on a 55 Hz tone, now none measurable) and rises at once (no overshoot after a quiet stretch); version 4 returns to version 1's thresholds and high band make-up, tuned in the workbench |
 | Slot | 87 (5 KB) |
 | Plug id | 62904 |
 | P1 **amount** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); up to 255 every band's gain in dB (compression, lift and make-up) scales from none to full |
@@ -55,10 +55,10 @@ same bits: the simulator and the goldens run the C, `opz cycles --define PUSH_NO
 ## Tweaks
 
 Hidden constants, tuned in the workbench (`npm run bench`, `?engine=push`), baked into the device build:
-`xlow` 100 Hz, `xhigh` 2,500 Hz, `above` −22 dB, `ratio_down` 10:1, `below` −26 dB, `ratio_up` 4:1, `boost` 18 dB,
-`floor` −70 dB, `hold` 30 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +6 dB. The levels
-are band peaks against full scale. Version 1 had `above` −24, `below` −28 and `gain_high` +7 (heard on hardware);
-versions 1 and 2 an `attack` (0.5 ms) instead of the hold.
+`xlow` 100 Hz, `xhigh` 2,500 Hz, `above` −24 dB, `ratio_down` 10:1, `below` −28 dB, `ratio_up` 4:1, `boost` 18 dB,
+`floor` −70 dB, `hold` 30 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +7 dB. The levels
+are band peaks against full scale. Versions 2 and 3 had `above` −22, `below` −26 and `gain_high` +6; versions 1 and
+2 an `attack` (0.5 ms) instead of the hold.
 
 The OS multiplies push's output by its master level (×1.75 at 128, up to ×4) and clips hard at full scale after it:
 push's peaks sit around −9 dBFS at P1 255 and −5 dBFS at 128 on a full-scale mix, so a master level well above 128
