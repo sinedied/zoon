@@ -42,7 +42,9 @@ typedef struct BenchCase {
     uint16_t stream_rows;           /* > 0: from warmup, block b takes row (b - warmup) % rows of `stream`: 18 params,
                                        then the pitch at the block's start and end (instruments) or the bend (FX) */
     uint8_t double_off;             /* note-off twice (what the OS does under CPU overload) */
-    uint8_t pad;
+    uint8_t fx_key;                 /* effects: the FX track's timing (sequencer key 2) at the start; 255: the default 5 */
+    uint16_t quiet_every, quiet_for;   /* > 0: from warmup, the last `quiet_for` of every `quiet_every` blocks get a
+                                          silent input (an effect sleeping and waking) */
     uint32_t p_raw[2];
     const uint32_t *stream;
 } BenchCase;
@@ -686,6 +688,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     s_case = (uint32_t)idx;
     s_out_hash = 2166136261u;
     seq_reset(idx);
+    if (ENGINE_IS_FX && c->fx_key != 255) s_seq_timing[c->track & 15] = c->fx_key;
     for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
     put("C");
     kv("case", (uint64_t)idx);
@@ -778,6 +781,8 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         int any = 0;
         if (ENGINE_IS_FX) {
             fill_input(b);
+            if (c->quiet_every && run && (b - c->warmup) % c->quiet_every >= c->quiet_every - c->quiet_for)
+                zero(s_in, sizeof s_in);
             for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
             call(E_RENDER, f_render, (uint32_t)s_params, row ? row[OPZ_NUM_PARAMS] : 0, (uint32_t)s_state[0],
                  (uint32_t)s_in, (uint32_t)s_out, Q31_ONE, 0, &dt);

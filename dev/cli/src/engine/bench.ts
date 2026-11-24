@@ -200,7 +200,8 @@ export function benchHeader(
     lines.push(
       `    { { ${c.params.join(", ")} }, ${c.track}, ${c.velocity}, ${Math.max(1, c.notes.length)}, ${c.raw ? 1 : 0}, ` +
         `{ ${notes.join(", ")} }, { ${pitch.map(u32).join(", ")} }, ${c.blocks}, ${c.warmup}, ${c.releaseAt}, ` +
-        `${c.knobs}, ${c.retrigger}, ${c.stream?.length ?? 0}, ${c.doubleOff ? 1 : 0}, 0, { ${u32(raw[0])}, ${u32(raw[1])} }, ` +
+        `${c.knobs}, ${c.retrigger}, ${c.stream?.length ?? 0}, ${c.doubleOff ? 1 : 0}, ${c.fxKey ?? 255}, ` +
+        `${c.quiet?.[0] ?? 0}, ${c.quiet?.[1] ?? 0}, { ${u32(raw[0])}, ${u32(raw[1])} }, ` +
         `${c.stream ? `bench_stream_${i}` : "0"} },`,
     );
   });
@@ -257,6 +258,8 @@ function symbolAt(tc: Toolchain, elf: string, pc: number): string | null {
 interface BenchOptions {
   torn?: boolean;
   timeoutMs?: number;
+  /** -D macros for the engine's build (a diagnostic build). */
+  defines?: readonly string[];
 }
 
 /** Build the engine and the driver, run the cases in bfin-elf-run. */
@@ -267,7 +270,7 @@ export function runBench(
   opts: BenchOptions & { slot?: number } = {},
 ): BenchResult {
   const t0 = Date.now();
-  const build = deviceBuild(e, tc, opts.slot);
+  const build = deviceBuild(e, tc, opts.slot, opts.defines);
   if (!build.report.ok)
     throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
   const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
@@ -277,6 +280,11 @@ export function runBench(
   const run = runImage(e.name, build.slot, build.window, e.kind === "fx", lay, work, build.elf, tc, cases, opts, t0);
   return { ...run, build };
 }
+
+const region = (r: { base: number; size: number }) => [
+  "--memory-region",
+  `0x${r.base.toString(16)},0x${r.size.toString(16)}`,
+];
 
 /** An `.engine` file's load blocks (LDR), and the slot whose window holds them. */
 export function binaryImage(bytes: Uint8Array, slot?: number): { blocks: LoadBlock[]; slot: number } {
@@ -368,10 +376,6 @@ function runImage(
     ],
     "building the device bench",
   );
-  const region = (r: { base: number; size: number }) => [
-    "--memory-region",
-    `0x${r.base.toString(16)},0x${r.size.toString(16)}`,
-  ];
   const r = run(tc.run, [...region(NULL_PAGE), ...region(HOST), ...region(SLOT_REGION), driver], {
     timeout: opts.timeoutMs ?? 900_000,
   });

@@ -1,10 +1,10 @@
 import type { Command } from "../command.ts";
-import { deviceBuild, formatReport } from "../engine/device.ts";
+import { DEFINE_RE, deviceBuild, formatReport } from "../engine/device.ts";
 import { loadEngine, rel } from "../engine/engine-dir.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz build <engine-dir> [--toolchain DIR] [--slot N] [--json]
+const usage = `usage: opz build <engine-dir> [--toolchain DIR] [--slot N] [--define NAME[=VALUE]]... [--json]
 
 Build the engine for the OP-Z: bfin-elf-gcc links it into its memory slot window (plug.json memoryslot, linker
 script dev/sdk/ld/engine.ld.in), the ELF is packed into the .engine LDR stream the OS loader reads, and the
@@ -13,6 +13,8 @@ how much of the slot the engine uses.
 
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --slot N          link for another slot than plug.json's (SDK templates have none)
+  --define NAME[=V] a C macro for a diagnostic build (repeatable): what the engine's source offers, e.g. space's
+                    SPACE_NO_ASM. The build lands in build/ like any other: raise the versions to install it
   --json            print the verification report as JSON
 
 exit: 0 built and verified, 1 compile, link or verification failed, 2 usage, 3 no toolchain (dev/toolchain/setup.sh)`;
@@ -24,7 +26,12 @@ export default {
     guard(usage, () => {
       const { values, positionals } = parse(
         args,
-        { toolchain: { type: "string" }, slot: { type: "string" }, json: { type: "boolean" } },
+        {
+          toolchain: { type: "string" },
+          slot: { type: "string" },
+          define: { type: "string", multiple: true },
+          json: { type: "boolean" },
+        },
         1,
       );
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
@@ -33,13 +40,15 @@ export default {
       const slot = values.slot === undefined ? undefined : Number(values.slot);
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");
-      const b = deviceBuild(e, tc, slot);
+      const defines = values.define ?? [];
+      for (const d of defines) if (!DEFINE_RE.test(d)) throw new UsageError(`--define ${d}: NAME or NAME=VALUE`);
+      const b = deviceBuild(e, tc, slot, defines);
       if (values.json) {
         console.log(JSON.stringify({ engine: rel(b.engine), sizes: b.sizes, ...b.report, blocks: undefined }, null, 2));
         return b.report.ok ? EXIT.ok : EXIT.failed;
       }
       const s = b.sizes;
-      console.log(`${e.name}: ${rel(b.elf)}`);
+      console.log(`${e.name}: ${rel(b.elf)}${defines.length ? ` (${defines.map((d) => `-D${d}`).join(" ")})` : ""}`);
       console.log(
         `sections exports ${s.exports}, code ${s.text}, constants ${s.rodata}, data ${s.data}, bss ${s.bss} bytes`,
       );

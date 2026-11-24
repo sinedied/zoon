@@ -278,13 +278,30 @@ slot window. The simulator stops on misaligned accesses, the NULL page, unmapped
 The host side is the same envelope model as opzsim's, in integers; the tempo key returns 120. Cycle counts are one per
 instruction (the simulator models no stalls or memory timing): read them as a floor, and keep a margin.
 
+For effects, a case can set the FX timing (the key) before its first block and silence the input for part of every
+period (`fxKey`, `quiet` in `cases.ts`): `opz cycles` and `opz crashcheck` play every one of the 24 keys with the
+knobs moving, a long random walk of P1, P2 and keys with jumps, and a wake case (sound, then 1,080 silent blocks: a
+reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once).
+
+**Pool traffic.** The simulator times no memory, and an effect's `memRequest` pool is in the OP-Z's external memory.
+For effects, `opz cycles` also builds the engine natively with `-fsanitize=thread` and no sanitizer runtime
+(`make -C dev/sim pool`): every load and store calls `pool/pool.c`'s counters, which count the accesses and distinct
+32-byte lines falling in the pool per block, at the costliest FX key with the knobs moving. The C build counts: an
+asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
+the loads and stores of parallel bundles.)
+
+**Diagnostic builds.** `opz build` and `opz cycles` take `--define NAME[=VALUE]` (repeatable): a C macro for a
+variant of the engine (an asm path off, a key forced, a meter), built and timed as the real one; the pool counter
+gets it too.
+
 **Inline asm.** opzsim and the goldens run an engine's C code natively, so they never run a `#if defined(__bfin__)`
 asm path: only its C fallback. The device bench hashes every rendered block's output per case (FNV-1a, outside the
-timed calls; `outHash` in `opz cycles --json`). Build a copy of the engine with the asm turned off (each
-`#if defined(__bfin__)` around asm made `#if 0`) and compare: the same hashes on every case mean the asm renders the
-fallback's bits on the device build. A copy that outgrows its slot (the fallbacks are larger) links into a bigger one
-with `--slot N` (the hashes don't depend on the address). `opz cycles` plays one key or type per case: for an engine
-whose keys pick different loops, force each one in a copy and compare them all.
+timed calls; `outHash` in `opz cycles --json`). Build the engine with the asm turned off (a macro the asm's `#if`
+tests, set with `--define`, or a copy with each `#if defined(__bfin__)` around asm made `#if 0`) and compare: the same
+hashes on every case mean the asm renders the fallback's bits on the device build. A copy that outgrows its slot (the
+fallbacks are larger) links into a bigger one with `--slot N` (the hashes don't depend on the address). `opz cycles`
+plays effects at every FX key; for an instrument whose keys or types pick different loops, force each one in a copy
+and compare them all.
 
 **Engines without source.** `opz cycles --binary FILE.engine [--kind …] [--track fx1|fx2|tape]` runs an `.engine` file
 as it is: its image comes from the file's LDR blocks, into a temporary directory removed after the run (so a TE engine

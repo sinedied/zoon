@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { crashCases, cycleCases, notePitch, paramWord } from "../../src/engine/cases.ts";
+import { DEFINE_RE } from "../../src/engine/device.ts";
 import { parseListing, staticChecks } from "../../src/engine/static-checks.ts";
 
 const listing = `
@@ -73,6 +74,26 @@ describe("bench cases", () => {
       expect(cases.some((c) => c.group === "streams")).toBe(true);
       expect(cases.some((c) => c.group === "pitch")).toBe(kind === "synth");
     }
+  });
+
+  it("times effects at every FX key, on a random walk and waking from sleep", () => {
+    for (const cases of [cycleCases("fx"), crashCases("fx", [])]) {
+      const keys = cases.filter((c) => c.group === "keys").map((c) => c.fxKey);
+      expect(keys).toEqual([...Array(24).keys()]);
+      expect(cases.some((c) => c.group === "random" && (c.stream?.length ?? 0) > 0)).toBe(true);
+      const wake = cases.find((c) => c.group === "wake")!;
+      const [every, quiet] = wake.quiet!;
+      expect(quiet).toBeGreaterThanOrEqual(1000); // a reverb's tail must die and the effect sleep before the next sound
+      expect(quiet).toBeLessThan(every);
+      expect(every).toBeLessThan(65536); // uint16_t in the device driver
+    }
+    for (const kind of ["synth", "drum"] as const)
+      expect(cycleCases(kind).some((c) => c.fxKey !== undefined)).toBe(false);
+  });
+
+  it("accepts only plain preprocessor defines", () => {
+    for (const d of ["SPACE_METER", "SPACE_KEY=5", "X=-1"]) expect(DEFINE_RE.test(d), d).toBe(true);
+    for (const d of ["", "1X", "A B", "A=$(rm)", "A=1 -DB", "-DA"]) expect(DEFINE_RE.test(d), d).toBe(false);
   });
 
   it("plays synths up to the top notes and past Nyquist", () => {

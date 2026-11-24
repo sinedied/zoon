@@ -28,6 +28,10 @@ export interface BenchCase {
   /** Rows of 20 words: 18 parameter words, then pitch at the block's start and end (instruments) or the bend (FX). */
   stream?: number[][];
   doubleOff?: boolean;
+  /** Effects: the FX track's timing (sequencer key 2, 0..23) the case starts on; default 5, the OS's. */
+  fxKey?: number;
+  /** Effects: from warmup, the last `[1]` of every `[0]` blocks get a silent input (sleeping and waking). */
+  quiet?: [number, number];
 }
 
 //                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
@@ -125,11 +129,21 @@ function pitchCases(s: Setup, b: number): BenchCase[] {
   ];
 }
 
+/** Blocks per corner case: an effect's slow features (a pool cleared over several blocks, a grain filled, ramps)
+ * must settle well inside it. */
+const FX_BLOCKS = 192;
+
 /** The cycle benchmark: P1/P2 corners, a release, the knobs moving, every device voice at once and, on synths, the
- * high notes and the pitch past Nyquist. */
+ * high notes and the pitch past Nyquist; effects also every FX key, the OS's streams, a long random walk and
+ * sleeping and waking. */
 export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
-  const b = quick ? 24 : 100;
+  const core = coreCases(s, quick);
+  return s.isFx ? [...core, ...effectCases(s, quick), ...streamCases(kind, quick, fxTrack)] : core;
+}
+
+function coreCases(s: Setup, quick: boolean): BenchCase[] {
+  const b = quick ? 24 : s.isFx ? FX_BLOCKS : 100;
   const out: BenchCase[] = [];
   const p1s = s.isFx ? [0, 255] : [0, 128, 255];
   const ring = s.drum ? { sustain: 255, release: 255 } : {};
@@ -172,6 +186,91 @@ export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchC
       }),
     );
   }
+  return out;
+}
+
+/** A deterministic random source for the long cases (the same cases every run). */
+function lcg(seed: number) {
+  let v = seed >>> 0;
+  return () => (v = (Math.imul(v, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+}
+
+/** A stream row: the default words with P1 and P2 as bytes, no bend. */
+const knobRow = (p1: number, p2: number): number[] => {
+  const r = DEFAULT_PARAMS.map(paramWord);
+  r[0] = paramWord(Math.round(Math.min(255, Math.max(0, p1))));
+  r[1] = paramWord(Math.round(Math.min(255, Math.max(0, p2))));
+  return [...r, 0, 0];
+};
+
+/** The FX track's keys as notes (MIDI 53-76), in a scrambled order. */
+const KEY_NOTES = Array.from({ length: MAX_VOICES }, (_, i) => 53 + ((i * 7) % 24));
+
+/**
+ * Effects only: each FX key with the knobs moving (an engine's modes or banks behind its keys, timed after they
+ * settle); a long random walk of P1 and P2 with jumps while notes change the key; the input going silent long enough
+ * for an effect to sleep, then sound, a key and the knobs all coming back at once.
+ */
+function effectCases(s: Setup, quick: boolean): BenchCase[] {
+  const out: BenchCase[] = [];
+  const keyBlocks = quick ? 48 : 160;
+  for (let k = 0; k < 24; k++) {
+    out.push(mk(s, `FX key ${k}, knobs moving`, "keys", DEFAULT_PARAMS, keyBlocks, { fxKey: k, knobs: 40 }));
+  }
+  const rnd = lcg(0x5eed);
+  const walk: number[][] = [];
+  let p1 = 192;
+  let p2 = 128;
+  for (let i = 0; i < (quick ? 160 : 600); i++) {
+    if (rnd() < 0.05) {
+      p1 = rnd() * 255;
+      p2 = rnd() * 255;
+    } else {
+      p1 += (rnd() - 0.5) * 24;
+      p2 += (rnd() - 0.5) * 32;
+    }
+    p1 = Math.min(255, Math.max(0, p1));
+    p2 = Math.min(255, Math.max(0, p2));
+    walk.push(knobRow(p1, p2));
+  }
+  out.push(
+    mk(
+      s,
+      `random walk of P1 and P2 with jumps, a new key every 37 blocks, ${walk.length} blocks`,
+      "random",
+      DEFAULT_PARAMS,
+      walk.length + s.warmup,
+      {
+        stream: walk,
+        notes: KEY_NOTES,
+        retrigger: 37,
+      },
+    ),
+  );
+  /* sound for 120 blocks (P1 high and moving), then silence for 1,080 at P1 0: long enough for a reverb's tail to die
+   * and the effect to sleep (space needs 560 to 830), so the next sound times the wake */
+  const period = 1200;
+  const loud = 120;
+  const wake: number[][] = [];
+  for (let i = 0; i < (quick ? 2 : 3) * period; i++) {
+    const t = i % period;
+    wake.push(t < loud ? knobRow(255 - (t % 40), 64 + ((t * 5) % 192)) : knobRow(0, 128));
+  }
+  out.push(
+    mk(
+      s,
+      `silent input for ${period - loud} of every ${period} blocks, then sound, a new key and the knobs at once`,
+      "wake",
+      DEFAULT_PARAMS,
+      wake.length + s.warmup,
+      {
+        stream: wake,
+        notes: KEY_NOTES,
+        retrigger: period,
+        quiet: [period, period - loud],
+      },
+    ),
+  );
   return out;
 }
 
@@ -300,7 +399,7 @@ export function streamCases(kind: EngineKind, quick = false, fxTrack = 8): Bench
 export function crashCases(kind: EngineKind, presets: readonly Preset[], quick = true, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
   const b = quick ? 24 : 64;
-  const out: BenchCase[] = [...cycleCases(kind, true, fxTrack)];
+  const out: BenchCase[] = [...coreCases(s, true), ...(s.isFx ? effectCases(s, quick) : [])];
   for (const pr of presets) {
     const values = pr.values.slice(0, 18);
     if (values.length !== 18) continue;

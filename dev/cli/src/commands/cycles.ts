@@ -4,7 +4,9 @@ import { verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { type BenchRun, type CaseResult, runBench, runBinaryBench } from "../engine/bench.ts";
 import { cycleCases } from "../engine/cases.ts";
+import { DEFINE_RE } from "../engine/device.ts";
 import { fxTrack, loadEngine, rel } from "../engine/engine-dir.ts";
+import { type PoolTraffic, poolTraffic } from "../engine/sim.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
 
@@ -13,18 +15,22 @@ import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
  * Effects: per sample, the same ballpark as a voice (target), never above `fxMax` in any block. */
 export const BUDGET = { target: 150, steady: 167, block: 188, fxTarget: 150, fxMax: 200 } as const;
 
-const usage = `usage: opz cycles <engine-dir> [--quick] [--toolchain DIR] [--json]
+const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--json]
 
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
 (P1/P2 corners, knobs moving, a release, ${19} voices at once; synths also up to the top notes, past Nyquist and
-with the LFO on pitch; effects with notes on their track) reports the
+with the LFO on pitch; effects with notes on their track, every FX key with the knobs moving, the OS's LFO and
+word streams, a long random walk with key changes, and the input going silent and coming back) reports the
 cycles per sample of one render call, mean (steady state) and max. Budgets per sample: instruments target
 ${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before the OS
 starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block. The simulator counts one cycle per instruction (no stalls):
-treat the numbers as a floor.
+treat the numbers as a floor. Memory isn't timed: an effect's pool is in the OP-Z's external memory, where each
+access can cost many cycles; for effects the "pool" line counts, on the host, the accesses and 32-byte lines its
+costliest FX key makes per block (keep per-block buffers on the stack).
 
-  --quick           24 blocks per case instead of 100
+  --quick           fewer blocks per case (24, effects' extra cases 48)
+  --define NAME[=V] a C macro for a diagnostic build (repeatable), as opz build
   --slot N          link for another slot than plug.json's (SDK templates have none); with --binary, the slot the
                     file loads into (default: the window that holds its blocks)
   --binary FILE     measure an .engine file as it is, without its source: an engine zoon didn't build (TE's,
@@ -94,7 +100,7 @@ export default {
   summary: "Blackfin cycles per sample of the device build, per case, against the OP-Z's budget",
   usage,
   run: (args) =>
-    guard(usage, () => {
+    guard(usage, async () => {
       const { values, positionals } = parse(
         args,
         {
@@ -102,13 +108,17 @@ export default {
           toolchain: { type: "string" },
           slot: { type: "string" },
           json: { type: "boolean" },
+          define: { type: "string", multiple: true },
           binary: { type: "string" },
           kind: { type: "string" },
           track: { type: "string" },
         },
         1,
       );
-      if (values.binary) return binary(values);
+      if (values.binary) {
+        if (values.define) throw new UsageError("--define builds an engine from its source: not with --binary");
+        return binary(values);
+      }
       if (values.kind || values.track) throw new UsageError("--kind and --track go with --binary");
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
       const e = loadEngine(positionals[0]);
@@ -117,8 +127,17 @@ export default {
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");
       const tc = requireToolchain(values.toolchain, true);
       const isFx = e.kind === "fx";
-      const r = runBench(e, tc, cycleCases(e.kind, values.quick, fxTrack(e)), { slot });
+      const defines = values.define ?? [];
+      for (const d of defines) if (!DEFINE_RE.test(d)) throw new UsageError(`--define ${d}: NAME or NAME=VALUE`);
+      const r = runBench(e, tc, cycleCases(e.kind, values.quick, fxTrack(e)), { slot, defines });
       const rep = cyclesReport(r, isFx);
+      /* the pool's traffic at the costliest FX key: the external memory the cycles above don't time */
+      let pool: PoolTraffic | null = null;
+      if (isFx && !r.crash) {
+        const keyed = r.cases.filter((c) => c.case.fxKey !== undefined);
+        const worst = keyed.reduce((a, c) => (c.render.max > a.render.max ? c : a), keyed[0]!);
+        pool = poolTraffic(e, worst?.case.fxKey ?? 5, fxTrack(e), values.quick, defines);
+      }
       if (values.json) {
         console.log(
           JSON.stringify(
@@ -130,6 +149,7 @@ export default {
               initModuleCycles: r.initModuleCycles,
               memRequest: r.memRequest,
               ...rep,
+              pool,
               crash: r.crash,
             },
             null,
@@ -138,6 +158,7 @@ export default {
         );
       } else {
         printReport(`${e.name} (${e.kind}, slot ${r.build.slot})`, r, rep, isFx);
+        if (pool) console.log(poolLine(pool));
         console.log(
           `initModule ${r.initModuleCycles} cycles, memRequest ${r.memRequest} bytes; bench files in ${rel(r.build.elf.replace(/[^/]+$/, "bench"))}`,
         );
@@ -210,6 +231,24 @@ function binary(values: {
       );
   }
   return r.crash || rep.verdict === "over" ? EXIT.failed : EXIT.ok;
+}
+
+/** What zoon's effects that played on an OP-Z make at most, per block (dev/docs/cpu.md § Memory). */
+export const POOL_PROVEN = { accesses: 1400, lines: 32 } as const;
+
+/** The pool line: an effect's accesses to its pool per block (the costliest FX key), which the cycles don't time. */
+export function poolLine(p: PoolTraffic): string {
+  const kb = ((p.lines.median * 32) / 1024).toFixed(1);
+  const over = p.accesses.median > POOL_PROVEN.accesses || p.lines.median > POOL_PROVEN.lines;
+  return (
+    `pool: ${p.accesses.median} accesses to ${p.lines.median} distinct 32-byte lines (${kb} KB) per block at FX key ` +
+    `${p.key} (median of ${p.blocks} blocks, at most ${p.accesses.max} / ${p.lines.max}; counted on the host). ` +
+    "External memory: not in the cycles above." +
+    (over
+      ? ` WARNING: past what zoon's effects proven on an OP-Z make (${POOL_PROVEN.accesses} / ${POOL_PROVEN.lines}): ` +
+        "keep per-block buffers on the stack, measure on the device"
+      : "")
+  );
 }
 
 function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesReport>, isFx: boolean): void {

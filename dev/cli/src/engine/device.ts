@@ -51,8 +51,18 @@ export interface DeviceBuild {
   bytes: Uint8Array;
 }
 
-/** Compile, link into the slot window, pack and verify. `slot` overrides plug.json (templates). */
-export function deviceBuild(e: EngineDir, tc: Toolchain, slotOverride?: number): DeviceBuild {
+/** A `--define` for a diagnostic build: a C macro name, optionally `=` a plain value. */
+export const DEFINE_RE = /^[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_-]+)?$/;
+
+/** Compile, link into the slot window, pack and verify. `slot` overrides plug.json (templates); `defines` are passed
+ * to the compiler as -D (diagnostic builds). */
+export function deviceBuild(
+  e: EngineDir,
+  tc: Toolchain,
+  slotOverride?: number,
+  defines: readonly string[] = [],
+): DeviceBuild {
+  for (const d of defines) if (!DEFINE_RE.test(d)) throw new Error(`--define ${d}: NAME or NAME=VALUE`);
   const slot = slotOverride ?? e.manifest.memoryslot;
   if (!Number.isInteger(slot)) throw new Error(`${e.dir}/plug.json: memoryslot is missing`);
   const window = slotWindow(slot);
@@ -77,6 +87,7 @@ export function deviceBuild(e: EngineDir, tc: Toolchain, slotOverride?: number):
       e.dir,
       "-I",
       gen,
+      ...defines.map((d) => `-D${d}`),
       ...e.sources,
       ...BFIN_LDFLAGS,
       "-T",
