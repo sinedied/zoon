@@ -74,7 +74,7 @@ H-R2).
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | **116.2**, every block | path count | see [Master (11)](#master-11) |
-| [`space`](../../engines/space/README.md) (in development) | zoon | 236–314 steady by key and knobs, 391 at the worst block (the halo, knobs moving) | `opz cycles` | 400–499 on the OP-Z (a meter build); it hung the unit while it cleared its pool 64 KB a block in `renderFX` (over 1,000 per sample on the device), not since it clears it in `init` (v10): [Effects' memory](#effects-memory) |
+| [`space`](../../engines/space/README.md) v10 | zoon | 236–314 steady by key and knobs, 391 at the worst block (the halo, knobs moving) | `opz cycles` | 400–499 on the OP-Z (a meter build); it hung the unit while it cleared its pool 64 KB a block in `renderFX` (over 1,000 per sample on the device), not since it clears it in `init` (v10): [Effects' memory](#effects-memory) |
 | [`rebound`](../../engines/rebound/README.md) v12 | zoon | steady / max: 72 / 75 at P2's centre (78 full line), 76 / 79 modulated (87 full line), 83 / 86 with the stereo mix (89 full line); 64–74 holding, 104 in a hold's fade block; filter at either end +2–3 (worst real steady 90–94) | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant; v6 107 / 130; v7–v11 111 / 112 (130 fade). v12: bit-identical Blackfin assembly leaf loops (same, adj for offset 100 % full line, dual, fade, hold × plain/cross; zero spills, paired loads/stores, dual-MAC interp, packed `[P2--]` writes), out-of-line cold per-block helpers and single-segment fast path (~32 % faster, 200 B fast-path / 312 B max stack, 0 LSB diff) |
 
 ## Master (11)
@@ -110,7 +110,7 @@ after `init`, and those `init` writes; over 16 KB in a block fails the command.
 | `buffer` | 16 / 8 | its tape ring and echo line (key 0: barely touched) |
 | `rebound` v12 | 384 / 17 (0.5 KB), key 11 | its two delay lines |
 | `orbit` v4 | 1,324 / 18 (0.6 KB), key 13 | its delay lines |
-| `space` (in development) | 4,602 / 386 (12.1 KB), key 10; 4,909 / 423 at most | its lines, plus its control record (928 B), per-block scratch (2,192 B) and tables (4,160 B): ~1,600 of the accesses |
+| `space` v10 | 4,602 / 386 (12.1 KB), key 10; 4,909 / 423 at most | its lines, plus its control record (928 B), per-block scratch (2,192 B) and tables (4,160 B): ~1,600 of the accesses |
 
 **Reading**: space's steady traffic (~4,600 accesses, 12 KB of lines a block) runs on the OP-Z at 400–499 cycles per
 sample against ~360 simulated (a meter build timing `renderFX` with `CYCLES`) [proven]: reads and rewrites are

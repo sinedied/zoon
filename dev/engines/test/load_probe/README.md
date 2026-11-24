@@ -1,7 +1,7 @@
 # load_probe
 
 A test effect for FX1 and FX2 that finds how much CPU the OP-Z gives an effect before it hangs ([open-questions.md](../../../docs/open-questions.md)
-Q-space, Q-46). It outputs silence and does nothing until a key on its track arms it, so a project saved with it still
+Q-46). It outputs silence and does nothing until a key on its track arms it, so a project saved with it still
 boots (a hang needs only a power cycle).
 
 | | |

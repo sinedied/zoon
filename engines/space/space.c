@@ -61,36 +61,12 @@
 #include "opz_shape.h"
 #include "opz_tweak.h"
 
-/* Diagnostic builds (`opz build --define`; raise the versions to install one):
- * - SPACE_NO_ASM: the C references instead of the Blackfin kernels and inline multiplies (the same bits, slower);
- * - SPACE_C=MASK: only the kernels of MASK's bits in C (ASM_ON below);
- * - SPACE_KEY=N: the key fixed at N (0 .. 23), the FX track's notes ignored;
- * - SPACE_COLOR=N: P2 ignored, the tone fixed at N (0 .. 255);
- * - SPACE_NO_SLEEP: never sleeps (the whole flow runs on silence);
- * - SPACE_ARM: silent, nothing processed, until a note on the FX track (a hang then needs only a power cycle); a
- *   white key arms it reading the FX timing every block (as usual), a black key never reading it (its notes kept);
- * - SPACE_TRIP=N: every renderFX timed (the pool's clearing included); a block over N cycles per sample adds a beep
- *   to the output for 100 ms, high (2.8 kHz) for the first block (the state snapped), low (690 Hz) otherwise. No OS
- *   call;
- * - SPACE_MODES (with SPACE_ARM): the arming key picks a mode, keys 0, 2, 4, 6 (the first four white keys): 1 as
- *   usual, 2 P1 ignored (the space held where it was when armed), 3 the allpasses jump (no glide), 4 the input side
- *   jumps (no dip); any other key: 1;
- * - SPACE_METER: the slowest block since the last note on the FX track, shown as the FX timing (its lit key): key
- *   k = k x 100 cycles per sample (23: 2,300 or more); the key fixed (SPACE_KEY, by default 8: halo up with the
- *   echoes, the costliest). */
+/* SPACE_NO_ASM (`opz build|cycles --define`): the C references instead of the Blackfin kernels, the same bits, to
+ * compare the device build's output hashes (`opz cycles --json`) with the asm's. */
 #if defined(__bfin__) && !defined(SPACE_NO_ASM)
 #define SPACE_ASM 1
 #else
 #define SPACE_ASM 0
-#endif
-#if !defined(SPACE_C)
-#define SPACE_C 0
-#endif
-/* Kernel b in asm (b: 0 write, 1 soften, 2 echo, 3 fir, 4 dstep, 5 blend, 6 tank_read, 7 tank_run, 8 feedback,
- * 9 halo_src, 10 halo_heads, 11 halo_ap/add, 12 hold, 13 out, 14 the inline multiplies) unless bit b of SPACE_C. */
-#define ASM_ON(b) (SPACE_ASM && !(((SPACE_C) >> (b)) & 1))
-#if defined(SPACE_METER) && !defined(SPACE_KEY)
-#define SPACE_KEY 8
 #endif
 
 #define BLOCK  OPZ_BLOCK_FRAMES
@@ -323,30 +299,14 @@ typedef struct Scratch {
 
 typedef struct State {
     uint8_t *mem;                   /* the pool (NULL on master and tape) */
-    Ctl *c;                         /* set up on the first render */
+    Ctl *c;                         /* laid out and cleared in init */
     int32_t track;
-#if defined(SPACE_ARM)
-    int32_t armed;                  /* 0 idle; the first note: 1 a white key (the timing read), 2 a black key (not) */
-    int32_t key;                    /* the last note's key */
-    int32_t space_a;                /* SPACE_MODES 2: the space held, + 1 (0: not yet) */
-#endif
-#if defined(SPACE_TRIP)
-    int32_t beep;                   /* blocks of beep left */
-    int32_t beep_hi;                /* the slow block was clearing the pool */
-#endif
-#if defined(SPACE_METER)
-    uint32_t meter_worst;           /* the slowest block since the last note, cycles */
-    int32_t meter_shown;            /* the key written into the FX timing, plus 1 (0: none yet) */
-#endif
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
 _Static_assert(SM_CLEARS * 2 * BLOCK == 4 * SM_LEN && SM_CLEARS <= GRAIN / HB, "the smear clears in whole blocks");
 
 static const ModuleCallbackInterface *s_cb;
-#if defined(SPACE_MODES)
-static int32_t s_mode;                                       /* the diagnostic's mode (one track at a time) */
-#endif
 
 /* ---- arithmetic ------------------------------------------------------------------------------------------------ */
 
@@ -372,35 +332,15 @@ NO_LIBCALLS void clear32(void *p, int32_t n)
 /* A silent block. */
 #define silence(dst) clear32(dst, 2 * BLOCK)
 
-#if !ASM_ON(14) && defined(__bfin__)
-#define MULFN static __attribute__((noinline))   /* out of line: the C build's multiplies fit the slot */
-#else
-#define MULFN INLINE
-#endif
-#if !ASM_ON(14) && defined(__bfin__)
-/* The device's C build (SPACE_NO_ASM) without 64-bit products (they outgrow the slot): c d = 2^16 c dh + c dl, d's
- * halves signed and unsigned, so floor(sum c d / 2^15) = sum 2 c dh + floor(sum c dl / 2^15), the last one from each
- * product's floor plus its remainders' sum. The same bits as the dual MAC for 16-bit c (not -32768 with dh -32768). */
-INLINE int32_t prod_lo(int32_t c, int32_t d) { return c * (int32_t)(d & 0xffff); }
-INLINE int32_t prod_hi(int32_t c, int32_t d) { return ((int32_t)(int16_t)c * (int16_t)(d >> 16)) << 1; }
-INLINE int32_t mul_lo15(int32_t c, int32_t d) { return prod_hi(c, d) + (prod_lo(c, d) >> 15); }
-INLINE int32_t floor3(int32_t p0, int32_t p1, int32_t p2)
-{
-    return (p0 >> 15) + (p1 >> 15) + (p2 >> 15) + (((p0 & 0x7fff) + (p1 & 0x7fff) + (p2 & 0x7fff)) >> 15);
-}
-#endif
-
 /* (c x d) >> 15 for a Q15 coefficient c (0 .. 32767) held in the high half of `ch`, and any d: 32 x 16, three
  * instructions. */
-MULFN int32_t mulh(int32_t ch, int32_t d)
+INLINE int32_t mulh(int32_t ch, int32_t d)
 {
-#if ASM_ON(14)
+#if defined(__bfin__)
     fract32 r;
     __asm__("A1 = %1.H * %2.L (M), A0 = %1.H * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
             : "=d"(r) : "d"(ch), "d"(d) : "A0", "A1");
     return r;
-#elif defined(__bfin__)
-    return mul_lo15(ch >> 16, d);
 #else
     return (int32_t)(((int64_t)(ch >> 16) * d) >> 15);
 #endif
@@ -411,9 +351,9 @@ INLINE int32_t mulq(int32_t c, int32_t d) { return mulh(c << 16, d); }
 /* Dot products of Q15 coefficients (0 .. 32767, packed two to a register: lo, hi) with any int32 values, with one
  * floor at the end: floor((c1 d1 + c2 d2 [+ c3 d3]) / 2^15). Each term is one dual-MAC instruction (the
  * coefficient times the value's high half, signed, and its low half, unsigned), then a shift and an add. */
-#if ASM_ON(14)
+#if defined(__bfin__)
 /* c1 = k.L, c2 = k.H */
-MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
+INLINE int32_t dot2(int32_t k, int32_t d1, int32_t d2)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -423,7 +363,7 @@ MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
     return r;
 }
 /* c1 = k.L, c2 = k.H, c3 = k3.L */
-MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
+INLINE int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -434,7 +374,7 @@ MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
     return r;
 }
 /* The Hermite's c1 d1 - c2 d2 + c3 d3: c1 in a low half, c2 and c3 in high halves */
-MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
+INLINE int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -445,46 +385,28 @@ MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, 
     return r;
 }
 /* c (Q15) in the low half of k times d: floor(c d / 2^15) */
-MULFN int32_t mulL(int32_t k, int32_t d)
+INLINE int32_t mulL(int32_t k, int32_t d)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
             : "=d"(r) : "d"(k), "d"(d) : "A0", "A1");
     return r;
 }
-#elif defined(__bfin__)
-MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
-{
-    const int32_t c1 = (int16_t)k, c2 = k >> 16;
-    return prod_hi(c1, d1) + prod_hi(c2, d2) + floor3(prod_lo(c1, d1), prod_lo(c2, d2), 0);
-}
-MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
-{
-    const int32_t c1 = (int16_t)k, c2 = k >> 16, c3 = (int16_t)k3;
-    return prod_hi(c1, d1) + prod_hi(c2, d2) + prod_hi(c3, d3) +
-           floor3(prod_lo(c1, d1), prod_lo(c2, d2), prod_lo(c3, d3));
-}
-MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
-{
-    const int32_t a = (int16_t)c1, b = c2 >> 16, e = c3 >> 16;
-    return prod_hi(a, d1) - prod_hi(b, d2) + prod_hi(e, d3) + floor3(prod_lo(a, d1), -prod_lo(b, d2), prod_lo(e, d3));
-}
-MULFN int32_t mulL(int32_t k, int32_t d) { return mul_lo15((int16_t)k, d); }
 #else
-MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
+INLINE int32_t dot2(int32_t k, int32_t d1, int32_t d2)
 {
     return (int32_t)(((int64_t)(k & 0xffff) * d1 + (int64_t)((uint32_t)k >> 16) * d2) >> 15);
 }
-MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
+INLINE int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
 {
     return (int32_t)(((int64_t)(k & 0xffff) * d1 + (int64_t)((uint32_t)k >> 16) * d2 + (int64_t)(k3 & 0xffff) * d3)
                      >> 15);
 }
-MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
+INLINE int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
 {
     return (int32_t)(((int64_t)c1 * d1 - (int64_t)(c2 >> 16) * d2 + (int64_t)(c3 >> 16) * d3) >> 15);
 }
-MULFN int32_t mulL(int32_t k, int32_t d) { return (int32_t)(((int64_t)(k & 0xffff) * d) >> 15); }
+INLINE int32_t mulL(int32_t k, int32_t d) { return (int32_t)(((int64_t)(k & 0xffff) * d) >> 15); }
 #endif
 /* Two Q15 coefficients in one register: lo in the low half, hi in the high one. */
 INLINE int32_t pack2(int32_t lo, int32_t hi) { return (int32_t)(((uint32_t)hi << 16) | ((uint32_t)lo & 0xffff)); }
@@ -754,32 +676,9 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     (void)velocity;
     (void)params;
     State *s = state;
-#if !defined(SPACE_METER)
     /* as TE's delay and fdnreverb: the flag (the timing key's LED) on every note, the plug switch's 255 included */
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
-#endif
     if (note < 53 || note > 76) return;
-#if defined(SPACE_ARM)
-    if (!s->armed) {
-#if defined(SPACE_KEY)
-        s->armed = 1;                                        /* the timing never read: no A/B */
-#else
-        int32_t n = note - 48;                               /* 5 .. 28: its pitch class without a division */
-        while (n >= 12) n -= 12;
-        s->armed = (0x54a >> n) & 1 ? 2 : 1;                 /* C#, D#, F#, G#, A# */
-#endif
-#if defined(SPACE_MODES)
-        const int32_t k = note - 53;
-        s_mode = (k & 1) || k > 6 ? 1 : (k >> 1) + 1;        /* keys 0, 2, 4, 6: modes 1 .. 4 */
-#endif
-    }
-    s->key = note - 53;
-#endif
-#if defined(SPACE_METER)
-    s->meter_worst = 0;                                      /* a note restarts the meter */
-    s->meter_shown = 0;
-    return;
-#endif
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), note - 53);
 }
 
@@ -791,7 +690,7 @@ void onNoteOff(int note, void *state)
 
 /* ---- DSP stages: each runs a block ------------------------------------------------------------------------------- */
 
-#if ASM_ON(0)
+#if SPACE_ASM
 /* Both sides: 4 bundles per frame, the inputs' high halves packed and halved (in >> 17), stored as L and R; loud
  * when a frame is outside 0 and -1 (the halves' running max above 0 or min below -1). The last frame is peeled: no
  * read past the input. */
@@ -824,7 +723,7 @@ __asm__(".section .text.space_write,\"ax\",@progbits\n"
 static __attribute__((noinline)) int32_t stage_write(Ctl *c, const fract32 *in)
 {
     int32_t loud = 0;
-#if ASM_ON(0)
+#if SPACE_ASM
     loud = space_write(in, run_w(&c->in[0]), run_w(&c->in[1]));
 #else
     for (int s = 0; s < 2; s++) {
@@ -843,7 +742,7 @@ static __attribute__((noinline)) int32_t stage_write(Ctl *c, const fract32 *in)
 
 /* The tail start, softened, both sides at once into pk (L | R), from the runs l and r; z: the sides' last frames
  * (Ctl's soft_tail). soften16(x, z) = floor((A x + B z + 16383) / 2^15) (A + B = 2^15). */
-#if ASM_ON(1)
+#if SPACE_ASM
 /* 3 bundles per frame: A x and B z for both sides on the dual MAC (fractional: x 2), then + 2 x 16383 and both
  * halves out truncated (bits 31 .. 16); z is the frame before x (the runs are contiguous), the first frame's from the
  * state. Reads two frames past the runs (unused, inside their lines' guards). */
@@ -877,7 +776,7 @@ __asm__(".section .text.space_soften,\"ax\",@progbits\n"
  * else one row for the block. st = soft_echo[s] (ze), then er_lp[s], er_hp[s] (stride 8 bytes); k = the rows, the
  * stride between rows' second and next first words (bytes: -4 for one row, +4 for one per frame), SOFT_B | 16384, 1,
  * the low-pass's 1 - d | d, the high-pass's, the level (high half). */
-#if ASM_ON(2)
+#if SPACE_ASM
 /* 23 bundles per frame: the taps through P0 .. P2, the gains through I1 and the coefficients through P3, reloaded
  * beside the ALU, soften16's
  * (int16)(e - ze) as the low half of the difference; the frame goes out in the next frame's first bundle. Reads one
@@ -953,7 +852,7 @@ static void side(Ctl *c, Scratch *x, int s, const int32_t *g, int32_t gs)
 COLD void stage_sides(Ctl *c, Scratch *x, int E)
 {
     const int16_t *l = run_at(&c->in[0], c->geo.late), *r = run_at(&c->in[1], c->geo.late);
-#if ASM_ON(1)
+#if SPACE_ASM
     space_soften(l, r, x->pk, c->soft_tail);
     c->soft_tail[0] = l[BLOCK - 1];
     c->soft_tail[1] = r[BLOCK - 1];
@@ -971,7 +870,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
 #endif
     if (E) {
         int32_t rest[2];                                     /* one row of gains outside a dip */
-#if ASM_ON(2)
+#if SPACE_ASM
         int32_t k[7];
         k[2] = pack2(SOFT_B, 16384);
         k[3] = 1;
@@ -984,7 +883,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
             rest[0] = pack2(k_er_gain[s][0], k_er_gain[s][1]);
             rest[1] = k_er_gain[s][2];
             if (c->dip) g = c->tabs->echo[s][c->dip - 1][0];
-#if ASM_ON(2)
+#if SPACE_ASM
             const Line *ln = &c->in[s];
             const int32_t *d = c->geo.echo[s];
             k[0] = (int32_t)g;
@@ -1004,7 +903,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
 }
 
 /* The tail start to half rate: each pair of frames averaged, both sides at once (one 2 x 16-bit add with a shift). */
-#if ASM_ON(14)
+#if defined(__bfin__)
 INLINE int32_t avg2(int32_t a, int32_t b)
 {
     int32_t r, d;                                           /* the single 2 x 16-bit add takes no ASR: the quad one */
@@ -1027,7 +926,7 @@ static __attribute__((noinline)) void decimate(Scratch *x)
 /* The diffuser's input: the half-rate tail start through the four further softenings and / sqrt 2 (one 3-tap FIR),
  * into bank 0, both sides at once (a packed L | R frame per tap): (2 k0 p[n + 2] + 2 k1 p[n + 1] + 2 k2 p[n] + 0x8000)
  * >> 16 per side. */
-#if ASM_ON(3)
+#if SPACE_ASM
 /* 4 bundles per frame: three dual MACs (fractional: x 2) and a fourth adding 2 x 16384 that puts both sides out
  * truncated (bits 31 .. 16); the taps reload each frame (I1: p[n + 3] down to p[n + 1], then up 3); a frame's two
  * stores go out beside the next one's MACs (frame 0 peeled). k01 = k0 | k1, k2x = k2 | 16384. Reads three frames past
@@ -1076,7 +975,7 @@ static __attribute__((noinline)) void stage_fir(Ctl *c, Scratch *x)
 {
     int16_t *wl = run_w(&c->bank0[0]), *wr = run_w(&c->bank0[1]);
     const int32_t k01 = pack2(k_fir[0], k_fir[1]);
-#if ASM_ON(3)
+#if SPACE_ASM
     space_fir(x->pk2 + 2, wl, wr, k01, pack2(k_fir[2], 16384));
 #else
     const int32_t *a = x->pk2 + 2;                       /* a[2 + n] is half-rate frame n */
@@ -1124,7 +1023,7 @@ INLINE void lanes(int32_t xl, int32_t xh, int32_t yl, int32_t yh, int sl, int sh
  * writes w0 .. w3. Step 0's lanes are these with outputs 0 <-> 1 and 2 <-> 3 swapped (S and D trade places), step 3's
  * with 0 <-> 2 and 1 <-> 3 (o = -1): the caller permutes the outputs (px). In a dip (denv not 0), the four reads x the
  * envelope first, e (Q15) from env, + denv per frame (env, denv: e | e). */
-#if ASM_ON(4)
+#if SPACE_ASM
 /* Without the envelope, 5 bundles per frame, software pipelined: the quad add/subtract (ASR) or a saturating half on
  * the ALU, the next frame's four half loads and the four stores beside them (y3 goes out in the next frame's second
  * bundle). In a dip, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated:
@@ -1224,7 +1123,7 @@ COLD void build_tabs(Tabs *tb)
 }
 
 /* The blur blend into the tank's input (Q23): sqrt(1 - blur) / sqrt 2 x the tail start + sqrt(blur) x the diffused. */
-#if ASM_ON(5)
+#if SPACE_ASM
 /* 8 bundles per frame: channels 0, 1 and 2, 3 as pairs on the dual MAC (the tail start's L | R and two channels' v,
  * integer), each pair's second MAC out to a register pair; v's channels through I0 .. I3 (half loads take only I
  * registers), tin's through P2 .. P5. k = dv | plain. */
@@ -1261,7 +1160,7 @@ __asm__(".section .text.space_blend,\"ax\",@progbits\n"
 static __attribute__((noinline)) void blend(Ctl *c, Scratch *x)
 {
     const int32_t dv = c->k.diff_v, plain = c->k.plain;
-#if ASM_ON(5)
+#if SPACE_ASM
     space_blend(x->pk2 + 4, x->v[0], x->tin[0], pack2(plain, dv));
 #else
     for (int ch = 0; ch < N; ch++) {
@@ -1311,7 +1210,7 @@ INLINE int32_t hermite(const int32_t *p, int32_t f)
 }
 
 /* A tank line's modulated reads through a block, into y: frame t at base + (q >> 16), q += dq per frame. */
-#if ASM_ON(6)
+#if SPACE_ASM
 /* 21 bundles per frame: the index into P2 (two pointer instructions), the four frames loaded beside f, f^2 and f^3
  * (their high halves truncated: opz_mul16's), the polynomial in integer MACs whose last shift (16) is the Hermite's
  * / 2; the frame goes out beside the next frame's index. */
@@ -1381,7 +1280,7 @@ typedef struct Run {
 
 /* Per frame: ws = A w0 + B z (the softened read; z the frame before it), w = y - g ws (into the allpass),
  * lp = (1 - d) lp + d r (ws + g w), hp = (1 - h) hp + h lp, o = lp - hp. */
-#if ASM_ON(7)
+#if SPACE_ASM
 /* 18 bundles per frame, software pipelined: z and w0 for the next frame come from the allpass (its read run is
  * contiguous: z is the frame before w0, the first frame's from the state), the coefficients reload beside the ALU, the
  * output goes out in the next frame's first bundle. Reads one frame of y and two of the allpass past the run (unused,
@@ -1501,9 +1400,6 @@ static void tank_line(Ctl *c, Scratch *x, int ch, int32_t mod_end, int turn)
     r.y = x->o[ch];
     int32_t *ap = c->ap + ch * AP_LEN;
     int32_t pos = c->ap_pos, d = c->apd[ch], to = c->apt[ch];
-#if defined(SPACE_MODES)
-    if (s_mode == 3) c->apd[ch] = d = to;
-#endif
     r.apw = ap + pos;                                        /* pos is a multiple of HB: the writes never wrap */
     r.z = c->soft_ap[ch];
     r.lp = c->lp[ch];
@@ -1546,7 +1442,7 @@ static __attribute__((noinline)) void stage_tank(Ctl *c, Scratch *x, const int32
 }
 
 /* The Householder feedback into the lines with the tank input: line c gets g_c o_c - (1/2) sum g o + tin_c. */
-#if ASM_ON(8)
+#if SPACE_ASM
 /* 32 bundles per frame: the four products (3 each), the sum, then per line - sum + tin and the saturation (2); o and
  * tin walk their channels (M0, M1), the lines' writes go through P0 .. P3. o3 is loaded in its own frame, the others
  * a frame ahead (one frame read past o, inside the pool); line 3's write goes out beside the next frame's first MAC.
@@ -1606,7 +1502,7 @@ __asm__(".section .text.space_feedback,\"ax\",@progbits\n"
 
 /* The halo's source: the tank's mixdown (o0 + o1 - o2 - o3) / 2 (one line's power) through two one-poles
  * (k1 = 1 - a | a / 2: the sum is not halved; k2 = 1 - a | a), into its line. */
-#if ASM_ON(9)
+#if SPACE_ASM
 /* 11 bundles per frame: o0, o1 through I0, o2, o3 through I1, the next frame's loads beside this one's products; a
  * frame's output goes out beside the next one's first add (into the frame before the run first: a spare word in the
  * layout, or the previous block's last frame, which holds it already). */
@@ -1660,7 +1556,7 @@ static void space_halo_src(const int32_t *o, int32_t *d, int32_t *st, int32_t k1
  * back at twice the speed (up), or g / 2 back at half (down); per frame, its two reads summed (x + y: one frame twice,
  * or two neighbours: their midpoint x 2), y = (wb B + wa A) / 2^15, the windows (B | A) stepping by dwin. After even
  * and odd frames the reads step by m[] bytes (x: m0, m1; y: m2, m3). */
-#if ASM_ON(10)
+#if SPACE_ASM
 /* 7 bundles per frame, the next frame's reads beside this one's products. Reads one frame past each head's run (inside
  * the line's guard). */
 void space_halo_heads(const Halo *h, int32_t *y);
@@ -1729,7 +1625,7 @@ static void space_halo_heads(const Halo *h, int32_t *y)
 
 /* One of the smear's allpasses, one multiply (rebonze's Schroeder allpass): y[n] = x[n - M] + g (y[n - M] - x[n]),
  * xd = x M frames back, yd = y M frames back. */
-#if ASM_ON(11)
+#if SPACE_ASM
 /* 5 bundles per frame, rotated: a frame's difference is formed beside the previous frame's store. Reads one frame past
  * the runs (inside the smear's lines). */
 void space_halo_ap(const int32_t *x, const int32_t *xd, const int32_t *yd, int32_t *y, int32_t g);
@@ -1817,7 +1713,7 @@ COLD void halo(Ctl *c, Scratch *x)
 
 /* The grit: the four lines' writes held between the wraps of one phase (a sample rate of 22.05 kHz x inc / 2^32), so
  * every pass through the loop folds the tail again. st: the phase, inc, the four held values. */
-#if ASM_ON(12)
+#if SPACE_ASM
 /* 10 bundles per frame: the phase's carry picks, per line, the new write or the held one. */
 void space_hold(int32_t *const *w, uint32_t *st);
 __asm__(".section .text.space_hold,\"ax\",@progbits\n"
@@ -1896,7 +1792,7 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
     int32_t *w[N];
     for (int ch = 0; ch < N; ch++) w[ch] = c->tank[ch].d + c->tank[ch].pos;
     const int32_t k01 = pack2(c->k.gain[0], c->k.gain[1]), k23 = pack2(c->k.gain[2], c->k.gain[3]);
-#if ASM_ON(8)
+#if SPACE_ASM
     space_feedback(x->o[0], x->tin[0], w, k01, k23);
 #else
     for (int t = 0; t < HB; t++) {
@@ -1915,7 +1811,7 @@ COLD void stage_feedback(Ctl *c, Scratch *x)
 
 /* The output: the two rows of the lines / 4, back to 44.1 kHz (each half-rate frame, then the midpoint to the
  * next), plus the echoes, x the ramped gains. Returns a bound of the tail's peak (Q23), from four frames. */
-#if ASM_ON(13)
+#if SPACE_ASM
 /* 34 bundles per half-rate frame: o0 .. o3 through I0 (o0, o1) and I3 (o2, o3) and the echoes through I1 (L, R, L, R)
  * by their strides (M0 .. M3); st = row_l, row_r, dg_l, dg_r reloaded beside the ALU; the frame's last output goes
  * out in the next frame's first bundle. Reads one frame of o past the block (unused, inside the pool). */
@@ -1977,7 +1873,7 @@ __asm__(".section .text.space_out,\"ax\",@progbits\n"
 static __attribute__((noinline)) int32_t stage_out(Ctl *c, Scratch *x, fract32 *out, int32_t gl, int32_t dgl,
                                                    int32_t gr, int32_t dgr)
 {
-#if ASM_ON(13)
+#if SPACE_ASM
     c->dg_l = dgl;
     c->dg_r = dgr;
     space_out(x->o[0], x->echo[0], out, &c->row_l, gl, gr);
@@ -2198,14 +2094,6 @@ COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t,
             else if (c->still < REST_BLOCKS) c->still++;
             c->space_p = space_t;
             if (!c->gap && (blur_t != c->blur_g || absi(space_t - c->space_g) > DIP_SPACE || c->still >= REST_BLOCKS))
-#if defined(SPACE_MODES)
-                if (s_mode == 4) {
-                    geometry(&c->geo, space_t, blur_t);
-                    c->space_g = space_t;
-                    c->blur_g = blur_t;
-                    c->gap = DIP_GAP;
-                } else
-#endif
                 c->dip = 1;
         }
     }
@@ -2248,12 +2136,7 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
         c->quiet += BLOCK;
         const Geo *g = &c->geo;
         int32_t path = ((g->late_q8 + 2 * g->spread + 5 * (c->gsz >> 8)) >> 8) + 11025;
-#if defined(SPACE_NO_SLEEP)
-        (void)path;
-        if (0) {
-#else
         if (c->quiet > path && !c->dip) {
-#endif
             c->sleeping = 1;
             c->quiet = 0;
         }
@@ -2263,61 +2146,9 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 }
 
 
-#if defined(SPACE_TRIP) && defined(__bfin__)
-#define RENDER_FX render_block
-static void render_block(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
-                         fract32 gain);
 
-/* The tripwire: a block slower than SPACE_TRIP cycles per sample beeps for 100 ms (high: the first block). */
-SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
-{
-    State *s = state;
-    const int clearing = s->c && !s->c->started;             /* the first block: the state snapped from rest */
-    uint32_t t0, t1;
-    __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
-    render_block(params, pitchBend, state, in, out, gain);
-    __asm__ volatile("%0 = CYCLES;" : "=d"(t1));
-    if (!s->mem || !out) return;
-    if (t1 - t0 > 64u * (SPACE_TRIP)) {
-        s->beep = 69;
-        s->beep_hi = clearing;
-    }
-    if (s->beep) {                                           /* the beep replaces the output */
-        s->beep--;
-        const int32_t m = s->beep_hi ? 8 : 32;               /* half periods of 8 or 32 frames */
-        for (int32_t t = 0; t < BLOCK; t++) out[2 * t] = out[2 * t + 1] = (t & m) ? 0x10000000 : -0x10000000;
-    }
-}
-#elif defined(SPACE_METER) && defined(__bfin__)
-#define RENDER_FX render_block
-static void render_block(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
-                         fract32 gain);
-
-/* The meter: renderFX timed with the cycle counter; the slowest block, per sample / 100, shown as the FX timing. */
-void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
-{
-    State *s = state;
-    const int on = s->c && s->c->started;                    /* from the block after the pool's clearing and start */
-    uint32_t t0, t1;
-    __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
-    render_block(params, pitchBend, state, in, out, gain);
-    __asm__ volatile("%0 = CYCLES;" : "=d"(t1));
-    if (!on) return;
-    if (t1 - t0 > s->meter_worst) s->meter_worst = t1 - t0;
-    int32_t k = (int32_t)(s->meter_worst / (64 * 100));
-    if (k > 23) k = 23;
-    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);   /* every block: a track change clears it */
-    if (k + 1 != s->meter_shown) {                           /* the pattern's byte: only on a change */
-        s->meter_shown = k + 1;
-        s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), k);
-    }
-}
-#else
-#define RENDER_FX renderFX
-#endif
-
-SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
-                     fract32 gain)
+SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
+                    fract32 gain)
 {
     (void)pitchBend;
     State *s = state;
@@ -2327,41 +2158,14 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
             for (int i = 0; i < 2 * BLOCK; i++) out[i] = in[i];
         return;
     }
-#if defined(SPACE_ARM)
-    if (!s->armed) {
-        silence(dst);
-        return;
-    }
-#endif
     Ctl *c = s->c;                                           /* laid out and cleared in init */
     Scratch *x = (Scratch *)(s->mem + ((sizeof(Ctl) + 3) & ~3u));
 
     /* ---- the parameters' targets ---- */
     int32_t space_t = (int32_t)((params[OPZ_P_P1] & 0x7fffffffu) >> 15);
-#if defined(SPACE_COLOR)
-    int32_t color_t = (SPACE_COLOR) * 257;
-#else
     int32_t color_t = (int32_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 15);
-#endif
-#if defined(SPACE_MODES)
-    if (s_mode == 2) {
-        if (!s->space_a) s->space_a = space_t + 1;
-        space_t = s->space_a - 1;
-    }
-#endif
-#if defined(SPACE_KEY)
-    int32_t key = SPACE_KEY;
-#else
-    int32_t key;
-#if defined(SPACE_ARM)
-    key = s->key;
-    if (s->armed == 1)
-#endif
-    {
-        key = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track));
-        if (key < 0 || key > 23) key = 5;
-    }
-#endif
+    int32_t key = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track));
+    if (key < 0 || key > 23) key = 5;
     int32_t blur_t = k_blur[key & 7];
     if (!c->started) {                                       /* the state from rest: silent */
         snap(c, space_t, color_t, blur_t);

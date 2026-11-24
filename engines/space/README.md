@@ -12,7 +12,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 25 (0x19): insert-type, and the centre LED cue on P1 and P2 (0x08, 0x10) |
 | Slot | 11 (10 KB) |
-| Plug id | 62914, version 10 (version 1's sound; the timing key's flag set as TE's, the pool cleared in `init`; 6 and 7 are the `SPACE_TRIP=1000` diagnostic, below) |
+| Plug id | 62914, version 10 (version 1's sound; 2 to 9 were the hardware bisection's builds: [On hardware](#on-hardware)) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
 | Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench. As TE's delay and fdnreverb, every note on the track sets the timing's flag (the key's LED), the plug switch's included, and keys 53–76 the timing |
@@ -22,7 +22,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 | Filter, resonance | the OP-Z's track filter after the return |
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
 | Memory | asks for 256 KB on either track (`memRequest`), uses 244 KB: the stereo input line (79 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the halo's source (9 KB) and smear (6 KB), the echoes' dip tables (4 KB) |
-| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys) (`opz cycles`, every key). The pool is cleared in `init`. Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). Pool traffic: ~4,600 accesses to 386 lines (12 KB) per block, 12× `rebound`'s. **Hung an OP-Z twice on its first try**: see [On hardware](#on-hardware) |
+| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys) (`opz cycles`, every key). On the OP-Z: 400 to 499 (a meter build, version 2). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). Pool traffic: ~4,600 accesses to 386 lines (12 KB) per block, 12× `rebound`'s; 8.5 KB written at most; the pool cleared in `init` (244 KB) |
 | Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms, 0.25 to 1.5: past it the depth wraps) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the workbench |
 
 Space sets the decay as rebonze does, exponentially, but the size grows faster: rebonze's size (5 × 25^space ms) at
@@ -164,9 +164,10 @@ passes above ~10 kHz.
   limit cycles), 16 × 16 and 32 × 16 multiplies; coefficients per 64-frame block; the LFOs per block, ramped across it.
 - The steady loops are Blackfin assembly, software pipelined around the processor's parallel issue (a multiply or
   ALU operation beside two loads or stores per cycle), each with a C reference giving the same bits (the simulator
-  and the workbench run the C). The allpasses' one-sample glides run in C, one line per block. The grit and the
+  and the workbench run the C; `--define SPACE_NO_ASM` builds them for the device too, the same bits at ~750 cycles per
+  sample at the worst block: a bench tool). The allpasses' one-sample glides run in C, one line per block. The grit and the
   halo are five more kernels, run only when on.
-- The slot is 10 KB, 128 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
+- The slot is 10 KB, 180 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
   rarely run code is compiled for size, and the lines' lengths are a table (checked against their formula off the
   device).
 - The pool holds the previous plug's bytes: `init` clears it (244 KB, interrupts masked, as TE's fdnreverb clears
@@ -176,55 +177,22 @@ passes above ~10 kHz.
 
 ## On hardware
 
-First try (2026-11-24, version 1, CRC `838cdb0`, the build measured above): space on FX2, TE's delay on FX1, TE's tape on
-the tape track, two sample drum tracks, `ph3` on the lead, the LFO off; moving P1 and P2 and changing keys with a halo bank and a long
-tail, the OP-Z hung twice: a stuck beep, then, after a stop, the first LED white, then blinking, no sound until a
-reboot. `system.log` ends both sessions with no shutdown line, no crash log and no overload line: hangs, not
-exceptions ([open-questions.md](../../dev/docs/open-questions.md) Q-space). It hangs again easily with only TE's
-engines besides it: about 2 s after boot with the knobs untouched (P1 47, P2 100, key 10), and after a stop when P1
-moves, and sometimes while playing. The meter build (version 2) read key 4 (400 to 499 cycles per sample, the
-simulator's ballpark): not the CPU. Versions 2 and 3 hung too (3 right after boot), but their meter wrote the FX
-timing from `renderFX`: a changed timing goes through the OS's change log under a mutex
-([engines.md](../../dev/docs/engines.md) § Sequencer keys), a hang of its own, so they prove nothing about the
-reverb. Version 1 calls the OS as TE's delay does (the timing read every block, written in `onNoteOn`), and as TE's
-fdnreverb does on FX2. Version 4 hung while moving P1 armed either way (the timing read every block or never): not
-the timing read. Version 5 hung in every mode, but not as intended: unarmed, pressing play hung it at once (notes on
-FX2 in the pattern arm it, in their key's mode), and armed on G, P1 still moved the decay. The instant hang points at
-what follows arming: the pool's clearing, 64 KB a block in the audio callback, which no device measure covered (TE's
-fdnreverb clears its 239 KB in `init`). Version 5 unarmed, with no notes on FX2 (it only wrote silence), hung at once
-on play: possibly a cause of its own. What an idle plug brings checks out against the OS's code (fixed pools, a
-200-byte state, slot windows, preset bytes). The likeliest cause stays the CPU: `rebound` v2, at ~295 cycles per
-sample and clearing 8 KB of its pool per block, hung the OP-Z on FX1 until v3 (107, no clearing); space runs at
-236 to 314 steady, 391 at the worst block, and clears 64 KB per block at its start. Version 6 tells slow blocks
-(a beep) from a steady load (none). It didn't hang where version 1 did; its code is version 1's but for the wrapper
-around `renderFX` (two cycle-counter reads; the constant tables 112 bytes further, the state 28 bytes): version 10,
-version 1's sound again (the flag and the clearing as TE's), is its same-day control. It beeped high when FX2 switched to space (a pattern change, or from
-TE's fdnreverb): the pool's clearing, 64 KB a block, takes over 1,000 cycles per sample on the OP-Z, against 312 in
-the simulator. External memory's writes cost at least three times what the simulator counts.
+Version 1 (2026-11-24) hung the OP-Z on FX2, with TE's delay on FX1, TE's tape and two sample tracks: a stuck beep,
+then, after a stop, the first LED white, then blinking, no sound until a reboot; `system.log` ended both sessions
+with no shutdown, crash or overload line. It hung again easily: about 2 s after boot with the knobs untouched, and
+after a stop when P1 moved. The cause was the pool's clearing: 244 KB, 64 KB a block in `renderFX` from its first
+block, which takes over 1,000 cycles per sample on the OP-Z (312 in the simulator). A tripwire build (version 6)
+beeped on it each time FX2 switched to space. Version 10 clears the pool in `init`, as TE's fdnreverb: no hang since.
 
-The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
-jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
-bits on all 40 timed cases. What it can't see:
+On the way:
 
-- **Memory.** The control record (928 B), the per-block scratch (2,192 B) and the tables (4,160 B) sit in the pool
-  with the lines, in external memory: ~4,600 accesses per block, 12× `rebound`'s. If they aren't cached, they may
-  cost ~5,000 cycles per sample, near the block's wall (the likeliest cause, unproven:
-  [cpu.md](../../dev/docs/cpu.md#effects-memory)).
-- **The Blackfin+.** The simulator runs the classic core; the asm is unproven on the OP-Z's (Q-47).
+- **The timing key's LED.** Version 1 set the timing's flag for keys 53–76 only, so the LED went out after another
+  track was selected. As TE's effects, version 9 sets it on every note on the track, the plug switch's included.
+- **Never write the FX timing from `renderFX`.** The meter builds (versions 2 and 3) did: a changed timing goes
+  through the OS's change log under a mutex, a hang of its own ([engines.md](../../dev/docs/engines.md) § Sequencer
+  keys).
+- The device bench found no fault in 53 crash cases, and the asm renders the C's bits on all 40 timed cases. Its
+  steady load reads 400 to 499 cycles per sample on the OP-Z, against ~360 simulated.
 
-Diagnostic builds, to bisect on a spare project (`npm run opz -- build engines/space --define …`; raise
-`engine_version` and `plug.version` for each install, restart the OP-Z after it):
-
-| Define | Build |
-|---|---|
-| `SPACE_METER` | the slowest `renderFX` since the last note on the FX track (from the block after the pool's clearing), timed with the cycle counter, lit as the FX timing key: key k = k × 100 cycles per sample (23: 2,300 or more; 0: the counter is off). The key is fixed (8: halo up with the echoes, the costliest, unless `SPACE_KEY`); a note on the track restarts the meter. The "has timing" flag is written every block (selecting another track clears it), the timing only when it changes. 88 bytes free; 415 cycles per sample at the worst block. **Unsafe**: it writes the timing from `renderFX`, which can take the OS's change-log mutex in the audio interrupt; don't install it again |
-| `SPACE_NO_ASM` | no assembly: the C references instead of the asm kernels, and the inline dual-MAC multiplies in 32-bit C (16-bit halves, out of line: 64-bit products outgrow the slot); the same bits on every case, but ~2,090 cycles per sample at the worst block: too heavy for an OP-Z, a bench tool only |
-| `SPACE_C=MASK` | the kernels of MASK's bits in C, the rest in asm (bits in space.c's `ASM_ON`): the same bits on every case; each kernel's C costs 0 to 104 cycles per sample more (dstep the most) |
-| `SPACE_KEY=N` | the key fixed at N (5: plain, the echoes off; 13: halo up); the track's notes change nothing |
-| `SPACE_COLOR=N` | P2 ignored, the tone fixed at N (0 .. 255): whether the hang follows the knob or what the engine does with it |
-| `SPACE_NO_SLEEP` | never sleeps: the whole flow runs on silence (version 3, with the meter on key 10, froze the OP-Z at boot) |
-| `SPACE_ARM` | silent and idle until a note on the FX track: a build that hangs needs only a power cycle, not a project recovery. The arming key picks the test: a white key reads the FX timing every block (as usual), a black key never reads it (the key is the last note's). Version 4: `SPACE_ARM` alone, version 1's code otherwise, ~373 cycles per sample at the worst block; it hung both ways |
-| `SPACE_TRIP=N` | every `renderFX` timed, the pool's clearing included: a block over N cycles per sample replaces the output with a beep for 100 ms, high (2.8 kHz) if it was clearing the pool, low (690 Hz) otherwise. No OS call. At 1,000 the bench's output is unchanged on every case. Version 6: `SPACE_TRIP=1000` on version 1's code, 16 bytes free |
-| `SPACE_MODES` | with `SPACE_ARM`, the arming key picks what moving P1 runs: keys 0, 2, 4, 6 (the first four white keys) as usual, P1 ignored (the space held), the allpasses jumping (no `tank_run_glide`), the input side jumping (no dip); any other key as usual. Version 5: with `SPACE_KEY=10`, ~373 cycles per sample at the worst block, 52 bytes free |
-
-The normal build is unchanged by them (the same goldens, the same bits on the device bench).
+`opz cycles` now fails an effect that writes more than 16 KB of its pool in a block
+([cpu.md](../../dev/docs/cpu.md#effects-memory)).
