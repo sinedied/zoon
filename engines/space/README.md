@@ -22,8 +22,8 @@ from clear echoes leading into the tail to a swell into a dense wash.
 | Filter, resonance | the OP-Z's track filter after the return |
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
 | Memory | asks for 256 KB on either track (`memRequest`), uses 244 KB: the stereo input line (79 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the halo's source (9 KB) and smear (6 KB), the echoes' dip tables (4 KB) |
-| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 358 at the worst block (387 with the halo); 312 while the pool is cleared, once, output muted (`opz cycles`, each bank forced). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst): not tried on an OP-Z yet |
-| Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the workbench |
+| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys); 312 while the pool is cleared, once, output muted (`opz cycles`, every key). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). Pool traffic: ~4,600 accesses to 386 lines (12 KB) per block, 12× `rebound`'s. **Hung an OP-Z twice on its first try**: see [On hardware](#on-hardware) |
+| Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms, 0.25 to 1.5: past it the depth wraps) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the workbench |
 
 Space sets the decay as rebonze does, exponentially, but the size grows faster: rebonze's size (5 × 25^space ms) at
 mid space is 25 ms, metallic with four lines ringing several seconds. Its exponent is bent to 1 − (1 − space)²; the
@@ -166,9 +166,38 @@ passes above ~10 kHz.
   ALU operation beside two loads or stores per cycle), each with a C reference giving the same bits (the simulator
   and the workbench run the C). The allpasses' one-sample glides run in C, one line per block. The grit and the
   halo are five more kernels, run only when on.
-- The slot is 10 KB, 132 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
+- The slot is 10 KB, 128 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
   rarely run code is compiled for size, and the lines' lengths are a table (checked against their formula off the
   device).
 - The pool holds the previous plug's bytes: it is cleared once, 64 KB per block, the output muted meanwhile (the
   first ~6 ms after the plug is chosen).
 - Full-scale dense input into the largest, brightest space saturates the return (rebonze would go past full scale).
+
+## On hardware
+
+First try (2026-11-24, version 1, CRC `838cdb0`, the build measured above): space on FX2, TE's delay on FX1, two
+sample drum tracks, `ph3` on the lead, the LFO off; moving P1 and P2 and changing keys with a halo bank and a long
+tail, the OP-Z hung twice: a stuck beep, then, after a stop, the first LED white, then blinking, no sound until a
+reboot. `system.log` ends both sessions with no shutdown line, no crash log and no overload line: hangs, not
+exceptions ([open-questions.md](../../dev/docs/open-questions.md) Q-space).
+
+The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
+jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
+bits on all 40 timed cases. What it can't see:
+
+- **Memory.** The control record (928 B), the per-block scratch (2,192 B) and the tables (4,160 B) sit in the pool
+  with the lines, in external memory: ~4,600 accesses per block, 12× `rebound`'s. If they aren't cached, they may
+  cost ~5,000 cycles per sample, near the block's wall (the likeliest cause, unproven:
+  [cpu.md](../../dev/docs/cpu.md#effects-memory)).
+- **The Blackfin+.** The simulator runs the classic core; the asm is unproven on the OP-Z's (Q-47).
+
+Diagnostic builds, to bisect on a spare project (`npm run opz -- build engines/space --define …`; raise
+`engine_version` and `plug.version` for each install, restart the OP-Z after it):
+
+| Define | Build |
+|---|---|
+| `SPACE_METER` | the slowest `renderFX` since the last note on the FX track, timed with the cycle counter, lit as the FX timing key: key k = k × 100 cycles per sample (23: 2,300 or more). The key is fixed (8: halo up with the echoes, the costliest, unless `SPACE_KEY`); a note on the track restarts the meter. 112 bytes free; 415 cycles per sample at the worst block |
+| `SPACE_NO_ASM` | the C references instead of the asm kernels: the same bits on every case, 745 cycles per sample at the worst block |
+| `SPACE_KEY=N` | the key fixed at N (5: plain, the echoes off; 13: halo up); the track's notes change nothing |
+
+The normal build is unchanged by them (the same goldens, the same bits on the device bench).

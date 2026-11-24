@@ -26,7 +26,7 @@
       "name": "mod_depth",
       "default": 50,
       "min": 25,
-      "max": 160,
+      "max": 150,
       "unit": "0.01 ms",
       "description": "the lines' modulation depth at tone 0 (P2 0), rising to 1.6 ms at the tone's top (rebonze: 25, metallic in small, dark rooms)"
     },
