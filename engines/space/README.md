@@ -12,7 +12,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 1 |
 | Slot | 11 (10 KB) |
-| Plug id | 62914, version 2 (on the OP-Z: the meter build, below) |
+| Plug id | 62914, version 3 (on the OP-Z: a diagnostic build, below) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
 | Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench |
@@ -180,7 +180,10 @@ the tape track, two sample drum tracks, `ph3` on the lead, the LFO off; moving P
 tail, the OP-Z hung twice: a stuck beep, then, after a stop, the first LED white, then blinking, no sound until a
 reboot. `system.log` ends both sessions with no shutdown line, no crash log and no overload line: hangs, not
 exceptions ([open-questions.md](../../dev/docs/open-questions.md) Q-space). It hangs again easily with only TE's
-engines besides it, by moving P2 alone, at any key; moving P1 alone doesn't.
+engines besides it: about 2 s after boot with the knobs untouched (P1 47, P2 100, key 10), and after a stop when P1
+moves; playing while moving P1 and P2 doesn't hang it. The meter build read key 4 (400 to 499 cycles per sample,
+the simulator's ballpark): not the CPU. Every hang came after a stop or in silence, when the reverb goes to sleep
+(its blocks then return in ~20 cycles per sample); the device bench runs the same sequences cleanly.
 
 The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
 jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
@@ -201,5 +204,6 @@ Diagnostic builds, to bisect on a spare project (`npm run opz -- build engines/s
 | `SPACE_NO_ASM` | the C references instead of the asm kernels: the same bits on every case, 745 cycles per sample at the worst block |
 | `SPACE_KEY=N` | the key fixed at N (5: plain, the echoes off; 13: halo up); the track's notes change nothing |
 | `SPACE_COLOR=N` | P2 ignored, the tone fixed at N (0 .. 255): whether the hang follows the knob or what the engine does with it |
+| `SPACE_NO_SLEEP` | never sleeps: the whole flow runs on silence (version 3, with the meter on key 10) |
 
 The normal build is unchanged by them (the same goldens, the same bits on the device bench).

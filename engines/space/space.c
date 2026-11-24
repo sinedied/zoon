@@ -65,6 +65,7 @@
  * - SPACE_NO_ASM: the C references instead of the Blackfin kernels (the same bits, slower);
  * - SPACE_KEY=N: the key fixed at N (0 .. 23), the FX track's notes ignored;
  * - SPACE_COLOR=N: P2 ignored, the tone fixed at N (0 .. 255);
+ * - SPACE_NO_SLEEP: never sleeps (the whole flow runs on silence);
  * - SPACE_METER: the slowest block since the last note on the FX track, shown as the FX timing (its lit key): key
  *   k = k x 100 cycles per sample (23: 2,300 or more); the key fixed (SPACE_KEY, by default 8: halo up with the
  *   echoes, the costliest). */
@@ -2146,7 +2147,12 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
         c->quiet += BLOCK;
         const Geo *g = &c->geo;
         int32_t path = ((g->late_q8 + 2 * g->spread + 5 * (c->gsz >> 8)) >> 8) + 11025;
+#if defined(SPACE_NO_SLEEP)
+        (void)path;
+        if (0) {
+#else
         if (c->quiet > path && !c->dip) {
+#endif
             c->sleeping = 1;
             c->quiet = 0;
         }
