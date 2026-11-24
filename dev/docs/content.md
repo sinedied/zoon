@@ -62,8 +62,18 @@ No flag changes voicing: voices are fixed per track; note style (param 17) picks
 
 **Trackmask** (u16, bit *n* = track *n*): drums `0x1`–`0x8`, synths `0xF0`, FX1 `0x100`, FX1/FX2 `0x300`, tape
 `0x400`, master `0x800`. Informational only: the device never reads it; zoon uses it to decide where to offer an
-engine. Never offer an instrument on tracks 8–11; on master only effects that declare `"master": true` and work in
-place (`out = NULL`, [engines.md](engines.md#effects-renderfx)), on master slots 2–10 (slot 1 keeps TE's chorus).
+engine. Never offer an instrument on tracks 8–11; on tape slots 2–10 only effects that declare `"tape": true` or the
+tape bit; on master only effects that declare `"master": true` and work in place (`out = NULL`,
+[engines.md](engines.md#effects-renderfx)), on master slots 2–10 (slot 1 keeps TE's chorus).
+
+**TE's sounds** (`packages/core` `TE_SOUNDS`): plugs.json names only engine files, so zoon names TE's plugs as TE's
+guide (§ 24) does and keeps them on the tracks the OS offers them on. Synths (tracks 4–7): `analoga` analog,
+`ministringshort` bow, `cluster`, `digital`, `electric`, `ep`, `organ`, `saw013a` saw, `synthsampler` sample,
+`chord` shade, `fm003b` uranus, `volt` (shade and uranus [inferred]: the two names left). Effects: `reverb` rymd
+(amount/cutoff, as the guide's rymd) and `fdnreverb` reverb (pre-delay from the keys, as the guide's reverb),
+`dist`, `crush`, `chorus2` chorus-80 on FX1, FX2 and tape slots 2–10; `delay` on FX1 and tape only (its 2 MB pool
+request doesn't fit FX2's 256 KB, [engines.md](engines.md#effects-renderfx)). `tapetwo` (tape) and `chorus` (master)
+stay in slot 1. Drum packs (`sampleplayergain`) go on tracks 0–3 and keep their file names.
 
 ## Presets
 
