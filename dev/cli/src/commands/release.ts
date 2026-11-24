@@ -11,7 +11,7 @@ const usage = `usage: opz release <engine-dir> [--dry-run] [--json]
 Mark an engine released: its row in dev/sdk/memory-slots.md and its row in the status table of engines/README.md
 say "released" (fill in its CPU there from opz cycles). Its plug id stays the one opz new gave it: the OP-Z updates
 a plug in place only under its id, so the build tried on an OP-Z and the released one are the same plug.
-Then run opz build and opz catalog to check it (doc, icon.svg, no tweaks, the status row) and copy
+Then run opz build and opz catalog to check it (doc, icon.svg, the status row) and copy
 build/<name>.engine to dist/. To ship a new version of a released engine, raise engine_version and plug.version
 together in plug.json, rebuild, and run opz catalog. Test engines (dev/engines/test) are never released.
 

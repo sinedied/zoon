@@ -100,12 +100,11 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest({}, { id: 61001 })).errors.join()).toMatch(/outside zoon's range 62000–62999/);
   });
 
-  it("needs a doc and no tweaks for a release", () => {
+  it("needs a doc for a release, and lets it keep its tweaks", () => {
     const errors = (m: EngineManifest) => validateManifest(m, { release: true }).errors.join("\n");
     expect(errors(manifest())).toMatch(/doc: a released engine needs its doc block/);
     const tweaks = [{ name: "voices", default: 7, min: 1, max: 9 }];
-    expect(errors(manifest({ doc, tweaks }))).toMatch(/tweaks: a released engine has none/);
-    expect(validateManifest(manifest({ tweaks })).errors).toEqual([]);
+    expect(validateManifest(manifest({ doc, tweaks }), { release: true }).errors).toEqual([]);
   });
 
   it("checks the doc", () => {

@@ -11,8 +11,9 @@ An engine goes through three states:
 
 - **in development**: early stage, not optimized, not tested on hardware.
 - **experimental**: tested on an OP-Z, but its parameters or its sound may still change, and it may have quirks.
-- **released**: tweaks baked into its code, optimized, validated on hardware, its CPU cost below, its own
-  `icon.svg` and `doc` block: it is in the app's catalog and on its engines page.
+- **released**: optimized, validated on hardware, its CPU cost below, its own `icon.svg` and `doc` block (its tweaks
+  baked into its code or kept, their defaults the device's constants): it is in the app's catalog and on its engines
+  page.
 
 `opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
 first hardware test. An active engine keeps its plug id; once installed, a released engine updates the build tried on
@@ -106,7 +107,7 @@ npm run opz -- check engines/fuzz          # manifest, scenarios, goldens, devic
 npm run opz -- crashcheck engines/fuzz     # what would crash an OP-Z
 npm run opz -- cycles engines/fuzz         # CPU against the budget
 # tried on an OP-Z: mark it experimental in the status table above
-# to release: bake its tweaks into the code, write its "doc" block and icon.svg, then
+# to release: bake its tweaks into the code or keep them, write its "doc" block and icon.svg, then
 npm run opz -- release engines/fuzz        # marks it released (same plug id): write its CPU in its status row
 npm run opz -- build engines/fuzz
 npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine

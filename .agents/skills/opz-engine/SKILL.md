@@ -71,8 +71,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    CRC-32 of `build/<name>.engine` to know which build ran in each session before suspecting any code.
    To bisect on the unit, build variants with `opz build --define NAME[=V]` (an asm path off, a key forced, a meter
    lit on the OP-Z), each with its versions raised; `opz cycles --define` times the same variant.
-8. **Release (only when asked, once validated on hardware):** first bake the tweaks into the code (constants, drop
-   `"tweaks"`: the goldens must not move), write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
+8. **Release (only when asked, once validated on hardware):** if it has tweaks, **ask the user** whether to bake them
+   into the code (constants, drop `"tweaks"`: the goldens must not move) or keep them (allowed: their defaults are the
+   device's constants). Write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
    the knobs that differ from the OS, `notes` for what a line can't hold, such as each key's P1/P2 (ranges with →); format in
    `engines/README.md` § The engines page) and an original `icon.svg`
    (square, one colour, shapes only). Then `npm run opz -- release engines/<name>` (both table rows `released`; the

@@ -25,8 +25,8 @@ export interface Validation {
 
 export interface ManifestOptions {
   /**
-   * Release rules: a `doc` block and no `tweaks` left (a released engine has its constants in its code). The plug id
-   * stays the one the engine was tested with: an OP-Z updates a plug in place only under its id.
+   * Release rules: a `doc` block. Tweaks may stay (their defaults are the device's constants). The plug id stays the
+   * one the engine was tested with: an OP-Z updates a plug in place only under its id.
    */
   release?: boolean;
 }
@@ -98,7 +98,6 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     const t = validateTweaks(m.tweaks);
     errors.push(...t.errors);
     warnings.push(...t.warnings);
-    if (opts.release) errors.push("tweaks: a released engine has none: bake them into its code first");
   }
   if (m.tables !== undefined) {
     const t = validateTables(m.tables);

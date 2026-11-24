@@ -159,7 +159,7 @@ The loader refuses a bad marker or checksum, any block outside the window, a mis
 `validateManifest` and `validatePresets` in `validate.ts`). Plug ids: zoon's 62000–62999; `opz new` picks one and
 the engine keeps it after install (the OP-Z updates a plug in place only under its id). A never-installed engine
 parked under `dev/engines/inactive/` releases its repository plug-id allocation. A release
-(`opz release`, `opz catalog`) needs a `doc` block for the app's engines page, an `icon.svg` and no `tweaks`:
+(`opz release`, `opz catalog`) needs a `doc` block for the app's engines page and an `icon.svg` (tweaks may stay):
 [engines/README.md § The engines page](../../engines/README.md#the-engines-page). `engine_version` and `plug.version` are one byte on the device: keep them
 below 128 and raise both with every binary change, or the OP-Z keeps the old one. Flags: `0x01` insert-type FX,
 `0x04` the engine filters itself (the knobs are yours), `0x08`/`0x10` P1/P2 bipolar (an LED cue only), `0x20` an
@@ -198,9 +198,9 @@ and golden renders don't move when you play with the workbench. In the workbench
 the sample loop needs from tweaks per block (a live value is a memory load, and a division computed from it is a
 division on the device too), and accept every value from `min` to `max`. P1 and P2 can act as macros over tweaks
 (P1 sweeps a range whose ends are tweaks). When the sound is right, the workbench writes the values back into
-`plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed). Before a release, bake
-them in: replace each `opz_tweak()` with its constant and drop `"tweaks"` (`opz catalog` refuses an engine that still
-has them; tables stay).
+`plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed). A release may keep
+them (their defaults are the device's constants) or bake them in: replace each `opz_tweak()` with its constant and
+drop `"tweaks"` (the goldens must not move).
 
 ## Tables
 
