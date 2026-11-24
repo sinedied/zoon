@@ -4,7 +4,7 @@ What the OP-Z's audio path and its engines cost per block, to size an engine aga
 1.2.45, November 2026. **Unit: cycles per sample** = cycles of one call for a 64-frame block / 64 (one stereo frame:
 both channels). Every number here is a **floor**: the simulator and the static count both take one cycle per
 instruction and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB)
-cost more on the device. Filled for the tape track, the effects and TE's instruments.
+cost more on the device. Filled for the tape track, the effects, the master track and TE's instruments.
 
 ## The audio path
 
@@ -33,7 +33,7 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
   helper called inside a loop is missed (fdnreverb's per-frame division, below, is half its cost), so an effect whose
   loops call out is read by path count instead. The files stay in a temporary directory: no TE code or listing enters
   the repository [code].
-- **Path count** (TE's instruments, whose `render` branches): the unit's own copies (read off it in update mode, kept
+- **Path count** (TE's instruments, whose `render` branches, and the master chorus's `renderFX`): the unit's own copies (read off it in update mode, kept
   in the git-ignored `dev/firmware-dump/`) analysed in Ghidra, switch tables resolved (`ep`'s second one read from
   the binary), then the paths through `render` counted in the same issue slots: a hardware loop is its count × its
   iteration (branches out of the loop and back included), a call adds its callee (the compiler's division and
@@ -73,9 +73,29 @@ H-R2).
 | Engine | Owner | Cycles per sample | How | Notes |
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
-| `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
+| `chorus` (master) | TE | **116.2**, every block | path count | see [Master (11)](#master-11) |
 | [`space`](../../engines/space/README.md) (in development) | zoon | 236–314 steady by key and knobs, 391 at the worst block (the halo, knobs moving) | `opz cycles` | hung an OP-Z twice on its first try, no crash log: [Effects' memory](#effects-memory) |
 | [`rebound`](../../engines/rebound/README.md) v12 | zoon | steady / max: 72 / 75 at P2's centre (78 full line), 76 / 79 modulated (87 full line), 83 / 86 with the stereo mix (89 full line); 64–74 holding, 104 in a hold's fade block; filter at either end +2–3 (worst real steady 90–94) | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant; v6 107 / 130; v7–v11 111 / 112 (130 fade). v12: bit-identical Blackfin assembly leaf loops (same, adj for offset 100 % full line, dual, fade, hold × plain/cross; zero spills, paired loads/stores, dual-MAC interp, packed `[P2--]` writes), out-of-line cold per-block helpers and single-segment fast path (~32 % faster, 200 B fast-path / 312 B max stack, 0 LSB diff) |
+
+## Master (11)
+
+The master plug runs last of the four `renderFX` calls, in place on the main mix (`out` NULL), then the OS's own
+master stage follows it in the same block. TE's `chorus` (plug 39) sits there in every project, and the GNU
+simulator can't run it (Blackfin+): both are path counts on the unit's own copies, as for the instruments [code,
+estimate].
+
+| Part | Cycles per sample | Notes |
+|---|---|---|
+| TE's `chorus` `renderFX` | **116.2**, P1 0 included | 7,437 per block: four hardware loops and **no branch** (`opz estimate`'s per-call sum is exact here). The high-passed mono sum into its line (13 × 64 frames); four LFOs and tap positions (42 × 64); four interpolated taps (22 × 128); the mix back into `in` (16 × 64); 170 outside. P1 0 is a bypass of the sound, not of the work: the OP-Z pays it in every project whose master plays the chorus |
+| its memory | — | per block 64 writes and 512 reads of its 8 KB line in the 16 KB pool (four taps, two points each), ~45 distinct 32-byte lines (the taps sweep ±5.8 ms around 23 ms); 512 writes and 512 reads of the OS's 2 KB scratch (positions and taps). Both in external memory: not in the figure |
+| OS master stage, after the plug | **106–132** | filter 37–50 (the bytes 8/9, `0x11a00e18`), DC blocker 10, compressor 30 (`0x11a01254`), master level × drive with the peak meter 26 (128 × 13), a 16-bit stream mixed in 7 when a flag is set (64 × 7), bounce tap 0–4, the rest ~5 |
+
+**Reading** [inferred]: a master plug that replaces the chorus and costs under **116** adds nothing to what every
+project runs today; that is `opz cycles`' target for an effect made for master alone, with the FX target (150) as its
+worst block. A plug that returns early at its bypass gives the chorus's 116 back. Master is no tighter than FX1/FX2 in
+the block wall (the four effect calls share the ~4,900 per sample the instruments leave, with TE's heaviest set,
+tape looping 185 + `dist` 464 + `fdnreverb` 398 + chorus 116 + the master stage 132, at ~1,300), but it is the one
+effect every project runs: its cost is paid always, not when a user picks it.
 
 ## Effects' memory
 
