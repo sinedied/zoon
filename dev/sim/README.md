@@ -276,10 +276,14 @@ slot window. The simulator stops on misaligned accesses, the NULL page, unmapped
 `opz` names the case and function. `crashcheck` also renders on states `onNoteOn` has only partly written.
 
 The host side is the same envelope model as opzsim's, in integers; the tempo key returns 120. Cycle counts are one per
-instruction (the simulator models no stalls or memory timing): read them as a floor, and keep a margin.
+instruction or parallel bundle, plus fixed extra cycles for a few (GDB's `sim/bfin`: a jump 5; a conditional branch
+taken 5 if predicted, 9 if not, and 9 when predicted but not taken; a multi-register push 14 and pop 11; LINK 3,
+UNLINK 2; a 32-bit `*=` 3); it models no pipeline stalls or memory timing: read them as a floor, and keep a margin.
+In hot code, prefer branch-free selects (`IF CC Rx = Ry`) and single-register pushes.
 
-For effects, a case can set the FX timing (the key) before its first block and silence the input for part of every
-period (`fxKey`, `quiet` in `cases.ts`): `opz cycles` and `opz crashcheck` play every one of the 24 keys with the
+For effects, a case can set the FX timing (the key) before its first block, silence the input for part of every
+period or make it full scale (`fxKey`, `quiet`, `loud` in `cases.ts`; master effects get two loud cases, the whole mix
+at its loudest): `opz cycles` and `opz crashcheck` play every one of the 24 keys with the
 knobs moving, a long random walk of P1, P2 and keys with jumps, and a wake case (sound, then 1,080 silent blocks: a
 reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once). An effect offered only on
 tape plays its cases on track 10; one offered only on master on track 11, as the OS calls it there: `out` NULL (a

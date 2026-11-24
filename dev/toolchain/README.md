@@ -36,4 +36,5 @@ the OP-Z's BF70x runs it), freestanding, linked with `libgcc` only. The C ABI pa
 rest on the stack, keeps R4–R7, P3–P5 and FP callee-saved, and prefixes C symbols with `_` (the OS finds functions by
 the export table's strings, so that does not matter). In `bfin-elf-run` a program exits and writes through the
 libgloss system calls (`EXCPT 0`), and `CYCLES` counts only while `SYSCFG.CCEN` is set: `dev/sim/device/crt0.S` does
-both. The simulator counts one cycle per instruction.
+both. The simulator counts one cycle per instruction, plus fixed extra cycles for branches, jumps, multi-register
+pushes and pops, LINK and 32-bit multiplies (dev/sim/README.md § The device bench).

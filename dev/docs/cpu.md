@@ -2,8 +2,9 @@
 
 What the OP-Z's audio path and its engines cost per block, to size an engine against what already runs. Firmware
 1.2.45, November 2026. **Unit: cycles per sample** = cycles of one call for a 64-frame block / 64 (one stereo frame:
-both channels). Every number here is a **floor**: the simulator and the static count both take one cycle per
-instruction and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB)
+both channels). Every number here is a **floor**: the simulator and the static count take one cycle per
+instruction (the simulator adds fixed cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit
+multiplies) and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB)
 cost more on the device. Filled for the tape track, the effects, the master track and TE's instruments.
 
 ## The audio path
@@ -91,8 +92,8 @@ estimate].
 | OS master stage, after the plug | **106–132** | filter 37–50 (the bytes 8/9, `0x11a00e18`), DC blocker 10, compressor 30 (`0x11a01254`), master level × drive with the peak meter 26 (128 × 13), a 16-bit stream mixed in 7 when a flag is set (64 × 7), bounce tap 0–4, the rest ~5 |
 
 **Reading** [inferred]: a master plug that replaces the chorus and costs under **116** adds nothing to what every
-project runs today; that is `opz cycles`' target for an effect made for master alone, with the FX target (150) as its
-worst block. A plug that returns early at its bypass gives the chorus's 116 back. Master is no tighter than FX1/FX2 in
+project runs today; that is `opz cycles`' limit for an effect made for master alone, in every block (the chorus has
+no slower block), a full-scale input included. A plug that returns early at its bypass gives the chorus's 116 back. Master is no tighter than FX1/FX2 in
 the block wall (the four effect calls share the ~4,900 per sample the instruments leave, with TE's heaviest set,
 tape looping 185 + `dist` 464 + `fdnreverb` 398 + chorus 116 + the master stage 132, at ~1,300), but it is the one
 effect every project runs: its cost is paid always, not when a user picks it.
