@@ -1,6 +1,6 @@
 # zoon engine SDK
 
-Everything needed to write a synth, drum or effect engine for the OP-Z: the C headers, three templates, the linker
+Everything needed to write a synth, drum or effect engine for the OP-Z: the C headers, four templates, the linker
 script and the memory-slot allocations. The simulator is in [dev/sim](../sim/README.md), the Blackfin toolchain in
 [dev/toolchain](../toolchain/setup.sh), the commands in the dev CLI (`npm run opz -- --help`), the engines themselves
 in [engines/](../../engines/README.md).
@@ -12,7 +12,7 @@ in [engines/](../../engines/README.md).
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with zoon's knob mapping |
 | [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, gain, hard and soft clip, sine folder, bit crusher |
 | [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the workbench, compiled to plug.json's values on the device |
-| [templates/](templates/) | `synth`, `drum`, `fx`: `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
+| [templates/](templates/) | `synth`, `drum`, `fx`, and `master` (an in-place effect for the master track, `opz new --master`): `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, zoon's range and allocations |
 

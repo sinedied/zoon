@@ -1,0 +1,17 @@
+{
+  "name": "my_engine",
+  "kind": "fx",
+  "master": true,
+  "summary": "A stereo widener for the master track.",
+  "memoryslot": 0,
+  "engine_version": 1,
+  "plug": {
+    "id": 0,
+    "version": 1,
+    "name": "my_engine",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["width", "drive"]
+  },
+  "presets": "presets.json"
+}

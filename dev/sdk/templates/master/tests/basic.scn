@@ -1,0 +1,12 @@
+# my_engine: a stereo saw on the master track, width swept up from 0 (the mix as it is) to 255 and back down.
+tempo 120
+steps 32
+tail 0.5
+track master
+input saw 110 0.4
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+gain 1
+sweep p1 0 255 4 16
+sweep p1 255 0 20 28
+expect sound 0 32
+expect peak_below 0
