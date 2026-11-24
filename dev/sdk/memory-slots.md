@@ -63,6 +63,6 @@ never released), `retired`.
 | 15 | 10 KB | `ph3` | 62911 | synth | released |
 | 14 | 10 KB | `mf2` | 62912 | synth | scaffolded |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
-| 11 | 10 KB | `space` | 62914 | fx | scaffolded (developed as `spaced`, then `espace` shown as e/space, never installed under either; the slot and plug id of an earlier `space`, never installed) |
+| 11 | 10 KB | `space` | 62914 | fx | released |
 | 2 | 50 KB | `buffer` | 62916 | fx | scaffolded |
 | 87 | 5 KB | `push` | 62904 | fx | scaffolded |

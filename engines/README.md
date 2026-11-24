@@ -32,7 +32,7 @@ engines page lists each kind in the table's order.
 | `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
-| `space` | fx | in development | |
+| `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
 | `buffer` | tape fx | in development | |
 | `push` | master fx | experimental | |
 
