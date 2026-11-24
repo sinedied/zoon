@@ -4,10 +4,10 @@
   "master": true,
   "summary": "One-knob upward and downward 3-band compression for the master track.",
   "memoryslot": 87,
-  "engine_version": 9,
+  "engine_version": 10,
   "plug": {
     "id": 62904,
-    "version": 9,
+    "version": 10,
     "name": "push",
     "trackmask": 2048,
     "flags": 0,
@@ -43,7 +43,7 @@
     },
     {
       "name": "above_low",
-      "default": -24,
+      "default": -35,
       "min": -70,
       "max": 0,
       "unit": "dB",
@@ -60,7 +60,7 @@
     },
     {
       "name": "below_low",
-      "default": -29,
+      "default": -40,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -102,7 +102,7 @@
     },
     {
       "name": "above_mid",
-      "default": -19,
+      "default": -30,
       "min": -70,
       "max": 0,
       "unit": "dB",
@@ -119,7 +119,7 @@
     },
     {
       "name": "below_mid",
-      "default": -29,
+      "default": -40,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -161,7 +161,7 @@
     },
     {
       "name": "above_high",
-      "default": -22,
+      "default": -33,
       "min": -70,
       "max": 0,
       "unit": "dB",
@@ -178,7 +178,7 @@
     },
     {
       "name": "below_high",
-      "default": -29,
+      "default": -40,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -220,7 +220,7 @@
     },
     {
       "name": "boost",
-      "default": 6,
+      "default": 12,
       "min": 0,
       "max": 23,
       "unit": "dB",
