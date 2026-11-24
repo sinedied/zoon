@@ -12,7 +12,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 1 |
 | Slot | 11 (10 KB) |
-| Plug id | 62914, version 3 (on the OP-Z: a diagnostic build, below) |
+| Plug id | 62914, version 4 (on the OP-Z: a diagnostic build, below) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
 | Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench |
@@ -183,7 +183,9 @@ exceptions ([open-questions.md](../../dev/docs/open-questions.md) Q-space). It h
 engines besides it: about 2 s after boot with the knobs untouched (P1 47, P2 100, key 10), and after a stop when P1
 moves; playing while moving P1 and P2 doesn't hang it. The meter build read key 4 (400 to 499 cycles per sample,
 the simulator's ballpark): not the CPU. Every hang came after a stop or in silence, when the reverb goes to sleep
-(its blocks then return in ~20 cycles per sample); the device bench runs the same sequences cleanly.
+(its blocks then return in ~20 cycles per sample); the device bench runs the same sequences cleanly. But version 3,
+which never sleeps, froze the OP-Z right after boot, before playing: the hang comes while the reverb processes, the
+sooner the longer it runs (sleep only shortened it), and more readily at boot or with the knobs moving.
 
 The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
 jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
@@ -201,9 +203,10 @@ Diagnostic builds, to bisect on a spare project (`npm run opz -- build engines/s
 | Define | Build |
 |---|---|
 | `SPACE_METER` | the slowest `renderFX` since the last note on the FX track (from the block after the pool's clearing), timed with the cycle counter, lit as the FX timing key: key k = k × 100 cycles per sample (23: 2,300 or more; 0: the counter is off). The key is fixed (8: halo up with the echoes, the costliest, unless `SPACE_KEY`); a note on the track restarts the meter. The "has timing" flag is written every block (selecting another track clears it), the timing only when it changes. 88 bytes free; 415 cycles per sample at the worst block |
-| `SPACE_NO_ASM` | the C references instead of the asm kernels: the same bits on every case, 745 cycles per sample at the worst block |
+| `SPACE_NO_ASM` | no assembly: the C references instead of the asm kernels, and the inline dual-MAC multiplies in 32-bit C (16-bit halves, out of line: 64-bit products outgrow the slot); the same bits on every case, ~2,090 cycles per sample at the worst block, 68 bytes free |
 | `SPACE_KEY=N` | the key fixed at N (5: plain, the echoes off; 13: halo up); the track's notes change nothing |
 | `SPACE_COLOR=N` | P2 ignored, the tone fixed at N (0 .. 255): whether the hang follows the knob or what the engine does with it |
-| `SPACE_NO_SLEEP` | never sleeps: the whole flow runs on silence (version 3, with the meter on key 10) |
+| `SPACE_NO_SLEEP` | never sleeps: the whole flow runs on silence (version 3, with the meter on key 10, froze the OP-Z at boot) |
+| `SPACE_ARM` | silent and idle until a note on the FX track: a build that hangs needs only a power cycle, not a project recovery (version 4: with `SPACE_NO_SLEEP`, the meter on key 10 and `SPACE_NO_ASM`) |
 
 The normal build is unchanged by them (the same goldens, the same bits on the device bench).

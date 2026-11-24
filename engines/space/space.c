@@ -62,10 +62,11 @@
 #include "opz_tweak.h"
 
 /* Diagnostic builds (`opz build --define`; raise the versions to install one):
- * - SPACE_NO_ASM: the C references instead of the Blackfin kernels (the same bits, slower);
+ * - SPACE_NO_ASM: the C references instead of the Blackfin kernels and inline multiplies (the same bits, slower);
  * - SPACE_KEY=N: the key fixed at N (0 .. 23), the FX track's notes ignored;
  * - SPACE_COLOR=N: P2 ignored, the tone fixed at N (0 .. 255);
  * - SPACE_NO_SLEEP: never sleeps (the whole flow runs on silence);
+ * - SPACE_ARM: silent, nothing processed, until a note on the FX track (a hang then needs only a power cycle);
  * - SPACE_METER: the slowest block since the last note on the FX track, shown as the FX timing (its lit key): key
  *   k = k x 100 cycles per sample (23: 2,300 or more); the key fixed (SPACE_KEY, by default 8: halo up with the
  *   echoes, the costliest). */
@@ -313,6 +314,9 @@ typedef struct State {
     uint32_t used;                  /* bytes the layout takes */
     uint32_t cleared;               /* bytes cleared so far */
     int32_t track;
+#if defined(SPACE_ARM)
+    int32_t armed;                  /* a note on the FX track starts it */
+#endif
 #if defined(SPACE_METER)
     uint32_t meter_worst;           /* the slowest block since the last note, cycles */
     int32_t meter_shown;            /* the key written into the FX timing, plus 1 (0: none yet) */
@@ -348,15 +352,35 @@ NO_LIBCALLS void clear32(void *p, int32_t n)
 /* A silent block. */
 #define silence(dst) clear32(dst, 2 * BLOCK)
 
+#if !SPACE_ASM && defined(__bfin__)
+#define MULFN static __attribute__((noinline))   /* out of line: the C build's multiplies fit the slot */
+#else
+#define MULFN INLINE
+#endif
+#if !SPACE_ASM && defined(__bfin__)
+/* The device's C build (SPACE_NO_ASM) without 64-bit products (they outgrow the slot): c d = 2^16 c dh + c dl, d's
+ * halves signed and unsigned, so floor(sum c d / 2^15) = sum 2 c dh + floor(sum c dl / 2^15), the last one from each
+ * product's floor plus its remainders' sum. The same bits as the dual MAC for 16-bit c (not -32768 with dh -32768). */
+INLINE int32_t prod_lo(int32_t c, int32_t d) { return c * (int32_t)(d & 0xffff); }
+INLINE int32_t prod_hi(int32_t c, int32_t d) { return ((int32_t)(int16_t)c * (int16_t)(d >> 16)) << 1; }
+INLINE int32_t mul_lo15(int32_t c, int32_t d) { return prod_hi(c, d) + (prod_lo(c, d) >> 15); }
+INLINE int32_t floor3(int32_t p0, int32_t p1, int32_t p2)
+{
+    return (p0 >> 15) + (p1 >> 15) + (p2 >> 15) + (((p0 & 0x7fff) + (p1 & 0x7fff) + (p2 & 0x7fff)) >> 15);
+}
+#endif
+
 /* (c x d) >> 15 for a Q15 coefficient c (0 .. 32767) held in the high half of `ch`, and any d: 32 x 16, three
  * instructions. */
-INLINE int32_t mulh(int32_t ch, int32_t d)
+MULFN int32_t mulh(int32_t ch, int32_t d)
 {
-#if defined(__bfin__)
+#if SPACE_ASM
     fract32 r;
     __asm__("A1 = %1.H * %2.L (M), A0 = %1.H * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
             : "=d"(r) : "d"(ch), "d"(d) : "A0", "A1");
     return r;
+#elif defined(__bfin__)
+    return mul_lo15(ch >> 16, d);
 #else
     return (int32_t)(((int64_t)(ch >> 16) * d) >> 15);
 #endif
@@ -367,9 +391,9 @@ INLINE int32_t mulq(int32_t c, int32_t d) { return mulh(c << 16, d); }
 /* Dot products of Q15 coefficients (0 .. 32767, packed two to a register: lo, hi) with any int32 values, with one
  * floor at the end: floor((c1 d1 + c2 d2 [+ c3 d3]) / 2^15). Each term is one dual-MAC instruction (the
  * coefficient times the value's high half, signed, and its low half, unsigned), then a shift and an add. */
-#if defined(__bfin__)
+#if SPACE_ASM
 /* c1 = k.L, c2 = k.H */
-INLINE int32_t dot2(int32_t k, int32_t d1, int32_t d2)
+MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -379,7 +403,7 @@ INLINE int32_t dot2(int32_t k, int32_t d1, int32_t d2)
     return r;
 }
 /* c1 = k.L, c2 = k.H, c3 = k3.L */
-INLINE int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
+MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -390,7 +414,7 @@ INLINE int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
     return r;
 }
 /* The Hermite's c1 d1 - c2 d2 + c3 d3: c1 in a low half, c2 and c3 in high halves */
-INLINE int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
+MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\t"
@@ -401,28 +425,46 @@ INLINE int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3,
     return r;
 }
 /* c (Q15) in the low half of k times d: floor(c d / 2^15) */
-INLINE int32_t mulL(int32_t k, int32_t d)
+MULFN int32_t mulL(int32_t k, int32_t d)
 {
     fract32 r;
     __asm__("A1 = %1.L * %2.L (M), A0 = %1.L * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
             : "=d"(r) : "d"(k), "d"(d) : "A0", "A1");
     return r;
 }
+#elif defined(__bfin__)
+MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
+{
+    const int32_t c1 = (int16_t)k, c2 = k >> 16;
+    return prod_hi(c1, d1) + prod_hi(c2, d2) + floor3(prod_lo(c1, d1), prod_lo(c2, d2), 0);
+}
+MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
+{
+    const int32_t c1 = (int16_t)k, c2 = k >> 16, c3 = (int16_t)k3;
+    return prod_hi(c1, d1) + prod_hi(c2, d2) + prod_hi(c3, d3) +
+           floor3(prod_lo(c1, d1), prod_lo(c2, d2), prod_lo(c3, d3));
+}
+MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
+{
+    const int32_t a = (int16_t)c1, b = c2 >> 16, e = c3 >> 16;
+    return prod_hi(a, d1) - prod_hi(b, d2) + prod_hi(e, d3) + floor3(prod_lo(a, d1), -prod_lo(b, d2), prod_lo(e, d3));
+}
+MULFN int32_t mulL(int32_t k, int32_t d) { return mul_lo15((int16_t)k, d); }
 #else
-INLINE int32_t dot2(int32_t k, int32_t d1, int32_t d2)
+MULFN int32_t dot2(int32_t k, int32_t d1, int32_t d2)
 {
     return (int32_t)(((int64_t)(k & 0xffff) * d1 + (int64_t)((uint32_t)k >> 16) * d2) >> 15);
 }
-INLINE int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
+MULFN int32_t dot3(int32_t k, int32_t d1, int32_t d2, int32_t k3, int32_t d3)
 {
     return (int32_t)(((int64_t)(k & 0xffff) * d1 + (int64_t)((uint32_t)k >> 16) * d2 + (int64_t)(k3 & 0xffff) * d3)
                      >> 15);
 }
-INLINE int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
+MULFN int32_t dot3s(int32_t c1, int32_t d1, int32_t c2, int32_t d2, int32_t c3, int32_t d3)
 {
     return (int32_t)(((int64_t)c1 * d1 - (int64_t)(c2 >> 16) * d2 + (int64_t)(c3 >> 16) * d3) >> 15);
 }
-INLINE int32_t mulL(int32_t k, int32_t d) { return (int32_t)(((int64_t)(k & 0xffff) * d) >> 15); }
+MULFN int32_t mulL(int32_t k, int32_t d) { return (int32_t)(((int64_t)(k & 0xffff) * d) >> 15); }
 #endif
 /* Two Q15 coefficients in one register: lo in the low half, hi in the high one. */
 INLINE int32_t pack2(int32_t lo, int32_t hi) { return (int32_t)(((uint32_t)hi << 16) | ((uint32_t)lo & 0xffff)); }
@@ -684,6 +726,9 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     (void)params;
     State *s = state;
     if (note < 53 || note > 76) return;
+#if defined(SPACE_ARM)
+    s->armed = 1;
+#endif
 #if defined(SPACE_METER)
     s->meter_worst = 0;                                      /* a note restarts the meter */
     s->meter_shown = 0;
@@ -914,7 +959,7 @@ COLD void stage_sides(Ctl *c, Scratch *x, int E)
 }
 
 /* The tail start to half rate: each pair of frames averaged, both sides at once (one 2 x 16-bit add with a shift). */
-#if defined(__bfin__)
+#if SPACE_ASM
 INLINE int32_t avg2(int32_t a, int32_t b)
 {
     int32_t r, d;                                           /* the single 2 x 16-bit add takes no ASR: the quad one */
@@ -2212,6 +2257,12 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
             for (int i = 0; i < 2 * BLOCK; i++) out[i] = in[i];
         return;
     }
+#if defined(SPACE_ARM)
+    if (!s->armed) {
+        silence(dst);
+        return;
+    }
+#endif
     if (!s->c) {
         s->used = layout(s);
         s->c = (Ctl *)s->mem;
