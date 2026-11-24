@@ -115,7 +115,9 @@
 #define CAL_TONE       350          /* the bright tone's loss per pass (the lines' interpolation): 0.023 dB x tone */
 #define CAL_HALO       39190        /* the halo's loop (~60 ms: its latency, line 0), x log2(10^3) (Q16) */
 #define CAL_SMEAR      26150        /* its smear's ring (~40 ms), x log2(10^3) (Q16) */
-#define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 230 KB used) */
+#define MEM_BYTES      OPZ_FX2_POOL_BYTES   /* 256 KB on FX1 and FX2 (about 244 KB used) */
+#define POOL_MARK      0x5ACE               /* at each end of what space uses: the OS may zero the pool (renderFX) */
+#define WIPE_WAIT      2048                 /* blocks (~3 s) a half-zeroed pool is waited for at most */
 
 /* The halo's modes (up, down): its source's one-poles, its injection's share and growth (share x grow, Q16), then
  * its lengthening, taken off the RT60 (log2, Q16), measured: g0 + g1 tone + space^8 (gg grit^2 + gd d (1 - d) - gs),
@@ -245,6 +247,7 @@ typedef struct Halo {
  * the tank and its allpasses at 22.05 kHz. Bank 0 holds the diffuser's input, whose four channels are L, R, L, R:
  * two lines, read at the four channels' delays. */
 typedef struct Ctl {
+    uint32_t mark;                  /* POOL_MARK: the pool's first word, the first an OS memset zeroes */
     union {
         struct {
             Line in[2], bank0[2], bank[STEPS - 1][N];
@@ -301,6 +304,8 @@ typedef struct State {
     uint8_t *mem;                   /* the pool (NULL on master and tape) */
     Ctl *c;                         /* laid out and cleared in init */
     int32_t track;
+    uint32_t *end;                  /* the last word space uses in the pool: POOL_MARK */
+    int32_t wait;                   /* blocks with one mark gone, the other not */
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
@@ -636,6 +641,7 @@ COLD uint32_t layout(State *s)
     line32(&c->ha.l, &p, GRAIN + 2 * HB);
     c->ha.sm = (int32_t *)p;
     p += (4 * SM_LEN + 1) * 4;                       /* the kernels read a frame past */
+    p += 4;                                          /* the end mark */
 #if !defined(__bfin__)
     if (p - s->mem > MEM_BYTES) __builtin_trap();    /* the same constants on the device: checked here */
 #endif
@@ -654,6 +660,18 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
 
 COLD void build_tabs(Tabs *tb);
 
+/* The control record and the tables, and a mark at each end of what space uses in the pool; `lines`: clear the rest
+ * (init), else it is zero already (the OS zeroed it: renderFX). */
+COLD void setup(State *s, int lines)
+{
+    const uint32_t ctl = (sizeof(Ctl) + 3) & ~3u, used = layout(s);  /* the layout clears the control record */
+    if (lines) clear32(s->mem + ctl, (int32_t)(used - ctl) >> 2);
+    s->end = (uint32_t *)(s->mem + used) - 1;
+    build_tabs(s->c->tabs);
+    s->c->mark = *s->end = POOL_MARK;
+    s->wait = 0;
+}
+
 /* As TE's fdnreverb, the pool is cleared here, interrupts masked, not in the audio callback: there external memory's
  * writes cost several times what the simulator counts (64 KB a block took over 1,000 cycles per sample on the OP-Z). */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
@@ -665,10 +683,8 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->track = (int32_t)track;
     if (track != OPZ_TRACK_FX1 && track != OPZ_TRACK_FX2) return;   /* master or tape: no pool of MEM_BYTES */
     s->mem = mem;
-    const uint32_t ctl = (sizeof(Ctl) + 3) & ~3u, used = layout(s);  /* the layout clears the control record */
-    clear32(s->mem + ctl, (int32_t)(used - ctl) >> 2);
     s->c = (Ctl *)s->mem;
-    build_tabs(s->c->tabs);
+    setup(s, 1);
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -2160,6 +2176,17 @@ SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, cons
     }
     Ctl *c = s->c;                                           /* laid out and cleared in init */
     Scratch *x = (Scratch *)(s->mem + ((sizeof(Ctl) + 3) & ~3u));
+    /* A third STOP press zeroes every FX pool without init (dev/docs/host.md § The FX pools): a 4.3 MB memset in the
+     * OS's sequencer task, front to back, between renders. While either mark is gone, the control record may be half
+     * zero (null pointers): silent, nothing in the pool touched. Once both are (or after WIPE_WAIT blocks), rebuild
+     * it and the tables on the zeroed pool, and start from rest. */
+    uint32_t marks = c->mark + *s->end;                      /* each POOL_MARK or 0 (the OS writes only zeros) */
+    if (marks != 2 * POOL_MARK) {
+        silence(dst);
+        if (marks && ++s->wait < WIPE_WAIT) return;
+        setup(s, 0);
+        return;
+    }
 
     /* ---- the parameters' targets ---- */
     int32_t space_t = (int32_t)((params[OPZ_P_P1] & 0x7fffffffu) >> 15);

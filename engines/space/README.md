@@ -12,7 +12,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 25 (0x19): insert-type, and the centre LED cue on P1 and P2 (0x08, 0x10) |
 | Slot | 11 (10 KB) |
-| Plug id | 62914, version 10 (version 1's sound; 2 to 9 were the hardware bisection's builds: [On hardware](#on-hardware)) |
+| Plug id | 62914, version 11 (version 1's sound; 2 to 9 were the hardware bisection's builds, 10 cleared the pool in `init`, 11 survives the OS zeroing it: [On hardware](#on-hardware)) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
 | Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench. As TE's delay and fdnreverb, every note on the track sets the timing's flag (the key's LED), the plug switch's included, and keys 53–76 the timing |
@@ -21,8 +21,8 @@ from clear echoes leading into the tail to a swell into a dense wash.
 | Level | output level × the FX track's mixer level and mute. FX1/FX2 pin it to full: only the track's LFO moves it |
 | Filter, resonance | the OP-Z's track filter after the return |
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
-| Memory | asks for 256 KB on either track (`memRequest`), uses 244 KB: the stereo input line (79 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the halo's source (9 KB) and smear (6 KB), the echoes' dip tables (4 KB) |
-| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys) (`opz cycles`, every key). On the OP-Z: 400 to 499 (a meter build, version 2). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). Pool traffic: ~4,600 accesses to 386 lines (12 KB) per block, 12× `rebound`'s; 8.5 KB written at most; the pool cleared in `init` (244 KB) |
+| Memory | asks for 256 KB on either track (`memRequest`), uses 244 KB: the stereo input line (79 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the halo's source (9 KB) and smear (6 KB), the echoes' dip tables (4 KB); a mark at each end (the OS may zero the pool: [On the OP-Z](#on-the-op-z)) |
+| CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys) (`opz cycles`, every key). On the OP-Z: 400 to 499 (a meter build, version 2). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). The marks' check adds ~0.5; a rebuild after the OS zeroed the pool takes one block of 140, silent. Pool traffic: ~6,000 accesses to 386 lines (12 KB) per block, 16× `rebound`'s; 8.6 KB written at most; the pool cleared in `init` (244 KB) |
 | Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms, 0.25 to 1.5: past it the depth wraps) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the workbench |
 
 Space sets the decay as rebonze does, exponentially, but the size grows faster: rebonze's size (5 × 25^space ms) at
@@ -167,12 +167,18 @@ passes above ~10 kHz.
   and the workbench run the C; `--define SPACE_NO_ASM` builds them for the device too, the same bits at ~750 cycles per
   sample at the worst block: a bench tool). The allpasses' one-sample glides run in C, one line per block. The grit and the
   halo are five more kernels, run only when on.
-- The slot is 10 KB, 180 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
+- The slot is 10 KB, 44 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the
   rarely run code is compiled for size, and the lines' lengths are a table (checked against their formula off the
   device).
 - The pool holds the previous plug's bytes: `init` clears it (244 KB, interrupts masked, as TE's fdnreverb clears
   its 239 KB) and builds the dips' tables. Cleared in the audio callback, 64 KB a block, it took over 1,000 cycles per
   sample on the OP-Z (312 in the simulator); version 10 moved it.
+- The OS zeroes every FX pool without `init` on a third STOP press, in its sequencer task, front to back, while the
+  effects render on ([host.md § The FX pools](../../dev/docs/host.md#the-fx-pools)). The control record (the lines'
+  pointers among it) starts the pool, so its first word and the last word space uses hold a mark: while either is
+  gone, the record may be half zero and space outputs silence, touching nothing in the pool; once both are (or after
+  ~3 s with one), it rebuilds the record and the tables (5 KB, no bulk clear: the lines are zero) and starts from
+  rest. The OS fades the FX returns to 0 meanwhile.
 - Full-scale dense input into the largest, brightest space saturates the return (rebonze would go past full scale).
 
 ## On hardware
@@ -193,6 +199,13 @@ On the way:
   keys).
 - The device bench found no fault in 53 crash cases, and the asm renders the C's bits on all 40 timed cases. Its
   steady load reads 400 to 499 cycles per sample on the OP-Z, against ~360 simulated.
+
+Version 10 rebooted the OP-Z after a double STOP press (`crash01.log`: `ADI_EXC_DATA_CPLB_MISS` at address 0, RETX in
+`space_write`). Two presses once stopped make the OS zero every FX pool, with no `init` (the third STOP press:
+[host.md § The FX pools](../../dev/docs/host.md#the-fx-pools)); space kept its control record, the lines' pointers
+among it, at the start of its pool, so the render after it restarted from the zeroed record wrote its input to address
+0. Version 11 marks the pool and rebuilds once the OS has passed (see [On the OP-Z](#on-the-op-z)); the device bench
+now zeroes the pool under every effect, and version 10 fails it.
 
 `opz cycles` now fails an effect that writes more than 16 KB of its pool in a block
 ([cpu.md](../../dev/docs/cpu.md#effects-memory)).
