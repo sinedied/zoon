@@ -9,6 +9,8 @@ export const MAX_VOICES = 24;
 /** Most voices the OS renders at once (2 + 2 + 2 + 2 + 2 + 3 + 2 + 4 over the instrument tracks). */
 export const DEVICE_VOICES = 19;
 const DRUM_PITCH = 1024;
+/** The master track: an effect there runs in place on the main mix. */
+const MASTER_TRACK = 11;
 
 export interface BenchCase {
   name: string;
@@ -32,6 +34,8 @@ export interface BenchCase {
   fxKey?: number;
   /** Effects: from warmup, the last `[1]` of every `[0]` blocks get a silent input (sleeping and waking). */
   quiet?: [number, number];
+  /** Effects: a full-scale input (peaks at -0.9 dBFS) instead of the -12 dBFS one: master's whole mix at its loudest. */
+  loud?: boolean;
 }
 
 //                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
@@ -135,11 +139,23 @@ const FX_BLOCKS = 192;
 
 /** The cycle benchmark: P1/P2 corners, a release, the knobs moving, every device voice at once and, on synths, the
  * high notes and the pitch past Nyquist; effects also every FX key, the OS's streams, a long random walk and
- * sleeping and waking. */
+ * sleeping and waking; master effects last a full-scale input (last: the input noise runs on across cases). */
 export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchCase[] {
   const s = setup(kind, fxTrack);
   const core = coreCases(s, quick);
-  return s.isFx ? [...core, ...effectCases(s, quick), ...streamCases(kind, quick, fxTrack)] : core;
+  if (!s.isFx) return core;
+  return [...core, ...effectCases(s, quick), ...streamCases(kind, quick, fxTrack), ...loudCases(s, quick)];
+}
+
+/** Master only: the input at full scale, the whole mix at its loudest, where a dynamics effect takes its costliest
+ * paths (a limiter, a soft clip). */
+function loudCases(s: Setup, quick: boolean): BenchCase[] {
+  if (s.track !== MASTER_TRACK) return [];
+  const b = quick ? 48 : 160;
+  return [
+    mk(s, "full-scale input, P1 255", "loud", params({ p1: 255 }), b, { loud: true }),
+    mk(s, "full-scale input, knobs moving every block", "loud", DEFAULT_PARAMS, b, { loud: true, knobs: 8 }),
+  ];
 }
 
 function coreCases(s: Setup, quick: boolean): BenchCase[] {

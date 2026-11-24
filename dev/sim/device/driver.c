@@ -45,6 +45,7 @@ typedef struct BenchCase {
     uint8_t fx_key;                 /* effects: the FX track's timing (sequencer key 2) at the start; 255: the default 5 */
     uint16_t quiet_every, quiet_for;   /* > 0: from warmup, the last `quiet_for` of every `quiet_every` blocks get a
                                           silent input (an effect sleeping and waking) */
+    uint8_t loud;                   /* effects: a full-scale input (master's whole mix) instead of the -12 dBFS one */
     uint32_t p_raw[2];
     const uint32_t *stream;
 } BenchCase;
@@ -586,13 +587,15 @@ static void host_note_on(int v)
     e->gate = 1;
 }
 
-static void fill_input(int block)
+static void fill_input(int block, int loud)
 {
-    /* a -12 dBFS saw at ~345 Hz plus a little noise, interleaved stereo */
+    /* a -12 dBFS saw at ~345 Hz plus a little noise, interleaved stereo; loud: the saw at -1.2 dBFS (7/8 of full
+     * scale) plus the noise 6 dB up, peaks at -0.9 dBFS */
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         uint32_t ph = (uint32_t)(block * OPZ_BLOCK_FRAMES + i) * 33554432u;
         s_seed = s_seed * 1664525u + 1013904223u;
-        int32_t x = ((int32_t)ph >> 2) + ((int32_t)s_seed >> 6);
+        int32_t x = loud ? ((int32_t)ph - ((int32_t)ph >> 3)) + ((int32_t)s_seed >> 5)
+                         : ((int32_t)ph >> 2) + ((int32_t)s_seed >> 6);
         s_in[2 * i] = x;
         s_in[2 * i + 1] = -x;
     }
@@ -617,7 +620,7 @@ __attribute__((noinline)) static void torn_render(const BenchCase *c)
 {
     uint32_t *st = s_state[TORN];
     if (ENGINE_IS_FX) {
-        fill_input(0);
+        fill_input(0, c->loud);
         for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
         call(E_RENDER, f_render, (uint32_t)s_params, 0, (uint32_t)st, (uint32_t)s_in, s_master ? 0 : (uint32_t)s_out,
              Q31_ONE, TORN, 0);
@@ -793,7 +796,7 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         uint32_t total = 0;
         int any = 0;
         if (ENGINE_IS_FX) {
-            fill_input(b);
+            fill_input(b, c->loud);
             if (c->quiet_every && run && (b - c->warmup) % c->quiet_every >= c->quiet_every - c->quiet_for)
                 zero(s_in, sizeof s_in);
             for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];

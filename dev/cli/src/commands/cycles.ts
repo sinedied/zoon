@@ -22,14 +22,18 @@ export const BUDGET = {
   fxTarget: 150,
   fxMax: 200,
   masterTarget: 116,
-  masterMax: 150,
+  masterMax: 116,
 } as const;
 
 /** An effect's budget on its track: master's is TE's chorus's cost, the others' an instrument voice's. */
 export function fxBudget(track: number): { target: number; max: number; label: string } {
   return track === 11
-    ? { target: BUDGET.masterTarget, max: BUDGET.masterMax, label: "master (TE's chorus: 116 every block)" }
+    ? { target: BUDGET.masterTarget, max: BUDGET.masterMax, label: "master (TE's chorus: 116 in every block)" }
     : { target: BUDGET.fxTarget, max: BUDGET.fxMax, label: "effect" };
+}
+
+function fxBudgetText(b: { target: number; max: number; label: string }): string {
+  return b.target === b.max ? `${b.label}: at most ${b.max}` : `${b.label}: target ${b.target}, at most ${b.max}`;
 }
 
 /** The most bytes an effect may write to its pool in one renderFX call, the first blocks after init included. A bulk
@@ -45,17 +49,18 @@ const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]].
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
 (P1/P2 corners, knobs moving, a release, ${19} voices at once; synths also up to the top notes, past Nyquist and
 with the LFO on pitch; effects with notes on their track, every FX key with the knobs moving, the OS's LFO and
-word streams, a long random walk with key changes, and the input going silent and coming back) reports the
-cycles per sample of one render call, mean (steady state) and max. Budgets per sample: instruments target
-${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before the OS
-starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block; an effect for the
-master track alone (it runs on track 11, out = NULL, in place) targets ${BUDGET.masterTarget}, what TE's chorus costs
-there in every block, at most ${BUDGET.masterMax}. The simulator counts one cycle per instruction (no stalls):
-treat the numbers as a floor. Memory isn't timed: an effect's pool is in the OP-Z's external memory, where each
-access can cost many cycles; for effects the "pool" line counts, on the host, the accesses and 32-byte lines its
-costliest FX key makes per block (keep per-block buffers on the stack), and the "pool writes" line the most bytes one
-block writes to the pool (distinct 32-byte lines), the first blocks after init included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear
-in renderFX; clear in init or read lines as silence until written).
+word streams, a long random walk with key changes, the input going silent and coming back, on master a full-scale
+input) reports the cycles per sample of one render call, mean (steady state) and max. Budgets per sample:
+instruments target ${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before
+the OS starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block; an effect for the
+master track alone (it runs on track 11, out = NULL, in place) at most ${BUDGET.masterMax} in every block, what TE's
+chorus costs there. The simulator counts one cycle per instruction or parallel bundle, plus fixed extra cycles for
+a few (a jump 5, a branch taken 5 or 9, a predicted one not taken 9, a multi-register push 14 and pop 11, LINK 3, a
+32-bit multiply 3) and no pipeline stalls: treat the numbers as a floor. Memory isn't timed: an effect's pool is in
+the OP-Z's external memory, where each access can cost many cycles; for effects the "pool" line counts, on the host,
+the accesses and 32-byte lines its costliest FX key makes per block (keep per-block buffers on the stack), and the
+"pool writes" line the most bytes one block writes to the pool (distinct 32-byte lines), the first blocks after init
+included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear in renderFX; clear in init or read lines as silence until written).
 
   --quick           fewer blocks per case (24, effects' extra cases 48)
   --define NAME[=V] a C macro for a diagnostic build (repeatable), as opz build
@@ -320,7 +325,7 @@ function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesRe
   console.log(
     `worst: max ${rep.worstMax.toFixed(1)}, mean ${rep.worstMean.toFixed(1)} (mean over cases ${rep.meanAll.toFixed(1)}); budget ${
       isFx
-        ? `${fxBudget(track).label}: target ${fxBudget(track).target}, at most ${fxBudget(track).max}`
+        ? fxBudgetText(fxBudget(track))
         : `target ${BUDGET.target}, sustained ${BUDGET.steady}, one block ${BUDGET.block}`
     }: ${rep.verdict}`,
   );
