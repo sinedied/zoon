@@ -13,9 +13,10 @@ const root = fakeRoot("sim");
 afterAll(() => removeScratch(root));
 
 describe.skipIf(!hasClang)("the native simulator on scaffolded templates", () => {
-  for (const kind of ["synth", "drum", "fx"] as const) {
+  for (const kind of ["synth", "drum", "fx", "master"] as const) {
     it(`renders every ${kind} template scenario to its golden hash`, () => {
-      const plan = planScaffold({ name: `t_${kind}`, kind }, root);
+      const master = kind === "master";
+      const plan = planScaffold({ name: `t_${kind}`, kind: master ? "fx" : kind, master }, root);
       scaffold(plan, root);
       const e = loadEngine(plan.dest);
       expect(e.scenarios.length).toBeGreaterThan(1);

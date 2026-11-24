@@ -3,7 +3,7 @@ import { rel } from "../engine/engine-dir.ts";
 import { planScaffold, scaffold } from "../engine/scaffold.ts";
 import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz new <name> --kind synth|drum|fx [--tape] [--size 5|10|50] [--slot N] [--plug-id ID] [--dir DIR] [--dry-run] [--json]
+const usage = `usage: opz new <name> --kind synth|drum|fx [--tape|--master] [--size 5|10|50] [--slot N] [--plug-id ID] [--dir DIR] [--dry-run] [--json]
 
 Start an engine from the SDK template of its kind: engines/<name>/ with <name>.c, plug.json, presets.json,
 tests/*.scn (and their golden hashes), README.md. Picks the next free plug id (from 62900) and the next free memory
@@ -14,6 +14,9 @@ slot there. Refuses teenage engineering's engine names and slots, and slots abov
   --kind K        synth (bass, lead, arp, chord), drum (kick, snare, perc, sample) or fx (FX1, FX2)
   --tape          with --kind fx: an effect for the tape track only (trackmask 0x400, "tape": true), with a tape
                   scenario and no goldens yet (dev/docs/host.md "Tape track")
+  --master        with --kind fx: an effect for the master track only, from the master template (in place: out is
+                  NULL there; trackmask 0x800, "master": true, a preset of the master bytes projects hold with P1 0;
+                  dev/docs/host.md "Master")
   --size KB       slot class: 5, 10 or 50
   --slot N        a specific free slot instead of the next one
   --plug-id ID    a specific free plug id (62000-62999) instead of the next one
@@ -39,6 +42,7 @@ export default {
         {
           kind: { type: "string" },
           tape: { type: "boolean" },
+          master: { type: "boolean" },
           size: { type: "string" },
           slot: { type: "string" },
           "plug-id": { type: "string" },
@@ -57,6 +61,7 @@ export default {
           name,
           kind: values.kind,
           tape: !!values.tape,
+          master: !!values.master,
           size: int(values.size, "--size"),
           slot: int(values.slot, "--slot"),
           plugId: int(values["plug-id"], "--plug-id"),
@@ -72,7 +77,7 @@ export default {
         return EXIT.ok;
       }
       console.log(
-        `${plan.tape ? "tape " : ""}${plan.kind} engine ${plan.name}: plug id ${plan.plugId}, memory slot ${plan.slot} (${plan.classKb} KB)`,
+        `${plan.tape ? "tape " : plan.master ? "master " : ""}${plan.kind} engine ${plan.name}: plug id ${plan.plugId}, memory slot ${plan.slot} (${plan.classKb} KB)`,
       );
       if (values["dry-run"]) {
         console.log(`dry run: would create ${rel(plan.dest)}/ from ${rel(plan.template)}/`);

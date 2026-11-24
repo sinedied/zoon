@@ -114,4 +114,20 @@ describe("opz new", () => {
     expect(existsSync(join(dir, "tests", "golden"))).toBe(false);
     expect(readEngineStatus(root).find((r) => r.engine === "tape_one")?.kind).toBe("tape fx");
   });
+
+  it("scaffolds a master effect with --master from the master template: master bit only, a project's master bytes with P1 0", () => {
+    expect(() => planScaffold({ name: "mastersynth", kind: "synth", master: true }, root)).toThrow(/only effects/);
+    expect(() => planScaffold({ name: "both", kind: "fx", master: true, tape: true }, root)).toThrow(/one of them/);
+    const plan = planScaffold({ name: "master_one", kind: "fx", master: true }, root);
+    expect(plan.master).toBe(true);
+    scaffold(plan, root);
+    const dir = join(root, "engines", "master_one");
+    const m = json(join(dir, "plug.json"));
+    expect(m).toMatchObject({ kind: "fx", master: true, plug: { trackmask: 0x800, flags: 0 } });
+    expect(validateManifest(m)).toEqual({ errors: [], warnings: [] });
+    expect((json(join(dir, "presets.json")) as { values: number[] }[])[0].values.slice(0, 2)).toEqual([0, 0]);
+    expect(readFileSync(join(dir, "tests", "bypass.scn"), "utf8")).toContain("track master");
+    expect(readFileSync(join(dir, "master_one.c"), "utf8")).toContain("master_one");
+    expect(readEngineStatus(root).find((r) => r.engine === "master_one")?.kind).toBe("master fx");
+  });
 });

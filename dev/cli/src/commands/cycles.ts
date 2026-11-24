@@ -12,8 +12,25 @@ import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
 
 /** Cycles per sample per voice an instrument can afford: the OS kills notes above 265,000 cycles three blocks running
  * (290,000 in one) for its whole instrument stage, of which its own work takes ~61,500 with 19 voices sounding.
- * Effects: per sample, the same ballpark as a voice (target), never above `fxMax` in any block. */
-export const BUDGET = { target: 150, steady: 167, block: 188, fxTarget: 150, fxMax: 200 } as const;
+ * Effects: per sample, the same ballpark as a voice (target), never above `fxMax` in any block. Master: TE's chorus
+ * costs 116.2 per sample in every block, P1 0 included (no branch: dev/docs/cpu.md § Master), and every project runs
+ * it; an effect in its place that stays under it adds nothing, and never above the FX target in any block. */
+export const BUDGET = {
+  target: 150,
+  steady: 167,
+  block: 188,
+  fxTarget: 150,
+  fxMax: 200,
+  masterTarget: 116,
+  masterMax: 150,
+} as const;
+
+/** An effect's budget on its track: master's is TE's chorus's cost, the others' an instrument voice's. */
+export function fxBudget(track: number): { target: number; max: number; label: string } {
+  return track === 11
+    ? { target: BUDGET.masterTarget, max: BUDGET.masterMax, label: "master (TE's chorus: 116 every block)" }
+    : { target: BUDGET.fxTarget, max: BUDGET.fxMax, label: "effect" };
+}
 
 const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--json]
@@ -24,7 +41,9 @@ with the LFO on pitch; effects with notes on their track, every FX key with the 
 word streams, a long random walk with key changes, and the input going silent and coming back) reports the
 cycles per sample of one render call, mean (steady state) and max. Budgets per sample: instruments target
 ${BUDGET.target} per voice, ~${BUDGET.steady} sustained and ~${BUDGET.block} in any single block before the OS
-starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block. The simulator counts one cycle per instruction (no stalls):
+starts killing notes; effects target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax} in any block; an effect for the
+master track alone (it runs on track 11, out = NULL, in place) targets ${BUDGET.masterTarget}, what TE's chorus costs
+there in every block, at most ${BUDGET.masterMax}. The simulator counts one cycle per instruction (no stalls):
 treat the numbers as a floor. Memory isn't timed: an effect's pool is in the OP-Z's external memory, where each
 access can cost many cycles; for effects the "pool" line counts, on the host, the accesses and 32-byte lines its
 costliest FX key makes per block (keep per-block buffers on the stack).
@@ -36,7 +55,7 @@ costliest FX key makes per block (keep per-block buffers on the stack).
   --binary FILE     measure an .engine file as it is, without its source: an engine zoon didn't build (TE's,
                     from a local backup). Its bytes stay in a temporary directory, removed after the run
   --kind KIND       with --binary: synth, drum or fx (default: fx for an effect, synth for an instrument)
-  --track NAME      with --binary and an effect: fx1 (default), fx2 or tape
+  --track NAME      with --binary and an effect: fx1 (default), fx2, tape or master
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --json            print the results as JSON, with each case's output hash (outHash): two builds of an engine
                     with the same hashes render the same bits on the device build (its inline asm against a copy
@@ -55,14 +74,15 @@ export interface CycleSummary {
   outHash: string;
 }
 
-export function summarise(c: CaseResult, isFx: boolean): CycleSummary {
+export function summarise(c: CaseResult, isFx: boolean, track = 8): CycleSummary {
   const steady = c.steady.n ? c.steady.sum / c.steady.n : c.render.n ? c.render.sum / c.render.n : 0;
   const mean = steady / 64;
   const max = c.render.max / 64;
+  const fx = fxBudget(track);
   const verdict = isFx
-    ? max <= BUDGET.fxTarget
+    ? max <= fx.target
       ? "ok"
-      : max <= BUDGET.fxMax
+      : max <= fx.max
         ? "tight"
         : "over"
     : max <= BUDGET.target
@@ -81,8 +101,8 @@ export function summarise(c: CaseResult, isFx: boolean): CycleSummary {
   };
 }
 
-export function cyclesReport(r: BenchRun, isFx: boolean) {
-  const cases = r.cases.map((c) => summarise(c, isFx));
+export function cyclesReport(r: BenchRun, isFx: boolean, track = 8) {
+  const cases = r.cases.map((c) => summarise(c, isFx, track));
   const worstMax = Math.max(0, ...cases.map((c) => c.maxPerSample));
   const worstMean = Math.max(0, ...cases.map((c) => c.meanPerSample));
   const meanAll = cases.length
@@ -129,14 +149,15 @@ export default {
       const isFx = e.kind === "fx";
       const defines = values.define ?? [];
       for (const d of defines) if (!DEFINE_RE.test(d)) throw new UsageError(`--define ${d}: NAME or NAME=VALUE`);
-      const r = runBench(e, tc, cycleCases(e.kind, values.quick, fxTrack(e)), { slot, defines });
-      const rep = cyclesReport(r, isFx);
+      const track = fxTrack(e);
+      const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), { slot, defines });
+      const rep = cyclesReport(r, isFx, track);
       /* the pool's traffic at the costliest FX key: the external memory the cycles above don't time */
       let pool: PoolTraffic | null = null;
       if (isFx && !r.crash) {
         const keyed = r.cases.filter((c) => c.case.fxKey !== undefined);
         const worst = keyed.reduce((a, c) => (c.render.max > a.render.max ? c : a), keyed[0]!);
-        pool = poolTraffic(e, worst?.case.fxKey ?? 5, fxTrack(e), values.quick, defines);
+        pool = poolTraffic(e, worst?.case.fxKey ?? 5, track, values.quick, defines);
       }
       if (values.json) {
         console.log(
@@ -145,7 +166,8 @@ export default {
               engine: e.name,
               kind: e.kind,
               slot: r.build.slot,
-              budget: isFx ? { perSample: BUDGET.fxTarget, max: BUDGET.fxMax } : BUDGET,
+              track: isFx ? track : undefined,
+              budget: isFx ? { perSample: fxBudget(track).target, max: fxBudget(track).max } : BUDGET,
               initModuleCycles: r.initModuleCycles,
               memRequest: r.memRequest,
               ...rep,
@@ -157,7 +179,13 @@ export default {
           ),
         );
       } else {
-        printReport(`${e.name} (${e.kind}, slot ${r.build.slot})`, r, rep, isFx);
+        printReport(
+          `${e.name} (${e.kind}${isFx ? `, track ${track}` : ""}, slot ${r.build.slot})`,
+          r,
+          rep,
+          isFx,
+          track,
+        );
         if (pool) console.log(poolLine(pool));
         console.log(
           `initModule ${r.initModuleCycles} cycles, memRequest ${r.memRequest} bytes; bench files in ${rel(r.build.elf.replace(/[^/]+$/, "bench"))}`,
@@ -168,7 +196,7 @@ export default {
     }),
 } satisfies Command;
 
-const TRACKS: Record<string, number> = { fx1: 8, fx2: 9, tape: 10 };
+const TRACKS: Record<string, number> = { fx1: 8, fx2: 9, tape: 10, master: 11 };
 
 /** --binary: an .engine file without its source. */
 function binary(values: {
@@ -192,12 +220,12 @@ function binary(values: {
       `${file} exports ${exported === "effect" ? "renderFX (an effect)" : "render (an instrument)"}`,
     );
   const track = values.track === undefined ? 8 : TRACKS[values.track];
-  if (track === undefined) throw new UsageError("--track must be fx1, fx2 or tape");
+  if (track === undefined) throw new UsageError("--track must be fx1, fx2, tape or master");
   if (values.track && kind !== "fx") throw new UsageError("--track is for effects");
   const tc = requireToolchain(values.toolchain, true);
   const isFx = kind === "fx";
   const r = runBinaryBench(file, isFx, tc, cycleCases(kind, values.quick, track), { slot });
-  const rep = cyclesReport(r, isFx);
+  const rep = cyclesReport(r, isFx, track);
   const initMax = Math.max(0, ...r.cases.map((c) => c.initMax));
   const name = file.replace(/^.*\//, "");
   if (values.json) {
@@ -208,7 +236,7 @@ function binary(values: {
           kind,
           slot: r.slot,
           track: isFx ? track : undefined,
-          budget: isFx ? { perSample: BUDGET.fxTarget, max: BUDGET.fxMax } : BUDGET,
+          budget: isFx ? { perSample: fxBudget(track).target, max: fxBudget(track).max } : BUDGET,
           initModuleCycles: r.initModuleCycles,
           initMaxCycles: initMax,
           memRequest: r.memRequest,
@@ -220,7 +248,7 @@ function binary(values: {
       ),
     );
   } else {
-    printReport(`${name} (${kind}${isFx ? `, track ${track}` : ""}, slot ${r.slot}, binary)`, r, rep, isFx);
+    printReport(`${name} (${kind}${isFx ? `, track ${track}` : ""}, slot ${r.slot}, binary)`, r, rep, isFx, track);
     console.log(
       `initModule ${r.initModuleCycles} cycles, init up to ${initMax} cycles, memRequest ${r.memRequest} bytes`,
     );
@@ -251,7 +279,7 @@ export function poolLine(p: PoolTraffic): string {
   );
 }
 
-function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesReport>, isFx: boolean): void {
+function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesReport>, isFx: boolean, track = 8): void {
   const unit = isFx ? "cycles/sample" : "cycles/sample/voice";
   console.log(`${title}: ${unit}, ${r.cases.length} cases in ${r.seconds.toFixed(1)} s`);
   console.log(
@@ -269,7 +297,7 @@ function printReport(title: string, r: BenchRun, rep: ReturnType<typeof cyclesRe
   console.log(
     `worst: max ${rep.worstMax.toFixed(1)}, mean ${rep.worstMean.toFixed(1)} (mean over cases ${rep.meanAll.toFixed(1)}); budget ${
       isFx
-        ? `target ${BUDGET.fxTarget}, at most ${BUDGET.fxMax}`
+        ? `${fxBudget(track).label}: target ${fxBudget(track).target}, at most ${fxBudget(track).max}`
         : `target ${BUDGET.target}, sustained ${BUDGET.steady}, one block ${BUDGET.block}`
     }: ${rep.verdict}`,
   );

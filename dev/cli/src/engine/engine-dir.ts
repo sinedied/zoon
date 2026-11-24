@@ -83,8 +83,9 @@ function engineFolders(dir: string): string[] {
     .map((d) => join(dir, d));
 }
 
+/** The SDK templates: one per kind, and the master effect's. */
 export function listTemplates(root = ROOT): string[] {
-  return KINDS.map((k) => join(paths(root).templates, k));
+  return [...KINDS, "master"].map((k) => join(paths(root).templates, k));
 }
 
 /** An effect offered only on the tape track (trackmask with the tape bit and neither FX1 nor FX2). */
@@ -93,20 +94,27 @@ export function tapeOnly(e: EngineDir): boolean {
   return e.kind === "fx" && (mask & 0x400) !== 0 && (mask & 0x300) === 0;
 }
 
-/** Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask has that track's bit, or no FX/tape bit. */
-export function offeredOn(e: EngineDir, track: 8 | 9): boolean {
+/** An effect offered only on the master track (the master bit, none of FX1, FX2 or tape): it processes in place. */
+export function masterOnly(e: EngineDir): boolean {
   const mask = Number(e.manifest.plug?.trackmask ?? 0);
-  return e.kind === "fx" && ((mask & (1 << track)) !== 0 || (mask & 0x700) === 0);
+  return e.kind === "fx" && (mask & 0x800) !== 0 && (mask & 0x700) === 0;
 }
 
-/** The track an effect's device-bench cases run on: tape (10) for a tape-only effect, else FX1 (8). */
+/** Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask has that track's bit, or no FX/tape/master bit. */
+export function offeredOn(e: EngineDir, track: 8 | 9): boolean {
+  const mask = Number(e.manifest.plug?.trackmask ?? 0);
+  return e.kind === "fx" && ((mask & (1 << track)) !== 0 || (mask & 0xf00) === 0);
+}
+
+/** The track an effect's device-bench cases run on: master (11) or tape (10) when it is offered only there, else FX1 (8). */
 export function fxTrack(e: EngineDir): number {
-  return tapeOnly(e) ? 10 : 8;
+  return masterOnly(e) ? 11 : tapeOnly(e) ? 10 : 8;
 }
 
 /** The track a scenario plays on when it names none. */
 export function defaultTrack(e: EngineDir): string {
-  return e.kind === "fx" ? (tapeOnly(e) ? "tape" : "fx1") : e.kind === "drum" ? "kick" : "lead";
+  if (e.kind !== "fx") return e.kind === "drum" ? "kick" : "lead";
+  return masterOnly(e) ? "master" : tapeOnly(e) ? "tape" : "fx1";
 }
 
 /** Newest modification time of the engine's sources and the SDK headers (to detect a stale build). */

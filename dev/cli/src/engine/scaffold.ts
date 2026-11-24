@@ -21,6 +21,8 @@ export interface ScaffoldRequest {
   into?: string;
   /** An effect for the tape track only (trackmask 0x400, "tape": true). */
   tape?: boolean;
+  /** An effect for the master track only, in place (the master template: trackmask 0x800, "master": true). */
+  master?: boolean;
 }
 
 export interface ScaffoldPlan {
@@ -32,6 +34,7 @@ export interface ScaffoldPlan {
   template: string;
   dest: string;
   tape: boolean;
+  master: boolean;
 }
 
 /** Check everything and choose the slot and plug id. Writes nothing; throws an Error with the reason. */
@@ -43,6 +46,9 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
   const kind = req.kind as EngineKind;
   if (req.tape && kind !== "fx")
     throw new Error("--tape is for effects (--kind fx): only effects run on the tape track");
+  if (req.master && kind !== "fx")
+    throw new Error("--master is for effects (--kind fx): only effects run on the master track");
+  if (req.master && req.tape) throw new Error("--master and --tape: an engine is made for one of them");
   const dest = join(resolve(req.into ?? p.engines), req.name);
   if (exists(dest)) throw new Error(`${dest} already exists`);
   const used = usedResources(root);
@@ -85,9 +91,10 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     slot,
     classKb: slotClassOf(slot),
     plugId,
-    template: join(p.templates, kind),
+    template: join(p.templates, req.master ? "master" : kind),
     dest,
     tape: !!req.tape,
+    master: !!req.master,
   };
 }
 
@@ -182,7 +189,8 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
     written.push(p.slotsTable);
   }
   if (parent === resolve(p.engines)) {
-    const row = { engine: plan.name, kind: plan.tape ? "tape fx" : plan.kind, status: "in development" };
+    const kind = plan.tape ? "tape fx" : plan.master ? "master fx" : plan.kind;
+    const row = { engine: plan.name, kind, status: "in development" };
     if (writeEngineStatus(row, root)) written.push(p.statusTable);
   }
   return written;
