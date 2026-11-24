@@ -140,6 +140,7 @@ describe("validateManifest", () => {
     expect(errors("fuzz")).toMatch(/doc: an object/);
     expect(errors({ ...doc, type: "" })).toMatch(/doc.type/);
     expect(errors({ ...doc, p2: undefined })).toMatch(/doc.p2: \{ text/);
+    expect(check({ ...doc, p2: false })).toEqual({ errors: [], warnings: [] });
     expect(errors({ ...doc, p1: { name: "gain" } })).toMatch(/doc.p1.text/);
     expect(errors({ ...doc, knobs: { wobble: { text: "x" } } })).toMatch(/doc.knobs.wobble: not a knob/);
     expect(errors({ ...doc, knobs: { pan: { name: 3, text: "x" } } })).toMatch(/doc.knobs.pan.name/);

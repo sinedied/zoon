@@ -300,9 +300,9 @@ function checkText(text: unknown, at: string, errors: string[], warnings: string
   else if (text.length > 200) warnings.push(`${at}.text: longer than 200 characters (keep it to one line)`);
 }
 
-function checkDocParam(p: unknown, at: string, errors: string[], warnings: string[]): void {
+function checkDocParam(p: unknown, at: string, errors: string[], warnings: string[], or = ""): void {
   if (!isObject(p)) {
-    errors.push(`${at}: { text, name?, zones? }`);
+    errors.push(`${at}: { text, name?, zones? }${or}`);
     return;
   }
   for (const k of Object.keys(p)) if (!DOC_PARAM_KEYS.includes(k)) warnings.push(`${at}: unknown field "${k}"`);
@@ -335,8 +335,9 @@ export function validateDoc(doc: unknown, tables: readonly unknown[] = []): Vali
   for (const k of Object.keys(doc)) if (!DOC_KEYS.includes(k)) warnings.push(`doc: unknown field "${k}"`);
   if (typeof doc.type !== "string" || !doc.type.trim()) errors.push("doc.type: TE's type line, a few words");
   else if (doc.type.length > 32) warnings.push("doc.type: longer than 32 characters (two to four words)");
-  checkDocParam(doc.p1, "doc.p1", errors, warnings);
-  checkDocParam(doc.p2, "doc.p2", errors, warnings);
+  for (const p of ["p1", "p2"] as const) {
+    if (doc[p] !== false) checkDocParam(doc[p], `doc.${p}`, errors, warnings, " or false");
+  }
   if (doc.knobs !== undefined) {
     if (!isObject(doc.knobs)) errors.push(`doc.knobs: an object keyed by knob (${DOC_KNOBS.join(", ")})`);
     else {

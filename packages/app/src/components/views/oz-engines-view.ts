@@ -12,6 +12,7 @@ import {
   type NoteView,
   type PageName,
   type PageView,
+  type ParamView,
 } from "../../services/engine-docs.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-dial.ts";
@@ -202,6 +203,14 @@ export class OzEnginesView extends LitElement {
       .spec .dial.first,
       .spec .knob.first {
         border-right: 1px solid var(--rule-strong);
+      }
+      .spec .knob.unused {
+        align-items: center;
+      }
+      .spec .knob .bar {
+        width: 1.5em;
+        height: 2px;
+        background: var(--ink-3);
       }
       .art {
         -webkit-mask: var(--icon) center / contain no-repeat;
@@ -767,16 +776,22 @@ export class OzEnginesView extends LitElement {
     </details>`;
   }
 
+  /** A knob's name under its dial on the spec; a knob the engine doesn't use gets an empty bar. */
+  #specKnob(p: ParamView | null, label: string, first = "") {
+    return p
+      ? html`<span class="knob ${first}">${p.name}</span>`
+      : html`<span class="knob unused ${first}"><span class="bar"></span><span class="visually-hidden">${label} unused</span></span>`;
+  }
+
   #engine(v: EngineDocView) {
     return html`<article id="engine-${v.name}" aria-labelledby="name-${v.name}">
       <div class="spec">
         <h3 id="name-${v.name}">${v.name}${this.#status(v)}</h3>
         <p class="type">${v.type}</p>
         ${this.#art(v.icon, `${v.name} icon`)}
-        <div class="dial first"><oz-dial colour="green" size="44"></oz-dial></div>
-        <div class="dial"><oz-dial colour="blue" size="44"></oz-dial></div>
-        <span class="knob first">${v.p1.name}</span>
-        <span class="knob">${v.p2.name}</span>
+        <div class="dial first"><oz-dial colour=${v.p1 ? "green" : ""} size="44"></oz-dial></div>
+        <div class="dial"><oz-dial colour=${v.p2 ? "blue" : ""} size="44"></oz-dial></div>
+        ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")}
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>

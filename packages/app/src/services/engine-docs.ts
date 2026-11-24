@@ -142,8 +142,9 @@ export interface EngineDocView {
   status?: EngineStatus;
   /** Its row's place in the status table: its place in its section. */
   order?: number;
-  p1: ParamView;
-  p2: ParamView;
+  /** null: the engine doesn't use the knob (an empty dial, no row). */
+  p1: ParamView | null;
+  p2: ParamView | null;
   /** The track's pages in device order, P1 and P2 first on sound, then the knobs with no dial; empty ones left out. */
   pages: PageView[];
   keys: KeyMapView | null;
@@ -196,11 +197,11 @@ export function docView(entry: CatalogEntry): EngineDocView {
   const doc = m.doc!;
   const group = engineGroup(m);
   const param = (p: DocParam, name: string): ParamView => ({ name: p.name ?? name, text: p.text, zones: zonesOf(p) });
-  const p1 = param(doc.p1, m.plug.parameter_names[0]);
-  const p2 = param(doc.p2, m.plug.parameter_names[1]);
+  const p1 = doc.p1 ? param(doc.p1, m.plug.parameter_names[0]) : null;
+  const p2 = doc.p2 ? param(doc.p2, m.plug.parameter_names[1]) : null;
   const placed = [
-    { knob: "p1", label: "p1", view: p1 },
-    { knob: "p2", label: "p2", view: p2 },
+    ...(p1 ? [{ knob: "p1", label: "p1", view: p1 }] : []),
+    ...(p2 ? [{ knob: "p2", label: "p2", view: p2 }] : []),
     ...Object.entries(doc.knobs ?? {}).map(([k, p]) => ({
       knob: k,
       label: KNOB_LABELS[k as DocKnob],

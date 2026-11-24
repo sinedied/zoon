@@ -65,14 +65,15 @@ and P2 (blue), the knobs that do something else than on TE's engines, a key map 
 "doc": {
   "type": "seven-saw supersaw",                          // TE's type line: two to four lowercase words
   "p1": { "text": "…", "zones": [{ "to": 128, "name": "detune" }, { "to": 255, "name": "drive" }] },
-  "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names
+  "p2": { "text": "…" },                                 // one line each; names are plug.parameter_names; false: unused
   "knobs": { "pan": { "name": "width", "text": "…" } },  // only what differs from the OS (EngineDoc's DOC_KNOBS)
   "keys": { "name": "gate", "text": "…", "names": "keys" }, // the key map: what they set, how, their names; or false
   "notes": [{ "title": "p1 and p2 by effect", "text": "…", "keys": true, "columns": ["p1", "p2"], "rows": [["…", "…"]] }]
 }
 ```
 
-`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. The key map
+`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. `p1` or `p2`
+`false`: a knob the engine doesn't use (push's P2, the OS's master drive), drawn as an empty dial, with no row. The key map
 is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as a knob's name) and the one-line `text`,
 over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with
 its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names

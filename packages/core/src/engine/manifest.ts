@@ -194,8 +194,9 @@ export interface DocNote {
 export interface EngineDoc {
   /** TE's type line: two to four lowercase words ("seven-saw supersaw"). */
   type: string;
-  p1: DocParam;
-  p2: DocParam;
+  /** `false`: the engine doesn't use the knob (push's P2 is the OS's master drive): an empty dial on the page. */
+  p1: DocParam | false;
+  p2: DocParam | false;
   /** Only the knobs that do something else than on TE's engines (supasaw's pan is the stereo width). */
   knobs?: Partial<Record<DocKnob, DocParam>>;
   /** The key map; `false`: none. Without it, an engine whose key table follows the key fails validation. */

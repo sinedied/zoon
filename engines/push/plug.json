@@ -19,7 +19,7 @@
     "p1": {
       "text": "Squashes the mix from above and lifts it from below, in three bands: untouched at 0, peaks down and quiet tails up at 255."
     },
-    "p2": { "text": "The OP-Z's own master drive, after push." },
+    "p2": false,
     "keys": false
   },
   "tweaks": [

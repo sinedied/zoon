@@ -100,8 +100,8 @@ describe("engine docs", () => {
     });
     const v = docView({ ...e, icon: "<svg/>", status: "experimental" });
     expect(v).toMatchObject({ name: "saw", group: "synth", type: "saw synth", icon: "<svg/>", status: "experimental" });
-    expect(v.p1.name).toBe("spread");
-    expect(v.p2.name).toBe("mix");
+    expect(v.p1?.name).toBe("spread");
+    expect(v.p2?.name).toBe("mix");
     expect(v.pages.map((p) => [p.page, p.knobs.map((k) => [k.name, k.label, k.colour])])).toEqual([
       [
         "sound",
@@ -121,6 +121,13 @@ describe("engine docs", () => {
         ],
       ],
     ]);
+  });
+
+  it("leaves a knob the engine doesn't use off its page", () => {
+    const v = docView(entry({ doc: { type: "squash", p1: { text: "amount" }, p2: false } }));
+    expect(v.p1?.name).toBe("detune");
+    expect(v.p2).toBeNull();
+    expect(v.pages.map((p) => [p.page, p.knobs.map((k) => k.label)])).toEqual([["sound", ["p1"]]]);
   });
 
   it("puts the knobs of a page an fx track lacks with the ones with no dial", () => {
