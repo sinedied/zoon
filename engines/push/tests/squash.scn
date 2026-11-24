@@ -1,5 +1,5 @@
-# push: loud noise (-1 dBFS peaks) at full amount: every band is over its downward threshold, so each band's peak is
-# held near it plus its make-up, never over the input's.
+# push: loud noise (-1 dBFS peaks) at full amount: every band is over its downward threshold and comes down after its
+# attack; the transients the attacks let through keep their make-up, but the output never reaches full scale.
 tempo 120
 steps 16
 tail 0.2
@@ -8,4 +8,4 @@ input noise 0.9
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 255
 expect sound 0 16
-expect peak_below -1
+expect peak_below 0
