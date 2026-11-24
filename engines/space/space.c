@@ -69,6 +69,9 @@
  * - SPACE_NO_SLEEP: never sleeps (the whole flow runs on silence);
  * - SPACE_ARM: silent, nothing processed, until a note on the FX track (a hang then needs only a power cycle); a
  *   white key arms it reading the FX timing every block (as usual), a black key never reading it (its notes kept);
+ * - SPACE_MODES (with SPACE_ARM): the arming key picks a mode, keys 0, 2, 4, 6 (the first four white keys): 1 as
+ *   usual, 2 P1 ignored (the space held where it was when armed), 3 the allpasses jump (no glide), 4 the input side
+ *   jumps (no dip); any other key: 1;
  * - SPACE_METER: the slowest block since the last note on the FX track, shown as the FX timing (its lit key): key
  *   k = k x 100 cycles per sample (23: 2,300 or more); the key fixed (SPACE_KEY, by default 8: halo up with the
  *   echoes, the costliest). */
@@ -325,6 +328,7 @@ typedef struct State {
 #if defined(SPACE_ARM)
     int32_t armed;                  /* 0 idle; the first note: 1 a white key (the timing read), 2 a black key (not) */
     int32_t key;                    /* the last note's key */
+    int32_t space_a;                /* SPACE_MODES 2: the space held, + 1 (0: not yet) */
 #endif
 #if defined(SPACE_METER)
     uint32_t meter_worst;           /* the slowest block since the last note, cycles */
@@ -336,6 +340,9 @@ _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OP
 _Static_assert(SM_CLEARS * 2 * BLOCK == 4 * SM_LEN && SM_CLEARS <= GRAIN / HB, "the smear clears in whole blocks");
 
 static const ModuleCallbackInterface *s_cb;
+#if defined(SPACE_MODES)
+static int32_t s_mode;                                       /* the diagnostic's mode (one track at a time) */
+#endif
 
 /* ---- arithmetic ------------------------------------------------------------------------------------------------ */
 
@@ -737,9 +744,17 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     if (note < 53 || note > 76) return;
 #if defined(SPACE_ARM)
     if (!s->armed) {
+#if defined(SPACE_KEY)
+        s->armed = 1;                                        /* the timing never read: no A/B */
+#else
         int32_t n = note - 48;                               /* 5 .. 28: its pitch class without a division */
         while (n >= 12) n -= 12;
         s->armed = (0x54a >> n) & 1 ? 2 : 1;                 /* C#, D#, F#, G#, A# */
+#endif
+#if defined(SPACE_MODES)
+        const int32_t k = note - 53;
+        s_mode = (k & 1) || k > 6 ? 1 : (k >> 1) + 1;        /* keys 0, 2, 4, 6: modes 1 .. 4 */
+#endif
     }
     s->key = note - 53;
 #endif
@@ -1470,6 +1485,9 @@ static void tank_line(Ctl *c, Scratch *x, int ch, int32_t mod_end, int turn)
     r.y = x->o[ch];
     int32_t *ap = c->ap + ch * AP_LEN;
     int32_t pos = c->ap_pos, d = c->apd[ch], to = c->apt[ch];
+#if defined(SPACE_MODES)
+    if (s_mode == 3) c->apd[ch] = d = to;
+#endif
     r.apw = ap + pos;                                        /* pos is a multiple of HB: the writes never wrap */
     r.z = c->soft_ap[ch];
     r.lp = c->lp[ch];
@@ -2164,6 +2182,14 @@ COLD void control(Ctl *c, const uint32_t *params, fract32 gain, int32_t space_t,
             else if (c->still < REST_BLOCKS) c->still++;
             c->space_p = space_t;
             if (!c->gap && (blur_t != c->blur_g || absi(space_t - c->space_g) > DIP_SPACE || c->still >= REST_BLOCKS))
+#if defined(SPACE_MODES)
+                if (s_mode == 4) {
+                    geometry(&c->geo, space_t, blur_t);
+                    c->space_g = space_t;
+                    c->blur_g = blur_t;
+                    c->gap = DIP_GAP;
+                } else
+#endif
                 c->dip = 1;
         }
     }
@@ -2295,6 +2321,12 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
     int32_t color_t = (SPACE_COLOR) * 257;
 #else
     int32_t color_t = (int32_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 15);
+#endif
+#if defined(SPACE_MODES)
+    if (s_mode == 2) {
+        if (!s->space_a) s->space_a = space_t + 1;
+        space_t = s->space_a - 1;
+    }
 #endif
 #if defined(SPACE_KEY)
     int32_t key = SPACE_KEY;
