@@ -64,6 +64,7 @@
 /* Diagnostic builds (`opz build --define`; raise the versions to install one):
  * - SPACE_NO_ASM: the C references instead of the Blackfin kernels (the same bits, slower);
  * - SPACE_KEY=N: the key fixed at N (0 .. 23), the FX track's notes ignored;
+ * - SPACE_COLOR=N: P2 ignored, the tone fixed at N (0 .. 255);
  * - SPACE_METER: the slowest block since the last note on the FX track, shown as the FX timing (its lit key): key
  *   k = k x 100 cycles per sample (23: 2,300 or more); the key fixed (SPACE_KEY, by default 8: halo up with the
  *   echoes, the costliest). */
@@ -313,7 +314,7 @@ typedef struct State {
     int32_t track;
 #if defined(SPACE_METER)
     uint32_t meter_worst;           /* the slowest block since the last note, cycles */
-    int32_t meter_shown;            /* the key showing it (-1: none yet) */
+    int32_t meter_shown;            /* the key written into the FX timing, plus 1 (0: none yet) */
 #endif
 } State;
 
@@ -672,9 +673,6 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     (void)scratch;
     State *s = state;
     opz_clear(s, sizeof(State));
-#if defined(SPACE_METER)
-    s->meter_shown = -1;
-#endif
     s->track = (int32_t)track;
     if (track == OPZ_TRACK_FX1 || track == OPZ_TRACK_FX2) s->mem = mem;   /* MEM_BYTES */
 }
@@ -687,7 +685,7 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     if (note < 53 || note > 76) return;
 #if defined(SPACE_METER)
     s->meter_worst = 0;                                      /* a note restarts the meter */
-    s->meter_shown = -1;
+    s->meter_shown = 0;
     return;
 #endif
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
@@ -2177,18 +2175,19 @@ static void render_block(const uint32_t *params, fract32 pitchBend, void *state,
 /* The meter: renderFX timed with the cycle counter; the slowest block, per sample / 100, shown as the FX timing. */
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
+    State *s = state;
+    const int on = s->c && s->c->started;                    /* from the block after the pool's clearing and start */
     uint32_t t0, t1;
     __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
     render_block(params, pitchBend, state, in, out, gain);
     __asm__ volatile("%0 = CYCLES;" : "=d"(t1));
-    State *s = state;
-    if (!s->mem) return;
+    if (!on) return;
     if (t1 - t0 > s->meter_worst) s->meter_worst = t1 - t0;
     int32_t k = (int32_t)(s->meter_worst / (64 * 100));
     if (k > 23) k = 23;
-    if (k != s->meter_shown) {
-        s->meter_shown = k;
-        s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
+    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);   /* every block: a track change clears it */
+    if (k + 1 != s->meter_shown) {                           /* the pattern's byte: only on a change */
+        s->meter_shown = k + 1;
         s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), k);
     }
 }
@@ -2221,7 +2220,11 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
 
     /* ---- the parameters' targets ---- */
     int32_t space_t = (int32_t)((params[OPZ_P_P1] & 0x7fffffffu) >> 15);
+#if defined(SPACE_COLOR)
+    int32_t color_t = (SPACE_COLOR) * 257;
+#else
     int32_t color_t = (int32_t)((params[OPZ_P_P2] & 0x7fffffffu) >> 15);
+#endif
 #if defined(SPACE_KEY)
     int32_t key = SPACE_KEY;
 #else
