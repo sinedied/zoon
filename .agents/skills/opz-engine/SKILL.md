@@ -49,9 +49,13 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
    167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can, see
-   `dev/docs/cpu.md`). Report both numbers. `opz cycles` measures the key or mode the engine starts in: force the
-   others on a copy to measure every one, and let effects settle (warm-up, ramps) before reading a steady figure. Exit code 3 = no toolchain: run `dev/toolchain/setup.sh` once
-   (~6 min), then retry.
+   `dev/docs/cpu.md`). Report both numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
+   a wake from sleep); an instrument in the mode it starts in: force the others (`--define` a macro your code tests)
+   to measure every one. Let effects settle (warm-up, ramps) before reading a steady figure. For effects it also prints
+   a **pool** line: the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time.
+   On a WARNING, move the per-block buffers and hot state onto the stack (≤ 1 KB per call) and keep the pool for the
+   lines: `space`, at 12× `rebound`'s traffic, hung an OP-Z (cause unproven: dev/docs/cpu.md § Effects' memory). Exit code 3 = no
+   toolchain: run `dev/toolchain/setup.sh` once (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
    app embeds engines from `build/`. Install it from the Sounds tab, which backs up first. Tell
    the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
@@ -62,6 +66,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    (an exception); a hang leaves no line. `system.log` lists each boot (`create task main_task`) and each installed
    file with its CRC-32 (`Download complete: …/engines/<name>.engine`, then `crc: <hex>`): compare it with the zlib
    CRC-32 of `build/<name>.engine` to know which build ran in each session before suspecting any code.
+   To bisect on the unit, build variants with `opz build --define NAME[=V]` (an asm path off, a key forced, a meter
+   lit on the OP-Z), each with its versions raised; `opz cycles --define` times the same variant.
 8. **Release (only when asked, once validated on hardware):** first bake the tweaks into the code (constants, drop
    `"tweaks"`: the goldens must not move), write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
    the knobs that differ from the OS, `notes` for what a line can't hold, such as each key's P1/P2 (ranges with →); format in
