@@ -6,7 +6,13 @@
  * memory, which the Blackfin simulator doesn't time: this is the number behind that gap. The engine runs its C
  * references here (no Blackfin asm): the same data, the asm may keep a little more in registers.
  *
- *   pool KEY TRACK BLOCKS WARMUP   one JSON line: per settled block, the accesses and lines (median, max)
+ *   pool KEY TRACK BLOCKS WARMUP   one JSON line: per settled block, the accesses and lines (median, max); the bytes
+ *                                  of distinct 32-byte lines written per block over every block, the first ones after
+ *                                  init included (median, max and its block), and those init wrote
+ *
+ * The lines written catch a bulk clear or copy in renderFX: external memory's writes cost several times what the
+ * Blackfin simulator counts (space clearing 64 KB a block took over 1,000 cycles per sample on the OP-Z). Distinct
+ * lines, not bytes: a buffer rewritten every block stays in the data cache.
  *
  * The case: the effect at FX key KEY on TRACK (8 FX1, 10 tape), P1 and P2 sweeping (periods 40 and 61 blocks) after
  * 8 blocks, the bench's input (a -12 dBFS saw and a little noise); blocks before WARMUP are left out.
@@ -19,8 +25,8 @@
 #include "opz_engine.h"
 
 static uintptr_t s_lo, s_hi;
-static uint64_t s_acc;
-static uint8_t *s_seen;
+static uint64_t s_acc, s_written;                            /* s_written: distinct lines written, x 32 bytes */
+static uint8_t *s_seen, *s_wseen;
 static uint32_t s_lines;
 
 static void hit(const void *p, size_t n)
@@ -32,35 +38,47 @@ static void hit(const void *p, size_t n)
         if (!s_seen[l]) s_seen[l] = 1, s_lines++;
 }
 
+/* A store: also the lines it writes inside the pool, once each. */
+static void store(const void *p, size_t n)
+{
+    uintptr_t a = (uintptr_t)p, e = a + n;
+    if (a < s_lo) a = s_lo;
+    if (e > s_hi) e = s_hi;
+    if (a < e)
+        for (uintptr_t l = (a - s_lo) >> 5, z = (e - 1 - s_lo) >> 5; l <= z; l++)
+            if (!s_wseen[l]) s_wseen[l] = 1, s_written += 32;
+    hit(p, n);
+}
+
 #define RW(n)                                                                                                          \
     void __tsan_read##n(void *p) { hit(p, n); }                                                                        \
-    void __tsan_write##n(void *p) { hit(p, n); }                                                                       \
+    void __tsan_write##n(void *p) { store(p, n); }                                                                     \
     void __tsan_unaligned_read##n(void *p) { hit(p, n); }                                                              \
-    void __tsan_unaligned_write##n(void *p) { hit(p, n); }                                                             \
+    void __tsan_unaligned_write##n(void *p) { store(p, n); }                                                           \
     void __tsan_volatile_read##n(void *p) { hit(p, n); }                                                               \
-    void __tsan_volatile_write##n(void *p) { hit(p, n); }
+    void __tsan_volatile_write##n(void *p) { store(p, n); }
 RW(1)
 RW(2)
 RW(4)
 RW(8)
 RW(16)
 void __tsan_read_range(void *p, size_t n) { hit(p, n); }
-void __tsan_write_range(void *p, size_t n) { hit(p, n); }
+void __tsan_write_range(void *p, size_t n) { store(p, n); }
 void *__tsan_memcpy(void *d, const void *s, size_t n)
 {
-    hit(d, n);
+    store(d, n);
     hit(s, n);
     return memcpy(d, s, n);
 }
 void *__tsan_memmove(void *d, const void *s, size_t n)
 {
-    hit(d, n);
+    store(d, n);
     hit(s, n);
     return memmove(d, s, n);
 }
 void *__tsan_memset(void *d, int c, size_t n)
 {
-    hit(d, n);
+    store(d, n);
     return memset(d, c, n);
 }
 void __tsan_func_entry(void *pc) { (void)pc; }
@@ -107,11 +125,15 @@ int main(int argc, char **argv)
     static uint32_t params[OPZ_NUM_PARAMS];
     uint8_t *pool = calloc(1, req ? req : 4);
     s_seen = calloc(1, (req >> 5) + 2);
+    s_wseen = calloc(1, (req >> 5) + 2);
     uint64_t *acc = calloc((size_t)blocks, sizeof *acc), *lines = calloc((size_t)blocks, sizeof *lines);
-    if (!pool || !s_seen || !acc || !lines) return 1;
+    uint64_t *wr = calloc((size_t)blocks, sizeof *wr);
+    if (!pool || !s_seen || !s_wseen || !acc || !lines || !wr) return 1;
     s_lo = (uintptr_t)pool;
     s_hi = s_lo + req;
+    s_written = 0;
     init(state, (uint32_t)track, 0, req ? pool : 0, 0);
+    const uint64_t init_written = s_written;
     s_key = key;
     static const uint8_t bytes[OPZ_NUM_PARAMS] = { 128, 128, 0, 64, 200, 64, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0 };
     uint32_t seed = 1;
@@ -130,17 +152,27 @@ int main(int argc, char **argv)
         }
         s_acc = 0;
         s_lines = 0;
+        s_written = 0;
         memset(s_seen, 0, (req >> 5) + 2);
+        memset(s_wseen, 0, (req >> 5) + 2);
         renderFX(params, 0, state, in, out, 0x7fffffff);
         acc[b] = s_acc;
         lines[b] = s_lines;
+        wr[b] = s_written;
     }
+    int wmax = 0;                                            /* every block, the first ones included */
+    for (int b = 1; b < blocks; b++)
+        if (wr[b] > wr[wmax]) wmax = b;
+    const uint64_t wpeak = wr[wmax];
+    qsort(wr, (size_t)blocks, sizeof *wr, cmp);
     int n = blocks - warm;
     qsort(acc + warm, (size_t)n, sizeof *acc, cmp);
     qsort(lines + warm, (size_t)n, sizeof *lines, cmp);
     printf("{\"key\":%d,\"blocks\":%d,\"memRequest\":%u,\"accesses\":{\"median\":%llu,\"max\":%llu},"
-           "\"lines\":{\"median\":%llu,\"max\":%llu}}\n",
+           "\"lines\":{\"median\":%llu,\"max\":%llu},"
+           "\"written\":{\"median\":%llu,\"max\":%llu,\"maxBlock\":%d},\"initWritten\":%llu}\n",
            key, n, req, (unsigned long long)acc[warm + n / 2], (unsigned long long)acc[blocks - 1],
-           (unsigned long long)lines[warm + n / 2], (unsigned long long)lines[blocks - 1]);
+           (unsigned long long)lines[warm + n / 2], (unsigned long long)lines[blocks - 1],
+           (unsigned long long)wr[blocks / 2], (unsigned long long)wpeak, wmax, (unsigned long long)init_written);
     return 0;
 }

@@ -32,6 +32,13 @@ export function fxBudget(track: number): { target: number; max: number; label: s
     : { target: BUDGET.fxTarget, max: BUDGET.fxMax, label: "effect" };
 }
 
+/** The most bytes an effect may write to its pool in one renderFX call, the first blocks after init included. A bulk
+ * clear or copy in the audio callback costs far more on the OP-Z than the simulator counts (space clearing 64 KB a
+ * block: over 1,000 cycles per sample on the device, 312 simulated; it hung the unit). Distinct 32-byte lines: a
+ * buffer rewritten every block stays in the data cache, a partial write still moves a line. space's blocks write up to
+ * 8.5 KB of lines, its old bulk clear 65 KB. */
+export const POOL_WRITE_MAX = 16384;
+
 const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--json]
 
@@ -46,7 +53,9 @@ master track alone (it runs on track 11, out = NULL, in place) targets ${BUDGET.
 there in every block, at most ${BUDGET.masterMax}. The simulator counts one cycle per instruction (no stalls):
 treat the numbers as a floor. Memory isn't timed: an effect's pool is in the OP-Z's external memory, where each
 access can cost many cycles; for effects the "pool" line counts, on the host, the accesses and 32-byte lines its
-costliest FX key makes per block (keep per-block buffers on the stack).
+costliest FX key makes per block (keep per-block buffers on the stack), and the "pool writes" line the most bytes one
+block writes to the pool (distinct 32-byte lines), the first blocks after init included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear
+in renderFX; clear in init or read lines as silence until written).
 
   --quick           fewer blocks per case (24, effects' extra cases 48)
   --define NAME[=V] a C macro for a diagnostic build (repeatable), as opz build
@@ -61,7 +70,8 @@ costliest FX key makes per block (keep per-block buffers on the stack).
                     with the same hashes render the same bits on the device build (its inline asm against a copy
                     with the asm turned off, say), which the goldens can't show
 
-exit: 0 within budget, 1 over budget, crashed or build failed, 2 usage, 3 no toolchain (dev/toolchain/setup.sh)`;
+exit: 0 within budget, 1 over budget, a block writing over ${POOL_WRITE_MAX / 1024} KB to the pool, crashed or build failed, 2 usage, 3 no
+toolchain (dev/toolchain/setup.sh)`;
 
 export interface CycleSummary {
   case: string;
@@ -172,6 +182,8 @@ export default {
               memRequest: r.memRequest,
               ...rep,
               pool,
+              poolWriteMax: isFx ? POOL_WRITE_MAX : undefined,
+              poolWriteOver: pool ? poolWriteOver(pool) : undefined,
               crash: r.crash,
             },
             null,
@@ -192,7 +204,7 @@ export default {
         );
         if (r.crash) console.log(`CRASH in case "${r.crash.case}": ${r.crash.message} (run opz crashcheck)`);
       }
-      return r.crash || rep.verdict === "over" ? EXIT.failed : EXIT.ok;
+      return r.crash || rep.verdict === "over" || (pool && poolWriteOver(pool)) ? EXIT.failed : EXIT.ok;
     }),
 } satisfies Command;
 
@@ -264,18 +276,29 @@ function binary(values: {
 /** What zoon's effects that played on an OP-Z make at most, per block (dev/docs/cpu.md § Memory). */
 export const POOL_PROVEN = { accesses: 1400, lines: 32 } as const;
 
-/** The pool line: an effect's accesses to its pool per block (the costliest FX key), which the cycles don't time. */
+/** Whether one block writes more than POOL_WRITE_MAX bytes to the pool (`opz cycles` fails). */
+export const poolWriteOver = (p: PoolTraffic): boolean => p.written.max > POOL_WRITE_MAX;
+
+const kib = (n: number) => (n / 1024).toFixed(1);
+
+/** The pool line: an effect's accesses to its pool per block (the costliest FX key), which the cycles don't time, and
+ * the most it writes in one block. */
 export function poolLine(p: PoolTraffic): string {
-  const kb = ((p.lines.median * 32) / 1024).toFixed(1);
   const over = p.accesses.median > POOL_PROVEN.accesses || p.lines.median > POOL_PROVEN.lines;
   return (
-    `pool: ${p.accesses.median} accesses to ${p.lines.median} distinct 32-byte lines (${kb} KB) per block at FX key ` +
-    `${p.key} (median of ${p.blocks} blocks, at most ${p.accesses.max} / ${p.lines.max}; counted on the host). ` +
-    "External memory: not in the cycles above." +
+    `pool: ${p.accesses.median} accesses to ${p.lines.median} distinct 32-byte lines (${kib(p.lines.median * 32)} KB) ` +
+    `per block at FX key ${p.key} (median of ${p.blocks} blocks, at most ${p.accesses.max} / ${p.lines.max}; counted ` +
+    "on the host). External memory: not in the cycles above." +
     (over
       ? ` WARNING: past what zoon's effects proven on an OP-Z make (${POOL_PROVEN.accesses} / ${POOL_PROVEN.lines}): ` +
         "keep per-block buffers on the stack, measure on the device"
-      : "")
+      : "") +
+    `\npool writes (distinct lines): ${kib(p.written.max)} KB at most in one block (block ${p.written.maxBlock} after init; ` +
+    `${kib(p.written.median)} KB typical), ${kib(p.initWritten)} KB in init; at most ${kib(POOL_WRITE_MAX)} KB a block: ` +
+    (poolWriteOver(p)
+      ? "OVER. A bulk clear or copy in renderFX: external memory's writes cost several times what the simulator " +
+        "counts. Clear in init (up to an FX2 pool, as TE's reverbs) or read lines as silence until written"
+      : "ok")
   );
 }
 

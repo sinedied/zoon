@@ -54,9 +54,10 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
    a wake from sleep); an instrument in the mode it starts in: force the others (`--define` a macro your code tests)
    to measure every one. Let effects settle (warm-up, ramps) before reading a steady figure. For effects it also prints
-   a **pool** line: the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time.
-   On a WARNING, move the per-block buffers and hot state onto the stack (≤ 1 KB per call) and keep the pool for the
-   lines: `space`, at 12× `rebound`'s traffic, hung an OP-Z (cause unproven: dev/docs/cpu.md § Effects' memory). Exit code 3 = no
+   a **pool** line (the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time)
+   and a **pool writes** line: over 16 KB of lines written in one block, the first ones after `init` included, fails.
+   That is a bulk clear or copy in `renderFX` (`space` clearing 64 KB a block hung an OP-Z): clear in `init`, up to an
+   FX2 pool, as TE's reverbs do, or read lines as silence until written (dev/docs/cpu.md § Effects' memory). Exit code 3 = no
    toolchain: run `dev/toolchain/setup.sh` once (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
    app embeds engines from `build/`. Install it from the Sounds tab, which backs up first. Tell

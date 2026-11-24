@@ -289,8 +289,10 @@ checked as read-only), and its pool guarded at master's 16 KB.
 **Pool traffic.** The simulator times no memory, and an effect's `memRequest` pool is in the OP-Z's external memory.
 For effects, `opz cycles` also builds the engine natively with `-fsanitize=thread` and no sanitizer runtime
 (`make -C dev/sim pool`): every load and store calls `pool/pool.c`'s counters, which count the accesses and distinct
-32-byte lines falling in the pool per block, at the costliest FX key with the knobs moving. The C build counts: an
-asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
+32-byte lines falling in the pool per block, at the costliest FX key with the knobs moving, and the distinct lines
+each block writes over every block from the first after `init` (and those `init` writes): `opz cycles` fails past
+16 KB written in a block, a bulk clear or copy in the audio callback, which costs far more on the OP-Z than here. The
+C build counts: an asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
 the loads and stores of parallel bundles.)
 
 **Diagnostic builds.** `opz build` and `opz cycles` take `--define NAME[=VALUE]` (repeatable): a C macro for a

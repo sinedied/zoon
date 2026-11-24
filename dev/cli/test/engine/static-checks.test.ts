@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { POOL_WRITE_MAX, poolLine, poolWriteOver } from "../../src/commands/cycles.ts";
 import { crashCases, cycleCases, notePitch, paramWord } from "../../src/engine/cases.ts";
 import { DEFINE_RE } from "../../src/engine/device.ts";
+import type { PoolTraffic } from "../../src/engine/sim.ts";
 import { parseListing, staticChecks } from "../../src/engine/static-checks.ts";
 
 const listing = `
@@ -89,6 +91,25 @@ describe("bench cases", () => {
     }
     for (const kind of ["synth", "drum"] as const)
       expect(cycleCases(kind).some((c) => c.fxKey !== undefined)).toBe(false);
+  });
+
+  it("fails an effect whose block writes a bulk of its pool, not one clearing it in init", () => {
+    const pool = (max: number, init: number): PoolTraffic => ({
+      key: 10,
+      blocks: 64,
+      memRequest: 262144,
+      accesses: { median: 4650, max: 4729 },
+      lines: { median: 381, max: 386 },
+      written: { median: 6144, max, maxBlock: max > 20000 ? 0 : 1 },
+      initWritten: init,
+    });
+    const clearing = pool(66432, 0); // space v9: 64 KB of its pool cleared in its first blocks
+    const cleared = pool(8704, 249736); // space v10: cleared in init
+    expect(poolWriteOver(clearing)).toBe(true);
+    expect(poolWriteOver(cleared)).toBe(false);
+    expect(poolWriteOver(pool(POOL_WRITE_MAX, 0))).toBe(false);
+    expect(poolLine(clearing)).toMatch(/64\.9 KB at most in one block \(block 0 after init.*OVER/);
+    expect(poolLine(cleared)).toMatch(/243\.9 KB in init; at most 16\.0 KB a block: ok/);
   });
 
   it("accepts only plain preprocessor defines", () => {
