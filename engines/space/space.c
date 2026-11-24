@@ -747,6 +747,10 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     (void)velocity;
     (void)params;
     State *s = state;
+#if !defined(SPACE_METER)
+    /* as TE's delay and fdnreverb: the flag (the timing key's LED) on every note, the plug switch's 255 included */
+    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
+#endif
     if (note < 53 || note > 76) return;
 #if defined(SPACE_ARM)
     if (!s->armed) {
@@ -769,7 +773,6 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     s->meter_shown = 0;
     return;
 #endif
-    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), note - 53);
 }
 

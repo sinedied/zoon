@@ -12,10 +12,10 @@ from clear echoes leading into the tail to a swell into a dense wash.
 |---|---|
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 25 (0x19): insert-type, and the centre LED cue on P1 and P2 (0x08, 0x10) |
 | Slot | 11 (10 KB) |
-| Plug id | 62914, version 8 (version 1's code; 6 and 7 are the `SPACE_TRIP=1000` diagnostic, below) |
+| Plug id | 62914, version 9 (version 1's code, the timing key's flag set as TE's; 6 and 7 are the `SPACE_TRIP=1000` diagnostic, below) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
-| Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench |
+| Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench. As TE's delay and fdnreverb, every note on the track sets the timing's flag (the key's LED), the plug switch's included, and keys 53–76 the timing |
 | LFO | on P1 it moves the space: the tank glides, so the tail's pitch wobbles with the size (see [Moving space and blur](#moving-space-and-blur)); on P2 the tone and the grit |
 | Pan | the return's left/right balance, as TE's effects. FX1/FX2 pin it to centre: only the track's LFO moves it |
 | Level | output level × the FX track's mixer level and mute. FX1/FX2 pin it to full: only the track's LFO moves it |
@@ -196,8 +196,10 @@ on play: possibly a cause of its own. What an idle plug brings checks out agains
 sample and clearing 8 KB of its pool per block, hung the OP-Z on FX1 until v3 (107, no clearing); space runs at
 236 to 314 steady, 391 at the worst block, and clears 64 KB per block at its start. Version 6 tells slow blocks
 (a beep) from a steady load (none). It didn't hang where version 1 did; its code is version 1's but for the wrapper
-around `renderFX` (two cycle-counter reads; the constant tables 112 bytes further, the state 28 bytes): version 8,
-version 1's code again, is its same-day control.
+around `renderFX` (two cycle-counter reads; the constant tables 112 bytes further, the state 28 bytes): version 9,
+version 1's code again, is its same-day control. It beeped high when FX2 switched to space (a pattern change, or from
+TE's fdnreverb): the pool's clearing, 64 KB a block, takes over 1,000 cycles per sample on the OP-Z, against 312 in
+the simulator. External memory's writes cost at least three times what the simulator counts.
 
 The device bench finds nothing: no fault in 53 crash cases (every key with the knobs moving, a random walk with
 jumps, a wake from sleep, the OS's streams), 391 cycles per sample at the worst block, and the asm renders the C's
