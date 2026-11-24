@@ -11,7 +11,7 @@
     "./assets/*": "./src/assets/*"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --configLoader runner",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p .",

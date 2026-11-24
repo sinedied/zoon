@@ -45,6 +45,8 @@ npm run opz -- --help  # dev CLI
 - **One dev server of each kind:** at most one app (`npm run dev`) and one bench (`npm run bench`) server run at a
   time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the bench); if it's already
   running, just open its URL. The ports are strict: a second server fails instead of taking the next port.
+  Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to
+  `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
 - **Open the bench after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>`
   (start `npm run bench` first if it isn't running).
 
