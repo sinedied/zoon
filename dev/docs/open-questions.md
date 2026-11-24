@@ -20,7 +20,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
-| **Q-20/Q-30 (H-R1)** | Does an in-place (`out = NULL`) plug run on master, and which note style passes notes? | **master effects on master slots 2–10**, `push` | master's call goes through the same FX dispatch as FX1/FX2/tape (`0x801198b0` → `0x8012ce7a`), the FX plug switch (`0x8012ced0`) takes any plug id on tracks 8–11 and calls `init(state, 11, 0, pool, scratch)`, TE's chorus uses the standard ABI ([host.md § Master](host.md#master)) [code]; an engine that writes `out` crashes there | Checklist #9 |
+| **Q-30** | Which note style passes notes to a master plug? | notes as control on master | master's call goes through the same FX dispatch as FX1/FX2/tape (`0x801198b0` → `0x8012ce7a`) [code]; an in-place plug runs there (H-R1, below) [proven] | A master effect that reacts to notes |
 | **H-R2** | Does an FX plug on the tape track run and sound right? | **effects on tape slots 2–10**, `gater` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
 | **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. zoon's tape engines write `!playing` too | A/B with an engine that never writes it |
 | **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
@@ -53,6 +53,7 @@ zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain 
 | **Q-Z3** | Are the envelope times as computed: attack byte 64 ≈ 131 ms, 128 ≈ 2.1 s, 255 ≈ 9 minutes; release 128 ≈ 2.8 s (T60)? | envelope model, presets | tables and stage machine read; per-sample step seen in TE's `saw013a` [code] | A/B item 5 |
 | **Q-Z4** | Is `init`'s `mem` for instruments a per-voice 8 KB buffer (not the pack id), safe to use, kept between notes, not cleared between plugs? | big per-voice state (wavetables, delay lines) | the voice note-on passes `0x8156FAB8 + voice·0x2000` [code `0x8012d3e4`] | A/B item 9 |
 | **Q-Z5** | Is the filter page dead on sample plugs 144/145 (flag `0x04`, engine without a filter)? | flag docs | flag reader and `sampleplayergain` [code] | A/B item 6 (on kick slot with plug 144) |
+| ~~H-R1 (Q-20)~~ | ~~Does an in-place (`out = NULL`) plug run on master?~~ **Yes** [proven, 2026-11-24]: `push` v1 in master slot 2 played on the user's OP-Z and worked as intended | master effects on master slots 2–10 | | Checklist #9 for each new master effect |
 | **Q-Z6** | Which buffer does the OS mix for TE's master `chorus`, which writes `in` in place and never `out`? Is "untouched `out` = silence" still true on FX1/FX2? | master effects (H-R1) | master's `out` is NULL [code]; chorus emulated [code] | A/B item 8 |
 | **Q-Z7** | Which control writes the master's bytes 14/15 (compressor amount 182, attack 232 in every project), and what are a new project's mixer levels? | the master model's defaults | the compressor reads them [code]; the user's projects [proven] | read a fresh project; A/B item 8 |
 | **Q-Z8** | Does the Blackfin+ 32×32 fractional multiply round or truncate? | bit-exact models (not the sound) | read as floor by one analysis, as round by another [code] | a probe engine comparing both on known operands |
@@ -253,7 +254,7 @@ otherwise; one change at a time.
 
 Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.
 
-### 9. An effect on master (H-R1)
+### 9. An effect on master (H-R1: proven with `push` v1, 2026-11-24; run it for each new master effect)
 
 1. Install a tested master effect (`"master": true`, trackmask `0x800`; `push`) into **master slot 2** (dry run
    first). Read back. Restart the OP-Z (a new engine loads at boot).

@@ -130,8 +130,8 @@ on a broken rule.
 
 ## Master track (`opz new NAME --kind fx --master` · trackmask `0x800` with `"master": true`)
 
-`dev/docs/host.md` § Master; `engines/push` is the worked example. Experimental: unheard on hardware (H-R1), say so to
-the user and offer checklist #9 of `dev/docs/open-questions.md`.
+`dev/docs/host.md` § Master; `engines/push` is the worked example. Proven on hardware (H-R1: `push` played on an
+OP-Z's master); still offer checklist #9 of `dev/docs/open-questions.md` for each new master effect.
 
 - **In place:** the OS calls `renderFX(params, bend, state, in, NULL, 0x7fffffff)` on the main mix, after FX1 and FX2
   and before its own master filter, DC blocker, compressor, level and drive. Read and write `in`; never touch `out`

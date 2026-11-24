@@ -33,7 +33,7 @@ engines page lists each kind in the table's order.
 | `shon` | synth | in development | |
 | `space` | fx | in development | |
 | `buffer` | tape fx | in development | |
-| `push` | master fx | in development | |
+| `push` | master fx | experimental | |
 
 ## Folder layout
 

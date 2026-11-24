@@ -6,7 +6,7 @@ much, from untouched at 0 to the full squeeze at 255.
 
 | | |
 |---|---|
-| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. **Experimental**: no zoon engine has played on the OP-Z's master yet (H-R1, [dev/docs/open-questions.md](../../dev/docs/open-questions.md)) |
+| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: version 1 played on an OP-Z's master, as intended (2026-11-24) |
 | Slot | 87 (5 KB) |
 | Plug id | 62904 |
 | P1 **amount** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); up to 255 every band's gain in dB (compression, lift and make-up) scales from none to full |

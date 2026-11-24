@@ -7,7 +7,7 @@ A stereo widener for the master track: P1 widens the whole mix, from untouched a
 
 | | |
 |---|---|
-| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: no zoon engine has played on master yet (H-R1) |
+| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: master effects run on an OP-Z (`push`, 2026-11-24) |
 | Slot | @SLOT@ (@SLOT_CLASS@) |
 | Plug id | @PLUG_ID@ |
 | P1 **width** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); 255 = the side signal doubled |

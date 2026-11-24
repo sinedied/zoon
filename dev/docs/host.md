@@ -524,8 +524,8 @@ heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-become
     any registered plug id on tracks 8–11: with interrupts masked it copies the plug's entry points and calls
     `init(state, 11, 0, master pool, scratch)`, then `onNoteOn(0xff, …)`. TE's chorus exports the standard
     five entry points (empty `onNoteOn`/`onNoteOff`, `memRequest` 16 KB). An engine that writes `out` writes address
-    0. zoon offers master slots 2–10 to `"master": true` effects ([engines/push](../../engines/push/README.md)); H-R1
-    is open until one has played on an OP-Z.
+    0. zoon offers master slots 2–10 to `"master": true` effects ([engines/push](../../engines/push/README.md)): one
+    played on an OP-Z's master as intended [proven, 2026-11-24, H-R1].
   - **Cost**: the chorus's `renderFX` has no branch, 116.2 cycles per sample in every block, P1 0 included; the OS's
     master stage after it 106–132 ([cpu.md § Master](cpu.md#master-11)) [code, estimate].
   - **The chorus** is a stereo widener: the high-passed (pole and gain 0.9058, 693 Hz) **mono sum** goes into a
