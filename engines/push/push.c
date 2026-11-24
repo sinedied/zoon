@@ -19,12 +19,13 @@
  * and measures, a second applies: a look-ahead of up to 32 frames), in log2 (dB); an envelope that rises at once and
  * holds a peak for at least one period of the bass (`hold`; every band, as the gentle crossovers leave some bass in
  * the mid and high bands) before it releases, so the gain doesn't ride each bass cycle (that modulation is
- * distortion); the gain from it (each band's own: down above `above_<band>` by `ratio_down_<band>`, up below
- * `below_<band>` by `ratio_up_<band>`, the lift capped at `boost` and faded out under `floor` so silence and hiss
- * stay down; plus `gain_<band>`, its make-up), times P1. A rising gain ramps across the half from the last one's. A
- * falling one drops at once past ~2 dB above its target (an onset, which masks the step), then ramps the rest as
- * fast as the band's value at the half's edge allows without a click: at once on a quiet band, over 8 frames or over
- * the half on a loud one (versions 3 and 4 dropped at once: on a loud bass, ~20 clicks a second on a busy pattern).
+ * distortion); the gain from it (each band's own: down above `above_<band>` by `ratio_down_<band>` (100.0 = ∞:1),
+ * up below `below_<band>` by `ratio_up_<band>`, a hard or soft (6 dB) knee at both, the lift capped at `boost` and
+ * faded out under `floor` so silence and hiss stay down; plus `gain_<band>`, its make-up), times P1; a falling gain
+ * moves by `attack_<band>` (on the gain in dB; 0 = at once). A rising gain ramps across the half from the last
+ * one's. A falling one drops at once past ~2 dB above its target (an onset, which masks the step), then ramps the
+ * rest as fast as the band's value at the half's edge allows without a click: at once on a quiet band, over 8 frames
+ * or over the half on a loud one (versions 3 and 4 dropped at once: on a loud bass, ~20 clicks a second).
  * Two halves keep the band buffers at 512 bytes of stack.
  *
  * CPU: TE's chorus costs ~116 cycles per sample on master in every block (dev/docs/cpu.md § Master): stay under it.
@@ -45,6 +46,8 @@
 #define CLICK_SHIFT 15                      /* a falling gain moves a band's output by at most 2^-11 of full scale
                                              * (-66 dB) a frame at the half's edge: a step on a quiet band, a ramp
                                              * of up to the whole half on a loud one */
+#define KNEE    65536                       /* the soft knee's width, log2 Q16: 6 dB */
+#define RATIO_INF 1000                      /* a ratio of 100.0 (in tenths) is infinite: a limiter */
 #define PART_SHIFT 3
 #define PART    (1 << PART_SHIFT)           /* the short ramp, 8 frames */
 
@@ -59,7 +62,9 @@ typedef struct State {
     fract32 lp1[2], lp2[2], lph[2]; /* crossovers, left and right: the low split's two poles, the high split's one */
     int32_t env[3];                 /* each band's level, log2 Q16 re the halved full scale */
     int32_t gain[3];                /* the band gains the last block ended on, Q27 */
-    int32_t rel;                    /* envelope release coefficient per half block, Q31 */
+    int32_t lg[3];                  /* the same in log2 Q16, as `attack` smooths them */
+    int32_t att[3];                 /* each band's gain attack per half block (0: at once), Q31 */
+    int32_t rel[3];                 /* its envelope release per half block, Q31 */
     int32_t above[3], below[3];     /* each band's thresholds, log2 Q16 */
     int32_t slope_down[3];          /* its 1 - 1/ratio, Q31, above `above` */
     int32_t slope_up[3];            /* and below `below` */
@@ -293,25 +298,27 @@ static int32_t smoothing(int32_t tenths)
     return e == 0 ? 0x7fffffff : (int32_t)((65536 - e) << 15);
 }
 
-/* 1 - 1/ratio, Q31, for the ratio in tenths (10 = 1:1). */
+/* 1 - 1/ratio, Q31, for the ratio in tenths (10 = 1:1, RATIO_INF = infinite). */
 static int32_t slope(int32_t tenths)
 {
     if (tenths <= 10) return 0;
+    if (tenths >= RATIO_INF) return 0x7fffffff;
     return (int32_t)((uint32_t)(tenths - 10) * opz_div_one_by((uint32_t)tenths));
 }
 
-/* The constants the tweaks give (on the OP-Z: once, folded; in the workbench: every block, as they move). */
 /* Each band's tweaks: low, mid, high. */
 static const int8_t k_above[3] = { OPZ_TWEAK_ABOVE_LOW, OPZ_TWEAK_ABOVE_MID, OPZ_TWEAK_ABOVE_HIGH };
 static const int8_t k_ratio_down[3] = { OPZ_TWEAK_RATIO_DOWN_LOW, OPZ_TWEAK_RATIO_DOWN_MID, OPZ_TWEAK_RATIO_DOWN_HIGH };
 static const int8_t k_below[3] = { OPZ_TWEAK_BELOW_LOW, OPZ_TWEAK_BELOW_MID, OPZ_TWEAK_BELOW_HIGH };
 static const int8_t k_ratio_up[3] = { OPZ_TWEAK_RATIO_UP_LOW, OPZ_TWEAK_RATIO_UP_MID, OPZ_TWEAK_RATIO_UP_HIGH };
+static const int8_t k_attack[3] = { OPZ_TWEAK_ATTACK_LOW, OPZ_TWEAK_ATTACK_MID, OPZ_TWEAK_ATTACK_HIGH };
+static const int8_t k_release[3] = { OPZ_TWEAK_RELEASE_LOW, OPZ_TWEAK_RELEASE_MID, OPZ_TWEAK_RELEASE_HIGH };
 static const int8_t k_makeup[3] = { OPZ_TWEAK_GAIN_LOW, OPZ_TWEAK_GAIN_MID, OPZ_TWEAK_GAIN_HIGH };
 
+/* The constants the tweaks give (on the OP-Z: once, in init; in the workbench: every block, as they move). */
 static void constants(State *s)
 {
     s->k = onepole(opz_tweak(OPZ_TWEAK_XLOW)) << 16 | onepole(opz_tweak(OPZ_TWEAK_XHIGH));
-    s->rel = smoothing(10 * opz_tweak(OPZ_TWEAK_RELEASE));
     /* hold, in half blocks (32 frames: 1378 a second), for every band: the gentle crossovers leave some bass in the
      * mid and high bands, which a faster detector would ride and lift */
     s->hold = (uint8_t)(1 + ((opz_tweak(OPZ_TWEAK_HOLD) * 1411) >> 10));
@@ -321,6 +328,9 @@ static void constants(State *s)
         s->slope_down[b] = slope(opz_tweak(k_ratio_down[b]));
         s->slope_up[b] = slope(opz_tweak(k_ratio_up[b]));
         s->makeup[b] = DB(opz_tweak(k_makeup[b]));
+        int32_t a = opz_tweak(k_attack[b]);
+        s->att[b] = a > 0 ? smoothing(10 * a) | 1 : 0;
+        s->rel[b] = smoothing(10 * opz_tweak(k_release[b]));
     }
 }
 
@@ -353,15 +363,28 @@ void onNoteOff(int note, void *state)
     (void)note; (void)state;
 }
 
-/* A band's next gain, Q27, from its level (log2 Q16), its make-up (dB) and the amount (Q31). Per block. */
+/* How far a level is past a threshold (log2 Q16) times a slope (Q31): 0 below it, a straight line above (hard
+ * knee); with `knee` soft, a parabola across the 6 dB around the threshold that meets the line at its end. */
+static int32_t curve(int32_t over, int32_t slope)
+{
+    if (opz_tweak(OPZ_TWEAK_KNEE)) {
+        if (over <= -KNEE / 2) return 0;
+        if (over < KNEE / 2) {
+            uint32_t x = (uint32_t)(over + KNEE / 2) >> 1;
+            over = (int32_t)((x * x) >> 15);                  /* (over + W/2)^2 / 2W */
+        }
+    } else if (over <= 0) {
+        return 0;
+    }
+    return opz_mul_q31(over, slope);
+}
+
+/* A band's next gain, log2 Q16, from its level (log2 Q16) and the amount (Q31). Per half block. */
 static int32_t band_gain(const State *s, int b, int32_t e, fract32 amount)
 {
-    int32_t g = s->makeup[b];
-    int32_t over = e - s->above[b];
-    if (over > 0) g -= opz_mul_q31(over, s->slope_down[b]);
-    int32_t under = s->below[b] - e;
-    if (under > 0) {
-        int32_t up = opz_mul_q31(under, s->slope_up[b]);
+    int32_t g = s->makeup[b] - curve(e - s->above[b], s->slope_down[b]);
+    int32_t up = curve(s->below[b] - e, s->slope_up[b]);
+    if (up > 0) {
         int32_t t = e - DB(opz_tweak(OPZ_TWEAK_FLOOR));
         if (t <= 0) up = 0;
         else if (t < FADE) up = opz_mul_q31(up, t << 14);
@@ -371,7 +394,7 @@ static int32_t band_gain(const State *s, int b, int32_t e, fract32 amount)
     g = opz_mul_q31(g, amount);
     if (g > G_MAX) g = G_MAX;
     if (g < G_MIN) g = G_MIN;
-    return (int32_t)(opz_exp2_q16(g) << 11);
+    return g;
 }
 
 /* The larger |value| of two, in Q15. */
@@ -405,7 +428,8 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
     s->lp2[1] = sp.b;
     s->lph[1] = sp.h;
 
-    /* ---- levels, envelopes (rise at once, hold, release), this half's gains, ramped from the last half's ---- */
+    /* ---- levels, envelopes (rise at once, hold, release), this half's gains (`attack`), ramped from the last
+     * half's ---- */
     fract32 peak[3] = { (sp.p01 >> 16) << 16, (int32_t)((uint32_t)sp.p01 << 16), sp.p2 };
     Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 }, 0 };
     /* each band's largest |value| over both channels in the half's first frame, in Q15 */
@@ -418,9 +442,14 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
         if (s->fresh || l > e) e = l;
         if (l >= e - KEEP) s->held[b] = s->hold;
         else if (s->held[b]) s->held[b]--;
-        else e += opz_mul_q31(l - e, s->rel);
+        else e += opz_mul_q31(l - e, s->rel[b]);
         s->env[b] = e;
-        int32_t g = s->gain[b], t = band_gain(s, b, e, amount);
+        /* the gain: down at once, or by `attack` (on the gain, so a burst after silence is caught as fast as after
+         * a quiet passage); up as the envelope releases */
+        int32_t lg = band_gain(s, b, e, amount);
+        if (lg < s->lg[b] && s->att[b] && !s->fresh) lg = s->lg[b] + opz_mul_q31(lg - s->lg[b], s->att[b]);
+        s->lg[b] = lg;
+        int32_t g = s->gain[b], t = (int32_t)(opz_exp2_q16(lg) << 11);
         int32_t d = (t - g) >> 5;
         if (t < g) {
             /* a falling gain: past ~2 dB (a quarter) above its target at once (an onset, which masks the step; a

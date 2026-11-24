@@ -1,5 +1,5 @@
-# push: a quiet saw (-40 dBFS) at full amount: below the upward threshold in every band, so it comes up (~18 dB at
-# its peak), bounded by the lift cap and the make-up.
+# push: a quiet saw (-40 dBFS) at full amount: below the upward threshold in every band, so it comes up by the lift
+# (capped at `boost`) and the make-up.
 tempo 120
 steps 16
 tail 0.2

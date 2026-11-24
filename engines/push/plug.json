@@ -4,10 +4,10 @@
   "master": true,
   "summary": "One-knob upward and downward 3-band compression for the master track.",
   "memoryslot": 87,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62904,
-    "version": 5,
+    "version": 6,
     "name": "push",
     "trackmask": 2048,
     "flags": 0,
@@ -25,7 +25,7 @@
   "tweaks": [
     {
       "name": "xlow",
-      "default": 100,
+      "default": 90,
       "min": 40,
       "max": 400,
       "step": 5,
@@ -43,24 +43,24 @@
     },
     {
       "name": "above_low",
-      "default": -22,
-      "min": -48,
+      "default": -15,
+      "min": -70,
       "max": 0,
       "unit": "dB",
       "description": "low band: downward threshold: a band's peak above it is squashed"
     },
     {
       "name": "ratio_down_low",
-      "default": 100,
+      "default": 500,
       "min": 10,
-      "max": 500,
+      "max": 1000,
       "decimals": 1,
       "unit": ":1",
-      "description": "low band: downward ratio above the threshold"
+      "description": "low band: downward ratio above the threshold (100.0 = ∞:1, a limiter)"
     },
     {
       "name": "below_low",
-      "default": -26,
+      "default": -20,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -76,6 +76,23 @@
       "description": "low band: upward ratio below the threshold"
     },
     {
+      "name": "attack_low",
+      "default": 0,
+      "min": 0,
+      "max": 50,
+      "unit": "ms",
+      "description": "low band: how long the envelope takes to rise to a louder peak (0 = at once; steps of 0.73 ms)"
+    },
+    {
+      "name": "release_low",
+      "default": 150,
+      "min": 10,
+      "max": 2000,
+      "step": 10,
+      "unit": "ms",
+      "description": "low band: envelope release, after the hold"
+    },
+    {
       "name": "gain_low",
       "default": 6,
       "min": -12,
@@ -85,24 +102,24 @@
     },
     {
       "name": "above_mid",
-      "default": -22,
-      "min": -48,
+      "default": -10,
+      "min": -70,
       "max": 0,
       "unit": "dB",
       "description": "mid band: downward threshold: a band's peak above it is squashed"
     },
     {
       "name": "ratio_down_mid",
-      "default": 100,
+      "default": 500,
       "min": 10,
-      "max": 500,
+      "max": 1000,
       "decimals": 1,
       "unit": ":1",
-      "description": "mid band: downward ratio above the threshold"
+      "description": "mid band: downward ratio above the threshold (100.0 = ∞:1, a limiter)"
     },
     {
       "name": "below_mid",
-      "default": -26,
+      "default": -20,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -118,6 +135,23 @@
       "description": "mid band: upward ratio below the threshold"
     },
     {
+      "name": "attack_mid",
+      "default": 0,
+      "min": 0,
+      "max": 50,
+      "unit": "ms",
+      "description": "mid band: how long the envelope takes to rise to a louder peak (0 = at once; steps of 0.73 ms)"
+    },
+    {
+      "name": "release_mid",
+      "default": 150,
+      "min": 10,
+      "max": 2000,
+      "step": 10,
+      "unit": "ms",
+      "description": "mid band: envelope release, after the hold"
+    },
+    {
       "name": "gain_mid",
       "default": 5,
       "min": -12,
@@ -127,24 +161,24 @@
     },
     {
       "name": "above_high",
-      "default": -22,
-      "min": -48,
+      "default": -14,
+      "min": -70,
       "max": 0,
       "unit": "dB",
       "description": "high band: downward threshold: a band's peak above it is squashed"
     },
     {
       "name": "ratio_down_high",
-      "default": 100,
+      "default": 500,
       "min": 10,
-      "max": 500,
+      "max": 1000,
       "decimals": 1,
       "unit": ":1",
-      "description": "high band: downward ratio above the threshold"
+      "description": "high band: downward ratio above the threshold (100.0 = ∞:1, a limiter)"
     },
     {
       "name": "below_high",
-      "default": -26,
+      "default": -20,
       "min": -72,
       "max": -6,
       "unit": "dB",
@@ -160,8 +194,25 @@
       "description": "high band: upward ratio below the threshold"
     },
     {
+      "name": "attack_high",
+      "default": 0,
+      "min": 0,
+      "max": 50,
+      "unit": "ms",
+      "description": "high band: how long the envelope takes to rise to a louder peak (0 = at once; steps of 0.73 ms)"
+    },
+    {
+      "name": "release_high",
+      "default": 150,
+      "min": 10,
+      "max": 2000,
+      "step": 10,
+      "unit": "ms",
+      "description": "high band: envelope release, after the hold"
+    },
+    {
       "name": "gain_high",
-      "default": 7,
+      "default": 6,
       "min": -12,
       "max": 12,
       "unit": "dB",
@@ -169,7 +220,7 @@
     },
     {
       "name": "boost",
-      "default": 18,
+      "default": 0,
       "min": 0,
       "max": 23,
       "unit": "dB",
@@ -185,20 +236,19 @@
     },
     {
       "name": "hold",
-      "default": 30,
+      "default": 1,
       "min": 0,
       "max": 100,
       "unit": "ms",
       "description": "each band holds its peak this long before it releases (at least one bass period: no gain riding the waveform)"
     },
     {
-      "name": "release",
-      "default": 150,
-      "min": 10,
-      "max": 2000,
-      "step": 10,
-      "unit": "ms",
-      "description": "envelope release"
+      "name": "knee",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "labels": ["hard", "soft"],
+      "description": "hard, or a soft 6 dB knee around both thresholds of every band"
     }
   ]
 }
