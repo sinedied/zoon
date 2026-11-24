@@ -20,7 +20,12 @@ cost more on the device. Filled for the tape track, the effects and TE's instrum
 - **`opz cycles <engine>`** (zoon's engines, and `--binary FILE` for any classic-Blackfin `.engine`): the device
   build run in the GNU Blackfin simulator ([dev/sim/README.md](../sim/README.md#the-device-bench)); per case the steady
   mean and the worst block. zoon's tables give **steady** (the knobs still, the effect settled) and **max** (a knob
-  moving, a key fading).
+  moving, a key fading). Effects play every FX key with the knobs moving, a long random walk of P1, P2 and keys,
+  the input going silent long enough to sleep and coming back, and the OS's LFO and word streams; `--define` times a
+  diagnostic build. With these cases `rebound`'s worst block reads 122 (104 before).
+- **Pool traffic** (effects, in `opz cycles`): the simulator times no memory, and an effect's `memRequest` pool is in
+  the OP-Z's external memory. The engine's C, built natively with every load and store counted, gives the accesses
+  and distinct 32-byte lines in the pool per block at its costliest key ([Effects' memory](#effects-memory)).
 - **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless,
   Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one
   per instruction or parallel bundle), multiplied by their counts (nested loops included). The per-call total adds
@@ -69,7 +74,29 @@ H-R2).
 |---|---|---|---|---|
 | `delay`, `reverb`, `fdnreverb`, `dist`, `crush`, `chorus2` | TE | as on the tape above | estimate | the same `renderFX` on every track |
 | `chorus` (master) | TE | ≤ 116 | estimate | in place; four loops, some on alternative paths |
+| [`space`](../../engines/space/README.md) (in development) | zoon | 236–314 steady by key and knobs, 391 at the worst block (the halo, knobs moving) | `opz cycles` | hung an OP-Z twice on its first try, no crash log: [Effects' memory](#effects-memory) |
 | [`rebound`](../../engines/rebound/README.md) v12 | zoon | steady / max: 72 / 75 at P2's centre (78 full line), 76 / 79 modulated (87 full line), 83 / 86 with the stereo mix (89 full line); 64–74 holding, 104 in a hold's fade block; filter at either end +2–3 (worst real steady 90–94) | `opz cycles` | v2 was 293 / 296 (32 × 32 multiplies, pool clearing, masked reads); v3 94 / 107 (Q15 with half-register 16 × 16 multiplies, no clearing, guard frames instead of masks, one hardware loop); v4 102 / 115 (a low cut in the loop). v5: the modulation folded into each tap's step (free per sample), one hardware loop per variant; v6 107 / 130; v7–v11 111 / 112 (130 fade). v12: bit-identical Blackfin assembly leaf loops (same, adj for offset 100 % full line, dual, fade, hold × plain/cross; zero spills, paired loads/stores, dual-MAC interp, packed `[P2--]` writes), out-of-line cold per-block helpers and single-segment fast path (~32 % faster, 200 B fast-path / 312 B max stack, 0 LSB diff) |
+
+## Effects' memory
+
+`opz cycles`' pool line: accesses and distinct 32-byte lines in the effect's pool per block (64 frames), the median
+of 64 blocks at the costliest FX key with the knobs moving (the worst block after the slash), counted on the host on
+the C build [code].
+
+| Engine | Accesses / lines per block | What sits in the pool |
+|---|---|---|
+| `gater` v7 | 0 / 0 | no pool |
+| `buffer` | 16 / 8 | its tape ring and echo line (key 0: barely touched) |
+| `rebound` v12 | 384 / 17 (0.5 KB), key 11 | its two delay lines |
+| `orbit` v4 | 1,324 / 18 (0.6 KB), key 13 | its delay lines |
+| `space` (in development) | 4,602 / 386 (12.1 KB), key 10; 4,909 / 423 at most | its lines, plus its control record (928 B), per-block scratch (2,192 B) and tables (4,160 B): ~1,600 of the accesses |
+
+**Reading** [inferred]: what external memory costs an engine on the OP-Z is unmeasured (Q-45 in
+[open-questions.md](open-questions.md)). If those accesses aren't cached, each costs tens of cycles: at ~70, space's
+~4,600 per block would add ~5,000 cycles per sample, near the 9,070 wall with the instruments and TE's delay on FX1;
+cached, 12 KB a block may cost little. `opz cycles` warns past 1,400 accesses or 32 lines per block, what zoon's
+effects that played on an OP-Z make: a mark of what is proven, not a measured limit. Keep per-block buffers on the
+stack (in L1), and pool traffic to the lines themselves.
 
 ## Instruments
 
