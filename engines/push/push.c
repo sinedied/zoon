@@ -16,11 +16,13 @@
  *   so low + mid + high = x exactly: with every gain at 1 the mix comes back as it went in.
  *   y = gL * low + gM * mid + gH * high, doubled back with saturation.
  * Per half block (32 frames, 0.73 ms), per band: the peak of both channels over this very half (a first pass splits
- * and measures, a second applies: no lag, so a hit after a quiet stretch isn't lifted into a clip), in log2 (dB); an
- * envelope with attack and release; the gain from it (down above `above` by `ratio_down`, up below `below` by
- * `ratio_up`, the lift capped at `boost` and faded out under `floor` so silence and hiss stay down; plus the band's
- * make-up), times P1, as a linear gain ramped across the half from the last one's (a falling gain jumps 7/8 of the
- * way first). Two halves keep the band buffers at 512 bytes of stack.
+ * and measures, a second applies: a look-ahead of up to 32 frames), in log2 (dB); an envelope that rises at once and
+ * holds a peak for at least one period of the bass (`hold`; every band, as the gentle crossovers leave some bass in
+ * the mid and high bands) before it releases, so the gain doesn't ride each bass cycle (that modulation is
+ * distortion); the gain from it (down above `above` by `ratio_down`, up below `below` by `ratio_up`, the lift capped
+ * at `boost` and faded out under `floor` so silence and hiss stay down; plus the band's make-up), times P1. A falling
+ * gain applies from the half's first frame (no overshoot), a rising one ramps across the half. Two halves keep the
+ * band buffers at 512 bytes of stack.
  *
  * CPU: TE's chorus costs ~116 cycles per sample on master in every block (dev/docs/cpu.md § Master): stay under it.
  * Integers only; per-track data in `state` (OPZ_FX_STATE_BYTES); no pool.
@@ -36,6 +38,7 @@
 #define G_MIN   (-12 * 65536)               /* the lowest: -72 dB */
 #define FADE    (2 * 65536)                 /* the lift fades out over 2 octaves (12 dB) above `floor` */
 #define HALF    32                          /* frames per detection: a block is measured and gained in two halves */
+#define KEEP    DB(1)                       /* a level within 1 dB of the envelope renews its hold */
 
 /* log2(1 + i/32) in Q16, i = 0..32. */
 static const uint16_t k_log2[33] = {
@@ -48,9 +51,11 @@ typedef struct State {
     fract32 lp1[2], lp2[2], lph[2]; /* crossovers, left and right: the low split's two poles, the high split's one */
     int32_t env[3];                 /* each band's level, log2 Q16 re the halved full scale */
     int32_t gain[3];                /* the band gains the last block ended on, Q27 */
-    int32_t att, rel;               /* envelope coefficients per block, Q31 */
+    int32_t rel;                    /* envelope release coefficient per half block, Q31 */
     int32_t slope_down, slope_up;   /* 1 - 1/ratio, Q31 */
     int32_t k;                      /* crossover coefficients, Q15: the low split's in the top half, the high's below */
+    uint8_t hold;                   /* the envelopes' hold, in half blocks */
+    uint8_t held[3];                /* the half blocks each band's envelope still holds */
     uint8_t fresh;                  /* the next block starts from the bypass: filters and envelopes start over */
 } State;
 
@@ -287,8 +292,10 @@ static int32_t slope(int32_t tenths)
 static void constants(State *s)
 {
     s->k = onepole(opz_tweak(OPZ_TWEAK_XLOW)) << 16 | onepole(opz_tweak(OPZ_TWEAK_XHIGH));
-    s->att = smoothing(opz_tweak(OPZ_TWEAK_ATTACK));
     s->rel = smoothing(10 * opz_tweak(OPZ_TWEAK_RELEASE));
+    /* hold, in half blocks (32 frames: 1378 a second), for every band: the gentle crossovers leave some bass in the
+     * mid and high bands, which a faster detector would ride and lift */
+    s->hold = (uint8_t)(1 + ((opz_tweak(OPZ_TWEAK_HOLD) * 1411) >> 10));
     s->slope_down = slope(opz_tweak(OPZ_TWEAK_RATIO_DOWN));
     s->slope_up = slope(opz_tweak(OPZ_TWEAK_RATIO_UP));
 }
@@ -366,17 +373,19 @@ static __attribute__((noinline)) void half(State *s, fract32 *x, fract32 amount)
     s->lp2[1] = sp.b;
     s->lph[1] = sp.h;
 
-    /* ---- levels, envelopes, this half's gains (a falling one jumps 7/8 of the way at once) ---- */
+    /* ---- levels, envelopes (rise at once, hold, release), this half's gains (a falling one at once) ---- */
     static const int8_t k_makeup[3] = { OPZ_TWEAK_GAIN_LOW, OPZ_TWEAK_GAIN_MID, OPZ_TWEAK_GAIN_HIGH };
     fract32 peak[3] = { (sp.p01 >> 16) << 16, (int32_t)((uint32_t)sp.p01 << 16), sp.p2 };
     Apply ap = { x, low, mid, { 0, 0, 0 }, { 0, 0, 0 } };
     for (int b = 0; b < 3; b++) {
         int32_t l = level(peak[b]), e = s->env[b];
-        if (s->fresh) e = l;
-        else e += opz_mul_q31(l - e, l > e ? s->att : s->rel);
+        if (s->fresh || l > e) e = l;
+        if (l >= e - KEEP) s->held[b] = s->hold;
+        else if (s->held[b]) s->held[b]--;
+        else e += opz_mul_q31(l - e, s->rel);
         s->env[b] = e;
         int32_t g = s->gain[b], t = band_gain(s, e, opz_tweak(k_makeup[b]), amount);
-        if (t < g) g = t + ((g - t) >> 3);
+        if (t < g) g = t;
         ap.g[b] = g;
         ap.d[b] = (t - g) >> 5;
         s->gain[b] = t;

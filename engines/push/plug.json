@@ -4,10 +4,10 @@
   "master": true,
   "summary": "One-knob upward and downward 3-band compression for the master track.",
   "memoryslot": 87,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62904,
-    "version": 2,
+    "version": 3,
     "name": "push",
     "trackmask": 2048,
     "flags": 0,
@@ -92,13 +92,12 @@
       "description": "no lift under it, faded in over the 12 dB above (silence and hiss stay down)"
     },
     {
-      "name": "attack",
-      "default": 5,
-      "min": 1,
-      "max": 500,
-      "decimals": 1,
+      "name": "hold",
+      "default": 30,
+      "min": 0,
+      "max": 100,
       "unit": "ms",
-      "description": "envelope attack, per 0.73 ms half block"
+      "description": "each band holds its peak this long before it releases (at least one bass period: no gain riding the waveform)"
     },
     {
       "name": "release",

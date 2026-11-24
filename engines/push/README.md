@@ -6,23 +6,23 @@ much, from untouched at 0 to the full squeeze at 255.
 
 | | |
 |---|---|
-| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: version 1 played on an OP-Z's master, as intended (2026-11-24); version 2 retuned in the workbench (thresholds 2 dB higher, high band make-up 1 dB lower) |
+| Kind | master effect (`"master": true`, `trackmask` 2048 = 0x800), flags 0. Experimental: version 1 played on an OP-Z's master, as intended (2026-11-24); version 2 retuned in the workbench (thresholds 2 dB higher, high band make-up 1 dB lower); version 3 fixes the distortion heard on v2: each band's detector holds its peak for a bass period (the gain rode every bass cycle: ~1.3 % THD on a 55 Hz tone, now none measurable) and rises at once (no overshoot after a quiet stretch) |
 | Slot | 87 (5 KB) |
 | Plug id | 62904 |
 | P1 **amount** | 0 = the mix as it is, bit for bit (as TE's chorus at 0); up to 255 every band's gain in dB (compression, lift and make-up) scales from none to full |
 | P2 **drive** | the OP-Z's own master drive, after the engine: push never reads it |
 | Filter, resonance | the OP-Z's own master filter, after the engine |
 | Memory | none (`memRequest` 0); 688 bytes of stack, 512 of them the band buffers |
-| CPU | 103.4 cycles per sample at most, 1.8 at P1 0 (`opz cycles`; master's budget: TE's chorus costs 116 there in every block, P1 0 included) |
+| CPU | 103.0 cycles per sample at most, 1.7 at P1 0 (`opz cycles`; master's budget: TE's chorus costs 116 there in every block, P1 0 included) |
 
 Preset ([presets.json](presets.json)): `default`, P1 0 and the master bytes most projects hold (drive 0, filter open,
 the OS compressor's bytes 14 and 15 at 182 and 232): choosing push changes nothing until P1 turns. Master applies only
 slot 0, index 0, when the plug is chosen.
 
 Tests ([tests/](tests/)): `bypass` (P1 0: noise passes bit for bit, P2 moving), `mix` (a supasaw lead through the
-OP-Z's whole chain, loud chords and soft notes, P1 swept up: at 255 the chords come down ~1 dB, the soft notes up
-~12 dB RMS, the gap between them from 21 dB to ~8.5), `lift` (a −40 dBFS saw comes up ~18 dB), `squash` (−1 dBFS
-noise comes down ~8 dB), `floor` (−90 dBFS hiss is not lifted), `extremes` (a full-scale sweep with P1 jumping in and
+OP-Z's whole chain, loud chords and soft notes, P1 swept up: at 255 the chords come down ~2 dB, the soft notes up
+~11 dB RMS, the gap between them from 21 dB to ~8), `lift` (a −40 dBFS saw comes up ~18 dB), `squash` (−1 dBFS
+noise comes down ~9 dB), `floor` (−90 dBFS hiss is not lifted), `extremes` (a full-scale sweep with P1 jumping in and
 out of the bypass).
 
 ## How it works
@@ -36,11 +36,15 @@ Each block runs as two halves of 32 frames (0.73 ms):
    (12 dB/oct), `mid` = a one-pole low-pass of the rest at `xhigh`, `high` = the rest minus `mid`. The three always
    add back to the mix exactly. Each band's peak over both channels is taken on the way; `low` and `mid` are kept on
    the stack (`high` is rebuilt from the mix).
-2. **Gain**, per band: the peak in log2 (dB); an envelope (`attack`, `release`); down by `ratio_down` above `above`,
-   up by `ratio_up` below `below`, the lift capped at `boost` and faded out under `floor` (12 dB) so silence and hiss
-   stay down; plus the band's make-up; all of it times P1. The half is measured before it is gained (no lag: a hit
-   after a quiet stretch isn't lifted into a clip), and a falling gain jumps 7/8 of the way at the half's start.
-3. **Apply** (pass 2): the three bands times their gains, ramped across the half, summed and saturated.
+2. **Gain**, per band: the peak in log2 (dB); an envelope that rises at once, holds a peak for `hold` (renewed by any
+   level within 1 dB of it) and then releases (`release`). The hold spans a bass period, so the gain stays still on a
+   sustained note instead of riding each cycle, which would distort it; every band holds, as the gentle crossovers
+   leave some bass in the mid and high bands. Then down by `ratio_down` above `above`, up by `ratio_up` below `below`,
+   the lift capped at `boost` and faded out under `floor` (12 dB) so silence and hiss stay down; plus the band's
+   make-up; all of it times P1. The half is measured before it is gained (a look-ahead of up to 32 frames), and a
+   falling gain applies from its first frame: a hit after a quiet stretch is never lifted past its level.
+3. **Apply** (pass 2): the three bands times their gains (a rising gain ramped across the half), summed and
+   saturated.
 
 P1 0 returns before touching the mix once every gain is back at 1 (two halves after P1 reaches 0), so the plug costs
 almost nothing there and the mix is bit for bit the input. The two passes are Blackfin assembly leaf loops (32 × 16
@@ -52,8 +56,13 @@ same bits: the simulator and the goldens run the C, `opz cycles --define PUSH_NO
 
 Hidden constants, tuned in the workbench (`npm run bench`, `?engine=push`), baked into the device build:
 `xlow` 100 Hz, `xhigh` 2,500 Hz, `above` −22 dB, `ratio_down` 10:1, `below` −26 dB, `ratio_up` 4:1, `boost` 18 dB,
-`floor` −70 dB, `attack` 0.5 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +6 dB. The levels
-are band peaks against full scale. Version 1 had `above` −24, `below` −28 and `gain_high` +7 (heard on hardware).
+`floor` −70 dB, `hold` 30 ms, `release` 150 ms, make-up `gain_low` +6, `gain_mid` +5, `gain_high` +6 dB. The levels
+are band peaks against full scale. Version 1 had `above` −24, `below` −28 and `gain_high` +7 (heard on hardware);
+versions 1 and 2 an `attack` (0.5 ms) instead of the hold.
+
+The OS multiplies push's output by its master level (×1.75 at 128, up to ×4) and clips hard at full scale after it:
+push's peaks sit around −9 dBFS at P1 255 and −5 dBFS at 128 on a full-scale mix, so a master level well above 128
+can still clip there (the OS's, not push's).
 
 ## Trying it on an OP-Z
 
