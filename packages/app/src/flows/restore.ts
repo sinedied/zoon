@@ -11,6 +11,7 @@ import {
   planRestore,
   type RestorePlan,
   runRestore,
+  teDisplayName,
 } from "@zoon/core";
 import type { GridTrack } from "../components/oz-slot-grid.ts";
 import type { StepLight } from "../components/oz-steps.ts";
@@ -91,7 +92,7 @@ export async function executeRestore(app: AppController, prepared: PreparedResto
   }
 }
 
-/** Slot overview of a backup, with the plan's changes marked. */
+/** Slot overview of a backup, with the plan's changes marked. TE's sounds by their guide names (older backups kept files). */
 export function gridFromManifest(manifest: BackupManifest, plan?: RestorePlan): GridTrack[] {
   return manifest.summary.tracks
     .filter((t) => t.index <= 11)
@@ -102,7 +103,7 @@ export function gridFromManifest(manifest: BackupManifest, plan?: RestorePlan): 
         const change = plan?.slotChanges.find((x) => x.track === t.index && x.slot === c.slot);
         return {
           slot: c.slot,
-          name: c.name,
+          name: c.origin === "te" ? teDisplayName(c.name) : c.name,
           origin: c.origin,
           changed: Boolean(change),
           before: change?.before?.name,

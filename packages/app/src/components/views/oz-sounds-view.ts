@@ -1,13 +1,12 @@
 import catalog from "virtual:zoon-catalog";
-import { type CatalogEntry, type OutdatedEngine, outdatedEngines, TRACKS } from "@zoon/core";
+import { type CatalogEntry, type OutdatedEngine, outdatedEngines } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import type { SlotEdit, SlotTarget } from "../../flows/sounds.ts";
-import { fitsTrack } from "../../services/catalog.ts";
 import { DEMO_CATALOG } from "../../services/demo.ts";
 import { formatDate } from "../../services/files.ts";
 import { app } from "../../state/app.ts";
-import { currentSlots } from "../../state/slots.ts";
+import { currentSlots, slotOptions } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import type { OzInstallSheet } from "../oz-install-sheet.ts";
@@ -31,8 +30,9 @@ const kept: { track: number; edits: Map<string, SlotTarget>; updates: Set<number
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Sounds: every sound slot as the OP-Z's black keys, filled with what is on the device now. Pick curated engines,
- * bring the ones on the OP-Z up to date, see what will change (yellow), reset to current, apply.
+ * Sounds: every sound slot as the OP-Z's black keys, filled with what is on the device now (while it is away, as last
+ * seen). Pick curated engines or the OP-Z's own sounds, clear slots, bring zoon engines up to date, see what will
+ * change (yellow), reset to current, apply.
  */
 export class OzSoundsView extends LitElement {
   static properties = {
@@ -248,6 +248,8 @@ export class OzSoundsView extends LitElement {
     if (target?.kind === "engine" && cell?.plugId === target.entry.manifest.plug.id) {
       // the engine already here: bring it up to date (everywhere it is) instead of changing the slot
       if (cell.update) updates.add(cell.plugId);
+    } else if (target?.kind === "plug" && cell?.plugId === target.plugId) {
+      // already here: nothing changes
     } else if (target) next.set(key, target);
     else if (cell?.plugId != null) updates.delete(cell.plugId);
     this.edits = next;
@@ -314,7 +316,10 @@ export class OzSoundsView extends LitElement {
           </div>`
           : html`
             <div class="source">
-              <span class="label">${current.live ? "from the OP-Z, read" : "from your backup of"} ${formatDate(current.at)}</span>
+              <span class="label"
+                >${current.live ? "from the OP-Z, read" : current.from === "opz" ? "last read from your OP-Z" : "from your backup of"}
+                ${formatDate(current.at)}</span
+              >
               ${current.live ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
             </div>
             ${
@@ -383,12 +388,11 @@ export class OzSoundsView extends LitElement {
       <oz-slot-picker
         .open=${this.picking !== null}
         .heading=${`${TRACK_LABELS[this.track]} · slot ${this.picking ?? ""}`}
-        .tape=${this.track === 10}
-        .master=${this.track === 11}
+        .track=${this.track}
         .cell=${pickingCell}
         .edit=${this.picking !== null ? this.edits.get(`${this.track}:${this.picking}`) : undefined}
         .updating=${pickingCell?.plugId != null && pending.has(pickingCell.plugId)}
-        .options=${this.#catalog.filter((e) => fitsTrack(e, TRACKS[this.track]))}
+        .options=${slotOptions(this.track, this.picking ?? 1, current, this.#catalog)}
         @choose=${(e: CustomEvent<{ target: SlotTarget | null }>) => this.#choose(e.detail.target)}
         @close=${() => (this.picking = null)}
       ></oz-slot-picker>

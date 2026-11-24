@@ -18,7 +18,11 @@ import { bundleFromCatalog } from "../services/catalog.ts";
 import { type AppController, message } from "../state/app.ts";
 import { takeBaseline } from "./baseline.ts";
 
-export type SlotTarget = { kind: "engine"; entry: CatalogEntry } | { kind: "plug"; plugId: number; name: string };
+/** What a slot gets: a zoon engine (installed if needed), a sound already on the OP-Z, or nothing. */
+export type SlotTarget =
+  | { kind: "engine"; entry: CatalogEntry }
+  | { kind: "plug"; plugId: number; name: string; icon?: string }
+  | { kind: "empty" };
 
 export interface SlotEdit {
   track: number;
@@ -50,7 +54,9 @@ export async function prepareInstall(
       target:
         e.target.kind === "engine"
           ? { kind: "engine" as const, bundle: bundleFromCatalog(e.target.entry) }
-          : { kind: "plug" as const, plugId: e.target.plugId },
+          : e.target.kind === "plug"
+            ? { kind: "plug" as const, plugId: e.target.plugId }
+            : { kind: "empty" as const },
     })),
     {
       catalog,

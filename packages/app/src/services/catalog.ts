@@ -1,6 +1,6 @@
 /** The curated engine catalog embedded at build time, plus helpers to turn entries into installable bundles. */
 
-import { type CatalogEntry, type EngineBundle, type EngineKind, type TrackInfo, verifyEngine } from "@zoon/core";
+import { type CatalogEntry, type EngineBundle, verifyEngine } from "@zoon/core";
 
 export function catalogByPlugId(entries: readonly CatalogEntry[], plugId: number): CatalogEntry | undefined {
   return entries.find((e) => e.manifest.plug.id === plugId);
@@ -30,27 +30,4 @@ export function bundleFromCatalog(entry: CatalogEntry): EngineBundle {
     }
   }
   return bundle;
-}
-
-/**
- * Which engines may be offered on a track: synths on synth tracks, drums on drum tracks, FX on fx 1/2 and tape, and
- * on master only the effects made for it (`"master": true`: they process in place).
- */
-export function fitsTrack(entry: CatalogEntry, track: TrackInfo): boolean {
-  const kind: EngineKind = entry.manifest.kind;
-  const mask = entry.manifest.plug.trackmask;
-  switch (track.kind) {
-    case "drum":
-      return kind === "drum" && (mask & (1 << track.index)) !== 0;
-    case "synth":
-      return kind === "synth" && (mask & (1 << track.index)) !== 0;
-    case "fx":
-      return kind === "fx" && (mask & (1 << track.index)) !== 0;
-    case "tape":
-      return kind === "fx" && (entry.manifest.tape === true || (mask & 0x400) !== 0 || (mask & 0x300) !== 0);
-    case "master":
-      return kind === "fx" && entry.manifest.master === true && (mask & 0x800) !== 0;
-    default:
-      return false;
-  }
 }

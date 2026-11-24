@@ -36,6 +36,7 @@ import {
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
 import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
 import { download, pickZip, share, zipFileName } from "../services/files.ts";
+import { type LastSetup, loadLastSetup, saveLastSetup } from "../services/last-setup.ts";
 import { listPorts, type MidiLink, openPort, requestMidi } from "../services/midi.ts";
 import { type Capabilities, detectCapabilities } from "../services/platform.ts";
 import { loadSafetyBackup, saveSafetyBackup } from "../services/prefs.ts";
@@ -93,6 +94,8 @@ export interface AppState {
   connectOpen: boolean;
   /** Back up the OP-Z before every change (remembered in this browser). */
   safetyBackup: boolean;
+  /** The slot layout as last seen (a USB read kept in this browser, else the newest backup): shown while away. */
+  lastSetup: LastSetup | null;
 }
 
 const LOG_LIMIT = 400;
@@ -111,6 +114,7 @@ export class AppController {
     log: [],
     connectOpen: false,
     safetyBackup: loadSafetyBackup(),
+    lastSetup: null,
   });
 
   #opz: Opz | null = null;
@@ -135,7 +139,46 @@ export class AppController {
   }
 
   async init(): Promise<void> {
+    try {
+      const kept = await loadLastSetup();
+      if (kept && !this.state.lastSetup) this.store.set({ lastSetup: kept });
+    } catch (e) {
+      this.log(`couldn't read the last slot layout: ${message(e)}`);
+    }
     await this.refreshBackups();
+  }
+
+  /** Until a USB read is kept, the newest backup's slots stand for the last setup (following the backup list). */
+  async #setupFromBackup(): Promise<void> {
+    const readKept = () => this.state.lastSetup?.from === "opz";
+    if (readKept()) return;
+    const newest = this.state.backups[0];
+    if (!newest) {
+      if (this.state.lastSetup) this.store.set({ lastSetup: null });
+      return;
+    }
+    if (this.state.lastSetup?.backupId === newest.id) return;
+    try {
+      const { settings } = snapshotFromBackup(await this.loadBackup(newest.id));
+      if (readKept() || this.state.backups[0]?.id !== newest.id) return;
+      const { slotMap, plugsFile } = settings;
+      this.store.set({ lastSetup: { slotMap, plugsFile, at: newest.createdAt, from: "backup", backupId: newest.id } });
+    } catch (e) {
+      this.log(`couldn't read the slots of the newest backup: ${message(e)}`);
+    }
+  }
+
+  /** What the OP-Z holds now; a USB read is also kept as the last setup. */
+  #setDevice(device: LiveDevice): void {
+    if (this.state.connection.via !== "usb") {
+      this.store.set({ device });
+      return;
+    }
+    const { slotMap, plugsFile } = device.settings;
+    this.store.set({ device, lastSetup: { slotMap, plugsFile, at: device.readAt, from: "opz" } });
+    saveLastSetup(device.settings, device.readAt).catch((e) =>
+      this.log(`couldn't keep the slot layout: ${message(e)}`),
+    );
   }
 
   log = (text: string): void => {
@@ -178,7 +221,7 @@ export class AppController {
       link.onLost(() => {
         if (this.#link === link) {
           this.#teardown();
-          this.store.set({ connection: { status: "off" } });
+          this.store.set({ connection: { status: "off" }, device: null });
           this.toast("OP-Z disconnected", "info");
         }
       });
@@ -231,7 +274,7 @@ export class AppController {
       try {
         const settings = await opz.readSettings();
         const device = { settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() };
-        this.store.set({ device });
+        this.#setDevice(device);
         return device;
       } catch (e) {
         this.store.set({ connection: { ...this.state.connection, status: "error", error: message(e) } });
@@ -250,6 +293,7 @@ export class AppController {
       this.store.set({ backupsLoaded: true });
       this.toast(`Couldn't read stored backups: ${message(e)}`, "error");
     }
+    await this.#setupFromBackup();
   }
 
   /** The engines zoon can put back: the embedded catalog plus the ones stored in older backups. */
@@ -274,11 +318,9 @@ export class AppController {
           engines: this.engineFor,
           onProgress: (p) => this.#progress(job.id, p.file, p.phase, p.done, p.total),
         });
-        const record = await this.#store(backup, auto);
         const snapshot = snapshotFromBackup(backup);
-        this.store.set({
-          device: { settings: snapshot.settings, active: snapshot.active, readAt: backup.manifest.createdAt },
-        });
+        this.#setDevice({ settings: snapshot.settings, active: snapshot.active, readAt: backup.manifest.createdAt });
+        const record = await this.#store(backup, auto);
         this.#finishJob(job.id, auto ? "safety backup saved" : "backed up", record.id);
         if (!auto) this.toast("Backed up", "ok");
         void requestPersistence();
@@ -311,9 +353,7 @@ export class AppController {
     return this.#exclusive(async () => {
       try {
         const settings = await opz.readSettings((p) => this.#progress(job.id, p.file, p.phase, p.done, p.total));
-        this.store.set({
-          device: { settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() },
-        });
+        this.#setDevice({ settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() });
         this.#finishJob(job.id, "read");
         return settings;
       } catch (e) {

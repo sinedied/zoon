@@ -1,0 +1,98 @@
+import {
+  type CatalogEntry,
+  DEMO_USER_SAMPLES,
+  demoState,
+  PLUGS,
+  parsePlugs,
+  parseSlotMap,
+  SLOT_CONFIGURATION,
+} from "@zoon/core";
+import { describe, expect, it } from "vitest";
+import { DEMO_CATALOG } from "../src/services/demo.ts";
+import type { AppState } from "../src/state/app.ts";
+import { currentSlots, slotOptions } from "../src/state/slots.ts";
+
+function demoSettings() {
+  const files = demoState().files as Map<string, Uint8Array>;
+  const slotConfiguration = files.get(SLOT_CONFIGURATION) ?? new Uint8Array();
+  const plugs = files.get(PLUGS) ?? new Uint8Array();
+  return { slotConfiguration, plugs, slotMap: parseSlotMap(slotConfiguration), plugsFile: parsePlugs(plugs) };
+}
+
+const fxOnly: CatalogEntry = {
+  ...DEMO_CATALOG[2],
+  manifest: {
+    ...DEMO_CATALOG[2].manifest,
+    name: "demo_fxonly",
+    tape: undefined,
+    plug: { ...DEMO_CATALOG[2].manifest.plug, id: 62990, name: "fxonly", trackmask: 0x300 },
+  },
+};
+const catalog = [...DEMO_CATALOG, fxOnly];
+
+const state = (patch: Partial<AppState>) => ({ device: null, lastSetup: null, backups: [], ...patch }) as AppState;
+const live = () =>
+  currentSlots(state({ device: { settings: demoSettings(), active: null, readAt: "2026-11-24T10:00:00Z" } }), catalog);
+const names = (track: number, slot: number) => {
+  const o = slotOptions(track, slot, live(), catalog);
+  return { engines: o.engines.map((e) => e.manifest.plug.name), sounds: o.sounds.map((s) => s.name), clear: o.clear };
+};
+
+describe("slot options", () => {
+  it("offers TE's effects where their buffer fits: delay on fx 1, not on fx 2", () => {
+    expect(names(9, 7).sounds).toEqual(["chorus-80", "crush", "dist", "reverb", "rymd"]);
+    expect(names(8, 7).sounds).toEqual(["chorus-80", "crush", "delay", "dist", "reverb", "rymd"]);
+    expect(names(8, 7).engines).toEqual(["smear", "fxonly"]);
+    // the sound in the slot is "as it is now", not an option; a filled slot may be cleared
+    expect(names(8, 1)).toMatchObject({ clear: true, sounds: ["chorus-80", "crush", "dist", "reverb", "rymd"] });
+    expect(names(8, 7).clear).toBe(false);
+  });
+
+  it("offers tape effects and TE's effects on tape slots 2–10, master effects only on master", () => {
+    expect(names(10, 2)).toEqual({
+      engines: ["smear"],
+      sounds: ["chorus-80", "crush", "delay", "dist", "reverb", "rymd"],
+      clear: false,
+    });
+    expect(names(10, 1)).toEqual({ engines: [], sounds: [], clear: false });
+    expect(names(11, 2)).toEqual({ engines: ["glue"], sounds: [], clear: false });
+  });
+
+  it("offers TE's synths and drum packs on their tracks, and leaves your samples alone", () => {
+    const bass = slotOptions(4, 3, live(), catalog);
+    expect(bass.sounds.map((s) => s.name)).toEqual([
+      "analog",
+      "bow",
+      "cluster",
+      "digital",
+      "electric",
+      "ep",
+      "organ",
+      "saw",
+      "shade",
+    ]);
+    expect(bass.sounds.every((s) => s.origin === "te" && s.icon?.startsWith("<svg"))).toBe(true);
+    expect(bass.engines.map((e) => e.manifest.plug.name)).toEqual(["drift"]);
+    const kick = slotOptions(0, 1, live(), catalog);
+    expect(kick.engines.map((e) => e.manifest.plug.name)).toEqual(["tick"]);
+    expect(kick.sounds).toHaveLength(35); // every factory pack but the one in the slot
+    expect(kick.sounds.every((s) => s.type === "drum pack" && !s.name.startsWith("my-sample"))).toBe(true);
+    expect(slotOptions(3, DEMO_USER_SAMPLES[0].slot, live(), catalog)).toEqual({
+      clear: false,
+      engines: [],
+      sounds: [],
+    });
+  });
+});
+
+describe("current slots", () => {
+  it("shows the last read while the OP-Z is away, with TE's names and icons", () => {
+    const away = currentSlots(
+      state({ lastSetup: { ...demoSettings(), at: "2026-11-20T09:00:00Z", from: "opz" } }),
+      catalog,
+    );
+    expect(away).toMatchObject({ live: false, from: "opz", at: "2026-11-20T09:00:00Z" });
+    expect(away?.cells.get(4)?.[0]).toMatchObject({ name: "analog", origin: "te" });
+    expect(away?.cells.get(4)?.[0].icon).toMatch(/^<svg/);
+  });
+});

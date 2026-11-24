@@ -1,34 +1,69 @@
-/** The slots as they are now: live from the OP-Z when connected, else from the newest backup. */
+/**
+ * The slots as they are now (live from the OP-Z when connected, else as last seen: a read kept in this browser or the
+ * newest backup) and what each slot may take: the rules of `@zoon/core`'s install plan, so the picker only offers
+ * what an install accepts.
+ */
 
-import { type CatalogEntry, outdatedEngines, slotGrid } from "@zoon/core";
+import {
+  type CatalogEntry,
+  type DevicePlug,
+  engineSlotProblem,
+  isUserSample,
+  isZoonPlugId,
+  lockedSlot,
+  outdatedEngines,
+  type PlugsFile,
+  plugName,
+  plugOrigin,
+  plugSlotProblem,
+  type SlotMap,
+  slotGrid,
+  teDisplayName,
+  teSound,
+} from "@zoon/core";
 import type { KeyCell } from "../components/oz-slot-keys.ts";
+import { teIcon } from "../services/te-icons.ts";
 import type { AppState } from "./app.ts";
 
 export interface CurrentSlots {
   cells: Map<number, KeyCell[]>;
+  /** Read from the OP-Z now; else as last seen. */
   live: boolean;
+  /** Where they were read: the OP-Z or a backup. */
+  from: "opz" | "backup";
   at: string;
+  /** The plug list that goes with them (null: only a backup's summary). */
+  plugs: PlugsFile | null;
+}
+
+/** A sound already on the OP-Z that may go in a slot: one of TE's engines or a sample pack. */
+export interface SoundOption {
+  plugId: number;
+  name: string;
+  /** TE's type line, or what kind of pack it is. */
+  type: string;
+  /** teenage engineering's, or another pack on the OP-Z. */
+  origin: "te" | "other";
+  icon?: string;
+}
+
+export interface SlotOptions {
+  /** The slot holds something it may lose. */
+  clear: boolean;
+  /** zoon engines made for this slot. */
+  engines: CatalogEntry[];
+  /** Sounds on the OP-Z that may go here, other than the one in it: engines first, then packs. */
+  sounds: SoundOption[];
 }
 
 export function currentSlots(state: AppState, catalog: readonly CatalogEntry[]): CurrentSlots | null {
   if (state.device) {
     const { slotMap, plugsFile } = state.device.settings;
-    const lookup = (id: number) => catalog.find((e) => e.manifest.plug.id === id)?.manifest;
-    const grid = slotGrid(slotMap, plugsFile, lookup);
-    const updates = new Map(
-      outdatedEngines(plugsFile, catalog).map((o) => [o.entry.manifest.plug.id, { from: o.from, to: o.to }]),
-    );
-    const cells = new Map<number, KeyCell[]>();
-    grid.forEach((row, track) => {
-      cells.set(
-        track,
-        row.map((c) => {
-          const update = c.plugId === null ? undefined : updates.get(c.plugId);
-          return { slot: c.slot, plugId: c.plugId, name: c.name, origin: c.origin, ...(update ? { update } : {}) };
-        }),
-      );
-    });
-    return { cells, live: true, at: state.device.readAt };
+    return slotsOf(slotMap, plugsFile, catalog, { live: true, from: "opz", at: state.device.readAt });
+  }
+  if (state.lastSetup) {
+    const { slotMap, plugsFile, from, at } = state.lastSetup;
+    return slotsOf(slotMap, plugsFile, catalog, { live: false, from, at });
   }
   const latest = state.backups[0];
   if (!latest) return null;
@@ -36,7 +71,99 @@ export function currentSlots(state: AppState, catalog: readonly CatalogEntry[]):
   for (const t of latest.manifest.summary.tracks)
     cells.set(
       t.index,
-      t.cells.map((c) => ({ ...c })),
+      t.cells.map((c) => ({ ...c, name: c.origin === "te" ? teDisplayName(c.name) : c.name })),
     );
-  return { cells, live: false, at: latest.createdAt };
+  return { cells, live: false, from: "backup", at: latest.createdAt, plugs: null };
+}
+
+function slotsOf(
+  slotMap: SlotMap,
+  plugsFile: PlugsFile,
+  catalog: readonly CatalogEntry[],
+  seen: Pick<CurrentSlots, "live" | "from" | "at">,
+): CurrentSlots {
+  const entry = (id: number) => catalog.find((e) => e.manifest.plug.id === id);
+  const grid = slotGrid(slotMap, plugsFile, (id) => entry(id)?.manifest);
+  const updates = new Map(
+    seen.live
+      ? outdatedEngines(plugsFile, catalog).map((o) => [o.entry.manifest.plug.id, { from: o.from, to: o.to }])
+      : [],
+  );
+  const cells = new Map<number, KeyCell[]>();
+  grid.forEach((row, track) => {
+    cells.set(
+      track,
+      row.map((c) => {
+        const update = c.plugId === null ? undefined : updates.get(c.plugId);
+        const icon =
+          c.plugId === null
+            ? undefined
+            : (entry(c.plugId)?.icon ?? (c.plug && !isUserSample(c.plug) ? teIcon(c.plug.engine) : undefined));
+        return {
+          slot: c.slot,
+          plugId: c.plugId,
+          name: c.name,
+          origin: c.origin,
+          ...(icon ? { icon } : {}),
+          ...(update ? { update } : {}),
+        };
+      }),
+    );
+  });
+  return { ...seen, cells, plugs: plugsFile };
+}
+
+/** What one slot may take: clear it, a zoon engine made for it, or a sound already on the OP-Z that fits it. */
+export function slotOptions(
+  track: number,
+  slot: number,
+  current: CurrentSlots | null,
+  catalog: readonly CatalogEntry[],
+): SlotOptions {
+  const cell = current?.cells.get(track)?.find((c) => c.slot === slot) ?? null;
+  if (lockedSlot(track, slot) || cell?.origin === "user-sample") return { clear: false, engines: [], sounds: [] };
+  return {
+    clear: cell !== null && cell.plugId !== null,
+    engines: catalog.filter((e) => engineSlotProblem(e.manifest, track, slot) === null),
+    sounds: current?.plugs ? deviceSounds(track, slot, cell?.plugId ?? null, current, current.plugs) : [],
+  };
+}
+
+/**
+ * TE's engines (one per engine) and sample packs (one per file) that may go in the slot. The tape and master plugs
+ * stay in their slot 1, your own samples where they are; zoon engines come from the catalog.
+ */
+function deviceSounds(
+  track: number,
+  slot: number,
+  hereId: number | null,
+  current: CurrentSlots,
+  plugs: PlugsFile,
+): SoundOption[] {
+  const used = new Set([...current.cells.values()].flatMap((row) => row.map((c) => c.plugId)));
+  const key = (p: DevicePlug) => (p.samples ? `pack:${p.samples}` : `engine:${teSound(p.engine)?.engine}`);
+  const here = plugs.plugs.find((p) => p.id === hereId);
+  const picked = new Map<string, DevicePlug>();
+  for (const p of plugs.plugs) {
+    const te = teSound(p.engine);
+    if (!te || te.kind === "tape" || te.kind === "master" || isUserSample(p) || isZoonPlugId(p.id)) continue;
+    if (plugSlotProblem(p, track, slot) !== null || (here && key(here) === key(p))) continue;
+    const other = picked.get(key(p));
+    // one per engine or pack: the plug the OP-Z already uses, else the first listed
+    if (!other || (used.has(p.id) && !used.has(other.id))) picked.set(key(p), p);
+  }
+  const options = [...picked.values()].map((p) => {
+    const te = teSound(p.engine);
+    const icon = teIcon(p.engine);
+    const option: SoundOption = {
+      plugId: p.id,
+      name: plugName(p.id, p),
+      type: p.samples ? (te?.kind === "drum" ? "drum pack" : "sample pack") : (te?.type ?? ""),
+      origin: plugOrigin(p.id, p) === "te" ? "te" : "other",
+      ...(icon ? { icon } : {}),
+    };
+    return { option, pack: p.samples !== "" };
+  });
+  options.sort((a, b) => Number(a.pack) - Number(b.pack) || a.option.name.localeCompare(b.option.name));
+  return options.map((o) => o.option);
 }

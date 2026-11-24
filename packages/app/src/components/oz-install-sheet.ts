@@ -300,7 +300,7 @@ export class OzInstallSheet extends LitElement {
               ${plan.changes.map(
                 (c) => html`<li>
                   <span class="dot yellow"></span>
-                  <span><b>${TRACK_LABELS[c.track]} ${c.slot}</b> · <s>${c.before.name}</s> → ${c.after.name}</span>
+                  <span><b>${TRACK_LABELS[c.track]} ${c.slot}</b> · <s>${c.before.name || "empty"}</s> → ${c.after.name || "empty"}</span>
                 </li>`,
               )}
               ${plan.updates.map(

@@ -1,13 +1,12 @@
 import type { CatalogEntry } from "@zoon/core";
-import { TRACKS } from "@zoon/core";
 import { describe, expect, it } from "vitest";
-import { base64ToBytes, bundleFromCatalog, fitsTrack } from "../src/services/catalog.ts";
+import { base64ToBytes, bundleFromCatalog } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
 import { capabilityNote, detectOs } from "../src/services/platform.ts";
 import { loadSafetyBackup, saveSafetyBackup } from "../src/services/prefs.ts";
 import { AppController, stepKeyFor } from "../src/state/app.ts";
 
-const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean, master?: boolean): CatalogEntry => ({
+const entry = (kind: "synth" | "drum" | "fx", trackmask: number): CatalogEntry => ({
   manifest: {
     name: `t_${kind}`,
     kind,
@@ -16,8 +15,6 @@ const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean,
     engine_version: 1,
     plug: { id: 62001, version: 1, name: kind, trackmask, flags: 0, parameter_names: ["a", "b"] },
     presets: "presets.json",
-    tape,
-    master,
   },
   presets: [],
   engine: btoa("\x01\x02\x03"),
@@ -25,26 +22,6 @@ const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean,
 });
 
 describe("catalog", () => {
-  it("offers engines only on the tracks they are made for", () => {
-    const synth = entry("synth", 0xf0);
-    const drum = entry("drum", 0x0f);
-    const fx = entry("fx", 0x300);
-    const tapeFx = entry("fx", 0x300, true);
-    expect(fitsTrack(synth, TRACKS[4])).toBe(true);
-    expect(fitsTrack(synth, TRACKS[0])).toBe(false);
-    expect(fitsTrack(drum, TRACKS[2])).toBe(true);
-    expect(fitsTrack(drum, TRACKS[5])).toBe(false);
-    expect(fitsTrack(fx, TRACKS[8])).toBe(true);
-    expect(fitsTrack(fx, TRACKS[11])).toBe(false);
-    expect(fitsTrack(tapeFx, TRACKS[10])).toBe(true);
-    expect(fitsTrack(synth, TRACKS[10])).toBe(false);
-    const masterFx = entry("fx", 0x800, undefined, true);
-    expect(fitsTrack(masterFx, TRACKS[11])).toBe(true);
-    expect(fitsTrack(masterFx, TRACKS[8])).toBe(false);
-    expect(fitsTrack(masterFx, TRACKS[10])).toBe(false);
-    expect(fitsTrack(entry("fx", 0xb00), TRACKS[11])).toBe(false);
-  });
-
   it("decodes the embedded engine bytes", () => {
     expect([...base64ToBytes(btoa("\x00\xff\x10"))]).toEqual([0, 255, 16]);
     expect([...bundleFromCatalog({ ...entry("fx", 0x300), sha256: "demo" }).engine]).toEqual([1, 2, 3]);

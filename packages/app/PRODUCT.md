@@ -46,8 +46,10 @@ from a single HTML file on a phone.
   content-mode disk where the browser allows. Backups live in IndexedDB; download, share, upload as zip.
 - Restore: one tap, one confirm sheet with the diff; automatic pre-restore backup (on by default, can be turned
   off on the Device page); verify and roll back.
-- Sounds: 16 tracks of which 11 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
-  fx 2, tape, master); curated engines; changed slots highlighted; reset to current.
+- Sounds: 16 tracks of which 12 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
+  fx 2, tape, master), shown as last read while the OP-Z is away; each slot offers only what fits it: curated
+  engines, teenage engineering's engines and packs already on the OP-Z (named as TE's guide names them, with zoon's
+  own drawings for icons), or clear; changed slots highlighted; reset to current.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
   from the OS, key maps), linked from the slot picker.
 - A demo OP-Z (in-memory) lets anyone try everything without hardware.

@@ -1,5 +1,6 @@
 import { css, html, LitElement } from "lit";
 import type { SlotTarget } from "../flows/sounds.ts";
+import { iconMask } from "../services/engine-docs.ts";
 import { app } from "../state/app.ts";
 import { base } from "../styles/shared.ts";
 import type { CellOrigin } from "./oz-slot-grid.ts";
@@ -9,17 +10,24 @@ export interface KeyCell {
   plugId: number | null;
   name: string;
   origin: CellOrigin;
+  /** The engine's icon (a zoon engine's own, or zoon's drawing for a TE sound). */
+  icon?: string;
   /** A zoon engine the OP-Z has in an older version than the catalog's (live slots only). */
   update?: { from: number; to: number };
 }
 
 export function targetName(t: SlotTarget): string {
-  return t.kind === "engine" ? t.entry.manifest.plug.name : t.name;
+  return t.kind === "engine" ? t.entry.manifest.plug.name : t.kind === "plug" ? t.name : "empty";
+}
+
+export function targetIcon(t: SlotTarget): string | undefined {
+  return t.kind === "engine" ? t.entry.icon : t.kind === "plug" ? t.icon : undefined;
 }
 
 /**
- * One track's ten sound slots as the OP-Z's black keys. Changed keys get a yellow ring and show what they replace;
- * your own samples are blue and locked; a zoon engine with a newer version in the catalog is marked "update".
+ * One track's ten sound slots as the OP-Z's black keys, with each engine's icon. Changed keys get a yellow ring and
+ * show what they replace (a cleared one reads "—"); your own samples are blue and locked; a zoon engine with a newer
+ * version in the catalog is marked "update".
  * Emits `pick` with the slot number.
  */
 export class OzSlotKeys extends LitElement {
@@ -126,6 +134,16 @@ export class OzSlotKeys extends LitElement {
         width: 12px;
         height: 12px;
       }
+      .art {
+        position: absolute;
+        top: var(--s2);
+        right: var(--s2);
+        width: 22px;
+        height: 22px;
+        -webkit-mask: var(--icon) center / contain no-repeat;
+        mask: var(--icon) center / contain no-repeat;
+        background: currentColor;
+      }
       .badge {
         position: absolute;
         top: 6px;
@@ -179,12 +197,13 @@ export class OzSlotKeys extends LitElement {
       };
       const edit = this.edits.get(slot);
       const locked = cell.origin === "user-sample";
-      const origin = edit?.kind === "engine" ? "zoon" : cell.origin;
-      const now = edit ? targetName(edit) : cell.origin === "empty" ? "—" : cell.name;
+      const origin = !edit ? cell.origin : edit.kind === "engine" ? "zoon" : edit.kind === "empty" ? "empty" : "te";
+      const now = edit ? (edit.kind === "empty" ? "—" : targetName(edit)) : cell.origin === "empty" ? "—" : cell.name;
+      const icon = edit ? targetIcon(edit) : cell.icon;
       const update = edit ? undefined : cell.update;
       const updating = update !== undefined && cell.plugId !== null && this.updates.has(cell.plugId);
       const label = edit
-        ? `${now}, replaces ${cell.name}`
+        ? `${targetName(edit)}, replaces ${cell.name}`
         : update
           ? `${now}, ${updating ? `updates from version ${update.from} to ${update.to}` : `version ${update.to} available`}`
           : now;
@@ -203,7 +222,13 @@ export class OzSlotKeys extends LitElement {
             </svg>`
             : null
         }
-        ${update && !updating ? html`<span class="badge" aria-hidden="true">update</span>` : null}
+        ${
+          update && !updating
+            ? html`<span class="badge" aria-hidden="true">update</span>`
+            : icon && !locked
+              ? html`<span class="art" aria-hidden="true" style="--icon: ${iconMask(icon)}"></span>`
+              : null
+        }
         <span>
           ${edit ? html`<span class="was">${cell.name}</span>` : null}
           ${updating ? html`<span class="ver"><s>v${update.from}</s> → v${update.to}</span>` : null}
