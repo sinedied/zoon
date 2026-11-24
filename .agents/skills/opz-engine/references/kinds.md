@@ -94,8 +94,10 @@ on a broken rule.
 - Big buffers: request what FX1 allows via `*memRequest` in `initModule` (up to 2 MB), and clamp by `track` in
   `init`: the device's pools are fixed (FX1 and tape 2 MB, FX2 256 KB, master 16 KB) and `mem` is only the pool of
   the track it runs on. The simulator logs a larger request than the track's pool as info (`-v`) and allocates
-  exactly the pool, so an engine that forgets to clamp overruns it. Don't clear it in `init` (interrupts masked): clear progressively or track how much has
-  been written, as the template does.
+  exactly the pool, so an engine that forgets to clamp overruns it. Either track how much has been written and read
+  the rest as silence, as the template does, or clear it in `init` as TE's FX2 reverbs do (interrupts masked; up to an
+  FX2 pool). Never clear big pieces per block in `renderFX`: external memory's writes cost far more on the OP-Z than
+  the simulator counts (`space`: 64 KB a block, over 1,000 cycles per sample).
 - Flags in `plug.flags`: `0x01` insert-type (dry level 0 after an old-project upgrade), `0x20` squares the sending
   tracks' sends (as TE's delay). Presets: only slot 0 index 0 is used; byte 12 = the effect's dry level (255
   send/return: the usual choice; 0 insert-like).

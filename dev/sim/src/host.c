@@ -42,7 +42,7 @@ static const uint8_t k_master_bytes[OPZ_NUM_PARAMS] = { 0, 0, 127, 127, 127, 255
 #define MEM_FILL       0x5a
 #define FX_OUT_FILL    0x5a5a5a5a
 #define PROBE          0x01000000 /* the add check's probe buffers start at +PROBE and -PROBE */
-#define INIT_MAX_BYTES 4096       /* an effect's init runs with interrupts masked */
+#define INIT_MAX_BYTES OPZ_FX2_POOL_BYTES   /* init runs with interrupts masked: TE's FX2 reverbs clear up to 239 KB */
 
 static Engine *s_e;      /* the engine under test */
 static Engine *s_inst;   /* the engine of the instrument tracks: s_e, or the source synth an effect under test gets */
@@ -311,8 +311,8 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
     uint32_t touched = 0;
     for (uint32_t i = 0; i < req; i++) touched += s_fx_mem[i] != MEM_FILL;
     if (touched > INIT_MAX_BYTES)
-        sim_warning("%s: init wrote %u bytes of its buffer; the OS masks interrupts during an effect's init: clear "
-                    "delay lines a piece per block in renderFX", e->name, touched);
+        sim_warning("%s: init wrote %u bytes of its buffer, more than an FX2 pool, with interrupts masked (TE's "
+                    "fdnreverb clears 239 KB there): read lines lazily until written instead", e->name, touched);
     if (ns > 1e6) sim_warning("%s: init took %.0f us of host time with interrupts masked on the device", e->name, ns / 1e3);
     return 0;
 }

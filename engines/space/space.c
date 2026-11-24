@@ -52,7 +52,7 @@
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
- * block ramped across it, the pool cleared progressively once (output muted meanwhile), sleep without clearing. The
+ * block ramped across it, the pool cleared in init (as TE's fdnreverb), sleep without clearing. The
  * steady loops are Blackfin asm (parallel issue, software pipelined), each with a C reference that gives the same
  * bits (the simulator and the WASM build run the C).
  */
@@ -70,7 +70,8 @@
  * - SPACE_ARM: silent, nothing processed, until a note on the FX track (a hang then needs only a power cycle); a
  *   white key arms it reading the FX timing every block (as usual), a black key never reading it (its notes kept);
  * - SPACE_TRIP=N: every renderFX timed (the pool's clearing included); a block over N cycles per sample adds a beep
- *   to the output for 100 ms, high (2.8 kHz) for a clearing block, low (690 Hz) otherwise. No OS call;
+ *   to the output for 100 ms, high (2.8 kHz) for the first block (the state snapped), low (690 Hz) otherwise. No OS
+ *   call;
  * - SPACE_MODES (with SPACE_ARM): the arming key picks a mode, keys 0, 2, 4, 6 (the first four white keys): 1 as
  *   usual, 2 P1 ignored (the space held where it was when armed), 3 the allpasses jump (no glide), 4 the input side
  *   jumps (no dip); any other key: 1;
@@ -124,7 +125,6 @@
 #define LFO_HZ_INC     6233059u     /* phase per block for 1 Hz */
 #define QUIET_IN       2147         /* -120 dB, Q31 */
 #define QUIET_TAIL     32           /* -114 dB: the output rows (Q23 sums of four lines) */
-#define CLEAR_BYTES    65536        /* per block while the pool is cleared (about 256 cycles per sample) */
 #define TONE_TOP       32896        /* P2 128 (Q16): the tone's top, then the grit */
 #define DARK_K         16585        /* from P2 192 the tone falls back to 0 at 255: (65535 - p2) x 65535 / 16191, Q12 */
 #define GRAIN          2048         /* the halo's grain, half-rate frames (93 ms; a power of two, of blocks) */
@@ -324,8 +324,6 @@ typedef struct Scratch {
 typedef struct State {
     uint8_t *mem;                   /* the pool (NULL on master and tape) */
     Ctl *c;                         /* set up on the first render */
-    uint32_t used;                  /* bytes the layout takes */
-    uint32_t cleared;               /* bytes cleared so far */
     int32_t track;
 #if defined(SPACE_ARM)
     int32_t armed;                  /* 0 idle; the first note: 1 a white key (the timing read), 2 a black key (not) */
@@ -732,6 +730,10 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
+COLD void build_tabs(Tabs *tb);
+
+/* As TE's fdnreverb, the pool is cleared here, interrupts masked, not in the audio callback: there external memory's
+ * writes cost several times what the simulator counts (64 KB a block took over 1,000 cycles per sample on the OP-Z). */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)arg2;
@@ -739,7 +741,12 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->track = (int32_t)track;
-    if (track == OPZ_TRACK_FX1 || track == OPZ_TRACK_FX2) s->mem = mem;   /* MEM_BYTES */
+    if (track != OPZ_TRACK_FX1 && track != OPZ_TRACK_FX2) return;   /* master or tape: no pool of MEM_BYTES */
+    s->mem = mem;
+    const uint32_t ctl = (sizeof(Ctl) + 3) & ~3u, used = layout(s);  /* the layout clears the control record */
+    clear32(s->mem + ctl, (int32_t)(used - ctl) >> 2);
+    s->c = (Ctl *)s->mem;
+    build_tabs(s->c->tabs);
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -2256,27 +2263,16 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 }
 
 
-/* Clears the next CLEAR_BYTES of the pool (the effect stays silent meanwhile); the layout's size and where it starts
- * are multiples of 4 bytes. */
-NO_LIBCALLS void clear_some(State *s, fract32 *dst)
-{
-    uint32_t end = s->cleared + CLEAR_BYTES;
-    if (end > s->used) end = s->used;
-    clear32(s->mem + s->cleared, (int32_t)(end - s->cleared) >> 2);
-    s->cleared = end;
-    silence(dst);
-}
-
 #if defined(SPACE_TRIP) && defined(__bfin__)
 #define RENDER_FX render_block
 static void render_block(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
                          fract32 gain);
 
-/* The tripwire: a block slower than SPACE_TRIP cycles per sample beeps for 100 ms (high: it cleared the pool). */
+/* The tripwire: a block slower than SPACE_TRIP cycles per sample beeps for 100 ms (high: the first block). */
 SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     State *s = state;
-    const int clearing = s->mem && (!s->c || s->cleared < s->used);
+    const int clearing = s->c && !s->c->started;             /* the first block: the state snapped from rest */
     uint32_t t0, t1;
     __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
     render_block(params, pitchBend, state, in, out, gain);
@@ -2337,16 +2333,7 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
         return;
     }
 #endif
-    if (!s->c) {
-        s->used = layout(s);
-        s->c = (Ctl *)s->mem;
-        s->cleared = (sizeof(Ctl) + 3) & ~3u;
-    }
-    Ctl *c = s->c;
-    if (s->cleared < s->used) {                              /* the pool holds another plug's bytes: clear it first */
-        clear_some(s, dst);
-        return;
-    }
+    Ctl *c = s->c;                                           /* laid out and cleared in init */
     Scratch *x = (Scratch *)(s->mem + ((sizeof(Ctl) + 3) & ~3u));
 
     /* ---- the parameters' targets ---- */
@@ -2376,8 +2363,7 @@ SMALL void RENDER_FX(const uint32_t *params, fract32 pitchBend, void *state, con
     }
 #endif
     int32_t blur_t = k_blur[key & 7];
-    if (!c->started) {                                       /* the dips' tables, the state from rest: silent */
-        build_tabs(c->tabs);
+    if (!c->started) {                                       /* the state from rest: silent */
         snap(c, space_t, color_t, blur_t);
         c->started = 1;
         silence(dst);

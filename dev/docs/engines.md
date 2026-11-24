@@ -127,7 +127,10 @@ the track's FX timing (`sequencerSetValue` keys 3 = 1 and 2 = note − 53).
 Pools sit at `0x8112B21C` + `0x000000` / `0x200000` / `0x240000` / `0x440000` [code]. TE requests: chorus 16 KB,
 chorus2 32 KB, reverb 114 KB, fdnreverb 239 KB, delay/tapetwo 2 MB. TE's reverb, fdnreverb and tapetwo clear their
 whole pool in `init` (interrupts masked; tapetwo 2 MB); TE's delay never clears it and mutes its output until the
-line was written once. zoon: clear big buffers progressively in `renderFX`, not in `init`.
+line was written once. Clearing in `renderFX` costs more than the simulator counts: 64 KB a block took over 1,000
+cycles per sample on the OP-Z (312 simulated; `space` v6). zoon: clear in `init` as TE's FX2 reverbs do (up to an FX2
+pool; `opz sim` warns past it), or don't clear and read a line as silence until written (`rebound`, the FX template);
+never big pieces per block.
 
 ## Parameters
 
