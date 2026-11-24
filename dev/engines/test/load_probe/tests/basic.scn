@@ -1,0 +1,15 @@
+# load_probe: a note on fx2 arms it, then the load and memory steps move: silent but for the blips (once per step).
+allow p1 p2 level pan
+tempo 120
+steps 16
+tail 0.5
+track fx2
+input sweep 30 16000 0.5
+gain 1
+param p1 0
+param p2 0
+note 1 F3 1 100
+param p1 128 4
+param p2 255 8
+param p1 255 12
+expect sound 2 16
