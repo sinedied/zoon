@@ -26,12 +26,16 @@ const PAGES: Record<PageName, readonly string[]> = {
 };
 const COLOURS: readonly DialColour[] = ["green", "blue", "yellow", "red"];
 
-/** The pages a group's tracks have (dev/docs/host.md § Tape track: FX1/FX2 sound, LFO; tape sound, mix). */
+/**
+ * The pages a group's tracks have (dev/docs/host.md § Tape track: FX1/FX2 sound, LFO; tape sound, mix; master sound
+ * only: P1, P2 = the OS's drive, filter, resonance).
+ */
 const GROUP_PAGES: Record<EngineGroup, readonly PageName[]> = {
   synth: ["sound", "envelope", "lfo", "mix"],
   drum: ["sound", "envelope", "lfo", "mix"],
   fx: ["sound", "lfo"],
   "tape fx": ["sound", "mix"],
+  "master fx": ["sound"],
 };
 
 /** Each knob as the OP-Z names it. */
@@ -59,8 +63,9 @@ export const GROUP_TITLES: Record<EngineGroup, string> = {
   drum: "drums",
   fx: "fx",
   "tape fx": "tape fx",
+  "master fx": "master fx",
 };
-const GROUP_ORDER: readonly EngineGroup[] = ["synth", "drum", "fx", "tape fx"];
+const GROUP_ORDER: readonly EngineGroup[] = ["synth", "drum", "fx", "tape fx", "master fx"];
 
 export interface Zone {
   from: number;
@@ -244,7 +249,7 @@ export function docView(entry: CatalogEntry): EngineDocView {
 }
 
 /**
- * The documented engines in the guide's sections: synths, drums, fx, tape fx (empty ones left out), each in the status
+ * The documented engines in the guide's sections: synths, drums, fx, tape fx, master fx (empty ones left out), each in the status
  * table's order, the engines without a row last by name.
  */
 export function docSections(views: readonly EngineDocView[]): Array<{ group: EngineGroup; engines: EngineDocView[] }> {

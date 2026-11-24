@@ -198,7 +198,10 @@ export class OzBackupDetail extends LitElement {
         </div>`;
     }
     const m = r.manifest;
-    const tapeSlot1 = m.summary.tracks.find((t) => t.index === 10)?.cells.find((c) => c.slot === 1)?.plugId ?? null;
+    const slot1 = (track: number) =>
+      m.summary.tracks.find((t) => t.index === track)?.cells.find((c) => c.slot === 1)?.plugId ?? null;
+    const tapeSlot1 = slot1(10);
+    const masterSlot1 = slot1(11);
     return html`
       <a class="back" href="#/backups">← backups</a>
       <header>
@@ -240,10 +243,13 @@ export class OzBackupDetail extends LitElement {
         <ul class="projects">
           ${m.summary.projects.map((p) => {
             const tapeFx = tapeSlot1 !== null && p.tapePlugIds.some((id) => id !== tapeSlot1 && id !== 0);
+            const masterFx =
+              masterSlot1 !== null && (p.masterPlugIds ?? []).some((id) => id !== masterSlot1 && id !== 0);
             return html`<li class=${p.usedPatterns.length ? "" : "empty"}>
               <b>${p.n}</b>
               <span class="label">${p.usedPatterns.length ? `${p.usedPatterns.length} of 16 patterns` : "empty"}</span>
               ${tapeFx ? html`<span class="label tape">tape → fx</span>` : null}
+              ${masterFx ? html`<span class="label tape">master → fx</span>` : null}
             </li>`;
           })}
         </ul>

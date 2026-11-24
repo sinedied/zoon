@@ -147,4 +147,27 @@ export const DEMO_CATALOG: CatalogEntry[] = [
     sha256: "demo",
     description: "Synthetic demo entry: an effect for fx 1, fx 2 and (experimental) the tape track.",
   },
+  {
+    manifest: {
+      name: "demo_glue",
+      kind: "fx",
+      summary: "demo · one-knob bus glue for the master track",
+      memoryslot: 87,
+      engine_version: 1,
+      plug: {
+        id: PLUG_IDS.next + 83,
+        version: 1,
+        name: "glue",
+        trackmask: 0x800,
+        flags: 0,
+        parameter_names: ["amount", "drive"],
+      },
+      presets: "presets.json",
+      master: true,
+    },
+    presets: [preset("glue")],
+    engine: fakeEngine(4),
+    sha256: "demo",
+    description: "Synthetic demo entry: an effect for (experimental) the master track, in place of TE's chorus.",
+  },
 ];

@@ -59,6 +59,8 @@ describe("engine docs", () => {
     expect(knobPlace("level", "fx")).toBeNull();
     expect(knobPlace("level", "tape fx")).toEqual({ page: "mix", colour: "red" });
     expect(knobPlace("attack", "tape fx")).toBeNull();
+    expect(knobPlace("filter", "master fx")).toEqual({ page: "sound", colour: "yellow" });
+    expect(knobPlace("level", "master fx")).toBeNull();
     expect(knobPlace("portamento", "synth")).toBeNull();
   });
 
@@ -144,9 +146,11 @@ describe("engine docs", () => {
     const a = docView(entry({}, { name: "a" }));
     const z = docView({ ...entry({}, { name: "z" }), order: 9 });
     const y = docView({ ...entry({}, { name: "y" }), order: 2 });
-    expect(docSections([tape, b, z, a, y]).map((s) => [s.group, s.engines.map((v) => v.name)])).toEqual([
+    const master = docView(entry({ name: "glue", kind: "fx", master: true }, { name: "glue", trackmask: 0x800 }));
+    expect(docSections([master, tape, b, z, a, y]).map((s) => [s.group, s.engines.map((v) => v.name)])).toEqual([
       ["synth", ["y", "z", "a", "b"]],
       ["tape fx", ["gate"]],
+      ["master fx", ["glue"]],
     ]);
   });
 

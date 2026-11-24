@@ -199,7 +199,7 @@ The read-only overview of a backup: one ruled row per track with ten small keys;
 
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
-drums, fx, tape fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
+drums, fx, tape fx, master fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
 dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the knobs grouped by the page
 they sit on in device order (sound, envelope, lfo, mix, then those with no dial), each page its LED dot by its name
 and a 4px rail of that light down its knobs, then the key map. A knob is one compact ruled row: its 20px dial glyph,

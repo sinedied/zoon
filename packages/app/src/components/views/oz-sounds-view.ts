@@ -18,7 +18,7 @@ import "../oz-slot-picker.ts";
 const GROUPS: Array<{ name: string; tracks: number[] }> = [
   { name: "drums", tracks: [0, 1, 2, 3] },
   { name: "synths", tracks: [4, 5, 6, 7] },
-  { name: "effects", tracks: [8, 9, 10] },
+  { name: "effects", tracks: [8, 9, 10, 11] },
 ];
 
 /** The picks not applied yet, kept for the session: reading an engine's guide from the picker loses nothing. */
@@ -384,6 +384,7 @@ export class OzSoundsView extends LitElement {
         .open=${this.picking !== null}
         .heading=${`${TRACK_LABELS[this.track]} · slot ${this.picking ?? ""}`}
         .tape=${this.track === 10}
+        .master=${this.track === 11}
         .cell=${pickingCell}
         .edit=${this.picking !== null ? this.edits.get(`${this.track}:${this.picking}`) : undefined}
         .updating=${pickingCell?.plugId != null && pending.has(pickingCell.plugId)}

@@ -7,7 +7,7 @@ import { capabilityNote, detectOs } from "../src/services/platform.ts";
 import { loadSafetyBackup, saveSafetyBackup } from "../src/services/prefs.ts";
 import { AppController, stepKeyFor } from "../src/state/app.ts";
 
-const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean): CatalogEntry => ({
+const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean, master?: boolean): CatalogEntry => ({
   manifest: {
     name: `t_${kind}`,
     kind,
@@ -17,6 +17,7 @@ const entry = (kind: "synth" | "drum" | "fx", trackmask: number, tape?: boolean)
     plug: { id: 62001, version: 1, name: kind, trackmask, flags: 0, parameter_names: ["a", "b"] },
     presets: "presets.json",
     tape,
+    master,
   },
   presets: [],
   engine: btoa("\x01\x02\x03"),
@@ -37,6 +38,11 @@ describe("catalog", () => {
     expect(fitsTrack(fx, TRACKS[11])).toBe(false);
     expect(fitsTrack(tapeFx, TRACKS[10])).toBe(true);
     expect(fitsTrack(synth, TRACKS[10])).toBe(false);
+    const masterFx = entry("fx", 0x800, undefined, true);
+    expect(fitsTrack(masterFx, TRACKS[11])).toBe(true);
+    expect(fitsTrack(masterFx, TRACKS[8])).toBe(false);
+    expect(fitsTrack(masterFx, TRACKS[10])).toBe(false);
+    expect(fitsTrack(entry("fx", 0xb00), TRACKS[11])).toBe(false);
   });
 
   it("decodes the embedded engine bytes", () => {

@@ -16,6 +16,7 @@ export class OzSlotPicker extends LitElement {
     open: { type: Boolean },
     heading: { type: String },
     tape: { type: Boolean },
+    master: { type: Boolean },
     cell: { attribute: false },
     edit: { attribute: false },
     updating: { type: Boolean },
@@ -25,6 +26,8 @@ export class OzSlotPicker extends LitElement {
   declare heading: string;
   /** The tape track (experimental; slot 1 stays TE's tape). */
   declare tape: boolean;
+  /** The master track (experimental; slot 1 stays TE's chorus). */
+  declare master: boolean;
   declare cell: KeyCell | null;
   declare edit: SlotTarget | undefined;
   /** The pending changes bring the engine in this slot up to date. */
@@ -122,6 +125,7 @@ export class OzSlotPicker extends LitElement {
     this.open = false;
     this.heading = "";
     this.tape = false;
+    this.master = false;
     this.cell = null;
     this.edit = undefined;
     this.updating = false;
@@ -134,7 +138,7 @@ export class OzSlotPicker extends LitElement {
 
   render() {
     const cell = this.cell;
-    const keepsTape = this.tape && cell?.slot === 1;
+    const keepsTape = (this.tape || this.master) && cell?.slot === 1;
     const update = cell?.update;
     return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
       <div class="stack">
@@ -146,7 +150,21 @@ export class OzSlotPicker extends LitElement {
             </p>`
             : null
         }
-        ${keepsTape ? html`<p class="note">Slot 1 keeps teenage engineering's tape so every project can go back to it.</p>` : null}
+        ${
+          this.master
+            ? html`<p class="note">
+              <span class="xp">experimental</span>An effect on the master track replaces TE's chorus in the projects that
+              select it (master + this key). P2 stays the OP-Z's master drive.
+            </p>`
+            : null
+        }
+        ${
+          keepsTape
+            ? html`<p class="note">
+              Slot 1 keeps teenage engineering's ${this.master ? "chorus" : "tape"} so every project can go back to it.
+            </p>`
+            : null
+        }
         ${
           update && cell
             ? html`<p class="note">

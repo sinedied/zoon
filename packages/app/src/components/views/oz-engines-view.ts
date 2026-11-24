@@ -32,7 +32,7 @@ const range = (z: { from: number; to: number }) => (z.from === z.to ? `${z.from}
 
 /**
  * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
- * sections of synths, drums, fx and tape fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
+ * sections of synths, drums, fx, tape fx and master fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
  * and blue dials) beside what its knobs do and what its keys play. `#/engines/<name>` scrolls to one.
  */
 export class OzEnginesView extends LitElement {
