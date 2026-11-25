@@ -66,3 +66,4 @@ never released), `retired`.
 | 11 | 10 KB | `space` | 62914 | fx | released |
 | 2 | 50 KB | `buffer` | 62916 | fx | scaffolded |
 | 87 | 5 KB | `push` | 62904 | fx | released |
+| 7 | 50 KB | `nioh` | 62905 | drum | scaffolded |
