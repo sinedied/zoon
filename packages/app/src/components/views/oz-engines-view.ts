@@ -44,8 +44,15 @@ export class OzEnginesView extends LitElement {
   static styles = [
     base,
     css`
+      /*
+       * Widths from the outside in, never from the content: the knob pages and the keyboards are containers, and Chrome
+       * lays a container out again for each intrinsic-size pass of every auto-width grid above it, so on a narrow page
+       * (one column) the nested measures multiplied into seconds and hung the tab
+       */
       :host {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        contain: inline-size;
         gap: var(--s6);
         max-width: 1000px;
         /* the OP-Z's keys: physical, the same in both themes */
@@ -105,6 +112,7 @@ export class OzEnginesView extends LitElement {
 
       section {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: var(--s4);
       }
       h2 {
@@ -114,6 +122,7 @@ export class OzEnginesView extends LitElement {
       }
       .engines {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: var(--s6);
       }
 
