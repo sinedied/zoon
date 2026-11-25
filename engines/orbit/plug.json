@@ -14,6 +14,27 @@
     "parameter_names": ["rate", "fb/depth"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "stereo flanger chorus phaser",
+    "p1": { "text": "The sweep's speed, 0.05 → 10 Hz; each key scales it, from ×¼ (jet flanger) to ×4 (vibratos)." },
+    "p2": {
+      "text": "Flangers and phasers: feedback, hollow at 0, none at the centre, ringing at 255. Chorus, ensemble, doubler and vibratos: the sweep's depth, the key's own at the centre."
+    },
+    "knobs": {
+      "pan": {
+        "name": "spread",
+        "text": "The right side's sweep against the left's: in step at 0 (mono), a quarter turn apart at 128, opposite at 255."
+      },
+      "level": {
+        "name": "dry/wet",
+        "text": "The marked tracks as without tape at 0, only the modulated signal at 255."
+      }
+    },
+    "keys": {
+      "name": "type",
+      "text": "A key picks a type and keeps it until the next one, live or on a tape step, whatever the note's length. The first F turns it off; a fresh pattern starts on the flanger."
+    }
+  },
   "tables": [
     {
       "name": "keys",
