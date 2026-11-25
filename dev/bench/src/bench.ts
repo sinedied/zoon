@@ -513,7 +513,7 @@ export class Bench {
     const key = `${m.contract}/${m.contractHost}/${m.probes > 0}`;
     if (key === this.#contractKey) return;
     this.#contractKey = key;
-    store.set({ contract: contractMessages(m.contract, m.contractHost) });
+    store.set({ contract: contractMessages(m.contract, m.contractHost, this.isDrum) });
   }
 
   /* ---- the OS chain (always on: the page hears the OP-Z's output) ------------------------------------------- */

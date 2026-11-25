@@ -36,8 +36,10 @@ import {
   arpParam,
   ccToByte,
   DEFAULT_FX_TIMING,
+  DRUM_PLAY_MODE,
   defaultBytes,
   defaultTrack,
+  drumPlayMode,
   enumParam,
   FX_TIMING,
   formatArpRange,
@@ -189,6 +191,22 @@ describe("parameters", () => {
     expect(enumParam(P.p1)).toBeNull();
   });
 
+  it("reads byte 17 on drum tracks as the play mode, in four zones", () => {
+    expect([0, 63, 64, 127, 128, 191, 192, 255].map(drumPlayMode)).toEqual([
+      "retrig",
+      "retrig",
+      "mono",
+      "mono",
+      "gate",
+      "gate",
+      "loop",
+      "loop",
+    ]);
+    expect([0, 1, 2, 3].map(DRUM_PLAY_MODE.byte)).toEqual([0, 64, 128, 192]);
+    for (let i = 0; i < 4; i++) expect(DRUM_PLAY_MODE.index(DRUM_PLAY_MODE.byte(i))).toBe(i);
+    expect(paramView(P.noteStyle, { drum: true }).label).toBe("play mode");
+  });
+
   it("reads the arp track's page as the arpeggiator (host.md § Arpeggiator)", () => {
     const speed = arpParam(P.lfoDepth)!;
     const name = (e: typeof speed, b: number) => e.options[e.index(b)];
@@ -299,6 +317,8 @@ describe("OS chain", () => {
     expect(m[1]).toMatch(/^level/);
     expect(m[2]).toMatch(/^pan/);
     expect(m[3]).toMatch(/params\[11\] \(level\)/);
+    expect(contractMessages(0, 1 << 17)).toHaveLength(1);
+    expect(contractMessages(0, 1 << 17, true)).toEqual([]);
   });
 });
 

@@ -33,10 +33,14 @@ const BITS: ReadonlyArray<readonly [number, string]> = [
   [256, "plug flag 0x04 (the engine filters) but the filter knobs change nothing"],
 ];
 
-/** One sentence per problem; empty when the engine keeps the contract (or no probe has run yet). */
-export function contractMessages(bits: number, hostBits: number): string[] {
+/**
+ * One sentence per problem; empty when the engine keeps the contract (or no probe has run yet). A drum engine may read
+ * byte 17: gate and loop are its own (opzsim asks its scenarios for `allow host`).
+ */
+export function contractMessages(bits: number, hostBits: number, drum = false): string[] {
   const out = BITS.filter(([b]) => bits & b).map(([, text]) => text);
   for (let i = 0; i < NAMES.length; i++) {
+    if (drum && i === 17) continue;
     if (hostBits & (1 << i)) out.push(`render reads params[${i}] (${NAMES[i]}), which the OS handles: leave it`);
   }
   return out;

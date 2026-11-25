@@ -94,9 +94,9 @@ Top to bottom, in one column on a phone:
   it changes), runs in TE's effect's place (`ws_fx_engine`, its plug flags, its first preset's bytes, its P1/P2 by
   plug.json's names) and gets at most the track's pool, as on the OP-Z: FX1 2 MB, FX2 256 KB (the header shows what it
   asked for against the pool; an effect clamps by init's track).
-- **Global** (folding): play (track, note style, portamento, velocity, pitch bend that springs back, octave), tempo and
-  the project mixer (drum, synth, punch, master), the master track (11: chorus on P1, off at 0, drive, filter,
-  resonance) and MIDI (which channels play).
+- **Global** (folding): play (track, note style and portamento, or a drum engine's play mode: retrig, mono, gate,
+  loop; velocity, pitch bend that springs back, octave), tempo and the project mixer (drum, synth, punch, master), the
+  master track (11: chorus on P1, off at 0, drive, filter, resonance) and MIDI (which channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31).
 

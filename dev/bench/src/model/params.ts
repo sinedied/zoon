@@ -195,6 +195,25 @@ export function noteStyle(byte: number): NoteStyle {
 
 export const NOTE_STYLE_BYTES: Record<NoteStyle, number> = { poly: 0, mono: 128, legato: 255 };
 
+export type DrumPlayMode = "retrig" | "mono" | "gate" | "loop";
+
+const DRUM_PLAY_MODES: readonly DrumPlayMode[] = ["retrig", "mono", "gate", "loop"];
+
+/**
+ * Byte 17 on drum tracks, TE's play modes in its dial order, assumed in four equal zones (unproven: open-questions.md
+ * § 8, step 2): retrig, mono (the OS's voicing: 64–127), gate and loop (the engine's: it reads the byte).
+ */
+export function drumPlayMode(byte: number): DrumPlayMode {
+  return DRUM_PLAY_MODES[zone(byte, 4)]!;
+}
+
+/** The drum play mode as a detented knob: each mode sets its zone's first byte (retrig 0, as the presets). */
+export const DRUM_PLAY_MODE: EnumParam = {
+  options: DRUM_PLAY_MODES,
+  index: (b) => zone(b, 4),
+  byte: (i) => Math.max(0, Math.min(3, Math.round(i))) * 64,
+};
+
 /**
  * A byte read as named zones, turned on a detented knob: the knob's index is the zone, turning sets the zone's byte.
  */
@@ -328,7 +347,10 @@ export interface ParamView {
  * How each byte reads. `p1Bipolar`/`p2Bipolar` come from plug flags 0x08/0x10; FX tracks name byte 10 dry/wet and
  * byte 12 dry level.
  */
-export function paramView(index: number, opts: { fx?: boolean; p1Bipolar?: boolean; p2Bipolar?: boolean } = {}) {
+export function paramView(
+  index: number,
+  opts: { fx?: boolean; drum?: boolean; p1Bipolar?: boolean; p2Bipolar?: boolean } = {},
+) {
   const views: ParamView[] = [
     { label: "p1", bipolar: !!opts.p1Bipolar, format: (b) => (opts.p1Bipolar ? signed(b) : String(clampByte(b))) },
     { label: "p2", bipolar: !!opts.p2Bipolar, format: (b) => (opts.p2Bipolar ? signed(b) : String(clampByte(b))) },
@@ -351,7 +373,9 @@ export function paramView(index: number, opts: { fx?: boolean; p1Bipolar?: boole
     { label: "lfo speed", bipolar: false, format: formatLfoSpeed },
     { label: "lfo target", bipolar: false, format: lfoTarget },
     { label: "lfo shape", bipolar: false, format: formatLfoShape },
-    { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
+    opts.drum
+      ? { label: "play mode", bipolar: false, format: (b) => drumPlayMode(b) }
+      : { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
   ];
   const v = views[index];
   if (!v) throw new RangeError(`parameter ${index}`);

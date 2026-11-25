@@ -5,6 +5,7 @@ import { bench } from "../bench.ts";
 import { OCTAVE_MAX, OCTAVE_MIN } from "../model/keys.ts";
 import {
   DEFAULT_MIXER,
+  DRUM_PLAY_MODE,
   defaultTrack,
   enumParam,
   MIXER_GROUPS,
@@ -35,7 +36,7 @@ const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
 /**
  * Everything around the engine's track but the send effects (their own section), as knobs: playing (track, note
- * style, portamento, velocity, bend, octave; for an effect under test, its source synth's), the tempo and the project
+ * style and portamento or a drum's play mode, velocity, bend, octave; for an effect under test, its source synth's), the tempo and the project
  * mixer, the OS chain's master (track 11: chorus, drive, filter, resonance) and which MIDI channels play.
  */
 export class WbGlobal extends LitElement {
@@ -92,6 +93,7 @@ export class WbGlobal extends LitElement {
     const defaults = src ? startBytes(src.presets, src.kind, track) : bytes;
     const style = enumParam(P.noteStyle)!;
     const synth = src?.kind === "synth";
+    const drum = src?.kind === "drum";
     return html`<section aria-label="play">
       <h3>play</h3>
       <div class="knobs">
@@ -117,7 +119,17 @@ export class WbGlobal extends LitElement {
                 @change=${(ev: CustomEvent<number>) => bench.setParam(track, P.noteStyle, style.byte(ev.detail))}
               ></wb-knob>
               ${this.#trackKnob(P.portamento, { index: P.portamento }, track, bytes[P.portamento] ?? 0, defaults[P.portamento] ?? 0, false)}`
-            : ""
+            : drum
+              ? html`<wb-knob
+                  title="the drum track's play mode (byte 17): the OS plays mono, the engine gate and loop"
+                  .options=${DRUM_PLAY_MODE.options}
+                  .value=${DRUM_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
+                  .reset=${DRUM_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}
+                  label="play mode"
+                  @change=${(ev: CustomEvent<number>) =>
+                    bench.setParam(track, P.noteStyle, DRUM_PLAY_MODE.byte(ev.detail))}
+                ></wb-knob>`
+              : ""
         }
         <wb-knob
           .min=${1}
