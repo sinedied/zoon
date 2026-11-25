@@ -47,6 +47,56 @@
       "step": 6,
       "unit": "dB",
       "description": "a voice whose sound is below this ends itself"
+    },
+    {
+      "name": "cmp_thr",
+      "default": 24,
+      "min": 0,
+      "max": 48,
+      "unit": "dB",
+      "description": "the compressor's threshold under each hit's peak at Sustain 128 (the knob sweeps it from 0)"
+    },
+    {
+      "name": "cmp_ratio",
+      "default": 40,
+      "min": 10,
+      "max": 200,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "the compressor's ratio at Sustain 128 (the knob sweeps it from 1:1)"
+    },
+    {
+      "name": "cmp_att",
+      "default": 0,
+      "min": 0,
+      "max": 1000,
+      "decimals": 1,
+      "unit": "ms",
+      "description": "the compressor's attack: 0 follows each block's peak (a block late); longer lets the hits' fronts through, about 6 dB over their peak at most"
+    },
+    {
+      "name": "cmp_rel",
+      "default": 40,
+      "min": 5,
+      "max": 1000,
+      "unit": "ms",
+      "description": "the compressor's release"
+    },
+    {
+      "name": "sat",
+      "default": 12,
+      "min": 0,
+      "max": 48,
+      "unit": "dB",
+      "description": "the saturator's boost at Sustain 191 (the warm half's top; 6 dB an octave of gain)"
+    },
+    {
+      "name": "drive",
+      "default": 27,
+      "min": 0,
+      "max": 72,
+      "unit": "dB",
+      "description": "the drive's boost at Sustain 255 (the crunch half rises to it from the saturator's)"
     }
   ],
   "tables": [
@@ -75,8 +125,8 @@
         "crash accent",
         "ride",
         "BD + CH",
+        "CP accent",
         "BD + crash",
-        "choked crash",
         "ride accent",
         "RS + CP"
       ],
@@ -115,7 +165,7 @@
           "min": 1,
           "max": 100,
           "unit": "%",
-          "description": "how far the decay dial reaches (a choked crash stays short)"
+          "description": "how far the decay dial reaches"
         },
         {
           "name": "level",
@@ -161,8 +211,8 @@
         [9, 1, 100, 100, 0, 40],
         [10, 0, 100, 100, 0, 40],
         [12, 0, 100, 100, 1, 20],
+        [6, 1, 100, 63, 0, 45],
         [13, 0, 100, 100, 0, 20],
-        [9, 0, 8, 100, 0, 40],
         [10, 1, 100, 100, 0, 40],
         [11, 0, 100, 63, 0, 45]
       ]

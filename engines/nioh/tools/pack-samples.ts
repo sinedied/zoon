@@ -33,12 +33,16 @@ interface Sound {
   /** the loop's restart range, seconds */
   r0: number;
   r1: number;
+  /** the loop's crossfade, seconds (XFADE_S if not given) */
+  xfade?: number;
+  /** the envelope's smoothing: a local quadratic fit over this many steps (odd); if not given, a mean over three */
+  smooth?: number;
 }
 
 const SOUNDS: Sound[] = [
   { id: "CH", file: "909_CH.wav", rate: 29400, seconds: 0.2, r0: 0.07, r1: 0.12 },
-  { id: "OH", file: "909_OH.wav", rate: 29400, seconds: 0.38, r0: 0.15, r1: 0.24 },
-  { id: "CRASH", file: "909_Crash.wav", rate: 25200, seconds: 0.62, r0: 0.3, r1: 0.46 },
+  { id: "OH", file: "909_OH.wav", rate: 29400, seconds: 0.26, r0: 0.08, r1: 0.14, xfade: 0.03, smooth: 13 },
+  { id: "CRASH", file: "909_Crash.wav", rate: 25200, seconds: 0.76, r0: 0.45, r1: 0.58, xfade: 0.04, smooth: 13 },
   { id: "RIDE", file: "909_Ride.wav", rate: 25200, seconds: 0.62, r0: 0.38, r1: 0.48 },
 ];
 
@@ -105,9 +109,12 @@ function prepare(s: Sound, src: { rate: number; data: Float64Array }): Prepared 
 
 /**
  * The source's envelope, -dB x 2 (0 .. 255) every ENV_STEP samples from `from`: RMS over each step, in dB, smoothed
- * over three steps (the loop's gain is a ratio of two of these, so their wobble would modulate it).
+ * (the loop's gain is a ratio of two of these). A mean over three steps follows the source's beats; `smooth` steps of a
+ * local quadratic fit (13: ~130 ms) don't stamp the beats of one time onto the material of another, a tremolo the
+ * source doesn't have (the crash's and the open hat's tails), and keep the steep end of the decay. The ride's beats
+ * are its own: it keeps the mean.
  */
-function envelope(full: Float64Array, from: number): number[] {
+function envelope(full: Float64Array, from: number, smooth?: number): number[] {
   const db: number[] = [];
   for (let i = from; i < full.length; i += ENV_STEP) {
     let e = 0;
@@ -115,9 +122,35 @@ function envelope(full: Float64Array, from: number): number[] {
     for (let j = 0; j < n; j++) e += full[i + j] ** 2;
     db.push(10 * Math.log10(e / n + 1e-12));
   }
+  if (!smooth) {
+    return db.map((_, i) => {
+      const w = db.slice(Math.max(0, i - 1), i + 2);
+      return Math.max(0, Math.min(255, Math.round((-2 * w.reduce((a, b) => a + b, 0)) / w.length)));
+    });
+  }
+  const h = (smooth - 1) / 2;
   return db.map((_, i) => {
-    const w = db.slice(Math.max(0, i - 1), i + 2);
-    return Math.max(0, Math.min(255, Math.round((-2 * w.reduce((a, b) => a + b, 0)) / w.length)));
+    // sums of x^k and x^k y over the window (x = step - i), then the fit's value at x = 0
+    const lo = Math.max(0, i - h);
+    const hi = Math.min(db.length - 1, i + h);
+    const sx = [0, 0, 0, 0, 0];
+    const sy = [0, 0, 0];
+    for (let k = lo; k <= hi; k++) {
+      const x = k - i;
+      for (let n = 0; n < 5; n++) sx[n] += x ** n;
+      for (let n = 0; n < 3; n++) sy[n] += x ** n * db[k];
+    }
+    const det =
+      sx[0] * (sx[2] * sx[4] - sx[3] ** 2) -
+      sx[1] * (sx[1] * sx[4] - sx[3] * sx[2]) +
+      sx[2] * (sx[1] * sx[3] - sx[2] ** 2);
+    const a0 = det
+      ? (sy[0] * (sx[2] * sx[4] - sx[3] ** 2) -
+          sx[1] * (sy[1] * sx[4] - sx[3] * sy[2]) +
+          sx[2] * (sy[1] * sx[3] - sx[2] * sy[2])) /
+        det
+      : db[i];
+    return Math.max(0, Math.min(255, Math.round(-2 * a0)));
   });
 }
 
@@ -191,9 +224,9 @@ function main(): void {
     const r0 = Math.round(s.r0 * s.rate);
     const r1 = Math.round(s.r1 * s.rate);
     const env0 = Math.floor(r0 / ENV_STEP) * ENV_STEP;
-    const table = envelope(full, env0);
+    const table = envelope(full, env0, s.smooth);
     index.push(
-      `    { ${data.length / BLOCK_BYTES}, ${blocks}, ${s.rate}, ${gain}, ${Math.round(XFADE_S * s.rate)}, ${r0}, ${r1}, ` +
+      `    { ${data.length / BLOCK_BYTES}, ${blocks}, ${s.rate}, ${gain}, ${Math.round((s.xfade ?? XFADE_S) * s.rate)}, ${r0}, ${r1}, ` +
         `${full.length}, ${env0}, ${env.length} },   /* ${s.id}: ${(x.length / s.rate).toFixed(3)} of ` +
         `${(full.length / s.rate).toFixed(3)} s, peak ${peak.toFixed(3)} */`,
     );
