@@ -6,11 +6,17 @@
  * <folder> holds 909_CH.wav, 909_OH.wav, 909_Crash.wav and 909_Ride.wav (any rate, PCM or float). `--check` only
  * prints what would be written.
  *
- * Each sample is trimmed (a 10 ms fade at its new end), normalised, resampled (band-limited) to its own rate and coded
- * in blocks of 32 samples (its level kept as a gain): one byte picks the block's scale on a 0.75 dB grid, then 32 4-bit codes pick levels
- * shaped for noise-like signals (closer together near zero). 4.25 bits a sample, about 22 dB SNR on these cymbals: the
- * 909's own 6-bit ROMs give about as much at full level and less in their tails. The engine decodes with one table
- * lookup and one 16 x 16 multiply a sample (nioh.c, sample voice); this file's decode() is the same integer maths.
+ * Each sample is normalised, resampled (band-limited) to its own rate, kept up to its stored length and coded in blocks
+ * of 32 samples (its level kept as a gain): one byte picks the block's scale on a 0.75 dB grid, then 32 4-bit codes pick
+ * levels shaped for noise-like signals (closer together near zero). 4.25 bits a sample, about 22 dB SNR on these
+ * cymbals: the 909's own 6-bit ROMs give about as much at full level and less in their tails. The engine decodes with
+ * one table lookup and one 16 x 16 multiply a sample (nioh.c, sample voice); this file's decode() is the same integer
+ * maths.
+ *
+ * The open hat, crash and ride keep their attack and body; their tails are loops: the voice jumps (a crossfade) from
+ * the stored part's end back to a restart point in [r0, r1] and plays on, scaled to the source's envelope at the time
+ * it stands for (s_smp_env: the smoothed envelope of the whole source, -dB x 2 every 256 samples). The closed hat is
+ * stored whole (its end faded over 10 ms) and only loops when held in the loop play mode.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,21 +28,28 @@ interface Sound {
   file: string;
   /** target rate, Hz */
   rate: number;
-  /** kept length, seconds (the source's if shorter) */
+  /** stored length, seconds (the source's if shorter: then its end is faded) */
   seconds: number;
+  /** the loop's restart range, seconds */
+  r0: number;
+  r1: number;
 }
 
 const SOUNDS: Sound[] = [
-  { id: "CH", file: "909_CH.wav", rate: 29400, seconds: 0.2 },
-  { id: "OH", file: "909_OH.wav", rate: 29400, seconds: 0.5 },
-  { id: "CRASH", file: "909_Crash.wav", rate: 25200, seconds: 0.8 },
-  { id: "RIDE", file: "909_Ride.wav", rate: 25200, seconds: 0.82 },
+  { id: "CH", file: "909_CH.wav", rate: 29400, seconds: 0.2, r0: 0.07, r1: 0.12 },
+  { id: "OH", file: "909_OH.wav", rate: 29400, seconds: 0.38, r0: 0.15, r1: 0.24 },
+  { id: "CRASH", file: "909_Crash.wav", rate: 25200, seconds: 0.62, r0: 0.3, r1: 0.46 },
+  { id: "RIDE", file: "909_Ride.wav", rate: 25200, seconds: 0.62, r0: 0.38, r1: 0.48 },
 ];
 
 const BLOCK = 32;
 const BLOCK_BYTES = 1 + BLOCK / 2;
 const PEAK = 0.9;
 const FADE_S = 0.01;
+/** The loop's crossfade, seconds. */
+const XFADE_S = 0.02;
+/** The envelope table's step, samples (at the stored rate). */
+const ENV_STEP = 256;
 /** Levels for a unit-variance Gaussian (Lloyd-Max, 16 levels), scaled so the outermost is 32767. */
 const GAUSS = [
   -2.733, -2.069, -1.618, -1.256, -0.942, -0.657, -0.388, -0.128, 0.128, 0.388, 0.657, 0.942, 1.256, 1.618, 2.069,
@@ -61,20 +74,51 @@ function readSource(path: string): Map<string, { rate: number; data: Float64Arra
   return out;
 }
 
-/** The source's peak (the 909's level for this sound), then the sound normalised to PEAK and resampled. */
-function prepare(s: Sound, src: { rate: number; data: Float64Array }): { pcm: Int16Array; peak: number } {
-  const keep = Math.min(src.data.length, Math.round(s.seconds * src.rate));
-  const x = src.data.slice(0, keep);
-  const fade = Math.round(FADE_S * src.rate);
-  for (let i = 0; i < fade && i < keep; i++) x[keep - 1 - i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fade);
+interface Prepared {
+  /** the stored part, normalised to PEAK, padded to whole blocks */
+  pcm: Int16Array;
+  /** the source's peak (the 909's level for this sound) */
+  peak: number;
+  /** the whole source at the stored rate, normalised as pcm */
+  full: Float64Array;
+}
+
+/** The source resampled and normalised to PEAK; its first `seconds` kept (faded if that is the whole source). */
+function prepare(s: Sound, src: { rate: number; data: Float64Array }): Prepared {
+  const x = src.data.slice();
+  const keepSrc = Math.round(s.seconds * src.rate);
+  if (keepSrc >= x.length) {
+    const fade = Math.round(FADE_S * src.rate);
+    for (let i = 0; i < fade && i < x.length; i++) x[x.length - 1 - i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fade);
+  }
   let srcPeak = 0;
   for (const v of x) srcPeak = Math.max(srcPeak, Math.abs(v));
   const y = resample(x, src.rate, s.rate);
   let peak = 0;
   for (const v of y) peak = Math.max(peak, Math.abs(v));
-  const out = new Int16Array(Math.ceil(y.length / BLOCK) * BLOCK);
-  for (let i = 0; i < y.length; i++) out[i] = Math.round((y[i] / peak) * PEAK * 32767);
-  return { pcm: out, peak: srcPeak };
+  const full = y.map((v) => (v / peak) * PEAK);
+  const keep = Math.min(full.length, Math.round(s.seconds * s.rate));
+  const out = new Int16Array(Math.ceil(keep / BLOCK) * BLOCK);
+  for (let i = 0; i < keep; i++) out[i] = Math.round(full[i] * 32767);
+  return { pcm: out, peak: srcPeak, full };
+}
+
+/**
+ * The source's envelope, -dB x 2 (0 .. 255) every ENV_STEP samples from `from`: RMS over each step, in dB, smoothed
+ * over three steps (the loop's gain is a ratio of two of these, so their wobble would modulate it).
+ */
+function envelope(full: Float64Array, from: number): number[] {
+  const db: number[] = [];
+  for (let i = from; i < full.length; i += ENV_STEP) {
+    let e = 0;
+    const n = Math.min(ENV_STEP, full.length - i);
+    for (let j = 0; j < n; j++) e += full[i + j] ** 2;
+    db.push(10 * Math.log10(e / n + 1e-12));
+  }
+  return db.map((_, i) => {
+    const w = db.slice(Math.max(0, i - 1), i + 2);
+    return Math.max(0, Math.min(255, Math.round((-2 * w.reduce((a, b) => a + b, 0)) / w.length)));
+  });
 }
 
 /** Codes one sound: per block the scale with the least squared error, each sample its nearest level. */
@@ -135,30 +179,38 @@ function main(): void {
   }
   const src = readSource(source);
   const data: number[] = [];
+  const env: number[] = [];
   const index: string[] = [];
   for (const s of SOUNDS) {
     const raw = src.get(s.file);
     if (!raw) throw new Error(`${source}: no ${s.file}`);
-    const { pcm: x, peak } = prepare(s, raw);
+    const { pcm: x, peak, full } = prepare(s, raw);
     const { bytes, err, sig } = encode(x);
-    const gain = Math.min(32767, Math.round((peak / PEAK) * 32768));
+    const gain = Math.min(32767, Math.round((peak / PEAK) * 16384));
     const blocks = x.length / BLOCK;
+    const r0 = Math.round(s.r0 * s.rate);
+    const r1 = Math.round(s.r1 * s.rate);
+    const env0 = Math.floor(r0 / ENV_STEP) * ENV_STEP;
+    const table = envelope(full, env0);
     index.push(
-      `    { ${data.length / BLOCK_BYTES}, ${blocks}, ${s.rate}, ${gain} },   /* ${s.id}: ${(x.length / s.rate).toFixed(3)} s, peak ${peak.toFixed(3)} */`,
+      `    { ${data.length / BLOCK_BYTES}, ${blocks}, ${s.rate}, ${gain}, ${Math.round(XFADE_S * s.rate)}, ${r0}, ${r1}, ` +
+        `${full.length}, ${env0}, ${env.length} },   /* ${s.id}: ${(x.length / s.rate).toFixed(3)} of ` +
+        `${(full.length / s.rate).toFixed(3)} s, peak ${peak.toFixed(3)} */`,
     );
     data.push(...bytes);
+    env.push(...table);
     console.log(
       `${s.id.padEnd(6)} ${raw.rate} Hz ${(raw.data.length / raw.rate).toFixed(3)} s -> ${s.rate} Hz ${x.length} samples, ` +
-        `${bytes.length} bytes, SNR ${(10 * Math.log10(sig / err)).toFixed(1)} dB`,
+        `${bytes.length} bytes, SNR ${(10 * Math.log10(sig / err)).toFixed(1)} dB, envelope ${table.length} steps`,
     );
   }
-  console.log(`total ${data.length} bytes`);
+  console.log(`total ${data.length + env.length} bytes`);
   if (args.includes("--check")) return;
   const header = `/*
  * nioh's cymbal samples: TR-909 closed hat, open hat, crash and ride. Generated by tools/pack-samples.ts: do not
  * edit. Blocks of ${BLOCK} samples in ${BLOCK_BYTES} bytes: a scale index s (0.75 dB apart: e = 127 - s, the scale is
  * s_smp_mant[e & 7] >> (e >> 3)), then ${BLOCK} 4-bit codes, low nibble first, into s_smp_level. A sample =
- * s_smp_level[code] x scale >> 15 (Q15).
+ * s_smp_level[code] x scale >> 15 (Q15). The tails past the stored part are loops, at the levels of s_smp_env.
  */
 #ifndef NIOH_SAMPLES_H
 #define NIOH_SAMPLES_H
@@ -171,10 +223,17 @@ enum { ${SOUNDS.map((s) => `SMP_${s.id}`).join(", ")}, SMP_COUNT };
 
 typedef struct SmpInfo {
     uint16_t first;    /* the sound's first block */
-    uint16_t blocks;   /* its length, in blocks */
+    uint16_t blocks;   /* its stored length, in blocks */
     uint16_t rate;     /* Hz */
-    int16_t gain;      /* back to the source's level (its peak / ${PEAK}), Q15 */
+    int16_t gain;      /* back to the source's level, halved (its peak / ${PEAK} / 2), Q15 */
+    uint16_t xfade;    /* the loop's crossfade, samples */
+    uint16_t r0, r1;   /* the loop's restart range, samples */
+    uint16_t end;      /* the source's length, samples (at the stored rate) */
+    uint16_t env0;     /* the sample s_smp_env's first step stands for */
+    uint16_t envi;     /* the sound's first step in s_smp_env */
 } SmpInfo;
+
+#define SMP_ENV_STEP ${ENV_STEP}
 
 static const SmpInfo s_smp_info[SMP_COUNT] = {
 ${index.join("\n")}
@@ -186,6 +245,11 @@ ${rows(LEVELS, 8, (v) => String(v))}
 
 static const int16_t s_smp_mant[8] = {
 ${rows(MANT, 8, (v) => String(v))}
+};
+
+/* the sources' envelopes, -dB x 2 every SMP_ENV_STEP samples from each sound's env0 */
+static const uint8_t s_smp_env[${env.length}] = {
+${rows(env, 24, (v) => String(v))}
 };
 
 static const uint8_t s_smp_data[${data.length}] = {

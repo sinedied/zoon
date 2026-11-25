@@ -1,5 +1,6 @@
-# nioh: P1 and P2 swept on ringing hits, then every knob at 0, then at 255 (fade-in, full drive, full accent
-# amount, velocity 127), on one hit of each model: BD, SD, LT, RS, CP, CH, OH, crash, ride and the RS + CP layer.
+# nioh: P1 and P2 swept on ringing hits, then every knob at 0, then at 255 (samples reversed, full transients, full
+# crunch, full accent amount, velocity 127), on one hit of each model: BD, SD, LT, RS, CP, CH, OH, crash, ride and the
+# RS + CP layer.
 tempo 120
 steps 64
 tail 3.0
