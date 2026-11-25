@@ -9,7 +9,8 @@
  *   P2       the 909's second dial: BD attack, SD snappy; toms the sweep's depth, RS and the cymbals a tone, CP the
  *            spread of its bursts (extras)
  *   attack   0 .. 128 a fade-in (0 .. 100 ms); 129 .. 255 the samples play reversed from a later start, the
- *            synthesized sounds get a noise transient, 1 ms at -12 dB to 15 ms at full level (the kit's colour)
+ *            synthesized sounds get a noise transient, 1 ms at -12 dB to 30 ms (the tr_len tweak) at full level
+ *            (the kit's colour and level)
  *   decay    the 909's Decay dial (SD: its Tone; RS: the ring; CP: the tail; crash and ride: an extra)
  *   sustain  0 the clean 909; 1 .. 128 a compressor that keeps each hit's peak (punch, then raised tails);
  *            129 .. 255 a drive, warm then crunched (lows split off and pushed), loudness held
@@ -130,6 +131,11 @@ __attribute__((noinline)) static fract32 decay64(int32_t l) { return decay_u(dec
 /* Semitones (Q8) as a Q16 frequency factor. */
 __attribute__((noinline)) static uint32_t semis_q16(int32_t st_q8) { return exp2q((clampi(st_q8, -96 * 256, 96 * 256) * 21845) >> 10); }
 
+#define CLIP_K    24576    /* 0.75, Q15 */
+
+/* The soft clip 1.5 x - 0.5 x^3 halved (x Q15, fract16; flat at +-1): x (0.75 - x^2 / 4). */
+#define CLIP2(x, out) ((out) = M16((x), S16(CLIP_K, M16((x), (x)) >> 2)))
+
 /* ---- shared synthesis pieces ---------------------------------------------------------------------------------- */
 
 /* tanh(3 v) for v (Q15, -1 .. 1: x / 3, saturated at 3) in Q15, an int32: an odd polynomial in v (slope 0.993 at 0,
@@ -239,7 +245,7 @@ typedef struct Tom {
 static fract32 s_tom_cf[3][TOM_FIXED];
 static uint32_t s_tom_u[3][TE_COUNT - TOM_FIXED + 2];
 
-static void tom_init(void)
+__attribute__((optimize("Os"))) static void tom_init(void)
 {
     for (int w = 0; w < 3; w++) {
         const TomK *k = &s_tom[w];
@@ -561,10 +567,11 @@ static uint8_t s_choke[16];   /* per track: bumped by every closed hat; an open 
  * one after the other, and each call writes what it reads). */
 static fract32 s_buf[OPZ_BLOCK_FRAMES];
 
+/* The tables made once at load; for size (they run once). */
 static void sd_init(const fract32 *sn);
 static void tr_init(void);
 
-uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
+__attribute__((optimize("Os"))) uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version;
     s_cb = cb;
@@ -630,16 +637,17 @@ static void end_soon(State *s, uint32_t frames)
 static fract32 silence_level(void) { return 1 << (31 - (clampi(-opz_tweak(OPZ_TWEAK_SILENCE), 48, 120) * 100 + 301) / 602); }
 
 /* ---- the attack's transient (its upper half, on the synthesized sounds) ----------------------------------------
- * A burst of noise band-passed around 4-5 kHz (two state-variable band-passes; s_tr_tab, made once, its centroid at
- * 5.4 kHz; 1024 samples, 15 ms at 8 kHz), read at the key's colour over that (the kit table's `transient`), from 1 ms
- * and -12 dB (the dial just above 128) to 15 ms and full level (255): decaying e^(-4 n / length), sharp from its first
- * sample, added to the sound before the dynamics (velocity and the drive see it). Its envelope comes from the
- * position: no state. */
+ * A burst of noise band-passed around 4-5 kHz (two state-variable band-passes, then a soft clip that packs 4 dB more
+ * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 1024 samples, 15 ms at 8 kHz),
+ * read at the key's colour over that (the kit table's `transient`), from 1 ms and -12 dB (the dial just above 128) to
+ * the tr_len tweak (30 ms, 40 at most: the snare's cost) and full level (255), at the key's tr_level (-12 .. +12 dB;
+ * the toms +3, the clap +6: its own noise masks it): decaying e^(-4 n / length),
+ * sharp from its first sample, added to the sound before the dynamics (velocity and the drive see it). */
 
 #define TR_LEN 1024
 static int8_t s_tr_tab[TR_LEN];
 
-static void tr_init(void)
+__attribute__((optimize("Os"))) static void tr_init(void)
 {
     uint32_t x = 0x9e3779b9u;
     int32_t l1 = 0, b1 = 0, l2 = 0, b2 = 0;
@@ -654,35 +662,45 @@ static void tr_init(void)
         l2 += M16(18422, b2);
         h = b1 - l2 - M16(22938, b2);
         b2 += M16(18422, h);
-        if (i >= 0) s_tr_tab[i] = (int8_t)clampi((b2 * 44) >> 10, -127, 127);   /* RMS 42 */
+        if (i >= 0) {   /* x at RMS 0.45, then 1.5 x - 0.5 x^3: RMS 71 of 127 */
+            int32_t c, z = clampi(b2 * 15, -32767, 32767);
+            CLIP2(z, c);
+            s_tr_tab[i] = (int8_t)((c * 127) >> 14);
+        }
     }
 }
 
 /* The transient into s_buf (added), from the hit's second block (1.45 ms in: within every attack, and the first block
  * is a hit's costliest; a kick layer's from its first, a tick of at most 2.9 ms: its onset's blocks after are the
- * costliest): up 1 .. 32767 (the dial's upper half), colour in 0.1 kHz. Its length, level and factor are made at its
- * first block, its envelope carried in the state. */
-__attribute__((noinline)) static void tr_block(State *s, int32_t colour)
+ * costliest): up 1 .. 32767 (the dial's upper half), colour in 0.1 kHz, level in dB. Its length, level and factor are
+ * made at its first block, its envelope carried in the state (Q15 of x 4: +12 dB, saturating). */
+__attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t db)
 {
     uint32_t off = s->sound >= BDCH ? 0 : OPZ_BLOCK_FRAMES, n0 = s->pos - off;
     if (s->pos < off || n0 >= s->tlen) return;
     if (!n0) {
         int32_t up = s->up;
-        uint32_t len = mulsat(44u, exp2q((up * 250) >> 5));   /* 44 x 15^up samples: 1 .. 15 ms (log2 15 = 3.91) */
+        int32_t l2 = log2_q8((uint32_t)clampi(opz_tweak(OPZ_TWEAK_TR_LEN), 2, 40));
+        uint32_t len = mulsat(44u, exp2q((up * l2) >> 7));    /* 44 x tr_len^up samples: 1 ms .. tr_len */
         if (!off && len > 85) len = 85;                       /* a kick layer: a tick in its first blocks (2.9 ms) */
         uint32_t k = ((div1(len) >> 15) * 378197u) >> 16;    /* 4 log2(e) / len, Q16 octaves a sample */
         s->tlen = (uint16_t)(len + (len >> 1));               /* -52 dB */
-        s->te = (int16_t)(8192 + ((up * 24575) >> 15));       /* 0.25 .. 1, Q15 */
+        uint32_t g = exp2q((clampi(db, -12, 12) - 12) * 10885) >> 1;   /* 2^((dB - 12) / 6.02), Q15 */
+        s->te = (int16_t)(((8192 + ((up * 24575) >> 15)) * g) >> 15);  /* 0.25 .. 1 x the level, Q15 of x 4 */
         s->tf = (int16_t)(exp2q(-(int32_t)k) >> 1);           /* a sample's factor, Q15 */
     }
     int32_t e = s->te, f = s->tf;
     uint32_t inc = (uint32_t)clampi(colour, 5, 80) * 19418u, ph = n0 * inc;   /* colour / 5.4 kHz, Q22: wraps */
-    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
-        s_buf[j] = opz_add_q31(s_buf[j], mul16(s_tr_tab[ph >> 22], e) << 7);
+    int32_t v = s_tr_tab[ph >> 22];
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {   /* each value read a sample ahead (the address is ready) */
         ph += inc;
+        int32_t vn = s_tr_tab[ph >> 22];
+        s_buf[j] = opz_add_q31(s_buf[j], opz_shl_q31(mul16(v, e), 9));
         e = M16(e, f);
+        v = vn;
     }
     s->te = (int16_t)e;
+    if (!e) s->tlen = (uint16_t)n0;   /* over (its last steps fall linearly to 0): no more blocks */
 }
 
 /* ---- per-sound starts and blocks -------------------------------------------------------------------------------
@@ -1239,7 +1257,7 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
 #define SD_TR_END   210   /* the envelopes at -51 dB */
 static int16_t s_sd_tr[SD_TR_END - SD_TR_START];
 
-static void sd_init(const fract32 *sn)
+__attribute__((optimize("Os"))) static void sd_init(const fract32 *sn)
 {
     int32_t ea = 32767, eab = 32767, e3 = 0;
     uint32_t p0 = 11089u << 16, p1 = 30236u << 16, p2 = 0;
@@ -2059,10 +2077,6 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 #define DRV_LP    1815     /* the drive's split: a one-pole at ~400 Hz, Q15 */
 #define MK_STEP   1536     /* the make-up tables' step: 0.75 octave of raise (Q11), 0 .. 12 octaves in 16 steps */
 
-#define CLIP_K    24576    /* 0.75, Q15 */
-
-/* The soft clip 1.5 x - 0.5 x^3 halved (x Q15, fract16; flat at +-1): x (0.75 - x^2 / 4). */
-#define CLIP2(x, out) ((out) = M16((x), S16(CLIP_K, M16((x), (x)) >> 2)))
 
 /* The make-up (-dB x 2) per sound by the raise (every MK_STEP), warm (the whole signal into the clip, its bias at
  * 0.25) and crunchy (half the lows round it): measured (K-weighted, velocity 100, the 0.4 s after the hit) to hold each
@@ -2408,7 +2422,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
     else if (s->up && s->sound != RSCP && (s->sound < CH || s->sound > RIDE))   /* the samples play backwards
                                                                                    * instead; the clap is RS + CP's */
-        tr_block(s, opz_table(KIT, s->key, TRANSIENT));
+        tr_block(s, opz_table(KIT, s->key, TRANSIENT), opz_table(KIT, s->key, TR_LEVEL));
 
     /* the loop mode on a synthesized sound: while the key is held, the hit starts again once it has fallen 42 dB under
      * its peak (or ended): a roll at the sound's own length, which Decay sets. The peaks come from every 4th sample (a
