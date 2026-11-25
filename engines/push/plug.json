@@ -17,7 +17,7 @@
   "doc": {
     "type": "ott multiband compressor",
     "p1": {
-      "text": "Squashes the mix from above and lifts it from below: untouched at 0, peaks down and quiet tails up at 255."
+      "text": "Squashes the mix from above and lifts it from below."
     },
     "p2": false,
     "keys": false

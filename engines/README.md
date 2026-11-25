@@ -34,7 +34,7 @@ engines page lists each kind in the table's order.
 | `shon` | synth | in development | |
 | `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
 | `buffer` | tape fx | in development | |
-| `push` | master fx | experimental | |
+| `push` | master fx | released | 97 steady, worst block 104 (112 on a full-scale input), 1.7 at P1 0: under the chorus's 116 |
 
 ## Folder layout
 
