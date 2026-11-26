@@ -353,19 +353,20 @@ typedef struct Kick {
 #define SD_PARTS 7
 #define SD_BODY  100        /* samples: the body's start (2.28 ms) */
 
-typedef struct SdPart {
+typedef struct __attribute__((aligned(4))) SdPart {
+    int16_t sc[5][2];       /* its sine and cosine amplitudes, paired (one word: the asm's loads): polynomials in E^16,
+                             * E^8, E^4, E^2, E (Q13) */
     int8_t m, n;            /* the partial is m f1 + n f2 */
-    int16_t s[5], c[5];     /* its sine and cosine amplitudes: polynomials in E^16, E^8, E^4, E^2, E (Q13) */
 } SdPart;
 
 static const SdPart s_sd_part[SD_PARTS] = {
-    { 1, 0, { -543, 2415, 470, -68, 20 }, { -1116, 3094, -2919, 504, -182 } },
-    { 0, 1, { 2920, -2183, 1494, -377, 100 }, { -162, 424, 394, -75, 17 } },
-    { 2, -1, { -2409, 1487, -542, -210, 187 }, { 625, -2724, 3843, -3150, 1174 } },
-    { -1, 1, { 3759, -8872, 12435, -10558, 3834 }, { -2458, 6782, -9816, 8434, -3088 } },
-    { -1, 2, { -522, 1686, -2636, 2327, -872 }, { 1509, -1835, 1488, -927, 272 } },
-    { 2, 0, { -1395, 2455, -2434, 2045, -783 }, { -291, 2870, -4752, 4239, -1655 } },
-    { 3, -1, { 570, -1247, 1629, -1358, 495 }, { -1414, 2535, -3088, 2491, -885 } },
+    { { { -543, -1116 }, { 2415, 3094 }, { 470, -2919 }, { -68, 504 }, { 20, -182 } }, 1, 0 },
+    { { { 2920, -162 }, { -2183, 424 }, { 1494, 394 }, { -377, -75 }, { 100, 17 } }, 0, 1 },
+    { { { -2409, 625 }, { 1487, -2724 }, { -542, 3843 }, { -210, -3150 }, { 187, 1174 } }, 2, -1 },
+    { { { 3759, -2458 }, { -8872, 6782 }, { 12435, -9816 }, { -10558, 8434 }, { 3834, -3088 } }, -1, 1 },
+    { { { -522, 1509 }, { 1686, -1835 }, { -2636, 1488 }, { 2327, -927 }, { -872, 272 } }, -1, 2 },
+    { { { -1395, -291 }, { 2455, 2870 }, { -2434, -4752 }, { 2045, 4239 }, { -783, -1655 } }, 2, 0 },
+    { { { 570, -1414 }, { -1247, 2535 }, { 1629, -3088 }, { -1358, 2491 }, { 495, -885 } }, 3, -1 },
 };
 
 static const int16_t s_sd_early[57] = { 0, 1314, 2654, 4090, 5678, 7441, 9346, 11293, 13128, 14671, 15764, 16311, 16308, 15881, 15309, 14687, 14089, 13575, 13164, 12837, 12580, 12460, 12439, 12477, 12545, 12624, 12704, 12779, 12847, 12906, 12959, 13004, 13042, 13074, 13101, 13122, 13139, 13152, 13161, 13166, 13169, 13168, 13165, 13159, 13151, 13142, 13130, 13116, 13101, 13085, 13067, 13048, 13028, 13007, 12985, 12962, 12938 };
@@ -1560,6 +1561,9 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
 
 /* ---- snare drum ---- */
 
+/* x / 16 (rounding toward zero, as C's division) without a branch. */
+static inline int32_t div16(int32_t x) { return (x + (int32_t)((uint32_t)(x >> 31) >> 28)) >> 4; }
+
 /* The transients: 750 Hz + 1.45 kHz from 1.2 ms (sample 53), 5.1 kHz from 1.9 ms (84), each with its fitted
  * envelope; the snappy dial and the gate scale them. Rendered once, at initModule. */
 #define SD_TR_START 53
@@ -1623,9 +1627,9 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
         int32_t T2 = (int32_t)(((uint32_t)T * (uint32_t)T) >> 16);
         int32_t f1 = 2011 + ((2054 * T) >> 16) + ((15 * T2) >> 16), f2 = 2590 + ((2633 * T) >> 16) + ((24 * T2) >> 16);
         int32_t sw1 = ((4000 * ex15(t1, 5717)) >> 15) + ((112 * ex15(t1, 572)) >> 15);
-        int32_t ep[5];
-        ep[4] = ex15(t1, 357);
-        for (int k = 3; k >= 0; k--) ep[k] = imul(ep[k + 1], ep[k + 1]) >> 15;
+        int16_t ep[6];   /* 6: word-aligned pairs */
+        ep[4] = (int16_t)ex15(t1, 357);
+        for (int k = 3; k >= 0; k--) ep[k] = (int16_t)(imul(ep[k + 1], ep[k + 1]) >> 15);
         int32_t late = stretched(s_str15, (int32_t)((t1 - 1764) * 198) >> 10);
         int32_t second = ((31883 * stretched(s_str15, (int32_t)((t1 - 1341) * 186) >> 10)) >> 15) + 885;
         int32_t stop_at = 8370 + ((1253 * T) >> 16) - ((595 * T2) >> 16);
@@ -1640,19 +1644,39 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
         d->binc[0] = b1;
         d->binc[1] = b2;
         d->binc[2] = bs;
+        /* m a1 + n a2 + (m + n) as as m (a1 + as) + n (a2 + as): the same bits mod 2^32, two multiplies fewer */
+        uint32_t a1s = a1 + as, a2s = a2 + as, b1s = b1 + bs, b2s = b2 + bs;
         for (int p = 0; p < SD_PARTS; p++) {
             /* the partial is As sin(phase) + Ac cos(phase): its fitted sine and cosine amplitudes (Q28 -> Q15) x its
              * envelope (the late or second fade) x the common one */
             const SdPart *c = &s_sd_part[p];
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+            /* both sums in the accumulators, the exact products (no -1 x -1: ep >= 0; |sums| < 2^31) */
+            register int32_t ps __asm__("R2"), pc __asm__("R3");
+            __asm__ volatile(
+                "I0 = %[sc];\n\t"
+                "I1 = %[ep];\n\t"
+                "MNOP || R0 = [I0++] || R1.L = W[I1++];\n\t"
+                "A1 = R0.H * R1.L, A0 = R0.L * R1.L (IS) || R0 = [I0++] || R1.L = W[I1++];\n\t"
+                "A1 += R0.H * R1.L, A0 += R0.L * R1.L (IS) || R0 = [I0++] || R1.L = W[I1++];\n\t"
+                "A1 += R0.H * R1.L, A0 += R0.L * R1.L (IS) || R0 = [I0++] || R1.L = W[I1++];\n\t"
+                "A1 += R0.H * R1.L, A0 += R0.L * R1.L (IS) || R0 = [I0++] || R1.L = W[I1++];\n\t"
+                "A1 += R0.H * R1.L, A0 += R0.L * R1.L (IS);\n\t"
+                "%[pc] = A1, %[ps] = A0;\n\t"
+                : [ps] "=d"(ps), [pc] "=d"(pc)
+                : [sc] "a"(c->sc), [ep] "a"(ep)
+                : "R0", "R1", "I0", "I1", "A0", "A1", "memory");
+#else
             int32_t ps = 0, pc = 0;
             for (int k = 0; k < 5; k++) {
-                ps += imul(c->s[k], ep[k]);
-                pc += imul(c->c[k], ep[k]);
+                ps += imul(c->sc[k][0], ep[k]);
+                pc += imul(c->sc[k][1], ep[k]);
             }
+#endif
             int32_t g = imul(p < 2 ? 32767 : p == 5 ? second : late, common) >> 15;
             int32_t as1 = imul(ps >> 13, g) >> 15, ac1 = imul(pc >> 13, g) >> 15;
-            uint32_t m = (uint32_t)c->m, nn = (uint32_t)c->n, mn = m + nn;
-            uint32_t inc0 = m * a1 + nn * a2 + mn * as, inc1 = m * b1 + nn * b2 + mn * bs;
+            uint32_t m = (uint32_t)c->m, nn = (uint32_t)c->n;
+            uint32_t inc0 = m * a1s + nn * a2s, inc1 = m * b1s + nn * b2s;
             int32_t as0 = as1, ac0 = ac1;
             uint32_t ph = 0, i4 = inc1 << 2, di4 = 0;
             if (!first) {
@@ -1664,7 +1688,7 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
             }
             /* the phase steps by the block's mean increment (its end phase within 8 / 2^32 of the ramp's); the amplitudes
              * ramp in 16 bits (on the Blackfin, asm: one 2 x 16 vector) */
-            int32_t sa = as0, sd = (as1 - as0) / 16, ca = ac0, cd = (ac1 - ac0) / 16;
+            int32_t sa = as0, sd = div16(as1 - as0), ca = ac0, cd = div16(ac1 - ac0);
             uint32_t im = i4 + (uint32_t)(((int32_t)di4 * 15) >> 1);
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
             {
@@ -2179,6 +2203,11 @@ __attribute__((noinline)) static void cp_levels(int32_t m, int32_t *body, int32_
 /* The contour (x 64 x 101: x 3.16 / 2, Q12) every 8 samples from n0, 9 points. */
 __attribute__((noinline)) static void cp_gates(uint32_t n0, int32_t last, int32_t slope, int32_t *xg)
 {
+    /* past the contour's table from n0 (model time never goes back): 64 at all nine points */
+    if (cp_model(n0, last, slope) >= 1408 + (102000 << 2)) {
+        for (int k = 0; k < 9; k++) xg[k] = 64 * 101;
+        return;
+    }
     for (int k = 0; k < 9; k++) {
         uint32_t n = n0 + 8u * (uint32_t)k;
         int32_t nq = (int32_t)(n > 0x7fffffu ? 0x7fffffu : n) << 8, g = 64;
