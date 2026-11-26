@@ -17,7 +17,7 @@ Sustain (a compressor, then a drive).
 | P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread) |
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The rim + clap layer has none |
 | Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra) |
-| Sustain | 0: the clean 909. 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), loudness held per sound. Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
+| Sustain | 0: the clean 909. 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), each hit's level held per sound (its first 100 ms as loud as the clean hit; the tails come out louder). Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
 | Release | the 909's Accent dial: how much an accent adds (level, and a harder thud and snap on BD and SD) |
 | Velocity | the accent: up to 100 (the step default) a plain hit, quieter below for ghost notes; 100 → 127 a growing accent; the black keys always fully accented. Velocity and accent also drive the drive harder |
 | Play modes | the drum play mode (the note style): retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held synthesized sound at its own length (Decay sets it) and holds a held cymbal's or hat's tail on its loop ([below](#play-modes)) |
@@ -112,8 +112,10 @@ nothing on the unit, retrig is what plays.
   - `xover` (160 Hz, 80 → 2000): the crunch half's split; the lows under it go round the clip clean (half of them
     at 255).
 
-  The make-up follows the boost (tables measured per sound up to +84 dB at a 400 Hz split): the loudness holds within
-  0.9 dB at any `sat` and `drive`; moving `xover` to its ends drifts it up to 2 dB (the kick layers at 255).
+  The make-up follows the boost (tables measured per sound up to +84 dB at a 160 Hz split): each hit's loudest 100 ms
+  holds within 1.5 dB of the clean hit's at any `sat` and `drive` (2.6 dB for the layered keys), a little louder at
+  Decay 128 and quieter at 255 (one table for both ends of Decay); moving `xover` to its ends moves it 1 dB at most,
+  BD + CH up to 4 dB at 2000 Hz and Sustain 255.
 
 ## Drum tracks, and what that means here
 
@@ -188,10 +190,11 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   x (0.75 − x²/4) with a bias for even harmonics (it grows over the first 12 dB of boost): one curve for both halves;
   the crunch half differs by what goes in, a one-pole split (`xover`) sending up to half the lows round the clip clean
   while the rest is pushed much harder (a Tube Screamer's trick: hard mids, round lows). Make-up tables per sound
-  (measured K-weighted, warm and crunchy, every 5.25 dB of boost up to 84) hold the loudness. Leaving the compressor
-  mid-hit, its last gain glides to 1 (×0.875 a block): its whole octaves as a 32-bit shift into the drive (the drive's
-  16-bit rounding isn't raised), the rest in the output's ramp; in a hit's first three blocks the gain is still ~1
-  and drops at once.
+  (measured K-weighted, warm and crunchy, every 5.25 dB of boost up to 84) hold each hit's level: its loudest 100 ms
+  against the clean hit's (the ear's span for a hit), not its first 0.4 s, which the raised tail would carry.
+  Leaving the compressor mid-hit, its last gain glides to 1 (×0.875 a block): its whole octaves as a 32-bit shift into
+  the drive (the drive's 16-bit rounding isn't raised), the rest in the output's ramp; in a hit's first three blocks
+  the gain is still ~1 and drops at once.
 - **The engine's fades** (a closed hat's choke, the gate mode's release) are S-curves in time, l (1 − t/T)²
   (1 + 2t/T), per block.
 
