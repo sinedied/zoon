@@ -3029,10 +3029,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
                               s->ahd.shape);
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
 
-    /* velocity and accent (0.65 + 0.35 accent x the accent dial: up to +3.7 dB); the level: the key's x the level
-     * tweak x the track's */
+    /* velocity and accent (0.65 + 0.35 accent x the accent dial: up to +3.7 dB); the level: the track's x the level
+     * tweak (<= 0.5), then the key's (-24 .. +6 dB: x 2 at most) */
     fract32 va = mulq(s->vel, 0x53333333 + mulq(s->acc, 0x2ccccccd));
-    fract32 amp = mulq(mulq((fract32)(clampi(opz_table(KIT, s->key, LEVEL), 0, 100) * 21474836), s->track_gain), level_gain());
+    fract32 amp = mulq(mulq(2147483600, s->track_gain), level_gain());
+    int32_t kdb = clampi(opz_table(KIT, s->key, LEVEL), -24, 6);
+    if (kdb) amp = opz_shl_q31(mulq(amp, (fract32)(exp2q(kdb * 10885) << 14)), 1);   /* 2^(dB / 6.02), Q30 */
     int32_t sv = dial(params[OPZ_P_SUSTAIN]);
 #ifdef NIOH_FORCE_SUSTAIN
     sv = NIOH_FORCE_SUSTAIN * 257;   /* opz cycles --define NIOH_FORCE_SUSTAIN=byte: time the compressor or a drive */

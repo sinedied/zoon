@@ -10,7 +10,7 @@ Sustain (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 0 |
-| Slot | 7 (50 KB; 51,164 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,192 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -25,7 +25,7 @@ Sustain (a compressor, then a drive).
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 3 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean over the cases and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 116/130, toms 95/151, rim 75/154, clap 103/131, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 117/131, toms 95/151, rim 75/154, clap 105/132, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 276 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: every dial at noon, no fade, clean, the accent dial at noon, retrig.
@@ -97,7 +97,8 @@ nothing on the unit, retrig is what plays.
 
 - **kit** ([plug.json](plug.json) `"tables"`, [dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)), one row
   per key: `sound` (one of the 11 or a kick variant), `accent` (velocity or full), `decay` (how far the sample voice's
-  Decay dial reaches), `level` (%: the clap 63), `choke` (none, closed,
+  Decay dial reaches), `level` (dB, −24 → +6: the snare +4, up to the toms' loudness;
+  the clap −4; the others 0), `choke` (none, closed,
   open), `transient` (the colour of Attack's transient, 0.5 → 8 kHz: BD and the pitched kick 2, toms 3 → 3.5, rim
   3.5, clap 4.5, SD 5), `tr_level` (its level, −12 → +12 dB: the clap +6, whose own bright noise
   masks it, the others 0). Live in the workbench (`npm run bench`, the **tables** section, following the key you play).
