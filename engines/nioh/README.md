@@ -10,7 +10,7 @@ Sustain (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 0 |
-| Slot | 7 (50 KB; 51,176 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,180 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -82,7 +82,7 @@ mode** knob in the workbench) reaches the engine as a parameter byte, read every
 
 - **retrig, mono**: one-shots. Note-offs do nothing; each sound ends itself (the drum envelope's end moves to now). In
   mono the OS cuts the track's previous hit (its own 8.7 ms fade).
-- **gate**: the note-off ends the hit with the `gate` tweak's fade (1 ms, an S-curve): a reversed kick released before
+- **gate**: the note-off ends the hit with the `gate` tweak's fade (1.5 ms, an S-curve): a reversed kick released before
   its click never reaches it.
 - **loop**: while the key is held, a synthesized sound starts again once it has fallen 42 dB under its peak (a roll at
   its own length: Decay sets the rate); a reversed kick starts again after its click, each click on its step (the
@@ -102,7 +102,7 @@ nothing on the unit, retrig is what plays.
   3.5, clap 4.5, SD 5), `tr_level` (its level, −12 → +12 dB: the clap +6, whose own bright noise
   masks it, the others 0). Live in the workbench (`npm run bench`, the **tables** section, following the key you play).
 - Tweaks ([plug.json](plug.json) `"tweaks"`): `level` (80 %), `samples` (+3 dB, 0 → +9: the hats' and cymbals'
-  level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1 ms, 1 → 500: the gate play mode's
+  level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1.5 ms, 1 → 500: the gate play mode's
   release, an S-curve), `silence` (−90 dB: a
   sound below it ends its voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255; past 40 the snare's cost would
   pass the OP-Z's limit), `rev_db` (36 dB, 12 → 60: how far under the hit the reversed kicks' swell starts), and

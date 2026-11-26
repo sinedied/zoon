@@ -41,7 +41,7 @@
     },
     {
       "name": "gate",
-      "default": 10,
+      "default": 15,
       "min": 10,
       "max": 5000,
       "unit": "ms",

@@ -23,7 +23,7 @@
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 909's: the knobs set the sound.
  *
  * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off (the
- * gate tweak's S-curve, 1 ms);
+ * gate tweak's S-curve, 1.5 ms);
  * loop rolls a held synthesized sound at its own length (a reversed kick on the steps) and holds a held sample's tail
  * on its loop.
  *
