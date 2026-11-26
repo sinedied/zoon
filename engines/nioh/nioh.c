@@ -866,6 +866,50 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
      * (noon, flat) .. 2 (bright) */
     fract32 genv = mulq(g0, g), denv = (mulq(g1, g) - genv) >> 6;
     int32_t tn = d2 >> 1, lp = m->lp;   /* 0 .. 2 in Q14 */
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    /* asm (the same bits: compare the outHash with NIOH_NO_ASM): 16-bit wrapping where the C's imul truncates (only
+     * xs, lp and y mod 2^16 reach the output), genv >= 0 (no -1 x -1 product). The next sample's address is made
+     * mid-loop, well before its loads. */
+    {
+        int32_t zero = 0, *rd = keep ? s_buf : &zero, rm = keep & 4;
+        fract32 *pp = s_buf;
+        uint32_t lk = (9480u << 16) | (uint16_t)lp, xt = (uint32_t)tn << 16;
+        int32_t t0, t1;
+        __asm__ volatile(
+            "I1 = %[rd];\n\t"
+            "M1 = %[rm];\n\t"
+            "I2 = %[pp];\n\t"
+            "%[t1] = %[q] >> 16;\n\t"
+            "%[pp] = %[t1];\n\t"
+            "%[pp] = %[dec] + (%[pp] << 1);\n\t"
+            "%[rd] = 64 (X);\n\t"
+            "LSETUP (1f, 2f) LC0 = %[rd];\n"
+            "1: %[xt].L = %[q].L >> 1 || %[t1] = W[%[pp]] (X) || NOP;\n\t"
+            "%[q] = %[q] + %[st] (NS) || %[t0] = W[%[pp] + 2] (X) || NOP;\n\t"
+            "%[t0].L = %[t0].L - %[t1].L (NS);\n\t"
+            "%[t0].L = %[t0].L * %[xt].L (T);\n\t"
+            "%[xt].L = %[t0].L + %[t1].L (NS);\n\t"
+            "%[t1] = %[q] >> 16;\n\t"
+            "%[pp] = %[t1];\n\t"
+            "%[t0].L = %[xt].L - %[lk].L (NS);\n\t"
+            "%[t0].L = %[t0].L * %[lk].H (T);\n\t"
+            "%[lk].L = %[lk].L + %[t0].L (NS);\n\t"
+            "%[t0].L = %[xt].L - %[lk].L (NS);\n\t"
+            "%[pp] = %[dec] + (%[pp] << 1);\n\t"
+            "%[t0] = %[t0].L * %[xt].H;\n\t"
+            "%[t0] = %[t0] >>> 15;\n\t"
+            "%[t0].L = %[t0].L + %[lk].L (NS) || %[t1] = [I1 ++ M1] || NOP;\n\t"
+            "%[t0] = %[t0].L * %[g].H;\n\t"
+            "%[t0] = %[t0] << 1;\n\t"
+            "%[t1] = %[t1] + %[t0] (S);\n"
+            "2: %[g] = %[g] + %[dg] (NS) || [I2++] = %[t1] || NOP;\n\t"
+            : [q] "+d"(q), [g] "+d"(genv), [lk] "+d"(lk), [xt] "+d"(xt), [t0] "=&d"(t0), [t1] "=&d"(t1),
+              [pp] "+a"(pp), [rd] "+a"(rd)
+            : [st] "d"(step), [dg] "d"(denv), [dec] "a"(s_dec), [rm] "a"(rm)
+            : "I1", "I2", "M1", "LC0", "LT0", "LB0", "memory");
+        lp = (int16_t)lk;
+    }
+#else
     const int16_t *dec = s_dec;
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         uint32_t i = (uint32_t)q >> 16;
@@ -876,6 +920,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
         genv += denv;
         q += step;
     }
+#endif
     m->lp = lp;
     m->env = end;
     return alive && end > silence_level();
