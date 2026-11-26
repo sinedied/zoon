@@ -545,7 +545,7 @@ typedef struct State {
     int16_t up;          /* the attack dial's upper half at the hit (0: none, .. 32767) */
     uint16_t tlen;       /* its transient's length (samples, from 1.45 ms in; set at its first block) */
     int16_t te, tf;      /* the transient's envelope and its factor a sample, Q15 */
-    int16_t ce, cp, cl;  /* the compressor: its detector, the hit's peak and the last block's (Q15 of s_buf) */
+    int16_t ce, cp, cl;  /* the compressor: its detector, the hit's peak and the blocks' held peak (Q15 of s_buf) */
     int16_t dlp;         /* the drive's split low-pass, Q15 */
     int32_t cg;          /* the compressor's gain at the last block's end (Q12) */
     uint8_t sound, key, track, choke, ending, start;
@@ -2642,8 +2642,10 @@ static fract32 q12_sh(int32_t g, int32_t sh)
 }
 
 /* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q15). With an attack,
- * the detector lags the fronts, which then pass at the make-up's gain: capped so the last block's peak l comes out at
- * most 6 dB over p (punch, not a hard clip). Without one the cap never acts (the curve keeps every level under p). */
+ * the detector lags the fronts, which then pass at the make-up's gain: capped so the blocks' held peak l comes out at
+ * most 6 dB over p (punch, not a hard clip; held: a slow kick's blocks alternate between crests and troughs, and a
+ * trough's peak would open the next block's gain). Without an attack the cap never acts (the curve keeps every level
+ * under p). */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_gain(int32_t dv, int32_t e, int32_t p, int32_t l)
 {
     int32_t tt = clampi(opz_tweak(OPZ_TWEAK_CMP_THR), 0, 48), tr = clampi(opz_tweak(OPZ_TWEAK_CMP_RATIO), 10, 200);
@@ -2966,7 +2968,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         end = fade_s(s->pos + OPZ_BLOCK_FRAMES - s->fpos, s->flen, s->fl0);
     }
     fract32 a0 = level, a1 = end;
-    int32_t cg = 4096, sh = 0;
+    int32_t cg = 4096, sh = 0, ex = 0;
     if (mode == 1) {
         comp_coefs();
         cg = comp_gain(sv, s->ce, s->cp, s->cl);
@@ -2981,16 +2983,31 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         while (sh < 8 && (4096 << sh) < gm) sh++;
         a0 = mulq(a0, q12_sh(s->cg, sh));
         a1 = mulq(a1, q12_sh(cg, sh));
+        /* s_buf's shift (the gain's octaves, rounded up) raises the held peak at most to full scale: past it the
+         * saturating shift would clip the crests; the octaves it leaves out (ex) ride on the output's gains */
+        if (mode == 1)
+            while (sh > 0 && (s->cl << sh) > 32767) {
+                sh--;
+                ex++;
+            }
     }
     s->cg = cg;
     fract32 gl = s->gains.l, gr = s->gains.r, gl1 = gl + (dl << 6), gr1 = gr + (dr << 6);
     int32_t l0 = mulq(a0, gl) >> 16, r0 = mulq(a0, gr) >> 16;
     int32_t l1 = mulq(a1, gl1) >> 16, r1 = mulq(a1, gr1) >> 16;
+    if (ex) {
+        l0 = clampi(l0 << ex, 0, 32767);
+        r0 = clampi(r0 << ex, 0, 32767);
+        l1 = clampi(l1 << ex, 0, 32767);
+        r1 = clampi(r1 << ex, 0, 32767);
+    }
     if (mode == 1) {
         int32_t pk = dyn_comp(sh), e = (s->ce * s_cmp.rel) >> 15;
         if (pk > e) e += ((pk - e) * s_cmp.att) >> 15;   /* att 32768: the peak at once */
         s->ce = (int16_t)e;
-        s->cl = (int16_t)pk;
+        e = (s->cl * 31831) >> 15;   /* the held peak: up at once, down with a 50 ms time constant (a slow kick's
+                                      * blocks alternate between its crests and troughs) */
+        s->cl = (int16_t)(pk > e ? pk : e);
         if (pk > s->cp) s->cp = (int16_t)pk;
     } else {
         if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */

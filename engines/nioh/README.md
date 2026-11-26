@@ -180,7 +180,11 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   from 1.45 ms in, decaying from its first sample, before the dynamics. At 255 it lifts the toms' highs by about
   12 dB over their first 12 ms and the clap's attack by about 7 dB.
 - **Sustain**: the compressor's detector is the block's peak, one block late, with its attack and release; its
-  threshold is relative to the hit's peak, so every sound gets the same treatment at any velocity. The drive is
+  threshold is relative to the hit's peak, so every sound gets the same treatment at any velocity. With an attack,
+  the fronts' cap is measured against a held block peak (up at once, down over 50 ms: a kick's slow cycles put a
+  crest in one block and a trough in the next, and a trough must not open the next block's gain). The gain's whole
+  octaves raise the voice as a saturating shift, at most to full scale at that held peak; the octaves past it ride on
+  the output's gains, so a raised crest is never clipped. The drive is
   x (0.75 − x²/4) with a bias for even harmonics (it grows over the first 12 dB of boost): one curve for both halves;
   the crunch half differs by what goes in, a one-pole split (`xover`) sending up to half the lows round the clip clean
   while the rest is pushed much harder (a Tube Screamer's trick: hard mids, round lows). Make-up tables per sound
