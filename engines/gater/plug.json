@@ -2,7 +2,7 @@
   "name": "gater",
   "kind": "fx",
   "tape": true,
-  "summary": "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds, retrigs, silences or ratchets.",
+  "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
   "engine_version": 7,
   "plug": {
@@ -15,17 +15,15 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "sequenced trance gate",
-    "p1": {
-      "text": "How much of each retrig, ratchet or ping-pong hit stays open: 2 to 100 %. Holds follow the note's length."
-    },
-    "p2": { "text": "Gate edges: hard at 0, then softer up to a pumping swell." },
+    "type": "pumping trance gate",
+    "p1": { "text": "Open length of each hit. Holds last the whole note." },
+    "p2": { "text": "Gate edges, from hard to a pumping swell." },
     "knobs": {
-      "level": { "name": "dry/wet", "text": "The marked tracks as without tape at 0, only the gated signal at 255." }
+      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." }
     },
     "keys": {
       "name": "gate",
-      "text": "The tracks pass until a note plays: white keys hold them (lower octave) or retrig each step (upper) at a volume or side, or cut them; black keys ratchet them."
+      "text": "Gate pattern for the note's length; with no note the tracks pass untouched."
     }
   },
   "tables": [
