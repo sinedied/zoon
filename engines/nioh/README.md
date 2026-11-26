@@ -1,8 +1,8 @@
 # nioh
 
 A TR-909 kit for the kick, snare, perc and sample tracks: the 909's eleven sounds in its panel's order on the white
-keys, their accented hits on the black keys, two kick layers (BD + CH, BD + crash) and a rim + clap
-layer. Bass drum, snare, toms, rim shot and clap are synthesized after measurements of TR-909 models; the hats and
+keys, their accented hits on the black keys, and three more kicks: one pitched in semitones and two played backwards
+(one of them pitched), their swell landing the click on a step. Bass drum, snare, toms, rim shot and clap are synthesized after measurements of TR-909 models; the hats and
 cymbals play the 909's own samples, their tails looped to their full length. The knobs are the 909's dials (tune, the
 second dial, decay, the accent) plus two split ones: Attack (a fade-in, then reversed samples and noise transients) and
 Sustain (a compressor, then a drive).
@@ -10,23 +10,23 @@ Sustain (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 0 |
-| Slot | 7 (50 KB; 51,188 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,176 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
-| P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10 ([per sound](#the-knobs-per-sound)) |
-| P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread) |
-| Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The rim + clap layer has none |
-| Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra) |
+| P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
+| P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread, the pitched kicks' sweep) |
+| Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The reversed kicks have none: they end on their own click |
+| Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra; the pitched kick: the 909's range on the first half, then on to a long boom; the reversed kicks: their length, 1 → 16 steps at the tempo) |
 | Sustain | 0: the clean 909. 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), each hit's level held per sound (its first 100 ms as loud as the clean hit; the tails come out louder). Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
 | Release | the 909's Accent dial: how much an accent adds (level, and a harder thud and snap on BD and SD) |
 | Velocity | the accent: up to 100 (the step default) a plain hit, quieter below for ghost notes; 100 → 127 a growing accent; the black keys always fully accented. Velocity and accent also drive the drive harder |
-| Play modes | the drum play mode (the note style): retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held synthesized sound at its own length (Decay sets it) and holds a held cymbal's or hat's tail on its loop ([below](#play-modes)) |
-| Choke | a closed hat (F4, F♯4, and BD + CH on C5) cuts the open hats ringing on its track: a 2.9 ms fade |
+| Play modes | the drum play mode (the note style): retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held synthesized sound at its own length (Decay sets it; a reversed kick on the steps) and holds a held cymbal's or hat's tail on its loop ([below](#play-modes)) |
+| Choke | a closed hat (F4, F♯4) cuts the open hats ringing on its track: a 2.9 ms fade |
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 3 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 79/109, SD 117/129, toms 101/150, rim 84/152, clap 111/130, hats and cymbals 79–82/90–104, rim + clap 135/154, BD + CH 129/159, BD + crash 127/156. Attack's upper half adds up to 15 on the hats and cymbals (played backwards: CH 97/117) and up to 7 on the others (SD 123/141, clap 118/130); the loop mode up to 3 more (SD 125/142, rim + clap 138/155); the worst block: 163 (BD + CH in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three: timed as if it never stopped, BD + CH's worst block reaches 165 (167 in loop mode with Attack 255). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
-| State | 272 of the 280 bytes per voice |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 116/130, toms 95/151, rim 75/154, clap 103/131, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| State | 276 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: every dial at noon, no fade, clean, the accent dial at noon, retrig.
 Drum tracks apply index 0.
@@ -46,15 +46,16 @@ velocity accents).
 | 5 | A3 | LT | | 17 | A4 | crash |
 | 6 | A♯3 | LT accent | | 18 | A♯4 | crash accent |
 | 7 | B3 | MT | | 19 | B4 | ride |
-| 8 | C4 | HT | | 20 | C5 | BD + CH (the closed hat chokes the open hats) |
+| 8 | C4 | HT | | 20 | C5 | BD pitch |
 | 9 | C♯4 | HT accent | | 21 | C♯5 | CP accent |
-| 10 | D4 | RS | | 22 | D5 | BD + crash |
+| 10 | D4 | RS | | 22 | D5 | BD rev pitch (reversed) |
 | 11 | D♯4 | RS accent | | 23 | D♯5 | ride accent |
-| 12 | E4 | CP | | 24 | E5 | RS + CP (the rim's three low modes under the clap) |
+| 12 | E4 | CP | | 24 | E5 | BD rev (reversed) |
 
-The layers play both sounds from one voice: the dials act on both (P1 tunes the kick and the sample's rate, Decay
-sets the kick's body and the sample's VCA); Attack's upper half gives the kick a short tick (up to 2.9 ms), the sample
-stays forwards.
+The three kicks on C5, D5 and E5 are the 909's kick model. The pitched kick plays it in semitones, its sweep and decay
+stretched further than the 909's dials go. The reversed ones play it backwards: a swell from 36 dB under the hit (the
+`rev_db` tweak) rising into the click, which lands on a step: Decay sets the length, 1 → 16 steps at the sequencer's
+tempo, from the hit to the click. Engines don't see the swing: on a swung step the click lands a few ms off it.
 
 ## The knobs per sound
 
@@ -70,6 +71,9 @@ per step), as the 909's dials act on every step of its pattern. \* = not on a 90
 | CP | both filters\*, ±1 octave | the spread\* of its bursts: one clap → as fitted (noon) → twice as wide | the room's tail\*: ×0 → ×1 (noon) → ×3 |
 | CH, OH | the playback rate\*, ±6 semitones | tone\*: dark ↔ bright, flat at noon | CH 15 → 150 ms, OH 60 ms → 1.2 s |
 | crash, ride | the 909's Tune (its ROM clock), ±6 semitones: pitch and length together | tone\*, as the hats | an extra\*: 120 ms → 6 s |
+| BD pitch | the pitch\*: 25 semitones, G♯0 → G♯1 (noon, 0.2 semitone under the 909's) → G♯2 | the sweep\*: none (a pure sub) → the 909's (noon) → deeper and longer (×10, a 50 ms time constant: a zap) | the 909's 10 → 94 ms on the first half, then a boom: on to 300 ms (2 s to −60 dB) |
+| BD rev pitch | as BD pitch | as BD pitch | the length\*: 1 → 16 steps, from the hit to the click |
+| BD rev | as BD | as BD | the length\*, as BD rev pitch |
 
 ## Play modes
 
@@ -78,9 +82,11 @@ mode** knob in the workbench) reaches the engine as a parameter byte, read every
 
 - **retrig, mono**: one-shots. Note-offs do nothing; each sound ends itself (the drum envelope's end moves to now). In
   mono the OS cuts the track's previous hit (its own 8.7 ms fade).
-- **gate**: the note-off ends the hit with the `gate` tweak's fade (1 ms, an S-curve).
-- **loop**: while the key is held, a synthesized sound (and the layers) starts again once it has fallen 42 dB under
-  its peak (a roll at its own length: Decay sets the rate); a hat or cymbal plays its loop on at the level it has
+- **gate**: the note-off ends the hit with the `gate` tweak's fade (1 ms, an S-curve): a reversed kick released before
+  its click never reaches it.
+- **loop**: while the key is held, a synthesized sound starts again once it has fallen 42 dB under its peak (a roll at
+  its own length: Decay sets the rate); a reversed kick starts again after its click, each click on its step (the
+  next swell a few ms shorter, so the roll keeps to the grid); a hat or cymbal plays its loop on at the level it has
   reached, then decays from the note-off. Released early, both play as one-shots.
 
 **Not yet proven on hardware:** the bytes the OS gives each mode (0, 64, 128, 192 in the simulator and the
@@ -90,16 +96,17 @@ nothing on the unit, retrig is what plays.
 ## Tables and tweaks
 
 - **kit** ([plug.json](plug.json) `"tables"`, [dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)), one row
-  per key: `sound` (one of the 11, the rim + clap layer or a kick layer), `accent` (velocity or full), `decay` (how far
-  the Decay dial reaches), `level` (%: the clap and the rim + clap 63), `choke` (none, closed,
-  open), `transient` (the colour of Attack's transient, 0.5 → 8 kHz: BD and the kick layers 2, toms 3 → 3.5, rim
+  per key: `sound` (one of the 11 or a kick variant), `accent` (velocity or full), `decay` (how far the sample voice's
+  Decay dial reaches), `level` (%: the clap 63), `choke` (none, closed,
+  open), `transient` (the colour of Attack's transient, 0.5 → 8 kHz: BD and the pitched kick 2, toms 3 → 3.5, rim
   3.5, clap 4.5, SD 5), `tr_level` (its level, −12 → +12 dB: the clap +6, whose own bright noise
   masks it, the others 0). Live in the workbench (`npm run bench`, the **tables** section, following the key you play).
 - Tweaks ([plug.json](plug.json) `"tweaks"`): `level` (80 %), `samples` (+3 dB, 0 → +9: the hats' and cymbals'
   level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1 ms, 1 → 500: the gate play mode's
   release, an S-curve), `silence` (−90 dB: a
   sound below it ends its voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255; past 40 the snare's cost would
-  pass the OP-Z's limit), and Sustain's:
+  pass the OP-Z's limit), `rev_db` (36 dB, 12 → 60: how far under the hit the reversed kicks' swell starts), and
+  Sustain's:
   - `cmp_thr` (24 dB, 0 → 48) and `cmp_ratio` (5:1, 1 → 20): the compressor's threshold under each hit's peak and
     its ratio at Sustain 128 (the knob sweeps both from nothing); the make-up is automatic: it keeps the peak,
     threshold × (1 − 1 / ratio) under it (+19 dB at the defaults, up to +46);
@@ -113,9 +120,9 @@ nothing on the unit, retrig is what plays.
     at 255).
 
   The make-up follows the boost (tables measured per sound up to +84 dB at a 160 Hz split): each hit's loudest 100 ms
-  holds within 1.5 dB of the clean hit's at any `sat` and `drive` (2.6 dB for the layered keys), a little louder at
-  Decay 128 and quieter at 255 (one table for both ends of Decay); moving `xover` to its ends moves it 1 dB at most,
-  BD + CH up to 4 dB at 2000 Hz and Sustain 255.
+  holds within 1.5 dB of the clean hit's at any `sat` and `drive`, a little louder at Decay 128 and quieter at 255
+  (one table for both ends of Decay; the reversed kicks take BD's, within 0.5 dB of their own); moving `xover` to its
+  ends moves it 1 dB at most.
 
 ## Drum tracks, and what that means here
 
@@ -138,7 +145,8 @@ low velocity, the accent dial at 0 and 255), `choke` (an open hat cut by a close
 another), `poly` (more hits than voices), `retrig` (hats, cymbals and a tom struck again while ringing, reversed ones too, then
 the mono mode), `modes` (gate and loop), `attack` (both halves on every model), `drive` (Sustain 0, 64, 128, 129, 192
 and 255), `switch` (Sustain leaving the compressor mid-hit, into the drive and to clean, and back), `groove` (all four
-drum tracks through the OP-Z's chain).
+drum tracks through the OP-Z's chain), `kicks` (the pitched kick over P1, P2 and Decay; the reversed kicks 1, 4 and 16
+steps long, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm).
 
 ## How it works
 
@@ -150,6 +158,13 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   lead-in, a sharp negative spike (the thud, Attack's click), an onset pulse and the body starting in its negative
   lobe 2.7 ms after the trigger, plus the 909's noise (white, low-passed at ~3 kHz, 1.5 ms). Within 1 dB of the
   model's envelope, the same pitch track.
+- **The kick variants**: the BD model. The pitched kick scales both ends of its sweep by a semitone factor (from G♯1,
+  51.9 Hz), P2 sets the sweep's depth and time. The reversed kicks render the forward kick backwards, a block at a
+  time: each block computes the 64 samples before the last one's, every state at their start in closed form (the
+  sweep, the amplitude, the thump, the onset pulse and the noise are exponentials; the oscillator's phase is the
+  integral of its sweep), its increments fitted to end on the phase the later block started from (no seam, and the
+  phase lands on the forward kick's start, within a few degrees of it), then reverses the block. The amplitude's
+  time constant comes from the length, so the swell always rises `rev_db` into the hit.
 - **SD**: two swept oscillators as their seven strongest partials and
   intermodulation products, each with its own fitted envelope; the snappy noise (coloured around 7 kHz by two
   biquads, a 3.6 ms rise, a crack and a ~100 ms tail) with three short transients (750 Hz, 1.45 kHz, 5.1 kHz) as
@@ -177,7 +192,7 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   and its and the open hat's envelopes are smoothed (a local quadratic fit over ~130 ms): a ratio of two rough ones
   stamps the beats of one moment onto the material of another, a tremolo the source doesn't have.
 - **Attack's upper half**: the hats and cymbals start up to their whole stored part from the hit and play backwards
-  into it (a mirrored VCA); the synthesized sounds add a burst of band-passed noise (a 1024-sample table made at
+  into it (a mirrored VCA); the synthesized sounds add a burst of band-passed noise (a 512-sample table made at
   start, soft-clipped to a 5 dB crest so it carries 4 dB more energy under the same peak, read at the key's colour),
   from 1.45 ms in, decaying from its first sample, before the dynamics. At 255 it lifts the toms' highs by about
   12 dB over their first 12 ms and the clap's attack by about 7 dB.
@@ -217,5 +232,6 @@ What keeps it within an OP-Z voice:
   loops (oscillators, tanh stages, noise band, click, interpolation). Filter states that only reach the output
   through 16-bit multiplies run in 16 bits. Each has its C twin (the goldens and the simulator run it); with
   `--define NIOH_NO_ASM` the device build runs the C: `opz cycles --json` gives the same `outHash` on every case.
-- **Code space**: rarely-run set-up code (the hit's start, the toms' factors, the rim's coefficients, the fades) is
-  compiled for size, the kit table is stored as bytes.
+- **Code space**: rarely-run set-up code (the hit's start, the toms' factors, the rim's coefficients, the kick's
+  per-block set-up, the fades) is compiled for size, the kit table is stored as bytes, the reversed kicks share BD's
+  make-up table.

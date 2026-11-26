@@ -1,6 +1,6 @@
-# nioh: Attack's two halves on every model (BD, SD, LT, RS, CP, CH, OH, crash, ride, BD + CH, RS + CP): 0 and 100
+# nioh: Attack's two halves on every model (BD, SD, LT, RS, CP, CH, OH, crash, ride, BD pitch, BD rev): 0 and 100
 # (the fade-in's range), then 160 and 255 (samples reversed from a later start, synthesized sounds with a growing
-# noise transient; the layers' kick a short tick).
+# noise transient; none on the reversed kick, which ends on its own click).
 tempo 120
 steps 176
 tail 2.5

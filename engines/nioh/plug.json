@@ -122,6 +122,14 @@
       "max": 40,
       "unit": "ms",
       "description": "the attack transient's length at Attack 255 (from 1 ms just above 128); over 40 ms the snare's cost would pass the OP-Z's limit"
+    },
+    {
+      "name": "rev_db",
+      "default": 36,
+      "min": 12,
+      "max": 60,
+      "unit": "dB",
+      "description": "the reversed kicks' swell: how far under the hit it starts"
     }
   ],
   "tables": [
@@ -149,11 +157,11 @@
         "crash",
         "crash accent",
         "ride",
-        "BD + CH",
+        "BD pitch",
         "CP accent",
-        "BD + crash",
+        "BD rev pitch",
         "ride accent",
-        "RS + CP"
+        "BD rev"
       ],
       "columns": [
         {
@@ -172,9 +180,9 @@
             "OH",
             "crash",
             "ride",
-            "RS + CP",
-            "BD + CH",
-            "BD + crash"
+            "BD pitch",
+            "BD rev pitch",
+            "BD rev"
           ],
           "description": "which of the 909's sounds the key plays"
         },
@@ -242,11 +250,11 @@
         [9, 0, 100, 100, 0, 40, 0],
         [9, 1, 100, 100, 0, 40, 0],
         [10, 0, 100, 100, 0, 40, 0],
-        [12, 0, 100, 100, 1, 20, 0],
+        [11, 0, 100, 100, 0, 20, 0],
         [6, 1, 100, 63, 0, 45, 0],
-        [13, 0, 100, 100, 0, 20, 0],
+        [12, 0, 100, 100, 0, 20, 0],
         [10, 1, 100, 100, 0, 40, 0],
-        [11, 0, 100, 63, 0, 45, 0]
+        [13, 0, 100, 100, 0, 20, 0]
       ]
     }
   ]

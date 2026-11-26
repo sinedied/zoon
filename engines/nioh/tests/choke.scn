@@ -1,5 +1,4 @@
-# nioh: a closed hat (F4, Gb4, and the BD + CH key, C5) cuts the open hat ringing on its track, not one on another
-# track.
+# nioh: a closed hat (F4, and its accent, Gb4) cuts the open hat ringing on its track, not one on another track.
 tempo 120
 steps 32
 tail 1.5
@@ -9,7 +8,7 @@ note 0 G4 1 110
 note 1 F4 1 110
 expect idle 4
 note 8 G4 1 110
-note 9 C5 1 110
+note 9 Gb4 1 110
 expect idle 18
 note 24 G4 1 110
 track snare

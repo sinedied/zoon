@@ -1,17 +1,20 @@
 /*
  * nioh — a TR-909 kit for the OP-Z's drum tracks (kick, snare, perc, sample): the 909's eleven sounds on the
- * white keys in its panel's order, their accented hits on the black keys, two kick layers and a rim + clap layer.
+ * white keys in its panel's order, their accented hits on the black keys, a pitched kick and two reversed ones.
  *
  *   keys     F3 BD, G3 SD, A3 LT, B3 MT, C4 HT, D4 RS, E4 CP, F4 CH, G4 OH, A4 crash, B4 ride; each black key plays the
- *            white key on its left fully accented (C#5 the clap, D#5 the ride); C5 BD + CH (choking the open hat),
- *            D5 BD + crash, E5 rim and clap together. Octave presses move the kit 12 semitones.
- *   P1       tune: the 909's Tune dial (0 = 0, 128 = noon, 255 = 10); the hats', the rim's and the clap's are extras
+ *            white key on its left fully accented (C#5 the clap, D#5 the ride); C5 the kick pitched in semitones,
+ *            D5 that kick reversed, E5 the 909's kick reversed (its click on a step). Octave presses move the kit 12
+ *            semitones.
+ *   P1       tune: the 909's Tune dial (0 = 0, 128 = noon, 255 = 10); the hats', the rim's and the clap's are extras;
+ *            the pitched kicks' pitch
  *   P2       the 909's second dial: BD attack, SD snappy; toms the sweep's depth, RS and the cymbals a tone, CP the
- *            spread of its bursts (extras)
+ *            spread of its bursts, the pitched kicks' sweep (extras)
  *   attack   0 .. 128 a fade-in (0 .. 100 ms); 129 .. 255 the samples play reversed from a later start, the
  *            synthesized sounds get a noise transient, 1 ms at -12 dB to 30 ms (the tr_len tweak) at full level
  *            (the kit's colour and level)
- *   decay    the 909's Decay dial (SD: its Tone; RS: the ring; CP: the tail; crash and ride: an extra)
+ *   decay    the 909's Decay dial (SD: its Tone; RS: the ring; CP: the tail; crash and ride: an extra); the reversed
+ *            kicks' length, 1 .. 16 steps at the tempo
  *   sustain  0 the clean 909; 1 .. 128 a compressor that keeps each hit's peak (punch, then raised tails);
  *            129 .. 255 a drive, warm then crunched (lows split off and pushed), loudness held
  *   release  the 909's Accent dial: how much an accent adds (level and, on BD and SD, punch)
@@ -20,8 +23,9 @@
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 909's: the knobs set the sound.
  *
  * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off (the
- * gate tweak's S-curve, 10 ms);
- * loop rolls a held synthesized sound at its own length and holds a held sample's tail on its loop.
+ * gate tweak's S-curve, 1 ms);
+ * loop rolls a held synthesized sound at its own length (a reversed kick on the steps) and holds a held sample's tail
+ * on its loop.
  *
  * BD, SD, toms, RS and CP are synthesized (our own fixed-point DSP, after measurements of TR-909 models); CH, OH,
  * crash and ride play TR-909 samples (samples.h: 4.25 bits a sample, decoded as they play; the long ones store their
@@ -40,7 +44,7 @@
 #include "opz_tweak.h"
 #include "samples.h"
 
-enum { BD, SD, LT, MT, HT, RS, CP, CH, OH, CRASH, RIDE, RSCP, BDCH, BDCR, SOUNDS };
+enum { BD, SD, LT, MT, HT, RS, CP, CH, OH, CRASH, RIDE, BDP, BDRP, BDR, SOUNDS };   /* BDP .. BDR: the kick pitched, reversed */
 enum { CHOKE_NONE, CHOKE_CLOSED, CHOKE_OPEN };
 
 _Static_assert(OPZ_TABLE_KIT_ROWS == 24, "the kit table has one row per key");
@@ -82,7 +86,7 @@ __attribute__((noinline)) static uint32_t exp2q(int32_t x) { return opz_exp2_q16
 __attribute__((noinline)) static fract32 mulq(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
 __attribute__((noinline)) static fract32 recipq(int32_t m) { return opz_recip_q31(m); }
 /* opz_div_one_by on recipq: the reciprocal's code once in the slot, not twice. */
-__attribute__((noinline)) static uint32_t div1(uint32_t n)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static uint32_t div1(uint32_t n)
 {
     if (n <= 1) return 0x7fffffffu;
     if (n > 0x7fffffffu) return 0;
@@ -128,10 +132,10 @@ static inline __attribute__((always_inline)) fract32 decay_u_in(uint32_t u)
     return c >= 0x10000u ? OPZ_ONE : (fract32)(c << 15);
 }
 
-__attribute__((noinline)) static fract32 decay_u(uint32_t u) { return decay_u_in(u); }
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 decay_u(uint32_t u) { return decay_u_in(u); }
 
 /* u = 64 / tau for a time constant of 2^(l / 256) samples, Q24. */
-static uint32_t decay_l2u(int32_t l) { return exp2q((14 * 256 - clampi(l, 4 * 256, 4600)) << 8); }
+__attribute__((optimize("Os"))) static uint32_t decay_l2u(int32_t l) { return exp2q((14 * 256 - clampi(l, 4 * 256, 4600)) << 8); }
 
 __attribute__((noinline)) static fract32 decay64(int32_t l) { return decay_u(decay_l2u(l)); }
 
@@ -319,7 +323,8 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_factor
  * sweep's time (6.8 .. 29 ms). The amplitude holds, then decays (Decay: 10 .. 94 ms, the hold 0.67 of it), with a
  * small DC thump riding on it. The hit: a 2 ms rise into a sharp negative spike (the thud, Attack's click), an onset
  * pulse and the body starting in its negative lobe 2.7 ms after the trigger; and the 909's filtered noise, which
- * Attack adds too. */
+ * Attack adds too. The variants: BDP and BDRP pitched in semitones, P2 their sweep; BDRP and BDR played backwards, a
+ * block at a time from closed forms (bd_setup), a swell into the click. */
 
 static const int16_t s_bd_thud[144] = { 0, 281, 545, 795, 1030, 1251, 1460, 1657, 1842, 2017, 2182, 2337, 2484, 2622, 2752, 2874, 2990, 3099, 3201, 3298, 3389, 3475, 3556, 3632, 3704, 3772, 3836, 3896, 3953, 4006, 4057, 4104, 4149, 4191, 4231, 4269, 4304, 4337, 4369, 4398, 4426, 4453, 4477, 4501, 4523, 4543, 4563, 4581, 4599, 4615, 4631, 4645, 4659, 4672, 4684, 4695, 4706, 4716, 4726, 4735, 4744, 4752, 4759, 4766, 4773, 4780, 4786, 4791, 4796, 4801, 4806, 4811, 4815, 4819, 4823, 4826, 4829, 4832, 4835, 4838, 4841, 4843, 4846, 4848, 4850, 4852, 4854, 4855, 4857, 4858, 4860, 4861, 4825, -887, -11797, -21374, -22853, -20221, -17892, -15831, -14007, -12394, -10966, -9703, -8586, -7597, -6722, -5947, -5262, -4656, -4120, -3645, -3225, -2854, -2525, -2234, -1977, -1749, -1548, -1370, -1212, -1072, -949, -839, -743, -657, -581, -515, -455, -403, -356, -315, -279, -247, -218, -193, -171, -151, -134, -118, -105, -93, -82, -73 };
 static const int16_t s_bd_tau[5] = { 2108, 2236, 2363, 2520, 2648 };   /* the sweep's time constant at tune 0, 2.5, 5, 7.5, 10 */
@@ -338,6 +343,8 @@ typedef struct Kick {
     int32_t pa, pb;      /* the onset pulse's two exponentials, Q15 */
     fract32 nz, lp;      /* the attack noise's envelope and low-pass */
     int32_t zq;          /* the oscillator's last quarter-rate value */
+    uint32_t len, step;  /* reversed: the forward kick's samples it plays (0: forward) and a step's */
+    int16_t la;          /* reversed: the swell's time constant, Q8 log2 of samples */
     uint16_t blocks;
 } Kick;
 
@@ -395,7 +402,6 @@ typedef struct Snare {
 
 #define RS_MODES 5
 #define RS_HI    4          /* the crack (3 kHz), at full rate; the others at a quarter rate */
-#define RS_LAYER 3          /* the modes in the RS + CP key: the quarter-rate ones under 500 Hz (the clap covers 1 kHz) */
 
 typedef struct RsMode {
     uint16_t hz4;           /* Hz, Q4 */
@@ -452,11 +458,6 @@ typedef struct Clap {
     uint32_t key;           /* the tune dial and pitch they were made for */
 } Clap;
 
-typedef struct RimClap {
-    Rim rs;
-    Clap cp;
-} RimClap;
-
 
 /* ---- the sample voice (CH, OH, crash, ride) ------------------------------------------------------------------- */
 
@@ -472,12 +473,6 @@ typedef struct Smp {
     uint8_t which;       /* SMP_CH .. SMP_RIDE */
     uint8_t rev;         /* played backwards (the attack dial's upper half) */
 } Smp;
-
-/* The BD + CH and BD + crash keys: the kick where a kick is (u.bd), the sample voice after it. */
-typedef struct KickSmp {
-    Kick bd;
-    Smp smp;
-} KickSmp;
 
 /* The VCA's decay by sound: the dial's ends (0.1 ms), as Q8 log2 of samples (initModule). */
 static const uint16_t s_smp_decay[4][2] = {
@@ -555,6 +550,7 @@ typedef struct State {
     uint8_t off;            /* onNoteOff came for this hit */
     int16_t hp;             /* the hit's block peak so far (Q15 of s_buf): the loop mode's roll restarts under -40 dB */
     int16_t fl0;            /* the level an end's fade started from (Q15; 0: none): its S-curve's start */
+    int16_t rlag;           /* a reversed kick rolling in the loop mode: how late its hit starts after its step */
     uint16_t flen;          /* its length, samples */
     uint32_t fpos;          /* where it started */
     union {
@@ -562,8 +558,8 @@ typedef struct State {
         Tom tom;
         Kick bd;
         Snare sd;
-        RimClap rc;
-        KickSmp ks;
+        Rim rs;
+        Clap cp;
     } u;
 } State;
 
@@ -647,13 +643,14 @@ static fract32 silence_level(void) { return 1 << (31 - (clampi(-opz_tweak(OPZ_TW
 
 /* ---- the attack's transient (its upper half, on the synthesized sounds) ----------------------------------------
  * A burst of noise band-passed around 4-5 kHz (two state-variable band-passes, then a soft clip that packs 4 dB more
- * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 1024 samples, 15 ms at 8 kHz),
+ * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 512 samples, which a transient
+ * at the kit's colours (up to 5 kHz, 30 ms) never comes round to),
  * read at the key's colour over that (the kit table's `transient`), from 1 ms and -12 dB (the dial just above 128) to
  * the tr_len tweak (30 ms, 40 at most: the snare's cost) and full level (255), at the key's tr_level (-12 .. +12 dB;
  * the clap +6: its own noise masks it): decaying e^(-4 n / length),
  * sharp from its first sample, added to the sound before the dynamics (velocity and the drive see it). */
 
-#define TR_LEN 1024
+#define TR_LEN 512
 static int8_t s_tr_tab[TR_LEN];
 
 __attribute__((optimize("Os"))) static void tr_init(void)
@@ -680,12 +677,11 @@ __attribute__((optimize("Os"))) static void tr_init(void)
 }
 
 /* The transient into s_buf (added), from the hit's second block (1.45 ms in: within every attack, and the first block
- * is a hit's costliest; a kick layer's from its first, a tick of at most 2.9 ms: its onset's blocks after are the
- * costliest): up 1 .. 32767 (the dial's upper half), colour in 0.1 kHz, level in dB. Its length, level and factor are
+ * is a hit's costliest): up 1 .. 32767 (the dial's upper half), colour in 0.1 kHz, level in dB. Its length, level and factor are
  * made at its first block, its envelope carried in the state (Q15 of x 4: +12 dB, saturating). */
 __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t db)
 {
-    uint32_t off = s->sound >= BDCH ? 0 : OPZ_BLOCK_FRAMES, n0 = s->pos - off;
+    uint32_t n0 = s->pos - OPZ_BLOCK_FRAMES;
     if (n0 >= s->tlen) {   /* over: no more calls (tlen 0) */
         s->tlen = 0;
         return;
@@ -694,7 +690,6 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
         int32_t up = s->up;
         int32_t l2 = log2_q8((uint32_t)clampi(opz_tweak(OPZ_TWEAK_TR_LEN), 2, 40));
         uint32_t len = mulsat(44u, exp2q((up * l2) >> 7));    /* 44 x tr_len^up samples: 1 ms .. tr_len */
-        if (!off && len > 85) len = 85;                       /* a kick layer: a tick in its first blocks (2.9 ms) */
         uint32_t k = ((div1(len) >> 15) * 378197u) >> 16;    /* 4 log2(e) / len, Q16 octaves a sample */
         s->tlen = (uint16_t)(len + (len >> 1));               /* -52 dB */
         uint32_t g = exp2q((clampi(db, -12, 12) - 12) * 10885) >> 1;   /* 2^((dB - 12) / 6.02), Q15 */
@@ -702,11 +697,11 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
         s->tf = (int16_t)(exp2q(-(int32_t)k) >> 1);           /* a sample's factor, Q15 */
     }
     int32_t e = s->te, f = s->tf;
-    uint32_t inc = (uint32_t)clampi(colour, 5, 80) * 19418u, ph = n0 * inc;   /* colour / 5.4 kHz, Q22: wraps */
-    int32_t v = s_tr_tab[ph >> 22];
+    uint32_t inc = (uint32_t)clampi(colour, 5, 80) * 38836u, ph = n0 * inc;   /* colour / 5.4 kHz, Q23: wraps */
+    int32_t v = s_tr_tab[ph >> 23];
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {   /* each value read a sample ahead (the address is ready) */
         ph += inc;
-        int32_t vn = s_tr_tab[ph >> 22];
+        int32_t vn = s_tr_tab[ph >> 23];
         s_buf[j] = opz_add_q31(s_buf[j], opz_shl_q31(mul16(v, e), 9));
         e = M16(e, f);
         v = vn;
@@ -718,20 +713,15 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
 /* ---- per-sound starts and blocks -------------------------------------------------------------------------------
  * A block function writes the voice's mono signal (half scale) into s_buf and returns 0 once its sound is over. */
 
-static const uint8_t s_smp_of[SOUNDS] = { [CH] = SMP_CH, [OH] = SMP_OH, [CRASH] = SMP_CRASH, [RIDE] = SMP_RIDE,
-                                          [BDCH] = SMP_CH, [BDCR] = SMP_CRASH };
-
-/* The hit's sample voice: its own, or a kick layer's. */
-static Smp *smp_of(State *s) { return s->sound >= BDCH ? &s->u.ks.smp : &s->u.smp; }
 
 /* att: the attack dial's upper half (0 .. 32767): played backwards from 30 ms (just above the half) to the whole stored
  * sound (at 255), ending on the hit. */
 __attribute__((noinline)) static void smp_start(State *s, int32_t att)
 {
-    Smp *m = smp_of(s);
-    const SmpInfo *in = &s_smp_info[s_smp_of[s->sound]];
+    Smp *m = &s->u.smp;
+    const SmpInfo *in = &s_smp_info[s->sound - CH];
     opz_clear(m, sizeof *m);
-    m->which = s_smp_of[s->sound];
+    m->which = (uint8_t)(s->sound - CH);
     m->xf = -1;
     m->env = OPZ_ONE;
     m->rnd = s->seed;
@@ -782,12 +772,10 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 smp_rev
     return v >= 0x10000u ? OPZ_ONE : (fract32)(v << 15);
 }
 
-/* The sample voice, written into s_buf, or added (a kick layer's). hold: the key is held in the loop play mode (the
- * tail loops at its level). */
+/* The sample voice, written into s_buf. hold: the key is held in the loop play mode (the tail loops at its level). */
 __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params, uint32_t pitch, int hold)
 {
-    Smp *m = smp_of(s);
-    fract32 keep = s->sound >= BDCH ? -1 : 0;   /* what of s_buf stays: all (a layer) or none */
+    Smp *m = &s->u.smp;
     const SmpInfo *in = &s_smp_info[m->which];
     const uint8_t *base = s_smp_data + (uint32_t)in->first * SMP_BLOCK_BYTES;
     uint32_t len = (uint32_t)in->blocks * SMP_BLOCK, x = in->xfade, stop = (len < in->end ? len : in->end) - x;
@@ -872,13 +860,11 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
      * xs, lp and y mod 2^16 reach the output), genv >= 0 (no -1 x -1 product). The next sample's address is made
      * mid-loop, well before its loads. */
     {
-        int32_t zero = 0, *rd = keep ? s_buf : &zero, rm = keep & 4;
+        int32_t *rd;
         fract32 *pp = s_buf;
         uint32_t lk = (9480u << 16) | (uint16_t)lp, xt = (uint32_t)tn << 16;
         int32_t t0, t1;
         __asm__ volatile(
-            "I1 = %[rd];\n\t"
-            "M1 = %[rm];\n\t"
             "I2 = %[pp];\n\t"
             "%[t1] = %[q] >> 16;\n\t"
             "%[pp] = %[t1];\n\t"
@@ -899,15 +885,14 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
             "%[pp] = %[dec] + (%[pp] << 1);\n\t"
             "%[t0] = %[t0].L * %[xt].H;\n\t"
             "%[t0] = %[t0] >>> 15;\n\t"
-            "%[t0].L = %[t0].L + %[lk].L (NS) || %[t1] = [I1 ++ M1] || NOP;\n\t"
+            "%[t0].L = %[t0].L + %[lk].L (NS);\n\t"
             "%[t0] = %[t0].L * %[g].H;\n\t"
-            "%[t0] = %[t0] << 1;\n\t"
-            "%[t1] = %[t1] + %[t0] (S);\n"
-            "2: %[g] = %[g] + %[dg] (NS) || [I2++] = %[t1] || NOP;\n\t"
+            "%[t0] = %[t0] << 1;\n"
+            "2: %[g] = %[g] + %[dg] (NS) || [I2++] = %[t0] || NOP;\n\t"
             : [q] "+d"(q), [g] "+d"(genv), [lk] "+d"(lk), [xt] "+d"(xt), [t0] "=&d"(t0), [t1] "=&d"(t1),
-              [pp] "+a"(pp), [rd] "+a"(rd)
-            : [st] "d"(step), [dg] "d"(denv), [dec] "a"(s_dec), [rm] "a"(rm)
-            : "I1", "I2", "M1", "LC0", "LT0", "LB0", "memory");
+              [pp] "+a"(pp), [rd] "=&a"(rd)
+            : [st] "d"(step), [dg] "d"(denv), [dec] "a"(s_dec)
+            : "I2", "LC0", "LT0", "LB0", "memory");
         lp = (int16_t)lk;
     }
 #else
@@ -917,7 +902,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
         int32_t d0 = dec[i], xs = d0 + (imul(dec[i + 1] - d0, (int32_t)(((uint32_t)q & 0xffffu) >> 1)) >> 15);
         lp += imul(xs - lp, 9480) >> 15;   /* a = 0.289: ~2.4 kHz */
         int32_t y = lp + (imul(xs - lp, tn) >> 14);
-        s_buf[j] = opz_add_q31(s_buf[j] & keep, imul(y, genv >> 16) << 2);   /* half scale, the 909's level (x 2) */
+        s_buf[j] = imul(y, genv >> 16) << 2;   /* half scale, the 909's level (x 2) */
         genv += denv;
         q += step;
     }
@@ -1390,7 +1375,7 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
 }
 
 /* 2^(-n rate / 2^20) in Q15 (<= 32767): e^(-n / tau) for rate = 2^20 / (tau ln 2), tau and n in samples. */
-__attribute__((noinline)) static int32_t ex15(uint32_t n, uint32_t rate)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t ex15(uint32_t n, uint32_t rate)
 {
     uint32_t x = (n * rate) >> 4;
     if (x >= (15u << 16)) return 0;
@@ -1409,7 +1394,40 @@ __attribute__((noinline)) static int32_t stretched(const int16_t *tab, int32_t q
 
 /* ---- bass drum ---- */
 
-__attribute__((noinline)) static void bd_start(State *s)
+#define BD_SPIKE 95        /* the reversed kicks: the thud's spike (its steepest sample, 94) lands on a step */
+#define BD_RHOLD 934       /* their amplitude's hold: the 909's at noon */
+
+/* e^(-t / 2^(l / 256)), Q31, for t samples (< 2^24) and l >= 257. Per block. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 ekl(uint32_t t, int32_t l) { return decay_u(mulsat(t << 8, exp2q((4096 - l) << 8))); }
+
+/* The sweep e^(-(n - 121) / tau) at sample n, for tau = 2^(lsw / 256), Q30: a series near the body's start, else
+ * ekl. Per block. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 bd_sw(int32_t n, int32_t lsw)
+{
+    if (n >= BD_BODY + 64) return ekl((uint32_t)(n - BD_BODY), lsw) >> 1;
+    fract32 r = (BD_BODY - n) * (fract32)exp2q((15 * 256 - lsw) << 8);   /* (121 - n) / tau, Q31 */
+    return (1 << 30) + (r >> 1) + (mulq(r, r) >> 2);
+}
+
+/* A reversed kick's oscillator phase at sample n >= 99 (its quarter-rate value there): pi at 99, where the forward
+ * kick's starts, then the integral of its increment ie + (ic - ie) sweep in closed form, ie (n - 99) + (ic - ie)
+ * tau (sweep(99) - sweep(n)), with kc = (ic - ie) tau / 2^12 and ds the sweeps' difference (Q30), both a sample
+ * later (sweep(100) - sweep(n + 1): the sweep at n0 serves the block's start). Per block. */
+static inline uint32_t bd_phase(int32_t n, uint32_t ie, int32_t kc, fract32 ds)
+{
+    return 0x80000000u + ie * (uint32_t)(n - 99) + ((uint32_t)mulq(kc, ds) << 13);
+}
+
+/* The body's oscillator at a phase: the fundamental, its 2nd and 3rd harmonics (-27, -24 dB), Q15. */
+static inline int32_t bd_osc(const fract32 *sn, uint32_t ph)
+{
+    return SIN15(sn, ph) + (imul(1398, SIN15(sn, (ph << 1) + 1142938519u)) >> 15) +
+           (imul(2044, SIN15(sn, ph + (ph << 1) + 4291388157u)) >> 15);
+}
+
+/* roll: the loop mode's restart (a reversed kick keeps to the grid: rlag, how late it starts). The reversed kicks'
+ * length: Decay's 1 .. 16 steps at the tempo, from the hit to the spike. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void bd_start(State *s, const uint32_t *params, int roll)
 {
     Kick *b = &s->u.bd;
     b->ph = 0x80000000u;
@@ -1421,58 +1439,162 @@ __attribute__((noinline)) static void bd_start(State *s)
     b->lp = 0;
     b->zq = 0;
     b->blocks = 0;
+    b->len = 0;
+    if (s->sound >= BDRP) {
+        int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
+        if (bpm < 40 || bpm > 200) bpm = 120;
+        uint32_t steps = 1u + ((uint32_t)dial(params[OPZ_P_DECAY]) >> 12);
+        b->step = mulsat(steps * 661500u, div1((uint32_t)bpm) >> 4) >> 11;   /* steps x 15 s / bpm */
+        if (!roll) s->rlag = 0;
+        b->len = b->step + BD_SPIKE - (uint32_t)clampi(s->rlag, 0, 255);
+#ifdef NIOH_FORCE_REVLEN
+        b->len = NIOH_FORCE_REVLEN;   /* opz cycles --define NIOH_FORCE_REVLEN=samples: time a reversed kick's click */
+#endif
+        /* the swell's time constant: rev_db dB from the hold to the start, (len - hold) / (dB ln(10) / 20) */
+        b->la = (int16_t)(log2_q8(b->len - BD_RHOLD) + 16 * 256 -
+                          log2_q8((uint32_t)clampi(opz_tweak(OPZ_TWEAK_REV_DB), 12, 60) * 7545u));
+    }
+}
+
+/* A kick block's settings from the dials. */
+typedef struct BdSet {
+    uint32_t k16, hold, n0, n1;   /* the tuning (Q16), the amplitude's hold, the samples to render (n0 .. n1) */
+    int32_t fe, fc, lsw, la, d2;  /* the sweep's ends (Hz Q4) and time constant, the amplitude's, the attack dial */
+} BdSet;
+
+/* The block's settings, and a reversed kick's states at n0 in closed form; 0: the kick is over. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int bd_setup(State *s, const uint32_t *params, BdSet *o)
+{
+    Kick *b = &s->u.bd;
+    int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
+    int rev = s->sound >= BDRP;
+    uint32_t k16 = o->k16;
+    int32_t fe = 841, fc = 4288, lsw, xl = 0;                              /* 52.58 and 268 Hz, Q4 */
+
+    if (s->sound == BDP || s->sound == BDRP) {
+        /* pitched: P1 the pitch (25 semitones, noon G#1); P2 the sweep: its depth (0: none, noon the 909's x 5.1, 255:
+         * x 10) and time (the 909's at noon, then up to 3.5 x); the thud and noise as voiced; Decay past noon the
+         * amplitude's time constant on from 94 ms to 300 ms */
+        int32_t up = d2 - 32768;
+        k16 = mulsat(k16, semis_q16((((d1 * 25) >> 16) - 12) << 8));
+        fe = 831;
+        fc = (int32_t)((831u * exp2q((up < 0 ? (d2 * 602) >> 15 : 602 + ((up * 248) >> 15)) << 8)) >> 16);
+        lsw = up < 0 ? 2363 : 2363 + ((up * 480) >> 15);
+        d2 = 32768;
+        if (dd > 32768) xl = ((dd - 32768) * 428) >> 15;
+        dd = dd < 32768 ? dd << 1 : 65535;
+    } else {   /* tune: the sweep's time constant, geometric between five points */
+        int32_t u = d1 >> 2, i = u >> 12;
+        lsw = i >= 4 ? s_bd_tau[4] : s_bd_tau[i] + (((s_bd_tau[i + 1] - s_bd_tau[i]) * (u & 4095)) >> 12);
+    }
+    /* decay: amplitude 10 .. 94 ms, held 0.67 of it; reversed, held as at noon, the swell's from the hit */
+    uint32_t hold = BD_RHOLD;
+    int32_t la = b->la;
+    if (!rev) {
+        int32_t d = 655 + (int32_t)(((uint32_t)dd * 64881u) >> 16);   /* 0.01 + 0.99 v, Q16 */
+        int32_t d2q = (int32_t)(((uint32_t)d * (uint32_t)d) >> 16);   /* its square */
+        uint32_t ta = 441u + (((uint32_t)d2q * 3704u) >> 16);                  /* samples */
+        hold = (ta * 44198u) >> 16;                                           /* 0.6744 */
+        if (hold > 2797) hold = 2797;
+        la = log2_q8(ta) + xl;
+    }
+
+    /* the samples this block renders: forward, the next 64; reversed, the 64 before the last block's (n0 .. n1), in
+     * the forward order, every state there in closed form, the block reversed at the end */
+    uint32_t n0 = (uint32_t)b->blocks * OPZ_BLOCK_FRAMES, n1 = n0 + OPZ_BLOCK_FRAMES;
+    if (rev) {
+        int32_t e = (int32_t)(b->len - s->pos);
+        if (e <= 0) return 0;
+        n1 = (uint32_t)e;
+        n0 = n1 > OPZ_BLOCK_FRAMES ? n1 - OPZ_BLOCK_FRAMES : 0;
+        b->amp = n0 < hold ? OPZ_ONE : ekl(n0 - hold, la);
+        b->thump = n0 < BD_BODY ? OPZ_ONE : ekl(n0 - BD_BODY, 2167);
+        if (n0 < BD_PULSE_END) {
+            int up = n0 > BD_PULSE + 4;
+            b->pa = up ? ekl(n0 - (BD_PULSE + 4), 1143) >> 16 : 32767;   /* tau 22 */
+            b->pb = up ? ekl(n0 - (BD_PULSE + 4), 257) >> 16 : 32767;    /* tau 2 */
+        }
+        b->nz = n0 <= BD_NOISE ? OPZ_ONE : n0 < 700 ? ex15(n0 - BD_NOISE, 22920) << 16 : 0;
+        b->sweep = bd_sw((int32_t)n0, lsw);
+    } else if (n0 >= hold && b->amp < 0x10000) {
+        return 0;
+    }
+    o->k16 = k16;
+    o->hold = hold;
+    o->n0 = n0;
+    o->n1 = n1;
+    o->fe = fe;
+    o->fc = fc;
+    o->lsw = lsw;
+    o->la = la;
+    o->d2 = d2;
+    return 1;
+}
+
+/* A reversed kick's oscillator past its start: the phase it starts the block from (n0 - 1), from the closed form, and
+ * the block's increment slope (di) fitted to end on the phase the last block started from (so the swell is seamless
+ * and lands on pi). */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static uint32_t bd_rev_phase(Kick *b, const BdSet *o, uint32_t inc0, int32_t *di)
+{
+    uint32_t ie = hz4_inc(o->fe, o->k16), ph = b->ph;
+    int32_t kc = (int32_t)mulsat((hz4_inc(o->fc, o->k16) - ie) >> 6, exp2q(o->lsw << 8) >> 6);
+    fract32 s100 = bd_sw(100, o->lsw);
+    uint32_t p0 = bd_phase((int32_t)o->n0 - 1, ie, kc, s100 - b->sweep);   /* b->sweep: sweep(n0), from bd_setup */
+    if (!b->blocks) ph = bd_phase((int32_t)o->n1 - 1, ie, kc, s100 - bd_sw((int32_t)o->n1, o->lsw));
+    int32_t r = (int32_t)(ph - p0 - (inc0 << 6) - 2016u * (uint32_t)*di);
+    *di += mulq(clampi(r, -(1 << 26), 1 << 26), 1065220);   /* / 2016: up to 6 degrees a block */
+    return p0;
 }
 
 __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, uint32_t k16)
 {
     Kick *b = &s->u.bd;
     const fract32 *sn = s_cb->g_sine;
-    int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
-    uint32_t n0 = (uint32_t)b->blocks * OPZ_BLOCK_FRAMES;
-
-    /* tune: the sweep's time constant, geometric between five points; decay: amplitude 10 .. 94 ms, held 0.67 of it */
-    int32_t u = d1 >> 2, i = u >> 12, lsw = i >= 4 ? s_bd_tau[4] : s_bd_tau[i] + (((s_bd_tau[i + 1] - s_bd_tau[i]) * (u & 4095)) >> 12);
-    int32_t d = 655 + (int32_t)(((uint32_t)dd * 64881u) >> 16);   /* 0.01 + 0.99 v, Q16 */
-    int32_t d2q = (int32_t)(((uint32_t)d * (uint32_t)d) >> 16);   /* its square */
-    uint32_t ta = 441u + (((uint32_t)d2q * 3704u) >> 16);                  /* samples */
-    uint32_t hold = (ta * 44198u) >> 16;                                  /* 0.6744 */
-    if (hold > 2797) hold = 2797;
-    int32_t la = log2_q8(ta);
-    if (n0 >= hold && b->amp < 0x10000) return 0;
+    BdSet o;
+    o.k16 = k16;
+    if (!bd_setup(s, params, &o)) return 0;
+    int rev = s->sound >= BDRP;
+    uint32_t n0 = o.n0, n1 = o.n1, hold = o.hold;
+    int32_t fe = o.fe, fc = o.fc, lsw = o.lsw, la = o.la, d2 = o.d2;
+    k16 = o.k16;
 
     /* the attack dial: the thud (noon: 0.7 as voiced, up to 1.4) and the 909's noise; an accent adds to both */
     int32_t acc = s->acc >> 16;
     int32_t gth = (d2 * 14336) >> 16;                                     /* 1.4 x dial, Q14 */
     gth += ((imul(gth, acc) >> 15) * 13107) >> 15;   /* + 0.4 x accent */
     int32_t gnz = ((d2 * 9830) >> 16) + (imul((d2 * 9830) >> 16, acc) >> 15);   /* 0.6 x dial, Q14 */
-    int32_t fe = 841, fc = 4288;                                           /* 52.58 and 268 Hz, Q4 */
-    uint32_t n1 = n0 + OPZ_BLOCK_FRAMES;
 
-    /* the sweep at the block's ends: e^(-(n - 121) / tau) (its value at the oscillator's first block from the
-     * series), the increments linear between (the sweep moves < 21 % a block: within 0.6 %) */
-    if (n0 <= BD_OSC && n1 > BD_OSC) {
-        fract32 r = (BD_BODY - (int32_t)n0) * (fract32)exp2q((15 * 256 - lsw) << 8);   /* (121 - n0) / tau, Q31 */
-        b->sweep = (1 << 30) + (r >> 1) + (mulq(r, r) >> 2);
-    }
+    /* the sweep at the block's ends: e^(-(n - 121) / tau) (forward, at the oscillator's first block, then by a factor
+     * a block), the increments linear between (the sweep moves < 21 % a block: within 0.6 %) */
+    if (n0 <= BD_OSC && n1 > BD_OSC) b->sweep = bd_sw((int32_t)n0, lsw);
     fract32 sw0 = b->sweep, sw1 = n1 > BD_OSC ? mulq(sw0, decay64(lsw)) : sw0;
     uint32_t inc0 = hz4_inc(fe + (((fc - fe) * (sw0 >> 14)) >> 16), k16);
     uint32_t inc1 = hz4_inc(fe + (((fc - fe) * (sw1 >> 14)) >> 16), k16);
     int32_t di = (int32_t)(inc1 - inc0) >> 6;
 
     /* s_tmp: the body's oscillator (from 103, at pi) at a quarter rate, interpolated (Q15; each quarter-rate value
-     * is the 4th of its 4 samples) */
+     * is the 4th of its 4 samples). Reversed, past its start: its phase from the closed form, the block's increments
+     * fitted to end on the phase the last block started from (so the swell is seamless and lands on pi) */
     fract32 *sm = s_tmp;
     {
         int ko = n0 + 3 >= BD_OSC ? 0 : (int)(BD_OSC - n0) / 4, k = 0;
         for (; k < ko && k < 16; k++) sm[4 * k] = sm[4 * k + 1] = sm[4 * k + 2] = sm[4 * k + 3] = 0;
-        uint32_t ph = b->ph, i4 = (inc0 << 2) + (uint32_t)((16 * k + 6) * di), d4 = (uint32_t)di << 4;
+        uint32_t ph = b->ph, p0 = 0x80000000u;
         int32_t prev = b->zq;
+        if (rev) {
+            prev = 0;
+            if (!ko) {
+                p0 = bd_rev_phase(b, &o, inc0, &di);
+                prev = bd_osc(sn, p0);
+            }
+            ph = p0;
+        }
+        uint32_t i4 = (inc0 << 2) + (uint32_t)((16 * k + 6) * di), d4 = (uint32_t)di << 4;
         fract32 *o = sm + 4 * k;
         for (; k < 16; k++) {
             ph += i4;
             i4 += d4;
-            int32_t v = SIN15(sn, ph) + (imul(1398, SIN15(sn, (ph << 1) + 1142938519u)) >> 15) +
-                        (imul(2044, SIN15(sn, ph + (ph << 1) + 4291388157u)) >> 15);
+            int32_t v = bd_osc(sn, ph);
             int32_t dv = (v - prev) >> 2;
             o[0] = prev + dv;
             o[1] = prev + 2 * dv;
@@ -1481,7 +1603,7 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
             o += 4;
             prev = v;
         }
-        b->ph = ph;
+        b->ph = rev ? p0 : ph;
         b->zq = prev;
     }
 
@@ -1556,6 +1678,15 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
     }
     b->sweep = sw1;
     b->blocks++;
+    if (rev) {   /* the block played backwards; the last one ends on the hit's start */
+        int m = (int)(n1 - n0) - 1;
+        for (int j = 0, q = m; j < q; j++, q--) {
+            fract32 t = s_buf[j];
+            s_buf[j] = s_buf[q];
+            s_buf[q] = t;
+        }
+        for (int j = m + 1; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
+    }
     return 1;
 }
 
@@ -1937,7 +2068,7 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
 
 __attribute__((noinline)) static void rs_start(State *s)
 {
-    Rim *r = &s->u.rc.rs;
+    Rim *r = &s->u.rs;
     opz_clear(r, sizeof *r);
     r->ce = OPZ_ONE;
     r->be = OPZ_ONE;
@@ -1945,7 +2076,7 @@ __attribute__((noinline)) static void rs_start(State *s)
 
 /* The rim's coefficients for the tune and decay dials (16-bit maths, the host's sine table); at the first, each
  * mode's first two values. */
-__attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(Rim *r, int32_t d1, int32_t dd, uint32_t k16, int modes)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(Rim *r, int32_t d1, int32_t dd, uint32_t k16)
 {
     /* decay: noon as fitted (d = 1), down to d = 0 (+400 /s on every mode: the 909's ring at its decay's ends), up to
      * d = 1.3 (-60 /s) */
@@ -1955,7 +2086,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(R
     uint32_t irq = div1(rq16 > 0x4000u ? rq16 : 0x4000u) << 1;           /* 1 / r, Q16 */
     const fract32 *tab = s_cb->g_sine;
     int first = r->key == 0;
-    for (int i = 0; i < modes; i++) {
+    for (int i = 0; i < RS_MODES; i++) {
         const RsMode *m = &s_rs_mode[i];
         int32_t x = ((int32_t)m->itau + extra) >> 16;   /* the damping a sample, Q15 */
         if (x < 1) x = 1;
@@ -2057,19 +2188,15 @@ __attribute__((noinline)) static int rs_norm(Rim *r, int i)
     return e < 26 || m >= 64;
 }
 
-/* The rim into s_buf: written, or added to what is there (the RS + CP key: its 3 modes under 500 Hz and the bump alone,
- * the clap's noise covering its click, its 1 kHz mode and its 3 kHz crack). */
-__attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, uint32_t k16, int add)
+/* The rim into s_buf. */
+__attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, uint32_t k16)
 {
-    Rim *r = &s->u.rc.rs;
+    Rim *r = &s->u.rs;
     int32_t d1 = dial(params[OPZ_P_P1]), dd = dial(params[OPZ_P_DECAY]);
     uint32_t key = (uint32_t)(d1 ^ (dd << 16)) | 1u;
-    /* new coefficients when a dial moves, every 4th block at most (in the RS + CP key, at the hit only: its ring is
-     * short and the clap's updates take the CPU); in the RS + CP key the rim starts a block late (1.45 ms), its first
-     * block making them while the clap starts */
-    if (r->key == 0 || (!add && r->key != key && !((s->pos >> 6) & 3u))) rs_coefs(r, d1, dd, k16, add ? RS_LAYER : RS_MODES);
-    if (add && s->pos == 0) return 1;
-    uint32_t n0 = add ? s->pos - OPZ_BLOCK_FRAMES : s->pos, n1 = n0 + OPZ_BLOCK_FRAMES;
+    /* new coefficients when a dial moves, every 4th block at most */
+    if (r->key == 0 || (r->key != key && !((s->pos >> 6) & 3u))) rs_coefs(r, d1, dd, k16);
+    uint32_t n0 = s->pos, n1 = n0 + OPZ_BLOCK_FRAMES;
     if (n0 >= r->fade1) return 0;
 
     /* the fade-out: linear across its window, as gains at the block's ends */
@@ -2091,23 +2218,8 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
     }
     /* the resonators under 1 kHz, at a quarter rate (u at quarter scale: (u << 17) >> (e - 3)), interpolated into
      * s_tmp (4 samples late, each value written after its slot is read) */
-    for (int i = 0; i < (add ? RS_LAYER : RS_HI); i++)   /* in the layer, renormalised every other block */
-        if (r->e[i] && ((add && (s->pos & 64u)) || rs_norm(r, i))) rs_run(r, i, q, 16);
-    if (add) {   /* the layer: the trims at the quarter rate, interpolated straight into s_buf (added, x 2 to half scale) */
-        int32_t gq = g0 << 16, dgq = ((g1 - g0) << 16) >> 4, prev = r->zq;
-        fract32 *o = s_buf;
-        for (int k = 0; k < 16; k++, gq += dgq) {
-            int32_t v = opz_mul_q31(q[k], gq & ~0xffff), dv = (v >> 2) - (prev >> 2);
-            o[0] = opz_add_q31(o[0], (prev + dv) << 1);
-            o[1] = opz_add_q31(o[1], (prev + 2 * dv) << 1);
-            o[2] = opz_add_q31(o[2], (v - dv) << 1);
-            o[3] = opz_add_q31(o[3], v << 1);
-            o += 4;
-            prev = v;
-        }
-        r->zq = prev;
-        return 1;
-    }
+    for (int i = 0; i < RS_HI; i++)
+        if (r->e[i] && rs_norm(r, i)) rs_run(r, i, q, 16);
     {
         int32_t prev = r->zq;
         fract32 *o = s_tmp;
@@ -2122,8 +2234,8 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
         }
         r->zq = prev;
     }
-    /* the crack at full rate; not in the layer (the clap covers it) */
-    if (!add && r->e[RS_HI] && rs_norm(r, RS_HI)) rs_run(r, RS_HI, s_tmp, OPZ_BLOCK_FRAMES);
+    /* the crack at full rate */
+    if (r->e[RS_HI] && rs_norm(r, RS_HI)) rs_run(r, RS_HI, s_tmp, OPZ_BLOCK_FRAMES);
 
     /* the click (noise at quarter scale: 700 Hz high-pass, two 800 Hz low-passes, 3 ms; |input| < 31212 for the
      * high-pass' L1 norm of 1.81) */
@@ -2131,7 +2243,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
     int32_t tone = dial(params[OPZ_P_P2]) >> 1;   /* P2: the click (the bright attack) x 0 .. 1 (noon) .. 2, Q14 */
     int32_t cg = imul(ce >> 16, tone) >> 15, cg1 = imul(mulq(ce, 1302148454) >> 16, tone) >> 15;   /* Q14; e^(-64 / 3 ms) */
     r->ce = mulq(ce, 1302148454);
-    if (!add && cg + cg1 > 8) {   /* not in the layer: the clap's noise covers the click */
+    if (cg + cg1 > 8) {
         RAMP(cg, cg1);
         uint32_t x = s->seed | 1u;
         int32_t hx = r->hx, hy = r->hy, l1 = r->l1, l2 = r->l2;
@@ -2167,7 +2279,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
 
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void cp_start(State *s)
 {
-    Clap *c = &s->u.rc.cp;
+    Clap *c = &s->u.cp;
     c->b.low = c->b.band = c->r.low = c->r.band = 0;
     c->rlp = 0;
     c->gb = c->gr = -1;
@@ -2225,7 +2337,7 @@ __attribute__((noinline)) static void cp_gates(uint32_t n0, int32_t last, int32_
 
 __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, uint32_t k16)
 {
-    Clap *c = &s->u.rc.cp;
+    Clap *c = &s->u.cp;
     int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
     int32_t last = 4224 + 11 * d2, slope = d2 > 0 ? (int32_t)(div1((uint32_t)d2) >> 8) : 0;
     uint32_t n0 = s->pos;
@@ -2454,6 +2566,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
 {
     uint32_t key = s->p_key < 24 ? s->p_key : 0, sound = s->p_sound < SOUNDS ? s->p_sound : BD;
     uint32_t v = s->p_vel;
+    int roll = s->start == 2;
     s->start = 0;
     s->key = (uint8_t)key;
     s->sound = (uint8_t)sound;
@@ -2496,13 +2609,10 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     switch (sound) {
     case CH: case OH: case CRASH: case RIDE: smp_start(s, up); break;
     case LT: case MT: case HT: tom_start(s); break;
-    case BD: bd_start(s); break;
     case SD: sd_start(s); break;
     case RS: rs_start(s); break;
     case CP: cp_start(s); break;
-    case RSCP: rs_start(s); cp_start(s); break;
-    case BDCH: case BDCR: bd_start(s); smp_start(s, 0); break;
-    default: break;
+    default: bd_start(s, params, roll); break;   /* BD, BDP, BDRP, BDR */
     }
 }
 
@@ -2526,10 +2636,13 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 
 /* The make-up (-dB x 2) per sound by the raise (every MK_STEP: 5.25 dB, up to 84), warm (the whole signal into the
  * clip, its bias at 0.25) and crunchy (half the lows round it, split at 160 Hz): measured (K-weighted, velocity 100,
- * the hit's loudest 100 ms, Decay 128 and 255 averaged) to hold each hit's level against its clean one; the tails
- * come out louder, as a drive's do. Interpolated in the raise, then by the square of how far into the crunch half the
- * dial is (the loudness follows the lows' share late). */
-static const uint8_t s_drv_mk[SOUNDS][2][17] = {
+ * the hit's loudest 100 ms, Decay 128 and 255 averaged; the reversed kicks at 3 and 5 steps, within 0.5 dB of BD's
+ * row, which they take) to hold each hit's level against its clean one; the tails come out louder, as a drive's do.
+ * Interpolated in the raise, then by the square of how far into the crunch half the dial is (the loudness follows
+ * the lows' share late). */
+#define MK_ROWS (BDP + 1)
+
+static const uint8_t s_drv_mk[MK_ROWS][2][17] = {
     { { 6, 14, 17, 19, 20, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22 },
       { 3, 9, 14, 17, 19, 20, 21, 22, 22, 22, 22, 22, 23, 23, 23, 23, 23 } },   /* BD */
     { { 7, 17, 25, 32, 38, 42, 45, 46, 47, 48, 48, 49, 49, 49, 49, 49, 49 },
@@ -2552,12 +2665,8 @@ static const uint8_t s_drv_mk[SOUNDS][2][17] = {
       { 7, 17, 26, 35, 41, 45, 46, 47, 48, 48, 48, 48, 48, 48, 48, 48, 48 } },   /* crash */
     { { 7, 17, 27, 36, 43, 48, 51, 52, 53, 53, 54, 54, 54, 54, 54, 54, 54 },
       { 7, 17, 27, 36, 44, 49, 51, 53, 53, 54, 54, 54, 54, 54, 54, 54, 54 } },   /* ride */
-    { { 6, 14, 19, 23, 26, 28, 29, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30 },
-      { 5, 13, 19, 23, 26, 28, 29, 30, 30, 30, 30, 31, 31, 31, 31, 31, 31 } },   /* RS + CP */
-    { { 6, 14, 17, 19, 20, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22 },
-      { 3, 9, 14, 17, 19, 21, 22, 23, 23, 24, 24, 24, 24, 24, 24, 24, 24 } },   /* BD + CH */
-    { { 6, 14, 17, 19, 22, 25, 26, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29 },
-      { 3, 10, 15, 20, 23, 27, 29, 30, 30, 31, 31, 31, 31, 31, 31, 31, 31 } },   /* BD + crash */
+    { { 6, 14, 16, 17, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19 },
+      { 2, 7, 12, 16, 17, 18, 19, 19, 19, 20, 20, 20, 20, 20, 20, 20, 20 } },   /* BD pitch */
 };
 
 typedef struct Drive {
@@ -2570,7 +2679,7 @@ typedef struct Drive {
 } Drive;
 
 static Drive s_drv;   /* one shared entry: tracks with other drives just recompute */
-static fract32 s_drv_mkc[SOUNDS];   /* each sound's make-up at s_drv (0: not made yet) */
+static fract32 s_drv_mkc[MK_ROWS];   /* each row's make-up at s_drv (0: not made yet) */
 
 /* tw: the sat (dB) | drive (dB) << 8 | xover (Hz) << 16 tweaks. */
 __attribute__((noinline)) static void drive_at(int32_t dv, int32_t tw)
@@ -2593,13 +2702,13 @@ __attribute__((noinline)) static void drive_at(int32_t dv, int32_t tw)
     s_drv.c = crunch;
     s_drv.dial = dv;
     s_drv.tw = tw;
-    for (int i = 0; i < SOUNDS; i++) s_drv_mkc[i] = 0;
+    for (int i = 0; i < MK_ROWS; i++) s_drv_mkc[i] = 0;
 }
 
 /* A sound's make-up at the drive, Q31 (<= 0 dB), made once per sound and drive setting. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 drive_mk(uint32_t sound)
 {
-    sound = sound < SOUNDS ? sound : 0;
+    sound = sound < MK_ROWS ? sound : BD;
     if (s_drv_mkc[sound]) return s_drv_mkc[sound];
     const uint8_t(*t)[17] = s_drv_mk[sound];
     int32_t i = s_drv.at >> 12, f = s_drv.at & 4095;
@@ -2875,31 +2984,18 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     switch (s->sound) {
     case CH: case OH: case CRASH: case RIDE: alive = smp_block(s, params, pitch, pm == 3 && held); break;
     case LT: case MT: case HT: alive = tom_block(s, params, k16); break;
-    case BD: alive = bd_block(s, params, k16); break;
     case SD: alive = sd_block(s, params, k16); break;
-    case RS: alive = rs_block(s, params, k16, 0); break;
+    case RS: alive = rs_block(s, params, k16); break;
     case CP: alive = cp_block(s, params, k16); break;
-    case RSCP: {
-        int c = cp_block(s, params, k16);
-        if (!c) for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
-        alive = rs_block(s, params, k16, 1) | c;
-        break;
-    }
-    case BDCH: case BDCR: {
-        int b = bd_block(s, params, k16);
-        if (!b) for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
-        alive = smp_block(s, params, pitch, 0) | b;
-        break;
-    }
-    default: alive = 0; break;
+    default: alive = bd_block(s, params, k16); break;   /* BD, BDP, BDRP, BDR */
     }
     /* a synthesized sound that is over wrote nothing: silence under the end's fade, not the last render's s_buf (another
-     * voice's); the sample voice always writes (its last block can hold a reversed sample's hit) */
+     * voice's); the sample voice always writes (its last block can hold a reversed sample's hit). The transient: from
+     * the hit's second block until it's over; not on the samples (they play backwards instead) nor on the reversed
+     * kicks (they end on their own click) */
     if (!alive && synth)
         for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
-    else if (s->up && s->tlen && s->sound != RSCP && (s->sound < CH || s->sound > RIDE) &&
-             (s->pos || s->sound >= BDCH))   /* the samples play backwards instead; the clap is RS + CP's; from the
-                                              * hit's second block (a layer's first), until it's over */
+    else if (s->up && s->tlen && (s->sound < CH || s->sound == BDP) && s->pos)
         tr_block(s, opz_table(KIT, s->key, TRANSIENT), opz_table(KIT, s->key, TR_LEVEL));
 
     /* the loop mode on a synthesized sound: while the key is held, the hit starts again once it has fallen 42 dB under
@@ -2916,7 +3012,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         }
         if (pk > s->hp) s->hp = (int16_t)pk;
         roll = !alive || (s->pos >= 4u * OPZ_BLOCK_FRAMES && pk < (s->hp >> 7));
-        if (roll) s->start = 1;   /* the next block starts it */
+        if (roll) {   /* the next block starts it (2: a roll); a reversed kick's next swell keeps to the grid */
+            if (s->sound >= BDRP) s->rlag = (int16_t)(s->rlag + s->pos + OPZ_BLOCK_FRAMES - s->u.bd.step);
+            s->start = 2;
+        }
     }
     if (!s->ending && !roll) {
         if (opz_table(KIT, s->key, CHOKE) == CHOKE_OPEN && s->choke != s_choke[s->track & 15u])
