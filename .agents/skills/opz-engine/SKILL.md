@@ -4,13 +4,13 @@ description: >-
   Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a new synth (bass, lead,
   arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, the tape or the master track), its DSP code in
   engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
-  count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page
-  (plug.json doc block, icon.svg). Triggers: "new synth", "new fx/effect engine", "make a drum engine",
+  count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page.
+  Triggers: "new synth", "new fx/effect engine", "make a drum engine",
   "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
-  "release engine", "engine doc/icon",
+  "release engine",
   `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI
   (the engines page's code included), backups/restores or installing through the app, the @zoon/core device
-  package, firmware dumps or custom firmware (CFW) work.
+  package, firmware dumps or custom firmware (CFW) work, or writing an engine's doc block or icon (opz-engine-docs).
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
 ---
 
@@ -73,10 +73,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    lit on the OP-Z), each with its versions raised; `opz cycles --define` times the same variant.
 8. **Release (only when asked, once validated on hardware):** if it has tweaks, **ask the user** whether to bake them
    into the code (constants, drop `"tweaks"`: the goldens must not move) or keep them (allowed: their defaults are the
-   device's constants). Write plug.json's `"doc"` (TE's type line, one line each for P1/P2, only
-   the knobs that differ from the OS, `notes` for what a line can't hold, such as each key's P1/P2 (ranges with →); format in
-   `engines/README.md` § The engines page) and an original `icon.svg`
-   (square, one colour, shapes only). Then `npm run opz -- release engines/<name>` (both table rows `released`; the
+   device's constants). Write plug.json's `"doc"` and an original `icon.svg` with the **opz-engine-docs** skill
+   (`.agents/skills/opz-engine-docs/`). Then `npm run opz -- release engines/<name>` (both table rows `released`; the
    plug id never changes, so the build tried on an OP-Z updates in place), write the `opz cycles` figure in that row's CPU, `build` again and
    `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Preview the entry with
    `npm run dev` at `http://localhost:5190/#/engines/<name>`. Commit the engine folder including `dist/`, `icon.svg`
