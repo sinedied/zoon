@@ -1982,6 +1982,80 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
     /* the noise (+-4096: the original's 0.5 / 4) through both filters, at 16 bits: s_tmp = the body's output (1.04
      * band + 0.121 high), s_buf = the room's (-0.065 low + 1.3 band - 0.085 high, low-passed at 2.1 kHz), both
      * x 1/8; three passes (the noise, each filter) */
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    /* On the Blackfin, asm (the same bits: NIOH_NO_ASM), the filters' states in 16 bits where only their low halves
+     * reach the output (the C's M16 truncates them): the noise and the body in one loop, then the room. */
+    {
+        uint32_t x = s->seed | 1u, y = (uint32_t)c->b.band << 16, bl = (uint32_t)c->b.low;
+        uint32_t fk = (19497u << 16) | (uint16_t)fb, k2 = (17039u << 16) | 1982u;
+        __asm__ volatile(
+            "I0 = %[nz];\n\t"
+            "I1 = %[bo];\n\t"
+            "P2 = 64 (X);\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R1 = %[x] << 13;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R1 = %[x] >> 17;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R1 = %[x] << 5;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R2 = %[x] >>> 19;\n\t"
+            "R1.L = %[fk].L * %[y].H (T) || [I0++] = R2 || NOP;\n\t"
+            "%[bl].L = %[bl].L + R1.L (NS);\n\t"
+            "R1.L = %[fk].H * %[y].H (T);\n\t"
+            "%[y].L = R2.L - %[bl].L (NS);\n\t"
+            "%[y].L = %[y].L - R1.L (NS);\n\t"
+            "R1.L = %[fk].L * %[y].L (T);\n\t"
+            "%[y].H = %[y].H + R1.L (NS);\n\t"
+            "R3.H = %[y].H * %[k2].H, R3.L = %[y].L * %[k2].L (T);\n\t"
+            "R3.L = R3.L + R3.H (NS);\n"
+            "2: [I1++] = R3;\n\t"
+            : [x] "+d"(x), [y] "+d"(y), [bl] "+d"(bl)
+            : [fk] "d"(fk), [k2] "d"(k2), [nz] "a"(s_buf), [bo] "a"(s_tmp)
+            : "R1", "R2", "R3", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+        s->seed = x;
+        c->b.low = (int16_t)bl;
+        c->b.band = (int16_t)(y >> 16);
+    }
+    {
+        int32_t rlp = c->rlp, prev = c->zr;
+        uint32_t sv = ((uint32_t)c->r.low << 16) | (uint16_t)c->r.band;
+        uint32_t fk = (15253u << 16) | (uint16_t)fr, kc = ((uint32_t)(uint16_t)-1065 << 16) | 21316u;
+        uint32_t kl = ((uint32_t)(uint16_t)-1393 << 16) | (uint16_t)la;
+        fract32 *po = s_buf;
+        __asm__ volatile(
+            "I0 = %[po];\n\t"
+            "M0 = 8 (X);\n\t"
+            "P1 = 8 (X);\n\t"
+            "P2 = 32 (X);\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R1.L = %[fk].L * %[sv].L (T) || R2 = [I0 ++ M0] || NOP;\n\t"
+            "%[sv].H = %[sv].H + R1.L (NS);\n\t"
+            "R1.L = %[fk].H * %[sv].L (T);\n\t"
+            "R2.L = R2.L - %[sv].H (NS);\n\t"
+            "R2.L = R2.L - R1.L (NS);\n\t"
+            "R1.L = %[fk].L * R2.L (T);\n\t"
+            "%[sv].L = %[sv].L + R1.L (NS);\n\t"
+            "R1.H = %[sv].H * %[kc].H, R1.L = %[sv].L * %[kc].L (T);\n\t"
+            "R1.L = R1.L + R1.H (NS);\n\t"
+            "R1.H = R2.L * %[kl].H (T);\n\t"
+            "R1.L = R1.L + R1.H (NS);\n\t"
+            "R1.L = R1.L - %[rlp].L (NS);\n\t"
+            "R1.L = R1.L * %[kl].L (T);\n\t"
+            "R1 = R1.L (X);\n\t"
+            "%[rlp] = %[rlp] + R1 (NS);\n\t"
+            "R2 = %[prev] + %[rlp] (NS) || [%[po] + 4] = %[rlp] || NOP;\n\t"
+            "R2 = R2 >>> 1;\n"
+            "2: %[prev] = PACK (%[rlp].H, %[rlp].L) || [%[po] ++ P1] = R2 || NOP;\n\t"
+            : [sv] "+d"(sv), [rlp] "+d"(rlp), [prev] "+d"(prev), [po] "+a"(po)
+            : [fk] "d"(fk), [kc] "d"(kc), [kl] "d"(kl)
+            : "R1", "R2", "P1", "P2", "I0", "M0", "LC0", "LT0", "LB0", "memory");
+        c->r.low = (int16_t)(sv >> 16);
+        c->r.band = (int16_t)sv;
+        c->rlp = rlp;
+        c->zr = (int16_t)prev;
+    }
+#else
     {
         uint32_t x = s->seed | 1u;
         fract32 *o = s_buf;
@@ -2025,6 +2099,8 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
         c->rlp = rlp;
         c->zr = (int16_t)prev;
     }
+
+#endif
 
     /* the levels, a mild cubic expansion (x + 1.5 x^3) and the contour; y is already x 3.16 / 2: half scale. The
      * levels ramp over 32 samples, the contour over 8, in 16 bits (on the Blackfin, asm: the levels one 2 x 16
