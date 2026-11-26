@@ -239,8 +239,8 @@ int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_TONE_T);  /* the column as a numb
 ```
 
 The dev CLI generates the sizes (`OPZ_TABLE_KIT_ROWS`, `_COLS`), the column indices (`OPZ_COL_KIT_HZ`) and the
-values into the same `opz_tweak_defs.h`. On the OP-Z and in opzsim a table is a constant array in the slot (`int16_t`
-when every column's range fits, else `int32_t`): no more than the C table it replaces, no cycles beyond the load. In
+values into the same `opz_tweak_defs.h`. On the OP-Z and in opzsim a table is a constant array in the slot (`int8_t`
+or `int16_t` when every column's range fits, else `int32_t`): no more than the C table it replaces, no cycles beyond the load. In
 the workbench it is live (`ws_table`): the **tables** section shows a row's columns as knobs, edits reach the engine at
 its next `opz_table()`, and **save as defaults** writes the values back into `plug.json` (each row on one line). The
 same rules as tweaks follow: read cells per note or per block, accept any value in a column's range, and keep the

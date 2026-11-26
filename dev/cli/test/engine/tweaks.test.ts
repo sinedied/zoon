@@ -54,6 +54,7 @@ const KIT = {
     [3, 180],
   ],
 };
+const TINY = { name: "tiny", rows: ["only"], columns: [{ name: "db", min: -12, max: 12 }], values: [[-3]] };
 const BIG = { name: "big", rows: ["only"], columns: [{ name: "x", min: 0, max: 100000 }], values: [[70000]] };
 
 describe("table headers", () => {
@@ -72,6 +73,7 @@ describe("table headers", () => {
     expect(h).toMatch(/#define OPZ_TABLE_BIG_OFFSET 4\n/);
     expect(h).toMatch(/static const int32_t opz_table_BIG_\[1 \* 1\]/);
     expect(h).toMatch(/#define OPZ_TABLE_CELLS 5\n#define OPZ_TABLE_DEFAULTS \{ 0, 45, 3, 180, 70000 \}/);
+    expect(tableType(TINY)).toBe("int8_t");
     expect(tableType(KIT)).toBe("int16_t");
     expect(tableType(BIG)).toBe("int32_t");
   });

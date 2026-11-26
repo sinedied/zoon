@@ -27,9 +27,10 @@ export function columnMacro(table: string, column: string): string {
   return `OPZ_COL_${table.toUpperCase()}_${column.toUpperCase()}`;
 }
 
-/** The narrowest C type that holds every column's range: int16_t (device rodata) when it fits, else int32_t. */
-export function tableType(t: TableDef): "int16_t" | "int32_t" {
-  return t.columns.every((c) => c.min >= -0x8000 && c.max <= 0x7fff) ? "int16_t" : "int32_t";
+/** The narrowest C type that holds every column's range (device rodata): int8_t, int16_t, else int32_t. */
+export function tableType(t: TableDef): "int8_t" | "int16_t" | "int32_t" {
+  const fits = (lo: number, hi: number) => t.columns.every((c) => c.min >= lo && c.max <= hi);
+  return fits(-0x80, 0x7f) ? "int8_t" : fits(-0x8000, 0x7fff) ? "int16_t" : "int32_t";
 }
 
 const cInt = (v: number) => (v === -0x80000000 ? "(-2147483647 - 1)" : String(v));
