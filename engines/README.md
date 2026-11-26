@@ -36,6 +36,7 @@ engines page lists each kind in the table's order.
 | `buffer` | tape fx | in development | |
 | `push` | master fx | released | 97 steady, worst block 104 (112 on a full-scale input), 1.7 at P1 0: under the chorus's 116 |
 | `nioh` | drum | in development | |
+| `otoh` | drum | in development | |
 
 ## Folder layout
 
