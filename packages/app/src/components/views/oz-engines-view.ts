@@ -78,6 +78,8 @@ export class OzEnginesView extends LitElement {
       .index a {
         display: grid;
         grid-template-columns: 28px auto;
+        width: var(--pill, auto);
+        max-width: 100%;
         align-items: center;
         gap: 0 var(--s2);
         min-height: var(--tap);
@@ -601,13 +603,16 @@ export class OzEnginesView extends LitElement {
     this.engine = "";
   }
 
-  /** Restacks the zone strips when the page's width changes (a phone turned, a window resized). */
+  /** Resizes the index and restacks the zone strips when the page's width changes (shown, a phone turned, a window resized). */
   #width = -1;
   #resize = new ResizeObserver(([entry]) => {
     const width = entry?.contentRect.width ?? 0;
     if (width === this.#width) return;
     this.#width = width;
-    requestAnimationFrame(() => this.#fit());
+    requestAnimationFrame(() => {
+      this.#sizeIndex();
+      this.#fit();
+    });
   });
 
   connectedCallback(): void {
@@ -621,10 +626,23 @@ export class OzEnginesView extends LitElement {
   }
 
   updated(changed: Map<string, unknown>): void {
-    void document.fonts.ready.then(() => this.#fit());
+    void document.fonts.ready.then(() => {
+      this.#sizeIndex();
+      this.#fit();
+    });
     if (changed.has("engine") && this.engine) {
       this.renderRoot.querySelector(`#engine-${CSS.escape(this.engine)}`)?.scrollIntoView({ block: "start" });
     }
+  }
+
+  /** Gives every index link the width of the widest one (left at its own width while the page is hidden). */
+  #sizeIndex() {
+    const index = this.renderRoot.querySelector<HTMLElement>(".index");
+    if (!index) return;
+    index.style.removeProperty("--pill");
+    const widths = [...index.querySelectorAll("a")].map((a) => a.getBoundingClientRect().width);
+    const widest = Math.ceil(Math.max(0, ...widths));
+    if (widest > 0) index.style.setProperty("--pill", `${widest}px`);
   }
 
   /** Puts a strip's ranges under their names when one chip can't hold its name and range on a line. */
