@@ -2,7 +2,7 @@
   "name": "orbit",
   "kind": "fx",
   "tape": true,
-  "summary": "Modulation for the tape track: flanger, through-zero, chorus, ensemble, vibrato and phaser, a type per key.",
+  "summary": "Swirling stereo modulation, a new flavour on every key.",
   "memoryslot": 19,
   "engine_version": 4,
   "plug": {
@@ -15,24 +15,16 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "stereo flanger chorus phaser",
-    "p1": { "text": "The sweep's speed, 0.05 → 10 Hz; each key scales it, from ×¼ (jet flanger) to ×4 (vibratos)." },
-    "p2": {
-      "text": "Flangers and phasers: feedback, hollow at 0, none at the centre, ringing at 255. Chorus, ensemble, doubler and vibratos: the sweep's depth, the key's own at the centre."
-    },
+    "type": "orbiting stereo modulation",
+    "p1": { "text": "Sweep speed, scaled by each key." },
+    "p2": { "text": "Feedback from hollow to ringing on flangers and phasers, sweep depth on the others." },
     "knobs": {
-      "pan": {
-        "name": "spread",
-        "text": "The right side's sweep against the left's: in step at 0 (mono), a quarter turn apart at 128, opposite at 255."
-      },
-      "level": {
-        "name": "dry/wet",
-        "text": "The marked tracks as without tape at 0, only the modulated signal at 255."
-      }
+      "pan": { "name": "spread", "text": "Offset between the sides' sweeps, from mono to opposite." },
+      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." }
     },
     "keys": {
       "name": "type",
-      "text": "A key picks a type and keeps it until the next one, live or on a tape step, whatever the note's length. The first F turns it off; a fresh pattern starts on the flanger."
+      "text": "Picks a type and keeps it until the next key, however long the note."
     }
   },
   "tables": [
