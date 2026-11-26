@@ -2081,7 +2081,7 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
  * block's peak, a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Leaving it
  * mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
  * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
- * lows (under the xover tweak, 400 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
+ * lows (under the xover tweak, 160 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
  * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
  * count 6 an octave of gain. */
 
@@ -2090,7 +2090,7 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 
 
 /* The make-up (-dB x 2) per sound by the raise (every MK_STEP: 5.25 dB, up to 84), warm (the whole signal into the
- * clip, its bias at 0.25) and crunchy (half the lows round it, split at 400 Hz): measured (K-weighted, velocity 100,
+ * clip, its bias at 0.25) and crunchy (half the lows round it, split at 400 Hz; the default split is 160): measured (K-weighted, velocity 100,
  * the 0.4 s after the hit) to hold each sound's loudness against its clean one. Interpolated in the raise, then by
  * the square of how far into the crunch half the dial is (the loudness follows the lows' share late). */
 static const uint8_t s_drv_mk[SOUNDS][2][17] = {

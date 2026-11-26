@@ -109,7 +109,7 @@
     },
     {
       "name": "xover",
-      "default": 400,
+      "default": 160,
       "min": 80,
       "max": 2000,
       "unit": "Hz",

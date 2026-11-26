@@ -17,7 +17,7 @@ Sustain (a compressor, then a drive).
 | P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread) |
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The rim + clap layer has none |
 | Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra) |
-| Sustain | 0: the clean 909. 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 400 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), loudness held per sound. Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
+| Sustain | 0: the clean 909. 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), loudness held per sound. Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
 | Release | the 909's Accent dial: how much an accent adds (level, and a harder thud and snap on BD and SD) |
 | Velocity | the accent: up to 100 (the step default) a plain hit, quieter below for ghost notes; 100 → 127 a growing accent; the black keys always fully accented. Velocity and accent also drive the drive harder |
 | Play modes | the drum play mode (the note style): retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held synthesized sound at its own length (Decay sets it) and holds a held cymbal's or hat's tail on its loop ([below](#play-modes)) |
@@ -109,7 +109,7 @@ nothing on the unit, retrig is what plays.
   - `sat` (+12 dB, 0 → 48): the saturator's boost at Sustain 191, the warm half's top;
   - `drive` (+72 dB, 0 → 84): the drive's boost at Sustain 255; the crunch half rises to it from `sat`. 84 is the
     ceiling: the drive works on 16-bit samples, and there every non-zero one already clips;
-  - `xover` (400 Hz, 80 → 2000): the crunch half's split; the lows under it go round the clip clean (half of them
+  - `xover` (160 Hz, 80 → 2000): the crunch half's split; the lows under it go round the clip clean (half of them
     at 255).
 
   The make-up follows the boost (tables measured per sound up to +84 dB at a 400 Hz split): the loudness holds within
