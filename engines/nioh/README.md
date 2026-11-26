@@ -25,7 +25,7 @@ Sustain (a compressor, then a drive).
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 3 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean and worst block (`opz cycles`, Sustain 200; target 150, hard 167 and 188): BD 84/114, SD 156/168, toms 132/187, rim 89/156, clap 139/158, hats and cymbals 103–105/114–128, rim + clap 163/182, BD + CH 153/183, BD + crash 150/180. Attack's upper half adds up to 7 (SD 162/180, clap 146/158); the loop mode up to 2 more (SD 164/182, rim + clap 166/182); the worst block: 187 (LT; BD + CH in loop mode). The compressor (Sustain 64) costs less than the drive. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three: timed as if it never stopped, BD + CH's worst block reaches 188 (190 in loop mode with Attack 255). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| CPU | per sound, mean and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 79/109, SD 117/129, toms 101/150, rim 84/152, clap 111/130, hats and cymbals 79–82/90–104, rim + clap 135/154, BD + CH 129/159, BD + crash 127/156. Attack's upper half adds up to 15 on the hats and cymbals (played backwards: CH 97/117) and up to 7 on the others (SD 123/141, clap 118/130); the loop mode up to 3 more (SD 125/142, rim + clap 138/155); the worst block: 163 (BD + CH in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three: timed as if it never stopped, BD + CH's worst block reaches 165 (167 in loop mode with Attack 255). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 272 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: every dial at noon, no fade, clean, the accent dial at noon, retrig.
@@ -203,7 +203,12 @@ What keeps it within an OP-Z voice:
   moves are made when it moves (the rim's and the clap's at most every 4th block); what no dial moves is made once
   (initModule: the toms' fixed decays, the snare's transients, the transient's noise table); the toms' Decay-dependent
   factors are cached per tom, made again only when Decay moves.
-- **Blackfin asm** for the hottest loops: the output stage (gains, stereo), the compressor and the drive, the snare's
-  noise filters and partials, the rim's resonators (both states in one dual multiply-accumulate), the clap's levels
-  and expansion. Each has its C twin (the goldens and the simulator run it); with
+- **Blackfin asm** for the hottest loops: the output stage (gains, stereo), the compressor, the drive (two samples
+  at a time as 2 × 16 vectors), the sample voice (interpolation, tone, level), the snare's partials (the sine and
+  cosine through one circular pointer over the OS's table), sums, noise filters and gains, the rim's resonators (both
+  states in one dual multiply-accumulate), the clap's noise, filters, levels and expansion, and every one of the toms'
+  loops (oscillators, tanh stages, noise band, click, interpolation). Filter states that only reach the output
+  through 16-bit multiplies run in 16 bits. Each has its C twin (the goldens and the simulator run it); with
   `--define NIOH_NO_ASM` the device build runs the C: `opz cycles --json` gives the same `outHash` on every case.
+- **Code space**: rarely-run set-up code (the hit's start, the toms' factors, the rim's coefficients, the fades) is
+  compiled for size, the kit table is stored as bytes.

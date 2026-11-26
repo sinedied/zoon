@@ -1695,7 +1695,8 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
                 uint32_t sc = ((uint32_t)ca << 16) | (uint16_t)sa, dsc = ((uint32_t)cd << 16) | (uint16_t)sd;
                 fract32 *qp = q + k0;
                 /* the sine read as its whole Q31 entry (the high half used) through a circular I1 over the table:
-                 * the cosine a quarter of it on; the next phase's entry found while this one's is used */
+                 * the cosine a quarter of it on; the next phase's entry found while this one's is used. L1 is 0
+                 * again before the block ends (engines.md: L0-L3 = 0 at every return and call) */
                 __asm__ volatile(
                     "B1 = %[sn];\n\t"
                     "L1 = 32768 (Z);\n\t"
@@ -2774,7 +2775,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
             : [buf] "a"(s_buf), [kk] "d"(kk), [be] "d"(V2(be)), [k2] "d"(V2(CLIP_K)), [cb] "d"(V2(cb))
             : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "I2", "M2", "LC0", "LT0", "LB0", "memory");
     } else {
-        /* the constants a pair needs, read around a circular buffer (I3) in the loads' free slots */
+        /* the constants a pair needs, read in the loads' free slots (I3 back to their start once a pair) */
         int32_t cst[5] = { (int32_t)(((uint32_t)m << 16) | (uint16_t)mva), (int32_t)V2(be), sh, (int32_t)V2(CLIP_K),
                            (int32_t)V2(cb) };
         uint32_t kk = ((uint32_t)gz << 16) | (uint16_t)s_drv.lpk, lv = (uint32_t)lp << 16;
@@ -2785,8 +2786,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
             "I2 += 4;\n\t"
             "M2 = 8 (X);\n\t"
             "I3 = %[cst];\n\t"
-            "B3 = %[cst];\n\t"
-            "L3 = 20 (X);\n\t"
+            "M3 = 20 (X);\n\t"
             "P2 = 32 (X);\n\t"
             "R0 = [I0++];\n\t"
             "R1 = [I0++];\n\t"
@@ -2808,15 +2808,13 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
             "R3 = R3 >>> 2 (V) || R1 = [I0++] || NOP;\n\t"
             "R3 = R5 -|- R3 (S);\n\t"
             "R2.H = R2.H * R3.H, R2.L = R2.L * R3.L (T) || R5 = [I3++] || NOP;\n\t"
-            "R2 = R2 -|- R5 (S);\n\t"
+            "R2 = R2 -|- R5 (S) || I3 -= M3 || NOP;\n\t"
             "R2 = R2 +|+ R4 (S);\n\t"
             "R3 = R2 << 16 || [I2 ++ M2] = R2 || NOP;\n"
             "2: R2 = PACK (R1.H, R0.H) || [I1 ++ M2] = R3 || NOP;\n\t"
-            "L3 = 0 (X);\n\t"
             : [lv] "+d"(lv)
             : [buf] "a"(s_buf), [kk] "d"(kk), [cst] "a"(cst)
-            : "R0", "R1", "R2", "R3", "R4", "R5", "P2", "I0", "I1", "I2", "I3", "B3", "L3", "M2", "LC0", "LT0", "LB0",
-              "memory");
+            : "R0", "R1", "R2", "R3", "R4", "R5", "P2", "I0", "I1", "I2", "I3", "M2", "M3", "LC0", "LT0", "LB0", "memory");
         lp = (int16_t)(lv >> 16);
     }
 #undef V2
