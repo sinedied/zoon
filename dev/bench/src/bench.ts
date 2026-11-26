@@ -41,10 +41,19 @@ import {
   tracksFor,
 } from "./model/params.ts";
 import { presetBytes, presetSlotFor, startBytes } from "./model/presets.ts";
-import { cellIndex, clampCell, keyRow, mergeTables, type TableValues, tableCells } from "./model/tables.ts";
+import {
+  cellIndex,
+  clampCell,
+  defaultTables,
+  keyRow,
+  mergeTables,
+  type TableValues,
+  tableCells,
+} from "./model/tables.ts";
 import {
   clampTweak,
   defaultSnapshotName,
+  defaultTweaks,
   mergeTweaks,
   type Snapshot,
   snapshotName,
@@ -210,7 +219,7 @@ export class Bench {
     });
     onServerEvents({
       build: (r) => void this.onBuild(r),
-      engines: (list) => this.#onEngines(list),
+      engines: (list) => this.onEngines(list),
     });
     let engines: EngineInfo[] = [];
     try {
@@ -285,8 +294,8 @@ export class Bench {
       engineId: id,
       track,
       bytes,
-      tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks),
-      tables: mergeTables(engine.manifest.tables, memory?.tables),
+      tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks, memory?.tweakBase),
+      tables: mergeTables(engine.manifest.tables, memory?.tables, memory?.tableBase),
       tableRows,
       tapeSteps: memory?.tapeSteps ?? defaultTapeSteps(),
       tapeKey,
@@ -368,13 +377,16 @@ export class Bench {
     }
   }
 
-  #onEngines(list: EngineInfo[]): void {
+  /** The dev server's engine list, sent whenever an engine folder changes (plug.json included). */
+  onEngines(list: EngineInfo[]): void {
     const s = store.value;
     const engine = list.find((e) => e.id === s.engineId);
+    /* the plug.json the live values were set against: the ones still at its values follow the new one */
+    const was = s.engines.find((e) => e.id === s.engineId)?.manifest;
     store.set({
       engines: list,
-      tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks) : s.tweaks,
-      tables: engine ? mergeTables(engine.manifest.tables, s.tables) : s.tables,
+      tweaks: engine ? mergeTweaks(engine.manifest.tweaks, s.tweaks, was && defaultTweaks(was.tweaks)) : s.tweaks,
+      tables: engine ? mergeTables(engine.manifest.tables, s.tables, was && defaultTables(was.tables)) : s.tables,
     });
     /* an effect on FX1/FX2 gone or no longer offered there (its trackmask changed) */
     if (this.#moduleKey) this.#relink();
@@ -1022,14 +1034,14 @@ export class Bench {
   }
 
   /**
-   * Write the current tweaks and tables into plug.json as the defaults (the dev server does it; the watcher
-   * rebuilds).
+   * Write the current tweaks, or the tables, into plug.json as the defaults (the dev server does it; the watcher
+   * rebuilds): each section's button writes what its count shows, the other section's edits stay live.
    */
-  async bake(): Promise<void> {
+  async bake(what: "tweaks" | "tables"): Promise<void> {
     const s = store.value;
     if (!s.engineId) return;
     try {
-      await server.bake(s.engineId, s.tweaks, s.tables);
+      await server.bake(s.engineId, what === "tweaks" ? s.tweaks : {}, what === "tables" ? s.tables : {});
       this.toast("saved as plug.json's defaults: run opz sim and golden, the device sound changed");
     } catch (e) {
       this.toast(`could not write plug.json: ${(e as Error).message}`);

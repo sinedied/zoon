@@ -19,10 +19,17 @@ export function defaultTweaks(defs: readonly TweakDef[] = []): TweakValues {
   return Object.fromEntries(defs.map((d) => [d.name, d.default]));
 }
 
-/** Saved values for the tweaks that still exist (clamped to their current range), defaults for the others. */
-export function mergeTweaks(defs: readonly TweakDef[] = [], saved: TweakValues = {}): TweakValues {
+/**
+ * Saved values for the tweaks that still exist (clamped to their current range), defaults for the others. `base`:
+ * the defaults the saved values were set against; a value still at its base was never moved and takes plug.json's
+ * default now, so a default changed in plug.json reaches it. Without a base every saved value stays.
+ */
+export function mergeTweaks(defs: readonly TweakDef[] = [], saved: TweakValues = {}, base?: TweakValues): TweakValues {
   return Object.fromEntries(
-    defs.map((d) => [d.name, typeof saved[d.name] === "number" ? clampTweak(d, saved[d.name]!) : d.default]),
+    defs.map((d) => {
+      const v = saved[d.name];
+      return [d.name, typeof v === "number" && v !== base?.[d.name] ? clampTweak(d, v) : d.default];
+    }),
   );
 }
 

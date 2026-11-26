@@ -12,7 +12,7 @@ import "./wb-knob.ts";
  * The engine's tables (plug.json "tables", read with opz_table()): for each table the row it shows (a "key" table
  * follows the drum key played; a menu and arrows pick any row), that row's columns as knobs (in detents when a column
  * has labels), then one action line: reset the row or the table, how many cells differ from plug.json, and "save as
- * defaults", which writes the tables and the tweaks into plug.json (the device build's constants).
+ * defaults", which writes the tables into plug.json (the device build's constants).
  */
 export class WbTables extends LitElement {
   #state = new StoreController(this, store);
@@ -195,8 +195,8 @@ export class WbTables extends LitElement {
         <button
           class="btn mini defaults"
           ?disabled=${!n}
-          title="write the tables (and the tweaks) into plug.json: the constants the device build uses (then run opz sim, golden and cycles)"
-          @click=${() => bench.bake()}
+          title="write the tables into plug.json: the constants the device build uses (then run opz sim, golden and cycles)"
+          @click=${() => bench.bake("tables")}
         >
           save as defaults
         </button>

@@ -21,8 +21,8 @@ import {
   TRACK,
   validFxChoice,
 } from "./model/params.ts";
-import type { TableValues } from "./model/tables.ts";
-import { normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
+import { defaultTables, type TableValues } from "./model/tables.ts";
+import { defaultTweaks, normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
 
 export type AudioStatus = "off" | "starting" | "on" | "error";
 
@@ -191,6 +191,12 @@ export interface EngineMemory {
   tweaks: TweakValues;
   /** Kept only for an engine with tables. */
   tables?: TableValues;
+  /**
+   * plug.json's tweak defaults and table values when these were kept: a value still equal to its base was never
+   * edited, and follows plug.json when it changes (mergeTweaks, mergeTables). Missing in what older benches kept.
+   */
+  tweakBase?: TweakValues;
+  tableBase?: TableValues;
   octave: number;
   /** Kept only for an effect on the tape track. */
   tapeSteps?: number[];
@@ -232,16 +238,18 @@ export function parseSaved(text: string | null): Saved {
     if (!m || typeof m !== "object") continue;
     const bytes: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(m.bytes ?? {})) if (validBytes(b)) bytes[Number(t)] = b.map(clampByte);
-    const tweaks: TweakValues = {};
-    for (const [k, v] of Object.entries(m.tweaks ?? {})) if (typeof v === "number") tweaks[k] = v;
     engines[id] = {
       track: Number.isInteger(m.track) ? m.track : TRACK.lead,
       bytes,
-      tweaks,
+      tweaks: parseTweaks(m.tweaks) ?? {},
       octave: clampOctave(Number(m.octave) || 0),
     };
     const tables = parseTables(m.tables);
     if (tables) engines[id]!.tables = tables;
+    const tweakBase = parseTweaks(m.tweakBase);
+    if (tweakBase) engines[id]!.tweakBase = tweakBase;
+    const tableBase = parseTables(m.tableBase);
+    if (tableBase) engines[id]!.tableBase = tableBase;
     const steps = m.tapeSteps;
     if (Array.isArray(steps) && steps.length === 16 && steps.every((k) => Number.isInteger(k) && k >= -1 && k < 24)) {
       engines[id]!.tapeSteps = [...steps];
@@ -259,6 +267,13 @@ export function parseSaved(text: string | null): Saved {
 }
 
 /** Tables as saved: rows of numbers by name (their shape is checked against plug.json by mergeTables). */
+function parseTweaks(x: unknown): TweakValues | undefined {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return undefined;
+  const out: TweakValues = {};
+  for (const [k, v] of Object.entries(x)) if (typeof v === "number") out[k] = v;
+  return Object.keys(out).length ? out : undefined;
+}
+
 function parseTables(x: unknown): TableValues | undefined {
   if (!x || typeof x !== "object" || Array.isArray(x)) return undefined;
   const out: TableValues = {};
@@ -328,6 +343,9 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
       octave: state.octave,
     };
     if (Object.keys(state.tables).length) saved.engines[state.engineId]!.tables = state.tables;
+    const manifest = state.engines.find((e) => e.id === state.engineId)?.manifest;
+    if (manifest?.tweaks?.length) saved.engines[state.engineId]!.tweakBase = defaultTweaks(manifest.tweaks);
+    if (manifest?.tables?.length) saved.engines[state.engineId]!.tableBase = defaultTables(manifest.tables);
     if (state.track === TRACK.tape) {
       saved.engines[state.engineId]!.tapeSteps = state.tapeSteps;
       saved.engines[state.engineId]!.tapeKey = state.tapeKey;

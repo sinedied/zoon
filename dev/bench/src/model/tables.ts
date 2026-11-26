@@ -24,9 +24,11 @@ export function defaultTables(defs: readonly TableDef[] = []): TableValues {
 
 /**
  * Saved values for the tables that still have the same shape (clamped to their columns' current ranges), plug.json's
- * for the others: a table whose rows or columns changed starts again from plug.json.
+ * for the others: a table whose rows or columns changed starts again from plug.json. `base`: the values the saved
+ * ones were set against; a cell still at its base was never edited and takes plug.json's value now, so a cell changed
+ * in plug.json reaches it. Without a base every saved cell stays.
  */
-export function mergeTables(defs: readonly TableDef[] = [], saved: TableValues = {}): TableValues {
+export function mergeTables(defs: readonly TableDef[] = [], saved: TableValues = {}, base?: TableValues): TableValues {
   return Object.fromEntries(
     defs.map((t) => {
       const rows = saved[t.name];
@@ -37,7 +39,13 @@ export function mergeTables(defs: readonly TableDef[] = [], saved: TableValues =
       return [
         t.name,
         fits
-          ? rows.map((r, i) => r.map((v, j) => clampCell(t.columns[j]!, Number(v), t.values[i]![j])))
+          ? rows.map((r, i) =>
+              r.map((v, j) =>
+                Number(v) === base?.[t.name]?.[i]?.[j]
+                  ? t.values[i]![j]!
+                  : clampCell(t.columns[j]!, Number(v), t.values[i]![j]),
+              ),
+            )
           : t.values.map((r) => [...r]),
       ];
     }),

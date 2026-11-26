@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@zoon/core";
 import { describe, expect, it } from "vitest";
+import type { EngineInfo } from "../src/model/engines.ts";
 import { modelBytes, P, TRACK } from "../src/model/params.ts";
 import {
   nextPresetIndex,
@@ -99,6 +100,15 @@ describe("tweaks", () => {
     expect(defaultTweaks(defs)).toEqual({ voices: 7, spread: 100, phase: 0 });
     expect(mergeTweaks(defs, { voices: 3, gone: 5, spread: 9999 })).toEqual({ voices: 3, spread: 400, phase: 0 });
     expect(tweakTable(defs, { phase: 1 })).toEqual([7, 100, 1]);
+  });
+
+  it("moves the tweaks still at their base (never moved) with plug.json's defaults, and keeps the moved ones", () => {
+    const now = defs.map((d) =>
+      d.name === "voices" ? { ...d, default: 5 } : d.name === "spread" ? { ...d, default: 200 } : d,
+    );
+    const saved = { voices: 7, spread: 300, phase: 0 };
+    expect(mergeTweaks(now, saved, { voices: 7, spread: 100, phase: 0 })).toEqual({ voices: 5, spread: 300, phase: 0 });
+    expect(mergeTweaks(now, saved)).toEqual({ voices: 7, spread: 300, phase: 0 });
   });
 
   it("shows labels and units", () => {
@@ -215,6 +225,34 @@ describe("state", () => {
     expect(loadSaved(storage).engines["engines/saw"]).not.toHaveProperty("tables");
     const bad = parseSaved(JSON.stringify({ engines: { x: { track: 6, tables: { kit: [[1, "x"]], ok: [[3]] } } } }));
     expect(bad.engines.x?.tables).toEqual({ ok: [[3]] });
+  });
+
+  it("remembers plug.json's values the tweaks and tables were set against, from the engine's manifest", () => {
+    const storage = new MemoryStorage();
+    const kit = {
+      id: "engines/kit",
+      dir: "engines/kit",
+      name: "kit",
+      kind: "drum",
+      presets: [],
+      manifest: {
+        ...manifest,
+        tables: [{ name: "kit", rows: ["a"], columns: [{ name: "sound", min: 0, max: 13 }], values: [[11]] }],
+      },
+    } as unknown as EngineInfo;
+    save(
+      { ...initialState(), engines: [kit], engineId: kit.id, tweaks: { voices: 3 }, tables: { kit: [[4]] } },
+      storage,
+    );
+    expect(loadSaved(storage).engines[kit.id]).toMatchObject({
+      tweakBase: { voices: 7, spread: 100, phase: 0 },
+      tableBase: { kit: [[11]] },
+    });
+    const bad = parseSaved(
+      JSON.stringify({ engines: { x: { track: 6, tweakBase: { a: "1", b: 2 }, tableBase: [1] } } }),
+    );
+    expect(bad.engines.x?.tweakBase).toEqual({ b: 2 });
+    expect(bad.engines.x).not.toHaveProperty("tableBase");
   });
 
   it("drops what is malformed", () => {

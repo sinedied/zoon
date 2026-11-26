@@ -215,6 +215,42 @@ describe("the controller", () => {
     bench.setSource("engine");
   });
 
+  it("moves the tweaks and cells nobody edited with plug.json, keeps the edited ones, and saves each section alone", async () => {
+    const kit = (gate: number, level: number, sounds: number[]): EngineInfo => {
+      const e = engine("engines/kit", "drum");
+      const manifest = {
+        ...e.manifest,
+        tweaks: [
+          { name: "gate", default: gate, min: 10, max: 5000 },
+          { name: "level", default: level, min: 10, max: 100 },
+        ],
+        tables: [
+          {
+            name: "kit",
+            rows: ["a", "b"],
+            columns: [{ name: "sound", min: 0, max: 13 }],
+            values: sounds.map((x) => [x]),
+          },
+        ],
+      } as unknown as EngineManifest;
+      return { ...e, manifest };
+    };
+    store.set({ engines: [kit(10, 80, [11, 12])] });
+    await bench.selectEngine("engines/kit");
+    bench.setTweak("level", 60);
+    bench.setCell("kit", 1, 0, 5);
+    // plug.json changed on disk (a commit, an edit): the dev server sends the new list
+    bench.onEngines([kit(15, 90, [12, 13])]);
+    expect(store.value.tweaks).toEqual({ gate: 15, level: 60 });
+    expect(store.value.tables).toEqual({ kit: [[12], [5]] });
+    const bake = vi.spyOn(server, "bake").mockResolvedValue({ ok: true, manifest: kit(15, 90, [12, 13]).manifest });
+    await bench.bake("tweaks");
+    expect(bake).toHaveBeenLastCalledWith("engines/kit", { gate: 15, level: 60 }, {});
+    await bench.bake("tables");
+    expect(bake).toHaveBeenLastCalledWith("engines/kit", {}, { kit: [[12], [5]] });
+    bake.mockRestore();
+  });
+
   // last: once the worklet can't take a compiled module, this page sends bytes from then on
   it("sends the bytes to a worklet that can't receive a compiled module", async () => {
     audioOn((m) => {

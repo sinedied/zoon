@@ -53,15 +53,17 @@ Top to bottom, in one column on a phone:
   Under them, one line that never moves: the **snapshots** menu (the tweaks and tables, kept in this browser, lowercase
   names: click one to load it, × on the hovered row deletes it, "+ keep these tweaks" names the current ones; the
   current snapshot has the blue dot), reset, how many tweaks differ from plug.json ("3 changes") and **save as
-  defaults**, which writes the current values into plug.json as the tweaks' defaults (and the tables' values): the
-  constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound changed).
-  Snapshots keep the tables too.
+  defaults**, which writes the current values into plug.json as the tweaks' defaults (the tables stay as they are):
+  the constants the device build compiles in (run `opz sim`, `golden` and `cycles` after it: the device sound
+  changed). Snapshots keep the tables too. The values follow plug.json: when it changes (an edit, a commit, another
+  save), every tweak and cell you haven't moved takes its new value, live and on the next visit; the ones you moved
+  stay, and count as changes.
 - **Tables**, under the tweaks and above the OP-Z (folding, open at first; only for an engine with `plug.json`
   `"tables"`, [dev/sdk/README.md § Tables](../sdk/README.md#tables)): for each table the row it shows (a
   `"follow": "key"` table jumps to the drum key you play; ‹ › and the menu pick any row), that row's columns as knobs
   (labels, units, decimals; a yellow dot marks a cell changed from plug.json), reset row and reset table; under them
-  how many cells differ and **save as defaults**, which writes the tables (and the tweaks) into plug.json. Edits reach
-  the engine live (`ws_table`), as tweaks do.
+  how many cells differ and **save as defaults**, which writes the tables into plug.json (the tweaks stay as they
+  are). Edits reach the engine live (`ws_table`), as tweaks do.
 - **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
   (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
   while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other

@@ -51,6 +51,14 @@ describe("tables", () => {
     expect(Object.keys(merged)).toEqual(["kit", "zones"]);
   });
 
+  it("moves the cells still at their base (never edited) with plug.json, and keeps the edited ones", () => {
+    const base = { zones: [[0], [-300]] };
+    const saved = { zones: [[0], [450]] };
+    const now = [{ ...ZONES, values: [[100], [-600]] }];
+    expect(mergeTables(now, saved, base).zones).toEqual([[100], [450]]);
+    expect(mergeTables(now, saved).zones).toEqual([[0], [450]]);
+  });
+
   it("lays the cells out table after table, row by row, as the live table", () => {
     const values = defaultTables(DEFS);
     values.zones![1]![0] = 700;

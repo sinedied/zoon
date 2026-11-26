@@ -471,7 +471,7 @@ export class WbTweaks extends LitElement {
           class="btn mini defaults"
           ?disabled=${!n}
           title="write these values into plug.json as the tweaks' defaults: the constants the device build uses (then run opz sim, golden and cycles)"
-          @click=${() => bench.bake()}
+          @click=${() => bench.bake("tweaks")}
         >
           save as defaults
         </button>
