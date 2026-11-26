@@ -8,8 +8,7 @@ description: >-
   icons". Do not use for an engine's DSP, presets, scenarios, build, CPU or release steps (opz-engine), the engines
   page's app code (packages/app), or the zoon logo and app icons (docs/brand).
 compatibility: >-
-  scripts/board.mjs uses the repo's Playwright (npm install). scripts/shapes.py needs Python 3 with
-  skia-pathops==0.9.2 (python3 -m venv /tmp/iconvenv && /tmp/iconvenv/bin/pip install skia-pathops==0.9.2).
+  Node 24+; scripts/board.mjs and scripts/shapes.mjs use the repo's Playwright and pathkit-wasm (npm install).
 ---
 
 # OP-Z engine doc and icon
@@ -50,7 +49,7 @@ Rules:
 1. **Concepts**: six to ten numbered ideas on one board. An abstract or metaphorical picture of the sound or the
    name, like the shipped ones (bonze: a monk's head; fuse: a glass fuse; orbit: a ringed planet; nioh: a drum
    machine's knobs). For hardware, work from reference photos (ask the user), not memory. Draw them with
-   [scripts/shapes.py](scripts/shapes.py) from a generator script in the session folder, then show
+   [scripts/shapes.mjs](scripts/shapes.mjs) from a generator script in the session folder, then show
    `node .agents/skills/opz-engine-docs/scripts/board.mjs --out concepts.png a.svg b.svg …`.
 2. **Refine exactly what the user names.** List the next round back first: kept variants unchanged, none dropped.
 3. **Compare** the finalists with the shipped icons of the same kind (`board.mjs --engine <name> --out cmp.png a.svg
