@@ -2354,54 +2354,83 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
 {
     int32_t be = s_drv.be, cb = s_drv.cb, m = s_drv.m, mva = M16(m, va), lp = *lpp, sh = s_drv.sh;
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
-    uint32_t kk = ((uint32_t)gz << 16) | (uint16_t)s_drv.lpk, mm = ((uint32_t)m << 16) | (uint16_t)mva;
-    uint32_t bb = ((uint32_t)cb << 16) | (uint16_t)be, lk = ((uint32_t)CLIP_K << 16) | (uint16_t)lp;
+    /* Two samples at a time as 2 x 16 vectors (y1 | y0: the C's operations on each half), the lows' one-pole run
+     * between them; s_buf read a pair ahead, its two words written through two pointers (c0 << 16, then c1 over c0:
+     * out_clean reads the high halves only). */
+#define V2(x) (((uint32_t)(x) << 16) | (uint16_t)(x))
     if (!m) {
+        uint32_t kk = ((uint32_t)gz << 16) | (uint16_t)sh;
         __asm__ volatile(
             "I0 = %[buf];\n\t"
             "I1 = %[buf];\n\t"
-            "P2 = 64 (X);\n\t"
+            "I2 = %[buf];\n\t"
+            "I2 += 4;\n\t"
+            "M2 = 8 (X);\n\t"
+            "P2 = 32 (X);\n\t"
             "R0 = [I0++];\n\t"
+            "R1 = [I0++];\n\t"
+            "R2 = PACK (R1.H, R0.H);\n\t"
             "LSETUP (1f, 2f) LC0 = P2;\n"
-            "1: R1.L = R0.H * %[kk].H (T) || R0 = [I0++] || NOP;\n\t"
-            "R1.L = ASHIFT R1.L BY %[sh].L (S);\n\t"
-            "R1.L = R1.L + %[bb].L (S);\n\t"
-            "R2.L = R1.L * R1.L (T);\n\t"
-            "R2.L = R2.L >>> 2;\n\t"
-            "R2.L = %[lk].H - R2.L (S);\n\t"
-            "R1.L = R1.L * R2.L (T);\n\t"
-            "R1.H = R1.L - %[bb].H (S);\n"
-            "2: [I1++] = R1;\n\t"
+            "1: R2.H = R2.H * %[kk].H, R2.L = R2.L * %[kk].H (T);\n\t"
+            "R2 = ASHIFT R2 BY %[kk].L (V, S) || R0 = [I0++] || NOP;\n\t"
+            "R2 = R2 +|+ %[be] (S) || R1 = [I0++] || NOP;\n\t"
+            "R3.H = R2.H * R2.H, R3.L = R2.L * R2.L (T);\n\t"
+            "R3 = R3 >>> 2 (V);\n\t"
+            "R3 = %[k2] -|- R3 (S);\n\t"
+            "R2.H = R2.H * R3.H, R2.L = R2.L * R3.L (T);\n\t"
+            "R2 = R2 -|- %[cb] (S);\n\t"
+            "R3 = R2 << 16 || [I2 ++ M2] = R2 || NOP;\n"
+            "2: R2 = PACK (R1.H, R0.H) || [I1 ++ M2] = R3 || NOP;\n\t"
             :
-            : [buf] "a"(s_buf), [kk] "d"(kk), [bb] "d"(bb), [lk] "d"(lk), [sh] "d"(sh)
-            : "R0", "R1", "R2", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+            : [buf] "a"(s_buf), [kk] "d"(kk), [be] "d"(V2(be)), [k2] "d"(V2(CLIP_K)), [cb] "d"(V2(cb))
+            : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "I2", "M2", "LC0", "LT0", "LB0", "memory");
     } else {
+        /* the constants a pair needs, read around a circular buffer (I3) in the loads' free slots */
+        int32_t cst[5] = { (int32_t)(((uint32_t)m << 16) | (uint16_t)mva), (int32_t)V2(be), sh, (int32_t)V2(CLIP_K),
+                           (int32_t)V2(cb) };
+        uint32_t kk = ((uint32_t)gz << 16) | (uint16_t)s_drv.lpk, lv = (uint32_t)lp << 16;
         __asm__ volatile(
             "I0 = %[buf];\n\t"
             "I1 = %[buf];\n\t"
-            "P2 = 64 (X);\n\t"
+            "I2 = %[buf];\n\t"
+            "I2 += 4;\n\t"
+            "M2 = 8 (X);\n\t"
+            "I3 = %[cst];\n\t"
+            "B3 = %[cst];\n\t"
+            "L3 = 20 (X);\n\t"
+            "P2 = 32 (X);\n\t"
             "R0 = [I0++];\n\t"
+            "R1 = [I0++];\n\t"
+            "R2 = PACK (R1.H, R0.H);\n\t"
             "LSETUP (1f, 2f) LC0 = P2;\n"
-            "1: R1.L = R0.H - %[lk].L (S);\n\t"
-            "R1.L = R1.L * %[kk].L (T);\n\t"
-            "%[lk].L = %[lk].L + R1.L (S);\n\t"
-            "R3.H = %[lk].L * %[mm].H, R3.L = %[lk].L * %[mm].L (T);\n\t"
-            "R1.L = R0.H - R3.H (S) || R0 = [I0++] || NOP;\n\t"
-            "R1.L = R1.L * %[kk].H (T);\n\t"
-            "R1.L = ASHIFT R1.L BY %[sh].L (S);\n\t"
-            "R1.L = R1.L + %[bb].L (S);\n\t"
-            "R1.H = R1.L * R1.L (T);\n\t"
-            "R1.H = R1.H >>> 2;\n\t"
-            "R1.H = %[lk].H - R1.H (S);\n\t"
-            "R1.L = R1.L * R1.H (T);\n\t"
-            "R1.L = R1.L - %[bb].H (S);\n\t"
-            "R1.H = R1.L + R3.L (S);\n"
-            "2: [I1++] = R1;\n\t"
-            : [lk] "+d"(lk)
-            : [buf] "a"(s_buf), [kk] "d"(kk), [mm] "d"(mm), [bb] "d"(bb), [sh] "d"(sh)
-            : "R0", "R1", "R3", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
-        lp = (int16_t)lk;
+            "1: R3.L = R2.L - %[lv].H (S) || R5 = [I3++] || NOP;\n\t"
+            "R3.L = R3.L * %[kk].L (T);\n\t"
+            "%[lv].L = %[lv].H + R3.L (S);\n\t"
+            "R3.L = R2.H - %[lv].L (S);\n\t"
+            "R3.L = R3.L * %[kk].L (T);\n\t"
+            "%[lv].H = %[lv].L + R3.L (S);\n\t"
+            "R3.H = %[lv].H * R5.H, R3.L = %[lv].L * R5.H (T);\n\t"
+            "R4.H = %[lv].H * R5.L, R4.L = %[lv].L * R5.L (T);\n\t"
+            "R2 = R2 -|- R3 (S) || R5 = [I3++] || NOP;\n\t"
+            "R2.H = R2.H * %[kk].H, R2.L = R2.L * %[kk].H (T) || R3 = [I3++] || NOP;\n\t"
+            "R2 = ASHIFT R2 BY R3.L (V, S);\n\t"
+            "R2 = R2 +|+ R5 (S) || R0 = [I0++] || NOP;\n\t"
+            "R3.H = R2.H * R2.H, R3.L = R2.L * R2.L (T) || R5 = [I3++] || NOP;\n\t"
+            "R3 = R3 >>> 2 (V) || R1 = [I0++] || NOP;\n\t"
+            "R3 = R5 -|- R3 (S);\n\t"
+            "R2.H = R2.H * R3.H, R2.L = R2.L * R3.L (T) || R5 = [I3++] || NOP;\n\t"
+            "R2 = R2 -|- R5 (S);\n\t"
+            "R2 = R2 +|+ R4 (S);\n\t"
+            "R3 = R2 << 16 || [I2 ++ M2] = R2 || NOP;\n"
+            "2: R2 = PACK (R1.H, R0.H) || [I1 ++ M2] = R3 || NOP;\n\t"
+            "L3 = 0 (X);\n\t"
+            : [lv] "+d"(lv)
+            : [buf] "a"(s_buf), [kk] "d"(kk), [cst] "a"(cst)
+            : "R0", "R1", "R2", "R3", "R4", "R5", "P2", "I0", "I1", "I2", "I3", "B3", "L3", "M2", "LC0", "LT0", "LB0",
+              "memory");
+        lp = (int16_t)(lv >> 16);
     }
+#undef V2
 #else
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         int32_t y = s_buf[j] >> 16, z, c, ml = 0;
