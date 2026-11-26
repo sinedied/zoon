@@ -282,7 +282,7 @@ __attribute__((noinline)) static void tom_us(fract32 *f, const uint32_t *u, uint
     for (int i = 0; i < n; i++) f[i] = decay_u_in(opz_mul_u32_shr16_sat(u[i], id));
 }
 
-__attribute__((noinline)) static void tom_factors(Tom *t, int32_t dd)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_factors(Tom *t, int32_t dd)
 {
     TomCache *c = &s_tom_c[t->which];
     const TomK *k = &s_tom[t->which];
@@ -631,7 +631,7 @@ void onNoteOff(int note, void *state)
 }
 
 /* Move the drum envelope's end to now: the host fades the voice out in `frames` and frees it. */
-static void end_soon(State *s, uint32_t frames)
+__attribute__((optimize("Os"))) static void end_soon(State *s, uint32_t frames)
 {
     s->ahd.attack_end = s->pos;
     s->ahd.hold_end = s->pos;
@@ -757,7 +757,7 @@ static uint32_t smp_boost(void)
 }
 
 /* -dB x 2 (Q8) of a sound's source at its sample x: its envelope table, linear between the steps. Per block. */
-__attribute__((noinline)) static int32_t smp_env(const SmpInfo *in, uint32_t x)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t smp_env(const SmpInfo *in, uint32_t x)
 {
     const uint8_t *e = s_smp_env + in->envi;
     uint32_t n = ((uint32_t)in->end - in->env0 + SMP_ENV_STEP - 1u) / SMP_ENV_STEP, i, f;
@@ -772,7 +772,7 @@ __attribute__((noinline)) static int32_t smp_env(const SmpInfo *in, uint32_t x)
 static int32_t smp_ratio(const SmpInfo *in, uint32_t t, uint32_t p) { return db2_q15(smp_env(in, t) - smp_env(in, p)); }
 
 /* The VCA played backwards: its level `p / inc` output samples after the hit, for a time constant of 2^(l / 256). */
-__attribute__((noinline)) static fract32 smp_rev_vca(int32_t p, uint32_t inc, int32_t l)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 smp_rev_vca(int32_t p, uint32_t inc, int32_t l)
 {
     uint32_t rem = p > 0 ? mulsat((uint32_t)p, div1(inc)) >> 15 : 0;   /* p / inc */
     uint32_t x = exp2q((log2_q8(rem) - l) << 8);                         /* rem / tau, Q16 */
@@ -881,7 +881,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
     return alive && end > silence_level();
 }
 
-__attribute__((noinline)) static void tom_start(State *s)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_start(State *s)
 {
     Tom *t = &s->u.tom;
     const TomK *k;
@@ -1591,7 +1591,7 @@ __attribute__((noinline)) static void rs_start(State *s)
 
 /* The rim's coefficients for the tune and decay dials (16-bit maths, the host's sine table); at the first, each
  * mode's first two values. */
-__attribute__((noinline)) static void rs_coefs(Rim *r, int32_t d1, int32_t dd, uint32_t k16, int modes)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(Rim *r, int32_t d1, int32_t dd, uint32_t k16, int modes)
 {
     /* decay: noon as fitted (d = 1), down to d = 0 (+400 /s on every mode: the 909's ring at its decay's ends), up to
      * d = 1.3 (-60 /s) */
@@ -1811,7 +1811,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
 
 /* ---- hand clap ---- */
 
-__attribute__((noinline)) static void cp_start(State *s)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void cp_start(State *s)
 {
     Clap *c = &s->u.rc.cp;
     c->b.low = c->b.band = c->r.low = c->r.band = 0;
@@ -2015,7 +2015,7 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
 #define ATT_HALF 32896u   /* the attack dial at 128 */
 
 /* A hit's first block: the sound's start, the envelope's landmarks, the gains. */
-__attribute__((noinline)) static void start_hit(State *s, const uint32_t *params)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(State *s, const uint32_t *params)
 {
     uint32_t key = s->p_key < 24 ? s->p_key : 0, sound = s->p_sound < SOUNDS ? s->p_sound : BD;
     uint32_t v = s->p_vel;
@@ -2090,8 +2090,8 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 
 
 /* The make-up (-dB x 2) per sound by the raise (every MK_STEP: 5.25 dB, up to 84), warm (the whole signal into the
- * clip, its bias at 0.25) and crunchy (half the lows round it, split at 400 Hz; the default split is 160): measured (K-weighted, velocity 100,
- * the 0.4 s after the hit) to hold each sound's loudness against its clean one. Interpolated in the raise, then by
+ * clip, its bias at 0.25) and crunchy (half the lows round it, split at 400 Hz; the default split is 160): measured
+ * (K-weighted, velocity 100, the 0.4 s after the hit) to hold each sound's loudness against its clean one. Interpolated in the raise, then by
  * the square of how far into the crunch half the dial is (the loudness follows the lows' share late). */
 static const uint8_t s_drv_mk[SOUNDS][2][17] = {
     { { 6, 14, 18, 20, 22, 24, 25, 26, 27, 28, 29, 29, 30, 31, 31, 32, 32 },
@@ -2209,7 +2209,7 @@ static fract32 q12_sh(int32_t g, int32_t sh)
 /* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q15). With an attack,
  * the detector lags the fronts, which then pass at the make-up's gain: capped so the last block's peak l comes out at
  * most 6 dB over p (punch, not a hard clip). Without one the cap never acts (the curve keeps every level under p). */
-__attribute__((noinline)) static int32_t comp_gain(int32_t dv, int32_t e, int32_t p, int32_t l)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_gain(int32_t dv, int32_t e, int32_t p, int32_t l)
 {
     int32_t tt = clampi(opz_tweak(OPZ_TWEAK_CMP_THR), 0, 48), tr = clampi(opz_tweak(OPZ_TWEAK_CMP_RATIO), 10, 200);
     if (dv != s_cmp.dial || tt != s_cmp.tt || tr != s_cmp.tr) {
@@ -2379,7 +2379,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
 /* The engine's own fades (a choke, the gate mode's release) as S-curves in time: l0 S(1 - t / len), S(x) = x^2 (3 - 2 x)
  * (l0 Q15, t and len in samples): no corner where they leave or land, as long as a linear one. The OS's fades (a steal,
  * a kill: ~8.7 ms, front-loaded but smooth) keep its own trajectory. Per block. */
-__attribute__((noinline)) static fract32 fade_s(uint32_t t, uint32_t len, int32_t l0)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 fade_s(uint32_t t, uint32_t len, int32_t l0)
 {
     if (t >= len) return 0;
     int32_t x = 32767 - clampi((int32_t)mulsat(t, div1(len)), 0, 32767);   /* 1 - t / len, Q15 */
