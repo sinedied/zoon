@@ -78,7 +78,7 @@ mode** knob in the workbench) reaches the engine as a parameter byte, read every
 
 - **retrig, mono**: one-shots. Note-offs do nothing; each sound ends itself (the drum envelope's end moves to now). In
   mono the OS cuts the track's previous hit (its own 8.7 ms fade).
-- **gate**: the note-off ends the hit with the `gate` tweak's fade (10 ms, an S-curve).
+- **gate**: the note-off ends the hit with the `gate` tweak's fade (1 ms, an S-curve).
 - **loop**: while the key is held, a synthesized sound (and the layers) starts again once it has fallen 42 dB under
   its peak (a roll at its own length: Decay sets the rate); a hat or cymbal plays its loop on at the level it has
   reached, then decays from the note-off. Released early, both play as one-shots.
@@ -96,7 +96,7 @@ nothing on the unit, retrig is what plays.
   3.5, clap 4.5, SD 5), `tr_level` (its level, −12 → +12 dB: the clap +6, whose own bright noise
   masks it, the others 0). Live in the workbench (`npm run bench`, the **tables** section, following the key you play).
 - Tweaks ([plug.json](plug.json) `"tweaks"`): `level` (80 %), `samples` (+3 dB, 0 → +9: the hats' and cymbals'
-  level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (10 ms, 1 → 500: the gate play mode's
+  level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1 ms, 1 → 500: the gate play mode's
   release, an S-curve), `silence` (−90 dB: a
   sound below it ends its voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255; past 40 the snare's cost would
   pass the OP-Z's limit), and Sustain's:
