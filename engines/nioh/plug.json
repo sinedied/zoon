@@ -1,7 +1,7 @@
 {
   "name": "nioh",
   "kind": "drum",
-  "summary": "A TR-909 kit: its eleven sounds on the white keys, accents on the black; synthesized drums, sampled cymbals.",
+  "summary": "909-style kit, roughed up with reversed hits and drive.",
   "memoryslot": 7,
   "engine_version": 1,
   "plug": {
@@ -14,24 +14,18 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "tweaked 909 kit",
-    "p1": {
-      "text": "The 909's Tune dial, 0 to 10 with noon at 128. On the pitched kicks, the pitch: ±1 octave in semitones. Each sound's is in the notes."
-    },
-    "p2": {
-      "text": "The 909's second dial: the kick's Attack, the snare's Snappy. The other sounds get one too: sweep, click, spread or tone."
-    },
+    "type": "tweaked machine kit",
+    "p1": { "text": "Each sound's tune; the pitched kicks step in semitones." },
+    "p2": { "text": "Kick attack, snare snap, and a tone or sweep on the others." },
     "knobs": {
       "attack": {
-        "text": "A fade-in, then none: the hats and cymbals play backwards into the hit, the drums get a noise transient.",
+        "text": "A fade-in, then reversed cymbals and noise transients.",
         "zones": [{ "to": 128, "name": "fade in" }, { "to": 255, "name": "transient" }]
       },
-      "decay": {
-        "text": "The 909's Decay dial: the snare's Tone, the rim's ring, the clap's room. On the reversed kicks, the length: 1 → 16 steps."
-      },
+      "decay": { "text": "Each sound's decay; the snare's tone, the reversed kicks' length." },
       "sustain": {
         "name": "comp/drive",
-        "text": "Clean, then a compressor (punch, then fatter tails), then a drive, warm then crunchy, the lows kept clean. Each hit keeps its level.",
+        "text": "Compression for punch, then a drive from warm to crunchy.",
         "zones": [
           { "to": 0, "name": "clean" },
           { "to": 128, "name": "compressor" },
@@ -39,47 +33,10 @@
           { "to": 255, "name": "crunch" }
         ]
       },
-      "release": {
-        "name": "accent",
-        "text": "The 909's Accent dial: what an accent adds (a velocity over 100, or a black key). Louder, with a harder thud and snap on the kick and snare."
-      },
-      "note_style": {
-        "name": "play mode",
-        "text": "Retrig and mono play one-shots, gate ends each hit at its note-off, loop rolls a held drum at its own length and holds a cymbal's tail."
-      }
+      "release": { "name": "accent", "text": "Accent amount for loud steps and the black keys." },
+      "note_style": { "name": "play mode", "text": "Loop rolls a held drum and holds a cymbal's tail." }
     },
-    "keys": {
-      "name": "sound",
-      "text": "The 909's sounds on the white keys in its panel's order, each black key the one on its left accented. C5 to E5: a pitched kick and two reversed ones."
-    },
-    "notes": [
-      {
-        "title": "the knobs per sound",
-        "text": "P1, P2 and Decay act on every key of the track, as the 909's dials do; step locks vary them per step. * = an extra, not on a 909.",
-        "columns": ["sound", "p1", "p2", "decay"],
-        "rows": [
-          ["BD", "pitch drop 6.8 → 29 ms", "attack: the thud and noise, up to ×2", "body 10 → 94 ms"],
-          ["SD", "oscillators 125 → 255 Hz", "snappy: the noise's level", "tone: noise 800 Hz → open"],
-          ["LT, MT, HT", "LT 57 → 114 Hz, MT 72 → 143, HT 98 → 189", "sweep*: none → ×2", "5 → 100 %"],
-          ["RS", "pitch*, ±1 octave", "click*: none → ×2", "ring*"],
-          ["CP", "filters*, ±1 octave", "spread* of its bursts", "room*: none → ×3"],
-          ["CH, OH", "rate*, ±6 st", "tone*: dark ↔ bright", "CH 15 → 150 ms, OH 60 ms → 1.2 s"],
-          ["crash, ride", "tune, ±6 st: pitch and length", "tone*: dark ↔ bright", "length*: 120 ms → 6 s"],
-          [
-            "BD pitch",
-            "pitch*: G♯0 → G♯1 (noon) → G♯2",
-            "sweep*: a pure sub → a zap",
-            "10 → 94 ms, then a boom to 300 ms"
-          ],
-          ["BD rev pitch", "as BD pitch", "as BD pitch", "length*: 1 → 16 steps to the click"],
-          ["BD rev", "as BD", "as BD", "length*: 1 → 16 steps to the click"]
-        ]
-      },
-      {
-        "title": "drum tracks",
-        "text": "Two voices per track: a third hit cuts the oldest, and a closed hat cuts the open hats on its track. Spread the kit: kick and toms on the kick track, snare, rim and clap on the snare track, hats and cymbals on perc or sample."
-      }
-    ]
+    "keys": { "name": "sound", "text": "Each black key plays the sound on its left, accented." }
   },
   "tweaks": [
     {
