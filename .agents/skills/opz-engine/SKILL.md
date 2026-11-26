@@ -60,7 +60,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    FX2 pool, as TE's reverbs do, or read lines as silence until written (dev/docs/cpu.md § Effects' memory). Exit code 3 = no
    toolchain: run `dev/toolchain/setup.sh` once (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
-   app embeds engines from `build/`. Install it from the Sounds tab, which backs up first. Tell
+   app embeds engines from `build/`. Back up (device page), then install it from the sounds below. Tell
    the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
    OP-Z runs only after a restart**: until then the old code plays, and a test proves nothing (ph3's "v2" test ran
    v1). Once it has played on an OP-Z, set its status row to `experimental` (by hand).
