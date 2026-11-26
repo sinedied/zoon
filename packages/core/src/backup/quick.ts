@@ -19,6 +19,8 @@ export interface QuickBackupOptions {
   app: string;
   /** The zoon engine for a plug id (the app's catalog): engines can't be read back from the OP-Z. */
   engines?: (plugId: number) => EngineBundle | undefined;
+  /** Read the ten projects and the open one (default). Without them a backup holds the sound setup only: seconds, not minutes. */
+  projects?: boolean;
   onProgress?: ProgressFn;
   /** For tests: the time to record. */
   now?: () => Date;
@@ -26,20 +28,22 @@ export interface QuickBackupOptions {
 
 /**
  * Read everything the OP-Z shares in normal mode: the active project, both settings files and the ten projects;
- * add the zoon engines installed on it from the catalog.
+ * add the zoon engines installed on it from the catalog. With `projects: false`, only the settings and the engines.
  */
 export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promise<Backup> {
   const progress = options.onProgress;
-  const total = PROJECT_COUNT + 2;
+  const withProjects = options.projects ?? true;
+  const projectCount = withProjects ? PROJECT_COUNT : 0;
+  const total = projectCount + 2;
   progress?.({ phase: "backup", done: 0, total });
-  const active = await opz.readActive();
+  const active = withProjects ? await opz.readActive() : null;
   const settings = await opz.readSettings(progress);
   progress?.({ phase: "backup", done: 1, total });
   const files = new Map<string, Uint8Array>([
     [SLOT_CONFIGURATION, settings.slotConfiguration],
     [PLUGS, settings.plugs],
   ]);
-  for (let n = 1; n <= PROJECT_COUNT; n++) {
+  for (let n = 1; n <= projectCount; n++) {
     files.set(projectPath(n), await opz.readProject(n, progress));
     progress?.({ phase: "backup", done: 1 + n, total });
   }

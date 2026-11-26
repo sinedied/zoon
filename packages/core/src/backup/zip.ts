@@ -74,7 +74,9 @@ export async function backupFromZip(bytes: Uint8Array): Promise<Backup> {
     files.set(f.path, data);
   }
   backupSettings(files);
-  for (let n = 1; n <= PROJECT_COUNT; n++) {
+  // a backup holds all ten projects, or none (the sound setup alone)
+  const withProjects = [...files.keys()].some((path) => /^projects\//.test(path));
+  for (let n = 1; withProjects && n <= PROJECT_COUNT; n++) {
     const data = files.get(projectPath(n));
     if (data === undefined) throw new BackupError(`This backup is incomplete: project ${n} is missing.`);
     if (projectProblems(data, { allowOlderVersions: true }).length) {

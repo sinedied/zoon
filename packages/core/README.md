@@ -76,10 +76,10 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 | Export | What |
 |---|---|
-| `quickBackup(opz, { app, label, engines })` | Active project, settings, ten projects, zoon engines installed (from the catalog: they can't be read back) |
+| `quickBackup(opz, { app, label, engines, projects })` | Active project, settings, ten projects, zoon engines installed (from the catalog: they can't be read back); `projects: false` keeps the settings and engines only (seconds instead of minutes) |
 | `addDiskToBackup(backup, disk)` | Full backup: user samples from the content-mode slot folders (matched to flag-2 plugs by `crc32("samplepacks/user/<name>")`), config files, newer disk copies of projects; factory packs listed, not copied |
-| `backupToZip`, `backupFromZip` | Zip with `zoon.json` (`BackupManifest`: files with size and SHA-256, a summary); reading checks everything and throws `BackupError` |
-| `readSnapshot`, `snapshotFromBackup` | `DeviceSnapshot` from the device, or from the safety backup made just before a restore |
+| `backupToZip`, `backupFromZip` | Zip with `zoon.json` (`BackupManifest`: files with size and SHA-256, a summary); all ten projects or none; reading checks everything and throws `BackupError` |
+| `readSnapshot`, `snapshotFromBackup` | `DeviceSnapshot` from the device, or from a backup |
 | `planRestore`, `runRestore` | `RestorePlan` (cell changes, projects with the open one last, engines, warnings, blocked) → engines, slot map, projects (the project open at run time written last); stops at the first failure and reports what was applied |
 | `planDiskRestore(disk, backup, current)`, `runDiskRestore` | The content-mode part of a full restore: user samples into their slot folders, config files, projects; each write read back. `current` must be the settings read from the OP-Z just before content mode (not the backup's): a sample file the plan would push out of every slot is refused unless it is a factory pack those settings name |
 | `planDiskBake(disk, entries)`, `runDiskBake` | Presets that stay after a restart: `bakeUserPresets` on the content-mode disk's `config/userPresets.dat` (none: an empty store), written only if unchanged since the plan, read back, the previous file put back on a difference; removes macOS `config/._userPresets.dat` |

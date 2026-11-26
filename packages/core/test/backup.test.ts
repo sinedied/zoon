@@ -77,6 +77,31 @@ describe("quickBackup", () => {
     expect(b.manifest.warnings).toBeUndefined();
   });
 
+  it("without projects, holds the settings and the engines only, and comes back from its zip", async () => {
+    const { fake, opz, zoo } = await installedRig();
+    fake.active = { project: 3, pattern: 2 };
+    const phases = new Set<string>();
+    const b = await quickBackup(opz, {
+      app: "test",
+      engines: () => zoo,
+      projects: false,
+      onProgress: (p) => phases.add(p.phase),
+      now: NOW,
+    });
+    expect([...phases].sort()).toEqual(["backup", "read-settings"]);
+    expect(b.manifest.active).toBeUndefined();
+    expect(b.manifest.files.map((f) => f.path)).toEqual([
+      "engines/zoo_lead.engine",
+      "engines/zoo_lead.plug.json",
+      "engines/zoo_lead.presets.json",
+      "settings/plugs.json",
+      "settings/slotConfiguration.json",
+    ]);
+    expect(b.manifest.summary.projects).toEqual([]);
+    const back = await backupFromZip(backupToZip(b));
+    expect(snapshotFromBackup(back).projects.size).toBe(0);
+  });
+
   it("warns about zoon engines the catalog does not have", async () => {
     const { opz } = await installedRig();
     const b = await quickBackup(opz, { app: "test", now: NOW });
