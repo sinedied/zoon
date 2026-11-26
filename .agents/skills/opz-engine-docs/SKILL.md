@@ -41,7 +41,8 @@ Rules:
 - **Zones** say where a knob is off or changes job, so the text needn't: `{ "to": 128, "name": "off" }`; "+ x" for
   something added on top.
 - **Detail** only what would surprise a player (rebound's P1 at 254 and 255).
-- **Notes** only for what no row can hold; prefer none, never a table of every key or sound.
+- **Notes** only for what no row can hold; prefer none, never a table of every key or sound, unless P1 and P2 mean
+  something else on each key: then one table of plain words ("time", "feedback"), no ranges (buffer).
 - **Unused**: `"p2": false`, `"keys": false`.
 
 ## Icon
