@@ -145,14 +145,6 @@ export class OzEnginesView extends LitElement {
           top: 88px;
         }
       }
-      @media (min-width: 900px) {
-        article {
-          scroll-margin-top: var(--s5);
-        }
-        .spec {
-          top: var(--s5);
-        }
-      }
 
       .spec {
         display: grid;

@@ -1,12 +1,11 @@
 /**
- * The demo OP-Z: an in-memory device from `@zoon/core` (FakeOpz + its content-mode disk) so the whole app can be
- * tried without hardware. Its catalog entries are synthetic and can only ever be installed on the demo device.
+ * The demo OP-Z: an in-memory device from `@zoon/core` (FakeOpz) so the whole app can be tried without hardware.
+ * Its catalog entries are synthetic and can only ever be installed on the demo device.
  */
 
 import {
   type CatalogEntry,
   demoState,
-  FakeDisk,
   FakeOpz,
   type FakeState,
   PLUG_IDS,
@@ -20,27 +19,10 @@ import {
   type Transport,
 } from "@zoon/core";
 
-/** The demo OP-Z. Like the real one, it answers MIDI in normal mode and shows its disk only in content mode. */
+/** The demo OP-Z: answers MIDI like the real one. */
 export class DemoDevice {
   readonly fake = new FakeOpz(withOlderTick(demoState()), { latencyMs: 0 });
   readonly transport: Transport = this.fake.transport();
-  #disk: FakeDisk | null = null;
-
-  /** The content-mode disk: opening it puts the demo OP-Z in content mode (MIDI goes quiet). */
-  get disk(): FakeDisk {
-    this.#disk ??= new FakeDisk(this.fake);
-    return this.#disk;
-  }
-
-  get inContentMode(): boolean {
-    return this.#disk !== null;
-  }
-
-  /** Eject: the demo OP-Z imports the disk and restarts in normal mode. */
-  eject(): void {
-    this.#disk?.eject();
-    this.#disk = null;
-  }
 }
 
 export function createDemoDevice(): DemoDevice {

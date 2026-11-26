@@ -1,115 +1,80 @@
 /**
- * Restore flow: baseline of the device as it is (the safety backup, unless turned off) → plan against the chosen
- * backup → (user confirms) → run. The package plans and verifies; this flow takes the baseline first and keeps the
- * step lights lit.
+ * Restore in one tap: read the slot map → plan against the backup (the parts picked) → write (engines, slot map,
+ * projects with the open one last, each verified by reading back, rolled back on a difference) → read again. Nothing
+ * is written when the plan is blocked. The projects are not compared first: every one picked ends up as the backup's
+ * copy (writeProject skips identical ones). One job, one progress bar.
  */
 
-import {
-  type Backup,
-  type BackupManifest,
-  type DeviceSnapshot,
-  planRestore,
-  type RestorePlan,
-  runRestore,
-  teDisplayName,
-} from "@zoon/core";
-import type { GridTrack } from "../components/oz-slot-grid.ts";
-import type { StepLight } from "../components/oz-steps.ts";
+import { NOTHING_CHANGED, planRestore, type RestorePlan, runRestore } from "@zoon/core";
 import type { BackupRecord } from "../services/backup-db.ts";
-import { type AppController, message } from "../state/app.ts";
-import { takeBaseline } from "./baseline.ts";
+import type { AppController } from "../state/app.ts";
+import { projectsStage, type Stage, sendStage, settingsStage, WEIGHT } from "../state/progress.ts";
 
 export interface RestoreParts {
   slots: boolean;
   projects: number[];
 }
 
-export interface PreparedRestore {
-  record: BackupRecord;
-  backup: Backup;
-  /** The safety backup, or null when it is turned off (then `snapshot` has no projects: every one picked counts as changed). */
-  safety: BackupRecord | null;
-  snapshot: DeviceSnapshot;
-  plan: RestorePlan;
-  parts: RestoreParts;
-}
-
-function planFor(snapshot: DeviceSnapshot, backup: Backup, parts: RestoreParts): RestorePlan {
-  return planRestore(snapshot, backup, { slots: parts.slots, projects: parts.projects, engines: parts.slots });
-}
-
-export async function prepareRestore(
-  app: AppController,
-  record: BackupRecord,
-  parts: RestoreParts,
-): Promise<PreparedRestore> {
-  if (!app.opz) throw new Error("Connect the OP-Z first.");
-  const backup = await app.loadBackup(record.id);
-  const label = `before restoring ${record.label || record.createdAt.slice(0, 16)}`;
-  const { safety, snapshot } = await takeBaseline(app, label);
-  return { record, backup, safety, snapshot, plan: planFor(snapshot, backup, parts), parts };
-}
-
-export function replan(prepared: PreparedRestore, parts: RestoreParts): PreparedRestore {
-  return { ...prepared, parts, plan: planFor(prepared.snapshot, prepared.backup, parts) };
-}
-
-export function restoreSteps(plan: RestorePlan): StepLight[] {
-  const steps: StepLight[] = [];
-  if (plan.engines.length > 0) steps.push({ key: "engines", label: "eng", state: "off" });
-  steps.push({ key: "slots", label: "slots", state: plan.slotChanges.length > 0 ? "off" : "skip" });
-  for (const p of plan.projects) {
-    steps.push({ key: `p${p.n}`, label: String(p.n), state: p.changed ? "off" : "skip" });
+/** The stages a plan runs through, then the read that refreshes the page. */
+export function restoreStages(plan: RestorePlan): Stage[] {
+  const stages: Stage[] = [];
+  if (plan.engines.length) {
+    stages.push(settingsStage(), sendStage("install", WEIGHT.engine * plan.engines.length), settingsStage("verify"));
   }
-  return steps;
+  if (plan.slotChanges.length) {
+    stages.push(settingsStage(), sendStage("write", WEIGHT.slotMap), settingsStage("verify"));
+  }
+  const projects = plan.projects.filter((p) => p.changed).length;
+  if (projects) stages.push(projectsStage(projects, 3));
+  stages.push(settingsStage());
+  return stages;
 }
 
-export async function executeRestore(app: AppController, prepared: PreparedRestore): Promise<boolean> {
-  const opz = app.opz;
-  if (!opz) throw new Error("The OP-Z is no longer connected. Nothing was restored.");
-  const job = app.startJob("restore", "restoring", restoreSteps(prepared.plan));
-  app.updateJob(job.id, { backupId: prepared.record.id });
-  try {
-    const result = await app.exclusive(() =>
-      runRestore(opz, prepared.plan, {
-        log: app.log,
-        onProgress: (p) => app.progress(job.id, p.file, p.phase, p.done, p.total),
-      }),
-    );
-    if (!result.ok) throw result.error ?? new Error(`The restore stopped at ${result.failedAt ?? "a step"}.`);
-    app.finishJob(
-      job.id,
-      result.restartNeeded ? "restored · switch the OP-Z off and on to load updated engines" : "restored and verified",
-    );
-    app.toast("Restored", "ok");
-    await app.readDevice();
-    return true;
-  } catch (e) {
-    app.failJob(job.id, e);
-    app.log(`restore stopped: ${message(e)}`);
-    await app.readDevice();
+/** The first read's share of the bar, from what was picked (the projects take most of the time). */
+function readShare(parts: RestoreParts): number {
+  const rest = (parts.slots ? 4 * WEIGHT.settings : 0) + parts.projects.length * 3 * WEIGHT.project;
+  return WEIGHT.settings / (WEIGHT.settings + rest);
+}
+
+export async function restoreBackup(app: AppController, record: BackupRecord, parts: RestoreParts): Promise<boolean> {
+  if (app.state.connection.status !== "on") {
+    app.openConnect();
     return false;
   }
-}
-
-/** Slot overview of a backup, with the plan's changes marked. TE's sounds by their guide names (older backups kept files). */
-export function gridFromManifest(manifest: BackupManifest, plan?: RestorePlan): GridTrack[] {
-  return manifest.summary.tracks
-    .filter((t) => t.index <= 11)
-    .map((t) => ({
-      index: t.index,
-      label: TRACK_LABELS[t.index] ?? `track ${t.index + 1}`,
-      cells: t.cells.map((c) => {
-        const change = plan?.slotChanges.find((x) => x.track === t.index && x.slot === c.slot);
-        return {
-          slot: c.slot,
-          name: c.origin === "te" ? teDisplayName(c.name) : c.name,
-          origin: c.origin,
-          changed: Boolean(change),
-          before: change?.before?.name,
-        };
-      }),
-    }));
+  const opz = app.opz;
+  if (!opz || app.busy) return false;
+  const job = app.startJob("restore", "restoring", "reading the slot map…");
+  return app.exclusive(async () => {
+    try {
+      const backup = await app.loadBackup(record.id);
+      const { settings } = await app.readNow(app.track(job.id, [settingsStage()], 0, readShare(parts)));
+      const plan = planRestore({ settings, projects: new Map(), active: null }, backup, {
+        slots: parts.slots,
+        projects: parts.projects,
+        engines: parts.slots,
+      });
+      for (const w of plan.warnings) app.log(`plan: ${w}`);
+      if (plan.blocked.length) throw new Error(`This restore can't run: ${plan.blocked.join(" ")} ${NOTHING_CHANGED}`);
+      const projects = plan.projects.filter((p) => p.changed).length;
+      if (plan.slotChanges.length === 0 && plan.engines.length === 0 && projects === 0) {
+        app.finishJob(job.id, "nothing to change: the OP-Z already matches this backup");
+        return true;
+      }
+      const onProgress = app.track(job.id, restoreStages(plan));
+      const result = await runRestore(opz, plan, { log: app.log, onProgress });
+      if (!result.ok) throw result.error ?? new Error(`The restore stopped at ${result.failedAt ?? "a step"}.`);
+      await app.readNow(onProgress);
+      const notes = [...plan.warnings];
+      if (result.restartNeeded) notes.unshift("An engine got a new version: switch the OP-Z off and on so it loads.");
+      app.finishJob(job.id, "restored and checked", { notes });
+      app.log(`restored ${record.id}: ${result.applied.projects.length} project(s), slots ${result.applied.slots}`);
+      return true;
+    } catch (e) {
+      app.failJob(job.id, e);
+      await app.readNow().catch(() => {});
+      return false;
+    }
+  });
 }
 
 export const TRACK_LABELS = [

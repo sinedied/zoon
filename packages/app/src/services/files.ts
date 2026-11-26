@@ -1,4 +1,4 @@
-/** Moving backup zips in and out of the browser: download, share sheet, file picker. */
+/** Moving backup zips in and out of the browser: download, file picker. */
 
 export function zipFileName(label: string, createdAt: string): string {
   const day = createdAt.slice(0, 16).replace(/[:T]/g, "-");
@@ -20,18 +20,6 @@ export function download(data: Uint8Array, name: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-/** Opens the system share sheet with the zip. Resolves false when the user cancels. */
-export async function share(data: Uint8Array, name: string, title: string): Promise<boolean> {
-  const file = new File([data as Uint8Array<ArrayBuffer>], name, { type: "application/zip" });
-  try {
-    await navigator.share({ files: [file], title });
-    return true;
-  } catch (e) {
-    if ((e as DOMException).name === "AbortError") return false;
-    throw e;
-  }
 }
 
 /** Opens a file picker for one `.zip`; resolves null when the user cancels. */

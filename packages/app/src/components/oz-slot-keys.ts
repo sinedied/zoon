@@ -3,7 +3,16 @@ import type { SlotTarget } from "../flows/sounds.ts";
 import { iconMask } from "../services/engine-docs.ts";
 import { app } from "../state/app.ts";
 import { base } from "../styles/shared.ts";
-import type { CellOrigin } from "./oz-slot-grid.ts";
+
+export type CellOrigin = "te" | "user-sample" | "zoon" | "other" | "empty";
+
+export const ORIGIN_LABEL: Record<CellOrigin, string> = {
+  te: "teenage engineering",
+  "user-sample": "your sample",
+  zoon: "zoon engine",
+  other: "other",
+  empty: "empty",
+};
 
 export interface KeyCell {
   slot: number;

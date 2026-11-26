@@ -11,7 +11,8 @@ web
 
 ## Users
 
-OP-Z owners, starting with the project's owner, who use the app **on the go from a phone** plugged into the OP-Z
+OP-Z owners, starting with the project's owner and a closed group of beta testers (the app stays behind its intro
+until the beta code is typed), who use the app **on the go from a phone** plugged into the OP-Z
 over USB-C (Android Chrome, iOS via a Web MIDI browser), and also on tablets and desktops. The job is to keep the
 whole setup safe — projects, samples, settings and the synth/FX/sample selection — and to put it back in one tap
 when something goes wrong; later, to swap in curated custom synths and effects. *(inferred: other owners besides
@@ -37,22 +38,27 @@ from a single HTML file on a phone.
 - Device modes matter: normal mode speaks MIDI (settings, slot map, projects); content mode (hold *track* at
   power-on) is a USB disk (samples, presets, config) and only desktop Chrome/Edge can read/write it.
 - Teenage engineering's own app must be closed while zoon talks to the device.
-- Writes to the device can lose the owner's work: every write is backed up (unless the owner turns the safety
-  backup off because they keep their own), shown, confirmed and verified.
+- Writes to the device can lose the owner's work: every change is shown on the keys before it is applied, planned
+  from the slot map read just before, verified by reading back and rolled back on a difference. zoon makes no
+  automatic backup: backing up is the owner's one tap, and the first run asks for a full content-mode copy.
 
 ## Capabilities and Constraints
 
-- Quick backup over Web MIDI (slot map, plugs, 10 projects, zoon engines in use); full backup adds the
-  content-mode disk where the browser allows. Backups live in IndexedDB; download, share, upload as zip.
-- Restore: one tap, one confirm sheet with the diff; automatic pre-restore backup (on by default, can be turned
-  off on the Device page); verify and roll back.
+- Backup over Web MIDI: slot map, plugs and the zoon engines in use (seconds); "with projects" adds the 10
+  projects (5 minutes or more; copying the content-mode disk is faster, and zoon says so). The last 10 backups live
+  in IndexedDB: rename, download as a zip, add a zip back, delete.
+- Restore: pick the sound slots and the projects, then it runs; verify and roll back.
 - Sounds: 16 tracks of which 12 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
   fx 2, tape, master), shown as last read while the OP-Z is away; each slot offers only what fits it: curated
   engines, teenage engineering's engines and packs already on the OP-Z (named as TE's guide names them, with zoon's
-  own drawings for icons), or clear; changed slots highlighted; reset to current.
+  own drawings for icons), or clear; changed slots highlighted; reset to current; apply in one tap. Every device
+  operation shows one progress bar that fills once.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
   from the OS, key maps), linked from the slot picker.
 - A demo OP-Z (in-memory) lets anyone try everything without hardware.
+- Beta gate: an intro (the logo's dials spin into place) stays until the beta code is typed (on phones, tap the
+  logo for the keyboard), remembered in the browser; then a one-time disclaimer (unofficial, unsupported, at your
+  own risk, copy everything first) with "I understand" or "take me out".
 - One self-contained HTML file, offline; installable as a PWA on GitHub Pages. Lit web components.
 - Terminology follows the OP-Z: track, slot (black key), plug, engine, project, pattern, content mode.
 
@@ -73,7 +79,8 @@ from a single HTML file on a phone.
 
 ## Product Principles
 
-1. **Nothing changes on the device without showing what will change**, and every change is reversible.
+1. **Nothing changes on the device without showing what will change first**, and a backup to go back is one tap
+   away.
 2. **One tap for the common path**, details one level down.
 3. **Say what the device can and can't do on this browser**, plainly, instead of failing silently.
 4. **Speak the OP-Z's language**: tracks, slots, colours and numbers the owner already knows from the device.

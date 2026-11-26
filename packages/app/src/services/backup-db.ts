@@ -98,19 +98,6 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await done((await tx(META, "readwrite")).put(value, key));
 }
 
-export interface StorageUsage {
-  used: number;
-  quota: number;
-  persisted: boolean;
-}
-
-export async function storageUsage(): Promise<StorageUsage | null> {
-  if (!navigator.storage?.estimate) return null;
-  const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-  const persisted = (await navigator.storage.persisted?.()) ?? false;
-  return { used: usage, quota, persisted };
-}
-
 /** Ask the browser to keep backups even under storage pressure. Safe to call often. */
 export async function requestPersistence(): Promise<boolean> {
   try {

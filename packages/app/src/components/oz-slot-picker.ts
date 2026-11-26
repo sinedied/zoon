@@ -4,8 +4,7 @@ import type { SlotTarget } from "../flows/sounds.ts";
 import { documented, iconMask } from "../services/engine-docs.ts";
 import type { SlotOptions, SoundOption } from "../state/slots.ts";
 import { base } from "../styles/shared.ts";
-import { ORIGIN_LABEL } from "./oz-slot-grid.ts";
-import type { KeyCell } from "./oz-slot-keys.ts";
+import { type KeyCell, ORIGIN_LABEL } from "./oz-slot-keys.ts";
 import "./oz-sheet.ts";
 
 const NO_OPTIONS: SlotOptions = { clear: false, engines: [], sounds: [] };

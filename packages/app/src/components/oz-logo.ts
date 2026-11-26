@@ -20,28 +20,33 @@ const RED = {
 };
 
 function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
-  return svg`<g class=${color}>
+  return svg`<g class="dial ${color}" style="transform-origin: ${cx}px 50px">
       <path d=${d.bars} />
       <g class="solid"><path d=${d.hub} /><path class="plus" d=${d.plus} /></g>
       <path class="cut" fill-rule="evenodd" d="${d.hub} ${d.plus}" />
     </g>
-    <circle class="line" cx=${cx} cy="50" r="45.5" />`;
+    <circle class="line ring" cx=${cx} cy="50" r="45.5" style="transform-origin: ${cx}px 50px" />`;
 }
 
 /**
  * The zoon wordmark: light monoline "z" and "n", the "oo" two OP-Z encoder dials (yellow, red). Letters, rings and
  * the hubs' "+" follow the ink; in dark mode the "+" is cut out of the hubs. `size` is the em in px: the letters are
  * 100/133 of it, the same size whatever the wordmark.
+ *
+ * `intro` plays the entrance once: the rings draw and the dials spin into their detent, then "z" and "n" slide out
+ * from them. `turn(step)` turns the dials by detents (the beta code's feedback); `turn(0)` puts them back.
  */
 export class OzLogo extends LitElement {
-  static properties = { size: { type: Number } };
+  static properties = { size: { type: Number }, intro: { type: Boolean, reflect: true } };
   declare size: number;
+  declare intro: boolean;
 
   static styles = css`
     :host {
       display: inline-flex;
       color: var(--ink);
       line-height: 0;
+      --turn: 0;
     }
     svg {
       display: block;
@@ -73,19 +78,138 @@ export class OzLogo extends LitElement {
         display: inline;
       }
     }
+
+    /* the code's detents: yellow turns clockwise, red the other way */
+    .dial {
+      transform-box: view-box;
+      transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .yellow {
+      transform: rotate(calc(var(--turn) * 30deg));
+    }
+    .red {
+      transform: rotate(calc(var(--turn) * -30deg));
+    }
+
+    /* the entrance: rings draw, dials spin into place, then the letters slide out from them */
+    :host([intro]) .ring {
+      stroke-dasharray: 286;
+      transform-box: view-box;
+      rotate: -90deg;
+      animation: draw 820ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    :host([intro]) .dial {
+      animation: spin 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    :host([intro]) .dial.red,
+    :host([intro]) .ring:last-of-type {
+      animation-delay: 140ms;
+    }
+    :host([intro]) .dial.red {
+      animation-name: spin-back;
+    }
+    :host([intro]) .z,
+    :host([intro]) .n {
+      animation: letter-z 620ms cubic-bezier(0.16, 1, 0.3, 1) 900ms both;
+    }
+    :host([intro]) .n {
+      animation-name: letter-n;
+    }
+    @keyframes draw {
+      from {
+        stroke-dashoffset: 286;
+      }
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+    @keyframes spin {
+      from {
+        rotate: -220deg;
+        scale: 0.6;
+        opacity: 0;
+      }
+      40% {
+        opacity: 1;
+      }
+      82% {
+        rotate: 8deg;
+        scale: 1;
+      }
+      to {
+        rotate: 0deg;
+        scale: 1;
+      }
+    }
+    @keyframes spin-back {
+      from {
+        rotate: 200deg;
+        scale: 0.6;
+        opacity: 0;
+      }
+      40% {
+        opacity: 1;
+      }
+      82% {
+        rotate: -8deg;
+        scale: 1;
+      }
+      to {
+        rotate: 0deg;
+        scale: 1;
+      }
+    }
+    @keyframes letter-z {
+      from {
+        opacity: 0;
+        translate: 44px 0;
+        filter: blur(6px);
+      }
+    }
+    @keyframes letter-n {
+      from {
+        opacity: 0;
+        translate: -44px 0;
+        filter: blur(6px);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :host([intro]) .ring,
+      :host([intro]) .dial {
+        animation: fade 400ms ease-out both;
+      }
+      :host([intro]) .z,
+      :host([intro]) .n {
+        animation: fade 400ms ease-out 300ms both;
+      }
+      .dial {
+        transition: none;
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+    }
   `;
 
   constructor() {
     super();
     this.size = 24;
+    this.intro = false;
+  }
+
+  /** Turns the dials `step` detents from rest. */
+  turn(step: number): void {
+    this.style.setProperty("--turn", String(step));
   }
 
   render() {
     const px = (units: number) => Math.round((this.size * units * 100) / EM) / 100;
     return html`<svg viewBox="0 0 ${W} ${H}" width=${px(W)} height=${px(H)} role="img" aria-label="zoon">
-      <path class="ink" d=${Z} />
+      <path class="ink z" d=${Z} />
       ${dial(138, "yellow", YELLOW)} ${dial(250, "red", RED)}
-      <path class="line" d=${N} />
+      <path class="line n" d=${N} />
     </svg>`;
   }
 }

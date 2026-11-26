@@ -2,10 +2,10 @@
  * The app controller: one state object, every user action. No DOM here except the browser services it calls
  * (MIDI, IndexedDB, file pickers); components render the state and call these actions.
  *
- * Device safety model (dev/docs/README.md): every write is preceded by an automatic backup (on by default; the user
- * may turn it off in this browser, then plans start from settings read fresh from the OP-Z), shown as a diff,
- * confirmed, verified by reading back, and rolled back on failure. The package does verify/rollback; this layer
- * guarantees the backup-first and confirm steps and runs one device operation at a time.
+ * Device safety model (dev/docs/README.md): every change plans from the slot map and plug list read just before it,
+ * refuses to write anything a check finds wrong, verifies each write by reading it back and rolls back on a
+ * difference (the package does verify/rollback). This layer runs one device operation at a time, as one job with one
+ * progress value that only moves forward.
  */
 
 import catalog from "virtual:zoon-catalog";
@@ -14,13 +14,15 @@ import {
   type BackupManifest,
   backupFromZip,
   backupToZip,
+  type CatalogEntry,
   type DeviceSettings,
   type EngineBundle,
   Opz,
+  type ProgressFn,
   quickBackup,
   snapshotFromBackup,
 } from "@zoon/core";
-import type { StepLight } from "../components/oz-steps.ts";
+import type { SlotTarget } from "../flows/sounds.ts";
 import {
   type BackupRecord,
   backupId,
@@ -29,20 +31,22 @@ import {
   listBackups,
   renameBackup,
   requestPersistence,
-  type StorageUsage,
   saveBackup,
-  storageUsage,
 } from "../services/backup-db.ts";
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
-import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
-import { download, pickZip, share, zipFileName } from "../services/files.ts";
+import { createDemoDevice, DEMO_CATALOG, type DemoDevice } from "../services/demo.ts";
+import { download, pickZip, zipFileName } from "../services/files.ts";
 import { type LastSetup, loadLastSetup, saveLastSetup } from "../services/last-setup.ts";
 import { listPorts, type MidiLink, openPort, requestMidi } from "../services/midi.ts";
 import { type Capabilities, detectCapabilities } from "../services/platform.ts";
-import { loadSafetyBackup, saveSafetyBackup } from "../services/prefs.ts";
+import { loadBackupProjects, saveBackupProjects } from "../services/prefs.ts";
+import { phaseLine, projectsStage, type Stage, settingsStage, Tracker } from "./progress.ts";
 import { Store } from "./store.ts";
 
 export const APP_ID = `zoon ${__APP_VERSION__}`;
+
+/** zoon keeps this many backups in the browser: saving or adding one more deletes the oldest. */
+export const KEEP_BACKUPS = 10;
 
 export interface Connection {
   status: "off" | "connecting" | "on" | "error";
@@ -57,15 +61,21 @@ export interface LiveDevice {
   readAt: string;
 }
 
+/** One device operation, shown in the dock: one progress value that only moves forward, then one result line. */
 export interface Job {
   id: number;
-  kind: "backup" | "read" | "restore" | "install" | "disk" | "import";
+  kind: "backup" | "install" | "restore";
+  /** What runs: "backing up", "changing sounds", "restoring". */
   title: string;
-  steps: StepLight[];
+  /** 0..1, never goes back. */
+  progress: number;
+  /** What the device is doing now; once finished, the result. */
   phase: string;
   status: "running" | "done" | "error";
   error?: string;
-  /** The backup this job produced (backup) or used (restore). */
+  /** Things to know once finished (a restart, what was kept): the result stays until dismissed. */
+  notes: string[];
+  /** The backup this job made. */
   backupId?: string;
 }
 
@@ -75,30 +85,36 @@ export interface Toast {
   tone: "ok" | "info" | "error";
 }
 
-export interface LogLine {
-  at: number;
-  text: string;
+/** Slot changes picked but not applied yet: kept for the session, across pages. */
+export interface Pending {
+  /** `track:slot` → what goes there. */
+  edits: Map<string, SlotTarget>;
+  /** Plug ids of the engines on the OP-Z to bring up to date where they are. */
+  updates: Set<number>;
 }
 
 export interface AppState {
   caps: Capabilities;
   connection: Connection;
   device: LiveDevice | null;
+  /** Newest first, at most KEEP_BACKUPS. */
   backups: BackupRecord[];
   backupsLoaded: boolean;
   job: Job | null;
   toast: Toast | null;
-  usage: StorageUsage | null;
-  log: LogLine[];
   /** The connection sheet is open. */
   connectOpen: boolean;
-  /** Back up the OP-Z before every change (remembered in this browser). */
-  safetyBackup: boolean;
+  /** Backups also read the ten projects (remembered in this browser). */
+  backupProjects: boolean;
   /** The slot layout as last seen (a USB read kept in this browser, else the newest backup): shown while away. */
   lastSetup: LastSetup | null;
+  pending: Pending;
+  /** The sound track shown on the device page. */
+  track: number;
 }
 
 const LOG_LIMIT = 400;
+const DONE_LINGER_MS = 5000;
 let counter = 0;
 
 export class AppController {
@@ -110,17 +126,18 @@ export class AppController {
     backupsLoaded: false,
     job: null,
     toast: null,
-    usage: null,
-    log: [],
     connectOpen: false,
-    safetyBackup: loadSafetyBackup(),
+    backupProjects: loadBackupProjects(),
     lastSetup: null,
+    pending: { edits: new Map(), updates: new Set() },
+    track: 4,
   });
 
   #opz: Opz | null = null;
   #link: MidiLink | null = null;
   #demo: DemoDevice | null = null;
   #busy = false;
+  #log: string[] = [];
 
   get state(): AppState {
     return this.store.value;
@@ -136,6 +153,16 @@ export class AppController {
 
   get busy(): boolean {
     return this.#busy;
+  }
+
+  /** The curated engines on offer: the demo OP-Z adds its own synthetic ones. */
+  get catalog(): CatalogEntry[] {
+    return this.state.connection.via === "demo" ? [...catalog, ...DEMO_CATALOG] : catalog;
+  }
+
+  /** What zoon told the OP-Z and heard back, newest last. */
+  get logLines(): readonly string[] {
+    return this.#log;
   }
 
   async init(): Promise<void> {
@@ -182,7 +209,7 @@ export class AppController {
   }
 
   log = (text: string): void => {
-    this.store.set((s) => ({ log: [...s.log.slice(-(LOG_LIMIT - 1)), { at: Date.now(), text }] }));
+    this.#log = [...this.#log.slice(-(LOG_LIMIT - 1)), `${new Date().toLocaleTimeString()}  ${text}`];
   };
 
   toast(text: string, tone: Toast["tone"] = "info"): void {
@@ -263,19 +290,15 @@ export class AppController {
   }
 
   /**
-   * Reads the slot map and the plugs: what the Sounds view shows. The open project is not read here: the OP-Z sends
+   * Reads the slot map and the plugs: what the device page shows. The open project is not read here: the OP-Z sends
    * it only to a new state session, and a second one within ~5 s has to wait for the first to expire. It comes with
-   * every backup instead.
+   * every backup that reads the projects instead.
    */
   async readDevice(): Promise<LiveDevice | null> {
-    const opz = this.#opz;
-    if (!opz) return null;
+    if (!this.#opz || this.#busy) return null;
     return this.#exclusive(async () => {
       try {
-        const settings = await opz.readSettings();
-        const device = { settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() };
-        this.#setDevice(device);
-        return device;
+        return await this.readNow();
       } catch (e) {
         this.store.set({ connection: { ...this.state.connection, status: "error", error: message(e) } });
         return null;
@@ -283,12 +306,35 @@ export class AppController {
     });
   }
 
+  /** Reads the slot map and the plugs now, inside a running operation (no lock taken). */
+  async readNow(onProgress?: ProgressFn): Promise<LiveDevice> {
+    const opz = this.#opz;
+    if (!opz) throw new Error("The OP-Z is no longer connected. Nothing was changed.");
+    const settings = await opz.readSettings(onProgress);
+    const device = { settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() };
+    this.#setDevice(device);
+    return device;
+  }
+
+  // ── sound changes picked ──────────────────────────────────────────────────
+
+  setPending(pending: Pending): void {
+    this.store.set({ pending });
+  }
+
+  resetPending(): void {
+    this.store.set({ pending: { edits: new Map(), updates: new Set() } });
+  }
+
+  setTrack(track: number): void {
+    this.store.set({ track });
+  }
+
   // ── backups ───────────────────────────────────────────────────────────────
 
   async refreshBackups(): Promise<void> {
     try {
-      const [backups, usage] = await Promise.all([listBackups(), storageUsage()]);
-      this.store.set({ backups, usage, backupsLoaded: true });
+      this.store.set({ backups: await listBackups(), backupsLoaded: true });
     } catch (e) {
       this.store.set({ backupsLoaded: true });
       this.toast(`Couldn't read stored backups: ${message(e)}`, "error");
@@ -296,74 +342,57 @@ export class AppController {
     await this.#setupFromBackup();
   }
 
-  /** The engines zoon can put back: the embedded catalog plus the ones stored in older backups. */
+  /** The zoon engines a backup can hold: the catalog's (engines can't be read back from the OP-Z). */
   engineFor = (plugId: number): EngineBundle | undefined => {
-    const entry = catalogByPlugId(catalog, plugId);
+    const entry = catalogByPlugId(this.catalog, plugId);
     return entry ? bundleFromCatalog(entry) : undefined;
   };
 
-  /** One tap: settings + the 10 projects over MIDI, saved in this browser. */
-  async backupNow(label = "", auto = false): Promise<BackupRecord | null> {
+  /** Whether backups also read the ten projects, remembered in this browser. */
+  setBackupProjects(on: boolean): void {
+    saveBackupProjects(on);
+    this.store.set({ backupProjects: on });
+  }
+
+  /** One tap: the slot map, the plugs and the zoon engines (and the ten projects when asked), kept in this browser. */
+  async backupNow(projects = this.state.backupProjects): Promise<BackupRecord | null> {
     const opz = this.#opz;
     if (!opz) {
-      this.toast("Connect the OP-Z first", "info");
+      this.openConnect();
       return null;
     }
-    const job = this.#startJob("backup", auto ? "safety backup" : "backing up", backupSteps());
+    if (this.#busy) return null;
+    const job = this.startJob(
+      "backup",
+      "backing up",
+      projects ? "asking the OP-Z which project is open…" : "reading the slot map…",
+    );
+    const onProgress = this.track(job.id, [settingsStage(), ...(projects ? [projectsStage(10, 1)] : [])]);
     return this.#exclusive(async () => {
       try {
-        const backup = await quickBackup(opz, {
-          label,
-          app: APP_ID,
-          engines: this.engineFor,
-          onProgress: (p) => this.#progress(job.id, p.file, p.phase, p.done, p.total),
-        });
+        const backup = await quickBackup(opz, { app: APP_ID, engines: this.engineFor, projects, onProgress });
         const snapshot = snapshotFromBackup(backup);
-        this.#setDevice({ settings: snapshot.settings, active: snapshot.active, readAt: backup.manifest.createdAt });
-        const record = await this.#store(backup, auto);
-        this.#finishJob(job.id, auto ? "safety backup saved" : "backed up", record.id);
-        if (!auto) this.toast("Backed up", "ok");
+        this.#setDevice({
+          settings: snapshot.settings,
+          active: snapshot.active ?? this.state.device?.active ?? null,
+          readAt: backup.manifest.createdAt,
+        });
+        const record = await this.#store(backup);
+        this.finishJob(job.id, projects ? "backed up, with the 10 projects" : "backed up", {
+          backupId: record.id,
+          notes: backup.manifest.warnings ?? [],
+        });
         void requestPersistence();
         return record;
       } catch (e) {
-        this.#failJob(job.id, e);
+        this.failJob(job.id, e);
         return null;
       }
-    }, true);
+    });
   }
 
-  /** Turns the backup before every change on or off, remembered in this browser. */
-  setSafetyBackup(on: boolean): void {
-    saveSafetyBackup(on);
-    this.store.set({ safetyBackup: on });
-    this.log(on ? "safety backup on: every change backs up the OP-Z first" : "safety backup off");
-  }
-
-  /**
-   * What a change plans from when the safety backup is off: the slot map and the plug list, read now. Nothing is
-   * saved; the projects and the open project are not read.
-   */
-  async readSettingsNow(): Promise<DeviceSettings | null> {
-    const opz = this.#opz;
-    if (!opz) {
-      this.toast("Connect the OP-Z first", "info");
-      return null;
-    }
-    const job = this.#startJob("read", "reading the op-z", readSteps(), "reading the slot map…");
-    return this.#exclusive(async () => {
-      try {
-        const settings = await opz.readSettings((p) => this.#progress(job.id, p.file, p.phase, p.done, p.total));
-        this.#setDevice({ settings, active: this.state.device?.active ?? null, readAt: new Date().toISOString() });
-        this.#finishJob(job.id, "read");
-        return settings;
-      } catch (e) {
-        this.#failJob(job.id, e);
-        return null;
-      }
-    }, true);
-  }
-
-  async #store(backup: Backup, auto = false): Promise<BackupRecord> {
+  /** Saves a backup, then keeps only the newest KEEP_BACKUPS (never dropping this one). */
+  async #store(backup: Backup): Promise<BackupRecord> {
     const zip = backupToZip(backup);
     const m = backup.manifest;
     const record: BackupRecord = {
@@ -373,9 +402,13 @@ export class AppController {
       createdAt: m.createdAt,
       size: zip.byteLength,
       manifest: m,
-      auto,
     };
     await saveBackup(record, zip);
+    try {
+      for (const id of backupsToPrune(await listBackups(), KEEP_BACKUPS, record.id)) await deleteBackup(id);
+    } catch (e) {
+      this.log(`couldn't drop the oldest backups: ${message(e)}`);
+    }
     await this.refreshBackups();
     return record;
   }
@@ -395,14 +428,8 @@ export class AppController {
     this.toast("Backup deleted", "info");
   }
 
-  async exportBackup(record: BackupRecord, how: "download" | "share"): Promise<void> {
-    const zip = await getBackupZip(record.id);
-    const name = zipFileName(record.label, record.createdAt);
-    if (how === "share") {
-      if (await share(zip, name, `zoon backup ${record.label || record.createdAt}`)) this.toast("Shared", "ok");
-    } else {
-      download(zip, name);
-    }
+  async downloadBackup(record: BackupRecord): Promise<void> {
+    download(await getBackupZip(record.id), zipFileName(record.label, record.createdAt));
   }
 
   /** Adds a backup zip from the device's files (validated: format, every file's size and hash). */
@@ -411,9 +438,8 @@ export class AppController {
     if (!picked) return null;
     try {
       const backup = await backupFromZip(new Uint8Array(await picked.arrayBuffer()));
-      const existing = this.state.backups.find(
-        (b) => b.createdAt === backup.manifest.createdAt && b.label === backup.manifest.label,
-      );
+      // the same backup, even renamed since (its zip keeps the label it was made with)
+      const existing = this.state.backups.find((b) => b.createdAt === backup.manifest.createdAt);
       if (existing) {
         this.toast("That backup is already here", "info");
         return existing;
@@ -429,109 +455,14 @@ export class AppController {
 
   // ── jobs ─────────────────────────────────────────────────────────────────
 
-  async #exclusive<T>(task: () => Promise<T>, force = false): Promise<T> {
-    if (this.#busy && !force) throw new Error("The OP-Z is busy with another operation.");
-    const wasBusy = this.#busy;
+  async #exclusive<T>(task: () => Promise<T>): Promise<T> {
+    if (this.#busy) throw new Error("The OP-Z is busy with another operation.");
     this.#busy = true;
     try {
       return await task();
     } finally {
-      this.#busy = wasBusy;
+      this.#busy = false;
     }
-  }
-
-  #startJob(kind: Job["kind"], title: string, steps: StepLight[], phase?: string): Job {
-    // Most flows start by asking which project is open; the OP-Z can take a few seconds to answer that.
-    const job: Job = {
-      id: ++counter,
-      kind,
-      title,
-      steps,
-      phase: phase ?? "asking the OP-Z which project is open…",
-      status: "running",
-    };
-    this.store.set({ job });
-    return job;
-  }
-
-  #lastProgress = { key: "", at: 0 };
-
-  /**
-   * Lights the step that matches the file being transferred (a step keyed by its exact path, else by stepKeyFor);
-   * earlier steps go green. Throttled to ~10 fps.
-   */
-  #progress(jobId: number, file: string | undefined, phase: string, done: number, total: number): void {
-    const job = this.state.job;
-    if (!job || job.id !== jobId) return;
-    const key = file ? (job.steps.some((s) => s.key === file) ? file : stepKeyFor(file)) : null;
-    const now = performance.now();
-    const finished = total > 0 && done >= total;
-    if (key === this.#lastProgress.key && !finished && now - this.#lastProgress.at < 100) return;
-    this.#lastProgress = { key: key ?? "", at: now };
-    const index = key ? job.steps.findIndex((s) => s.key === key) : -1;
-    const steps =
-      index < 0
-        ? job.steps
-        : job.steps.map((s, i): StepLight => {
-            if (i < index) return s.state === "skip" ? s : { ...s, state: "done" };
-            if (i === index) return { ...s, state: total > 0 && done >= total ? "done" : "active" };
-            return s;
-          });
-    const pct = total > 0 ? ` ${Math.min(100, Math.round((done / total) * 100))}%` : "";
-    this.store.set({ job: { ...job, steps, phase: `${describePhase(phase, file)}${pct}` } });
-  }
-
-  updateJob(jobId: number, patch: Partial<Job>): void {
-    if (this.state.job?.id === jobId) this.store.set({ job: { ...this.state.job, ...patch } });
-  }
-
-  startJob(kind: Job["kind"], title: string, steps: StepLight[]): Job {
-    return this.#startJob(kind, title, steps);
-  }
-
-  progress(jobId: number, file: string | undefined, phase: string, done: number, total: number): void {
-    this.#progress(jobId, file, phase, done, total);
-  }
-
-  #finishJob(jobId: number, phase: string, backupRef?: string): void {
-    const job = this.state.job;
-    if (!job || job.id !== jobId) return;
-    this.store.set({
-      job: {
-        ...job,
-        status: "done",
-        phase,
-        backupId: backupRef ?? job.backupId,
-        steps: job.steps.map((s) => (s.state === "skip" ? s : { ...s, state: "done" })),
-      },
-    });
-  }
-
-  finishJob(jobId: number, phase: string, backupRef?: string): void {
-    this.#finishJob(jobId, phase, backupRef);
-  }
-
-  #failJob(jobId: number, e: unknown): void {
-    const job = this.state.job;
-    this.log(`error: ${message(e)}`);
-    if (!job || job.id !== jobId) return;
-    this.store.set({
-      job: {
-        ...job,
-        status: "error",
-        error: message(e),
-        phase: "stopped",
-        steps: job.steps.map((s) => (s.state === "active" ? { ...s, state: "error" } : s)),
-      },
-    });
-  }
-
-  failJob(jobId: number, e: unknown): void {
-    this.#failJob(jobId, e);
-  }
-
-  clearJob(): void {
-    if (this.state.job?.status !== "running") this.store.set({ job: null });
   }
 
   /** Runs a device operation exclusively (used by the flows in ./flows). */
@@ -539,59 +470,72 @@ export class AppController {
     return this.#exclusive(task);
   }
 
-  storeBackup(backup: Backup, auto = false): Promise<BackupRecord> {
-    return this.#store(backup, auto);
+  startJob(kind: Job["kind"], title: string, phase: string): Job {
+    clearTimeout(this.#linger);
+    const job: Job = { id: ++counter, kind, title, progress: 0, phase, status: "running", notes: [] };
+    this.#lastPhase = { text: "", at: 0 };
+    this.store.set({ job });
+    return job;
+  }
+
+  #lastPhase = { text: "", at: 0 };
+
+  /**
+   * Follows the job's stages over `[from, to]` of its bar (from: where it is now): returns the progress callback to
+   * hand to the device. Redraws at most ~10 times a second, and on every new phase.
+   */
+  track(jobId: number, stages: Stage[], from = this.state.job?.progress ?? 0, to = 1): ProgressFn {
+    const tracker = new Tracker(stages, from, to);
+    return (p) => {
+      const job = this.state.job;
+      if (!job || job.id !== jobId || job.status !== "running") return;
+      const moved = tracker.feed(p);
+      const phase = p.file ? phaseLine(p) : job.phase;
+      const now = performance.now();
+      const fresh = phase !== this.#lastPhase.text;
+      if (!fresh && (!moved || now - this.#lastPhase.at < 100)) return;
+      this.#lastPhase = { text: phase, at: now };
+      this.store.set({ job: { ...job, progress: tracker.value, phase } });
+    };
+  }
+
+  #linger: ReturnType<typeof setTimeout> | undefined;
+
+  finishJob(jobId: number, result: string, extra: { notes?: string[]; backupId?: string } = {}): void {
+    const job = this.state.job;
+    if (!job || job.id !== jobId) return;
+    const notes = extra.notes ?? [];
+    this.store.set({
+      job: { ...job, status: "done", progress: 1, phase: result, notes, backupId: extra.backupId ?? job.backupId },
+    });
+    if (notes.length === 0) this.#linger = setTimeout(() => this.clearJob(jobId), DONE_LINGER_MS);
+  }
+
+  failJob(jobId: number, e: unknown): void {
+    const job = this.state.job;
+    this.log(`error: ${message(e)}`);
+    if (!job || job.id !== jobId) return;
+    this.store.set({ job: { ...job, status: "error", error: message(e), phase: `${job.title} stopped` } });
+  }
+
+  /** Dismisses the finished job (the given one only, when an id is passed). */
+  clearJob(jobId?: number): void {
+    const job = this.state.job;
+    if (!job || job.status === "running" || (jobId !== undefined && job.id !== jobId)) return;
+    clearTimeout(this.#linger);
+    this.store.set({ job: null });
   }
 }
 
-export function backupSteps(): StepLight[] {
-  return [
-    { key: "slots", label: "slots", state: "off" },
-    { key: "plugs", label: "plugs", state: "off" },
-    ...Array.from({ length: 10 }, (_, i): StepLight => ({ key: `p${i + 1}`, label: String(i + 1), state: "off" })),
-  ];
-}
-
-export function readSteps(): StepLight[] {
-  return [
-    { key: "slots", label: "slots", state: "off" },
-    { key: "plugs", label: "plugs", state: "off" },
-  ];
-}
-
-/** A human line for a transfer: "reading project 3", "sending drift.engine". */
-export function describePhase(phase: string, file?: string): string {
-  const verb = /read|pull|backup|verify/.test(phase)
-    ? "reading"
-    : /write|push|install|send|restore/.test(phase)
-      ? "sending"
-      : phase;
-  if (!file) return verb === phase ? phase : `${verb}…`;
-  const f = file.toLowerCase();
-  const project = f.match(/project(\d\d)\.opz/);
-  const what = f.includes("slotconfiguration")
-    ? "the slot map"
-    : f.includes("plugs.json")
-      ? "the plug list"
-      : f.includes("patch.json")
-        ? "the install list"
-        : project
-          ? `project ${Number(project[1])}`
-          : (file.split("/").pop() ?? file);
-  return `${verb} ${what}`;
-}
-
-/** Maps a device path to its step light. */
-export function stepKeyFor(file: string): string | null {
-  const f = file.toLowerCase();
-  if (f.includes("slotconfiguration")) return "slots";
-  if (f.includes("plugs.json") || f.includes("patch.json")) return "plugs";
-  const project = f.match(/project(\d\d)\.opz/);
-  if (project) return `p${Number(project[1])}`;
-  if (f.startsWith("engines/")) return "engines";
-  if (f.includes("samplepacks/")) return "samples";
-  if (f.startsWith("config/") || f.includes("/config/")) return "config";
-  return null;
+/** The backups to delete so that `keep` remain, oldest first out; `protect` (the one just saved or added) stays. */
+export function backupsToPrune(
+  backups: readonly Pick<BackupRecord, "id" | "createdAt">[],
+  keep: number,
+  protect?: string,
+): string[] {
+  const rest = [...backups].filter((b) => b.id !== protect).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const room = protect !== undefined && backups.some((b) => b.id === protect) ? keep - 1 : keep;
+  return rest.slice(Math.max(0, room)).map((b) => b.id);
 }
 
 export function message(e: unknown): string {

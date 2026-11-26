@@ -3,8 +3,15 @@ import { describe, expect, it } from "vitest";
 import { base64ToBytes, bundleFromCatalog } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
 import { capabilityNote, detectOs } from "../src/services/platform.ts";
-import { loadSafetyBackup, saveSafetyBackup } from "../src/services/prefs.ts";
-import { AppController, stepKeyFor } from "../src/state/app.ts";
+import {
+  loadBackupProjects,
+  loadDisclaimerAccepted,
+  loadUnlocked,
+  saveBackupProjects,
+  saveDisclaimerAccepted,
+  saveUnlocked,
+} from "../src/services/prefs.ts";
+import { backupsToPrune } from "../src/state/app.ts";
 
 const entry = (kind: "synth" | "drum" | "fx", trackmask: number): CatalogEntry => ({
   manifest: {
@@ -56,9 +63,6 @@ describe("platform", () => {
   it("explains what this browser can't do", () => {
     const caps = {
       midi: true,
-      disk: true,
-      shareFiles: false,
-      persist: true,
       standalone: false,
       secure: true,
       os: "desktop" as const,
@@ -75,16 +79,26 @@ describe("prefs", () => {
     return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
   };
 
-  it("keeps the safety backup on until it is turned off, and remembers the choice", () => {
+  it("remembers the unlock, the disclaimer and the projects choice, off until set", () => {
     const storage = memory();
-    expect(loadSafetyBackup(storage)).toBe(true);
-    saveSafetyBackup(false, storage);
-    expect(loadSafetyBackup(storage)).toBe(false);
-    saveSafetyBackup(true, storage);
-    expect(loadSafetyBackup(storage)).toBe(true);
+    expect([loadUnlocked(storage), loadDisclaimerAccepted(storage), loadBackupProjects(storage)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    saveUnlocked(storage);
+    saveDisclaimerAccepted(storage);
+    saveBackupProjects(true, storage);
+    expect([loadUnlocked(storage), loadDisclaimerAccepted(storage), loadBackupProjects(storage)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    saveBackupProjects(false, storage);
+    expect(loadBackupProjects(storage)).toBe(false);
   });
 
-  it("falls back to on when storage is blocked", () => {
+  it("falls back to the defaults when storage is blocked", () => {
     const blocked = {
       getItem: () => {
         throw new Error("SecurityError");
@@ -93,29 +107,24 @@ describe("prefs", () => {
         throw new Error("QuotaExceededError");
       },
     };
-    expect(loadSafetyBackup(blocked)).toBe(true);
-    expect(() => saveSafetyBackup(false, blocked)).not.toThrow();
+    expect(loadUnlocked(blocked)).toBe(false);
+    expect(loadBackupProjects(blocked)).toBe(false);
+    expect(() => saveUnlocked(blocked)).not.toThrow();
+    expect(() => saveBackupProjects(true, blocked)).not.toThrow();
   });
 });
 
-describe("step lights", () => {
-  it("maps device paths to their light", () => {
-    expect(stepKeyFor("settings/slotConfiguration.json")).toBe("slots");
-    expect(stepKeyFor("settings/plugs.json")).toBe("plugs");
-    expect(stepKeyFor("projects/project07.opz")).toBe("p7");
-    expect(stepKeyFor("engines/drift.engine")).toBe("engines");
-    expect(stepKeyFor("something/else")).toBeNull();
+describe("backups kept", () => {
+  const at = (n: number) => ({ id: `b${n}`, createdAt: `2026-11-${String(n).padStart(2, "0")}T10:00:00Z` });
+  const list = Array.from({ length: 11 }, (_, i) => at(i + 1));
+
+  it("drops the oldest beyond ten", () => {
+    expect(backupsToPrune(list, 10, "b11")).toEqual(["b1"]);
+    expect(backupsToPrune(list.slice(0, 10), 10, "b10")).toEqual([]);
   });
 
-  it("gives each engine of an install its own light", () => {
-    const app = new AppController();
-    const job = app.startJob("install", "installing", [
-      { key: "engines/a.engine", label: "a", state: "off" },
-      { key: "engines/b.engine", label: "b", state: "off" },
-      { key: "plugs", label: "plugs", state: "off" },
-    ]);
-    app.progress(job.id, "engines/b.engine", "install", 100, 1000);
-    expect(app.state.job?.steps.map((s) => s.state)).toEqual(["done", "active", "off"]);
-    expect(app.state.job?.phase).toBe("sending b.engine 10%");
+  it("keeps an older backup just added and drops the oldest of the others", () => {
+    const added = { id: "old", createdAt: "2025-01-01T10:00:00Z" };
+    expect(backupsToPrune([...list.slice(1), added], 10, "old")).toEqual(["b2"]);
   });
 });

@@ -19,7 +19,7 @@ describe("verbose log (dev server only)", () => {
       "text command enable-verbose-log",
       "text command disable-verbose-log",
     ]);
-    const lines = app.state.log.map((l) => l.text);
+    const lines = app.logLines.map((l) => l.replace(/^.*? {2}/, ""));
     expect(lines).toContain("text command: enable-verbose-log");
     expect(lines.some((l) => l.startsWith("sent enable-verbose-log"))).toBe(true);
     expect(lines).toContain("sent disable-verbose-log");

@@ -1,79 +1,282 @@
-import type { Backup, DeviceSettings, DiskDir, DiskRestorePlan } from "@zoon/core";
+import type { CatalogEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
-import { takeBaseline } from "../../flows/baseline.ts";
-import {
-  diskLines,
-  fullBackupDiskPart,
-  fullBackupUsbPart,
-  pickDisk,
-  planDiskPart,
-  runDiskPart,
-  switchToDiskMode,
-} from "../../flows/disk.ts";
+import { TRACK_LABELS } from "../../flows/restore.ts";
+import { applyPending, outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
 import { setVerboseLog, VERBOSE_LOG_CONTROL } from "../../flows/verbose-log.ts";
-import { requestPersistence } from "../../services/backup-db.ts";
-import { formatBytes, formatDate } from "../../services/files.ts";
+import { formatDate } from "../../services/files.ts";
 import { app, message } from "../../state/app.ts";
+import { currentSlots, slotOptions } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
-import "../oz-sheet.ts";
-import "../oz-steps.ts";
+import "../oz-backups-sheet.ts";
+import "../oz-slot-keys.ts";
+import "../oz-slot-picker.ts";
 
-type FullStage = "idle" | "usb" | "switch" | "reading" | "saved" | "error";
-type RestoreStage = "idle" | "safety" | "switch" | "planning" | "review" | "running" | "done" | "error";
+const GROUPS: Array<{ name: string; tracks: number[] }> = [
+  { name: "drums", tracks: [0, 1, 2, 3] },
+  { name: "synths", tracks: [4, 5, 6, 7] },
+  { name: "effects", tracks: [8, 9, 10, 11] },
+];
 
-/** The device: connection, full backups and restores through disk mode, storage and the activity log. */
+/**
+ * The device: the last backup and the back-up key on top, then every sound slot as the OP-Z's black keys, filled with
+ * what is on the device now (while it is away, as last seen). Pick curated engines or the OP-Z's own sounds, clear
+ * slots, bring zoon engines up to date; the dock applies them in one tap.
+ */
 export class OzDeviceView extends LitElement {
   static properties = {
-    full: { state: true },
-    usbPart: { state: true },
-    savedId: { state: true },
-    error: { state: true },
-    rStage: { state: true },
-    rBackup: { state: true },
-    rPlan: { state: true },
-    rError: { state: true },
+    picking: { state: true },
+    backupsOpen: { state: true },
     verbose: { state: true },
     vError: { state: true },
   };
-  declare full: FullStage;
-  declare usbPart: Backup | null;
-  declare savedId: string | null;
-  declare error: string;
-  declare rStage: RestoreStage;
-  declare rBackup: string;
-  declare rPlan: DiskRestorePlan | null;
-  declare rError: string;
+  declare picking: number | null;
+  declare backupsOpen: boolean;
   /** What the dev-only verbose-log control last sent (the OP-Z doesn't report it). */
   declare verbose: boolean | null;
   declare vError: string;
 
   #state = new StoreController(this, app.store);
-  #disk: DiskDir | null = null;
-  /** What the OP-Z held just before disk mode (read over USB in step 1). */
-  #current: DeviceSettings | null = null;
+  #reading = false;
 
   static styles = [
     base,
     css`
       :host {
         display: grid;
-        gap: var(--s7);
-        max-width: 760px;
+        gap: var(--s6);
       }
-      h1 {
-        font-size: var(--text-3xl);
-      }
-      section {
+
+      /* ── backup ── */
+      .backup {
         display: grid;
-        gap: var(--s4);
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: var(--s3) var(--s4);
+        padding-bottom: var(--s5);
+        border-bottom: 1px solid var(--rule-strong);
       }
-      h2 {
+      .last {
+        display: grid;
+        justify-items: start;
+        gap: 2px;
+        min-height: var(--tap);
+        padding: 0;
+        border: 0;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .last strong {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--s2);
+        font-stretch: 87.5%;
         font-size: var(--text-xl);
+        line-height: 1.1;
+        letter-spacing: -0.015em;
+      }
+      .last strong svg {
+        flex: none;
+        color: var(--ink-3);
+        transition: transform var(--t-fast) var(--ease-out);
+      }
+      .last:hover strong svg {
+        transform: translateX(2px);
+        color: var(--ink);
+      }
+      .last .none {
+        color: var(--ink-3);
+      }
+      .act {
         display: flex;
         align-items: center;
         gap: var(--s3);
+      }
+      .switch {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--s2);
+        min-height: var(--tap);
+        cursor: pointer;
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-sm);
+        letter-spacing: 0.02em;
+        color: var(--ink-2);
+        -webkit-tap-highlight-color: transparent;
+      }
+      .switch input {
+        appearance: none;
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 22px;
+        margin: 0;
+        border-radius: var(--radius-round);
+        background: var(--key-off);
+        cursor: pointer;
+        transition: background var(--t-fast) var(--ease-out);
+      }
+      .switch input::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--surface);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+        transition: translate var(--t-fast) var(--ease-out);
+      }
+      .switch input:checked {
+        background: var(--key);
+      }
+      .switch input:checked::after {
+        translate: 14px 0;
+        background: var(--key-ink);
+      }
+      .switch input:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .switch:has(input:checked) {
+        color: var(--ink);
+      }
+      .go {
+        min-width: 112px;
+      }
+      .slow {
+        grid-column: 1 / -1;
+        max-width: 68ch;
+      }
+      @media (max-width: 559px) {
+        .backup {
+          grid-template-columns: 1fr;
+        }
+        .act {
+          justify-content: space-between;
+        }
+        .go {
+          flex: 1;
+          max-width: 200px;
+        }
+      }
+
+      /* ── sounds ── */
+      .sounds {
+        display: grid;
+        gap: var(--s5);
+      }
+      .sounds-head {
+        display: flex;
         flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--s2) var(--s4);
+      }
+      h2 {
+        font-size: var(--text-xl);
+      }
+      .source {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s2) var(--s3);
+      }
+      .tabs {
+        display: flex;
+        gap: var(--s4);
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin: 0 calc(-1 * var(--s4));
+        padding: 0 var(--s4) var(--s1);
+      }
+      .group {
+        display: grid;
+        gap: var(--s2);
+        flex: none;
+      }
+      .group-tabs {
+        display: flex;
+        gap: 4px;
+      }
+      .tab {
+        position: relative;
+        min-width: 58px;
+        min-height: var(--tap);
+        padding: 0 var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+        color: var(--ink-2);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-sm);
+        cursor: pointer;
+      }
+      .tab:hover {
+        border-color: var(--ink-3);
+      }
+      .tab[aria-selected="true"] {
+        background: var(--key);
+        border-color: var(--key);
+        color: var(--key-ink);
+      }
+      .tab .dot {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 6px;
+        height: 6px;
+      }
+      @media (min-width: 900px) {
+        .tabs {
+          margin: 0;
+          padding: 0;
+        }
+      }
+      .empty-state {
+        display: grid;
+        gap: var(--s3);
+        padding: var(--s2) 0;
+      }
+      .empty-state h3 {
+        font-size: var(--text-lg);
+      }
+      .updates {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s2) var(--s3);
+        padding: var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: var(--radius-key);
+        background: var(--surface);
+      }
+      .updates p {
+        display: flex;
+        align-items: baseline;
+        gap: var(--s2);
+        margin: 0;
+        font-size: var(--text-sm);
+      }
+
+      /* ── dev ── */
+      .dev {
+        display: grid;
+        gap: var(--s3);
+        padding-top: var(--s5);
+        border-top: 1px solid var(--rule);
+      }
+      .dev h2 {
+        font-size: var(--text-lg);
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
       }
       .xp {
         display: inline-flex;
@@ -90,406 +293,73 @@ export class OzDeviceView extends LitElement {
         flex-wrap: wrap;
         gap: var(--s2);
       }
-      ol.steps {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        border-top: 1px solid var(--rule-strong);
-      }
-      ol.steps > li {
-        display: grid;
-        grid-template-columns: 32px 1fr;
-        gap: var(--s3);
-        padding: var(--s4) 0;
-        border-bottom: 1px solid var(--rule);
-      }
-      ol.steps > li > b {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        border: 1.5px solid var(--ink-3);
-        color: var(--ink-3);
-        font-size: var(--text-sm);
-      }
-      ol.steps > li[data-state="now"] > b {
-        background: var(--key);
-        border-color: var(--key);
-        color: var(--key-ink);
-      }
-      ol.steps > li[data-state="done"] > b {
-        background: var(--green-fill);
-        border-color: var(--green-fill);
-        color: #06140c;
-      }
-      ol.steps > li > div {
-        display: grid;
-        gap: var(--s2);
-        align-content: start;
-      }
-      ol.steps > li[data-state="later"] > div > :not(:first-child) {
-        display: none;
-      }
-      ol.steps strong {
-        font-stretch: 87.5%;
-      }
-      dl {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: var(--s2) var(--s5);
-        margin: 0;
-      }
-      dt {
-        font-stretch: 75%;
-        font-weight: 600;
-        font-size: var(--text-xs);
-        color: var(--ink-3);
-        text-transform: lowercase;
-        align-self: center;
-      }
-      dd {
-        margin: 0;
-      }
-      select {
-        font: inherit;
-        min-height: var(--tap);
-        padding: 0 var(--s3);
-        border: 1px solid var(--rule-strong);
-        border-radius: var(--radius-key);
-        background: var(--surface);
-        color: var(--ink);
-        max-width: 100%;
-      }
-      pre {
-        margin: 0;
-        max-height: 320px;
-        overflow: auto;
-        padding: var(--s3);
-        background: var(--surface);
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-key);
-        font-family: var(--font-data);
-        font-size: 12px;
-        line-height: 1.5;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-      ul.plain {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        display: grid;
-        gap: var(--s2);
-        font-size: var(--text-sm);
-      }
-      ul.plain li {
-        display: flex;
-        gap: var(--s2);
-        align-items: baseline;
-      }
-      label.check {
-        display: flex;
-        align-items: center;
-        gap: var(--s3);
-        min-height: var(--tap);
-        cursor: pointer;
-      }
-      input[type="checkbox"] {
-        width: 20px;
-        height: 20px;
-        accent-color: var(--ink);
-        margin: 0;
-      }
     `,
   ];
 
   constructor() {
     super();
-    this.full = "idle";
-    this.usbPart = null;
-    this.savedId = null;
-    this.error = "";
-    this.rStage = "idle";
-    this.rBackup = "";
-    this.rPlan = null;
-    this.rError = "";
+    this.picking = null;
+    this.backupsOpen = false;
     this.verbose = null;
     this.vError = "";
   }
 
-  // ── full backup ───────────────────────────────────────────────────────────
-
-  async #startFull() {
-    this.error = "";
-    if (app.state.connection.status !== "on") {
-      app.openConnect();
-      return;
-    }
-    this.full = "usb";
-    this.usbPart = await fullBackupUsbPart(app, "full backup");
-    if (this.usbPart) this.full = "switch";
-    else {
-      this.full = "error";
-      this.error = app.state.job?.error ?? "The USB part failed.";
+  /** Reads the slots on demand: connecting stays light. */
+  updated(): void {
+    const s = app.state;
+    if (s.connection.status === "on" && !s.device && !app.busy && !this.#reading) {
+      this.#reading = true;
+      void app.readDevice().finally(() => {
+        this.#reading = false;
+      });
     }
   }
 
-  async #switch() {
-    try {
-      await switchToDiskMode(app);
-    } catch (e) {
-      this.error = message(e);
+  get #catalog(): CatalogEntry[] {
+    return app.catalog;
+  }
+
+  #trackEdits(track: number): Map<number, SlotTarget> {
+    const out = new Map<number, SlotTarget>();
+    for (const [key, target] of this.#state.value.pending.edits) {
+      const [t, slot] = key.split(":").map(Number);
+      if (t === track) out.set(slot, target);
     }
+    return out;
   }
 
-  async #readDisk() {
-    if (!this.usbPart) return;
-    this.error = "";
-    try {
-      const disk = await pickDisk(app, "read");
-      if (!disk) return;
-      this.full = "reading";
-      this.savedId = await fullBackupDiskPart(app, this.usbPart, disk);
-      this.full = this.savedId ? "saved" : "error";
-      if (!this.savedId) this.error = app.state.job?.error ?? "Reading the disk failed.";
-    } catch (e) {
-      this.full = "switch";
-      this.error = message(e);
-    }
+  #choose(target: SlotTarget | null) {
+    if (this.picking === null) return;
+    const { track, pending } = app.state;
+    const cell = currentSlots(app.state, this.#catalog)
+      ?.cells.get(track)
+      ?.find((c) => c.slot === this.picking);
+    const edits = new Map(pending.edits);
+    const updates = new Set(pending.updates);
+    const key = `${track}:${this.picking}`;
+    edits.delete(key);
+    if (target?.kind === "engine" && cell?.plugId === target.entry.manifest.plug.id) {
+      // the engine already here: bring it up to date (everywhere it is) instead of changing the slot
+      if (cell.update) updates.add(cell.plugId);
+    } else if (target?.kind === "plug" && cell?.plugId === target.plugId) {
+      // already here: nothing changes
+    } else if (target) edits.set(key, target);
+    else if (cell?.plugId != null) updates.delete(cell.plugId);
+    app.setPending({ edits, updates });
+    this.picking = null;
   }
 
-  #fullSection() {
-    const s = this.#state.value;
-    const can = s.caps.disk || s.connection.via === "demo";
-    const job = s.job?.kind === "disk" ? s.job : null;
-    const st = (n: number): "done" | "now" | "later" => {
-      const at = { idle: 1, usb: 1, switch: 2, reading: 3, saved: 4, error: this.usbPart ? 2 : 1 }[this.full];
-      return n < at ? "done" : n === at ? "now" : "later";
-    };
-    return html`<section aria-labelledby="fb">
-      <h2 id="fb">full backup with samples</h2>
-      <p class="note">
-        Adds the audio of your own samples, the presets you stored by hand and the device settings. Needs Chrome or Edge on
-        a computer${s.connection.via === "demo" ? " (the demo OP-Z has a disk of its own)" : ""}.
-      </p>
-      ${
-        !can
-          ? html`<p class="note warn">This browser can't open the OP-Z disk. Quick backups still hold the sound selection and all projects.</p>`
-          : html`<ol class="steps">
-            <li data-state=${st(1)}>
-              <b>1</b>
-              <div>
-                <strong>over usb: slots and projects</strong>
-                ${job && this.full === "usb" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
-                <div class="row">
-                  <button class="btn primary" ?disabled=${this.full === "usb"} @click=${this.#startFull}>
-                    ${s.connection.status === "on" ? "start" : "connect first"}
-                  </button>
-                </div>
-              </div>
-            </li>
-            <li data-state=${st(2)}>
-              <b>2</b>
-              <div>
-                <strong>switch the OP-Z to disk mode</strong>
-                <p class="note">
-                  Switch it off, then on while holding <b>track</b>. It shows up as a disk named OP-Z. Or let zoon ask it
-                  to restart as a disk.
-                </p>
-                <div class="row">
-                  ${s.connection.status === "on" ? html`<button class="btn" @click=${this.#switch}>switch for me <span class="xp">experimental</span></button>` : null}
-                  <button class="btn primary" @click=${this.#readDisk}>the disk is there</button>
-                </div>
-              </div>
-            </li>
-            <li data-state=${st(3)}>
-              <b>3</b>
-              <div>
-                <strong>read the disk</strong>
-                <p class="note">Pick the OP-Z disk itself (the top folder). zoon only reads it.</p>
-                ${job && this.full === "reading" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
-              </div>
-            </li>
-            <li data-state=${st(4)}>
-              <b>4</b>
-              <div>
-                <strong>eject</strong>
-                <p class="note">Eject the OP-Z disk (Finder or Explorer). The OP-Z restarts normally.</p>
-                ${this.savedId ? html`<div class="row"><a class="btn" href="#/backups/${encodeURIComponent(this.savedId)}">open the full backup</a></div>` : null}
-              </div>
-            </li>
-          </ol>
-          ${this.error ? html`<p class="note error" role="alert">${this.error}</p>` : null}`
-      }
-    </section>`;
+  #updateAll() {
+    const { pending } = app.state;
+    const ids = outdatedOnDevice(app.state, this.#catalog).map((o) => o.entry.manifest.plug.id);
+    app.setPending({ edits: pending.edits, updates: new Set([...pending.updates, ...ids]) });
+    void applyPending(app);
   }
 
-  // ── disk part of a full restore ───────────────────────────────────────────
-
-  /**
-   * Step 1: the safety backup over USB (or, when it is off, the settings alone): what the OP-Z holds now, which keeps
-   * its current samples safe.
-   */
-  async #restoreSafety() {
-    this.rError = "";
-    if (app.state.connection.status !== "on") {
-      app.openConnect();
-      return;
-    }
-    this.rStage = "safety";
-    try {
-      this.#current = (await takeBaseline(app, "before putting samples back")).snapshot.settings;
-    } catch (e) {
-      this.rError = message(e);
-      this.rStage = "error";
-      return;
-    }
-    this.rStage = "switch";
-  }
-
-  /** Step 3: pick the disk and plan against what the OP-Z held just before disk mode. */
-  async #planRestore() {
-    this.rError = "";
-    const id = this.rBackup || this.#state.value.backups.find((b) => b.kind === "full")?.id;
-    if (!id || !this.#current) return;
-    try {
-      const disk = await pickDisk(app, "readwrite");
-      if (!disk) return;
-      this.#disk = disk;
-      this.rStage = "planning";
-      const { plan } = await planDiskPart(app, id, disk, this.#current);
-      this.rPlan = plan;
-      this.rStage = "review";
-    } catch (e) {
-      this.rError = message(e);
-      this.rStage = "switch";
-    }
-  }
-
-  async #runRestore() {
-    if (!this.#disk || !this.rPlan) return;
-    this.rStage = "running";
-    const ok = await runDiskPart(app, this.#disk, this.rPlan);
-    this.rStage = ok ? "done" : "error";
-    if (!ok) this.rError = app.state.job?.error ?? "Stopped.";
-  }
-
-  #restoreSection() {
-    const s = this.#state.value;
-    const fulls = s.backups.filter((b) => b.kind === "full" && !b.auto);
-    const can = s.caps.disk || s.connection.via === "demo";
-    if (!can) return null;
-    const job = s.job && (s.job.kind === "disk" || s.job.kind === "backup" || s.job.kind === "read") ? s.job : null;
-    const plan = this.rPlan;
-    const chosen = this.rBackup || fulls[0]?.id;
-    const at = {
-      idle: 1,
-      error: this.#current ? 2 : 1,
-      safety: 1,
-      switch: 2,
-      planning: 3,
-      review: 3,
-      running: 3,
-      done: 4,
-    }[this.rStage];
-    const st = (n: number) => (n < at ? "done" : n === at ? "now" : "later");
-    return html`<section aria-labelledby="fr">
-      <h2 id="fr">put samples back <span class="xp">experimental</span></h2>
-      <p class="note">
-        The disk half of restoring a full backup: your samples into their slot folders, stored presets and settings.
-        Then restore the same backup from its page over USB.
-      </p>
-      ${
-        fulls.length === 0
-          ? html`<p class="note">No full backup in this browser yet.</p>`
-          : html`<div class="row">
-              <label class="visually-hidden" for="fsel">full backup</label>
-              <select id="fsel" @change=${(e: Event) => (this.rBackup = (e.target as HTMLSelectElement).value)}>
-                ${fulls.map(
-                  (b) =>
-                    html`<option value=${b.id} ?selected=${b.id === chosen}>${formatDate(b.createdAt)}${b.label ? ` · ${b.label}` : ""} · ${formatBytes(b.size)}</option>`,
-                )}
-              </select>
-            </div>
-            <ol class="steps">
-              <li data-state=${st(1)}>
-                <b>1</b>
-                <div>
-                  <strong>${s.safetyBackup ? "safety backup over usb" : "read the op-z over usb"}</strong>
-                  <p class="note">
-                    ${
-                      s.safetyBackup
-                        ? "Keeps how the OP-Z is now, and tells zoon which of your samples must keep a slot."
-                        : "Reads the slot map and plug list (safety backup off), so zoon knows which of your samples must keep a slot."
-                    }
-                  </p>
-                  ${job && this.rStage === "safety" ? html`<oz-steps .steps=${job.steps} .phase=${job.phase}></oz-steps>` : null}
-                  <div class="row">
-                    <button class="btn primary" ?disabled=${this.rStage === "safety"} @click=${this.#restoreSafety}>
-                      ${s.connection.status !== "on" ? "connect first" : s.safetyBackup ? "back up first" : "read it first"}
-                    </button>
-                  </div>
-                </div>
-              </li>
-              <li data-state=${st(2)}>
-                <b>2</b>
-                <div>
-                  <strong>switch the OP-Z to disk mode</strong>
-                  <p class="note">Switch it off, then on while holding <b>track</b>, or let zoon ask it to.</p>
-                  <div class="row">
-                    ${s.connection.status === "on" ? html`<button class="btn" @click=${this.#switch}>switch for me <span class="xp">experimental</span></button>` : null}
-                    <button class="btn primary" @click=${this.#planRestore}>pick the OP-Z disk…</button>
-                  </div>
-                </div>
-              </li>
-              <li data-state=${st(3)}>
-                <b>3</b>
-                <div>
-                  <strong>review and write</strong>
-                  <p class="note">zoon shows every file it would write, then reads each one back.</p>
-                </div>
-              </li>
-              <li data-state=${st(4)}>
-                <b>4</b>
-                <div>
-                  <strong>eject, then restore over usb</strong>
-                  <p class="note">Eject the disk; once the OP-Z has restarted, connect and restore the same backup from its page.</p>
-                  ${chosen && this.rStage === "done" ? html`<div class="row"><a class="btn" href="#/backups/${encodeURIComponent(chosen)}">open that backup</a></div>` : null}
-                </div>
-              </li>
-            </ol>`
-      }
-      ${this.rError ? html`<p class="note error" role="alert">${this.rError}</p>` : null}
-      <oz-sheet
-        heading=${this.rStage === "done" ? "disk part done" : "put samples back"}
-        .open=${this.rStage === "review" || this.rStage === "running"}
-        .dismissible=${this.rStage !== "running"}
-        @close=${() => (this.rStage = "switch")}
-      >
-        ${
-          this.rStage === "review" && plan
-            ? html`<ul class="plain">
-                  ${diskLines(plan).map((line) => html`<li><span class="dot yellow"></span>${line}</li>`)}
-                  ${plan.warnings.map((line) => html`<li><span class="dot yellow"></span><span class="note">${line}</span></li>`)}
-                  ${plan.blocked.map((line) => html`<li><span class="dot red"></span><span class="note error">${line}</span></li>`)}
-                </ul>
-                <button slot="actions" class="btn quiet" @click=${() => (this.rStage = "switch")}>cancel</button>
-                <button
-                  slot="actions"
-                  class="btn primary"
-                  ?disabled=${plan.writes.length === 0 || plan.blocked.length > 0}
-                  @click=${this.#runRestore}
-                >
-                  write to the disk
-                </button>`
-            : html`<oz-steps .steps=${job?.steps ?? []} .phase=${job?.phase ?? ""}></oz-steps>`
-        }
-      </oz-sheet>
-    </section>`;
-  }
-
-  // ── verbose log (dev server only) ──────────────────────────────────────────
+  #backUp = () => {
+    if (app.state.connection.status !== "on") app.openConnect();
+    else void app.backupNow();
+  };
 
   async #setVerbose(on: boolean) {
     this.vError = "";
@@ -501,10 +371,161 @@ export class OzDeviceView extends LitElement {
     }
   }
 
-  #verboseSection() {
+  #backup() {
+    const s = this.#state.value;
+    const newest = s.backups[0];
+    const on = s.connection.status === "on";
+    const running = s.job?.status === "running";
+    return html`<section class="backup" aria-label="backup">
+      <button
+        class="last"
+        aria-haspopup="dialog"
+        aria-label=${newest ? `last backup ${formatDate(newest.createdAt)}: see your backups` : "your backups: none yet"}
+        @click=${() => (this.backupsOpen = true)}
+      >
+        <span class="label">last backup</span>
+        <strong
+          ><span class=${newest ? "" : "none"}>${newest ? formatDate(newest.createdAt) : s.backupsLoaded ? "none yet" : "…"}</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg
+        ></strong>
+      </button>
+      <div class="act">
+        <label class="switch"
+          ><input
+            type="checkbox"
+            role="switch"
+            .checked=${s.backupProjects}
+            ?disabled=${running}
+            @change=${(e: Event) => app.setBackupProjects((e.target as HTMLInputElement).checked)}
+          />with projects</label
+        >
+        <button class="btn primary go" ?disabled=${running} @click=${this.#backUp}>
+          ${on ? "back up" : "connect"}
+        </button>
+      </div>
+      ${
+        s.backupProjects
+          ? html`<p class="note slow">
+            Reading all 10 projects over USB takes 5 minutes or more. Content mode is faster: switch the OP-Z on while
+            holding <b>track</b> and copy its disk to your computer.
+          </p>`
+          : null
+      }
+    </section>`;
+  }
+
+  #sounds() {
+    const s = this.#state.value;
+    if (s.connection.status === "on" && !s.device) {
+      return html`<section class="sounds" aria-labelledby="snd">
+        <h2 id="snd">sounds</h2>
+        <p class="note">Reading the slots from the OP-Z…</p>
+      </section>`;
+    }
+    const current = currentSlots(s, this.#catalog);
+    const outdated = current?.live ? outdatedOnDevice(s, this.#catalog) : [];
+    const pending = pendingUpdates(s.pending, outdated);
+    const track = s.track;
+    const changed = (t: number) =>
+      this.#trackEdits(t).size > 0 ||
+      (current?.cells.get(t) ?? []).some((c) => c.plugId !== null && pending.has(c.plugId));
+    const cells = current?.cells.get(track) ?? [];
+    const pickingCell = this.picking !== null ? (cells.find((c) => c.slot === this.picking) ?? null) : null;
+    const running = s.job?.status === "running";
+    return html`<section class="sounds" aria-labelledby="snd">
+      <div class="sounds-head">
+        <h2 id="snd">sounds</h2>
+        ${
+          current
+            ? html`<div class="source">
+              <span class="label"
+                >${current.live ? "from the OP-Z, read" : current.from === "opz" ? "last read from your OP-Z" : "from your backup of"}
+                ${formatDate(current.at)}</span
+              >
+              ${current.live ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
+            </div>`
+            : null
+        }
+      </div>
+      ${
+        !current
+          ? html`<div class="empty-state">
+            <h3>Your slots appear here</h3>
+            <p class="note">
+              Connect the OP-Z (or try the demo) to see what sits in every sound slot and swap in curated engines.
+            </p>
+          </div>`
+          : html`
+            ${
+              outdated.length
+                ? html`<div class="updates" role="region" aria-label="engine updates">
+                  <p>
+                    <span class="dot yellow" aria-hidden="true"></span>
+                    <span>
+                      Newer in zoon:
+                      ${outdated.map((o, i) => html`${i ? ", " : ""}<b>${o.entry.manifest.plug.name}</b> v${o.from} → v${o.to}`)}
+                    </span>
+                  </p>
+                  <button class="btn small" ?disabled=${running} @click=${() => this.#updateAll()}>
+                    update ${outdated.length > 1 ? "all" : outdated[0].entry.manifest.plug.name}
+                  </button>
+                </div>`
+                : null
+            }
+            <div class="tabs" role="tablist" aria-label="tracks">
+              ${GROUPS.map(
+                (g) => html`<div class="group">
+                  <span class="label">${g.name}</span>
+                  <div class="group-tabs">
+                    ${g.tracks.map(
+                      (
+                        t,
+                      ) => html`<button class="tab" role="tab" aria-selected=${track === t} @click=${() => app.setTrack(t)}>
+                        ${TRACK_LABELS[t]}${changed(t) ? html`<span class="dot yellow" aria-label="changed"></span>` : null}
+                      </button>`,
+                    )}
+                  </div>
+                </div>`,
+              )}
+            </div>
+            <oz-slot-keys
+              .track=${track}
+              .trackLabel=${TRACK_LABELS[track]}
+              .cells=${cells}
+              .edits=${this.#trackEdits(track)}
+              .updates=${pending}
+              @pick=${(e: CustomEvent<{ slot: number }>) => (this.picking = e.detail.slot)}
+            ></oz-slot-keys>
+            ${
+              this.#catalog.length === 0
+                ? html`<p class="note">
+                  No curated engines yet: the first zoon synths and effects are on the way. Until then this shows what
+                  sits in every slot.
+                </p>`
+                : null
+            }
+          `
+      }
+      <oz-slot-picker
+        .open=${this.picking !== null}
+        .heading=${`${TRACK_LABELS[track]} · slot ${this.picking ?? ""}`}
+        .track=${track}
+        .cell=${pickingCell}
+        .edit=${this.picking !== null ? s.pending.edits.get(`${track}:${this.picking}`) : undefined}
+        .updating=${pickingCell?.plugId != null && pending.has(pickingCell.plugId)}
+        .options=${slotOptions(track, this.picking ?? 1, current, this.#catalog)}
+        @choose=${(e: CustomEvent<{ target: SlotTarget | null }>) => this.#choose(e.detail.target)}
+        @close=${() => (this.picking = null)}
+      ></oz-slot-picker>
+    </section>`;
+  }
+
+  #dev() {
     const s = this.#state.value;
     const on = s.connection.status === "on";
-    return html`<section aria-labelledby="vl">
+    const running = s.job?.status === "running";
+    return html`<section class="dev" aria-labelledby="vl">
       <h2 id="vl">verbose log <span class="xp">dev server</span></h2>
       <p class="note">
         Asks the OP-Z to log more: engine loads and CPU errors land in system.log, which update mode shows in
@@ -513,9 +534,9 @@ export class OzDeviceView extends LitElement {
       <div class="row">
         ${
           on
-            ? html`<button class="btn" ?disabled=${s.job?.status === "running"} @click=${() => this.#setVerbose(true)}>turn on</button>
-              <button class="btn quiet" ?disabled=${s.job?.status === "running"} @click=${() => this.#setVerbose(false)}>turn off</button>`
-            : html`<button class="btn primary" @click=${() => app.openConnect()}>connect first</button>`
+            ? html`<button class="btn" ?disabled=${running} @click=${() => this.#setVerbose(true)}>turn on</button>
+              <button class="btn quiet" ?disabled=${running} @click=${() => this.#setVerbose(false)}>turn off</button>`
+            : html`<button class="btn" @click=${() => app.openConnect()}>connect first</button>`
         }
       </div>
       ${this.verbose !== null ? html`<p class="note">Sent ${this.verbose ? "enable" : "disable"}-verbose-log.</p>` : null}
@@ -524,86 +545,9 @@ export class OzDeviceView extends LitElement {
   }
 
   render() {
-    const s = this.#state.value;
-    const d = s.device;
-    return html`
-      <h1>device</h1>
-      <section aria-labelledby="op">
-        <h2 id="op">this op-z</h2>
-        ${
-          s.connection.status === "on"
-            ? html`<dl>
-                <dt>device</dt>
-                <dd>${s.connection.name}</dd>
-                <dt>open project</dt>
-                <dd>${d?.active ? `project ${d.active.project} · pattern ${d.active.pattern}` : "unknown"}</dd>
-                <dt>registered plugs</dt>
-                <dd>${d ? d.settings.plugsFile.plugs.length : "—"}</dd>
-                <dt>engines</dt>
-                <dd>${d ? d.settings.plugsFile.engines.length : "—"}</dd>
-              </dl>
-              <div class="row">
-                <button class="btn" @click=${() => app.readDevice()}>read again</button>
-                <button class="btn quiet" @click=${() => app.disconnect()}>disconnect</button>
-              </div>`
-            : html`<p class="note">Not connected.</p>
-              <div class="row"><button class="btn primary" @click=${() => app.openConnect()}>connect</button></div>`
-        }
-      </section>
-      <section aria-labelledby="sb">
-        <h2 id="sb">safety backup</h2>
-        <label class="check"
-          ><input
-            type="checkbox"
-            .checked=${s.safetyBackup}
-            ?disabled=${s.job?.status === "running"}
-            @change=${(e: Event) => app.setSafetyBackup((e.target as HTMLInputElement).checked)}
-          />
-          back up the OP-Z before every change</label
-        >
-        <p class="note ${s.safetyBackup ? "" : "warn"}">
-          ${
-            s.safetyBackup
-              ? "Before a restore or a sound change, zoon saves a quick backup (listed as auto) so you can go back. It reads all 10 projects over USB, which takes a while."
-              : "Off: zoon reads only the slot map and plug list before a change, and a restore puts back every project you pick without comparing first. Nothing puts the OP-Z back but a backup of your own. Remembered in this browser."
-          }
-        </p>
-      </section>
-      ${this.#fullSection()} ${this.#restoreSection()}
-      <section aria-labelledby="st">
-        <h2 id="st">storage</h2>
-        <p class="note">
-          ${s.backups.length} backups, ${s.usage ? formatBytes(s.usage.used) : "?"} in this browser.
-          ${s.usage?.persisted ? "The browser keeps them even when space runs low." : "The browser may clear them when space runs low."}
-        </p>
-        ${
-          s.usage && !s.usage.persisted && s.caps.persist
-            ? html`<div class="row">
-              <button class="btn" @click=${async () => {
-                const ok = await requestPersistence();
-                app.toast(
-                  ok ? "Backups will be kept" : "The browser said no; download the backups that matter",
-                  ok ? "ok" : "info",
-                );
-                await app.refreshBackups();
-              }}>keep my backups</button>
-            </div>`
-            : null
-        }
-      </section>
-      ${VERBOSE_LOG_CONTROL ? this.#verboseSection() : null}
-      <section aria-labelledby="lg">
-        <h2 id="lg">activity</h2>
-        ${
-          s.log.length
-            ? html`<pre tabindex="0" aria-label="activity log">${s.log
-                .slice(-120)
-                .map((l) => `${new Date(l.at).toLocaleTimeString()}  ${l.text}`)
-                .join("\n")}</pre>`
-            : html`<p class="note">What zoon says to the OP-Z shows up here.</p>`
-        }
-      </section>
-    `;
+    return html`<h1 class="visually-hidden">device</h1>
+      ${this.#backup()} ${this.#sounds()} ${VERBOSE_LOG_CONTROL ? this.#dev() : null}
+      <oz-backups-sheet .open=${this.backupsOpen} @close=${() => (this.backupsOpen = false)}></oz-backups-sheet>`;
   }
 }
 

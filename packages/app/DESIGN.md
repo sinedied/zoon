@@ -77,11 +77,15 @@ components:
     textColor: "{colors.dial-red}"
     rounded: "{rounded.key}"
     height: "44px"
-  backup-key:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.paper}"
+  switch:
+    backgroundColor: "{colors.key-off}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.round}"
-    size: "136px"
+    height: "22px"
+  dock:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.sheet}"
   slot-key:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.paper}"
@@ -146,56 +150,79 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 
 ## Layout
 
-- Mobile first: sticky top bar (wordmark, connection chip), content, sticky bottom tab bar (backups, sounds, engines,
-  device, about). At ≥ 900px the tab bar becomes a 208px left rail holding the wordmark and the chip; content max
-  1120px.
-- Backups home: device panel and ruled library list; side by side (panel sticky) at ≥ 900px.
+- Mobile first: one sticky top navbar at every width (wordmark, the tabs device and engines, connection chip),
+  content max 1120px, the dock fixed at the bottom while something runs or is pending.
+- Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
+  sounds; the dev-server verbose-log section last.
 - Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects.
 - Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
 - Touch targets ≥ 44px; safe-area insets respected top and bottom.
 
 ## Elevation & Depth
 
-Flat by default: hairlines and fills separate things. Depth only where something is physical or modal: the round
-back-up key (soft drop shadow plus a 6px halo ring), slot keys (a 2px bottom lip that collapses on press), sheets
-(upward shadow), toasts.
+Flat by default: hairlines and fills separate things. Depth only where something is physical or modal: slot keys
+(a 2px bottom lip that collapses on press), sheets and the dock (upward shadow), toasts.
 
 ## Shapes
 
 - Rounded squares for keys and buttons (6px buttons, 8px slot keys), 10px panels, 14px sheets.
-- Full circles for the primary key, chips and dots.
-- Step lights: 10px bars, 2px radius, a row per job.
+- Full circles for chips, dots and the switch.
+- Step lights: 8px bars, 2px radius, the OP-Z's 16 steps in four groups of four.
 
 ## Components
 
 ### Wordmark and icons
 The logo spells **zoon**: light geometric monoline lowercase "z" and "n" around two OP-Z encoder dials as the "oo", each a
 ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "+" socket (yellow tilted 10°, red
-almost upright). In the app (`oz-logo`, top bar and rail) letters, rings and the "+" follow the ink; in dark mode the
+almost upright). In the app (`oz-logo`, the navbar and the intro) letters, rings and the "+" follow the ink; in dark mode the
 "+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
 dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity
 here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node packages/app/scripts/make-icons.ts` renders the
 PNG icons.
 
+### Intro and beta gate (signature)
+The first screen, alone on the page colour: the wordmark centred, its rings drawing from the top while the dials
+spin into their detent (yellow clockwise, red the other way, a slight overshoot as an encoder settles), then "z" and
+"n" slide out from them, then "new life for your OP-Z" under it. While the beta is closed it stays: each right letter
+of the code turns the dials one detent (tap the logo for the keyboard on a phone). On the last letter the wordmark
+flies onto the navbar's (a FLIP of the same SVG, so it lands exactly) while the page fades in under it. Reduced
+motion: plain fades, no spin, no flight. Once unlocked it never plays again.
+
+### Disclaimer
+Once per browser, right after the gate: a sheet that only its two buttons close ("take me out" leaves for
+DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; copy the content-mode disk first.
+
 ### Buttons
 Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
 border, red fill when it is the confirming action. Disabled at 40% opacity. Active nudges 1px down.
 
-### The back-up key (signature)
-A 136px black circle with a 6px halo, label inside ("back up", "connect", "backing up"). It is the one-tap action
-of the app and the only element at that scale.
+### Backup strip
+The top of the device page: "last backup" (label) over its date at section-heading size with a chevron (it opens
+the backups sheet: the last 10, newest first, each row opening to restore, download, rename or delete), and on the
+right the "with projects" switch beside the primary "back up" button ("connect" while away). With projects on, one
+plain sentence under it says it takes minutes and that content mode is faster. A 1px ink rule closes it. On phones
+the date and the actions take a row each.
 
-### Step lights (signature)
-Progress as the OP-Z shows it: one light per file or stage (slots, plugs, projects 1–10, engines…). Off = key-off,
-active = blinking yellow, done = green, error = red, skipped = outlined. The phase sentence underneath says what is
-happening in plain words; screen readers get the phase and count.
+### Switch
+A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour:
+it is a setting, not a status. Its label sits beside it in the condensed legend weight.
+
+### The dock (signature)
+Fixed at the bottom, content width, paper with the sheet's upward shadow and 14px top corners. Two rows, either
+alone:
+- **The job**: what runs ("changing sounds", "restoring", "backing up") and what the OP-Z does now in plain words
+  ("sending drift", "reading project 6", "checking the slot map"), the percent on the right, then the OP-Z's 16
+  step lights in four groups of four, filled left to right **once** and never going back (one progress value per
+  job, its stages planned in advance). Writes light yellow (will change), backups green (kept); the leading light
+  blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a note (a
+  restart to make, what a backup left out). Stopped: the lights stay where they were, the one it stopped on red, the
+  reason in red, dismissable. Screen readers get the phase and the percent.
+- **The changes picked** (device page): a 2px yellow line on top, "2 slots will change · 1 engine will update",
+  "reset to current" and the primary "apply". Apply runs at once: the yellow rings were the review.
 
 ### Slot keys (signature)
 Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; zoon
 engines are green; a pending change gets the yellow ring and shows the old name struck through.
-
-### Slot grid
-The read-only overview of a backup: one ruled row per track with ten small keys; tap a row to list the names.
 
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
@@ -218,16 +245,18 @@ black) in both modes.
 
 ### Sheets
 `<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
-connecting, picking a sound, confirming a write. Non-dismissible while a write runs.
+connecting, picking a sound, the backups list, the disclaimer.
 
 ### Navigation
-Bottom tab bar with 24px line glyphs and condensed labels; the current tab gets a 2px ink bar. The rail keeps the
-same items with a framed current item.
+The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines), the connection chip on the
+right. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the others ink-3.
 
 ## Do's and Don'ts
 
 ### Do:
-- Show every device write as before → after, and say a safety backup was made first.
+- Show every pending change on the keys (yellow ring, the old name struck through) before it is applied, then apply
+  in one tap.
+- Show a device operation as one bar that only moves forward, and say what the OP-Z is doing in words.
 - Say what this browser can't do in one plain sentence, next to the action it affects.
 - Keep labels in the OP-Z's own words: track, slot, plug, engine, project, pattern.
 
