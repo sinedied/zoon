@@ -15,7 +15,7 @@ boots (a hang needs only a power cycle).
 
 ## Procedure
 
-1. Install it from the dev app's Sounds tab (test builds), restart the OP-Z.
+1. Install it from the dev app's device page (test builds), restart the OP-Z.
 2. In the project that hangs, put `load_probe` on the effect's track (FX2 for space), everything else as it was.
 3. Select the track, set P2 right of its centre (the memory traffic), play.
 4. Press keys from the left, one at a time (each adds 50 cycles per sample), at each playing, stopping and moving

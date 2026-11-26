@@ -76,10 +76,11 @@ also bind anyone testing by hand.
 
 ### Always
 
-1. **Back up first** (at least `settings/plugs.json` + `settings/slotConfiguration.json`, with hashes; projects too
-   before project writes), **show the diff, confirm, verify by reading back** (never by what was sent), **roll back on
-   mismatch**. The app's safety backup is on by default; a user who keeps their own may turn it off, and a change
-   then plans from the settings read fresh (a restore puts back every project picked without comparing first).
+1. **Read before writing** (at least `settings/plugs.json` + `settings/slotConfiguration.json`, plan from what was
+   just read and refuse if the device changed since), **show what will change, verify by reading back** (never by
+   what was sent), **roll back on mismatch**. The app makes no automatic backup before a change: the owner backs up
+   with one tap (the last 10 are kept), the first run asks for a full content-mode copy, and a restore puts back
+   every project picked without comparing first.
 2. Run the engine checks (simulator goldens, `verify`, `crashcheck`, `cycles`) before an engine leaves the computer.
 3. Offer a dry run for every write; change one thing per test and log it.
 4. **Keep every installed engine binary on the host**: installed engines and samples cannot be read back.

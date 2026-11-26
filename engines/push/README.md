@@ -100,7 +100,7 @@ make-up and lift) put 154 samples on the soft clip's flat top on a hotter mix an
 
 ## Trying it on an OP-Z
 
-Install it from the app's Sounds tab (master, slot 2–10: slot 1 keeps TE's chorus), restart the OP-Z, then in a
+Install it from the app's device page (master, slot 2–10: slot 1 keeps TE's chorus), restart the OP-Z, then in a
 **spare project** (never the one the OP-Z starts with: a plug that misbehaves on master does so at every load of the
 project that picks it) press master + the slot's black key and turn P1. Master + black key 1 goes back to the chorus.
 What to check: [dev/docs/open-questions.md](../../dev/docs/open-questions.md) checklist #9.

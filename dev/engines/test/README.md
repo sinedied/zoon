@@ -3,7 +3,7 @@
 Engines that exist to test the host, not to play: they are never released or added to the app's release catalog
 (which reads only [engines/](../../../engines/README.md)), and are built and checked with the same `opz` commands as any
 engine (`npm run opz -- check|sim|crashcheck|cycles dev/engines/test/<name>`; `opz check` with no argument includes
-them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the Sounds tab, on a
+them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the device page, on a
 spare project.
 
 | Folder | What it tests |

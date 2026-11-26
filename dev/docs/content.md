@@ -128,11 +128,10 @@ a new one), set their user-mask bits, keep presets the user stored on the same k
 place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even
 if the device had none; an identical checksum is skipped.
 
-zoon's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@zoon/core`) is stricter: the app offers it
-only for engines an install just **added** (their plug id was not in `plugs.json`), and only a plug with **no
-record** gets one (a free id-0 record, zeroed). A plug the file already lists is skipped and its record left byte
-for byte, so presets the user stored always win; updates never bake. The app takes a full safety backup first
-(unless turned off), which holds the file as it was.
+zoon's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@zoon/core`) is stricter: it is meant only for
+engines an install just **added** (their plug id was not in `plugs.json`), and only a plug with **no record** gets
+one (a free id-0 record, zeroed). A plug the file already lists is skipped and its record left byte for byte, so
+presets the user stored always win; updates never bake. The app doesn't offer it at the moment.
 
 ## Samples
 

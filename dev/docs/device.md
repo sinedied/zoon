@@ -76,7 +76,7 @@ builds only the four "allowed" commands below and refuses every other string.
 |---|---|---|
 | `restart-into-content` | Sets the `contentmode.plz` flag [code], restarts into content mode | **Allowed after the hardware check** ([open-questions #1](open-questions.md#1-restart-into-content-switches-to-content-mode)), and only after every user sample is in a slot |
 | `restart-into-synth` | Restart into normal mode | Allowed after a check |
-| `enable-verbose-log` / `disable-verbose-log` | More logging (engine load and CPU errors land in `system.log`) | Allowed (dev): the dev app's Device page (`npm run dev` only) |
+| `enable-verbose-log` / `disable-verbose-log` | More logging (engine load and CPU errors land in `system.log`) | Allowed (dev): the dev app's device page (`npm run dev` only) |
 | `enable-debug`, `enable-uart-log`, `enable-controller-mode`, `enable-battery-log` (+ `disable-…`) | Debug flags | Not needed; don't send |
 | `restart-into-bootloader` | Restart into update mode (root console exposed) | **Never from a script** |
 | `debug-save` | Sets the save-current-project flag (`0x80040d1a` → byte `0x8101831b`) [inferred] | **Never** (see Q-41) |

@@ -104,7 +104,7 @@ pan sweeps, then the pitch extremes together on note 127. It ends with all notes
 (P1/P2 128, LFO off).
 
 1. Spare project, fresh backup (`opz ab snapshot`), the engine on the lead track, MIDI in enabled for it.
-2. Verbose log on: the dev app's Device page (`npm run dev`), "verbose log", turn on.
+2. Verbose log on: the dev app's device page (`npm run dev`), "verbose log", turn on.
 3. `npm run opz -- ab run stress --engine engines/supasaw`. Each segment is printed as it starts.
 4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power
    off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share
@@ -233,7 +233,7 @@ Rollback: write the original project; tape + black key 1; restore the slot map.
 Settles the unproven drum routes (portamento, note style, note-off, octave pages, filter page, LFO on pitch, sample
 pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/engines/test/param_probe`
 (shared probe identity: [dev/engines/test](../engines/test/README.md); `npm run opz -- build
-dev/engines/test/param_probe`, then the dev app's Sounds tab, "test engine param_probe") on the kick track of a
+dev/engines/test/param_probe`, then the dev app's device page, "test engine param_probe") on the kick track of a
 disposable project; restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 ×
 (semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says
 otherwise; one change at a time.

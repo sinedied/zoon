@@ -34,18 +34,18 @@ package, the engine SDK, a simulator and the dev tools to build them.
 
 ## Features
 
-- 💾 **One-tap backup** over USB: what sits in every sound slot, all 10 projects, and the zoon engines in use
-  (the OP-Z can't give those back).
-- 🗂️ **Full backup** (desktop Chrome/Edge): also reads the content-mode disk, for the audio of your own samples,
-  the presets you stored by hand and the device settings.
-- ↩️ **Safe restore**: a safety backup first (you can turn it off if you keep your own), then a before → after
-  review, then it writes, reads back to verify and rolls back on failure. Your own samples are never left without a
-  slot.
-- 📦 **A library of backups** kept in the browser. Download, share or add `.zip` files, each with a manifest and
-  per-file hashes.
+- 🔒 **Beta**: for now zoon opens to its testers only. The first time, it says plainly that it is unofficial and
+  unsupported, and suggests a full copy of your projects and samples through content mode before changing anything.
+- 💾 **One-tap backup** over USB: what sits in every sound slot and the zoon engines in use (the OP-Z can't give
+  those back), in seconds. Turn **with projects** on to add the 10 projects (5 minutes or more over USB; copying
+  the content-mode disk is faster).
+- 📦 **The last 10 backups** kept in the browser, one tap from the device page: rename, download as a `.zip` (a
+  manifest and per-file hashes), add one back, delete.
+- ↩️ **Restore** the sound slots and the projects you pick: it writes, reads back to verify and rolls back on
+  failure. Your own samples are never left without a slot.
 - 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
-  in curated engines, see what will change, reset to current, apply. A new engine's presets can be kept after a
-  restart (desktop Chrome/Edge, through disk mode); presets you stored yourself are never overwritten.
+  in curated engines or the OP-Z's own sounds, see what will change, then apply in one tap. One progress bar that
+  fills once shows what the OP-Z is doing.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
   over https.
@@ -56,25 +56,25 @@ Open the app (GitHub Pages, once the repository is public), or build it and open
 Then plug the OP-Z in with a USB-C data cable, switch it on normally, close teenage engineering's OP-Z app, and tap
 **connect**.
 
-| Browser | Back up / restore (USB MIDI) | Full backup (disk) | Keep and share backups |
-|---|---|---|---|
-| Chrome, Edge (desktop) | ✅ | ✅ | ✅ |
-| Chrome (Android, USB-C) | ✅ | — | ✅ |
-| iPhone, iPad | with a Web MIDI browser app | — | ✅ |
-| Firefox, Safari (desktop) | — | — | ✅ |
+| Browser | Back up / restore (USB MIDI) | Keep and download backups |
+|---|---|---|
+| Chrome, Edge (desktop) | ✅ | ✅ |
+| Chrome (Android, USB-C) | ✅ | ✅ |
+| iPhone, iPad | with a Web MIDI browser app | ✅ |
+| Firefox, Safari (desktop) | — | ✅ |
 
 <details>
-<summary>What each kind of backup holds</summary>
+<summary>What a backup holds</summary>
 
-| | quick | full |
+| | backup | with projects |
 |---|---|---|
 | Sound slots of every track (synths, effects, drum kits, your samples) | ✅ | ✅ |
-| The 10 projects | ✅ | ✅ |
 | zoon engines in use | ✅ | ✅ |
-| Audio of your own samples | — | ✅ |
-| Presets stored by hand, MIDI and device settings | — | ✅ |
+| The 10 projects | — | ✅ |
 
-teenage engineering's own sounds are never copied: every OP-Z already has them.
+teenage engineering's own sounds are never copied: every OP-Z already has them. The audio of your own samples, the
+presets you stored by hand and the device settings live on the content-mode disk: copy it to your computer to keep
+them.
 
 </details>
 
@@ -122,7 +122,7 @@ npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && 
 
 The device steps need the Blackfin toolchain, which [`dev/toolchain/setup.sh`](dev/toolchain/setup.sh) builds into
 `~/opt/bfin-elf` (about 6 minutes). `npm run dev` also embeds work-in-progress builds, so you can try them on an
-OP-Z, and its Device page can turn the OP-Z's verbose log on (engine and CPU errors in `system.log`). AI agents get
+OP-Z, and its device page can turn the OP-Z's verbose log on (engine and CPU errors in `system.log`). AI agents get
 the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run bench` opens the [workbench](dev/bench/README.md): the engine's C and
