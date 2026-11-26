@@ -37,6 +37,10 @@ export class OzSheet extends LitElement {
         display: flex;
         animation: rise var(--t-med) var(--ease-out);
       }
+      /* the dialog takes focus itself when nothing in it asks for it: the container needs no ring */
+      dialog:focus-visible {
+        outline: none;
+      }
       dialog::backdrop {
         background: var(--scrim);
         animation: fade var(--t-med) var(--ease-out);
@@ -62,7 +66,9 @@ export class OzSheet extends LitElement {
         padding: var(--s5);
         overflow: auto;
         overscroll-behavior: contain;
-        flex: 1;
+        /* content basis: a 0 basis collapses the body in WebKit, where the dialog's height is auto */
+        flex: 1 1 auto;
+        min-height: 0;
       }
       .foot {
         display: flex;
@@ -113,7 +119,11 @@ export class OzSheet extends LitElement {
   updated(changed: Map<string, unknown>): void {
     const dialog = this.#dialog;
     if (!dialog || !changed.has("open")) return;
-    if (this.open && !dialog.open) dialog.showModal();
+    if (this.open && !dialog.open) {
+      dialog.showModal();
+      // autofocus on slotted content isn't honoured everywhere (WebKit focuses the dialog)
+      this.querySelector<HTMLElement>("[autofocus]")?.focus();
+    }
     if (!this.open && dialog.open) dialog.close();
   }
 
