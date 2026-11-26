@@ -1417,30 +1417,32 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
             {
                 uint32_t sc = ((uint32_t)ca << 16) | (uint16_t)sa, dsc = ((uint32_t)cd << 16) | (uint16_t)sd;
                 fract32 *qp = q + k0;
+                /* the sine read as its whole Q31 entry (the high half used) through a circular I1 over the table:
+                 * the cosine a quarter of it on; the next phase's entry found while this one's is used */
                 __asm__ volatile(
-                    "P2 = %[n];\n\t"
-                    "LSETUP (1f, 2f) LC0 = P2;\n"
-                    "1: %[ph] = %[ph] + %[im];\n\t"
-                    "R1 = %[ph] >> 18;\n\t"
-                    "BITSET (R1, 0);\n\t"
-                    "P1 = R1;\n\t"
-                    "P1 = %[sn] + (P1 << 1);\n\t"
-                    "R1 = W[P1] (X);\n\t"
-                    "R2 = %[ph] + %[qc];\n\t"
-                    "R2 >>= 18;\n\t"
-                    "BITSET (R2, 0);\n\t"
-                    "P1 = R2;\n\t"
-                    "P1 = %[sn] + (P1 << 1);\n\t"
-                    "R2 = W[P1] (X);\n\t"
-                    "A0 = R1.L * %[sc].L;\n\t"
-                    "R0 = (A0 += R2.L * %[sc].H);\n\t"
-                    "R2 = [%[qp]];\n\t"
-                    "R2 = R2 + R0;\n\t"
-                    "[%[qp]++] = R2;\n"
-                    "2: %[sc] = %[sc] +|+ %[dsc] (S);\n\t"
+                    "B1 = %[sn];\n\t"
+                    "L1 = 32768 (Z);\n\t"
+                    "M1 = 8192 (X);\n\t"
+                    "%[ph] = %[ph] + %[im] (NS);\n\t"
+                    "R3 = %[ph] >> 19;\n\t"
+                    "P1 = R3;\n\t"
+                    "P1 = %[sn] + (P1 << 2);\n\t"
+                    "I1 = P1;\n\t"
+                    "LSETUP (1f, 2f) LC0 = %[n];\n"
+                    "1: %[ph] = %[ph] + %[im] (NS) || R1 = [I1 ++ M1] || NOP;\n\t"
+                    "R3 = %[ph] >> 19 || R2 = [I1] || NOP;\n\t"
+                    "P1 = R3;\n\t"
+                    "A0 = R1.H * %[sc].L || R0 = [%[qp]] || NOP;\n\t"
+                    "R2 = (A0 += R2.H * %[sc].H);\n\t"
+                    "P1 = %[sn] + (P1 << 2);\n\t"
+                    "R0 = R0 + R2 (NS);\n\t"
+                    "%[sc] = %[sc] +|+ %[dsc] (S) || [%[qp]++] = R0 || NOP;\n"
+                    "2: I1 = P1;\n\t"
+                    "%[ph] = %[ph] - %[im] (NS);\n\t"
+                    "L1 = 0 (X);\n\t"
                     : [ph] "+d"(ph), [sc] "+d"(sc), [qp] "+a"(qp)
-                    : [im] "d"(im), [qc] "d"(0x40000000u), [dsc] "d"(dsc), [sn] "a"(sn), [n] "a"(16 - k0)
-                    : "R0", "R1", "R2", "P1", "P2", "A0", "LC0", "LT0", "LB0", "memory");
+                    : [im] "d"(im), [dsc] "d"(dsc), [sn] "a"(sn), [n] "a"(16 - k0)
+                    : "R0", "R1", "R2", "R3", "P1", "I1", "B1", "L1", "M1", "A0", "LC0", "LT0", "LB0", "memory");
             }
 #else
             {
@@ -1524,17 +1526,15 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
             "R1 = %[x] << 5;\n\t"
             "%[x] = %[x] ^ R1;\n\t"
             "R1 = %[x] >>> 18;\n\t"
-            "R1 = R1 - %[lp];\n\t"
+            "R1.L = R1.L - %[lp].L (NS);\n\t"
             "R1.L = R1.L * %[tb].L (T);\n\t"
-            "R1 = R1.L (X);\n\t"
-            "%[lp] = %[lp] + R1;\n\t"
+            "%[lp].L = %[lp].L + R1.L (NS);\n\t"
             "R2 = (A0 += %[lp].L * %[tb].H);\n\t"
             "R2 >>>= 15;\n\t"
-            "A0 = A1;\n\t"
-            "A1 = %[lp].L * %[k1].L, A0 += %[lp].L * %[k1].H;\n\t"
-            "A1 -= R2.L * %[k2].L, A0 -= R2.L * %[k2].H;\n\t"
-            "R1 = PACK (R2.L, %[lp].L);\n"
-            "2: [I0++] = R1;\n\t"
+            "R1 = PACK (R2.L, %[lp].L);\n\t"
+            "A0 = A1 || [I0++] = R1 || NOP;\n\t"
+            "A1 = %[lp].L * %[k1].L, A0 += %[lp].L * %[k1].H;\n"
+            "2: A1 -= R2.L * %[k2].L, A0 -= R2.L * %[k2].H;\n\t"
             "R2 = A0;\n\t"
             "[%[st]] = R2;\n\t"
             "R1 = A1;\n\t"
@@ -1549,23 +1549,23 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
             "R1 = [%[st] + 4];\n\t"
             "A1 = R1;\n\t"
             "I0 = %[q];\n\t"
+            "I2 = %[q];\n\t"
             "P2 = 64 (X);\n\t"
+            "R1 = [I2++];\n\t"
             "LSETUP (1f, 2f) LC0 = P2;\n"
-            "1: R1 = [I0];\n\t"
-            "R2 = (A0 += R1.H * %[kz].H);\n\t"
+            "1: R2 = (A0 += R1.H * %[kz].H);\n\t"
             "R2 >>>= 15;\n\t"
-            "A0 = A1;\n\t"
-            "A1 = R1.H * %[k3].L, A0 += R1.H * %[k3].H;\n\t"
-            "A1 -= R2.L * %[k4].L, A0 -= R2.L * %[k4].H;\n\t"
-            "R1 = PACK (R2.L, R1.L);\n"
-            "2: [I0++] = R1;\n\t"
+            "R3 = PACK (R2.L, R1.L);\n\t"
+            "A0 = A1 || [I0++] = R3 || NOP;\n\t"
+            "A1 = R1.H * %[k3].L, A0 += R1.H * %[k3].H;\n"
+            "2: A1 -= R2.L * %[k4].L, A0 -= R2.L * %[k4].H || R1 = [I2++] || NOP;\n\t"
             "R2 = A0;\n\t"
             "[%[st]] = R2;\n\t"
             "R1 = A1;\n\t"
             "[%[st] + 4] = R1;\n\t"
             :
             : [kz] "d"(kz), [k3] "d"(k3), [k4] "d"(k4), [q] "a"(s_tmp), [st] "a"(&d->v1)
-            : "R1", "R2", "P2", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+            : "R1", "R2", "R3", "P2", "I0", "I2", "A0", "A1", "LC0", "LT0", "LB0", "memory");
     }
 #else
     {
@@ -1598,6 +1598,36 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
 #endif
     s->seed = x;
     d->lp = (int16_t)lp;
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    {
+        /* pass C in asm: the two gains as one 2 x 16 vector (gb | gs, wrapping as the C's mul16 truncates them), per
+         * 16 samples */
+        uint32_t gg[8];
+        for (int c = 0; c < 4; c++) {
+            gg[2 * c] = ((uint32_t)gb[c] << 16) | (uint16_t)gs[c];
+            gg[2 * c + 1] = ((uint32_t)((gb[c + 1] - gb[c]) >> 4) << 16) | (uint16_t)((gs[c + 1] - gs[c]) >> 4);
+        }
+        const uint32_t *gp = gg;
+        __asm__ volatile(
+            "I0 = %[q];\n\t"
+            "I1 = %[o];\n\t"
+            "P2 = 16 (X);\n\t"
+            "R0 = [I0++];\n\t"
+            "LSETUP (3f, 4f) LC1 = %[nc];\n"
+            "3: R3 = [%[gp]++];\n\t"
+            "R4 = [%[gp]++];\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: A0 = R0.H * R3.L || R1 = [I1] || NOP;\n\t"
+            "R2 = (A0 += R0.L * R3.H);\n\t"
+            "R2 = R2 << 2 || R0 = [I0++] || NOP;\n\t"
+            "R1 = R1 + R2 (S);\n"
+            "2: R3 = R3 +|+ R4 || [I1++] = R1 || NOP;\n"
+            "4: NOP;\n\t"
+            : [gp] "+a"(gp)
+            : [q] "a"(s_tmp), [o] "a"(s_buf), [nc] "a"(4)
+            : "R0", "R1", "R2", "R3", "R4", "P2", "I0", "I1", "A0", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+    }
+#else
     {
         const fract32 *q = s_tmp;
         fract32 *o = s_buf;
@@ -1612,6 +1642,7 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
             }
         }
     }
+#endif
 
     /* the transients, the snappy noise's attack (rendered once: sd_init) */
     if (n0 < SD_TR_END && n1 > SD_TR_START) {
