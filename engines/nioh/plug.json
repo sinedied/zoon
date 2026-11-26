@@ -40,6 +40,15 @@
       "description": "how fast a closed hat cuts an open one"
     },
     {
+      "name": "gate",
+      "default": 100,
+      "min": 10,
+      "max": 5000,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "the gate play mode's release: how fast a hit ends at its note-off (an S-curve)"
+    },
+    {
       "name": "silence",
       "default": -90,
       "min": -120,
@@ -58,7 +67,7 @@
     },
     {
       "name": "cmp_ratio",
-      "default": 40,
+      "default": 50,
       "min": 10,
       "max": 200,
       "decimals": 1,
@@ -67,7 +76,7 @@
     },
     {
       "name": "cmp_att",
-      "default": 0,
+      "default": 120,
       "min": 0,
       "max": 1000,
       "decimals": 1,
@@ -76,7 +85,7 @@
     },
     {
       "name": "cmp_rel",
-      "default": 40,
+      "default": 100,
       "min": 5,
       "max": 1000,
       "unit": "ms",
@@ -92,11 +101,19 @@
     },
     {
       "name": "drive",
-      "default": 27,
+      "default": 72,
       "min": 0,
-      "max": 72,
+      "max": 84,
       "unit": "dB",
-      "description": "the drive's boost at Sustain 255 (the crunch half rises to it from the saturator's)"
+      "description": "the drive's boost at Sustain 255 (the crunch half rises to it from the saturator's); 84 dB clips every non-zero sample"
+    },
+    {
+      "name": "xover",
+      "default": 400,
+      "min": 80,
+      "max": 2000,
+      "unit": "Hz",
+      "description": "the drive's split: the lows under it go round the clip clean (half of them at 255)"
     },
     {
       "name": "tr_len",
@@ -210,11 +227,11 @@
         [0, 1, 100, 100, 0, 20, 0],
         [1, 0, 100, 100, 0, 50, 0],
         [1, 1, 100, 100, 0, 50, 0],
-        [2, 0, 100, 100, 0, 30, 3],
-        [2, 1, 100, 100, 0, 30, 3],
-        [3, 0, 100, 100, 0, 30, 3],
-        [4, 0, 100, 100, 0, 35, 3],
-        [4, 1, 100, 100, 0, 35, 3],
+        [2, 0, 100, 100, 0, 30, 0],
+        [2, 1, 100, 100, 0, 30, 0],
+        [3, 0, 100, 100, 0, 30, 0],
+        [4, 0, 100, 100, 0, 35, 0],
+        [4, 1, 100, 100, 0, 35, 0],
         [5, 0, 100, 100, 0, 35, 0],
         [5, 1, 100, 100, 0, 35, 0],
         [6, 0, 100, 63, 0, 45, 6],
@@ -226,7 +243,7 @@
         [9, 1, 100, 100, 0, 40, 0],
         [10, 0, 100, 100, 0, 40, 0],
         [12, 0, 100, 100, 1, 20, 0],
-        [6, 1, 100, 63, 0, 45, 6],
+        [6, 1, 100, 63, 0, 45, 0],
         [13, 0, 100, 100, 0, 20, 0],
         [10, 1, 100, 100, 0, 40, 0],
         [11, 0, 100, 63, 0, 45, 0]

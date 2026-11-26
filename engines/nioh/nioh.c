@@ -19,7 +19,8 @@
  * Velocity is the accent: up to 100 (the OP-Z's step default) a plain hit, quieter below; 100 .. 127 a growing
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 909's: the knobs set the sound.
  *
- * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off;
+ * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off (the
+ * gate tweak's S-curve, 10 ms);
  * loop rolls a held synthesized sound at its own length and holds a held sample's tail on its loop.
  *
  * BD, SD, toms, RS and CP are synthesized (our own fixed-point DSP, after measurements of TR-909 models); CH, OH,
@@ -80,7 +81,14 @@ __attribute__((noinline)) static uint32_t mulsat(uint32_t a, uint32_t b) { retur
 __attribute__((noinline)) static uint32_t exp2q(int32_t x) { return opz_exp2_q16(x); }
 __attribute__((noinline)) static fract32 mulq(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
 __attribute__((noinline)) static fract32 recipq(int32_t m) { return opz_recip_q31(m); }
-__attribute__((noinline)) static uint32_t div1(uint32_t n) { return opz_div_one_by(n); }
+/* opz_div_one_by on recipq: the reciprocal's code once in the slot, not twice. */
+__attribute__((noinline)) static uint32_t div1(uint32_t n)
+{
+    if (n <= 1) return 0x7fffffffu;
+    if (n > 0x7fffffffu) return 0;
+    int k = opz_norm32((int32_t)n);
+    return (uint32_t)recipq((int32_t)(n << k)) >> (30 - k);
+}
 __attribute__((noinline)) static fract32 onepole(uint32_t inc) { return opz_onepole_coef(inc); }
 __attribute__((noinline)) static fract32 sine(uint32_t ph) { return opz_sine(ph); }
 
@@ -594,7 +602,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 }
 
 /* A hit: only notes what it is; render starts it on its next block (render can run while this is half done). */
-void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
+__attribute__((optimize("Os"))) void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)params;
     State *s = state;
@@ -641,7 +649,7 @@ static fract32 silence_level(void) { return 1 << (31 - (clampi(-opz_tweak(OPZ_TW
  * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 1024 samples, 15 ms at 8 kHz),
  * read at the key's colour over that (the kit table's `transient`), from 1 ms and -12 dB (the dial just above 128) to
  * the tr_len tweak (30 ms, 40 at most: the snare's cost) and full level (255), at the key's tr_level (-12 .. +12 dB;
- * the toms +3, the clap +6: its own noise masks it): decaying e^(-4 n / length),
+ * the clap +6: its own noise masks it): decaying e^(-4 n / length),
  * sharp from its first sample, added to the sound before the dynamics (velocity and the drive see it). */
 
 #define TR_LEN 1024
@@ -677,7 +685,10 @@ __attribute__((optimize("Os"))) static void tr_init(void)
 __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t db)
 {
     uint32_t off = s->sound >= BDCH ? 0 : OPZ_BLOCK_FRAMES, n0 = s->pos - off;
-    if (s->pos < off || n0 >= s->tlen) return;
+    if (n0 >= s->tlen) {   /* over: no more calls (tlen 0) */
+        s->tlen = 0;
+        return;
+    }
     if (!n0) {
         int32_t up = s->up;
         int32_t l2 = log2_q8((uint32_t)clampi(opz_tweak(OPZ_TWEAK_TR_LEN), 2, 40));
@@ -700,7 +711,7 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
         v = vn;
     }
     s->te = (int16_t)e;
-    if (!e) s->tlen = (uint16_t)n0;   /* over (its last steps fall linearly to 0): no more blocks */
+    if (!e) s->tlen = 0;   /* over (its last steps fall linearly to 0): no more calls */
 }
 
 /* ---- per-sound starts and blocks -------------------------------------------------------------------------------
@@ -2065,56 +2076,57 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 
 /* ---- the dynamics (sustain) and the output -------------------------------------------------------------------
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
- * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (4),
- * the make-up keeping the peak where it was (+18 dB for the tails at the defaults, up to +46); its detector is the
- * block's peak, a block late, rising at cmp_att (0: at once) and falling at cmp_rel (40 ms). 129 .. 255: a drive after
- * velocity and accent (they drive it harder), warm then crunchy: an asymmetric soft clip (even harmonics) of the
- * signal raised up to the sat tweak (+12 dB at 191), then the lows (under ~400 Hz) taken out of the clip and kept
- * clean while the rest is raised on to the drive tweak (+27 dB at 255, up to +72), a Tube Screamer's split; make-up
- * tables (by the raise) hold the loudness. Tweak dB count 6 an octave of gain. */
+ * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (5),
+ * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector is the
+ * block's peak, a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Leaving it
+ * mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
+ * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
+ * lows (under the xover tweak, 400 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
+ * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
+ * count 6 an octave of gain. */
 
 #define DYN_CLEAN 256u     /* the sustain dial up to here: clean */
-#define DRV_LP    1815     /* the drive's split: a one-pole at ~400 Hz, Q15 */
-#define MK_STEP   1536     /* the make-up tables' step: 0.75 octave of raise (Q11), 0 .. 12 octaves in 16 steps */
+#define MK_STEP   1792     /* the make-up tables' step: 0.875 octave of raise (Q11), 0 .. 14 octaves (84 dB) in 16 */
 
 
-/* The make-up (-dB x 2) per sound by the raise (every MK_STEP), warm (the whole signal into the clip, its bias at
- * 0.25) and crunchy (half the lows round it): measured (K-weighted, velocity 100, the 0.4 s after the hit) to hold each
- * sound's loudness against its clean one. Interpolated in the raise, then by the square of how far into the crunch
- * half the dial is (the loudness follows the lows' share late: within 0.9 dB, 0.2 rms, at any sat and drive). */
+/* The make-up (-dB x 2) per sound by the raise (every MK_STEP: 5.25 dB, up to 84), warm (the whole signal into the
+ * clip, its bias at 0.25) and crunchy (half the lows round it, split at 400 Hz): measured (K-weighted, velocity 100,
+ * the 0.4 s after the hit) to hold each sound's loudness against its clean one. Interpolated in the raise, then by
+ * the square of how far into the crunch half the dial is (the loudness follows the lows' share late). */
 static const uint8_t s_drv_mk[SOUNDS][2][17] = {
-    { { 6, 13, 17, 19, 21, 23, 24, 25, 26, 27, 27, 28, 29, 29, 30, 30, 31 },
-      { 1, 4, 8, 12, 15, 17, 19, 21, 22, 23, 24, 25, 26, 27, 27, 28, 28 } },   /* BD */
-    { { 7, 15, 23, 30, 35, 40, 44, 47, 50, 52, 54, 55, 56, 56, 57, 57, 58 },
-      { 5, 12, 20, 27, 34, 39, 44, 48, 50, 52, 54, 55, 56, 57, 57, 58, 58 } },   /* SD */
-    { { 7, 15, 22, 28, 31, 34, 36, 38, 39, 40, 41, 42, 43, 44, 44, 44, 45 },
-      { 1, 3, 7, 12, 18, 23, 27, 31, 33, 35, 37, 38, 40, 41, 41, 42, 42 } },   /* LT */
-    { { 7, 15, 23, 29, 33, 36, 39, 40, 42, 43, 44, 45, 46, 47, 48, 48, 49 },
-      { 1, 4, 9, 16, 22, 27, 31, 34, 37, 39, 41, 42, 43, 44, 45, 45, 46 } },   /* MT */
-    { { 7, 15, 23, 29, 33, 36, 38, 40, 41, 42, 43, 43, 44, 45, 45, 46, 46 },
-      { 2, 6, 11, 17, 23, 28, 32, 34, 37, 38, 40, 41, 42, 43, 43, 44, 44 } },   /* HT */
-    { { 7, 15, 21, 27, 31, 34, 36, 38, 39, 40, 41, 42, 43, 44, 45, 45, 45 },
-      { 4, 10, 17, 23, 28, 31, 34, 36, 38, 39, 41, 42, 42, 43, 44, 44, 44 } },   /* RS */
-    { { 6, 14, 20, 25, 29, 32, 35, 38, 40, 42, 43, 45, 46, 46, 47, 47, 47 },
-      { 6, 14, 20, 25, 28, 32, 35, 37, 39, 41, 43, 44, 45, 46, 47, 47, 47 } },   /* CP */
-    { { 7, 16, 24, 31, 38, 43, 46, 49, 51, 53, 54, 55, 56, 57, 58, 59, 59 },
-      { 7, 15, 23, 31, 37, 42, 46, 49, 51, 53, 54, 55, 56, 57, 58, 58, 58 } },   /* CH */
-    { { 7, 16, 24, 32, 39, 44, 49, 52, 55, 57, 59, 60, 61, 62, 63, 63, 64 },
-      { 7, 15, 24, 31, 38, 44, 49, 52, 55, 57, 58, 60, 61, 62, 62, 63, 63 } },   /* OH */
-    { { 7, 16, 24, 32, 39, 45, 48, 51, 52, 53, 54, 54, 54, 54, 54, 54, 54 },
-      { 7, 15, 24, 31, 39, 44, 48, 51, 52, 53, 54, 54, 54, 54, 54, 54, 54 } },   /* crash */
-    { { 7, 16, 24, 32, 40, 46, 52, 55, 58, 60, 61, 61, 62, 62, 62, 62, 62 },
-      { 7, 15, 24, 32, 40, 47, 52, 56, 59, 61, 62, 62, 62, 63, 63, 63, 63 } },   /* ride */
-    { { 6, 14, 20, 24, 28, 30, 33, 35, 38, 40, 41, 43, 44, 44, 45, 45, 45 },
-      { 6, 13, 19, 23, 27, 30, 33, 35, 37, 39, 41, 42, 44, 44, 45, 45, 45 } },   /* RS + CP */
-    { { 6, 13, 17, 19, 21, 22, 24, 25, 26, 26, 27, 28, 29, 29, 30, 30, 31 },
-      { 2, 5, 10, 14, 17, 20, 22, 24, 25, 27, 28, 29, 30, 30, 31, 31, 31 } },   /* BD + CH */
-    { { 6, 14, 19, 23, 28, 33, 36, 39, 40, 41, 42, 42, 42, 42, 42, 43, 43 },
-      { 3, 9, 15, 22, 28, 34, 37, 40, 41, 42, 43, 43, 43, 43, 43, 44, 44 } },   /* BD + crash */
+    { { 6, 14, 18, 20, 22, 24, 25, 26, 27, 28, 29, 29, 30, 31, 31, 32, 32 },
+      { 1, 5, 9, 14, 17, 19, 21, 22, 23, 24, 25, 27, 27, 28, 28, 28, 28 } },   /* BD */
+    { { 7, 17, 25, 33, 39, 43, 47, 50, 53, 54, 55, 56, 57, 57, 58, 58, 58 },
+      { 5, 13, 22, 30, 38, 43, 48, 51, 53, 55, 56, 57, 57, 58, 58, 58, 58 } },   /* SD */
+    { { 7, 17, 24, 29, 33, 36, 38, 39, 41, 42, 43, 43, 44, 44, 45, 45, 45 },
+      { 1, 4, 9, 15, 21, 27, 31, 34, 36, 38, 39, 40, 41, 42, 42, 42, 43 } },   /* LT */
+    { { 7, 17, 25, 31, 36, 38, 40, 42, 44, 45, 46, 47, 48, 48, 49, 49, 49 },
+      { 1, 5, 11, 19, 26, 31, 34, 37, 39, 41, 43, 44, 45, 45, 46, 46, 46 } },   /* MT */
+    { { 7, 17, 25, 31, 35, 38, 40, 41, 42, 43, 44, 45, 45, 46, 46, 46, 47 },
+      { 2, 6, 13, 20, 27, 31, 34, 37, 39, 40, 42, 43, 43, 44, 44, 44, 44 } },   /* HT */
+    { { 7, 16, 23, 30, 33, 36, 38, 40, 41, 42, 43, 44, 45, 45, 45, 46, 46 },
+      { 4, 11, 19, 25, 30, 34, 36, 38, 40, 41, 42, 43, 44, 44, 44, 44, 44 } },   /* RS */
+    { { 6, 15, 22, 27, 31, 35, 38, 40, 42, 44, 45, 46, 47, 47, 47, 47, 47 },
+      { 6, 15, 22, 27, 31, 34, 37, 40, 42, 44, 45, 46, 47, 47, 47, 47, 47 } },   /* CP */
+    { { 7, 17, 26, 35, 41, 46, 49, 52, 53, 55, 56, 57, 58, 59, 60, 61, 61 },
+      { 7, 17, 26, 34, 41, 45, 49, 51, 53, 55, 56, 57, 58, 58, 58, 58, 58 } },   /* CH */
+    { { 7, 17, 27, 36, 43, 48, 52, 55, 58, 59, 61, 62, 63, 64, 64, 64, 64 },
+      { 7, 17, 26, 35, 42, 48, 52, 55, 57, 59, 61, 62, 63, 63, 63, 64, 64 } },   /* OH */
+    { { 7, 17, 27, 36, 43, 48, 51, 53, 53, 54, 54, 54, 54, 54, 54, 54, 54 },
+      { 7, 17, 26, 35, 43, 48, 51, 53, 54, 54, 54, 54, 54, 54, 54, 54, 54 } },   /* crash */
+    { { 7, 17, 27, 36, 44, 51, 55, 58, 60, 61, 61, 62, 62, 62, 62, 62, 62 },
+      { 7, 17, 27, 36, 45, 52, 56, 59, 61, 62, 62, 63, 63, 63, 63, 63, 63 } },   /* ride */
+    { { 6, 15, 21, 26, 29, 32, 35, 38, 40, 42, 43, 44, 45, 45, 45, 45, 45 },
+      { 6, 14, 20, 25, 29, 32, 35, 38, 40, 42, 43, 44, 45, 45, 45, 46, 46 } },   /* RS + CP */
+    { { 6, 14, 18, 20, 22, 23, 25, 26, 27, 28, 28, 29, 30, 30, 31, 31, 32 },
+      { 2, 6, 11, 16, 19, 22, 24, 26, 27, 28, 29, 30, 31, 31, 31, 32, 32 } },   /* BD + CH */
+    { { 6, 15, 20, 26, 31, 36, 39, 41, 42, 42, 42, 42, 42, 43, 43, 43, 43 },
+      { 3, 10, 18, 25, 32, 37, 40, 42, 43, 43, 43, 43, 43, 44, 44, 44, 44 } },   /* BD + crash */
 };
 
 typedef struct Drive {
-    int32_t dial, ts, td;  /* the sustain dial and the sat and drive tweaks these are for (dial 0: none yet) */
+    int32_t dial, tw;      /* the sustain dial and the sat, drive and xover tweaks these are for (dial 0: none yet) */
+    int32_t lpk;           /* the split's one-pole (xover), Q15 */
     int32_t g, sh;         /* the raise before the clip: g / 2^(15 - sh) (g Q15 < 1) */
     int32_t be, cb;        /* the clip's bias and its output at the bias (/ 2), Q15 */
     int32_t m;             /* how much of the lows goes round the clip, Q15 */
@@ -2124,31 +2136,32 @@ typedef struct Drive {
 static Drive s_drv;   /* one shared entry: tracks with other drives just recompute */
 static fract32 s_drv_mkc[SOUNDS];   /* each sound's make-up at s_drv (0: not made yet) */
 
-__attribute__((noinline)) static void drive_at(int32_t dv, int32_t ts, int32_t td)
+/* tw: the sat (dB) | drive (dB) << 8 | xover (Hz) << 16 tweaks. */
+__attribute__((noinline)) static void drive_at(int32_t dv, int32_t tw)
 {
+    int32_t ts = tw & 255, td = (tw >> 8) & 255;
     int32_t d = clampi((int32_t)((((uint32_t)dv - ATT_HALF) * 131589u) >> 16), 0, 65535);   /* x 65535 / 32639 */
     int32_t warm = d < 32768 ? d << 1 : 65535, crunch = d < 32768 ? 0 : (d - 32768) << 1;   /* 0 .. 65535 each */
     /* the raise: x1 .. sat warm, then on to drive crunchy (octaves Q11: 6 dB each); 2 x it (from half scale) */
     int32_t sq = (ts << 10) / 3, dq = (td << 10) / 3;   /* constants on the OP-Z */
     int32_t oct = ((warm * sq) >> 16) + ((crunch * (dq - sq)) >> 16);
     uint32_t x = exp2q(oct << 5);   /* 2 x 2^oct, Q15 */
-    int32_t sh = 6;
-    while ((x >> sh) > 32767u) sh++;
-    s_drv.g = (int32_t)(x >> sh);
+    int32_t sh = clampi(16 - opz_norm32((int32_t)x), 6, 15);   /* x >> sh < 2^15; 15: past it every sample clips */
+    s_drv.g = (int32_t)(x >> sh > 32767u ? 32767u : x >> sh);
     s_drv.sh = sh;
+    if ((tw ^ s_drv.tw) >> 16) s_drv.lpk = onepole((uint32_t)(tw >> 16) * 97391u) >> 16;   /* 400 Hz: 1815; once */
     s_drv.be = clampi(oct, 0, 4096) << 1;                /* the bias: 0 .. 0.25 over the first 12 dB of raise */
     CLIP2(s_drv.be, s_drv.cb);
     s_drv.m = crunch >> 1;
-    s_drv.at = clampi((oct * 21845) >> 13, 0, 16 << 12);   /* oct / MK_STEP, Q12 */
+    s_drv.at = clampi((oct * 18725) >> 13, 0, 16 << 12);   /* oct / MK_STEP, Q12 */
     s_drv.c = crunch;
     s_drv.dial = dv;
-    s_drv.ts = ts;
-    s_drv.td = td;
+    s_drv.tw = tw;
     for (int i = 0; i < SOUNDS; i++) s_drv_mkc[i] = 0;
 }
 
 /* A sound's make-up at the drive, Q31 (<= 0 dB), made once per sound and drive setting. */
-__attribute__((noinline)) static fract32 drive_mk(uint32_t sound)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 drive_mk(uint32_t sound)
 {
     sound = sound < SOUNDS ? sound : 0;
     if (s_drv_mkc[sound]) return s_drv_mkc[sound];
@@ -2175,7 +2188,7 @@ typedef struct Comp {
 static Comp s_cmp;
 
 /* The detector's coefficients for the attack and release tweaks. */
-__attribute__((noinline)) static void comp_coefs(void)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void comp_coefs(void)
 {
     int32_t ta = clampi(opz_tweak(OPZ_TWEAK_CMP_ATT), 0, 1000), tl = clampi(opz_tweak(OPZ_TWEAK_CMP_REL), 5, 1000);
     if (ta != s_cmp.ta || tl != s_cmp.tl) {
@@ -2296,7 +2309,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
 {
     int32_t be = s_drv.be, cb = s_drv.cb, m = s_drv.m, mva = M16(m, va), lp = *lpp, sh = s_drv.sh;
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
-    uint32_t kk = ((uint32_t)gz << 16) | DRV_LP, mm = ((uint32_t)m << 16) | (uint16_t)mva;
+    uint32_t kk = ((uint32_t)gz << 16) | (uint16_t)s_drv.lpk, mm = ((uint32_t)m << 16) | (uint16_t)mva;
     uint32_t bb = ((uint32_t)cb << 16) | (uint16_t)be, lk = ((uint32_t)CLIP_K << 16) | (uint16_t)lp;
     if (!m) {
         __asm__ volatile(
@@ -2348,7 +2361,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         int32_t y = s_buf[j] >> 16, z, c, ml = 0;
         if (m) {
-            lp = A16(lp, M16(S16(y, lp), DRV_LP));
+            lp = A16(lp, M16(S16(y, lp), s_drv.lpk));
             ml = M16(lp, mva);
             z = M16(S16(y, M16(lp, m)), gz);
         } else {
@@ -2369,7 +2382,7 @@ __attribute__((noinline)) static void dyn_drive(int16_t *lpp, int32_t gz, int32_
 __attribute__((noinline)) static fract32 fade_s(uint32_t t, uint32_t len, int32_t l0)
 {
     if (t >= len) return 0;
-    int32_t x = 32767 - (int32_t)mulsat(t, div1(len) >> 15);   /* 1 - t / len, Q15 */
+    int32_t x = 32767 - clampi((int32_t)mulsat(t, div1(len)), 0, 32767);   /* 1 - t / len, Q15 */
     uint32_t x2 = ((uint32_t)x * (uint32_t)x) >> 15, sx = (x2 * (uint32_t)(98304 - 2 * x)) >> 16;   /* Q14 */
     return (fract32)(((uint32_t)l0 * sx) << 2);
 }
@@ -2420,17 +2433,19 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
      * voice's); the sample voice always writes (its last block can hold a reversed sample's hit) */
     if (!alive && synth)
         for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
-    else if (s->up && s->sound != RSCP && (s->sound < CH || s->sound > RIDE))   /* the samples play backwards
-                                                                                   * instead; the clap is RS + CP's */
+    else if (s->up && s->tlen && s->sound != RSCP && (s->sound < CH || s->sound > RIDE) &&
+             (s->pos || s->sound >= BDCH))   /* the samples play backwards instead; the clap is RS + CP's; from the
+                                              * hit's second block (a layer's first), until it's over */
         tr_block(s, opz_table(KIT, s->key, TRANSIENT), opz_table(KIT, s->key, TR_LEVEL));
 
     /* the loop mode on a synthesized sound: while the key is held, the hit starts again once it has fallen 42 dB under
      * its peak (or ended): a roll at the sound's own length, which Decay sets. The peaks come from every 4th sample (a
-     * few dB low on the highs, plenty for a 42 dB threshold, a quarter of the cost) */
+     * few dB low on the highs, plenty for a 42 dB threshold, a quarter of the cost), from the hit's second block (its
+     * first is its costliest; no roll comes before the fourth) */
     int roll = 0;
     if (pm == 3 && held && synth && !s->ending) {
         int32_t pk = 0;
-        for (int j = 0; j < OPZ_BLOCK_FRAMES; j += 4) {
+        for (int j = s->pos ? 0 : OPZ_BLOCK_FRAMES; j < OPZ_BLOCK_FRAMES; j += 4) {
             int32_t a = s_buf[j] >> 16;
             a = a < 0 ? -a : a;
             pk = a > pk ? a : pk;
@@ -2440,11 +2455,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         if (roll) s->start = 1;   /* the next block starts it */
     }
     if (!s->ending && !roll) {
-        uint32_t fade = (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_CHOKE), 5, 500) * 441 + 50) / 100;
         if (opz_table(KIT, s->key, CHOKE) == CHOKE_OPEN && s->choke != s_choke[s->track & 15u])
-            end_soon(s, fade);
+            end_soon(s, (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_CHOKE), 5, 500) * 441 + 50) / 100);
         else if (pm == 2 && !held)   /* the gate mode: the key's release ends the hit */
-            end_soon(s, fade);
+            end_soon(s, (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_GATE), 10, 5000) * 441 + 50) / 100);
         else if (!alive || s->pos > 10u * OPZ_SAMPLE_RATE)
             end_soon(s, OPZ_BLOCK_FRAMES);
     }
@@ -2462,8 +2476,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
 #endif
     int32_t mode = sv <= (int32_t)DYN_CLEAN ? 0 : sv <= (int32_t)ATT_HALF ? 1 : 2;
     if (mode == 2) {
-        int32_t ts = clampi(opz_tweak(OPZ_TWEAK_SAT), 0, 48), td = clampi(opz_tweak(OPZ_TWEAK_DRIVE), 0, 72);
-        if (sv != s_drv.dial || ts != s_drv.ts || td != s_drv.td) drive_at(sv, ts, td);
+        int32_t tw = clampi(opz_tweak(OPZ_TWEAK_SAT), 0, 48) | clampi(opz_tweak(OPZ_TWEAK_DRIVE), 0, 84) << 8 |
+                     clampi(opz_tweak(OPZ_TWEAK_XOVER), 80, 2000) << 16;
+        if (sv != s_drv.dial || tw != s_drv.tw) drive_at(sv, tw);
         amp = mulq(amp, drive_mk(s->sound));
     } else {
         amp = mulq(amp, va);
@@ -2494,6 +2509,13 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     if (mode == 1) {
         comp_coefs();
         cg = comp_gain(sv, s->ce, s->cp, s->cl);
+    } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
+                                                                      * to 1 (x 0.875 a block, ~11 ms); in a hit's
+                                                                      * first blocks (its costliest) it is ~1 anyway */
+        int32_t x = s->cg - 4096;
+        cg = 4096 + x - (x >> 3);
+    }
+    if (mode == 1 || s->cg != 4096) {
         int32_t gm = cg > s->cg ? cg : s->cg;
         while (sh < 8 && (4096 << sh) < gm) sh++;
         a0 = mulq(a0, q12_sh(s->cg, sh));
@@ -2509,8 +2531,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->ce = (int16_t)e;
         s->cl = (int16_t)pk;
         if (pk > s->cp) s->cp = (int16_t)pk;
-    } else if (mode == 2) {
-        dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
+    } else {
+        if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
+        if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
     }
     out_clean(out, l0, (l1 - l0) / 64, r0, (r1 - r0) / 64);
     OPZ_ADSR_LEVEL(env) = end;
