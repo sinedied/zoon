@@ -10,7 +10,7 @@ Sustain (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 0 |
-| Slot | 7 (50 KB; 51,180 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,164 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -53,8 +53,8 @@ velocity accents).
 | 12 | E4 | CP | | 24 | E5 | BD rev (reversed) |
 
 The three kicks on C5, D5 and E5 are the 909's kick model. The pitched kick plays it in semitones, its sweep and decay
-stretched further than the 909's dials go. The reversed ones play it backwards: a swell from 36 dB under the hit (the
-`rev_db` tweak) rising into the click, which lands on a step: Decay sets the length, 1 → 16 steps at the sequencer's
+stretched further than the 909's dials go. The reversed ones play it backwards: a swell from 36 dB under the hit rising
+into the click, which lands on a step: Decay sets the length, 1 → 16 steps at the sequencer's
 tempo, from the hit to the click. Engines don't see the swing: on a swung step the click lands a few ms off it.
 
 ## The knobs per sound
@@ -105,8 +105,7 @@ nothing on the unit, retrig is what plays.
   level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1.5 ms, 1 → 500: the gate play mode's
   release, an S-curve), `silence` (−90 dB: a
   sound below it ends its voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255; past 40 the snare's cost would
-  pass the OP-Z's limit), `rev_db` (36 dB, 12 → 60: how far under the hit the reversed kicks' swell starts), and
-  Sustain's:
+  pass the OP-Z's limit), and Sustain's:
   - `cmp_thr` (24 dB, 0 → 48) and `cmp_ratio` (5:1, 1 → 20): the compressor's threshold under each hit's peak and
     its ratio at Sustain 128 (the knob sweeps both from nothing); the make-up is automatic: it keeps the peak,
     threshold × (1 − 1 / ratio) under it (+19 dB at the defaults, up to +46);
@@ -164,7 +163,7 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   sweep, the amplitude, the thump, the onset pulse and the noise are exponentials; the oscillator's phase is the
   integral of its sweep), its increments fitted to end on the phase the later block started from (no seam, and the
   phase lands on the forward kick's start, within a few degrees of it), then reverses the block. The amplitude's
-  time constant comes from the length, so the swell always rises `rev_db` into the hit.
+  time constant comes from the length, so the swell always rises 36 dB into the hit.
 - **SD**: two swept oscillators as their seven strongest partials and
   intermodulation products, each with its own fitted envelope; the snappy noise (coloured around 7 kHz by two
   biquads, a 3.6 ms rise, a crack and a ~100 ms tail) with three short transients (750 Hz, 1.45 kHz, 5.1 kHz) as

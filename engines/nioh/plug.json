@@ -122,14 +122,6 @@
       "max": 40,
       "unit": "ms",
       "description": "the attack transient's length at Attack 255 (from 1 ms just above 128); over 40 ms the snare's cost would pass the OP-Z's limit"
-    },
-    {
-      "name": "rev_db",
-      "default": 36,
-      "min": 12,
-      "max": 60,
-      "unit": "dB",
-      "description": "the reversed kicks' swell: how far under the hit it starts"
     }
   ],
   "tables": [

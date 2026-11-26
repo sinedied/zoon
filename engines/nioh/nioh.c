@@ -1450,9 +1450,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void bd_start(S
 #ifdef NIOH_FORCE_REVLEN
         b->len = NIOH_FORCE_REVLEN;   /* opz cycles --define NIOH_FORCE_REVLEN=samples: time a reversed kick's click */
 #endif
-        /* the swell's time constant: rev_db dB from the hold to the start, (len - hold) / (dB ln(10) / 20) */
-        b->la = (int16_t)(log2_q8(b->len - BD_RHOLD) + 16 * 256 -
-                          log2_q8((uint32_t)clampi(opz_tweak(OPZ_TWEAK_REV_DB), 12, 60) * 7545u));
+        /* the swell's time constant: 36 dB from the hold to the start, (len - hold) / (36 ln(10) / 20); 4620 is
+         * log2_q8(36 x 7545) */
+        b->la = (int16_t)(log2_q8(b->len - BD_RHOLD) + 16 * 256 - 4620);
     }
 }
 
