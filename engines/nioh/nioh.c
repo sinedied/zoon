@@ -941,6 +941,25 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_start(
     t->sw = 0xffff;
 }
 
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+/* TANHV's coefficients as two 2 x 16 words for the toms' asm (its last, 6114, rides with each loop's input scale) */
+#define TOM_K1 (((uint32_t)(uint16_t)-28722 << 16) | 10606u)
+#define TOM_K2 (((uint32_t)(uint16_t)-15574 << 16) | 29624u)
+/* TANHV on R1.L (v) in asm: R3 = y (32 bits); R2 its scratch; k1, k2 and kc (6114 in .L) the coefficients */
+#define TOM_TANH_ASM                                                                                                 \
+    "R2.L = R1.L * R1.L (T);\n\t"                                                                                   \
+    "R3.L = R2.L * %[k1].L (T);\n\t"                                                                                \
+    "R3.L = R3.L + %[k1].H (S);\n\t"                                                                                \
+    "R3.L = R3.L * R2.L (T);\n\t"                                                                                   \
+    "R3.L = R3.L + %[k2].L (S);\n\t"                                                                                \
+    "R3.L = R3.L * R2.L (T);\n\t"                                                                                   \
+    "R3.L = R3.L + %[k2].H (S);\n\t"                                                                                \
+    "R3.L = R3.L * R2.L (T);\n\t"                                                                                   \
+    "R3.L = R3.L + %[kc].L (S);\n\t"                                                                                \
+    "R3 = R3.L * R1.L;\n\t"                                                                                         \
+    "R3 = R3 >>> 12;\n\t"
+#endif
+
 /* A 16-bit gain ramped across the block: g0 + j * dg (both << 16). */
 #define RAMP(g0, g1) int32_t g0##_r = (g0) << 16, g0##_d = (((g1) - (g0)) << 16) >> 6
 #define RAMP32(g0, g1) int32_t g0##_r = (g0) << 16, g0##_d = (((g1) - (g0)) << 16) >> 5
@@ -1008,25 +1027,130 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
          * phase steps by the block's mean increment (the sweep moves < 2 Hz a block) */
         int32_t ca = 16384 + ((3 * k->h3 + 5 * k->h5) >> 1), h2 = k->h2 >> 1, c2 = -((4 * k->h3 + 20 * k->h5) >> 1), c4 = 8 * k->h5;
         uint32_t i2 = im + im1;
+        /* sub = u (1 + 3 k - 4 k u^2), at half scale */
+        int32_t sa = 16384 + ((3 * k->sub_h3) >> 1), s2c = -2 * k->sub_h3;
+        uint32_t i2s = is_ + is1;
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+        /* asm (the same bits: NIOH_NO_ASM): each sine read as its whole Q31 entry (its high half used), the next
+         * phase's entry found after this sample's polynomial; the sums kept in 16 bits (the tanh reads those) */
+        {
+            uint32_t ka = ((uint32_t)c2 << 16) | (uint16_t)c4, kb = ((uint32_t)h2 << 16) | (uint16_t)ca;
+            __asm__ volatile(
+                "I0 = %[h];\n\t"
+                "P2 = 32 (X);\n\t"
+                "%[ph] = %[ph] + %[i2] (NS);\n\t"
+                "R2 = %[ph] >> 19;\n\t"
+                "P1 = R2;\n\t"
+                "P1 = %[sn] + (P1 << 2);\n\t"
+                "R2 = %[ph] << 1 || R0 = [P1] || NOP;\n\t"
+                "R2 = R2 >> 19;\n\t"
+                "P0 = R2;\n\t"
+                "P0 = %[sn] + (P0 << 2);\n\t"
+                "R1 = [P0];\n\t"
+                "LSETUP (1f, 2f) LC0 = P2;\n"
+                "1: R2.L = R0.H * R0.H (T);\n\t"
+                "R3.L = %[ka].L * R2.L (T);\n\t"
+                "R3.L = R3.L + %[ka].H (S);\n\t"
+                "R3.L = R2.L * R3.L (T);\n\t"
+                "R3.L = R3.L + %[kb].L (S);\n\t"
+                "R3.L = R0.H * R3.L (T);\n\t"
+                "R1.L = %[kb].H * R1.H (T);\n\t"
+                "R3.L = R3.L + R1.L (NS);\n\t"
+                "%[ph] = %[ph] + %[i2] (NS) || [I0++] = R3 || NOP;\n\t"
+                "R2 = %[ph] >> 19;\n\t"
+                "P1 = R2;\n\t"
+                "P1 = %[sn] + (P1 << 2);\n\t"
+                "R2 = %[ph] << 1 || R0 = [P1] || NOP;\n\t"
+                "R2 = R2 >> 19;\n\t"
+                "P0 = R2;\n\t"
+                "P0 = %[sn] + (P0 << 2);\n"
+                "2: R1 = [P0];\n\t"
+                "%[ph] = %[ph] - %[i2] (NS);\n\t"
+                : [ph] "+d"(pm)
+                : [i2] "d"(i2), [ka] "d"(ka), [kb] "d"(kb), [sn] "a"(sn), [h] "a"(h)
+                : "R0", "R1", "R2", "R3", "P0", "P1", "P2", "I0", "LC0", "LT0", "LB0", "memory");
+            uint32_t kk = ((uint32_t)sa << 16) | (uint16_t)s2c;
+            __asm__ volatile(
+                "I0 = %[wv];\n\t"
+                "P2 = 32 (X);\n\t"
+                "%[ph] = %[ph] + %[i2] (NS);\n\t"
+                "R3 = %[ph] >> 19;\n\t"
+                "P1 = R3;\n\t"
+                "P1 = %[sn] + (P1 << 2);\n\t"
+                "R1 = [P1];\n\t"
+                "LSETUP (1f, 2f) LC0 = P2;\n"
+                "1: R2.L = R1.H * R1.H (T);\n\t"
+                "R2.L = %[kk].L * R2.L (T);\n\t"
+                "R2.L = R2.L + %[kk].H (S);\n\t"
+                "R2.L = R1.H * R2.L (T);\n\t"
+                "%[ph] = %[ph] + %[i2] (NS) || [I0++] = R2 || NOP;\n\t"
+                "R3 = %[ph] >> 19;\n\t"
+                "P1 = R3;\n\t"
+                "P1 = %[sn] + (P1 << 2);\n"
+                "2: R1 = [P1];\n\t"
+                "%[ph] = %[ph] - %[i2] (NS);\n\t"
+                : [ph] "+d"(ps)
+                : [i2] "d"(i2s), [kk] "d"(kk), [sn] "a"(sn), [wv] "a"(wv)
+                : "R1", "R2", "R3", "P1", "P2", "I0", "LC0", "LT0", "LB0", "memory");
+        }
+#else
         fract32 *p = h;
         for (int j = 0; j < 32; j++) {
             pm += i2;
             int32_t sv = SIN15(sn, pm), s2 = M16(sv, sv);
             *p++ = M16(sv, A16(ca, M16(s2, A16(c2, M16(c4, s2))))) + M16(h2, SIN15(sn, pm << 1));
         }
-        /* sub = u (1 + 3 k - 4 k u^2), at half scale */
-        int32_t sa = 16384 + ((3 * k->sub_h3) >> 1), s2c = -2 * k->sub_h3;
-        i2 = is_ + is1;
         p = wv;
         for (int j = 0; j < 32; j++) {
-            ps += i2;
+            ps += i2s;
             int32_t u = SIN15(sn, ps);
             *p++ = M16(u, A16(sa, M16(s2c, M16(u, u))));
         }
+#endif
     }
     {
         /* each into tanh(g w) as v = g w / 3: the drive at the block's mean, the output gain (the body's rise) ramped */
         int32_t ib = ((ib0 + ib1) * 21845) >> 15, ob = ob0, dob = (ob1 - ob0) >> 5;
+        int32_t is = ((is0 + is1g) * 21845) >> 15, os = os0, dos = (os1 - os0) >> 5;
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+        {
+            uint32_t kc = ((uint32_t)ib << 16) | 6114u, g = ((uint32_t)dob << 16) | (uint16_t)ob;
+            __asm__ volatile(
+                "I0 = %[h];\n\t"
+                "I1 = %[h];\n\t"
+                "P2 = 32 (X);\n\t"
+                "R0 = [I0++];\n\t"
+                "LSETUP (1f, 2f) LC0 = P2;\n"
+                "1: R1.L = R0.L * %[kc].H (T);\n\t"
+                "R1.L = R1.L << 2 (S) || R0 = [I0++] || NOP;\n\t"
+                TOM_TANH_ASM
+                "R3 = R3.L * %[g].L;\n\t"
+                "R3 = R3 >>> 1;\n"
+                "2: %[g].L = %[g].L + %[g].H (NS) || [I1++] = R3 || NOP;\n\t"
+                : [g] "+d"(g)
+                : [h] "a"(h), [kc] "d"(kc), [k1] "d"(TOM_K1), [k2] "d"(TOM_K2)
+                : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+            kc = ((uint32_t)is << 16) | 6114u;
+            g = ((uint32_t)dos << 16) | (uint16_t)os;
+            __asm__ volatile(
+                "I0 = %[wv];\n\t"
+                "I1 = %[h];\n\t"
+                "I2 = %[h];\n\t"
+                "P2 = 32 (X);\n\t"
+                "R0 = [I0++];\n\t"
+                "LSETUP (1f, 2f) LC0 = P2;\n"
+                "1: R1.L = R0.L * %[kc].H (T);\n\t"
+                "R1.L = R1.L << 2 (S) || R0 = [I0++] || NOP;\n\t"
+                TOM_TANH_ASM
+                "R3 = R3.L * %[g].L || R1 = [I1++] || NOP;\n\t"
+                "R3 = R3 >>> 1;\n\t"
+                "R3 = R3 + R1 (NS);\n"
+                "2: %[g].L = %[g].L + %[g].H (NS) || [I2++] = R3 || NOP;\n\t"
+                : [g] "+d"(g)
+                : [h] "a"(h), [wv] "a"(wv), [kc] "d"(kc), [k1] "d"(TOM_K1), [k2] "d"(TOM_K2)
+                : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "I2", "LC0", "LT0", "LB0", "memory");
+        }
+#else
         fract32 *p = h;
         for (int j = 0; j < 32; j++) {
             int32_t y;
@@ -1034,7 +1158,6 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
             *p++ = mul16(y, ob) >> 1;
             ob += dob;
         }
-        int32_t is = ((is0 + is1g) * 21845) >> 15, os = os0, dos = (os1 - os0) >> 5;
         const fract32 *q = wv;
         p = h;
         for (int j = 0; j < 32; j++) {
@@ -1043,16 +1166,44 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
             *p++ += mul16(y, os) >> 1;
             os += dos;
         }
+#endif
     }
     if (ag0 + ag1 > 8) {
         int32_t ag = ag0, dag = (ag1 - ag0) >> 5;
         uint32_t i2 = ia + ia1;
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+        uint32_t g = ((uint32_t)dag << 16) | (uint16_t)ag;
+        __asm__ volatile(
+            "I0 = %[h];\n\t"
+            "I1 = %[h];\n\t"
+            "P2 = 32 (X);\n\t"
+            "%[ph] = %[ph] + %[i2] (NS);\n\t"
+            "R2 = %[ph] >> 19;\n\t"
+            "P1 = R2;\n\t"
+            "P1 = %[sn] + (P1 << 2);\n\t"
+            "R1 = [P1];\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R1 = R1.H * %[g].L || R0 = [I0++] || NOP;\n\t"
+            "R1 = R1 >>> 1;\n\t"
+            "R0 = R0 + R1 (NS);\n\t"
+            "%[g].L = %[g].L + %[g].H (NS) || [I1++] = R0 || NOP;\n\t"
+            "%[ph] = %[ph] + %[i2] (NS);\n\t"
+            "R2 = %[ph] >> 19;\n\t"
+            "P1 = R2;\n\t"
+            "P1 = %[sn] + (P1 << 2);\n"
+            "2: R1 = [P1];\n\t"
+            "%[ph] = %[ph] - %[i2] (NS);\n\t"
+            : [ph] "+d"(pa), [g] "+d"(g)
+            : [i2] "d"(i2), [sn] "a"(sn), [h] "a"(h)
+            : "R0", "R1", "R2", "P1", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+#else
         fract32 *p = h;
         for (int j = 0; j < 32; j++) {
             pa += i2;
             *p++ += mul16(SIN15(sn, pa), ag) >> 1;
             ag += dag;
         }
+#endif
     } else {
         pa += (ia + ia1) << 5;
     }
@@ -1074,6 +1225,107 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
     cg0 = (((cg0 * out) >> 14) * 23170) >> 15;
     cg1 = (((cg1 * out) >> 14) * 23170) >> 15;
     uint32_t x = s->seed | 1u;
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    /* asm (the same bits: NIOH_NO_ASM): the noise band added into h first, then the output's tanh on its own (as when
+     * there is no noise), the click, the interpolation; the filters' states in 16 bits (the C's M16 truncates them) */
+    int noisy = ng0 + ng1 + cg0 + cg1 > 16;
+    if (noisy) {
+        int32_t ng = ng0, dng = (ng1 - ng0) >> 5;   /* Q11 */
+        int32_t f = svf_f(k->n_hz << 1);
+        uint32_t lb = ((uint32_t)t->n1.band << 16) | (uint16_t)t->n1.low, fk = (14713u << 16) | (uint16_t)f;
+        uint32_t g = ((uint32_t)dng << 16) | (uint16_t)ng;
+        __asm__ volatile(
+            "I0 = %[h];\n\t"
+            "I1 = %[h];\n\t"
+            "I2 = %[wv];\n\t"
+            "P2 = 32 (X);\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R1 = %[x] << 13;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R1 = %[x] >> 17;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R1 = %[x] << 5;\n\t"
+            "%[x] = %[x] ^ R1;\n\t"
+            "R2 = %[x] >>> 17;\n\t"
+            "R1 = %[x] << 16;\n\t"
+            "R1 = R1 >>> 17;\n\t"
+            "R0.L = %[fk].L * %[lb].H (T) || [I2++] = R1 || NOP;\n\t"
+            "%[lb].L = %[lb].L + R0.L (NS);\n\t"
+            "R0.L = %[fk].H * %[lb].H (T);\n\t"
+            "R2.L = R2.L - %[lb].L (NS);\n\t"
+            "R2.L = R2.L - %[lb].H (NS);\n\t"
+            "R2.L = R2.L - R0.L (NS);\n\t"
+            "R0.L = %[fk].L * R2.L (T);\n\t"
+            "%[lb].H = %[lb].H + R0.L (NS);\n\t"
+            "R0 = %[lb].H * %[g].L || R1 = [I0++] || NOP;\n\t"
+            "R0 = R0 << 3;\n\t"
+            "R0 = R0 + R1 (NS);\n"
+            "2: %[g].L = %[g].L + %[g].H (NS) || [I1++] = R0 || NOP;\n\t"
+            : [x] "+d"(x), [lb] "+d"(lb), [g] "+d"(g)
+            : [h] "a"(h), [wv] "a"(wv), [fk] "d"(fk)
+            : "R0", "R1", "R2", "P2", "I0", "I1", "I2", "LC0", "LT0", "LB0", "memory");
+        t->n1.low = (int16_t)lb;
+        t->n1.band = (int16_t)(lb >> 16);
+    }
+    {
+        uint32_t kc = ((uint32_t)oq << 16) | 6114u;
+        __asm__ volatile(
+            "I0 = %[h];\n\t"
+            "I1 = %[h];\n\t"
+            "P2 = 32 (X);\n\t"
+            "R0 = [I0++];\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R1.L = R0.H * %[kc].H (T) || R0 = [I0++] || NOP;\n\t"
+            TOM_TANH_ASM
+            "2: [I1++] = R3;\n\t"
+            :
+            : [h] "a"(h), [kc] "d"(kc), [k1] "d"(TOM_K1), [k2] "d"(TOM_K2)
+            : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+    }
+    if (noisy && cg0 + cg1 > 8) {
+        int32_t cg = cg0, dcg = (cg1 - cg0) >> 5;
+        int32_t fc = 2 * k->c_a - ((k->c_a * k->c_a) >> 15);   /* the click's pole at half rate */
+        uint32_t ch = (uint32_t)t->c1.low, kf = (32767u << 16) | (uint16_t)fc, g = ((uint32_t)dcg << 16) | (uint16_t)cg;
+        __asm__ volatile(
+            "I0 = %[h];\n\t"
+            "I1 = %[wv];\n\t"
+            "I2 = %[h];\n\t"
+            "P2 = 32 (X);\n\t"
+            "R1 = [I1++];\n\t"
+            "LSETUP (1f, 2f) LC0 = P2;\n"
+            "1: R2.L = R1.L - %[ch].L (NS) || R0 = [I0++] || NOP;\n\t"
+            "R2.L = R2.L * %[kf].L (T);\n\t"
+            "%[ch].L = %[ch].L + R2.L (NS);\n\t"
+            "R2.L = R1.L - %[ch].L (NS);\n\t"
+            "R3.L = R0.L * R0.L (T) || R1 = [I1++] || NOP;\n\t"
+            "R3.L = %[kf].H - R3.L (NS);\n\t"
+            "R3.L = %[g].L * R3.L (T);\n\t"
+            "R3.L = R2.L * R3.L (T);\n\t"
+            "R3 = R3.L (X);\n\t"
+            "R0 = R0 + R3 (NS);\n"
+            "2: %[g].L = %[g].L + %[g].H (NS) || [I2++] = R0 || NOP;\n\t"
+            : [ch] "+d"(ch), [g] "+d"(g)
+            : [h] "a"(h), [wv] "a"(wv), [kf] "d"(kf)
+            : "R0", "R1", "R2", "R3", "P2", "I0", "I1", "I2", "LC0", "LT0", "LB0", "memory");
+        t->c1.low = (int16_t)ch;
+    }
+
+    /* to 44.1 kHz */
+    int32_t prev = t->zlast;
+    __asm__ volatile(
+        "I0 = %[h];\n\t"
+        "I1 = %[o];\n\t"
+        "P2 = 32 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = P2;\n"
+        "1: R0 = [I0++];\n\t"
+        "R1 = R0 + %[prev] (NS);\n\t"
+        "R1 = R1 << 14;\n\t"
+        "R2 = R0 << 15 || [I1++] = R1 || NOP;\n"
+        "2: %[prev] = PACK (R0.H, R0.L) || [I1++] = R2 || NOP;\n\t"
+        : [prev] "+d"(prev)
+        : [h] "a"(h), [o] "a"(s_buf)
+        : "R0", "R1", "R2", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+#else
     if (ng0 + ng1 + cg0 + cg1 > 16) {
         int32_t ng = ng0, dng = (ng1 - ng0) >> 5;   /* Q11 */
         int32_t f = svf_f(k->n_hz << 1);
@@ -1128,6 +1380,7 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
         o += 2;
         prev = y;
     }
+#endif
     t->zlast = prev;
     s->seed = x;
     for (int i = 0; i < TE_COUNT; i++) e[i] = n[i];
