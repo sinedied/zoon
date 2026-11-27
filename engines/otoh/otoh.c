@@ -695,10 +695,89 @@ __attribute__((noinline)) static int32_t bd_fq_inc(uint32_t inc)
 }
 
 /* The resonator's 16 quarter-rate steps into s_buf (Q15 values << 16, interpolated from zq), its swing x r4 (Q30) a
- * step: the harmonics from its state (h2 Q12 at 1.4 rad, h3 Q12). */
+ * step: the harmonics from its state (h2 Q12 at 1.4 rad, h3 Q12). On the Blackfin, asm (the same bits: OTOH_NO_ASM):
+ * the four products as GCC's opz_mul_q31 (32 x 32), the squares as (T) halves (imul's saturation included), cs and
+ * cc - ss through one dual multiply-accumulate, 3 cc - ss through another, 32-bit products only where a factor can
+ * pass 16 bits (past a full swing); the constants and the step's previous value in a block read in free slots. */
 __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
 {
     int32_t c = b->c, sn = b->s, h2 = b->h2, h3 = b->h3, prev = b->zq;
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    /* K (32276 | 11142), h2, h3, C3 (-1 | 3), 32767, -32767, prev */
+    int32_t cst[7] = { (int32_t)0x7e142b86, h2, h3, (int32_t)0xffff0003, 32767, -32767, prev };
+    fract32 *o = s_buf;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        /* sn += fq c; c -= fq sn; c = c r4 << 1; sn = sn r4 << 1 */
+        "1: A1 = %[fq].L * %[c].L (FU);\n\t"
+        "A1 = A1 >> 16;\n\t"
+        "A1 += %[fq].H * %[c].L (M), A0 = %[fq].H * %[c].H;\n\t"
+        "A1 += %[c].H * %[fq].L (M);\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R0 = (A0 += A1);\n\t"
+        "%[s] = %[s] + R0;\n\t"
+        "A1 = %[fq].L * %[s].L (FU);\n\t"
+        "A1 = A1 >> 16;\n\t"
+        "A1 += %[fq].H * %[s].L (M), A0 = %[fq].H * %[s].H;\n\t"
+        "A1 += %[s].H * %[fq].L (M);\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R0 = (A0 += A1);\n\t"
+        "%[c] = %[c] - R0;\n\t"
+        "A1 = %[c].L * %[r4].L (FU);\n\t"
+        "A1 = A1 >> 16;\n\t"
+        "A1 += %[c].H * %[r4].L (M), A0 = %[c].H * %[r4].H;\n\t"
+        "A1 += %[r4].H * %[c].L (M);\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "%[c] = (A0 += A1);\n\t"
+        "%[c] <<= 1;\n\t"
+        "A1 = %[s].L * %[r4].L (FU);\n\t"
+        "A1 = A1 >> 16;\n\t"
+        "A1 += %[s].H * %[r4].L (M), A0 = %[s].H * %[r4].H;\n\t"
+        "A1 += %[r4].H * %[s].L (M);\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "%[s] = (A0 += A1);\n\t"
+        "%[s] <<= 1;\n\t"
+        /* X = s16 | c16; Q = ss | cc; Y = cc - ss | cs; T1 = cs 11142 + (cc - ss) 32276 */
+        "R0 = PACK (%[s].H, %[c].H);\n\t"
+        "R2.H = R0.H * R0.H, R2.L = R0.L * R0.L (T) || R3 = [%[k]] || NOP;\n\t"
+        "R1.H = R2.L - R2.H (NS);\n\t"
+        "R1.L = R0.L * R0.H (T);\n\t"
+        "A0 = R1.L * R3.L, A1 = R1.H * R3.H (IS) || R3 = [%[k] + 12] || NOP;\n\t"
+        "R1 = (A0 += A1);\n\t"
+        /* 3 cc - ss */
+        "A0 = R2.L * R3.L, A1 = R2.H * R3.H (IS) || R3 = [%[k] + 4] || NOP;\n\t"
+        "R2 = (A0 += A1);\n\t"
+        "R1 = R1 >>> 15;\n\t"
+        "R1 *= R3;\n\t"
+        "R2 = R2 >>> 2;\n\t"
+        "R2 = R2.L * R0.H (IS) || R3 = [%[k] + 8] || NOP;\n\t"
+        "R2 = R2 >>> 13;\n\t"
+        "R2 *= R3;\n\t"
+        "R1 = R1 >>> 12;\n\t"
+        "R2 = R2 >>> 12;\n\t"
+        "R1 = R1 + R2 (NS);\n\t"
+        "R0 = R0 >>> 16;\n\t"
+        "R1 = R1 + R0 (NS) || R2 = [%[k] + 16] || NOP;\n\t"
+        "R1 = MIN (R1, R2) || R3 = [%[k] + 20] || NOP;\n\t"
+        "R1 = MAX (R1, R3) || R0 = [%[k] + 24] || NOP;\n\t"
+        /* v in R1, prev in R0: the four outputs */
+        "R2 = R1 - R0 (NS) || [%[k] + 24] = R1 || NOP;\n\t"
+        "R2 = R2 >>> 2;\n\t"
+        "R2 = R2 << 16;\n\t"
+        "R0 = R0 << 16;\n\t"
+        "R0 = R0 + R2 (NS);\n\t"
+        "R3 = R0 + R2 (NS) || [%[o]++] = R0 || NOP;\n\t"
+        "R1 = R1 << 16 || [%[o]++] = R3 || NOP;\n\t"
+        "R2 = R1 - R2 (NS);\n\t"
+        "[%[o]++] = R2;\n"
+        "2: [%[o]++] = R1;\n\t"
+        : [c] "+d"(c), [s] "+d"(sn), [o] "+a"(o)
+        : [fq] "d"(fq), [r4] "d"(r4), [k] "a"(cst), [n] "a"(16)
+        : "R0", "R1", "R2", "R3", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+    b->c = c;
+    b->s = sn;
+    b->zq = cst[6];
+#else
     fract32 *o = s_buf;
     for (int k = 0; k < 16; k++) {
         sn += opz_mul_q31(fq, c);
@@ -719,62 +798,99 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
     b->c = c;
     b->s = sn;
     b->zq = prev;
+#endif
 }
 
 /* The attack tables added into s_buf for the samples n0 .. n0 + 63 (only those in 0 .. the table's end), read at the
  * pitch kp (Q16: the table's samples a sample), tone wt and accent wa (Q15): TONE 10's tables, plain and accented,
- * and TONE 0's difference over their first 7 ms. */
-/* The tables' mix for table samples i .. i + n - 1 into m (Q15): both accents (w[0], w[1]), and TONE 0's difference
- * (w[2], w[3]) in its span. On the Blackfin, asm (the same bits: compare the outHash with OTOH_NO_ASM): a sample's
- * pair of tables in one load, both products in one dual multiply-accumulate. */
+ * and TONE 0's difference over their first 7 ms. On the Blackfin, asm (the same bits: compare the outHash with
+ * OTOH_NO_ASM): a sample's pair of tables in one load, both products in one dual multiply-accumulate, the next
+ * sample's loads and products under the current one's sum (the tables' padding rows take the reads ahead). The mixes
+ * fit 16 bits and their steps 15 (|m| <= 26344, |dm| <= 6979 at every tone and accent): no saturation in the asm. */
+
+/* The tables' mix for table samples i .. i + n - 1 (n >= 1) into m (Q15): both accents (w[0], w[1]), and TONE 0's
+ * difference (w[2], w[3]) in its span. */
 static void bd_mix(int16_t *m, int32_t i, int32_t n, const int32_t *w)
 {
-    const int16_t *t = s_bd_att[i];
-    int32_t nd = BD_ND - i, k = 0;
+    int32_t nd = BD_ND - i;
     if (nd > n) nd = n;
     if (nd < 0) nd = 0;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
     uint32_t wa = ((uint32_t)w[1] << 16) | (uint16_t)w[0], wd = ((uint32_t)w[3] << 16) | (uint16_t)w[2];
-    int16_t *o = m;
-    if (nd > 0) {
-        const int16_t *d = s_bd_atd[i];
-        __asm__ volatile(
-            "I0 = %[t];\n\t"
-            "I1 = %[d];\n\t"
-            "LSETUP (1f, 2f) LC0 = %[nd];\n"
-            "1: R0 = [I0++];\n\t"
-            "R1 = [I1++];\n\t"
-            "A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H (IS);\n\t"
-            "R2 = (A0 += R1.L * %[wd].L), R3 = (A1 += R1.H * %[wd].H) (IS);\n\t"
-            "R2 = R2 + R3;\n\t"
-            "R2 >>>= 15;\n"
-            "2: W[%[o]++] = R2;\n\t"
-            : [o] "+a"(o)
-            : [t] "a"(t), [d] "a"(d), [nd] "a"(nd), [wa] "d"(wa), [wd] "d"(wd)
-            : "R0", "R1", "R2", "R3", "I0", "I1", "A0", "A1", "LC0", "LT0", "LB0", "memory");
-        t += 2 * nd;
-    }
-    if (n > nd) {
-        __asm__ volatile(
-            "I0 = %[t];\n\t"
-            "LSETUP (1f, 2f) LC0 = %[nn];\n"
-            "1: R0 = [I0++];\n\t"
-            "R2 = (A0 = R0.L * %[wa].L), R3 = (A1 = R0.H * %[wa].H) (IS);\n\t"
-            "R2 = R2 + R3;\n\t"
-            "R2 >>>= 15;\n"
-            "2: W[%[o]++] = R2;\n\t"
-            : [o] "+a"(o)
-            : [t] "a"(t), [nn] "a"(n - nd), [wa] "d"(wa)
-            : "R0", "R2", "R3", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
-    }
-    (void)k;
+    __asm__ volatile(
+        "I0 = %[t];\n\t"
+        "I1 = %[d];\n\t"
+        "I2 = %[m];\n\t"
+        "MNOP || R0 = [I0++] || R1 = [I1++];\n\t"
+        "A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || NOP;\n\t"
+        "CC = %[nd] == 0;\n\t"
+        "IF CC JUMP 3f;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[nd];\n"
+        "1: A0 += R1.L * %[wd].L, A1 += R1.H * %[wd].H || R1 = [I1++] || NOP;\n\t"
+        "R2 = (A0 += A1);\n"
+        "2: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || W[I2++] = R2.H;\n"
+        "3: CC = %[nn] == 0;\n\t"
+        "IF CC JUMP 6f;\n\t"
+        "LSETUP (4f, 5f) LC0 = %[nn];\n"
+        "4: R2 = (A0 += A1);\n"
+        "5: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || W[I2++] = R2.H;\n"
+        "6:\n\t"
+        :
+        : [t] "a"(s_bd_att[i]), [d] "a"(s_bd_atd[nd ? i : 0]), [m] "a"(m), [nd] "a"(nd), [nn] "a"(n - nd),
+          [wa] "d"(wa), [wd] "d"(wd)
+        : "R0", "R1", "R2", "I0", "I1", "I2", "A0", "A1", "CC", "LC0", "LT0", "LB0", "memory");
 #else
+    const int16_t *t = s_bd_att[i];
+    int32_t k = 0;
     if (nd > 0) {
         const int16_t *d = s_bd_atd[i];
         for (; k < nd; k++, t += 2, d += 2)
             m[k] = (int16_t)((imul(t[0], w[0]) + imul(t[1], w[1]) + imul(d[0], w[2]) + imul(d[1], w[3])) >> 15);
     }
     for (; k < n; k++, t += 2) m[k] = (int16_t)((imul(t[0], w[0]) + imul(t[1], w[1])) >> 15);
+#endif
+}
+
+/* The same mix added into o (n >= 1 samples, at the table's own pitch). */
+static void bd_mixadd(fract32 *o, int32_t i, int32_t n, const int32_t *w)
+{
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    int32_t nd = BD_ND - i;
+    if (nd > n) nd = n;
+    if (nd < 0) nd = 0;
+    uint32_t wa = ((uint32_t)w[1] << 16) | (uint16_t)w[0], wd = ((uint32_t)w[3] << 16) | (uint16_t)w[2];
+    __asm__ volatile(
+        "I0 = %[t];\n\t"
+        "I1 = %[d];\n\t"
+        "I2 = %[o];\n\t"
+        "I3 = %[o];\n\t"
+        "R4 = 0;\n\t"
+        "MNOP || R0 = [I0++] || R1 = [I1++];\n\t"
+        "A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || NOP;\n\t"
+        "CC = %[nd] == 0;\n\t"
+        "IF CC JUMP 3f;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[nd];\n"
+        "1: A0 += R1.L * %[wd].L, A1 += R1.H * %[wd].H || R1 = [I1++] || R3 = [I3++];\n\t"
+        "R2 = (A0 += A1);\n\t"
+        "R2 = PACK (R2.H, R4.L);\n\t"
+        "R3 = R3 + R2 (S);\n"
+        "2: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || [I2++] = R3;\n"
+        "3: CC = %[nn] == 0;\n\t"
+        "IF CC JUMP 6f;\n\t"
+        "LSETUP (4f, 5f) LC0 = %[nn];\n"
+        "4: R2 = (A0 += A1) || R3 = [I3++] || NOP;\n\t"
+        "R2 = PACK (R2.H, R4.L);\n\t"
+        "R3 = R3 + R2 (S);\n"
+        "5: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || [I2++] = R3;\n"
+        "6:\n\t"
+        :
+        : [t] "a"(s_bd_att[i]), [d] "a"(s_bd_atd[nd ? i : 0]), [o] "a"(o), [nd] "a"(nd), [nn] "a"(n - nd),
+          [wa] "d"(wa), [wd] "d"(wd)
+        : "R0", "R1", "R2", "R3", "R4", "I0", "I1", "I2", "I3", "A0", "A1", "CC", "LC0", "LT0", "LB0", "memory");
+#else
+    int16_t m[OPZ_BLOCK_FRAMES];
+    bd_mix(m, i, n, w);
+    for (int k = 0; k < n; k++) o[k] = opz_add_q31(o[k], m[k] << 16);
 #endif
 }
 
@@ -790,15 +906,45 @@ __attribute__((noinline)) static void bd_attack(int32_t n0, uint32_t kp, int32_t
     if (i0 >= BD_NT - 1) return;
     if (kp == 65536u) {   /* at the 808's pitch: no interpolation */
         int32_t n = BD_NT - i0 < OPZ_BLOCK_FRAMES - j ? BD_NT - i0 : OPZ_BLOCK_FRAMES - j;
-        bd_mix(m, i0, n, w);
-        for (int k = 0; k < n; k++) s_buf[j + k] = opz_add_q31(s_buf[j + k], m[k] << 16);
+        bd_mixadd(s_buf + j, i0, n, w);
         return;
     }
-    /* off it: the span the block reads (kp <= 2: 130 samples at most), then read linearly */
+    /* off it: the span the block reads (kp <= 2: 129 samples at most), then read linearly */
     int32_t n = (int32_t)(((uint32_t)(OPZ_BLOCK_FRAMES - 1 - j) * kp + (q & 0xffffu)) >> 16) + 2;
-    if (n > BD_NT - i0) n = BD_NT - i0;
+    int whole = n <= BD_NT - i0;   /* every sample of the block reads the tables */
+    if (!whole) n = BD_NT - i0;
     bd_mix(m, i0, n, w);
     q &= 0xffffu;
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    if (whole) {
+        /* a sample: its pair m[i] | m[i + 1] (read the sample before), their step x the fraction (T: the C's floor),
+         * on m[i], into the high half (R2's low half stays 0); the next pair's address under it. m[] holds the reads
+         * ahead (m[n], m[n + 1]: n + 2 <= 131) */
+        __asm__ volatile(
+            "R1 = W[%[m]] (X);\n\t"
+            "R0 = W[%[m] + 2] (X);\n\t"
+            "R1 = PACK (R0.L, R1.L);\n\t"
+            "R3.L = %[q].L >> 1;\n\t"
+            "R2 = 0;\n\t"
+            "I0 = %[o];\n\t"
+            "I1 = %[o];\n\t"
+            "LSETUP (1f, 2f) LC0 = %[cnt];\n"
+            "1: %[q] = %[q] + %[kp] (NS);\n\t"
+            "R0 = %[q] >> 16;\n\t"
+            "P1 = R0;\n\t"
+            "P1 = %[m] + (P1 << 1);\n\t"
+            "R0.L = R1.H - R1.L (NS) || R4 = [I0++] || NOP;\n\t"
+            "R2.H = R0.L * R3.L (T);\n\t"
+            "R2.H = R2.H + R1.L (NS);\n\t"
+            "R3.L = %[q].L >> 1 || R1 = W[P1] (X) || NOP;\n\t"
+            "R4 = R4 + R2 (S) || R0 = W[P1 + 2] (X) || NOP;\n"
+            "2: R1 = PACK (R0.L, R1.L) || [I1++] = R4 || NOP;\n\t"
+            : [q] "+d"(q)
+            : [m] "a"(m), [kp] "d"(kp), [o] "a"(s_buf + j), [cnt] "a"(OPZ_BLOCK_FRAMES - j)
+            : "R0", "R1", "R2", "R3", "R4", "P1", "I0", "I1", "A1", "LC0", "LT0", "LB0", "memory");
+        return;
+    }
+#endif
     for (; j < OPZ_BLOCK_FRAMES; j++, q += kp) {
         int32_t i = (int32_t)(q >> 16);
         if (i >= n - 1) break;
