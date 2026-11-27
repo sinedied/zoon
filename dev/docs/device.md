@@ -7,7 +7,7 @@ Hardware, storage, boot modes, hidden commands, signal flow and recovery. Labels
 | Chip | Firmware (1.2.45 package) | Job | Relevance |
 |---|---|---|---|
 | ADI **Blackfin+ BF70x** @ **400 MHz**, single core, **no FPU** | `bootloader.ldr`, `opz.ldr` (the OS, codename *snake*) | Sequencer, synthesis, effects, USB, files | Everything: engines run here in fixed point (Q31) [code] |
-| Nordic **nRF52832** | `nrf52832_opz.bin` (+ signed `.dat`) | Bluetooth LE MIDI, app link | Second transport for the same SysEx protocol |
+| Nordic **nRF52832** | `nrf52832_opz.bin` (+ signed `.dat`) | Bluetooth LE MIDI, app link | Second transport for the same SysEx protocol ([protocol.md](protocol.md#over-bluetooth-ble-midi)) |
 | Cypress **PSoC 5LP** (Cortex-M0) | `SnakeKeyboardModule_*.cyacd` | Power, USB-PD, charger, key matrix, LEDs | Power knob is a PSoC request the OS must answer (Q-33) |
 
 OS: uC/OS-III tasks (`main_task`, `sequencer_task`, `filemanager_task`, …), SMX USB stack, hot code in L1. TE's

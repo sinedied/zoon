@@ -14,6 +14,23 @@ unless noted (the StateSync hello's client id is big-endian).
 **pack7**: per group of up to 7 payload bytes, emit one mask byte (bit *i* = bit 7 of byte *i*), then the 7 bytes
 with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Every SysEx data byte must be ≤ `0x7F`.
 
+## Over Bluetooth (BLE MIDI)
+
+The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as
+USB's, so the file service and StateSync should answer there too [code `0x801308d4`]. zoon connects with Web
+Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`); tested against the fake OP-Z through the packet
+rules below, not yet on hardware ([checklist #11](open-questions.md#11-the-file-service-over-bluetooth)).
+
+| | |
+|---|---|
+| GATT | Standard BLE MIDI: service `03b80e5a-ede8-4b33-a751-6ce34ec4c700`, characteristic `7772e5db-3868-4112-a1a9-f2669d106bf3` (write without response, notify) |
+| Pairing | **Press** the Bluetooth button under the OP-Z: it advertises (light flashes blue) unless a central is connected. **Hold** it: it drops the connected central, then advertises [code `0x801308d4`]. One central at a time: a Mac connected in Audio MIDI Setup, or TE's app, keeps it |
+| Host → OP-Z | The OS appends each packet's bytes and, when a packet **ends** with `F7`, drops the byte before it (the timestamp) and handles the message [code `0x801308d4`]. So **every SysEx starts its own packet, and `timestamp F7` close it in the same packet**; a SysEx start while one is open logs "sysexpos should be 0". Its buffer is 4 KB with no bounds check: zoon's largest message is ~260 B |
+| OP-Z → host | Each message as `header timestamp message`, **no timestamp before `F7`**; messages over 510 B are dropped ("Ble message too big"); MIDI clock only when its setting is on [code `0x801300bc`]. How the radio cuts long messages to the MTU is [inferred] (a header on each continuation) |
+| Packet size | 20 B (default ATT MTU 23 less 3), or the browser's `maxWriteWithoutResponseSize` when it has one, capped at 244 (the nRF52832's 247 MTU less 3) |
+| Pacing | One write at a time. A push holds the next `$53` while more than ~one part is still queued (`SEND_BACKLOG`, 320 B), so a keep-alive never waits long (the session ends ~6 s after the last one; without the hold, a 2 KB/s link delayed them ~5 s in the tests). A pull's "stream paused" limit grows to 4× the usual gap between parts |
+| Speed | Not measured yet |
+
 ## Message ids
 
 | Id | Dir | Payload (after unpack) | Meaning |
@@ -48,8 +65,8 @@ close: $52 (active 0), $55
 | Server id | `0x4242` (any u16) |
 | Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |
 | **Keep-alive** | every **1.0 s**: `$00` hello + `$52` (current sync-active). Both sessions expire after ~6 s without it |
-| Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]); cap 12 MB |
-| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18) |
+| Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** (or 4× the usual gap between parts, on a slow link) after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]); cap 12 MB |
+| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18) |
 | **Completion** | on `$33` 127: once every requested part is out, set sync-active 0 (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped). Give up after 15 s **without forward progress** (a new file or a later part asked for, a higher `$33` value or status): a stalled device keeps re-asking and reporting the same progress |
 
 Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty

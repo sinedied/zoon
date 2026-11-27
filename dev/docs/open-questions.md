@@ -17,6 +17,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | **Q-51** | Do staged copies stay in `user/inbox/` after a sync (flash space for big uploads)? | large restores | finalise copies, then two yaffs calls that are not unlink [inferred: stays] | `0x21` listing in update mode before/after a push (checklist #7) |
 | — | Does a stalled sync apply anything? A two-engine update hung on `patch.json` (zoon's old upload window, fixed 2026-11-18); after a power cycle the OP-Z had the **first engine's new plug version** | whether a stopped push can leave a half-applied install | files are finalised and `patch.json` imported only after the last queued file arrived; `$55` aborts [code `0x80128324`, `0x80127338`]; the observation [proven 2026-11-18, one run] contradicts it | `systeminfo/system.log` (update mode) after a deliberately stopped two-engine push: which `Download complete` and import lines appear |
 | — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | one-tap content mode in the app | [notes]; flag file `contentmode.plz` [code] | Checklist #1 |
+| — | Do the file service and StateSync work over Bluetooth, and how fast? | the Bluetooth link, the "with projects" choice over it | the OS registers a BLE central as a MIDI entity and passes its SysEx to the USB handler [code `0x801308d4`]; the fake OP-Z behind the packet rules backs up and installs [proven by test] | Checklist #11 |
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
@@ -281,3 +282,20 @@ project**, and restart the OP-Z (a replaced engine runs only after a restart).
 | 2 | the same with the sequencer playing a pattern on other tracks (TE's engines and FX running), and on the bass track | the same count | whether the mode changes with the OS's load or the track |
 
 Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.
+
+### 11. The file service over Bluetooth
+
+Chrome or Edge on a computer first, then Chrome on Android and Bluefy on an iPhone. TE's app closed and the OP-Z
+connected to nothing else over Bluetooth (not in Audio MIDI Setup); no USB cable unless the step says so. Read only,
+except step 3.
+
+| # | Do | Expect | Settles |
+|---|---|---|---|
+| 1 | Press the Bluetooth button under the OP-Z (light flashes blue); zoon → connect over bluetooth → pick the OP-Z | it is in the chooser; it connects (note any pairing prompt); the slots load | the GATT path, pairing |
+| 2 | Back up without projects, then with projects (or stop after the first project); note both times | the same hashes as a USB backup taken just before; the times decide the "with projects" choice over Bluetooth | pulls, StateSync, speed |
+| 3 | Install or update one engine from the sounds page; note the time; then push the same again | read-back passes; the second time it is skipped (skip probe) | pushes, keep-alives under load |
+| 4 | Hold the Bluetooth button during a read | zoon says the OP-Z went away; nothing changed | link loss |
+| 5 | Plug the USB cable in too, then back up over Bluetooth | it works as in 2 | a cable beside a Bluetooth session |
+
+If a step fails, note the zoon log and `systeminfo/system.log` (update mode): BLE lines ("sysexpos should be 0", "Ble
+message too big") say which side broke the packets. Nothing to roll back: step 3 is a normal install.

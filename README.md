@@ -36,9 +36,9 @@ package, the engine SDK, a simulator and the dev tools to build them.
 
 - 🔒 **Beta**: for now zoon opens to its testers only. The first time, it says plainly that it is unofficial and
   unsupported, and suggests a full copy of your projects and samples through content mode before changing anything.
-- 💾 **One-tap backup** over USB: what sits in every sound slot and the zoon engines in use (the OP-Z can't give
-  those back), in seconds. Turn **with projects** on to add the 10 projects (5 minutes or more over USB; copying
-  the content-mode disk is faster).
+- 💾 **One-tap backup** over USB or Bluetooth: what sits in every sound slot and the zoon engines in use (the OP-Z
+  can't give those back), in seconds. Turn **with projects** on to add the 10 projects (5 minutes or more over USB;
+  copying the content-mode disk is faster).
 - 📦 **The last 10 backups** kept in the browser, one tap from the device page: rename, download as a `.zip` (a
   manifest and per-file hashes), add one back, delete.
 - ↩️ **Restore** the sound slots and the projects you pick: it writes, reads back to verify and rolls back on
@@ -46,6 +46,8 @@ package, the engine SDK, a simulator and the dev tools to build them.
 - 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
   in curated engines or the OP-Z's own sounds, see what will change, then apply in one tap. One progress bar that
   fills once shows what the OP-Z is doing.
+- 📶 **Bluetooth** (experimental): no cable needed in Chrome or Edge (desktop, Android) or Bluefy (iPhone, iPad).
+  Slower than USB; not yet checked on a real OP-Z.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware. Its backups stay in
   the page (gone on reload) and are refused on a real OP-Z.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
@@ -54,15 +56,15 @@ package, the engine SDK, a simulator and the dev tools to build them.
 ## Use it
 
 Open the app (GitHub Pages, once the repository is public), or build it and open `packages/app/dist/index.html`.
-Then plug the OP-Z in with a USB-C data cable, switch it on normally, close teenage engineering's OP-Z app, and tap
-**connect**.
+Then switch the OP-Z on normally, close teenage engineering's OP-Z app, plug it in with a USB-C data cable (or press
+the Bluetooth button under it: its light flashes blue), and tap **connect**.
 
-| Browser | Back up / restore (USB MIDI) | Keep and download backups |
-|---|---|---|
-| Chrome, Edge (desktop) | ✅ | ✅ |
-| Chrome (Android, USB-C) | ✅ | ✅ |
-| iPhone, iPad | with a Web MIDI browser app | ✅ |
-| Firefox, Safari (desktop) | — | ✅ |
+| Browser | Back up / restore (USB MIDI) | Over Bluetooth | Keep and download backups |
+|---|---|---|---|
+| Chrome, Edge (desktop) | ✅ | ✅ | ✅ |
+| Chrome (Android) | ✅ (USB-C) | ✅ | ✅ |
+| iPhone, iPad | with a Web MIDI browser app | with Bluefy | ✅ |
+| Firefox, Safari (desktop) | — | — | ✅ |
 
 <details>
 <summary>What a backup holds</summary>
