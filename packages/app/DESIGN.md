@@ -268,8 +268,8 @@ black) in both modes.
 connecting, picking a plug, the backups list, the disclaimer.
 
 ### Connection sheet
-"connect your op-z", with one ink-3 line under the title for both ways ("Close teenage engineering's OP-Z app
-first.", the sheet's `subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on =
+"connect your op-z", with one ink-3 line under the title for both ways ("Keep the OP-Z app closed.", the sheet's
+`subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on =
 bluetooth, the way in use in ink, the other ink-3), set to the way used last if this browser can use it. Under it,
 that way's numbered steps, its error, the one sentence on what this browser can't do, and one primary "connect over
 usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at hand?"). Once connected: the device, the

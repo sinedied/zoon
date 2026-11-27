@@ -176,7 +176,7 @@ export class OzConnection extends LitElement {
     return html`<oz-sheet
       .open=${s.connectOpen}
       heading=${c.status === "on" ? "connected" : "connect your op-z"}
-      subheading=${c.status === "on" ? "" : "Close teenage engineering's OP-Z app first."}
+      subheading=${c.status === "on" ? "" : "Keep the OP-Z app closed."}
       @close=${() => app.closeConnect()}
     >
       ${c.status === "on" ? this.#connected() : this.#ways()}
