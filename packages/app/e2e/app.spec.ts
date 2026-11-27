@@ -303,8 +303,9 @@ test("bluetooth: connect, read the slots, back up, and notice the OP-Z going awa
   const opz = await bluetoothOpz(page);
   await open(page);
   await chip(page).click();
-  await expect(page.getByRole("tab", { name: "usb" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "bluetooth" }).click();
+  const bluetooth = page.getByRole("switch", { name: "bluetooth" });
+  await expect(bluetooth).not.toBeChecked();
+  await bluetooth.check();
   await expect(page.getByRole("button", { name: "connect over usb" })).toHaveCount(0);
   await page.getByRole("button", { name: "connect over bluetooth" }).click();
   await expect(chip(page)).toHaveAccessibleName("connection: op-z over bluetooth");
@@ -317,6 +318,6 @@ test("bluetooth: connect, read the slots, back up, and notice the OP-Z going awa
   // the way used last comes first
   await page.reload();
   await chip(page).click();
-  await expect(page.getByRole("tab", { name: "bluetooth" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("switch", { name: "bluetooth" })).toBeChecked();
   await opz.stop();
 });

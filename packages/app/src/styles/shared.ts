@@ -119,6 +119,58 @@ export const base = css`
     padding: 0 var(--s3);
     font-size: var(--text-xs);
   }
+  /* a setting: a 36 × 22px pill, its label beside it in the legend weight */
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: var(--tap);
+    cursor: pointer;
+    font-stretch: 75%;
+    font-weight: 600;
+    font-size: var(--text-sm);
+    letter-spacing: 0.02em;
+    color: var(--ink-2);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .switch input {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 22px;
+    margin: 0;
+    border-radius: var(--radius-round);
+    background: var(--key-off);
+    cursor: pointer;
+    transition: background var(--t-fast) var(--ease-out);
+  }
+  .switch input::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    transition: translate var(--t-fast) var(--ease-out);
+  }
+  .switch input:checked {
+    background: var(--key);
+  }
+  .switch input:checked::after {
+    translate: 14px 0;
+    background: var(--key-ink);
+  }
+  .switch input:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .switch:has(input:checked) {
+    color: var(--ink);
+  }
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;

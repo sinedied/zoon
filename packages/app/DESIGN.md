@@ -213,7 +213,7 @@ backups" with a warn note: they stay in the page only.
 
 ### Switch
 A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour:
-it is a setting, not a status. Its label sits beside it in the condensed legend weight.
+it is a setting, not a status. Its label sits beside it in the condensed legend weight; for a choice of two (usb ◯ bluetooth), a word on each side.
 
 ### The dock (signature)
 Fixed at the bottom, content width, paper with the sheet's upward shadow and 14px top corners. Two rows, either
@@ -264,8 +264,8 @@ black) in both modes.
 connecting, picking a sound, the backups list, the disclaimer.
 
 ### Connection sheet
-"connect your op-z": a toggle of two keys, **usb | bluetooth**, styled as the track tabs (the lit key is ink), opens on
-the way used last if this browser can use it. Under it, that way's numbered steps, its error, the one sentence on
+"connect your op-z": the backup strip's switch between two words, **usb ◯ bluetooth** (on = bluetooth, the way in use
+in ink, the other ink-3), set to the way used last if this browser can use it. Under it, that way's numbered steps, its error, the one sentence on
 what this browser can't do, and one primary "connect over usb" / "connect over bluetooth". The demo sits under a
 hairline ("no op-z at hand?"). Once connected: the device, the link, "read again" and "disconnect".
 

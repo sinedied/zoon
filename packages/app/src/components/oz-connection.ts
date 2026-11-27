@@ -6,12 +6,9 @@ import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
 import "./oz-sheet.ts";
 
-const WAYS: readonly Way[] = ["usb", "bluetooth"];
-
 /**
  * The connection status dot (the navbar; tap it for the sheet) and the one connection sheet the shell holds: a
- * usb | bluetooth toggle (the way used last comes first), that way's steps and its connect button, the demo,
- * disconnect.
+ * usb / bluetooth switch (on the way used last), that way's steps and its connect button, the demo, disconnect.
  */
 export class OzConnection extends LitElement {
   static properties = { sheet: { type: Boolean }, way: { state: true } };
@@ -69,45 +66,16 @@ export class OzConnection extends LitElement {
       .way h3 {
         font-size: var(--text-md);
       }
-      /* usb | bluetooth: two of the OP-Z's keys, the lit one is the way shown */
-      .toggle {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--s1);
-        max-width: 320px;
-        margin-bottom: var(--s1);
+      /* usb ◯ bluetooth: the backup strip's switch, a word on each side, the way in use in ink */
+      .switch {
+        align-self: start;
       }
-      .toggle button {
-        min-height: var(--tap);
-        padding: 0 var(--s3);
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-key);
-        background: var(--surface);
-        color: var(--ink-2);
-        font: inherit;
-        font-stretch: 75%;
-        font-weight: 700;
-        font-size: var(--text-sm);
-        cursor: pointer;
-        transition:
-          background var(--t-fast) var(--ease-out),
-          border-color var(--t-fast) var(--ease-out),
-          color var(--t-fast) var(--ease-out);
+      .switch span {
+        color: var(--ink-3);
+        transition: color var(--t-fast) var(--ease-out);
       }
-      .toggle button:hover:not(:disabled) {
-        border-color: var(--ink-3);
-      }
-      .toggle button[aria-selected="true"] {
-        background: var(--key);
-        border-color: var(--key);
-        color: var(--key-ink);
-      }
-      .toggle button:disabled {
-        cursor: default;
-        opacity: 0.4;
-      }
-      .toggle button[aria-selected="true"]:disabled {
-        opacity: 1;
+      .switch span.on {
+        color: var(--ink);
       }
       ol {
         margin: 0;
@@ -173,22 +141,9 @@ export class OzConnection extends LitElement {
     return { text: "not connected", tone: "off" };
   }
 
-  #choose(way: Way, focus = false) {
+  #choose(way: Way) {
     this.way = way;
     saveConnectWay(way);
-    if (focus) {
-      void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLButtonElement>(`#way-${way}`)?.focus());
-    }
-  }
-
-  /** Arrow keys move between the two ways, as in any tab list. */
-  #toggleKey(event: KeyboardEvent) {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const to = event.key === "Home" ? 0 : event.key === "End" ? WAYS.length - 1 : null;
-    if (step === 0 && to === null) return;
-    event.preventDefault();
-    const at = to ?? (WAYS.indexOf(this.way) + step + WAYS.length) % WAYS.length;
-    this.#choose(WAYS[at], true);
   }
 
   async #connect() {
@@ -236,22 +191,18 @@ export class OzConnection extends LitElement {
     const usable = way === "usb" ? s.caps.midi : s.caps.bluetooth;
     return html`<div class="ways">
       <section class="way">
-        <div class="toggle" role="tablist" aria-label="connect over" @keydown=${this.#toggleKey}>
-          ${WAYS.map(
-            (w) => html`<button
-              id="way-${w}"
-              role="tab"
-              aria-selected=${w === way}
-              aria-controls="way-steps"
-              tabindex=${w === way ? 0 : -1}
-              ?disabled=${connecting && w !== way}
-              @click=${() => this.#choose(w)}
-            >
-              ${w}
-            </button>`,
-          )}
-        </div>
-        <div class="way" id="way-steps" role="tabpanel" aria-labelledby="way-${way}">
+        <label class="switch">
+          <span class=${way === "usb" ? "on" : ""} aria-hidden="true">usb</span
+          ><input
+            type="checkbox"
+            role="switch"
+            aria-label="bluetooth"
+            .checked=${way === "bluetooth"}
+            ?disabled=${connecting}
+            @change=${(e: Event) => this.#choose((e.target as HTMLInputElement).checked ? "bluetooth" : "usb")}
+          /><span class=${way === "bluetooth" ? "on" : ""} aria-hidden="true">bluetooth</span>
+        </label>
+        <div class="way">
           ${way === "usb" ? this.#usbSteps() : this.#bluetoothSteps()}
           ${c.status === "error" && c.via === way ? html`<p class="note error" role="alert">${c.error}</p>` : null}
           ${note ? html`<p class="note warn">${note}</p>` : null}
