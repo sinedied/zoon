@@ -4,7 +4,14 @@ import { crc32 } from "../src/crc32.ts";
 import { getDir, listDir, readDiskFile, removeDiskFile, writeDiskFile } from "../src/disk.ts";
 import { OpzTimeoutError } from "../src/errors.ts";
 import { demoAiff } from "../src/fake/aiff.ts";
-import { DEMO_TAPE_PLUG, DEMO_USER_SAMPLES, demoState, userSamplePlugId } from "../src/fake/demo.ts";
+import {
+  DEMO_TAPE_PLUG,
+  DEMO_USER_SAMPLES,
+  demoState,
+  isDemoBackup,
+  isDemoPlugs,
+  userSamplePlugId,
+} from "../src/fake/demo.ts";
 import { FakeDisk } from "../src/fake/disk.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
 import { parseProject, projectPath } from "../src/formats/project.ts";
@@ -38,6 +45,19 @@ describe("demo state", () => {
     expect(fake.active).toEqual({ project: 1, pattern: 1 });
     expect(new TextDecoder().decode(demoAiff(1).subarray(0, 4))).toBe("FORM");
     for (const engine of plugs.engines) expect(fake.files.has(engine.path)).toBe(false); // no TE material
+  });
+
+  it("is recognised in a backup, and a real factory pack list is not", () => {
+    const fake = new FakeOpz(demoState(), { clock: new VirtualClock() });
+    expect(isDemoBackup({ files: fake.files })).toBe(true);
+    const plugs = fake.plugs();
+    const real = plugs.plugs.map((p) =>
+      p.samples.startsWith("samplepacks/demo-") ? { ...p, samples: `samplepacks/pack${p.id}.aif` } : p,
+    );
+    expect(isDemoPlugs({ ...plugs, plugs: real })).toBe(false);
+    // the same made-up names under other ids are not the demo's
+    expect(isDemoPlugs({ ...plugs, plugs: plugs.plugs.map((p) => ({ ...p, id: p.id + 1000 })) })).toBe(false);
+    expect(isDemoBackup({ files: new Map() })).toBe(false);
   });
 });
 

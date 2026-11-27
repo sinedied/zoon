@@ -220,6 +220,10 @@ export class OzBackupsSheet extends LitElement {
     }
   }
 
+  get #demo(): boolean {
+    return this.#state.value.connection.via === "demo";
+  }
+
   #close = () => {
     this.open = false;
     this.dispatchEvent(new CustomEvent("close"));
@@ -367,7 +371,7 @@ export class OzBackupsSheet extends LitElement {
     if (!s.backupsLoaded) return html`<p class="note">Reading stored backups…</p>`;
     if (s.backups.length === 0) {
       return html`<div class="empty">
-        <h3>Nothing kept yet</h3>
+        <h3>${this.#demo ? "No demo backup yet" : "Nothing kept yet"}</h3>
         <p class="note">
           A backup holds what sits in every sound slot and the zoon engines in them, and your 10 projects when you ask
           for them. It stays in this browser and downloads as one .zip.
@@ -399,13 +403,20 @@ export class OzBackupsSheet extends LitElement {
   }
 
   render() {
-    return html`<oz-sheet heading="backups" .open=${this.open} @close=${this.#close}>
+    return html`<oz-sheet heading=${this.#demo ? "demo backups" : "backups"} .open=${this.open} @close=${this.#close}>
       <div class="stack">
         ${this.#list()}
-        <p class="note">
-          zoon keeps your last ${KEEP_BACKUPS} backups in this browser: a new one replaces the oldest. Download the ones
-          you want to keep longer.
-        </p>
+        ${
+          this.#demo
+            ? html`<p class="note warn">
+              Backups of the demo OP-Z stay in this page only: they are gone when you reload or leave the demo, and
+              never go on a real OP-Z.
+            </p>`
+            : html`<p class="note">
+              zoon keeps your last ${KEEP_BACKUPS} backups in this browser: a new one replaces the oldest. Download the
+              ones you want to keep longer.
+            </p>`
+        }
       </div>
       <button slot="actions" class="btn" @click=${() => app.importBackup()}>add a .zip</button>
       <button slot="actions" class="btn primary" @click=${this.#close}>done</button>

@@ -5,7 +5,7 @@
  * copy (writeProject skips identical ones). One job, one progress bar.
  */
 
-import { NOTHING_CHANGED, planRestore, type RestorePlan, runRestore } from "@zoon/core";
+import { isDemoBackup, NOTHING_CHANGED, planRestore, type RestorePlan, runRestore } from "@zoon/core";
 import type { BackupRecord } from "../services/backup-db.ts";
 import type { AppController } from "../state/app.ts";
 import { projectsStage, type Stage, sendStage, settingsStage, WEIGHT } from "../state/progress.ts";
@@ -47,6 +47,11 @@ export async function restoreBackup(app: AppController, record: BackupRecord, pa
   return app.exclusive(async () => {
     try {
       const backup = await app.loadBackup(record.id);
+      if (app.state.connection.via !== "demo" && isDemoBackup(backup)) {
+        throw new Error(
+          `This is a backup of the demo OP-Z, not of yours: it can't go on a real OP-Z. ${NOTHING_CHANGED}`,
+        );
+      }
       const { settings } = await app.readNow(app.track(job.id, [settingsStage()], 0, readShare(parts)));
       const plan = planRestore({ settings, projects: new Map(), active: null }, backup, {
         slots: parts.slots,

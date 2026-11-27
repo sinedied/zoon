@@ -206,7 +206,8 @@ The top of the device page: "last backup" (label) over its date at section-headi
 the backups sheet: the last 10, newest first, each row opening to restore, download, rename or delete), and on the
 right the "with projects" switch beside the primary "back up" button ("connect" while away). With projects on, one
 plain sentence under it says it takes minutes and that content mode is faster. A 1px ink rule closes it. On phones
-the date and the actions take a row each.
+the date and the actions take a row each. On the demo OP-Z it reads "last demo backup", and the sheet "demo
+backups" with a warn note: they stay in the page only.
 
 ### Switch
 A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour:

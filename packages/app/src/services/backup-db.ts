@@ -108,3 +108,44 @@ export async function requestPersistence(): Promise<boolean> {
     return false;
   }
 }
+
+/** Where backups are kept: this browser (IndexedDB), or memory only (the demo OP-Z's). */
+export interface BackupVault {
+  /** Kept in memory only: gone when the page reloads or the demo is left. */
+  readonly ephemeral: boolean;
+  list(): Promise<BackupRecord[]>;
+  save(record: BackupRecord, zip: Uint8Array): Promise<void>;
+  getZip(id: string): Promise<Uint8Array>;
+  rename(id: string, label: string): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+/** The backups of a real OP-Z, kept in this browser. */
+export const browserVault: BackupVault = {
+  ephemeral: false,
+  list: listBackups,
+  save: saveBackup,
+  getZip: getBackupZip,
+  rename: renameBackup,
+  remove: deleteBackup,
+};
+
+/** The demo OP-Z's backups: memory only, never mixed with a real OP-Z's. */
+export function memoryVault(): BackupVault {
+  const kept = new Map<string, { record: BackupRecord; zip: Uint8Array }>();
+  return {
+    ephemeral: true,
+    list: async () => [...kept.values()].map((b) => b.record).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    save: async (record, zip) => void kept.set(record.id, { record, zip: zip.slice() }),
+    getZip: async (id) => {
+      const b = kept.get(id);
+      if (!b) throw new Error("This backup is no longer here.");
+      return b.zip.slice();
+    },
+    rename: async (id, label) => {
+      const b = kept.get(id);
+      if (b) b.record = { ...b.record, label, manifest: { ...b.record.manifest, label } };
+    },
+    remove: async (id) => void kept.delete(id),
+  };
+}

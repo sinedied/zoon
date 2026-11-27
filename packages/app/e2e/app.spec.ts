@@ -30,8 +30,8 @@ async function backUp(page: Page) {
 }
 
 async function openBackups(page: Page) {
-  await page.getByRole("button", { name: /^(last backup|your backups)/ }).click();
-  await expect(page.getByRole("heading", { name: "backups" })).toBeVisible();
+  await page.getByRole("button", { name: /^(last (demo )?backup|(demo )?backups: none yet)/ }).click();
+  await expect(page.getByRole("heading", { name: /backups$/ })).toBeVisible();
 }
 
 async function pick(page: Page, track: string, slot: number, sound: RegExp, region?: string) {
@@ -142,26 +142,23 @@ test("demo: each slot offers what fits it, TE's sounds by name, and a slot can b
   await expect(page.getByRole("button", { name: "slot 1: —" })).toBeVisible();
 });
 
-test("demo: away from the OP-Z, the sounds show the slots last seen", async ({ page }) => {
+test("demo: its backups stay in the page, apart from a real OP-Z's", async ({ page }) => {
   await open(page);
   await connectDemo(page);
   await backUp(page);
-  await page.reload();
-  await expect(page.getByText(/from your backup of/)).toBeVisible();
-  await page.getByRole("tab", { name: "bass" }).click();
-  await expect(page.getByRole("button", { name: /^slot 1: analog/ })).toBeVisible();
-  await page.getByRole("button", { name: /^slot 3:/ }).click();
-  const te = page.getByRole("region", { name: "teenage engineering sounds" });
-  await expect(te.getByRole("button", { name: /^saw/ })).toBeVisible();
-  await page.getByRole("button", { name: "close" }).click();
-
-  // the layout follows the backups: none left, nothing to show
+  await expect(page.getByText("last demo backup")).toBeVisible();
   await openBackups(page);
+  await expect(page.getByRole("heading", { name: "demo backups" })).toBeVisible();
+  await expect(page.getByText(/gone when you reload or leave the demo/)).toBeVisible();
   await page.getByRole("button", { name: /sound setup/ }).click();
   await page.getByRole("button", { name: "delete" }).click();
   await page.getByRole("button", { name: "delete" }).click();
-  await expect(page.getByText("Nothing kept yet")).toBeVisible();
+  await expect(page.getByText("No demo backup yet")).toBeVisible();
   await page.getByRole("button", { name: "done" }).click();
+
+  await backUp(page);
+  await page.reload();
+  await expect(page.getByText("none yet")).toBeVisible();
   await expect(page.getByText(/^Connect the OP-Z to see what sits in every sound slot/)).toBeVisible();
 });
 
@@ -180,7 +177,7 @@ test("demo: rename a backup, and a downloaded one comes back in as the same back
     page.waitForEvent("download"),
     page.getByRole("button", { name: "download .zip" }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^zoon-.*-before-the-gig\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^zoon-demo-.*-before-the-gig\.zip$/);
   const file = await download.path();
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
@@ -188,6 +185,18 @@ test("demo: rename a backup, and a downloaded one comes back in as the same back
   ]);
   await chooser.setFiles(file);
   await expect(page.getByText("That backup is already here")).toBeVisible();
+  await page.getByRole("button", { name: "done" }).click();
+
+  // away from the demo, its backup is refused
+  await chip(page).click();
+  await page.getByRole("button", { name: "disconnect" }).click();
+  await openBackups(page);
+  const [again] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "add a .zip" }).click(),
+  ]);
+  await again.setFiles(file);
+  await expect(page.getByText(/Not added: this is a backup of the demo OP-Z/)).toBeVisible();
 });
 
 test("demo: only the last 10 backups are kept", async ({ page }) => {

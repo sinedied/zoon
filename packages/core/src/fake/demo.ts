@@ -13,6 +13,8 @@ import {
   type DeviceEngine,
   type DevicePlug,
   PLUGS,
+  type PlugsFile,
+  parsePlugs,
   SLOT_CONFIGURATION,
   type SlotTrack,
   serializePlugs,
@@ -81,6 +83,35 @@ function packId(t: number, s: number): number {
   return 100 + t * 10 + s;
 }
 
+/** The made-up file of a demo factory pack: no real OP-Z has one (TE's packs are `samplepacks/<Name>.aif`). */
+function packFile(t: number, s: number): string {
+  return `samplepacks/demo-${DRUMS[t]}-${s}.aif`;
+}
+
+/**
+ * Whether these plugs are the demo OP-Z's: at least three of its made-up factory packs, each under its own plug id.
+ * A backup of the demo must never be taken for a backup of a real OP-Z, let alone restored on one.
+ */
+export function isDemoPlugs(plugs: PlugsFile): boolean {
+  let hits = 0;
+  for (const p of plugs.plugs) {
+    const m = /^samplepacks\/demo-(kick|snare|perc|sample)-(\d+)\.aif$/.exec(p.samples);
+    if (m && p.id === packId(DRUMS.indexOf(m[1]!), Number(m[2]))) hits += 1;
+  }
+  return hits >= 3;
+}
+
+/** Whether a backup's plugs.json (`settings/plugs.json`) is the demo OP-Z's. */
+export function isDemoBackup(backup: { files: Map<string, Uint8Array> }): boolean {
+  const plugs = backup.files.get(PLUGS);
+  if (plugs === undefined) return false;
+  try {
+    return isDemoPlugs(parsePlugs(plugs));
+  } catch {
+    return false;
+  }
+}
+
 export function demoState(): FakeState {
   const files = new Map<string, Uint8Array>();
   const engines: DeviceEngine[] = Object.entries(MEMORY).map(([name, memoryslot]) => ({
@@ -90,7 +121,7 @@ export function demoState(): FakeState {
   }));
   const plugs: DevicePlug[] = [];
   const tracks: SlotTrack[] = [];
-  DRUMS.forEach((name, t) => {
+  DRUMS.forEach((_name, t) => {
     const packs: { id: number; slot: number }[] = [];
     for (let s = 1; s <= 10; s++) {
       const mine = t === 3 ? DEMO_USER_SAMPLES.find((u) => u.slot === s) : undefined;
@@ -103,7 +134,7 @@ export function demoState(): FakeState {
         continue;
       }
       const id = packId(t, s);
-      const samples = `samplepacks/demo-${name}-${s}.aif`;
+      const samples = packFile(t, s);
       plugs.push({ id, engine: "engines/sampleplayergain.engine", samples, flags: 0, version: 1 });
       files.set(samples, demoAiff(id));
       packs.push({ id, slot: s });

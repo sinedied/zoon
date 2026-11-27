@@ -6,6 +6,9 @@
  * refuses to write anything a check finds wrong, verifies each write by reading it back and rolls back on a
  * difference (the package does verify/rollback). This layer runs one device operation at a time, as one job with one
  * progress value that only moves forward.
+ *
+ * The demo OP-Z is a sandbox: its backups live in memory only (gone on reload or when the demo is left), never next to
+ * a real OP-Z's, and a backup of the demo is refused wherever a real OP-Z's is expected.
  */
 
 import catalog from "virtual:zoon-catalog";
@@ -17,6 +20,7 @@ import {
   type CatalogEntry,
   type DeviceSettings,
   type EngineBundle,
+  isDemoBackup,
   Opz,
   type ProgressFn,
   quickBackup,
@@ -25,13 +29,11 @@ import {
 import type { SlotTarget } from "../flows/sounds.ts";
 import {
   type BackupRecord,
+  type BackupVault,
   backupId,
-  deleteBackup,
-  getBackupZip,
-  listBackups,
-  renameBackup,
+  browserVault,
+  memoryVault,
   requestPersistence,
-  saveBackup,
 } from "../services/backup-db.ts";
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
 import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
@@ -97,7 +99,7 @@ export interface AppState {
   caps: Capabilities;
   connection: Connection;
   device: LiveDevice | null;
-  /** Newest first, at most KEEP_BACKUPS. */
+  /** Newest first, at most KEEP_BACKUPS: this browser's, or the demo OP-Z's while it is connected (memory only). */
   backups: BackupRecord[];
   backupsLoaded: boolean;
   job: Job | null;
@@ -136,6 +138,8 @@ export class AppController {
   #opz: Opz | null = null;
   #link: MidiLink | null = null;
   #demo: DemoDevice | null = null;
+  /** Where backups go: this browser, or the demo's memory while the demo is connected. */
+  #vault: BackupVault = browserVault;
   #busy = false;
   #log: string[] = [];
 
@@ -172,11 +176,33 @@ export class AppController {
     } catch (e) {
       this.log(`couldn't read the last slot layout: ${message(e)}`);
     }
+    await this.#dropDemoBackups();
     await this.refreshBackups();
+  }
+
+  /** Older versions kept the demo's backups in this browser, among the real ones: they go. */
+  async #dropDemoBackups(): Promise<void> {
+    try {
+      let dropped = 0;
+      for (const record of await browserVault.list()) {
+        const backup = await backupFromZip(await browserVault.getZip(record.id)).catch(() => null);
+        if (backup && isDemoBackup(backup)) {
+          await browserVault.remove(record.id);
+          dropped += 1;
+        }
+      }
+      if (dropped) {
+        this.log(`removed ${dropped} backup(s) of the demo OP-Z from this browser`);
+        this.toast(`Removed ${dropped === 1 ? "a backup" : `${dropped} backups`} of the demo OP-Z`, "info");
+      }
+    } catch (e) {
+      this.log(`couldn't check the stored backups for demo ones: ${message(e)}`);
+    }
   }
 
   /** Until a USB read is kept, the newest backup's slots stand for the last setup (following the backup list). */
   async #setupFromBackup(): Promise<void> {
+    if (this.#vault.ephemeral) return;
     const readKept = () => this.state.lastSetup?.from === "opz";
     if (readKept()) return;
     const newest = this.state.backups[0];
@@ -266,9 +292,11 @@ export class AppController {
     await this.disconnect();
     this.store.set({ connection: { status: "connecting", via: "demo" } });
     this.#demo = createDemoDevice();
+    this.#vault = memoryVault();
     this.#opz = new Opz(this.#demo.transport, { log: this.log });
     this.log("connected to the demo OP-Z (in this page, nothing leaves the browser)");
-    this.store.set({ connection: { status: "on", via: "demo", name: "demo op-z" } });
+    this.store.set({ connection: { status: "on", via: "demo", name: "demo op-z" }, backups: [] });
+    await this.refreshBackups();
   }
 
   async disconnect(): Promise<void> {
@@ -286,7 +314,13 @@ export class AppController {
     this.#link?.close();
     this.#link = null;
     this.#opz = null;
-    this.#demo = null;
+    if (this.#demo) {
+      // the demo's backups go with it
+      this.#demo = null;
+      this.#vault = browserVault;
+      this.store.set({ backups: [] });
+      void this.refreshBackups();
+    }
   }
 
   /**
@@ -333,8 +367,12 @@ export class AppController {
   // ── backups ───────────────────────────────────────────────────────────────
 
   async refreshBackups(): Promise<void> {
+    const vault = this.#vault;
     try {
-      this.store.set({ backups: await listBackups(), backupsLoaded: true });
+      const backups = await vault.list();
+      // the demo was entered or left meanwhile: that list is no longer the one to show
+      if (vault !== this.#vault) return;
+      this.store.set({ backups, backupsLoaded: true });
     } catch (e) {
       this.store.set({ backupsLoaded: true });
       this.toast(`Couldn't read stored backups: ${message(e)}`, "error");
@@ -403,9 +441,10 @@ export class AppController {
       size: zip.byteLength,
       manifest: m,
     };
-    await saveBackup(record, zip);
+    const vault = this.#vault;
+    await vault.save(record, zip);
     try {
-      for (const id of backupsToPrune(await listBackups(), KEEP_BACKUPS, record.id)) await deleteBackup(id);
+      for (const id of backupsToPrune(await vault.list(), KEEP_BACKUPS, record.id)) await vault.remove(id);
     } catch (e) {
       this.log(`couldn't drop the oldest backups: ${message(e)}`);
     }
@@ -414,22 +453,23 @@ export class AppController {
   }
 
   async loadBackup(id: string): Promise<Backup> {
-    return backupFromZip(await getBackupZip(id));
+    return backupFromZip(await this.#vault.getZip(id));
   }
 
   async rename(id: string, label: string): Promise<void> {
-    await renameBackup(id, label.trim());
+    await this.#vault.rename(id, label.trim());
     await this.refreshBackups();
   }
 
   async remove(id: string): Promise<void> {
-    await deleteBackup(id);
+    await this.#vault.remove(id);
     await this.refreshBackups();
     this.toast("Backup deleted", "info");
   }
 
   async downloadBackup(record: BackupRecord): Promise<void> {
-    download(await getBackupZip(record.id), zipFileName(record.label, record.createdAt));
+    const name = zipFileName(record.label, record.createdAt);
+    download(await this.#vault.getZip(record.id), this.#vault.ephemeral ? name.replace(/^zoon-/, "zoon-demo-") : name);
   }
 
   /** Adds a backup zip from the device's files (validated: format, every file's size and hash). */
@@ -438,6 +478,9 @@ export class AppController {
     if (!picked) return null;
     try {
       const backup = await backupFromZip(new Uint8Array(await picked.arrayBuffer()));
+      if (!this.#vault.ephemeral && isDemoBackup(backup)) {
+        throw new Error("this is a backup of the demo OP-Z, not of a real one.");
+      }
       // the same backup, even renamed since (its zip keeps the label it was made with)
       const existing = this.state.backups.find((b) => b.createdAt === backup.manifest.createdAt);
       if (existing) {

@@ -320,16 +320,18 @@ export class OzDeviceView extends LitElement {
   #backup() {
     const s = this.#state.value;
     const newest = s.backups[0];
+    const demo = s.connection.via === "demo";
+    const what = demo ? "demo backup" : "backup";
     const on = s.connection.status === "on";
     const running = s.job?.status === "running";
     return html`<section class="backup" aria-label="backup">
       <button
         class="last"
         aria-haspopup="dialog"
-        aria-label=${newest ? `last backup ${formatDate(newest.createdAt)}: see your backups` : "your backups: none yet"}
+        aria-label=${newest ? `last ${what} ${formatDate(newest.createdAt)}: see the ${what}s` : `${what}s: none yet`}
         @click=${() => (this.backupsOpen = true)}
       >
-        <span class="label">last backup</span>
+        <span class="label">last ${what}</span>
         <strong
           ><span class=${newest ? "" : "none"}>${newest ? formatDate(newest.createdAt) : s.backupsLoaded ? "none yet" : "…"}</span>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">

@@ -55,7 +55,9 @@ from a single HTML file on a phone.
   operation shows one progress bar that fills once.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
   from the OS, key maps), linked from the slot picker.
-- A demo OP-Z (in-memory) lets anyone try everything without hardware.
+- A demo OP-Z (in-memory) lets anyone try everything without hardware. It is a sandbox: its backups live in
+  memory only, labelled "demo" and gone on reload or when the demo is left; a demo backup is refused when added or
+  restored on a real OP-Z, and ones older versions stored are removed.
 - Beta gate: an intro (the logo's dials spin into place) stays until the beta code is typed (on phones, tap the
   logo for the keyboard), remembered in the browser; then a one-time disclaimer (unofficial, unsupported, at your
   own risk, copy everything first) with "I understand" or "take me out".
