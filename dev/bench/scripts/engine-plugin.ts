@@ -9,12 +9,14 @@
  *   GET  /@bench/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
  *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
  *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
+ *   GET  /@bench/loops                the WAV and AIFF files of dev/bench/loops/ (names; `bench:loops` when it changes)
+ *   GET  /@bench/loop?name=NAME       one of them
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@zoon/core";
 import type { Plugin, ViteDevServer } from "vite";
 import {
@@ -27,6 +29,7 @@ import {
   type PresetRequest,
   parseBuildKey,
 } from "../src/model/engines.ts";
+import { isLoopName, LOOPS_DIR, type LoopsEvent, sortLoops } from "../src/model/loops.ts";
 import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";
 import { bakeTables, type TableValues } from "../src/model/tables.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
@@ -35,6 +38,24 @@ export const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "dev/cli/src/cli.ts");
 /** What a change in these folders affects: every engine (host model, SDK headers). */
 const SHARED = [join(ROOT, "dev/sdk/include"), join(ROOT, "dev/sim/src"), join(ROOT, "dev/sim/wasm")];
+const LOOPS = join(ROOT, LOOPS_DIR);
+
+/** The loop files of dev/bench/loops/, in the picker's order (none when the folder is missing). */
+export function listLoops(dir = LOOPS): string[] {
+  if (!existsSync(dir)) return [];
+  return sortLoops(
+    readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => d.name),
+  );
+}
+
+/** A loop file's path: only a plain loop name, only in the folder, only when it is there. */
+export function loopPath(name: string, dir = LOOPS): string | null {
+  if (!isLoopName(name)) return null;
+  const path = resolve(dir, name);
+  return dirname(path) === resolve(dir) && statSync(path, { throwIfNoEntry: false })?.isFile() ? path : null;
+}
 
 function firstParagraph(markdown: string): string | undefined {
   const blocks = markdown
@@ -286,10 +307,20 @@ export function enginePlugin(): Plugin {
     }
   };
 
+  /** A file of dev/bench/loops/ added, removed or changed: the page gets the list, and which file to load again. */
+  const loopsChanged = (file: string, ev: "change" | "add" | "unlink") => {
+    const abs = resolve(file);
+    if (dirname(abs) !== LOOPS || !isLoopName(relative(LOOPS, abs))) return;
+    const data: LoopsEvent = { names: listLoops() };
+    if (ev === "change") data.changed = relative(LOOPS, abs);
+    server?.ws.send({ type: "custom", event: EVENTS.loops, data });
+  };
+
   /** A watcher event; never throws: an exception here would stop the dev server. */
-  const onChange = (file: string) => {
+  const onChange = (file: string, ev: "change" | "add" | "unlink") => {
     try {
       changed(file);
+      loopsChanged(file, ev);
     } catch (e) {
       server?.config.logger.warn(`bench: ${(e as Error).message}`);
     }
@@ -300,14 +331,20 @@ export function enginePlugin(): Plugin {
     apply: "serve",
     configureServer(s) {
       server = s;
-      s.watcher.add([join(ROOT, "engines"), ...SHARED]);
-      for (const ev of ["change", "add", "unlink"] as const) s.watcher.on(ev, onChange);
+      s.watcher.add([join(ROOT, "engines"), LOOPS, ...SHARED]);
+      for (const ev of ["change", "add", "unlink"] as const) s.watcher.on(ev, (file: string) => onChange(file, ev));
 
       s.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? "/", "http://bench");
         if (!url.pathname.startsWith("/@bench/")) return next();
         try {
           if (url.pathname === API.engines) return send(res, 200, listEngines());
+          if (url.pathname === API.loops) return send(res, 200, listLoops());
+          if (url.pathname === API.loop) {
+            const path = loopPath(url.searchParams.get("name") ?? "");
+            if (!path) return send(res, 404, { error: "no such loop" });
+            return send(res, 200, readFileSync(path), "application/octet-stream");
+          }
           const p = (name: string) => url.searchParams.get(name) || null;
           const target: BuildTarget = { engine: p("engine") ?? "", source: p("source"), fx1: p("fx1"), fx2: p("fx2") };
           const dirs = buildDirs(target);

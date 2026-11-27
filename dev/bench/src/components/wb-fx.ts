@@ -66,10 +66,18 @@ const parseChoice = (v: string): FxChoice => (/^\d+$/.test(v) ? Number(v) : v);
  * from its first preset, and gets at most the track's pool (FX1 2 MB, FX2 256 KB), as on the OP-Z.
  *
  * With an effect under test (an fx engine) one of the two is the engine, marked with the blue dot: an FX1/FX2 switch
- * moves it, its knobs are its own P1/P2 (plug.json's names), and the other track keeps its picker.
+ * moves it, its knobs are its own P1/P2 (plug.json's names), and the other track keeps its picker. An effect under
+ * test on the tape or master has its own block instead (`only`).
  */
 export class WbFx extends LitElement {
   #state = new StoreController(this, store);
+
+  static properties = { only: { attribute: false } };
+  /**
+   * With an effect under test on the tape or master: "engine" shows only its block, "sends" only FX1 and FX2 (the
+   * page puts them in their own folding section). Unset: both, the engine's block first.
+   */
+  declare only: "engine" | "sends" | undefined;
 
   static styles = [
     base,
@@ -158,20 +166,20 @@ export class WbFx extends LitElement {
         stroke-linejoin: round;
       }
       /* the FX1/FX2 switch of an effect under test: two joined buttons, the one in use filled */
-      .switch {
+      .seg {
         display: inline-flex;
       }
-      .switch .btn {
+      .seg .btn {
         border-radius: 0;
       }
-      .switch .btn:first-child {
+      .seg .btn:first-child {
         border-radius: var(--radius-key) 0 0 var(--radius-key);
       }
-      .switch .btn:last-child {
+      .seg .btn:last-child {
         border-radius: 0 var(--radius-key) var(--radius-key) 0;
         margin-left: -1px;
       }
-      .switch .btn[aria-pressed="true"] {
+      .seg .btn[aria-pressed="true"] {
         background: var(--ink);
         border-color: var(--ink);
         color: var(--bg);
@@ -423,7 +431,7 @@ export class WbFx extends LitElement {
   #switch(track: number) {
     const tracks = bench.engineTracks;
     if (tracks.length < 2) return "";
-    return html`<span class="switch" role="group" aria-label="the engine plays on">
+    return html`<span class="seg" role="group" aria-label="the engine plays on">
       ${tracks.map(
         (
           t,
@@ -638,8 +646,15 @@ export class WbFx extends LitElement {
   render() {
     const s = this.#state.value;
     const testing = bench.isFxMode ? s.track : -1;
-    /* an effect under test on the tape or master comes first, FX1 and FX2's built-in effects under it */
-    return html`${testing === TRACK.tape ? this.#tape() : testing === TRACK.master ? this.#master() : ""}
+    const engine =
+      this.only !== "sends" && testing === TRACK.tape
+        ? this.#tape()
+        : this.only !== "sends" && testing === TRACK.master
+          ? this.#master()
+          : "";
+    if (this.only === "engine") return engine;
+    /* without a part: an effect under test on the tape or master first, FX1 and FX2's built-in effects under it */
+    return html`${engine}
       <div class="tracks">
         ${[TRACK.fx1, TRACK.fx2].map((t) => (t === testing ? this.#underTest(t) : this.#builtIn(t)))}
       </div>`;

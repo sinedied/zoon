@@ -15,6 +15,10 @@ dev/ab-runs/
 # The workbench e2e's temporary engine copies
 engines/zz-e2e-*/
 
+# The workbench's own loops (each developer's; dev/bench/loops/README.md)
+dev/bench/loops/*
+!dev/bench/loops/README.md
+
 # Never commit teenage engineering firmware, OS images, keys or dumps
 dev/firmware-dump/*
 !dev/firmware-dump/README.md

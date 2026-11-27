@@ -42,6 +42,8 @@ export const API = {
   wasm: "/@bench/wasm",
   bake: "/@bench/bake",
   preset: "/@bench/preset",
+  loops: "/@bench/loops",
+  loop: "/@bench/loop",
 } as const;
 
 /** Write the current sound over a preset (index set) or as a new one in the slot (index null, name required). */
@@ -53,7 +55,7 @@ export interface PresetRequest {
   default_octave: number;
 }
 
-export const EVENTS = { build: "bench:build", engines: "bench:engines" } as const;
+export const EVENTS = { build: "bench:build", engines: "bench:engines", loops: "bench:loops" } as const;
 
 const ENGINE_GROUPS = ["synth", "drum", "fx", "tape fx", "master fx"] as const;
 type EngineGroup = (typeof ENGINE_GROUPS)[number];

@@ -53,7 +53,9 @@ function isTextField(e: Event): boolean {
  * The workbench: the engine, then its tweaks and its tables in folding sections (each only when it has some), the
  * OP-Z (its encoders are P1, P2, filter and resonance; its keys play), the envelope, LFO and mix rows under the
  * encoders, then folding sections: presets, the global controls (play,
- * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters). The nav bar
+ * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters; or docked at the
+ * bottom of the window). An effect under test takes the OP-Z's place, its source after the presets; on the tape or
+ * master its own block does, and FX1/FX2 fold in their own section after the source. The nav bar
  * holds the engine picker, one dot for the build and the checks (its popover has the details), the MIDI inputs and
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields; with shift, at velocity
  * 127.
@@ -76,6 +78,7 @@ export class WbApp extends LitElement {
     base,
     css`
       :host {
+        --dock-h: 116px;
         display: block;
         max-width: 1240px;
         margin: 0 auto;
@@ -355,6 +358,22 @@ export class WbApp extends LitElement {
         box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.4);
         pointer-events: none;
         z-index: 10;
+      }
+      .toast.over-dock {
+        bottom: calc(var(--dock-h) + var(--s3));
+      }
+      /* the output docked: a short row stuck to the bottom of the window, as wide as the page */
+      .dock {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        box-sizing: border-box;
+        min-height: var(--dock-h);
+        margin: var(--s6) calc(-1 * var(--s4)) calc(-1 * var(--s7));
+        padding: var(--s2) var(--s4) var(--s3);
+        border-top: 1px solid var(--rule-strong);
+        background: var(--bg);
+        box-shadow: 0 -10px 24px -18px rgb(0 0 0 / 0.35);
       }
       .stage {
         container-type: inline-size;
@@ -795,6 +814,8 @@ export class WbApp extends LitElement {
   render() {
     const s = this.#state.value;
     const fxMode = bench.isFxMode;
+    /* an effect on the tape or master: its block on top, FX1 and FX2 in their own folding section after its source */
+    const ownBlock = fxMode && (s.track === TRACK.tape || s.track === TRACK.master);
     return html`
       <header class="top">
         <span class="brand">
@@ -821,7 +842,7 @@ export class WbApp extends LitElement {
         }
       </header>
       <p class="notice" aria-live="polite">${s.audioMessage || s.notice}</p>
-      ${s.toast ? html`<div class="toast" role="status">${s.toast.text}</div>` : ""}
+      ${s.toast ? html`<div class="toast ${s.output.docked ? "over-dock" : ""}" role="status">${s.toast.text}</div>` : ""}
       <main>
         <div class="stage">
           <section class="facts" aria-label="engine">${this.#facts()}</section>
@@ -838,7 +859,7 @@ export class WbApp extends LitElement {
           ${
             fxMode
               ? html`<section class="fx-main" aria-label="fx">
-                  <wb-fx></wb-fx>
+                  <wb-fx .only=${ownBlock ? "engine" : undefined}></wb-fx>
                 </section>`
               : this.#device()
           }
@@ -846,19 +867,21 @@ export class WbApp extends LitElement {
         ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
         ${
           fxMode
-            ? this.#section(
+            ? html`${this.#section(
                 "synth",
                 "synth",
                 html`<div class="stage">
                   <wb-source></wb-source>
                   ${s.source.kind === "engine" && bench.sourceEngine ? this.#device() : ""}
                 </div>`,
-              )
+              )}
+              ${ownBlock ? this.#section("fx", "fx", html`<wb-fx .only=${"sends"}></wb-fx>`) : ""}`
             : this.#section("fx", "fx", html`<wb-fx></wb-fx>`)
         }
         ${this.#section("global", "global", html`<wb-global></wb-global>`)}
-        ${this.#section("output", "output", html`<wb-scope></wb-scope>`)}
+        ${s.output.docked ? "" : this.#section("output", "output", html`<wb-scope></wb-scope>`)}
       </main>
+      ${s.output.docked ? html`<aside class="dock" aria-label="output"><wb-scope compact></wb-scope></aside>` : ""}
     `;
   }
 }

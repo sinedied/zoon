@@ -9,6 +9,7 @@ import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "./audio/loop.ts";
 import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { clampOctave } from "./model/keys.ts";
+import { GROOVE, isLoopName } from "./model/loops.ts";
 import type { MidiStatus } from "./model/midi.ts";
 import {
   clampByte,
@@ -44,6 +45,18 @@ export interface SourceSettings {
   engineId: string | null;
   /** The loop's gain trim in dB, LOOP_GAIN_MIN…LOOP_GAIN_MAX (0: the groove or file as it is). */
   loopGain: number;
+  /** The loop picked: "groove" or a file of dev/bench/loops/; null: the folder's first file, else the groove. */
+  loop: string | null;
+}
+
+/** The output's viewers. */
+export const VIEWERS = ["scope", "spectrum", "envelopes", "meters"] as const;
+export type Viewer = (typeof VIEWERS)[number];
+
+/** The output: in its folding section or docked at the bottom of the window, and which viewers show. */
+export interface OutputSettings {
+  docked: boolean;
+  viewers: Record<Viewer, boolean>;
 }
 
 export interface BenchState {
@@ -64,8 +77,14 @@ export interface BenchState {
   bend: number;
   /** An effect under test's source. */
   source: SourceSettings;
-  /** The loop: started or not, and the sound file playing instead of the groove (its name). */
-  loop: { playing: boolean; file: string | null };
+  /**
+   * The loop: started or not; the sound file playing instead of the groove (its name, null: the groove); the file
+   * dropped or chosen on the page (its name, this visit only) and whether it is the one playing.
+   */
+  loop: { playing: boolean; file: string | null; dropped: string | null; playsDropped: boolean };
+  /** The loop files of dev/bench/loops/, in the picker's order. */
+  loops: string[];
+  output: OutputSettings;
   build: BuildResult | null;
   building: boolean;
   audio: AudioStatus;
@@ -114,6 +133,10 @@ export function defaultSections(): Sections {
   return { tweaks: true, tables: true, presets: false, fx: false, synth: true, global: false, output: true };
 }
 
+export function defaultOutput(): OutputSettings {
+  return { docked: false, viewers: { scope: true, spectrum: true, envelopes: false, meters: true } };
+}
+
 export function defaultChain(): BenchState["chain"] {
   return {
     tempo: 120,
@@ -142,8 +165,10 @@ export function initialState(): BenchState {
     velocity: 100,
     held: [],
     bend: 0,
-    source: { kind: "engine", engineId: null, loopGain: 0 },
-    loop: { playing: false, file: null },
+    source: { kind: "engine", engineId: null, loopGain: 0, loop: null },
+    loop: { playing: false, file: null, dropped: null, playsDropped: false },
+    loops: [],
+    output: defaultOutput(),
     build: null,
     building: false,
     audio: "off",
@@ -209,6 +234,7 @@ export interface Saved {
   source: SourceSettings;
   chain: BenchState["chain"];
   sections: Sections;
+  output: OutputSettings;
   engines: Record<string, EngineMemory>;
 }
 
@@ -221,9 +247,10 @@ export function parseSaved(text: string | null): Saved {
   const empty: Saved = {
     engineId: null,
     velocity: 100,
-    source: { kind: "engine", engineId: null, loopGain: 0 },
+    source: { kind: "engine", engineId: null, loopGain: 0, loop: null },
     chain: defaultChain(),
     sections: defaultSections(),
+    output: defaultOutput(),
     engines: {},
   };
   if (!text) return empty;
@@ -262,6 +289,7 @@ export function parseSaved(text: string | null): Saved {
     source: parseSource(raw.source),
     chain: parseChain(raw.chain),
     sections: parseSections(raw.sections),
+    output: parseOutput(raw.output),
     engines,
   };
 }
@@ -292,6 +320,20 @@ function parseSource(x: unknown): SourceSettings {
     engineId: typeof o.engineId === "string" && o.engineId.startsWith("engines/") ? o.engineId : null,
     loopGain:
       Number.isInteger(o.loopGain) && o.loopGain! >= LOOP_GAIN_MIN && o.loopGain! <= LOOP_GAIN_MAX ? o.loopGain! : 0,
+    loop: o.loop === GROOVE || (typeof o.loop === "string" && isLoopName(o.loop)) ? o.loop : null,
+  };
+}
+
+function parseOutput(x: unknown): OutputSettings {
+  const d = defaultOutput();
+  if (!x || typeof x !== "object") return d;
+  const o = x as Partial<OutputSettings>;
+  const v = (o.viewers && typeof o.viewers === "object" ? o.viewers : {}) as Partial<OutputSettings["viewers"]>;
+  return {
+    docked: typeof o.docked === "boolean" ? o.docked : d.docked,
+    viewers: Object.fromEntries(
+      VIEWERS.map((k) => [k, typeof v[k] === "boolean" ? v[k] : d.viewers[k]]),
+    ) as OutputSettings["viewers"],
   };
 }
 
@@ -334,6 +376,7 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   saved.source = state.source;
   saved.chain = state.chain;
   saved.sections = state.sections;
+  saved.output = state.output;
   if (state.engineId) {
     saved.engineId = state.engineId;
     saved.engines[state.engineId] = {

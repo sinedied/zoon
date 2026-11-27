@@ -31,6 +31,7 @@ import {
 } from "../src/model/tweaks.ts";
 import {
   defaultChain,
+  defaultOutput,
   defaultSections,
   defaultTapeSteps,
   initialState,
@@ -265,7 +266,7 @@ describe("state", () => {
       }),
     );
     expect(p.velocity).toBe(127);
-    expect(p.source).toEqual({ kind: "engine", engineId: null, loopGain: 0 });
+    expect(p.source).toEqual({ kind: "engine", engineId: null, loopGain: 0, loop: null });
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
@@ -315,11 +316,26 @@ describe("state", () => {
     expect(parseSaved(JSON.stringify(ids)).chain.fxModels).toEqual(["engines/rebound", 43]);
   });
 
-  it("remembers an effect's source", () => {
+  it("remembers an effect's source and the loop picked: the groove or a file of the loops folder", () => {
     const storage = new MemoryStorage();
-    save({ ...initialState(), source: { kind: "loop", engineId: "engines/saw", loopGain: -12 } }, storage);
-    expect(loadSaved(storage).source).toEqual({ kind: "loop", engineId: "engines/saw", loopGain: -12 });
-    expect(parseSaved(null).source).toEqual({ kind: "engine", engineId: null, loopGain: 0 });
+    const source = { kind: "loop", engineId: "engines/saw", loopGain: -12, loop: "drums 2.aif" } as const;
+    save({ ...initialState(), source }, storage);
+    expect(loadSaved(storage).source).toEqual(source);
+    expect(parseSaved(null).source).toEqual({ kind: "engine", engineId: null, loopGain: 0, loop: null });
+    const loop = (x: unknown) => parseSaved(JSON.stringify({ source: { loop: x } })).source.loop;
+    expect(loop("groove")).toBe("groove");
+    for (const bad of ["../secret.wav", "notes.txt", ".hidden.wav", 3]) expect(loop(bad)).toBeNull();
+  });
+
+  it("remembers the output docked or not and its viewers, the envelopes off at first", () => {
+    const storage = new MemoryStorage();
+    expect(parseSaved(null).output).toEqual(defaultOutput());
+    expect(defaultOutput().viewers).toEqual({ scope: true, spectrum: true, envelopes: false, meters: true });
+    const output = { docked: true, viewers: { scope: false, spectrum: true, envelopes: true, meters: true } };
+    save({ ...initialState(), output }, storage);
+    expect(loadSaved(storage).output).toEqual(output);
+    const bad = parseSaved(JSON.stringify({ output: { docked: "yes", viewers: { scope: 0, meters: false } } }));
+    expect(bad.output).toEqual({ docked: false, viewers: { ...defaultOutput().viewers, meters: false } });
   });
 
   it("remembers the folding sections", () => {

@@ -33,7 +33,7 @@ const ARP_ROW: Row = {
 
 /**
  * The OP-Z's other pages for the engine's track, as three rows of four knobs under the device: envelope, lfo, mix; on
- * the arp track the lfo row is the arpeggiator (speed, pattern, style, range).
+ * the arp track the lfo row is the arpeggiator (speed, pattern, style, range). `compact`: side by side in a line.
  * Each column sits under its encoder and wears its colour (green, blue, yellow, red), as the pages do on the OP-Z. The
  * columns take the device's proportions from `--dev-w` (the drawn device's width, set by the page). Fires `param`
  * {index, value}.
@@ -45,6 +45,7 @@ export class WbRows extends LitElement {
     fx: { type: Boolean },
     arp: { type: Boolean },
     only: { attribute: false },
+    compact: { type: Boolean, reflect: true },
   };
   declare bytes: number[];
   declare defaults: number[];
@@ -53,6 +54,8 @@ export class WbRows extends LitElement {
   declare arp: boolean;
   /** Only these rows (by title), e.g. ["mix"] for the loop's lead; null: all three. */
   declare only: readonly string[] | null;
+  /** In a line with other controls (the loop's mix): the knobs side by side, not under the encoders. */
+  declare compact: boolean;
 
   static styles = [
     base,
@@ -81,6 +84,21 @@ export class WbRows extends LitElement {
       h2 + wb-knob {
         grid-column: 2;
       }
+      :host([compact]) {
+        display: flex;
+        align-items: center;
+      }
+      :host([compact]) wb-knob {
+        width: 76px;
+      }
+      :host([compact]) h2 {
+        padding: 0 var(--s1) 0 0;
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        color: var(--ink-3);
+      }
       /* the labels go on top only when a label column and four knob columns (348 px) no longer fit side by side */
       @container (max-width: 450px) {
         :host {
@@ -103,6 +121,7 @@ export class WbRows extends LitElement {
     this.fx = false;
     this.arp = false;
     this.only = null;
+    this.compact = false;
   }
 
   #param(index: number, value: number): void {

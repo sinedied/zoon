@@ -1,11 +1,19 @@
+import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import type { Meter } from "../audio/messages.ts";
 import { bench } from "../bench.ts";
 import { noteName } from "../model/keys.ts";
+import { store, VIEWERS, type Viewer } from "../state.ts";
 
 const HISTORY = 240; // envelope view: meter messages kept (~4 s)
 const STAGES = ["idle", "attack", "decay", "sustain", "release", "fade", "fade", "hold"];
+const VIEWER_NAMES: Record<Viewer, string> = {
+  scope: "scope",
+  spectrum: "spectrum",
+  envelopes: "env",
+  meters: "meters",
+};
 
 function db(x: number): number {
   return x > 0 ? 20 * Math.log10(x) : Number.NEGATIVE_INFINITY;
@@ -19,11 +27,16 @@ function fmtDb(x: number): string {
 /**
  * What the engine does: oscilloscope and spectrum (an AnalyserNode after the worklet), peak and RMS meters per
  * channel in dBFS (from the worklet, exact Q31 values), and the envelope of every voice of the track over time.
- * In that order: scope, spectrum, envelopes, meters.
+ * In that order: scope, spectrum, envelopes, meters; a line of toggles above them shows or hides each (a hidden one
+ * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one short row.
  */
 export class WbScope extends LitElement {
-  static properties = { meter: { state: true } };
+  static properties = { meter: { state: true }, compact: { type: Boolean, reflect: true } };
   declare meter: Meter | null;
+  /** Docked: short canvases, captions inside them, no voice list. */
+  declare compact: boolean;
+
+  #state = new StoreController(this, store);
 
   #frame = 0;
   #off: (() => void) | null = null;
@@ -38,8 +51,53 @@ export class WbScope extends LitElement {
     css`
       :host {
         display: grid;
+        gap: var(--s3);
+      }
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s1);
+      }
+      .chip {
+        box-sizing: border-box;
+        height: 24px;
+        min-height: 24px;
+        padding: 0 var(--s2);
+        border-radius: var(--radius-round);
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        color: var(--ink-3);
+      }
+      .chip[aria-pressed="true"] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--bg);
+      }
+      .tools .dock {
+        margin-left: auto;
+        gap: var(--s1);
+        color: var(--ink-2);
+      }
+      .dock svg {
+        width: 12px;
+        height: 12px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .views {
+        display: grid;
         grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: var(--s4);
+      }
+      .none {
+        color: var(--ink-3);
+        font-size: var(--text-xs);
       }
       figure {
         margin: 0;
@@ -105,12 +163,71 @@ export class WbScope extends LitElement {
         flex-wrap: wrap;
         gap: var(--s1) var(--s3);
       }
+      /* docked: one short row, the captions inside the canvases */
+      :host([compact]) {
+        gap: var(--s2);
+      }
+      /* one row at any width: a phone's dock stays short */
+      :host([compact]) .views {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: var(--s3);
+      }
+      :host([compact]) figure {
+        position: relative;
+        border-top: 0;
+        padding: 0;
+      }
+      :host([compact]) figcaption {
+        position: absolute;
+        inset: 2px 4px auto;
+        pointer-events: none;
+      }
+      :host([compact]) figcaption .label + .label {
+        display: none;
+      }
+      :host([compact]) canvas {
+        height: 64px;
+        border-radius: 3px;
+        background: var(--surface-2);
+      }
+      :host([compact]) .voices,
+      :host([compact]) .metering figcaption,
+      :host([compact]) .meters > .label {
+        display: none;
+      }
+      :host([compact]) .meter-row {
+        grid-template-columns: 8px minmax(16px, 1fr) auto;
+        gap: var(--s1);
+      }
+      :host([compact]) .metering {
+        container-type: inline-size;
+      }
+      /* a narrow dock (a phone's): the peak alone */
+      @container (max-width: 200px) {
+        .rms-db {
+          display: none;
+        }
+      }
+      :host([compact]) .meters {
+        height: 64px;
+        align-content: center;
+        gap: var(--s2);
+      }
+      :host([compact]) .bar .hold {
+        width: 1.5px;
+      }
+      :host([compact]) .meter-row .bar {
+        height: 10px;
+      }
     `,
   ];
 
   constructor() {
     super();
     this.meter = null;
+    this.compact = false;
   }
 
   connectedCallback(): void {
@@ -227,7 +344,7 @@ export class WbScope extends LitElement {
     }
   }
 
-  #bar(ch: 0 | 1) {
+  #meterBar(ch: 0 | 1) {
     const m = this.meter;
     const peak = m?.peak[ch] ?? 0;
     const rms = m?.rms[ch] ?? 0;
@@ -245,38 +362,85 @@ export class WbScope extends LitElement {
         <div class="rms" style="width: ${pos(rms)}"></div>
         <div class="hold" style="left: ${pos(this.#hold[ch]!)}"></div>
       </div>
-      <span class="data">${fmtDb(peak)} / ${fmtDb(rms)} dB</span>
+      <span class="data">${fmtDb(peak)}<span class="rms-db"> / ${fmtDb(rms)}</span> dB</span>
+    </div>`;
+  }
+
+  /** The viewers' toggles and the dock's. */
+  #tools() {
+    const { docked, viewers } = this.#state.value.output;
+    return html`<div class="tools" role="toolbar" aria-label="output viewers">
+      ${VIEWERS.map(
+        (v) => html`<button
+          class="btn chip"
+          aria-pressed=${viewers[v] ? "true" : "false"}
+          title=${`${viewers[v] ? "hide" : "show"} the ${v}`}
+          aria-label=${v}
+          @click=${() => bench.setOutput({ viewers: { [v]: !viewers[v] } })}
+        >
+          ${VIEWER_NAMES[v]}
+        </button>`,
+      )}
+      <button
+        class="btn chip dock"
+        title=${docked ? "back into the page, as a section" : "dock at the bottom of the window, always in view"}
+        @click=${() => bench.setOutput({ docked: !docked })}
+      >
+        <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" /><path d="M1.5 7.5h9" /></svg>
+        ${docked ? "undock" : "dock"}
+      </button>
     </div>`;
   }
 
   render() {
     const m = this.meter;
+    const on = this.#state.value.output.viewers;
     return html`
-      <figure>
-        <figcaption><span class="label">scope</span></figcaption>
-        <canvas id="scope" aria-label="oscilloscope"></canvas>
-      </figure>
-      <figure>
-        <figcaption><span class="label">spectrum</span><span class="label">20 Hz – 22 kHz, 0 to −120 dB</span></figcaption>
-        <canvas id="spectrum" aria-label="spectrum"></canvas>
-      </figure>
-      <figure>
-        <figcaption><span class="label">envelopes</span><span class="label">per voice, last 4 s</span></figcaption>
-        <canvas id="envelope" aria-label="envelope levels"></canvas>
-        <div class="voices">
-          ${(m?.voices ?? []).map(
-            (v, i) =>
-              html`<span class="label">${i + 1}: ${v.note >= 0 ? noteName(v.note) : "–"} ${STAGES[v.stage] ?? v.stage}</span>`,
-          )}
-        </div>
-      </figure>
-      <figure>
-        <figcaption><span class="label">meters</span><span class="label">peak / rms, dBFS</span></figcaption>
-        <div class="meters">
-          ${this.#bar(0)} ${this.#bar(1)}
-          <span class="label">${m ? `${m.active} voice${m.active === 1 ? "" : "s"} sounding` : "audio off"}</span>
-        </div>
-      </figure>
+      ${this.#tools()}
+      <div class="views">
+        ${
+          on.scope
+            ? html`<figure>
+                <figcaption><span class="label">scope</span></figcaption>
+                <canvas id="scope" aria-label="oscilloscope"></canvas>
+              </figure>`
+            : ""
+        }
+        ${
+          on.spectrum
+            ? html`<figure>
+                <figcaption><span class="label">spectrum</span><span class="label">20 Hz – 22 kHz, 0 to −120 dB</span></figcaption>
+                <canvas id="spectrum" aria-label="spectrum"></canvas>
+              </figure>`
+            : ""
+        }
+        ${
+          on.envelopes
+            ? html`<figure>
+                <figcaption><span class="label">envelopes</span><span class="label">per voice, last 4 s</span></figcaption>
+                <canvas id="envelope" aria-label="envelope levels"></canvas>
+                <div class="voices">
+                  ${(m?.voices ?? []).map(
+                    (v, i) =>
+                      html`<span class="label">${i + 1}: ${v.note >= 0 ? noteName(v.note) : "–"} ${STAGES[v.stage] ?? v.stage}</span>`,
+                  )}
+                </div>
+              </figure>`
+            : ""
+        }
+        ${
+          on.meters
+            ? html`<figure class="metering">
+                <figcaption><span class="label">meters</span><span class="label">peak / rms, dBFS</span></figcaption>
+                <div class="meters">
+                  ${this.#meterBar(0)} ${this.#meterBar(1)}
+                  <span class="label">${m ? `${m.active} voice${m.active === 1 ? "" : "s"} sounding` : "audio off"}</span>
+                </div>
+              </figure>`
+            : ""
+        }
+        ${VIEWERS.some((v) => on[v]) ? "" : html`<p class="none">every viewer is hidden: turn one on above</p>`}
+      </div>
     `;
   }
 }

@@ -24,6 +24,7 @@ import {
   startEngine,
 } from "./model/engines.ts";
 import { clampOctave, keyNote } from "./model/keys.ts";
+import { effectiveLoop, type LoopsEvent } from "./model/loops.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
 import {
   clampByte,
@@ -66,6 +67,7 @@ import {
   defaultTapeSteps,
   loadSaved,
   loadSnapshots,
+  type OutputSettings,
   type Sections,
   save,
   saveSnapshots,
@@ -94,6 +96,10 @@ export class Bench {
   #postModule = true;
   /** The loop's sound file, decoded at 44.1 kHz: sent to the worklet again when the audio starts. */
   #loopFile: { left: Float32Array; right: Float32Array } | null = null;
+  /** The file dropped or chosen on the page, decoded: the picker can go back to it. */
+  #dropped: { left: Float32Array; right: Float32Array } | null = null;
+  /** The latest folder loop asked for: an older fetch that answers late is dropped. */
+  #loopRequest = 0;
   /** When the page last loaded the module again after a bench error (ms). */
   #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
@@ -220,8 +226,10 @@ export class Bench {
     onServerEvents({
       build: (r) => void this.onBuild(r),
       engines: (list) => this.onEngines(list),
+      loops: (e) => this.onLoops(e),
     });
     let engines: EngineInfo[] = [];
+    const loops = server.loops().catch(() => [] as string[]);
     try {
       engines = await server.engines();
     } catch (e) {
@@ -231,10 +239,12 @@ export class Bench {
     const saved = loadSaved();
     store.set({
       engines,
+      loops: await loops,
       velocity: saved.velocity,
       source: saved.source,
       chain: saved.chain,
       sections: saved.sections,
+      output: saved.output,
     });
     void this.#connectMidi();
     // ?engine=<name> wins; a saved engine that is gone (the SDK templates the bench used to list) falls back to the first
@@ -310,6 +320,7 @@ export class Bench {
       abiLog: "",
       notice: "",
     });
+    void this.#syncLoop();
     await this.rebuild();
   }
 
@@ -686,6 +697,16 @@ export class Bench {
     store.set((s) => ({ sections: { ...s.sections, [name]: open } }));
   }
 
+  /** The output docked at the bottom of the window or in its section, and which viewers show (remembered). */
+  setOutput(change: { docked?: boolean; viewers?: Partial<OutputSettings["viewers"]> }): void {
+    store.set((s) => ({
+      output: {
+        docked: change.docked ?? s.output.docked,
+        viewers: { ...s.output.viewers, ...change.viewers },
+      },
+    }));
+  }
+
   /* ---- FX1/FX2's effects, and an effect under test's source --------------------------------------------------- */
 
   /**
@@ -738,6 +759,7 @@ export class Bench {
       }));
     }
     if (kind === "engine" && s.loop.playing) this.setLoop(false);
+    if (kind === "loop") void this.#syncLoop();
     if (src?.id !== before) {
       this.#cutNotesAndTails();
       this.#forgetModule();
@@ -762,13 +784,70 @@ export class Bench {
     this.audio.send({ type: "loopGain", gain: dbGain(loopGain) });
   }
 
-  /** A WAV or AIFF file instead of the groove: decoded, resampled to 44.1 kHz (at most 60 s). */
+  /**
+   * A WAV or AIFF file dropped or chosen on the page instead of the groove: decoded, resampled to 44.1 kHz (at most
+   * 60 s). It plays until another loop is picked, and stays in the picker for this visit.
+   */
   async setLoopFile(file: File): Promise<void> {
     try {
-      const { left, right } = await this.#decodeLoopFile(file);
-      this.setLoopSound(file.name, left, right);
+      const sound = await this.#decodeLoop(await file.arrayBuffer());
+      this.#dropped = sound;
+      this.#loopRequest++;
+      store.set((s) => ({ loop: { ...s.loop, dropped: file.name, playsDropped: true } }));
+      this.setLoopSound(file.name, sound.left, sound.right);
     } catch (e) {
       this.toast(`${file.name}: ${(e as Error).message || "not a sound file the browser reads"}`);
+    }
+  }
+
+  /**
+   * The loop picked in the source's picker: the groove, a file of dev/bench/loops/ (remembered) or "dropped", the
+   * file dropped on the page.
+   */
+  pickLoop(value: string): void {
+    if (value === "dropped") {
+      const name = store.value.loop.dropped;
+      if (!this.#dropped || !name) return;
+      this.#loopRequest++;
+      store.set((s) => ({ loop: { ...s.loop, playsDropped: true } }));
+      this.setLoopSound(name, this.#dropped.left, this.#dropped.right);
+      return;
+    }
+    const fromDropped = store.value.loop.playsDropped;
+    store.set((s) => ({ source: { ...s.source, loop: value }, loop: { ...s.loop, playsDropped: false } }));
+    /* a folder file named as the dropped one still has to be loaded */
+    void this.#syncLoop(fromDropped || undefined);
+  }
+
+  /** The folder's files changed: its list, and the playing file loaded again when it is the one saved. */
+  onLoops(e: LoopsEvent): void {
+    store.set({ loops: e.names });
+    void this.#syncLoop(e.changed);
+  }
+
+  /**
+   * Load what the loop should play (the pick, else the folder's first file, else the groove) when an effect plays
+   * from the loop and the file dropped on the page isn't playing; `reload` loads that file again if it is the one
+   * (true: whichever it is).
+   */
+  async #syncLoop(reload?: string | true): Promise<void> {
+    const s = store.value;
+    if (!this.isFxMode || s.source.kind !== "loop" || s.loop.playsDropped) return;
+    const want = effectiveLoop(s.source.loop, s.loops);
+    if (want === null) {
+      this.#loopRequest++;
+      if (s.loop.file !== null) this.clearLoopFile();
+      return;
+    }
+    if (s.loop.file === want && reload !== want && reload !== true) return;
+    const request = ++this.#loopRequest;
+    try {
+      const sound = await this.#decodeLoop(await server.loop(want));
+      if (request !== this.#loopRequest) return;
+      this.setLoopSound(want, sound.left, sound.right);
+    } catch (e) {
+      if (request === this.#loopRequest)
+        this.toast(`${want}: ${(e as Error).message || "not a sound file the browser reads"}`);
     }
   }
 
@@ -779,9 +858,9 @@ export class Bench {
     store.set((s) => ({ loop: { ...s.loop, file: name } }));
   }
 
-  /** At most the first 60 s, resampled to 44.1 kHz (only the part kept is resampled). */
-  async #decodeLoopFile(file: File): Promise<{ left: Float32Array; right: Float32Array }> {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+  /** A WAV or AIFF file's bytes: at most the first 60 s, resampled to 44.1 kHz (only the part kept is resampled). */
+  async #decodeLoop(data: ArrayBuffer): Promise<{ left: Float32Array; right: Float32Array }> {
+    const bytes = new Uint8Array(data);
     let buffer: AudioBuffer;
     if (isAiff(bytes)) {
       const d = decodeAiff(bytes);
@@ -820,7 +899,7 @@ export class Bench {
   clearLoopFile(): void {
     this.#loopFile = null;
     this.audio.send({ type: "loopGroove" });
-    store.set((s) => ({ loop: { ...s.loop, file: null } }));
+    store.set((s) => ({ loop: { ...s.loop, file: null, playsDropped: false } }));
   }
 
   /* ---- parameters and tweaks -------------------------------------------------------------------------------- */

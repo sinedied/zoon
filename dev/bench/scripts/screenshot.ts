@@ -6,7 +6,8 @@
  * presets.png (a preset loaded), presets-write.png (write mode, naming a new one), presets-after-save.png (a preset
  * written: write mode is off again; into a temporary copy of the engine, removed after) and menu-phone.png (the
  * phone's engine menu), fx-section.png (FX open, FX2 on chorus), fx-mode.png (rebound under test, the whole page),
- * fx-mode-top.png (its header and FX block) and fx-mode-loop.png (its loop playing). The engine's own files are never written. For READMEs and reviews; not part
+ * fx-mode-top.png (its header and FX block), fx-mode-loop.png (its loop playing) and output-dock.png (the output docked at
+ * the bottom of the window). The engine's own files are never written. For READMEs and reviews; not part
  * of the tests.
  */
 
@@ -191,14 +192,20 @@ await fx.screenshot({ path: join(dir, "fx-mode.png"), fullPage: true });
 for (const key of CHORD) await fx.keyboard.up(key);
 await fx.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
 await fx.getByRole("button", { name: ready }).waitFor({ timeout: 120_000 });
-await fx.getByRole("button", { name: "start", exact: true }).click();
+await fx.getByRole("combobox", { name: "loop" }).selectOption("groove");
+await fx.getByRole("button", { name: "play", exact: true }).click();
 await fx.mouse.move(0, 0);
 await fx.waitForTimeout(2500);
 await fx.screenshot({ path: join(dir, "fx-mode-loop.png"), fullPage: true });
+/* the output docked at the bottom of the window, the loop playing */
+await fx.getByRole("button", { name: "dock" }).click();
+await fx.waitForTimeout(1000);
+await fx.screenshot({ path: join(dir, "output-dock.png") });
+await fx.getByRole("button", { name: "undock" }).click();
 await fx.getByRole("button", { name: "stop", exact: true }).click();
 await fx.close();
 
 await browser.close();
 console.log(
-  `wrote ${["desktop", "nav", "opz", "global", "arp-page", "mobile", "mobile-burger", "snapshots-menu", "presets", "presets-write", "presets-after-save", "menu-phone", "fx-section", "fx-mode", "fx-mode-top", "fx-mode-loop"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
+  `wrote ${["desktop", "nav", "opz", "global", "arp-page", "mobile", "mobile-burger", "snapshots-menu", "presets", "presets-write", "presets-after-save", "menu-phone", "fx-section", "fx-mode", "fx-mode-top", "fx-mode-loop", "output-dock"].map((n) => join(dir, `${n}.png`)).join(", ")}`,
 );

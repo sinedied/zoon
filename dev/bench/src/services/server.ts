@@ -1,4 +1,7 @@
-/** The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables, presets. */
+/**
+ * The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables,
+ * presets, the loop files of dev/bench/loops/.
+ */
 
 import type { EngineManifest, Preset } from "@zoon/core";
 import {
@@ -11,6 +14,7 @@ import {
   EVENTS,
   type PresetRequest,
 } from "../model/engines.ts";
+import type { LoopsEvent } from "../model/loops.ts";
 import type { TableValues } from "../model/tables.ts";
 import type { TweakValues } from "../model/tweaks.ts";
 
@@ -44,6 +48,12 @@ export const server = {
         body: JSON.stringify({ tweaks, tables }),
       }),
     ),
+  loops: async (): Promise<string[]> => json(await fetch(API.loops)),
+  async loop(name: string): Promise<ArrayBuffer> {
+    const res = await fetch(`${API.loop}?name=${encodeURIComponent(name)}`);
+    if (!res.ok) throw new Error(`not in dev/bench/loops (${res.status})`);
+    return res.arrayBuffer();
+  },
   preset: async (engine: string, req: PresetRequest): Promise<{ presets: Preset[]; preset: Preset }> =>
     json(
       await fetch(API.preset + q(engine), {
@@ -54,9 +64,14 @@ export const server = {
     ),
 };
 
-/** Dev-server pushes: rebuilt modules and changed engine lists. */
-export function onServerEvents(handlers: { build(r: BuildResult): void; engines(list: EngineInfo[]): void }): void {
+/** Dev-server pushes: rebuilt modules, changed engine lists, the loops folder changed. */
+export function onServerEvents(handlers: {
+  build(r: BuildResult): void;
+  engines(list: EngineInfo[]): void;
+  loops(e: LoopsEvent): void;
+}): void {
   if (!import.meta.hot) return;
   import.meta.hot.on(EVENTS.build, (r: BuildResult) => handlers.build(r));
   import.meta.hot.on(EVENTS.engines, (list: EngineInfo[]) => handlers.engines(list));
+  import.meta.hot.on(EVENTS.loops, (e: LoopsEvent) => handlers.loops(e));
 }

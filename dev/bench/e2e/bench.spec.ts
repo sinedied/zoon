@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -271,6 +271,47 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(page.getByRole("region", { name: "midi" }).locator("p")).toHaveCount(0);
 });
 
+test("the output's viewers turn on and off, and it docks at the bottom of the window, remembered", async ({ page }) => {
+  await open(page);
+  const tools = page.getByRole("toolbar", { name: "output viewers" });
+  // scope, spectrum and meters at first; the envelopes off
+  for (const [name, on] of [
+    ["scope", "true"],
+    ["spectrum", "true"],
+    ["envelopes", "false"],
+    ["meters", "true"],
+  ] as const) {
+    await expect(tools.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", on);
+  }
+  await expect(page.getByLabel("envelope levels")).toHaveCount(0);
+  await tools.getByRole("button", { name: "envelopes" }).click();
+  await expect(page.getByLabel("envelope levels")).toBeVisible();
+  await tools.getByRole("button", { name: "scope" }).click();
+  await expect(page.getByLabel("oscilloscope")).toHaveCount(0);
+
+  await tools.getByRole("button", { name: "dock" }).click();
+  await expect(page.locator("summary", { hasText: "output" })).toHaveCount(0);
+  const dock = page.getByRole("complementary", { name: "output" });
+  const box = (await dock.boundingBox())!;
+  expect(box.y + box.height).toBeCloseTo(1000, 0);
+  expect(box.height).toBeLessThan(140);
+  // once the page has saved (300 ms after a change)
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(dock.getByLabel("envelope levels")).toBeVisible();
+  await expect(dock.getByLabel("oscilloscope")).toHaveCount(0);
+  const peak = dock.getByRole("meter", { name: "left peak" });
+  await page.keyboard.down("KeyA");
+  await expect
+    .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
+    .toBeGreaterThan(-40);
+  await page.keyboard.up("KeyA");
+
+  await dock.getByRole("button", { name: "undock" }).click();
+  await expect(dock).toHaveCount(0);
+  await expect(page.locator("summary", { hasText: "output" })).toBeVisible();
+});
+
 test("the tweaks and the tables fold, under the engine and above the OP-Z; none, no section", async ({ page }) => {
   // supasaw has neither: no tweaks section, no tables section
   await open(page);
@@ -351,16 +392,23 @@ test.describe("an effect under test", () => {
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
     await expect(page.locator("wb-opz")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
-    await expect(page.locator("wb-source").getByRole("region", { name: "mix" })).toBeVisible();
-    await expect(page.locator("wb-source").getByText("drop WAV or AIFF to loop")).toBeVisible();
-    await expect(page.locator("wb-source").getByText(/its sends feed/)).toHaveCount(0);
+    // one line: play, the loop picked, a file to choose, the gain and the lead's mix
+    const source = page.locator("wb-source");
+    await expect(source.getByRole("region", { name: "mix" })).toBeVisible();
+    await expect(source.getByRole("slider", { name: "gain" })).toBeVisible();
+    await expect(source.getByRole("button", { name: "file…" })).toBeVisible();
+    await expect(source.getByText(/its sends feed/)).toHaveCount(0);
+    const play = source.getByRole("button", { name: "play", exact: true });
+    const knob = (await source.getByRole("slider", { name: "level", exact: true }).boundingBox())!;
+    expect(Math.abs(knob.y - (await play.boundingBox())!.y)).toBeLessThan(knob.height);
+    await source.getByRole("combobox", { name: "loop" }).selectOption("groove");
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
-    await page.getByRole("button", { name: "start", exact: true }).click();
+    await play.click();
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
     await page.getByRole("button", { name: "stop", exact: true }).click();
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
 
-    await page.getByRole("group", { name: "source" }).getByRole("button", { name: "engine" }).click();
+    await page.getByRole("group", { name: "source" }).getByRole("button", { name: "synth" }).click();
     await expect(page.locator("wb-opz")).toHaveCount(1);
   });
 
@@ -368,16 +416,17 @@ test.describe("an effect under test", () => {
     await open(page, "engines/vinyl");
     const source = page.locator("wb-source");
     await source.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
-    const start = source.getByRole("button", { name: "start", exact: true });
+    await source.getByRole("combobox", { name: "loop" }).selectOption("groove");
+    const play = source.getByRole("button", { name: "play", exact: true });
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
 
     for (const panic of ["button", "Escape"]) {
-      await start.click();
+      await play.click();
       await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
       if (panic === "button") await page.getByRole("button", { name: "panic" }).click();
       else await page.keyboard.press("Escape");
-      await expect(start).toBeVisible({ timeout: 3_000 });
+      await expect(play).toBeVisible({ timeout: 3_000 });
       await expect.poll(level, { timeout: 5_000 }).toBeLessThan(-59);
     }
   });
@@ -405,12 +454,12 @@ test.describe("an effect under test", () => {
     wav.write("data", 36);
     wav.writeUInt32LE(wav.length - 44, 40);
     await source.locator("input[type=file]").setInputFiles({ name: "silence.wav", mimeType: "audio/wav", buffer: wav });
-    await expect(source.getByRole("button", { name: "groove", exact: true })).toBeVisible();
+    await expect(source.getByRole("combobox", { name: "loop" })).toHaveValue("dropped");
 
-    const start = source.getByRole("button", { name: "start", exact: true });
+    const play = source.getByRole("button", { name: "play", exact: true });
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
-    await start.click();
+    await play.click();
     await expect.poll(level, { intervals: [20], timeout: 10_000 }).toBeGreaterThan(-50);
     await source.getByRole("button", { name: "stop", exact: true }).click();
     await expect.poll(level).toBe(-60);
@@ -430,8 +479,100 @@ test.describe("an effect under test", () => {
         }),
     );
     expect(stoppedPeak).toBe(-60);
-    await start.click();
+    await play.click();
     await expect.poll(level, { intervals: [20], timeout: 10_000 }).toBeGreaterThan(-50);
+  });
+
+  test("on the master: its block on top, FX1 and FX2 in their own folding section after the synth", async ({
+    page,
+  }) => {
+    await open(page, "engines/vinyl");
+    const master = page.getByRole("region", { name: "master · vinyl" });
+    await expect(master.getByRole("slider", { name: "wear" })).toBeVisible();
+    const titles = await page.locator("details > summary h2").allTextContents();
+    expect(titles.map((t) => t.toLowerCase())).toEqual(["tweaks", "presets", "synth", "fx", "global", "output"]);
+    const fxTop = page.getByRole("region", { name: "fx", exact: true });
+    await expect(fxTop.getByRole("combobox", { name: "fx 1 effect" })).toHaveCount(0);
+    const fold = page.locator("details", { has: page.locator("summary", { hasText: "fx" }) });
+    await expect(fold).not.toHaveAttribute("open");
+    await fold.locator("summary").click();
+    await expect(fold.getByRole("combobox", { name: "fx 1 effect" })).toBeVisible();
+    await expect(fold.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();
+    await expect(fold.getByRole("region", { name: "master · vinyl" })).toHaveCount(0);
+    // the switch's two halves touch: no gap between them
+    await page.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
+    const halves = page.getByRole("group", { name: "source" }).getByRole("button");
+    const [a, b] = [(await halves.nth(0).boundingBox())!, (await halves.nth(1).boundingBox())!];
+    expect(Math.abs(b.x - (a.x + a.width))).toBeLessThanOrEqual(1);
+  });
+
+  test("loops the files of dev/bench/loops (the first at first, updated live) or one dropped on the source's line", async ({
+    page,
+  }) => {
+    const file = join(ROOT, "dev/bench/loops/zz-e2e loop.wav");
+    // a second of a loud 220 Hz tone, 16-bit mono
+    const frames = 44_100;
+    const wav = Buffer.alloc(44 + 2 * frames);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(44_100, 24);
+    wav.writeUInt32LE(88_200, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(2 * frames, 40);
+    for (let i = 0; i < frames; i++)
+      wav.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / 44_100) * 16_000), 44 + 2 * i);
+    try {
+      await open(page, "engines/rebound");
+      const source = page.locator("wb-source");
+      // a file dropped on the line while the synth plays: the loop, playing that file
+      const drop = await page.evaluateHandle(
+        (bytes) => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(bytes)], "dropped.wav", { type: "audio/wav" }));
+          return dt;
+        },
+        [...wav],
+      );
+      await source.dispatchEvent("dragenter", { dataTransfer: drop });
+      await expect(source.getByText("drop a WAV or AIFF file to loop it")).toBeVisible();
+      await source.dispatchEvent("drop", { dataTransfer: drop });
+      await expect(source.getByText("drop a WAV or AIFF file to loop it")).toHaveCount(0);
+      const picker = source.getByRole("combobox", { name: "loop" });
+      await expect(picker).toHaveValue("dropped");
+      await expect(picker.locator('optgroup[label="dropped"] option')).toHaveText("dropped.wav");
+
+      // a file saved into the folder shows up in the picker; picked, it plays
+      writeFileSync(file, wav);
+      const folder = picker.locator('optgroup[label="dev/bench/loops"] option');
+      await expect(folder.filter({ hasText: "zz-e2e loop.wav" })).toHaveCount(1, { timeout: 10_000 });
+      await picker.selectOption("zz-e2e loop.wav");
+      const peak = page.getByRole("meter", { name: "left peak" });
+      const level = async () => Number(await peak.getAttribute("aria-valuenow"));
+      await source.getByRole("button", { name: "play", exact: true }).click();
+      await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
+      await source.getByRole("button", { name: "stop", exact: true }).click();
+
+      // a fresh page with nothing picked plays the folder's first file (once the page's own save has gone by)
+      await page.waitForTimeout(600);
+      await page.evaluate(() => {
+        const saved = JSON.parse(localStorage.getItem("zoon-bench:v2") ?? "{}");
+        saved.source.loop = null;
+        localStorage.setItem("zoon-bench:v2", JSON.stringify(saved));
+      });
+      await page.reload();
+      await expect(picker).toHaveValue((await folder.first().getAttribute("value"))!);
+
+      rmSync(file);
+      await expect(folder.filter({ hasText: "zz-e2e loop.wav" })).toHaveCount(0, { timeout: 10_000 });
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 });
 
@@ -445,8 +586,12 @@ test.describe("an effect for the tape track", () => {
     await expect(page.getByRole("combobox", { name: "engine", exact: true })).toHaveValue("engines/gater");
     // The engine heading identifies the track even with the picker closed.
     await expect(page.getByRole("region", { name: "engine" }).locator("h1 .pill")).toHaveText("tape");
-    // tape only: FX1 and FX2 keep their built-in effects, under the tape; no track switch
+    // tape only: FX1 and FX2 keep their built-in effects, in their own folding section after the synth; no track switch
+    const titles = await page.locator("details > summary h2").allTextContents();
+    expect(titles.map((t) => t.toLowerCase())).toEqual(["tables", "presets", "synth", "fx", "global", "output"]);
     const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
+    await expect(fx1).toHaveCount(0);
+    await page.locator("summary", { hasText: "fx" }).click();
     expect((await tape.boundingBox())!.y).toBeLessThan((await fx1.boundingBox())!.y);
     await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeAiff, isAiff } from "../src/audio/audiofile.ts";
 import { FileLoop, GrooveLoop } from "../src/audio/loop.ts";
+import { effectiveLoop, sortLoops } from "../src/model/loops.ts";
 
 const BEAT_120 = 22050;
 
@@ -134,5 +135,18 @@ describe("a dropped AIFF", () => {
     }
     expect(isAiff(new TextEncoder().encode("RIFF....WAVEfmt "))).toBe(false);
     expect(() => decodeAiff(new TextEncoder().encode("RIFF....WAVEfmt "))).toThrow();
+  });
+});
+
+describe("the loops folder", () => {
+  it("plays the pick while the folder has it, else its first file, else the groove", () => {
+    const loops = sortLoops(["b.wav", "notes.txt", "a 10.aiff", "a 9.wav"]);
+    expect(loops).toEqual(["a 9.wav", "a 10.aiff", "b.wav"]);
+    expect(effectiveLoop(null, loops)).toBe("a 9.wav");
+    expect(effectiveLoop("b.wav", loops)).toBe("b.wav");
+    expect(effectiveLoop("gone.wav", loops)).toBe("a 9.wav");
+    expect(effectiveLoop("groove", loops)).toBeNull();
+    expect(effectiveLoop(null, [])).toBeNull();
+    expect(effectiveLoop("b.wav", [])).toBeNull();
   });
 });

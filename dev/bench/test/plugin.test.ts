@@ -8,6 +8,8 @@ import {
   buildKey,
   keysToRebuild,
   listEngines,
+  listLoops,
+  loopPath,
   parseBuildKey,
   ROOT,
   savePreset,
@@ -187,5 +189,18 @@ describe("the dev server's engine plugin", () => {
       JSON.stringify({ ...JSON.parse(readFileSync(join(dir, "plug.json"), "utf8")), presets: "../x.json" }),
     );
     expect(() => savePreset(dir, { slot: 1, index: 0, values, default_octave: 0 })).toThrow(/inside the engine/);
+  });
+
+  it("lists the loops folder's sound files by name and serves only those", () => {
+    const dir = join(work, "loops");
+    mkdirSync(join(dir, "nested.wav"), { recursive: true });
+    for (const f of ["10 beat.wav", "2 beat.AIF", "README.md", ".hidden.wav", "pad.aifc"])
+      writeFileSync(join(dir, f), "x");
+    expect(listLoops(dir)).toEqual(["2 beat.AIF", "10 beat.wav", "pad.aifc"]);
+    expect(listLoops(join(work, "none"))).toEqual([]);
+    expect(loopPath("10 beat.wav", dir)).toBe(join(dir, "10 beat.wav"));
+    for (const name of ["README.md", ".hidden.wav", "nested.wav", "../loops/pad.aifc", "missing.wav", ""]) {
+      expect(loopPath(name, dir)).toBeNull();
+    }
   });
 });

@@ -86,7 +86,7 @@ describe("the controller", () => {
   });
 
   it("routes MIDI to the lead when an effect is under test: its source synth plays, FX1/FX2's knobs still move", async () => {
-    store.set({ source: { kind: "engine", engineId: SYNTH.id, loopGain: 0 } });
+    store.set({ source: { kind: "engine", engineId: SYNTH.id, loopGain: 0, loop: null } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
     expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id }));
@@ -167,7 +167,7 @@ describe("the controller", () => {
 
   it("never offers the engine under test on the other FX track, and moves the build with it", async () => {
     const PP = engine("engines/rebound", "fx");
-    store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id, loopGain: 0 } });
+    store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id, loopGain: 0, loop: null } });
     await bench.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
     expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([PP.id]);
@@ -198,6 +198,60 @@ describe("the controller", () => {
     bench.clearLoopFile();
     expect(store.value.loop.file).toBeNull();
     expect(sent.at(-1)).toEqual({ type: "loopGroove" });
+  });
+
+  it("loops the folder's first file at first, then the one picked, the groove, or the file dropped until another is picked", async () => {
+    /* the browser's decoder, as far as the page uses it: every file one 44.1 kHz frame, its first byte / 8 */
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        async decodeAudioData(data: ArrayBuffer) {
+          const v = new Uint8Array(data)[0]! / 8;
+          return { sampleRate: 44100, length: 1, numberOfChannels: 1, getChannelData: () => new Float32Array([v]) };
+        }
+      },
+    );
+    const files: Record<string, number> = { "a.wav": 1, "b.wav": 2, "drop.wav": 3 };
+    const fetchLoop = vi
+      .spyOn(server, "loop")
+      .mockImplementation(async (name) => new Uint8Array([files[name]!]).buffer);
+    const frames = () => sent.filter((m) => m.type === "loopFile").map((m) => m.type === "loopFile" && m.left[0]);
+    try {
+      store.set({ loops: ["a.wav", "b.wav"], source: { kind: "loop", engineId: null, loopGain: 0, loop: null } });
+      await bench.selectEngine(FX.id);
+      await vi.waitFor(() => expect(store.value.loop.file).toBe("a.wav"));
+      expect(frames()).toEqual([0.125]);
+
+      bench.pickLoop("b.wav");
+      await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
+      expect(store.value.source.loop).toBe("b.wav");
+      // saved again: loaded again; another file saved: nothing to load
+      bench.onLoops({ names: ["a.wav", "b.wav"], changed: "b.wav" });
+      await vi.waitFor(() => expect(frames()).toEqual([0.125, 0.25, 0.25]));
+      bench.onLoops({ names: ["a.wav", "b.wav"], changed: "a.wav" });
+
+      bench.pickLoop("groove");
+      expect(store.value.loop.file).toBeNull();
+      expect(sent.at(-1)).toEqual({ type: "loopGroove" });
+
+      await bench.setLoopFile(new File([new Uint8Array([files["drop.wav"]!])], "drop.wav"));
+      expect(store.value.loop).toMatchObject({ file: "drop.wav", dropped: "drop.wav", playsDropped: true });
+      // the dropped file plays on while the folder changes
+      bench.onLoops({ names: ["b.wav"] });
+      bench.pickLoop("b.wav");
+      await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
+      expect(store.value.loop.playsDropped).toBe(false);
+      bench.pickLoop("dropped");
+      expect(store.value.loop.file).toBe("drop.wav");
+      // a pick gone from the folder: its first file
+      bench.pickLoop("a.wav");
+      await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
+      expect(frames()).toEqual([0.125, 0.25, 0.25, 0.375, 0.25, 0.375, 0.25]);
+      expect(fetchLoop.mock.calls.map((c) => c[0])).toEqual(["a.wav", "b.wav", "b.wav", "b.wav", "b.wav"]);
+    } finally {
+      fetchLoop.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("trims the loop's gain within −24…+6 dB, keeps it with the source and sends it again when the audio starts", async () => {

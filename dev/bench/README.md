@@ -99,28 +99,43 @@ Top to bottom, in one column on a phone:
   loop; velocity, pitch bend that springs back, octave), tempo and the project mixer (drum, synth, punch, master), the
   master track (11: chorus on P1, off at 0, drive, filter, resonance) and MIDI (which channels play).
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
-  (dBFS, exact Q31).
+  (dBFS, exact Q31). A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the envelopes
+  are off at first), and **dock** pins the output to the bottom of the window, always in view while you scroll: one
+  short row (the captions inside the canvases, no voice list), the section gone from the page until **undock**. The
+  viewers and the dock are kept in this browser.
 
 **An effect engine** (kind `fx`) is tested in place, with the page reordered around it: its name, summary and tweaks;
 then its FX block, without a title as the OP-Z for a synth: the engine on FX1 or FX2 (marked with the blue dot; a switch
 moves it; its P1/P2 by plug.json's names, filter, reso, dry level, FX timing and LFO; the other track keeps its picker
 and reset); then **Presets** (slot 0; index 0 is marked "default": the only one the device applies, when the plug is
-picked); then **Synth**, its source, which plays in the lead track's place so the lead's sends feed it:
+picked); then **Synth**, its source, which plays in the lead track's place so the lead's sends feed it. The source is
+one line: **synth** or **loop**, then the synth's picker, or the loop's controls and knobs:
 
-- **engine**: a synth of `engines/` (supasaw at first) on the lead, played by the keys and drawn on the OP-Z with its
-  rows; its FX send to the tested track starts at full. The dev server links it into the effect's module
+- **synth**: a synth of `engines/` (supasaw at first) on the lead, played by the keys and drawn on the OP-Z with its
+  rows under the line; its FX send to the tested track starts at full. The dev server links it into the effect's module
   (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
-- **loop**: zoon's own groove (kick, snare, hats, bass and chord stabs over Am F C G, two bars at the tempo,
-  deterministic) or a WAV/AIFF file dropped or chosen (decoded, its first 60 s resampled to 44.1 kHz; one chosen before
-  the audio started plays once it starts), with **start** and **stop** and a **gain** knob beside the drop area (−24 to
-  +6 dB, clipped at full scale; kept with the source: a mix as quiet as inside the OP-Z, or hotter); it plays through
-  `ws_loop_input`, and the lead's mix row (sends, pan, level) sits under it. For master effects, loop Start/Stop also
-  drives the sequencer transport, so effects that listen for Play (such as vinyl's crackle) follow the loop.
+- **loop**: **play** and **stop**, a picker of what it plays, **file…**, then a **gain** knob (−24 to +6 dB, clipped
+  at full scale; kept with the source: a mix as quiet as inside the OP-Z, or hotter) and the lead's mix (sends, pan,
+  level), all in the line (it wraps on a narrow screen). The picker lists zoon's own groove (kick, snare, hats, bass and
+  chord stabs over Am F C G, two bars at the tempo, deterministic), the WAV/AIFF files of
+  [`dev/bench/loops/`](loops/) (gitignored: your own; the first one by name plays until another is picked, the pick is
+  kept in this browser; adding, removing or saving a file there updates the picker live, and the loop when it is the
+  file playing) and a file dropped anywhere on the line (it shows where it drops; dropped while the synth plays, the
+  source turns to the loop) or chosen with **file…** (this visit only). Every file is decoded, its first 60 s resampled
+  to 44.1 kHz; one chosen before the audio started plays once it starts. It plays through `ws_loop_input`. For master
+  effects, the loop's play and stop also drive the sequencer transport, so effects that listen for Play (such as
+  vinyl's crackle) follow the loop.
 
-Then Global and Output as for any engine.
+Then Global and Output as for any engine. An effect on the **tape** or the **master** has its own block in the FX
+block's place (below), and FX1 and FX2, which keep their built-in effects, fold in their own **FX** section between
+Synth and Global (closed at first).
 
-**An effect for the tape track** (trackmask with `0x400`; a tape-only one plays nowhere else) gets a **tape** block at
-the top of the FX section, above FX1 and FX2, which keep their built-in effects: the tape's two pages as on the OP-Z
+**An effect on the master** (trackmask with `0x800`) gets a **master** block: master's one page, P1 the engine's, P2 the
+OS's drive after it (the engine never reads it), the master filter and resonance; the source plays into the main mix,
+without a send.
+
+**An effect for the tape track** (trackmask with `0x400`; a tape-only one plays nowhere else) gets a **tape** block:
+the tape's two pages as on the OP-Z
 (P1 and P2 by plug.json's names, filter, reso; FX1 send, FX2 send, pan as the return's balance, level: no LFO, no dry
 level), **sequencer** (the play key: tempo-synced effects lock to step and tick while it plays, `ws_transport`),
 **lead marked for tape** (the source synth or the loop feeds the tape and is ducked by it; off, it plays on dry:
@@ -141,8 +156,8 @@ OS-handled bytes read.
 Every control is a knob: drag up or right (Shift: fine), the wheel, or the arrows, Page Up/Down, Home and End when
 focused; double click resets it. The wheel turns a knob unless the page was scrolling (in the last 0.4 s): then the
 page scrolls on past it; a knob the wheel is turning keeps it until the wheel rests. Which sections are open, the
-tempo, mixer, FX timing and effects and an effect's source are kept in this browser, the track, bytes, tweaks, octave
-and snapshots per engine.
+output's viewers and dock, the tempo, mixer, FX timing and effects and an effect's source (and the loop picked) are kept
+in this browser, the track, bytes, tweaks, octave and snapshots per engine.
 
 The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
 speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
@@ -160,30 +175,37 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | Path | |
 |---|---|
-| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode) |
+| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`bench:loops` when it changes) |
 | [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file) and AIFF decoding (`audiofile.ts`) |
-| [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the status dot, the contract's messages (unit-tested) |
+| [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the status dot, the contract's messages (unit-tested) |
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
-| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope`, `wb-log` (the status popover) |
+| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope` (the output, its viewers and dock), `wb-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the zoon wordmark, light and dark |
+| [loops/](loops/) | your own loops for an effect's loop source (gitignored but for its README) |
 
 Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin,
 FX1/FX2's lists and reset, the loop and AIFF decoding, the controller (a build loaded once, a stale one dropped, MIDI
-routed to an effect's source, focus loss, a loop file chosen before the audio, a worklet that takes bytes only), the
+routed to an effect's source, focus loss, a loop file chosen before the audio, the loops folder's first file, the one
+picked, the groove and a dropped file, a worklet that takes bytes only), the loops folder's listing and serving, what
+is kept (the loop picked, the output's dock and viewers), the
 errors that count as a crash, and the WebAssembly build against opzsim, panic, the effects' bytes, a source synth and
 two builds of one effect at the same time included; CI runs them with wasi-sdk),
 `npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit; CI runs the Chromium project: a
 note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
-octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, an effect under test (the sections' order, the
-FX1/FX2 switch, the engine and loop sources, the loop started and stopped, its presets), an effect for the tape (its
-two pages, the tape keys, the step grid and its playhead, the sequencer, the lead marked for tape, the ducker), the
+octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the output's viewers and its dock (remembered),
+an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played
+and stopped, a file of `dev/bench/loops` added live, picked and played, the folder's first one at first, a file dropped
+on the source's line, its presets), an effect on the master (its block on top, FX1/FX2 in their own folding section,
+the source switch's halves joined), an effect for the tape (its two pages, FX1/FX2 in their folding section, the tape
+keys, the step grid and its playhead, the sequencer, the lead marked for tape, the ducker), the
 arp track's page and a held
 key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the engines by kind and the
 encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`, removed after)
 the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase with × on the hovered row only, and
 write mode writes presets.json and turns off). `npx playwright install webkit` once for the WebKit run. `node
 dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
-snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode, fx-mode-top and
-fx-mode-loop PNGs while `npm run bench` runs (the engine's own files are never written).
+snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode, fx-mode-top, fx-mode-loop
+and output-dock PNGs while `npm run bench` runs (the engine's own files are never written; the engine needs tweaks for
+the snapshots menu: `engines/bonze`).
