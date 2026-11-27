@@ -240,14 +240,17 @@ export class OzEnginesView extends LitElement {
         font-weight: 700;
         font-size: var(--text-xs);
       }
-      .status.experimental {
-        border-color: var(--warn);
-        color: var(--warn);
-      }
       .spec h3 .status {
         border-color: currentColor;
         color: inherit;
         opacity: 0.8;
+      }
+      .status.experimental,
+      .spec h3 .status.experimental {
+        border-color: var(--yellow-fill);
+        background: var(--yellow-fill);
+        color: var(--on-yellow);
+        opacity: 1;
       }
 
       /* what each knob does, page by page: the page's LED by its name, a bar of its light down its knobs */

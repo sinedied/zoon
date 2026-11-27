@@ -157,8 +157,11 @@ export const base = css`
     color: var(--ink-2);
     max-width: 62ch;
   }
+  /* a caution: ink text beside the yellow warning sign */
   .note.warn {
-    color: var(--warn);
+    color: var(--ink);
+    padding-left: 24px;
+    background: var(--warn-sign) no-repeat 0 0.16em / 16px 16px;
   }
   .note.error {
     color: var(--red);

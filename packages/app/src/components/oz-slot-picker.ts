@@ -98,9 +98,10 @@ export class OzSlotPicker extends LitElement {
         display: inline-flex;
         padding: 2px var(--s2);
         margin-right: var(--s2);
-        border: 1px solid var(--warn);
+        border: 1px solid var(--yellow-fill);
         border-radius: var(--radius-round);
-        color: var(--warn);
+        background: var(--yellow-fill);
+        color: var(--on-yellow);
         font-stretch: 75%;
         font-weight: 700;
         font-size: var(--text-xs);
