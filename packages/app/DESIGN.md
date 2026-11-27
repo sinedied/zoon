@@ -16,8 +16,8 @@ colors:
   dial-blue: "#3b7cf0"
   dial-yellow: "#f6c700"
   dial-red: "#e8392c"
-  warn: "#a14800"
-  warn-dark: "#ff9d4d"
+  warn: "#6f5400"
+  warn-dark: "#ffd84a"
   led-white: "#ffffff"
   led-green: "#19b06a"
   led-purple: "#8f5ce0"
@@ -137,9 +137,8 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
   OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
   knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
-- **The Warn Rule:** a caution in words (what this browser can't do, "experimental", "dev server") is amber-orange
-  text (`--warn`: `#a14800` light, 4.9:1 on aluminium; `#ff9d4d` dark), the badges a 1px `--warn` outline. Never a
-  dial colour: yellow means "will change", and yellow text is unreadable on aluminium.
+- **The Warn Rule:** a caution in words (what this browser can't do, "experimental", "dev server") is `--warn` text
+  (`#6f5400` light, 5.8:1 on aluminium; `#ffd84a` dark), the badges a 1px `--warn` outline. Under review.
 
 ## Typography
 

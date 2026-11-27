@@ -4,7 +4,7 @@
  * Colour is the OP-Z's four dials only, one meaning each:
  *   green = safe / kept / zoon engine, blue = selected / info / your samples,
  *   yellow = will change, red = destructive / error.
- * Warnings (a caution in words: experimental, can't on this browser) are amber-orange text, never a dial colour.
+ * Warnings (a caution in words: experimental, can't on this browser) use --warn.
  */
 
 @font-face {
@@ -67,7 +67,7 @@
   --yellow-fill: #f6c700;
   --red: #c4271d;
   --red-fill: #e8392c;
-  --warn: #a14800;
+  --warn: #6f5400;
 
   /* the page LEDs (sound, envelope, lfo, mix): physical light, the same in both themes */
   --led-white: #ffffff;
@@ -101,7 +101,7 @@
     --yellow-fill: #f6c700;
     --red: #ff7066;
     --red-fill: #e8392c;
-    --warn: #ff9d4d;
+    --warn: #ffd84a;
 
     --focus: #74a6ff;
     --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 0.7);

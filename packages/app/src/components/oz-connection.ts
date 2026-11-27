@@ -63,13 +63,6 @@ export class OzConnection extends LitElement {
       .way h3 {
         font-size: var(--text-md);
       }
-      .demo {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--s3);
-      }
       ol {
         margin: 0;
         padding: 0;
@@ -188,9 +181,9 @@ export class OzConnection extends LitElement {
         </div>
       </section>
       <hr class="rule" />
-      <section class="way demo">
-        <p class="note">No OP-Z at hand? Try a demo one, right in this page.</p>
-        <button class="btn" @click=${this.#demo}>try the demo op-z</button>
+      <section class="way">
+        <h3>no op-z at hand?</h3>
+        <div class="row"><button class="btn" @click=${this.#demo}>try the demo op-z</button></div>
       </section>
     </div>`;
   }
