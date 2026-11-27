@@ -1,6 +1,7 @@
 /**
- * Backups kept in this browser (IndexedDB `zoon`). Each record holds the zip as a Blob plus its manifest, so the
- * library can list and inspect backups without unzipping them.
+ * Backups kept in this browser (IndexedDB `zoon`). Each record holds the zip's bytes plus its manifest, so the
+ * library can list and inspect backups without unzipping them. Bytes, not a Blob: WebKit (Safari, the iOS Web MIDI
+ * browsers) refuses to store Blobs in IndexedDB. Records stored as Blobs by older versions still read.
  */
 
 import type { BackupManifest } from "@zoon/core";
@@ -17,7 +18,7 @@ export interface BackupRecord {
 }
 
 interface StoredBackup extends BackupRecord {
-  zip: Blob;
+  zip: ArrayBuffer | Blob;
 }
 
 const DB_NAME = "zoon";
@@ -67,14 +68,14 @@ export async function listBackups(): Promise<BackupRecord[]> {
 }
 
 export async function saveBackup(record: BackupRecord, zip: Uint8Array): Promise<void> {
-  const blob = new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" });
-  await done((await tx(BACKUPS, "readwrite")).put({ ...record, zip: blob } satisfies StoredBackup));
+  const bytes = zip.slice().buffer;
+  await done((await tx(BACKUPS, "readwrite")).put({ ...record, zip: bytes } satisfies StoredBackup));
 }
 
 export async function getBackupZip(id: string): Promise<Uint8Array> {
   const stored = (await done((await tx(BACKUPS, "readonly")).get(id))) as StoredBackup | undefined;
   if (!stored) throw new Error("This backup is no longer in the browser.");
-  return new Uint8Array(await stored.zip.arrayBuffer());
+  return new Uint8Array(stored.zip instanceof ArrayBuffer ? stored.zip : await stored.zip.arrayBuffer());
 }
 
 export async function renameBackup(id: string, label: string): Promise<void> {

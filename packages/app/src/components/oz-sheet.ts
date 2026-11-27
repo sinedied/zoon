@@ -10,10 +10,13 @@ export class OzSheet extends LitElement {
     open: { type: Boolean, reflect: true },
     heading: { type: String },
     dismissible: { type: Boolean },
+    actions: { state: true },
   };
   declare open: boolean;
   declare heading: string;
   declare dismissible: boolean;
+  /** Something sits in the actions slot (else the footer is hidden). */
+  declare actions: boolean;
 
   static styles = [
     base,
@@ -78,8 +81,12 @@ export class OzSheet extends LitElement {
         padding: var(--s3) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
         border-top: 1px solid var(--rule);
       }
-      .foot:not(:has(::slotted(*))) {
+      .foot[hidden] {
         display: none;
+      }
+      /* no footer: the body keeps clear of the home indicator */
+      .body:has(+ .foot[hidden]) {
+        padding-bottom: calc(var(--s5) + env(safe-area-inset-bottom));
       }
       @media (min-width: 720px) {
         dialog {
@@ -110,6 +117,7 @@ export class OzSheet extends LitElement {
     this.open = false;
     this.heading = "";
     this.dismissible = true;
+    this.actions = false;
   }
 
   get #dialog(): HTMLDialogElement | null {
@@ -157,7 +165,14 @@ export class OzSheet extends LitElement {
         }
       </div>
       <div class="body"><slot></slot></div>
-      <div class="foot"><slot name="actions"></slot></div>
+      <div class="foot" ?hidden=${!this.actions}>
+        <slot
+          name="actions"
+          @slotchange=${(e: Event) => {
+            this.actions = (e.target as HTMLSlotElement).assignedElements().length > 0;
+          }}
+        ></slot>
+      </div>
     </dialog>`;
   }
 }
