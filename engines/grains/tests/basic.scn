@@ -1,8 +1,8 @@
-# grains: 254 smears but never holds; 255 captures a chord and dropping one step releases it.
+# grains: P1 at half then full grains a chord; with no hold, it goes silent soon after each chord stops.
 source engines/supasaw
 chain on
 tempo 120
-steps 56
+steps 32
 tail 0.2
 mixer master 0
 mixer punch 0
@@ -10,20 +10,14 @@ track lead
 param release 0
 note 0 C4 8 106
 note 0 G4 8 100
-note 14 E4 8 106
-note 14 B4 8 100
-note 32 G4 8 106
-note 32 C5 8 100
+note 16 E4 8 106
+note 16 B4 8 100
 track master
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
-param p1 254 2
-param p1 255 18
-param p1 254 28
-param p1 255 36
-param p1 0 46
-expect silence 11 13
-expect sound 24 27
-expect silence 30 31
-expect sound 42 45
-expect silence 52 55
+param p1 128 0
+param p1 255 12
+expect sound 1 7
+expect silence 11 15
+expect sound 17 23
+expect silence 27 31
 expect peak_below 0

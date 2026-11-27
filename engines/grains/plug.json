@@ -2,7 +2,7 @@
   "name": "grains",
   "kind": "fx",
   "master": true,
-  "summary": "Smear the live mix, then hold a short stereo slice at full P1.",
+  "summary": "Blend overlapping grains of the last few dozen milliseconds into the live mix.",
   "memoryslot": 80,
   "engine_version": 1,
   "plug": {
@@ -11,26 +11,25 @@
     "name": "grains",
     "trackmask": 2048,
     "flags": 0,
-    "parameter_names": ["freeze", "drive"]
+    "parameter_names": ["grains", "drive"]
   },
   "presets": "presets.json",
   "tweaks": [
-    { "name": "grain_time", "default": 46, "min": 12, "max": 60, "unit": "ms", "description": "Length of each grain" },
     {
-      "name": "scatter",
-      "default": 100,
-      "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "How far grain starts wander within the frozen slice"
+      "name": "grain_time",
+      "default": 46,
+      "min": 12,
+      "max": 60,
+      "unit": "ms",
+      "description": "Length of each grain"
     },
     {
-      "name": "smear_mix",
+      "name": "mix",
       "default": 79,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "Wet mix below full P1; the freeze itself is always fully wet"
+      "description": "Wet mix at full P1; P1 scales it down to dry at zero"
     }
   ]
 }

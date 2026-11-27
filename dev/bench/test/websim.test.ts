@@ -458,11 +458,11 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("captures Grains on byte 255 without waiting for smoothing and releases on byte 254", () => {
+  it("keeps Grains following the live mix at full P1, with no hold", () => {
     const e = loadEngine(join(paths().engines, "grains"));
-    const wasm = buildWasm(e, join(work, "grains-trigger.wasm"));
+    const wasm = buildWasm(e, join(work, "grains-follow.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [254, 0, ...PRESET.slice(2)] });
+    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [255, 0, ...PRESET.slice(2)] });
     const run = (blocks: number, sample: number) => {
       let last = 0;
       for (let b = 0; b < blocks; b++) {
@@ -471,73 +471,55 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       }
       return last;
     };
-    const signal = 0x08000000;
-    run(100, signal);
+    expect(run(512, 0x08000000)).toBeGreaterThan(0);
+    // The longest grain lag is 52 ms (36 blocks) and a grain lasts 46 ms, so 100 blocks after the input stops is silent.
     expect(run(100, 0)).toBe(0);
-
-    ws.ws_param(P.p1, 128);
-    run(512, signal);
-    ws.ws_param(P.p1, 255);
-    // At 200 blocks the rolling buffer would have overwritten the entire signal.
-    expect(run(200, 0)).toBeGreaterThan(signal / 2);
-    expect(run(900, 0)).toBeGreaterThan(signal / 2);
-    ws.ws_param(P.p1, 254);
-    expect(run(52, 0)).toBe(0);
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("retunes Grains' live grain time, scatter, and smear mix without reloading", () => {
+  it("retunes Grains' live grain time and mix without reloading", () => {
     const e = loadEngine(join(paths().engines, "grains"));
     const wasm = buildWasm(e, join(work, "grains-tweaks.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [200, 0, ...PRESET.slice(2)] });
-    const set = (name: string, value: number) => {
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    const start = () => instantiate(module, { track: TRACK.master, params: [200, 0, ...PRESET.slice(2)] });
+    const set = (ws: Ws, name: string, value: number) => {
       const index = e.manifest.tweaks?.findIndex((d) => d.name === name) ?? -1;
       expect(index).toBeGreaterThanOrEqual(0);
       ws.ws_tweak(index, value);
     };
+    const reference = start();
+    const tuned = start();
     let frame = 0;
     const tone = () => {
-      const input = inputBlock(ws);
+      const input = new Int32Array(2 * BLOCK_FRAMES);
       for (let i = 0; i < BLOCK_FRAMES; i++) {
-        const sample = Math.round(0x08000000 * Math.sin((2 * Math.PI * frame++) / 113));
-        input[2 * i] = input[2 * i + 1] = sample;
+        input[2 * i] = input[2 * i + 1] = Math.round(0x08000000 * Math.sin((2 * Math.PI * frame++) / 113));
       }
-      return { input: input.slice(), output: renderBlock(ws) };
+      const outputs = [reference, tuned].map((ws) => {
+        inputBlock(ws).set(input);
+        return renderBlock(ws).slice();
+      });
+      return { input, reference: outputs[0]!, tuned: outputs[1]! };
     };
     for (let b = 0; b < 100; b++) tone();
     const wet = tone();
-    expect(wet.output).not.toEqual(wet.input);
-    set("smear_mix", 0);
+    expect(wet.tuned).not.toEqual(wet.input);
+    expect(wet.tuned).toEqual(wet.reference);
+
+    set(tuned, "grain_time", 12);
+    let changed = false;
+    for (let b = 0; b < 40; b++) {
+      const block = tone();
+      changed ||= block.tuned.some((v, i) => v !== block.reference[i]);
+    }
+    expect(changed).toBe(true);
+
+    set(tuned, "mix", 0);
     for (let b = 0; b < 120; b++) tone();
     const dry = tone();
-    expect(dry.output).toEqual(dry.input);
-
-    const silentInput = () => {
-      inputBlock(ws).fill(0);
-      return renderBlock(ws);
-    };
-    const repeatsAtHalfGrain = (ms: number) => {
-      for (let b = 0; b < 120; b++) silentInput();
-      const lag = Math.floor((ms * 44_100) / 2_000);
-      const blocks = Math.ceil((2 * lag) / BLOCK_FRAMES);
-      const samples = new Int32Array(blocks * BLOCK_FRAMES);
-      for (let b = 0; b < blocks; b++) {
-        const block = silentInput();
-        for (let i = 0; i < BLOCK_FRAMES; i++) samples[b * BLOCK_FRAMES + i] = block[2 * i]!;
-      }
-      expect(peak(samples)).toBeGreaterThan(0x01000000);
-      return samples.every((sample, i) => i < lag || sample === samples[i - lag]);
-    };
-    ws.ws_param(P.p1, 255);
-    set("scatter", 0);
-    set("grain_time", 12);
-    expect(repeatsAtHalfGrain(12)).toBe(true);
-    set("grain_time", 60);
-    expect(repeatsAtHalfGrain(60)).toBe(true);
-    set("scatter", 100);
-    expect(repeatsAtHalfGrain(60)).toBe(false);
-    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+    expect(dry.tuned).toEqual(dry.input);
+    for (const ws of [reference, tuned]) expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
   it("stages Vinyl's Wear without bleed at bytes 128 and 192", () => {

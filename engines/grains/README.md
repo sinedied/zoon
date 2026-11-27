@@ -1,15 +1,11 @@
 # grains
 
-Turn **P1 Freeze** up to smear the stereo mix with overlapping grains. Only at full clockwise (255)
-does Freeze hold the last 93 ms of the mix, including any delay or reverb already playing. Turn down
-even one step to resume capturing live audio, or all the way to zero to return to the dry mix.
+Turn **P1 Grains** up to blend overlapping grains into the stereo mix, from a faint shimmer to a stuttering smear.
+Each grain replays the mix from about 39 or 52 ms earlier, alternating, including any delay or reverb already
+playing. Grains always follows the live mix: it never holds or loops, so it falls silent shortly after the music
+stops. It joins about 93 ms after leaving zero, once its buffer is full.
 
-Try grabbing a chord just before it ends, or catch a drum hit and change what's playing while it's held.
-It's a texture, not a synced beat repeat. It needs to hear a full slice after turning up from zero before
-it can hold.
-
-Workbench tweaks: **Grain Time** (12–60 ms, default 46) controls the grain length, **Scatter** controls
-how far grain starts wander in the held slice (0 repeats one position), and **Smear Mix** controls the
-wet blend below maximum P1 (0 leaves the mix dry until Freeze engages).
+Workbench tweaks: **Grain Time** (12–60 ms, default 46) sets the grain length, from a buzz to distinct fragments.
+**Mix** (default 79%) sets the wet blend at full P1.
 
 First-pass master prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
