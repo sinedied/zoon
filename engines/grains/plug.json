@@ -24,6 +24,59 @@
       "description": "Length of each grain"
     },
     {
+      "name": "delay",
+      "default": 3918,
+      "min": 100,
+      "max": 8000,
+      "decimals": 2,
+      "unit": "ms",
+      "description": "How far back the first of each pair of grains replays the mix"
+    },
+    {
+      "name": "alternate",
+      "default": 1306,
+      "min": 0,
+      "max": 4000,
+      "decimals": 2,
+      "unit": "ms",
+      "description": "Extra lag of every other grain: the two lags make the stutter"
+    },
+    {
+      "name": "scatter",
+      "default": 0,
+      "min": 0,
+      "max": 4000,
+      "decimals": 2,
+      "unit": "ms",
+      "description": "Random extra lag per grain, up to this much: 0 repeats the same lags"
+    },
+    {
+      "name": "pitch",
+      "default": 0,
+      "min": -120,
+      "max": 120,
+      "decimals": 1,
+      "unit": "st",
+      "description": "Grain playback pitch; lags are pushed back where needed so a grain never overtakes the live mix"
+    },
+    {
+      "name": "stereo",
+      "default": 0,
+      "min": 0,
+      "max": 2000,
+      "decimals": 2,
+      "unit": "ms",
+      "description": "Extra lag of the right channel's grains, for width"
+    },
+    {
+      "name": "feedback",
+      "default": 0,
+      "min": 0,
+      "max": 90,
+      "unit": "%",
+      "description": "Grains fed back into the buffer: denser smears, and pitch shifts that keep climbing or falling"
+    },
+    {
       "name": "mix",
       "default": 79,
       "min": 0,
