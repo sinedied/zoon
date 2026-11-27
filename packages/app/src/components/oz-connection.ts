@@ -77,16 +77,6 @@ export class OzConnection extends LitElement {
       .switch span.on {
         color: var(--ink);
       }
-      /* a tip for either way: a quiet fill, not a caution */
-      .tip {
-        margin: 0;
-        max-width: 62ch;
-        padding: var(--s3) var(--s4);
-        border-radius: var(--radius-key);
-        background: var(--surface-2);
-        font-size: var(--text-sm);
-        color: var(--ink-2);
-      }
       ol {
         margin: 0;
         padding: 0;
@@ -186,6 +176,7 @@ export class OzConnection extends LitElement {
     return html`<oz-sheet
       .open=${s.connectOpen}
       heading=${c.status === "on" ? "connected" : "connect your op-z"}
+      subheading=${c.status === "on" ? "" : "Close teenage engineering's OP-Z app first."}
       @close=${() => app.closeConnect()}
     >
       ${c.status === "on" ? this.#connected() : this.#ways()}
@@ -214,7 +205,6 @@ export class OzConnection extends LitElement {
         </label>
         <div class="way">
           ${way === "usb" ? this.#usbSteps() : this.#bluetoothSteps()}
-          <p class="tip">Close teenage engineering's OP-Z app first, to avoid conflicts.</p>
           ${c.status === "error" && c.via === way ? html`<p class="note error" role="alert">${c.error}</p>` : null}
           ${note ? html`<p class="note warn">${note}</p>` : null}
           <div class="row">

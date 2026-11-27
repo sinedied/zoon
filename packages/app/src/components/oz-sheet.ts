@@ -1,4 +1,4 @@
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, nothing } from "lit";
 import { base } from "../styles/shared.ts";
 
 /**
@@ -9,11 +9,14 @@ export class OzSheet extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
     heading: { type: String },
+    subheading: { type: String },
     dismissible: { type: Boolean },
     actions: { state: true },
   };
   declare open: boolean;
   declare heading: string;
+  /** One quiet line under the heading: what holds for everything in the sheet. */
+  declare subheading: string;
   declare dismissible: boolean;
   /** Something sits in the actions slot (else the footer is hidden). */
   declare actions: boolean;
@@ -55,9 +58,19 @@ export class OzSheet extends LitElement {
         padding: var(--s4) var(--s4) var(--s3) var(--s5);
         border-bottom: 1px solid var(--rule);
       }
-      .head h2 {
+      .title {
         flex: 1;
+        display: grid;
+        gap: var(--s1);
+        min-width: 0;
+      }
+      .head h2 {
         font-size: var(--text-lg);
+      }
+      .head p {
+        margin: 0;
+        font-size: var(--text-sm);
+        color: var(--ink-3);
       }
       .close {
         width: var(--tap);
@@ -116,6 +129,7 @@ export class OzSheet extends LitElement {
     super();
     this.open = false;
     this.heading = "";
+    this.subheading = "";
     this.dismissible = true;
     this.actions = false;
   }
@@ -154,9 +168,17 @@ export class OzSheet extends LitElement {
   };
 
   render() {
-    return html`<dialog aria-labelledby="t" @cancel=${this.#onCancel} @click=${this.#onClick}>
+    return html`<dialog
+      aria-labelledby="t"
+      aria-describedby=${this.subheading ? "d" : nothing}
+      @cancel=${this.#onCancel}
+      @click=${this.#onClick}
+    >
       <div class="head">
-        <h2 id="t">${this.heading}</h2>
+        <div class="title">
+          <h2 id="t">${this.heading}</h2>
+          ${this.subheading ? html`<p id="d">${this.subheading}</p>` : null}
+        </div>
         ${
           this.dismissible
             ? html`<button class="btn quiet close" @click=${this.#close} aria-label="close">
