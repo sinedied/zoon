@@ -23,12 +23,31 @@ import {
   isTapeFx,
   linkedEngine,
   offeredOn,
-  pickerLabel,
   startEngine,
 } from "../src/model/engines.ts";
 
 const work = mkdtempSync(join(tmpdir(), "zoon-bench-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+function engine(name: string, kind: EngineInfo["kind"], trackmask = 0): EngineInfo {
+  const dir = `engines/${name}`;
+  return {
+    id: dir,
+    dir,
+    name,
+    kind,
+    presets: [],
+    manifest: {
+      name,
+      kind,
+      summary: "",
+      memoryslot: 0,
+      engine_version: 1,
+      plug: { name, id: 62000, version: 1, trackmask, flags: 0, parameter_names: ["p1", "p2"] },
+      presets: "presets.json",
+    },
+  };
+}
 
 describe("the dev server's engine plugin", () => {
   it("lists active engines only", () => {
@@ -49,18 +68,12 @@ describe("the dev server's engine plugin", () => {
     expect(listEngines().every((e) => e.id.startsWith("engines/"))).toBe(true);
   });
 
-  it("groups the engines by kind, synth, drum, fx, without an empty group", () => {
-    const e = (id: string, kind: EngineInfo["kind"]) => ({ id, kind }) as EngineInfo;
+  it("groups the engines by kind without an empty group", () => {
     expect(engineGroups([]).length).toBe(0);
-    expect(engineGroups([e("engines/supasaw", "synth")]).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([
+    expect(engineGroups([engine("supasaw", "synth")]).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([
       ["synth", ["engines/supasaw"]],
     ]);
-    const all = [
-      e("engines/verb", "fx"),
-      e("engines/kick", "drum"),
-      e("engines/saw", "synth"),
-      e("engines/pad", "synth"),
-    ];
+    const all = [engine("verb", "fx"), engine("kick", "drum"), engine("saw", "synth"), engine("pad", "synth")];
     expect(engineGroups(all).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([
       ["synth", ["engines/saw", "engines/pad"]],
       ["drum", ["engines/kick"]],
@@ -73,8 +86,7 @@ describe("the dev server's engine plugin", () => {
     expect(linkedEngine("?x=1&engine=engines/gater")).toBe("engines/gater");
     expect(linkedEngine("?engine=")).toBeNull();
     expect(linkedEngine("")).toBeNull();
-    const e = (id: string, kind: EngineInfo["kind"]) => ({ id, kind }) as EngineInfo;
-    const all = [e("engines/verb", "fx"), e("engines/kick", "drum"), e("engines/saw", "synth")];
+    const all = [engine("verb", "fx"), engine("kick", "drum"), engine("saw", "synth")];
     expect(startEngine(all, "engines/kick", "engines/verb")?.id).toBe("engines/kick");
     expect(startEngine(all, "engines/gone", "engines/verb")?.id).toBe("engines/verb");
     expect(startEngine(all, null, "engines/gone")?.id).toBe("engines/saw");
@@ -83,19 +95,21 @@ describe("the dev server's engine plugin", () => {
     expect(engineQuery("?x=1&engine=kick", "engines/saw")).toBe("?x=1&engine=saw");
   });
 
-  it("marks the tape and master effects: [tape], [master] in the picker's text", () => {
-    const fx = (name: string, trackmask?: number) =>
-      ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
+  it("separates send, tape, and master FX with one entry per engine", () => {
+    const fx = (name: string, trackmask?: number) => engine(name, "fx", trackmask);
     const tape = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500), fx("push", 0x800)];
     expect(tape.map(isTapeFx)).toEqual([true, false, false, true, false]);
     expect(tape.map(isMasterFx)).toEqual([false, false, false, false, true]);
-    expect(tape.map(pickerLabel)).toEqual(["gater [tape]", "rebound", "any", "both [tape]", "push [master]"]);
+    expect(engineGroups(tape).map(({ kind, engines }) => [kind, engines.map((e) => e.name)])).toEqual([
+      ["fx", ["rebound", "any"]],
+      ["tape fx", ["gater", "both"]],
+      ["master fx", ["push"]],
+    ]);
     expect(isTapeFx({ ...tape[0]!, kind: "synth" })).toBe(false);
   });
 
   it("offers FX1/FX2 the effects their trackmask names, never a tape- or master-only one or the engine under test", () => {
-    const fx = (name: string, trackmask?: number) =>
-      ({ id: `engines/${name}`, name, kind: "fx", manifest: { plug: { trackmask } } }) as unknown as EngineInfo;
+    const fx = (name: string, trackmask?: number) => engine(name, "fx", trackmask);
     const all = [fx("gater", 0x400), fx("rebound", 0x300), fx("any"), fx("both", 0x500), fx("push", 0x800)];
     expect(fxEnginesFor(all, 8).map((e) => e.name)).toEqual(["rebound", "any", "both"]);
     expect(fxEnginesFor(all, 9).map((e) => e.name)).toEqual(["rebound", "any"]);

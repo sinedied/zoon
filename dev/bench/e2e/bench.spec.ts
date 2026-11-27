@@ -43,6 +43,16 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect(page.getByText("ABI checks: 0 errors")).toBeVisible();
 });
 
+test("the desktop engine picker groups send, tape, and master FX", async ({ page }) => {
+  await open(page);
+  const picker = page.getByRole("combobox", { name: "engine", exact: true });
+  await expect(picker.locator('optgroup[label="fx"] option[value="engines/space"]')).toHaveText("space");
+  await expect(picker.locator('optgroup[label="tape fx"] option[value="engines/gater"]')).toHaveText("gater");
+  await expect(picker.locator('optgroup[label="master fx"] option[value="engines/push"]')).toHaveText("push");
+  await picker.selectOption("engines/push");
+  await expect(picker).toHaveValue("engines/push");
+});
+
 test("an FX key table follows the selected tape key", async ({ page }) => {
   await open(page, "engines/gater");
   const tape = page.getByRole("region", { name: "tape · gater" });
@@ -362,10 +372,8 @@ test.describe("an effect for the tape track", () => {
     await open(page, "engines/gater");
     const tape = page.getByRole("region", { name: "tape · gater" });
     await expect(tape).toBeVisible();
-    // marked as a tape effect: in the picker's text, a pill by its name
-    await expect(page.getByRole("combobox", { name: "engine", exact: true }).locator("option:checked")).toHaveText(
-      "gater [tape]",
-    );
+    await expect(page.getByRole("combobox", { name: "engine", exact: true })).toHaveValue("engines/gater");
+    // The engine heading identifies the track even with the picker closed.
     await expect(page.getByRole("region", { name: "engine" }).locator("h1 .pill")).toHaveText("tape");
     // tape only: FX1 and FX2 keep their built-in effects, under the tape; no track switch
     const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
@@ -556,24 +564,11 @@ test.describe("on a phone", () => {
       expect(sheet.y).toBeGreaterThanOrEqual(b.y + b.height);
       expect(Math.abs(sheet.x + sheet.width - (b.x + b.width))).toBeLessThanOrEqual(2);
       for (const o of await options.all()) expect((await o.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      // grouped by kind in the order synth, drum, fx, and a kind without an engine has no group
+      // the same ordered groups as the desktop picker, with tape and master FX under their own labels
       const groups = await list.getByRole("group").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-      const kinds = new Set(
-        readdirSync(join(ROOT, "engines"), { withFileTypes: true })
-          .filter((d) => d.isDirectory())
-          .map((d) => {
-            try {
-              return (JSON.parse(readFileSync(join(ROOT, "engines", d.name, "plug.json"), "utf8")) as { kind: string })
-                .kind;
-            } catch {
-              return null;
-            }
-          }),
-      );
-      expect(groups).toEqual(["synth", "drum", "fx"].filter((k) => kinds.has(k)));
-      // a tape effect has its pill, the others none
-      await expect(list.locator('[data-id="engines/gater"] .pill')).toHaveText("tape");
-      await expect(list.locator('[data-id="engines/supasaw"] .pill')).toHaveCount(0);
+      expect(groups).toEqual(["synth", "drum", "fx", "tape fx", "master fx"]);
+      await expect(list.getByRole("group", { name: "tape fx" }).getByRole("option", { name: "gater" })).toBeVisible();
+      await expect(list.getByRole("group", { name: "master fx" }).getByRole("option", { name: "push" })).toBeVisible();
       // the current engine is marked and has the focus; the foot says what MIDI is doing
       const current = list.locator('[aria-selected="true"]');
       await expect(current).toHaveCount(1);

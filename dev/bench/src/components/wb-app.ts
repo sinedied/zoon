@@ -5,7 +5,7 @@ import logo from "../assets/zoon.svg";
 import logoDark from "../assets/zoon-dark.svg";
 import { bench } from "../bench.ts";
 import { ARCHIVO, brandPlacement, LETTERS } from "../model/brand.ts";
-import { type EngineInfo, engineGroups, isMasterFx, isTapeFx, pickerLabel } from "../model/engines.ts";
+import { type EngineInfo, engineGroups, isMasterFx, isTapeFx } from "../model/engines.ts";
 import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
@@ -30,7 +30,7 @@ const NARROW = 640;
 const TINY = 370;
 const BRAND = brandPlacement(ARCHIVO);
 
-/** A tape effect's mark next to its name (the native picker writes "[tape]" instead). */
+/** Marks beside the name of the selected engine. */
 const TAPE_PILL = html`<span class="pill" title="an effect for the tape track">tape</span>`;
 const MASTER_PILL = html`<span class="pill" title="an effect for the master track, in place on the main mix">master</span>`;
 const pill = (e: EngineInfo) => (isTapeFx(e) ? TAPE_PILL : isMasterFx(e) ? MASTER_PILL : "");
@@ -668,7 +668,7 @@ export class WbApp extends LitElement {
     }
   };
 
-  /** The narrow nav's menu: the engines as a list by kind (synth, drum, fx), MIDI's state at the foot. */
+  /** The narrow nav's menu: the same groups as the native picker, MIDI's state at the foot. */
   #menu() {
     const s = this.#state.value;
     const m = s.midi;
@@ -688,7 +688,6 @@ export class WbApp extends LitElement {
               >
                 <span class="mark" aria-hidden="true"></span>
                 <span class="name">${x.name}</span>
-                ${pill(x)}
               </div>`;
             })}
           </div>`,
@@ -713,7 +712,7 @@ export class WbApp extends LitElement {
       >
         ${engineGroups(s.engines).map(
           (g) => html`<optgroup label=${g.kind}>
-            ${g.engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${pickerLabel(x)}</option>`)}
+            ${g.engines.map((x) => html`<option value=${x.id} ?selected=${x.id === s.engineId}>${x.name}</option>`)}
           </optgroup>`,
         )}
       </select>

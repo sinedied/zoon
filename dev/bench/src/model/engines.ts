@@ -55,22 +55,23 @@ export interface PresetRequest {
 
 export const EVENTS = { build: "bench:build", engines: "bench:engines" } as const;
 
-/** The engine list's groups, in this order. */
-export const ENGINE_KINDS: readonly EngineKind[] = ["synth", "drum", "fx"];
+const ENGINE_GROUPS = ["synth", "drum", "fx", "tape fx", "master fx"] as const;
+type EngineGroup = (typeof ENGINE_GROUPS)[number];
 
-/** The engines by kind (synth, drum, fx); a kind without an engine has no group. */
-export function engineGroups(engines: readonly EngineInfo[]): Array<{ kind: EngineKind; engines: EngineInfo[] }> {
-  return ENGINE_KINDS.map((kind) => ({ kind, engines: engines.filter((e) => e.kind === kind) })).filter(
+/** Each engine appears once, with tape and master effects separate from ordinary sends. */
+export function engineGroups(engines: readonly EngineInfo[]): Array<{ kind: EngineGroup; engines: EngineInfo[] }> {
+  const groupOf = (e: EngineInfo): EngineGroup => (isMasterFx(e) ? "master fx" : isTapeFx(e) ? "tape fx" : e.kind);
+  return ENGINE_GROUPS.map((kind) => ({ kind, engines: engines.filter((e) => groupOf(e) === kind) })).filter(
     (g) => g.engines.length > 0,
   );
 }
 
-/** An effect that plays on the tape track (trackmask bit 0x400, plug.json "tape"): the picker marks it "tape". */
+/** An effect that plays on the tape track (trackmask bit 0x400, plug.json "tape"). */
 export function isTapeFx(e: EngineInfo): boolean {
   return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x400) !== 0;
 }
 
-/** An effect that plays on the master track (trackmask bit 0x800, plug.json "master"): the picker marks it "master". */
+/** An effect that plays on the master track (trackmask bit 0x800, plug.json "master"). */
 export function isMasterFx(e: EngineInfo): boolean {
   return e.kind === "fx" && ((e.manifest.plug?.trackmask ?? 0) & 0x800) !== 0;
 }
@@ -87,11 +88,6 @@ export function offeredOn(e: EngineInfo, track: number): boolean {
 /** The zoon effects FX1 (8) or FX2 (9) offers beside the engine under test (never that one: it has its track). */
 export function fxEnginesFor(engines: readonly EngineInfo[], track: number, testing?: string | null): EngineInfo[] {
   return engines.filter((e) => e.id !== testing && offeredOn(e, track));
-}
-
-/** An engine's name in a native select, which can't hold a pill: "gater [tape]" for a tape effect, "push [master]". */
-export function pickerLabel(e: EngineInfo): string {
-  return isTapeFx(e) ? `${e.name} [tape]` : isMasterFx(e) ? `${e.name} [master]` : e.name;
 }
 
 /** The engine a page URL links to: `?engine=supasaw` or `?engine=engines/supasaw` → "engines/supasaw". */
