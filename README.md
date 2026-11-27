@@ -122,7 +122,7 @@ npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && 
 
 The device steps need the Blackfin toolchain, which [`dev/toolchain/setup.sh`](dev/toolchain/setup.sh) builds into
 `~/opt/bfin-elf` (about 6 minutes). `npm run dev` also embeds work-in-progress builds, so you can try them on an
-OP-Z, and its device page can turn the OP-Z's verbose log on (engine and CPU errors in `system.log`). AI agents get
+OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). AI agents get
 the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run bench` opens the [workbench](dev/bench/README.md): the engine's C and

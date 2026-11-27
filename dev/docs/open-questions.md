@@ -104,7 +104,7 @@ pan sweeps, then the pitch extremes together on note 127. It ends with all notes
 (P1/P2 128, LFO off).
 
 1. Spare project, fresh backup (`opz ab snapshot`), the engine on the lead track, MIDI in enabled for it.
-2. Verbose log on: the dev app's device page (`npm run dev`), "verbose log", turn on.
+2. Verbose log on: `npm run opz -- verbose-log on` (TE's app closed).
 3. `npm run opz -- ab run stress --engine engines/supasaw`. Each segment is printed as it starts.
 4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power
    off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share
