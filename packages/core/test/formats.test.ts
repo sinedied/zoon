@@ -64,8 +64,8 @@ describe("settings", () => {
     const grid = slotGrid(slotMap, plugs);
     expect(grid).toHaveLength(12);
     expect(grid.every((t) => t.length === 10)).toBe(true);
-    expect(grid[0][0]).toMatchObject({ track: 0, slot: 1, plugId: 101, name: "demo-kick-1", origin: "te" });
-    expect(grid[3][3]).toMatchObject({ name: "my-sample-1", origin: "user-sample" });
+    expect(grid[0][0]).toMatchObject({ track: 0, slot: 1, plugId: 101, name: "TeKicks", origin: "te" });
+    expect(grid[3][3]).toMatchObject({ name: "my-kit", origin: "user-sample" });
     expect(grid[4][0]).toMatchObject({ name: "analog", origin: "te" });
     expect(grid[8][9]).toMatchObject({ plugId: null, name: "", origin: "empty" });
     expect(grid[10][0]).toMatchObject({ name: "tape" });
@@ -100,8 +100,9 @@ describe("settings", () => {
   it("finds the problems that make a slot map unsafe", () => {
     expect(slotMapProblems(slotMap, plugs, slotMap)).toEqual([]);
     const sample = userSamplePlugId(DEMO_USER_SAMPLES[0].name);
-    expect(slotMapProblems(setCell(slotMap, 3, 4, 101), plugs, slotMap)[0]).toMatch(/my-sample-1.*without a slot/);
-    expect(slotMapProblems(setCell(setCell(slotMap, 3, 4, 101), 3, 1, sample), plugs, slotMap)).toEqual([]);
+    expect(slotMapProblems(setCell(slotMap, 3, 4, 101), plugs, slotMap)[0]).toMatch(/my-kit.*without a slot/);
+    expect(slotMapProblems(setCell(slotMap, 3, 4, 101), plugs, slotMap, { release: new Set([sample]) })).toEqual([]);
+    expect(slotMapProblems(setCell(setCell(slotMap, 3, 4, 101), 3, 5, sample), plugs, slotMap)).toEqual([]);
     expect(slotMapProblems(setCell(slotMap, 0, 1, 777), plugs, slotMap)[0]).toMatch(/not on the OP-Z/);
     const dangling = setCell(slotMap, 0, 1, 777); // the device itself holds a cell naming a missing plug
     expect(slotMapProblems(setCell(dangling, 0, 2, 101), plugs, dangling)).toEqual([]);
@@ -114,8 +115,8 @@ describe("settings", () => {
     const problems = slotMapProblems(setCell(slotMap, 4, 1, 62010), bad, slotMap);
     expect(problems.join()).toMatch(/sample pack that is not on the OP-Z/);
     expect(problems.join()).toMatch(/shares memory slot 27 with engines\/analoga.engine/);
-    expect(unassignedUserSamples(setCell(slotMap, 3, 9, null), plugs).map((p) => p.samples)).toEqual([
-      "samplepacks/user/my-sample-2.aif",
+    expect(unassignedUserSamples(setCell(slotMap, 5, 10, null), plugs).map((p) => p.samples)).toEqual([
+      "samplepacks/user/my-sample.aif",
     ]);
   });
 

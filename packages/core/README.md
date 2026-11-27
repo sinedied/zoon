@@ -95,8 +95,8 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 `FakeOpz` (`fake.transport()`, `files`, `slotMap()`, `plugs()`, `mode`, `active`, `presets`: patch presets until a
 restart, then the user presets of `config/userPresets.dat`, `inject(fault)`), `demoState()` (a
-factory-like unit: every drum and synth slot full, three user samples on the sample track, ten projects, six with
-used patterns; `isDemoBackup(backup)` recognises a backup of it, so it is never taken for a real OP-Z's) and `FakeDisk` (`new FakeDisk(fake)` enters content mode and shows its disk; `eject()` imports it back
+factory-like unit: three of TE's kits on each drum track, every synth slot full, a user sample kit in sample slot 4
+and a user sample in lead slot 10, ten projects, six with used patterns; `isDemoBackup(backup)` recognises a backup of it, so it is never taken for a real OP-Z's) and `FakeDisk` (`new FakeDisk(fake)` enters content mode and shows its disk; `eject()` imports it back
 like the OP-Z: projects, config (only files the device has, `userPresets.dat` always), slot folders, then deletes user
 samples in no slot). Faults: lost parts both ways,
 corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.

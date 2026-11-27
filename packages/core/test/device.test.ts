@@ -15,7 +15,7 @@ describe("Opz reads", () => {
     const s = await opz.readSettings();
     expect(bytesEqual(s.plugs, fake.files.get("settings/plugs.json")!)).toBe(true);
     expect(s.slotMap.tracks).toHaveLength(12);
-    expect(s.plugsFile.plugs.length).toBeGreaterThan(40);
+    expect(s.plugsFile.plugs.length).toBeGreaterThan(30);
     expect(bytesEqual(await opz.readProject(3), fake.project(3))).toBe(true);
     expect(await opz.readActive()).toEqual({ project: 4, pattern: 2 });
   });
@@ -61,21 +61,25 @@ describe("Opz.writeSlotMap", () => {
     expect(fake.syncCount).toBe(0);
   });
 
-  it("refuses to orphan a user sample or use an unknown plug", async () => {
+  it("refuses to orphan a user sample unless released, or to use an unknown plug", async () => {
     const { fake, opz } = rig();
     const s = await opz.readSettings();
     const orphan = setCell(s.slotMap, 3, DEMO_USER_SAMPLES[0].slot, 101);
     const e = await rejection(opz.writeSlotMap(orphan, s.slotConfiguration));
     expect(e).toBeInstanceOf(OpzRefusedError);
-    expect(e.message).toMatch(/my-sample-1.*without a slot/);
+    expect(e.message).toMatch(/my-kit.*without a slot/);
     await expect(opz.writeSlotMap(setCell(s.slotMap, 0, 1, 99999), s.slotConfiguration)).rejects.toThrow(
       /not on the OP-Z/,
     );
     expect(fake.syncCount).toBe(0);
-    // moving the sample to another slot is fine
-    const moved = setCell(setCell(s.slotMap, 3, 4, 101), 3, 1, userSamplePlugId(DEMO_USER_SAMPLES[0].name));
+    // moving the sample to another slot is fine, and so is a sample the user chose to replace
+    const sample = userSamplePlugId(DEMO_USER_SAMPLES[0].name);
+    const moved = setCell(setCell(s.slotMap, 3, 4, 101), 3, 5, sample);
     await opz.writeSlotMap(moved, s.slotConfiguration);
     expect(fake.syncCount).toBe(1);
+    const after = await opz.readSettings();
+    await opz.writeSlotMap(setCell(after.slotMap, 3, 5, null), after.slotConfiguration, { releaseSamples: [sample] });
+    expect(fake.syncCount).toBe(2);
   });
 
   it("rolls back when the read-back differs", async () => {

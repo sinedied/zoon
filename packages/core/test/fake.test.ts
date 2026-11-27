@@ -15,7 +15,7 @@ import {
 import { FakeDisk } from "../src/fake/disk.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
 import { parseProject, projectPath } from "../src/formats/project.ts";
-import { getCell, slotMapProblems, unassignedUserSamples } from "../src/formats/settings.ts";
+import { getCell, setCell, slotMapProblems, unassignedUserSamples } from "../src/formats/settings.ts";
 import { emptyUserPresets } from "../src/formats/userpresets.ts";
 import { FileSession } from "../src/session.ts";
 import { decodePlayState, readPlayState } from "../src/statesync.ts";
@@ -29,13 +29,19 @@ describe("demo state", () => {
     const plugs = fake.plugs();
     expect(slotMapProblems(map, plugs, map)).toEqual([]);
     expect(unassignedUserSamples(map, plugs)).toEqual([]);
-    for (let t = 0; t < 8; t++) for (let s = 1; s <= 10; s++) expect(getCell(map, t, s)).not.toBeNull();
+    for (let t = 0; t < 4; t++) for (let s = 1; s <= 3; s++) expect(getCell(map, t, s)).not.toBeNull();
+    expect(getCell(map, 0, 4)).toBeNull(); // TE's kits in drum slots 1–3 only
+    for (let t = 4; t < 8; t++) for (let s = 1; s <= 10; s++) expect(getCell(map, t, s)).not.toBeNull();
     expect(getCell(map, 8, 7)).toBeNull();
     expect(map.tracks.find((t) => t.index === 9)?.packs.map((p) => p.id)).not.toContain(30); // delay: fx 1 only
     expect(getCell(map, 10, 1)).toBe(DEMO_TAPE_PLUG);
-    expect(getCell(map, 3, 4)).toBe(crc32(utf8("samplepacks/user/my-sample-1.aif")));
+    expect(getCell(map, 3, 4)).toBe(crc32(utf8("samplepacks/user/my-kit.aif")));
+    expect(getCell(map, 5, 10)).toBe(crc32(utf8("samplepacks/user/my-sample.aif")));
     const users = plugs.plugs.filter((p) => p.flags & 2);
-    expect(users.map((p) => p.samples)).toHaveLength(3);
+    expect(users.map((p) => p.engine).sort()).toEqual([
+      "engines/sampleplayergain.engine",
+      "engines/synthsampler.engine",
+    ]);
     for (const u of users) expect(fake.files.has(u.samples)).toBe(true);
     const used = Array.from(
       { length: 10 },
@@ -51,12 +57,12 @@ describe("demo state", () => {
     const fake = new FakeOpz(demoState(), { clock: new VirtualClock() });
     expect(isDemoBackup({ files: fake.files })).toBe(true);
     const plugs = fake.plugs();
-    const real = plugs.plugs.map((p) =>
-      p.samples.startsWith("samplepacks/demo-") ? { ...p, samples: `samplepacks/pack${p.id}.aif` } : p,
-    );
+    // TE's kits under TE's own ids (121, 125, 134…) are a real OP-Z's
+    const real = plugs.plugs.map((p) => (p.id >= 101 && p.id <= 112 ? { ...p, id: p.id + 40 } : p));
     expect(isDemoPlugs({ ...plugs, plugs: real })).toBe(false);
-    // the same made-up names under other ids are not the demo's
-    expect(isDemoPlugs({ ...plugs, plugs: plugs.plugs.map((p) => ({ ...p, id: p.id + 1000 })) })).toBe(false);
+    // an earlier demo's made-up packs still are the demo's
+    const old = [1, 2, 3].map((s) => ({ ...plugs.plugs[0]!, id: 100 + s, samples: `samplepacks/demo-kick-${s}.aif` }));
+    expect(isDemoPlugs({ ...plugs, plugs: old })).toBe(true);
     expect(isDemoBackup({ files: new Map() })).toBe(false);
   });
 });
@@ -98,11 +104,10 @@ describe("FakeOpz", () => {
     await expect(opz.readSettings()).rejects.toThrow(OpzTimeoutError);
     const plugs = fake.plugs();
     const map = fake.slotMap();
-    map.tracks[3].packs = map.tracks[3].packs.filter((p) => p.slot !== 9);
-    fake.writeSettings(plugs, map);
-    expect(fake.leaveContentMode()).toEqual(["samplepacks/user/my-sample-2.aif"]);
+    fake.writeSettings(plugs, setCell(map, 3, 4, null));
+    expect(fake.leaveContentMode()).toEqual(["samplepacks/user/my-kit.aif"]);
     expect(fake.mode).toBe("normal");
-    expect(fake.plugs().plugs.some((p) => p.samples.endsWith("my-sample-2.aif"))).toBe(false);
+    expect(fake.plugs().plugs.some((p) => p.samples.endsWith("my-kit.aif"))).toBe(false);
   });
 
   it("works on real time too (the demo)", async () => {
@@ -148,6 +153,7 @@ describe("StateSync play state", () => {
 describe("FakeDisk", () => {
   it("shows the content-mode view of the device", async () => {
     const fake = new FakeOpz(demoState(), { clock: new VirtualClock() });
+    fake.writeSettings(fake.plugs(), setCell(fake.slotMap(), 0, 10, 101)); // TeKicks twice
     const disk = new FakeDisk(fake);
     expect(fake.mode).toBe("content");
     expect((await listDir(disk)).map((e) => e.name)).toEqual([
@@ -158,9 +164,9 @@ describe("FakeDisk", () => {
       "samplepacks",
     ]);
     const sample = await getDir(disk, "samplepacks/4-sample/04");
-    expect((await listDir(sample!)).map((e) => e.name)).toEqual(["my-sample-1.aif"]);
-    expect(await readDiskFile(disk, "samplepacks/1-kick/10/~demo-kick-1.aif")).toEqual(new Uint8Array(0));
-    expect((await readDiskFile(disk, "samplepacks/1-kick/01/demo-kick-1.aif"))!.length).toBeGreaterThan(100);
+    expect((await listDir(sample!)).map((e) => e.name)).toEqual(["my-kit.aif"]);
+    expect(await readDiskFile(disk, "samplepacks/1-kick/10/~TeKicks.aif")).toEqual(new Uint8Array(0));
+    expect((await readDiskFile(disk, "samplepacks/1-kick/01/TeKicks.aif"))!.length).toBeGreaterThan(100);
     expect(await listDir((await getDir(disk, "samplepacks/5-bass/01"))!)).toEqual([]);
     expect(bytesEqual((await readDiskFile(disk, "config/userPresets.dat"))!, emptyUserPresets())).toBe(true);
     expect(bytesEqual((await readDiskFile(disk, projectPath(3)))!, fake.project(3))).toBe(true);
@@ -175,10 +181,10 @@ describe("FakeDisk", () => {
     project[4 + 516] = 99;
     await writeDiskFile(disk, projectPath(9), project);
     await writeDiskFile(disk, "config/general.json", utf8('{"backlit_keys":true}'));
-    // a new sample in kick slot 2 (replacing a factory pack), the user's sample 2 taken out of its slot
-    await removeDiskFile(disk, "samplepacks/1-kick/02/demo-kick-2.aif");
+    // a new sample in kick slot 2 (replacing a factory pack), the user's kit taken out of its slot
+    await removeDiskFile(disk, "samplepacks/1-kick/02/redKicks.aif");
     await writeDiskFile(disk, "samplepacks/1-kick/02/new-kick.aif", demoAiff(77));
-    await removeDiskFile(disk, "samplepacks/4-sample/09/my-sample-2.aif");
+    await removeDiskFile(disk, "samplepacks/4-sample/04/my-kit.aif");
     const report = disk.eject();
     expect(fake.mode).toBe("normal");
     expect(report.projects).toEqual([9]);
@@ -187,9 +193,9 @@ describe("FakeDisk", () => {
     expect(report.newSamples).toEqual([{ id: newId, path: "samplepacks/user/new-kick.aif" }]);
     expect(report.slots).toEqual([
       { track: 0, slot: 2, before: 102, after: newId },
-      { track: 3, slot: 9, before: userSamplePlugId(DEMO_USER_SAMPLES[1].name), after: null },
+      { track: 3, slot: 4, before: userSamplePlugId(DEMO_USER_SAMPLES[0].name), after: null },
     ]);
-    expect(report.removedSamples).toEqual(["samplepacks/user/my-sample-2.aif"]);
+    expect(report.removedSamples).toEqual(["samplepacks/user/my-kit.aif"]);
     expect(parseProject(fake.project(9)).tempo).toBe(99);
     expect(getCell(fake.slotMap(), 0, 2)).toBe(newId);
     expect(fake.plugs().plugs.find((p) => p.id === newId)).toMatchObject({

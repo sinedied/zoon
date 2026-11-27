@@ -27,8 +27,17 @@ import {
 import { bundle, rejection, rig } from "./helpers.ts";
 
 const NOW = () => new Date("2026-11-03T12:00:00.000Z");
-const SAMPLE_1 = userSamplePlugId(DEMO_USER_SAMPLES[0].name);
-const SAMPLE_2 = userSamplePlugId(DEMO_USER_SAMPLES[1].name);
+const SAMPLE_1 = userSamplePlugId(DEMO_USER_SAMPLES[0].name); // my-kit, sample slot 4
+const SAMPLE_2 = userSamplePlugId("my-sample-2.aif");
+const SAMPLE_3 = userSamplePlugId("my-sample-3.aif");
+
+/** The demo with two more of the user's samples on the sample track, in slots 9 and 10. */
+function samplesRig(): ReturnType<typeof rig> {
+  const r = rig();
+  r.fake.addUserSample("my-sample-2.aif", new Uint8Array(64).fill(2), 3, 9);
+  r.fake.addUserSample("my-sample-3.aif", new Uint8Array(64).fill(3), 3, 10);
+  return r;
+}
 
 /** The settings as the fake holds them, without a MIDI session (the fake may be in content mode). */
 function settingsOf(r: ReturnType<typeof rig>): DeviceSettings {
@@ -124,7 +133,7 @@ describe("planRestore + runRestore", () => {
   });
 
   it("skips cells of samples the OP-Z lost, and never orphans the samples it has", async () => {
-    const r = rig();
+    const r = samplesRig();
     const backup = await backupOf(r);
     // sample 1 is gone from the device; sample 2 moved to slot 5 and a new sample took slot 9
     r.fake.enterContentMode();
@@ -139,13 +148,13 @@ describe("planRestore + runRestore", () => {
     const plan = planRestore(await readSnapshot(r.opz), backup);
     expect(plan.blocked).toEqual([]);
     const warnings = plan.warnings.join("\n");
-    expect(warnings).toMatch(/sample slot 4: your sample "my-sample-1" is not on the OP-Z any more/);
+    expect(warnings).toMatch(/sample slot 4: your sample "my-kit" is not on the OP-Z any more/);
     expect(warnings).toMatch(
       /Your sample "fresh" moves to sample slot 4: the backup puts another sound in sample slot 9/,
     );
     expect(getCell(plan.nextSlotMap, 3, 4)).toBe(added.id);
     expect(getCell(plan.nextSlotMap, 3, 9)).toBe(SAMPLE_2);
-    expect(getCell(plan.nextSlotMap, 3, 5)).toBe(105 + 30);
+    expect(getCell(plan.nextSlotMap, 3, 5)).toBeNull();
     const result = await runRestore(r.opz, plan);
     expect(result.ok).toBe(true);
     expect(r.fake.leaveContentMode()).toEqual([]); // nothing would be deleted by content mode
@@ -153,6 +162,11 @@ describe("planRestore + runRestore", () => {
 
   it("blocks when a current sample would have no free slot left", async () => {
     const r = rig();
+    let full = r.fake.slotMap();
+    for (let t = 0; t < 4; t++) {
+      for (let s = 1; s <= 10; s++) if (getCell(full, t, s) === null) full = setCell(full, t, s, 101 + 3 * t);
+    }
+    r.fake.writeSettings(r.fake.plugs(), full);
     const backup = await backupOf(r);
     r.fake.enterContentMode();
     r.fake.addUserSample("fresh.aif", new Uint8Array(64).fill(1), 3, 1);
@@ -194,7 +208,7 @@ describe("planRestore + runRestore", () => {
 
 describe("disk restore (full restore, content mode)", () => {
   it("brings lost samples, config and projects back through the disk, then the slots over MIDI", async () => {
-    const r = rig();
+    const r = samplesRig();
     const quick = await backupOf(r);
     await r.opz.textCommand("restart-into-content");
     const full = await addDiskToBackup(quick, new FakeDisk(r.fake));
@@ -220,7 +234,7 @@ describe("disk restore (full restore, content mode)", () => {
     const plan = await planDiskRestore(disk, full, settings);
     expect(plan.blocked).toEqual([]);
     expect(plan.writes.map((w) => [w.kind, w.path])).toEqual([
-      ["user-sample", "samplepacks/4-sample/04/my-sample-1.aif"],
+      ["user-sample", "samplepacks/4-sample/04/my-kit.aif"],
       ["user-sample", "samplepacks/4-sample/09/my-sample-2.aif"],
       ["config", "config/general.json"],
       ["project", projectPath(7)],
@@ -246,7 +260,7 @@ describe("disk restore (full restore, content mode)", () => {
   });
 
   it("counts a sample in several slots: overwriting all of them is refused", async () => {
-    const r = rig();
+    const r = samplesRig();
     // the backup has my-sample-2 in sample slot 9 and my-sample-3 in slot 10
     const quick = await backupOf(r);
     await r.opz.textCommand("restart-into-content");
@@ -255,7 +269,7 @@ describe("disk restore (full restore, content mode)", () => {
     // now a new sample sits in slots 9 and 10 (the second shows as ~x.aif); 2 and 3 are gone
     r.fake.enterContentMode();
     const plugs = r.fake.plugs();
-    plugs.plugs = plugs.plugs.filter((p) => p.id !== SAMPLE_2 && p.id !== userSamplePlugId(DEMO_USER_SAMPLES[2].name));
+    plugs.plugs = plugs.plugs.filter((p) => p.id !== SAMPLE_2 && p.id !== SAMPLE_3);
     r.fake.writeSettings(plugs, r.fake.slotMap());
     const x = r.fake.addUserSample("x.aif", new Uint8Array(64).fill(3), 3, 9);
     r.fake.writeSettings(r.fake.plugs(), setCell(r.fake.slotMap(), 3, 10, x.id));
@@ -273,13 +287,13 @@ describe("disk restore (full restore, content mode)", () => {
     await r.opz.textCommand("restart-into-content");
     const full = await addDiskToBackup(quick, new FakeDisk(r.fake));
     r.fake.leaveContentMode();
-    // a new sample now sits where my-sample-1 was in the backup, and my-sample-1 is gone
+    // a new sample now sits where my-kit was in the backup, and my-sample-1 is gone
     r.fake.enterContentMode();
     const plugs = r.fake.plugs();
     plugs.plugs = plugs.plugs.filter((p) => p.id !== SAMPLE_1);
     r.fake.writeSettings(plugs, r.fake.slotMap());
     r.fake.addUserSample("fresh.aif", new Uint8Array(64).fill(1), 3, 4);
-    r.fake.files.delete("samplepacks/user/my-sample-1.aif");
+    r.fake.files.delete("samplepacks/user/my-kit.aif");
     r.fake.leaveContentMode();
     const settings = await r.opz.readSettings();
     const disk = new FakeDisk(r.fake);

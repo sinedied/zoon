@@ -1,9 +1,9 @@
 /**
- * A factory-like OP-Z for the demo and the tests: every drum and synth slot filled, TE's effects on fx 1 and the same
- * without delay on fx 2 (slots 7–10 free), TE's tape on tape slot 1 and chorus on master slot 1 (a second chorus plug
- * registered in no slot),
- * three of the user's own samples on the sample track (one in slot 4), ten projects (1–6 with used patterns) and the
- * content-mode config files. Plug ids, sample names and contents are made up; TE engine names appear only as strings.
+ * A factory-like OP-Z for the demo and the tests: three of TE's kits in slots 1–3 of each drum track (the rest empty),
+ * every synth slot filled, TE's effects on fx 1 and the same without delay on fx 2 (slots 7–10 free), TE's tape on
+ * tape slot 1 and chorus on master slot 1, two of the user's own samples (a kit in sample slot 4, a sample in lead
+ * slot 10), ten projects (1–6 with used patterns) and the content-mode config files. Plug ids and sample contents are
+ * made up; TE's engine and pack names appear only as strings.
  */
 
 import { utf8 } from "../bytes.ts";
@@ -64,11 +64,17 @@ const MEMORY: Record<string, number> = {
   tapetwo: 9,
 };
 const DRUMS = ["kick", "snare", "perc", "sample"];
-/** The user's own samples on the demo unit: file name and sample-track slot. */
-export const DEMO_USER_SAMPLES: readonly { name: string; slot: number }[] = [
-  { name: "my-sample-1.aif", slot: 4 },
-  { name: "my-sample-2.aif", slot: 9 },
-  { name: "my-sample-3.aif", slot: 10 },
+/** TE's kits in drum slots 1–3, by track, as a factory unit has them (`samplepacks/<name>.aif`). */
+const KITS: readonly (readonly string[])[] = [
+  ["TeKicks", "redKicks", "CuckooKicks"],
+  ["TeSnares", "redSnares", "CuckooSnares"],
+  ["TePercs", "redPerc", "CuckooPerc"],
+  ["TeFX", "redFX", "CuckooFX"],
+];
+/** The user's own samples on the demo unit: a kit on the sample track, a sample on the lead track. */
+export const DEMO_USER_SAMPLES: readonly { name: string; track: number; slot: number }[] = [
+  { name: "my-kit.aif", track: 3, slot: 4 },
+  { name: "my-sample.aif", track: 5, slot: 10 },
 ];
 export const DEMO_TAPE_PLUG = 38;
 export const DEMO_MASTER_PLUG = 39;
@@ -78,26 +84,30 @@ export function userSamplePlugId(name: string): number {
   return crc32(utf8(`samplepacks/user/${name}`));
 }
 
-/** A demo factory pack's plug id (TE range) for drum track t, slot s. */
-function packId(t: number, s: number): number {
-  return 100 + t * 10 + s;
+/** A demo kit's plug id (101–112): never the one TE gives that pack (71, 121–145), so the demo stands out. */
+function packId(t: number, k: number): number {
+  return 101 + t * 3 + k;
 }
 
-/** The made-up file of a demo factory pack: no real OP-Z has one (TE's packs are `samplepacks/<Name>.aif`). */
-function packFile(t: number, s: number): string {
-  return `samplepacks/demo-${DRUMS[t]}-${s}.aif`;
+function packFile(t: number, k: number): string {
+  return `samplepacks/${KITS[t]![k]}.aif`;
+}
+
+/** Earlier demos' made-up packs (`samplepacks/demo-kick-1.aif`, plug 101): their backups may still be around. */
+function isOldDemoPack(p: DevicePlug): boolean {
+  const m = /^samplepacks\/demo-(kick|snare|perc|sample)-(\d+)\.aif$/.exec(p.samples);
+  return m !== null && p.id === 100 + DRUMS.indexOf(m[1]!) * 10 + Number(m[2]);
 }
 
 /**
- * Whether these plugs are the demo OP-Z's: at least three of its made-up factory packs, each under its own plug id.
- * A backup of the demo must never be taken for a backup of a real OP-Z, let alone restored on one.
+ * Whether these plugs are the demo OP-Z's: at least three of its kits, each under its demo plug id (or an earlier
+ * demo's made-up packs). A backup of the demo must never be taken for a backup of a real OP-Z, let alone restored on
+ * one.
  */
 export function isDemoPlugs(plugs: PlugsFile): boolean {
+  const kits = new Map(KITS.flatMap((names, t) => names.map((_, k) => [packFile(t, k), packId(t, k)] as const)));
   let hits = 0;
-  for (const p of plugs.plugs) {
-    const m = /^samplepacks\/demo-(kick|snare|perc|sample)-(\d+)\.aif$/.exec(p.samples);
-    if (m && p.id === packId(DRUMS.indexOf(m[1]!), Number(m[2]))) hits += 1;
-  }
+  for (const p of plugs.plugs) if (kits.get(p.samples) === p.id || isOldDemoPack(p)) hits += 1;
   return hits >= 3;
 }
 
@@ -121,36 +131,29 @@ export function demoState(): FakeState {
   }));
   const plugs: DevicePlug[] = [];
   const tracks: SlotTrack[] = [];
-  DRUMS.forEach((_name, t) => {
-    const packs: { id: number; slot: number }[] = [];
-    for (let s = 1; s <= 10; s++) {
-      const mine = t === 3 ? DEMO_USER_SAMPLES.find((u) => u.slot === s) : undefined;
-      if (mine) {
-        packs.push({ id: userSamplePlugId(mine.name), slot: s });
-        continue;
-      }
-      if (t === 0 && s === 10) {
-        packs.push({ id: packId(0, 1), slot: s }); // the same pack twice: content mode shows ~name.aif
-        continue;
-      }
-      const id = packId(t, s);
-      const samples = packFile(t, s);
+  KITS.forEach((names, t) => {
+    const packs = names.map((_, k) => {
+      const id = packId(t, k);
+      const samples = packFile(t, k);
       plugs.push({ id, engine: "engines/sampleplayergain.engine", samples, flags: 0, version: 1 });
       files.set(samples, demoAiff(id));
-      packs.push({ id, slot: s });
-    }
+      return { id, slot: k + 1 };
+    });
     tracks.push({ index: t, packs });
   });
-  for (const u of DEMO_USER_SAMPLES) {
-    const samples = `samplepacks/user/${u.name}`;
-    const id = userSamplePlugId(u.name);
-    plugs.push({ id, engine: "engines/sampleplayergain.engine", samples, flags: 2, version: 1 });
-    files.set(samples, demoAiff(id % 1000, 400));
-  }
   SYNTHS.forEach((name, i) => {
     plugs.push({ id: i + 1, engine: `engines/${name}.engine`, samples: "", flags: 0, version: 25 });
   });
   for (let t = 4; t <= 7; t++) tracks.push({ index: t, packs: SYNTHS.map((_, i) => ({ id: i + 1, slot: i + 1 })) });
+  for (const u of DEMO_USER_SAMPLES) {
+    const samples = `samplepacks/user/${u.name}`;
+    const id = userSamplePlugId(u.name);
+    const engine = u.track < 4 ? "engines/sampleplayergain.engine" : "engines/synthsampler.engine";
+    plugs.push({ id, engine, samples, flags: 2, version: 1 });
+    files.set(samples, demoAiff(id % 1000, 400));
+    const track = tracks.find((t) => t.index === u.track)!;
+    track.packs = [...track.packs.filter((p) => p.slot !== u.slot), { id, slot: u.slot }];
+  }
   FX.forEach((name, i) => {
     plugs.push({ id: 30 + i, engine: `engines/${name}.engine`, samples: "", flags: 1, version: 3 });
   });

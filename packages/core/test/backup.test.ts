@@ -69,12 +69,11 @@ describe("quickBackup", () => {
     expect(s.projects[9].usedPatterns).toEqual([]);
     expect(s.userSamples.map((u) => u.slot).sort((a, b) => a!.slot - b!.slot)).toEqual([
       { track: 3, slot: 4 },
-      { track: 3, slot: 9 },
-      { track: 3, slot: 10 },
+      { track: 5, slot: 10 },
     ]);
     expect(s.engines).toEqual([{ name: "zoo_lead", plugId: 62001, version: 1 }]);
     expect(backupEngines(b)[0].engine).toEqual(zoo.engine);
-    expect(b.manifest.warnings).toEqual([samplesWarning(3)]);
+    expect(b.manifest.warnings).toEqual([samplesWarning(2)]);
   });
 
   it("without projects, holds the settings and the engines only, and comes back from its zip", async () => {
@@ -121,7 +120,7 @@ describe("quickBackup", () => {
   it("points to content mode for the user's samples in slots", async () => {
     const b = await quickBackup(rig().opz, { app: "test", now: NOW });
     expect(b.manifest.warnings).toEqual([
-      "Your 3 samples aren't in the backup. To keep them, copy the OP-Z's disk in content mode: switch it on while holding track.",
+      "Your 2 samples aren't in the backup. To keep them, copy the OP-Z's disk in content mode: switch it on while holding track.",
     ]);
     const empty = rig({ files: new Map() });
     expect((await quickBackup(empty.opz, { app: "test", now: NOW })).manifest.warnings).toBeUndefined();
@@ -198,23 +197,22 @@ describe("full backup with the content-mode disk", () => {
       "disk/config/general.json",
       "disk/config/midi.json",
       "disk/config/userPresets.dat",
-      "disk/samplepacks/4-sample/04/my-sample-1.aif",
-      "disk/samplepacks/4-sample/09/my-sample-2.aif",
-      "disk/samplepacks/4-sample/10/my-sample-3.aif",
+      "disk/samplepacks/4-sample/04/my-kit.aif",
+      "disk/samplepacks/6-lead/10/my-sample.aif",
     ]);
     const kinds = full.manifest.summary.disk!.slots.reduce<Record<string, number>>((m, s) => {
       m[s.kind] = (m[s.kind] ?? 0) + 1;
       return m;
     }, {});
-    expect(kinds).toEqual({ factory: 36, duplicate: 1, "user-sample": 3 });
-    expect(full.manifest.summary.userSamples[0].file).toBe("disk/samplepacks/4-sample/04/my-sample-1.aif");
+    expect(kinds).toEqual({ factory: 12, "user-sample": 2 });
+    expect(full.manifest.summary.userSamples.map((u) => u.file).sort()).toEqual(diskFiles.slice(4));
     expect(steps.at(-1)).toBe(94);
     const back = await backupFromZip(backupToZip(full));
     expect(back.manifest.kind).toBe("full");
     expect(
       bytesEqual(
-        back.files.get("disk/samplepacks/4-sample/04/my-sample-1.aif")!,
-        fake.files.get("samplepacks/user/my-sample-1.aif")!,
+        back.files.get("disk/samplepacks/4-sample/04/my-kit.aif")!,
+        fake.files.get("samplepacks/user/my-kit.aif")!,
       ),
     ).toBe(true);
   });
@@ -230,11 +228,11 @@ describe("full backup with the content-mode disk", () => {
     const disk2 = new FakeDisk(other.fake);
     const folder = await (
       await (await disk2.getDirectoryHandle("samplepacks")).getDirectoryHandle("4-sample")
-    ).getDirectoryHandle("09");
-    await folder.removeEntry("my-sample-2.aif");
+    ).getDirectoryHandle("04");
+    await folder.removeEntry("my-kit.aif");
     const full = await addDiskToBackup(quick2, disk2);
     expect(full.manifest.warnings).toEqual([
-      'Your sample "my-sample-2" was not on the OP-Z disk, so its audio is not in the backup.',
+      'Your sample "my-kit" was not on the OP-Z disk, so its audio is not in the backup.',
     ]);
   });
 });
