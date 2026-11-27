@@ -1,7 +1,7 @@
 {
   "name": "otoh",
   "kind": "drum",
-  "summary": "808-style kit, with its switched sounds, a chromatic boom and reversed kicks.",
+  "summary": "808-style kit, with long booms and reversed kicks.",
   "memoryslot": 6,
   "engine_version": 1,
   "plug": {
@@ -13,6 +13,67 @@
     "parameter_names": ["tune", "tone"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "booming machine kit",
+    "p1": {
+      "text": "Each sound's tune; the booms step in semitones."
+    },
+    "p2": {
+      "text": "Each sound's tone; the boom's sweep."
+    },
+    "knobs": {
+      "attack": {
+        "text": "A fade-in, then reversed metal and noise transients.",
+        "zones": [
+          {
+            "to": 128,
+            "name": "fade in"
+          },
+          {
+            "to": 255,
+            "name": "transient"
+          }
+        ]
+      },
+      "decay": {
+        "text": "Each sound's decay; the snare's snap, the reversed kicks' length."
+      },
+      "sustain": {
+        "name": "comp/drive",
+        "text": "Compression for punch, then a drive from warm to crunchy.",
+        "zones": [
+          {
+            "to": 0,
+            "name": "clean"
+          },
+          {
+            "to": 128,
+            "name": "compressor"
+          },
+          {
+            "to": 191,
+            "name": "warm"
+          },
+          {
+            "to": 255,
+            "name": "crunch"
+          }
+        ]
+      },
+      "release": {
+        "name": "accent",
+        "text": "Accent amount for loud steps and the black keys."
+      },
+      "note_style": {
+        "name": "play mode",
+        "text": "Loop rolls a held drum and holds a cymbal's tail."
+      }
+    },
+    "keys": {
+      "name": "sound",
+      "text": "Each black key plays the sound on its left, accented. Octave up: congas, claves and maracas; octave down: a chromatic boom."
+    }
+  },
   "tweaks": [
     {
       "name": "level",
