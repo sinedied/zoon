@@ -1,6 +1,7 @@
 /** Web MIDI: find the OP-Z's ports and turn them into an `@zoon/core` Transport. */
 
-import { MessageQueue, type Transport } from "@zoon/core";
+import { MessageQueue } from "@zoon/core";
+import type { DeviceLink } from "./link.ts";
 
 export interface MidiPortPair {
   id: string;
@@ -8,14 +9,6 @@ export interface MidiPortPair {
   input: MIDIInput;
   output: MIDIOutput;
   isOpz: boolean;
-}
-
-export interface MidiLink {
-  transport: Transport;
-  name: string;
-  close(): void;
-  /** Called once when the port goes away (cable pulled, device switched off). */
-  onLost(listener: () => void): void;
 }
 
 export async function requestMidi(): Promise<MIDIAccess> {
@@ -54,7 +47,7 @@ export function listPorts(access: MIDIAccess): MidiPortPair[] {
   return pairs.sort((a, b) => Number(b.isOpz) - Number(a.isOpz) || a.name.localeCompare(b.name));
 }
 
-export async function openPort(access: MIDIAccess, pair: MidiPortPair): Promise<MidiLink> {
+export async function openPort(access: MIDIAccess, pair: MidiPortPair): Promise<DeviceLink> {
   await pair.input.open();
   await pair.output.open();
   const queue = new MessageQueue((message) => pair.output.send(message));

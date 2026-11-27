@@ -303,7 +303,7 @@ export class OzBackupsSheet extends LitElement {
               </fieldset>`
               : html`<p class="note">This backup holds the sound setup only, no projects.</p>`
           }
-          ${r.kind === "full" ? html`<p class="note">The samples' audio in it stays in the .zip: zoon puts back what goes over USB.</p>` : null}
+          ${r.kind === "full" ? html`<p class="note">The samples' audio in it stays in the .zip: zoon puts back what goes over USB or Bluetooth.</p>` : null}
           <div class="row">
             <button
               class="btn primary"

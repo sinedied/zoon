@@ -1,6 +1,6 @@
 /**
  * The app controller: one state object, every user action. No DOM here except the browser services it calls
- * (MIDI, IndexedDB, file pickers); components render the state and call these actions.
+ * (MIDI, Bluetooth, IndexedDB, file pickers); components render the state and call these actions.
  *
  * Device safety model (dev/docs/README.md): every change plans from the slot map and plug list read just before it,
  * refuses to write anything a check finds wrong, verifies each write by reading it back and rolls back on a
@@ -35,12 +35,14 @@ import {
   memoryVault,
   requestPersistence,
 } from "../services/backup-db.ts";
+import { openBluetooth, requestOpz } from "../services/bluetooth.ts";
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
 import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
 import { download, pickZip, zipFileName } from "../services/files.ts";
 import { type LastSetup, loadLastSetup, saveLastSetup } from "../services/last-setup.ts";
-import { listPorts, type MidiLink, openPort, requestMidi } from "../services/midi.ts";
-import { type Capabilities, detectCapabilities } from "../services/platform.ts";
+import type { DeviceLink } from "../services/link.ts";
+import { listPorts, openPort, requestMidi } from "../services/midi.ts";
+import { type Capabilities, detectCapabilities, type Way } from "../services/platform.ts";
 import { loadBackupProjects, saveBackupProjects } from "../services/prefs.ts";
 import { phaseLine, projectsStage, type Stage, settingsStage, Tracker } from "./progress.ts";
 import { Store } from "./store.ts";
@@ -52,7 +54,7 @@ export const KEEP_BACKUPS = 10;
 
 export interface Connection {
   status: "off" | "connecting" | "on" | "error";
-  via?: "usb" | "demo";
+  via?: Way | "demo";
   name?: string;
   error?: string;
 }
@@ -108,7 +110,7 @@ export interface AppState {
   connectOpen: boolean;
   /** Backups also read the ten projects (remembered in this browser). */
   backupProjects: boolean;
-  /** The slot layout as last seen (a USB read kept in this browser, else the newest backup): shown while away. */
+  /** The slot layout as last seen (a real OP-Z's read kept in this browser, else the newest backup): shown while away. */
   lastSetup: LastSetup | null;
   pending: Pending;
   /** The sound track shown on the device page. */
@@ -136,7 +138,7 @@ export class AppController {
   });
 
   #opz: Opz | null = null;
-  #link: MidiLink | null = null;
+  #link: DeviceLink | null = null;
   #demo: DemoDevice | null = null;
   /** Where backups go: this browser, or the demo's memory while the demo is connected. */
   #vault: BackupVault = browserVault;
@@ -200,7 +202,7 @@ export class AppController {
     }
   }
 
-  /** Until a USB read is kept, the newest backup's slots stand for the last setup (following the backup list). */
+  /** Until a real OP-Z's read is kept, the newest backup's slots stand for the last setup (following the backup list). */
   async #setupFromBackup(): Promise<void> {
     if (this.#vault.ephemeral) return;
     const readKept = () => this.state.lastSetup?.from === "opz";
@@ -221,9 +223,9 @@ export class AppController {
     }
   }
 
-  /** What the OP-Z holds now; a USB read is also kept as the last setup. */
+  /** What the OP-Z holds now; a real OP-Z's read is also kept as the last setup. */
   #setDevice(device: LiveDevice): void {
-    if (this.state.connection.via !== "usb") {
+    if (this.state.connection.via === "demo") {
       this.store.set({ device });
       return;
     }
@@ -270,22 +272,42 @@ export class AppController {
             : `No OP-Z among the MIDI devices (${ports.map((p) => p.name).join(", ")}). Check the cable and that the OP-Z is on.`,
         );
       }
-      const link = await openPort(access, port);
-      link.onLost(() => {
-        if (this.#link === link) {
-          this.#teardown();
-          this.store.set({ connection: { status: "off" }, device: null });
-          this.toast("OP-Z disconnected", "info");
-        }
-      });
-      this.#link = link;
-      this.#opz = new Opz(link.transport, { log: this.log });
-      this.log(`connected over usb: ${link.name}`);
-      this.store.set({ connection: { status: "on", via: "usb", name: link.name } });
+      this.#attach(await openPort(access, port), "usb");
     } catch (e) {
       this.#teardown();
       this.store.set({ connection: { status: "error", via: "usb", error: message(e) } });
     }
+  }
+
+  /** Pick the OP-Z in the browser's Bluetooth chooser (call it from a tap: the chooser needs one). */
+  async connectBluetooth(): Promise<void> {
+    await this.disconnect();
+    this.store.set({ connection: { status: "connecting", via: "bluetooth" } });
+    try {
+      const device = await requestOpz();
+      if (!device) {
+        this.store.set({ connection: { status: "off" } });
+        return;
+      }
+      this.#attach(await openBluetooth(device), "bluetooth");
+    } catch (e) {
+      this.#teardown();
+      this.store.set({ connection: { status: "error", via: "bluetooth", error: message(e) } });
+    }
+  }
+
+  #attach(link: DeviceLink, via: Way): void {
+    link.onLost(() => {
+      if (this.#link === link) {
+        this.#teardown();
+        this.store.set({ connection: { status: "off" }, device: null });
+        this.toast("OP-Z disconnected", "info");
+      }
+    });
+    this.#link = link;
+    this.#opz = new Opz(link.transport, { log: this.log });
+    this.log(`connected over ${via}: ${link.name}`);
+    this.store.set({ connection: { status: "on", via, name: link.name } });
   }
 
   async connectDemo(): Promise<void> {

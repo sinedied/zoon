@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { demoState, FakeOpz } from "@zoon/core";
 
 /** Past the beta gate and the disclaimer, as a returning tester. */
 async function open(page: Page, path = "/") {
@@ -209,4 +210,106 @@ test("demo: only the last 10 backups are kept", async ({ page }) => {
   }
   await openBackups(page);
   await expect(page.getByRole("button", { name: /sound setup/ })).toHaveCount(10);
+});
+
+/** The page's side of a Bluetooth OP-Z: `navigator.bluetooth` with one BLE-MIDI device, bridged to Node. */
+function mockBluetooth() {
+  type Listener = (event: Event) => void;
+  const w = window as unknown as Record<string, unknown>;
+  const write = (value: Uint8Array) => (w.__opzWrite as (packet: number[]) => Promise<void>)([...value]);
+  const valueListeners = new Set<Listener>();
+  const deviceListeners = new Set<Listener>();
+  const io = {
+    properties: { writeWithoutResponse: true },
+    value: undefined as DataView | undefined,
+    addEventListener: (_: string, l: Listener) => valueListeners.add(l),
+    removeEventListener: (_: string, l: Listener) => valueListeners.delete(l),
+    readValue: async () => new DataView(new ArrayBuffer(0)),
+    startNotifications: async () => io,
+    writeValueWithoutResponse: write,
+    writeValueWithResponse: write,
+  };
+  const server = { getPrimaryService: async () => ({ getCharacteristic: async () => io }) };
+  const device = {
+    name: "OP-Z",
+    gatt: {
+      connected: false,
+      async connect() {
+        this.connected = true;
+        return server;
+      },
+      disconnect() {
+        if (!this.connected) return;
+        this.connected = false;
+        for (const l of [...deviceListeners]) l(new Event("gattserverdisconnected"));
+      },
+    },
+    addEventListener: (_: string, l: Listener) => deviceListeners.add(l),
+    removeEventListener: (_: string, l: Listener) => deviceListeners.delete(l),
+  };
+  w.__opzNotify = (packets: number[][]) => {
+    for (const p of packets) {
+      io.value = new DataView(Uint8Array.from(p).buffer);
+      for (const l of [...valueListeners]) l(new Event("characteristicvaluechanged"));
+    }
+  };
+  w.__opzDrop = () => device.gatt.disconnect();
+  Object.defineProperty(navigator, "bluetooth", { configurable: true, value: { requestDevice: async () => device } });
+}
+
+/**
+ * A fake OP-Z behind the mocked Bluetooth, packets cut and joined as the OP-Z's radio and OS do (dev/docs/protocol.md
+ * § Over Bluetooth): it sends `header timestamp message` with no timestamp before `F7`, and drops the byte before the
+ * `F7` it receives.
+ */
+async function bluetoothOpz(page: Page) {
+  const device = new FakeOpz(demoState(), { latencyMs: 0 }).transport();
+  let buffer: number[] = [];
+  await page.exposeFunction("__opzWrite", (packet: number[]) => {
+    buffer.push(...packet.slice(buffer.length === 0 ? 2 : 1));
+    if (buffer.at(-1) === 0xf7) {
+      buffer.splice(buffer.length - 2, 1);
+      device.send(Uint8Array.from(buffer));
+      buffer = [];
+    }
+  });
+  await page.addInitScript(mockBluetooth);
+  let running = true;
+  const pump = (async () => {
+    while (running) {
+      const message = await device.receive(20);
+      if (message === null) continue;
+      const body = [...message];
+      const packets: number[][] = [];
+      for (let first = true; body.length > 0; first = false) {
+        const head = first ? [0x80, 0x80] : [0x80];
+        packets.push([...head, ...body.splice(0, 20 - head.length)]);
+      }
+      await page
+        .evaluate((ps) => (window as unknown as { __opzNotify(p: number[][]): void }).__opzNotify(ps), packets)
+        .catch(() => {});
+    }
+  })();
+  return {
+    stop: async () => {
+      running = false;
+      await pump;
+    },
+  };
+}
+
+test("bluetooth: connect, read the slots, back up, and notice the OP-Z going away", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the Bluetooth API is mocked: one browser is enough");
+  const opz = await bluetoothOpz(page);
+  await open(page);
+  await chip(page).click();
+  await page.getByRole("button", { name: "connect over bluetooth" }).click();
+  await expect(chip(page)).toHaveAccessibleName("connection: op-z over bluetooth");
+  await expect(page.getByRole("button", { name: "slot 4: saw" })).toBeVisible();
+  await backUp(page);
+  await expect(page.getByText("last backup")).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __opzDrop(): void }).__opzDrop());
+  await expect(page.getByText("OP-Z disconnected")).toBeVisible();
+  await expect(chip(page)).toHaveAccessibleName("connection: not connected");
+  await opz.stop();
 });

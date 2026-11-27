@@ -59,16 +59,21 @@ describe("platform", () => {
     expect(detectOs("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "MacIntel", 0)).toBe("desktop");
   });
 
-  it("explains what this browser can't do", () => {
+  it("explains what this browser can't do, per way", () => {
     const caps = {
       midi: true,
+      bluetooth: true,
       standalone: false,
       secure: true,
       os: "desktop" as const,
     };
-    expect(capabilityNote(caps)).toBeNull();
-    expect(capabilityNote({ ...caps, midi: false, os: "ios" })).toMatch(/Web MIDI browser/);
-    expect(capabilityNote({ ...caps, midi: false })).toMatch(/Chrome or Edge/);
+    expect(capabilityNote(caps, "usb")).toBeNull();
+    expect(capabilityNote(caps, "bluetooth")).toBeNull();
+    expect(capabilityNote({ ...caps, midi: false, os: "ios" }, "usb")).toMatch(/Web MIDI browser/);
+    expect(capabilityNote({ ...caps, midi: false }, "usb")).toMatch(/Chrome or Edge/);
+    expect(capabilityNote({ ...caps, midi: false }, "bluetooth")).toBeNull();
+    expect(capabilityNote({ ...caps, bluetooth: false, os: "ios" }, "bluetooth")).toMatch(/Bluefy/);
+    expect(capabilityNote({ ...caps, bluetooth: false }, "bluetooth")).toMatch(/Chrome or Edge/);
   });
 });
 
