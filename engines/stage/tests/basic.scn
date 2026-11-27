@@ -1,9 +1,9 @@
-# stage: a sweep from bass to highs shows which frequencies gain width.
+# stage: a quadrature sweep (fully stereo) from bass to highs: the side widens above the crossover, then Space joins.
 tempo 120
 steps 32
 tail 0.5
 track master
-input sweep 40 4000 0.4
+input sweep 40 4000 0.25
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 gain 1
 param p1 255 2

@@ -1,12 +1,23 @@
 # stage
 
-Static stereo width above the bass, even from a mono mix. **P1 Width** goes from untouched at zero to wider
-mids and highs without the stock chorus's pitch movement.
+Stereo width for the whole mix that never changes its mono sum. Whatever Stage adds goes to the left channel and comes
+off the right, so folding the output to mono gives back the original mix bit for bit.
 
-Stage widens the existing side signal and adds two fixed taps at about 1.6 and 3.8 ms derived from the centre.
-The taps start below the midrange so the effect doesn't depend on bright material.
-The same amount is added to the left and subtracted from the right. Stage limits that amount before clipping,
-so folding the plug output to mono gives the original sum. A mono speaker or output set to mono won't reveal
-the difference. On closely spaced laptop speakers, try the built-in loop at full Width, then compare on headphones.
+**P1 Width** has two halves:
+- **Up to half:** the side signal the mix already has, above the crossover, rises to **Width** (default 250 %). It's
+  clean and uncoloured, but it only widens what is already stereo: a mono mix stays mono.
+- **Second half:** **Space** adds a diffuse side made from the mid signal above the crossover. It's a copy through
+  four allpass filters of 3–11 ms with prime lengths, like a small room's early reflections, so even a mono mix opens
+  up. Each channel gets a dense, room-like ripple instead of the regular notches a plain short delay makes.
+
+Workbench tweaks:
+- **Width** (100–400 %, default 250 %): the side signal at half P1 and up; 100 % leaves it as it is.
+- **Space** (0–100 %, default 60 %): the diffuse side at full P1.
+- **Size** (25–100 %, default 100 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
+- **Crossover** (40–400 Hz, default 150 Hz): the widening and Space fade out below it, 12 dB per octave, so the
+  bass stays centred.
+
+A mostly mono mix, like the workbench loop, barely changes over the first half; Space is what widens it. A mono speaker
+or a mono output can't reveal any of it: try headphones, or speakers set well apart.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.

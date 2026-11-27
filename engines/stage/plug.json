@@ -2,7 +2,7 @@
   "name": "stage",
   "kind": "fx",
   "master": true,
-  "summary": "Static stereo width above the bass, even from a mono mix.",
+  "summary": "Stereo width for the whole mix that never changes its mono sum: a wider side, then a diffuse space from the mid.",
   "memoryslot": 84,
   "engine_version": 1,
   "plug": {
@@ -13,5 +13,39 @@
     "flags": 0,
     "parameter_names": ["width", "drive"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "width",
+      "default": 250,
+      "min": 100,
+      "max": 400,
+      "unit": "%",
+      "description": "Side signal above the crossover at half P1 and up: 100 % leaves it as it is"
+    },
+    {
+      "name": "space",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Diffuse side made from the mid, added over the second half of P1: widens even a mono mix"
+    },
+    {
+      "name": "size",
+      "default": 100,
+      "min": 25,
+      "max": 100,
+      "unit": "%",
+      "description": "Length of the diffuser's allpass filters: smaller is tighter, closer to a phase spread"
+    },
+    {
+      "name": "crossover",
+      "default": 150,
+      "min": 40,
+      "max": 400,
+      "unit": "Hz",
+      "description": "Below it nothing is widened, so the bass stays centred"
+    }
+  ]
 }
