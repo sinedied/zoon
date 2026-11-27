@@ -18,8 +18,9 @@ with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Ever
 
 The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as
 USB's, so the file service and StateSync should answer there too [code `0x801308d4`]. zoon connects with Web
-Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`); tested against the fake OP-Z through the packet
-rules below, not yet on hardware ([checklist #11](open-questions.md#11-the-file-service-over-bluetooth)).
+Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), tested against the fake OP-Z through the packet
+rules below. On hardware, a backup without projects and two engine installs worked [proven 2026-11-27]; the rest is
+[checklist #11](open-questions.md#11-the-file-service-over-bluetooth).
 
 | | |
 |---|---|
@@ -29,7 +30,7 @@ rules below, not yet on hardware ([checklist #11](open-questions.md#11-the-file-
 | OP-Z → host | Each message as `header timestamp message`, **no timestamp before `F7`**; messages over 510 B are dropped ("Ble message too big"); MIDI clock only when its setting is on [code `0x801300bc`]. How the radio cuts long messages to the MTU is [inferred] (a header on each continuation) |
 | Packet size | 20 B (default ATT MTU 23 less 3), or the browser's `maxWriteWithoutResponseSize` when it has one, capped at 244 (the nRF52832's 247 MTU less 3) |
 | Pacing | One write at a time. A push holds the next `$53` while more than ~one part is still queued (`SEND_BACKLOG`, 320 B), so a keep-alive never waits long (the session ends ~6 s after the last one; without the hold, a 2 KB/s link delayed them ~5 s in the tests). A pull's "stream paused" limit grows to 4× the usual gap between parts |
-| Speed | Not measured yet |
+| Speed | Not timed yet: the backup and the two installs above took a few minutes in all [proven 2026-11-27]. A backup with projects is untested |
 
 ## Message ids
 

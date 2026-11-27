@@ -47,7 +47,7 @@ package, the engine SDK, a simulator and the dev tools to build them.
   in curated engines or the OP-Z's own sounds, see what will change, then apply in one tap. One progress bar that
   fills once shows what the OP-Z is doing.
 - 📶 **Bluetooth** (experimental): no cable needed in Chrome or Edge (desktop, Android) or Bluefy (iPhone, iPad).
-  Slower than USB; not yet checked on a real OP-Z.
+  Slower than USB: a backup without projects and two engine installs took a few minutes on a real OP-Z.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware. Its backups stay in
   the page (gone on reload) and are refused on a real OP-Z.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
