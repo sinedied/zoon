@@ -99,11 +99,11 @@ export interface EngineManifest {
   plug: PlugRecord;
   /** Presets file next to the manifest, usually `presets.json`. */
   presets: string;
-  /** FX only: offered on the tape track (experimental, research/routing.md §4). */
+  /** FX only: offered on the tape track (proven on hardware, research/routing.md §4). */
   tape?: boolean;
   /**
-   * FX only: offered on master slots 2–10 (experimental). The OS calls `renderFX` there with `out` NULL: the engine
-   * processes `in` in place (dev/docs/host.md § Master). Needs trackmask bit 0x800.
+   * FX only: offered on master slots 2–10 (proven on hardware). The OS calls `renderFX` there with `out` NULL: the
+   * engine processes `in` in place (dev/docs/host.md § Master). Needs trackmask bit 0x800.
    */
   master?: boolean;
   /** Never offered for a real OP-Z (crashed or froze one); allowed on the demo device. */

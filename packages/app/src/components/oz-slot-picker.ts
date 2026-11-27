@@ -162,18 +162,6 @@ export class OzSlotPicker extends LitElement {
         margin-left: auto;
         color: var(--ink);
       }
-      .xp {
-        display: inline-flex;
-        padding: 2px var(--s2);
-        margin-right: var(--s2);
-        border: 1px solid var(--yellow-fill);
-        border-radius: var(--radius-round);
-        background: var(--yellow-fill);
-        color: var(--on-yellow);
-        font-stretch: 75%;
-        font-weight: 700;
-        font-size: var(--text-xs);
-      }
     `,
   ];
 
@@ -256,16 +244,15 @@ export class OzSlotPicker extends LitElement {
         ${
           tape
             ? html`<p class="note">
-              <span class="xp">experimental</span>An effect on the tape track replaces TE's tape in the projects that
-              select it (tape + this key).
+              An effect on the tape track replaces TE's tape in the projects that select it (tape + this key).
             </p>`
             : null
         }
         ${
           master
             ? html`<p class="note">
-              <span class="xp">experimental</span>An effect on the master track replaces TE's chorus in the projects that
-              select it (master + this key). P2 stays the OP-Z's master drive.
+              An effect on the master track replaces TE's chorus in the projects that select it (master + this key).
+              P2 stays the OP-Z's master drive.
             </p>`
             : null
         }

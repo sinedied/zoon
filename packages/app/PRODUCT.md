@@ -22,7 +22,7 @@ the author are expected, the app is published on GitHub Pages)*
 
 A pocket companion for the OP-Z: one-tap backups and restores of the device, stored in the browser and exportable
 as a single zip with metadata; then installation of curated zoon engines with a clear view of which slots change
-and a way back to the current state; and an experimental "tape becomes an FX for this project" feature. Success:
+and a way back to the current state; and effects on the tape and master tracks, in place of TE's tape and chorus. Success:
 the owner trusts it enough to make a backup before every session and to restore without fear.
 
 ## Positioning

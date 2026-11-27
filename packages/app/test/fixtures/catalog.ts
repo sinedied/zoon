@@ -84,7 +84,7 @@ export const CATALOG: CatalogEntry[] = [
     presets: [preset("smear")],
     engine: fakeEngine(3),
     sha256: "demo",
-    description: "Synthetic demo entry: an effect for fx 1, fx 2 and (experimental) the tape track.",
+    description: "Synthetic demo entry: an effect for fx 1, fx 2 and the tape track.",
   },
   {
     manifest: {
@@ -107,6 +107,6 @@ export const CATALOG: CatalogEntry[] = [
     presets: [preset("glue")],
     engine: fakeEngine(4),
     sha256: "demo",
-    description: "Synthetic demo entry: an effect for (experimental) the master track, in place of TE's chorus.",
+    description: "Synthetic demo entry: an effect for the master track, in place of TE's chorus.",
   },
 ];
