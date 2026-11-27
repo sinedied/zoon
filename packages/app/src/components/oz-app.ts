@@ -260,8 +260,10 @@ export class OzApp extends LitElement {
           projects or samples, or for anything that happens to your OP-Z.
         </p>
         <p>
-          Before changing anything, copy your projects and samples in full: switch the OP-Z on while holding
-          <b>track</b> (content mode) and copy its disk to your computer.
+          <strong>
+            Before changing anything, backup your projects and samples: switch the OP-Z on while holding
+            <b>track</b> (content mode) and copy its disk to your computer.
+          </strong>
         </p>
       </div>
       <a slot="actions" class="btn quiet" href=${OUT_URL} rel="noreferrer">take me out</a>
