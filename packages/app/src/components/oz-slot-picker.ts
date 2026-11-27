@@ -303,9 +303,7 @@ export class OzSlotPicker extends LitElement {
         ${
           this.options.lastOfSample
             ? html`<p class="note warn">
-              Your own sample: zoon's backups don't keep it, and once no slot holds it, the OP-Z deletes it the next
-              time it goes into content mode. Before replacing it, copy the OP-Z's disk in content mode (switch it on
-              while holding <strong>track</strong>).
+              Your sample: replacing it deletes it, and zoon can't back it up. Copy it in content mode first.
             </p>`
             : null
         }
