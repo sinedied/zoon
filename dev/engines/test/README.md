@@ -11,6 +11,7 @@ spare project.
 | [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../../docs/open-questions.md), "Hardware A/B checklist") |
 | [load_probe](load_probe/README.md) | an effect's CPU ceiling on the OP-Z: a load set by its keys (k × 50 cycles per sample) and memory traffic (P2) |
 | [param_probe](param_probe/README.md) | the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md) (a drum engine with plug flag `0x04`) |
+| [rnd_probe](rnd_probe/README.md) | how the OP-Z rounds a tie in an engine's context (`ASTAT`'s `RND_MOD`, Q-Z19): it beeps the answer |
 
 ## One identity for every test engine
 
@@ -30,6 +31,6 @@ adding another:
   `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
 - Replacing an engine that is already loaded needs an OP-Z restart.
 
-**Highest version given so far: 5** (`load_probe`; `param_probe` has 2, `host_probe` 1). The next install needs 6.
+**Highest version given so far: 6** (`rnd_probe`; `load_probe` has 5, `param_probe` 2, `host_probe` 1). The next install needs 7.
 
 The slot's row in [dev/sdk/memory-slots.md](../../sdk/memory-slots.md) is the shared test identity.

@@ -66,6 +66,7 @@ zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain 
 | **Q-Z16** | Does the tape ducker act exactly one block after it is set, as a step (not a ramp), on the marked tracks' dry and FX sends but not on the tape input; and does it stay set after the tape's plug changes to one that never writes it (until a restart)? | click-free "replace" tape effects (`gater` mirrors the lag) | read before the tape renders, per-block constant, reset only by the boot-time Synth reset [code `0x80118a02`, `0x80117ce4`] | Checklist #6 items 4–6 |
 | **Q-Z17** | Does the tape track show only two pages (P1, P2, filter, resonance with the centre cue on P2 and filter; FX1, FX2, pan, level), and does selecting a plug send `onNoteOn(0xff)`? | which bytes a tape engine can own | per-track page list `0x811131cc`, FX plug switch `0x8012ced0` [code] | Checklist #6 item 3 |
 | **Q-Z18** | After a pattern change, does the OS track filter keep running on a `0x04` plug (on top of its own) when another engine played on its track in the last pattern, until one of its notes takes a voice the other plug held? Does picking another engine on that track, playing a note, then picking the plug again (or a restart) clear it? Does TE's `analoga` show it too? | `0x04` engines on tracks shared across patterns (`ph3`'s README), the simulator (its `flags` hold for a whole run) | the track's filter byte `0x1190576c + track`: 1 at boot, rewritten only when a voice switches plug [code `0x80117f2c`, `0x8012d39c`, `0x8012d42e`]; ph3 clicked through a second filter after pattern changes in a project that puts other engines on its track, never on its own [proven 2026-11-14, by ear]; ph3 through the OS filter clicks in the simulator [num] | Two patterns on one track, `analoga` (or `ph3`) and a TE synth, resonance high: switch patterns back and forth and listen for the OS filter's resonance on the `0x04` plug; then the recovery |
+| **Q-Z19** | How does the OP-Z round a tie (a result exactly halfway) while an engine runs: to even, as the GNU simulator always does, or up (`ASTAT`'s `RND_MOD` set by the OS)? | trusting `opz cycles`' outHashes, crashcheck and the goldens to the last bit for asm that rounds (`S2RND`, a multiply into a half register, an accumulator's 16-bit extraction); otoh's snare noise and rim pre-filter (one LSB at ties, inaudible) | the simulator ignores `RND_MOD` [proven: sim]; the reset default is to even [Blackfin manual]; the OS's setting unread | Checklist #10 (`rnd_probe`) |
 
 ## Hardware A/B checklist (host fidelity)
 
@@ -267,3 +268,16 @@ Rollback: pick another sound in the slot; the probe stays installed as the share
 6. Master + black key 1: TE's chorus is back, the mix as before.
 Note `system.log`'s CRC of the installed `push.engine` against the build (SKILL step 7) if anything misbehaves.
 Rollback: master + black key 1 in the project; restore the slot map.
+
+### 10. The rounding mode in an engine's context (rnd_probe, Q-Z19)
+
+Install `dev/engines/test/rnd_probe` (shared probe identity, version 6: [dev/engines/test](../engines/test/README.md);
+`npm run opz -- build dev/engines/test/rnd_probe`, then the dev app's device page, its test build) on a **disposable
+project**, and restart the OP-Z (a replaced engine runs only after a restart).
+
+| # | Do | Expect | Settles |
+|---|---|---|---|
+| 1 | the lead track, plug `rnd_probe`; hold any key 2 s | 1 to 4 beeps at 880 Hz (count them): 1 = to even (the simulator is right), 2 = up (`RND_MOD` set), 3 = up with the bit clear, 4 = the bit set but to even | Q-Z19 |
+| 2 | the same with the sequencer playing a pattern on other tracks (TE's engines and FX running), and on the bass track | the same count | whether the mode changes with the OS's load or the track |
+
+Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.
