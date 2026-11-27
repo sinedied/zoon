@@ -156,8 +156,9 @@ export class OzDock extends LitElement {
         font-size: var(--text-sm);
         max-width: 68ch;
       }
-      .notes {
-        color: var(--ink-2);
+      .notes li {
+        padding-left: 24px;
+        background: var(--warn-sign) no-repeat 0 0.16em / 16px 16px;
       }
       .error-text {
         color: var(--red);

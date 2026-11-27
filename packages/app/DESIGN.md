@@ -136,7 +136,7 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
   OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
   knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
-- **The Warn Rule:** a caution in words (what this browser can't do, "experimental", "dev server") keeps its text in
+- **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its text in
   ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is solid
   `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
 
@@ -222,7 +222,7 @@ alone:
   step lights in four groups of four, filled left to right **once** and never going back (one progress value per
   job, its stages planned in advance). Writes light yellow (will change), backups green (kept); the leading light
   blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a note (a
-  restart to make, what a backup left out). Stopped: the lights stay where they were, the one it stopped on red, the
+  restart to make, what a backup left out), each beside the warning sign. Stopped: the lights stay where they were, the one it stopped on red, the
   reason in red, dismissable. Screen readers get the phase and the percent.
 - **The changes picked** (device page): a 2px yellow line on top, "2 slots will change · 1 engine will update",
   "reset to current" and the primary "apply". Apply runs at once: the yellow rings were the review.
