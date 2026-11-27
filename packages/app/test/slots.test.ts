@@ -58,7 +58,7 @@ describe("slot options", () => {
     expect(names(11, 2)).toEqual({ engines: ["glue"], sounds: [], clear: false });
   });
 
-  it("offers TE's synths and drum packs on their tracks, and leaves your samples alone", () => {
+  it("offers TE's synths and drum packs on their tracks, and flags the last slot of your sample", () => {
     const bass = slotOptions(4, 3, live(), catalog);
     expect(bass.sounds.map((s) => s.name)).toEqual([
       "analog",
@@ -75,13 +75,17 @@ describe("slot options", () => {
     expect(bass.engines.map((e) => e.manifest.plug.name)).toEqual(["drift"]);
     const kick = slotOptions(0, 1, live(), catalog);
     expect(kick.engines.map((e) => e.manifest.plug.name)).toEqual(["tick"]);
-    expect(kick.sounds).toHaveLength(35); // every factory pack but the one in the slot
-    expect(kick.sounds.every((s) => s.type === "drum pack" && !s.name.startsWith("my-sample"))).toBe(true);
-    expect(slotOptions(3, DEMO_USER_SAMPLES[0].slot, live(), catalog)).toEqual({
-      clear: false,
-      engines: [],
-      sounds: [],
-    });
+    expect(kick.sounds).toHaveLength(11); // every kit but the one in the slot, never your samples
+    expect(kick.sounds.every((s) => s.type === "drum pack" && !s.name.startsWith("my-"))).toBe(true);
+    expect(kick.lastOfSample).toBeUndefined();
+    const mine = slotOptions(3, DEMO_USER_SAMPLES[0].slot, live(), catalog);
+    expect(mine).toMatchObject({ clear: true, lastOfSample: true });
+    expect(mine.sounds).toHaveLength(12);
+    // in two slots, replacing one keeps it on the OP-Z
+    const twice = live()!;
+    const cells = twice.cells.get(3)!;
+    twice.cells.set(3, [...cells, { ...cells.find((c) => c.slot === 4)!, slot: 5 }]);
+    expect(slotOptions(3, 4, twice, catalog).lastOfSample).toBeUndefined();
   });
 });
 

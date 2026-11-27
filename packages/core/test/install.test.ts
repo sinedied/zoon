@@ -59,7 +59,7 @@ describe("planInstall / runInstall", () => {
     expect((await runInstall(r.opz, again)).installed).toEqual([]);
   });
 
-  it("keeps engines on their tracks, user samples locked, and master and tape slot 1 alone", async () => {
+  it("keeps engines and samples on their tracks, and master and tape slot 1 alone", async () => {
     const r = rig();
     const snapshot = await readSnapshot(r.opz);
     const plan = planInstall(snapshot, [
@@ -68,14 +68,13 @@ describe("planInstall / runInstall", () => {
       { track: 5, slot: 1, target: { kind: "engine", bundle: kick() } },
       { track: 1, slot: 1, target: { kind: "engine", bundle: kick() } },
       { track: 4, slot: 1, target: { kind: "engine", bundle: echo() } },
-      { track: 3, slot: DEMO_USER_SAMPLES[0].slot, target: { kind: "empty" } },
       { track: 11, slot: 2, target: { kind: "engine", bundle: echo() } },
       { track: 11, slot: 1, target: { kind: "empty" } },
       { track: 10, slot: 1, target: { kind: "empty" } },
       { track: 9, slot: 9, target: { kind: "plug", plugId: 1 } },
       { track: 9, slot: 10, target: { kind: "plug", plugId: 99999 } },
-      { track: 2, slot: 1, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[1].name) } },
-      { track: 5, slot: 2, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[2].name) } },
+      { track: 2, slot: 1, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[0].name) } },
+      { track: 5, slot: 2, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[0].name) } },
     ]);
     const text = plan.problems.join("\n");
     expect(text).toMatch(/kick slot 2: zoo_lead plug is a synth/);
@@ -83,15 +82,33 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/lead slot 1: zoo_kick plug is a drum sound/);
     expect(text).toMatch(/snare slot 1: zoo_kick plug is not made for the snare track/);
     expect(text).toMatch(/bass slot 1: zoo_echo plug is an effect: it goes on fx 1 or fx 2/);
-    expect(text).toMatch(/sample slot 4 holds your sample "my-sample-1": your samples stay where they are/);
     expect(text).toMatch(/master slot 2: zoo_echo plug is not made for the master track/);
     expect(text).toMatch(/master slot 1: master slot 1 keeps teenage engineering's chorus/);
     expect(text).toMatch(/tape slot 1: tape slot 1 keeps teenage engineering's tape/);
     expect(text).toMatch(/fx 2 slot 9: analog is not an effect/);
     expect(text).toMatch(/sound 99999 is not on your OP-Z/);
-    expect(text).toMatch(/lead slot 2: your sample "my-sample-3" belongs on a drum track/);
+    expect(text).toMatch(/lead slot 2: your sample "my-kit" belongs on a drum track/);
     expect(text).not.toMatch(/perc slot 1/); // a copy of a drum sample on another drum track is fine
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
+  });
+
+  it("replaces your sample in its last slot with a warning, unless the change moves it", async () => {
+    const r = rig();
+    const kit = userSamplePlugId(DEMO_USER_SAMPLES[0].name);
+    const moved = planInstall(await readSnapshot(r.opz), [
+      { track: 3, slot: 4, target: { kind: "plug", plugId: 101 } },
+      { track: 3, slot: 5, target: { kind: "plug", plugId: kit } },
+    ]);
+    expect(moved).toMatchObject({ problems: [], warnings: [], releasedSamples: [] });
+    const plan = planInstall(await readSnapshot(r.opz), [{ track: 3, slot: 4, target: { kind: "empty" } }]);
+    expect(plan.problems).toEqual([]);
+    expect(plan.releasedSamples).toEqual([kit]);
+    expect(plan.warnings).toEqual([
+      'Your sample "my-kit" is in no slot now: the OP-Z deletes it the next time it goes into content mode.',
+    ]);
+    await runInstall(r.opz, plan);
+    expect(getCell(r.fake.slotMap(), 3, 4)).toBeNull();
+    expect(r.fake.plugs().plugs.some((p) => p.id === kit)).toBe(true); // the plug and its file stay until content mode
   });
 
   it("allows tape effects and TE's effects on tape slots 2–10 and refuses engines that clash with the device", async () => {

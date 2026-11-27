@@ -230,9 +230,8 @@ alone:
   yellow rings were the review.
 
 ### Slot keys (signature)
-Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; zoon
-engines are green; a pending change gets a 3px yellow ring flush with the key and shows the old name struck
-through.
+Black keys numbered 1–10 with the sound's name. Your samples are blue; zoon engines are green; a pending change gets
+a 3px yellow ring flush with the key and shows the old name struck through.
 
 ### Slot picker
 A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the sound in the slot
@@ -242,7 +241,8 @@ while its sounds scroll under it, so it never reads as an option; sections follo
 own height spacing the bands. Each sound is one 44px row as wide as the band (its 22px icon, its name, its type line
 in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum pack") is said
 once in the band instead. The picked row is a full-width ink band (`--key`, light text, a check at its end) and a
-mouse hover a faint tint, both covering the hairlines around them.
+mouse hover a faint tint, both covering the hairlines around them. The last slot holding your own sample opens
+with a warn note: back it up in content mode first, as the OP-Z deletes a sample in no slot there.
 
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,

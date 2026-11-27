@@ -12,7 +12,8 @@ const NO_OPTIONS: SlotOptions = { clear: false, engines: [], sounds: [] };
 /**
  * Choose what goes in one slot: as it is now, empty, a curated engine made for it, or a sound already on the OP-Z
  * that fits it (teenage engineering's engines and sample packs). The engine already in the slot, when zoon has a
- * newer version, offers that update. Emits `choose`.
+ * newer version, offers that update; the last slot holding your own sample warns before it is replaced. Emits
+ * `choose`.
  */
 export class OzSlotPicker extends LitElement {
   static properties = {
@@ -299,6 +300,15 @@ export class OzSlotPicker extends LitElement {
     ].filter((x) => x !== null);
     return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
       <div class="stack">
+        ${
+          this.options.lastOfSample
+            ? html`<p class="note warn">
+              Your own sample: zoon's backups don't keep it, and once no slot holds it, the OP-Z deletes it the next
+              time it goes into content mode. Before replacing it, copy the OP-Z's disk in content mode (switch it on
+              while holding <strong>track</strong>).
+            </p>`
+            : null
+        }
         ${
           tape
             ? html`<p class="note">

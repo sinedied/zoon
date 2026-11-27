@@ -16,6 +16,7 @@ import {
   type PlugsFile,
   type SlotMap,
   setCell,
+  slotCells,
   slotMapProblems,
   trackLabel,
 } from "./formats/settings.ts";
@@ -56,6 +57,8 @@ export interface InstallPlan {
   /** Reasons not to run (nothing is written while any is listed). */
   problems: string[];
   warnings: string[];
+  /** Your samples this plan replaces in the last slot that held them (content mode deletes a sample in no slot). */
+  releasedSamples: number[];
 }
 
 export interface PlanOptions {
@@ -143,6 +146,7 @@ export function planInstall(
     }
   };
   let next = structuredClone(slotMap);
+  const replaced = new Map<number, string>();
   for (const e of edits) {
     const at = where(e.track, e.slot);
     const locked = lockedSlot(e.track, e.slot);
@@ -157,10 +161,7 @@ export function planInstall(
     const current = currentId === null ? undefined : findPlug(plugsFile, currentId);
     const targetId =
       e.target.kind === "engine" ? e.target.bundle.manifest.plug.id : e.target.kind === "plug" ? e.target.plugId : null;
-    if (current && isUserSample(current) && targetId !== currentId) {
-      problems.push(`${at} holds your sample "${fileStem(current.samples)}": your samples stay where they are.`);
-      continue;
-    }
+    if (current && isUserSample(current) && targetId !== currentId) replaced.set(current.id, fileStem(current.samples));
     if (e.target.kind === "engine") {
       const b = e.target.bundle;
       const issues = engineProblems(b, plugsFile, manifests, options.allowCaution);
@@ -200,7 +201,14 @@ export function planInstall(
   }
   const bundles = [...engines.values()];
   const afterPlugs = withPendingEngines(plugsFile, bundles);
-  problems.push(...slotMapProblems(next, afterPlugs, slotMap));
+  const placed = new Set(slotCells(next).values());
+  const released = [...replaced.keys()].filter((id) => !placed.has(id));
+  for (const id of released) {
+    warnings.push(
+      `Your sample "${replaced.get(id)}" is in no slot now: the OP-Z deletes it the next time it goes into content mode.`,
+    );
+  }
+  problems.push(...slotMapProblems(next, afterPlugs, slotMap, { release: new Set(released) }));
   const catalog: CatalogLookup = (id) => manifests.get(id) ?? options.catalog?.(id);
   return {
     nextSlotMap: next,
@@ -214,6 +222,7 @@ export function planInstall(
     changes: cellChanges(slotMap, next, plugsFile, afterPlugs, catalog),
     problems: [...new Set(problems)],
     warnings: [...new Set(warnings)],
+    releasedSamples: released,
   };
 }
 
@@ -237,7 +246,10 @@ export async function runInstall(
   let slotsWritten = false;
   if (plan.changes.length) {
     try {
-      await opz.writeSlotMap(plan.nextSlotMap, plan.baseSlotConfiguration, { onProgress: options.onProgress });
+      await opz.writeSlotMap(plan.nextSlotMap, plan.baseSlotConfiguration, {
+        onProgress: options.onProgress,
+        releaseSamples: plan.releasedSamples,
+      });
     } catch (e) {
       throw keptSteps(e, result.installed.length ? [`installed ${result.installed.join(", ")}`] : []);
     }

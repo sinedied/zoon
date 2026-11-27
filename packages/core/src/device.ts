@@ -187,10 +187,15 @@ export class Opz {
 
   /**
    * Write a whole slot map. `expected` is slotConfiguration.json as it was read when the edit started: if the OP-Z's
-   * map differs now, nothing is written (OpzConflictError). Refused (OpzRefusedError) if slotMapProblems finds any.
+   * map differs now, nothing is written (OpzConflictError). Refused (OpzRefusedError) if slotMapProblems finds any;
+   * `releaseSamples`: the user samples a plan replaced in their last slot, after warning the user.
    * Read back after the write; if it differs, the previous map is written back and OpzVerifyError thrown.
    */
-  writeSlotMap(next: SlotMap, expected: Uint8Array, options: { onProgress?: ProgressFn } = {}): Promise<void> {
+  writeSlotMap(
+    next: SlotMap,
+    expected: Uint8Array,
+    options: { onProgress?: ProgressFn; releaseSamples?: readonly number[] } = {},
+  ): Promise<void> {
     return this.exclusive(async () => {
       const progress = options.onProgress;
       const current = await this.settings(progress);
@@ -202,7 +207,9 @@ export class Opz {
           { details: slotLines(base, current.slotMap) },
         );
       }
-      const problems = slotMapProblems(next, current.plugsFile, current.slotMap);
+      const problems = slotMapProblems(next, current.plugsFile, current.slotMap, {
+        release: new Set(options.releaseSamples ?? []),
+      });
       if (problems.length) {
         throw new OpzRefusedError(`This slot layout can't be written: ${problems.join(" ")} ${NOTHING_CHANGED}`, {
           details: problems,

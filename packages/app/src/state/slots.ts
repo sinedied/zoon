@@ -54,6 +54,8 @@ export interface SlotOptions {
   engines: CatalogEntry[];
   /** Sounds on the OP-Z that may go here, other than the one in it: engines first, then packs. */
   sounds: SoundOption[];
+  /** The slot is the last one holding the user's own sample: content mode deletes a sample left in no slot. */
+  lastOfSample?: boolean;
 }
 
 export function currentSlots(state: AppState, catalog: readonly CatalogEntry[]): CurrentSlots | null {
@@ -96,9 +98,7 @@ function slotsOf(
       row.map((c) => {
         const update = c.plugId === null ? undefined : updates.get(c.plugId);
         const icon =
-          c.plugId === null
-            ? undefined
-            : (entry(c.plugId)?.icon ?? (c.plug && !isUserSample(c.plug) ? teIcon(c.plug.engine) : undefined));
+          c.plugId === null ? undefined : (entry(c.plugId)?.icon ?? (c.plug ? teIcon(c.plug.engine) : undefined));
         return {
           slot: c.slot,
           plugId: c.plugId,
@@ -121,11 +121,16 @@ export function slotOptions(
   catalog: readonly CatalogEntry[],
 ): SlotOptions {
   const cell = current?.cells.get(track)?.find((c) => c.slot === slot) ?? null;
-  if (lockedSlot(track, slot) || cell?.origin === "user-sample") return { clear: false, engines: [], sounds: [] };
+  if (lockedSlot(track, slot)) return { clear: false, engines: [], sounds: [] };
+  const holders =
+    cell?.origin === "user-sample"
+      ? [...(current?.cells.values() ?? [])].flat().filter((c) => c.plugId === cell.plugId).length
+      : 0;
   return {
     clear: cell !== null && cell.plugId !== null,
     engines: catalog.filter((e) => engineSlotProblem(e.manifest, track, slot) === null),
     sounds: current?.plugs ? deviceSounds(track, slot, cell?.plugId ?? null, current, current.plugs) : [],
+    ...(holders === 1 ? { lastOfSample: true } : {}),
   };
 }
 

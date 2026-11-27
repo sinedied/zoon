@@ -56,9 +56,11 @@ also bind anyone testing by hand.
 3. **Never write into the factory sample-pack folders** of the content-mode disk (`samplepacks/<track>-<name>/…`):
    files written there cannot be removed from the computer again.
 4. **Never set a plug's `samples` to a pack that is not installed** (breaks content mode) [notes].
-5. **Never remove, overwrite or unassign the user's own samples** (flag `2` plugs, or any pack zoon did not
-   write). Removing a plug deletes its sample file, and **content mode deletes user samples that sit in no slot**
-   ([content.md](content.md#samples)). Before any content-mode session, every user sample must be in a slot.
+5. **Never remove or overwrite the user's own samples** (flag `2` plugs, or any pack zoon did not write), **and
+   never unassign one unasked**: removing a plug deletes its sample file, and **content mode deletes user samples
+   that sit in no slot** ([content.md](content.md#samples)). The user may replace a sample in its last slot only
+   after a warning that says so (the slot picker), and the write releases only that sample (`releasedSamples`).
+   zoon itself never enters content mode with a user sample in no slot.
 6. **Never overwrite or reuse a TE engine path or memory slot; never put two engines in one memory slot**
    ([engines.md](engines.md#memory-slots)). Never name an engine `fmedit` (TE plug 66 points to it).
 7. **Never assign an untested engine in the project the unit starts with.** Test in a spare, disposable project.

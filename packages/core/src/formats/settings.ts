@@ -305,6 +305,8 @@ export function trackLabel(index: number): string {
 export interface SlotMapCheckOptions {
   /** Sample-pack paths known to be on the OP-Z; without it, packs named by plugs outside zoon's range are trusted. */
   knownPacks?: ReadonlySet<string>;
+  /** User samples the user chose to replace in their last slot, after being warned: they may end in no slot. */
+  release?: ReadonlySet<number>;
 }
 
 /** One track's cells as a comparable key ("slot:id,…"), over every entry with that index. */
@@ -318,8 +320,9 @@ function trackCells(map: SlotMap, index: unknown): string {
 
 /**
  * Why `next` must not be written over `current` (empty: safe). Checks: well-formed tracks and slots; every plug
- * placed by this change installed; no user sample (flag 2) placed in `current` left in no slot (content mode would delete it); a plug with
- * a sample pack only if that pack is known; no two engines in one memory slot among the plugs that change.
+ * placed by this change installed; no user sample (flag 2) placed in `current` left in no slot (content mode would
+ * delete it) unless `release` lists it; a plug with a sample pack only if that pack is known; no two engines in one
+ * memory slot among the plugs that change.
  */
 export function slotMapProblems(
   next: SlotMap,
@@ -363,7 +366,7 @@ export function slotMapProblems(
   const after = new Set(slotCells(next).values());
   for (const id of new Set(slotCells(current).values())) {
     const plug = installed.get(id);
-    if (plug && isUserSample(plug) && !after.has(id)) {
+    if (plug && isUserSample(plug) && !after.has(id) && !options.release?.has(id)) {
       problems.push(
         `Your sample "${fileStem(plug.samples)}" would be left without a slot, and the OP-Z deletes such samples ` +
           "the next time it goes into content mode. Keep it in a slot.",
