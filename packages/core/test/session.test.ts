@@ -192,7 +192,69 @@ describe("FileSession against the fake OP-Z", () => {
     expect(e.message).toMatch(/stopped taking files for 15 seconds.*restart it/s);
     expect(clock.now() - start).toBeLessThan(17);
   });
+
+  it("keeps the keep-alives flowing over a slow link (Bluetooth)", async () => {
+    const clock = new VirtualClock();
+    const fake = new FakeOpz(demoState(), { clock });
+    const link = slowLink(fake.transport(), clock, 2000);
+    const session = new FileSession(link.transport, { clock });
+    await session.open();
+    const engine = Uint8Array.from({ length: 20_000 }, (_, i) => (i * 7 + (i >> 8)) & 0xff);
+    const start = link.hellos.length;
+    await session.push([{ path: "engines/test.engine", data: engine }]);
+    expect(bytesEqual(fake.files.get("engines/test.engine")!, engine)).toBe(true);
+    const hellos = link.hellos.slice(start);
+    const gaps = hellos.slice(1).map((t, i) => t - hellos[i]);
+    expect(Math.max(...gaps)).toBeLessThan(1.5);
+    expect(fake.log.some((l) => l.startsWith("asking again"))).toBe(false);
+  });
 });
+
+/**
+ * A link that carries `rate` bytes per second, on the virtual clock, and says how much it holds (`pendingBytes`).
+ * `hellos`: when each `$00` reached the OP-Z.
+ */
+function slowLink(device: Transport, clock: VirtualClock, rate: number) {
+  const queue: Uint8Array[] = [];
+  const hellos: number[] = [];
+  let queued = 0;
+  let budget = 0;
+  let last = clock.now();
+  const flush = () => {
+    const now = clock.now();
+    budget += (now - last) * rate;
+    last = now;
+    while (queue.length > 0 && budget >= queue[0].length) {
+      const m = queue.shift()!;
+      budget -= m.length;
+      queued -= m.length;
+      if (m[5] === 0x00) hellos.push(now);
+      device.send(m);
+    }
+    if (queue.length === 0) budget = 0;
+  };
+  const transport: Transport = {
+    clock,
+    get pendingBytes() {
+      return queued;
+    },
+    send(m) {
+      flush();
+      queue.push(m);
+      queued += m.length;
+    },
+    async receive(timeoutMs) {
+      const end = clock.now() + timeoutMs / 1000;
+      for (;;) {
+        flush();
+        const m = await device.receive(Math.max(0, Math.min(end - clock.now(), 0.005) * 1000));
+        if (m !== null) return m;
+        if (clock.now() >= end - 1e-9) return null;
+      }
+    },
+  };
+  return { transport, hellos };
+}
 
 /**
  * An OP-Z stuck in a sync: it takes no part, asks for part 0 of syncjob.json again every second and reports the same

@@ -28,6 +28,11 @@ export const PLUGS_PATH = "settings/plugs.json";
 export const PATCH_PATH = "settings/patch.json";
 export const SYNC_JOB_ID = 2;
 export const STATUS_DONE = 127;
+/**
+ * On a slow link (`Transport.pendingBytes`, Bluetooth) the next `$53` part waits while more than this is still queued
+ * (about one part), so a keep-alive never waits behind a long queue: the session ends ~6 s after the last one.
+ */
+export const SEND_BACKLOG = 320;
 
 const PROJECT_PATH_RE = /^projects\/project(0[1-9]|10)\.opz$/;
 
@@ -352,6 +357,8 @@ export class FileSession {
     let bytes = 0;
     let lastPart: number | null = null;
     let retries = 0;
+    // Seconds between parts, averaged: a slow link (Bluetooth) may space them wider than USB's pause limit.
+    let gap = 0;
     this.keepalive(true);
     options.onProgress?.({ file: path, done: 0, total });
     for (;;) {
@@ -361,7 +368,8 @@ export class FileSession {
       let lastRx: number | null = null;
       while (this.clock.now() < deadline) {
         this.keepalive();
-        if (progressed && lastRx !== null && this.clock.now() - lastRx > 0.3) break; // stream paused: ask again
+        const pause = Math.max(0.3, 4 * gap);
+        if (progressed && lastRx !== null && this.clock.now() - lastRx > pause) break; // stream paused: ask again
         const msg = await this.recv(0.05);
         if (msg?.[0] !== 0x53 || msg[1].length < 9) continue;
         const p = msg[1];
@@ -378,7 +386,9 @@ export class FileSession {
         if (!got.has(part)) bytes += chunk.length;
         got.set(part, chunk);
         if (p[8]) lastPart = part;
-        lastRx = this.clock.now();
+        const at = this.clock.now();
+        if (lastRx !== null) gap = gap === 0 ? at - lastRx : gap * 0.75 + (at - lastRx) * 0.25;
+        lastRx = at;
         if (part === want) {
           progressed = true;
           retries = 0;
@@ -447,7 +457,8 @@ export class FileSession {
     for (;;) {
       const now = this.clock.now();
       const activeId = state.activeFileId;
-      const out = state.nextFrame(this.serverId, now);
+      const backlog = this.transport.pendingBytes ?? 0;
+      const out = backlog > SEND_BACKLOG ? null : state.nextFrame(this.serverId, now);
       if (out !== null) {
         this.transport.send(out);
         if (activeId !== null && activeId !== SYNC_JOB_ID) progress(paths.get(activeId) ?? "");

@@ -1,0 +1,176 @@
+/**
+ * MIDI over Bluetooth LE (the BLE-MIDI GATT service): packet encoding and decoding, and a Transport over one
+ * characteristic. No Bluetooth API here: the caller writes packets and feeds the notifications (Web Bluetooth in the
+ * app).
+ *
+ * What the OP-Z expects (firmware 1.2.45, `command_handler_ble.cpp`): the radio hands SysEx to the OS in chunks; the OS
+ * appends them and, when a chunk ends with `F7`, drops the byte before it (the timestamp) [code `0x801308d4`]. So every
+ * SysEx starts its own packet, `timestamp F7` stay together and nothing follows them in that packet. The OP-Z sends each
+ * message as `header timestamp message` with no timestamp before its `F7` [code `0x801300bc`].
+ */
+
+import { EMPTY } from "./bytes.ts";
+import { MessageQueue, type Transport } from "./transport.ts";
+
+export const BLE_MIDI_SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
+export const BLE_MIDI_CHARACTERISTIC = "7772e5db-3868-4112-a1a9-f2669d106bf3";
+/** A write every central and peripheral takes: the default ATT MTU (23) less the 3-byte ATT header. */
+export const BLE_MIDI_DEFAULT_PACKET = 20;
+
+/** One SysEx message (`F0 … F7`) as BLE-MIDI packets of at most `maxPacket` bytes. `timeMs` sets the timestamps. */
+export function encodeBleMidiSysex(message: Uint8Array, maxPacket = BLE_MIDI_DEFAULT_PACKET, timeMs = 0): Uint8Array[] {
+  const last = message.length - 1;
+  if (message.length < 2 || message[0] !== 0xf0 || message[last] !== 0xf7) {
+    throw new RangeError("only SysEx messages (F0 … F7) go over this link");
+  }
+  if (!Number.isInteger(maxPacket) || maxPacket < 5) throw new RangeError("a BLE-MIDI packet holds at least 5 bytes");
+  const time = Math.floor(timeMs) & 0x1fff;
+  const header = 0x80 | (time >> 7);
+  const stamp = 0x80 | (time & 0x7f);
+  const packets: Uint8Array[] = [];
+  let packet = new Uint8Array(maxPacket);
+  packet.set([header, stamp, 0xf0]);
+  let n = 3;
+  for (let i = 1; i < last; i++) {
+    const b = message[i];
+    if (b > 0x7f) throw new RangeError("SysEx data bytes are 7-bit");
+    if (n === maxPacket) {
+      packets.push(packet);
+      packet = new Uint8Array(maxPacket);
+      packet[0] = header;
+      n = 1;
+    }
+    packet[n++] = b;
+  }
+  if (n + 2 > maxPacket) {
+    packets.push(packet.subarray(0, n));
+    packet = new Uint8Array(3);
+    packet[0] = header;
+    n = 1;
+  }
+  packet[n++] = stamp;
+  packet[n++] = 0xf7;
+  packets.push(packet.subarray(0, n));
+  return packets;
+}
+
+/**
+ * BLE-MIDI packets back to a raw MIDI byte stream for `SysexStreamParser`: headers and timestamps removed.
+ *
+ * Every status byte should follow a timestamp, so the bytes ≥ 0x80 between data bytes pair up as (timestamp, status).
+ * An odd run starts with a bare status: the `F7` the OP-Z sends without a timestamp. Timestamps before running-status
+ * data come out as stray status bytes outside SysEx, which the SysEx parser ignores.
+ */
+export class BleMidiDecoder {
+  feed(packet: Uint8Array): Uint8Array {
+    if (packet.length < 2 || (packet[0] & 0xc0) !== 0x80) return EMPTY;
+    const out = new Uint8Array(packet.length);
+    let n = 0;
+    let i = 1;
+    while (i < packet.length) {
+      if (packet[i] < 0x80) {
+        out[n++] = packet[i++];
+        continue;
+      }
+      let end = i;
+      while (end < packet.length && packet[end] >= 0x80) end++;
+      if ((end - i) % 2 === 1) out[n++] = packet[i++];
+      for (; i < end; i += 2) out[n++] = packet[i + 1];
+    }
+    return out.subarray(0, n);
+  }
+}
+
+export interface BleMidiTransportOptions {
+  /** Write one packet (a GATT write without response); resolves once the stack took it. */
+  write(packet: Uint8Array): Promise<void>;
+  /** Largest packet the link takes (default 20). */
+  maxPacket?: number;
+  /** Called once when a write fails; the transport is closed by then. */
+  onError?(error: unknown): void;
+  /** Milliseconds for the packet timestamps (default `performance.now()`). */
+  now?(): number;
+}
+
+/**
+ * A Transport over one BLE-MIDI characteristic. `send()` queues the message's packets and writes them one at a time;
+ * `pendingBytes` tells the file service how far the link is behind. Feed every notification to `feed()`.
+ */
+export class BleMidiTransport implements Transport {
+  readonly maxPacket: number;
+  private readonly queue: MessageQueue;
+  private readonly decoder = new BleMidiDecoder();
+  private readonly write: (packet: Uint8Array) => Promise<void>;
+  private readonly onError?: (error: unknown) => void;
+  private readonly now: () => number;
+  private readonly packets: Uint8Array[] = [];
+  private queuedBytes = 0;
+  private writing = false;
+
+  constructor(options: BleMidiTransportOptions) {
+    this.write = options.write;
+    this.maxPacket = options.maxPacket ?? BLE_MIDI_DEFAULT_PACKET;
+    this.onError = options.onError;
+    this.now = options.now ?? (() => performance.now());
+    if (!Number.isInteger(this.maxPacket) || this.maxPacket < 5) {
+      throw new RangeError("a BLE-MIDI packet holds at least 5 bytes");
+    }
+    this.queue = new MessageQueue((message) => this.enqueue(message));
+  }
+
+  get isClosed(): boolean {
+    return this.queue.isClosed;
+  }
+
+  /** Packet bytes queued and not yet written. */
+  get pendingBytes(): number {
+    return this.queuedBytes;
+  }
+
+  send(message: Uint8Array): void {
+    this.queue.send(message);
+  }
+
+  /** One notification from the characteristic. */
+  feed(packet: Uint8Array): void {
+    this.queue.feed(this.decoder.feed(packet));
+  }
+
+  receive(timeoutMs: number): Promise<Uint8Array | null> {
+    return this.queue.receive(timeoutMs);
+  }
+
+  close(): void {
+    this.queue.close();
+    this.packets.length = 0;
+    this.queuedBytes = 0;
+  }
+
+  private enqueue(message: Uint8Array): void {
+    for (const packet of encodeBleMidiSysex(message, this.maxPacket, this.now())) {
+      this.packets.push(packet);
+      this.queuedBytes += packet.length;
+    }
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.writing) return;
+    this.writing = true;
+    try {
+      while (this.packets.length > 0) {
+        const packet = this.packets[0];
+        await this.write(packet);
+        if (this.isClosed) return;
+        this.packets.shift();
+        this.queuedBytes -= packet.length;
+      }
+    } catch (e) {
+      if (this.isClosed) return;
+      this.close();
+      this.onError?.(e);
+    } finally {
+      this.writing = false;
+    }
+  }
+}

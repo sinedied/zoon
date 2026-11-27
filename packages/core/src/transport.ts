@@ -19,6 +19,11 @@ export interface Transport {
   close?(): void;
   /** The time base the transport waits in (a fake OP-Z brings its virtual clock). */
   readonly clock?: Clock;
+  /**
+   * Bytes `send()` took that are not on the wire yet, on a link slower than the file service (Bluetooth). Undefined
+   * when a send goes out at once (USB).
+   */
+  readonly pendingBytes?: number;
 }
 
 export const realClock: Clock = {
