@@ -159,7 +159,7 @@ test("demo: its backups stay in the page, apart from a real OP-Z's", async ({ pa
   await backUp(page);
   await page.reload();
   await expect(page.getByText("none yet")).toBeVisible();
-  await expect(page.getByText(/^Connect the OP-Z to see what sits in every sound slot/)).toBeVisible();
+  await expect(page.getByText("Connect the OP-Z to see and manage your plugs.")).toBeVisible();
 });
 
 test("demo: rename a backup, and a downloaded one comes back in as the same backup", async ({ page }) => {

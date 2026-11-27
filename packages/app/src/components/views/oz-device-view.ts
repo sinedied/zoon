@@ -398,7 +398,7 @@ export class OzDeviceView extends LitElement {
       </div>
       ${
         !current
-          ? html`<p class="note">Connect the OP-Z to see what sits in every sound slot and swap in curated engines.</p>`
+          ? html`<p class="note">Connect the OP-Z to see and manage your plugs.</p>`
           : html`
             ${
               outdated.length
