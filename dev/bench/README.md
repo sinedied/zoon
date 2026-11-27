@@ -114,7 +114,7 @@ one line: **synth** or **loop**, then the synth's picker, or the loop's controls
 - **synth**: a synth of `engines/` (supasaw at first) on the lead, played by the keys and drawn on the OP-Z with its
   rows under the line; its FX send to the tested track starts at full. The dev server links it into the effect's module
   (`opz wasm <fx> --source <synth>`, `<fx>+<synth>.wasm`) and rebuilds it when either engine changes.
-- **loop**: **play** and **stop**, a picker of what it plays, **file…**, then a **gain** knob (−24 to +6 dB, clipped
+- **loop**: **play** and **stop** (also Space, whatever has the focus but a text field), a picker of what it plays, **file…**, then a **gain** knob (−24 to +6 dB, clipped
   at full scale; kept with the source: a mix as quiet as inside the OP-Z, or hotter) and the lead's mix (sends, pan,
   level), all in the line (it wraps on a narrow screen). The picker lists zoon's own groove (kick, snare, hats, bass and
   chord stabs over Am F C G, two bars at the tempo, deterministic), the WAV/AIFF files of
@@ -167,7 +167,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | | |
 |---|---|
-| Computer keyboard | white keys on A S D F G H J K L ; ' (A = F, the OP-Z's first key, to ' = B); black keys above them: W E R (F# G# A#), Y U (C# D#), O P [ (F# G# A#); Z and X octave down and up; Esc all notes off. Notes play at the velocity knob's value (Global; 100 by default, the OP-Z's default step), or 127 with shift held (an accent on engines that accent above 100). By physical position (`KeyboardEvent.code`), so any layout works; the keys play whatever has the focus, except a text field; keys held when the page loses the focus are released (MIDI notes and the effects' tails go on) |
+| Computer keyboard | white keys on A S D F G H J K L ; ' (A = F, the OP-Z's first key, to ' = B); black keys above them: W E R (F# G# A#), Y U (C# D#), O P [ (F# G# A#); Z and X octave down and up; Esc all notes off; Space plays and stops an effect's loop source. Notes play at the velocity knob's value (Global; 100 by default, the OP-Z's default step), or 127 with shift held (an accent on engines that accent above 100). By physical position (`KeyboardEvent.code`), so any layout works; the keys play whatever has the focus, except a text field; keys held when the page loses the focus are released (MIDI notes and the effects' tails go on) |
 | Mouse, touch | the keys (slide across them; with shift held, at velocity 127), the encoders and knobs |
 | MIDI | asked for when the page loads; every input plays, devices plugged in later too (the OP-Z first in the nav bar). Notes on the channel of the track the keys play (the OP-Z sends track n on channel n: 6 = lead; for an effect under test, the lead's, where its source synth plays), or every channel; the encoders' CCs 1–16 move the matching knobs of that track and of FX1/FX2 (channels 9, 10); pitch bend ±200 cents. Nothing is ever sent to the device |
 
@@ -198,7 +198,7 @@ octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the outpu
 an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played
 and stopped, a file of `dev/bench/loops` added live, picked and played, the folder's first one at first, a file dropped
 on the source's line, its presets), an effect on the master (its block on top, FX1/FX2 in their own folding section,
-the source switch's halves joined), an effect for the tape (its two pages, FX1/FX2 in their folding section, the tape
+the source switch's halves joined), Space playing and stopping the loop, an effect for the tape (its two pages, FX1/FX2 in their folding section, the tape
 keys, the step grid and its playhead, the sequencer, the lead marked for tape, the ducker), the
 arp track's page and a held
 key repeating, a 390 px phone keeps the nav bar on one line with a compact menu listing the engines by kind and the

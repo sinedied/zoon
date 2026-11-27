@@ -407,9 +407,21 @@ test.describe("an effect under test", () => {
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
     await page.getByRole("button", { name: "stop", exact: true }).click();
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
+    // Space plays and stops it too, whatever has the focus (here the loop's picker, which Space would open)
+    await source.getByRole("combobox", { name: "loop" }).focus();
+    await page.keyboard.press("Space");
+    await expect(source.getByRole("button", { name: "stop", exact: true })).toBeVisible();
+    await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
+    await page.keyboard.press("Space");
+    await expect(play).toBeVisible();
+    await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
 
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "synth" }).click();
     await expect(page.locator("wb-opz")).toHaveCount(1);
+    // with the synth, Space is the focused control's again (the synth button: nothing changes), no loop plays
+    await page.keyboard.press("Space");
+    await expect(page.locator("wb-opz")).toHaveCount(1);
+    await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
   });
 
   test("panic and Escape stop the playing loop", async ({ page }) => {

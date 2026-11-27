@@ -58,7 +58,7 @@ function isTextField(e: Event): boolean {
  * master its own block does, and FX1/FX2 fold in their own section after the source. The nav bar
  * holds the engine picker, one dot for the build and the checks (its popover has the details), the MIDI inputs and
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields; with shift, at velocity
- * 127.
+ * 127. With an effect's loop source, Space plays and stops the loop.
  */
 export class WbApp extends LitElement {
   static properties = {
@@ -570,9 +570,28 @@ export class WbApp extends LitElement {
     if (store.value.audio === "off") void bench.startAudio();
   };
 
+  /**
+   * Space plays and stops an effect's loop source, as a DAW's transport, whatever has the focus but a text field or
+   * a popover (the phone's menu picks an engine with it).
+   */
+  #isLoopSpace(e: KeyboardEvent): boolean {
+    return (
+      e.code === "Space" &&
+      bench.isFxMode &&
+      store.value.source.kind === "loop" &&
+      !e.composedPath().some((n) => n instanceof HTMLElement && n.hasAttribute("popover"))
+    );
+  }
+
   /** Captured on the window before any control sees it: the playing keys never reach a knob or a select. */
   #keydown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || isTextField(e)) return;
+    if (this.#isLoopSpace(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) bench.setLoop(!store.value.loop.playing);
+      return;
+    }
     const key = KEYBOARD[e.code];
     const oct = OCTAVE_KEYS[e.code];
     if (key !== undefined || oct) {
@@ -587,6 +606,12 @@ export class WbApp extends LitElement {
   };
 
   #keyup = (e: KeyboardEvent) => {
+    /* a focused button would take Space's key-up as a click */
+    if (!isTextField(e) && this.#isLoopSpace(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const key = KEYBOARD[e.code];
     if (key === undefined) return;
     bench.keyUp(key);

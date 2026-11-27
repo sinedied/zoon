@@ -222,7 +222,7 @@ export class WbSource extends LitElement {
     return html`<button
         class="btn mini play"
         aria-pressed=${playing ? "true" : "false"}
-        title=${playing ? "stop the loop" : "play the loop"}
+        title=${playing ? "stop the loop (Space)" : "play the loop (Space)"}
         @click=${() => bench.setLoop(!playing)}
       >
         ${playing ? STOP : PLAY}${playing ? "stop" : "play"}
