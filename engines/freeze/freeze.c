@@ -1,11 +1,12 @@
 #include "opz_dsp.h"
+#include "opz_tweak.h"
 
 #define RING 4094u
-#define GRAIN 2048u
-#define HOP (GRAIN / 2)
+#define HOP_FRAMES(ms) ((ms) * OPZ_SAMPLE_RATE / 2000u)
+#define MAX_HOP HOP_FRAMES(60u)
+#define WINDOW 1024
+#define SCATTER_SPAN 1024u
 #define MARK 0x66727a65u
-#define HOLD_IN 0x70000000
-#define HOLD_OUT 0x68000000
 
 typedef struct Pool {
     uint32_t first;
@@ -15,9 +16,10 @@ typedef struct Pool {
 
 typedef struct State {
     Pool *pool;
-    uint32_t write, filled, phase, head[2], slice;
+    uint32_t write, filled, head[2], slice;
+    uint32_t remaining, fade, fade_step, previous_amount;
     fract32 mix;
-    uint8_t held;
+    uint8_t front;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "FX state too large");
@@ -54,12 +56,13 @@ static uint32_t wrap(uint32_t i)
     return i >= RING ? i - RING : i;
 }
 
-static uint32_t grain_start(State *s, uint32_t lag)
+static uint32_t grain_start(State *s, int held, uint32_t spread)
 {
-    if (!s->held) return wrap(s->write + RING - lag);
-    /* Vary the start within the captured slice; leave writer clearance when the hold lets go. */
-    s->slice = (s->slice + 643u) & (HOP - 1u);
-    return wrap(s->write + HOP + s->slice);
+    if (!held) return wrap(s->write + RING - (s->front ? 1728u : 2304u));
+    /* Leave room for two hops at the longest grain time, even if the tweak moves mid-grain. */
+    s->slice = (s->slice + 643u) & (SCATTER_SPAN - 1u);
+    uint32_t start = (RING - 2u * MAX_HOP - spread) / 2u + (s->slice * spread / SCATTER_SPAN);
+    return wrap(s->write + start);
 }
 
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
@@ -75,44 +78,63 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         return;
     }
 
-    fract32 amount = opz_param_q31(params[OPZ_P_P1]), mix = s->mix;
+    uint32_t amount = (uint32_t)opz_param_q31(params[OPZ_P_P1]);
+    /* Recover byte 255 from the host's per-block smoothing term (dev/docs/host.md).
+       Waiting for the smoothed word itself to reach full scale would miss the sound being grabbed. */
+    uint32_t max_step = 63u * (s->previous_amount >> 6) + (OPZ_ONE >> 6) + (OPZ_ONE >> 25);
+    int held = (amount == OPZ_ONE || amount == max_step) && s->filled == RING;
+    s->previous_amount = amount;
+
+    fract32 mix = s->mix;
     if (!amount && !mix) {
-        s->filled = s->phase = s->held = 0;
+        s->filled = s->remaining = 0;
         return;
     }
-    if (amount <= HOLD_OUT) s->held = 0;
-    else if (amount >= HOLD_IN && s->filled == RING) s->held = 1;
-    fract32 target = s->held ? OPZ_ONE : opz_mul_q31(amount, 0x65000000);
-    if (s->filled < RING) target = 0;
+    fract32 smear = opz_tweak(OPZ_TWEAK_SMEAR_MIX) * (OPZ_ONE / 100);
+    fract32 target = held ? OPZ_ONE : s->filled == RING ? opz_mul_q31((fract32)amount, smear) : 0;
     fract32 change = target - mix;
     fract32 move = change > -128 && change < 128 ? change : change / 6;
     fract32 step = move / OPZ_BLOCK_FRAMES;
     s->mix = mix + move;
 
+    uint32_t hop = HOP_FRAMES((uint32_t)opz_tweak(OPZ_TWEAK_GRAIN_TIME));
+    uint32_t fade_step = (WINDOW << 16) / hop;
+    uint32_t spread = SCATTER_SPAN * (uint32_t)opz_tweak(OPZ_TWEAK_SCATTER) / 100u;
     fract32 *x = (fract32 *)in;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, x += 2) {
         mix += step;
-        if (!s->held) {
+        if (!held) {
             pool->line[s->write][0] = (int16_t)(x[0] >> 16);
             pool->line[s->write][1] = (int16_t)(x[1] >> 16);
             s->write = wrap(s->write + 1u);
         }
         if (s->filled < RING) {
-            if (++s->filled == RING) s->head[1] = wrap(s->write + RING - 1728u - HOP);
+            if (++s->filled == RING) {
+                s->head[1] = wrap(s->write + RING - 1728u);
+                s->front = 1;
+            }
             continue;
         }
-        uint32_t p = s->phase, q = (p + HOP) & (GRAIN - 1u);
-        if (!p) s->head[0] = grain_start(s, 2304u);
-        if (!q) s->head[1] = grain_start(s, 1728u);
-        uint32_t a = wrap(s->head[0] + p), b = wrap(s->head[1] + q);
-        int32_t w = (int32_t)(p < HOP ? p : GRAIN - p);
+        /* Swap at a window boundary so changing grain time never jumps a sounding read head. */
+        if (!s->remaining) {
+            s->front ^= 1u;
+            s->head[s->front] = grain_start(s, held, spread);
+            s->remaining = hop;
+            s->fade = 0;
+            s->fade_step = fade_step;
+        }
+        uint32_t a = s->head[s->front], b = s->head[s->front ^ 1u];
+        int32_t w = (int32_t)(s->fade >> 16);
         if (mix) {
             for (int ch = 0; ch < 2; ch++) {
-                fract32 wet = (pool->line[a][ch] * w + pool->line[b][ch] * ((int32_t)HOP - w)) * 64;
+                fract32 wet = (pool->line[a][ch] * w + pool->line[b][ch] * (WINDOW - w)) * 64;
                 x[ch] = opz_add_q31(opz_mul_q31(x[ch], OPZ_ONE - mix), opz_mul_q31(wet, mix));
             }
         }
-        s->phase = (p + 1u) & (GRAIN - 1u);
+        s->head[s->front] = wrap(a + 1u);
+        s->head[s->front ^ 1u] = wrap(b + 1u);
+        s->fade += s->fade_step;
+        --s->remaining;
     }
 }
 

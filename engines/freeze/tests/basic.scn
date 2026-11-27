@@ -1,8 +1,8 @@
-# freeze: capture a chord, hold after the source stops, return to dry silence, then capture another chord.
+# freeze: 254 smears but never holds; 255 captures a chord and dropping one step releases it.
 source engines/supasaw
 chain on
 tempo 120
-steps 44
+steps 56
 tail 0.2
 mixer master 0
 mixer punch 0
@@ -10,17 +10,20 @@ track lead
 param release 0
 note 0 C4 8 106
 note 0 G4 8 100
-note 26 E4 8 106
-note 26 B4 8 100
+note 14 E4 8 106
+note 14 B4 8 100
+note 32 G4 8 106
+note 32 C5 8 100
 track master
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
-param p1 128 2
-param p1 255 5
-param p1 0 16
-param p1 128 27
-param p1 255 31
-param p1 0 39
-expect sound 10 15
-expect silence 22 25
-expect sound 35 38
+param p1 254 2
+param p1 255 18
+param p1 254 28
+param p1 255 36
+param p1 0 46
+expect silence 11 13
+expect sound 24 27
+expect silence 30 31
+expect sound 42 45
+expect silence 52 55
 expect peak_below 0
