@@ -808,7 +808,7 @@ export class WbApp extends LitElement {
         ${this.#status()}
         <span class="grow"></span>
         ${this.narrow ? "" : this.#midi()}
-        <button class="btn small" @click=${() => bench.panic()} title="silence: every note off and the effects' tails cut (Esc)">
+        <button class="btn small" @click=${() => bench.panic()} title="stop the loop, cut every note and clear effect tails (Esc)">
           panic
         </button>
         ${

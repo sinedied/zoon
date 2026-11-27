@@ -363,6 +363,24 @@ test.describe("an effect under test", () => {
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "engine" }).click();
     await expect(page.locator("wb-opz")).toHaveCount(1);
   });
+
+  test("panic and Escape stop the playing loop", async ({ page }) => {
+    await open(page, "engines/vinyl");
+    const source = page.locator("wb-source");
+    await source.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
+    const start = source.getByRole("button", { name: "start", exact: true });
+    const peak = page.getByRole("meter", { name: "left peak" });
+    const level = async () => Number(await peak.getAttribute("aria-valuenow"));
+
+    for (const panic of ["button", "Escape"]) {
+      await start.click();
+      await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-30);
+      if (panic === "button") await page.getByRole("button", { name: "panic" }).click();
+      else await page.keyboard.press("Escape");
+      await expect(start).toBeVisible({ timeout: 3_000 });
+      await expect.poll(level, { timeout: 5_000 }).toBeLessThan(-59);
+    }
+  });
 });
 
 test.describe("an effect for the tape track", () => {

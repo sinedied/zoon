@@ -247,7 +247,7 @@ export class Bench {
   async selectEngine(id: string): Promise<void> {
     const engine = store.value.engines.find((e) => e.id === id);
     if (!engine) return;
-    this.panic();
+    this.#cutNotesAndTails();
     // the URL follows the picker, so a reload stays on this engine rather than the one the page was opened with
     if (globalThis.location && globalThis.history) {
       history.replaceState(history.state, "", engineQuery(location.search, id) + location.hash);
@@ -660,8 +660,13 @@ export class Bench {
     store.set({ bend: c });
   }
 
-  /** Every note off (also the worklet's held notes). */
+  /** Stop feeding the loop before clearing the notes and effect tails. */
   panic(): void {
+    if (store.value.loop.playing) this.setLoop(false);
+    this.#cutNotesAndTails();
+  }
+
+  #cutNotesAndTails(): void {
     this.audio.send({ type: "panic" });
     this.#keyNotes.clear();
     store.set({ held: [] });
@@ -734,7 +739,7 @@ export class Bench {
     }
     if (kind === "engine" && s.loop.playing) this.setLoop(false);
     if (src?.id !== before) {
-      this.panic();
+      this.#cutNotesAndTails();
       this.#forgetModule();
       void this.rebuild();
     }
@@ -849,7 +854,7 @@ export class Bench {
   setTrack(track: number): void {
     const engine = this.engine;
     if (!engine || !this.engineTracks.includes(track) || track === store.value.track) return;
-    this.panic();
+    this.#cutNotesAndTails();
     store.set((s) => {
       const bytes = s.bytes[track]
         ? { ...s.bytes }

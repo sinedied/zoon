@@ -39,7 +39,7 @@ Top to bottom, in one column on a phone:
   crashing (a WebAssembly trap or the call stack overflowing, also while it loads: on an OP-Z it reboots the unit) or
   a bench error (any other exception in the worklet: not the engine's; the bench loads the engine again with the
   current sound); click it for the details: compiler output, the ABI log, the contract's findings); the MIDI inputs;
-  **panic** (every voice cut and the delay and reverb tails cleared: `ws_panic`). The first key press or click starts
+  **panic** (also Esc: stop the loop, cut every voice and clear the delay and reverb tails). The first key press or click starts
   the audio; saving a source rebuilds (no buttons for either).
   The wordmark's letters and "bench" are centred on the line through the picker's text. Under 640 px the nav bar stays
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
