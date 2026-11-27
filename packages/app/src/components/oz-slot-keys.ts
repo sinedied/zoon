@@ -126,7 +126,7 @@ export class OzSlotKeys extends LitElement {
       }
       .key.changed {
         outline: 3px solid var(--yellow-fill);
-        outline-offset: 2px;
+        outline-offset: 0;
       }
       .lock {
         position: absolute;

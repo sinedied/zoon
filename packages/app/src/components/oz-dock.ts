@@ -47,6 +47,10 @@ export class OzDock extends LitElement {
         animation: up var(--t-med) var(--ease-out);
         overflow: hidden;
       }
+      /* the changes' yellow line on top runs straight to the edges */
+      .panel.flat {
+        border-radius: 0;
+      }
       @media (max-width: 599px) {
         .dock {
           padding: 0;
@@ -268,7 +272,7 @@ export class OzDock extends LitElement {
     const job = this.#job();
     const changes = this.#changes();
     if (!job && !changes) return null;
-    return html`<div class="dock"><div class="panel">${job}${changes}</div></div>`;
+    return html`<div class="dock"><div class="panel ${job ? "" : "flat"}">${job}${changes}</div></div>`;
   }
 }
 

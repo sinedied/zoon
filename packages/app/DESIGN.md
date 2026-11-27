@@ -225,12 +225,14 @@ alone:
   blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a note (a
   restart to make, what a backup left out), each beside the warning sign. Stopped: the lights stay where they were, the one it stopped on red, the
   reason in red, dismissable. Screen readers get the phase and the percent.
-- **The changes picked** (device page): a 2px yellow line on top, "2 slots will change · 1 engine will update",
-  "reset to current" and the primary "apply". Apply runs at once: the yellow rings were the review.
+- **The changes picked** (device page): a 2px yellow line on top (square corners when it's the dock's only row),
+  "2 slots will change · 1 engine will update", "reset to current" and the primary "apply". Apply runs at once: the
+  yellow rings were the review.
 
 ### Slot keys (signature)
 Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; zoon
-engines are green; a pending change gets the yellow ring and shows the old name struck through.
+engines are green; a pending change gets a 3px yellow ring flush with the key and shows the old name struck
+through.
 
 ### Slot picker
 A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the sound in the slot
