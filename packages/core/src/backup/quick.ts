@@ -1,7 +1,7 @@
 import type { Opz, ProgressFn } from "../device.ts";
 import type { EngineBundle } from "../engine/index.ts";
 import { projectPath } from "../formats/project.ts";
-import { isZoonPlugId, PLUGS, SLOT_CONFIGURATION } from "../formats/settings.ts";
+import { isUserSample, isZoonPlugId, PLUGS, SLOT_CONFIGURATION } from "../formats/settings.ts";
 import { PROJECT_COUNT } from "../tracks.ts";
 import {
   BACKUP_FORMAT,
@@ -48,29 +48,35 @@ export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promis
     progress?.({ phase: "backup", done: 1 + n, total });
   }
   const warnings: string[] = [];
+  const used = new Set(settings.slotMap.tracks.flatMap((t) => t.packs.map((p) => p.id)));
   for (const plug of settings.plugsFile.plugs) {
-    if (!isZoonPlugId(plug.id)) continue;
+    if (!isZoonPlugId(plug.id) || isUserSample(plug)) continue;
+    const name = engineName(plug.engine);
     const bundle = options.engines?.(plug.id);
     if (bundle === undefined || bundle.manifest.plug.id !== plug.id) {
-      warnings.push(
-        `The zoon sound ${plug.id} (${plug.engine}) is not in this app's catalog, so it is not in the backup.`,
-      );
+      // An engine in no slot is never heard, and the OP-Z keeps it anyway: nothing a restore would miss.
+      if (used.has(plug.id)) {
+        warnings.push(
+          `${name} isn't in the backup: this version of zoon doesn't have it. The OP-Z keeps its own copy.`,
+        );
+      }
       continue;
     }
     if (`engines/${bundle.manifest.name}.engine` !== plug.engine) {
       warnings.push(
-        `The zoon sound ${plug.id} on the OP-Z uses ${plug.engine}, not ${bundle.manifest.name}: left out.`,
+        `Plug ${plug.id} runs ${name} on the OP-Z, not ${bundle.manifest.name}, so it isn't in the backup.`,
       );
       continue;
     }
     if (bundle.manifest.plug.version !== plug.version) {
       warnings.push(
-        `The OP-Z has version ${plug.version} of ${bundle.manifest.name}, the catalog version ${bundle.manifest.plug.version}; ` +
-          "the catalog version is in the backup.",
+        `The backup holds ${name} version ${bundle.manifest.plug.version}, this zoon's, not the OP-Z's version ${plug.version}.`,
       );
     }
     for (const [path, data] of bundleToFiles(bundle)) files.set(path, data);
   }
+  const samples = settings.plugsFile.plugs.filter((p) => used.has(p.id) && isUserSample(p)).length;
+  if (samples > 0) warnings.push(samplesWarning(samples));
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -85,4 +91,20 @@ export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promis
   };
   progress?.({ phase: "backup", done: total, total });
   return { manifest, files };
+}
+
+/** `engines/supasaw.engine` → `supasaw`. */
+function engineName(path: string): string {
+  return path.replace(/^engines\//, "").replace(/\.engine$/, "");
+}
+
+const SAMPLES_TAIL = "copy the OP-Z's disk in content mode: switch it on while holding track.";
+
+/** The user's own samples in slots are never read over USB: only the content-mode disk has them. */
+export function samplesWarning(count: number): string {
+  return `${count === 1 ? "Your sample isn't" : `Your ${count} samples aren't`} in the backup. To keep ${count === 1 ? "it" : "them"}, ${SAMPLES_TAIL}`;
+}
+
+export function isSamplesWarning(warning: string): boolean {
+  return warning.endsWith(SAMPLES_TAIL);
 }

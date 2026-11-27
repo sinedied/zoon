@@ -2,7 +2,7 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { addDiskToBackup } from "../src/backup/disk.ts";
 import { backupEngines, DISK_PREFIX } from "../src/backup/manifest.ts";
-import { quickBackup } from "../src/backup/quick.ts";
+import { quickBackup, samplesWarning } from "../src/backup/quick.ts";
 import { backupFromZip, backupToZip } from "../src/backup/zip.ts";
 import { bytesEqual, utf8 } from "../src/bytes.ts";
 import { BackupError } from "../src/errors.ts";
@@ -74,7 +74,7 @@ describe("quickBackup", () => {
     ]);
     expect(s.engines).toEqual([{ name: "zoo_lead", plugId: 62001, version: 1 }]);
     expect(backupEngines(b)[0].engine).toEqual(zoo.engine);
-    expect(b.manifest.warnings).toBeUndefined();
+    expect(b.manifest.warnings).toEqual([samplesWarning(3)]);
   });
 
   it("without projects, holds the settings and the engines only, and comes back from its zip", async () => {
@@ -102,11 +102,29 @@ describe("quickBackup", () => {
     expect(snapshotFromBackup(back).projects.size).toBe(0);
   });
 
-  it("warns about zoon engines the catalog does not have", async () => {
+  it("warns about zoon engines in a slot that the catalog does not have", async () => {
     const { opz } = await installedRig();
     const b = await quickBackup(opz, { app: "test", now: NOW });
-    expect(b.manifest.warnings?.[0]).toMatch(/62001.*not in this app's catalog/);
+    expect(b.manifest.warnings?.[0]).toBe(
+      "zoo_lead isn't in the backup: this version of zoon doesn't have it. The OP-Z keeps its own copy.",
+    );
     expect(b.manifest.summary.engines).toEqual([]);
+  });
+
+  it("says nothing of a zoon engine the catalog does not have when no slot uses it", async () => {
+    const r = rig();
+    await r.opz.install([bundle("zoo_lead")]);
+    const b = await quickBackup(r.opz, { app: "test", now: NOW });
+    expect(b.manifest.warnings?.some((w) => w.includes("zoo_lead"))).toBe(false);
+  });
+
+  it("points to content mode for the user's samples in slots", async () => {
+    const b = await quickBackup(rig().opz, { app: "test", now: NOW });
+    expect(b.manifest.warnings).toEqual([
+      "Your 3 samples aren't in the backup. To keep them, copy the OP-Z's disk in content mode: switch it on while holding track.",
+    ]);
+    const empty = rig({ files: new Map() });
+    expect((await quickBackup(empty.opz, { app: "test", now: NOW })).manifest.warnings).toBeUndefined();
   });
 });
 

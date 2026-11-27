@@ -17,6 +17,7 @@ import {
   fileEntries,
   summarize,
 } from "./manifest.ts";
+import { isSamplesWarning } from "./quick.ts";
 
 /** Throws BackupError unless `disk` looks like the OP-Z's content-mode disk. */
 export async function checkOpzDisk(disk: DiskDir): Promise<void> {
@@ -52,7 +53,7 @@ export async function addDiskToBackup(
   await checkOpzDisk(disk);
   const files = new Map(backup.files);
   for (const path of [...files.keys()]) if (path.startsWith(DISK_PREFIX)) files.delete(path);
-  const warnings = [...(backup.manifest.warnings ?? [])];
+  const warnings = (backup.manifest.warnings ?? []).filter((w) => !isSamplesWarning(w));
   const { plugs } = backupSettings(files);
   const users = new Map(plugs.plugs.filter(isUserSample).map((p) => [p.id, p] as const));
   const packNames = new Set(
