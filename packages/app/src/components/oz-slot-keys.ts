@@ -6,14 +6,6 @@ import { base } from "../styles/shared.ts";
 
 export type CellOrigin = "te" | "user-sample" | "zoon" | "other" | "empty";
 
-export const ORIGIN_LABEL: Record<CellOrigin, string> = {
-  te: "teenage engineering",
-  "user-sample": "your sample",
-  zoon: "zoon engine",
-  other: "other",
-  empty: "empty",
-};
-
 export interface KeyCell {
   slot: number;
   plugId: number | null;

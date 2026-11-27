@@ -1,10 +1,10 @@
-import { TRACK_MASTER, TRACK_TAPE, trackKind } from "@zoon/core";
+import { TRACK_MASTER, TRACK_TAPE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import type { SlotTarget } from "../flows/sounds.ts";
-import { documented, iconMask } from "../services/engine-docs.ts";
+import { iconMask } from "../services/engine-docs.ts";
 import type { SlotOptions, SoundOption } from "../state/slots.ts";
 import { base } from "../styles/shared.ts";
-import { type KeyCell, ORIGIN_LABEL } from "./oz-slot-keys.ts";
+import type { KeyCell } from "./oz-slot-keys.ts";
 import "./oz-sheet.ts";
 
 const NO_OPTIONS: SlotOptions = { clear: false, engines: [], sounds: [] };
@@ -53,7 +53,7 @@ export class OzSlotPicker extends LitElement {
       }
       .option {
         display: grid;
-        grid-template-columns: 28px minmax(0, 1fr) auto;
+        grid-template-columns: 28px minmax(0, 1fr);
         align-items: center;
         gap: 2px var(--s3);
         width: 100%;
@@ -90,10 +90,6 @@ export class OzSlotPicker extends LitElement {
         mask: var(--icon) center / contain no-repeat;
         background: currentColor;
       }
-      .tag {
-        grid-row: 1 / span 2;
-        grid-column: 3;
-      }
       .xp {
         display: inline-flex;
         padding: 2px var(--s2);
@@ -105,22 +101,6 @@ export class OzSlotPicker extends LitElement {
         font-stretch: 75%;
         font-weight: 700;
         font-size: var(--text-xs);
-      }
-      li.with-guide {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 64px;
-        gap: var(--s2);
-      }
-      .guide {
-        display: grid;
-        place-items: center;
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-key);
-        color: var(--ink);
-        text-decoration: none;
-      }
-      .guide:hover {
-        border-color: var(--ink-3);
       }
     `,
   ];
@@ -170,7 +150,6 @@ export class OzSlotPicker extends LitElement {
     const { clear, engines, sounds } = this.options;
     const te = sounds.filter((s) => s.origin === "te");
     const other = sounds.filter((s) => s.origin === "other");
-    const instrument = ["drum", "synth"].includes(trackKind(this.track));
     return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
       <div class="stack">
         ${
@@ -209,7 +188,7 @@ export class OzSlotPicker extends LitElement {
             <button class="option" aria-pressed=${!this.edit && !this.updating} @click=${() => this.#choose(null)}>
               ${this.#art(cell?.icon)}
               <b>${cell && cell.origin !== "empty" ? cell.name : "empty"}</b>
-              <span class="sub">as it is now · ${cell ? ORIGIN_LABEL[cell.origin] : "empty"}${update ? ` · v${update.from}` : ""}</span>
+              <span class="sub">as it is now${update ? ` · v${update.from}` : ""}</span>
             </button>
           </li>
           ${
@@ -218,7 +197,7 @@ export class OzSlotPicker extends LitElement {
                 <button class="option" aria-pressed=${this.edit?.kind === "empty"} @click=${() => this.#choose({ kind: "empty" })}>
                   <span aria-hidden="true"></span>
                   <b>clear</b>
-                  <span class="sub">${instrument ? "an empty slot: on the OP-Z it starts the sampler" : "no effect in this slot"}</span>
+                  <span class="sub">an empty slot</span>
                 </button>
               </li>`
               : null
@@ -233,7 +212,6 @@ export class OzSlotPicker extends LitElement {
                   engines.length
                     ? html`<ul>
                       ${engines.map((e) => {
-                        const guide = documented([e], import.meta.env.DEV).length > 0;
                         const here = cell?.plugId === e.manifest.plug.id;
                         const picked =
                           this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name;
@@ -242,7 +220,7 @@ export class OzSlotPicker extends LitElement {
                             ? `update v${update.from} → v${update.to}`
                             : "in this slot now"
                           : "";
-                        return html`<li class=${guide ? "with-guide" : ""}>
+                        return html`<li>
                           <button
                             class="option"
                             aria-pressed=${picked || (here && !this.edit && this.updating)}
@@ -250,16 +228,8 @@ export class OzSlotPicker extends LitElement {
                           >
                             ${this.#art(e.icon)}
                             <b>${e.manifest.plug.name}</b>
-                            <span class="sub">${e.manifest.summary}${e.label ? ` · ${e.label}` : ""}${status ? ` · ${status}` : ""}</span>
-                            <span class="tag label">${e.manifest.kind}</span>
+                            <span class="sub">${e.manifest.doc?.type ?? e.manifest.kind}${e.label ? ` · ${e.label}` : ""}${status ? ` · ${status}` : ""}</span>
                           </button>
-                          ${
-                            guide
-                              ? html`<a class="guide label" href="#/engines/${e.manifest.name}" aria-label="${e.manifest.plug.name} guide"
-                                >guide</a
-                              >`
-                              : null
-                          }
                         </li>`;
                       })}
                     </ul>`

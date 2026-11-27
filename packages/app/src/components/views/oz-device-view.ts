@@ -388,8 +388,11 @@ export class OzDeviceView extends LitElement {
           current
             ? html`<div class="source">
               <span class="label"
-                >${current.live ? "from the OP-Z, read" : current.from === "opz" ? "last read from your OP-Z" : "from your backup of"}
-                ${formatDate(current.at)}</span
+                >${
+                  current.from === "backup" && !current.live
+                    ? `from your backup of ${formatDate(current.at)}`
+                    : `last updated: ${updated(current.at)}`
+                }</span
               >
               ${current.live ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
             </div>`
@@ -469,6 +472,11 @@ export class OzDeviceView extends LitElement {
       ${this.#backup()} ${this.#slots()}
       <oz-backups-sheet .open=${this.backupsOpen} @close=${() => (this.backupsOpen = false)}></oz-backups-sheet>`;
   }
+}
+
+/** Today's time alone ("11:17"), else the date and time. */
+function updated(iso: string): string {
+  return formatDate(iso).replace(/^today /, "");
 }
 
 customElements.define("oz-device-view", OzDeviceView);
