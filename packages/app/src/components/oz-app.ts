@@ -171,10 +171,9 @@ export class OzApp extends LitElement {
         max-width: 60ch;
       }
       .disclaimer p {
-        color: var(--ink-2);
+        color: var(--ink);
       }
       .disclaimer p:first-child {
-        color: var(--ink);
         font-size: var(--text-md);
       }
       @media (min-width: 900px) {
