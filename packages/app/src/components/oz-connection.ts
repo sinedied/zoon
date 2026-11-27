@@ -77,6 +77,16 @@ export class OzConnection extends LitElement {
       .switch span.on {
         color: var(--ink);
       }
+      /* a tip for either way: a quiet fill, not a caution */
+      .tip {
+        margin: 0;
+        max-width: 62ch;
+        padding: var(--s3) var(--s4);
+        border-radius: var(--radius-key);
+        background: var(--surface-2);
+        font-size: var(--text-sm);
+        color: var(--ink-2);
+      }
       ol {
         margin: 0;
         padding: 0;
@@ -204,6 +214,7 @@ export class OzConnection extends LitElement {
         </label>
         <div class="way">
           ${way === "usb" ? this.#usbSteps() : this.#bluetoothSteps()}
+          <p class="tip">Close teenage engineering's OP-Z app first, to avoid conflicts.</p>
           ${c.status === "error" && c.via === way ? html`<p class="note error" role="alert">${c.error}</p>` : null}
           ${note ? html`<p class="note warn">${note}</p>` : null}
           <div class="row">
@@ -223,7 +234,6 @@ export class OzConnection extends LitElement {
 
   #usbSteps() {
     return html`<ol>
-      <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
       <li>Switch the OP-Z on normally (not in disk mode).</li>
       <li>Plug it in with a USB-C data cable.</li>
     </ol>`;
@@ -231,9 +241,8 @@ export class OzConnection extends LitElement {
 
   #bluetoothSteps() {
     return html`<ol>
-      <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
       <li>Switch the OP-Z on normally (not in disk mode).</li>
-      <li>Press the Bluetooth button under the OP-Z: its light flashes blue. Hold it to drop another device.</li>
+      <li>Press the Bluetooth button under the OP-Z, so its light flashes blue.</li>
       <li>Connect, then pick the OP-Z in the list.</li>
     </ol>`;
   }
