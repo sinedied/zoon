@@ -540,6 +540,66 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
+  it("stages Vinyl's Wear without bleed at bytes 128 and 192", () => {
+    const e = loadEngine(join(paths().engines, "vinyl"));
+    const wasm = buildWasm(e, join(work, "vinyl.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    const start = (wear: number, tweaks: Record<string, number>) =>
+      instantiate(module, {
+        track: TRACK.master,
+        params: [wear, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? 0),
+      });
+    const tone = (wear: number, tweak: string | null, period: number) => {
+      const ws = start(wear, tweak ? { [tweak]: 100 } : {});
+      const next = (b: number) => {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++) {
+          const sample = Math.round(0x20000000 * Math.cos((2 * Math.PI * (b * BLOCK_FRAMES + i)) / period));
+          input[2 * i] = input[2 * i + 1] = sample;
+        }
+        return renderBlock(ws);
+      };
+      for (let b = 0; b < 132; b++) next(b);
+      return next(132).slice();
+    };
+    for (const tweak of ["compression", "tone"]) {
+      const full = tone(128, tweak, 2);
+      const mid = peak(tone(64, tweak, 2));
+      expect(mid, tweak).toBeLessThan(peak(tone(0, tweak, 2)));
+      expect(peak(full), tweak).toBeLessThan(mid);
+      for (const wear of [129, 192, 193, 255]) expect(tone(wear, tweak, 2), tweak).toEqual(full);
+    }
+
+    const dry = tone(128, null, 1024);
+    for (const tweak of ["wow", "flutter"]) {
+      expect(tone(128, tweak, 1024), tweak).toEqual(dry);
+      const difference = (wear: number) =>
+        tone(wear, tweak, 1024).reduce((max, v, i) => Math.max(max, Math.abs(v - dry[i]!)), 0);
+      const first = difference(129);
+      const mid = difference(160);
+      expect(first, tweak).toBeGreaterThan(0);
+      expect(mid, tweak).toBeGreaterThan(first);
+      expect(difference(192), tweak).toBeGreaterThan(mid);
+      const full = tone(192, tweak, 1024);
+      for (const wear of [193, 255]) expect(tone(wear, tweak, 1024), tweak).toEqual(full);
+    }
+
+    const dustPeak = (wear: number) => {
+      const ws = start(wear, { crackle: 100, density: 100 });
+      let max = 0;
+      for (let b = 0; b < 4096; b++) max = Math.max(max, peak(renderBlock(ws)));
+      return max;
+    };
+    expect(dustPeak(192)).toBe(0);
+    const firstCrackle = dustPeak(193);
+    const midCrackle = dustPeak(224);
+    expect(firstCrackle).toBeGreaterThan(0);
+    expect(midCrackle).toBeGreaterThan(firstCrackle);
+    expect(dustPeak(255)).toBeGreaterThan(midCrackle);
+  }, 120_000);
+
   it("reads its tables live", () => {
     const dir = join(work, "t_table");
     cpSync(join(paths().templates, "drum"), dir, { recursive: true, filter: (src) => !/[/\\]build$/.test(src) });

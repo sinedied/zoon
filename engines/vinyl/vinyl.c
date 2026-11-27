@@ -3,14 +3,14 @@
 
 #define RING 256u
 #define THRESHOLD 0x0b800000 /* -21 dBFS */
-#define MIDPOINT 0x40808080 /* between P1 bytes 128 and 129, clear of smoother rounding */
 
 typedef struct State {
     int16_t (*line)[2];
     uint32_t write, filled, wow, flutter, events, rng;
-    fract32 amount, envelope, gain, low[2];
-    fract32 tone, wow_depth, flutter_depth, crackle;
+    fract32 envelope, gain, low[2];
+    fract32 tone, wow_depth, flutter_depth, crackle, worn;
     fract32 pop, decay, surface, rumble;
+    uint8_t active;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "FX state too large");
@@ -70,6 +70,13 @@ static fract32 percent(int value)
     return value == 100 ? OPZ_ONE : value * (OPZ_ONE / 100);
 }
 
+static fract32 wear_ramp(uint32_t wear, uint32_t start, uint32_t end)
+{
+    if (wear <= start) return 0;
+    if (wear >= end) return OPZ_ONE;
+    return (fract32)((((wear - start) << 16) / (end - start)) << 15);
+}
+
 static fract32 surface_noise(State *s, fract32 worn, fract32 level, fract32 density)
 {
     if (!worn) {
@@ -102,45 +109,50 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     (void)pitchBend; (void)out; (void)gain;
     State *s = state;
     fract32 *x = (fract32 *)in;
-    fract32 target = opz_param_q31(params[OPZ_P_P1]);
-    fract32 amount = s->amount, step = (target - amount) / OPZ_BLOCK_FRAMES;
-    if (!target && !amount) return;
-    s->amount = target;
+    /* Q16 bins keep bytes 128 and 192 on the same boundary despite host smoothing's rounding. */
+    uint32_t wear = (uint32_t)opz_param_u16(params[OPZ_P_P1]);
+    if (!wear && !s->active) return;
+    s->active = wear != 0;
+    uint32_t half_wear = (uint32_t)opz_param_u16(opz_param_from_byte(128));
+    uint32_t three_quarters = (uint32_t)opz_param_u16(opz_param_from_byte(192));
+    fract32 character = wear_ramp(wear, 0, half_wear);
+    fract32 warp = wear_ramp(wear, half_wear, three_quarters);
 
     fract32 peak = 0;
     for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) {
         fract32 mag = opz_abs_q31(x[i]);
         if (mag > peak) peak = mag;
     }
-    fract32 level = s->gain, wanted = opz_lerp(0x40000000, comp_gain(s, peak), percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
+    fract32 strength = opz_mul_q31(character, percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
+    fract32 level = s->gain, wanted = opz_lerp(0x40000000, comp_gain(s, peak), strength);
     fract32 dlevel = (wanted - level) / OPZ_BLOCK_FRAMES;
     s->gain = wanted;
 
-    fract32 tone = s->tone, wow = s->wow_depth, flutter = s->flutter_depth, crackle = s->crackle;
-    s->tone = percent(opz_tweak(OPZ_TWEAK_TONE));
-    s->wow_depth = opz_tweak(OPZ_TWEAK_WOW) * (82 << 16) / 100;
-    s->flutter_depth = opz_tweak(OPZ_TWEAK_FLUTTER) * (10 << 16) / 100;
+    fract32 tone = s->tone, wow = s->wow_depth, flutter = s->flutter_depth, crackle = s->crackle, worn = s->worn;
+    s->tone = opz_mul_q31(character, opz_mul_q31(0x68000000, percent(opz_tweak(OPZ_TWEAK_TONE))));
+    s->wow_depth = opz_mul_q31(warp, opz_tweak(OPZ_TWEAK_WOW) * (82 << 16) / 100);
+    s->flutter_depth = opz_mul_q31(warp, opz_tweak(OPZ_TWEAK_FLUTTER) * (10 << 16) / 100);
     s->crackle = percent(opz_tweak(OPZ_TWEAK_CRACKLE));
+    s->worn = wear_ramp(wear, three_quarters, UINT16_MAX);
     fract32 dtone = (s->tone - tone) / OPZ_BLOCK_FRAMES, dwow = (s->wow_depth - wow) / OPZ_BLOCK_FRAMES;
     fract32 dflutter = (s->flutter_depth - flutter) / OPZ_BLOCK_FRAMES, dcrackle = (s->crackle - crackle) / OPZ_BLOCK_FRAMES;
+    fract32 dworn = (s->worn - worn) / OPZ_BLOCK_FRAMES;
     fract32 density = opz_tweak(OPZ_TWEAK_DENSITY) * (0x80000000u / 44100u);
 
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, x += 2) {
-        amount += step;
         level += dlevel;
         tone += dtone;
         wow += dwow;
         flutter += dflutter;
         crackle += dcrackle;
-        fract32 character = opz_shl_q31(amount, 1);
-        fract32 worn = amount > MIDPOINT ? (amount - MIDPOINT) * 2 : 0;
+        worn += dworn;
         s->line[s->write][0] = (int16_t)(x[0] >> 16);
         s->line[s->write][1] = (int16_t)(x[1] >> 16);
         s->wow += 54106u;      /* one turn at 33 1/3 RPM */
         s->flutter += 700000u;
         fract32 wobble = wow + flutter + opz_mul_q31(opz_sine(s->wow), wow) +
                          opz_mul_q31(opz_sine(s->flutter), flutter);
-        uint32_t delay = (uint32_t)opz_mul_q31(worn, wobble);
+        uint32_t delay = (uint32_t)wobble;
         uint32_t ready = s->filled << 16;
         if (delay > ready) delay = ready;
         fract32 half[2] = { read_half(s, delay, 0, x[0]), read_half(s, delay, 1, x[1]) };
@@ -148,18 +160,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (s->filled < RING - 1) s->filled++;
 
         fract32 dust = surface_noise(s, worn, crackle, density);
-        fract32 dark = opz_mul_q31(tone, opz_mul_q31(character, 0x48000000) + (worn >> 2));
-        fract32 comp = opz_lerp(0x40000000, level, character);
         for (int ch = 0; ch < 2; ch++) {
             fract32 low = opz_onepole(&s->low[ch], half[ch], 0x1e000000);
-            if (amount) {
-                fract32 soft = opz_lerp(half[ch], low, dark);
-                x[ch] = opz_add_q31(opz_shl_q31(opz_mul_q31(soft, comp), 2), ch ? dust - (dust >> 2) : dust);
-            }
+            fract32 soft = opz_lerp(half[ch], low, tone);
+            x[ch] = opz_add_q31(opz_shl_q31(opz_mul_q31(soft, level), 2), ch ? dust - (dust >> 2) : dust);
         }
     }
 
-    if (!target) {
+    if (!wear) {
         s->filled = 0;
         s->envelope = s->low[0] = s->low[1] = 0;
         s->gain = 0x40000000;
