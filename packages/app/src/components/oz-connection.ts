@@ -223,17 +223,18 @@ export class OzConnection extends LitElement {
 
   #usbSteps() {
     return html`<ol>
+      <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
       <li>Switch the OP-Z on normally (not in disk mode).</li>
       <li>Plug it in with a USB-C data cable.</li>
-      <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
     </ol>`;
   }
 
   #bluetoothSteps() {
     return html`<ol>
+      <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
       <li>Switch the OP-Z on normally (not in disk mode).</li>
       <li>Press the Bluetooth button under the OP-Z: its light flashes blue. Hold it to drop another device.</li>
-      <li>Close teenage engineering's OP-Z app, then pick the OP-Z in the list.</li>
+      <li>Connect, then pick the OP-Z in the list.</li>
     </ol>`;
   }
 
