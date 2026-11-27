@@ -1,0 +1,17 @@
+{
+  "name": "harddrive",
+  "kind": "fx",
+  "master": true,
+  "summary": "Hard, asymmetric master overdrive for kick-heavy mixes.",
+  "memoryslot": 86,
+  "engine_version": 1,
+  "plug": {
+    "id": 62915,
+    "version": 1,
+    "name": "harddrive",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["bite", "drive"]
+  },
+  "presets": "presets.json"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "vinyl",
+  "kind": "fx",
+  "master": true,
+  "summary": "Record wear from gentle compression to wobble and surface pops.",
+  "memoryslot": 81,
+  "engine_version": 1,
+  "plug": {
+    "id": 62919,
+    "version": 1,
+    "name": "vinyl",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["wear", "drive"]
+  },
+  "presets": "presets.json"
+}

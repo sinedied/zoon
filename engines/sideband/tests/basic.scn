@@ -1,0 +1,13 @@
+# sideband: broadband input reveals the fade-in, then the spreading and closing of the passbands.
+tempo 120
+steps 32
+tail 0.5
+track master
+input noise 0.75
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+gain 1
+param p1 16 4
+sweep p1 16 255 8 16
+sweep p1 255 0 20 28
+expect sound 0 32
+expect peak_below 0

@@ -1,0 +1,21 @@
+# vinyl: a chord through delay and reverb, with dry, gentle wear, and several rotations at full wear.
+source engines/supasaw
+chain on
+tempo 120
+steps 72
+tail 0.2
+mixer master 0
+mixer punch 0
+track lead
+param fx1 64
+param fx2 96
+note 0 A3 65 100
+note 0 E4 65 100
+note 0 G4 65 100
+track master
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+sweep p1 0 110 8 16
+sweep p1 110 255 24 32
+sweep p1 255 0 56 64
+expect sound 0 64
+expect peak_below 0

@@ -1,0 +1,17 @@
+{
+  "name": "sideband",
+  "kind": "fx",
+  "master": true,
+  "summary": "A sweep that spreads the passbands of a stereo comb filter.",
+  "memoryslot": 85,
+  "engine_version": 1,
+  "plug": {
+    "id": 62917,
+    "version": 1,
+    "name": "sideband",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["spacing", "drive"]
+  },
+  "presets": "presets.json"
+}

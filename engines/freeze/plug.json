@@ -1,0 +1,17 @@
+{
+  "name": "freeze",
+  "kind": "fx",
+  "master": true,
+  "summary": "Smear the live mix, then hold a short stereo slice in overlapping grains.",
+  "memoryslot": 80,
+  "engine_version": 1,
+  "plug": {
+    "id": 62920,
+    "version": 1,
+    "name": "freeze",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["freeze", "drive"]
+  },
+  "presets": "presets.json"
+}

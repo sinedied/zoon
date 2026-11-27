@@ -1,0 +1,17 @@
+{
+  "name": "stage",
+  "kind": "fx",
+  "master": true,
+  "summary": "Static stereo width above the bass, even from a mono mix.",
+  "memoryslot": 84,
+  "engine_version": 1,
+  "plug": {
+    "id": 62918,
+    "version": 1,
+    "name": "stage",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["width", "drive"]
+  },
+  "presets": "presets.json"
+}
