@@ -14,9 +14,13 @@ sized ticks and pops have short, filtered tails. This is a synthetic record surf
 algorithm.
 
 The Workbench exposes **Threshold** (−20.9 dBFS), **Ratio** (6.25:1 just above threshold, gentler at higher
-levels), **Attack** (6.7 ms), **Release** (164.4 ms), and **Makeup** (+3.9 dB). **Compression** scales the
-whole gain change, including make-up. **Tone** controls how much of the 1.9 kHz low-pass is blended in:
-50% Tone cuts about 3.5 dB at 8 kHz at Wear 128 or above.
+levels), **Attack** (6.7 ms), and **Release** (164.4 ms). **Makeup Mode** defaults to Auto: it offsets the
+compression predicted for a −16 dBFS peak, up to +6 dB (+3.9 dB at the default threshold and ratio). It
+doesn't track input loudness. Switch to Manual to use the fixed **Makeup** setting. **Compression** scales
+the whole gain change, including make-up.
+
+**Tone** controls the blend of a 6 kHz low-pass. At Tone 100% and Wear 128 or higher, the mix is about 81%
+filtered, with attenuation of 1.4 dB at 4 kHz, 2.5 dB at 6 kHz, 3.5 dB at 8 kHz, and 4.9 dB at 12 kHz.
 
 Try Wear 128 on a drum break with P2 and punch off to hear just compression and tone. Above 192, set the separate
 **Wow** and **Flutter** tweaks to zero to hear **Crackle** and **Density** without pitch wobble.

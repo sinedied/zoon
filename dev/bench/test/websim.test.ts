@@ -552,7 +552,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
         params: [wear, 0, ...PRESET.slice(2)],
         tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? (stages.includes(t.name) ? 0 : t.default)),
       });
-    const tone = (wear: number, tweak: string | null, period: number) => {
+    const tone = (wear: number, tweak: string | null, period: number, frames = BLOCK_FRAMES) => {
       const ws = start(wear, tweak ? { [tweak]: 100 } : {});
       const next = (b: number) => {
         const input = inputBlock(ws);
@@ -563,7 +563,12 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
         return renderBlock(ws);
       };
       for (let b = 0; b < 132; b++) next(b);
-      return next(132).slice();
+      const audio = new Int32Array(2 * frames);
+      for (let b = 0; b * BLOCK_FRAMES < frames; b++) {
+        const offset = 2 * b * BLOCK_FRAMES;
+        audio.set(next(132 + b).subarray(0, audio.length - offset), offset);
+      }
+      return audio;
     };
     for (const tweak of ["compression", "tone"]) {
       const full = tone(128, tweak, 2);
@@ -571,6 +576,19 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       expect(mid, tweak).toBeLessThan(peak(tone(0, tweak, 2)));
       expect(peak(full), tweak).toBeLessThan(mid);
       for (const wear of [129, 192, 193, 255]) expect(tone(wear, tweak, 2), tweak).toEqual(full);
+    }
+
+    const power = (audio: Int32Array) => audio.reduce((sum, v) => sum + v * v, 0);
+    for (const [hz, db] of [
+      [4000, -1.41],
+      [6000, -2.52],
+      [8000, -3.5],
+      [12000, -4.9],
+    ] as const) {
+      // A 10 ms window has a whole number of cycles at these frequencies.
+      const dry = power(tone(128, null, 44100 / hz, 441));
+      const wet = power(tone(128, "tone", 44100 / hz, 441));
+      expect(10 * Math.log10(wet / dry), `${hz} Hz`).toBeCloseTo(db, 2);
     }
 
     const dry = tone(128, null, 1024);
@@ -605,7 +623,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const e = loadEngine(join(paths().engines, "vinyl"));
     const wasm = buildWasm(e, join(work, "vinyl-comp.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const tweaks: Record<string, number> = { compression: 100, tone: 0, makeup: 0 };
+    const tweaks: Record<string, number> = { compression: 100, tone: 0, makeup_mode: 0, makeup: 0 };
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.master,
       params: [128, 0, ...PRESET.slice(2)],
@@ -659,6 +677,22 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     gain(0.6, 1);
     set("release", 100);
     expect(gain(0.15, 24)).toBeGreaterThan(slowRelease * 2);
+
+    set("makeup_mode", 1);
+    set("makeup", -120); // Auto ignores the manual value.
+    expect(gain(0.02, 64)).toBeCloseTo(1.5625);
+    set("threshold", -180);
+    const quietGain = gain(0.02, 1);
+    expect(quietGain).toBeGreaterThan(1);
+    expect(quietGain).toBeLessThan(1.5625);
+    expect(gain(0x14200000 / 0x80000000, 1)).toBeCloseTo(1);
+    set("threshold", -140);
+    expect(gain(0.02, 64)).toBeCloseTo(1);
+    set("threshold", -600);
+    set("ratio", 100);
+    expect(gain(0.0005, 64)).toBeCloseTo(1);
+    set("ratio", 2000);
+    expect(gain(0.0005, 1)).toBeCloseTo(10 ** (6 / 20));
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
