@@ -67,7 +67,7 @@ export type ToWorklet =
   | { type: "tempo"; bpm: number }
   | { type: "fxTiming"; track: number; index: number }
   | { type: "panic" }
-  /** The meters' details start over: peak max, RMS and loudness. */
+  /** The meters' details start over: peak, RMS and loudness. */
   | { type: "levelsReset" };
 
 export interface VoiceView {
@@ -82,7 +82,7 @@ export interface Meter {
   type: "meter";
   peak: [number, number];
   rms: [number, number];
-  /** The meters' details: peak max, RMS and loudness since reset, momentary and short-term loudness. */
+  /** The meters' details: peak, RMS and loudness since reset, short-term loudness. */
   levels: LevelsView;
   active: number;
   voices: VoiceView[];

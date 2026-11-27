@@ -15,11 +15,10 @@ function sine(levels: Levels, db: number, seconds: number, from = 0): number {
 }
 
 describe("the meters' levels", () => {
-  it("reads a −23 dBFS sine as −23 LUFS, momentary, short-term and integrated (EBU Tech 3341 case 1)", () => {
+  it("reads a −23 dBFS sine as −23 LUFS, short-term and integrated (EBU Tech 3341 case 1)", () => {
     const levels = new Levels(RATE);
     sine(levels, -23, 20);
     const v = levels.view;
-    expect(v.momentary).toBeCloseTo(-23, 1);
     expect(v.shortTerm).toBeCloseTo(-23, 1);
     expect(v.integrated).toBeCloseTo(-23, 1);
     // a sine's RMS is its peak − 3.01 dB
@@ -42,11 +41,12 @@ describe("the meters' levels", () => {
     expect(levels.view.integrated).toBeCloseTo(-23, 1);
 
     levels.reset();
-    expect(levels.view).toEqual({ peakMax: [0, 0], rms: 0, momentary: null, shortTerm: null, integrated: null });
+    expect(levels.view).toEqual({ peakMax: [0, 0], rms: 0, shortTerm: null, integrated: null });
     sine(levels, -20, 10);
-    for (let i = 0; i < 3 * RATE; i++) levels.add(0, 0);
+    // past the short-term window's 3 s: silence, though the filter's tail never quite reaches 0
+    for (let i = 0; i < 4 * RATE; i++) levels.add(0, 0);
     expect(20 * Math.log10(levels.view.rms)).toBeCloseTo(-23.01, 1);
-    expect(levels.view.momentary).toBeNull();
+    expect(levels.view.shortTerm).toBeNull();
     // EBU's tolerance: ±0.1 LU (its blocks overlapping the sine's ends count too)
     expect(Math.abs(levels.view.integrated! + 20)).toBeLessThan(0.1);
   });

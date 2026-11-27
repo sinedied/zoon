@@ -42,11 +42,11 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "false");
   // the meters' details: the highest sample and the loudness, until reset (after panic: silence)
   const detail = (name: string) => page.locator(`wb-scope [data-level="${name}"]`);
-  await expect(detail("peak-max")).toHaveText(/-\d+\.\d dBFS/);
+  await expect(detail("peak")).toHaveText(/-\d+\.\d dBFS/);
   await expect(detail("integrated")).toHaveText(/i-\d+\.\d/);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "reset", exact: true }).click();
-  await expect(detail("peak-max")).toHaveText("−∞ dBFS");
+  await expect(detail("peak")).toHaveText("−∞ dBFS");
   await expect(detail("rms")).toHaveText("−∞ dBFS");
   await expect(detail("integrated")).toHaveText("i–");
   // the checks live in the nav bar's status popover

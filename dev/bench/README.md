@@ -101,13 +101,13 @@ Top to bottom, in one column on a phone:
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31). The scope is normalized: it follows the signal's peak (up at once, down over about a second) and
   draws it to fill its height, never smaller than it is (full scale is drawn as it is) and at most +40 dB louder, the
-  gain beside its name; the meters stay absolute. Under the meters, their details: **peak max** (the highest sample,
+  gain beside its name; the meters stay absolute. Under the meters, their details: **peak** (the highest sample,
   dBFS, red once it clipped), **rms** (both channels, silence left out: 100 ms below −70 dBFS) and the loudness in
-  **LUFS** as ITU-R BS.1770 / EBU R128 measure it (K-weighted: **m**omentary over 400 ms, **s**hort-term over 3 s,
-  **i**ntegrated, gated at −70 LUFS then 10 LU under its mean), all measured on the worklet's exact output; **reset**
-  starts the peak max, the rms and the integrated loudness over (they run from the audio's start until then). Docked,
-  they show when the meters have room (not on a phone). A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the envelopes
-  are off at first), and **dock** pins the output to the bottom of the window, always in view while you scroll: one
+  **LUFS** as ITU-R BS.1770 / EBU R128 measure it (K-weighted: **s**hort-term over 3 s, **i**ntegrated, gated at
+  −70 LUFS then 10 LU under its mean; under −70 LUFS reads −∞), all measured on the worklet's exact output; **reset** starts the peak, the rms
+  and the integrated loudness over (they run from the audio's start until then). Docked, they show when the meters
+  have room (not on a phone). A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the
+  envelopes are off at first), and **dock** pins the output to the bottom of the window, always in view while you scroll: one
   row (the viewers 16 % of the window's height, 64 to 180 px; the captions inside the canvases, no voice list), the
   section gone from the page until **undock**. The
   viewers and the dock are kept in this browser.
@@ -184,7 +184,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | Path | |
 |---|---|
 | [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`bench:loops` when it changes) |
-| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak max, RMS, loudness) |
+| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak, RMS, loudness) |
 | [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
 | [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope` (the output, its viewers and dock), `wb-log` (the status popover) |

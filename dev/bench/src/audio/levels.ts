@@ -1,7 +1,7 @@
 /**
  * The output's levels over time, for the meters' details: the peak since reset, the RMS since reset (its sounding
  * part: 100 ms blocks below −70 dBFS left out), and the loudness as ITU-R BS.1770-4 / EBU R128 measure it:
- * K-weighted, momentary (400 ms), short-term (3 s) and integrated since reset (400 ms blocks every 100 ms, gated at
+ * K-weighted, short-term (3 s) and integrated since reset (400 ms blocks every 100 ms, gated at
  * −70 LUFS, then 10 LU under their mean). Fed one stereo frame at a time on the audio thread; pure, no DOM, no audio
  * API.
  */
@@ -11,8 +11,8 @@ const OFFSET = -0.691;
 /** −70 LUFS (and −70 dBFS for the RMS) as a mean square. */
 const GATE = 10 ** ((-70 - OFFSET) / 10);
 const SILENT = 1e-7;
-/** Sub-blocks of 100 ms: the momentary window is 4 of them, the short-term 30. */
-const MOMENTARY = 4;
+/** Sub-blocks of 100 ms: a gating block (400 ms) is 4 of them, the short-term window 30. */
+const GATING_BLOCK = 4;
 const SHORT_TERM = 30;
 
 /** A biquad's coefficients, a0 = 1. */
@@ -42,8 +42,11 @@ export function kWeighting(rate: number): [Biquad, Biquad] {
   return [shelf, highpass];
 }
 
-/** A mean square (both channels summed, BS.1770's channel weights 1) as LUFS; null for silence. */
-const lufs = (z: number): number | null => (z > 0 ? OFFSET + 10 * Math.log10(z) : null);
+/**
+ * A mean square (both channels summed, BS.1770's channel weights 1) as LUFS; null for silence: at or under −70 LUFS
+ * (R128's gate; the K-weighting's tail never quite reaches 0).
+ */
+const lufs = (z: number): number | null => (z > GATE ? OFFSET + 10 * Math.log10(z) : null);
 
 /** What the meters show: linear peaks and RMS (0..1), loudness in LUFS (null: nothing to measure yet). */
 export interface LevelsView {
@@ -51,7 +54,6 @@ export interface LevelsView {
   peakMax: [number, number];
   /** The RMS since reset of both channels, silence left out (0: nothing sounded). */
   rms: number;
-  momentary: number | null;
   shortTerm: number | null;
   integrated: number | null;
 }
@@ -131,8 +133,8 @@ export class Levels {
       this.#rmsCount += 2 * n;
     }
     this.#k = this.#plain = this.#frames = 0;
-    if (this.#subBlocks < MOMENTARY) return;
-    const block = this.#mean(MOMENTARY);
+    if (this.#subBlocks < GATING_BLOCK) return;
+    const block = this.#mean(GATING_BLOCK);
     if (block <= GATE) return;
     this.#blocks.push(block);
     this.#integrated = this.#gate();
@@ -166,7 +168,6 @@ export class Levels {
     return {
       peakMax: [this.#peak[0], this.#peak[1]],
       rms: this.#rmsCount ? Math.sqrt(this.#rmsSum / this.#rmsCount) : 0,
-      momentary: lufs(this.#mean(MOMENTARY)),
       shortTerm: lufs(this.#mean(SHORT_TERM)),
       integrated: this.#integrated,
     };

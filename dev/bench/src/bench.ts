@@ -671,7 +671,7 @@ export class Bench {
     store.set({ bend: c });
   }
 
-  /** The meters' details start over: peak max, RMS and integrated loudness. */
+  /** The meters' details start over: peak, RMS and integrated loudness. */
   resetLevels(): void {
     this.audio.send({ type: "levelsReset" });
   }
