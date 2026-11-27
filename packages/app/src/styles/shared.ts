@@ -158,7 +158,7 @@ export const base = css`
     max-width: 62ch;
   }
   .note.warn {
-    color: var(--yellow);
+    color: var(--warn);
   }
   .note.error {
     color: var(--red);

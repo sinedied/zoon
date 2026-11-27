@@ -6,12 +6,12 @@ import { base } from "../styles/shared.ts";
 import "./oz-sheet.ts";
 
 /**
- * The connection chip (top bar on phones, rail on wide screens) and the one connection sheet the shell holds:
- * connect over USB, try the demo, disconnect.
+ * The connection status dot (the navbar; tap it for the sheet) and the one connection sheet the shell holds: connect
+ * over USB, try the demo, disconnect.
  */
 export class OzConnection extends LitElement {
   static properties = { sheet: { type: Boolean } };
-  /** Render the sheet instead of the chip (the shell renders exactly one). */
+  /** Render the sheet instead of the status dot (the shell renders exactly one). */
   declare sheet: boolean;
 
   #state = new StoreController(this, app.store);
@@ -22,27 +22,32 @@ export class OzConnection extends LitElement {
       :host {
         display: inline-flex;
       }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--s2);
-        min-height: 36px;
-        padding: 0 var(--s3);
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-round);
-        background: var(--surface);
+      /* the status: a dot in a 44px target */
+      .status {
+        display: grid;
+        place-items: center;
+        width: var(--tap);
+        height: var(--tap);
+        margin-right: calc(-1 * var(--s3));
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: none;
         cursor: pointer;
-        font-stretch: 87.5%;
-        font-weight: 600;
-        font-size: var(--text-sm);
-        text-transform: lowercase;
-        white-space: nowrap;
-        max-width: 60vw;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        -webkit-tap-highlight-color: transparent;
+        transition: background var(--t-fast) var(--ease-out);
       }
-      .chip:hover {
-        border-color: var(--ink-3);
+      .status:hover {
+        background: var(--surface-2);
+      }
+      .status .dot {
+        width: 10px;
+        height: 10px;
+      }
+      /* away: a hollow ring */
+      .status .dot.off {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--ink-3);
       }
       .connecting .dot {
         animation: blink 0.9s steps(2, jump-none) infinite;
@@ -57,6 +62,13 @@ export class OzConnection extends LitElement {
       }
       .way h3 {
         font-size: var(--text-md);
+      }
+      .demo {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s3);
       }
       ol {
         margin: 0;
@@ -115,10 +127,10 @@ export class OzConnection extends LitElement {
 
   #label(): { text: string; tone: string } {
     const c = this.#state.value.connection;
-    if (c.status === "on") return { text: c.via === "demo" ? "demo op-z" : "op-z · usb", tone: "green" };
+    if (c.status === "on") return { text: c.via === "demo" ? "demo op-z" : "op-z over usb", tone: "green" };
     if (c.status === "connecting") return { text: "connecting…", tone: "yellow" };
     if (c.status === "error") return { text: "not connected", tone: "red" };
-    return { text: "connect", tone: "" };
+    return { text: "not connected", tone: "off" };
   }
 
   async #usb() {
@@ -138,12 +150,13 @@ export class OzConnection extends LitElement {
     const note = capabilityNote(s.caps);
     if (!this.sheet) {
       return html`<button
-        class="chip ${c.status}"
+        class="status ${c.status}"
         @click=${() => app.openConnect()}
         aria-haspopup="dialog"
         aria-label="connection: ${label.text}"
+        title=${label.text}
       >
-        <span class="dot ${label.tone}" aria-hidden="true"></span>${label.text}
+        <span class="dot ${label.tone}" aria-hidden="true"></span>
       </button>`;
     }
     return html`<oz-sheet
@@ -164,7 +177,7 @@ export class OzConnection extends LitElement {
         <ol>
           <li>Switch the OP-Z on normally (not in disk mode).</li>
           <li>Plug it in with a USB-C data cable.</li>
-          <li>Close teenage engineering's OP-Z app: two apps at once break both.</li>
+          <li>Close teenage engineering's OP-Z app to avoid conflicts.</li>
         </ol>
         ${c.status === "error" && c.via === "usb" ? html`<p class="note error" role="alert">${c.error}</p>` : null}
         ${note ? html`<p class="note warn">${note}</p>` : null}
@@ -175,14 +188,9 @@ export class OzConnection extends LitElement {
         </div>
       </section>
       <hr class="rule" />
-      <section class="way">
-        <h3>no op-z at hand?</h3>
-        <p class="note">
-          The demo OP-Z runs inside this page. Back up, restore and change sounds without touching a real device.
-        </p>
-        <div class="row">
-          <button class="btn" @click=${this.#demo}>try the demo op-z</button>
-        </div>
+      <section class="way demo">
+        <p class="note">No OP-Z at hand? Try a demo one, right in this page.</p>
+        <button class="btn" @click=${this.#demo}>try the demo op-z</button>
       </section>
     </div>`;
   }
@@ -198,8 +206,6 @@ export class OzConnection extends LitElement {
         <dd>${s.connection.via === "demo" ? "simulated in this page" : "usb midi"}</dd>
         <dt>open project</dt>
         <dd>${d?.active ? `project ${d.active.project} · pattern ${d.active.pattern}` : "unknown"}</dd>
-        <dt>plugs</dt>
-        <dd>${d ? `${d.settings.plugsFile.plugs.length} registered` : "—"}</dd>
       </dl>
       <div class="row">
         <button class="btn" ?disabled=${app.busy} @click=${() => app.readDevice()}>read again</button>

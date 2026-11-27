@@ -2,9 +2,8 @@ import type { CatalogEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import { applyPending, outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
-import { setVerboseLog, VERBOSE_LOG_CONTROL } from "../../flows/verbose-log.ts";
 import { formatDate } from "../../services/files.ts";
-import { app, message } from "../../state/app.ts";
+import { app } from "../../state/app.ts";
 import { currentSlots, slotOptions } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
@@ -19,7 +18,7 @@ const GROUPS: Array<{ name: string; tracks: number[] }> = [
 ];
 
 /**
- * The device: the last backup and the back-up key on top, then every sound slot as the OP-Z's black keys, filled with
+ * The device: the last backup and the back-up button on top, then every sound slot as the OP-Z's black keys, filled with
  * what is on the device now (while it is away, as last seen). Pick curated engines or the OP-Z's own sounds, clear
  * slots, bring zoon engines up to date; the dock applies them in one tap.
  */
@@ -27,14 +26,9 @@ export class OzDeviceView extends LitElement {
   static properties = {
     picking: { state: true },
     backupsOpen: { state: true },
-    verbose: { state: true },
-    vError: { state: true },
   };
   declare picking: number | null;
   declare backupsOpen: boolean;
-  /** What the dev-only verbose-log control last sent (the OP-Z doesn't report it). */
-  declare verbose: boolean | null;
-  declare vError: string;
 
   #state = new StoreController(this, app.store);
   #reading = false;
@@ -165,12 +159,12 @@ export class OzDeviceView extends LitElement {
         }
       }
 
-      /* ── sounds ── */
-      .sounds {
+      /* ── slots ── */
+      .slots {
         display: grid;
         gap: var(--s5);
       }
-      .sounds-head {
+      .slots-head {
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;
@@ -238,14 +232,6 @@ export class OzDeviceView extends LitElement {
           padding: 0;
         }
       }
-      .empty-state {
-        display: grid;
-        gap: var(--s3);
-        padding: var(--s2) 0;
-      }
-      .empty-state h3 {
-        font-size: var(--text-lg);
-      }
       .updates {
         display: flex;
         flex-wrap: wrap;
@@ -265,34 +251,6 @@ export class OzDeviceView extends LitElement {
         font-size: var(--text-sm);
       }
 
-      /* ── dev ── */
-      .dev {
-        display: grid;
-        gap: var(--s3);
-        padding-top: var(--s5);
-        border-top: 1px solid var(--rule);
-      }
-      .dev h2 {
-        font-size: var(--text-lg);
-        display: flex;
-        align-items: center;
-        gap: var(--s3);
-      }
-      .xp {
-        display: inline-flex;
-        padding: 2px var(--s2);
-        border: 1px solid var(--yellow);
-        border-radius: var(--radius-round);
-        color: var(--yellow);
-        font-stretch: 75%;
-        font-weight: 700;
-        font-size: var(--text-xs);
-      }
-      .row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--s2);
-      }
     `,
   ];
 
@@ -300,8 +258,6 @@ export class OzDeviceView extends LitElement {
     super();
     this.picking = null;
     this.backupsOpen = false;
-    this.verbose = null;
-    this.vError = "";
   }
 
   /** Reads the slots on demand: connecting stays light. */
@@ -361,16 +317,6 @@ export class OzDeviceView extends LitElement {
     else void app.backupNow();
   };
 
-  async #setVerbose(on: boolean) {
-    this.vError = "";
-    try {
-      await setVerboseLog(app, on);
-      this.verbose = on;
-    } catch (e) {
-      this.vError = message(e);
-    }
-  }
-
   #backup() {
     const s = this.#state.value;
     const newest = s.backups[0];
@@ -407,19 +353,19 @@ export class OzDeviceView extends LitElement {
       ${
         s.backupProjects
           ? html`<p class="note slow">
-            Reading all 10 projects over USB takes 5 minutes or more. Content mode is faster: switch the OP-Z on while
-            holding <b>track</b> and copy its disk to your computer.
+            Reading projects over MIDI can take 5 minutes or more. Use content mode for faster backups: switch the OP-Z
+            on while holding <b>track</b> and copy its disk to your computer.
           </p>`
           : null
       }
     </section>`;
   }
 
-  #sounds() {
+  #slots() {
     const s = this.#state.value;
     if (s.connection.status === "on" && !s.device) {
-      return html`<section class="sounds" aria-labelledby="snd">
-        <h2 id="snd">sounds</h2>
+      return html`<section class="slots" aria-labelledby="snd">
+        <h2 id="snd">slots</h2>
         <p class="note">Reading the slots from the OP-Z…</p>
       </section>`;
     }
@@ -433,9 +379,9 @@ export class OzDeviceView extends LitElement {
     const cells = current?.cells.get(track) ?? [];
     const pickingCell = this.picking !== null ? (cells.find((c) => c.slot === this.picking) ?? null) : null;
     const running = s.job?.status === "running";
-    return html`<section class="sounds" aria-labelledby="snd">
-      <div class="sounds-head">
-        <h2 id="snd">sounds</h2>
+    return html`<section class="slots" aria-labelledby="snd">
+      <div class="slots-head">
+        <h2 id="snd">slots</h2>
         ${
           current
             ? html`<div class="source">
@@ -450,12 +396,7 @@ export class OzDeviceView extends LitElement {
       </div>
       ${
         !current
-          ? html`<div class="empty-state">
-            <h3>Your slots appear here</h3>
-            <p class="note">
-              Connect the OP-Z (or try the demo) to see what sits in every sound slot and swap in curated engines.
-            </p>
-          </div>`
+          ? html`<p class="note">Connect the OP-Z to see what sits in every sound slot and swap in curated engines.</p>`
           : html`
             ${
               outdated.length
@@ -521,32 +462,9 @@ export class OzDeviceView extends LitElement {
     </section>`;
   }
 
-  #dev() {
-    const s = this.#state.value;
-    const on = s.connection.status === "on";
-    const running = s.job?.status === "running";
-    return html`<section class="dev" aria-labelledby="vl">
-      <h2 id="vl">verbose log <span class="xp">dev server</span></h2>
-      <p class="note">
-        Asks the OP-Z to log more: engine loads and CPU errors land in system.log, which update mode shows in
-        systeminfo/ (hold <b>screen</b> at power-on). The OP-Z doesn't say whether it is on: send it again after a restart.
-      </p>
-      <div class="row">
-        ${
-          on
-            ? html`<button class="btn" ?disabled=${running} @click=${() => this.#setVerbose(true)}>turn on</button>
-              <button class="btn quiet" ?disabled=${running} @click=${() => this.#setVerbose(false)}>turn off</button>`
-            : html`<button class="btn" @click=${() => app.openConnect()}>connect first</button>`
-        }
-      </div>
-      ${this.verbose !== null ? html`<p class="note">Sent ${this.verbose ? "enable" : "disable"}-verbose-log.</p>` : null}
-      ${this.vError ? html`<p class="note error" role="alert">${this.vError}</p>` : null}
-    </section>`;
-  }
-
   render() {
     return html`<h1 class="visually-hidden">device</h1>
-      ${this.#backup()} ${this.#sounds()} ${VERBOSE_LOG_CONTROL ? this.#dev() : null}
+      ${this.#backup()} ${this.#slots()}
       <oz-backups-sheet .open=${this.backupsOpen} @close=${() => (this.backupsOpen = false)}></oz-backups-sheet>`;
   }
 }

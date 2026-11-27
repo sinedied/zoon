@@ -34,7 +34,7 @@ import {
   saveBackup,
 } from "../services/backup-db.ts";
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
-import { createDemoDevice, DEMO_CATALOG, type DemoDevice } from "../services/demo.ts";
+import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
 import { download, pickZip, zipFileName } from "../services/files.ts";
 import { type LastSetup, loadLastSetup, saveLastSetup } from "../services/last-setup.ts";
 import { listPorts, type MidiLink, openPort, requestMidi } from "../services/midi.ts";
@@ -65,7 +65,7 @@ export interface LiveDevice {
 export interface Job {
   id: number;
   kind: "backup" | "install" | "restore";
-  /** What runs: "backing up", "changing sounds", "restoring". */
+  /** What runs: "backing up", "changing slots", "restoring". */
   title: string;
   /** 0..1, never goes back. */
   progress: number;
@@ -155,9 +155,9 @@ export class AppController {
     return this.#busy;
   }
 
-  /** The curated engines on offer: the demo OP-Z adds its own synthetic ones. */
+  /** The curated engines on offer (the demo OP-Z offers the same). */
   get catalog(): CatalogEntry[] {
-    return this.state.connection.via === "demo" ? [...catalog, ...DEMO_CATALOG] : catalog;
+    return catalog;
   }
 
   /** What zoon told the OP-Z and heard back, newest last. */

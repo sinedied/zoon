@@ -1,3 +1,4 @@
+import catalog from "virtual:zoon-catalog";
 import {
   demoState,
   FakeOpz,
@@ -12,11 +13,11 @@ import {
 import { describe, expect, it } from "vitest";
 import { restoreStages } from "../src/flows/restore.ts";
 import { applySounds } from "../src/flows/sounds.ts";
-import { DEMO_CATALOG } from "../src/services/demo.ts";
 import { AppController } from "../src/state/app.ts";
 import { phaseLine as phase, projectsStage, settingsStage, Tracker } from "../src/state/progress.ts";
 
-const drift = DEMO_CATALOG[0];
+/** A released synth from the app's catalog. */
+const synth = catalog.find((e) => e.manifest.kind === "synth")!;
 
 /** Feeds every event to the tracker and keeps each value it shows. */
 function follow(tracker: Tracker) {
@@ -87,28 +88,26 @@ describe("progress", () => {
     expect(phase({ phase: "read-project", file: "projects/project07.opz", done: 0, total: 1 })).toBe(
       "reading project 7",
     );
-    expect(phase({ phase: "install", file: "engines/demo_drift.engine", done: 0, total: 1 })).toBe(
-      "sending demo_drift",
-    );
+    expect(phase({ phase: "install", file: "engines/supasaw.engine", done: 0, total: 1 })).toBe("sending supasaw");
     expect(phase({ phase: "verify", file: "settings/slotConfiguration.json", done: 0, total: 0 })).toBe(
       "checking the slot map",
     );
   });
 });
 
-describe("changing sounds in one tap", () => {
+describe("changing slots in one tap", () => {
   it("reads, installs, writes the slot and checks, with a bar that only moves forward", async () => {
     const app = new AppController();
     await app.connectDemo();
     const values: number[] = [];
     const stop = app.store.subscribe((s) => s.job && values.push(s.job.progress));
-    const ok = await applySounds(app, [{ track: 4, slot: 3, target: { kind: "engine", entry: drift } }]);
+    const ok = await applySounds(app, [{ track: 4, slot: 3, target: { kind: "engine", entry: synth } }]);
     stop();
     expect(ok).toBe(true);
-    expect(app.state.job).toMatchObject({ status: "done", progress: 1, phase: "sounds changed and checked" });
+    expect(app.state.job).toMatchObject({ status: "done", progress: 1, phase: "slots changed and checked" });
     expect(nonDecreasing(values)).toBe(true);
     expect(values.filter((v) => v > 0 && v < 1).length).toBeGreaterThan(3);
-    expect(app.state.device?.settings.slotMap.tracks[4].packs[2].id).toBe(drift.manifest.plug.id);
+    expect(app.state.device?.settings.slotMap.tracks[4].packs[2].id).toBe(synth.manifest.plug.id);
   });
 
   it("writes nothing when the plan finds a problem, and says why", async () => {

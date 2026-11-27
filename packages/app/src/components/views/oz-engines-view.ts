@@ -241,8 +241,8 @@ export class OzEnginesView extends LitElement {
         font-size: var(--text-xs);
       }
       .status.experimental {
-        border-color: var(--yellow);
-        color: var(--yellow);
+        border-color: var(--warn);
+        color: var(--warn);
       }
       .spec h3 .status {
         border-color: currentColor;

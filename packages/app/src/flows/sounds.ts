@@ -105,7 +105,7 @@ export async function applySounds(
 ): Promise<boolean> {
   const opz = app.opz;
   if (!opz || app.busy) return false;
-  const job = app.startJob("install", "changing sounds", "reading the slot map…");
+  const job = app.startJob("install", "changing slots", "reading the slot map…");
   const demo = app.state.connection.via === "demo";
   return app.exclusive(async () => {
     try {
@@ -138,7 +138,7 @@ export async function applySounds(
       await app.readNow(onProgress);
       const notes = [...plan.warnings];
       if (result.restartNeeded) notes.unshift("An engine got a new version: switch the OP-Z off and on so it loads.");
-      app.finishJob(job.id, "sounds changed and checked", { notes });
+      app.finishJob(job.id, "slots changed and checked", { notes });
       return true;
     } catch (e) {
       app.failJob(job.id, e);

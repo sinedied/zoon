@@ -45,7 +45,7 @@ test("the beta gate: the code opens zoon, then the disclaimer once", async ({ pa
   await page.goto("/");
   await expect(page.getByText("new life for your OP-Z")).toBeVisible();
   await expect(page.getByRole("link", { name: "engines" })).toHaveCount(0);
-  if (info.project.name === "phone") {
+  if (info.project.name === "phone" || info.project.name === "iphone") {
     // no keyboard on a phone: tapping the logo brings one up
     await page.getByRole("button", { name: /type the beta code/ }).click();
     await expect(page.getByRole("textbox", { name: "beta code" })).toBeFocused();
@@ -82,7 +82,7 @@ test("demo: back up the sound setup, then with the projects", async ({ page }) =
 
   const projects = page.getByRole("switch", { name: "with projects" });
   await projects.check();
-  await expect(page.getByText(/takes 5 minutes or more/)).toBeVisible();
+  await expect(page.getByText(/can take 5 minutes or more/)).toBeVisible();
   await backUp(page);
   await expect(job(page)).toContainText("backed up, with the 10 projects");
 
@@ -100,16 +100,16 @@ test("demo: change a sound in one tap, then restore the backup to undo it", asyn
   await connectDemo(page);
   await backUp(page);
 
-  await pick(page, "bass", 3, /drift/);
+  await pick(page, "bass", 3, /supasaw/);
   await expect(page.getByText("1 slot will change")).toBeVisible();
   await page.getByRole("button", { name: "reset to current" }).click();
   await expect(page.getByText("1 slot will change")).toBeHidden();
 
-  await pick(page, "bass", 3, /drift/);
+  await pick(page, "bass", 3, /supasaw/);
   await page.getByRole("button", { name: "apply", exact: true }).click();
-  await expect(job(page)).toContainText("sounds changed and checked", { timeout: 45_000 });
+  await expect(job(page)).toContainText("slots changed and checked", { timeout: 45_000 });
   await expect(page.getByText("1 slot will change")).toBeHidden();
-  await expect(page.getByRole("button", { name: /^slot 3: drift/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^slot 3: supasaw/ })).toBeVisible();
 
   await openBackups(page);
   await page.getByRole("button", { name: /sound setup/ }).click();
@@ -136,7 +136,7 @@ test("demo: each slot offers what fits it, TE's sounds by name, and a slot can b
   await pick(page, "bass", 3, /^saw/, "teenage engineering sounds");
   await expect(page.getByText("2 slots will change")).toBeVisible();
   await page.getByRole("button", { name: "apply", exact: true }).click();
-  await expect(job(page)).toContainText("sounds changed and checked", { timeout: 45_000 });
+  await expect(job(page)).toContainText("slots changed and checked", { timeout: 45_000 });
   await expect(page.getByRole("button", { name: /^slot 3: saw/ })).toBeVisible();
   await page.getByRole("tab", { name: "fx 2" }).click();
   await expect(page.getByRole("button", { name: "slot 1: —" })).toBeVisible();
@@ -162,7 +162,7 @@ test("demo: away from the OP-Z, the sounds show the slots last seen", async ({ p
   await page.getByRole("button", { name: "delete" }).click();
   await expect(page.getByText("Nothing kept yet")).toBeVisible();
   await page.getByRole("button", { name: "done" }).click();
-  await expect(page.getByRole("heading", { name: "Your slots appear here" })).toBeVisible();
+  await expect(page.getByText(/^Connect the OP-Z to see what sits in every sound slot/)).toBeVisible();
 });
 
 test("demo: rename a backup, and a downloaded one comes back in as the same backup", async ({ page }) => {
@@ -188,15 +188,6 @@ test("demo: rename a backup, and a downloaded one comes back in as the same back
   ]);
   await chooser.setFiles(file);
   await expect(page.getByText("That backup is already here")).toBeVisible();
-});
-
-test("demo: an engine with a newer version in zoon updates in one tap", async ({ page }) => {
-  await open(page);
-  await connectDemo(page);
-  await page.getByRole("button", { name: "update tick" }).click();
-  await expect(job(page)).toContainText("sounds changed and checked", { timeout: 45_000 });
-  await expect(job(page)).toContainText("switch the OP-Z off and on");
-  await expect(page.getByRole("region", { name: "engine updates" })).toHaveCount(0);
 });
 
 test("demo: only the last 10 backups are kept", async ({ page }) => {

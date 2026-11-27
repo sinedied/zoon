@@ -16,6 +16,8 @@ colors:
   dial-blue: "#3b7cf0"
   dial-yellow: "#f6c700"
   dial-red: "#e8392c"
+  warn: "#a14800"
+  warn-dark: "#ff9d4d"
   led-white: "#ffffff"
   led-green: "#19b06a"
   led-purple: "#8f5ce0"
@@ -135,6 +137,9 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
   OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
   knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
+- **The Warn Rule:** a caution in words (what this browser can't do, "experimental", "dev server") is amber-orange
+  text (`--warn`: `#a14800` light, 4.9:1 on aluminium; `#ff9d4d` dark), the badges a 1px `--warn` outline. Never a
+  dial colour: yellow means "will change", and yellow text is unreadable on aluminium.
 
 ## Typography
 
@@ -142,7 +147,7 @@ One family: **Archivo** (variable, width axis), embedded as a single woff2 subse
 weight, not a second face. **ui-monospace** only for data (hashes, file paths, the activity log).
 
 ### Hierarchy
-- Page titles: 87.5% width, 700, 2.125rem (`h1`), lowercase words ("backups", "sounds").
+- Page titles: 87.5% width, 700, 2.125rem (`h1`), lowercase words ("engines").
 - Section headings: 87.5% width, 700, 1.1875–1.4375rem.
 - Body: 100% width, 400, 1rem, measure ≤ 68ch.
 - Labels (the printed legend): 75% width, 600, 0.75rem, lowercase, +0.04em, ink-3.
@@ -150,10 +155,10 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 
 ## Layout
 
-- Mobile first: one sticky top navbar at every width (wordmark, the tabs device and engines, connection chip),
-  content max 1120px, the dock fixed at the bottom while something runs or is pending.
+- Mobile first: one sticky top navbar at every width (wordmark, the tabs device and engines, the connection status
+  dot), content max 1120px, the dock fixed at the bottom while something runs or is pending.
 - Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
-  sounds; the dev-server verbose-log section last.
+  slots.
 - Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects.
 - Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
 - Touch targets ≥ 44px; safe-area insets respected top and bottom.
@@ -210,7 +215,7 @@ it is a setting, not a status. Its label sits beside it in the condensed legend 
 ### The dock (signature)
 Fixed at the bottom, content width, paper with the sheet's upward shadow and 14px top corners. Two rows, either
 alone:
-- **The job**: what runs ("changing sounds", "restoring", "backing up") and what the OP-Z does now in plain words
+- **The job**: what runs ("changing slots", "restoring", "backing up") and what the OP-Z does now in plain words
   ("sending drift", "reading project 6", "checking the slot map"), the percent on the right, then the OP-Z's 16
   step lights in four groups of four, filled left to right **once** and never going back (one progress value per
   job, its stages planned in advance). Writes light yellow (will change), backups green (kept); the leading light
@@ -248,8 +253,11 @@ black) in both modes.
 connecting, picking a sound, the backups list, the disclaimer.
 
 ### Navigation
-The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines), the connection chip on the
-right. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the others ink-3.
+The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines), the connection status on
+the right: a 10px dot alone in a 44px round target (green connected, blinking yellow connecting, red error, a hollow
+ink-3 ring when away), its state in its accessible name and tooltip. Tapping it opens the connection sheet; the
+device page's own button connects. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the
+others ink-3.
 
 ## Do's and Don'ts
 

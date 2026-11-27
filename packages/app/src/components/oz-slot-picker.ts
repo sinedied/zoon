@@ -98,9 +98,9 @@ export class OzSlotPicker extends LitElement {
         display: inline-flex;
         padding: 2px var(--s2);
         margin-right: var(--s2);
-        border: 1px solid var(--yellow);
+        border: 1px solid var(--warn);
         border-radius: var(--radius-round);
-        color: var(--yellow);
+        color: var(--warn);
         font-stretch: 75%;
         font-weight: 700;
         font-size: var(--text-xs);
@@ -250,7 +250,7 @@ export class OzSlotPicker extends LitElement {
                             ${this.#art(e.icon)}
                             <b>${e.manifest.plug.name}</b>
                             <span class="sub">${e.manifest.summary}${e.label ? ` · ${e.label}` : ""}${status ? ` · ${status}` : ""}</span>
-                            <span class="tag label">${e.manifest.kind}${e.sha256 === "demo" ? " · demo" : ""}</span>
+                            <span class="tag label">${e.manifest.kind}</span>
                           </button>
                           ${
                             guide

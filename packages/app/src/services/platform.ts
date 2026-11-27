@@ -33,10 +33,10 @@ export function detectCapabilities(): Capabilities {
 /** One plain sentence on what this browser can't do, or null when everything works. */
 export function capabilityNote(c: Capabilities): string | null {
   if (!c.midi && c.os === "ios") {
-    return "Safari can't talk to MIDI devices. Open zoon in a Web MIDI browser app (for example “Web MIDI Browser”) to back up and restore; here you can still keep and download backups.";
+    return "Safari has no Web MIDI, so it can't reach the OP-Z. Open zoon in a Web MIDI browser app.";
   }
   if (!c.midi) {
-    return "This browser has no Web MIDI, so it can't reach the OP-Z. Use Chrome or Edge (desktop or Android) to back up and restore; you can still keep and download backups here.";
+    return "This browser has no Web MIDI, so it can't reach the OP-Z. Use Chrome or Edge (desktop or Android).";
   }
   if (!c.secure) return "Web MIDI needs a secure page (https or localhost).";
   return null;

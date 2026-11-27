@@ -8,9 +8,9 @@ import {
   SLOT_CONFIGURATION,
 } from "@zoon/core";
 import { describe, expect, it } from "vitest";
-import { DEMO_CATALOG } from "../src/services/demo.ts";
 import type { AppState } from "../src/state/app.ts";
 import { currentSlots, slotOptions } from "../src/state/slots.ts";
+import { CATALOG } from "./fixtures/catalog.ts";
 
 function demoSettings() {
   const files = demoState().files as Map<string, Uint8Array>;
@@ -20,15 +20,15 @@ function demoSettings() {
 }
 
 const fxOnly: CatalogEntry = {
-  ...DEMO_CATALOG[2],
+  ...CATALOG[2],
   manifest: {
-    ...DEMO_CATALOG[2].manifest,
+    ...CATALOG[2].manifest,
     name: "demo_fxonly",
     tape: undefined,
-    plug: { ...DEMO_CATALOG[2].manifest.plug, id: 62990, name: "fxonly", trackmask: 0x300 },
+    plug: { ...CATALOG[2].manifest.plug, id: 62990, name: "fxonly", trackmask: 0x300 },
   },
 };
-const catalog = [...DEMO_CATALOG, fxOnly];
+const catalog = [...CATALOG, fxOnly];
 
 const state = (patch: Partial<AppState>) => ({ device: null, lastSetup: null, backups: [], ...patch }) as AppState;
 const live = () =>
