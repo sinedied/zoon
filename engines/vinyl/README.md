@@ -4,7 +4,8 @@ One-knob record wear for the whole mix, including the FX returns. **P1 Wear** ad
 
 - **0–128:** Ramp up compression and darkening. No wow, flutter, or crackle.
 - **129–192:** Ramp up wow and flutter. Compression and tone stay at their set maximums; no crackle.
-- **193–255:** Ramp up crackle. Compression, tone, wow, and flutter stay at their set maximums.
+- **193–255:** Ramp up crackle while the sequencer plays (the loop in the Workbench). Compression, tone, wow, and
+  flutter stay at their set maximums even when stopped.
 
 The [303 VinylSim](https://static.roland.com/manuals/sp-404mk2_reference_v550/en-US/7984244378561675.html)
 treats compression, wow/flutter, and noise as separate controls. Here a hit pulls both channels down and the

@@ -15,9 +15,12 @@ typedef struct State {
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "FX state too large");
 
+static const ModuleCallbackInterface *s_cb;
+
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
-    (void)version; (void)cb;
+    (void)version;
+    s_cb = cb;
     *memRequest = RING * 2 * sizeof(int16_t);
     return 1;
 }
@@ -138,6 +141,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 dflutter = (s->flutter_depth - flutter) / OPZ_BLOCK_FRAMES, dcrackle = (s->crackle - crackle) / OPZ_BLOCK_FRAMES;
     fract32 dworn = (s->worn - worn) / OPZ_BLOCK_FRAMES;
     fract32 density = opz_tweak(OPZ_TWEAK_DENSITY) * (0x80000000u / 44100u);
+    int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
+    if (!playing) s->pop = s->surface = s->rumble = 0;
 
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, x += 2) {
         level += dlevel;
@@ -159,7 +164,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->write = (s->write + 1u) & (RING - 1);
         if (s->filled < RING - 1) s->filled++;
 
-        fract32 dust = surface_noise(s, worn, crackle, density);
+        fract32 dust = playing ? surface_noise(s, worn, crackle, density) : 0;
         for (int ch = 0; ch < 2; ch++) {
             fract32 low = opz_onepole(&s->low[ch], half[ch], 0x1e000000);
             fract32 soft = opz_lerp(half[ch], low, tone);

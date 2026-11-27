@@ -114,7 +114,8 @@ picked); then **Synth**, its source, which plays in the lead track's place so th
   deterministic) or a WAV/AIFF file dropped or chosen (decoded, its first 60 s resampled to 44.1 kHz; one chosen before
   the audio started plays once it starts), with **start** and **stop** and a **gain** knob beside the drop area (−24 to
   +6 dB, clipped at full scale; kept with the source: a mix as quiet as inside the OP-Z, or hotter); it plays through
-  `ws_loop_input`, and the lead's mix row (sends, pan, level) sits under it.
+  `ws_loop_input`, and the lead's mix row (sends, pan, level) sits under it. For master effects, loop Start/Stop also
+  drives the sequencer transport, so effects that listen for Play (such as vinyl's crackle) follow the loop.
 
 Then Global and Output as for any engine.
 

@@ -6,6 +6,7 @@
  * lead's place, while it is started.
  */
 
+import { TRACK } from "../model/params.ts";
 import { workletError } from "./errors.ts";
 import { FileLoop, GrooveLoop, type LoopSource } from "./loop.ts";
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
@@ -94,6 +95,9 @@ class BenchProcessor extends AudioWorkletProcessor {
         return;
       case "loop":
         if (m.playing && !this.#looping) this.#source().rewind();
+        if (this.#track === TRACK.master && m.playing !== this.#looping) {
+          this.#safe(() => ws?.ws_transport?.(m.playing ? 1 : 0));
+        }
         this.#looping = m.playing;
         return;
       case "loopGain":
@@ -158,7 +162,8 @@ class BenchProcessor extends AudioWorkletProcessor {
         tracks: m.tracks,
         tweaks: m.tweaks,
         tables: m.tables,
-        chain: m.chain,
+        // The loop is the transport for master FX; tape keeps its own sequencer switch.
+        chain: m.track === TRACK.master ? { ...m.chain, playing: m.loop } : m.chain,
         source: m.source,
         tapeSteps: m.tapeSteps,
         print: (text) => this.#post({ type: "print", text }),

@@ -1,13 +1,19 @@
-# Surface events fade in above 192, and stop entirely after returning to the wobble range.
+# Surface events play only while the transport runs and P1 is above 192.
 tempo 120
-steps 64
+steps 80
 tail 0
 track master
 input silence
 preset 192 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
-param p1 255 8
-param p1 192 48
-expect silence 0 8
-expect sound 12 48
-expect silence 54 64
+transport 0 stop
+param p1 255 4
+transport 12 play
+transport 36 stop
+transport 44 play
+param p1 192 64
+expect silence 0 12
+expect sound 13 36
+expect silence 37 44
+expect sound 45 64
+expect silence 70 80
 expect peak_below -18

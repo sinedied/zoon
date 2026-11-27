@@ -381,6 +381,58 @@ test.describe("an effect under test", () => {
       await expect.poll(level, { timeout: 5_000 }).toBeLessThan(-59);
     }
   });
+
+  test("Vinyl crackles only while the master loop is playing", async ({ page }) => {
+    await open(page, "engines/vinyl");
+    const source = page.locator("wb-source");
+    await source.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
+    for (const name of ["wear", "crackle", "density"]) {
+      await page.getByRole("slider", { name, exact: true }).press("End");
+    }
+
+    // A silent, 16-bit mono loop isolates Vinyl's crackle from any audio or FX tails.
+    const wav = Buffer.alloc(44 + 128);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(44_100, 24);
+    wav.writeUInt32LE(88_200, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    await source.locator("input[type=file]").setInputFiles({ name: "silence.wav", mimeType: "audio/wav", buffer: wav });
+    await expect(source.getByRole("button", { name: "groove", exact: true })).toBeVisible();
+
+    const start = source.getByRole("button", { name: "start", exact: true });
+    const peak = page.getByRole("meter", { name: "left peak" });
+    const level = async () => Number(await peak.getAttribute("aria-valuenow"));
+    await start.click();
+    await expect.poll(level, { intervals: [20], timeout: 10_000 }).toBeGreaterThan(-50);
+    await source.getByRole("button", { name: "stop", exact: true }).click();
+    await expect.poll(level).toBe(-60);
+    // A single quiet meter update could be a gap between crackles.
+    const stoppedPeak = await peak.evaluate(
+      (meter) =>
+        new Promise<number>((resolve) => {
+          let max = Number(meter.getAttribute("aria-valuenow"));
+          const observer = new MutationObserver(
+            () => (max = Math.max(max, Number(meter.getAttribute("aria-valuenow")))),
+          );
+          observer.observe(meter, { attributeFilter: ["aria-valuenow"] });
+          window.setTimeout(() => {
+            observer.disconnect();
+            resolve(max);
+          }, 500);
+        }),
+    );
+    expect(stoppedPeak).toBe(-60);
+    await start.click();
+    await expect.poll(level, { intervals: [20], timeout: 10_000 }).toBeGreaterThan(-50);
+  });
 });
 
 test.describe("an effect for the tape track", () => {
