@@ -696,6 +696,61 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
+  it("places Sideband's bands at the harmonics of its spacing", () => {
+    const e = loadEngine(join(paths().engines, "sideband"));
+    const wasm = buildWasm(e, join(work, "sideband.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    const start = (tweaks: Record<string, number>) =>
+      instantiate(module, {
+        track: TRACK.master,
+        params: [255, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? t.default),
+      });
+    /** Output over input in dB after the filter settles; P1 255 in the mid range is a 28-sample delay: 1575 Hz bands. */
+    const gain = (ws: Ws, signal: (n: number) => number) => {
+      let n = 0;
+      let wet = 0;
+      let dry = 0;
+      for (let b = 0; b < 1400; b++) {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++, n++) input[2 * i] = input[2 * i + 1] = Math.round(signal(n));
+        const sent = b >= 1000 ? input.reduce((sum, v) => sum + v * v, 0) : 0;
+        const output = renderBlock(ws);
+        if (b >= 1000) {
+          dry += sent;
+          wet += output.reduce((sum, v) => sum + v * v, 0);
+        }
+      }
+      expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      return 10 * Math.log10(wet / dry);
+    };
+    const sine = (hz: number) => (n: number) => 0x10000000 * Math.sin((2 * Math.PI * hz * n) / 44100);
+    const exact = { darken: 0, level: 0 };
+
+    expect(gain(start(exact), sine(3150)) - gain(start(exact), sine(2362.5))).toBeGreaterThan(30);
+    const side = { ...exact, tap: 1 };
+    expect(gain(start(side), sine(3200)) - gain(start(side), sine(3150))).toBeGreaterThan(40);
+    expect(
+      gain(start({ ...exact, width: 0 }), sine(3250)) - gain(start({ ...exact, width: 100 }), sine(3250)),
+    ).toBeGreaterThan(20);
+
+    const live = start(exact);
+    const harmonic = gain(live, sine(3150));
+    live.ws_tweak(
+      e.manifest.tweaks!.findIndex((t) => t.name === "tap"),
+      1,
+    );
+    expect(gain(live, sine(3150))).toBeLessThan(harmonic - 40);
+
+    let seed = 1;
+    const noise = () => {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      return (seed / 2 ** 32 - 0.5) * 0x20000000;
+    };
+    for (const width of [30, 70]) expect(Math.abs(gain(start({ width }), noise)), `width ${width}`).toBeLessThan(2);
+  }, 120_000);
+
   it("reads its tables live", () => {
     const dir = join(work, "t_table");
     cpSync(join(paths().templates, "drum"), dir, { recursive: true, filter: (src) => !/[/\\]build$/.test(src) });

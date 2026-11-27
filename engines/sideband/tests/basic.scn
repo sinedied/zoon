@@ -1,4 +1,4 @@
-# sideband: broadband input reveals the fade-in, then the spreading and closing of the passbands.
+# sideband: broadband noise shows the fade-in, then the band spacing widening and closing again.
 tempo 120
 steps 32
 tail 0.5

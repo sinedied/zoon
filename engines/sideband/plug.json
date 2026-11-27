@@ -2,7 +2,7 @@
   "name": "sideband",
   "kind": "fx",
   "master": true,
-  "summary": "A resonant spacing sweep with a granular layer that roughens the bands.",
+  "summary": "A Roland-style side band filter: a resonant two-pole filter repeated at every harmonic of a swept band spacing.",
   "memoryslot": 85,
   "engine_version": 1,
   "plug": {
@@ -16,15 +16,76 @@
   "presets": "presets.json",
   "tweaks": [
     {
-      "name": "narrowness",
-      "default": 68,
+      "name": "range",
+      "default": 1,
       "min": 0,
-      "max": 80,
-      "unit": "%",
-      "description": "More ringing, narrower passbands"
+      "max": 2,
+      "labels": ["low", "mid", "high"],
+      "description": "Band spacing P1 sweeps over four octaves: low 44–706 Hz, mid 100 Hz–1.6 kHz, high 300 Hz–4.8 kHz"
     },
-    { "name": "span", "default": 3, "min": 1, "max": 4, "unit": "oct", "description": "How far P1 spreads the bands" },
-    { "name": "grain", "default": 78, "min": 0, "max": 100, "unit": "%", "description": "Blend in the granular layer" },
-    { "name": "grain_time", "default": 6, "min": 3, "max": 18, "unit": "ms", "description": "Duration of the grains" }
+    {
+      "name": "sweep",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "labels": ["stepped", "smooth"],
+      "description": "Stepped: whole-sample delays, the spacing jumps; smooth: interpolated delays that glide"
+    },
+    {
+      "name": "tap",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "labels": ["harmonic", "side"],
+      "description": "Harmonic: a band at each multiple of the spacing; side: a pair of bands beside each one"
+    },
+    {
+      "name": "width",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Higher is narrower bands, which ring longer (Roland WIDTH)"
+    },
+    {
+      "name": "resonance",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Peaks at each band edge, from flat (0) to Q 5"
+    },
+    {
+      "name": "darken",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "One-pole low-pass in both loops, off to about 1.5 kHz: upper bands decay faster and sit a little flat"
+    },
+    {
+      "name": "original",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Dry mix added to the filtered sound (Roland SBF1–3 keep the original sound)"
+    },
+    {
+      "name": "level",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "labels": ["fixed", "auto"],
+      "description": "Fixed: makeup from width and resonance, up to +12 dB; auto: matches the dry mix level over about 0.4 s, -6 to +18 dB"
+    },
+    {
+      "name": "gain",
+      "default": 0,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "Output level after the makeup (fixed or auto)"
+    }
   ]
 }
