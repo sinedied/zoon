@@ -104,7 +104,7 @@ export class OzSlotPicker extends LitElement {
       section h3 {
         position: sticky;
         top: calc(-1 * var(--s5));
-        z-index: 1;
+        z-index: 2;
         display: flex;
         justify-content: space-between;
         align-items: baseline;
@@ -129,21 +129,41 @@ export class OzSlotPicker extends LitElement {
       li + li {
         border-top: 1px solid var(--rule);
       }
+      /* rows span the sheet's full width, like the bands; a lit row covers the hairlines above and below it */
       .row {
+        position: relative;
         display: flex;
         align-items: center;
         gap: var(--s3);
-        width: 100%;
+        width: calc(100% + 2 * var(--s5));
         min-height: var(--tap);
-        padding: 0 var(--s1);
+        margin: 0 calc(-1 * var(--s5));
+        padding: 0 var(--s5);
         border: 0;
         background: none;
         text-align: left;
         cursor: pointer;
       }
-      .row:hover,
+      .row:focus-visible {
+        outline-offset: -2px;
+      }
+      @media (hover: hover) {
+        .row:hover {
+          --lit: color-mix(in srgb, var(--ink) 5%, var(--surface));
+          z-index: 1;
+          background: var(--lit);
+          box-shadow:
+            0 -1px 0 var(--lit),
+            0 1px 0 var(--lit);
+        }
+      }
       .row[aria-pressed="true"] {
-        background: var(--surface-2);
+        z-index: 1;
+        background: var(--key);
+        color: var(--key-ink);
+        box-shadow:
+          0 -1px 0 var(--key),
+          0 1px 0 var(--key);
       }
       .row b {
         flex: none;
@@ -157,10 +177,13 @@ export class OzSlotPicker extends LitElement {
         font-size: 0.8125rem;
         color: var(--ink-3);
       }
+      .row[aria-pressed="true"] .type {
+        color: inherit;
+        opacity: 0.7;
+      }
       .row .check {
         flex: none;
         margin-left: auto;
-        color: var(--ink);
       }
     `,
   ];
@@ -239,6 +262,41 @@ export class OzSlotPicker extends LitElement {
     const { clear, engines, sounds } = this.options;
     const te = sounds.filter((s) => s.origin === "te");
     const other = sounds.filter((s) => s.origin === "other");
+    const sections = [
+      keepsSlot1 || engines.length === 0
+        ? null
+        : this.#section(
+            "zoon engines",
+            "zoon",
+            engines.map((e) => {
+              const here = cell?.plugId === e.manifest.plug.id;
+              const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
+              return {
+                name: e.manifest.plug.name,
+                type: [e.manifest.doc?.type ?? e.manifest.kind, e.label, status].filter(Boolean).join(" · "),
+                icon: e.icon,
+                picked:
+                  (this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name) ||
+                  (here && !this.edit && this.updating),
+                choose: () => this.#choose({ kind: "engine", entry: e }),
+              };
+            }),
+          ),
+      te.length
+        ? this.#section(
+            "teenage engineering sounds",
+            "teenage engineering",
+            te.map((s) => this.#sound(s)),
+          )
+        : null,
+      other.length
+        ? this.#section(
+            "other sounds",
+            "other sounds on your op-z",
+            other.map((s) => this.#sound(s)),
+          )
+        : null,
+    ].filter((x) => x !== null);
     return html`<oz-sheet .heading=${this.heading} .open=${this.open} @close=${() => this.dispatchEvent(new CustomEvent("close"))}>
       <div class="stack">
         ${
@@ -288,45 +346,7 @@ export class OzSlotPicker extends LitElement {
               : null
           }
         </div>
-        ${
-          keepsSlot1 || engines.length === 0
-            ? null
-            : this.#section(
-                "zoon engines",
-                "zoon",
-                engines.map((e) => {
-                  const here = cell?.plugId === e.manifest.plug.id;
-                  const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
-                  return {
-                    name: e.manifest.plug.name,
-                    type: [e.manifest.doc?.type ?? e.manifest.kind, e.label, status].filter(Boolean).join(" · "),
-                    icon: e.icon,
-                    picked:
-                      (this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name) ||
-                      (here && !this.edit && this.updating),
-                    choose: () => this.#choose({ kind: "engine", entry: e }),
-                  };
-                }),
-              )
-        }
-        ${
-          te.length
-            ? this.#section(
-                "teenage engineering sounds",
-                "teenage engineering",
-                te.map((s) => this.#sound(s)),
-              )
-            : null
-        }
-        ${
-          other.length
-            ? this.#section(
-                "other sounds",
-                "other sounds on your op-z",
-                other.map((s) => this.#sound(s)),
-              )
-            : null
-        }
+        ${sections.length ? html`<div>${sections}</div>` : null}
       </div>
     </oz-sheet>`;
   }

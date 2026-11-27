@@ -236,9 +236,11 @@ engines are green; a pending change gets the yellow ring and shows the old name 
 A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the sound in the slot
 ("as it is now") and "clear" ("an empty slot"), framed choices. Under them, one section per source (zoon, teenage
 engineering, other sounds on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top
-while its sounds scroll under it, so it never reads as an option. Each sound is one 44px row (its 22px icon, its
-name, its type line in ink-3 on the same line), hairlines only between rows; a type every row of a section shares
-("drum pack") is said once in the band instead. The picked row fills surface-2 with an ink check at its end.
+while its sounds scroll under it, so it never reads as an option; sections follow each other with no gap, the rows'
+own height spacing the bands. Each sound is one 44px row as wide as the band (its 22px icon, its name, its type line
+in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum pack") is said
+once in the band instead. The picked row is a full-width ink band (`--key`, light text, a check at its end) and a
+mouse hover a faint tint, both covering the hairlines around them.
 
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
