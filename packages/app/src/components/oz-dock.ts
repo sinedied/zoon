@@ -128,10 +128,6 @@ export class OzDock extends LitElement {
         background: var(--key-off);
         transition: background var(--t-med) var(--ease-out);
       }
-      /* grouped by four, as the OP-Z's steps */
-      ol li:nth-child(4n):not(:last-child) {
-        margin-right: 5px;
-      }
       .writes ol li.on {
         background: var(--yellow-fill);
       }
