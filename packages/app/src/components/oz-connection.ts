@@ -196,7 +196,7 @@ export class OzConnection extends LitElement {
         <dt>device</dt>
         <dd>${s.connection.name}</dd>
         <dt>link</dt>
-        <dd>${s.connection.via === "demo" ? "simulated in this page" : "usb midi"}</dd>
+        <dd>${s.connection.via === "demo" ? "simulated" : "usb midi"}</dd>
         <dt>open project</dt>
         <dd>${d?.active ? `project ${d.active.project} · pattern ${d.active.pattern}` : "unknown"}</dd>
       </dl>
