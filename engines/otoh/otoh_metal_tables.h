@@ -96,6 +96,13 @@ static const int16_t s_mt_cy_f[9] = {
 #define MT_CY_HP 29748    /* the output's high-pass (the level buffer's differentiator), Q15 */
 #define MT_KUL 25517
 #define MT_BUL 16045
+/* CY's two paths side by side (the low path's value high, the high path's low): the bands' b0, a1, a2, the VCAs'
+ * KU, BU, 0.75 (Q15); the high-passes' b0, 2 b0, a1, a2; the low path's output stage (its high-pass, its low-pass) */
+static const uint32_t s_mt_cy_k[11] = {
+    0x0823162au, 0xc9e8df0du, 0x1dad19abu, 0x63ad3eb7u,
+    0x3ead42b3u, 0x60006000u, 0x1be01059u, 0x37c020b2u,
+    0xc95ae8b2u, 0x18da0a17u, 0x74342e7cu
+};
 /* CY by TONE mark: the high envelope's three parts (the spike, the fast and the slow part; Q15 / 4 at their
  * accents' 1), the low path's level (Q15 x 16 per unit over its offset), the attack's factor a 16 samples (Q15) */
 static const int16_t s_mt_cy_g0[5] = {

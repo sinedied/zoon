@@ -208,11 +208,18 @@ typedef struct Snare {
     int16_t w[5];               /* the low's weights on its (im, re), the high's, the offset's level (Q15 of s_buf) */
     int16_t sv;                 /* the tone's offset, decaying (Q15) */
     uint16_t kp1, kp2, kacc;    /* the P1, P2 and accent (0 .. 65535) the rotations and weights were made for */
+    int16_t lk, km;             /* log2 of the host's tuning (Q8 octaves); the morph rho was made for (Q15) */
     uint32_t k16;               /* and the host's tuning */
     int32_t zq;                 /* the tone's last quarter-rate value (Q15 of s_buf) */
     int32_t ne;                 /* the noise's gain at the last block's end (Q16; x the filter's output >> 13: Q15) */
     uint32_t rng;               /* the noise generator (xorshift32) */
     int32_t u1, u2, v1, v2;     /* the noise filter's two sections: their states (as the accumulators hold them) */
+    int32_t kacc32;             /* the accent (Q31) and the Decay dial the noise's drive kq (Q6 table rows) was made */
+    uint16_t kd3;               /* for, and the envelope's time segment so far */
+    int16_t kq;
+    int32_t ej;
+    int32_t pk[10];             /* the tone's quarter step for the asm: c, w and rho in pairs, the exponents' shifts and
+                                 * constants (see sd_ring) */
 } Snare;
 
 typedef struct Tom {
@@ -221,20 +228,34 @@ typedef struct Tom {
     int32_t g1, g2;          /* the noise's plateau and tail levels at this accent (Q15 of its scale) */
     int32_t ne;              /* its level at the block's start (Q15 of its scale) */
     uint32_t nz;             /* its generator; the congas' slap's place in the transient's table (Q23) */
+    int16_t l1, b1, l2, b2;  /* its two band-passes (Q15; word-aligned pairs: tom_noise's asm reads them as words) */
     int16_t nq;              /* its last quarter-rate value (Q15 of s_buf) */
-    int16_t l1, b1, l2, b2;  /* its two band-passes (Q15) */
     int16_t xt;              /* the attack's tail (Q15 of s_buf), decaying a sample by s_tom_tr */
     int16_t a0;              /* the swing the hit sets (Q15) */
     uint16_t th;             /* its phase (Q16 turns) */
     int16_t sc;              /* the attack's scale at this mark and accent (Q14) */
     int16_t se;              /* the congas' slap (P2 above noon): its level, decaying (Q15 of s_buf) */
+    /* per-block values kept while what they're made of stays (the same bits as made every block) */
+    uint32_t w1, wd, w2;     /* the P1, Decay and P2 words they were made for */
+    uint32_t inc0;           /* P1: the settled pitch's increment (Q32 a sample, before the ratio and k16) */
+    uint16_t sgm;            /* and its damping (Q24) */
+    int16_t mf;              /* and its place between the marks mi, mi + 1 (Q14) */
+    uint8_t mi, ev;          /* ev: the noise envelope's factors are made (for wd) */
+    int16_t pg;              /* P2: the toms' noise level (Q12) */
+    uint32_t kud;            /* Decay: the rates' factor (Q16) */
+    fract32 e1, e2, ea;      /* the noise envelope's factors a block: the plateau, the tail, the attack */
+    uint32_t ec;             /* the plateau's pair's step (Q16) */
+    uint32_t kr, kk;         /* the pitch ratio and k16 the resonator's coefficients were made for */
+    int32_t r[2];            /* its step (Q31) */
+    int16_t q[6];            /* the samples between (Q15) */
 } Tom;
 
 /* ---- the rim shot's and claves' state (32_rs.c) ---- */
 
 /* RS's coefficients, made when the pitch, P2 or Decay move. */
 typedef struct RsK {
-    uint32_t key0, key1, key2; /* P1 and Decay, the host's tuning, P2: what these are for */
+    uint32_t key0, key1, key2, key3; /* P1, the host's tuning, P2, Decay: what these are for */
+    uint32_t m1, m2;          /* Decay's factors on the resonators' 1 / Q (Q16) */
     int32_t w1, w2;           /* the resonators' rotations, r e^(i th) (Q15 pairs: r cos low, r sin high) */
     int16_t b1, b2;           /* their inputs' gains, G (1 - r^2) / (2 r sin th): Q10, Q9 */
     int16_t hx, ha, hb;       /* the 541 Hz high-pass: its gain (1 + 2 r cos + r^2) / 4 x the level, 2 r cos, r^2 */
@@ -245,8 +266,9 @@ typedef struct RsK {
 
 /* CL's, likewise. */
 typedef struct ClK {
-    uint32_t key0, key1, key2; /* P1 and Decay, P2, the host's tuning: what these are for */
+    uint32_t key0, key1, key2, key3; /* P1, P2, the host's tuning, Decay: what these are for */
     uint32_t kp;              /* the pitch factor (Q16) */
+    int16_t u[3];             /* the tone's and the partials' decays a sample (Q15) */
     int32_t w[3];             /* the tone's and the partials' rotations */
     uint32_t tm;              /* the mute's time, samples after the hit */
     int16_t g2, g3, ia;       /* the partials' levels (Q15), the attack's step a sample */
@@ -260,8 +282,9 @@ typedef struct Rim {
             RsK k;
             int32_t c, E;             /* C120's charge (Q29 volts); C24 less D63's drop (Q27 volts) */
             int32_t e, vp;            /* Q62's collector (Q10, low half); its base's last drive (Q11) */
-            int32_t hh, yy, rr;       /* the 541 Hz high-pass: its last two inputs (a Q9 pair), its last and second
-                                       * last outputs (Q14 of s_buf, high) with their remainders (Q28, low) */
+            int32_t hh, yy, rr;       /* the 541 Hz high-pass: its last input and its last first difference (a Q9
+                                       * pair), its last and second last outputs (Q14 of s_buf, high) with their
+                                       * remainders (Q28, low) */
             int32_t y1, z1;           /* the 255 Hz one's last input and output (Q10) */
             int16_t vt, x1, u1, u2;   /* the trig, its edge on C111, IC21's last two inputs (Q11 volts) */
             int16_t wm[2];            /* the base's lowest drive under C120, last two blocks (Q11) */
@@ -287,24 +310,32 @@ typedef struct Clap {
     int16_t r1, r2, rl;    /* the room's two low-passes and its high-pass (its low-pass) */
     int16_t f, ah, al, ar, arh;   /* the coefficients (Q15; the maracas' f: half of it) */
     int16_t e;             /* the bursts' block exponent: their gain x 2^e */
+    uint16_t kd1, kd2, kdd;   /* the dials (P1, P2, Decay) the values below were made for */
+    int16_t cb, cr;        /* P1's level compensation (Q8 -dB x 2): the bursts', the room's (the maracas': cb) */
+    int32_t inc, lv, rinc; /* the clap: P2's teeth clock a knot, Decay's room level and its clock a block; the
+                            * maracas: P2's swell clock a knot, Decay's gate factor (Q16), P2's gate extension */
 } Clap;
 /* The cowbell, cymbal and hats (34_metal.c): the six squares' phases, the envelope's terms, the filters' states. */
 typedef struct Metal {
     uint32_t ph[6];      /* the squares' phases (Q32): free-running, from the frame clock at the hit */
     int32_t e[5];        /* the envelope's exponential terms (Q31; what each is: per sound) */
     int32_t at;          /* the attack still to come, e^(-t / ta) (Q31; 0: none) */
-    int32_t f[10];       /* 32-bit filter states (transposed direct form 2: two a biquad; per sound) */
+    int32_t f[10];       /* per sound: the filters' 32-bit states (the hats' and the cowbell's: transposed direct form
+                          * 2, two a biquad; the cymbal's: its direct form 1 histories, 16-bit pairs) and the cached
+                          * coefficients and levels (each with the dials it was made for) */
     uint32_t t;          /* the forward time (samples): stands still while held */
     uint32_t ls, lt;     /* the reversed swell: its length (samples, whole blocks; 0: none), the tail it plays back */
     int32_t aw;          /* the accent's place on the trig (0 plain .. 32768 ACCENT 0.5 .. 65536 ACCENT 1) */
-    uint32_t kp;         /* the squares' pitch factor (Q16) the next two were made for (0: none yet) */
-    int32_t rk;          /* 1 / kp, x 2^24 */
+    uint32_t kp;         /* the squares' pitch factor (Q16; 0: none yet), made for P1's dial p1 and the tuning k16 */
+    uint32_t k16;
     int32_t fac[3];      /* the envelope's factors a block, for the decay dial dk (per sound) */
     int16_t g[4];        /* 16-bit filter states (per sound) */
     int16_t r0, r1;      /* the BLEP residuals that fall on the next block's first sample (CB: one per square) */
     int16_t eh, el;      /* the envelopes at the block's start (Q15): the high and the low path's (CY) */
     int16_t dk;          /* the decay dial (/ 2) the factors are for (-1: none yet) */
     int16_t spare;       /* CY: the TONE dial (/ 2) its parts' levels (f[8 .. 9]) are for (-1: none yet) */
+    uint16_t p1;
+    int16_t ga;          /* the accent's level from its table (per sound), made at the hit */
 } Metal;
 
 _Static_assert(sizeof(Metal) <= 156, "the metal voice's state must fit the State union's 156 bytes");
@@ -328,7 +359,7 @@ typedef struct State {
     int16_t ce, cp, cl;  /* the compressor: its detector, the hit's peak and the blocks' held peak (Q15 of s_buf) */
     int16_t dlp;         /* the drive's split low-pass, Q15 */
     int32_t cg;          /* the compressor's gain at the last block's end (Q12) */
-    uint8_t sound, key, track, choke, ending, start;
+    uint8_t sound, key, track, choke, ending, start;   /* key: the hit's kit row */
     uint8_t p_sound, p_key, p_vel;   /* the next hit, from onNoteOn; start is stored last */
     int8_t p_page;
     uint8_t note, p_note;   /* the hit's note and the next one's (onNoteOff names the note it ends) */
@@ -338,7 +369,8 @@ typedef struct State {
     int16_t rlag;           /* a reversed kick rolling in the loop mode: how late its hit starts after its step */
     uint16_t flen;          /* its length, samples */
     uint32_t fpos;          /* where it started */
-    uint32_t clock, p_clock; /* s_clock at the hit (from onNoteOn): the metal's free-running squares' phases */
+    uint32_t clock, p_clock; /* s_clock at the hit (from onNoteOn): the metal's free-running squares' phases and the
+                              * noise's seed */
     union {
         Kick bd;
         Snare sd;
@@ -447,11 +479,11 @@ static fract32 silence_level(void) { return 1 << (31 - (clampi(-opz_tweak(OPZ_TW
 
 /* ---- the attack's transient (its upper half, on the synthesized sounds) ----------------------------------------
  * A burst of noise band-passed around 4-5 kHz (two state-variable band-passes, then a soft clip that packs 4 dB more
- * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 512 samples, which a transient
- * at the kit's colours (up to 5 kHz, 30 ms) never comes round to),
+ * energy under the same peak: crest 5 dB; s_tr_tab, made once, its centroid at 5.4 kHz; 512 samples, a loop: the
+ * filters run twice over the same noise, so its end joins its start; each hit starts it at a place of its own),
  * read at the key's colour over that (the kit table's `transient`), from 1 ms and -12 dB (the dial just above 128) to
- * the tr_len tweak (30 ms, 40 at most: the snare's cost) and full level (255), at the key's tr_level (-12 .. +12 dB;
- * the clap +6: its own noise masks it): decaying e^(-4 n / length),
+ * the tr_len tweak (30 ms, 40 at most: the snare's cost) and full level (255), at the key's tr_level (-12 .. +12 dB):
+ * decaying e^(-4 n / length),
  * sharp from its first sample, added to the sound before the dynamics (velocity and the drive see it). */
 
 #define TR_LEN 512
@@ -459,9 +491,10 @@ static int8_t s_tr_tab[TR_LEN];
 
 __attribute__((optimize("Os"))) static void tr_init(void)
 {
-    uint32_t x = 0x9e3779b9u;
     int32_t l1 = 0, b1 = 0, l2 = 0, b2 = 0;
-    for (int i = -256; i < TR_LEN; i++) {   /* the filters settle first */
+    uint32_t x = 0;
+    for (int i = -TR_LEN; i < TR_LEN; i++) {   /* the filters settle on a first pass over the same noise */
+        if (i == -TR_LEN || i == 0) x = 0x9e3779b9u;
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
@@ -501,7 +534,8 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
         s->tf = (int16_t)(exp2q(-(int32_t)k) >> 1);           /* a sample's factor, Q15 */
     }
     int32_t e = s->te, f = s->tf;
-    uint32_t inc = (uint32_t)clampi(colour, 5, 80) * 38836u, ph = n0 * inc;   /* colour / 5.4 kHz, Q23: wraps */
+    uint32_t inc = (uint32_t)clampi(colour, 5, 80) * 38836u;   /* colour / 5.4 kHz, Q23: wraps */
+    uint32_t ph = n0 * inc + (s->clock + s->key) * 0x9e3779b9u;   /* from the hit's own place in the loop */
     int32_t v = s_tr_tab[ph >> 23];
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {   /* each value read a sample ahead (the address is ready) */
         ph += inc;
@@ -1066,6 +1100,8 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
 #define SD_TRIGA 40468      /* its accent: + 9.88 V at a full one (Q12) */
 #define SD_NB0 1774         /* the noise filter's input scale: sqrt 3 / 16 (Q14: two halves' product is sqrt 3 down) */
 
+#define SD_PK(h, l) ((uint32_t)(uint16_t)(h) << 16 | (uint16_t)(l))   /* two halves in a word, h high */
+
 /* a step through a one-pole at 0.4: what it lacks at the step's sample and the next three (Q15) */
 static const int16_t s_sd_edge[4] = { 13107, 5243, 2097, 839 };
 /* SNAPPY's marks (0, 2.5 .. 10) as its pot's rotation (Q15) */
@@ -1077,13 +1113,10 @@ __attribute__((noinline)) static void sd_sincos(int32_t th, int32_t *cs, int32_t
     static const int32_t k[8] = { 29826162, 51130563, 107374182, 357913941,      /* 1 / 72, 42, 20, 6 (Q31) */
                                   38347922, 71582788, 178956971, 1073741824 };   /* 1 / 56, 30, 12, 2 */
     int32_t t2 = opz_mul_q31(th, th), h = 1 << 30;   /* Q29; Q30 */
-    for (int i = 0; i < 8; i++) {
-        if (i == 4) {
-            *sn = opz_shl_q31(opz_mul_q31(th, h), 2);
-            h = 1 << 30;
-        }
-        h = (1 << 30) - (opz_mul_q31(opz_mul_q31(t2, k[i]), h) << 2);   /* 1 - t2 k h */
-    }
+    for (int i = 0; i < 4; i++) h = (1 << 30) - (opz_mul_q31(opz_mul_q31(t2, k[i]), h) << 2);   /* 1 - t2 k h */
+    *sn = opz_shl_q31(opz_mul_q31(th, h), 2);
+    h = 1 << 30;
+    for (int i = 4; i < 8; i++) h = (1 << 30) - (opz_mul_q31(opz_mul_q31(t2, k[i]), h) << 2);
     *cs = opz_shl_q31(h, 1);
 }
 
@@ -1110,20 +1143,28 @@ static int32_t sd_tune(int32_t d1, int32_t *x)
     return 32767;
 }
 
-/* a + (b - a) f for f in Q15 */
+/* a + (b - a) f for f in Q15; sd_lerp16 the same for b - a within 16 bits (the weights' and kicks' tables): one
+ * 16 x 16 multiply */
 static inline int32_t sd_lerp(int32_t a, int32_t b, int32_t f) { return a + (((b - a) * f) >> 15); }
+static inline int32_t sd_lerp16(int32_t a, int32_t b, int32_t f) { return a + (imul(b - a, f) >> 15); }
 
-/* One unit's weights at the tone dial and the accent (a: 0 .. 65535): its marks read bilinearly. */
-static void sd_wu(int32_t *w, const int16_t (*t)[3][5], int32_t d2, int32_t a)
+/* The weights at the tone dial and the accent (a: 0 .. 65535): each unit's marks read bilinearly, morphed by m. */
+static void sd_wts(int16_t *w, int32_t d2, int32_t a, int32_t m)
 {
     int32_t u = d2 >> 2, ti = u >> 12, tf = (u & 4095) << 3, ai = a >= 32768, af = a - (ai << 15);
     if (ti > 3) {
         ti = 3;
         tf = 32767;
     }
-    for (int k = 0; k < 5; k++)
-        w[k] = sd_lerp(sd_lerp(t[ti][ai][k], t[ti][ai + 1][k], af), sd_lerp(t[ti + 1][ai][k], t[ti + 1][ai + 1][k], af),
-                       tf);
+    const int16_t(*t)[3][5] = s_sd_w[0], (*e)[3][5] = s_sd_w[1];
+    for (int k = 0; k < 5; k++) {
+        int32_t v = sd_lerp16(sd_lerp16(t[ti][ai][k], t[ti][ai + 1][k], af),
+                              sd_lerp16(t[ti + 1][ai][k], t[ti + 1][ai + 1][k], af), tf);
+        if (m)
+            v = sd_lerp16(v, sd_lerp16(sd_lerp16(e[ti][ai][k], e[ti][ai + 1][k], af),
+                                       sd_lerp16(e[ti + 1][ai][k], e[ti + 1][ai + 1][k], af), tf), m);
+        w[k] = (int16_t)v;
+    }
 }
 
 /* The tone's parameters from the dials, when they move: the rotations (P1's pitch and morph, the host's tuning), the
@@ -1136,16 +1177,23 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void sd_par(Sna
     if (!moved && d2 == d->kp2 && a == d->kacc && k16 == d->k16) return;
     int32_t m = sd_tune(d1, &x);
     if (moved || k16 != d->k16) {
-        int32_t kx = log2_q8(k16) - 16 * 256 + x;   /* the pitch over the unit's, Q8 octaves */
+        if (fresh || k16 != d->k16) d->lk = (int16_t)(log2_q8(k16) - 16 * 256);
+        int32_t kx = d->lk + x;   /* the pitch over the unit's, Q8 octaves */
         const int32_t *ul = s_sd_unit[0], *ue = s_sd_unit[1];
         sd_rot(d->c, sd_lerp(ul[0], ue[0], m) + (kx << 8), sd_lerp(ul[2], ue[2], m) - kx);
         sd_rot(d->c + 2, sd_lerp(ul[1], ue[1], m) + (kx << 8), sd_lerp(ul[3], ue[3], m) - kx);
-        d->rho = (int16_t)(decay_u(decay_l2u(sd_lerp(ul[4], ue[4], m)) >> 4) >> 16);
+        if (fresh || m != d->km) {   /* the offset's decay: the morph's alone */
+            d->rho = (int16_t)(decay_u(decay_l2u(sd_lerp(ul[4], ue[4], m)) >> 4) >> 16);
+            d->km = (int16_t)m;
+        }
+        d->pk[0] = (int32_t)SD_PK(d->c[1], d->c[0]);
+        d->pk[1] = (int32_t)SD_PK(d->c[3], d->c[2]);
     }
-    int32_t w[5], we[5];
-    sd_wu(w, s_sd_w[0], d2, a);
-    if (m) sd_wu(we, s_sd_w[1], d2, a);
-    for (int k = 0; k < 5; k++) d->w[k] = (int16_t)(m ? sd_lerp(w[k], we[k], m) : w[k]);
+    int16_t *w = d->w;
+    sd_wts(w, d2, a, m);
+    d->pk[2] = (int32_t)SD_PK(w[0], w[1]);
+    d->pk[3] = (int32_t)SD_PK(w[2], w[3]);
+    d->pk[4] = (int32_t)SD_PK(d->rho, w[4]);
     d->kp1 = (uint16_t)d1;
     d->kp2 = (uint16_t)d2;
     d->kacc = (uint16_t)a;
@@ -1165,8 +1213,10 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void sd_par(Sna
         r = t_;                                                                                                      \
     } while (0)
 
-/* The tone's quarter steps k0 .. k1 - 1 into s_buf (samples 4 k0 .. 4 k1 - 1, linear from zq). */
-__attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
+/* The tone's quarter steps k0 .. k1 - 1 into s_buf (samples 4 k0 .. 4 k1 - 1, linear from zq). On the Blackfin in asm,
+ * the same bits (OTOH_NO_ASM: the C; OTOH_ASM_TEST: both). */
+#if !defined(__bfin__) || defined(OTOH_NO_ASM) || defined(OTOH_ASM_TEST)
+static void sd_ring_c(Snare *d, int k0, int k1)
 {
     int32_t ar = d->ar, ai = d->ai, br = d->br, bi = d->bi, prev = d->zq, sv = d->sv;
     const int32_t c0 = d->c[0], c1 = d->c[1], c2 = d->c[2], c3 = d->c[3], rho = d->rho;
@@ -1192,6 +1242,100 @@ __attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
     d->zq = prev;
     d->sv = (int16_t)sv;
 }
+#endif
+
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+/* Two passes: the quarter steps' values into s_tmp (from its second word), then their interpolation. The rotations'
+ * rounding (+ 1/2, as the C): the accumulators start at 2^15 (2 x 128 x 128), their high halves truncated. pk: the
+ * rotations (c1, c0), (c3, c2), the weights (w0, w1), (w2, w3), (rho, w4), the shifts -14 - ea, -14 - eb, the clamp's
+ * 32767, -32767 and (128, 128). */
+typedef uint32_t sd_u32a __attribute__((may_alias));
+__attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
+{
+    int32_t n = k1 - k0, sv = d->sv, prev = d->zq, *pb = d->pk;
+    uint32_t za = *(sd_u32a *)&d->ar, zb = *(sd_u32a *)&d->br;   /* (ai, ar), (bi, br) */
+    pb[5] = -14 - d->ea;
+    pb[6] = -14 - d->eb;
+    if (sv)
+        __asm__ volatile(
+            "R4 = [%[pb] + 36];\n\t"
+            "I0 = %[vb];\n\t"
+            "LSETUP (1f, 2f) LC0 = %[n];\n"
+            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || [I0++] = R7;\n\t"
+            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L;\n\t"
+            "%[za].H = (A1 += %[za].H * R5.L), %[za].L = (A0 -= %[za].H * R5.H) (T) || R5 = [%[pb] + 4] || NOP;\n\t"
+            "A1 = R4.L * R4.H, A0 = R4.L * R4.H || R4 = [%[pb] + 8] || NOP;\n\t"
+            "A1 += %[zb].L * R5.H, A0 += %[zb].L * R5.L || R6 = [%[pb] + 16] || NOP;\n\t"
+            "%[zb].H = (A1 += %[zb].H * R5.L), %[zb].L = (A0 -= %[zb].H * R5.H) (T) || R5 = [%[pb] + 12] || NOP;\n\t"
+            "A1 = %[za].H * R4.H, A0 = %[za].L * R4.L || R3 = [%[pb] + 20] || NOP;\n\t"
+            "R7 = (A0 += A1);\n\t"
+            "R7 = ASHIFT R7 BY R3.L || R3 = [%[pb] + 24] || NOP;\n\t"
+            "A1 = %[zb].H * R5.H, A0 = %[zb].L * R5.L;\n\t"
+            "R4 = (A0 += A1);\n\t"
+            "R4 = ASHIFT R4 BY R3.L || R3 = [%[pb] + 28] || NOP;\n\t"
+            "R7 = R7 + R4 (NS);\n\t"
+            "%[sv].L = %[sv].L * R6.H (T);\n\t"
+            "R4 = %[sv].L * R6.L || R5 = [%[pb] + 32] || NOP;\n\t"
+            "R4 = R4 >>> 16;\n\t"
+            "R7 = R7 + R4 (NS);\n\t"
+            "R7 = MIN (R7, R3) || R4 = [%[pb] + 36] || NOP;\n"
+            "2: R7 = MAX (R7, R5);\n\t"
+            "[I0++] = R7;\n\t"
+            : [za] "+d"(za), [zb] "+d"(zb), [sv] "+d"(sv)
+            : [pb] "a"(pb), [vb] "a"(s_tmp), [n] "a"(n)
+            : "R3", "R4", "R5", "R6", "R7", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+    else   /* the offset gone (it stays 0): its terms left out */
+        __asm__ volatile(
+            "R4 = [%[pb] + 36];\n\t"
+            "I0 = %[vb];\n\t"
+            "LSETUP (1f, 2f) LC0 = %[n];\n"
+            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || [I0++] = R7;\n\t"
+            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L;\n\t"
+            "%[za].H = (A1 += %[za].H * R5.L), %[za].L = (A0 -= %[za].H * R5.H) (T) || R5 = [%[pb] + 4] || NOP;\n\t"
+            "A1 = R4.L * R4.H, A0 = R4.L * R4.H || R4 = [%[pb] + 8] || NOP;\n\t"
+            "A1 += %[zb].L * R5.H, A0 += %[zb].L * R5.L;\n\t"
+            "%[zb].H = (A1 += %[zb].H * R5.L), %[zb].L = (A0 -= %[zb].H * R5.H) (T) || R5 = [%[pb] + 12] || NOP;\n\t"
+            "A1 = %[za].H * R4.H, A0 = %[za].L * R4.L || R3 = [%[pb] + 20] || NOP;\n\t"
+            "R7 = (A0 += A1);\n\t"
+            "R7 = ASHIFT R7 BY R3.L || R3 = [%[pb] + 24] || NOP;\n\t"
+            "A1 = %[zb].H * R5.H, A0 = %[zb].L * R5.L;\n\t"
+            "R4 = (A0 += A1);\n\t"
+            "R4 = ASHIFT R4 BY R3.L || R3 = [%[pb] + 28] || NOP;\n\t"
+            "R7 = R7 + R4 (NS) || R5 = [%[pb] + 32] || NOP;\n\t"
+            "R7 = MIN (R7, R3) || R4 = [%[pb] + 36] || NOP;\n"
+            "2: R7 = MAX (R7, R5);\n\t"
+            "[I0++] = R7;\n\t"
+            : [za] "+d"(za), [zb] "+d"(zb)
+            : [pb] "a"(pb), [vb] "a"(s_tmp), [n] "a"(n)
+            : "R3", "R4", "R5", "R7", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+    *(sd_u32a *)&d->ar = za;
+    *(sd_u32a *)&d->br = zb;
+    d->sv = (int16_t)sv;
+    /* o = prev, prev + dv / 4, prev + dv / 2, v - dv / 4 (each rounded down as the C), x 2^16 */
+    __asm__ volatile(
+        "I0 = %[vb];\n\t"
+        "I1 = %[o];\n\t"
+        "R1 = [I0++];\n\t"
+        "R4 = %[prev] << 16;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R2 = R1 - %[prev] (NS) || [I1++] = R4 || NOP;\n\t"
+        "R3 = R2 >>> 2;\n\t"
+        "R2 = R2 >>> 1;\n\t"
+        "R3 = R3 << 16;\n\t"
+        "R2 = R2 << 16;\n\t"
+        "R5 = R4 + R3 (NS);\n\t"
+        "R6 = R4 + R2 (NS) || [I1++] = R5 || NOP;\n\t"
+        "R4 = R1 << 16 || [I1++] = R6 || NOP;\n\t"
+        "R7 = R4 - R3 (NS);\n"
+        "2: %[prev] = R1 << 0 || [I1++] = R7 || R1 = [I0++];\n\t"
+        : [prev] "+d"(prev)
+        : [vb] "a"(s_tmp + 1), [o] "a"(s_buf + 4 * k0), [n] "a"(n)
+        : "R1", "R2", "R3", "R4", "R5", "R6", "R7", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+    d->zq = prev;
+}
+#else
+#define sd_ring sd_ring_c
+#endif
 
 /* A resonator's swing scaled up (by 2^k, its exponent + k) while under half its kick's (Q13), to 2^-17 of it: the
  * rounding's noise follows its decay down. Per block. */
@@ -1259,6 +1403,7 @@ static void sd_noise_c(Snare *d, int32_t g, int32_t dg)
 #endif
 
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
+/* Two samples a turn, the accumulators trading the sections' two states (no moves between them). */
 __attribute__((noinline)) static void sd_noise(Snare *d, int32_t g, int32_t dg)
 {
     uint32_t x = d->rng;
@@ -1270,7 +1415,7 @@ __attribute__((noinline)) static void sd_noise(Snare *d, int32_t g, int32_t dg)
         "R1 = [%[st] + 4];\n\t"
         "A1 = R1;\n\t"
         "I0 = %[t];\n\t"
-        "P2 = 64 (X);\n\t"
+        "P2 = 32 (X);\n\t"
         "LSETUP (1f, 2f) LC0 = P2;\n"
         "1: R1 = %[x] << 13;\n\t"
         "%[x] = %[x] ^ R1;\n\t"
@@ -1280,9 +1425,18 @@ __attribute__((noinline)) static void sd_noise(Snare *d, int32_t g, int32_t dg)
         "%[x] = %[x] ^ R1;\n\t"
         "R1.L = %[x].L * %[x].H (T);\n\t"
         "R2.L = (A0 += R1.L * %[kb].L) (S2RND);\n\t"
-        "A0 = A1 || W[I0++] = R2.L || NOP;\n\t"
+        "A1 += R1.L * %[kb].H, A0 = R1.L * %[kb].L;\n\t"
+        "A1 -= R2.L * %[ka].H, A0 -= R2.L * %[ka].L;\n\t"
+        "R1 = %[x] << 13;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R1 = %[x] >> 17;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R1 = %[x] << 5;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R1.L = %[x].L * %[x].H (T);\n\t"
+        "R2.H = (A1 += R1.L * %[kb].L) (S2RND);\n\t"
         "A1 = R1.L * %[kb].L, A0 += R1.L * %[kb].H;\n"
-        "2: A1 -= R2.L * %[ka].L, A0 -= R2.L * %[ka].H;\n\t"
+        "2: A1 -= R2.H * %[ka].L, A0 -= R2.H * %[ka].H || [I0++] = R2 || NOP;\n\t"
         "R2 = A0;\n\t"
         "[%[st]] = R2;\n\t"
         "R1 = A1;\n\t"
@@ -1299,25 +1453,30 @@ __attribute__((noinline)) static void sd_noise(Snare *d, int32_t g, int32_t dg)
         "R1 = [%[st] + 4];\n\t"
         "A1 = R1;\n\t"
         "I0 = %[t];\n\t"
-        "P2 = 64 (X);\n\t"
-        "R1.L = W[I0++];\n\t"
+        "P2 = 32 (X);\n\t"
+        "R1 = [I0++];\n\t"
         "LSETUP (1f, 2f) LC0 = P2;\n"
-        "1: R2.L = (A0 += R1.L * %[kn].L) (S2RND);\n\t"
-        "A0 = A1 || R3 = [%[o]] || NOP;\n\t"
-        "A0 += R1.L * %[kn].H;\n\t"
-        "A1 = R2.L * %[kd].L, A0 -= R2.L * %[kd].H || R1.L = W[I0++] || NOP;\n\t"
-        "R2 = R2.L * %[g].H;\n\t"
-        "R2 = R2 << 2 (S);\n\t"
-        "R2 = R2 + R3 (S);\n\t"
-        "[%[o]++] = R2;\n"
-        "2: %[g] = %[g] + %[dg];\n\t"
+        "1: R2.L = (A0 += R1.L * %[kn].L) (S2RND) || R3 = [%[o]] || NOP;\n\t"
+        "A1 += R1.L * %[kn].H;\n\t"
+        "A1 -= R2.L * %[kd].H, A0 = R2.L * %[kd].L;\n\t"
+        "R5 = R2.L * %[g].H;\n\t"
+        "R5 = R5 << 2 (S);\n\t"
+        "R5 = R5 + R3 (S) || R3 = [%[o] + 4] || NOP;\n\t"
+        "%[g] = %[g] + %[dg] (NS) || [%[o]++] = R5 || NOP;\n\t"
+        "R2.H = (A1 += R1.H * %[kn].L) (S2RND);\n\t"
+        "A0 += R1.H * %[kn].H || R1 = [I0++] || NOP;\n\t"
+        "A0 -= R2.H * %[kd].H, A1 = R2.H * %[kd].L;\n\t"
+        "R5 = R2.H * %[g].H;\n\t"
+        "R5 = R5 << 2 (S);\n\t"
+        "R5 = R5 + R3 (S);\n"
+        "2: %[g] = %[g] + %[dg] (NS) || [%[o]++] = R5 || NOP;\n\t"
         "R2 = A0;\n\t"
         "[%[st]] = R2;\n\t"
         "R1 = A1;\n\t"
         "[%[st] + 4] = R1;\n\t"
         : [g] "+d"(g), [o] "+a"(o)
         : [kn] "d"(kn), [kd] "d"(kd), [dg] "d"(dg), [t] "a"(s_tmp), [st] "a"(&d->v1)
-        : "R1", "R2", "R3", "P2", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+        : "R1", "R2", "R3", "R5", "P2", "I0", "A0", "A1", "LC0", "LT0", "LB0", "memory");
 }
 #else
 #define sd_noise sd_noise_c
@@ -1325,20 +1484,27 @@ __attribute__((noinline)) static void sd_noise(Snare *d, int32_t g, int32_t dg)
 
 /* The noise's gain (Q16, as sd_noise takes it) at block boundary b (blocks since the hit) for SNAPPY's dial and the
  * accent: the table at u = trig x (1 + 10 rotation) / 11, read bilinearly (log2 u, time); past its end its last slope
- * (gone by 1.5 s). */
-__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t sd_env(uint32_t b, int32_t d3, fract32 acc)
+ * (gone by 1.5 s). The row (kq) is kept while the dial and the accent stay, the time segment from block to block. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t sd_env(Snare *d, uint32_t b, int32_t d3,
+                                                                              fract32 acc, int fresh)
 {
     if (b > 1024) return 0;
-    int32_t trig = SD_TRIG0 + opz_mul_q31(SD_TRIGA, acc);                          /* V, Q12 */
-    int32_t f = ((32768 + 10 * marks5(s_sd_law, d3)) * 2979) >> 15;                 /* (1 + 10 rotation) / 11, Q15 */
-    int32_t kq = log2_q8((uint32_t)((trig * f) >> 15)) - 12 * 256 + 106;           /* log2(u / 0.75 V), Q8 */
+    if (fresh || d3 != d->kd3 || acc != d->kacc32) {
+        int32_t trig = SD_TRIG0 + opz_mul_q31(SD_TRIGA, acc);                      /* V, Q12 */
+        int32_t f = ((32768 + 10 * marks5(s_sd_law, d3)) * 2979) >> 15;             /* (1 + 10 rotation) / 11, Q15 */
+        d->kq = (int16_t)(log2_q8((uint32_t)((trig * f) >> 15)) - 12 * 256 + 106); /* log2(u / 0.75 V), Q8 */
+        d->kd3 = (uint16_t)d3;
+        d->kacc32 = acc;
+    }
+    int32_t kq = d->kq, j = d->ej;
     if (kq <= 0) return 0;
-    int32_t k = kq >> 6, kf = (kq & 63) << 9, j = 1;
+    int32_t k = kq >> 6, kf = (kq & 63) << 9;
     if (k >= 17) {
         k = 16;
         kf = 32767;
     }
     while (j < SD_NG - 2 && s_sd_eg[j + 1] <= b) j++;
+    d->ej = j;
     int32_t g0 = s_sd_eg[j], lg = 30 - opz_norm32(s_sd_eg[j + 1] - g0), tf = ((int32_t)b - g0) << (15 - lg);
     const int16_t *r0 = s_sd_env[k] + j, *r1 = s_sd_env[k + 1] + j;
     int32_t l0 = r0[0] + (((r0[1] - r0[0]) * tf) >> 15), l1 = r1[0] + (((r1[1] - r1[0]) * tf) >> 15);
@@ -1346,13 +1512,16 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t sd_env(
     return l < -15 * 256 ? 0 : (int32_t)exp2q(l << 8);
 }
 
-/* A hit: the resonators at rest (kicked at the first block), the noise's generator from the key's seed. */
+/* A hit: the resonators at rest (kicked at the first block), the noise's generator from the hit's seed (free). */
 __attribute__((optimize("Os"))) static void sd_start(State *s, const uint32_t *params)
 {
     (void)params;
     Snare *d = &s->u.sd;
     opz_clear(d, sizeof(Snare));
     d->rng = s->seed | 1u;
+    d->pk[7] = 32767;
+    d->pk[8] = -32767;
+    d->pk[9] = (int32_t)SD_PK(128, 128);
 }
 
 /* A snare's block: the tone (its kicks in the first), the noise; 0 once both are under the silence level. */
@@ -1372,8 +1541,8 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
         int32_t x, m = sd_tune(dial(params[OPZ_P_P1]), &x), a = clampi(s->acc >> 15, 0, 65535), ai = a >= 32768;
         int32_t af = a - (ai << 15), kk[4];
         for (int k = 0; k < 4; k++)
-            kk[k] = sd_lerp(sd_lerp(s_sd_kick[0][ai][k], s_sd_kick[0][ai + 1][k], af),
-                            sd_lerp(s_sd_kick[1][ai][k], s_sd_kick[1][ai + 1][k], af), m);
+            kk[k] = sd_lerp16(sd_lerp16(s_sd_kick[0][ai][k], s_sd_kick[0][ai + 1][k], af),
+                              sd_lerp16(s_sd_kick[1][ai][k], s_sd_kick[1][ai + 1][k], af), m);
         d->ar = (int16_t)(d->ar + kk[0]);
         d->ai = (int16_t)(d->ai + kk[1]);
         d->br = (int16_t)(d->br + kk[2]);
@@ -1383,15 +1552,15 @@ __attribute__((noinline)) static int sd_block(State *s, const uint32_t *params, 
         int32_t d1 = d->zq - vo;
         sd_ring(d, SD_EDGE, OPZ_BLOCK_FRAMES / 4);
         for (int j = 0; j < 4; j++) {
-            s_buf[j] -= ((v0 * s_sd_edge[j]) >> 15) << 16;
-            s_buf[4 * SD_EDGE + j] -= ((d1 * s_sd_edge[j]) >> 15) << 16;
+            s_buf[j] -= (imul(v0, s_sd_edge[j]) >> 15) << 16;
+            s_buf[4 * SD_EDGE + j] -= (imul(d1, s_sd_edge[j]) >> 15) << 16;
         }
     } else {
         sd_norm(&d->ar, &d->ai, &d->ea);
         sd_norm(&d->br, &d->bi, &d->eb);
         sd_ring(d, 0, OPZ_BLOCK_FRAMES / 4);
     }
-    int32_t g1 = sd_env((s->pos >> 6) + 1, dial(params[OPZ_P_DECAY]), s->acc);
+    int32_t g1 = sd_env(d, (s->pos >> 6) + 1, dial(params[OPZ_P_DECAY]), s->acc, !s->pos);
     if (d->ne || g1) sd_noise(d, d->ne, (g1 - d->ne) >> 6);
     d->ne = g1;
     /* alive while the tone's bound (Q28 x 2^-e) or the noise's peak (about 1.25 x its gain, Q15) is over the silence
@@ -1445,29 +1614,23 @@ static int32_t tom_u(uint32_t p)
 /* a + (b - a) f between two marks, f Q14. */
 static inline int32_t tom_mk(int32_t a, int32_t b, int32_t f) { return a + (((b - a) * f) >> 14); }
 
-/* Three accent points (plain, ACCENT 0.5, ACCENT 1) at acc (Q31): piecewise linear. Per hit. */
-__attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t tom_acc(int32_t p, int32_t m, int32_t q,
-                                                                                 fract32 acc)
-{
-    int32_t a = clampi(acc >> 15, 0, 65535);
-    return a < 32768 ? p + (((m - p) * (a >> 1)) >> 14) : m + (((q - m) * ((a - 32768) >> 1)) >> 14);
-}
-
 /* A hit: the swing, its phase and the attack's scale at the TUNING dial and the accent; the noise's levels. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_start(State *s, const uint32_t *params)
 {
     Tom *t = &s->u.tom;
     int v = s->sound - LT;
-    fract32 acc = s->acc;
+    /* the three accent points (plain, ACCENT 0.5, ACCENT 1), piecewise linear: the pair from hi (1 past 0.5) at fa */
+    int32_t a15 = clampi(s->acc >> 15, 0, 65535), hi = a15 >> 15, fa = (a15 & 32767) >> 1;
     int32_t u = tom_u(params[OPZ_P_P1]), i = u >> 14, f = u & 16383;
-    const int16_t *a = s_tom_a0[v][i], *b = s_tom_a0[v][i + 1], *c = s_tom_sc[v][i], *d = s_tom_sc[v][i + 1];
+    const int16_t *a = s_tom_a0[v][i] + hi, *b = s_tom_a0[v][i + 1] + hi, *c = s_tom_sc[v][i] + hi,
+                  *d = s_tom_sc[v][i + 1] + hi;
     const uint16_t *p = s_tom_th[v][i], *q = s_tom_th[v][i + 1];
-    t->a0 = (int16_t)tom_mk(tom_acc(a[0], a[1], a[2], acc), tom_acc(b[0], b[1], b[2], acc), f);
-    t->sc = (int16_t)tom_mk(tom_acc(c[0], c[1], c[2], acc), tom_acc(d[0], d[1], d[2], acc), f);
+    t->a0 = (int16_t)tom_mk(tom_mk(a[0], a[1], fa), tom_mk(b[0], b[1], fa), f);
+    t->sc = (int16_t)tom_mk(tom_mk(c[0], c[1], fa), tom_mk(d[0], d[1], fa), f);
     /* the phases as differences from the plain hit's (they wrap) */
     int32_t p0 = p[0], q0 = (int16_t)(q[0] - p0);
-    int32_t ph = tom_acc(0, (int16_t)(p[1] - p0), (int16_t)(p[2] - p0), acc);
-    int32_t qh = tom_acc(q0, q0 + (int16_t)(q[1] - q[0]), q0 + (int16_t)(q[2] - q[0]), acc);
+    int32_t ph = tom_mk((int16_t)(p[hi] - p0), (int16_t)(p[hi + 1] - p0), fa);
+    int32_t qh = tom_mk(q0 + (int16_t)(q[hi] - q[0]), q0 + (int16_t)(q[hi + 1] - q[0]), fa);
     t->th = (uint16_t)(p0 + tom_mk(ph, qh, f));
     t->c = t->s = t->ne = 0;
     t->nq = t->xt = 0;
@@ -1475,9 +1638,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_start(
     t->y1 = t->y2 = t->y3 = t->ya = 1 << 30;
     t->nz = s->seed + s->clock * 2654435761u;
     if (v < 3) {
-        const int32_t (*n)[2] = s_tom_nz[v].g;
-        t->g1 = tom_acc(n[0][0], n[1][0], n[2][0], acc);
-        t->g2 = tom_acc(n[0][1], n[1][1], n[2][1], acc);
+        const int32_t (*n)[2] = s_tom_nz[v].g + hi;
+        t->g1 = tom_mk(n[0][0], n[1][0], fa);
+        t->g2 = tom_mk(n[0][1], n[1][1], fa);
     }
 }
 
@@ -1500,20 +1663,30 @@ __attribute__((noinline)) static int32_t tom_law(int v, int32_t i, int32_t f, in
         r = 128;
     }
     const int16_t *a = s_tom_law[v][i], *b = s_tom_law[v][i + 1];
-    int32_t l0 = tom_mk(a[j], b[j], f), l1 = tom_mk(a[j + 1], b[j + 1], f);
-    return (int32_t)exp2q((l0 + (((l1 - l0) * r) >> 7)) << 8);
+    int32_t l0 = tom_mk(a[j], b[j], f), l1 = tom_mk(a[j + 1], b[j + 1], f), l = l0 + (((l1 - l0) * r) >> 7);
+    return l < -16 * 256 ? 0 : (int32_t)exp2q(l << 8);   /* exp2q's 0 under 2^-16 */
+}
+
+/* The toms' noise envelope's factors a block for the rates' factor ku (Q16, the decay dial). Per dial move. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_envk(Tom *t, const TomNoise *z, uint32_t ku)
+{
+    t->e1 = decay_u(mulsat(z->u1, ku));
+    t->e2 = decay_u(mulsat(z->u2, ku));
+    t->ea = decay_u(z->ua);
+    t->ec = mulsat(z->c1, ku);
+    t->ev = 1;
 }
 
 /* The toms' noise envelope a block on (Q30 states: the plateau's pair y1, y2, the tail y3, the attack's remainder
- * ya), its rates x ku (Q16, the decay dial); its level at the block's end (Q15 of the noise's scale) x pg (Q12, P2). */
-__attribute__((noinline)) static int32_t tom_env(Tom *t, const TomNoise *z, uint32_t ku, int32_t pg)
+ * ya; the factors from tom_envk); its level at the block's end (Q15 of the noise's scale) x pg (Q12, P2). */
+__attribute__((noinline)) static int32_t tom_env(Tom *t, int32_t pg)
 {
-    fract32 p1 = decay_u(mulsat(z->u1, ku)), p2 = decay_u(mulsat(z->u2, ku)), pa = decay_u(z->ua);
     int32_t y1 = t->y1;
-    t->y2 = opz_mul_q31(t->y2 + (int32_t)mulsat((uint32_t)y1, mulsat(z->c1, ku)), p1);
-    t->y1 = opz_mul_q31(y1, p1);
-    t->y3 = opz_mul_q31(t->y3, p2);
-    t->ya = opz_mul_q31(t->ya, pa);
+    uint32_t c = t->ec;   /* < 2^16: mulsat(y1, c) as its two products */
+    t->y2 = opz_mul_q31(t->y2 + (int32_t)((uint32_t)(y1 >> 16) * c + (((uint32_t)y1 & 0xffffu) * c >> 16)), t->e1);
+    t->y1 = opz_mul_q31(y1, t->e1);
+    t->y3 = opz_mul_q31(t->y3, t->e2);
+    t->ya = opz_mul_q31(t->ya, t->ea);
     int32_t e = opz_mul_q31(opz_mul_q31(t->g1, t->y2) + opz_mul_q31(t->g2, t->y3), (1 << 30) - t->ya) << 2;
     return (e * pg) >> 12;
 }
@@ -1538,7 +1711,7 @@ __attribute__((noinline)) static void tom_cs(int32_t y, int32_t *c, int32_t *s)
 __attribute__((noinline)) static void tom_rot(uint32_t inc, fract32 r4, fract32 r1, int32_t *r, int16_t *q)
 {
     int32_t c1, s1, c2, s2, c3, s3, c4, s4, n;
-    tom_cs((int32_t)mulsat(inc, 102944u), &c1, &s1);   /* w = inc x pi / 2, Q30 */
+    tom_cs((int32_t)opz_mul_u32_shr16(inc, 102944u), &c1, &s1);   /* w = inc x pi / 2, Q30 (under 2^31: mulsat's) */
     c2 = (opz_mul_q31(c1, c1) - opz_mul_q31(s1, s1)) << 1;
     s2 = opz_mul_q31(s1, c1) << 2;
     c3 = (opz_mul_q31(c2, c1) - opz_mul_q31(s2, s1)) << 1;
@@ -1574,20 +1747,153 @@ __attribute__((noinline)) static void tom_rot(uint32_t inc, fract32 r4, fract32 
         c = cn_;                                                                                                     \
     } while (0)
 
-/* The resonator's 16 quarter-rate steps into s_buf (64 samples). */
+/* The resonator's 16 quarter-rate steps into s_buf (64 samples). On the Blackfin in asm (the same bits as the C:
+ * OTOH_NO_ASM): c, s, rc, rs in R7 .. R4; a sample between, (s16 q + c16 q' + 0x8000) >> 16, its sum in A1 from the
+ * 0x8000 (R3) and its high half truncated into R0.H (R0.L stays 0): no rounding mode involved (ASTAT's RND_MOD would
+ * be ignored by the simulator, which always rounds to even); the step's four 32 x 32 products as the builtin's
+ * sequence. */
+#define TOM_MUL32(a, b, d)                                                                                           \
+    "A1 = " a ".L * " b ".L (FU);\n\t"                                                                              \
+    "A1 = A1 >> 16;\n\t"                                                                                             \
+    "A1 += " a ".H * " b ".L (M), A0 = " a ".H * " b ".H;\n\t"                                                       \
+    "A1 += " b ".H * " a ".L (M);\n\t"                                                                               \
+    "A1 = A1 >>> 15;\n\t"                                                                                            \
+    d " = (A0 += A1);\n\t"
 __attribute__((noinline)) static void tom_ring(Tom *t, const int32_t *r, const int16_t *q)
 {
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    __asm__ volatile(
+        "R7 = [%[t]];\n\t"
+        "R6 = [%[t] + 4];\n\t"
+        "R5 = [%[r]];\n\t"
+        "R4 = [%[r] + 4];\n\t"
+        "I0 = %[q];\n\t"
+        "R0 = -8 (X);\n\t"
+        "M0 = R0;\n\t"
+        "P0 = %[o];\n\t"
+        "R3 = 0x8000 (Z);\n\t"
+        "P1 = 16 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = P1;\n"
+        "1: R0 = PACK(R6.H, R3.H) || R1 = [I0++];\n\t"
+        "A1 = R3 || [P0++] = R0;\n\t"
+        "A1 += R6.H * R1.L;\n\t"
+        "R0.H = (A1 += R7.H * R1.H) (T) || R1 = [I0++];\n\t"
+        "A1 = R3 || [P0++] = R0;\n\t"
+        "A1 += R6.H * R1.L;\n\t"
+        "R0.H = (A1 += R7.H * R1.H) (T) || R1 = [I0 ++ M0];\n\t"
+        "A1 = R3 || [P0++] = R0;\n\t"
+        "A1 += R6.H * R1.L;\n\t"
+        "R0.H = (A1 += R7.H * R1.H) (T);\n\t"
+        "A1 = R7.L * R4.L (FU) || [P0++] = R0;\n\t"
+        "A1 = A1 >> 16;\n\t"
+        "A1 += R7.H * R4.L (M), A0 = R7.H * R4.H;\n\t"
+        "A1 += R4.H * R7.L (M);\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R2 = (A0 += A1);\n\t"
+        TOM_MUL32("R6", "R5", "R0")
+        TOM_MUL32("R6", "R4", "R1")
+        TOM_MUL32("R7", "R5", "R7")
+        "R7 = R7 - R1;\n"
+        "2: R6 = R0 + R2;\n\t"
+        "[%[t]] = R7;\n\t"
+        "[%[t] + 4] = R6;\n\t"
+        :
+        : [t] "a"(t), [r] "a"(r), [q] "a"(q), [o] "a"(s_buf)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "I0", "M0", "A0", "A1", "LC0", "LT0", "LB0",
+          "memory");
+#else
     int32_t c = t->c, sn = t->s, rc = r[0], rs = r[1];
     fract32 *o = s_buf;
     for (int k = 0; k < 16; k++, o += 4) TOM_STEP(o, c, sn, rc, rs, q);
     t->c = c;
     t->s = sn;
+#endif
 }
 
 /* The toms' noise added into s_buf: white noise at an eighth of the rate through two band-passes (z's, Q15), under the
- * level e (Q15 of its scale) ramping by de a step, interpolated from the last step's value (nq). */
+ * level e (Q15 of its scale) ramping by de a step, interpolated from the last step's value (nq). On the Blackfin in asm
+ * (the same bits as the C: OTOH_NO_ASM): the coefficients and the band-passes' states as halves of R7 .. R4 (f low, d
+ * high; l low, b high: read as words from z and t), the level and its step a word in memory, the generator in P2 (its
+ * factors in I2, M2), the ramp two samples a pair of registers. */
+#define TOM_NZ_PAIR(x, y)                                                                                            \
+    "R1 = R1 + R2 (NS) || [P0++] = " y ";\n\t"                                                                       \
+    x " = " x " + R1 (S) || " y " = [I1++];\n\t"
 __attribute__((noinline)) static void tom_noise(Tom *t, const TomNoise *z, int32_t e, int32_t de)
 {
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    _Static_assert(__builtin_offsetof(Tom, l1) % 4 == 0 && __builtin_offsetof(Tom, b1) == __builtin_offsetof(Tom, l1) + 2
+                       && __builtin_offsetof(Tom, l2) == __builtin_offsetof(Tom, l1) + 4
+                       && __builtin_offsetof(Tom, b2) == __builtin_offsetof(Tom, l1) + 6
+                       && __builtin_offsetof(TomNoise, d1) == 2 && __builtin_offsetof(TomNoise, f2) == 4
+                       && __builtin_offsetof(TomNoise, d2) == 6,
+                   "tom_noise's asm reads the band-passes as words");
+    int32_t ed = (de << 16) | (uint16_t)e;
+    __asm__ volatile(
+        "R7 = [%[z]];\n\t"
+        "R6 = [%[z] + 4];\n\t"
+        "R5 = [%[t] + %[l1]];\n\t"
+        "R4 = [%[t] + %[l2]];\n\t"
+        "R1 = W[%[t] + %[nq]] (X);\n\t"
+        "R1 <<= 16;\n\t"
+        "P2 = [%[t] + %[nz]];\n\t"
+        "I1 = %[o];\n\t"
+        "P0 = %[o];\n\t"
+        "I2.H = 0x0019;\n\t"   /* 1664525 */
+        "I2.L = 0x660d;\n\t"
+        "M2.H = 0x3c6e;\n\t"   /* 1013904223 */
+        "M2.L = 0xf35f;\n\t"
+        "R0 = 8 (X);\n\t"
+        "LC0 = R0;\n\t"
+        "LSETUP (1f, 2f) LC0;\n"
+        "1: R0 = P2;\n\t"
+        "R2 = I2;\n\t"
+        "R0 *= R2;\n\t"
+        "R2 = M2;\n\t"
+        "R0 = R0 + R2;\n\t"
+        "P2 = R0;\n\t"
+        "R0 = R0 >>> 18;\n\t"
+        "R2.L = R7.L * R5.H (T);\n\t"
+        "R5.L = R5.L + R2.L (S);\n\t"
+        "R0.L = R0.L - R5.L (S);\n\t"
+        "R2.L = R7.H * R5.H (T);\n\t"
+        "R0.L = R0.L - R2.L (S);\n\t"
+        "R2.L = R7.L * R0.L (T);\n\t"
+        "R5.H = R5.H + R2.L (S);\n\t"
+        "R2.L = R6.L * R4.H (T);\n\t"
+        "R4.L = R4.L + R2.L (S);\n\t"
+        "R0.L = R5.H - R4.L (S);\n\t"
+        "R2.L = R6.H * R4.H (T);\n\t"
+        "R0.L = R0.L - R2.L (S);\n\t"
+        "R2.L = R6.L * R0.L (T);\n\t"
+        "R4.H = R4.H + R2.L (S);\n\t"
+        "R0 = %[ed];\n\t"
+        "R0.L = R0.L + R0.H (NS);\n\t"
+        "%[ed] = R0;\n\t"
+        "R2 = R4.H * R0.L (IS);\n\t"
+        "R2 = R2 >>> 15;\n\t"
+        "R2 = R2 << 13;\n\t"
+        "R0 = R1 >>> 3;\n\t"
+        "R2 = R2 - R0;\n\t"
+        "R1 = R1 + R2 (NS) || R0 = [I1++];\n\t"
+        "R0 = R0 + R1 (S) || R3 = [I1++];\n\t"
+        TOM_NZ_PAIR("R3", "R0") TOM_NZ_PAIR("R0", "R3") TOM_NZ_PAIR("R3", "R0") TOM_NZ_PAIR("R0", "R3")
+        TOM_NZ_PAIR("R3", "R0") TOM_NZ_PAIR("R0", "R3")
+        "R1 = R1 + R2 (NS) || [P0++] = R0;\n\t"
+        "R3 = R3 + R1 (S);\n"
+        "2: [P0++] = R3;\n\t"
+        "[%[t] + %[l1]] = R5;\n\t"
+        "[%[t] + %[l2]] = R4;\n\t"
+        "R1 >>= 16;\n\t"
+        "W[%[t] + %[nq]] = R1;\n\t"
+        "R0 = P2;\n\t"
+        "[%[t] + %[nz]] = R0;\n\t"
+        : [ed] "+m"(ed)
+        : [t] "a"(t), [z] "a"(z), [o] "a"(s_buf), [l1] "i"(__builtin_offsetof(Tom, l1)),
+          [l2] "i"(__builtin_offsetof(Tom, l2)), [nq] "i"(__builtin_offsetof(Tom, nq)),
+          [nz] "i"(__builtin_offsetof(Tom, nz))
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P2", "I1", "I2", "M2", "LC0", "LT0", "LB0", "cc",
+          "memory");
+#else
     int32_t l1 = t->l1, b1 = t->b1, l2 = t->l2, b2 = t->b2, f1 = z->f1, d1 = z->d1, f2 = z->f2, d2 = z->d2, h;
     int32_t prev = t->nq << 16;
     uint32_t nz = t->nz;
@@ -1613,31 +1919,126 @@ __attribute__((noinline)) static void tom_noise(Tom *t, const TomNoise *z, int32
     t->l2 = (int16_t)l2;
     t->b2 = (int16_t)b2;
     t->nz = nz;
+#endif
 }
 
-/* The attack's tail added into s_buf (Q15, x rt a sample, Q15), while it lasts. */
+/* The attack's tail added into s_buf (Q15, x rt a sample, Q15), while it lasts. On the Blackfin in asm (the same bits
+ * as the C: OTOH_NO_ASM): x the high half of a word (its low half 0), its step a truncating product, the sample's add
+ * a sample on. */
 __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
 {
     int32_t x = t->xt;
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    int32_t xh = x << 16, n = OPZ_BLOCK_FRAMES - 1;
+    fract32 *o = s_buf;
+    __asm__ volatile("I0 = %[o];\n\t"
+                     "%[x].H = %[x].H * %[r].L (T) || R0 = [I0++];\n\t"
+                     "LSETUP (1f, 2f) LC0 = %[n];\n"
+                     "1: R0 = R0 + %[x] (S);\n"
+                     "2: %[x].H = %[x].H * %[r].L (T) || [%[o]++] = R0 || R0 = [I0++];\n\t"
+                     "R0 = R0 + %[x] (S);\n\t"
+                     "[%[o]] = R0;\n\t"
+                     : [x] "+d"(xh), [o] "+a"(o)
+                     : [r] "d"(rt), [n] "a"(n)
+                     : "R0", "I0", "LC0", "LT0", "LB0", "memory");
+    x = xh >> 16;
+#else
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         x = imul(x, rt) >> 15;
         s_buf[j] = opz_add_q31(s_buf[j], x << 16);
     }
+#endif
     t->xt = (int16_t)(x > 1 ? x : 0);
 }
 
 /* The first block: the body's onset (a linear ramp from TOM_DL, dg a sample, Q15) under the attack's tables (plain,
  * ACCENT 1) at the weights wp, wa (Q12), plus kc (Q12) x its slope (the congas' click, P2 above noon); the tail from
- * the table's end. */
+ * the table's end. On the Blackfin in asm (the same bits as the C: OTOH_NO_ASM): the body's first TOM_DL samples
+ * zeroed (its term is 0 there), so the ramp is a saturating 16-bit add from -TOM_DL dg; the slope as m kc less the
+ * last sample's (A1 keeps -m kc: R1.L is -kc), the body's term (a truncating product) added into it x 4096 (R1.H)
+ * before its shift (the same floor: the term is whole). Without the slope (kc 0) all in Q15 << 16 (s_buf's low halves are 0
+ * here): the tables doubled (a vector shift) at the weights x 4 give m << 16 by a truncating extraction, the body's
+ * term a truncating product, their sum a saturating 16-bit add (its low half stays 0): the clamp is then one MAX.
+ * The registers: I0, I1 the tables (the accented one 64 values on), I2 the body (s_buf), %[o] s_buf; R5 the weights,
+ * R4 g and dg, R1 -kc and 4096, R6 and R7 the clamp's ends (<< 16), R0 the tables' pair then the body, R3 the slope. */
+#define TOM_ATT_HEAD(x)                                                                                              \
+    "R2 = 0;\n\t"                                                                                                    \
+    "[%[o]] = R2;\n\t"                                                                                               \
+    "[%[o] + 4] = R2;\n\t"                                                                                           \
+    "[%[o] + 8] = R2;\n\t"                                                                                           \
+    "[%[o] + 12] = R2;\n\t"                                                                                          \
+    "I0 = %[ap];\n\t"                                                                                                \
+    "I1 = %[ap];\n\t"                                                                                                \
+    "M3 = 128;\n\t"                                                                                                  \
+    "I1 += M3;\n\t"                                                                                                  \
+    "I2 = %[o];\n\t"                                                                                                 \
+    "R5 = %[w];\n\t"                                                                                                 \
+    "R4 = %[gd];\n\t"                                                                                                \
+    "R7.H = 0x8001;\n\t"                                                                                             \
+    "R7.L = 0;\n\t"                                                                                                  \
+    x                                                                                                                \
+    "R0.L = W[I0++];\n\t"                                                                                            \
+    "R0.H = W[I1++];\n\t"                                                                                            \
+    "%[gd] = 64 (X);\n\t"                                                                                            \
+    "LSETUP (1f, 2f) LC0 = %[gd];\n"
+#define TOM_ATT_SLOPE                                                                                                \
+    "R1 = %[kc];\n\t"                                                                                                \
+    "R6.H = 0x7fff;\n\t"                                                                                             \
+    "R6.L = 0;\n\t"                                                                                                  \
+    "A1 = 0;\n\t"
+#define TOM_ATT_LOOP                                                                                                 \
+    "1: A0 = R0.L * R5.L (IS);\n\t"                                                                                  \
+    "R2 = (A0 += R0.H * R5.H) (IS);\n\t"                                                                             \
+    "R2 = R2 >>> 12 || R0 = [I2++];\n\t"                                                                             \
+    "R0.L = R0.H * R4.L (T);\n\t"                                                                                    \
+    "A1 += R0.L * R1.H (IS);\n\t"                                                                                    \
+    "R3 = (A1 -= R2.L * R1.L) (IS);\n\t"                                                                             \
+    "A1 = R2.L * R1.L (IS);\n\t"                                                                                     \
+    "R3 = R3 >>> 12;\n\t"                                                                                            \
+    "R2 = R2 + R3;\n\t"                                                                                              \
+    "R2 = R2 << 16 (S) || R0.L = W[I0++];\n\t"                                                                       \
+    "R2 = MIN(R2, R6);\n\t"                                                                                          \
+    "R2 = MAX(R2, R7);\n"                                                                                            \
+    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || R0.H = W[I1++];\n\t"
+#define TOM_ATZ_LOOP                                                                                                 \
+    "1: R0 = R0 << 1 (V) || R1 = [I2++];\n\t"                                                                        \
+    "A1 = R0.L * R5.L;\n\t"                                                                                          \
+    "R2.H = (A1 += R0.H * R5.H) (T) || R0.L = W[I0++];\n\t"                                                          \
+    "R1.H = R1.H * R4.L (T);\n\t"                                                                                    \
+    "R2 = R2 +|+ R1 (S);\n\t"                                                                                        \
+    "R2 = MAX(R2, R7);\n"                                                                                            \
+    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || R0.H = W[I1++];\n\t"
 __attribute__((noinline)) static void tom_attack(Tom *t, int v, int32_t wp, int32_t wa, int32_t dg, int32_t kc)
 {
     const int16_t *ap = s_tom_att[v][0], *aa = s_tom_att[v][1];
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    _Static_assert(TOM_DL == 4 && TOM_NA == 64, "tom_attack's asm zeroes 4 samples and runs 64");
+    uint32_t w = ((uint32_t)wa << 16) | (uint16_t)wp;
+    uint32_t gd = ((uint32_t)dg << 16) | (uint16_t)(-TOM_DL * dg);   /* g low (0 at TOM_DL), dg high */
+    fract32 *o = s_buf;
+    (void)aa;
+    if (kc)
+        __asm__ volatile(TOM_ATT_HEAD(TOM_ATT_SLOPE) TOM_ATT_LOOP
+                         : [o] "+a"(o), [gd] "+a"(gd)
+                         : [ap] "a"(ap), [w] "a"(w), [kc] "a"((4096 << 16) | (uint16_t)-kc)
+                         : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "I0", "I1", "I2", "M3", "A0", "A1",
+                           "LC0", "LT0", "LB0", "memory");
+    else {
+        w <<= 2;   /* the weights x 4 (under 2^13: the attack's scale is under 2^15, Q14) */
+        __asm__ volatile(TOM_ATT_HEAD("") TOM_ATZ_LOOP
+                         : [o] "+a"(o), [gd] "+a"(gd)
+                         : [ap] "a"(ap), [w] "a"(w)
+                         : "R0", "R1", "R2", "R4", "R5", "R7", "I0", "I1", "I2", "M3", "A1", "LC0", "LT0", "LB0",
+                           "memory");
+    }
+#else
     int32_t g = -TOM_DL * dg, m0 = 0;
     for (int n = 0; n < TOM_NA; n++, g += dg) {
         int32_t m = (imul(ap[n], wp) + imul(aa[n], wa)) >> 12, w = clampi(g, 0, 32767);
         s_buf[n] = clampi((imul(s_buf[n] >> 16, w) >> 15) + m + (((m - m0) * kc) >> 12), -32767, 32767) << 16;
         m0 = m;
     }
+#endif
     t->xt = (int16_t)((imul(s_tom_tx[v][0], wp) + imul(s_tom_tx[v][1], wa)) >> 12);
 }
 
@@ -1649,11 +2050,42 @@ __attribute__((noinline)) static void tom_fade(int32_t g, int32_t dg)
 
 /* The congas' slap (P2 above noon) added into s_buf from sample n0: the attack transient's bright noise (s_tr_tab,
  * centroid 4 kHz here) under a 1 ms decay; it takes no sample past the loudest tom's peak (TOM_CAP) unless the sound
- * itself is past it. */
+ * itself is past it. On the Blackfin in asm (the same bits as the C: OTOH_NO_ASM). */
+#define TOM_STR_(x) #x
+#define TOM_STR(x)  TOM_STR_(x)
 __attribute__((noinline)) static void tom_slap(Tom *t, int n0)
 {
     int32_t e = t->se;
     uint32_t ph = t->nz;
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    _Static_assert(TOM_SLAP_IN == 0x500000u, "tom_slap's asm reads TOM_SLAP_IN as 0x50 << 16");
+    fract32 *o = s_buf + n0;
+    int32_t n = OPZ_BLOCK_FRAMES - n0;
+    const int8_t *p;
+    /* R6 the read's step, R4 the cap, R3 the decay; R2 the sample (b), R0 its cap (m), R1 the slap then x */
+    __asm__ volatile("R6.H = 0x50;\n\t"
+                     "R6.L = 0;\n\t"
+                     "R4 = " TOM_STR(TOM_CAP) " (X);\n\t"
+                     "R3 = " TOM_STR(TOM_SLAP_F) " (X);\n\t"
+                     "LSETUP (1f, 2f) LC0 = %[n];\n"
+                     "1: R0 = %[ph] >> 23 || R2 = W[%[o] + 2] (X);\n\t"
+                     "%[p] = R0;\n\t"
+                     "%[p] = %[p] + %[tb];\n\t"
+                     "%[ph] = %[ph] + R6 (NS) || R1 = B[%[p]] (X);\n\t"
+                     "R1 = R1.L * %[e].L (IS);\n\t"
+                     "R1 = R1 >>> 7;\n\t"
+                     "R0 = ABS R2;\n\t"
+                     "R1 = R1 + R2 (NS);\n\t"
+                     "R0 = MAX(R0, R4);\n\t"
+                     "R1 = MIN(R1, R0);\n\t"
+                     "R0 = -R0;\n\t"
+                     "R1 = MAX(R1, R0);\n\t"
+                     "R1 = R1 << 16;\n"
+                     "2: %[e].L = %[e].L * R3.L (T) || [%[o]++] = R1;\n\t"
+                     : [o] "+a"(o), [n] "+a"(n), [p] "=&a"(p), [e] "+d"(e), [ph] "+d"(ph)
+                     : [tb] "a"(s_tr_tab)
+                     : "R0", "R1", "R2", "R3", "R4", "R6", "LC0", "LT0", "LB0", "memory");
+#else
     for (int j = n0; j < OPZ_BLOCK_FRAMES; j++, ph += TOM_SLAP_IN) {
         int32_t b = s_buf[j] >> 16, m = b < 0 ? -b : b, x = b + (imul(s_tr_tab[ph >> 23], e) >> 7);
         m = m > TOM_CAP ? m : TOM_CAP;
@@ -1662,6 +2094,7 @@ __attribute__((noinline)) static void tom_slap(Tom *t, int n0)
         s_buf[j] = x << 16;
         e = M16(e, TOM_SLAP_F);
     }
+#endif
     t->se = (int16_t)(e > 32 ? e : 0);   /* over under -60 dB of full scale */
     t->nz = ph;
 }
@@ -1672,30 +2105,60 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
 {
     Tom *t = &s->u.tom;
     int v = s->sound - LT;
-    int32_t u = tom_u(params[OPZ_P_P1]), i = u >> 14, f = u & 16383;
-    int32_t dd = dial(params[OPZ_P_DECAY]), d2 = dial(params[OPZ_P_P2]), x2 = d2 - (int32_t)ATT_HALF;
-    /* the rates x 2.5^-((dd - noon) / noon), Q16; the 808's over the first two blocks (the attack's peaks) */
-    uint32_t ku = s->pos < 2 * OPZ_BLOCK_FRAMES ? 65536u : exp2q(-(((dd - (int32_t)ATT_HALF) * 2707) >> 10));
+    uint32_t w1 = params[OPZ_P_P1], wd = params[OPZ_P_DECAY], w2 = params[OPZ_P_P2];
+    int32_t d2 = dial(w2), x2 = d2 - (int32_t)ATT_HALF;
+    /* the values of the dials, made again when their words move (and at the hit, or for Decay and the toms' P2 at the
+     * third block, where they are first used); the resonator's coefficients when these, k16 or the pitch ratio move
+     * (or Decay takes over, at the third block) */
+    int first = !s->pos, late = s->pos >= 2 * OPZ_BLOCK_FRAMES, third = s->pos == 2 * OPZ_BLOCK_FRAMES;
+    int dirty = first || third || k16 != t->kk;
+    if (first || w1 != t->w1) {
+        int32_t u = tom_u(w1), i = u >> 14, f = u & 16383;
+        t->w1 = w1;
+        t->mi = (uint8_t)i;
+        t->mf = (int16_t)f;
+        t->inc0 = exp2q(tom_mk(s_tom_lf[v][i], s_tom_lf[v][i + 1], f));
+        t->sgm = (uint16_t)tom_mk(s_tom_sg[v][i], s_tom_sg[v][i + 1], f);
+        dirty = 1;
+    }
+    uint32_t ku = 65536u;
+    if (late) {
+        if (third || wd != t->wd) {
+            /* the rates x 2.5^-((dd - noon) / noon), Q16; the 808's over the first two blocks (the attack's peaks) */
+            t->wd = wd;
+            t->kud = exp2q(-(((dial(wd) - (int32_t)ATT_HALF) * 2707) >> 10));
+            t->ev = 0;
+            dirty = 1;
+        }
+        ku = t->kud;
+    }
     int32_t la = s->pos ? tom_lamp(t) : log2_q8((uint32_t)t->a0) - 15 * 256;
-    uint32_t ratio = 65536u + (uint32_t)tom_law(v, i, f, la);
-    uint32_t inc = mulsat(mulsat(exp2q(tom_mk(s_tom_lf[v][i], s_tom_lf[v][i + 1], f)), ratio), k16);
-    if (inc > TOM_INC_MAX) inc = TOM_INC_MAX;
-    uint32_t u4 = mulsat(mulsat((uint32_t)tom_mk(s_tom_sg[v][i], s_tom_sg[v][i + 1], f), ratio), ku);
-    int32_t r[2];
-    int16_t q[6];
-    tom_rot(inc, decay_u(u4), decay_u(u4 >> 2), r, q);
+    uint32_t ratio = 65536u + (uint32_t)tom_law(v, t->mi, t->mf, la);
+    if (dirty || ratio != t->kr) {
+        /* mulsat's products without its saturation (inline): these stay under 2^31 */
+        uint32_t inc = opz_mul_u32_shr16(opz_mul_u32_shr16(t->inc0, ratio), k16);
+        if (inc > TOM_INC_MAX) inc = TOM_INC_MAX;
+        uint32_t u4 = opz_mul_u32_shr16(opz_mul_u32_shr16(t->sgm, ratio), ku);
+        tom_rot(inc, decay_u(u4), decay_u(u4 >> 2), t->r, t->q);
+        t->kr = ratio;
+        t->kk = k16;
+    }
     if (!s->pos) {   /* the swing at its phase */
         uint32_t th = (uint32_t)t->th << 16;
         t->s = mul16(t->a0, sine(th) >> 16);
         t->c = mul16(t->a0, sine(th + 0x40000000u) >> 16);
     }
     int32_t ne = 0;
-    if (v < 3 && s->pos >= 2 * OPZ_BLOCK_FRAMES) {
-        /* P2: the noise's level, 0 .. the 808's at noon (linear) .. +9 dB (1.5 octaves), Q12 */
-        int32_t pg = x2 <= 0 ? (d2 - (d2 >> 8)) >> 3 : (int32_t)(exp2q(x2 * 3) >> 4);
-        ne = tom_env(t, &s_tom_nz[v], ku, pg);
+    if (v < 3 && late) {
+        if (third || w2 != t->w2) {
+            /* P2: the toms' noise level, 0 .. the 808's at noon (linear) .. +9 dB (1.5 octaves), Q12 */
+            t->w2 = w2;
+            t->pg = (int16_t)(x2 <= 0 ? (d2 - (d2 >> 8)) >> 3 : (int32_t)(exp2q(x2 * 3) >> 4));
+        }
+        if (!t->ev) tom_envk(t, &s_tom_nz[v], ku);
+        ne = tom_env(t, t->pg);
     }
-    tom_ring(t, r, q);
+    tom_ring(t, t->r, t->q);
     if (ne | t->ne) tom_noise(t, &s_tom_nz[v], t->ne, (ne - t->ne) >> 3);
     t->ne = ne;
     if (t->xt) tom_tail(t, s_tom_tr[v]);
@@ -1726,8 +2189,8 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
             if (g < 32767) tom_fade(g, dg);
         }
     }
-    fract32 sl = silence_level();
-    return s->pos < 2 * OPZ_BLOCK_FRAMES || la > log2_q8((uint32_t)sl) - 31 * 256 || (ne << 12) > sl;
+    fract32 sl = silence_level();   /* a power of two: its log2 (Q8) from its norm, as log2_q8's */
+    return s->pos < 2 * OPZ_BLOCK_FRAMES || la > ((30 - opz_norm32(sl)) << 8) - 31 * 256 || (ne << 12) > sl;
 }
 
 /* ---- rim shot and claves --------------------------------------------------------------------------------------
@@ -1749,12 +2212,26 @@ __attribute__((noinline)) static int tom_block(State *s, const uint32_t *params,
 
 #include "otoh_rs_tables.h"
 
-/* A complex multiply of Q15 pairs (real low, imaginary high), rounded and saturated: one CMUL on the Blackfin. cmul_t
- * truncates toward zero (floored, then a negative half one up): a phasor decays to rest, where rounding leaves it a
- * limit cycle (10-20 LSB, which Q62's edge makes heard); four instructions. */
+/* A complex multiply of Q15 pairs (real low, imaginary high), rounded (a half up) and saturated. On the Blackfin not
+ * the CMUL builtin: its rounding follows ASTAT's RND_MOD (by default a half to even, off the host's bits at the ties);
+ * the accumulators start at half an LSB (RS_RH, a register's high half 0x80: 0x80 x 0x80 is 0x8000 fractional) and
+ * the extraction truncates; three instructions. cmul_t truncates toward zero (floored, then a negative half one up):
+ * a phasor decays to rest, where rounding leaves it a limit cycle (10-20 LSB, which Q62's edge makes heard); four
+ * instructions. */
 #if defined(__bfin__)
 typedef short rs_v2 __attribute__((vector_size(4)));
-static inline int32_t cmul(int32_t a, int32_t b) { return (int32_t)__builtin_bfin_cmplx_mul((rs_v2)a, (rs_v2)b); }
+#define RS_H 0x00800000
+#define RS_RH(h) "A1 = %[" h "].H * %[" h "].H, A0 = %[" h "].H * %[" h "].H;\n\t"
+static inline int32_t cmul(int32_t a, int32_t b)
+{
+    int32_t z;
+    __asm__(RS_RH("h") "A1 += %[a].L * %[b].H, A0 += %[a].L * %[b].L;\n\t"
+            "%[z].H = (A1 += %[a].H * %[b].L), %[z].L = (A0 -= %[a].H * %[b].H) (T);"
+            : [z] "=d"(z)
+            : [a] "d"(a), [b] "d"(b), [h] "d"(RS_H)
+            : "A0", "A1");
+    return z;
+}
 static inline int32_t cmul_t(int32_t a, int32_t b)
 {
     int32_t z, s;
@@ -1787,6 +2264,17 @@ static inline int32_t cmul_t(int32_t a, int32_t b)
 static inline int32_t im16(int32_t a, int32_t b) { return (int32_t)(int16_t)a * (int16_t)b; }
 #endif
 
+/* A word that may alias the state's 16-bit pairs. */
+typedef uint32_t rs_w32 __attribute__((may_alias));
+_Static_assert(__builtin_offsetof(Rim, v.r.eb) % 4 == 0, "the decimator's last sub-samples copy as words");
+
+/* n words cleared (opz_clear's bytes, a word at a time). */
+static inline __attribute__((always_inline)) void rs_clear(void *p, int n)
+{
+    volatile rs_w32 *q = (volatile rs_w32 *)p;
+    for (int i = 0; i < n; i++) q[i] = 0;
+}
+
 /* x added to a pair's real part (saturating). */
 static inline int32_t rs_addre(int32_t z, int32_t x)
 {
@@ -1803,7 +2291,8 @@ static int32_t rs_half(int32_t d)
 /* The pitch factor (Q16, with the host's tuning, x 2.5 at most): P1 +-1 octave, noon exact. */
 static uint32_t rs_kp(const uint32_t *params, uint32_t k16)
 {
-    uint32_t kp = ((k16 >> 2) * (exp2q((dial(params[OPZ_P_P1]) - (int32_t)ATT_HALF) << 1) >> 2)) >> 12;
+    int32_t x = dial(params[OPZ_P_P1]) - (int32_t)ATT_HALF;
+    uint32_t kp = ((k16 >> 2) * ((x ? exp2q(x << 1) : 65536u) >> 2)) >> 12;   /* 2^0 = 1 at noon */
     return kp > 163840u ? 163840u : kp;
 }
 
@@ -1849,14 +2338,21 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(R
                                                                               uint32_t k16)
 {
     uint32_t d1 = (uint32_t)dial(params[OPZ_P_P1]), d2 = (uint32_t)dial(params[OPZ_P_P2]);
-    uint32_t dd = (uint32_t)dial(params[OPZ_P_DECAY]);
-    if ((d1 << 16 | dd) != k->key0 || k16 != k->key1) {
-        k->key0 = d1 << 16 | dd;
-        k->key1 = k16;
-        uint32_t kp = rs_kp(params, k16);
+    uint32_t dd = (uint32_t)dial(params[OPZ_P_DECAY]), redo = 0;
+    if (dd != k->key3) {   /* Decay: the Qs' factors and C24's discharge (2^0 = 1 at noon) */
+        k->key3 = dd;
+        redo = 1;
         int32_t x = rs_half((int32_t)dd);
         int32_t q1 = x > 0 ? (x * 13107) >> 13 : x >> 1, q2 = x > 0 ? (x * 19661) >> 14 : x >> 1;   /* 1.6, 1.2; 0.5 */
-        uint32_t m1 = exp2q(-q1), m2 = exp2q(-q2);   /* 1 / Q's factor (Q16) */
+        k->m1 = x ? exp2q(-q1) : 65536u;   /* 1 / Q's factor (Q16) */
+        k->m2 = x > 0 ? exp2q(-q2) : k->m1;
+        uint32_t ud = (RS_UDIS * ((x ? exp2q(-(x > 0 ? 3 * x : 2 * x)) : 65536u) >> 4)) >> 20;   /* 1 - e^-u (Q16) */
+        k->kd = (int16_t)(ud - ((ud * ud) >> 17));
+    }
+    if (redo || d1 != k->key0 || k16 != k->key1) {
+        k->key0 = d1;
+        k->key1 = k16;
+        uint32_t kp = rs_kp(params, k16), m1 = k->m1, m2 = k->m2;
         uint32_t t1 = (RS_TH1 * (kp >> 2)) >> 14;     /* Q18 */
         uint32_t t2 = (t1 * RS_RQ(RS_HZ4_2)) >> 14, th = (t1 * RS_RQ(RS_HZ4_HP)) >> 14;
         uint32_t to = (t1 * RS_RQ(RS_HZ4_O)) >> 14;
@@ -1875,8 +2371,6 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(R
         k->hx = (int16_t)((((32768 + 2 * hc + hq) >> 3) * RS_GH) >> 16);   /* (1 + 2 r cos + r^2) / 4 x the level */
         int32_t wo = (int32_t)(to + 4) >> 3, wo2 = M16(wo, wo);   /* e^-w: its series */
         k->ao = (int16_t)(32767 - wo + (wo2 >> 1) - M16(wo2, M16(wo, 5461)));
-        uint32_t ud = (RS_UDIS * (exp2q(-(x > 0 ? 3 * x : 2 * x)) >> 4)) >> 20;   /* 1 - e^-u (Q16) */
-        k->kd = (int16_t)(ud - ((ud * ud) >> 17));
     }
     if (d2 != k->key2) {
         k->key2 = d2;
@@ -1891,11 +2385,17 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(R
     }
 }
 
-/* theta: where R108 x Q62's current meets C24 (VT ln(E / (R108 hFE Ib))), Q11 volts; under 1 mV of C24, shut. */
-__attribute__((noinline)) static int32_t rs_theta(int32_t E)
+/* theta: where R108 x Q62's current meets C24 (VT ln(E / (R108 hFE Ib))), Q11 volts; under 1 mV of C24, shut. Its
+ * log2 (Q8) inline, log2_q8's steps (E is 2^17 .. 2^31 - 1 here). */
+static inline __attribute__((always_inline)) int32_t rs_theta(int32_t E)
 {
     if (E < (1 << 17)) return -8192;
-    return imul(clampi(log2_q8((uint32_t)E) - RS_LK, -32767, 32767), RS_THK) >> 15;
+    uint32_t n = (uint32_t)E;
+    int k = opz_norm32(E);
+    int32_t f = (int32_t)(((n << k) - 0x40000000u) >> 14);
+    int32_t c = (int32_t)((((uint32_t)f << 16) - opz_mul_u16((uint32_t)f, (uint32_t)f)) >> 16);   /* f (1 - f) */
+    int32_t l = ((30 - k) << 8) + ((f + (int32_t)(opz_mul_u16((uint32_t)c, 22713) >> 16)) >> 8);
+    return imul(clampi(l - RS_LK, -32767, 32767), RS_THK) >> 15;
 }
 
 /* The trig's drive into d while it lasts (its edge on C111 over D62, or IC21's input not yet back at rest), 16 samples
@@ -1977,63 +2477,65 @@ static int rs_small(const Rim *r)
 }
 
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-/* asm (the same bits as the C: OTOH_NO_ASM): the CMULs as the builtin's (cmul_t's steps in the tail's); each sample's
- * store with the next one's first multiply (the first rewrites v[-1] as it was) */
+/* asm (the same bits as the C: OTOH_NO_ASM): the CMULs as cmul's (t0.H = 0x80, its half LSB) or cmul_t's steps (the
+ * tail's); each sample's store with the next one's first multiply (the first rewrites v[-1] as it was) */
 __attribute__((noinline)) static void rs_res_drive(Rim *r, int16_t *v, const uint32_t *d, int m)
 {
     const RsK *k = &r->v.r.k;
-    int32_t z1 = r->z[0], z2 = r->z[1], t0, t1;
+    int32_t z1 = r->z[0], z2 = r->z[1], t0 = RS_H, t1;
     int32_t g = (int32_t)(((uint32_t)(uint16_t)k->g2 << 16) | (uint16_t)k->g1);
     int16_t *pv = v - 1;
     __asm__ volatile(
-        "%[t0] = W[%[pv]] (X);\n\t"
+        "%[t0].L = W[%[pv]];\n\t"
         "LSETUP (1f, 2f) LC0 = %[n];\n"
-        "1: A1 = %[z1].L * %[w1].H, A0 = %[z1].L * %[w1].L (W32) || %[t1] = [%[pd]++];\n\t"
-        "%[z1].H = (A1 += %[z1].H * %[w1].L), %[z1].L = (A0 -= %[z1].H * %[w1].H);\n\t"
-        "A1 = %[z2].L * %[w2].H, A0 = %[z2].L * %[w2].L (W32) || W[%[pv]++] = %[t0];\n\t"
-        "%[z2].H = (A1 += %[z2].H * %[w2].L), %[z2].L = (A0 -= %[z2].H * %[w2].H);\n\t"
+        "1: " RS_RH("t0")
+        "A1 += %[z1].L * %[w1].H, A0 += %[z1].L * %[w1].L || %[t1] = [%[pd]++];\n\t"
+        "%[z1].H = (A1 += %[z1].H * %[w1].L), %[z1].L = (A0 -= %[z1].H * %[w1].H) (T);\n\t"
+        RS_RH("t0")
+        "A1 += %[z2].L * %[w2].H, A0 += %[z2].L * %[w2].L || W[%[pv]++] = %[t0];\n\t"
+        "%[z2].H = (A1 += %[z2].H * %[w2].L), %[z2].L = (A0 -= %[z2].H * %[w2].H) (T);\n\t"
         "%[t1].H = %[z1].H + %[t1].H (NS);\n\t"
         "%[z1].L = %[z1].L + %[t1].L (S);\n\t"
         "A0 = %[t1].H * %[g].L;\n"
         "2: %[t0].L = (A0 += %[z2].H * %[g].H) (T);\n\t"
         "W[%[pv]] = %[t0];\n\t"
-        : [z1] "+d"(z1), [z2] "+d"(z2), [t0] "=&d"(t0), [t1] "=&d"(t1), [pv] "+a"(pv), [pd] "+a"(d)
+        : [z1] "+d"(z1), [z2] "+d"(z2), [t0] "+d"(t0), [t1] "=&d"(t1), [pv] "+a"(pv), [pd] "+a"(d)
         : [w1] "d"(k->w1), [w2] "d"(k->w2), [g] "d"(g), [n] "a"(m)
         : "A0", "A1", "LC0", "LT0", "LB0", "memory");
     r->z[0] = z1;
     r->z[1] = z2;
 }
-#define RS_FREE(tr)                                                                                    \
-    "%[t0] = W[%[pv]] (X);\n\t"                                                                         \
+#define RS_FREE(h, eq, op, tr)                                                                         \
+    "%[t0].L = W[%[pv]];\n\t"                                                                           \
     "LSETUP (1f, 2f) LC0 = %[n];\n"                                                                     \
-    "1: A1 = %[z1].L * %[w1].H, A0 = %[z1].L * %[w1].L (W32) || W[%[pv]++] = %[t0];\n\t"               \
+    "1: " h "A1 " eq " %[z1].L * %[w1].H, A0 " eq " %[z1].L * %[w1].L" op " || W[%[pv]++] = %[t0];\n\t"   \
     "%[z1].H = (A1 += %[z1].H * %[w1].L), %[z1].L = (A0 -= %[z1].H * %[w1].H)" tr ";\n\t"              \
-    "A1 = %[z2].L * %[w2].H, A0 = %[z2].L * %[w2].L (W32);\n\t"                                         \
+    h "A1 " eq " %[z2].L * %[w2].H, A0 " eq " %[z2].L * %[w2].L" op ";\n\t"                              \
     "%[z2].H = (A1 += %[z2].H * %[w2].L), %[z2].L = (A0 -= %[z2].H * %[w2].H)" tr ";\n\t"
 #define RS_FREE_END                                                                                    \
     "A0 = %[z1].H * %[g].L;\n"                                                                          \
     "2: %[t0].L = (A0 += %[z2].H * %[g].H) (T);\n\t"                                                    \
     "W[%[pv]] = %[t0];\n\t"                                                                             \
-    : [z1] "+d"(z1), [z2] "+d"(z2), [t0] "=&d"(t0), [pv] "+a"(pv)                                       \
+    : [z1] "+d"(z1), [z2] "+d"(z2), [t0] "+d"(t0), [pv] "+a"(pv)                                        \
     : [w1] "d"(k->w1), [w2] "d"(k->w2), [g] "d"(g), [n] "a"(m)                                          \
     : "A0", "A1", "LC0", "LT0", "LB0", "memory"
 __attribute__((noinline)) static void rs_res_free(Rim *r, int16_t *v, int m)
 {
     const RsK *k = &r->v.r.k;
-    int32_t z1 = r->z[0], z2 = r->z[1], t0;
+    int32_t z1 = r->z[0], z2 = r->z[1], t0 = RS_H;
     int32_t g = (int32_t)(((uint32_t)(uint16_t)k->g2 << 16) | (uint16_t)k->g1);
     int16_t *pv = v - 1;
-    __asm__ volatile(RS_FREE("") RS_FREE_END);
+    __asm__ volatile(RS_FREE(RS_RH("t0"), "+=", "", " (T)") RS_FREE_END);
     r->z[0] = z1;
     r->z[1] = z2;
 }
 __attribute__((noinline)) static void rs_res_tail(Rim *r, int16_t *v, int m)
 {
     const RsK *k = &r->v.r.k;
-    int32_t z1 = r->z[0], z2 = r->z[1], t0;
+    int32_t z1 = r->z[0], z2 = r->z[1], t0 = 0;
     int32_t g = (int32_t)(((uint32_t)(uint16_t)k->g2 << 16) | (uint16_t)k->g1);
     int16_t *pv = v - 1;
-    __asm__ volatile(RS_FREE(" (T)")
+    __asm__ volatile(RS_FREE("", "=", " (W32)", " (T)")
                      "%[t0] = %[z1] >>> 15 (V);\n\t"
                      "%[z1] = %[z1] -|- %[t0];\n\t"
                      "%[t0] = %[z2] >>> 15 (V);\n\t"
@@ -2054,12 +2556,16 @@ __attribute__((noinline)) static void rs_res_tail(Rim *r, int16_t *v, int m) { r
 #endif
 
 /* C120 charged over 16 samples of the base's drive v from cq (its charge, Q11): the drive over it (a Q11 sum); *wm the
- * lowest under it. */
+ * lowest under it (rs_wm reads it: the asm keeps a pair, from 0). */
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-__attribute__((noinline)) static int32_t rs_up(const int16_t *v, int32_t cq, int32_t *wm)
+static inline __attribute__((always_inline)) int32_t rs_wm(int32_t m2)
+{
+    return (int16_t)m2 < m2 >> 16 ? (int16_t)m2 : m2 >> 16;
+}
+static inline __attribute__((always_inline)) int32_t rs_up(const int16_t *v, int32_t cq, int32_t *wm)
 {
     /* asm (the same bits as the C: OTOH_NO_ASM): two samples a step */
-    int32_t cq2 = (int32_t)(((uint32_t)cq << 16) | (uint16_t)cq), m2 = (int32_t)(((uint32_t)*wm << 16) | (uint16_t)*wm);
+    int32_t cq2 = (int32_t)(((uint32_t)cq << 16) | (uint16_t)cq), m2 = *wm;
     int32_t vv, t, up;
     __asm__ volatile(
         "A1 = A0 = 0;\n\t"
@@ -2074,12 +2580,12 @@ __attribute__((noinline)) static int32_t rs_up(const int16_t *v, int32_t cq, int
         : [vv] "=&d"(vv), [t] "=&d"(t), [m] "+d"(m2), [up] "=&q0"(up), [pv] "+a"(v)
         : [cq] "d"(cq2), [zero] "d"(0), [one] "d"(1), [n] "a"(8)
         : "A0", "A1", "LC0", "LT0", "LB0", "memory");
-    int32_t lo = (int16_t)m2, hi = m2 >> 16;
-    *wm = lo < hi ? lo : hi;
+    *wm = m2;
     return up;
 }
 #else
-__attribute__((noinline)) static int32_t rs_up(const int16_t *v, int32_t cq, int32_t *wm)
+static inline __attribute__((always_inline)) int32_t rs_wm(int32_t m) { return m; }
+static inline __attribute__((always_inline)) int32_t rs_up(const int16_t *v, int32_t cq, int32_t *wm)
 {
     int32_t up = 0, m = *wm;
     for (int j = 0; j < 16; j++) {
@@ -2096,55 +2602,58 @@ __attribute__((noinline)) static int32_t rs_up(const int16_t *v, int32_t cq, int
  * one, e): C24 (eq, Q10) along a linear edge under theta plus C120's charge (tc, Q11), nothing over it; it rises at
  * once and falls at the collector's rate. Returns the sum of its 16 samples (for C24's discharge). */
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-#define RS_GATE(x, p)                                                         \
-    "%[t0].L = %[kt].L - %[t0].L (S);\n\t"                                    \
-    "%[t0].H = (A1 = %[t0].L * %[kq].H) (IS);\n\t"                            \
-    "%[t0] = MAX (%[t0], %[zo]) (V);\n\t"                                     \
-    "%[t0].L = %[t0].H * %[kq].L (T);\n\t"                                    \
-    "%[t1].L = %[t0].L - %[e].L (NS);\n\t"                                    \
-    "%[t1].L = %[t1].L * %[kt].H (T);\n\t"                                    \
-    "%[t1].L = %[t1].L + %[e].L (NS);\n\t"                                    \
-    "%[e] = MAX (%[t1], %[t0]) (V);\n\t"                                      \
-    "%[t0].L = %[kt].L - %[" x "].L (S) || W[%[po]++] = %[e];\n\t"            \
-    "%[t0].H = (A1 = %[t0].L * %[kq].H) (IS);\n\t"                            \
-    "%[t0] = MAX (%[t0], %[zo]) (V);\n\t"                                     \
-    "%[t0].L = %[t0].H * %[kq].L (T);\n\t"                                    \
-    "%[t1].L = %[t0].L - %[e].L (NS);\n\t"                                    \
-    "%[t1].L = %[t1].L * %[kt].H (T);\n\t"                                    \
-    "%[t1].L = %[t1].L + %[e].L (NS);\n\t"                                    \
-    "%[e] = MAX (%[t1], %[t0]) (V);\n\t"
-__attribute__((noinline)) static int32_t rs_gate16(Rim *r, const int16_t *v, int16_t *o, int32_t tc, int32_t eq)
+/* One sample (x, its last p; the next one loaded into p): the midpoint and the sample as a pair (low, high) through
+ * the knee at once (z = (tc - xx) / dk, t = z eq, then max(t, 0) as (t + |t|) / 2: the same bits as clamping z), the
+ * falls (e (1 - kf) + t kf) >> 15 (the same bits as e + (t - e) kf >> 15) in A0 (the midpoint, low) and A1 (the
+ * sample, high): e is the pair o's word; its store goes with the next step (the first rewrites o[-1] as it was). */
+#define RS_GS(x, p, l)                                                                            \
+    "%[t0] = %[" x "] +|+ %[" p "], %[t1] = %[" x "] -|- %[" p "] (ASR) || [%[po]++] = %[e];\n\t" \
+    "%[t0] = PACK (%[" x "].L, %[t0].L);\n\t"                                                      \
+    "%[t0] = %[tc] -|- %[t0] (S);\n\t"                                                             \
+    "%[t0].H = %[t0].H * %[kq].H, %[t0].L = %[t0].L * %[kq].H (IS);\n\t"                           \
+    "%[t0].H = %[t0].H * %[kq].L, %[t0].L = %[t0].L * %[kq].L (T);\n\t"                            \
+    "%[t1] = ABS %[t0] (V);\n\t"                                                                    \
+    "%[t0] = %[t0] +|+ %[t1], %[t1] = %[t0] -|- %[t1] (ASR);\n\t"                                  \
+    "A0 = %[e].H * %[kk].L;\n\t"                                                                    \
+    "%[t1].L = (A0 += %[t0].L * %[kk].H) (T);\n\t"                                                 \
+    "%[e] = MAX (%[t1], %[t0]) (V);\n\t"                                                           \
+    "A1 = %[e].L * %[kk].L || %[" p "] = W[%[pv]++] (X);\n\t"                                      \
+    "%[t1].H = (A1 += %[t0].H * %[kk].H) (T);\n"                                                   \
+    l "%[e] = MAX (%[t1], %[t0]) (V);\n\t"
+_Static_assert(RS_SDK == 200, "the gate's sum comes back from x RS_SDK = 8 x 25");
+static inline __attribute__((always_inline)) int32_t rs_gate16(Rim *r, const int16_t *v, int16_t *o, int32_t tc,
+                                                              int32_t eq)
 {
-    /* asm (the same bits as the C: OTOH_NO_ASM), two samples a step (x and its last, p, swap); each store with the next
-     * step (the first rewrites o[-1] as it was); e's high half is left over (only its low half is read) */
-    int32_t e = r->v.r.e, p = r->v.r.vp, x, t0, t1;
+    /* asm (the same bits as the C: OTOH_NO_ASM), two samples a step (x and its last, p, swap); then the samples'
+     * sum over the 16 words, x RS_SDK (kq's high half: no register left for a 1) */
+    rs_w32 *po = (rs_w32 *)o - 1;
+    int32_t e = (int32_t)*po, p = r->v.r.vp, x, t0, t1;
     int32_t kq = (int32_t)(((uint32_t)RS_SDK << 16) | (uint16_t)eq);
-    int32_t kt = (int32_t)(((uint32_t)RS_KF << 16) | (uint16_t)tc);
-    o--;
+    int32_t kt = (int32_t)(((uint32_t)tc << 16) | (uint16_t)tc);
     __asm__ volatile(
-        "A0 = 0;\n\t"
         "%[x] = W[%[pv]++] (X);\n\t"
         "LSETUP (1f, 2f) LC0 = %[n];\n"
-        "1: %[t0] = %[x] + %[p] (NS) || W[%[po]++] = %[e];\n\t"
-        "%[t0] = %[t0] >>> 1;\n\t"
-        RS_GATE("x", "p")
-        "A0 += %[e].L * %[zo].L (IS) || %[p] = W[%[pv]++] (X);\n\t"
-        "%[t0] = %[p] + %[x] (NS) || W[%[po]++] = %[e];\n\t"
-        "%[t0] = %[t0] >>> 1;\n\t"
-        RS_GATE("p", "x")
-        "2: A0 += %[e].L * %[zo].L (IS) || %[x] = W[%[pv]++] (X);\n\t"
-        "W[%[po]] = %[e];\n\t"
-        "%[t0] = A0 (IS);\n\t"
-        : [e] "+d"(e), [p] "+d"(p), [x] "=&d"(x), [t0] "=&q0"(t0), [t1] "=&d"(t1), [pv] "+a"(v), [po] "+a"(o)
-        : [kt] "d"(kt), [kq] "d"(kq), [zo] "d"(1), [n] "a"(8)
+        "1: "
+        RS_GS("x", "p", "")
+        RS_GS("p", "x", "2: ")
+        "[%[po]] = %[e];\n\t"
+        "%[po] += -60;\n\t"
+        "A1 = 0 || %[t0] = [%[po]++] || NOP;\n\t"
+        "LSETUP (3f, 3f) LC0 = %[m];\n"
+        "3: A1 += %[t0].H * %[kq].H (IS) || %[t0] = [%[po]++] || NOP;\n\t"
+        "A1 += %[t0].H * %[kq].H (IS);\n\t"
+        "%[t1] = A1 (IS);\n\t"
+        : [e] "+d"(e), [p] "+d"(p), [x] "=&d"(x), [t0] "=&d"(t0), [t1] "=&q1"(t1), [pv] "+a"(v), [po] "+a"(po)
+        : [tc] "d"(kt), [kq] "d"(kq), [kk] "d"((RS_KF << 16) | (32768 - RS_KF)), [n] "a"(8), [m] "a"(15)
         : "A0", "A1", "LC0", "LT0", "LB0", "memory");
-    r->v.r.e = (int16_t)e;
+    r->v.r.e = e >> 16;
     r->v.r.vp = p;
-    return t0;
+    return (int32_t)(((uint32_t)t1 >> 3) * 0xc28f5c29u);   /* / 8, then x 25^-1 (mod 2^32): exact */
 }
-#undef RS_GATE
+#undef RS_GS
 #else
-__attribute__((noinline)) static int32_t rs_gate16(Rim *r, const int16_t *v, int16_t *o, int32_t tc, int32_t eq)
+static inline __attribute__((always_inline)) int32_t rs_gate16(Rim *r, const int16_t *v, int16_t *o, int32_t tc,
+                                                              int32_t eq)
 {
     int32_t e = (int16_t)r->v.r.e, vp = r->v.r.vp, se = 0;
     for (int j = 0; j < 16; j++) {
@@ -2222,8 +2731,8 @@ __attribute__((noinline)) static void rs_dec(Rim *r, const uint32_t *w, int16_t 
 
 /* x through the 541 Hz high-pass x the level (its feedback exact to Q28: the remainders under its 16-bit outputs, Q14
  * of s_buf, carried, and 1 Q28 LSB added a sample: the floors' drift would hold its rest a LSB under zero; the input
- * at Q9, its second difference in 16 bits) and the master's low-pass, y1 + a2 ((y2 + y)
- * / 2 - y1) (with y1's remainder) into s_buf. */
+ * at Q9, its second difference in 16 bits, from the last input and first difference kept) and the master's
+ * low-pass, y1 + a2 ((y2 + y) / 2 - y1) (with y1's remainder) into s_buf. */
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
 __attribute__((noinline)) static void rs_hp(Rim *r, const int16_t *x)
 {
@@ -2237,11 +2746,10 @@ __attribute__((noinline)) static void rs_hp(Rim *r, const int16_t *x)
         "%[t1] = W[%[px]++] (X);\n\t"
         "LSETUP (1f, 2f) LC0 = %[n];\n"
         "1: %[t1] = %[t1] >>> 1;\n\t"
-        "%[t2].L = %[t1].L + %[hh].L (NS);\n\t"
-        "%[t2].L = %[t2].L - %[hh].H (NS);\n\t"
-        "%[t2].L = %[t2].L - %[hh].H (NS);\n\t"
-        "%[hh] = PACK (%[t1].L, %[hh].H);\n\t"
-        "A0 = %[t2].L * %[ka].L (IS);\n\t"
+        "%[t2].L = %[t1].L - %[hh].H (NS);\n\t"
+        "%[t0].L = %[t2].L - %[hh].L (NS);\n\t"
+        "%[hh] = PACK (%[t1].L, %[t2].L);\n\t"
+        "A0 = %[t0].L * %[ka].L (IS);\n\t"
         "A1 = %[yr1].L * %[ka].H, A0 += %[yr1].H * %[ka].H (IS);\n\t"
         "A1 -= %[yr2].L * %[kb].L, A0 -= %[yr2].H * %[kb].L (IS);\n\t"
         "A1 = A1 >>> 14;\n\t"
@@ -2271,20 +2779,20 @@ __attribute__((noinline)) static void rs_hp(Rim *r, const int16_t *x)
 {
     const RsK *k = &r->v.r.k;
     int32_t ha = k->ha, hb = k->hb, hx = k->hx, hh = r->v.r.hh, yr1 = r->v.r.yy, yr2 = r->v.r.rr;
-    int32_t h1 = hh >> 16, h2 = (int16_t)hh, y1 = yr1 >> 16, r1 = (int16_t)yr1, y2 = yr2 >> 16, r2 = (int16_t)yr2;
+    int32_t h1 = hh >> 16, d1 = (int16_t)hh, y1 = yr1 >> 16, r1 = (int16_t)yr1, y2 = yr2 >> 16, r2 = (int16_t)yr2;
     for (int n = 0; n < OPZ_BLOCK_FRAMES; n++) {
-        int32_t x9 = x[n] >> 1, t = (int16_t)(x9 + h2 - h1 - h1);
+        int32_t x9 = x[n] >> 1, d0 = (int16_t)(x9 - h1), t = (int16_t)(d0 - d1);   /* x9 - 2 h1 + h2 */
         int32_t Y = t * hx + y1 * ha - y2 * hb + ((r1 * ha - r2 * hb) >> 14) + 1, y = (int16_t)(Y >> 14);
         int32_t s = y1 * (65536 - 2 * RS_A2) + RS_A2 * (y2 + y) + r1;   /* the master's low-pass, Q30 */
         s_buf[n] = s > 0x3fffffff ? 0x7fffffff : s < -0x40000000 ? (int32_t)0x80000000u : s * 2;
-        h2 = h1;
+        d1 = d0;
         h1 = (int16_t)x9;
         y2 = y1;
         r2 = r1;
         y1 = y;
         r1 = (int16_t)((uint32_t)Y << 18 >> 18);
     }
-    r->v.r.hh = (int32_t)((uint32_t)h1 << 16 | (uint16_t)h2);
+    r->v.r.hh = (int32_t)((uint32_t)h1 << 16 | (uint16_t)d1);
     r->v.r.yy = (int32_t)((uint32_t)y1 << 16 | (uint16_t)r1);
     r->v.r.rr = (int32_t)((uint32_t)y2 << 16 | (uint16_t)r2);
 }
@@ -2301,27 +2809,33 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void cl_coefs(C
                                                                               uint32_t k16)
 {
     uint32_t d1 = (uint32_t)dial(params[OPZ_P_P1]), d2 = (uint32_t)dial(params[OPZ_P_P2]);
-    uint32_t dd = (uint32_t)dial(params[OPZ_P_DECAY]);
-    if ((d1 << 16 | dd) == k->key0 && d2 == k->key1 && k16 == k->key2) return;
-    k->key0 = d1 << 16 | dd;
-    k->key1 = d2;
-    k->key2 = k16;
-    uint32_t kp = k->kp = rs_kp(params, k16);
-    uint32_t inc = hz4_inc(CL_HZ4, kp), ii = 0;
-    int32_t x = rs_half((int32_t)dd);
-    uint32_t u = mulsat(CL_U, exp2q(x > 0 ? -((x * 3) >> 1) : -((x * 19661) >> 15)));   /* x 2^1.5x; 2^0.6x */
-    static const uint16_t um[3] = { 256, 563, 1024 };   /* the partials decay 2.2 and 4 times as fast */
-    for (int i = 0; i < 3; i++) {
-        ii = mulsat(inc, s_cl_mul[i] << 8);
-        k->w[i] = rs_rot(rs_th(ii), (int32_t)(mulsat(u, um[i] << 8) >> 9));
+    uint32_t dd = (uint32_t)dial(params[OPZ_P_DECAY]), redo = 0;
+    if (dd != k->key3) {   /* Decay: the decays (rot's u, Q15) and the mute's time (2^0 = 1 at noon) */
+        k->key3 = dd;
+        redo = 1;
+        int32_t x = rs_half((int32_t)dd);
+        uint32_t u = x ? mulsat(CL_U, exp2q(x > 0 ? -((x * 3) >> 1) : -((x * 19661) >> 15))) : CL_U;   /* 2^1.5x, .6x */
+        static const uint16_t um[3] = { 256, 563, 1024 };   /* the partials decay 2.2 and 4 times as fast */
+        for (int i = 0; i < 3; i++) k->u[i] = (int16_t)clampi((int32_t)(mulsat(u, um[i] << 8) >> 9), 0, 32767);
+        k->tm = x ? mulsat(CL_TM, exp2q(x > 0 ? 3 * x : (x * 216269) >> 16)) : CL_TM;   /* x 2^3x; 2^3.3x */
     }
-    int32_t w = d2 > ATT_HALF ? (((int32_t)d2 - (int32_t)ATT_HALF) * 257) >> 9 : 0;   /* 0 .. 16383 */
-    k->g2 = (int16_t)(mulsat(inc, s_cl_mul[1] << 8) >= 0x50000000u ? 0 : w);
-    k->g3 = (int16_t)(ii >= 0x50000000u ? 0
-                      : ii <= 0x4c000000u ? w >> 1 : (((0x50000000u - ii) >> 11) * (uint32_t)w) >> 16);
-    k->ia = (int16_t)(d2 >= ATT_HALF ? 32767
-                      : clampi((int32_t)(div1((((ATT_HALF - d2) * 132u) >> 15) + 1u) >> 16), 1, 32767));
-    k->tm = mulsat(CL_TM, exp2q(x > 0 ? 3 * x : (x * 216269) >> 16));   /* x 2^3x; 2^3.3x */
+    if (redo || d1 != k->key0 || k16 != k->key2) {   /* the pitch */
+        k->key0 = d1;
+        k->key2 = k16;
+        redo = 1;
+        uint32_t inc = hz4_inc(CL_HZ4, k->kp = rs_kp(params, k16));
+        for (int i = 0; i < 3; i++) k->w[i] = rs_rot(rs_th(mulsat(inc, s_cl_mul[i] << 8)), k->u[i]);
+    }
+    if (redo || d2 != k->key1) {   /* P2, and the partials' fade near 13 kHz */
+        k->key1 = d2;
+        uint32_t inc = hz4_inc(CL_HZ4, k->kp), ii = mulsat(inc, s_cl_mul[2] << 8);
+        int32_t w = d2 > ATT_HALF ? (((int32_t)d2 - (int32_t)ATT_HALF) * 257) >> 9 : 0;   /* 0 .. 16383 */
+        k->g2 = (int16_t)(mulsat(inc, s_cl_mul[1] << 8) >= 0x50000000u ? 0 : w);
+        k->g3 = (int16_t)(ii >= 0x50000000u ? 0
+                          : ii <= 0x4c000000u ? w >> 1 : (((0x50000000u - ii) >> 11) * (uint32_t)w) >> 16);
+        k->ia = (int16_t)(d2 >= ATT_HALF ? 32767
+                          : clampi((int32_t)(div1((((ATT_HALF - d2) * 132u) >> 15) + 1u) >> 16), 1, 32767));
+    }
 }
 
 /* The hit's first block: the tone (and the partials, at its swing, from their peak) a sample before it (the host's
@@ -2378,10 +2892,121 @@ static inline __attribute__((always_inline)) int32_t cl_run(Rim *r, fract32 *o, 
     return pk;
 }
 
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+/* asm (the same bits as cl_run: OTOH_NO_ASM), in three passes over the samples: the partials into p (their sum, Q15
+ * of s_buf), the gain into g (the attack's, times the mute's), then the tone with p and g into o. The peak comes back
+ * as max(max sv, ~min sv): against the silence (a power of two) the same test as cl_run's OR of sv ^ (sv >> 31). The
+ * rotations as cmul's (h: from half an LSB, its register's high half 0x80, "+=") or cmul_t's steps (tr). */
+#define CL_TRUNC(z, t) "%[" t "] = %[" z "] >>> 15 (V);\n\t%[" z "] = %[" z "] -|- %[" t "];\n\t"
+#define CL_PART(h, eq, op, tr, fix)                                                                      \
+    {                                                                                                     \
+        const ClK *k = &r->v.c.k;                                                                         \
+        int32_t z1 = r->z[1], z2 = r->z[2], t = RS_H;                                                     \
+        int32_t g = (int32_t)(((uint32_t)(uint16_t)k->g3 << 16) | (uint16_t)k->g2);                       \
+        int16_t *pp = p - 1;                                                                              \
+        __asm__ volatile("LSETUP (1f, 2f) LC0 = %[n];\n"                                                  \
+                         "1: " h "A1 " eq " %[z1].L * %[w1].H, A0 " eq " %[z1].L * %[w1].L" op            \
+                         " || W[%[pp]++] = %[t];\n\t"                                                     \
+                         "%[z1].H = (A1 += %[z1].H * %[w1].L), %[z1].L = (A0 -= %[z1].H * %[w1].H)" tr ";\n\t" \
+                         h "A1 " eq " %[z2].L * %[w2].H, A0 " eq " %[z2].L * %[w2].L" op ";\n\t"           \
+                         "%[z2].H = (A1 += %[z2].H * %[w2].L), %[z2].L = (A0 -= %[z2].H * %[w2].H)" tr ";\n\t" \
+                         fix                                                                              \
+                         "A0 = %[z1].H * %[g].L;\n"                                                       \
+                         "2: %[t].L = (A0 += %[z2].H * %[g].H) (T);\n\t"                                  \
+                         "W[%[pp]] = %[t];\n\t"                                                           \
+                         : [z1] "+d"(z1), [z2] "+d"(z2), [t] "+d"(t), [pp] "+a"(pp)                       \
+                         : [w1] "d"(k->w[1]), [w2] "d"(k->w[2]), [g] "d"(g), [n] "a"(n)                   \
+                         : "A0", "A1", "LC0", "LT0", "LB0", "memory");                                    \
+        r->z[1] = z1;                                                                                     \
+        r->z[2] = z2;                                                                                     \
+    }
+/* the partials' sum (p[-1] rewritten: free) */
+__attribute__((noinline)) static void cl_part(Rim *r, int16_t *p, int n) CL_PART(RS_RH("t"), "+=", "", " (T)", "")
+__attribute__((noinline)) static void cl_part_t(Rim *r, int16_t *p, int n)
+    CL_PART("", "=", " (W32)", " (T)", CL_TRUNC("z1", "t") CL_TRUNC("z2", "t"))
+#undef CL_PART
+
+/* the attack's gain (ga, its step ia a sample, saturating), times the mute's (gf + gs) when mute */
+__attribute__((noinline)) static void cl_gain(Rim *r, int16_t *g, int n, int mute)
+{
+    int32_t gi = (int32_t)(((uint32_t)(uint16_t)r->v.c.k.ia << 16) | (uint16_t)r->v.c.ga), t;
+    if (mute) {
+        int32_t fs = (int32_t)(((uint32_t)(uint16_t)r->v.c.gs << 16) | (uint16_t)r->v.c.gf);
+        __asm__ volatile("LSETUP (1f, 2f) LC0 = %[n];\n"
+                         "1: %[t].L = %[fs].L + %[fs].H (NS);\n\t"
+                         "%[t].L = %[t].L * %[gi].L (T);\n\t"
+                         "%[fs].H = %[fs].H * %[km].H, %[fs].L = %[fs].L * %[km].L (T) || W[%[pg]++] = %[t];\n"
+                         "2: %[gi].L = %[gi].L + %[gi].H (S);\n\t"
+                         : [gi] "+d"(gi), [fs] "+d"(fs), [t] "=&d"(t), [pg] "+a"(g)
+                         : [km] "d"((CL_MS << 16) | CL_MF), [n] "a"(n)
+                         : "LC0", "LT0", "LB0", "memory");
+        r->v.c.gf = (int16_t)fs;
+        r->v.c.gs = (int16_t)(fs >> 16);
+    } else if ((int16_t)gi == 32767) {   /* the attack over: the gain held */
+        __asm__ volatile("LSETUP (1f, 1f) LC0 = %[n];\n"
+                         "1: W[%[pg]++] = %[gi];\n\t"
+                         : [pg] "+a"(g)
+                         : [gi] "d"(gi), [n] "a"(n)
+                         : "LC0", "LT0", "LB0", "memory");
+    } else {
+        __asm__ volatile("LSETUP (1f, 2f) LC0 = %[n];\n"
+                         "1: W[%[pg]++] = %[gi];\n"
+                         "2: %[gi].L = %[gi].L + %[gi].H (S);\n\t"
+                         : [gi] "+d"(gi), [pg] "+a"(g)
+                         : [n] "a"(n)
+                         : "LC0", "LT0", "LB0", "memory");
+    }
+    (void)t;
+    r->v.c.ga = (int16_t)gi;
+}
+
+/* the tone, with the partials p and the gain g, into o; the peak */
+#define CL_MAIN(h, eq, op, tr, fix)                                                                      \
+    {                                                                                                     \
+        int32_t z0 = r->z[0], pv, gv = RS_H, t, hi = 0, lo = 0;                                           \
+        __asm__ volatile(                                                                                 \
+            "LSETUP (1f, 2f) LC0 = %[n];\n"                                                               \
+            "1: " h "A1 " eq " %[z0].L * %[w0].H, A0 " eq " %[z0].L * %[w0].L" op                         \
+            " || %[pv] = W[%[pp]++] (X) || %[gv].L = W[%[ig]++];\n\t"                                   \
+            "%[z0].H = (A1 += %[z0].H * %[w0].L), %[z0].L = (A0 -= %[z0].H * %[w0].H)" tr ";\n\t"       \
+            fix                                                                                           \
+            "%[t].L = %[z0].H + %[pv].L (S);\n\t"                                                         \
+            "%[t] = MAX (%[t], %[cm]) (V);\n\t"                                                           \
+            "%[t] = %[t].L * %[gv].L;\n\t"                                                                \
+            "%[hi] = MAX (%[hi], %[t]) || [%[po]++] = %[t];\n"                                            \
+            "2: %[lo] = MIN (%[lo], %[t]);\n\t"                                                           \
+            : [z0] "+d"(z0), [pv] "=&d"(pv), [gv] "+d"(gv), [t] "=&d"(t), [hi] "+d"(hi), [lo] "+d"(lo),   \
+              [pp] "+a"(p), [po] "+a"(o), [ig] "+b"(g)                                                    \
+            : [w0] "d"(r->v.c.k.w[0]), [cm] "d"(-32767), [n] "a"(n)                                       \
+            : "A0", "A1", "LC0", "LT0", "LB0", "memory");                                                 \
+        r->z[0] = z0;                                                                                     \
+        return hi > ~lo ? hi : ~lo;                                                                       \
+    }
+__attribute__((noinline)) static int32_t cl_main(Rim *r, fract32 *o, const int16_t *p, const int16_t *g, int n)
+    CL_MAIN(RS_RH("gv"), "+=", "", " (T)", "")
+__attribute__((noinline)) static int32_t cl_main_t(Rim *r, fract32 *o, const int16_t *p, const int16_t *g, int n)
+    CL_MAIN("", "=", " (W32)", " (T)", CL_TRUNC("z0", "t"))
+#undef CL_MAIN
+#undef CL_TRUNC
+
+static inline __attribute__((always_inline)) int32_t cl_pass(Rim *r, fract32 *o, int n, int mute, int tr)
+{
+    int16_t p[1 + OPZ_BLOCK_FRAMES], *g = (int16_t *)s_tmp;
+    if (tr) cl_part_t(r, p + 1, n);
+    else cl_part(r, p + 1, n);
+    cl_gain(r, g, n, mute);
+    return tr ? cl_main_t(r, o, p + 1, g, n) : cl_main(r, o, p + 1, g, n);
+}
+__attribute__((noinline)) static int32_t cl_open(Rim *r, fract32 *o, int n) { return cl_pass(r, o, n, 0, 0); }
+__attribute__((noinline)) static int32_t cl_muted(Rim *r, fract32 *o, int n) { return cl_pass(r, o, n, 1, 0); }
+__attribute__((noinline)) static int32_t cl_open_t(Rim *r, fract32 *o, int n) { return cl_pass(r, o, n, 0, 1); }
+__attribute__((noinline)) static int32_t cl_muted_t(Rim *r, fract32 *o, int n) { return cl_pass(r, o, n, 1, 1); }
+#else
 __attribute__((noinline)) static int32_t cl_open(Rim *r, fract32 *o, int n) { return cl_run(r, o, n, 0, 0); }
 __attribute__((noinline)) static int32_t cl_muted(Rim *r, fract32 *o, int n) { return cl_run(r, o, n, 1, 0); }
 __attribute__((noinline)) static int32_t cl_open_t(Rim *r, fract32 *o, int n) { return cl_run(r, o, n, 0, 1); }
 __attribute__((noinline)) static int32_t cl_muted_t(Rim *r, fract32 *o, int n) { return cl_run(r, o, n, 1, 1); }
+#endif
 
 /* The phasors under their tails' edge (|re| + |im| < 256 each). */
 static int cl_small(const Rim *r)
@@ -2420,11 +3045,39 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_start(S
 {
     (void)params;
     Rim *r = &s->u.rs;
-    opz_clear(r, sizeof *r);
-    if (s->sound == CL) return;   /* its first block starts it */
-    r->v.r.k.key2 = ~0u;
+    _Static_assert(sizeof(Rim) % 4 == 0, "Rim clears as words");
+    rs_clear(r, sizeof(Rim) / 4);
+    if (s->sound == CL) {   /* its first block starts it */
+        r->v.c.k.key1 = r->v.c.k.key3 = ~0u;
+        return;
+    }
+    r->v.r.k.key0 = r->v.r.k.key2 = r->v.r.k.key3 = ~0u;
     r->v.r.vt = (int16_t)(8888 + opz_mul_q31(s->acc, 20234));   /* the trig: 4.34 V + 9.88 V x the accent (Q11) */
     r->v.r.x1 = r->v.r.vt;
+}
+
+/* Every 4th output's |x| (as x ^ (x >> 31)), against powers of two: the asm keeps max(max x, ~min x) (two
+ * instructions a sample), the C an OR. */
+static inline __attribute__((always_inline)) int32_t rs_peak(void)
+{
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    int32_t hi = 0, lo = 0, x;
+    const fract32 *p = s_buf;
+    __asm__ volatile("%[x] = [%[p]++%[st]];\n\t"
+                     "LSETUP (1f, 2f) LC0 = %[n];\n"
+                     "1: %[lo] = MIN (%[lo], %[x]);\n"
+                     "2: %[hi] = MAX (%[hi], %[x]) || %[x] = [%[p]++%[st]] || NOP;\n\t"
+                     "%[lo] = MIN (%[lo], %[x]);\n\t"
+                     "%[hi] = MAX (%[hi], %[x]);\n\t"
+                     : [hi] "+d"(hi), [lo] "+d"(lo), [x] "=&d"(x), [p] "+a"(p)
+                     : [st] "a"(16), [n] "a"(OPZ_BLOCK_FRAMES / 4 - 1)
+                     : "LC0", "LT0", "LB0", "memory");
+    return hi > ~lo ? hi : ~lo;
+#else
+    int32_t pk = 0;
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 4) pk |= s_buf[i] ^ (s_buf[i] >> 31);
+    return pk;
+#endif
 }
 
 /* RS's block: the resonators (the trig's drive while it lasts); Q62's collector at 2x, C24 held over 16-sample chunks
@@ -2434,11 +3087,17 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
 {
     if (s->sound == CL) return cl_block(s, params, k16);
     Rim *r = &s->u.rs;
-    rs_coefs(&r->v.r.k, params, k16);
+    const RsK *k = &r->v.r.k;
+    uint32_t d1 = (uint32_t)dial(params[OPZ_P_P1]), d2 = (uint32_t)dial(params[OPZ_P_P2]);
+    uint32_t dd = (uint32_t)dial(params[OPZ_P_DECAY]);
+    if (d1 != k->key0 || k16 != k->key1 || d2 != k->key2 || dd != k->key3) rs_coefs(&r->v.r.k, params, k16);
     uint32_t w[3 + OPZ_BLOCK_FRAMES], *d = (uint32_t *)s_buf;
-    int16_t *v = (int16_t *)s_tmp + 2, *eh = (int16_t *)w;
+    int16_t *v = (int16_t *)s_tmp + 2;
+    rs_w32 *eb = (rs_w32 *)r->v.r.eb;   /* word-aligned in Rim */
     uint32_t n0 = s->pos;
-    for (int i = 0; i < 6; i++) eh[i] = r->v.r.eb[i];
+    w[0] = eb[0];
+    w[1] = eb[1];
+    w[2] = eb[2];
     int m0;
     if (!n0) {
         /* the hit: C114's spike into IC20a after its first and third samples (its area over the diode per accent,
@@ -2450,7 +3109,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
         r->z[1] = rs_addre(r->z[1], i2);
         rs_res_drive(r, v + 3, d + 3, m - 3);
         if (m < OPZ_BLOCK_FRAMES) rs_res_free(r, v + m, OPZ_BLOCK_FRAMES - m);
-    } else if ((m0 = rs_pre(r, d))) {
+    } else if ((r->v.r.x1 > RS_VD || (r->v.r.u1 | r->v.r.u2)) && (m0 = rs_pre(r, d))) {
         rs_res_drive(r, v, d, m0);
         if (m0 < OPZ_BLOCK_FRAMES) rs_res_free(r, v + m0, OPZ_BLOCK_FRAMES - m0);
     } else if (rs_small(r)) {
@@ -2466,7 +3125,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
         if (eq || (int16_t)r->v.r.e) {
             se = rs_gate16(r, v + 16 * q, o, rs_theta(E) + cq, eq);
         } else {   /* C24 empty (the hit's first chunk), the collector at rest */
-            opz_clear(o, 64);
+            rs_clear(o, 16);
             r->v.r.vp = v[16 * q + 15];
         }
         c += rs_up(v + 16 * q, cq, &wm) * r->v.r.k.kc;
@@ -2477,16 +3136,17 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
     r->v.r.E = E;
     r->v.r.c = c;
     r->v.r.wm[0] = r->v.r.wm[1];
-    r->v.r.wm[1] = (int16_t)clampi(wm, -32768, 0);
-    for (int i = 0; i < 6; i++) r->v.r.eb[i] = eh[2 * OPZ_BLOCK_FRAMES + i];
+    r->v.r.wm[1] = (int16_t)clampi(rs_wm(wm), -32768, 0);
+    eb[0] = w[OPZ_BLOCK_FRAMES];
+    eb[1] = w[OPZ_BLOCK_FRAMES + 1];
+    eb[2] = w[OPZ_BLOCK_FRAMES + 2];
     rs_dec(r, w, v);
     rs_hp(r, v);
     /* over once the output is under the silence and C24 can't make more: under it, or the resonators no longer
      * swinging Q62's base under its edge (two blocks: IC21's cycle), or at rest (C24's slow fall alone is left, a few
      * LSB through the high-passes) */
-    int32_t pk = 0, sil = silence_level();
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 4) pk |= s_buf[i] ^ (s_buf[i] >> 31);
     if (n0 < 4 * OPZ_BLOCK_FRAMES) return 1;
+    int32_t pk = rs_peak(), sil = silence_level();
     if (!(r->z[0] | r->z[1]) && pk < (1 << 20)) return 0;
     return pk >= sil || (E + (E >> 2) >= sil && r->v.r.wm[0] + r->v.r.wm[1] < -4);
 }
@@ -2526,7 +3186,7 @@ __attribute__((noinline)) static int32_t cp_gain(int32_t v)
 {
     if (v <= 0) return OPZ_ONE;
     if (v > 255 << 9) return 0;
-    return (int32_t)(exp2q((14 << 16) - ((v * 1361) >> 6)) << 1);
+    return (int32_t)(opz_exp2_q16((14 << 16) - ((v * 1361) >> 6)) << 1);   /* exp2q inline: one call a knot */
 }
 
 /* A table's level (Q8 -dB x 2) at clock u (its knots every 2^sh samples), from row a towards the next by w (Q15: the
@@ -2573,13 +3233,46 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void cp_coef(Cl
     c->arh = (int16_t)cp_pole(mulsat(241u, r));
 }
 
-/* A hit: its noise from the key's seed (every hit of a key the same; the constant picks, for the clap's and maracas'
- * keys, realizations close to the 808's average spectrum, envelope and peak). */
+/* The dials' values, made again when one moves: the clap's P1 level compensations, P2's teeth clock (16 samples x 4
+ * .. 0.4 a knot, Q8), Decay's room level (Q8 -dB x 2) and its clock a block; the maracas' P1 compensation, Decay's gate
+ * length (x 0.35 .. 4) and P2's swell (x 8 .. 1/3) with the gate's extension for a slow one. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void cp_dials(Clap *c, int32_t d1, int32_t d2,
+                                                                               int32_t dd, int ma)
+{
+    int32_t x1 = clampi(d1 - 128, 0, 65535), o = d2 - (int32_t)ATT_HALF, l;
+    c->kd1 = (uint16_t)d1;
+    c->kd2 = (uint16_t)d2;
+    c->kdd = (uint16_t)dd;
+    if (ma) {
+        c->cb = (int16_t)three(s_ma_comp, x1);
+        l = o < 0 ? (-o * 6120) >> 10 : -((o * 3259) >> 10);
+        c->inc = (int32_t)exp2q(l) >> 4;
+        c->rinc = l < 0 ? (int32_t)mulsat(MA_SWELL, exp2q(-l)) - MA_SWELL : 0;
+        o = dd - (int32_t)ATT_HALF;
+        c->lv = (int32_t)exp2q(o < 0 ? -((-o * 3060) >> 10) : (o * 4112) >> 10);
+        return;
+    }
+    c->cb = (int16_t)three(s_cp_compb, x1);
+    c->cr = (int16_t)three(s_cp_compr, x1);
+    c->inc = (int32_t)exp2q(o < 0 ? (-o * 4080) >> 10 : -((o * 2714) >> 10)) >> 4;
+    o = dd - (int32_t)ATT_HALF;
+    if (o < 0) {
+        c->lv = ((log2_q8(ATT_HALF) - log2_q8((uint32_t)dd)) * 3082) >> 8;
+        l = -((-o * 2040) >> 10);
+    } else {
+        c->lv = -((o * 2056) >> 15);
+        l = (o * 3259) >> 10;
+    }
+    c->rinc = (int32_t)exp2q(-l) >> 2;
+}
+
+/* A hit: its noise from the hit's seed (the key and the frame clock: a new stretch every hit, as the 808's noise runs
+ * free); the dials' values. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void cp_start(State *s, const uint32_t *params)
 {
-    (void)params;
     opz_clear(&s->u.cp, sizeof(Clap));
     s->seed = (s->seed ^ 0x0304eee9u) | 1u;
+    cp_dials(&s->u.cp, dial(params[OPZ_P_P1]), dial(params[OPZ_P_P2]), dial(params[OPZ_P_DECAY]), s->sound == MA);
 }
 
 /* The bursts' level (Q8 -dB x 2) at their clock tb. */
@@ -2596,25 +3289,35 @@ static int32_t cp_room(int32_t tr, int32_t ai, int32_t w)
     return cp_tab(s_cp_room[ai], CP_NR, CP_REND, 9, w) + ((((tr - CP_REND) >> 9) * CP_RSLOPE) >> 8);
 }
 
+/* The teeth's 4 knots of a block (g[1 .. 4]) from clock tb: cp_tab's reads in one loop. Returns the clock. */
+__attribute__((noinline)) static int32_t cp_teeth4(int32_t *g, int32_t tb, int32_t inc, int32_t ai, int32_t w,
+                                                   int32_t cb)
+{
+    const uint8_t *a = s_cp_teeth[ai], *b = a + CP_NT;
+    for (int k = 1; k <= 4; k++) {
+        tb = tb + inc > CP_TEETH ? CP_TEETH : tb + inc;
+        if (tb >= CP_TEETH) {   /* the last tooth's reset */
+            g[k] = cp_gain(cp_burst(tb, ai, w) + cb);
+            continue;
+        }
+        int32_t i = tb >> 12, f = (tb >> 4) & 255, v = (a[i] << 8) + (a[i + 1] - a[i]) * f;
+        if (w) {
+            int32_t vb = (b[i] << 8) + (b[i + 1] - b[i]) * f;
+            v += ((vb - v) * (w >> 3)) >> 12;
+        }
+        g[k] = cp_gain(v + cb);
+    }
+    return tb;
+}
+
 /* The clap's gains for this block: the bursts' at its 5 knots (g, the first the last block's), the room's and the
  * thump at its end. 0: over. */
 __attribute__((noinline)) static int cp_knots(State *s, const uint32_t *params, int32_t *g, int32_t *gr1, int32_t *th1)
 {
     Clap *c = &s->u.cp;
     int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
-    int32_t a = clampi(s->acc >> 15, 0, 65535), ai = a >> 15, w = a & 32767, x1 = clampi(d1 - 128, 0, 65535);
-    int32_t cb = three(s_cp_compb, x1), cr = three(s_cp_compr, x1);
-    /* P2: the teeth's clock a knot, 16 samples x 4 .. 0.4 (Q8); Decay: the room's level (Q8 -dB x 2) and speed */
-    int32_t o = d2 - (int32_t)ATT_HALF, inc = (int32_t)exp2q(o < 0 ? (-o * 4080) >> 10 : -((o * 2714) >> 10)) >> 4;
-    int32_t lv, ls;
-    o = dd - (int32_t)ATT_HALF;
-    if (o < 0) {
-        lv = ((log2_q8(ATT_HALF) - log2_q8((uint32_t)dd)) * 3082) >> 8;
-        ls = -((-o * 2040) >> 10);
-    } else {
-        lv = -((o * 2056) >> 15);
-        ls = (o * 3259) >> 10;
-    }
+    if (d1 != c->kd1 || d2 != c->kd2 || dd != c->kdd) cp_dials(c, d1, d2, dd, 0);
+    int32_t a = clampi(s->acc >> 15, 0, 65535), ai = a >> 15, w = a & 32767, cb = c->cb;
     g[0] = c->gb;   /* 0 at the hit: its first tooth rises over 16 samples */
     int32_t tb = c->tb;
     if (tb >= CP_TEETH) {   /* the last tooth: one knot a block */
@@ -2624,23 +3327,62 @@ __attribute__((noinline)) static int cp_knots(State *s, const uint32_t *params, 
         g[1] = (g[0] >> 1) + (g[2] >> 1);
         g[3] = (g[2] >> 1) + (g[4] >> 1);
     } else {
-        for (int k = 1; k <= 4; k++) {
-            tb = tb + inc > CP_TEETH ? CP_TEETH : tb + inc;
-            g[k] = cp_gain(cp_burst(tb, ai, w) + cb);
-        }
+        tb = cp_teeth4(g, tb, c->inc, ai, w, cb);
     }
     c->tb = tb;
     c->gb = g[4];
-    c->tr += (int32_t)exp2q(-ls) >> 2;
-    *gr1 = dd ? cp_gain(cp_room(c->tr, ai, w) + cr + lv) : 0;
+    c->tr += c->rinc;
+    *gr1 = dd ? cp_gain(cp_room(c->tr, ai, w) + c->cr + c->lv) : 0;
     int32_t n1 = (int32_t)(s->pos >> 6) + 1;
     *th1 = n1 < CP_NH ? (s_cp_thump[ai][n1] + (((s_cp_thump[ai + 1][n1] - s_cp_thump[ai][n1]) * w) >> 15)) << 17 : 0;
     /* over: the bursts done and the room's peaks (about 4 x its RMS) under the silence */
     return tb < CP_BEND || (c->gr >> 16) * 6000 > silence_level() || (*gr1 >> 16) * 6000 > silence_level();
 }
 
+/* The maracas' gains at the block's 5 knots: its swell (held at its end) and its gate's fall from te (samples), the
+ * table reads in one loop. 0: over. */
+__attribute__((noinline)) static int ma_knots(State *s, const uint32_t *params, int32_t *g)
+{
+    Clap *c = &s->u.cp;
+    int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
+    if (d1 != c->kd1 || d2 != c->kd2 || dd != c->kdd) cp_dials(c, d1, d2, dd, 1);
+    int32_t a = clampi(s->acc >> 15, 0, 65535), ai = a >> 15, w = a & 32767, cm = c->cb, inc = c->inc;
+    int32_t te = s_ma_tend[ai] + (((s_ma_tend[ai + 1] - s_ma_tend[ai]) * w) >> 15);
+    te = (int32_t)mulsat((uint32_t)te, (uint32_t)c->lv) + c->rinc;
+    int32_t n = (int32_t)s->pos - te;
+    if (n >= (MA_NF - 1) << 4) return 0;
+    g[0] = c->gb;   /* 0 at the hit */
+    int32_t tb = c->tb;
+    for (int k = 1; k <= 4; k++) {
+        tb += inc;
+        if (tb > MA_NR << 12) tb = MA_NR << 12;
+        n += 16;
+        if (n >= (MA_NF - 1) << 4) {
+            g[k] = 0;
+            continue;
+        }
+        int32_t i = tb >> 12, f = (tb >> 4) & 255;
+        if (i >= MA_NR - 1) {
+            i = MA_NR - 2;
+            f = 256;
+        }
+        int32_t v = (s_ma_rise[i] << 8) + (s_ma_rise[i + 1] - s_ma_rise[i]) * f + cm;
+        if (n > 0) {
+            i = n >> 4;
+            f = (n << 4) & 255;
+            v += (s_ma_fall[i] << 8) + (s_ma_fall[i + 1] - s_ma_fall[i]) * f;
+        }
+        g[k] = cp_gain(v);
+    }
+    c->tb = tb;
+    c->gb = g[4];
+    return 1;
+}
+
+/* The loops in C (the host's and OTOH_NO_ASM's; OTOH_ASM_TEST builds both, to test one against the other). */
+#if !defined(__bfin__) || defined(OTOH_NO_ASM) || defined(OTOH_ASM_TEST)
 /* The noise (two values a step of its generator, +-8192) through the band-pass into u. */
-__attribute__((noinline)) static void cp_band(State *s, int16_t *u)
+__attribute__((noinline)) static void cp_band_c(State *s, int16_t *u)
 {
     Clap *c = &s->u.cp;
     uint32_t x = s->seed;
@@ -2664,7 +3406,7 @@ __attribute__((noinline)) static void cp_band(State *s, int16_t *u)
 }
 
 /* The room (two low-passes, a high-pass) from u, its gain ramped over the block, into s_buf. */
-__attribute__((noinline)) static void cp_room_run(Clap *c, const int16_t *u, int32_t gr1)
+__attribute__((noinline)) static void cp_room_c(Clap *c, const int16_t *u, int32_t gr1)
 {
     fract16 r1 = c->r1, r2 = c->r2, rl = c->rl, ar = c->ar, arh = c->arh;
     int32_t gr = c->gr, dgr = (gr1 >> 6) - (gr >> 6);
@@ -2683,15 +3425,17 @@ __attribute__((noinline)) static void cp_room_run(Clap *c, const int16_t *u, int
 
 /* The bursts from u added into s_buf with the thump (ramped to th1): the VCA (its gain ramped between the knots g, in a
  * block exponent e: the gain x 2^e, at most half scale; its filters' states in those units, e up 1 a block at most so
- * they keep in 16 bits), then the high-pass and low-pass. */
-__attribute__((noinline)) static void cp_burst_run(Clap *c, const int16_t *u, const int32_t *g, int32_t th1)
+ * they keep in 16 bits), then the high-pass and low-pass; bl << (20 - e) from bl in a word's high half (shifted by
+ * 4 - e: a 16-bit result widened as an int lost its sign extension in GCC's Blackfin code; this way only its 16 bits
+ * count, as in the asm). */
+__attribute__((noinline)) static void cp_burst_c(Clap *c, int16_t *u, const int32_t *g, int32_t th1)
 {
     int32_t m = g[0] | g[1] | g[2] | g[3] | g[4], e = m ? opz_norm32(m) - 1 : 20, d;
     e = clampi(e, 0, c->e + 1 < 20 ? c->e + 1 : 20);
     d = e - c->e;   /* the states into this block's units */
     fract16 hl = d > 0 ? SHL16(c->hl, 1) : c->hl >> -d, bl = d > 0 ? SHL16(c->bl, 1) : c->bl >> -d;
     fract16 ah = c->ah, al = c->al, bh;
-    int32_t sh = 20 - e, th = c->th, dth = (th1 - th) >> 6;
+    int32_t s2 = 4 - e, th = c->th, dth = (th1 - th) >> 6;
     c->e = (int16_t)e;
     fract32 *o = s_buf;
     for (int k = 0; k < 4; k++) {
@@ -2701,7 +3445,11 @@ __attribute__((noinline)) static void cp_burst_run(Clap *c, const int16_t *u, co
             hl = A16(hl, M16(ah, S16(v, hl)));
             bh = S16(v, hl);
             bl = A16(bl, M16(al, S16(bh, bl)));
-            *o = opz_add_q31(*o + th, opz_shl_q31(bl, sh));
+            int32_t y = (int32_t)((uint32_t)(uint16_t)bl << 16);
+#if defined(__bfin__)
+            __asm__("" : "+d"(y));   /* opaque: GCC folded the shift below to 0 knowing y's low half */
+#endif
+            *o = opz_add_q31(*o + th, s2 >= 0 ? opz_shl_q31(y, s2) : y >> -s2);
             o++;
             gb += dgb;
             th += dth;
@@ -2712,43 +3460,8 @@ __attribute__((noinline)) static void cp_burst_run(Clap *c, const int16_t *u, co
     c->th = th1;
 }
 
-/* The maracas' level (Q8 -dB x 2) at its swell's clock tb and n samples into its gate's fall. */
-static int32_t ma_level(int32_t tb, int32_t n)
-{
-    return cp_tab(s_ma_rise, MA_NR, tb, 4, 0) + (n > 0 ? cp_tab(s_ma_fall, MA_NF, n << 8, 4, 0) : 0);
-}
-
-/* The maracas' gains at the block's 5 knots. 0: over. */
-__attribute__((noinline)) static int ma_knots(State *s, const uint32_t *params, int32_t *g)
-{
-    Clap *c = &s->u.cp;
-    int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
-    int32_t a = clampi(s->acc >> 15, 0, 65535), ai = a >> 15, w = a & 32767;
-    int32_t cm = three(s_ma_comp, clampi(d1 - 128, 0, 65535));
-    /* Decay: the gate's length x 0.35 .. 4; P2: the swell's speed x 8 .. 1/3 (log2, Q16) */
-    int32_t o = dd - (int32_t)ATT_HALF, ld = o < 0 ? -((-o * 3060) >> 10) : (o * 4112) >> 10;
-    o = d2 - (int32_t)ATT_HALF;
-    int32_t la = o < 0 ? (-o * 6120) >> 10 : -((o * 3259) >> 10);
-    int32_t te = s_ma_tend[ai] + (((s_ma_tend[ai + 1] - s_ma_tend[ai]) * w) >> 15);
-    te = (int32_t)mulsat((uint32_t)te, exp2q(ld));
-    if (la < 0) te += (int32_t)mulsat(MA_SWELL, exp2q(-la)) - MA_SWELL;
-    int32_t n = (int32_t)s->pos - te, inc = (int32_t)exp2q(la) >> 4;
-    if (n >= (MA_NF - 1) << 4) return 0;
-    g[0] = c->gb;   /* 0 at the hit */
-    int32_t tb = c->tb;
-    for (int k = 1; k <= 4; k++) {
-        tb += inc;
-        if (tb > MA_NR << 12) tb = MA_NR << 12;
-        n += 16;
-        g[k] = n >= (MA_NF - 1) << 4 ? 0 : cp_gain(ma_level(tb, n) + cm);
-    }
-    c->tb = tb;
-    c->gb = g[4];
-    return 1;
-}
-
 /* The maracas' 64 samples into s_buf. */
-__attribute__((noinline)) static void ma_run(State *s, const int32_t *g)
+__attribute__((noinline)) static void ma_run_c(State *s, const int32_t *g)
 {
     Clap *c = &s->u.cp;
     uint32_t x = s->seed;
@@ -2776,6 +3489,267 @@ __attribute__((noinline)) static void ma_run(State *s, const int32_t *g)
     c->hl = hl;
 }
 
+#endif
+
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+/* The loops in asm, the same bits as their C twins above (OTOH_NO_ASM builds the C): 16-bit values in register halves,
+ * two of a filter's products a dual multiply where they share an operand, each load a step ahead and some stores a step
+ * behind (u has a spare value before the block and two after it). */
+
+/* The band-pass: two samples a step; lp, bp one register (H, L); f with 1/Q, then f with CP_A, a dual multiply. */
+#define CP_BAND_HEAD                                                                                                 \
+    "R1.H = %[k1].H * %[b].L, R1.L = %[k1].L * %[b].L (T);\n\t"                                                       \
+    "%[b].H = %[b].H + R1.H (S);\n\t"                                                                                 \
+    "R2.L = R2.L - %[b].H (S);\n\t"                                                                                   \
+    "R2.L = R2.L - R1.L (S);\n\t"                                                                                     \
+    "R1.H = %[k2].H * R2.L, R1.L = %[k2].L * R2.L (T);\n\t"                                                           \
+    "%[b].L = %[b].L + R1.H (S);\n\t"
+#define CP_BAND_STEP CP_BAND_HEAD "R3.L = %[b].L - R1.L (S);\n\t"
+#define CP_BAND_STEP2 CP_BAND_HEAD "2: R3.L = %[b].L - R1.L (S);\n\t"
+
+__attribute__((noinline)) static void cp_band(State *s, int16_t *u)
+{
+    Clap *c = &s->u.cp;
+    uint32_t x = s->seed;
+    int32_t b = (int32_t)(((uint32_t)(uint16_t)c->lp << 16) | (uint16_t)c->bp);
+    int32_t k1 = (int32_t)(((uint32_t)(uint16_t)c->f << 16) | CP_Q);
+    int32_t k2 = (int32_t)(((uint32_t)(uint16_t)c->f << 16) | CP_A);
+    __asm__ volatile(
+        "I0 = %[u];\n\t"
+        "I0 -= 2;\n\t"   /* each step stores the last one's second value: the first over u[-1] */
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R1 = %[x] << 13 || W[I0++] = R3.L || NOP;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R1 = %[x] >> 17;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R1 = %[x] << 5;\n\t"
+        "%[x] = %[x] ^ R1;\n\t"
+        "R2.L = %[x].H >>> 2;\n\t"
+        CP_BAND_STEP
+        "R2.L = %[x].L >>> 2 || W[I0++] = R3.L || NOP;\n\t"
+        CP_BAND_STEP2
+        "W[I0++] = R3.L;\n\t"
+        : [x] "+d"(x), [b] "+d"(b)
+        : [k1] "d"(k1), [k2] "d"(k2), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES / 2)
+        : "R1", "R2", "R3", "I0", "LC0", "LT0", "LB0", "memory");
+    s->seed = x;
+    c->lp = (int16_t)(b >> 16);
+    c->bp = (int16_t)b;
+}
+#undef CP_BAND_HEAD
+#undef CP_BAND_STEP
+#undef CP_BAND_STEP2
+
+/* The room, software-pipelined: each step the first low-pass for this sample and the second for the last one, as
+ * vectors (r1, r2 one register (H, L), their differences one subtraction, their products a dual multiply by ar),
+ * then the high-pass and the output for the last sample (arh, ar one register); a prologue and an epilogue. */
+__attribute__((noinline)) static void cp_room_run(Clap *c, const int16_t *u, int32_t gr1)
+{
+    int32_t b = (int32_t)(((uint32_t)(uint16_t)c->r1 << 16) | (uint16_t)c->r2), rl = c->rl, t;
+    int32_t k = (int32_t)(((uint32_t)(uint16_t)c->arh << 16) | (uint16_t)c->ar);
+    int32_t gr = c->gr, dgr = (gr1 >> 6) - (gr >> 6);
+    fract32 *o = s_buf;
+    __asm__ volatile(
+        "I0 = %[u];\n\t"
+        "R1.H = W[I0++];\n\t"
+        "%[t].L = R1.H - %[b].H (S);\n\t"
+        "%[t].L = %[t].L * %[k].L (T);\n\t"
+        "%[b].H = %[b].H + %[t].L (S) || R1.H = W[I0++] || NOP;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R1 = PACK (R1.H, %[b].H);\n\t"
+        "R1 = R1 -|- %[b] (S);\n\t"
+        "R1.H = R1.H * %[k].L, R1.L = R1.L * %[k].L (T);\n\t"
+        "%[b] = %[b] +|+ R1 (S);\n\t"
+        "%[t].L = %[b].L - %[rl].L (S) || R1.H = W[I0++] || NOP;\n\t"
+        "%[t].L = %[t].L * %[k].H (T);\n\t"
+        "%[rl].L = %[rl].L + %[t].L (S);\n\t"
+        "%[t].L = %[b].L - %[rl].L (S);\n\t"
+        "%[t] = %[t].L * %[g].H (IS);\n\t"
+        "2: %[g] = %[g] + %[dg] (NS) || [%[o]++] = %[t] || NOP;\n\t"
+        "R1 = PACK (R1.H, %[b].H);\n\t"
+        "R1.L = R1.L - %[b].L (S);\n\t"
+        "R1.L = R1.L * %[k].L (T);\n\t"
+        "%[b].L = %[b].L + R1.L (S);\n\t"
+        "%[t].L = %[b].L - %[rl].L (S);\n\t"
+        "%[t].L = %[t].L * %[k].H (T);\n\t"
+        "%[rl].L = %[rl].L + %[t].L (S);\n\t"
+        "%[t].L = %[b].L - %[rl].L (S);\n\t"
+        "%[t] = %[t].L * %[g].H (IS);\n\t"
+        "[%[o]] = %[t];\n\t"
+        : [b] "+d"(b), [rl] "+d"(rl), [g] "+d"(gr), [t] "=&d"(t), [o] "+a"(o)
+        : [k] "d"(k), [dg] "d"(dgr), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES - 1)
+        : "R1", "I0", "LC0", "LT0", "LB0", "memory");
+    c->r1 = (int16_t)(b >> 16);
+    c->r2 = (int16_t)b;
+    c->rl = (int16_t)rl;
+    c->gr = gr1;
+}
+
+/* The bursts: first the VCA and filters over u, software-pipelined: each step the VCA and the high-pass for this sample
+ * and the low-pass for the last one as vectors (hl, bl one register (H, L), the two differences one subtraction, their
+ * products by ah, al a dual multiply), each bl written back over its u; then bl << sh (bl in a word's high half: the
+ * shift by sh - 16) added into s_buf, with the thump while it lasts. */
+__attribute__((noinline)) static void cp_burst_run(Clap *c, int16_t *u, const int32_t *g, int32_t th1)
+{
+    int32_t m = g[0] | g[1] | g[2] | g[3] | g[4], e = m ? opz_norm32(m) - 1 : 20, d;
+    e = clampi(e, 0, c->e + 1 < 20 ? c->e + 1 : 20);
+    d = e - c->e;   /* the states into this block's units */
+    fract16 hl = d > 0 ? SHL16(c->hl, 1) : c->hl >> -d, bl = d > 0 ? SHL16(c->bl, 1) : c->bl >> -d;
+    int32_t hb = (int32_t)(((uint32_t)(uint16_t)hl << 16) | (uint16_t)bl);
+    int32_t kk = (int32_t)(((uint32_t)(uint16_t)c->ah << 16) | (uint16_t)c->al);
+    int32_t s2 = 4 - e, th = c->th, dth = (th1 - th) >> 6;   /* 20 - e - 16 */
+    c->e = (int16_t)e;
+    int32_t gd[8], *pg = gd, gb, dgb, va, t;   /* each segment's gain and its step */
+    for (int k = 0; k < 4; k++) {
+        gd[2 * k] = g[k] << e;
+        gd[2 * k + 1] = ((g[k + 1] << e) >> 4) - (gd[2 * k] >> 4);
+    }
+#define CP_BURST_STEP                                                                                                \
+    "%[va].H = R1.L * %[g].H (T) || R1.L = W[I0++] || NOP;\n\t"                                                       \
+    "%[t] = %[va] -|- %[hb] (S);\n\t"                                                                                 \
+    "%[t].H = %[t].H * %[kk].H, %[t].L = %[t].L * %[kk].L (T);\n\t"                                                   \
+    "%[hb] = %[hb] +|+ %[t] (S);\n\t"                                                                                 \
+    "%[va].L = %[va].H - %[hb].H (S);\n\t"
+    __asm__ volatile(
+        "I0 = %[u];\n\t"
+        "I1 = %[u];\n\t"
+        "%[g] = [%[pg]++];\n\t"
+        "%[dg] = [%[pg]++];\n\t"
+        "R1.L = W[I0++];\n\t"
+        "%[va].H = R1.L * %[g].H (T) || R1.L = W[I0++] || NOP;\n\t"
+        "%[t].H = %[va].H - %[hb].H (S);\n\t"
+        "%[t].H = %[t].H * %[kk].H (T);\n\t"
+        "%[hb].H = %[hb].H + %[t].H (S);\n\t"
+        "%[va].L = %[va].H - %[hb].H (S);\n\t"
+        "%[g] = %[g] + %[dg] (NS);\n\t"
+        "LSETUP (5f, 6f) LC0 = %[n1];\n"
+        "5: " CP_BURST_STEP
+        "6: %[g] = %[g] + %[dg] (NS) || W[I1++] = %[hb].L || NOP;\n\t"
+        "LSETUP (3f, 4f) LC1 = %[three];\n"
+        "3: %[g] = [%[pg]++];\n\t"
+        "%[dg] = [%[pg]++];\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: " CP_BURST_STEP
+        "2: %[g] = %[g] + %[dg] (NS) || W[I1++] = %[hb].L || NOP;\n"
+        "4: NOP;\n\t"
+        "%[t].L = %[va].L - %[hb].L (S);\n\t"
+        "%[t].L = %[t].L * %[kk].L (T);\n\t"
+        "%[hb].L = %[hb].L + %[t].L (S);\n\t"
+        "W[I1++] = %[hb].L;\n\t"
+        : [hb] "+d"(hb), [g] "=&d"(gb), [dg] "=&d"(dgb), [va] "=&d"(va), [t] "=&d"(t), [pg] "+a"(pg)
+        : [kk] "d"(kk), [u] "a"(u), [n] "a"(16), [n1] "a"(15), [three] "a"(3)
+        : "R1", "I0", "I1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+#undef CP_BURST_STEP
+    c->hl = (int16_t)(hb >> 16);
+    c->bl = (int16_t)hb;
+    fract32 *o = s_buf;
+    if (th | dth) {
+        __asm__ volatile(
+            "I0 = %[u];\n\t"
+            "I1 = %[o];\n\t"
+            "R1 = 0;\n\t"
+            "R1.H = W[I0++];\n\t"
+            "R2 = [I1++];\n\t"
+            "LSETUP (1f, 2f) LC0 = %[n];\n"
+            "1: R0 = ASHIFT R1 BY %[s].L (S) || R1.H = W[I0++] || NOP;\n\t"
+            "R2 = R2 + %[th] (NS);\n\t"
+            "R0 = R2 + R0 (S) || R2 = [I1++] || NOP;\n\t"
+            "2: %[th] = %[th] + %[dth] (NS) || [%[o]++] = R0 || NOP;\n\t"
+            "R0 = ASHIFT R1 BY %[s].L (S);\n\t"
+            "R2 = R2 + %[th] (NS);\n\t"
+            "R0 = R2 + R0 (S);\n\t"
+            "[%[o]] = R0;\n\t"
+            : [o] "+a"(o), [th] "+d"(th)
+            : [s] "d"(s2), [dth] "d"(dth), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES - 1)
+            : "R0", "R1", "R2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+    } else {
+        __asm__ volatile(   /* each step stores the last one's sum */
+            "I0 = %[u];\n\t"
+            "I1 = %[o];\n\t"
+            "R1 = 0;\n\t"
+            "R1.H = W[I0++];\n\t"
+            "R2 = [I1++];\n\t"
+            "R3 = ASHIFT R1 BY %[s].L (S) || R1.H = W[I0++] || NOP;\n\t"
+            "R0 = R2 + R3 (S) || R2 = [I1++] || NOP;\n\t"
+            "LSETUP (1f, 2f) LC0 = %[n];\n"
+            "1: R3 = ASHIFT R1 BY %[s].L (S) || [%[o]++] = R0 || R1.H = W[I0++];\n\t"
+            "2: R0 = R2 + R3 (S) || R2 = [I1++] || NOP;\n\t"
+            "R3 = ASHIFT R1 BY %[s].L (S) || [%[o]++] = R0 || NOP;\n\t"
+            "R0 = R2 + R3 (S);\n\t"
+            "[%[o]] = R0;\n\t"
+            : [o] "+a"(o)
+            : [s] "d"(s2), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES - 2)
+            : "R0", "R1", "R2", "R3", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+    }
+    c->th = th1;
+}
+
+/* The maracas: x, lp and bp (H, L), hl and n then hp (H, L), f with 1/Q, ah with MA_B, the gain and its step, a temp:
+ * every data register. */
+__attribute__((noinline)) static void ma_run(State *s, const int32_t *g)
+{
+    Clap *c = &s->u.cp;
+    uint32_t x = s->seed;
+    int32_t b = (int32_t)(((uint32_t)(uint16_t)c->lp << 16) | (uint16_t)c->bp);
+    int32_t h = (int32_t)((uint32_t)(uint16_t)c->hl << 16);
+    int32_t k1 = (int32_t)(((uint32_t)(uint16_t)c->f << 16) | MA_Q);
+    int32_t k2 = (int32_t)(((uint32_t)(uint16_t)c->ah << 16) | MA_B);
+    fract32 *o = s_buf;
+    int32_t gd[8], *pg = gd, gb, dgb, t;   /* each segment's gain and its step */
+    for (int k = 0; k < 4; k++) {
+        gd[2 * k] = g[k];
+        gd[2 * k + 1] = (g[k + 1] >> 4) - (g[k] >> 4);
+    }
+    __asm__ volatile(
+        "LSETUP (3f, 4f) LC1 = %[four];\n"
+        "3: %[g] = [%[pg]++];\n\t"
+        "%[dg] = [%[pg]++];\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: %[t] = %[x] << 13;\n\t"
+        "%[x] = %[x] ^ %[t];\n\t"
+        "%[t] = %[x] >> 17;\n\t"
+        "%[x] = %[x] ^ %[t];\n\t"
+        "%[t] = %[x] << 5;\n\t"
+        "%[x] = %[x] ^ %[t];\n\t"
+        "%[t].L = %[x].L >>> 15;\n\t"
+        "%[t] = %[t] ^ %[x];\n\t"
+        "%[h].L = %[x].H * %[t].L (T);\n\t"
+        "%[h].L = %[h].L >>> 3;\n\t"
+        "%[t].H = %[k1].H * %[b].L, %[t].L = %[k1].L * %[b].L (T);\n\t"
+        "%[t].H = %[t].H << 1 (S);\n\t"
+        "%[b].H = %[b].H + %[t].H (S);\n\t"
+        "%[h].L = %[h].L - %[b].H (S);\n\t"
+        "%[h].L = %[h].L - %[t].L (S);\n\t"
+        "%[t].L = %[k1].H * %[h].L (T);\n\t"
+        "%[t].L = %[t].L << 1 (S);\n\t"
+        "%[b].L = %[b].L + %[t].L (S);\n\t"
+        "%[t].L = %[k2].L * %[b].L (T);\n\t"
+        "%[t].H = %[h].L - %[b].L (S);\n\t"
+        "%[t].H = %[t].H - %[t].L (S);\n\t"
+        "%[t].L = %[t].H - %[h].H (S);\n\t"
+        "%[t].L = %[t].L * %[k2].H (T);\n\t"
+        "%[h].H = %[h].H + %[t].L (S);\n\t"
+        "%[t].L = %[t].H - %[h].H (S);\n\t"
+        "%[t] = %[t].L * %[g].H (IS);\n\t"
+        "%[t] = %[t] << 3 (S);\n\t"
+        "2: %[g] = %[g] + %[dg] (NS) || [%[o]++] = %[t] || NOP;\n"
+        "4: NOP;\n\t"
+        : [x] "+d"(x), [b] "+d"(b), [h] "+d"(h), [g] "=&d"(gb), [dg] "=&d"(dgb), [t] "=&d"(t), [o] "+a"(o),
+          [pg] "+a"(pg)
+        : [k1] "d"(k1), [k2] "d"(k2), [n] "a"(16), [four] "a"(4)
+        : "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+    s->seed = x;
+    c->lp = (int16_t)(b >> 16);
+    c->bp = (int16_t)b;
+    c->hl = (int16_t)(h >> 16);
+}
+#else
+#define cp_band cp_band_c
+#define cp_room_run cp_room_c
+#define cp_burst_run cp_burst_c
+#define ma_run ma_run_c
+#endif
+
 /* A block of the clap or the maracas: the filters' coefficients when P1 or the tuning moved, the gains, the samples. */
 __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, uint32_t k16)
 {
@@ -2790,7 +3764,7 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
         return 1;
     }
     if (!cp_knots(s, params, g, &gr1, &th1)) return 0;
-    int16_t u[OPZ_BLOCK_FRAMES];
+    int16_t ub[OPZ_BLOCK_FRAMES + 3], *u = ub + 1;   /* spare values each side: the asm's loads run a step ahead */
     cp_band(s, u);
     if (s->pos) {
         cp_room_run(c, u, gr1);
@@ -2829,6 +3803,11 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
 #define MT_OFF (1 << 26)   /* the swing VCA's offset: 1 in V / 32, Q31 (OH's V, CY's low level) */
 #define MT_TOP 441000u     /* a swelled tail's length at most (samples) */
 
+/* 16-bit pairs in a word: the high half, the low half (sign-extended), a pair from its high and low values. */
+#define MT_LO(w) ((int32_t)(w) >> 16)
+#define MT_LH(w) ((int32_t)(int16_t)(w))
+#define MT_PK(l, h) ((int32_t)(((uint32_t)(l) << 16) | (uint16_t)(h)))
+
 /* A dial as a position, 0 .. 65536, its noon (byte 128) at 32768 exactly. */
 static int32_t dpos(int32_t d)
 {
@@ -2850,67 +3829,166 @@ __attribute__((noinline)) static int32_t mt_a3(const int16_t *t, int32_t w)
     return w < 32768 ? t[0] + (((t[1] - t[0]) * w) >> 15) : t[1] + (((t[2] - t[1]) * (w - 32768)) >> 15);
 }
 
-/* One square's edges this block into the steps d (Q12): from its phase ph at the block's first sample, a step at
- * each (up at the phase's wrap, down at MT_DUTY) on the first sample after it, with the polyBLEP residuals, before
- * the edge tau^2 / 2, after it -(1 - tau)^2 / 2 (tau: from the edge to that sample, Q15). th, tl: its high and low
- * halves (Q16 samples). Branch-free but for the loop: an edge on the block's last step writes d[64] and d[65]
- * (unused: the next block's level has its step; -d[65] is its residual on that block's first sample). */
-static inline __attribute__((always_inline)) void mt_edges(int32_t *d, uint32_t ph, uint32_t th, uint32_t tl)
+/* One square's edge at t (Q16 samples from the block's first sample) into the steps d (Q12): a step on the first
+ * sample after it, with the polyBLEP residuals, before the edge tau^2 / 2, after it -(1 - tau)^2 / 2 (tau: from the
+ * edge to that sample, Q15). up: the square is high (the edge falls). Returns the next edge's time (th, tl: the
+ * square's high and low halves, Q16 samples). An edge on the block's last step writes d[64] and d[65] (unused: the
+ * next block's level has its step; -d[65] is its residual on that block's first sample). */
+static inline __attribute__((always_inline)) uint32_t mt_edge(int32_t *d, uint32_t t, int32_t up, uint32_t th,
+                                                              uint32_t tl)
 {
-    int32_t up = ph < MT_DUTY;
-    uint32_t t = (uint32_t)opz_mul_q31((int32_t)((up ? MT_DUTY - ph : 0u - ph) >> 1), (int32_t)(th + tl));
-    uint32_t dh = tl - th;
-    while (t <= (OPZ_BLOCK_FRAMES << 16)) {
-        int32_t n = (int32_t)((t + 0xffffu) >> 16), m = -up;   /* m: -1 before a fall */
-        n = n < 1 ? 1 : n;
-        int32_t tau = (int32_t)((((uint32_t)n << 16) - t) >> 1);
-        tau = tau > 32767 ? 32767 : tau;
-        int32_t a = imul(tau, tau) >> 19, b = imul(32767 - tau, 32767 - tau) >> 19;
-        a = (a ^ m) - m;
-        b = (b ^ m) - m;
-        d[n - 1] += a;
-        d[n] += ((MT_U ^ m) - m) - a - b;
-        d[n + 1] += b;
-        t += th + (dh & (uint32_t)m);   /* a fall starts the low half, a rise the high one */
+    int32_t n = (int32_t)((t + 0xffffu) >> 16), m = -up;   /* m: -1 before a fall */
+    n = n < 1 ? 1 : n;
+    int32_t tau = (int32_t)((((uint32_t)n << 16) - t) >> 1);
+    tau = tau > 32767 ? 32767 : tau;
+    int32_t a = imul(tau, tau) >> 19, b = imul(32767 - tau, 32767 - tau) >> 19;
+    a = (a ^ m) - m;
+    b = (b ^ m) - m;
+    d[n - 1] += a;
+    d[n] += ((MT_U ^ m) - m) - a - b;
+    d[n + 1] += b;
+    return t + th + ((tl - th) & (uint32_t)m);   /* a fall starts the low half, a rise the high one */
+}
+
+/* A square's edges this block, from its phase ph at the block's first sample (up at the phase's wrap, down at
+ * MT_DUTY; up: ph < MT_DUTY, it is high); 1 if it ends the block high. On the Blackfin from t' = t - 64.0 - 1 (< 0
+ * while in the block): the edge's sample n = (t' >> 16) + 65, tau = (~t' & 0xffff) / 2, 1 - tau = (t' & 0xffff) / 2
+ * (t > 0; an edge at t = 0 first in C), the falls and rises unrolled. */
+static inline __attribute__((always_inline)) int32_t mt_edges(int32_t *d, uint32_t ph, int32_t up, uint32_t th,
+                                                               uint32_t tl)
+{
+    uint32_t t = (uint32_t)opz_mul_q31((int32_t)(((-up & MT_DUTY) - ph) >> 1), (int32_t)(th + tl));
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    if (__builtin_expect(!t, 0)) {
+        t = mt_edge(d, t, up, th, tl);
         up ^= 1;
     }
+    int32_t tb = (int32_t)(t - (OPZ_BLOCK_FRAMES << 16) - 1);
+    int32_t *pu = (int32_t *)up, *dn = d + 64;
+    __asm__ volatile(
+        "CC = %[up] == 0;\n\t"
+        "IF CC JUMP 5f;\n"
+        "4: CC = %[t] < 0;\n\t"
+        "IF !CC JUMP 7f;\n\t"
+        "R1 = %[t] >>> 16;\n\t"
+        "P1 = R1;\n\t"
+        "P1 = %[dn] + (P1 << 2);\n\t"
+        "R2 = ~%[t];\n\t"
+        "R2 = PACK (%[t].L, R2.L);\n\t"
+        "R2 = R2 >> 1 (V);\n\t"
+        "R3 = R2.H * R2.H, R2 = R2.L * R2.L (IS) || R1 = [P1] || NOP;\n\t"
+        "R2 = R2 >> 19 || R7 = [P1 + 8] || NOP;\n\t"
+        "R3 = R3 >> 19;\n\t"
+        "R1 = R1 - R2 (NS);\n\t"
+        "R7 = R7 - R3 (NS) || [P1] = R1 || NOP;\n\t"
+        "R2 = R2 + R3 (NS) || [P1 + 8] = R7 || NOP;\n\t"
+        "R2 = R2 - %[u] (NS) || R1 = [P1 + 4] || NOP;\n\t"
+        "R1 = R1 + R2;\n\t"
+        "%[t] = %[t] + %[tl] (NS) || [P1 + 4] = R1 || NOP;\n"
+        "5: CC = %[t] < 0;\n\t"
+        "IF !CC JUMP 6f;\n\t"
+        "R1 = %[t] >>> 16;\n\t"
+        "P1 = R1;\n\t"
+        "P1 = %[dn] + (P1 << 2);\n\t"
+        "R2 = ~%[t];\n\t"
+        "R2 = PACK (%[t].L, R2.L);\n\t"
+        "R2 = R2 >> 1 (V);\n\t"
+        "R3 = R2.H * R2.H, R2 = R2.L * R2.L (IS) || R1 = [P1] || NOP;\n\t"
+        "R2 = R2 >> 19 || R7 = [P1 + 8] || NOP;\n\t"
+        "R3 = R3 >> 19;\n\t"
+        "R1 = R1 + R2 (NS);\n\t"
+        "R7 = R7 + R3 (NS) || [P1] = R1 || NOP;\n\t"
+        "R2 = R2 + R3 (NS) || [P1 + 8] = R7 || NOP;\n\t"
+        "R2 = %[u] - R2 (NS) || R1 = [P1 + 4] || NOP;\n\t"
+        "R1 = R1 + R2;\n\t"
+        "%[t] = %[t] + %[th] (NS) || [P1 + 4] = R1 || NOP;\n\t"
+        "JUMP 4b;\n"
+        "6: %[up] = 0 (X);\n\t"
+        "JUMP 8f;\n"
+        "7: %[up] = 1 (X);\n"
+        "8:\n\t"
+        : [t] "+d"(tb), [up] "+a"(pu)
+        : [th] "d"(th), [tl] "d"(tl), [u] "d"(MT_U), [dn] "a"(dn)
+        : "R1", "R2", "R3", "R7", "P1", "CC", "memory");
+    return (int32_t)pu;
+#else
+    while (t <= (OPZ_BLOCK_FRAMES << 16)) {
+        t = mt_edge(d, t, up, th, tl);
+        up ^= 1;
+    }
+    return up;
+#endif
 }
+
+/* Per square: its high and low halves (Q16 samples) and its phase's step a block, for the pitch factor s_mt_mk (a
+ * memo of it alone, shared by the voices; 0: none yet). */
+static uint32_t s_mt_mk;
+static uint32_t s_mt_mh[6][3];
 
 /* The squares' pitch factor (Q16): P1 (+-6 semitones, the cowbell +-1 octave; noon the 808's) x the host's tuning,
- * capped (x 2, the cowbell x 4: the edges a block stay bounded); and 1 / it (x 2^24), made again when it moves. */
-__attribute__((noinline)) static uint32_t mt_kp(Metal *m, const uint32_t *params, uint32_t k16, int cb)
+ * capped (x 2, the cowbell x 4: the edges a block stay bounded), made when P1's dial or the tuning moves; the squares'
+ * memo made for it. */
+__attribute__((noinline)) static void mt_kp_make(Metal *m, uint32_t p1, uint32_t k16, int cb)
 {
-    int32_t p = dpos(dial(params[OPZ_P_P1])) - 32768;
+    int32_t p = dpos((int32_t)p1) - 32768;
     uint32_t kp = mulsat(k16, exp2q(cb ? p << 1 : p)), top = cb ? 262144u : 131072u;
-    kp = kp > top ? top : kp < 16384u ? 16384u : kp;
-    if (kp != m->kp) {
-        m->kp = kp;
-        m->rk = (int32_t)(div1(kp) << 9);   /* 2^31 / kp x 2^9 */
-    }
-    return kp;
+    m->kp = kp > top ? top : kp < 16384u ? 16384u : kp;
+    m->p1 = (uint16_t)p1;
+    m->k16 = k16;
 }
 
-/* Square i's steps this block (its phase advanced by kp's increment, its halves scaled by m->rk). */
-static inline __attribute__((always_inline)) void mt_sq(Metal *m, int32_t *d, int i, uint32_t kp)
+__attribute__((noinline)) static void mt_memo(uint32_t kp)
+{
+    int32_t rk = (int32_t)(div1(kp) << 9);   /* 2^31 / kp x 2^9 */
+    for (int i = 0; i < 6; i++) {
+        s_mt_mh[i][0] = (uint32_t)opz_mul_q31(s_mt_th7[i], rk);
+        s_mt_mh[i][1] = (uint32_t)opz_mul_q31(s_mt_tl7[i], rk);
+        s_mt_mh[i][2] = (uint32_t)opz_mul_q31(s_mt_inc4[i], (int32_t)(kp << 11)) << 6;
+    }
+    s_mt_mk = kp;
+}
+
+static inline __attribute__((always_inline)) void mt_kp(Metal *m, const uint32_t *params, uint32_t k16, int cb)
+{
+    uint32_t p1 = (uint32_t)dial(params[OPZ_P_P1]);
+    if (p1 != m->p1 || k16 != m->k16 || !m->kp) mt_kp_make(m, p1, k16, cb);
+    if (m->kp != s_mt_mk) mt_memo(m->kp);
+}
+
+/* Square i's steps this block, its phase advanced (up: it is high at the block's first sample); 1 if it ends the block
+ * high. */
+static inline __attribute__((always_inline)) int32_t mt_sq(Metal *m, int32_t *d, int i, int32_t up)
 {
     uint32_t ph = m->ph[i];
-    mt_edges(d, ph, (uint32_t)opz_mul_q31(s_mt_th7[i], m->rk), (uint32_t)opz_mul_q31(s_mt_tl7[i], m->rk));
-    m->ph[i] = ph + ((uint32_t)opz_mul_q31(s_mt_inc4[i], (int32_t)(kp << 11)) << 6);
+    m->ph[i] = ph + s_mt_mh[i][2];
+    return mt_edges(d, ph, up, s_mt_mh[i][0], s_mt_mh[i][1]);
+}
+
+/* Squares i0 .. i1 - 1's steps this block summed into d[0 .. 65] (Q12), from the residual carried from the last block
+ * (*r); returns their level at the block's first sample (U a square high), *le the one their steps reach; their
+ * phases advanced. The six's sum, or one of the cowbell's two. */
+__attribute__((noinline)) static int32_t mt_sqs(Metal *m, int32_t *d, int i0, int i1, int16_t *r, int32_t *le)
+{
+    int32_t lv = 0, lf = 0;
+    for (int j = 0; j < OPZ_BLOCK_FRAMES + 2; j++) d[j] = 0;
+    d[0] = *r;
+    d[1] = -*r;
+    for (int i = i0; i < i1; i++) {
+        int32_t up = m->ph[i] < MT_DUTY;
+        lv += -up & MT_U;
+        lf += -mt_sq(m, d, i, up) & MT_U;
+    }
+    *r = (int16_t)-d[OPZ_BLOCK_FRAMES + 1];
+    *le = lf;
+    return lv;
 }
 
 /* The six squares' sum this block as steps d[0 .. 63] (Q12); returns their level at the block's first sample
- * (centred on their mean); their phases advanced. */
-__attribute__((noinline)) static int32_t mt_six(Metal *m, int32_t *d, uint32_t kp)
+ * (centred on their mean), *le the one their steps reach (d[0 .. 65] summed onto it); their phases advanced. */
+static inline __attribute__((always_inline)) int32_t mt_six(Metal *m, int32_t *d, int32_t *le)
 {
-    int32_t lv = -MT_DC;
-    for (int j = 0; j < OPZ_BLOCK_FRAMES + 2; j++) d[j] = 0;
-    d[0] = m->r0;
-    d[1] = -m->r0;
-    for (int i = 0; i < 6; i++) {
-        lv += m->ph[i] < MT_DUTY ? MT_U : 0;
-        mt_sq(m, d, i, kp);
-    }
-    m->r0 = (int16_t)-d[OPZ_BLOCK_FRAMES + 1];
+    int32_t lv = mt_sqs(m, d, 0, 6, &m->r0, le) - MT_DC;
+    *le -= MT_DC;
     return lv;
 }
 
@@ -2919,19 +3997,23 @@ __attribute__((noinline)) static int32_t mt_six(Metal *m, int32_t *d, uint32_t k
 __attribute__((noinline)) static void mt_ramps(Metal *m, int32_t raw, int32_t fa, int32_t *es, int16_t *keep, int att)
 {
     int32_t r0 = *keep, at = att ? m->at : 0;
-    fract32 f = fa << 16;
     raw = clampi(raw, 0, 32767);
-    if (at == OPZ_ONE) r0 = raw;   /* the hit's first block */
-    for (int k = 0; k <= 4; k++) {
-        int32_t v = r0 + (((raw - r0) * k) >> 2);
-        if (at) {
-            v -= (v * (at >> 16)) >> 15;
-            if (k < 4) at = opz_mul_q31(at, f);
-        }
-        es[k] = v;
-    }
-    if (att) m->at = at > (1 << 16) ? at : 0;
     *keep = (int16_t)raw;
+    if (at == OPZ_ONE) r0 = raw;   /* the hit's first block */
+    int32_t dr = raw - r0;
+    es[0] = r0;
+    es[1] = r0 + (dr >> 2);
+    es[2] = r0 + (dr >> 1);
+    es[3] = r0 + ((dr * 3) >> 2);
+    es[4] = raw;
+    if (!at) return;
+    fract32 f = fa << 16;   /* the attack's factors stay > 0: at too */
+    for (int k = 0; k < 4; k++) {
+        es[k] -= imul(es[k], at >> 16) >> 15;
+        at = opz_mul_q31(at, f);
+    }
+    es[4] -= imul(es[4], at >> 16) >> 15;
+    m->at = at > (1 << 16) ? at : 0;
 }
 
 /* The reversed swell's place at this block's end: the forward time it plays (the tail lt squeezed into ls; m->t
@@ -2974,55 +4056,57 @@ static uint32_t mt_tau(int32_t l) { return exp2q((l - 4096) << 8); }
 /* ln of a value in Q8 log2 (from its Q of q bits) as Q16. */
 static int32_t mt_ln(uint32_t v, int q) { return ((log2_q8(v) - (q << 8)) * 45426) >> 8; }
 
-/* ---- the shared passes ---------------------------------------------------------------------------------------
- * On the Blackfin in asm (each filter's states in the accumulators), the same bits as the C (OTOH_NO_ASM): 16-bit values
- * and Q13 coefficients, products 2ab summed at 32 bits; a value back to 16 bits from Q14 is saturated, as the
- * Blackfin's (v << 2, saturated) >> 16 (MT_SAT14). Buffers hold one 16-bit value a word: the band passes' in the low
- * half, the high-passes' in the high half (in C: the value). */
+/* ---- the passes ---------------------------------------------------------------------------------------------
+ * On the Blackfin in asm, the same bits as their C twins (OTOH_NO_ASM): 16-bit values and Q13 coefficients, products
+ * 2ab summed at 32 bits; a value back to 16 bits from Q14 is saturated, as the Blackfin's (v << 2, saturated) >> 16
+ * (MT_SAT14). Loads and stores ride in the arithmetic's parallel slots, a sample's next input loaded ahead: the hats'
+ * and the cowbell's passes run in place on their steps' array (its two spare words take the read past the end).
+ * Buffers hold one 16-bit value a word: in asm the band-passes' in the low half, the high-passes' in the high half
+ * (in C: the value). */
 
 /* (v << 2, saturated) >> 16: v / 2^14 saturated to 16 bits. */
 #define MT_SAT14(v) ((v) > 0x1fffffff ? 32767 : (v) < -0x20000000 ? -32768 : (v) >> 14)
 
-/* A band-pass (c: b0, a1, a2, Q13; transposed direct form 2, its states f[0 .. 1]) on the squares' sum (its steps d
- * from S, Q12), then the swing VCA (u = KU y / 2^12 + BU, saturated, then u (0.75 - u^2 / 4)) into o (Q15, +-16384). */
-__attribute__((noinline)) static void mt_band(int32_t *f, const int32_t *d, int32_t S, const int16_t *c, int32_t ku,
-                                              int32_t bu, fract32 *o)
+/* A band-pass (k0: b0, -b0; k1: a1, a2; Q13; transposed direct form 2, its states f[0 .. 1]) on the squares' sum
+ * (its steps d from S, Q12), then the swing VCA (u = KU y / 2^12 + BU, saturated, then u (0.75 - u^2 / 4)), in place
+ * (Q15, +-16384; d[64] is read). On the Blackfin KU rides in the sum's high half. */
+static inline __attribute__((always_inline)) void mt_band(int32_t *f, int32_t *d, int32_t S, uint32_t k0, uint32_t k1,
+                                                           int32_t ku, int32_t bu)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-    uint32_t k0 = ((uint32_t)(uint16_t)-c[0] << 16) | (uint16_t)c[0];   /* b0, -b0 */
-    uint32_t k1 = ((uint32_t)(uint16_t)c[2] << 16) | (uint16_t)c[1];    /* a1, a2 */
-    uint32_t kb = (24576u << 16) | (uint16_t)bu;
+    uint32_t kb = (24576u << 16) | (uint16_t)bu, sk = ((uint32_t)ku << 16) | (uint16_t)S;
+    int32_t *o = d, n;
     __asm__ volatile(
         "R0 = [%[f]];\n\t"
         "A0 = R0;\n\t"
         "R0 = [%[f] + 4];\n\t"
         "A1 = R0;\n\t"
-        "P1 = 64 (X);\n\t"
-        "LSETUP (1f, 2f) LC0 = P1;\n"
-        "1: R0 = [%[d]++];\n\t"
-        "%[S] = %[S] + R0;\n\t"
-        "R2 = (A0 += %[S].L * %[k0].L);\n\t"
+        "R3 = [%[d]++];\n\t"
+        "%[S].L = %[S].L + R3.L (NS);\n\t"
+        "%[n] = 64 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R2 = (A0 += %[S].L * %[k0].L);\n\t"
         "A0 = A1;\n\t"
-        "A1 = %[S].L * %[k0].H;\n\t"
+        "A1 = %[S].L * %[k0].H || R3 = [%[d]++] || NOP;\n\t"
         "R2 = R2 << 2 (S);\n\t"
         "A1 -= R2.H * %[k1].H, A0 -= R2.H * %[k1].L;\n\t"
-        "R1 = R2.H * %[ku].L (IS);\n\t"
+        "R1 = R2.H * %[S].H (IS);\n\t"
         "R1 = R1 << 4 (S);\n\t"
         "R1.H = R1.H + %[kb].L (S);\n\t"
         "R0.L = R1.H * R1.H (T);\n\t"
         "R0.L = R0.L >>> 2;\n\t"
         "R0.L = %[kb].H - R0.L (S);\n\t"
         "R0.L = R1.H * R0.L (T);\n"
-        "2: [%[o]++] = R0;\n\t"
+        "2: %[S].L = %[S].L + R3.L (NS) || [%[o]++] = R0 || NOP;\n\t"
         "R0 = A0;\n\t"
         "[%[f]] = R0;\n\t"
         "R1 = A1;\n\t"
         "[%[f] + 4] = R1;\n\t"
-        : [S] "+d"(S), [d] "+a"(d), [o] "+a"(o)
-        : [f] "a"(f), [k0] "d"(k0), [k1] "d"(k1), [ku] "d"(ku), [kb] "d"(kb)
-        : "R0", "R1", "R2", "P1", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+        : [S] "+d"(sk), [d] "+a"(d), [o] "+a"(o), [n] "=&a"(n)
+        : [f] "a"(f), [k0] "d"(k0), [k1] "d"(k1), [kb] "d"(kb)
+        : "R0", "R1", "R2", "R3", "A0", "A1", "LC0", "LT0", "LB0", "memory");
 #else
-    int32_t s1 = f[0], s2 = f[1], b0 = c[0], a1 = c[1], a2 = c[2];
+    int32_t s1 = f[0], s2 = f[1], b0 = MT_LH(k0), a1 = MT_LH(k1), a2 = MT_LO(k1);
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         S += d[j];
         int32_t p = mul16(b0, S), y = MT_SAT14(p + s1), u = imul(ku, y), v;
@@ -3030,45 +4114,44 @@ __attribute__((noinline)) static void mt_band(int32_t *f, const int32_t *d, int3
         s2 = mul16(-b0, S) - mul16(a2, y);
         u = clampi(clampi(u >> 12, -32768, 32767) + bu, -32768, 32767);
         CLIP2(u, v);
-        o[j] = v;
+        d[j] = v;
     }
     f[0] = s1;
     f[1] = s2;
 #endif
 }
 
-/* A high-pass (c: b0, a1, a2, Q13; states f[0 .. 1]) on x in place (16-bit). */
-__attribute__((noinline)) static void mt_hp(int32_t *f, const int16_t *c, fract32 *x)
+/* A high-pass (h: b0, 2 b0; k: a1, a2; Q13; states f[0 .. 1]) on x in place (16-bit; x[64] is read). */
+static inline __attribute__((always_inline)) void mt_hp(int32_t *f, uint32_t h, uint32_t k, fract32 *x)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-    uint32_t h = ((uint32_t)(uint16_t)(2 * c[0]) << 16) | (uint16_t)c[0];   /* b0, 2 b0 */
-    uint32_t k = ((uint32_t)(uint16_t)c[2] << 16) | (uint16_t)c[1];         /* a1, a2 */
+    fract32 *o = x;
+    int32_t n;
     __asm__ volatile(
         "R0 = [%[f]];\n\t"
         "A0 = R0;\n\t"
         "R0 = [%[f] + 4];\n\t"
         "A1 = R0;\n\t"
-        "P1 = 64 (X);\n\t"
-        "LSETUP (1f, 2f) LC0 = P1;\n"
-        "1: R0 = [%[x]];\n\t"
-        "R2 = (A0 += R0.L * %[h].L);\n\t"
+        "R0 = [%[x]++];\n\t"
+        "%[n] = 64 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R2 = (A0 += R0.L * %[h].L);\n\t"
         "A0 = A1;\n\t"
-        "A1 = R0.L * %[h].L, A0 -= R0.L * %[h].H;\n\t"
-        "R2 = R2 << 2 (S);\n\t"
-        "A1 -= R2.H * %[k].H, A0 -= R2.H * %[k].L;\n"
-        "2: [%[x]++] = R2;\n\t"
+        "A1 = R0.L * %[h].L, A0 -= R0.L * %[h].H || R0 = [%[x]++] || NOP;\n\t"
+        "R2 = R2 << 2 (S);\n"
+        "2: A1 -= R2.H * %[k].H, A0 -= R2.H * %[k].L || [%[o]++] = R2 || NOP;\n\t"
         "R0 = A0;\n\t"
         "[%[f]] = R0;\n\t"
         "R1 = A1;\n\t"
         "[%[f] + 4] = R1;\n\t"
-        : [x] "+a"(x)
+        : [x] "+a"(x), [o] "+a"(o), [n] "=&a"(n)
         : [f] "a"(f), [h] "d"(h), [k] "d"(k)
-        : "R0", "R1", "R2", "P1", "A0", "A1", "LC0", "LT0", "LB0", "memory");
+        : "R0", "R1", "R2", "A0", "A1", "LC0", "LT0", "LB0", "memory");
 #else
-    int32_t s1 = f[0], s2 = f[1], h0 = c[0], a1 = c[1], a2 = c[2];
+    int32_t s1 = f[0], s2 = f[1], h0 = MT_LH(h), a1 = MT_LH(k), a2 = MT_LO(k);
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         int32_t p = mul16(h0, x[j]), y = MT_SAT14(p + s1);
-        s1 = s2 - mul16(2 * h0, x[j]) - mul16(a1, y);
+        s1 = s2 - mul16(MT_LO(h), x[j]) - mul16(a1, y);
         s2 = p - mul16(a2, y);
         x[j] = y;
     }
@@ -3076,13 +4159,6 @@ __attribute__((noinline)) static void mt_hp(int32_t *f, const int16_t *c, fract3
     f[1] = s2;
 #endif
 }
-
-/* The value a high-pass left in a buffer's word. */
-#if defined(__bfin__) && !defined(OTOH_NO_ASM)
-#define MT_HI(w) ((w) >> 16)
-#else
-#define MT_HI(w) (w)
-#endif
 
 /* ---- the hats -------------------------------------------------------------------------------------------------- */
 
@@ -3115,7 +4191,7 @@ __attribute__((noinline)) static int mt_env_oh(State *s, const uint32_t *params,
             uint32_t T = mt_swell_t(s);
             fract32 v = T < (uint32_t)tk ? ekl(T, l1)
                                          : opz_mul_q31(ekl((uint32_t)tk, l1), ekl(T - (uint32_t)tk, MT_OH_T2));
-            m->e[0] = opz_mul_q31(mt_a3(s_mt_oh_v0, m->aw) << 16, v);
+            m->e[0] = opz_mul_q31(m->ga << 16, v);
             m->dk = -1;
         } else {
             m->fac[0] = decay64(l1);
@@ -3149,7 +4225,7 @@ __attribute__((noinline)) static int mt_env_ch(State *s, const uint32_t *params,
         }
         m->e[0] = opz_mul_q31(m->e[0], m->fac[0]);
     }
-    int32_t raw = (mt_a3(s_mt_ch_g, m->aw) * (m->e[0] >> 16)) >> 15;
+    int32_t raw = (m->ga * (m->e[0] >> 16)) >> 15;
     mt_ramps(m, raw, MT_CH_FA, es, &m->eh, 1);
     return ((uint32_t)raw << 16) > (uint32_t)silence_level();
 }
@@ -3166,40 +4242,57 @@ static void mt_row(const int16_t (*t)[6], int32_t p, int16_t *c)
 }
 
 /* The hats' last pass: a first-order high-pass (a1; its gain is in the envelope's; g[0] its last input, g[1] its last
- * output) on x, times the envelope's ramps (es: every 16 samples, Q15), into s_buf. */
-__attribute__((noinline)) static void mt_hat_out(int16_t *g, int32_t a1, fract32 *x, const int32_t *es)
+ * output) on x (x[64] is read), times the envelope's ramps (es: every 16 samples, Q15), into s_buf. On the Blackfin
+ * two samples a turn, the input and the last one trading registers. */
+static inline __attribute__((always_inline)) void mt_hat_out(int16_t *g, int32_t a1, const fract32 *x,
+                                                             const int32_t *es)
 {
-    int32_t p1 = g[0], w1 = g[1];
     fract32 *o = s_buf;
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    int32_t p1 = g[0] << 16, aw = (int32_t)(((uint32_t)a1 << 16) | (uint16_t)g[1]), n;
+    __asm__ volatile(
+        "R0 = [%[x]++];\n\t"
+        "%[n] = 4 (X);\n\t"
+        "LSETUP (3f, 4f) LC1 = %[n];\n\t"
+        "%[n] = 8 (X);\n"
+        "3: R1 = [%[es]++];\n\t"
+        "R3 = R1 << 16;\n\t"
+        "R2 = [%[es]];\n\t"
+        "R2 = R2 - R1;\n\t"
+        "R2 <<= 16;\n\t"
+        "R7 = R2 >>> 4;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R1.L = R0.H - %[p].H (S) || %[p] = [%[x]++] || NOP;\n\t"
+        "R2.L = %[aw].H * %[aw].L (T);\n\t"
+        "%[aw].L = R1.L + R2.L (S);\n\t"
+        "R2 = R3.H * %[aw].L;\n\t"
+        "R3 = R3 + R7 (NS) || [%[o]++] = R2 || NOP;\n\t"
+        "R1.L = %[p].H - R0.H (S) || R0 = [%[x]++] || NOP;\n\t"
+        "R2.L = %[aw].H * %[aw].L (T);\n\t"
+        "%[aw].L = R1.L + R2.L (S);\n\t"
+        "R2 = R3.H * %[aw].L;\n"
+        "2: R3 = R3 + R7 (NS) || [%[o]++] = R2 || NOP;\n"
+        "4: NOP;\n\t"
+        : [x] "+a"(x), [o] "+a"(o), [es] "+a"(es), [p] "+d"(p1), [aw] "+d"(aw), [n] "=&a"(n)
+        :
+        : "R0", "R1", "R2", "R3", "R7", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+    g[0] = (int16_t)(p1 >> 16);
+    g[1] = (int16_t)aw;
+#else
+    int32_t p1 = g[0], w1 = g[1];
     for (int q = 0; q < 4; q++) {
         int32_t e = es[q] << 16, de = ((es[q + 1] - es[q]) << 16) >> 4;
-#if defined(__bfin__) && !defined(OTOH_NO_ASM)
-        __asm__ volatile(
-            "P1 = 16 (X);\n\t"
-            "LSETUP (1f, 2f) LC0 = P1;\n"
-            "1: R0 = [%[x]++];\n\t"
-            "R1.L = R0.H - %[p1].L (S);\n\t"
-            "R2.L = %[a1].L * %[w1].L (T);\n\t"
-            "%[w1].L = R1.L + R2.L (S);\n\t"
-            "%[p1] = R0 >>> 16;\n\t"
-            "R2 = %[e].H * %[w1].L;\n\t"
-            "[%[o]++] = R2;\n"
-            "2: %[e] = %[e] + %[de];\n\t"
-            : [x] "+a"(x), [o] "+a"(o), [p1] "+d"(p1), [w1] "+d"(w1), [e] "+d"(e)
-            : [a1] "d"(a1), [de] "d"(de)
-            : "R0", "R1", "R2", "P1", "LC0", "LT0", "LB0", "memory");
-#else
         for (int j = 0; j < 16; j++) {
-            int32_t h = MT_HI(*x++), w = clampi(clampi(h - (int16_t)p1, -32768, 32767) + M16(a1, w1), -32768, 32767);
+            int32_t h = *x++, w = clampi(clampi(h - (int16_t)p1, -32768, 32767) + M16(a1, w1), -32768, 32767);
             p1 = h;
             w1 = w;
             *o++ = mul16(e >> 16, w);
             e += de;
         }
-#endif
     }
     g[0] = (int16_t)p1;
     g[1] = (int16_t)w1;
+#endif
 }
 
 /* The hats' block: the six squares, the high band and its VCA (states f[0 .. 1]), their high-pass (f[2 .. 3]; P2 moves
@@ -3208,14 +4301,23 @@ __attribute__((noinline)) static int mt_hat(State *s, const uint32_t *params, ui
 {
     Metal *m = &s->u.mt;
     int oh = s->sound == OH;
-    int32_t d[OPZ_BLOCK_FRAMES + 2], es[5];
-    int16_t c[6];
-    int32_t S = mt_six(m, d, mt_kp(m, params, k16, 0));
-    mt_row(oh ? s_mt_oh_f : s_mt_ch_f, dpos(dial(params[OPZ_P_P2])), c);
+    int32_t d[OPZ_BLOCK_FRAMES + 2], es[5], le;
+    uint32_t p2 = (uint32_t)dial(params[OPZ_P_P2]) + 1;
+    mt_kp(m, params, k16, 0);
+    int32_t S = mt_six(m, d, &le);
+    if (p2 != (uint32_t)m->f[8]) {   /* P2 moved: its row, packed for the passes (f[4 .. 7]; f[8]: P2's dial + 1) */
+        int16_t c[6];
+        mt_row(oh ? s_mt_oh_f : s_mt_ch_f, dpos((int32_t)p2 - 1), c);
+        m->f[4] = MT_PK(-c[0], c[0]);
+        m->f[5] = MT_PK(c[2], c[1]);
+        m->f[6] = MT_PK(2 * c[3], c[3]);
+        m->f[7] = MT_PK(c[5], c[4]);
+        m->f[8] = (int32_t)p2;
+    }
     int alive = oh ? mt_env_oh(s, params, hold, es) : mt_env_ch(s, params, hold, es);
-    mt_band(m->f, d, S, c, MT_KU, MT_BU, s_tmp);
-    mt_hp(m->f + 2, c + 3, s_tmp);
-    mt_hat_out(m->g, oh ? MT_OH_HP1 : MT_CH_HP1, s_tmp, es);
+    mt_band(m->f, d, S, (uint32_t)m->f[4], (uint32_t)m->f[5], MT_KU, MT_BU);
+    mt_hp(m->f + 2, (uint32_t)m->f[6], (uint32_t)m->f[7], d);
+    mt_hat_out(m->g, oh ? MT_OH_HP1 : MT_CH_HP1, d, es);
     return alive || m->at || mt_swell(s);
 }
 
@@ -3279,77 +4381,220 @@ __attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params,
         m->f[9] = (int32_t)((uint32_t)marks5(s_mt_cy_gl, tn) << 16 | g2);
         m->spare = (int16_t)(tn >> 1);
     }
-    int32_t hi = ((m->f[8] & 0xffff) * (m->e[0] >> 16) + (m->f[8] >> 16) * (m->e[1] >> 16) +
-                  (m->f[9] & 0xffff) * (m->e[2] >> 16)) >> 15;
-    int32_t lv = ((mt_a3(s_mt_cy_v3, aw) * (m->e[4] >> 16)) >> 8) - 32768;   /* V3 R - 1, Q15 */
+    /* the levels (< 2^15) times the terms (Q15): 16-bit products */
+    int32_t hi = (imul(m->f[8], m->e[0] >> 16) + imul(m->f[8] >> 16, m->e[1] >> 16) + imul(m->f[9], m->e[2] >> 16)) >>
+                 15;
+    int32_t lv = (imul(m->ga, m->e[4] >> 16) >> 8) - 32768;   /* V3 R - 1, Q15 */
     int32_t lo = lv > 0 ? ((m->f[9] >> 16) * lv) >> 19 : 0;
-    mt_ramps(m, hi, m->at ? marks5(s_mt_cy_fa, tn) : 0, eh, &m->eh, 1);
+    int32_t fa = 0;
+    if (m->at) {   /* the attack's factor (f[7]: P2's dial, the factor; 0: none yet) */
+        uint32_t pd = (uint32_t)dial(params[OPZ_P_P2]) << 16;
+        if ((m->f[7] & 0xffff0000u) != pd || !m->f[7]) m->f[7] = (int32_t)(pd | (uint32_t)marks5(s_mt_cy_fa, tn));
+        fa = m->f[7] & 0xffff;
+    }
+    mt_ramps(m, hi, fa, eh, &m->eh, 1);
     mt_ramps(m, lo, 0, el, &m->el, 0);
     return ((uint32_t)(hi + lo) << 16) > (uint32_t)silence_level() || m->e[3] > (1 << 27);
 }
 
-/* The cymbal's last pass: the low path's low-pass (q, in g[0]) and first-order high-pass (the output stage's
- * differentiator, on the low-pass's steps; its last output in g[1]), then the high path (h) and the low one (l) times
- * their envelopes' ramps (eh, el: every 16 samples, Q15), into s_buf (h may be s_buf). */
-__attribute__((noinline)) static void mt_cy_out(int16_t *g, fract32 *h, fract32 *l, const int32_t *eh,
-                                                const int32_t *el)
+/* The cymbal's two paths run side by side, a 16-bit pair a word (the low path's value high, the high path's low;
+ * s_mt_cy_k: their coefficients so), in direct form 1: the same bits as the transposed form, the coefficients
+ * fixed. The bands' input b0 (S[n] - S[n - 2]) is b0 (d[n] + d[n - 1]), the squares' steps (d[-1], d[0] made up from
+ * the last block's last two sums, f[6]). Histories (the older first): the bands' outputs f[0 .. 1], the VCAs'
+ * f[2 .. 3], the high-passes' f[4 .. 5]. On the Blackfin two samples a turn, their histories trading registers. */
+
+/* The bands and their VCAs (u = KU y / 2^12 + BU, saturated, then u (0.75 - u^2 / 4)) into v (pairs). */
+static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const int32_t *d, fract32 *v)
 {
-    int32_t q = g[0], z = g[1];
-    fract32 *o = s_buf;
-    for (int k = 0; k < 4; k++) {
-        int32_t da = (eh[k + 1] - eh[k]) >> 4, db = (el[k + 1] - el[k]) >> 4;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-        uint32_t qz = ((uint32_t)z << 16) | (uint16_t)q, e = ((uint32_t)el[k] << 16) | (uint16_t)eh[k];
-        uint32_t de = ((uint32_t)db << 16) | (uint16_t)da, c = ((uint32_t)MT_CY_HP << 16) | MT_CY_LP;
-        __asm__ volatile(
-            "P1 = 16 (X);\n\t"
-            "LSETUP (1f, 2f) LC0 = P1;\n"
-            "1: R0 = [%[h]++];\n\t"
-            "R1 = [%[l]++];\n\t"
-            "R2.L = R1.H - %[qz].L (S);\n\t"
-            "R2.L = R2.L * %[c].L (T);\n\t"
-            "%[qz].L = %[qz].L + R2.L (S);\n\t"
-            "R3.L = %[c].H * %[qz].H (T);\n\t"
-            "%[qz].H = R2.L + R3.L (S);\n\t"
-            "A0 = %[e].L * R0.H;\n\t"
-            "R2 = (A0 += %[e].H * %[qz].H);\n\t"
-            "%[e] = %[e] +|+ %[de];\n"
-            "2: [%[o]++] = R2;\n\t"
-            : [h] "+a"(h), [l] "+a"(l), [o] "+a"(o), [qz] "+d"(qz), [e] "+d"(e)
-            : [de] "d"(de), [c] "d"(c)
-            : "R0", "R1", "R2", "R3", "P1", "A0", "LC0", "LT0", "LB0", "memory");
-        q = (int16_t)qz;
-        z = (int16_t)(qz >> 16);
+    const int32_t *d1 = d - 1;
+    int32_t n;
+    __asm__ volatile(
+        "R6 = [%[f]];\n\t"
+        "R5 = [%[f] + 4];\n\t"
+        "R7 = [%[k] + 20];\n\t"
+        "R4 = [%[k]];\n\t"
+        "R2 = [%[d0]++];\n\t"
+        "R3 = [%[d1]++];\n\t"
+        "R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || NOP;\n\t"
+        "%[n] = 32 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: A1 = R2.L * R4.H, A0 = R2.L * R4.L || R1 = [%[k] + 8] || NOP;\n\t"
+        "A1 -= R5.H * R0.H, A0 -= R5.L * R0.L || R4 = [%[k] + 12] || NOP;\n\t"
+        "R3 = (A1 -= R6.H * R1.H), R2 = (A0 -= R6.L * R1.L);\n\t"
+        "R2 = R2 << 2 (S);\n\t"
+        "R3 = R3 << 2 (S);\n\t"
+        "R6 = PACK (R3.H, R2.H);\n\t"
+        "R1 = R6.H * R4.H, R0 = R6.L * R4.L (IS) || R4 = [%[k] + 16] || R2 = [%[d0]++];\n\t"
+        "R0 = R0 << 4 (S) || R3 = [%[d1]++] || NOP;\n\t"
+        "R1 = R1 << 4 (S);\n\t"
+        "R0 = PACK (R1.H, R0.H);\n\t"
+        "R0 = R0 +|+ R4 (S) || R4 = [%[k]] || NOP;\n\t"
+        "R1.H = R0.H * R0.H, R1.L = R0.L * R0.L (T);\n\t"
+        "R1 = R1 >>> 2 (V);\n\t"
+        "R1 = R7 -|- R1 (S);\n\t"
+        "R1.H = R0.H * R1.H, R1.L = R0.L * R1.L (T);\n\t"
+        "R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || [%[v]++] = R1;\n\t"
+        "A1 = R2.L * R4.H, A0 = R2.L * R4.L || R1 = [%[k] + 8] || NOP;\n\t"
+        "A1 -= R6.H * R0.H, A0 -= R6.L * R0.L || R4 = [%[k] + 12] || NOP;\n\t"
+        "R3 = (A1 -= R5.H * R1.H), R2 = (A0 -= R5.L * R1.L);\n\t"
+        "R2 = R2 << 2 (S);\n\t"
+        "R3 = R3 << 2 (S);\n\t"
+        "R5 = PACK (R3.H, R2.H);\n\t"
+        "R1 = R5.H * R4.H, R0 = R5.L * R4.L (IS) || R4 = [%[k] + 16] || R2 = [%[d0]++];\n\t"
+        "R0 = R0 << 4 (S) || R3 = [%[d1]++] || NOP;\n\t"
+        "R1 = R1 << 4 (S);\n\t"
+        "R0 = PACK (R1.H, R0.H);\n\t"
+        "R0 = R0 +|+ R4 (S) || R4 = [%[k]] || NOP;\n\t"
+        "R1.H = R0.H * R0.H, R1.L = R0.L * R0.L (T);\n\t"
+        "R1 = R1 >>> 2 (V);\n\t"
+        "R1 = R7 -|- R1 (S);\n\t"
+        "R1.H = R0.H * R1.H, R1.L = R0.L * R1.L (T);\n"
+        "2: R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || [%[v]++] = R1;\n\t"
+        "[%[f]] = R6;\n\t"
+        "[%[f] + 4] = R5;\n\t"
+        : [d0] "+b"(d), [d1] "+b"(d1), [v] "+b"(v), [n] "=&a"(n)
+        : [f] "a"(f), [k] "a"(s_mt_cy_k)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "A0", "A1", "LC0", "LT0", "LB0", "memory");
 #else
-        int32_t a = eh[k], b = el[k];
-        for (int j = 0; j < 16; j++) {
-            int32_t dq = M16(clampi(MT_HI(*l++) - q, -32768, 32767), MT_CY_LP);
-            q = clampi(q + dq, -32768, 32767);
-            z = clampi(dq + M16(MT_CY_HP, z), -32768, 32767);
-            *o++ = mul16(a, MT_HI(*h++)) + mul16(b, z);
-            a = (int16_t)(a + da);
-            b = (int16_t)(b + db);
+    const uint32_t *k = s_mt_cy_k;
+    int32_t y2 = f[0], y1 = f[1];
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
+        int32_t w = (int16_t)(d[j] + d[j - 1]), y[2], o[2];
+        for (int p = 0; p < 2; p++) {   /* p 0: the high path (the low halves), 1: the low path */
+            int sh = 16 * p;
+            int32_t b0 = (int16_t)(k[0] >> sh), a1 = (int16_t)(k[1] >> sh), a2 = (int16_t)(k[2] >> sh);
+            int32_t r = mul16(b0, w) - mul16(a1, (int16_t)(y1 >> sh)) - mul16(a2, (int16_t)(y2 >> sh));
+            int32_t u = imul((int16_t)(k[3] >> sh), y[p] = MT_SAT14(r));
+            u = clampi(clampi(u >> 12, -32768, 32767) + (int16_t)(k[4] >> sh), -32768, 32767);
+            CLIP2(u, o[p]);
         }
-#endif
+        y2 = y1;
+        y1 = MT_PK(y[1], y[0]);
+        v[j] = MT_PK(o[1], o[0]);
     }
-    g[0] = (int16_t)q;
-    g[1] = (int16_t)z;
+    f[0] = y2;
+    f[1] = y1;
+#endif
 }
 
-/* The cymbal's block: the six squares through the high band, its VCA and high-pass (states f[0 .. 3]) into s_buf,
- * through the low band, its VCA and high-pass (f[4 .. 7]) into s_tmp, then the low path's low- and high-pass (g[0],
- * g[1]) and the envelopes. */
+/* The high-passes, the low path's low-pass (q, g[0]) and first-order high-pass (the output stage's differentiator on
+ * the low-pass's steps; its last output g[1]), then the two paths times their envelopes' ramps (e: per 16 samples
+ * the pair of their starts (Q15), the pair of their steps a sample), from v into s_buf. */
+static inline __attribute__((always_inline)) void mt_cy_hps(int32_t *f, int16_t *g, const fract32 *v, const int32_t *e)
+{
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    fract32 *o = s_buf;
+    int32_t n;
+    __asm__ volatile(
+        "R5 = [%[f] + 8];\n\t"
+        "R4 = [%[f] + 12];\n\t"
+        "R7 = [%[f] + 16];\n\t"
+        "R6 = [%[f] + 20];\n\t"
+        "R0 = [%[g]];\n\t"
+        "R3 = [%[k] + 24];\n\t"
+        "%[n] = 4 (X);\n\t"
+        "LSETUP (3f, 4f) LC1 = %[n];\n\t"
+        "%[n] = 8 (X);\n"
+        "3: R1 = [%[e]++];\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: A1 = R5.H * R3.H, A0 = R5.L * R3.L || R2 = [%[k] + 28] || R5 = [%[v]++];\n\t"
+        "A1 += R5.H * R3.H, A0 += R5.L * R3.L || R3 = [%[k] + 32] || NOP;\n\t"
+        "A1 -= R4.H * R2.H, A0 -= R4.L * R2.L || R2 = [%[k] + 36] || NOP;\n\t"
+        "A1 -= R6.H * R3.H, A0 -= R6.L * R3.L;\n\t"
+        "R3 = (A1 -= R7.H * R2.H), R2 = (A0 -= R7.L * R2.L);\n\t"
+        "R2 = R2 << 2 (S);\n\t"
+        "R3 = R3 << 2 (S);\n\t"
+        "R7 = PACK (R3.H, R2.H) || R3 = [%[k] + 40] || NOP;\n\t"
+        "R2.L = R7.H - R0.L (S);\n\t"
+        "R2.L = R2.L * R3.L (T);\n\t"
+        "R0.L = R0.L + R2.L (S);\n\t"
+        "R3.L = R3.H * R0.H (T);\n\t"
+        "R0.H = R2.L + R3.L (S);\n\t"
+        "A0 = R1.L * R7.L || R3 = [%[e]] || NOP;\n\t"
+        "R2 = (A0 += R1.H * R0.H);\n\t"
+        "R1 = R1 +|+ R3 || R3 = [%[k] + 24] || [%[o]++] = R2;\n\t"
+        "A1 = R4.H * R3.H, A0 = R4.L * R3.L || R2 = [%[k] + 28] || R4 = [%[v]++];\n\t"
+        "A1 += R4.H * R3.H, A0 += R4.L * R3.L || R3 = [%[k] + 32] || NOP;\n\t"
+        "A1 -= R5.H * R2.H, A0 -= R5.L * R2.L || R2 = [%[k] + 36] || NOP;\n\t"
+        "A1 -= R7.H * R3.H, A0 -= R7.L * R3.L;\n\t"
+        "R3 = (A1 -= R6.H * R2.H), R2 = (A0 -= R6.L * R2.L);\n\t"
+        "R2 = R2 << 2 (S);\n\t"
+        "R3 = R3 << 2 (S);\n\t"
+        "R6 = PACK (R3.H, R2.H) || R3 = [%[k] + 40] || NOP;\n\t"
+        "R2.L = R6.H - R0.L (S);\n\t"
+        "R2.L = R2.L * R3.L (T);\n\t"
+        "R0.L = R0.L + R2.L (S);\n\t"
+        "R3.L = R3.H * R0.H (T);\n\t"
+        "R0.H = R2.L + R3.L (S);\n\t"
+        "A0 = R1.L * R6.L || R3 = [%[e]] || NOP;\n\t"
+        "R2 = (A0 += R1.H * R0.H);\n"
+        "2: R1 = R1 +|+ R3 || R3 = [%[k] + 24] || [%[o]++] = R2;\n"
+        "4: %[e] += 4;\n\t"
+        "[%[f] + 8] = R5;\n\t"
+        "[%[f] + 12] = R4;\n\t"
+        "[%[f] + 16] = R7;\n\t"
+        "[%[f] + 20] = R6;\n\t"
+        "[%[g]] = R0;\n\t"
+        : [v] "+b"(v), [o] "+b"(o), [e] "+a"(e), [n] "=&a"(n)
+        : [f] "a"(f), [g] "a"(g), [k] "a"(s_mt_cy_k)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "A0", "A1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1",
+          "memory");
+#else
+    const uint32_t *k = s_mt_cy_k + 6;
+    int32_t x2 = f[2], x1 = f[3], z2 = f[4], z1 = f[5], q = g[0], z = g[1];
+    fract32 *o = s_buf;
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
+        int32_t x = v[j], y[2];
+        for (int p = 0; p < 2; p++) {
+            int sh = 16 * p;
+            int32_t b0 = (int16_t)(k[0] >> sh), b1 = (int16_t)(k[1] >> sh), a1 = (int16_t)(k[2] >> sh);
+            int32_t a2 = (int16_t)(k[3] >> sh);
+            y[p] = MT_SAT14(mul16(b0, (int16_t)(x >> sh)) - mul16(b1, (int16_t)(x1 >> sh)) +
+                            mul16(b0, (int16_t)(x2 >> sh)) - mul16(a1, (int16_t)(z1 >> sh)) -
+                            mul16(a2, (int16_t)(z2 >> sh)));
+        }
+        x2 = x1;
+        x1 = x;
+        z2 = z1;
+        z1 = MT_PK(y[1], y[0]);
+        int32_t a = MT_LH(e[2 * (j >> 4)]), b = MT_LO(e[2 * (j >> 4)]), i = j & 15;
+        a = (int16_t)(a + i * MT_LH(e[2 * (j >> 4) + 1]));
+        b = (int16_t)(b + i * MT_LO(e[2 * (j >> 4) + 1]));
+        int32_t dq = M16(clampi(y[1] - q, -32768, 32767), MT_CY_LP);
+        q = clampi(q + dq, -32768, 32767);
+        z = clampi(dq + M16(MT_CY_HP, z), -32768, 32767);
+        *o++ = mul16(a, y[0]) + mul16(b, z);
+    }
+    f[2] = x2;
+    f[3] = x1;
+    f[4] = z2;
+    f[5] = z1;
+    g[0] = (int16_t)q;
+    g[1] = (int16_t)z;
+#endif
+}
+
+/* The cymbal's block: the six squares through both paths (mt_cy_bands, mt_cy_hps), the envelopes. */
 __attribute__((noinline)) static int mt_cy(State *s, const uint32_t *params, uint32_t k16, int hold)
 {
     Metal *m = &s->u.mt;
-    int32_t d[OPZ_BLOCK_FRAMES + 2], eh[5], el[5];
-    int32_t S = mt_six(m, d, mt_kp(m, params, k16, 0));
+    int32_t db[OPZ_BLOCK_FRAMES + 3], *d = db + 1, eh[5], el[5], e[8], le;
+    mt_kp(m, params, k16, 0);
+    int32_t S = mt_six(m, d, &le);
     int alive = mt_env_cy(s, params, hold, eh, el);
-    mt_band(m->f, d, S, s_mt_oh_f[8], MT_KU, MT_BU, s_buf);
-    mt_hp(m->f + 2, s_mt_cy_f + 3, s_buf);
-    mt_band(m->f + 4, d, S, s_mt_cy_f, MT_KUL, MT_BUL, s_tmp);
-    mt_hp(m->f + 6, s_mt_cy_f + 6, s_tmp);
-    mt_cy_out(m->g, s_buf, s_tmp, eh, el);
+    /* the sum S[n] = S + d[0 .. n] ends the block at s63; d[-1], d[0] made so that d[n] + d[n - 1] = S[n] - S[n - 2]
+     * from the last block's last two (f[6]) */
+    int32_t s63 = le - d[OPZ_BLOCK_FRAMES] - d[OPZ_BLOCK_FRAMES + 1], p63 = MT_LO(m->f[6]);
+    d[-1] = p63 - MT_LH(m->f[6]);
+    d[0] += S - p63;
+    m->f[6] = MT_PK(s63, s63 - d[OPZ_BLOCK_FRAMES - 1]);
+    for (int k = 0; k < 4; k++) {
+        e[2 * k] = MT_PK(el[k], eh[k]);
+        e[2 * k + 1] = MT_PK((el[k + 1] - el[k]) >> 4, (eh[k + 1] - eh[k]) >> 4);
+    }
+    mt_cy_bands(m->f, d, s_tmp);
+    mt_cy_hps(m->f, m->g, s_tmp, e);
     if (!hold && !mt_swell(s)) m->t += OPZ_BLOCK_FRAMES;
     return alive || m->at || mt_swell(s);
 }
@@ -3382,7 +4627,7 @@ __attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params,
         if (!hold) m->e[1] = opz_mul_q31(m->e[1], m->fac[0]);
     }
     int32_t w = MT_CB_C + M16(32767 - MT_CB_C, m->e[0] >> 16);
-    int32_t raw = (((mt_a3(s_mt_cb_g, m->aw) * M16(m->e[1] >> 16, w)) >> 12) * MT_CB_E) >> 15;
+    int32_t raw = (((m->ga * M16(m->e[1] >> 16, w)) >> 12) * MT_CB_E) >> 15;
     mt_ramps(m, raw, MT_CB_FAT, es, &m->eh, 1);
     int32_t er = m->g[2];
     es[0] = er;
@@ -3391,57 +4636,50 @@ __attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params,
     return ((uint32_t)(raw > er ? raw : er) << 16) > (uint32_t)silence_level();
 }
 
-/* Its two squares (the six's first two) as steps into d[0 .. 65] and d[66 .. 131]; their levels at the block's first
- * sample into lv; their phases advanced. */
-__attribute__((noinline)) static void mt_two(Metal *m, int32_t *d, uint32_t kp, int32_t *lv)
-{
-    for (int j = 0; j < 2 * (OPZ_BLOCK_FRAMES + 2); j++) d[j] = 0;
-    for (int i = 0; i < 2; i++) {
-        int32_t *di = d + i * (OPZ_BLOCK_FRAMES + 2), c = i ? m->r1 : m->r0;
-        di[0] = c;
-        di[1] = -c;
-        lv[i] = m->ph[i] < MT_DUTY ? MT_U : 0;
-        mt_sq(m, di, i, kp);
-        c = -di[OPZ_BLOCK_FRAMES + 1];
-        if (i) m->r1 = (int16_t)c;
-        else m->r0 = (int16_t)c;
-    }
-}
 
 /* The cowbell's VCAs: each square's gate (on while it is low: from MT_U - lv, less its steps) through its collector
  * (g[0], g[1]: up slowly, down fast, the step the smaller of the two rates'), the difference of their sum (its last
- * in g[3]) into s_tmp (Q12). Both at once on the Blackfin (16-bit pairs). */
-__attribute__((noinline)) static void mt_cb_vca(int16_t *g, const int32_t *d, const int32_t *lv)
+ * in g[3]) into d[0 .. 63] (Q12; d[64] and d[130] are read). Both at once on the Blackfin (16-bit pairs), two samples
+ * a turn, the last sum trading registers. */
+static inline __attribute__((always_inline)) void mt_cb_vca(int16_t *g, int32_t *d, const int32_t *lv)
 {
     const int32_t *d2 = d + OPZ_BLOCK_FRAMES + 2;
-    fract32 *o = s_tmp;
+    fract32 *o = d;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
     uint32_t q = ((uint32_t)(MT_U - lv[1]) << 16) | (uint16_t)(MT_U - lv[0]);
     uint32_t gg = ((uint32_t)(uint16_t)g[1] << 16) | (uint16_t)g[0];
-    uint32_t k = ((uint32_t)MT_CB_AF << 16) | MT_CB_AR, vp = (uint16_t)g[3];
+    uint32_t k = ((uint32_t)MT_CB_AF << 16) | MT_CB_AR;
+    int32_t n;
     __asm__ volatile(
-        "I0 = %[d];\n\t"
-        "I1 = %[d2];\n\t"
-        "P1 = 64 (X);\n\t"
-        "LSETUP (1f, 2f) LC0 = P1;\n"
-        "1: MNOP || R0 = [I0++] || R1 = [I1++];\n\t"
+        "R7 = W[%[g] + 6] (X);\n\t"
+        "MNOP || R0 = [%[d]++] || R1 = [%[d2]++];\n\t"
         "R0 = PACK (R1.L, R0.L);\n\t"
-        "%[q] = %[q] -|- R0 (S);\n\t"
-        "R1 = %[q] -|- %[g] (S);\n\t"
+        "%[n] = 32 (X);\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: %[q] = %[q] -|- R0 (S);\n\t"
+        "R1 = %[q] -|- %[gg] (S);\n\t"
         "R2.H = R1.H * %[k].L, R2.L = R1.L * %[k].L (T);\n\t"
         "R0.H = R1.H * %[k].H, R0.L = R1.L * %[k].H (T);\n\t"
         "R2 = MIN (R2, R0) (V);\n\t"
-        "%[g] = %[g] +|+ R2 (S);\n\t"
-        "R1.L = %[g].L + %[g].H (S);\n\t"
-        "R2.L = R1.L - %[vp].L (S);\n\t"
-        "%[vp] = R1;\n"
-        "2: [%[o]++] = R2;\n\t"
-        : [o] "+a"(o), [q] "+d"(q), [g] "+d"(gg), [vp] "+d"(vp)
-        : [d] "a"(d), [d2] "a"(d2), [k] "d"(k)
-        : "R0", "R1", "R2", "P1", "I0", "I1", "LC0", "LT0", "LB0", "memory");
+        "%[gg] = %[gg] +|+ R2 (S) || R0 = [%[d]++] || R1 = [%[d2]++];\n\t"
+        "R6.L = %[gg].L + %[gg].H (S);\n\t"
+        "R2.L = R6.L - R7.L (S);\n\t"
+        "R0 = PACK (R1.L, R0.L) || [%[o]++] = R2 || NOP;\n\t"
+        "%[q] = %[q] -|- R0 (S);\n\t"
+        "R1 = %[q] -|- %[gg] (S);\n\t"
+        "R2.H = R1.H * %[k].L, R2.L = R1.L * %[k].L (T);\n\t"
+        "R0.H = R1.H * %[k].H, R0.L = R1.L * %[k].H (T);\n\t"
+        "R2 = MIN (R2, R0) (V);\n\t"
+        "%[gg] = %[gg] +|+ R2 (S) || R0 = [%[d]++] || R1 = [%[d2]++];\n\t"
+        "R7.L = %[gg].L + %[gg].H (S);\n\t"
+        "R2.L = R7.L - R6.L (S);\n"
+        "2: R0 = PACK (R1.L, R0.L) || [%[o]++] = R2 || NOP;\n\t"
+        "W[%[g] + 6] = R7;\n\t"
+        : [q] "+d"(q), [gg] "+d"(gg), [d] "+b"(d), [d2] "+b"(d2), [o] "+a"(o), [n] "=&a"(n)
+        : [k] "d"(k), [g] "a"(g)
+        : "R0", "R1", "R2", "R6", "R7", "LC0", "LT0", "LB0", "memory");
     g[0] = (int16_t)gg;
     g[1] = (int16_t)(gg >> 16);
-    g[3] = (int16_t)vp;
 #else
     int32_t q1 = MT_U - lv[0], q2 = MT_U - lv[1], g1 = g[0], g2 = g[1], vp = g[3];
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
@@ -3461,42 +4699,47 @@ __attribute__((noinline)) static void mt_cb_vca(int16_t *g, const int32_t *d, co
 #endif
 }
 
-/* The cowbell's band-pass (c: b0, a1, a2, Q13; states f[0 .. 1]) on the VCAs' differences (x), times the envelope's
- * ramps (es: every 16 samples, Q15) into s_buf. */
-__attribute__((noinline)) static void mt_cb_out(int32_t *f, const int16_t *c, fract32 *x, const int32_t *es)
+/* The cowbell's band-pass (b: b0, -b0; k: a1, a2; Q13; states f[0 .. 1]) on the VCAs' differences (x; x[64] is read),
+ * times the envelope's ramps (es: every 16 samples, Q15) into s_buf. */
+static inline __attribute__((always_inline)) void mt_cb_out(int32_t *f, uint32_t b, uint32_t k, const fract32 *x,
+                                                            const int32_t *es)
 {
     fract32 *o = s_buf;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-    uint32_t b = ((uint32_t)(uint16_t)-c[0] << 16) | (uint16_t)c[0];   /* b0, -b0 */
-    uint32_t k = ((uint32_t)(uint16_t)c[2] << 16) | (uint16_t)c[1];    /* a1, a2 */
-    for (int q = 0; q < 4; q++) {
-        int32_t e = es[q] << 16, de = ((es[q + 1] - es[q]) << 16) >> 4;
-        __asm__ volatile(
-            "R0 = [%[f]];\n\t"
-            "A0 = R0;\n\t"
-            "R0 = [%[f] + 4];\n\t"
-            "A1 = R0;\n\t"
-            "P1 = 16 (X);\n\t"
-            "LSETUP (1f, 2f) LC0 = P1;\n"
-            "1: R0 = [%[x]++];\n\t"
-            "R2 = (A0 += R0.L * %[b].L);\n\t"
-            "A0 = A1;\n\t"
-            "A1 = R0.L * %[b].H;\n\t"
-            "R2 = R2 << 2 (S);\n\t"
-            "A1 -= R2.H * %[k].H, A0 -= R2.H * %[k].L;\n\t"
-            "R1 = %[e].H * R2.H;\n\t"
-            "[%[o]++] = R1;\n"
-            "2: %[e] = %[e] + %[de];\n\t"
-            "R0 = A0;\n\t"
-            "[%[f]] = R0;\n\t"
-            "R1 = A1;\n\t"
-            "[%[f] + 4] = R1;\n\t"
-            : [x] "+a"(x), [o] "+a"(o), [e] "+d"(e)
-            : [f] "a"(f), [b] "d"(b), [k] "d"(k), [de] "d"(de)
-            : "R0", "R1", "R2", "P1", "A0", "A1", "LC0", "LT0", "LB0", "memory");
-    }
+    int32_t n;
+    __asm__ volatile(
+        "R0 = [%[f]];\n\t"
+        "A0 = R0;\n\t"
+        "R0 = [%[f] + 4];\n\t"
+        "A1 = R0;\n\t"
+        "R0 = [%[x]++];\n\t"
+        "R1 = [%[es]++];\n\t"
+        "%[n] = 4 (X);\n\t"
+        "LSETUP (3f, 4f) LC1 = %[n];\n\t"
+        "%[n] = 16 (X);\n"
+        "3: R3 = R1 << 16;\n\t"
+        "R2 = [%[es]];\n\t"
+        "R2 = R2 - R1;\n\t"
+        "R2 <<= 16;\n\t"
+        "R7 = R2 >>> 4;\n\t"
+        "LSETUP (1f, 2f) LC0 = %[n];\n"
+        "1: R2 = (A0 += R0.L * %[b].L);\n\t"
+        "A0 = A1;\n\t"
+        "A1 = R0.L * %[b].H || R0 = [%[x]++] || NOP;\n\t"
+        "R2 = R2 << 2 (S);\n\t"
+        "A1 -= R2.H * %[k].H, A0 -= R2.H * %[k].L;\n\t"
+        "R1 = R3.H * R2.H;\n"
+        "2: R3 = R3 + R7 (NS) || [%[o]++] = R1 || NOP;\n"
+        "4: R1 = [%[es]++];\n\t"
+        "R0 = A0;\n\t"
+        "[%[f]] = R0;\n\t"
+        "R1 = A1;\n\t"
+        "[%[f] + 4] = R1;\n\t"
+        : [x] "+a"(x), [o] "+a"(o), [es] "+a"(es), [n] "=&a"(n)
+        : [f] "a"(f), [b] "d"(b), [k] "d"(k)
+        : "R0", "R1", "R2", "R3", "R7", "A0", "A1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
 #else
-    int32_t s1 = f[0], s2 = f[1], b0 = c[0], a1 = c[1], a2 = c[2];
+    int32_t s1 = f[0], s2 = f[1], b0 = MT_LH(b), a1 = MT_LH(k), a2 = MT_LO(k);
     for (int q = 0; q < 4; q++) {
         int32_t e = es[q] << 16, de = ((es[q + 1] - es[q]) << 16) >> 4;
         for (int j = 0; j < 16; j++) {
@@ -3515,28 +4758,39 @@ __attribute__((noinline)) static void mt_cb_out(int32_t *f, const int16_t *c, fr
 __attribute__((noinline)) static int mt_cb(State *s, const uint32_t *params, uint32_t k16, int hold)
 {
     Metal *m = &s->u.mt;
-    int32_t d[2 * (OPZ_BLOCK_FRAMES + 2)], lv[2], es[5];
-    int16_t c[4];
-    mt_two(m, d, mt_kp(m, params, k16, 1), lv);
-    /* the band-pass's centre (rows of 0.1 octave, Q12): P1 and the host's tuning take it along with the squares, P2
-     * moves it +-0.7 octave (noon the 808's; its level made up) */
-    int32_t p2 = dpos(dial(params[OPZ_P_P2]));
-    int32_t kt = log2_q8(mulsat(k16, exp2q((dpos(dial(params[OPZ_P_P1])) - 32768) << 1)));   /* Q8 octaves + 16 */
-    int32_t rq = clampi(17 * 4096 + (((p2 - 32768) * 28672) >> 15) + (kt - 16 * 256) * 160, 0, 34 * 4096 - 1);
-    int32_t i = rq >> 12, f = rq & 4095, gp = s_mt_cb_p2g[clampi(p2 >> 12, 0, 15)];
-    gp += ((s_mt_cb_p2g[clampi((p2 >> 12) + 1, 0, 16)] - gp) * (p2 & 4095)) >> 12;
-    for (int k = 0; k < 4; k++)
-        c[k] = (int16_t)(s_mt_cb_bp[i][k] + (((s_mt_cb_bp[i + 1][k] - s_mt_cb_bp[i][k]) * f) >> 12));
-    c[0] = (int16_t)((c[0] * gp) >> 14);
-    int alive = mt_env_cb(s, params, hold, c[3], es);
+    int32_t d[2 * (OPZ_BLOCK_FRAMES + 2)], lv[4], es[5];
+    uint32_t p2d = (uint32_t)dial(params[OPZ_P_P2]) + 1;
+    int moved = p2d != (uint32_t)m->f[5] || (uint32_t)dial(params[OPZ_P_P1]) != m->p1 || k16 != m->k16 || !m->kp;
+    mt_kp(m, params, k16, 1);
+    lv[0] = mt_sqs(m, d, 0, 1, &m->r0, lv + 2);   /* its two squares (the six's first two), each in its own */
+    lv[1] = mt_sqs(m, d + OPZ_BLOCK_FRAMES + 2, 1, 2, &m->r1, lv + 2);
+    if (moved) {
+        /* the band-pass's centre (rows of 0.1 octave, Q12): P1 and the host's tuning take it along with the squares,
+         * P2 moves it +-0.7 octave (noon the 808's; its level made up); packed for the passes (f[2 .. 4]; f[5]: P2's
+         * dial + 1) */
+        int16_t c[4];
+        int32_t p2 = dpos((int32_t)p2d - 1);
+        int32_t kt = log2_q8(mulsat(k16, exp2q((dpos(dial(params[OPZ_P_P1])) - 32768) << 1)));   /* Q8 octaves + 16 */
+        int32_t rq = clampi(17 * 4096 + (((p2 - 32768) * 28672) >> 15) + (kt - 16 * 256) * 160, 0, 34 * 4096 - 1);
+        int32_t i = rq >> 12, f = rq & 4095, gp = s_mt_cb_p2g[clampi(p2 >> 12, 0, 15)];
+        gp += ((s_mt_cb_p2g[clampi((p2 >> 12) + 1, 0, 16)] - gp) * (p2 & 4095)) >> 12;
+        for (int k = 0; k < 4; k++)
+            c[k] = (int16_t)(s_mt_cb_bp[i][k] + (((s_mt_cb_bp[i + 1][k] - s_mt_cb_bp[i][k]) * f) >> 12));
+        c[0] = (int16_t)((c[0] * gp) >> 14);
+        m->f[2] = MT_PK(-c[0], c[0]);
+        m->f[3] = MT_PK(c[2], c[1]);
+        m->f[4] = c[3];
+        m->f[5] = (int32_t)p2d;
+    }
+    int alive = mt_env_cb(s, params, hold, m->f[4], es);
     mt_cb_vca(m->g, d, lv);
-    mt_cb_out(m->f, c, s_tmp, es);
+    mt_cb_out(m->f, (uint32_t)m->f[2], (uint32_t)m->f[3], d, es);
     return alive || m->at || mt_swell(s);
 }
 
 /* ---- the hit --------------------------------------------------------------------------------------------------- */
 
-__attribute__((optimize("Os"))) static void metal_init(void) {}
+__attribute__((optimize("Os"))) static void metal_init(void) { s_mt_mk = 0; }
 
 /* The forward tail's length to the swell (samples): what it plays back, squeezed or stretched into the swell. OH to
  * where its V meets the offset, CY the longer of its low path's (likewise) and its slow part's -60 dB, CH and CB their
@@ -3548,7 +4802,7 @@ __attribute__((optimize("Os"))) static uint32_t mt_tail(State *s, const uint32_t
     if (s->sound == OH) {
         int32_t l1, tk;
         mt_oh_dec(s, params, &l1, &tk);
-        int32_t lnv = mt_ln((uint32_t)mt_a3(s_mt_oh_v0, m->aw), 10);
+        int32_t lnv = mt_ln((uint32_t)m->ga, 10);
         lt = mulsat(mt_tau(l1), (uint32_t)lnv);
         if (lt > (uint32_t)tk)
             lt = (uint32_t)tk + mulsat(mt_tau(MT_OH_T2), (uint32_t)lnv) -
@@ -3556,7 +4810,7 @@ __attribute__((optimize("Os"))) static uint32_t mt_tail(State *s, const uint32_t
     } else if (s->sound == CY) {
         int32_t lsl, l3;
         mt_cy_dec(s, params, &lsl, &l3);
-        uint32_t a = mulsat(mt_tau(l3), (uint32_t)mt_ln((uint32_t)mt_a3(s_mt_cy_v3, m->aw), 8));
+        uint32_t a = mulsat(mt_tau(l3), (uint32_t)mt_ln((uint32_t)m->ga, 8));
         uint32_t b = mulsat(mt_tau(lsl), 452198u);
         lt = a > b ? a : b;
     } else {
@@ -3578,7 +4832,12 @@ __attribute__((optimize("Os"))) static void metal_start(State *s, const uint32_t
     m->dk = -1;
     m->spare = -1;
     m->e[0] = m->e[1] = m->e[2] = m->e[3] = OPZ_ONE;
-    if (s->sound == OH) m->e[0] = mt_a3(s_mt_oh_v0, m->aw) << 16;
+    m->ga = (int16_t)mt_a3(s->sound == OH   ? s_mt_oh_v0
+                           : s->sound == CH ? s_mt_ch_g
+                           : s->sound == CY ? s_mt_cy_v3
+                                            : s_mt_cb_g,
+                           m->aw);
+    if (s->sound == OH) m->e[0] = m->ga << 16;
     if (s->sound == CY) m->e[4] = 0;
     if (s->sound == CB) {   /* its collectors where its gates are */
         m->g[0] = (int16_t)(m->ph[0] < MT_DUTY ? 0 : MT_U);
@@ -3614,7 +4873,15 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     uint32_t v = s->p_vel;
     int roll = s->start == 2, page = s->p_page;
     s->start = 0;
-    s->key = (uint8_t)key;
+    /* the kit row of the hit's level and transient: the key's; on the boom page the boom's (its first key) */
+    uint32_t row = key;
+    if (page < 0)
+        for (uint32_t i = 0; i < 24; i++)
+            if (opz_table(KIT, i, SOUND) == BOOM) {
+                row = i;
+                break;
+            }
+    s->key = (uint8_t)row;
     s->sound = (uint8_t)sound;
     s->note = s->p_note;
     s->clock = s->p_clock;
@@ -3627,7 +4894,11 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->pos = 0;
     s->ending = 0;
     s->choke = s_choke[s->track & 15u];
-    s->seed = 0x2545f491u + 7919u * key;
+    /* the noise's seed from the key and the frame clock: every hit draws a new stretch, as the 808's noise runs free */
+    uint32_t h = (0x2545f491u + 7919u * key) ^ (s->clock * 0x9e3779b9u);
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    s->seed = h ^ (h >> 12);
     s->gains.started = 0;
     s->ce = s->cp = s->cl = s->dlp = 0;
     s->cg = 4096;
@@ -3666,8 +4937,32 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     }
 }
 
-/* The level tweak (%) as a Q31 gain. On the OP-Z the tweak is a constant and so is this. */
-static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LEVEL), 0, 100) * 21474836); }
+/* The level tweak (%, up to 200) as a Q31 gain over 2 (x 2 where it's used). On the OP-Z the tweak is a constant and
+ * so is this. */
+static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LEVEL), 0, 200) * 10737418); }
+
+/* The 808's accent: per sound, how much louder (dB x 10, K-weighted, its loudest 100 ms) a hit is at ACCENT 0.5 and 1
+ * than a plain one, and 2^20 over the latter. The accent tweak caps the rise at full accent: a larger one is scaled
+ * down to it at every accent (a gain on the voice, before the dynamics); the accent's timbre stays the 808's. */
+#define ACC_RISE(r5, r1) { r5, r1, (1 << 20) / (r1) }
+static const int32_t s_acc_rise[SOUNDS][3] = {
+    ACC_RISE(47, 79),  ACC_RISE(90, 132), ACC_RISE(92, 142), ACC_RISE(86, 133), ACC_RISE(86, 132), /* BD SD LT MT HT */
+    ACC_RISE(79, 130), ACC_RISE(81, 130), ACC_RISE(71, 118),                                        /* LC MC HC */
+    ACC_RISE(83, 124), ACC_RISE(73, 99),  ACC_RISE(25, 43),  ACC_RISE(25, 37),                     /* RS CL CP MA */
+    ACC_RISE(49, 57),  ACC_RISE(59, 61),  ACC_RISE(46, 43),  ACC_RISE(38, 49),                     /* CB CY OH CH */
+    ACC_RISE(46, 79),  ACC_RISE(45, 77),  ACC_RISE(45, 77),                                        /* boom, reversed */
+};
+
+/* The accent's gain (Q31, <= 1) for the sound at acc (Q31). Per block (the release dial moves it). */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 acc_gain(uint32_t sound, fract32 acc)
+{
+    const int32_t *r = s_acc_rise[sound < SOUNDS ? sound : BD];
+    int32_t t = clampi(opz_tweak(OPZ_TWEAK_ACCENT), 0, 14) * 10, a = acc >> 16;   /* Q15 */
+    if (r[1] <= t || a <= 0) return OPZ_ONE;
+    int32_t rise = a < 16384 ? (r[0] * a) >> 14 : r[0] + (((r[1] - r[0]) * (a - 16384)) >> 14);   /* dB x 10 */
+    int32_t cut = (rise * (r[1] - t) * r[2]) >> 20;   /* rise (1 - t / r1) */
+    return cut > 0 ? (fract32)(exp2q(-cut * 1089) << 15) : OPZ_ONE;   /* 2^(-cut / 60.2): Q16 << 15 */
+}
 
 
 /* ---- the dynamics (sustain) and the output -------------------------------------------------------------------
@@ -4101,10 +5396,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->u.bd.stamp = seq_stamp();
     }
 
-    /* velocity (below 100: quieter; the accent is the voice's own, its trig's swing); the level: the track's x the
-     * level tweak, then the key's (-24 .. +6 dB: x 2 at most) */
-    fract32 va = s->vel;
-    fract32 amp = mulq(mulq(2147483600, s->track_gain), level_gain());
+    /* velocity (below 100: quieter; the accent is the voice's own, its trig's swing, its rise capped by the accent
+     * tweak); the level: the track's x the level tweak, then the key's (-24 .. +6 dB: x 2 at most) */
+    fract32 va = mulq(s->vel, acc_gain(s->sound, s->acc));
+    fract32 amp = opz_shl_q31(mulq(mulq(2147483600, s->track_gain), level_gain()), 1);
     int32_t kdb = clampi(opz_table(KIT, s->key, LEVEL), -24, 6);
     if (kdb) amp = opz_shl_q31(mulq(amp, (fract32)(exp2q(kdb * 10885) << 14)), 1);   /* 2^(dB / 6.02), Q30 */
     int32_t sv = dial(params[OPZ_P_SUSTAIN]);

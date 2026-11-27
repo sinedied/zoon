@@ -16,11 +16,19 @@
   "tweaks": [
     {
       "name": "level",
-      "default": 64,
+      "default": 134,
       "min": 10,
-      "max": 100,
+      "max": 200,
       "unit": "%",
-      "description": "every sound's output level"
+      "description": "every sound's output level (134: a plain BD as loud as nioh's)"
+    },
+    {
+      "name": "accent",
+      "default": 4,
+      "min": 0,
+      "max": 14,
+      "unit": "dB",
+      "description": "the most a full accent (Release 255) adds to a hit's loudness: the 808's larger rises (BD +8, snare, toms and rim +12 .. 14 dB) scaled down to it; 14 keeps them all, 0 leaves only the accent's timbre"
     },
     {
       "name": "choke",
@@ -243,7 +251,7 @@
           "min": -12,
           "max": 12,
           "unit": "dB",
-          "description": "the attack transient's level (-6 dB: it sits under the 808's hits; the clap 0: its own noise masks it)"
+          "description": "the attack transient's level (-6 dB: it sits under the 808's hits; the clap -9: its own noise masks it, and the two add up)"
         }
       ],
       "values": [
@@ -258,7 +266,7 @@
         [4, 7, 1, 100, 0, 0, 35, -6],
         [8, 9, 0, 100, 0, 0, 35, -6],
         [8, 9, 1, 100, 0, 0, 35, -6],
-        [10, 11, 0, 100, 0, 0, 45, 0],
+        [10, 11, 0, 100, -3, 0, 45, -9],
         [12, 12, 0, 100, 0, 0, 40, -6],
         [12, 12, 1, 100, 0, 0, 40, -6],
         [13, 13, 0, 100, 0, 0, 40, -6],
@@ -266,11 +274,11 @@
         [14, 14, 0, 100, 0, 2, 40, -6],
         [14, 14, 1, 100, 0, 2, 40, -6],
         [15, 15, 0, 100, 0, 1, 40, -6],
-        [16, 16, 0, 100, 0, 0, 20, -6],
-        [10, 11, 1, 100, 0, 0, 45, 0],
-        [17, 17, 0, 100, 0, 0, 20, -6],
+        [16, 16, 0, 100, -2, 0, 20, -6],
+        [10, 11, 1, 100, -3, 0, 45, -9],
+        [17, 17, 0, 100, -2, 0, 20, -6],
         [15, 15, 1, 100, 0, 1, 40, -6],
-        [18, 18, 0, 100, 0, 0, 20, -6]
+        [18, 18, 0, 100, -2, 0, 20, -6]
       ]
     }
   ]
