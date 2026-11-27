@@ -4,6 +4,7 @@ import { css, html, LitElement } from "lit";
 import type { Meter } from "../audio/messages.ts";
 import { bench } from "../bench.ts";
 import { noteName } from "../model/keys.ts";
+import { followPeak, formatScopeGain, scopeGain } from "../model/scope.ts";
 import { store, VIEWERS, type Viewer } from "../state.ts";
 
 const HISTORY = 240; // envelope view: meter messages kept (~4 s)
@@ -27,7 +28,7 @@ function fmtDb(x: number): string {
 /**
  * What the engine does: oscilloscope and spectrum (an AnalyserNode after the worklet), peak and RMS meters per
  * channel in dBFS (from the worklet, exact Q31 values), and the envelope of every voice of the track over time.
- * In that order: scope, spectrum, envelopes, meters; a line of toggles above them shows or hides each (a hidden one
+ * In that order: scope (normalized: model/scope.ts), spectrum, envelopes, meters; a line of toggles above them shows or hides each (a hidden one
  * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one row, its viewers
  * `--dock-view-h` high (the page's: a share of the window's height).
  */
@@ -45,6 +46,9 @@ export class WbScope extends LitElement {
   #hold = [0, 0];
   #holdAt = [0, 0];
   #time = new Float32Array(4096);
+  /** The scope's followed peak (its automatic gain), and when it was last drawn (ms). */
+  #level = 0;
+  #drawnAt = 0;
   #freq = new Float32Array(2048);
 
   static styles = [
@@ -185,7 +189,7 @@ export class WbScope extends LitElement {
         inset: 2px 4px auto;
         pointer-events: none;
       }
-      :host([compact]) figcaption .label + .label {
+      :host([compact]) figcaption .label + .label:not(.gain) {
         display: none;
       }
       :host([compact]) canvas {
@@ -238,8 +242,8 @@ export class WbScope extends LitElement {
       if (this.#history.length > HISTORY) this.#history.shift();
       this.meter = m;
     });
-    const loop = () => {
-      this.#draw();
+    const loop = (now: number) => {
+      this.#draw(now);
       this.#frame = requestAnimationFrame(loop);
     };
     this.#frame = requestAnimationFrame(loop);
@@ -265,7 +269,9 @@ export class WbScope extends LitElement {
     return g;
   }
 
-  #draw(): void {
+  #draw(now: number): void {
+    const dt = this.#drawnAt ? now - this.#drawnAt : 0;
+    this.#drawnAt = now;
     const ink = getComputedStyle(this).getPropertyValue("--ink").trim() || "#111";
     const rule = getComputedStyle(this).getPropertyValue("--rule").trim() || "#ccc";
     const analyser = bench.audio.analyser;
@@ -282,6 +288,13 @@ export class WbScope extends LitElement {
         }
       }
       const n = 1024;
+      let peak = 0;
+      for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(t[start + i] ?? 0));
+      this.#level = followPeak(this.#level, peak, dt);
+      const gain = scopeGain(this.#level);
+      const readout = this.renderRoot.querySelector("#scope-gain");
+      const text = peak > 0 ? formatScopeGain(gain) : "";
+      if (readout && readout.textContent !== text) readout.textContent = text;
       scope.strokeStyle = rule;
       scope.beginPath();
       scope.moveTo(0, h / 2);
@@ -292,7 +305,8 @@ export class WbScope extends LitElement {
       scope.beginPath();
       for (let i = 0; i < n; i++) {
         const x = (i / (n - 1)) * w;
-        const y = h / 2 - (t[start + i] ?? 0) * (h / 2) * 0.95;
+        const v = Math.max(-1, Math.min(1, (t[start + i] ?? 0) * gain));
+        const y = h / 2 - v * (h / 2) * 0.95;
         if (i) scope.lineTo(x, y);
         else scope.moveTo(x, y);
       }
@@ -402,7 +416,14 @@ export class WbScope extends LitElement {
         ${
           on.scope
             ? html`<figure>
-                <figcaption><span class="label">scope</span></figcaption>
+                <figcaption>
+                  <span class="label">scope</span>
+                  <span
+                    class="label gain"
+                    id="scope-gain"
+                    title="drawn this much louder: the scope follows the signal's peak (never smaller, at most +40 dB); the meters stay absolute"
+                  ></span>
+                </figcaption>
                 <canvas id="scope" aria-label="oscilloscope"></canvas>
               </figure>`
             : ""

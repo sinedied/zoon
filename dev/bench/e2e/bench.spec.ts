@@ -35,6 +35,8 @@ test("plays a note and the meters move", async ({ page }) => {
   await expect
     .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
     .toBeGreaterThan(-40);
+  // the scope is normalized: its gain beside its name
+  await expect(page.locator("wb-scope #scope-gain")).toHaveText(/^(0|\+\d+) dB$/);
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.up("KeyA");
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "false");

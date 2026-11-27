@@ -67,6 +67,7 @@ import {
   TRACK,
   tracksFor,
 } from "../src/model/params.ts";
+import { followPeak, formatScopeGain, SCOPE_MAX_GAIN, scopeGain } from "../src/model/scope.ts";
 
 describe("parameters", () => {
   it("delivers the OS's parameter words", () => {
@@ -319,6 +320,22 @@ describe("OS chain", () => {
     expect(m[3]).toMatch(/params\[11\] \(level\)/);
     expect(contractMessages(0, 1 << 17)).toHaveLength(1);
     expect(contractMessages(0, 1 << 17, true)).toEqual([]);
+  });
+});
+
+describe("the scope's automatic gain", () => {
+  it("follows the peak up at once and down over a second, filling the scope between 0 and +40 dB", () => {
+    expect(followPeak(0.1, 0.5, 16)).toBe(0.5);
+    expect(followPeak(0.5, 0.1, 1000)).toBeCloseTo(0.5 / Math.E);
+    expect(followPeak(0.5, 0, 0)).toBe(0.5);
+    expect(scopeGain(0.09)).toBeCloseTo(10);
+    expect(formatScopeGain(scopeGain(0.09))).toBe("+20 dB");
+    // never smaller than the signal, never louder than +40 dB, nothing for silence
+    expect(scopeGain(1)).toBe(1);
+    expect(formatScopeGain(scopeGain(1))).toBe("0 dB");
+    expect(scopeGain(0.0001)).toBe(SCOPE_MAX_GAIN);
+    expect(formatScopeGain(SCOPE_MAX_GAIN)).toBe("+40 dB");
+    expect(scopeGain(0)).toBe(1);
   });
 });
 
