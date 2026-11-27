@@ -32,6 +32,11 @@ export class OzDeviceView extends LitElement {
 
   #state = new StoreController(this, app.store);
   #reading = false;
+  /** Watches the track tabs' width: whether they fit decides the edge fade. */
+  #tabsResize = new ResizeObserver((entries) => {
+    for (const e of entries) fadeEdges(e.target as HTMLElement);
+  });
+  #tabs: HTMLElement | null = null;
 
   static styles = [
     base,
@@ -181,12 +186,41 @@ export class OzDeviceView extends LitElement {
         gap: var(--s2) var(--s3);
       }
       .tabs {
+        --fade-l: 0px;
+        --fade-r: 0px;
         display: flex;
         gap: var(--s4);
         overflow-x: auto;
         scrollbar-width: none;
         margin: 0 calc(-1 * var(--s4));
         padding: 0 var(--s4) var(--s1);
+      }
+      .tabs::-webkit-scrollbar {
+        display: none;
+      }
+      /* more tracks past an edge: the row fades out there */
+      .tabs.more-l,
+      .tabs.more-r {
+        -webkit-mask-image: linear-gradient(
+          to right,
+          transparent,
+          #000 var(--fade-l),
+          #000 calc(100% - var(--fade-r)),
+          transparent
+        );
+        mask-image: linear-gradient(
+          to right,
+          transparent,
+          #000 var(--fade-l),
+          #000 calc(100% - var(--fade-r)),
+          transparent
+        );
+      }
+      .tabs.more-l {
+        --fade-l: 32px;
+      }
+      .tabs.more-r {
+        --fade-r: 56px;
       }
       .group {
         display: grid;
@@ -261,7 +295,19 @@ export class OzDeviceView extends LitElement {
   }
 
   /** Reads the slots on demand: connecting stays light. */
+  disconnectedCallback(): void {
+    this.#tabsResize.disconnect();
+    this.#tabs = null;
+    super.disconnectedCallback();
+  }
+
   updated(): void {
+    const tabs = this.renderRoot.querySelector<HTMLElement>(".tabs");
+    if (tabs !== this.#tabs) {
+      if (this.#tabs) this.#tabsResize.unobserve(this.#tabs);
+      if (tabs) this.#tabsResize.observe(tabs);
+      this.#tabs = tabs;
+    }
     const s = app.state;
     if (s.connection.status === "on" && !s.device && !app.busy && !this.#reading) {
       this.#reading = true;
@@ -419,7 +465,12 @@ export class OzDeviceView extends LitElement {
                 </div>`
                 : null
             }
-            <div class="tabs" role="tablist" aria-label="tracks">
+            <div
+              class="tabs"
+              role="tablist"
+              aria-label="tracks"
+              @scroll=${(e: Event) => fadeEdges(e.currentTarget as HTMLElement)}
+            >
               ${GROUPS.map(
                 (g) => html`<div class="group">
                   <span class="label">${g.name}</span>
@@ -472,6 +523,13 @@ export class OzDeviceView extends LitElement {
       ${this.#backup()} ${this.#slots()}
       <oz-backups-sheet .open=${this.backupsOpen} @close=${() => (this.backupsOpen = false)}></oz-backups-sheet>`;
   }
+}
+
+/** Fades a scrolling row out at the edges where more of it sits (none when it fits). */
+function fadeEdges(row: HTMLElement): void {
+  const max = row.scrollWidth - row.clientWidth;
+  row.classList.toggle("more-l", row.scrollLeft > 1);
+  row.classList.toggle("more-r", row.scrollLeft < max - 1);
 }
 
 /** Today's time alone ("11:17"), else the date and time. */

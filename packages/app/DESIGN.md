@@ -158,7 +158,9 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
   dot), content max 1120px, the dock fixed at the bottom while something runs or is pending.
 - Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
   slots.
-- Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects.
+- Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects;
+  when they don't fit, the row fades out at the edge where more tracks sit (56px right, 32px left), and not at all
+  once it reaches that end.
 - Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
 - Touch targets ≥ 44px; safe-area insets respected top and bottom.
 
