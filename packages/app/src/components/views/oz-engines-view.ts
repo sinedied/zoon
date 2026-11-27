@@ -836,7 +836,7 @@ export class OzEnginesView extends LitElement {
             <h2>No released engines yet</h2>
             <p class="note">
               The first zoon synths and effects are being tried on real OP-Zs. Each one gets its page here once it
-              is released, ready to install from the sounds tab.
+              is released, ready to install from the device page.
             </p>
           </div>`
           : html`

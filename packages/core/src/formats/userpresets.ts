@@ -263,7 +263,7 @@ export function bakeUserPresets(current: Uint8Array | null, entries: readonly Us
     }
     const free = findRecord(data, 0);
     if (free < 0) {
-      skip(`the OP-Z's preset store is full (${USER_PRESETS_RECORDS} sounds)`);
+      skip(`the OP-Z's preset store is full (${USER_PRESETS_RECORDS} presets)`);
       continue;
     }
     writeRecord(data, free, e.plugId, devicePresets(e.presets));

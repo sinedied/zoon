@@ -95,7 +95,7 @@ describe("bakeUserPresets", () => {
     for (let n = 0; n < USER_PRESETS_RECORDS; n++) writeU32le(full, RECORD(n) + 1752, 1000 + n);
     const bake = bakeUserPresets(full, [{ plugId: 62001, presets }]);
     expect(bake.changed).toBe(false);
-    expect(bake.plugs[0].skipped).toMatch(/preset store is full \(200 sounds\)/);
+    expect(bake.plugs[0].skipped).toMatch(/preset store is full \(200 presets\)/);
   });
 
   it("refuses a store the OP-Z could not have written", () => {

@@ -150,7 +150,7 @@ describe("planRestore + runRestore", () => {
     const warnings = plan.warnings.join("\n");
     expect(warnings).toMatch(/sample slot 4: your sample "my-kit" is not on the OP-Z any more/);
     expect(warnings).toMatch(
-      /Your sample "fresh" moves to sample slot 4: the backup puts another sound in sample slot 9/,
+      /Your sample "fresh" moves to sample slot 4: the backup puts another plug in sample slot 9/,
     );
     expect(getCell(plan.nextSlotMap, 3, 4)).toBe(added.id);
     expect(getCell(plan.nextSlotMap, 3, 9)).toBe(SAMPLE_2);

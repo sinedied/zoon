@@ -202,7 +202,7 @@ export class Opz {
       const base = parseSlotMap(expected);
       if (!sameSlots(current.slotMap, base)) {
         throw new OpzConflictError(
-          "The sound slots on your OP-Z changed since this app read them (on the device or in another app). " +
+          "The slots on your OP-Z changed since this app read them (on the device or in another app). " +
             `${NOTHING_CHANGED} Read your OP-Z again, then retry.`,
           { details: slotLines(base, current.slotMap) },
         );
@@ -245,7 +245,7 @@ export class Opz {
       }
       throw new OpzVerifyError(
         "Your OP-Z did not take the new slot layout, and putting the previous one back could not be confirmed. " +
-          "Check the sound slots on your OP-Z and restore your backup.",
+          "Check the slots on your OP-Z and restore your backup.",
         { deviceChange: "unknown", details: [...details, ...slotLines(current.slotMap, after.slotMap)] },
       );
     });
@@ -376,7 +376,7 @@ export class Opz {
       await this.send(files, [], options.onProgress, "install");
       const after = await this.confirm(
         () => this.settings(options.onProgress, "verify"),
-        "The sounds were sent to your OP-Z, but it could not be checked that it registered them.",
+        "The engines were sent to your OP-Z, but it could not be checked that it registered them.",
       );
       const problems: string[] = [];
       for (const b of todo) {
@@ -389,8 +389,8 @@ export class Opz {
       }
       if (problems.length) {
         throw new OpzVerifyError(
-          "Your OP-Z did not register the new sounds. Their files may be on the OP-Z, but nothing uses them and your " +
-            "sound slots were not changed. Try again; if it keeps failing, restart the OP-Z.",
+          "Your OP-Z did not register the new engines. Their files may be on the OP-Z, but nothing uses them and your " +
+            "slots were not changed. Try again; if it keeps failing, restart the OP-Z.",
           { deviceChange: "partial", details: problems },
         );
       }

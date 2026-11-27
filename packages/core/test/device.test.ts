@@ -262,7 +262,7 @@ describe("Opz.install", () => {
     plugs.engines.push({ path: "engines/echo.engine", memoryslot: 85, version: 1 });
     fake.writeSettings(plugs, fake.slotMap());
     await expect(opz.install([bundle("echo", { memoryslot: 85 }, { id: 62009 })])).rejects.toThrow(
-      /engines\/echo.engine on your OP-Z belongs to another sound \(plug 60901\)/,
+      /engines\/echo.engine on your OP-Z belongs to another plug \(60901\)/,
     );
     expect(fake.syncCount).toBe(1);
   });

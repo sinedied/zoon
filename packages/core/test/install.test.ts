@@ -75,20 +75,22 @@ describe("planInstall / runInstall", () => {
       { track: 9, slot: 10, target: { kind: "plug", plugId: 99999 } },
       { track: 2, slot: 1, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[0].name) } },
       { track: 5, slot: 2, target: { kind: "plug", plugId: userSamplePlugId(DEMO_USER_SAMPLES[0].name) } },
+      { track: 1, slot: 4, target: { kind: "plug", plugId: 101 } },
     ]);
     const text = plan.problems.join("\n");
     expect(text).toMatch(/kick slot 2: zoo_lead plug is a synth/);
     expect(text).toMatch(/fx 1 slot 9: zoo_lead plug is a synth/);
-    expect(text).toMatch(/lead slot 1: zoo_kick plug is a drum sound/);
+    expect(text).toMatch(/lead slot 1: zoo_kick plug is a drum engine/);
     expect(text).toMatch(/snare slot 1: zoo_kick plug is not made for the snare track/);
     expect(text).toMatch(/bass slot 1: zoo_echo plug is an effect: it goes on fx 1 or fx 2/);
     expect(text).toMatch(/master slot 2: zoo_echo plug is not made for the master track/);
     expect(text).toMatch(/master slot 1: master slot 1 keeps teenage engineering's chorus/);
     expect(text).toMatch(/tape slot 1: tape slot 1 keeps teenage engineering's tape/);
     expect(text).toMatch(/fx 2 slot 9: analog is not an effect/);
-    expect(text).toMatch(/sound 99999 is not on your OP-Z/);
+    expect(text).toMatch(/plug 99999 is not on your OP-Z/);
     expect(text).toMatch(/lead slot 2: your sample "my-kit" belongs on a drum track/);
     expect(text).not.toMatch(/perc slot 1/); // a copy of a drum sample on another drum track is fine
+    expect(text).toMatch(/snare slot 4: TeKicks is a kick kit: it goes on the kick track/);
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
   });
 
@@ -96,7 +98,7 @@ describe("planInstall / runInstall", () => {
     const r = rig();
     const kit = userSamplePlugId(DEMO_USER_SAMPLES[0].name);
     const moved = planInstall(await readSnapshot(r.opz), [
-      { track: 3, slot: 4, target: { kind: "plug", plugId: 101 } },
+      { track: 3, slot: 4, target: { kind: "plug", plugId: 110 } }, // TeFX
       { track: 3, slot: 5, target: { kind: "plug", plugId: kit } },
     ]);
     expect(moved).toMatchObject({ problems: [], warnings: [], releasedSamples: [] });

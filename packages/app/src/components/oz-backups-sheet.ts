@@ -10,7 +10,7 @@ import "./oz-sheet.ts";
 type Mode = "actions" | "restore" | "rename" | "delete";
 
 /**
- * The last backups kept in this browser, newest first. A row opens to restore it (the sound slots and the projects
+ * The last backups kept in this browser, newest first. A row opens to restore it (the slots and the projects
  * picked, then the dock runs it), download its .zip, rename or delete it. Adding a .zip counts toward the ten kept.
  */
 export class OzBackupsSheet extends LitElement {
@@ -280,7 +280,7 @@ export class OzBackupsSheet extends LitElement {
             <legend class="label">put back on the OP-Z</legend>
             <label class="check"
               ><input type="checkbox" .checked=${this.slots} @change=${(e: Event) => (this.slots = (e.target as HTMLInputElement).checked)} />
-              the sound slots, and the zoon engines in them</label
+              the slots, and the zoon engines in them</label
             >
           </fieldset>
           ${
@@ -301,7 +301,7 @@ export class OzBackupsSheet extends LitElement {
                 </div>
                 <p class="note">Each project picked is replaced by the backup's copy.</p>
               </fieldset>`
-              : html`<p class="note">This backup holds the sound setup only, no projects.</p>`
+              : html`<p class="note">This backup holds the slots only, no projects.</p>`
           }
           ${r.kind === "full" ? html`<p class="note">The samples' audio in it stays in the .zip: zoon puts back what goes over USB or Bluetooth.</p>` : null}
           <div class="row">
@@ -373,7 +373,7 @@ export class OzBackupsSheet extends LitElement {
       return html`<div class="empty">
         <h3>${this.#demo ? "No demo backup yet" : "Nothing kept yet"}</h3>
         <p class="note">
-          A backup holds what sits in every sound slot and the zoon engines in them, and your 10 projects when you ask
+          A backup holds which plug sits in every slot, the zoon engines among them, and your 10 projects when you ask
           for them. It stays in this browser and downloads as one .zip.
         </p>
       </div>`;
@@ -385,10 +385,10 @@ export class OzBackupsSheet extends LitElement {
         return html`<li>
           <button class="head" aria-expanded=${expanded} @click=${() => this.#toggle(r)}>
             <span class="when">${formatDate(r.createdAt)}</span>
-            <span class="what">${r.label || (projects ? usedLine(r.manifest.summary.projects) : "sound setup")}</span>
+            <span class="what">${r.label || (projects ? usedLine(r.manifest.summary.projects) : "slots")}</span>
             <span class="meta">
               <span class="tag"
-                ><span class="dot ${r.kind === "full" ? "blue" : ""}"></span>${r.kind === "full" ? "full" : projects ? "with projects" : "sounds"}</span
+                ><span class="dot ${r.kind === "full" ? "blue" : ""}"></span>${r.kind === "full" ? "full" : projects ? "with projects" : "slots only"}</span
               >
               <span class="tag">${formatBytes(r.size)}</span>
             </span>
@@ -408,10 +408,7 @@ export class OzBackupsSheet extends LitElement {
         ${this.#list()}
         ${
           this.#demo
-            ? html`<p class="note warn">
-              Backups of the demo OP-Z stay in this page only: they are gone when you reload or leave the demo, and
-              never go on a real OP-Z.
-            </p>`
+            ? html`<p class="note warn">Demo OP-Z backups are gone after a refresh.</p>`
             : html`<p class="note">
               zoon keeps your last ${KEEP_BACKUPS} backups in this browser: a new one replaces the oldest. Download the
               ones you want to keep longer.
@@ -426,7 +423,7 @@ export class OzBackupsSheet extends LitElement {
 
 function usedLine(projects: { usedPatterns: number[] }[]): string {
   const used = projects.filter((p) => p.usedPatterns.length > 0).length;
-  return `sound setup and 10 projects, ${used} with patterns`;
+  return `slots and 10 projects, ${used} with patterns`;
 }
 
 customElements.define("oz-backups-sheet", OzBackupsSheet);

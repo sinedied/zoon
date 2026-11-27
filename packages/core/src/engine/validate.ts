@@ -465,7 +465,7 @@ export function validatePresets(presets: unknown, kind?: EngineKind): Validation
   const warnings: string[] = [];
   if (!Array.isArray(presets)) return { errors: ["presets must be a JSON array"], warnings };
   if (presets.length === 0)
-    errors.push("at least one preset is needed (slot 0, index 0 is the sound a track starts with)");
+    errors.push("at least one preset is needed (slot 0, index 0 is the preset a track starts with)");
   if (presets.length > 56) errors.push(`${presets.length} presets: the device keeps at most 56 (4 slots × 14)`);
   const seen = new Set<string>();
   presets.forEach((p: unknown, i) => {

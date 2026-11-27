@@ -113,7 +113,7 @@ export interface AppState {
   /** The slot layout as last seen (a real OP-Z's read kept in this browser, else the newest backup): shown while away. */
   lastSetup: LastSetup | null;
   pending: Pending;
-  /** The sound track shown on the device page. */
+  /** The track shown on the device page. */
   track: number;
 }
 
@@ -372,7 +372,7 @@ export class AppController {
     return device;
   }
 
-  // ── sound changes picked ──────────────────────────────────────────────────
+  // ── slot changes picked ──────────────────────────────────────────────────
 
   setPending(pending: Pending): void {
     this.store.set({ pending });

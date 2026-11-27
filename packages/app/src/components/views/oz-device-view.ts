@@ -18,8 +18,8 @@ const GROUPS: Array<{ name: string; tracks: number[] }> = [
 ];
 
 /**
- * The device: the last backup and the back-up button on top, then every sound slot as the OP-Z's black keys, filled with
- * what is on the device now (while it is away, as last seen). Pick curated engines or the OP-Z's own sounds, clear
+ * The device: the last backup and the back-up button on top, then every slot as the OP-Z's black keys, filled with
+ * what is on the device now (while it is away, as last seen). Pick curated engines or the OP-Z's own plugs, clear
  * slots, bring zoon engines up to date; the dock applies them in one tap.
  */
 export class OzDeviceView extends LitElement {

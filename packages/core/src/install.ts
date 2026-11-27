@@ -1,5 +1,5 @@
 /**
- * Put sounds in slots, installing zoon engines as needed. Plans are pure: they check every rule and list problems;
+ * Put plugs in slots, installing zoon engines as needed. Plans are pure: they check every rule and list problems;
  * `runInstall` refuses a plan with problems and writes in a safe order (engines, then one verified slot-map write).
  */
 
@@ -175,7 +175,7 @@ export function planInstall(
     } else if (e.target.kind === "plug") {
       const plug = findPlug(plugsFile, e.target.plugId);
       if (plug === undefined) {
-        problems.push(`${at}: sound ${e.target.plugId} is not on your OP-Z.`);
+        problems.push(`${at}: plug ${e.target.plugId} is not on your OP-Z.`);
         continue;
       }
       const issue = plugSlotProblem(plug, e.track, e.slot, options.catalog?.(plug.id));

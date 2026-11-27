@@ -1,5 +1,5 @@
 /**
- * zoon's own drawings for teenage engineering's sounds (not TE's artwork), one per engine file in
+ * zoon's own drawings for teenage engineering's plugs (not TE's artwork), one per engine file in
  * `assets/te-icons/<engine>.svg`, in the engines' icon format: square, one colour, shades from opacity.
  */
 

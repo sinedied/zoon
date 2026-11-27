@@ -16,7 +16,7 @@
 
 [Features](#features) · [Use it](#use-it) · [Development](#development) · [Engines](#building-engines) · [Firmware](#firmware) · [Docs](dev/docs/README.md)
 
-<img src="docs/images/backups.png" alt="Backups: the round back-up key, step lights and the backup list" width="280"> &nbsp; <img src="docs/images/sounds.png" alt="Sounds: the bass track's ten slot keys with a pending change" width="280">
+<img src="docs/images/backups.png" alt="Backups: the round back-up key, step lights and the backup list" width="280"> &nbsp; <img src="docs/images/sounds.png" alt="Slots: the bass track's ten slot keys with a pending change" width="280">
 
 </div>
 
@@ -36,15 +36,15 @@ package, the engine SDK, a simulator and the dev tools to build them.
 
 - 🔒 **Beta**: for now zoon opens to its testers only. The first time, it says plainly that it is unofficial and
   unsupported, and suggests a full copy of your projects and samples through content mode before changing anything.
-- 💾 **One-tap backup** over USB or Bluetooth: what sits in every sound slot and the zoon engines in use (the OP-Z
+- 💾 **One-tap backup** over USB or Bluetooth: which plug sits in every slot and the zoon engines in use (the OP-Z
   can't give those back), in seconds. Turn **with projects** on to add the 10 projects (5 minutes or more over USB;
   copying the content-mode disk is faster).
 - 📦 **The last 10 backups** kept in the browser, one tap from the device page: rename, download as a `.zip` (a
   manifest and per-file hashes), add one back, delete.
-- ↩️ **Restore** the sound slots and the projects you pick: it writes, reads back to verify and rolls back on
+- ↩️ **Restore** the slots and the projects you pick: it writes, reads back to verify and rolls back on
   failure. Your own samples are never left without a slot.
-- 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
-  in curated engines or the OP-Z's own sounds, see what will change, then apply in one tap. One progress bar that
+- 🎛️ **Slots**: every track's ten slots shown as the OP-Z's black keys, filled with the plugs on the device now. Swap
+  in curated engines or the OP-Z's own engines and kits, see what will change, then apply in one tap. One progress bar that
   fills once shows what the OP-Z is doing.
 - 📶 **Bluetooth** (experimental): no cable needed in Chrome or Edge (desktop, Android) or Bluefy (iPhone, iPad).
   Slower than USB: a backup without projects and two engine installs took a few minutes on a real OP-Z.
@@ -71,11 +71,11 @@ the Bluetooth button under it: its light flashes blue), and tap **connect**.
 
 | | backup | with projects |
 |---|---|---|
-| Sound slots of every track (synths, effects, drum kits, your samples) | ✅ | ✅ |
+| The plug in every slot of every track (engines, drum kits, your samples) | ✅ | ✅ |
 | zoon engines in use | ✅ | ✅ |
 | The 10 projects | — | ✅ |
 
-teenage engineering's own sounds are never copied: every OP-Z already has them. The audio of your own samples, the
+teenage engineering's own engines and kits are never copied: every OP-Z already has them. The audio of your own samples, the
 presets you stored by hand and the device settings live on the content-mode disk: copy it to your computer to keep
 them.
 

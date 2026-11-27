@@ -1,6 +1,7 @@
 /**
- * teenage engineering's sounds as the owner knows them: the names and type lines of TE's OP-Z guide (§ 24 reference)
- * for the engine files on the device, and the tracks each one may sit on. Names only: no TE material.
+ * teenage engineering's plugs as the owner knows them: the names and type lines of TE's OP-Z guide (§ 24 reference)
+ * for the engine files on the device, the tracks each one may sit on, and the drum track each of TE's kits is made
+ * for. Names only: no TE material.
  */
 
 /** What a TE engine plays: an instrument, an effect, or the tape or master plug. */
@@ -44,7 +45,7 @@ export const TE_SOUNDS: readonly TeSound[] = [
   { engine: "chord", name: "shade", kind: "synth", tracks: SYNTHS, type: "smooth piano" },
   { engine: "fm003b", name: "uranus", kind: "synth", tracks: SYNTHS, type: "clean bass" },
   { engine: "volt", name: "volt", kind: "synth", tracks: SYNTHS, type: "multi oscillator electric synthesis" },
-  { engine: "sampleplayergain", name: "drum pack", kind: "drum", tracks: DRUMS, type: "drum sample player" },
+  { engine: "sampleplayergain", name: "drum kit", kind: "drum", tracks: DRUMS, type: "drum sample player" },
   {
     engine: "delay",
     name: "delay",
@@ -61,6 +62,19 @@ export const TE_SOUNDS: readonly TeSound[] = [
   { engine: "tapetwo", name: "tape", kind: "tape", tracks: 0x400, type: "tape loops" },
   { engine: "chorus", name: "chorus", kind: "master", tracks: 0x800, type: "master chorus" },
 ];
+
+/**
+ * The drum track a TE kit is made for, as the factory unit lays them out and TE's app offers them: `TeKicks` on kick,
+ * `redSnares` on snare, `CuckooPerc` and `zVinyl` on perc, `SebaFX` and `GrantFX` on sample. Null: any drum track.
+ */
+export function kitTrack(samples: string): number | null {
+  const name = samples.slice(samples.lastIndexOf("/") + 1).replace(/\.aif$/i, "");
+  if (/kicks?$/i.test(name)) return 0;
+  if (/snares?$/i.test(name)) return 1;
+  if (/percs?$/i.test(name) || name === "zVinyl") return 2;
+  if (/fx$/i.test(name)) return 3;
+  return null;
+}
 
 /** The TE sound of an engine file (`engines/saw013a.engine` or `saw013a`), if it is one. */
 export function teSound(engine: string): TeSound | undefined {

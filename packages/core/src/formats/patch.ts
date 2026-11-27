@@ -113,7 +113,7 @@ export function deviceInstallProblems(bundle: EngineBundle, plugs: PlugsFile): s
   const plug = plugs.plugs.find((p) => p.id === m.plug.id);
   if (plug && plug.engine !== path) out.push(`${m.name}'s plug id ${m.plug.id} belongs to ${plug.engine} on your OP-Z`);
   const other = plugs.plugs.find((p) => p.engine === path && p.id !== m.plug.id);
-  if (other) out.push(`${path} on your OP-Z belongs to another sound (plug ${other.id})`);
+  if (other) out.push(`${path} on your OP-Z belongs to another plug (${other.id})`);
   return out;
 }
 

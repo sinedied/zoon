@@ -57,7 +57,7 @@
       "name": "Slot key",
       "kind": "custom",
       "refersTo": "slot-key",
-      "description": "One sound slot: number, name; yellow ring when it will change.",
+      "description": "One slot: number, the plug's name; yellow ring when it will change.",
       "html": "<button class=\"ds-slot ds-changed\"><span class=\"ds-n\">3</span><span><s>fm003b</s><br><b>drift</b></span></button>",
       "css": ".ds-slot { display: grid; align-content: space-between; min-height: 92px; width: 96px; padding: 8px; border: 0; border-radius: 8px; background: var(--key, #16171a); color: var(--key-ink, #f4f4f3); text-align: left; font: 700 .875rem Archivo, system-ui, sans-serif; font-stretch: 75%; box-shadow: 0 2px 0 0 var(--surface-2, #dcdddf); } .ds-changed { outline: 3px solid #f6c700; outline-offset: 2px; background: #19b06a; color: #06140c; } .ds-n { font-size: .75rem; opacity: .6; } .ds-slot s { font-size: 10px; opacity: .75; }"
     },

@@ -22,9 +22,10 @@ follow its paths (e.g. `research/samples.md`) for deep dives into that research.
 | [cfw-fixes.md](cfw-fixes.md) | hit an OS bug a custom firmware should fix (the list grows as they turn up): its cause, a fix idea, the stock workaround |
 | [open-questions.md](open-questions.md) | build a feature that depends on an unknown; the hardware checklist for zoon's experimental features |
 
-Terms (the OP-Z's own): **track** 1–16 (zero-based 0–15 in every file and message), **sound slot** = one of the 10
-black keys per track, **plug** = a playable sound (id, engine, samples, presets), **engine** = loadable DSP code,
-**memory slot** = the fixed RAM window an engine is linked for, **project** 1–10, **pattern** 1–16 per project.
+Terms (the OP-Z's own): **track** 1–16 (zero-based 0–15 in every file and message), **slot** = one of the 10 black
+keys per track, holding one plug, **plug** = an engine, a sample or a drum kit (id, engine, samples, presets),
+**engine** = loadable DSP code, **memory slot** = the fixed RAM window an engine is linked for, **project** 1–10,
+**pattern** 1–16 per project.
 
 ## Evidence labels
 

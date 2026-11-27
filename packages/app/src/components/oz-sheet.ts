@@ -3,7 +3,7 @@ import { base } from "../styles/shared.ts";
 
 /**
  * A sheet on <dialog>: slides up from the bottom on phones, centred panel on wider screens. Used only where focus
- * must be held — confirming a write to the device, connecting, picking a sound.
+ * must be held — confirming a write to the device, connecting, picking a plug.
  */
 export class OzSheet extends LitElement {
   static properties = {

@@ -112,7 +112,7 @@ components:
 zoon is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware:
 aluminium paper with black ink in light mode, a black panel with white ink in dark mode (following the system), 1px
 hairlines, condensed lowercase legends, tabular numerals, and round and rounded-square keys. The device's own grid
-(tracks × ten black keys) is the interface wherever sounds are shown. It refuses the cloud-dashboard look: no
+(tracks × ten black keys) is the interface wherever plugs are shown. It refuses the cloud-dashboard look: no
 gradient fields, no hero metrics, no stacks of identical cards. Mode: operate. Every screen serves one task on a
 phone held next to the device.
 
@@ -230,16 +230,16 @@ alone:
   yellow rings were the review.
 
 ### Slot keys (signature)
-Black keys numbered 1–10 with the sound's name. Your samples are blue; zoon engines are green; a pending change gets
+Black keys numbered 1–10 with the plug's name. Your samples are blue; zoon engines are green; a pending change gets
 a 3px yellow ring flush with the key and shows the old name struck through.
 
 ### Slot picker
-A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the sound in the slot
+A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the plug in the slot
 ("as it is now") and "clear" ("an empty slot"), framed choices. Under them, one section per source (zoon, teenage
-engineering, other sounds on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top
-while its sounds scroll under it, so it never reads as an option; sections follow each other with no gap, the rows'
-own height spacing the bands. Each sound is one 44px row as wide as the band (its 22px icon, its name, its type line
-in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum pack") is said
+engineering, other plugs on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top
+while its plugs scroll under it, so it never reads as an option; sections follow each other with no gap, the rows'
+own height spacing the bands. Each plug is one 44px row as wide as the band (its 22px icon, its name, its type line
+in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum kit") is said
 once in the band instead. The picked row is a full-width ink band (`--key`, light text, a check at its end) and a
 mouse hover a faint tint, both covering the hairlines around them. The last slot holding your own sample opens
 with a warn note: back it up in content mode first, as the OP-Z deletes a sample in no slot there.
@@ -265,7 +265,7 @@ black) in both modes.
 
 ### Sheets
 `<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
-connecting, picking a sound, the backups list, the disclaimer.
+connecting, picking a plug, the backups list, the disclaimer.
 
 ### Connection sheet
 "connect your op-z", with one ink-3 line under the title for both ways ("Close teenage engineering's OP-Z app

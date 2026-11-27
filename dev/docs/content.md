@@ -8,8 +8,8 @@ What the device stores and how zoon may read or change it. Transport: [protocol.
 | Object | Holds | Stored in |
 |---|---|---|
 | **Engine** | DSP code, identified by its path, bound to one memory slot | `engines/<name>.engine` + `plugs.json` `engines[]` |
-| **Plug** | a playable sound: id, engine, sample pack, flags, version, presets (+ name, trackmask, knob names for apps) | `plugs.json` `plugs[]` + `plugDefinitions.dat` / preset caches |
-| **Slot** | which plug sits in each of the 10 sound slots (black keys 1…0) of tracks 0–11 | `slotConfiguration.json` |
+| **Plug** | what a slot holds, an engine, a sample or a drum kit: id, engine, sample pack, flags, version, presets (+ name, trackmask, knob names for apps) | `plugs.json` `plugs[]` + `plugDefinitions.dat` / preset caches |
+| **Slot** | which plug sits in each of the 10 slots (black keys 1…0) of tracks 0–11 | `slotConfiguration.json` |
 
 One engine backs many plugs (every drum pack plays on TE's `sampleplayergain`). The device holds **at most 200
 plugs** ("plug count full") [code].
@@ -66,14 +66,16 @@ engine. Never offer an instrument on tracks 8–11; on tape slots 2–10 only ef
 tape bit; on master only effects that declare `"master": true` and work in place (`out = NULL`,
 [engines.md](engines.md#effects-renderfx)), on master slots 2–10 (slot 1 keeps TE's chorus).
 
-**TE's sounds** (`packages/core` `TE_SOUNDS`): plugs.json names only engine files, so zoon names TE's plugs as TE's
+**TE's plugs** (`packages/core` `TE_SOUNDS`): plugs.json names only engine files, so zoon names TE's plugs as TE's
 guide (§ 24) does and keeps them on the tracks the OS offers them on. Synths (tracks 4–7): `analoga` analog,
 `ministringshort` bow, `cluster`, `digital`, `electric`, `ep`, `organ`, `saw013a` saw, `synthsampler` sample,
 `chord` shade, `fm003b` uranus, `volt` (shade and uranus [inferred]: the two names left). Effects: `reverb` rymd
 (amount/cutoff, as the guide's rymd) and `fdnreverb` reverb (pre-delay from the keys, as the guide's reverb),
 `dist`, `crush`, `chorus2` chorus-80 on FX1, FX2 and tape slots 2–10; `delay` on FX1 and tape only (its 2 MB pool
 request doesn't fit FX2's 256 KB, [engines.md](engines.md#effects-renderfx)). `tapetwo` (tape) and `chorus` (master)
-stay in slot 1. Drum packs (`sampleplayergain`) go on tracks 0–3 and keep their file names.
+stay in slot 1. Drum kits (`sampleplayergain`) keep their file names; TE's go on the drum track they are made for,
+as the factory layout and TE's app have them (`kitTrack`: `*Kicks` kick, `*Snares` snare, `*Perc(s)` and `zVinyl`
+perc, `*FX` sample), any other kit on tracks 0–3.
 
 ## Presets
 

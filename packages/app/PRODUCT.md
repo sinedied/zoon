@@ -28,7 +28,7 @@ the owner trusts it enough to make a backup before every session and to restore 
 
 ## Positioning
 
-The only OP-Z tool that treats the device's whole state (projects + sound selection + samples) as one restorable
+The only OP-Z tool that treats the device's whole state (projects + plugs in slots + samples) as one restorable
 snapshot, built on documented, evidence-labelled research into the OP-Z's own file service, and that runs offline
 from a single HTML file on a phone.
 
@@ -48,11 +48,11 @@ from a single HTML file on a phone.
 - Backup over Web MIDI: slot map, plugs and the zoon engines in use (seconds); "with projects" adds the 10
   projects (5 minutes or more; copying the content-mode disk is faster, and zoon says so). The last 10 backups live
   in IndexedDB: rename, download as a zip, add a zip back, delete.
-- Restore: pick the sound slots and the projects, then it runs; verify and roll back.
-- Sounds: 16 tracks of which 12 have 10 sound slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1,
-  fx 2, tape, master), shown as last read while the OP-Z is away; each slot offers only what fits it: curated
-  engines, teenage engineering's engines and packs already on the OP-Z (named as TE's guide names them, with zoon's
-  own drawings for icons), or clear; changed slots highlighted; reset to current; apply in one tap. Every device
+- Restore: pick the slots and the projects, then it runs; verify and roll back.
+- Slots: 16 tracks of which 12 have 10 slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1, fx 2,
+  tape, master), each holding a plug (an engine, a sample or a drum kit), shown as last read while the OP-Z is away;
+  each slot offers only what fits it: curated engines, teenage engineering's engines and kits already on the OP-Z
+  (named as TE's guide names them, each kit on its own drum track, with zoon's own drawings for icons), or clear; changed slots highlighted; reset to current; apply in one tap. Every device
   operation shows one progress bar that fills once.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
   from the OS, key maps), linked from the slot picker.

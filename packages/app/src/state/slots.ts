@@ -36,7 +36,7 @@ export interface CurrentSlots {
   plugs: PlugsFile | null;
 }
 
-/** A sound already on the OP-Z that may go in a slot: one of TE's engines or a sample pack. */
+/** A plug already on the OP-Z that may go in a slot: one of TE's engines or kits. */
 export interface SoundOption {
   plugId: number;
   name: string;
@@ -52,7 +52,7 @@ export interface SlotOptions {
   clear: boolean;
   /** zoon engines made for this slot. */
   engines: CatalogEntry[];
-  /** Sounds on the OP-Z that may go here, other than the one in it: engines first, then packs. */
+  /** Plugs on the OP-Z that may go here, other than the one in it: engines first, then kits. */
   sounds: SoundOption[];
   /** The slot is the last one holding the user's own sample: content mode deletes a sample left in no slot. */
   lastOfSample?: boolean;
@@ -113,7 +113,7 @@ function slotsOf(
   return { ...seen, cells, plugs: plugsFile };
 }
 
-/** What one slot may take: clear it, a zoon engine made for it, or a sound already on the OP-Z that fits it. */
+/** What one slot may take: clear it, a zoon engine made for it, or a plug already on the OP-Z that fits it. */
 export function slotOptions(
   track: number,
   slot: number,
@@ -135,7 +135,8 @@ export function slotOptions(
 }
 
 /**
- * TE's engines (one per engine) and sample packs (one per file) that may go in the slot. The tape and master plugs
+ * TE's engines (one per engine) and kits (one per file) that may go in the slot, each kit on the drum track it is made
+ * for. The tape and master plugs
  * stay in their slot 1, your own samples where they are; zoon engines come from the catalog.
  */
 function deviceSounds(
@@ -163,7 +164,7 @@ function deviceSounds(
     const option: SoundOption = {
       plugId: p.id,
       name: plugName(p.id, p),
-      type: p.samples ? (te?.kind === "drum" ? "drum pack" : "sample pack") : (te?.type ?? ""),
+      type: p.samples ? (te?.kind === "drum" ? "drum kit" : "sample") : (te?.type ?? ""),
       origin: plugOrigin(p.id, p) === "te" ? "te" : "other",
       ...(icon ? { icon } : {}),
     };

@@ -24,7 +24,7 @@ Addresses are 1.2.45 device addresses. Labels: [README](README.md#evidence-label
 - **Fix** [idea]: write the byte on every note-on, from the note's plug (the equal-plug path skips `init` only), so it
   follows the last note played on the track. Check in the disassembly whether the equal-plug branch can land on the
   `getPlugFlags` call with the plug in a register (a same-length branch edit) or needs more. Alternatively, set it
-  where the track's plug is selected (pattern change, sound slot). Either way one filter runs on the track's summed
+  where the track's plug is selected (pattern change, slot). Either way one filter runs on the track's summed
   voices: tails of the other plug still sounding at a pattern change get the new setting.
 - **Stock workaround**: keep a `0x04` plug on a track no other plug uses in any pattern of the project. To recover:
   pick another engine on that track, play a note, pick the plug again and play, or restart [inferred, Q-Z18].

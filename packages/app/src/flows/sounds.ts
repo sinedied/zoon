@@ -1,5 +1,5 @@
 /**
- * Sounds: change what sits in the sound slots (install curated engines) in one tap: read the slot map → plan → write
+ * Slots: change which plug sits in each slot (installing curated engines) in one tap: read the slot map → plan → write
  * (engines, then the slot map, each verified by reading back, rolled back on a difference) → read again. Nothing is
  * written when the plan finds a problem. One job, one progress bar.
  */
@@ -18,7 +18,7 @@ import { bundleFromCatalog } from "../services/catalog.ts";
 import type { AppController, AppState, Pending } from "../state/app.ts";
 import { type Stage, sendStage, settingsStage, WEIGHT } from "../state/progress.ts";
 
-/** What a slot gets: a zoon engine (installed if needed), a sound already on the OP-Z, or nothing. */
+/** What a slot gets: a zoon engine (installed if needed), a plug already on the OP-Z, or nothing. */
 export type SlotTarget =
   | { kind: "engine"; entry: CatalogEntry }
   | { kind: "plug"; plugId: number; name: string; icon?: string }

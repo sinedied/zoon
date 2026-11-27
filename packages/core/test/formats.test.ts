@@ -108,7 +108,7 @@ describe("settings", () => {
     expect(slotMapProblems(setCell(dangling, 0, 2, 101), plugs, dangling)).toEqual([]);
     const twice = structuredClone(slotMap);
     twice.tracks[0].packs.push({ id: 101, slot: 1 });
-    expect(slotMapProblems(twice, plugs, slotMap).join()).toMatch(/holds two sounds/);
+    expect(slotMapProblems(twice, plugs, slotMap).join()).toMatch(/holds two plugs/);
     const bad = structuredClone(plugs);
     bad.plugs.push({ id: 62010, engine: "engines/zoo.engine", samples: "samplepacks/zoo.aif", flags: 0, version: 1 });
     bad.engines.push({ path: "engines/zoo.engine", memoryslot: 27, version: 1 });
@@ -132,7 +132,7 @@ describe("settings", () => {
     expect(slotMapProblems(setCell(device, 4, 1, null), plugs, device)).toEqual([]);
     const changed = structuredClone(device);
     changed.tracks.find((t) => t.index === 14)!.packs = [{ id: 1, slot: 2 }];
-    expect(slotMapProblems(changed, plugs, device)).toEqual(["Track 14 has no sound slots."]);
+    expect(slotMapProblems(changed, plugs, device)).toEqual(["Track 14 has no slots."]);
   });
 });
 

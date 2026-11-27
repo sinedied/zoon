@@ -19,7 +19,7 @@ export interface QuickBackupOptions {
   app: string;
   /** The zoon engine for a plug id (the app's catalog): engines can't be read back from the OP-Z. */
   engines?: (plugId: number) => EngineBundle | undefined;
-  /** Read the ten projects and the open one (default). Without them a backup holds the sound setup only: seconds, not minutes. */
+  /** Read the ten projects and the open one (default). Without them a backup holds the slots only: seconds, not minutes. */
   projects?: boolean;
   onProgress?: ProgressFn;
   /** For tests: the time to record. */

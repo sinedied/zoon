@@ -217,7 +217,7 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
             `${where(t, s)}: ${catalog(want)!.name} is not on the OP-Z; restore the engines too to bring it back.`,
           );
         } else {
-          const name = old ? fileStem(old.samples || old.engine) : `sound ${want}`;
+          const name = old ? fileStem(old.samples || old.engine) : `plug ${want}`;
           warnings.push(
             `${where(t, s)}: ${name} is not on the OP-Z and not in the backup, so this slot stays as it is.`,
           );
@@ -244,7 +244,7 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
       warnings.push(
         home.track === was.track && home.slot === was.slot
           ? `${where(home.track, home.slot)}: your sample "${sampleName(plug)}" stays (the backup has nothing there).`
-          : `Your sample "${sampleName(plug)}" moves to ${where(home.track, home.slot)}: the backup puts another sound in ${where(was.track, was.slot)}.`,
+          : `Your sample "${sampleName(plug)}" moves to ${where(home.track, home.slot)}: the backup puts another plug in ${where(was.track, was.slot)}.`,
       );
     }
   }

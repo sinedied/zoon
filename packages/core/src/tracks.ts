@@ -1,6 +1,6 @@
 /**
  * The OP-Z's 16 tracks, zero-based as the OS and the settings files number them.
- * Sound slots (the 10 black keys) exist on tracks 0–11; perform, module, lights and motion have none.
+ * Slots (the 10 black keys, each holding a plug) exist on tracks 0–11; perform, module, lights and motion have none.
  */
 
 export type TrackKind = "drum" | "synth" | "fx" | "tape" | "master" | "control";
@@ -10,7 +10,7 @@ export interface TrackInfo {
   key: string;
   label: string;
   kind: TrackKind;
-  /** Has the 10 sound slots of the slot map. */
+  /** Has the 10 slots of the slot map. */
   slots: boolean;
 }
 

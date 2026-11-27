@@ -10,7 +10,7 @@ export interface KeyCell {
   plugId: number | null;
   name: string;
   origin: CellOrigin;
-  /** The engine's icon (a zoon engine's own, or zoon's drawing for a TE sound). */
+  /** The engine's icon (a zoon engine's own, or zoon's drawing for a TE plug). */
   icon?: string;
   /** A zoon engine the OP-Z has in an older version than the catalog's (live slots only). */
   update?: { from: number; to: number };
@@ -25,7 +25,7 @@ export function targetIcon(t: SlotTarget): string | undefined {
 }
 
 /**
- * One track's ten sound slots as the OP-Z's black keys, with each engine's icon. Changed keys get a yellow ring and
+ * One track's ten slots as the OP-Z's black keys, with each engine's icon. Changed keys get a yellow ring and
  * show what they replace (a cleared one reads "—"); your own samples are blue; a zoon engine with a newer
  * version in the catalog is marked "update".
  * Emits `pick` with the slot number.

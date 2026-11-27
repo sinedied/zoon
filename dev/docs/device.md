@@ -26,7 +26,7 @@ CPU: 64-frame blocks at 44.1 kHz = **580,499 cycles per block** for everything [
 | 12–15 | perform, module (external input), lights, motion | control, no slots | — | — |
 
 Voice counts are fixed per track (19 per layer; a second layer for live-played notes) [code]. Tracks 0–11 have the
-10 sound slots.
+10 slots.
 
 ## Storage
 

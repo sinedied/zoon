@@ -58,7 +58,7 @@ describe("slot options", () => {
     expect(names(11, 2)).toEqual({ engines: ["glue"], sounds: [], clear: false });
   });
 
-  it("offers TE's synths and drum packs on their tracks, and flags the last slot of your sample", () => {
+  it("offers TE's synths and kits on their tracks, and flags the last slot of your sample", () => {
     const bass = slotOptions(4, 3, live(), catalog);
     expect(bass.sounds.map((s) => s.name)).toEqual([
       "analog",
@@ -75,12 +75,15 @@ describe("slot options", () => {
     expect(bass.engines.map((e) => e.manifest.plug.name)).toEqual(["drift"]);
     const kick = slotOptions(0, 1, live(), catalog);
     expect(kick.engines.map((e) => e.manifest.plug.name)).toEqual(["tick"]);
-    expect(kick.sounds).toHaveLength(11); // every kit but the one in the slot, never your samples
-    expect(kick.sounds.every((s) => s.type === "drum pack" && !s.name.startsWith("my-"))).toBe(true);
+    // the kick kits but the one in the slot: never another track's kit, nor your samples
+    expect(kick.sounds.map((s) => [s.name, s.type])).toEqual([
+      ["CuckooKicks", "drum kit"],
+      ["redKicks", "drum kit"],
+    ]);
     expect(kick.lastOfSample).toBeUndefined();
     const mine = slotOptions(3, DEMO_USER_SAMPLES[0].slot, live(), catalog);
     expect(mine).toMatchObject({ clear: true, lastOfSample: true });
-    expect(mine.sounds).toHaveLength(12);
+    expect(mine.sounds.map((s) => s.name)).toEqual(["CuckooFX", "redFX", "TeFX"]);
     // in two slots, replacing one keeps it on the OP-Z
     const twice = live()!;
     const cells = twice.cells.get(3)!;

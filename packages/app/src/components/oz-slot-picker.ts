@@ -10,8 +10,8 @@ import "./oz-sheet.ts";
 const NO_OPTIONS: SlotOptions = { clear: false, engines: [], sounds: [] };
 
 /**
- * Choose what goes in one slot: as it is now, empty, a curated engine made for it, or a sound already on the OP-Z
- * that fits it (teenage engineering's engines and sample packs). The engine already in the slot, when zoon has a
+ * Choose what goes in one slot: as it is now, empty, a curated engine made for it, or a plug already on the OP-Z
+ * that fits it (teenage engineering's engines and kits). The engine already in the slot, when zoon has a
  * newer version, offers that update; the last slot holding your own sample warns before it is replaced. Emits
  * `choose`.
  */
@@ -101,7 +101,7 @@ export class OzSlotPicker extends LitElement {
         color: var(--ink-2);
       }
 
-      /* a source: its title in a band that stays on top while its sounds scroll under it */
+      /* a source: its title in a band that stays on top while its plugs scroll under it */
       section h3 {
         position: sticky;
         top: calc(-1 * var(--s5));
@@ -210,7 +210,7 @@ export class OzSlotPicker extends LitElement {
       : html`<span class="art none" aria-hidden="true"></span>`;
   }
 
-  /** One sound as a compact row: icon, name, its type (unless the section says it), a check when picked. */
+  /** One plug as a compact row: icon, name, its type (unless the section says it), a check when picked. */
   #row(o: { name: string; type?: string; icon?: string; picked: boolean; choose: () => void }) {
     return html`<li>
       <button class="row" aria-pressed=${o.picked} @click=${o.choose}>
@@ -228,7 +228,7 @@ export class OzSlotPicker extends LitElement {
     </li>`;
   }
 
-  /** A source's band and rows; a type every row shares goes in the band instead ("drum packs"). */
+  /** A source's band and rows; a type every row shares goes in the band instead ("drum kits"). */
   #section(
     label: string,
     name: string,
@@ -285,15 +285,15 @@ export class OzSlotPicker extends LitElement {
           ),
       te.length
         ? this.#section(
-            "teenage engineering sounds",
+            "teenage engineering plugs",
             "teenage engineering",
             te.map((s) => this.#sound(s)),
           )
         : null,
       other.length
         ? this.#section(
-            "other sounds",
-            "other sounds on your op-z",
+            "other plugs",
+            "other plugs on your op-z",
             other.map((s) => this.#sound(s)),
           )
         : null,

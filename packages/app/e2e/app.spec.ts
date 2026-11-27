@@ -74,7 +74,7 @@ test("engines: the guide lists released engines only", async ({ page }) => {
   await expect(page.getByText("experimental")).toHaveCount(0);
 });
 
-test("demo: back up the sound setup, then with the projects", async ({ page }) => {
+test("demo: back up the slots, then with the projects", async ({ page }) => {
   await open(page);
   await expect(page.getByText("none yet")).toBeVisible();
   await connectDemo(page);
@@ -89,7 +89,7 @@ test("demo: back up the sound setup, then with the projects", async ({ page }) =
 
   await openBackups(page);
   await expect(page.getByRole("button", { name: /with projects/ })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /sound setup.*sounds/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /slots only/ })).toHaveCount(1);
   await page.getByRole("button", { name: "done" }).click();
 
   await page.reload();
@@ -113,28 +113,36 @@ test("demo: change a sound in one tap, then restore the backup to undo it", asyn
   await expect(page.getByRole("button", { name: /^slot 3: supasaw/ })).toBeVisible();
 
   await openBackups(page);
-  await page.getByRole("button", { name: /sound setup/ }).click();
+  await page.getByRole("button", { name: /slots only/ }).click();
   await page.getByRole("button", { name: "restore…" }).click();
   await page.getByRole("button", { name: "restore", exact: true }).click();
   await expect(job(page)).toContainText("restored and checked", { timeout: 45_000 });
   await expect(page.getByRole("button", { name: /^slot 3: uranus/ })).toBeVisible();
 });
 
-test("demo: each slot offers what fits it, TE's sounds by name, and a slot can be cleared", async ({ page }) => {
+test("demo: each slot offers what fits it, TE's plugs by name, and a slot can be cleared", async ({ page }) => {
   await open(page);
   await connectDemo(page);
   await page.getByRole("tab", { name: "fx 2" }).click();
   await expect(page.getByRole("button", { name: /^slot 1: rymd/ })).toBeVisible();
   await page.getByRole("button", { name: /^slot 7:/ }).click();
-  const te = page.getByRole("region", { name: "teenage engineering sounds" });
+  const te = page.getByRole("region", { name: "teenage engineering plugs" });
   await expect(te.getByRole("button", { name: /^reverb/ })).toBeVisible();
   await expect(te.getByRole("button", { name: /^delay/ })).toHaveCount(0);
   await page.getByRole("button", { name: "close" }).click();
 
+  // TE's kits only on their own drum track, as TE's app offers them
+  await page.getByRole("tab", { name: "kick" }).click();
+  await page.getByRole("button", { name: /^slot 4:/ }).click();
+  await expect(te.getByRole("button", { name: /^TeKicks/ })).toBeVisible();
+  await expect(te.getByRole("button", { name: /^TeSnares/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "close" }).click();
+  await page.getByRole("tab", { name: "fx 2" }).click();
+
   await page.getByRole("button", { name: /^slot 1:/ }).click();
   await page.getByRole("button", { name: /^clear/ }).click();
   await expect(page.getByRole("button", { name: /^slot 1: empty, replaces rymd/ })).toBeVisible();
-  await pick(page, "bass", 3, /^saw/, "teenage engineering sounds");
+  await pick(page, "bass", 3, /^saw/, "teenage engineering plugs");
   await expect(page.getByText("2 slots will change")).toBeVisible();
   await page.getByRole("button", { name: "apply", exact: true }).click();
   await expect(job(page)).toContainText("slots changed and checked", { timeout: 45_000 });
@@ -150,8 +158,8 @@ test("demo: its backups stay in the page, apart from a real OP-Z's", async ({ pa
   await expect(page.getByText("last demo backup")).toBeVisible();
   await openBackups(page);
   await expect(page.getByRole("heading", { name: "demo backups" })).toBeVisible();
-  await expect(page.getByText(/gone when you reload or leave the demo/)).toBeVisible();
-  await page.getByRole("button", { name: /sound setup/ }).click();
+  await expect(page.getByText("Demo OP-Z backups are gone after a refresh.")).toBeVisible();
+  await page.getByRole("button", { name: /slots only/ }).click();
   await page.getByRole("button", { name: "delete" }).click();
   await page.getByRole("button", { name: "delete" }).click();
   await expect(page.getByText("No demo backup yet")).toBeVisible();
@@ -168,7 +176,7 @@ test("demo: rename a backup, and a downloaded one comes back in as the same back
   await connectDemo(page);
   await backUp(page);
   await openBackups(page);
-  await page.getByRole("button", { name: /sound setup/ }).click();
+  await page.getByRole("button", { name: /slots only/ }).click();
   await page.getByRole("button", { name: "rename" }).click();
   await page.getByRole("textbox", { name: "name" }).fill("before the gig");
   await page.getByRole("button", { name: "save" }).click();
@@ -209,7 +217,7 @@ test("demo: only the last 10 backups are kept", async ({ page }) => {
     await expect(job(page)).toHaveCount(0);
   }
   await openBackups(page);
-  await expect(page.getByRole("button", { name: /sound setup/ })).toHaveCount(10);
+  await expect(page.getByRole("button", { name: /slots only/ })).toHaveCount(10);
 });
 
 /** The page's side of a Bluetooth OP-Z: `navigator.bluetooth` with one BLE-MIDI device, bridged to Node. */

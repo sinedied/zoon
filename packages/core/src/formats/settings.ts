@@ -1,5 +1,5 @@
 /**
- * The OP-Z's settings files: `settings/slotConfiguration.json` (which plug sits in each of the 10 sound slots of tracks
+ * The OP-Z's settings files: `settings/slotConfiguration.json` (which plug sits in each of the 10 slots of tracks
  * 0–11) and `settings/plugs.json` (registered engines and plugs). Parsing keeps unknown keys so a file written back
  * loses nothing; serialising is plain `JSON.stringify`.
  */
@@ -72,7 +72,7 @@ export type CatalogLookup = (plugId: number) => EngineManifest | undefined;
 export const USER_SAMPLE_FLAG = 0x02;
 /** teenage engineering's plug ids stay below this. */
 export const TE_PLUG_LIMIT = 200;
-/** Tracks with sound slots: 0 kick … 11 master. */
+/** Tracks with slots: 0 kick … 11 master. */
 export const SLOT_TRACKS = 12;
 /** teenage engineering's engine names (as of OS 1.2.45): never ours to write, replace or reuse. */
 export const TE_ENGINES: ReadonlySet<string> = new Set([
@@ -337,7 +337,7 @@ export function slotMapProblems(
     if (!isInt(t.index) || t.index < 0 || t.index >= SLOT_TRACKS) {
       // The OP-Z's own map lists the control tracks (perform, module, lights, motion): kept as they are, they are fine.
       if (trackCells(next, t.index) !== trackCells(current, t.index)) {
-        problems.push(`Track ${t.index} has no sound slots.`);
+        problems.push(`Track ${t.index} has no slots.`);
       }
       continue;
     }
@@ -347,18 +347,18 @@ export function slotMapProblems(
     for (const p of t.packs) {
       const where = `${trackLabel(t.index)} slot ${p.slot}`;
       if (!isInt(p.slot) || p.slot < 1 || p.slot > SLOTS_PER_TRACK) problems.push(`${where}: slots are 1 to 10.`);
-      else if (used.has(p.slot)) problems.push(`${where} holds two sounds.`);
+      else if (used.has(p.slot)) problems.push(`${where} holds two plugs.`);
       used.add(p.slot);
       const plug = installed.get(p.id);
       if (plug === undefined) {
         // a cell the OP-Z already holds like this is not this write's doing
-        if (getCell(current, t.index, p.slot) !== p.id) problems.push(`${where}: sound ${p.id} is not on the OP-Z.`);
+        if (getCell(current, t.index, p.slot) !== p.id) problems.push(`${where}: plug ${p.id} is not on the OP-Z.`);
         continue;
       }
       if (plug.samples && !isUserSample(plug)) {
         const unknown = options.knownPacks ? !options.knownPacks.has(plug.samples) : isZoonPlugId(plug.id);
         if (unknown) {
-          problems.push(`${where}: sound ${p.id} names a sample pack that is not on the OP-Z (${plug.samples}).`);
+          problems.push(`${where}: plug ${p.id} names a sample pack that is not on the OP-Z (${plug.samples}).`);
         }
       }
     }
@@ -386,7 +386,7 @@ export function slotMapProblems(
     const clash = plugs.engines.find((e) => e.memoryslot === engine.memoryslot && e.path !== engine.path);
     if (clash) {
       problems.push(
-        `Sound ${id} uses ${engine.path}, which shares memory slot ${engine.memoryslot} with ${clash.path}: ` +
+        `Plug ${id} uses ${engine.path}, which shares memory slot ${engine.memoryslot} with ${clash.path}: ` +
           "one would overwrite the other.",
       );
     }

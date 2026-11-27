@@ -1,5 +1,5 @@
 /**
- * The OP-Z's slot layout as last read from it, kept in this browser (IndexedDB meta `last-setup`) so the Sounds view
+ * The OP-Z's slot layout as last read from it, kept in this browser (IndexedDB meta `last-setup`) so the device page
  * shows it while the OP-Z is away. Never the demo's.
  */
 

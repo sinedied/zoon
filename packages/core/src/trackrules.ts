@@ -1,10 +1,10 @@
 /**
- * Track helpers on top of `tracks.ts`: content-mode sample folders and which sound may go in which slot.
+ * Track helpers on top of `tracks.ts`: content-mode sample folders and which plug may go in which slot.
  */
 
 import { type EngineManifest, TRACKMASK } from "./engine/index.ts";
-import { type DevicePlug, fileStem, isUserSample, plugName } from "./formats/settings.ts";
-import { type TeSoundKind, teSound } from "./tesounds.ts";
+import { type DevicePlug, fileStem, isUserSample, plugName, TE_PLUG_LIMIT } from "./formats/settings.ts";
+import { kitTrack, type TeSoundKind, teSound } from "./tesounds.ts";
 import { SLOTS_PER_TRACK, TRACK_MASTER, TRACK_TAPE, TRACKS, type TrackKind } from "./tracks.ts";
 
 /** Tracks with a sample folder on the content-mode disk: kick … chord. */
@@ -43,7 +43,7 @@ export function trackmaskHas(mask: number, track: number): boolean {
   return ((mask >> track) & 1) === 1;
 }
 
-/** The kind of sound a device plug most likely is (plugs.json has no trackmask): TE's engines are known, others synths. */
+/** The kind of plug a device plug most likely is (plugs.json has no trackmask): TE's engines are known, others synths. */
 export function plugKind(plug: DevicePlug): TeSoundKind {
   return teSound(plug.engine)?.kind ?? "synth";
 }
@@ -54,7 +54,7 @@ function where(track: number, slot: number): string {
 
 /** Why a slot is off limits for any edit (null: it may change). */
 export function lockedSlot(track: number, slot: number): string | null {
-  if (!Number.isInteger(track) || track < 0 || track > TRACK_MASTER) return `track ${track} has no sound slots`;
+  if (!Number.isInteger(track) || track < 0 || track > TRACK_MASTER) return `track ${track} has no slots`;
   if (!Number.isInteger(slot) || slot < 1 || slot > SLOTS_PER_TRACK) return `slot ${slot} does not exist (1 to 10)`;
   if (track === TRACK_MASTER && slot === 1) return "master slot 1 keeps teenage engineering's chorus";
   if (track === TRACK_TAPE && slot === 1) return "tape slot 1 keeps teenage engineering's tape";
@@ -91,7 +91,7 @@ export function engineSlotProblem(manifest: EngineManifest, track: number, slot:
   }
   if (manifest.kind === "synth" && kind !== "synth") return `${name} is a synth: it goes on bass, lead, arp or chord`;
   if (manifest.kind === "drum" && kind !== "drum")
-    return `${name} is a drum sound: it goes on kick, snare, perc or sample`;
+    return `${name} is a drum engine: it goes on kick, snare, perc or sample`;
   if (!trackmaskHas(mask, track)) return `${name} is not made for the ${TRACKS[track].label} track`;
   return null;
 }
@@ -120,7 +120,12 @@ export function plugSlotProblem(
   if (guess === "tape" && kind !== "tape") return `${name} only goes on the tape track`;
   if (guess === "fx" && kind !== "fx" && kind !== "tape") return `${name} is an effect: it goes on fx 1 or fx 2`;
   if (kind === "fx" && guess !== "fx") return `${name} is not an effect`;
-  if (guess === "drum" && kind !== "drum") return `${name} is a drum sound: it goes on kick, snare, perc or sample`;
+  if (guess === "drum" && kind !== "drum") return `${name} is a drum kit: it goes on kick, snare, perc or sample`;
+  const home = guess === "drum" && plug.samples && plug.id < TE_PLUG_LIMIT ? kitTrack(plug.samples) : null;
+  if (home !== null && home !== track) {
+    const label = TRACKS[home]!.label;
+    return `${name} is a ${label} kit: it goes on the ${label} track`;
+  }
   if (guess === "synth" && kind !== "synth") return `${name} is a synth: it goes on bass, lead, arp or chord`;
   if (te && !trackmaskHas(te.tracks, track)) {
     return `${name} can't go on ${TRACKS[track].label}${te.limit ? `: ${te.limit}` : ""}`;
