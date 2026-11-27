@@ -72,4 +72,3 @@ never released), `retired`.
 | 85 | 5 KB | `stripes` | 62917 | fx | scaffolded |
 | 84 | 5 KB | `stage` | 62918 | fx | scaffolded |
 | 81 | 5 KB | `vinyl` | 62919 | fx | scaffolded |
-| 80 | 5 KB | `grains` | 62920 | fx | scaffolded |

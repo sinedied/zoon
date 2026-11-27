@@ -526,7 +526,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     let built: { e: ReturnType<typeof loadEngine>; module: WebAssembly.Module } | undefined;
     const grains = () => {
       if (!built) {
-        const e = loadEngine(join(paths().engines, "grains"));
+        const e = loadEngine(join(paths().inactiveEngines, "grains"));
         const wasm = buildWasm(e, join(work, "grains.wasm"));
         expect(wasm.ok, wasm.log).toBe(true);
         built = { e, module: new WebAssembly.Module(readFileSync(wasm.wasm)) };

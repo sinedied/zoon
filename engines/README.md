@@ -41,7 +41,6 @@ engines page lists each kind in the table's order.
 | `stripes` | master fx | in development | |
 | `stage` | master fx | in development | |
 | `vinyl` | master fx | in development | |
-| `grains` | master fx | in development | |
 
 ## Folder layout
 

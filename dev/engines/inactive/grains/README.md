@@ -28,4 +28,10 @@ Workbench tweaks, whose defaults give the sound above:
 
 The buffer holds about 93 ms; the lags are limited to fit it.
 
+**Unoptimized, parked.** On the device build it costs about 378 cycles per sample at its committed defaults,
+3.3 times the master's budget of 116 (what TE's chorus costs there). Most of it is the per-sample grain crossfade, read
+from 32-bit positions in the pool, the stereo and feedback paths, and the auto level's loudness detectors. It was
+never installed on an OP-Z, so its slot (80) and plug id (62920) were released; choose free ones before bringing it
+back to `engines/`.
+
 First-pass master prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
