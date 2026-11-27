@@ -41,7 +41,8 @@ npm run opz -- --help  # dev CLI
 
 ## Workflow
 
-- **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files.
+- **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after
+  `npx biome check --write <your files>` (CI fails on any unformatted file).
 - **One dev server of each kind:** at most one app (`npm run dev`) and one bench (`npm run bench`) server run at a
   time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the bench); if it's already
   running, just open its URL. The ports are strict: a second server fails instead of taking the next port.
