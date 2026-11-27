@@ -28,7 +28,8 @@ function fmtDb(x: number): string {
  * What the engine does: oscilloscope and spectrum (an AnalyserNode after the worklet), peak and RMS meters per
  * channel in dBFS (from the worklet, exact Q31 values), and the envelope of every voice of the track over time.
  * In that order: scope, spectrum, envelopes, meters; a line of toggles above them shows or hides each (a hidden one
- * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one short row.
+ * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one row, its viewers
+ * `--dock-view-h` high (the page's: a share of the window's height).
  */
 export class WbScope extends LitElement {
   static properties = { meter: { state: true }, compact: { type: Boolean, reflect: true } };
@@ -188,7 +189,7 @@ export class WbScope extends LitElement {
         display: none;
       }
       :host([compact]) canvas {
-        height: 64px;
+        height: var(--dock-view-h, 64px);
         border-radius: 3px;
         background: var(--surface-2);
       }
@@ -211,7 +212,7 @@ export class WbScope extends LitElement {
         }
       }
       :host([compact]) .meters {
-        height: 64px;
+        height: var(--dock-view-h, 64px);
         align-content: center;
         gap: var(--s2);
       }
@@ -219,7 +220,7 @@ export class WbScope extends LitElement {
         width: 1.5px;
       }
       :host([compact]) .meter-row .bar {
-        height: 10px;
+        height: 12px;
       }
     `,
   ];

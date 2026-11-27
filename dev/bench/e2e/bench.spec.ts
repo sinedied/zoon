@@ -294,7 +294,11 @@ test("the output's viewers turn on and off, and it docks at the bottom of the wi
   const dock = page.getByRole("complementary", { name: "output" });
   const box = (await dock.boundingBox())!;
   expect(box.y + box.height).toBeCloseTo(1000, 0);
-  expect(box.height).toBeLessThan(140);
+  // its viewers 16 % of the window's height (160 px here), the toolbar and padding 53 px more; at most 180 px
+  expect(box.height).toBeCloseTo(213, -1);
+  await page.setViewportSize({ width: 1366, height: 1600 });
+  expect((await dock.boundingBox())!.height).toBeCloseTo(233, -1);
+  await page.setViewportSize({ width: 1366, height: 1000 });
   // once the page has saved (300 ms after a change)
   await page.waitForTimeout(600);
   await page.reload();

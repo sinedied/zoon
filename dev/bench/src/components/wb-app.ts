@@ -78,7 +78,10 @@ export class WbApp extends LitElement {
     base,
     css`
       :host {
-        --dock-h: 116px;
+        /* the docked output's viewers: a share of the window's height, within reason; the dock is 53 px more (its
+           toolbar, gap, padding and rule) */
+        --dock-view-h: clamp(64px, 16svh, 180px);
+        --dock-h: calc(var(--dock-view-h) + 53px);
         display: block;
         max-width: 1240px;
         margin: 0 auto;
@@ -362,7 +365,7 @@ export class WbApp extends LitElement {
       .toast.over-dock {
         bottom: calc(var(--dock-h) + var(--s3));
       }
-      /* the output docked: a short row stuck to the bottom of the window, as wide as the page */
+      /* the output docked: a row stuck to the bottom of the window, as wide as the page */
       .dock {
         position: sticky;
         bottom: 0;

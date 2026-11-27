@@ -101,7 +101,8 @@ Top to bottom, in one column on a phone:
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31). A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the envelopes
   are off at first), and **dock** pins the output to the bottom of the window, always in view while you scroll: one
-  short row (the captions inside the canvases, no voice list), the section gone from the page until **undock**. The
+  row (the viewers 16 % of the window's height, 64 to 180 px; the captions inside the canvases, no voice list), the
+  section gone from the page until **undock**. The
   viewers and the dock are kept in this browser.
 
 **An effect engine** (kind `fx`) is tested in place, with the page reordered around it: its name, summary and tweaks;
