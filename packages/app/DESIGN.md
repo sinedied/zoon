@@ -136,9 +136,9 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
   OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
   knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
-- **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its text in
-  ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is solid
-  `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
+- **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its
+  text in ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is
+  solid `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
 - **Focus:** keyboard focus is a 2px `--yellow-fill` ring with a 2px gap (`--focus`), the same in both themes.
 
 ## Typography
