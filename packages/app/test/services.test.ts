@@ -2,12 +2,14 @@ import type { CatalogEntry } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { base64ToBytes, bundleFromCatalog } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
-import { capabilityNote, detectOs } from "../src/services/platform.ts";
+import { capabilityNote, detectOs, preferredWay } from "../src/services/platform.ts";
 import {
   loadBackupProjects,
+  loadConnectWay,
   loadDisclaimerAccepted,
   loadUnlocked,
   saveBackupProjects,
+  saveConnectWay,
   saveDisclaimerAccepted,
   saveUnlocked,
 } from "../src/services/prefs.ts";
@@ -75,6 +77,15 @@ describe("platform", () => {
     expect(capabilityNote({ ...caps, bluetooth: false, os: "ios" }, "bluetooth")).toMatch(/Bluefy/);
     expect(capabilityNote({ ...caps, bluetooth: false }, "bluetooth")).toMatch(/Chrome or Edge/);
   });
+
+  it("opens the connection sheet on the way used last, if this browser can use it", () => {
+    const caps = { midi: true, bluetooth: true, standalone: false, secure: true, os: "desktop" as const };
+    expect(preferredWay(caps, null)).toBe("usb");
+    expect(preferredWay(caps, "bluetooth")).toBe("bluetooth");
+    expect(preferredWay({ ...caps, bluetooth: false }, "bluetooth")).toBe("usb");
+    expect(preferredWay({ ...caps, midi: false }, null)).toBe("bluetooth");
+    expect(preferredWay({ ...caps, midi: false, bluetooth: false, os: "ios" }, "bluetooth")).toBe("bluetooth");
+  });
 });
 
 describe("prefs", () => {
@@ -100,6 +111,15 @@ describe("prefs", () => {
     ]);
     saveBackupProjects(false, storage);
     expect(loadBackupProjects(storage)).toBe(false);
+  });
+
+  it("remembers the connection way", () => {
+    const storage = memory();
+    expect(loadConnectWay(storage)).toBeNull();
+    saveConnectWay("bluetooth", storage);
+    expect(loadConnectWay(storage)).toBe("bluetooth");
+    storage.setItem("zoon:connect-way", "wifi");
+    expect(loadConnectWay(storage)).toBeNull();
   });
 
   it("falls back to the defaults when storage is blocked", () => {

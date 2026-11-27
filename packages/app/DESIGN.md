@@ -139,6 +139,7 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
 - **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its text in
   ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is solid
   `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
+- **Focus:** keyboard focus is a 2px `--yellow-fill` ring with a 2px gap (`--focus`), the same in both themes.
 
 ## Typography
 
@@ -261,6 +262,12 @@ black) in both modes.
 ### Sheets
 `<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
 connecting, picking a sound, the backups list, the disclaimer.
+
+### Connection sheet
+"connect your op-z": a toggle of two keys, **usb | bluetooth**, styled as the track tabs (the lit key is ink), opens on
+the way used last if this browser can use it. Under it, that way's numbered steps, its error, the one sentence on
+what this browser can't do, and one primary "connect over usb" / "connect over bluetooth". The demo sits under a
+hairline ("no op-z at hand?"). Once connected: the device, the link, "read again" and "disconnect".
 
 ### Navigation
 The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines), the connection status on

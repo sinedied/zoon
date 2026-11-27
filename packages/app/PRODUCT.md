@@ -13,7 +13,8 @@ web
 
 OP-Z owners, starting with the project's owner and a closed group of beta testers (the app stays behind its intro
 until the beta code is typed), who use the app **on the go from a phone** plugged into the OP-Z
-over USB-C (Android Chrome, iOS via a Web MIDI browser), and also on tablets and desktops. The job is to keep the
+over USB-C (Android Chrome, iOS via a Web MIDI browser) or linked over Bluetooth (Chrome, Edge, iOS via Bluefy),
+and also on tablets and desktops. The job is to keep the
 whole setup safe — projects, samples, settings and the synth/FX/sample selection — and to put it back in one tap
 when something goes wrong; later, to swap in curated custom synths and effects. *(inferred: other owners besides
 the author are expected, the app is published on GitHub Pages)*

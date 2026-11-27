@@ -3,9 +3,12 @@
  * back to the defaults.
  */
 
+import type { Way } from "./platform.ts";
+
 const UNLOCKED = "zoon:unlocked";
 const DISCLAIMER = "zoon:disclaimer";
 const BACKUP_PROJECTS = "zoon:backup-projects";
+const CONNECT_WAY = "zoon:connect-way";
 
 /** The code that opens the beta, typed on the intro. */
 export const UNLOCK_CODE = "zoonbeta";
@@ -61,4 +64,14 @@ export function loadBackupProjects(storage: KeyValue | undefined = browserStorag
 
 export function saveBackupProjects(on: boolean, storage: KeyValue | undefined = browserStorage()): void {
   save(BACKUP_PROJECTS, on ? "on" : "off", storage);
+}
+
+/** The way the connection sheet showed last (usb or bluetooth), or null before the first choice. */
+export function loadConnectWay(storage: KeyValue | undefined = browserStorage()): Way | null {
+  const way = load(CONNECT_WAY, storage);
+  return way === "usb" || way === "bluetooth" ? way : null;
+}
+
+export function saveConnectWay(way: Way, storage: KeyValue | undefined = browserStorage()): void {
+  save(CONNECT_WAY, way, storage);
 }
