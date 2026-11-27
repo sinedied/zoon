@@ -21,6 +21,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   wasm: () => import("./commands/wasm.ts"),
   firmware: () => import("./commands/firmware.ts"),
   ab: () => import("./commands/ab.ts"),
+  "verbose-log": () => import("./commands/verbose-log.ts"),
 };
 
 async function load(name: string): Promise<Command | null> {

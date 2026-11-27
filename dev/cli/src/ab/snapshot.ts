@@ -5,8 +5,9 @@
  * MIDI link carries only what quickBackup's reads send, and none of opz ab's own MIDI goes through it.
  */
 
-import { backupToZip, MessageQueue, Opz, projectPath, quickBackup } from "@zoon/core";
-import { DeviceError, midiModule, pickPort } from "./devices.ts";
+import { backupToZip, projectPath, quickBackup } from "@zoon/core";
+import { openOpz } from "../device/link.ts";
+import { DeviceError } from "./devices.ts";
 
 export interface Snapshot {
   zip: Uint8Array;
@@ -17,19 +18,8 @@ export interface Snapshot {
 }
 
 export async function snapshot(match: string | undefined, log: (line: string) => void): Promise<Snapshot> {
-  const { Input, Output } = await midiModule();
-  const out = new Output();
-  const inp = new Input();
-  const outNames = Array.from({ length: out.getPortCount() }, (_, i) => out.getPortName(i));
-  const inNames = Array.from({ length: inp.getPortCount() }, (_, i) => inp.getPortName(i));
-  const o = pickPort(outNames, match);
-  const i = pickPort(inNames, match);
-  const queue = new MessageQueue((m) => out.sendMessage(Array.from(m)));
-  inp.ignoreTypes(false, true, true);
-  inp.on("message", (_dt, bytes) => queue.feed(Uint8Array.from(bytes)));
-  inp.openPort(i);
-  out.openPort(o);
-  const opz = new Opz(queue, { log });
+  const link = await openOpz(match, log);
+  const { opz } = link;
   try {
     const backup = await quickBackup(opz, {
       app: "zoon opz ab",
@@ -44,10 +34,8 @@ export async function snapshot(match: string | undefined, log: (line: string) =>
       if (data) projects.set(n, data);
     }
     if (projects.size !== 10) throw new DeviceError(`the snapshot holds ${projects.size} of 10 projects`);
-    return { zip: backupToZip(backup), projects, inPort: inNames[i]!, outPort: outNames[o]! };
+    return { zip: backupToZip(backup), projects, inPort: link.inPort, outPort: link.outPort };
   } finally {
-    await opz.close().catch(() => {});
-    inp.closePort();
-    out.closePort();
+    await link.close();
   }
 }
