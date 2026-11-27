@@ -8,14 +8,18 @@ stops. It joins about 93 ms after leaving zero, once its buffer is full.
 Workbench tweaks, whose defaults give the sound above:
 
 - **Grain Time** (12–60 ms, default 46) sets the grain length, from a buzz to distinct fragments.
+- **Sync** (off, 1/16, 1/32, 1/64) replaces Grain Time with a note length at the OP-Z's tempo; a new grain starts
+  every half note value. While the sequencer plays, grains start on its tick grid, within about 1.5 ms.
 - **Delay** (default 39.18 ms) and **Alternate** (default 13.06 ms) set how far back every other grain replays the
   mix. Their difference sets the stutter; Alternate at zero replays a single lag, a rhythmic flutter echo.
 - **Scatter** (default 0) adds a random extra lag to each grain, up to 40 ms, for a cloudier, less periodic texture.
-- **Pitch** (±12 semitones) replays grains faster or slower. A grain must not overtake the live mix or outlive the
-  buffer, so a large shift with long grains pushes their lags back.
 - **Stereo** (up to 20 ms) delays the right channel's grains for width.
-- **Feedback** (up to 90%) feeds the grains back into the buffer: denser smears, and pitch shifts that keep climbing
-  or falling.
+- **Feedback** (up to 90%) feeds the grains back into the buffer for denser smears.
+- **Macro** (default 0) lets P1 also shape the grains: below full P1, Grain Time is pulled toward 60 ms and Scatter
+  and Stereo toward 0. At 100%, P1 goes from long, smooth, narrow grains to the tweaks' settings at the top. Full P1
+  sounds the same at any Macro value.
+- **Ready** (full or lag) sets when grains join after P1 leaves zero: once the whole buffer is recorded, or as soon as
+  the longest lag a grain can read is (about 52 ms with the default lags).
 - **Mix** (default 79%) sets the wet blend at full P1.
 
 The buffer holds about 93 ms; the lags are limited to fit it.

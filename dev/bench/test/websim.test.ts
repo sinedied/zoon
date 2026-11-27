@@ -458,143 +458,228 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("keeps Grains following the live mix at full P1, with no hold", () => {
-    const e = loadEngine(join(paths().engines, "grains"));
-    const wasm = buildWasm(e, join(work, "grains-follow.wasm"));
-    expect(wasm.ok, wasm.log).toBe(true);
-    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [255, 0, ...PRESET.slice(2)] });
-    const run = (blocks: number, sample: number) => {
-      let last = 0;
-      for (let b = 0; b < blocks; b++) {
-        inputBlock(ws).fill(sample);
-        last = peak(renderBlock(ws));
-      }
-      return last;
+  describe("Grains", () => {
+    // Pinned to the committed defaults so the Workbench's saved defaults in plug.json don't move what these measure.
+    const BASE: Record<string, number> = {
+      grain_time: 46,
+      sync: 0,
+      delay: 3918,
+      alternate: 1306,
+      scatter: 0,
+      stereo: 0,
+      feedback: 0,
+      macro: 0,
+      ready: 0,
+      mix: 79,
     };
-    expect(run(512, 0x08000000)).toBeGreaterThan(0);
-    // The longest grain lag is 52 ms (36 blocks) and a grain lasts 46 ms, so 100 blocks after the input stops is silent.
-    expect(run(100, 0)).toBe(0);
-    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
-  }, 120_000);
-
-  it("retunes every Grains tweak live, without reloading", () => {
-    const e = loadEngine(join(paths().engines, "grains"));
-    const wasm = buildWasm(e, join(work, "grains-tweaks.wasm"));
-    expect(wasm.ok, wasm.log).toBe(true);
-    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
-    const start = (p1 = 200, tweaks: Record<string, number> = {}) =>
-      instantiate(module, {
+    let built: { e: ReturnType<typeof loadEngine>; module: WebAssembly.Module } | undefined;
+    const grains = () => {
+      if (!built) {
+        const e = loadEngine(join(paths().engines, "grains"));
+        const wasm = buildWasm(e, join(work, "grains.wasm"));
+        expect(wasm.ok, wasm.log).toBe(true);
+        built = { e, module: new WebAssembly.Module(readFileSync(wasm.wasm)) };
+      }
+      return built;
+    };
+    const start = (p1: number, tweaks: Record<string, number> = {}) => {
+      const { e, module } = grains();
+      expect(Object.keys(BASE).sort()).toEqual(e.manifest.tweaks!.map((t) => t.name).sort());
+      return instantiate(module, {
         track: TRACK.master,
         params: [p1, 0, ...PRESET.slice(2)],
-        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? t.default),
+        tweaks: e.manifest.tweaks!.map((t) => tweaks[t.name] ?? BASE[t.name]!),
       });
-    const set = (ws: Ws, name: string, value: number) => {
-      const index = e.manifest.tweaks?.findIndex((d) => d.name === name) ?? -1;
-      expect(index, name).toBeGreaterThanOrEqual(0);
-      ws.ws_tweak(index, value);
     };
-    /** Renders the same stereo input through each instance; returns the input and each output. */
-    const play = (instances: Ws[], input: Int32Array) =>
-      instances.map((ws) => {
-        inputBlock(ws).set(input);
-        return renderBlock(ws).slice();
-      });
-    const tone = (frame: number, period = 113) => {
+    const set = (ws: Ws, name: string, value: number) => {
+      ws.ws_tweak(
+        grains().e.manifest.tweaks!.findIndex((d) => d.name === name),
+        value,
+      );
+    };
+    const tone = (frame: number) => {
       const input = new Int32Array(2 * BLOCK_FRAMES);
       for (let i = 0; i < BLOCK_FRAMES; i++) {
-        input[2 * i] = input[2 * i + 1] = Math.round(0x08000000 * Math.sin((2 * Math.PI * (frame + i)) / period));
+        input[2 * i] = input[2 * i + 1] = Math.round(0x08000000 * Math.sin((2 * Math.PI * (frame + i)) / 113));
       }
       return input;
     };
-
-    for (const [name, value] of [
-      ["grain_time", 12],
-      ["delay", 2000],
-      ["alternate", 0],
-      ["scatter", 2000],
-      ["pitch", 70],
-      ["stereo", 500],
-      ["feedback", 50],
-    ] as const) {
-      const [reference, tuned] = [start(), start()];
-      let frame = 0;
-      for (let b = 0; b < 100; b++, frame += BLOCK_FRAMES) play([reference, tuned], tone(frame));
-      set(tuned!, name, value);
-      let changed = false;
-      for (let b = 0; b < 40; b++, frame += BLOCK_FRAMES) {
-        const [a, c] = play([reference!, tuned!], tone(frame));
-        changed ||= a!.some((v, i) => v !== c![i]);
-      }
-      expect(changed, name).toBe(true);
-    }
-
-    const dryWs = start();
-    let frame = 0;
-    for (let b = 0; b < 100; b++, frame += BLOCK_FRAMES) play([dryWs], tone(frame));
-    set(dryWs, "mix", 0);
-    for (let b = 0; b < 120; b++, frame += BLOCK_FRAMES) play([dryWs], tone(frame));
-    const input = tone(frame);
-    expect(play([dryWs], input)[0]).toEqual(input);
-
-    // Fully wet: +12 st grains of a 441 Hz tone cross zero about twice as often.
-    const crossings = (pitch: number) => {
-      const ws = start(255, { mix: 100, pitch });
-      let count = 0;
-      let last = 0;
-      for (let b = 0, f = 0; b < 400; b++, f += BLOCK_FRAMES) {
-        const out = play([ws], tone(f, 100))[0]!;
-        if (b < 200) continue;
+    const play = (ws: Ws, input: Int32Array) => {
+      inputBlock(ws).set(input);
+      return renderBlock(ws).slice();
+    };
+    /**
+     * Grain starts, in frames. The input is a ramp, so the grains replay it at their lags: input minus output moves
+     * toward the lag of the grain fading in and turns back at each new grain.
+     */
+    const swaps = (ws: Ws, blocks: number) => {
+      const times: number[] = [];
+      let last = Number.NaN;
+      let direction = 0;
+      for (let b = 0; b < blocks; b++) {
+        const input = new Int32Array(2 * BLOCK_FRAMES);
+        for (let i = 0; i < BLOCK_FRAMES; i++)
+          input[2 * i] = input[2 * i + 1] = (((b * BLOCK_FRAMES + i) % 32768) - 16384) * 65536;
+        const output = play(ws, input);
         for (let i = 0; i < BLOCK_FRAMES; i++) {
-          const v = out[2 * i]!;
-          if (v < 0 !== last < 0) count++;
-          last = v;
+          const n = b * BLOCK_FRAMES + i;
+          // Skip where the ramp wrapped within the longest lag, and the start.
+          if (b < 300 || n % 32768 < 2400) {
+            last = Number.NaN;
+            direction = 0;
+            continue;
+          }
+          const d = (input[2 * i]! - output[2 * i]!) / 65536;
+          // Ignore rounding where the crossfade didn't step this frame (a step moves d by about 0.3).
+          const change = Math.abs(d - last) > 0.01 ? Math.sign(d - last) : 0;
+          if (change && direction && change !== direction) times.push(n - 1);
+          if (change) direction = change;
+          last = d;
         }
       }
-      return count;
+      return times;
     };
-    const ratio = crossings(120) / crossings(0);
-    expect(ratio).toBeGreaterThan(1.8);
-    expect(ratio).toBeLessThan(2.2);
+    const median = (values: number[]) => values.slice().sort((a, b) => a - b)[values.length >> 1]!;
+    const intervals = (times: number[]) => times.slice(1).map((t, i) => t - times[i]!);
 
-    // A mono input comes out wider with Stereo, and Feedback keeps grains sounding after the input stops.
-    const wide = start(255, { stereo: 1000 });
-    for (let b = 0, f = 0; b < 200; b++, f += BLOCK_FRAMES) play([wide], tone(f));
-    const out = play([wide], tone(200 * BLOCK_FRAMES))[0]!;
-    expect(out.some((v, i) => i % 2 === 0 && v !== out[i + 1])).toBe(true);
-    const tail = (feedback: number) => {
-      const ws = start(255, { feedback });
-      for (let b = 0, f = 0; b < 200; b++, f += BLOCK_FRAMES) play([ws], tone(f));
-      let last = 0;
-      for (let b = 0; b < 100; b++) last = peak(play([ws], new Int32Array(2 * BLOCK_FRAMES))[0]!);
-      return last;
-    };
-    expect(tail(0)).toBe(0);
-    expect(tail(90)).toBeGreaterThan(0);
-
-    // Every extreme at once, both pitch directions, on noise: the grains stay inside the buffer.
-    for (const pitch of [-120, 120]) {
-      const ws = start(255, {
-        grain_time: 60,
-        delay: 8000,
-        alternate: 4000,
-        scatter: 4000,
-        stereo: 2000,
-        feedback: 90,
-        pitch,
-      });
-      let seed = 7;
-      for (let b = 0; b < 1500; b++) {
-        const input = inputBlock(ws);
-        for (let i = 0; i < input.length; i++) {
-          seed = (seed * 1103515245 + 12345) >>> 0;
-          input[i] = (seed | 0) >> 2;
+    it("keeps following the live mix at full P1, with no hold", () => {
+      const ws = start(255);
+      const run = (blocks: number, sample: number) => {
+        let last = 0;
+        for (let b = 0; b < blocks; b++) {
+          inputBlock(ws).fill(sample);
+          last = peak(renderBlock(ws));
         }
-        renderBlock(ws);
-      }
+        return last;
+      };
+      expect(run(512, 0x08000000)).toBeGreaterThan(0);
+      // The longest lag is 52 ms (36 blocks) and a grain 46 ms, so 100 blocks after the input stops is silent.
+      expect(run(100, 0)).toBe(0);
       expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
-    }
-    for (const ws of [dryWs, wide]) expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
-  }, 120_000);
+    }, 120_000);
+
+    it("retunes every tweak live, without reloading", () => {
+      for (const [name, value] of [
+        ["grain_time", 12],
+        ["sync", 2],
+        ["delay", 2000],
+        ["alternate", 0],
+        ["scatter", 2000],
+        ["stereo", 500],
+        ["feedback", 50],
+        ["macro", 100],
+        ["mix", 30],
+      ] as const) {
+        const [reference, tuned] = [start(200), start(200)];
+        let frame = 0;
+        for (let b = 0; b < 100; b++, frame += BLOCK_FRAMES) for (const ws of [reference, tuned]) play(ws, tone(frame));
+        set(tuned, name, value);
+        let changed = false;
+        for (let b = 0; b < 100; b++, frame += BLOCK_FRAMES) {
+          const [a, c] = [reference, tuned].map((ws) => play(ws, tone(frame)));
+          changed ||= a!.some((v, i) => v !== c![i]);
+        }
+        expect(changed, name).toBe(true);
+      }
+
+      const dry = start(200);
+      let frame = 0;
+      for (let b = 0; b < 100; b++, frame += BLOCK_FRAMES) play(dry, tone(frame));
+      set(dry, "mix", 0);
+      for (let b = 0; b < 120; b++, frame += BLOCK_FRAMES) play(dry, tone(frame));
+      const input = tone(frame);
+      expect(play(dry, input)).toEqual(input);
+
+      // A mono input comes out wider with Stereo, and Feedback keeps grains sounding after the input stops.
+      const wide = start(255, { stereo: 1000 });
+      for (let b = 0, f = 0; b < 200; b++, f += BLOCK_FRAMES) play(wide, tone(f));
+      const out = play(wide, tone(200 * BLOCK_FRAMES));
+      expect(out.some((v, i) => i % 2 === 0 && v !== out[i + 1])).toBe(true);
+      const tail = (feedback: number) => {
+        const ws = start(255, { feedback });
+        for (let b = 0, f = 0; b < 200; b++, f += BLOCK_FRAMES) play(ws, tone(f));
+        let last = 0;
+        for (let b = 0; b < 100; b++) last = peak(play(ws, new Int32Array(2 * BLOCK_FRAMES)));
+        return last;
+      };
+      expect(tail(0)).toBe(0);
+      expect(tail(90)).toBeGreaterThan(0);
+      for (const ws of [dry, wide]) expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+    }, 120_000);
+
+    it("lets P1 lengthen the grains through Macro, and leaves full P1 as it was", () => {
+      const full = [start(255, { mix: 100 }), start(255, { mix: 100, macro: 100 })];
+      for (let b = 0, f = 0; b < 400; b++, f += BLOCK_FRAMES) {
+        const [a, c] = full.map((ws) => play(ws, tone(f)));
+        expect(c).toEqual(a);
+      }
+      // Grain Time 46 ms is a 1014-frame hop; at P1 128, Macro 100 % takes it about halfway to 60 ms (1323).
+      expect(median(intervals(swaps(start(128, { mix: 100 }), 1500)))).toBe(1014);
+      const halfway = median(intervals(swaps(start(128, { mix: 100, macro: 100 }), 1500)));
+      expect(halfway).toBeGreaterThan(1160);
+      expect(halfway).toBeLessThan(1175);
+    }, 120_000);
+
+    it("joins sooner with Ready on the longest lag", () => {
+      const joins = (ready: number) => {
+        const ws = start(255, { ready });
+        for (let b = 0, f = 0; b < 200; b++, f += BLOCK_FRAMES) {
+          const input = tone(f);
+          if (play(ws, input).some((v, i) => v !== input[i])) return b;
+        }
+        return -1;
+      };
+      // 4094 frames (64 blocks) for the whole buffer, 2306 (37) for the 52 ms lag.
+      expect(joins(0)).toBe(64);
+      expect(joins(1)).toBe(37);
+    }, 120_000);
+
+    it("syncs grains to the tempo, on the tick grid while playing", () => {
+      const synced = (bpm: number, playing: boolean) => {
+        const ws = start(255, { mix: 100, sync: 2 });
+        ws.ws_tempo(bpm);
+        ws.ws_transport!(playing ? 1 : 0);
+        return swaps(ws, 2500);
+      };
+      // A 1/32 grain starts every 1/64: 2,646,000 / (BPM x 16) frames.
+      expect(median(intervals(synced(120, false)))).toBe(1378);
+      expect(median(intervals(synced(90, false)))).toBe(1837);
+      const exact = 2646000 / (120 * 16);
+      for (const t of synced(120, true).filter((t) => t > 44100)) {
+        const late = t - Math.round(t / exact) * exact;
+        expect(late, `grain at frame ${t}`).toBeGreaterThan(-16);
+        expect(late, `grain at frame ${t}`).toBeLessThan(136);
+      }
+    }, 120_000);
+
+    it("stays inside its buffer with every tweak at its extremes", () => {
+      for (const sync of [0, 1, 3]) {
+        const ws = start(255, {
+          grain_time: 12,
+          sync,
+          delay: 8000,
+          alternate: 4000,
+          scatter: 4000,
+          stereo: 2000,
+          feedback: 90,
+          macro: 100,
+          ready: 1,
+          mix: 100,
+        });
+        let seed = 7;
+        for (let b = 0; b < 1500; b++) {
+          if (b % 300 === 0) ws.ws_param(P.p1, b % 600 ? 40 : 255);
+          const input = inputBlock(ws);
+          for (let i = 0; i < input.length; i++) {
+            seed = (seed * 1103515245 + 12345) >>> 0;
+            input[i] = (seed | 0) >> 2;
+          }
+          renderBlock(ws);
+        }
+        expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      }
+    }, 120_000);
+  });
 
   it("stages Vinyl's Wear without bleed at bytes 128 and 192", () => {
     const e = loadEngine(join(paths().engines, "vinyl"));

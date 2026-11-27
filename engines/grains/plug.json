@@ -24,6 +24,14 @@
       "description": "Length of each grain"
     },
     {
+      "name": "sync",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "labels": ["off", "1/16", "1/32", "1/64"],
+      "description": "Grain length in notes at the OP-Z's tempo instead of Grain Time; while the sequencer plays, grains start on the tick grid"
+    },
+    {
       "name": "delay",
       "default": 3918,
       "min": 100,
@@ -51,15 +59,6 @@
       "description": "Random extra lag per grain, up to this much: 0 repeats the same lags"
     },
     {
-      "name": "pitch",
-      "default": 0,
-      "min": -120,
-      "max": 120,
-      "decimals": 1,
-      "unit": "st",
-      "description": "Grain playback pitch; lags are pushed back where needed so a grain never overtakes the live mix"
-    },
-    {
       "name": "stereo",
       "default": 0,
       "min": 0,
@@ -75,6 +74,22 @@
       "max": 90,
       "unit": "%",
       "description": "Grains fed back into the buffer: denser smears, and pitch shifts that keep climbing or falling"
+    },
+    {
+      "name": "macro",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "How much P1 also moves the grains: from 60 ms to Grain Time, and from 0 to Scatter and Stereo; 0 leaves P1 on the mix alone"
+    },
+    {
+      "name": "ready",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "labels": ["full", "lag"],
+      "description": "When grains join after P1 leaves zero: full waits for the whole 93 ms buffer, lag only for the longest lag a grain reads"
     },
     {
       "name": "mix",
