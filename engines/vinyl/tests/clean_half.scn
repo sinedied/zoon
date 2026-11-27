@@ -1,0 +1,9 @@
+# With no input, the compression half of the dial must not generate surface noise.
+tempo 120
+steps 48
+tail 0
+track master
+input silence
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+sweep p1 0 128 0 40
+expect unchanged

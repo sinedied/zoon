@@ -13,5 +13,16 @@
     "flags": 0,
     "parameter_names": ["spacing", "drive"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "narrowness",
+      "default": 68,
+      "min": 0,
+      "max": 80,
+      "unit": "%",
+      "description": "More ringing, narrower passbands"
+    },
+    { "name": "span", "default": 3, "min": 1, "max": 4, "unit": "oct", "description": "How far P1 spreads the bands" }
+  ]
 }

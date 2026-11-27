@@ -13,5 +13,16 @@
     "flags": 0,
     "parameter_names": ["bite", "drive"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "boost_range",
+      "default": 174,
+      "min": 60,
+      "max": 300,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "Pre-clip boost at full Bite"
+    }
+  ]
 }
