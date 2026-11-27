@@ -46,7 +46,8 @@ package, the engine SDK, a simulator and the dev tools to build them.
 - 🎛️ **Sounds**: every track's ten slots shown as the OP-Z's black keys, filled with what's on the device now. Swap
   in curated engines or the OP-Z's own sounds, see what will change, then apply in one tap. One progress bar that
   fills once shows what the OP-Z is doing.
-- 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware.
+- 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware. Its backups stay in
+  the page (gone on reload) and are refused on a real OP-Z.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served
   over https.
 
@@ -87,7 +88,7 @@ npm install
 npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
 npm run bench          # the engine workbench on http://localhost:5192 (needs the WebAssembly toolchain, below)
 npm test               # unit tests: package, CLI, workbench, app
-npm run test:e2e       # Playwright on phone, tablet and desktop against the demo OP-Z
+npm run test:e2e       # Playwright on phone, iPhone (WebKit), tablet and desktop against the demo OP-Z
 npm run test:e2e:bench # Playwright on the workbench: plays a note, the meters move
 npm run lint && npm run typecheck
 npm run build          # packages/app/dist/index.html
