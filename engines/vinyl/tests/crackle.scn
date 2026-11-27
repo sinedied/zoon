@@ -1,0 +1,13 @@
+# Surface events fade in above halfway, and stop entirely after returning to the clean half.
+tempo 120
+steps 64
+tail 0
+track master
+input silence
+preset 128 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 255 8
+param p1 128 48
+expect silence 0 8
+expect sound 12 48
+expect silence 54 64
+expect peak_below -18

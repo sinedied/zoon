@@ -2,7 +2,7 @@
   "name": "vinyl",
   "kind": "fx",
   "master": true,
-  "summary": "Dark, pumping bus compression with pitch wobble and soft record dust at higher settings.",
+  "summary": "Dark, pumping bus compression with subtle pitch wobble and a layer of record crackle.",
   "memoryslot": 81,
   "engine_version": 1,
   "plug": {
@@ -13,5 +13,41 @@
     "flags": 0,
     "parameter_names": ["wear", "drive"]
   },
-  "presets": "presets.json"
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "compression",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Strength of the bus compressor"
+    },
+    { "name": "tone", "default": 100, "min": 0, "max": 100, "unit": "%", "description": "How much the mix darkens" },
+    {
+      "name": "wow",
+      "default": 24,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Slow pitch drift from the record rotation"
+    },
+    { "name": "flutter", "default": 16, "min": 0, "max": 100, "unit": "%", "description": "Faster pitch jitter" },
+    {
+      "name": "crackle",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Level of the surface ticks and pops"
+    },
+    {
+      "name": "density",
+      "default": 36,
+      "min": 0,
+      "max": 100,
+      "unit": "/s",
+      "description": "Average dust events per second at full Wear"
+    }
+  ]
 }

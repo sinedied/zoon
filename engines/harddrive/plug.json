@@ -19,7 +19,7 @@
       "name": "boost_range",
       "default": 174,
       "min": 60,
-      "max": 300,
+      "max": 720,
       "decimals": 1,
       "unit": "dB",
       "description": "Pre-clip boost at full Bite"

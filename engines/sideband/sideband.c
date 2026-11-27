@@ -2,13 +2,16 @@
 #include "opz_tweak.h"
 
 #define RING 256u
+#define GRAIN_RING 1024u
 #define FADE_IN 0x08000000
 #define START_DELAY (128u << 16)
 
 typedef struct State {
-    int16_t (*line)[2];
+    int16_t (*line)[2], (*grains)[2];
     uint32_t write, filled, delay;
-    fract32 mix, feedback, boost;
+    uint32_t grain_write, grain_filled, phase, rng;
+    int32_t grain_age[2], grain_drift[2];
+    fract32 mix, feedback, boost, grain;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "FX state too large");
@@ -16,7 +19,7 @@ _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "FX state too large");
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version; (void)cb;
-    *memRequest = RING * 2 * sizeof(int16_t);
+    *memRequest = (RING + GRAIN_RING) * 2 * sizeof(int16_t);
     return 1;
 }
 
@@ -26,7 +29,9 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->line = mem;
+    s->grains = s->line + RING;
     s->delay = START_DELAY;
+    s->rng = 0xb31784f3u;
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -39,16 +44,31 @@ void onNoteOff(int note, void *state)
     (void)note; (void)state;
 }
 
-static fract32 tap(const State *s, uint32_t delay, int ch)
+static fract32 tap(int16_t (*line)[2], uint32_t mask, uint32_t write, uint32_t filled, uint32_t delay, int ch)
 {
     uint32_t age = delay >> 16;
-    uint32_t a = (s->write - age) & (RING - 1), b = (a - 1) & (RING - 1);
-    fract32 first = age <= s->filled ? (int32_t)s->line[a][ch] * 65536 : 0;
+    uint32_t a = (write - age) & mask, b = (a - 1) & mask;
+    int32_t first = age <= filled ? line[a][ch] : 0;
     uint32_t frac = delay & 0xffffu;
-    if (!frac) return first;
-    fract32 next = age < s->filled ? (int32_t)s->line[b][ch] * 65536 : 0;
-    return opz_mul_q31(first, (fract32)((0x10000u - frac) << 15)) +
-           opz_mul_q31(next, (fract32)(frac << 15));
+    if (!frac) return first * 65536;
+    int32_t next = age < filled ? line[b][ch] : 0;
+    return first * (int32_t)(65536u - frac) + next * (int32_t)frac;
+}
+
+static void reset_grain(State *s, int head, int frames)
+{
+    uint32_t random = (uint32_t)opz_noise(&s->rng);
+    s->grain_age[head] = ((frames / 2 + 8) << 16) + (int32_t)((random >> 24) * (uint32_t)frames * 64u);
+    s->grain_drift[head] = (int32_t)((random >> 8) & 0xffffu) * 3 / 4 - 0x6000;
+}
+
+static uint32_t step_grain(State *s, int head)
+{
+    int32_t age = s->grain_age[head] + s->grain_drift[head];
+    if (age < 65536) age = 65536;
+    if (age > ((int32_t)GRAIN_RING - 2) << 16) age = ((int32_t)GRAIN_RING - 2) << 16;
+    s->grain_age[head] = age;
+    return (uint32_t)age;
 }
 
 static fract32 gain_wet(fract32 wet, fract32 boost)
@@ -73,8 +93,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!target && !s->mix) {
         s->delay = START_DELAY;
         s->filled = 0;
+        s->grain_filled = 0;
+        s->phase = 0;
         s->feedback = feedback_target;
         s->boost = (OPZ_ONE - feedback_target) >> 2;
+        s->grain = 0;
         return;
     }
 
@@ -93,28 +116,55 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 feedback = s->feedback, df = (feedback_target - feedback) / OPZ_BLOCK_FRAMES;
     fract32 boost_target = opz_mul_q31(OPZ_ONE - feedback_target, makeup);
     fract32 db = (boost_target - boost) / OPZ_BLOCK_FRAMES;
+    fract32 grain = s->grain;
+    int texture = opz_tweak(OPZ_TWEAK_GRAIN);
+    fract32 grain_target = texture == 100 ? OPZ_ONE : texture * (OPZ_ONE / 100);
+    fract32 dg = (grain_target - grain) / OPZ_BLOCK_FRAMES;
+    int grain_frames = (opz_tweak(OPZ_TWEAK_GRAIN_TIME) * 441) / 10;
+    uint32_t grain_inc = UINT32_MAX / (uint32_t)grain_frames + 1u;
+    if (!s->grain_filled) {
+        reset_grain(s, 0, grain_frames);
+        reset_grain(s, 1, grain_frames);
+    }
     s->mix = target;
     s->feedback = feedback_target;
     s->boost = boost_target;
+    s->grain = grain_target;
 
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         delay = (uint32_t)((int32_t)delay + rate);
         mix += dm;
         feedback += df;
         boost += db;
+        grain += dg;
+        uint32_t phase = s->phase + grain_inc;
+        /* Restart each head when its triangular window is silent; both channels share the same grains. */
+        if ((phase ^ s->phase) & 0x80000000u) reset_grain(s, phase >> 31, grain_frames);
+        s->phase = phase;
+        fract32 window = (fract32)(phase & 0x80000000u ? ~phase : phase);
+        uint32_t age_a = step_grain(s, 0), age_b = step_grain(s, 1);
         for (int ch = 0; ch < 2; ch++, x++) {
             fract32 dry = *x;
-            fract32 delayed = tap(s, delay, ch);
+            fract32 delayed = tap(s->line, RING - 1, s->write, s->filled, delay, ch);
             /* The negative feedback sharpens the odd passbands; the zero at DC stays fixed. */
             fract32 state = (dry >> 3) - opz_mul_q31(delayed, feedback);
             s->line[s->write][ch] = (int16_t)(state >> 16);
+            fract32 wet = gain_wet((state >> 1) - (delayed >> 1), boost);
+            s->grains[s->grain_write][ch] = (int16_t)(wet >> 16);
+            if (grain) {
+                fract32 a = tap(s->grains, GRAIN_RING - 1, s->grain_write, s->grain_filled, age_a, ch);
+                fract32 b = tap(s->grains, GRAIN_RING - 1, s->grain_write, s->grain_filled, age_b, ch);
+                fract32 grains = opz_add_q31(opz_mul_q31(a, window), opz_mul_q31(b, OPZ_ONE - window));
+                wet = opz_add_q31(opz_mul_q31(wet, OPZ_ONE - grain), opz_mul_q31(grains, grain));
+            }
             if (mix) {
-                fract32 wet = (state >> 1) - (delayed >> 1);
-                *x = opz_add_q31(opz_mul_q31(dry, OPZ_ONE - mix), opz_mul_q31(gain_wet(wet, boost), mix));
+                *x = opz_add_q31(opz_mul_q31(dry, OPZ_ONE - mix), opz_mul_q31(wet, mix));
             }
         }
         s->write = (s->write + 1) & (RING - 1);
         if (s->filled < RING - 1) s->filled++;
+        s->grain_write = (s->grain_write + 1) & (GRAIN_RING - 1);
+        if (s->grain_filled < GRAIN_RING - 1) s->grain_filled++;
     }
 }
 

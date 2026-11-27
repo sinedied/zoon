@@ -39,12 +39,17 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 amount = s->amount, step = (target - amount) / OPZ_BLOCK_FRAMES;
     if (!target && !amount) return;
     s->amount = target;
-    int32_t range = (int32_t)(opz_exp2_q16(opz_tweak(OPZ_TWEAK_BOOST_RANGE) * 10885 / 10) << 10) - 0x05800000;
+    uint32_t max_gain = opz_exp2_q16(opz_tweak(OPZ_TWEAK_BOOST_RANGE) * 10885 / 10);
+    /* A common scale for both gains: keep the original Q26 precision until the boost needs more headroom. */
+    int scale = opz_norm32((int32_t)max_gain);
+    if (scale > 10) scale = 10;
+    fract32 start = 0x16000 << scale; /* 1.375 in Q16 + scale */
+    fract32 range = (fract32)(max_gain << scale) - start;
 
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         amount += step;
         fract32 curve = opz_mul_q31(amount, amount);
-        fract32 drive = 0x05800000 + opz_mul_q31(curve, range); /* pre-clip gain in Q26 */
+        fract32 drive = start + opz_mul_q31(curve, range);
         fract32 trim = 0x78000000 - opz_mul_q31(amount, 0x54000000) -
                        (opz_mul_q31(amount, OPZ_ONE - amount) >> 2);
         fract32 mix = opz_shl_q31(amount, 2);
@@ -52,7 +57,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             fract32 dry = *x, base = dry >> 2;
             fract32 low = opz_onepole(&s->low[ch], base, 0x0b800000); /* about 660 Hz */
             fract32 tilt = base + (opz_mul_q31(amount, base - low) >> 1);
-            fract32 clip = opz_shl_q31(opz_mul_q31(tilt, drive), 7);
+            fract32 clip = opz_shl_q31(opz_mul_q31(tilt, drive), 17 - scale);
             if (clip < -0x64000000) clip = -0x64000000;
             fract32 wet = opz_mul_q31(clip + ((opz_clip(clip) - clip) >> 2), trim);
             *x = opz_add_q31(opz_mul_q31(dry, OPZ_ONE - mix), opz_mul_q31(wet, mix));

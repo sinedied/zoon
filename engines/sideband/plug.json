@@ -2,7 +2,7 @@
   "name": "sideband",
   "kind": "fx",
   "master": true,
-  "summary": "A sweep that spreads the passbands of a stereo comb filter.",
+  "summary": "A resonant spacing sweep with a granular layer that roughens the bands.",
   "memoryslot": 85,
   "engine_version": 1,
   "plug": {
@@ -23,6 +23,8 @@
       "unit": "%",
       "description": "More ringing, narrower passbands"
     },
-    { "name": "span", "default": 3, "min": 1, "max": 4, "unit": "oct", "description": "How far P1 spreads the bands" }
+    { "name": "span", "default": 3, "min": 1, "max": 4, "unit": "oct", "description": "How far P1 spreads the bands" },
+    { "name": "grain", "default": 78, "min": 0, "max": 100, "unit": "%", "description": "Blend in the granular layer" },
+    { "name": "grain_time", "default": 6, "min": 3, "max": 18, "unit": "ms", "description": "Duration of the grains" }
   ]
 }

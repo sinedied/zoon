@@ -431,6 +431,33 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_param_word(TRACK.fx2, 11)).toBeGreaterThan(0);
   }, 120_000);
 
+  it("extends Hard Drive's live boost from +30 to +72 dB without wrapping", () => {
+    const e = loadEngine(join(paths().engines, "harddrive"));
+    const wasm = buildWasm(e, join(work, "harddrive.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [255, 0, ...PRESET.slice(2)] });
+    const measure = (boost: number) => {
+      ws.ws_tweak(0, boost);
+      let out = 0;
+      for (let b = 0; b < 80; b++) {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++) {
+          const sample = Math.round(65_536 * Math.sin(((b * BLOCK_FRAMES + i) * 2 * Math.PI) / 441));
+          input[2 * i] = input[2 * i + 1] = sample;
+        }
+        const block = renderBlock(ws);
+        if (b >= 40) out = Math.max(out, peak(block));
+      }
+      return out;
+    };
+    const at30 = measure(300);
+    const at72 = measure(720);
+    // The test tone stays below the clipper's knee even at maximum boost, so +42 dB should be about 126x.
+    expect(at72 / at30).toBeGreaterThan(123);
+    expect(at72 / at30).toBeLessThan(129);
+    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+  }, 120_000);
+
   it("reads its tables live", () => {
     const dir = join(work, "t_table");
     cpSync(join(paths().templates, "drum"), dir, { recursive: true, filter: (src) => !/[/\\]build$/.test(src) });
