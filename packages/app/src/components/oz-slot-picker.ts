@@ -40,55 +40,127 @@ export class OzSlotPicker extends LitElement {
         display: grid;
         gap: var(--s4);
       }
-      section {
-        display: grid;
-        gap: var(--s2);
-      }
       ul {
         list-style: none;
         margin: 0;
         padding: 0;
+      }
+      .art {
+        flex: none;
+        width: 22px;
+        height: 22px;
+        -webkit-mask: var(--icon) center / contain no-repeat;
+        mask: var(--icon) center / contain no-repeat;
+        background: currentColor;
+      }
+      .art.none {
+        background: none;
+      }
+
+      /* as it is now, clear: side by side */
+      .keep {
         display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
         gap: var(--s2);
       }
-      .option {
-        display: grid;
-        grid-template-columns: 28px minmax(0, 1fr);
+      .pill {
+        display: flex;
         align-items: center;
-        gap: 2px var(--s3);
-        width: 100%;
-        min-height: 56px;
-        padding: var(--s3);
+        gap: var(--s3);
+        min-width: 0;
+        min-height: 52px;
+        padding: var(--s2) var(--s3);
         border: 1px solid var(--rule);
         border-radius: var(--radius-key);
         background: var(--bg);
         text-align: left;
         cursor: pointer;
       }
-      .option:hover {
+      .pill:hover {
         border-color: var(--ink-3);
       }
-      .option[aria-pressed="true"] {
+      .pill[aria-pressed="true"] {
         border-color: var(--ink);
         box-shadow: inset 0 0 0 1px var(--ink);
       }
-      .option b {
-        grid-column: 2;
-        font-stretch: 87.5%;
+      .pill span {
+        display: grid;
+        min-width: 0;
+        line-height: 1.2;
       }
-      .sub {
-        grid-column: 2;
-        font-size: var(--text-sm);
+      .pill b {
+        font-stretch: 87.5%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pill small {
+        font-size: var(--text-xs);
         color: var(--ink-2);
       }
-      .art {
-        grid-row: 1 / span 2;
-        grid-column: 1;
-        width: 28px;
-        height: 28px;
-        -webkit-mask: var(--icon) center / contain no-repeat;
-        mask: var(--icon) center / contain no-repeat;
-        background: currentColor;
+
+      /* a source: its title in a band that stays on top while its sounds scroll under it */
+      section h3 {
+        position: sticky;
+        top: calc(-1 * var(--s5));
+        z-index: 1;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: var(--s3);
+        margin: 0 calc(-1 * var(--s5));
+        padding: 6px var(--s5);
+        background: var(--surface-2);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        color: var(--ink-2);
+      }
+      section h3 small {
+        font-weight: 600;
+        font-size: var(--text-xs);
+        color: var(--ink-3);
+      }
+      section > .note {
+        padding-top: var(--s3);
+      }
+      li + li {
+        border-top: 1px solid var(--rule);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        width: 100%;
+        min-height: var(--tap);
+        padding: 0 var(--s1);
+        border: 0;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      .row:hover,
+      .row[aria-pressed="true"] {
+        background: var(--surface-2);
+      }
+      .row b {
+        flex: none;
+        font-stretch: 87.5%;
+      }
+      .row .type {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.8125rem;
+        color: var(--ink-3);
+      }
+      .row .check {
+        flex: none;
+        margin-left: auto;
+        color: var(--ink);
       }
       .xp {
         display: inline-flex;
@@ -123,22 +195,51 @@ export class OzSlotPicker extends LitElement {
   #art(icon: string | undefined) {
     return icon
       ? html`<span class="art" aria-hidden="true" style="--icon: ${iconMask(icon)}"></span>`
-      : html`<span aria-hidden="true"></span>`;
+      : html`<span class="art none" aria-hidden="true"></span>`;
+  }
+
+  /** One sound as a compact row: icon, name, its type (unless the section says it), a check when picked. */
+  #row(o: { name: string; type?: string; icon?: string; picked: boolean; choose: () => void }) {
+    return html`<li>
+      <button class="row" aria-pressed=${o.picked} @click=${o.choose}>
+        ${this.#art(o.icon)}
+        <b>${o.name}</b>
+        ${o.type ? html`<span class="type">${o.type}</span>` : null}
+        ${
+          o.picked
+            ? html`<svg class="check" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>`
+            : null
+        }
+      </button>
+    </li>`;
+  }
+
+  /** A source's band and rows; a type every row shares goes in the band instead ("drum packs"). */
+  #section(
+    label: string,
+    name: string,
+    rows: { name: string; type: string; icon?: string; picked: boolean; choose: () => void }[],
+  ) {
+    const types = new Set(rows.map((r) => r.type));
+    const shared = rows.length > 1 && types.size === 1 ? [...types][0] : "";
+    return html`<section aria-label=${label}>
+      <h3><span>${name}${shared ? ` · ${shared}s` : ""}</span><small>${rows.length}</small></h3>
+      <ul>
+        ${rows.map((r) => this.#row(shared ? { ...r, type: undefined } : r))}
+      </ul>
+    </section>`;
   }
 
   #sound(s: SoundOption) {
-    const picked = this.edit?.kind === "plug" && this.edit.plugId === s.plugId;
-    return html`<li>
-      <button
-        class="option"
-        aria-pressed=${picked}
-        @click=${() => this.#choose({ kind: "plug", plugId: s.plugId, name: s.name, ...(s.icon ? { icon: s.icon } : {}) })}
-      >
-        ${this.#art(s.icon)}
-        <b>${s.name}</b>
-        <span class="sub">${s.type}</span>
-      </button>
-    </li>`;
+    return {
+      name: s.name,
+      type: s.type,
+      icon: s.icon,
+      picked: this.edit?.kind === "plug" && this.edit.plugId === s.plugId,
+      choose: () => this.#choose({ kind: "plug", plugId: s.plugId, name: s.name, ...(s.icon ? { icon: s.icon } : {}) }),
+    };
   }
 
   render() {
@@ -183,78 +284,60 @@ export class OzSlotPicker extends LitElement {
             </p>`
             : null
         }
-        <ul>
-          <li>
-            <button class="option" aria-pressed=${!this.edit && !this.updating} @click=${() => this.#choose(null)}>
-              ${this.#art(cell?.icon)}
-              <b>${cell && cell.origin !== "empty" ? cell.name : "empty"}</b>
-              <span class="sub">as it is now${update ? ` · v${update.from}` : ""}</span>
-            </button>
-          </li>
+        <div class="keep">
+          <button class="pill" aria-pressed=${!this.edit && !this.updating} @click=${() => this.#choose(null)}>
+            ${this.#art(cell?.icon)}
+            <span
+              ><b>${cell && cell.origin !== "empty" ? cell.name : "empty"}</b
+              ><small>as it is now${update ? ` · v${update.from}` : ""}</small></span
+            >
+          </button>
           ${
             clear
-              ? html`<li>
-                <button class="option" aria-pressed=${this.edit?.kind === "empty"} @click=${() => this.#choose({ kind: "empty" })}>
-                  <span aria-hidden="true"></span>
-                  <b>clear</b>
-                  <span class="sub">an empty slot</span>
-                </button>
-              </li>`
+              ? html`<button class="pill" aria-pressed=${this.edit?.kind === "empty"} @click=${() => this.#choose({ kind: "empty" })}>
+                ${this.#art(undefined)}
+                <span><b>clear</b><small>an empty slot</small></span>
+              </button>`
               : null
           }
-        </ul>
+        </div>
         ${
-          keepsSlot1
+          keepsSlot1 || engines.length === 0
             ? null
-            : html`<section aria-label="zoon engines">
-                <span class="label">zoon</span>
-                ${
-                  engines.length
-                    ? html`<ul>
-                      ${engines.map((e) => {
-                        const here = cell?.plugId === e.manifest.plug.id;
-                        const picked =
-                          this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name;
-                        const status = here
-                          ? update
-                            ? `update v${update.from} → v${update.to}`
-                            : "in this slot now"
-                          : "";
-                        return html`<li>
-                          <button
-                            class="option"
-                            aria-pressed=${picked || (here && !this.edit && this.updating)}
-                            @click=${() => this.#choose({ kind: "engine", entry: e })}
-                          >
-                            ${this.#art(e.icon)}
-                            <b>${e.manifest.plug.name}</b>
-                            <span class="sub">${e.manifest.doc?.type ?? e.manifest.kind}${e.label ? ` · ${e.label}` : ""}${status ? ` · ${status}` : ""}</span>
-                          </button>
-                        </li>`;
-                      })}
-                    </ul>`
-                    : html`<p class="note">No curated engine for this track yet.</p>`
-                }
-              </section>`
+            : this.#section(
+                "zoon engines",
+                "zoon",
+                engines.map((e) => {
+                  const here = cell?.plugId === e.manifest.plug.id;
+                  const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
+                  return {
+                    name: e.manifest.plug.name,
+                    type: [e.manifest.doc?.type ?? e.manifest.kind, e.label, status].filter(Boolean).join(" · "),
+                    icon: e.icon,
+                    picked:
+                      (this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name) ||
+                      (here && !this.edit && this.updating),
+                    choose: () => this.#choose({ kind: "engine", entry: e }),
+                  };
+                }),
+              )
         }
         ${
           te.length
-            ? html`<section aria-label="teenage engineering sounds">
-              <span class="label">teenage engineering</span>
-              <ul>
-                ${te.map((s) => this.#sound(s))}
-              </ul>
-            </section>`
+            ? this.#section(
+                "teenage engineering sounds",
+                "teenage engineering",
+                te.map((s) => this.#sound(s)),
+              )
             : null
         }
         ${
           other.length
-            ? html`<section aria-label="other sounds">
-              <span class="label">other sounds on your op-z</span>
-              <ul>
-                ${other.map((s) => this.#sound(s))}
-              </ul>
-            </section>`
+            ? this.#section(
+                "other sounds",
+                "other sounds on your op-z",
+                other.map((s) => this.#sound(s)),
+              )
             : null
         }
       </div>

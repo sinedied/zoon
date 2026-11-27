@@ -129,6 +129,9 @@ export class OzSheet extends LitElement {
     if (!dialog || !changed.has("open")) return;
     if (this.open && !dialog.open) {
       dialog.showModal();
+      // the same dialog serves every opening: start at the top, not where it was left
+      const body = this.renderRoot.querySelector(".body");
+      if (body) body.scrollTop = 0;
       // autofocus on slotted content isn't honoured everywhere (WebKit focuses the dialog)
       this.querySelector<HTMLElement>("[autofocus]")?.focus();
     }

@@ -231,6 +231,14 @@ alone:
 Black keys numbered 1–10 with the sound's name. Your samples are blue with a lock and can't be picked; zoon
 engines are green; a pending change gets the yellow ring and shows the old name struck through.
 
+### Slot picker
+A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the sound in the slot
+("as it is now") and "clear" ("an empty slot"), framed choices. Under them, one section per source (zoon, teenage
+engineering, other sounds on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top
+while its sounds scroll under it, so it never reads as an option. Each sound is one 44px row (its 22px icon, its
+name, its type line in ink-3 on the same line), hairlines only between rows; a type every row of a section shares
+("drum pack") is said once in the band instead. The picked row fills surface-2 with an ink check at its end.
+
 ### Engine spec (engines page)
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
 drums, fx, tape fx, master fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
