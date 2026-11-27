@@ -21,6 +21,10 @@ Workbench tweaks, whose defaults give the sound above:
 - **Ready** (full or lag) sets when grains join after P1 leaves zero: once the whole buffer is recorded, or as soon as
   the longest lag a grain can read is (about 52 ms with the default lags).
 - **Mix** (default 79%) sets the wet blend at full P1.
+- **Level:** auto (default) keeps the dry mix's perceived loudness (a rough K-weighting, over about 0.4 s), from −12 to
+  +6 dB, and holds it through silence. Fixed adds nothing: crossfading grains and their comb against the dry mix
+  lose up to about 4 dB as P1 rises. Auto eases in over the lowest part of the mix, so P1's return to zero meets the
+  dry mix.
 
 The buffer holds about 93 ms; the lags are limited to fit it.
 

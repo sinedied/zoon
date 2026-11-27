@@ -8,9 +8,16 @@ asymmetrically, then blends in a little cubic soft clipping. The dry/wet blend r
 quarter turn; output trim increases as Bite goes up. It's an original fixed-point waveshaper, not a
 model of Elektron's drive circuit.
 
-The workbench's **boost range** sets the pre-clip boost at full Bite (6–72 dB, default 17.4 dB).
-At the top of the range even very quiet signals can clip; this is not 72 dB of output gain.
-Try the workbench loop with P2 at zero first, then stack the OP-Z's own drive (P2) after it. Compare at matched
-listening levels; there is no automatic loudness matching.
+Workbench tweaks:
+- **Boost Range** sets the pre-clip boost at full Bite (6–72 dB, default 17.4 dB). At the top of the range even very
+  quiet signals can clip; this is not 72 dB of output gain.
+- **Level:** auto (default) levels the drive to the dry mix's perceived loudness (a rough K-weighting, over about
+  0.2 s), at most **Loudness** louder (0–12 dB, default 3) and down to −30 dB. It only turns the drive down, never
+  up, and fades out with it, so P1's return to zero meets the dry mix. While P1 or Boost Range moves, a 12 ms detector
+  also cuts in whenever it asks for less gain, so a quick turn doesn't blast. Fixed uses only the built-in trim: on
+  the workbench loop that is up to +13 LU at a 32 dB boost and +19 LU at 72 dB.
+
+Clipping lifts the quiet parts between hits, so short passages can still sound louder than the average Loudness.
+Try the workbench loop with P2 at zero first, then stack the OP-Z's own drive (P2) after it.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.

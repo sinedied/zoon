@@ -1,4 +1,4 @@
-# grains: P1 at half then full grains a chord; with no hold, it goes silent soon after each chord stops.
+# grains: P1 at half then full grains a chord; with no hold, it goes silent soon after each chord stops (its feedback tail included).
 source engines/supasaw
 chain on
 tempo 120
@@ -17,7 +17,7 @@ preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 128 0
 param p1 255 12
 expect sound 1 7
-expect silence 11 15
+expect silence 13 15
 expect sound 17 23
-expect silence 27 31
+expect silence 29 31
 expect peak_below 0

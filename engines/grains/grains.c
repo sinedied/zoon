@@ -5,6 +5,8 @@
 #define HOP_FRAMES(ms) ((ms) * OPZ_SAMPLE_RATE / 2000u)
 #define WINDOW 1024
 #define MARK 0x66727a65u
+#define UNITY 0x20000000 /* a gain of 1, stored at a quarter */
+#define GATE 2048        /* the detector's energy for about -54 dBFS: quieter holds the auto level */
 
 typedef struct Pool {
     uint32_t first;
@@ -12,8 +14,16 @@ typedef struct Pool {
     uint32_t last;
 } Pool;
 
+/* A rough K-weighting (100 Hz high-pass, +4 dB shelf above 1.5 kHz) of the mid signal, for loudness. */
+typedef struct Weigh {
+    fract32 low, shelf;
+} Weigh;
+
 typedef struct State {
     Pool *pool;
+    Weigh weigh[2];                       /* the dry mix, the output */
+    int32_t dry_avg, wet_avg;             /* their mean energy a block, smoothed over ~0.37 s */
+    fract32 gain, goal;                   /* the auto level now and at the end of this block */
     uint32_t write, filled, head[2], offset[2], rng, tick;
     uint32_t remaining, fade, fade_step;
     fract32 mix;
@@ -41,6 +51,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->pool = mem;
     s->pool->first = s->pool->last = MARK;
     s->rng = 0x9e3779b9u;
+    s->gain = s->goal = UNITY;
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -56,6 +67,49 @@ void onNoteOff(int note, void *state)
 static uint32_t wrap(uint32_t i)
 {
     return i >= RING ? i - RING : i;
+}
+
+static uint32_t isqrt(uint32_t v)
+{
+    uint32_t root = 0, bit = 1u << 30;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= root + bit) {
+            v -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+/* A frame's weighted energy, / 64 so a block's sum is its mean. */
+static int32_t weigh(Weigh *k, fract32 l, fract32 r)
+{
+    fract32 m = (l >> 2) + (r >> 2);
+    fract32 hp = opz_sub_q31(m, opz_onepole(&k->low, m, 0x01cfc000));
+    fract32 hi = opz_sub_q31(hp, opz_onepole(&k->shelf, hp, 0x18a40000));
+    fract32 v = opz_add_q31(hp, opz_mul_q31(hi, 0x4ae147ae));
+    return (int32_t)((uint32_t)opz_mul_q31(v, v) >> 6);
+}
+
+/* The gain (Q31, at a quarter) that brings the output's loudness `wet` to the dry mix's `dry`, from -12 to +6 dB;
+ * `held` through silence. Per block. */
+static fract32 match(int32_t dry, int32_t wet, fract32 held)
+{
+    if (dry < GATE || wet < GATE) return held;
+    uint32_t d = (uint32_t)dry, w = (uint32_t)wet;
+    int k = opz_norm32((int32_t)(d > w ? d : w));
+    d <<= k;
+    w <<= k;
+    uint32_t q = w >> 12 ? d / (w >> 12) : 65536u; /* energy ratio, Q12 */
+    if (q > 65536u) q = 65536u;
+    uint32_t g = isqrt(q << 14); /* amplitude, Q13 */
+    if (g < 2048u) g = 2048u;
+    if (g > 16384u) g = 16384u;
+    return (fract32)(g << 16);
 }
 
 /* Per-block grain placement, in frames: the lags of the two alternating grains, the random extra and the right
@@ -101,6 +155,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!amount && !mix) {
         s->filled = s->remaining = 0;
         s->started = 0;
+        opz_clear(s->weigh, sizeof s->weigh);
+        s->dry_avg = s->wet_avg = 0;
+        s->gain = s->goal = UNITY;
         return;
     }
     fract32 wet = opz_tweak(OPZ_TWEAK_MIX) * (OPZ_ONE / 100);
@@ -109,6 +166,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 move = change > -128 && change < 128 ? change : change / 6;
     fract32 step = move / OPZ_BLOCK_FRAMES;
     s->mix = mix + move;
+    int automatic = opz_tweak(OPZ_TWEAK_LEVEL);
+    if (!automatic) s->gain = s->goal = UNITY;
+    fract32 level = s->gain, dlevel = (s->goal - level) / OPZ_BLOCK_FRAMES;
+    int32_t dry_sum = 0, wet_sum = 0;
 
     /* Macro: below full P1, pull Grain Time toward 60 ms and Scatter and Stereo toward 0. */
     fract32 calm = opz_mul_q31(opz_tweak(OPZ_TWEAK_MACRO) * (OPZ_ONE / 100), OPZ_ONE - amount);
@@ -163,6 +224,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 *x = (fract32 *)in;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, x += 2) {
         mix += step;
+        level += dlevel;
+        fract32 dry[2] = { x[0], x[1] };
         uint32_t slot = s->write;
         pool->line[slot][0] = (int16_t)(x[0] >> 16);
         pool->line[slot][1] = (int16_t)(x[1] >> 16);
@@ -191,15 +254,36 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 uint32_t ra = ch ? wrap(a + RING - s->offset[s->front]) : a;
                 uint32_t rb = ch ? wrap(b + RING - s->offset[s->front ^ 1u]) : b;
                 fract32 grain = (pool->line[ra][ch] * w + pool->line[rb][ch] * (WINDOW - w)) * 64;
-                /* Feed the grains back in after reading, so a grain never hears itself in the same frame. */
-                if (feedback) pool->line[slot][ch] = (int16_t)(opz_add_q31(x[ch], opz_mul_q31(grain, feedback)) >> 16);
+                /* Feed the grains back in after reading, so a grain never hears itself in the same frame. Rounded:
+                 * truncating kept a 1 LSB loop circulating after the music stopped. */
+                if (feedback) {
+                    fract32 v = opz_add_q31(x[ch], opz_mul_q31(grain, feedback));
+                    pool->line[slot][ch] = (int16_t)(opz_add_q31(v, 0x8000) >> 16);
+                }
                 if (mix) x[ch] = opz_add_q31(opz_mul_q31(x[ch], OPZ_ONE - mix), opz_mul_q31(grain, mix));
             }
+        }
+        if (automatic && mix) {
+            dry_sum += weigh(&s->weigh[0], dry[0], dry[1]);
+            wet_sum += weigh(&s->weigh[1], x[0], x[1]);
+            /* Eased in over the first eighth of the mix, so P1's return to zero always meets the dry mix. */
+            fract32 g = UNITY + opz_mul_q31(level - UNITY, opz_shl_q31(mix, 3));
+            x[0] = opz_shl_q31(opz_mul_q31(x[0], g), 2);
+            x[1] = opz_shl_q31(opz_mul_q31(x[1], g), 2);
         }
         s->head[s->front] = wrap(a + 1u);
         s->head[s->front ^ 1u] = wrap(b + 1u);
         s->fade += s->fade_step;
         --s->remaining;
+    }
+
+    if (automatic) {
+        /* Auto level: the output's loudness follows the dry mix's over 0.37 s. Grains trail the mix by up to 92 ms, so
+         * a faster detector would boost every onset before its grains arrive. */
+        s->dry_avg += (dry_sum - s->dry_avg) >> 8;
+        s->wet_avg += (wet_sum - s->wet_avg) >> 8;
+        s->gain = s->goal;
+        s->goal = match(s->dry_avg, s->wet_avg, s->goal);
     }
 }
 

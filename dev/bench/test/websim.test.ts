@@ -435,9 +435,17 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const e = loadEngine(join(paths().engines, "overdone"));
     const wasm = buildWasm(e, join(work, "overdone.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [255, 0, ...PRESET.slice(2)] });
+    const tweaks = e.manifest.tweaks!;
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.master,
+      params: [255, 0, ...PRESET.slice(2)],
+      tweaks: tweaks.map((t) => (t.name === "level" ? 0 : t.default)),
+    });
     const measure = (boost: number) => {
-      ws.ws_tweak(0, boost);
+      ws.ws_tweak(
+        tweaks.findIndex((t) => t.name === "boost_range"),
+        boost,
+      );
       let out = 0;
       for (let b = 0; b < 80; b++) {
         const input = inputBlock(ws);
@@ -458,6 +466,48 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
+  it("keeps Overdone's auto level within Loudness of the dry mix", () => {
+    const e = loadEngine(join(paths().engines, "overdone"));
+    const wasm = buildWasm(e, join(work, "overdone-level.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    /** RMS of the output over the input, in dB, for a band of noise at -20 dBFS, after the level settles. */
+    const gain = (tweaks: Record<string, number>) => {
+      const ws = instantiate(module, {
+        track: TRACK.master,
+        params: [255, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks!.map((t) => tweaks[t.name] ?? t.default),
+      });
+      let seed = 3;
+      let low = 0;
+      let dry = 0;
+      let wet = 0;
+      for (let b = 0; b < 2000; b++) {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++) {
+          seed = (seed * 1103515245 + 12345) >>> 0;
+          low += ((seed / 2 ** 32 - 0.5) * 0x30000000 - low) * 0.05; // about 350 Hz and down
+          input[2 * i] = input[2 * i + 1] = Math.round(low);
+        }
+        const sent = input.reduce((sum, v) => sum + v * v, 0);
+        const output = renderBlock(ws);
+        if (b < 1000) continue;
+        dry += sent;
+        wet += output.reduce((sum, v) => sum + v * v, 0);
+      }
+      expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      return 10 * Math.log10(wet / dry);
+    };
+    const fixed = gain({ boost_range: 720, level: 0 });
+    const auto = gain({ boost_range: 720, level: 1, loudness: 30 });
+    const none = gain({ boost_range: 720, level: 1, loudness: 0 });
+    expect(fixed).toBeGreaterThan(15);
+    expect(auto).toBeLessThan(fixed - 10);
+    expect(none).toBeLessThan(auto - 2);
+    // The detector weighs highs up and lows down, so on low noise the plain RMS reads a little above Loudness.
+    expect(auto).toBeLessThan(6);
+  }, 120_000);
+
   describe("Grains", () => {
     // Pinned to the committed defaults so the Workbench's saved defaults in plug.json don't move what these measure.
     const BASE: Record<string, number> = {
@@ -471,6 +521,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       macro: 0,
       ready: 0,
       mix: 79,
+      level: 0,
     };
     let built: { e: ReturnType<typeof loadEngine>; module: WebAssembly.Module } | undefined;
     const grains = () => {
@@ -650,6 +701,33 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
         expect(late, `grain at frame ${t}`).toBeGreaterThan(-16);
         expect(late, `grain at frame ${t}`).toBeLessThan(136);
       }
+    }, 120_000);
+
+    it("keeps the dry mix loudness with Level on auto", () => {
+      /** RMS of the output over the input, in dB, for noise, after the level settles. */
+      const gain = (level: number) => {
+        const ws = start(255, { mix: 100, level });
+        let seed = 5;
+        let dry = 0;
+        let wet = 0;
+        for (let b = 0; b < 1500; b++) {
+          const input = inputBlock(ws);
+          for (let i = 0; i < input.length; i++) {
+            seed = (seed * 1103515245 + 12345) >>> 0;
+            input[i] = (seed | 0) >> 3;
+          }
+          const sent = input.reduce((sum, v) => sum + v * v, 0);
+          const output = renderBlock(ws);
+          if (b < 1000) continue;
+          dry += sent;
+          wet += output.reduce((sum, v) => sum + v * v, 0);
+        }
+        expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+        return 10 * Math.log10(wet / dry);
+      };
+      // Crossfading two unrelated grains loses about 1.8 dB of noise power; auto brings it back.
+      expect(gain(0)).toBeLessThan(-1);
+      expect(Math.abs(gain(1))).toBeLessThan(0.5);
     }, 120_000);
 
     it("stays inside its buffer with every tweak at its extremes", () => {
@@ -844,23 +922,22 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
     // Pinned so the Workbench's saved defaults in plug.json don't move what this measures.
     const base: Record<string, number> = {
-      range: 1,
-      sweep: 0,
-      tap: 0,
+      low: 100,
+      high: 1600,
       width: 50,
       resonance: 30,
       darken: 20,
       original: 0,
       level: 1,
-      gain: 0,
     };
-    const start = (tweaks: Record<string, number>) =>
+    expect(Object.keys(base).sort()).toEqual(e.manifest.tweaks!.map((t) => t.name).sort());
+    const start = (tweaks: Record<string, number>, p1 = 255) =>
       instantiate(module, {
         track: TRACK.master,
-        params: [255, 0, ...PRESET.slice(2)],
-        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? base[t.name] ?? t.default),
+        params: [p1, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks!.map((t) => tweaks[t.name] ?? base[t.name]!),
       });
-    /** Output over input in dB after the filter settles; P1 255 in the mid range is a 28-sample delay: 1575 Hz bands. */
+    /** Output over input in dB after the filter settles; P1 255 with High at 1600 Hz is a 28-sample delay: 1575 Hz. */
     const gain = (ws: Ws, signal: (n: number) => number) => {
       let n = 0;
       let wet = 0;
@@ -882,19 +959,27 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const exact = { darken: 0, level: 0 };
 
     expect(gain(start(exact), sine(3150)) - gain(start(exact), sine(2362.5))).toBeGreaterThan(30);
-    const side = { ...exact, tap: 1 };
-    expect(gain(start(side), sine(3200)) - gain(start(side), sine(3150))).toBeGreaterThan(40);
     expect(
       gain(start({ ...exact, width: 0 }), sine(3250)) - gain(start({ ...exact, width: 100 }), sine(3250)),
     ).toBeGreaterThan(20);
 
+    // High sets the spacing at full P1: 2205 Hz is a 20-sample delay, 4410 Hz its second band.
+    const high = { ...exact, high: 2205 };
+    expect(gain(start(high), sine(4410)) - gain(start(high), sine(3307.5))).toBeGreaterThan(30);
+    // Low sets it where the sweep starts; with both at 882 Hz (50 samples), every P1 keeps it.
+    const fixed = { ...exact, low: 882, high: 882 };
+    for (const p1 of [40, 160]) {
+      expect(gain(start(fixed, p1), sine(1764)) - gain(start(fixed, p1), sine(1323)), `P1 ${p1}`).toBeGreaterThan(30);
+    }
+
+    // Changed live: High moves the bands at full P1 without reloading.
     const live = start(exact);
     const harmonic = gain(live, sine(3150));
     live.ws_tweak(
-      e.manifest.tweaks!.findIndex((t) => t.name === "tap"),
-      1,
+      e.manifest.tweaks!.findIndex((t) => t.name === "high"),
+      2100,
     );
-    expect(gain(live, sine(3150))).toBeLessThan(harmonic - 40);
+    expect(gain(live, sine(3150))).toBeLessThan(harmonic - 20);
 
     let seed = 1;
     const noise = () => {
