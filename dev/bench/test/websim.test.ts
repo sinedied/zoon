@@ -769,7 +769,10 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       instantiate(module, {
         track: TRACK.master,
         params: [wear, 0, ...PRESET.slice(2)],
-        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? (stages.includes(t.name) ? 0 : t.default)),
+        // Manual makeup: auto would level the stages this test measures.
+        tweaks: e.manifest.tweaks?.map(
+          (t) => tweaks[t.name] ?? (stages.includes(t.name) || t.name === "makeup_mode" ? 0 : t.default),
+        ),
       });
     const tone = (wear: number, tweak: string | null, period: number, frames = BLOCK_FRAMES) => {
       const ws = start(wear, tweak ? { [tweak]: 100 } : {});
@@ -897,22 +900,121 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     set("release", 100);
     expect(gain(0.15, 24)).toBeGreaterThan(slowRelease * 2);
 
-    set("makeup_mode", 1);
-    set("makeup", -120); // Auto ignores the manual value.
-    expect(gain(0.02, 64)).toBeCloseTo(1.5625);
-    set("threshold", -180);
-    const quietGain = gain(0.02, 1);
-    expect(quietGain).toBeGreaterThan(1);
-    expect(quietGain).toBeLessThan(1.5625);
-    expect(gain(0x14200000 / 0x80000000, 1)).toBeCloseTo(1);
-    set("threshold", -140);
-    expect(gain(0.02, 64)).toBeCloseTo(1);
-    set("threshold", -600);
-    set("ratio", 100);
-    expect(gain(0.0005, 64)).toBeCloseTo(1);
-    set("ratio", 2000);
-    expect(gain(0.0005, 1)).toBeCloseTo(10 ** (6 / 20));
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+  }, 120_000);
+
+  it("keeps Vinyl at the dry mix loudness with auto makeup, whatever the threshold", () => {
+    const e = loadEngine(join(paths().engines, "vinyl"));
+    const wasm = buildWasm(e, join(work, "vinyl-makeup.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    /** RMS of the output over the input, in dB, for a 1 kHz tone at -12 dBFS pulsing every 1/8 s, at Wear 128. */
+    const gain = (tweaks: Record<string, number>) => {
+      const ws = instantiate(module, {
+        track: TRACK.master,
+        params: [128, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks!.map((t) => tweaks[t.name] ?? t.default),
+      });
+      let dry = 0;
+      let wet = 0;
+      for (let b = 0, n = 0; b < 2000; b++) {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++, n++) {
+          const pulse = Math.exp(-(n % 5512) / 1500);
+          input[2 * i] = input[2 * i + 1] = Math.round(0x20000000 * pulse * Math.sin((2 * Math.PI * 1000 * n) / 44100));
+        }
+        const sent = input.reduce((sum, v) => sum + v * v, 0);
+        const output = renderBlock(ws);
+        if (b < 1000) continue;
+        dry += sent;
+        wet += output.reduce((sum, v) => sum + v * v, 0);
+      }
+      expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      return 10 * Math.log10(wet / dry);
+    };
+    const base = { compression: 100, tone: 0, ratio: 625, attack: 67, release: 1644 };
+    // Manual makeup at 0 dB falls further as the threshold drops; auto stays at the dry level.
+    expect(gain({ ...base, threshold: -400, makeup_mode: 0, makeup: 0 })).toBeLessThan(-6);
+    for (const threshold of [-209, -300, -400]) {
+      expect(Math.abs(gain({ ...base, threshold, makeup_mode: 1, makeup: -120 })), `${threshold / 10} dB`).toBeLessThan(
+        1,
+      );
+    }
+    expect(Math.abs(gain({ ...base, threshold: -300, tone: 100, makeup_mode: 1 }))).toBeLessThan(1);
+  }, 120_000);
+
+  it("widens with Stage without changing the mono sum", () => {
+    const e = loadEngine(join(paths().engines, "stage"));
+    const wasm = buildWasm(e, join(work, "stage.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    const base: Record<string, number> = { width: 250, space: 60, size: 100, crossover: 150 };
+    expect(Object.keys(base).sort()).toEqual(e.manifest.tweaks!.map((t) => t.name).sort());
+    const start = (p1: number, tweaks: Record<string, number> = {}) =>
+      instantiate(module, {
+        track: TRACK.master,
+        params: [p1, 0, ...PRESET.slice(2)],
+        tweaks: e.manifest.tweaks!.map((t) => tweaks[t.name] ?? base[t.name]!),
+      });
+    /** Side over mid energy in dB after 300 blocks; also checks that L + R never changed. */
+    const width = (ws: Ws, signal: (n: number) => [number, number], blocks = 600) => {
+      let side = 0;
+      let mid = 0;
+      for (let b = 0, n = 0; b < blocks; b++) {
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++, n++) [input[2 * i], input[2 * i + 1]] = signal(n).map(Math.round);
+        const sum = Array.from({ length: BLOCK_FRAMES }, (_, i) => input[2 * i]! + input[2 * i + 1]!);
+        const output = renderBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++) {
+          const [l, r] = [output[2 * i]!, output[2 * i + 1]!];
+          expect(l + r).toBe(sum[i]);
+          if (b < 300) continue;
+          side += ((l - r) / 2) ** 2;
+          mid += ((l + r) / 2) ** 2;
+        }
+      }
+      expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+      return 10 * Math.log10(side / mid + 1e-15);
+    };
+    let seed = 9;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      return (seed / 2 ** 32 - 0.5) * 0x30000000;
+    };
+    const mono = (): [number, number] => {
+      const v = rand();
+      return [v, v];
+    };
+    // Half stereo: a shared part and a smaller independent one per side.
+    const stereo = (): [number, number] => {
+      const v = rand();
+      return [v + rand() / 4, v + rand() / 4];
+    };
+
+    // Width only raises an existing side: mono stays mono through P1's first half, Space then widens it.
+    expect(width(start(100), mono)).toBeLessThan(-100);
+    expect(width(start(255), mono)).toBeGreaterThan(-8);
+    const plain = width(start(0), stereo);
+    expect(width(start(128), stereo)).toBeGreaterThan(plain + 6);
+    // The widening fades below the crossover at 12 dB per octave: a 50 Hz sine's side moves by about 1 dB.
+    const bass = (n: number): [number, number] => {
+      const p = (2 * Math.PI * 50 * n) / 44100;
+      return [0x20000000 * Math.sin(p), 0x20000000 * Math.sin(p + 0.6)];
+    };
+    expect(Math.abs(width(start(128), bass, 2000) - width(start(0), bass, 2000))).toBeLessThan(1.5);
+
+    // Changed live: Width at 100 % leaves the side as it is.
+    const live = start(128);
+    width(live, stereo);
+    live.ws_tweak(
+      e.manifest.tweaks!.findIndex((t) => t.name === "width"),
+      100,
+    );
+    width(live, stereo, 50);
+    expect(Math.abs(width(live, stereo) - plain)).toBeLessThan(0.5);
+
+    // A full-scale stereo input at full P1 clips nothing apart: the sum still holds (checked in every call).
+    width(start(255, { width: 400, space: 100 }), () => [rand() * 5, -rand() * 5]);
   }, 120_000);
 
   it("places Stripes' bands at the harmonics of its spacing", () => {

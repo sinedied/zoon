@@ -2,6 +2,13 @@
 #include "opz_tweak.h"
 
 #define RING 256u
+#define UNITY 0x10000000 /* an auto makeup of 1, stored at an eighth */
+#define GATE 2048        /* the detector's energy for about -54 dBFS: quieter holds the auto makeup */
+
+/* A rough K-weighting (100 Hz high-pass, +4 dB shelf above 1.5 kHz) of the mid signal, for loudness. */
+typedef struct Weigh {
+    fract32 low, shelf;
+} Weigh;
 
 typedef struct State {
     int16_t (*line)[2];
@@ -9,6 +16,9 @@ typedef struct State {
     fract32 envelope, gain, low[2];
     fract32 tone, wow_depth, flutter_depth, crackle, worn;
     fract32 pop, decay, surface, rumble;
+    Weigh weigh[2];           /* the dry mix, Vinyl's output before the crackle */
+    int32_t dry_avg, wet_avg; /* their mean energy a block, smoothed over ~0.37 s */
+    fract32 makeup, goal;     /* the auto makeup now and at the end of this block */
     uint8_t active;
 } State;
 
@@ -33,6 +43,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->events = 0x60b1ed29u;
     s->rng = 0xa39e27c5u;
     s->gain = 0x40000000;
+    s->makeup = s->goal = UNITY;
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -79,13 +90,47 @@ static fract32 comp_curve(fract32 makeup, fract32 threshold, fract32 env, uint32
     return floor + opz_mul_q31(hold, makeup - floor);
 }
 
-static fract32 auto_makeup(fract32 threshold, uint32_t ratio)
+static uint32_t isqrt(uint32_t v)
 {
-    /* Match the uncompensated curve at a nominal -16 dBFS peak; cap the boost at +6 dB. */
-    fract32 gain = comp_curve(0x40000000, threshold, 0x14200000, ratio);
-    if (gain == 0x40000000) return gain;
-    uint32_t makeup = opz_div_one_by((uint32_t)gain >> 15), max = db_gain(60);
-    return (fract32)((makeup < max ? makeup : max) << 14);
+    uint32_t root = 0, bit = 1u << 30;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= root + bit) {
+            v -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+/* A frame's weighted energy, / 64 so a block's sum is its mean. */
+static int32_t weigh(Weigh *k, fract32 l, fract32 r)
+{
+    fract32 m = (l >> 2) + (r >> 2);
+    fract32 hp = opz_sub_q31(m, opz_onepole(&k->low, m, 0x01cfc000));
+    fract32 hi = opz_sub_q31(hp, opz_onepole(&k->shelf, hp, 0x18a40000));
+    fract32 v = opz_add_q31(hp, opz_mul_q31(hi, 0x4ae147ae));
+    return (int32_t)((uint32_t)opz_mul_q31(v, v) >> 6);
+}
+
+/* The makeup (Q31, at an eighth) that brings the output's loudness `wet` to the dry mix's `dry`, from -6 to +18 dB;
+ * `held` through silence. Per block. */
+static fract32 match(int32_t dry, int32_t wet, fract32 held)
+{
+    if (dry < GATE || wet < GATE) return held;
+    uint32_t d = (uint32_t)dry, w = (uint32_t)wet;
+    int k = opz_norm32((int32_t)(d > w ? d : w));
+    d <<= k;
+    w <<= k;
+    uint32_t q = w >> 12 ? d / (w >> 12) : 1u << 18; /* energy ratio, Q12 */
+    if (q > 1u << 18) q = 1u << 18;
+    uint32_t g = isqrt(q << 12); /* amplitude, Q12 */
+    if (g < 2048u) g = 2048u;
+    if (g > 32525u) g = 32525u;
+    return (fract32)(g << 16);
 }
 
 static fract32 comp_gain(State *s, fract32 peak)
@@ -100,10 +145,8 @@ static fract32 comp_gain(State *s, fract32 peak)
     fract32 release = release_tenths == 1644 ? 0x01200000 : comp_rate(release_tenths);
     fract32 env = opz_onepole(&s->envelope, peak, peak > s->envelope ? attack : release);
 
-    fract32 makeup; /* half scale */
-    if (opz_tweak(OPZ_TWEAK_MAKEUP_MODE)) {
-        makeup = threshold_db == -209 && ratio == 625 ? 0x64000000 : auto_makeup(threshold, ratio);
-    } else {
+    fract32 makeup = 0x40000000; /* half scale; auto makes up after the whole chain, in renderFX */
+    if (!opz_tweak(OPZ_TWEAK_MAKEUP_MODE)) {
         int32_t makeup_db = opz_tweak(OPZ_TWEAK_MAKEUP);
         makeup = makeup_db == 39 ? 0x64000000 : (fract32)(db_gain(makeup_db) << 14);
     }
@@ -185,6 +228,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 density = opz_tweak(OPZ_TWEAK_DENSITY) * (0x80000000u / 44100u);
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
     if (!playing) s->pop = s->surface = s->rumble = 0;
+    int automatic = opz_tweak(OPZ_TWEAK_MAKEUP_MODE);
+    if (!automatic) s->makeup = s->goal = UNITY;
+    fract32 makeup = s->makeup, dmakeup = (s->goal - makeup) / OPZ_BLOCK_FRAMES;
+    /* Eased in over the first sixteenth of Wear, so its return to zero always meets the dry mix. */
+    fract32 ease = opz_shl_q31(character, 3);
+    int32_t dry_sum = 0, wet_sum = 0;
 
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++, x += 2) {
         level += dlevel;
@@ -207,17 +256,40 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (s->filled < RING - 1) s->filled++;
 
         fract32 dust = playing ? surface_noise(s, worn, crackle, density) : 0;
+        fract32 y[2];
         for (int ch = 0; ch < 2; ch++) {
             fract32 low = opz_onepole(&s->low[ch], half[ch], 0x46e2e4af); /* 6 kHz at 44.1 kHz */
             fract32 soft = opz_lerp(half[ch], low, tone);
-            x[ch] = opz_add_q31(opz_shl_q31(opz_mul_q31(soft, level), 2), ch ? dust - (dust >> 2) : dust);
+            y[ch] = opz_shl_q31(opz_mul_q31(soft, level), 2);
         }
+        if (automatic) {
+            dry_sum += weigh(&s->weigh[0], x[0], x[1]);
+            wet_sum += weigh(&s->weigh[1], y[0], y[1]);
+            makeup += dmakeup;
+            fract32 g = UNITY + opz_mul_q31(makeup - UNITY, ease);
+            y[0] = opz_shl_q31(opz_mul_q31(y[0], g), 3);
+            y[1] = opz_shl_q31(opz_mul_q31(y[1], g), 3);
+        }
+        x[0] = opz_add_q31(y[0], dust);
+        x[1] = opz_add_q31(y[1], dust - (dust >> 2));
+    }
+
+    if (automatic && wear) {
+        /* Auto makeup: Vinyl's output (compression and tone together, not the crackle) keeps the dry mix's loudness,
+         * followed over 0.37 s and held through silence. */
+        s->dry_avg += (dry_sum - s->dry_avg) >> 8;
+        s->wet_avg += (wet_sum - s->wet_avg) >> 8;
+        s->makeup = s->goal;
+        s->goal = match(s->dry_avg, s->wet_avg, s->goal);
     }
 
     if (!wear) {
         s->filled = 0;
         s->envelope = s->low[0] = s->low[1] = 0;
         s->gain = 0x40000000;
+        opz_clear(s->weigh, sizeof s->weigh);
+        s->dry_avg = s->wet_avg = 0;
+        s->makeup = s->goal = UNITY;
     }
 }
 

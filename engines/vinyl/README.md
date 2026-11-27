@@ -14,10 +14,11 @@ sized ticks and pops have short, filtered tails. This is a synthetic record surf
 algorithm.
 
 The Workbench exposes **Threshold** (−20.9 dBFS), **Ratio** (6.25:1 just above threshold, gentler at higher
-levels), **Attack** (6.7 ms), and **Release** (164.4 ms). **Makeup Mode** defaults to Auto: it offsets the
-compression predicted for a −16 dBFS peak, up to +6 dB (+3.9 dB at the default threshold and ratio). It
-doesn't track input loudness. Switch to Manual to use the fixed **Makeup** setting. **Compression** scales
-the whole gain change, including make-up.
+levels), **Attack** (6.7 ms), and **Release** (164.4 ms). **Makeup Mode** defaults to Auto: it measures Vinyl's
+output against the dry mix (a rough K-weighting over about 0.4 s, crackle left out) and keeps their loudness equal,
+from −6 to +18 dB. It covers compression and tone together, holds through silence and eases in over the first
+sixteenth of Wear, so Wear's return to zero meets the dry mix. Switch to Manual to use the fixed **Makeup** setting.
+**Compression** scales the compressor's whole gain change, including a manual make-up.
 
 **Tone** controls the blend of a 6 kHz low-pass. At Tone 100% and Wear 128 or higher, the mix is about 81%
 filtered, with attenuation of 1.4 dB at 4 kHz, 2.5 dB at 6 kHz, 3.5 dB at 8 kHz, and 4.9 dB at 12 kHz.
