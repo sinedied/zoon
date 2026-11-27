@@ -23,6 +23,51 @@
       "unit": "%",
       "description": "Strength of the bus compressor"
     },
+    {
+      "name": "threshold",
+      "default": -209,
+      "min": -600,
+      "max": 0,
+      "decimals": 1,
+      "unit": "dBFS",
+      "description": "Compression starts above this stereo peak level"
+    },
+    {
+      "name": "ratio",
+      "default": 625,
+      "min": 100,
+      "max": 2000,
+      "decimals": 2,
+      "unit": ":1",
+      "description": "Ratio just above the threshold; it eases at higher levels"
+    },
+    {
+      "name": "attack",
+      "default": 67,
+      "min": 0,
+      "max": 1000,
+      "decimals": 1,
+      "unit": "ms",
+      "description": "How fast the peak detector reacts to a louder hit (0 = fastest)"
+    },
+    {
+      "name": "release",
+      "default": 1644,
+      "min": 10,
+      "max": 10000,
+      "decimals": 1,
+      "unit": "ms",
+      "description": "How fast the peak detector lets go after a hit"
+    },
+    {
+      "name": "makeup",
+      "default": 39,
+      "min": -120,
+      "max": 60,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "Gain added after compression"
+    },
     { "name": "tone", "default": 100, "min": 0, "max": 100, "unit": "%", "description": "How much the mix darkens" },
     {
       "name": "wow",

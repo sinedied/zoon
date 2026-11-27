@@ -2,7 +2,6 @@
 #include "opz_tweak.h"
 
 #define RING 256u
-#define THRESHOLD 0x0b800000 /* -21 dBFS */
 
 typedef struct State {
     int16_t (*line)[2];
@@ -56,16 +55,37 @@ static fract32 read_half(const State *s, uint32_t delay, int ch, fract32 dry)
     return opz_lerp(first, next, (fract32)(frac << 15));
 }
 
+static uint32_t db_gain(int32_t tenths)
+{
+    return opz_exp2_q16(tenths * 108853 / 100); /* log2(10) * 2^16 / 200, result Q16 */
+}
+
+static fract32 comp_rate(int32_t tenths)
+{
+    /* 1 - exp(-block duration / time constant), in tenths of a millisecond. */
+    uint32_t e = tenths ? opz_exp2_q16(-1372132 / tenths) : 0;
+    return e ? (fract32)((65536u - e) << 15) : OPZ_ONE;
+}
+
 static fract32 comp_gain(State *s, fract32 peak)
 {
-    /* A stereo-linked detector: kick-led gain reduction with a slower, audible recovery. */
-    fract32 env = opz_onepole(&s->envelope, peak, peak > s->envelope ? 0x19000000 : 0x01200000);
-    fract32 gain = 0x64000000; /* +3.9 dB of make-up, stored at half scale */
-    if (env > THRESHOLD) {
-        fract32 hold = (fract32)((THRESHOLD >> 16) * opz_div_one_by((uint32_t)env >> 16));
-        gain = 0x10000000 + opz_mul_q31(hold, 0x54000000);
-    }
-    return gain;
+    int32_t threshold_db = opz_tweak(OPZ_TWEAK_THRESHOLD), makeup_db = opz_tweak(OPZ_TWEAK_MAKEUP);
+    int32_t attack_tenths = opz_tweak(OPZ_TWEAK_ATTACK), release_tenths = opz_tweak(OPZ_TWEAK_RELEASE);
+    /* Keep the original coefficients at the displayed defaults, which round to one decimal place. */
+    fract32 threshold = threshold_db == 0 ? OPZ_ONE :
+                        threshold_db == -209 ? 0x0b800000 : (fract32)(db_gain(threshold_db) << 15);
+    uint32_t makeup = makeup_db == 39 ? 0x64000000u : db_gain(makeup_db) << 14; /* half scale */
+    fract32 attack = attack_tenths == 67 ? 0x19000000 : comp_rate(attack_tenths);
+    fract32 release = release_tenths == 1644 ? 0x01200000 : comp_rate(release_tenths);
+    fract32 env = opz_onepole(&s->envelope, peak, peak > s->envelope ? attack : release);
+    if (env <= threshold) return (fract32)makeup;
+
+    /* Blend a limiter with the uncompressed signal. Its slope just above threshold is 1/ratio. */
+    uint32_t ratio = (uint32_t)opz_tweak(OPZ_TWEAK_RATIO);
+    /* Split makeup * 100 / ratio so the numerator fits in 32 bits. */
+    fract32 floor = (fract32)((makeup / ratio) * 100u + ((makeup % ratio) * 100u) / ratio);
+    fract32 hold = (fract32)((uint32_t)(threshold >> 16) * opz_div_one_by((uint32_t)env >> 16));
+    return floor + opz_mul_q31(hold, (fract32)makeup - floor);
 }
 
 static fract32 percent(int value)

@@ -545,11 +545,12 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const wasm = buildWasm(e, join(work, "vinyl.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
+    const stages = ["compression", "tone", "wow", "flutter", "crackle", "density"];
     const start = (wear: number, tweaks: Record<string, number>) =>
       instantiate(module, {
         track: TRACK.master,
         params: [wear, 0, ...PRESET.slice(2)],
-        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? 0),
+        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? (stages.includes(t.name) ? 0 : t.default)),
       });
     const tone = (wear: number, tweak: string | null, period: number) => {
       const ws = start(wear, tweak ? { [tweak]: 100 } : {});
@@ -598,6 +599,67 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(firstCrackle).toBeGreaterThan(0);
     expect(midCrackle).toBeGreaterThan(firstCrackle);
     expect(dustPeak(255)).toBeGreaterThan(midCrackle);
+  }, 120_000);
+
+  it("adjusts Vinyl's compressor curve and detector live", () => {
+    const e = loadEngine(join(paths().engines, "vinyl"));
+    const wasm = buildWasm(e, join(work, "vinyl-comp.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const tweaks: Record<string, number> = { compression: 100, tone: 0, makeup: 0 };
+    const ws = instantiate(readFileSync(wasm.wasm), {
+      track: TRACK.master,
+      params: [128, 0, ...PRESET.slice(2)],
+      tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? t.default),
+    });
+    const set = (name: string, value: number) => {
+      const index = e.manifest.tweaks?.findIndex((t) => t.name === name) ?? -1;
+      expect(index, name).toBeGreaterThanOrEqual(0);
+      ws.ws_tweak(index, value);
+    };
+    const gain = (amplitude: number, blocks: number) => {
+      const sample = Math.round(amplitude * 0x80000000);
+      let output = 0;
+      for (let b = 0; b < blocks; b++) {
+        inputBlock(ws).fill(sample);
+        output = renderBlock(ws).at(-1)!;
+      }
+      return output / sample;
+    };
+
+    const compressed = gain(0.6, 1024);
+    expect(compressed).toBeLessThan(0.5);
+    set("threshold", -120);
+    expect(gain(0.6, 1)).toBeGreaterThan(compressed);
+    set("threshold", 0);
+    expect(gain(0.6, 1)).toBeCloseTo(1);
+    set("threshold", -209);
+    set("ratio", 2000);
+    expect(gain(0.6, 1)).toBeLessThan(compressed);
+    set("ratio", 100);
+    expect(gain(0.6, 1)).toBeCloseTo(1);
+    set("ratio", 625);
+
+    set("makeup", -120);
+    expect(gain(0.02, 1024)).toBeCloseTo(10 ** (-12 / 20));
+    set("makeup", 60);
+    expect(gain(0.02, 1)).toBeCloseTo(10 ** (6 / 20));
+    set("makeup", 0);
+
+    set("release", 100);
+    set("attack", 1000);
+    const slowAttack = gain(0.6, 1);
+    for (const attack of [0, 1]) {
+      gain(0.02, 64);
+      set("attack", attack);
+      expect(gain(0.6, 1), `attack ${attack / 10} ms`).toBeLessThan(slowAttack / 2);
+    }
+
+    set("release", 10000);
+    const slowRelease = gain(0.15, 24);
+    gain(0.6, 1);
+    set("release", 100);
+    expect(gain(0.15, 24)).toBeGreaterThan(slowRelease * 2);
+    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
   it("reads its tables live", () => {

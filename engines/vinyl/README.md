@@ -13,8 +13,12 @@ mix rises back behind it. Wow follows the record's rotation at 33 1/3 RPM, while
 sized ticks and pops have short, filtered tails. This is a synthetic record surface, not a copy of Roland's
 algorithm.
 
-The Workbench tweaks separate **compression** and **tone**, **wow** and **flutter** depth, and **crackle** level
-and **density**. Try 128 on a drum break with P2 and punch off to hear just the compression and tone. Above 192,
-set wow and flutter to zero to hear the surface noise without pitch wobble.
+The Workbench exposes **Threshold** (−20.9 dBFS), **Ratio** (6.25:1 just above threshold, gentler at higher
+levels), **Attack** (6.7 ms), **Release** (164.4 ms), and **Makeup** (+3.9 dB). **Compression** scales the
+whole gain change, including make-up. **Tone** controls how much of the 1.9 kHz low-pass is blended in:
+50% Tone cuts about 3.5 dB at 8 kHz at Wear 128 or above.
+
+Try Wear 128 on a drum break with P2 and punch off to hear just compression and tone. Above 192, set the separate
+**Wow** and **Flutter** tweaks to zero to hear **Crackle** and **Density** without pitch wobble.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
