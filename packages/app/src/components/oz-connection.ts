@@ -190,15 +190,12 @@ export class OzConnection extends LitElement {
 
   #connected() {
     const s = this.#state.value;
-    const d = s.device;
     return html`<div class="ways">
       <dl>
         <dt>device</dt>
         <dd>${s.connection.name}</dd>
         <dt>link</dt>
         <dd>${s.connection.via === "demo" ? "simulated" : "usb midi"}</dd>
-        <dt>open project</dt>
-        <dd>${d?.active ? `project ${d.active.project} · pattern ${d.active.pattern}` : "unknown"}</dd>
       </dl>
       <div class="row">
         <button class="btn" ?disabled=${app.busy} @click=${() => app.readDevice()}>read again</button>
