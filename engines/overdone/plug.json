@@ -1,5 +1,5 @@
 {
-  "name": "harddrive",
+  "name": "overdone",
   "kind": "fx",
   "master": true,
   "summary": "Hard, asymmetric master overdrive for kick-heavy mixes.",
@@ -8,7 +8,7 @@
   "plug": {
     "id": 62915,
     "version": 1,
-    "name": "harddrive",
+    "name": "overdone",
     "trackmask": 2048,
     "flags": 0,
     "parameter_names": ["bite", "drive"]

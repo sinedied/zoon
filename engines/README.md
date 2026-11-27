@@ -37,11 +37,11 @@ engines page lists each kind in the table's order.
 | `push` | master fx | released | 97 steady, worst block 104 (112 on a full-scale input), 1.7 at P1 0: under the chorus's 116 |
 | `nioh` | drum | in development | |
 | `otoh` | drum | in development | |
-| `harddrive` | master fx | in development | |
-| `sideband` | master fx | in development | |
+| `overdone` | master fx | in development | |
+| `stripes` | master fx | in development | |
 | `stage` | master fx | in development | |
 | `vinyl` | master fx | in development | |
-| `freeze` | master fx | in development | |
+| `grains` | master fx | in development | |
 
 ## Folder layout
 

@@ -1,4 +1,4 @@
-# freeze
+# grains
 
 Turn **P1 Freeze** up to smear the stereo mix with overlapping grains. Only at full clockwise (255)
 does Freeze hold the last 93 ms of the mix, including any delay or reverb already playing. Turn down

@@ -1,4 +1,4 @@
-# sideband: a hit each beat rings as a train of clicks at the band spacing, mid then widest spacing.
+# stripes: a hit each beat rings as a train of clicks at the band spacing, mid then widest spacing.
 tempo 120
 steps 32
 tail 1

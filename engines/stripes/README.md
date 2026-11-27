@@ -1,4 +1,4 @@
-# sideband
+# stripes
 
 A side band filter for the whole mix, after the structure Roland published for its SBF. **P1 Spacing** is clean at zero
 and fades the filter in over the first sixteenth of the dial at the closest band spacing. The rest of the dial widens

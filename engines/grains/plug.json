@@ -1,5 +1,5 @@
 {
-  "name": "freeze",
+  "name": "grains",
   "kind": "fx",
   "master": true,
   "summary": "Smear the live mix, then hold a short stereo slice at full P1.",
@@ -8,7 +8,7 @@
   "plug": {
     "id": 62920,
     "version": 1,
-    "name": "freeze",
+    "name": "grains",
     "trackmask": 2048,
     "flags": 0,
     "parameter_names": ["freeze", "drive"]

@@ -431,9 +431,9 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_param_word(TRACK.fx2, 11)).toBeGreaterThan(0);
   }, 120_000);
 
-  it("extends Hard Drive's live boost from +30 to +72 dB without wrapping", () => {
-    const e = loadEngine(join(paths().engines, "harddrive"));
-    const wasm = buildWasm(e, join(work, "harddrive.wasm"));
+  it("extends Overdone's live boost from +30 to +72 dB without wrapping", () => {
+    const e = loadEngine(join(paths().engines, "overdone"));
+    const wasm = buildWasm(e, join(work, "overdone.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [255, 0, ...PRESET.slice(2)] });
     const measure = (boost: number) => {
@@ -458,9 +458,9 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("captures Freeze on byte 255 without waiting for smoothing and releases on byte 254", () => {
-    const e = loadEngine(join(paths().engines, "freeze"));
-    const wasm = buildWasm(e, join(work, "freeze-trigger.wasm"));
+  it("captures Grains on byte 255 without waiting for smoothing and releases on byte 254", () => {
+    const e = loadEngine(join(paths().engines, "grains"));
+    const wasm = buildWasm(e, join(work, "grains-trigger.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [254, 0, ...PRESET.slice(2)] });
     const run = (blocks: number, sample: number) => {
@@ -486,9 +486,9 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("retunes Freeze's live grain time, scatter, and smear mix without reloading", () => {
-    const e = loadEngine(join(paths().engines, "freeze"));
-    const wasm = buildWasm(e, join(work, "freeze-tweaks.wasm"));
+  it("retunes Grains' live grain time, scatter, and smear mix without reloading", () => {
+    const e = loadEngine(join(paths().engines, "grains"));
+    const wasm = buildWasm(e, join(work, "grains-tweaks.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const ws = instantiate(readFileSync(wasm.wasm), { track: TRACK.master, params: [200, 0, ...PRESET.slice(2)] });
     const set = (name: string, value: number) => {
@@ -696,9 +696,9 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("places Sideband's bands at the harmonics of its spacing", () => {
-    const e = loadEngine(join(paths().engines, "sideband"));
-    const wasm = buildWasm(e, join(work, "sideband.wasm"));
+  it("places Stripes' bands at the harmonics of its spacing", () => {
+    const e = loadEngine(join(paths().engines, "stripes"));
+    const wasm = buildWasm(e, join(work, "stripes.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
     const start = (tweaks: Record<string, number>) =>

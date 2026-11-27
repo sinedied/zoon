@@ -1,5 +1,5 @@
 {
-  "name": "sideband",
+  "name": "stripes",
   "kind": "fx",
   "master": true,
   "summary": "A Roland-style side band filter: a resonant two-pole filter repeated at every harmonic of a swept band spacing.",
@@ -8,7 +8,7 @@
   "plug": {
     "id": 62917,
     "version": 1,
-    "name": "sideband",
+    "name": "stripes",
     "trackmask": 2048,
     "flags": 0,
     "parameter_names": ["spacing", "drive"]

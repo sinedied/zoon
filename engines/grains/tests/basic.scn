@@ -1,4 +1,4 @@
-# freeze: 254 smears but never holds; 255 captures a chord and dropping one step releases it.
+# grains: 254 smears but never holds; 255 captures a chord and dropping one step releases it.
 source engines/supasaw
 chain on
 tempo 120

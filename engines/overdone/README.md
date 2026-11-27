@@ -1,4 +1,4 @@
-# harddrive
+# overdone
 
 Hard master overdrive for kick-heavy mixes. **P1 Bite** goes from clean at zero through a little grit to hard,
 slightly asymmetric clipping. The top end pushes the kick into a sustained rasp rather than just turning it up.
