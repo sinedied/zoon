@@ -8,6 +8,7 @@
 
 import { TRACK } from "../model/params.ts";
 import { workletError } from "./errors.ts";
+import { Levels } from "./levels.ts";
 import { FileLoop, GrooveLoop, type LoopSource } from "./loop.ts";
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
 import { BLOCK_FRAMES, instantiate, loopInput, readCString, renderBlock, SetupError, type Ws } from "./websim.ts";
@@ -35,6 +36,7 @@ class BenchProcessor extends AudioWorkletProcessor {
   #peak = [0, 0];
   #sum = [0, 0];
   #frames = 0;
+  #levels = new Levels(sampleRate);
   #errors = 0;
   #warnings = 0;
   #held = new Map<number, number>();
@@ -126,6 +128,9 @@ class BenchProcessor extends AudioWorkletProcessor {
         for (const note of [...this.#held.keys()]) this.#safe(() => ws?.ws_note(note, 0));
         this.#held.clear();
         this.#safe(() => ws?.ws_panic?.());
+        return;
+      case "levelsReset":
+        this.#levels.reset();
         return;
     }
   }
@@ -246,6 +251,7 @@ class BenchProcessor extends AudioWorkletProcessor {
     this.#sum[0] += l * l;
     this.#sum[1] += r * r;
     this.#frames++;
+    this.#levels.add(l, r);
   }
 
   #report(ws: Ws): void {
@@ -269,6 +275,7 @@ class BenchProcessor extends AudioWorkletProcessor {
       type: "meter",
       peak: [this.#peak[0], this.#peak[1]],
       rms: [Math.sqrt(this.#sum[0] / n), Math.sqrt(this.#sum[1] / n)],
+      levels: this.#levels.view,
       active: ws.ws_voices_active(),
       voices,
       errors,

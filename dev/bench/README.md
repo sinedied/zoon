@@ -101,7 +101,12 @@ Top to bottom, in one column on a phone:
 - **Output** (folding, open at first): oscilloscope, spectrum, every voice's envelope over 4 s, peak and RMS meters
   (dBFS, exact Q31). The scope is normalized: it follows the signal's peak (up at once, down over about a second) and
   draws it to fill its height, never smaller than it is (full scale is drawn as it is) and at most +40 dB louder, the
-  gain beside its name; the meters stay absolute. A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the envelopes
+  gain beside its name; the meters stay absolute. Under the meters, their details: **peak max** (the highest sample,
+  dBFS, red once it clipped), **rms** (both channels, silence left out: 100 ms below −70 dBFS) and the loudness in
+  **LUFS** as ITU-R BS.1770 / EBU R128 measure it (K-weighted: **m**omentary over 400 ms, **s**hort-term over 3 s,
+  **i**ntegrated, gated at −70 LUFS then 10 LU under its mean), all measured on the worklet's exact output; **reset**
+  starts the peak max, the rms and the integrated loudness over (they run from the audio's start until then). Docked,
+  they show when the meters have room (not on a phone). A line of toggles above them shows or hides each viewer (a hidden one isn't drawn; the envelopes
   are off at first), and **dock** pins the output to the bottom of the window, always in view while you scroll: one
   row (the viewers 16 % of the window's height, 64 to 180 px; the captions inside the canvases, no voice list), the
   section gone from the page until **undock**. The
@@ -179,7 +184,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | Path | |
 |---|---|
 | [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`bench:loops` when it changes) |
-| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file) and AIFF decoding (`audiofile.ts`) |
+| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak max, RMS, loudness) |
 | [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
 | [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
 | [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope` (the output, its viewers and dock), `wb-log` (the status popover) |
@@ -188,7 +193,8 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | [loops/](loops/) | your own loops for an effect's loop source (gitignored but for its README) |
 
 Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin,
-FX1/FX2's lists and reset, the loop and AIFF decoding, the controller (a build loaded once, a stale one dropped, MIDI
+FX1/FX2's lists and reset, the loop and AIFF decoding, the meters' levels (EBU Tech 3341's loudness cases, the
+RMS leaving silence out, reset), the controller (a build loaded once, a stale one dropped, MIDI
 routed to an effect's source, focus loss, a loop file chosen before the audio, the loops folder's first file, the one
 picked, the groove and a dropped file, a worklet that takes bytes only), the loops folder's listing and serving, what
 is kept (the loop picked, the output's dock and viewers), the
@@ -198,7 +204,7 @@ two builds of one effect at the same time included; CI runs them with wasi-sdk),
 note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the output's viewers and its dock (remembered),
-an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played
+the meters' details and their reset, an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played
 and stopped, a file of `dev/bench/loops` added live, picked and played, the folder's first one at first, a file dropped
 on the source's line, its presets), an effect on the master (its block on top, FX1/FX2 in their own folding section,
 the source switch's halves joined), Space playing and stopping the loop, an effect for the tape (its two pages, FX1/FX2 in their folding section, the tape

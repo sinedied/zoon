@@ -1,5 +1,7 @@
 /** Messages between the page (engine-host.ts) and the AudioWorklet (worklet.ts). */
 
+import type { LevelsView } from "./levels.ts";
+
 /** The OS chain after the engine (host.h): on/off, the plug's flags, tempo, FX1/FX2 timing and effects, mixer levels. */
 export interface ChainSettings {
   on: boolean;
@@ -64,7 +66,9 @@ export type ToWorklet =
   | { type: "mixer"; group: number; value: number }
   | { type: "tempo"; bpm: number }
   | { type: "fxTiming"; track: number; index: number }
-  | { type: "panic" };
+  | { type: "panic" }
+  /** The meters' details start over: peak max, RMS and loudness. */
+  | { type: "levelsReset" };
 
 export interface VoiceView {
   /** Envelope level 0..1. */
@@ -78,6 +82,8 @@ export interface Meter {
   type: "meter";
   peak: [number, number];
   rms: [number, number];
+  /** The meters' details: peak max, RMS and loudness since reset, momentary and short-term loudness. */
+  levels: LevelsView;
   active: number;
   voices: VoiceView[];
   errors: number;

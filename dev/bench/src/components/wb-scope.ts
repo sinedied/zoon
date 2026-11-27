@@ -25,9 +25,16 @@ function fmtDb(x: number): string {
   return Number.isFinite(d) ? `${d.toFixed(1)}` : "−∞";
 }
 
+/** Loudness in LUFS: −∞ for silence, – before anything was measured. */
+const fmtLufs = (x: number | null, none = "−∞") => (x === null ? none : x.toFixed(1));
+
+/** A peak this close to full scale clipped (Q31's largest sample is −0.0000000004 dBFS). */
+const CLIP = 10 ** (-0.1 / 20);
+
 /**
  * What the engine does: oscilloscope and spectrum (an AnalyserNode after the worklet), peak and RMS meters per
- * channel in dBFS (from the worklet, exact Q31 values), and the envelope of every voice of the track over time.
+ * channel in dBFS (from the worklet, exact Q31 values) with their details (peak max, RMS and loudness since a
+ * reset), and the envelope of every voice of the track over time.
  * In that order: scope (normalized: model/scope.ts), spectrum, envelopes, meters; a line of toggles above them shows or hides each (a hidden one
  * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one row, its viewers
  * `--dock-view-h` high (the page's: a share of the window's height).
@@ -206,19 +213,69 @@ export class WbScope extends LitElement {
         grid-template-columns: 8px minmax(16px, 1fr) auto;
         gap: var(--s1);
       }
-      :host([compact]) .metering {
+      .metering {
         container-type: inline-size;
       }
-      /* a narrow dock (a phone's): the peak alone */
+      /* a narrow dock (a phone's): the peak alone, no details */
       @container (max-width: 200px) {
         .rms-db {
           display: none;
         }
       }
+      @container (max-width: 219px) {
+        .details {
+          display: none;
+        }
+      }
+      /* the details: peak max, rms and loudness since reset, the reset button beside them */
+      .details {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: var(--s2);
+        padding-top: var(--s1);
+        border-top: 1px solid var(--rule);
+      }
+      .details dl {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        gap: 2px var(--s3);
+        margin: 0;
+      }
+      .details dd {
+        margin: 0;
+        font-size: 0.75rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .details dd .label {
+        margin-right: 4px;
+      }
+      .details dd > span + span {
+        margin-left: var(--s2);
+      }
+      .details .clip {
+        color: var(--red);
+      }
+      .details .chip {
+        box-sizing: border-box;
+        height: 24px;
+        min-height: 24px;
+        padding: 0 var(--s2);
+        border-radius: var(--radius-round);
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        color: var(--ink-2);
+      }
       :host([compact]) .meters {
         height: var(--dock-view-h, 64px);
         align-content: center;
         gap: var(--s2);
+        overflow: hidden;
       }
       :host([compact]) .bar .hold {
         width: 1.5px;
@@ -381,6 +438,48 @@ export class WbScope extends LitElement {
     </div>`;
   }
 
+  /**
+   * Under the bars: the highest sample and the RMS since reset (dBFS), the loudness (LUFS: momentary, short-term,
+   * integrated since reset; audio/levels.ts), and the button that starts them over.
+   */
+  #details() {
+    const v = this.meter?.levels;
+    const peak = Math.max(v?.peakMax[0] ?? 0, v?.peakMax[1] ?? 0);
+    return html`<div class="details">
+      <dl>
+        <dt class="label">peak max</dt>
+        <dd
+          class="data ${peak >= CLIP ? "clip" : ""}"
+          data-level="peak-max"
+          title=${`the highest sample since reset: l ${fmtDb(v?.peakMax[0] ?? 0)}, r ${fmtDb(v?.peakMax[1] ?? 0)} dBFS${peak >= CLIP ? " (clipped)" : ""}`}
+        >
+          ${fmtDb(peak)} dBFS
+        </dd>
+        <dt class="label">rms</dt>
+        <dd class="data" data-level="rms" title="since reset, both channels, silence (100 ms below −70 dBFS) left out">
+          ${fmtDb(v?.rms ?? 0)} dBFS
+        </dd>
+        <dt class="label">lufs</dt>
+        <dd class="data">
+          <span title="momentary: the last 400 ms" data-level="momentary"
+            ><span class="label">m</span>${fmtLufs(v?.momentary ?? null)}</span
+          ><span title="short-term: the last 3 s" data-level="short-term"
+            ><span class="label">s</span>${fmtLufs(v?.shortTerm ?? null)}</span
+          ><span title="integrated since reset, gated as EBU R128 (−70 LUFS, then −10 LU)" data-level="integrated"
+            ><span class="label">i</span>${fmtLufs(v?.integrated ?? null, "–")}</span
+          >
+        </dd>
+      </dl>
+      <button
+        class="btn chip"
+        title="start the peak max, rms and integrated loudness over"
+        @click=${() => bench.resetLevels()}
+      >
+        reset
+      </button>
+    </div>`;
+  }
+
   /** The viewers' toggles and the dock's. */
   #tools() {
     const { docked, viewers } = this.#state.value.output;
@@ -455,7 +554,7 @@ export class WbScope extends LitElement {
             ? html`<figure class="metering">
                 <figcaption><span class="label">meters</span><span class="label">peak / rms, dBFS</span></figcaption>
                 <div class="meters">
-                  ${this.#meterBar(0)} ${this.#meterBar(1)}
+                  ${this.#meterBar(0)} ${this.#meterBar(1)} ${this.#details()}
                   <span class="label">${m ? `${m.active} voice${m.active === 1 ? "" : "s"} sounding` : "audio off"}</span>
                 </div>
               </figure>`
