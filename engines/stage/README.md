@@ -21,3 +21,10 @@ A mostly mono mix, like the workbench loop, barely changes over the first half; 
 or a mono output can't reveal any of it: try headphones, or speakers set well apart.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+
+CPU (`opz cycles`): 98 cycles per sample steady, 108 at the worst block, a full-scale input and every tweak value
+included; 1.1 at P1 0. That is under TE's chorus's 116. Each block runs three passes, each a Blackfin assembly loop
+with a C reference that renders the same bits: the high-passed side and mid, the four allpass filters (each on a
+line exactly as long as its delay, in circular addressing), then the mix. Per block it makes 256 reads and 256 writes
+to its 8 KB of lines in the pool, about 36 distinct 32-byte lines (the chorus makes 576 accesses to about 45).
+In the workbench, moving Size restarts the lines: Space drops out for up to 11 ms.

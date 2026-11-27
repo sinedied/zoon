@@ -39,7 +39,7 @@ engines page lists each kind in the table's order.
 | `otoh` | drum | in development | |
 | `overdone` | master fx | in development | |
 | `stripes` | master fx | in development | |
-| `stage` | master fx | in development | |
+| `stage` | master fx | in development | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
 | `vinyl` | master fx | in development | |
 
 ## Folder layout
