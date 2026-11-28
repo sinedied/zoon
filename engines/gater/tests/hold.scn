@@ -7,7 +7,8 @@ steps 28
 tail 0.5
 track tape
 input saw 110 0.4
-preset 129 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 255 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+allow host
 note 0 F3 0.5 100
 note 2 F3 2 100
 note 6 G3 1 100
@@ -15,7 +16,7 @@ note 7 A3 1 100
 note 8 B3 1 100
 note 10 E4 2 100
 note 13 F3 1.5 100
-param p1 186 15
+param p1 140 15
 note 16 F3 4 100
 note 20 F4 3 100
 expect sound 0 0.45

@@ -1,0 +1,27 @@
+# gater in the duck mode (play mode gate, about 55 %): with no note the marked tracks pass; a retrig ducks them out for
+# 55 % of each step, a ratchet at half volume dips them to half twice a step, the silence key cuts them. Then P2 at its
+# right end pumps: each hit cuts hard and the tracks come back over its open time. The play mode turned to retrig
+# (pass) at the end: no jump.
+tempo 120
+steps 16
+tail 0.5
+track tape
+input saw 165 0.4
+preset 140 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
+allow host
+note 2 F4 2 100
+note 6 Gb4 2 100
+note 9 E4 1 100
+param p2 255 11
+note 12 F4 2 100
+param note_style 0 15
+expect sound 0 1.95
+expect silence 2.05 2.5
+expect sound 2.62 2.98
+expect silence 3.1 3.5
+expect sound 3.62 5.95
+expect sound 6 8.95
+expect silence 9.05 9.95
+expect sound 10.05 16
+expect ducker 1 16 0.99 1
+expect peak_below 0

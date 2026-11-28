@@ -545,7 +545,10 @@ export class WbFx extends LitElement {
       <div class="knobs">
         ${pages.map((k) => this.#knob(TRACK.tape, k, bytes, defaults, true))}
         <wb-knob
-          title="the tape's play mode, hold track + blue dial (byte 17): nothing but the engine reads it on the tape"
+          title=${
+            e.manifest.doc?.knobs?.note_style?.text ??
+            "the tape's play mode, hold track + blue dial (byte 17): nothing but the engine reads it on the tape"
+          }
           .options=${DRUM_PLAY_MODE.options}
           .value=${DRUM_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
           .reset=${DRUM_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}

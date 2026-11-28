@@ -1,15 +1,15 @@
-# gater: ratchets of 2 (Gb3) on every step, hard edges; P1 (length) from 2 % to a whole hit on its right (passing
-# between notes), then on its left (closed between notes), a bar each; then P1 at about 55 % and P2 from hard edges
-# to a pumping swell (left) over a bar, and from hard edges to a decay (right) over the last.
+# gater: ratchets of 2 (Gb3) on every step, hard edges, the tracks passing between notes; P1 (length) from 2 % to a
+# whole hit over two bars, then P1 at about 55 % and P2 from hard edges to a pumping swell (left) over a bar, and from
+# hard edges to a pluck (right) over the last.
 tempo 120
 steps 64
 tail 0.5
 track tape
 input saw 110 0.4
-preset 129 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
-sweep p1 129 255 0 16
-sweep p1 128 0 16 31
-param p1 186 32
+preset 0 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+allow host
+sweep p1 0 255 0 32
+param p1 140 32
 sweep p2 128 0 32 48
 sweep p2 128 255 48 64
 note 0 Gb3 1 100

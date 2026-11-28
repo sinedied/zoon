@@ -1,17 +1,24 @@
 /*
- * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer. With no note the
- * tracks marked for tape are cut (P1 left of its centre, while the sequencer plays) or pass untouched (right, or
- * stopped); a note on the tape track gates them, and its key decides how while it lasts.
+ * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer: a note on the
+ * tape track gates the tracks marked for tape, and its key decides how while it lasts. The play mode decides what
+ * happens between notes and what a key's volume means.
  *
- *   P1     length    bipolar: left of the centre (bytes 0-128) the gate rests closed, right (129-255) it rests open;
- *                    on either side how much of each retrig, ratchet or ping-pong hit stays open, 100 % at the centre
- *                    .. 2 % at the end (holds follow the note), so crossing the centre only flips the rest
+ *   P1     length    how much of each retrig, ratchet or ping-pong hit stays open, 2 % .. 100 % (holds follow the
+ *                    note)
  *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (scaled to P1's
  *                    share of a hit); right each retrig, ratchet or ping-pong hit plucks: a hard rise, then a decay
  *                    that ends with its open time, from its last moments to all of it; a hold's release falls as long
  *                    as P1's share
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
+ *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler and orbit read it;
+ *          nothing else reads it on the tape):
+ *          retrig  pass: between notes the tracks pass
+ *          mono    closed (the preset): between notes the tracks are cut while the sequencer plays, pass stopped
+ *          gate    duck: the tracks pass, each hit dips them by the key's volume (the gate played inverted: the
+ *                  silence key cuts); with P2 right a sidechain pump
+ *          loop    chance: as closed, each hit (a step of a hold) plays at full volume with the key's volume as its
+ *                  odds, else stays closed
  *   keys   one row each in the "keys" table (white: hold at 100, 75, 50, 25 %, hold left, hold right, silence; the
  *          upper octave retrigs instead of holding; black: ratchets of 2, 3, 4 hits, ping-pong of 2 and 4; the upper
  *          octave at half volume)
@@ -20,10 +27,9 @@
  * A note acts from its start to the end of the step its release falls in: a hold (and silence) stays at the key's
  * volume on its side(s) while the note lasts; a retrig, ratchet or ping-pong cuts each step it covers into the key's
  * hits, each open for P1's share (the table's `length` column; a step's first hit, which opens late by the wait below,
- * stays open as long after it). After the release the gate stays closed to the end of
- * that step, then rests again (closed or passing). A release within a tick and a block of a step's edge counts as on
- * it, so a note that lasts whole steps leaves no gap. Steps count from the note's start (a sequenced note starts on its
- * step).
+ * stays open as long after it). After the release the gate stays closed to the end of that step, then rests again. A
+ * release within a tick and a block of a step's edge counts as on it, so a note that lasts whole steps leaves no gap.
+ * Steps count from the note's start (a sequenced note starts on its step).
  *
  * How it replaces the tracks (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends
  * by 1 - ducker from the block after the ducker is set. The engine sets ducker = level (ramped) and outputs
@@ -53,6 +59,7 @@
 
 enum { SIDE_BOTH, SIDE_LEFT, SIDE_RIGHT, SIDE_PINGPONG };
 enum { MODE_PASS, MODE_NOTE, MODE_TAIL };   /* no note: at rest; a note's steps; closed to the end of its last step */
+enum { PM_PASS, PM_CLOSED, PM_DUCK, PM_CHANCE };   /* the play mode, params[17] >> 29: retrig, mono, gate, loop */
 
 /* 1 / hits in Q31 (the ratchet's spacing in steps). */
 static const fract32 k_inv_hits[5] = { 0, 0x7FFFFFFF, 0x40000000, 0x2AAAAAAB, 0x20000000 };
@@ -74,6 +81,10 @@ typedef struct State {
     uint8_t held;          /* that note is still down */
     uint8_t stale;         /* the same key struck while still down: its old note-off may still come, just after */
     uint8_t started;       /* a block rendered: the output gains glide from then on */
+    uint8_t pm;            /* the play mode of the last block (duck plays the gate inverted: a change flips env) */
+    uint8_t roll;          /* a hit has begun: chance draws whether it plays */
+    uint8_t play;          /* chance: the current hit plays */
+    uint32_t seed;         /* chance's random numbers (a linear congruential generator, seeded in init) */
     /* per-block values kept until what they come from changes (a reciprocal costs ~60 cycles) */
     int32_t c_bpm;         /* the tempo of c_step */
     uint32_t c_step;       /* a step at that tempo, in samples */
@@ -262,6 +273,7 @@ static void next_step(State *s)
     s->step_pos = 0;
     s->pos = 0;
     s->hit = 0;
+    s->roll = 1;
     s->wait = s->late = GRACE;
     if (s->mode == MODE_TAIL || s->ending) {
         s->mode = MODE_PASS;
@@ -277,7 +289,7 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
-/* When the tape switches to this plug (interrupts masked): the gate starts open (in the closed mode it closes over its
+/* When the tape switches to this plug (interrupts masked): the gate starts open (closed and chance close it over its
  * fall). The OS's ducker is not reset here: the first blocks assume 0 and ramp from there. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
@@ -285,6 +297,8 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(state, sizeof(State));
     s->env[0] = s->env[1] = FULL;
+    s->play = 1;
+    s->seed = 0x2545F491u;
 }
 
 /* A note on the tape track (a key, or a step of its sequence): it takes over at the next block. 255 follows init
@@ -339,6 +353,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (!cont) {
             s->step_pos = s->pos = s->since = s->wait = s->late = 0;
             s->hit = 0;
+            s->roll = 1;
         }
     }
 
@@ -352,17 +367,27 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t step = s->c_step;
     uint32_t snap = (uint32_t)opz_mul_q31((fract32)step, TICK) + OPZ_BLOCK_FRAMES;
     uint32_t key = s->key;
-    fract32 level = clampi(opz_table(KEYS, key, LEVEL), 0, 100) * PCT;
+    int32_t pct = clampi(opz_table(KEYS, key, LEVEL), 0, 100);
+    fract32 level = pct * PCT;
     uint32_t hits = (uint32_t)clampi(opz_table(KEYS, key, HITS), 1, 4);
     int32_t side = clampi(opz_table(KEYS, key, SIDE), SIDE_BOTH, SIDE_PINGPONG);
     int by_p1 = opz_table(KEYS, key, LENGTH) > 0;            /* 0: open while the note lasts; 1: P1's share of a hit */
     uint32_t spacing = hits > 1 ? (uint32_t)opz_mul_q31((fract32)step, k_inv_hits[hits]) : step;
-    fract32 p1 = opz_param_bipolar(params[OPZ_P_P1]);       /* -1 .. +1 around byte 128 */
-    fract32 rest_at = p1 > 0 || !playing ? FULL : 0;          /* no note: open right of the centre or stopped */
-    fract32 fraction = opz_sub_q31(OPZ_ONE, opz_mul_q31(opz_abs_q31(p1), OPZ_ONE / 50 * 49));   /* 100 % .. 2 % */
+    fract32 fraction = opz_add_q31(OPZ_ONE / 50, opz_mul_q31(opz_param_q31(params[OPZ_P_P1]), OPZ_ONE / 50 * 49));
     uint32_t share = (uint32_t)opz_mul_q31(fraction, (fract32)spacing);   /* P1's share of a hit */
     uint32_t open = by_p1 ? share : spacing;                  /* a hold stays open while its note lasts */
     if (spacing - open <= EDGE) open = spacing;              /* no gap shorter than an edge */
+
+    /* ---- the play mode: what the gate does at rest and what a key's volume means. env is the gate (duck: the dip,
+     * played inverted), so a change in or out of duck flips it: no jump ---- */
+    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29);
+    if ((pm == PM_DUCK) != (s->pm == PM_DUCK)) {
+        s->env[0] = FULL - s->env[0];
+        s->env[1] = FULL - s->env[1];
+    }
+    s->pm = (uint8_t)pm;
+    fract32 rest_at = pm == PM_PASS || ((pm == PM_CLOSED || pm == PM_CHANCE) && !playing) ? FULL : 0;
+    fract32 vol = pm == PM_CHANCE || (pm == PM_DUCK && !level) ? FULL : level;   /* a hit's gate when it plays */
 
     /* ---- the note's place: tempo changes, a late old note-off's window, its release ---- */
     if (s->mode != MODE_PASS) {
@@ -370,6 +395,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         while (s->hit + 1u < hits && s->pos >= spacing) {
             s->pos -= spacing;
             s->hit++;
+            s->roll = 1;
         }
     }
     if (s->stale && s->since >= snap) s->stale = 0;
@@ -399,16 +425,16 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->up = (fract32)opz_div_one_by(s->up_len);
         s->down = (fract32)opz_div_one_by(s->down_len);
     }
-    /* right of the centre a retrig, ratchet or ping-pong hit decays inside its open time: from the key's volume to 0 at
-     * its end, over up to all of it but the rise (P2), whatever the volume; too short a hit keeps hard edges */
+    /* right of the centre a retrig, ratchet or ping-pong hit decays inside its open time: from its volume to 0 at its
+     * end, over up to all of it but the rise (P2), whatever the volume; too short a hit keeps hard edges */
     uint32_t fall = 0;
-    if (by_p1 && p2 > 0 && open > 2 * EDGE && level > 0) {
+    if (by_p1 && p2 > 0 && open > 2 * EDGE && vol > 0) {
         fall = (uint32_t)opz_mul_q31(sh, (fract32)(open - EDGE));
         if (fall < EDGE) fall = EDGE;
-        if (fall != s->c_fall || level != s->c_level) {
-            uint32_t pk = (uint32_t)opz_mul_q31(level, (fract32)opz_div_one_by(fall));
+        if (fall != s->c_fall || vol != s->c_level) {
+            uint32_t pk = (uint32_t)opz_mul_q31(vol, (fract32)opz_div_one_by(fall));
             s->c_fall = fall;
-            s->c_level = level;
+            s->c_level = vol;
             s->pk = pk ? pk : 1;
             s->pk_len = opz_div_one_by(s->pk);
         }
@@ -463,12 +489,17 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                     if (spacing - ho <= EDGE || ho > spacing) ho = spacing;
                 }
                 uint32_t fs = ho - fall;                      /* the decay's start (fall < ho - EDGE) */
-                int on = pos < fs;
+                if (s->roll) {                                /* a hit begins: chance draws it, at the key's odds */
+                    s->roll = 0;
+                    s->seed = s->seed * 1664525u + 1013904223u;
+                    s->play = (int32_t)(((s->seed >> 16) * 100u) >> 16) < pct;
+                }
+                int on = pos < fs && (pm != PM_CHANCE || s->play);
                 int lft = side != SIDE_RIGHT && (side != SIDE_PINGPONG || !(hit & 1));
                 int rgt = side != SIDE_LEFT && (side != SIDE_PINGPONG || (hit & 1));
                 if (!s->wait) {
-                    tl = on && lft ? level : 0;
-                    tr = on && rgt ? level : 0;
+                    tl = on && lft ? vol : 0;
+                    tr = on && rgt ? vol : 0;
                 }
                 if (hit + 1 < hits && spacing - pos < n) n = spacing - pos;
                 if (on && fs - pos < n) n = fs - pos;
@@ -485,11 +516,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             if (ml && ml < k) k = ml;
             if (mr && mr < k) k = mr;
             fract32 kl = opz_mul_q31(dk, gl), kr = opz_mul_q31(dk, gr);
-            int32_t al = opz_mul_q31(el, kl) + 0x8000, ar = opz_mul_q31(er, kr) + 0x8000;
-            if (sl || sr || kql || kqr) {
-                int32_t bl1 = opz_add_q31(opz_mul_q31(el, kql), opz_mul_q31(sl, kl));
-                int32_t br1 = opz_add_q31(opz_mul_q31(er, kqr), opz_mul_q31(sr, kr));
-                int32_t cl = opz_mul_q31(sl, kql), cr = opz_mul_q31(sr, kqr);
+            fract32 wl = el, wr = er, vl = sl, vr = sr;       /* the gate as heard: duck plays it inverted */
+            if (pm == PM_DUCK) wl = FULL - el, wr = FULL - er, vl = -sl, vr = -sr;
+            int32_t al = opz_mul_q31(wl, kl) + 0x8000, ar = opz_mul_q31(wr, kr) + 0x8000;
+            if (vl || vr || kql || kqr) {
+                int32_t bl1 = opz_add_q31(opz_mul_q31(wl, kql), opz_mul_q31(vl, kl));
+                int32_t br1 = opz_add_q31(opz_mul_q31(wr, kqr), opz_mul_q31(vr, kr));
+                int32_t cl = opz_mul_q31(vl, kql), cr = opz_mul_q31(vr, kqr);
                 ramp(x, o, k, al, ar, bl1 + cl, br1 + cr, 2 * cl, 2 * cr);
             }
             else steady(x, o, k, al, ar);
@@ -510,6 +543,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             else if (s->mode == MODE_NOTE && s->hit + 1u < hits && s->pos >= spacing) {
                 s->pos = 0;
                 s->hit++;
+                s->roll = 1;
             }
         }
     }

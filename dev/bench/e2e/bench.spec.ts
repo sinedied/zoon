@@ -625,10 +625,10 @@ test.describe("an effect for the tape track", () => {
     for (const name of ["length", "shape", "filter", "reso", "fx 1", "fx 2", "pan", "level"]) {
       await expect(tape.getByRole("slider", { name, exact: true })).toBeVisible();
     }
-    // bipolar by the engine's flags: signed around the centre
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "186");
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "+58");
+    // P2 bipolar by the engine's flags (signed around the centre), P1 not; the preset's play mode
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "140");
     await expect(tape.getByRole("slider", { name: "shape" })).toHaveAttribute("aria-valuetext", "0");
+    await expect(tape.getByRole("slider", { name: "play mode" })).toHaveAttribute("aria-valuetext", "mono");
     await expect(tape.getByRole("slider", { name: "dry level" })).toHaveCount(0);
     // the tape's keys, named by the engine's 24-row keys table
     const keys = tape.getByRole("group", { name: "tape keys" }).getByRole("button");

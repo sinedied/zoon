@@ -1,0 +1,31 @@
+# gater in the chance mode (play mode loop, about 55 %): with no note the marked tracks are cut while the sequencer
+# plays; a retrig at 100 % plays every step at full volume, a retrig at 50 % only some (drawn per step, the same on
+# every render), a hold at 25 % some steps of its note, the silence key none. Stopped, the tracks pass.
+tempo 120
+steps 32
+tail 0.5
+track tape
+input saw 165 0.4
+preset 140 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 255
+allow host
+note 1 F4 2 100
+note 4 A4 12 100
+note 17 B3 8 100
+note 26 E4 2 100
+transport 29 stop
+expect silence 0 0.95
+expect sound 1.05 1.5
+expect sound 2.1 2.5
+expect silence 2.62 3.95
+expect sound 4.05 4.5
+expect silence 4.62 5.95
+expect sound 6.1 6.5
+expect silence 8.62 9.95
+expect silence 10.62 12.95
+expect sound 13.1 13.5
+expect silence 14.62 18.95
+expect sound 19.1 19.95
+expect silence 20.1 28.95
+expect sound 29.1 32
+expect ducker 1 32 0.99 1
+expect peak_below 0

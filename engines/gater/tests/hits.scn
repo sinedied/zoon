@@ -1,4 +1,4 @@
-# gater: ratchets of 2 (Gb3) held over 10 steps, the tracks passing before and after. P1 at its right end (the
+# gater: ratchets of 2 (Gb3) held over 10 steps, the tracks passing before and after. P1 at 0 (the
 # shortest hits, about 2 %, hard edges): every hit sounds, each step's first too, though it opens late (the wait after
 # a step's end). The note's steps start with the block after it, about 55 samples after the scenario's step. Then P1
 # at about 55 % and P2 at its right end: each hit plucks, decaying to silence by the end of its open time; never cut
@@ -8,9 +8,10 @@ steps 12
 tail 0.5
 track tape
 input saw 165 0.4
-preset 255 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 0 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+allow host
 note 1 Gb3 10 100
-param p1 186 5
+param p1 140 5
 param p2 255 5
 expect sound 2.034 2.052
 expect silence 2.056 2.508

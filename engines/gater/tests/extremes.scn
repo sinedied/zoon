@@ -1,15 +1,17 @@
-# gater: every byte 0 (closed with no note, a whole hit open, the swell), then 255 (passing with no note, a whole hit
-# open, the decay, pan hard right, level 255), on a full-scale sweep at 200 BPM, half gain; every key in a row (one
-# per step), notes 0 and 127, the sequencer stopped near the end.
+# gater: every byte 0 (pass mode, the shortest hits, the swell), then 255 (chance mode, whole hits, the pluck, pan hard
+# right, level 255), on a full-scale sweep at 200 BPM, half gain; every key in a row (one per step), notes 0 and 127,
+# the sequencer stopped near the end.
 tempo 200
 steps 48
 tail 0.5
 track tape
 input sweep 30 16000 0.9
 preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+allow host
 gain 0.5
 note 1 F3 1 100
 param p1 255 8
+param note_style 255 8
 param p2 255 8
 param pan 255 8
 param level 255 8
