@@ -7,6 +7,7 @@ import type { EngineInfo } from "../model/engines.ts";
 import {
   DEFAULT_FX_MODELS,
   DEFAULT_FX_TIMING,
+  DRUM_PLAY_MODE,
   enumParam,
   FX_POOL_BYTES,
   FX_TIMING,
@@ -501,9 +502,9 @@ export class WbFx extends LitElement {
 
   /**
    * The effect under test on the tape track: the tape's two pages (P1, P2, filter, reso; FX1 and FX2 sends, pan,
-   * level: no LFO, no dry level on tape), the sequencer's play key, the ducker the engine sets (dev/docs/host.md § Tape
-   * track) and the tape's 24 keys. The lead (the source) is always marked for tape: it feeds the engine, which ducks
-   * it.
+   * level: no LFO), its play mode (hold track + blue dial: byte 17, the drums' four, which only an engine reads on the
+   * tape), the sequencer's play key, the ducker the engine sets (dev/docs/host.md § Tape track) and the tape's 24
+   * keys. The lead (the source) is always marked for tape: it feeds the engine, which ducks it.
    */
   #tape() {
     const s = this.#state.value;
@@ -541,7 +542,17 @@ export class WbFx extends LitElement {
           ducker <span id="ducker">–</span>
         </span>
       </div>
-      <div class="knobs">${pages.map((k) => this.#knob(TRACK.tape, k, bytes, defaults, true))}</div>
+      <div class="knobs">
+        ${pages.map((k) => this.#knob(TRACK.tape, k, bytes, defaults, true))}
+        <wb-knob
+          title="the tape's play mode, hold track + blue dial (byte 17): nothing but the engine reads it on the tape"
+          .options=${DRUM_PLAY_MODE.options}
+          .value=${DRUM_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
+          .reset=${DRUM_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}
+          label="play mode"
+          @change=${(ev: CustomEvent<number>) => bench.setParam(TRACK.tape, P.noteStyle, DRUM_PLAY_MODE.byte(ev.detail))}
+        ></wb-knob>
+      </div>
       ${this.#grid()}
       <div class="tapekeys" role="group" aria-label="tape keys">
         ${BLACK_KEYS.map(
