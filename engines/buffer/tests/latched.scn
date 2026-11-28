@@ -1,0 +1,21 @@
+# buffer latched for long (retrig): the stretcher at its slowest for 15 s (it falls behind live until it jumps back,
+# before the ring would stop recording), the freeze for 10 s (the ring holds its instant), the retrigger for 5 s; then
+# loop with the sequencer stopped: random redraws every three steps on the tempo, until the first key.
+tempo 120
+steps 320
+tail 0.5
+track tape
+input sweep 80 800 0.25
+preset 255 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+note 0 69 1 100
+note 120 70 1 100
+note 200 65 1 100
+param note_style 224 240
+transport 240 stop
+param p1 200 240
+note 241 76 3 100
+note 300 53 1 100
+expect ducker 1.2 240 0.99 1
+expect ducker 302 320 0 0
+expect sound 1 240
+expect peak_below 0

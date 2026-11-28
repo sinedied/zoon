@@ -1,11 +1,21 @@
 /*
  * buffer — a glitch multi-effect for the OP-Z's tape track, after dblue's Glitch: every key plays its own effect on
- * the tracks marked for tape while it is held (live, or a note on the tape's 16-step sequencer: its step and length),
- * and P1/P2 mean what that effect needs. With no note the marked tracks pass untouched.
+ * the tracks marked for tape (live, or a note on the tape's 16-step sequencer: its step and length), and P1/P2 mean
+ * what that effect needs. With no effect the marked tracks pass untouched: the default, and the first key's.
+ *
+ *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler reads it; nothing
+ *          else reads it on the tape):
+ *          gate    a key plays while its note lasts (the preset); echoes ring out after it
+ *          retrig  a key latches its effect until the next note; every note restarts it (a new capture)
+ *          mono    a key latches; a note asking for the effect playing carries it on, another switches
+ *          loop    a key latches and restarts every N steps, N its note's length (1 to 64): on the sequencer's steps
+ *                  while it plays, the tempo's while stopped; random draws again each cycle
+ *          The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
+ *          none, turning the dial to gate with no key held ends the effect.
  *
  *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24:
  *            lower octave, echoes and processors:
- *              F  no effect        F# modulation     G  delay          G# reverse delay A  comb         A# gater
+ *              F  off              F# modulation     G  delay          G# reverse delay A  comb         A# gater
  *              B  tremolo/pan      C  distortion     C# lofi           D  ring mod      D# freq shifter E  filter sweep
  *            upper octave, the buffer (the recent audio, replayed):
  *              F  retrigger        F# roll           G  reverser       G# shuffler      A  stretcher    A# freeze
@@ -34,7 +44,7 @@
  * Cost first (the tape runs untimed inside the OS's block: dev/docs/cpu.md): a frame is both channels in a word, Q15,
  * worked as the Blackfin's 2 x 16 vectors (an interpolated tap in three instructions, the bus's soft clip in six); the
  * host build has the same arithmetic in C, so the simulator hears the device's bits. Integers only, no division in the
- * sample loop, nothing cleared, 160-byte state, 1.5 MB in mem.
+ * sample loop, nothing cleared, 196-byte state, 1.5 MB in mem.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -95,6 +105,7 @@ enum {
     T_FSHIFT, T_FILTER, T_RANDOM, T_COUNT
 };
 enum { M_IDLE, M_ON, M_TAIL, M_OFF };       /* no effect; a note's; ringing out after it; fading to the dry signal */
+enum { PM_RETRIG, PM_MONO, PM_GATE, PM_LOOP };   /* the play modes: the tape's note style, params[17] >> 29 */
 enum { Z_OVER, Z_DIST, Z_FUZZ, Z_FOLD };    /* the distortion's models, by P1's quarters */
 
 /* P1 zones, in ticks (24 per step: 6 = 1/64, 384 = a bar). */
@@ -203,6 +214,9 @@ typedef struct State {
     uint8_t rknobs;                     /* the effect playing is random's draw: its P1/P2, to the end of its tail */
     uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
+    uint8_t pm;                         /* the play mode last block */
+    uint8_t loopn, lsteps, last_step;   /* loop: the note's length in steps (0 until released), the steps since the
+                                           cycle began, the sequencer's step last read */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
@@ -781,8 +795,13 @@ static void grains_render(State *s, const Ctx *c, v2 *y)
         for (int k = 0; k < 2; k++)
             if (!(gr->g[k].left -= (int32_t)n)) grain_spawn(s, c, &gr->g[k], done);
     }
-    if (s->cur == T_STRETCHER) gr->src += (uint32_t)ZONE(k_stretch, c->p1b) * BLOCK;
-    uint32_t held = s->cur == T_STRETCHER || s->cur == T_FREEZE ? (live(c, BLOCK) - gr->src) >> FRAC : 0;
+    uint32_t now = live(c, BLOCK);
+    if (s->cur == T_STRETCHER) {
+        gr->src += (uint32_t)ZONE(k_stretch, c->p1b) * BLOCK;
+        if ((now - gr->src) >> FRAC > RING - 70000 - 2 * MARGIN - 2 * BLOCK)   /* latched long, before the ring */
+            gr->src = now;                                   /* stalls: back to live, the grains crossfading */
+    }
+    uint32_t held = s->cur == T_STRETCHER || s->cur == T_FREEZE ? (now - gr->src) >> FRAC : 0;
     s->need = held + 70000;                                  /* the longest grain, spread or look-back */
 }
 
@@ -1854,6 +1873,73 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
     }
 }
 
+/* The play mode and the notes, once per block (out of renderFX, whose inlined effects keep their registers): the
+ * effect a note or loop's cycle asks for, or -1. pm: the play mode (lat: one that latches); step: in samples. */
+static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playing, uint32_t step, fract32 tp1,
+                                           fract32 tp2)
+{
+    int loop = pm == PM_LOOP && (s->mode == M_ON || s->rnd) && !s->pending;
+    int32_t g = s->trigger || loop ? s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0)) : 0;
+    if (pm == PM_LOOP && s->pm != PM_LOOP) {                 /* loop begins: its cycle from here */
+        s->lsteps = 0;
+        s->last_step = (uint8_t)g;
+        if (s->loopn) s->since = 0;
+    }
+    s->pm = (uint8_t)pm;
+    if (!s->held && !s->loopn) {                             /* released: its length in steps, rounded, 1 .. 64 */
+        uint32_t at = s->since < 64 * step ? s->since + (step >> 1) : 64 * step;
+        uint32_t n = opz_mul_u32_shr16(at, opz_div_one_by(step)) >> 15;
+        s->loopn = (uint8_t)(n < 1 ? 1 : n > 64 ? 64 : n);
+    }
+    int again = 0;                                           /* loop: the cycle's end, the note again */
+    if (loop && !s->trigger) {
+        if (!playing) {                                      /* stopped: the tempo's steps */
+            if (s->since >= (uint32_t)(s->lsteps + 1) * step) s->lsteps++;
+        } else if ((uint8_t)g != s->last_step && s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0))) {
+            s->lsteps++;                                     /* a step once its first tick has played (the counter */
+            s->last_step = (uint8_t)g;                       /* turns a tick early), with its notes */
+        }
+        if (s->loopn && s->lsteps >= s->loopn) {
+            uint32_t over = s->since - (uint32_t)s->loopn * step;   /* stopped: on the tempo's grid */
+            again = 1;
+            s->lsteps = 0;
+            s->since = !playing && over < BLOCK ? over : 0;
+        }
+    }
+
+    /* a new note takes over at this block (its effect starts in renderFX, with the knobs) */
+    int req = -1, fire = again, key = s->key;
+    if (s->trigger) {
+        key = s->next_key < OPZ_TABLE_KEYS_ROWS ? s->next_key : 0;
+        int type = type_of(key);
+        int playing_it = type == T_RANDOM ? s->rnd : s->mode == M_ON && !s->pending && s->cur == type;
+        int cont = (s->next_cont && key == s->key && s->held) || (pm == PM_MONO && key == s->key && playing_it);
+        s->note = s->next_note;
+        s->held = !s->next_released;
+        s->stale = s->next_stale;
+        s->trigger = 0;
+        if (!cont || !lat) s->since = 0;                     /* latched: a resend or mono's carry-on goes on */
+        if (!cont) s->loopn = s->lsteps = 0, s->last_step = (uint8_t)g;
+        fire = !cont;
+    }
+    if (fire) {                                              /* a note, or loop's cycle */
+        int type = type_of(key);
+        s->key = (uint8_t)key;
+        s->rnd = type == T_RANDOM;
+        s->rstep = (uint32_t)(g > 0 ? g : 0);                /* random's draws repeat with the pattern */
+        if (s->rnd) {                                        /* random: one draw, held for the note */
+            s->rcount++;
+            if (!playing) s->rstep += s->rcount << 8;        /* live and stopped: each press its own */
+            req = draw(s, (uint32_t)(tp1 >> 23), (uint32_t)(tp2 >> 23));
+            s->rknobs = 1;
+        } else {
+            req = type;
+            s->rknobs = 0;
+        }
+    }
+    return req;
+}
+
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend;
@@ -1914,35 +2000,16 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     c.tick_q8 = s->tempo & 0x7fffffu;
     uint32_t step = ticks(&c, 24), snap = (c.tick_q8 >> 8) + BLOCK;
 
-    /* ---- notes: a new one takes over at this block (its effect starts below, with the knobs) ---- */
+    /* ---- the play mode (the tape's note style): gate plays a key while its note lasts; retrig, mono and loop latch
+     * it until the next note (the first key latches no effect). Retrig restarts the effect on every note, mono carries
+     * on when the note asks for the effect playing, loop also restarts it every N steps, N the note's length ---- */
+    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29), lat = pm != PM_GATE;
     fract32 tp1 = opz_param_q31(params[OPZ_P_P1]), tp2 = opz_param_q31(params[OPZ_P_P2]);
     int req = -1;
-    if (s->trigger) {
-        int key = s->next_key < OPZ_TABLE_KEYS_ROWS ? s->next_key : 0, type = type_of(key);
-        int cont = s->next_cont && key == s->key && s->held;
-        s->note = s->next_note;
-        s->held = !s->next_released;
-        s->stale = s->next_stale;
-        s->trigger = 0;
-        s->since = 0;
-        if (!cont) {
-            int32_t g = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0));
-            s->key = (uint8_t)key;
-            s->rnd = type == T_RANDOM;
-            s->rstep = (uint32_t)(g > 0 ? g : 0);            /* random's draws repeat with the pattern */
-            if (s->rnd) {                                    /* random: one draw, held for the note */
-                s->rcount++;
-                if (!playing) s->rstep += s->rcount << 8;    /* live and stopped: each press its own */
-                req = draw(s, (uint32_t)(tp1 >> 23), (uint32_t)(tp2 >> 23));
-                s->rknobs = 1;
-            } else {
-                req = type;
-                s->rknobs = 0;
-            }
-        }
-    }
+    if (s->trigger || pm == PM_LOOP || pm != s->pm || (!s->held && !s->loopn))   /* else nothing to do */
+        req = notes(s, pm, lat, playing, step, tp1, tp2);
     if (s->stale && s->since >= snap) s->stale = 0;
-    if (s->rnd && !s->held) s->rnd = 0;
+    if (s->rnd && !s->held && !lat) s->rnd = 0;
 
     /* ---- the knobs: P1/P2 of the track, or of random's draw ---- */
     c.p1b = s->rknobs ? s->rp1 : tp1 >> 23;
@@ -1952,7 +2019,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     c.b2 = opz_param_bipolar((uint32_t)c.q2);
     if (c.b2 < -OPZ_ONE) c.b2 = -OPZ_ONE;                    /* byte 0 saturates to INT32_MIN: keep -b2 a number */
     if (req >= 0) request(s, &c, req);
-    if (!s->held && !s->rnd && s->mode == M_ON) {             /* released */
+    if (!s->held && !lat && !s->rnd && s->mode == M_ON) {     /* released (gate) */
         if (s->pending) s->want = T_NONE;
         s->mode = is_echo(s->cur) ? M_TAIL : M_OFF;
         if (s->cur == T_GATER && (c.p1b == 0 || c.p1b == 255)) {   /* closed to the end of the release's step */
@@ -1967,7 +2034,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         int type = s->want;
         s->pending = 0;
         s->cur = T_NONE;
-        if (type != T_NONE && (s->held || s->rnd)) {
+        if (type != T_NONE && (s->held || lat || s->rnd)) {
             fx_start(s, &c, type, 1);
             s->mode = M_ON;
         } else {

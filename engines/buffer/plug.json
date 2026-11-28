@@ -2,7 +2,7 @@
   "name": "buffer",
   "kind": "fx",
   "tape": true,
-  "summary": "Glitch toolbox with a momentary effect under every key.",
+  "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
   "engine_version": 1,
   "plug": {
@@ -27,10 +27,10 @@
   "tables": [
     {
       "name": "keys",
-      "description": "what each key plays while it is held: echoes and processors (modulation … filter sweep), then the buffer (retrigger … cloud), random last",
+      "description": "what each key plays: echoes and processors (modulation … filter sweep), then the buffer (retrigger … cloud), random last",
       "follow": "key",
       "rows": [
-        "no effect",
+        "off",
         "modulation",
         "delay",
         "reverse delay",
@@ -136,16 +136,26 @@
     "p1": { "text": "Each effect's first setting, mostly a length synced to the tempo." },
     "p2": { "text": "Each effect's second setting, neutral at the centre where it has two sides." },
     "knobs": {
-      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." }
+      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." },
+      "note_style": {
+        "name": "play mode",
+        "text": "Gate plays the effect for its note. The others hold it to the next: retrig restarts it, mono carries on, loop repeats it every note length.",
+        "zones": [
+          { "to": 63, "name": "retrig" },
+          { "to": 127, "name": "mono" },
+          { "to": 191, "name": "gate" },
+          { "to": 255, "name": "loop" }
+        ]
+      }
     },
     "keys": {
       "name": "effect",
-      "text": "Plays its effect while held or for the step's length; with no note the tracks pass untouched."
+      "text": "Picks the effect; the first key turns it off."
     },
     "notes": [
       {
         "title": "p1 and p2 by effect",
-        "text": "Lengths follow the tempo. Delay, reverse delay and comb ring out after their note.",
+        "text": "Lengths follow the tempo. Delay, reverse delay and comb ring out after a gate note.",
         "keys": true,
         "columns": ["p1", "p2"],
         "rows": [

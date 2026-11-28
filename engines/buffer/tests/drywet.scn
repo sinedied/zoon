@@ -7,7 +7,7 @@ tail 0.5
 track tape
 tape lead
 input sine 220 0.4
-preset 200 60 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
+preset 200 60 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
 note 2 60 56 100
 param level 128 16
 param level 0 32
