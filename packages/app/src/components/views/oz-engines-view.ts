@@ -230,27 +230,20 @@ export class OzEnginesView extends LitElement {
       .summary {
         max-width: 62ch;
       }
+      /* a solid pill on the name bar: grey in development, yellow experimental */
       .status {
         display: inline-flex;
         padding: 1px var(--s2);
-        border: 1px solid var(--ink-3);
         border-radius: var(--radius-round);
-        color: var(--ink-2);
+        background: var(--grey-fill);
+        color: var(--on-grey);
         font-stretch: 75%;
         font-weight: 700;
         font-size: var(--text-xs);
       }
-      .spec h3 .status {
-        border-color: currentColor;
-        color: inherit;
-        opacity: 0.8;
-      }
-      .status.experimental,
-      .spec h3 .status.experimental {
-        border-color: var(--yellow-fill);
+      .status.experimental {
         background: var(--yellow-fill);
         color: var(--on-yellow);
-        opacity: 1;
       }
 
       /* what each knob does, page by page: the page's LED by its name, a bar of its light down its knobs */

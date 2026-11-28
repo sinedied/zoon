@@ -5,7 +5,7 @@
  *   green = safe / kept / zoon engine, blue = selected / info / your samples,
  *   yellow = will change, red = destructive / error.
  * Warnings (a caution in words: experimental, can't on this browser) stay in ink beside a yellow warning sign;
- * their badges are solid yellow with --on-yellow text.
+ * their badges are solid yellow with --on-yellow text. An "in development" badge is solid grey with ink text.
  */
 
 @font-face {
@@ -70,6 +70,9 @@
   --red-fill: #e8392c;
   /* text on a yellow fill: dark in both themes, as on the device */
   --on-yellow: #111214;
+  /* a neutral badge fill (in development), unlit like a step light; ink text, the same in both themes */
+  --grey-fill: #a4a7ab;
+  --on-grey: #111214;
   --warn-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.6 15 14.2H1z' fill='%23f6c700'/%3E%3Cpath d='M8 6v3.6M8 11.4v.6' stroke='%23111214' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
 
   /* the page LEDs (sound, envelope, lfo, mix): physical light, the same in both themes */

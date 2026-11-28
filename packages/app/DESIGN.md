@@ -17,6 +17,8 @@ colors:
   dial-yellow: "#f6c700"
   dial-red: "#e8392c"
   on-yellow: "#111214"
+  grey-fill: "#a4a7ab"
+  on-grey: "#111214"
   led-white: "#ffffff"
   led-green: "#19b06a"
   led-purple: "#8f5ce0"
@@ -139,6 +141,7 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
 - **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its
   text in ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is
   solid `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
+  An "in development" badge (engines page, dev server only) is the same pill in solid `--grey-fill` with ink text.
 - **Focus:** keyboard focus is a 2px `--yellow-fill` ring with a 2px gap (`--focus`), the same in both themes.
 
 ## Typography
