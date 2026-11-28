@@ -9,7 +9,7 @@
  * 1. the record: the mix into the delay line, read back at wow and flutter's delay, through the tone filter (one loop
  *    per kind of read: none, within the last frame, from the line, held while the line fills);
  * 2. the auto makeup's loudness detector;
- * 3. the crackle: its pops and grit through a pickup response;
+ * 3. the crackle: stereo ticks and pops (noise bursts) through a band-pass pickup, a step every two frames;
  * 4. the mix out: the record at the compressor's gain and the makeup, plus the crackle.
  */
 
@@ -24,12 +24,35 @@
 #define LCG_A 1664525u    /* opz_noise's */
 #define LCG_C 1013904223u
 
+/* The crackle, both channels in 16-bit lanes (R << 16 | L), in the state. */
+typedef struct Crackle {
+    int32_t env, penv; /* +0: the ticks' and the pops' envelopes */
+    int32_t pdecay;    /* +8: the pops' decay a step (bottom half, Q15) */
+    uint32_t pthr;     /* +12: a pop when e ^ g is under it, one step early */
+    int32_t hp, lp;    /* +16: the pickup's one-poles */
+    fract32 t, dt;     /* +24: the thump, its step */
+    fract32 c;         /* +32: the level (top half, Q15), one step early */
+    int32_t prev;      /* +36: the last step */
+    uint32_t e, g;     /* +40: the two random numbers */
+    fract32 push;      /* +48: the pops' thumps over the block */
+} Crackle;
+
+/* Pass 3's constants, the first eight read in turn: opz_noise's LCG; a tick in a lane when its random (signed) is
+ * under thr (both halves); the high-pass's one-pole (top half) and the ticks' decay a step (Q15); the pops'
+ * threshold's step; the stereo width (top half) and the low-pass's one-pole; the thump's step's step; the level's
+ * step. Then the pops against the loudest tick (Q12), their balance spread (Q15), a thump against its pop (Q15). */
+enum { K_A, K_C, K_THR, K_KT, K_DPTHR, K_KL, K_DDT, K_DC, K_POP, K_WS, K_THUMP, K_COUNT };
+
 typedef struct State {
     int32_t *line; /* per frame, both channels' top halves (R << 16 | L), RING frames, then the same again */
-    uint32_t write, filled, wow, flutter, events, rng;
+    uint32_t write, filled, wow, flutter;
     fract32 envelope, gain, low[2];
     fract32 tone, wow_depth, flutter_depth, crackle, worn;
-    fract32 pop, decay, surface, rumble;
+    Crackle dust;
+    /* The thump (Q31, a complex number turning and decaying); the dust patches' level, its target and the blocks to
+     * the next */
+    fract32 thump[2];
+    int32_t burst, btarget, bcount;
     int32_t det_low[2];       /* the detector's high-pass (its low-pass, 16.16): the dry mix, the record */
     int32_t det_shelf;        /* its shelf's low-pass, 16 bits each: the record in the top half */
     int32_t dry_avg, wet_avg; /* their mean energy a block, smoothed over ~0.37 s */
@@ -48,7 +71,7 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
 {
     (void)version;
     s_cb = cb;
-    *memRequest = (2 * RING + OPZ_BLOCK_FRAMES + 1) * sizeof(int32_t); /* the line, then the crackle's block */
+    *memRequest = (2 * RING + 2 + OPZ_BLOCK_FRAMES) * sizeof(int32_t); /* the line, then the crackle's block */
     return 1;
 }
 
@@ -58,8 +81,8 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->line = mem;
-    s->events = 0x60b1ed29u;
-    s->rng = 0xa39e27c5u;
+    s->dust.e = 0x60b1ed29u;
+    s->dust.g = 0xa39e27c5u;
     s->gain = 0x40000000;
     s->makeup = s->goal = UNITY;
     s->wear = -1;
@@ -261,71 +284,86 @@ static void detect_c(Detect *p)
 
 #define DETECT detect_c
 
-/* ---- pass 3: the crackle ------------------------------------------------------------------------------------------ */
+/* ---- pass 3: the crackle ---------------------------------------------------------------------------------------- */
 
-typedef struct Pops {
-    fract32 *out;       /* +0: per frame, the crackle (one ahead: out[-1] is written first) */
-    uint32_t lcg[2];    /* +4: opz_noise's */
-    uint32_t dthr;      /* +12: the dust events' threshold's step */
-    int32_t k;          /* +16: the pickup's one-poles, Q15: rumble (top half), body */
-    fract32 decay;      /* +20: the pop's decay a frame (its bottom half 0) */
-    fract32 pop;        /* +24 */
-    uint32_t events;    /* +28 */
-    uint32_t rng;       /* +32 */
-    fract32 surface;    /* +36 */
-    fract32 rumble;     /* +40 */
-    uint32_t thr;       /* +44: the threshold (x 2), one step early: an event a frame when the events' value is under */
-    fract32 c, dc, ddc; /* +48: the crackle's level, one step early, its steps */
-    int32_t n;          /* +60: frames */
-    int32_t ev[3];      /* +64: a dust event's smallest pop, its decay's least, EXTRACT's field for its decay */
-} Pops;
 
-/* A dust event: more small ticks than loud pops; each has its own polarity and decay. Rare. */
-static void dust_event(Pops *p)
+
+static inline int32_t lanes_mul2(int32_t a, int32_t b) /* each half x b's (Q15), truncated, saturated */
 {
-    p->rng = p->rng * LCG_A + LCG_C;
-    uint32_t shape = p->rng;
-    fract32 strength = 0x01800000 + (square((fract32)(shape >> 1)) >> 2);
-    if (strength > opz_abs_q31(p->pop)) {
-        p->pop = shape & 1u ? strength : -strength;
-        p->decay = 0x76800000 + (fract32)(((shape >> 8) & 63u) << 21);
+    return pack(sat16(((a >> 16) * (b >> 16)) >> 15), sat16(((int16_t)a * (int16_t)b) >> 15));
+}
+
+static inline int32_t lanes_max(int32_t a, int32_t b)
+{
+    int32_t h = a >> 16 > b >> 16 ? a >> 16 : b >> 16, l = (int16_t)a > (int16_t)b ? (int16_t)a : (int16_t)b;
+    return pack(h, l);
+}
+
+/* A pop: a noisy burst at its own balance (from e), its decay, and a low thump. */
+static void pop_event(Crackle *p, const int32_t *k, uint32_t e)
+{
+    uint32_t g = p->g * LCG_A + LCG_C;
+    p->g = g;
+    int32_t u = (int32_t)(g >> 17);
+    int32_t strength = 1536 + ((((u * u) >> 15) * 31232) >> 15); /* Q15: many small, a few loud */
+    int32_t w = ((int32_t)(int16_t)e * k[K_WS]) >> 15;
+    int32_t gain = (strength * k[K_POP]) >> 14; /* the loudest tick is a quarter */
+    int32_t pl = gain + ((gain * (w < 0 ? w : 0)) >> 15), pr = gain + ((gain * (w > 0 ? -w : 0)) >> 15);
+    p->penv = lanes_max(p->penv, pack(pr, pl));
+    int32_t d = 0x7680 + (int32_t)(((g >> 8) & 63u) << 5); /* a frame */
+    p->pdecay = (d * d) >> 15;
+    int32_t t = (gain * k[K_THUMP]) >> 15;
+    p->push = opz_add_q31(p->push, (g & 1u ? t : -t) << 16);
+}
+
+/* Steps of two frames, both channels at once: a tick now and then in each (the other lane's random as its noise), the
+ * pops, a band-pass pickup, the stereo width, the thump, the level. The frame between two steps is their mean. */
+static void crackle_c(Crackle *p, int32_t *out, const int32_t *k)
+{
+    for (int i = 0; i < OPZ_BLOCK_FRAMES / 2; i++) {
+        uint32_t e = p->e * LCG_A + LCG_C, g = p->g * LCG_A + LCG_C;
+        p->e = e;
+        p->g = g;
+        int32_t mask = LANES(pack((int32_t)g >> 16, (int32_t)e >> 16), k[K_THR], -);
+        mask = pack(mask >> 31, (int16_t)mask >> 15);
+        int32_t amp = sat16(((int32_t)(int16_t)e * (int16_t)g) >> 15);
+        amp = (amp < 0 ? sat16(-amp) : amp) >> 2;
+        p->env = lanes_max(lanes_mul(p->env, k[K_KT] & 0xffff), pack(amp, amp) & mask);
+        p->penv = lanes_mul(p->penv, p->pdecay & 0xffff);
+        p->pthr += (uint32_t)k[K_DPTHR];
+        if ((e ^ g) < p->pthr) pop_event(p, k, e);
+        int32_t x = lanes_mul2(LANES(p->env, p->penv, +), pack((int32_t)e >> 16, (int32_t)p->g >> 16));
+        int32_t d = LANES(x, p->hp, -), kh = lanes_mul(d, k[K_KT] >> 16);
+        p->hp = LANES(p->hp, kh, +);
+        d = LANES(LANES(d, kh, -), p->lp, -);
+        p->lp = LANES(p->lp, lanes_mul(d, k[K_KL] & 0xffff), +);
+        int32_t lp = p->lp, sw = pack((int16_t)lp, lp >> 16);
+        int32_t m = pack(((lp >> 16) + (sw >> 16)) >> 1, ((int16_t)lp + (int16_t)sw) >> 1);
+        int32_t side = pack(((lp >> 16) - (sw >> 16)) >> 1, ((int16_t)lp - (int16_t)sw) >> 1);
+        int32_t o = LANES(m, lanes_mul(side, k[K_KL] >> 16), +);
+        o = LANES(o, pack(p->t >> 16, p->t >> 16), +);
+        p->t += p->dt;
+        p->dt += k[K_DDT];
+        p->c += k[K_DC];
+        o = lanes_mul(o, p->c >> 16);
+        int32_t prev = p->prev;
+        out[2 * i] = pack(((prev >> 16) + (o >> 16)) >> 1, ((int16_t)prev + (int16_t)o) >> 1);
+        out[2 * i + 1] = p->prev = o;
     }
 }
 
-/* Each frame: the pop decays, a dust event may start one; the pop and its grit through a band-limited pickup response
- * (not a raw digital impulse), at the crackle's level. */
-static void pops_c(Pops *p)
-{
-    for (int i = 0; i < p->n; i++) {
-        p->pop = opz_mul_q31(p->pop, p->decay);
-        p->events = p->events * LCG_A + LCG_C;
-        p->thr += p->dthr;
-        if (p->events < p->thr) dust_event(p);
-        p->rng = p->rng * LCG_A + LCG_C;
-        fract32 grit = (2 * (opz_abs_q31(p->pop) >> 16) * ((int32_t)p->rng >> 16)) >> 2;
-        fract32 d = opz_sub_q31(p->pop + grit, p->surface);
-        p->surface = opz_add_q31(p->surface, 2 * (d >> 16) * (p->k & 0xffff));
-        d = opz_sub_q31(p->surface, p->rumble);
-        p->rumble = opz_add_q31(p->rumble, 2 * (d >> 16) * (p->k >> 16));
-        fract32 pickup = p->surface - p->rumble;
-        p->c += p->dc;
-        p->dc += p->ddc;
-        p->out[i] = 2 * (p->c >> 16) * (pickup >> 16);
-    }
-}
-
-#define POPS pops_c
+#define CRACKLE crackle_c
 
 /* ---- pass 4: the output -------------------------------------------------------------------------------------- */
 
 typedef struct Output {
     fract32 *x;          /* +0: out, the mix */
     const fract32 *rec;  /* +4 */
-    const fract32 *dust; /* +8: 0, no crackle */
+    const int32_t *dust; /* +8: the crackle (R << 16 | L), 0 none */
     fract32 g, dg, ddg;  /* +12: the record's gain (the compressor's x the makeup, / 32), one step early, its steps */
 } Output;
 
-/* The record at its gain, plus the crackle, a little lower on the right. */
+/* The record at its gain, plus the crackle. */
 static void output_c(const Output *p)
 {
     fract32 *x = p->x, g = p->g, dg = p->dg;
@@ -334,9 +372,9 @@ static void output_c(const Output *p)
         dg += p->ddg;
         fract32 l = opz_shl_q31(mulk(g, p->rec[2 * i]), 5), r = opz_shl_q31(mulk(g, p->rec[2 * i + 1]), 5);
         if (p->dust) {
-            fract32 dust = p->dust[i];
-            l = opz_add_q31(l, dust);
-            r = opz_add_q31(r, dust - (dust >> 2));
+            int32_t dust = p->dust[i];
+            l = opz_add_q31(l, (int32_t)((uint32_t)dust << 16));
+            r = opz_add_q31(r, (int32_t)((uint32_t)dust & 0xffff0000u));
         }
         x[0] = l;
         x[1] = r;
@@ -347,19 +385,19 @@ static void output_c(const Output *p)
 
 #if defined(__bfin__) && !defined(VINYL_NO_ASM)
 _Static_assert(__builtin_offsetof(Record, peak) == 56 && __builtin_offsetof(Detect, n) == 44 &&
-                   __builtin_offsetof(Pops, ev) == 64 && __builtin_offsetof(Output, ddg) == 20,
+                   __builtin_offsetof(Output, ddg) == 20 && __builtin_offsetof(Crackle, push) == 48,
                "offsets");
 void vinyl_record(Record *p);
 void vinyl_detect(Detect *p);
-void vinyl_pops(Pops *p);
+void vinyl_crackle(Crackle *p, int32_t *out, const int32_t *k);
 void vinyl_output(const Output *p);
 #undef RECORD
 #undef DETECT
-#undef POPS
 #undef OUTPUT
+#undef CRACKLE
+#define CRACKLE vinyl_crackle
 #define RECORD vinyl_record
 #define DETECT vinyl_detect
-#define POPS vinyl_pops
 #define OUTPUT vinyl_output
 
 #define VI_FN(NAME) ".section .text." NAME ",\"ax\",@progbits\n\t.align 4\n\t.type _" NAME ", STT_FUNC\n_" NAME ":\n"
@@ -504,72 +542,86 @@ __asm__(VI_FN("vinyl_detect")
         "\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
         "\tRTS;\n" VI_END("vinyl_detect"));
 
-/* Pass 3, a frame: 24 instructions and the two 32-bit multiplies' extra cycles. R7 the pop, R6 the events' value,
- * R5 the grit's noise; I0 reads Pops' lcg, dthr, k, decay (circular); the crackle out through P1, a frame late (from
- * R4). A dust event (label 7) runs between the event's threshold and the grit, then comes back (label 3). */
-__asm__(VI_FN("vinyl_pops")
+/* Pass 3, a step (two frames): 39 instructions and the two random numbers' multiplies' extra cycles. R6 and R5 the
+ * random numbers (e, g); P2 the states (+0..36, reloaded and stored each step); I0 reads the constants in turn
+ * (circular); P1 writes the step's two frames at the next step's start (from two words before out). A pop (label 7)
+ * runs between its threshold and the sum, then comes back (label 3). */
+__asm__(VI_FN("vinyl_crackle")
         "\t[--SP] = R4;\n\t[--SP] = R5;\n\t[--SP] = R6;\n\t[--SP] = R7;\n"
         "\tP2 = R0;\n"
-        "\tR0 = P2;\n\tR0 += 4;\n\tB0 = R0;\n\tI0 = R0;\n\tR0 = 20 (X);\n\tL0 = R0;\n"
-        "\tP1 = [P2 + 0];\n\tP1 += -4;\n"
-        "\tR7 = [P2 + 24];\n\tR6 = [P2 + 28];\n\tR5 = [P2 + 32];\n"
-        "\tR2 = [P2 + 20];\n"
-        "\tP0 = [P2 + 60];\n"
+        "\tB0 = R2;\n\tI0 = R2;\n\tR0 = 32 (X);\n\tL0 = R0;\n"
+        "\tP1 = R1;\n\tP1 += -8;\n"
+        "\tR6 = [P2 + 40];\n\tR5 = [P2 + 44];\n"
+        "\tR1 = [I0 ++];\n\tR2 = [I0 ++];\n"
+        "\tP0 = 32 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P0;\n"
-        "1:\tA1 = R2.H * R7.L (M), A0 = R2.H * R7.H || [P1 ++] = R4 || R1 = [I0 ++];\n"
-        "\tA1 = A1 >>> 15 || R2 = [I0 ++] || NOP;\n"
-        "\tR7 = (A0 += A1) || R3 = [I0 ++] || NOP;\n"
-        "\tR6 *= R1;\n"
-        "\tR6 = R6 + R2 (NS) || R4 = [P2 + 44] || NOP;\n"
-        "\tR4 = R4 + R3 (NS) || R0 = [I0 ++] || NOP;\n"
-        "\tCC = R6 < R4 (IU);\n"
+        "1:\tR6 *= R1;\n"
+        "\tR6 = R6 + R2 (NS) || [P1 ++] = R0 || R7 = [I0 ++];\n"
+        "\tR5 *= R1;\n"
+        "\tR5 = R5 + R2 (NS) || [P1 ++] = R3 || NOP;\n"
+        "\tR4 = PACK (R5.H, R6.H) || R0 = [P2 + 0] || NOP;\n"
+        "\tR4 = R4 -|- R7 (S) || R1 = [P2 + 4] || R7 = [I0 ++];\n"
+        "\tR4 = R4 >>> 15 (V) || R2 = [P2 + 8] || NOP;\n"
+        "\tR3.H = R6.L * R5.L, R3.L = R6.L * R5.L (T);\n"
+        "\tR3 = ABS R3 (V);\n"
+        "\tR3 = R3 >>> 2 (V);\n"
+        "\tR3 = R3 & R4;\n"
+        "\tR0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n"
+        "\tR0 = MAX (R0, R3) (V) || R4 = [I0 ++] || NOP;\n"
+        "\tR1.H = R1.H * R2.L, R1.L = R1.L * R2.L (T) || [P2 + 0] = R0 || NOP;\n"
+        "\tR3 = R6 ^ R5;\n"
+        "\tR2 = [P2 + 12];\n"
+        "\tR2 = R2 + R4 (NS);\n"
+        "\tCC = R3 < R2 (IU);\n"
         "\tIF CC JUMP 7f;\n"
-        "3:\tR5 *= R1;\n"
-        "\tR5 = R5 + R2 (NS) || [P2 + 44] = R4 || NOP;\n"
-        "\tR1 = ABS R7 || R3 = [P2 + 36] || NOP;\n"
-        "\tR1 = R1.H * R5.H || R2 = [P2 + 40] || NOP;\n"
-        "\tR1 >>>= 2;\n"
-        "\tR1 = R7 + R1 (NS) || R4 = [P2 + 48] || NOP;\n"
-        "\tR1 = R1 - R3 (S);\n"
-        "\tR1 = R1.H * R0.L;\n"
-        "\tR3 = R3 + R1 (S);\n"
-        "\tR1 = R3 - R2 (S) || [P2 + 36] = R3 || NOP;\n"
-        "\tR1 = R1.H * R0.H;\n"
-        "\tR2 = R2 + R1 (S) || R0 = [P2 + 52] || NOP;\n"
-        "\tR3 = R3 - R2 (NS) || [P2 + 40] = R2 || NOP;\n"
-        "\tR4 = R4 + R0 (NS) || R1 = [P2 + 56] || NOP;\n"
-        "\tR0 = R0 + R1 (NS) || [P2 + 48] = R4 || NOP;\n"
-        "2:\tR4 = R4.H * R3.H || [P2 + 52] = R0 || R2 = [I0 ++];\n"
-        "\t[P1] = R4;\n"
-        "\t[P2 + 24] = R7;\n\t[P2 + 28] = R6;\n\t[P2 + 32] = R5;\n"
+        "3:\tR3 = R0 +|+ R1 (S) || [P2 + 12] = R2 || NOP;\n"
+        "\tR4 = PACK (R6.H, R5.H) || [P2 + 4] = R1 || NOP;\n"
+        "\tR3.H = R3.H * R4.H, R3.L = R3.L * R4.L (T) || R0 = [P2 + 16] || NOP;\n"
+        "\tR4 = R3 -|- R0 (S) || R2 = [P2 + 20] || NOP;\n"
+        "\tR1.H = R4.H * R7.H, R1.L = R4.L * R7.H (T) || R7 = [I0 ++] || NOP;\n"
+        "\tR0 = R0 +|+ R1 (S);\n"
+        "\tR4 = R4 -|- R1 (S) || [P2 + 16] = R0 || NOP;\n"
+        "\tR4 = R4 -|- R2 (S);\n"
+        "\tR4.H = R4.H * R7.L, R4.L = R4.L * R7.L (T);\n"
+        "\tR2 = R2 +|+ R4 (S);\n"
+        "\tR3 = PACK (R2.L, R2.H) || [P2 + 20] = R2 || NOP;\n"
+        "\tR3 = R2 +|+ R3, R4 = R2 -|- R3 (ASR) || R0 = [P2 + 24] || NOP;\n"
+        "\tR4.H = R4.H * R7.H, R4.L = R4.L * R7.H (T) || R1 = [P2 + 28] || NOP;\n"
+        "\tR3 = R3 +|+ R4 (S) || R2 = [I0 ++] || NOP;\n"
+        "\tR4 = PACK (R0.H, R0.H) || R7 = [P2 + 36] || NOP;\n"
+        "\tR3 = R3 +|+ R4 (S) || R4 = [P2 + 32] || NOP;\n"
+        "\tR0 = R0 + R1 (NS);\n"
+        "\tR1 = R1 + R2 (NS) || [P2 + 24] = R0 || R2 = [I0 ++];\n"
+        "\tR4 = R4 + R2 (NS) || [P2 + 28] = R1 || NOP;\n"
+        "\tR3.H = R3.H * R4.H, R3.L = R3.L * R4.H (T) || [P2 + 32] = R4 || R1 = [I0 ++];\n"
+        "2:\tR0 = R7 +|+ R3, R7 = R7 -|- R3 (ASR) || [P2 + 36] = R3 || R2 = [I0 ++];\n"
+        "\t[P1 ++] = R0;\n\t[P1] = R3;\n"
+        "\t[P2 + 40] = R6;\n\t[P2 + 44] = R5;\n"
         "\tR0 = 0;\n\tL0 = R0;\n"
         "\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
         "\tRTS;\n"
-        /* a dust event: the shape (R5), its strength (R3) over the pop's, its polarity and decay */
-        "7:\tR5 *= R1;\n"
-        "\tR5 = R5 + R2;\n"
-        "\tR3 = R5 >> 1;\n"
-        "\tA1 = R3.H * R3.L (M), A0 = R3.H * R3.H;\n"
-        "\tA1 += R3.H * R3.L (M);\n"
-        "\tA1 = A1 >>> 15;\n"
-        "\tR3 = (A0 += A1);\n"
-        "\tR3 >>>= 2;\n"
-        "\tR0 = [P2 + 64];\n"
-        "\tR3 = R3 + R0;\n"
-        "\tR0 = ABS R7;\n"
-        "\tCC = R0 < R3;\n"
-        "\tIF !CC JUMP 6f;\n"
-        "\tR7 = -R3;\n"
-        "\tCC = BITTST (R5, 0);\n"
-        "\tIF CC R7 = R3;\n"
-        "\tR0 = [P2 + 72];\n"
-        "\tR3 = EXTRACT (R5, R0.L) (Z);\n"
-        "\tR3 <<= 21;\n"
-        "\tR0 = [P2 + 68];\n"
-        "\tR3 = R3 + R0;\n"
-        "\t[P2 + 20] = R3;\n"
-        "6:\tR0 = [P2 + 16];\n"
-        "\tJUMP 3b;\n" VI_END("vinyl_pops"));
+        /* a pop: g steps again; its strength (R3), the gain, the balance from e (R2), both lanes into the pops'
+         * envelope, its decay, its thump */
+        "7:\t[P2 + 12] = R2;\n\t[P2 + 4] = R1;\n"
+        "\tP0 = B0;\n"
+        "\tR2 = [P0 + 0];\n\tR5 *= R2;\n\tR2 = [P0 + 4];\n\tR5 = R5 + R2;\n"
+        "\tR3 = R5 >> 17;\n\tR3 *= R3;\n\tR3 >>= 15;\n"
+        "\tR2 = 31232 (X);\n\tR3 *= R2;\n\tR3 >>= 15;\n\tR2 = 1536 (X);\n\tR3 = R3 + R2;\n"
+        "\tR2 = [P0 + 32];\n\tR3 *= R2;\n\tR3 >>= 14;\n"
+        "\tR2 = R6.L (X);\n\tR4 = [P0 + 36];\n\tR2 *= R4;\n\tR2 >>>= 15;\n"
+        "\tR0 = 0;\n"
+        "\tR4 = MIN (R2, R0);\n\tR4 *= R3;\n\tR4 >>>= 15;\n\tR4 = R4 + R3;\n"
+        "\tR2 = -R2;\n"
+        "\tR7 = MIN (R2, R0);\n\tR7 *= R3;\n\tR7 >>>= 15;\n\tR7 = R7 + R3;\n"
+        "\tR4 = PACK (R7.L, R4.L);\n"
+        "\tR1 = [P2 + 4];\n\tR1 = MAX (R1, R4) (V);\n"
+        "\tR2 = R5 >> 8;\n\tR4 = 63 (X);\n\tR2 = R2 & R4;\n\tR2 <<= 5;\n\tR4 = 0x7680 (X);\n\tR2 = R2 + R4;\n"
+        "\tR2 *= R2;\n\tR2 >>= 15;\n\t[P2 + 8] = R2;\n"
+        "\tR2 = [P0 + 40];\n\tR3 *= R2;\n\tR3 >>= 15;\n\tR3 <<= 16;\n"
+        "\tR2 = -R3;\n\tCC = BITTST (R5, 0);\n\tIF !CC R3 = R2;\n"
+        "\tR2 = [P2 + 48];\n\tR2 = R2 + R3 (S);\n\t[P2 + 48] = R2;\n"
+        "\tR0 = [P2 + 0];\n\tR7 = [P0 + 12];\n\tR2 = [P2 + 12];\n"
+        "\tJUMP 3b;\n" VI_END("vinyl_crackle"));
 
 /* Pass 4, a frame: 13 instructions (17 with the crackle). R7 the gain, R6 its step, R5 the step's step (with the
  * crackle: loaded by I0, R5 the crackle); I1 reads the record into R0, R1 a frame ahead; I2 writes the mix (circular,
@@ -606,10 +658,10 @@ __asm__(VI_FN("vinyl_output")
         "4:\tR2 = PACK (R1.H, R0.H) || [I2 ++] = R3 || R5 = [I3 ++];\n"
         VI_GAIN(" || R4 = [I0] || NOP", "R4")
         "\tR3 = R3 << 5 (S);\n"
-        "\tR2 = R2 + R5 (S);\n"
-        "\tR4 = R5 >>> 2;\n"
-        "\tR4 = R5 - R4 (NS) || [I2 ++] = R2 || NOP;\n"
-        "5:\tR3 = R3 + R4 (S);\n"
+        "\tR4 = R5 << 16;\n"
+        "\tR2 = R2 + R4 (S);\n"
+        "\tR5 = PACK (R5.H, R4.L) || [I2 ++] = R2 || NOP;\n"
+        "5:\tR3 = R3 + R5 (S);\n"
         "9:\t[I2 ++] = R3;\n"
         "\tR0 = 0;\n\tL2 = R0;\n"
         "\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
@@ -693,6 +745,22 @@ static void wear_ramps(State *s, uint32_t wear)
                  wear >= 0xffffu ? OPZ_ONE : (fract32)((opz_mul_u32_shr16(wear - 0xc0c0u, 0x818699fu) >> 9) << 15);
 }
 
+/* opz_mul_q31 out of line, for the per-block maths: fewer bytes in the 5 KB slot. */
+__attribute__((noinline)) static fract32 mul(fract32 a, fract32 b)
+{
+    return opz_mul_q31(a, b);
+}
+
+/* The thump turning and decaying (70 Hz, 20 ms) over 16 and 32 steps (Q31). */
+static const fract32 k_turn[2][2] = { { 0x7534bdf6, 0x26bad22a }, { 0x5f9a838c, 0x46ed72f4 } };
+
+/* z x k, complex (Q31). */
+__attribute__((noinline)) static void turn(const fract32 *z, const fract32 *k, fract32 *r)
+{
+    r[0] = opz_sub_q31(opz_mul_q31(z[0], k[0]), opz_mul_q31(z[1], k[1]));
+    r[1] = opz_add_q31(opz_mul_q31(z[0], k[1]), opz_mul_q31(z[1], k[0]));
+}
+
 /* A change over the block, a frame's share (d / 64, rounded towards 0). */
 static inline fract32 per_frame(fract32 d)
 {
@@ -747,7 +815,9 @@ __attribute__((noinline)) static void product(fract32 a0, fract32 da, fract32 b0
     *dd = 2 * ab;
 }
 
-void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
+/* Optimised for size: the slot is 5 KB, and this runs once a block. */
+__attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in,
+                                                fract32 *out, fract32 gain)
 {
     (void)pitchBend; (void)out; (void)gain;
     State *s = state;
@@ -761,17 +831,19 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 character = s->character, warp = s->warp;
 
     fract32 tone = s->tone, wow = s->wow_depth, flutter = s->flutter_depth, crackle = s->crackle, worn = s->worn;
-    s->tone = opz_mul_q31(character, opz_mul_q31(0x68000000, percent(opz_tweak(OPZ_TWEAK_TONE))));
-    s->wow_depth = opz_mul_q31(warp, opz_tweak(OPZ_TWEAK_WOW) * (82 << 16) / 100);
-    s->flutter_depth = opz_mul_q31(warp, opz_tweak(OPZ_TWEAK_FLUTTER) * (10 << 16) / 100);
+    s->tone = mul(character, opz_mul_q31(0x68000000, percent(opz_tweak(OPZ_TWEAK_TONE))));
+    s->wow_depth = mul(warp, opz_tweak(OPZ_TWEAK_WOW) * (82 << 16) / 100);
+    s->flutter_depth = mul(warp, opz_tweak(OPZ_TWEAK_FLUTTER) * (10 << 16) / 100);
     s->crackle = percent(opz_tweak(OPZ_TWEAK_CRACKLE));
     s->worn = s->worn_to;
     fract32 dtone = per_frame(s->tone - tone), dwow = per_frame(s->wow_depth - wow);
-    fract32 dflutter = per_frame(s->flutter_depth - flutter), dcrackle = per_frame(s->crackle - crackle);
-    fract32 dworn = per_frame(s->worn - worn);
+    fract32 dflutter = per_frame(s->flutter_depth - flutter);
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
     int crackling = playing && (worn || s->worn);
-    if (!crackling) s->pop = s->surface = s->rumble = 0;
+    if (!crackling) {
+        s->dust.env = s->dust.penv = s->dust.hp = s->dust.lp = s->dust.prev = 0;
+        s->thump[0] = s->thump[1] = 0;
+    }
 
     /* Pass 1. Wow and flutter's delay is exact at the block's edges (to an even step) and a line between. */
     uint32_t from = s->delay, to = wobble(s, wow + 64 * dwow, flutter + 64 * dflutter, 63);
@@ -809,12 +881,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 kind == CLAMP  ? ((w - filled) & (RING - 1u)) << 16 : 0;
         r->step = kind == AGE0 ? (uint32_t)step : kind == NORMAL ? 0x10000u - (uint32_t)step : 0;
     }
-    Record rp = { x, rec, s->line, (int32_t)w, { s->low[0], s->low[1] }, 0, 0x80001008u, opz_mul_q31(dtone, T_TONE),
-                  (C_TONE & (int32_t)0xffff0000) | ((C_TONE & 0xffff) >> 1), opz_mul_q31(tone, T_TONE), runs, nruns, 0, 0 };
+    Record rp = { x, rec, s->line, (int32_t)w, { s->low[0], s->low[1] }, 0, 0x80001008u, mul(dtone, T_TONE),
+                  (C_TONE & (int32_t)0xffff0000) | ((C_TONE & 0xffff) >> 1), mul(tone, T_TONE), runs, nruns, 0, 0 };
     RECORD(&rp);
     /* The compressor, on the block's peak. */
     fract32 peak = rp.peak;
-    fract32 strength = opz_mul_q31(character, percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
+    fract32 strength = mul(character, percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
     fract32 level = s->gain, wanted = opz_lerp(0x40000000, comp_gain(s, peak), strength);
     fract32 dlevel = (wanted - level) / OPZ_BLOCK_FRAMES;
     s->gain = wanted;
@@ -837,27 +909,55 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->det_shelf = dp.shelf;
     }
 
-    /* Pass 3. Worn falling to 0 exactly on the last frame: no crackle there (and no random numbers drawn). */
-    fract32 *dust = s->line + 2 * RING; /* in the pool: the stack stays within 1 KB */
-    int32_t n = OPZ_BLOCK_FRAMES - !(worn + OPZ_BLOCK_FRAMES * dworn);
+    /* Pass 3: the crackle, into the pool after the line and two spare words (the stack stays within 1 KB). */
+    int32_t *crk = s->line + 2 * RING + 2;
     if (crackling) {
-        fract32 density = opz_tweak(OPZ_TWEAK_DENSITY) * (0x80000000u / 44100u);
-        uint32_t thr0 = (uint32_t)opz_mul_q31(worn, density), thr1 = (uint32_t)opz_mul_q31(s->worn, density);
-        Pops pp = { dust + 1, { LCG_A, LCG_C }, 2 * (uint32_t)(((int32_t)thr1 - (int32_t)thr0) / OPZ_BLOCK_FRAMES),
-                    0x06801800, s->decay, s->pop, s->events, s->rng, s->surface, s->rumble, 2 * thr0, 0, 0, 0, n,
-                    { 0x01800000, 0x76800000, 0x0806 } };
-        product(worn, dworn, crackle, dcrackle, &pp.c, &pp.dc, &pp.ddc);
-        POPS(&pp);
-        s->decay = pp.decay;
-        s->pop = pp.pop;
-        s->events = pp.events;
-        s->rng = pp.rng;
-        s->surface = pp.surface;
-        s->rumble = pp.rumble;
-        if (n < OPZ_BLOCK_FRAMES) {
-            dust[OPZ_BLOCK_FRAMES] = 0;
-            s->pop = s->surface = s->rumble = 0;
+        /* Dust patches: the ticks' rate follows a level that moves to a new random target every 50 to 240 ms. */
+        Crackle *cp = &s->dust;
+        if (--s->bcount <= 0) {
+            cp->g = cp->g * LCG_A + LCG_C;
+            s->btarget = (int32_t)(cp->g >> 17);
+            s->bcount = 34 + (int32_t)((cp->g >> 7) & 127u);
         }
+        s->burst += (s->btarget - s->burst) >> 3;
+        int32_t bursts = opz_tweak(OPZ_TWEAK_BURSTS) * 327, l2 = (s->burst * s->burst) >> 15;
+        int32_t rate = ((32768 - bursts) >> 3) + (((bursts >> 3) * 3 * l2) >> 15); /* x the mean rate, Q12 */
+        uint32_t chance = ((uint32_t)opz_tweak(OPZ_TWEAK_TICKS) * 194783u) >> 16;   /* a step's, x 65536 */
+        chance = (uint32_t)mul((fract32)(((chance * (uint32_t)rate) >> 12) << 15), s->worn) >> 15;
+        int32_t thr = (int32_t)chance - 32768;
+        fract32 density = opz_tweak(OPZ_TWEAK_DENSITY) * (0x80000000u / 44100u);
+        uint32_t pthr = 4u * (uint32_t)mul(worn, density), pthr1 = 4u * (uint32_t)mul(s->worn, density);
+        fract32 c = mul(worn, crackle) >> 1, c1 = mul(s->worn, s->crackle) >> 1;
+        /* The thump over the block: a parabola through its value now, in 16 steps and in 32. */
+        fract32 z[2], v0 = s->thump[1];
+        turn(s->thump, k_turn[0], z);
+        fract32 v1 = z[1];
+        turn(s->thump, k_turn[1], z);
+        fract32 v2 = z[1];
+        fract32 bend = ((v0 >> 2) - (v1 >> 1) + (v2 >> 2)) >> 7, slope = ((((v1 >> 1) - (v0 >> 1)) >> 3)) - 16 * bend;
+        int32_t stereo = opz_tweak(OPZ_TWEAK_STEREO) * 327;
+        const int32_t k[K_COUNT] = {
+            LCG_A,
+            LCG_C,
+            pack(thr, thr),
+            pack((int32_t)(65536u - opz_exp2_q16(-(opz_tweak(OPZ_TWEAK_LOW_CUT) * 26942) / 1000)) >> 1,
+                 (int32_t)(opz_exp2_q16(-428797 / opz_tweak(OPZ_TWEAK_TICK_LENGTH)) >> 1)),
+            ((int32_t)pthr1 - (int32_t)pthr) >> 5,
+            pack(stereo, (int32_t)(65536u - opz_exp2_q16(-(opz_tweak(OPZ_TWEAK_HIGH_CUT) * 26942) / 1000)) >> 1),
+            2 * bend,
+            (c1 - c) >> 5,
+            (int32_t)(opz_exp2_q16(opz_tweak(OPZ_TWEAK_POPS) * 10885) >> 4),
+            (26214 * stereo) >> 15,
+            opz_tweak(OPZ_TWEAK_THUMP) * 327,
+        };
+        cp->pthr = pthr;
+        cp->t = v0;
+        cp->dt = slope + bend;
+        cp->c = c;
+        cp->push = 0;
+        CRACKLE(cp, crk, k);
+        s->thump[0] = opz_add_q31(z[0], cp->push);
+        s->thump[1] = v2;
     }
 
     /* Pass 4. The record's gain: the compressor's, times (auto) the makeup, eased in over the first sixteenth of Wear
@@ -865,10 +965,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 g = UNITY, dg = 0;
     if (automatic) {
         fract32 ease = opz_shl_q31(character, 3), makeup = s->makeup, dmakeup = (s->goal - makeup) / OPZ_BLOCK_FRAMES;
-        g = UNITY + opz_mul_q31(makeup - UNITY, ease);
-        dg = opz_mul_q31(dmakeup, ease);
+        g = UNITY + mul(makeup - UNITY, ease);
+        dg = mul(dmakeup, ease);
     }
-    Output op = { x, rec, crackling ? dust + 1 : 0, 0, 0, 0 };
+    Output op = { x, rec, crackling ? crk : 0, 0, 0, 0 };
     product(level, dlevel, g, dg, &op.g, &op.dg, &op.ddg);
     OUTPUT(&op);
 
@@ -877,7 +977,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
          * followed over 0.37 s and held through silence. The detector heard the record before its gain: add the
          * block's (its middle, x 4). */
         fract32 mid = level + (wanted - level) / 2;
-        int32_t wet = opz_shl_q31(opz_mul_q31(opz_mul_q31(dp.wet, mid), mid), 4);
+        int32_t wet = opz_shl_q31(mul(mul(dp.wet, mid), mid), 4);
         s->dry_avg += (dp.dry - s->dry_avg) >> 8;
         s->wet_avg += (wet - s->wet_avg) >> 8;
         s->makeup = s->goal;

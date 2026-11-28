@@ -114,7 +114,72 @@
       "min": 0,
       "max": 100,
       "unit": "/s",
-      "description": "Average dust events per second at full Wear"
+      "description": "Pops a second at full Wear"
+    },
+    {
+      "name": "ticks",
+      "default": 150,
+      "min": 0,
+      "max": 1000,
+      "unit": "/s",
+      "description": "Tiny surface ticks a second in each channel at full Wear"
+    },
+    {
+      "name": "tick_length",
+      "default": 30,
+      "min": 5,
+      "max": 200,
+      "decimals": 2,
+      "unit": "ms",
+      "description": "How long a tick rings (its envelope's time constant): a spike to a crunchy grain"
+    },
+    {
+      "name": "low_cut",
+      "default": 800,
+      "min": 200,
+      "max": 2000,
+      "unit": "Hz",
+      "description": "The pickup's high-pass on the ticks and pops"
+    },
+    {
+      "name": "high_cut",
+      "default": 7000,
+      "min": 2000,
+      "max": 10000,
+      "unit": "Hz",
+      "description": "The pickup's low-pass: warmer when lower"
+    },
+    {
+      "name": "stereo",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "0: the same crackle in both channels; 100: each its own"
+    },
+    {
+      "name": "bursts",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "Dusty patches: 0 a steady tick rate, 100 the ticks come and go every 50-240 ms"
+    },
+    {
+      "name": "pops",
+      "default": 6,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "The pops (Density a second) against the loudest tick"
+    },
+    {
+      "name": "thump",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "A low thump under each pop (70 Hz, decaying)"
     }
   ]
 }
