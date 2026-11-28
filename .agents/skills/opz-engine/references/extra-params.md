@@ -55,7 +55,7 @@ and follow it in its own filters, on top of the OS's (rebound's loop).
 | **Preset-only bytes** | the plug's preset (slot 0 index 0) | `params[2..5]` | [code] | no page edits them; a pattern may keep an older plug's bytes: accept any value, prefer a constant or a tweak |
 | **LFO on attack** | the FX track's LFO, target attack (128–159) | `params[2]`: the pattern's byte moved by the LFO, every block | [code], unheard (`engines/rebound` v5–v10) | the LFO moves a word from its value in proportion, and no page edits attack on FX tracks: in a pattern that holds 0 (most) the depth down does nothing. Prefer pan |
 | **LFO on pan** (FX1/FX2) | the FX track's LFO, target pan (192–223) | `params[10]`: the OS pins it to `0x3FFFFFFF`, the LFO swings it both ways (a bipolar target) | [code], unheard (`engines/rebound` v11) | a two-way modulation source in every pattern, at the cost of the return's LFO balance (rebound moves its time with it) |
-| **P2 bipolar** (plug flag `0x10`) | the centre LED cue on P2 | split P2 yourself (`opz_param_bipolar`) | [code] | two controls on one knob (rebound: stereo width left, modulation right) |
+| **P2 bipolar** (plug flag `0x10`) | the centre LED cue on P2 (P1: flag `0x08`) | split P2 yourself (`opz_param_bipolar`) | [code] | two controls on one knob (rebound: stereo width left, modulation right). The flags act on FX1/FX2 and synths only: drums always cue P1, the tape always P2, neither ever the other |
 
 The LFO's **pitch** target reaches no effect: its pitch word only goes to instrument voices, and `renderFX` gets only
 MIDI bend [inferred from code]. The **filter** page always runs the OS filter after the effect (flag `0x04` acts only
@@ -65,20 +65,23 @@ at instrument note-on), so filter and resonance can't be repurposed: an effect c
 Taken on FX1/FX2: pan and level (pinned, LFO-only: keep them balance and level, or take pan as a modulation source), dry level (12), LFO (13–16).
 
 No key lights: the callbacks have no UI or LED call. The only lit key on an FX track is the OS showing its FX timing
-(one value, 0–23), so a second key control (a toggle, a mode) would be unlit and, unless written into the FX timing,
-not saved; momentary holds (note-on/off) work from sequencer steps [code: the callback table; inferred: the light].
+(one value, 0–23, while key 3's flag is set: `0x8011db0a`), so a second key control (a toggle, a mode) would be
+unlit and, unless written into the FX timing, not saved; momentary holds (note-on/off) work from sequencer steps
+[code].
 
 ## Tape
 
-Same `renderFX` path as FX, with the tape's smoothed words (no LFO). Pages: P1, P2, filter, resonance; FX1, FX2,
-pan, level (keep pan and level as balance and level; the OS filter runs after the engine).
+Same `renderFX` path as FX, with the tape's smoothed words (no LFO). Pages: P1, P2 (always cued), filter, resonance;
+FX1, FX2, pan, level (keep pan and level as balance and level; the OS filter runs after the engine).
 
 | Route | How the user reaches it | What the engine reads | Evidence | Cost, risk |
 |---|---|---|---|---|
 | **Notes as control** | keys and the tape's own sequencer steps (saved with the pattern) | `onNoteOn`/`onNoteOff`; ignore notes above 127 (255 = plug selected) | [code] | the natural route for modes and triggers; no state needed across restarts |
 | **FX timing** | as FX, index 10 | `OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, 10)`, saved per pattern | [code] | TE's tape uses it as loop length |
 | **Pitch bend** | as FX | as FX | [code] | as FX |
-| **Preset-only bytes** | the plug's preset | `params[2..5]`, `[12..17]` (TE's tape reads 12 as its dry level) | [code] | as FX |
+| **Play mode** (note style) | hold track + blue dial: retrig, mono, gate, loop (as drums) | `params[17] >> 29` (0 retrig, 1 mono, 2 gate, 3 loop, as TE's drum sampler); neither the OS nor TE's tape reads it on the tape | [code], the dial [proven]; that the dial writes byte 17: [inferred] | a 4-way switch saved with the pattern, set by the preset; `allow host` (`engines/orbit`) |
+| **Dry level** | hold track + red dial | `params[12]`: TE's tape reads it as its dry level | [manual], [code] | the OS's elsewhere: keep its meaning |
+| **Preset-only bytes** | the plug's preset | `params[2..5]`, `[13..16]` | [code] | as FX |
 
 Unheard on hardware (H-R2): say so.
 

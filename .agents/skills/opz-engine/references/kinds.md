@@ -111,8 +111,10 @@ on a broken rule.
   bend), FX1/FX2 and tape: [extra-params.md](extra-params.md).
 - **Tape track** (`dev/docs/host.md` § Tape track): the same `renderFX` path with a separate `out` and the tape's
   smoothed params (no LFO, pan and level not pinned). Input = the tracks marked for tape at full level (never ducked).
-  - **Two pages only:** P1, P2 (the OS shows a centre cue on P2), filter, resonance; FX1 send, FX2 send, pan, level.
-    No envelope, LFO or dry-level page: bytes 2–5 and 12–17 come only from the preset, so don't put a control there.
+  - **Two pages only:** P1, P2 (the OS always cues P2's centre and never P1's: flags `0x08`/`0x10` do nothing on the
+    tape), filter, resonance; FX1 send, FX2 send, pan, level. No envelope or LFO page: bytes 2–5 and 13–16 come only
+    from the preset. Hold track + the blue dial sets byte 17, the play mode (retrig, mono, gate, loop), which nothing
+    else reads on the tape: a 4-way switch (`params[17] >> 29`, `engines/orbit`); the red dial byte 12, the dry level.
   - **Add or replace:** the return is added to the mix. To replace the marked tracks, set the **ducker**
     (`sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), v)`, Q31): their dry signal and FX sends × (1 − v),
     from the **next** block, constant over it. Output `in × e × …` with `e` the value you set one block earlier and

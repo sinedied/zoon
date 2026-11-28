@@ -170,7 +170,7 @@ Reach tables only through `cb` (addresses are version-specific). **Sequencer key
 | get | 8 | sample-edit flag (**not** "samples ready") |
 | set | 0 | tape freeze byte (`tapetwo` writes `!playing` each block; reader unknown, Q-32) |
 | set | 1 | **tape ducker** (Q31): track 10 only; acts from the next block, reset only at boot ([host.md](host.md#tape-track)) |
-| set | 2 / 3 | FX timing of track `index` (byte `+5` of its record in the current pattern: saved with the pattern) / its flag. A **changed** timing also goes to the pattern's change log (`0x80113790`), which, when enabled, appends under a mutex pended without a timeout [code]: write it only from `onNoteOn`, as TE's delay does, never per block from `render`/`renderFX` (space's meter build did and hung the OP-Z [inferred]). The flag is a plain byte, cleared by the OS's sequencer resets (the key's LED goes out); TE's delay sets it on every note, plug selection's 255 included [code] |
+| set | 2 / 3 | FX timing of track `index` (byte `+5` of its record in the current pattern: saved with the pattern) / its flag. A **changed** timing also goes to the pattern's change log (`0x80113790`), which, when enabled, appends under a mutex pended without a timeout [code]: write it only from `onNoteOn`, as TE's delay does, never per block from `render`/`renderFX` (space's meter build did and hung the OP-Z [inferred]). The flag is a plain byte, not saved with the pattern, cleared by the OS's sequencer resets; while it is set the OS lights the key at index = FX timing (`0x8011db0a`), so store the key pressed to keep it lit. TE's delay sets it on every note, plug selection's 255 included [code] |
 
 Not exposed: swing, per-track step/length/position.
 

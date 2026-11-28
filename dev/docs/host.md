@@ -509,9 +509,19 @@ heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-become
     until the OP-Z restarts. **Every tape engine writes it every block** (0 if it only adds).
 - **Pages** (the knob UI's per-track page list, `0x811131cc`) [code]: tape has **two pages**: P1, P2, filter,
   resonance (centre-detent LED cue on P2 and filter, whatever the plug's flags) and FX1 send, FX2 send, pan, level.
-  No envelope, LFO or dry-level page: bytes 2–5 and 12–17 only change through a preset (or a project write). For
-  reference: drums sound (cue P1, filter), envelope, LFO, mix; synths sound, envelope, LFO (arp: arpeggiator), mix;
-  FX1/FX2 sound, LFO; master sound, envelope.
+  No envelope or LFO page: bytes 2–5 and 13–16 only change through a preset (or a project write). For reference:
+  drums sound (cue P1, filter), envelope, LFO, mix; synths sound, envelope, LFO (arp: arpeggiator), mix; FX1/FX2
+  sound, LFO; master sound, envelope.
+  - **The centre cue** (`0x8011f030`–`0x8011f080`): each dial's cue comes from a table indexed by the page's id
+    (`0x8111318c`); the plug flags `0x08` (P1) and `0x10` (P2) are added **only on page id 0**, the sound page of
+    synths, FX1/FX2 and master. The tape's sound page is id 7 (cue on P2 and filter) and the drums' id 5 (P1 and
+    filter): **on the tape P2 is always cued and P1 never**, whatever the flags (on drums the reverse) [code].
+- **Hold track + a dial** sets track-wide bytes on the tape too: the red dial **byte 12, the dry level** [manual];
+  the blue dial the **note style**, byte 17, which on the tape steps through the drums' four: retrig, mono, gate,
+  loop [proven: the dial on the device, 2026-11]. Neither the OS (byte 17 only allocates instrument voices) nor TE's
+  tape reads byte 17 there, so it is a free 4-way switch, saved with the pattern and set by the preset; it reaches
+  `renderFX` in `params[17]` (the tape gets all 18 smoothed words) [code; that the dial writes it: inferred]. TE's
+  drum sampler reads its play mode as `params[17] >> 29`: 0 retrig, 1 mono, 2 gate, 3 loop [code].
 - **Notes**: keys on the tape track and its recorded steps reach `onNoteOn`/`onNoteOff` as on FX tracks; TE's keys
   send MIDI 53–76 (`key = (note − 53) mod 24`, 14 white and 10 black keys). **Selecting a plug** on an FX or tape
   track calls its `init` (interrupts masked) and then **`onNoteOn(0xff, velocity, state, params)`**: note 255 is
@@ -519,8 +529,10 @@ heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-become
   pattern's tape plug does: patterns that share the plug share its state.
 - **FX timing** (sequencer keys 2/3, `index` 10 for tape): byte `+5` of the track's 12-byte record **in the current
   pattern** (`& 0x1f`; a write keeps bit `0x80`), so a value written there is saved with the pattern and follows
-  pattern changes; key 3 is a per-track flag. The freeze byte (key 0) is a sequencer field whose reader is still
-  unknown (Q-32).
+  pattern changes. Key 3 is a per-track runtime byte (sequencer `+0x39c0c3 + track`, not saved with the pattern,
+  zeroed by the sequencer's resets); while it is set the OS **lights the key at index = FX timing** (`0x8011db0a`,
+  LED table `0x8111312c`): an engine that stores its key there gets it lit, one that stores another value lights
+  that key instead [code]. The freeze byte (key 0) is a sequencer field whose reader is still unknown (Q-32).
 - **`tapetwo`** (plug 38, slot 9, flags `0x01`, 2 MB): a 2 × 1 MB recorder that loops the marked tracks.
   - Reads P1 (speed coarse), P2 (speed fine) + bend/16, pan, level, **byte 12** and `gain`; no other byte. Sequencer
     keys: 4 (tempo, at loop start), 5 (playing), 2 and 3 of index 10. Every block it writes **key 0 = !playing** and

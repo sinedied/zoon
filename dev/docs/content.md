@@ -54,7 +54,7 @@ The OS reads the byte in six places (`getPlugFlags` `0x800fc198`) [code]:
 | `0x01` | project load (`0x80112340`), FX1/FX2 plugs | insert-type FX: a project older than 73.4 is upgraded by setting FX1/FX2 byte 12 (dry level) in all 16 patterns to 0 if that FX's plug has the flag, else 255; read nowhere else (no runtime, routing or preset effect). TE: dist, crush, tapetwo |
 | `0x02` | adding a user plug, content-mode cleanup | **user sample plug**: content mode's cleanup candidate. **Never set** |
 | `0x04` | note-on (`0x8012d42e`), only when a voice switches plug | the engine filters itself: the OS track filter is skipped (the track's filter byte follows the last plug switch on the track, not the plug playing: [host.md](host.md#the-instrument-track-after-the-engine)), params 8/9 are the engine's (TE `analoga`, which filters on `rFilterCoeffs`; also the sample plugs 144 UserSampler and 145 GrantFX, whose engine does not filter: dead filter page, Q-Z5) |
-| `0x08` / `0x10` | the knob UI (`0x8011f056`) | P1 / P2 bipolar: a centre-detent LED cue only; the engine still splits the knob itself (TE `ep`, `analoga` on P2) |
+| `0x08` / `0x10` | the knob UI (`0x8011f056`) | P1 / P2 bipolar: a centre-detent LED cue only, and **only on page id 0** (the sound page of synths, FX1/FX2 and master); the engine still splits the knob itself (TE `ep`, `analoga` on P2). Drums always cue P1 and never P2, the tape always P2 and never P1, whatever the flags ([host.md](host.md#tape-track)) |
 | `0x20` | the mixer (`0x801186be`), **FX1/FX2 plugs only** | the sending tracks' FX send is squared (s²) for this effect, as TE hard-codes for `delay` (plug 34, flags 0). On an instrument (TE `organ` has it) it does nothing |
 | `0x40`, `0x80` | — | unused |
 
