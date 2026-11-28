@@ -764,18 +764,26 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const wasm = buildWasm(e, join(work, "vinyl.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
-    const stages = ["compression", "tone", "wow", "flutter", "crackle", "density"];
+    // Every stage off (the top as open as it goes), manual makeup: auto would level the stages this test measures.
+    const off: Record<string, number> = {
+      compression: 0,
+      top: 16000,
+      mono: 0,
+      wow: 0,
+      flutter: 0,
+      crackle: 0,
+      density: 0,
+      makeup_mode: 0,
+    };
+    const on: Record<string, number> = { compression: 100, top: 2000, wow: 100, flutter: 100 };
     const start = (wear: number, tweaks: Record<string, number>) =>
       instantiate(module, {
         track: TRACK.master,
         params: [wear, 0, ...PRESET.slice(2)],
-        // Manual makeup: auto would level the stages this test measures.
-        tweaks: e.manifest.tweaks?.map(
-          (t) => tweaks[t.name] ?? (stages.includes(t.name) || t.name === "makeup_mode" ? 0 : t.default),
-        ),
+        tweaks: e.manifest.tweaks?.map((t) => tweaks[t.name] ?? off[t.name] ?? t.default),
       });
-    const tone = (wear: number, tweak: string | null, period: number, frames = BLOCK_FRAMES) => {
-      const ws = start(wear, tweak ? { [tweak]: 100 } : {});
+    const tone = (wear: number, tweak: string | null, period: number, frames = BLOCK_FRAMES, value?: number) => {
+      const ws = start(wear, tweak ? { [tweak]: value ?? on[tweak]! } : {});
       const next = (b: number) => {
         const input = inputBlock(ws);
         for (let i = 0; i < BLOCK_FRAMES; i++) {
@@ -792,7 +800,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       }
       return audio;
     };
-    for (const tweak of ["compression", "tone"]) {
+    for (const tweak of ["compression", "top"]) {
       const full = tone(128, tweak, 2);
       const mid = peak(tone(64, tweak, 2));
       expect(mid, tweak).toBeLessThan(peak(tone(0, tweak, 2)));
@@ -800,17 +808,19 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       for (const wear of [129, 192, 193, 255]) expect(tone(wear, tweak, 2), tweak).toEqual(full);
     }
 
+    // At Wear 128 the top is a one-pole low-pass at its cutoff: against the most open one, its response.
     const power = (audio: Int32Array) => audio.reduce((sum, v) => sum + v * v, 0);
-    for (const [hz, db] of [
-      [4000, -1.41],
-      [6000, -2.52],
-      [8000, -3.5],
-      [12000, -4.9],
-    ] as const) {
+    const onePole = (cutoff: number, hz: number) => {
+      const k = 1 - Math.exp((-2 * Math.PI * cutoff) / 44100);
+      const w = (2 * Math.PI * hz) / 44100;
+      return (k * k) / (1 - 2 * (1 - k) * Math.cos(w) + (1 - k) ** 2);
+    };
+    for (const hz of [4000, 6000, 8000, 12000]) {
       // A 10 ms window has a whole number of cycles at these frequencies.
-      const dry = power(tone(128, null, 44100 / hz, 441));
-      const wet = power(tone(128, "tone", 44100 / hz, 441));
-      expect(10 * Math.log10(wet / dry), `${hz} Hz`).toBeCloseTo(db, 2);
+      const open = power(tone(128, null, 44100 / hz, 441));
+      const wet = power(tone(128, "top", 44100 / hz, 441, 6000));
+      const db = 10 * Math.log10(onePole(6000, hz) / onePole(16000, hz));
+      expect(10 * Math.log10(wet / open), `${hz} Hz`).toBeCloseTo(db, 1);
     }
 
     const dry = tone(128, null, 1024);
@@ -841,11 +851,11 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(dustPeak(255)).toBeGreaterThan(midCrackle);
   }, 120_000);
 
-  it("adjusts Vinyl's compressor curve and detector live", () => {
+  it("adjusts Vinyl's squash live", () => {
     const e = loadEngine(join(paths().engines, "vinyl"));
     const wasm = buildWasm(e, join(work, "vinyl-comp.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
-    const tweaks: Record<string, number> = { compression: 100, tone: 0, makeup_mode: 0, makeup: 0 };
+    const tweaks: Record<string, number> = { compression: 100, top: 16000, mono: 0, makeup_mode: 0, makeup: 0 };
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.master,
       params: [128, 0, ...PRESET.slice(2)],
@@ -856,54 +866,80 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       expect(index, name).toBeGreaterThanOrEqual(0);
       ws.ws_tweak(index, value);
     };
+    /** A 1 kHz tone (the detector is K-weighted: it ignores DC) for some blocks; the last block's gain, by RMS. */
+    let n = 0;
     const gain = (amplitude: number, blocks: number) => {
-      const sample = Math.round(amplitude * 0x80000000);
-      let output = 0;
+      let sent = 0;
+      let got = 0;
       for (let b = 0; b < blocks; b++) {
-        inputBlock(ws).fill(sample);
-        output = renderBlock(ws).at(-1)!;
+        const input = inputBlock(ws);
+        for (let i = 0; i < BLOCK_FRAMES; i++, n++) {
+          input[2 * i] = input[2 * i + 1] = Math.round(
+            amplitude * 0x7fffffff * Math.sin((2 * Math.PI * 1000 * n) / 44100),
+          );
+        }
+        sent = input.reduce((sum, v) => sum + v * v, 0);
+        got = renderBlock(ws).reduce((sum, v) => sum + v * v, 0);
       }
-      return output / sample;
+      return Math.sqrt(got / sent);
     };
+    const settle = 2048; // ~30 times the 100 ms release set here (the release is tested last)
+    set("release", 1000);
 
-    const compressed = gain(0.6, 1024);
+    const compressed = gain(0.6, settle);
     expect(compressed).toBeLessThan(0.5);
     set("threshold", -120);
-    expect(gain(0.6, 1)).toBeGreaterThan(compressed);
+    expect(gain(0.6, settle)).toBeGreaterThan(compressed);
+    set("knee", 0);
     set("threshold", 0);
-    expect(gain(0.6, 1)).toBeCloseTo(1);
-    set("threshold", -209);
+    expect(gain(0.6, settle)).toBeCloseTo(1, 2);
+    set("threshold", -300);
     set("ratio", 2000);
-    expect(gain(0.6, 1)).toBeLessThan(compressed);
+    expect(gain(0.6, settle)).toBeLessThan(compressed);
     set("ratio", 100);
-    expect(gain(0.6, 1)).toBeCloseTo(1);
-    set("ratio", 625);
+    expect(gain(0.6, settle)).toBeCloseTo(1, 2);
+    set("ratio", 600);
+    const hard = gain(0.6, settle);
+    set("parallel", 90);
+    expect(gain(0.6, settle)).toBeGreaterThan(0.9);
+    set("parallel", 0);
+    expect(gain(0.6, settle)).toBeLessThan(hard);
+    set("parallel", 35);
+    // Just under the threshold (-32 dBFS against -30), only a soft knee squashes.
+    expect(gain(0.025, settle)).toBeCloseTo(1, 2);
+    set("knee", 200);
+    expect(gain(0.025, settle)).toBeLessThan(0.97);
+    set("knee", 100);
 
     set("makeup", -120);
-    expect(gain(0.02, 1024)).toBeCloseTo(10 ** (-12 / 20));
+    expect(gain(0.005, settle)).toBeCloseTo(10 ** (-12 / 20), 2);
     set("makeup", 60);
-    expect(gain(0.02, 1)).toBeCloseTo(10 ** (6 / 20));
+    expect(gain(0.005, 2)).toBeCloseTo(10 ** (6 / 20), 2); // a block's ramp to it, then held
     set("makeup", 0);
 
+    // Timing, the squash alone.
+    set("parallel", 0);
     set("release", 100);
     set("attack", 1000);
-    const slowAttack = gain(0.6, 1);
+    gain(0.005, 256);
+    const slowAttack = gain(0.6, 2);
     for (const attack of [0, 1]) {
-      gain(0.02, 64);
+      gain(0.005, 256);
       set("attack", attack);
-      expect(gain(0.6, 1), `attack ${attack / 10} ms`).toBeLessThan(slowAttack / 2);
+      expect(gain(0.6, 2), `attack ${attack / 10} ms`).toBeLessThan(slowAttack * 0.75);
     }
 
     set("release", 10000);
+    gain(0.6, 256);
     const slowRelease = gain(0.15, 24);
-    gain(0.6, 1);
+    gain(0.6, 256);
     set("release", 100);
-    expect(gain(0.15, 24)).toBeGreaterThan(slowRelease * 2);
+    expect(gain(0.15, 24)).toBeGreaterThan(slowRelease * 1.5);
 
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
-  it("keeps Vinyl at the dry mix loudness with auto makeup, whatever the threshold", () => {
+  it("keeps Vinyl at the dry mix loudness plus Loudness with auto makeup, whatever the threshold", () => {
     const e = loadEngine(join(paths().engines, "vinyl"));
     const wasm = buildWasm(e, join(work, "vinyl-makeup.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
@@ -932,15 +968,26 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
       return 10 * Math.log10(wet / dry);
     };
-    const base = { compression: 100, tone: 0, ratio: 625, attack: 67, release: 1644 };
+    // Parallel at its default (35 %) keeps the squash within the auto makeup's +18 dB, whatever the threshold.
+    const base = {
+      compression: 100,
+      top: 16000,
+      mono: 0,
+      parallel: 35,
+      loudness: 0,
+      ratio: 625,
+      attack: 67,
+      release: 1644,
+    };
     // Manual makeup at 0 dB falls further as the threshold drops; auto stays at the dry level.
-    expect(gain({ ...base, threshold: -400, makeup_mode: 0, makeup: 0 })).toBeLessThan(-6);
+    expect(gain({ ...base, parallel: 0, threshold: -400, makeup_mode: 0, makeup: 0 })).toBeLessThan(-6);
     for (const threshold of [-209, -300, -400]) {
       expect(Math.abs(gain({ ...base, threshold, makeup_mode: 1, makeup: -120 })), `${threshold / 10} dB`).toBeLessThan(
         1,
       );
     }
-    expect(Math.abs(gain({ ...base, threshold: -300, tone: 100, makeup_mode: 1 }))).toBeLessThan(1);
+    expect(Math.abs(gain({ ...base, threshold: -300, top: 2000, makeup_mode: 1 }))).toBeLessThan(1);
+    expect(gain({ ...base, threshold: -300, loudness: 40, makeup_mode: 1 })).toBeCloseTo(4, 0);
   }, 120_000);
 
   it("widens with Stage without changing the mono sum", () => {

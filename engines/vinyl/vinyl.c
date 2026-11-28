@@ -2,22 +2,21 @@
 #include "opz_tweak.h"
 
 /*
- * A worn record on the whole mix. Wear (P1): its first half compresses and darkens the mix; its third quarter adds
- * wow and flutter (the turntable's speed drift); its last quarter adds surface crackle while the sequencer plays.
+ * A worn record on the whole mix. Wear (P1): its first half squashes the mix (dense, louder) and narrows its band
+ * (the top rolled off, the bass in mono); its third quarter adds wow and flutter (the turntable's speed drift); its
+ * last quarter adds surface crackle while the sequencer plays.
  *
  * A block runs in passes, each a Blackfin loop with a C reference that renders the same bits:
- * 1. the record: the mix into the delay line, read back at wow and flutter's delay, through the tone filter (one loop
- *    per kind of read: none, within the last frame, from the line, held while the line fills);
- * 2. the auto makeup's loudness detector;
+ * 1. the record: the mix into the delay line, read back at wow and flutter's delay, through the top's low-pass and
+ *    the mono bass (one loop per kind of read: none, within the last frame, from the line, held while the line fills);
+ * 2. the loudness detector, for the squash (per block, in C) and the auto makeup;
  * 3. the crackle: stereo ticks and pops (noise bursts) through a band-pass pickup, a step every two frames;
- * 4. the mix out: the record at the compressor's gain and the makeup, plus the crackle.
+ * 4. the mix out: the record at the squash's gain and the makeup, plus the crackle.
  */
 
 #define RING 256u
 #define UNITY 0x10000000  /* an auto makeup of 1, stored at an eighth */
 #define GATE 2048         /* the detector's energy for about -54 dBFS: quieter holds the auto makeup */
-#define C_TONE 0x46e2e4af /* the tone's one-pole, 6 kHz */
-#define T_TONE 0x391d1b50 /* 1 - C_TONE */
 #define DET_HP2 921       /* the detector's 100 Hz high-pass's one-pole over two frames (Q15) */
 #define DET_SHELF 6308    /* its shelf's one-pole, about 1.5 kHz */
 #define DET_GAIN 15479    /* its +4 dB above it (0.584), times 1 - the shelf's one-pole */
@@ -46,8 +45,8 @@ enum { K_A, K_C, K_THR, K_KT, K_DPTHR, K_KL, K_DDT, K_DC, K_POP, K_WS, K_THUMP, 
 typedef struct State {
     int32_t *line; /* per frame, both channels' top halves (R << 16 | L), RING frames, then the same again */
     uint32_t write, filled, wow, flutter;
-    fract32 envelope, gain, low[2];
-    fract32 tone, wow_depth, flutter_depth, crackle, worn;
+    fract32 envelope, gain, low[2]; /* the squash's gain reduction (log2 of energy, Q16), its gain; the top's poles */
+    fract32 wow_depth, flutter_depth, crackle, worn;
     Crackle dust;
     /* The thump (Q31, a complex number turning and decaying); the dust patches' level, its target and the blocks to
      * the next */
@@ -60,6 +59,7 @@ typedef struct State {
     uint32_t delay;           /* wow and flutter's delay at the block's last frame, Q16 frames, even */
     int32_t wear;             /* the Wear the three values below are for, -1 none */
     fract32 character, warp, worn_to;
+    fract32 shut, mono; /* the top's low-pass coefficient below 1 (0: open); the mono bass's one-pole (16.16) */
     uint8_t active;
 } State;
 
@@ -118,13 +118,6 @@ static inline fract32 mulk(fract32 k, fract32 e)
     return opz_add_q31(a >> 14, 2 * kh * eh);
 }
 
-/* x x x (Q31) from three 16 x 16 products: within a unit of the full product. x >= 0. */
-static inline fract32 square(fract32 x)
-{
-    int32_t h = x >> 16;
-    return opz_add_q31((int32_t)((2u * (uint32_t)h * ((uint32_t)x & 0xffffu)) >> 15), 2 * h * h);
-}
-
 /* Each 16-bit half of a and b, an operation on them, saturated. */
 #define LANES(a, b, op) pack(sat16((int32_t)((a) >> 16) op (int32_t)((b) >> 16)), sat16((int16_t)(a) op (int16_t)(b)))
 
@@ -151,26 +144,31 @@ typedef struct Record {
     fract32 *out;     /* +4: per frame, the record (left, right) */
     int32_t *line;    /* +8 */
     int32_t w;        /* +12: the block's first frame's slot */
-    fract32 low[2];   /* +16: the tone's one-poles */
-    uint32_t step;    /* +24: the run's step (I1 reads step, kx, dt, c) */
+    fract32 low[2];   /* +16: the top's one-poles */
+    uint32_t step;    /* +24: the run's step (I1 reads step, kx, dk, mk) */
     uint32_t kx;      /* +28: 0x8000 (top half), EXTRACT's field for the read point's frame (bottom half) */
-    fract32 dt;       /* +32: the tone's step */
-    int32_t c;        /* +36: C_TONE, its low half halved */
-    fract32 t;        /* +40: the tone's blend x (1 - C), one step early */
+    fract32 dk;       /* +32: the top's coefficient's step */
+    int32_t mk;       /* +36: the mono bass: its cut (top half, Q15), its one-pole (Q15) */
+    fract32 k;        /* +40: the top's coefficient, one step early */
     const Run *runs;  /* +44 */
     int32_t nruns;    /* +48 */
     int32_t prev;     /* +52: AGE0: the frame before */
-    fract32 peak;     /* +56: out, the block's peak: its largest |top half| (in the top half) */
+    fract32 mono;     /* +56: the mono bass's one-pole, on the side (left - right, 16.16) */
 } Record;
 
-/* The tone (a one-pole low-pass blended in, as h - t (h - low), t = blend x (1 - C)) and the record out. */
-static inline void tone(Record *p, fract32 *out, fract32 hl, fract32 hr, fract32 t)
+/* The top (a one-pole low-pass, coefficient k) and the mono bass (the side's lows, at its cut, out of the top halves),
+ * the record out. */
+static inline void tone(Record *p, fract32 *out, fract32 hl, fract32 hr, fract32 k)
 {
-    fract32 el = opz_sub_q31(hl, p->low[0]), er = opz_sub_q31(hr, p->low[1]);
-    out[0] = opz_sub_q31(hl, mulk(t, el));
-    out[1] = opz_sub_q31(hr, mulk(t, er));
-    p->low[0] = opz_add_q31(p->low[0], mulk(C_TONE, el));
-    p->low[1] = opz_add_q31(p->low[1], mulk(C_TONE, er));
+    fract32 l = opz_add_q31(p->low[0], mulk(k, opz_sub_q31(hl, p->low[0])));
+    fract32 r = opz_add_q31(p->low[1], mulk(k, opz_sub_q31(hr, p->low[1])));
+    p->low[0] = l;
+    p->low[1] = r;
+    int32_t d = sat16(sat16((l >> 16) - (r >> 16)) - (p->mono >> 16));
+    p->mono = opz_add_q31(p->mono, 2 * d * (int16_t)p->mk);
+    d = ((p->mono >> 16) * (p->mk >> 16)) >> 15;
+    out[0] = pack(sat16((l >> 16) - d), l);
+    out[1] = pack(sat16((r >> 16) + d), r);
 }
 
 /* Each frame into the line, the frame read back (by run), through the tone. */
@@ -187,7 +185,7 @@ static void record_c(Record *p)
             line[w] = line[w + (int32_t)RING] = word;
             w = (w + 1) & (int32_t)(RING - 1u);
             at += run->step;
-            p->t += p->dt;
+            p->k += p->dk;
             fract32 h[2];
             for (int ch = 0; ch < 2; ch++) {
                 if (!run->line) {
@@ -206,19 +204,9 @@ static void record_c(Record *p)
                 }
             }
             p->prev = word;
-            tone(p, out, h[0], h[1], p->t);
+            tone(p, out, h[0], h[1], p->k);
         }
     }
-    int32_t peak = 0;
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-        int32_t word = line[(p->w + i) & (int32_t)(RING - 1u)];
-        for (int ch = 0; ch < 2; ch++) {
-            int32_t v = ch ? word >> 16 : (int16_t)word;
-            v = v < 0 ? (v == -32768 ? 32767 : -v) : v;
-            if (v > peak) peak = v;
-        }
-    }
-    p->peak = peak << 16;
 }
 
 #define RECORD record_c
@@ -384,7 +372,7 @@ static void output_c(const Output *p)
 #define OUTPUT output_c
 
 #if defined(__bfin__) && !defined(VINYL_NO_ASM)
-_Static_assert(__builtin_offsetof(Record, peak) == 56 && __builtin_offsetof(Detect, n) == 44 &&
+_Static_assert(__builtin_offsetof(Record, mono) == 56 && __builtin_offsetof(Detect, n) == 44 &&
                    __builtin_offsetof(Output, ddg) == 20 && __builtin_offsetof(Crackle, push) == 48,
                "offsets");
 void vinyl_record(Record *p);
@@ -403,38 +391,40 @@ void vinyl_output(const Output *p);
 #define VI_FN(NAME) ".section .text." NAME ",\"ax\",@progbits\n\t.align 4\n\t.type _" NAME ", STT_FUNC\n_" NAME ":\n"
 #define VI_END(NAME) "\t.size _" NAME ", . - _" NAME "\n\t.text\n"
 
-/* Pass 1's tone, a frame's last 20 instructions: R0, R1 the frame read (left, right); R5 the left one-pole, LR the right
- * one; R6 the blend. The record out through P4, the one-poles stored at P2 + 16 (the right one by the next frame's
- * first instruction, from R3); the next frame's mix loaded into R5 (left) and R4. CL loads C_TONE. */
+/* Pass 1's top and mono bass, a frame's last 20 instructions: R0, R1 the frame read (left, right); R5 the left
+ * one-pole, LR the right one; R6 the top's coefficient. The one-poles reloaded and stored at P2 + 16, the mono bass's
+ * at P2 + 56; its cut and one-pole (CL) into R3. The left record out through P4, the right by the next frame's first
+ * instruction (from R1); the next frame's mix loaded into R5 (left) and R4. */
 #define VI_TONE(X1, LR, CL, END)                                                                                      \
     "\tR5 = R0 - R5 (S)" X1 ";\n"                                                                                     \
     "\tR2 = R1 - " LR " (S);\n"                                                                                       \
-    "\tR4 = PACK (R2.H, R5.H);\n"                                                                                     \
-    "\tR5 = PACK (R2.L, R5.L);\n"                                                                                     \
-    "\tR5 = R5 >> 1 (V);\n"                                                                                           \
+    "\tR4 = PACK (R2.H, R5.H) || R0 = [P2 + 16] || NOP;\n"                                                            \
+    "\tR5 = PACK (R2.L, R5.L) || R1 = [P2 + 20] || NOP;\n"                                                            \
+    "\tR5 = R5 >> 1 (V) || R3 = " CL " || NOP;\n"                                                                    \
     "\tR2.L = R6.L >> 1;\n"                                                                                           \
     "\tA1 = R6.H * R5.H, A0 = R6.H * R5.L (IS);\n"                                                                    \
     "\tA1 += R4.H * R2.L, A0 += R4.L * R2.L (IS);\n"                                                                  \
-    "\tA1 = A1 >>> 14;\n"                                                                                             \
+    "\tA1 = A1 >>> 14 || R2 = [P2 + 56] || NOP;\n"                                                                    \
     "\tA0 = A0 >>> 14;\n"                                                                                             \
-    "\tR3 = (A1 += R6.H * R4.H), R2 = (A0 += R6.H * R4.L);\n"                                                         \
-    "\tR2 = R0 - R2 (S);\n"                                                                                           \
-    "\tR3 = R1 - R3 (S) || [P4 ++] = R2 || R0 = " CL ";\n"                                                            \
-    "\tA1 = R0.H * R5.H, A0 = R0.H * R5.L (IS) || [P4 ++] = R3 || NOP;\n"                                             \
-    "\tA1 += R4.H * R0.L, A0 += R4.L * R0.L (IS) || R2 = [P2 + 16] || R5 = [I0 ++];\n"                                \
-    "\tA1 = A1 >>> 14 || R3 = [P2 + 20] || NOP;\n"                                                                    \
-    "\tA0 = A0 >>> 14;\n"                                                                                             \
-    "\tR1 = (A1 += R0.H * R4.H), R0 = (A0 += R0.H * R4.L);\n"                                                         \
-    "\tR2 = R2 + R0 (S) || R4 = [I0 ++] || NOP;\n" END ":\tR3 = R3 + R1 (S) || [P2 + 16] = R2 || NOP;\n"
+    "\tR5 = (A1 += R6.H * R4.H), R4 = (A0 += R6.H * R4.L);\n"                                                         \
+    "\tR0 = R0 + R4 (S);\n"                                                                                           \
+    "\tR1 = R1 + R5 (S) || [P2 + 16] = R0 || NOP;\n"                                                                  \
+    "\tR4.L = R0.H - R1.H (S) || [P2 + 20] = R1 || NOP;\n"                                                            \
+    "\tR4.L = R4.L - R2.H (S);\n"                                                                                     \
+    "\tR5 = R4.L * R3.L;\n"                                                                                           \
+    "\tR2 = R2 + R5 (S);\n"                                                                                           \
+    "\tR3.L = R2.H * R3.H (T) || [P2 + 56] = R2 || NOP;\n"                                                            \
+    "\tR0.H = R0.H - R3.L (S) || R5 = [I0 ++] || NOP;\n" END ":\tR1.H = R1.H + R3.L (S) || [P4 ++] = R0 || R4 = [I0 ++];\n"
 
 /* Pass 1, its runs (Record's runs) in turn. A frame starts with the mix in R5 (left) and R4, packed into the line
- * through I2 and I3 (its copy, RING frames on). R7 the delay or the read point, R6 the blend; I1 reads Record's step,
- * kx, dt, c (circular); P3 the runs. */
+ * through I2 and I3 (its copy, RING frames on), and stores the frame before's right record (P4 starts a word before
+ * out). R7 the delay or the read point, R6 the top's coefficient; I1 reads Record's step, kx, dk, mk (circular); P3 the
+ * runs. */
 __asm__(VI_FN("vinyl_record")
         "\t[--SP] = R4;\n\t[--SP] = R5;\n\t[--SP] = R6;\n\t[--SP] = R7;\n\t[--SP] = P3;\n\t[--SP] = P4;\n\t[--SP] = P5;\n"
         "\tP2 = R0;\n"
         "\tR0 = [P2 + 0];\n\tB0 = R0;\n\tI0 = R0;\n\tR0 = 512 (X);\n\tL0 = R0;\n"
-        "\tP4 = [P2 + 4];\n\tP5 = [P2 + 8];\n"
+        "\tP4 = [P2 + 4];\n\tP4 += -4;\n\tP5 = [P2 + 8];\n"
         "\tR0 = P5;\n\tB2 = R0;\n\tR2 = 1024 (X);\n\tL2 = R2;\n\tL3 = R2;\n\tR2 = R0 + R2;\n\tB3 = R2;\n"
         "\tR3 = [P2 + 12];\n\tR3 <<= 2;\n\tR0 = R0 + R3;\n\tI2 = R0;\n\tR2 = R2 + R3;\n\tI3 = R2;\n"
         "\tR0 = P2;\n\tR0 += 24;\n\tB1 = R0;\n\tR0 = 16 (X);\n\tL1 = R0;\n"
@@ -451,7 +441,7 @@ __asm__(VI_FN("vinyl_record")
         /* NORMAL, CLAMP: frame k (EXTRACT) and the one after, at the weight v (the read point's fraction / 2) of the
          * later */
         "\tLSETUP(4f, 2f) LC0 = P1;\n"
-        "4:\tR2 = PACK (R4.H, R5.H) || [P2 + 20] = R3 || R0 = [I1 ++];\n"
+        "4:\tR2 = PACK (R4.H, R5.H) || [P4 ++] = R1 || R0 = [I1 ++];\n"
         "\tR7 = R7 + R0 (NS) || [I2 ++] = R2 || R3 = [I1 ++];\n"
         "\tR1 = EXTRACT (R7, R3.L) (Z) || [I3 ++] = R2 || R0 = [I1 ++];\n"
         "\tP1 = R1;\n"
@@ -463,14 +453,7 @@ __asm__(VI_FN("vinyl_record")
         "\tR1 = (A1 -= R4.H * R3.H), R0 = (A0 -= R4.L * R3.H) (IS) || R2 = [P2 + 20] || NOP;\n"
         VI_TONE("", "R2", "[I1 ++]", "2")
         "7:\tR0 = [P2 + 48];\n\tR0 += -1;\n\t[P2 + 48] = R0;\n\tCC = R0 == 0;\n\tIF !CC JUMP 1b;\n"
-        "\t[P2 + 20] = R3;\n\t[P2 + 40] = R6;\n"
-        /* the block's peak: the largest |top half| of its frames in the line, two at a time */
-        "\tR0 = P5;\n\tB0 = R0;\n\tR1 = [P2 + 12];\n\tR1 <<= 2;\n\tR0 = R0 + R1;\n\tI0 = R0;\n\tR0 = 1024 (X);\n\tL0 = R0;\n"
-        "\tR2 = 0;\n\tR0 = [I0 ++];\n\tP1 = 64 (X);\n"
-        "\tLSETUP(5f, 6f) LC0 = P1;\n"
-        "5:\tR1 = ABS R0 (V) || R0 = [I0 ++] || NOP;\n"
-        "6:\tR2 = MAX (R2, R1) (V);\n"
-        "\tR1 = R2 >> 16;\n\tR2 = R2.L (Z);\n\tR2 = MAX (R2, R1);\n\tR2 <<= 16;\n\t[P2 + 56] = R2;\n"
+        "\t[P4] = R1;\n\t[P2 + 40] = R6;\n"
         "\tR0 = 0;\n\tL0 = R0;\n\tL1 = R0;\n\tL2 = R0;\n\tL3 = R0;\n"
         "\tP5 = [SP ++];\n\tP4 = [SP ++];\n\tP3 = [SP ++];\n\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
         "\tRTS;\n"
@@ -478,7 +461,7 @@ __asm__(VI_FN("vinyl_record")
          * before from the line's copy */
         "3:\tR0 = I3;\n\tR0 += -4;\n\tP0 = R0;\n\tR0 = [P0];\n\t[P2 + 52] = R0;\n"
         "\tLSETUP(5f, 2f) LC0 = P1;\n"
-        "5:\tR2 = PACK (R4.H, R5.H) || [P2 + 20] = R3 || R0 = [I1 ++];\n"
+        "5:\tR2 = PACK (R4.H, R5.H) || [P4 ++] = R1 || R0 = [I1 ++];\n"
         "\tR3 = PACK (R4.L, R5.L) || [I2 ++] = R2 || R1 = [I1 ++];\n"
         "\tR7 = R7 + R0 (NS) || [I3 ++] = R2 || R5 = [I1 ++];\n"
         "\tR0.L = R7.L >> 1 || R4 = [P2 + 52] || NOP;\n"
@@ -675,57 +658,11 @@ static uint32_t db_gain(int32_t tenths)
     return opz_exp2_q16(tenths * 108853 / 100); /* log2(10) * 2^16 / 200, result Q16 */
 }
 
-static fract32 comp_rate(int32_t tenths)
+static inline fract32 comp_rate(int32_t tenths)
 {
     /* 1 - exp(-block duration / time constant), in tenths of a millisecond. */
     uint32_t e = tenths ? opz_exp2_q16(-1372132 / tenths) : 0;
     return e ? (fract32)((65536u - e) << 15) : OPZ_ONE;
-}
-
-/* 2^31 / n for 1 <= n < 2^31: opz_div_one_by with two Newton steps, within 2^-16. */
-static uint32_t reciprocal(uint32_t n)
-{
-    if (n <= 1) return 0x7fffffffu;
-    int k = opz_norm32((int32_t)n);
-    int32_t m = (int32_t)(n << k);
-    fract32 h = 884257973 + (OPZ_ONE - opz_mul_q31(2021161080, m)); /* 24/17 - 32/17 m/2 */
-    for (int i = 0; i < 2; i++) {
-        int32_t e = (int32_t)(0x80000000u - ((uint32_t)opz_mul_q31(m, h) << 1)); /* 1 - 2 m h */
-        h = opz_add_q31(h, opz_mul_q31(h, e));
-    }
-    return (uint32_t)h >> (30 - k);
-}
-
-static fract32 comp_curve(fract32 makeup, fract32 threshold, fract32 env, uint32_t ratio)
-{
-    if (env <= threshold || ratio == 100) return makeup;
-
-    /* Blend a limiter with the uncompressed signal. Its slope just above threshold is 1/ratio. */
-    uint32_t gain = (uint32_t)makeup;
-    /* Split gain * 100 / ratio so the numerator fits in 32 bits. */
-    fract32 floor = (fract32)((gain / ratio) * 100u + ((gain % ratio) * 100u) / ratio);
-    fract32 hold = (fract32)((uint32_t)(threshold >> 16) * reciprocal((uint32_t)env >> 16));
-    return floor + opz_mul_q31(hold, makeup - floor);
-}
-
-static fract32 comp_gain(State *s, fract32 peak)
-{
-    int32_t threshold_db = opz_tweak(OPZ_TWEAK_THRESHOLD);
-    uint32_t ratio = (uint32_t)opz_tweak(OPZ_TWEAK_RATIO);
-    int32_t attack_tenths = opz_tweak(OPZ_TWEAK_ATTACK), release_tenths = opz_tweak(OPZ_TWEAK_RELEASE);
-    /* Keep the original coefficients at the displayed defaults, which round to one decimal place. */
-    fract32 threshold = threshold_db == 0 ? OPZ_ONE :
-                        threshold_db == -209 ? 0x0b800000 : (fract32)(db_gain(threshold_db) << 15);
-    fract32 attack = attack_tenths == 67 ? 0x19000000 : comp_rate(attack_tenths);
-    fract32 release = release_tenths == 1644 ? 0x01200000 : comp_rate(release_tenths);
-    fract32 env = opz_onepole(&s->envelope, peak, peak > s->envelope ? attack : release);
-
-    fract32 makeup = 0x40000000; /* half scale; auto makes up after the whole chain, in renderFX */
-    if (!opz_tweak(OPZ_TWEAK_MAKEUP_MODE)) {
-        int32_t makeup_db = opz_tweak(OPZ_TWEAK_MAKEUP);
-        makeup = makeup_db == 39 ? 0x64000000 : (fract32)(db_gain(makeup_db) << 14);
-    }
-    return comp_curve(makeup, threshold, env, ratio);
 }
 
 static fract32 percent(int value)
@@ -796,6 +733,36 @@ static fract32 match(int32_t dry, int32_t wet, fract32 held)
     return (fract32)(g << 16);
 }
 
+/* The squash: the block's gain (Q16) from its loudness (pass 2's K-weighted dry energy), in log2 of energy (Q16, a
+ * unit 3.01 dB; 28 a full-scale sine): over the threshold at 1 - 1 / ratio through a soft knee; the gain reduction
+ * smoothed by attack and release, scaled by strength; part of the signal (Parallel) left as it is. */
+static uint32_t squash(State *s, int32_t energy, fract32 strength)
+{
+    int32_t knee = opz_tweak(OPZ_TWEAK_KNEE) * 2177; /* tenths of dB to log2 of energy, Q16 */
+    int32_t gr = 0;
+    if (energy >= GATE) {
+        int32_t o = log2_q16(energy) + (2 << 16) - opz_tweak(OPZ_TWEAK_THRESHOLD) * 2177; /* log2_q16: log2 - 30 */
+        if (2 * o >= knee)
+            gr = o;
+        else if (2 * o > -knee) {
+            int32_t t = (o + knee / 2) >> 8, inverse = knee ? 0x7fffffff / knee : 0; /* (o + knee / 2)^2 / (2 knee) */
+            gr = t * ((t * inverse) >> 16);
+        }
+        gr = opz_mul_q31(gr, (32768 - 3276800 / opz_tweak(OPZ_TWEAK_RATIO)) << 16);
+    }
+    fract32 k = gr > s->envelope ? comp_rate(opz_tweak(OPZ_TWEAK_ATTACK)) : comp_rate(opz_tweak(OPZ_TWEAK_RELEASE));
+    s->envelope += opz_mul_q31(k, gr - s->envelope);
+    uint32_t g = opz_exp2_q16(-(opz_mul_q31(s->envelope, strength) >> 1));
+    uint32_t dry = (uint32_t)opz_tweak(OPZ_TWEAK_PARALLEL) * 65536u / 100u;
+    return dry + (((g >> 1) * (65536u - dry)) >> 15);
+}
+
+/* A one-pole's coefficient for a cutoff in Hz (Q31): 1 - e^(-2 pi f / 44100). Per block. */
+static inline fract32 pole(int32_t hz)
+{
+    return (fract32)((65536u - opz_exp2_q16(-(hz * 13471) / 1000)) << 15);
+}
+
 /* The delay at the block's frame i: wow and flutter, each a depth plus that depth times a sine. Q16 frames. */
 static uint32_t wobble(const State *s, fract32 wow, fract32 flutter, int32_t i)
 {
@@ -830,13 +797,12 @@ __attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pi
     if ((int32_t)wear != s->wear) wear_ramps(s, wear);
     fract32 character = s->character, warp = s->warp;
 
-    fract32 tone = s->tone, wow = s->wow_depth, flutter = s->flutter_depth, crackle = s->crackle, worn = s->worn;
-    s->tone = mul(character, opz_mul_q31(0x68000000, percent(opz_tweak(OPZ_TWEAK_TONE))));
+    fract32 wow = s->wow_depth, flutter = s->flutter_depth, crackle = s->crackle, worn = s->worn;
     s->wow_depth = mul(warp, opz_tweak(OPZ_TWEAK_WOW) * (82 << 16) / 100);
     s->flutter_depth = mul(warp, opz_tweak(OPZ_TWEAK_FLUTTER) * (10 << 16) / 100);
     s->crackle = percent(opz_tweak(OPZ_TWEAK_CRACKLE));
     s->worn = s->worn_to;
-    fract32 dtone = per_frame(s->tone - tone), dwow = per_frame(s->wow_depth - wow);
+    fract32 dwow = per_frame(s->wow_depth - wow);
     fract32 dflutter = per_frame(s->flutter_depth - flutter);
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
     int crackling = playing && (worn || s->worn);
@@ -852,7 +818,7 @@ __attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pi
     int32_t step = (int32_t)to - (int32_t)from;
     step = ((step + ((step >> 31) & 127)) >> 7) * 2; /* / 64, even, rounded towards 0 */
     s->delay = from + (uint32_t)(OPZ_BLOCK_FRAMES * step);
-    fract32 rec[2 * OPZ_BLOCK_FRAMES + 2];
+    fract32 frames[2 * OPZ_BLOCK_FRAMES + 3], *rec = frames + 1; /* a word before (pass 1), a frame after */
     uint32_t w = s->write, filled = s->filled, d0 = from + (uint32_t)step;
     /* Each kind of read is one run of frames, at most four: where the delay crosses a frame, where it stops passing
      * the frames written (in the first blocks of a start: filled <= 184, the deepest delay), after a start's first. */
@@ -881,33 +847,40 @@ __attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pi
                 kind == CLAMP  ? ((w - filled) & (RING - 1u)) << 16 : 0;
         r->step = kind == AGE0 ? (uint32_t)step : kind == NORMAL ? 0x10000u - (uint32_t)step : 0;
     }
-    Record rp = { x, rec, s->line, (int32_t)w, { s->low[0], s->low[1] }, 0, 0x80001008u, mul(dtone, T_TONE),
-                  (C_TONE & (int32_t)0xffff0000) | ((C_TONE & 0xffff) >> 1), mul(tone, T_TONE), runs, nruns, 0, 0 };
+    /* The top closes from open to its cutoff and the mono bass comes in over Wear's first half. */
+    fract32 shut = mul(character, OPZ_ONE - pole(opz_tweak(OPZ_TWEAK_TOP)));
+    int32_t mono = opz_tweak(OPZ_TWEAK_MONO);
+    Record rp = { x, rec, s->line, (int32_t)w, { s->low[0], s->low[1] }, 0, 0x80001008u, per_frame(s->shut - shut),
+                  pack(character >> 17, mono ? pole(mono) >> 16 : 0), OPZ_ONE - s->shut, runs, nruns, 0, s->mono };
     RECORD(&rp);
-    /* The compressor, on the block's peak. */
-    fract32 peak = rp.peak;
-    fract32 strength = mul(character, percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
-    fract32 level = s->gain, wanted = opz_lerp(0x40000000, comp_gain(s, peak), strength);
-    fract32 dlevel = (wanted - level) / OPZ_BLOCK_FRAMES;
-    s->gain = wanted;
-
+    s->shut = shut;
     s->low[0] = rp.low[0];
     s->low[1] = rp.low[1];
+    s->mono = rp.mono;
+
     s->write = (w + OPZ_BLOCK_FRAMES) & (RING - 1u);
     s->filled = filled + OPZ_BLOCK_FRAMES < RING - 1u ? filled + OPZ_BLOCK_FRAMES : RING - 1u;
 
-    /* Pass 2, not on a start's first block (its makeup is the reset one; the loudness averages, from 0, follow over
-     * 0.37 s) nor at Wear 0 (a stop: nothing to follow). */
-    int automatic = opz_tweak(OPZ_TWEAK_MAKEUP_MODE), measuring = automatic && !starting && wear;
+    /* Pass 2, not on a start's first block (the loudness averages, from 0, follow over 0.37 s) nor at Wear 0 (a stop:
+     * nothing to follow). */
+    int automatic = opz_tweak(OPZ_TWEAK_MAKEUP_MODE), detecting = !starting && wear, measuring = automatic && detecting;
     if (!automatic) s->makeup = s->goal = UNITY;
     Detect dp = { s->line, rec, (int32_t)(w << 2), { DET_HP2, DET_GAIN << 16 | DET_SHELF, DET_GAIN << 16 | DET_SHELF },
                   { s->det_low[0], s->det_low[1] }, s->det_shelf, 0, 0, OPZ_BLOCK_FRAMES };
-    if (measuring) {
+    if (detecting) {
         DETECT(&dp);
         s->det_low[0] = dp.low[0];
         s->det_low[1] = dp.low[1];
         s->det_shelf = dp.shelf;
     }
+
+    /* The squash, on the dry mix's loudness; a manual makeup scaled with it. */
+    fract32 strength = mul(character, percent(opz_tweak(OPZ_TWEAK_COMPRESSION)));
+    fract32 makeup = 0x40000000; /* half scale; auto makes up after the whole chain, below */
+    if (!automatic) makeup = opz_lerp(makeup, (fract32)(db_gain(opz_tweak(OPZ_TWEAK_MAKEUP)) << 14), strength);
+    fract32 level = s->gain, wanted = (fract32)opz_mul_u32_shr16((uint32_t)makeup, squash(s, dp.dry, strength));
+    fract32 dlevel = (wanted - level) / OPZ_BLOCK_FRAMES;
+    s->gain = wanted;
 
     /* Pass 3: the crackle, into the pool after the line and two spare words (the stack stays within 1 KB). */
     int32_t *crk = s->line + 2 * RING + 2;
@@ -981,13 +954,18 @@ __attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pi
         s->dry_avg += (dp.dry - s->dry_avg) >> 8;
         s->wet_avg += (wet - s->wet_avg) >> 8;
         s->makeup = s->goal;
-        s->goal = match(s->dry_avg, s->wet_avg, s->goal);
+        /* Louder than the dry mix by Loudness, in with Wear's first half. */
+        uint32_t lift = 65536u + opz_mul_u32_shr16(opz_exp2_q16(opz_tweak(OPZ_TWEAK_LOUDNESS) * 2177) - 65536u,
+                                                   (uint32_t)character >> 15);
+        uint32_t dry = opz_mul_u32_shr16((uint32_t)s->dry_avg, lift);
+        s->goal = match(dry > 0x7fffffffu ? 0x7fffffff : (int32_t)dry, s->wet_avg, s->goal);
     }
 
     if (!wear) {
         s->filled = 0;
         s->delay = 0;
         s->envelope = s->low[0] = s->low[1] = 0;
+        s->shut = s->mono = 0;
         s->gain = 0x40000000;
         s->det_low[0] = s->det_low[1] = s->det_shelf = 0;
         s->dry_avg = s->wet_avg = 0;

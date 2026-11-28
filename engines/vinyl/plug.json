@@ -2,7 +2,7 @@
   "name": "vinyl",
   "kind": "fx",
   "master": true,
-  "summary": "Dark, pumping bus compression with subtle pitch wobble and a layer of record crackle.",
+  "summary": "A dense, glued bus squash with a narrowed band, subtle pitch wobble and a layer of record crackle.",
   "memoryslot": 81,
   "engine_version": 1,
   "plug": {
@@ -25,39 +25,56 @@
     },
     {
       "name": "threshold",
-      "default": -240,
+      "default": -300,
       "min": -600,
       "max": 0,
       "decimals": 1,
       "unit": "dBFS",
-      "description": "Compression starts above this stereo peak level"
+      "description": "Where the squash starts: the dry mix's K-weighted loudness, dBFS (a full-scale sine 0)"
     },
     {
       "name": "ratio",
-      "default": 800,
+      "default": 600,
       "min": 100,
       "max": 2000,
       "decimals": 2,
       "unit": ":1",
-      "description": "Ratio just above the threshold; it eases at higher levels"
+      "description": "The squash above the knee, 1 - 1/ratio of the excess removed"
+    },
+    {
+      "name": "knee",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "How gently the squash starts around the threshold"
     },
     {
       "name": "attack",
-      "default": 67,
+      "default": 20,
       "min": 0,
       "max": 1000,
       "decimals": 1,
       "unit": "ms",
-      "description": "How fast the peak detector reacts to a louder hit (0 = fastest)"
+      "description": "How fast the squash pulls down on a hit"
     },
     {
       "name": "release",
-      "default": 1200,
+      "default": 5000,
       "min": 10,
       "max": 10000,
       "decimals": 1,
       "unit": "ms",
-      "description": "How fast the peak detector lets go after a hit"
+      "description": "How long the squash takes to come back: long lets the level swell back across the bar"
+    },
+    {
+      "name": "parallel",
+      "default": 35,
+      "min": 0,
+      "max": 90,
+      "unit": "%",
+      "description": "The part of the record left uncompressed under the squash (keeps the kick's weight)"
     },
     {
       "name": "makeup_mode",
@@ -74,19 +91,36 @@
       "max": 60,
       "decimals": 1,
       "unit": "dB",
-      "description": "Fixed gain added after compression in Manual mode only"
+      "description": "Fixed gain after the squash, in Manual mode only"
     },
     {
-      "name": "tone",
-      "default": 60,
+      "name": "loudness",
+      "default": 20,
       "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "How much the mix darkens"
+      "max": 60,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "Auto makeup only: how much louder than the dry mix, in with Wear's first half"
+    },
+    {
+      "name": "top",
+      "default": 6000,
+      "min": 2000,
+      "max": 16000,
+      "unit": "Hz",
+      "description": "The low-pass (6 dB/oct) at Wear 128 and above, closing from open at Wear 0"
+    },
+    {
+      "name": "mono",
+      "default": 150,
+      "min": 0,
+      "max": 400,
+      "unit": "Hz",
+      "description": "The bass below it in mono, as a record is cut, in with Wear's first half (0: off)"
     },
     {
       "name": "wow",
-      "default": 29,
+      "default": 30,
       "min": 0,
       "max": 100,
       "unit": "%",
@@ -94,7 +128,7 @@
     },
     {
       "name": "flutter",
-      "default": 16,
+      "default": 15,
       "min": 0,
       "max": 100,
       "unit": "%",
@@ -102,7 +136,7 @@
     },
     {
       "name": "crackle",
-      "default": 60,
+      "default": 70,
       "min": 0,
       "max": 100,
       "unit": "%",
@@ -118,7 +152,7 @@
     },
     {
       "name": "ticks",
-      "default": 150,
+      "default": 9,
       "min": 0,
       "max": 1000,
       "unit": "/s",
