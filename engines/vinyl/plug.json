@@ -2,7 +2,7 @@
   "name": "vinyl",
   "kind": "fx",
   "master": true,
-  "summary": "A dense, glued bus squash with a narrowed band, subtle pitch wobble and a layer of record crackle.",
+  "summary": "SP-303-style vinyl squash, with wobble and crackle.",
   "memoryslot": 81,
   "engine_version": 1,
   "plug": {
@@ -14,6 +14,28 @@
     "parameter_names": ["wear", "drive"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "dusty worn record",
+    "p1": {
+      "text": "Record wear. The crackle plays only while the sequencer runs.",
+      "zones": [
+        {
+          "to": 128,
+          "name": "squash"
+        },
+        {
+          "to": 192,
+          "name": "+ wobble"
+        },
+        {
+          "to": 255,
+          "name": "+ crackle"
+        }
+      ]
+    },
+    "p2": false,
+    "keys": false
+  },
   "tweaks": [
     {
       "name": "compression",

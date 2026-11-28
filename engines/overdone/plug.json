@@ -14,6 +14,14 @@
     "parameter_names": ["bite", "drive"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "kick-crushing overdrive",
+    "p1": {
+      "text": "Clipping, from a little grit to hard and asymmetric, at about the dry mix's loudness."
+    },
+    "p2": false,
+    "keys": false
+  },
   "tweaks": [
     {
       "name": "boost_range",

@@ -2,7 +2,7 @@
   "name": "stripes",
   "kind": "fx",
   "master": true,
-  "summary": "A Roland-style side band filter: a resonant two-pole filter repeated at every harmonic of a swept band spacing.",
+  "summary": "Side band filter combing the mix into hollow, metallic stripes.",
   "memoryslot": 85,
   "engine_version": 1,
   "plug": {
@@ -14,6 +14,24 @@
     "parameter_names": ["spacing", "drive"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "metallic side band filter",
+    "p1": {
+      "text": "Band spacing, from dense to sparse bands that turn the mix hollow, metallic and pitched.",
+      "zones": [
+        {
+          "to": 16,
+          "name": "fade in"
+        },
+        {
+          "to": 255,
+          "name": "sweep"
+        }
+      ]
+    },
+    "p2": false,
+    "keys": false
+  },
   "tweaks": [
     {
       "name": "low",
