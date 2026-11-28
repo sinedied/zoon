@@ -1,5 +1,6 @@
-# orbit: every byte 0, then 255 (fastest sweep, full positive feedback or widest depth, 180° spread, level 255), on a full-scale
-# sweep at 200 BPM, half gain; every key in a row (one per step), notes 0 and 127, the sequencer stopped near the end.
+# orbit: every byte 0, then 255 (fastest sweep, full positive feedback or widest depth, 180° spread, level 255, the
+# play mode from retrig to loop), on a full-scale sweep at 200 BPM, half gain; every key in a row (one per step), notes
+# 0 and 127, the sequencer stopped near the end.
 tempo 200
 steps 48
 tail 0.5
@@ -12,6 +13,7 @@ param p1 255 8
 param p2 255 8
 param pan 255 8
 param level 255 8
+param note_style 255 8
 note 9 53 1 100
 note 10 54 1 100
 note 11 55 1 100

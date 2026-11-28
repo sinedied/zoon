@@ -10,9 +10,17 @@
  *   pan    spread: the right channel's sweep against the left, 0 (mono) .. 90° (128) .. 180° (255)
  *   level  dry/wet   the tape ducker: 0 the marked tracks as without tape, 255 only the modulated signal (each type
  *                    mixes its own dry part, as a flanger or a phaser must)
- *   keys   latch: a key picks a row of the "keys" table and it stays until the next key; the first key (F) is off.
- *          The key is the tape's FX timing (sequencer keys 2/3 of track 10), saved with the pattern: a fresh pattern
- *          holds 5 (A#), the flanger
+ *   keys   a key picks a row of the "keys" table; the first key (F) is off. The key is the tape's FX timing
+ *          (sequencer keys 2/3 of track 10, lit by the OS), saved with the pattern: a fresh pattern holds 5 (A#), the
+ *          flanger
+ *   play mode, the tape's note style (hold track + blue dial, params[17], zones of 64 as TE's drum sampler reads
+ *          it; nothing else reads it on the tape):
+ *          retrig  the key stays until the next one; every note restarts the sweep at its bottom
+ *          mono    the key stays until the next one; the sweep runs free (the preset)
+ *          gate    the type plays while a note lasts (key held, or the step's note length), restarting the sweep;
+ *                  between notes the tracks pass
+ *          loop    the key stays; the sweep locked to the sequencer: one cycle per 1 to 256 steps (a power of two
+ *                  near P1 x the key's rate at the tempo), its bottom on the pattern's first step
  *   filter, resonance, FX1/FX2 sends: the OS's, on the return
  *
  * Replacing, as gater (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends by
@@ -35,7 +43,10 @@
  * the C needs shifts, masks and saturations for, with the same bits (the C fallbacks are what opzsim and the goldens
  * run; `opz cycles --json`'s outHash compares the two on the device build).
  *
- * Integers only, no division in the sample loop, 60-byte state, 16 KB in mem.
+ * A sweep that has to jump (a restart, the sequencer's position) glides there over a few blocks (the tweak glide)
+ * while the type sounds, and jumps at once while it rests at its dry signal.
+ *
+ * Integers only, no division, 92-byte state, 16 KB in mem.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -59,8 +70,15 @@
 #define RATE_OCT    500948              /* log2(200) in Q16: P1 spans 0.05 .. 10 Hz */
 #define PI_FS       152983              /* pi / 44100 in Q31, per Hz */
 #define W_MAX       0x4CCCCCCD          /* the phaser's highest corner: w = 0.6 (8.4 kHz) */
+#define BOTTOM      0xC0000000u         /* the sweep's phase at its bottom (sine and triangle at -1) */
+#define TICK_PHASE  178956971u          /* 2^32 / 24: a turn per step, in ticks */
+#define LOOP_K      1662149u            /* 2^40 / 661500: a turn per step, per sample = BPM x this >> 8 */
+#define SQRT2_Q16   92682u              /* sqrt(2) in Q16 */
+#define LOOP_MAX    8                   /* loop: at most 2^8 = 256 steps (16 bars) per cycle */
+#define LOCK        (1 << 27)           /* loop: farther than 1/32 of a turn from the sequencer, glide */
 
 enum { T_OFF, T_FLANGER, T_THROUGH_ZERO, T_CHORUS, T_VIBRATO, T_PHASER };
+enum { M_RETRIG, M_MONO, M_GATE, M_LOOP };   /* the play modes: params[17] >> 29 */
 
 /* 1/sqrt(taps): the wet voices' gain, so more voices don't get louder. */
 static const fract32 k_voice_gain[4] = { 0, 0x7FFFFFFF, 0x5A82799A, 0x49E69D16 };
@@ -81,10 +99,18 @@ typedef struct State {
     fract32 fade;                       /* the playing type against its dry signal: 0 .. 1 */
     int32_t d[3][2];                    /* the taps' delays at the last block's end (Q15 frames) */
     fract32 a[2];                       /* the phaser's coefficients at the last block's end */
+    int32_t glide_rest;                 /* a glide: how far the sweep still has to go, and its step per block */
+    int32_t glide_step;
+    uint32_t steps;                     /* loop: the sequencer's steps counted since play (or loop) began */
+    int32_t last_step;                  /* loop: the global step last read */
     uint8_t key;                        /* the keys table's row playing */
     uint8_t warm;                       /* blocks left before the line holds only this plug's audio */
     uint8_t swept;                      /* d / a hold the playing row's last block end */
     uint8_t started;
+    uint8_t glide;                      /* blocks left of a glide */
+    uint8_t trig;                       /* a note since the last block (retrig and gate restart the sweep) */
+    uint8_t held, note, stale;          /* gate: a note sounds, which one, and whether its first release is stale */
+    uint8_t mode, last_tick, was_playing, bpm;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
@@ -488,6 +514,76 @@ static uint32_t lfo_inc(uint32_t p1, int32_t pct)
     return (uint32_t)opz_mul_q31((fract32)(inc * (uint32_t)pct), PCT);
 }
 
+/* Loop: the sweep's span per block locked to the tempo, its cycle the power of two of steps nearest inc's (1 to
+ * 2^LOOP_MAX, the nearest in octaves); its log2 in *k. */
+static uint32_t loop_span(uint32_t inc, int32_t bpm, int *k)
+{
+    uint32_t x = (uint32_t)bpm * LOOP_K >> 8;               /* a turn per step, per sample */
+    uint32_t top = opz_mul_u32_shr16(inc, SQRT2_Q16);       /* inc < 2^23: no overflow */
+    int n = 0;
+    while (n < LOOP_MAX && x > top) x >>= 1, n++;            /* halve the cycle's rate while it is above inc x sqrt 2 */
+    *k = n;
+    return x << 6;
+}
+
+/* Where the sweep is this block, by the play mode: retrig and gate restart it at its bottom on each note, loop holds
+ * it to the sequencer, mono lets it run. A jump the type would hear (f0 > 0) glides over 2^glide blocks; one it can't
+ * (resting at its dry signal) is taken at once. Returns the block's span. Once per block: compiled for size (the
+ * slot is full). */
+#if defined(__bfin__)
+__attribute__((optimize("Os")))
+#endif
+static __attribute__((noinline)) uint32_t sweep(State *s, int mode, uint32_t inc, int playing, fract32 f0)
+{
+    uint32_t span = inc << 6, aim = 0;
+    int jump = 0;
+    if (s->trig) {
+        s->trig = 0;
+        if (mode == M_RETRIG || mode == M_GATE) aim = BOTTOM, jump = 1;
+    }
+    if (mode == M_LOOP) {
+        int32_t tick = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0));   /* runs while stopped too */
+        int begin = s->mode != M_LOOP || playing != s->was_playing;   /* loop, play or stop begins */
+        int moved = begin || tick != s->last_tick;           /* the tempo and the step move only with the tick */
+        int k;
+        if (moved) s->bpm = (uint8_t)s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));   /* 40..200 */
+        s->last_tick = (uint8_t)tick;
+        span = loop_span(inc, s->bpm, &k);
+        if (playing && moved) {
+            int32_t step = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0));
+            if (begin) s->steps = (uint32_t)step;               /* the bar is the first */
+            else if (step != s->last_step) s->steps++;
+            s->last_step = step;
+            /* the tick before the one read has just played, about half a block ago */
+            int32_t pos = (int32_t)(s->steps & ((1u << k) - 1)) * 24 + tick - 1;
+            if (pos < 0) pos += 24 << k;
+            uint32_t at = BOTTOM + (uint32_t)pos * (TICK_PHASE >> k) + (span >> 1);
+            int32_t err = (int32_t)(at - s->lfo);
+            if (s->glide) {
+            } else if (err > LOCK || err < -LOCK) {               /* a glide's aim already moves at this rate */
+                aim = at, jump = 1;
+            } else {
+                s->lfo += (uint32_t)(err >> 3);                   /* a gentle pull keeps it on the beat */
+            }
+        }
+    }
+    s->mode = (uint8_t)mode;
+    s->was_playing = (uint8_t)playing;
+    if (jump) {
+        int g = clampi(opz_tweak(OPZ_TWEAK_GLIDE), 0, 5);
+        s->glide_rest = (int32_t)(aim - s->lfo);
+        s->glide_step = s->glide_rest >> g;
+        s->glide = (uint8_t)(1 << g);
+    }
+    if (s->glide) {                                          /* at rest (or the last block): the rest at once */
+        int32_t d = !f0 || !--s->glide ? s->glide_rest : s->glide_step;
+        s->lfo += (uint32_t)d;
+        s->glide_rest -= d;
+        if (!f0) s->glide = 0, s->swept = 0;
+    }
+    return span;
+}
+
 /* Once at boot: the lines and the phaser's states (16 KB: every track's pool holds it). */
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
@@ -507,22 +603,30 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 }
 
 /* A key on the tape track (live, or a step of its sequence): it becomes the tape's FX timing, which renderFX reads
- * every block and the pattern keeps. 255 follows init when the plug is selected, velocity 0 is a held note sent
- * again: neither is a key. params may be NULL. */
+ * every block and the pattern keeps; it restarts the sweep (retrig, gate) and holds the gate. 255 follows init when
+ * the plug is selected, velocity 0 is a held note sent again: neither is a key. params may be NULL. */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
-    (void)state; (void)params;
+    (void)params;
+    State *s = state;
     if (note < 0 || note > 127 || !velocity) return;
     int k = note + 19;                                       /* (note - 53) mod 24 for 0..127 */
     while (k >= 24) k -= 24;
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, OPZ_TRACK_TAPE), 1);
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, OPZ_TRACK_TAPE), k);
+    s->stale = s->held && note == s->note;                   /* the same note again before its release: skip that */
+    s->held = 1;
+    s->note = (uint8_t)note;
+    s->trig = 1;
 }
 
-/* The key latches: a note's end changes nothing. */
+/* A note's end closes the gate (the other modes latch). */
 void onNoteOff(int note, void *state)
 {
-    (void)note; (void)state;
+    State *s = state;
+    if (note != s->note) return;
+    if (s->stale) s->stale = 0;
+    else s->held = 0;
 }
 
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
@@ -550,6 +654,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
     int pending = key != s->key;
     int32_t type = clampi(opz_table(KEYS, s->key, TYPE), T_OFF, T_PHASER);
+    int mode = (int)(params[OPZ_P_NOTE_STYLE] >> 29);
 
     /* ---- level: the dry/wet mix, which is the ducker (0 when off or muted); the OS applies last block's ---- */
     fract32 duck = s->duck, target = gain > 0 && type != T_OFF ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
@@ -560,10 +665,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* ---- the fade: out to the dry signal for a new key; in only once the ducker has (nearly) settled. The OS steps
      * the ducker per block: against the dry signal those steps cancel, against the effect they would tick. With
-     * nothing ducked (off, muted, level 0) or the line still refilling, the type rests at its dry signal ---- */
+     * nothing ducked (off, muted, level 0) or the line still refilling, the type rests at its dry signal; in gate
+     * mode it also rests there between notes ---- */
     fract32 f0 = s->fade, f1 = f0;
     if (!next || s->warm) f1 = 0;
-    else if (pending) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
+    else if (pending || (mode == M_GATE && !s->held)) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
     else if (opz_abs_q31(next - duck) <= DUCK_STEP >> 2) f1 = OPZ_ONE - f0 > FADE_STEP ? f0 + FADE_STEP : OPZ_ONE;
     if (s->warm) s->warm--;
 
@@ -571,7 +677,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 g = s->gain, g1 = g + (opz_sub_q31(gain, g) >> 2);   /* a quarter of the way: never saturates */
     s->gain = g1;
 
-    uint32_t span = lfo_inc(params[OPZ_P_P1], clampi(opz_table(KEYS, s->key, RATE), 25, 400)) << 6;
+    uint32_t span = sweep(s, mode, lfo_inc(params[OPZ_P_P1], clampi(opz_table(KEYS, s->key, RATE), 25, 400)), playing,
+                          f0);
     if (!duck) {                                             /* the OS takes nothing of the marked tracks this block */
         write_lines(m, s->write, in);
         for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = 0;

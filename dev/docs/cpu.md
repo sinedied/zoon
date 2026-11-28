@@ -59,7 +59,7 @@ cost more on the device. Filled for the tape track, the effects, the master trac
 | [`gater`](../../engines/gater/README.md) v10 | zoon | ~29 passing or a gate open, ~14 resting closed; a few more on its edges, 74 max (P1 and P2 at random, the keys changing) | `opz cycles` | v6 was ~63 / 156: 32 × 32 multiplies (six instructions each) per sample, since v7 one 16-bit gain per sample in asm |
 | [`grit`](../engines/inactive/grit/README.md) | zoon | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
 | [`buffer`](../../engines/buffer/README.md) | zoon | 12 with no effect; 40–133 steady by key (tape stop 41, gater 42, retrigger 45, freq shifter 129, distortion 96–133 by model), 174 in its worst block | `opz cycles`, each key forced | frames as 2 × 16 vectors (both channels per instruction); loops walk pointers (GCC's indexing of stack arrays recomputes the address before each access); the RAT's filter is one asm hardware loop; the return's crossfade blocks cost ~40 more than a steady one |
-| [`orbit`](../../engines/orbit/README.md) v4 | zoon | steady (with feedback) / worst block: chorus and vibratos 78 / 88, flangers 77 (120) / 131, through-zero 88 (126) / 142, wide chorus 128 / 131, ensemble 162 / 183, phaser 2 95 (137) / 155, phaser 4 126 (175) / 183; off 17 | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6); v3 (4 stages at most, a 32 × 16 multiply per stage) 154 / 248 (phaser 4). v4, the same bits: unrolled 2- and 4-stage chains, accumulator mixes and a few asm multiplies |
+| [`orbit`](../../engines/orbit/README.md) v5 | zoon | steady (with feedback) / worst block, mono play mode: chorus and vibratos 78 / 88, flangers 77 (120) / 131, through-zero 88 (126) / 142, wide chorus 128 / 131, ensemble 162 / 183, phaser 2 95 (137) / 155, phaser 4 126 (175) / 183; off 17. Retrig and gate about 2 more; loop 12–14 more (worst 198), ~5 of it the bench's emulated sequencer reads | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6); v3 (4 stages at most, a 32 × 16 multiply per stage) 154 / 248 (phaser 4). v4, the same bits: unrolled 2- and 4-stage chains, accumulator mixes and a few asm multiplies; v5 the play modes |
 
 **Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464), `fdnreverb`
 (~398) and `reverb` (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the
@@ -116,7 +116,7 @@ and those `init` writes; over 16 KB in a block fails the command.
 | `gater` v7 | 0 / 0 | no pool |
 | `buffer` | 64 / 8 | its tape ring and echo line (key 0: barely touched) |
 | `rebound` v12 | 384 / 17 (0.5 KB), key 11 | its two delay lines |
-| `orbit` v4 | 1,408 / 18 (0.6 KB), key 13 | its delay lines |
+| `orbit` v5 | 1,408 / 18 (0.6 KB), key 13 | its delay lines |
 | `space` v11 | 6,023 / 386 (12.1 KB), key 10; 6,368 / 424 at most | its lines, plus its control record (932 B), per-block scratch (2,192 B) and tables (4,160 B): ~2,600 of the accesses |
 
 **Reading**: space's steady traffic (~6,000 accesses, 12 KB of lines a block) runs on the OP-Z at 400–499 cycles per

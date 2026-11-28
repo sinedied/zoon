@@ -5,7 +5,7 @@ steps 64
 tail 0.5
 track tape
 input saw 220 0.4
-preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 96
 note 0 D4 1 100
 sweep p1 0 255 1 31
 note 32 Gb4 1 100

@@ -4,23 +4,47 @@
   "tape": true,
   "summary": "Swirling stereo modulation, a new flavour on every key.",
   "memoryslot": 19,
-  "engine_version": 4,
+  "engine_version": 5,
   "plug": {
     "id": 62908,
-    "version": 4,
+    "version": 5,
     "name": "orbit",
     "trackmask": 1024,
     "flags": 16,
     "parameter_names": ["rate", "fb/depth"]
   },
   "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "glide",
+      "default": 3,
+      "min": 0,
+      "max": 5,
+      "labels": ["1.5 ms", "2.9 ms", "5.8 ms", "11.6 ms", "23 ms", "46 ms"],
+      "description": "How long the sweep takes to reach a restart or the sequencer's position while the type sounds"
+    }
+  ],
   "doc": {
     "type": "orbiting stereo modulation",
-    "p1": { "text": "Sweep speed, scaled by each key." },
-    "p2": { "text": "Feedback from hollow to ringing on flangers and phasers, sweep depth on the others." },
+    "p1": {
+      "text": "Sweep speed, scaled by each key."
+    },
+    "p2": {
+      "text": "Feedback from hollow to ringing on flangers and phasers, sweep depth on the others."
+    },
     "knobs": {
-      "pan": { "name": "spread", "text": "Offset between the sides' sweeps, from mono to opposite." },
-      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." }
+      "pan": {
+        "name": "spread",
+        "text": "Offset between the sides' sweeps, from mono to opposite."
+      },
+      "level": {
+        "name": "dry/wet",
+        "text": "Balance between the marked tracks and the effect."
+      },
+      "note_style": {
+        "name": "play mode",
+        "text": "Retrig restarts the sweep on every note, gate plays only while a note lasts, loop locks the sweep to the beat."
+      }
     },
     "keys": {
       "name": "type",
