@@ -25,7 +25,7 @@
     },
     {
       "name": "space",
-      "default": 60,
+      "default": 80,
       "min": 0,
       "max": 100,
       "unit": "%",
@@ -33,7 +33,7 @@
     },
     {
       "name": "size",
-      "default": 100,
+      "default": 65,
       "min": 25,
       "max": 100,
       "unit": "%",
@@ -41,7 +41,7 @@
     },
     {
       "name": "crossover",
-      "default": 150,
+      "default": 220,
       "min": 40,
       "max": 400,
       "unit": "Hz",

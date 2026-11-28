@@ -12,9 +12,9 @@ off the right, so folding the output to mono gives back the original mix bit for
 
 Workbench tweaks:
 - **Width** (100–400 %, default 250 %): the side signal at half P1 and up; 100 % leaves it as it is.
-- **Space** (0–100 %, default 60 %): the diffuse side at full P1.
-- **Size** (25–100 %, default 100 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
-- **Crossover** (40–400 Hz, default 150 Hz): the widening and Space fade out below it, 12 dB per octave, so the
+- **Space** (0–100 %, default 80 %): the diffuse side at full P1.
+- **Size** (25–100 %, default 65 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
+- **Crossover** (40–400 Hz, default 220 Hz): the widening and Space fade out below it, 12 dB per octave, so the
   bass stays centred.
 
 A mostly mono mix, like the workbench loop, barely changes over the first half; Space is what widens it. A mono speaker
