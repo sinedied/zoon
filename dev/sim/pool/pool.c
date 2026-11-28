@@ -20,6 +20,7 @@
  * The case: the effect at FX key KEY on TRACK (8 FX1, 10 tape), P1 and P2 sweeping (periods 40 and 61 blocks) after
  * 8 blocks, the bench's input (a -12 dBFS saw and a little noise); blocks before WARMUP are left out.
  */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -121,8 +122,17 @@ int main(int argc, char **argv)
     int key = atoi(argv[1]), track = atoi(argv[2]), blocks = atoi(argv[3]), warm = atoi(argv[4]);
     if (blocks <= warm || blocks > 100000) return 2;
     static ModuleCallbackInterface cb;
+    static fract32 sine[OPZ_SINE_LEN + 1];
+    static int16_t sine16[OPZ_SINE16_LEN];
+    for (int i = 0; i <= OPZ_SINE_LEN; i++) sine[i] = (fract32)lrint(OPZ_SINE_PEAK * sin(2 * M_PI * i / OPZ_SINE_LEN));
+    for (int i = 0; i < OPZ_SINE16_LEN; i++) {
+        long v = lrint(32768 * sin(2 * M_PI * i / OPZ_SINE16_LEN));
+        sine16[i] = (int16_t)(v > 32767 ? 32767 : v);
+    }
     cb.sequencerSetValue = seq_set;
     cb.sequencerGetValue = seq_get;
+    cb.g_sine = sine;                                        /* the OS's sine tables, as opzsim's (outside the pool) */
+    cb.g_sineTable = sine16;
     uint32_t req = 0;
     initModule(0, &cb, &req);
     static uint32_t state[64];
