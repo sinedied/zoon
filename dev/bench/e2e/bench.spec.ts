@@ -626,8 +626,8 @@ test.describe("an effect for the tape track", () => {
       await expect(tape.getByRole("slider", { name, exact: true })).toBeVisible();
     }
     // bipolar by the engine's flags: signed around the centre
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "198");
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "+70");
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "186");
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "+58");
     await expect(tape.getByRole("slider", { name: "shape" })).toHaveAttribute("aria-valuetext", "0");
     await expect(tape.getByRole("slider", { name: "dry level" })).toHaveCount(0);
     // the tape's keys, named by the engine's 24-row keys table

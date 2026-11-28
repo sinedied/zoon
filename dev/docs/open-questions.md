@@ -216,9 +216,11 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    steps stay with the pattern after a restart. A tape note can be shorter than a step: the sequencer's default step
    duration sets it [proven, 2026-11-23]. Does a note's gate end where the sequencer ends the note, and do holds on
    consecutive steps (same key) join with no gap (the note-off and next note-on order at a step's edge)?
-   With P1 left of its centre the marked tracks are cut while no note plays, playing or stopped, and turning P1 across
-   the centre lets them through without a click. Does the tape page show P1's centre cue (plug flag `0x08`; the knob
-   UI tests it for P1 at `0x8011f05a` with no track check [code]), as it shows P2's on every tape plug?
+   With P1 left of its centre the marked tracks are cut while no note plays and the sequencer runs (they pass while it
+   is stopped), and turning P1 across the centre lets them through without a click. With P2 right of its centre the
+   retrigs and ratchets pluck, each decaying to silence by the end of its hit. Does the tape page show P1's centre cue
+   (plug flag `0x08`; the knob UI tests it for P1 at `0x8011f05a` with no track check [code]), as it shows P2's on every
+   tape plug?
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.
 Rollback: write the original project; tape + black key 1; restore the slot map.
