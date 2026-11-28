@@ -28,3 +28,13 @@ Workbench tweaks:
   kick's sub-bass through the band at 0 Hz and gets louder.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+
+CPU (`opz cycles`): 101 cycles per sample steady, 115 at the worst block (a block of P1's fade-in, P1 moving), every
+tweak value and a full-scale input included; 2.2 at P1 0. That is just under TE's chorus's 116. Each block runs
+Blackfin assembly passes, each with a C reference that renders the same bits:
+- the filter, one channel at a time, on its lines in circular addressing;
+- the auto level's detector, on every other frame (the first one alternating each block);
+- the output: past the fade-in the knee plus Original; in it, the crossfade from the dry mix at 16-bit gains.
+
+The filter's tweak-derived values are worked out in `init` (and again in the workbench when a tweak moves). Lines read
+as silence until written, from 16 bytes of zeros: nothing is ever cleared.
