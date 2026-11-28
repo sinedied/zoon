@@ -24,23 +24,25 @@ The squash's tweaks:
   sine is 0).
 - **Ratio:** the slope above the knee (6:1).
 - **Knee:** how gently it starts around the threshold (10 dB).
-- **Attack** and **Release:** how fast the gain reduction grows and how long it takes to come back (2 ms, 500 ms).
-- **Parallel:** the part of the record left uncompressed under it (35 %). It keeps the kick's weight. At 0 % a low
+- **Attack** and **Release:** how fast the gain reduction grows and how long it takes to come back (5.9 ms, 280 ms).
+  The attack lets the start of each hit through before the gain drops.
+- **Parallel:** the part of the record left uncompressed under it (20 %). It keeps the kick's weight. At 0 % a low
   threshold can squash more than the auto makeup's +18 dB can restore.
 - **Compression:** scales the whole gain change, including a manual makeup.
 
 **Makeup Mode** defaults to Auto. Auto measures Vinyl's output against the dry mix (a rough K-weighting over about
-0.4 s, crackle left out) and keeps it **Loudness** louder (+2 dB), from −6 to +18 dB. It covers the squash and the
+0.4 s, crackle left out) and keeps it **Loudness** louder (+2.5 dB), from −6 to +18 dB. It covers the squash and the
 band together, holds through silence, and eases in with Wear (the first sixteenth for the match, the first half for
 the Loudness), so Wear's return to zero meets the dry mix. Switch to Manual to use the fixed **Makeup** setting.
 
 The band's tweaks:
-- **Top:** a one-pole low-pass (6 dB/oct), closing from open at Wear 0 to its cutoff at Wear 128 (6 kHz).
+- **Top:** a one-pole low-pass (6 dB/oct), closing from open at Wear 0 to its cutoff at Wear 128 (10.3 kHz).
 - **Mono:** the side signal below it is taken out, with Wear's first half, as a record is cut (150 Hz; 0 off).
 
-On the Workbench loop at Wear 128, the crest factor drops from 10.9 to 10.5 dB (denser), the hits' attack stays as
-it was against their body, the low end stays within 0.2 dB of the mids, and the mix comes out 2 dB louder. The top
-drops by 2.4 dB at 4 kHz and 4.5 dB at 8 kHz against the mids. A high-pass at the bottom was tried and left out: even
+On the Workbench loop at Wear 128, the crest factor drops from 10.9 to 10.4 dB (denser), yet the hits stand out
+from their body a little more than dry (6.4 dB against 5.9). The gain moves by about 3.5 dB on each hit and swells
+back between them. The mix comes out 2.3 dB louder, the mids (0.5–2 kHz) come forward by about 1.3 dB, the low end
+drops 0.5 dB, and 8 kHz drops 1.1 dB. A high-pass at the bottom was tried and left out: even
 at 20 Hz, its phase shift raised the kick's peak and made the mix less dense.
 
 The crackle's tweaks:
