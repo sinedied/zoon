@@ -95,12 +95,6 @@ static int32_t log2_q16(uint32_t x)
 
 /* ---- the Blackfin's arithmetic, in C ------------------------------------------------------------------------- */
 
-/* d x c16 (Q15), floor: "A1 = c.H * d.L (M), A0 = c.H * d.H; A1 = A1 >>> 15; r = (A0 += A1)". */
-static inline fract32 mul_c15(int32_t c16, fract32 d)
-{
-    return opz_mul_q31((fract32)((uint32_t)c16 << 16), d);
-}
-
 /* g x s from three of the four 16 x 16 products (all but the low halves'), in the accumulators: within a unit of the
  * full product. g >= 0. */
 static inline fract32 mul32(fract32 g, fract32 s)
@@ -205,27 +199,32 @@ typedef struct Output {
     fract32 scale;     /* +8: the makeup, x 8 for the input headroom, / 128 before the knee */
     fract32 dry, dd;   /* +12, +16: the dry mix's gain, one step early, and its step */
     fract32 wet, dw;   /* +20, +24: the filter's */
-    int32_t original;  /* +28: minus Original's gain, Q15 (-32768: 100 %, exact) */
+    int32_t original;  /* +28: Original's gain (Q15) as gain / 128 in the low half and the rest x 256 in the top */
 } Output;
 
-/* The filter at its makeup, above -6 dBFS (after the x 128) at a quarter of the slope. */
-static inline fract32 knee(fract32 scale, fract32 lp)
+/* The filter at its makeup plus Original (the dry mix x, both / 128), in the accumulators as mul32 with Original's
+ * products added: its gain / 128 by x, the rest by x's top half (within a unit). Then the knee: above -6 dBFS (after
+ * the x 128) at a quarter of the slope. */
+static inline fract32 knee(const Output *p, fract32 lp, fract32 x)
 {
-    fract32 y = mul32(scale, lp);
+    int32_t gh = p->scale >> 16, sh = lp >> 16, o = (int16_t)p->original, r = p->original >> 16, xh = x >> 16;
+    int64_t mid = (int64_t)(gh * (int32_t)(lp & 0xffff)) + (int64_t)(sh * (int32_t)(p->scale & 0xffff)) +
+                  (int64_t)(o * (int32_t)(x & 0xffff)) + 2 * (int64_t)(r * xh);
+    fract32 y = opz_sat32(2 * (int64_t)(gh * sh) + 2 * (int64_t)(o * xh) + (mid >> 15));
     fract32 c = opz_shl_q31(y, 8) >> 8; /* y within +-2^23 */
     return opz_shl_q31(c + ((y - c) >> 2), 7);
 }
 
-/* Past P1's fade-in: the filter plus Original. */
+/* Past P1's fade-in: the filter plus Original, through the knee. */
 static void output_c(const Output *p)
 {
     fract32 *x = p->x;
     for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++)
-        x[i] = opz_sub_q31(knee(p->scale, p->lp[i]), mul_c15(p->original, x[i]));
+        x[i] = knee(p, p->lp[i], x[i]);
 }
 
-/* In it: the filter plus Original, saturated, then crossfaded from the dry mix, at the gains' top halves (rounded:
- * they start 0x8000 up). */
+/* In it: the filter plus Original, through the knee, then crossfaded from the dry mix, at the gains' top halves
+ * (rounded: they start 0x8000 up). */
 static void fade_c(const Output *p)
 {
     fract32 *x = p->x;
@@ -234,8 +233,7 @@ static void fade_c(const Output *p)
         dry += p->dd;
         wet += p->dw;
         for (int ch = 0; ch < 2; ch++) {
-            fract32 y = opz_sub_q31(knee(p->scale, p->lp[2 * i + ch]), mul_c15(p->original, x[ch]));
-            x[ch] = mac2h(dry, x[ch], wet, y);
+            x[ch] = mac2h(dry, x[ch], wet, knee(p, p->lp[2 * i + ch], x[ch]));
         }
     }
 }
@@ -362,10 +360,12 @@ __asm__(".section .text.stripes_detect,\"ax\",@progbits\n"
         "\t.size _stripes_detect, . - _stripes_detect\n"
         "\t.text\n");
 
-/* The knee of one value in R0 (from the low-pass), less the scale multiply's first instruction: 9 instructions, R7 a
- * temporary. R2 the scale. */
-#define ST_KNEE(X1, X9)                                                                                              \
+/* One value: the scale multiply's second instruction (R0 the low-pass, R2 the scale) and Original's products (G its
+ * gain, R1 the dry mix), then the knee into R0, OUT the output: 11 instructions, R7 a temporary after Original's. */
+#define ST_KNEE(G, OUT, X1, X3, X11)                                                                                  \
     "\tA1 += R0.H * R2.L (M)" X1 ";\n"                                                                                \
+    "\tA1 += " G ".L * R1.L (M), A0 += " G ".L * R1.H;\n"                                                            \
+    "\tA1 += " G ".H * R1.H" X3 ";\n"                                                                                 \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
     "\tR0 = (A0 += A1);\n"                                                                                            \
     "\tR7 = R0 << 8 (S);\n"                                                                                           \
@@ -373,7 +373,7 @@ __asm__(".section .text.stripes_detect,\"ax\",@progbits\n"
     "\tR0 = R0 - R7 (NS);\n"                                                                                          \
     "\tR0 = R0 >>> 2;\n"                                                                                              \
     "\tR0 = R7 + R0 (NS);\n"                                                                                          \
-    "\tR0 = R0 << 7 (S)" X9 ";\n"
+    "\t" OUT " = R0 << 7 (S)" X11 ";\n"
 #define ST_SCALE(X) "\tA1 = R2.H * R0.L (M), A0 = R2.H * R0.H" X ";\n"
 /* out = dry gain x R1 + wet gain x R0, into OUT: 6 instructions. */
 #define ST_MIX(D, W, OUT, X3, X5)                                                                                    \
@@ -384,10 +384,10 @@ __asm__(".section .text.stripes_detect,\"ax\",@progbits\n"
     "\tA1 = A1 >>> 15" X5 ";\n"                                                                                     \
     "\t" OUT " = (A0 += A1);\n"
 
-/* Pass 3 past the fade-in, one value: 14 instructions. R2 the scale, R3.L minus Original's gain (Q15); R0 the
- * low-pass, then the output; R1 the dry mix, R5 Original. I0 reads the mix and I1 the low-pass (circular over the block: the last
- * value's loads of the next one read the first), I2 writes the mix. A value starts with its scale multiply begun and
- * ends beginning the next one's. */
+/* Pass 3 past the fade-in, one value: 12 instructions. R2 the scale, R3 Original's gain; R0 the low-pass, R1 the
+ * dry mix, R5 the output. I0 reads the mix and I1 the low-pass (circular over the block: the last value's loads of the
+ * next one read the first), I2 writes the mix. A value starts with its scale multiply begun and ends beginning the next
+ * one's. */
 __asm__(".section .text.stripes_output,\"ax\",@progbits\n"
         "\t.align 4\n"
         "\t.type _stripes_output, STT_FUNC\n"
@@ -402,11 +402,7 @@ __asm__(".section .text.stripes_output,\"ax\",@progbits\n"
         ST_SCALE("")
         "\tP2 = 128 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\n" ST_KNEE("", "")
-        "\tA1 = R3.L * R1.L (M), A0 = R3.L * R1.H;\n"
-        "\tA1 = A1 >>> 15 || R1 = [I0 ++] || NOP;\n"
-        "\tR5 = (A0 += A1);\n"
-        "\tR5 = R0 - R5 (S) || R0 = [I1 ++] || NOP;\n"
+        "1:\n" ST_KNEE("R3", "R5", "", " || R1 = [I0 ++] || NOP", " || R0 = [I1 ++] || NOP")
         "2:" ST_SCALE(" || [I2 ++] = R5 || NOP")
         "\tR0 = 0;\n\tL0 = R0;\n\tL1 = R0;\n"
         "\tR7 = [SP++];\n\tR5 = [SP++];\n"
@@ -414,18 +410,14 @@ __asm__(".section .text.stripes_output,\"ax\",@progbits\n"
         "\t.size _stripes_output, . - _stripes_output\n"
         "\t.text\n");
 
-/* Pass 3 in the fade-in, one value: 18 instructions, two a frame and the gains' 2 steps; the crossfade at the gains'
- * top halves. R2 the scale, R3 and R4 the
- * dry and wet gains, R5 and R6 their steps; R1 the dry mix, then the output; Original's gain loaded into R7. The right
- * value stores the left one's output and loads its dry mix in its first two instructions; the frame ends stepping
- * the next one's gains while it stores its right output and loads the next dry mix. */
+/* Pass 3 in the fade-in, one value: 16 instructions, two a frame and the gains' 2 steps; the crossfade at the gains'
+ * top halves. R2 the scale, R3 and R4 the dry and wet gains, R5 and R6 their steps; R1 the dry mix, then the output;
+ * Original's gain loaded into R7. The right value stores the left one's output and loads its dry mix in its first two
+ * instructions; the frame ends stepping the next one's gains while it stores its right output and loads the next dry
+ * mix. */
 #define ST_FADE(X1, X2, X16)                                                                                          \
     ST_SCALE(X1)                                                                                                      \
-    ST_KNEE(X2, " || R7 = [P0 + 28] || NOP")                                                                          \
-    "\tA1 = R7.L * R1.L (M), A0 = R7.L * R1.H;\n"                                                                    \
-    "\tA1 = A1 >>> 15;\n"                                                                                             \
-    "\tR7 = (A0 += A1);\n"                                                                                            \
-    "\tR0 = R0 - R7 (S);\n"                                                                                           \
+    ST_KNEE("R7", "R0", " || R7 = [P0 + 28]" X2, "", "")                                                              \
     "\tA1 = R3.H * R1.L (M), A0 = R3.H * R1.H;\n"                                                                    \
     "\tA1 += R4.H * R0.L (M), A0 += R4.H * R0.H;\n"                                                                  \
     "\tA1 = A1 >>> 15" X16 ";\n"                                                                                     \
@@ -444,8 +436,8 @@ __asm__(".section .text.stripes_fade,\"ax\",@progbits\n"
         "\tR3 = R3 + R5 (NS);\n\tR4 = R4 + R6 (NS);\n"
         "\tP2 = 64 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\n" ST_FADE("", "", " || R0 = [I1 ++] || NOP")
-        ST_FADE(" || [I2 ++] = R1 || NOP", " || R1 = [I0 ++] || NOP", " || R0 = [I1 ++] || NOP")
+        "1:\n" ST_FADE("", " || NOP", " || R0 = [I1 ++] || NOP")
+        ST_FADE(" || [I2 ++] = R1 || NOP", " || R1 = [I0 ++]", " || R0 = [I1 ++] || NOP")
         "\tR3 = R3 + R5 (NS) || [I2 ++] = R1 || NOP;\n"
         "2:\tR4 = R4 + R6 (NS) || R1 = [I0 ++] || NOP;\n"
         "\tR0 = 0;\n\tL0 = R0;\n\tL1 = R0;\n"
@@ -524,8 +516,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!automatic) s->makeup = s->fixed;
     uint32_t level = s->makeup; /* Q16 */
     if (level > 0xfffffu) level = 0xfffffu;
-    /* Original's gain, negated in Q15 so that 100 % (-32768) is exact. */
-    int32_t dry_in = -((opz_tweak(OPZ_TWEAK_ORIGINAL) * 32768 + 50) / 100);
+    /* Original's gain, Q15, for the accumulators: gain / 128 (rounded) and the rest x 256. */
+    int32_t original = (opz_tweak(OPZ_TWEAK_ORIGINAL) * 32768 + 50) / 100, o8 = (original + 64) >> 7;
+    int32_t dry_in = (int32_t)((uint32_t)((original - o8 * 128) * 256) << 16) | o8;
 
     fract32 mix = s->mix;
     s->mix = target;
