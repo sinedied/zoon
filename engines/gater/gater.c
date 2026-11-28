@@ -6,9 +6,8 @@
  *   P1     length    bipolar: left of the centre (bytes 0-128) the gate rests closed, right (129-255) it rests open;
  *                    on either side how much of each retrig, ratchet or ping-pong hit stays open, 2 % at the centre
  *                    .. 100 % at the end (holds follow the note)
- *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (the fall's
- *                    softening switched by the tweak swell_fall); right a hard rise and a slow fall, up to a whole
- *                    share: each hit decays. Scaled to P1's share of a hit
+ *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell; right a hard
+ *                    rise and a slow fall, up to a whole share: each hit decays. Scaled to P1's share of a hit
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
  *   keys   one row each in the "keys" table (white: hold at 100, 75, 50, 25 %, hold left, hold right, silence; the
@@ -74,7 +73,6 @@ typedef struct State {
     int32_t c_bpm;         /* the tempo of c_step */
     uint32_t c_step;       /* a step at that tempo, in samples */
     uint32_t c_p2, c_share;     /* the P2 word and P1's share of a hit the edges below come from */
-    uint8_t c_fall;        /* and the swell_fall tweak */
     fract32 up, down;      /* the gate's rise and fall per sample */
     uint32_t up_len, down_len;  /* their lengths, in samples (a full swing) */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
@@ -375,20 +373,18 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
-    /* ---- P2: the edges from 1 ms, scaled to P1's share. Left: a swell (45 % of the share up, 50 % down, or 1 ms down
-     * with swell_fall off); right: 1 ms up, a decay down to a whole share ---- */
-    uint8_t fall = opz_tweak(OPZ_TWEAK_SWELL_FALL) != 0;
-    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share || fall != s->c_fall) {
+    /* ---- P2: the edges from 1 ms, scaled to P1's share. Left: a swell (45 % of the share up, 50 % down); right: 1 ms
+     * up, a decay down to a whole share ---- */
+    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share) {
         fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]), sh = opz_abs_q31(p2);
         int32_t a = 0, r;
         if (p2 > 0) r = opz_mul_q31(sh, (fract32)share);
         else {
             a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
-            r = fall ? opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share) : 0;
+            r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
         }
         s->c_p2 = params[OPZ_P_P2];
         s->c_share = share;
-        s->c_fall = fall;
         s->up_len = (uint32_t)(a > EDGE ? a : EDGE);
         s->down_len = (uint32_t)(r > EDGE ? r : EDGE);
         s->up = (fract32)opz_div_one_by(s->up_len);

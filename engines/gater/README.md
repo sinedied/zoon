@@ -9,18 +9,17 @@ the sequencer's note lengths say how long.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 24: P1 and P2 bipolar). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
 | Slot | 21 (10 KB) |
-| Plug id | 62906 (test), version 8 |
+| Plug id | 62906 (test), version 9 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Programming | put notes on the tape track's steps (or play its keys live). A note acts from its start to the end of the step its release falls in; then the gate rests again. With no note (nothing programmed, the sequencer stopped) it rests: closed with P1 left of its centre, open (the tracks untouched) with P1 right of it. The sequencer's step length, note length and pattern length shape the rhythm (a note can be shorter than a step: set the sequencer's default step duration, and holds chop), and everything is saved with the pattern |
 | P1 **length** | bipolar, two modes: **left of the centre (0–128) the gate rests closed**, the marked tracks cut while no note plays; **right (129–255) it rests open**, the tracks passing. On either side, how much of each retrig, ratchet or ping-pong hit stays open, growing from the centre: 2 % at 128 and 129, 100 % at 0 and 255 (the preset: 198, 55 %; at 100 % no gaps). Holds and silences ignore it: they last as long as the note, so a hold of 4 steps stays open for 4 steps |
-| P2 **shape** | bipolar, the edges: hard at the centre (128: 1 ms, no clicks); **left a pumping swell** at 0 (45 % of P1's share of a hit to rise, 50 % to fall; the tweak `swell_fall` off keeps the fall hard); **right a decay** at 255 (a hard rise, a fall as long as P1's share: each hit fades). Holds too |
+| P2 **shape** | bipolar, the edges: hard at the centre (128: 1 ms, no clicks); **left a pumping swell** at 0 (45 % of P1's share of a hit to rise, 50 % to fall); **right a decay** at 255 (a hard rise, a fall as long as P1's share: each hit fades). Holds too |
 | Level | **dry/wet**: 0 the marked tracks as without tape, 128 half dry, half gated, 255 only the gated signal. It is the tape **ducker**: the engine takes the marked tracks' dry signal away by that much and plays the gated signal in its place, so nothing doubles, and the gate keeps their loudness |
 | Pan | the gated signal's left/right balance (TE's law) |
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the gated signal (a tape FX2 send crossfades it out of the main mix, as the OS does) |
 | Mute | muting the tape lets the marked tracks through, ungated |
 | Memory | none (`memRequest` 0) |
 | CPU | `opz cycles` (target 150, 200 at the worst): about 29 cycles per sample while the tracks pass or a gate sits open, about 14 while the gate rests closed; edges cost a few more, 67 at the worst (P1 and P2 jumping at random while the keys change) |
-| Tweak | `swell_fall` (default on): P2 left of the centre also softens the fall; off, each hit swells in and ends hard (the workbench's tweaks; on the OP-Z the default) |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
 

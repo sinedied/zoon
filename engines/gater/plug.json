@@ -4,26 +4,16 @@
   "tape": true,
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62906,
-    "version": 8,
+    "version": 9,
     "name": "gater",
     "trackmask": 1024,
     "flags": 24,
     "parameter_names": ["length", "shape"]
   },
   "presets": "presets.json",
-  "tweaks": [
-    {
-      "name": "swell_fall",
-      "default": 1,
-      "min": 0,
-      "max": 1,
-      "labels": ["off", "on"],
-      "description": "P2 left of the centre: on, the gate also falls slowly (a swell both ways); off, only its rise softens and each hit ends hard"
-    }
-  ],
   "doc": {
     "type": "pumping trance gate",
     "p1": {
