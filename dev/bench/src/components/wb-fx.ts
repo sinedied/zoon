@@ -303,8 +303,9 @@ export class WbFx extends LitElement {
         @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, e.byte(ev.detail))}
       ></wb-knob>`;
     }
-    /* on tape pan and level are the track's (balance and level) */
-    const view = paramView(k.index, tape ? {} : { fx: true });
+    /* on tape pan and level are the track's (balance and level), and P1/P2 bipolar by the engine's flags */
+    const flags = tape ? (bench.engine?.manifest.plug?.flags ?? 0) : 0;
+    const view = paramView(k.index, tape ? { p1Bipolar: !!(flags & 0x08), p2Bipolar: !!(flags & 0x10) } : { fx: true });
     return html`<wb-knob
       .value=${value}
       .reset=${reset}

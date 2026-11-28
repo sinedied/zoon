@@ -354,17 +354,17 @@ test("the tweaks and the tables fold, under the engine and above the OP-Z; none,
   await tables.click();
   await expect(page.locator("wb-tables")).toBeVisible();
 
-  // gater has a table but no tweaks: no tweaks label, knobs or blurb; its table right under the engine
-  await pick(page, "engines/gater");
+  // orbit has a table but no tweaks: no tweaks label, knobs or blurb; its table right under the engine
+  await pick(page, "engines/orbit");
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "tweaks" })).toHaveCount(0);
   await expect(page.locator("summary", { hasText: "tweaks" })).toHaveCount(0);
   await expect(page.getByText(/no tweaks/i)).toHaveCount(0);
   const engine = (await page.getByRole("region", { name: "engine" }).boundingBox())!;
-  const gaterTables = (await page.locator("summary", { hasText: "tables" }).boundingBox())!;
-  const tape = (await page.getByRole("region", { name: "tape · gater" }).boundingBox())!;
-  expect(gaterTables.y).toBeGreaterThanOrEqual(engine.y + engine.height - 1);
-  expect(gaterTables.y).toBeLessThan(tape.y);
+  const orbitTables = (await page.locator("summary", { hasText: "tables" }).boundingBox())!;
+  const tape = (await page.getByRole("region", { name: "tape · orbit" }).boundingBox())!;
+  expect(orbitTables.y).toBeGreaterThanOrEqual(engine.y + engine.height - 1);
+  expect(orbitTables.y).toBeLessThan(tape.y);
 });
 
 test.describe("an effect under test", () => {
@@ -615,7 +615,15 @@ test.describe("an effect for the tape track", () => {
     await expect(page.getByRole("region", { name: "engine" }).locator("h1 .pill")).toHaveText("tape");
     // tape only: FX1 and FX2 keep their built-in effects, in their own folding section after the synth; no track switch
     const titles = await page.locator("details > summary h2").allTextContents();
-    expect(titles.map((t) => t.toLowerCase())).toEqual(["tables", "presets", "synth", "fx", "global", "output"]);
+    expect(titles.map((t) => t.toLowerCase())).toEqual([
+      "tweaks",
+      "tables",
+      "presets",
+      "synth",
+      "fx",
+      "global",
+      "output",
+    ]);
     const fx1 = page.getByRole("region", { name: "fx 1", exact: true });
     await expect(fx1).toHaveCount(0);
     await page.locator("summary", { hasText: "fx" }).click();
@@ -627,7 +635,10 @@ test.describe("an effect for the tape track", () => {
     for (const name of ["length", "shape", "filter", "reso", "fx 1", "fx 2", "pan", "level"]) {
       await expect(tape.getByRole("slider", { name, exact: true })).toBeVisible();
     }
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "140");
+    // bipolar by the engine's flags: signed around the centre
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuenow", "198");
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "+70");
+    await expect(tape.getByRole("slider", { name: "shape" })).toHaveAttribute("aria-valuetext", "0");
     await expect(tape.getByRole("slider", { name: "dry level" })).toHaveCount(0);
     // the tape's keys, named by the engine's 24-row keys table
     const keys = tape.getByRole("group", { name: "tape keys" }).getByRole("button");

@@ -4,26 +4,42 @@
   "tape": true,
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62906,
-    "version": 7,
+    "version": 8,
     "name": "gater",
     "trackmask": 1024,
-    "flags": 0,
+    "flags": 24,
     "parameter_names": ["length", "shape"]
   },
   "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "swell_fall",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "labels": ["off", "on"],
+      "description": "P2 left of the centre: on, the gate also falls slowly (a swell both ways); off, only its rise softens and each hit ends hard"
+    }
+  ],
   "doc": {
     "type": "pumping trance gate",
-    "p1": { "text": "Open length of each hit. Holds last the whole note." },
-    "p2": { "text": "Gate edges, from hard to a pumping swell." },
+    "p1": {
+      "text": "Open length of each hit, growing from the center. Holds last the whole note.",
+      "zones": [{ "to": 128, "name": "closed" }, { "to": 255, "name": "pass" }]
+    },
+    "p2": {
+      "text": "Gate edges, hard at the center: a pumping swell to the left, each hit fading to the right.",
+      "zones": [{ "to": 127, "name": "swell" }, { "to": 128, "name": "hard" }, { "to": 255, "name": "fade" }]
+    },
     "knobs": {
       "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." }
     },
     "keys": {
       "name": "gate",
-      "text": "Gate pattern for the note's length; with no note the tracks pass untouched."
+      "text": "Gate pattern for the note's length; with no note the tracks are cut, or pass on P1's right."
     }
   },
   "tables": [

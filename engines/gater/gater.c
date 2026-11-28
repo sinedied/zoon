@@ -1,10 +1,14 @@
 /*
- * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer. The tracks marked
- * for tape pass untouched until a note plays on the tape track; the key decides what the gate does while it lasts.
+ * gater — a trance gate for the OP-Z's tape track, programmed with the tape's own 16-step sequencer. With no note the
+ * tracks marked for tape are cut (P1 left of its centre) or pass untouched (right); a note on the tape track gates
+ * them, and its key decides how while it lasts.
  *
- *   P1     length    how much of each retrig, ratchet or ping-pong hit stays open, 2 % .. 100 % (holds follow
- *                    the note)
- *   P2     shape     hard edges (0) .. soft, long edges up to a pumping swell (255), scaled to P1's share of a hit
+ *   P1     length    bipolar: left of the centre (bytes 0-128) the gate rests closed, right (129-255) it rests open;
+ *                    on either side how much of each retrig, ratchet or ping-pong hit stays open, 2 % at the centre
+ *                    .. 100 % at the end (holds follow the note)
+ *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (the fall's
+ *                    softening switched by the tweak swell_fall); right a hard rise and a slow fall, up to a whole
+ *                    share: each hit decays. Scaled to P1's share of a hit
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
  *   keys   one row each in the "keys" table (white: hold at 100, 75, 50, 25 %, hold left, hold right, silence; the
@@ -15,8 +19,9 @@
  * A note acts from its start to the end of the step its release falls in: a hold (and silence) stays at the key's
  * volume on its side(s) while the note lasts; a retrig, ratchet or ping-pong cuts each step it covers into the key's
  * hits, each open for P1's share (the table's `length` column). After the release the gate stays closed to the end of
- * that step, then passes again. A release within a tick and a block of a step's edge counts as on it, so a note that
- * lasts whole steps leaves no gap. Steps count from the note's start (a sequenced note starts on its step).
+ * that step, then rests again (closed or passing). A release within a tick and a block of a step's edge counts as on
+ * it, so a note that lasts whole steps leaves no gap. Steps count from the note's start (a sequenced note starts on its
+ * step).
  *
  * How it replaces the tracks (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends
  * by 1 - ducker from the block after the ducker is set. The engine sets ducker = level (ramped) and outputs
@@ -44,7 +49,7 @@
                                                note, which arrive with the block, not with the sample */
 
 enum { SIDE_BOTH, SIDE_LEFT, SIDE_RIGHT, SIDE_PINGPONG };
-enum { MODE_PASS, MODE_NOTE, MODE_TAIL };   /* no note: open; a note's steps; closed to the end of its last step */
+enum { MODE_PASS, MODE_NOTE, MODE_TAIL };   /* no note: at rest; a note's steps; closed to the end of its last step */
 
 /* 1 / hits in Q31 (the ratchet's spacing in steps). */
 static const fract32 k_inv_hits[5] = { 0, 0x7FFFFFFF, 0x40000000, 0x2AAAAAAB, 0x20000000 };
@@ -69,6 +74,7 @@ typedef struct State {
     int32_t c_bpm;         /* the tempo of c_step */
     uint32_t c_step;       /* a step at that tempo, in samples */
     uint32_t c_p2, c_share;     /* the P2 word and P1's share of a hit the edges below come from */
+    uint8_t c_fall;        /* and the swell_fall tweak */
     fract32 up, down;      /* the gate's rise and fall per sample */
     uint32_t up_len, down_len;  /* their lengths, in samples (a full swing) */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
@@ -242,7 +248,7 @@ static uint32_t edge(fract32 e, fract32 t, const State *s, fract32 *step)
     return m - 1;
 }
 
-/* A step's end: the next one starts at its first hit; a released note's last step is over, so the gate passes. Either
+/* A step's end: the next one starts at its first hit; a released note's last step is over, so the gate rests. Either
  * way the gate first waits where it is: the note-off or the next note may still come with the next block. */
 static void next_step(State *s)
 {
@@ -264,8 +270,8 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
-/* When the tape switches to this plug (interrupts masked): the gate passes. The OS's ducker is not reset here: the
- * first blocks assume 0 and ramp from there. */
+/* When the tape switches to this plug (interrupts masked): the gate starts open (in the closed mode it closes over its
+ * fall). The OS's ducker is not reset here: the first blocks assume 0 and ramp from there. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)track; (void)arg2; (void)mem; (void)scratch;
@@ -344,7 +350,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t side = clampi(opz_table(KEYS, key, SIDE), SIDE_BOTH, SIDE_PINGPONG);
     int by_p1 = opz_table(KEYS, key, LENGTH) > 0;            /* 0: open while the note lasts; 1: P1's share of a hit */
     uint32_t spacing = hits > 1 ? (uint32_t)opz_mul_q31((fract32)step, k_inv_hits[hits]) : step;
-    fract32 fraction = opz_add_q31(OPZ_ONE / 50, opz_mul_q31(opz_param_q31(params[OPZ_P_P1]), OPZ_ONE / 50 * 49));
+    fract32 p1 = opz_param_bipolar(params[OPZ_P_P1]);       /* -1 .. +1 around byte 128 */
+    fract32 rest_at = p1 > 0 ? FULL : 0;                      /* with no note: open right of the centre, closed left */
+    fract32 fraction = opz_add_q31(OPZ_ONE / 50, opz_mul_q31(opz_abs_q31(p1), OPZ_ONE / 50 * 49));
     uint32_t share = (uint32_t)opz_mul_q31(fraction, (fract32)spacing);   /* P1's share of a hit */
     uint32_t open = by_p1 ? share : spacing;                  /* a hold stays open while its note lasts */
     if (spacing - open <= EDGE) open = spacing;              /* no gap shorter than an edge */
@@ -367,13 +375,20 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
-    /* ---- P2: the edges, from 1 ms to a swell (45 % of P1's share up, 50 % down) ---- */
-    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share) {
-        fract32 sh = opz_param_q31(params[OPZ_P_P2]);
-        int32_t a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
-        int32_t r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
+    /* ---- P2: the edges from 1 ms, scaled to P1's share. Left: a swell (45 % of the share up, 50 % down, or 1 ms down
+     * with swell_fall off); right: 1 ms up, a decay down to a whole share ---- */
+    uint8_t fall = opz_tweak(OPZ_TWEAK_SWELL_FALL) != 0;
+    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share || fall != s->c_fall) {
+        fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]), sh = opz_abs_q31(p2);
+        int32_t a = 0, r;
+        if (p2 > 0) r = opz_mul_q31(sh, (fract32)share);
+        else {
+            a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
+            r = fall ? opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share) : 0;
+        }
         s->c_p2 = params[OPZ_P_P2];
         s->c_share = share;
+        s->c_fall = fall;
         s->up_len = (uint32_t)(a > EDGE ? a : EDGE);
         s->down_len = (uint32_t)(r > EDGE ? r : EDGE);
         s->up = (fract32)opz_div_one_by(s->up_len);
@@ -407,7 +422,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     const fract32 *x = in;
     fract32 *o = out;
     for (uint32_t rest = OPZ_BLOCK_FRAMES; rest;) {
-        fract32 tl = FULL, tr = FULL;
+        fract32 tl = rest_at, tr = rest_at;
         uint32_t n = rest;
         if (s->wait) {                                       /* waiting after a step's end: the gate holds */
             tl = el;

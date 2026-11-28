@@ -1,5 +1,6 @@
-# gater: every byte 0, then 255 (a whole step open, the swell, pan hard right, level 255), on a full-scale sweep at
-# 200 BPM, half gain; every key in a row (one per step), notes 0 and 127, the sequencer stopped near the end.
+# gater: every byte 0 (closed with no note, a whole hit open, the swell), then 255 (passing with no note, a whole hit
+# open, the decay, pan hard right, level 255), on a full-scale sweep at 200 BPM, half gain; every key in a row (one
+# per step), notes 0 and 127, the sequencer stopped near the end.
 tempo 200
 steps 48
 tail 0.5
