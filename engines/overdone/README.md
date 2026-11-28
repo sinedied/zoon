@@ -21,3 +21,11 @@ Clipping lifts the quiet parts between hits, so short passages can still sound l
 Try the workbench loop with P2 at zero first, then stack the OP-Z's own drive (P2) after it.
 
 Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+
+CPU (`opz cycles`): 101 cycles per sample steady and 102 at the worst block with the auto level, 77 with Level
+fixed, every tweak value and a full-scale input included; 1.0 at P1 0. That is under TE's chorus's 116. Each block
+runs three Blackfin assembly passes, each with a C reference that renders the same bits: the tilt, drive and
+clipper; the loudness detector (a 32-bit high-pass, then a 16-bit shelf on both signals at once); and the mix. P1's
+gains are exact every 8 frames and follow a straight line in between. The knob is smoothed, so that is exact to a
+unit or two; only the first block after the engine loads, when P1 jumps from zero, follows the line instead of the
+curve. It uses no pool and 904 bytes of stack.
