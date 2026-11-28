@@ -143,7 +143,6 @@ export function defaultChain(): BenchState["chain"] {
     fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
     fxModels: [...DEFAULT_FX_MODELS],
     mixer: [...DEFAULT_MIXER],
-    tapeLead: true,
     playing: true,
   };
 }
@@ -355,7 +354,6 @@ function parseChain(x: unknown): BenchState["chain"] {
     fxTiming: [int(c.fxTiming?.[0], 0, 23, d.fxTiming[0]), int(c.fxTiming?.[1], 0, 23, d.fxTiming[1])],
     fxModels: [validFxChoice(TRACK.fx1, c.fxModels?.[0]), validFxChoice(TRACK.fx2, c.fxModels?.[1])],
     mixer: d.mixer.map((v, i) => int(c.mixer?.[i], 0, 255, v)),
-    tapeLead: typeof c.tapeLead === "boolean" ? c.tapeLead : d.tapeLead,
     playing: typeof c.playing === "boolean" ? c.playing : d.playing,
   };
 }

@@ -501,8 +501,9 @@ export class WbFx extends LitElement {
 
   /**
    * The effect under test on the tape track: the tape's two pages (P1, P2, filter, reso; FX1 and FX2 sends, pan,
-   * level: no LFO, no dry level on tape), the sequencer's play key, whether the lead (the source) is marked for tape,
-   * the ducker the engine sets (dev/docs/host.md § Tape track), and the tape's 24 keys.
+   * level: no LFO, no dry level on tape), the sequencer's play key, the ducker the engine sets (dev/docs/host.md § Tape
+   * track) and the tape's 24 keys. The lead (the source) is always marked for tape: it feeds the engine, which ducks
+   * it.
    */
   #tape() {
     const s = this.#state.value;
@@ -536,14 +537,6 @@ export class WbFx extends LitElement {
         >
           ${s.chain.playing ? "sequencer: playing" : "sequencer: stopped"}
         </button>
-        <label class="readout">
-          <input
-            type="checkbox"
-            .checked=${s.chain.tapeLead}
-            @change=${(ev: Event) => bench.setTapeLead((ev.target as HTMLInputElement).checked)}
-          />
-          lead marked for tape
-        </label>
         <span class="readout" aria-live="off" title="the ducker the engine set: the marked tracks' dry signal x (1 - ducker)">
           ducker <span id="ducker">–</span>
         </span>

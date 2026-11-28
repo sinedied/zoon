@@ -79,9 +79,6 @@ class BenchProcessor extends AudioWorkletProcessor {
       case "trackNote":
         this.#safe(() => ws?.ws_track_note(m.track, m.note, m.velocity));
         return;
-      case "tapeLead":
-        this.#safe(() => ws?.ws_tape_mask?.(m.marked ? 1 << 5 : 0));
-        return;
       case "transport":
         this.#safe(() => ws?.ws_transport?.(m.playing ? 1 : 0));
         return;

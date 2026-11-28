@@ -547,12 +547,6 @@ export class Bench {
     store.set((s) => ({ chain: { ...s.chain, tempo: t } }));
   }
 
-  /** The lead (source synth, loop) marked for tape or not: what an effect under test on tape gets and ducks. */
-  setTapeLead(marked: boolean): void {
-    this.audio.send({ type: "tapeLead", marked });
-    store.set((s) => ({ chain: { ...s.chain, tapeLead: marked } }));
-  }
-
   /** The sequencer's play key: play from the first step, or stop. */
   setPlaying(playing: boolean): void {
     this.audio.send({ type: "transport", playing });

@@ -15,8 +15,6 @@ export interface ChainSettings {
   fxEngines: [number | null, number | null];
   /** drum, synth, punch, master */
   mixer: number[];
-  /** The lead (the source synth, the loop) is marked for tape: it feeds an effect under test on tape, which ducks it. */
-  tapeLead: boolean;
   /** The sequencer plays (the tempo-synced engines lock to its step and tick) or is stopped. */
   playing: boolean;
 }
@@ -46,7 +44,6 @@ export type ToWorklet =
   | { type: "note"; note: number; velocity: number }
   /** A note on another track (the tape's keys while a source synth has the player's). */
   | { type: "trackNote"; track: number; note: number; velocity: number }
-  | { type: "tapeLead"; marked: boolean }
   | { type: "transport"; playing: boolean }
   | { type: "tapeSteps"; steps: number[] }
   | { type: "param"; track?: number; index: number; value: number }

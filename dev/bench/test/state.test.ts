@@ -296,7 +296,6 @@ describe("state", () => {
       fxTiming: [2, 11] as [number, number],
       fxModels: [99, 13] as [number, number],
       mixer: [100, 90, 48, 200],
-      tapeLead: false,
       playing: false,
     };
     save({ ...initialState(), chain }, storage);

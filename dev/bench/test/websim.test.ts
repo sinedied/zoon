@@ -389,7 +389,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.tape,
       params: [140, 0, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0],
-      chain: { on: true, tempo: 120, tapeLead: true, playing: true },
+      chain: { on: true, tempo: 120, playing: true },
       tapeSteps: steps,
     });
     // each step's median block: the loop's sine plays as the lead (marked for tape); the tracks pass, but step 3 is

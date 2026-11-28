@@ -604,9 +604,7 @@ test.describe("an effect under test", () => {
 });
 
 test.describe("an effect for the tape track", () => {
-  test("plays on tape only: its two pages, the sequencer, the lead marked for tape, the ducker, the keys and the step grid", async ({
-    page,
-  }) => {
+  test("plays on tape only: its two pages, the sequencer, the ducker, the keys and the step grid", async ({ page }) => {
     await open(page, "engines/gater");
     const tape = page.getByRole("region", { name: "tape · gater" });
     await expect(tape).toBeVisible();
@@ -681,7 +679,8 @@ test.describe("an effect for the tape track", () => {
     await transport.click();
     await expect(transport).toHaveAttribute("aria-pressed", "false");
     await expect(tape.locator(".steps button.playing")).toHaveCount(0);
-    await tape.getByRole("checkbox", { name: "lead marked for tape" }).uncheck();
+    // the lead is always marked for tape: no setting for it
+    await expect(tape.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
   });
 });

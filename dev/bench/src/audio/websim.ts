@@ -93,7 +93,6 @@ export function decodeUtf8(b: Uint8Array): string {
   }
   return out;
 }
-const LEAD = 5;
 const ENOSYS = 52;
 const EBADF = 8;
 
@@ -182,8 +181,6 @@ export interface SetupOptions {
     /** A zoon effect linked for FX1/FX2 runs there instead of the model: its plug flags (null: the model). */
     fxEngines?: readonly [number | null, number | null];
     mixer?: readonly number[];
-    /** The lead is marked for tape (the default: every instrument track). */
-    tapeLead?: boolean;
     playing?: boolean;
   };
   /** The tape's 16-step grid (ws_tape_step): a note per step, −1 none. */
@@ -246,7 +243,6 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
     chain.mixer?.forEach((byte, group) => {
       ws.ws_mixer(group, byte);
     });
-    if (chain.tapeLead !== undefined) ws.ws_tape_mask?.(chain.tapeLead ? 1 << LEAD : 0);
     if (chain.playing === false) ws.ws_transport?.(0);
     ws.ws_chain(chain.on ? 1 : 0);
     for (const i of [0, 1]) {
