@@ -14,7 +14,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import {
   type CatalogEntry,
   type EngineManifest,
@@ -184,6 +184,16 @@ export function readCatalog(enginesDir: string, options: CatalogOptions = {}): C
   return find(enginesDir, options).map((f) => f.entry);
 }
 
+const SOURCE = /^(README\.md|[^/]+\/([^/]+\.json|icon\.svg|README\.md)|[^/]+\/(build|dist)\/[^/]+\.engine)$/;
+
+/** Whether `file`, in one of `dirs`, is a file the catalog reads or would read once it exists. */
+export function isCatalogSource(file: string, dirs: readonly string[]): boolean {
+  return dirs.some((dir) => {
+    const rel = relative(dir, file).split(sep).join("/");
+    return !rel.startsWith("..") && SOURCE.test(rel);
+  });
+}
+
 export function catalogPlugin(
   enginesDir = resolve(import.meta.dirname, "../../../engines"),
   testEnginesDir = resolve(import.meta.dirname, "../../../dev/engines/test"),
@@ -193,6 +203,26 @@ export function catalogPlugin(
     name: "zoon-catalog",
     configResolved(config) {
       includeBuilds = config.command === "serve" && config.mode !== "test";
+    },
+    // load() can only watch files that exist: a new icon, build, release or engine folder must reload the catalog too.
+    configureServer(server) {
+      if (!includeBuilds) return;
+      const dirs = [enginesDir, testEnginesDir];
+      server.watcher.add(dirs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reload = (file: string) => {
+        if (!isCatalogSource(file, dirs)) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const client = server.environments.client;
+          const mod = client.moduleGraph.getModuleById(RESOLVED_ID);
+          if (!mod) return;
+          client.moduleGraph.invalidateModule(mod);
+          client.hot.send({ type: "full-reload" });
+        }, 100);
+      };
+      server.watcher.on("add", reload);
+      server.watcher.on("unlink", reload);
     },
     resolveId(id) {
       return id === VIRTUAL_ID ? RESOLVED_ID : undefined;

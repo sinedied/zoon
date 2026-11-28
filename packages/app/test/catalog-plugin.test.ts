@@ -120,4 +120,39 @@ describe("engine catalog", () => {
       ]),
     );
   });
+
+  it("reloads on the dev server when an icon, a build or an engine appears, not on other files", () => {
+    vi.useFakeTimers();
+    const enginesDir = join(tmpdir(), "engines");
+    const testEnginesDir = join(tmpdir(), "dev", "engines", "test");
+    const plugin = catalogPlugin(enginesDir, testEnginesDir);
+    const hook = <T>(h: unknown) => (typeof h === "function" ? h : (h as { handler: T }).handler) as T;
+    hook<(c: unknown) => void>(plugin.configResolved)({ command: "serve", mode: "development" });
+    const listeners: Record<string, (file: string) => void> = {};
+    const sent: unknown[] = [];
+    const invalidated: unknown[] = [];
+    const mod = {};
+    hook<(s: unknown) => void>(plugin.configureServer)({
+      watcher: { add: () => {}, on: (ev: string, fn: (file: string) => void) => (listeners[ev] = fn) },
+      environments: {
+        client: {
+          moduleGraph: { getModuleById: () => mod, invalidateModule: (m: unknown) => invalidated.push(m) },
+          hot: { send: (p: unknown) => sent.push(p) },
+        },
+      },
+    });
+    const reloads = (event: string, ...path: string[]) => {
+      sent.length = 0;
+      listeners[event](join(...path));
+      vi.runAllTimers();
+      return sent.length;
+    };
+    expect(reloads("add", enginesDir, "stage", "icon.svg")).toBe(1);
+    expect(reloads("add", enginesDir, "stage", "build", "stage.engine")).toBe(1);
+    expect(reloads("unlink", testEnginesDir, "host_probe", "dist", "host_probe.engine")).toBe(1);
+    expect(reloads("add", enginesDir, "stage", "build", "sim", "renders", "a.wav")).toBe(0);
+    expect(reloads("add", tmpdir(), "elsewhere", "icon.svg")).toBe(0);
+    expect(invalidated).toEqual([mod, mod, mod]);
+    vi.useRealTimers();
+  });
 });
