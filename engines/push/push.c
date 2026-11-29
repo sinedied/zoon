@@ -436,7 +436,7 @@ static const int8_t k_attack[3] = { OPZ_TWEAK_ATTACK_LOW, OPZ_TWEAK_ATTACK_MID, 
 static const int8_t k_release[3] = { OPZ_TWEAK_RELEASE_LOW, OPZ_TWEAK_RELEASE_MID, OPZ_TWEAK_RELEASE_HIGH };
 static const int8_t k_makeup[3] = { OPZ_TWEAK_GAIN_LOW, OPZ_TWEAK_GAIN_MID, OPZ_TWEAK_GAIN_HIGH };
 
-/* The constants the tweaks give (on the OP-Z: once, in init; in the workbench: every block, as they move). */
+/* The constants the tweaks give (on the OP-Z: once, in init; in the lab: every block, as they move). */
 static void constants(State *s)
 {
     s->k = onepole(opz_tweak(OPZ_TWEAK_XLOW)) << 16 | onepole(opz_tweak(OPZ_TWEAK_XHIGH));

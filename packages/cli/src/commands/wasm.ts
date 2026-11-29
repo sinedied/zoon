@@ -7,7 +7,7 @@ import { buildWasm, wasmPath } from "../engine/wasm.ts";
 const usage = `usage: opz wasm <engine-dir> [--source <synth-dir>] [--fx1 <fx-dir>] [--fx2 <fx-dir>] [-o out.wasm] [--json]
 
 Build the engine with zoon's model of the OP-Z host as one WebAssembly module (make -C dev/sim wasm), for the
-engine workbench (npm run bench). The host is the same code as opzsim, so it plays the same bits; its tweaks
+engine lab (npm run lab). The host is the same code as opzsim, so it plays the same bits; its tweaks
 (plug.json "tweaks", dev/sdk/include/opz_tweak.h) are live: the page sets them while the engine plays.
 Writes <engine-dir>/build/wasm/<name>.wasm. Needs clang with wasm32, wasm-ld and a WASI sysroot
 (brew install llvm lld wasi-libc wasi-runtimes; dev/sim/README.md).
@@ -22,7 +22,7 @@ Writes <engine-dir>/build/wasm/<name>.wasm. Needs clang with wasm32, wasm-ld and
 exit: 0 built, 1 compile or link failed, 2 usage, 3 no WebAssembly toolchain`;
 
 export default {
-  summary: "build an engine with the host model as WebAssembly, for the workbench (npm run bench)",
+  summary: "build an engine with the host model as WebAssembly, for the lab (npm run lab)",
   usage,
   run: (args) =>
     guard(usage, () => {

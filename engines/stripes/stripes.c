@@ -22,7 +22,7 @@ typedef struct State {
     fract32 mix, rate, damp[4]; /* the filter's share, and its step a block on a switch */
     int32_t dry_avg, wet_avg; /* mean |x| >> 8 a block, smoothed over ~0.4 s */
     uint32_t makeup;          /* Q16, after the x8 input headroom */
-    /* From the tweaks (constants on the OP-Z, worked out in init; in the workbench again when one moves). */
+    /* From the tweaks (constants on the OP-Z, worked out in init; in the lab again when one moves). */
     int32_t tweaks[6];        /* the Low, High, Width, Resonance, Darken and Fade they are for */
     fract32 f2, q, b;         /* the filter's 2f and q (at half scale), its one-poles' 1 - a */
     int32_t span;             /* log2(High / Low), Q16 */

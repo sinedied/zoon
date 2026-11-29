@@ -5,7 +5,7 @@ Each grain replays the mix from about 40 or 53 ms earlier, alternating, includin
 playing. Grains always follows the live mix: it never holds or loops, so it falls silent shortly after the music
 stops. It joins about 56 ms after leaving zero, once its buffer holds the longest lag.
 
-Workbench tweaks, whose defaults give the sound above:
+Lab tweaks, whose defaults give the sound above:
 
 - **Grain Time** (12–60 ms, default 40) sets the grain length, from a buzz to distinct fragments.
 - **Sync** (off, 1/16, 1/32, 1/64; default 1/64) replaces Grain Time with a note length at the OP-Z's tempo; a new grain starts

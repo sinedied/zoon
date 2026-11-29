@@ -115,8 +115,8 @@ reading the OS's code, not from an OP-Z. If a mode does nothing on the unit, ret
   (unused: 100), `level` (dB, −24 → +6; 0, the 808's own balance, but the clap −3 and the boom and reversed kicks −2:
   headroom), `choke` (none, closed, open), `transient` (the colour of Attack's transient: the kicks 2 kHz, toms 3 → 3.5,
   rim 3.5, clap 4.5, SD 5, metal 4), `tr_level` (its level: −6 dB, the clap −9, whose own noise masks it and adds to
-  its peaks). The boom page reads the level and transient of the boom's row (its first key). Live in the workbench
-  (`npm run bench`, the **tables** section, following the key you play).
+  its peaks). The boom page reads the level and transient of the boom's row (its first key). Live in the lab
+  (`npm run lab`, the **tables** section, following the key you play).
 - Tweaks ([plug.json](plug.json) `"tweaks"`): `level` (134 %, to 200: a plain BD as loud as nioh's), `accent` (4 dB, 0 →
   14: the most a full accent adds to a hit's loudness; 14 keeps every 808 rise, 0 leaves only the accent's sound),
   `choke` (47 ms: how fast a closed hat cuts an open one,

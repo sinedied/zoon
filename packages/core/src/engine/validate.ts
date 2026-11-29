@@ -203,7 +203,7 @@ function checkKnob(
   return range;
 }
 
-/** Checks `plug.json` "tweaks": integer constants the workbench tunes live (dev/sdk/include/opz_tweak.h). */
+/** Checks `plug.json` "tweaks": integer constants the lab tunes live (dev/sdk/include/opz_tweak.h). */
 export function validateTweaks(tweaks: unknown): Validation {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -217,7 +217,7 @@ export function validateTweaks(tweaks: unknown): Validation {
 }
 
 /**
- * Checks `plug.json` "tables": rows × integer columns the workbench edits live (dev/sdk/include/opz_tweak.h): names,
+ * Checks `plug.json` "tables": rows × integer columns the lab edits live (dev/sdk/include/opz_tweak.h): names,
  * columns as tweaks without a default, one label per row, every value an integer within its column, the limits
  * (TABLE_LIMITS).
  */

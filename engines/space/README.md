@@ -15,7 +15,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 | Plug id | 62914, version 11 (version 1's sound; 2 to 9 were the hardware bisection's builds, 10 cleared the pool in `init`, 11 survives the OS zeroing it: [On hardware](#on-hardware)) |
 | P1 **space** | the decay, 0.2 s to 30 s (RT60 at the loop filters' peak, the same in every mode and tone: see [Decay](#decay)), and the size, 5 to 125 ms, together, the tank's size growing faster (below); the echoes' level rises over its first half |
 | P2 **tone** | 0 to 128: the loop's low-pass, 2 to 16 kHz (9.9 kHz at most: the tank runs at 22.05 kHz), the lines' modulation (0.5 to 1.6 ms deep, 0.5 to 1 Hz: rebonze's 0.25 ms and 0.25 Hz rang metallic) and a tilt of the wet level; 129 to 255: the **grit** rising, the tone at its brightest to 192, then darkening back to its bottom at 255 (the low-passes and the tilt; the modulation stays at its top) (see [Grit](#grit)) |
-| Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the workbench. As TE's delay and fdnreverb, every note on the track sets the timing's flag (the key's LED), the plug switch's included, and keys 53–76 the timing |
+| Keys | notes 53–76 on the FX track latch, in the FX timing, a bank and a blur: keys 0–7 plain, 8–15 halo up, 16–23 halo down (see [Halo](#halo)); blur = (key mod 8) / 7, 0 to 100 % in eight even steps (a fresh pattern's 5 is plain, 71 %): the diffuser's share of the tank input, the tank allpasses' gain (0.7 × blur), the diffuser's spread (at full blur 4 × rebonze's size, at least 200 ms), a shorter wait before the tail and the echoes fading out: 1, 0.66, 0.31 at keys 0, 1, 2 of a bank, none from 3. plug.json's `doc.keys` names them, for the engines page and the lab. As TE's delay and fdnreverb, every note on the track sets the timing's flag (the key's LED), the plug switch's included, and keys 53–76 the timing |
 | LFO | on P1 it moves the space: the tank glides, so the tail's pitch wobbles with the size (see [Moving space and blur](#moving-space-and-blur)); on P2 the tone and the grit |
 | Pan | the return's left/right balance, as TE's effects. FX1/FX2 pin it to centre: only the track's LFO moves it |
 | Level | output level × the FX track's mixer level and mute. FX1/FX2 pin it to full: only the track's LFO moves it |
@@ -23,7 +23,7 @@ from clear echoes leading into the tail to a swell into a dense wash.
 | Output | wet only: the OS adds the dry signal by the FX track's dry level (byte 12, 255 in the preset) |
 | Memory | asks for 256 KB on either track (`memRequest`), uses 244 KB: the stereo input line (79 KB), the diffuser's banks (72 KB), the tank's four lines (63 KB, 32-bit) and allpasses (8 KB), the halo's source (9 KB) and smear (6 KB), the echoes' dip tables (4 KB); a mark at each end (the OS may zero the pool: [On the OP-Z](#on-the-op-z)) |
 | CPU | settled, plain: 236 cycles per sample at P1 0, 289 at P1 255 with the echoes (keys 0–2 of a bank), 238 without (keys 3–7); the grit +7, the halo +18: 314 at the most (P1 255, P2 255, key 8 or 16). While space or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and keys) (`opz cycles`, every key). On the OP-Z: 400 to 499 (a meter build, version 2). Under TE's `fdnreverb` (~398, [cpu.md](../../dev/docs/cpu.md)), over its `reverb` (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). The marks' check adds ~0.5; a rebuild after the OS zeroed the pool takes one block of 140, silent. Pool traffic: ~6,000 accesses to 386 lines (12 KB) per block, 16× `rebound`'s; 8.6 KB written at most; the pool cleared in `init` (244 KB) |
-| Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms, 0.25 to 1.5: past it the depth wraps) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the workbench |
+| Tweaks | `grit_low` (32 semitones): the grit's lowest rate; `mod_depth` (0.5 ms, 0.25 to 1.5: past it the depth wraps) and `mod_rate` (500 mHz): the modulation at tone 0. Live in the lab |
 
 Space sets the decay as rebonze does, exponentially, but the size grows faster: rebonze's size (5 × 25^space ms) at
 mid space is 25 ms, metallic with four lines ringing several seconds. Its exponent is bent to 1 − (1 − space)²; the
@@ -40,7 +40,7 @@ quieter mid-way than with rebonze's sizes.
 Presets ([presets.json](presets.json)): `space` (P1 200, about 107 ms and 10 s; P2 120, near the brightest tone),
 `bathroom` (P1 96, 36 ms and 1.3 s; P2 90; the filter at 168), `old chapel` (P1 220, 118 ms and 15 s; P2 148, a
 touch of grit; filter 158) and `dark cave` (P1 244, 24 s; P2 40, dark). An FX track applies only the first, slot 0
-index 0, when the plug is chosen: the others are for the workbench.
+index 0, when the plug is chosen: the others are for the lab.
 
 Tests ([tests/](tests/)): `basic` (clicks into the preset), `space` (swept 0 to 255), `tone` (0 to 128), `grit` (128
 to 255 on a held saw, darkening from 192), `blur` (keys 0, 2, 4, 5, 7), `echoes` (key 0), `decay` (the longest space), `sleep` (the tail
@@ -164,7 +164,7 @@ passes above ~10 kHz.
   limit cycles), 16 × 16 and 32 × 16 multiplies; coefficients per 64-frame block; the LFOs per block, ramped across it.
 - The steady loops are Blackfin assembly, software pipelined around the processor's parallel issue (a multiply or
   ALU operation beside two loads or stores per cycle), each with a C reference giving the same bits (the simulator
-  and the workbench run the C; `--define SPACE_NO_ASM` builds them for the device too, the same bits at ~750 cycles per
+  and the lab run the C; `--define SPACE_NO_ASM` builds them for the device too, the same bits at ~750 cycles per
   sample at the worst block: a bench tool). The allpasses' one-sample glides run in C, one line per block. The grit and the
   halo are five more kernels, run only when on.
 - The slot is 10 KB, 44 bytes free: the tone's three tables have 33 points (within 0.2 % of the 65-point curves), the

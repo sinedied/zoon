@@ -33,7 +33,7 @@ on a broken rule.
   `cb->updateParametersADSR(env, params[2], params[3], params[4], params[5])` **every block** with the raw words (it
   is the only place a note-off reaches the voice); multiply by `env->level` per sample. A voice is freed only when the
   envelope reaches stage 0, so own envelopes must still get there (and fade within ms in stage 5).
-- **No clicks** (`ph3` v4 clicked on the OP-Z, not on the bench: a sequencer steals, kills and switches more):
+- **No clicks** (`ph3` v4 clicked on the OP-Z, not in the lab: a sequencer steals, kills and switches more):
   - The OS's release, steal and kill fades (stage 4, 5; ~7 ms) act where the engine applies `env->level`. Applied
     **before a nonlinearity** (a drive, a clip), they get squashed: the voice stops loud. Fade the output after it
     too, once the gate is off, down to 0 at the level the OS frees the voice (`0x0010624D`, −66 dB), including the

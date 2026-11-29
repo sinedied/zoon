@@ -26,7 +26,7 @@ snares; a shorter gate), `boom` (P2 225, 3 semitones down: driven, long, the ful
 ## The sound as data: tables and tweaks
 
 The kit and P2's paths live in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)):
-constants on the OP-Z, live knobs in the workbench (`npm run bench`, the **tables** section, where the kit follows the
+constants on the OP-Z, live knobs in the lab (`npm run lab`, the **tables** section, where the kit follows the
 key you play), saved back into plug.json with **save as defaults**. Then run `opz sim`, listen, `golden`, `check`,
 `crashcheck` and `cycles` again.
 

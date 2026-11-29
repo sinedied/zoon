@@ -1,4 +1,4 @@
-# shön: what clicks on an OP-Z and not on a bench. A mono bass at high resonance with the envelope wide open: every note
+# shön: what clicks on an OP-Z and not in the lab. A mono bass at high resonance with the envelope wide open: every note
 # steals the voice before it (the OS's ~7 ms fade), the filter's tail must fade with it; under a held note, P1 jumps
 # across its waypoints and release jumps across the sub zones; then short notes in hold (41 ms release) at full
 # resonance, the filter low.

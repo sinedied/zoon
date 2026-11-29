@@ -46,7 +46,7 @@ can't target CHARACTER (only attack on that page); it can target P1 and P2.
 ## The sound as data: tables and tweaks
 
 The voicing lives in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
-constants on the OP-Z, live in the workbench (`npm run bench`, the **tables** section), saved back with **save as
+constants on the OP-Z, live in the lab (`npm run lab`, the **tables** section), saved back with **save as
 defaults**. Then run `opz sim`, listen, `golden`, `check`, `crashcheck` and `cycles` again.
 
 - **models**, one row per octave page: the punch sweep (`sweep1` semitones, `t1` time constant), the boom sweep

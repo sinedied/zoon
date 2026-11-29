@@ -1,5 +1,5 @@
 /*
- * opz_tweak.h — hidden "tweak" parameters: engine constants you tune by ear in the workbench (packages/lab).
+ * opz_tweak.h — hidden "tweak" parameters: engine constants you tune by ear in the lab (packages/lab).
  *
  * A real OP-Z engine has two knobs, P1 and P2. Tweaks are the numbers behind them (voice count, curves, ranges) that
  * you would otherwise edit and rebuild one at a time. List them in plug.json:
@@ -13,12 +13,12 @@
  *
  *   - on the OP-Z and in opzsim it is the default from plug.json, a compile-time constant: the compiler folds it into
  *     the code, so a tweak costs no memory and no cycles, and golden renders stay deterministic;
- *   - in the workbench's WebAssembly build (OPZ_TWEAKS_LIVE) it reads a table the page writes while the engine plays
+ *   - in the lab's WebAssembly build (OPZ_TWEAKS_LIVE) it reads a table the page writes while the engine plays
  *     (websim.c, ws_tweak), clamped to min..max.
  *
  * So read tweaks per block (or per note) and derive what the sample loop needs there: a live tweak is a memory load,
  * and anything you compute from it per sample (a division above all) is paid for on the device too. When the sound is
- * right, bake the values into plug.json (the workbench writes them) and they become the device's constants.
+ * right, bake the values into plug.json (the lab writes them) and they become the device's constants.
  *
  * Tables are the same for rows of values (one sound per key, a waypoint per model…): plug.json "tables" lists each
  * table's row labels, its columns (as tweaks, without a default) and the values. Read a cell with
@@ -27,7 +27,7 @@
  *     int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_HZ); // the same with the column as a number (a loop)
  *
  *   - on the OP-Z and in opzsim a constant array (int16_t when every column's range fits, else int32_t) in the slot;
- *   - in the workbench a live table the page edits (ws_table), like the tweaks.
+ *   - in the lab a live table the page edits (ws_table), like the tweaks.
  * The row is not checked: keep it below OPZ_TABLE_<NAME>_ROWS (render() can run while onNoteOn is half done). Read
  * tables per note or per block, as tweaks.
  *
@@ -48,7 +48,7 @@
 #error "opz_tweak_defs.h is missing: build with the dev CLI (npm run opz -- sim|build|wasm), which generates it from plug.json"
 #endif
 
-/* The size of the workbench's live table (packages/core MAX_TWEAKS). */
+/* The size of the lab's live table (packages/core MAX_TWEAKS). */
 #define OPZ_TWEAK_MAX 32
 
 /* A header generated before tables existed has none. */

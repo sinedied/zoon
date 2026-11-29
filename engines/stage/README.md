@@ -10,21 +10,21 @@ off the right, so folding the output to mono gives back the original mix bit for
   four allpass filters of 3–11 ms with prime lengths, like a small room's early reflections, so even a mono mix opens
   up. Each channel gets a dense, room-like ripple instead of the regular notches a plain short delay makes.
 
-Workbench tweaks:
+Lab tweaks:
 - **Width** (100–400 %, default 250 %): the side signal at half P1 and up; 100 % leaves it as it is.
 - **Space** (0–100 %, default 80 %): the diffuse side at full P1.
 - **Size** (25–100 %, default 65 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
 - **Crossover** (40–400 Hz, default 220 Hz): the widening and Space fade out below it, 12 dB per octave, so the
   bass stays centred.
 
-A mostly mono mix, like the workbench loop, barely changes over the first half; Space is what widens it. A mono speaker
+A mostly mono mix, like the lab loop, barely changes over the first half; Space is what widens it. A mono speaker
 or a mono output can't reveal any of it: try headphones, or speakers set well apart.
 
-Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
 
 CPU (`opz cycles`): 98 cycles per sample steady, 108 at the worst block, a full-scale input and every tweak value
 included; 1.1 at P1 0. That is under TE's chorus's 116. Each block runs three passes, each a Blackfin assembly loop
 with a C reference that renders the same bits: the high-passed side and mid, the four allpass filters (each on a
 line exactly as long as its delay, in circular addressing), then the mix. Per block it makes 256 reads and 256 writes
 to its 8 KB of lines in the pool, about 36 distinct 32-byte lines (the chorus makes 576 accesses to about 45).
-In the workbench, moving Size restarts the lines: Space drops out for up to 11 ms.
+In the lab, moving Size restarts the lines: Space drops out for up to 11 ms.

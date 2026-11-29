@@ -20,7 +20,7 @@
  * clip, a bit and rate crusher, a one-pole tone filter, the clean body mixed back in parallel and a make-up gain; the
  * drum envelope (the green page as attack, hold, decay, the model's curve) and level, pan, velocity last.
  *
- * The sound is data in plug.json's tables, constants on the OP-Z and live in the workbench (dev/sdk/README.md
+ * The sound is data in plug.json's tables, constants on the OP-Z and live in the lab (dev/sdk/README.md
  * § Tables): "models" (one row per model), "p2" (P2's punch and boom ends per model, added to the model) and
  * "character" (five waypoints per model at 0, 64, 128, 192 and 255, linear between). Every hit is the same sample for
  * sample: the phases, filters and noise restart at each note.

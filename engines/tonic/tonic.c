@@ -14,7 +14,7 @@
  * Six models share one voice: a tone (two sines, the second at an interval, with an exponential pitch sweep), a
  * source into a state-variable filter (white noise, or six or two square oscillators at the TR-808's ratios blended
  * with noise), their own exponential decays, and a soft-clip drive. The sounds are data, in plug.json's tables
- * (dev/sdk/README.md § Tables), constants on the OP-Z and live in the workbench: "kit", one patch per key, read at
+ * (dev/sdk/README.md § Tables), constants on the OP-Z and live in the lab: "kit", one patch per key, read at
  * the hit; "zones", each model's P2 path, the modifiers at P2 = 0, 85, 170 and 255. The few numbers around them are
  * tweaks: the output level, the choke's fade, a clap's bursts, the silence a voice ends at.
  *

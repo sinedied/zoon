@@ -2,7 +2,7 @@
  * Hidden tweak parameters and tables (plug.json "tweaks" and "tables", dev/sdk/include/opz_tweak.h): generates
  * opz_tweak_defs.h into the engine's build/gen/ before every build, so `opz_tweak(OPZ_TWEAK_<NAME>)` and
  * `opz_table(NAME, row, COLUMN)` compile to plug.json's values on the device and in opzsim, and to live tables in the
- * workbench's WebAssembly build.
+ * lab's WebAssembly build.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -57,7 +57,7 @@ export function tweakHeader(tweaks: readonly TweakDef[] = [], tables: readonly T
   const values = tweaks.map((t) => cInt(t.default));
   lines.push(`#define OPZ_TWEAK_DEFAULTS { ${values.length ? values.join(", ") : "0"} }`);
 
-  /* tables: sizes, offsets in the workbench's live table, column indices, then the values as constants */
+  /* tables: sizes, offsets in the lab's live table, column indices, then the values as constants */
   let offset = 0;
   const all: string[] = [];
   lines.push("", `#define OPZ_TABLE_COUNT ${tables.length}`);
@@ -99,7 +99,7 @@ export function tweakHeader(tweaks: readonly TweakDef[] = [], tables: readonly T
 
 /**
  * build/gen/ of an engine, with a fresh opz_tweak_defs.h (rewritten only when it changes, to keep make quiet). Written
- * to a temporary file and renamed over it: a build running meanwhile (the workbench builds an engine more than once at
+ * to a temporary file and renamed over it: a build running meanwhile (the lab builds an engine more than once at
  * a time) reads the old header or the new one, never half of it.
  */
 export function writeTweakHeader(e: EngineDir): string {

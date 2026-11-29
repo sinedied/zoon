@@ -11,7 +11,7 @@
  *   2 beeps  the bit set, the tie rounded up
  *   3 beeps  the bit clear, yet the tie rounded up
  *   4 beeps  the bit set, yet the tie rounded to even
- * The host build (opz sim, the workbench) has no asm: one beep. P1 and P2 do nothing; the pitch doesn't move the tone.
+ * The host build (opz sim, the lab) has no asm: one beep. P1 and P2 do nothing; the pitch doesn't move the tone.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

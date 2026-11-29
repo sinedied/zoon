@@ -21,7 +21,7 @@ gain keeps the level.
 | Memory | none (`memRequest` 0), 92-byte state |
 | CPU | `opz cycles` (target 150, 200 at the worst): **over budget**, about 210–290 cycles per sample (the fuzz and its gate the most), 32 when off |
 
-The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
+The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24):
 
 | Key | Type | Key | Type |
 |---|---|---|---|
@@ -53,7 +53,7 @@ its range on the overdrive, fuzz, bitcrusher and downsampler), `character` (P2 a
 note), `timing` (an FX timing outside the keys plays the default) and `extremes` (every byte 0 and 255, every key,
 notes 0 and 127, 200 BPM, half gain).
 
-In the workbench (`npm run bench`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
+In the lab (`npm run lab`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
 step plays the last key tapped: put a key on step 1 and another later to switch types within the pattern) and the
 ducker.
 

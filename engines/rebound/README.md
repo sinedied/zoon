@@ -26,7 +26,7 @@ the presets), which an engine can't change. For hold to play the loop alone, set
 each track's dry signal into rebound (`dry × (1 − send²)`: gone at a full send, three quarters left at half), so the
 tracks only sound through the echoes, and at P1 255 only the loop sounds.
 
-Tweaks (plug.json, live in the workbench; constants on the device):
+Tweaks (plug.json, live in the lab; constants on the device):
 
 | Tweak | Default | |
 |---|---|---|

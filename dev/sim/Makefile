@@ -132,7 +132,7 @@ wasm-check:
 # linked the same way (opzfx1_*, opzfx2_*) to run on FX1 and FX2 beside the engine under test (ws_fx_engine); the
 # same engine may be linked for both.
 # Every build works in its own temporary folder next to OUT and moves the module over OUT once linked: builds running
-# at the same time (the workbench rebuilds an effect alone and with a source synth) never share a file, a failed build
+# at the same time (the lab rebuilds an effect alone and with a source synth) never share a file, a failed build
 # keeps the last good module, and a reader never sees a half-written one.
 rename = -DinitModule=$(1)_initModule -Dinit=$(1)_init -DonNoteOn=$(1)_onNoteOn -DonNoteOff=$(1)_onNoteOff \
          -Drender=$(1)_render -DrenderFX=$(1)_renderFX

@@ -265,7 +265,7 @@ void host_set_param(int track, int index, int byte);
  * l/r is the OP-Z's output after the master stage; else the engine's tracks summed (or the effect's output). */
 void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r);
 
-/* The OS chain for the WebAssembly workbench and tests (also set by scenario directives). */
+/* The OS chain for the WebAssembly lab and tests (also set by scenario directives). */
 void host_chain(int on);                        /* the OS's chain after the engines on/off (resets its state) */
 void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth, 2 punch, 3 master (default 128) */
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */

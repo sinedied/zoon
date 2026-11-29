@@ -5,7 +5,7 @@ One-knob record wear for the whole mix, including the FX returns. **P1 Wear** ad
 - **0–128:** Ramp up the squash and the band-limit (the top rolled off, the bass in mono). No wow, flutter, or
   crackle.
 - **129–192:** Ramp up wow and flutter. The squash and the band stay at their set maximums; no crackle.
-- **193–255:** Ramp up crackle while the sequencer plays (the loop in the Workbench). The squash, the band, wow, and
+- **193–255:** Ramp up crackle while the sequencer plays (the loop in the Lab). The squash, the band, wow, and
   flutter stay at their set maximums even when stopped.
 
 The [303 VinylSim](https://static.roland.com/manuals/sp-404mk2_reference_v550/en-US/7984244378561675.html)
@@ -39,7 +39,7 @@ The band's tweaks:
 - **Top:** a one-pole low-pass (6 dB/oct), closing from open at Wear 0 to its cutoff at Wear 128 (10.3 kHz).
 - **Mono:** the side signal below it is taken out, with Wear's first half, as a record is cut (150 Hz; 0 off).
 
-On the Workbench loop at Wear 128, the crest factor drops from 10.9 to 10.4 dB (denser), yet the hits stand out
+On the lab's loop at Wear 128, the crest factor drops from 10.9 to 10.4 dB (denser), yet the hits stand out
 from their body a little more than dry (6.4 dB against 5.9). The gain moves by about 3.5 dB on each hit and swells
 back between them. The mix comes out 2.3 dB louder, the mids (0.5–2 kHz) come forward by about 1.3 dB, the low end
 drops 0.5 dB, and 8 kHz drops 1.1 dB. A high-pass at the bottom was tried and left out: even
@@ -59,7 +59,7 @@ The crackle's tweaks:
 Try Wear 128 on a drum break with P2 and punch off to hear just the squash and the band. Above 192, set the separate
 **Wow** and **Flutter** tweaks to zero to hear the crackle without pitch wobble.
 
-Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
 
 CPU (`opz cycles`): 101 cycles per sample steady, 116 at the worst block (Wear jumping) and 117 at the costliest tweak
 values (Wow at 1 %, Flutter at 0, or the crackle's extremes), a full-scale input included; 1.2 at P1 0. That is up to 1

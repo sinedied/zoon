@@ -17,7 +17,7 @@ gritty, robotic texture on drums. The 2001 patent adds a one-pole low-pass insid
 upper bands. Here that's **Darken**, which also pulls the upper bands slightly flat. This is an implementation of the
 published structure, not Roland's code.
 
-Workbench tweaks:
+Lab tweaks:
 - **Low** and **High** (44 Hz–8 kHz, default 48 Hz and 880 Hz) set the band spacing where P1's sweep starts and
   ends, like Roland's SBF types with their ranges. High below Low sweeps down.
 - **Width:** higher is narrower bands that ring longer, as Roland's WIDTH. **Resonance** adds peaks at the band edges,
@@ -31,7 +31,7 @@ Workbench tweaks:
   the mix is quiet. Fixed uses a makeup computed from width and resonance. With fixed makeup, wide spacing passes the
   kick's sub-bass through the band at 0 Hz and gets louder.
 
-Workbench listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
 
 CPU (`opz cycles`): 99 cycles per sample steady, 111 at the worst block (a block of the on/off fade, P1 moving), every
 tweak value and a full-scale input included; 2.4 at P1 0. That is under TE's chorus's 116. Each block runs
@@ -41,5 +41,5 @@ Blackfin assembly passes, each with a C reference that renders the same bits:
 - the output: the filter plus Original, added in the same accumulators, through the knee; during the on/off fade, then the
   crossfade from the dry mix at 16-bit gains.
 
-The filter's tweak-derived values are worked out in `init` (and again in the workbench when a tweak moves). Lines read
+The filter's tweak-derived values are worked out in `init` (and again in the lab when a tweak moves). Lines read
 as silence until written, from 16 bytes of zeros: nothing is ever cleared.

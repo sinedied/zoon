@@ -1,5 +1,5 @@
 /*
- * websim.c — the host model with one engine linked in, as a WebAssembly reactor for the engine workbench (packages/lab)
+ * websim.c — the host model with one engine linked in, as a WebAssembly reactor for the engine lab (packages/lab)
  * and other in-browser previews (make -C dev/sim wasm). Same host code as opzsim, so the audio is bit-identical.
  *
  * The page calls _initialize, optionally ws_tweak and ws_table for the tweaks and tables, then ws_setup once; then per
@@ -197,7 +197,7 @@ WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
     host_event(&s_sc, &ev);
 }
 
-/* ---- the tape's step grid (the workbench's 16 steps) ------------------------------------------------------------- */
+/* ---- the tape's step grid (the lab's 16 steps) ------------------------------------------------------------- */
 
 /* A note per step (-1 none) played on the tape track while the sequencer runs: each step's note starts with the step
  * and ends with it, as a one-step note of the OP-Z's sequencer. */

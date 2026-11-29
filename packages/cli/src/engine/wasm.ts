@@ -1,4 +1,4 @@
-/** The WebAssembly build: the engine linked with the host model (dev/sim/wasm/websim.c) for the workbench. */
+/** The WebAssembly build: the engine linked with the host model (dev/sim/wasm/websim.c) for the lab. */
 
 import { join } from "node:path";
 import type { EngineDir } from "./engine-dir.ts";

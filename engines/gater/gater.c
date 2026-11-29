@@ -39,7 +39,7 @@
  *
  * Integers only, no division in the sample loop, 200-byte state, no buffer. The sample loops are Blackfin asm (the
  * bus's soft clip and the gate in seven instructions a sample) with a C twin that gives the same bits for the simulator
- * and the workbench.
+ * and the lab.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

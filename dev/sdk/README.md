@@ -11,7 +11,7 @@ in [engines/](../../engines/README.md).
 | [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with zoon's knob mapping |
 | [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, gain, hard and soft clip, sine folder, bit crusher |
-| [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the workbench, compiled to plug.json's values on the device |
+| [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the lab, compiled to plug.json's values on the device |
 | [templates/](templates/) | `synth`, `drum`, `fx`, and `master` (an in-place effect for the master track, `opz new --master`): `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, zoon's range and allocations |
@@ -28,8 +28,8 @@ npm run opz -- build engines/mysynth      # build/mysynth.engine for the OP-Z, s
 npm run opz -- crashcheck engines/mysynth # what would crash an OP-Z, in the Blackfin simulator
 npm run opz -- cycles engines/mysynth     # Blackfin cycles per sample against the CPU budget
 npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine for the app
-npm run opz -- wasm engines/mysynth       # the engine + host model as WebAssembly (what the workbench plays)
-npm run bench                             # the engine workbench: play and tune it in the browser (packages/lab)
+npm run opz -- wasm engines/mysynth       # the engine + host model as WebAssembly (what the lab plays)
+npm run lab                               # the engine lab: play and tune it in the browser (packages/lab)
 ```
 
 Every command prints `--help`, takes `--json` where it reports, and exits 0 (ok), 1 (failed), 2 (usage) or 3 (no
@@ -172,7 +172,7 @@ FX1/FX2 effect gets the sends squared (as TE's delay); never `0x02`. A preset is
 ## Tweaks
 
 An engine has two knobs, but many numbers behind them (voice count, curves, ranges). **Tweaks** are those numbers,
-tuned by ear in the workbench (`npm run bench`) while the engine plays, then frozen into the device build. List them
+tuned by ear in the lab (`npm run lab`) while the engine plays, then frozen into the device build. List them
 in `plug.json` (at most 32, integers):
 
 ```json
@@ -183,7 +183,7 @@ in `plug.json` (at most 32, integers):
 ```
 
 `name` (lowercase, digits, `_`), `default`, `min`, `max` are required; `step`, `unit`, `labels` (one per value),
-`decimals` (0–3: `2200` with 1 reads `220.0`) and `description` only change how the workbench shows them. Read them through
+`decimals` (0–3: `2200` with 1 reads `220.0`) and `description` only change how the lab shows them. Read them through
 [include/opz_tweak.h](include/opz_tweak.h):
 
 ```c
@@ -193,11 +193,11 @@ int32_t n = opz_tweak(OPZ_TWEAK_VOICES);   /* per block or per note, never per s
 
 The dev CLI generates `opz_tweak_defs.h` (`OPZ_TWEAK_<NAME>` indices and the defaults) into `build/gen/` before every
 build. On the OP-Z and in opzsim `opz_tweak()` is the default, a constant the compiler folds: no memory, no cycles,
-and golden renders don't move when you play with the workbench. In the workbench's WebAssembly build
+and golden renders don't move when you play with the lab. In the lab's WebAssembly build
 (`-DOPZ_TWEAKS_LIVE`, `opz wasm`) it reads a table the page writes (`ws_tweak`). Two rules follow: derive everything
 the sample loop needs from tweaks per block (a live value is a memory load, and a division computed from it is a
 division on the device too), and accept every value from `min` to `max`. P1 and P2 can act as macros over tweaks
-(P1 sweeps a range whose ends are tweaks). When the sound is right, the workbench writes the values back into
+(P1 sweeps a range whose ends are tweaks). When the sound is right, the lab writes the values back into
 `plug.json` as the new defaults; re-run `opz sim` and `opz golden` (the device sound changed). A release may keep
 them (their defaults are the device's constants) or bake them in: replace each `opz_tweak()` with its constant and
 drop `"tweaks"` (the goldens must not move).
@@ -228,7 +228,7 @@ When the hidden numbers come in rows (one sound per key, a waypoint per model…
 ```
 
 `name` as a tweak's (`tweak`, `table` and `col` are reserved), one label per row, the columns as tweaks without a
-default, `values[row][column]` within each column's range; `description` and `follow` only change the workbench:
+default, `values[row][column]` within each column's range; `description` and `follow` only change the lab:
 with `"follow": "key"` it shows the row of the last drum key played, `(note − 53) mod 24` (24 rows), else a row menu.
 Read a cell through [include/opz_tweak.h](include/opz_tweak.h):
 
@@ -241,7 +241,7 @@ int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_TONE_T);  /* the column as a numb
 The dev CLI generates the sizes (`OPZ_TABLE_KIT_ROWS`, `_COLS`), the column indices (`OPZ_COL_KIT_HZ`) and the
 values into the same `opz_tweak_defs.h`. On the OP-Z and in opzsim a table is a constant array in the slot (`int8_t`
 or `int16_t` when every column's range fits, else `int32_t`): no more than the C table it replaces, no cycles beyond the load. In
-the workbench it is live (`ws_table`): the **tables** section shows a row's columns as knobs, edits reach the engine at
+the lab it is live (`ws_table`): the **tables** section shows a row's columns as knobs, edits reach the engine at
 its next `opz_table()`, and **save as defaults** writes the values back into `plug.json` (each row on one line). The
 same rules as tweaks follow: read cells per note or per block, accept any value in a column's range, and keep the
 row below `_ROWS` yourself (`render` can run while `onNoteOn` is half done). Changed values change the device's

@@ -22,7 +22,7 @@ the tracks pass between notes or are cut, each hit ducks them (a sidechain pump)
 | Memory | none (`memRequest` 0) |
 | CPU | `opz cycles` (target 150, 200 at the worst): about 29 cycles per sample while the tracks pass, duck or a gate sits open, about 14 while the gate rests closed; edges cost a few more, 81 at the worst (P1 and P2 jumping at random while the keys change, in any play mode) |
 
-The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
+The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24):
 
 | White | Lower octave (F3 to E4) | Upper octave (F4 to E5) |
 |---|---|---|
@@ -61,7 +61,7 @@ with each hit), `drywet` (in the OS chain: the marked lead replaced at level 255
 `mute`, `stopped` (live keys with the sequencer stopped) and `extremes` (every byte 0 and 255, every key, notes 0 and
 127, 200 BPM, half gain).
 
-In the workbench (`npm run bench`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
+In the lab (`npm run lab`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
 step plays the last key tapped for one step while the sequencer runs; it starts as the classic trance gate, retrig,
 retrig, hold, silence, four times) and the ducker.
 
@@ -96,6 +96,6 @@ retrig, hold, silence, four times) and the ducker.
   where each side's weight (gate × ducker × output gain) is fixed or moves by a fixed step: an edge lands exactly on
   its target, a gain glide (after a pan or gain change) adds to the step. The bus shape and the weight fold into one
   16-bit gain on the 32-bit signal, x w (1.5 − 0.5 x²) = 2 x (a − b x²): seven Blackfin instructions per sample, in asm
-  with the loads and stores paired (a C twin gives the simulator and the workbench the same bits); zeros when closed.
+  with the loads and stores paired (a C twin gives the simulator and the lab the same bits); zeros when closed.
 - Like TE's tape it writes the freeze byte (`!playing`) every block. It ignores note 255, which the OS sends right
   after `init` when the plug is selected.

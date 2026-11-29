@@ -84,7 +84,7 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    `feat(engines): <name> v<n>` or `fix(engines): …`.
 
 Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported, the
-workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes committed.
+lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes committed.
 
 ## Gotchas
 
@@ -104,7 +104,7 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   v1 read the sequencer from `onNoteOn` and hung the OP-Z twice (frozen screen, a buzz, no log); the same code with
   the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Shared writes and loops there are
   fine (bonze); effects may call the sequencer there (TE's delay does).
-- **Clicks on the OP-Z, not on the bench:** a sequencer steals (every overlapping note on a mono track), kills
+- **Clicks on the OP-Z, not in the lab:** a sequencer steals (every overlapping note on a mono track), kills
   (pattern changes), switches mid-note and latches (a note jumps every sounding voice of its track to its bytes).
   Fade after any drive or clip once the key is up, dip an algorithm switch, rescale per-block-scaled states, reset
   per-note states in `render` on the note's first block, never after `onNoteOn`'s last store, ease a drive's latch
@@ -128,7 +128,7 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
   the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the
   plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/gater` is the
-  worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the workbench has a tape
+  worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the lab has a tape
   block. Unheard on hardware (H-R2): say so.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
 - **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
@@ -145,21 +145,21 @@ workbench opened on the engine (`http://localhost:5192/?engine=<name>`), changes
   pitch. A per-sample branch on each oscillator wrap (PolyBLEP) runs on every sample up there; find the wraps per
   block instead and fade what the top notes can't afford (`engines/supasaw`, dev/docs/engines.md § CPU budget).
 
-## Workbench, tweaks and tables
+## Lab, tweaks and tables
 
-- **Tune by ear in the workbench:** `npm run bench` (one server only: if port 5192 already answers, reuse it) and open
+- **Tune by ear in the lab:** `npm run lab` (one server only: if port 5192 already answers, reuse it) and open
   `http://localhost:5192/?engine=<name>`. It plays the engine's WebAssembly build (`npm run opz -- wasm
   engines/<name>`: the same host code as opzsim, so the same bits) on an OP-Z drawn on screen, with keys, MIDI and
   every track parameter; saving a `.c`, `.h` or `plug.json` rebuilds and hot-swaps it. The listening step, not a
   gate: steps 4–6 still decide.
 - **Tweaks** are hidden integer constants listed in `plug.json` `"tweaks"` and read with
   `opz_tweak(OPZ_TWEAK_<NAME>)` (`dev/sdk/include/opz_tweak.h`, details in `dev/sdk/README.md` § Tweaks): live
-  sliders in the workbench, plug.json's defaults (folded constants) in opzsim and on the device. Read them per block
+  sliders in the lab, plug.json's defaults (folded constants) in opzsim and on the device. Read them per block
   or per note, never per sample, and accept every value in `min…max`. P1/P2 may act as macros over them.
 - **Tables** are the same for rows of values (one sound per key, a waypoint per model): `plug.json` `"tables"`, read
   with `opz_table(NAME, row, COLUMN)` or `opz_table_at(NAME, row, index)` (`dev/sdk/README.md` § Tables): constant
-  arrays on the device, a live table in the workbench (its **tables** section; `"follow": "key"` shows the row of the
+  arrays on the device, a live table in the lab (its **tables** section; `"follow": "key"` shows the row of the
   drum key played). Keep the row below `OPZ_TABLE_<NAME>_ROWS` and read cells per note or per block.
-- **Baking tweaks or tables changes the sound:** after the workbench writes new values into `plug.json`, run `sim`,
+- **Baking tweaks or tables changes the sound:** after the lab writes new values into `plug.json`, run `sim`,
   listen, `golden`, then `check`, `crashcheck` and `cycles` again (a tweak like a voice count moves the cycle count).
   Moving C constants into tweaks or tables should keep every golden: check it before changing any value.

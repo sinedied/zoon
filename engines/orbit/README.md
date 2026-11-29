@@ -22,7 +22,7 @@ and the tape's play mode whether notes restart the sweep, gate the effect or loc
 | Memory | 16 KB (`memRequest`): two mirrored 46 ms lines and the phaser's states; nothing cleared (the first 32 blocks only refill the lines) |
 | CPU | `opz cycles` (cycles per sample, steady / with feedback, then the worst block: a fade, the gain or the level moving the mix): chorus and vibratos 78, worst 88; flangers 77 / 120, worst 131; through-zero 88 / 126, worst 142; wide chorus and doubler 128, worst 131; ensemble and chorale 162, worst 183; phaser 2 95 / 137, worst 155; phaser 4 126 / 175, worst 183; off 17. Retrig and gate cost about 2 more; loop 12–14 more in `opz cycles` (worst 197–198 on the ensemble and phaser 4), ~5 of it the bench's emulated sequencer reads (one load each on the device). The effect budget (target 150, at most 200 in a block): the ensemble, the chorale and the phasers with feedback pass 150, every block stays under 200 (tight). v3 peaked at 248 (phaser 4 fading), the same sound. Where these sit against TE's own engines: [dev/docs/cpu.md](../../dev/docs/cpu.md) |
 
-The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24):
+The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24):
 
 | Key | Type | Key | Type |
 |---|---|---|---|
@@ -59,7 +59,7 @@ keys with the sequencer stopped: the type stays after the note), `timing` (an FX
 default), `modes` (retrig, gate and loop on the flanger) and `extremes` (every byte 0 and 255, every key, notes 0 and
 127, 200 BPM, half gain). The others play mono.
 
-In the workbench (`npm run bench`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
+In the lab (`npm run lab`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
 step plays the last key tapped for one step: put a key on step 1 and another later to switch types within the
 pattern), the play mode and the ducker.
 

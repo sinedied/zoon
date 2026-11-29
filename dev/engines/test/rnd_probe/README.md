@@ -21,5 +21,5 @@ id 62901, slot 58, version 6: [../README.md](../README.md)), never in the app's 
 | 3 | clear | up | the bit doesn't say it: the multiply rounds up anyway |
 | 4 | set | to even | the bit is set but ignored |
 
-In the simulator and the workbench it beeps once. Test: [open-questions.md](../../../docs/open-questions.md),
+In the simulator and the lab it beeps once. Test: [open-questions.md](../../../docs/open-questions.md),
 checklist #10.

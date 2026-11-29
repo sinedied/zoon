@@ -78,7 +78,7 @@ per step), as the 909's dials act on every step of its pattern. \* = not on a 90
 ## Play modes
 
 The OP-Z's drum play mode (the track's note style: retrig, mono, gate, loop; `note_style` in the scenarios, the **play
-mode** knob in the workbench) reaches the engine as a parameter byte, read every block:
+mode** knob in the lab) reaches the engine as a parameter byte, read every block:
 
 - **retrig, mono**: one-shots. Note-offs do nothing; each sound ends itself (the drum envelope's end moves to now). In
   mono the OS cuts the track's previous hit (its own 8.7 ms fade).
@@ -90,7 +90,7 @@ mode** knob in the workbench) reaches the engine as a parameter byte, read every
   reached, then decays from the note-off. Released early, both play as one-shots.
 
 **Not yet proven on hardware:** the bytes the OS gives each mode (0, 64, 128, 192 in the simulator and the
-workbench) and which note-offs reach a drum engine come from reading the OS's code, not from an OP-Z. If a mode does
+lab) and which note-offs reach a drum engine come from reading the OS's code, not from an OP-Z. If a mode does
 nothing on the unit, retrig is what plays.
 
 ## Tables and tweaks
@@ -101,7 +101,7 @@ nothing on the unit, retrig is what plays.
   the clap −4; the others 0), `choke` (none, closed,
   open), `transient` (the colour of Attack's transient, 0.5 → 8 kHz: BD and the pitched kick 2, toms 3 → 3.5, rim
   3.5, clap 4.5, SD 5), `tr_level` (its level, −12 → +12 dB: the clap +6, whose own bright noise
-  masks it, the others 0). Live in the workbench (`npm run bench`, the **tables** section, following the key you play).
+  masks it, the others 0). Live in the lab (`npm run lab`, the **tables** section, following the key you play).
 - Tweaks ([plug.json](plug.json) `"tweaks"`): `level` (80 %), `samples` (+6 dB, 0 → +9: the hats' and cymbals'
   level), `choke` (2.9 ms: how fast a closed hat cuts an open one), `gate` (1.5 ms, 1 → 500: the gate play mode's
   release, an S-curve), `silence` (−90 dB: a

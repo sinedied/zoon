@@ -34,7 +34,7 @@ export interface PlugRecord {
 }
 
 /**
- * A hidden "tweak" parameter: an engine constant tuned live in the workbench (packages/lab). On the device and in
+ * A hidden "tweak" parameter: an engine constant tuned live in the lab (packages/lab). On the device and in
  * opzsim `opz_tweak(OPZ_TWEAK_<NAME>)` compiles to `default` (dev/sdk/include/opz_tweak.h). Integers only.
  */
 export interface TweakDef {
@@ -55,7 +55,7 @@ export interface TweakDef {
   description?: string;
 }
 
-/** At most this many tweaks per engine (the size of the workbench's live table). */
+/** At most this many tweaks per engine (the size of the lab's live table). */
 export const MAX_TWEAKS = 32;
 export const TWEAK_NAME_RE = /^[a-z][a-z0-9_]{0,23}$/;
 
@@ -64,15 +64,15 @@ export type ColumnDef = Omit<TweakDef, "default">;
 
 /**
  * A table of hidden integer parameters (plug.json "tables"): rows × typed columns, such as one sound per key. On the
- * device and in opzsim `opz_table(NAME, row, COLUMN)` reads constants (dev/sdk/include/opz_tweak.h); the workbench
+ * device and in opzsim `opz_table(NAME, row, COLUMN)` reads constants (dev/sdk/include/opz_tweak.h); the lab
  * edits them live and saves them back here.
  */
 export interface TableDef {
   /** C identifier part, as a tweak's (`kit` → `OPZ_TABLE_KIT`, column `hz` → `OPZ_COL_KIT_HZ`). */
   name: string;
-  /** One line shown in the workbench. */
+  /** One line shown in the lab. */
   description?: string;
-  /** "key": the workbench shows the row of the last drum key played, (note − 53) mod 24. Otherwise a row menu. */
+  /** "key": the lab shows the row of the last drum key played, (note − 53) mod 24. Otherwise a row menu. */
   follow?: "key";
   /** One label per row. */
   rows: string[];
@@ -108,9 +108,9 @@ export interface EngineManifest {
   master?: boolean;
   /** Never offered for a real OP-Z (crashed or froze one); allowed on the demo device. */
   caution?: string;
-  /** Hidden parameters tuned in the workbench; constants on the device. */
+  /** Hidden parameters tuned in the lab; constants on the device. */
   tweaks?: TweakDef[];
-  /** Hidden parameter tables (rows × columns) edited in the workbench; constants on the device. */
+  /** Hidden parameter tables (rows × columns) edited in the lab; constants on the device. */
   tables?: TableDef[];
   /** The engine's entry on the app's engines page. Required for release. */
   doc?: EngineDoc;

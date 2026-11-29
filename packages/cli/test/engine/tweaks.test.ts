@@ -79,7 +79,7 @@ describe("table headers", () => {
   });
 
   const hasCc = spawnSync("cc", ["--version"]).status === 0;
-  it.skipIf(!hasCc)("compiles opz_table() to the constants, and to the live table in the workbench build", () => {
+  it.skipIf(!hasCc)("compiles opz_table() to the constants, and to the live table in the lab build", () => {
     const dir = scratchDir("tables");
     writeFileSync(join(dir, TWEAK_HEADER), tweakHeader([{ name: "gain", default: 3, min: 0, max: 9 }], [KIT, BIG]));
     const sdk = join(import.meta.dirname, "../../../../dev/sdk/include");

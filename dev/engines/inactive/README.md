@@ -1,6 +1,6 @@
 # Inactive engines
 
-Engine source retained for possible later work, but not part of the active catalog, allocation table, workbench, or
+Engine source retained for possible later work, but not part of the active catalog, allocation table, lab, or
 default `opz check` run. This is a parking area, not a second catalog: move an engine here only while its active
 allocation is safe to release (it has never been installed on an OP-Z).
 

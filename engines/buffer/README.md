@@ -23,7 +23,7 @@ and the first key) the marked tracks pass untouched.
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
 | CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 40–133 by key and knobs, 174 in its worst block (a switch or a start: the fade's two returns). Per key below |
 
-The keys (`keys` table in plug.json, one row per key, retunable in the workbench; key = (note − 53) mod 24). The lower
+The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24). The lower
 octave replays the tape (the last seconds of the marked tracks), the upper one echoes and processes them:
 
 | Key | Effect | P1 | P2 |
@@ -74,7 +74,7 @@ The knobs turn without clicks: a new delay time crossfades its taps (23 ms), the
 sweep's lengths change their speed, not where they are, every feedback ramps per sample, and a knob crossing a mode
 (distortion's quarters, modulation's and filter sweep's centre) dips to the dry signal for ~7 ms and switches there.
 
-Tweak (`plug.json` `"tweaks"`, live in the workbench): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
+Tweak (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
 
 CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block): retrigger 45–87 / 113, roll
 45–61 / 110, reverser 54–70 / 156, shuffler 45–56 / 109, stretcher 52–74 / 92, freeze 51 / 92, tape stop 41–42 / 91,
@@ -90,7 +90,7 @@ row weighted by its `chance` column) with its own random P1 and P2, else nothing
 own knobs. The draws follow the step the note starts on and P2, so a pattern plays the same glitches on every loop
 (turn P2 for others); with the sequencer stopped each live press draws anew.
 
-Each row: `type` (the effect: rearrange the keys in the workbench), `chance` (random's weight) and `gain` (% to match
+Each row: `type` (the effect: rearrange the keys in the lab), `chance` (random's weight) and `gain` (% to match
 the dry loudness).
 
 Preset ([presets.json](presets.json)): `buffer`, slot 0 index 0 (the only one the OP-Z applies on the tape): P1 128,
@@ -110,7 +110,7 @@ note, loop repeating the tape stop every two steps) and `latched` (the stretcher
 5–15 s, then loop with the sequencer stopped, random drawing every three steps). Every other scenario plays gate, the
 mode buffer had before the play modes: their goldens didn't move.
 
-In the workbench (`npm run bench`), the tape block has the play mode, the 24 keys named by the table and a 16-step
+In the lab (`npm run lab`), the tape block has the play mode, the 24 keys named by the table and a 16-step
 grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
 
 ## How it works

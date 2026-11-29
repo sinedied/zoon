@@ -24,7 +24,7 @@ device. The dev CLI runs these targets for you; `opz sim` writes `build/sim/NAME
 engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<scenario>.chain.wav`).
 
 `make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, the API of the engine
-workbench ([packages/lab](../../packages/lab/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
+lab ([packages/lab](../../packages/lab/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
 headers (tweaks and tables, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
 `host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
 `host_set_fx_timing(track, index)`, `host_set_fx_model(track, plug)` (FX1/FX2's effect, by TE's plug id: see
@@ -41,7 +41,7 @@ make -C dev/sim wasm-check                      # silent when everything is foun
 Elsewhere, or with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk), set `WASM_CC`, `WASM_LD` and `WASI_SYSROOT`
 (wasi-sdk: `bin/clang`, `bin/wasm-ld`, `share/wasi-sysroot`; CI pins a wasi-sdk release in
 [ci.yml](../../.github/workflows/ci.yml)). Each build works in its own temporary folder next to its output and moves
-the module into place once linked, so builds can run at the same time (the workbench builds an effect alone and with
+the module into place once linked, so builds can run at the same time (the lab builds an effect alone and with
 a source synth) and a failed one keeps the last good module. The module puts the C stack first in memory
 (`--stack-first`): a stack overflow traps, as a crash, instead of overwriting the engine's globals.
 
@@ -63,7 +63,7 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_tape_mask(mask)` | the instrument tracks marked for tape (bit n = track n; default all): they feed an effect under test on tape, and its ducker ducks them |
 | `ws_tape_ducker()` | the tape ducker the effect left (Q31, as `sequencerSetValue(1)` got it) |
 | `ws_transport(play)`, `ws_playing()`, `ws_seq_step()` | the sequencer's play key (1 plays from the first step, 0 stops), whether it plays, and the step it plays (−1 stopped) |
-| `ws_tape_step(step, note)` | the tape's 16-step grid: a note per step (−1 none) played on the tape track while the sequencer runs, each one step long (the workbench's grid) |
+| `ws_tape_step(step, note)` | the tape's 16-step grid: a note per step (−1 none) played on the tape track while the sequencer runs, each one step long (the lab's grid) |
 | `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
 | `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |

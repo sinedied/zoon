@@ -54,7 +54,7 @@ Each family has its own path; P2 = 85 plays the kit as voiced.
 ## The sound as data: tables and tweaks
 
 The kit and the paths live in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
-constants on the OP-Z, live in the workbench (`npm run bench`, the **tables** section, where the kit follows the key
+constants on the OP-Z, live in the lab (`npm run lab`, the **tables** section, where the kit follows the key
 you play), saved back with **save as defaults**. Then run `opz sim`, listen, `golden`, `check`, `crashcheck` and
 `cycles` again.
 
