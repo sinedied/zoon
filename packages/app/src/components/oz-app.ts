@@ -292,10 +292,6 @@ export class OzApp extends LitElement {
             <b>track</b> (content mode) and copy its disk to your computer.
           </strong>
         </p>
-        <p class="note warn">
-          Installed op-free or other custom engines on this OP-Z? Back it up, then factory reset it before using zoon:
-          their memory slots can clash with zoon's and leave it unusable.
-        </p>
       </div>
       <a slot="actions" class="btn quiet" href=${OUT_URL} rel="noreferrer">take me out</a>
       <button slot="actions" class="btn primary" autofocus @click=${this.#accept}>I understand</button>

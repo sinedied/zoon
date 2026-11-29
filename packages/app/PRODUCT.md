@@ -63,8 +63,7 @@ from a single HTML file on a phone.
   restored on a real OP-Z, and ones older versions stored are removed.
 - Beta gate: an intro (the logo's dials spin into place) stays until the beta code is typed (on phones, tap the
   logo for the keyboard), remembered in the browser; then a one-time disclaimer (unofficial, unsupported, at your
-  own risk, factory reset an OP-Z that had other custom engines, copy everything first) with "I understand" or
-  "take me out", shown again when it changes.
+  own risk, copy everything first) with "I understand" or "take me out", shown again when it changes.
 - One self-contained HTML file, offline; installable as a PWA on GitHub Pages. Lit web components.
 - Terminology follows the OP-Z: track, slot (black key), plug, engine, project, pattern, content mode.
 
