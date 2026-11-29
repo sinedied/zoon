@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import { enginePlugin } from "./scripts/engine-plugin.ts";
 
-/** The engine workbench: a dev server only (npm run bench). */
+/** The engine lab: a dev server only (npm run lab). */
 export default defineConfig({
   plugins: [enginePlugin()],
   server: {

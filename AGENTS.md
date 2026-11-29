@@ -9,8 +9,8 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
 | `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
 | `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
+| `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
-| `packages/lab/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
 | `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
@@ -23,7 +23,7 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 ```bash
 npm install
 npm run dev            # app dev server, http://localhost:5190
-npm run bench          # engine workbench, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
+npm run lab            # engine lab, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
@@ -34,7 +34,7 @@ npm run opz -- --help  # dev CLI
 ## Conventions
 
 - **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes:
-  `app`, `core`, `cli`, `sim`, `sdk`, `bench`, `engines`, `skills`, `docs`, `ci`.
+  `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
   components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
@@ -43,13 +43,13 @@ npm run opz -- --help  # dev CLI
 
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after
   `npx biome check --write <your files>` (CI fails on any unformatted file).
-- **One dev server of each kind:** at most one app (`npm run dev`) and one bench (`npm run bench`) server run at a
-  time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the bench); if it's already
+- **One dev server of each kind:** at most one app (`npm run dev`) and one lab (`npm run lab`) server run at a
+  time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab); if it's already
   running, just open its URL. The ports are strict: a second server fails instead of taking the next port.
   Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to
   `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
-- **Open the bench after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>`
-  (start `npm run bench` first if it isn't running).
+- **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>`
+  (start `npm run lab` first if it isn't running).
 
 ## Hard rules
 

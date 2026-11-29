@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import "../src/components/wb-knob.ts";
-import type { WbKnob } from "../src/components/wb-knob.ts";
+import "../src/components/lab-knob.ts";
+import type { LabKnob } from "../src/components/lab-knob.ts";
 import { WHEEL_LATCH_MS, wheelTurnsKnob } from "../src/model/dial.ts";
 
-async function knob(props: Partial<WbKnob>): Promise<{ el: WbKnob; dial: HTMLElement; changes: number[] }> {
-  const el = document.createElement("wb-knob");
+async function knob(props: Partial<LabKnob>): Promise<{ el: LabKnob; dial: HTMLElement; changes: number[] }> {
+  const el = document.createElement("lab-knob");
   Object.assign(el, props);
   const changes: number[] = [];
   el.addEventListener("change", (e) => changes.push((e as CustomEvent<number>).detail));
@@ -24,7 +24,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("wb-knob", () => {
+describe("lab-knob", () => {
   it("steps through named options and reads the option's name", async () => {
     const { el, dial, changes } = await knob({ options: ["sine", "triangle", "square"], value: 0, label: "shape" });
     expect(dial.getAttribute("aria-valuetext")).toBe("sine");

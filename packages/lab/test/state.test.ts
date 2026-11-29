@@ -37,6 +37,7 @@ import {
   initialState,
   loadSaved,
   loadSnapshots,
+  migrateStorage,
   parseSaved,
   save,
   saveSnapshots,
@@ -315,6 +316,23 @@ describe("state", () => {
     expect(parseSaved(JSON.stringify(ids)).chain.fxModels).toEqual(["engines/rebound", 43]);
   });
 
+  it("carries what the bench kept over to the lab once, when the lab has kept nothing yet", () => {
+    const storage = new MemoryStorage();
+    const kept = JSON.stringify({ engineId: "engines/saw", velocity: 90 });
+    storage.setItem("zoon-bench:v2", kept);
+    storage.setItem("zoon-bench:snapshots:engines/saw", '[{"name":"wide","tweaks":{}}]');
+    storage.setItem("other", "x");
+    migrateStorage(storage);
+    expect(loadSaved(storage).velocity).toBe(90);
+    expect(loadSnapshots("engines/saw", storage).map((s) => s.name)).toEqual(["wide"]);
+    expect(storage.getItem("zoon-bench:v2")).toBe(kept);
+    expect(storage.getItem("zoon-lab:other")).toBeNull();
+    // the lab's own state wins from then on
+    save({ ...initialState(), velocity: 64 }, storage);
+    migrateStorage(storage);
+    expect(loadSaved(storage).velocity).toBe(64);
+  });
+
   it("remembers an effect's source and the loop picked: the groove or a file of the loops folder", () => {
     const storage = new MemoryStorage();
     const source = { kind: "loop", engineId: "engines/saw", loopGain: -12, loop: "drums 2.aif" } as const;
@@ -398,7 +416,7 @@ describe("state", () => {
   it("keeps tweaks only: an older snapshot's sound bytes are dropped", () => {
     const storage = new MemoryStorage();
     storage.setItem(
-      "zoon-bench:snapshots:engines/saw",
+      "zoon-lab:snapshots:engines/saw",
       JSON.stringify([{ name: "old", at: 1, tweaks: { voices: 3 }, params: new Array(18).fill(9) }]),
     );
     expect(loadSnapshots("engines/saw", storage)).toEqual([{ name: "old", at: 1, tweaks: { voices: 3 } }]);

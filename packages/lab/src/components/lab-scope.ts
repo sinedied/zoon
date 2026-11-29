@@ -2,7 +2,7 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import type { Meter } from "../audio/messages.ts";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { noteName } from "../model/keys.ts";
 import { followPeak, formatScopeGain, scopeGain } from "../model/scope.ts";
 import { store, VIEWERS, type Viewer } from "../state.ts";
@@ -39,7 +39,7 @@ const CLIP = 10 ** (-0.1 / 20);
  * isn't drawn) and docks the output at the bottom of the window, where it is `compact`: one row, its viewers
  * `--dock-view-h` high (the page's: a share of the window's height).
  */
-export class WbScope extends LitElement {
+export class LabScope extends LitElement {
   static properties = { meter: { state: true }, compact: { type: Boolean, reflect: true } };
   declare meter: Meter | null;
   /** Docked: short canvases, captions inside them, no voice list. */
@@ -294,7 +294,7 @@ export class WbScope extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    this.#off = bench.onMeter((m) => {
+    this.#off = lab.onMeter((m) => {
       this.#history.push(m.voices);
       if (this.#history.length > HISTORY) this.#history.shift();
       this.meter = m;
@@ -331,7 +331,7 @@ export class WbScope extends LitElement {
     this.#drawnAt = now;
     const ink = getComputedStyle(this).getPropertyValue("--ink").trim() || "#111";
     const rule = getComputedStyle(this).getPropertyValue("--rule").trim() || "#ccc";
-    const analyser = bench.audio.analyser;
+    const analyser = lab.audio.analyser;
     const scope = this.#canvas("scope");
     if (scope && analyser) {
       analyser.getFloatTimeDomainData(this.#time);
@@ -373,7 +373,7 @@ export class WbScope extends LitElement {
     if (spec && analyser) {
       analyser.getFloatFrequencyData(this.#freq);
       const { width: w, height: h } = spec.canvas;
-      const nyquist = (bench.audio.context?.sampleRate ?? 44100) / 2;
+      const nyquist = (lab.audio.context?.sampleRate ?? 44100) / 2;
       const bins = this.#freq.length;
       spec.strokeStyle = rule;
       for (const f of [100, 1000, 10000]) {
@@ -471,7 +471,7 @@ export class WbScope extends LitElement {
       <button
         class="btn chip"
         title="start the peak, rms and integrated loudness over"
-        @click=${() => bench.resetLevels()}
+        @click=${() => lab.resetLevels()}
       >
         reset
       </button>
@@ -488,7 +488,7 @@ export class WbScope extends LitElement {
           aria-pressed=${viewers[v] ? "true" : "false"}
           title=${`${viewers[v] ? "hide" : "show"} the ${v}`}
           aria-label=${v}
-          @click=${() => bench.setOutput({ viewers: { [v]: !viewers[v] } })}
+          @click=${() => lab.setOutput({ viewers: { [v]: !viewers[v] } })}
         >
           ${VIEWER_NAMES[v]}
         </button>`,
@@ -496,7 +496,7 @@ export class WbScope extends LitElement {
       <button
         class="btn chip dock"
         title=${docked ? "back into the page, as a section" : "dock at the bottom of the window, always in view"}
-        @click=${() => bench.setOutput({ docked: !docked })}
+        @click=${() => lab.setOutput({ docked: !docked })}
       >
         <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" /><path d="M1.5 7.5h9" /></svg>
         ${docked ? "undock" : "dock"}
@@ -564,10 +564,10 @@ export class WbScope extends LitElement {
   }
 }
 
-customElements.define("wb-scope", WbScope);
+customElements.define("lab-scope", LabScope);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-scope": WbScope;
+    "lab-scope": LabScope;
   }
 }

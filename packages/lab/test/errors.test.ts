@@ -36,12 +36,12 @@ describe("an exception in the worklet", () => {
     expect(workletError(e)).toEqual({ kind: "engine", message: expect.stringMatching(/^RangeError: .*call stack/) });
   });
 
-  it("is the bench's own error otherwise", () => {
+  it("is the lab's own error otherwise", () => {
     expect(workletError(new TypeError("Buffer is already detached"))).toEqual({
-      kind: "bench",
+      kind: "lab",
       message: "TypeError: Buffer is already detached",
     });
-    expect(workletError(new RangeError("offset is out of bounds")).kind).toBe("bench");
-    expect(workletError("odd")).toEqual({ kind: "bench", message: "odd" });
+    expect(workletError(new RangeError("offset is out of bounds")).kind).toBe("lab");
+    expect(workletError("odd")).toEqual({ kind: "lab", message: "odd" });
   });
 });

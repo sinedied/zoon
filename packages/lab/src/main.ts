@@ -1,8 +1,8 @@
 import "@zoon/app/styles/tokens.css";
 import favicon from "@zoon/app/assets/favicon.svg?no-inline";
-import { bench } from "./bench.ts";
-import "./components/wb-app.ts";
+import { lab } from "./lab.ts";
+import "./components/lab-app.ts";
 
 document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = favicon;
 
-void bench.init();
+void lab.init();

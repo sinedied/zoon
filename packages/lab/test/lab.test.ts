@@ -1,7 +1,7 @@
 import type { EngineManifest } from "@zoon/core";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToWorklet } from "../src/audio/messages.ts";
-import { bench } from "../src/bench.ts";
+import { lab } from "../src/lab.ts";
 import { type BuildResult, type BuildTarget, buildTarget, type EngineInfo } from "../src/model/engines.ts";
 import { keyNote } from "../src/model/keys.ts";
 import { P, TRACK } from "../src/model/params.ts";
@@ -33,7 +33,7 @@ const ok = (id: string, version = 1, source?: string): BuildResult => ({
 let sent: ToWorklet[] = [];
 /** The worklet's port, as far as the page uses it. */
 function audioOn(post: (m: ToWorklet) => void = (m) => sent.push(m)): void {
-  bench.audio.node = { port: { postMessage: post } } as unknown as AudioWorkletNode;
+  lab.audio.node = { port: { postMessage: post } } as unknown as AudioWorkletNode;
 }
 const loads = () => sent.filter((m) => m.type === "load");
 
@@ -53,21 +53,21 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  bench.audio.node = null;
+  lab.audio.node = null;
   vi.restoreAllMocks();
 });
 
 describe("the controller", () => {
   it("fetches, compiles and loads a build once, though its reply and its event both come", async () => {
-    const selecting = bench.selectEngine(SYNTH.id);
+    const selecting = lab.selectEngine(SYNTH.id);
     // the dev server's build event, while the build request's reply is on its way
-    await bench.onBuild(ok(SYNTH.id));
+    await lab.onBuild(ok(SYNTH.id));
     await selecting;
     expect(wasm).toHaveBeenCalledTimes(1);
     expect(loads()).toHaveLength(1);
     // the audio thread only instantiates: it gets the compiled module
     expect(loads()[0]!.module).toBeInstanceOf(WebAssembly.Module);
-    await bench.onBuild(ok(SYNTH.id));
+    await lab.onBuild(ok(SYNTH.id));
     expect(wasm).toHaveBeenCalledTimes(1);
     expect(loads()).toHaveLength(1);
   });
@@ -75,9 +75,9 @@ describe("the controller", () => {
   it("drops a module fetched for an engine the page left meanwhile", async () => {
     let release: (b: ArrayBuffer) => void = () => {};
     wasm.mockImplementationOnce(() => new Promise((r) => (release = r)));
-    const first = bench.selectEngine(SYNTH.id);
+    const first = lab.selectEngine(SYNTH.id);
     await vi.waitFor(() => expect(wasm).toHaveBeenCalledTimes(1));
-    await bench.selectEngine(OTHER.id);
+    await lab.selectEngine(OTHER.id);
     expect(loads()).toHaveLength(1);
     release(wasmBytes());
     await first;
@@ -87,46 +87,46 @@ describe("the controller", () => {
 
   it("routes MIDI to the lead when an effect is under test: its source synth plays, FX1/FX2's knobs still move", async () => {
     store.set({ source: { kind: "engine", engineId: SYNTH.id, loopGain: 0, loop: null } });
-    await bench.selectEngine(FX.id);
+    await lab.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
     expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id }));
     sent = [];
-    bench.onMidi({ type: "note", channel: TRACK.lead, note: 60, velocity: 100 });
+    lab.onMidi({ type: "note", channel: TRACK.lead, note: 60, velocity: 100 });
     expect(store.value.held).toEqual([60]);
     expect(sent).toContainEqual({ type: "note", note: 60, velocity: 100 });
-    bench.onMidi({ type: "cc", channel: TRACK.lead, cc: 1, value: 64 });
+    lab.onMidi({ type: "cc", channel: TRACK.lead, cc: 1, value: 64 });
     expect(sent).toContainEqual({ type: "param", track: TRACK.lead, index: P.p1, value: 128 });
     expect(store.value.bytes[TRACK.lead]![P.p1]).toBe(128);
-    bench.onMidi({ type: "cc", channel: TRACK.fx1, cc: 2, value: 127 });
+    lab.onMidi({ type: "cc", channel: TRACK.fx1, cc: 2, value: 127 });
     expect(sent).toContainEqual({ type: "param", track: TRACK.fx1, index: P.p2, value: 255 });
     // the effect's own channel plays nothing (the keys play the lead)
-    bench.onMidi({ type: "note", channel: TRACK.fx1, note: 62, velocity: 100 });
+    lab.onMidi({ type: "note", channel: TRACK.fx1, note: 62, velocity: 100 });
     expect(store.value.held).toEqual([60]);
   });
 
   it("changes nothing for a MIDI message that routes nowhere", async () => {
-    await bench.selectEngine(SYNTH.id);
+    await lab.selectEngine(SYNTH.id);
     const changes = vi.fn();
     const off = store.subscribe(changes);
-    bench.onMidi({ type: "note", channel: 2, note: 60, velocity: 100 });
-    bench.onMidi({ type: "cc", channel: 3, cc: 1, value: 10 });
-    bench.onMidi({ type: "cc", channel: TRACK.lead, cc: 100, value: 10 });
-    bench.onMidi({ type: "bend", channel: 0, value: 4000 });
+    lab.onMidi({ type: "note", channel: 2, note: 60, velocity: 100 });
+    lab.onMidi({ type: "cc", channel: 3, cc: 1, value: 10 });
+    lab.onMidi({ type: "cc", channel: TRACK.lead, cc: 100, value: 10 });
+    lab.onMidi({ type: "bend", channel: 0, value: 4000 });
     off();
     expect(changes).not.toHaveBeenCalled();
   });
 
   it("releases only the computer keyboard's notes when the page loses the focus", async () => {
-    await bench.selectEngine(SYNTH.id);
-    bench.keyDown(0);
-    bench.onMidi({ type: "note", channel: TRACK.lead, note: 72, velocity: 90 });
+    await lab.selectEngine(SYNTH.id);
+    lab.keyDown(0);
+    lab.onMidi({ type: "note", channel: TRACK.lead, note: 72, velocity: 90 });
     const key = keyNote(0, store.value.octave);
     expect(store.value.held).toEqual([key, 72]);
     sent = [];
-    bench.releaseKeys();
+    lab.releaseKeys();
     expect(store.value.held).toEqual([72]);
     expect(sent).toEqual([{ type: "note", note: key, velocity: 0 }]);
-    bench.keyUp(0);
+    lab.keyUp(0);
     expect(sent).toHaveLength(1);
   });
 
@@ -140,12 +140,12 @@ describe("the controller", () => {
     const TAPE = engine("engines/gater", "fx");
     TAPE.manifest = { ...TAPE.manifest, plug: { id: 62906, flags: 0, trackmask: 0x400 } } as EngineManifest;
     store.set({ engines: [SYNTH, FX, PP, TAPE] });
-    await bench.selectEngine(SYNTH.id);
+    await lab.selectEngine(SYNTH.id);
     // FX's trackmask names no track: both; gater is tape-only: neither
-    expect(bench.fxEnginesFor(TRACK.fx1).map((e) => e.id)).toEqual([FX.id, PP.id]);
-    expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([FX.id, PP.id]);
+    expect(lab.fxEnginesFor(TRACK.fx1).map((e) => e.id)).toEqual([FX.id, PP.id]);
+    expect(lab.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([FX.id, PP.id]);
     sent = [];
-    bench.setFxModel(TRACK.fx2, PP.id);
+    lab.setFxModel(TRACK.fx2, PP.id);
     expect(store.value.chain.fxModels).toEqual([34, PP.id]);
     expect(store.value.bytes[TRACK.fx2]).toEqual(values);
     await vi.waitFor(() => expect(loads()).toHaveLength(1));
@@ -156,46 +156,46 @@ describe("the controller", () => {
     expect(load.tracks[TRACK.fx2]).toEqual(values);
     // TE's effect back: at once, then the build without the zoon one
     sent = [];
-    bench.setFxModel(TRACK.fx2, 35);
+    lab.setFxModel(TRACK.fx2, 35);
     expect(sent[0]).toEqual({ type: "fxModel", track: TRACK.fx2, plug: 35 });
     await vi.waitFor(() => expect(loads()).toHaveLength(1));
     expect(build).toHaveBeenLastCalledWith(buildTarget(SYNTH.id));
     expect(loads()[0]!.chain.fxEngines).toEqual([null, null]);
-    bench.setFxModel(TRACK.fx1, TAPE.id); // not offered: nothing changes
+    lab.setFxModel(TRACK.fx1, TAPE.id); // not offered: nothing changes
     expect(store.value.chain.fxModels).toEqual([34, 35]);
   });
 
   it("never offers the engine under test on the other FX track, and moves the build with it", async () => {
     const PP = engine("engines/rebound", "fx");
     store.set({ engines: [SYNTH, FX, PP], source: { kind: "engine", engineId: SYNTH.id, loopGain: 0, loop: null } });
-    await bench.selectEngine(FX.id);
+    await lab.selectEngine(FX.id);
     expect(store.value.track).toBe(TRACK.fx1);
-    expect(bench.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([PP.id]);
-    bench.setFxModel(TRACK.fx2, FX.id); // the engine under test: nothing changes
+    expect(lab.fxEnginesFor(TRACK.fx2).map((e) => e.id)).toEqual([PP.id]);
+    lab.setFxModel(TRACK.fx2, FX.id); // the engine under test: nothing changes
     expect(store.value.chain.fxModels).toEqual([34, 43]);
-    bench.setFxModel(TRACK.fx2, PP.id);
+    lab.setFxModel(TRACK.fx2, PP.id);
     await vi.waitFor(() =>
       expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id, fx2: PP.id })),
     );
     // the engine moves to FX2: rebound no longer plays there, FX1 gets its delay back
-    bench.setTrack(TRACK.fx2);
+    lab.setTrack(TRACK.fx2);
     await vi.waitFor(() => expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id })));
-    expect(bench.fxEngineOn(TRACK.fx2)).toBeUndefined();
-    bench.setTrack(TRACK.fx1);
+    expect(lab.fxEngineOn(TRACK.fx2)).toBeUndefined();
+    lab.setTrack(TRACK.fx1);
     await vi.waitFor(() =>
       expect(build).toHaveBeenLastCalledWith(buildTarget(FX.id, { source: SYNTH.id, fx2: PP.id })),
     );
   });
 
   it("keeps a loop file chosen before the audio started, and sends it once it starts", async () => {
-    bench.audio.node = null;
-    bench.setLoopSound("drums.wav", new Float32Array([0.5]), new Float32Array([0.25]));
+    lab.audio.node = null;
+    lab.setLoopSound("drums.wav", new Float32Array([0.5]), new Float32Array([0.25]));
     expect(store.value.loop.file).toBe("drums.wav");
-    const start = vi.spyOn(bench.audio, "start").mockImplementation(async () => audioOn());
-    await bench.startAudio();
+    const start = vi.spyOn(lab.audio, "start").mockImplementation(async () => audioOn());
+    await lab.startAudio();
     start.mockRestore();
     expect(sent).toContainEqual({ type: "loopFile", left: new Float32Array([0.5]), right: new Float32Array([0.25]) });
-    bench.clearLoopFile();
+    lab.clearLoopFile();
     expect(store.value.loop.file).toBeNull();
     expect(sent.at(-1)).toEqual({ type: "loopGroove" });
   });
@@ -218,33 +218,33 @@ describe("the controller", () => {
     const frames = () => sent.filter((m) => m.type === "loopFile").map((m) => m.type === "loopFile" && m.left[0]);
     try {
       store.set({ loops: ["a.wav", "b.wav"], source: { kind: "loop", engineId: null, loopGain: 0, loop: null } });
-      await bench.selectEngine(FX.id);
+      await lab.selectEngine(FX.id);
       await vi.waitFor(() => expect(store.value.loop.file).toBe("a.wav"));
       expect(frames()).toEqual([0.125]);
 
-      bench.pickLoop("b.wav");
+      lab.pickLoop("b.wav");
       await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
       expect(store.value.source.loop).toBe("b.wav");
       // saved again: loaded again; another file saved: nothing to load
-      bench.onLoops({ names: ["a.wav", "b.wav"], changed: "b.wav" });
+      lab.onLoops({ names: ["a.wav", "b.wav"], changed: "b.wav" });
       await vi.waitFor(() => expect(frames()).toEqual([0.125, 0.25, 0.25]));
-      bench.onLoops({ names: ["a.wav", "b.wav"], changed: "a.wav" });
+      lab.onLoops({ names: ["a.wav", "b.wav"], changed: "a.wav" });
 
-      bench.pickLoop("groove");
+      lab.pickLoop("groove");
       expect(store.value.loop.file).toBeNull();
       expect(sent.at(-1)).toEqual({ type: "loopGroove" });
 
-      await bench.setLoopFile(new File([new Uint8Array([files["drop.wav"]!])], "drop.wav"));
+      await lab.setLoopFile(new File([new Uint8Array([files["drop.wav"]!])], "drop.wav"));
       expect(store.value.loop).toMatchObject({ file: "drop.wav", dropped: "drop.wav", playsDropped: true });
       // the dropped file plays on while the folder changes
-      bench.onLoops({ names: ["b.wav"] });
-      bench.pickLoop("b.wav");
+      lab.onLoops({ names: ["b.wav"] });
+      lab.pickLoop("b.wav");
       await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
       expect(store.value.loop.playsDropped).toBe(false);
-      bench.pickLoop("dropped");
+      lab.pickLoop("dropped");
       expect(store.value.loop.file).toBe("drop.wav");
       // a pick gone from the folder: its first file
-      bench.pickLoop("a.wav");
+      lab.pickLoop("a.wav");
       await vi.waitFor(() => expect(store.value.loop.file).toBe("b.wav"));
       expect(frames()).toEqual([0.125, 0.25, 0.25, 0.375, 0.25, 0.375, 0.25]);
       expect(fetchLoop.mock.calls.map((c) => c[0])).toEqual(["a.wav", "b.wav", "b.wav", "b.wav", "b.wav"]);
@@ -255,18 +255,18 @@ describe("the controller", () => {
   });
 
   it("trims the loop's gain within −24…+6 dB, keeps it with the source and sends it again when the audio starts", async () => {
-    bench.setLoopGain(-30);
+    lab.setLoopGain(-30);
     expect(store.value.source.loopGain).toBe(-24);
     expect(sent.at(-1)).toEqual({ type: "loopGain", gain: 10 ** (-24 / 20) });
-    bench.setSource("loop");
+    lab.setSource("loop");
     expect(store.value.source.loopGain).toBe(-24);
-    bench.audio.node = null;
-    const start = vi.spyOn(bench.audio, "start").mockImplementation(async () => audioOn());
-    await bench.startAudio();
+    lab.audio.node = null;
+    const start = vi.spyOn(lab.audio, "start").mockImplementation(async () => audioOn());
+    await lab.startAudio();
     start.mockRestore();
     expect(sent).toContainEqual({ type: "loopGain", gain: 10 ** (-24 / 20) });
-    bench.setLoopGain(0);
-    bench.setSource("engine");
+    lab.setLoopGain(0);
+    lab.setSource("engine");
   });
 
   it("moves the tweaks and cells nobody edited with plug.json, keeps the edited ones, and saves each section alone", async () => {
@@ -290,17 +290,17 @@ describe("the controller", () => {
       return { ...e, manifest };
     };
     store.set({ engines: [kit(10, 80, [11, 12])] });
-    await bench.selectEngine("engines/kit");
-    bench.setTweak("level", 60);
-    bench.setCell("kit", 1, 0, 5);
+    await lab.selectEngine("engines/kit");
+    lab.setTweak("level", 60);
+    lab.setCell("kit", 1, 0, 5);
     // plug.json changed on disk (a commit, an edit): the dev server sends the new list
-    bench.onEngines([kit(15, 90, [12, 13])]);
+    lab.onEngines([kit(15, 90, [12, 13])]);
     expect(store.value.tweaks).toEqual({ gate: 15, level: 60 });
     expect(store.value.tables).toEqual({ kit: [[12], [5]] });
     const bake = vi.spyOn(server, "bake").mockResolvedValue({ ok: true, manifest: kit(15, 90, [12, 13]).manifest });
-    await bench.bake("tweaks");
+    await lab.bake("tweaks");
     expect(bake).toHaveBeenLastCalledWith("engines/kit", { gate: 15, level: 60 }, {});
-    await bench.bake("tables");
+    await lab.bake("tables");
     expect(bake).toHaveBeenLastCalledWith("engines/kit", {}, { kit: [[12], [5]] });
     bake.mockRestore();
   });
@@ -313,7 +313,7 @@ describe("the controller", () => {
       }
       sent.push(m);
     });
-    await bench.selectEngine(SYNTH.id);
+    await lab.selectEngine(SYNTH.id);
     expect(loads()).toHaveLength(1);
     expect(loads()[0]!.module).toBeInstanceOf(ArrayBuffer);
   });

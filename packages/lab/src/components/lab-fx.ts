@@ -2,7 +2,7 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { docKeyNames } from "@zoon/core";
 import { css, html, LitElement } from "lit";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import type { EngineInfo } from "../model/engines.ts";
 import {
   DEFAULT_FX_MODELS,
@@ -23,7 +23,7 @@ import {
 } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { defaultTapeSteps, store } from "../state.ts";
-import "./wb-knob.ts";
+import "./lab-knob.ts";
 
 type Knob = { index: number; label: string; format?: (byte: number) => string };
 
@@ -70,7 +70,7 @@ const parseChoice = (v: string): FxChoice => (/^\d+$/.test(v) ? Number(v) : v);
  * moves it, its knobs are its own P1/P2 (plug.json's names), and the other track keeps its picker. An effect under
  * test on the tape or master has its own block instead (`only`).
  */
-export class WbFx extends LitElement {
+export class LabFx extends LitElement {
   #state = new StoreController(this, store);
 
   static properties = { only: { attribute: false } };
@@ -296,32 +296,32 @@ export class WbFx extends LitElement {
     const reset = defaults[k.index] ?? 0;
     const e = enumParam(k.index);
     if (e) {
-      return html`<wb-knob
+      return html`<lab-knob
         .options=${e.options}
         .value=${e.index(value)}
         .reset=${e.index(reset)}
         .label=${k.label}
-        @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, e.byte(ev.detail))}
-      ></wb-knob>`;
+        @change=${(ev: CustomEvent<number>) => lab.setParam(track, k.index, e.byte(ev.detail))}
+      ></lab-knob>`;
     }
     /* on tape pan and level are the track's (balance and level), and P1/P2 bipolar by the engine's flags */
-    const flags = tape ? (bench.engine?.manifest.plug?.flags ?? 0) : 0;
+    const flags = tape ? (lab.engine?.manifest.plug?.flags ?? 0) : 0;
     const view = paramView(k.index, tape ? { p1Bipolar: !!(flags & 0x08), p2Bipolar: !!(flags & 0x10) } : { fx: true });
-    return html`<wb-knob
+    return html`<lab-knob
       .value=${value}
       .reset=${reset}
       .label=${k.label}
       .display=${(k.format ?? view.format)(value)}
       .bipolar=${view.bipolar}
-      @change=${(ev: CustomEvent<number>) => bench.setParam(track, k.index, ev.detail)}
-    ></wb-knob>`;
+      @change=${(ev: CustomEvent<number>) => lab.setParam(track, k.index, ev.detail)}
+    ></lab-knob>`;
   }
 
   #timing(track: number, kind: "delay" | "pre-delay", keyRows?: readonly string[]) {
     const s = this.#state.value;
     const delay = kind === "delay";
     const keys = keyRows?.length === 24 ? keyRows : undefined;
-    return html`<wb-knob
+    return html`<lab-knob
       title=${
         keys
           ? "The engine's persisted key choice: the same 0–23 value set by a note on the FX track"
@@ -333,8 +333,8 @@ export class WbFx extends LitElement {
       .value=${s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING}
       .reset=${DEFAULT_FX_TIMING}
       .label=${keys ? "key" : delay ? "timing" : "pre-delay"}
-      @change=${(e: CustomEvent<number>) => bench.setFxTiming(track, e.detail)}
-    ></wb-knob>`;
+      @change=${(e: CustomEvent<number>) => lab.setFxTiming(track, e.detail)}
+    ></lab-knob>`;
   }
 
   /** P1, P2, filter, reso, dry level (and timing), then the LFO. */
@@ -346,7 +346,7 @@ export class WbFx extends LitElement {
     timing?: "delay" | "pre-delay",
     keyRows?: readonly string[],
   ) {
-    const bytes = bench.bytesOf(track);
+    const bytes = lab.bytesOf(track);
     const knobs: Knob[] = [
       { index: P.p1, label: names[0], format: model?.formats?.[0] },
       { index: P.p2, label: names[1], format: model?.formats?.[1] },
@@ -382,10 +382,10 @@ export class WbFx extends LitElement {
 
   /** FX1/FX2's effect: TE's or a zoon one, its picker, then its page. */
   #builtIn(track: number) {
-    const engine = bench.fxEngineOn(track);
-    const model = fxModel(bench.fxModelOn(track)) ?? fxModelsFor(track)[0]!;
+    const engine = lab.fxEngineOn(track);
+    const model = fxModel(lab.fxModelOn(track)) ?? fxModelsFor(track)[0]!;
     const current = engine ? engine.id : model.plug;
-    const engines = bench.fxEnginesFor(track);
+    const engines = lab.fxEnginesFor(track);
     const option = (value: FxChoice, name: string) =>
       html`<option value=${choiceValue(value)} ?selected=${value === current}>${name}</option>`;
     return html`<section aria-label=${title(track)}>
@@ -394,7 +394,7 @@ export class WbFx extends LitElement {
         <span class="picker">
           <select
             aria-label=${`${title(track)} effect`}
-            @change=${(e: Event) => bench.setFxModel(track, parseChoice((e.target as HTMLSelectElement).value))}
+            @change=${(e: Event) => lab.setFxModel(track, parseChoice((e.target as HTMLSelectElement).value))}
           >
             ${fxModelsFor(track).map((m) => option(m.plug, m.name))}
             ${engines.length ? html`<optgroup label="zoon">${engines.map((x) => option(x.id, x.name))}</optgroup>` : ""}
@@ -405,7 +405,7 @@ export class WbFx extends LitElement {
           class="btn mini quiet"
           aria-label=${`reset ${title(track)}`}
           title=${`back to ${fxModel(defaultFx(track))?.name}, with its project bytes`}
-          @click=${() => bench.resetFx(track)}
+          @click=${() => lab.resetFx(track)}
         >
           reset
         </button>
@@ -431,13 +431,13 @@ export class WbFx extends LitElement {
 
   /** The switch between the tracks the effect under test is offered on (FX1, FX2, tape), when there are several. */
   #switch(track: number) {
-    const tracks = bench.engineTracks;
+    const tracks = lab.engineTracks;
     if (tracks.length < 2) return "";
     return html`<span class="seg" role="group" aria-label="the engine plays on">
       ${tracks.map(
         (
           t,
-        ) => html`<button class="btn mini" aria-pressed=${t === track ? "true" : "false"} @click=${() => bench.setTrack(t)}>
+        ) => html`<button class="btn mini" aria-pressed=${t === track ? "true" : "false"} @click=${() => lab.setTrack(t)}>
           ${title(t)}
         </button>`,
       )}
@@ -446,7 +446,7 @@ export class WbFx extends LitElement {
 
   /** The effect under test on FX1 or FX2, with the track switch. */
   #underTest(track: number) {
-    const e = bench.engine!;
+    const e = lab.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
     const keys = docKeyNames(e.manifest) ?? undefined;
     return html`<section aria-label=${`${title(track)} · ${e.name}`}>
@@ -471,8 +471,8 @@ export class WbFx extends LitElement {
    * engines page shows them); else a 14-row table names the white keys and a 10-row one the black; else its number.
    */
   #keyLabel(k: number): string {
-    const tables = bench.tableDefs;
-    const all = bench.engine ? docKeyNames(bench.engine.manifest) : null;
+    const tables = lab.tableDefs;
+    const all = lab.engine ? docKeyNames(lab.engine.manifest) : null;
     if (all) return all[k]!;
     const black = BLACK_KEYS.includes(k);
     const index = black ? BLACK_KEYS.indexOf(k) : WHITE_KEYS.indexOf(k);
@@ -484,16 +484,16 @@ export class WbFx extends LitElement {
     const index = black ? BLACK_KEYS.indexOf(k) : WHITE_KEYS.indexOf(k);
     const label = this.#keyLabel(k);
     const note = TAPE_FIRST_NOTE + k;
-    const off = () => bench.tapeNote(note, 0);
+    const off = () => lab.tapeNote(note, 0);
     const current = this.#state.value.tapeKey === k;
     return html`<button
       class=${`${black ? "black" : ""}${current ? " current" : ""}`}
       title=${`${black ? "black" : "white"} key ${index + 1}: ${label} (MIDI ${note})`}
       aria-label=${`tape ${black ? "black" : "white"} key ${index + 1}, ${label}`}
-      @pointerdown=${() => bench.tapeNote(note, 100)}
+      @pointerdown=${() => lab.tapeNote(note, 100)}
       @pointerup=${off}
       @pointerleave=${off}
-      @keydown=${(ev: KeyboardEvent) => (ev.key === " " || ev.key === "Enter") && !ev.repeat && bench.tapeNote(note, 100)}
+      @keydown=${(ev: KeyboardEvent) => (ev.key === " " || ev.key === "Enter") && !ev.repeat && lab.tapeNote(note, 100)}
       @keyup=${(ev: KeyboardEvent) => (ev.key === " " || ev.key === "Enter") && off()}
     >
       ${label}
@@ -508,9 +508,9 @@ export class WbFx extends LitElement {
    */
   #tape() {
     const s = this.#state.value;
-    const e = bench.engine!;
+    const e = lab.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
-    const bytes = bench.bytesOf(TRACK.tape);
+    const bytes = lab.bytesOf(TRACK.tape);
     const defaults = startBytes(e.presets, "fx", TRACK.tape);
     const pages: Knob[] = [
       { index: P.p1, label: names[0] ?? "p1" },
@@ -534,7 +534,7 @@ export class WbFx extends LitElement {
           aria-pressed=${s.chain.playing ? "true" : "false"}
           aria-label="sequencer plays"
           title="the sequencer's play key: tempo-synced effects lock to its step and tick while it plays"
-          @click=${() => bench.setPlaying(!s.chain.playing)}
+          @click=${() => lab.setPlaying(!s.chain.playing)}
         >
           ${s.chain.playing ? "sequencer: playing" : "sequencer: stopped"}
         </button>
@@ -544,7 +544,7 @@ export class WbFx extends LitElement {
       </div>
       <div class="knobs">
         ${pages.map((k) => this.#knob(TRACK.tape, k, bytes, defaults, true))}
-        <wb-knob
+        <lab-knob
           title=${
             e.manifest.doc?.knobs?.note_style?.text ??
             "the tape's play mode, hold track + blue dial (byte 17): nothing but the engine reads it on the tape"
@@ -553,8 +553,8 @@ export class WbFx extends LitElement {
           .value=${DRUM_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
           .reset=${DRUM_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}
           label="play mode"
-          @change=${(ev: CustomEvent<number>) => bench.setParam(TRACK.tape, P.noteStyle, DRUM_PLAY_MODE.byte(ev.detail))}
-        ></wb-knob>
+          @change=${(ev: CustomEvent<number>) => lab.setParam(TRACK.tape, P.noteStyle, DRUM_PLAY_MODE.byte(ev.detail))}
+        ></lab-knob>
       </div>
       ${this.#grid()}
       <div class="tapekeys" role="group" aria-label="tape keys">
@@ -573,9 +573,9 @@ export class WbFx extends LitElement {
    * The source plays on the lead into the mix, without a send.
    */
   #master() {
-    const e = bench.engine!;
+    const e = lab.engine!;
     const names = e.manifest.plug?.parameter_names ?? ["p1", "p2"];
-    const bytes = bench.bytesOf(TRACK.master);
+    const bytes = lab.bytesOf(TRACK.master);
     const defaults = startBytes(e.presets, "fx", TRACK.master);
     const page: Knob[] = [
       { index: P.p1, label: names[0] ?? "p1" },
@@ -603,13 +603,13 @@ export class WbFx extends LitElement {
     const name = this.#keyLabel(s.tapeKey);
     return html`<div class="row">
         <span class="readout">steps · a click puts <strong>${name}</strong> there</span>
-        <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(s.tapeKey))}>fill</button>
-        <button class="btn mini quiet" @click=${() => bench.setTapeSteps(new Array(16).fill(-1))}>clear</button>
+        <button class="btn mini quiet" @click=${() => lab.setTapeSteps(new Array(16).fill(s.tapeKey))}>fill</button>
+        <button class="btn mini quiet" @click=${() => lab.setTapeSteps(new Array(16).fill(-1))}>clear</button>
         <button
           class="btn mini quiet"
           aria-label="reset steps"
           title="back to the classic trance gate: retrig, retrig, hold, silence, four times"
-          @click=${() => bench.setTapeSteps(defaultTapeSteps())}
+          @click=${() => lab.setTapeSteps(defaultTapeSteps())}
         >
           reset
         </button>
@@ -622,7 +622,7 @@ export class WbFx extends LitElement {
             aria-pressed=${k >= 0 ? "true" : "false"}
             aria-label=${`step ${i + 1}${k >= 0 ? `: ${label}` : ""}`}
             title=${k >= 0 ? `step ${i + 1}: ${label}` : `step ${i + 1}: empty`}
-            @click=${() => bench.toggleTapeStep(i)}
+            @click=${() => lab.toggleTapeStep(i)}
           >
             <span class="n">${i + 1}</span><span class="k">${label}</span>
           </button>`;
@@ -635,7 +635,7 @@ export class WbFx extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    this.#off = bench.onMeter((m) => {
+    this.#off = lab.onMeter((m) => {
       const el = this.renderRoot.querySelector("#ducker");
       if (el) el.textContent = `${Math.round(m.ducker * 100)} %`;
       if (m.step === this.#step) return;
@@ -653,7 +653,7 @@ export class WbFx extends LitElement {
 
   render() {
     const s = this.#state.value;
-    const testing = bench.isFxMode ? s.track : -1;
+    const testing = lab.isFxMode ? s.track : -1;
     const engine =
       this.only !== "sends" && testing === TRACK.tape
         ? this.#tape()
@@ -669,10 +669,10 @@ export class WbFx extends LitElement {
   }
 }
 
-customElements.define("wb-fx", WbFx);
+customElements.define("lab-fx", LabFx);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-fx": WbFx;
+    "lab-fx": LabFx;
   }
 }

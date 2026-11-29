@@ -2,11 +2,11 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { TweakDef } from "@zoon/core";
 import { css, html, LitElement } from "lit";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { changedTweaks, defaultSnapshotName, formatTweak, type Snapshot, snapshotName } from "../model/tweaks.ts";
 import { store } from "../state.ts";
 import { anchorPopover } from "./popover.ts";
-import "./wb-knob.ts";
+import "./lab-knob.ts";
 
 /**
  * Hidden tweak parameters of the engine (plug.json "tweaks") as knobs (in detents when a tweak has labels or few
@@ -15,7 +15,7 @@ import "./wb-knob.ts";
  * how many tweaks differ from plug.json and "save as defaults", which writes the values into plug.json as the tweaks'
  * defaults (the device build's constants).
  */
-export class WbTweaks extends LitElement {
+export class LabTweaks extends LitElement {
   static properties = { naming: { state: true } };
   /** The snapshots menu's name field is open. */
   declare naming: boolean;
@@ -41,7 +41,7 @@ export class WbTweaks extends LitElement {
         row-gap: var(--s3);
         justify-items: center;
       }
-      wb-knob {
+      lab-knob {
         width: min(100%, 92px);
       }
       /* one action line that never changes size with the state: the page doesn't jump */
@@ -303,9 +303,9 @@ export class WbTweaks extends LitElement {
     const title = `${d.description ? `${d.description}\n` : ""}plug.json default: ${formatTweak(d, d.default)}`;
     const step = d.step && d.step > 0 ? d.step : 1;
     const labels = d.labels && d.labels.length === Math.round((d.max - d.min) / step) + 1 ? d.labels : null;
-    const set = (v: number) => bench.setTweak(d.name, labels ? d.min + v * step : v);
+    const set = (v: number) => lab.setTweak(d.name, labels ? d.min + v * step : v);
     return labels
-      ? html`<wb-knob
+      ? html`<lab-knob
           title=${title}
           .options=${labels}
           .value=${Math.round((value - d.min) / step)}
@@ -313,8 +313,8 @@ export class WbTweaks extends LitElement {
           .label=${d.name.replace(/_/g, " ")}
           .changed=${changed}
           @change=${(e: CustomEvent<number>) => set(e.detail)}
-        ></wb-knob>`
-      : html`<wb-knob
+        ></lab-knob>`
+      : html`<lab-knob
           title=${title}
           .min=${d.min}
           .max=${d.max}
@@ -325,7 +325,7 @@ export class WbTweaks extends LitElement {
           .display=${formatTweak(d, value)}
           .changed=${changed}
           @change=${(e: CustomEvent<number>) => set(e.detail)}
-        ></wb-knob>`;
+        ></lab-knob>`;
   }
 
   /** The snapshot last loaded or kept, shown on the menu's button. */
@@ -355,13 +355,13 @@ export class WbTweaks extends LitElement {
   }
 
   #load(snap: Snapshot): void {
-    bench.applySnapshot(snap);
+    lab.applySnapshot(snap);
     this.#current = snap.name;
     this.#close();
   }
 
   #delete(snap: Snapshot): void {
-    bench.deleteSnapshot(snap);
+    lab.deleteSnapshot(snap);
     if (this.#current === snap.name) this.#current = "";
     this.requestUpdate();
   }
@@ -370,7 +370,7 @@ export class WbTweaks extends LitElement {
     e.preventDefault();
     const input = this.renderRoot.querySelector<HTMLInputElement>("#snapshot-name");
     const name = snapshotName(input?.value ?? "") || defaultSnapshotName(this.#state.value.snapshots);
-    bench.takeSnapshot(name);
+    lab.takeSnapshot(name);
     this.#current = name;
     this.naming = false;
     this.#close();
@@ -382,7 +382,7 @@ export class WbTweaks extends LitElement {
 
   render() {
     const s = this.#state.value;
-    const engine = bench.engine;
+    const engine = lab.engine;
     const defs = engine?.manifest.tweaks ?? [];
     if (!engine || !defs.length) return html``;
     const n = changedTweaks(defs, s.tweaks).length;
@@ -458,7 +458,7 @@ export class WbTweaks extends LitElement {
         <button
           class="btn mini"
           @click=${() => {
-            bench.resetTweaks();
+            lab.resetTweaks();
             this.#current = "";
           }}
           ?disabled=${!n}
@@ -471,7 +471,7 @@ export class WbTweaks extends LitElement {
           class="btn mini defaults"
           ?disabled=${!n}
           title="write these values into plug.json as the tweaks' defaults: the constants the device build uses (then run opz sim, golden and cycles)"
-          @click=${() => bench.bake("tweaks")}
+          @click=${() => lab.bake("tweaks")}
         >
           save as defaults
         </button>
@@ -480,10 +480,10 @@ export class WbTweaks extends LitElement {
   }
 }
 
-customElements.define("wb-tweaks", WbTweaks);
+customElements.define("lab-tweaks", LabTweaks);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-tweaks": WbTweaks;
+    "lab-tweaks": LabTweaks;
   }
 }

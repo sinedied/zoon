@@ -36,12 +36,12 @@ test("plays a note and the meters move", async ({ page }) => {
     .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
     .toBeGreaterThan(-40);
   // the scope is normalized: its gain beside its name
-  await expect(page.locator("wb-scope #scope-gain")).toHaveText(/^(0|\+\d+) dB$/);
+  await expect(page.locator("lab-scope #scope-gain")).toHaveText(/^(0|\+\d+) dB$/);
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.up("KeyA");
   await expect(page.getByRole("button", { name: /^key F3/ })).toHaveAttribute("aria-pressed", "false");
   // the meters' details: the highest sample and the loudness, until reset (after panic: silence)
-  const detail = (name: string) => page.locator(`wb-scope [data-level="${name}"]`);
+  const detail = (name: string) => page.locator(`lab-scope [data-level="${name}"]`);
   await expect(detail("peak")).toHaveText(/-\d+\.\d dBFS/);
   await expect(detail("integrated")).toHaveText(/i-\d+\.\d/);
   await page.keyboard.press("Escape");
@@ -251,7 +251,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(fx2.getByText(/^buffer/)).toHaveCount(0);
   // kept in this browser (saved a moment after a change)
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("zoon-bench:v2") ?? "{}").chain?.fxModels))
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("zoon-lab:v2") ?? "{}").chain?.fxModels))
     .toEqual([99, 13]);
   await page.reload();
   await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
@@ -260,8 +260,8 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await expect(pick1).toHaveValue("99");
   await expect(pick2).toHaveValue("13");
   // no intro line, no shared reset: each track has its own, muted, after its picker
-  await expect(page.locator("wb-fx").getByText(/sends feed them/)).toHaveCount(0);
-  await expect(page.locator("wb-fx").getByRole("button", { name: "reset", exact: true })).toHaveCount(0);
+  await expect(page.locator("lab-fx").getByText(/sends feed them/)).toHaveCount(0);
+  await expect(page.locator("lab-fx").getByRole("button", { name: "reset", exact: true })).toHaveCount(0);
   const reset1 = fx1.getByRole("button", { name: "reset fx 1" });
   await expect(reset1).toHaveClass(/quiet/);
   await reset1.click();
@@ -271,7 +271,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await fx2.getByRole("button", { name: "reset fx 2" }).click();
   await expect(pick2).toHaveValue("43");
   await page.locator("summary", { hasText: "global" }).click();
-  const global = page.locator("wb-global");
+  const global = page.locator("lab-global");
   await expect(global.getByRole("region", { name: "fx 1" })).toHaveCount(0);
   // the master's chorus: off by default
   await expect(global.getByRole("region", { name: "master" }).getByRole("slider", { name: "chorus" })).toHaveAttribute(
@@ -352,7 +352,7 @@ test("the tweaks and the tables fold, under the engine and above the OP-Z; none,
   await tables.click();
   await expect(page.getByRole("combobox", { name: /kit/ })).toHaveCount(0);
   await tables.click();
-  await expect(page.locator("wb-tables")).toBeVisible();
+  await expect(page.locator("lab-tables")).toBeVisible();
 
   // gater has a table but no tweaks: no tweaks label, knobs or blurb; its table right under the engine
   await pick(page, "engines/gater");
@@ -399,16 +399,16 @@ test.describe("an effect under test", () => {
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
     await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supasaw");
-    await expect(page.locator("wb-opz")).toHaveCount(1);
+    await expect(page.locator("lab-opz")).toHaveCount(1);
     await page.keyboard.down("KeyA");
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-40);
     await page.keyboard.up("KeyA");
 
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
-    await expect(page.locator("wb-opz")).toHaveCount(0);
+    await expect(page.locator("lab-opz")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
     // one line: play, the loop picked, a file to choose, the gain and the lead's mix
-    const source = page.locator("wb-source");
+    const source = page.locator("lab-source");
     await expect(source.getByRole("region", { name: "mix" })).toBeVisible();
     await expect(source.getByRole("slider", { name: "gain" })).toBeVisible();
     await expect(source.getByRole("button", { name: "file…" })).toBeVisible();
@@ -432,16 +432,16 @@ test.describe("an effect under test", () => {
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
 
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "synth" }).click();
-    await expect(page.locator("wb-opz")).toHaveCount(1);
+    await expect(page.locator("lab-opz")).toHaveCount(1);
     // with the synth, Space is the focused control's again (the synth button: nothing changes), no loop plays
     await page.keyboard.press("Space");
-    await expect(page.locator("wb-opz")).toHaveCount(1);
+    await expect(page.locator("lab-opz")).toHaveCount(1);
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
   });
 
   test("panic and Escape stop the playing loop", async ({ page }) => {
     await open(page, "engines/vinyl");
-    const source = page.locator("wb-source");
+    const source = page.locator("lab-source");
     await source.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
     await source.getByRole("combobox", { name: "loop" }).selectOption("groove");
     const play = source.getByRole("button", { name: "play", exact: true });
@@ -460,7 +460,7 @@ test.describe("an effect under test", () => {
 
   test("Vinyl crackles only while the master loop is playing", async ({ page }) => {
     await open(page, "engines/vinyl");
-    const source = page.locator("wb-source");
+    const source = page.locator("lab-source");
     await source.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
     for (const name of ["wear", "crackle", "density"]) {
       await page.getByRole("slider", { name, exact: true }).press("End");
@@ -556,7 +556,7 @@ test.describe("an effect under test", () => {
       wav.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / 44_100) * 16_000), 44 + 2 * i);
     try {
       await open(page, "engines/rebound");
-      const source = page.locator("wb-source");
+      const source = page.locator("lab-source");
       // a file dropped on the line while the synth plays: the loop, playing that file
       const drop = await page.evaluateHandle(
         (bytes) => {
@@ -588,9 +588,9 @@ test.describe("an effect under test", () => {
       // a fresh page with nothing picked plays the folder's first file (once the page's own save has gone by)
       await page.waitForTimeout(600);
       await page.evaluate(() => {
-        const saved = JSON.parse(localStorage.getItem("zoon-bench:v2") ?? "{}");
+        const saved = JSON.parse(localStorage.getItem("zoon-lab:v2") ?? "{}");
         saved.source.loop = null;
-        localStorage.setItem("zoon-bench:v2", JSON.stringify(saved));
+        localStorage.setItem("zoon-lab:v2", JSON.stringify(saved));
       });
       await page.reload();
       await expect(picker).toHaveValue((await folder.first().getAttribute("value"))!);
@@ -687,7 +687,7 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
   await page.keyboard.press("ArrowUp");
   await expect(track).toHaveAttribute("aria-valuetext", "arp");
 
-  const rows = page.locator("wb-rows");
+  const rows = page.locator("lab-rows");
   await expect(rows.getByRole("heading", { name: "arp", exact: true })).toBeVisible();
   await expect(rows.getByRole("heading", { name: "lfo", exact: true })).toHaveCount(0);
   // TE's arp bytes 127, 0, 0, 0, as supasaw's arp preset holds them
@@ -703,14 +703,14 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
 
   // count voice (re)starts while one key is held: the arpeggiator plays it every sixteenth
   await page.evaluate(async () => {
-    // the page's own module instance: after a hot update Vite serves it as /src/bench.ts?t=…
-    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/bench\.ts(\?|$)/.test(e.name));
-    const url = loaded?.name ?? "/src/bench.ts";
-    const { bench } = (await import(/* @vite-ignore */ url)) as typeof import("../src/bench.ts");
+    // the page's own module instance: after a hot update Vite serves it as /src/lab.ts?t=…
+    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/lab\.ts(\?|$)/.test(e.name));
+    const url = loaded?.name ?? "/src/lab.ts";
+    const { lab } = (await import(/* @vite-ignore */ url)) as typeof import("../src/lab.ts");
     const w = window as unknown as { starts: number };
     w.starts = 0;
     const last: number[] = [];
-    bench.onMeter((m) => {
+    lab.onMeter((m) => {
       m.voices.forEach((v, i) => {
         const was = last[i] ?? 0;
         if ((was === 0 || was >= 4) && v.stage >= 1 && v.stage <= 3) w.starts++;
@@ -726,7 +726,7 @@ test("on the arp track the lfo row is the arpeggiator, and a held key repeats", 
   expect(starts).toBeGreaterThanOrEqual(4);
 });
 
-test("an exception in the worklet that is no WebAssembly trap is the bench's, and the engine plays on", async ({
+test("an exception in the worklet that is no WebAssembly trap is the lab's, and the engine plays on", async ({
   page,
 }) => {
   await open(page);
@@ -736,19 +736,17 @@ test("an exception in the worklet that is no WebAssembly trap is the bench's, an
   await page.keyboard.up("KeyA");
   // a BigInt where the module takes an i32: a TypeError inside the worklet, as a detached buffer was
   await page.evaluate(async () => {
-    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/bench\.ts(\?|$)/.test(e.name));
-    const { bench } = (await import(
-      /* @vite-ignore */ loaded?.name ?? "/src/bench.ts"
-    )) as typeof import("../src/bench.ts");
-    bench.audio.send({ type: "tweak", index: 1n as unknown as number, value: 1 });
+    const loaded = performance.getEntriesByType("resource").find((e) => /\/src\/lab\.ts(\?|$)/.test(e.name));
+    const { lab } = (await import(/* @vite-ignore */ loaded?.name ?? "/src/lab.ts")) as typeof import("../src/lab.ts");
+    lab.audio.send({ type: "tweak", index: 1n as unknown as number, value: 1 });
   });
   const status = page.getByRole("button", { name: /^build and checks/ });
-  await expect(status).toHaveAccessibleName("build and checks: bench error");
+  await expect(status).toHaveAccessibleName("build and checks: lab error");
   await status.click();
-  await expect(page.getByText(/^\s*The bench hit an error \(TypeError: .*\): not your engine/)).toBeVisible();
+  await expect(page.getByText(/^\s*The lab hit an error \(TypeError: .*\): not your engine/)).toBeVisible();
   await expect(page.getByText(/reboots the unit/)).toHaveCount(0);
   await page.keyboard.press("Escape");
-  // the bench loaded the engine again: it plays
+  // the lab loaded the engine again: it plays
   await expect
     .poll(async () => Number(await peak.getAttribute("aria-valuenow")), { timeout: 10_000 })
     .toBeLessThan(-59);
@@ -786,7 +784,7 @@ test.describe("on a phone", () => {
       const status = (await statusButton.boundingBox())!;
       expect(status.width).toBeGreaterThanOrEqual(32);
       expect(status.width).toBeLessThanOrEqual(36);
-      // the dot sits right after "bench", about as far as "bench" from the logo
+      // the dot sits right after "lab", about as far as "lab" from the logo
       const word = (await nav.locator(".brand .word").boundingBox())!;
       const dot = (await statusButton.locator(".dot").boundingBox())!;
       const space = dot.x - (word.x + word.width);
@@ -893,11 +891,11 @@ test.describe("on a copy of an effect", () => {
     const file = join(dir, "presets.json");
     await open(page, `engines/${id}`);
     await page.locator("summary", { hasText: "presets" }).click();
-    await expect(page.locator("wb-presets").getByText(/^fx1 · slot 0 · 4 of 14$/)).toBeVisible();
+    await expect(page.locator("lab-presets").getByText(/^fx1 · slot 0 · 4 of 14$/)).toBeVisible();
     const first = page.getByRole("button", { name: /^load preset 0 rebound/ });
     await expect(first).toContainText("default");
     await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("default");
-    await expect(page.locator("wb-presets").getByRole("button", { name: "export all" })).toHaveClass(/quiet/);
+    await expect(page.locator("lab-presets").getByRole("button", { name: "export all" })).toHaveClass(/quiet/);
     // turn the effect's feedback, write it over preset 0
     const feedback = page.getByRole("region", { name: `fx 1 · pingpong` }).getByRole("slider", { name: "feedback" });
     await feedback.focus();

@@ -1,5 +1,5 @@
 /**
- * The workbench controller: picks and builds engines, loads their modules into the AudioWorklet (again on every
+ * The lab controller: picks and builds engines, loads their modules into the AudioWorklet (again on every
  * rebuild), and turns what the player does (on-screen OP-Z, computer keyboard, MIDI) into notes, parameter bytes and
  * tweaks. Components read `store` and call these actions; no DOM here beyond the audio and MIDI APIs.
  */
@@ -67,6 +67,7 @@ import {
   defaultTapeSteps,
   loadSaved,
   loadSnapshots,
+  migrateStorage,
   type OutputSettings,
   type Sections,
   save,
@@ -79,7 +80,7 @@ import {
 /** The tape keys send MIDI 53–76: key k is note 53 + k. */
 const TAPE_FIRST_NOTE = 53;
 
-export class Bench {
+export class Lab {
   readonly audio = new AudioHost((m) => this.#fromWorklet(m));
   /** The latest meter message (~60 per second), outside the store so it doesn't re-render the page. */
   meter: Meter | null = null;
@@ -100,7 +101,7 @@ export class Bench {
   #dropped: { left: Float32Array; right: Float32Array } | null = null;
   /** The latest folder loop asked for: an older fetch that answers late is dropped. */
   #loopRequest = 0;
-  /** When the page last loaded the module again after a bench error (ms). */
+  /** When the page last loaded the module again after a lab error (ms). */
   #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -233,9 +234,10 @@ export class Bench {
     try {
       engines = await server.engines();
     } catch (e) {
-      store.set({ notice: `the workbench server did not answer: ${(e as Error).message}` });
+      store.set({ notice: `the lab server did not answer: ${(e as Error).message}` });
       return;
     }
+    migrateStorage();
     const saved = loadSaved();
     store.set({
       engines,
@@ -247,7 +249,7 @@ export class Bench {
       output: saved.output,
     });
     void this.#connectMidi();
-    // ?engine=<name> wins; a saved engine that is gone (the SDK templates the bench used to list) falls back to the first
+    // ?engine=<name> wins; a saved engine that is gone (the SDK templates the lab used to list) falls back to the first
     const first = startEngine(engines, linkedEngine(globalThis.location?.search ?? ""), saved.engineId);
     if (first) await this.selectEngine(first.id);
   }
@@ -284,7 +286,7 @@ export class Bench {
         synths.find((x) => x.id === store.value.source.engineId) ?? synths.find((x) => x.id === "engines/supasaw");
       bytes[TRACK.lead] = this.#sourceBytes(src ?? synths[0], track);
     }
-    /* an arp page saved before the bench knew the arpeggiator still holds the LFO page's defaults */
+    /* an arp page saved before the lab knew the arpeggiator still holds the LFO page's defaults */
     if (engine.kind === "synth" && bytes[TRACK.arp]) bytes[TRACK.arp] = migrateArpBytes(bytes[TRACK.arp]);
     const tapeKey = memory?.tapeKey ?? DEFAULT_TAPE_KEY;
     const tableKey =
@@ -316,7 +318,7 @@ export class Bench {
       build: null,
       loaded: null,
       crash: null,
-      benchError: null,
+      labError: null,
       abiLog: "",
       notice: "",
     });
@@ -405,14 +407,14 @@ export class Bench {
 
   /**
    * (Re)instantiate the module in the worklet with the current track, bytes, tweaks, tables, chain and held notes. A
-   * `recovery` after a bench error keeps that error on show; any other load clears it. The compiled module goes, so
+   * `recovery` after a lab error keeps that error on show; any other load clears it. The compiled module goes, so
    * the audio thread only instantiates it; its bytes go instead to a worklet that couldn't receive a module.
    */
   #load(recovery = false): void {
     const s = store.value;
     const engine = this.engine;
     if (!this.#module || !this.#moduleBytes || !this.audio.node) return;
-    if (!recovery && s.benchError) store.set({ benchError: null });
+    if (!recovery && s.labError) store.set({ labError: null });
     const tracks: Record<number, number[]> = {};
     for (const [t, b] of Object.entries(s.bytes)) if (Number(t) !== s.track) tracks[Number(t)] = b;
     const fx = engine?.kind === "fx";
@@ -508,12 +510,12 @@ export class Bench {
       case "crash":
         store.set({ crash: m.message, held: [] });
         return;
-      case "benchError": {
+      case "labError": {
         // the worklet stopped the module: load it again, unless that keeps failing (3 times in 10 s)
         const now = Date.now();
         this.#recoveries = this.#recoveries.filter((t) => now - t < 10_000);
         const stopped = this.#recoveries.length >= 3;
-        store.set({ benchError: { message: m.message, stopped } });
+        store.set({ labError: { message: m.message, stopped } });
         if (!stopped) {
           this.#recoveries.push(now);
           this.#load(true);
@@ -1168,4 +1170,4 @@ export class Bench {
   }
 }
 
-export const bench = new Bench();
+export const lab = new Lab();

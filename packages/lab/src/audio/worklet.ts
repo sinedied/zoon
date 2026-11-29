@@ -1,5 +1,5 @@
 /**
- * The workbench's AudioWorklet: runs the engine's WebAssembly build (engine + zoon's host model, websim.c) one
+ * The lab's AudioWorklet: runs the engine's WebAssembly build (engine + zoon's host model, websim.c) one
  * 64-frame block at a time, two blocks per 128-frame render quantum, at 44.1 kHz like the OP-Z. A new module
  * (rebuild on save) is instantiated and swapped in between two quanta, with the same track, parameters, tweaks,
  * tables and held notes. The loop (zoon's groove at the tempo, or a sound file) plays through ws_loop_input, in the
@@ -23,7 +23,7 @@ const BLOCK = BLOCK_FRAMES;
 const Q31 = 1 / 2147483648;
 const METER_EVERY = 6; // quanta between meter messages (~17 ms)
 
-class BenchProcessor extends AudioWorkletProcessor {
+class LabProcessor extends AudioWorkletProcessor {
   #ws: Ws | null = null;
   #track = 5;
   #isFx = false;
@@ -147,12 +147,12 @@ class BenchProcessor extends AudioWorkletProcessor {
 
   /**
    * Stop playing the module: a WebAssembly trap is the engine crashing (on an OP-Z it reboots the unit); anything
-   * else is the bench's own error, and the page loads the module again with the current sound.
+   * else is the lab's own error, and the page loads the module again with the current sound.
    */
   #crash(e: unknown): void {
     this.#crashed = true;
     const { kind, message } = workletError(e);
-    this.#post(kind === "engine" ? { type: "crash", message } : { type: "benchError", message });
+    this.#post(kind === "engine" ? { type: "crash", message } : { type: "labError", message });
   }
 
   #load(m: Extract<ToWorklet, { type: "load" }>): void {
@@ -292,4 +292,4 @@ class BenchProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("zoon-bench", BenchProcessor);
+registerProcessor("zoon-lab", LabProcessor);

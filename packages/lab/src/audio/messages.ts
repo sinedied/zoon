@@ -119,8 +119,8 @@ export type FromWorklet =
   | Meter
   /** A WebAssembly trap: the engine crashed. */
   | { type: "crash"; message: string }
-  /** Any other exception: the bench's own error; the module stopped until the page loads it again. */
-  | { type: "benchError"; message: string }
+  /** Any other exception: the lab's own error; the module stopped until the page loads it again. */
+  | { type: "labError"; message: string }
   /** A message the worklet couldn't receive (a compiled module, in a browser that can't pass one): send the bytes. */
   | { type: "moduleRefused" }
   | { type: "print"; text: string };

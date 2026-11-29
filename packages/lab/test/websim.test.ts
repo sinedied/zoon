@@ -23,7 +23,7 @@ import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "../src/model/params
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
 const CLI = join(import.meta.dirname, "../../cli/src/cli.ts");
-const work = mkdtempSync(join(tmpdir(), "zoon-bench-"));
+const work = mkdtempSync(join(tmpdir(), "zoon-lab-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const PRESET = [200, 120, 8, 90, 200, 50, 0, 0, 128, 0, 128, 200, 0, 0, 64, 0, 0, 0];
@@ -509,7 +509,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
   }, 120_000);
 
   describe("Grains", () => {
-    // Pinned to the committed defaults so the Workbench's saved defaults in plug.json don't move what these measure.
+    // Pinned to the committed defaults so the Lab's saved defaults in plug.json don't move what these measure.
     const BASE: Record<string, number> = {
       grain_time: 46,
       sync: 0,
@@ -1069,7 +1069,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const wasm = buildWasm(e, join(work, "stripes.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
-    // Pinned so the Workbench's saved defaults in plug.json don't move what this measures.
+    // Pinned so the Lab's saved defaults in plug.json don't move what this measures.
     const base: Record<string, number> = {
       low: 100,
       high: 1600,

@@ -1,7 +1,7 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { TRACK_NAMES } from "../model/params.ts";
 import {
   nextPresetIndex,
@@ -19,7 +19,7 @@ import { store } from "../state.ts";
  * octave) over it, keeping its name, and "+" opens a name field on the same line (up to 11 characters, Enter saves it
  * at the slot's next free index); both go straight into the engine's presets.json. "export all" downloads the file.
  */
-export class WbPresets extends LitElement {
+export class LabPresets extends LitElement {
   static properties = { naming: { state: true } };
   declare naming: boolean;
 
@@ -160,7 +160,7 @@ export class WbPresets extends LitElement {
   }
 
   #export(): void {
-    const e = bench.engine;
+    const e = lab.engine;
     if (!e) return;
     const blob = new Blob([presetsFileJson(e.presets)], { type: "application/json" });
     const a = document.createElement("a");
@@ -178,7 +178,7 @@ export class WbPresets extends LitElement {
       input?.focus();
       return;
     }
-    if (await bench.newPreset(name)) this.naming = false;
+    if (await lab.newPreset(name)) this.naming = false;
   }
 
   willUpdate(): void {
@@ -191,7 +191,7 @@ export class WbPresets extends LitElement {
 
   render() {
     const s = this.#state.value;
-    const engine = bench.engine;
+    const engine = lab.engine;
     if (!engine) return html``;
     const slot = presetSlotFor(engine.kind, s.track);
     const list = presetsFor(engine.presets, engine.kind, s.track);
@@ -205,7 +205,7 @@ export class WbPresets extends LitElement {
           class="btn mini"
           aria-pressed=${write ? "true" : "false"}
           title="a preset key takes the current sound; + adds a new preset (writes presets.json)"
-          @click=${() => bench.setPresetWrite(!s.presetWrite)}
+          @click=${() => lab.setPresetWrite(!s.presetWrite)}
         >
           write mode
         </button>
@@ -222,7 +222,7 @@ export class WbPresets extends LitElement {
                   aria-label=${`${write ? "write over" : "load"} preset ${p.index} ${p.name}`}
                   aria-pressed=${p.index === s.presetCurrent ? "true" : "false"}
                   title=${`${p.values.join(" ")} · octave ${p.default_octave ?? 0}`}
-                  @click=${() => bench.presetKey(p.index)}
+                  @click=${() => lab.presetKey(p.index)}
                 >
                   <span class="idx">${p.index}</span>${p.name}${
                     engine.kind === "fx" && slot === 0 && p.index === 0 ? html`<span class="used">default</span>` : ""
@@ -264,10 +264,10 @@ export class WbPresets extends LitElement {
   }
 }
 
-customElements.define("wb-presets", WbPresets);
+customElements.define("lab-presets", LabPresets);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-presets": WbPresets;
+    "lab-presets": LabPresets;
   }
 }

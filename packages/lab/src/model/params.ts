@@ -1,5 +1,5 @@
 /**
- * The 18 parameter bytes of an OP-Z track (dev/docs/content.md § presets), how the workbench shows them, and the
+ * The 18 parameter bytes of an OP-Z track (dev/docs/content.md § presets), how the lab shows them, and the
  * OP-Z's MIDI CCs for its 16 encoders. Pure data and functions: no DOM.
  */
 
@@ -71,7 +71,7 @@ export const TRACK_VOICES = [2, 2, 2, 2, 2, 3, 2, 4] as const;
 export type EngineKind = "synth" | "drum" | "fx";
 
 /**
- * The tracks an engine of a kind plays on in the workbench; an effect's from its trackmask: FX1 (0x100), FX2 (0x200),
+ * The tracks an engine of a kind plays on in the lab; an effect's from its trackmask: FX1 (0x100), FX2 (0x200),
  * tape (0x400), master (0x800, in place on the main mix), FX1 and FX2 when it names none of them.
  */
 export function tracksFor(kind: EngineKind, trackmask = 0): number[] {
@@ -87,7 +87,7 @@ export function defaultTrack(kind: EngineKind, trackmask = 0): number {
 
 /*
  * The LFO's bytes as OS 1.2.45 reads them (dev/docs/host.md § LFO). TE's "no LFO": depth 128, speed 100, target 255,
- * shape 0 (the workbench's defaults).
+ * shape 0 (the lab's defaults).
  */
 
 /** Byte 15, eight zones of 32: P1, P2, filter, resonance, attack, pitch (vibrato), pan, level. */
@@ -408,7 +408,7 @@ export function formatPan(byte: number): string {
 }
 
 /**
- * Bytes a track starts with in the workbench when the engine has no preset for it: the simulator's defaults
+ * Bytes a track starts with in the lab when the engine has no preset for it: the simulator's defaults
  * (sustain 255, filter and pan centred, level 200) with the LFO off (depth 128) and TE's "no LFO" speed/target; the
  * arp track's page is its arpeggiator's instead (ARP_DEFAULTS).
  */

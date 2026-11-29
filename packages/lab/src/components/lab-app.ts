@@ -3,29 +3,29 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, unsafeCSS } from "lit";
 import logo from "../assets/zoon.svg";
 import logoDark from "../assets/zoon-dark.svg";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { ARCHIVO, brandPlacement, LETTERS } from "../model/brand.ts";
 import { type EngineInfo, engineGroups, isMasterFx, isTapeFx } from "../model/engines.ts";
 import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
 import { P, paramView, TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
-import { benchStatus } from "../model/status.ts";
+import { labStatus } from "../model/status.ts";
 import { type Sections, store } from "../state.ts";
+import type { DialView } from "./lab-opz.ts";
 import { anchorPopover } from "./popover.ts";
-import type { DialView } from "./wb-opz.ts";
-import "./wb-fx.ts";
-import "./wb-global.ts";
-import "./wb-log.ts";
-import "./wb-opz.ts";
-import "./wb-presets.ts";
-import "./wb-rows.ts";
-import "./wb-scope.ts";
-import "./wb-source.ts";
-import "./wb-tables.ts";
-import "./wb-tweaks.ts";
+import "./lab-fx.ts";
+import "./lab-global.ts";
+import "./lab-log.ts";
+import "./lab-opz.ts";
+import "./lab-presets.ts";
+import "./lab-rows.ts";
+import "./lab-scope.ts";
+import "./lab-source.ts";
+import "./lab-tables.ts";
+import "./lab-tweaks.ts";
 
-/** Below these widths the nav bar folds the picker and MIDI into a menu, then drops "bench" beside the wordmark. */
+/** Below these widths the nav bar folds the picker and MIDI into a menu, then drops "lab" beside the wordmark. */
 const NARROW = 640;
 const TINY = 370;
 const BRAND = brandPlacement(ARCHIVO);
@@ -50,7 +50,7 @@ function isTextField(e: Event): boolean {
 }
 
 /**
- * The workbench: the engine, then its tweaks and its tables in folding sections (each only when it has some), the
+ * The lab: the engine, then its tweaks and its tables in folding sections (each only when it has some), the
  * OP-Z (its encoders are P1, P2, filter and resonance; its keys play), the envelope, LFO and mix rows under the
  * encoders, then folding sections: presets, the global controls (play,
  * mixer, the OS chain's effects and master, MIDI) and the output (scope, spectrum, envelopes, meters; or docked at the
@@ -60,14 +60,14 @@ function isTextField(e: Event): boolean {
  * panic. The computer keyboard always plays, whatever has the focus, except in text fields; with shift, at velocity
  * 127. With an effect's loop source, Space plays and stops the loop.
  */
-export class WbApp extends LitElement {
+export class LabApp extends LitElement {
   static properties = {
     narrow: { type: Boolean, reflect: true },
     tiny: { type: Boolean, reflect: true },
   };
   /** The nav bar on one line: the picker and MIDI go into the menu, the status keeps its dot. */
   declare narrow: boolean;
-  /** Narrower still: the wordmark alone, "bench" only for screen readers. */
+  /** Narrower still: the wordmark alone, "lab" only for screen readers. */
   declare tiny: boolean;
 
   #state = new StoreController(this, store);
@@ -95,7 +95,7 @@ export class WbApp extends LitElement {
         padding-bottom: var(--s3);
         border-bottom: 1px solid var(--rule);
       }
-      /* option C: the wordmark's letters and "bench" centred on the line through the picker's text (model/brand.ts;
+      /* option C: the wordmark's letters and "lab" centred on the line through the picker's text (model/brand.ts;
          the page measures the fonts and sets the offsets; these are Chrome's numbers for Archivo) */
       .brand {
         --logo-top: ${unsafeCSS(BRAND.logoTop.toFixed(2))}px;
@@ -253,7 +253,7 @@ export class WbApp extends LitElement {
         overflow: hidden;
         clip-path: inset(50%);
       }
-      /* phones: the dot 12 px after "bench", its 32 px tap target flush with the word */
+      /* phones: the dot 12 px after "lab", its 32 px tap target flush with the word */
       :host([narrow]) .brand {
         margin-right: 0;
       }
@@ -263,7 +263,7 @@ export class WbApp extends LitElement {
         justify-content: center;
         padding: 0;
       }
-      /* the smallest screens: the wordmark alone ("bench" stays for screen readers) */
+      /* the smallest screens: the wordmark alone ("lab" stays for screen readers) */
       :host([tiny]) .brand .word {
         position: absolute;
         width: 1px;
@@ -421,7 +421,7 @@ export class WbApp extends LitElement {
       .fx-main {
         display: grid;
       }
-      .device wb-opz {
+      .device lab-opz {
         width: var(--dev-w);
         margin-left: calc(100cqi - var(--dev-w));
       }
@@ -523,7 +523,7 @@ export class WbApp extends LitElement {
     const x = c.measureText("x");
     c.font = "700 18px Archivo";
     c.fontStretch = "semi-condensed";
-    const w = c.measureText("bench");
+    const w = c.measureText("lab");
     if (!x.fontBoundingBoxAscent || !w.fontBoundingBoxAscent) return;
     const b = brandPlacement({
       ...ARCHIVO,
@@ -570,7 +570,7 @@ export class WbApp extends LitElement {
 
   /** The first click anywhere starts the audio (browsers wait for a gesture); a key press does too (noteOn). */
   #firstGesture = () => {
-    if (store.value.audio === "off") void bench.startAudio();
+    if (store.value.audio === "off") void lab.startAudio();
   };
 
   /**
@@ -580,7 +580,7 @@ export class WbApp extends LitElement {
   #isLoopSpace(e: KeyboardEvent): boolean {
     return (
       e.code === "Space" &&
-      bench.isFxMode &&
+      lab.isFxMode &&
       store.value.source.kind === "loop" &&
       !e.composedPath().some((n) => n instanceof HTMLElement && n.hasAttribute("popover"))
     );
@@ -592,7 +592,7 @@ export class WbApp extends LitElement {
     if (this.#isLoopSpace(e)) {
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) bench.setLoop(!store.value.loop.playing);
+      if (!e.repeat) lab.setLoop(!store.value.loop.playing);
       return;
     }
     const key = KEYBOARD[e.code];
@@ -601,11 +601,11 @@ export class WbApp extends LitElement {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (key !== undefined) bench.keyDown(key, keyVelocity(e.shiftKey));
-      else bench.setOctave(store.value.octave + oct!);
+      if (key !== undefined) lab.keyDown(key, keyVelocity(e.shiftKey));
+      else lab.setOctave(store.value.octave + oct!);
       return;
     }
-    if (e.code === "Escape") bench.panic();
+    if (e.code === "Escape") lab.panic();
   };
 
   #keyup = (e: KeyboardEvent) => {
@@ -617,14 +617,14 @@ export class WbApp extends LitElement {
     }
     const key = KEYBOARD[e.code];
     if (key === undefined) return;
-    bench.keyUp(key);
+    lab.keyUp(key);
     if (!isTextField(e)) e.stopPropagation();
   };
 
-  #blur = () => bench.releaseKeys();
+  #blur = () => lab.releaseKeys();
 
   #facts() {
-    const e = bench.engine;
+    const e = lab.engine;
     if (!e) return html`<p class="note">No engine: <code>npm run opz -- new NAME --kind synth</code>.</p>`;
     const m = e.manifest;
     return html`
@@ -641,13 +641,13 @@ export class WbApp extends LitElement {
 
   #status() {
     const s = this.#state.value;
-    const meter = bench.meter;
-    const st = benchStatus({
+    const meter = lab.meter;
+    const st = labStatus({
       building: s.building,
       build: s.build,
       refused: s.loaded && !s.loaded.ok && !s.loaded.crashed ? (s.loaded.error ?? "refused") : undefined,
       crash: s.crash,
-      benchError: s.benchError?.message,
+      labError: s.labError?.message,
       abiErrors: meter?.errors ?? 0,
       abiWarnings: meter?.warnings ?? 0,
       contract: s.contract.length,
@@ -660,7 +660,7 @@ export class WbApp extends LitElement {
       >
         <span class="dot ${st.tone}"></span>${st.tone === "green" ? "" : html`<span class="text">${st.text}</span>`}
       </button>
-      <div id="checks" popover @beforetoggle=${this.#placeChecks}><wb-log></wb-log></div>`;
+      <div id="checks" popover @beforetoggle=${this.#placeChecks}><lab-log></lab-log></div>`;
   }
 
   /** The checks popover opens under the status button. */
@@ -686,7 +686,7 @@ export class WbApp extends LitElement {
   #chooseEngine(id: string): void {
     this.renderRoot.querySelector<HTMLElement>("#menu")?.hidePopover();
     this.renderRoot.querySelector<HTMLElement>(".burger")?.focus();
-    if (id !== this.#state.value.engineId) void bench.selectEngine(id);
+    if (id !== this.#state.value.engineId) void lab.selectEngine(id);
   }
 
   /** Arrows, Home and End move between the engines, Enter or Space picks one (Escape closes: the popover's own). */
@@ -754,7 +754,7 @@ export class WbApp extends LitElement {
       <select
         id="engine"
         @change=${(ev: Event) => {
-          void bench.selectEngine((ev.target as HTMLSelectElement).value);
+          void lab.selectEngine((ev.target as HTMLSelectElement).value);
         }}
       >
         ${engineGroups(s.engines).map(
@@ -776,7 +776,7 @@ export class WbApp extends LitElement {
     const open = this.#state.value.sections[name];
     return html`<details
       ?open=${open}
-      @toggle=${(e: Event) => bench.setSection(name, (e.target as HTMLDetailsElement).open)}
+      @toggle=${(e: Event) => lab.setSection(name, (e.target as HTMLDetailsElement).open)}
     >
       <summary>
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 L9.5 7 L5 11.5" /></svg>
@@ -791,10 +791,10 @@ export class WbApp extends LitElement {
    */
   #device() {
     const s = this.#state.value;
-    const fxMode = bench.isFxMode;
-    const e = fxMode ? bench.sourceEngine : bench.engine;
-    const track = bench.playTrack;
-    const bytes = bench.bytesOf(track);
+    const fxMode = lab.isFxMode;
+    const e = fxMode ? lab.sourceEngine : lab.engine;
+    const track = lab.playTrack;
+    const bytes = lab.bytesOf(track);
     const flags = e?.manifest.plug?.flags ?? 0;
     const opts = { p1Bipolar: !!(flags & 0x08), p2Bipolar: !!(flags & 0x10), fx: e?.kind === "fx" };
     const defaults = e ? startBytes(e.presets, e.kind, track) : bytes;
@@ -810,38 +810,38 @@ export class WbApp extends LitElement {
       };
     });
     return html`<section class="device" aria-label="op-z">
-        <wb-opz
+        <lab-opz
           .dials=${dials}
           .held=${s.held}
           .octave=${s.octave}
           .drum=${e?.kind === "drum"}
           .engine=${e?.name ?? ""}
           @dial=${(ev: CustomEvent<{ index: number; value: number }>) =>
-            bench.setParam(track, [P.p1, P.p2, P.filter, P.resonance][ev.detail.index]!, ev.detail.value)}
+            lab.setParam(track, [P.p1, P.p2, P.filter, P.resonance][ev.detail.index]!, ev.detail.value)}
           @key-down=${(ev: CustomEvent<{ index: number; velocity?: number }>) =>
-            bench.keyDown(ev.detail.index, ev.detail.velocity)}
-          @key-up=${(ev: CustomEvent<{ index: number }>) => bench.keyUp(ev.detail.index)}
-          @octave=${(ev: CustomEvent<{ delta: number }>) => bench.setOctave(s.octave + ev.detail.delta)}
-        ></wb-opz>
+            lab.keyDown(ev.detail.index, ev.detail.velocity)}
+          @key-up=${(ev: CustomEvent<{ index: number }>) => lab.keyUp(ev.detail.index)}
+          @octave=${(ev: CustomEvent<{ delta: number }>) => lab.setOctave(s.octave + ev.detail.delta)}
+        ></lab-opz>
       </section>
       <p class="hint">
         <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·
         <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Shift</kbd> + key velocity 127, <kbd>Z</kbd> <kbd>X</kbd>
         octave, <kbd>Esc</kbd> all notes off.
       </p>
-      <wb-rows
+      <lab-rows
         .bytes=${bytes}
         .defaults=${defaults}
         .fx=${e?.kind === "fx"}
         .arp=${e?.kind === "synth" && track === TRACK.arp}
         @param=${(ev: CustomEvent<{ index: number; value: number }>) =>
-          bench.setParam(track, ev.detail.index, ev.detail.value)}
-      ></wb-rows>`;
+          lab.setParam(track, ev.detail.index, ev.detail.value)}
+      ></lab-rows>`;
   }
 
   render() {
     const s = this.#state.value;
-    const fxMode = bench.isFxMode;
+    const fxMode = lab.isFxMode;
     /* an effect on the tape or master: its block on top, FX1 and FX2 in their own folding section after its source */
     const ownBlock = fxMode && (s.track === TRACK.tape || s.track === TRACK.master);
     return html`
@@ -851,13 +851,13 @@ export class WbApp extends LitElement {
             <source srcset=${logoDark} media="(prefers-color-scheme: dark)" />
             <img src=${logo} alt="zoon" width="73" height="18" />
           </picture>
-          <span class="word">bench</span>
+          <span class="word">lab</span>
         </span>
         ${this.narrow ? "" : this.#picker()}
         ${this.#status()}
         <span class="grow"></span>
         ${this.narrow ? "" : this.#midi()}
-        <button class="btn small" @click=${() => bench.panic()} title="stop the loop, cut every note and clear effect tails (Esc)">
+        <button class="btn small" @click=${() => lab.panic()} title="stop the loop, cut every note and clear effect tails (Esc)">
           panic
         </button>
         ${
@@ -875,49 +875,49 @@ export class WbApp extends LitElement {
         <div class="stage">
           <section class="facts" aria-label="engine">${this.#facts()}</section>
           ${
-            bench.engine?.manifest.tweaks?.length
+            lab.engine?.manifest.tweaks?.length
               ? this.#section(
                   "tweaks",
                   "tweaks",
-                  html`<section class="tweaks" aria-label="tweaks"><wb-tweaks></wb-tweaks></section>`,
+                  html`<section class="tweaks" aria-label="tweaks"><lab-tweaks></lab-tweaks></section>`,
                 )
               : ""
           }
-          ${bench.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<wb-tables></wb-tables>`) : ""}
+          ${lab.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<lab-tables></lab-tables>`) : ""}
           ${
             fxMode
               ? html`<section class="fx-main" aria-label="fx">
-                  <wb-fx .only=${ownBlock ? "engine" : undefined}></wb-fx>
+                  <lab-fx .only=${ownBlock ? "engine" : undefined}></lab-fx>
                 </section>`
               : this.#device()
           }
         </div>
-        ${this.#section("presets", "presets", html`<wb-presets></wb-presets>`)}
+        ${this.#section("presets", "presets", html`<lab-presets></lab-presets>`)}
         ${
           fxMode
             ? html`${this.#section(
                 "synth",
                 "synth",
                 html`<div class="stage">
-                  <wb-source></wb-source>
-                  ${s.source.kind === "engine" && bench.sourceEngine ? this.#device() : ""}
+                  <lab-source></lab-source>
+                  ${s.source.kind === "engine" && lab.sourceEngine ? this.#device() : ""}
                 </div>`,
               )}
-              ${ownBlock ? this.#section("fx", "fx", html`<wb-fx .only=${"sends"}></wb-fx>`) : ""}`
-            : this.#section("fx", "fx", html`<wb-fx></wb-fx>`)
+              ${ownBlock ? this.#section("fx", "fx", html`<lab-fx .only=${"sends"}></lab-fx>`) : ""}`
+            : this.#section("fx", "fx", html`<lab-fx></lab-fx>`)
         }
-        ${this.#section("global", "global", html`<wb-global></wb-global>`)}
-        ${s.output.docked ? "" : this.#section("output", "output", html`<wb-scope></wb-scope>`)}
+        ${this.#section("global", "global", html`<lab-global></lab-global>`)}
+        ${s.output.docked ? "" : this.#section("output", "output", html`<lab-scope></lab-scope>`)}
       </main>
-      ${s.output.docked ? html`<aside class="dock" aria-label="output"><wb-scope compact></wb-scope></aside>` : ""}
+      ${s.output.docked ? html`<aside class="dock" aria-label="output"><lab-scope compact></lab-scope></aside>` : ""}
     `;
   }
 }
 
-customElements.define("wb-app", WbApp);
+customElements.define("lab-app", LabApp);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-app": WbApp;
+    "lab-app": LabApp;
   }
 }

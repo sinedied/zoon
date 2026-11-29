@@ -1,6 +1,6 @@
 /**
  * The page side of the audio: a 44.1 kHz AudioContext (the OP-Z's rate, so nothing is resampled before the output),
- * the workbench's AudioWorklet running the engine's WebAssembly build, and an analyser for the scope and spectrum.
+ * the lab's AudioWorklet running the engine's WebAssembly build, and an analyser for the scope and spectrum.
  */
 
 import type { FromWorklet, ToWorklet } from "./messages.ts";
@@ -36,7 +36,7 @@ export class AudioHost {
   async #create(): Promise<void> {
     const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" });
     await context.audioWorklet.addModule(new URL("./worklet.ts", import.meta.url).href);
-    const node = new AudioWorkletNode(context, "zoon-bench", {
+    const node = new AudioWorkletNode(context, "zoon-lab", {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],

@@ -2,7 +2,7 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, unsafeCSS } from "lit";
 import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
 import { ARP_STYLE_HINTS, arpParam, enumParam, formatArpRange, P, type ParamView, paramView } from "../model/params.ts";
-import "./wb-knob.ts";
+import "./lab-knob.ts";
 
 type Row = { title: string; params: number[]; labels: string[] };
 
@@ -38,7 +38,7 @@ const ARP_ROW: Row = {
  * columns take the device's proportions from `--dev-w` (the drawn device's width, set by the page). Fires `param`
  * {index, value}.
  */
-export class WbRows extends LitElement {
+export class LabRows extends LitElement {
   static properties = {
     bytes: { attribute: false },
     defaults: { attribute: false },
@@ -77,18 +77,18 @@ export class WbRows extends LitElement {
         padding-right: var(--s4);
         font-size: var(--text-lg);
       }
-      wb-knob {
+      lab-knob {
         justify-self: center;
         width: min(100%, 92px);
       }
-      h2 + wb-knob {
+      h2 + lab-knob {
         grid-column: 2;
       }
       :host([compact]) {
         display: flex;
         align-items: center;
       }
-      :host([compact]) wb-knob {
+      :host([compact]) lab-knob {
         width: 76px;
       }
       :host([compact]) h2 {
@@ -136,7 +136,7 @@ export class WbRows extends LitElement {
     const arp = this.arp && index >= P.lfoDepth && index <= P.lfoShape;
     const e = arp ? arpParam(index) : enumParam(index);
     if (e) {
-      return html`<wb-knob
+      return html`<lab-knob
         tone=${tone}
         title=${arp && index === P.lfoTarget ? (ARP_STYLE_HINTS[e.index(byte)] ?? "") : ""}
         .options=${e.options}
@@ -144,9 +144,9 @@ export class WbRows extends LitElement {
         .reset=${e.index(reset)}
         .label=${label || view.label}
         @change=${(ev: CustomEvent<number>) => this.#param(index, e.byte(ev.detail))}
-      ></wb-knob>`;
+      ></lab-knob>`;
     }
-    return html`<wb-knob
+    return html`<lab-knob
       tone=${tone}
       .value=${byte}
       .reset=${reset}
@@ -154,7 +154,7 @@ export class WbRows extends LitElement {
       .display=${arp ? formatArpRange(byte) : view.format(byte)}
       .bipolar=${arp ? false : view.bipolar}
       @change=${(ev: CustomEvent<number>) => this.#param(index, ev.detail)}
-    ></wb-knob>`;
+    ></lab-knob>`;
   }
 
   render() {
@@ -169,10 +169,10 @@ export class WbRows extends LitElement {
   }
 }
 
-customElements.define("wb-rows", WbRows);
+customElements.define("lab-rows", LabRows);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-rows": WbRows;
+    "lab-rows": LabRows;
   }
 }

@@ -82,7 +82,7 @@ export interface Snapshot {
   tables?: TableValues;
 }
 
-/** Snapshot names are lowercase, like every name in the bench, with single spaces. */
+/** Snapshot names are lowercase, like every name in the lab, with single spaces. */
 export function snapshotName(name: string): string {
   return name.toLowerCase().replace(/\s+/g, " ").trim();
 }

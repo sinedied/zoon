@@ -1,14 +1,14 @@
-# zoon bench
+# zoon lab
 
-The engine workbench: play and tune an OP-Z engine in the browser before it meets an OP-Z. A dev tool (not shipped),
+The engine lab: play and tune an OP-Z engine in the browser before it meets an OP-Z. A dev tool (not shipped),
 same stack and design language as the app (Vite + Lit + TS, [packages/app/DESIGN.md](../../packages/app/DESIGN.md)).
 
 ```bash
-npm run bench          # http://localhost:5192
+npm run lab            # http://localhost:5192
 ```
 
 `http://localhost:5192/?engine=<name>` opens on `engines/<name>` (else on the engine played last); the URL follows the
-picker, so a reload stays on the engine picked. The port is strict: a second `npm run bench` fails instead of taking
+picker, so a reload stays on the engine picked. The port is strict: a second `npm run lab` fails instead of taking
 the next port, so open the running one.
 
 It needs the WebAssembly toolchain once (macOS: `brew install llvm lld wasi-libc wasi-runtimes`;
@@ -37,14 +37,14 @@ Top to bottom, in one column on a phone:
   one status dot for the build and the checks (green ok, neutral
   while building, yellow for engine-contract findings or ABI warnings, red for a failed build, ABI errors, the engine
   crashing (a WebAssembly trap or the call stack overflowing, also while it loads: on an OP-Z it reboots the unit) or
-  a bench error (any other exception in the worklet: not the engine's; the bench loads the engine again with the
+  a lab error (any other exception in the worklet: not the engine's; the lab loads the engine again with the
   current sound); click it for the details: compiler output, the ABI log, the contract's findings); the MIDI inputs;
   **panic** (also Esc: stop the loop, cut every voice and clear the delay and reverb tails). The first key press or click starts
   the audio; saving a source rebuilds (no buttons for either).
-  The wordmark's letters and "bench" are centred on the line through the picker's text. Under 640 px the nav bar stays
+  The wordmark's letters and "lab" are centred on the line through the picker's text. Under 640 px the nav bar stays
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
   groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
-  wordmark stands alone, without "bench").
+  wordmark stands alone, without "lab").
 - **The engine:** its name and summary, its kind and folder.
 - **Tweaks** (folding, open at first; only for an engine with `plug.json` `"tweaks"`): hidden integer parameters read by
   the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../../dev/sdk/README.md#tweaks)), as knobs laid out as the
@@ -182,11 +182,11 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | Path | |
 |---|---|
-| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `bench:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`bench:loops` when it changes) |
+| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `lab:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`lab:loops` when it changes) |
 | [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak, RMS, loudness) |
 | [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
-| [src/bench.ts](src/bench.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
-| [src/components/](src/components/) | `wb-app` (the page, keyboard play), `wb-opz` (the SVG OP-Z), `wb-knob` and `knob-gesture` (every knob and encoder), `wb-rows`, `wb-tweaks`, `wb-fx`, `wb-source` (an effect's source), `wb-global`, `wb-presets`, `wb-scope` (the output, its viewers and dock), `wb-log` (the status popover) |
+| [src/lab.ts](src/lab.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
+| [src/components/](src/components/) | `lab-app` (the page, keyboard play), `lab-opz` (the SVG OP-Z), `lab-knob` and `knob-gesture` (every knob and encoder), `lab-rows`, `lab-tweaks`, `lab-fx`, `lab-source` (an effect's source), `lab-global`, `lab-presets`, `lab-scope` (the output, its viewers and dock), `lab-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the zoon wordmark, light and dark |
 | [loops/](loops/) | your own loops for an effect's loop source (gitignored but for its README) |
@@ -199,7 +199,7 @@ picked, the groove and a dropped file, a worklet that takes bytes only), the loo
 is kept (the loop picked, the output's dock and viewers), the
 errors that count as a crash, and the WebAssembly build against opzsim, panic, the effects' bytes, a source synth and
 two builds of one effect at the same time included; CI runs them with wasi-sdk),
-`npm run test:e2e:bench` (Playwright, in Chromium and, for the phone's menu, WebKit; CI runs the Chromium project: a
+`npm run test:e2e:lab` (Playwright, in Chromium and, for the phone's menu, WebKit; CI runs the Chromium project: a
 note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the output's viewers and its dock (remembered),
@@ -215,5 +215,5 @@ the tweak line stays put, the snapshots menu keeps, loads and deletes in lowerca
 write mode writes presets.json and turns off). `npx playwright install webkit` once for the WebKit run. `node
 packages/lab/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
 snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode, fx-mode-top, fx-mode-loop
-and output-dock PNGs while `npm run bench` runs (the engine's own files are never written; the engine needs tweaks for
+and output-dock PNGs while `npm run lab` runs (the engine's own files are never written; the engine needs tweaks for
 the snapshots menu: `engines/bonze`).

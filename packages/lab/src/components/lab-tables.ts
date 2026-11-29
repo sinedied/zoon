@@ -2,11 +2,11 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { ColumnDef, TableDef } from "@zoon/core";
 import { css, html, LitElement } from "lit";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { changedCells, changedInRow } from "../model/tables.ts";
 import { formatTweak } from "../model/tweaks.ts";
 import { store } from "../state.ts";
-import "./wb-knob.ts";
+import "./lab-knob.ts";
 
 /**
  * The engine's tables (plug.json "tables", read with opz_table()): for each table the row it shows (a "key" table
@@ -14,7 +14,7 @@ import "./wb-knob.ts";
  * has labels), then one action line: reset the row or the table, how many cells differ from plug.json, and "save as
  * defaults", which writes the tables into plug.json (the device build's constants).
  */
-export class WbTables extends LitElement {
+export class LabTables extends LitElement {
   #state = new StoreController(this, store);
 
   static styles = [
@@ -81,7 +81,7 @@ export class WbTables extends LitElement {
         row-gap: var(--s3);
         justify-items: center;
       }
-      wb-knob {
+      lab-knob {
         width: min(100%, 92px);
       }
       .changes {
@@ -107,9 +107,9 @@ export class WbTables extends LitElement {
     const title = `${c.description ? `${c.description}\n` : ""}plug.json: ${formatTweak(c, def)}`;
     const step = c.step && c.step > 0 ? c.step : 1;
     const labels = c.labels && c.labels.length === Math.round((c.max - c.min) / step) + 1 ? c.labels : null;
-    const set = (v: number) => bench.setCell(t.name, row, col, labels ? c.min + v * step : v);
+    const set = (v: number) => lab.setCell(t.name, row, col, labels ? c.min + v * step : v);
     return labels
-      ? html`<wb-knob
+      ? html`<lab-knob
           title=${title}
           .options=${labels}
           .value=${Math.round((value - c.min) / step)}
@@ -117,8 +117,8 @@ export class WbTables extends LitElement {
           .label=${c.name.replace(/_/g, " ")}
           .changed=${changed}
           @change=${(e: CustomEvent<number>) => set(e.detail)}
-        ></wb-knob>`
-      : html`<wb-knob
+        ></lab-knob>`
+      : html`<lab-knob
           title=${title}
           .min=${c.min}
           .max=${c.max}
@@ -129,7 +129,7 @@ export class WbTables extends LitElement {
           .display=${formatTweak(c, value)}
           .changed=${changed}
           @change=${(e: CustomEvent<number>) => set(e.detail)}
-        ></wb-knob>`;
+        ></lab-knob>`;
   }
 
   #table(t: TableDef) {
@@ -140,9 +140,9 @@ export class WbTables extends LitElement {
     const follows =
       t.follow !== "key"
         ? ""
-        : bench.isTapeMode
+        : lab.isTapeMode
           ? "follows the tape key"
-          : bench.isFxMode
+          : lab.isFxMode
             ? "follows the key selector"
             : "follows the key played";
     return html`<div class="table" role="group" aria-label=${`table ${t.name}`}>
@@ -152,14 +152,14 @@ export class WbTables extends LitElement {
           class="btn mini arrow"
           aria-label="previous row"
           ?disabled=${row <= 0}
-          @click=${() => bench.setTableRow(t.name, row - 1)}
+          @click=${() => lab.setTableRow(t.name, row - 1)}
         >
           ‹
         </button>
         <select
           aria-label=${`${t.name} row`}
           .value=${String(row)}
-          @change=${(e: Event) => bench.setTableRow(t.name, Number((e.target as HTMLSelectElement).value))}
+          @change=${(e: Event) => lab.setTableRow(t.name, Number((e.target as HTMLSelectElement).value))}
         >
           ${t.rows.map((_, i) => html`<option value=${i} ?selected=${i === row}>${label(i)}</option>`)}
         </select>
@@ -167,14 +167,14 @@ export class WbTables extends LitElement {
           class="btn mini arrow"
           aria-label="next row"
           ?disabled=${row >= t.rows.length - 1}
-          @click=${() => bench.setTableRow(t.name, row + 1)}
+          @click=${() => lab.setTableRow(t.name, row + 1)}
         >
           ›
         </button>
         <span class="hint">${follows}${t.description ? ` ${follows ? "· " : ""}${t.description}` : ""}</span>
         <span class="grow"></span>
-        <button class="btn mini" ?disabled=${!inRow} @click=${() => bench.resetTable(t.name, row)}>reset row</button>
-        <button class="btn mini" ?disabled=${!changedCells([t], s.tables)} @click=${() => bench.resetTable(t.name)}>
+        <button class="btn mini" ?disabled=${!inRow} @click=${() => lab.resetTable(t.name, row)}>reset row</button>
+        <button class="btn mini" ?disabled=${!changedCells([t], s.tables)} @click=${() => lab.resetTable(t.name)}>
           reset table
         </button>
       </div>
@@ -184,7 +184,7 @@ export class WbTables extends LitElement {
 
   render() {
     const s = this.#state.value;
-    const defs = bench.engine?.manifest.tables ?? [];
+    const defs = lab.engine?.manifest.tables ?? [];
     if (!defs.length) return html``;
     const n = changedCells(defs, s.tables);
     return html`
@@ -196,7 +196,7 @@ export class WbTables extends LitElement {
           class="btn mini defaults"
           ?disabled=${!n}
           title="write the tables into plug.json: the constants the device build uses (then run opz sim, golden and cycles)"
-          @click=${() => bench.bake("tables")}
+          @click=${() => lab.bake("tables")}
         >
           save as defaults
         </button>
@@ -205,10 +205,10 @@ export class WbTables extends LitElement {
   }
 }
 
-customElements.define("wb-tables", WbTables);
+customElements.define("lab-tables", LabTables);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-tables": WbTables;
+    "lab-tables": LabTables;
   }
 }

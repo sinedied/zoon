@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/** Smoke test of the workbench on its dev server: it builds an engine's WebAssembly module, so it needs the toolchain. */
+/** Smoke test of the lab on its dev server: it builds an engine's WebAssembly module, so it needs the toolchain. */
 export default defineConfig({
   testDir: "./e2e",
   timeout: 120_000,

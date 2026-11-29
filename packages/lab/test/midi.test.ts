@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { midiLabel } from "../src/model/midi.ts";
-import { benchStatus } from "../src/model/status.ts";
+import { labStatus } from "../src/model/status.ts";
 import { listenAll, type MidiInputLike, sortInputs } from "../src/services/midi.ts";
 
 class FakeInput implements MidiInputLike {
@@ -85,19 +85,19 @@ describe("the nav bar's status", () => {
   const base = { building: false, build: ok, abiErrors: 0, abiWarnings: 0, contract: 0 };
 
   it("is red for what breaks, yellow for what to look at, green otherwise", () => {
-    expect(benchStatus(base)).toEqual({ tone: "green", text: "ok" });
-    expect(benchStatus({ ...base, building: true })).toEqual({ tone: "", text: "building…" });
-    expect(benchStatus({ ...base, build: null })).toEqual({ tone: "", text: "not built" });
-    expect(benchStatus({ ...base, build: { ...ok, ok: false } })).toEqual({ tone: "red", text: "build failed" });
-    expect(benchStatus({ ...base, build: { ...ok, ok: false, missing: "wasm-ld" } }).text).toBe("no toolchain");
-    expect(benchStatus({ ...base, crash: "unreachable" }).tone).toBe("red");
-    expect(benchStatus({ ...base, benchError: "TypeError: x" })).toEqual({ tone: "red", text: "bench error" });
-    expect(benchStatus({ ...base, crash: "unreachable", benchError: "TypeError: x" }).text).toBe("crashed");
-    expect(benchStatus({ ...base, abiErrors: 2, contract: 1 })).toEqual({ tone: "red", text: "2 ABI errors" });
-    expect(benchStatus({ ...base, contract: 1, abiWarnings: 3 })).toEqual({
+    expect(labStatus(base)).toEqual({ tone: "green", text: "ok" });
+    expect(labStatus({ ...base, building: true })).toEqual({ tone: "", text: "building…" });
+    expect(labStatus({ ...base, build: null })).toEqual({ tone: "", text: "not built" });
+    expect(labStatus({ ...base, build: { ...ok, ok: false } })).toEqual({ tone: "red", text: "build failed" });
+    expect(labStatus({ ...base, build: { ...ok, ok: false, missing: "wasm-ld" } }).text).toBe("no toolchain");
+    expect(labStatus({ ...base, crash: "unreachable" }).tone).toBe("red");
+    expect(labStatus({ ...base, labError: "TypeError: x" })).toEqual({ tone: "red", text: "lab error" });
+    expect(labStatus({ ...base, crash: "unreachable", labError: "TypeError: x" }).text).toBe("crashed");
+    expect(labStatus({ ...base, abiErrors: 2, contract: 1 })).toEqual({ tone: "red", text: "2 ABI errors" });
+    expect(labStatus({ ...base, contract: 1, abiWarnings: 3 })).toEqual({
       tone: "yellow",
       text: "1 contract warning",
     });
-    expect(benchStatus({ ...base, abiWarnings: 3 })).toEqual({ tone: "yellow", text: "3 ABI warnings" });
+    expect(labStatus({ ...base, abiWarnings: 3 })).toEqual({ tone: "yellow", text: "3 ABI warnings" });
   });
 });

@@ -1,4 +1,4 @@
-/** What the workbench's dev server (scripts/engine-plugin.ts) tells the page about engines and builds. */
+/** What the lab's dev server (scripts/engine-plugin.ts) tells the page about engines and builds. */
 
 import type { EngineManifest, Preset } from "@zoon/core";
 import type { EngineKind } from "./params.ts";
@@ -32,18 +32,18 @@ export interface BuildResult {
   missing?: string;
   /** Build time (ms). */
   ms: number;
-  /** The build is running (only in `bench:build` events sent when a rebuild starts). */
+  /** The build is running (only in `lab:build` events sent when a rebuild starts). */
   building?: boolean;
 }
 
 export const API = {
-  engines: "/@bench/engines",
-  build: "/@bench/build",
-  wasm: "/@bench/wasm",
-  bake: "/@bench/bake",
-  preset: "/@bench/preset",
-  loops: "/@bench/loops",
-  loop: "/@bench/loop",
+  engines: "/@lab/engines",
+  build: "/@lab/build",
+  wasm: "/@lab/wasm",
+  bake: "/@lab/bake",
+  preset: "/@lab/preset",
+  loops: "/@lab/loops",
+  loop: "/@lab/loop",
 } as const;
 
 /** Write the current sound over a preset (index set) or as a new one in the slot (index null, name required). */
@@ -55,7 +55,7 @@ export interface PresetRequest {
   default_octave: number;
 }
 
-export const EVENTS = { build: "bench:build", engines: "bench:engines", loops: "bench:loops" } as const;
+export const EVENTS = { build: "lab:build", engines: "lab:engines", loops: "lab:loops" } as const;
 
 const ENGINE_GROUPS = ["synth", "drum", "fx", "tape fx", "master fx"] as const;
 type EngineGroup = (typeof ENGINE_GROUPS)[number];

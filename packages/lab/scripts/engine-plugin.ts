@@ -1,16 +1,16 @@
 /**
- * The workbench's dev-server side: lists the engines (engines/*, nothing else), builds an engine's
+ * The lab's dev-server side: lists the engines (engines/*, nothing else), builds an engine's
  * WebAssembly module with the host model (`opz wasm`), watches its sources, the SDK headers and the host model, and
- * rebuilds on save. The page gets `bench:build` events and hot-swaps the module into its AudioWorklet.
+ * rebuilds on save. The page gets `lab:build` events and hot-swaps the module into its AudioWorklet.
  *
- *   GET  /@bench/engines              EngineInfo[]
- *   POST /@bench/build?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]   build if needed → BuildResult (an effect with a
+ *   GET  /@lab/engines              EngineInfo[]
+ *   POST /@lab/build?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]   build if needed → BuildResult (an effect with a
  *        synth linked in: opz wasm --source, NAME+SOURCE.wasm; zoon effects on FX1/FX2: --fx1/--fx2, +fx1-FX)
- *   GET  /@bench/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
- *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
- *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
- *   GET  /@bench/loops                the WAV and AIFF files of packages/lab/loops/ (names; `bench:loops` when it changes)
- *   GET  /@bench/loop?name=NAME       one of them
+ *   GET  /@lab/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
+ *   POST /@lab/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
+ *   POST /@lab/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
+ *   GET  /@lab/loops                the WAV and AIFF files of packages/lab/loops/ (names; `lab:loops` when it changes)
+ *   GET  /@lab/loop?name=NAME       one of them
  */
 
 import { spawn } from "node:child_process";
@@ -322,12 +322,12 @@ export function enginePlugin(): Plugin {
       changed(file);
       loopsChanged(file, ev);
     } catch (e) {
-      server?.config.logger.warn(`bench: ${(e as Error).message}`);
+      server?.config.logger.warn(`lab: ${(e as Error).message}`);
     }
   };
 
   return {
-    name: "zoon-bench-engines",
+    name: "zoon-lab-engines",
     apply: "serve",
     configureServer(s) {
       server = s;
@@ -335,8 +335,8 @@ export function enginePlugin(): Plugin {
       for (const ev of ["change", "add", "unlink"] as const) s.watcher.on(ev, (file: string) => onChange(file, ev));
 
       s.middlewares.use(async (req, res, next) => {
-        const url = new URL(req.url ?? "/", "http://bench");
-        if (!url.pathname.startsWith("/@bench/")) return next();
+        const url = new URL(req.url ?? "/", "http://lab");
+        if (!url.pathname.startsWith("/@lab/")) return next();
         try {
           if (url.pathname === API.engines) return send(res, 200, listEngines());
           if (url.pathname === API.loops) return send(res, 200, listLoops());

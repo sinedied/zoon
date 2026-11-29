@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  # The workbench's WebAssembly toolchain (dev/sim/README.md): clang, wasm-ld, the WASI sysroot and compiler-rt in one
+  # The lab's WebAssembly toolchain (dev/sim/README.md): clang, wasm-ld, the WASI sysroot and compiler-rt in one
   WASI_SDK_VERSION: "34"
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
           echo "WASM_CC=$HOME/wasi-sdk/bin/clang" >> "$GITHUB_ENV"
           echo "WASM_LD=$HOME/wasi-sdk/bin/wasm-ld" >> "$GITHUB_ENV"
           echo "WASI_SYSROOT=$HOME/wasi-sdk/share/wasi-sysroot" >> "$GITHUB_ENV"
-      - name: WebAssembly toolchain check (the workbench's tests skip without it)
+      - name: WebAssembly toolchain check (the lab's tests skip without it)
         run: make -s -C dev/sim wasm-check
       - run: npm test
       - name: Engine simulator self-tests
@@ -51,7 +51,7 @@ jobs:
         run: npm run opz -- check --no-device
       - run: npm run build
 
-  bench-e2e:
+  lab-e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -79,11 +79,11 @@ jobs:
           echo "WASI_SYSROOT=$HOME/wasi-sdk/share/wasi-sysroot" >> "$GITHUB_ENV"
       - name: Playwright's Chromium
         run: npx playwright install --with-deps chromium
-      - name: Workbench e2e (Chromium; the phone menu's WebKit run stays local)
+      - name: Lab e2e (Chromium; the phone menu's WebKit run stays local)
         run: npm run test:e2e -w packages/lab -- --project=desktop
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: bench-e2e-results
+          name: lab-e2e-results
           path: packages/lab/test-results/
           if-no-files-found: ignore

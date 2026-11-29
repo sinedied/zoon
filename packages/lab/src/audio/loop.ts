@@ -1,6 +1,6 @@
 /**
  * The loop an effect under test can play through (websim's ws_loop_input, in the lead track's place): zoon's own
- * two-bar groove at the bench tempo (kick, snare, hats, a bass line and chord stabs over Am F C G) or a sound file.
+ * two-bar groove at the lab tempo (kick, snare, hats, a bass line and chord stabs over Am F C G) or a sound file.
  * Pure and deterministic: every sound is a function of the sample position, so two loops started together play the
  * same bits, and at 120 BPM (22,050 samples a beat) the groove repeats exactly every two bars. No DOM, no audio API.
  */

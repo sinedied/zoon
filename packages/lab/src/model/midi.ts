@@ -1,6 +1,6 @@
 /**
- * MIDI from a controller, the OP-Z first: notes, its encoder CCs and pitch bend, routed to the workbench by channel.
- * Pure parsing and routing; the Web MIDI glue is in services/midi.ts. Input only: the workbench never sends MIDI.
+ * MIDI from a controller, the OP-Z first: notes, its encoder CCs and pitch bend, routed to the lab by channel.
+ * Pure parsing and routing; the Web MIDI glue is in services/midi.ts. Input only: the lab never sends MIDI.
  */
 
 import { CC_PARAMS, ccToByte, TRACK } from "./params.ts";
@@ -36,7 +36,7 @@ export type MidiAction =
   | { kind: "bend"; cents: number };
 
 /**
- * What a MIDI event does in the workbench. The OP-Z sends each track on its own channel (1 kick … 8 chord, 9 FX1,
+ * What a MIDI event does in the lab. The OP-Z sends each track on its own channel (1 kick … 8 chord, 9 FX1,
  * 10 FX2): notes play when their channel is `track`, the track the keys play (the engine's, or the lead when an effect
  * is under test and a synth plays into it), or always with `omni`; encoder CCs 1–16 move the matching parameter of
  * that track or of FX1/FX2; pitch bend is ±200 cents like the OP-Z's.

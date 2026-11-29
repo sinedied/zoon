@@ -1,5 +1,5 @@
 /**
- * Screenshots of the running workbench (npm run bench): node packages/lab/scripts/screenshot.ts OUT_DIR [engine-id].
+ * Screenshots of the running lab (npm run lab): node packages/lab/scripts/screenshot.ts OUT_DIR [engine-id].
  * Light: desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up), global.png
  * (GLOBAL open), arp-page.png (the arp track's page under the OP-Z, a key held), mobile.png (390 px wide) and
  * mobile-burger.png (its nav menu open). Dark: snapshots-menu.png (three kept in this browser, a row hovered),
@@ -15,7 +15,7 @@ import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 
-const [dir = "bench-shots", engine = "engines/supasaw"] = process.argv.slice(2);
+const [dir = "lab-shots", engine = "engines/supasaw"] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const CHORD = ["KeyA", "KeyD", "KeyG", "KeyK"];
 
@@ -44,8 +44,8 @@ const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gestur
 const desktop = await page(browser, 1366, 1000);
 await chord(desktop);
 await desktop.screenshot({ path: join(dir, "desktop.png"), fullPage: true });
-await desktop.locator("wb-app >> header.top").screenshot({ path: join(dir, "nav.png") });
-await desktop.locator("wb-opz").screenshot({ path: join(dir, "opz.png") });
+await desktop.locator("lab-app >> header.top").screenshot({ path: join(dir, "nav.png") });
+await desktop.locator("lab-opz").screenshot({ path: join(dir, "opz.png") });
 for (const key of CHORD) await desktop.keyboard.up(key);
 await desktop.locator("summary", { hasText: "global" }).click();
 await desktop
@@ -64,8 +64,8 @@ await arp.locator("summary", { hasText: "global" }).click();
 await arp.locator("body").click({ position: { x: 2, y: 2 } });
 await arp.keyboard.down("KeyA");
 await arp.waitForTimeout(700);
-const device = (await arp.locator("wb-opz").boundingBox())!;
-const rows = (await arp.locator("wb-rows").boundingBox())!;
+const device = (await arp.locator("lab-opz").boundingBox())!;
+const rows = (await arp.locator("lab-rows").boundingBox())!;
 await arp.screenshot({
   path: join(dir, "arp-page.png"),
   fullPage: true,
@@ -90,7 +90,7 @@ for (const name of ["bright", "wide pad", "gentler"]) {
 await dark.getByRole("button", { name: /^snapshots/ }).click();
 await dark.locator("#snapshots li", { hasText: "wide pad" }).hover();
 await dark.waitForTimeout(200);
-const tweaks = (await dark.locator("wb-tweaks").boundingBox())!;
+const tweaks = (await dark.locator("lab-tweaks").boundingBox())!;
 await dark.screenshot({
   path: join(dir, "snapshots-menu.png"),
   fullPage: true,
@@ -181,8 +181,8 @@ for (const key of CHORD) await fx.keyboard.down(key);
 await fx.waitForTimeout(1500);
 await fx.screenshot({ path: join(dir, "fx-mode.png"), fullPage: true });
 {
-  const top = (await fx.locator("wb-app >> header.top").boundingBox())!;
-  const block = (await fx.locator("wb-app >> .fx-main").boundingBox())!;
+  const top = (await fx.locator("lab-app >> header.top").boundingBox())!;
+  const block = (await fx.locator("lab-app >> .fx-main").boundingBox())!;
   await fx.screenshot({
     path: join(dir, "fx-mode-top.png"),
     fullPage: true,

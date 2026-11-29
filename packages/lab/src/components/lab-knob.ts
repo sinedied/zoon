@@ -16,12 +16,12 @@ import { KnobGesture } from "./knob-gesture.ts";
 export type KnobTone = "ink" | "green" | "blue" | "yellow" | "red";
 
 /**
- * Every control of the workbench: a knob drawn like the zoon logo's dials (a ring with the value's arc, a pointer,
+ * Every control of the lab: a knob drawn like the zoon logo's dials (a ring with the value's arc, a pointer,
  * a hub with the LEGO socket), its value in small mono under it and its label below. Continuous over `min`…`max`
  * (a byte by default), in detents when the range is small, or stepping through named `options` (the value is then
  * the option's index). `spring` returns it to `reset` when released (pitch bend). Fires `change` with the new value.
  */
-export class WbKnob extends LitElement {
+export class LabKnob extends LitElement {
   static properties = {
     value: { type: Number },
     min: { type: Number },
@@ -232,10 +232,10 @@ export class WbKnob extends LitElement {
   }
 }
 
-customElements.define("wb-knob", WbKnob);
+customElements.define("lab-knob", LabKnob);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-knob": WbKnob;
+    "lab-knob": LabKnob;
   }
 }

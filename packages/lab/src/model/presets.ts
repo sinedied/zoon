@@ -1,5 +1,5 @@
 /**
- * Engine presets (presets.json: 18 bytes each) in the workbench: which one a track starts with, writing the current
+ * Engine presets (presets.json: 18 bytes each) in the lab: which one a track starts with, writing the current
  * sound over one or as a new one, and the file's own formatting. Pure: no DOM, no files.
  */
 

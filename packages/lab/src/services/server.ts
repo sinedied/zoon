@@ -1,5 +1,5 @@
 /**
- * The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables,
+ * The lab dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables,
  * presets, the loop files of packages/lab/loops/.
  */
 

@@ -1,6 +1,6 @@
 /**
- * Where the nav bar's wordmark and "bench" sit (the validated option C): the logo's letters (100 units of its 133-unit
- * em; zoon has nothing above or below them) and "bench" (from its ascenders to its baseline) are both centred on the
+ * Where the nav bar's wordmark and "lab" sit (the validated option C): the logo's letters (100 units of its 133-unit
+ * em; zoon has nothing above or below them) and "lab" (from its ascenders to its baseline) are both centred on the
  * line through the middle of the engine picker's text (its baseline minus half its x-height). The picker doesn't
  * move. Pure: the page measures the fonts and applies the offsets.
  */
@@ -18,14 +18,14 @@ export interface BrandInput {
   logoH: number;
   /** The picker's font: line box, and its x-height (the "x" glyph's ascent). */
   select: FontBox & { xHeight: number };
-  /** "bench": line box at line-height 1, its size, and its ink ascent (the "b" and "h" tops). */
+  /** "lab": line box at line-height 1, its size, and its ink ascent (the "l" and "b" tops). */
   word: FontBox & { size: number; inkAscent: number };
 }
 
 /** The wordmark's letters span 100 of its 133-unit em. */
 export const LETTERS = 100 / 133;
 
-/** Offsets from the top of the shared box: the line, the wordmark, "bench". */
+/** Offsets from the top of the shared box: the line, the wordmark, "lab". */
 export function brandPlacement(m: BrandInput): { centre: number; logoTop: number; wordTop: number } {
   const lineBox = m.select.ascent + m.select.descent;
   const baseline = (m.boxH - lineBox) / 2 + m.select.ascent;

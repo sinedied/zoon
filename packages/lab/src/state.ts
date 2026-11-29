@@ -1,5 +1,5 @@
 /**
- * The workbench's state: one store for what the page shows, and what is kept per engine in localStorage (track,
+ * The lab's state: one store for what the page shows, and what is kept per engine in localStorage (track,
  * parameter bytes per track, FX tracks, tweaks, tables, octave) plus tweak snapshots. The persistence helpers take a Storage
  * so tests can pass their own.
  */
@@ -59,7 +59,7 @@ export interface OutputSettings {
   viewers: Record<Viewer, boolean>;
 }
 
-export interface BenchState {
+export interface LabState {
   engines: EngineInfo[];
   engineId: string | null;
   track: number;
@@ -92,10 +92,10 @@ export interface BenchState {
   loaded: LoadedEngine | null;
   crash: string | null;
   /**
-   * The bench's own error in the worklet (not a trap): the module was loaded again with the current sound, unless
+   * The lab's own error in the worklet (not a trap): the module was loaded again with the current sound, unless
    * that kept failing (`stopped`).
    */
-  benchError: { message: string; stopped: boolean } | null;
+  labError: { message: string; stopped: boolean } | null;
   abiLog: string;
   snapshots: Snapshot[];
   /** MIDI: every input is listened to (asked for at load). */
@@ -111,7 +111,7 @@ export interface BenchState {
   contract: string[];
   /** A short message for the status line. */
   notice: string;
-  /** The tape's 16-step grid in the workbench: a tape key (0–23, `(note − 53) mod 24`) per step, −1 none. */
+  /** The tape's 16-step grid in the lab: a tape key (0–23, `(note − 53) mod 24`) per step, −1 none. */
   tapeSteps: number[];
   /** The tape key last tapped: what a grid step takes when clicked. */
   tapeKey: number;
@@ -137,7 +137,7 @@ export function defaultOutput(): OutputSettings {
   return { docked: false, viewers: { scope: true, spectrum: true, envelopes: false, meters: true } };
 }
 
-export function defaultChain(): BenchState["chain"] {
+export function defaultChain(): LabState["chain"] {
   return {
     tempo: 120,
     fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
@@ -147,7 +147,7 @@ export function defaultChain(): BenchState["chain"] {
   };
 }
 
-export function initialState(): BenchState {
+export function initialState(): LabState {
   return {
     engines: [],
     engineId: null,
@@ -174,7 +174,7 @@ export function initialState(): BenchState {
     audioMessage: "",
     loaded: null,
     crash: null,
-    benchError: null,
+    labError: null,
     abiLog: "",
     snapshots: [],
     midi: { status: "off", inputs: [], omni: false },
@@ -201,12 +201,36 @@ export function defaultTapeSteps(): number[] {
   return Array.from({ length: 16 }, (_, i) => bar[i % 4]!);
 }
 
-export const store = new Store<BenchState>(initialState());
+export const store = new Store<LabState>(initialState());
 
 /* ---- persistence --------------------------------------------------------------------------------------------- */
 
-const KEY = "zoon-bench:v2";
-const SNAP_KEY = (engine: string) => `zoon-bench:snapshots:${engine}`;
+const KEY = "zoon-lab:v2";
+const SNAP_KEY = (engine: string) => `zoon-lab:snapshots:${engine}`;
+/** What the lab kept when it was called the bench. */
+const OLD_PREFIX = "zoon-bench:";
+const PREFIX = "zoon-lab:";
+
+/**
+ * Copy what the bench kept (its settings and snapshots, `zoon-bench:*`) to the lab's keys, once: only when the lab has
+ * kept nothing yet. The old keys stay.
+ */
+export function migrateStorage(storage: Storage | undefined = globalThis.localStorage): void {
+  try {
+    if (!storage || storage.getItem(KEY) !== null) return;
+    const old: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k?.startsWith(OLD_PREFIX)) old.push(k);
+    }
+    for (const k of old) {
+      const lab = PREFIX + k.slice(OLD_PREFIX.length);
+      if (storage.getItem(lab) === null) storage.setItem(lab, storage.getItem(k)!);
+    }
+  } catch {
+    // storage disabled or full: the lab starts afresh
+  }
+}
 
 /** What is kept for one engine. */
 export interface EngineMemory {
@@ -231,7 +255,7 @@ export interface Saved {
   engineId: string | null;
   velocity: number;
   source: SourceSettings;
-  chain: BenchState["chain"];
+  chain: LabState["chain"];
   sections: Sections;
   output: OutputSettings;
   engines: Record<string, EngineMemory>;
@@ -343,10 +367,10 @@ function parseSections(x: unknown): Sections {
   return Object.fromEntries(SECTIONS.map((k) => [k, typeof o[k] === "boolean" ? o[k] : d[k]])) as Sections;
 }
 
-function parseChain(x: unknown): BenchState["chain"] {
+function parseChain(x: unknown): LabState["chain"] {
   const d = defaultChain();
   if (!x || typeof x !== "object") return d;
-  const c = x as Partial<BenchState["chain"]>;
+  const c = x as Partial<LabState["chain"]>;
   const int = (v: unknown, lo: number, hi: number, def: number) =>
     Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : def;
   return {
@@ -367,7 +391,7 @@ export function loadSaved(storage: Storage | undefined = globalThis.localStorage
 }
 
 /** Remember the current engine's state (called after every change, debounced by the caller). */
-export function save(state: BenchState, storage: Storage | undefined = globalThis.localStorage): void {
+export function save(state: LabState, storage: Storage | undefined = globalThis.localStorage): void {
   if (!storage) return;
   const saved = loadSaved(storage);
   saved.velocity = state.velocity;
@@ -395,7 +419,7 @@ export function save(state: BenchState, storage: Storage | undefined = globalThi
   try {
     storage.setItem(KEY, JSON.stringify(saved));
   } catch {
-    // storage full or disabled: the workbench works without it
+    // storage full or disabled: the lab works without it
   }
 }
 

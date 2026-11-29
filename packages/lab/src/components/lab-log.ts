@@ -1,7 +1,7 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { store } from "../state.ts";
 
 /**
@@ -9,7 +9,7 @@ import { store } from "../state.ts";
  * toolchain), the engine refused or crashed in the browser, the host model's ABI checks (the same errors and warnings
  * opzsim reports) and the engine contract's findings.
  */
-export class WbLog extends LitElement {
+export class LabLog extends LitElement {
   #state = new StoreController(this, store);
 
   static styles = [
@@ -46,7 +46,7 @@ export class WbLog extends LitElement {
   render() {
     const s = this.#state.value;
     const b = s.build;
-    const meter = bench.meter;
+    const meter = lab.meter;
     const errors = meter?.errors ?? 0;
     const warnings = meter?.warnings ?? 0;
     const buildLine = s.building
@@ -80,13 +80,13 @@ export class WbLog extends LitElement {
           : ""
       }
       ${
-        s.benchError
+        s.labError
           ? html`<p class="note error">
-            The bench hit an error (${s.benchError.message}): not your engine.
+            The lab hit an error (${s.labError.message}): not your engine.
             ${
-              s.benchError.stopped
-                ? "It kept happening, so the bench stopped reloading the engine: save a file or reload the page."
-                : "The bench loaded the engine again with the current sound."
+              s.labError.stopped
+                ? "It kept happening, so the lab stopped reloading the engine: save a file or reload the page."
+                : "The lab loaded the engine again with the current sound."
             }
           </p>`
           : ""
@@ -112,10 +112,10 @@ export class WbLog extends LitElement {
   }
 }
 
-customElements.define("wb-log", WbLog);
+customElements.define("lab-log", LabLog);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-log": WbLog;
+    "lab-log": LabLog;
   }
 }

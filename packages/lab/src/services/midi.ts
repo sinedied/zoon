@@ -1,5 +1,5 @@
 /**
- * Web MIDI input for the workbench: every input listened to, as devices are plugged in or out (an OP-Z on USB, or any
+ * Web MIDI input for the lab: every input listened to, as devices are plugged in or out (an OP-Z on USB, or any
  * controller, just works). Never sends anything, never asks for SysEx.
  */
 

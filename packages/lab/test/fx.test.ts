@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bench } from "../src/bench.ts";
+import { lab } from "../src/lab.ts";
 import {
   DEFAULT_FX_MODELS,
   FX_MODELS,
@@ -31,14 +31,14 @@ describe("FX1 and FX2's effects", () => {
   });
 
   it("are picked with their bytes, and reset gives FX1 its delay and FX2 its fdn reverb", () => {
-    bench.setFxModel(TRACK.fx1, 99);
-    bench.setFxModel(TRACK.fx2, 13);
+    lab.setFxModel(TRACK.fx1, 99);
+    lab.setFxModel(TRACK.fx2, 13);
     expect(store.value.chain.fxModels).toEqual([99, 13]);
     expect(store.value.bytes[TRACK.fx1]).toEqual([...fxModel(99)!.bytes]);
     expect(store.value.bytes[TRACK.fx2]).toEqual([...fxModel(13)!.bytes]);
-    bench.setFxModel(TRACK.fx2, 34); // FX2 offers no delay: nothing changes
+    lab.setFxModel(TRACK.fx2, 34); // FX2 offers no delay: nothing changes
     expect(store.value.chain.fxModels).toEqual([99, 13]);
-    bench.resetFx();
+    lab.resetFx();
     expect(store.value.chain.fxModels).toEqual([34, 43]);
     expect(store.value.bytes[TRACK.fx1]).toEqual(MODEL_BYTES[TRACK.fx1]);
     expect(store.value.bytes[TRACK.fx2]).toEqual(MODEL_BYTES[TRACK.fx2]);

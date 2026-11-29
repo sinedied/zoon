@@ -74,7 +74,7 @@ const mark = (x: number, y: number, m: Mark) =>
  * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down` {index, velocity: 127 with shift, else
  * undefined}, `key-up` {index}, `octave` {delta}.
  */
-export class WbOpz extends LitElement {
+export class LabOpz extends LitElement {
   static properties = {
     dials: { attribute: false },
     held: { attribute: false },
@@ -458,10 +458,10 @@ export class WbOpz extends LitElement {
   }
 }
 
-customElements.define("wb-opz", WbOpz);
+customElements.define("lab-opz", LabOpz);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-opz": WbOpz;
+    "lab-opz": LabOpz;
   }
 }

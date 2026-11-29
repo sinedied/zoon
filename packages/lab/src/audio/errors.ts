@@ -3,10 +3,10 @@
 export interface WorkletError {
   /**
    * `engine`: what reboots an OP-Z: a WebAssembly trap (unreachable, out-of-bounds memory, a C stack overflow, which
-   * traps with the stack first in memory) or the call stack overflowing (deep recursion in the engine); `bench`:
+   * traps with the stack first in memory) or the call stack overflowing (deep recursion in the engine); `lab`:
    * anything else.
    */
-  kind: "engine" | "bench";
+  kind: "engine" | "lab";
   message: string;
 }
 
@@ -15,5 +15,5 @@ const isStackOverflow = (e: unknown) => e instanceof RangeError && /call stack/i
 
 export function workletError(e: unknown): WorkletError {
   const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  return { kind: e instanceof WebAssembly.RuntimeError || isStackOverflow(e) ? "engine" : "bench", message };
+  return { kind: e instanceof WebAssembly.RuntimeError || isStackOverflow(e) ? "engine" : "lab", message };
 }

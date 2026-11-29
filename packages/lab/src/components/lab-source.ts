@@ -2,13 +2,13 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement } from "lit";
 import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "../audio/loop.ts";
-import { bench } from "../bench.ts";
+import { lab } from "../lab.ts";
 import { effectiveLoop, GROOVE } from "../model/loops.ts";
 import { TRACK } from "../model/params.ts";
 import { startBytes } from "../model/presets.ts";
 import { store } from "../state.ts";
-import "./wb-knob.ts";
-import "./wb-rows.ts";
+import "./lab-knob.ts";
+import "./lab-rows.ts";
 
 const CHEVRON = html`<svg class="chevron" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 L5 7 L8.5 3.5" /></svg>`;
 const PLAY = html`<svg class="glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5 L8.5 5 L2.5 8.5 Z" /></svg>`;
@@ -24,7 +24,7 @@ const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
  * the loop its gain trim (−24 to +6 dB: the level a mix has inside the OP-Z) and the lead's mix (sends, pan, level)
  * are knobs in the same line.
  */
-export class WbSource extends LitElement {
+export class LabSource extends LitElement {
   #state = new StoreController(this, store);
 
   static styles = [
@@ -192,19 +192,19 @@ export class WbSource extends LitElement {
   };
 
   #useFile(file: File): void {
-    if (this.#state.value.source.kind !== "loop") bench.setSource("loop");
-    void bench.setLoopFile(file);
+    if (this.#state.value.source.kind !== "loop") lab.setSource("loop");
+    void lab.setLoopFile(file);
   }
 
   /** The synth playing into the effect, on the lead track (drawn on the OP-Z under the line). */
   #synth() {
-    const src = bench.sourceEngine;
-    const synths = bench.synths;
+    const src = lab.sourceEngine;
+    const synths = lab.synths;
     return html`<span class="picker">
         <select
           aria-label="source engine"
           ?disabled=${!synths.length}
-          @change=${(e: Event) => bench.setSource("engine", (e.target as HTMLSelectElement).value)}
+          @change=${(e: Event) => lab.setSource("engine", (e.target as HTMLSelectElement).value)}
         >
           ${synths.map((x) => html`<option value=${x.id} .selected=${x.id === src?.id}>${x.name}</option>`)}
         </select>
@@ -223,7 +223,7 @@ export class WbSource extends LitElement {
         class="btn mini play"
         aria-pressed=${playing ? "true" : "false"}
         title=${playing ? "stop the loop (Space)" : "play the loop (Space)"}
-        @click=${() => bench.setLoop(!playing)}
+        @click=${() => lab.setLoop(!playing)}
       >
         ${playing ? STOP : PLAY}${playing ? "stop" : "play"}
       </button>
@@ -231,7 +231,7 @@ export class WbSource extends LitElement {
         <select
           aria-label="loop"
           title="what the loop plays: zoon's groove at the tempo, a file of packages/lab/loops/, or one dropped here"
-          @change=${(e: Event) => bench.pickLoop((e.target as HTMLSelectElement).value)}
+          @change=${(e: Event) => lab.pickLoop((e.target as HTMLSelectElement).value)}
         >
           <option value=${GROOVE} .selected=${current === GROOVE}>groove · ${s.chain.tempo} bpm</option>
           ${
@@ -264,7 +264,7 @@ export class WbSource extends LitElement {
   #knobs() {
     const s = this.#state.value;
     return html`<div class="knobs">
-      <wb-knob
+      <lab-knob
         title="the loop's level into the chain, in dB (double-click: 0)"
         .min=${LOOP_GAIN_MIN}
         .max=${LOOP_GAIN_MAX}
@@ -274,16 +274,16 @@ export class WbSource extends LitElement {
         .label=${"gain"}
         .display=${`${s.source.loopGain > 0 ? "+" : ""}${s.source.loopGain} dB`}
         .changed=${s.source.loopGain !== 0}
-        @change=${(e: CustomEvent<number>) => bench.setLoopGain(e.detail)}
-      ></wb-knob>
+        @change=${(e: CustomEvent<number>) => lab.setLoopGain(e.detail)}
+      ></lab-knob>
       <span class="rule" aria-hidden="true"></span>
-      <wb-rows
+      <lab-rows
         compact
         .only=${["mix"]}
-        .bytes=${bench.bytesOf(TRACK.lead)}
+        .bytes=${lab.bytesOf(TRACK.lead)}
         .defaults=${startBytes([], "synth", TRACK.lead)}
-        @param=${(ev: CustomEvent<{ index: number; value: number }>) => bench.setParam(TRACK.lead, ev.detail.index, ev.detail.value)}
-      ></wb-rows>
+        @param=${(ev: CustomEvent<{ index: number; value: number }>) => lab.setParam(TRACK.lead, ev.detail.index, ev.detail.value)}
+      ></lab-rows>
     </div>`;
   }
 
@@ -302,7 +302,7 @@ export class WbSource extends LitElement {
               ([k, name]) => html`<button
                 class="btn mini"
                 aria-pressed=${this.#state.value.source.kind === k ? "true" : "false"}
-                @click=${() => bench.setSource(k)}
+                @click=${() => lab.setSource(k)}
               >
                 ${name}
               </button>`,
@@ -326,10 +326,10 @@ export class WbSource extends LitElement {
   }
 }
 
-customElements.define("wb-source", WbSource);
+customElements.define("lab-source", LabSource);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "wb-source": WbSource;
+    "lab-source": LabSource;
   }
 }

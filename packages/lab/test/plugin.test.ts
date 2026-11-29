@@ -28,7 +28,7 @@ import {
   startEngine,
 } from "../src/model/engines.ts";
 
-const work = mkdtempSync(join(tmpdir(), "zoon-bench-presets-"));
+const work = mkdtempSync(join(tmpdir(), "zoon-lab-presets-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 function engine(name: string, kind: EngineInfo["kind"], trackmask = 0): EngineInfo {
