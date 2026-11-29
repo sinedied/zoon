@@ -170,7 +170,7 @@ output's viewers and dock, the tempo, mixer, FX timing and effects and an effect
 in this browser, the track, bytes, tweaks, octave and snapshots per engine.
 
 The readouts follow OS 1.2.45 ([dev/docs/host.md](../../dev/docs/host.md)): the LFO's target and shape zones, its depth and
-speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
+speed laws ([packages/core/src/play/params.ts](../core/src/play/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
 100, target 255, shape 0).
 
 ## Playing
@@ -186,10 +186,12 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | Path | |
 |---|---|
 | [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list (with each engine's status), `opz wasm` builds (an effect with its source synth linked in too), watching, `lab:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`lab:loops` when it changes) |
-| [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak, RMS, loudness) |
-| [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
+| [src/audio/](src/audio/) | the AudioWorklet, the page's audio host, AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak, RMS, loudness) |
+| [src/model/](src/model/) | pure logic: the nav bar's brand placement, MIDI routing, tweaks, tables, the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
+| [../core/src/play/](../core/src/play/) | shared with the app's player (`@zoon/core/play/*`), pure: parameters, keys, knobs, the device's geometry, presets (writing, the file format), the tape's grid |
+| [../app/src/audio/](../app/src/audio/) | shared with the app's player (`@zoon/app/audio/*`): the module's API and WASI imports (`websim.ts`), the loop (`loop.ts`: the groove, a file), what an exception in the worklet means (`errors.ts`) |
 | [src/lab.ts](src/lab.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
-| [src/components/](src/components/) | `lab-app` (the page, keyboard play), `lab-opz` (the SVG OP-Z), `lab-knob` and `knob-gesture` (every knob and encoder), `lab-rows`, `lab-tweaks`, `lab-fx`, `lab-source` (an effect's source), `lab-global`, `lab-presets`, `lab-scope` (the output, its viewers and dock), `lab-log` (the status popover) |
+| [src/components/](src/components/) | `lab-app` (the page, keyboard play), `oz-opz` (the SVG OP-Z, shared with the app: `@zoon/app/components/oz-opz.ts`), `lab-knob` and the app's `knob-gesture` (every knob and encoder), `lab-rows`, `lab-tweaks`, `lab-fx`, `lab-source` (an effect's source), `lab-global`, `lab-presets`, `lab-scope` (the output, its viewers and dock), `lab-log` (the status popover) |
 | [src/services/](src/services/) | the dev server's API, Web MIDI (every input, hot-plug) |
 | [src/assets/](src/assets/) | the zoon wordmark, light and dark |
 | [loops/](loops/) | your own loops for an effect's loop source (gitignored but for its README) |

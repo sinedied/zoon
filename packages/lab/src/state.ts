@@ -4,13 +4,9 @@
  * so tests can pass their own.
  */
 
+import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
 import { Store } from "@zoon/app/state/store.ts";
-import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "./audio/loop.ts";
-import type { ChainSettings } from "./audio/messages.ts";
-import type { BuildResult, EngineInfo } from "./model/engines.ts";
-import { clampOctave } from "./model/keys.ts";
-import { GROOVE, isLoopName } from "./model/loops.ts";
-import type { MidiStatus } from "./model/midi.ts";
+import { clampOctave } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
   DEFAULT_FX_MODELS,
@@ -21,7 +17,12 @@ import {
   NUM_PARAMS,
   TRACK,
   validFxChoice,
-} from "./model/params.ts";
+} from "@zoon/core/play/params.ts";
+import { DEFAULT_TAPE_KEY, defaultTapeSteps } from "@zoon/core/play/tape.ts";
+import type { ChainSettings } from "./audio/messages.ts";
+import type { BuildResult, EngineInfo } from "./model/engines.ts";
+import { GROOVE, isLoopName } from "./model/loops.ts";
+import type { MidiStatus } from "./model/midi.ts";
 import { defaultTables, type TableValues } from "./model/tables.ts";
 import { defaultTweaks, normaliseSnapshots, type Snapshot, type TweakValues } from "./model/tweaks.ts";
 
@@ -188,17 +189,6 @@ export function initialState(): LabState {
     tapeSteps: defaultTapeSteps(),
     tapeKey: DEFAULT_TAPE_KEY,
   };
-}
-
-/** The key a grid step takes at first: white key 1 (F, gater's hold). */
-export const DEFAULT_TAPE_KEY = 0;
-/** White key 8 (the upper F, gater's retrig) and white key 7 (E, gater's silence). */
-const TAPE_KEY_RETRIG = 12;
-const TAPE_KEY_SILENCE = 11;
-/** The grid's starting point, the classic trance gate: retrig, retrig, hold, silence, four times. */
-export function defaultTapeSteps(): number[] {
-  const bar = [TAPE_KEY_RETRIG, TAPE_KEY_RETRIG, DEFAULT_TAPE_KEY, TAPE_KEY_SILENCE];
-  return Array.from({ length: 16 }, (_, i) => bar[i % 4]!);
 }
 
 export const store = new Store<LabState>(initialState());

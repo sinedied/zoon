@@ -1,24 +1,24 @@
+import type { DialView } from "@zoon/app/components/oz-opz.ts";
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { EngineStatus } from "@zoon/core";
+import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "@zoon/core/play/keys.ts";
+import { P, paramView, TRACK } from "@zoon/core/play/params.ts";
+import { startBytes } from "@zoon/core/play/presets.ts";
 import { css, html, LitElement, unsafeCSS } from "lit";
 import logo from "../assets/zoon.svg";
 import logoDark from "../assets/zoon-dark.svg";
 import { lab } from "../lab.ts";
 import { ARCHIVO, brandPlacement, LETTERS } from "../model/brand.ts";
 import { type EngineInfo, engineGroups, isMasterFx, isTapeFx } from "../model/engines.ts";
-import { KEYBOARD, keyVelocity, OCTAVE_KEYS } from "../model/keys.ts";
 import { midiLabel } from "../model/midi.ts";
-import { P, paramView, TRACK } from "../model/params.ts";
-import { startBytes } from "../model/presets.ts";
 import { labStatus } from "../model/status.ts";
 import { type Sections, store } from "../state.ts";
-import type { DialView } from "./lab-opz.ts";
 import { anchorPopover } from "./popover.ts";
 import "./lab-fx.ts";
 import "./lab-global.ts";
 import "./lab-log.ts";
-import "./lab-opz.ts";
+import "@zoon/app/components/oz-opz.ts";
 import "./lab-presets.ts";
 import "./lab-rows.ts";
 import "./lab-scope.ts";
@@ -456,7 +456,7 @@ export class LabApp extends LitElement {
       .fx-main {
         display: grid;
       }
-      .device lab-opz {
+      .device oz-opz {
         width: var(--dev-w);
         margin-left: calc(100cqi - var(--dev-w));
       }
@@ -853,7 +853,7 @@ export class LabApp extends LitElement {
       };
     });
     return html`<section class="device" aria-label="op-z">
-        <lab-opz
+        <oz-opz
           .dials=${dials}
           .held=${s.held}
           .octave=${s.octave}
@@ -865,7 +865,7 @@ export class LabApp extends LitElement {
             lab.keyDown(ev.detail.index, ev.detail.velocity)}
           @key-up=${(ev: CustomEvent<{ index: number }>) => lab.keyUp(ev.detail.index)}
           @octave=${(ev: CustomEvent<{ delta: number }>) => lab.setOctave(s.octave + ev.detail.delta)}
-        ></lab-opz>
+        ></oz-opz>
       </section>
       <p class="hint">
         <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·

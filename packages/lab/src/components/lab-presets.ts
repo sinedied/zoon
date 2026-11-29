@@ -1,8 +1,6 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
-import { css, html, LitElement } from "lit";
-import { lab } from "../lab.ts";
-import { TRACK_NAMES } from "../model/params.ts";
+import { TRACK_NAMES } from "@zoon/core/play/params.ts";
 import {
   nextPresetIndex,
   PRESET_NAME_MAX,
@@ -10,7 +8,9 @@ import {
   presetSlotFor,
   presetsFileJson,
   presetsFor,
-} from "../model/presets.ts";
+} from "@zoon/core/play/presets.ts";
+import { css, html, LitElement } from "lit";
+import { lab } from "../lab.ts";
 import { store } from "../state.ts";
 
 /**

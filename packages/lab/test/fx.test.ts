@@ -1,5 +1,3 @@
-import { describe, expect, it } from "vitest";
-import { lab } from "../src/lab.ts";
 import {
   DEFAULT_FX_MODELS,
   FX_MODELS,
@@ -8,7 +6,9 @@ import {
   MODEL_BYTES,
   TRACK,
   validFxModel,
-} from "../src/model/params.ts";
+} from "@zoon/core/play/params.ts";
+import { describe, expect, it } from "vitest";
+import { lab } from "../src/lab.ts";
 import { store } from "../src/state.ts";
 
 describe("FX1 and FX2's effects", () => {

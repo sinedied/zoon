@@ -2,12 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { loadEngine } from "../../cli/src/engine/engine-dir.ts";
-import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
-import { paths } from "../../cli/src/engine/util.ts";
-import { buildWasm } from "../../cli/src/engine/wasm.ts";
-import { GrooveLoop } from "../src/audio/loop.ts";
+import { GrooveLoop } from "@zoon/app/audio/loop.ts";
 import {
   BLOCK_FRAMES,
   decodeUtf8,
@@ -18,8 +13,13 @@ import {
   readCString,
   renderBlock,
   type Ws,
-} from "../src/audio/websim.ts";
-import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "../src/model/params.ts";
+} from "@zoon/app/audio/websim.ts";
+import { enumParam, FX_MODELS, fxModelsFor, P, TRACK } from "@zoon/core/play/params.ts";
+import { afterAll, describe, expect, it } from "vitest";
+import { loadEngine } from "../../cli/src/engine/engine-dir.ts";
+import { buildEngineForSim, runScenario } from "../../cli/src/engine/sim.ts";
+import { paths } from "../../cli/src/engine/util.ts";
+import { buildWasm } from "../../cli/src/engine/wasm.ts";
 
 const hasWasm = spawnSync("make", ["-s", "-C", paths().sim, "wasm-check"]).status === 0;
 const CLI = join(import.meta.dirname, "../../cli/src/cli.ts");

@@ -1,5 +1,5 @@
+import { KnobGesture } from "@zoon/app/components/knob-gesture.ts";
 import { base } from "@zoon/app/styles/shared.ts";
-import { css, html, LitElement, svg } from "lit";
 import {
   arcPath,
   crossPath,
@@ -10,8 +10,8 @@ import {
   knobRange,
   optionRange,
   polar,
-} from "../model/dial.ts";
-import { KnobGesture } from "./knob-gesture.ts";
+} from "@zoon/core/play/dial.ts";
+import { css, html, LitElement, svg } from "lit";
 
 export type KnobTone = "ink" | "green" | "blue" | "yellow" | "red";
 

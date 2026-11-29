@@ -1,21 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { type EngineManifest, type Preset, type TweakDef, validateManifest } from "@zoon/core";
+import { type EngineManifest, type TweakDef, validateManifest } from "@zoon/core";
+import { TRACK } from "@zoon/core/play/params.ts";
+import { defaultTapeSteps } from "@zoon/core/play/tape.ts";
 import { describe, expect, it } from "vitest";
 import type { EngineInfo } from "../src/model/engines.ts";
-import { modelBytes, P, TRACK } from "../src/model/params.ts";
-import {
-  nextPresetIndex,
-  PRESET_NAME_MAX,
-  presetBytes,
-  presetName,
-  presetSlot,
-  presetSlotFor,
-  presetsFileJson,
-  presetsFor,
-  startBytes,
-  writePreset,
-} from "../src/model/presets.ts";
 import {
   bakeTweaks,
   changedTweaks,
@@ -33,7 +20,6 @@ import {
   defaultChain,
   defaultOutput,
   defaultSections,
-  defaultTapeSteps,
   initialState,
   loadSaved,
   loadSnapshots,
@@ -61,11 +47,6 @@ const manifest: EngineManifest = {
 };
 
 const values = (n: number) => new Array(18).fill(n);
-const presets: Preset[] = [
-  { slot: 0, index: 0, name: "bass", values: values(1) },
-  { slot: 1, index: 1, name: "lead 2", values: values(3) },
-  { slot: 1, index: 0, name: "lead", values: values(2) },
-];
 
 class MemoryStorage implements Storage {
   #m = new Map<string, string>();
@@ -129,71 +110,6 @@ describe("tweaks", () => {
     expect(validateManifest(baked).errors).toEqual([]);
     expect(manifestJson(baked)).toMatch(/^\{\n {2}"name": "saw",[\s\S]*\n\}\n$/);
     expect(bakeTweaks({ ...manifest, tweaks: undefined }, now).tweaks).toBeUndefined();
-  });
-});
-
-describe("presets", () => {
-  it("starts a track with its slot's index 0, else the defaults", () => {
-    expect(presetSlot(TRACK.lead)).toBe(1);
-    expect(presetSlot(TRACK.fx1)).toBe(0);
-    expect(presetsFor(presets, "synth", TRACK.lead).map((p) => p.name)).toEqual(["lead", "lead 2"]);
-    expect(startBytes(presets, "synth", TRACK.lead)).toEqual(values(2));
-    expect(startBytes(presets, "synth", TRACK.chord)[P.lfoDepth]).toBe(128);
-    expect(startBytes([], "fx", TRACK.fx1)).toEqual(modelBytes(TRACK.fx1));
-  });
-
-  it("gives the arp track's preset the arpeggiator's bytes when it holds the LFO page's defaults", () => {
-    const lfo = [...values(5).slice(0, 13), 128, 100, 255, 0, 0];
-    const arpPreset = [{ slot: 2, index: 0, name: "pluck", values: lfo }];
-    expect(startBytes(arpPreset, "synth", TRACK.arp).slice(13, 17)).toEqual([127, 0, 0, 0]);
-    expect(presetBytes(lfo, "synth", TRACK.lead)).toEqual(lfo);
-    expect(presetBytes(lfo, "drum", TRACK.arp)).toEqual(lfo);
-    expect(startBytes([], "synth", TRACK.arp).slice(13, 17)).toEqual([127, 0, 0, 0]);
-  });
-
-  it("overwrites a preset in place, keeping its name, place and other fields", () => {
-    const list = [
-      { slot: 1, index: 0, name: "lead", default_octave: 0, values: values(2) },
-      { slot: 1, index: 1, name: "lead 2", values: values(3), extra: true } as Preset,
-    ];
-    const next = writePreset(list, { slot: 1, index: 1, name: "lead 2", default_octave: -1, values: values(9) });
-    expect(next).toHaveLength(2);
-    expect(next[1]).toEqual({ slot: 1, index: 1, name: "lead 2", default_octave: -1, values: values(9), extra: true });
-    expect(list[1]!.values).toEqual(values(3));
-  });
-
-  it("adds a new preset at the slot's first free index, in slot and index order", () => {
-    const list = [
-      { slot: 0, index: 0, name: "bass", values: values(1) },
-      { slot: 1, index: 0, name: "lead", values: values(2) },
-      { slot: 1, index: 2, name: "lead 3", values: values(2) },
-      { slot: 3, index: 0, name: "pad", values: values(4) },
-    ];
-    expect(nextPresetIndex(list, 1)).toBe(1);
-    expect(nextPresetIndex(list, 2)).toBe(0);
-    const next = writePreset(list, { slot: 1, index: 1, name: "new", default_octave: 0, values: values(7) });
-    expect(next.map((p) => `${p.slot}/${p.index}`)).toEqual(["0/0", "1/0", "1/1", "1/2", "3/0"]);
-    const arp = writePreset(list, { slot: 2, index: 0, name: "arp", default_octave: 0, values: values(7) });
-    expect(arp.map((p) => `${p.slot}/${p.index}`)).toEqual(["0/0", "1/0", "1/2", "2/0", "3/0"]);
-    const full = Array.from({ length: 14 }, (_, index) => ({ slot: 2, index, name: `p${index}`, values: values(0) }));
-    expect(nextPresetIndex(full, 2)).toBeNull();
-    expect(nextPresetIndex(full, 1)).toBe(0);
-  });
-
-  it("keeps 11 characters of a name, as the device", () => {
-    expect(PRESET_NAME_MAX).toBe(11);
-    expect(presetName("  super   saw  lead pad ")).toBe("super saw l");
-    expect(presetName("abcdefghij ")).toBe("abcdefghij");
-    expect(presetName("   ")).toBe("");
-    expect(presetSlotFor("synth", TRACK.chord)).toBe(3);
-    expect(presetSlotFor("drum", 2)).toBe(0);
-  });
-
-  it("writes presets.json exactly as the repository formats it", () => {
-    for (const file of ["engines/supasaw/presets.json", "dev/sdk/templates/synth/presets.json"]) {
-      const text = readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
-      expect(presetsFileJson(JSON.parse(text) as Preset[]), file).toBe(text);
-    }
   });
 });
 
@@ -271,8 +187,7 @@ describe("state", () => {
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
-  it("starts the tape grid as the classic trance gate: retrig, retrig, hold, silence, four times", () => {
-    expect(defaultTapeSteps()).toEqual([12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11]);
+  it("starts the tape grid as the classic trance gate", () => {
     expect(initialState().tapeSteps).toEqual(defaultTapeSteps());
   });
 

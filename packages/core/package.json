@@ -6,7 +6,8 @@
   "type": "module",
   "license": "GPL-3.0-only",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./play/*": "./src/play/*"
   },
   "scripts": {
     "typecheck": "tsc -p ."

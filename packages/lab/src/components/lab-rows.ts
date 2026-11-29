@@ -1,7 +1,15 @@
 import { base } from "@zoon/app/styles/shared.ts";
+import { ENCODER_COLOURS, ENCODER_SHARE } from "@zoon/core/play/layout.ts";
+import {
+  ARP_STYLE_HINTS,
+  arpParam,
+  enumParam,
+  formatArpRange,
+  P,
+  type ParamView,
+  paramView,
+} from "@zoon/core/play/params.ts";
 import { css, html, LitElement, unsafeCSS } from "lit";
-import { ENCODER_COLOURS, ENCODER_SHARE } from "../model/device.ts";
-import { ARP_STYLE_HINTS, arpParam, enumParam, formatArpRange, P, type ParamView, paramView } from "../model/params.ts";
 import "./lab-knob.ts";
 
 type Row = { title: string; params: number[]; labels: string[] };

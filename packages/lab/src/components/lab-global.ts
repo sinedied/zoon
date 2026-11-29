@@ -1,8 +1,6 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
-import { css, html, LitElement } from "lit";
-import { lab } from "../lab.ts";
-import { OCTAVE_MAX, OCTAVE_MIN } from "../model/keys.ts";
+import { OCTAVE_MAX, OCTAVE_MIN } from "@zoon/core/play/keys.ts";
 import {
   DEFAULT_MIXER,
   DRUM_PLAY_MODE,
@@ -16,8 +14,10 @@ import {
   TRACK_NAMES,
   TRACK_VOICES,
   tracksFor,
-} from "../model/params.ts";
-import { startBytes } from "../model/presets.ts";
+} from "@zoon/core/play/params.ts";
+import { startBytes } from "@zoon/core/play/presets.ts";
+import { css, html, LitElement } from "lit";
+import { lab } from "../lab.ts";
 import { store, TEMPO_MAX, TEMPO_MIN } from "../state.ts";
 import "./lab-knob.ts";
 

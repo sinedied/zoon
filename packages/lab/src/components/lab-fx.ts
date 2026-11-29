@@ -1,9 +1,6 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import { docKeyNames } from "@zoon/core";
-import { css, html, LitElement } from "lit";
-import { lab } from "../lab.ts";
-import type { EngineInfo } from "../model/engines.ts";
 import {
   DEFAULT_FX_MODELS,
   DEFAULT_FX_TIMING,
@@ -20,9 +17,13 @@ import {
   P,
   paramView,
   TRACK,
-} from "../model/params.ts";
-import { startBytes } from "../model/presets.ts";
-import { defaultTapeSteps, store } from "../state.ts";
+} from "@zoon/core/play/params.ts";
+import { startBytes } from "@zoon/core/play/presets.ts";
+import { defaultTapeSteps, TAPE_FIRST_NOTE } from "@zoon/core/play/tape.ts";
+import { css, html, LitElement } from "lit";
+import { lab } from "../lab.ts";
+import type { EngineInfo } from "../model/engines.ts";
+import { store } from "../state.ts";
 import "./lab-knob.ts";
 
 type Knob = { index: number; label: string; format?: (byte: number) => string };
@@ -40,7 +41,6 @@ const title = (track: number) =>
 /** The tape's 24 keys from F (MIDI 53): white (index 0–13) or black (0–9), as TE's keys send them. */
 const WHITE_KEYS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23];
 const BLACK_KEYS = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22];
-const TAPE_FIRST_NOTE = 53;
 const defaultFx = (track: number) => DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
 
 /** Bytes as the OP-Z's pools are counted: 2 MB, 256 KB, 112 KB. */

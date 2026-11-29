@@ -1,5 +1,5 @@
-import { base } from "@zoon/app/styles/shared.ts";
-import { css, html, LitElement, nothing, svg } from "lit";
+import { arcPath, BYTE_RANGE, crossPath, knobAngle, polar } from "@zoon/core/play/dial.ts";
+import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } from "@zoon/core/play/keys.ts";
 import {
   BAND_H,
   COL,
@@ -12,9 +12,9 @@ import {
   encoderX,
   ROW_Y,
   WHITE_COL,
-} from "../model/device.ts";
-import { arcPath, BYTE_RANGE, crossPath, knobAngle, polar } from "../model/dial.ts";
-import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } from "../model/keys.ts";
+} from "@zoon/core/play/layout.ts";
+import { css, html, LitElement, nothing, svg } from "lit";
+import { base } from "../styles/shared.ts";
 import { KnobGesture } from "./knob-gesture.ts";
 
 export interface DialView {
@@ -74,7 +74,7 @@ const mark = (x: number, y: number, m: Mark) =>
  * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down` {index, velocity: 127 with shift, else
  * undefined}, `key-up` {index}, `octave` {delta}.
  */
-export class LabOpz extends LitElement {
+export class OzOpz extends LitElement {
   static properties = {
     dials: { attribute: false },
     held: { attribute: false },
@@ -458,10 +458,10 @@ export class LabOpz extends LitElement {
   }
 }
 
-customElements.define("lab-opz", LabOpz);
+customElements.define("oz-opz", OzOpz);
 
 declare global {
   interface HTMLElementTagNameMap {
-    "lab-opz": LabOpz;
+    "oz-opz": OzOpz;
   }
 }

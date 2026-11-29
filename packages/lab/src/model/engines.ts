@@ -1,7 +1,7 @@
 /** What the lab's dev server (scripts/engine-plugin.ts) tells the page about engines and builds. */
 
 import type { EngineManifest, EngineStatus, Preset } from "@zoon/core";
-import type { EngineKind } from "./params.ts";
+import type { EngineKind } from "@zoon/core/play/params.ts";
 
 export interface EngineInfo {
   /** `engines/<folder>`. */

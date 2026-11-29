@@ -1,7 +1,8 @@
 /**
- * The OP-Z as the lab draws it (TE's top view, stylized): 17 key columns of three rows, a top band with the
- * speaker and the four encoders over the last eight columns, two columns each. Units are the drawing's viewBox; the
- * knob rows under the device use the same proportions to line up with the encoders. Pure: no DOM.
+ * The OP-Z as zoon draws it (TE's top view, stylized; the lab and the app's player): 17 key columns of three rows, a
+ * top band with the speaker and the four encoders over the last eight columns, two columns each. Units are the
+ * drawing's viewBox; the knob rows under the device use the same proportions to line up with the encoders. Pure: no
+ * DOM.
  */
 
 /** One key column. */

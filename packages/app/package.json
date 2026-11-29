@@ -8,7 +8,9 @@
   "exports": {
     "./state/*": "./src/state/*",
     "./styles/*": "./src/styles/*",
-    "./assets/*": "./src/assets/*"
+    "./assets/*": "./src/assets/*",
+    "./audio/*": "./src/audio/*",
+    "./components/*": "./src/components/*"
   },
   "scripts": {
     "dev": "vite --configLoader runner",

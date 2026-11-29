@@ -1,9 +1,9 @@
 /**
- * Engine presets (presets.json: 18 bytes each) in the lab: which one a track starts with, writing the current
+ * Engine presets (presets.json: 18 bytes each) as zoon plays them: which one a track starts with, writing the current
  * sound over one or as a new one, and the file's own formatting. Pure: no DOM, no files.
  */
 
-import type { Preset } from "@zoon/core";
+import type { Preset } from "../engine/manifest.ts";
 import { clampByte, defaultBytes, type EngineKind, migrateArpBytes, modelBytes, NUM_PARAMS, TRACK } from "./params.ts";
 
 /** The preset slot of a track: synth tracks 0 bass … 3 chord, everything else 0. */

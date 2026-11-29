@@ -45,7 +45,7 @@ const desktop = await page(browser, 1366, 1000);
 await chord(desktop);
 await desktop.screenshot({ path: join(dir, "desktop.png"), fullPage: true });
 await desktop.locator("lab-app >> header.top").screenshot({ path: join(dir, "nav.png") });
-await desktop.locator("lab-opz").screenshot({ path: join(dir, "opz.png") });
+await desktop.locator("oz-opz").screenshot({ path: join(dir, "opz.png") });
 for (const key of CHORD) await desktop.keyboard.up(key);
 await desktop.locator("summary", { hasText: "global" }).click();
 await desktop
@@ -64,7 +64,7 @@ await arp.locator("summary", { hasText: "global" }).click();
 await arp.locator("body").click({ position: { x: 2, y: 2 } });
 await arp.keyboard.down("KeyA");
 await arp.waitForTimeout(700);
-const device = (await arp.locator("lab-opz").boundingBox())!;
+const device = (await arp.locator("oz-opz").boundingBox())!;
 const rows = (await arp.locator("lab-rows").boundingBox())!;
 await arp.screenshot({
   path: join(dir, "arp-page.png"),

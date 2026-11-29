@@ -1,9 +1,9 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
+import { noteName } from "@zoon/core/play/keys.ts";
 import { css, html, LitElement } from "lit";
 import type { Meter } from "../audio/messages.ts";
 import { lab } from "../lab.ts";
-import { noteName } from "../model/keys.ts";
 import { followPeak, formatScopeGain, scopeGain } from "../model/scope.ts";
 import { store, VIEWERS, type Viewer } from "../state.ts";
 

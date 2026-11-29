@@ -3,7 +3,7 @@
  * Pure parsing and routing; the Web MIDI glue is in services/midi.ts. Input only: the lab never sends MIDI.
  */
 
-import { CC_PARAMS, ccToByte, TRACK } from "./params.ts";
+import { CC_PARAMS, ccToByte, TRACK } from "@zoon/core/play/params.ts";
 
 export type MidiEvent =
   | { type: "note"; channel: number; note: number; velocity: number }

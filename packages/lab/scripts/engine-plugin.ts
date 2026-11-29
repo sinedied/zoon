@@ -26,6 +26,13 @@ import {
   validateManifest,
   validatePresets,
 } from "@zoon/core";
+import {
+  nextPresetIndex,
+  PRESETS_PER_SLOT,
+  presetName,
+  presetsFileJson,
+  writePreset,
+} from "@zoon/core/play/presets.ts";
 import type { Plugin, ViteDevServer } from "vite";
 import {
   API,
@@ -38,7 +45,6 @@ import {
   parseBuildKey,
 } from "../src/model/engines.ts";
 import { isLoopName, LOOPS_DIR, type LoopsEvent, sortLoops } from "../src/model/loops.ts";
-import { nextPresetIndex, PRESETS_PER_SLOT, presetName, presetsFileJson, writePreset } from "../src/model/presets.ts";
 import { bakeTables, type TableValues } from "../src/model/tables.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
 

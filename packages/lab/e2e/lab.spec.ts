@@ -405,13 +405,13 @@ test.describe("an effect under test", () => {
     const peak = page.getByRole("meter", { name: "left peak" });
     const level = async () => Number(await peak.getAttribute("aria-valuenow"));
     await expect(page.getByRole("combobox", { name: "source engine" })).toHaveValue("engines/supasaw");
-    await expect(page.locator("lab-opz")).toHaveCount(1);
+    await expect(page.locator("oz-opz")).toHaveCount(1);
     await page.keyboard.down("KeyA");
     await expect.poll(level, { timeout: 10_000 }).toBeGreaterThan(-40);
     await page.keyboard.up("KeyA");
 
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "loop" }).click();
-    await expect(page.locator("lab-opz")).toHaveCount(0);
+    await expect(page.locator("oz-opz")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^build and checks: ok/ })).toBeVisible();
     // one line: play, the loop picked, a file to choose, the gain and the lead's mix
     const source = page.locator("lab-source");
@@ -438,10 +438,10 @@ test.describe("an effect under test", () => {
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
 
     await page.getByRole("group", { name: "source" }).getByRole("button", { name: "synth" }).click();
-    await expect(page.locator("lab-opz")).toHaveCount(1);
+    await expect(page.locator("oz-opz")).toHaveCount(1);
     // with the synth, Space is the focused control's again (the synth button: nothing changes), no loop plays
     await page.keyboard.press("Space");
-    await expect(page.locator("lab-opz")).toHaveCount(1);
+    await expect(page.locator("oz-opz")).toHaveCount(1);
     await expect.poll(level, { timeout: 15_000 }).toBeLessThan(-59);
   });
 

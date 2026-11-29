@@ -4,7 +4,7 @@ export interface WorkletError {
   /**
    * `engine`: what reboots an OP-Z: a WebAssembly trap (unreachable, out-of-bounds memory, a C stack overflow, which
    * traps with the stack first in memory) or the call stack overflowing (deep recursion in the engine); `lab`:
-   * anything else.
+   * anything else (zoon's own code: the lab's or the app player's worklet).
    */
   kind: "engine" | "lab";
   message: string;

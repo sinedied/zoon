@@ -6,12 +6,20 @@
  * lead's place, while it is started.
  */
 
-import { TRACK } from "../model/params.ts";
-import { workletError } from "./errors.ts";
+import { workletError } from "@zoon/app/audio/errors.ts";
+import { FileLoop, GrooveLoop, type LoopSource } from "@zoon/app/audio/loop.ts";
+import {
+  BLOCK_FRAMES,
+  instantiate,
+  loopInput,
+  readCString,
+  renderBlock,
+  SetupError,
+  type Ws,
+} from "@zoon/app/audio/websim.ts";
+import { TRACK } from "@zoon/core/play/params.ts";
 import { Levels } from "./levels.ts";
-import { FileLoop, GrooveLoop, type LoopSource } from "./loop.ts";
 import type { FromWorklet, ToWorklet, VoiceView } from "./messages.ts";
-import { BLOCK_FRAMES, instantiate, loopInput, readCString, renderBlock, SetupError, type Ws } from "./websim.ts";
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {

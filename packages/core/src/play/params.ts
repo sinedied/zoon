@@ -1,6 +1,6 @@
 /**
- * The 18 parameter bytes of an OP-Z track (dev/docs/content.md § presets), how the lab shows them, and the
- * OP-Z's MIDI CCs for its 16 encoders. Pure data and functions: no DOM.
+ * The 18 parameter bytes of an OP-Z track (dev/docs/content.md § presets), how zoon shows them (the lab, the app's
+ * player), and the OP-Z's MIDI CCs for its 16 encoders. Pure data and functions: no DOM.
  */
 
 export const NUM_PARAMS = 18;

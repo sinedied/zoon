@@ -1,10 +1,10 @@
 import type { EngineManifest } from "@zoon/core";
+import { keyNote } from "@zoon/core/play/keys.ts";
+import { P, TRACK } from "@zoon/core/play/params.ts";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToWorklet } from "../src/audio/messages.ts";
 import { lab } from "../src/lab.ts";
 import { type BuildResult, type BuildTarget, buildTarget, type EngineInfo } from "../src/model/engines.ts";
-import { keyNote } from "../src/model/keys.ts";
-import { P, TRACK } from "../src/model/params.ts";
 import { server } from "../src/services/server.ts";
 import { initialState, store } from "../src/state.ts";
 

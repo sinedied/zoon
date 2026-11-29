@@ -6,7 +6,7 @@ import {
   WHEEL_LATCH_MS,
   wheelSteps,
   wheelTurnsKnob,
-} from "../model/dial.ts";
+} from "@zoon/core/play/dial.ts";
 
 /** When the page (or anything in it) last scrolled: a wheel passing over a knob then keeps scrolling it. */
 let pageScrolledAt = Number.NEGATIVE_INFINITY;

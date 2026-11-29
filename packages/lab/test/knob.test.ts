@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import "../src/components/lab-knob.ts";
+import { WHEEL_LATCH_MS, wheelTurnsKnob } from "@zoon/core/play/dial.ts";
 import type { LabKnob } from "../src/components/lab-knob.ts";
-import { WHEEL_LATCH_MS, wheelTurnsKnob } from "../src/model/dial.ts";
 
 async function knob(props: Partial<LabKnob>): Promise<{ el: LabKnob; dial: HTMLElement; changes: number[] }> {
   const el = document.createElement("lab-knob");

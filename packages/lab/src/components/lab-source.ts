@@ -1,11 +1,11 @@
+import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
+import { TRACK } from "@zoon/core/play/params.ts";
+import { startBytes } from "@zoon/core/play/presets.ts";
 import { css, html, LitElement } from "lit";
-import { LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "../audio/loop.ts";
 import { lab } from "../lab.ts";
 import { effectiveLoop, GROOVE } from "../model/loops.ts";
-import { TRACK } from "../model/params.ts";
-import { startBytes } from "../model/presets.ts";
 import { store } from "../state.ts";
 import "./lab-knob.ts";
 import "./lab-rows.ts";

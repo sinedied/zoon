@@ -4,7 +4,7 @@
  */
 
 import type { ColumnDef, EngineManifest, TableDef } from "@zoon/core";
-import { FIRST_KEY, KEY_COUNT } from "./keys.ts";
+import { FIRST_KEY, KEY_COUNT } from "@zoon/core/play/keys.ts";
 
 /** Each table's rows of values, by table name. */
 export type TableValues = Record<string, number[][]>;

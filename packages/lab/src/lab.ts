@@ -4,10 +4,28 @@
  * tweaks. Components read `store` and call these actions; no DOM here beyond the audio and MIDI APIs.
  */
 
+import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
 import type { TableDef, TweakDef } from "@zoon/core";
+import { clampOctave, keyNote } from "@zoon/core/play/keys.ts";
+import {
+  clampByte,
+  DEFAULT_FX_MODELS,
+  defaultTrack,
+  type FxChoice,
+  fxModel,
+  fxModelsFor,
+  LEGACY_FX2_BYTES,
+  migrateArpBytes,
+  modelBytes,
+  NUM_PARAMS,
+  P,
+  TRACK,
+  tracksFor,
+} from "@zoon/core/play/params.ts";
+import { presetBytes, presetSlotFor, startBytes } from "@zoon/core/play/presets.ts";
+import { DEFAULT_TAPE_KEY, defaultTapeSteps, tapeNotes } from "@zoon/core/play/tape.ts";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
-import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "./audio/loop.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
 import {
@@ -23,25 +41,8 @@ import {
   resultTarget,
   startEngine,
 } from "./model/engines.ts";
-import { clampOctave, keyNote } from "./model/keys.ts";
 import { effectiveLoop, type LoopsEvent } from "./model/loops.ts";
 import { type MidiEvent, routeMidi } from "./model/midi.ts";
-import {
-  clampByte,
-  DEFAULT_FX_MODELS,
-  defaultTrack,
-  type FxChoice,
-  fxModel,
-  fxModelsFor,
-  LEGACY_FX2_BYTES,
-  migrateArpBytes,
-  modelBytes,
-  NUM_PARAMS,
-  P,
-  TRACK,
-  tracksFor,
-} from "./model/params.ts";
-import { presetBytes, presetSlotFor, startBytes } from "./model/presets.ts";
 import {
   cellIndex,
   clampCell,
@@ -63,8 +64,6 @@ import {
 import { connectMidi } from "./services/midi.ts";
 import { onServerEvents, server } from "./services/server.ts";
 import {
-  DEFAULT_TAPE_KEY,
-  defaultTapeSteps,
   loadSaved,
   loadSnapshots,
   migrateStorage,
@@ -76,9 +75,6 @@ import {
   TEMPO_MAX,
   TEMPO_MIN,
 } from "./state.ts";
-
-/** The tape keys send MIDI 53–76: key k is note 53 + k. */
-const TAPE_FIRST_NOTE = 53;
 
 export class Lab {
   readonly audio = new AudioHost((m) => this.#fromWorklet(m));
@@ -585,8 +581,8 @@ export class Lab {
 
   /** The grid as notes for websim: only an effect on tape plays it. */
   #tapeNotes(): number[] {
-    const tape = this.isTapeMode;
-    return store.value.tapeSteps.map((k) => (tape && k >= 0 ? TAPE_FIRST_NOTE + k : -1));
+    const steps = store.value.tapeSteps;
+    return this.isTapeMode ? tapeNotes(steps) : steps.map(() => -1);
   }
 
   /** FX timing of FX1 (track 8) or FX2 (track 9), 0..23. */
