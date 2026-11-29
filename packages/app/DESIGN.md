@@ -269,7 +269,7 @@ between the white ones, each key's job printed on it vertically. Its keys keep t
 black) in both modes.
 
 ### About
-One short column: the lede "zoon is a work of ♥" (the heart in ink), the support buttons (outline), then "thanks"
+One short column: the lede "Made with ♥ by sinedied." (the heart in ink), the support buttons (outline), then "thanks"
 and "compatibility" ruled like the engines page's sections, the latter a warn note: no zoon engines alongside op-free
 or other custom engines, factory reset when switching. Text links are ink, underlined.
 
