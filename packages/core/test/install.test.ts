@@ -5,7 +5,7 @@ import { getCell } from "../src/formats/settings.ts";
 import { outdatedEngines, planInstall, runInstall } from "../src/install.ts";
 import { readSnapshot } from "../src/restore.ts";
 import { TRACK_MASTER, TRACK_TAPE } from "../src/tracks.ts";
-import { bundle, rig } from "./helpers.ts";
+import { addForeignEngine, bundle, rig } from "./helpers.ts";
 
 const lead = () => bundle("zoo_lead");
 const kick = () => bundle("zoo_kick", { kind: "drum", memoryslot: 56 }, { id: 62003, trackmask: 0x001 });
@@ -92,6 +92,16 @@ describe("planInstall / runInstall", () => {
     expect(text).not.toMatch(/perc slot 1/); // a copy of a drum sample on another drum track is fine
     expect(text).toMatch(/snare slot 4: TeKicks is a kick kit: it goes on the kick track/);
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
+  });
+
+  it("changes nothing on an OP-Z with engines zoon doesn't know", async () => {
+    const r = rig();
+    addForeignEngine(r);
+    const plan = planInstall(await readSnapshot(r.opz), [{ track: 4, slot: 2, target: { kind: "plug", plugId: 3 } }]);
+    expect(plan.problems).toHaveLength(1);
+    expect(plan.problems[0]).toMatch(/^This OP-Z has engines zoon doesn't know \(dub\)/);
+    await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
+    expect(r.fake.syncCount).toBe(0);
   });
 
   it("replaces your sample in its last slot with a warning, unless the change moves it", async () => {

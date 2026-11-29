@@ -33,6 +33,7 @@ import {
   slotCells,
   slotMapProblems,
   trackLabel,
+  unknownEnginesProblem,
 } from "./formats/settings.ts";
 import { parseUserPresets } from "./formats/userpresets.ts";
 import type { PlayState } from "./statesync.ts";
@@ -167,8 +168,9 @@ function homeSlots(map: SlotMap, plug: DevicePlug, track: number): { track: numb
  */
 export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: RestoreParts = {}): RestorePlan {
   const warnings: string[] = [];
-  const blocked: string[] = [];
   const device = snapshot.settings;
+  const unknown = unknownEnginesProblem(device.plugsFile);
+  const blocked: string[] = unknown ? [unknown] : [];
   const { slotMap: backupMap, plugs: backupPlugs } = backupSettings(backup.files);
   const devicePlug = new Map(device.plugsFile.plugs.map((p) => [p.id, p] as const));
 
@@ -420,6 +422,11 @@ export async function planDiskRestore(
   current: DeviceSettings,
 ): Promise<DiskRestorePlan> {
   const plan: DiskRestorePlan = { writes: [], unchanged: [], warnings: [], blocked: [] };
+  const unknown = unknownEnginesProblem(current.plugsFile);
+  if (unknown) {
+    plan.blocked.push(unknown);
+    return plan;
+  }
   for (const folder of ["projects", "samplepacks", "config"]) {
     if ((await getDir(disk, folder)) === null) {
       plan.blocked.push(

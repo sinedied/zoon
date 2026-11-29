@@ -19,6 +19,7 @@ import {
   slotCells,
   slotMapProblems,
   trackLabel,
+  unknownEnginesProblem,
 } from "./formats/settings.ts";
 import { cellChanges, type DeviceSnapshot, type SlotCellChange, withPendingEngines } from "./restore.ts";
 import { engineSlotProblem, lockedSlot, plugSlotProblem } from "./trackrules.ts";
@@ -130,7 +131,8 @@ export function planInstall(
   options: PlanOptions = {},
 ): InstallPlan {
   const { slotMap, plugsFile, slotConfiguration } = snapshot.settings;
-  const problems: string[] = [];
+  const unknown = unknownEnginesProblem(plugsFile);
+  const problems: string[] = unknown ? [unknown] : [];
   const warnings: string[] = [];
   const engines = new Map<number, EngineBundle>();
   const manifests = new Map<number, EngineManifest>();

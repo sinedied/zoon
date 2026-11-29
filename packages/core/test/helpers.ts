@@ -59,3 +59,11 @@ export function bundle(
     engine: Uint8Array.from({ length: 900 }, (_, i) => (i * 13 + name.length) & 0xff),
   };
 }
+
+/** Registers an op-free-like engine (plug 61000, memory slot 30) on the fake, as another tool would have. */
+export function addForeignEngine(r: Rig): void {
+  const plugs = r.fake.plugs();
+  plugs.engines.push({ path: "engines/dub.engine", memoryslot: 30, version: 1 });
+  plugs.plugs.push({ id: 61000, engine: "engines/dub.engine", samples: "", flags: 1, version: 1 });
+  r.fake.writeSettings(plugs, r.fake.slotMap());
+}

@@ -63,7 +63,9 @@ also bind anyone testing by hand.
    after a warning that says so (the slot picker), and the write releases only that sample (`releasedSamples`).
    zoon itself never enters content mode with a user sample in no slot.
 6. **Never overwrite or reuse a TE engine path or memory slot; never put two engines in one memory slot**
-   ([engines.md](engines.md#memory-slots)). Never name an engine `fmedit` (TE plug 66 points to it).
+   ([engines.md](engines.md#memory-slots)). Never name an engine `fmedit` (TE plug 66 points to it). Never write to an
+   OP-Z with an engine zoon doesn't know (op-free's or another tool's, `unknownEngines`): its real size can't be read
+   back, so it may overlap a zoon engine's memory. Backups only, until the unit is factory reset.
 7. **Never assign an untested engine in the project the unit starts with.** Test in a spare, disposable project.
 8. **Never talk to the OP-Z while TE's OP-Z app is connected.** Two clients fight over the session and break both.
 9. **Never put anything but zoon plugs' `plugs[]` entries in the boot file `settings/plugs_patch.json`** (imported

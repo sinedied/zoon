@@ -30,6 +30,8 @@ import {
   slotGrid,
   slotMapProblems,
   unassignedUserSamples,
+  unknownEngines,
+  unknownEnginesProblem,
 } from "../src/formats/settings.ts";
 import {
   emptyUserPresets,
@@ -118,6 +120,35 @@ describe("settings", () => {
     expect(unassignedUserSamples(setCell(slotMap, 5, 10, null), plugs).map((p) => p.samples)).toEqual([
       "samplepacks/user/my-sample.aif",
     ]);
+  });
+
+  it("tells TE's and zoon's engines from unknown ones", () => {
+    expect(unknownEngines(plugs)).toEqual([]); // TE's 20 engines, each in its slot
+    expect(unknownEnginesProblem(plugs)).toBeNull();
+    const withEngine = (path: string, memoryslot: number, id: number) => ({
+      engines: [...plugs.engines, { path, memoryslot, version: 1 }],
+      plugs: [...plugs.plugs, { id, engine: path, samples: "", flags: 1, version: 1 }],
+    });
+    // zoon's: a zoon plug id in a zoon slot, retired or test engines included
+    expect(unknownEngines(withEngine("engines/supersaw.engine", 26, 62900))).toEqual([]);
+    expect(unknownEngines(withEngine("engines/host_probe.engine", 58, 62901))).toEqual([]);
+    // op-free's id range, a zoon id outside zoon's slots, a TE engine moved, an engine no plug plays
+    const unknown = [
+      withEngine("engines/dub.engine", 30, 61000),
+      withEngine("engines/odd.engine", 95, 62950),
+      withEngine("engines/ep.engine", 5, 62951),
+      { ...plugs, engines: [...plugs.engines, { path: "engines/lone.engine", memoryslot: 31, version: 1 }] },
+    ];
+    for (const p of unknown) expect(unknownEngines(p)).toHaveLength(1);
+    const many = unknown.reduce((all, p) => ({
+      engines: [...new Set([...all.engines, ...p.engines])],
+      plugs: [...new Set([...all.plugs, ...p.plugs])],
+    }));
+    expect(unknownEnginesProblem(many)).toBe(
+      "This OP-Z has engines zoon doesn't know (dub, odd, ep and 1 more), from op-free or another tool. Their memory " +
+        "slots can clash with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory " +
+        "reset it before using zoon.",
+    );
   });
 
   it("accepts the control tracks a real OP-Z lists, as long as the write leaves them alone", () => {

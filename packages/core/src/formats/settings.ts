@@ -5,7 +5,7 @@
  */
 
 import { fromUtf8 } from "../bytes.ts";
-import { type EngineManifest, PLUG_IDS } from "../engine/index.ts";
+import { type EngineManifest, PLUG_IDS, TE_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
 import { OpzFormatError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import { teSound } from "../tesounds.ts";
@@ -296,6 +296,45 @@ export function slotGrid(map: SlotMap, plugs: PlugsFile, catalog?: CatalogLookup
 export function unassignedUserSamples(map: SlotMap, plugs: PlugsFile): DevicePlug[] {
   const used = new Set(slotCells(map).values());
   return plugs.plugs.filter((p) => isUserSample(p) && !used.has(p.id));
+}
+
+const ZOON_MEMORY_SLOTS = new Set(Object.values(ZOON_SLOTS).flat());
+
+/** `engines/supasaw.engine` → `supasaw`. */
+function engineStem(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.engine$/, "");
+}
+
+/**
+ * The engines on the OP-Z that are neither TE's (its own engine in TE's memory slot) nor zoon's (played only by plugs in
+ * zoon's id range, in one of zoon's memory slots): op-free's, another tool's, or anything misplaced. zoon can't read an
+ * engine back to check its size, so such an engine may overwrite a zoon engine's memory, or zoon one of its.
+ */
+export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
+  return plugs.engines.filter((e) => {
+    const name = engineStem(e.path);
+    if (TE_SLOTS[e.memoryslot] === name) return false;
+    const users = plugs.plugs.filter((p) => p.engine === e.path);
+    const zoon =
+      ZOON_MEMORY_SLOTS.has(e.memoryslot) &&
+      !Object.values(TE_SLOTS).includes(name) &&
+      users.length > 0 &&
+      users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));
+    return !zoon;
+  });
+}
+
+/** Why nothing may be written to an OP-Z with unknown engines (null: nothing in the way). Backups are still fine. */
+export function unknownEnginesProblem(plugs: PlugsFile): string | null {
+  const unknown = unknownEngines(plugs).map((e) => engineStem(e.path));
+  if (unknown.length === 0) return null;
+  const names =
+    unknown.length > 3 ? `${unknown.slice(0, 3).join(", ")} and ${unknown.length - 3} more` : unknown.join(", ");
+  return (
+    `This OP-Z has engines zoon doesn't know (${names}), from op-free or another tool. Their memory slots can clash ` +
+    "with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory reset it before " +
+    "using zoon."
+  );
 }
 
 export function trackLabel(index: number): string {

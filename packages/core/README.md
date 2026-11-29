@@ -66,7 +66,7 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 | Module | Exports |
 |---|---|
-| settings | `SlotMap`, `PlugsFile`, `DevicePlug`, `parseSlotMap`/`parsePlugs`/`serialize*`, `slotGrid` (`SlotCell` with name and origin `te`/`user-sample`/`zoon`/`other`/`empty`), `setCell`, `getCell`, `diffSlotMaps`, `sameSlots`, `assignments`, `unassignedUserSamples`, `slotMapProblems` |
+| settings | `SlotMap`, `PlugsFile`, `DevicePlug`, `parseSlotMap`/`parsePlugs`/`serialize*`, `slotGrid` (`SlotCell` with name and origin `te`/`user-sample`/`zoon`/`other`/`empty`), `setCell`, `getCell`, `diffSlotMaps`, `sameSlots`, `assignments`, `unassignedUserSamples`, `slotMapProblems`, `unknownEngines`, `unknownEnginesProblem` |
 | project | `parseProject` (version, tempo, per pattern track plugs, note count, `used`), `projectProblems`, `getTrackPlug`, `setTrackPlug` (copy), `usedPatterns`, `projectPath`, `projectDownloadId`, `emptyProjectLike`, `makeDemoProject`, `defaultPattern`, `defaultGlobal` |
 | patch | `buildPatch` (auto_import, empty `tracks`, device preset keys), `buildPresetsPush` (top-level `plugs[]`), `bundleProblems`, `deviceInstallProblems`, `presetProblems` |
 | userpresets | `parseUserPresets` (strict), `userPresetsProblems`, `emptyUserPresets`, `storedUserPresets` (what a start loads, by plug id), `bakeUserPresets(current, entries)` (a new record per zoon plug the file doesn't list yet; a listed plug is skipped, its record untouched) |
@@ -107,8 +107,11 @@ corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
 - Every write is checked before anything is sent (`slotMapProblems`, `projectProblems`, `bundleProblems`,
   `deviceInstallProblems`, plan problems) and read back from the device afterwards; the slot map and projects are put
   back on a difference.
-- User samples (flag 2) are never left in no slot (content mode would delete them), never replaced in a plan, and a
-  restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
+- Nothing is written to an OP-Z with an engine zoon doesn't know (`unknownEngines`: neither TE's engine in TE's
+  memory slot nor played only by zoon plug ids in zoon's slots, such as op-free's): installs, slot changes and both
+  restores are refused; backups still run.
+- User samples (flag 2) are never left in no slot (content mode would delete them) unless the user replaces one after
+  a warning, and a restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
 - TE engine names, memory slots in use, plug ids outside zoon's range, plug versions ≥ 128 and paths more than one
   folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
 - The open project is restored last.

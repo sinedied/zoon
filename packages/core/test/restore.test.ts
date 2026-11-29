@@ -24,7 +24,7 @@ import {
   runRestore,
   snapshotFromBackup,
 } from "../src/restore.ts";
-import { bundle, rejection, rig } from "./helpers.ts";
+import { addForeignEngine, bundle, rejection, rig } from "./helpers.ts";
 
 const NOW = () => new Date("2026-11-03T12:00:00.000Z");
 const SAMPLE_1 = userSamplePlugId(DEMO_USER_SAMPLES[0].name); // my-kit, sample slot 4
@@ -203,6 +203,22 @@ describe("planRestore + runRestore", () => {
     expect(result.applied.projects).toEqual([4]);
     expect(result.error).toBeInstanceOf(OpzVerifyError);
     expect(getTrackPlug(r.fake.project(6), 1, 4)).toBe(7);
+  });
+});
+
+describe("an OP-Z with engines zoon doesn't know", () => {
+  it("is backed up, but never restored over MIDI or through the disk", async () => {
+    const r = rig();
+    addForeignEngine(r);
+    const backup = await backupOf(r);
+    expect(backup.manifest.summary.projects).toHaveLength(10);
+    const plan = planRestore(await readSnapshot(r.opz), backup);
+    expect(plan.blocked[0]).toMatch(/engines zoon doesn't know \(dub\).*factory reset it before using zoon/);
+    await expect(runRestore(r.opz, plan)).rejects.toThrow(OpzRefusedError);
+    const settings = await r.opz.readSettings();
+    const disk = await planDiskRestore(new FakeDisk(r.fake), backup, settings);
+    expect(disk.blocked).toEqual([plan.blocked[0]]);
+    expect(r.fake.syncCount).toBe(0);
   });
 });
 
