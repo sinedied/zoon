@@ -93,6 +93,8 @@ or the other). `notes` (optional, 1–8) hold what a one-line row can't, under t
 of one string per column, `""` for none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial.
 `"keys": true` makes the 24 rows the keys, F to E twice: each row starts with its key's name from the key map
 (buffer: each effect's P1 and P2). Ranges read with arrows: `1/64 → 1/2`.
+Each spec ends with **try it**: an OP-Z docks under the page and plays the engine's `dist/<name>.wasm` (a synth on
+the lead, a drum on the kick, an effect on its track with supasaw's lead or a built-in loop playing into it).
 `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
 its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
 `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
