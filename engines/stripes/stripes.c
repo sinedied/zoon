@@ -498,16 +498,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4] || opz_tweak(OPZ_TWEAK_FADE) != s->tweaks[5])
         tune(s);
     int on = amount >= P1_ON;
-    /* The spacing's P1: from fully off, the target at once; while sounding, the OS's glide (the same words); off, held
-     * while it fades out. */
-    if (on) s->dial = s->mix ? 63 * (s->dial >> 6) + step : amount;
-    if (!on && !s->mix) {
-        s->filled = 0;
-        s->damp[0] = s->damp[1] = s->damp[2] = s->damp[3] = 0;
-        s->dry_avg = s->wet_avg = 0;
-        s->makeup = s->fixed;
-        return;
-    }
+    /* The spacing's P1: from fully off, the target at once; while sounding, the OS's glide (the same words); off, held.
+     * Off, the filter and the auto level run on at it, unheard (the mix passes bit for bit): switched on at the same
+     * spacing, the bands ring already, at their level, and only the fade is between. */
+    int fresh = on && !s->mix;
+    if (on) s->dial = fresh ? amount : 63 * (s->dial >> 6) + step;
+    uint32_t held = s->steps;
 
     /* The band spacing at P1 1 (Low) and at full P1 (High): delays in Q16 frames. P1 goes from Low to High,
      * exponentially, in whole-sample delays as Roland's delay lines. */
@@ -527,6 +523,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (steps > MASK) steps = MASK;
         s->p1 = dial;
         s->steps = steps;
+    }
+    if (fresh && steps != held) {
+        /* switched on at another spacing: the lines hold the old one's bands, which a jump of the read point would
+         * send round the loop as clicks; they start again from silence (read as silence until written) */
+        s->filled = 0;
+        s->damp[0] = s->damp[1] = s->damp[2] = s->damp[3] = 0;
     }
 
     int automatic = opz_tweak(OPZ_TWEAK_LEVEL);
@@ -563,7 +565,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     detect_c(&dp);
 
     fract32 scale = (fract32)(level << 11);
-    if (mix == OPZ_ONE && target == OPZ_ONE) {
+    if (!mix && !target) {
+    } else if (mix == OPZ_ONE && target == OPZ_ONE) {
         Output op = { x, lp, scale, 0, 0, OPZ_ONE, 0, dry_in };
         OUTPUT(&op);
     } else {
