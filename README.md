@@ -37,8 +37,8 @@ package, the engine SDK, a simulator and the dev tools to build them.
 - 🔒 **Beta**: for now zoon opens to its testers only. The first time, it says plainly that it is unofficial and
   unsupported, and suggests a full copy of your projects and samples through content mode before changing anything.
 - 💾 **One-tap backup** over USB or Bluetooth: which plug sits in every slot and the zoon engines in use (the OP-Z
-  can't give those back), in seconds. Turn **with projects** on to add the 10 projects (5 minutes or more over USB;
-  copying the content-mode disk is faster).
+  can't give those back), in seconds. Turn **with projects** on to add the 10 projects (about 5 minutes, over USB
+  or Bluetooth; copying the content-mode disk is faster).
 - 📦 **The last 10 backups** kept in the browser, one tap from the device page: rename, download as a `.zip` (a
   manifest and per-file hashes), add one back, delete.
 - ↩️ **Restore** the slots and the projects you pick: it writes, reads back to verify and rolls back on
@@ -47,7 +47,7 @@ package, the engine SDK, a simulator and the dev tools to build them.
   in curated engines or the OP-Z's own engines and kits, see what will change, then apply in one tap. One progress bar that
   fills once shows what the OP-Z is doing.
 - 📶 **Bluetooth** (experimental): no cable needed in Chrome or Edge (desktop, Android) or Bluefy (iPhone, iPad).
-  Slower than USB: a backup without projects and two engine installs took a few minutes on a real OP-Z.
+  Checked on a real OP-Z: a full backup with projects in a bit under 5 minutes, engine installs work.
 - 🧪 **Demo OP-Z**: a simulated device in the page, so you can try everything without hardware. Its backups stay in
   the page (gone on reload) and are refused on a real OP-Z.
 - ✈️ **Offline**: one `index.html` (≈ 350 KB) with everything inlined. It can be installed as an app when served

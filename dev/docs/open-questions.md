@@ -17,7 +17,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | **Q-51** | Do staged copies stay in `user/inbox/` after a sync (flash space for big uploads)? | large restores | finalise copies, then two yaffs calls that are not unlink [inferred: stays] | `0x21` listing in update mode before/after a push (checklist #7) |
 | — | Does a stalled sync apply anything? A two-engine update hung on `patch.json` (zoon's old upload window, fixed 2026-11-18); after a power cycle the OP-Z had the **first engine's new plug version** | whether a stopped push can leave a half-applied install | files are finalised and `patch.json` imported only after the last queued file arrived; `$55` aborts [code `0x80128324`, `0x80127338`]; the observation [proven 2026-11-18, one run] contradicts it | `systeminfo/system.log` (update mode) after a deliberately stopped two-engine push: which `Download complete` and import lines appear |
 | — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | one-tap content mode in the app | [notes]; flag file `contentmode.plz` [code] | Checklist #1 |
-| — | Do the file service and StateSync work over Bluetooth, and how fast? | the Bluetooth link, the "with projects" choice over it | the OS registers a BLE central as a MIDI entity and passes its SysEx to the USB handler [code `0x801308d4`]; the fake OP-Z behind the packet rules backs up and installs [proven by test]; a backup without projects and two engine installs worked on a real OP-Z, a few minutes in all, untimed [proven 2026-11-27] | Checklist #11 (2 with projects, timings, 3–5) |
+| — | Do the file service and StateSync work over Bluetooth, and how fast? | the Bluetooth link, the "with projects" choice over it | the OS registers a BLE central as a MIDI entity and passes its SysEx to the USB handler [code `0x801308d4`]; the fake OP-Z behind the packet rules backs up and installs [proven by test]; a backup without projects and two engine installs worked on a real OP-Z [proven 2026-11-27]; a full backup with projects took a bit under 5 minutes [proven 2026-11-29] | Checklist #11 (the skip probe in 3, 4, 5, Android, Bluefy) |
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
@@ -301,9 +301,9 @@ except step 3.
 | 4 | Hold the Bluetooth button during a read | zoon says the OP-Z went away; nothing changed | link loss |
 | 5 | Plug the USB cable in too, then back up over Bluetooth | it works as in 2 | a cable beside a Bluetooth session |
 
-Done on 2026-11-27 (Chrome on a computer): 1, 2 without projects, 3 with two new engines (untimed, a few minutes in
-all), all as expected. Left: the times, 2 with projects (it decides the "with projects" choice over Bluetooth), the
-skip probe in 3, then 4 and 5, Android and Bluefy.
+Done (Chrome on a computer): 1, 2 without projects, 3 with two new engines (untimed, a few minutes in all) on
+2026-11-27; 2 with projects on 2026-11-29, a bit under 5 minutes, so "with projects" stays offered over Bluetooth.
+All as expected. Left: the hashes against a USB backup in 2, the skip probe in 3, then 4 and 5, Android and Bluefy.
 
 If a step fails, note the zoon log and `systeminfo/system.log` (update mode): BLE lines ("sysexpos should be 0", "Ble
 message too big") say which side broke the packets. Nothing to roll back: step 3 is a normal install.
