@@ -24,7 +24,7 @@ Lab tweaks:
   from flat to Q 5.
 - **Original** (default 75 %): adds the dry mix back in, like Roland's SBF1–3 "with original sound". The sum goes
   through the output's knee (4:1 above −6 dBFS), so a loud mix's peaks bend instead of clipping.
-- **Fade** (default 1 ms): the crossfade between the dry mix and the filter when P1 switches between 0 and any other
+- **Fade** (default 2 ms): the crossfade between the dry mix and the filter when P1 switches between 0 and any other
   value, so a step lock to or from 0 doesn't click (longer is softer: a faint tick remains at 1 ms on a pure tone).
   The OS glides P1 over about 93 ms; the engine reads the knob's target through the glide, so a switch acts at once.
   The bands keep their spacing while they fade out, and fade in at the new spacing; while they sound, the spacing
