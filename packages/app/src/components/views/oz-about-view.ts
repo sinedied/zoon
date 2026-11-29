@@ -68,7 +68,8 @@ export class OzAboutView extends LitElement {
       <h1>about</h1>
       <div class="intro">
         <p class="lede">
-          zoon is a work of ${heart}, built from countless hours of work and tweaks by
+          zoon is a work of ${heart}.<br />
+          Built from countless hours of work and tweaks by
           <a href=${AUTHOR_URL} target="_blank" rel="noreferrer">sinedied</a>.
         </p>
         <div class="support">
