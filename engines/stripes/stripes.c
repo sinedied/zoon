@@ -19,11 +19,11 @@
 typedef struct State {
     int32_t (*line)[4]; /* per frame: low-pass L, R, band-pass L, R */
     uint32_t write, filled;
-    fract32 mix, rate, damp[4]; /* the filter's share, and its step a block on a switch */
+    fract32 mix, damp[4];     /* the filter's share (all or nothing; a switch crossfades over one block) */
     int32_t dry_avg, wet_avg; /* mean |x| >> 8 a block, smoothed over ~0.4 s */
     uint32_t makeup;          /* Q16, after the x8 input headroom */
     /* From the tweaks (constants on the OP-Z, worked out in init; in the lab again when one moves). */
-    int32_t tweaks[6];        /* the Low, High, Width, Resonance, Darken and Fade they are for */
+    int32_t tweaks[5];        /* the Low, High, Width, Resonance and Darken they are for */
     fract32 f2, q, b;         /* the filter's 2f and q (at half scale), its one-poles' 1 - a */
     int32_t span;             /* log2(High / Low), Q16 */
     uint32_t longest, fixed;  /* Low's delay, Q16 frames; the fixed makeup, Q16 */
@@ -462,10 +462,6 @@ static void tune(State *s)
     s->tweaks[2] = width;
     s->tweaks[3] = resonance;
     s->tweaks[4] = opz_tweak(OPZ_TWEAK_DARKEN);
-    s->tweaks[5] = opz_tweak(OPZ_TWEAK_FADE);
-    /* The on/off fade's step a block: one over its blocks, (64 / (ms x 44.1)), one block at the shortest. */
-    uint32_t rate = (0x7fffffffu / ((uint32_t)s->tweaks[5] * 441u)) * 640u;
-    s->rate = rate > (uint32_t)OPZ_ONE ? OPZ_ONE : (fract32)rate;
     /* f and q at half scale: f 0.9 (wide) .. 0.056 (narrow), q 1.41 (Butterworth) .. 0.2 (Q 5). */
     fract32 f = (fract32)opz_mul_u32_shr16(0x39999999u, opz_exp2_q16(-width * 2621));
     s->f2 = f << 1;
@@ -495,7 +491,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->word = word;
     if (opz_tweak(OPZ_TWEAK_LOW) != s->tweaks[0] || opz_tweak(OPZ_TWEAK_HIGH) != s->tweaks[1] ||
         opz_tweak(OPZ_TWEAK_WIDTH) != s->tweaks[2] || opz_tweak(OPZ_TWEAK_RESONANCE) != s->tweaks[3] ||
-        opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4] || opz_tweak(OPZ_TWEAK_FADE) != s->tweaks[5])
+        opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4])
         tune(s);
     int on = amount >= P1_ON;
     /* The spacing's P1: from fully off, the target at once; while sounding, the OS's glide (the same words); off, held.
@@ -539,9 +535,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t original = (opz_tweak(OPZ_TWEAK_ORIGINAL) * 32768 + 50) / 100, o8 = (original + 64) >> 7;
     int32_t dry_in = (int32_t)((uint32_t)((original - o8 * 128) * 256) << 16) | o8;
 
-    /* The filter's share moves to all or nothing by the fade's step a block. */
-    fract32 mix = s->mix, rate = s->rate;
-    fract32 target = on ? (mix > OPZ_ONE - rate ? OPZ_ONE : mix + rate) : (mix < rate ? 0 : mix - rate);
+    /* The filter's share: all or nothing, crossfaded from the dry mix over the block of a switch (no click, no wait). */
+    fract32 mix = s->mix, target = on ? OPZ_ONE : 0;
     s->mix = target;
 
     /* Lines read as silence until written: the block's first frames, while the delay reaches past what was written

@@ -1076,7 +1076,6 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       width: 50,
       resonance: 30,
       darken: 20,
-      fade: 6,
       original: 0,
       level: 1,
     };

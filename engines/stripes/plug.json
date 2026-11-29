@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Side band filter combing the mix into hollow, metallic stripes.",
   "memoryslot": 85,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62917,
-    "version": 3,
+    "version": 4,
     "name": "stripes",
     "trackmask": 2048,
     "flags": 0,
@@ -74,15 +74,6 @@
       "max": 100,
       "unit": "%",
       "description": "One-pole low-pass in both loops, off to about 1.5 kHz: upper bands decay faster and sit a little flat"
-    },
-    {
-      "name": "fade",
-      "default": 2,
-      "min": 1,
-      "max": 50,
-      "step": 1,
-      "unit": "ms",
-      "description": "Fade between the dry mix and the filter when P1 switches between 0 and any other value"
     },
     {
       "name": "original",
