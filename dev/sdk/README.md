@@ -163,7 +163,7 @@ change: raise `engine_version` and `plug.version` before installing it, and rest
 |---|---|
 | `OPZ_DIAG_BYPASS` | is there and does nothing: `init` and `renderFX` return at once (FX: silent return; master: the mix untouched). A freeze then is the OS's or the plug's, not the engine's code |
 | `OPZ_DIAG_TRIP=N` | plays as built, each `renderFX` timed with the cycle counter; the first block over N cycles per sample turns the effect off and **low beeps** (689 Hz) follow: one per 100 cycles per sample (3: 300–399) |
-| `OPZ_DIAG_STACK=N` | plays as built; one block in 16, the free part of the OS's interrupt stack (8 KB of L1 under `0x11801FF8`) is painted before the call and read back after it, nested interrupts included; under N bytes left: **high beeps** (2.8 kHz), one per 256 bytes left, at least one |
+| `OPZ_DIAG_STACK=N` | plays as built; the bottom N bytes of the OS's interrupt stack (8 KB of L1 under `0x11801FF8`) are painted before each call and read back after it, nested interrupts during the call included (N = 1024: about 10 cycles per sample); one of them used, or a call starting within them: **high beeps** (2.8 kHz), one per 256 bytes left, at least one |
 | `OPZ_DIAG_OS` | the whole engine at `-Os`: room for a wrapper in a full slot (slower C, the asm as it is) |
 
 `OPZ_DIAG_TRIP` and `OPZ_DIAG_STACK` combine. After a trip the effect stays off until the OP-Z restarts: with the

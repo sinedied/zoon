@@ -274,9 +274,9 @@ static void opz_diag_render(const uint32_t *params, fract32 pitchBend, void *sta
 /* The effect as built, watched; the first block that trips stops it (as at P1 0: the mix passes) and beeps until
  * the OP-Z restarts, a group of beeps every 5.4 s (with the plug selected):
  * - OPZ_DIAG_TRIP=N: each renderFX timed; over N cycles per sample: low beeps, one per 100 cycles per sample.
- * - OPZ_DIAG_STACK=N: one block in 16 (by the cycle counter), the free part of the OS's interrupt stack painted
- *   before the call and read back after it (nested interrupts during the call included); under N bytes left unused:
- *   high beeps, one per 256 bytes left, at least one. */
+ * - OPZ_DIAG_STACK=N: the bottom N bytes of the OS's interrupt stack painted before each call and read back after it
+ *   (nested interrupts during the call included); a word of them used, or the call starting within them: high
+ *   beeps, one per 256 bytes left, at least one. */
 #define OPZ_DIAG_ISR_STACK_ 0x11800000u /* the bottom of the OS's interrupt stack (top 0x11801ff8, L1 data) */
 
 static uint32_t opz_diag_trip_;
@@ -288,26 +288,29 @@ __attribute__((noinline, optimize("Os"))) static void opz_diag_render(const uint
     uint32_t trip = opz_diag_trip_, c;
     if (!trip) {
 #if defined(OPZ_DIAG_STACK)
-        uint32_t sp, *p = (uint32_t *)OPZ_DIAG_ISR_STACK_, *end;
-        __asm__ volatile("%0 = SP;\n\t%1 = CYCLES;" : "=d"(sp), "=d"(c));
-        end = (c & 0xf000u) || sp - OPZ_DIAG_ISR_STACK_ > 0x2000u ? p : (uint32_t *)((sp - 64) & ~3u); /* 1 in 16 */
+        uint32_t sp, *p = (uint32_t *)OPZ_DIAG_ISR_STACK_, *end = p + (OPZ_DIAG_STACK) / 4;
+        __asm__ volatile("%0 = SP;" : "=d"(sp));
+        sp -= OPZ_DIAG_ISR_STACK_;
+        if (sp < (OPZ_DIAG_STACK) + 64u) trip = 32u + (sp >> 8) + 1u; /* starting within them: nothing painted */
+        if (trip || sp > 0x2000u) end = p;                             /* or not on the interrupt stack: no watch */
         while (p < end) *(volatile uint32_t *)p++ = 0x51ac5eedu;
+        if (!trip) {
 #endif
 #if defined(OPZ_DIAG_TRIP)
-        uint32_t t0;
-        __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
+            uint32_t t0;
+            __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
 #endif
-        renderFX(params, pitchBend, state, in, out, gain);
+            renderFX(params, pitchBend, state, in, out, gain);
 #if defined(OPZ_DIAG_TRIP)
-        __asm__ volatile("%0 = CYCLES;" : "=d"(c));
-        c = (c - t0) >> 6;
-        if (c > (OPZ_DIAG_TRIP)) trip = (c = c * 41u >> 12) > 15u ? 15u : c ? c : 1u; /* hundreds, 1 to 15 */
+            __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+            c = (c - t0) >> 6;
+            if (c > (OPZ_DIAG_TRIP)) trip = (c = c * 41u >> 12) > 15u ? 15u : c ? c : 1u; /* hundreds, 1 to 15 */
 #endif
 #if defined(OPZ_DIAG_STACK)
-        p = (uint32_t *)OPZ_DIAG_ISR_STACK_;
-        while (p < end && *(volatile uint32_t *)p == 0x51ac5eedu) p++;
-        if (!trip && end != (uint32_t *)OPZ_DIAG_ISR_STACK_ && (uint32_t)p - OPZ_DIAG_ISR_STACK_ < (OPZ_DIAG_STACK))
-            trip = 32u + (((uint32_t)p - OPZ_DIAG_ISR_STACK_) >> 8) + 1u; /* N < 3840: 1 to 15 */
+            for (p = (uint32_t *)OPZ_DIAG_ISR_STACK_; p < end && *(volatile uint32_t *)p == 0x51ac5eedu; p++) {
+            }
+            if (!trip && p < end) trip = 32u + (((uint32_t)p - OPZ_DIAG_ISR_STACK_) >> 8) + 1u;
+        }
 #endif
         if (!trip) return;
         opz_diag_trip_ = trip;
