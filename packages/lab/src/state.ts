@@ -45,7 +45,7 @@ export interface SourceSettings {
   engineId: string | null;
   /** The loop's gain trim in dB, LOOP_GAIN_MIN…LOOP_GAIN_MAX (0: the groove or file as it is). */
   loopGain: number;
-  /** The loop picked: "groove" or a file of dev/bench/loops/; null: the folder's first file, else the groove. */
+  /** The loop picked: "groove" or a file of packages/lab/loops/; null: the folder's first file, else the groove. */
   loop: string | null;
 }
 
@@ -82,7 +82,7 @@ export interface BenchState {
    * dropped or chosen on the page (its name, this visit only) and whether it is the one playing.
    */
   loop: { playing: boolean; file: string | null; dropped: string | null; playsDropped: boolean };
-  /** The loop files of dev/bench/loops/, in the picker's order. */
+  /** The loop files of packages/lab/loops/, in the picker's order. */
   loops: string[];
   output: OutputSettings;
   build: BuildResult | null;

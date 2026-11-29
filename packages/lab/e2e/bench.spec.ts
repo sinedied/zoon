@@ -533,10 +533,10 @@ test.describe("an effect under test", () => {
     expect(Math.abs(b.x - (a.x + a.width))).toBeLessThanOrEqual(1);
   });
 
-  test("loops the files of dev/bench/loops (the first at first, updated live) or one dropped on the source's line", async ({
+  test("loops the files of packages/lab/loops (the first at first, updated live) or one dropped on the source's line", async ({
     page,
   }) => {
-    const file = join(ROOT, "dev/bench/loops/zz-e2e loop.wav");
+    const file = join(ROOT, "packages/lab/loops/zz-e2e loop.wav");
     // a second of a loud 220 Hz tone, 16-bit mono
     const frames = 44_100;
     const wav = Buffer.alloc(44 + 2 * frames);
@@ -576,7 +576,7 @@ test.describe("an effect under test", () => {
 
       // a file saved into the folder shows up in the picker; picked, it plays
       writeFileSync(file, wav);
-      const folder = picker.locator('optgroup[label="dev/bench/loops"] option');
+      const folder = picker.locator('optgroup[label="packages/lab/loops"] option');
       await expect(folder.filter({ hasText: "zz-e2e loop.wav" })).toHaveCount(1, { timeout: 10_000 });
       await picker.selectOption("zz-e2e loop.wav");
       const peak = page.getByRole("meter", { name: "left peak" });

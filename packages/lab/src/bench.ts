@@ -800,7 +800,7 @@ export class Bench {
   }
 
   /**
-   * The loop picked in the source's picker: the groove, a file of dev/bench/loops/ (remembered) or "dropped", the
+   * The loop picked in the source's picker: the groove, a file of packages/lab/loops/ (remembered) or "dropped", the
    * file dropped on the page.
    */
   pickLoop(value: string): void {

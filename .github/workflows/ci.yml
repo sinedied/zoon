@@ -80,10 +80,10 @@ jobs:
       - name: Playwright's Chromium
         run: npx playwright install --with-deps chromium
       - name: Workbench e2e (Chromium; the phone menu's WebKit run stays local)
-        run: npm run test:e2e -w dev/bench -- --project=desktop
+        run: npm run test:e2e -w packages/lab -- --project=desktop
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: bench-e2e-results
-          path: dev/bench/test-results/
+          path: packages/lab/test-results/
           if-no-files-found: ignore

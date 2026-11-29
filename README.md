@@ -102,8 +102,8 @@ npm run build          # packages/app/dist/index.html
 | [`packages/core/`](packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
-| [`dev/cli/`](dev/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
-| [`dev/bench/`](dev/bench/README.md) | The engine workbench: an engine and the host model in the browser, on an on-screen OP-Z |
+| [`packages/cli/`](packages/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
+| [`packages/lab/`](packages/lab/README.md) | The engine workbench: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`engines/`](engines/README.md) | zoon's curated engines; the app embeds the released ones |
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See [AGENTS.md](AGENTS.md) for
@@ -128,7 +128,7 @@ The device steps need the Blackfin toolchain, which [`dev/toolchain/setup.sh`](d
 OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). AI agents get
 the whole procedure from the [`opz-engine` skill](.agents/skills/opz-engine/SKILL.md).
 
-To hear an engine while you write it, `npm run bench` opens the [workbench](dev/bench/README.md): the engine's C and
+To hear an engine while you write it, `npm run bench` opens the [workbench](packages/lab/README.md): the engine's C and
 zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen
 OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters
 ([dev/sdk/README.md](dev/sdk/README.md#tweaks)) get live sliders there and become constants on the device. It needs

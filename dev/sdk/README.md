@@ -29,7 +29,7 @@ npm run opz -- crashcheck engines/mysynth # what would crash an OP-Z, in the Bla
 npm run opz -- cycles engines/mysynth     # Blackfin cycles per sample against the CPU budget
 npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine for the app
 npm run opz -- wasm engines/mysynth       # the engine + host model as WebAssembly (what the workbench plays)
-npm run bench                             # the engine workbench: play and tune it in the browser (dev/bench)
+npm run bench                             # the engine workbench: play and tune it in the browser (packages/lab)
 ```
 
 Every command prints `--help`, takes `--json` where it reports, and exits 0 (ok), 1 (failed), 2 (usage) or 3 (no

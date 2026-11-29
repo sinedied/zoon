@@ -12,7 +12,7 @@ picker, so a reload stays on the engine picked. The port is strict: a second `np
 the next port, so open the running one.
 
 It needs the WebAssembly toolchain once (macOS: `brew install llvm lld wasi-libc wasi-runtimes`;
-[dev/sim/README.md](../sim/README.md)). Without it the page says what to install.
+[dev/sim/README.md](../../dev/sim/README.md)). Without it the page says what to install.
 
 ## What plays
 
@@ -47,7 +47,7 @@ Top to bottom, in one column on a phone:
   wordmark stands alone, without "bench").
 - **The engine:** its name and summary, its kind and folder.
 - **Tweaks** (folding, open at first; only for an engine with `plug.json` `"tweaks"`): hidden integer parameters read by
-  the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../sdk/README.md#tweaks)), as knobs laid out as the
+  the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../../dev/sdk/README.md#tweaks)), as knobs laid out as the
   tables' columns (in detents when a tweak has labels or few steps; a yellow dot marks one changed from plug.json).
   Under them, one line that never moves: the **snapshots** menu (the tweaks and tables, kept in this browser, lowercase
   names: click one to load it, × on the hovered row deletes it, "+ keep these tweaks" names the current ones; the
@@ -58,7 +58,7 @@ Top to bottom, in one column on a phone:
   save), every tweak and cell you haven't moved takes its new value, live and on the next visit; the ones you moved
   stay, and count as changes.
 - **Tables**, under the tweaks and above the OP-Z (folding, open at first; only for an engine with `plug.json`
-  `"tables"`, [dev/sdk/README.md § Tables](../sdk/README.md#tables)): for each table the row it shows (a
+  `"tables"`, [dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)): for each table the row it shows (a
   `"follow": "key"` table jumps to the drum key you play; ‹ › and the menu pick any row), that row's columns as knobs
   (labels, units, decimals; a yellow dot marks a cell changed from plug.json), reset row and reset table; under them
   how many cells differ and **save as defaults**, which writes the tables into plug.json (the tweaks stay as they
@@ -73,7 +73,7 @@ Top to bottom, in one column on a phone:
   free-running; bell, triangle, square, saw, random restarted at each note, marked ↻; saw (single), one ramp down);
   FX1 send, FX2 send, pan, level. The row names stay left of the knobs until the four knob columns leave no room for
   them. On the **arp** track the lfo row is the arpeggiator, as on the OP-Z (bytes 13–16,
-  [dev/docs/host.md § Arpeggiator](../docs/host.md)): speed (off, 1/4 … 1/64), pattern (manual, up, down, up/down,
+  [dev/docs/host.md § Arpeggiator](../../dev/docs/host.md)): speed (off, 1/4 … 1/64), pattern (manual, up, down, up/down,
   down/up, random), style (1–6) and range (1–3 octaves); the track starts at TE's arp bytes 127, 0, 0, 0 (1/16,
   manual, style 1), and a page or preset still holding the LFO page's defaults there gets them too. Held keys
   arpeggiate from the sequencer clock, also while it's stopped.
@@ -126,7 +126,7 @@ one line: **synth** or **loop**, then the synth's picker, or the loop's controls
   at full scale; kept with the source: a mix as quiet as inside the OP-Z, or hotter) and the lead's mix (sends, pan,
   level), all in the line (it wraps on a narrow screen). The picker lists zoon's own groove (kick, snare, hats, bass and
   chord stabs over Am F C G, two bars at the tempo, deterministic), the WAV/AIFF files of
-  [`dev/bench/loops/`](loops/) (gitignored: your own; the first one by name plays until another is picked, the pick is
+  [`packages/lab/loops/`](loops/) (gitignored: your own; the first one by name plays until another is picked, the pick is
   kept in this browser; adding, removing or saving a file there updates the picker live, and the loop when it is the
   file playing) and a file dropped anywhere on the line (it shows where it drops; dropped while the synth plays, the
   source turns to the loop) or chosen with **file…** (this visit only). Every file is decoded, its first 60 s resampled
@@ -147,7 +147,7 @@ the tape's two pages as on the OP-Z
 (P1 and P2 by plug.json's names, filter, reso; FX1 send, FX2 send, pan as the return's balance, level: no LFO, no dry
 level), **sequencer** (the play key: tempo-synced effects lock to step and tick while it plays, `ws_transport`),
 the **ducker** the engine sets (`ws_tape_ducker`;
-[dev/docs/host.md § Tape track](../docs/host.md#tape-track)), the tape's 24 keys (MIDI 53–76, named by the engine's
+[dev/docs/host.md § Tape track](../../dev/docs/host.md#tape-track)), the tape's 24 keys (MIDI 53–76, named by the engine's
 tables: a 24-row `"follow": "key"` table names every key, else a 14-row table the white keys and a 10-row one the
 black; the player's keys still play the source, and the tables section follows the tape key tapped), and the tape's
 **16-step grid** (`ws_tape_step`), as the OP-Z's sequencer on the tape track: a click puts the last tapped key in a
@@ -166,7 +166,7 @@ page scrolls on past it; a knob the wheel is turning keeps it until the wheel re
 output's viewers and dock, the tempo, mixer, FX timing and effects and an effect's source (and the loop picked) are kept
 in this browser, the track, bytes, tweaks, octave and snapshots per engine.
 
-The readouts follow OS 1.2.45 ([dev/docs/host.md](../docs/host.md)): the LFO's target and shape zones, its depth and
+The readouts follow OS 1.2.45 ([dev/docs/host.md](../../dev/docs/host.md)): the LFO's target and shape zones, its depth and
 speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's "no LFO" bytes (depth 128, speed
 100, target 255, shape 0).
 
@@ -204,7 +204,7 @@ note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the output's viewers and its dock (remembered),
 the meters' details and their reset, an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played
-and stopped, a file of `dev/bench/loops` added live, picked and played, the folder's first one at first, a file dropped
+and stopped, a file of `packages/lab/loops` added live, picked and played, the folder's first one at first, a file dropped
 on the source's line, its presets), an effect on the master (its block on top, FX1/FX2 in their own folding section,
 the source switch's halves joined), Space playing and stopping the loop, an effect for the tape (its two pages, FX1/FX2 in their folding section, the tape
 keys, the step grid and its playhead, the sequencer, the ducker), the
@@ -213,7 +213,7 @@ key repeating, a 390 px phone keeps the nav bar on one line with a compact menu 
 encoders in view without scrolling sideways, and on a temporary copy of an engine (`engines/zz-e2e-*`, removed after)
 the tweak line stays put, the snapshots menu keeps, loads and deletes in lowercase with × on the hovered row only, and
 write mode writes presets.json and turns off). `npx playwright install webkit` once for the WebKit run. `node
-dev/bench/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
+packages/lab/scripts/screenshot.ts DIR [engine-id]` writes desktop, nav, opz, global, arp-page, mobile, mobile-burger,
 snapshots-menu, presets, presets-write, presets-after-save, menu-phone, fx-section, fx-mode, fx-mode-top, fx-mode-loop
 and output-dock PNGs while `npm run bench` runs (the engine's own files are never written; the engine needs tweaks for
 the snapshots menu: `engines/bonze`).

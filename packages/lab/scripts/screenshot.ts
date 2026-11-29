@@ -1,5 +1,5 @@
 /**
- * Screenshots of the running workbench (npm run bench): node dev/bench/scripts/screenshot.ts OUT_DIR [engine-id].
+ * Screenshots of the running workbench (npm run bench): node packages/lab/scripts/screenshot.ts OUT_DIR [engine-id].
  * Light: desktop.png (the whole page, a chord held), nav.png (the nav bar), opz.png (the OP-Z close up), global.png
  * (GLOBAL open), arp-page.png (the arp track's page under the OP-Z, a key held), mobile.png (390 px wide) and
  * mobile-burger.png (its nav menu open). Dark: snapshots-menu.png (three kept in this browser, a row hovered),

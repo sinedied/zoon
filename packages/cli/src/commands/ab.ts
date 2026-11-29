@@ -52,7 +52,7 @@ in a markdown report with plots.
   --out DIR        the run folder (default dev/ab-runs/<time>-<sequence>/, git-ignored)
 
 SAFETY: only note on/off, CC 1-16 (the parameter encoders), CC 123 and pitch bend can be encoded and sent
-(dev/cli/src/ab/midi.ts); no SysEx, program change, clock or file service. Audio is input only. Run it on a spare
+(packages/cli/src/ab/midi.ts); no SysEx, program change, clock or file service. Audio is input only. Run it on a spare
 project with a fresh backup, MIDI-in enabled for the sequence's tracks.
 
 exit: 0 done, 1 failed (device missing, capture or render failed), 2 usage`;

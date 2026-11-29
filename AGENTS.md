@@ -8,9 +8,9 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 |---|---|
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages |
 | `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z. Shared by app and CLI; no DOM |
-| `dev/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
+| `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
-| `dev/bench/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
+| `packages/lab/` | Engine workbench (Vite + Lit + TS dev tool, `npm run bench`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
 | `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
@@ -55,7 +55,7 @@ npm run opz -- --help  # dev CLI
 
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
 - Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and
-  `dev/cli` may reach a device.
+  `packages/cli` may reach a device.
 - **Every test engine uses the probe identity** (`dev/engines/test/`): name `host_probe`, plug id 62901, memory slot
   58 (5 KB). A plug can't be removed from an OP-Z (its definition and slot stay), so test engines replace each
   other instead of piling up. Don't run `opz new` for one: copy the identity into its `plug.json`, raise

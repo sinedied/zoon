@@ -5,7 +5,7 @@ pipeline. Initial research references included op-free's `sdk/docs/engine-abi.md
 `research/cpu-budget.md`, and `research/toolchain-setup.md`; the implementation below is zoon's own reading of the
 OS and TE's engines ([host.md](host.md): what the OS does with each parameter, and the engine contract). zoon's own
 SDK (`dev/sdk`: headers, templates,
-linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`dev/cli`) implement this. Labels:
+linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`packages/cli`) implement this. Labels:
 [README](README.md#evidence-labels).
 
 ## Pipeline

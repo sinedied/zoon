@@ -80,7 +80,7 @@ export function isMasterFx(e: EngineInfo): boolean {
 
 /**
  * Whether the OP-Z offers an effect on FX1 (8) or FX2 (9): its trackmask names that track, or no FX, tape or master
- * track (dev/cli/src/engine/engine-dir.ts offeredOn). A tape-only or master-only effect never.
+ * track (packages/cli/src/engine/engine-dir.ts offeredOn). A tape-only or master-only effect never.
  */
 export function offeredOn(e: EngineInfo, track: number): boolean {
   const mask = e.manifest.plug?.trackmask ?? 0;

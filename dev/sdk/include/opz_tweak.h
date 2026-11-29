@@ -1,5 +1,5 @@
 /*
- * opz_tweak.h — hidden "tweak" parameters: engine constants you tune by ear in the workbench (dev/bench).
+ * opz_tweak.h — hidden "tweak" parameters: engine constants you tune by ear in the workbench (packages/lab).
  *
  * A real OP-Z engine has two knobs, P1 and P2. Tweaks are the numbers behind them (voice count, curves, ranges) that
  * you would otherwise edit and rebuild one at a time. List them in plug.json:

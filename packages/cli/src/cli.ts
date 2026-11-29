@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * opz — the zoon dev CLI. Each command lives in ./commands/<name>.ts and exports a `Command`.
- * Run with `npm run opz -- <command> [args]` or `node dev/cli/src/cli.ts <command> [args]`.
+ * Run with `npm run opz -- <command> [args]` or `node packages/cli/src/cli.ts <command> [args]`.
  */
 
 import type { Command } from "./command.ts";

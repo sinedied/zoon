@@ -1,6 +1,6 @@
 /**
  * The workbench dev server's API (scripts/engine-plugin.ts): engines, builds, modules, baking tweaks and tables,
- * presets, the loop files of dev/bench/loops/.
+ * presets, the loop files of packages/lab/loops/.
  */
 
 import type { EngineManifest, Preset } from "@zoon/core";
@@ -51,7 +51,7 @@ export const server = {
   loops: async (): Promise<string[]> => json(await fetch(API.loops)),
   async loop(name: string): Promise<ArrayBuffer> {
     const res = await fetch(`${API.loop}?name=${encodeURIComponent(name)}`);
-    if (!res.ok) throw new Error(`not in dev/bench/loops (${res.status})`);
+    if (!res.ok) throw new Error(`not in packages/lab/loops (${res.status})`);
     return res.arrayBuffer();
   },
   preset: async (engine: string, req: PresetRequest): Promise<{ presets: Preset[]; preset: Preset }> =>

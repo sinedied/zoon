@@ -9,7 +9,7 @@
  *   GET  /@bench/wasm?engine=ID[&source=SYNTH][&fx1=FX][&fx2=FX]    the last good module
  *   POST /@bench/bake?engine=ID       { tweaks, tables } → plug.json with them as defaults (an explicit button)
  *   POST /@bench/preset?engine=ID     PresetRequest → presets.json with the preset written (write mode in the page)
- *   GET  /@bench/loops                the WAV and AIFF files of dev/bench/loops/ (names; `bench:loops` when it changes)
+ *   GET  /@bench/loops                the WAV and AIFF files of packages/lab/loops/ (names; `bench:loops` when it changes)
  *   GET  /@bench/loop?name=NAME       one of them
  */
 
@@ -35,12 +35,12 @@ import { bakeTables, type TableValues } from "../src/model/tables.ts";
 import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
-const CLI = join(ROOT, "dev/cli/src/cli.ts");
+const CLI = join(ROOT, "packages/cli/src/cli.ts");
 /** What a change in these folders affects: every engine (host model, SDK headers). */
 const SHARED = [join(ROOT, "dev/sdk/include"), join(ROOT, "dev/sim/src"), join(ROOT, "dev/sim/wasm")];
 const LOOPS = join(ROOT, LOOPS_DIR);
 
-/** The loop files of dev/bench/loops/, in the picker's order (none when the folder is missing). */
+/** The loop files of packages/lab/loops/, in the picker's order (none when the folder is missing). */
 export function listLoops(dir = LOOPS): string[] {
   if (!existsSync(dir)) return [];
   return sortLoops(
@@ -130,7 +130,7 @@ function buildDirs(t: BuildTarget): BuildDirs | null {
   return d;
 }
 
-/** Where `opz wasm` writes a target's module (dev/cli/src/engine/wasm.ts wasmPath). */
+/** Where `opz wasm` writes a target's module (packages/cli/src/engine/wasm.ts wasmPath). */
 function wasmFile(d: BuildDirs): string {
   const name = `${nameOf(d.dir)}${d.source ? `+${nameOf(d.source)}` : ""}${d.fx1 ? `+fx1-${nameOf(d.fx1)}` : ""}${
     d.fx2 ? `+fx2-${nameOf(d.fx2)}` : ""
@@ -307,7 +307,7 @@ export function enginePlugin(): Plugin {
     }
   };
 
-  /** A file of dev/bench/loops/ added, removed or changed: the page gets the list, and which file to load again. */
+  /** A file of packages/lab/loops/ added, removed or changed: the page gets the list, and which file to load again. */
   const loopsChanged = (file: string, ev: "change" | "add" | "unlink") => {
     const abs = resolve(file);
     if (dirname(abs) !== LOOPS || !isLoopName(relative(LOOPS, abs))) return;

@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readWav, resample } from "../../../dev/cli/src/ab/wav.ts";
+import { readWav, resample } from "../../../packages/cli/src/ab/wav.ts";
 
 interface Sound {
   id: string;

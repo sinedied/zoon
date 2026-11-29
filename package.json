@@ -11,21 +11,21 @@
   },
   "workspaces": [
     "packages/core",
-    "dev/cli",
-    "dev/bench",
+    "packages/cli",
+    "packages/lab",
     "packages/app"
   ],
   "scripts": {
     "dev": "npm run dev -w packages/app",
-    "bench": "npm run dev -w dev/bench",
+    "bench": "npm run dev -w packages/lab",
     "build": "npm run build -w packages/app",
     "test": "vitest run",
     "test:e2e": "npm run test:e2e -w packages/app",
-    "test:e2e:bench": "npm run test:e2e -w dev/bench",
+    "test:e2e:bench": "npm run test:e2e -w packages/lab",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "opz": "node dev/cli/src/cli.ts"
+    "opz": "node packages/cli/src/cli.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

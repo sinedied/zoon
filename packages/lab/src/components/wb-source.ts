@@ -19,7 +19,7 @@ const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 /**
  * What plays into an effect under test (the SYNTH section in FX-engine mode), in one line: a synth of engines/ on the
  * lead track, played from the OP-Z below (the dev server links it into the effect's module), or the loop, played and
- * stopped here: zoon's groove at the tempo, a file of dev/bench/loops/ (the first one by default) or a WAV/AIFF file
+ * stopped here: zoon's groove at the tempo, a file of packages/lab/loops/ (the first one by default) or a WAV/AIFF file
  * dropped on the line or chosen. Either way it plays in the lead's place, so the lead's sends feed the effect; with
  * the loop its gain trim (−24 to +6 dB: the level a mix has inside the OP-Z) and the lead's mix (sends, pan, level)
  * are knobs in the same line.
@@ -230,13 +230,13 @@ export class WbSource extends LitElement {
       <span class="picker">
         <select
           aria-label="loop"
-          title="what the loop plays: zoon's groove at the tempo, a file of dev/bench/loops/, or one dropped here"
+          title="what the loop plays: zoon's groove at the tempo, a file of packages/lab/loops/, or one dropped here"
           @change=${(e: Event) => bench.pickLoop((e.target as HTMLSelectElement).value)}
         >
           <option value=${GROOVE} .selected=${current === GROOVE}>groove · ${s.chain.tempo} bpm</option>
           ${
             s.loops.length
-              ? html`<optgroup label="dev/bench/loops">
+              ? html`<optgroup label="packages/lab/loops">
                   ${s.loops.map((n) => html`<option value=${n} .selected=${current === n}>${n}</option>`)}
                 </optgroup>`
               : ""

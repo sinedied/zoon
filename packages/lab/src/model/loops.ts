@@ -1,10 +1,10 @@
 /**
- * The loop's sounds besides zoon's groove: the WAV and AIFF files of dev/bench/loops/ (gitignored: each developer's
+ * The loop's sounds besides zoon's groove: the WAV and AIFF files of packages/lab/loops/ (gitignored: each developer's
  * own), listed by the dev server. The first one by name is the default until another is picked. Pure, no DOM.
  */
 
 /** The folder, from the repository's root. */
-export const LOOPS_DIR = "dev/bench/loops";
+export const LOOPS_DIR = "packages/lab/loops";
 
 /** The groove's value where a loop is picked. */
 export const GROOVE = "groove";

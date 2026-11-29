@@ -24,7 +24,7 @@ afterEach(() => {
   console.error = saved.error;
 });
 
-const missing = join(paths().root, "dev/cli/test/engine/.scratch/no-toolchain");
+const missing = join(paths().root, "packages/cli/test/engine/.scratch/no-toolchain");
 const template = join(paths().templates, "fx");
 
 describe("exit codes", () => {

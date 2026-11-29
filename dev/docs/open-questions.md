@@ -82,7 +82,7 @@ P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test
 sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band,
 envelope (RMS per block), pitch track, stereo balance.
 
-**Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (dev/cli/src/ab). `snapshot` is a
+**Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (packages/cli/src/ab). `snapshot` is a
 read-only quick backup over the file service (a zoon backup zip the app restores from, plus each project file
 for `--project`); take it right before a run. `run` sends a sequence's MIDI
 (only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the

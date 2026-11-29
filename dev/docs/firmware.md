@@ -91,7 +91,7 @@ command reads raw NAND pages.
 
 ## Dumping your firmware (`opz firmware`)
 
-zoon's dev CLI (`dev/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
+zoon's dev CLI (`packages/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
 `dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share
 anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
 

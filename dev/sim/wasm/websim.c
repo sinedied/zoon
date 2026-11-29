@@ -1,5 +1,5 @@
 /*
- * websim.c — the host model with one engine linked in, as a WebAssembly reactor for the engine workbench (dev/bench)
+ * websim.c — the host model with one engine linked in, as a WebAssembly reactor for the engine workbench (packages/lab)
  * and other in-browser previews (make -C dev/sim wasm). Same host code as opzsim, so the audio is bit-identical.
  *
  * The page calls _initialize, optionally ws_tweak and ws_table for the tweaks and tables, then ws_setup once; then per

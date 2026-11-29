@@ -1,7 +1,7 @@
 /**
  * Static cycle estimates of an engine binary from its disassembly (opz estimate): for engines the GNU simulator can't
  * run, such as TE's, which use Blackfin+ instructions. Ghidra (with the Blackfin+ extension) writes the listing
- * (dev/cli/ghidra/DumpListing.java); this module finds renderFX's hardware loops and counts issue slots: one per
+ * (packages/cli/ghidra/DumpListing.java); this module finds renderFX's hardware loops and counts issue slots: one per
  * instruction or parallel bundle, i.e. one cycle each, with no stalls (a floor, like `opz cycles`).
  */
 

@@ -24,7 +24,7 @@ device. The dev CLI runs these targets for you; `opz sim` writes `build/sim/NAME
 engine's own `build/` folder (`opz sim --chain`: through the OS's chain, as `<scenario>.chain.wav`).
 
 `make wasm` links the host (minus opzsim's `main`) and one engine with `wasm/websim.c`, the API of the engine
-workbench ([dev/bench](../bench/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
+workbench ([packages/lab](../../packages/lab/README.md)); `npm run opz -- wasm engines/NAME` runs it with the engine's generated
 headers (tweaks and tables, `-DOPZ_TWEAKS_LIVE`) into `build/wasm/NAME.wasm`. The OS chain is reached through `host.h`:
 `host_chain(on)`, `host_set_mixer(group, byte)`, `host_set_plug_flags(flags)`, `host_set_tempo(bpm)`,
 `host_set_fx_timing(track, index)`, `host_set_fx_model(track, plug)` (FX1/FX2's effect, by TE's plug id: see

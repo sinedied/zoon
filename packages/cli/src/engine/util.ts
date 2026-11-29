@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 /** Exit codes of every engine command (documented in their usage). */
 export const EXIT = { ok: 0, failed: 1, usage: 2, toolchain: 3 } as const;
 
-/** The repository root (this file is dev/cli/src/engine/util.ts). */
+/** The repository root (this file is packages/cli/src/engine/util.ts). */
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 export function paths(root = ROOT) {

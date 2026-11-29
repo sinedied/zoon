@@ -34,7 +34,7 @@ export interface PlugRecord {
 }
 
 /**
- * A hidden "tweak" parameter: an engine constant tuned live in the workbench (dev/bench). On the device and in
+ * A hidden "tweak" parameter: an engine constant tuned live in the workbench (packages/lab). On the device and in
  * opzsim `opz_tweak(OPZ_TWEAK_<NAME>)` compiles to `default` (dev/sdk/include/opz_tweak.h). Integers only.
  */
 export interface TweakDef {

@@ -110,7 +110,7 @@ export default {
           `0x${base.toString(16)}`,
           "-noanalysis",
           "-scriptPath",
-          join(paths().root, "dev/cli/ghidra"),
+          join(paths().root, "packages/cli/ghidra"),
           "-postScript",
           "DumpListing.java",
           listing,
