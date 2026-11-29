@@ -350,8 +350,8 @@ export class OzDeviceView extends LitElement {
       ${
         s.backupProjects
           ? html`<p class="note slow">
-            Reading projects over MIDI can take 5 minutes or more. Use content mode for faster backups: switch the OP-Z
-            on while holding <b>track</b> and copy its disk to your computer.
+            Reading the projects takes about 5 minutes. Use content mode for faster backups: switch the OP-Z on while
+            holding <b>track</b> and copy its disk to your computer.
           </p>`
           : null
       }

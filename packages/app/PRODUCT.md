@@ -46,7 +46,7 @@ from a single HTML file on a phone.
 ## Capabilities and Constraints
 
 - Backup over Web MIDI: slot map, plugs and the zoon engines in use (seconds); "with projects" adds the 10
-  projects (5 minutes or more; copying the content-mode disk is faster, and zoon says so). The last 10 backups live
+  projects (about 5 minutes, over USB or Bluetooth; copying the content-mode disk is faster, and zoon says so). The last 10 backups live
   in IndexedDB: rename, download as a zip, add a zip back, delete.
 - Restore: pick the slots and the projects, then it runs; verify and roll back.
 - Slots: 16 tracks of which 12 have 10 slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1, fx 2,

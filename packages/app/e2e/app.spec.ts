@@ -83,7 +83,7 @@ test("demo: back up the slots, then with the projects", async ({ page }) => {
 
   const projects = page.getByRole("switch", { name: "with projects" });
   await projects.check();
-  await expect(page.getByText(/can take 5 minutes or more/)).toBeVisible();
+  await expect(page.getByText(/takes about 5 minutes/)).toBeVisible();
   await backUp(page);
   await expect(job(page)).toContainText("backed up, with the 10 projects");
 
