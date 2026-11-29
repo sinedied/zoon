@@ -14,12 +14,15 @@ import {
   sourcesMtime,
 } from "../engine/engine-dir.ts";
 import { readEngineStatus } from "../engine/engine-status.ts";
-import { EXIT, exists, guard, parse, table } from "../engine/util.ts";
+import { EXIT, exists, guard, parse, ToolchainMissing, table } from "../engine/util.ts";
+import { buildDistWasm, distWasmPath, PLAYER_SOURCE } from "../engine/wasm.ts";
 
 const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
 
 Check engines for release and put each one's built binary where the app picks it up: engines/<name>/dist/<name>.engine
-(engines/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
+(engines/README.md), with dist/<name>.wasm beside it: the engine and zoon's host model as WebAssembly (opz wasm
+--dist; an effect with ${PLAYER_SOURCE} linked in as its source), what the app's engines page plays when you try it. It
+needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
   - plug.json is valid (its plug id in zoon's 62000-62999, the one it was tested with), versions 1-127, its name is
     its folder's, a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS); "tweaks"
     may stay (their defaults are the device's constants);
@@ -49,6 +52,8 @@ interface Entry {
   version: number | null;
   dist: string | null;
   sha256: string | null;
+  /** dist/<name>.wasm, the app player's module. */
+  wasm: string | null;
 }
 
 function firstParagraph(md: string): string {
@@ -135,7 +140,19 @@ function checkRelease(e: EngineDir): Entry {
     version: Number.isInteger(m.plug?.version) ? m.plug.version : null,
     dist: null,
     sha256: null,
+    wasm: null,
   };
+}
+
+/** Writes dist/<name>.wasm; what kept it from being written, or null. */
+function writePlayerWasm(e: EngineDir): string | null {
+  try {
+    const b = buildDistWasm(e);
+    return b.ok ? null : `dist/${e.name}.wasm failed to build (opz wasm ${rel(e.dir)} --dist):\n${b.log}`;
+  } catch (err) {
+    if (err instanceof ToolchainMissing) return `dist/${e.name}.wasm: ${err.message}`;
+    throw err;
+  }
 }
 
 export default {
@@ -151,8 +168,13 @@ export default {
         const dist = join(e.dir, "dist", `${e.name}.engine`);
         if (entry.ready && !values.list) {
           mkdirSync(join(e.dir, "dist"), { recursive: true });
-          copyFileSync(join(e.build, `${e.name}.engine`), dist);
+          const problem = writePlayerWasm(e);
+          if (problem) {
+            entry.problems.push(problem);
+            entry.ready = false;
+          } else copyFileSync(join(e.build, `${e.name}.engine`), dist);
         }
+        if (exists(distWasmPath(e))) entry.wasm = distWasmPath(e);
         if (exists(dist)) {
           entry.dist = dist;
           entry.sha256 = createHash("sha256").update(readFileSync(dist)).digest("hex");
@@ -162,7 +184,7 @@ export default {
       if (values.json) {
         console.log(
           JSON.stringify(
-            entries.map((x) => ({ ...x, dir: rel(x.dir), dist: x.dist && rel(x.dist) })),
+            entries.map((x) => ({ ...x, dir: rel(x.dir), dist: x.dist && rel(x.dist), wasm: x.wasm && rel(x.wasm) })),
             null,
             2,
           ),
@@ -172,7 +194,7 @@ export default {
       } else {
         console.log(
           table([
-            ["engine", "kind", "slot", "plug id", "version", "state", "dist sha256"],
+            ["engine", "kind", "slot", "plug id", "version", "state", "dist sha256", "wasm"],
             ...entries.map((x) => [
               x.name,
               x.kind,
@@ -181,6 +203,7 @@ export default {
               String(x.version ?? "?"),
               x.ready ? (values.list ? "ready" : "copied") : "not ready",
               x.sha256 ? `${x.sha256.slice(0, 16)}…` : "—",
+              x.wasm ? "yes" : "—",
             ]),
           ]),
         );

@@ -57,6 +57,8 @@ engines/<name>/
     <name>.engine         the device binary (LDR stream), plus .elf, .map, .lst
     sim/renders/*.wav     scenario renders
   dist/<name>.engine    the released binary, copied by opz catalog (committed)
+  dist/<name>.wasm      the engine and zoon's host model as WebAssembly, what the engines page's try plays (an
+                        effect with supasaw linked in as its source), written by opz catalog (committed)
 ```
 
 `<name>` is the device file name (`engines/<name>.engine` on the OP-Z): lowercase letters, digits and `_`, never a
@@ -100,7 +102,8 @@ its ink), shapes only: no script, links or images, at most 16 KB; a shade comes 
 
 The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
 `CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the
-description, `icon.svg` and the status row). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
+description, `icon.svg`, the status row and `dist/<name>.wasm` in base64, which the engines page plays when you try
+the engine: on the dev server, the lab's latest `build/wasm/` module of an engine in progress). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
 an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@zoon/core`
 (the OS loader's checks plus zoon's slot rules) and refuses it when that fails.
 
@@ -117,7 +120,7 @@ npm run opz -- cycles engines/fuzz         # CPU against the budget
 # to release: bake its tweaks into the code or keep them, write its "doc" block and icon.svg, then
 npm run opz -- release engines/fuzz        # marks it released (same plug id): write its CPU in its status row
 npm run opz -- build engines/fuzz
-npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine
+npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine and dist/fuzz.wasm
 ```
 
 Every binary change needs `engine_version` and `plug.version` raised together (both below 128): the OP-Z only

@@ -79,8 +79,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    device's constants). Write plug.json's `"doc"` and an original `icon.svg` with the **opz-engine-docs** skill
    (`.agents/skills/opz-engine-docs/`). Then `npm run opz -- release engines/<name>` (both table rows `released`; the
    plug id never changes, so the build tried on an OP-Z updates in place), write the `opz cycles` figure in that row's CPU, `build` again and
-   `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/`). Preview the entry with
-   `npm run dev` at `http://localhost:5190/#/engines/<name>`. Commit the engine folder including `dist/`, `icon.svg`
+   `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/` and writes `dist/<name>.wasm`,
+   what the engines page's **try** plays; it needs the WebAssembly toolchain). Preview the entry with
+   `npm run dev` at `http://localhost:5190/#/engines/<name>` and try it there. Commit the engine folder including `dist/`, `icon.svg`
    and `tests/golden/`, plus `dev/sdk/memory-slots.md` and `engines/README.md`, as `feat(engines): add <name>`.
 9. **Changing a released engine:** raise `engine_version` and `plug.version` together (both < 128) for every binary
    change, re-run steps 4–6, `build`, `catalog`, keep its doc and CPU figure true, and commit as

@@ -27,7 +27,7 @@ npm run opz -- check engines/mysynth      # manifest, scenarios, goldens, device
 npm run opz -- build engines/mysynth      # build/mysynth.engine for the OP-Z, slot usage
 npm run opz -- crashcheck engines/mysynth # what would crash an OP-Z, in the Blackfin simulator
 npm run opz -- cycles engines/mysynth     # Blackfin cycles per sample against the CPU budget
-npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine for the app
+npm run opz -- catalog engines/mysynth    # release checks, then dist/mysynth.engine and .wasm for the app
 npm run opz -- wasm engines/mysynth       # the engine + host model as WebAssembly (what the lab plays)
 npm run lab                               # the engine lab: play and tune it in the browser (packages/lab)
 ```

@@ -1,7 +1,7 @@
 /** The WebAssembly build: the engine linked with the host model (dev/sim/wasm/websim.c) for the lab. */
 
 import { join } from "node:path";
-import type { EngineDir } from "./engine-dir.ts";
+import { type EngineDir, loadEngine } from "./engine-dir.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { paths, run, ToolchainMissing } from "./util.ts";
 
@@ -27,6 +27,24 @@ export function wasmPath(e: EngineDir, linked: Linked = {}): string {
   const { source, fx1, fx2 } = linked;
   const name = `${e.name}${source ? `+${source.name}` : ""}${fx1 ? `+fx1-${fx1.name}` : ""}${fx2 ? `+fx2-${fx2.name}` : ""}`;
   return join(e.build, "wasm", `${name}.wasm`);
+}
+
+/** The synth an effect's module links in for the app's player (its lead source), as the lab starts with. */
+export const PLAYER_SOURCE = "supasaw";
+
+/** What the app's player links with an engine: an effect gets the player's source synth (engines/supasaw). */
+export function playerLinks(e: EngineDir): Linked {
+  return e.kind === "fx" ? { source: loadEngine(join(paths().engines, PLAYER_SOURCE)) } : {};
+}
+
+/** The module the app's catalog embeds for its player, committed beside the released binary: dist/<name>.wasm. */
+export function distWasmPath(e: EngineDir): string {
+  return join(e.dir, "dist", `${e.name}.wasm`);
+}
+
+/** The app player's module: the engine (an effect with its source synth) built into dist/<name>.wasm. */
+export function buildDistWasm(e: EngineDir): WasmBuild {
+  return buildWasm(e, distWasmPath(e), playerLinks(e));
 }
 
 /**
