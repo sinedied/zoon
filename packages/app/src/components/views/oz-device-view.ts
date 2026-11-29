@@ -390,7 +390,6 @@ export class OzDeviceView extends LitElement {
                     : `last updated: ${updated(current.at)}`
                 }</span
               >
-              ${current.live || blocked ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
             </div>`
             : null
         }
