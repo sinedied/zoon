@@ -56,7 +56,8 @@ describe("VirtualClock", () => {
 describe("text commands", () => {
   it("frames the whitelisted commands with the length complement", () => {
     const f = textCommandFrame("restart-into-content");
-    expect(toHex(f.subarray(0, 7))).toBe("f000207601626b"); // 20 characters: ~20 & 0x7f = 0x6b
+    // 20 characters: check byte, text and F7 are 22 bytes, ~22 & 0x7f = 0x69 (the OS's check, 0x800409ec)
+    expect(toHex(f.subarray(0, 7))).toBe("f0002076016269");
     expect(String.fromCharCode(...f.subarray(7, -1))).toBe("restart-into-content");
     expect(f.at(-1)).toBe(0xf7);
     for (const c of TEXT_COMMANDS) expect(decodeTextCommand(textCommandFrame(c))).toBe(c);
@@ -67,7 +68,7 @@ describe("text commands", () => {
       "debug-crash",
       "debug-save",
       "restart-into-bootloader",
-      "enable-debug",
+      "enable-uart-log",
       "",
       "RESTART-INTO-CONTENT",
     ]) {

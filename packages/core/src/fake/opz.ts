@@ -14,7 +14,7 @@
  *   delete the plug and its sample, `settings/patch.json` is imported (engine registered, plug imported if new or newer,
  *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
  * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
- *   `restart-into-synth` restarts (presets sent by patch are dropped); the verbose-log pair sets a flag.
+ *   `restart-into-synth` restarts (presets sent by patch are dropped); the verbose-log and debug pairs set flags.
  * - Every start (and restart) loads the user-mask presets of `config/userPresets.dat` for installed plugs.
  *
  * Time is `clock`: real time by default (the app's demo), a VirtualClock in tests (no real waiting).
@@ -138,6 +138,8 @@ export class FakeOpz {
   active: { project: number; pattern: number };
   mode: FakeMode = "normal";
   verboseLog = false;
+  /** The OS's debug flag (`enable-debug`): on a real unit, USB then carries the log port. */
+  debugMode = false;
   /** Presets per plug id as last imported (RAM only: a restart drops them). */
   presets = new Map<number, DevicePreset[]>();
   /** What the fake did, for test failure messages. */
@@ -424,6 +426,8 @@ export class FakeOpz {
     else if (command === "restart-into-synth") this.restart();
     else if (command === "enable-verbose-log") this.verboseLog = true;
     else if (command === "disable-verbose-log") this.verboseLog = false;
+    else if (command === "enable-debug") this.debugMode = true;
+    else if (command === "disable-debug") this.debugMode = false;
   }
 
   // -- file service ----------------------------------------------------------------------------------------------
