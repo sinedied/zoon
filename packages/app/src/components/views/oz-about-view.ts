@@ -80,12 +80,13 @@ export class OzAboutView extends LitElement {
         <h2 id="thanks">thanks</h2>
         <p>
           To <a href=${FIRMWARE_NOTES_URL} target="_blank" rel="noreferrer">ioma8</a>, who first decrypted the OP-Z
-          firmware, and to <a href=${OP_FREE_URL} target="_blank" rel="noreferrer">op-free</a> for showing the way: they
+          firmware, and to <a href=${OP_FREE_URL} target="_blank" rel="noreferrer">op-free</a> for showing the way. They
           made this work possible.
         </p>
         <p>
-          And to <a href=${TE_URL} target="_blank" rel="noreferrer">teenage engineering</a>, for dreaming up such a
-          unique little device.
+          None of this would exist without
+          <a href=${TE_URL} target="_blank" rel="noreferrer">teenage engineering</a>, who dreamed up such a unique
+          little device.
         </p>
       </section>
       <section aria-labelledby="compatibility">
