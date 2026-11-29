@@ -5,7 +5,7 @@ import { demoState, FakeOpz } from "@zoon/core";
 async function open(page: Page, path = "/") {
   await page.addInitScript(() => {
     localStorage.setItem("zoon:unlocked", "yes");
-    localStorage.setItem("zoon:disclaimer", "accepted");
+    localStorage.setItem("zoon:disclaimer", "accepted-2");
   });
   await page.goto(path);
 }
