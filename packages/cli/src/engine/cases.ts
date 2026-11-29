@@ -39,6 +39,9 @@ export interface BenchCase {
   /** Effects: from block `[0]`, the OS zeroes the pool without init, front to back over `[1]` blocks, the zeroed part
    * doubling each block (1: all at once): its memset of every FX pool on a third STOP press (dev/docs/host.md). */
   wipe?: [number, number];
+  /** Effects: from warmup, every `reinit` blocks the plug is selected again while it plays: its state and pool keep
+   * another plug's leftovers (random words), then init and onNoteOn(255), as the OS's FX plug switch. */
+  reinit?: number;
 }
 
 //                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
@@ -154,6 +157,7 @@ export function cycleCases(kind: EngineKind, quick = false, fxTrack = 8): BenchC
     ...streamCases(kind, quick, fxTrack),
     ...loudCases(s, quick),
     ...wipeCases(s, quick),
+    ...switchCases(s, quick),
   ];
 }
 
@@ -318,6 +322,29 @@ function wipeCases(s: Setup, quick: boolean): BenchCase[] {
       { fxKey: 8, knobs: 40, wipe: [s.warmup + 24, steps] },
     ),
   );
+}
+
+/**
+ * Effects only: the plug selected again while it plays, every 24 blocks: what switching plugs on a playing track does
+ * (the OS keeps the FX record's state and pool as the plug before left them, then calls init and onNoteOn(255)). At
+ * full P1, then with the knobs moving; on master at full scale. Last, after the wipe cases: the cases before keep
+ * their input noise.
+ */
+function switchCases(s: Setup, quick: boolean): BenchCase[] {
+  if (!s.isFx) return [];
+  const loud = s.track === MASTER_TRACK;
+  const b = quick ? 88 : FX_BLOCKS;
+  return [
+    mk(s, "the plug selected again while playing, another plug's leftovers, P1 255", "switch", params({ p1: 255 }), b, {
+      reinit: 24,
+      loud,
+    }),
+    mk(s, "the plug selected again while playing, the knobs moving", "switch", DEFAULT_PARAMS, b, {
+      reinit: 24,
+      knobs: 8,
+      loud,
+    }),
+  ];
 }
 
 const triangle = (x: number) => (x < 0.5 ? 2 * x : 2 - 2 * x);
@@ -506,5 +533,5 @@ export function crashCases(kind: EngineKind, presets: readonly Preset[], quick =
       }),
     );
   }
-  return [...out, ...streamCases(kind, quick, fxTrack), ...wipeCases(s, quick)];
+  return [...out, ...streamCases(kind, quick, fxTrack), ...wipeCases(s, quick), ...switchCases(s, quick)];
 }

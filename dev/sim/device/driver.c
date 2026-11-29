@@ -49,6 +49,9 @@ typedef struct BenchCase {
     uint8_t wipe_steps;             /* effects, > 0: from block wipe_at, the pool zeroed without init, front to back
                                        over wipe_steps blocks, the zeroed part doubling each block (1: all at once) */
     uint16_t wipe_at;
+    uint16_t reinit;                /* effects, > 0: from warmup, every `reinit` blocks the plug is selected again
+                                       while it plays: another plug's leftovers in its state and pool, then init and
+                                       onNoteOn(OPZ_NOTE_PLUG_SWITCH), as the OS's FX plug switch */
     uint32_t p_raw[2];
     const uint32_t *stream;
 } BenchCase;
@@ -413,18 +416,22 @@ static uint32_t s_state[MAX_VOICES + 1][STATE_WORDS + GUARD_WORDS];
 static struct { Env e; uint32_t guard[GUARD_WORDS]; } s_env[MAX_VOICES + 1];
 static struct { uint32_t pre[GUARD_WORDS]; fract32 v[2 * OPZ_BLOCK_FRAMES]; uint32_t post[GUARD_WORDS]; } s_outb;
 #define s_out (s_outb.v)
-static fract32 s_in[2 * OPZ_BLOCK_FRAMES], s_in_copy[2 * OPZ_BLOCK_FRAMES];
+/* The input between guards: on master it is the main mix, written in place, with OS data around it. */
+static struct { uint32_t pre[GUARD_WORDS]; fract32 v[2 * OPZ_BLOCK_FRAMES]; uint32_t post[GUARD_WORDS]; } s_inb;
+#define s_in (s_inb.v)
+static fract32 s_in_copy[2 * OPZ_BLOCK_FRAMES];
 static uint32_t s_params[OPZ_NUM_PARAMS], s_params_copy[OPZ_NUM_PARAMS];
 static uint32_t s_pitch[MAX_VOICES];
 static uint8_t s_pending[MAX_VOICES];
 static uint32_t s_scratch[1024 / 4];
 static uint32_t s_seed = 1;
+static uint32_t s_junk = 0x9e3779b9u;  /* another plug's leftovers (the reinit cases), apart from the input noise */
 static uint32_t s_fx_guard, s_fx_mem, s_fx_len;
 static int s_master;                    /* the case runs on master (track 11): renderFX gets out = NULL, works in place */
 
 enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
 enum { F_LREG = 1, F_LC, F_CALLEE, F_SP, F_STATE, F_OUT, F_ENV, F_PARAMS, F_INPUT, F_FXMEM, F_CODE, F_TAIL, F_STACK,
-       F_SCRATCH, F_NOTE_ON_CALL };
+       F_SCRATCH, F_NOTE_ON_CALL, F_IN_GUARD };
 
 typedef struct CallRegs { uint32_t ret, l[4], lc[2], saved[8], sp; } CallRegs;
 extern CallRegs bench_regs;
@@ -488,6 +495,14 @@ static void check_after(int e, int voice, int fx_render)
     }
     if ((i = first_changed(s_outb.pre, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 0, (uint32_t)i);
     if ((i = first_changed(s_outb.post, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 1, (uint32_t)i);
+    if ((i = first_changed(s_inb.pre, GUARD_WORDS, PAINT)) >= 0) {
+        finding(F_IN_GUARD, e, 0, (uint32_t)(GUARD_WORDS - i));
+        paint(s_inb.pre, GUARD_WORDS, PAINT);
+    }
+    if ((i = first_changed(s_inb.post, GUARD_WORDS, PAINT)) >= 0) {
+        finding(F_IN_GUARD, e, 1, (uint32_t)i);
+        paint(s_inb.post, GUARD_WORDS, PAINT);
+    }
     for (i = 0; i < OPZ_NUM_PARAMS; i++)
         if (s_params[i] != s_params_copy[i]) {
             finding(F_PARAMS, e, (uint32_t)i, s_params[i]);
@@ -760,6 +775,17 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
             s_params[OPZ_P_P1] = opz_param_from_byte(triangle(b - c->warmup, c->knobs));
             s_params[OPZ_P_P2] = opz_param_from_byte(triangle(b - c->warmup + c->knobs / 3, 3 * c->knobs / 2 + 1));
         }
+        if (ENGINE_IS_FX && c->reinit && run && (b - c->warmup) % c->reinit == c->reinit - 1u) {
+            /* the plug switch (0x8012ced0): the FX record's 200-byte state and the pool keep what the plug before
+             * left there; init, then onNoteOn(255), interrupts masked, between two renders */
+            for (int i = 0; i < STATE_WORDS; i++) s_state[0][i] = s_junk = s_junk * 1664525u + 1013904223u;
+            for (uint32_t i = 0; i < s_fx_len / 4; i++) FX_MEM[i] = s_junk = s_junk * 1664525u + 1013904223u;
+            call(E_INIT, f_init, (uint32_t)s_state[0], c->track, 0, (uint32_t)FX_MEM, (uint32_t)s_scratch, 0, 0, &dt);
+            stat_add(&ini, dt);
+            call(E_ON, f_note_on, OPZ_NOTE_PLUG_SWITCH, c->velocity, (uint32_t)s_state[0], (uint32_t)s_params, 0, 0, 0,
+                 &dt);
+            stat_add(&on, dt);
+        }
         if (ENGINE_IS_FX && c->retrigger && run && nnotes) {
             int k = (b - c->warmup) % c->retrigger, n = c->notes[((b - c->warmup) / c->retrigger) % nnotes];
             if (k == 0) {
@@ -890,6 +916,8 @@ int main(void)
     for (int e = 0; e < E_COUNT; e++) paint(s_stack[e], STACK_WORDS, STACK_PAINT);
     paint(s_outb.pre, GUARD_WORDS, PAINT);
     paint(s_outb.post, GUARD_WORDS, PAINT);
+    paint(s_inb.pre, GUARD_WORDS, PAINT);
+    paint(s_inb.post, GUARD_WORDS, PAINT);
     if (TAIL_WORDS) paint((uint32_t *)TAIL_START, TAIL_WORDS, PAINT);
     s_ro_sum = ro_sum();
 

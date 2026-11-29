@@ -270,8 +270,9 @@ or `renderFX` for each block, reading the `CYCLES` counter around each call.
 
 Every call goes through `bench_call` (`checks.S`) on a painted 8 KB stack of its own, with L0–L3, LC0/LC1 = 0 and known
 values in R4–R7, P3–P5 and FP, as the OS's interrupt entry leaves them. After each call the driver checks those
-registers and SP, the guards after each state area, the envelope records, the output buffer and the FX buffer, and
-that `params` and the FX input are unchanged; after each case, the engine's code and constants and the rest of its
+registers and SP, the guards after each state area, the envelope records, the output buffer, the FX buffer and the
+guards on both sides of the input (on master the main mix, written in place, with the OS's data around it), and that
+`params` and the FX input are unchanged; after each case, the engine's code and constants and the rest of its
 slot window. The simulator stops on misaligned accesses, the NULL page, unmapped memory and illegal instructions;
 `opz` names the case and function. `crashcheck` also renders on states `onNoteOn` has only partly written.
 
@@ -288,7 +289,10 @@ knobs moving, a long random walk of P1, P2 and keys with jumps, and a wake case 
 reverb's tail dies and the effect sleeps, then sound, a new key and the knobs at once). Last, every effect has its
 pool zeroed under it without `init`, rendering on, as the OS does on a third STOP press ([host.md § The FX
 pools](../docs/host.md#the-fx-pools); `wipe` in `cases.ts`): front to back over 13 blocks, 1/4096 of it first, then
-doubling (the cut lands inside an effect's first bytes), then all at once. An effect offered only on
+doubling (the cut lands inside an effect's first bytes), then all at once. Then the plug is selected again every
+24 blocks while it plays, as switching plugs on a playing track does (`reinit`): the FX record's state and the pool
+keep what the plug before left there (random words here), then `init` and `onNoteOn(255)` between two renders, at
+full P1 and with the knobs moving (full scale on master). An effect offered only on
 tape plays its cases on track 10; one offered only on master on track 11, as the OS calls it there: `out` NULL (a
 write through it hits the unmapped NULL page), the result read back from `in` (hashed instead of `out`, and not
 checked as read-only), and its pool guarded at master's 16 KB.

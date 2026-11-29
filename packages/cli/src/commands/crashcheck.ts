@@ -21,11 +21,14 @@ static (bfin-elf-objdump): instructions an engine must never run (EXCPT, RAISE, 
 runtime (bfin-elf-run, every call of every case): the simulator's own faults (NULL page, unmapped or misaligned
   access, illegal instruction, endless loop), registers handed back (L0-L3, callee-saved, SP), writes past the
   voice state (280 bytes) or FX state (200), the output buffer, the envelope, the FX buffer, into params or the FX
-  input, into the engine's own code and constants or past its .bss, the stack used per entry point, scratch use.
+  input, around the input (master: the main mix in place), into the engine's own code and constants or past its .bss,
+  the stack used per entry point, scratch use.
 cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words outside the knob range, the OS's
   extreme parameter streams (full-speed LFO, every word at 0 and 0x7FFFFFFF, jumps with notes), pitch words past
   Nyquist (FX: pitch bend extremes), note storms, notes re-sent with params = NULL (FX), note-off twice, every
-  device voice at once, and renders on states onNoteOn has only partly written (the OS can render mid-onNoteOn).
+  device voice at once, and renders on states onNoteOn has only partly written (the OS can render mid-onNoteOn);
+  effects: the pool zeroed without init, and the plug selected again while it plays (another plug's leftovers in
+  its state and pool, then init).
 
   --full            longer cases (64 blocks instead of 24)
   --static-only     skip the simulator

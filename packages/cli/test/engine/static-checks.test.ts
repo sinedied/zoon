@@ -93,18 +93,35 @@ describe("bench cases", () => {
       expect(cycleCases(kind).some((c) => c.fxKey !== undefined)).toBe(false);
   });
 
-  it("zeroes an effect's pool under it last, front to back and at once, as a third STOP press does", () => {
+  it("zeroes an effect's pool under it near the end, front to back and at once, as a third STOP press does", () => {
     for (const cases of [cycleCases("fx"), cycleCases("fx", false, 11), crashCases("fx", [])]) {
-      const wipes = cases.slice(-2); // last: the input noise runs on across cases, the others keep theirs
+      const wipes = cases.slice(-4, -2); // near the end: the input noise runs on across cases, the others keep theirs
       expect(wipes.map((c) => c.wipe?.[1])).toEqual([13, 1]);
       for (const c of wipes) {
         const [at, steps] = c.wipe!;
         expect(at).toBeGreaterThanOrEqual(c.warmup);
         expect(at + steps + 16).toBeLessThan(c.blocks); // renders after it: the rebuild and the sound coming back
       }
-      expect(cases.slice(0, -2).some((c) => c.wipe)).toBe(false);
+      expect([...cases.slice(0, -4), ...cases.slice(-2)].some((c) => c.wipe)).toBe(false);
     }
     expect([...cycleCases("synth"), ...cycleCases("drum")].some((c) => c.wipe)).toBe(false);
+  });
+
+  it("selects an effect's plug again while it plays, last, as switching plugs on a playing track does", () => {
+    for (const [cases, master] of [
+      [cycleCases("fx"), false],
+      [cycleCases("fx", false, 11), true],
+      [crashCases("fx", []), false],
+    ] as const) {
+      const switches = cases.slice(-2);
+      for (const c of switches) {
+        expect(c.reinit).toBeGreaterThan(0);
+        expect(Math.floor((c.blocks - c.warmup) / c.reinit!)).toBeGreaterThanOrEqual(3); // several switches, renders after
+        expect(c.loud ?? false).toBe(master);
+      }
+      expect(cases.slice(0, -2).some((c) => c.reinit)).toBe(false);
+    }
+    expect([...cycleCases("synth"), ...cycleCases("drum")].some((c) => c.reinit)).toBe(false);
   });
 
   it("fails an effect whose block writes a bulk of its pool, not one clearing it in init", () => {

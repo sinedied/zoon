@@ -92,6 +92,13 @@ const FINDINGS: Record<number, [string, Level, (f: Record<string, number>, isFx:
       `onNoteOn called ${NOTE_ON_CALLS[f.a ?? 0] ?? "a callback"}: an instrument's onNoteOn may call getSample only, ` +
       "the rest belongs in render (dev/docs/engines.md, rule 6)",
   ],
+  16: [
+    "input buffer",
+    "error",
+    (f) =>
+      `wrote ${f.a ? `${(f.b ?? 0) + 1} words after` : `${f.b} words before`} the 128-value input buffer ` +
+      "(on master the main mix, in place, with the OS's data around it)",
+  ],
 };
 
 const EXCAUSE: Record<number, string> = {
@@ -202,6 +209,7 @@ export function benchHeader(
         `{ ${notes.join(", ")} }, { ${pitch.map(u32).join(", ")} }, ${c.blocks}, ${c.warmup}, ${c.releaseAt}, ` +
         `${c.knobs}, ${c.retrigger}, ${c.stream?.length ?? 0}, ${c.doubleOff ? 1 : 0}, ${c.fxKey ?? 255}, ` +
         `${c.quiet?.[0] ?? 0}, ${c.quiet?.[1] ?? 0}, ${c.loud ? 1 : 0}, ${c.wipe?.[1] ?? 0}, ${c.wipe?.[0] ?? 0}, ` +
+        `${c.reinit ?? 0}, ` +
         `{ ${u32(raw[0])}, ${u32(raw[1])} }, ` +
         `${c.stream ? `bench_stream_${i}` : "0"} },`,
     );
