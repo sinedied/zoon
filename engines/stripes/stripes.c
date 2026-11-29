@@ -13,7 +13,7 @@
 #define RING 1024u
 #define MASK (RING - 1u)
 #define P1_LOW 0x00808080 /* P1 byte 1: the sweep starts there */
-#define P1_ON 0x00404040  /* half a byte: below, P1 is off (the OS's smoothing takes a second more to reach 0) */
+#define P1_ON 0x00404040  /* half a byte: below, P1 is off */
 #define GATE (1 << 21)     /* about -54 dBFS of the dry mix: quieter holds the auto level */
 
 typedef struct State {
@@ -27,7 +27,8 @@ typedef struct State {
     fract32 f2, q, b;         /* the filter's 2f and q (at half scale), its one-poles' 1 - a */
     int32_t span;             /* log2(High / Low), Q16 */
     uint32_t longest, fixed;  /* Low's delay, Q16 frames; the fixed makeup, Q16 */
-    fract32 p1;               /* the last P1 and its delay */
+    fract32 word, dial;       /* the OS's last P1 word (-1: none yet); the P1 the spacing follows */
+    fract32 p1;               /* the P1 the delay is for, and the delay */
     uint32_t steps;
     uint32_t phase;           /* the frames the detector reads this block: every other one, from this one */
 } State;
@@ -49,6 +50,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     State *s = state;
     opz_clear(s, sizeof(State));
     s->line = mem;
+    s->word = -1;
     tune(s);
 }
 
@@ -484,12 +486,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     (void)pitchBend; (void)out; (void)gain;
     State *s = state;
     fract32 *x = (fract32 *)in;
-    fract32 amount = opz_param_q31(params[OPZ_P_P1]);
+    /* The OS smooths P1 (w <- 63 (w >> 6) + (t >> 6) + (t >> 25) a block, about 93 ms): its target t from two words,
+     * so a switch to or from 0 acts at once instead of when the glide gets there. */
+    fract32 word = opz_param_q31(params[OPZ_P_P1]);
+    int32_t step = s->word < 0 ? word >> 6 : word - 63 * (s->word >> 6);
+    step = step < 0 ? 0 : step > 0x200003e ? 0x200003e : step; /* the law's range: 63 (w >> 6) + step never wraps */
+    fract32 amount = s->word < 0 ? word : step >= 0x2000000 ? OPZ_ONE : step << 6;
+    s->word = word;
     if (opz_tweak(OPZ_TWEAK_LOW) != s->tweaks[0] || opz_tweak(OPZ_TWEAK_HIGH) != s->tweaks[1] ||
         opz_tweak(OPZ_TWEAK_WIDTH) != s->tweaks[2] || opz_tweak(OPZ_TWEAK_RESONANCE) != s->tweaks[3] ||
         opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4] || opz_tweak(OPZ_TWEAK_FADE) != s->tweaks[5])
         tune(s);
     int on = amount >= P1_ON;
+    /* The spacing's P1: from fully off, the target at once; while sounding, the OS's glide (the same words); off, held
+     * while it fades out. */
+    if (on) s->dial = s->mix ? 63 * (s->dial >> 6) + step : amount;
     if (!on && !s->mix) {
         s->filled = 0;
         s->damp[0] = s->damp[1] = s->damp[2] = s->damp[3] = 0;
@@ -499,13 +510,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     /* The band spacing at P1 1 (Low) and at full P1 (High): delays in Q16 frames. P1 goes from Low to High,
-     * exponentially, in whole-sample delays as Roland's delay lines. Off, the last spacing holds while it fades out. */
+     * exponentially, in whole-sample delays as Roland's delay lines. */
     uint32_t steps = s->steps;
-    if (on && amount != s->p1) {
+    fract32 dial = s->dial;
+    if (dial != s->p1) {
         uint32_t wanted = s->longest;
-        if (amount > P1_LOW) {
+        if (dial > P1_LOW) {
             /* Q16 over bytes 1 to 255: (x / 32768) x 65536 / 65278, by a multiply */
-            uint32_t travel = opz_mul_u32_shr16((uint32_t)(amount - P1_LOW) >> 15, 65795u);
+            uint32_t travel = opz_mul_u32_shr16((uint32_t)(dial - P1_LOW) >> 15, 65795u);
             int32_t span = s->span;
             int32_t octaves = (int32_t)opz_mul_u32_shr16((uint32_t)(span < 0 ? -span : span), travel);
             wanted = opz_mul_u32_shr16(wanted, opz_exp2_q16(span < 0 ? octaves : -octaves));
@@ -513,7 +525,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         steps = (wanted + 0x8000u) >> 16;
         if (steps < 2u) steps = 2u;
         if (steps > MASK) steps = MASK;
-        s->p1 = amount;
+        s->p1 = dial;
         s->steps = steps;
     }
 

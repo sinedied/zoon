@@ -24,17 +24,19 @@ Lab tweaks:
   from flat to Q 5.
 - **Original** (default 75 %): adds the dry mix back in, like Roland's SBF1–3 "with original sound". The sum goes
   through the output's knee (4:1 above −6 dBFS), so a loud mix's peaks bend instead of clipping.
-- **Fade** (default 6 ms): the crossfade between the dry mix and the filter when P1 switches between 0 and any other
-  value, so a step lock to or from 0 doesn't click. The OS smooths P1, so turning it down reaches 0 about half a
-  second later; the bands keep their spacing while they fade out.
+- **Fade** (default 1 ms): the crossfade between the dry mix and the filter when P1 switches between 0 and any other
+  value, so a step lock to or from 0 doesn't click (longer is softer: a faint tick remains at 1 ms on a pure tone).
+  The OS glides P1 over about 93 ms; the engine reads the knob's target through the glide, so a switch acts at once.
+  The bands keep their spacing while they fade out, and fade in at the new spacing; while they sound, the spacing
+  follows the OS's glide.
 - **Level:** auto (default) matches the dry mix's long-term level over about 0.4 s, from −6 to +18 dB, and holds while
   the mix is quiet. Fixed uses a makeup computed from width and resonance. With fixed makeup, wide spacing passes the
   kick's sub-bass through the band at 0 Hz and gets louder.
 
 Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
 
-CPU (`opz cycles`): 99 cycles per sample steady, 111 at the worst block (a block of the on/off fade, P1 moving), every
-tweak value and a full-scale input included; 2.4 at P1 0. That is under TE's chorus's 116. Each block runs
+CPU (`opz cycles`): 100 cycles per sample steady, 112 at the worst block (a block of the on/off fade, P1 moving), every
+tweak value and a full-scale input included; 2.6 at P1 0. That is under TE's chorus's 116. Each block runs
 Blackfin assembly passes, each with a C reference that renders the same bits:
 - the filter, one channel at a time, on its lines in circular addressing;
 - the auto level's detector, on every other frame (the first one alternating each block);
