@@ -237,7 +237,9 @@ alone:
 ### Slot keys (signature)
 Black keys numbered 1–10 with the plug's name and its 30px icon top right, every key the same black. A zoon engine
 says "zoon" above its name and your own sample or kit "yours", on a finely hatched key (10px condensed, the key's
-ink at 70%); a pending change gets a 3px yellow ring flush with the key and shows the old name struck through.
+ink at 70%); a pending change gets a 3px yellow ring flush with the key and shows the old name struck through. On an
+OP-Z with engines zoon doesn't know, a warn note above the tabs says why zoon won't change it, the keys only show
+(disabled, unchanged look), and apply and restore are disabled; backing up still works.
 
 ### Slot picker
 A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the plug in the slot

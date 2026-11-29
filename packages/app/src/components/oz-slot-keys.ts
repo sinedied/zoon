@@ -37,6 +37,7 @@ export class OzSlotKeys extends LitElement {
     cells: { attribute: false },
     edits: { attribute: false },
     updates: { attribute: false },
+    readonly: { type: Boolean },
   };
   declare track: number;
   declare trackLabel: string;
@@ -44,6 +45,8 @@ export class OzSlotKeys extends LitElement {
   declare edits: Map<number, SlotTarget>;
   /** Plug ids of the engines the pending changes bring up to date. */
   declare updates: ReadonlySet<number>;
+  /** Shown only: the OP-Z can't be changed (engines zoon doesn't know on it). */
+  declare readonly: boolean;
 
   static styles = [
     base,
@@ -77,7 +80,10 @@ export class OzSlotKeys extends LitElement {
           box-shadow var(--t-fast) var(--ease-out);
         -webkit-tap-highlight-color: transparent;
       }
-      .key:active {
+      :host([readonly]) .key {
+        cursor: default;
+      }
+      .key:active:not([aria-disabled="true"]) {
         transform: translateY(2px);
         box-shadow: 0 0 0 0 var(--surface-2);
       }
@@ -167,6 +173,7 @@ export class OzSlotKeys extends LitElement {
     this.cells = [];
     this.edits = new Map();
     this.updates = new Set();
+    this.readonly = false;
   }
 
   connectedCallback(): void {
@@ -179,6 +186,7 @@ export class OzSlotKeys extends LitElement {
   }
 
   #press(slot: number) {
+    if (this.readonly) return;
     this.dispatchEvent(new CustomEvent("pick", { detail: { slot } }));
   }
 
@@ -206,6 +214,7 @@ export class OzSlotKeys extends LitElement {
           : now;
       return html`<button
         class="key ${origin} ${edit || updating ? "changed" : ""}"
+        aria-disabled=${this.readonly ? "true" : "false"}
         @click=${() => this.#press(slot)}
         aria-label="slot ${slot}: ${label}${mine ? ", your sample" : !edit && origin === "zoon" ? ", zoon engine" : ""}"
       >

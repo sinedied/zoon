@@ -3,6 +3,7 @@ import { restoreBackup } from "../flows/restore.ts";
 import type { BackupRecord } from "../services/backup-db.ts";
 import { formatBytes, formatDate } from "../services/files.ts";
 import { app, KEEP_BACKUPS, message } from "../state/app.ts";
+import { writeBlock } from "../state/slots.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
 import "./oz-sheet.ts";
@@ -272,6 +273,7 @@ export class OzBackupsSheet extends LitElement {
   #panel(r: BackupRecord) {
     const s = this.#state.value;
     const busy = s.job?.status === "running";
+    const blocked = writeBlock(s);
     switch (this.mode) {
       case "restore": {
         const projects = r.manifest.summary.projects;
@@ -304,10 +306,11 @@ export class OzBackupsSheet extends LitElement {
               : html`<p class="note">This backup holds the slots only, no projects.</p>`
           }
           ${r.kind === "full" ? html`<p class="note">The samples' audio in it stays in the .zip: zoon puts back what goes over USB or Bluetooth.</p>` : null}
+          ${blocked ? html`<p class="note warn" role="alert">${blocked}</p>` : null}
           <div class="row">
             <button
               class="btn primary"
-              ?disabled=${busy || (!this.slots && this.projects.length === 0)}
+              ?disabled=${busy || blocked !== null || (!this.slots && this.projects.length === 0)}
               @click=${() => this.#restore(r)}
             >
               ${s.connection.status === "on" ? "restore" : "connect first"}

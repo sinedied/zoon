@@ -1,6 +1,7 @@
 import { css, html, LitElement } from "lit";
 import { applyPending, pendingSummary } from "../flows/sounds.ts";
 import { app } from "../state/app.ts";
+import { writeBlock } from "../state/slots.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
 
@@ -253,11 +254,12 @@ export class OzDock extends LitElement {
     const summary = this.changes ? pendingSummary(s, app.catalog) : "";
     if (!summary) return null;
     const running = s.job?.status === "running";
+    const blocked = writeBlock(s) !== null;
     return html`<section class="changes" aria-label="pending changes">
       <strong><span class="dot yellow" aria-hidden="true"></span>${summary}</strong>
       <div>
         <button class="btn quiet" ?disabled=${running} @click=${() => app.resetPending()}>reset to current</button>
-        <button class="btn primary" ?disabled=${running} @click=${() => applyPending(app)}>
+        <button class="btn primary" ?disabled=${running || blocked} @click=${() => applyPending(app)}>
           ${s.connection.status === "on" ? "apply" : "connect to apply"}
         </button>
       </div>

@@ -20,6 +20,7 @@ import {
   slotGrid,
   teDisplayName,
   teSound,
+  unknownEnginesProblem,
 } from "@zoon/core";
 import type { KeyCell } from "../components/oz-slot-keys.ts";
 import { teIcon } from "../services/te-icons.ts";
@@ -56,6 +57,16 @@ export interface SlotOptions {
   sounds: SoundOption[];
   /** The slot is the last one holding the user's own sample: content mode deletes a sample left in no slot. */
   lastOfSample?: boolean;
+}
+
+/**
+ * Why zoon won't write to this OP-Z: engines on it zoon doesn't know (op-free's or another tool's), as last read from
+ * it. Null when nothing is in the way. Backups are still fine.
+ */
+export function writeBlock(state: AppState): string | null {
+  const plugs =
+    state.device?.settings.plugsFile ?? (state.lastSetup?.from === "opz" ? state.lastSetup.plugsFile : null);
+  return plugs ? unknownEnginesProblem(plugs) : null;
 }
 
 export function currentSlots(state: AppState, catalog: readonly CatalogEntry[]): CurrentSlots | null {

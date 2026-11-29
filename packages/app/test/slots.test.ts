@@ -9,7 +9,7 @@ import {
 } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import type { AppState } from "../src/state/app.ts";
-import { currentSlots, slotOptions } from "../src/state/slots.ts";
+import { currentSlots, slotOptions, writeBlock } from "../src/state/slots.ts";
 import { CATALOG } from "./fixtures/catalog.ts";
 
 function demoSettings() {
@@ -101,5 +101,23 @@ describe("current slots", () => {
     expect(away).toMatchObject({ live: false, from: "opz", at: "2026-11-20T09:00:00Z" });
     expect(away?.cells.get(4)?.[0]).toMatchObject({ name: "analog", origin: "te" });
     expect(away?.cells.get(4)?.[0].icon).toMatch(/^<svg/);
+  });
+});
+
+describe("write block", () => {
+  it("stops writes to an OP-Z with an engine zoon doesn't know, as read from it, never from a backup", () => {
+    const settings = demoSettings();
+    expect(writeBlock(state({ device: { settings, active: null, readAt: "" } }))).toBeNull();
+    const plugsFile = {
+      engines: [...settings.plugsFile.engines, { path: "engines/dub.engine", memoryslot: 30, version: 1 }],
+      plugs: [
+        ...settings.plugsFile.plugs,
+        { id: 61000, engine: "engines/dub.engine", samples: "", flags: 1, version: 1 },
+      ],
+    };
+    const foreign = { ...settings, plugsFile };
+    expect(writeBlock(state({ device: { settings: foreign, active: null, readAt: "" } }))).toMatch(/\(dub\)/);
+    expect(writeBlock(state({ lastSetup: { ...foreign, at: "", from: "opz" } }))).toMatch(/\(dub\)/);
+    expect(writeBlock(state({ lastSetup: { ...foreign, at: "", from: "backup" } }))).toBeNull();
   });
 });

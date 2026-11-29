@@ -4,7 +4,7 @@ import { TRACK_LABELS } from "../../flows/restore.ts";
 import { applyPending, outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
 import { formatDate } from "../../services/files.ts";
 import { app } from "../../state/app.ts";
-import { currentSlots, slotOptions } from "../../state/slots.ts";
+import { currentSlots, slotOptions, writeBlock } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-backups-sheet.ts";
@@ -376,6 +376,7 @@ export class OzDeviceView extends LitElement {
     const cells = current?.cells.get(track) ?? [];
     const pickingCell = this.picking !== null ? (cells.find((c) => c.slot === this.picking) ?? null) : null;
     const running = s.job?.status === "running";
+    const blocked = writeBlock(s);
     return html`<section class="slots" aria-labelledby="snd">
       <div class="slots-head">
         <h2 id="snd">slots</h2>
@@ -389,7 +390,7 @@ export class OzDeviceView extends LitElement {
                     : `last updated: ${updated(current.at)}`
                 }</span
               >
-              ${current.live ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
+              ${current.live || blocked ? null : html`<button class="btn small" @click=${() => app.openConnect()}>connect to change</button>`}
             </div>`
             : null
         }
@@ -398,8 +399,9 @@ export class OzDeviceView extends LitElement {
         !current
           ? html`<p class="note">Connect the OP-Z to see and manage your plugs.</p>`
           : html`
+            ${blocked ? html`<p class="note warn" role="alert">${blocked}</p>` : null}
             ${
-              outdated.length
+              outdated.length && !blocked
                 ? html`<div class="updates" role="region" aria-label="engine updates">
                   <p>
                     <span class="dot yellow" aria-hidden="true"></span>
@@ -441,6 +443,7 @@ export class OzDeviceView extends LitElement {
               .cells=${cells}
               .edits=${this.#trackEdits(track)}
               .updates=${pending}
+              ?readonly=${blocked !== null}
               @pick=${(e: CustomEvent<{ slot: number }>) => (this.picking = e.detail.slot)}
             ></oz-slot-keys>
             ${
