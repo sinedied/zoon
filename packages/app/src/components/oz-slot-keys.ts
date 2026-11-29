@@ -25,9 +25,9 @@ export function targetIcon(t: SlotTarget): string | undefined {
 }
 
 /**
- * One track's ten slots as the OP-Z's black keys, with each engine's icon. Changed keys get a yellow ring and
- * show what they replace (a cleared one reads "—"); your own samples are blue; a zoon engine with a newer
- * version in the catalog is marked "update".
+ * One track's ten slots as the OP-Z's black keys, with each plug's icon. Changed keys get a yellow ring and
+ * show what they replace (a cleared one reads "—"); a zoon engine says "zoon" above its name, your own sample "yours"
+ * on a hatched key; a zoon engine with a newer version in the catalog is marked "update".
  * Emits `pick` with the slot number.
  */
 export class OzSlotKeys extends LitElement {
@@ -63,7 +63,7 @@ export class OzSlotKeys extends LitElement {
         display: grid;
         align-content: space-between;
         gap: var(--s2);
-        min-height: 92px;
+        min-height: 96px;
         padding: var(--s2);
         border: 0;
         border-radius: 8px;
@@ -114,13 +114,21 @@ export class OzSlotKeys extends LitElement {
         color: var(--ink-3);
         box-shadow: inset 0 0 0 1px var(--rule);
       }
+      /* your own sample or kit: the same key, finely hatched */
       .key.user-sample {
-        background: var(--blue-fill);
-        color: #fff;
+        background-image: repeating-linear-gradient(
+          -45deg,
+          transparent 0 5px,
+          color-mix(in srgb, var(--key-ink) 16%, transparent) 5px 6.5px
+        );
       }
-      .key.zoon {
-        background: var(--green-fill);
-        color: #06140c;
+      .tag {
+        display: block;
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: 10px;
+        letter-spacing: 0.02em;
+        opacity: 0.7;
       }
       .key.changed {
         outline: 3px solid var(--yellow-fill);
@@ -130,8 +138,8 @@ export class OzSlotKeys extends LitElement {
         position: absolute;
         top: var(--s2);
         right: var(--s2);
-        width: 22px;
-        height: 22px;
+        width: 30px;
+        height: 30px;
         -webkit-mask: var(--icon) center / contain no-repeat;
         mask: var(--icon) center / contain no-repeat;
         background: currentColor;
@@ -188,6 +196,7 @@ export class OzSlotKeys extends LitElement {
       const origin = !edit ? cell.origin : edit.kind === "engine" ? "zoon" : edit.kind === "empty" ? "empty" : "te";
       const now = edit ? (edit.kind === "empty" ? "—" : targetName(edit)) : cell.origin === "empty" ? "—" : cell.name;
       const icon = edit ? targetIcon(edit) : cell.icon;
+      const tag = origin === "zoon" ? "zoon" : origin === "user-sample" ? "yours" : "";
       const update = edit ? undefined : cell.update;
       const updating = update !== undefined && cell.plugId !== null && this.updates.has(cell.plugId);
       const label = edit
@@ -198,7 +207,7 @@ export class OzSlotKeys extends LitElement {
       return html`<button
         class="key ${origin} ${edit || updating ? "changed" : ""}"
         @click=${() => this.#press(slot)}
-        aria-label="slot ${slot}: ${label}${mine ? ", your sample" : ""}"
+        aria-label="slot ${slot}: ${label}${mine ? ", your sample" : !edit && origin === "zoon" ? ", zoon engine" : ""}"
       >
         <span class="n">${slot}</span>
         ${
@@ -209,6 +218,7 @@ export class OzSlotKeys extends LitElement {
               : null
         }
         <span>
+          ${tag ? html`<span class="tag" aria-hidden="true">${tag}</span>` : null}
           ${edit ? html`<span class="was">${cell.name}</span>` : null}
           ${updating ? html`<span class="ver"><s>v${update.from}</s> → v${update.to}</span>` : null}
           <span class="name">${now}</span>

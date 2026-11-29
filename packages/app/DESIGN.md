@@ -129,9 +129,9 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
 - Dark mode swaps to **panel-black** / **panel-surface** with white ink; keys invert (white keys on black).
 
 ### Named Rules
-- **The Dial Rule:** green = kept / safe / zoon engine; blue = yours (your samples) / selected; yellow = will
-  change; red = destructive or error. Never use a dial colour for decoration, and never without a word or label
-  beside it.
+- **The Dial Rule:** green = kept / safe; blue = selected / info; yellow = will change; red = destructive or error.
+  Never use a dial colour for decoration, and never without a word or label beside it. Where a plug comes from (a
+  zoon engine, your own sample) is said in words, not colour.
 - **The Knob Exception:** on the engines page a dial glyph wears its knob's colour on the OP-Z (green, blue, yellow,
   red: its place on its page), always beside the knob's name. That is the device's own legend, not a status.
 - **The Page LED Exception:** on the engines page each group of knobs wears the LED colour its page lights on the
@@ -235,8 +235,9 @@ alone:
   yellow rings were the review.
 
 ### Slot keys (signature)
-Black keys numbered 1–10 with the plug's name. Your samples are blue; zoon engines are green; a pending change gets
-a 3px yellow ring flush with the key and shows the old name struck through.
+Black keys numbered 1–10 with the plug's name and its 30px icon top right, every key the same black. A zoon engine
+says "zoon" above its name and your own sample or kit "yours", on a finely hatched key (10px condensed, the key's
+ink at 70%); a pending change gets a 3px yellow ring flush with the key and shows the old name struck through.
 
 ### Slot picker
 A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the plug in the slot

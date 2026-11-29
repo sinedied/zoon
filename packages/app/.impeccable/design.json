@@ -9,8 +9,8 @@
         "displayName": "Aluminium",
         "tonalRamp": ["#0b0c0d", "#1f2023", "#44474c", "#5f6268", "#93969b", "#c3c5c8", "#e6e7e8", "#f4f4f3"]
       },
-      "dial-green": { "role": "semantic", "displayName": "Dial green: kept, safe, zoon" },
-      "dial-blue": { "role": "semantic", "displayName": "Dial blue: yours, selected" },
+      "dial-green": { "role": "semantic", "displayName": "Dial green: kept, safe" },
+      "dial-blue": { "role": "semantic", "displayName": "Dial blue: selected, info" },
       "dial-yellow": { "role": "semantic", "displayName": "Dial yellow: will change" },
       "dial-red": { "role": "semantic", "displayName": "Dial red: destructive, error" }
     },
@@ -57,9 +57,9 @@
       "name": "Slot key",
       "kind": "custom",
       "refersTo": "slot-key",
-      "description": "One slot: number, the plug's name; yellow ring when it will change.",
-      "html": "<button class=\"ds-slot ds-changed\"><span class=\"ds-n\">3</span><span><s>fm003b</s><br><b>drift</b></span></button>",
-      "css": ".ds-slot { display: grid; align-content: space-between; min-height: 92px; width: 96px; padding: 8px; border: 0; border-radius: 8px; background: var(--key, #16171a); color: var(--key-ink, #f4f4f3); text-align: left; font: 700 .875rem Archivo, system-ui, sans-serif; font-stretch: 75%; box-shadow: 0 2px 0 0 var(--surface-2, #dcdddf); } .ds-changed { outline: 3px solid #f6c700; outline-offset: 2px; background: #19b06a; color: #06140c; } .ds-n { font-size: .75rem; opacity: .6; } .ds-slot s { font-size: 10px; opacity: .75; }"
+      "description": "One slot: number, the plug's name, \"zoon\" or \"yours\" above it; yellow ring when it will change.",
+      "html": "<button class=\"ds-slot ds-changed\"><span class=\"ds-n\">3</span><span><small>zoon</small><br><s>fm003b</s><br><b>drift</b></span></button>",
+      "css": ".ds-slot { display: grid; align-content: space-between; min-height: 92px; width: 96px; padding: 8px; border: 0; border-radius: 8px; background: var(--key, #16171a); color: var(--key-ink, #f4f4f3); text-align: left; font: 700 .875rem Archivo, system-ui, sans-serif; font-stretch: 75%; box-shadow: 0 2px 0 0 var(--surface-2, #dcdddf); } .ds-changed { outline: 3px solid #f6c700; outline-offset: 0; } .ds-slot small { font-size: 10px; opacity: .7; } .ds-n { font-size: .75rem; opacity: .6; } .ds-slot s { font-size: 10px; opacity: .75; }"
     },
     {
       "name": "Step lights",
@@ -89,7 +89,7 @@
     "rules": [
       {
         "name": "The Dial Rule",
-        "body": "Green kept/zoon, blue yours/selected, yellow will change, red destructive. Always with a word beside it.",
+        "body": "Green kept, blue selected, yellow will change, red destructive. Always with a word beside it. A plug's origin (zoon, yours) is a word, not a colour.",
         "section": "colors"
       },
       {
