@@ -19,8 +19,8 @@ with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Ever
 The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as
 USB's, so the file service and StateSync should answer there too [code `0x801308d4`]. zoon connects with Web
 Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), tested against the fake OP-Z through the packet
-rules below. On hardware, a backup without projects and two engine installs worked [proven 2026-11-27]; the rest is
-[checklist #11](open-questions.md#11-the-file-service-over-bluetooth).
+rules below. On hardware, backups (with projects too), engine installs and the skip probe work [proven 2026-11-29];
+the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth).
 
 | | |
 |---|---|
