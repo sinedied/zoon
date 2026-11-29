@@ -4,13 +4,13 @@ import { addDiskToBackup } from "../src/backup/disk.ts";
 import { backupEngines, DISK_PREFIX } from "../src/backup/manifest.ts";
 import { quickBackup, samplesWarning } from "../src/backup/quick.ts";
 import { backupFromZip, backupToZip } from "../src/backup/zip.ts";
-import { bytesEqual, utf8 } from "../src/bytes.ts";
+import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
 import { BackupError } from "../src/errors.ts";
 import { DEMO_MASTER_PLUG, DEMO_TAPE_PLUG } from "../src/fake/demo.ts";
 import { FakeDisk } from "../src/fake/disk.ts";
 import { projectPath } from "../src/formats/project.ts";
 import { setCell } from "../src/formats/settings.ts";
-import { snapshotFromBackup } from "../src/restore.ts";
+import { planRestore, readSnapshot, runRestore, snapshotFromBackup } from "../src/restore.ts";
 import { bundle, rejection, rig } from "./helpers.ts";
 
 const NOW = () => new Date("2026-11-03T12:00:00.000Z");
@@ -140,6 +140,32 @@ describe("backup zip", () => {
     expect(snap.projects.size).toBe(10);
     expect(snap.active).toEqual({ project: 1, pattern: 1 });
     expect(snap.settings.slotMap.tracks[5].packs[0].id).toBe(62001);
+  });
+
+  it("keeps only what a restore needs of an engine, and restores it", async () => {
+    const r = rig();
+    const zoo = bundle("zoo_lead", {
+      doc: { type: "test lead", p1: "Tone.", p2: "Drive." },
+      tweaks: [{ name: "x", min: 0, max: 1, default: 0 }],
+    } as never);
+    await r.opz.install([zoo]);
+    const s = await r.opz.readSettings();
+    await r.opz.writeSlotMap(setCell(s.slotMap, 5, 1, 62001), s.slotConfiguration);
+    const b = await quickBackup(r.opz, { app: "test", engines: () => zoo, now: NOW });
+    const plug = JSON.parse(fromUtf8(b.files.get("engines/zoo_lead.plug.json")!));
+    expect(Object.keys(plug).sort()).toEqual(["engine_version", "kind", "memoryslot", "name", "plug", "presets"]);
+    expect(JSON.parse(fromUtf8(b.files.get("engines/zoo_lead.presets.json")!))).toEqual([
+      { slot: 0, index: 0, name: "", values: zoo.presets[0]!.values },
+    ]);
+    // the OP-Z lost the engine: the backup puts it back
+    const plugs = r.fake.plugs();
+    plugs.plugs = plugs.plugs.filter((p) => p.id !== 62001);
+    plugs.engines = plugs.engines.filter((e) => e.path !== "engines/zoo_lead.engine");
+    r.fake.writeSettings(plugs, setCell(r.fake.slotMap(), 5, 1, 2));
+    const plan = planRestore(await readSnapshot(r.opz), await backupFromZip(backupToZip(b)));
+    expect(plan.blocked).toEqual([]);
+    expect((await runRestore(r.opz, plan)).ok).toBe(true);
+    expect(r.fake.plugs().plugs.find((p) => p.id === 62001)).toMatchObject({ engine: "engines/zoo_lead.engine" });
   });
 
   it("rejects tampered, incomplete, foreign and newer backups", async () => {

@@ -103,13 +103,35 @@ export function engineFiles(name: string): { engine: string; plug: string; prese
   };
 }
 
-/** The three files that carry an engine in a backup. */
+/**
+ * The three files that carry an engine in a backup, with only what a restore needs: the engine's identity, memory
+ * slot, plug record and where it may go; the presets' values, unnamed. No summary, docs, tweaks or tables.
+ */
 export function bundleToFiles(bundle: EngineBundle): [string, Uint8Array][] {
-  const f = engineFiles(bundle.manifest.name);
+  const m = bundle.manifest;
+  const f = engineFiles(m.name);
+  const manifest = {
+    name: m.name,
+    kind: m.kind,
+    memoryslot: m.memoryslot,
+    engine_version: m.engine_version,
+    plug: m.plug,
+    presets: m.presets,
+    ...(m.tape ? { tape: true } : {}),
+    ...(m.master ? { master: true } : {}),
+    ...(m.caution ? { caution: m.caution } : {}),
+  };
+  const presets = bundle.presets.map((p) => ({
+    slot: p.slot,
+    index: p.index,
+    name: "",
+    ...(p.default_octave === undefined ? {} : { default_octave: p.default_octave }),
+    values: p.values,
+  }));
   return [
     [f.engine, bundle.engine],
-    [f.plug, utf8(JSON.stringify(bundle.manifest, null, 2))],
-    [f.presets, utf8(JSON.stringify(bundle.presets, null, 2))],
+    [f.plug, utf8(JSON.stringify(manifest, null, 2))],
+    [f.presets, utf8(JSON.stringify(presets, null, 2))],
   ];
 }
 
@@ -127,7 +149,8 @@ export function backupEngines(backup: Pick<Backup, "files">): EngineBundle[] {
     let manifest: EngineManifest;
     let presets: Preset[];
     try {
-      manifest = JSON.parse(fromUtf8(backup.files.get(path)!));
+      // backups keep no summary (older ones did)
+      manifest = { summary: "", ...JSON.parse(fromUtf8(backup.files.get(path)!)) };
       presets = JSON.parse(fromUtf8(presetsRaw));
     } catch (e) {
       throw new BackupError(`The backup's engine ${m[1]} is damaged.`, { cause: e });

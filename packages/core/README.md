@@ -76,7 +76,7 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 | Export | What |
 |---|---|
-| `quickBackup(opz, { app, label, engines, projects })` | Active project, settings, ten projects, zoon engines installed (from the catalog: they can't be read back); `projects: false` keeps the settings and engines only (seconds instead of minutes) |
+| `quickBackup(opz, { app, label, engines, projects })` | Active project, settings, ten projects, zoon engines installed (from the catalog: they can't be read back; only what a restore needs: the build, the plug record, unnamed preset values); `projects: false` keeps the settings and engines only (seconds instead of minutes) |
 | `addDiskToBackup(backup, disk)` | Full backup: user samples from the content-mode slot folders (matched to flag-2 plugs by `crc32("samplepacks/user/<name>")`), config files, newer disk copies of projects; factory packs listed, not copied |
 | `backupToZip`, `backupFromZip` | Zip with `zoon.json` (`BackupManifest`: files with size and SHA-256, a summary); all ten projects or none; reading checks everything and throws `BackupError` |
 | `readSnapshot`, `snapshotFromBackup` | `DeviceSnapshot` from the device, or from a backup |
