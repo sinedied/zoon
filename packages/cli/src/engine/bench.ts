@@ -20,7 +20,7 @@ import {
   slotWindow,
 } from "@zoon/core";
 import { type BenchCase, MAX_VOICES } from "./cases.ts";
-import { BFIN_CFLAGS, type DeviceBuild, deviceBuild } from "./device.ts";
+import { BFIN_CFLAGS, benchBuildDir, type DeviceBuild, deviceBuild } from "./device.ts";
 import type { EngineDir } from "./engine-dir.ts";
 import { cArray, tablesSource } from "./tables.ts";
 import type { Toolchain } from "./toolchain.ts";
@@ -279,7 +279,7 @@ export function runBench(
   opts: BenchOptions & { slot?: number } = {},
 ): BenchResult {
   const t0 = Date.now();
-  const build = deviceBuild(e, tc, opts.slot, opts.defines);
+  const build = deviceBuild(e, tc, opts.slot, opts.defines, benchBuildDir(e));
   if (!build.report.ok)
     throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
   const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));

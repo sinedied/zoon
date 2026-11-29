@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EngineKind } from "@zoon/core";
 import { verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
@@ -206,7 +207,7 @@ export default {
         );
         if (pool) console.log(poolLine(pool));
         console.log(
-          `initModule ${r.initModuleCycles} cycles, memRequest ${r.memRequest} bytes; bench files in ${rel(r.build.elf.replace(/[^/]+$/, "bench"))}`,
+          `initModule ${r.initModuleCycles} cycles, memRequest ${r.memRequest} bytes; bench files in ${rel(join(e.build, "bench"))}`,
         );
         if (r.crash) console.log(`CRASH in case "${r.crash.case}": ${r.crash.message} (run opz crashcheck)`);
       }

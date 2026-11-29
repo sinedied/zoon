@@ -261,7 +261,9 @@ saw) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` wit
 
 ## The device bench
 
-`opz crashcheck` and `opz cycles` build the engine for its slot (as `opz build`), then generate `bench.h` (the cases,
+`opz crashcheck` and `opz cycles` build the engine for its slot (as `opz build`, but into `build/bench/engine/`: never
+`build/<name>.engine`, which the dev app installs, so a measured variant (`--define`, `--slot`, the C references) can't
+reach an OP-Z), then generate `bench.h` (the cases,
 the engine's layout, the tables) and `image.c` (the slot image, byte for byte) into `build/bench/`, link them with
 `device/driver.c`, `checks.S` and `crt0.S` (`driver.ld.in`: the driver below the slot windows at `0x80000000`, the
 image at its slot base) and run `bfin-elf-run` with the NULL page unmapped. Like the OS, the driver finds the entry

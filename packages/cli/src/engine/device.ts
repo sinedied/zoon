@@ -54,20 +54,25 @@ export interface DeviceBuild {
 /** A `--define` for a diagnostic build: a C macro name, optionally `=` a plain value. */
 export const DEFINE_RE = /^[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_-]+)?$/;
 
+/** Where measurement builds go (opz cycles, opz crashcheck): apart from `build/<name>.engine`, which the dev app
+ * installs, so a variant (another slot, `--define`, the C references) never reaches an OP-Z by mistake. */
+export const benchBuildDir = (e: EngineDir) => join(e.build, "bench", "engine");
+
 /** Compile, link into the slot window, pack and verify. `slot` overrides plug.json (templates); `defines` are passed
- * to the compiler as -D (diagnostic builds). */
+ * to the compiler as -D (diagnostic builds); `outDir` (default `build/`, what the dev app installs) gets the files. */
 export function deviceBuild(
   e: EngineDir,
   tc: Toolchain,
   slotOverride?: number,
   defines: readonly string[] = [],
+  outDir: string = e.build,
 ): DeviceBuild {
   for (const d of defines) if (!DEFINE_RE.test(d)) throw new Error(`--define ${d}: NAME or NAME=VALUE`);
   const slot = slotOverride ?? e.manifest.memoryslot;
   if (!Number.isInteger(slot)) throw new Error(`${e.dir}/plug.json: memoryslot is missing`);
   const window = slotWindow(slot);
-  mkdirSync(e.build, { recursive: true });
-  const ld = join(e.build, "engine.ld");
+  mkdirSync(outDir, { recursive: true });
+  const ld = join(outDir, "engine.ld");
   writeFileSync(
     ld,
     readFileSync(paths().linkerScript, "utf8")
@@ -76,7 +81,7 @@ export function deviceBuild(
   );
   if (!e.sources.length) throw new Error(`${e.dir} has no .c source`);
   const gen = writeTweakHeader(e);
-  const out = (ext: string) => join(e.build, `${e.name}.${ext}`);
+  const out = (ext: string) => join(outDir, `${e.name}.${ext}`);
   runOrThrow(
     tc.gcc,
     [

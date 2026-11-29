@@ -9,7 +9,9 @@ const usage = `usage: opz build <engine-dir> [--toolchain DIR] [--slot N] [--def
 Build the engine for the OP-Z: bfin-elf-gcc links it into its memory slot window (plug.json memoryslot, linker
 script dev/sdk/ld/engine.ld.in), the ELF is packed into the .engine LDR stream the OS loader reads, and the
 stream is verified with the loader's checks. Writes <engine-dir>/build/<name>.engine, .elf, .map, .lst and prints
-how much of the slot the engine uses.
+how much of the slot the engine uses. build/<name>.engine is what the dev app installs (opz check writes it too;
+opz cycles and opz crashcheck build apart, in build/bench/engine/): a --slot or --define build stays there until the
+next plain build.
 
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --slot N          link for another slot than plug.json's (SDK templates have none)

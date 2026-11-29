@@ -4,7 +4,7 @@ import { type Preset, validatePresets } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { type Finding, runBench } from "../engine/bench.ts";
 import { crashCases } from "../engine/cases.ts";
-import { deviceBuild } from "../engine/device.ts";
+import { benchBuildDir, deviceBuild } from "../engine/device.ts";
 import { fxTrack, loadEngine, readJson, rel } from "../engine/engine-dir.ts";
 import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
@@ -81,7 +81,7 @@ export default {
 
       const allCases = crashCases(e.kind, presets, !values.full, fxTrack(e));
       if (values["static-only"]) {
-        const b = deviceBuild(e, tc, slot);
+        const b = deviceBuild(e, tc, slot, [], benchBuildDir(e));
         if (!b.report.ok) throw new Error(`the device build does not verify:\n${b.report.errors.join("\n")}`);
         usedSlot = b.slot;
         const st = staticChecks(readFileSync(b.lst, "utf8"));
