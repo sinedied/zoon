@@ -12,17 +12,18 @@
 
 #define RING 1024u
 #define MASK (RING - 1u)
-#define FADE_IN 0x08000000 /* the first sixteenth of P1 fades the filter in */
+#define P1_LOW 0x00808080 /* P1 byte 1: the sweep starts there */
+#define P1_ON 0x00404040  /* half a byte: below, P1 is off (the OS's smoothing takes a second more to reach 0) */
 #define GATE (1 << 21)     /* about -54 dBFS of the dry mix: quieter holds the auto level */
 
 typedef struct State {
     int32_t (*line)[4]; /* per frame: low-pass L, R, band-pass L, R */
     uint32_t write, filled;
-    fract32 mix, damp[4];
+    fract32 mix, rate, damp[4]; /* the filter's share, and its step a block on a switch */
     int32_t dry_avg, wet_avg; /* mean |x| >> 8 a block, smoothed over ~0.4 s */
     uint32_t makeup;          /* Q16, after the x8 input headroom */
     /* From the tweaks (constants on the OP-Z, worked out in init; in the workbench again when one moves). */
-    int32_t tweaks[5];        /* the Low, High, Width, Resonance and Darken they are for */
+    int32_t tweaks[6];        /* the Low, High, Width, Resonance, Darken and Fade they are for */
     fract32 f2, q, b;         /* the filter's 2f and q (at half scale), its one-poles' 1 - a */
     int32_t span;             /* log2(High / Low), Q16 */
     uint32_t longest, fixed;  /* Low's delay, Q16 frames; the fixed makeup, Q16 */
@@ -459,6 +460,10 @@ static void tune(State *s)
     s->tweaks[2] = width;
     s->tweaks[3] = resonance;
     s->tweaks[4] = opz_tweak(OPZ_TWEAK_DARKEN);
+    s->tweaks[5] = opz_tweak(OPZ_TWEAK_FADE);
+    /* The on/off fade's step a block: one over its blocks, (64 / (ms x 44.1)), one block at the shortest. */
+    uint32_t rate = (0x7fffffffu / ((uint32_t)s->tweaks[5] * 441u)) * 640u;
+    s->rate = rate > (uint32_t)OPZ_ONE ? OPZ_ONE : (fract32)rate;
     /* f and q at half scale: f 0.9 (wide) .. 0.056 (narrow), q 1.41 (Butterworth) .. 0.2 (Q 5). */
     fract32 f = (fract32)opz_mul_u32_shr16(0x39999999u, opz_exp2_q16(-width * 2621));
     s->f2 = f << 1;
@@ -480,12 +485,12 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     State *s = state;
     fract32 *x = (fract32 *)in;
     fract32 amount = opz_param_q31(params[OPZ_P_P1]);
-    fract32 target = amount >= FADE_IN ? OPZ_ONE : amount * 16;
     if (opz_tweak(OPZ_TWEAK_LOW) != s->tweaks[0] || opz_tweak(OPZ_TWEAK_HIGH) != s->tweaks[1] ||
         opz_tweak(OPZ_TWEAK_WIDTH) != s->tweaks[2] || opz_tweak(OPZ_TWEAK_RESONANCE) != s->tweaks[3] ||
-        opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4])
+        opz_tweak(OPZ_TWEAK_DARKEN) != s->tweaks[4] || opz_tweak(OPZ_TWEAK_FADE) != s->tweaks[5])
         tune(s);
-    if (!target && !s->mix) {
+    int on = amount >= P1_ON;
+    if (!on && !s->mix) {
         s->filled = 0;
         s->damp[0] = s->damp[1] = s->damp[2] = s->damp[3] = 0;
         s->dry_avg = s->wet_avg = 0;
@@ -493,14 +498,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         return;
     }
 
-    /* The band spacing just after the fade-in (Low) and at full P1 (High): delays in Q16 frames. P1 after the fade-in
-     * goes from Low to High, exponentially, in whole-sample delays as Roland's delay lines. */
+    /* The band spacing at P1 1 (Low) and at full P1 (High): delays in Q16 frames. P1 goes from Low to High,
+     * exponentially, in whole-sample delays as Roland's delay lines. Off, the last spacing holds while it fades out. */
     uint32_t steps = s->steps;
-    if (amount != s->p1) {
+    if (on && amount != s->p1) {
         uint32_t wanted = s->longest;
-        if (amount > FADE_IN) {
-            /* Q16 over the rest of the dial: / 30720, as (x / 2048) / 15 by a multiply (exact for every x < 2^31) */
-            uint32_t travel = opz_mul_u32_shr16((uint32_t)(amount - FADE_IN) >> 11, 0x88889u) >> 7;
+        if (amount > P1_LOW) {
+            /* Q16 over bytes 1 to 255: (x / 32768) x 65536 / 65278, by a multiply */
+            uint32_t travel = opz_mul_u32_shr16((uint32_t)(amount - P1_LOW) >> 15, 65795u);
             int32_t span = s->span;
             int32_t octaves = (int32_t)opz_mul_u32_shr16((uint32_t)(span < 0 ? -span : span), travel);
             wanted = opz_mul_u32_shr16(wanted, opz_exp2_q16(span < 0 ? octaves : -octaves));
@@ -520,7 +525,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t original = (opz_tweak(OPZ_TWEAK_ORIGINAL) * 32768 + 50) / 100, o8 = (original + 64) >> 7;
     int32_t dry_in = (int32_t)((uint32_t)((original - o8 * 128) * 256) << 16) | o8;
 
-    fract32 mix = s->mix;
+    /* The filter's share moves to all or nothing by the fade's step a block. */
+    fract32 mix = s->mix, rate = s->rate;
+    fract32 target = on ? (mix > OPZ_ONE - rate ? OPZ_ONE : mix + rate) : (mix < rate ? 0 : mix - rate);
     s->mix = target;
 
     /* Lines read as silence until written: the block's first frames, while the delay reaches past what was written
@@ -548,7 +555,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         Output op = { x, lp, scale, 0, 0, OPZ_ONE, 0, dry_in };
         OUTPUT(&op);
     } else {
-        /* P1's fade-in from the dry mix, its gains rounded to 16 bits (held under 0x7fff8000 so they don't wrap). */
+        /* The on/off fade from the dry mix, its gains rounded to 16 bits (held under 0x7fff8000 so they don't wrap). */
         fract32 m0 = mix > 0x7fff7fff ? 0x7fff7fff : mix, m1 = target > 0x7fff7fff ? 0x7fff7fff : target;
         Output op = { x, lp, scale, 0x7fff7fff - m0 + 0x8000, (m0 - m1) / OPZ_BLOCK_FRAMES, m0 + 0x8000,
                       (m1 - m0) / OPZ_BLOCK_FRAMES, dry_in };

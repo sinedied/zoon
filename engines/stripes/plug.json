@@ -20,8 +20,8 @@
       "text": "Band spacing, from dense to sparse bands that turn the mix hollow, metallic and pitched.",
       "zones": [
         {
-          "to": 16,
-          "name": "fade in"
+          "to": 0,
+          "name": "off"
         },
         {
           "to": 255,
@@ -40,7 +40,7 @@
       "max": 8000,
       "step": 1,
       "unit": "Hz",
-      "description": "Band spacing just after the fade-in, where P1 starts its sweep"
+      "description": "Band spacing at P1 1, where the sweep starts"
     },
     {
       "name": "high",
@@ -74,6 +74,15 @@
       "max": 100,
       "unit": "%",
       "description": "One-pole low-pass in both loops, off to about 1.5 kHz: upper bands decay faster and sit a little flat"
+    },
+    {
+      "name": "fade",
+      "default": 6,
+      "min": 1,
+      "max": 50,
+      "step": 1,
+      "unit": "ms",
+      "description": "Fade between the dry mix and the filter when P1 switches between 0 and any other value"
     },
     {
       "name": "original",

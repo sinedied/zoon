@@ -1,0 +1,14 @@
+# stripes: a held saw with P1 switched between off and on (as step locks): each switch fades, with no click.
+tempo 120
+steps 32
+tail 0.5
+track master
+input saw 110 0.5
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+gain 1
+param p1 200 4
+param p1 0 10
+param p1 60 16
+param p1 0 24
+expect sound 0 32
+expect peak_below 0

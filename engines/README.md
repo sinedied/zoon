@@ -38,7 +38,7 @@ engines page lists each kind in the table's order.
 | `nioh` | drum | in development | |
 | `otoh` | drum | in development | |
 | `overdone` | master fx | in development | 101 steady, worst block 102 with the auto level (77 fixed; every tweak value and a full-scale input included), 1.0 at P1 0 |
-| `stripes` | master fx | in development | 99 steady, worst block 111 (every tweak value and a full-scale input included), 2.2 at P1 0 |
+| `stripes` | master fx | in development | 99 steady, worst block 111 (every tweak value and a full-scale input included), 2.4 at P1 0 |
 | `stage` | master fx | in development | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
 | `vinyl` | master fx | in development | 101 steady, worst block 116 (117 at the costliest tweak values; a full-scale input included), 1.2 at P1 0: up to 1 over the chorus's 116, within the 120 agreed |
 
