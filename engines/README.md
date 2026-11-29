@@ -35,8 +35,8 @@ engines page lists each kind in the table's order.
 | `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
 | `buffer` | tape fx | experimental | |
 | `push` | master fx | released | 97 steady, worst block 104 (112 on a full-scale input), 1.7 at P1 0: under the chorus's 116 |
-| `nioh` | drum | in development | |
-| `otoh` | drum | in development | |
+| `nioh` | drum | experimental | |
+| `otoh` | drum | experimental | |
 | `overdone` | master fx | in development | 101 steady, worst block 102 with the auto level (77 fixed; every tweak value and a full-scale input included), 1.0 at P1 0 |
 | `stripes` | master fx | in development | 100 steady, worst block 112 (every tweak value and a full-scale input included), 2.6 at P1 0 |
 | `stage` | master fx | in development | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
