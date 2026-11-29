@@ -8,7 +8,7 @@ and the first key) the marked tracks pass untouched.
 
 | | |
 |---|---|
-| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. In development: an effect on tape has not been heard on an OP-Z yet (H-R2) |
+| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z (version 1); raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
 | Plug id | 62916, version 1 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
