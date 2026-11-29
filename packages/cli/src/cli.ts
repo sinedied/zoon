@@ -22,6 +22,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   firmware: () => import("./commands/firmware.ts"),
   ab: () => import("./commands/ab.ts"),
   "verbose-log": () => import("./commands/verbose-log.ts"),
+  log: () => import("./commands/log.ts"),
 };
 
 async function load(name: string): Promise<Command | null> {
