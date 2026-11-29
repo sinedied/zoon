@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import firmware, { runFirmware } from "../../src/commands/firmware.ts";
-import { findOpzPort, TE_USB_VENDOR_ID } from "../../src/firmware/serial.ts";
+import { checkConsolePort, findOpzPort, TE_USB_VENDOR_ID } from "../../src/firmware/serial.ts";
 import { testContext } from "./helpers.ts";
 
 const ctx = () => testContext({ dumpRoot: "/zoon-nonexistent-test-root/dump" });
@@ -54,5 +54,16 @@ describe("port discovery", () => {
       /2 serial ports.*--port/,
     );
     await expect(findOpzPort(async () => [{ path: "/dev/cu.x" }])).rejects.toThrow(/--port/);
+  });
+
+  it("refuses the OP-Z in normal mode: 2367:000c while its MIDI ports are present", async () => {
+    const opz = { path: "/dev/tty.usbmodem1101", vendorId: "2367", productId: "000c" };
+    const ports = async () => [opz];
+    const midi = async () => ["OP-Z", "IAC Driver Bus 1"];
+    await expect(checkConsolePort("/dev/cu.usbmodem1101", ports, midi)).rejects.toThrow(/normal mode.*SCREEN/);
+    await expect(checkConsolePort("/dev/cu.usbmodem1101", ports, async () => [])).resolves.toBeUndefined();
+    const other = async () => [{ ...opz, productId: "0010" }];
+    await expect(checkConsolePort("/dev/cu.usbmodem1101", other, midi)).resolves.toBeUndefined();
+    await expect(checkConsolePort("/dev/cu.elsewhere", ports, midi)).resolves.toBeUndefined();
   });
 });

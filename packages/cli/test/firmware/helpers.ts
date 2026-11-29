@@ -93,6 +93,7 @@ export function testContext(o: TestContextOptions): FirmwareContext & { io: Capt
       if (!link) throw new Error("test: port discovery must not run");
       return "/dev/fake-opz";
     },
+    checkPort: async () => {},
     openLink: async () => {
       if (!link) throw new Error("test: no port may be opened");
       opened = true;

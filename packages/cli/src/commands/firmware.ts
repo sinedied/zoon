@@ -44,7 +44,8 @@ const READ_USAGE = `opz firmware read [os.ldr|os.crc32|--experimental-all] [--po
   --experimental-all  EXPERIMENTAL: list the device's files, then read every listed file whose name passes strict
                       checks (in the device's own listing, at most ${MAX_NAME} bytes, plain ASCII, no '..', no leading
                       '/'); skipped names are reported. Stops at the first error, keeping the listing
-  --port P            serial port (default: the only one with teenage engineering's USB vendor id 0x2367)
+  --port P            serial port (default: the only one with teenage engineering's USB vendor id 0x2367). The
+                      port of an OP-Z in normal mode (2367:000c with its MIDI ports) is refused: that is its OS
   --dry-run           print the exact frames that would be sent; opens no port
   --out DIR           output folder (default dev/firmware-dump/<version or unknown>/device/<UTC time>/)
 

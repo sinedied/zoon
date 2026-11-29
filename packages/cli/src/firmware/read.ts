@@ -82,6 +82,7 @@ async function withDevice(
     ctx.io.out("dry run: no port is opened; these are the exact bytes that would be sent");
   } else {
     port = a.port ?? (await ctx.findPort());
+    await ctx.checkPort(port);
     ctx.io.out(`port ${port}`);
     link = await ctx.openLink(port);
   }

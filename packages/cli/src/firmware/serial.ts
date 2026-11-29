@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from "node:fs";
+import { midiModule } from "../ab/devices.ts";
 import type { SerialLink } from "./device.ts";
 import { FirmwareError } from "./errors.ts";
 
@@ -13,6 +14,12 @@ import { FirmwareError } from "./errors.ts";
  * vendor id is matched; with no match or more than one, --port is required.
  */
 export const TE_USB_VENDOR_ID = 0x2367;
+/**
+ * The OP-Z's product id while its OS runs (normal mode): one composite device with USB audio, USB-MIDI and a serial
+ * port the OS streams its log to (`opz log`) [code: the OS's device record at 0x11904e0c]. The update mode's id is not
+ * known, so it may be the same: the update console is recognised by the absence of the OS's MIDI ports instead.
+ */
+export const OPZ_NORMAL_PRODUCT_ID = 0x000c;
 export const BAUD_RATE = 115200;
 
 export interface PortInfo {
@@ -22,22 +29,79 @@ export interface PortInfo {
   manufacturer?: string;
 }
 
-async function listPorts(): Promise<PortInfo[]> {
+export async function listPorts(): Promise<PortInfo[]> {
   const { SerialPort } = await import("serialport");
   return SerialPort.list();
 }
 
+/** The names of the MIDI inputs and outputs; empty when MIDI is unavailable. Opens no port. */
+export async function midiPortNames(): Promise<string[]> {
+  try {
+    const { Input, Output } = await midiModule();
+    const names: string[] = [];
+    for (const port of [new Input(), new Output()]) {
+      for (let i = 0; i < port.getPortCount(); i++) names.push(port.getPortName(i));
+      port.closePort();
+    }
+    return names;
+  } catch {
+    return [];
+  }
+}
+
+export function isTePort(p: PortInfo): boolean {
+  return p.vendorId !== undefined && Number.parseInt(p.vendorId, 16) === TE_USB_VENDOR_ID;
+}
+
+export function hasProductId(p: PortInfo, id: number): boolean {
+  return p.productId !== undefined && Number.parseInt(p.productId, 16) === id;
+}
+
 /** On macOS, the callout device (/dev/cu.*) rather than the dial-in one (/dev/tty.*). */
-function calloutPath(path: string): string {
+export function calloutPath(path: string): string {
   if (process.platform !== "darwin" || !path.startsWith("/dev/tty.")) return path;
   const cu = `/dev/cu.${path.slice("/dev/tty.".length)}`;
   return existsSync(cu) ? cu : path;
 }
 
+/** A port's name without the macOS /dev/cu. or /dev/tty. prefix, so both spellings match. */
+function portKey(path: string): string {
+  return path.replace(/^\/dev\/(?:cu|tty)\./, "");
+}
+
+/**
+ * Why the update-console frames must not go to `path`, or null. A teenage engineering port with the normal-mode
+ * product id while an OP-Z MIDI port is present is the OS's log port: the OS runs USB-MIDI, the bootloader doesn't.
+ */
+export function normalModeProblem(
+  path: string,
+  ports: readonly PortInfo[],
+  midiNames: readonly string[],
+): string | null {
+  const port = ports.find((p) => portKey(p.path) === portKey(path));
+  if (!port || !isTePort(port) || !hasProductId(port, OPZ_NORMAL_PRODUCT_ID)) return null;
+  if (!midiNames.some((n) => n.toLowerCase().includes("op-z"))) return null;
+  return (
+    `${path} is the OP-Z in normal mode (USB 2367:000c with its MIDI ports): its OS streams its log there ` +
+    "(opz log reads it). opz firmware talks only to the update-mode console: switch the OP-Z off, then on while " +
+    "holding SCREEN"
+  );
+}
+
+/** Refuses a port that normalModeProblem() recognises as the OS's (normal mode). */
+export async function checkConsolePort(
+  path: string,
+  list: () => Promise<PortInfo[]> = listPorts,
+  midi: () => Promise<string[]> = midiPortNames,
+): Promise<void> {
+  const problem = normalModeProblem(path, await list(), await midi());
+  if (problem) throw new FirmwareError(problem);
+}
+
 /** The one serial port with teenage engineering's USB vendor id; otherwise an error asking for --port. */
 export async function findOpzPort(list: () => Promise<PortInfo[]> = listPorts): Promise<string> {
   const ports = await list();
-  const te = ports.filter((p) => p.vendorId !== undefined && Number.parseInt(p.vendorId, 16) === TE_USB_VENDOR_ID);
+  const te = ports.filter(isTePort);
   if (te.length === 1) return calloutPath(te[0].path);
   if (te.length === 0) {
     throw new FirmwareError(

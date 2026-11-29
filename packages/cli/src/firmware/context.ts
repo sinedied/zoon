@@ -3,7 +3,7 @@
 import { join, resolve } from "node:path";
 import { type Clock, type SerialLink, systemClock } from "./device.ts";
 import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "./known.ts";
-import { findOpzPort, openSerialLink } from "./serial.ts";
+import { checkConsolePort, findOpzPort, openSerialLink } from "./serial.ts";
 
 export interface Io {
   out(line: string): void;
@@ -24,6 +24,8 @@ export interface FirmwareContext {
   knownPackages: readonly KnownPackage[];
   knownOs: readonly KnownOs[];
   findPort(): Promise<string>;
+  /** Throws when `port` is not the update console (the OP-Z in normal mode). */
+  checkPort(port: string): Promise<void>;
   openLink(port: string): Promise<SerialLink>;
 }
 
@@ -60,6 +62,7 @@ export function defaultContext(): FirmwareContext {
     knownPackages: KNOWN_PACKAGES,
     knownOs: KNOWN_OS,
     findPort: () => findOpzPort(),
+    checkPort: (port) => checkConsolePort(port),
     openLink: (port) => openSerialLink(port),
   };
 }
