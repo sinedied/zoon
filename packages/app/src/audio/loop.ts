@@ -42,6 +42,14 @@ export const LOOP_GAIN_MAX = 6;
 /** A gain in dB as a factor. */
 export const dbGain = (db: number) => 10 ** (db / 20);
 
+/** The groove's peak at 120 BPM and gain 1, in dBFS (measured over its two bars). */
+export const GROOVE_PEAK_DB = -6.65;
+
+/** The gain that puts the groove's peak at `db` dBFS (the app's player: −6, a source on the OP-Z). */
+export function grooveGain(db: number): number {
+  return dbGain(db - GROOVE_PEAK_DB);
+}
+
 export interface LoopSource {
   /** One block of interleaved stereo Q31 into `out` (128 values for 64 frames), times `gain` and clipped at full
    * scale. */

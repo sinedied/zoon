@@ -74,6 +74,72 @@ test("engines: the guide lists released engines only", async ({ page }) => {
   await expect(page.getByText("experimental")).toHaveCount(0);
 });
 
+/** The OP-Z docked under the engines page while an engine is tried. */
+function dock(page: Page) {
+  return page.locator("oz-player section.panel");
+}
+
+test("engines: try a synth on the docked OP-Z, its pages on shift, its presets with track held", async ({ page }) => {
+  await open(page, "/#/engines/supasaw");
+  await page.locator("#engine-supasaw").getByRole("button", { name: "try it" }).click();
+  await expect(dock(page)).toBeVisible();
+  await expect(dock(page).locator("header")).toContainText("supasaw");
+  const wide = (page.viewportSize()?.width ?? 0) >= 760;
+  // two octaves when the window has room for them, else one; the 16 step keys always
+  await expect(dock(page).getByRole("button", { name: /^key / })).toHaveCount(wide ? 24 : 12);
+  await expect(dock(page).getByRole("button", { name: /^step / })).toHaveCount(16);
+  await expect(page.getByRole("slider", { name: "green encoder: detune" })).toBeVisible();
+
+  await page.keyboard.down("KeyA");
+  await expect(page.getByRole("button", { name: "key F3" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.up("KeyA");
+  await expect(page.getByRole("button", { name: "key F3" })).toHaveAttribute("aria-pressed", "false");
+  await expect(dock(page).getByRole("alert")).toHaveCount(0);
+
+  await page.keyboard.press("Shift");
+  await expect(page.getByRole("slider", { name: "green encoder: attack" })).toBeVisible();
+
+  // Space plays and stops, also with a key of the OP-Z focused, which doesn't take it too
+  const up = page.getByRole("button", { name: /^octave up/ });
+  await up.focus();
+  await page.keyboard.press("Space");
+  await expect(dock(page).getByRole("button", { name: "play", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(up).toHaveAccessibleName("octave up (octave 0)");
+  await page.keyboard.press("Space");
+  await expect(dock(page).getByRole("button", { name: "play", exact: true })).toHaveAttribute("aria-pressed", "false");
+
+  const track = dock(page).getByRole("button", { name: "track", exact: true });
+  const box = (await track.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByRole("slider", { name: "blue encoder: style" })).toBeVisible();
+  await expect(dock(page).locator(".key.white .led.blink")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.getByRole("slider", { name: "green encoder: attack" })).toBeVisible();
+
+  await page.getByRole("button", { name: "close the player" }).click();
+  await expect(dock(page)).toHaveCount(0);
+});
+
+test("engines: try an effect from the lead or the loop, which plays with the sequencer", async ({ page }) => {
+  await open(page, "/#/engines/space");
+  await page.locator("#engine-space").getByRole("button", { name: "try it" }).click();
+  await expect(page.getByRole("radio", { name: "lead" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("slider", { name: "green encoder: space" })).toBeVisible();
+  const play = dock(page).getByRole("button", { name: "play", exact: true });
+  await expect(play).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("radio", { name: "loop" }).click();
+  await expect(page.getByRole("radio", { name: "loop" })).toHaveAttribute("aria-checked", "true");
+  await expect(play).toHaveAttribute("aria-pressed", "true");
+  // the playhead runs on the step keys
+  await expect(dock(page).locator(".key.ctl .led.on")).toHaveCount(1);
+  await dock(page).getByRole("button", { name: "stop", exact: true }).click();
+  await expect(play).toHaveAttribute("aria-pressed", "false");
+  // leaving the engines page closes the player
+  await page.getByRole("link", { name: "about" }).click();
+  await expect(dock(page)).toHaveCount(0);
+});
+
 test("demo: back up the slots, then with the projects", async ({ page }) => {
   await open(page);
   await expect(page.getByText("none yet")).toBeVisible();

@@ -98,6 +98,29 @@ describe("engine catalog", () => {
     warn.mockRestore();
   });
 
+  it("embeds the player's WebAssembly from dist/, an effect's with the source synth it links", () => {
+    const dir = engines(62000, "dist");
+    expect(readCatalog(dir)[0]!.wasm).toBeUndefined();
+    writeFileSync(join(dir, "fx_fixture", "dist", "fx_fixture.wasm"), new Uint8Array([0, 97, 115, 109]));
+    const [entry] = readCatalog(dir);
+    expect(entry!.wasm).toBe("AGFzbQ==");
+    expect(entry!.wasmSource).toBe("supasaw");
+  });
+
+  it("plays the lab's newer build of an engine on the dev server only", () => {
+    const dir = engines(62000, "dist");
+    const dist = join(dir, "fx_fixture", "dist", "fx_fixture.wasm");
+    const lab = join(dir, "fx_fixture", "build", "wasm", "fx_fixture+supasaw.wasm");
+    writeFileSync(dist, new Uint8Array([1]));
+    mkdirSync(join(dir, "fx_fixture", "build", "wasm"), { recursive: true });
+    writeFileSync(lab, new Uint8Array([2]));
+    utimesSync(dist, 1_000_000, 1_000_000);
+    expect(readCatalog(dir)[0]!.wasm).toBe("AQ==");
+    expect(readCatalog(dir, { includeBuilds: true })[0]!.wasm).toBe("Ag==");
+    utimesSync(lab, 500_000, 500_000);
+    expect(readCatalog(dir, { includeBuilds: true })[0]!.wasm).toBe("AQ==");
+  });
+
   it("fails the build on a binary the OP-Z loader would refuse", () => {
     expect(() => readCatalog(engines(62000, "dist", true))).toThrow(/loader checks/);
   });
@@ -150,9 +173,12 @@ describe("engine catalog", () => {
     expect(reloads("add", enginesDir, "stage", "icon.svg")).toBe(1);
     expect(reloads("add", enginesDir, "stage", "build", "stage.engine")).toBe(1);
     expect(reloads("unlink", testEnginesDir, "host_probe", "dist", "host_probe.engine")).toBe(1);
+    expect(reloads("add", enginesDir, "stage", "dist", "stage.wasm")).toBe(1);
+    expect(reloads("add", enginesDir, "stage", "build", "wasm", "stage+supasaw.wasm")).toBe(1);
+    expect(reloads("add", enginesDir, "stage", "build", "wasm", "stage+supasaw+fx1-space.wasm")).toBe(0);
     expect(reloads("add", enginesDir, "stage", "build", "sim", "renders", "a.wav")).toBe(0);
     expect(reloads("add", tmpdir(), "elsewhere", "icon.svg")).toBe(0);
-    expect(invalidated).toEqual([mod, mod, mod]);
+    expect(invalidated).toEqual([mod, mod, mod, mod, mod]);
     vi.useRealTimers();
   });
 });

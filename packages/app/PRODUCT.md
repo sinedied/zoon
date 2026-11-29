@@ -55,7 +55,10 @@ from a single HTML file on a phone.
   (named as TE's guide names them, each kit on its own drum track, with zoon's own drawings for icons), or clear; changed slots highlighted; reset to current; apply in one tap. Every device
   operation shows one progress bar that fills once.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ
-  from the OS, key maps), linked from the slot picker.
+  from the OS, key maps), linked from the slot picker. Each one can be tried before installing it: an OP-Z docks
+  under the page and plays the engine's own code (its WebAssembly build with zoon's model of the OP-Z host), played
+  from its keys, the computer keyboard or the mouse, its dials paged with shift, track held with Caps Lock; an
+  effect plays a lead synth or a built-in loop through it, a tape effect its own step sequence.
 - About: who makes zoon and how to support it, thanks to those whose work made it possible, and the warning that
   zoon engines don't mix with op-free or other custom engines.
 - A demo OP-Z (in-memory) lets anyone try everything without hardware. It is a sandbox: its backups live in

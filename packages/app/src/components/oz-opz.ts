@@ -3,14 +3,16 @@ import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } fr
 import {
   BAND_H,
   COL,
-  COLUMNS,
   colX,
   DEVICE_H,
-  DEVICE_W,
-  ENCODER_COL,
   ENCODER_COLOURS,
-  encoderX,
+  type Layout,
+  layoutEncoderX,
+  layoutFor,
   ROW_Y,
+  STEP_KEYS,
+  stepRadius,
+  stepX,
   WHITE_COL,
 } from "@zoon/core/play/layout.ts";
 import { css, html, LitElement, nothing, svg } from "lit";
@@ -23,7 +25,14 @@ export interface DialView {
   display: string;
   bipolar: boolean;
   reset: number;
+  /** A dial that does nothing on this page (the hold-track page's note length): drawn, its name dimmed, no value. */
+  inert?: boolean;
 }
+
+/** A white key's LED: lit (a preset there), or blinking (the preset loaded). */
+export type KeyLed = "on" | "blink";
+/** What the source switch shows: none, or which source plays. */
+export type SourceKind = "" | "lead" | "loop";
 
 const KEY_R = 16;
 const WELL_Y = 54;
@@ -42,14 +51,16 @@ const MARKS: Record<Mark, ReturnType<typeof svg>> = {
   minus: svg`<path d="M-6.7 0h13.4" />`,
   plus: svg`<path d="M-6.7 0h13.4M0 -6.7v13.4" />`,
 };
-/** The inert keys' marks: [column, row, mark] (− and + are the octave keys). */
-const LEFT_KEYS: ReadonlyArray<readonly [number, number, Mark]> = [
+/** The keys left of the keyboard with a mark: [column, row, mark] (− and + are the octave keys). */
+const LEFT_KEYS: ReadonlyArray<readonly [number, number, Exclude<Mark, "minus" | "plus">]> = [
   [0, 0, "track"],
   [0, 1, "record"],
   [1, 1, "play"],
   [2, 1, "stop"],
   [2, 2, "shift"],
 ];
+/** The keys held while pressed (their events fire on press and release). */
+type HoldKey = "track" | "shift";
 /**
  * The top edge's prints over columns 1–4, as on the production OP-Z (measured; from the column's centre and the
  * band's top): project, mixer, tempo (a metronome), screen.
@@ -73,6 +84,13 @@ const mark = (x: number, y: number, m: Mark) =>
  * white keys and the 10 numbered black keys play (lit while held, from any input), − and + change the octave; the
  * other keys are drawn and do nothing. Events: `dial` {index, value}, `key-down` {index, velocity: 127 with shift, else
  * undefined}, `key-up` {index}, `octave` {delta}.
+ *
+ * The app's player turns on the rest (the lab leaves them off): `compact` draws the half for a narrow screen (one
+ * octave from `keyBase`, the 16 step keys squeezed); `leds` light each encoder's LED; `controls` makes track and shift
+ * (`track` and `shift` {down}), play and stop (`play`, `stop`) and the 16 step keys (`step` {index}) live, lit by
+ * `trackHeld`, `shiftHeld`, `playing` and `steps` (each step's LED colour); `keyLeds` light the white keys' LEDs;
+ * `marks` lights − and + instead of the octave; `source` draws the lead/loop switch left of the encoders (`source`
+ * {kind}).
  */
 export class OzOpz extends LitElement {
   static properties = {
@@ -81,6 +99,17 @@ export class OzOpz extends LitElement {
     octave: { type: Number },
     drum: { type: Boolean },
     engine: {},
+    compact: { type: Boolean },
+    keyBase: { type: Number },
+    leds: { attribute: false },
+    controls: { type: Boolean },
+    trackHeld: { type: Boolean },
+    shiftHeld: { type: Boolean },
+    playing: { type: Boolean },
+    steps: { attribute: false },
+    keyLeds: { attribute: false },
+    marks: { attribute: false },
+    source: {},
     pressed: { state: true },
   };
   declare dials: DialView[];
@@ -88,9 +117,26 @@ export class OzOpz extends LitElement {
   declare octave: number;
   declare drum: boolean;
   declare engine: string;
+  declare compact: boolean;
+  /** The first key drawn when compact (0 or 12). */
+  declare keyBase: number;
+  /** Each encoder's LED colour (a CSS colour), unlit when absent. */
+  declare leds: Array<string | null>;
+  declare controls: boolean;
+  declare trackHeld: boolean;
+  declare shiftHeld: boolean;
+  declare playing: boolean;
+  /** Each step key's LED colour (a CSS colour), unlit when absent. */
+  declare steps: Array<string | null>;
+  declare keyLeds: Readonly<Record<number, KeyLed>>;
+  /** − and + lit, instead of the octave's sign. */
+  declare marks: { minus: boolean; plus: boolean } | null;
+  declare source: SourceKind;
+  /** The octave key (−1, 1) or stop (2) pressed: lit while held. */
   declare pressed: number;
 
   #pointers = new Map<number, number>();
+  #holds = new Map<number, HoldKey>();
   #gestures = [0, 1, 2, 3].map(
     (i) =>
       new KnobGesture(
@@ -272,6 +318,62 @@ export class OzOpz extends LitElement {
         stroke: var(--focus);
         stroke-width: 3;
       }
+      .key.ctl {
+        cursor: pointer;
+      }
+      .key.ctl.lit circle.cap {
+        fill: var(--lit);
+      }
+      .key.ctl.lit .mark {
+        stroke: #111214;
+      }
+      .key.ctl.lit .mark .dot {
+        fill: #111214;
+      }
+      /* play while the sequencer runs */
+      .key.ctl.on .mark {
+        stroke: var(--lit);
+        fill: var(--lit);
+        stroke-width: 1.8;
+      }
+      .led.on {
+        fill: var(--led-white);
+      }
+      .led.blink {
+        fill: var(--led-white);
+        animation: blink 0.8s steps(1) infinite;
+      }
+      .key.lit .led.on,
+      .key.lit .led.blink {
+        fill: #111214;
+      }
+      @keyframes blink {
+        50% {
+          fill: var(--led);
+        }
+      }
+      .enc.inert .print.dim {
+        opacity: 0.55;
+      }
+      .source .half {
+        cursor: pointer;
+        outline: none;
+      }
+      .source .track {
+        fill: var(--well);
+        stroke: var(--well-edge);
+        stroke-width: 2;
+      }
+      .source .thumb {
+        fill: var(--lit);
+      }
+      .source .half.on .print {
+        fill: #111214;
+      }
+      .source .half:focus-visible .thumb {
+        stroke: var(--focus);
+        stroke-width: 3;
+      }
     `,
   ];
 
@@ -282,7 +384,22 @@ export class OzOpz extends LitElement {
     this.octave = 0;
     this.drum = false;
     this.engine = "";
+    this.compact = false;
+    this.keyBase = 0;
+    this.leds = [];
+    this.controls = false;
+    this.trackHeld = false;
+    this.shiftHeld = false;
+    this.playing = false;
+    this.steps = [];
+    this.keyLeds = {};
+    this.marks = null;
+    this.source = "";
     this.pressed = 0;
+  }
+
+  get #layout(): Layout {
+    return layoutFor(this.compact);
   }
 
   connectedCallback(): void {
@@ -304,29 +421,89 @@ export class OzOpz extends LitElement {
   /* ---- the top band ----------------------------------------------------------------------------------------- */
 
   #band() {
+    const l = this.#layout;
     const dots = [];
-    for (let row = 0; row < 2; row++) {
-      for (let k = 0; k < 4; k++)
-        dots.push(svg`<circle class="grille" cx=${104 + k * 11} cy=${60 + row * 11} r="2.2" />`);
+    const top = [];
+    if (!l.compact) {
+      for (let row = 0; row < 2; row++) {
+        for (let k = 0; k < 4; k++)
+          dots.push(svg`<circle class="grille" cx=${104 + k * 11} cy=${60 + row * 11} r="2.2" />`);
+      }
+      // the top edge's keys, printed above columns 1–4: project, mixer, tempo, screen
+      top.push(
+        ...BAND_MARKS.map((m, i) => svg`<g class="mark band" transform=${`translate(${colX(i + 1)} 0)`}>${m}</g>`),
+      );
     }
-    // the top edge's keys, printed above columns 1–4: project, mixer, tempo, screen
-    const top = BAND_MARKS.map((m, i) => svg`<g class="mark band" transform=${`translate(${colX(i + 1)} 0)`}>${m}</g>`);
     return svg`${top}${dots}
-      ${[0, 1, 2, 3].map((i) => svg`<line class="seam" x1=${(ENCODER_COL + 2 * i) * COL} y1="0" x2=${(ENCODER_COL + 2 * i) * COL} y2=${BAND_H} />`)}
-      ${[0, 1, 2, 3].map((i) => this.#encoder(i))}`;
+      ${[0, 1, 2, 3].map((i) => svg`<line class="seam" x1=${(l.encoderCol + 2 * i) * COL} y1="0" x2=${(l.encoderCol + 2 * i) * COL} y2=${BAND_H} />`)}
+      ${[0, 1, 2, 3].map((i) => this.#encoder(i))} ${this.#switch()}`;
+  }
+
+  /** The source switch, left of the encoders: lead or loop, the one playing lit (upright when compact). */
+  #switch() {
+    if (!this.source) return nothing;
+    const l = this.#layout;
+    const upright = l.compact;
+    const w = upright ? 92 : 140;
+    const h = upright ? 80 : 38;
+    const x0 = (upright ? COL : (l.encoderCol - 1.5) * COL) - w / 2;
+    const y0 = upright ? 22 : WELL_Y - h / 2;
+    const halves = (["lead", "loop"] as const).map((kind, k) => {
+      const hw = upright ? w : w / 2;
+      const hh = upright ? h / 2 : h;
+      const x = upright ? x0 : x0 + k * hw;
+      const y = upright ? y0 + k * hh : y0;
+      const on = this.source === kind;
+      return svg`<g class=${`half${on ? " on" : ""}`} role="radio" tabindex=${on ? 0 : -1} aria-checked=${on ? "true" : "false"}
+          aria-label=${kind}
+          @pointerdown=${(e: PointerEvent) => {
+            if (e.button > 0) return;
+            e.preventDefault();
+            this.#fire("source", { kind });
+          }}
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key !== "Enter" && e.key !== " " && !e.key.startsWith("Arrow")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.#fire("source", { kind: e.key.startsWith("Arrow") ? (kind === "lead" ? "loop" : "lead") : kind });
+          }}>
+        <rect class="hit" x=${x} y=${y} width=${hw} height=${hh} />
+        ${on ? svg`<rect class="thumb" x=${x + 4} y=${y + 4} width=${hw - 8} height=${hh - 8} rx=${(Math.min(hw, hh) - 8) / 2} />` : nothing}
+        <text class="print" x=${x + hw / 2} y=${y + hh / 2 + 5} font-size="14" text-anchor="middle">${kind}</text>
+      </g>`;
+    });
+    return svg`<g class="source" role="radiogroup" aria-label="source">
+      <rect class="track" x=${x0} y=${y0} width=${w} height=${h} rx=${Math.min(w, h) / 2} />${halves}
+    </g>`;
   }
 
   #encoder(i: number) {
     const d = this.dials[i];
     if (!d) return nothing;
     const g = this.#gestures[i]!;
-    const cx = encoderX(i);
+    const l = this.#layout;
+    const cx = layoutEncoderX(l, i);
     const cy = WELL_Y;
     const colour = ENCODER_COLOURS[i]!;
+    const left = (l.encoderCol + 2 * i) * COL;
+    const led = this.leds[i];
+    const ledStyle = led ? `fill: ${led}` : "";
+    if (d.inert) {
+      const [ax, ay] = polar(cx, cy, WELL_R - 10, 0);
+      const [bx, by] = polar(cx, cy, WELL_R - 10, 180);
+      return svg`<g class="enc inert" aria-label=${`${colour} encoder: ${d.label}, not used here`} role="img">
+        <circle class="well" cx=${cx} cy=${cy} r=${WELL_R} />
+        <path class="rim" d=${arcPath(cx, cy, WELL_R - 5.5, -135, 135)} />
+        <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
+        <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
+        <path class="socket" d=${crossPath(cx, cy, 8, 4.6, 0)} />
+        <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" style=${ledStyle} />
+        <text class="print dim" x=${cx} y=${WELL_Y + WELL_R + 37} font-size="13" text-anchor="middle">${d.label}</text>
+      </g>`;
+    }
     const angle = knobAngle(BYTE_RANGE, d.value);
     const [ax, ay] = polar(cx, cy, WELL_R - 10, angle);
     const [bx, by] = polar(cx, cy, WELL_R - 10, angle + 180);
-    const left = (ENCODER_COL + 2 * i) * COL;
     return svg`<g class="enc" tabindex="0" role="slider" aria-label=${`${colour} encoder: ${d.label}`}
         aria-valuemin="0" aria-valuemax="255" aria-valuenow=${d.value} aria-valuetext=${d.display}
         @pointerdown=${g.down} @pointermove=${g.move} @pointerup=${g.up} @pointercancel=${g.up}
@@ -338,7 +515,7 @@ export class OzOpz extends LitElement {
       <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
       <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
       <path class="socket" d=${crossPath(cx, cy, 8, 4.6, angle)} />
-      <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" />
+      <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" style=${ledStyle} />
       <text class="value" x=${cx} y=${WELL_Y + WELL_R + 20} text-anchor="middle">${d.display}</text>
       <text class="print" x=${cx} y=${WELL_Y + WELL_R + 37} font-size="13" text-anchor="middle">${d.label}</text>
     </g>`;
@@ -370,6 +547,11 @@ export class OzOpz extends LitElement {
 
   #release = (e: PointerEvent) => {
     this.pressed = 0;
+    const hold = this.#holds.get(e.pointerId);
+    if (hold) {
+      this.#holds.delete(e.pointerId);
+      this.#fire(hold, { down: false });
+    }
     const was = this.#pointers.get(e.pointerId);
     if (was === undefined) return;
     this.#pointers.delete(e.pointerId);
@@ -378,10 +560,15 @@ export class OzOpz extends LitElement {
 
   /** One of the 24 playing keys: white on the bottom row, black on the seams of the middle row. */
   #playKey(index: number, black: boolean) {
-    const x = black ? (WHITE_COL + blackAfter(index) + 1) * COL : colX(WHITE_COL + WHITE_KEYS.indexOf(index));
+    const first = this.#firstKey();
+    const skip = first ? WHITE_KEYS.indexOf(first) : 0;
+    const x = black
+      ? (WHITE_COL + blackAfter(index) - skip + 1) * COL
+      : colX(WHITE_COL + WHITE_KEYS.indexOf(index) - skip);
     const y = black ? ROW_Y[1] : ROW_Y[2];
     const note = keyNote(index, this.octave, this.drum);
     const lit = this.held.includes(note);
+    const led = black ? undefined : this.keyLeds[index];
     const n = BLACK_KEYS.indexOf(index);
     const hit = black
       ? svg`<circle class="hit" cx=${x} cy=${y} r=${0.38 * COL} />`
@@ -393,15 +580,32 @@ export class OzOpz extends LitElement {
         @pointerleave=${(e: PointerEvent) => this.#keyLeave(e, index)}>
       ${hit}
       <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
-      ${black ? svg`<text x=${x} y=${y + 5.5} text-anchor="middle">${(n + 1) % 10}</text>` : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
+      ${black ? svg`<text x=${x} y=${y + 5.5} text-anchor="middle">${(n + 1) % 10}</text>` : svg`<circle class=${`led${led ? ` ${led}` : ""}`} cx=${x} cy=${y} r="2.6" />`}
     </g>`;
+  }
+
+  /** The first key drawn: 0, or the half `keyBase` picks when compact. */
+  #firstKey(): number {
+    return this.#layout.compact && this.keyBase >= 12 ? 12 : 0;
+  }
+
+  /** The playing keys drawn: all 24, or the 12 of one octave when compact. */
+  #drawnKeys(): number[] {
+    const first = this.#firstKey();
+    return Array.from({ length: this.#layout.keys }, (_, i) => first + i);
   }
 
   /** − and +: the octave, as on the device (their mark lights while the octave is below or above 0). */
   #octaveKey(delta: -1 | 1) {
     const x = colX(delta < 0 ? 0 : 1);
     const y = ROW_Y[2];
-    const on = delta < 0 ? this.octave < 0 : this.octave > 0;
+    const on = this.marks
+      ? delta < 0
+        ? this.marks.minus
+        : this.marks.plus
+      : delta < 0
+        ? this.octave < 0
+        : this.octave > 0;
     const lit = this.pressed === delta;
     const press = () => {
       this.pressed = delta;
@@ -429,31 +633,77 @@ export class OzOpz extends LitElement {
     </g>`;
   }
 
-  /** Every key that doesn't play here: the track keys, record / play / stop, shift. */
-  #inertKeys() {
-    const keys: Array<readonly [number, number, Mark | null]> = [];
-    for (let c = 1; c < COLUMNS; c++) keys.push([c, 0, null]);
-    keys.push(...LEFT_KEYS);
-    return keys.map(([c, row, m]) => {
+  /** The 16 step keys on the top row: their LEDs, live with `controls` (`step` {index}). */
+  #stepKeys() {
+    const l = this.#layout;
+    const r = stepRadius(l, KEY_R);
+    return Array.from({ length: STEP_KEYS }, (_, i) => {
+      const x = stepX(l, i);
+      const y = ROW_Y[0];
+      const led = this.steps[i];
+      const ledR = l.compact ? 2.2 : 2.6;
+      const dot = svg`<circle class=${`led${led ? " on" : ""}`} cx=${x} cy=${y} r=${ledR} style=${led ? `fill: ${led}` : ""} />`;
+      if (!this.controls) {
+        return svg`<g class="key off" aria-hidden="true"><circle class="cap" cx=${x} cy=${y} r=${r} />${dot}</g>`;
+      }
+      return svg`<g class="key off ctl" role="button" tabindex="-1" aria-label=${`step ${i + 1}`}
+          @pointerdown=${(e: PointerEvent) => {
+            if (e.button > 0) return;
+            e.preventDefault();
+            this.#fire("step", { index: i });
+          }}>
+        <circle class="hit" cx=${x} cy=${y} r=${r + 4} />
+        <circle class="cap" cx=${x} cy=${y} r=${r} />${dot}
+      </g>`;
+    });
+  }
+
+  /** track, record, play, stop and shift: drawn, and live with `controls` (record stays inert). */
+  #leftKeys() {
+    return LEFT_KEYS.map(([c, row, m]) => {
       const x = colX(c);
-      const y = ROW_Y[row as 0 | 1 | 2];
-      return svg`<g class="key off" aria-hidden="true">
-        <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
-        ${m ? mark(x, y, m) : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
+      const y = ROW_Y[row];
+      const live = this.controls && m !== "record";
+      const lit =
+        (m === "track" && this.trackHeld) || (m === "shift" && this.shiftHeld) || (m === "stop" && this.pressed === 2);
+      const on = m === "play" && this.playing;
+      const cap = svg`<circle class="cap" cx=${x} cy=${y} r=${KEY_R} />${mark(x, y, m)}`;
+      if (!live) return svg`<g class="key off" aria-hidden="true">${cap}</g>`;
+      const down = (e: PointerEvent) => {
+        if (e.button > 0) return;
+        e.preventDefault();
+        if (m === "track" || m === "shift") {
+          this.#holds.set(e.pointerId, m);
+          this.#fire(m, { down: true });
+        } else {
+          if (m === "stop") this.pressed = 2;
+          this.#fire(m, {});
+        }
+      };
+      return svg`<g class=${`key off ctl${lit ? " lit" : ""}${on ? " on" : ""}`} role="button" tabindex="-1"
+          aria-label=${m} aria-pressed=${m === "play" ? (this.playing ? "true" : "false") : nothing}
+          @pointerdown=${down}>
+        <circle class="hit" cx=${x} cy=${y} r=${KEY_R + 6} />${cap}
       </g>`;
     });
   }
 
   render() {
-    const seams = Array.from(
-      { length: COLUMNS - 1 },
-      (_, k) => svg`<line class="seam" x1=${(k + 1) * COL} y1=${BAND_H} x2=${(k + 1) * COL} y2=${DEVICE_H} />`,
+    const l = this.#layout;
+    const top = (ROW_Y[0] + ROW_Y[1]) / 2;
+    const seams = Array.from({ length: l.columns - 1 }, (_, k) =>
+      l.compact && k > 0
+        ? svg`<line class="seam" x1=${(k + 1) * COL} y1=${top} x2=${(k + 1) * COL} y2=${DEVICE_H} />`
+        : svg`<line class="seam" x1=${(k + 1) * COL} y1=${BAND_H} x2=${(k + 1) * COL} y2=${DEVICE_H} />`,
     );
-    return html`<svg viewBox=${`0 0 ${DEVICE_W} ${DEVICE_H}`} role="group" aria-label=${`OP-Z: ${this.engine}`}>
-      <rect class="body" x="0.75" y="0.75" width=${DEVICE_W - 1.5} height=${DEVICE_H - 1.5} />
-      <line class="seam" x1="0" y1=${BAND_H} x2=${DEVICE_W} y2=${BAND_H} />
-      ${seams} ${this.#band()} ${this.#inertKeys()} ${this.#octaveKey(-1)} ${this.#octaveKey(1)}
-      ${WHITE_KEYS.map((i) => this.#playKey(i, false))} ${BLACK_KEYS.map((i) => this.#playKey(i, true))}
+    const keys = this.#drawnKeys();
+    return html`<svg viewBox=${`0 0 ${l.width} ${DEVICE_H}`} role="group" aria-label=${`OP-Z: ${this.engine}`}>
+      <rect class="body" x="0.75" y="0.75" width=${l.width - 1.5} height=${DEVICE_H - 1.5} />
+      <line class="seam" x1="0" y1=${BAND_H} x2=${l.width} y2=${BAND_H} />
+      ${l.compact ? svg`<line class="seam" x1=${COL} y1=${top} x2=${l.width} y2=${top} />` : nothing}
+      ${seams} ${this.#band()} ${this.#stepKeys()} ${this.#leftKeys()} ${this.#octaveKey(-1)} ${this.#octaveKey(1)}
+      ${WHITE_KEYS.filter((i) => keys.includes(i)).map((i) => this.#playKey(i, false))}
+      ${BLACK_KEYS.filter((i) => keys.includes(i)).map((i) => this.#playKey(i, true))}
     </svg>`;
   }
 }

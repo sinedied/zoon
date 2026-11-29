@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FileLoop, GrooveLoop } from "../src/audio/loop.ts";
+import { FileLoop, GrooveLoop, grooveGain } from "../src/audio/loop.ts";
 
 const BEAT_120 = 22050;
 
@@ -67,5 +67,16 @@ describe("the loop", () => {
     const out = new Int32Array(8);
     f.fill(out);
     expect([...out].map((v) => Math.round((v / 2 ** 31) * 10) / 10)).toEqual([0, 0, 0.5, 0.5, -0.5, -0.5, 0, 0]);
+  });
+
+  it("peaks at the level asked for: -6 dBFS as a source on the OP-Z", () => {
+    const loop = new GrooveLoop(120);
+    const block = new Int32Array(128);
+    let peak = 0;
+    for (let at = 0; at < 8 * BEAT_120; at += 64) {
+      loop.fill(block, grooveGain(-6));
+      for (const v of block) peak = Math.max(peak, Math.abs(v));
+    }
+    expect(20 * Math.log10(peak / 2 ** 31)).toBeCloseTo(-6, 1);
   });
 });

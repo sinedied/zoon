@@ -159,7 +159,8 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 ## Layout
 
 - Mobile first: one sticky top navbar at every width (wordmark, the tabs device, engines and about, the connection
-  status dot), content max 1120px, the dock fixed at the bottom while something runs or is pending.
+  status dot), content max 1120px, the dock fixed at the bottom while something runs or is pending, the player
+  above it while an engine is tried.
 - Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
   slots.
 - Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects;
@@ -263,7 +264,22 @@ surface chips as wide as their share of 0–255, each a zone's name and range (a
 every range drops under its name once one chip can't hold both; on a page narrower than 400px the strip runs under
 the name too). An index of icons sits on top;
 `#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the
-sound (never TE's art).
+sound (never TE's art). The spec's last row is **try it** (a full-width row button, a play triangle), the ink band
+"playing" while that engine is tried: a second press closes the player.
+
+### The player (engines page, signature)
+Trying an engine docks an OP-Z at the bottom, the dock's paper panel with its upward shadow and 14px top corners,
+above the job dock when both show; leaving the engines page closes it. A header row (the engine's name, its kind,
+a line of keyboard help in ink-3 kbd chips on wide pointer screens, an error in words beside a red dot, close ×),
+then the OP-Z drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of the window: the
+OP-Z is all there is, no other control. Its lights behave as the device's: each encoder's LED in its page's colour
+(white sound, green envelope, purple lfo, orange mix), unlit on the hold-track page but note style's in its mode's
+dial colour; with track held, the presets' white keys lit (the loaded one blinking) and the current track's step key
+(an effect's lead dim beside it); the playhead white on the step keys while the sequencer runs, a tape step holding a
+key red; a held key lit; − and + marks lit off octave 0; play lit while playing. An effect gets a lead | loop switch
+printed in the band left of the encoders (the source playing lit white). Under 700px of dock the OP-Z is its compact
+half: one octave (− and + pick a drum kit's or the tape's half), the 16 step keys squeezed over the top row, the
+switch upright.
 
 ### Dial glyph and key map
 The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket), always flat, at 20–44px; an empty dashed ring is

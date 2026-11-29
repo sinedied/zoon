@@ -7,9 +7,10 @@
  *   `npm run opz -- build`), so a fresh build can be tried on an OP-Z; so are the test engines of
  *   `dev/engines/test/` (they share one probe identity: the newest build wins).
  *
- * Each entry also carries the engine's `icon.svg` and its row of the status table in `engines/README.md` (its status
- * and the row's place), for the engines page. Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a
- * bad one fails the build.
+ * Each entry also carries the engine's `icon.svg`, its row of the status table in `engines/README.md` (its status
+ * and the row's place) and its WebAssembly build for the engines page's player: `dist/<name>.wasm` (written by `opz
+ * catalog`), on the dev server the lab's `build/wasm/` module when it is newer (an effect's with its source synth
+ * linked in). Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
  */
 
 import { createHash } from "node:crypto";
@@ -27,6 +28,8 @@ import {
 import type { Plugin } from "vite";
 
 const VIRTUAL_ID = "virtual:zoon-catalog";
+/** The synth an effect's module links in as its source (packages/cli/src/engine/wasm.ts PLAYER_SOURCE). */
+const PLAYER_SOURCE = "supasaw";
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
 
 function firstParagraph(markdown: string): string | undefined {
@@ -57,9 +60,21 @@ interface Found {
 }
 
 /** The files `dir`'s entry is read from: a rebuilt binary or saved presets must reach the app, not only plug.json. */
-function sources(dir: string, manifest: EngineManifest, enginePath: string): string[] {
+function sources(dir: string, manifest: EngineManifest, enginePath: string, wasmPath?: string): string[] {
   const optional = ["icon.svg", "README.md"].map((f) => join(dir, f)).filter((f) => existsSync(f));
-  return [join(dir, "plug.json"), join(dir, manifest.presets ?? "presets.json"), enginePath, ...optional];
+  const wasm = wasmPath ? [wasmPath] : [];
+  return [join(dir, "plug.json"), join(dir, manifest.presets ?? "presets.json"), enginePath, ...optional, ...wasm];
+}
+
+/**
+ * The player's module of the engine in `dir`: `dist/<name>.wasm`, or with `includeBuilds` the lab's build of it
+ * (`build/wasm/<name>.wasm`, an effect's `<name>+supasaw.wasm`) when that one is newer.
+ */
+function findWasm(dir: string, manifest: EngineManifest, includeBuilds: boolean): string | undefined {
+  const dist = join(dir, "dist", `${manifest.name}.wasm`);
+  const lab = join(dir, "build", "wasm", `${manifest.name}${manifest.kind === "fx" ? `+${PLAYER_SOURCE}` : ""}.wasm`);
+  const found = [dist, ...(includeBuilds ? [lab] : [])].filter((f) => existsSync(f));
+  return found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 }
 
 /** Its row of the status table in `engines/README.md`: the engine's status and the row's place. */
@@ -76,6 +91,7 @@ function entryFrom(
   enginePath: string,
   label: string | null,
   row?: Row,
+  wasmPath?: string,
 ): CatalogEntry {
   const engine = readFileSync(enginePath);
   const report = verifyEngine(new Uint8Array(engine), manifest);
@@ -96,6 +112,10 @@ function entryFrom(
   if (row?.status) entry.status = row.status;
   if (row) entry.order = row.order;
   if (label) entry.label = label;
+  if (wasmPath) {
+    entry.wasm = readFileSync(wasmPath).toString("base64");
+    if (manifest.kind === "fx") entry.wasmSource = PLAYER_SOURCE;
+  }
   return entry;
 }
 
@@ -144,12 +164,13 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
     if (!enginePath) continue;
     const label = enginePath === built ? "dev build" : null;
-    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name));
+    const wasm = findWasm(dir, manifest, !!options.includeBuilds);
+    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name), wasm);
     found.push({
       entry,
       folder: dir,
       mtimeMs: statSync(enginePath).mtimeMs,
-      files: sources(dir, manifest, enginePath),
+      files: sources(dir, manifest, enginePath, wasm),
     });
   }
   return found;
@@ -184,7 +205,8 @@ export function readCatalog(enginesDir: string, options: CatalogOptions = {}): C
   return find(enginesDir, options).map((f) => f.entry);
 }
 
-const SOURCE = /^(README\.md|[^/]+\/([^/]+\.json|icon\.svg|README\.md)|[^/]+\/(build|dist)\/[^/]+\.engine)$/;
+const SOURCE =
+  /^(README\.md|[^/]+\/([^/]+\.json|icon\.svg|README\.md)|[^/]+\/(build|dist)\/[^/]+\.(engine|wasm)|[^/]+\/build\/wasm\/[^/+]+(\+supasaw)?\.wasm)$/;
 
 /** Whether `file`, in one of `dirs`, is a file the catalog reads or would read once it exists. */
 export function isCatalogSource(file: string, dirs: readonly string[]): boolean {

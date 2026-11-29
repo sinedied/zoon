@@ -1,12 +1,14 @@
 import { css, html, LitElement } from "lit";
 import { loadDisclaimerAccepted, loadUnlocked, saveDisclaimerAccepted, saveUnlocked } from "../services/prefs.ts";
 import { app } from "../state/app.ts";
+import { player } from "../state/player.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
 import { navIcons } from "./icons.ts";
 import type { OzIntro } from "./oz-intro.ts";
 import "./oz-connection.ts";
 import "./oz-dock.ts";
+import "./oz-player.ts";
 import "./oz-intro.ts";
 import "./oz-logo.ts";
 import "./oz-sheet.ts";
@@ -134,7 +136,7 @@ export class OzApp extends LitElement {
         width: 100%;
         max-width: 1120px;
         margin: 0 auto;
-        padding: var(--s5) var(--s4) calc(var(--s7) + var(--dock-h, 0px));
+        padding: var(--s5) var(--s4) calc(var(--s7) + var(--dock-h, 0px) + var(--player-h, 0px));
       }
       .toast {
         position: fixed;
@@ -196,7 +198,7 @@ export class OzApp extends LitElement {
           font-size: var(--text-md);
         }
         main {
-          padding: var(--s6) var(--s6) calc(var(--s8) + var(--dock-h, 0px));
+          padding: var(--s6) var(--s6) calc(var(--s8) + var(--dock-h, 0px) + var(--player-h, 0px));
         }
       }
       /* the labels don't fit: the tabs become icons, their labels left to screen readers and tooltips */
@@ -245,6 +247,7 @@ export class OzApp extends LitElement {
 
   #onHash = () => {
     this.route = parseRoute(location.hash);
+    if (this.route.view !== "engines") player.close();
     scrollTo({ top: 0 });
   };
 
@@ -267,6 +270,10 @@ export class OzApp extends LitElement {
 
   #onDockSize = (e: CustomEvent<number>) => {
     this.style.setProperty("--dock-h", `${Math.ceil(e.detail)}px`);
+  };
+
+  #onPlayerSize = (e: CustomEvent<number>) => {
+    this.style.setProperty("--player-h", `${Math.ceil(e.detail)}px`);
   };
 
   #view() {
@@ -321,6 +328,7 @@ export class OzApp extends LitElement {
       <div class="shell">
         <main>${this.#view()}</main>
       </div>
+      <oz-player @player-size=${this.#onPlayerSize}></oz-player>
       <oz-dock .changes=${current === "device"} @dock-size=${this.#onDockSize}></oz-dock>
       <oz-connection sheet></oz-connection>
       ${this.#disclaimer()}

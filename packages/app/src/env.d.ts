@@ -8,3 +8,8 @@ declare module "virtual:zoon-catalog" {
   const catalog: CatalogEntry[];
   export default catalog;
 }
+
+declare module "virtual:player-worklet" {
+  /** The URL of the engines page player's AudioWorklet module. */
+  export function workletUrl(): string;
+}

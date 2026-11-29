@@ -276,6 +276,13 @@ export interface CatalogEntry {
   order?: number;
   /** Dev server only: where an unreleased binary comes from ("dev build", "test engine host_probe"). */
   label?: string;
+  /**
+   * Base64 of the engine linked with zoon's model of the OP-Z host as WebAssembly (`dist/<name>.wasm`, opz wasm
+   * --dist): what the engines page plays when you try the engine.
+   */
+  wasm?: string;
+  /** The synth an effect's module plays into it (its lead source, websim's ws_source), by name: "supasaw". */
+  wasmSource?: string;
 }
 
 export const ENGINE_NAME_RE = /^[a-z][a-z0-9_]{1,23}$/;

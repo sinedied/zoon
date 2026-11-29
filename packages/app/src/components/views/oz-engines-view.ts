@@ -1,5 +1,5 @@
 import catalog from "virtual:zoon-catalog";
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement, nothing, svg } from "lit";
 import {
   docSections,
   documented,
@@ -14,6 +14,7 @@ import {
   type PageView,
   type ParamView,
 } from "../../services/engine-docs.ts";
+import { player } from "../../state/player.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-dial.ts";
 
@@ -50,6 +51,10 @@ export class OzEnginesView extends LitElement {
   static properties = { engine: { type: String } };
   /** The engine the route points at. */
   declare engine: string;
+
+  /** The engine tried: the page re-renders when it changes, not on every key the player plays. */
+  #trying: string | null = player.store.value.name;
+  #unsubscribe: (() => void) | null = null;
 
   static styles = [
     base,
@@ -224,6 +229,21 @@ export class OzEnginesView extends LitElement {
         width: 1.5em;
         height: 2px;
         background: var(--ink-3);
+      }
+      /* try it: the OP-Z docks under the page and plays it */
+      .spec .try {
+        border: 0;
+        border-top: 1px solid var(--rule-strong);
+        border-radius: 0;
+        justify-content: flex-start;
+        padding: 0 var(--s3);
+      }
+      .spec .try svg {
+        flex: none;
+      }
+      .spec .try[aria-pressed="true"] {
+        background: var(--key);
+        color: var(--key-ink);
       }
       .art {
         -webkit-mask: var(--icon) center / contain no-repeat;
@@ -625,10 +645,17 @@ export class OzEnginesView extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.#resize.observe(this);
+    this.#unsubscribe = player.store.subscribe((s) => {
+      if (s.name === this.#trying) return;
+      this.#trying = s.name;
+      this.requestUpdate();
+    });
   }
 
   disconnectedCallback(): void {
     this.#resize.disconnect();
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
     super.disconnectedCallback();
   }
 
@@ -823,6 +850,22 @@ export class OzEnginesView extends LitElement {
       : html`<span class="knob unused ${first}"><span class="bar"></span><span class="visually-hidden">${label} unused</span></span>`;
   }
 
+  /** Try: the OP-Z docks under the page and plays the engine (again: closes it). */
+  #try(name: string) {
+    if (!player.playable(name)) return nothing;
+    const on = this.#trying === name;
+    return html`<button
+      class="btn try"
+      aria-pressed=${on ? "true" : "false"}
+      @click=${(e: MouseEvent) => (on ? player.close() : void player.open(name, e.getModifierState("CapsLock")))}
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        ${on ? svg`<rect x="2" y="2" width="8" height="8" fill="currentColor" />` : svg`<path d="M3 1.5 10.5 6 3 10.5Z" fill="currentColor" />`}
+      </svg>
+      ${on ? "playing" : "try it"}
+    </button>`;
+  }
+
   #engine(v: EngineDocView) {
     return html`<article id="engine-${v.name}" aria-labelledby="name-${v.name}">
       <div class="spec">
@@ -831,7 +874,7 @@ export class OzEnginesView extends LitElement {
         ${this.#art(v.icon, `${v.name} icon`)}
         <div class="dial first"><oz-dial colour=${v.p1 ? "green" : ""} size="44"></oz-dial></div>
         <div class="dial"><oz-dial colour=${v.p2 ? "blue" : ""} size="44"></oz-dial></div>
-        ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")}
+        ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")} ${this.#try(v.name)}
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>
