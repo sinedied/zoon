@@ -28,17 +28,46 @@ export interface DialView {
 const KEY_R = 16;
 const WELL_Y = 54;
 const WELL_R = 44;
-/** Glyphs printed on the keys of the first three columns: [column, row, glyph]. */
-const LEFT_KEYS: ReadonlyArray<readonly [number, number, string]> = [
-  [0, 0, "I"],
-  [0, 1, "•"],
-  [1, 1, "▷"],
-  [2, 1, "□"],
-  [2, 2, "↑"],
+type Mark = "track" | "record" | "play" | "stop" | "shift" | "minus" | "plus";
+/**
+ * The marks printed on the keys of the first three columns, as on the production OP-Z (measured on its top view,
+ * scaled to the drawing's keys, r 16), centred on the key.
+ */
+const MARKS: Record<Mark, ReturnType<typeof svg>> = {
+  track: svg`<path d="M-5.8 -5.1h11.6M-5.8 5.1h11.6M0 -5.1v10.2" />`,
+  record: svg`<circle class="dot" r="2.9" />`,
+  play: svg`<path d="M-4.15 -5.2L4.9 0L-4.15 5.2Z" />`,
+  stop: svg`<path d="M-5.1 -5.1h10.2v10.2h-10.2Z" />`,
+  shift: svg`<path d="M-5 -0.4L0 -5.7L5 -0.4M0 -5.7V5.9" />`,
+  minus: svg`<path d="M-6.7 0h13.4" />`,
+  plus: svg`<path d="M-6.7 0h13.4M0 -6.7v13.4" />`,
+};
+/** The inert keys' marks: [column, row, mark] (− and + are the octave keys). */
+const LEFT_KEYS: ReadonlyArray<readonly [number, number, Mark]> = [
+  [0, 0, "track"],
+  [0, 1, "record"],
+  [1, 1, "play"],
+  [2, 1, "stop"],
+  [2, 2, "shift"],
+];
+/**
+ * The top edge's prints over columns 1–4, as on the production OP-Z (measured; from the column's centre and the
+ * band's top): project, mixer, tempo (a metronome), screen.
+ */
+const BAND_MARKS = [
+  svg`<path d="M-3.1 24.2V13.2H0.6A3.1 3.1 0 0 1 0.6 19.4H-3.1" />`,
+  svg`<path d="M-3.4 24.2V16.9M0 24.2V12.4M3.4 24.2V14.6M6.75 24.2V19.7" />`,
+  svg`<path stroke-width="1.5" d="M-1.3 13.2H1.3L4 23.8H-4ZM0.2 21.6L7.2 13.8" />
+    <circle class="dot" cx="7.2" cy="13.8" r="1.7" />`,
+  svg`<path d="M-6.05 14.9h12.4v7.05h-12.4Z" />`,
 ];
 
+const mark = (x: number, y: number, m: Mark) =>
+  svg`<g class="mark" transform=${`translate(${x} ${y})`}>${MARKS[m]}</g>`;
+
 /**
- * The OP-Z, drawn after TE's top view, minimal: the dark grey body, the speaker grille and "OP-Z" in the top band,
+ * The OP-Z, drawn after TE's top view, minimal: the dark grey body, the speaker grille and the top edge's prints in
+ * the top band (no name: the page says which engine plays),
  * the four encoders in their wells (green P1, blue P2, yellow filter, red resonance) with their value and name under
  * them, and the 17 × 3 keys. The encoders turn like every knob (drag, wheel, arrows, double click to reset); the 14
  * white keys and the 10 numbered black keys play (lit while held, from any input), − and + change the octave; the
@@ -88,6 +117,8 @@ export class WbOpz extends LitElement {
         --print: #b7b9bc;
         --well: #2c2d30;
         --well-edge: #18191b;
+        /* the prints on the keys and the top edge */
+        --mark: #c9c8cd;
         --lit: #f4f4f3;
         --value: #f1f1ef;
       }
@@ -115,23 +146,23 @@ export class WbOpz extends LitElement {
         font-weight: 600;
         letter-spacing: 0.04em;
       }
-      .glyph {
-        stroke: var(--print);
-        stroke-width: 1.6;
+      .mark {
         fill: none;
-        stroke-linecap: round;
-        stroke-linejoin: round;
+        stroke: var(--mark);
+        stroke-width: 1.4;
+        stroke-linecap: butt;
+        stroke-linejoin: miter;
+        pointer-events: none;
+      }
+      .mark.band {
+        stroke-width: 1.7;
+      }
+      .mark .dot {
+        fill: var(--mark);
+        stroke: none;
       }
       .grille {
         fill: #1d1e20;
-      }
-      .wordmark {
-        fill: var(--print);
-        font-family: var(--font);
-        font-stretch: 87.5%;
-        font-weight: 700;
-        font-size: 13px;
-        letter-spacing: 0.02em;
       }
       .enc {
         cursor: ns-resize;
@@ -215,11 +246,6 @@ export class WbOpz extends LitElement {
         font-size: 15px;
         pointer-events: none;
       }
-      .key.off text,
-      .key.oct text {
-        fill: var(--print);
-        font-weight: 500;
-      }
       .key.lit circle.cap {
         fill: var(--lit);
       }
@@ -229,9 +255,13 @@ export class WbOpz extends LitElement {
       .key.lit text {
         fill: #111214;
       }
-      .key.oct.on text {
-        fill: var(--lit);
-        font-weight: 700;
+      /* − or + while the octave is below or above 0 */
+      .key.oct.on .mark {
+        stroke: var(--lit);
+        stroke-width: 1.8;
+      }
+      .key.lit .mark {
+        stroke: #111214;
       }
       .key.play,
       .key.oct {
@@ -279,15 +309,9 @@ export class WbOpz extends LitElement {
       for (let k = 0; k < 4; k++)
         dots.push(svg`<circle class="grille" cx=${104 + k * 11} cy=${60 + row * 11} r="2.2" />`);
     }
-    // the top edge's keys, printed above columns 2–5: project, mixer, tempo, screen
-    const y = 18;
-    const top = svg`
-      <text class="print" x=${colX(1)} y=${y + 5} font-size="14" text-anchor="middle">P</text>
-      <path class="glyph" d=${`M ${colX(2) - 5} ${y + 5} v -7 M ${colX(2) - 1.7} ${y + 5} v -11 M ${colX(2) + 1.7} ${y + 5} v -5 M ${colX(2) + 5} ${y + 5} v -9`} />
-      <path class="glyph" d=${`M ${colX(3) - 5} ${y + 5} L ${colX(3) - 2} ${y - 6} L ${colX(3) + 2} ${y - 6} L ${colX(3) + 5} ${y + 5} Z M ${colX(3)} ${y + 1} L ${colX(3) + 5} ${y - 7}`} />
-      <rect class="glyph" x=${colX(4) - 6} y=${y - 4} width="12" height="8" rx="1" />`;
+    // the top edge's keys, printed above columns 1–4: project, mixer, tempo, screen
+    const top = BAND_MARKS.map((m, i) => svg`<g class="mark band" transform=${`translate(${colX(i + 1)} 0)`}>${m}</g>`);
     return svg`${top}${dots}
-      <text class="wordmark" x="21" y=${BAND_H - 14}>OP-Z</text>
       ${[0, 1, 2, 3].map((i) => svg`<line class="seam" x1=${(ENCODER_COL + 2 * i) * COL} y1="0" x2=${(ENCODER_COL + 2 * i) * COL} y2=${BAND_H} />`)}
       ${[0, 1, 2, 3].map((i) => this.#encoder(i))}`;
   }
@@ -373,7 +397,7 @@ export class WbOpz extends LitElement {
     </g>`;
   }
 
-  /** − and +: the octave, as on the device (their glyph lights while the octave is below or above 0). */
+  /** − and +: the octave, as on the device (their mark lights while the octave is below or above 0). */
   #octaveKey(delta: -1 | 1) {
     const x = colX(delta < 0 ? 0 : 1);
     const y = ROW_Y[2];
@@ -401,21 +425,21 @@ export class WbOpz extends LitElement {
         }}>
       <rect class="hit" x=${x - COL / 2} y=${ROW_Y[1] + 0.37 * COL} width=${COL} height=${DEVICE_H - ROW_Y[1] - 0.37 * COL} />
       <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
-      <text x=${x} y=${y + 5.5} text-anchor="middle" font-size="18">${delta < 0 ? "−" : "+"}</text>
+      ${mark(x, y, delta < 0 ? "minus" : "plus")}
     </g>`;
   }
 
   /** Every key that doesn't play here: the track keys, record / play / stop, shift. */
   #inertKeys() {
-    const keys = [];
-    for (let c = 0; c < COLUMNS; c++) keys.push([c, 0, c === 0 ? "I" : ""] as const);
-    for (const k of LEFT_KEYS) if (k[1] > 0) keys.push(k);
-    return keys.map(([c, row, glyph]) => {
+    const keys: Array<readonly [number, number, Mark | null]> = [];
+    for (let c = 1; c < COLUMNS; c++) keys.push([c, 0, null]);
+    keys.push(...LEFT_KEYS);
+    return keys.map(([c, row, m]) => {
       const x = colX(c);
       const y = ROW_Y[row as 0 | 1 | 2];
       return svg`<g class="key off" aria-hidden="true">
         <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
-        ${glyph ? svg`<text x=${x} y=${y + 5} text-anchor="middle" font-size="14">${glyph}</text>` : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
+        ${m ? mark(x, y, m) : svg`<circle class="led" cx=${x} cy=${y} r="2.6" />`}
       </g>`;
     });
   }

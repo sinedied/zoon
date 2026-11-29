@@ -63,10 +63,10 @@ Top to bottom, in one column on a phone:
   (labels, units, decimals; a yellow dot marks a cell changed from plug.json), reset row and reset table; under them
   how many cells differ and **save as defaults**, which writes the tables into plug.json (the tweaks stay as they
   are). Edits reach the engine live (`ws_table`), as tweaks do.
-- **The OP-Z**, drawn after TE's top view: the four encoders are P1 (green), P2 (blue), filter (yellow) and resonance
-  (red) of the engine's track, with their value and name; the 14 white keys and the 10 numbered black keys play (lit
-  while held, from any input); − and + change the octave (their glyph lights while it is below or above 0); the other
-  keys are drawn and do nothing. On a narrow screen the device keeps its size and its left side is cut off.
+- **The OP-Z**, drawn after TE's top view (the production unit's key marks and top-edge prints, no name on it): the
+  four encoders are P1 (green), P2 (blue), filter (yellow) and resonance (red) of the engine's track, with their value
+  and name; the 14 white keys and the 10 numbered black keys play (lit while held, from any input); − and + change the
+  octave (their mark lights while it is below or above 0); the other keys are drawn and do nothing. On a narrow screen the device keeps its size and its left side is cut off.
 - **envelope, lfo, mix:** three rows of four knobs, each column under its encoder and in its colour, as the OP-Z's
   pages: attack, decay, sustain, release; LFO depth (off at 124–130), speed (synced below 128, free above), target
   and shape (detents through the eight targets and TE's twelve shapes: sine, triangle, square, saw, random, gyro
