@@ -13,6 +13,11 @@
 
 #include <stdint.h>
 
+#if defined(__bfin__) && defined(OPZ_DIAG_OS)
+/* A diagnostic build of an engine whose slot is full: everything at -Os, to make room for a wrapper below. */
+#pragma GCC optimize("Os")
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -189,18 +194,18 @@ typedef struct OpzExportTable {
 
 /* The last line of every engine: OPZ_EXPORTS_INSTRUMENT(); or OPZ_EXPORTS_FX();. Expands to nothing on the host. */
 #if defined(__bfin__)
-#define OPZ_EXPORT_TABLE_(NAME, FN)                                                                              \
+#define OPZ_EXPORT_TABLE_(INIT, NAME, FN)                                                                        \
     __attribute__((section(".opz_exports"), used)) const OpzExportTable opz_exports = {                        \
         OPZ_EXPORT_MAGIC0, OPZ_EXPORT_MAGIC1,                                                                    \
-        { { "initModule", (const void *)initModule }, { "init", (const void *)init },                            \
+        { { "initModule", (const void *)initModule }, { "init", (const void *)INIT },                            \
           { "onNoteOn", (const void *)onNoteOn }, { "onNoteOff", (const void *)onNoteOff },                      \
           { NAME, (const void *)FN } },                                                                          \
         { 0, 0 } }
 #else
-#define OPZ_EXPORT_TABLE_(NAME, FN) typedef int opz_exports_unused_
+#define OPZ_EXPORT_TABLE_(INIT, NAME, FN) typedef int opz_exports_unused_
 #endif
-#define OPZ_EXPORTS_INSTRUMENT() OPZ_EXPORT_TABLE_("render", render)
-#define OPZ_EXPORTS_FX()         OPZ_EXPORT_TABLE_("renderFX", renderFX)
+#define OPZ_EXPORTS_INSTRUMENT() OPZ_EXPORT_TABLE_(init, "render", render)
+#define OPZ_EXPORTS_FX()         OPZ_EXPORT_TABLE_(OPZ_FX_INIT_, "renderFX", OPZ_FX_RENDER_)
 
 /* ---- fixed-point helpers: one to six Blackfin instructions each, the same bits on the host ------------------- */
 
@@ -245,6 +250,81 @@ static inline void opz_clear(void *p, uint32_t bytes)
 
 #ifdef __cplusplus
 }
+#endif
+
+/* ---- diagnostic builds of an effect (opz build --define NAME[=V]; dev/sdk/README.md § Diagnostic builds) ------- */
+
+#if defined(__bfin__) && defined(OPZ_DIAG_BYPASS)
+/* The plug is there and does nothing: init and renderFX return at once (out silent; on master the mix untouched). */
+static void opz_diag_init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
+{
+    (void)state; (void)track; (void)arg2; (void)mem; (void)scratch;
+}
+
+static void opz_diag_render(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
+                            fract32 gain)
+{
+    (void)params; (void)pitchBend; (void)state; (void)in; (void)gain;
+    if (out)
+        for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = 0;
+}
+#define OPZ_FX_INIT_   opz_diag_init
+#define OPZ_FX_RENDER_ opz_diag_render
+#elif defined(__bfin__) && (defined(OPZ_DIAG_TRIP) || defined(OPZ_DIAG_STACK))
+/* The effect as built, watched; the first block that trips stops it (as at P1 0: the mix passes) and beeps until
+ * the OP-Z restarts, a group of beeps every 5.4 s (with the plug selected):
+ * - OPZ_DIAG_TRIP=N: each renderFX timed; over N cycles per sample: low beeps, one per 100 cycles per sample.
+ * - OPZ_DIAG_STACK=N: one block in 16 (by the cycle counter), the free part of the OS's interrupt stack painted
+ *   before the call and read back after it (nested interrupts during the call included); under N bytes left unused:
+ *   high beeps, one per 256 bytes left, at least one. */
+#define OPZ_DIAG_ISR_STACK_ 0x11800000u /* the bottom of the OS's interrupt stack (top 0x11801ff8, L1 data) */
+
+static uint32_t opz_diag_trip_;
+
+__attribute__((noinline, optimize("Os"))) static void opz_diag_render(const uint32_t *params, fract32 pitchBend,
+                                                                      void *state, const fract32 *in, fract32 *out,
+                                                                      fract32 gain)
+{
+    uint32_t trip = opz_diag_trip_, c;
+    if (!trip) {
+#if defined(OPZ_DIAG_STACK)
+        uint32_t sp, *p = (uint32_t *)OPZ_DIAG_ISR_STACK_, *end;
+        __asm__ volatile("%0 = SP;\n\t%1 = CYCLES;" : "=d"(sp), "=d"(c));
+        end = (c & 0xf000u) || sp - OPZ_DIAG_ISR_STACK_ > 0x2000u ? p : (uint32_t *)((sp - 64) & ~3u); /* 1 in 16 */
+        while (p < end) *(volatile uint32_t *)p++ = 0x51ac5eedu;
+#endif
+#if defined(OPZ_DIAG_TRIP)
+        uint32_t t0;
+        __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
+#endif
+        renderFX(params, pitchBend, state, in, out, gain);
+#if defined(OPZ_DIAG_TRIP)
+        __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+        c = (c - t0) >> 6;
+        if (c > (OPZ_DIAG_TRIP)) trip = (c = c * 41u >> 12) > 15u ? 15u : c ? c : 1u; /* hundreds, 1 to 15 */
+#endif
+#if defined(OPZ_DIAG_STACK)
+        p = (uint32_t *)OPZ_DIAG_ISR_STACK_;
+        while (p < end && *(volatile uint32_t *)p == 0x51ac5eedu) p++;
+        if (!trip && end != (uint32_t *)OPZ_DIAG_ISR_STACK_ && (uint32_t)p - OPZ_DIAG_ISR_STACK_ < (OPZ_DIAG_STACK))
+            trip = 32u + (((uint32_t)p - OPZ_DIAG_ISR_STACK_) >> 8) + 1u; /* N < 3840: 1 to 15 */
+#endif
+        if (!trip) return;
+        opz_diag_trip_ = trip;
+    }
+    /* Tripped: the effect is off (on master the mix passes). Timed by the cycle counter (400 MHz): a group of up to
+     * 15 beeps of 0.17 s, 0.34 s apart, every 5.4 s; a beep replaces the mix (master) or is the return (FX1, FX2,
+     * tape: silent between). */
+    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+    fract32 a = (c >> 27 & 15u) < (trip & 31u) && !(c & 1u << 26) ? 0x0c000000 : 0, *x = out ? out : (fract32 *)in;
+    if (a || out)
+        for (uint32_t i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) x[i] = (i >> 1) & (trip & 32u ? 8u : 32u) ? a : -a;
+}
+#define OPZ_FX_INIT_   init
+#define OPZ_FX_RENDER_ opz_diag_render
+#else
+#define OPZ_FX_INIT_   init
+#define OPZ_FX_RENDER_ renderFX
 #endif
 
 #endif /* OPZ_ENGINE_H */

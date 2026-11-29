@@ -153,6 +153,24 @@ FINAL (0x8000) at 0x11A00000
 The loader refuses a bad marker or checksum, any block outside the window, a missing export table or export.
 `verifyEngine(bytes, manifest)` runs the same checks plus zoon's slot rules (`opz verify`).
 
+### Diagnostic builds
+
+For an effect that freezes or reboots an OP-Z, `opz build --define NAME[=V]` (and `opz cycles --define`) builds
+variants without touching the engine's code; the normal build is byte for byte the same. Each variant is a binary
+change: raise `engine_version` and `plug.version` before installing it, and restart the OP-Z.
+
+| Define | The plug on the OP-Z |
+|---|---|
+| `OPZ_DIAG_BYPASS` | is there and does nothing: `init` and `renderFX` return at once (FX: silent return; master: the mix untouched). A freeze then is the OS's or the plug's, not the engine's code |
+| `OPZ_DIAG_TRIP=N` | plays as built, each `renderFX` timed with the cycle counter; the first block over N cycles per sample turns the effect off and **low beeps** (689 Hz) follow: one per 100 cycles per sample (3: 300–399) |
+| `OPZ_DIAG_STACK=N` | plays as built; one block in 16, the free part of the OS's interrupt stack (8 KB of L1 under `0x11801FF8`) is painted before the call and read back after it, nested interrupts included; under N bytes left: **high beeps** (2.8 kHz), one per 256 bytes left, at least one |
+| `OPZ_DIAG_OS` | the whole engine at `-Os`: room for a wrapper in a full slot (slower C, the asm as it is) |
+
+`OPZ_DIAG_TRIP` and `OPZ_DIAG_STACK` combine. After a trip the effect stays off until the OP-Z restarts: with the
+plug selected, a group of beeps of 0.17 s every 5.4 s (on master each beep replaces the mix; the mix plays between).
+Each engine also offers `<NAME>_NO_ASM` (the C references, the same bits). Read the device's cost with
+`OPZ_DIAG_TRIP` set low (it trips on the first block: the beeps count it).
+
 ## Manifest and presets
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;

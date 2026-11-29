@@ -183,7 +183,7 @@ Not exposed: swing, per-track step/length/position.
 3. No blocking, no I/O, no `CLI/STI/RAISE/IDLE/RTI`, cache flushes, MMR or L1 accesses.
 4. **Never raise an exception** (misaligned access, NULL/unmapped address, illegal instruction, `EXCPT`): it reboots
    the OP-Z. Division by zero doesn't trap but returns garbage: guard divisors.
-5. L0–L3 = 0 at every return and call; stack ≤ 1 KB per call (10 KB shared interrupt stack, no guard), no recursion,
+5. L0–L3 = 0 at every return and call; stack ≤ 1 KB per call (8 KB shared interrupt stack, no guard: see below), no recursion,
    no VLAs.
 6. `render` can run while `onNoteOn` is half done (task vs interrupt): compute into locals, store indices/pointers
    last, clamp table indices in `render`. **An instrument's `onNoteOn` calls no OS callback but `getSample`**: read
@@ -199,6 +199,17 @@ Not exposed: swing, per-track step/length/position.
    `state` and only audio in the pool (TE's effects), or mark the pool at both ends of what it uses and, while a mark
    is gone, touch nothing in it; once both are, rebuild without a bulk clear (`space` v11; v10 kept its line pointers
    there and stored to address 0: a reboot) [proven]. `opz crashcheck` zeroes the pool under every effect.
+
+**The interrupt stack** [code]: every system interrupt reaches the core's IVG11 (`0x11a03768`, the SEC's dispatcher)
+and runs through ADI's uC/OS-III wrapper (`0x11a02790`): at the first nesting level it saves the task's SP and
+switches to the ISR stack, `0x11801FF8` down to `0x11800000` (8 KB of L1 data, set at `0x8002d4e8`; the OS's own L1
+data starts at `0x11802000`, below `0x11800000` nothing is mapped). The wrapper pushes RETI, so higher-priority
+interrupts (USB, display, controls) nest on the same stack while the audio callback (`0x8002325c` → the mix
+`FUN_801184c0` → the engines) runs; the mix path takes about 0.7 KB before an engine's frame. Every wrapper saves and
+clears L0–L3 before its C handler, so a circular buffer an engine leaves set can't reach the OS (rule 5 stands: hand
+them back at 0). An overflow would fault with no stack for the handler: a freeze with no log [inferred]. TE's engines
+take up to ~550 B (`ep`'s `render`), the chorus ~100 B. `OPZ_DIAG_STACK` measures what is left on a unit
+([dev/sdk/README.md § Diagnostic builds](../sdk/README.md#diagnostic-builds)).
 
 ## Memory slots
 

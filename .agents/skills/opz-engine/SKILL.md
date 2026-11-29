@@ -70,7 +70,10 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    file with its CRC-32 (`Download complete: …/engines/<name>.engine`, then `crc: <hex>`): compare it with the zlib
    CRC-32 of `build/<name>.engine` to know which build ran in each session before suspecting any code.
    To bisect on the unit, build variants with `opz build --define NAME[=V]` (an asm path off, a key forced, a meter
-   lit on the OP-Z), each with its versions raised; `opz cycles --define` times the same variant.
+   lit on the OP-Z), each with its versions raised; `opz cycles --define` times the same variant. Effects need no
+   code for the first rounds: `OPZ_DIAG_BYPASS` (the plug does nothing), `OPZ_DIAG_TRIP=N` and `OPZ_DIAG_STACK=N`
+   (beeps instead of a freeze when the unit's cost or interrupt stack goes past N; dev/sdk/README.md § Diagnostic
+   builds).
 8. **Release (only when asked, once validated on hardware):** if it has tweaks, **ask the user** whether to bake them
    into the code (constants, drop `"tweaks"`: the goldens must not move) or keep them (allowed: their defaults are the
    device's constants). Write plug.json's `"doc"` and an original `icon.svg` with the **opz-engine-docs** skill

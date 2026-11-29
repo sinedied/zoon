@@ -138,7 +138,7 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 | Region | Range |
 |---|---|
 | L1 instruction (OS code, **full**) | `0x11a00000`–`0x11a0bfff` |
-| L1 data: stack (SP `0x11801FFC`), mix buses and FX in/out buffers (`0x119016xx`–`0x119020xx`) | bank A to `0x11803ffc`, bank B to `0x11907ff8` |
+| L1 data: the interrupt stack (8 KB, `0x11800000`–`0x11801FF8`, below it nothing), the OS's L1 data from `0x11802000`, mix buses and FX in/out buffers (`0x119016xx`–`0x119020xx`) | bank A to `0x11803ffc`, bank B to `0x11907ff8` |
 | L2 SRAM 1 MB | OS uses up to `0x08040000`; `0x08040000`–`0x080EFFFF` unreferenced (Q-45); last 64 KB uncached |
 | DDR 64 MB | `0x80000000`–`0x83FFFFFF` |
 | OS code + data / heap | `0x80000000`–`0x8014206B` / `0x8014206C`–`0x80BFFFFB` |
