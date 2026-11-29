@@ -200,9 +200,9 @@ motion: plain fades, no spin, no flight. Once unlocked it never plays again.
 
 ### Disclaimer
 Once per browser, right after the gate, and again whenever its text changes: a sheet that only its two buttons close
-("take me out" leaves for DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; a warn note
-that an OP-Z which had op-free or other custom engines must be backed up and factory reset first; copy the
-content-mode disk first.
+("take me out" leaves for DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; copy the
+content-mode disk first; then a warn note that an OP-Z which had op-free or other custom engines must be backed up
+and factory reset first.
 
 ### Buttons
 Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
