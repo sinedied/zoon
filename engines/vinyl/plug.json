@@ -4,10 +4,10 @@
   "master": true,
   "summary": "SP-303-style vinyl squash, with wobble and crackle.",
   "memoryslot": 81,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62919,
-    "version": 2,
+    "version": 3,
     "name": "vinyl",
     "trackmask": 2048,
     "flags": 0,

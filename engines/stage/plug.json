@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Wider stereo for the whole mix that still folds to mono untouched.",
   "memoryslot": 84,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62918,
-    "version": 2,
+    "version": 3,
     "name": "stage",
     "trackmask": 2048,
     "flags": 0,
