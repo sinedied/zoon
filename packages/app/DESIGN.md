@@ -136,7 +136,7 @@ The palette is neutrals plus the OP-Z's four dial colours, and each dial colour 
   red: its place on its page), always beside the knob's name. That is the device's own legend, not a status.
 - **The Page LED Exception:** on the engines page each group of knobs wears the LED colour its page lights on the
   OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
-  knobs with no dial), always beside the page's name. Physical light: the same in both modes.
+  hold-track page and the knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
 - **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its
   text in ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is
@@ -251,10 +251,10 @@ with a warn note: back it up in content mode first, as the OP-Z deletes a sample
 Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
 drums, fx, tape fx, master fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
 dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the knobs grouped by the page
-they sit on in device order (sound, envelope, lfo, mix, then those with no dial), each page its LED dot by its name
+they sit on in device order (sound, envelope, lfo, mix, hold track, then those with no dial), each page its LED dot by its name
 and a 4px rail of that light down its knobs, then the key map. A knob is one compact ruled row: its 20px dial glyph,
 the engine's name for it over its OP-Z name (when they differ), one line, and when its travel is split, a strip of
-surface chips as wide as their share of 0–255, each a zone's name and range (names that don't fit end in an ellipsis;
+surface chips as wide as their share of 0–255, each a zone's name and range (a play mode: its dial LED's colour dot and its name; names that don't fit end in an ellipsis;
 every range drops under its name once one chip can't hold both; on a page narrower than 400px the strip runs under
 the name too). An index of icons sits on top;
 `#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the

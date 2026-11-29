@@ -26,6 +26,16 @@ const LEDS: Record<PageName, string> = {
   envelope: "--led-green",
   lfo: "--led-purple",
   mix: "--led-orange",
+  track: "--key-off",
+};
+
+/** Each page's name; the hold-track page under the button held. */
+const TITLES: Record<PageName, string> = {
+  sound: "sound",
+  envelope: "envelope",
+  lfo: "lfo",
+  mix: "mix",
+  track: "hold track",
 };
 
 /** A zone's values: `254` for a single one, `0–127` for a stretch. */
@@ -366,6 +376,15 @@ export class OzEnginesView extends LitElement {
       .zones .label {
         white-space: nowrap;
       }
+      /* a play mode: its dial LED's colour before its name */
+      .zones .mode {
+        flex: none;
+        align-self: center;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--m);
+      }
       @media (prefers-color-scheme: dark) {
         .zones > span {
           background: var(--surface-2);
@@ -671,9 +690,12 @@ export class OzEnginesView extends LitElement {
       ${
         k.zones.length
           ? html`<dd class="zones" style="grid-template-columns: ${this.#columns(k.zones)}">
-            ${k.zones.map(
-              (z) =>
-                html`<span title="${z.name} ${range(z)}"><b>${z.name}</b><span class="label">${range(z)}</span></span>`,
+            ${k.zones.map((z) =>
+              z.colour
+                ? html`<span title=${z.name} style="--m: var(--${z.colour}-fill)"
+                    ><i class="mode" aria-hidden="true"></i><b>${z.name}</b></span
+                  >`
+                : html`<span title="${z.name} ${range(z)}"><b>${z.name}</b><span class="label">${range(z)}</span></span>`,
             )}
           </dd>`
           : nothing
@@ -683,21 +705,24 @@ export class OzEnginesView extends LitElement {
 
   /**
    * Each zone as wide as its share of the travel, but never narrower than its name and range on a line (a one-value
-   * zone included), up to 1/(n + 1) of the strip so the floors alone always fit.
+   * zone included; a play mode its dot and name), up to 1/(n + 1) of the strip so the floors alone always fit.
    */
   #columns(zones: KnobView["zones"]) {
     const cap = `${(100 / (zones.length + 1)).toFixed(2)}%`;
     return zones
-      .map((z) => `minmax(min(${z.name.length + range(z).length + 3}ch, ${cap}), ${z.to - z.from + 1}fr)`)
+      .map((z) => {
+        const ch = z.name.length + (z.colour ? 2 : range(z).length) + 3;
+        return `minmax(min(${ch}ch, ${cap}), ${z.to - z.from + 1}fr)`;
+      })
       .join(" ");
   }
 
-  /** A page of knobs under its LED; the knobs with no dial under an unlit one. */
+  /** A page of knobs under its LED; the hold-track page and the knobs with no dial under an unlit one. */
   #page(v: EngineDocView, p: PageView) {
     const id = `page-${v.name}-${p.page ?? "none"}`;
     return html`<section class="page" aria-labelledby=${id} style="--c: var(${p.page ? LEDS[p.page] : "--key-off"})">
       <span class="led" aria-hidden="true"></span>
-      <h4 id=${id}>${p.page ?? "no dial"}</h4>
+      <h4 id=${id}>${p.page ? TITLES[p.page] : "no dial"}</h4>
       <span class="bar" aria-hidden="true"></span>
       <dl class="rows">${p.knobs.map((k) => this.#knob(k))}</dl>
     </section>`;

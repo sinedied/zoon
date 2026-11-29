@@ -15,27 +15,48 @@ import {
 } from "@zoon/core";
 
 export type DialColour = "green" | "blue" | "yellow" | "red";
-export type PageName = "sound" | "envelope" | "lfo" | "mix";
+export type PageName = "sound" | "envelope" | "lfo" | "mix" | "track";
 
-/** The OP-Z's pages of four dials, in dial order: green, blue, yellow, red (its MIDI CCs 1–16). */
+/**
+ * The OP-Z's pages of four dials, in dial order: green, blue, yellow, red (its MIDI CCs 1–16); track: the dials
+ * turned while track is held (guide § 5.2: note length, note style, quantize, portamento).
+ */
 const PAGES: Record<PageName, readonly string[]> = {
   sound: ["p1", "p2", "filter", "resonance"],
   envelope: ["attack", "decay", "sustain", "release"],
   lfo: ["lfo_depth", "lfo_speed", "lfo_target", "lfo_shape"],
   mix: ["fx1", "fx2", "pan", "level"],
+  track: ["note_length", "note_style", "quantize", "portamento"],
 };
 const COLOURS: readonly DialColour[] = ["green", "blue", "yellow", "red"];
 
 /**
- * The pages a group's tracks have (dev/docs/host.md § Tape track: FX1/FX2 sound, LFO; tape sound, mix; master sound
- * only: P1, P2 = the OS's drive, filter, resonance).
+ * The pages a group's tracks have (dev/docs/host.md § Tape track: FX1/FX2 sound, LFO; tape sound, mix, hold track;
+ * master sound only: P1, P2 = the OS's drive, filter, resonance).
  */
 const GROUP_PAGES: Record<EngineGroup, readonly PageName[]> = {
-  synth: ["sound", "envelope", "lfo", "mix"],
-  drum: ["sound", "envelope", "lfo", "mix"],
+  synth: ["sound", "envelope", "lfo", "mix", "track"],
+  drum: ["sound", "envelope", "lfo", "mix", "track"],
   fx: ["sound", "lfo"],
-  "tape fx": ["sound", "mix"],
+  "tape fx": ["sound", "mix", "track"],
   "master fx": ["sound"],
+};
+
+/** Note style's modes on the hold-track page, each lighting the dial's LED in its colour (guide § 5.2). */
+const DRUM_MODES: readonly Zone[] = [
+  { from: 0, to: 63, name: "retrig", colour: "green" },
+  { from: 64, to: 127, name: "mono", colour: "blue" },
+  { from: 128, to: 191, name: "gate", colour: "yellow" },
+  { from: 192, to: 255, name: "loop", colour: "red" },
+];
+const MODES: Partial<Record<EngineGroup, readonly Zone[]>> = {
+  synth: [
+    { from: 0, to: 85, name: "poly", colour: "green" },
+    { from: 86, to: 170, name: "mono", colour: "blue" },
+    { from: 171, to: 255, name: "legato", colour: "yellow" },
+  ],
+  drum: DRUM_MODES,
+  "tape fx": DRUM_MODES,
 };
 
 /** Each knob as the OP-Z names it. */
@@ -58,6 +79,11 @@ export const KNOB_LABELS: Record<DocKnob, string> = {
   note_style: "note style",
 };
 
+/** A knob's label on a group's track: the tape's red hold-track dial is its dry level. */
+export function knobLabel(knob: DocKnob, group: EngineGroup): string {
+  return knob === "portamento" && group === "tape fx" ? "dry level" : KNOB_LABELS[knob];
+}
+
 export const GROUP_TITLES: Record<EngineGroup, string> = {
   synth: "synths",
   drum: "drums",
@@ -71,6 +97,8 @@ export interface Zone {
   from: number;
   to: number;
   name: string;
+  /** A play mode's dial LED colour; such a zone shows no range. */
+  colour?: DialColour;
 }
 
 export interface ParamView {
@@ -89,7 +117,7 @@ export interface KnobView extends ParamView {
 
 /** One of the track's pages and the knobs the engine changes on it, in dial order. */
 export interface PageView {
-  /** null: the knobs the track has no dial for (portamento, note style, a page it lacks). */
+  /** null: the knobs the track has no dial for (a page it lacks). */
   page: PageName | null;
   knobs: KnobView[];
 }
@@ -204,11 +232,13 @@ export function docView(entry: CatalogEntry): EngineDocView {
     ...(p2 ? [{ knob: "p2", label: "p2", view: p2 }] : []),
     ...Object.entries(doc.knobs ?? {}).map(([k, p]) => ({
       knob: k,
-      label: KNOB_LABELS[k as DocKnob],
-      view: param(p!, KNOB_LABELS[k as DocKnob]),
+      label: knobLabel(k as DocKnob, group),
+      view: param(p!, knobLabel(k as DocKnob, group)),
     })),
-  ].map(({ knob, label, view }) => {
+  ].map(({ knob, label, view: v }) => {
     const place = knobPlace(knob, group);
+    const modes = knob === "note_style" && place ? MODES[group] : undefined;
+    const view = modes ? { ...v, zones: [...modes] } : v;
     // a dial's place on its page; the knobs with no dial in the guide's knob order
     const at = place ? PAGES[place.page].indexOf(knob) : Object.keys(KNOB_LABELS).indexOf(knob);
     return { page: place?.page ?? null, at, view: { ...view, label, colour: place?.colour ?? null } };

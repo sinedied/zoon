@@ -119,7 +119,8 @@ export interface EngineManifest {
 /**
  * The knobs a doc may describe besides P1 and P2, by opzsim's names (dev/sim/README.md). Each sits on one of the
  * OP-Z's pages of four dials: sound (P1, P2, filter, resonance), envelope (attack, decay, sustain, release), LFO
- * (depth, speed, target, shape) and mix (FX1, FX2, pan, level); portamento and note style are on no dial.
+ * (depth, speed, target, shape) and mix (FX1, FX2, pan, level); note style and portamento on the blue and red dials
+ * turned while track is held.
  */
 export const DOC_KNOBS = [
   "filter",

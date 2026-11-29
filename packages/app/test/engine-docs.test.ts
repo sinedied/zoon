@@ -61,7 +61,9 @@ describe("engine docs", () => {
     expect(knobPlace("attack", "tape fx")).toBeNull();
     expect(knobPlace("filter", "master fx")).toEqual({ page: "sound", colour: "yellow" });
     expect(knobPlace("level", "master fx")).toBeNull();
-    expect(knobPlace("portamento", "synth")).toBeNull();
+    expect(knobPlace("portamento", "synth")).toEqual({ page: "track", colour: "red" });
+    expect(knobPlace("note_style", "tape fx")).toEqual({ page: "track", colour: "blue" });
+    expect(knobPlace("note_style", "fx")).toBeNull();
   });
 
   it("names the 24 keys from the key table or the doc, F to E twice, black keys numbered as on the OP-Z", () => {
@@ -114,12 +116,45 @@ describe("engine docs", () => {
       ["envelope", [["attack", "attack", "green"]]],
       ["mix", [["width", "pan", "yellow"]]],
       [
-        null,
+        "track",
         [
-          ["portamento", "portamento", null],
-          ["note style", "note style", null],
+          ["note style", "note style", "blue"],
+          ["portamento", "portamento", "red"],
         ],
       ],
+    ]);
+  });
+
+  it("shows note style's modes with their LED colours, and the tape's red hold-track dial as its dry level", () => {
+    const modes = (e: CatalogEntry) =>
+      docView(e)
+        .pages.flatMap((p) => p.knobs)
+        .find((k) => k.label === "note style")
+        ?.zones.map((z) => [z.name, z.colour]);
+    const knobs = { note_style: { text: "y", zones: [{ to: 255, name: "any" }] }, portamento: { text: "x" } };
+    const synth = entry({ doc: { type: "saw", p1: { text: "a" }, p2: { text: "b" }, knobs } });
+    expect(modes(synth)).toEqual([
+      ["poly", "green"],
+      ["mono", "blue"],
+      ["legato", "yellow"],
+    ]);
+    const tape = entry(
+      { kind: "fx", tape: true, doc: { type: "gate", p1: { text: "a" }, p2: { text: "b" }, knobs } },
+      { trackmask: 0x400 },
+    );
+    expect(modes(tape)).toEqual([
+      ["retrig", "green"],
+      ["mono", "blue"],
+      ["gate", "yellow"],
+      ["loop", "red"],
+    ]);
+    expect(
+      docView(tape)
+        .pages.at(-1)
+        ?.knobs.map((k) => [k.name, k.label]),
+    ).toEqual([
+      ["note style", "note style"],
+      ["dry level", "dry level"],
     ]);
   });
 

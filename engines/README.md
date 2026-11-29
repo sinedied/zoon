@@ -79,7 +79,8 @@ and P2 (blue), the knobs that do something else than on TE's engines, a key map 
 }
 ```
 
-`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value. `p1` or `p2`
+`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value; note style's
+modes (play mode) are drawn by the app, each with its dial LED's colour. `p1` or `p2`
 `false`: a knob the engine doesn't use (push's P2, the OS's master drive), drawn as an empty dial, with no row. The key map
 is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as a knob's name) and the one-line `text`,
 over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with

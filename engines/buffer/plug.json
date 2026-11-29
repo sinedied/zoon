@@ -139,13 +139,7 @@
       "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." },
       "note_style": {
         "name": "play mode",
-        "text": "Gate plays the effect for its note. The others hold it to the next: retrig restarts it, mono carries on, loop repeats it every note length.",
-        "zones": [
-          { "to": 63, "name": "retrig" },
-          { "to": 127, "name": "mono" },
-          { "to": 191, "name": "gate" },
-          { "to": 255, "name": "loop" }
-        ]
+        "text": "Gate plays the effect for its note. The others hold it to the next: retrig restarts it, mono carries on, loop repeats it every note length."
       }
     },
     "keys": {
