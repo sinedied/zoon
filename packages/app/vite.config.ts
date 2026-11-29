@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { catalogPlugin } from "./scripts/catalog-plugin.ts";
 import { faviconPlugin } from "./scripts/favicon-plugin.ts";
+import { playerWasmPlugin } from "./scripts/player-wasm-plugin.ts";
 import { workletPlugin } from "./scripts/worklet-plugin.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
@@ -15,6 +16,7 @@ export default defineConfig({
   plugins: [
     catalogPlugin(),
     workletPlugin(),
+    playerWasmPlugin(),
     faviconPlugin(import.meta.dirname),
     viteSingleFile({ removeViteModuleLoader: true }),
   ],

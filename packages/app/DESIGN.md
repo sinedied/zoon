@@ -268,16 +268,17 @@ sound (never TE's art). The spec's last row is **try it** (a full-width row butt
 "playing" while that engine is tried: a second press closes the player.
 
 ### The player (engines page, signature)
-Trying an engine docks an OP-Z at the bottom, the dock's paper panel with its upward shadow and 14px top corners,
-above the job dock when both show; leaving the engines page closes it. A header row (the engine's name, its kind,
-a line of keyboard help in ink-3 kbd chips on wide pointer screens, an error in words beside a red dot, close ×),
-then the OP-Z drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of the window: the
-OP-Z is all there is, no other control. Its lights behave as the device's: each encoder's LED in its page's colour
-(white sound, green envelope, purple lfo, orange mix), unlit on the hold-track page but note style's in its mode's
-dial colour; with track held, the presets' white keys lit (the loaded one blinking) and the current track's step key
+Trying an engine docks an OP-Z on the window's bottom edge, centred, no panel around it, with the sheet's upward
+shadow, above the job dock when both show; leaving the engines page closes it. On top of it, as wide as it, a square
+title bar in the inverted key colours (`--key` and `--key-ink`: black in light mode, light in dark): the engine's
+name, its kind, a line of keyboard help in kbd chips on wide pointer screens, a status or an error in words beside a
+red dot, close ×. The OP-Z is drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of
+the window: it is all there is, no other control. Its lights behave as the device's, each lit LED a glow around a
+bright core so every colour reads on the dark body: each encoder's LED in its page's colour (white sound, green
+envelope, purple lfo, orange mix), unlit on the hold-track page but note style's in its mode's dial colour; with track held, the presets' white keys lit (the loaded one blinking) and the current track's step key
 (an effect's lead dim beside it); the playhead white on the step keys while the sequencer runs, a tape step holding a
 key red; a held key lit; − and + marks lit off octave 0; play lit while playing. An effect gets a lead | loop switch
-printed in the band left of the encoders (the source playing lit white). Under 700px of dock the OP-Z is its compact
+printed in the band left of the encoders (the source playing lit white). Under 700px of window the OP-Z is its compact
 half: one octave (− and + pick a drum kit's or the tape's half), the 16 step keys squeezed over the top row, the
 switch upright.
 

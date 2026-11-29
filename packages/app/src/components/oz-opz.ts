@@ -73,6 +73,19 @@ const BAND_MARKS = [
   svg`<path d="M-6.05 14.9h12.4v7.05h-12.4Z" />`,
 ];
 
+/**
+ * An LED: unlit, a dark dot; lit in `colour`, a glow around a brighter core with a small highlight, so every colour
+ * (the purple and orange pages too) reads on the dark body.
+ */
+function light(x: number, y: number, r: number, colour: string | null | undefined) {
+  if (!colour) return svg`<circle class="led" cx=${x} cy=${y} r=${r} />`;
+  return svg`<g class="light" style=${`--c: ${colour}`}>
+    <circle class="glow" cx=${x} cy=${y} r=${r * 3} />
+    <circle class="core" cx=${x} cy=${y} r=${r * 1.45} />
+    <circle class="shine" cx=${x - r * 0.35} cy=${y - r * 0.35} r=${r * 0.55} />
+  </g>`;
+}
+
 const mark = (x: number, y: number, m: Mark) =>
   svg`<g class="mark" transform=${`translate(${x} ${y})`}>${MARKS[m]}</g>`;
 
@@ -339,6 +352,22 @@ export class OzOpz extends LitElement {
       .led.on {
         fill: var(--led-white);
       }
+      .light {
+        pointer-events: none;
+      }
+      .light .glow {
+        fill: var(--c);
+        opacity: 0.38;
+      }
+      .light .core {
+        fill: var(--c);
+        stroke: rgb(255 255 255 / 0.45);
+        stroke-width: 0.8;
+      }
+      .light .shine {
+        fill: #fff;
+        opacity: 0.5;
+      }
       .led.blink {
         fill: var(--led-white);
         animation: blink 0.8s steps(1) infinite;
@@ -486,8 +515,7 @@ export class OzOpz extends LitElement {
     const cy = WELL_Y;
     const colour = ENCODER_COLOURS[i]!;
     const left = (l.encoderCol + 2 * i) * COL;
-    const led = this.leds[i];
-    const ledStyle = led ? `fill: ${led}` : "";
+    const led = light(left + 11, BAND_H - 11, 2.4, this.leds[i]);
     if (d.inert) {
       const [ax, ay] = polar(cx, cy, WELL_R - 10, 0);
       const [bx, by] = polar(cx, cy, WELL_R - 10, 180);
@@ -497,7 +525,7 @@ export class OzOpz extends LitElement {
         <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
         <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
         <path class="socket" d=${crossPath(cx, cy, 8, 4.6, 0)} />
-        <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" style=${ledStyle} />
+        ${led}
         <text class="print dim" x=${cx} y=${WELL_Y + WELL_R + 37} font-size="13" text-anchor="middle">${d.label}</text>
       </g>`;
     }
@@ -515,7 +543,7 @@ export class OzOpz extends LitElement {
       <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
       <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
       <path class="socket" d=${crossPath(cx, cy, 8, 4.6, angle)} />
-      <circle class="led" cx=${left + 11} cy=${BAND_H - 11} r="2.4" style=${ledStyle} />
+      ${led}
       <text class="value" x=${cx} y=${WELL_Y + WELL_R + 20} text-anchor="middle">${d.display}</text>
       <text class="print" x=${cx} y=${WELL_Y + WELL_R + 37} font-size="13" text-anchor="middle">${d.label}</text>
     </g>`;
@@ -641,8 +669,7 @@ export class OzOpz extends LitElement {
       const x = stepX(l, i);
       const y = ROW_Y[0];
       const led = this.steps[i];
-      const ledR = l.compact ? 2.2 : 2.6;
-      const dot = svg`<circle class=${`led${led ? " on" : ""}`} cx=${x} cy=${y} r=${ledR} style=${led ? `fill: ${led}` : ""} />`;
+      const dot = light(x, y, l.compact ? 2.2 : 2.6, led);
       if (!this.controls) {
         return svg`<g class="key off" aria-hidden="true"><circle class="cap" cx=${x} cy=${y} r=${r} />${dot}</g>`;
       }

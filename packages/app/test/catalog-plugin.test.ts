@@ -107,20 +107,6 @@ describe("engine catalog", () => {
     expect(entry!.wasmSource).toBe("supasaw");
   });
 
-  it("plays the lab's newer build of an engine on the dev server only", () => {
-    const dir = engines(62000, "dist");
-    const dist = join(dir, "fx_fixture", "dist", "fx_fixture.wasm");
-    const lab = join(dir, "fx_fixture", "build", "wasm", "fx_fixture+supasaw.wasm");
-    writeFileSync(dist, new Uint8Array([1]));
-    mkdirSync(join(dir, "fx_fixture", "build", "wasm"), { recursive: true });
-    writeFileSync(lab, new Uint8Array([2]));
-    utimesSync(dist, 1_000_000, 1_000_000);
-    expect(readCatalog(dir)[0]!.wasm).toBe("AQ==");
-    expect(readCatalog(dir, { includeBuilds: true })[0]!.wasm).toBe("Ag==");
-    utimesSync(lab, 500_000, 500_000);
-    expect(readCatalog(dir, { includeBuilds: true })[0]!.wasm).toBe("AQ==");
-  });
-
   it("fails the build on a binary the OP-Z loader would refuse", () => {
     expect(() => readCatalog(engines(62000, "dist", true))).toThrow(/loader checks/);
   });
@@ -174,11 +160,11 @@ describe("engine catalog", () => {
     expect(reloads("add", enginesDir, "stage", "build", "stage.engine")).toBe(1);
     expect(reloads("unlink", testEnginesDir, "host_probe", "dist", "host_probe.engine")).toBe(1);
     expect(reloads("add", enginesDir, "stage", "dist", "stage.wasm")).toBe(1);
-    expect(reloads("add", enginesDir, "stage", "build", "wasm", "stage+supasaw.wasm")).toBe(1);
-    expect(reloads("add", enginesDir, "stage", "build", "wasm", "stage+supasaw+fx1-space.wasm")).toBe(0);
+    // the player's dev builds never reload the page that asked for them
+    expect(reloads("add", enginesDir, "stage", "build", "wasm", "stage+supasaw.wasm")).toBe(0);
     expect(reloads("add", enginesDir, "stage", "build", "sim", "renders", "a.wav")).toBe(0);
     expect(reloads("add", tmpdir(), "elsewhere", "icon.svg")).toBe(0);
-    expect(invalidated).toEqual([mod, mod, mod, mod, mod]);
+    expect(invalidated).toEqual([mod, mod, mod, mod]);
     vi.useRealTimers();
   });
 });

@@ -24,6 +24,11 @@ function watchScroll(): void {
   );
 }
 
+/** Two taps make a double tap within 350 ms and 24 px of each other. */
+export function isDoubleTap(ms: number, dx: number, dy: number): boolean {
+  return ms < 350 && Math.hypot(dx, dy) < 24;
+}
+
 /** What a gesture turns: the knob's current value, its range, its reset value, whether it springs back. */
 export interface KnobTarget {
   value: number;
@@ -35,7 +40,7 @@ export interface KnobTarget {
 /**
  * Pointer, wheel and keyboard handling of one knob, shared by the page's knobs and the OP-Z's encoders: drag up or
  * right to turn (Shift for fine), the wheel, arrows / Page Up / Page Down / Home / End when focused (never letters:
- * they play notes), double click for the reset value. The wheel turns a knob only when the page isn't scrolling under
+ * they play notes), double click (or tap) for the reset value. The wheel turns a knob only when the page isn't scrolling under
  * it (scroll latching: `wheelTurnsKnob`). A spring knob (pitch bend) returns to its reset value when released. Bind
  * the handlers to the knob's element; `set` receives every new value.
  */
@@ -45,6 +50,8 @@ export class KnobGesture {
   /** Until when the wheel stays on this knob (ms, performance.now()). */
   #wheelUntil = 0;
   #springTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The last touch or pen tap (a double tap resets: touch screens fire no dblclick). */
+  #tap = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
   readonly target: () => KnobTarget;
   readonly set: (value: number) => void;
 
@@ -72,6 +79,15 @@ export class KnobGesture {
     el.focus?.();
     e.preventDefault();
     this.#drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: this.target().value };
+    if (e.pointerType === "mouse") return;
+    const now = performance.now();
+    const t = this.#tap;
+    if (isDoubleTap(now - t.at, e.clientX - t.x, e.clientY - t.y)) {
+      this.#tap = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
+      this.dblclick();
+      /* a drag after the double tap turns from the reset value */
+      this.#drag.start = snapKnob(this.target().range, this.target().reset);
+    } else this.#tap = { at: now, x: e.clientX, y: e.clientY };
   };
 
   move = (e: PointerEvent): void => {

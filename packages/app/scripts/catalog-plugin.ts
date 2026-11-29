@@ -8,9 +8,9 @@
  *   `dev/engines/test/` (they share one probe identity: the newest build wins).
  *
  * Each entry also carries the engine's `icon.svg`, its row of the status table in `engines/README.md` (its status
- * and the row's place) and its WebAssembly build for the engines page's player: `dist/<name>.wasm` (written by `opz
- * catalog`), on the dev server the lab's `build/wasm/` module when it is newer (an effect's with its source synth
- * linked in). Every binary is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
+ * and the row's place) and its WebAssembly build for the engines page's player, `dist/<name>.wasm` (written by `opz
+ * catalog`; the dev server's player builds every engine from its source instead: player-wasm-plugin.ts). Every binary
+ * is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
  */
 
 import { createHash } from "node:crypto";
@@ -66,15 +66,10 @@ function sources(dir: string, manifest: EngineManifest, enginePath: string, wasm
   return [join(dir, "plug.json"), join(dir, manifest.presets ?? "presets.json"), enginePath, ...optional, ...wasm];
 }
 
-/**
- * The player's module of the engine in `dir`: `dist/<name>.wasm`, or with `includeBuilds` the lab's build of it
- * (`build/wasm/<name>.wasm`, an effect's `<name>+supasaw.wasm`) when that one is newer.
- */
-function findWasm(dir: string, manifest: EngineManifest, includeBuilds: boolean): string | undefined {
+/** The player's module of the engine in `dir`, `dist/<name>.wasm`, when it has one. */
+function findWasm(dir: string, manifest: EngineManifest): string | undefined {
   const dist = join(dir, "dist", `${manifest.name}.wasm`);
-  const lab = join(dir, "build", "wasm", `${manifest.name}${manifest.kind === "fx" ? `+${PLAYER_SOURCE}` : ""}.wasm`);
-  const found = [dist, ...(includeBuilds ? [lab] : [])].filter((f) => existsSync(f));
-  return found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+  return existsSync(dist) ? dist : undefined;
 }
 
 /** Its row of the status table in `engines/README.md`: the engine's status and the row's place. */
@@ -164,7 +159,7 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
     if (!enginePath) continue;
     const label = enginePath === built ? "dev build" : null;
-    const wasm = findWasm(dir, manifest, !!options.includeBuilds);
+    const wasm = findWasm(dir, manifest);
     const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name), wasm);
     found.push({
       entry,
@@ -206,7 +201,7 @@ export function readCatalog(enginesDir: string, options: CatalogOptions = {}): C
 }
 
 const SOURCE =
-  /^(README\.md|[^/]+\/([^/]+\.json|icon\.svg|README\.md)|[^/]+\/(build|dist)\/[^/]+\.(engine|wasm)|[^/]+\/build\/wasm\/[^/+]+(\+supasaw)?\.wasm)$/;
+  /^(README\.md|[^/]+\/([^/]+\.json|icon\.svg|README\.md)|[^/]+\/build\/[^/]+\.engine|[^/]+\/dist\/[^/]+\.(engine|wasm))$/;
 
 /** Whether `file`, in one of `dirs`, is a file the catalog reads or would read once it exists. */
 export function isCatalogSource(file: string, dirs: readonly string[]): boolean {

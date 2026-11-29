@@ -48,6 +48,8 @@ export interface PlayerState {
   audio: "off" | "starting" | "on" | "error";
   /** What went wrong: the audio, the engine crashing. */
   message: string;
+  /** The engine's module is on its way (the dev server may be building it). */
+  loading: boolean;
   /** Every track's bytes. */
   bytes: Record<number, number[]>;
   /** The track on the dials (and on the keys, but an effect's: the lead plays them). */
@@ -82,6 +84,7 @@ export function initialPlayerState(): PlayerState {
     name: null,
     audio: "off",
     message: "",
+    loading: false,
     bytes: {},
     focus: TRACK.lead,
     page: 0,
@@ -106,6 +109,20 @@ interface Compiled {
   bytes: ArrayBuffer;
 }
 
+/** Where an engine's module comes from when the catalog doesn't embed it: the dev server builds it. */
+export type FetchWasm = (entry: CatalogEntry) => Promise<ArrayBuffer>;
+
+/** The dev server's build of an engine from its current source (scripts/player-wasm-plugin.ts). */
+export const devWasm: FetchWasm = async (entry) => {
+  const res = await fetch(`/@zoon/player-wasm?name=${encodeURIComponent(entry.manifest.name)}`);
+  if (!res.ok)
+    throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText);
+  return res.arrayBuffer();
+};
+
+/** An engine as the page names it: the name the OP-Z shows (plug.name; its file is manifest.name). */
+const named = (e: CatalogEntry, name: string) => e.manifest.plug.name === name;
+
 export class Player {
   readonly store = new Store<PlayerState>(initialPlayerState());
   readonly #entries: readonly CatalogEntry[];
@@ -113,21 +130,34 @@ export class Player {
   #entry: CatalogEntry | null = null;
   #source: CatalogEntry | undefined;
   #setup: PlayerSetup | null = null;
+  readonly #fetchWasm: FetchWasm | undefined;
   #modules = new Map<string, Promise<Compiled>>();
   #loaded: Compiled | null = null;
+  /** Each open counts: a slower one that a newer one replaced does nothing when it finishes. */
+  #opening = 0;
+  /** The bytes of the preset each track loaded last. */
+  #resets: Record<number, number[]> = {};
   #postModule = true;
   #stopped = false;
   #down = new Map<number, { track: number; note: number }>();
   #shift = new ShiftTap();
 
-  constructor(entries: readonly CatalogEntry[] = catalog, audio?: PlayerAudio) {
+  /** `fetchWasm`: where the modules come from (the dev server's builds), else the catalog's embedded ones. */
+  constructor(entries: readonly CatalogEntry[] = catalog, audio?: PlayerAudio, fetchWasm?: FetchWasm) {
     this.#entries = entries;
     this.#audio = audio ?? new PlayerHost((m) => this.fromWorklet(m));
+    this.#fetchWasm = fetchWasm;
   }
 
-  /** The engines a try can play: the ones with a WebAssembly build. */
+  #find(name: string): CatalogEntry | undefined {
+    return this.#entries.find(
+      (e) => named(e, name) && (!!e.wasm || (!!this.#fetchWasm && !e.label?.startsWith("test"))),
+    );
+  }
+
+  /** The engines a try can play: the ones with a WebAssembly build (on the dev server, every engine of engines/). */
   playable(name: string): boolean {
-    return this.#entries.some((e) => e.manifest.name === name && !!e.wasm);
+    return !!this.#find(name);
   }
 
   get setup(): PlayerSetup | null {
@@ -211,23 +241,27 @@ export class Player {
     });
   }
 
-  /** The bytes a track started with: what double clicking a dial gives back. */
+  /** What double clicking a dial gives back: the track's preset as loaded (the first one at first). */
   startBytes(track: number): readonly number[] {
-    return this.#setup?.bytes[track] ?? [];
+    return this.#resets[track] ?? this.#setup?.bytes[track] ?? [];
   }
 
   /* ---- opening and closing ---------------------------------------------------------------------------------- */
 
   /** Try an engine (in a user gesture: it starts the audio), Caps Lock on or not as the gesture says. */
   async open(name: string, capsLock = false): Promise<void> {
-    const entry = this.#entries.find((e) => e.manifest.name === name && e.wasm);
+    const entry = this.#find(name);
     if (!entry) return;
+    const opening = ++this.#opening;
+    const current = () => opening === this.#opening && this.store.value.name === name;
     const start = this.#audio.start();
     this.#cut();
     this.#entry = entry;
-    this.#source = entry.wasmSource ? this.#entries.find((e) => e.manifest.name === entry.wasmSource) : undefined;
+    const source = entry.wasmSource ?? (entry.manifest.kind === "fx" && this.#fetchWasm ? "supasaw" : undefined);
+    this.#source = source ? this.#entries.find((e) => e.manifest.name === source) : undefined;
     const setup = playerSetup(entry, this.#source);
     this.#setup = setup;
+    this.#resets = {};
     const presets: Record<number, number | null> = {};
     for (const t of setup.tracks) {
       const info = trackInfo(setup, t, entry, this.#source);
@@ -243,34 +277,40 @@ export class Player {
       capsLock,
       name,
       audio: s.audio === "on" ? "on" : "starting",
+      loading: true,
       bytes: Object.fromEntries(Object.entries(setup.bytes).map(([t, b]) => [t, [...b]])),
       focus: setup.track,
       source: setup.source,
       presets,
       octave: setup.group === "synth" || setup.source ? clampOctave(octave ?? 0) : 0,
     }));
+    const compiling = this.#compile(entry);
+    compiling.catch(() => {});
     try {
       await start;
     } catch (e) {
-      this.store.set({ audio: "error", message: `the audio did not start: ${(e as Error).message}` });
+      if (current())
+        this.store.set({ audio: "error", loading: false, message: `the audio did not start: ${(e as Error).message}` });
       return;
     }
-    if (this.store.value.name !== name) return;
+    if (!current()) return;
     this.store.set({ audio: "on" });
     let compiled: Compiled;
     try {
-      compiled = await this.#compile(entry);
+      compiled = await compiling;
     } catch (e) {
-      this.store.set({ message: `${name} could not load: ${(e as Error).message}` });
+      if (current()) this.store.set({ loading: false, message: `${name} could not load: ${(e as Error).message}` });
       return;
     }
-    if (this.store.value.name !== name) return;
+    if (!current()) return;
     this.#loaded = compiled;
+    this.store.set({ loading: false });
     this.#load();
   }
 
   close(): void {
     if (!this.store.value.name) return;
+    this.#opening++;
     this.#cut();
     this.#entry = null;
     this.#setup = null;
@@ -279,7 +319,11 @@ export class Player {
     this.#audio.suspend();
   }
 
+  /** The engine's module: built again by the dev server at every try (its source may have changed), else embedded. */
   #compile(entry: CatalogEntry): Promise<Compiled> {
+    if (this.#fetchWasm) {
+      return this.#fetchWasm(entry).then(async (bytes) => ({ module: await WebAssembly.compile(bytes), bytes }));
+    }
     const key = entry.sha256 + entry.manifest.name;
     let p = this.#modules.get(key);
     if (!p) {
@@ -307,7 +351,7 @@ export class Player {
       track: setup.track,
       params: s.bytes[setup.track] ?? [],
       tracks,
-      source: entry.wasmSource ? { track: TRACK.lead, params: s.bytes[TRACK.lead] ?? [] } : undefined,
+      source: setup.source ? { track: TRACK.lead, params: s.bytes[TRACK.lead] ?? [] } : undefined,
       plugFlags: entry.manifest.plug.flags,
       tempo: PLAYER_TEMPO,
       fxModels: [...DEFAULT_FX_MODELS] as [number, number],
@@ -441,6 +485,7 @@ export class Player {
       track === this.keysTrack && !this.fixedKeys && typeof p.default_octave === "number"
         ? clampOctave(p.default_octave)
         : s.octave;
+    this.#resets[track] = bytes;
     this.store.set((x) => ({
       bytes: { ...x.bytes, [track]: bytes },
       presets: { ...x.presets, [track]: p.index },
@@ -549,11 +594,15 @@ export class Player {
     else this.play();
   }
 
-  /** Every note cut and the effects' tails cleared. */
+  /** Every sound stopped (Esc, stop while stopped): the sequencer and the loop, every note, the effects' tails. */
   panic(): void {
+    if (!this.#setup) return;
+    this.#shift.cancel();
     this.releaseKeys();
+    if (this.store.value.playing) this.#audio.send({ type: "transport", playing: false });
+    this.#audio.send({ type: "loop", on: false, gain: 0 });
     this.#audio.send({ type: "panic" });
-    this.store.set({ held: [] });
+    this.store.set({ held: [], playing: false, step: -1 });
   }
 
   /** What feeds an effect: the loop starts playing when picked. */
@@ -585,8 +634,8 @@ export class Player {
   }
 }
 
-/** The page's player. */
-export const player = new Player();
+/** The page's player: on the dev server, every engine built from its current source when tried. */
+export const player = new Player(catalog, undefined, import.meta.env.DEV ? devWasm : undefined);
 
 /** A byte's readout on a dial. */
 export function dialDisplay(d: PlayerDial, bytes: readonly number[]): string {

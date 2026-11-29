@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { GrooveLoop, grooveGain } from "../src/audio/loop.ts";
 import type { ToPlayer } from "../src/audio/player-messages.ts";
 import { instantiate, loopInput, renderBlock } from "../src/audio/websim.ts";
+import { isDoubleTap } from "../src/components/knob-gesture.ts";
 import { base64ToBytes } from "../src/services/catalog.ts";
 import {
   engineTrack,
@@ -22,7 +23,7 @@ import {
   toggleStep,
   trackInfo,
 } from "../src/services/player.ts";
-import { LOOP_PEAK_DB, Player } from "../src/state/player.ts";
+import { type FetchWasm, LOOP_PEAK_DB, Player } from "../src/state/player.ts";
 
 const ENGINES = join(import.meta.dirname, "../../../engines");
 const entry = (name: string) => catalog.find((e) => e.manifest.name === name)!;
@@ -38,9 +39,9 @@ const fake = (name: string, extra: Partial<CatalogEntry> = {}): CatalogEntry => 
 });
 
 /** A player on its own audio: what it sends. */
-function player(entries: readonly CatalogEntry[] = catalog) {
+function player(entries: readonly CatalogEntry[] = catalog, fetchWasm?: FetchWasm) {
   const sent: ToPlayer[] = [];
-  const p = new Player(entries, { start: async () => {}, send: (m) => sent.push(m), suspend: () => {} });
+  const p = new Player(entries, { start: async () => {}, send: (m) => sent.push(m), suspend: () => {} }, fetchWasm);
   const of = <T extends ToPlayer["type"]>(type: T) =>
     sent.filter((m): m is Extract<ToPlayer, { type: T }> => m.type === type);
   return { p, sent, of };
@@ -132,6 +133,12 @@ describe("the player's model", () => {
     expect(tape.slice(0, 4)).toEqual(["var(--red-fill)", "var(--led-white)", "var(--red-fill)", null]);
     expect(toggleStep(grid, 1, 7).slice(0, 3)).toEqual([0, 7, 3]);
     expect(toggleStep(grid, 0, 7)[0]).toBe(-1);
+  });
+
+  it("resets a knob on a double tap: two taps close in time and place", () => {
+    expect(isDoubleTap(200, 5, 5)).toBe(true);
+    expect(isDoubleTap(400, 0, 0)).toBe(false);
+    expect(isDoubleTap(100, 30, 0)).toBe(false);
   });
 
   it("tells a shift tap from shift held while playing", () => {
@@ -276,6 +283,66 @@ describe("the player", () => {
     await p.open("supasaw");
     p.octave(1);
     expect([p.keyBase, p.store.value.octave, p.marks.plus]).toEqual([0, 1, true]);
+  });
+
+  it("names an engine as the page does, by the name the OP-Z shows, not its file's", async () => {
+    const rebound = fake("rebound");
+    expect([rebound.manifest.name, rebound.manifest.plug.name]).toEqual(["pingpong", "rebound"]);
+    const { p, of } = player([rebound, entry("supasaw")]);
+    expect(p.playable("rebound")).toBe(true);
+    expect(p.playable("pingpong")).toBe(false);
+    await p.open("rebound");
+    expect(of("load")).toHaveLength(1);
+    expect(p.store.value.name).toBe("rebound");
+  });
+
+  it("plays every engine on the dev server, built from its source when tried, each try again", async () => {
+    const asked: string[] = [];
+    const bytes = base64ToBytes(entry("ph3").wasm!);
+    const fetchWasm: FetchWasm = async (e) => {
+      asked.push(e.manifest.name);
+      if (e.manifest.name === "otoh") throw new Error("otoh.c:12: error: expected ';'");
+      return bytes.slice().buffer;
+    };
+    const nioh = { ...fake("nioh"), wasm: undefined };
+    const probe = { ...fake("otoh"), wasm: undefined, label: "test engine host_probe" };
+    const { p, of } = player([nioh, { ...fake("otoh"), wasm: undefined }], fetchWasm);
+    expect(p.playable("nioh")).toBe(true);
+    expect(player([probe], fetchWasm).p.playable("otoh")).toBe(false);
+    expect(player([nioh]).p.playable("nioh")).toBe(false);
+    await p.open("nioh");
+    await p.open("nioh");
+    expect(asked).toEqual(["nioh", "nioh"]);
+    expect(of("load")).toHaveLength(2);
+    await p.open("otoh");
+    expect(p.store.value.message).toBe("otoh could not load: otoh.c:12: error: expected ';'");
+    expect(p.store.value.loading).toBe(false);
+  });
+
+  it("stops every sound on panic (Esc): the sequencer, the loop, the notes and the tails", async () => {
+    const { p, of, sent } = player();
+    await p.open("space");
+    p.setSource("loop");
+    p.keyDown(0);
+    sent.length = 0;
+    p.panic();
+    expect(sent.map((m) => m.type)).toEqual(["note", "transport", "loop", "panic"]);
+    expect(of("transport")[0]!.playing).toBe(false);
+    expect(of("loop")[0]!.on).toBe(false);
+    expect(p.store.value).toMatchObject({ playing: false, step: -1, held: [] });
+  });
+
+  it("gives a dial back the value of the preset loaded last on its track", async () => {
+    const { p } = player();
+    await p.open("supasaw");
+    const first = entry("supasaw").presets.find((x) => x.slot === 1 && x.index === 0)!;
+    expect(p.startBytes(TRACK.lead)).toEqual(first.values);
+    p.setTrackKey(true);
+    p.keyDown(WHITE_KEYS[3]!);
+    const sub = entry("supasaw").presets.find((x) => x.slot === 1 && x.index === 3)!;
+    expect(p.startBytes(TRACK.lead)).toEqual(sub.values);
+    await p.open("supasaw");
+    expect(p.startBytes(TRACK.lead)).toEqual(first.values);
   });
 
   it("loads the engine again on the next note after it crashed", async () => {

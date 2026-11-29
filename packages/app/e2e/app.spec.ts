@@ -76,7 +76,7 @@ test("engines: the guide lists released engines only", async ({ page }) => {
 
 /** The OP-Z docked under the engines page while an engine is tried. */
 function dock(page: Page) {
-  return page.locator("oz-player section.panel");
+  return page.locator("oz-player section.device");
 }
 
 test("engines: try a synth on the docked OP-Z, its pages on shift, its presets with track held", async ({ page }) => {
@@ -114,6 +114,7 @@ test("engines: try a synth on the docked OP-Z, its pages on shift, its presets w
   await page.mouse.down();
   await expect(page.getByRole("slider", { name: "blue encoder: style" })).toBeVisible();
   await expect(dock(page).locator(".key.white .led.blink")).toHaveCount(1);
+  await expect(dock(page).locator(".enc .light")).toHaveCount(1);
   await page.mouse.up();
   await expect(page.getByRole("slider", { name: "green encoder: attack" })).toBeVisible();
 
@@ -132,7 +133,13 @@ test("engines: try an effect from the lead or the loop, which plays with the seq
   await expect(page.getByRole("radio", { name: "loop" })).toHaveAttribute("aria-checked", "true");
   await expect(play).toHaveAttribute("aria-pressed", "true");
   // the playhead runs on the step keys
-  await expect(dock(page).locator(".key.ctl .led.on")).toHaveCount(1);
+  await expect(dock(page).locator(".key.ctl .light")).toHaveCount(1);
+  // Esc stops every sound: the loop and the sequencer too
+  await page.keyboard.press("Escape");
+  await expect(play).toHaveAttribute("aria-pressed", "false");
+  await expect(dock(page).locator(".key.ctl .light")).toHaveCount(0);
+  await play.click();
+  await expect(play).toHaveAttribute("aria-pressed", "true");
   await dock(page).getByRole("button", { name: "stop", exact: true }).click();
   await expect(play).toHaveAttribute("aria-pressed", "false");
   // leaving the engines page closes the player

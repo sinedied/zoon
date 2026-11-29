@@ -105,7 +105,8 @@ its ink), shapes only: no script, links or images, at most 16 KB; a shade comes 
 The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
 `CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the
 description, `icon.svg`, the status row and `dist/<name>.wasm` in base64, which the engines page plays when you try
-the engine: on the dev server, the lab's latest `build/wasm/` module of an engine in progress). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
+the engine; on the dev server, every engine plays from its current source, built into its `build/wasm/` when tried,
+the lab's file). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
 an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@zoon/core`
 (the OS loader's checks plus zoon's slot rules) and refuses it when that fails.
 

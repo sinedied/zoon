@@ -26,13 +26,12 @@ const isTextField = (e: Event) => {
  */
 export class OzPlayer extends LitElement {
   #state = new StoreController(this, player.store);
-  /** The panel's width picks the OP-Z's layout; its height pads the page. */
+  /** The window's width (the host spans it) picks the OP-Z's layout; the device's height pads the page. */
   #resize = new ResizeObserver(() => {
-    const panel = this.#panel;
-    if (panel) player.setCompact(panel.clientWidth < COMPACT_BELOW);
+    player.setCompact(this.clientWidth < COMPACT_BELOW);
     this.#size();
   });
-  #panel: Element | null = null;
+  #device: Element | null = null;
   /** The key index each computer key played (released the same, whatever the octave or half since). */
   #codes = new Map<string, number>();
   #listening = false;
@@ -41,7 +40,8 @@ export class OzPlayer extends LitElement {
     base,
     css`
       :host {
-        display: block;
+        display: flex;
+        justify-content: center;
         position: fixed;
         left: 0;
         right: 0;
@@ -49,20 +49,20 @@ export class OzPlayer extends LitElement {
         z-index: 7;
         pointer-events: none;
       }
-      .dock {
-        max-width: 1120px;
-        margin: 0 auto;
-        padding: 0 var(--s4);
-      }
-      .panel {
+      /* the OP-Z on the window's bottom edge, its title bar on top, as wide as it is */
+      .device {
         pointer-events: auto;
-        background: var(--surface);
-        border: 1px solid var(--rule);
-        border-bottom: 0;
-        border-radius: 14px 14px 0 0;
+        /* the OP-Z's proportions, no taller than about a third of the window (160px at least) */
+        width: min(100%, 860px, calc(max(36vh - 40px, 160px) * var(--aspect)));
+        --aspect: 3.33;
         box-shadow: var(--shadow-sheet);
-        padding: var(--s1) var(--s3) calc(var(--s3) + env(safe-area-inset-bottom));
+        /* the OP-Z's body under it, over the home indicator */
+        background: #4a4b4f;
+        padding-bottom: env(safe-area-inset-bottom);
         animation: up var(--t-med) var(--ease-out);
+      }
+      .device.compact {
+        --aspect: 1.96;
       }
       @keyframes up {
         from {
@@ -71,39 +71,35 @@ export class OzPlayer extends LitElement {
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .panel {
+        .device {
           animation: none;
-        }
-      }
-      @media (max-width: 599px) {
-        .dock {
-          padding: 0;
-        }
-        .panel {
-          border-left: 0;
-          border-right: 0;
-          padding: var(--s1) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));
         }
       }
       header {
         display: flex;
         align-items: center;
         gap: var(--s3);
-        min-height: 40px;
+        min-height: 36px;
+        padding: 0 var(--s1) 0 var(--s3);
+        background: var(--key);
+        color: var(--key-ink);
       }
       header strong {
         font-stretch: 87.5%;
         font-size: var(--text-md);
       }
+      .kind,
+      .hint {
+        color: color-mix(in srgb, var(--key-ink) 62%, transparent);
+      }
       .kind {
-        color: var(--ink-3);
         font-size: var(--text-sm);
+        white-space: nowrap;
       }
       .hint {
         flex: 1;
         min-width: 0;
         text-align: right;
-        color: var(--ink-3);
         font-size: var(--text-xs);
         white-space: nowrap;
         overflow: hidden;
@@ -116,14 +112,17 @@ export class OzPlayer extends LitElement {
         align-items: center;
         gap: var(--s2);
         font-size: var(--text-sm);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       kbd {
         font-family: var(--font-data);
         font-size: 0.6875rem;
         padding: 0 3px;
-        border: 1px solid var(--rule);
+        border: 1px solid color-mix(in srgb, var(--key-ink) 35%, transparent);
         border-radius: 3px;
-        color: var(--ink-2);
+        color: var(--key-ink);
       }
       @media (hover: none), (max-width: 759px) {
         .hint {
@@ -131,43 +130,40 @@ export class OzPlayer extends LitElement {
         }
       }
       .close {
-        min-height: 36px;
-        min-width: 36px;
+        min-height: 32px;
+        min-width: 32px;
         padding: 0;
+        color: inherit;
+        border-radius: 0;
+      }
+      .close:hover {
+        background: color-mix(in srgb, var(--key-ink) 16%, transparent);
       }
       oz-opz {
         display: block;
-        margin: 0 auto;
-        /* the OP-Z's proportions, no taller than about a third of the window (160px at least) */
-        width: min(100%, 860px, calc(max(36vh - 48px, 160px) * var(--aspect)));
-        --aspect: 3.33;
-      }
-      oz-opz[compact] {
-        --aspect: 1.96;
       }
     `,
   ];
 
   connectedCallback(): void {
     super.connectedCallback();
-    /* a first guess from the window (the dock's own width once it shows), so a phone never draws the whole OP-Z */
-    player.setCompact(Math.min(innerWidth, 1120) - 32 < COMPACT_BELOW);
+    this.#resize.observe(this);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.#resize.disconnect();
-    this.#panel = null;
+    this.#device = null;
     this.#listen(false);
   }
 
   updated(): void {
     this.#listen(!!this.#state.value.name);
-    const panel = this.renderRoot.querySelector(".panel");
-    if (panel !== this.#panel) {
-      this.#resize.disconnect();
-      if (panel) this.#resize.observe(panel);
-      this.#panel = panel;
+    const device = this.renderRoot.querySelector(".device");
+    if (device !== this.#device) {
+      if (this.#device) this.#resize.unobserve(this.#device);
+      if (device) this.#resize.observe(device);
+      this.#device = device;
     }
     this.#size();
   }
@@ -175,7 +171,7 @@ export class OzPlayer extends LitElement {
   #size(): void {
     this.dispatchEvent(
       new CustomEvent("player-size", {
-        detail: this.#panel?.getBoundingClientRect().height ?? 0,
+        detail: this.#device?.getBoundingClientRect().height ?? 0,
         bubbles: true,
         composed: true,
       }),
@@ -281,16 +277,15 @@ export class OzPlayer extends LitElement {
     const setup = player.setup;
     const fixed = player.fixedKeys;
     const kind = setup ? GROUP_TITLES[setup.group].replace(/s$/, "") : "";
-    return html`<div class="dock">
-      <section class="panel" aria-label=${`try ${s.name}`}>
+    return html`<section class="device ${s.compact ? "compact" : ""}" aria-label=${`try ${s.name}`}>
         <header>
           <strong>${s.name}</strong>
           <span class="kind">${s.focus === TRACK.lead && setup?.source ? "lead, playing into it" : kind}</span>
           ${
             s.message
               ? html`<span class="message" role="alert"><span class="dot red" aria-hidden="true"></span>${s.message}</span>`
-              : s.audio === "starting"
-                ? html`<span class="message" role="status">starting the audio…</span>`
+              : s.audio === "starting" || s.loading
+                ? html`<span class="message" role="status">${s.audio === "starting" ? "starting the audio…" : "loading…"}</span>`
                 : this.#hint()
           }
           <button class="btn quiet close" aria-label="close the player" @click=${() => player.close()}>
@@ -327,8 +322,7 @@ export class OzPlayer extends LitElement {
           @step=${(e: CustomEvent<{ index: number }>) => player.step(e.detail.index)}
           @source=${(e: CustomEvent<{ kind: Source }>) => player.setSource(e.detail.kind)}
         ></oz-opz>
-      </section>
-    </div>`;
+    </section>`;
   }
 }
 
