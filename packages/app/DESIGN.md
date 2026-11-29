@@ -290,8 +290,8 @@ The top navbar: the wordmark (home), then the tabs as condensed labels (device, 
 the right: a 10px dot alone in a 44px round target (green connected, blinking yellow connecting, red error, a hollow
 ink-3 ring when away), its state in its accessible name and tooltip. Tapping it opens the connection sheet; the
 device page's own button connects. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the
-others ink-3. Under 360px, where the labels don't fit, each tab is a 20px monoline icon in a 44px target (the OP-Z,
-a dial, a heart), its label kept for screen readers and as its tooltip.
+others ink-3. Under 360px, where the labels don't fit, each tab is a 20px-high monoline icon in a 44px target (the
+OP-Z with its encoders and keys, a dial, an "i" in a ring), its label kept for screen readers and as its tooltip.
 
 ## Do's and Don'ts
 
