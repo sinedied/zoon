@@ -113,6 +113,12 @@ describe("prefs", () => {
     expect(loadBackupProjects(storage)).toBe(false);
   });
 
+  it("shows a changed disclaimer again", () => {
+    const storage = memory();
+    storage.setItem("zoon:disclaimer", "accepted");
+    expect(loadDisclaimerAccepted(storage)).toBe(false);
+  });
+
   it("remembers the connection way", () => {
     const storage = memory();
     expect(loadConnectWay(storage)).toBeNull();

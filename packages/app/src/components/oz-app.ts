@@ -3,16 +3,18 @@ import { loadDisclaimerAccepted, loadUnlocked, saveDisclaimerAccepted, saveUnloc
 import { app } from "../state/app.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
+import { navIcons } from "./icons.ts";
 import type { OzIntro } from "./oz-intro.ts";
 import "./oz-connection.ts";
 import "./oz-dock.ts";
 import "./oz-intro.ts";
 import "./oz-logo.ts";
 import "./oz-sheet.ts";
+import "./views/oz-about-view.ts";
 import "./views/oz-device-view.ts";
 import "./views/oz-engines-view.ts";
 
-type Route = { view: "device" | "engines"; id?: string };
+type Route = { view: "device" | "engines" | "about"; id?: string };
 
 /** Where "take me out" goes: a search engine that doesn't track. */
 const OUT_URL = "https://duckduckgo.com/";
@@ -20,18 +22,20 @@ const OUT_URL = "https://duckduckgo.com/";
 function parseRoute(hash: string): Route {
   const [view, id] = hash.replace(/^#\/?/, "").split("/");
   if (view === "engines") return id ? { view, id: decodeURIComponent(id) } : { view };
+  if (view === "about") return { view };
   return { view: "device" };
 }
 
 const NAV: Array<{ view: Route["view"]; href: string; label: string }> = [
   { view: "device", href: "#/", label: "device" },
   { view: "engines", href: "#/engines", label: "engines" },
+  { view: "about", href: "#/about", label: "about" },
 ];
 
 /**
  * The shell. Locked (the beta): the intro alone, until the code is typed; then the wordmark flies into the navbar.
- * Unlocked: the navbar (wordmark, device and engines, the connection chip), the page, the dock at the bottom, and once
- * per browser the disclaimer.
+ * Unlocked: the navbar (wordmark, device, engines and about, the connection chip), the page, the dock at the bottom,
+ * and once per browser the disclaimer.
  */
 export class OzApp extends LitElement {
   static properties = {
@@ -123,6 +127,9 @@ export class OzApp extends LitElement {
         height: 2px;
         background: var(--ink);
       }
+      nav .icon {
+        display: none;
+      }
       main {
         width: 100%;
         max-width: 1120px;
@@ -176,6 +183,10 @@ export class OzApp extends LitElement {
       .disclaimer p:first-child {
         font-size: var(--text-md);
       }
+      .disclaimer .note {
+        font-size: inherit;
+        max-width: none;
+      }
       @media (min-width: 900px) {
         .bar {
           padding: 0 var(--s6);
@@ -188,9 +199,25 @@ export class OzApp extends LitElement {
           padding: var(--s6) var(--s6) calc(var(--s8) + var(--dock-h, 0px));
         }
       }
+      /* the labels don't fit: the tabs become icons, their labels left to screen readers and tooltips */
       @media (max-width: 359px) {
         .bar {
           gap: var(--s2);
+        }
+        nav a {
+          justify-content: center;
+          min-width: var(--tap);
+        }
+        nav .icon {
+          display: block;
+        }
+        nav .text {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
         }
       }
     `,
@@ -244,6 +271,7 @@ export class OzApp extends LitElement {
 
   #view() {
     if (this.route.view === "engines") return html`<oz-engines-view .engine=${this.route.id ?? ""}></oz-engines-view>`;
+    if (this.route.view === "about") return html`<oz-about-view></oz-about-view>`;
     return html`<oz-device-view></oz-device-view>`;
   }
 
@@ -257,6 +285,10 @@ export class OzApp extends LitElement {
         <p>
           It comes as is, with no warranty. You use it at your own risk: its author can't be held responsible for lost
           projects or samples, or for anything that happens to your OP-Z.
+        </p>
+        <p class="note warn">
+          Installed op-free or other custom engines on this OP-Z? Back it up, then factory reset it before using zoon:
+          their memory slots can clash with zoon's and leave it unusable.
         </p>
         <p>
           <strong>
@@ -281,7 +313,10 @@ export class OzApp extends LitElement {
           <a class="home" href="#/" aria-label="zoon home"><oz-logo size="22"></oz-logo></a>
           <nav aria-label="sections">
             ${NAV.map(
-              (n) => html`<a href=${n.href} aria-current=${n.view === current ? "page" : "false"}>${n.label}</a>`,
+              (n) =>
+                html`<a href=${n.href} title=${n.label} aria-current=${n.view === current ? "page" : "false"}
+                  >${navIcons[n.view]}<span class="text">${n.label}</span></a
+                >`,
             )}
           </nav>
           <oz-connection></oz-connection>

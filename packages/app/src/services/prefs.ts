@@ -7,6 +7,8 @@ import type { Way } from "./platform.ts";
 
 const UNLOCKED = "zoon:unlocked";
 const DISCLAIMER = "zoon:disclaimer";
+/** What an accepted disclaimer stores: raise it when the disclaimer changes, so it shows again. */
+const DISCLAIMER_ACCEPTED = "accepted-2";
 const BACKUP_PROJECTS = "zoon:backup-projects";
 const CONNECT_WAY = "zoon:connect-way";
 
@@ -48,13 +50,13 @@ export function saveUnlocked(storage: KeyValue | undefined = browserStorage()): 
   save(UNLOCKED, "yes", storage);
 }
 
-/** The disclaimer was accepted in this browser. */
+/** The current disclaimer was accepted in this browser. */
 export function loadDisclaimerAccepted(storage: KeyValue | undefined = browserStorage()): boolean {
-  return load(DISCLAIMER, storage) === "accepted";
+  return load(DISCLAIMER, storage) === DISCLAIMER_ACCEPTED;
 }
 
 export function saveDisclaimerAccepted(storage: KeyValue | undefined = browserStorage()): void {
-  save(DISCLAIMER, "accepted", storage);
+  save(DISCLAIMER, DISCLAIMER_ACCEPTED, storage);
 }
 
 /** Backups also read the ten projects (default: no, they take minutes). */

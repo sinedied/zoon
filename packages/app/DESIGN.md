@@ -158,8 +158,8 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 
 ## Layout
 
-- Mobile first: one sticky top navbar at every width (wordmark, the tabs device and engines, the connection status
-  dot), content max 1120px, the dock fixed at the bottom while something runs or is pending.
+- Mobile first: one sticky top navbar at every width (wordmark, the tabs device, engines and about, the connection
+  status dot), content max 1120px, the dock fixed at the bottom while something runs or is pending.
 - Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
   slots.
 - Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects;
@@ -199,8 +199,10 @@ flies onto the navbar's (a FLIP of the same SVG, so it lands exactly) while the 
 motion: plain fades, no spin, no flight. Once unlocked it never plays again.
 
 ### Disclaimer
-Once per browser, right after the gate: a sheet that only its two buttons close ("take me out" leaves for
-DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; copy the content-mode disk first.
+Once per browser, right after the gate, and again whenever its text changes: a sheet that only its two buttons close
+("take me out" leaves for DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; a warn note
+that an OP-Z which had op-free or other custom engines must be backed up and factory reset first; copy the
+content-mode disk first.
 
 ### Buttons
 Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
@@ -266,6 +268,11 @@ a knob with no dial on that track. The key map is the OP-Z's 24 keys in its two 
 between the white ones, each key's job printed on it vertically. Its keys keep their physical colours (paper white,
 black) in both modes.
 
+### About
+One short column: the lede "zoon is a work of ♥" (the heart in ink), the support buttons (outline), then "thanks"
+and "compatibility" ruled like the engines page's sections, the latter a warn note: no zoon engines alongside op-free
+or other custom engines, factory reset when switching. Text links are ink, underlined.
+
 ### Sheets
 `<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
 connecting, picking a plug, the backups list, the disclaimer.
@@ -279,11 +286,12 @@ usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at han
 link, "read again" and "disconnect".
 
 ### Navigation
-The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines), the connection status on
+The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines, about), the connection status on
 the right: a 10px dot alone in a 44px round target (green connected, blinking yellow connecting, red error, a hollow
 ink-3 ring when away), its state in its accessible name and tooltip. Tapping it opens the connection sheet; the
 device page's own button connects. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the
-others ink-3.
+others ink-3. Under 360px, where the labels don't fit, each tab is a 20px monoline icon in a 44px target (the OP-Z,
+a dial, a heart), its label kept for screen readers and as its tooltip.
 
 ## Do's and Don'ts
 
