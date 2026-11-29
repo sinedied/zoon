@@ -8,7 +8,7 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 |---|---|
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages; its engines page's player (`oz-player`, `oz-opz`, `src/audio/`) plays engines from their `dist/<name>.wasm` |
 | `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. Shared by app, lab and CLI; no DOM |
-| `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines and firmware dumps |
+| `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`) and firmware dumps |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |

@@ -115,7 +115,9 @@ npm run opz -- firmware frames
 **`read`** (update mode, no key):
 
 - Talks to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB
-  vendor id `0x2367`; `--port` is required when none or several match). Sends **only a fixed
+  vendor id `0x2367`; `--port` is required when none or several match). The OS's own serial port in debug mode is
+  `2367:000c` like the console [proven]: a port next to the OP-Z's MIDI ports (the bootloader has none) is refused.
+  Sends **only a fixed
   whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and
   refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run`
   prints them and opens no port.
@@ -159,7 +161,8 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 | File service | skip rule `FUN_8012bb00`, staging `FUN_80129454`, finalise `FUN_80127a24`, project ids `0x8012bde8`, project-index bug `0x8012824a` |
 | Projects | sequencer object `[0x81059d1c]` (banks `+0xb90`, current project `+0x344590`); `loadProject` `0x80112508`, `saveProject` `0x801117bc`, `loadAllProjects` `0x801126e4`; main loop `0x80129c24` |
 | StateSync receive | `0x8011445c` / `0x801141a8` |
-| Faults / modes | exception handler `0x8002c2ec`, reboot `0x80028076`; `main_task` `0x8002ce54`; content mode `0x8003760c` (flag check `0x8002d244`) |
+| Faults / modes | exception handler `0x8002c2ec`, reboot `0x80028076`; `main_task` `0x8002ce54`; content mode `0x8003760c` (flag check `0x8002d244`); `/yaffs2/opz.dev` check `0x8002d1ea` |
+| Log and USB | logger `0x8012ef80` (`LOG` `0x8012f1e4`, verbose `0x8012f258`, error `0x8012f29c`), sink `[0x81003e7c]` (USB serial `0x080234e8`, PSoC UART `0x0801fb94`), frame send `0x11a01d24`; text commands `0x80040924`; debug flag `0x81113a60`, verbose flag `0x815c8724`; USB device type: set `0x800276dc`, debug switch `0x8002771c`, functions `0x80030414` (1 audio, 2 + serial, 3 disk); crash dump `0x800283d0`, ring to crash record `0x80028448` |
 | Bootloader | second stage `0x11a00fe2`; console parser `0x11a025b0`, handler `0x11a02932`; crash-log writer `0x8281f436`; upgrade copy `0x828240e0`; factory reset `0x828247d0` |
 
 ## CFW approach

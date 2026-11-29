@@ -8,7 +8,7 @@ description: >-
   Triggers: "new synth", "new fx/effect engine", "make a drum engine",
   "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
   "release engine",
-  `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog`. Do not use for the web app UI
+  `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog|log`. Do not use for the web app UI
   (the engines page's code included), backups/restores or installing through the app, the @zoon/core device
   package, firmware dumps or custom firmware (CFW) work, or writing an engine's doc block or icon (opz-engine-docs).
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
@@ -64,9 +64,13 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
    OP-Z runs only after a restart**: until then the old code plays, and a test proves nothing (ph3's "v2" test ran
    v1). Once it has played on an OP-Z, set its status row to `experimental` (by hand).
+   **Watch it live:** `npm run opz -- log --debug --verbose --out <file>` (debug mode: the OP-Z re-enumerates once
+   with a serial port) prints the OS's log as it happens: engine load errors, the overload killer, the last lines
+   before a hang; notes and plug changes log nothing.
    **If the OP-Z freezes or reboots:** power off with the knob, power on holding SCREEN (update mode; its disk is
    "OP-Z" or "OP-Z Boot") and copy `systeminfo/` read-only, changing nothing. `crash0N.log` exists only after a reboot
-   (an exception); a hang leaves no line. `system.log` lists each boot (`create task main_task`) and each installed
+   (an exception): `npm run opz -- log --symbolize <crash01.log>` names the engine function and instruction of
+   `RETX` from `build/`; a hang leaves no line there. `system.log` lists each boot (`create task main_task`) and each installed
    file with its CRC-32 (`Download complete: …/engines/<name>.engine`, then `crc: <hex>`): compare it with the zlib
    CRC-32 of `build/<name>.engine` to know which build ran in each session before suspecting any code.
    To bisect on the unit, build variants with `opz build --define NAME[=V]` (an asm path off, a key forced, a meter

@@ -45,7 +45,7 @@ the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth
 | `$53` | both | `u16 sender id, u32 file id, u16 part, u8 last (1/0), zlib stream of ≤ 200 raw bytes` | One file part |
 | `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress, **every 200 ms** while syncing: status `1 + bytes received × 127 / bytes listed` (can read 127 just before the last part lands), value = **the part of the current file it expects next** (back to 0 at each file); **127 = done** (queue empty); 255 = state CRC (every 1 s when not syncing) [code `0x8012702c`, `0x8012712c`, `0x8012bb00`, `0x8012c4bc`] |
 | `$55` | host→ | `u16 server id` | Close the file server; a sync in progress ends with nothing written [code `0x80127338`] |
-| `$62` | host→ | `~len & 0x7F`, ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
+| `$62` | host→ | `~(len + 2) & 0x7F` (check byte, text and `F7` counted), ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
 | `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
 | `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
 | `$0F`, `$13`, `$15`, `$61` | | [notes] | MIDI-config query, autosave flag, sample visualisation, gate step: not used by zoon |

@@ -2,7 +2,7 @@
   "name": "@zoon/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "zoon dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog) and firmware dumps",
+  "description": "zoon dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog), the OP-Z's live log and firmware dumps",
   "type": "module",
   "license": "GPL-3.0-only",
   "bin": {

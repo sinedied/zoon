@@ -11,7 +11,7 @@ follow its paths (e.g. `research/samples.md`) for deep dives into that research.
 
 | Doc | Read it before you… |
 |---|---|
-| [device.md](device.md) | touch anything: processors, storage, boot modes, hidden text commands, signal flow, recovery ladder |
+| [device.md](device.md) | touch anything: processors, storage, boot modes, hidden text commands, the live log over USB (`opz log`), signal flow, recovery ladder |
 | [protocol.md](protocol.md) | send a byte over MIDI: SysEx framing, the file service (read, write, sync jobs, `patch.json`), StateSync |
 | [content.md](content.md) | read or write device data: plugs, slots, presets, samples, the content-mode disk, the project file format |
 | [engines.md](engines.md) | write or install an engine: ABI, memory slots, loader, CPU budget, toolchain, build pipeline |
@@ -99,11 +99,11 @@ Full ladder: [device.md § Recovery](device.md#recovery-ladder).
 | Symptom | First step |
 |---|---|
 | Track silent after install | Pick another sound in that slot (track + black key), then restore the slot map |
-| OP-Z restarts by itself | A CPU exception: TE's handler logs it and reboots. Log: `systeminfo/crash01.log` on the update-mode disk |
+| OP-Z restarts by itself | A CPU exception: TE's handler logs it and reboots. Log: `systeminfo/crash01.log` on the update-mode disk; `opz log --symbolize` names the engine function |
 | Crash when a track plays | Power-cycle; remove the plug or restore the slot map **before playing** |
 | Crash a few seconds after every start | Restore right after power-on; else content mode (hold TRACK) to back up and replace the start-up project (it **cannot** reach `settings/` or `engines/`) |
 | Crash at every start, content mode too | Update mode (hold SCREEN), copy `systeminfo/`, reinstall TE's official `.zfw` (replaces a bad boot file and TE's engines) |
-| Freeze, no restart | A hang (no watchdog in normal mode): power-cycle, then as for a crash |
+| Freeze, no restart | A hang (no watchdog in normal mode): power-cycle, then as for a crash. Reproduce with `opz log --debug --verbose --out FILE` running: the last lines before the hang |
 | Content mode will not mount | Check every plug's `samples` field (Never rule 4) |
 | Crash right after writing the boot file | Power-cycle; if it boots, write `{"plugs":[]}` to `settings/plugs_patch.json` at once; else the official firmware |
 

@@ -38,6 +38,7 @@ content-mode paths are relative to `/yaffs2/user/`.
 | SPI `0x00000` / `0x0D000` / `0x10000` | first-stage loader (41 KB) / 2-byte boot record / main bootloader (A/B) [code] |
 | `/yaffs2/os.ldr`, `/yaffs2/os.crc32` | the OS image (unencrypted; 828,136 B in 1.2.45) and its CRC-32 in decimal [proven] |
 | `/yaffs2/contentmode.plz` | flag file: boot into content mode (written by `restart-into-content`) [code `0x8002d244`] |
+| `/yaffs2/opz.dev` | flag file (TE's development units): at boot, debug flag, verbose log and the USB log port on [code `0x8002d1ea`]. Outside `user/`: zoon can't write it and doesn't need to (`enable-debug` does the same until a restart) |
 | `/yaffs2/tmp/` | logs `system.log`, `upgrade.log`, `import.log`, `battery.log` [proven listing]; `crash01…05.log` [code] |
 | `/yaffs2/upgrade/…`, `/yaffs2/firmware_auto.zip` | update staging; a ZIP the updater honours at boot [notes] |
 | `/yaffs2/system/content/` | factory copies (13 engines, settings, presets, a pack) used to seed `user/` |
@@ -57,9 +58,9 @@ content-mode paths are relative to `/yaffs2/user/`.
 
 | Enter | Mode | Exposes | Notes |
 |---|---|---|---|
-| Plain power-on | **Synth (normal)** | USB/BLE MIDI, SysEx file service, StateSync, USB audio | All zoon MIDI work. "Manual save mode": hold PROJECT at power-on [manual p.32] |
+| Plain power-on | **Synth (normal)** | USB/BLE MIDI, SysEx file service, StateSync, USB audio. USB `2367:000c`, audio and MIDI only (3 configurations differing in current: 500, 100, 2 mA) [proven]; in debug mode a serial port too: the [live log](#live-log-over-usb-debug-mode) | All zoon MIDI work. "Manual save mode": hold PROJECT at power-on [manual p.32] |
 | Hold **TRACK** at power-on, or `restart-into-content` | **Content** ("OP-Z Disk") | USB mass storage of a fresh FAT RAM disk: `projects/`, `config/`, `bounces/`, `samplepacks/` slot view, `rejected/` | Eject or press PLAY → import → restart. **No `settings/`, no `engines/`.** Deletes unassigned user samples. All track LEDs green ([content.md](content.md#content-mode-disk)) |
-| Hold **SCREEN** at power-on, or `restart-into-bootloader` | **Update** ("OP-Z Boot"; named "OP-Z" on a 1.1.35 bootloader, 2026-11-12) | Disk for the `.zfw` and `systeminfo/` (crash logs, `system.log`, versions); CDC serial **root console** | Bootloader only, always reachable. Kick LED blinks white [manual p.63]. Factory reset: SCREEN + STOP for 1 s (removes all user content) ([firmware.md](firmware.md)) |
+| Hold **SCREEN** at power-on, or `restart-into-bootloader` | **Update** ("OP-Z Boot"; named "OP-Z" on a 1.1.35 bootloader, 2026-11-12) | Disk for the `.zfw` and `systeminfo/` (crash logs, `system.log`, versions); CDC serial **root console**, USB `2367:000c` like the OS [proven] | Bootloader only, always reachable. Kick LED blinks white [manual p.63]. Factory reset: SCREEN + STOP for 1 s (removes all user content) ([firmware.md](firmware.md)) |
 
 Boot order [code, `main_task` `0x8002ce54`]: bootloader (SCREEN? → update mode) → OS boot init (`plugs.json`, slot
 map, boot-file import, every engine's `initModule`) → TRACK held or `contentmode.plz`? → content mode → else audio
@@ -68,19 +69,42 @@ content mode.
 
 ## Hidden SysEx text commands
 
-`F0 00 20 76 01 62 <~len & 0x7F> <ascii command> F7` [notes]. The check byte is the bitwise NOT of the ASCII length,
-masked to 7 bits: `restart-into-content` (20 = `0x14`) → `0x6B`. Handled in `Midi.cpp` [notes]. `packages/core`
-builds only the four "allowed" commands below and refuses every other string.
+`F0 00 20 76 01 62 <check> <ascii> F7`, handled in `Midi.cpp` (`0x80040924`). The check byte counts the bytes after
+`62`: itself, the text and `F7`, so it is `~(text length + 2) & 0x7F`: `restart-into-content` (20) → `0x69`
+[code `0x800409ec`, proven 2026-11-29]. A wrong check byte is dropped, with `NOPE! a != b` in the verbose log only:
+the notes' `~len & 0x7F` (the text alone) made the OP-Z ignore every command zoon sent until then. Texts over 30
+bytes are cut. `packages/core` builds only the whitelisted commands below and refuses every other string.
 
-| Command | Effect | zoon use |
+| Command | Effect [code unless noted] | zoon use |
 |---|---|---|
-| `restart-into-content` | Sets the `contentmode.plz` flag [code], restarts into content mode | **Allowed after the hardware check** ([open-questions #1](open-questions.md#1-restart-into-content-switches-to-content-mode)), and only after every user sample is in a slot |
+| `restart-into-content` | Sets the `contentmode.plz` flag, restarts into content mode | **Allowed after the hardware check** ([open-questions #1](open-questions.md#1-restart-into-content-switches-to-content-mode)), and only after every user sample is in a slot |
 | `restart-into-synth` | Restart into normal mode | Allowed after a check |
-| `enable-verbose-log` / `disable-verbose-log` | More logging (engine load and CPU errors land in `system.log`) | Allowed (dev): `npm run opz -- verbose-log on\|off` |
-| `enable-debug`, `enable-uart-log`, `enable-controller-mode`, `enable-battery-log` (+ `disable-…`) | Debug flags | Not needed; don't send |
+| `enable-verbose-log` / `disable-verbose-log` | Verbose log (`B[0x815c8724]`, RAM): engine load errors, the overload killer's `cpu overload: kill notes`, `NOPE!` [proven: `midi: enable verbose log`] | Allowed (dev): `opz verbose-log on\|off`, `opz log --verbose` |
+| `enable-debug` / `disable-debug` | Debug flag (`B[0x81113a60]`, RAM, cleared at restart). The USB handler (`0x8002771c`, main loop) then restarts the USB driver as device type 2, a composite with a serial port: the [live log](#live-log-over-usb-debug-mode); `disable-debug` brings back type 1 [proven]. It also opens a hidden debug screen (`ScoreContext.cpp`: a signal generator, BLE test commands, PSoC debug flags) through specific keys only | Allowed (dev): `opz log --debug`, `--debug-off`. Open MIDI and audio connections drop once |
+| `enable-uart-log` / `disable-uart-log` | Moves the live log from USB to the PSoC's UART (`[0x81003e7c]` = `0x0801fb94`) and back | **Never**: the log leaves USB |
+| `enable-controller-mode`, `enable-battery-log` (+ `disable-…`) | Controller-mode flag; battery logging to the PSoC | Not needed; don't send |
 | `restart-into-bootloader` | Restart into update mode (root console exposed) | **Never from a script** |
 | `debug-save` | Sets the save-current-project flag (`0x80040d1a` → byte `0x8101831b`) [inferred] | **Never** (see Q-41) |
-| `debug-crash` | Fault injection | **Never** |
+| `debug-crash` | Fault injection ("User instigated debug crash!") | **Never** |
+
+## Live log over USB (debug mode)
+
+The OS's logger (`0x8012ef80`) writes every line to the `system.log` ring and sends it to its log sink
+(`[0x81003e7c]`), the USB serial handler `main_task` sets up [code]. The USB device has that serial port in debug mode
+only (`enable-debug`, or `/yaffs2/opz.dev` at boot): the device type selects the USB functions (`0x80030414`: type 1
+audio and MIDI, 2 the same plus serial, 3 the content-mode disk) [proven 2026-11-29]. **`opz log --debug`** turns it
+on and prints the lines live; the frame format is in `packages/cli/src/oslog/line.ts`.
+
+- Reading sends nothing to the port: its input is ignored by the OS (`0x800298fc`). When the port is opened, the
+  lines queued since the last read come first (the whole boot after a power-on) [proven].
+- What it shows: boot and USB events, engine load errors (`dlm: …`), `Track %d has invalid plug`, `max notes
+  reached`, the overload killer (verbose), file-sync and MIDI events. **Playing notes and changing plugs logged
+  nothing** in a 40-second session [proven]. No CPU load, memory or per-engine timing: an engine's own diagnostics
+  stay beeps ([dev/sdk/README.md § Diagnostic builds](../sdk/README.md#diagnostic-builds)).
+- A crash dump (`exception caught`, `exc reason`, fault address, `RETX`, callstack) is written by the exception
+  handler, which copies the port's outgoing ring into the crash record (`crash0N.log`) and restarts [code
+  `0x8002c472`]: it most likely never reaches the port [inferred]. `opz log --symbolize crash01.log` names the engine,
+  function and instruction of `RETX` from the engine's build. A hang's last lines should reach it [inferred].
 
 ## Signal flow
 
@@ -107,8 +131,8 @@ From op-free `research/crash-recovery.md`. Go down only as far as needed.
 
 | You see | It is |
 |---|---|
-| Restarts by itself | CPU exception in an engine or the OS: TE's handler logs it, reboots via the watchdog; the bootloader saves `crash01.log` (5 kept) [code]. But one hardware crash left no log at all (Q-24) [proven] |
-| Freezes (no sound, LEDs stuck) | A hang: an engine call that never returns, an assertion, an NMI. **No watchdog runs**: frozen until power-off; whether the knob always works is Q-33. A hang leaves no log [proven, 2026-11-01] |
+| Restarts by itself | CPU exception in an engine or the OS: TE's handler logs it, reboots via the watchdog; the bootloader saves `crash01.log` (5 kept) [code]. But one hardware crash left no log at all (Q-24) [proven]. `opz log --symbolize crash01.log` maps `RETX` to the engine's code |
+| Freezes (no sound, LEDs stuck) | A hang: an engine call that never returns, an assertion, an NMI. **No watchdog runs**: frozen until power-off; whether the knob always works is Q-33. A hang leaves no log [proven, 2026-11-01]: watch it live with `opz log --debug --verbose --out FILE` |
 | One note stops | CPU overload killer (`cpu overload: kill notes` in `system.log`), not a crash |
 
 | Crash in | Normal mode reachable | Content mode | Update mode |

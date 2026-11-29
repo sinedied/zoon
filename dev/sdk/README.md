@@ -171,6 +171,13 @@ plug selected, a group of beeps of 0.17 s every 5.4 s (on master each beep repla
 Each engine also offers `<NAME>_NO_ASM` (the C references, the same bits). Read the device's cost with
 `OPZ_DIAG_TRIP` set low (it trips on the first block: the beeps count it).
 
+**The OS's log, live:** `npm run opz -- log --debug --verbose --out FILE` puts the OP-Z in debug mode (its USB
+device comes back with a serial port) and prints every line the OS logs: engine load errors (`dlm: …`), the overload
+killer (`cpu overload: kill notes`), and the last lines before a hang. Notes and plug changes log nothing, and an
+engine can't log yet. After a reboot, `npm run opz -- log --symbolize crash01.log` (update mode's `systeminfo/`)
+names the engine, function and instruction the exception hit, from the engine's `build/` (right only if the OP-Z
+runs that build). Details: [dev/docs/device.md § Live log](../docs/device.md#live-log-over-usb-debug-mode).
+
 ## Manifest and presets
 
 `plug.json` is an `EngineManifest` and `presets.json` a `Preset[]` (both in `packages/core/src/engine/manifest.ts`;
