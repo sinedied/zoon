@@ -29,6 +29,12 @@ async function open(page: Page, engine = "engines/supasaw"): Promise<void> {
 /** Loads supasaw, plays a note from the computer keyboard and waits for the meters to move. */
 test("plays a note and the meters move", async ({ page }) => {
   await open(page);
+  // the engine's status (its row in engines/README.md) by its name, its version (plug.json) among its facts
+  const row = /\|\s*`supasaw`\s*\|[^|]*\|\s*([^|]+?)\s*\|/.exec(readFileSync(join(ROOT, "engines/README.md"), "utf8"));
+  const facts = page.getByRole("region", { name: "engine" });
+  await expect(facts.locator("h1 .state")).toHaveText(row![1]!);
+  const plug = JSON.parse(readFileSync(join(ROOT, "engines/supasaw/plug.json"), "utf8"));
+  await expect(facts.locator('[data-fact="version"]')).toHaveText(String(plug.engine_version));
   const peak = page.getByRole("meter", { name: "left peak" });
   await expect(peak).toHaveAttribute("aria-valuenow", "-60");
   await page.keyboard.down("KeyA");

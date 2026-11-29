@@ -45,7 +45,10 @@ Top to bottom, in one column on a phone:
   on one line: the brand, the status dot alone, panic and a menu: a compact sheet listing the engines under the same
   groups (tap one, or arrows and Enter; the current one marked), with the MIDI state at its foot (under 370 px the
   wordmark stands alone, without "lab").
-- **The engine:** its name and summary, its kind and folder.
+- **The engine:** its name, with its status from the table in [engines/README.md](../../engines/README.md#status)
+  (a solid pill: grey in development, yellow experimental, green released; matched by plug name, none without a row),
+  its summary, its kind, version (`engine_version`; `plug.version` beside it when the two differ) and folder. Editing
+  the table, `opz release` or a version raised in plug.json shows at once.
 - **Tweaks** (folding, open at first; only for an engine with `plug.json` `"tweaks"`): hidden integer parameters read by
   the engine with `opz_tweak()` ([dev/sdk/README.md § Tweaks](../../dev/sdk/README.md#tweaks)), as knobs laid out as the
   tables' columns (in detents when a tweak has labels or few steps; a yellow dot marks one changed from plug.json).
@@ -182,7 +185,7 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 
 | Path | |
 |---|---|
-| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list, `opz wasm` builds (an effect with its source synth linked in too), watching, `lab:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`lab:loops` when it changes) |
+| [scripts/engine-plugin.ts](scripts/engine-plugin.ts) | dev-server side: engine list (with each engine's status), `opz wasm` builds (an effect with its source synth linked in too), watching, `lab:build` events, writing plug.json (save as defaults) and presets.json (write mode), the loops folder's files (`lab:loops` when it changes) |
 | [src/audio/](src/audio/) | the AudioWorklet, the module's API and WASI imports (`websim.ts`), the page's audio host, the loop (`loop.ts`: the groove, a file), AIFF decoding (`audiofile.ts`) and the meters' levels (`levels.ts`: peak, RMS, loudness) |
 | [src/model/](src/model/) | pure logic: parameters, keys, knobs, the device's geometry, the nav bar's brand placement, MIDI routing, tweaks, presets (writing, the file format), the loops folder (which file plays), the scope's gain, the status dot, the contract's messages (unit-tested) |
 | [src/lab.ts](src/lab.ts), [src/state.ts](src/state.ts) | the controller and the store (kept per engine in localStorage) |
@@ -191,8 +194,8 @@ speed laws ([src/model/params.ts](src/model/params.ts)). Tracks start with TE's 
 | [src/assets/](src/assets/) | the zoon wordmark, light and dark |
 | [loops/](loops/) | your own loops for an effect's loop source (gitignored but for its README) |
 
-Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin,
-FX1/FX2's lists and reset, the loop and AIFF decoding, the meters' levels (EBU Tech 3341's loudness cases, the
+Tests: `npm test` (the model, the knobs and the wheel's scroll latching, MIDI hot-plug, preset writing, the plugin
+(each engine's status by its plug name), FX1/FX2's lists and reset, the loop and AIFF decoding, the meters' levels (EBU Tech 3341's loudness cases, the
 RMS leaving silence out, reset), the controller (a build loaded once, a stale one dropped, MIDI
 routed to an effect's source, focus loss, a loop file chosen before the audio, the loops folder's first file, the one
 picked, the groove and a dropped file, a worklet that takes bytes only), the loops folder's listing and serving, what
@@ -200,7 +203,7 @@ is kept (the loop picked, the output's dock and viewers), the
 errors that count as a crash, and the WebAssembly build against opzsim, panic, the effects' bytes, a source synth and
 two builds of one effect at the same time included; CI runs them with wasi-sdk),
 `npm run test:e2e:lab` (Playwright, in Chromium and, for the phone's menu, WebKit; CI runs the Chromium project: a
-note moves the meters, no
+engine's status and version show, a note moves the meters, no
 audio/rebuild/monitor/MIDI buttons, the keys play while a knob or the picker has the focus, A plays F, Z/X change the
 octave, the encoders and knobs set bytes, FX1/FX2's pickers and reset, the output's viewers and its dock (remembered),
 the meters' details and their reset, an effect under test (the sections' order, the FX1/FX2 switch, the synth and loop sources in one line, the loop played

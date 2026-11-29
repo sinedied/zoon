@@ -1,5 +1,6 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
+import type { EngineStatus } from "@zoon/core";
 import { css, html, LitElement, unsafeCSS } from "lit";
 import logo from "../assets/zoon.svg";
 import logoDark from "../assets/zoon-dark.svg";
@@ -34,6 +35,17 @@ const BRAND = brandPlacement(ARCHIVO);
 const TAPE_PILL = html`<span class="pill" title="an effect for the tape track">tape</span>`;
 const MASTER_PILL = html`<span class="pill" title="an effect for the master track, in place on the main mix">master</span>`;
 const pill = (e: EngineInfo) => (isTapeFx(e) ? TAPE_PILL : isMasterFx(e) ? MASTER_PILL : "");
+
+/** Its state in the engines/README.md table, as the app's engines page shows it. */
+const STATUS_TITLES: Record<EngineStatus, string> = {
+  "in development": "in development: early stage, not optimized, not tested on hardware (engines/README.md)",
+  experimental: "experimental: tested on an OP-Z, its parameters or sound may still change (engines/README.md)",
+  released: "released: optimized, validated on hardware, in the app's catalog (engines/README.md)",
+};
+const statusPill = (e: EngineInfo) =>
+  e.status
+    ? html`<span class=${`state ${e.status.replace(" ", "-")}`} title=${STATUS_TITLES[e.status]}>${e.status}</span>`
+    : "";
 
 /** The narrowest the OP-Z is drawn: on smaller screens its left side is cut off, the encoders stay readable. */
 const DEVICE_MIN = 740;
@@ -236,6 +248,29 @@ export class LabApp extends LitElement {
         letter-spacing: 0.04em;
         color: var(--ink-2);
         vertical-align: middle;
+      }
+      /* the engine's state: a solid pill, grey in development, yellow experimental, green released; ink text */
+      .state {
+        display: inline-block;
+        flex: none;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--grey-fill);
+        color: var(--on-grey);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-xs);
+        line-height: 1.3;
+        letter-spacing: 0.04em;
+        vertical-align: middle;
+      }
+      .state.experimental {
+        background: var(--yellow-fill);
+        color: var(--on-yellow);
+      }
+      .state.released {
+        background: var(--green-fill);
+        color: var(--on-grey);
       }
       #menu .foot {
         display: flex;
@@ -628,11 +663,19 @@ export class LabApp extends LitElement {
     if (!e) return html`<p class="note">No engine: <code>npm run opz -- new NAME --kind synth</code>.</p>`;
     const m = e.manifest;
     return html`
-      <h1>${e.name}${pill(e)}</h1>
+      <h1>${e.name}${pill(e)}${statusPill(e)}</h1>
       <p class="summary">${m.summary}</p>
       <dl>
         <dt class="label">kind</dt>
         <dd class="data">${e.kind}</dd>
+        <dt class="label">version</dt>
+        <dd class="data" data-fact="version">
+          ${m.engine_version}${
+            m.plug?.version !== undefined && m.plug.version !== m.engine_version
+              ? html`<span title="plug.version differs from engine_version: raise them together"> · plug ${m.plug.version}</span>`
+              : ""
+          }
+        </dd>
         <dt class="label">folder</dt>
         <dd class="data">${e.dir}</dd>
       </dl>

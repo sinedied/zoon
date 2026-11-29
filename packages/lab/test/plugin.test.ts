@@ -70,6 +70,45 @@ describe("the dev server's engine plugin", () => {
     expect(listEngines().every((e) => e.id.startsWith("engines/"))).toBe(true);
   });
 
+  it("gives each engine its status from the engines/README.md table, by its plug name", () => {
+    const root = join(work, "status");
+    const engine = (folder: string, name: string) => {
+      cpSync(join(ROOT, "dev/sdk/templates/synth"), join(root, "engines", folder), {
+        recursive: true,
+        filter: (f) => !f.includes("/build"),
+      });
+      const plug = join(root, "engines", folder, "plug.json");
+      writeFileSync(plug, JSON.stringify({ ...JSON.parse(readFileSync(plug, "utf8")), name }));
+    };
+    engine("rebound", "pingpong");
+    engine("saw", "saw");
+    engine("odd", "odd");
+    engine("fresh", "fresh");
+    writeFileSync(
+      join(root, "engines/README.md"),
+      [
+        "# Engines",
+        "",
+        "| Engine | Kind | Status | CPU |",
+        "|---|---|---|---|",
+        "| `saw` | synth | released | 120 |",
+        "| `pingpong` | fx | experimental | |",
+        "| `odd` | synth | someday | |",
+        "",
+      ].join("\n"),
+    );
+    const status = Object.fromEntries(listEngines(root).map((e) => [e.id, e.status ?? null]));
+    expect(status).toEqual({
+      "engines/fresh": null,
+      "engines/odd": null,
+      "engines/rebound": "experimental",
+      "engines/saw": "released",
+    });
+    // no table: no status
+    rmSync(join(root, "engines/README.md"));
+    expect(listEngines(root).every((e) => e.status === undefined)).toBe(true);
+  });
+
   it("groups the engines by kind without an empty group", () => {
     expect(engineGroups([]).length).toBe(0);
     expect(engineGroups([engine("supasaw", "synth")]).map((g) => [g.kind, g.engines.map((x) => x.id)])).toEqual([

@@ -17,7 +17,15 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { type EngineManifest, type Preset, validateManifest, validatePresets } from "@zoon/core";
+import {
+  type EngineManifest,
+  type EngineStatus,
+  isEngineStatus,
+  type Preset,
+  parseEngineStatus,
+  validateManifest,
+  validatePresets,
+} from "@zoon/core";
 import type { Plugin, ViteDevServer } from "vite";
 import {
   API,
@@ -65,7 +73,22 @@ function firstParagraph(markdown: string): string | undefined {
   return blocks[0]?.replace(/\s+/g, " ");
 }
 
-function readEngine(id: string, dir: string): EngineInfo | null {
+/** The status table of engines/README.md, by plug name (rebound's row is pingpong, as the app and `opz catalog` read it). */
+function readStatuses(engines: string): Map<string, EngineStatus> {
+  const file = join(engines, "README.md");
+  if (!existsSync(file)) return new Map();
+  try {
+    return new Map(
+      parseEngineStatus(readFileSync(file, "utf8")).flatMap((r) =>
+        isEngineStatus(r.status) ? [[r.engine, r.status] as const] : [],
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+function readEngine(id: string, dir: string, statuses: ReadonlyMap<string, EngineStatus>): EngineInfo | null {
   const plug = join(dir, "plug.json");
   if (!existsSync(plug)) return null;
   try {
@@ -73,6 +96,7 @@ function readEngine(id: string, dir: string): EngineInfo | null {
     const presetsPath = join(dir, typeof manifest.presets === "string" ? manifest.presets : "presets.json");
     const presets = existsSync(presetsPath) ? (JSON.parse(readFileSync(presetsPath, "utf8")) as Preset[]) : [];
     const readme = join(dir, "README.md");
+    const status = statuses.get(manifest.name);
     return {
       id,
       dir: relative(ROOT, dir),
@@ -81,6 +105,7 @@ function readEngine(id: string, dir: string): EngineInfo | null {
       manifest,
       presets: Array.isArray(presets) ? presets : [],
       description: existsSync(readme) ? firstParagraph(readFileSync(readme, "utf8")) : undefined,
+      ...(status ? { status } : {}),
     };
   } catch {
     return null;
@@ -94,9 +119,10 @@ export function listEngines(root = ROOT): EngineInfo[] {
   if (existsSync(engines)) {
     // the folder's own types: no stat that a folder removed meanwhile (an e2e copy) could throw on
     const folders = readdirSync(engines, { withFileTypes: true }).filter((d) => d.isDirectory());
+    const statuses = readStatuses(engines);
     for (const folder of folders.map((d) => d.name).sort()) {
       const dir = join(engines, folder);
-      const e = readEngine(`engines/${folder}`, dir);
+      const e = readEngine(`engines/${folder}`, dir, statuses);
       if (e) out.push(e);
     }
   }
@@ -292,6 +318,11 @@ export function enginePlugin(): Plugin {
   };
 
   const changed = (file: string) => {
+    /* the status table: every engine's status (no build) */
+    if (relative(ROOT, resolve(file)) === join("engines", "README.md")) {
+      server?.ws.send({ type: "custom", event: EVENTS.engines, data: listEngines() });
+      return;
+    }
     const { ids, rebuild } = affected(file, [...builds.keys()]);
     if (!ids.length) return;
     server?.ws.send({ type: "custom", event: EVENTS.engines, data: listEngines() });
