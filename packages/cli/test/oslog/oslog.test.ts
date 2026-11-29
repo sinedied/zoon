@@ -59,6 +59,17 @@ describe("the OS's log frames", () => {
     expect(formatLine(line!)).toBe("   12.615   main: initialize [usb]: took 271 ms");
   });
 
+  it("decode lines whose uptime bytes hold '[' or 0 (seen on a unit), and text without a clock", () => {
+    const r = new FrameReader();
+    r.feed(osFrame("[17-12-31 00:00:00] usbcontrol: init device driver: 1", 0x0030475b));
+    r.feed(osFrame("MODULE> [01] Set up filters @ 59 Hz", 0x00478500));
+    r.feed(osFrame("MODULE> [02] Power on amplifier", null));
+    const lines = r.take().map(decodeLogFrame);
+    expect(lines[0]).toMatchObject({ uptimeUs: 0x0030475b, module: "usbcontrol", text: "init device driver: 1" });
+    expect(lines[1]).toMatchObject({ uptimeUs: 0x00478500, module: null, text: "MODULE> [01] Set up filters @ 59 Hz" });
+    expect(lines[2]).toMatchObject({ uptimeUs: null, text: "MODULE> [02] Power on amplifier" });
+  });
+
   it("decode a payload without uptime, and mark error lines", () => {
     const [line] = (() => {
       const r = new FrameReader();
@@ -135,7 +146,7 @@ describe("opz log --symbolize", () => {
 });
 
 describe("opz log listening", () => {
-  function fakeDeps(script: Array<Uint8Array | null>, verbose = { sent: 0 }) {
+  function fakeDeps(script: Array<Uint8Array | null>, verbose: { sent: number; debug?: number } = { sent: 0 }) {
     const out: string[] = [];
     const status: string[] = [];
     const saved: string[] = [];
@@ -151,6 +162,10 @@ describe("opz log listening", () => {
       sendVerbose: async () => {
         verbose.sent++;
         return "sent enable-verbose-log";
+      },
+      sendDebug: async () => {
+        verbose.debug = (verbose.debug ?? 0) + 1;
+        return "sent enable-debug";
       },
       out: (l) => out.push(l),
       status: (l) => status.push(l),
@@ -181,6 +196,22 @@ describe("opz log listening", () => {
     expect(out[1]).toMatch(/→ faulting instruction 0x81b6b866: space space_write\+0x2e/);
     expect(out.at(-1)).toBe("    0.000   main: back");
     expect(saved).toEqual(["[34-08-23 02:35:40] callstack: RETX: 0x81b6b866", "[17-12-31 00:00:00] main: back"]);
+  });
+
+  it("with --debug, sends enable-debug while no port shows, at most every 5 s, and again after a restart", async () => {
+    const counts = { sent: 0, debug: 0 };
+    const { d, status } = fakeDeps(
+      [osFrame("[17-12-31 00:00:00] main: a"), null, osFrame("[17-12-31 00:00:00] main: b")],
+      counts,
+    );
+    let finds = 0;
+    d.findPort = async () =>
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13].includes(finds++) ? null : "/dev/cu.usbmodem1101";
+    await listen({ raw: false, json: false, verbose: false, debug: true }, d, notes());
+    // 11 misses × 500 ms: sent at 0 s and 5 s; after the restart (2 misses), at once
+    expect(counts.debug).toBe(3);
+    expect(status[0]).toMatch(/debug mode/);
+    expect(counts.sent).toBe(0);
   });
 
   it("prints JSON lines with their notes", async () => {

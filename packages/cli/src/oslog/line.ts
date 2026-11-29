@@ -1,14 +1,15 @@
 /**
- * The OP-Z OS's live log. In normal mode the OS sends every line it logs (system.log's lines) to the USB serial port
- * of its composite device as a frame [code: logger 0x8012ef80, sink [0x81003e7c] = the USB serial handler set up by
- * main_task, send 0x11a01d24]:
+ * The OP-Z OS's live log. In debug mode (the hidden text command `enable-debug`) the OS's USB device gets a serial
+ * port, and the OS sends every line it logs (system.log's lines) to it as a frame [code: logger 0x8012ef80, sink
+ * [0x81003e7c] = the USB serial handler, send 0x11a01d24, USB device type 2 at 0x8002771c; proven 2026-11-29]:
  *
  *   C0, then escaped: 1E <type> <u32 BE length> <payload>       (C0 and 7D become 7D, byte ^ 0x20)
  *   type 0x04 = a line, 0x0D = an error line
  *   payload = u32 LE microseconds since boot (wraps after 71.6 minutes), then "[yy-mm-dd hh:mm:ss] module: text\0"
  *
  * Lines are cut to 128 payload bytes (ending ".."); the module is the logging source file's name in lower case,
- * at most 15 characters. The framing is the update console's (firmware/protocol.ts's FrameReader decodes both).
+ * at most 15 characters. When the port is first opened, the lines logged since boot come first. The framing is the
+ * update console's (firmware/protocol.ts's FrameReader decodes both).
  */
 
 import type { Frame } from "../firmware/protocol.ts";
@@ -48,11 +49,27 @@ function printable(bytes: Uint8Array): string {
   return s;
 }
 
+/** Whether `p` holds "[dd-" (the clock's start) at `at`. */
+function clockAt(p: Uint8Array, at: number): boolean {
+  const digit = (b: number | undefined) => b !== undefined && b >= 0x30 && b <= 0x39;
+  return p[at] === 0x5b && digit(p[at + 1]) && digit(p[at + 2]) && p[at + 3] === 0x2d;
+}
+
+/**
+ * Whether the payload starts with the 4-byte uptime: when the clock follows it, else unless the payload itself starts
+ * with the clock or with printable text (any uptime byte may be '[' or 0; seen on a unit: 0x0030475B).
+ */
+function hasUptime(p: Uint8Array): boolean {
+  if (p.length < 5) return false;
+  if (clockAt(p, 4)) return true;
+  if (clockAt(p, 0)) return false;
+  return !p.subarray(0, 4).every((b) => b >= 0x20 && b < 0x7f);
+}
+
 /** Decodes one log frame's payload. */
 export function decodeLogFrame(frame: Pick<Frame, "type" | "payload">): OsLogLine {
   const p = frame.payload;
-  // The 4-byte uptime comes first, then the text with the clock's '['; without it, '[' is the first byte.
-  const timed = p.length >= 5 && p[4] === 0x5b && p[0] !== 0x5b;
+  const timed = hasUptime(p);
   const uptimeUs = timed ? new DataView(p.buffer, p.byteOffset, 4).getUint32(0, true) : null;
   let body = p.subarray(timed ? 4 : 0);
   const nul = body.indexOf(0);

@@ -1,6 +1,6 @@
 /**
- * The OP-Z's log port in normal mode: found by its USB id, opened for reading only. A LogSource has no way to write:
- * the serialport object stays inside openLogSource and is never written to.
+ * The OP-Z's log port (debug mode): found by its USB id, opened for reading only. A LogSource has no way to write: the
+ * serialport object stays inside openLogSource and is never written to.
  */
 
 import { FirmwareError } from "../firmware/errors.ts";
@@ -10,7 +10,7 @@ import {
   hasProductId,
   isTePort,
   listPorts,
-  OPZ_NORMAL_PRODUCT_ID,
+  OPZ_PRODUCT_ID,
   type PortInfo,
 } from "../firmware/serial.ts";
 
@@ -43,9 +43,9 @@ async function serialPort(settings: ReadPortSettings): Promise<ReadOnlyPort> {
   return new SerialPort(settings);
 }
 
-/** The ports of OP-Zs in normal mode (USB 2367:000c). */
+/** The OP-Z serial ports (USB 2367:000c): its log port in debug mode, its update console in update mode. */
 export function logPorts(ports: readonly PortInfo[]): PortInfo[] {
-  return ports.filter((p) => isTePort(p) && hasProductId(p, OPZ_NORMAL_PRODUCT_ID));
+  return ports.filter((p) => isTePort(p) && hasProductId(p, OPZ_PRODUCT_ID));
 }
 
 /** The one OP-Z log port; null when there is none (yet); an error when there are several. */

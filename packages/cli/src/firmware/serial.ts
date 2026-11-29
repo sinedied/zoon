@@ -10,16 +10,15 @@ import { FirmwareError } from "./errors.ts";
 
 /**
  * teenage engineering's USB vendor id (OP-1 is 2367:0002, OP-Z 2367:000c), from the USB ID Repository
- * (http://www.linux-usb.org/usb.ids). The product id in update mode ("OP-Z Boot") is not documented, so only the
- * vendor id is matched; with no match or more than one, --port is required.
+ * (http://www.linux-usb.org/usb.ids). Only the vendor id is matched; with no match or more than one, --port is required.
  */
 export const TE_USB_VENDOR_ID = 0x2367;
 /**
- * The OP-Z's product id while its OS runs (normal mode): one composite device with USB audio, USB-MIDI and a serial
- * port the OS streams its log to (`opz log`) [code: the OS's device record at 0x11904e0c]. The update mode's id is not
- * known, so it may be the same: the update console is recognised by the absence of the OS's MIDI ports instead.
+ * The OP-Z's product id, in every mode [proven 2026-11-29]: audio and MIDI while its OS runs, plus a serial port for
+ * its live log in debug mode (`enable-debug`, `opz log`); the update console's serial port alone in update mode. Only
+ * the OS has MIDI ports, so a 2367:000c serial port next to OP-Z MIDI ports is the OS's, not the console.
  */
-export const OPZ_NORMAL_PRODUCT_ID = 0x000c;
+export const OPZ_PRODUCT_ID = 0x000c;
 export const BAUD_RATE = 115200;
 
 export interface PortInfo {
@@ -70,31 +69,26 @@ function portKey(path: string): string {
 }
 
 /**
- * Why the update-console frames must not go to `path`, or null. A teenage engineering port with the normal-mode
- * product id while an OP-Z MIDI port is present is the OS's log port: the OS runs USB-MIDI, the bootloader doesn't.
+ * Why the update-console frames must not go to `path`, or null. A 2367:000c port while an OP-Z MIDI port is present
+ * is the OS's log port (debug mode): the OS runs USB-MIDI, the bootloader doesn't.
  */
-export function normalModeProblem(
-  path: string,
-  ports: readonly PortInfo[],
-  midiNames: readonly string[],
-): string | null {
+export function osPortProblem(path: string, ports: readonly PortInfo[], midiNames: readonly string[]): string | null {
   const port = ports.find((p) => portKey(p.path) === portKey(path));
-  if (!port || !isTePort(port) || !hasProductId(port, OPZ_NORMAL_PRODUCT_ID)) return null;
+  if (!port || !isTePort(port) || !hasProductId(port, OPZ_PRODUCT_ID)) return null;
   if (!midiNames.some((n) => n.toLowerCase().includes("op-z"))) return null;
   return (
-    `${path} is the OP-Z in normal mode (USB 2367:000c with its MIDI ports): its OS streams its log there ` +
-    "(opz log reads it). opz firmware talks only to the update-mode console: switch the OP-Z off, then on while " +
-    "holding SCREEN"
+    `${path} is the OP-Z running its OS (USB 2367:000c with its MIDI ports, debug mode): the port of its live log ` +
+    "(opz log). opz firmware talks only to the update-mode console: switch the OP-Z off, then on while holding SCREEN"
   );
 }
 
-/** Refuses a port that normalModeProblem() recognises as the OS's (normal mode). */
+/** Refuses a port that osPortProblem() recognises as the OS's log port. */
 export async function checkConsolePort(
   path: string,
   list: () => Promise<PortInfo[]> = listPorts,
   midi: () => Promise<string[]> = midiPortNames,
 ): Promise<void> {
-  const problem = normalModeProblem(path, await list(), await midi());
+  const problem = osPortProblem(path, await list(), await midi());
   if (problem) throw new FirmwareError(problem);
 }
 

@@ -1,7 +1,10 @@
 /**
- * Notes on the log lines that matter for engines: the OS's crash dump (main.cpp's exception handler, then
- * callstack.cpp; flushed to the log port before the restart [code 0x8002c2ec]), the engine loader's errors (dlm.cpp)
- * and the CPU overload killer. A dump, as a unit wrote it (space v10, 2026-11-24):
+ * Notes on the log lines that matter for engines: the OS's crash dump (main.cpp's exception handler 0x8002c2ec, then
+ * callstack.cpp), the engine loader's errors (dlm.cpp) and the CPU overload killer. The handler logs the dump, copies
+ * the log port's outgoing ring (the last 0x1BF0 bytes of log, the dump included) into the crash record the
+ * bootloader saves as crash0N.log, and restarts [code 0x8002c472, 0x80028448]. It runs as an exception, above the USB
+ * interrupt, so the dump most likely never reaches the live port [inferred]: crash0N.log (update mode, systeminfo/)
+ * has it, for opz log --symbolize. A dump, as a unit wrote it (space v10, 2026-11-24):
  *
  *   main: exception caught iid: 0x00130026, arg: 0x00000000
  *   main: exc reason: ADI_EXC_DATA_CPLB_MISS

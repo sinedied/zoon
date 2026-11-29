@@ -1,5 +1,5 @@
 /**
- * `opz log`'s two jobs: listen to the OP-Z's log port (normal mode) and print each line as it comes, with notes on
+ * `opz log`'s two jobs: listen to the OP-Z's log port (debug mode) and print each line as it comes, with notes on
  * crash dumps and engine errors, staying on across restarts; or annotate the dumps in a saved log, offline.
  */
 
@@ -18,6 +18,8 @@ export interface ListenOptions {
   json: boolean;
   /** Ask for the verbose log after every connection (the OP-Z forgets it when it restarts). */
   verbose: boolean;
+  /** Send enable-debug while the OP-Z has no log port (the flag, and with it the port, is gone after a restart). */
+  debug?: boolean;
 }
 
 export interface ListenDeps {
@@ -25,6 +27,8 @@ export interface ListenDeps {
   portListed(path: string): Promise<boolean>;
   open(path: string): Promise<LogSource>;
   sendVerbose(): Promise<string>;
+  /** Sends enable-debug over USB-MIDI; throws when there is no OP-Z MIDI port. */
+  sendDebug(): Promise<string>;
   /** A log line (stdout). */
   out(line: string): void;
   /** Status lines (stderr), so stdout stays the log. */
@@ -39,6 +43,8 @@ export interface ListenDeps {
 /** How long one read waits, and how often a missing port is looked for again. */
 export const POLL_MS = 200;
 export const RETRY_MS = 500;
+/** How often --debug sends enable-debug again while the log port doesn't show (the OP-Z re-enumerates in ~1 s). */
+export const DEBUG_RETRY_MS = 5000;
 
 const NOTE_INDENT = " ".repeat(12);
 
@@ -62,11 +68,29 @@ export async function listen(o: ListenOptions, d: ListenDeps, notes: CrashNotes)
   const running = () => !d.stopped() && d.now() < end;
   let connections = 0;
   let waiting = false;
+  let lastDebug = Number.NEGATIVE_INFINITY;
+  let debugFailed = false;
   while (running()) {
     const path = o.port ?? (await d.findPort());
     if (path === null || (o.port !== undefined && !(await d.portListed(o.port)))) {
-      if (!waiting) d.status("waiting for the OP-Z's log port (normal mode, USB 2367:000c) …");
+      if (!waiting) {
+        d.status(
+          o.debug
+            ? "waiting for the OP-Z's log port (debug mode, USB 2367:000c with a serial port) …"
+            : "waiting for the OP-Z's log port: it has one in debug mode only (opz log --debug) …",
+        );
+      }
       waiting = true;
+      if (o.debug && d.now() - lastDebug >= DEBUG_RETRY_MS) {
+        lastDebug = d.now();
+        try {
+          d.status(await d.sendDebug());
+          debugFailed = false;
+        } catch (e) {
+          if (!debugFailed) d.status(`enable-debug not sent yet: ${(e as Error).message}`);
+          debugFailed = true;
+        }
+      }
       await d.sleep(RETRY_MS);
       continue;
     }
@@ -80,6 +104,7 @@ export async function listen(o: ListenOptions, d: ListenDeps, notes: CrashNotes)
       continue;
     }
     waiting = false;
+    lastDebug = Number.NEGATIVE_INFINITY;
     const until = Number.isFinite(end) ? `for ${Math.round(o.durationMs! / 1000)} s` : "ctrl-c stops";
     d.status(`--- ${connections ? "back on" : "listening on"} ${path} (${until}) ---`);
     connections++;
@@ -95,13 +120,19 @@ export async function listen(o: ListenOptions, d: ListenDeps, notes: CrashNotes)
       while (running()) {
         const chunk = await source.read(POLL_MS);
         if (chunk === null) {
-          d.status("--- the port is gone (the OP-Z restarting, switched off or unplugged): waiting for it ---");
+          d.status(
+            "--- the port is gone (the OP-Z restarting, switched off or unplugged): waiting for it. After a crash, " +
+              "its dump is in crash01.log (update mode, systeminfo/): opz log --symbolize <file> ---",
+          );
           break;
         }
         if (chunk.length === 0) continue;
         if (o.raw) d.status(`<< ${hexBytes(chunk)}`);
         reader.feed(chunk);
-        for (const frame of reader.take()) printLine(decodeLogFrame(frame), notes, o, d);
+        for (const frame of reader.take()) {
+          const line = decodeLogFrame(frame);
+          if (line.line.trim()) printLine(line, notes, o, d);
+        }
       }
     } finally {
       await source.close();
