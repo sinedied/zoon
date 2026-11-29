@@ -8,6 +8,7 @@ const SPONSOR_URL = "https://github.com/sponsors/sinedied";
 const DONATE_URL = "";
 const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
+const TE_URL = "https://teenage.engineering";
 
 /** The about page: who made zoon and how to support it, thanks, and the custom engines warning. */
 export class OzAboutView extends LitElement {
@@ -68,7 +69,7 @@ export class OzAboutView extends LitElement {
       <div class="intro">
         <p class="lede">
           zoon is a work of ${heart}, built from countless hours of work and tweaks by
-          <a href=${AUTHOR_URL} target="_blank" rel="noreferrer">@sinedied</a>.
+          <a href=${AUTHOR_URL} target="_blank" rel="noreferrer">sinedied</a>.
         </p>
         <div class="support">
           <a class="btn" href=${SPONSOR_URL} target="_blank" rel="noreferrer">sponsor on github</a>
@@ -81,6 +82,10 @@ export class OzAboutView extends LitElement {
           To <a href=${FIRMWARE_NOTES_URL} target="_blank" rel="noreferrer">ioma8</a>, who first decrypted the OP-Z
           firmware, and to <a href=${OP_FREE_URL} target="_blank" rel="noreferrer">op-free</a> for showing the way: they
           made this work possible.
+        </p>
+        <p>
+          And to <a href=${TE_URL} target="_blank" rel="noreferrer">teenage engineering</a>, for dreaming up such a
+          unique little device.
         </p>
       </section>
       <section aria-labelledby="compatibility">
