@@ -44,7 +44,6 @@ export class OzBackupsSheet extends LitElement {
         list-style: none;
         margin: 0;
         padding: 0;
-        border-top: 1px solid var(--rule-strong);
       }
       li {
         border-bottom: 1px solid var(--rule);
