@@ -178,7 +178,7 @@ lead's sends. The output is the OP-Z's before its volume knob.
 | `renderFX` leaves part of `out` unwritten, or writes into `in` (fx1, fx2, tape) | error |
 | A write into `params` | error |
 | A crash in any entry point (NULL, e.g. `out` on master or `params` in an effect's `onNoteOn`) | error, exit 4 |
-| One voice louder than −6 dBFS (TE's loudest voice, −8 dBFS, + 2 dB) | warning |
+| One voice louder than −6 dBFS (a full-scale oscillator through TE's gains, −8 dBFS, + 2 dB) | warning |
 | **Contract** (probe renders on a few voices: one word moved across its range, the pitch doubled, two velocities): P1, P2, level, pan, velocity or pitch that change nothing; a render of a sounding voice without `updateParametersADSR`/`AHD`; a read of params 6, 7, 12–17; the filter knobs read without plug flag `0x04`, or unused with it. `allow NAME…` in a scenario skips one on purpose | warning |
 | Voices still sounding at the end of the render | warning |
 | An effect's `init` writing more than 4 KB of its buffer or taking over 1 ms (interrupts are masked there) | warning |
@@ -334,6 +334,13 @@ built for the BF70x and use Blackfin+ instructions (32-bit immediates and absolu
 loop setups with an immediate count), so they stop on an illegal instruction. For them, `opz estimate FILE.engine`
 disassembles the file with Ghidra (headless, the Blackfin+ extension) and counts `render`'s or `renderFX`'s hardware
 loops in issue slots (one per instruction or parallel bundle); results in [dev/docs/cpu.md](../docs/cpu.md).
+A build of the simulator with the few Blackfin+ instructions TE's synths use (64-bit immediate and absolute loads and
+stores, the immediate loop setup, 32 × 32 multiplies, an add with carry; not in the repository) ran `analoga`,
+`saw013a`, `cluster`, `digital`, `chord` and `volt` for [host.md § TE's synths' levels](../docs/host.md#tes-synths-levels-measured)
+(their cycle counts mean nothing there). It also showed a stock-simulator flaw: in a parallel bundle the GNU
+simulator writes the 32-bit ALU result (slot 0) before the other two slots read their registers, where the device
+reads the old value (`R0 = R2 - R3 (S) || [P5++] = R0` stores the new `R0`). `ph3`'s output hashes are the same with
+the write deferred; other engines are unchecked, so a bench result the device contradicts could come from it.
 
 | Budget per sample | |
 |---|---|

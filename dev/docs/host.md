@@ -328,6 +328,48 @@ per block: each gain moves (target − current) >> 8 per sample: a quarter of th
 - So at level 128, velocity 127, lead, C4: `g ≈ 0.15`; at level 255 on bass `g = 0.4` (−8 dBFS) × the
   oscillator's peak.
 
+## TE's synths' levels (measured)
+
+What TE's synth engines (firmware 1.2.45) put out, before the OS's track filter, DC blocker and mixer: their
+`.engine` files run as they are on the device bench (`opz cycles --binary … --dump`) with the OS's host model, in a
+build of the GNU simulator that runs the Blackfin+ instructions they use (not in the repository:
+[dev/sim/README.md](../sim/README.md) § Engines without source). K = K-weighted rms in dB (unweighted by time):
+over 0.2–0.95 s for held notes, over 2 s for lines [bench].
+
+- **The gain law is the formula above**: linear in level (64 → 255: +6.0, +3.5, +2.5 dB a step) and in velocity, bass
+  and arp 2.5 dB over lead, chord 1.6 dB under it, the key gain as given (analoga; ph3 the same within 0.1 dB). TE's
+  BF70x code multiplies 32 × 32 bits (fractional: the product doubled, rounded at bit 31, saturated).
+- **Each engine's own scale under `g` differs.** A held C3 on lead, level 128, velocity 100 (`g` = 0.118, −18.6 dB):
+
+  | Engine (settings) | Peak dBFS | K | Peak against `g` |
+  |---|---|---|---|
+  | `analoga` (P1 0: saw only, filter 128: flat, resonance 0) | −26.8 | −34.6 | −8.2 dB |
+  | `saw013a` (P1, P2 0) | −18.5 | −28.3 | 0 |
+  | `ph3` v9 (clean saw, cutoff 255) | −18.2 | −21.8 | +0.4 |
+
+- **`analoga`** (plug 10, flags 0x14: it filters itself; "saw, sub, noise with filter envelope"); lead, level 128,
+  velocity 100, C3, held; peak / K:
+  - P1, the oscillator mix (eight waypoints: P1's top 3 bits pick a pair, the rest crossfades them): 0 −27.0 / −34.6,
+    64 −28.6 / −35.1, 128 −31.3 / −36.1, 192 −30.1 / −36.0, 255 −28.5 / −35.6: the loudness within 1.5 dB.
+  - P2, the filter envelope's amount, bipolar (no change across bytes ~124–131): at filter 64 and resonance 128, 0
+    −28.9 / −35.9 to 255 −22.8 / −34.0, the peak +6 dB and the loudness +2 dB.
+  - Filter, a low-pass below 128 (flat from ~119): K −61.8 at 0, −52.7 at 32, −39.7 at 64, −35.7 at 96, −34.6 at 128.
+  - Resonance, at filter 64: K −39.7 at 0, −36.1 at 64, −35.1 at 128, −29.8 at 192, −27.5 at 255: **12 dB louder,
+    uncompensated** (a 303's passband drops as its resonance rises instead).
+  - A line of sixteenths (filter 48, resonance 160, decay 40, sustain 0): peaks −20.5 to −22.7 dBFS, K −31 to −33.5.
+- **TE's synth presets** (`plugPresets.json`, 8 synth plugs): level bytes 71–179, mostly 100–142, 128 the most
+  common. Each played as a 2 s line of sixteenths (velocity 100) on its slot's track at its default octave (`cluster`,
+  `digital`, `saw013a`, `chord`, `volt`; `electric`, `ministringshort` and `fm003b` need host features the bench
+  lacks): median K bass −30.8, lead −28.2, arp −28.0, chord −32.8 (single notes), most within ±4 dB of it; median
+  peaks −20 to −26 dBFS. **`volt` is the loud one**: K −23 to −24 on bass, −19 to −22 on lead, −15 to −22 on arp,
+  peaks −3.5 to −10 dBFS at levels 76–159 (its chain reaches ~3.8 × `g`; full scale near level 210 on bass), with a
+  DC offset up to −22 dBFS the OS's blocker takes off. TE's bass presets (octave −2) sit low: their 30–120 Hz band is
+  14–28 dB over 400–1500 Hz (`saw013a`, `volt`), 40–50 dB for the near-sine basses of `cluster` and `chord`.
+- **So** "−8 dBFS at level 255 on bass" is a full-scale oscillator through TE's gains, not TE's loudest voice: its
+  chains run from 8 dB under it (`analoga`) to 12 dB over (`volt`). A zoon engine's presets should play within about
+  ±3 dB K of TE's median on their track, at their own level byte. `ph3` v10's presets (levels 180–220) are 1–4 dB
+  over it, and within 3 dB of it at level 128.
+
 ## FX tracks
 
 What `renderFX(params, pitchBend, state, in, out, gain)` gets [code]: FX1/FX2 the LFO'd words, tape and master the

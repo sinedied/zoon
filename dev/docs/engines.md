@@ -99,8 +99,10 @@ note's state); TE's instruments clear it in every `onNoteOn` too.
 - **Level, pan and velocity are the engine's** [code, 14 of 14 TE instruments; the OS never applies `params[10]`,
   `[11]` on instrument tracks]: gain = level × velocity × a per-track gain × a key-tracked gain, panned with
   `L = min(2(1 − p), 1)`, `R = min(2p, 1)`, ramped a quarter per block ([host.md](host.md#pan-and-level-the-engines-job)).
-  TE's loudest voice is level 255 × velocity 127 × 0.5 (bass, arp) × 0.8 = **−8 dBFS** × the oscillator's peak;
-  `OPZ_VOICE_PEAK` (−12 dBFS) is the oscillator peak zoon's helpers assume [proven against TE's saw].
+  TE's gains give a full-scale oscillator level 255 × velocity 127 × 0.5 (bass, arp) × 0.8 = **−8 dBFS**;
+  `OPZ_VOICE_PEAK` (−12 dBFS) is the oscillator peak zoon's helpers assume [proven against TE's saw]. TE's own chains
+  run from 8 dB under a full-scale oscillator (`analoga`) to 12 dB over it (`volt`), their presets at level ~128
+  ([measured](host.md#tes-synths-levels-measured)).
 - Bigger per-voice buffers: a static pool in the slot (shared by all tracks using the engine).
 
 ## Effects: `renderFX`
