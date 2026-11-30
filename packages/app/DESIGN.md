@@ -276,12 +276,13 @@ name, its kind, a line of keyboard help in kbd chips on wide pointer screens, a 
 red dot, close ×. The OP-Z is drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of
 the window: it is all there is, no other control. Its lights behave as the device's, each lit LED a glow around a
 bright core so every colour reads on the dark body: each encoder's LED in its page's colour (white sound, green
-envelope, purple lfo, orange mix), unlit on the hold-track page but note style's in its mode's dial colour; with track held, the presets' white keys lit (the loaded one blinking) and the current track's step key
-(an effect's lead dim beside it); the playhead white on the step keys while the sequencer runs, a tape step holding a
-key red; a held key lit; − and + marks lit off octave 0; play lit while playing. An effect gets a lead | loop switch
-printed in the band left of the encoders (the source playing lit white). Under 700px of window the OP-Z is its compact
-half: one octave (− and + pick a drum kit's or the tape's half), the 16 step keys squeezed over the top row, the
-switch upright.
+envelope, magenta lfo, orange mix), unlit on the hold-track page but note style's in its mode's dial colour; with
+track held, the presets' white keys lit (the loaded one blinking) and the current track's step key (an effect's lead
+dim beside it); on the tape, its steps holding a key lit white as the OP-Z lights a sequence, the playhead running
+over the step keys in red while the sequencer plays; a held key lit; − and + marks lit off octave 0; play lit while
+playing. An effect gets a lead | loop switch printed in the band left of the encoders (the source playing lit white).
+Under 700px of window the OP-Z is its compact half: one octave (− and + pick a drum kit's or the tape's half), the 16
+step keys squeezed over the top row, a smaller switch.
 
 ### Dial glyph and key map
 The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket), always flat, at 20–44px; an empty dashed ring is

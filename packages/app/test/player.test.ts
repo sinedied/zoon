@@ -123,14 +123,22 @@ describe("the player's model", () => {
     expect(presetAt(presets, 1)).toBeUndefined();
   });
 
-  it("lights the step keys: the tracks while track is held, else the playhead over the tape's steps", () => {
+  it("lights the step keys: the tracks while track is held, else the tape's steps and the playhead", () => {
     const held = stepLeds({ trackHeld: true, focus: TRACK.fx1, tracks: [TRACK.fx1, TRACK.lead], grid: null, step: 3 });
     expect(held[TRACK.fx1]).toBe("var(--led-white)");
     expect(held[TRACK.lead]).toMatch(/rgb/);
     expect(held.filter(Boolean)).toHaveLength(2);
-    const grid = [0, -1, 3, ...Array(13).fill(-1)];
+    const grid = [0, -1, 3, 5, ...Array(12).fill(-1)];
+    // the steps holding a key white, as the OP-Z lights its sequence; the playhead red, over a step or not
     const tape = stepLeds({ trackHeld: false, focus: TRACK.tape, tracks: [], grid, step: 1 });
-    expect(tape.slice(0, 4)).toEqual(["var(--red-fill)", "var(--led-white)", "var(--red-fill)", null]);
+    expect(tape.slice(0, 5)).toEqual([
+      "var(--led-white)",
+      "var(--red-fill)",
+      "var(--led-white)",
+      "var(--led-white)",
+      null,
+    ]);
+    expect(stepLeds({ trackHeld: false, focus: TRACK.tape, tracks: [], grid, step: 2 })[2]).toBe("var(--red-fill)");
     expect(toggleStep(grid, 1, 7).slice(0, 3)).toEqual([0, 7, 3]);
     expect(toggleStep(grid, 0, 7)[0]).toBe(-1);
   });
@@ -259,9 +267,19 @@ describe("the player", () => {
   it("edits the tape's grid on the step keys with the last tape key, and plays it as notes", async () => {
     const { p, of } = player([fake("gater"), entry("supasaw")]);
     await p.open("gater");
+    expect(p.store.value.source).toBe("loop");
     expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([65, 65, 53, 64]);
+    // the steps of the start pattern lit white, none of them red
+    expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(16);
     p.keyDown(5);
     expect(of("note")[0]).toMatchObject({ track: TRACK.tape, note: 58 });
+    p.keyUp(5);
+    // with the lead on the tape, the keys play the synth (the tape effect gets it)
+    p.setSource("lead");
+    p.keyDown(0);
+    expect(of("note").at(-1)).toMatchObject({ track: TRACK.lead, note: 53, velocity: 100 });
+    p.keyUp(0);
+    p.setSource("loop");
     p.step(2);
     p.step(1);
     expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([65, -1, -1]);

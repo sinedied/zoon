@@ -468,20 +468,19 @@ export class OzOpz extends LitElement {
       ${[0, 1, 2, 3].map((i) => this.#encoder(i))} ${this.#switch()}`;
   }
 
-  /** The source switch, left of the encoders: lead or loop, the one playing lit (upright when compact). */
+  /** The source switch, left of the encoders: lead or loop, the one playing lit (smaller when compact). */
   #switch() {
     if (!this.source) return nothing;
     const l = this.#layout;
-    const upright = l.compact;
-    const w = upright ? 92 : 140;
-    const h = upright ? 80 : 38;
-    const x0 = (upright ? COL : (l.encoderCol - 1.5) * COL) - w / 2;
-    const y0 = upright ? 22 : WELL_Y - h / 2;
+    const w = l.compact ? 108 : 140;
+    const h = l.compact ? 32 : 38;
+    const x0 = (l.compact ? COL : (l.encoderCol - 1.5) * COL) - w / 2;
+    const y0 = WELL_Y - h / 2;
     const halves = (["lead", "loop"] as const).map((kind, k) => {
-      const hw = upright ? w : w / 2;
-      const hh = upright ? h / 2 : h;
-      const x = upright ? x0 : x0 + k * hw;
-      const y = upright ? y0 + k * hh : y0;
+      const hw = w / 2;
+      const hh = h;
+      const x = x0 + k * hw;
+      const y = y0;
       const on = this.source === kind;
       return svg`<g class=${`half${on ? " on" : ""}`} role="radio" tabindex=${on ? 0 : -1} aria-checked=${on ? "true" : "false"}
           aria-label=${kind}
@@ -498,7 +497,7 @@ export class OzOpz extends LitElement {
           }}>
         <rect class="hit" x=${x} y=${y} width=${hw} height=${hh} />
         ${on ? svg`<rect class="thumb" x=${x + 4} y=${y + 4} width=${hw - 8} height=${hh - 8} rx=${(Math.min(hw, hh) - 8) / 2} />` : nothing}
-        <text class="print" x=${x + hw / 2} y=${y + hh / 2 + 5} font-size="14" text-anchor="middle">${kind}</text>
+        <text class="print" x=${x + hw / 2} y=${y + hh / 2 + 5} font-size=${l.compact ? 13 : 14} text-anchor="middle">${kind}</text>
       </g>`;
     });
     return svg`<g class="source" role="radiogroup" aria-label="source">

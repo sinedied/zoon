@@ -192,11 +192,12 @@ export class Player {
     return info ? pageDials(this.page, info, s.bytes[s.focus] ?? []) : [];
   }
 
-  /** The track the keys play: the focus track, but an effect's lead on FX1, FX2 and the master. */
+  /** The track the keys play: the focus track, but an effect's lead, save the tape's own keys with the loop on it. */
   get keysTrack(): number {
     const setup = this.#setup;
-    const focus = this.store.value.focus;
-    if (!setup || setup.source === null || focus === TRACK.tape || focus === TRACK.lead) return focus;
+    const s = this.store.value;
+    if (!setup || setup.source === null || s.focus === TRACK.lead) return s.focus;
+    if (s.focus === TRACK.tape && s.source === "loop") return TRACK.tape;
     return TRACK.lead;
   }
 
@@ -605,12 +606,16 @@ export class Player {
     this.store.set({ held: [], playing: false, step: -1 });
   }
 
-  /** What feeds an effect: the loop starts playing when picked. */
+  /**
+   * What feeds an effect: the loop starts playing when picked. On the tape the keys follow it: its own keys with the
+   * loop, the lead synth with the lead.
+   */
   setSource(source: Source): void {
     this.#shift.cancel();
     const s = this.store.value;
     if (s.source === null || s.source === source) return;
-    this.store.set({ source });
+    this.releaseKeys();
+    this.store.set({ source, upper: false });
     if (source === "loop" && !s.playing) this.play();
     else this.#syncLoop();
   }

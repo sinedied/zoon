@@ -228,13 +228,16 @@ export function presetOnTrack(p: Preset, current: readonly number[], keepSends: 
   return b;
 }
 
-const STEP_ON = "var(--red-fill)";
-const PLAYHEAD = "var(--led-white)";
+/** A step holding a note: white, as the OP-Z lights its sequence; the playhead runs over it in red. */
+const STEP_ON = "var(--led-white)";
+const PLAYHEAD = "var(--red-fill)";
+/** Track held: the track on the dials, and the others the player offers, dim. */
+const TRACK_ON = "var(--led-white)";
 const TRACK_DIM = "rgb(255 255 255 / 0.35)";
 
 /**
  * The 16 step keys' LEDs. Track held: the track playing on the dials lit, the others the player offers dim (step key
- * n = track n). Else the playhead while the sequencer runs, over the tape's steps holding a key (red) on the tape.
+ * n = track n). Else, on the tape, its steps holding a key in white, and the playhead in red while the sequencer runs.
  */
 export function stepLeds(o: {
   trackHeld: boolean;
@@ -245,7 +248,7 @@ export function stepLeds(o: {
   step: number;
 }): Array<string | null> {
   return Array.from({ length: STEP_KEYS }, (_, i) => {
-    if (o.trackHeld) return i === o.focus ? PLAYHEAD : o.tracks.includes(i) ? TRACK_DIM : null;
+    if (o.trackHeld) return i === o.focus ? TRACK_ON : o.tracks.includes(i) ? TRACK_DIM : null;
     if (i === o.step) return PLAYHEAD;
     return o.grid && (o.grid[i] ?? -1) >= 0 ? STEP_ON : null;
   });
