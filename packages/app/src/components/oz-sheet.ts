@@ -146,8 +146,14 @@ export class OzSheet extends LitElement {
       // the same dialog serves every opening: start at the top, not where it was left
       const body = this.renderRoot.querySelector(".body");
       if (body) body.scrollTop = 0;
-      // autofocus on slotted content isn't honoured everywhere (WebKit focuses the dialog)
-      this.querySelector<HTMLElement>("[autofocus]")?.focus();
+      // autofocus on slotted content isn't honoured everywhere (WebKit focuses the dialog); without one the dialog
+      // takes focus itself, so the close button wears no focus ring until the keyboard moves to it
+      const first = this.querySelector<HTMLElement>("[autofocus]");
+      if (first) first.focus();
+      else {
+        dialog.tabIndex = -1;
+        dialog.focus();
+      }
     }
     if (!this.open && dialog.open) dialog.close();
   }
