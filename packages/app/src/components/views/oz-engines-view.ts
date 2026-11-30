@@ -259,6 +259,8 @@ export class OzEnginesView extends LitElement {
       .spec .try[aria-pressed="true"] {
         background: var(--key-ink);
         color: var(--key);
+        /* the spec's hairline under it: its fill is the paper of the row below */
+        box-shadow: inset 0 -1px 0 var(--rule-strong);
       }
       .art {
         -webkit-mask: var(--icon) center / contain no-repeat;
