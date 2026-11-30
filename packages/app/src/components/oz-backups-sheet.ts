@@ -40,22 +40,33 @@ export class OzBackupsSheet extends LitElement {
         display: grid;
         gap: var(--s5);
       }
+      /* the list runs right under the header and to the sheet's edges, like the slot picker's rows */
       ul {
         list-style: none;
-        margin: 0;
+        margin: calc(-1 * var(--s5)) calc(-1 * var(--s5)) 0;
         padding: 0;
       }
       li {
+        --lit: color-mix(in srgb, var(--ink) 5%, var(--surface));
+        position: relative;
         border-bottom: 1px solid var(--rule);
       }
+      /* the open backup and its actions read as one block, over the hairlines around it */
+      li.open {
+        z-index: 1;
+        background: var(--lit);
+        border-bottom-color: var(--lit);
+        box-shadow: 0 -1px 0 var(--lit);
+      }
       .head {
+        position: relative;
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto 16px;
         align-items: center;
         gap: 2px var(--s3);
         width: 100%;
         min-height: 64px;
-        padding: var(--s3) var(--s1);
+        padding: var(--s3) var(--s5);
         border: 0;
         background: none;
         text-align: left;
@@ -63,8 +74,30 @@ export class OzBackupsSheet extends LitElement {
         transition: background var(--t-fast) var(--ease-out);
         -webkit-tap-highlight-color: transparent;
       }
-      .head:hover {
-        background: var(--surface-2);
+      .head:focus-visible {
+        outline-offset: -2px;
+      }
+      @media (hover: hover) {
+        li:not(.open) .head:hover {
+          z-index: 1;
+          background: var(--lit);
+          box-shadow:
+            0 -1px 0 var(--lit),
+            0 1px 0 var(--lit);
+        }
+        /* a hovered row next to the open backup keeps the hairline between them, or the two would merge */
+        li.open + li .head:hover {
+          box-shadow: 0 1px 0 var(--lit);
+        }
+        li.open:has(+ li .head:hover) {
+          border-bottom-color: var(--rule);
+        }
+        li:has(+ li.open) .head:hover {
+          box-shadow: 0 -1px 0 var(--lit);
+        }
+        li:has(.head:hover) + li.open {
+          box-shadow: none;
+        }
       }
       .when {
         font-stretch: 87.5%;
@@ -107,7 +140,7 @@ export class OzBackupsSheet extends LitElement {
       .panel {
         display: grid;
         gap: var(--s4);
-        padding: var(--s1) var(--s1) var(--s4);
+        padding: var(--s1) var(--s5) var(--s4);
         animation: open var(--t-med) var(--ease-out);
       }
       @keyframes open {
@@ -384,7 +417,7 @@ export class OzBackupsSheet extends LitElement {
       ${s.backups.map((r) => {
         const expanded = this.openId === r.id;
         const projects = r.manifest.summary.projects.length > 0;
-        return html`<li>
+        return html`<li class=${expanded ? "open" : ""}>
           <button class="head" aria-expanded=${expanded} @click=${() => this.#toggle(r)}>
             <span class="when">${formatDate(r.createdAt)}</span>
             <span class="what">${r.label || (projects ? usedLine(r.manifest.summary.projects) : "slots")}</span>

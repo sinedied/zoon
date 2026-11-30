@@ -215,7 +215,9 @@ the backups sheet: the last 10, newest first, each row opening to restore, downl
 right the "with projects" switch beside the primary "back up" button ("connect" while away). With projects on, one
 plain sentence under it says it takes minutes and that content mode is faster. A 1px ink rule closes it. On phones
 the date and the actions take a row each. On the demo OP-Z it reads "last demo backup", and the sheet "demo
-backups" with a warn note: they stay in the page only.
+backups" with a warn note: they stay in the page only. In the sheet, the list starts right under the header line and
+its rows run to the sheet's edges, as the slot picker's do: a mouse hover and the open backup (its row and its
+actions together) wear the same faint tint, over the hairlines around them.
 
 ### Switch
 A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour:
