@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Deploy app to GitHub Pages
 
 on:
   push:
@@ -7,19 +7,13 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-deploy
   cancel-in-progress: false
 
-# GitHub Pages needs a public repository (or a paid plan for a private one). Deployment is off until the repository
-# variable DEPLOY_PAGES is set to "true" (Settings → Secrets and variables → Actions → Variables), with Pages set to
-# "GitHub Actions" in Settings → Pages.
 jobs:
-  build:
-    if: vars.DEPLOY_PAGES == 'true'
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,17 +23,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: packages/app/dist
+      - name: Publish compiled app
+        env:
+          DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan github.com >> "$HOME/.ssh/known_hosts"
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
+          export GIT_SSH_COMMAND='ssh -i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes'
+          deploy_dir="$RUNNER_TEMP/zoon-pages"
+          git init "$deploy_dir"
+          git -C "$deploy_dir" config user.name 'github-actions[bot]'
+          git -C "$deploy_dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$deploy_dir" checkout --orphan gh-pages
+          cp -a packages/app/dist/. "$deploy_dir/"
+          git -C "$deploy_dir" add -A
+          git -C "$deploy_dir" commit -m "deploy: app from $SOURCE_SHA"
+          git -C "$deploy_dir" remote add origin git@github.com:sinedied/zoon.git
+          git -C "$deploy_dir" push --force origin gh-pages

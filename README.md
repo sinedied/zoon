@@ -55,9 +55,9 @@ package, the engine SDK, a simulator and the dev tools to build them.
 
 ## Use it
 
-Open the app (GitHub Pages, once the repository is public), or build it and open `packages/app/dist/index.html`.
-Then switch the OP-Z on normally, close teenage engineering's OP-Z app, plug it in with a USB-C data cable (or press
-the Bluetooth button under it: its light flashes blue), and tap **connect**.
+Open the [app on GitHub Pages](https://sinedied.github.io/zoon/), or build it and open
+`packages/app/dist/index.html`. Then switch the OP-Z on normally, close teenage engineering's OP-Z app, plug it in
+with a USB-C data cable (or press the Bluetooth button under it: its light flashes blue), and tap **connect**.
 
 | Browser | Back up / restore (USB MIDI) | Over Bluetooth | Keep and download backups |
 |---|---|---|---|
