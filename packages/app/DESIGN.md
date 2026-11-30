@@ -21,7 +21,7 @@ colors:
   on-grey: "#111214"
   led-white: "#ffffff"
   led-green: "#19b06a"
-  led-purple: "#8f5ce0"
+  led-purple: "#c04cff"
   led-orange: "#ff8a1f"
 typography:
   heading-xl:

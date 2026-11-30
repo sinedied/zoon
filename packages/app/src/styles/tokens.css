@@ -78,7 +78,7 @@
   /* the page LEDs (sound, envelope, lfo, mix): physical light, the same in both themes */
   --led-white: #ffffff;
   --led-green: #19b06a;
-  --led-purple: #8f5ce0;
+  --led-purple: #c04cff;
   --led-orange: #ff8a1f;
 
   --focus: var(--yellow-fill);
