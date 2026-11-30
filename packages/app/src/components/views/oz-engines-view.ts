@@ -174,15 +174,13 @@ export class OzEnginesView extends LitElement {
       /* the name bar: the name, its status, then try */
       .spec .bar-title {
         display: flex;
-        align-items: center;
-        gap: var(--s2);
-        padding: var(--s2) var(--s2) var(--s2) var(--s3);
         background: var(--key);
         color: var(--key-ink);
       }
       .spec h3 {
         flex: 1;
         min-width: 0;
+        padding: var(--s2) var(--s2) var(--s2) var(--s3);
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -238,27 +236,28 @@ export class OzEnginesView extends LitElement {
         height: 2px;
         background: var(--ink-3);
       }
-      /* try it: the OP-Z docks under the page and plays it; lit (the bar's colours inverted) while it does */
+      /* try it: part of the bar, its right end, the bar's colours inverted while it plays */
       .spec .try {
         flex: none;
-        min-height: 26px;
-        /* within the bar's padding: the bar keeps the name's height */
-        margin: -4px 0;
-        padding: 0 var(--s2);
+        min-height: 0;
+        padding: 0 var(--s3);
         gap: 6px;
+        border: 0;
+        border-radius: 0;
         font-size: var(--text-xs);
         color: var(--key-ink);
-        border-color: color-mix(in srgb, var(--key-ink) 45%, transparent);
       }
       .spec .try:hover {
-        background: color-mix(in srgb, var(--key-ink) 16%, transparent);
+        background: color-mix(in srgb, var(--key-ink) 14%, transparent);
+      }
+      .spec .try:active {
+        transform: none;
       }
       .spec .try svg {
         flex: none;
       }
       .spec .try[aria-pressed="true"] {
         background: var(--key-ink);
-        border-color: var(--key-ink);
         color: var(--key);
       }
       .art {
