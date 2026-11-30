@@ -4,8 +4,7 @@ import { heart } from "../icons.ts";
 
 const AUTHOR_URL = "https://github.com/sinedied";
 const SPONSOR_URL = "https://github.com/sponsors/sinedied";
-/** TODO: the donate page. The link stays hidden while this is empty. */
-const DONATE_URL = "";
+const DONATE_URL = "https://ko-fi.com/sinedied";
 const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
 const TE_URL = "https://teenage.engineering";
