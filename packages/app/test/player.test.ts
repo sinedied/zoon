@@ -165,7 +165,7 @@ describe("the player", () => {
     const { p, of } = player();
     await p.open("supasaw");
     const [load] = of("load");
-    expect(load).toMatchObject({ track: TRACK.lead, tempo: 120 });
+    expect(load).toMatchObject({ track: TRACK.lead, tempo: 120, fxTiming: [5, 4] });
     expect(load!.module).toBeInstanceOf(WebAssembly.Module);
     p.keyDown(0);
     p.keyDown(2, 127);

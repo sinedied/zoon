@@ -3,8 +3,8 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { docKeyNames } from "@zoon/core";
 import {
   DEFAULT_FX_MODELS,
-  DEFAULT_FX_TIMING,
   DRUM_PLAY_MODE,
+  defaultFxTiming,
   enumParam,
   FX_POOL_BYTES,
   FX_TIMING,
@@ -13,6 +13,7 @@ import {
   formatFxTiming,
   formatPreDelay,
   fxModel,
+  fxModelBytes,
   fxModelsFor,
   P,
   paramView,
@@ -330,8 +331,8 @@ export class LabFx extends LitElement {
             : "FX timing: the fdn reverb's pre-delay, 32 t² + 128 t samples (a note held on the FX track)"
       }
       .options=${keys ?? FX_TIMING.map((_, i) => (delay ? formatFxTiming(i) : formatPreDelay(i)))}
-      .value=${s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0] ?? DEFAULT_FX_TIMING}
-      .reset=${DEFAULT_FX_TIMING}
+      .value=${s.chain.fxTiming[track === TRACK.fx2 ? 1 : 0] ?? defaultFxTiming(track)}
+      .reset=${defaultFxTiming(track)}
       .label=${keys ? "key" : delay ? "timing" : "pre-delay"}
       @change=${(e: CustomEvent<number>) => lab.setFxTiming(track, e.detail)}
     ></lab-knob>`;
@@ -404,14 +405,14 @@ export class LabFx extends LitElement {
         <button
           class="btn mini quiet"
           aria-label=${`reset ${title(track)}`}
-          title=${`back to ${fxModel(defaultFx(track))?.name}, with its project bytes`}
+          title=${`back to ${fxModel(defaultFx(track))?.name}, with its default bytes and timing`}
           @click=${() => lab.resetFx(track)}
         >
           reset
         </button>
         ${engine ? this.#memory(track) : ""}
       </header>
-      ${engine ? this.#engine(track, engine) : this.#page(track, model.labels, [...model.bytes], model, model.timing)}
+      ${engine ? this.#engine(track, engine) : this.#page(track, model.labels, fxModelBytes(track, model.plug), model, model.timing)}
     </section>`;
   }
 

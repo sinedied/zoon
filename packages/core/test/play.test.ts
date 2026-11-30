@@ -35,9 +35,10 @@ import {
   ARP_STYLES,
   arpParam,
   ccToByte,
-  DEFAULT_FX_TIMING,
+  DEFAULT_FX_TIMINGS,
   DRUM_PLAY_MODE,
   defaultBytes,
+  defaultFxTiming,
   defaultTrack,
   drumPlayMode,
   enumParam,
@@ -51,6 +52,8 @@ import {
   formatLfoSpeed,
   formatPan,
   formatPreDelay,
+  fxModel,
+  fxModelBytes,
   LEGACY_FX2_BYTES,
   LFO_SHAPES,
   lfoDepth,
@@ -307,11 +310,23 @@ describe("OS chain", () => {
     expect(modelBytes(TRACK.lead)).toEqual(defaultBytes());
     const b = modelBytes(TRACK.fx1);
     b[0] = 1;
-    expect(MODEL_BYTES[TRACK.fx1]?.[0]).toBe(160);
+    expect(MODEL_BYTES[TRACK.fx1]?.[0]).toBe(180);
+  });
+
+  it("starts FX1's delay and FX2's fdn reverb at zoon's defaults, other effects at TE's bytes", () => {
+    expect([formatFdnDecay(221), formatFdnTone(176), formatFilter(127)]).toEqual(["8.5 s", "12.0 kHz", "flat"]);
+    expect(fxModelBytes(TRACK.fx1, 34)).toEqual(MODEL_BYTES[TRACK.fx1]);
+    expect(fxModelBytes(TRACK.fx2, 43)).toEqual(MODEL_BYTES[TRACK.fx2]);
+    expect(fxModelBytes(TRACK.fx1, 43)).toEqual(fxModel(43)!.bytes);
+    expect(fxModelBytes(TRACK.fx2, 99)).toEqual(fxModel(99)!.bytes);
+    expect([formatFxTiming(defaultFxTiming(TRACK.fx1)), formatPreDelay(defaultFxTiming(TRACK.fx2))]).toEqual([
+      "3/16",
+      "23 ms",
+    ]);
   });
 
   it("FX2 is the fdn reverb, and only that", () => {
-    expect(modelBytes(TRACK.fx2)).toEqual([114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0]);
+    expect(modelBytes(TRACK.fx2)).toEqual([221, 176, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0]);
     expect(modelBytes(TRACK.fx2)).not.toEqual(LEGACY_FX2_BYTES);
   });
 
@@ -323,7 +338,7 @@ describe("OS chain", () => {
 
   it("names the FX timings", () => {
     expect(FX_TIMING).toHaveLength(24);
-    expect(formatFxTiming(DEFAULT_FX_TIMING)).toBe("3/16");
+    expect(DEFAULT_FX_TIMINGS).toEqual([5, 4]);
     expect(formatFxTiming(0)).toBe("1/128");
     expect(formatFxTiming(-5)).toBe("1/128");
     expect(formatFxTiming(99)).toBe(formatFxTiming(23));

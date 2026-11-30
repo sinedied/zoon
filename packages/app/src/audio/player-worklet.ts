@@ -91,7 +91,14 @@ class PlayerProcessor extends AudioWorkletProcessor {
         params: m.params,
         tracks: m.tracks,
         source: m.source,
-        chain: { on: true, plugFlags: m.plugFlags, tempo: m.tempo, fxModels: m.fxModels, playing: false },
+        chain: {
+          on: true,
+          plugFlags: m.plugFlags,
+          tempo: m.tempo,
+          fxModels: m.fxModels,
+          fxTiming: m.fxTiming,
+          playing: false,
+        },
         tapeSteps: m.tapeSteps,
       });
     } catch (e) {

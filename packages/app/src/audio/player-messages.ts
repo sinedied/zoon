@@ -16,6 +16,8 @@ export type ToPlayer =
       tempo: number;
       /** FX1 and FX2's effects, by TE's plug id (the track playing the engine ignores its own). */
       fxModels: [number, number];
+      /** FX1 and FX2's FX timing (0..23): the delay's time, the fdn reverb's pre-delay. */
+      fxTiming: [number, number];
       /** The tape's 16-step grid as notes, −1 none (ws_tape_step). */
       tapeSteps: number[];
     }

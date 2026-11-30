@@ -10,7 +10,7 @@ import { clampOctave } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
   DEFAULT_FX_MODELS,
-  DEFAULT_FX_TIMING,
+  DEFAULT_FX_TIMINGS,
   DEFAULT_MIXER,
   type FxChoice,
   modelBytes,
@@ -141,7 +141,7 @@ export function defaultOutput(): OutputSettings {
 export function defaultChain(): LabState["chain"] {
   return {
     tempo: 120,
-    fxTiming: [DEFAULT_FX_TIMING, DEFAULT_FX_TIMING],
+    fxTiming: [...DEFAULT_FX_TIMINGS],
     fxModels: [...DEFAULT_FX_MODELS],
     mixer: [...DEFAULT_MIXER],
     playing: true,

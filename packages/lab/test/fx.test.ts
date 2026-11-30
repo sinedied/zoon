@@ -16,9 +16,6 @@ describe("FX1 and FX2's effects", () => {
     expect(fxModelsFor(TRACK.fx1).map((m) => m.plug)).toEqual([34, 35, 99, 109, 43, 13]);
     expect(fxModelsFor(TRACK.fx2).map((m) => m.plug)).toEqual([35, 99, 109, 43, 13]);
     expect(DEFAULT_FX_MODELS).toEqual([34, 43]);
-    // a new project's FX tracks are the default effects' bytes
-    expect(fxModel(34)!.bytes).toEqual(MODEL_BYTES[TRACK.fx1]);
-    expect(fxModel(43)!.bytes).toEqual(MODEL_BYTES[TRACK.fx2]);
     expect(validFxModel(TRACK.fx2, 34)).toBe(43);
     expect(validFxModel(TRACK.fx1, 99)).toBe(99);
     expect(validFxModel(TRACK.fx1, "delay")).toBe(34);
@@ -38,8 +35,11 @@ describe("FX1 and FX2's effects", () => {
     expect(store.value.bytes[TRACK.fx2]).toEqual([...fxModel(13)!.bytes]);
     lab.setFxModel(TRACK.fx2, 34); // FX2 offers no delay: nothing changes
     expect(store.value.chain.fxModels).toEqual([99, 13]);
+    lab.setFxTiming(TRACK.fx1, 9);
+    lab.setFxTiming(TRACK.fx2, 12);
     lab.resetFx();
     expect(store.value.chain.fxModels).toEqual([34, 43]);
+    expect(store.value.chain.fxTiming).toEqual([5, 4]);
     expect(store.value.bytes[TRACK.fx1]).toEqual(MODEL_BYTES[TRACK.fx1]);
     expect(store.value.bytes[TRACK.fx2]).toEqual(MODEL_BYTES[TRACK.fx2]);
   });

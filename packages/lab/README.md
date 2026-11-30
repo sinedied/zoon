@@ -88,10 +88,13 @@ Top to bottom, in one column on a phone:
   presets.json.
 - **FX** (folding): the send effects, tracks 8 and 9 of the OS chain. Each picks its effect from the OP-Z's list for
   that track (FX1: delay, reverb, dist, crush, fdn reverb, chorus; FX2 the same without delay; `ws_fx_model`), which
-  loads the bytes a project gives it; its knobs are P1/P2 by the effect's names, filter, reso, the sending tracks' dry
-  level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars, default 3/16; the fdn
+  loads the bytes a project gives it, except the tracks' defaults, which start at zoon's (as the app's engines page):
+  FX1's delay with feedback 180 at 3/16, FX2's fdn reverb at 8.5 s with its tone at 12 kHz, its filter flat and a 23 ms
+  pre-delay. Its knobs are P1/P2 by the effect's names, filter, reso, the sending tracks' dry
+  level (byte 12), the FX timing where the effect uses it (the delay's time, 1/128 to 4 bars; the fdn
   reverb's pre-delay) and the track's LFO. No pan or level: the OS pins them at centre and full on FX tracks (only the
-  LFO moves them). Each track's **reset** gives it its default back (FX1 delay, FX2 fdn reverb). The picks are kept in
+  LFO moves them). Each track's **reset** gives it its default back (FX1 delay, FX2 fdn reverb), with its bytes and
+  timing. The picks are kept in
   this browser. Under TE's effects each picker lists the **zoon** effects of `engines/` the OP-Z offers on that
   track (trackmask `0x100` FX1, `0x200` FX2, or neither FX bit; never a tape-only effect, never the engine under
   test): one picked is linked into the module (`opz wasm … --fx1/--fx2 <fx>`, a rebuild the first time, rebuilt when

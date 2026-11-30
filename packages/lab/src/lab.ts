@@ -10,11 +10,14 @@ import { clampOctave, keyNote } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
   DEFAULT_FX_MODELS,
+  defaultFxTiming,
   defaultTrack,
   type FxChoice,
   fxModel,
+  fxModelBytes,
   fxModelsFor,
   LEGACY_FX2_BYTES,
+  LEGACY_MODEL_BYTES,
   migrateArpBytes,
   modelBytes,
   NUM_PARAMS,
@@ -198,8 +201,7 @@ export class Lab {
         ? fxEnginesFor(store.value.engines, track, testing).find((x) => x.id === choice)
         : undefined;
     if (e) return startBytes(e.presets, "fx", track);
-    const plug = typeof choice === "number" ? choice : DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
-    return [...(fxModel(plug)?.bytes ?? modelBytes(track))];
+    return fxModelBytes(track, typeof choice === "number" ? choice : DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!);
   }
 
   /** The track the keys, the OP-Z and its rows play: the engine's, or in FX-engine mode the source's (lead). */
@@ -274,6 +276,11 @@ export class Lab {
     };
     /* saved before FX2 became the fdn reverb: untouched reverb defaults become the fdn reverb's */
     if (bytes[TRACK.fx2]?.every((b, i) => b === LEGACY_FX2_BYTES[i])) bytes[TRACK.fx2] = modelBytes(TRACK.fx2);
+    /* saved before the lab's own defaults: the default effects' untouched project bytes become the defaults */
+    for (const [k, t] of [TRACK.fx1, TRACK.fx2].entries()) {
+      const legacy = LEGACY_MODEL_BYTES[t]!;
+      if (fxModels[k] === DEFAULT_FX_MODELS[k] && bytes[t]?.every((b, i) => b === legacy[i])) bytes[t] = modelBytes(t);
+    }
     /* an effect under test: its own bytes on its track, not that track's built-in effect's */
     if (!memory?.bytes?.[track]) bytes[track] = startBytes(engine.presets, engine.kind, track);
     /* an effect's source plays on the lead, its send turned up to the tested track */
@@ -734,14 +741,24 @@ export class Lab {
     });
     if (testing) return;
     /* TE's effect at once (the module may still link the zoon one it leaves); a zoon effect with its build */
-    if (typeof choice === "number") this.audio.send({ type: "fxModel", track, plug: choice });
+    if (typeof choice === "number") {
+      this.audio.send({ type: "fxModel", track, plug: choice });
+      /* ws_fx_model loads TE's bytes for the effect: the track's own over them (the default effect's defaults) */
+      bytes.forEach((value, index) => {
+        this.audio.send({ type: "param", track, index, value });
+      });
+    }
     this.#relink();
   }
 
-  /** A track's default effect back (FX1 delay, FX2 fdn reverb) with its bytes; both tracks without one. */
+  /** A track's default effect back (FX1 delay, FX2 fdn reverb) with its bytes and FX timing; both tracks without one.
+   * The effect under test's track keeps its timing (its key). */
   resetFx(track?: number): void {
-    if (track !== TRACK.fx2) this.setFxModel(TRACK.fx1, DEFAULT_FX_MODELS[0]);
-    if (track !== TRACK.fx1) this.setFxModel(TRACK.fx2, DEFAULT_FX_MODELS[1]);
+    for (const [k, t] of [TRACK.fx1, TRACK.fx2].entries()) {
+      if (track !== undefined && track !== t) continue;
+      this.setFxModel(t, DEFAULT_FX_MODELS[k]!);
+      if (!(this.isFxMode && store.value.track === t)) this.setFxTiming(t, defaultFxTiming(t));
+    }
   }
 
   /** What plays into the effect under test: a synth of engines/ (a build with it linked in) or the loop. */

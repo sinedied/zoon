@@ -8,7 +8,7 @@
 import catalog from "virtual:zoon-catalog";
 import type { CatalogEntry, Preset } from "@zoon/core";
 import { clampOctave, keyNote, keyVelocity } from "@zoon/core/play/keys.ts";
-import { clampByte, DEFAULT_FX_MODELS, TRACK } from "@zoon/core/play/params.ts";
+import { clampByte, DEFAULT_FX_MODELS, DEFAULT_FX_TIMINGS, TRACK } from "@zoon/core/play/params.ts";
 import { DEFAULT_TAPE_KEY, patternSteps, TAPE_FIRST_NOTE, tapeNotes } from "@zoon/core/play/tape.ts";
 import { grooveGain } from "../audio/loop.ts";
 import { type PlayerAudio, PlayerHost } from "../audio/player-host.ts";
@@ -359,6 +359,7 @@ export class Player {
       plugFlags: entry.manifest.plug.flags,
       tempo: PLAYER_TEMPO,
       fxModels: [...DEFAULT_FX_MODELS] as [number, number],
+      fxTiming: [...DEFAULT_FX_TIMINGS] as [number, number],
       tapeSteps: this.#tapeNotes(),
     };
     let sent = false;

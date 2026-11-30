@@ -425,20 +425,28 @@ export function defaultBytes(track?: number): number[] {
   return b;
 }
 
-/** FX1, FX2 and master bytes: the host model's project defaults (MODEL_BYTES); other tracks get defaultBytes(). */
+/** FX1, FX2 and master bytes: the lab's and the app's defaults (MODEL_BYTES); other tracks get defaultBytes(). */
 export function modelBytes(track: number): number[] {
   return [...(MODEL_BYTES[track] ?? defaultBytes())];
 }
 
 /**
- * What the OS chain's tracks hold in a project when nothing sets them (dev/sim/src/host.c): FX1 = zoon's delay
- * (P1 feedback, P2 tone), FX2 = zoon's fdn reverb with the bytes TE's fdnreverb gets when picked (the user's
- * projects), both send/return (dry level 255); master without drive, its compressor bytes 14/15 as in every project.
+ * What the lab and the app start the OS chain's tracks with: FX1 = TE's delay with feedback 180 (P2 tone 200), FX2 =
+ * the fdn reverb at 8.5 s (P1 221), its tone at 12 kHz (P2 176), its track filter flat; both send/return (dry level
+ * 255); master without drive, its compressor bytes 14/15 as in every project. TE's own project bytes for the delay
+ * and the fdn reverb (160/200; 114/52 with filter 112) are what picking them gives on the OP-Z: FX_MODELS, and the
+ * simulator's defaults (dev/sim/src/host.c).
  */
 export const MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
+  8: [180, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  9: [221, 176, 0, 0, 0, 0, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
+  11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
+};
+
+/** The default effects' bytes before the current defaults (TE's project bytes): kept pages that still hold them move on. */
+export const LEGACY_MODEL_BYTES: Readonly<Record<number, readonly number[]>> = {
   8: [160, 200, 0, 127, 127, 127, 0, 0, 127, 0, 127, 255, 255, 128, 100, 255, 0, 0],
   9: [114, 52, 0, 0, 0, 0, 0, 0, 112, 0, 127, 255, 255, 128, 100, 255, 0, 0],
-  11: [0, 0, 127, 127, 127, 255, 127, 127, 127, 0, 127, 128, 0, 127, 182, 232, 128, 0],
 };
 
 /** The effects FX1 and FX2 offer when no engine under test sits there (host model, dev/docs/host.md § FX tracks). */
@@ -453,7 +461,8 @@ export interface FxModel {
   /** What the track's FX timing does for it. */
   timing?: "delay" | "pre-delay";
   formats?: readonly [(byte: number) => string, (byte: number) => string];
-  /** The 18 bytes picking it gives the track (dev/sim/src/chain.c, ws_fx_model_bytes). */
+  /** The 18 bytes picking it gives the track on the OP-Z (dev/sim/src/chain.c, ws_fx_model_bytes); the lab and the
+   * app give a track's default effect MODEL_BYTES instead (fxModelBytes). */
   bytes: readonly number[];
 }
 
@@ -518,6 +527,13 @@ export function fxModel(plug: number): FxModel | undefined {
   return FX_MODELS.find((m) => m.plug === plug);
 }
 
+/** The bytes FX1/FX2 gets with TE's effect `plug` in the lab and the app: its default's (MODEL_BYTES) for the track's
+ * default effect, else the effect's own. */
+export function fxModelBytes(track: number, plug: number): number[] {
+  if (plug === DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]) return modelBytes(track);
+  return [...(fxModel(plug)?.bytes ?? modelBytes(track))];
+}
+
 /** A track's effect if it offers it, else its default. */
 export function validFxModel(track: number, plug: unknown): number {
   const fallback = DEFAULT_FX_MODELS[track === TRACK.fx2 ? 1 : 0]!;
@@ -573,7 +589,7 @@ export function formatPreDelay(index: number): string {
 export const MIXER_GROUPS = ["drum", "synth", "punch", "master"] as const;
 export const DEFAULT_MIXER: readonly number[] = [128, 128, 48, 128];
 
-/** FX timing (the note held on the FX track minus 53): a fraction of a whole note; default 5 = 3/16. */
+/** FX timing (the note held on the FX track minus 53): a fraction of a whole note; 5 = 3/16 in every project. */
 export const FX_TIMING: ReadonlyArray<readonly [number, number]> = [
   [1, 128],
   [1, 16],
@@ -600,7 +616,13 @@ export const FX_TIMING: ReadonlyArray<readonly [number, number]> = [
   [10, 16],
   [4, 1],
 ];
-export const DEFAULT_FX_TIMING = 5;
+/** The lab's and the app's FX timing of FX1 and FX2: the delay at 3/16 (5), the fdn reverb's pre-delay at 23 ms (4). */
+export const DEFAULT_FX_TIMINGS: readonly [number, number] = [5, 4];
+
+/** A track's default FX timing (8 FX1, 9 FX2). */
+export function defaultFxTiming(track: number): number {
+  return DEFAULT_FX_TIMINGS[track === TRACK.fx2 ? 1 : 0];
+}
 
 export function formatFxTiming(index: number): string {
   const [n, d] = FX_TIMING[Math.max(0, Math.min(23, Math.round(index)))]!;
