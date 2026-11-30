@@ -28,7 +28,7 @@ engines page lists each kind in the table's order.
 | `tonic` | drum | in development | |
 | `gater` | tape fx | in development | |
 | `orbit` | tape fx | in development | |
-| `ph3` | synth | released | 112–137 per voice by model, worst block 161 |
+| `ph3` | synth | released | 112–138 per voice by model, worst block 162 |
 | `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
