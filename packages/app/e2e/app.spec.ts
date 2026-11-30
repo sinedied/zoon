@@ -1,5 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
-import { demoState, FakeOpz } from "@zoon/core";
+import {
+  demoState,
+  FakeOpz,
+  type FakeState,
+  parsePlugs,
+  parseSlotMap,
+  serializePlugs,
+  serializeSlotMap,
+  setCell,
+} from "@zoon/core";
 
 /** Past the beta gate and the disclaimer, as a returning tester. */
 async function open(page: Page, path = "/") {
@@ -343,8 +352,9 @@ function mockBluetooth() {
  * § Over Bluetooth): it sends `header timestamp message` with no timestamp before `F7`, and drops the byte before the
  * `F7` it receives.
  */
-async function bluetoothOpz(page: Page) {
-  const device = new FakeOpz(demoState(), { latencyMs: 0 }).transport();
+async function bluetoothOpz(page: Page, state: FakeState = demoState()) {
+  const fake = new FakeOpz(state, { latencyMs: 0 });
+  const device = fake.transport();
   let buffer: number[] = [];
   await page.exposeFunction("__opzWrite", (packet: number[]) => {
     buffer.push(...packet.slice(buffer.length === 0 ? 2 : 1));
@@ -372,11 +382,25 @@ async function bluetoothOpz(page: Page) {
     }
   })();
   return {
+    fake,
     stop: async () => {
       running = false;
       await pump;
     },
   };
+}
+
+/** The demo OP-Z with an older supasaw (v1) in lead slot 3, as one that installed it long ago. */
+function withOldSupasaw(): FakeState {
+  const state = demoState();
+  const files = state.files as Map<string, Uint8Array>;
+  const plugs = parsePlugs(files.get("settings/plugs.json")!);
+  plugs.engines.push({ path: "engines/supasaw.engine", memoryslot: 20, version: 1 });
+  plugs.plugs.push({ id: 62907, engine: "engines/supasaw.engine", samples: "", flags: 0, version: 1 });
+  files.set("settings/plugs.json", serializePlugs(plugs));
+  const map = parseSlotMap(files.get("settings/slotConfiguration.json")!);
+  files.set("settings/slotConfiguration.json", serializeSlotMap(setCell(map, 5, 3, 62907)));
+  return state;
 }
 
 test("bluetooth: connect, read the slots, back up, and notice the OP-Z going away", async ({ page }, info) => {
@@ -400,5 +424,28 @@ test("bluetooth: connect, read the slots, back up, and notice the OP-Z going awa
   await page.reload();
   await chip(page).click();
   await expect(page.getByRole("switch", { name: "bluetooth" })).toBeChecked();
+  await opz.stop();
+});
+
+test("an engine update is queued with the other changes, then applied in one go", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the Bluetooth API is mocked: one browser is enough");
+  const opz = await bluetoothOpz(page, withOldSupasaw());
+  await open(page);
+  await chip(page).click();
+  await page.getByRole("switch", { name: "bluetooth" }).check();
+  await page.getByRole("button", { name: "connect over bluetooth" }).click();
+  const updates = page.getByRole("region", { name: "engine updates" });
+  await expect(updates).toContainText(/supasaw\s+v1 → v\d+/);
+  const synced = opz.fake.syncCount;
+  await updates.getByRole("button", { name: "update supasaw" }).click();
+  await expect(updates).toHaveCount(0);
+  await expect(page.getByText("1 engine will update")).toBeVisible();
+  await pick(page, "bass", 3, /^saw/, "teenage engineering plugs");
+  await expect(page.getByText("1 slot will change · 1 engine will update")).toBeVisible();
+  expect(opz.fake.syncCount).toBe(synced); // nothing sent before apply
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  await expect(job(page)).toContainText("slots changed and checked", { timeout: 120_000 });
+  expect(opz.fake.plugs().plugs.find((p) => p.id === 62907)?.version).toBeGreaterThan(1);
+  await expect(page.getByRole("button", { name: /^slot 3: saw/ })).toBeVisible();
   await opz.stop();
 });

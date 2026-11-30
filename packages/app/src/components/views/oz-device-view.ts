@@ -1,7 +1,7 @@
 import type { CatalogEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { TRACK_LABELS } from "../../flows/restore.ts";
-import { applyPending, outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
+import { outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
 import { formatDate } from "../../services/files.ts";
 import { app } from "../../state/app.ts";
 import { currentSlots, slotOptions, writeBlock } from "../../state/slots.ts";
@@ -300,11 +300,11 @@ export class OzDeviceView extends LitElement {
     this.picking = null;
   }
 
+  /** Queues every engine update with the other pending changes: "apply" sends them all at once. */
   #updateAll() {
     const { pending } = app.state;
     const ids = outdatedOnDevice(app.state, this.#catalog).map((o) => o.entry.manifest.plug.id);
     app.setPending({ edits: pending.edits, updates: new Set([...pending.updates, ...ids]) });
-    void applyPending(app);
   }
 
   #backUp = () => {
@@ -369,6 +369,8 @@ export class OzDeviceView extends LitElement {
     const current = currentSlots(s, this.#catalog);
     const outdated = current?.live ? outdatedOnDevice(s, this.#catalog) : [];
     const pending = pendingUpdates(s.pending, outdated);
+    // the updates not queued yet: the banner offers those, and goes once all are queued
+    const waiting = outdated.filter((o) => !pending.has(o.entry.manifest.plug.id));
     const track = s.track;
     const changed = (t: number) =>
       this.#trackEdits(t).size > 0 ||
@@ -400,17 +402,17 @@ export class OzDeviceView extends LitElement {
           : html`
             ${blocked ? html`<p class="note warn" role="alert">${blocked}</p>` : null}
             ${
-              outdated.length && !blocked
+              waiting.length && !blocked
                 ? html`<div class="updates" role="region" aria-label="engine updates">
                   <p>
                     <span class="dot yellow" aria-hidden="true"></span>
                     <span>
                       Newer in zoon:
-                      ${outdated.map((o, i) => html`${i ? ", " : ""}<b>${o.entry.manifest.plug.name}</b> v${o.from} → v${o.to}`)}
+                      ${waiting.map((o, i) => html`${i ? ", " : ""}<b>${o.entry.manifest.plug.name}</b> v${o.from} → v${o.to}`)}
                     </span>
                   </p>
                   <button class="btn small" ?disabled=${running} @click=${() => this.#updateAll()}>
-                    update ${outdated.length > 1 ? "all" : outdated[0].entry.manifest.plug.name}
+                    update ${waiting.length > 1 ? "all" : waiting[0].entry.manifest.plug.name}
                   </button>
                 </div>`
                 : null
