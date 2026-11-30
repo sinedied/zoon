@@ -39,7 +39,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 3. **Describe the sound in scenarios** (`tests/*.scn`, format in `dev/sim/README.md`): notes, P1/P2 sweeps, the
    extremes (all params 0 and 255, lowest/highest notes), with `expect` lines. Edit `plug.json` (summary,
    parameter names, flags), `presets.json` (18 bytes each; slot 0 index 0 at least; in a slot-2 (arp) preset bytes
-   13–16 are the arpeggiator: 127, 0, 0, 0 = TE's 1/16, manual, not the LFO's 128, 100, 255, 0) and `README.md`
+   13–16 are the arpeggiator: 127, 0, 0, 0 = TE's 1/16, manual, not the LFO's 128, 100, 255, 0; synths: 4 per
+   track with FX sends and a showcase lead, [references/kinds.md](references/kinds.md) § Synth) and `README.md`
    (first paragraph = catalog description).
 4. **Iterate in the simulator:** `npm run opz -- sim engines/<name>` (renders in `engines/<name>/build/sim/renders/`,
    ABI and contract checks fail the run), fix, repeat. To hear it as the OP-Z plays it (track filter, sends, FX1
