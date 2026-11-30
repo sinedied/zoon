@@ -236,6 +236,18 @@ describe("validateManifest", () => {
     expect(errors(manifest({ kind: "synth", master: true }, { trackmask: 0xf0 }))).toMatch(/master: only effects/);
   });
 
+  it("checks a tape effect's pattern: up to 16 steps, a tape key or null each", () => {
+    const errors = (pattern: unknown, tape = true) =>
+      validateManifest(manifest({ tape, pattern } as Partial<EngineManifest>, { trackmask: 0x400 })).errors.join("\n");
+    expect(errors([12, 12, 0, 11, null, 23])).toBe("");
+    expect(errors([])).toBe("");
+    expect(errors(Array(17).fill(0))).toMatch(/up to 16 steps/);
+    expect(errors([24])).toMatch(/tape key 0–23/);
+    expect(errors([1.5])).toMatch(/tape key 0–23/);
+    expect(errors("12 12 0 11")).toMatch(/up to 16 steps/);
+    expect(validateManifest(manifest({ pattern: [0] })).errors.join("\n")).toMatch(/only a tape effect/);
+  });
+
   it("refuses what is not an object", () => {
     expect(validateManifest(null).errors).toEqual(["plug.json must be a JSON object"]);
   });

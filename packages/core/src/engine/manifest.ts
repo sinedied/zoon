@@ -102,6 +102,11 @@ export interface EngineManifest {
   /** FX only: offered on the tape track (proven on hardware, research/routing.md §4). */
   tape?: boolean;
   /**
+   * Tape effects only: the tape's 16 steps zoon starts with (the lab's grid, the app's player): each a tape key, 0–23
+   * (F to E twice, as the key map), or null for an empty step; fewer than 16 leave the rest empty. Never on the device.
+   */
+  pattern?: Array<number | null>;
+  /**
    * FX only: offered on master slots 2–10 (proven on hardware). The OS calls `renderFX` there with `out` NULL: the
    * engine processes `in` in place (dev/docs/host.md § Master). Needs trackmask bit 0x800.
    */

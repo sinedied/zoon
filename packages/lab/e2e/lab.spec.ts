@@ -643,8 +643,8 @@ test.describe("an effect for the tape track", () => {
     await expect(tape.getByRole("button", { name: "tape black key 3, ratchet 4" })).toBeVisible();
     await expect(tape.getByRole("button", { name: "tape white key 8, retrig" })).toBeVisible();
     await expect(tape.getByRole("button", { name: "tape black key 9, ping-pong 2 half" })).toBeVisible();
-    // the grid: the classic trance gate at first (retrig, retrig, hold, silence, four times), the playhead moving
-    // while the sequencer plays
+    // the grid: gater's plug.json pattern at first, the classic trance gate (retrig, retrig, hold, silence, four
+    // times), the playhead moving while the sequencer plays; nothing to reset or save while it is the pattern
     const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
     await expect(steps).toHaveCount(16);
     for (const k of [0, 4, 8, 12]) {
@@ -652,6 +652,9 @@ test.describe("an effect for the tape track", () => {
         await expect(steps.nth(k + j)).toHaveAccessibleName(`step ${k + j + 1}: ${name}`);
       }
     }
+    const save = tape.getByRole("button", { name: "save steps as default" });
+    await expect(save).toBeDisabled();
+    await expect(tape.getByRole("button", { name: "reset steps" })).toBeDisabled();
     // the source synth plays into it and the gate sets the ducker
     const peak = page.getByRole("meter", { name: "left peak" });
     await page.keyboard.down("KeyA");
@@ -669,9 +672,11 @@ test.describe("an effect for the tape track", () => {
     await expect(steps.nth(2)).toHaveAttribute("aria-pressed", "false");
     await tape.getByRole("button", { name: "clear" }).click();
     await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(0);
+    await expect(save).toBeEnabled();
     await tape.getByRole("button", { name: "reset steps" }).click();
     await expect(tape.locator('.steps button[aria-pressed="true"]')).toHaveCount(16);
     await expect(steps.nth(3)).toHaveAccessibleName("step 4: silence");
+    await expect(save).toBeDisabled();
     const transport = tape.getByRole("button", { name: "sequencer plays" });
     await expect(transport).toHaveAttribute("aria-pressed", "true");
     await transport.click();

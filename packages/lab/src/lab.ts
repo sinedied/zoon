@@ -23,7 +23,7 @@ import {
   tracksFor,
 } from "@zoon/core/play/params.ts";
 import { presetBytes, presetSlotFor, startBytes } from "@zoon/core/play/presets.ts";
-import { DEFAULT_TAPE_KEY, defaultTapeSteps, tapeNotes } from "@zoon/core/play/tape.ts";
+import { DEFAULT_TAPE_KEY, patternSteps, tapeNotes } from "@zoon/core/play/tape.ts";
 import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
@@ -71,6 +71,7 @@ import {
   type Sections,
   save,
   saveSnapshots,
+  startTapeSteps,
   store,
   TEMPO_MAX,
   TEMPO_MIN,
@@ -305,7 +306,7 @@ export class Lab {
       tweaks: mergeTweaks(engine.manifest.tweaks, memory?.tweaks, memory?.tweakBase),
       tables: mergeTables(engine.manifest.tables, memory?.tables, memory?.tableBase),
       tableRows,
-      tapeSteps: memory?.tapeSteps ?? defaultTapeSteps(),
+      tapeSteps: startTapeSteps(memory?.tapeSteps, patternSteps(engine.manifest.pattern)),
       tapeKey,
       octave: memory?.octave ?? 0,
       snapshots: loadSnapshots(id),
@@ -574,6 +575,11 @@ export class Lab {
   }
 
   /** Every grid step empty, or back to the x1 key everywhere. */
+  /** The grid the engine starts with: its plug.json "pattern" (empty without one). */
+  get tapePattern(): number[] {
+    return patternSteps(this.engine?.manifest.pattern);
+  }
+
   setTapeSteps(steps: number[]): void {
     store.set({ tapeSteps: steps.slice(0, 16) });
     this.audio.send({ type: "tapeSteps", steps: this.#tapeNotes() });
@@ -1118,12 +1124,18 @@ export class Lab {
    * Write the current tweaks, or the tables, into plug.json as the defaults (the dev server does it; the watcher
    * rebuilds): each section's button writes what its count shows, the other section's edits stay live.
    */
-  async bake(what: "tweaks" | "tables"): Promise<void> {
+  async bake(what: "tweaks" | "tables" | "pattern"): Promise<void> {
     const s = store.value;
     if (!s.engineId) return;
     try {
-      await server.bake(s.engineId, what === "tweaks" ? s.tweaks : {}, what === "tables" ? s.tables : {});
-      this.toast("saved as plug.json's defaults: run opz sim and golden, the device sound changed");
+      const pattern = what === "pattern";
+      if (pattern) await server.bake(s.engineId, {}, {}, s.tapeSteps);
+      else await server.bake(s.engineId, what === "tweaks" ? s.tweaks : {}, what === "tables" ? s.tables : {});
+      this.toast(
+        pattern
+          ? "saved as plug.json's pattern: the grid the lab and the app start with"
+          : "saved as plug.json's defaults: run opz sim and golden, the device sound changed",
+      );
     } catch (e) {
       this.toast(`could not write plug.json: ${(e as Error).message}`);
     }

@@ -46,7 +46,7 @@ import {
 } from "../src/model/engines.ts";
 import { isLoopName, LOOPS_DIR, type LoopsEvent, sortLoops } from "../src/model/loops.ts";
 import { bakeTables, type TableValues } from "../src/model/tables.ts";
-import { bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
+import { bakePattern, bakeTweaks, manifestJson, type TweakValues } from "../src/model/tweaks.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
 const CLI = join(ROOT, "packages/cli/src/cli.ts");
@@ -405,10 +405,15 @@ export function enginePlugin(): Plugin {
             return send(res, 200, readFileSync(file), "application/wasm");
           }
           if (url.pathname === API.bake && req.method === "POST") {
-            const { tweaks, tables } = JSON.parse(await readBody(req)) as { tweaks: TweakValues; tables?: TableValues };
+            const { tweaks, tables, pattern } = JSON.parse(await readBody(req)) as {
+              tweaks: TweakValues;
+              tables?: TableValues;
+              pattern?: number[];
+            };
             const path = join(dir, "plug.json");
             const manifest = JSON.parse(readFileSync(path, "utf8")) as EngineManifest;
-            const baked = bakeTables(bakeTweaks(manifest, tweaks ?? {}), tables ?? {});
+            const tuned = bakeTables(bakeTweaks(manifest, tweaks ?? {}), tables ?? {});
+            const baked = Array.isArray(pattern) ? bakePattern(tuned, pattern) : tuned;
             const v = validateManifest(baked);
             if (v.errors.length) return send(res, 400, { error: v.errors.join("\n") });
             writeFileSync(path, manifestJson(baked));

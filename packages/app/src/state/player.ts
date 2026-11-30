@@ -9,7 +9,7 @@ import catalog from "virtual:zoon-catalog";
 import type { CatalogEntry, Preset } from "@zoon/core";
 import { clampOctave, keyNote, keyVelocity } from "@zoon/core/play/keys.ts";
 import { clampByte, DEFAULT_FX_MODELS, TRACK } from "@zoon/core/play/params.ts";
-import { DEFAULT_TAPE_KEY, defaultTapeSteps, TAPE_FIRST_NOTE, tapeNotes } from "@zoon/core/play/tape.ts";
+import { DEFAULT_TAPE_KEY, patternSteps, TAPE_FIRST_NOTE, tapeNotes } from "@zoon/core/play/tape.ts";
 import { grooveGain } from "../audio/loop.ts";
 import { type PlayerAudio, PlayerHost } from "../audio/player-host.ts";
 import type { FromPlayer } from "../audio/player-messages.ts";
@@ -70,7 +70,8 @@ export interface PlayerState {
   playing: boolean;
   /** Its step, −1 stopped. */
   step: number;
-  /** The tape's grid (a key per step, −1 none) and the last tape key played (what an empty step takes). */
+  /** The tape's grid (a key per step, −1 none; plug.json's pattern at first) and the last tape key played (what an
+   * empty step takes). */
   tapeSteps: number[];
   tapeKey: number;
   /** The preset loaded on each track (its index), null once none. */
@@ -97,7 +98,7 @@ export function initialPlayerState(): PlayerState {
     source: null,
     playing: false,
     step: -1,
-    tapeSteps: defaultTapeSteps(),
+    tapeSteps: patternSteps(),
     tapeKey: DEFAULT_TAPE_KEY,
     presets: {},
     compact: false,
@@ -282,6 +283,8 @@ export class Player {
       bytes: Object.fromEntries(Object.entries(setup.bytes).map(([t, b]) => [t, [...b]])),
       focus: setup.track,
       source: setup.source,
+      /* a tape effect's own pattern (gater's trance gate), else an empty grid */
+      tapeSteps: patternSteps(entry.manifest.pattern),
       presets,
       octave: setup.group === "synth" || setup.source ? clampOctave(octave ?? 0) : 0,
     }));

@@ -108,8 +108,11 @@ centre cue, filter, resonance; FX1/FX2 sends, pan, level), so bytes 2–5 and 12
 **next** block, so output `in × e × …` with `e` the value set one block earlier. The OS clears the ducker only at boot:
 **write it every block** (0 for an effect that adds, as the FX template does on tape). Selecting the plug calls
 `init` then `onNoteOn(OPZ_NOTE_PLUG_SWITCH, …)`: ignore notes above 127. The FX timing key of index 10 is saved with
-the pattern (TE's tape keeps its black key's loop length there). [dev/docs/host.md § Tape
-track](../docs/host.md#tape-track); [engines/gater](../../engines/gater) is the worked example.
+the pattern (TE's tape keeps its black key's loop length there). An optional `"pattern"` in plug.json (up to 16
+steps, each a tape key 0–23 or `null`) is the 16-step grid zoon starts with, in the lab and on the app's engines page
+(the device never reads it; the lab's **save as default** writes it): give one to an effect that only shows itself
+from a sequence, as gater's trance gate. [dev/docs/host.md § Tape track](../docs/host.md#tape-track);
+[engines/gater](../../engines/gater) is the worked example.
 
 **Callbacks** (`cb`, keep it in a global): `sequencerGetValue(OPZ_SEQ_KEY(id, index))` for the tempo (4, whole BPM),
 playing (5), step (6), tick (7), FX timing (2); `sequencerSetValue`; the shared tables (`g_sine` 8,193 × Q31,

@@ -269,7 +269,7 @@ describe("the player", () => {
     await p.open("gater");
     expect(p.store.value.source).toBe("loop");
     expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([65, 65, 53, 64]);
-    // the steps of the start pattern lit white, none of them red
+    // gater's own pattern (plug.json), its steps lit white, none of them red
     expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(16);
     p.keyDown(5);
     expect(of("note")[0]).toMatchObject({ track: TRACK.tape, note: 58 });
@@ -285,6 +285,15 @@ describe("the player", () => {
     expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([65, -1, -1]);
     p.step(1);
     expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([65, 58, -1]);
+  });
+
+  it("starts a tape effect without a pattern on an empty grid", async () => {
+    const orbit = fake("orbit");
+    expect(orbit.manifest.pattern).toBeUndefined();
+    const { p, of } = player([orbit, entry("supasaw")]);
+    await p.open("orbit");
+    expect(of("load")[0]!.tapeSteps).toEqual(Array(16).fill(-1));
+    expect(p.stepLeds.filter(Boolean)).toEqual([]);
   });
 
   it("shows one octave when compact: − and + pick a drum kit's half, a synth's octave", async () => {

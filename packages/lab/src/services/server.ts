@@ -36,16 +36,18 @@ export const server = {
     if (!res.ok) throw new Error(`the module is not available (${res.status})`);
     return res.arrayBuffer();
   },
+  /** Writes the tweaks, the tables and the tape's grid (when given) into plug.json as its defaults. */
   bake: async (
     engine: string,
     tweaks: TweakValues,
     tables: TableValues = {},
+    pattern?: readonly number[],
   ): Promise<{ ok: boolean; manifest: EngineManifest }> =>
     json(
       await fetch(API.bake + q(engine), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tweaks, tables }),
+        body: JSON.stringify({ tweaks, tables, pattern }),
       }),
     ),
   loops: async (): Promise<string[]> => json(await fetch(API.loops)),

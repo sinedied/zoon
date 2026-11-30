@@ -2,6 +2,7 @@
   "name": "gater",
   "kind": "fx",
   "tape": true,
+  "pattern": [12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11],
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
   "engine_version": 11,

@@ -302,6 +302,9 @@ describe("the controller", () => {
     expect(bake).toHaveBeenLastCalledWith("engines/kit", { gate: 15, level: 60 }, {});
     await lab.bake("tables");
     expect(bake).toHaveBeenLastCalledWith("engines/kit", {}, { kit: [[12], [5]] });
+    // the tape's grid alone, as plug.json's pattern
+    await lab.bake("pattern");
+    expect(bake).toHaveBeenLastCalledWith("engines/kit", {}, {}, store.value.tapeSteps);
     bake.mockRestore();
   });
 

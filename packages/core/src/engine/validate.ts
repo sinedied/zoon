@@ -41,6 +41,7 @@ const MANIFEST_KEYS = [
   "plug",
   "presets",
   "tape",
+  "pattern",
   "master",
   "caution",
   "tweaks",
@@ -91,6 +92,13 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     errors.push('presets: the presets file name, usually "presets.json"');
   if (m.tape !== undefined && typeof m.tape !== "boolean") errors.push("tape: true or absent");
   if (m.tape === true && kind !== "fx") errors.push("tape: only effects can be offered on the tape track");
+  if (m.pattern !== undefined) {
+    const p = m.pattern;
+    if (m.tape !== true) errors.push('pattern: only a tape effect ("tape": true) has a pattern');
+    if (!Array.isArray(p) || p.length > 16 || !p.every((k) => k === null || isInt(k, 0, 23))) {
+      errors.push("pattern: up to 16 steps, each a tape key 0–23 or null for an empty step");
+    }
+  }
   if (m.master !== undefined && typeof m.master !== "boolean") errors.push("master: true or absent");
   if (m.master === true && kind !== "fx") errors.push("master: only effects can be offered on the master track");
   if (m.caution !== undefined && typeof m.caution !== "string") errors.push("caution: a string or absent");

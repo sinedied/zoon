@@ -19,7 +19,7 @@ import {
   TRACK,
 } from "@zoon/core/play/params.ts";
 import { startBytes } from "@zoon/core/play/presets.ts";
-import { defaultTapeSteps, TAPE_FIRST_NOTE } from "@zoon/core/play/tape.ts";
+import { sameSteps, TAPE_FIRST_NOTE } from "@zoon/core/play/tape.ts";
 import { css, html, LitElement } from "lit";
 import { lab } from "../lab.ts";
 import type { EngineInfo } from "../model/engines.ts";
@@ -597,10 +597,13 @@ export class LabFx extends LitElement {
   /**
    * The tape's 16 steps, as the OP-Z's sequencer on the tape track: each holds a tape key (a click puts the last
    * tapped key there, again takes it away) and plays it for one step while the sequencer runs; the playhead is lit.
+   * They start as plug.json's "pattern"; reset goes back to it, save as default writes the grid there.
    */
   #grid() {
     const s = this.#state.value;
     const name = this.#keyLabel(s.tapeKey);
+    /* the grid is plug.json's pattern: nothing to reset or save */
+    const saved = sameSteps(s.tapeSteps, lab.tapePattern);
     return html`<div class="row">
         <span class="readout">steps · a click puts <strong>${name}</strong> there</span>
         <button class="btn mini quiet" @click=${() => lab.setTapeSteps(new Array(16).fill(s.tapeKey))}>fill</button>
@@ -608,10 +611,20 @@ export class LabFx extends LitElement {
         <button
           class="btn mini quiet"
           aria-label="reset steps"
-          title="back to the classic trance gate: retrig, retrig, hold, silence, four times"
-          @click=${() => lab.setTapeSteps(defaultTapeSteps())}
+          title="back to plug.json's pattern"
+          ?disabled=${saved}
+          @click=${() => lab.setTapeSteps(lab.tapePattern)}
         >
           reset
+        </button>
+        <button
+          class="btn mini quiet"
+          aria-label="save steps as default"
+          title="write this grid into plug.json as its pattern: what the lab and the app's player start with"
+          ?disabled=${saved}
+          @click=${() => void lab.bake("pattern")}
+        >
+          save as default
         </button>
       </div>
       <div class="steps" role="group" aria-label="tape steps">

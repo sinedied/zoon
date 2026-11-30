@@ -18,7 +18,7 @@ import {
   TRACK,
   validFxChoice,
 } from "@zoon/core/play/params.ts";
-import { DEFAULT_TAPE_KEY, defaultTapeSteps } from "@zoon/core/play/tape.ts";
+import { DEFAULT_TAPE_KEY, patternSteps, sameSteps } from "@zoon/core/play/tape.ts";
 import type { ChainSettings } from "./audio/messages.ts";
 import type { BuildResult, EngineInfo } from "./model/engines.ts";
 import { GROOVE, isLoopName } from "./model/loops.ts";
@@ -186,9 +186,20 @@ export function initialState(): LabState {
     presetWrite: false,
     presetCurrent: null,
     toast: null,
-    tapeSteps: defaultTapeSteps(),
+    tapeSteps: patternSteps(),
     tapeKey: DEFAULT_TAPE_KEY,
   };
+}
+
+/**
+ * The grid every tape effect started with before plug.json had a "pattern" (gater's trance gate): one kept in this
+ * browser takes the engine's pattern instead.
+ */
+export const LEGACY_TAPE_STEPS: readonly number[] = [12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11];
+
+/** The grid an engine opens with: the one kept for it, unless that is the old built-in one; else its pattern. */
+export function startTapeSteps(kept: readonly number[] | undefined, pattern: readonly number[]): number[] {
+  return kept && !sameSteps(kept, LEGACY_TAPE_STEPS) ? [...kept] : [...pattern];
 }
 
 export const store = new Store<LabState>(initialState());

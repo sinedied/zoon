@@ -154,9 +154,11 @@ the **ducker** the engine sets (`ws_tape_ducker`;
 tables: a 24-row `"follow": "key"` table names every key, else a 14-row table the white keys and a 10-row one the
 black; the player's keys still play the source, and the tables section follows the tape key tapped), and the tape's
 **16-step grid** (`ws_tape_step`), as the OP-Z's sequencer on the tape track: a click puts the last tapped key in a
-step, again empties it, **fill** and **clear** do every step, **reset** gives the grid its start back (the classic
-trance gate for gater: retrig, retrig, hold, silence, four times, white keys 8, 8, 1 and 7); each step plays its key for one step
-while the sequencer runs, the playhead lit. The grid and the key are kept per engine. The source sends nothing to
+step, again empties it, **fill** and **clear** do every step, **reset** gives the grid plug.json's `"pattern"` back
+(empty without one; gater's is the classic trance gate: retrig, retrig, hold, silence, four times, white keys 8, 8, 1
+and 7) and **save as default** writes the grid there (both off while the grid is the pattern); each step plays its key
+for one step while the sequencer runs, the playhead lit. The grid and the key are kept per engine (a grid kept from
+before patterns, still the trance gate, takes the engine's pattern). The source sends nothing to
 FX1/FX2: on tape it is marked instead (always: the source synth or the loop feeds the tape and is ducked by it).
 
 The **engine contract** in the status popover is what opzsim warns about, from its probe renders of the first notes:

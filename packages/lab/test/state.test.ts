@@ -1,9 +1,9 @@
 import { type EngineManifest, type TweakDef, validateManifest } from "@zoon/core";
 import { TRACK } from "@zoon/core/play/params.ts";
-import { defaultTapeSteps } from "@zoon/core/play/tape.ts";
 import { describe, expect, it } from "vitest";
 import type { EngineInfo } from "../src/model/engines.ts";
 import {
+  bakePattern,
   bakeTweaks,
   changedTweaks,
   clampTweak,
@@ -21,12 +21,14 @@ import {
   defaultOutput,
   defaultSections,
   initialState,
+  LEGACY_TAPE_STEPS,
   loadSaved,
   loadSnapshots,
   migrateStorage,
   parseSaved,
   save,
   saveSnapshots,
+  startTapeSteps,
 } from "../src/state.ts";
 
 const defs: TweakDef[] = [
@@ -187,8 +189,25 @@ describe("state", () => {
     expect(p.engines.x).toEqual({ track: 6, bytes: {}, tweaks: {}, octave: 4 });
   });
 
-  it("starts the tape grid as the classic trance gate", () => {
-    expect(initialState().tapeSteps).toEqual(defaultTapeSteps());
+  it("starts the tape grid empty: an engine's plug.json pattern fills it", () => {
+    expect(initialState().tapeSteps).toEqual(Array(16).fill(-1));
+  });
+
+  it("opens an engine on the grid kept for it, but an old built-in trance gate gives way to its pattern", () => {
+    const pattern = [3, ...Array(15).fill(-1)];
+    const mine = [5, 5, ...Array(14).fill(-1)];
+    expect(startTapeSteps(undefined, pattern)).toEqual(pattern);
+    expect(startTapeSteps(mine, pattern)).toEqual(mine);
+    expect(startTapeSteps([...LEGACY_TAPE_STEPS], Array(16).fill(-1))).toEqual(Array(16).fill(-1));
+  });
+
+  it("writes the grid into plug.json as its pattern, after tape, the trailing empty steps left out", () => {
+    const tape = { ...manifest, kind: "fx" as const, tape: true, pattern: [1] };
+    const baked = bakePattern(tape, [12, -1, 0, ...Array(13).fill(-1)]);
+    expect(baked.pattern).toEqual([12, null, 0]);
+    expect(Object.keys(baked).indexOf("pattern")).toBe(Object.keys(baked).indexOf("tape") + 1);
+    expect(bakePattern(tape, Array(16).fill(-1))).not.toHaveProperty("pattern");
+    expect(validateManifest({ ...baked, plug: { ...tape.plug, trackmask: 0x400 } }).errors).toEqual([]);
   });
 
   it("remembers the tape grid of an effect on the tape track, and drops a malformed one", () => {

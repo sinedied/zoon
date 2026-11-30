@@ -4,6 +4,7 @@
  */
 
 import { type EngineManifest, prettyJson, type TweakDef } from "@zoon/core";
+import { stepsPattern } from "@zoon/core/play/tape.ts";
 import type { TableValues } from "./tables.ts";
 
 export type TweakValues = Record<string, number>;
@@ -66,6 +67,19 @@ export function bakeTweaks(manifest: EngineManifest, values: TweakValues): Engin
     ...manifest,
     tweaks: manifest.tweaks?.map((d) => ({ ...d, default: clampTweak(d, values[d.name] ?? d.default) })),
   };
+}
+
+/** plug.json with the tape's grid as its "pattern", right after "tape"; none when the grid is empty. */
+export function bakePattern(manifest: EngineManifest, steps: readonly number[]): EngineManifest {
+  const pattern = stepsPattern(steps);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(manifest)) {
+    if (k === "pattern") continue;
+    out[k] = v;
+    if (k === "tape" && pattern.length) out.pattern = pattern;
+  }
+  if (pattern.length && !("pattern" in out)) out.pattern = pattern;
+  return out as unknown as EngineManifest;
 }
 
 /** plug.json as the repository writes it (biome's style; a table's rows one line each). */

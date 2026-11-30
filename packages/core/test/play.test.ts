@@ -79,7 +79,7 @@ import {
   startBytes,
   writePreset,
 } from "../src/play/presets.ts";
-import { defaultTapeSteps, tapeNotes } from "../src/play/tape.ts";
+import { patternSteps, sameSteps, stepsPattern, tapeNotes } from "../src/play/tape.ts";
 
 const values = (n: number) => new Array(18).fill(n);
 const presets: Preset[] = [
@@ -522,8 +522,14 @@ describe("presets", () => {
 });
 
 describe("tape", () => {
-  it("starts the grid as the classic trance gate: retrig, retrig, hold, silence, four times", () => {
-    expect(defaultTapeSteps()).toEqual([12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11]);
+  it("starts the grid from plug.json's pattern, else empty, and writes it back without the trailing empty steps", () => {
+    expect(patternSteps()).toEqual(Array(16).fill(-1));
+    expect(patternSteps([12, null, 0])).toEqual([12, -1, 0, ...Array(13).fill(-1)]);
+    expect(patternSteps([24, -1, 1.5, 3])).toEqual([-1, -1, -1, 3, ...Array(12).fill(-1)]);
+    expect(stepsPattern([12, -1, 0, ...Array(13).fill(-1)])).toEqual([12, null, 0]);
+    expect(stepsPattern(Array(16).fill(-1))).toEqual([]);
+    expect(sameSteps([12, -1, 0], [12, -1, 0, -1])).toBe(true);
+    expect(sameSteps([12], [11])).toBe(false);
   });
 
   it("sends the grid's keys as the tape's notes, an empty step as -1", () => {
