@@ -59,8 +59,9 @@ from a single HTML file on a phone.
   under the page and plays the engine's own code (its WebAssembly build with zoon's model of the OP-Z host), played
   from its keys, the computer keyboard or the mouse, its dials paged with shift, track held with Caps Lock; an
   effect plays a lead synth or a built-in loop through it, a tape effect its own step sequence.
-- About: who makes zoon and how to support it, thanks to those whose work made it possible, and the warning that
-  zoon engines don't mix with op-free or other custom engines.
+- About: who makes zoon and how to support it, thanks to those whose work made it possible, the warning that
+  zoon engines don't mix with op-free or other custom engines, and a short faq (the OS, the shared-track filter bug,
+  a freeze and how to report it, going back to TE's plugs, where backups live, engine requests).
 - A demo OP-Z (in-memory) lets anyone try everything without hardware. It is a sandbox: its backups live in
   memory only, labelled "demo" and gone on reload or when the demo is left; a demo backup is refused when added or
   restored on a real OP-Z, and ones older versions stored are removed.

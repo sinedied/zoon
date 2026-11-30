@@ -9,8 +9,10 @@ const DONATE_URL = "https://ko-fi.com/sinedied";
 const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
 const TE_URL = "https://teenage.engineering";
+const ISSUES_URL = "https://github.com/sinedied/zoon/issues";
+const SDK_URL = "https://github.com/sinedied/zoon/tree/main/dev/sdk";
 
-/** The about page: who made zoon and how to support it, thanks, and the custom engines warning. */
+/** The about page: who made zoon and how to support it, thanks, the custom engines warning and a short faq. */
 export class OzAboutView extends LitElement {
   static styles = [
     base,
@@ -60,6 +62,25 @@ export class OzAboutView extends LitElement {
       .note {
         font-size: inherit;
       }
+      dl {
+        display: grid;
+        gap: var(--s4);
+      }
+      dt {
+        font-weight: 600;
+      }
+      dd {
+        margin: var(--s1) 0 0;
+      }
+      dd a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+      }
+      dd a:hover {
+        text-decoration-thickness: 2px;
+      }
     `,
   ];
 
@@ -96,6 +117,49 @@ export class OzAboutView extends LitElement {
           your OP-Z unusable. If you installed any before, back up your OP-Z and factory reset it before using zoon, and
           again each time you switch between custom engine projects.
         </p>
+      </section>
+      <section aria-labelledby="faq">
+        <h2 id="faq">faq</h2>
+        <dl>
+          <div>
+            <dt>Which OS does zoon need?</dt>
+            <dd>OS 1.2.45, the latest. Update your OP-Z first.</dd>
+          </div>
+          <div>
+            <dt>A filter sounds doubled, or a synth plays unfiltered?</dt>
+            <dd>
+              An OP-Z bug: after a pattern change, an engine with its own filter (like ph3) can get the track's filter as
+              well, or lose it, when another engine plays on that track in another pattern. Keep such an engine on a
+              track of its own, or restart the OP-Z.
+            </dd>
+          </div>
+          <div>
+            <dt>A beep, then the OP-Z freezes?</dt>
+            <dd>
+              Oops: a CPU overload or a bug. Restart the OP-Z: it boots a little slower than usual, then it's fine.
+              Please report it on <a href=${ISSUES_URL} target="_blank" rel="noreferrer">GitHub</a> with as much context
+              as you can: the engines in use, what you were doing.
+            </dd>
+          </div>
+          <div>
+            <dt>How do I go back to TE's plugs?</dt>
+            <dd>
+              Pick them again on the device page, or restore a backup. zoon's engines stay on the OP-Z, outside any
+              slot, until a factory reset.
+            </dd>
+          </div>
+          <div>
+            <dt>Where are my backups?</dt>
+            <dd>In this browser only: clearing its data deletes them. Download them to keep them safe.</dd>
+          </div>
+          <div>
+            <dt>Can you add my engine idea?</dt>
+            <dd>
+              No. Feel free to fork the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and build your own,
+              though.
+            </dd>
+          </div>
+        </dl>
       </section>
     `;
   }

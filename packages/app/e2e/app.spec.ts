@@ -75,7 +75,7 @@ test("the beta gate: the code opens zoon, then the disclaimer once", async ({ pa
   await expect(page.getByRole("heading", { name: "before you start" })).toBeHidden();
 });
 
-test("about: one-off donations, no GitHub sponsorships yet", async ({ page }) => {
+test("about: one-off donations, no GitHub sponsorships yet, a faq", async ({ page }) => {
   await open(page);
   await page.getByRole("link", { name: "about", exact: true }).click();
   await expect(page.getByRole("heading", { name: "about", exact: true })).toBeVisible();
@@ -85,6 +85,12 @@ test("about: one-off donations, no GitHub sponsorships yet", async ({ page }) =>
   await expect(donate).toHaveAttribute("target", "_blank");
   await expect(donate).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: "sponsor on github", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "faq", exact: true })).toBeVisible();
+  await expect(page.getByText("A beep, then the OP-Z freezes?")).toBeVisible();
+  await expect(page.getByRole("link", { name: "GitHub", exact: true })).toHaveAttribute(
+    "href",
+    "https://github.com/sinedied/zoon/issues",
+  );
 });
 
 test("engines: the guide lists released engines only", async ({ page }) => {
