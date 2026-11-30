@@ -21,12 +21,12 @@ then back out over the centre an octave down; pan sets the stereo width. Every s
 | Peak | about −14 dBFS per voice at velocity 127, level 200 on the lead track |
 | CPU | 121 cycles per sample per voice (`opz cycles`, chord C3–E4), 137 under the drive; worst block 180 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 85 of it is the fixed part: the high-pass, the envelope and the output gains |
 
-Presets ([presets.json](presets.json)), four per track:
+Presets ([presets.json](presets.json)), four per track; bass dry, the others sent to FX1 and FX2:
 
 | Track | Presets |
 |---|---|
-| bass | `saw bass` (mono), `sub bass` (the centre an octave down, a touch of side saws), `drive bass`, `reese` (legato, slow beating over the sub) |
-| lead | `trance lead` (legato), `unison lead`, `hard lead` (driven, legato), `sub lead` |
+| bass | `saw bass` (mono), `sub bass` (the centre an octave down, a touch of side saws), `drive bass`, `reese` (legato, slow beating over the sub, a little reverb) |
+| lead | `trance lead` (the JP-8000's: wide detune, the side saws well in, delay and reverb), `unison lead`, `hard lead` (driven, legato), `sub lead` |
 | arp | `saw pluck`, `drive pluck`, `sub pluck`, `glass arp` (high-passed, an octave up) |
 | chord | `super pad`, `wide wash`, `drive stab`, `sub pad` |
 
