@@ -286,8 +286,7 @@ export class OzApp extends LitElement {
     return html`<oz-sheet heading="before you start" .open=${this.disclaimer} .dismissible=${false}>
       <div class="disclaimer">
         <p>
-          zoon is an independent, unofficial project. It isn't made, endorsed or supported by teenage engineering, and it
-          talks to your OP-Z in ways they don't document.
+          zoon is an independent, unofficial project. It isn't made, endorsed or supported by teenage engineering.
         </p>
         <p>
           It comes as is, with no warranty. You use it at your own risk: its author can't be held responsible for lost
