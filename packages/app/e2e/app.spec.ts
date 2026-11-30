@@ -75,7 +75,7 @@ test("the beta gate: the code opens zoon, then the disclaimer once", async ({ pa
   await expect(page.getByRole("heading", { name: "before you start" })).toBeHidden();
 });
 
-test("about: one-off donations and GitHub sponsorships", async ({ page }) => {
+test("about: one-off donations, no GitHub sponsorships yet", async ({ page }) => {
   await open(page);
   await page.getByRole("link", { name: "about", exact: true }).click();
   await expect(page.getByRole("heading", { name: "about", exact: true })).toBeVisible();
@@ -84,9 +84,7 @@ test("about: one-off donations and GitHub sponsorships", async ({ page }) => {
   await expect(donate).toHaveAttribute("href", "https://ko-fi.com/sinedied");
   await expect(donate).toHaveAttribute("target", "_blank");
   await expect(donate).toHaveAttribute("rel", "noreferrer");
-  const sponsor = page.getByRole("link", { name: "sponsor on github", exact: true });
-  await expect(sponsor).toBeVisible();
-  await expect(sponsor).toHaveAttribute("href", "https://github.com/sponsors/sinedied");
+  await expect(page.getByRole("link", { name: "sponsor on github", exact: true })).toHaveCount(0);
 });
 
 test("engines: the guide lists released engines only", async ({ page }) => {

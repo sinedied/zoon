@@ -3,7 +3,8 @@ import { base } from "../../styles/shared.ts";
 import { heart } from "../icons.ts";
 
 const AUTHOR_URL = "https://github.com/sinedied";
-const SPONSOR_URL = "https://github.com/sponsors/sinedied";
+// Empty until GitHub Sponsors is set up: "https://github.com/sponsors/sinedied".
+const SPONSOR_URL: string = "";
 const DONATE_URL = "https://ko-fi.com/sinedied";
 const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
@@ -71,7 +72,7 @@ export class OzAboutView extends LitElement {
           Crafted through countless hours of work and tweaks.
         </p>
         <div class="support">
-          <a class="btn" href=${SPONSOR_URL} target="_blank" rel="noreferrer">sponsor on github</a>
+          ${SPONSOR_URL ? html`<a class="btn" href=${SPONSOR_URL} target="_blank" rel="noreferrer">sponsor on github</a>` : null}
           ${DONATE_URL ? html`<a class="btn" href=${DONATE_URL} target="_blank" rel="noreferrer">donate</a>` : null}
         </div>
       </div>
