@@ -264,8 +264,9 @@ surface chips as wide as their share of 0–255, each a zone's name and range (a
 every range drops under its name once one chip can't hold both; on a page narrower than 400px the strip runs under
 the name too). An index of icons sits on top;
 `#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the
-sound (never TE's art). The spec's last row is **try it** (a full-width row button, a play triangle), the ink band
-"playing" while that engine is tried: a second press closes the player.
+sound (never TE's art). The name bar ends with **try it** (a small outline button in the bar's ink, a play triangle),
+filled in the bar's colours inverted, "playing" with a stop square, while that engine is tried: a second press
+closes the player.
 
 ### The player (engines page, signature)
 Trying an engine docks an OP-Z on the window's bottom edge, centred, no panel around it, with the sheet's upward

@@ -171,14 +171,22 @@ export class OzEnginesView extends LitElement {
       .spec > * {
         grid-column: 1 / -1;
       }
+      /* the name bar: the name, its status, then try */
+      .spec .bar-title {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        padding: var(--s2) var(--s2) var(--s2) var(--s3);
+        background: var(--key);
+        color: var(--key-ink);
+      }
       .spec h3 {
+        flex: 1;
+        min-width: 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: var(--s2);
-        padding: var(--s2) var(--s3);
-        background: var(--key);
-        color: var(--key-ink);
         font-size: var(--text-md);
         font-stretch: 87.5%;
         letter-spacing: 0;
@@ -230,20 +238,28 @@ export class OzEnginesView extends LitElement {
         height: 2px;
         background: var(--ink-3);
       }
-      /* try it: the OP-Z docks under the page and plays it */
+      /* try it: the OP-Z docks under the page and plays it; lit (the bar's colours inverted) while it does */
       .spec .try {
-        border: 0;
-        border-top: 1px solid var(--rule-strong);
-        border-radius: 0;
-        justify-content: flex-start;
-        padding: 0 var(--s3);
+        flex: none;
+        min-height: 26px;
+        /* within the bar's padding: the bar keeps the name's height */
+        margin: -4px 0;
+        padding: 0 var(--s2);
+        gap: 6px;
+        font-size: var(--text-xs);
+        color: var(--key-ink);
+        border-color: color-mix(in srgb, var(--key-ink) 45%, transparent);
+      }
+      .spec .try:hover {
+        background: color-mix(in srgb, var(--key-ink) 16%, transparent);
       }
       .spec .try svg {
         flex: none;
       }
       .spec .try[aria-pressed="true"] {
-        background: var(--key);
-        color: var(--key-ink);
+        background: var(--key-ink);
+        border-color: var(--key-ink);
+        color: var(--key);
       }
       .art {
         -webkit-mask: var(--icon) center / contain no-repeat;
@@ -859,7 +875,7 @@ export class OzEnginesView extends LitElement {
       aria-pressed=${on ? "true" : "false"}
       @click=${(e: MouseEvent) => (on ? player.close() : void player.open(name, e.getModifierState("CapsLock")))}
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
         ${on ? svg`<rect x="2" y="2" width="8" height="8" fill="currentColor" />` : svg`<path d="M3 1.5 10.5 6 3 10.5Z" fill="currentColor" />`}
       </svg>
       ${on ? "playing" : "try it"}
@@ -869,12 +885,12 @@ export class OzEnginesView extends LitElement {
   #engine(v: EngineDocView) {
     return html`<article id="engine-${v.name}" aria-labelledby="name-${v.name}">
       <div class="spec">
-        <h3 id="name-${v.name}">${v.name}${this.#status(v)}</h3>
+        <div class="bar-title"><h3 id="name-${v.name}">${v.name}${this.#status(v)}</h3>${this.#try(v.name)}</div>
         <p class="type">${v.type}</p>
         ${this.#art(v.icon, `${v.name} icon`)}
         <div class="dial first"><oz-dial colour=${v.p1 ? "green" : ""} size="44"></oz-dial></div>
         <div class="dial"><oz-dial colour=${v.p2 ? "blue" : ""} size="44"></oz-dial></div>
-        ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")} ${this.#try(v.name)}
+        ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")}
       </div>
       <div class="details">
         <p class="summary">${v.summary}</p>
