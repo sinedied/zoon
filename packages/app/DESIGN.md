@@ -227,10 +227,10 @@ alone:
 - **The job**: what runs ("changing slots", "restoring", "backing up") and what the OP-Z does now in plain words
   ("sending drift", "reading project 6", "checking the slot map"), the percent on the right, then the OP-Z's 16 step
   lights, evenly spaced, filled left to right **once** and never going back (one progress value per job, its stages
-  planned in advance). Writes light yellow (will change), backups green (kept); the leading light blinks. Done: every
-  light green, one result line with a green dot, gone after 5 s unless it carries a note (a restart to make, what a
-  backup left out), each beside the warning sign. Stopped: the lights stay where they were, the one it stopped on red,
-  the reason in red, dismissable. Screen readers get the phase and the percent.
+  planned in advance). The lights are green for every job (yellow is for what will change, not for progress); the
+  leading one blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a
+  note (a restart to make, what a backup left out), each beside the warning sign. Stopped: the lights stay where they
+  were, the one it stopped on red, the reason in red, dismissable. Screen readers get the phase and the percent.
 - **The changes picked** (device page): a 2px yellow line on top (square corners when it's the dock's only row),
   "2 slots will change · 1 engine will update", "reset to current" and the primary "apply". Apply runs at once: the
   yellow rings were the review.

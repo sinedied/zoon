@@ -10,8 +10,8 @@ const LIGHTS = 16;
 
 /**
  * Docked at the bottom: what runs on the OP-Z now (16 step lights filled once, the phase in plain words, the percent),
- * then its result; under it, the slot changes picked and the one tap that applies them. Writes light yellow (will
- * change), backups green (kept); every light goes green when it is done, the one it stopped on red.
+ * then its result; under it, the slot changes picked and the one tap that applies them. The lights are green for every
+ * job; the one a job stopped on turns red.
  */
 export class OzDock extends LitElement {
   static properties = { changes: { type: Boolean } };
@@ -75,9 +75,6 @@ export class OzDock extends LitElement {
         align-items: center;
         padding: var(--s3) var(--s4);
       }
-      .job + .changes {
-        border-top: 1px solid var(--rule);
-      }
       .line {
         display: flex;
         align-items: baseline;
@@ -129,19 +126,12 @@ export class OzDock extends LitElement {
         background: var(--key-off);
         transition: background var(--t-med) var(--ease-out);
       }
-      .writes ol li.on {
-        background: var(--yellow-fill);
-      }
-      .keeps ol li.on,
-      .done ol li.on {
+      ol li.on {
         background: var(--green-fill);
       }
       .running ol li.lead {
-        background: var(--yellow-fill);
-        animation: blink 0.9s steps(2, jump-none) infinite;
-      }
-      .running.keeps ol li.lead {
         background: var(--green-fill);
+        animation: blink 0.9s steps(2, jump-none) infinite;
       }
       .error ol li.lead {
         background: var(--red-fill);
@@ -221,9 +211,8 @@ export class OzDock extends LitElement {
     if (!job) return null;
     const lit = job.status === "done" ? LIGHTS : Math.floor(job.progress * LIGHTS);
     const lead = job.status === "done" ? -1 : Math.min(lit, LIGHTS - 1);
-    const tone = job.kind === "backup" ? "keeps" : "writes";
     const pct = Math.floor(job.progress * 100);
-    return html`<section class="job ${job.status} ${tone}" aria-label=${job.title}>
+    return html`<section class="job ${job.status}" aria-label=${job.title}>
       <div class="line" role="status" aria-live="polite">
         ${
           job.status === "running"
