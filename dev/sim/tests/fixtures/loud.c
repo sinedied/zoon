@@ -1,4 +1,4 @@
-/* One voice at full scale: far louder than any TE voice (opzsim warns, --werror fails). */
+/* One voice at full scale: far over a full-scale oscillator through TE's gains (opzsim warns, --werror fails). */
 #include "common.h"
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {

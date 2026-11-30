@@ -20,6 +20,8 @@ static int s_failed;
 int g_verbose;
 void sim_warning(const char *fmt, ...) { (void)fmt; }
 void sim_info(const char *tag, const char *fmt, ...) { (void)tag, (void)fmt; }
+void sim_error(const char *fmt, ...) { (void)fmt; }
+volatile int g_call_note_on;
 void host_tick(int tick, int64_t time) { (void)tick, (void)time; }
 
 static uint32_t word(int b) { return (uint32_t)b * 0x808080u + ((uint32_t)b >> 1); }

@@ -353,11 +353,12 @@ int main(int argc, char **argv)
             sim_warning("%s: %d voice(s) still sounding at the end: the envelope must reach stage 0 (or add tail)",
                         s_engine.name, active_end);
         if (check_add) {
-            sim_info("level", "loudest single voice %.1f dBFS (TE's loudest: -8 dBFS at level 255, velocity 127, bass)",
-                     vpeak);
+            sim_info("level",
+                     "loudest single voice %.1f dBFS (a full-scale oscillator through TE's gains: -8 dBFS at level 255, "
+                     "velocity 127, bass)", vpeak);
             if (g_host.voice_peak > 0.5)
-                sim_warning("%s: one voice reaches %.1f dBFS, louder than any TE voice (-8 dBFS) + 2 dB: apply level, "
-                            "velocity and the track's gain (opz_voice_gains)", s_engine.name, vpeak);
+                sim_warning("%s: one voice reaches %.1f dBFS, 2 dB over a full-scale oscillator through TE's gains "
+                            "(-8 dBFS): apply level, velocity and the track's gain (opz_voice_gains)", s_engine.name, vpeak);
             contract_report(&sc);
         }
         double ns = g_host.voice_blocks ? g_host.inst_ns / ((double)g_host.voice_blocks * OPZ_BLOCK_FRAMES) : 0;
