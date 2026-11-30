@@ -128,6 +128,8 @@ export interface CaseResult {
   callbackCycles: number;
   /** FNV-1a of every rendered block's output: the same for two builds that render the same bits. */
   outHash: number;
+  /** With `dump`: every rendered block's output, interleaved stereo Q31 (gaps between retriggers as silence). */
+  audio?: Int32Array;
 }
 
 /** A bench run of an engine image. */
@@ -177,6 +179,7 @@ export function benchHeader(
   cases: readonly BenchCase[],
   torn: boolean,
   lay: Layout,
+  dump = false,
 ): string {
   const ranges = (rs: ReadonlyArray<readonly [number, number]>) =>
     (rs.length ? rs : [[window.base, 0] as const]).map(([a, n]) => `{ ${u32(a)}, ${u32(n)} }`).join(", ");
@@ -186,6 +189,7 @@ export function benchHeader(
     `#define ENGINE_IS_FX ${isFx ? 1 : 0}`,
     `#define STATE_LIMIT ${isFx ? 200 : 280}`,
     `#define BENCH_TORN ${torn ? 1 : 0}`,
+    `#define BENCH_DUMP ${dump ? 1 : 0}`,
     `#define TAIL_START ${u32(lay.tail[0])}`,
     `#define TAIL_WORDS ${u32(Math.floor(lay.tail[1] / 4))}`,
     `static const BenchRange bench_fills[] = { ${ranges(lay.fills)} };`,
@@ -218,8 +222,15 @@ export function benchHeader(
   return `${lines.join("\n")}\n`;
 }
 
-function parseLines(text: string) {
+/** An "A" line of BENCH_DUMP: 128 output values as hex words. */
+export function parseAudioLine(line: string): Int32Array {
+  const words = line.trim().split(/\s+/).slice(1);
+  return Int32Array.from(words, (w) => Number.parseInt(w, 16) | 0);
+}
+
+export function parseLines(text: string) {
   const out = {
+    audio: new Map<number, Int32Array[]>(),
     module: null as Record<string, number> | null,
     results: [] as Record<string, number>[],
     findings: [] as Record<string, number>[],
@@ -230,6 +241,13 @@ function parseLines(text: string) {
     done: false,
   };
   for (const line of text.split("\n")) {
+    if (line.startsWith("A ")) {
+      if (out.started === null) continue;
+      const blocks = out.audio.get(out.started) ?? [];
+      blocks.push(parseAudioLine(line));
+      out.audio.set(out.started, blocks);
+      continue;
+    }
     const [tag, ...parts] = line.trim().split(/\s+/);
     if (!tag) continue;
     const kv: Record<string, number> = {};
@@ -252,6 +270,16 @@ function parseLines(text: string) {
   return out;
 }
 
+function joinBlocks(blocks: readonly Int32Array[]): Int32Array {
+  const out = new Int32Array(blocks.reduce((n, b) => n + b.length, 0));
+  let at = 0;
+  for (const b of blocks) {
+    out.set(b, at);
+    at += b.length;
+  }
+  return out;
+}
+
 function symbolAt(tc: Toolchain, elf: string, pc: number): string | null {
   const r = run(tc.nm, ["-n", elf]);
   let best: [number, string] | null = null;
@@ -269,6 +297,8 @@ interface BenchOptions {
   timeoutMs?: number;
   /** -D macros for the engine's build (a diagnostic build). */
   defines?: readonly string[];
+  /** Return each case's output (CaseResult.audio): BENCH_DUMP in the driver. */
+  dump?: boolean;
 }
 
 /** Build the engine and the driver, run the cases in bfin-elf-run. */
@@ -346,7 +376,7 @@ function runImage(
   opts: BenchOptions,
   t0: number,
 ): BenchRun {
-  writeFileSync(join(work, "bench.h"), benchHeader(window, isFx, cases, !!opts.torn, lay));
+  writeFileSync(join(work, "bench.h"), benchHeader(window, isFx, cases, !!opts.torn, lay, !!opts.dump));
   const bytes = Array.from(lay.image, (v) => `0x${v.toString(16).padStart(2, "0")}`);
   writeFileSync(
     join(work, "image.c"),
@@ -388,7 +418,10 @@ function runImage(
   const r = run(tc.run, [...region(NULL_PAGE), ...region(HOST), ...region(SLOT_REGION), driver], {
     timeout: opts.timeoutMs ?? 900_000,
   });
-  writeFileSync(join(work, "output.txt"), r.stdout + r.stderr);
+  writeFileSync(
+    join(work, "output.txt"),
+    opts.dump ? r.stdout.replace(/^A .*\n/gm, "") + r.stderr : r.stdout + r.stderr,
+  );
   const parsed = parseLines(r.stdout);
   const caseName = (i: number | undefined) =>
     i === undefined || i === 0xffff ? "initModule" : (cases[i]?.name ?? String(i));
@@ -437,7 +470,7 @@ function runImage(
     const lastLine = text
       .trim()
       .split("\n")
-      .filter((l) => !/^[CRFTUKMD] /.test(l))
+      .filter((l) => !/^[CRFTUKMDA] /.test(l))
       .slice(-1)[0];
     crash = {
       message: `${what}${parsed.torn ? ", rendering a state onNoteOn had only partly written" : ""}${!exc && !sig && lastLine ? ` (${lastLine.trim()})` : ""}`,
@@ -458,6 +491,7 @@ function runImage(
     initMax: k.init_max ?? 0,
     callbackCycles: k.cb ?? 0,
     outHash: k.out ?? 0,
+    ...(opts.dump ? { audio: joinBlocks(parsed.audio.get(i) ?? []) } : {}),
   }));
   const stacks: Record<string, number> = {};
   for (const [k, name] of [

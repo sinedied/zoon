@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineKind } from "@zoon/core";
 import { verifyEngine } from "@zoon/core";
+import { writeWav } from "../ab/wav.ts";
 import type { Command } from "../command.ts";
 import { type BenchRun, type CaseResult, runBench, runBinaryBench } from "../engine/bench.ts";
 import { cycleCases } from "../engine/cases.ts";
@@ -45,8 +46,8 @@ function fxBudgetText(b: { target: number; max: number; label: string }): string
  * 8.6 KB of lines, its old bulk clear 65 KB. */
 export const POOL_WRITE_MAX = 16384;
 
-const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--toolchain DIR] [--json]
-       opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--json]
+const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--dump DIR] [--toolchain DIR] [--json]
+       opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--dump DIR] [--json]
 
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
 (P1/P2 corners, knobs moving, a release, ${19} voices at once; synths also up to the top notes, past Nyquist and
@@ -72,6 +73,8 @@ and after the OS zeroes the pool (a third STOP press, no init) included: over ${
                     from a local backup). Its bytes stay in a temporary directory, removed after the run
   --kind KIND       with --binary: synth, drum or fx (default: fx for an effect, synth for an instrument)
   --track NAME      with --binary and an effect: fx1 (default), fx2, tape or master
+  --dump DIR        also write each case's device output as a WAV in DIR (NN-<case>.wav, 32-bit stereo, 44.1 kHz;
+                    a gap between retriggers as silence): what the device build renders, an .engine file's too
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --json            print the results as JSON, with each case's output hash (outHash): two builds of an engine
                     with the same hashes render the same bits on the device build (its inline asm against a copy
@@ -149,6 +152,7 @@ export default {
           binary: { type: "string" },
           kind: { type: "string" },
           track: { type: "string" },
+          dump: { type: "string" },
         },
         1,
       );
@@ -167,7 +171,8 @@ export default {
       const defines = values.define ?? [];
       for (const d of defines) if (!DEFINE_RE.test(d)) throw new UsageError(`--define ${d}: NAME or NAME=VALUE`);
       const track = fxTrack(e);
-      const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), { slot, defines });
+      const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), { slot, defines, dump: !!values.dump });
+      if (values.dump) writeDump(values.dump, r);
       const rep = cyclesReport(r, isFx, track);
       /* the pool's traffic at the costliest FX key: the external memory the cycles above don't time */
       let pool: PoolTraffic | null = null;
@@ -217,6 +222,36 @@ export default {
 
 const TRACKS: Record<string, number> = { fx1: 8, fx2: 9, tape: 10, master: 11 };
 
+/** A case's device output (interleaved stereo Q31) as a 32-bit stereo WAV at 44.1 kHz. */
+export function dumpWav(audio: Int32Array): Uint8Array {
+  const frames = audio.length >> 1;
+  const l = new Float64Array(frames);
+  const r = new Float64Array(frames);
+  for (let i = 0; i < frames; i++) {
+    l[i] = audio[2 * i]! / 2147483648;
+    r[i] = audio[2 * i + 1]! / 2147483648;
+  }
+  return writeWav({ rate: 44100, channels: [l, r] }, 32);
+}
+
+/** The file name of case i in a dump directory. */
+export function dumpName(i: number, name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${String(i).padStart(2, "0")}-${slug}.wav`;
+}
+
+/** --dump DIR: each case's output as a WAV. */
+function writeDump(dir: string, r: BenchRun): void {
+  mkdirSync(dir, { recursive: true });
+  r.cases.forEach((c, i) => {
+    if (c.audio) writeFileSync(join(dir, dumpName(i, c.case.name)), dumpWav(c.audio));
+  });
+  console.error(`wrote ${r.cases.length} case outputs to ${dir}`);
+}
+
 /** --binary: an .engine file without its source. */
 function binary(values: {
   binary?: string;
@@ -226,6 +261,7 @@ function binary(values: {
   quick?: boolean;
   toolchain?: string;
   json?: boolean;
+  dump?: string;
 }): number {
   const file = values.binary!;
   const slot = values.slot === undefined ? undefined : Number(values.slot);
@@ -243,7 +279,8 @@ function binary(values: {
   if (values.track && kind !== "fx") throw new UsageError("--track is for effects");
   const tc = requireToolchain(values.toolchain, true);
   const isFx = kind === "fx";
-  const r = runBinaryBench(file, isFx, tc, cycleCases(kind, values.quick, track), { slot });
+  const r = runBinaryBench(file, isFx, tc, cycleCases(kind, values.quick, track), { slot, dump: !!values.dump });
+  if (values.dump) writeDump(values.dump, r);
   const rep = cyclesReport(r, isFx, track);
   const initMax = Math.max(0, ...r.cases.map((c) => c.initMax));
   const name = file.replace(/^.*\//, "");

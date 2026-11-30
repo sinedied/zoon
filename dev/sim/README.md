@@ -322,6 +322,11 @@ fallbacks are larger) links into a bigger one with `--slot N` (the hashes don't 
 plays effects at every FX key; for an instrument whose keys or types pick different loops, force each one in a copy
 and compare them all.
 
+**Hearing the device build.** `opz cycles … --dump DIR` (with `--binary` too) also writes each case's output as a
+WAV in `DIR` (`NN-<case>.wav`, 32-bit stereo, 44.1 kHz; a gap between retriggers is silence): the bits the device
+build renders, to compare against opzsim's renders or another engine's at the same bytes. The driver prints each
+block outside the timed calls (`BENCH_DUMP`), so the cycle counts don't move; the run takes longer.
+
 **Engines without source.** `opz cycles --binary FILE.engine [--kind …] [--track fx1|fx2|tape]` runs an `.engine` file
 as it is: its image comes from the file's LDR blocks, into a temporary directory removed after the run (so a TE engine
 from a local backup never lands in the repository). The simulator runs the classic Blackfin ISA only: TE's engines are

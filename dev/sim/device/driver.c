@@ -118,6 +118,18 @@ static void line_end(void)
     flush();
 }
 
+/* BENCH_DUMP (opz cycles --dump): each rendered block's 128 output values as an "A" line of hex words, printed after
+ * the timed calls (it slows the run, not the counts). */
+static void put_hex(uint32_t v)
+{
+    static const char digits[] = "0123456789abcdef";
+    char buf[10];
+    buf[0] = ' ';
+    for (int i = 0; i < 8; i++) buf[1 + i] = digits[(v >> (28 - 4 * i)) & 15];
+    buf[9] = 0;
+    put(buf);
+}
+
 /* ---- cycles ----------------------------------------------------------------------------------------------------- */
 
 static inline uint32_t cycles(void)
@@ -860,6 +872,11 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
                 total += dt;
                 any = 1;
             }
+        }
+        if (BENCH_DUMP && (any || c->retrigger)) {   /* a gap between retriggers is silence */
+            put("A");
+            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) put_hex((uint32_t)s_out[i]);
+            line_end();
         }
         if (!any) {
             if (c->retrigger) continue;               /* every voice has ended: wait for the next retrigger */
