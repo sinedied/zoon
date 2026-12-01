@@ -426,9 +426,8 @@ test("bluetooth: connect, read the slots, back up, and notice the OP-Z going awa
   const opz = await bluetoothOpz(page);
   await open(page);
   await chip(page).click();
-  const bluetooth = page.getByRole("switch", { name: "bluetooth" });
-  await expect(bluetooth).not.toBeChecked();
-  await bluetooth.check();
+  // Bluetooth comes first
+  await expect(page.getByRole("switch", { name: "bluetooth" })).toBeChecked();
   await expect(page.getByRole("button", { name: "connect over usb" })).toHaveCount(0);
   await page.getByRole("button", { name: "connect over bluetooth" }).click();
   await expect(chip(page)).toHaveAccessibleName("connection: op-z over bluetooth");
@@ -438,10 +437,13 @@ test("bluetooth: connect, read the slots, back up, and notice the OP-Z going awa
   await page.evaluate(() => (window as unknown as { __opzDrop(): void }).__opzDrop());
   await expect(page.getByText("OP-Z disconnected")).toBeVisible();
   await expect(chip(page)).toHaveAccessibleName("connection: not connected");
-  // the way used last comes first
+  // the way picked last comes first
+  await chip(page).click();
+  await page.getByRole("switch", { name: "bluetooth" }).uncheck();
   await page.reload();
   await chip(page).click();
-  await expect(page.getByRole("switch", { name: "bluetooth" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "bluetooth" })).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "connect over usb" })).toBeVisible();
   await opz.stop();
 });
 
@@ -450,7 +452,6 @@ test("an engine update is queued with the other changes, then applied in one go"
   const opz = await bluetoothOpz(page, withOldSupasaw());
   await open(page);
   await chip(page).click();
-  await page.getByRole("switch", { name: "bluetooth" }).check();
   await page.getByRole("button", { name: "connect over bluetooth" }).click();
   const updates = page.getByRole("region", { name: "engine updates" });
   await expect(updates).toContainText(/supasaw\s+v1 → v\d+/);

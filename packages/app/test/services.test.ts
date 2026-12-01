@@ -80,11 +80,13 @@ describe("platform", () => {
 
   it("opens the connection sheet on the way used last, if this browser can use it", () => {
     const caps = { midi: true, bluetooth: true, standalone: false, secure: true, os: "desktop" as const };
-    expect(preferredWay(caps, null)).toBe("usb");
-    expect(preferredWay(caps, "bluetooth")).toBe("bluetooth");
+    expect(preferredWay(caps, null)).toBe("bluetooth");
+    expect(preferredWay(caps, "usb")).toBe("usb");
+    expect(preferredWay({ ...caps, bluetooth: false }, null)).toBe("usb");
     expect(preferredWay({ ...caps, bluetooth: false }, "bluetooth")).toBe("usb");
-    expect(preferredWay({ ...caps, midi: false }, null)).toBe("bluetooth");
-    expect(preferredWay({ ...caps, midi: false, bluetooth: false, os: "ios" }, "bluetooth")).toBe("bluetooth");
+    expect(preferredWay({ ...caps, midi: false }, "usb")).toBe("bluetooth");
+    expect(preferredWay({ ...caps, midi: false, bluetooth: false, os: "ios" }, null)).toBe("bluetooth");
+    expect(preferredWay({ ...caps, midi: false, bluetooth: false, os: "ios" }, "usb")).toBe("usb");
   });
 });
 

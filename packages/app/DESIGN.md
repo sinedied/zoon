@@ -304,11 +304,11 @@ connecting, picking a plug, the backups list, the disclaimer.
 
 ### Connection sheet
 "connect your op-z", with one ink-3 line under the title for both ways ("Keep the OP-Z app closed.", the sheet's
-`subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on =
-bluetooth, the way in use in ink, the other ink-3), set to the way used last if this browser can use it. Under it,
-that way's numbered steps, its error, the one sentence on what this browser can't do, and one primary "connect over
-usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at hand?"). Once connected: the device, the
-link, "read again" and "disconnect".
+`subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on = bluetooth, the way in use
+in ink, the other ink-3), set to the way used last if this browser can use it, else bluetooth (no cable), else usb.
+Under it, that way's numbered steps, its error, the one sentence on what this browser can't do, and one primary
+"connect over usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at hand?"). Once connected:
+the device, the link, "read again" and "disconnect".
 
 ### Navigation
 The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines, about), the connection status on

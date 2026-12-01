@@ -54,11 +54,14 @@ export function capabilityNote(c: Capabilities, way: Way): string | null {
   return null;
 }
 
-/** The way the connection sheet opens on: the one chosen last if this browser can use it, else one it can, else USB. */
+/**
+ * The way the connection sheet opens on: the one chosen last if this browser can use it, else Bluetooth (no cable),
+ * else USB if this browser can only use that.
+ */
 export function preferredWay(c: Capabilities, last: Way | null): Way {
   const works = (way: Way) => capabilityNote(c, way) === null;
   if (last && works(last)) return last;
-  if (works("usb")) return "usb";
   if (works("bluetooth")) return "bluetooth";
-  return last ?? "usb";
+  if (works("usb")) return "usb";
+  return last ?? "bluetooth";
 }
