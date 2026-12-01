@@ -30,7 +30,7 @@ reversed metal and noise transients) and Sustain (a compressor, then a drive).
 | CPU | per sound, mean over the cases and worst block (`opz cycles`, target 150, hard 167 and 188): BD and the boom 65/113, the reversed kicks 91/118, SD 70/110, toms 65/88, congas 55/105, RS 104/138, CL 62/108, CP 83/112, MA 73/98, CB 67/96, CY 89/125, OH 76/105, CH 76/110. Attack's upper half: CY 100/118 (swelling in reversed); the loop mode and the drive within 2 of these. The hot loops are hand-written Blackfin asm, each with its C twin (`OTOH_NO_ASM`): the same bits on the device, and the device's bits the host's (the goldens') for every key, page and knob extreme. Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator always takes as half to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates. Should the OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (−90 dB) |
 | State | 268 of the 280 bytes per voice |
 
-Preset ([presets.json](presets.json)): `otoh`: every dial at noon, no fade, clean, the accent dial at noon, retrig.
+Preset ([presets.json](presets.json)): `otoh`: P1 and P2 at noon, no fade, decay near its longest (240), clean, the accent dial at noon, retrig.
 Drum tracks apply index 0.
 
 ## The kit

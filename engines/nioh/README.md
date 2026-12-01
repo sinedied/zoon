@@ -9,7 +9,7 @@ Sustain (a compressor, then a drive).
 
 | | |
 |---|---|
-| Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 0 |
+| Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
 | Slot | 7 (50 KB; 51,192 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
@@ -28,7 +28,7 @@ Sustain (a compressor, then a drive).
 | CPU | per sound, mean over the cases and worst block (`opz cycles`, Sustain 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 117/131, toms 95/151, rim 75/154, clap 105/132, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Sustain 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 276 of the 280 bytes per voice |
 
-Preset ([presets.json](presets.json)): `nioh`: every dial at noon, no fade, clean, the accent dial at noon, retrig.
+Preset ([presets.json](presets.json)): `nioh`: P1 and P2 at noon, no fade, decay near its longest (240), clean, the accent dial at noon, retrig.
 Drum tracks apply index 0.
 
 ## The kit

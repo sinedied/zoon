@@ -6,10 +6,10 @@
   "engine_version": 1,
   "plug": {
     "id": 62905,
-    "version": 1,
+    "version": 2,
     "name": "nioh",
     "trackmask": 15,
-    "flags": 0,
+    "flags": 8,
     "parameter_names": ["tune", "shape"]
   },
   "presets": "presets.json",
