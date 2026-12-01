@@ -111,8 +111,9 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
 - **An instrument's `onNoteOn` calls no OS callback but `getSample`** (no `sequencerGetValue`, no envelope calls):
   it runs in a task or inside a stolen voice's render. Read the sequencer and drive the envelope in `render`. `ph3`
   v1 read the sequencer from `onNoteOn` and hung the OP-Z twice (frozen screen, a buzz, no log); the same code with
-  the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Shared writes and loops there are
-  fine (bonze); effects may call the sequencer there (TE's delay does).
+  the reads moved to `render` plays. `opz sim` and `opz crashcheck` fail on it. Keep it to the voice's own state:
+  bonze v9 built its track's shared coefficients there and hung the same way; in `render` they play. Effects may call
+  the sequencer there (TE's delay does).
 - **Clicks on the OP-Z, not in the lab:** a sequencer steals (every overlapping note on a mono track), kills
   (pattern changes), switches mid-note and latches (a note jumps every sounding voice of its track to its bytes).
   Fade after any drive or clip once the key is up, dip an algorithm switch, rescale per-block-scaled states, reset

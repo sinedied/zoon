@@ -18,8 +18,9 @@ on a broken rule.
   be called repeatedly from the overload killer).
 - `render`/`renderFX` may run while `onNoteOn` is half done: compute into locals, store indices last, clamp table
   indices in the render loop.
-- An instrument's `onNoteOn` calls no OS callback but `getSample`: the sequencer, the envelope callbacks and the rest
-  belong in `render` (SKILL.md, Gotchas; `opz sim` fails on it).
+- An instrument's `onNoteOn` calls no OS callback but `getSample` and sets up only its own voice: the sequencer, the
+  envelope callbacks, the rest, and work on data the track's voices share belong in `render` (SKILL.md, Gotchas;
+  `opz sim` fails on the callbacks).
 - Reach host tables (sine, filter coefficients, release) only through the callback table `cb` saved in
   `initModule`, never by address.
 

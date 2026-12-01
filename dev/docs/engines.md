@@ -191,8 +191,10 @@ Not exposed: swing, per-track step/length/position.
    last, clamp table indices in `render`. **An instrument's `onNoteOn` calls no OS callback but `getSample`**: read
    the sequencer and drive the envelope in `render`. `ph3` v1 read the sequencer (and divided) in `onNoteOn` and
    froze the OP-Z in two sessions; the same code with the reads in `render` (at nearly every note) played 20
-   minutes, and v3 played the pattern that froze v1 [inferred, 2026-11-12; Q-ph3]. Writes to data the track's
-   voices share and hardware loops are fine there (`bonze`). Effects may call the sequencer from `onNoteOn` (TE's
+   minutes, and v3 played the pattern that froze v1 [inferred, 2026-11-12; Q-ph3]. Keep an instrument's
+   `onNoteOn` to its own voice too: `bonze` v9 built the coefficients and rises its track's voices share there
+   (hardware loops, no OS call) and froze the OP-Z the same way at the first keys of a bass track; v10, that work in
+   the track's next `render`, plays [inferred, 2026-12-01; Q-ph3]. Effects may call the sequencer from `onNoteOn` (TE's
    delay and reverbs set the FX timing there). `opz sim` and `opz crashcheck` fail an instrument that does.
 7. `onNoteOff` short and idempotent. Saturate, never wrap. Clamp everything derived from `pitch`.
 8. `_Static_assert(sizeof(State) <= 280)` (or 200 for FX).
