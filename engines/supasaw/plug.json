@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "JP-8000-style supersaw, with drive and stereo spread.",
   "memoryslot": 20,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62907,
-    "version": 6,
+    "version": 7,
     "name": "supasaw",
     "trackmask": 240,
     "flags": 24,

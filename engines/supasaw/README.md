@@ -9,17 +9,17 @@ then back out over the centre an octave down; pan sets the stereo width. Every s
 |---|---|
 | Kind | synth: bass, lead, arp, chord (`trackmask` 240 = 0xF0) |
 | Slot | 20 (10 KB; 5.6 KB used) |
-| Plug id | 62907, version 6; flags 0x18: P1 and P2 bipolar, a centre cue on the LED at 128, the last value before each knob's switch |
+| Plug id | 62907, version 7; flags 0x18: P1 and P2 bipolar, a centre cue on the LED at 128, the last value before each knob's switch |
 | P1 **detune** | 0–128: the side saws from unison (0) to 100 cents for the outer pair (128), on a curve that keeps the bottom of the knob fine (halfway between straight and cubic). 129–255: the drive on (a switch at 129: a soft clip at +24 dB), the detune back down from 100 cents (129) to unison (255), at the loudness of 128 (within about 0.8 dB; at 255 the unison saws partly cancel, as at P1 0) |
 | P2 **mix** | 0–128: the centre saw alone (0) to the side saws over it (128), on the JP-8000's gain curves. 129–255: the same mix back down to the centre alone (255), the centre saw an octave lower (a switch at 129). Every mix at the loudness of the centre saw alone (within about 0.6 dB from P1 80 up, 1 dB from 32; below, the saws barely move apart and the mix reshapes one waveform) |
 | Pan **width** | the side saws' stereo width: mono (0), 70 % (centre), 150 % (255), linear on each side, at one loudness (as the mix). The voice itself is not panned. Applying a preset keeps the track's pan, so a sound starts at the track's width |
 | Envelope | the OP-Z's ADSR (attack, decay, sustain, release knobs), updated every block |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
-| Level | applied by the engine as on TE's engines: level × velocity × track gain × key gain |
+| Level | applied by the engine as on TE's engines: level × velocity × track gain × key gain, +3 dB: TE's synths' loudness at level 128 (version 7; the presets' levels came down 3 dB, so they sound as before) |
 | LFO | P1, P2, the envelope, level and pan (the width) are read each block: the LFO on any of them works |
 | Top of the keyboard | the side saws fade out as the highest goes from 5.5 to 7.8 kHz (notes from about F8), an octave lower under the drive (2.75 to 3.9 kHz, from about F7): only the centre plays above; every saw is silent past Nyquist |
-| Peak | about −14 dBFS per voice at velocity 127, level 200 on the lead track |
-| CPU | 121 cycles per sample per voice (`opz cycles`, chord C3–E4), 137 under the drive; worst block 180 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 85 of it is the fixed part: the high-pass, the envelope and the output gains |
+| Peak | about −14 dBFS per voice at velocity 127, level 142 on the lead track (−11 at level 200); four voices on the chord track at level 255, velocity 127, up to about −1 dBFS |
+| CPU | 124 cycles per sample per voice (`opz cycles`, chord C3–E4), 140 under the drive; worst block 182 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the fixed part: the high-pass, the envelope and the output gains |
 
 Presets ([presets.json](presets.json)), four per track; bass dry, the others sent to FX1 and FX2:
 

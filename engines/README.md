@@ -23,7 +23,7 @@ engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
-| `supasaw` | synth | released | 121 per voice, 137 driven |
+| `supasaw` | synth | released | 124 per voice, 140 driven |
 | `pingpong` | fx | experimental | |
 | `tonic` | drum | in development | |
 | `gater` | tape fx | in development | |

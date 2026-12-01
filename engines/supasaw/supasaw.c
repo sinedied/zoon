@@ -40,6 +40,9 @@
  * 12.1 dB the clipping takes off the loudness (measured on held chords) given back. */
 #define DRIVE_SHIFT 4
 #define DRIVE_POST  270258827
+/* +3 dB on every voice (half of it, Q31, then doubled): at level 128 supasaw's presets play at TE's synths' median
+ * loudness on their track (v7; the presets' levels came down as much). */
+#define OUT_BOOST   1516700640
 #define TOP_FADE  536870912u            /* 2^29: the side saws start fading (5.5 kHz) */
 #define TOP_GONE  759250125u            /* 2^29.5: they are gone (7.8 kHz); 158217 = 2^31 / ((TOP_GONE - TOP_FADE) >> 14) */
 #define TOP_FADE_B 268435456u           /* an octave lower in P1's upper half, which the drive costs (2.75 to 3.9 kHz); */
@@ -272,9 +275,10 @@ static inline void stereo_block(const Mix *k, fract32 *lp, int drive)
 }
 
 /*
- * Pass 2: the envelope and the output gains (level x velocity x track x key, balanced by pan: opz_voice_gains, ramped
- * per sample), ADD into the track buffer. Pass 1 leaves the mix at a quarter of the saws' scale, so the gains are
- * applied doubled (gl >> 15 is 2 gl in Q15; gl is at most 0.4). The level keeps the host's step (opz_env.h); `full`
+ * Pass 2: the envelope and the output gains (level x velocity x track x key x OUT_BOOST, balanced by pan:
+ * opz_voice_gains, ramped per sample), ADD into the track buffer. Pass 1 leaves the mix at a quarter of the saws' scale,
+ * so each product is doubled, saturating (the gains go in at 16 bits, gl >> 16: gl is at most 0.57, and a voice can
+ * reach full scale at the top of the level knob). The level keeps the host's step (opz_env.h); `full`
  * is a constant at each call: 0 decay and release (step 0, one multiply), 2 attack and fade (coef = 1.0: coef x level
  * is level - 1, as opz_mul_q31 floors it), 1 anything else, 3 sustain: the same step as 2, its (1 - r^3) x step taken
  * once per block (`coef` is then that increment): the host aims the step at the sustain level every block, a 256th
@@ -287,9 +291,9 @@ static inline fract32 env_block(fract32 *out, fract32 level, fract32 coef, fract
     fract32 gl = gains->l, gr = gains->r;
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         int32_t e = level >> 16;
-        int32_t el = mul16(e, gl >> 15) >> 16, er = mul16(e, gr >> 15) >> 16;
-        out[2 * i] = opz_add_q31(out[2 * i], mul16(l[i] >> 16, el));
-        out[2 * i + 1] = opz_add_q31(out[2 * i + 1], mul16(r[i] >> 16, er));
+        int32_t el = mul16(e, gl >> 16) >> 16, er = mul16(e, gr >> 16) >> 16;
+        out[2 * i] = opz_add_q31(out[2 * i], opz_shl_q31(mul16(l[i] >> 16, el), 1));
+        out[2 * i + 1] = opz_add_q31(out[2 * i + 1], opz_shl_q31(mul16(r[i] >> 16, er), 1));
         gl = opz_add_q31(gl, dl);
         gr = opz_add_q31(gr, dr);
         if (full == 3) {
@@ -417,8 +421,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     k.gs = ((gs >> 15) * loud) >> 15;                          /* the full side gain: the groups' sum is an eighth */
     k.gw = ((opz_mul_q31(gs, width) >> 14) * loud) >> 15;
 
-    /* level x velocity x track x key: the OS applies no level; pan is the width, so both sides get the same gain */
+    /* level x velocity x track x key x OUT_BOOST: the OS applies no level; pan is the width, so both sides get the same
+     * gain */
     fract32 gain = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), opz_key_gain(inc));
+    gain = opz_shl_q31(opz_mul_q31(gain, OUT_BOOST), 1);
     if (!s->gains.started) {
         s->gains.l = gain;
         s->gains.r = gain;
