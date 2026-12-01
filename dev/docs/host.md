@@ -11,6 +11,11 @@ Nothing here was measured on a device unless labelled [proven]; the hardware che
 [open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity). Labels: [README](README.md#evidence-labels).
 Addresses are device addresses in 1.2.45; `Synth` is the synth object (`[0x11900000]`).
 
+**Engine rounding mode [proven 2026-12-01]:** `rnd_probe` v7 gave one beep on the user's OP-Z: `ASTAT.RND_MOD`
+was clear and a half-register multiply of `0x4000 × 1` rounded the tie to even (0), matching the GNU simulator.
+Track and playback conditions were not specified; repeats across tracks and under load, and direct checks of other
+rounding instructions, remain unconfirmed ([Q-Z19](open-questions.md#10-the-rounding-mode-in-an-engines-context-rnd_probe-q-z19)).
+
 ## The chain in one block
 
 `FUN_801184c0`, called from the audio interrupt `0x8002325c` once per 64-frame block [code]:
