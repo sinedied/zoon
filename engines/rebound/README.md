@@ -10,7 +10,7 @@ with each repeat.
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sends squared (as for TE's delay) |
 | Slot | 25 (10 KB; 7.8 KB used) |
 | Name | **rebound** in the apps; the device file stays `engines/pingpong.engine` (`plug.json` `name`) so that new versions update the version 1 tried on an OP-Z in place (on the device an engine is its path; slot 25 and plug id 62902 are `pingpong`'s, as the status table and `dev/sdk/memory-slots.md` say) until the rename below |
-| Plug id | 62902, version 12 |
+| Plug id | 62902, version 13 |
 | Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths), or play notes 53–76 on it; at the project tempo, which pitch bend pushes by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
 | P1 **feedback** | 0–253: one echo to long trails, up to 0.96 per echo. **254, runaway**: unity feedback with the input still in; the loop's low cut, soft clip (at least `x − x³/3`) and low-pass shape a bounded dub build-up that keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other bit for bit while new sounds pass by; turn it down to let the trail decay and the input back in. The sending tracks still play dry (see the freeze below) |
 | P2 **width** | bipolar, a plain ping pong at the centre. Left of it, the stereo depth: both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it, a tape flutter on both taps and each side's own chorus drift (the second side 1.31 × faster), rising to the `flutter` and `chorus` tweaks at 255: the repeats waver and the sides detune |
@@ -35,9 +35,9 @@ Tweaks (plug.json, live in the lab; constants on the device):
 | saturation | 30 % | soft clip in the loop (`y − d·y³/3`): rounder repeats at high feedback; at least 100 % at P1 254 |
 | lowcut | 100 Hz | a one-pole high-pass in the loop, 0–500 Hz (0: off unless the filter's right side asks for one), once per round trip: repeats thin out instead of piling up low end |
 | floor | 500 Hz | the lowest the loop's low-pass goes, 100–2000 Hz: the darkest single pass (the trails still darken repeat after repeat) |
-| flutter | 0.33 ms | P2's flutter on both taps at its top: a 6.5 Hz drift of the time, a warble (±23 cents) |
-| chorus | 2.5 ms | each side's own drift at P2's top |
-| chorus_rate | 0.70 Hz | the start side's chorus rate; the other side runs 1.31 × faster |
+| flutter | 0.10 ms | P2's flutter on both taps at its top: a 6.5 Hz drift of the time, a gentle warble (±7 cents) |
+| chorus | 1.5 ms | each side's own drift at P2's top |
+| chorus_rate | 0.42 Hz | the start side's chorus rate; the other side runs 1.31 × faster |
 | lfo_time | 5.0 ms | how far the LFO on pan moves the time, either way |
 
 The drift (flutter, chorus, the LFO's push; the push earlier first) is clamped to what the shortest delay leaves: at
@@ -56,7 +56,7 @@ across the wrap), `lowcut` (a 5 Hz rumble stays ~25 dB down), `hold` (bit for bi
 decorrelate), `lfo_time` (a 5.4 Hz sine then a square, the depth both ways), `filter` (the trails' highs 20–24 dB down
 at 64, their lows 8–9 dB down at 200).
 
-**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 12 are checked in the simulator, the
+**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 13 are checked in the simulator, the
 device build, the crash check and the cycle count only (an update runs on the OP-Z after a restart).
 
 - v2 the plug's name; v3 the CPU rewrite (295 → 107 cycles); v4 the loop's low cut (102 / 115); v5 runaway, hold, P2's
@@ -73,6 +73,8 @@ device build, the crash check and the cycle count only (an update runs on the OP
   `lowcut` / `floor` coefficients, scalar gain ramp (clamping negative `gain`), guard frame initialized before publishing
   `s->line`, and unsigned mask for whole-frame hold push: 72 / 75 (78 full line) vs 111 / 112 in v11, worst 104 vs 130,
   fast-path stack 200 B (312 B worst case vs 332 B), 0 LSB difference across all 13 goldens.
+- v13 gentler P2 modulation defaults (`flutter` 0.10 ms, `chorus` 1.5 ms, `chorus_rate` 0.42 Hz: ~±16 cents peak detune
+  instead of ±48).
 
 To try on an OP-Z: P2's centre LED cue; P1 at 254 (runaway) and 255 (hold, then back down; with the dry level at 0 %);
 the LFO on pan, depth up and down, in an old project (and that its pitch target does nothing); the LFO on P1 down from

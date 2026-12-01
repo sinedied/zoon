@@ -3,10 +3,10 @@
   "kind": "fx",
   "summary": "Stereo ping pong delay with modulation.",
   "memoryslot": 25,
-  "engine_version": 12,
+  "engine_version": 13,
   "plug": {
     "id": 62902,
-    "version": 12,
+    "version": 13,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,
@@ -17,11 +17,33 @@
     "type": "wobbly ping pong delay",
     "p1": {
       "text": "Feedback level, increasing repetitions. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
-      "zones": [{ "to": 253, "name": "feedback" }, { "to": 254, "name": "infinite" }, { "to": 255, "name": "hold" }]
+      "zones": [
+        {
+          "to": 253,
+          "name": "feedback"
+        },
+        {
+          "to": 254,
+          "name": "infinite"
+        },
+        {
+          "to": 255,
+          "name": "hold"
+        }
+      ]
     },
     "p2": {
       "text": "From the center: going left narrows the echoes to mono, going right adds tape flutter and chorus drift.",
-      "zones": [{ "to": 127, "name": "width" }, { "to": 255, "name": "mod" }]
+      "zones": [
+        {
+          "to": 127,
+          "name": "width"
+        },
+        {
+          "to": 255,
+          "name": "mod"
+        }
+      ]
     },
     "keys": {
       "name": "delay time",
@@ -105,7 +127,7 @@
     },
     {
       "name": "flutter",
-      "default": 33,
+      "default": 10,
       "min": 0,
       "max": 100,
       "unit": "ms",
@@ -114,7 +136,7 @@
     },
     {
       "name": "chorus",
-      "default": 25,
+      "default": 15,
       "min": 0,
       "max": 100,
       "unit": "ms",
@@ -123,7 +145,7 @@
     },
     {
       "name": "chorus_rate",
-      "default": 70,
+      "default": 42,
       "min": 1,
       "max": 500,
       "unit": "Hz",
