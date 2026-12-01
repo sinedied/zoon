@@ -55,8 +55,9 @@ on a broken rule.
   `amp = opz_mul_q31(opz_velocity_q31(velocity), track_gain)` and `gains.started = 0`; in `render`
   `opz_voice_gains(&s->gains, params, amp, opz_key_gain(pitch), &dl, &dr)`, then per sample
   `out[L] += y·gl`, `out[R] += y·gr`, `gl += dl`, `gr += dr`, and store `gl`/`gr` back. A full-scale oscillator then
-  peaks at −8 dBFS at most (level 255, velocity 127, bass), about −13 dBFS on lead at level 200. Aim the presets at
-  TE's median loudness on their track (host.md § TE's synths' levels: TE's presets play at level ~128).
+  peaks at −8 dBFS at most (level 255, velocity 127, bass), about −13 dBFS on lead at level 200. Aim the engine at
+  TE's median loudness on each track **at level 128** (within ±2 dB K; host.md § TE's synths' levels) with a fixed
+  output gain after its DSP, and keep the presets' level bytes near 128 (TE's 71–179) so the knob keeps headroom.
 - Filter only with plug flag `0x04` (then filter on `params[8]/[9]` yourself); otherwise the OS's track filter runs
   after you. The OS skips its filter by the last plug switch on the track, not by the plug playing: a `0x04` engine
   sharing its track with another engine across patterns can get the OS filter on top of its own after a pattern

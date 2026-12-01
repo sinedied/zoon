@@ -370,10 +370,22 @@ over 0.2–0.95 s for held notes, over 2 s for lines [bench].
   peaks −3.5 to −10 dBFS at levels 76–159 (its chain reaches ~3.8 × `g`; full scale near level 210 on bass), with a
   DC offset up to −22 dBFS the OS's blocker takes off. TE's bass presets (octave −2) sit low: their 30–120 Hz band is
   14–28 dB over 400–1500 Hz (`saw013a`, `volt`), 40–50 dB for the near-sine basses of `cluster` and `chord`.
+- **At level 128**: every preset again, its level byte set to 128 (the same lines; engines without flag `0x04`, TE's
+  synths and `supasaw`, measured after the OS's track filter; K per channel, powers averaged, for wide voices). TE's
+  median K: bass −29.9, lead −28.1, arp −27.8, chord −32.3. Each engine's presets against it (median): `saw013a` −0.9,
+  `cluster` +2.2, `digital` −1.6, `chord` −0.4 (its lead and arp presets mostly cut by their own high-pass, filter
+  162–211), `volt` +7.5. zoon's: `supasaw` v7 0.0, `bonze` v11 +0.2, `ph3` v12 +0.1, `fuse` v4 +7.7 (with `volt`).
+  Before, `supasaw` v6 −3.0, `bonze` v10 −3.8 and `ph3` v11 −1.7: each then got a fixed output gain (+3, +4, +1.7 dB,
+  after its own DSP: every sound exactly that much louder) and its presets' level bytes that much lower.
+- **Peak doesn't tell loudness**: peak over rms runs from 3 dB (`ph3`'s clean saw through its filter, `fuse`'s sine) and 7 dB
+  (`analoga`) to 11 dB (`supasaw`'s high-passed saws) and 17 dB (`bonze`'s glottal pulses). At one loudness `bonze`
+  peaks 10 dB over `analoga`, so the peak against `g` (the table above) can't set an engine's level.
 - **So** "−8 dBFS at level 255 on bass" is a full-scale oscillator through TE's gains, not TE's loudest voice: its
-  chains run from 8 dB under it (`analoga`) to 12 dB over (`volt`). A zoon engine's presets should play within about
-  ±3 dB K of TE's median on their track, at their own level byte. `ph3` v10's presets (levels 180–220) are 1–4 dB
-  over it, and within 3 dB of it at level 128.
+  chains run from 8 dB under it (`analoga`) to 12 dB over (`volt`). A zoon engine should play at TE's median on its
+  track **at level 128**, within about ±2 dB (TE's engines but `volt` spread from −1.6 to +2.2), set by its own
+  output gain, and its presets' level bytes stay near 128 (TE's: 71–179), leaving the knob its +6 dB above them. Above
+  the target, the top of the level knob can reach full scale (four `supasaw` voices on the chord track at level 255,
+  velocity 127: about −1 dBFS; `volt` reaches it near level 210 on bass): the track's level brings it back.
 
 ## FX tracks
 
