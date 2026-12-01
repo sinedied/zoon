@@ -277,13 +277,14 @@ Rollback: master + black key 1 in the project; restore the slot map.
 
 ### 10. The rounding mode in an engine's context (rnd_probe, Q-Z19)
 
-Install `dev/engines/test/rnd_probe` (shared probe identity, version 6: [dev/engines/test](../engines/test/README.md);
-`npm run opz -- build dev/engines/test/rnd_probe`, then the dev app's device page, its test build) on a **disposable
+Install `dev/engines/test/rnd_probe` (shared probe identity, version 7: [dev/engines/test](../engines/test/README.md);
+`npm run opz -- build dev/engines/test/rnd_probe`, then the dev app's device page, `host_probe` labelled
+`test engine rnd_probe`) on a **disposable
 project**, and restart the OP-Z (a replaced engine runs only after a restart).
 
 | # | Do | Expect | Settles |
 |---|---|---|---|
-| 1 | the lead track, plug `rnd_probe`; hold any key 2 s | 1 to 4 beeps at 880 Hz (count them): 1 = to even (the simulator is right), 2 = up (`RND_MOD` set), 3 = up with the bit clear, 4 = the bit set but to even | Q-Z19 |
+| 1 | the lead track, plug `host_probe` (the rounding build); hold any key 2 s | 1 to 4 beeps at 880 Hz (count them): 1 = to even (the simulator is right), 2 = up (`RND_MOD` set), 3 = up with the bit clear, 4 = the bit set but to even | Q-Z19 |
 | 2 | the same with the sequencer playing a pattern on other tracks (TE's engines and FX running), and on the bass track | the same count | whether the mode changes with the OS's load or the track |
 
 Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.

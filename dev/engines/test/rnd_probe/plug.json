@@ -3,11 +3,11 @@
   "kind": "synth",
   "summary": "Test instrument for Q-Z19: beeps how the OP-Z rounds a tie (ASTAT's RND_MOD).",
   "memoryslot": 58,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62901,
-    "version": 6,
-    "name": "rnd_probe",
+    "version": 7,
+    "name": "host_probe",
     "trackmask": 240,
     "flags": 0,
     "parameter_names": ["unused", "unused"]
