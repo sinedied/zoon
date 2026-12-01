@@ -1,6 +1,6 @@
 # gater with the sequencer stopped: keys played live (off the grid) still gate, each from its own start; between
 # them the tracks pass. A hold of half a step (then cut to the step's end), a silence of half a step (cut for its
-# whole step), a hold of 2.5 steps, a ratchet of 3.
+# whole step), a hold of 2.5 steps, a hold at 25 %.
 tempo 100
 steps 16
 tail 0.5

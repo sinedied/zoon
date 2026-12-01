@@ -75,9 +75,9 @@ test("an FX key table follows the selected tape key", async ({ page }) => {
   const tape = page.getByRole("region", { name: "tape · gater" });
   const rows = page.getByRole("group", { name: "table keys" }).getByRole("combobox", { name: "keys row" });
   await expect(rows).toHaveValue("0");
-  await tape.getByRole("button", { name: "tape black key 3, ratchet 4" }).click();
+  await tape.getByRole("button", { name: "tape black key 3, reverse 50 %" }).click();
   await expect(rows).toHaveValue("5");
-  await tape.getByRole("button", { name: "tape black key 4, ping-pong 2" }).click();
+  await tape.getByRole("button", { name: "tape black key 4, hold left 50 %" }).click();
   await expect(rows).toHaveValue("8");
 });
 
@@ -640,9 +640,9 @@ test.describe("an effect for the tape track", () => {
     const keys = tape.getByRole("group", { name: "tape keys" }).getByRole("button");
     await expect(keys).toHaveCount(24);
     await expect(tape.getByRole("button", { name: "tape white key 1, hold" })).toBeVisible();
-    await expect(tape.getByRole("button", { name: "tape black key 3, ratchet 4" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape black key 3, reverse 50 %" })).toBeVisible();
     await expect(tape.getByRole("button", { name: "tape white key 8, retrig" })).toBeVisible();
-    await expect(tape.getByRole("button", { name: "tape black key 9, ping-pong 2 half" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape black key 9, retrig left 50 %" })).toBeVisible();
     // the grid: gater's plug.json pattern at first, the classic trance gate (retrig, retrig, hold, silence, four
     // times), the playhead moving while the sequencer plays; nothing to reset or save while it is the pattern
     const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
@@ -665,9 +665,9 @@ test.describe("an effect for the tape track", () => {
     await expect(tape.locator(".steps button.playing")).toHaveCount(1);
     await page.keyboard.up("KeyA");
     // a tapped key goes into the step clicked; a second click empties it
-    await tape.getByRole("button", { name: "tape black key 1, ratchet 2" }).click();
+    await tape.getByRole("button", { name: "tape black key 1, hold 50 %" }).click();
     await steps.nth(2).click();
-    await expect(steps.nth(2)).toHaveAccessibleName("step 3: ratchet 2");
+    await expect(steps.nth(2)).toHaveAccessibleName("step 3: hold 50 %");
     await steps.nth(2).click();
     await expect(steps.nth(2)).toHaveAttribute("aria-pressed", "false");
     await tape.getByRole("button", { name: "clear" }).click();

@@ -3,10 +3,10 @@
  * tape track gates the tracks marked for tape, and its key decides how while it lasts. The play mode decides what
  * happens between notes and what a key's volume means.
  *
- *   P1     length    how much of each retrig, ratchet or ping-pong hit stays open, 2 % .. 100 % (holds follow the
- *                    note)
+ *   P1     length    how much of each retrig hit stays open, 2 % .. 100 % (holds follow the note); a held
+ *                    tremolo's rate: 1/32, 1/16, 1/8, 1/4, 1/2 or a bar a cycle
  *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (scaled to P1's
- *                    share of a hit); right each retrig, ratchet or ping-pong hit plucks: a hard rise, then a decay
+ *                    share of a hit); right each retrig hit plucks: a hard rise, then a decay
  *                    that ends with its open time, from its last moments to all of it; a hold's release falls as long
  *                    as P1's share
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
@@ -19,17 +19,19 @@
  *                  silence key cuts); with P2 right a sidechain pump
  *          loop    chance: as closed, each hit (a step of a hold) plays at full volume with the key's volume as its
  *                  odds, else stays closed
- *   keys   one row each in the "keys" table (white: hold at 100, 75, 50, 25 %, hold left, hold right, silence; the
- *          upper octave retrigs instead of holding; black: ratchets of 2, 3, 4 hits, ping-pong of 2 and 4; the upper
- *          octave at half volume)
+ *   keys   one row each in the "keys" table (white: hold, hold 75 %, reverse, tremolo, hold left, hold right,
+ *          silence; the upper octave retrigs instead of holding; each black key the white key on its left, 50 points
+ *          quieter). Its `curve` column: the gate, a reverse (rises across each step, or P1's share of it, then cuts)
+ *          or a tremolo (a hold: a smooth wave at P1's rate; a retrig: a smooth bump over P1's share). The engine also
+ *          plays ratchets (2 to 4 hits a step) and ping-pong (left and right in turn), retunable in the lab
  *   filter, resonance, FX1/FX2 sends: the OS's, on the gated signal
  *
  * A note acts from its start to the end of the step its release falls in: a hold (and silence) stays at the key's
- * volume on its side(s) while the note lasts; a retrig, ratchet or ping-pong cuts each step it covers into the key's
- * hits, each open for P1's share (the table's `length` column; a step's first hit, which opens late by the wait below,
- * stays open as long after it). After the release the gate stays closed to the end of that step, then rests again. A
- * release within a tick and a block of a step's edge counts as on it, so a note that lasts whole steps leaves no gap.
- * Steps count from the note's start (a sequenced note starts on its step).
+ * volume on its side(s) while the note lasts; a retrig (or a ratchet, ping-pong) cuts each step it covers into the
+ * key's hits, each open for P1's share (the table's `length` column; a step's first hit, which opens late by the wait
+ * below, stays open as long after it). After the release the gate stays closed to the end of that step, then rests
+ * again. A release within a tick and a block of a step's edge counts as on it, so a note that lasts whole steps leaves
+ * no gap. Steps count from the note's start (a sequenced note starts on its step).
  *
  * How it replaces the tracks (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends
  * by 1 - ducker from the block after the ducker is set. The engine sets ducker = level (ramped) and outputs
@@ -60,6 +62,22 @@
 enum { SIDE_BOTH, SIDE_LEFT, SIDE_RIGHT, SIDE_PINGPONG };
 enum { MODE_PASS, MODE_NOTE, MODE_TAIL };   /* no note: at rest; a note's steps; closed to the end of its last step */
 enum { PM_PASS, PM_CLOSED, PM_DUCK, PM_CHANCE };   /* the play mode, params[17] >> 29: retrig, mono, gate, loop */
+enum { CURVE_GATE, CURVE_REVERSE, CURVE_TREMOLO };   /* a key's shape while open (the keys table's `curve`) */
+
+/* 1 / n in Q31 for n = 1..64 (a stretch's length): a curve's chord over a stretch, no division. */
+static const fract32 k_inv_n[65] = {
+    0x00000000, 0x7FFFFFFF, 0x3FFFFFFF, 0x2AAAAAAA, 0x1FFFFFFF, 0x19999999,
+    0x15555555, 0x12492492, 0x0FFFFFFF, 0x0E38E38E, 0x0CCCCCCC, 0x0BA2E8BA,
+    0x0AAAAAAA, 0x09D89D89, 0x09249249, 0x08888888, 0x07FFFFFF, 0x07878787,
+    0x071C71C7, 0x06BCA1AF, 0x06666666, 0x06186186, 0x05D1745D, 0x0590B216,
+    0x05555555, 0x051EB851, 0x04EC4EC4, 0x04BDA12F, 0x04924924, 0x0469EE58,
+    0x04444444, 0x04210842, 0x03FFFFFF, 0x03E0F83E, 0x03C3C3C3, 0x03A83A83,
+    0x038E38E3, 0x03759F22, 0x035E50D7, 0x03483483, 0x03333333, 0x031F3831,
+    0x030C30C3, 0x02FA0BE8, 0x02E8BA2E, 0x02D82D82, 0x02C8590B, 0x02B93105,
+    0x02AAAAAA, 0x029CBC14, 0x028F5C28, 0x02828282, 0x02762762, 0x026A439F,
+    0x025ED097, 0x0253C825, 0x02492492, 0x023EE08F, 0x0234F72C, 0x022B63CB,
+    0x02222222, 0x02192E29, 0x02108421, 0x02082082, 0x01FFFFFF
+};
 
 /* 1 / hits in Q31 (the ratchet's spacing in steps). */
 static const fract32 k_inv_hits[5] = { 0, 0x7FFFFFFF, 0x40000000, 0x2AAAAAAB, 0x20000000 };
@@ -85,6 +103,10 @@ typedef struct State {
     uint8_t roll;          /* a hit has begun: chance draws whether it plays */
     uint8_t play;          /* chance: the current hit plays */
     uint32_t seed;         /* chance's random numbers (a linear congruential generator, seeded in init) */
+    uint32_t tph;          /* tremolo on a hold: its phase from the note's start (a turn = 2^32) */
+    uint32_t c_period, t_inc;   /* its period in samples (P1, at the tempo) and the phase's step per sample */
+    uint32_t c_wlen;       /* a reverse's rise or a tremolo hit's length, in samples */
+    fract32 w_inv;         /* and 1 / it in Q31 */
     /* per-block values kept until what they come from changes (a reciprocal costs ~60 cycles) */
     int32_t c_bpm;         /* the tempo of c_step */
     uint32_t c_step;       /* a step at that tempo, in samples */
@@ -266,6 +288,17 @@ static uint32_t edge(fract32 e, fract32 t, uint32_t up, uint32_t up_len, uint32_
     return m - 1;
 }
 
+/* The gate straight towards t over n samples (a curve's chord), never past it nor faster than a hard edge: its step per
+ * sample; 1 if it lands on t at the n-th sample. */
+static int land(fract32 e, fract32 t, uint32_t n, fract32 *step)
+{
+    int32_t d = t > e ? opz_mul_q31(t - e, k_inv_n[n]) : opz_mul_q31(e - t, k_inv_n[n]);
+    int lands = d <= EDGE_STEP;
+    if (!lands) d = EDGE_STEP;
+    *step = t > e ? d : -d;
+    return lands;
+}
+
 /* A step's end: the next one starts at its first hit; a released note's last step is over, so the gate rests. Either
  * way the gate first waits where it is: the note-off or the next note may still come with the next block. */
 static void next_step(State *s)
@@ -354,6 +387,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             s->step_pos = s->pos = s->since = s->wait = s->late = 0;
             s->hit = 0;
             s->roll = 1;
+            s->tph = 0;
         }
     }
 
@@ -372,11 +406,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t hits = (uint32_t)clampi(opz_table(KEYS, key, HITS), 1, 4);
     int32_t side = clampi(opz_table(KEYS, key, SIDE), SIDE_BOTH, SIDE_PINGPONG);
     int by_p1 = opz_table(KEYS, key, LENGTH) > 0;            /* 0: open while the note lasts; 1: P1's share of a hit */
+    int curve = clampi(opz_table(KEYS, key, CURVE), CURVE_GATE, CURVE_TREMOLO);
     uint32_t spacing = hits > 1 ? (uint32_t)opz_mul_q31((fract32)step, k_inv_hits[hits]) : step;
     fract32 fraction = opz_add_q31(OPZ_ONE / 50, opz_mul_q31(opz_param_q31(params[OPZ_P_P1]), OPZ_ONE / 50 * 49));
     uint32_t share = (uint32_t)opz_mul_q31(fraction, (fract32)spacing);   /* P1's share of a hit */
     uint32_t open = by_p1 ? share : spacing;                  /* a hold stays open while its note lasts */
     if (spacing - open <= EDGE) open = spacing;              /* no gap shorter than an edge */
+    int trem = curve == CURVE_TREMOLO && !by_p1;             /* a held tremolo: P1 picks its rate */
+    if (trem) {
+        uint32_t zone = ((params[OPZ_P_P1] >> 23) * 6u) >> 8;   /* 1/32, 1/16, 1/8, 1/4, 1/2, a bar */
+        uint32_t period = (step << zone) >> 1;
+        if (period != s->c_period) {
+            s->c_period = period;
+            s->t_inc = (uint32_t)opz_div_one_by(period) << 1;
+        }
+    }
 
     /* ---- the play mode: what the gate does at rest and what a key's volume means. env is the gate (duck: the dip,
      * played inverted), so a change in or out of duck flips it: no jump ---- */
@@ -428,7 +472,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* right of the centre a retrig, ratchet or ping-pong hit decays inside its open time: from its volume to 0 at its
      * end, over up to all of it but the rise (P2), whatever the volume; too short a hit keeps hard edges */
     uint32_t fall = 0;
-    if (by_p1 && p2 > 0 && open > 2 * EDGE && vol > 0) {
+    if (curve == CURVE_GATE && by_p1 && p2 > 0 && open > 2 * EDGE && vol > 0) {
         fall = (uint32_t)opz_mul_q31(sh, (fract32)(open - EDGE));
         if (fall < EDGE) fall = EDGE;
         if (fall != s->c_fall || vol != s->c_level) {
@@ -440,7 +484,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         }
     }
     uint32_t hit_down = s->pk, hit_down_len = s->pk_len;     /* a hit's fall: its decay, or a hard edge */
-    if (!fall && by_p1 && p2 > 0) hit_down = EDGE_STEP, hit_down_len = EDGE;
+    if ((!fall && by_p1 && p2 > 0) || curve != CURVE_GATE) hit_down = EDGE_STEP, hit_down_len = EDGE;
+    int hard = curve != CURVE_GATE || (by_p1 && p2 > 0);   /* a hit ends with hit_down */
 
     /* ---- level: the dry/wet mix, which is the ducker; the OS applies last block's ---- */
     fract32 duck = s->duck, target = gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
@@ -464,13 +509,15 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 kql = opz_mul_q31(dk, gl_step), kqr = opz_mul_q31(dk, gr_step);
 
     /* ---- per sample, in stretches with one target for the gate: up to the block's end, the step's, the next hit, the
-     * decay's start or the open time's end ---- */
+     * decay's start or the open time's end. A reverse or tremolo moves its target along its curve: the gate follows
+     * its chord over the stretch (64 samples at most) ---- */
     fract32 el = s->env[0], er = s->env[1];
     const fract32 *x = in;
     fract32 *o = out;
     for (uint32_t rest = OPZ_BLOCK_FRAMES; rest;) {
         fract32 tl = rest_at, tr = rest_at;
         uint32_t n = rest;
+        int ll = 0, lr = 0;                                  /* a side on its curve: it lands on its target */
         if (s->wait) {                                       /* waiting after a step's end: the gate holds */
             tl = el;
             tr = er;
@@ -488,7 +535,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                     ho = open + s->late;
                     if (spacing - ho <= EDGE || ho > spacing) ho = spacing;
                 }
-                uint32_t fs = ho - fall;                      /* the decay's start (fall < ho - EDGE) */
+                uint32_t bs = hit ? 0 : s->late;              /* the hit's start: after the step's wait */
+                int cv = curve;
+                uint32_t wlen = cv == CURVE_REVERSE ? ho - EDGE - bs : ho - bs;   /* a reverse rises, then cuts */
+                if (cv != CURVE_GATE && !trem && (ho < bs + 2 * EDGE || wlen < EDGE)) cv = CURVE_GATE;   /* too short */
+                uint32_t fs = ho - (cv == CURVE_REVERSE ? EDGE : fall);   /* the decay's or the cut's start */
                 if (s->roll) {                                /* a hit begins: chance draws it, at the key's odds */
                     s->roll = 0;
                     s->seed = s->seed * 1664525u + 1013904223u;
@@ -497,13 +548,33 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 int on = pos < fs && (pm != PM_CHANCE || s->play);
                 int lft = side != SIDE_RIGHT && (side != SIDE_PINGPONG || !(hit & 1));
                 int rgt = side != SIDE_LEFT && (side != SIDE_PINGPONG || (hit & 1));
-                if (!s->wait) {
+                if (on && cv != CURVE_GATE && (trem || !s->wait)) {   /* the curve's value at the stretch's end */
+                    if (hit + 1 < hits && spacing - pos < n) n = spacing - pos;
+                    if (fs - pos < n) n = fs - pos;
+                    fract32 g;
+                    if (trem) g = (OPZ_ONE >> 1) + (opz_sine(s->tph + s->t_inc * n + 0x40000000u) >> 1);
+                    else {
+                        if (wlen != s->c_wlen) {
+                            s->c_wlen = wlen;
+                            s->w_inv = (fract32)opz_div_one_by(wlen);
+                        }
+                        uint32_t f = pos + n > bs ? pos + n - bs : 0;
+                        if (f > wlen) f = wlen;
+                        fract32 x = (fract32)(f * (uint32_t)s->w_inv);   /* 0 .. 1 over the rise or the hit */
+                        g = cv == CURVE_REVERSE ? x : (OPZ_ONE >> 1) - (opz_sine((uint32_t)x * 2u + 0x40000000u) >> 1);
+                    }
+                    g = opz_mul_q31(vol, g);
+                    tl = lft ? g : 0;
+                    tr = rgt ? g : 0;
+                    ll = lft;
+                    lr = rgt;
+                } else if (!s->wait) {
                     tl = on && lft ? vol : 0;
                     tr = on && rgt ? vol : 0;
                 }
                 if (hit + 1 < hits && spacing - pos < n) n = spacing - pos;
                 if (on && fs - pos < n) n = fs - pos;
-                if (by_p1 && p2 > 0) down = hit_down, down_len = hit_down_len;
+                if (hard) down = hit_down, down_len = hit_down_len;
             }
         }
         /* the stretch in runs where each weight is a + b j + c j^2 (j = 1.. the frame): the gate rising or falling by a
@@ -511,8 +582,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         for (uint32_t left = n; left;) {
             fract32 sl = 0, sr = 0;
             uint32_t up = (uint32_t)s->up, up_len = s->up_len, k = left;
-            uint32_t ml = el != tl ? edge(el, tl, up, up_len, down, down_len, &sl) : 0;
-            uint32_t mr = er != tr ? edge(er, tr, up, up_len, down, down_len, &sr) : 0;
+            int sl_on = ll && land(el, tl, left, &sl), sr_on = lr && land(er, tr, left, &sr);
+            uint32_t ml = ll ? left : el != tl ? edge(el, tl, up, up_len, down, down_len, &sl) : 0;
+            uint32_t mr = lr ? left : er != tr ? edge(er, tr, up, up_len, down, down_len, &sr) : 0;
             if (ml && ml < k) k = ml;
             if (mr && mr < k) k = mr;
             fract32 kl = opz_mul_q31(dk, gl), kr = opz_mul_q31(dk, gr);
@@ -528,6 +600,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             else steady(x, o, k, al, ar);
             el = (fract32)((uint32_t)el + (uint32_t)sl * k);  /* within [0, 1]: the unsigned sum is exact */
             er = (fract32)((uint32_t)er + (uint32_t)sr * k);
+            if (sl_on && k == left) el = tl;                 /* a chord lands on its point (a few LSB off) */
+            if (sr_on && k == left) er = tr;
             gl = opz_add_q31(gl, gl_step * (int32_t)k);      /* a quarter of the way at most: no overflow */
             gr = opz_add_q31(gr, gr_step * (int32_t)k);
             x += 2 * k;
@@ -537,6 +611,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         rest -= n;
         if (s->wait) s->wait -= n;
         if (s->mode != MODE_PASS) {
+            s->tph += s->t_inc * n;
             s->step_pos += n;
             s->pos += n;
             if (s->step_pos >= step) next_step(s);

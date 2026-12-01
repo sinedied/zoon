@@ -1,0 +1,39 @@
+# gater's curves (pass mode, about 55 %): a held reverse (A3) rises across each of its 3 steps and cuts at each step's
+# end; a retrig reverse (A4) rises across P1's share of each step, then cuts until the next one. A held tremolo (B3)
+# waves smoothly at P1's rate: a cycle every 4 steps at P1 140, two a step at P1 0; a retrig tremolo (B4) is one smooth
+# bump over P1's share of each step. The tracks pass between notes.
+tempo 120
+steps 24
+tail 0.25
+track tape
+input saw 165 0.4
+preset 140 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+allow host
+note 1 A3 3 100
+note 6 A4 3 100
+note 11 B3 4 100
+param p1 0 15
+note 16 B3 2 100
+param p1 140 19
+note 20 B4 3 100
+expect sound 0 0.95
+expect sound 1.1 3.95
+expect sound 4.1 5.95
+expect sound 6.05 6.5
+expect silence 6.6 6.99
+expect sound 7.1 7.5
+expect silence 7.63 7.99
+expect sound 8.1 8.5
+expect silence 8.63 8.99
+expect sound 9.1 10.95
+expect sound 11.1 14.95
+expect sound 16.1 17.95
+expect sound 20.1 20.5
+expect silence 20.63 20.99
+expect sound 21.1 21.5
+expect silence 21.69 21.99
+expect sound 22.1 22.5
+expect silence 22.69 22.99
+expect sound 23.1 24
+expect ducker 1 24 0.99 1
+expect peak_below 0

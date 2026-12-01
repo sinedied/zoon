@@ -1,8 +1,7 @@
-# gater: ratchets of 2 (Gb3) held over 10 steps, the tracks passing before and after. P1 at 0 (the
-# shortest hits, about 2 %, hard edges): every hit sounds, each step's first too, though it opens late (the wait after
-# a step's end). The note's steps start with the block after it, about 55 samples after the scenario's step. Then P1
-# at about 55 % and P2 at its right end: each hit plucks, decaying to silence by the end of its open time; never cut
-# by the next one.
+# gater: a retrig (F4) held over 10 steps, the tracks passing before and after. P1 at 0 (the shortest hits, about 2 %,
+# hard edges): each step's hit sounds, though it opens late (the wait after a step's end). The note's steps start
+# with the block after it, about 55 samples after the scenario's step. Then P1 at about 55 % and P2 at its right end:
+# each hit plucks, decaying to silence by the end of its open time; never cut by the next one.
 tempo 120
 steps 12
 tail 0.5
@@ -10,23 +9,17 @@ track tape
 input saw 165 0.4
 preset 0 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
-note 1 Gb3 10 100
+note 1 F4 10 100
 param p1 140 5
 param p2 255 5
 expect sound 2.034 2.052
-expect silence 2.056 2.508
-expect sound 2.512 2.526
-expect silence 2.531 3.03
+expect silence 2.056 3.03
 expect sound 3.034 3.052
-expect silence 3.056 3.508
-expect sound 3.512 3.526
-expect silence 3.531 4.03
+expect silence 3.056 4.03
 expect sound 7.05 7.25
-expect silence 7.315 7.505
-expect sound 7.53 7.7
-expect silence 7.79 8.03
+expect silence 7.62 8.03
 expect sound 8.05 8.25
-expect silence 8.315 8.505
+expect silence 8.62 9.03
 expect sound 11.1 12
 expect ducker 1 12 0.99 1
 expect peak_below 0
