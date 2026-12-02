@@ -379,7 +379,8 @@ over 0.2–0.95 s for held notes, over 2 s for lines [bench].
   +1.7 dB, after their own DSP: every sound exactly that much louder) and their presets' level bytes that much lower.
   `bonze` got +3 dB under its per-voice limiter, whose −11 dBFS ceiling takes part of it back on its louder vowels
   (+0.3 to +3 dB by preset; v11's +4 dB after the limiter clipped its chords), each preset's level set to its old
-  loudness.
+  loudness. `ph3` v13 then halved its loudness's rise with the drive (+1.5 dB at 60 dB of drive): its driven presets
+  lost their drive's share of 1.5 dB (−0.1 to −1.45, median −0.8: about −0.7 against TE's median).
 - **Peak doesn't tell loudness**: peak over rms runs from 3 dB (`ph3`'s clean saw through its filter, `fuse`'s sine) and 7 dB
   (`analoga`) to 11 dB (`supasaw`'s high-passed saws) and 17 dB (`bonze`'s glottal pulses). At one loudness `bonze`
   peaks 10 dB over `analoga`, so the peak against `g` (the table above) can't set an engine's level.
