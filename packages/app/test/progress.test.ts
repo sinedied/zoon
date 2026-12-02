@@ -108,7 +108,7 @@ describe("changing slots in one tap", () => {
     expect(nonDecreasing(values)).toBe(true);
     expect(values.filter((v) => v > 0 && v < 1).length).toBeGreaterThan(3);
     expect(app.state.device?.settings.slotMap.tracks[4].packs[2].id).toBe(synth.manifest.plug.id);
-  });
+  }, 15_000); // the demo OP-Z runs in real time: two pushes, each done 1.5 s after its last part (session.ts SETTLE)
 
   it("writes nothing when the plan finds a problem, and says why", async () => {
     const app = new AppController();
