@@ -42,6 +42,9 @@ export interface BenchCase {
   /** Effects: from warmup, every `reinit` blocks the plug is selected again while it plays: its state and pool keep
    * another plug's leftovers (random words), then init and onNoteOn(255), as the OS's FX plug switch. */
   reinit?: number;
+  /** A soak case (opz crashcheck --soak): `blocks` blocks of random events drawn from `seed` in the driver, the voices
+   * playing on `tracks` (one per voice; effects: one). */
+  soak?: { seed: number; tracks: number[] };
 }
 
 //                         P1   P2  att dec sus rel fx1 fx2 flt res pan lvl por ldp lsp ltg lsh sty
@@ -534,4 +537,69 @@ export function crashCases(kind: EngineKind, presets: readonly Preset[], quick =
     );
   }
   return [...out, ...streamCases(kind, quick, fxTrack), ...wipeCases(s, quick), ...switchCases(s, quick)];
+}
+
+/** Voices the OS gives each instrument track (dev/docs/host.md), the chord track's with room to spare. */
+const TRACK_VOICES = [2, 2, 2, 2, 2, 3, 2, 6];
+/** Blocks in one soak case: the driver's block counter is 16 bits. */
+export const SOAK_CASE_BLOCKS = 20_000;
+
+/** A small PRNG (mulberry32) for the soak's per-seed choices. */
+function mulberry(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/**
+ * The soak: `blocks` blocks split into cases of `caseBlocks`, case i on seed `seed + i`. Everything a case does comes
+ * from its seed (the driver draws the events; here its tracks and its starting parameters), so `--seed S` with as
+ * many blocks replays a case of an earlier run. Instruments play on one of `tracks` with that track's voices, or (one
+ * case in two) on all of them at once, their voices sharing the engine's statics as on the OP-Z; effects on one.
+ */
+export function soakCases(
+  kind: EngineKind,
+  tracks: readonly number[],
+  blocks: number,
+  seed: number,
+  presets: readonly Preset[] = [],
+  caseBlocks = SOAK_CASE_BLOCKS,
+): BenchCase[] {
+  if (!tracks.length) throw new Error("no track to soak on");
+  const isFx = kind === "fx";
+  const usable = presets.filter((p) => p.values.length >= 18);
+  const out: BenchCase[] = [];
+  for (let i = 0, left = blocks; left > 0; i++, left -= caseBlocks) {
+    const s = (seed + i) >>> 0;
+    const rnd = mulberry(s);
+    const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+    const all = !isFx && tracks.length > 1 && rnd() < 0.5;
+    const on = all ? [...tracks] : [pick(tracks)];
+    const voiceTracks = isFx ? [on[0]!] : on.flatMap((t) => new Array(TRACK_VOICES[t] ?? 2).fill(t));
+    const preset = usable.length && rnd() < 0.75 ? pick(usable) : null;
+    const p = preset ? preset.values.slice(0, 18) : [...DEFAULT_PARAMS];
+    const label = preset ? `preset ${preset.slot}/${preset.index} "${preset.name}"` : "default params";
+    const n = Math.min(left, caseBlocks);
+    out.push({
+      name: `soak seed ${s}: ${isFx ? `track ${on[0]}` : `tracks ${on.join(",")}, ${voiceTracks.length} voices`}, ${label}, ${n} blocks`,
+      group: "soak",
+      params: p,
+      track: on[0]!,
+      velocity: 100,
+      notes: new Array(voiceTracks.length).fill(255),
+      pitch: new Array(voiceTracks.length).fill(isFx ? 0 : kind === "drum" ? DRUM_PITCH : notePitch(60)),
+      blocks: n,
+      warmup: 0,
+      releaseAt: 0,
+      knobs: 0,
+      retrigger: 0,
+      soak: { seed: s, tracks: voiceTracks },
+    });
+  }
+  return out;
 }

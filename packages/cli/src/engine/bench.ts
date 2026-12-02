@@ -6,6 +6,7 @@
  * outside the repository and are removed after the run.
  */
 
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -24,7 +25,7 @@ import { BFIN_CFLAGS, benchBuildDir, type DeviceBuild, deviceBuild } from "./dev
 import type { EngineDir } from "./engine-dir.ts";
 import { cArray, tablesSource } from "./tables.ts";
 import type { Toolchain } from "./toolchain.ts";
-import { paths, run, runOrThrow } from "./util.ts";
+import { paths, type RunResult, run, runOrThrow } from "./util.ts";
 
 const HOST = { base: 0x80000000, size: 0x100000 };
 /** All slot windows and, below them at 0x81000000, the 2 MB FX buffer. */
@@ -130,6 +131,22 @@ export interface CaseResult {
   outHash: number;
   /** With `dump`: every rendered block's output, interleaved stereo Q31 (gaps between retriggers as silence). */
   audio?: Int32Array;
+  /** A soak case's "S" line. */
+  soak?: SoakStats;
+}
+
+/** What a soak case did, and its costliest call and block. */
+export interface SoakStats {
+  seed: number;
+  blocks: number;
+  notes: number;
+  steals: number;
+  /** Note-ons followed by renders on their half-written states. */
+  torn: number;
+  /** The costliest render call: its cycles, block, voice, the voice's track and the 18 parameter words then. */
+  render: { cycles: number; block: number; voice: number; track: number; params: number[] };
+  /** The costliest block: every voice's render together. */
+  block: { cycles: number; block: number; voices: number };
 }
 
 /** A bench run of an engine image. */
@@ -141,8 +158,8 @@ export interface BenchRun {
   stacks: Record<string, number>;
   scratch: number;
   findings: Finding[];
-  /** The simulator stopped: what reboots an OP-Z. */
-  crash: { message: string; case: string | null; torn: boolean } | null;
+  /** The simulator stopped: what reboots an OP-Z. `block`: the last progress line of a soak case before it. */
+  crash: { message: string; case: string | null; torn: boolean; block?: number } | null;
   seconds: number;
 }
 
@@ -207,6 +224,10 @@ export function benchHeader(
     const notes = [...c.notes, ...new Array(MAX_VOICES - c.notes.length).fill(255)];
     const pitch = [...c.pitch, ...new Array(MAX_VOICES - c.pitch.length).fill(0)];
     const raw = c.raw ?? [0, 0];
+    if (c.soak && (c.soak.seed >>> 0 === 0 || c.soak.tracks.length !== Math.max(1, c.notes.length)))
+      throw new Error(`case "${c.name}": a soak case needs a seed > 0 and a track per voice`);
+    if (c.blocks > 0xffff) throw new Error(`case "${c.name}": more than 65535 blocks`);
+    const soakTracks = [...(c.soak?.tracks ?? []), ...new Array(MAX_VOICES - (c.soak?.tracks.length ?? 0)).fill(0)];
     lines.push(`    /* ${i}: ${c.name.replaceAll("*/", "")} */`);
     lines.push(
       `    { { ${c.params.join(", ")} }, ${c.track}, ${c.velocity}, ${Math.max(1, c.notes.length)}, ${c.raw ? 1 : 0}, ` +
@@ -215,7 +236,7 @@ export function benchHeader(
         `${c.quiet?.[0] ?? 0}, ${c.quiet?.[1] ?? 0}, ${c.loud ? 1 : 0}, ${c.wipe?.[1] ?? 0}, ${c.wipe?.[0] ?? 0}, ` +
         `${c.reinit ?? 0}, ` +
         `{ ${u32(raw[0])}, ${u32(raw[1])} }, ` +
-        `${c.stream ? `bench_stream_${i}` : "0"} },`,
+        `${c.stream ? `bench_stream_${i}` : "0"}, ${u32(c.soak?.seed ?? 0)}, { ${soakTracks.join(", ")} } },`,
     );
   });
   lines.push("};");
@@ -238,6 +259,9 @@ export function parseLines(text: string) {
     errors: [] as string[],
     started: null as number | null,
     torn: null as Record<string, number> | null,
+    soaks: new Map<number, Record<string, number>>(),
+    /** The block of the last soak progress line ("P") of the case running. */
+    block: null as number | null,
     done: false,
   };
   for (const line of text.split("\n")) {
@@ -263,7 +287,10 @@ export function parseLines(text: string) {
     else if (tag === "C") {
       out.started = kv.case ?? null;
       out.torn = null;
-    } else if (tag === "T") out.torn = kv;
+      out.block = null;
+    } else if (tag === "P") out.block = kv.block ?? null;
+    else if (tag === "S") out.soaks.set(kv.case ?? -1, kv);
+    else if (tag === "T") out.torn = kv;
     else if (tag === "U") out.torn = null;
     else if (tag === "D") out.done = true;
   }
@@ -316,8 +343,15 @@ export function runBench(
   const lay = layout(blocksFromElf(elf), build.window.base, build.window.size);
   const work = join(e.build, "bench");
   mkdirSync(work, { recursive: true });
-  const run = runImage(e.name, build.slot, build.window, e.kind === "fx", lay, work, build.elf, tc, cases, opts, t0);
-  return { ...run, build };
+  const img: Image = {
+    name: e.name,
+    slot: build.slot,
+    window: build.window,
+    isFx: e.kind === "fx",
+    lay,
+    elf: build.elf,
+  };
+  return { ...runImage(img, work, tc, cases, opts, t0), build };
 }
 
 const region = (r: { base: number; size: number }) => [
@@ -357,25 +391,40 @@ export function runBinaryBench(
   const lay = layout(blocks, window.base, window.size);
   const work = mkdtempSync(join(tmpdir(), "opz-bench-"));
   try {
-    return runImage(basename(file), slot, window, isFx, lay, work, null, tc, cases, opts, t0);
+    return runImage({ name: basename(file), slot, window, isFx, lay, elf: null }, work, tc, cases, opts, t0);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
+/** An engine image to run: built from source (its ELF, for naming a crash's address) or an `.engine` file's. */
+interface Image {
+  name: string;
+  slot: number;
+  window: SlotWindow;
+  isFx: boolean;
+  lay: Layout;
+  elf: string | null;
+}
+
+const simArgs = (driver: string) => [...region(NULL_PAGE), ...region(HOST), ...region(SLOT_REGION), driver];
+
 function runImage(
-  name: string,
-  slot: number,
-  window: SlotWindow,
-  isFx: boolean,
-  lay: Layout,
+  img: Image,
   work: string,
-  elfPath: string | null,
   tc: Toolchain,
   cases: readonly BenchCase[],
   opts: BenchOptions,
   t0: number,
 ): BenchRun {
+  const driver = buildDriver(img, work, tc, cases, opts);
+  const r = run(tc.run, simArgs(driver), { timeout: opts.timeoutMs ?? 900_000 });
+  return interpret(img, work, tc, cases, r, opts, t0);
+}
+
+/** Write the driver's generated sources for these cases into `work` and build it. */
+function buildDriver(img: Image, work: string, tc: Toolchain, cases: readonly BenchCase[], opts: BenchOptions): string {
+  const { window, isFx, lay } = img;
   writeFileSync(join(work, "bench.h"), benchHeader(window, isFx, cases, !!opts.torn, lay, !!opts.dump));
   const bytes = Array.from(lay.image, (v) => `0x${v.toString(16).padStart(2, "0")}`);
   writeFileSync(
@@ -415,9 +464,20 @@ function runImage(
     ],
     "building the device bench",
   );
-  const r = run(tc.run, [...region(NULL_PAGE), ...region(HOST), ...region(SLOT_REGION), driver], {
-    timeout: opts.timeoutMs ?? 900_000,
-  });
+  return driver;
+}
+
+/** A finished bench run's output: its results, findings and, when the simulator stopped, the crash. */
+function interpret(
+  img: Image,
+  work: string,
+  tc: Toolchain,
+  cases: readonly BenchCase[],
+  r: RunResult & { stallMs?: number },
+  opts: BenchOptions,
+  t0: number,
+): BenchRun {
+  const { name, slot, isFx, elf: elfPath } = img;
   writeFileSync(
     join(work, "output.txt"),
     opts.dump ? r.stdout.replace(/^A .*\n/gm, "") + r.stderr : r.stdout + r.stderr,
@@ -444,11 +504,15 @@ function runImage(
   }
 
   let crash: BenchResult["crash"] = null;
+  const block = parsed.block === null ? {} : { block: parsed.block };
   if (r.timedOut) {
     crash = {
-      message: `the simulator did not finish in ${Math.round((opts.timeoutMs ?? 900_000) / 1000)} s (an endless loop?)`,
+      message: r.stallMs
+        ? `the simulator printed nothing for ${Math.round(r.stallMs / 1000)} s (an endless loop?)`
+        : `the simulator did not finish in ${Math.round((opts.timeoutMs ?? 900_000) / 1000)} s (an endless loop?)`,
       case: caseName(parsed.started ?? undefined),
       torn: !!parsed.torn,
+      ...block,
     };
   } else if (parsed.errors.length) {
     throw new Error(`${name}: ${parsed.errors.join("; ")}`);
@@ -476,6 +540,7 @@ function runImage(
       message: `${what}${parsed.torn ? ", rendering a state onNoteOn had only partly written" : ""}${!exc && !sig && lastLine ? ` (${lastLine.trim()})` : ""}`,
       case: caseName(parsed.started ?? undefined),
       torn: !!parsed.torn,
+      ...block,
     };
   }
 
@@ -492,6 +557,7 @@ function runImage(
     callbackCycles: k.cb ?? 0,
     outHash: k.out ?? 0,
     ...(opts.dump ? { audio: joinBlocks(parsed.audio.get(i) ?? []) } : {}),
+    ...(parsed.soaks.has(i) ? { soak: soakStats(parsed.soaks.get(i)!) } : {}),
   }));
   const stacks: Record<string, number> = {};
   for (const [k, name] of [
@@ -513,5 +579,140 @@ function runImage(
     findings,
     crash,
     seconds: (Date.now() - t0) / 1000,
+  };
+}
+
+/** A soak case's "S" line. */
+export function soakStats(k: Record<string, number>): SoakStats {
+  return {
+    seed: k.seed ?? 0,
+    blocks: k.blocks ?? 0,
+    notes: k.notes ?? 0,
+    steals: k.steals ?? 0,
+    torn: k.torn ?? 0,
+    render: {
+      cycles: k.rmax ?? 0,
+      block: k.rblock ?? 0,
+      voice: k.rvoice ?? 0,
+      track: k.rtrack ?? 0,
+      params: Array.from({ length: 18 }, (_, i) => k[`w${String.fromCharCode(97 + i)}`] ?? 0),
+    },
+    block: { cycles: k.bmax ?? 0, block: k.bblock ?? 0, voices: k.bvoices ?? 0 },
+  };
+}
+
+/** Run a program, killing it when it prints nothing for `stallMs` (an endless loop): `timedOut` then. */
+function runWatched(cmd: string, args: string[], stallMs: number): Promise<RunResult & { stallMs: number }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const out: string[] = [];
+    const err: string[] = [];
+    let timedOut = false;
+    let timer: NodeJS.Timeout;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      }, stallMs);
+    };
+    arm();
+    child.stdout.setEncoding("utf8").on("data", (d: string) => {
+      out.push(d);
+      arm();
+    });
+    child.stderr.setEncoding("utf8").on("data", (d: string) => err.push(d));
+    child.on("error", (e) => err.push(String(e)));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? (timedOut ? 124 : 1), stdout: out.join(""), stderr: err.join(""), timedOut, stallMs });
+    });
+  });
+}
+
+export interface SoakOptions {
+  /** Simulators running at once, one case each. */
+  jobs: number;
+  slot?: number;
+  /** -D macros for the engine's build (a diagnostic build). */
+  defines?: readonly string[];
+  /** A case that prints nothing for this long is stopped as a hang (default 120 s). */
+  stallMs?: number;
+  /** Called as each case ends, in the order they end. */
+  onCase?: (index: number, run: BenchRun) => void;
+}
+
+/** A soak run: every case's run merged, and every crash (a soak goes on past one). */
+export interface SoakResult extends BenchResult {
+  /** Every case that stopped, with its seed. */
+  crashes: Array<NonNullable<BenchRun["crash"]> & { seed: number }>;
+  jobs: number;
+}
+
+/** The soak (opz crashcheck --soak): the engine built once, each case in its own simulator, `jobs` at a time, each
+ * case's driver in a work directory of its job (`build/bench/soak-jN`). */
+export async function runSoak(
+  e: EngineDir,
+  tc: Toolchain,
+  cases: readonly BenchCase[],
+  opts: SoakOptions,
+): Promise<SoakResult> {
+  const t0 = Date.now();
+  const build = deviceBuild(e, tc, opts.slot, opts.defines, benchBuildDir(e));
+  if (!build.report.ok)
+    throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
+  const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
+  const lay = layout(blocksFromElf(elf), build.window.base, build.window.size);
+  const img: Image = {
+    name: e.name,
+    slot: build.slot,
+    window: build.window,
+    isFx: e.kind === "fx",
+    lay,
+    elf: build.elf,
+  };
+  const runs: BenchRun[] = new Array(cases.length);
+  const jobs = Math.max(1, Math.min(opts.jobs, cases.length));
+  let next = 0;
+  const worker = async (j: number) => {
+    const work = join(e.build, "bench", `soak-j${j}`);
+    mkdirSync(work, { recursive: true });
+    while (next < cases.length) {
+      const i = next++;
+      const t = Date.now();
+      const driver = buildDriver(img, work, tc, [cases[i]!], { torn: true });
+      const r = await runWatched(tc.run, simArgs(driver), opts.stallMs ?? 120_000);
+      runs[i] = interpret(img, work, tc, [cases[i]!], r, { torn: true }, t);
+      opts.onCase?.(i, runs[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, (_, j) => worker(j)));
+
+  const findings: Finding[] = [];
+  const seen = new Set<string>();
+  const stacks: Record<string, number> = {};
+  for (const r of runs) {
+    for (const f of r.findings) {
+      const key = `${f.check}/${f.function}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push(f);
+    }
+    for (const [k, v] of Object.entries(r.stacks)) stacks[k] = Math.max(stacks[k] ?? 0, v);
+  }
+  const crashes = runs.flatMap((r, i) => (r.crash ? [{ ...r.crash, seed: cases[i]!.soak?.seed ?? 0 }] : []));
+  return {
+    slot: build.slot,
+    initModuleCycles: Math.max(...runs.map((r) => r.initModuleCycles)),
+    memRequest: runs[0]?.memRequest ?? 0,
+    cases: runs.flatMap((r) => r.cases),
+    stacks,
+    scratch: Math.max(...runs.map((r) => r.scratch)),
+    findings,
+    crash: crashes[0] ?? null,
+    crashes,
+    jobs,
+    seconds: (Date.now() - t0) / 1000,
+    build,
   };
 }

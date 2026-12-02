@@ -299,6 +299,22 @@ tape plays its cases on track 10; one offered only on master on track 11, as the
 write through it hits the unmapped NULL page), the result read back from `in` (hashed instead of `out`, and not
 checked as read-only), and its pool guarded at master's 16 KB.
 
+**The soak.** `opz crashcheck … --soak BLOCKS [--seed S] [--jobs N]` replaces the cases with random ones, for a freeze
+no case reproduces (a hang: the audio interrupt never returns, the OP-Z buzzes, no log). The driver (`run_soak`) draws
+every event from the case's seed (xorshift32): all 18 bytes latched at once, single bytes, raw words anywhere in
+0..0x7FFFFFFF (the LFO), knobs turning at any speed (sustain one time in four), note-ons on random voices (a busy one
+fades first, as the OS's steal, and its note starts once it is idle), note-offs (some twice), glides without a
+note-on, pitch words up to 0xB66E2BE5 with any slope, and one note-on in eight followed by renders on its half-written
+states. Effects get notes, the OS's re-sends, bend extremes, a loud or silent input, plug re-selects and pool wipes.
+Every check of a case runs on every call. Cases are 20,000 blocks, case i on seed S + i; its tracks and starting
+preset come from the seed too (`soakCases` in `cases.ts`): an instrument plays on one of its tracks with that track's
+voices, or on all of them at once, their voices sharing the engine's statics as on the OP-Z. Each case runs in its
+own simulator, N at a time (default: half the cores; `build/bench/soak-jN/`). A "P" line every 256 blocks shows the
+case is alive: one silent for 2 minutes is stopped as a hang, after its last block printed. The report names the
+costliest render call (cycles, block, voice, track, the parameter bytes then) and block, the totals (notes, steals,
+renders on half-written states), and a replay command: `--soak B --seed S --jobs 1` plays the first B blocks of seed
+S's case again, bit for bit. A ph3-sized synth soaks about 300 blocks a second per job.
+
 **Pool traffic.** The simulator times no memory, and an effect's `memRequest` pool is in the OP-Z's external memory.
 For effects, `opz cycles` also builds the engine natively with `-fsanitize=thread` and no sanitizer runtime
 (`make -C dev/sim pool`): every load and store calls `pool/pool.c`'s counters, which count the accesses and distinct
@@ -309,7 +325,7 @@ callback, which costs far more on the OP-Z than here. The C build counts, not ve
 NEON's interleaving stores): an asm kernel touches the same lines in fewer, wider accesses. (`bfin-elf-run --trace-core` can't count them: it misses
 the loads and stores of parallel bundles.)
 
-**Diagnostic builds.** `opz build` and `opz cycles` take `--define NAME[=VALUE]` (repeatable): a C macro for a
+**Diagnostic builds.** `opz build`, `opz cycles` and `opz crashcheck` take `--define NAME[=VALUE]` (repeatable): a C macro for a
 variant of the engine (an asm path off, a key forced, a meter), built and timed as the real one; the pool counter
 gets it too.
 

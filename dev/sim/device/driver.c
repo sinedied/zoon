@@ -54,6 +54,8 @@ typedef struct BenchCase {
                                        onNoteOn(OPZ_NOTE_PLUG_SWITCH), as the OS's FX plug switch */
     uint32_t p_raw[2];
     const uint32_t *stream;
+    uint32_t soak_seed;             /* > 0: a soak case (run_soak): `blocks` blocks of random events from this seed */
+    uint8_t soak_track[MAX_VOICES]; /* a soak case's track for each of its nvoices voices */
 } BenchCase;
 
 #include "bench.h"
@@ -909,6 +911,331 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
     line_end();
 }
 
+/* ---- the soak (opz crashcheck --soak) ---------------------------------------------------------------------------
+ * A case of random events drawn from its seed, so a seed replays exactly: latches (all 18 bytes at once), single bytes,
+ * raw words anywhere in 0..0x7FFFFFFF (the LFO), knobs turning at any speed (sustain one time in four), note-ons on
+ * random voices (a busy one fades first, as the OS's steal: the note starts once it is idle), note-offs (some
+ * doubled), glides without a note-on and pitch words up to 0xB66E2BE5 with any slope; one note-on in eight also
+ * renders the half-written states. Instruments play on one track or several (their voices share the engine's
+ * statics, as on the OP-Z). Effects: notes and the OS's re-sends, the bend, a loud or silent input, plug re-selects
+ * and pool wipes. Every check of a case runs on every call; a "P" line every 256 blocks tells where a hang stopped,
+ * the "S" line the costliest call and block. */
+
+static uint32_t s_rng = 1;
+
+static uint32_t rnd(void)   /* xorshift32 */
+{
+    uint32_t x = s_rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return s_rng = x;
+}
+
+static uint32_t rnd_n(uint32_t n) { return (uint32_t)(((uint64_t)rnd() * n) >> 32); }
+
+/* A byte, one time in four 0 or 255. */
+static uint32_t rnd_byte(void)
+{
+    uint32_t x = rnd();
+    return (x & 3) ? (x >> 8) & 255u : (x & 4) ? 255u : 0u;
+}
+
+/* render's pitch word for a note: notes 120..131 shifted down by octaves. */
+static uint32_t note_pitch(uint32_t n)
+{
+    static const uint32_t top[12] = { 815363807u,  863847862u,  915214929u,  969636441u,  1027294024u, 1088380105u,
+                                      1153098554u, 1221665363u, 1294309365u, 1371273005u, 1452813141u, 1539201906u };
+    n &= 127;
+    return top[n % 12] >> (10 - n / 12);
+}
+
+typedef struct KnobTurn {
+    uint8_t on, param;
+    int16_t value, speed;
+    uint16_t left;
+} KnobTurn;
+
+static uint8_t s_vnote[MAX_VOICES], s_vvel[MAX_VOICES], s_vglide[MAX_VOICES];
+static int32_t s_vslope[MAX_VOICES];
+
+static void soak_params(uint32_t r, KnobTurn *turn)
+{
+    if ((r & 127) == 0)
+        for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params[i] = opz_param_from_byte((uint8_t)rnd_byte());
+    else if ((r & 15) == 1) s_params[rnd_n(OPZ_NUM_PARAMS)] = opz_param_from_byte((uint8_t)rnd_byte());
+    if (((r >> 7) & 31) == 0) s_params[rnd_n(12)] = rnd() & 0x7fffffffu;
+    for (int k = 0; k < 2; k++) {
+        KnobTurn *t = &turn[k];
+        if (!t->on) {
+            if (((r >> 12) & 31) != (uint32_t)k) continue;
+            t->on = 1;
+            t->param = (rnd() & 3) == 0 ? OPZ_P_SUSTAIN : (uint8_t)rnd_n(12);
+            t->value = (int16_t)((s_params[t->param] >> 23) & 255);
+            t->speed = (int16_t)(1 + rnd_n(40));
+            if (rnd() & 1) t->speed = (int16_t)-t->speed;
+            t->left = (uint16_t)(8 + rnd_n(200));
+        }
+        int v = t->value + t->speed;
+        if (v < 0 || v > 255) {
+            t->speed = (int16_t)-t->speed;
+            v = v < 0 ? -v : 510 - v;
+        }
+        t->value = (int16_t)v;
+        s_params[t->param] = opz_param_from_byte((uint8_t)v);
+        if (!--t->left) t->on = 0;
+    }
+}
+
+/* A note-on, renders on its half-written states one time in eight. */
+static void soak_note_on(const BenchCase *c, int v, uint32_t note, uint32_t vel, const uint32_t *params, Stat *on,
+                         uint32_t *torn)
+{
+    uint32_t dt;
+    int tear = BENCH_TORN && (rnd() & 7) == 0;
+    if (tear)
+        for (int i = 0; i < STATE_WORDS; i++) s_before[i] = s_state[v][i];
+    call(E_ON, f_note_on, note, vel, (uint32_t)s_state[v], (uint32_t)params, 0, 0, v, &dt);
+    stat_add(on, dt);
+    if (tear) {
+        torn_states(c, s_state[v], 2);
+        (*torn)++;
+    }
+}
+
+__attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
+{
+    Stat all, block, on, off, ini;
+    stat_reset(&all);
+    stat_reset(&block);
+    stat_reset(&on);
+    stat_reset(&off);
+    stat_reset(&ini);
+    uint32_t dt, active_blocks = 0, notes = 0, steals = 0, torn = 0;
+    uint32_t rmax = 0, rblock = 0, rvoice = 0, bmax = 0, bblock = 0, bvoices = 0, rwords[OPZ_NUM_PARAMS];
+    s_case = (uint32_t)idx;
+    s_out_hash = 2166136261u;
+    s_rng = c->soak_seed * 2654435761u ^ 0x9e3779b9u;
+    if (!s_rng) s_rng = 1;
+    for (int i = 0; i < 8; i++) rnd();
+    seq_reset((int)(c->soak_seed % 3));
+    s_master = ENGINE_IS_FX && c->track == OPZ_TRACK_MASTER;
+    if (ENGINE_IS_FX) {
+        uint32_t pool = c->track == OPZ_TRACK_MASTER ? OPZ_MASTER_POOL_BYTES
+                        : c->track == OPZ_TRACK_FX2  ? OPZ_FX2_POOL_BYTES
+                                                     : OPZ_FX1_POOL_BYTES;
+        s_fx_len = ((s_fx_mem < pool ? s_fx_mem : pool) + 3) & ~3u;
+        uint32_t guard = (uint32_t)FX_MEM + s_fx_len;
+        if (guard != s_fx_guard) {
+            s_fx_guard = guard;
+            paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
+        }
+    }
+    for (int e = 0; e <= E_COUNT; e++) s_reported[e] = 0;
+    put("C");
+    kv("case", (uint64_t)idx);
+    line_end();
+
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) s_params[i] = opz_param_from_byte(c->params[i]);
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) rwords[i] = s_params[i];
+    int nv = ENGINE_IS_FX ? 1 : c->nvoices;
+    s_cb_cycles = 0;
+    paint(s_scratch, sizeof s_scratch / 4, SCRATCH_PAINT);
+    zero(s_pending, sizeof s_pending);
+    for (int v = 0; v < nv; v++) {
+        zero(s_state[v], 4 * STATE_WORDS);
+        paint(&s_state[v][STATE_WORDS], GUARD_WORDS, PAINT);
+        zero(&s_env[v].e, sizeof(Env));
+        env_idle(&s_env[v].e);
+        paint(s_env[v].guard, GUARD_WORDS, PAINT);
+        call(E_INIT, f_init, (uint32_t)s_state[v], ENGINE_IS_FX ? c->track : c->soak_track[v], 0,
+             ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
+             (uint32_t)s_scratch, 0, v, &dt);
+        stat_add(&ini, dt);
+        if (ENGINE_IS_FX) {
+            call(E_ON, f_note_on, OPZ_NOTE_PLUG_SWITCH, 100, (uint32_t)s_state[v], (uint32_t)s_params, 0, 0, v, &dt);
+            stat_add(&on, dt);
+        }
+        s_pitch[v] = note_pitch(60);
+        s_vslope[v] = 0;
+        s_vglide[v] = 0;
+    }
+
+    KnobTurn turn[2] = { { 0 } };
+    uint32_t bend = 0, fx_note = 60;
+    int loud = 0, quiet = 0, wipe_left = 0;
+    for (int b = 0; b < c->blocks; b++) {
+        if (b) seq_advance();
+        if (b && (b & 255) == 0) {
+            put("P");
+            kv("case", (uint64_t)idx);
+            kv("block", (uint64_t)b);
+            line_end();
+        }
+        if ((b & 1023) == 1023) check_case();
+        uint32_t r = rnd();
+        soak_params(r, turn);
+        uint32_t total = 0, nact = 0;
+
+        if (ENGINE_IS_FX) {
+            uint32_t r2 = rnd();
+            if (((r >> 17) & 15) == 0) {   /* a note on the FX track */
+                fx_note = rnd() & 127;
+                soak_note_on(c, 0, fx_note, 1 + rnd_n(127), s_params, &on, &torn);
+                notes++;
+            }
+            if (((r >> 21) & 15) == 0) {   /* the OS re-sends a held note: velocity 0, no params */
+                call(E_ON, f_note_on, fx_note, 0, (uint32_t)s_state[0], 0, 0, 0, 0, &dt);
+                stat_add(&on, dt);
+            }
+            if (((r >> 25) & 31) == 0) {
+                call(E_OFF, f_note_off, fx_note, (uint32_t)s_state[0], 0, 0, 0, 0, 0, &dt);
+                stat_add(&off, dt);
+            }
+            if ((r2 & 511) == 0) {   /* the plug selected again: another plug's leftovers, init, onNoteOn(255) */
+                for (int i = 0; i < STATE_WORDS; i++) s_state[0][i] = s_junk = s_junk * 1664525u + 1013904223u;
+                for (uint32_t i = 0; i < s_fx_len / 4; i++) FX_MEM[i] = s_junk = s_junk * 1664525u + 1013904223u;
+                call(E_INIT, f_init, (uint32_t)s_state[0], c->track, 0, (uint32_t)FX_MEM, (uint32_t)s_scratch, 0, 0,
+                     &dt);
+                stat_add(&ini, dt);
+                call(E_ON, f_note_on, OPZ_NOTE_PLUG_SWITCH, 100, (uint32_t)s_state[0], (uint32_t)s_params, 0, 0, 0,
+                     &dt);
+                stat_add(&on, dt);
+            }
+            if (!wipe_left && ((r2 >> 9) & 1023) == 0) wipe_left = 1 + (int)rnd_n(4);
+            if (wipe_left) {   /* the OS's pool clear, front to back over 1..4 blocks */
+                zero(FX_MEM, (s_fx_len >> (wipe_left - 1)) & ~3u);
+                wipe_left--;
+            }
+            if (((r2 >> 19) & 63) == 0) loud = !loud;
+            if (!quiet && ((r2 >> 25) & 31) == 0) quiet = 1 + (int)rnd_n(64);
+            if ((r2 >> 30) == 0 && (rnd() & 7) == 0) {
+                uint32_t x = rnd();
+                bend = (x & 3) == 0 ? 0x80000000u : (x & 3) == 1 ? 0x7fffffffu : (x & 3) == 2 ? 0 : rnd();
+            }
+            fill_input(b, loud);
+            if (quiet) {
+                zero(s_in, sizeof s_in);
+                quiet--;
+            }
+            for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_in_copy[i] = s_in[i];
+            call(E_RENDER, f_render, (uint32_t)s_params, bend, (uint32_t)s_state[0], (uint32_t)s_in,
+                 s_master ? 0 : (uint32_t)s_out, Q31_ONE, 0, &dt);
+            if (s_master)
+                for (int i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) s_out[i] = s_in[i];
+            stat_add(&all, dt);
+            total = dt;
+            nact = 1;
+            if (dt > rmax) {
+                rmax = dt, rblock = (uint32_t)b, rvoice = 0;
+                for (int i = 0; i < OPZ_NUM_PARAMS; i++) rwords[i] = s_params[i];
+            }
+        } else {
+            int drum = c->track < 4;
+            if (((r >> 17) & 7) == 0) {   /* a note-on: a free voice now, a busy one after its fade (a steal) */
+                int v = (int)rnd_n((uint32_t)nv);
+                uint32_t x = rnd();
+                s_vnote[v] = (uint8_t)((x & 3) ? 36 + (x >> 8) % 61 : (x >> 8) & 127);
+                s_vvel[v] = (uint8_t)(((x >> 16) & 3) == 0 ? 127 : ((x >> 16) & 3) == 1 ? 100 : 1 + (x >> 20) % 127);
+                Env *e = &s_env[v].e;
+                if (e->stage != OPZ_STAGE_IDLE && !s_pending[v]) {
+                    e->stage = OPZ_STAGE_FADE;
+                    e->coef = 0x7f000000;
+                    e->step = -(int32_t)(((int64_t)(e->level < 0 ? 0 : e->level) * 8388607) >> 31);
+                    e->release = 0;
+                    e->gate = 0;
+                    steals++;
+                }
+                s_pending[v] = 1;
+            }
+            if (((r >> 20) & 7) == 0) {   /* a note-off, now and then twice (the OS under overload) */
+                int v = (int)rnd_n((uint32_t)nv);
+                if (s_env[v].e.gate)
+                    for (int k = 0; k < ((rnd() & 7) == 0 ? 2 : 1); k++) {
+                        s_env[v].e.release = 1, s_env[v].e.gate = 0;
+                        call(E_OFF, f_note_off, s_vnote[v], (uint32_t)s_state[v], 0, 0, 0, 0, v, &dt);
+                        stat_add(&off, dt);
+                    }
+            }
+            if (((r >> 23) & 15) == 0) {   /* a glide (legato: no note-on) or an extreme pitch */
+                int v = (int)rnd_n((uint32_t)nv);
+                uint32_t target = (rnd() & 7) == 0 ? rnd_n(0xB66E2BE5u) : drum ? 408u + rnd_n(2158) : note_pitch(rnd_n(128));
+                s_vglide[v] = (uint8_t)(1 + rnd_n(32));
+                s_vslope[v] = (int32_t)(((int64_t)target - (int64_t)s_pitch[v]) / (64 * (int32_t)s_vglide[v]));
+                if ((rnd() & 3) == 0) s_pitch[v] = target, s_vslope[v] = (int32_t)rnd() >> (8 + rnd_n(24));
+            }
+            for (int v = 0; v < nv; v++) {
+                if (!s_pending[v] || s_env[v].e.stage != OPZ_STAGE_IDLE) continue;
+                host_note_on(v);
+                s_pitch[v] = drum ? 1024u : note_pitch(s_vnote[v]);
+                s_vslope[v] = 0;
+                s_vglide[v] = 0;
+                soak_note_on(c, v, s_vnote[v], s_vvel[v], s_params, &on, &torn);
+                s_pending[v] = 0;
+                notes++;
+            }
+            zero(s_out, sizeof s_out);
+            for (int v = 0; v < nv; v++) {
+                if (s_env[v].e.stage == OPZ_STAGE_IDLE) continue;
+                call(E_RENDER, f_render, (uint32_t)s_out, s_pitch[v], (uint32_t)s_vslope[v], (uint32_t)s_state[v],
+                     (uint32_t)s_params, (uint32_t)&s_env[v].e, v, &dt);
+                stat_add(&all, dt);
+                total += dt;
+                nact++;
+                if (dt > rmax) {
+                    rmax = dt, rblock = (uint32_t)b, rvoice = (uint32_t)v;
+                    for (int i = 0; i < OPZ_NUM_PARAMS; i++) rwords[i] = s_params[i];
+                }
+                if (s_vglide[v]) {
+                    int64_t p = (int64_t)s_pitch[v] + (int64_t)s_vslope[v] * OPZ_BLOCK_FRAMES;
+                    s_pitch[v] = p < 0 ? 0u : p > 0xB66E2BE5LL ? 0xB66E2BE5u : (uint32_t)p;
+                    if (!--s_vglide[v]) s_vslope[v] = 0;
+                }
+            }
+        }
+        if (nact) {
+            hash_out();
+            active_blocks++;
+            stat_add(&block, total);
+            if (total > bmax) bmax = total, bblock = (uint32_t)b, bvoices = nact;
+        }
+    }
+    check_case();
+
+    put("S");
+    kv("case", (uint64_t)idx);
+    kv("seed", c->soak_seed);
+    kv("blocks", (uint64_t)c->blocks);
+    kv("notes", notes);
+    kv("steals", steals);
+    kv("torn", torn);
+    kv("rmax", rmax);
+    kv("rblock", rblock);
+    kv("rvoice", rvoice);
+    kv("rtrack", ENGINE_IS_FX ? c->track : c->soak_track[rvoice]);
+    kv("bmax", bmax);
+    kv("bblock", bblock);
+    kv("bvoices", bvoices);
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
+        char k[4] = { 'w', (char)('a' + i), 0, 0 };
+        kv(k, rwords[i]);
+    }
+    line_end();
+    put("R");
+    kv("case", (uint64_t)idx);
+    kv("voices", (uint64_t)nv);
+    kv("blocks", active_blocks);
+    put_stat("render", &all);
+    put_stat("steady", &all);
+    put_stat("block", &block);
+    put_stat("on", &on);
+    put_stat("off", &off);
+    put_stat("init", &ini);
+    kv("cb", s_cb_cycles);
+    kv("out", s_out_hash);
+    line_end();
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < sizeof bench_fills / sizeof bench_fills[0]; i++)
@@ -965,7 +1292,10 @@ int main(void)
     s_fx_guard = (uint32_t)FX_MEM + ((mem + 3) & ~3u);
     paint((uint32_t *)s_fx_guard, GUARD_WORDS, PAINT);
 
-    for (unsigned i = 0; i < sizeof bench_cases / sizeof bench_cases[0]; i++) run_case((int)i, &bench_cases[i]);
+    for (unsigned i = 0; i < sizeof bench_cases / sizeof bench_cases[0]; i++) {
+        if (bench_cases[i].soak_seed) run_soak((int)i, &bench_cases[i]);
+        else run_case((int)i, &bench_cases[i]);
+    }
     report_stacks();
     put("D");
     line_end();

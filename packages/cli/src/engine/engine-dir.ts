@@ -111,6 +111,20 @@ export function fxTrack(e: EngineDir): number {
   return masterOnly(e) ? 11 : tapeOnly(e) ? 10 : 8;
 }
 
+/** Every track the OP-Z offers the engine on (its trackmask; the kind's tracks when it names none): the soak's. */
+export function offeredTracks(e: EngineDir): number[] {
+  const mask = Number(e.manifest.plug?.trackmask ?? 0);
+  if (e.kind === "fx") {
+    const out = ([8, 9] as const).filter((t) => offeredOn(e, t)) as number[];
+    if (mask & 0x400) out.push(10);
+    if (mask & 0x800) out.push(11);
+    return out;
+  }
+  const own = e.kind === "drum" ? [0, 1, 2, 3] : [4, 5, 6, 7];
+  const given = own.filter((t) => mask & (1 << t));
+  return given.length ? given : own;
+}
+
 /** The track a scenario plays on when it names none. */
 export function defaultTrack(e: EngineDir): string {
   if (e.kind !== "fx") return e.kind === "drum" ? "kick" : "lead";

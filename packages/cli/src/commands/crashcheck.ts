@@ -1,16 +1,18 @@
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { type Preset, validatePresets } from "@zoon/core";
 import type { Command } from "../command.ts";
-import { type Finding, runBench } from "../engine/bench.ts";
-import { crashCases } from "../engine/cases.ts";
+import { type BenchRun, type Finding, runBench, runSoak, type SoakStats } from "../engine/bench.ts";
+import { crashCases, SOAK_CASE_BLOCKS, soakCases } from "../engine/cases.ts";
 import { benchBuildDir, deviceBuild } from "../engine/device.ts";
-import { fxTrack, loadEngine, readJson, rel } from "../engine/engine-dir.ts";
+import { fxTrack, loadEngine, offeredTracks, readJson, rel } from "../engine/engine-dir.ts";
 import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz crashcheck <engine-dir> [--full] [--static-only] [--toolchain DIR] [--json]
+const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N]] [--define NAME[=V]]...
+                       [--static-only] [--slot N] [--toolchain DIR] [--json]
 
 Look for what crashes or silently corrupts an OP-Z, on the engine's device build. An exception inside an engine
 reboots the OP-Z; a write outside its own memory, or a register the OS relies on left changed, corrupts it.
@@ -31,6 +33,16 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
   its state and pool, then init).
 
   --full            longer cases (64 blocks instead of 24)
+  --soak BLOCKS     instead of the cases, a soak: BLOCKS blocks of random events (latches, knobs turning at any speed,
+                    LFO words, note-ons and steals on random voices, note-offs, glides, extreme pitch; effects: notes,
+                    re-sends, bend, loud and silent input, plug re-selects, pool wipes), every check on every call.
+                    Cases of ${SOAK_CASE_BLOCKS} blocks, case i on seed S + i: instruments on one of their tracks or
+                    all at once (sharing the engine's statics), effects on one. Reports the costliest render and block
+                    with what to replay; a case that prints nothing for 2 minutes is stopped as a hang (an endless
+                    loop: what freezes an OP-Z)
+  --seed S          the soak's first seed (default 1): --soak B --seed S replays the first B blocks of seed S's case
+  --jobs N          soak cases run at once (default: half the cores)
+  --define NAME[=V] build the engine with -D NAME[=V] (a diagnostic build)
   --static-only     skip the simulator
   --slot N          link for another slot than plug.json's (SDK templates have none)
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
@@ -42,7 +54,7 @@ export default {
   summary: "look for what crashes an OP-Z: static checks and the device build under stress in bfin-elf-run",
   usage,
   run: (args) =>
-    guard(usage, () => {
+    guard(usage, async () => {
       const { values, positionals } = parse(
         args,
         {
@@ -51,6 +63,10 @@ export default {
           toolchain: { type: "string" },
           slot: { type: "string" },
           json: { type: "boolean" },
+          soak: { type: "string" },
+          seed: { type: "string" },
+          jobs: { type: "string" },
+          define: { type: "string", multiple: true },
         },
         1,
       );
@@ -59,6 +75,20 @@ export default {
       const slot = values.slot === undefined ? undefined : Number(values.slot);
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");
+      const soakBlocks = values.soak === undefined ? null : Number(values.soak);
+      if (soakBlocks !== null && (!Number.isInteger(soakBlocks) || soakBlocks < 1))
+        throw new UsageError("--soak needs a number of blocks");
+      if (soakBlocks !== null && (values.full || values["static-only"]))
+        throw new UsageError("--soak replaces --full's cases and needs the simulator");
+      if (soakBlocks === null && (values.seed !== undefined || values.jobs !== undefined))
+        throw new UsageError("--seed and --jobs go with --soak");
+      const seed = values.seed === undefined ? 1 : Number(values.seed);
+      if (!Number.isInteger(seed) || seed < 1 || seed + Math.ceil((soakBlocks ?? 0) / SOAK_CASE_BLOCKS) > 2 ** 32)
+        throw new UsageError("--seed must be a whole number from 1");
+      const jobs =
+        values.jobs === undefined ? Math.max(1, Math.floor(availableParallelism() / 2)) : Number(values.jobs);
+      if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError("--jobs must be a number from 1");
+      const defines = values.define ?? [];
       const tc = requireToolchain(values.toolchain, !values["static-only"]);
       const presetsFile = join(e.dir, typeof e.manifest.presets === "string" ? e.manifest.presets : "presets.json");
       let presets: Preset[] = [];
@@ -79,17 +109,45 @@ export default {
       let divisions: Record<string, string[]> = {};
       let callbacks: string[] = [];
 
-      const allCases = crashCases(e.kind, presets, !values.full, fxTrack(e));
+      const allCases =
+        soakBlocks === null
+          ? crashCases(e.kind, presets, !values.full, fxTrack(e))
+          : soakCases(e.kind, offeredTracks(e), soakBlocks, seed, presets);
+      let soak: ReturnType<typeof soakSummary> | null = null;
+      let crashes: Array<NonNullable<BenchRun["crash"]> & { seed?: number }> = [];
       if (values["static-only"]) {
-        const b = deviceBuild(e, tc, slot, [], benchBuildDir(e));
+        const b = deviceBuild(e, tc, slot, defines, benchBuildDir(e));
         if (!b.report.ok) throw new Error(`the device build does not verify:\n${b.report.errors.join("\n")}`);
         usedSlot = b.slot;
         const st = staticChecks(readFileSync(b.lst, "utf8"));
         ({ stack, divisions, callbacks } = st);
         findings.push(...st.findings);
       } else {
-        const r = runBench(e, tc, allCases, { torn: true, slot });
+        const progress = (i: number, run: BenchRun) => {
+          if (values.json) return;
+          const c = run.cases[0];
+          const s = c?.soak;
+          const what = run.crash
+            ? `STOPPED${run.crash.block === undefined ? "" : ` after block ${run.crash.block}`}: ${run.crash.message}`
+            : s
+              ? `${s.notes} notes, costliest render ${(s.render.cycles / 64).toFixed(1)} cycles/sample (block ${s.render.block})`
+              : "no report";
+          console.log(`  ${allCases[i]!.name}: ${what} [${run.seconds.toFixed(0)} s]`);
+        };
+        if (soakBlocks !== null && !values.json)
+          console.log(
+            `${e.name}: soaking ${soakBlocks} blocks in ${allCases.length} case(s), seeds ${seed}-${seed + allCases.length - 1}, ${Math.min(jobs, allCases.length)} at a time`,
+          );
+        const soaked =
+          soakBlocks === null ? null : await runSoak(e, tc, allCases, { jobs, slot, defines, onCase: progress });
+        const r = soaked ?? runBench(e, tc, allCases, { torn: true, slot, defines });
         usedSlot = r.build.slot;
+        crashes = soaked ? soaked.crashes : r.crash ? [r.crash] : [];
+        if (soakBlocks !== null)
+          soak = soakSummary(
+            r.cases.flatMap((c) => (c.soak ? [c.soak] : [])),
+            r.cases,
+          );
         const st = staticChecks(readFileSync(r.build.lst, "utf8"));
         ({ stack, divisions, callbacks } = st);
         findings.push(...st.findings, ...r.findings);
@@ -98,13 +156,18 @@ export default {
         crash = r.crash;
         cases = r.cases.length;
         seconds = r.seconds;
-        if (crash) {
+        for (const c of crashes) {
+          const hang = /endless loop/.test(c.message);
           findings.push({
             level: "error",
-            check: "crash",
+            check: hang ? "hang" : "crash",
             function: "",
-            case: crash.case ?? "",
-            detail: `${crash.message}: on the device this reboots the OP-Z`,
+            case: c.case ?? "",
+            detail:
+              `${c.message}${c.block === undefined ? "" : ` (after block ${c.block})`}: on the device this ${hang ? "freezes" : "reboots"} the OP-Z` +
+              (c.seed
+                ? `; replay: opz crashcheck ${rel(e.dir)} --soak ${(c.block ?? 0) + 256} --seed ${c.seed} --jobs 1`
+                : ""),
           });
         }
         for (const [fn, n] of Object.entries(used)) {
@@ -146,6 +209,7 @@ export default {
               callbacks,
               findings,
               crash,
+              ...(soak ? { soak: { blocks: soakBlocks, seed, jobs, ...soak, crashes } } : {}),
             },
             null,
             2,
@@ -153,9 +217,28 @@ export default {
         );
       } else {
         const verdict = errors ? "FAIL" : warnings ? "ok, with warnings" : "ok";
-        console.log(
-          `${e.name} (slot ${usedSlot}): ${verdict}: ${errors} error(s), ${warnings} warning(s)${values["static-only"] ? " (static only)" : `, ${cases} of ${allCases.length} cases run in ${seconds.toFixed(1)} s`}`,
-        );
+        const ran = values["static-only"]
+          ? " (static only)"
+          : soak
+            ? `, soak of ${soakBlocks} blocks: ${cases} of ${allCases.length} cases in ${seconds.toFixed(1)} s`
+            : `, ${cases} of ${allCases.length} cases run in ${seconds.toFixed(1)} s`;
+        console.log(`${e.name} (slot ${usedSlot}): ${verdict}: ${errors} error(s), ${warnings} warning(s)${ran}`);
+        if (soak?.render) {
+          const r = soak.render;
+          console.log(
+            `  costliest render: ${r.cycles} cycles, ${(r.cycles / 64).toFixed(1)} cycles/sample (seed ${r.seed}, block ${r.block}, ` +
+              `voice ${r.voice}${e.kind === "fx" ? "" : ` on track ${r.track}`}); replay: --soak ${r.block + 1} --seed ${r.seed} --jobs 1`,
+          );
+          console.log(`    its parameter bytes: ${r.params.map((w) => (w >>> 23) & 255).join(" ")}`);
+          const b = soak.block!;
+          console.log(
+            `  costliest block: ${b.cycles} cycles, ${(b.cycles / 64).toFixed(1)} cycles/sample over ${b.voices} voice(s) (seed ${b.seed}, block ${b.block})`,
+          );
+          console.log(
+            `  mean render ${soak.meanRender.toFixed(1)} cycles/sample; ${soak.notes} notes, ${soak.steals} steals, ` +
+              `${soak.torn} note-ons rendered half-written`,
+          );
+        }
         const fns = [...new Set([...Object.keys(stack), ...Object.keys(used)])];
         console.log(
           `  stack bytes (static worst case / used): ${fns
@@ -182,3 +265,21 @@ export default {
       return errors ? EXIT.failed : EXIT.ok;
     }),
 } satisfies Command;
+
+/** The soak's totals over its cases: the costliest render and block of all, with their seeds. */
+function soakSummary(stats: readonly SoakStats[], cases: readonly { render: { n: number; sum: number } }[]) {
+  const top = <T extends { cycles: number }>(pick: (s: SoakStats) => T) =>
+    stats.reduce<(T & { seed: number }) | null>((best, s) => {
+      const x = pick(s);
+      return !best || x.cycles > best.cycles ? { ...x, seed: s.seed } : best;
+    }, null);
+  const n = cases.reduce((a, c) => a + c.render.n, 0);
+  return {
+    notes: stats.reduce((a, s) => a + s.notes, 0),
+    steals: stats.reduce((a, s) => a + s.steals, 0),
+    torn: stats.reduce((a, s) => a + s.torn, 0),
+    meanRender: n ? cases.reduce((a, c) => a + c.render.sum, 0) / n / 64 : 0,
+    render: top((s) => s.render),
+    block: top((s) => s.block),
+  };
+}

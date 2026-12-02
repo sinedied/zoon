@@ -58,8 +58,12 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    a **pool** line (the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time)
    and a **pool writes** line: over 16 KB of lines written in one block, the first ones after `init` included, fails.
    That is a bulk clear or copy in `renderFX` (`space` clearing 64 KB a block hung an OP-Z): clear in `init`, up to an
-   FX2 pool, as TE's reverbs do, or read lines as silence until written (dev/docs/cpu.md § Effects' memory). Exit code 3 = no
-   toolchain: run `dev/toolchain/setup.sh` once (~6 min), then retry.
+   FX2 pool, as TE's reverbs do, or read lines as silence until written (dev/docs/cpu.md § Effects' memory).
+   **A freeze no case reproduces** (buzz, frozen unit, no log: a hang, never a crash): soak it,
+   `npm run opz -- crashcheck engines/<name> --soak 1000000` (random latches, knobs, steals, glides and half-written
+   states on every track at once, every check on every call; a case that stops printing is a hang). It reports the
+   costliest render and block with a `--soak B --seed S` replay; force each mode in a copy as for `cycles`
+   (dev/sim/README.md § The soak). Exit code 3 = no toolchain: run `dev/toolchain/setup.sh` once (~6 min), then retry.
 7. **Try it on an OP-Z (only if the user asks):** `npm run opz -- build engines/<name>`, then `npm run dev`: the dev
    app embeds engines from `build/`. Back up (device page), then install it from the sounds below. Tell
    the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
