@@ -75,6 +75,7 @@ check arp_swing "$F/good_sine.dylib" tests/arp_swing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
 check chain_fx "$F/good_sine.dylib" tests/chain_fx.scn 0
 check chain_fx_bad "$F/good_sine.dylib" tests/chain_fx_bad.scn 1
+check fx_note_timing "$F/good_sine.dylib" tests/fx_note_timing.scn 0
 check fx_chain "$F/fx_passthrough.dylib" tests/fx_chain.scn 0
 check fx_source "$F/fx_passthrough.dylib" tests/fx_source.scn 0 --source "$F/good_sine.dylib"
 check fx_source_missing "$F/fx_passthrough.dylib" tests/fx_source_dir.scn 1

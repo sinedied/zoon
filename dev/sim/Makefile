@@ -80,9 +80,9 @@ $(BUILD)/templates/%.dylib: ../sdk/templates/%/engine.c $(wildcard $(SDK)/*.h)
 	$(CC) $(ENGINE_CFLAGS) $(ENGINE_LDFLAGS) -o $@ $<
 	$(call LINK_CHECK,$@)
 
-$(BUILD)/fxmodels: tests/fxmodels.c src/fdn.c src/host.h $(wildcard $(SDK)/*.h)
+$(BUILD)/fxmodels: tests/fxmodels.c src/fdn.c src/fxmodel.c src/callbacks.c src/host.h $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxmodels.c src/fdn.c -lm
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxmodels.c src/fdn.c src/fxmodel.c src/callbacks.c -lm
 
 $(BUILD)/arpmodel: tests/arpmodel.c src/arp.c src/host.h $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)

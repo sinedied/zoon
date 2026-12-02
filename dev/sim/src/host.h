@@ -394,9 +394,11 @@ void sim_dc_block(SimDc *s, fract32 *buf);
 void sim_master_reset(SimMaster *m);
 void sim_master_render(SimMaster *m, const uint32_t *params, fract32 *main_mix);
 void sim_delay_reset(SimDelay *s);
-void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
+void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, fract32 bend, const fract32 *in, fract32 *out,
+                      fract32 gain);
 void sim_reverb_reset(SimReverb *s);
-void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain);
+void sim_reverb_render(SimReverb *s, const uint32_t *params, fract32 bend, const fract32 *in, fract32 *out,
+                       fract32 gain);
 void sim_fdn_reset(SimFdn *s);
 void sim_fdn_render(SimFdn *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain);
 void sim_dist_reset(SimDist *s);

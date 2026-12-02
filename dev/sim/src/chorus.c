@@ -4,9 +4,10 @@
  * "Master"): the same structure, delays, LFOs and parameter laws, our own code.
  *
  * chorus2: one line per input channel (L into A, R into B), each high-passed (784 Hz), x 1.4 and soft-clipped
- * (1.5v - 0.5v^3) on the way in, read with linear interpolation 33.87 ms x (1 +/- depth x tri) late, the two lines
- * moving in opposite directions on one triangle LFO (P1: 0.041 .. 0.657 Hz; P2: depth 0.05 .. 1). The outputs are
- * cross-mixed and inverted: L = -(0.126 A + 0.874 B), R = -(0.874 A + 0.126 B). Wet only, no feedback.
+ * (1.5v - 0.5v^3) on the way in, read with linear interpolation 33.87 ms x (1 +/- depth x tri) late (down to 0 at full
+ * depth: the line's oldest sample), the two lines moving in opposite directions on one triangle LFO (P1: 0.041 ..
+ * 0.657 Hz; P2: depth 0.05 .. 1). The outputs are cross-mixed and inverted: L = -(0.126 A + 0.874 B),
+ * R = -(0.874 A + 0.126 B). Wet only, no feedback.
  *
  * chorus (master, in place): the high-passed (693 Hz) mono sum into a 46 ms line, four taps 1024 + 256 y_k samples
  * late on four sine LFOs (0.114, 0.159, 0.137, 0.183 Hz), mixed L = t0 - t1/2 + t3/2 - t2/4, R = t2 + t1/2 - t3/2 -
@@ -38,13 +39,12 @@ static fract32 read_line(const fract32 *line, uint32_t len, uint32_t pos)
 
 void sim_chorus2_reset(SimChorus2 *s) { memset(s, 0, sizeof *s); }
 
-/* Line `buf`'s output `D0 (1 + m)` samples before the write index w, at least one sample (TE's reaches 0 at full
- * depth and reads the line's oldest sample there: a click we leave out). */
+/* Line `buf`'s output `D0 (1 + m)` samples before the write index w. Read before the write, as TE's: under one sample
+ * (full depth, P2 near 255) it blends into line[w], the line's oldest sample (4096 samples old). */
 static fract32 c2_read(const fract32 *buf, uint32_t w, fract32 m)
 {
-    int32_t d = add(C2_D0, q(C2_D0, m));
-    if (d < 1024) d = 1024;
-    return read_line(buf, SIM_CHORUS2_LEN, (w * 1024u + SIM_CHORUS2_LEN * 1024u - (uint32_t)d) % (SIM_CHORUS2_LEN * 1024u));
+    uint32_t d = (uint32_t)add(C2_D0, q(C2_D0, m));
+    return read_line(buf, SIM_CHORUS2_LEN, (w * 1024u + SIM_CHORUS2_LEN * 1024u - d) % (SIM_CHORUS2_LEN * 1024u));
 }
 
 void sim_chorus2_render(SimChorus2 *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain)

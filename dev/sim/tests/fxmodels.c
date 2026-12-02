@@ -1,7 +1,8 @@
 /*
- * Self-tests of the chain's FX2 model, zoon's fdn reverb (src/fdn.c), against what TE's fdnreverb measures
- * (dev/docs/host.md "FX tracks"): the impulse response's onset, the decay time against P1 and P2, the stereo
- * correlation of the tail and the level of a steady input through its gain control. Exit 1 on a failure.
+ * Self-tests of the chain's fdn reverb (src/fdn.c) against what TE's fdnreverb measures (dev/docs/host.md "FX
+ * tracks"): the impulse response's onset, the decay time against P1 and P2, the stereo correlation of the tail and the
+ * level of a steady input through its gain control; and of the delay and reverb (src/fxmodel.c): what bend does to
+ * them as TE's code reads it. Exit 1 on a failure.
  */
 #include <math.h>
 #include <stdio.h>
@@ -11,6 +12,14 @@
 #include "host.h"
 
 static int s_failed;
+
+/* callbacks.c's (sim_klp_table, g_seq) host hooks. */
+int g_verbose;
+void sim_warning(const char *fmt, ...) { (void)fmt; }
+void sim_info(const char *tag, const char *fmt, ...) { (void)tag, (void)fmt; }
+void sim_error(const char *fmt, ...) { (void)fmt; }
+volatile int g_call_note_on;
+void host_tick(int tick, int64_t time) { (void)tick, (void)time; }
 
 static uint32_t word(int b) { return (uint32_t)b * 0x808080u + ((uint32_t)b >> 1); }
 
@@ -99,8 +108,58 @@ static double rms_db(const double *x, int64_t from, int64_t to)
     return 10 * log10(e / (double)(to - from));
 }
 
+/* The delay (P1 0: one echo; P2 255: flat) or the reverb (P1 179, P2 0) on an impulse at sample 0 after 64 silent
+ * blocks, with a bend (-1..1); returns L. */
+static void fxmodel_render(int delay, double bend, int64_t frames, double *l)
+{
+    static SimDelay d;
+    static SimReverb rv;
+    uint32_t p[OPZ_NUM_PARAMS];
+    fract32 in[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES], b = (fract32)(bend * 2147483647.0);
+    params(p, delay ? 0 : 179, delay ? 255 : 0);
+    sim_delay_reset(&d);
+    sim_reverb_reset(&rv);
+    memset(in, 0, sizeof in);
+    for (int64_t n0 = -64 * OPZ_BLOCK_FRAMES; n0 < frames; n0 += OPZ_BLOCK_FRAMES) {
+        in[0] = in[1] = n0 == 0 ? 0x40000000 : 0;
+        if (delay) sim_delay_render(&d, p, 5, b, in, out, SIM_FULL);
+        else sim_reverb_render(&rv, p, b, in, out, SIM_FULL);
+        for (int i = 0; i < OPZ_BLOCK_FRAMES && n0 >= 0 && n0 + i < frames; i++) l[n0 + i] = out[2 * i] / 2147483648.0;
+    }
+}
+
+/* The level of a signal's first difference against its own (dB): its brightness. */
+static double brightness_db(const double *x, int64_t from, int64_t to)
+{
+    double e = 0, d = 0;
+    for (int64_t i = from + 1; i < to; i++) e += x[i] * x[i], d += (x[i] - x[i - 1]) * (x[i] - x[i - 1]);
+    return 10 * log10(d / e);
+}
+
+static void test_bend(double *l)
+{
+    /* delay: bend moves the tempo by bend >> 25 BPM (-64..+63): 3/16 at 120 BPM is 16537 samples, at 183 10844, at 56
+     * 35437 */
+    static const struct { double bend; int64_t want; } k_delay[] = { { 0, 16537 }, { 1, 10844 }, { -1, 35437 } };
+    for (int i = 0; i < 3; i++) {
+        fxmodel_render(1, k_delay[i].bend, 40000, l);
+        char what[96];
+        snprintf(what, sizeof what, "delay bend %+.0f: first echo at sample %%.0f (want %%.0f)", k_delay[i].bend);
+        int64_t at = first_nonzero(l, 40000);
+        check(at == k_delay[i].want, what, (double)at, (double)k_delay[i].want);
+    }
+    /* reverb: bend down darkens the combs' damping (6 kHz to 0.94 kHz at full bend) */
+    fxmodel_render(0, 0, OPZ_SAMPLE_RATE, l);
+    double flat = brightness_db(l, 4410, OPZ_SAMPLE_RATE);
+    fxmodel_render(0, -1, OPZ_SAMPLE_RATE, l);
+    double dark = brightness_db(l, 4410, OPZ_SAMPLE_RATE);
+    check(dark < flat - 6, "reverb bend -1: the tail %.1f dB less bright (want more than %.0f)", flat - dark, 6);
+}
+
 int main(void)
 {
+    static ModuleCallbackInterface cb;
+    sim_callbacks_init(&cb);   /* the k_lp table */
     const int64_t max = 40 * OPZ_SAMPLE_RATE;
     double *l = calloc((size_t)max, sizeof(double)), *r = calloc((size_t)max, sizeof(double));
 
@@ -162,6 +221,8 @@ int main(void)
         for (int i = 0; i < SIM_BLOCK_VALUES; i++) peak = fmax(peak, fabs(out[i] / 2147483648.0));
     }
     check(peak == 0, "fdn silent after a reset: peak %g (want %g)", peak, 0);
+
+    test_bend(l);
 
     free(l);
     free(r);

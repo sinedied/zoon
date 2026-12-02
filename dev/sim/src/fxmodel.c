@@ -50,13 +50,14 @@ static uint32_t delay_target(int timing, int bpm)
     return n > DELAY_LEN ? DELAY_LEN : (uint32_t)n;
 }
 
-void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, const fract32 *in, fract32 *out, fract32 gain)
+void sim_delay_render(SimDelay *s, const uint32_t *params, int timing, fract32 bend, const fract32 *in, fract32 *out,
+                      fract32 gain)
 {
     const fract32 *klp = sim_klp_table();
     uint32_t p2 = params[OPZ_P_P2] & 0x7fffffffu;
     fract32 fb = q((fract32)params[OPZ_P_P1], 0x40000000);   /* P1 / 2; the write's soft clip makes repeats 0.75 P1 */
     fract32 c = klp[34 + (p2 >> 25) + (p2 >> 26)];          /* P2: echo tone, 117 Hz .. flat */
-    uint32_t target = delay_target(timing, (int)(g_seq.bpm + 0.5));
+    uint32_t target = delay_target(timing, (int)(g_seq.bpm + 0.5) + (bend >> 25));   /* bend: -64..+63 BPM */
     if (!s->started) {
         s->d = (int32_t)(target << 8);
         s->started = 1;
@@ -93,13 +94,17 @@ static const int8_t k_rev_l[REV_LINES] = { 0, -1, 1, 1, 1, 0, 1, 1, 0 };
 static const int8_t k_rev_r[REV_LINES] = { 1, 1, 0, -1, 0, 1, -1, 0, 1 };
 void sim_reverb_reset(SimReverb *s) { memset(s, 0, sizeof *s); }
 
-void sim_reverb_render(SimReverb *s, const uint32_t *params, const fract32 *in, fract32 *out, fract32 gain)
+void sim_reverb_render(SimReverb *s, const uint32_t *params, fract32 bend, const fract32 *in, fract32 *out,
+                       fract32 gain)
 {
     const fract32 *klp = sim_klp_table();
     uint32_t p1 = params[OPZ_P_P1] & 0x7fffffffu, p2 = params[OPZ_P_P2] & 0x7fffffffu;
     fract32 fb = q((fract32)p1, (fract32)p1);                 /* P1^2: decay */
     fract32 hp_pole = sub(SIM_FULL, klp[p2 >> 25]);          /* P2: input high-pass 16 Hz .. 720 Hz */
-    fract32 damp = klp[100], slow = klp[10];                  /* ~6 kHz damping, ~28 Hz low-frequency cancel */
+    /* ~6 kHz damping, ~28 Hz low-frequency cancel; bend down darkens the damping (to 0.94 kHz), bend up raises the
+     * cancel (to 1.2 kHz) */
+    int down = bend >> 26, up = bend >> 25;
+    fract32 damp = klp[101 + (down < -1 ? down : -1)], slow = klp[10 + (up > 0 ? up : 0)];
     fract32 inc[2];
     balance_targets(params, gain, s->g, inc);
     for (int n = 0; n < OPZ_BLOCK_FRAMES; n++) {

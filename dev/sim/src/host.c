@@ -659,6 +659,16 @@ static void latch(int t)
         if (b[i] != tr->bytes[i]) tr->current[i] = opz_param_from_byte(b[i]);
 }
 
+/* A note reaches the chain's model on FX1/FX2 as TE's plug's onNoteOn: delay and fdnreverb set key 3 of the track at
+ * every note and take notes 53-76 as its FX timing (key 2 = note - 53); the others ignore notes. */
+static void model_note_on(int t, int note)
+{
+    int m = g_mixer.fx_model[t - OPZ_TRACK_FX1];
+    if (m != SIM_FX_DELAY && m != SIM_FX_FDNREVERB) return;
+    g_seq.fx_flag[t] = 1;
+    if (note >= 53 && note <= 76) g_seq.fx_timing[t] = note - 53;
+}
+
 /* A note on FX1/FX2 (not 255, a plug switch) restarts the track's LFO after onNoteOn, as a voice start does: its
  * note-triggered shapes restart and it advances a block (FxManager::noteOn). */
 static void fx_note_lfo(int t, int note)
@@ -699,6 +709,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
     Engine *fx = fx_on(ev->track, &fx_state);
     int fx_track = fx != NULL;
     int inst_track = s_inst && ev->track < SIM_INSTR_TRACKS && tr->nvoices;
+    int model_track = !fx && g_chain && (ev->track == OPZ_TRACK_FX1 || ev->track == OPZ_TRACK_FX2);
     if (g_verbose && ev->type != EV_PARAM)
         sim_info("event", "%8lld %-6s %s note %d vel %d value %d", (long long)ev->time, track_name(ev->track),
                  ev->type == EV_NOTE_ON ? "on" : ev->type == EV_NOTE_OFF ? "off" : ev->type == EV_BEND ? "bend" : "transport",
@@ -718,7 +729,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         sim_seq_transport(ev->value, ev->time);
         break;
     case EV_NOTE_ON:
-        if (!fx_track && !inst_track) break;
+        if (!fx_track && !inst_track && !model_track) break;
         if (inst_track && ev->track == OPZ_TRACK_ARP && tr->bytes[OPZ_P_LFO_DEPTH] >= 4) {
             sim_arp_key(&g_arp, ev->note, ev->velocity, ev->id);   /* the arpeggiator's input: held, not played */
             break;
@@ -727,6 +738,10 @@ void host_event(const Scenario *sc, const SimEvent *ev)
         if (inst_track) {
             log_note(ev->track, ev->time, ev->note, ev->velocity);
             instrument_note_on(sc, ev);
+        } else if (model_track) {
+            if (tr->nheld < 16) tr->held[tr->nheld++] = ev->note;
+            model_note_on(ev->track, ev->note);
+            fx_note_lfo(ev->track, ev->note);
         } else {
             if (tr->nheld < 16) tr->held[tr->nheld++] = ev->note;
             params_before(tr->current);
@@ -755,6 +770,9 @@ void host_event(const Scenario *sc, const SimEvent *ev)
             }
             g_call = NULL;
             check_guard(fx_state, OPZ_FX_STATE_BYTES, "onNoteOn/onNoteOff");
+        } else if (model_track) {
+            fx_held_remove(tr, ev->note);
+            if (tr->nheld) model_note_on(ev->track, tr->held[tr->nheld - 1]);   /* the OS's re-sent held note */
         }
         break;
     }

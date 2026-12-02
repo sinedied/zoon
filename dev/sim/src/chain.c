@@ -220,15 +220,15 @@ static void fx_return(int track, fract32 *out)
     for (int i = 0; i < SIM_BLOCK_VALUES; i++) s_main[i] = add(s_main[i], out[i]);
 }
 
-/* FX1's or FX2's model on its input (the gain byte x mute is 255: gain 1). dist and crush read the track's bend
- * (MIDI pitch bend on its channel), +/-200 cents as +/-1.0. */
+/* FX1's or FX2's model on its input (the gain byte x mute is 255: gain 1). delay, reverb, dist and crush read the
+ * track's bend (MIDI pitch bend on its channel), +/-200 cents as +/-1.0. */
 static void fx_model_render(int k, int track, const uint32_t *p, const fract32 *in, fract32 *out)
 {
     int cents = g_tracks[track].bend;
     fract32 bend = cents >= 200 ? SIM_FULL : (fract32)((int64_t)cents * 2147483647 / 200);
     switch (g_mixer.fx_model[k]) {
-    case SIM_FX_DELAY: sim_delay_render(&s_delay, p, fx_timing(track), in, out, SIM_FULL); break;
-    case SIM_FX_REVERB: sim_reverb_render(&s_reverb[k], p, in, out, SIM_FULL); break;
+    case SIM_FX_DELAY: sim_delay_render(&s_delay, p, fx_timing(track), bend, in, out, SIM_FULL); break;
+    case SIM_FX_REVERB: sim_reverb_render(&s_reverb[k], p, bend, in, out, SIM_FULL); break;
     case SIM_FX_FDNREVERB: sim_fdn_render(&s_fdn[k], p, fx_timing(track), in, out, SIM_FULL); break;
     case SIM_FX_DIST: sim_dist_render(&s_dist[k], p, bend, in, out, SIM_FULL); break;
     case SIM_FX_CRUSH: sim_crush_render(&s_crush[k], p, bend, in, out, SIM_FULL); break;

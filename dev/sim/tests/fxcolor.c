@@ -253,6 +253,36 @@ static void test_chorus2(void)
     near("chorus2 noise -20 dBFS: level (dBFS rms)", rms_db(s_l, SEC), -17.4, 0.7);
 }
 
+/* chorus2 at full depth reads down to zero delay: line B (R in, mostly L out) then blends into its oldest sample, so a
+ * click on R comes back 4096 samples later at the bottom of B's sweep (P1 0: the LFO's phase wraps at sample
+ * 1,073,742), as TE's read does. */
+static void test_chorus2_zero(void)
+{
+    uint32_t p[OPZ_NUM_PARAMS] = { 0 };
+    fract32 in[SIM_BLOCK_VALUES], out[SIM_BLOCK_VALUES];
+    p[OPZ_P_P1] = word(0);
+    p[OPZ_P_P2] = word(255);
+    p[OPZ_P_PAN] = 0x3fffffff;
+    p[OPZ_P_LEVEL] = 0x7fffffff;
+    const int64_t wrap = 1073742, click = wrap - 4096;
+    double back = 0, around = 0;
+    reset(CHORUS2);
+    for (int64_t n0 = 0; n0 < wrap + 512; n0 += OPZ_BLOCK_FRAMES) {
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            in[2 * i] = 0;
+            in[2 * i + 1] = n0 + i == click ? 214748365 : 0;   /* 0.1 */
+        }
+        block(CHORUS2, p, 0, in, out);
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            int64_t n = n0 + i;
+            double l = fabs(out[2 * i] / 2147483648.0);
+            if (n >= wrap - 64 && n < wrap + 128) back = fmax(back, l);
+            else if (n >= click + 4096 - 2048 && n < wrap + 512) around = fmax(around, l);
+        }
+    }
+    check(back > 0.02 && around < 1e-6, "chorus2 P2 255: a click comes back from the line's oldest sample", back, 0.1);
+}
+
 static void test_chorus(void)
 {
     make_noise(0.1);
@@ -281,10 +311,11 @@ static double filter_db(int byte, double f)
     fract32 buf[SIM_BLOCK_VALUES];
     double in = 0, out = 0;
     for (int64_t n0 = 0; n0 < 2 * SEC; n0 += OPZ_BLOCK_FRAMES) {
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++)
-            buf[2 * i] = buf[2 * i + 1] = (fract32)lrint(0.25 * sin(2 * M_PI * f * (double)(n0 + i) / FS) * 2147483647.0);
         double x[OPZ_BLOCK_FRAMES];
-        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) x[i] = buf[2 * i] / 2147483648.0;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            x[i] = 0.25 * sin(2 * M_PI * f * (double)(n0 + i) / FS);
+            buf[2 * i] = buf[2 * i + 1] = (fract32)lrint(x[i] * 2147483647.0);
+        }
         sim_filter_block(&fl, buf, word(byte), 0, 0);
         if (n0 < SEC) continue;
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
@@ -314,6 +345,7 @@ int main(void)
     test_dist();
     test_crush();
     test_chorus2();
+    test_chorus2_zero();
     test_chorus();
     test_track_filter();
     printf("%s\n", s_failed ? "fx colour models: FAILED" : "fx colour models: ok");
