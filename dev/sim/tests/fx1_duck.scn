@@ -1,0 +1,12 @@
+# Host self-test: key 1 is the tape's ducker whichever track's effect writes it (TE's sequencerSetValue). The
+# ducking fixture on FX1 silences the lead, marked for tape, from the next block, with no effect on tape.
+chain on
+tempo 120
+steps 8
+tail 0.25
+track fx1
+tape lead
+input sine 440 0.5
+expect ducker 0 8 0.99 1
+expect sound 0 0.05
+expect silence 4 8

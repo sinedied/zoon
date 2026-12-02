@@ -1,8 +1,9 @@
 /*
- * Self-tests of the chain's dist, crush and chorus2 models and the master chorus (src/drive.c, src/chorus.c) against
- * what TE's plugs measure (dev/docs/host.md "FX tracks", "Master"): gain laws and tone of dist, the hold law, smoother
- * and Nyquist resonance of crush, the delays, LFO and stereo of chorus2, the bypass and widening of the master
- * chorus. Exit 1 on a failure.
+ * Self-tests of the chain's dist, crush and chorus2 models, the master chorus and the track filter (src/drive.c,
+ * src/chorus.c, src/osdsp.c) against what TE's plugs and tables measure (dev/docs/host.md "FX tracks", "Master", "The
+ * instrument track after the engine"): gain laws and tone of dist, the hold law, smoother and Nyquist resonance of
+ * crush, the delays, LFO and stereo of chorus2, the bypass and widening of the master chorus, the track filter's
+ * gain where it blends into its flat columns. Exit 1 on a failure.
  */
 #include <math.h>
 #include <stdio.h>
@@ -16,7 +17,8 @@
 
 static int s_failed;
 
-/* callbacks.c's (sim_klp_table) host hooks. */
+/* callbacks.c's (sim_klp_table) and osdsp.c's host hooks. */
+SimMixer g_mixer;
 int g_verbose;
 void sim_warning(const char *fmt, ...) { (void)fmt; }
 void sim_info(const char *tag, const char *fmt, ...) { (void)tag, (void)fmt; }
@@ -270,6 +272,41 @@ static void test_chorus(void)
     near("master chorus: wet L/R correlation (the tap matrix)", corr(s_l, s_r, SEC), -0.64, 0.06);
 }
 
+/* The track filter's gain (dB) at f Hz for a filter byte, resonance 0: a sine through it, after a second. */
+static double filter_db(int byte, double f)
+{
+    SimFilter fl;
+    memset(&fl, 0, sizeof fl);
+    fl.reset = 1;
+    fract32 buf[SIM_BLOCK_VALUES];
+    double in = 0, out = 0;
+    for (int64_t n0 = 0; n0 < 2 * SEC; n0 += OPZ_BLOCK_FRAMES) {
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++)
+            buf[2 * i] = buf[2 * i + 1] = (fract32)lrint(0.25 * sin(2 * M_PI * f * (double)(n0 + i) / FS) * 2147483647.0);
+        double x[OPZ_BLOCK_FRAMES];
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) x[i] = buf[2 * i] / 2147483648.0;
+        sim_filter_block(&fl, buf, word(byte), 0, 0);
+        if (n0 < SEC) continue;
+        for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+            in += x[i] * x[i];
+            out += (buf[2 * i] / 2147483648.0) * (buf[2 * i] / 2147483648.0);
+        }
+    }
+    return 10 * log10(out / in);
+}
+
+static void test_track_filter(void)
+{
+    /* TE's columns 30 and 34 are flat with cancelling poles and zeros, so bytes 116-119 and 136-139 (the blends
+     * into the last low-pass and the first high-pass) differ from a plain flat column (dev/docs/host.md) */
+    near("track filter byte 117 at 10 kHz (dB, TE -1.3)", filter_db(117, 10000), -1.3, 0.3);
+    near("track filter byte 117 at 15 kHz (dB, TE -7.4)", filter_db(117, 15000), -7.4, 0.3);
+    near("track filter byte 118 at 15 kHz (dB, TE -6.2)", filter_db(118, 15000), -6.2, 0.3);
+    near("track filter byte 139 at 50 Hz (dB, TE -2.1)", filter_db(139, 50), -2.1, 0.3);
+    near("track filter byte 139 at 200 Hz (dB, TE -1.8)", filter_db(139, 200), -1.8, 0.3);
+    near("track filter byte 128: flat at 1 kHz (dB)", filter_db(128, 1000), 0, 0.01);
+}
+
 int main(void)
 {
     static ModuleCallbackInterface cb;
@@ -278,6 +315,7 @@ int main(void)
     test_crush();
     test_chorus2();
     test_chorus();
+    test_track_filter();
     printf("%s\n", s_failed ? "fx colour models: FAILED" : "fx colour models: ok");
     return s_failed ? 1 : 0;
 }

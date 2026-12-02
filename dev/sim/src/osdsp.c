@@ -15,7 +15,7 @@ static fract32 sub(fract32 a, fract32 b) { return opz_sub_q31(a, b); }
 /* ---- track filter --------------------------------------------------------------------------------------------- */
 
 /* Target coefficients for a filter word and a resonance word: column f >> 25 (0-29 low-pass, 30-34 flat, 35-64
- * high-pass), row min(res >> 27, 7), bilinear in the coefficient values. */
+ * high-pass; 30 and 34 shape the blends into 29 and 35), row min(res >> 27, 7), bilinear in the coefficient values. */
 static void filter_targets(const fract32 *const *rf, uint32_t f, uint32_t res, fract32 tgt[5])
 {
     int col = (int)((f & 0x7fffffffu) >> 25);
@@ -127,9 +127,9 @@ static void compressor(SimMaster *m, fract32 *buf, fract32 punch, fract32 amt, f
         buf[2 * n] = q(g, l);
         buf[2 * n + 1] = q(g, r);
     }
-    /* the threshold follows itself so that the held gain reduction settles at the punch level */
+    /* the threshold follows itself so that the held gain reduction settles at the punch level (no floor: below 0
+     * when a full-scale mix holds more reduction than punch asks) */
     m->thr = add(m->thr, q(0x0020c49c, sub(punch, m->held)));
-    if (m->thr < 0) m->thr = 0;
     m->meter = gr > q(m->meter, 0x7f1a9fbe) ? gr : q(m->meter, 0x7f1a9fbe);
 }
 

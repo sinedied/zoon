@@ -90,9 +90,12 @@ static void rf_column(int col, int row, double c[5])
                                       16000, 20000 };
     static const double q_lp[9] = { 0.2, 0.4, 0.6, 0.8, 1.0, 4.0, 8.0, 16.0, 16.0 };
     static const double q_hp[9] = { 0.2, 0.4, 0.6, 0.8, 1.0, 2.0, 3.0, 4.0, 4.0 };
-    if (col >= 30 && col <= 34) {                    /* flat */
+    if (col >= 30 && col <= 34) {                    /* flat; 30 and 34 with cancelling poles and zeros, as TE's */
+        static const double edge[2][4] = { { 0.25, 0.5, 0.25, 0.5 }, { -0.75, 0.5, -0.75, 0.5 } };
         c[0] = 1;
         c[1] = c[2] = c[3] = c[4] = 0;
+        if (col == 30 || col == 34)                  /* the blends into 29 and 35 go through these */
+            for (int k = 0; k < 4; k++) c[1 + k] = edge[col == 34][k];
         return;
     }
     int lp = col < 30;

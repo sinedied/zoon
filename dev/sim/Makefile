@@ -92,9 +92,9 @@ $(BUILD)/lfomodel: tests/lfomodel.c src/lfo.c src/callbacks.c src/host.h $(wildc
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/lfomodel.c src/lfo.c src/callbacks.c -lm
 
-$(BUILD)/fxcolor: tests/fxcolor.c src/drive.c src/chorus.c src/callbacks.c src/host.h $(wildcard $(SDK)/*.h)
+$(BUILD)/fxcolor: tests/fxcolor.c src/drive.c src/chorus.c src/osdsp.c src/callbacks.c src/host.h $(wildcard $(SDK)/*.h)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxcolor.c src/drive.c src/chorus.c src/callbacks.c -lm
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/fxcolor.c src/drive.c src/chorus.c src/osdsp.c src/callbacks.c -lm
 
 fixtures: $(FIXTURES)
 templates: $(TEMPLATES:%=$(BUILD)/templates/%.dylib)

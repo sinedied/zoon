@@ -79,6 +79,7 @@ check fx_source "$F/fx_passthrough.dylib" tests/fx_source.scn 0 --source "$F/goo
 check fx_source_missing "$F/fx_passthrough.dylib" tests/fx_source_dir.scn 1
 check tape_duck "$F/fx_tape_duck.dylib" tests/tape_duck.scn 0
 check tape_unmarked "$F/fx_tape_duck.dylib" tests/tape_unmarked.scn 0
+check fx1_duck "$F/fx_tape_duck.dylib" tests/fx1_duck.scn 0
 
 # the SDK templates: scenarios pass, renders match the golden hashes
 for kind in synth drum fx; do
