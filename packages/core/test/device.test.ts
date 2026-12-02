@@ -3,9 +3,12 @@ import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
 import { Opz } from "../src/device.ts";
 import type { EngineBundle } from "../src/engine/index.ts";
 import { OpzConflictError, OpzRefusedError, OpzVerifyError } from "../src/errors.ts";
-import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
+import { DEMO_USER_SAMPLES, demoState, userSamplePlugId } from "../src/fake/demo.ts";
+import { FakeOpz } from "../src/fake/opz.ts";
 import { projectPath, setTrackPlug } from "../src/formats/project.ts";
 import { SLOT_CONFIGURATION, serializeSlotMap, setCell } from "../src/formats/settings.ts";
+import { type DeviceIdentity, decodeIdentity, encodeIdentity } from "../src/statesync.ts";
+import { VirtualClock } from "../src/transport.ts";
 import { addForeignEngine, bundle, rejection, rig } from "./helpers.ts";
 
 describe("Opz reads", () => {
@@ -62,6 +65,36 @@ describe("Opz reads", () => {
     const changed = await opz.readSettings();
     expect(pulls()).toBe(4);
     expect(changed.plugsFile.plugs.some((p) => p.id === 61000)).toBe(true);
+  });
+
+  it("learns the OP-Z's OS and serial from its first read, and warns on another OS", async () => {
+    const seen: DeviceIdentity[] = [];
+    const clock = new VirtualClock();
+    const fake = new FakeOpz(demoState(), { clock, identity: { serial: "Z1234567", firmware: "1.2.46" } });
+    const logs: string[] = [];
+    const opz = new Opz(fake.transport(), { log: (l) => logs.push(l), onIdentity: (i) => seen.push(i) });
+    expect(opz.identity).toBeNull();
+    await opz.readSettings();
+    expect(opz.identity).toEqual({ serial: "Z1234567", firmware: "1.2.46" });
+    expect(seen).toHaveLength(1);
+    expect(logs).toContain("OP-Z: OS 1.2.46, serial Z1234567");
+    expect(logs.some((l) => /warning: zoon is checked against OS 1\.2\.45; this OP-Z runs 1\.2\.46/.test(l))).toBe(
+      true,
+    );
+    await opz.readActive(); // the burst again (a new state session): reported once
+    expect(seen).toHaveLength(1);
+  });
+
+  it("decodes $11 as the device lays it out, and refuses other payloads", () => {
+    const payload = encodeIdentity({ serial: "AB012345", firmware: "1.2.45" });
+    expect(payload).toHaveLength(23);
+    expect(payload[8]).toBe(0);
+    expect(fromUtf8(payload.subarray(9, 15))).toBe("1.2.45");
+    expect(decodeIdentity(payload)).toEqual({ serial: "AB012345", firmware: "1.2.45" });
+    expect(decodeIdentity(payload.subarray(0, 22))).toBeNull();
+    const garbled = payload.slice();
+    garbled[10] = 0x07;
+    expect(decodeIdentity(garbled)).toBeNull();
   });
 
   it("installs in one session, the read-back always pulled", async () => {

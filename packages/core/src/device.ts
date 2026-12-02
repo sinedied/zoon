@@ -32,7 +32,8 @@ import {
   trackLabel,
 } from "./formats/settings.ts";
 import { type FileProgress, FileSession, type PushResult, type UploadFile } from "./session.ts";
-import { type PlayState, readPlayState } from "./statesync.ts";
+import { type DeviceIdentity, decodeIdentity, type PlayState, readPlayState, SUPPORTED_FIRMWARE } from "./statesync.ts";
+import { decodeFrame } from "./sysex.ts";
 import { type TextCommand, textCommandFrame } from "./textcommands.ts";
 import { type Clock, realClock, type Transport } from "./transport.ts";
 
@@ -74,6 +75,8 @@ export interface OpzOptions {
   clock?: Clock;
   /** Seconds to wait for the OP-Z to answer a session (default 10). */
   openTimeout?: number;
+  /** Called when the OP-Z says which OS it runs and its serial (`$11`, with the first read). */
+  onIdentity?: (identity: DeviceIdentity) => void;
 }
 
 function slotLines(a: SlotMap, b: SlotMap): string[] {
@@ -87,6 +90,25 @@ function slotLines(a: SlotMap, b: SlotMap): string[] {
  * its last `$52`, and ignores adverts until then (1.2.45, measured 2026-12-02: 6.1–6.5 s per reopen without this).
  */
 const REBIND_WINDOW = 5;
+
+/** The same transport, every message it receives also given to `observe`. */
+function sniffing(transport: Transport, observe: (raw: Uint8Array) => void): Transport {
+  return {
+    get clock() {
+      return transport.clock;
+    },
+    get pendingBytes() {
+      return transport.pendingBytes;
+    },
+    send: (message) => transport.send(message),
+    receive: async (timeoutMs) => {
+      const message = await transport.receive(timeoutMs);
+      if (message !== null) observe(message);
+      return message;
+    },
+    close: () => transport.close?.(),
+  };
+}
 
 function hex8(value: number): string {
   return value.toString(16).padStart(8, "0");
@@ -106,14 +128,40 @@ export class Opz {
   private nonce = 0;
   /** The client of the last file session and when it closed: the OP-Z stays bound to this host for 6 s. */
   private bound: { clientId: number; closedAt: number } | null = null;
+  #identity: DeviceIdentity | null = null;
+  private readonly onIdentity?: (identity: DeviceIdentity) => void;
   /** The settings files this connection read last, and their state CRC. */
   private cache: { crc: number; plugs: Uint8Array; slotConfiguration: Uint8Array } | null = null;
 
   constructor(transport: Transport, options: OpzOptions = {}) {
-    this.transport = transport;
+    this.transport = sniffing(transport, (raw) => this.observe(raw));
     this.clock = options.clock ?? transport.clock ?? realClock;
     this.log = options.log ?? (() => {});
     this.openTimeout = options.openTimeout ?? 10;
+    this.onIdentity = options.onIdentity;
+  }
+
+  /** The OP-Z's serial and OS version, once it said them (its first StateSync burst comes with the first read). */
+  get identity(): DeviceIdentity | null {
+    return this.#identity;
+  }
+
+  private observe(raw: Uint8Array): void {
+    if (raw.length < 7 || raw[5] !== 0x11) return;
+    let identity: DeviceIdentity | null = null;
+    try {
+      identity = decodeIdentity(decodeFrame(raw).payload);
+    } catch {
+      return;
+    }
+    const known = this.#identity;
+    if (identity === null || (known?.serial === identity.serial && known.firmware === identity.firmware)) return;
+    this.#identity = identity;
+    this.log(`OP-Z: OS ${identity.firmware}, serial ${identity.serial || "unknown"}`);
+    if (identity.firmware !== SUPPORTED_FIRMWARE) {
+      this.log(`warning: zoon is checked against OS ${SUPPORTED_FIRMWARE}; this OP-Z runs ${identity.firmware}`);
+    }
+    this.onIdentity?.(identity);
   }
 
   /** Run one operation after the previous one finished. */

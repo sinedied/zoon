@@ -2,8 +2,8 @@
  * An in-memory OP-Z speaking the device side of the same SysEx protocols, for tests and the app's demo mode. It
  * models the documented firmware behavior from reverse-engineering notes and hardware runs, not everything:
  *
- * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$07` (play state), `$0C` (global block)
- *   and part 0 of the active project's bank. The session ends 5 s after the last hello.
+ * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$11` (serial, OS version), `$07` (play
+ *   state), `$0C` (global block) and part 0 of the active project's bank. The session ends 5 s after the last hello.
  * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json), only while no
  *   server is bound. A `$52` binds an unbound client to its server id; `$55` ends a sync but keeps the binding; the
  *   binding ends 6 s after the bound server's last `$52` [code `0x80126e4c`, `0x80127230`, `0x80127338`]. While
@@ -41,6 +41,7 @@ import {
   serializeSlotMap,
 } from "../formats/settings.ts";
 import { storedUserPresets, USER_PRESETS, userPresetsProblems } from "../formats/userpresets.ts";
+import { type DeviceIdentity, encodeIdentity } from "../statesync.ts";
 import { decodeFrame, frame } from "../sysex.ts";
 import { decodeTextCommand } from "../textcommands.ts";
 import { PROJECT_COUNT, SLOTS_PER_TRACK } from "../tracks.ts";
@@ -74,6 +75,8 @@ export interface FakeOpzOptions {
   clock?: Clock;
   /** The client id the OP-Z gives the file session (default 21899, as on a real unit). */
   clientId?: number;
+  /** What `$11` says (default serial "F0000001", OS "1.2.45"). */
+  identity?: DeviceIdentity;
   /**
    * Keep settings/patch.json after importing it (default true, as the device does): pushing identical bytes again
    * is then skipped by the CRC rule and nothing is re-imported (zoon adds a nonce to every patch).
@@ -141,6 +144,7 @@ export class FakeOpz {
   readonly files: Map<string, Uint8Array>;
   readonly clock: Clock;
   readonly clientId: number;
+  readonly identity: DeviceIdentity;
   readonly latency: number;
   readonly keepPatch: boolean;
   /** One-based active project and pattern (what `$07` reports). */
@@ -190,6 +194,7 @@ export class FakeOpz {
     this.active = { ...(state?.active ?? { project: 1, pattern: 1 }) };
     this.clock = options.clock ?? realClock;
     this.clientId = options.clientId ?? 21899;
+    this.identity = options.identity ?? { serial: "F0000001", firmware: "1.2.45" };
     this.latency = (options.latencyMs ?? 1) / 1000;
     this.keepPatch = options.keepPatch ?? true;
     if (!this.files.has(PLUGS)) this.files.set(PLUGS, serializePlugs({ engines: [], plugs: [] }));
@@ -436,6 +441,7 @@ export class FakeOpz {
     this.lastHello = this.clock.now();
     this.emit(frame(0x01, concat(Uint8Array.of(OPZ_SESSION >> 8, OPZ_SESSION & 0xff), p.subarray(0, 2))));
     if (!fresh) return;
+    this.emit(frame(0x11, encodeIdentity(this.identity)));
     const state = new Uint8Array(20);
     state[0] = this.active.pattern - 1;
     state.set([1, this.address(), 0, this.active.project - 1], 16);

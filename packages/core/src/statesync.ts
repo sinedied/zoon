@@ -1,8 +1,8 @@
 /**
- * StateSync, minimal and read-only: which project and pattern are active. The first `$00` hello of a StateSync
- * session makes the OP-Z send `$01`, then `$07` (play state: byte 17 = project × 16 + pattern, byte 19 = project),
- * `$0C` and part 0 of the active project's pattern bank (firmware 1.2.45; initially mapped in op-free
- * research/patterns.md §5).
+ * StateSync, minimal and read-only: which project and pattern are active, and which OS the OP-Z runs. The first `$00`
+ * hello of a StateSync session makes the OP-Z send `$01`, then its opening burst: `$11` (serial and OS version), `$07`
+ * (TE's ChainState: byte 17 = project × 16 + pattern, byte 19 = project), `$0C` and part 0 of the active project's
+ * pattern bank (firmware 1.2.45; initially mapped in op-free research/patterns.md §5).
  *
  * Nothing is written and the bank is not acked; initial hardware research observed the same behavior: the
  * OP-Z ends the session about 5 s after the last hello. A session still live from an earlier hello sends no new
@@ -22,6 +22,46 @@ export interface PlayState {
 
 /** Seconds without hellos after which the OP-Z has surely ended a StateSync session (the notes measured 6.25). */
 export const STATE_EXPIRY = 6.5;
+
+/** The OS version everything in zoon is checked against. */
+export const SUPPORTED_FIRMWARE = "1.2.45";
+
+/** What the OP-Z says about itself in `$11` (every StateSync opening burst). */
+export interface DeviceIdentity {
+  /** The unit's serial number. */
+  serial: string;
+  /** The OS version, e.g. "1.2.45". */
+  firmware: string;
+}
+
+function cString(bytes: Uint8Array): string {
+  const end = bytes.indexOf(0);
+  let s = "";
+  for (const b of end < 0 ? bytes : bytes.subarray(0, end)) {
+    if (b < 0x20 || b > 0x7e) return "";
+    s += String.fromCharCode(b);
+  }
+  return s;
+}
+
+/**
+ * A `$11` payload (23 bytes): the serial, NUL-terminated in 9 bytes, then the OS version, NUL-terminated in 14
+ * [code `0x80114df4`; app `StateSync::sendVersionAndSerial`]. Null if it is not one.
+ */
+export function decodeIdentity(payload: Uint8Array): DeviceIdentity | null {
+  if (payload.length !== 23) return null;
+  const serial = cString(payload.subarray(0, 9));
+  const firmware = cString(payload.subarray(9, 23));
+  return firmware ? { serial, firmware } : null;
+}
+
+/** A `$11` payload for these values (the fake OP-Z's). */
+export function encodeIdentity(identity: DeviceIdentity): Uint8Array {
+  const out = new Uint8Array(23);
+  for (let i = 0; i < Math.min(8, identity.serial.length); i++) out[i] = identity.serial.charCodeAt(i) & 0x7f;
+  for (let i = 0; i < Math.min(13, identity.firmware.length); i++) out[9 + i] = identity.firmware.charCodeAt(i) & 0x7f;
+  return out;
+}
 
 /** The active project and pattern from a `$07` payload, or null if it is not one. */
 export function decodePlayState(payload: Uint8Array): PlayState | null {
