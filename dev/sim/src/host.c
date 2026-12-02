@@ -997,7 +997,7 @@ static void smooth(Track *tr)
     /* params 0-11 move 1/64 of the way per block (a word already at its target stays), 12-17 jump */
     for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
         uint32_t w = tr->current[i], t = tr->target[i];
-        tr->current[i] = i < 12 ? 63 * (w >> 6) + (t >> 6) + (t >> 25) : t;
+        tr->current[i] = i < 12 && w != t ? 63 * (w >> 6) + (t >> 6) + (t >> 25) : t;
     }
 }
 
