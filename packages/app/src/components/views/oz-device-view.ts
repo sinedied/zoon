@@ -4,7 +4,7 @@ import { TRACK_LABELS } from "../../flows/restore.ts";
 import { outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
 import { formatDate } from "../../services/files.ts";
 import { app } from "../../state/app.ts";
-import { currentSlots, slotOptions, writeBlock } from "../../state/slots.ts";
+import { currentSlots, firmwareNote, slotOptions, writeBlock } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-backups-sheet.ts";
@@ -350,7 +350,7 @@ export class OzDeviceView extends LitElement {
       ${
         s.backupProjects
           ? html`<p class="note slow">
-            Reading the projects takes about 5 minutes. Use content mode for faster backups: switch the OP-Z on while
+            Reading the projects takes about 4 minutes. Use content mode for faster backups: switch the OP-Z on while
             holding <b>track</b> and copy its disk to your computer.
           </p>`
           : null
@@ -379,6 +379,7 @@ export class OzDeviceView extends LitElement {
     const pickingCell = this.picking !== null ? (cells.find((c) => c.slot === this.picking) ?? null) : null;
     const running = s.job?.status === "running";
     const blocked = writeBlock(s);
+    const os = firmwareNote(s);
     return html`<section class="slots" aria-labelledby="snd">
       <div class="slots-head">
         <h2 id="snd">slots</h2>
@@ -401,6 +402,7 @@ export class OzDeviceView extends LitElement {
           ? html`<p class="note">Connect the OP-Z to see and manage your plugs.</p>`
           : html`
             ${blocked ? html`<p class="note warn" role="alert">${blocked}</p>` : null}
+            ${os ? html`<p class="note warn" role="status">${os}</p>` : null}
             ${
               waiting.length && !blocked
                 ? html`<div class="updates" role="region" aria-label="engine updates">

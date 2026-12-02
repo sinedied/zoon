@@ -81,6 +81,8 @@ export interface BackupManifest {
   kind: "quick" | "full";
   /** The project and pattern open on the OP-Z when it was made. */
   active?: { project: number; pattern: number };
+  /** The OS version the OP-Z reported (absent when it did not, and from backups made before zoon read it). */
+  firmware?: string;
   files: BackupFileEntry[];
   summary: BackupSummary;
   /** Things the backup could not include. */

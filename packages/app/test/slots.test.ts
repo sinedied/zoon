@@ -9,7 +9,7 @@ import {
 } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import type { AppState } from "../src/state/app.ts";
-import { currentSlots, slotOptions, writeBlock } from "../src/state/slots.ts";
+import { currentSlots, firmwareNote, slotOptions, writeBlock } from "../src/state/slots.ts";
 import { CATALOG } from "./fixtures/catalog.ts";
 
 function demoSettings() {
@@ -119,5 +119,14 @@ describe("write block", () => {
     expect(writeBlock(state({ device: { settings: foreign, active: null, readAt: "" } }))).toMatch(/\(dub\)/);
     expect(writeBlock(state({ lastSetup: { ...foreign, at: "", from: "opz" } }))).toMatch(/\(dub\)/);
     expect(writeBlock(state({ lastSetup: { ...foreign, at: "", from: "backup" } }))).toBeNull();
+  });
+
+  it("warns when the OP-Z runs another OS, once it said which", () => {
+    expect(firmwareNote(state({ connection: { status: "on" } }))).toBeNull();
+    expect(firmwareNote(state({ connection: { status: "on", firmware: "1.2.45" } }))).toBeNull();
+    expect(firmwareNote(state({ connection: { status: "on", firmware: "1.2.3" } }))).toMatch(
+      /runs OS 1\.2\.3\. zoon is made and checked for 1\.2\.45/,
+    );
+    expect(firmwareNote(state({ connection: { status: "off", firmware: "1.2.3" } }))).toBeNull();
   });
 });

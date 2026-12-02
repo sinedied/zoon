@@ -245,6 +245,18 @@ export class OzConnection extends LitElement {
         <dd>${s.connection.name}</dd>
         <dt>link</dt>
         <dd>${s.connection.via === "demo" ? "simulated" : `${s.connection.via} midi`}</dd>
+        ${
+          s.connection.firmware
+            ? html`<dt>os</dt>
+              <dd>${s.connection.firmware}</dd>`
+            : null
+        }
+        ${
+          s.connection.serial
+            ? html`<dt>serial</dt>
+              <dd>${s.connection.serial}</dd>`
+            : null
+        }
       </dl>
       <div class="row">
         <button class="btn" ?disabled=${app.busy} @click=${() => app.readDevice()}>read again</button>

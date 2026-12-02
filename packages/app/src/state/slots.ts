@@ -17,6 +17,7 @@ import {
   plugOrigin,
   plugSlotProblem,
   type SlotMap,
+  SUPPORTED_FIRMWARE,
   slotGrid,
   teDisplayName,
   teSound,
@@ -67,6 +68,19 @@ export function writeBlock(state: AppState): string | null {
   const plugs =
     state.device?.settings.plugsFile ?? (state.lastSetup?.from === "opz" ? state.lastSetup.plugsFile : null);
   return plugs ? unknownEnginesProblem(plugs) : null;
+}
+
+/**
+ * A warning when the connected OP-Z runs another OS than the one zoon is checked against (null otherwise, and until
+ * it said which). Warn only: everything still works.
+ */
+export function firmwareNote(state: AppState): string | null {
+  const { status, firmware } = state.connection;
+  if (status !== "on" || !firmware || firmware === SUPPORTED_FIRMWARE) return null;
+  return (
+    `Your OP-Z runs OS ${firmware}. zoon is made and checked for ${SUPPORTED_FIRMWARE}, so some things may not work ` +
+    "as described. Make a backup before changing anything."
+  );
 }
 
 export function currentSlots(state: AppState, catalog: readonly CatalogEntry[]): CurrentSlots | null {

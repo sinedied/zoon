@@ -86,6 +86,7 @@ export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promis
     label: options.label ?? "",
     kind: "quick",
     ...(active ? { active } : {}),
+    ...(opz.identity ? { firmware: opz.identity.firmware } : {}),
     files: await fileEntries(files),
     summary: summarize(files),
     ...(warnings.length ? { warnings } : {}),

@@ -89,6 +89,7 @@ describe("quickBackup", () => {
     });
     expect([...phases].sort()).toEqual(["backup", "read-settings"]);
     expect(b.manifest.active).toBeUndefined();
+    expect(b.manifest.firmware).toBe("1.2.45"); // the OS only: the serial stays out of backups
     expect(b.manifest.files.map((f) => f.path)).toEqual([
       "engines/zoo_lead.engine",
       "engines/zoo_lead.plug.json",
@@ -99,6 +100,8 @@ describe("quickBackup", () => {
     expect(b.manifest.summary.projects).toEqual([]);
     const back = await backupFromZip(backupToZip(b));
     expect(snapshotFromBackup(back).projects.size).toBe(0);
+    expect(back.manifest.firmware).toBe("1.2.45");
+    expect(JSON.stringify(back.manifest)).not.toContain("F0000001");
   });
 
   it("warns about zoon engines in a slot that the catalog does not have", async () => {

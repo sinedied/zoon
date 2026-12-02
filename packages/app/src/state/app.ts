@@ -25,6 +25,7 @@ import {
   type ProgressFn,
   quickBackup,
   snapshotFromBackup,
+  type Transport,
 } from "@zoon/core";
 import type { SlotTarget } from "../flows/sounds.ts";
 import {
@@ -57,6 +58,10 @@ export interface Connection {
   via?: Way | "demo";
   name?: string;
   error?: string;
+  /** The OS version the OP-Z reported (with the first read). */
+  firmware?: string;
+  /** Its serial number. */
+  serial?: string;
 }
 
 export interface LiveDevice {
@@ -306,9 +311,21 @@ export class AppController {
       }
     });
     this.#link = link;
-    this.#opz = new Opz(link.transport, { log: this.log });
+    this.#opz = this.#newOpz(link.transport);
     this.log(`connected over ${via}: ${link.name}`);
     this.store.set({ connection: { status: "on", via, name: link.name } });
+  }
+
+  /** An Opz on this transport that records what the OP-Z says about itself in the connection. */
+  #newOpz(transport: Transport): Opz {
+    const opz = new Opz(transport, {
+      log: this.log,
+      onIdentity: ({ firmware, serial }) => {
+        const c = this.state.connection;
+        if (this.#opz === opz && c.status === "on") this.store.set({ connection: { ...c, firmware, serial } });
+      },
+    });
+    return opz;
   }
 
   async connectDemo(): Promise<void> {
@@ -316,7 +333,7 @@ export class AppController {
     this.store.set({ connection: { status: "connecting", via: "demo" } });
     this.#demo = createDemoDevice();
     this.#vault = memoryVault();
-    this.#opz = new Opz(this.#demo.transport, { log: this.log });
+    this.#opz = this.#newOpz(this.#demo.transport);
     this.log("connected to the demo OP-Z (in this page, nothing leaves the browser)");
     this.store.set({ connection: { status: "on", via: "demo", name: "demo op-z" }, backups: [] });
     await this.refreshBackups();
