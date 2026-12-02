@@ -17,7 +17,9 @@ on a broken rule.
 - Clear your state in `init`. Keep `init` short (interrupts are masked). `onNoteOff` is short and idempotent (it can
   be called repeatedly from the overload killer).
 - `render`/`renderFX` may run while `onNoteOn` is half done: compute into locals, store indices last, clamp table
-  indices in the render loop.
+  indices in the render loop. Or mark the voice busy with `onNoteOn`'s first store and its end with the last (a
+  compiler barrier, `__asm__ volatile("" ::: "memory")`, after the first and before the last) and have `render` skip a
+  busy voice's block (`ph3` v14).
 - An instrument's `onNoteOn` calls no OS callback but `getSample` and sets up only its own voice: the sequencer, the
   envelope callbacks, the rest, and work on data the track's voices share belong in `render` (SKILL.md, Gotchas;
   `opz sim` fails on the callbacks).

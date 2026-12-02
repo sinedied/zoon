@@ -189,14 +189,16 @@ Not exposed: swing, per-track step/length/position.
 5. L0–L3 = 0 at every return and call; stack ≤ 1 KB per call (8 KB shared interrupt stack, no guard: see below), no recursion,
    no VLAs.
 6. `render` can run while `onNoteOn` is half done (task vs interrupt): compute into locals, store indices/pointers
-   last, clamp table indices in `render`. **An instrument's `onNoteOn` calls no OS callback but `getSample`**: read
-   the sequencer and drive the envelope in `render`. `ph3` v1 read the sequencer (and divided) in `onNoteOn` and
-   froze the OP-Z in two sessions; the same code with the reads in `render` (at nearly every note) played 20
-   minutes, and v3 played the pattern that froze v1 [inferred, 2026-11-12; Q-ph3]. Keep an instrument's
-   `onNoteOn` to its own voice too: `bonze` v9 built the coefficients and rises its track's voices share there
-   (hardware loops, no OS call) and froze the OP-Z the same way at the first keys of a bass track; v10, that work in
-   the track's next `render`, plays [inferred, 2026-12-01; Q-ph3]. Effects may call the sequencer from `onNoteOn` (TE's
-   delay and reverbs set the FX timing there). `opz sim` and `opz crashcheck` fail an instrument that does.
+   last, clamp table indices in `render`; or mark the voice busy with `onNoteOn`'s first store (a compiler barrier
+   after it and before the last) and skip a busy voice in `render` (`ph3` v14). **An instrument's `onNoteOn` calls
+   no OS callback but `getSample`**: read the sequencer and drive the envelope in `render`. `ph3` v1 read the
+   sequencer (and divided) in `onNoteOn` and froze the OP-Z in two sessions; the same code with the reads in `render`
+   (at nearly every note) played 20 minutes, and v3 played the pattern that froze v1 [inferred, 2026-11-12; Q-ph3].
+   Keep an instrument's `onNoteOn` to its own voice too: `bonze` v9 built the coefficients and rises its track's
+   voices share there (hardware loops, no OS call) and froze the OP-Z the same way at the first keys of a bass track;
+   v10, that work in the track's next `render`, plays [inferred, 2026-12-01; Q-ph3]. Effects may call the sequencer
+   from `onNoteOn` (TE's delay and reverbs set the FX timing there). `opz sim` and `opz crashcheck` fail an
+   instrument that does.
 7. `onNoteOff` short and idempotent. Saturate, never wrap. Clamp everything derived from `pitch`.
 8. `_Static_assert(sizeof(State) <= 280)` (or 200 for FX).
 9. **An effect's pool can turn to zeros between any two renders, without `init`** (a third STOP press, the OS's
