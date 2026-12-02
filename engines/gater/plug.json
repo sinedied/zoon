@@ -3,7 +3,7 @@
   "kind": "fx",
   "tape": true,
   "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
-  "summary": "Trance gate chopping tracks to the tape's own sequence.",
+  "summary": "Stereo trance gate chopping tracks or ducking them.",
   "memoryslot": 21,
   "engine_version": 17,
   "plug": {
@@ -18,10 +18,10 @@
   "doc": {
     "type": "sequenced trance gate",
     "p1": {
-      "text": "Length of each step's first half; the second half takes the rest. On the tremolo keys, its rate."
+      "text": "Length of each step's first half. Rate on the tremolo keys."
     },
     "p2": {
-      "text": "Gate edges, hard at the center: a pumping swell to the left, a release tail to the right.",
+      "text": "Gate edges. Hard at the center, a pumping swell to the left, a release tail to the right.",
       "zones": [
         {
           "to": 127,
@@ -40,7 +40,7 @@
     "knobs": {
       "level": {
         "name": "dry/wet",
-        "text": "Balance between the marked tracks and the effect."
+        "text": "Mix between dry and wet signal."
       },
       "note_style": {
         "name": "play mode",
@@ -49,7 +49,7 @@
     },
     "keys": {
       "name": "gate",
-      "text": "What each step opens while the note lasts. The 50% keys play half as loud, or half as often in loop mode.",
+      "text": "What each step opens. The 50% keys play half as loud, or half as often in loop mode.",
       "names": [
         "1/2",
         "1/2 50%",
