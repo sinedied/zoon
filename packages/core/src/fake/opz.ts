@@ -4,13 +4,16 @@
  *
  * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$07` (play state), `$0C` (global block)
  *   and part 0 of the active project's bank. The session ends 5 s after the last hello.
- * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json).
+ * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json), only while no
+ *   server is bound. A `$52` binds an unbound client to its server id; `$55` ends a sync but keeps the binding; the
+ *   binding ends 6 s after the bound server's last `$52` [code `0x80126e4c`, `0x80127230`, `0x80127338`]. While
+ *   bound and not syncing, `$33` status 255 with the state CRC every second.
  * - Downloads: ids 0 (slot map), 1 (plugs.json), 3–12 (projects 1–10), auto-advancing `$53` parts. Others: silence.
  * - Sync jobs: syncjob.json, then each listed file unless the file at that path has the listed CRC (0 is always
  *   fetched); paths more than one folder deep are fetched but dropped at the end, and the sync still reports `$33 127`.
  *   While syncing, `$33` every 200 ms: status 1 + received/listed bytes × 127, value the part of the current file
- *   expected next (0 at each file). A part that does not arrive is asked for again after 1 s. `$55` (close) ends a
- *   sync without writing anything. After the sync: files written, `remove` operations
+ *   expected next (0 at each file). A part that does not arrive is asked for again after 1 s. `$55` (close) or `$52`
+ *   with sync-active 0 ends a sync without writing anything. After the sync: files written, `remove` operations
  *   delete the plug and its sample, `settings/patch.json` is imported (engine registered, plug imported if new or newer,
  *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
  * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
@@ -50,6 +53,11 @@ const UPLOAD_RETRY = 1.0;
 const UPLOAD_RETRIES = 10;
 const SYNC_STATUS = 0.2;
 const STATUS_DONE = 127;
+const STATUS_IDLE = 255;
+/** The client drops a server 6 s after its last `$52` [code `0x80127168`]. */
+const SERVER_TIMEOUT = 6.0;
+/** `$33` status 255 (the state CRC) every second while bound and not syncing [code `0x801271bc`]. */
+const IDLE_REPORT = 1.0;
 
 export interface FakeState {
   /** Every file under the OP-Z's user root, by path. */
@@ -153,7 +161,11 @@ export class FakeOpz {
   readonly faults: FakeFault[] = [];
   private out: Queued[] = [];
   private hello = false;
+  /** The file server this client is bound to (a `$52` binds it), and when its last `$52` came. */
   private serverId: number | null = null;
+  private serverSeenAt = 0;
+  /** When the next idle `$33` (status 255) is due. */
+  private idleAt: number | null = null;
   private lastHello: number | null = null;
   private syncing = false;
   private incoming = new Map<number, Uint8Array[]>();
@@ -242,6 +254,7 @@ export class FakeOpz {
     this.lastHello = null;
     this.hello = false;
     this.serverId = null;
+    this.idleAt = null;
     this.syncing = false;
     this.waiting = null;
     this.out = [];
@@ -321,7 +334,7 @@ export class FakeOpz {
     if (f.id === 0x00) this.on00(f.payload);
     else if (f.id === 0x51) this.on51(f.payload);
     else if (f.id === 0x52) this.on52(f.payload);
-    else if (f.id === 0x55) this.on55();
+    else if (f.id === 0x55) this.on55(f.payload);
     else if (f.id === 0x35) this.on35(f.payload);
     else if (f.id === 0x53) this.on53(f.payload);
   }
@@ -343,16 +356,33 @@ export class FakeOpz {
         const retryAt = this.waiting !== null && this.syncing ? this.waiting.since + UPLOAD_RETRY : null;
         if (retryAt !== null && retryAt > now) wake = Math.min(wake, retryAt);
         if (this.syncing && this.statusAt !== null && this.statusAt > now) wake = Math.min(wake, this.statusAt);
+        const expiry = this.serverId === null ? null : this.serverSeenAt + SERVER_TIMEOUT;
+        for (const t of [this.idleAt, expiry]) if (t !== null && t > now) wake = Math.min(wake, t);
       }
       if (wake <= now) wake = deadline;
       await this.clock.sleep((wake - now) * 1000);
     }
   }
 
-  /** Time-based device behaviour: report sync progress every 200 ms, ask again for an upload part that did not come. */
+  /**
+   * Time-based device behaviour: the binding ends 6 s after the server's last `$52`; while bound and idle, `$33`
+   * status 255 with the state CRC every second; while syncing, progress every 200 ms and an upload part that did not
+   * come asked for again.
+   */
   private tick(): void {
-    if (!this.syncing || this.silent) return;
+    if (this.silent) return;
     const now = this.clock.now();
+    if (this.serverId !== null && now - this.serverSeenAt >= SERVER_TIMEOUT - 1e-9) {
+      this.log.push(`server ${this.serverId} timed out`);
+      if (this.syncing) this.abortSync("the server timed out");
+      this.serverId = null;
+      this.idleAt = null;
+    }
+    if (this.serverId !== null && !this.syncing && this.idleAt !== null && now >= this.idleAt - 1e-9) {
+      this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(STATUS_IDLE), u32le(this.stateCrc()))));
+      this.idleAt = now + IDLE_REPORT;
+    }
+    if (!this.syncing) return;
     if (this.statusAt !== null && now >= this.statusAt - 1e-9) {
       this.reportProgress();
       this.statusAt = now + SYNC_STATUS;
@@ -438,21 +468,39 @@ export class FakeOpz {
       this.log.push("advert ignored");
       return;
     }
-    this.serverId = readU16le(p, 0);
+    if (this.serverId !== null) {
+      this.log.push(`advert from ${readU16le(p, 0)} ignored: bound to server ${this.serverId}`);
+      return;
+    }
     this.emit(frame(0x34, concat(u16le(this.clientId), u32le(this.stateCrc()))));
   }
 
-  /** Close: the file session ends, and a sync in progress with it (nothing written) [code `0x80127338`]. */
-  private on55(): void {
-    this.serverId = null;
-    if (!this.syncing) return;
-    this.log.push("sync aborted: the host closed the session");
-    this.syncing = false;
-    this.waiting = null;
+  /** Close: a sync in progress ends (nothing written) [code `0x80127338`]; the binding stays. */
+  private on55(p: Uint8Array): void {
+    if (p.length < 2 || readU16le(p, 0) !== this.serverId || !this.syncing) return;
+    this.abortSync("the host closed the session");
   }
 
+  private abortSync(reason: string): void {
+    this.log.push(`sync aborted: ${reason}`);
+    this.syncing = false;
+    this.waiting = null;
+    this.statusAt = null;
+  }
+
+  /** Server heartbeat: binds an unbound client to the sender, refreshes the binding, starts or ends a sync. */
   private on52(p: Uint8Array): void {
-    if (p.length >= 3 && p[2] === 1 && !this.syncing && this.serverId !== null) {
+    if (p.length < 3) return;
+    const id = readU16le(p, 0);
+    if (this.serverId !== null && this.serverId !== id) return;
+    if (this.serverId === null) {
+      this.serverId = id;
+      this.idleAt = this.clock.now() + IDLE_REPORT;
+      this.log.push(`bound to server ${id}`);
+    }
+    this.serverSeenAt = this.clock.now();
+    if (p[2] === 0 && this.syncing) this.abortSync("the host set sync-active 0");
+    if (p[2] === 1 && !this.syncing) {
       this.syncing = true;
       this.written = new Set();
       this.requested = new Set();
@@ -503,7 +551,7 @@ export class FakeOpz {
   }
 
   private on35(p: Uint8Array): void {
-    if (p.length < 8 || this.serverId === null) return;
+    if (p.length < 8 || this.serverId === null || readU16le(p, 0) !== this.serverId) return;
     const fid = readU32le(p, 2);
     const first = readU16le(p, 6);
     const path = this.servedPath(fid);
@@ -542,7 +590,7 @@ export class FakeOpz {
   }
 
   private on53(p: Uint8Array): void {
-    if (!this.syncing || p.length < 9) return;
+    if (!this.syncing || p.length < 9 || readU16le(p, 0) !== this.serverId) return;
     const fid = readU32le(p, 2);
     const part = readU16le(p, 6);
     const last = p[8] === 1;

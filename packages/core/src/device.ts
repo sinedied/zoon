@@ -81,6 +81,12 @@ function slotLines(a: SlotMap, b: SlotMap): string[] {
   );
 }
 
+/**
+ * Seconds after a session closed during which the next one resumes its binding: the OP-Z drops a server 6 s after
+ * its last `$52`, and ignores adverts until then (1.2.45, measured 2026-12-02: 6.1–6.5 s per reopen without this).
+ */
+const REBIND_WINDOW = 5;
+
 export class Opz {
   readonly transport: Transport;
   readonly clock: Clock;
@@ -89,6 +95,8 @@ export class Opz {
   private chain: Promise<unknown> = Promise.resolve();
   private closed = false;
   private nonce = 0;
+  /** The client of the last file session and when it closed: the OP-Z stays bound to this host for 6 s. */
+  private bound: { clientId: number; closedAt: number } | null = null;
 
   constructor(transport: Transport, options: OpzOptions = {}) {
     this.transport = transport;
@@ -107,11 +115,16 @@ export class Opz {
 
   private async session<T>(body: (s: FileSession) => Promise<T>): Promise<T> {
     const s = new FileSession(this.transport, { clock: this.clock, log: (line) => this.log(`  ${line}`) });
-    await s.open(this.openTimeout);
+    const b = this.bound;
+    this.bound = null;
+    const resume = b !== null && this.clock.now() - b.closedAt < REBIND_WINDOW ? { clientId: b.clientId } : undefined;
+    await s.open(this.openTimeout, resume);
+    const clientId = s.clientId!;
     try {
       return await body(s);
     } finally {
       await s.close();
+      this.bound = { clientId, closedAt: this.clock.now() };
     }
   }
 

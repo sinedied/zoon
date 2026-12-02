@@ -28,6 +28,8 @@ export const PLUGS_PATH = "settings/plugs.json";
 export const PATCH_PATH = "settings/patch.json";
 export const SYNC_JOB_ID = 2;
 export const STATUS_DONE = 127;
+/** `$33` status while no sync runs: the value is the state CRC, crc32 of plugs.json then slotConfiguration.json. */
+export const STATUS_IDLE = 255;
 /**
  * On a slow link (`Transport.pendingBytes`, Bluetooth) the next `$53` part waits while more than this is still queued
  * (about one part), so a keep-alive never waits behind a long queue: the session ends ~6 s after the last one.
@@ -291,8 +293,12 @@ export class FileSession {
     if (raw === null) return null;
     try {
       const f = decodeFrame(raw);
-      if (f.id === 0x07 && f.payload.length === 20) this.playState = f.payload;
-      return [f.id, f.payload];
+      const p = f.payload;
+      if (f.id === 0x07 && p.length === 20) this.playState = p;
+      if (f.id === 0x33 && p.length >= 7 && p[2] === STATUS_IDLE && readU16le(p, 0) === this.clientId) {
+        this.stateCrc = readU32le(p, 3);
+      }
+      return [f.id, p];
     } catch (e) {
       if (e instanceof OpzProtocolError) return null;
       throw e;
@@ -313,9 +319,20 @@ export class FileSession {
     return this.clientId;
   }
 
-  async open(timeoutSeconds = 10): Promise<void> {
+  /**
+   * Open the session. An unbound OP-Z answers the advert (`$51` → `$34`). One still bound to this server id (a
+   * session closed less than 6 s ago: `$55` ends a sync, not the binding) ignores adverts until the binding times
+   * out [code `0x80126e4c`, `0x80127338`]. `resume`, the client of a session this host closed under 5 s ago: one
+   * `$52` keeps that binding, and the client's idle `$33` (status 255, every second) brings its state CRC; the `$52`
+   * binds an unbound OP-Z too [code `0x80127230`]. Only one: repeated, it would keep a binding that is not this
+   * host's alive for good. Without `resume`, no `$52` before the `$34` (a page reloaded within 6 s waits it out).
+   */
+  async open(timeoutSeconds = 10, resume?: { clientId: number }): Promise<void> {
+    // Idle reports queued since the last session would vouch for a binding and a state that may be gone.
+    for (let i = 0; i < 4096 && (await this.transport.receive(0)) !== null; i++);
     this.transport.send(helloFrame(this.serverId));
     this.transport.send(frame(0x51, this.sid()));
+    if (resume) this.transport.send(frame(0x52, concat(this.sid(), Uint8Array.of(0))));
     const start = this.clock.now();
     let lastAdvert = start;
     let adverts = 1;
@@ -326,17 +343,31 @@ export class FileSession {
         adverts += 1;
       }
       const msg = await this.recv(0.25);
-      if (msg && msg[0] === 0x34 && msg[1].length >= 6) {
-        this.clientId = readU16le(msg[1], 0);
-        this.stateCrc = readU32le(msg[1], 2);
-        this.log(
-          `session open: client ${this.clientId}, state CRC ${hex8(this.stateCrc)} ` +
-            `(${seconds(this.clock.now() - start)}, ${adverts} advert${adverts > 1 ? "s" : ""})`,
-        );
-        this.active = 0;
-        this.keepalive(true);
-        return;
-      }
+      if (msg === null) continue;
+      const [id, p] = msg;
+      let how: string;
+      if (id === 0x34 && p.length >= 6) {
+        this.clientId = readU16le(p, 0);
+        this.stateCrc = readU32le(p, 2);
+        how = `${adverts} advert${adverts > 1 ? "s" : ""}`;
+      } else if (
+        resume &&
+        id === 0x33 &&
+        p.length >= 7 &&
+        p[2] === STATUS_IDLE &&
+        readU16le(p, 0) === resume.clientId
+      ) {
+        this.clientId = resume.clientId;
+        this.stateCrc = readU32le(p, 3);
+        how = "still bound";
+      } else continue;
+      this.log(
+        `session open: client ${this.clientId}, state CRC ${hex8(this.stateCrc)} ` +
+          `(${seconds(this.clock.now() - start)}, ${how})`,
+      );
+      this.active = 0;
+      this.keepalive(true);
+      return;
     }
     throw new OpzTimeoutError(
       "Your OP-Z did not answer. Check that it is switched on (not in content mode), connected, and that teenage " +
@@ -461,6 +492,8 @@ export class FileSession {
         options.onProgress?.({ file, done, total });
       }
     };
+    // The sync may change the settings: their CRC is unknown until the next idle report.
+    this.stateCrc = null;
     this.active = 1;
     this.keepalive(true);
     const started = this.clock.now();

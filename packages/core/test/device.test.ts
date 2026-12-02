@@ -35,6 +35,18 @@ describe("Opz reads", () => {
     expect(a.slotMap).toBeDefined();
     expect(b.length).toBe(342_848);
   });
+
+  it("opens the next session at once while the OP-Z is still bound to it", async () => {
+    const { opz, clock, logs } = rig();
+    await opz.readSettings();
+    const start = clock.now();
+    await opz.readSettings();
+    expect(clock.now() - start).toBeLessThan(2.5);
+    expect(logs.filter((l) => l.includes("session open")).at(-1)).toMatch(/still bound/);
+    clock.advance(5.5); // past the window: the binding may be gone, so the advert path, without a $52 to keep it
+    await opz.readSettings();
+    expect(logs.filter((l) => l.includes("session open")).at(-1)).toMatch(/advert/);
+  });
 });
 
 describe("Opz.writeSlotMap", () => {

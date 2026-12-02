@@ -142,6 +142,35 @@ describe("FileSession against the fake OP-Z", () => {
     expect(e.message).toMatch(/did not answer.*Nothing was changed/s);
   });
 
+  it("reopens at once while the OP-Z is still bound to this host, and waits out a binding it does not know", async () => {
+    const { clock, fake, session } = setup();
+    await session.open();
+    await session.pull(PLUGS_PATH);
+    await session.close();
+    const lines: string[] = [];
+    const again = new FileSession(fake.transport(), { clock, log: (l) => lines.push(l) });
+    let start = clock.now();
+    await again.open(10, { clientId: 21899 });
+    expect(clock.now() - start).toBeLessThanOrEqual(1.1);
+    expect(again.stateCrc).toBe(fake.stateCrc());
+    expect(lines.at(-1)).toMatch(/still bound/);
+    expect(bytesEqual(await again.pull(PLUGS_PATH), fake.files.get(PLUGS_PATH)!)).toBe(true);
+    await again.close();
+    // a host that does not know the binding (a page reloaded) waits for it to time out, 6 s after the last $52
+    const reloaded = new FileSession(fake.transport(), { clock });
+    start = clock.now();
+    await reloaded.open();
+    expect(clock.now() - start).toBeGreaterThan(5);
+    expect(fake.log.some((l) => /advert from \d+ ignored: bound/.test(l))).toBe(true);
+    await reloaded.close();
+    // a stale client id (the OP-Z restarted meanwhile): the advert is answered, the one $52 is harmless
+    fake.restart();
+    const restarted = new FileSession(fake.transport(), { clock });
+    start = clock.now();
+    await restarted.open(10, { clientId: 1 });
+    expect(clock.now() - start).toBeLessThan(0.1);
+  });
+
   it("pushes a sync job, skips unchanged files by CRC, and re-sends a lost part", async () => {
     const { fake, session } = setup();
     const big = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7) & 0xff);
