@@ -2,13 +2,13 @@
   "name": "gater",
   "kind": "fx",
   "tape": true,
-  "pattern": [0, 0, 4, 11, 0, 0, 4, 11, 0, 0, 4, 11, 0, 0, 4, 11],
+  "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 14,
+  "engine_version": 15,
   "plug": {
     "id": 62906,
-    "version": 14,
+    "version": 15,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,
@@ -17,13 +17,31 @@
   "presets": "presets.json",
   "doc": {
     "type": "pumping trance gate",
-    "p1": { "text": "Split point of each step, half at the center: where the halves meet. Holds last the whole note." },
+    "p1": {
+      "text": "Split point of each step, half at the center: where the halves meet. Holds last the whole note."
+    },
     "p2": {
       "text": "Gate edges, hard at the center: a pumping swell to the left, each hit plucked to the right.",
-      "zones": [{ "to": 127, "name": "swell" }, { "to": 128, "name": "hard" }, { "to": 255, "name": "pluck" }]
+      "zones": [
+        {
+          "to": 127,
+          "name": "swell"
+        },
+        {
+          "to": 128,
+          "name": "hard"
+        },
+        {
+          "to": 255,
+          "name": "pluck"
+        }
+      ]
     },
     "knobs": {
-      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." },
+      "level": {
+        "name": "dry/wet",
+        "text": "Balance between the marked tracks and the effect."
+      },
       "note_style": {
         "name": "play mode",
         "text": "Retrig passes the tracks between notes, mono cuts them, gate ducks them on each hit, loop plays each hit by chance."

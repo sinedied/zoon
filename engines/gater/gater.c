@@ -5,9 +5,10 @@
  *
  *   P1     split     where each step splits, 10 % .. 50 % (byte 128) .. 90 %: the 1/2 keys open up to it, the 2nd half
  *                    from it, a 3/2's extra step up to it (holds follow the note)
- *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (scaled to the
- *                    key's window, half a step for a hold); right each window plucks: a hard rise, then a decay that
- *                    ends with it, from its last moments to all of it; a hold's release falls up to half a step
+ *   P2     shape     bipolar: hard edges at the centre; left a swell, up to rising over the whole window (a step for
+ *                    a hold) and falling over the whole closed part after it: a smooth pump across each step at 0;
+ *                    right each window plucks: a hard rise, then a decay that ends with it, from its last moments to
+ *                    all of it; a hold's release falls up to half a step
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
  *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler and orbit read it;
@@ -110,7 +111,6 @@ typedef struct State {
     /* per-block values kept until what they come from changes (a reciprocal costs ~60 cycles) */
     int32_t c_bpm;         /* the tempo of c_step */
     uint32_t c_step;       /* a step at that tempo, in samples */
-    uint32_t c_p2, c_share;     /* the P2 word and the key's open length the edges below come from */
     fract32 up, down;      /* the gate's rise and fall per sample */
     uint32_t up_len, down_len;  /* their lengths, in samples (a full swing) */
     uint32_t c_fall;       /* P2 right of the centre: the decay inside a window, its length in samples */
@@ -414,7 +414,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (from <= EDGE) from = 0;                              /* no gap shorter than an edge */
     if (step - to <= EDGE) to = step;
     uint32_t xto = step - mid <= EDGE ? step : mid;          /* a 3/2's extra step: open up to the split */
-    uint32_t share = frac ? to - from : step >> 1;           /* what P2's edges scale to: the window, half a step */
+    /* what P2's edges scale to: right, a hold's release (up to half a step); left, the swell's rise (the window, a step
+     * for a hold) and its fall (the closed part after the window, so it lands as the next one opens) */
+    uint32_t share = frac ? to - from : step >> 1;
+    uint32_t open = frac ? to - from : step;
+    uint32_t shut = len == LEN_HALF ? step - to : len == LEN_3H ? step - xto : len == LEN_SECOND ? from : step;
     int trem = curve == CURVE_TREMOLO && !frac;              /* a held tremolo: a cycle a step, open on the beat */
     if (trem && step != s->c_period) {
         s->c_period = step;
@@ -450,22 +454,27 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
-    /* ---- P2: the edges from 1 ms, scaled to the key's window (half a step for a hold). Left: a swell (45 % of it up,
-     * 50 % down); right: 1 ms up, and a hold's release down to all of it ---- */
+    /* ---- P2: the edges from 1 ms. Left: a swell, up to rising over the whole window and falling over the whole closed
+     * part after it (at 0 a 1/2 is a smooth pump across its step); right: 1 ms up, and a hold's release down to half a
+     * step. The reciprocals are kept until a length changes ---- */
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]), sh = opz_abs_q31(p2);
-    if (params[OPZ_P_P2] != s->c_p2 || share != s->c_share) {
-        int32_t a = 0, r;
-        if (p2 > 0) r = opz_mul_q31(sh, (fract32)share);
+    {
+        uint32_t a = 0, r;
+        if (p2 > 0) r = (uint32_t)opz_mul_q31(sh, (fract32)share);
         else {
-            a = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 100 * 45), (fract32)share);
-            r = opz_mul_q31(opz_mul_q31(sh, OPZ_ONE / 2), (fract32)share);
+            a = (uint32_t)opz_mul_q31(sh, (fract32)open);
+            r = (uint32_t)opz_mul_q31(sh, (fract32)shut);
         }
-        s->c_p2 = params[OPZ_P_P2];
-        s->c_share = share;
-        s->up_len = (uint32_t)(a > EDGE ? a : EDGE);
-        s->down_len = (uint32_t)(r > EDGE ? r : EDGE);
-        s->up = (fract32)opz_div_one_by(s->up_len);
-        s->down = (fract32)opz_div_one_by(s->down_len);
+        if (a < EDGE) a = EDGE;
+        if (r < EDGE) r = EDGE;
+        if (a != s->up_len) {
+            s->up_len = a;
+            s->up = (fract32)opz_div_one_by(a);
+        }
+        if (r != s->down_len) {
+            s->down_len = r;
+            s->down = (fract32)opz_div_one_by(r);
+        }
     }
     /* right of the centre a window (1/2, 2nd half) decays inside itself: from its volume to 0 at its end, over up
      * to all of it but the rise (P2), whatever the volume; too short a window keeps hard edges */

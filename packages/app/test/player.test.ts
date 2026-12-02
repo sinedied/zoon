@@ -268,9 +268,9 @@ describe("the player", () => {
     const { p, of } = player([fake("gater"), entry("supasaw")]);
     await p.open("gater");
     expect(p.store.value.source).toBe("loop");
-    expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([53, 53, 57, 64]);
-    // gater's own pattern (plug.json), its steps lit white, none of them red
-    expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(16);
+    expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([53, 53, 55, -1]);
+    // gater's own pattern (plug.json), its steps lit white (12: every fourth is empty), none of them red
+    expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(12);
     p.keyDown(5);
     expect(of("note")[0]).toMatchObject({ track: TRACK.tape, note: 58 });
     p.keyUp(5);

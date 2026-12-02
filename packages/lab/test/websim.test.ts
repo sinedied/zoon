@@ -388,7 +388,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const steps = Array.from({ length: 16 }, (_, i) => (i === 2 ? 64 : -1)); // E4 (silence) on step 3 only
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.tape,
-      params: [140, 0, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0],
+      params: [128, 128, 0, 127, 127, 127, 0, 0, 127, 0, 128, 255, 0, 0, 127, 255, 255, 0], // hard edges, pass mode
       chain: { on: true, tempo: 120, playing: true },
       tapeSteps: steps,
     });
