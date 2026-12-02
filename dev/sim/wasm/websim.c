@@ -356,6 +356,13 @@ WS_EXPORT("ws_tempo") void ws_tempo(int bpm)
     host_set_tempo(bpm);
 }
 
+/* The project's swing byte (127 none): the arpeggiator's notes in odd sixteenths. */
+WS_EXPORT("ws_swing") void ws_swing(int byte)
+{
+    s_sc.swing = byte;
+    host_set_swing(byte);
+}
+
 /* The effect FX1 (8) or FX2 (9) runs, by TE's plug id: FX1 34 delay (default), 35 reverb, 99 dist, 109 crush,
  * 43 fdn reverb, 13 chorus2; FX2 the same without delay (default 43). Its tail is cleared and the track gets the
  * model's bytes (ws_fx_model_bytes), as picking the plug on the OP-Z applies its preset; ws_track_param after it to

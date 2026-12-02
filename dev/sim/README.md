@@ -64,7 +64,7 @@ a source synth) and a failed one keeps the last good module. The module puts the
 | `ws_tape_ducker()` | the tape ducker the effect left (Q31, as `sequencerSetValue(1)` got it) |
 | `ws_transport(play)`, `ws_playing()`, `ws_seq_step()` | the sequencer's play key (1 plays from the first step, 0 stops), whether it plays, and the step it plays (−1 stopped) |
 | `ws_tape_step(step, note)` | the tape's 16-step grid: a note per step (−1 none) played on the tape track while the sequencer runs, each one step long (the lab's grid) |
-| `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
+| `ws_plug_flags(flags)`, `ws_mixer(group, byte)`, `ws_tempo(bpm)`, `ws_swing(byte)`, `ws_fx_timing(track, index)` | the chain's settings: plug flags (0x04, 0x20), mixer groups (0 drum, 1 synth, 2 punch, 3 master), tempo, the project's swing (127 none; the arpeggiator's), FX1/FX2 timing (0–23; FX2's fdn reverb takes it as pre-delay) |
 | `ws_fx_model(track, plug)` | FX1 (8) or FX2 (9)'s effect in the chain, by TE's plug id (`host_set_fx_model`): 0 ok, −1 not in that track's list (unchanged). Clears its state and loads its bytes (`ws_fx_model_bytes`), as picking the plug on the OP-Z applies its preset |
 | `ws_fx_model_bytes(plug)` | the 18 bytes that effect starts with (a pointer: read them into the knobs; a reset button calls `ws_fx_model` again); NULL if unknown |
 | `ws_fx_engine(track, flags)` | FX1 (8) or FX2 (9) runs the zoon effect linked for it (`--fx1`/`--fx2`, `host_set_fx_engine`) with its plug flags (0x20 squared sends): init with the track, its buffer capped at the track's pool. The track keeps its bytes (give it the engine's preset); `ws_fx_model` puts a model back. 0, −1 none linked, −2 not FX1/FX2 or the engine under test's track, −3 refused |
@@ -138,7 +138,7 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Instruments | every voice of a track adds into one interleaved stereo buffer; the voice is freed when its envelope stage is 0 after `render` |
 | Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL, `gain` 1.0 and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
 | Envelopes | the OS's `updateParametersADSR` and `updateParametersAHD`: the attack-step and decay/release tables (formulas that match the device's to 1 LSB), every stage, release from any stage, the steal fade; `+0x14` is the gate, `+0x15` the release request |
-| Arpeggiator | on the arp track, bytes 13–16 are speed, pattern, style and range ([host.md § Arpeggiator](../docs/host.md#arpeggiator)): with speed ≥ 4, its note-ons are held, not played; every sequencer tick (also stopped) it plays the pattern's next note through the normal note path (latch, voices, note style, portamento) for the track's note length (`note_length`, default 64 = 10 ticks; legato: two steps less a tick). Manual, up, down, up/down, down/up, random (its own generator), the six styles, the range's octave copies, the 25-tick reset, the sixteenth grid while playing, and the style's byte change on every note of the track. Not modelled: swing, step components, parameter locks |
+| Arpeggiator | on the arp track, bytes 13–16 are speed, pattern, style and range ([host.md § Arpeggiator](../docs/host.md#arpeggiator)): with speed ≥ 4, its note-ons are held, not played; every sequencer tick (also stopped) it plays the pattern's next note through the normal note path (latch, voices, note style, portamento) for the track's note length (`note_length`, default 64 = 10 ticks; legato: two steps less a tick). Manual, up, down, up/down, down/up, random (its own generator), the six styles, the range's octave copies, the 25-tick reset, the sixteenth grid while playing, the project's swing (`swing`: notes of odd sixteenths 1–10 ticks late or early, dropped where the swung tick never comes) and the style's byte change on every note of the track. Not modelled: step components, parameter locks, transport start/stop ending its notes |
 | Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1; `seq` overrides any id. `sequencerSetValue` stores 1–3 (1, the tape ducker, is reset only when a render starts, as the OS only at boot) |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs` (its edge columns 30 and 34 TE's constants), `releaseTable` in the device formats, from formulas, libm-free |
 | Samples | `getSample` serves a one-second decaying sine for the pack of `sample builtin`, else NULL |
@@ -219,6 +219,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `tape TRACK…\|all\|none` | the instrument tracks marked for tape (default all): what feeds an effect under test on `track tape`, and what its ducker ducks (chain only) |
 | `mixer drum\|synth\|punch\|master BYTE` | the project's mixer levels (chain only) |
 | `transport STEP play\|stop` | the sequencer clock (keys 5–7) |
+| `swing BYTE` | the project's swing, 127 none (123–131 none): the arpeggiator's notes in odd sixteenths move 1–10 ticks, late above 127, early below (scenario notes keep their steps) |
 | `expect sound FROM TO` | RMS above −60 dBFS between two steps |
 | `expect silence FROM TO` | peak below −90 dBFS between two steps |
 | `expect idle STEP` | every voice freed by that step |
@@ -249,7 +250,7 @@ chain; `chain_fx`: dist and chorus2 on FX1/FX2 and the master chorus (`chain_fx_
 `fx_source`: an effect fed by a source synth (`fx_source_missing`: a `source` line without `--source` is refused);
 `tape_duck`, `tape_unmarked`: an effect on tape that ducks fully silences the marked lead from the next block and leaves an unmarked one alone (`fx1_duck`: the same effect on FX1 too); `fx_pool_clamp`: an effect requesting FX1's 2 MB and clamping by track runs on FX2 without a warning (`fx_pool_huge`:
 above 2 MB warns); `fx_pinned`: FX1's level and pan bytes at 0 leave the return full and centred; `arp`,
-`arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
+`arp_off`, `arp_playing`, `arp_swing`: the arpeggiator's notes, grid and swing, and the arp track with it off;
 `lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
 included, and not on a legato glide; `note_off`: a mono or legato step's note-off releases, a legato live key's returns to
 the held one; `fx_lfo_note`: a note on FX1 restarts its LFO);
@@ -257,8 +258,8 @@ the held one; `fx_lfo_note`: a note on FX1 restarts its LFO);
 tone and bend laws, crush's impulse, hold law, smoother and Nyquist resonance, chorus2's delays along its LFO and
 stereo, the master chorus's bypass and widening, the track filter's blends into its flat columns, against TE's
 measured values) and `tests/arpmodel.c` (every
-pattern's order, the eight speeds, the six styles, the range, the note lengths, the first note, the reset and the
-grid while playing) and `tests/lfomodel.c` (the saw (single) curve, its hold and restart, bell and the triggered
+pattern's order, the eight speeds, the six styles, the range, the note lengths, the first note, the reset, the
+grid while playing and swing) and `tests/lfomodel.c` (the saw (single) curve, its hold and restart, bell and the triggered
 saw, random's first value) must pass; each contract fixture (`latch_p1`, `no_gains`, `self_filter` with and without flag `0x04`, `no_pitch`,
 `no_env_call`, `no_velocity`) must fail; then every template scenario must pass and match its golden.
 

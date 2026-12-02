@@ -12,7 +12,7 @@
 #include "host.h"
 
 int g_env_calls;
-SimSeq g_seq = { .bpm = 120, .playing = 1, .fx_timing = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 } };
+SimSeq g_seq = { .bpm = 120, .playing = 1, .fx_timing = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 }, .swing = 127 };
 int g_sample_loaded;
 
 #define PI  3.14159265358979323846

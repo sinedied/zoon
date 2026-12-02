@@ -53,6 +53,7 @@ typedef struct SimSeq {
     int playing, step, tick;
     int64_t origin, ticks;
     int fx_timing[SIM_TRACKS], fx_flag[SIM_TRACKS], ducker;
+    int swing;               /* the project's swing byte (127: none) */
     int override_set[16], override_value[16];
 } SimSeq;
 
@@ -119,6 +120,7 @@ typedef struct Scenario {
     char source[256];                           /* `source DIR`: a synth engine playing into the effect under test */
     int note_length[SIM_TRACKS];                /* `note_length BYTE` per track, -1 = default (64) */
     int tape_mask;                              /* `tape TRACK...`: tracks marked for tape (bit n = track n) */
+    int swing;                                  /* `swing BYTE`: the project's swing (127 = none) */
     int allow;                                  /* `allow ...`: contract checks to skip (SIM_ALLOW_*) */
     int input;
     double in_f0, in_f1, in_amp;
@@ -200,8 +202,11 @@ void sim_arp_init(SimArp *a);
 void sim_arp_play(SimArp *a);                                /* transport start: style and pattern from the top */
 void sim_arp_key(SimArp *a, int note, int velocity, int id); /* a note-on on the track with the arp on: held */
 int sim_arp_release(SimArp *a, int id);                      /* its note-off; 0 if it was not held */
-/* One sequencer tick (tick = 0..23 of the sixteenth, before it advances): note-offs, then maybe one note-on. */
-void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, int running, const SimArpIo *io);
+/* One sequencer tick (tick = 0..23 of the sixteenth, before it advances; step = the global step, swing = the
+ * project's swing byte, 127 none): note-offs, then maybe one note-on. */
+void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, int step, int swing, int running,
+                  const SimArpIo *io);
+int sim_arp_swing_ticks(int swing);                          /* ticks a swung sixteenth's notes move, -10..10 */
 /* The style's byte change for a note about to play on the track (every note, the arp on or off). */
 void sim_arp_delta(const SimArp *a, uint8_t *bytes);
 int sim_arp_speed_ticks(int byte13);                         /* ticks per arp step; the arp is off below 4 */
@@ -274,6 +279,7 @@ void host_set_mixer(int group, int byte);       /* mixer levels: 0 drum, 1 synth
 void host_set_plug_flags(int flags);            /* the plug's flags (0x04 own filter, 0x20 squared FX sends) */
 void host_set_tape_mask(int mask);              /* instrument tracks marked for tape (bit n = track n) */
 void host_set_tempo(double bpm);                /* sequencer tempo (key 4, the LFO sync, the delay) */
+void host_set_swing(int byte);                  /* the project's swing byte (127 none): the arpeggiator's swing */
 void host_set_fx_timing(int track, int index);  /* FX timing of track 8/9 (0..23; default 5 = 3/16) */
 int host_set_fx_model(int track, int plug);     /* FX1 (8) or FX2 (9) runs that model (SIM_FX_*), its tail cleared
                                                    and its bytes loaded (sim_fx_bytes, as picking the plug). 0, or

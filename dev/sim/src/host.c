@@ -241,6 +241,7 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
     g_mixer.fx_engine_track = e->is_fx ? sc->fx_track : -1;
     g_mixer.tape_mask = sc->tape_mask;
     g_seq.ducker = 0;                                         /* the OS clears it only at boot */
+    g_seq.swing = sc->swing;
     for (int k = 0; k < 2; k++) {
         int m = sc->fx_model[k];
         g_mixer.fx_engine[k] = 0;
@@ -342,6 +343,8 @@ void host_set_plug_flags(int flags) { g_mixer.plug_flags = flags & 0xff; }
 void host_set_tape_mask(int mask) { g_mixer.tape_mask = mask & ((1 << SIM_INSTR_TRACKS) - 1); }
 
 void host_set_tempo(double bpm) { g_seq.bpm = bpm < 20 ? 20 : bpm > 400 ? 400 : bpm; }
+
+void host_set_swing(int byte) { g_seq.swing = byte < 0 ? 0 : byte > 255 ? 255 : byte; }
 
 void host_set_fx_timing(int track, int index)
 {
@@ -785,7 +788,7 @@ void host_tick(int tick, int64_t time)
     if (!s_inst || !tr->nvoices) return;
     static const SimArpIo io = { arp_note_on, arp_note_off, NULL };
     s_tick_time = time;
-    sim_arp_tick(&g_arp, tr->bytes, tr->note_length, tick, g_seq.playing, &io);
+    sim_arp_tick(&g_arp, tr->bytes, tr->note_length, tick, g_seq.step, g_seq.swing, g_seq.playing, &io);
 }
 
 /* ---- the engine contract: probe renders --------------------------------------------------------------------- */

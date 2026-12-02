@@ -47,6 +47,26 @@ static void bytes_for(uint8_t *b, int speed, int pattern, int style, int range, 
     b[OPZ_P_NOTE_STYLE] = (uint8_t)note_style;
 }
 
+/* One tick at absolute tick t from the start (the global step runs with it), no swing. */
+static void tick_at(SimArp *a, const uint8_t *b, int t, int running, const SimArpIo *io)
+{
+    sim_arp_tick(a, b, 64, t % 24, t / 24 % 16, 127, running, io);
+}
+
+/* One bar playing (16 sixteenths of the global step) with C4 held from tick 0, at a speed and the project's swing. */
+static void swing_bar(Rec *r, uint8_t *b, int speed, int swing)
+{
+    static SimArp a;
+    bytes_for(b, speed, 0, 0, 0, 0);
+    memset(r, 0, sizeof *r);
+    sim_arp_init(&a);
+    r->bytes = b;
+    r->arp = &a;
+    SimArpIo io = { on, off, r };
+    sim_arp_key(&a, 60, 100, 1);
+    for (r->tick = 0; r->tick < 16 * 24; r->tick++) sim_arp_tick(&a, b, 64, r->tick % 24, r->tick / 24, swing, 1, &io);
+}
+
 /* Held notes pressed in order (velocity 90 + index), `ticks` ticks from tick 0, stopped. */
 static void run(Rec *r, const uint8_t *b, const int *notes, int n, int ticks)
 {
@@ -57,7 +77,7 @@ static void run(Rec *r, const uint8_t *b, const int *notes, int n, int ticks)
     r->arp = &a;
     SimArpIo io = { on, off, r };
     for (int i = 0; i < n; i++) sim_arp_key(&a, notes[i], 90 + i, i + 1);
-    for (r->tick = 0; r->tick < ticks; r->tick++) sim_arp_tick(&a, b, 64, r->tick % 24, 0, &io);
+    for (r->tick = 0; r->tick < ticks; r->tick++) tick_at(&a, b, r->tick, 0, &io);
 }
 
 static void expect_notes(const char *what, const Rec *r, const int *want, int n)
@@ -187,18 +207,18 @@ int main(void)
         q.bytes = b, q.arp = &a;
         SimArpIo io = { on, off, &q };
         sim_arp_init(&a);
-        for (q.tick = 0; q.tick < 7; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);
+        for (q.tick = 0; q.tick < 7; q.tick++) tick_at(&a, b, q.tick, 0, &io);
         for (int i = 0; i < 3; i++) sim_arp_key(&a, ecg[i], 100, i + 1);
-        for (; q.tick < 7 + 48; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);   /* 60 at 7, 64 at 31 */
+        for (; q.tick < 7 + 48; q.tick++) tick_at(&a, b, q.tick, 0, &io);   /* 60 at 7, 64 at 31 */
         for (int i = 0; i < 3; i++) sim_arp_release(&a, i + 1);
-        for (; q.tick < 7 + 48 + 20; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);
+        for (; q.tick < 7 + 48 + 20; q.tick++) tick_at(&a, b, q.tick, 0, &io);
         for (int i = 0; i < 3; i++) sim_arp_key(&a, ecg[i], 100, i + 1);   /* back within 24 ticks: 67 next */
-        for (; q.tick < 7 + 48 + 20 + 24; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);
+        for (; q.tick < 7 + 48 + 20 + 24; q.tick++) tick_at(&a, b, q.tick, 0, &io);
         for (int i = 0; i < 3; i++) sim_arp_release(&a, i + 1);
-        for (; q.tick < 200; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);
+        for (; q.tick < 200; q.tick++) tick_at(&a, b, q.tick, 0, &io);
         for (int i = 0; i < 3; i++) sim_arp_key(&a, ecg[i], 100, i + 1);   /* after the reset: 60 again, at once */
         int t_again = q.tick;
-        for (; q.tick < 210; q.tick++) sim_arp_tick(&a, b, 64, q.tick % 24, 0, &io);
+        for (; q.tick < 210; q.tick++) tick_at(&a, b, q.tick, 0, &io);
         check(q.n == 4 && q.at[0] == 7 && q.on[0] == 60 && q.at[1] == 31 && q.on[1] == 64 && q.on[2] == 67 &&
                   q.at[2] == 79 && q.on[3] == 60 && q.at[3] == t_again,
               "stopped: first note on the key's tick; a quick re-press continues, after 25 empty ticks it restarts");
@@ -217,13 +237,36 @@ int main(void)
             int key = late ? 24 + 12 : 24 + 2;
             for (q.tick = 0; q.tick < 96; q.tick++) {
                 if (q.tick == key) sim_arp_key(&a, 60, 100, 1);
-                sim_arp_tick(&a, b, 64, q.tick % 24, 1, &io);
+                tick_at(&a, b, q.tick, 1, &io);
             }
             int want = late ? 48 : key, next = late ? 72 : 48;
             check(q.n >= 2 && q.at[0] == want && q.at[1] == next,
                   late ? "playing: a key at tick 12 of a sixteenth waits for the next one"
                        : "playing: a key at tick 2 of a sixteenth plays at once, then on the grid");
         }
+    }
+
+    /* swing: notes in odd sixteenths move by g ticks (1-10, late above 127, early below); a swung tick the grid never
+     * reaches drops them (1/64 at g >= 6 or g <= -7), g = -L merges one per odd sixteenth */
+    {
+        Rec q;
+        check(sim_arp_swing_ticks(127) == 0 && sim_arp_swing_ticks(131) == 0 && sim_arp_swing_ticks(132) == 1 &&
+                  sim_arp_swing_ticks(193) == 6 && sim_arp_swing_ticks(255) == 10 && sim_arp_swing_ticks(0) == -10,
+              "swing byte: none within 4 of 127, then 1..10 ticks late (above) or early (below)");
+        swing_bar(&q, b, 255, 127);
+        check(q.n == 64, "swing none, 1/64: 64 notes a bar");
+        swing_bar(&q, b, 255, 170);
+        check(q.n == 64 && q.at[3] == 18 && q.at[4] == 28 && q.at[8] == 48,
+              "swing 170 (4 ticks), 1/64: every note, those of odd sixteenths 4 ticks late");
+        swing_bar(&q, b, 255, 255);
+        int even = 1;
+        for (int i = 0; i < q.n; i++) even &= (q.at[i] / 24) % 2 == 0;
+        check(q.n == 32 && even, "swing 255 (10 ticks), 1/64: the odd sixteenths' notes are dropped (32 a bar)");
+        swing_bar(&q, b, 255, 55);
+        check(q.n == 56, "swing 55 (-6 ticks = -L), 1/64: one note merged per odd sixteenth (56 a bar)");
+        swing_bar(&q, b, 127, 255);
+        check(q.n == 16 && q.at[0] == 0 && q.at[1] == 34 && q.at[2] == 48,
+              "swing 255, 1/16: every note, odd sixteenths 10 ticks late");
     }
 
     /* the style change reaches every note on the track, the arp off too (style 6: P2 +36) */

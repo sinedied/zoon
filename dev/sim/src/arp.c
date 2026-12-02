@@ -186,7 +186,20 @@ static int arp_step(SimArp *a, const uint8_t *bytes, int note_length, int *note,
     return 1;
 }
 
-void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, int running, const SimArpIo *io)
+/* The project's swing byte as the ticks a swung sixteenth moves: none within 4 of 127, else 1 to 10 ticks, late
+ * above 127 and early below (the OS's step groove for the arp track: 10 at most). */
+int sim_arp_swing_ticks(int swing)
+{
+    int b = swing & 255, d = b > 126 ? b - 127 : 127 - b, g = 0;
+    if (d > 4) {
+        g = 10 * (d - 4) / 123;
+        g = g < 10 ? g + 1 : 10;
+    }
+    return b > 126 ? g : -g;
+}
+
+void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, int step, int swing, int running,
+                  const SimArpIo *io)
 {
     /* 1. the notes it played end by their countdown */
     for (int i = 0; i < a->nplaying;) {
@@ -214,8 +227,12 @@ void sim_arp_tick(SimArp *a, const uint8_t *bytes, int note_length, int tick, in
         else a->clock = (uint32_t)(tick - 24);
         a->need_sync = 0;
     }
-    uint32_t L = (uint32_t)sim_arp_speed_ticks(bytes[OPZ_P_LFO_DEPTH]);
-    int fire = (a->clock + L) % L == 0 || now;
+    /* fire on the grid in even sixteenths (of the free-running global step), g ticks off it in odd ones: g early
+     * is a phase of L + g; a phase past the grid (g >= L, or L + g < 0) never comes and those notes are dropped */
+    uint32_t L = (uint32_t)sim_arp_speed_ticks(bytes[OPZ_P_LFO_DEPTH]), phase = (a->clock + L) % L;
+    int g = sim_arp_swing_ticks(swing), at = tick + 24 * step;
+    uint32_t swung = (uint32_t)((g < 0 ? (int)L : 0) + g);
+    int fire = now || (phase == 0 && (at / 24) % 2 == 0) || (phase == swung && ((at - g) / 24) % 2 == 1);
     a->clock++;
     if (!fire || !a->nheld) return;
     /* 4. one arp step */

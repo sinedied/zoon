@@ -1,0 +1,13 @@
+# The project's swing reaches the arpeggiator: at 1/64 with full swing (10 ticks) the swung tick never comes in the
+# odd sixteenths, whose notes are dropped: 32 notes a bar instead of 64.
+track arp
+param lfo_depth 255
+transport 0 play
+swing 255
+steps 16
+tail 0.5
+note 0 C4 16
+expect note 0 C4
+expect notes 0 1 4
+expect notes 1 2 0
+expect notes 0 16 32

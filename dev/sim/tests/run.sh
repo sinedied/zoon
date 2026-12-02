@@ -71,6 +71,7 @@ check lfo_oneshot_legato "$F/good_sine.dylib" tests/lfo_oneshot_legato.scn 0
 check note_off "$F/good_sine.dylib" tests/note_off.scn 0
 check arp_off "$F/good_sine.dylib" tests/arp_off.scn 0
 check arp_playing "$F/good_sine.dylib" tests/arp_playing.scn 0
+check arp_swing "$F/good_sine.dylib" tests/arp_swing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0
 check chain_fx "$F/good_sine.dylib" tests/chain_fx.scn 0
 check chain_fx_bad "$F/good_sine.dylib" tests/chain_fx_bad.scn 1

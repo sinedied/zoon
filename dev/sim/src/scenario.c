@@ -112,6 +112,7 @@ void scenario_defaults(Scenario *sc, int default_track)
     for (int g = 0; g < 4; g++) sc->mixer[g] = -1;
     sc->fx_model[0] = sc->fx_model[1] = -1;
     sc->tape_mask = (1 << SIM_INSTR_TRACKS) - 1;
+    sc->swing = 127;
     for (int t = 0; t < SIM_TRACKS; t++) {
         sc->params[t][OPZ_P_SUSTAIN] = 255;
         sc->params[t][OPZ_P_FILTER] = 128;
@@ -321,6 +322,10 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 else mask |= 1 << t;
             }
             sc->tape_mask = mask;
+        } else if (!strcmp(cmd, "swing")) {
+            NEED(2);
+            if (byte(argv[1], &b0)) FAIL("swing is the project's swing byte 0..255 (127 none)");
+            sc->swing = b0;
         } else if (!strcmp(cmd, "flags")) {
             NEED(2);
             if (byte(argv[1], &b0)) FAIL("flags is the plug's flags byte 0..255");
