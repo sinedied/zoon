@@ -204,7 +204,7 @@ typedef struct OpzExportTable {
 #else
 #define OPZ_EXPORT_TABLE_(INIT, NAME, FN) typedef int opz_exports_unused_
 #endif
-#define OPZ_EXPORTS_INSTRUMENT() OPZ_EXPORT_TABLE_(init, "render", render)
+#define OPZ_EXPORTS_INSTRUMENT() OPZ_EXPORT_TABLE_(init, "render", OPZ_INSTRUMENT_RENDER_)
 #define OPZ_EXPORTS_FX()         OPZ_EXPORT_TABLE_(OPZ_FX_INIT_, "renderFX", OPZ_FX_RENDER_)
 
 /* ---- fixed-point helpers: one to six Blackfin instructions each, the same bits on the host ------------------- */
@@ -252,7 +252,7 @@ static inline void opz_clear(void *p, uint32_t bytes)
 }
 #endif
 
-/* ---- diagnostic builds of an effect (opz build --define NAME[=V]; dev/sdk/README.md § Diagnostic builds) ------- */
+/* ---- diagnostic builds (opz build --define NAME[=V]; dev/sdk/README.md § Diagnostic builds) --------------------- */
 
 #if defined(__bfin__) && defined(OPZ_DIAG_BYPASS)
 /* The plug is there and does nothing: init and renderFX return at once (out silent; on master the mix untouched). */
@@ -271,9 +271,10 @@ static void opz_diag_render(const uint32_t *params, fract32 pitchBend, void *sta
 #define OPZ_FX_INIT_   opz_diag_init
 #define OPZ_FX_RENDER_ opz_diag_render
 #elif defined(__bfin__) && (defined(OPZ_DIAG_TRIP) || defined(OPZ_DIAG_STACK))
-/* The effect as built, watched; the first block that trips stops it (as at P1 0: the mix passes) and beeps until
- * the OP-Z restarts, a group of beeps every 5.4 s (with the plug selected):
- * - OPZ_DIAG_TRIP=N: each renderFX timed; over N cycles per sample: low beeps, one per 100 cycles per sample.
+/* The engine as built, watched; the first call that trips sets the beeps, a group every 5.4 s until the OP-Z restarts:
+ * an effect stops (as at P1 0: the mix passes) and beeps while its plug is selected; an instrument plays on, its
+ * voices adding the beeps while they sound.
+ * - OPZ_DIAG_TRIP=N: each render or renderFX timed; over N cycles per sample: low beeps, one per 100 cycles per sample.
  * - OPZ_DIAG_STACK=N: the bottom N bytes of the OS's interrupt stack painted before each call and read back after it
  *   (nested interrupts during the call included); a word of them used, or the call starting within them: high
  *   beeps, one per 256 bytes left, at least one. */
@@ -281,53 +282,117 @@ static void opz_diag_render(const uint32_t *params, fract32 pitchBend, void *sta
 
 static uint32_t opz_diag_trip_;
 
-__attribute__((noinline, optimize("Os"))) static void opz_diag_render(const uint32_t *params, fract32 pitchBend,
-                                                                      void *state, const fract32 *in, fract32 *out,
-                                                                      fract32 gain)
+/* Before the call: paints the stack's bottom and returns its end, or trips (*trip) when the call starts within it. */
+static inline __attribute__((always_inline)) uint32_t *opz_diag_begin_(uint32_t *trip)
 {
-    uint32_t trip = opz_diag_trip_, c;
+#if defined(OPZ_DIAG_STACK)
+    uint32_t sp, *p = (uint32_t *)OPZ_DIAG_ISR_STACK_, *end = p + (OPZ_DIAG_STACK) / 4;
+    __asm__ volatile("%0 = SP;" : "=d"(sp));
+    sp -= OPZ_DIAG_ISR_STACK_;
+    if (sp < (OPZ_DIAG_STACK) + 64u) *trip = 32u + (sp >> 8) + 1u; /* starting within them: nothing painted */
+    if (*trip || sp > 0x2000u) end = p;                            /* or not on the interrupt stack: no watch */
+    while (p < end) *(volatile uint32_t *)p++ = 0x51ac5eedu;
+    return end;
+#else
+    (void)trip;
+    return 0;
+#endif
+}
+
+/* The cycle counter before the call (OPZ_DIAG_TRIP). */
+static inline __attribute__((always_inline)) uint32_t opz_diag_t0_(void)
+{
+    uint32_t t0 = 0;
+#if defined(OPZ_DIAG_TRIP)
+    __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
+#endif
+    return t0;
+}
+
+/* After the call (t0: the cycle counter before it): the trip, 0 for none. */
+static inline __attribute__((always_inline)) uint32_t opz_diag_end_(uint32_t *end, uint32_t t0)
+{
+    uint32_t trip = 0;
+#if defined(OPZ_DIAG_TRIP)
+    uint32_t c;
+    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+    c = (c - t0) >> 6;
+    if (c > (OPZ_DIAG_TRIP)) trip = (c = c * 41u >> 12) > 15u ? 15u : c ? c : 1u; /* hundreds, 1 to 15 */
+#else
+    (void)t0;
+#endif
+#if defined(OPZ_DIAG_STACK)
+    uint32_t *p = (uint32_t *)OPZ_DIAG_ISR_STACK_;
+    while (p < end && *(volatile uint32_t *)p == 0x51ac5eedu) p++;
+    if (!trip && p < end) trip = 32u + (((uint32_t)p - OPZ_DIAG_ISR_STACK_) >> 8) + 1u;
+#else
+    (void)end;
+#endif
+    return trip;
+}
+
+/* The beeps, timed by the cycle counter (400 MHz): a group of up to 15 of 0.17 s, 0.34 s apart, every 5.4 s; low
+ * (689 Hz) for a trip, high (2.8 kHz) for the stack. 0 between beeps, else +-a for sample pair i. */
+static inline __attribute__((always_inline)) fract32 opz_diag_beep_(uint32_t trip, fract32 a)
+{
+    uint32_t c;
+    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
+    return (c >> 27 & 15u) < (trip & 31u) && !(c & 1u << 26) ? a : 0;
+}
+#define OPZ_DIAG_SQUARE_(trip, i, a) (((i) >> 1) & ((trip) & 32u ? 8u : 32u) ? (a) : -(a))
+
+__attribute__((noinline, optimize("Os"), unused)) static void opz_diag_render(const uint32_t *params,
+                                                                              fract32 pitchBend, void *state,
+                                                                              const fract32 *in, fract32 *out,
+                                                                              fract32 gain)
+{
+    uint32_t trip = opz_diag_trip_, t0;
     if (!trip) {
-#if defined(OPZ_DIAG_STACK)
-        uint32_t sp, *p = (uint32_t *)OPZ_DIAG_ISR_STACK_, *end = p + (OPZ_DIAG_STACK) / 4;
-        __asm__ volatile("%0 = SP;" : "=d"(sp));
-        sp -= OPZ_DIAG_ISR_STACK_;
-        if (sp < (OPZ_DIAG_STACK) + 64u) trip = 32u + (sp >> 8) + 1u; /* starting within them: nothing painted */
-        if (trip || sp > 0x2000u) end = p;                             /* or not on the interrupt stack: no watch */
-        while (p < end) *(volatile uint32_t *)p++ = 0x51ac5eedu;
+        uint32_t *end = opz_diag_begin_(&trip);
         if (!trip) {
-#endif
-#if defined(OPZ_DIAG_TRIP)
-            uint32_t t0;
-            __asm__ volatile("%0 = CYCLES;" : "=d"(t0));
-#endif
+            t0 = opz_diag_t0_();
             renderFX(params, pitchBend, state, in, out, gain);
-#if defined(OPZ_DIAG_TRIP)
-            __asm__ volatile("%0 = CYCLES;" : "=d"(c));
-            c = (c - t0) >> 6;
-            if (c > (OPZ_DIAG_TRIP)) trip = (c = c * 41u >> 12) > 15u ? 15u : c ? c : 1u; /* hundreds, 1 to 15 */
-#endif
-#if defined(OPZ_DIAG_STACK)
-            for (p = (uint32_t *)OPZ_DIAG_ISR_STACK_; p < end && *(volatile uint32_t *)p == 0x51ac5eedu; p++) {
-            }
-            if (!trip && p < end) trip = 32u + (((uint32_t)p - OPZ_DIAG_ISR_STACK_) >> 8) + 1u;
+            trip = opz_diag_end_(end, t0);
         }
-#endif
         if (!trip) return;
         opz_diag_trip_ = trip;
     }
-    /* Tripped: the effect is off (on master the mix passes). Timed by the cycle counter (400 MHz): a group of up to
-     * 15 beeps of 0.17 s, 0.34 s apart, every 5.4 s; a beep replaces the mix (master) or is the return (FX1, FX2,
-     * tape: silent between). */
-    __asm__ volatile("%0 = CYCLES;" : "=d"(c));
-    fract32 a = (c >> 27 & 15u) < (trip & 31u) && !(c & 1u << 26) ? 0x0c000000 : 0, *x = out ? out : (fract32 *)in;
+    /* Tripped: the effect is off (on master the mix passes); a beep replaces the mix (master) or is the return (FX1,
+     * FX2, tape: silent between). */
+    fract32 a = opz_diag_beep_(trip, 0x0c000000), *x = out ? out : (fract32 *)in;
     if (a || out)
-        for (uint32_t i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) x[i] = (i >> 1) & (trip & 32u ? 8u : 32u) ? a : -a;
+        for (uint32_t i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) x[i] = OPZ_DIAG_SQUARE_(trip, i, a);
 }
+
+__attribute__((noinline, optimize("Os"), unused)) static void opz_diag_irender(fract32 *out, uint32_t pitch,
+                                                                               int32_t pitchSlope, void *state,
+                                                                               const uint32_t *params, ADSR *env)
+{
+    uint32_t trip = opz_diag_trip_, t0;
+    if (trip) {
+        render(out, pitch, pitchSlope, state, params, env);
+    } else {
+        uint32_t *end = opz_diag_begin_(&trip);
+        t0 = opz_diag_t0_();
+        render(out, pitch, pitchSlope, state, params, env);
+        if (!trip) trip = opz_diag_end_(end, t0);
+        if (!trip) return;
+        opz_diag_trip_ = trip;
+    }
+    /* Tripped: the voice plays on and adds the beeps (each voice sounding adds its own: -30 dBFS a voice). */
+    fract32 a = opz_diag_beep_(trip, 0x04000000);
+    if (a)
+        for (uint32_t i = 0; i < 2 * OPZ_BLOCK_FRAMES; i++) out[i] = opz_add_q31(out[i], OPZ_DIAG_SQUARE_(trip, i, a));
+}
+#define OPZ_INSTRUMENT_RENDER_ opz_diag_irender
 #define OPZ_FX_INIT_   init
 #define OPZ_FX_RENDER_ opz_diag_render
 #else
 #define OPZ_FX_INIT_   init
 #define OPZ_FX_RENDER_ renderFX
+#endif
+#ifndef OPZ_INSTRUMENT_RENDER_
+#define OPZ_INSTRUMENT_RENDER_ render
 #endif
 
 #endif /* OPZ_ENGINE_H */
