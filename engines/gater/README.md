@@ -8,9 +8,9 @@ step ducks them (a sidechain pump), or plays by chance.
 
 | | |
 |---|---|
-| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 16: P2 bipolar). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
+| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 16: P2 bipolar). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape |
 | Slot | 21 (10 KB) |
-| Plug id | 62906 (test), version 17 |
+| Plug id | 62906, version 17 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Programming | put notes on the tape track's steps (or play its keys live). A note acts from its start to the end of the step its release falls in; then the gate rests again, as the play mode says. The keys' halves give the rhythm a 1/32 grain the sequencer's 1/16 steps lack: a 3/2 on one step is open a step and a half (a hold then a 1/2 is the same by hand), a 1/2 then a 2nd half on the next step is open across the step edge. The sequencer's note length and pattern length shape the rest (a note can be shorter than a step: set the sequencer's default step duration, and holds chop), and everything is saved with the pattern |
 | P1 **split** | where each step splits: 10 % at 0, **50 % at 128** (the preset), 90 % at 255. The 1/2 keys open up to it, the 2nd half from it to the step's end (the two tile the step), a 3/2's extra step up to it (1.5 steps at 128). A swing knob: turn it to push the halves early or late. Holds, silences and the reverse ignore it. On the **tremolo** keys it is the rate, a cycle per 1/128 (0–47), 1/64, 1/32, **1/16** (112–143, a step: the preset), 1/8, 1/4, 1/2 or a bar (240–255), open on the beat from the note's start |

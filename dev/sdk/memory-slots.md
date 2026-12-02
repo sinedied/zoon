@@ -56,7 +56,7 @@ never released), `retired`.
 | 58 | 5 KB | `host_probe` | 62901 | any | test: the identity every test engine shares ([dev/engines/test](../engines/test/README.md)) |
 | 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
-| 21 | 10 KB | `gater` | 62906 | fx | scaffolded |
+| 21 | 10 KB | `gater` | 62906 | fx | released |
 | 20 | 10 KB | `supasaw` | 62907 | synth | released |
 | 19 | 10 KB | `orbit` | 62908 | fx | scaffolded |
 | 1 | 50 KB | `bonze` | 62910 | synth | scaffolded |

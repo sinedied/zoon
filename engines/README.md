@@ -26,7 +26,7 @@ engines page lists each kind in the table's order.
 | `supasaw` | synth | released | 124 per voice, 140 driven |
 | `pingpong` | fx | experimental | |
 | `tonic` | drum | in development | |
-| `gater` | tape fx | in development | |
+| `gater` | tape fx | released | 31 steady (20 resting closed), worst block 70 (P1 and P2 at random, the keys changing); the fastest tremolo at 400 BPM 96, worst block 105 |
 | `orbit` | tape fx | in development | |
 | `ph3` | synth | released | 120–144 per voice by model, worst block 173 |
 | `bonze` | synth | experimental | |
