@@ -1,14 +1,18 @@
 /** Web Bluetooth: pick the OP-Z (Bluetooth LE MIDI) and turn it into an `@zoon/core` Transport. */
 
-import { BLE_MIDI_CHARACTERISTIC, BLE_MIDI_DEFAULT_PACKET, BLE_MIDI_SERVICE, BleMidiTransport } from "@zoon/core";
+import { BLE_MIDI_CHARACTERISTIC, BLE_MIDI_SERVICE, BleMidiTransport } from "@zoon/core";
 import type { DeviceLink } from "./link.ts";
-
-/** The OP-Z's radio (nRF52832) takes an ATT MTU of at most 247: 244-byte writes. */
-const MAX_PACKET = 244;
 
 const NOT_ACCEPTED =
   "The OP-Z did not accept the connection. Press its Bluetooth button (the light flashes blue), disconnect it from " +
   "other apps, then try again.";
+
+/** Chrome 160+: the write size the negotiated ATT MTU allows, on the GATT server, with a change event. */
+interface MtuAwareServer {
+  maxWriteWithoutResponseSize?: number;
+  addEventListener?(type: "maxwritewithoutresponsesizechanged", listener: () => void): void;
+  removeEventListener?(type: "maxwritewithoutresponsesizechanged", listener: () => void): void;
+}
 
 /** The browser's Bluetooth chooser, showing the OP-Z: the device picked, or null if the chooser was cancelled. */
 export async function requestOpz(): Promise<BluetoothDevice | null> {
@@ -33,12 +37,17 @@ export async function requestOpz(): Promise<BluetoothDevice | null> {
 }
 
 /** Connect to the device's MIDI characteristic. */
-export async function openBluetooth(device: BluetoothDevice): Promise<DeviceLink> {
+export async function openBluetooth(
+  device: BluetoothDevice,
+  options: { log?: (line: string) => void } = {},
+): Promise<DeviceLink> {
+  const log = options.log ?? (() => {});
   const gatt = device.gatt;
   if (!gatt) throw new Error(NOT_ACCEPTED);
   let io: BluetoothRemoteGATTCharacteristic;
+  let server: BluetoothRemoteGATTServer & MtuAwareServer;
   try {
-    const server = await gatt.connect();
+    server = await gatt.connect();
     const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
     io = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
   } catch (e) {
@@ -50,13 +59,6 @@ export async function openBluetooth(device: BluetoothDevice): Promise<DeviceLink
   }
 
   const withoutResponse = io.properties.writeWithoutResponse;
-  // Not in every browser yet (Chromium is adding it): the write size the negotiated MTU allows.
-  const reported = (io as { maxWriteWithoutResponseSize?: number }).maxWriteWithoutResponseSize;
-  const maxPacket =
-    withoutResponse && typeof reported === "number" && Number.isFinite(reported)
-      ? Math.max(BLE_MIDI_DEFAULT_PACKET, Math.min(MAX_PACKET, Math.floor(reported)))
-      : BLE_MIDI_DEFAULT_PACKET;
-
   const lostListeners: Array<() => void> = [];
   let closed = false;
   const lost = () => {
@@ -66,7 +68,6 @@ export async function openBluetooth(device: BluetoothDevice): Promise<DeviceLink
     for (const l of lostListeners.splice(0)) l();
   };
   const transport = new BleMidiTransport({
-    maxPacket,
     write: (packet) => {
       const value = packet as Uint8Array<ArrayBuffer>;
       return withoutResponse ? io.writeValueWithoutResponse(value) : io.writeValueWithResponse(value);
@@ -75,21 +76,33 @@ export async function openBluetooth(device: BluetoothDevice): Promise<DeviceLink
       lost();
       gatt.disconnect();
     },
+    onPacketSize: (size) => log(`bluetooth: ${size}-byte packets`),
   });
+  const onMtu = () => {
+    const size = server.maxWriteWithoutResponseSize;
+    if (typeof size === "number") transport.setMaxPacket(size);
+  };
   const onValue = () => {
     const value = io.value;
     if (value) transport.feed(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
   };
-  io.addEventListener("characteristicvaluechanged", onValue);
+  const detach = () => {
+    io.removeEventListener("characteristicvaluechanged", onValue);
+    device.removeEventListener("gattserverdisconnected", lost);
+    server.removeEventListener?.("maxwritewithoutresponsesizechanged", onMtu);
+  };
   device.addEventListener("gattserverdisconnected", lost);
+  server.addEventListener?.("maxwritewithoutresponsesizechanged", onMtu);
+  onMtu();
   try {
-    // BLE-MIDI: the central reads the characteristic once (empty), then subscribes.
+    // BLE-MIDI: the central reads the characteristic once (empty), then subscribes. The read stays out of feed():
+    // a long read can be larger than the MTU, which would oversize the writes.
     await io.readValue().catch(() => undefined);
+    io.addEventListener("characteristicvaluechanged", onValue);
     await io.startNotifications();
   } catch {
     closed = true;
-    io.removeEventListener("characteristicvaluechanged", onValue);
-    device.removeEventListener("gattserverdisconnected", lost);
+    detach();
     transport.close();
     gatt.disconnect();
     throw new Error(NOT_ACCEPTED);
@@ -101,8 +114,7 @@ export async function openBluetooth(device: BluetoothDevice): Promise<DeviceLink
     onLost: (listener) => lostListeners.push(listener),
     close() {
       closed = true;
-      io.removeEventListener("characteristicvaluechanged", onValue);
-      device.removeEventListener("gattserverdisconnected", lost);
+      detach();
       transport.close();
       gatt.disconnect();
     },

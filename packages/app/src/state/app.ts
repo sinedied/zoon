@@ -289,7 +289,7 @@ export class AppController {
         this.store.set({ connection: { status: "off" } });
         return;
       }
-      this.#attach(await openBluetooth(device), "bluetooth");
+      this.#attach(await openBluetooth(device, { log: this.log }), "bluetooth");
     } catch (e) {
       this.#teardown();
       this.store.set({ connection: { status: "error", via: "bluetooth", error: message(e) } });

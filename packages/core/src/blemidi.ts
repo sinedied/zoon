@@ -16,6 +16,8 @@ export const BLE_MIDI_SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
 export const BLE_MIDI_CHARACTERISTIC = "7772e5db-3868-4112-a1a9-f2669d106bf3";
 /** A write every central and peripheral takes: the default ATT MTU (23) less the 3-byte ATT header. */
 export const BLE_MIDI_DEFAULT_PACKET = 20;
+/** The largest write: TE's own app writes the OP-Z packets of up to 240 bytes (Android app 1.3.3). */
+export const BLE_MIDI_MAX_PACKET = 240;
 
 /** One SysEx message (`F0 … F7`) as BLE-MIDI packets of at most `maxPacket` bytes. `timeMs` sets the timestamps. */
 export function encodeBleMidiSysex(message: Uint8Array, maxPacket = BLE_MIDI_DEFAULT_PACKET, timeMs = 0): Uint8Array[] {
@@ -84,10 +86,14 @@ export class BleMidiDecoder {
 export interface BleMidiTransportOptions {
   /** Write one packet (a GATT write without response); resolves once the stack took it. */
   write(packet: Uint8Array): Promise<void>;
-  /** Largest packet the link takes (default 20). */
+  /** Largest packet the platform says the link takes (default 20); `setMaxPacket()` updates it. */
   maxPacket?: number;
+  /** Never write packets larger than this (default 240). */
+  packetCap?: number;
   /** Called once when a write fails; the transport is closed by then. */
   onError?(error: unknown): void;
+  /** Called when the write size changes (a larger notification came, or the platform said so). */
+  onPacketSize?(size: number): void;
   /** Milliseconds for the packet timestamps (default `performance.now()`). */
   now?(): number;
 }
@@ -95,31 +101,59 @@ export interface BleMidiTransportOptions {
 /**
  * A Transport over one BLE-MIDI characteristic. `send()` queues the message's packets and writes them one at a time;
  * `pendingBytes` tells the file service how far the link is behind. Feed every notification to `feed()`.
+ *
+ * Packet size: the ATT MTU is one value for both directions, so a notification of n bytes proves writes of n bytes
+ * fit. Browsers did not say the MTU before `BluetoothRemoteGATTServer.maxWriteWithoutResponseSize` (Chrome 160): the
+ * writes start at 20 bytes and grow to the largest notification seen (the OP-Z's first file part), at most 240.
  */
 export class BleMidiTransport implements Transport {
-  readonly maxPacket: number;
   private readonly queue: MessageQueue;
   private readonly decoder = new BleMidiDecoder();
   private readonly write: (packet: Uint8Array) => Promise<void>;
   private readonly onError?: (error: unknown) => void;
+  private readonly onPacketSize?: (size: number) => void;
   private readonly now: () => number;
+  private readonly cap: number;
+  private platformPacket: number;
+  private largestNotification = 0;
   private readonly packets: Uint8Array[] = [];
   private queuedBytes = 0;
   private writing = false;
 
   constructor(options: BleMidiTransportOptions) {
     this.write = options.write;
-    this.maxPacket = options.maxPacket ?? BLE_MIDI_DEFAULT_PACKET;
+    this.platformPacket = options.maxPacket ?? BLE_MIDI_DEFAULT_PACKET;
+    this.cap = options.packetCap ?? BLE_MIDI_MAX_PACKET;
     this.onError = options.onError;
+    this.onPacketSize = options.onPacketSize;
     this.now = options.now ?? (() => performance.now());
-    if (!Number.isInteger(this.maxPacket) || this.maxPacket < 5) {
-      throw new RangeError("a BLE-MIDI packet holds at least 5 bytes");
+    for (const n of [this.platformPacket, this.cap]) {
+      if (!Number.isInteger(n) || n < 5) throw new RangeError("a BLE-MIDI packet holds at least 5 bytes");
     }
     this.queue = new MessageQueue((message) => this.enqueue(message));
   }
 
   get isClosed(): boolean {
     return this.queue.isClosed;
+  }
+
+  /** The size of the packets written now. */
+  get maxPacket(): number {
+    return Math.max(5, Math.min(this.cap, Math.max(this.platformPacket, this.largestNotification)));
+  }
+
+  /** The largest write the platform reports for this connection (Web Bluetooth's `maxWriteWithoutResponseSize`). */
+  setMaxPacket(size: number): void {
+    if (!Number.isFinite(size) || size < 5) return;
+    this.resize(() => {
+      this.platformPacket = Math.floor(size);
+    });
+  }
+
+  private resize(change: () => void): void {
+    const before = this.maxPacket;
+    change();
+    if (this.maxPacket !== before) this.onPacketSize?.(this.maxPacket);
   }
 
   /** Packet bytes queued and not yet written. */
@@ -131,8 +165,13 @@ export class BleMidiTransport implements Transport {
     this.queue.send(message);
   }
 
-  /** One notification from the characteristic. */
+  /** One notification from the characteristic (not a read: a long read can exceed the MTU). */
   feed(packet: Uint8Array): void {
+    if (packet.length > this.largestNotification) {
+      this.resize(() => {
+        this.largestNotification = packet.length;
+      });
+    }
     this.queue.feed(this.decoder.feed(packet));
   }
 

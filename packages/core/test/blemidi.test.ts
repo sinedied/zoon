@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { BLE_MIDI_DEFAULT_PACKET, BleMidiDecoder, BleMidiTransport, encodeBleMidiSysex } from "../src/blemidi.ts";
+import {
+  BLE_MIDI_DEFAULT_PACKET,
+  BLE_MIDI_MAX_PACKET,
+  BleMidiDecoder,
+  BleMidiTransport,
+  encodeBleMidiSysex,
+} from "../src/blemidi.ts";
 import { bytesEqual, toHex } from "../src/bytes.ts";
 import { demoState } from "../src/fake/demo.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
@@ -149,6 +155,40 @@ describe("BleMidiTransport", () => {
     expect(transport.pendingBytes).toBe(0);
     expect(errors).toHaveLength(1);
     expect(() => transport.send(part)).toThrow(/closed/);
+  });
+
+  it("writes packets as large as the OP-Z's notifications, up to 240 bytes", async () => {
+    const writes: Uint8Array[] = [];
+    const sizes: number[] = [];
+    const transport = new BleMidiTransport({
+      now: () => 0,
+      write: async (p) => {
+        writes.push(p);
+      },
+      onPacketSize: (n) => sizes.push(n),
+    });
+    const sent = async () => {
+      writes.length = 0;
+      transport.send(part);
+      await new Promise((r) => setTimeout(r, 0));
+      return Math.max(...writes.map((w) => w.length));
+    };
+    expect(await sent()).toBe(20);
+    for (const p of opzPackets(part, 185)) transport.feed(p);
+    expect(await sent()).toBe(185);
+    for (const p of opzPackets(part, 244)) transport.feed(p);
+    expect(await sent()).toBe(BLE_MIDI_MAX_PACKET);
+    transport.setMaxPacket(100);
+    expect(transport.maxPacket).toBe(BLE_MIDI_MAX_PACKET);
+    expect(sizes).toEqual([185, 240]);
+  });
+
+  it("takes the platform's write size when it reports one", () => {
+    const transport = new BleMidiTransport({ write: async () => {} });
+    transport.setMaxPacket(182);
+    expect(transport.maxPacket).toBe(182);
+    transport.setMaxPacket(Number.NaN);
+    expect(transport.maxPacket).toBe(182);
   });
 });
 
