@@ -23,7 +23,18 @@ static const uint8_t k_shapes[3][12] = {
 };
 static const uint16_t k_sync[8] = { 256, 128, 64, 32, 16, 8, 4, 2 };
 
-static uint32_t s_seed = 0x2545f491u;   /* the sample-and-hold generator, shared by every LFO */
+#define SEED 0x56ceu                    /* the OS's random seed at boot */
+static uint32_t s_seed = SEED;           /* the sample-and-hold generator, shared by every LFO */
+
+void sim_lfo_init(SimLfo *l)
+{
+    l->phase = 0;
+    l->pan_flip = l->started = 0;
+    l->sh = (fract32)0xffffffffu;        /* as the OS's Lfo: no value and no half drawn yet, so the first */
+    l->msb = 0xffffffffu;                /* evaluation of a random shape draws one */
+}
+
+void sim_lfo_seed(void) { s_seed = SEED; }
 
 static int shape_index(uint32_t shape_word) { return (int)((((shape_word & 0x7fffffffu) >> 16) * 6) >> 14); }
 

@@ -1,0 +1,16 @@
+# Host self-test: a note on an FX track restarts the track's LFO, as a voice start does (FxManager::noteOn). Saw
+# (single) on FX1's level, depth down, one period per beat: the level word rises from 6 % to full; the fixture
+# passes its input only from one half up. The note at step 8 starts the rise again.
+steps 16
+tail 0.25
+track fx1
+input sine 440 0.5
+param lfo_depth 0
+param lfo_speed 64
+param lfo_target 224
+param lfo_shape 255
+note 8 C4 1
+expect silence 0 1.5
+expect sound 3 7.9
+expect silence 8.2 9.5
+expect sound 11 16

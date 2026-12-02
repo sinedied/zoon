@@ -121,6 +121,23 @@ int main(void)
     sim_lfo_render(&b, bin, bout);
     check(a0 == bin[OPZ_P_LEVEL] && bout[OPZ_P_LEVEL] > a0, "triggered saw: restarts at the knob and rises");
 
+    /* random, free-running and slow: the OS's LFO starts with no value drawn, so the first evaluation draws one
+     * instead of holding the centre for half a cycle; the generator starts from the OS's seed at every setup */
+    SimLfo r1, r2, centre;
+    words(bin, 224, 96, 128, 255, 0);
+    memset(&centre, 0, sizeof centre);   /* a value (0: the centre) and a half already drawn */
+    centre.started = 1;
+    sim_lfo_render(&centre, bin, bout);
+    uint32_t mid = bout[OPZ_P_LEVEL];
+    sim_lfo_seed();
+    sim_lfo_init(&r1);
+    sim_lfo_render(&r1, bin, bout);
+    uint32_t drawn = bout[OPZ_P_LEVEL];
+    sim_lfo_seed();
+    sim_lfo_init(&r2);
+    sim_lfo_render(&r2, bin, bout);
+    check(drawn != mid && bout[OPZ_P_LEVEL] == drawn, "random: a level drawn at the first evaluation, each setup the same");
+
     printf("lfo model: %s\n", s_failed ? "FAILED" : "ok");
     return s_failed ? 1 : 0;
 }

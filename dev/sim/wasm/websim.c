@@ -293,7 +293,7 @@ WS_EXPORT("ws_panic") void ws_panic(void)
         tr->nheld = 0;
     }
     sim_arp_init(&g_arp);   /* the arpeggiator's held keys and the notes it plays */
-    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);   /* the tape grid starts its step again */
+    if (s_grid_note >= 0) track_note(OPZ_TRACK_TAPE, s_grid_note, 0, 0);   /* the tape grid starts its step again */
     s_grid_note = s_grid_step = -1;
     host_chain(g_chain);
     host_fx_engines_restart();   /* the zoon effects on FX1/FX2 start again: no tail either */

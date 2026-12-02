@@ -249,8 +249,10 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
     static const uint8_t k_mixer[4] = { 128, 128, 48, 128 };   /* drum, synth, punch (typical), master */
     for (int g = 0; g < 4; g++) g_mixer.level[g] = (uint8_t)(sc->mixer[g] >= 0 ? sc->mixer[g] : k_mixer[g]);
 
+    sim_lfo_seed();
     for (int t = 0; t < SIM_TRACKS; t++) {
         Track *tr = &g_tracks[t];
+        sim_lfo_init(&tr->lfo);
         load_bytes(tr, sc->params[t]);
         tr->note_length = (uint8_t)(sc->note_length[t] >= 0 ? sc->note_length[t] : 64);
         const uint8_t *model = t == OPZ_TRACK_FX1 || t == OPZ_TRACK_FX2 ? sim_fx_bytes(g_mixer.fx_model[t - OPZ_TRACK_FX1])
@@ -654,6 +656,15 @@ static void latch(int t)
         if (b[i] != tr->bytes[i]) tr->current[i] = opz_param_from_byte(b[i]);
 }
 
+/* A note on FX1/FX2 (not 255, a plug switch) restarts the track's LFO after onNoteOn, as a voice start does: its
+ * note-triggered shapes restart and it advances a block (FxManager::noteOn). */
+static void fx_note_lfo(int t, int note)
+{
+    uint32_t words[OPZ_NUM_PARAMS + 1];
+    if ((t == OPZ_TRACK_FX1 || t == OPZ_TRACK_FX2) && note != 255)
+        sim_lfo_note(&g_tracks[t].lfo, g_tracks[t].current, words);
+}
+
 void host_note_log(int on)
 {
     s_note_log_on = on;
@@ -722,6 +733,7 @@ void host_event(const Scenario *sc, const SimEvent *ev)
             g_call = NULL;
             params_after(tr->current, "onNoteOn", 0);
             check_guard(fx_state, OPZ_FX_STATE_BYTES, "onNoteOn");
+            fx_note_lfo(ev->track, ev->note);
         }
         break;
     case EV_NOTE_OFF:
@@ -982,7 +994,7 @@ static void render_voice(int t, Voice *v, uint32_t *params)
 
 static void smooth(Track *tr)
 {
-    /* params 0-11 move 1/64 of the way per block, 12-17 jump */
+    /* params 0-11 move 1/64 of the way per block (a word already at its target stays), 12-17 jump */
     for (int i = 0; i < OPZ_NUM_PARAMS; i++) {
         uint32_t w = tr->current[i], t = tr->target[i];
         tr->current[i] = i < 12 ? 63 * (w >> 6) + (t >> 6) + (t >> 25) : t;

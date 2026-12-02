@@ -167,6 +167,8 @@ typedef struct SimLfo {
 void sim_lfo_render(SimLfo *l, const uint32_t *in, uint32_t *out);
 void sim_lfo_note(SimLfo *l, const uint32_t *in, uint32_t *out);   /* at a voice start */
 void sim_lfo_play(SimLfo *l, const uint32_t *in);                  /* at play start */
+void sim_lfo_init(SimLfo *l);                                       /* as at boot */
+void sim_lfo_seed(void);                                            /* the random generator as at boot */
 
 /* ---- arp.c: the arp track's arpeggiator ----------------------------------------------------------------------- */
 
