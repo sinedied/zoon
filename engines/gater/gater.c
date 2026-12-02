@@ -4,7 +4,8 @@
  * happens between notes and what a key's volume means.
  *
  *   P1     split     where each step splits, 10 % .. 50 % (byte 128) .. 90 %: the 1/2 keys open up to it, the 2nd half
- *                    from it, a 3/2's extra step up to it (holds follow the note)
+ *                    from it, a 3/2's extra step up to it (holds follow the note); a held tremolo's rate, a cycle per
+ *                    1/128 .. 1/16 (byte 128) .. a bar
  *   P2     shape     bipolar: hard edges at the centre; left a swell, up to rising over the whole window (a step for
  *                    a hold) and falling over the whole closed part after it: a smooth pump across each step at 0;
  *                    right a release, a hard rise and the same fall, a tail landing as the next window opens
@@ -22,8 +23,8 @@
  *          silence, each black key the white key on its left at 50 %. Upper octave, one side each, mirrored: 1/2, 3/2,
  *          hold on the left from F, on the right from E, each 50 % twin next to it towards the middle. Columns:
  *          `length` the window open in each step (note, 1/2, 3/2, 2nd half), `side`, and `curve`: the gate, a reverse
- *          (rises across the window, then cuts) or a tremolo (a hold: one smooth cycle a step, open on the beat; a
- *          window: a smooth bump over it)
+ *          (rises across the window, then cuts) or a tremolo (a hold: a smooth wave at P1's rate, open on the beat;
+ *          a window: a smooth bump over it)
  *   filter, resonance, FX1/FX2 sends: the OS's, on the gated signal
  *
  * A note acts from its start to the end of the step its release falls in: a hold (and silence) stays at the key's
@@ -103,8 +104,9 @@ typedef struct State {
     uint8_t pm;            /* the play mode of the last block (duck plays the gate inverted: a change flips env) */
     uint8_t roll;          /* a step has begun: chance draws whether it plays */
     uint8_t play;          /* chance: the current step plays */
+    uint8_t nstep;         /* the note's steps so far (a slow tremolo's phase spans several) */
     uint32_t seed;         /* chance's random numbers (a linear congruential generator, seeded in init) */
-    uint32_t c_period, t_inc;   /* a held tremolo: its period (a step) and its phase's step per sample (a turn 2^32) */
+    uint32_t c_period, t_inc;   /* a held tremolo: a step, and the phase's step per sample at a cycle a step (a turn 2^32) */
     uint32_t c_wlen;       /* a reverse's rise or a tremolo bump's length, in samples */
     fract32 w_inv;         /* and 1 / it in Q31 */
     /* per-block values kept until what they come from changes (a reciprocal costs ~60 cycles) */
@@ -300,6 +302,7 @@ static int land(fract32 e, fract32 t, uint32_t n, fract32 *step)
 static void next_step(State *s)
 {
     s->step_pos = 0;
+    s->nstep++;
     s->prev_play = s->play;
     s->roll = 1;
     s->wait = s->late = GRACE;
@@ -382,6 +385,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->ending = 0;
         if (!cont) {
             s->step_pos = s->since = s->wait = s->late = 0;
+            s->nstep = 0;
             s->roll = 1;
         }
     }
@@ -414,10 +418,25 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
      * closed part after the window, so it lands as the next one opens, a step after a hold */
     uint32_t open = frac ? to - from : step;
     uint32_t shut = len == LEN_HALF ? step - to : len == LEN_3H ? step - xto : len == LEN_SECOND ? from : step;
-    int trem = curve == CURVE_TREMOLO && !frac;              /* a held tremolo: a cycle a step, open on the beat */
-    if (trem && step != s->c_period) {
-        s->c_period = step;
-        s->t_inc = (uint32_t)opz_div_one_by(step) << 1;
+    /* a held tremolo: P1 picks its rate, a cycle per 1/128, 1/64, 1/32, 1/16 (byte 128: a step), 1/8, 1/4, 1/2 or a
+     * bar, open on the beat from the note's start. Its phase at the stretch's end is t_ph + t_inc x the step's
+     * position; a fast one moves in runs of 1/16 of its cycle at most */
+    int trem = curve == CURVE_TREMOLO && !frac;
+    uint32_t t_inc = 0, t_ph = 0, t_run = OPZ_BLOCK_FRAMES;
+    if (trem) {
+        if (step != s->c_period) {
+            s->c_period = step;
+            s->t_inc = (uint32_t)opz_div_one_by(step) << 1;
+        }
+        int32_t r = (((int32_t)(params[OPZ_P_P1] >> 23) + 16) >> 5) - 4;   /* steps a cycle, log2: -3 .. 4 */
+        if (r < -3) r = -3;
+        if (r <= 0) {
+            t_inc = s->t_inc << -r;
+            t_run = (step >> -r) >> 4;
+        } else {
+            t_inc = s->t_inc >> r;
+            t_ph = (uint32_t)(s->nstep & ((1u << r) - 1)) << (32 - r);
+        }
     }
 
     /* ---- the play mode: what the gate does at rest and what a key's volume means. env is the gate (duck: the dip,
@@ -533,7 +552,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 if (on && cv != CURVE_GATE && (trem || !s->wait)) {   /* the curve's value at the stretch's end */
                     if (fs - pos < n) n = fs - pos;
                     fract32 g;
-                    if (trem) g = (OPZ_ONE >> 1) + (opz_sine(s->t_inc * (pos + n) + 0x40000000u) >> 1);
+                    if (trem) {
+                        if (n > t_run) n = t_run;
+                        g = (OPZ_ONE >> 1) + (opz_sine(t_ph + t_inc * (pos + n) + 0x40000000u) >> 1);
+                    }
                     else {
                         if (wlen != s->c_wlen) {
                             s->c_wlen = wlen;

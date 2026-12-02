@@ -1,0 +1,31 @@
+# gater's tremolo rates (mono: closed between notes): P1 picks a held tremolo's rate, a cycle per 1/128 (bytes 0-47),
+# 1/64, 1/32, 1/16 (112-143, around the preset's 128), 1/8, 1/4, 1/2 or a bar (240-255), open on the beat from the
+# note's start. A tremolo (D4) of 2 steps at P1 96 (1/32: two cycles a step), of 8 steps at 192 (1/4: two cycles), of
+# 2 steps at 0 (1/128: eight cycles a step), then of 16 steps at 255 (a bar: one cycle, closed at its middle).
+tempo 120
+steps 40
+tail 0.25
+track tape
+input saw 165 0.4
+preset 96 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 64
+allow host
+note 1 D4 2 100
+param p1 192 4
+note 5 D4 8 100
+param p1 0 14
+note 15 D4 2 100
+param p1 255 18
+note 19 D4 16 100
+expect sound 1.02 1.4
+expect sound 1.52 1.9
+expect silence 3.1 4.9
+expect sound 5.02 6.6
+expect sound 7.4 8.6
+expect silence 13.1 14.9
+expect sound 15.02 16.95
+expect silence 17.1 18.9
+expect sound 19.02 25
+expect sound 29 34.95
+expect silence 35.1 40
+expect ducker 1 40 0.99 1
+expect peak_below 0

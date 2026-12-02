@@ -5,10 +5,10 @@
   "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 16,
+  "engine_version": 17,
   "plug": {
     "id": 62906,
-    "version": 16,
+    "version": 17,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,
@@ -18,7 +18,7 @@
   "doc": {
     "type": "pumping trance gate",
     "p1": {
-      "text": "Split point of each step, half at the center: where the halves meet. Holds last the whole note."
+      "text": "Split point of each step, half at the center: where the halves meet. On the tremolo keys, its rate."
     },
     "p2": {
       "text": "Gate edges, hard at the center: a pumping swell to the left, a release tail to the right.",
@@ -110,7 +110,7 @@
           "min": 0,
           "max": 2,
           "labels": ["gate", "reverse", "tremolo"],
-          "description": "the shape while open: the gate (P2's edges), a reverse (rises across the window, then cuts), or a tremolo (a hold: one smooth cycle a step, open on the beat; a window: a smooth bump over it)"
+          "description": "the shape while open: the gate (P2's edges), a reverse (rises across the window, then cuts), or a tremolo (a hold: a smooth wave at P1's rate, open on the beat; a window: a smooth bump over it)"
         }
       ],
       "values": [
