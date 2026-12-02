@@ -2,7 +2,7 @@
   "name": "overdone",
   "kind": "fx",
   "master": true,
-  "summary": "Hard, asymmetric master overdrive for kick-heavy mixes.",
+  "summary": "Hard, asymmetric master overdrive for cooking your mixes.",
   "memoryslot": 86,
   "engine_version": 3,
   "plug": {
@@ -17,7 +17,7 @@
   "doc": {
     "type": "blown-out drive",
     "p1": {
-      "text": "Clipping, from a little grit to hard and asymmetric, at about the dry mix's loudness."
+      "text": "Clipping, from a little grit to hard and asymmetric."
     },
     "p2": false,
     "keys": false
