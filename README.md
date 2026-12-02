@@ -37,7 +37,7 @@ package, the engine SDK, a simulator and the dev tools to build them.
 - 🔒 **Beta**: for now zoon opens to its testers only. The first time, it says plainly that it is unofficial and
   unsupported, and suggests a full copy of your projects and samples through content mode before changing anything.
 - 💾 **One-tap backup** over USB or Bluetooth: which plug sits in every slot and the zoon engines in use (the OP-Z
-  can't give those back), in seconds. Turn **with projects** on to add the 10 projects (about 5 minutes, over USB
+  can't give those back), in seconds. Turn **with projects** on to add the 10 projects (about 4 minutes, over USB
   or Bluetooth; copying the content-mode disk is faster).
 - 📦 **The last 10 backups** kept in the browser, one tap from the device page: rename, download as a `.zip` (a
   manifest and per-file hashes), add one back, delete.

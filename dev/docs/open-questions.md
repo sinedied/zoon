@@ -19,7 +19,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | one-tap content mode in the app | flag file `contentmode.plz` [code]; text commands reach the OS since the check-byte fix [proven 2026-11-29: `enable-verbose-log`, `enable-debug`] | Checklist #1 |
 | — | Does a crash dump reach the live log port before the restart? | `opz log` catching crashes live | the exception handler logs the dump, copies the port's outgoing ring into the crash record and restarts, above the USB interrupt [code `0x8002c472`]: probably not [inferred] | The next crash with `opz log --debug` running: compare with `crash01.log` |
 | — | Do the file service and StateSync work over Bluetooth, and how fast? | the Bluetooth link, the "with projects" choice over it | the OS registers a BLE central as a MIDI entity and passes its SysEx to the USB handler [code `0x801308d4`]; the fake OP-Z behind the packet rules backs up and installs [proven by test]; a backup without projects and two engine installs worked on a real OP-Z [proven 2026-11-27]; a full backup with projects took a bit under 5 minutes, and an identical re-install is skipped [proven 2026-11-29]; the OP-Z's notifications reach 240 B, so 240-byte writes, and a 19 KB engine push took 1.65 s [proven 2026-12-02] | Checklist #11 (4, 5, 6, Android, Bluefy) |
-| — | Is the state CRC in `$34` and the idle `$33` crc32 of `plugs.json` then `slotConfiguration.json` on hardware, and current after on-device changes? | the settings cache (skips both pulls when it matches) | computed so at binding, after a sync, and when the OS flags a plug change (sampler recording, plug removal) [code `0x8012bd30`, `0x80127208`; app `calcClientStateCRC`]; it changed after an install [proven 2026-12-02]. A wrong formula only costs the cache (never hits); a stale CRC would hide a change made on the device | Checklist #11 step 6 |
+| — | Is the state CRC in `$34` and the idle `$33` current after on-device plug changes? | the settings cache (skips both pulls when it matches) | it is crc32 of `plugs.json` then `slotConfiguration.json` as served, before and after an install and a slot write [proven 2026-12-02: the cache hit each time]; recomputed at binding, after a sync, and when the OS flags a plug change (sampler recording, plug removal) [code `0x8012bd30`, `0x80127208`]. A stale CRC would hide a change made on the device | Checklist #11 step 6 (its last part) |
 | — | Is a MIDI project pull byte-identical to the content-mode file? | trusting quick backups | both are the last saved file [inferred] | Checklist #2 |
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
@@ -317,8 +317,11 @@ except steps 3 and 6.
 Done (Chrome on a computer): 1, 2 without projects, 3 with two new engines (untimed, a few minutes in all) on
 2026-11-27; 2 with projects (a bit under 5 minutes, so "with projects" stays offered over Bluetooth) and the skip
 probe in 3 on 2026-11-29. On 2026-12-02 (timings logged): every session opened right after another waited 6.1–6.5 s
-(USB and Bluetooth), the notifications reached 240 B, and a 19 KB install pushed in 1.65 s of a ~32 s install. Left:
-the hashes against a USB backup in 2, then 4, 5, 6, Android and Bluefy.
+(USB and Bluetooth), the notifications reached 240 B, and a 19 KB install pushed in 1.65 s of a ~32 s install. Then
+6 without its device-side change: every later session opened "still bound" in 0.00–0.92 s, the settings cache hit
+after reads, an install and a slot write, an install placed in a slot took ~6.6 s over Bluetooth, and a backup with
+projects ~3.8 minutes over USB (one session for the ten). Left: the hashes against a USB backup in 2, then 4, 5, the
+device-side change in 6, Android and Bluefy.
 
 If a step fails, note the zoon log and `systeminfo/system.log` (update mode): BLE lines ("sysexpos should be 0", "Ble
 message too big") say which side broke the packets. Nothing to roll back: step 3 is a normal install.
