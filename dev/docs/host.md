@@ -374,13 +374,12 @@ over 0.2–0.95 s for held notes, over 2 s for lines [bench].
   synths and `supasaw`, measured after the OS's track filter; K per channel, powers averaged, for wide voices). TE's
   median K: bass −29.9, lead −28.1, arp −27.8, chord −32.3. Each engine's presets against it (median): `saw013a` −0.9,
   `cluster` +2.2, `digital` −1.6, `chord` −0.4 (its lead and arp presets mostly cut by their own high-pass, filter
-  162–211), `volt` +7.5. zoon's: `supasaw` v7 0.0, `bonze` v12 −1.8, `ph3` v12 +0.1, `fuse` v4 +7.7 (with `volt`).
+  162–211), `volt` +7.5. zoon's: `supasaw` v7 0.0, `bonze` v15 −3.8, `ph3` v12 +0.1, `fuse` v4 +7.7 (with `volt`).
   Before, `supasaw` v6 −3.0, `bonze` v10 −3.8 and `ph3` v11 −1.7: `supasaw` and `ph3` then got a fixed output gain (+3,
   +1.7 dB, after their own DSP: every sound exactly that much louder) and their presets' level bytes that much lower.
-  `bonze` got +3 dB under its per-voice limiter, whose −11 dBFS ceiling takes part of it back on its louder vowels
-  (+0.3 to +3 dB by preset; v11's +4 dB after the limiter clipped its chords), each preset's level set to its old
-  loudness. `ph3` v13 then halved its loudness's rise with the drive (+1.5 dB at 60 dB of drive): its driven presets
-  lost their drive's share of 1.5 dB (−0.1 to −1.45, median −0.8: about −0.7 against TE's median).
+  `bonze` stays at v10's level: v11's +4 dB after its per-voice limiter clipped its chords, v12's +3 dB under the
+  limiter's −11 dBFS ceiling (+0.3 to +3 dB by preset, −1.8) pushed too hard into it, by ear on a unit.
+  `ph3` v13 then halved its loudness's rise with the drive (+1.5 dB at 60 dB of drive): its driven presets lost their drive's share of 1.5 dB (−0.1 to −1.45, median −0.8: about −0.7 against TE's median).
 - **Peak doesn't tell loudness**: peak over rms runs from 3 dB (`ph3`'s clean saw through its filter, `fuse`'s sine) and 7 dB
   (`analoga`) to 11 dB (`supasaw`'s high-passed saws) and 17 dB (`bonze`'s glottal pulses). At one loudness `bonze`
   peaks 10 dB over `analoga`, so the peak against `g` (the table above) can't set an engine's level.
