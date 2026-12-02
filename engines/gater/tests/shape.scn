@@ -1,6 +1,6 @@
 # gater: a 1/2 (F3) on every step, hard edges, the tracks passing between notes; P1 (the split) from 10 % to 90 % of
 # the step over two bars, then P1 at the centre and P2 from hard edges to a pumping swell (left) over a bar, and from
-# hard edges to a pluck (right) over the last.
+# hard edges to a release (right) over the last.
 tempo 120
 steps 64
 tail 0.5

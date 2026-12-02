@@ -7,8 +7,7 @@
  *                    from it, a 3/2's extra step up to it (holds follow the note)
  *   P2     shape     bipolar: hard edges at the centre; left a swell, up to rising over the whole window (a step for
  *                    a hold) and falling over the whole closed part after it: a smooth pump across each step at 0;
- *                    right each window plucks: a hard rise, then a decay that ends with it, from its last moments to
- *                    all of it; a hold's release falls up to half a step
+ *                    right a release, a hard rise and the same fall, a tail landing as the next window opens
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
  *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler and orbit read it;
@@ -113,9 +112,6 @@ typedef struct State {
     uint32_t c_step;       /* a step at that tempo, in samples */
     fract32 up, down;      /* the gate's rise and fall per sample */
     uint32_t up_len, down_len;  /* their lengths, in samples (a full swing) */
-    uint32_t c_fall;       /* P2 right of the centre: the decay inside a window, its length in samples */
-    fract32 c_level;       /* and the key's volume it falls from */
-    uint32_t pk, pk_len;   /* that decay's step per sample (level / c_fall) and its full swing */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
@@ -414,9 +410,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (from <= EDGE) from = 0;                              /* no gap shorter than an edge */
     if (step - to <= EDGE) to = step;
     uint32_t xto = step - mid <= EDGE ? step : mid;          /* a 3/2's extra step: open up to the split */
-    /* what P2's edges scale to: right, a hold's release (up to half a step); left, the swell's rise (the window, a step
-     * for a hold) and its fall (the closed part after the window, so it lands as the next one opens) */
-    uint32_t share = frac ? to - from : step >> 1;
+    /* what P2's edges scale to: the rise (left only) to the window, a step for a hold; the fall (either side) to the
+     * closed part after the window, so it lands as the next one opens, a step after a hold */
     uint32_t open = frac ? to - from : step;
     uint32_t shut = len == LEN_HALF ? step - to : len == LEN_3H ? step - xto : len == LEN_SECOND ? from : step;
     int trem = curve == CURVE_TREMOLO && !frac;              /* a held tremolo: a cycle a step, open on the beat */
@@ -454,17 +449,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
-    /* ---- P2: the edges from 1 ms. Left: a swell, up to rising over the whole window and falling over the whole closed
-     * part after it (at 0 a 1/2 is a smooth pump across its step); right: 1 ms up, and a hold's release down to half a
-     * step. The reciprocals are kept until a length changes ---- */
+    /* ---- P2: the edges from 1 ms. The fall, either side: up to the whole closed part after the window (a release that
+     * lands as the next window opens). The rise, left only: up to the whole window (at 0 a 1/2 is a smooth pump across
+     * its step); right it stays hard. The reciprocals are kept until a length changes ---- */
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]), sh = opz_abs_q31(p2);
     {
-        uint32_t a = 0, r;
-        if (p2 > 0) r = (uint32_t)opz_mul_q31(sh, (fract32)share);
-        else {
-            a = (uint32_t)opz_mul_q31(sh, (fract32)open);
-            r = (uint32_t)opz_mul_q31(sh, (fract32)shut);
-        }
+        uint32_t a = p2 < 0 ? (uint32_t)opz_mul_q31(sh, (fract32)open) : 0;
+        uint32_t r = (uint32_t)opz_mul_q31(sh, (fract32)shut);
         if (a < EDGE) a = EDGE;
         if (r < EDGE) r = EDGE;
         if (a != s->up_len) {
@@ -476,23 +467,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             s->down = (fract32)opz_div_one_by(r);
         }
     }
-    /* right of the centre a window (1/2, 2nd half) decays inside itself: from its volume to 0 at its end, over up
-     * to all of it but the rise (P2), whatever the volume; too short a window keeps hard edges */
-    uint32_t fall = 0;
-    if (curve == CURVE_GATE && frac && p2 > 0 && to - from > 2 * EDGE && vol > 0) {
-        fall = (uint32_t)opz_mul_q31(sh, (fract32)(to - from - EDGE));
-        if (fall < EDGE) fall = EDGE;
-        if (fall != s->c_fall || vol != s->c_level) {
-            uint32_t pk = (uint32_t)opz_mul_q31(vol, (fract32)opz_div_one_by(fall));
-            s->c_fall = fall;
-            s->c_level = vol;
-            s->pk = pk ? pk : 1;
-            s->pk_len = opz_div_one_by(s->pk);
-        }
-    }
-    uint32_t hit_down = s->pk, hit_down_len = s->pk_len;     /* a window's fall: its decay, or a hard edge */
-    if ((!fall && frac && p2 > 0) || curve != CURVE_GATE) hit_down = EDGE_STEP, hit_down_len = EDGE;
-    int hard = curve != CURVE_GATE || (frac && p2 > 0);    /* a window ends with hit_down */
+    int hard = curve != CURVE_GATE;                          /* a reverse or tremolo ends with a hard edge */
 
     /* ---- level: the dry/wet mix, which is the ducker; the OS applies last block's ---- */
     fract32 duck = s->duck, target = gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
@@ -516,7 +491,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 kql = opz_mul_q31(dk, gl_step), kqr = opz_mul_q31(dk, gr_step);
 
     /* ---- per sample, in stretches with one target for the gate: up to the block's end, the step's, the window's
-     * start, the decay's start or the window's end. A reverse or tremolo moves its target along its curve: the gate
+     * start, a reverse's cut or the window's end. A reverse or tremolo moves its target along its curve: the gate
      * follows its chord over the stretch (64 samples at most) ---- */
     fract32 el = s->env[0], er = s->env[1];
     const fract32 *x = in;
@@ -547,7 +522,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 int cv = curve;
                 uint32_t wlen = cv == CURVE_REVERSE ? ho - EDGE - bs : ho - bs;   /* a reverse rises, then cuts */
                 if (cv != CURVE_GATE && !trem && (ho < bs + 2 * EDGE || wlen < EDGE)) cv = CURVE_GATE;   /* too short */
-                uint32_t fs = ho - (cv == CURVE_REVERSE ? EDGE : fall);   /* the decay's or the cut's start */
+                uint32_t fs = ho - (cv == CURVE_REVERSE ? EDGE : 0);   /* where it closes (a reverse: its cut) */
                 if (s->roll) {                                /* a step begins: chance draws it, at the key's odds */
                     s->roll = 0;
                     s->seed = s->seed * 1664525u + 1013904223u;
@@ -580,7 +555,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 }
                 if (pos < wf && wf - pos < n) n = wf - pos;
                 if (on && fs - pos < n) n = fs - pos;
-                if (hard) down = hit_down, down_len = hit_down_len;
+                if (hard) down = EDGE_STEP, down_len = EDGE;
             }
         }
         /* the stretch in runs where each weight is a + b j + c j^2 (j = 1.. the frame): the gate rising or falling by a

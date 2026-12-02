@@ -222,7 +222,7 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    The play mode (hold tape + the blue dial) reaches gater (that the dial writes byte 17 is inferred): mono (the
    preset) cuts the marked tracks while no note plays and the sequencer runs (they pass while it is stopped), retrig
    lets them through, gate ducks them on each window, loop plays each step by chance; turning it causes no click. With
-   P2 right of its centre the window keys pluck, each decaying to silence by the end of its window. The reverse rises
+   P2 right of its centre each window opens hard and releases over the closed part after it. The reverse rises
    and cuts without a click; the tremolo waves smoothly, one cycle a step.
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.

@@ -1,4 +1,4 @@
-# gater: every byte 0 (pass mode, the earliest split, the swell), then 255 (chance mode, the latest split, the pluck, pan
+# gater: every byte 0 (pass mode, the earliest split, the swell), then 255 (chance mode, the latest split, the release, pan
 # hard right, level 255), on a full-scale sweep at 200 BPM, half gain; every key in a row (one per step), notes 0 and 127,
 # the sequencer stopped near the end.
 tempo 200

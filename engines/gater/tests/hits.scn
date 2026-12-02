@@ -1,8 +1,8 @@
-# gater: the split at its extremes, in the pass mode. A 1/2 (F3) held over 4 steps at P1 0: each step opens its first
-# 10 %, though steps after the first open late (the wait after a step's end) and stay open as long after it. A 2nd half
+# gater: the split at its extremes, in the pass mode. A 1/2 (F3) held over 4 steps at P1 0: each step opens its first 10
+# %, though steps after the first open late (the wait after a step's end) and stay open as long after it. A 2nd half
 # (C4) held 2 steps at P1 255: each step opens its last 10 %. Then P1 at the centre and P2 at its right end: a 1/2 over
-# 2 steps plucks, each half decaying to silence by its end. The note's steps start with the block after it, about 55
-# samples after the scenario's step.
+# 2 steps releases, each half fully open, then fading over the closed half. The note's steps start with the block after
+# it, about 55 samples after the scenario's step.
 tempo 120
 steps 12
 tail 0.5
@@ -26,10 +26,10 @@ expect silence 6.05 6.88
 expect sound 6.92 6.99
 expect silence 7.05 7.88
 expect sound 7.92 7.99
-expect sound 9.02 9.4
-expect silence 9.52 9.98
-expect sound 10.05 10.4
-expect silence 10.57 10.98
+expect sound 9.02 9.45
+expect sound 9.55 9.85
+expect sound 10.05 10.45
+expect sound 10.55 10.85
 expect sound 11.1 12
 expect ducker 1 12 0.99 1
 expect peak_below 0

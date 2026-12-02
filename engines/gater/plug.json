@@ -5,10 +5,10 @@
   "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 15,
+  "engine_version": 16,
   "plug": {
     "id": 62906,
-    "version": 15,
+    "version": 16,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,
@@ -21,7 +21,7 @@
       "text": "Split point of each step, half at the center: where the halves meet. Holds last the whole note."
     },
     "p2": {
-      "text": "Gate edges, hard at the center: a pumping swell to the left, each hit plucked to the right.",
+      "text": "Gate edges, hard at the center: a pumping swell to the left, a release tail to the right.",
       "zones": [
         {
           "to": 127,
@@ -33,7 +33,7 @@
         },
         {
           "to": 255,
-          "name": "pluck"
+          "name": "release"
         }
       ]
     },

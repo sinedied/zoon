@@ -1,7 +1,7 @@
 # gater in the duck mode (play mode gate, P1 at the centre): with no note the marked tracks pass; a 1/2 (F3) ducks them
 # out for the first half of each step, a 1/2 at 50 % (F#3) dips them to half, the silence key cuts them. Then P2 at its
-# right end pumps: each half cuts hard and the tracks come back over it. The play mode turned to retrig (pass) at the
-# end: no jump.
+# right end pumps: each half cuts hard and the tracks come back over the rest of the step. The play mode turned to
+# retrig (pass) at the end: no jump.
 tempo 120
 steps 16
 tail 0.5
