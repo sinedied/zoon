@@ -914,8 +914,9 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
 /* ---- the soak (opz crashcheck --soak) ---------------------------------------------------------------------------
  * A case of random events drawn from its seed, so a seed replays exactly: latches (all 18 bytes at once), single bytes,
  * raw words anywhere in 0..0x7FFFFFFF (the LFO), knobs turning at any speed (sustain one time in four), note-ons on
- * random voices (a busy one fades first, as the OS's steal: the note starts once it is idle), note-offs (some
- * doubled), glides without a note-on and pitch words up to 0xB66E2BE5 with any slope; one note-on in eight also
+ * random voices (a busy one fades first, as the OS's steal: the note starts once it is idle, from a task before the
+ * next block or from inside the faded voice's render, before the other voices'; one in 64 on another plug's leftovers,
+ * init first), note-offs (some doubled), glides without a note-on and pitch words up to 0xB66E2BE5 with any slope; one note-on in eight also
  * renders the half-written states. Instruments play on one track or several (their voices share the engine's
  * statics, as on the OP-Z). Effects: notes and the OS's re-sends, the bend, a loud or silent input, plug re-selects
  * and pool wipes. Every check of a case runs on every call; a "P" line every 256 blocks tells where a hang stopped,
@@ -1003,6 +1004,25 @@ static void soak_note_on(const BenchCase *c, int v, uint32_t note, uint32_t vel,
     }
 }
 
+/* An instrument note starting on voice v: one time in 64 the voice last played another plug, so the OS calls init on
+ * that plug's leftovers first (its voice note-on, 0x8012d39c); then onNoteOn. */
+static void soak_start(const BenchCase *c, int v, int drum, Stat *on, Stat *ini, uint32_t *torn, uint32_t *reinits)
+{
+    uint32_t dt;
+    if ((rnd() & 63) == 0) {
+        for (int i = 0; i < STATE_WORDS; i++) s_state[v][i] = s_junk = s_junk * 1664525u + 1013904223u;
+        call(E_INIT, f_init, (uint32_t)s_state[v], c->soak_track[v], 0, 0, (uint32_t)s_scratch, 0, v, &dt);
+        stat_add(ini, dt);
+        (*reinits)++;
+    }
+    host_note_on(v);
+    s_pitch[v] = drum ? OPZ_DRUM_UNITY_PITCH : note_pitch(s_vnote[v]);
+    s_vslope[v] = 0;
+    s_vglide[v] = 0;
+    soak_note_on(c, v, s_vnote[v], s_vvel[v], s_params, on, torn);
+    s_pending[v] = 0;
+}
+
 __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
 {
     Stat all, block, on, off, ini;
@@ -1011,7 +1031,7 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
     stat_reset(&on);
     stat_reset(&off);
     stat_reset(&ini);
-    uint32_t dt, active_blocks = 0, notes = 0, steals = 0, torn = 0;
+    uint32_t dt, active_blocks = 0, notes = 0, steals = 0, torn = 0, reinits = 0, isr_notes = 0;
     uint32_t rmax = 0, rblock = 0, rvoice = 0, bmax = 0, bblock = 0, bvoices = 0, rwords[OPZ_NUM_PARAMS];
     s_case = (uint32_t)idx;
     s_out_hash = 2166136261u;
@@ -1164,14 +1184,9 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
                 s_vslope[v] = (int32_t)(((int64_t)target - (int64_t)s_pitch[v]) / (64 * (int32_t)s_vglide[v]));
                 if ((rnd() & 3) == 0) s_pitch[v] = target, s_vslope[v] = (int32_t)rnd() >> (8 + rnd_n(24));
             }
-            for (int v = 0; v < nv; v++) {
+            for (int v = 0; v < nv; v++) {   /* from a task, before the block */
                 if (!s_pending[v] || s_env[v].e.stage != OPZ_STAGE_IDLE) continue;
-                host_note_on(v);
-                s_pitch[v] = drum ? 1024u : note_pitch(s_vnote[v]);
-                s_vslope[v] = 0;
-                s_vglide[v] = 0;
-                soak_note_on(c, v, s_vnote[v], s_vvel[v], s_params, &on, &torn);
-                s_pending[v] = 0;
+                soak_start(c, v, drum, &on, &ini, &torn, &reinits);
                 notes++;
             }
             zero(s_out, sizeof s_out);
@@ -1185,6 +1200,13 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
                 if (dt > rmax) {
                     rmax = dt, rblock = (uint32_t)b, rvoice = (uint32_t)v;
                     for (int i = 0; i < OPZ_NUM_PARAMS; i++) rwords[i] = s_params[i];
+                }
+                if (s_pending[v] && s_env[v].e.stage == OPZ_STAGE_IDLE && (rnd() & 1)) {
+                    /* the steal's fade ended in this render: the OS starts the note from inside it (Voice::render,
+                     * in the audio interrupt), between this voice's render and the next voice's */
+                    soak_start(c, v, drum, &on, &ini, &torn, &reinits);
+                    notes++;
+                    isr_notes++;
                 }
                 if (s_vglide[v]) {
                     int64_t p = (int64_t)s_pitch[v] + (int64_t)s_vslope[v] * OPZ_BLOCK_FRAMES;
@@ -1209,6 +1231,8 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
     kv("notes", notes);
     kv("steals", steals);
     kv("torn", torn);
+    kv("reinits", reinits);
+    kv("isr", isr_notes);
     kv("rmax", rmax);
     kv("rblock", rblock);
     kv("rvoice", rvoice);

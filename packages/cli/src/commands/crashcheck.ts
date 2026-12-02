@@ -236,7 +236,10 @@ export default {
           );
           console.log(
             `  mean render ${soak.meanRender.toFixed(1)} cycles/sample; ${soak.notes} notes, ${soak.steals} steals, ` +
-              `${soak.torn} note-ons rendered half-written`,
+              `${soak.torn} note-ons rendered half-written` +
+              (e.kind === "fx"
+                ? ""
+                : `, ${soak.isrNotes} started inside a render, ${soak.reinits} on another plug's leftovers`),
           );
         }
         const fns = [...new Set([...Object.keys(stack), ...Object.keys(used)])];
@@ -278,6 +281,8 @@ function soakSummary(stats: readonly SoakStats[], cases: readonly { render: { n:
     notes: stats.reduce((a, s) => a + s.notes, 0),
     steals: stats.reduce((a, s) => a + s.steals, 0),
     torn: stats.reduce((a, s) => a + s.torn, 0),
+    reinits: stats.reduce((a, s) => a + s.reinits, 0),
+    isrNotes: stats.reduce((a, s) => a + s.isrNotes, 0),
     meanRender: n ? cases.reduce((a, c) => a + c.render.sum, 0) / n / 64 : 0,
     render: top((s) => s.render),
     block: top((s) => s.block),

@@ -143,6 +143,10 @@ export interface SoakStats {
   steals: number;
   /** Note-ons followed by renders on their half-written states. */
   torn: number;
+  /** Instrument note-ons on another plug's leftovers, init first. */
+  reinits: number;
+  /** Instrument note-ons from inside a stolen voice's render, between two voices' renders. */
+  isrNotes: number;
   /** The costliest render call: its cycles, block, voice, the voice's track and the 18 parameter words then. */
   render: { cycles: number; block: number; voice: number; track: number; params: number[] };
   /** The costliest block: every voice's render together. */
@@ -590,6 +594,8 @@ export function soakStats(k: Record<string, number>): SoakStats {
     notes: k.notes ?? 0,
     steals: k.steals ?? 0,
     torn: k.torn ?? 0,
+    reinits: k.reinits ?? 0,
+    isrNotes: k.isr ?? 0,
     render: {
       cycles: k.rmax ?? 0,
       block: k.rblock ?? 0,

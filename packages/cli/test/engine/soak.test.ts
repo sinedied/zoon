@@ -41,7 +41,7 @@ describe("opz crashcheck --soak", () => {
       [
         "C case=0",
         "P case=0 block=256",
-        `S case=0 seed=5 blocks=300 notes=40 steals=9 torn=3 rmax=12000 rblock=99 rvoice=1 rtrack=6 bmax=30000 bblock=98 bvoices=3 ${words}`,
+        `S case=0 seed=5 blocks=300 notes=40 steals=9 torn=3 reinits=2 isr=4 rmax=12000 rblock=99 rvoice=1 rtrack=6 bmax=30000 bblock=98 bvoices=3 ${words}`,
         "C case=1",
         "P case=1 block=256",
         "P case=1 block=512",
@@ -49,7 +49,7 @@ describe("opz crashcheck --soak", () => {
     );
     expect(p.block).toBe(512);
     const s = soakStats(p.soaks.get(0)!);
-    expect(s).toMatchObject({ seed: 5, notes: 40, steals: 9, torn: 3 });
+    expect(s).toMatchObject({ seed: 5, notes: 40, steals: 9, torn: 3, reinits: 2, isrNotes: 4 });
     expect(s.render).toMatchObject({ cycles: 12000, block: 99, voice: 1, track: 6 });
     expect(s.render.params).toEqual(Array.from({ length: 18 }, (_, i) => i));
     expect(s.block).toEqual({ cycles: 30000, block: 98, voices: 3 });

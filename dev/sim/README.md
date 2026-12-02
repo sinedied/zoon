@@ -303,8 +303,10 @@ checked as read-only), and its pool guarded at master's 16 KB.
 no case reproduces (a hang: the audio interrupt never returns, the OP-Z buzzes, no log). The driver (`run_soak`) draws
 every event from the case's seed (xorshift32): all 18 bytes latched at once, single bytes, raw words anywhere in
 0..0x7FFFFFFF (the LFO), knobs turning at any speed (sustain one time in four), note-ons on random voices (a busy one
-fades first, as the OS's steal, and its note starts once it is idle), note-offs (some twice), glides without a
-note-on, pitch words up to 0xB66E2BE5 with any slope, and one note-on in eight followed by renders on its half-written
+fades first, as the OS's steal, and its note starts once it is idle: from a task before the next block, or from
+inside that voice's render as the OS's `Voice::render` does, before the other voices render; one note-on in 64 finds
+another plug's leftovers in the state and gets `init` first, as a voice switching plugs), note-offs (some twice),
+glides without a note-on, pitch words up to 0xB66E2BE5 with any slope, and one note-on in eight followed by renders on its half-written
 states. Effects get notes, the OS's re-sends, bend extremes, a loud or silent input, plug re-selects and pool wipes.
 Every check of a case runs on every call. Cases are 20,000 blocks, case i on seed S + i; its tracks and starting
 preset come from the seed too (`soakCases` in `cases.ts`): an instrument plays on one of its tracks with that track's
