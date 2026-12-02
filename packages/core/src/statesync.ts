@@ -63,7 +63,7 @@ export function encodeIdentity(identity: DeviceIdentity): Uint8Array {
   return out;
 }
 
-/** The active project and pattern from a `$07` payload, or null if it is not one. */
+/** The active project and pattern from a `$07` payload (TE's ChainState, 20 B), or null if it is not one. */
 export function decodePlayState(payload: Uint8Array): PlayState | null {
   if (payload.length !== 20) return null;
   const project = payload[19];
@@ -79,7 +79,7 @@ export interface ReadPlayStateOptions {
   timeout?: number;
 }
 
-/** Read the play state; null if the OP-Z answers but sends none (a session still live after the wait). */
+/** Read the active project and pattern; null if the OP-Z answers but sends none (a session still live after the wait). */
 export async function readPlayState(transport: Transport, options: ReadPlayStateOptions): Promise<PlayState | null> {
   const { clock } = options;
   const clientId = options.clientId ?? SERVER_ID;
@@ -115,7 +115,7 @@ export async function readPlayState(transport: Transport, options: ReadPlayState
       }
       const state = await take(250);
       if (state !== null) {
-        log(`play state: project ${state.project}, pattern ${state.pattern}`);
+        log(`active: project ${state.project}, pattern ${state.pattern}`);
         return state;
       }
     }
@@ -131,7 +131,7 @@ export async function readPlayState(transport: Transport, options: ReadPlayState
       });
     }
     if (attempt === 1) {
-      log(`no play state (a state session is still live); waiting ${STATE_EXPIRY} s for it to end`);
+      log(`no chain state (a state session is still live); waiting ${STATE_EXPIRY} s for it to end`);
       const until = clock.now() + STATE_EXPIRY;
       while (clock.now() < until) await take(250);
       acked = false;

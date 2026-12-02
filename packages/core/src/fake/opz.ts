@@ -2,8 +2,9 @@
  * An in-memory OP-Z speaking the device side of the same SysEx protocols, for tests and the app's demo mode. It
  * models the documented firmware behavior from reverse-engineering notes and hardware runs, not everything:
  *
- * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$11` (serial, OS version), `$07` (play
- *   state), `$0C` (global block) and part 0 of the active project's bank. The session ends 5 s after the last hello.
+ * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$11` (serial, OS version), `$07` (chain
+ *   state: the active project and pattern), `$0C` (global block) and part 0 of the active project's bank. The
+ *   session ends 5 s after the last hello.
  * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json), only while no
  *   server is bound. A `$52` binds an unbound client to its server id; `$55` ends a sync but keeps the binding; the
  *   binding ends 6 s after the bound server's last `$52` [code `0x80126e4c`, `0x80127230`, `0x80127338`]. While

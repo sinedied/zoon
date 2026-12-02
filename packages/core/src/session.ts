@@ -320,8 +320,8 @@ export class FileSession {
   readonly log: (line: string) => void;
   clientId: number | null = null;
   stateCrc: number | null = null;
-  /** The last `$07` play state the OP-Z sent during this session (it comes with the first hello of a state session). */
-  playState: Uint8Array | null = null;
+  /** The last `$07` (TE's ChainState) the OP-Z sent during this session (it comes with the first hello of a state session). */
+  chainState: Uint8Array | null = null;
   private lastKeepalive = Number.NEGATIVE_INFINITY;
   private active = 0;
 
@@ -342,7 +342,7 @@ export class FileSession {
     try {
       const f = decodeFrame(raw);
       const p = f.payload;
-      if (f.id === 0x07 && p.length === 20) this.playState = p;
+      if (f.id === 0x07 && p.length === 20) this.chainState = p;
       if (f.id === 0x33 && p.length >= 7 && p[2] === STATUS_IDLE && readU16le(p, 0) === this.clientId) {
         this.stateCrc = readU32le(p, 3);
       }

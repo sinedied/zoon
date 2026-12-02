@@ -130,7 +130,7 @@ describe("FileSession against the fake OP-Z", () => {
     const slots = await session.pull(SLOT_CONFIGURATION_PATH);
     expect(bytesEqual(plugs, fake.files.get(PLUGS_PATH)!)).toBe(true);
     expect(bytesEqual(slots, fake.files.get(SLOT_CONFIGURATION_PATH)!)).toBe(true);
-    expect(session.playState).not.toBeNull();
+    expect(session.chainState).not.toBeNull();
     await session.close();
   });
 

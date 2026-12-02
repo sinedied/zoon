@@ -47,8 +47,9 @@ the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth
 | `$55` | host→ | `u16 server id` | Close: a sync in progress ends with nothing written, **the binding stays**; from the bound server only [code `0x80127338`] |
 | `$62` | host→ | `~(len + 2) & 0x7F` (check byte, text and `F7` counted), ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
 | `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
-| `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
-| `$0F`, `$13`, `$15`, `$61` | | [notes] | MIDI-config query, autosave flag, sample visualisation, gate step: not used by zoon |
+| `$01`–`$1B` | both | [below](#statesync) | StateSync: `$11` (serial and OS version) is read by zoon, `$07` for the active project; the rest is mapped, not used |
+| `$61` | | [notes] | Gate step: not used by zoon |
+| `$66` | both | TE's serial protocol | Internal command channel (greeting, profiler, DFU…): **never sent** ([serial.md](serial.md)) |
 
 ## File-service session
 
@@ -203,19 +204,39 @@ repeats at every start. Not served, so it can't be read back [code; hardware che
 ## StateSync
 
 The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe; writes change the
-open project.
+open project. The names below are TE's (`StateSync::processMessage` and the `Sequencer::copy…/apply…State` pairs in
+TE's Android app 1.3.3, which carries both the master and the replica side [code app]); sizes are payload bytes
+after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends only `$00`.
 
-| Msg | Content |
-|---|---|
-| `$00` → `$01` | Hello every 1 s; session ends ~5–6.25 s after the last hello (op-free waits 6.5 s for expiry) |
-| Opening burst (1.2.45) | `$11 $14 $03 $04 $07 $0C` + bank part 0. **No `$0E`** per track (the notes repo's description does not match 1.2.45) [proven] |
-| `$07` play state (20 B) | bytes 0–15 live chain, **17 = active pattern address** low byte (project × 16 + pattern, 0-based), **19 = current project**; 16, 18 unknown. A host `$07` selects chain/pattern/project [notes, proven] |
-| `$09` / `$0A` bank part | `u16 address, u16 transfer id, u16 part index` + ≤ 178 compressed bytes (`$0A` = last). The active project's **342,272-byte bank** (16 patterns), one zlib stream |
-| `$0B` ack | `09 00 00 00, u16 transfer, u16 part index`. **The next part comes only after the ack; nothing times out** [code, proven] |
-| `$08` | Restart the bank from part 0 (payload ignored; TE sends `FF FF FF FF`) |
-| `$0C` | The active project's 568-byte global block (sent in the burst; host write sets it) [notes, proven] |
-| `$0E` | `track (0–15) + 18 parameter bytes` = 19 B: sets the **active pattern's** sound for that track (live and saved) [notes, proven] |
-| `$02` | Deltas the OP-Z sends on every edit; ignored when sent to it |
+| Msg | TE's name | Size | Content |
+|---|---|---|---|
+| `$00` → `$01` | hello / connection reply | 3 | `u16 BE id, u8 protocol` (6); the master's heartbeat is the same message. Hello every 1 s; the session ends ~5–6.25 s after the last one (op-free waits 6.5 s). The first hello of a session brings the opening burst |
+| `$02` | state change | var. | Deltas (pattern changes, parameter changes, clear/copy/rotate step, track, pattern) the OP-Z sends on every edit; ignored when sent to it |
+| `$03` | PlayState | 2 | byte 1 low nibble = the active track, bit 4 a sequencer flag (playing [inferred]); byte 0 a per-track value of that track [code app] |
+| `$04` | SynthState | 4 | Bit field of synth UI settings (input monitoring at bit 22, among others; not decoded further) [code app] |
+| `$05` | PositionState | 17 | A 16-byte track position record and a 4-bit index, for position correction [code app] |
+| `$06` | UiState | 4 | Bit field of UI locks and modes (pattern-select, tempo, MIDI settings, solo locks among them) [code app] |
+| `$07` | **ChainState** | 20 | Bytes 0–15 the pattern chain, two 4-bit pattern numbers per byte (up to 32); 16 its length; **17 the active pattern address** low byte (project × 16 + pattern, 0-based); 18 a sequencer field (not decoded); **19 the current project** [code app `applyPatternChainState`; notes, proven]. A host `$07` selects chain/pattern/project [notes, proven]. (zoon called it the play state until 2026-12-02.) |
+| `$08` | restart | – | Restart the bank from part 0 (payload ignored; TE sends `FF FF FF FF`) |
+| `$09` / `$0A` | full pattern part | ≤ 184 | `u16 address, u16 transfer id, u16 part index` + ≤ 178 compressed bytes (`$0A` = last). The active project's **342,272-byte bank** (16 patterns), one zlib stream |
+| `$0B` | ack | 8 | `09 00 00 00, u16 transfer, u16 part index`. **The next part comes only after the ack; nothing times out** [code, proven] |
+| `$0C` | global data | ≤ 512 | The active project's 568-byte global block, zlib (sent in the burst; host write sets it) [notes, proven; code app] |
+| `$0D` | persistent data | 4 | A 4-byte sequencer value (not decoded) [code app] |
+| `$0E` | track sound | 19 | `track (0–15) + 18 parameter bytes`: sets the **active pattern's** sound for that track (live and saved) [notes, proven; code app] |
+| `$0F` → `$10` | MIDI config | – / ≤ 512 | `$0F` asks for the MIDI settings; `$10` carries them (channels, CCs, flags: what TE's app edits); a `$10` from a replica writes them [code app]. Not used: zoon does not change MIDI settings |
+| `$11` | version | 23 | **The serial** (NUL-terminated in 9 bytes) **then the OS version** (NUL-terminated in 14) [code `0x80114df4`, app `sendVersionAndSerial`]. Read by zoon (`decodeIdentity`) |
+| `$12` | MixerState | 18 | 16 + 2 mixer bytes (the track levels [inferred]) [code app] |
+| `$13` | PatternState | 4 | Two bytes of pattern settings, then a nibble and flags: bit 5 autosave project, bit 6 song-render screen [code app] |
+| `$14` | ModuleInfo | 24 | The expansion module's info (which one is fitted [inferred]) [code app] |
+| `$15`–`$18` | sample viz | ≤ 181 | The sampler screen's **waveform picture** (8 KB, zlib): `$16` parts (index + 180 B), `$18` the last, `$17` acks a part (the next comes after it); `$15` sets a flag (a request [inferred]). Not audio [code app] |
+| `$19` | SamplerState | 21 | `u32` sample start, end, loop in, loop out; `u16` pitch; `u8` gain; 2 flag bytes [code app] |
+| `$1A` | SamplerUIState | 5 | Sampler page, user-pack progress, sampling position + 1 (0 when not sampling), flags (reference tone) [code app] |
+| `$1B` | AudioVisState | 4 | Levels for the app's visuals (input or sampler level in the low nibble) [code app] |
+
+The opening burst on 1.2.45 is `$11 $14 $03 $04 $07 $0C` + bank part 0: version, module, play, synth and chain
+states, the global block and the bank. **No `$0E`** per track (the notes repo's description does not match 1.2.45)
+[proven]. The master sends each state again when it changes; states a replica sends are applied the same way (the
+path TE's app edits through) [code app].
 
 Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads
 (patterns 1…N of project `address >> 4`, RAM only, no dirty flag, Q-41) are risky: compressed bank > 65,504 B wraps
