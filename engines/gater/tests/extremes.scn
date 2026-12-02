@@ -9,7 +9,7 @@ input sweep 30 16000 0.9
 preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 allow host
 gain 0.5
-note 1 F3 1 100
+note 1 A3 1 100
 param p1 255 8
 param note_style 255 8
 param p2 255 8

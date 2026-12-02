@@ -4,7 +4,7 @@
  * happens between notes and what a key's volume means.
  *
  *   P1     split     where each step splits, 10 % .. 50 % (byte 128) .. 90 %: the 1/2 keys open up to it, the 2nd half
- *                    from it, the 3/4 keys halfway past it (holds follow the note)
+ *                    from it, a 3/2's extra step up to it (holds follow the note)
  *   P2     shape     bipolar: hard edges at the centre; left soft, long edges up to a pumping swell (scaled to the
  *                    key's window, half a step for a hold); right each window plucks: a hard rise, then a decay that
  *                    ends with it, from its last moments to all of it; a hold's release falls up to half a step
@@ -18,10 +18,10 @@
  *                  the silence key cuts); with P2 right a sidechain pump
  *          loop    chance: as closed, each step plays at full volume with the key's volume as its odds, else stays
  *                  closed
- *   keys   one row each in the "keys" table. Lower octave, both sides: hold, 3/4, 1/2, reverse, 2nd half, tremolo,
- *          silence, each black key the white key on its left at 50 %. Upper octave, one side each, mirrored: hold,
- *          3/4, 1/2 on the left from F, on the right from E, each 50 % twin next to it towards the middle. Columns:
- *          `length` the window open in each step (note, 1/2, 3/4, 2nd half), `side`, and `curve`: the gate, a reverse
+ *   keys   one row each in the "keys" table. Lower octave, both sides: 1/2, 3/2, hold, reverse, 2nd half, tremolo,
+ *          silence, each black key the white key on its left at 50 %. Upper octave, one side each, mirrored: 1/2, 3/2,
+ *          hold on the left from F, on the right from E, each 50 % twin next to it towards the middle. Columns:
+ *          `length` the window open in each step (note, 1/2, 3/2, 2nd half), `side`, and `curve`: the gate, a reverse
  *          (rises across the window, then cuts) or a tremolo (a hold: one smooth cycle a step, open on the beat; a
  *          window: a smooth bump over it)
  *   filter, resonance, FX1/FX2 sends: the OS's, on the gated signal
@@ -31,7 +31,9 @@
  * note's first opens late by the wait below and stays open as long after it). After the release the gate stays closed
  * to the end of that step, then rests again. A release within a tick and a block of a step's edge counts as on it, so
  * a note that lasts whole steps leaves no gap. Steps count from the note's start (a sequenced note starts on its step).
- * So the sequencer's 1/16 steps program a 1/32 gate: a hold then a 1/2 is a step and a half open.
+ * So the sequencer's 1/16 steps program a 1/32 gate. A 3/2 is a hold that stays open half a step more: through its
+ * note's last step (a release within a step counts as at its end), then the next step up to the split, closed to that
+ * step's end, then the gate rests; a note on that step takes over at its start.
  *
  * How it replaces the tracks (dev/docs/host.md "Tape track"): the OS scales every marked track's dry signal and sends
  * by 1 - ducker from the block after the ducker is set. The engine sets ducker = level (ramped) and outputs
@@ -60,8 +62,9 @@
                                                note, which arrive with the block, not with the sample */
 
 enum { SIDE_BOTH, SIDE_LEFT, SIDE_RIGHT };
-enum { LEN_NOTE, LEN_HALF, LEN_3Q, LEN_SECOND };   /* a key's window in each step (the keys table's `length`) */
-enum { MODE_PASS, MODE_NOTE, MODE_TAIL };   /* no note: at rest; a note's steps; closed to the end of its last step */
+enum { LEN_NOTE, LEN_HALF, LEN_3H, LEN_SECOND };   /* a key's window in each step (the keys table's `length`) */
+/* no note: at rest; a note's steps; closed to the end of its last step; a 3/2's extra step (open up to the split) */
+enum { MODE_PASS, MODE_NOTE, MODE_TAIL, MODE_EXTRA };
 enum { PM_PASS, PM_CLOSED, PM_DUCK, PM_CHANCE };   /* the play mode, params[17] >> 29: retrig, mono, gate, loop */
 enum { CURVE_GATE, CURVE_REVERSE, CURVE_TREMOLO };   /* a key's shape while open (the keys table's `curve`) */
 
@@ -89,7 +92,9 @@ typedef struct State {
     uint32_t wait;         /* samples the gate still holds where it is, after a step's end */
     uint32_t late;         /* samples a step after the note's first opens late (that wait): open as long after it */
     uint8_t mode;
-    uint8_t ending;        /* released at the end of a step: the note plays to it, then the gate passes */
+    uint8_t ending;        /* released at the end of a step: the note plays to it, then the gate rests */
+    uint8_t ext;           /* the key is a 3/2: after its note's last step, the next one opens up to the split */
+    uint8_t prev_play;     /* chance: the last step's draw, which a 3/2's extra step keeps */
     uint8_t key;           /* the keys table's row of the note */
     uint8_t note;          /* the note playing (its note-off releases it) */
     uint8_t held;          /* that note is still down */
@@ -299,10 +304,13 @@ static int land(fract32 e, fract32 t, uint32_t n, fract32 *step)
 static void next_step(State *s)
 {
     s->step_pos = 0;
+    s->prev_play = s->play;
     s->roll = 1;
     s->wait = s->late = GRACE;
-    if (s->mode == MODE_TAIL || s->ending) {
-        s->mode = MODE_PASS;
+    if (s->mode == MODE_EXTRA) s->mode = MODE_PASS;
+    else if (s->mode == MODE_TAIL || s->ending) {
+        s->mode = s->ending && s->ext ? MODE_EXTRA : MODE_PASS;   /* a 3/2 opens half a step more, no new draw */
+        if (s->mode == MODE_EXTRA) s->roll = 0;
         s->ending = 0;
     }
 }
@@ -396,14 +404,16 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 level = pct * PCT;
     int32_t side = clampi(opz_table(KEYS, key, SIDE), SIDE_BOTH, SIDE_RIGHT);
     int len = clampi(opz_table(KEYS, key, LENGTH), LEN_NOTE, LEN_SECOND);
-    int frac = len != LEN_NOTE;                              /* a part of each step, else open while the note lasts */
+    int frac = len == LEN_HALF || len == LEN_SECOND;         /* a part of each step, else open while the note lasts */
+    s->ext = len == LEN_3H;                                  /* a hold, then half a step more */
     int curve = clampi(opz_table(KEYS, key, CURVE), CURVE_GATE, CURVE_TREMOLO);
     fract32 split = opz_add_q31(OPZ_ONE / 2, opz_mul_q31(opz_param_bipolar(params[OPZ_P_P1]), OPZ_ONE / 10 * 4));
     uint32_t mid = (uint32_t)opz_mul_q31(split, (fract32)step);   /* 10 % .. 50 % (byte 128) .. 90 % of a step */
-    uint32_t from = len == LEN_SECOND ? mid : 0;             /* the window: 1/2 to the split, 3/4 halfway past it, */
-    uint32_t to = len == LEN_HALF ? mid : len == LEN_3Q ? mid + ((step - mid) >> 1) : step;   /* the 2nd half from it */
+    uint32_t from = len == LEN_SECOND ? mid : 0;             /* the window: 1/2 to the split, the 2nd half from it */
+    uint32_t to = len == LEN_HALF ? mid : step;
     if (from <= EDGE) from = 0;                              /* no gap shorter than an edge */
     if (step - to <= EDGE) to = step;
+    uint32_t xto = step - mid <= EDGE ? step : mid;          /* a 3/2's extra step: open up to the split */
     uint32_t share = frac ? to - from : step >> 1;           /* what P2's edges scale to: the window, half a step */
     int trem = curve == CURVE_TREMOLO && !frac;              /* a held tremolo: a cycle a step, open on the beat */
     if (trem && step != s->c_period) {
@@ -427,10 +437,16 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (s->stale && s->since >= snap) s->stale = 0;
     if (s->mode == MODE_NOTE && !s->held && !s->ending) {
         if (s->since >= step && s->step_pos < snap) {                       /* released as its step began */
-            s->mode = MODE_PASS;
-            s->wait = 0;
+            if (s->ext) {                                                   /* a 3/2: this step is its extra half */
+                s->mode = MODE_EXTRA;
+                s->play = s->prev_play;
+                s->roll = 0;
+            } else {
+                s->mode = MODE_PASS;
+                s->wait = 0;
+            }
         }
-        else if (step - s->step_pos <= snap) s->ending = 1;                /* as its step ends */
+        else if (s->ext || step - s->step_pos <= snap) s->ending = 1;      /* as its step ends (a 3/2: always) */
         else s->mode = MODE_TAIL;                                           /* within it: closed to its end */
     }
 
@@ -451,7 +467,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->up = (fract32)opz_div_one_by(s->up_len);
         s->down = (fract32)opz_div_one_by(s->down_len);
     }
-    /* right of the centre a window (1/2, 3/4, 2nd half) decays inside itself: from its volume to 0 at its end, over up
+    /* right of the centre a window (1/2, 2nd half) decays inside itself: from its volume to 0 at its end, over up
      * to all of it but the rise (P2), whatever the volume; too short a window keeps hard edges */
     uint32_t fall = 0;
     if (curve == CURVE_GATE && frac && p2 > 0 && to - from > 2 * EDGE && vol > 0) {
@@ -512,12 +528,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             if (s->mode == MODE_TAIL) {
                 if (!s->wait) tl = tr = 0;
             } else {
-                uint32_t pos = s->step_pos, ho = to;
-                if (!from && s->late && to < step) {          /* opening late by the wait: as long after it */
+                int extra = s->mode == MODE_EXTRA;            /* already open from the step before: on time */
+                uint32_t wf = extra ? 0 : from, pos = s->step_pos, ho = extra ? xto : to;
+                if (!extra && !from && s->late && to < step) {   /* opening late by the wait: as long after it */
                     ho = to + s->late;
                     if (ho > step || step - ho <= EDGE) ho = step;
                 }
-                uint32_t bs = from ? from : s->late;          /* where the window opens */
+                uint32_t bs = wf ? wf : extra ? 0 : s->late;  /* where the window opens */
                 int cv = curve;
                 uint32_t wlen = cv == CURVE_REVERSE ? ho - EDGE - bs : ho - bs;   /* a reverse rises, then cuts */
                 if (cv != CURVE_GATE && !trem && (ho < bs + 2 * EDGE || wlen < EDGE)) cv = CURVE_GATE;   /* too short */
@@ -527,7 +544,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                     s->seed = s->seed * 1664525u + 1013904223u;
                     s->play = (int32_t)(((s->seed >> 16) * 100u) >> 16) < pct;
                 }
-                int on = pos >= from && pos < fs && (pm != PM_CHANCE || s->play);
+                int on = pos >= wf && pos < fs && (pm != PM_CHANCE || s->play);
                 int lft = side != SIDE_RIGHT, rgt = side != SIDE_LEFT;
                 if (on && cv != CURVE_GATE && (trem || !s->wait)) {   /* the curve's value at the stretch's end */
                     if (fs - pos < n) n = fs - pos;
@@ -552,7 +569,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                     tl = on && lft ? vol : 0;
                     tr = on && rgt ? vol : 0;
                 }
-                if (pos < from && from - pos < n) n = from - pos;
+                if (pos < wf && wf - pos < n) n = wf - pos;
                 if (on && fs - pos < n) n = fs - pos;
                 if (hard) down = hit_down, down_len = hit_down_len;
             }

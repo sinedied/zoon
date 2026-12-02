@@ -1,6 +1,6 @@
 # gater: holds follow the sequencer's note lengths, whatever P1: a half-step note opens half its step and cuts the
 # rest; notes of 2 and 1.5 steps stay open with no gap at the step edges; a hold at 50 %, a hold left, a hold right;
-# a 2-step silence; a 4-step hold. Then a 3-step 1/2 (A3) opens the first half of each step. The tracks pass between.
+# a 2-step silence; a 4-step hold. Then a 3-step 1/2 (F3) opens the first half of each step. The tracks pass between.
 tempo 120
 steps 28
 tail 0.5
@@ -8,15 +8,15 @@ track tape
 input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
-note 0 F3 0.5 100
-note 2 F3 2 100
-note 6 Gb3 1 100
-note 7 F4 1 100
-note 8 E5 1 100
+note 0 A3 0.5 100
+note 2 A3 2 100
+note 6 Bb3 1 100
+note 7 A4 1 100
+note 8 C5 1 100
 note 10 E4 2 100
-note 13 F3 1.5 100
-note 16 F3 4 100
-note 20 A3 3 100
+note 13 A3 1.5 100
+note 16 A3 4 100
+note 20 F3 3 100
 expect sound 0 0.45
 expect silence 0.6 0.95
 expect sound 1.1 1.9

@@ -1,4 +1,4 @@
-# gater: the split at its extremes, in the pass mode. A 1/2 (A3) held over 4 steps at P1 0: each step opens its first
+# gater: the split at its extremes, in the pass mode. A 1/2 (F3) held over 4 steps at P1 0: each step opens its first
 # 10 %, though steps after the first open late (the wait after a step's end) and stay open as long after it. A 2nd half
 # (C4) held 2 steps at P1 255: each step opens its last 10 %. Then P1 at the centre and P2 at its right end: a 1/2 over
 # 2 steps plucks, each half decaying to silence by its end. The note's steps start with the block after it, about 55
@@ -10,12 +10,12 @@ track tape
 input saw 165 0.4
 preset 0 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
-note 1 A3 4 100
+note 1 F3 4 100
 param p1 255 5
 note 6 C4 2 100
 param p1 128 8
 param p2 255 8
-note 9 A3 2 100
+note 9 F3 2 100
 expect sound 1.03 1.09
 expect silence 1.15 1.98
 expect sound 2.04 2.11

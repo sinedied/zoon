@@ -1,6 +1,6 @@
 # gater in the chance mode (play mode loop, P1 at the centre): with no note the marked tracks are cut while the
-# sequencer plays; a 1/2 at 100 % (A3) plays every step's first half at full volume, a 1/2 at 50 % (A#3) only some
-# steps (drawn per step, the same on every render), a hold at 50 % (F#3) some steps of its note, the silence key none.
+# sequencer plays; a 1/2 at 100 % (F3) plays every step's first half at full volume, a 1/2 at 50 % (F#3) only some
+# steps (drawn per step, the same on every render), a hold at 50 % (A#3) some steps of its note, the silence key none.
 # Stopped, the tracks pass.
 tempo 120
 steps 32
@@ -9,9 +9,9 @@ track tape
 input saw 165 0.4
 preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 255
 allow host
-note 1 A3 2 100
-note 4 Bb3 12 100
-note 17 Gb3 8 100
+note 1 F3 2 100
+note 4 Gb3 12 100
+note 17 Bb3 8 100
 note 26 E4 2 100
 transport 29 stop
 expect silence 0 0.95

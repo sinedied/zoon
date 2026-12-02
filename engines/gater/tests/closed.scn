@@ -9,10 +9,10 @@ track tape
 input saw 165 0.4
 preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 64
 allow host
-note 2 F3 2 100
-note 6 A3 2 100
+note 2 A3 2 100
+note 6 F3 2 100
 transport 10 stop
-note 11 F3 1 100
+note 11 A3 1 100
 transport 13 play
 param note_style 0 15
 param note_style 64 19

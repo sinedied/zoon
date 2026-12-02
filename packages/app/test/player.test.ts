@@ -268,7 +268,7 @@ describe("the player", () => {
     const { p, of } = player([fake("gater"), entry("supasaw")]);
     await p.open("gater");
     expect(p.store.value.source).toBe("loop");
-    expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([57, 57, 53, 64]);
+    expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([53, 53, 57, 64]);
     // gater's own pattern (plug.json), its steps lit white, none of them red
     expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(16);
     p.keyDown(5);
@@ -282,9 +282,9 @@ describe("the player", () => {
     p.setSource("loop");
     p.step(2);
     p.step(1);
-    expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([57, -1, -1]);
+    expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([53, -1, -1]);
     p.step(1);
-    expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([57, 58, -1]);
+    expect(of("tapeSteps").at(-1)!.steps.slice(0, 3)).toEqual([53, 58, -1]);
   });
 
   it("starts a tape effect without a pattern on an empty grid", async () => {

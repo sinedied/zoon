@@ -1,5 +1,5 @@
-# gater in the duck mode (play mode gate, P1 at the centre): with no note the marked tracks pass; a 1/2 (A3) ducks them
-# out for the first half of each step, a 1/2 at 50 % (A#3) dips them to half, the silence key cuts them. Then P2 at its
+# gater in the duck mode (play mode gate, P1 at the centre): with no note the marked tracks pass; a 1/2 (F3) ducks them
+# out for the first half of each step, a 1/2 at 50 % (F#3) dips them to half, the silence key cuts them. Then P2 at its
 # right end pumps: each half cuts hard and the tracks come back over it. The play mode turned to retrig (pass) at the
 # end: no jump.
 tempo 120
@@ -9,11 +9,11 @@ track tape
 input saw 165 0.4
 preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 allow host
-note 2 A3 2 100
-note 6 Bb3 2 100
+note 2 F3 2 100
+note 6 Gb3 2 100
 note 9 E4 1 100
 param p2 255 11
-note 12 A3 2 100
+note 12 F3 2 100
 param note_style 0 15
 expect sound 0 1.95
 expect silence 2.05 2.45
