@@ -238,6 +238,7 @@ export class AppController {
 
   log = (text: string): void => {
     this.#log = [...this.#log.slice(-(LOG_LIMIT - 1)), `${new Date().toLocaleTimeString()}  ${text}`];
+    if (import.meta.env.DEV) console.debug(`[zoon] ${text}`);
   };
 
   toast(text: string, tone: Toast["tone"] = "info"): void {

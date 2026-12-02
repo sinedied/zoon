@@ -258,6 +258,10 @@ function hex8(value: number): string {
   return value.toString(16).padStart(8, "0");
 }
 
+function seconds(value: number): string {
+  return `${value.toFixed(2)} s`;
+}
+
 /** One file-service session. Open, pull and push, close; one at a time. */
 export class FileSession {
   readonly transport: Transport;
@@ -314,16 +318,21 @@ export class FileSession {
     this.transport.send(frame(0x51, this.sid()));
     const start = this.clock.now();
     let lastAdvert = start;
+    let adverts = 1;
     while (this.clock.now() - start < timeoutSeconds) {
       if (this.clock.now() - lastAdvert > 1.5) {
         this.transport.send(frame(0x51, this.sid()));
         lastAdvert = this.clock.now();
+        adverts += 1;
       }
       const msg = await this.recv(0.25);
       if (msg && msg[0] === 0x34 && msg[1].length >= 6) {
         this.clientId = readU16le(msg[1], 0);
         this.stateCrc = readU32le(msg[1], 2);
-        this.log(`session open: client ${this.clientId}, state CRC ${hex8(this.stateCrc)}`);
+        this.log(
+          `session open: client ${this.clientId}, state CRC ${hex8(this.stateCrc)} ` +
+            `(${seconds(this.clock.now() - start)}, ${adverts} advert${adverts > 1 ? "s" : ""})`,
+        );
         this.active = 0;
         this.keepalive(true);
         return;
@@ -350,6 +359,7 @@ export class FileSession {
     const partTimeout = options.partTimeout ?? 2.5;
     const cap = options.maxSize ?? 12_000_000;
     const total = options.expectedSize ?? 0;
+    const started = this.clock.now();
     this.active = 0;
     const fid = downloadFileId(path);
     const got = new Map<number, Uint8Array>();
@@ -404,7 +414,9 @@ export class FileSession {
           const parts: Uint8Array[] = [];
           for (let i = 0; i <= lastPart; i++) parts.push(got.get(i)!);
           const data = concat(...parts);
-          this.log(`pulled ${path}: ${data.length} bytes in ${lastPart + 1} parts`);
+          this.log(
+            `pulled ${path}: ${data.length} bytes in ${lastPart + 1} parts, ${seconds(this.clock.now() - started)}`,
+          );
           options.onProgress?.({ file: path, done: data.length, total: data.length });
           return data;
         }
@@ -451,6 +463,7 @@ export class FileSession {
     };
     this.active = 1;
     this.keepalive(true);
+    const started = this.clock.now();
     let lastProgress = this.clock.now();
     let lastStatus = 0;
     let doneAt: number | null = null;
@@ -505,6 +518,9 @@ export class FileSession {
     this.active = 0;
     this.keepalive(true);
     options.onProgress?.({ file: "", done: total, total });
+    let sent = 0;
+    for (const n of state.sentBytes.values()) sent += n;
+    this.log(`push done: ${sent} of ${total} bytes sent, ${seconds(this.clock.now() - started)}`);
     const ids = [...paths.keys()];
     return {
       requested: ids.filter((i) => requested.has(i)).map((i) => paths.get(i)!),
