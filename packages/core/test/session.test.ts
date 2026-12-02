@@ -243,15 +243,33 @@ describe("FileSession against the fake OP-Z", () => {
     expect(fake.plugs().plugs.some((p) => p.id === 31)).toBe(false);
   });
 
-  it("gives up on an OP-Z that keeps asking for the same part without taking it", async () => {
+  it("gives up on an OP-Z that keeps asking for the same part without taking it, after three tries", async () => {
     const clock = new VirtualClock();
-    const session = new FileSession(stalledOpz(clock), { clock });
+    const lines: string[] = [];
+    const session = new FileSession(stalledOpz(clock), { clock, log: (l) => lines.push(l) });
     await session.open();
     const start = clock.now();
     const e = await rejection(session.push([{ path: "engines/x.engine", data: Uint8Array.of(1, 2, 3) }]));
     expect(e).toBeInstanceOf(OpzTimeoutError);
-    expect(e.message).toMatch(/stopped taking files for 15 seconds.*restart it/s);
-    expect(clock.now() - start).toBeLessThan(17);
+    expect(e.message).toMatch(/stopped taking files for 15 seconds \(3 tries\).*restart it/s);
+    expect(lines.filter((l) => l.startsWith("push stalled"))).toHaveLength(2);
+    expect(clock.now() - start).toBeLessThan(52);
+  });
+
+  it("starts a stalled push again", async () => {
+    const { fake, clock } = setup();
+    const lines: string[] = [];
+    const session = new FileSession(fake.transport(), { clock, log: (l) => lines.push(l) });
+    const engine = Uint8Array.from({ length: 5000 }, (_, i) => (i * 11) & 0xff);
+    // lost every time the first sync asks for it again (once a second, for good), and once more in the second
+    fake.inject({ kind: "drop-upload-part", path: "engines/test.engine", part: 10, times: 17 });
+    await session.open();
+    const result = await session.push([{ path: "engines/test.engine", data: engine }]);
+    expect(result.requested).toEqual(["engines/test.engine"]);
+    expect(bytesEqual(fake.files.get("engines/test.engine")!, engine)).toBe(true);
+    expect(fake.log).toContain("sync aborted: the host set sync-active 0");
+    expect(lines.some((l) => l.includes("starting it again (try 2 of 3)"))).toBe(true);
+    expect(fake.syncCount).toBe(1);
   });
 
   it("keeps the keep-alives flowing over a slow link (Bluetooth)", async () => {

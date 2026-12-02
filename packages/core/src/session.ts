@@ -285,6 +285,8 @@ export interface PushOptions {
   idleTimeout?: number;
   /** Seconds to wait after `$33 127` for files the OP-Z did not ask for (default 2). */
   grace?: number;
+  /** Attempts at a sync job that stalls, the first included (default 3). */
+  tries?: number;
   onProgress?: (p: FileProgress) => void;
 }
 
@@ -513,13 +515,48 @@ export class FileSession {
   /**
    * Serve one sync job. The OP-Z downloads syncjob.json, then each listed file unless the file already at its path
    * has the listed CRC. Done when it reports `$33 127` and every file was sent, or `grace` seconds after 127 for the
-   * files it skipped. Gives up when the OP-Z stops moving forward: while a sync stalls it keeps asking for the same
-   * part and reporting the same progress, which is not progress.
+   * files it skipped. A sync that stops moving forward (while it stalls the OP-Z keeps asking for the same part and
+   * reporting the same progress, which is not progress) is ended and started again, `tries` times in all, as TE's app
+   * does: the OP-Z writes nothing from an ended sync, and skips the files it already has from a finished one.
    */
   async push(files: readonly UploadFile[], options: PushOptions = {}): Promise<PushResult> {
     const clientId = this.requireOpen();
     for (const f of files) checkUploadPath(f.path);
     const idleTimeout = options.idleTimeout ?? 15;
+    const tries = Math.max(1, options.tries ?? 3);
+    for (let attempt = 1; ; attempt++) {
+      const result = await this.serve(files, options, clientId, idleTimeout);
+      if (result !== null) return result;
+      if (attempt >= tries) {
+        throw new OpzTimeoutError(
+          `Your OP-Z stopped taking files for ${idleTimeout} seconds${tries > 1 ? ` (${tries} tries)` : ""}. The ` +
+            "transfer did not finish; some files may or may not have been written. If your OP-Z seems stuck, " +
+            "restart it, then try again.",
+          { deviceChange: "unknown" },
+        );
+      }
+      this.log(`push stalled for ${idleTimeout} s: starting it again (try ${attempt + 1} of ${tries})`);
+      await this.settle(1);
+    }
+  }
+
+  /** Keep-alives with sync-active 0 for `secondsToWait`: the OP-Z ends a stalled sync. */
+  private async settle(secondsToWait: number): Promise<void> {
+    const until = this.clock.now() + secondsToWait;
+    this.keepalive(true);
+    while (this.clock.now() < until) {
+      this.keepalive();
+      await this.recv(0.05);
+    }
+  }
+
+  /** One attempt at a sync job; null when the OP-Z stopped moving forward for `idleTimeout` seconds. */
+  private async serve(
+    files: readonly UploadFile[],
+    options: PushOptions,
+    clientId: number,
+    idleTimeout: number,
+  ): Promise<PushResult | null> {
     const grace = options.grace ?? 2;
     const state = new UploadState(files, options.remove ?? []);
     state.onPacing = (line) => this.log(line);
@@ -583,11 +620,7 @@ export class FileSession {
       if (now - lastProgress > idleTimeout) {
         this.active = 0;
         this.keepalive(true);
-        throw new OpzTimeoutError(
-          `Your OP-Z stopped taking files for ${idleTimeout} seconds. The transfer did not finish; some files may ` +
-            "or may not have been written. If your OP-Z seems stuck, restart it, then try again.",
-          { deviceChange: "unknown" },
-        );
+        return null;
       }
       this.keepalive();
     }

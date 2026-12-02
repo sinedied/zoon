@@ -50,7 +50,6 @@ const STATE_TIMEOUT = 5.0;
 const OPZ_SESSION = 0x95f5;
 const BANK_CHUNK = 178;
 const UPLOAD_RETRY = 1.0;
-const UPLOAD_RETRIES = 10;
 const SYNC_STATUS = 0.2;
 const STATUS_DONE = 127;
 const STATUS_IDLE = 255;
@@ -389,13 +388,7 @@ export class FakeOpz {
     }
     const w = this.waiting;
     if (w === null || now - w.since < UPLOAD_RETRY) return;
-    if (w.retries >= UPLOAD_RETRIES) {
-      this.log.push("sync abandoned: the host stopped sending");
-      this.syncing = false;
-      this.waiting = null;
-      this.statusAt = null;
-      return;
-    }
+    // Forever, as the device does [code `0x8012c304`]: the sync ends only with the host ($52 0, $55, 6 s silence).
     const part = Math.floor(this.receivedSize(w.fid) / PART);
     this.log.push(`asking again for file ${w.fid} part ${part}`);
     this.request(w.fid, part);
