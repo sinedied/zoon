@@ -163,6 +163,58 @@ unzip -j com.teenageengineering.te012.apk classes.dex assets/bin/Data/Managed/Me
 analyzeHeadless "$PWD/ghidra" app -import lib/libSnakePlugin.so
 ```
 
+### Running TE's chain on an emulator (reference renders)
+
+The library runs: on an arm64 Android emulator (API 33, native speed on Apple Silicon) a small driver of ours
+`dlopen`s it, boots the OS with `lib_init(dataPath, userPath)` and renders the way the OS's own
+`RenderSongContext::updateRenderSong` does: one `Sequencer::tick` (96 PPQN), then `Synth::render` (64 stereo frames,
+Q31) until the tick's share of samples is out. Keys go in with `Sequencer::noteOn(track, key, velocity, MidiInfo,
+false)` (live keys: layer 1). TE's own bounce can't be used: its WAV header writes a 9-byte string into 8 bytes and
+bionic's FORTIFY aborts. [code app]
+
+What the app leaves out, and the driver supplies (exported functions are called through the PLT, so the driver's own
+definitions replace them):
+
+- **No engine is ever bound.** `InstrumentManager::noteOn`, `noteOff` and `killNote` are empty and nothing
+  references any engine function, so the app never plays an instrument or an effect. The driver answers
+  `PlugManager::getPlugEngine` with a table built from the exported `<Engine>::initModule/init/render|renderFX/
+  onNoteOn/onNoteOff` (`initModule(0, callbacks, …)`; the callback table is `opz_engine.h`'s, 13 entries of 8 bytes,
+  from the exported `sequencerGetValue`, `k_lp_table`, `g_sine`, `updateParametersADSR` …): the OS's own
+  `FxManager` then binds FX1, FX2, tape and master. For instruments it allocates voices itself (the first free voice
+  in `getVoiceStartIndex/EndIndex(track, layer)`, else the oldest), binds the engine into the 400-byte `Voice`
+  (+0x08 render, +0x10 onNoteOn, +0x18 onNoteOff, +0x40 ADSR, +0x58 the 280-byte state) and calls `Voice::noteOn`.
+- **No threads**: `sequencerStart` is stubbed, so the driver is the only clock and renders are bit-identical from run
+  to run.
+- **Data**: `settings/plugs.json` and `slotConfiguration.json` from a backup of your own OP-Z (plug ids map to
+  engines by the engine path; record `+0x6c` of the 200 × 0x7ac `g_plugs`). With no project loaded the global
+  block's mixer is drum 128, synth 128, punch 0, master 0 (`opzsim` assumes 128/128/48/128); the volume and the
+  group levels are smoothed per block (τ = 64 blocks), so a render needs a pre-roll.
+- **zoon's engines** build for arm64 Android as `dev/sim` builds them for the host (freestanding, shared) and take a
+  plug's place through the same hook.
+
+Results (December 2026; zoon's `supasaw` on lead, the same 18 bytes in both, mixer 128/128/48/128, FX/master as
+the OS's defaults: delay, fdnreverb, chorus; tape unbound; ±1.45 ms = one block):
+
+| Check | TE's OS vs `opzsim` |
+|---|---|
+| Engine output, held note | **bit-identical** (pitch, parameter words, `updateParametersADSR`); differences only in the first blocks (−86 dB) and from note-off, which the driver quantises to sequencer ticks |
+| After the chain (track filter, DC blocker, gains, master chorus, master stage, volume), sends 0 | residual **−128 dB** |
+| FX1 send 160: TE's `delay` against zoon's model | residual −98 dB |
+| FX2 send 160: TE's `fdnreverb` against zoon's model | residual −105 dB |
+| Envelope (a probe engine stepping `updateParametersADSR`, attack 0, decay 40, sustain 200, release 30) | attack equal; decay and sustain within ~200 LSB (the ARM build's float-rounded constants) |
+| LFO on P1 (depth 0, speed 0) | same period (31.4 ms) and range; the OS's live-key LFO one block behind the sim's (live layer against the sim's sequencer layer: unverified) |
+| TE's `analoga`, C3 on lead, level 128, velocity 100, P1 0, filter 128 | peak −27.0 dBFS (the Blackfin bench: −26.8, [§ TE's synths' levels](host.md)) |
+
+**Go**: it is a working local reference for the OS's chain and TE's engines, near bit-exact where the ARM build's
+constants match the device's (they are float-rounded in places: LSB-level). Not a substitute for the device code
+or hardware on exact numbers. Next: notes through a pattern (the sequencer layer, step-exact timing), pitch bend
+and FX-track notes, the tape and its ducker, TE's engines against host.md's bench levels.
+
+The harness lives in the git-ignored `dev/firmware-dump/android-1.3.3/spike/`: the driver (`src/`), `build.sh`,
+`build-engine.sh ENGINE_DIR OUT.so`, `run.sh` (render on the emulator: `V`, `OPZ_ENGINE`/`OPZ_PLUG`, `OPZ_SOUND`,
+`OPZ_MIXER`, `OPZ_PREROLL`, `OPZ_UNBIND`, `OPZ_NOFX`), `cmp.sh` (the same scenario in both, compared) and two
+probe engines (parameter words, envelope).
+
 Nothing from it is committed or shared: no library, no decompiled code, no renders made with it.
 
 ## Firmware map (OS 1.2.45, for CFW work)
