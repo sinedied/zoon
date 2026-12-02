@@ -13,6 +13,7 @@ follow its paths (e.g. `research/samples.md`) for deep dives into that research.
 |---|---|
 | [device.md](device.md) | touch anything: processors, storage, boot modes, hidden text commands, the live log over USB (`opz log`), signal flow, recovery ladder |
 | [protocol.md](protocol.md) | send a byte over MIDI: SysEx framing, the file service (read, write, sync jobs, `patch.json`), StateSync |
+| [serial.md](serial.md) | think about SysEx `$66` (TE's internal command channel: DFU, codec registers) or a CPU profile from the device |
 | [content.md](content.md) | read or write device data: plugs, slots, presets, samples, the content-mode disk, the project file format |
 | [engines.md](engines.md) | write or install an engine: ABI, memory slots, loader, CPU budget, toolchain, build pipeline |
 | [cpu.md](cpu.md) | size an engine's CPU: the audio path's budget and what TE's and zoon's engines cost (tape, effects, instruments) |
