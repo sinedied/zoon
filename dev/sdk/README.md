@@ -173,8 +173,10 @@ change: raise `engine_version` and `plug.version` before installing it, and rest
 `OPZ_DIAG_TRIP` and `OPZ_DIAG_STACK` combine, on effects and instruments. After a trip the beeps come in groups of
 0.17 s every 5.4 s until the OP-Z restarts. An effect stays off: with the plug selected, the beeps are its return (on
 master each beep replaces the mix; the mix plays between). An instrument plays on, each of its sounding voices adding
-the beeps at -30 dBFS: play a note to hear them. The wrapper takes about 300 bytes at `-Os`: a full slot needs
-`OPZ_DIAG_OS` too (ph3: 9,792 of 10,240 bytes with both watches).
+the beeps at -30 dBFS: play a note to hear them. The wrapper takes 190 bytes (`OPZ_DIAG_TRIP`) to 320 (both): a
+full slot needs `OPZ_DIAG_OS` too, which slows every loop (ph3 v16: 9,792 of 10,240 bytes with both watches, but 1.9
+times the cycles, mean 257 per sample instead of 140), so the watch then times a heavier engine than the one it stands
+for.
 Each engine also offers `<NAME>_NO_ASM` (the C references, the same bits). Read the device's cost with
 `OPZ_DIAG_TRIP` set low (it trips on the first block: the beeps count it).
 

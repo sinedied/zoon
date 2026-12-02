@@ -123,7 +123,7 @@ idle: stage = 0; step = 0; coef = 0x70000000
 | Note style (drums) | 64–127 mono, else retrigger; a retriggered key fades its previous voice first |
 | Poly allocation | same note on the same plug > the last free voice > the oldest released > the oldest held |
 | Mono, legato | always the track's first voice. Legato on a gated voice: new target pitch only, **no `onNoteOn`, no envelope or LFO retrigger**; releasing the last key returns to a held one by legato too |
-| Plug switch on a voice | freed abruptly, then `init(state, track, packId, mem, scratch)`, and the track's filter byte rewritten from the new plug's flag `0x04` (only then: [§ track filter](#the-instrument-track-after-the-engine)) |
+| Plug switch on a voice | freed abruptly (stage 0, `0x8012e010`, before its function pointers change: no render meets the old plug's state), then `init(state, track, packId, mem, scratch)` on that state, and the track's filter byte rewritten from the new plug's flag `0x04` (only then: [§ track filter](#the-instrument-track-after-the-engine)); the note then starts as any other [code `0x8012d278`] |
 | `init`'s `mem` (instruments) | a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, 44 of them, not cleared between plugs); `arg2` = the plug's sample-pack id; `scratch` = 2 KB at `0x8156F2B8` [code `0x8012d3e4`; untested, Q-Z4] |
 | Velocity | the note's byte, unchanged (no curve); sequencer and preview notes default to 100; 0 is reserved for legato [code] |
 | `onNoteOn`'s `params` | a copy of the note's latched words with the LFO applied (`0x0802EEDC`); a stolen voice's waiting note gets the block's words, re-evaluated by the LFO at its start |
