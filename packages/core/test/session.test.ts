@@ -68,23 +68,55 @@ describe("file ids and paths", () => {
     let t = 0;
     const drain = () => {
       let n = 0;
-      while (u.nextFrame(1, (t += 1)) !== null) n++;
+      while (u.nextFrame(1, (t += 0.02)) !== null) n++;
       return n;
     };
     expect(u.acceptRequest(ask(engine.path, 0))).toBe(true);
     expect(drain()).toBe(64);
-    expect(u.observeExpectedPart(64)).toBe(true);
+    expect(u.observeExpectedPart(64, t)).toBe(true);
     expect(drain()).toBe(6);
     // the next file starts with nothing in flight: the OP-Z counts its parts from 0 again
     expect(u.acceptRequest(ask(patch.path, 0))).toBe(true);
     expect(u.inFlightParts).toBe(0);
-    expect(u.observeExpectedPart(0)).toBe(false);
+    expect(u.observeExpectedPart(0, t)).toBe(false);
     expect(drain()).toBe(20);
     expect(u.sentAllFiles).toBe(true);
     // a lost part: asked for again (it got the ones before), then again without progress
     expect(u.acceptRequest(ask(patch.path, 12))).toBe(true);
     expect(u.acceptRequest(ask(patch.path, 12))).toBe(false);
     expect(drain()).toBe(8);
+  });
+
+  it("paces the parts by how far behind the OP-Z reports it is, as TE's app does", () => {
+    const engine = { path: "engines/a.engine", data: new Uint8Array(200 * 200).fill(1) };
+    const u = new UploadState([engine]);
+    const lines: string[] = [];
+    u.onPacing = (l) => lines.push(l);
+    u.acceptRequest(concat(u16le(1), u32le(fileId(engine.path)), u16le(0)));
+    let t = 0;
+    // keeping up: 1 ms less per report, down to 5 ms
+    for (let i = 0; i < 8; i++) {
+      expect(u.nextFrame(1, (t += 0.05))).not.toBeNull();
+      u.observeExpectedPart(u.nextPart, t);
+    }
+    expect(u.delayMs).toBe(UploadState.minimumDelayMs);
+    // 30 parts behind: 10 ms more
+    u.nextPart = 60;
+    u.observeExpectedPart(30, t);
+    expect(u.delayMs).toBe(15);
+    // over 50 behind: back to the part it expects, after a 1 s pause
+    u.nextPart = 100;
+    u.observeExpectedPart(40, t);
+    expect(u.delayMs).toBe(25);
+    expect(u.nextPart).toBe(40);
+    expect(u.nextFrame(1, t + 0.5)).toBeNull();
+    expect(u.nextFrame(1, t + 1.01)).not.toBeNull();
+    expect(lines.at(-1)).toMatch(/60 parts behind, back to part 40/);
+    // no report for 2 s: nothing more until one comes
+    expect(u.nextFrame(1, t + 2.5)).toBeNull();
+    expect(lines.at(-1)).toMatch(/no progress from the OP-Z for 2 s/);
+    u.observeExpectedPart(41, t + 2.6);
+    expect(u.nextFrame(1, t + 2.6)).not.toBeNull();
   });
 });
 

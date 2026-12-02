@@ -105,9 +105,16 @@ interface Descriptor {
  * The host side of one sync job: serves syncjob.json and the listed files as the OP-Z asks for them. Parts in flight
  * are counted per file: the OP-Z's `$33` value is the part of the file it fetches that it expects next, back to 0 at
  * every file it asks for (firmware 1.2.45 [code `0x8012702c`, `0x8012bb00`, `0x8012c4bc`]).
+ *
+ * Pacing is TE's own host controller (Android app 1.3.3 `FileServer::onClientHeartbeat`, `FileSync::update`), on each
+ * `$33` while a file is being sent, lag = parts sent − the part the OP-Z expects: under 10, 1 ms less between parts
+ * (down to 5 ms, TE's file thread tick); 21–50, 10 ms more (up to 200 ms); over 50, back to the part it expects and a
+ * 1 s pause. No `$33` for 2 s while sending: a 1 s pause. The 64-part cap stays as a backstop.
  */
 export class UploadState {
   static maximumInFlightParts = 64;
+  static readonly minimumDelayMs = 5;
+  static readonly maximumDelayMs = 200;
 
   readonly descriptors: Descriptor[] = [];
   readonly syncJob: Uint8Array;
@@ -119,6 +126,15 @@ export class UploadState {
   /** The part of `requestedFileId` the OP-Z expects next: set by its `$35`, raised by its `$33`. */
   expectedPart = 0;
   lastPartSentAt = Number.NEGATIVE_INFINITY;
+  /** Milliseconds between parts, set by the OP-Z's `$33` lag. */
+  delayMs = 10;
+  /** No part before this time (seconds). */
+  pausedUntil = Number.NEGATIVE_INFINITY;
+  /** When the last `$33` progress came; null before the first part goes out. */
+  lastReportAt: number | null = null;
+  private holding = false;
+  /** Pauses and rewinds, for the log. */
+  onPacing?: (line: string) => void;
   readonly sentLastFileIds = new Set<number>();
   /** Per file id: bytes sent so far (the furthest part end). */
   readonly sentBytes = new Map<number, number>();
@@ -162,8 +178,25 @@ export class UploadState {
     return moved;
   }
 
-  /** A `$33` progress value: the part of the requested file the OP-Z expects next. True when it moved forward. */
-  observeExpectedPart(part: number): boolean {
+  /**
+   * A `$33` progress value at `now` (seconds): the part of the requested file the OP-Z expects next. While a file is
+   * being sent it sets the pace. True when the OP-Z moved forward.
+   */
+  observeExpectedPart(part: number, now: number): boolean {
+    this.lastReportAt = now;
+    if (this.activeFileId !== null) {
+      const lag = this.nextPart - part;
+      if (lag > 50) {
+        this.nextPart = Math.max(part, this.expectedPart);
+        this.delayMs = Math.min(UploadState.maximumDelayMs, this.delayMs + 10);
+        this.pausedUntil = now + 1;
+        this.onPacing?.(`pacing: the OP-Z is ${lag} parts behind, back to part ${this.nextPart} after a 1 s pause`);
+      } else if (lag > 20) {
+        this.delayMs = Math.min(UploadState.maximumDelayMs, this.delayMs + 10);
+      } else if (lag < 10) {
+        this.delayMs = Math.max(UploadState.minimumDelayMs, this.delayMs - 1);
+      }
+    }
     if (part <= this.expectedPart) return false;
     this.expectedPart = part;
     return true;
@@ -182,11 +215,17 @@ export class UploadState {
   }
 
   /** The next $53 part, or null while waiting (no request, too many parts in flight, or pacing). Time in seconds. */
-  nextFrame(serverId: number, now: number, minimumInterval = 0.01): Uint8Array | null {
+  nextFrame(serverId: number, now: number): Uint8Array | null {
     if (this.activeFileId === null || this.inFlightParts >= UploadState.maximumInFlightParts) return null;
-    const inFlight = this.inFlightParts;
-    const interval = Math.max(minimumInterval, inFlight >= 33 ? 0.05 : inFlight >= 17 ? 0.02 : minimumInterval);
-    if (now - this.lastPartSentAt < interval) return null;
+    this.lastReportAt ??= now;
+    if (now - this.lastReportAt > 2) {
+      // TE's host pauses while the OP-Z does not report: it may be struggling.
+      if (!this.holding) this.onPacing?.("pacing: no progress from the OP-Z for 2 s, holding the parts");
+      this.holding = true;
+      return null;
+    }
+    this.holding = false;
+    if (now < this.pausedUntil || now - this.lastPartSentAt < this.delayMs / 1000) return null;
     const id = this.activeFileId;
     const data = id === SYNC_JOB_ID ? this.syncJob : this.files.get(id);
     if (data === undefined) {
@@ -483,6 +522,7 @@ export class FileSession {
     const idleTimeout = options.idleTimeout ?? 15;
     const grace = options.grace ?? 2;
     const state = new UploadState(files, options.remove ?? []);
+    state.onPacing = (line) => this.log(line);
     const paths = new Map(state.descriptors.map((d) => [d.fileId, d.path] as const));
     const total = state.descriptors.reduce((n, d) => n + d.size, 0);
     const requested = new Set<number>();
@@ -525,7 +565,7 @@ export class FileSession {
           const status = p[2];
           const value = readU32le(p, 3);
           if (status >= 1 && status <= 126) {
-            if (state.observeExpectedPart(value) || status > lastStatus) lastProgress = now;
+            if (state.observeExpectedPart(value, now) || status > lastStatus) lastProgress = now;
             lastStatus = Math.max(lastStatus, status);
           } else if (status === STATUS_DONE && doneAt === null) {
             doneAt = now;
@@ -556,7 +596,10 @@ export class FileSession {
     options.onProgress?.({ file: "", done: total, total });
     let sent = 0;
     for (const n of state.sentBytes.values()) sent += n;
-    this.log(`push done: ${sent} of ${total} bytes sent, ${seconds(this.clock.now() - started)}`);
+    this.log(
+      `push done: ${sent} of ${total} bytes sent, ${seconds(this.clock.now() - started)}, ` +
+        `parts every ${state.delayMs} ms at the end`,
+    );
     const ids = [...paths.keys()];
     return {
       requested: ids.filter((i) => requested.has(i)).map((i) => paths.get(i)!),
