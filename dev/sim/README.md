@@ -132,8 +132,8 @@ code). Engine-only renders (the default) are the engine's tracks summed; `chain 
 | Timing | 44.1 kHz, 64-frame blocks; events take effect at the first block boundary at or after their time |
 | Parameters | byte `b` → `b·0x808080 + (b >> 1)`; per block, params 0–11 move 1/64 of the way to their target (`w ← 63·(w>>6) + (t>>6) + (t>>25)`), 12–17 jump; a note-on latches all 18. Values at step 0 load unsmoothed. FX1/FX2's pan and level targets are pinned to centre and full (no mix page): only their LFO and a note's latch move them |
 | LFO | the OS's track LFO on the smoothed words of tracks 1–8 (not arp) and FX1/FX2: the 8 targets, 12 shapes, bipolar depth (124–130 off), synced and free speeds, note-triggered shapes (bell … saw (single)) restarted at every voice start, a stolen voice's waiting note included (not on legato glides), and synced free-running ones at play; tilt reads a flat unit. `render` and FX1/FX2's `renderFX` get the LFO'd words; the arp track gets the lead's words 14–17 |
-| Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord. Poly: the same note again, else the last free voice, else the oldest released, else the oldest. Note style (byte 17) 86–170 mono, 171–255 legato (the first voice; a held voice only glides: no `onNoteOn`; releasing returns to a held key); **bass is never poly**; drums 64–127 mono and a key's previous hit fades first. A busy voice fades (stage 5, ~7 ms) and the new note starts when it is idle |
-| Pitch | the note's Q32 increment; portamento (byte 12: 64/rate s whatever the interval, legato 16 ms), a new note glides from the track's previous note; bend (±200 cents) and the LFO's vibrato; `pitchSlope = (end − start) >> 6`; the first block of a note slopes from its target (as the OS). Drum tracks: 1024 moved by the bend |
+| Voices | 2, 2, 2, 2, 2, 3, 2, 4 on kick … chord. Poly: the same note again, else the last free voice, else the oldest released, else the oldest. Note style (byte 17) 86–170 mono, 171–255 legato (the first voice; a held voice only glides: no `onNoteOn`; a live key's note-off (`key`) returns to the last live key still held, a step's or a mono note's releases); **bass is never poly**; drums 64–127 mono and a key's previous hit fades first. A busy voice fades (stage 5, ~7 ms) and the new note starts when it is idle |
+| Pitch | the note's Q32 increment; portamento (byte 12: 64/rate s whatever the interval, legato 16 ms), a new note glides from the track's last note that started a voice (legato notes don't count); bend (±200 cents) and the LFO's vibrato (whole cents, floored); `pitchSlope = (end − start) >> 6`; the first block of a note slopes from its target (as the OS). Drum tracks: 1024 moved by the bend |
 | `init` | instruments: on a voice's first note, `arg2` = the pack id (0 without `sample builtin`), `mem` = an 8 KB buffer per voice filled with `0x5a`; effects: once, with `mem` = the `memRequest` buffer capped by the track's pool and filled with `0x5a` (not cleared, as on the device). An effect requests what FX1 allows and clamps by `track` in `init`: a request above the track's pool is an info line (`-v`), above 2 MB a warning; only the pool is allocated, so a missing clamp overruns it |
 | Instruments | every voice of a track adds into one interleaved stereo buffer; the voice is freed when its envelope stage is 0 after `render` |
 | Effects | `renderFX(params, bend, state, in, out, gain)` with separate buffers on fx1, fx2 and tape; on **master** `out` is NULL, `gain` 1.0 and the result is read back from `in`. Notes on the FX track call `onNoteOn`/`onNoteOff`; a note released while another is held re-sends that one as `onNoteOn(note, 0, state, NULL)` |
@@ -205,6 +205,7 @@ engine's default track, every parameter byte 0 except sustain 255, filter 128, p
 | `param NAME VALUE [STEP]` | one byte; without a step (or 0) from the start, else at that step (smoothed). Names: `p1 p2 attack decay sustain release fx1 fx2 filter resonance pan level portamento lfo_depth lfo_speed lfo_target lfo_shape note_style`, or 0–17 |
 | `sweep NAME FROM TO START END` | a linear byte ramp between two steps |
 | `note STEP NOTE LENGTH [VELOCITY]` | `NOTE` is 0–127 or a name (`C4` = 60, `Bb3`, `C-1` = 0); velocity 1–127, default 100. On the arp track with the arpeggiator on, a held note for it |
+| `key STEP NOTE LENGTH [VELOCITY]` | as `note`, but a live key (the OS's voice layer 1) instead of a sequencer step: on a legato track its note-off goes back to the last live key still held (one voice pool serves both) |
 | `note_length BYTE` | the track's note length setting: the arpeggiator's gate (3, 6, 10, 24, 48, 96, 192, 384 ticks by `BYTE >> 5`; default 64) |
 | `bend STEP CENTS` | the track's pitch bend, −200…200 |
 | `gain VALUE` | an effect's `gain`, 0–1 |
@@ -250,7 +251,8 @@ chain; `chain_fx`: dist and chorus2 on FX1/FX2 and the master chorus (`chain_fx_
 above 2 MB warns); `fx_pinned`: FX1's level and pan bytes at 0 leave the return full and centred; `arp`,
 `arp_off`, `arp_playing`: the arpeggiator's notes and grid, and the arp track with it off;
 `lfo_oneshot_poly`, `_filter`, `_mono`, `_legato`: the saw (single) LFO restarts at every voice start, stolen voices
-included, and not on a legato glide);
+included, and not on a legato glide; `note_off`: a mono or legato step's note-off releases, a legato live key's returns to
+the held one);
 `tests/fxmodels.c` (the fdn reverb's onset, T60, stereo and level against TE's), `tests/fxcolor.c` (dist's gain,
 tone and bend laws, crush's impulse, hold law, smoother and Nyquist resonance, chorus2's delays along its LFO and
 stereo, the master chorus's bypass and widening, against TE's measured values) and `tests/arpmodel.c` (every

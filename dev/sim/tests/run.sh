@@ -67,6 +67,7 @@ check lfo_oneshot_poly "$F/good_sine.dylib" tests/lfo_oneshot_poly.scn 0
 check lfo_oneshot_filter "$F/self_filter.dylib" tests/lfo_oneshot_filter.scn 0
 check lfo_oneshot_mono "$F/good_sine.dylib" tests/lfo_oneshot_mono.scn 0
 check lfo_oneshot_legato "$F/good_sine.dylib" tests/lfo_oneshot_legato.scn 0
+check note_off "$F/good_sine.dylib" tests/note_off.scn 0
 check arp_off "$F/good_sine.dylib" tests/arp_off.scn 0
 check arp_playing "$F/good_sine.dylib" tests/arp_playing.scn 0
 check chain "$F/good_sine.dylib" tests/chain.scn 0

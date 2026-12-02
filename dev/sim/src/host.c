@@ -467,7 +467,8 @@ static void start_note(int t, Voice *v, int note, int id, int vel, int64_t time,
     check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOn");
 }
 
-/* Legato: the sounding voice glides to the new note; no onNoteOn, no new attack. */
+/* Legato: the sounding voice glides to the new note; no onNoteOn, no new attack. The track's last note (a glide's
+ * start) stays the last note that started a voice. */
 static void legato_to(int t, Voice *v, int note, int id)
 {
     v->target = note_target(t, note);
@@ -475,7 +476,6 @@ static void legato_to(int t, Voice *v, int note, int id)
     v->note = note;
     v->id = id;
     v->legato = 1;
-    g_tracks[t].last_note = note;
 }
 
 /* A voice is stolen or killed: it fades (stage 5, ~7 ms); a stolen voice starts its new note when idle. */
@@ -524,10 +524,11 @@ static int note_mode(int t)
     return t == OPZ_TRACK_BASS && m == 0 ? 2 : m;
 }
 
-static void held_add(Track *tr, int note, int id)
+static void held_add(Track *tr, int note, int id, int live)
 {
     if (tr->nheld < 16) {
         tr->held[tr->nheld] = note;
+        tr->held_live[tr->nheld] = live;
         tr->held_id[tr->nheld++] = id;
     }
 }
@@ -536,18 +537,28 @@ static void held_remove_id(Track *tr, int id)
 {
     for (int i = 0; i < tr->nheld; i++)
         if (tr->held_id[i] == id) {
-            memmove(&tr->held[i], &tr->held[i + 1], sizeof(int) * (size_t)(tr->nheld - i - 1));
-            memmove(&tr->held_id[i], &tr->held_id[i + 1], sizeof(int) * (size_t)(tr->nheld - i - 1));
+            size_t n = sizeof(int) * (size_t)(tr->nheld - i - 1);
+            memmove(&tr->held[i], &tr->held[i + 1], n);
+            memmove(&tr->held_id[i], &tr->held_id[i + 1], n);
+            memmove(&tr->held_live[i], &tr->held_live[i + 1], n);
             tr->nheld--;
             return;
         }
+}
+
+/* The most recent live key still held on the track, or -1. */
+static int held_live_last(const Track *tr)
+{
+    for (int i = tr->nheld - 1; i >= 0; i--)
+        if (tr->held_live[i]) return i;
+    return -1;
 }
 
 static void instrument_note_on(const Scenario *sc, const SimEvent *ev)
 {
     int t = ev->track, mode = note_mode(t);
     Track *tr = &g_tracks[t];
-    held_add(tr, ev->note, ev->id);
+    held_add(tr, ev->note, ev->id, ev->live);
     if (mode == 1)                                   /* legato on a held voice */
         for (int i = 0; i < tr->nvoices; i++) {
             Voice *v = &tr->voices[i];
@@ -597,13 +608,16 @@ static void instrument_note_off(const SimEvent *ev)
         if (v->pending && v->pending_id == ev->id) {   /* the waiting note is cancelled: the fade becomes a release */
             v->pending = 0;
             g_call = "onNoteOff";
-            s_inst->onNoteOff(ev->note, v->state);
+            s_inst->onNoteOff(v->note, v->state);      /* the voice's sounding (old) note, as Voice::noteOff */
             g_call = NULL;
             check_guard(v->state, OPZ_VOICE_STATE_BYTES, "onNoteOff");
             sim_env_note_off(&v->env);
         } else if (v->active && !v->pending && v->id == ev->id) {
-            if (t >= OPZ_TRACK_BASS && note_mode(t) && tr->nheld) {   /* back to the last held key, by legato */
-                legato_to(t, v, tr->held[tr->nheld - 1], tr->held_id[tr->nheld - 1]);
+            /* legato style, a live key's note-off: back to the most recent live key still held, by legato (the
+             * sequencer's note-offs never return; mono releases) */
+            int k = note_mode(t) == 1 && ev->live ? held_live_last(tr) : -1;
+            if (k >= 0) {
+                legato_to(t, v, tr->held[k], tr->held_id[k]);
                 continue;
             }
             g_call = "onNoteOff";
@@ -889,7 +903,8 @@ static uint32_t voice_pitch_end(int t, Voice *v, const uint32_t *params)
     int64_t vib = ((int64_t)(int32_t)params[OPZ_NUM_PARAMS] - 0x3fffffff) * 2;   /* the LFO's pitch word */
     if (vib > SIM_FULL) vib = SIM_FULL;
     if (vib < INT32_MIN) vib = INT32_MIN;
-    return detune(detune(v->cur, tr->bend), (double)vib * 400.0 / 2147483648.0);
+    int64_t cents = (vib * 400) >> 31;                    /* whole cents, floored: +/-400 per full-scale word */
+    return detune(detune(v->cur, tr->bend), (double)cents);
 }
 
 static void render_voice(int t, Voice *v, uint32_t *params)

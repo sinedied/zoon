@@ -87,6 +87,7 @@ typedef struct SimEvent {
     int order;      /* at the same frame: note-offs (0) before note-ons (1) */
     int seq;        /* file order */
     int type, track, note, velocity, id, index, value;
+    int live;       /* a live key (the OS's voice layer 1), not a sequencer step: a legato note-off goes back to it */
 } SimEvent;
 
 typedef struct SimSweep {
@@ -229,7 +230,7 @@ typedef struct Track {
     SimLfo lfo;
     int bend;                /* cents */
     uint8_t note_length;     /* the track's note length setting (the arpeggiator's gate; default 64 = 10 ticks) */
-    int nvoices, max_used, held[16], held_id[16], nheld, last_note, idle_blocks;
+    int nvoices, max_used, held[16], held_id[16], held_live[16], nheld, last_note, idle_blocks;
     Voice voices[SIM_MAX_VOICES];
     fract32 buf[SIM_BLOCK_VALUES];
 } Track;

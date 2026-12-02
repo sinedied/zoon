@@ -230,8 +230,8 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
             w->start = at_step(sc, d);
             w->end = at_step(sc, d2);
             if (d == 0) sc->params[track][idx] = (uint8_t)b0;
-        } else if (!strcmp(cmd, "note")) {
-            if (argc != 4 && argc != 5) FAIL("note STEP NOTE LENGTH [VELOCITY]");
+        } else if (!strcmp(cmd, "note") || !strcmp(cmd, "key")) {
+            if (argc != 4 && argc != 5) FAIL("%s STEP NOTE LENGTH [VELOCITY]", cmd);
             int n = note_from_name(argv[2]), vel = 100;
             if (!num(argv[1], &d) || d < 0) FAIL("bad step %s", argv[1]);
             if (n < 0) FAIL("bad note %s (0..127 or a name like C4, A#3, Eb2)", argv[2]);
@@ -240,13 +240,16 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 if (!num(argv[4], &d3) || d3 < 1 || d3 > 127 || d3 != (int)d3) FAIL("velocity is 1..127");
                 vel = (int)d3;
             }
+            int live = cmd[0] == 'k';   /* a live key, not a sequencer step */
             SimEvent *on = new_event(sc, EV_NOTE_ON, track, at_step(sc, d), 1);
             on->note = n;
             on->velocity = vel;
             on->id = ++note_id;
+            on->live = live;
             SimEvent *off = new_event(sc, EV_NOTE_OFF, track, at_step(sc, d + d2), 0);
             off->note = n;
             off->id = note_id;
+            off->live = live;
         } else if (!strcmp(cmd, "bend")) {
             NEED(3);
             if (!num(argv[1], &d) || d < 0) FAIL("bad step %s", argv[1]);

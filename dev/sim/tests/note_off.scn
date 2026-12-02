@@ -1,0 +1,21 @@
+# Host self-test: a note-off on a mono or legato track while an older note is still held. Mono: releasing the newer
+# note releases the voice. Legato: a sequencer step's note-off releases it too; only a live key's goes back to the
+# most recent live key still held, by legato (TE's Sequencer::noteOff).
+track lead
+param release 0
+param note_style 128
+steps 24
+tail 0.5
+note 0 C4 6
+note 2 E4 2
+expect busy 3
+expect idle 5
+param note_style 255 7
+note 8 C4 6
+note 10 E4 2
+expect busy 11
+expect idle 13
+key 16 C4 6
+key 18 E4 2
+expect busy 21
+expect idle 23

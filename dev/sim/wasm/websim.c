@@ -181,9 +181,7 @@ WS_EXPORT("ws_table_get") int ws_table_get(int cell)
 
 /* ---- what the player does ------------------------------------------------------------------------------------- */
 
-/* A note on (velocity > 0) or off (velocity 0) on any track (0-11), at the next block: on FX1/FX2 an effect's notes
- * (TE's delay and fdn reverb take them as the FX timing). */
-WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
+static void track_note(int track, int note, int velocity, int live)
 {
     if (track < 0 || track >= SIM_TRACKS) return;
     SimEvent ev;
@@ -194,7 +192,15 @@ WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
     ev.velocity = velocity > 127 ? 127 : velocity < 0 ? 0 : velocity;
     ev.type = ev.velocity > 0 ? EV_NOTE_ON : EV_NOTE_OFF;
     ev.id = track * 128 + (note & 127) + 1;   /* one sounding note per key and track */
+    ev.live = live;
     host_event(&s_sc, &ev);
+}
+
+/* A note on (velocity > 0) or off (velocity 0) on any track (0-11), at the next block, as a live key: on FX1/FX2 an
+ * effect's notes (TE's delay and fdn reverb take them as the FX timing). */
+WS_EXPORT("ws_track_note") void ws_track_note(int track, int note, int velocity)
+{
+    track_note(track, note, velocity, 1);
 }
 
 /* ---- the tape's step grid (the lab's 16 steps) ------------------------------------------------------------- */
@@ -216,9 +222,9 @@ static void grid_block(void)
 {
     int step = g_seq.playing ? g_seq.step : -1;
     if (step == s_grid_step) return;
-    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 0);
+    if (s_grid_note >= 0) track_note(OPZ_TRACK_TAPE, s_grid_note, 0, 0);
     s_grid_note = step >= 0 ? s_grid[step] : -1;
-    if (s_grid_note >= 0) ws_track_note(OPZ_TRACK_TAPE, s_grid_note, 100);
+    if (s_grid_note >= 0) track_note(OPZ_TRACK_TAPE, s_grid_note, 100, 0);
     s_grid_step = step;
 }
 
