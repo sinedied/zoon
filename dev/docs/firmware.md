@@ -133,6 +133,38 @@ npm run opz -- firmware frames
   (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`.
   An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
 
+## TE's Android app (host-side reference)
+
+TE's OP-Z app for Android (1.3.3, `com.teenageengineering.te012`) is a Unity build whose native plugin
+`libSnakePlugin.so` (ARM64) is the OS's own C++ source built for the phone, with **exported, demangled-able
+symbols**: the file-service host, StateSync, the MIDI/serial command handlers, the sequencer state structs, the
+audio chain (`Synth`, `Voice`, `Lfo`, track filter, `Compressor`, `FxManager`, `TapeTwo`) and 25 of TE's engines.
+Its Java side (`classes.dex`) holds the BLE-MIDI layer. It is the reference for host behaviour where the device code
+has no names; the device code stays the reference for exact numbers (the phone build emulates Blackfin fractional
+arithmetic in C). Findings from it are labelled `[code app …]`.
+
+Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the git-ignored
+`dev/firmware-dump/android-1.3.3/`:
+
+| Path | What |
+|---|---|
+| `lib/libSnakePlugin.so` | from `config.arm64_v8a.apk` → `lib/arm64-v8a/` (SHA-256 `c0bb8bff…9049679` for 1.3.3) |
+| `lib/libil2cpp.so`, `lib/global-metadata.dat` | the C# side (Unity 2022.3, IL2CPP metadata v31), for Cpp2IL |
+| `lib/classes.dex` | the Java side, for jadx |
+| `ghidra/` | Ghidra project `app` with the library imported and analysed |
+| `scripts/decomp.sh REGEX FILE` | decompile every function whose name matches into `FILE` (e.g. `out/x.c`; Homebrew Ghidra or `$OPZ_GHIDRA`) |
+| `out/` | decompiled C, Cpp2IL's C# signatures (`cs/`), jadx's Java (`java/`) |
+
+```bash
+cd dev/firmware-dump/android-1.3.3
+unzip -j <xapk> config.arm64_v8a.apk com.teenageengineering.te012.apk
+unzip -j config.arm64_v8a.apk lib/arm64-v8a/libSnakePlugin.so lib/arm64-v8a/libil2cpp.so -d lib
+unzip -j com.teenageengineering.te012.apk classes.dex assets/bin/Data/Managed/Metadata/global-metadata.dat -d lib
+analyzeHeadless "$PWD/ghidra" app -import lib/libSnakePlugin.so
+```
+
+Nothing from it is committed or shared: no library, no decompiled code, no renders made with it.
+
 ## Firmware map (OS 1.2.45, for CFW work)
 
 From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` [code unless noted].
