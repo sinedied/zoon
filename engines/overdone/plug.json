@@ -33,21 +33,13 @@
       "description": "Pre-clip boost at full Bite"
     },
     {
-      "name": "level",
-      "default": 1,
-      "min": 0,
-      "max": 1,
-      "labels": ["fixed", "auto"],
-      "description": "Auto: the drive is levelled to the dry mix, at most Loudness louder; fixed: its built-in trim only"
-    },
-    {
       "name": "loudness",
       "default": 20,
       "min": 0,
       "max": 120,
       "decimals": 1,
       "unit": "dB",
-      "description": "In auto: how much louder than the dry mix the drive may get (perceived loudness, about 0.2 s)"
+      "description": "How much louder than the dry mix the drive may get (perceived loudness, about 0.2 s)"
     }
   ]
 }

@@ -439,30 +439,41 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const ws = instantiate(readFileSync(wasm.wasm), {
       track: TRACK.master,
       params: [255, 0, ...PRESET.slice(2)],
-      tweaks: tweaks.map((t) => (t.name === "level" ? 0 : t.default)),
+      tweaks: tweaks.map((t) => t.default),
     });
-    const measure = (boost: number) => {
+    const period = 441;
+    /** What of the output, once the level settles, is not a 100 Hz sinusoid (dB): a wrap would break it up. */
+    const residue = (boost: number) => {
       ws.ws_tweak(
         tweaks.findIndex((t) => t.name === "boost_range"),
         boost,
       );
-      let out = 0;
-      for (let b = 0; b < 80; b++) {
+      const out: number[] = [];
+      for (let b = 0; b < 1400; b++) {
         const input = inputBlock(ws);
         for (let i = 0; i < BLOCK_FRAMES; i++) {
-          const sample = Math.round(65_536 * Math.sin(((b * BLOCK_FRAMES + i) * 2 * Math.PI) / 441));
+          const sample = Math.round(65_536 * Math.sin(((b * BLOCK_FRAMES + i) * 2 * Math.PI) / period));
           input[2 * i] = input[2 * i + 1] = sample;
         }
         const block = renderBlock(ws);
-        if (b >= 40) out = Math.max(out, peak(block));
+        if (b >= 1400 - (5 * period) / BLOCK_FRAMES) for (let i = 0; i < BLOCK_FRAMES; i++) out.push(block[2 * i]!);
       }
-      return out;
+      const n = Math.floor(out.length / period) * period;
+      let c = 0;
+      let s = 0;
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const w = (2 * Math.PI * i) / period;
+        c += out[i]! * Math.cos(w);
+        s += out[i]! * Math.sin(w);
+        total += out[i]! ** 2;
+      }
+      const tone = (2 * (c * c + s * s)) / n;
+      return 10 * Math.log10(Math.max(total - tone, 1e-9) / total);
     };
-    const at30 = measure(300);
-    const at72 = measure(720);
-    // The test tone stays below the clipper's knee even at maximum boost, so +42 dB should be about 126x.
-    expect(at72 / at30).toBeGreaterThan(123);
-    expect(at72 / at30).toBeLessThan(129);
+    // The test tone (-90 dBFS) stays below the clipper's knee even at the most boost: a sinusoid either way.
+    expect(residue(300)).toBeLessThan(-40);
+    expect(residue(720)).toBeLessThan(-40);
     expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
   }, 120_000);
 
@@ -498,11 +509,8 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
       return 10 * Math.log10(wet / dry);
     };
-    const fixed = gain({ boost_range: 720, level: 0 });
-    const auto = gain({ boost_range: 720, level: 1, loudness: 30 });
-    const none = gain({ boost_range: 720, level: 1, loudness: 0 });
-    expect(fixed).toBeGreaterThan(15);
-    expect(auto).toBeLessThan(fixed - 10);
+    const auto = gain({ boost_range: 720, loudness: 30 });
+    const none = gain({ boost_range: 720, loudness: 0 });
     expect(none).toBeLessThan(auto - 2);
     // The detector weighs highs up and lows down, so on low noise the plain RMS reads a little above Loudness.
     expect(auto).toBeLessThan(6);

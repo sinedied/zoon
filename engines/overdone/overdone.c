@@ -418,14 +418,14 @@ typedef struct Knot {
     fract32 drive, tilt, dry, wet, trim;
 } Knot;
 
-static Knot knot(fract32 a, fract32 level, int automatic, fract32 start, fract32 range)
+static Knot knot(fract32 a, fract32 level, fract32 start, fract32 range)
 {
     Knot k;
     k.drive = start + opz_mul_q31(opz_mul_q31(a, a), range);
     k.tilt = opz_mul_q31(k.drive, a) >> 1;
-    /* The drive's built-in trim, then (auto) its level. */
+    /* The drive's built-in trim, then its level. */
     k.trim = 0x78000000 - opz_mul_q31(a, 0x54000000) - (opz_mul_q31(a, OPZ_ONE - a) >> 2);
-    fract32 wet = automatic ? opz_shl_q31(opz_mul_q31(k.trim, level), 2) : k.trim;
+    fract32 wet = opz_shl_q31(opz_mul_q31(k.trim, level), 2);
     /* P1's first quarter crossfades from the dry mix to the drive. */
     fract32 mix = opz_shl_q31(a, 2);
     k.dry = OPZ_ONE - mix;
@@ -454,16 +454,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (scale > 10) scale = 10;
     fract32 start = 0x16000 << scale; /* 1.375 in Q16 + scale */
     fract32 range = (fract32)(max_gain << scale) - start;
-    int automatic = opz_tweak(OPZ_TWEAK_LEVEL);
-    if (!automatic) s->gain = s->goal = UNITY;
     fract32 level = s->gain, dlevel = (s->goal - level) / OPZ_BLOCK_FRAMES;
 
     /* The gains every 8 frames: exact there, a line between. */
     Segment seg[SEGMENTS];
     const int n = OPZ_BLOCK_FRAMES / SEGMENTS;
-    Knot k0 = knot(amount, level, automatic, start, range), k1 = k0;
+    Knot k0 = knot(amount, level, start, range), k1 = k0;
     for (int k = 0; k < SEGMENTS; k++) {
-        k1 = knot(amount + (k + 1) * n * step, level + (k + 1) * n * dlevel, automatic, start, range);
+        k1 = knot(amount + (k + 1) * n * step, level + (k + 1) * n * dlevel, start, range);
         seg[k].drive = ramp(k0.drive, k1.drive);
         seg[k].tilt = ramp(k0.tilt, k1.tilt);
         seg[k].dry = ramp(k0.dry, k1.dry);
@@ -475,13 +473,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Shape sp = { x, shaped, seg, s->low, 17 - scale, FLOOR };
     SHAPE(&sp);
     Detect dp = { x, shaped, s, 0, 0 };
-    if (automatic) DETECT(&dp);
+    DETECT(&dp);
     Mix mp = { x, shaped, seg };
     MIX(&mp);
 
     if (!target) {
         rest(s);
-    } else if (automatic) {
+    } else {
         /* Auto level: the drive may make the mix up to Loudness louder than the dry mix, never more, down to -30 dB.
          * It follows 0.19 s of the mix; while P1 or the boost moves, also 12 ms whenever that gives less gain, so a
          * turn never blasts. (The fast one alone would let every clipped kick through louder.) The detector heard
