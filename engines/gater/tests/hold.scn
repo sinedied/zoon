@@ -1,38 +1,38 @@
 # gater: holds follow the sequencer's note lengths, whatever P1: a half-step note opens half its step and cuts the
-# rest; notes of 2 and 1.5 steps stay open with no gap at the step edges; holds at 75, 50 and 25 %; a 2-step silence.
-# Then P1 at 55 %: a 4-step hold still stays open all along, and a 3-step retrig (F4) opens 55 % of each step. The
-# tracks pass between.
+# rest; notes of 2 and 1.5 steps stay open with no gap at the step edges; a hold at 50 %, a hold left, a hold right;
+# a 2-step silence; a 4-step hold. Then a 3-step 1/2 (A3) opens the first half of each step. The tracks pass between.
 tempo 120
 steps 28
 tail 0.5
 track tape
 input saw 110 0.4
-preset 255 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
 note 0 F3 0.5 100
 note 2 F3 2 100
-note 6 G3 1 100
-note 7 Gb3 1 100
-note 8 Ab3 1 100
+note 6 Gb3 1 100
+note 7 F4 1 100
+note 8 E5 1 100
 note 10 E4 2 100
 note 13 F3 1.5 100
-param p1 140 15
 note 16 F3 4 100
-note 20 F4 3 100
+note 20 A3 3 100
 expect sound 0 0.45
 expect silence 0.6 0.95
 expect sound 1.1 1.9
 expect sound 2 4
+expect sound 6.1 8.9
 expect silence 10.1 11.95
 expect sound 13 14.45
 expect silence 14.6 14.95
 expect sound 15.1 15.9
 expect sound 16 19.9
-expect sound 20 20.5
-expect silence 20.65 20.95
-expect sound 21.1 21.5
-expect silence 21.65 21.95
-expect silence 22.65 22.95
+expect sound 20.05 20.45
+expect silence 20.55 20.95
+expect sound 21.1 21.45
+expect silence 21.6 21.95
+expect sound 22.1 22.45
+expect silence 22.6 22.95
 expect sound 23.1 28
 expect ducker 1 28 0.99 1
 expect peak_below 0

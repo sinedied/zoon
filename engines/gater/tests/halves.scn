@@ -1,0 +1,45 @@
+# gater's windows in the closed mode (play mode mono, hard edges), so each shows against silence. A 1/2 (A3) over 2
+# steps opens each step's first half, a 2nd half (C4) each step's second half, a 3/4 (G3) its first three quarters;
+# steps after a note's first open late by the wait after a step's end (and stay open as long after it). A hold of one
+# step (F3) then a 1/2 is 1.5 steps open with no gap. A 1/2 left (A4) opens the left side only. P1 at 192 moves the
+# split to 70 %: a 1/2 opens 70 % of its step, a 2nd half the last 30 %.
+tempo 120
+steps 20
+tail 0.5
+track tape
+input saw 165 0.4
+preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 64
+allow host
+note 1 A3 2 100
+note 4 C4 2 100
+note 7 G3 2 100
+note 10 F3 1 100
+note 11 A3 1 100
+note 13 A4 1 100
+param p1 192 14
+note 16 A3 1 100
+note 17 C4 1 100
+expect silence 0 0.95
+expect sound 1.05 1.45
+expect silence 1.55 1.95
+expect sound 2.1 2.45
+expect silence 2.6 3.95
+expect silence 4.05 4.45
+expect sound 4.55 4.95
+expect silence 5.08 5.45
+expect sound 5.55 5.95
+expect silence 6.05 6.95
+expect sound 7.05 7.7
+expect silence 7.8 7.95
+expect sound 8.1 8.7
+expect silence 8.83 9.95
+expect sound 10.05 11.45
+expect silence 11.55 12.95
+expect sound 13.05 13.95
+expect silence 14.05 15.95
+expect sound 16.05 16.65
+expect silence 16.75 17.65
+expect sound 17.75 17.95
+expect silence 18.1 20
+expect ducker 1 20 0.99 1
+expect peak_below 0

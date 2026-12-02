@@ -2,13 +2,13 @@
   "name": "gater",
   "kind": "fx",
   "tape": true,
-  "pattern": [12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11, 12, 12, 0, 11],
+  "pattern": [4, 4, 0, 11, 4, 4, 0, 11, 4, 4, 0, 11, 4, 4, 0, 11],
   "summary": "Trance gate chopping tracks to the tape's own sequence.",
   "memoryslot": 21,
-  "engine_version": 12,
+  "engine_version": 13,
   "plug": {
     "id": 62906,
-    "version": 12,
+    "version": 13,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,
@@ -17,7 +17,7 @@
   "presets": "presets.json",
   "doc": {
     "type": "pumping trance gate",
-    "p1": { "text": "Open length of each retrig, or the held tremolo's rate. Holds last the whole note." },
+    "p1": { "text": "Split point of each step, half at the center: where the halves meet. Holds last the whole note." },
     "p2": {
       "text": "Gate edges, hard at the center: a pumping swell to the left, each hit plucked to the right.",
       "zones": [{ "to": 127, "name": "swell" }, { "to": 128, "name": "hard" }, { "to": 255, "name": "pluck" }]
@@ -31,39 +31,39 @@
     },
     "keys": {
       "name": "gate",
-      "text": "Gate pattern for the note's length; in loop mode the volumes are each hit's odds."
+      "text": "Gate part of each step for the note's length; in loop mode the volumes are each step's odds."
     }
   },
   "tables": [
     {
       "name": "keys",
-      "description": "what a note on each key does while it lasts (white: hold, hold 75 %, reverse, tremolo, hold left, hold right, silence; the upper octave retrigs instead of holding; each black key: the white key on its left, 50 points quieter)",
+      "description": "what a note on each key does in every step it covers (lower octave, both sides: hold, 3/4, 1/2, reverse, 2nd half, tremolo, silence, each black key the white key on its left at 50 %; upper octave, mirrored: hold, 3/4, 1/2 on the left side from F, on the right side from E, each 50 % twin next to it towards the middle)",
       "follow": "key",
       "rows": [
         "hold",
         "hold 50 %",
-        "hold 75 %",
-        "hold 25 %",
+        "3/4",
+        "3/4 50 %",
+        "1/2",
+        "1/2 50 %",
         "reverse",
-        "reverse 50 %",
+        "2nd half",
+        "2nd half 50 %",
         "tremolo",
+        "tremolo 50 %",
+        "silence",
         "hold left",
         "hold left 50 %",
-        "hold right",
+        "3/4 left",
+        "3/4 left 50 %",
+        "1/2 left",
+        "1/2 left 50 %",
+        "1/2 right 50 %",
+        "1/2 right",
+        "3/4 right 50 %",
+        "3/4 right",
         "hold right 50 %",
-        "silence",
-        "retrig",
-        "retrig 50 %",
-        "retrig 75 %",
-        "retrig 25 %",
-        "retrig reverse",
-        "retrig reverse 50 %",
-        "retrig tremolo",
-        "retrig left",
-        "retrig left 50 %",
-        "retrig right",
-        "retrig right 50 %",
-        "silence"
+        "hold right"
       ],
       "columns": [
         {
@@ -71,61 +71,55 @@
           "min": 0,
           "max": 100,
           "unit": "%",
-          "description": "the gate's volume when open (gate mode: how deep each hit ducks; loop mode: the chance each hit plays, at full volume); 0 = silence"
+          "description": "the gate's volume when open (gate mode: how deep each step ducks; loop mode: the chance each step plays, at full volume); 0 = silence"
         },
         {
           "name": "length",
           "min": 0,
-          "max": 1,
-          "labels": ["note", "p1"],
-          "description": "how long each hit stays open: as long as the note (a hold), or P1's share of the hit, then closed to its end (a retrig, ratchet or ping-pong)"
-        },
-        {
-          "name": "hits",
-          "min": 1,
-          "max": 4,
-          "description": "hits per step: 1, or a ratchet of 2 to 4"
+          "max": 3,
+          "labels": ["note", "1/2", "3/4", "2nd half"],
+          "description": "the window open in each step: while the note lasts (a hold), up to P1's split (1/2, half the step at the centre), halfway past it (3/4), or from it to the step's end (2nd half)"
         },
         {
           "name": "side",
           "min": 0,
-          "max": 3,
-          "labels": ["both", "left", "right", "ping-pong"],
-          "description": "which channels open: both, one side (the other cut), or left and right in turn"
+          "max": 2,
+          "labels": ["both", "left", "right"],
+          "description": "which channels open: both, or one side (the other cut)"
         },
         {
           "name": "curve",
           "min": 0,
           "max": 2,
           "labels": ["gate", "reverse", "tremolo"],
-          "description": "the shape while open: the gate (P2's edges), a reverse (rises across each hit, then cuts), or a tremolo (a hold: a smooth wave at P1's rate, 1/32 to a bar; a retrig: a smooth bump over P1's share of each hit)"
+          "description": "the shape while open: the gate (P2's edges), a reverse (rises across the window, then cuts), or a tremolo (a hold: one smooth cycle a step, open on the beat; a window: a smooth bump over it)"
         }
       ],
       "values": [
-        [100, 0, 1, 0, 0],
-        [50, 0, 1, 0, 0],
-        [75, 0, 1, 0, 0],
-        [25, 0, 1, 0, 0],
-        [100, 0, 1, 0, 1],
-        [50, 0, 1, 0, 1],
-        [100, 0, 1, 0, 2],
-        [100, 0, 1, 1, 0],
-        [50, 0, 1, 1, 0],
-        [100, 0, 1, 2, 0],
-        [50, 0, 1, 2, 0],
-        [0, 0, 1, 0, 0],
-        [100, 1, 1, 0, 0],
-        [50, 1, 1, 0, 0],
-        [75, 1, 1, 0, 0],
-        [25, 1, 1, 0, 0],
-        [100, 1, 1, 0, 1],
-        [50, 1, 1, 0, 1],
-        [100, 1, 1, 0, 2],
-        [100, 1, 1, 1, 0],
-        [50, 1, 1, 1, 0],
-        [100, 1, 1, 2, 0],
-        [50, 1, 1, 2, 0],
-        [0, 0, 1, 0, 0]
+        [100, 0, 0, 0],
+        [50, 0, 0, 0],
+        [100, 2, 0, 0],
+        [50, 2, 0, 0],
+        [100, 1, 0, 0],
+        [50, 1, 0, 0],
+        [100, 0, 0, 1],
+        [100, 3, 0, 0],
+        [50, 3, 0, 0],
+        [100, 0, 0, 2],
+        [50, 0, 0, 2],
+        [0, 0, 0, 0],
+        [100, 0, 1, 0],
+        [50, 0, 1, 0],
+        [100, 2, 1, 0],
+        [50, 2, 1, 0],
+        [100, 1, 1, 0],
+        [50, 1, 1, 0],
+        [50, 1, 2, 0],
+        [100, 1, 2, 0],
+        [50, 2, 2, 0],
+        [100, 2, 2, 0],
+        [50, 0, 2, 0],
+        [100, 0, 2, 0]
       ]
     }
   ]

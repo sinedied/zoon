@@ -75,9 +75,9 @@ test("an FX key table follows the selected tape key", async ({ page }) => {
   const tape = page.getByRole("region", { name: "tape · gater" });
   const rows = page.getByRole("group", { name: "table keys" }).getByRole("combobox", { name: "keys row" });
   await expect(rows).toHaveValue("0");
-  await tape.getByRole("button", { name: "tape black key 3, reverse 50 %" }).click();
+  await tape.getByRole("button", { name: "tape black key 3, 1/2 50 %" }).click();
   await expect(rows).toHaveValue("5");
-  await tape.getByRole("button", { name: "tape black key 4, hold left 50 %" }).click();
+  await tape.getByRole("button", { name: "tape black key 4, 2nd half 50 %" }).click();
   await expect(rows).toHaveValue("8");
 });
 
@@ -632,7 +632,7 @@ test.describe("an effect for the tape track", () => {
       await expect(tape.getByRole("slider", { name, exact: true })).toBeVisible();
     }
     // P2 bipolar by the engine's flags (signed around the centre), P1 not; the preset's play mode
-    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "140");
+    await expect(tape.getByRole("slider", { name: "length" })).toHaveAttribute("aria-valuetext", "128");
     await expect(tape.getByRole("slider", { name: "shape" })).toHaveAttribute("aria-valuetext", "0");
     await expect(tape.getByRole("slider", { name: "play mode" })).toHaveAttribute("aria-valuetext", "mono");
     await expect(tape.getByRole("slider", { name: "dry level" })).toHaveCount(0);
@@ -640,15 +640,15 @@ test.describe("an effect for the tape track", () => {
     const keys = tape.getByRole("group", { name: "tape keys" }).getByRole("button");
     await expect(keys).toHaveCount(24);
     await expect(tape.getByRole("button", { name: "tape white key 1, hold" })).toBeVisible();
-    await expect(tape.getByRole("button", { name: "tape black key 3, reverse 50 %" })).toBeVisible();
-    await expect(tape.getByRole("button", { name: "tape white key 8, retrig" })).toBeVisible();
-    await expect(tape.getByRole("button", { name: "tape black key 9, retrig left 50 %" })).toBeVisible();
-    // the grid: gater's plug.json pattern at first, the classic trance gate (retrig, retrig, hold, silence, four
+    await expect(tape.getByRole("button", { name: "tape black key 3, 1/2 50 %" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape white key 8, hold left" })).toBeVisible();
+    await expect(tape.getByRole("button", { name: "tape black key 9, 3/4 right 50 %" })).toBeVisible();
+    // the grid: gater's plug.json pattern at first, the classic trance gate (1/2, 1/2, hold, silence, four
     // times), the playhead moving while the sequencer plays; nothing to reset or save while it is the pattern
     const steps = tape.getByRole("group", { name: "tape steps" }).getByRole("button");
     await expect(steps).toHaveCount(16);
     for (const k of [0, 4, 8, 12]) {
-      for (const [j, name] of ["retrig", "retrig", "hold", "silence"].entries()) {
+      for (const [j, name] of ["1/2", "1/2", "hold", "silence"].entries()) {
         await expect(steps.nth(k + j)).toHaveAccessibleName(`step ${k + j + 1}: ${name}`);
       }
     }

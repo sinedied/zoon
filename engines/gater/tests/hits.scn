@@ -1,7 +1,8 @@
-# gater: a retrig (F4) held over 10 steps, the tracks passing before and after. P1 at 0 (the shortest hits, about 2 %,
-# hard edges): each step's hit sounds, though it opens late (the wait after a step's end). The note's steps start
-# with the block after it, about 55 samples after the scenario's step. Then P1 at about 55 % and P2 at its right end:
-# each hit plucks, decaying to silence by the end of its open time; never cut by the next one.
+# gater: the split at its extremes, in the pass mode. A 1/2 (A3) held over 4 steps at P1 0: each step opens its first
+# 10 %, though steps after the first open late (the wait after a step's end) and stay open as long after it. A 2nd half
+# (C4) held 2 steps at P1 255: each step opens its last 10 %. Then P1 at the centre and P2 at its right end: a 1/2 over
+# 2 steps plucks, each half decaying to silence by its end. The note's steps start with the block after it, about 55
+# samples after the scenario's step.
 tempo 120
 steps 12
 tail 0.5
@@ -9,17 +10,26 @@ track tape
 input saw 165 0.4
 preset 0 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
-note 1 F4 10 100
-param p1 140 5
-param p2 255 5
-expect sound 2.034 2.052
-expect silence 2.056 3.03
-expect sound 3.034 3.052
-expect silence 3.056 4.03
-expect sound 7.05 7.25
-expect silence 7.62 8.03
-expect sound 8.05 8.25
-expect silence 8.62 9.03
+note 1 A3 4 100
+param p1 255 5
+note 6 C4 2 100
+param p1 128 8
+param p2 255 8
+note 9 A3 2 100
+expect sound 1.03 1.09
+expect silence 1.15 1.98
+expect sound 2.04 2.11
+expect silence 2.16 2.98
+expect sound 4.04 4.11
+expect silence 4.16 4.98
+expect silence 6.05 6.88
+expect sound 6.92 6.99
+expect silence 7.05 7.88
+expect sound 7.92 7.99
+expect sound 9.02 9.4
+expect silence 9.52 9.98
+expect sound 10.05 10.4
+expect silence 10.57 10.98
 expect sound 11.1 12
 expect ducker 1 12 0.99 1
 expect peak_below 0

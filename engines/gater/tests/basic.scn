@@ -1,53 +1,54 @@
-# gater: a saw pad on the tape at 120 BPM and the classic trance gate for two bars: retrig on steps 1 and 2 (F4: open
-# for P1's 55 % of the step), a hold of half a step on step 3 (F3: open while the note lasts, then cut to the step's
-# end), a silence on step 4 (E4); level 255 (only the gated signal); after the last note the tracks pass again.
+# gater: a saw pad on the tape at 120 BPM and the classic trance gate for two bars: 1/2 on steps 1 and 2 (A3: open to
+# P1's split, half the step at the centre), a hold of half a step on step 3 (F3: open while the note lasts, then cut to
+# the step's end), a silence on step 4 (E4); level 255 (only the gated signal); after the last note the tracks pass.
 tempo 120
 steps 40
 tail 0.5
 track tape
 input saw 110 0.4
-preset 140 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
 gain 1
-note 0 F4 1 100
-note 1 F4 1 100
+note 0 A3 1 100
+note 1 A3 1 100
 note 2 F3 0.5 100
 note 3 E4 1 100
-note 4 F4 1 100
-note 5 F4 1 100
+note 4 A3 1 100
+note 5 A3 1 100
 note 6 F3 0.5 100
 note 7 E4 1 100
-note 8 F4 1 100
-note 9 F4 1 100
+note 8 A3 1 100
+note 9 A3 1 100
 note 10 F3 0.5 100
 note 11 E4 1 100
-note 12 F4 1 100
-note 13 F4 1 100
+note 12 A3 1 100
+note 13 A3 1 100
 note 14 F3 0.5 100
 note 15 E4 1 100
-note 16 F4 1 100
-note 17 F4 1 100
+note 16 A3 1 100
+note 17 A3 1 100
 note 18 F3 0.5 100
 note 19 E4 1 100
-note 20 F4 1 100
-note 21 F4 1 100
+note 20 A3 1 100
+note 21 A3 1 100
 note 22 F3 0.5 100
 note 23 E4 1 100
-note 24 F4 1 100
-note 25 F4 1 100
+note 24 A3 1 100
+note 25 A3 1 100
 note 26 F3 0.5 100
 note 27 E4 1 100
-note 28 F4 1 100
-note 29 F4 1 100
+note 28 A3 1 100
+note 29 A3 1 100
 note 30 F3 0.5 100
 note 31 E4 1 100
-expect sound 0 0.5
-expect silence 0.6 0.95
-expect sound 1.05 1.5
-expect silence 1.6 1.95
+expect sound 0 0.45
+expect silence 0.55 0.95
+expect sound 1.05 1.45
+expect silence 1.55 1.95
 expect sound 2 2.45
 expect silence 2.6 3.95
-expect sound 4 4.5
+expect sound 4 4.45
+expect silence 4.55 4.95
 expect silence 30.6 31.95
 expect sound 32.1 40
 expect ducker 1 40 0.99 1

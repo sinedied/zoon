@@ -1,18 +1,18 @@
 # gater with the sequencer stopped: keys played live (off the grid) still gate, each from its own start; between
 # them the tracks pass. A hold of half a step (then cut to the step's end), a silence of half a step (cut for its
-# whole step), a hold of 2.5 steps, a hold at 25 %.
+# whole step), a hold of 2.5 steps, a hold at 50 %.
 tempo 100
 steps 16
 tail 0.5
 track tape
 input saw 165 0.4
-preset 140 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
+preset 128 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
 allow host
 transport 0 stop
 note 1.3 F3 0.5 100
 note 4.7 E4 0.5 100
 note 9.1 F3 2.5 100
-note 13.5 Ab3 0.5 100
+note 13.5 Gb3 0.5 100
 expect sound 0.3 1.25
 expect sound 1.3 1.8
 expect silence 1.95 2.25

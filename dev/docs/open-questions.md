@@ -211,17 +211,18 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    pass as without tape (same loudness); the dry signal is replaced, not doubled (level 255: silence on a silence step;
    level 0: the tracks as without tape; 128: half and half); no click when the plug is selected, at play and stop, or
    when the level moves; mute tape: the marked tracks come back dry.
-5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (white: hold at
-   hold, 75 %, reverse, tremolo, left, right, silence, the upper octave retrigging every step; black: the white key on
-   its left, 50 points quieter) and the gate rests after it; live keys gate too with the sequencer stopped; the
-   steps stay with the pattern after a restart. A tape note can be shorter than a step: the sequencer's default step
-   duration sets it [proven, 2026-11-23]. Does a note's gate end where the sequencer ends the note, and do holds on
-   consecutive steps (same key) join with no gap (the note-off and next note-on order at a step's edge)?
+5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (white: hold, 3/4,
+   1/2, reverse, 2nd half, tremolo, silence, each black key the white one on its left at 50 %; the upper octave the
+   holds, 3/4 and 1/2 on the left side from F and the right side from E) and the gate rests after it; P1 moves where the
+   halves split (a hold then a 1/2 is a step and a half open, with no gap); live keys gate too with the sequencer
+   stopped; the steps stay with the pattern after a restart. A tape note can be shorter than a step: the sequencer's
+   default step duration sets it [proven, 2026-11-23]. Does a note's gate end where the sequencer ends the note, and
+   do holds on consecutive steps (same key) join with no gap (the note-off and next note-on order at a step's edge)?
    The play mode (hold tape + the blue dial) reaches gater (that the dial writes byte 17 is inferred): mono (the
    preset) cuts the marked tracks while no note plays and the sequencer runs (they pass while it is stopped), retrig
-   lets them through, gate ducks them on each hit, loop plays each hit by chance; turning it causes no click. With P2
-   right of its centre the retrigs pluck, each decaying to silence by the end of its hit. The reverses rise and cut
-   without a click; the tremolos wave smoothly, the held one at P1's rate.
+   lets them through, gate ducks them on each window, loop plays each step by chance; turning it causes no click. With
+   P2 right of its centre the window keys pluck, each decaying to silence by the end of its window. The reverse rises
+   and cuts without a click; the tremolo waves smoothly, one cycle a step.
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
    ducked (Q-Z16); restart and recheck.
 Rollback: write the original project; tape + black key 1; restore the slot map.
