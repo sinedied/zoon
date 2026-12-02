@@ -12,8 +12,10 @@
  * - Sync jobs: syncjob.json, then each listed file unless the file at that path has the listed CRC (0 is always
  *   fetched); paths more than one folder deep are fetched but dropped at the end, and the sync still reports `$33 127`.
  *   While syncing, `$33` every 200 ms: status 1 + received/listed bytes × 127, value the part of the current file
- *   expected next (0 at each file). A part that does not arrive is asked for again after 1 s. `$55` (close) or `$52`
- *   with sync-active 0 ends a sync without writing anything. After the sync: files written, `remove` operations
+ *   expected next (0 at each file). A part that does not arrive is asked for again after 1 s, for good. `$55` (close)
+ *   or `$52` with sync-active 0 ends a sync without writing anything; after the job the OP-Z stays in sync mode,
+ *   reporting 127, until the host sets sync-active 0 (a `$52` 1 meanwhile starts nothing) [code `0x8012702c`,
+ *   `0x80127230`]. After the sync: files written, `remove` operations
  *   delete the plug and its sample, `settings/patch.json` is imported (engine registered, plug imported if new or newer,
  *   tracks assigned only if listed) and kept (so identical bytes pushed again are skipped and not re-imported).
  * - Text commands: `restart-into-content` switches to content mode (no MIDI answers until a FakeDisk ejects);
@@ -167,6 +169,8 @@ export class FakeOpz {
   private idleAt: number | null = null;
   private lastHello: number | null = null;
   private syncing = false;
+  /** The job is done but the OP-Z stays in sync mode, reporting `$33` 127, until the host sets sync-active 0. */
+  private finished = false;
   private incoming = new Map<number, Uint8Array[]>();
   private incomingSize = new Map<number, number>();
   private manifest: ManifestEntry[] = [];
@@ -255,6 +259,7 @@ export class FakeOpz {
     this.serverId = null;
     this.idleAt = null;
     this.syncing = false;
+    this.finished = false;
     this.waiting = null;
     this.out = [];
     this.log.push("restart");
@@ -354,7 +359,8 @@ export class FakeOpz {
         if (head !== undefined) wake = Math.min(wake, head.readyAt);
         const retryAt = this.waiting !== null && this.syncing ? this.waiting.since + UPLOAD_RETRY : null;
         if (retryAt !== null && retryAt > now) wake = Math.min(wake, retryAt);
-        if (this.syncing && this.statusAt !== null && this.statusAt > now) wake = Math.min(wake, this.statusAt);
+        if ((this.syncing || this.finished) && this.statusAt !== null && this.statusAt > now)
+          wake = Math.min(wake, this.statusAt);
         const expiry = this.serverId === null ? null : this.serverSeenAt + SERVER_TIMEOUT;
         for (const t of [this.idleAt, expiry]) if (t !== null && t > now) wake = Math.min(wake, t);
       }
@@ -374,20 +380,27 @@ export class FakeOpz {
     if (this.serverId !== null && now - this.serverSeenAt >= SERVER_TIMEOUT - 1e-9) {
       this.log.push(`server ${this.serverId} timed out`);
       if (this.syncing) this.abortSync("the server timed out");
+      this.finished = false;
       this.serverId = null;
       this.idleAt = null;
     }
-    if (this.serverId !== null && !this.syncing && this.idleAt !== null && now >= this.idleAt - 1e-9) {
+    if (
+      this.serverId !== null &&
+      !this.syncing &&
+      !this.finished &&
+      this.idleAt !== null &&
+      now >= this.idleAt - 1e-9
+    ) {
       this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(STATUS_IDLE), u32le(this.stateCrc()))));
       this.idleAt = now + IDLE_REPORT;
     }
-    if (!this.syncing) return;
+    if (!this.syncing && !this.finished) return;
     if (this.statusAt !== null && now >= this.statusAt - 1e-9) {
       this.reportProgress();
       this.statusAt = now + SYNC_STATUS;
     }
     const w = this.waiting;
-    if (w === null || now - w.since < UPLOAD_RETRY) return;
+    if (!this.syncing || w === null || now - w.since < UPLOAD_RETRY) return;
     // Forever, as the device does [code `0x8012c304`]: the sync ends only with the host ($52 0, $55, 6 s silence).
     const part = Math.floor(this.receivedSize(w.fid) / PART);
     this.log.push(`asking again for file ${w.fid} part ${part}`);
@@ -402,7 +415,7 @@ export class FakeOpz {
   private reportProgress(): void {
     const w = this.waiting;
     const share = this.jobBytes > 0 ? Math.floor((this.bytesReceived * 127) / this.jobBytes) : 0;
-    const status = Math.min(STATUS_DONE, 1 + share);
+    const status = this.finished ? STATUS_DONE : Math.min(STATUS_DONE, 1 + share);
     const part = w === null ? 0 : Math.floor(this.receivedSize(w.fid) / PART);
     this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(status), u32le(part))));
   }
@@ -470,8 +483,9 @@ export class FakeOpz {
 
   /** Close: a sync in progress ends (nothing written) [code `0x80127338`]; the binding stays. */
   private on55(p: Uint8Array): void {
-    if (p.length < 2 || readU16le(p, 0) !== this.serverId || !this.syncing) return;
-    this.abortSync("the host closed the session");
+    if (p.length < 2 || readU16le(p, 0) !== this.serverId) return;
+    if (this.syncing) this.abortSync("the host closed the session");
+    this.finished = false;
   }
 
   private abortSync(reason: string): void {
@@ -493,7 +507,12 @@ export class FakeOpz {
     }
     this.serverSeenAt = this.clock.now();
     if (p[2] === 0 && this.syncing) this.abortSync("the host set sync-active 0");
-    if (p[2] === 1 && !this.syncing) {
+    if (p[2] === 0 && this.finished) {
+      this.finished = false;
+      this.statusAt = null;
+      this.log.push("sync job completed");
+    }
+    if (p[2] === 1 && !this.syncing && !this.finished) {
       this.syncing = true;
       this.written = new Set();
       this.requested = new Set();
@@ -671,6 +690,7 @@ export class FakeOpz {
       }
     }
     this.syncing = false;
+    this.finished = true;
     this.syncCount += 1;
     this.emit(frame(0x33, concat(u16le(this.clientId), Uint8Array.of(STATUS_DONE), u32le(0))));
   }

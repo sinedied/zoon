@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytesEqual, concat, fromUtf8, u16le, u32le, utf8 } from "../src/bytes.ts";
+import { bytesEqual, concat, fromUtf8, readU16le, readU32le, u16le, u32le, utf8 } from "../src/bytes.ts";
 import { crc32 } from "../src/crc32.ts";
 import { OpzProtocolError, OpzRefusedError, OpzTimeoutError } from "../src/errors.ts";
 import { demoState } from "../src/fake/demo.ts";
@@ -114,7 +114,7 @@ describe("file ids and paths", () => {
     expect(lines.at(-1)).toMatch(/60 parts behind, back to part 40/);
     // no report for 2 s: nothing more until one comes
     expect(u.nextFrame(1, t + 2.5)).toBeNull();
-    expect(lines.at(-1)).toMatch(/no progress from the OP-Z for 2 s/);
+    expect(lines.at(-1)).toMatch(/nothing from the OP-Z for 2 s/);
     u.observeExpectedPart(41, t + 2.6);
     expect(u.nextFrame(1, t + 2.6)).not.toBeNull();
   });
@@ -256,6 +256,21 @@ describe("FileSession against the fake OP-Z", () => {
     expect(clock.now() - start).toBeLessThan(52);
   });
 
+  it("finishes a push whose link loses parts just before the end (the OP-Z reports 127 by then)", async () => {
+    const { fake, clock } = setup();
+    const lines: string[] = [];
+    const link = lossyFrom(fake.transport(), clock, 995, 3);
+    const session = new FileSession(link, { clock, log: (l) => lines.push(l) });
+    const big = Uint8Array.from({ length: 200 * 1000 }, (_, i) => (i * 7 + (i >> 9)) & 0xff);
+    await session.open();
+    const start = clock.now();
+    const result = await session.push([{ path: "engines/big.engine", data: big }]);
+    expect(result.requested).toEqual(["engines/big.engine"]);
+    expect(bytesEqual(fake.files.get("engines/big.engine")!, big)).toBe(true);
+    expect(clock.now() - start).toBeLessThan(25);
+    expect(lines.filter((l) => l === "OP-Z reports sync complete")).toHaveLength(1);
+  });
+
   it("starts a stalled push again", async () => {
     const { fake, clock } = setup();
     const lines: string[] = [];
@@ -368,5 +383,24 @@ function stalledOpz(clock: VirtualClock): Transport {
         await clock.sleep(Math.min(until - clock.now(), 0.05) * 1000);
       }
     },
+  };
+}
+
+/** A link that loses every `$53` part from `fromPart` on (not syncjob.json's) for `seconds` after the first one. */
+function lossyFrom(device: Transport, clock: VirtualClock, fromPart: number, seconds: number): Transport {
+  let until: number | null = null;
+  return {
+    clock,
+    send(m) {
+      if (m[5] === 0x53) {
+        const p = decodeFrame(m).payload;
+        if (readU32le(p, 2) !== 2 && readU16le(p, 6) >= fromPart) {
+          until ??= clock.now() + seconds;
+          if (clock.now() < until) return;
+        }
+      }
+      device.send(m);
+    },
+    receive: (ms) => device.receive(ms),
   };
 }

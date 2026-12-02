@@ -35,6 +35,8 @@ export const STATUS_IDLE = 255;
  * (about one part), so a keep-alive never waits behind a long queue: the session ends ~6 s after the last one.
  */
 export const SEND_BACKLOG = 320;
+/** Seconds after the last part with no new request before a push that reported 127 is done (the OP-Z asks after 1 s). */
+const SETTLE = 1.5;
 
 const PROJECT_PATH_RE = /^projects\/project(0[1-9]|10)\.opz$/;
 
@@ -178,12 +180,17 @@ export class UploadState {
     return moved;
   }
 
+  /** Any `$33` or `$35` from the OP-Z at `now`: it is still there, so a hold for its silence ends. */
+  heard(now: number): void {
+    this.lastReportAt = now;
+  }
+
   /**
    * A `$33` progress value at `now` (seconds): the part of the requested file the OP-Z expects next. While a file is
    * being sent it sets the pace. True when the OP-Z moved forward.
    */
   observeExpectedPart(part: number, now: number): boolean {
-    this.lastReportAt = now;
+    this.heard(now);
     if (this.activeFileId !== null) {
       const lag = this.nextPart - part;
       if (lag > 50) {
@@ -219,8 +226,8 @@ export class UploadState {
     if (this.activeFileId === null || this.inFlightParts >= UploadState.maximumInFlightParts) return null;
     this.lastReportAt ??= now;
     if (now - this.lastReportAt > 2) {
-      // TE's host pauses while the OP-Z does not report: it may be struggling.
-      if (!this.holding) this.onPacing?.("pacing: no progress from the OP-Z for 2 s, holding the parts");
+      // TE's host pauses while the OP-Z is silent: it may be struggling.
+      if (!this.holding) this.onPacing?.("pacing: nothing from the OP-Z for 2 s, holding the parts");
       this.holding = true;
       return null;
     }
@@ -514,8 +521,8 @@ export class FileSession {
 
   /**
    * Serve one sync job. The OP-Z downloads syncjob.json, then each listed file unless the file already at its path
-   * has the listed CRC. Done when it reports `$33 127` and every file was sent, or `grace` seconds after 127 for the
-   * files it skipped. A sync that stops moving forward (while it stalls the OP-Z keeps asking for the same part and
+   * has the listed CRC. Done when it reports `$33 127`, every file was sent and no part was asked for again in the
+   * 1.5 s after the last one, or `grace` seconds after 127 for the files it skipped. A sync that stops moving forward (while it stalls the OP-Z keeps asking for the same part and
    * reporting the same progress, which is not progress) is ended and started again, `tries` times in all, as TE's app
    * does: the OP-Z writes nothing from an ended sync, and skips the files it already has from a finished one.
    */
@@ -580,6 +587,7 @@ export class FileSession {
     let lastProgress = this.clock.now();
     let lastStatus = 0;
     let doneAt: number | null = null;
+    let sawDone = false;
     for (;;) {
       const now = this.clock.now();
       const activeId = state.activeFileId;
@@ -593,12 +601,14 @@ export class FileSession {
       if (msg) {
         const [id, p] = msg;
         if (id === 0x35 && p.length === 8 && readU16le(p, 0) === clientId) {
+          state.heard(now);
           if (state.acceptRequest(p)) lastProgress = now;
           const fid = state.activeFileId;
           if (fid !== null && paths.has(fid)) requested.add(fid);
           if (fid !== null && !state.isHosted(fid)) this.log(`the OP-Z asked for unknown file id ${fid}`);
           doneAt = null;
         } else if (id === 0x33 && p.length >= 7 && readU16le(p, 0) === clientId) {
+          state.heard(now);
           const status = p[2];
           const value = readU32le(p, 3);
           if (status >= 1 && status <= 126) {
@@ -606,16 +616,23 @@ export class FileSession {
             lastStatus = Math.max(lastStatus, status);
           } else if (status === STATUS_DONE && doneAt === null) {
             doneAt = now;
-            lastProgress = now;
-            this.log("OP-Z reports sync complete");
+            // Only the first counts as progress: a sync missing a part repeats 127 and the request for that part.
+            if (!sawDone) {
+              lastProgress = now;
+              this.log("OP-Z reports sync complete");
+            }
+            sawDone = true;
           }
         }
       }
+      // 127 is also the share of bytes received, so it can come with the last parts on their way or lost. Sync-active
+      // stays 1 meanwhile: a 0 would end a sync still missing a part, writing nothing [code `0x80127230`], and a 1
+      // starts nothing while the OP-Z is in sync mode. It asks again for a missing part a second after the last one
+      // it got, so the job is done once no request came for `SETTLE` seconds after the last part; `grace` when it
+      // skipped files (it never asks for them).
       if (doneAt !== null && state.activeFileId === null) {
-        // The status can read 127 just before the last part lands (it is the share of bytes received), so the
-        // last parts still go out first.
-        this.active = 0; // keep-alives must not start a second sync
-        if (state.sentAllFiles || now - doneAt >= grace) break;
+        const wait = state.sentAllFiles ? SETTLE : grace;
+        if (now - Math.max(doneAt, state.lastPartSentAt) >= wait) break;
       }
       if (now - lastProgress > idleTimeout) {
         this.active = 0;
