@@ -83,7 +83,7 @@ FX1, FX2, pan, level (keep pan and level as balance and level; the OS filter run
 | **Dry level** | hold track + red dial | `params[12]`: TE's tape reads it as its dry level | [manual], [code] | the OS's elsewhere: keep its meaning |
 | **Preset-only bytes** | the plug's preset | `params[2..5]`, `[13..16]` | [code] | as FX |
 
-Unheard on hardware (H-R2): say so.
+Tape effects run on hardware (H-R2, proven with `gater`); a route above not marked [proven] is still unheard: say so.
 
 ## Never
 

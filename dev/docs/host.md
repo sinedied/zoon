@@ -547,8 +547,9 @@ An effect must survive its pool turning to zeros between any two renders ([engin
 ## Tape track
 
 Track 10 runs its plug (TE's `tapetwo`, plug 38, or any effect put in a tape slot) through the same `renderFX` as
-FX1/FX2, on a bus of its own. Desk research, November 2026, on 1.2.45 and TE's `tapetwo` [code unless noted]; not
-heard on a device yet (H-R2, [open-questions.md](open-questions.md#6-tape-becomes-an-fx-h-r2-then-per-project)).
+FX1/FX2, on a bus of its own. Desk research, November 2026, on 1.2.45 and TE's `tapetwo` [code unless noted]; an
+effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R2: `gater`; checklist #6 of
+[open-questions.md](open-questions.md)].
 
 - **Input**: every instrument track marked for tape (bit *t* of the u16 tape mask, `Synth+0x5298`, set from the
   pattern's tape routing mask by `setTargetParameters`) sends `y` (after its filter, DC blocker and gains, the same

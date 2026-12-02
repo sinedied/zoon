@@ -148,8 +148,8 @@ on a broken rule.
     (`dev/docs/cpu.md`). The FX budget (target 150, 200 at the worst) is a ceiling, not a goal: Q15 and 16 × 16 multiplies, loops
     specialised per variant, coefficients held unless they move, no buffer clearing (`engines/orbit`).
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
-    MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Unheard on hardware (H-R2):
-    say so to the user and offer checklist #6 of `dev/docs/open-questions.md`.
+    MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Proven on hardware with
+    `gater` (H-R2); offer the user checklist #6 of `dev/docs/open-questions.md` for each new tape effect.
 
 ## Master track (`opz new NAME --kind fx --master` · trackmask `0x800` with `"master": true`)
 

@@ -7,7 +7,7 @@ and the tape's play mode whether notes restart the sweep, gate the effect or loc
 
 | | |
 |---|---|
-| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue, which the tape shows anyway; P1 never gets one there). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
+| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue, which the tape shows anyway; P1 never gets one there). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: not heard on an OP-Z yet |
 | Slot | 19 (10 KB) |
 | Plug id | 62908 (test), version 5 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |

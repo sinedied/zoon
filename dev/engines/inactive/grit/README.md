@@ -7,7 +7,7 @@ gain keeps the level.
 
 | | |
 |---|---|
-| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 0). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: an effect on tape has not been heard on an OP-Z yet (H-R2) |
+| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags 0). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: not heard on an OP-Z yet |
 | Slot | 17 (10 KB) |
 | Plug id | 62909 (test), version 1 |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |

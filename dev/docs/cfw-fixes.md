@@ -34,7 +34,7 @@ Addresses are 1.2.45 device addresses. Labels: [README](README.md#evidence-label
 ## CF-2: the tape ducker is reset only at boot
 
 - **Symptom**: a tape effect that ducks the marked tracks, replaced by one that never writes the ducker, leaves those
-  tracks ducked (quieter or silent dry and FX sends) until the OP-Z restarts [code; unheard, H-R2].
+  tracks ducked (quieter or silent dry and FX sends) until the OP-Z restarts [code; unheard, Q-Z16].
 - **Cause** [code]: the ducker (`sequencerSetValue(1, v)`, `Synth+0x56a0`) is cleared only by the boot-time reset
   (`0x80117ce4`, from `0x8002de54`): not on a plug switch, a pattern change or stop. Details:
   [host.md](host.md#tape-track).

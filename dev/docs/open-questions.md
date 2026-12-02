@@ -24,7 +24,7 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | — | Do user samples restored through slot folders keep their plug ids (crc32 of path), so restored projects and slot maps find them? | full restore | import path and id = crc32(path) [code]; 12 of 12 ids match [proven] | Checklist #4, #5 |
 | **H-7** | Does the boot file `settings/plugs_patch.json` bring presets back after one restart, without crashing? | presets that survive a restart without content mode | same import function as runtime pushes [code, proven at runtime] | Push a one-plug boot file, restart, count solid white keys; rollback `{"plugs":[]}` |
 | **Q-30** | Which note style passes notes to a master plug? | notes as control on master | master's call goes through the same FX dispatch as FX1/FX2/tape (`0x801198b0` → `0x8012ce7a`) [code]; an in-place plug runs there (H-R1, below) [proven] | A master effect that reacts to notes |
-| **H-R2** | Does an FX plug on the tape track run and sound right? | **effects on tape slots 2–10**, `gater` | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 |
+| ~~H-R2~~ | ~~Does an FX plug on the tape track run and sound right?~~ **Yes** [proven, 2026-12-02]: `gater` in a tape slot played on the user's OP-Z many times since 2026-11-23 and worked as intended | effects on tape slots 2–10 | tape `renderFX` has separate `in`/`out`, 2 MB pool, smoothed params, two pages; the ducker acts one block late and is reset only at boot ([host.md § Tape track](host.md#tape-track)) [code] | Checklist #6 for each new tape effect |
 | **Q-32** | Who reads the tape-freeze byte (`sequencerSetValue(0)`)? | replacement tape engines | `tapetwo` writes `!playing` every block; stored in a sequencer field; no reader found in the app or the device OS [code]. zoon's tape engines write `!playing` too | A/B with an engine that never writes it |
 | **Q-31** | Which held button + shift lets 3 key presses type a plug id and select it, bypassing the slot map? | choosing plugs on tape/master without the slot map | digit entry exists on device and app (`0x80125d72`) [code] | Try candidate buttons on tape (read-only gesture) |
 | **Q-13** | Does mic/line input reach our FX? | FX on external input | yes per manual p.54–55; input is summed into the FX input buffers [code] | Hear it with a zoon FX on FX1 |
@@ -198,7 +198,7 @@ Rollback: write the pre-test backup of B again.
 Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would
 point at missing plugs [inferred]; the cleanup must run before the final map.
 
-### 6. Tape becomes an FX (H-R2, then per project)
+### 6. Tape becomes an FX (H-R2: proven with `gater`, 2026-12-02; run it for each new tape effect; then per project)
 
 1. Install a tested zoon FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run
    first). Read back. On the tape track, count the pages (expect two, Q-Z17).

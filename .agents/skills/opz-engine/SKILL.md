@@ -138,12 +138,12 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
   go there, on master slots 2–10; their CPU limit is TE's chorus's 116 in every block, and P1 0 should be a bit-exact
   bypass. Read [references/kinds.md](references/kinds.md) § Master track; `engines/push` is the worked example.
   Proven on hardware with `push` (H-R1); a new master effect still gets checklist #9.
-- **Tape (experimental):** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
+- **Tape:** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
   `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
   the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the
   plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/gater` is the
   worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the lab has a tape
-  block. Unheard on hardware (H-R2): say so.
+  block. Proven on hardware with `gater` (H-R2); a new tape effect still gets checklist #6.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
 - **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
   asm, compare `opz cycles --json`'s `outHash` per case with a copy whose asm is turned off (dev/sim/README.md §

@@ -66,8 +66,8 @@ cost more on the device. Filled for the tape track, the effects, the master trac
 instabilities seen when TE's effects were put on the tape (not measured on a device: the stalls and the OS's other
 work are unknown). zoon's effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the
 ballpark of an instrument voice: an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already
-carry when it loops (on the tape, to confirm on a device: checklist #6 of [open-questions.md](open-questions.md),
-H-R2).
+carry when it loops (on the tape: `gater`, up to ~105 at the worst, runs there on a device [proven, 2026-12-02,
+H-R2]; a heavier effect still gets checklist #6 of [open-questions.md](open-questions.md)).
 
 ## FX1, FX2 and master
 
