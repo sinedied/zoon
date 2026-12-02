@@ -40,7 +40,7 @@ void sim_dist_render(SimDist *s, const uint32_t *params, fract32 bend, const fra
     fract32 p1 = (fract32)(params[OPZ_P_P1] & 0x7fffffffu), p2 = (fract32)(params[OPZ_P_P2] & 0x7fffffffu);
     fract32 up = bend > 0 ? bend : 0, down = bend < 0 ? neg(bend) : 0;
     uint32_t idx = ((uint32_t)p2 >> 24) + 36;
-    fract32 k = sim_klp_table()[idx > 100 ? 100 : idx];          /* P2 0..128: 170 Hz .. 7.6 kHz over 4 stages */
+    fract32 k = sim_klp_table()[idx > 100 ? 100 : idx];          /* P2 0..128: 4 stages, -3 dB 145 Hz .. 5 kHz */
     fract32 d = q(p1, p1) >> 1;                                   /* the shaper's asymmetry, P1^2/2 */
     fract32 over = sub(p2, HALF);                                 /* P2 above 128: the DC blocker's pole drops */
     fract32 c = sub(0x7fdfffff, q(over > 0 ? over : 0, 0x02000000));   /* 1 - 2^-10 - (P2 - 1/2)/64 */

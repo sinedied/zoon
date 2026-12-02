@@ -28,7 +28,8 @@ instrument track (0-7) ─► track filter p8/p9 (unless flag 0x04; bass track: 
                                     ├─► FX2 in    × s2' · (1 − s1'(1 − dry1))
                                     ├─► tape in   × 1 if the track is marked for tape
                                     └─► drum bus (1-4) / synth bus (5-8) × (1 − s1'(1 − dry1))(1 − s2'(1 − dry2)) × mute
-   (a track marked for tape: its FX1, FX2 and bus gains × (1 − tape ducker), the ducker set in the previous block)
+   (a track marked for tape: its FX1, FX2 sends × (1 − ducker), its bus gain ramped to × (1 − ducker); the ducker
+   set in the previous block)
 buses ─► sum ─► soft clip 1.5x − 0.5x³ ─► main
 external input (track 13) ─► filter ─► DC ─► OS pan/level ─► main / FX1 / FX2 / tape
 tape   renderFX ─► filter ─► DC ─► main × (1 − tape s2), FX1 in × tape s1, FX2 in × tape s2
@@ -60,8 +61,10 @@ LFO, `Voice::render` `0x8012e2c0`, which reads only `params[12]` before calling 
 - **Words**: byte `b` → `b·0x808080 + (b >> 1)` (0…`0x7FFFFFFF`). Every source (knob, preset, MIDI CC, step lock,
   arpeggiator) sets bytes [code].
 - **Smoothing** (`0x801183d8`, per block, both layers): params 0–11 `w ← 63·(w >> 6) + (t >> 6) + (t >> 25)` (≈ 93 ms
-  to 63 %); 12–17 jump. FX1/FX2 pan and level targets are forced to `0x3FFFFFFF`/`0x7FFFFFFF` by
-  `setTargetParameters` (`0x80117808`) [code].
+  to 63 %), a word already equal to its target left alone (`0x8011842a`); 12–17 jump. The targets are rewritten from
+  the bytes at every sequencer tick (96 PPQN: a byte change reaches its target within a tick), and FX1/FX2's pan and
+  level targets forced to `0x3FFFFFFF`/`0x7FFFFFFF` there, layer 0 only (`setTargetParameters`, `0x80117808`)
+  [code; code app `Sequencer::tick`].
 - **Note latch** (`0x801179d8`): a note writes all 18 words of its track straight into the smoothed array: every
   sounding voice of the track jumps to the note's bytes (step locks) [code, proven by op-free H-23].
 - **LFO**: after smoothing, a per-block copy (`0x0800b8ac`) with one word rewritten ([§ LFO](#lfo)); that copy is the
@@ -107,7 +110,9 @@ idle: stage = 0; step = 0; coef = 0x70000000
   41 ms), 64 → 1.27 s, 128 → 2.8 s, 255 → 50 s. The voice is freed 7.6·τ after full scale.
 - **Steal and kill** (`0x8012e160`, `0x8012dfae`): stage 5, coef `0x7F000000`, step = −level/256, gate and release
   0: about 5 blocks (7 ms) from full scale to idle. No `onNoteOff` for a stolen voice; the new note waits for the
-  fade to end (`Voice::render`), so **mono always has a ~6–7 ms gap** [code].
+  fade to end (`Voice::render`), so **mono always has a ~6–7 ms gap** [code]. A note-off for the waiting note cancels
+  it and turns the fade into a release, calling `onNoteOff` with the voice's sounding (old) note (`0x8012df2c`)
+  [code].
 - **Drums** (`updateParametersAHD`, `0x80031688`): attack step `1/(a_end − pos)` per block, hold forces full level,
   decay with the `shape` curve; note-off is ignored (the release flag is never cleared) [code].
 - **An engine that never calls `updateParametersADSR`** never sees note-off: the voice never reaches stage 0, is
@@ -118,11 +123,11 @@ idle: stage = 0; step = 0; coef = 0x70000000
 | | |
 |---|---|
 | Voices per track and layer | kick, snare, perc, sample, bass 2 · lead 3 · arp 2 · chord 4 (6 with "generous chords") [code `0x815C7ACC`] |
-| Layers | two separate pools of 22 voices: layer 0 plays the sequencer, layer 1 live/preview notes [code; purpose inferred] |
+| Layers | two separate pools of 22 voices (19 used, the same counts): layer 0 plays the sequencer's steps (drones too), layer 1 live keys. Each has its own latched words, LFOs and vibrato and never steals the other's voices; bend and the track's last note are shared [code; code app `Sequencer::triggerNote`, `noteOn`, `Synth::latchParameters`] |
 | Note style (synths) | bytes 0–85 poly, 86–170 mono, 171–255 legato. **Bass forces poly to mono** [code `0x8010c974`] |
 | Note style (drums) | 64–127 mono, else retrigger; a retriggered key fades its previous voice first |
 | Poly allocation | same note on the same plug > the last free voice > the oldest released > the oldest held |
-| Mono, legato | always the track's first voice. Legato on a gated voice: new target pitch only, **no `onNoteOn`, no envelope or LFO retrigger**; releasing the last key returns to a held one by legato too |
+| Mono, legato | always the track's first voice. Legato on a gated voice: new target pitch only, **no `onNoteOn`, no envelope or LFO retrigger**. A note-off returns to a held key (by legato) only in legato style and only for a live key: the most recent live key still held [inferred: its age field]; sequencer note-offs and mono (bass's forced mono included) release [code `0x8010e426`; code app `Sequencer::noteOff`] |
 | Plug switch on a voice | freed abruptly (stage 0, `0x8012e010`, before its function pointers change: no render meets the old plug's state), then `init(state, track, packId, mem, scratch)` on that state, and the track's filter byte rewritten from the new plug's flag `0x04` (only then: [§ track filter](#the-instrument-track-after-the-engine)); the note then starts as any other [code `0x8012d278`] |
 | `init`'s `mem` (instruments) | a **per-voice 8 KB buffer** (`0x8156FAB8 + voice·0x2000`, 44 of them, not cleared between plugs); `arg2` = the plug's sample-pack id; `scratch` = 2 KB at `0x8156F2B8` [code `0x8012d3e4`; untested, Q-Z4] |
 | Velocity | the note's byte, unchanged (no curve); sequencer and preview notes default to 100; 0 is reserved for legato [code] |
@@ -136,9 +141,12 @@ idle: stage = 0; step = 0; coef = 0x70000000
 - **Portamento** (byte 12): `rate = 32 + ((((0x7FFFFFFF − p) >> 16)·0xCCCD) >> 20)`; per block
   `current += rate·(target − start)/44100`, stopped at the target: the **glide takes 64/rate seconds whatever the
   interval** (byte 1: 38 ms, 128: 76 ms, 192: 147 ms, 255: 2 s). Legato with portamento 0 glides in 16 ms. A new
-  note glides from the previous note played on the track.
-- Then bend (±200 cents) and vibrato (the LFO's pitch word, ±191 cents) are applied; `render` gets `pitch` = last
-  block's end and `pitchSlope = (end − pitch) >> 6`. `pitch` can exceed `0x7FFFFFFF`.
+  note glides from the track's last note that **started a voice** (`0x8012e202`; legato notes don't move it,
+  `0x8012e0c0`).
+- Then bend (±200 cents) and vibrato (the LFO's pitch word) are applied, each in **whole cents, floored**: bend
+  `(b·200) >> 31`, vibrato `(v·400) >> 31` with `v = sat(2·(word − ½))` (±400 cents per full-scale word, ±191 from
+  the LFO) (`0x8012E37C`); `render` gets `pitch` = last block's end and `pitchSlope = (end − pitch) >> 6`. `pitch`
+  can exceed `0x7FFFFFFF`.
 
 ## LFO
 
@@ -156,7 +164,7 @@ not on the arp track, tape or master [code]:
 | square | 43–63 | square | 171–191 | P1…level: a clipped sine (×4), high first; pitch and pan: a true square |
 | saw | 64–85 | saw | 192–212 | ramp **up** from 0 |
 | random | 86–106 | random | 213–233 | sample and hold, 15 levels, a new one twice per cycle (and at each restart) |
-| gyro | 107–127 | **saw (single)** | 234–255 | gyro: the accelerometer's tilt (bipolar on every destination). Saw (single): **one linear ramp down** from the top to 0 over one LFO period, then 0 (the knob's value) until the next voice start |
+| gyro | 107–127 | **saw (single)** | 234–255 | gyro: the accelerometer's tilt (bipolar on every destination; on pitch and pan with a ±3.7 % dead zone). Saw (single): **one linear ramp down** from the top to 0 over one LFO period, then 0 (the knob's value) until the next voice start |
 
 Shape index `((word >> 16)·6) >> 14` (≈ 21.3 bytes each); wave handlers `0x815C7C28`, one-shot `0x8012DCE0`:
 `v = (0xFFFFFFFF − φ) >> 1`, and its phase stops at `0xFFFFFFFF` [code].
@@ -165,25 +173,31 @@ Shape index `((word >> 16)·6) >> 14` (≈ 21.3 bytes each); wave handlers `0x81
   `neg = 0x7C000000 − 2·min(d, 0x3E000000)` (0.969 at 0). Unipolar shapes move the word **multiplicatively**:
   `w − w·v·neg² + (1 − w)·v·pos²` (never past 0 or 1); bipolar shapes (pitch, pan, tilt) add `v·a·|a|`
   (`a = pos − neg`, halved on pitch). Result clamped at 0.
-- **Speed** (byte 14): 0–127 synced, `K·0.0622` cycles per beat with `K = 256, 128 … 2` per 16 bytes (1/64 note …
-  2 bars; runs 0.44 % slow against the sequencer); 128–255 free, phase step `inc = 2x⁴ + 100000` per block with
-  `x = (word − 0x3FFFFFFF) >> 23`, which is `byte − 128` for bytes 128–254 but **128 at byte 255** (its word is
-  `0x7FFFFFFF`): 62 s per cycle at 128, 2.8 s at 160, 5.4 Hz at 192, 27 Hz at 224, 81 Hz at 254, **86 Hz (8 blocks)
-  at 255** [code, proven by op-free H-23].
+- **Speed** (byte 14): 0–127 synced, `K·0.0622` cycles per beat with `K = 256, 128 … 2` per 16 bytes (1/64 note … 2
+  bars; runs 0.44 % slow against the sequencer; the project's whole BPM, tempo nudges ignored); 128–255 free, phase step
+  `inc = 2x⁴ + 100000` per block with `x = (word − 0x3FFFFFFF) >> 23`, which is `byte − 128` for bytes 128–254 but **128
+  at byte 255** (its word is `0x7FFFFFFF`): 62 s per cycle at 128, 2.8 s at 160, 5.4 Hz at 192, 27 Hz at 224, 81 Hz at
+  254, **86 Hz (8 blocks) at 255** [code, proven by op-free H-23].
 - **Saw (single)** is linear in the parameter word, unipolar on every destination (not halved on pitch: up to
   +381 cents): with depth up it falls from `knob + 0.954·(1 − knob)` to the knob, with depth down it rises from
   `0.06·knob` to the knob. It is not an exponential: on level (a linear gain in every engine) it is a straight
   amplitude fade; on the filter (third-octave columns) a sweep that is exponential in Hz; on pitch linear in cents
   [code].
-- **Restarts** (`0x8012D8E2`: phase 0, a new random value; a pan LFO alternates its start phase 0 / ½): at every
-  **voice start** of the track when the shape byte is ≥ 128, through `Voice::noteOn` → `0x801182B0` → `0x8012DDCE`
-  (reset, then one evaluation that also advances the phase a block) [code]. That covers a free voice, **a stolen or
+- **Restarts** (`0x8012D8E2`: phase 0, a new random value for shapes ≥ 128; a pan LFO alternates its start phase
+  0 / ½): at every **voice start** of the track when the shape byte is ≥ 128, through `Voice::noteOn` →
+  `0x801182B0` → `0x8012DDCE` (reset, then one evaluation that advances the phase a block, **whatever the shape**: a
+  4-note chord moves it 4 blocks) [code]. That covers a free voice, **a stolen or
   fading voice's waiting note** (it starts from `Voice::render` through the same `Voice::noteOn`, evaluating into
   the block's words, which the track's later voices then render with), mono (every note steals voice 0) and a
   same-note retrigger. Not on a **legato** glide (a key while another is held: no voice start), not on the arp
   track (no LFO). The LFO is per track and layer, so a restart moves every voice of the track; with the sequencer
-  stopped, a live key (layer 1) restarts the sequencer layer's LFO of the track too [code `0x80118316`]. Synced
-  free-running shapes also restart at play start. S&H draws 15 levels twice per cycle from a shared generator.
+  stopped, a live key (layer 1) restarts the sequencer layer's LFO of the track too [code `0x80118316`]. A **note on
+  FX1/FX2** (not 255, a plug switch) restarts that track's LFO the same way, after the effect's `onNoteOn`
+  (`0x8012CF08`). Synced free-running shapes also restart at every play-key press (no random draw) [code app
+  `Lfo::onPlay`].
+- **S&H** draws 15 levels twice per cycle from the OS's shared generator (seed `0x56CE` at boot, `[0x810159E8]`; the
+  DMX light animations draw from it too). An LFO starts with no value and no half drawn, so a random shape draws at
+  its first evaluation [code; code app `Lfo::Lfo`].
 - TE's "no LFO" bytes: depth 128, speed 100, target 255, shape 0 [code: factory presets].
 
 ## Arpeggiator
@@ -218,26 +232,34 @@ Random ignores the range.
   was on keep being arpeggiated (at the 1/4 setting) until they are released [code].
 - **Input**: with the arp on, every note-on for the track (keys, MIDI **and the sequencer's own steps** on that
   track) is only registered as a held note and does not sound; the held list is in note-on order (the OS's
-  50-note active table) [code].
+  50-note active table, shared with every track's notes). Muting the arp track drops the sequencer's held notes at
+  once; live keys keep feeding it [code; code app `Sequencer::updateArpeggio`].
 - **Clock**: the sequencer tick (24 per sixteenth, 96 PPQN, 27,562.5/BPM samples), which runs whether the
   sequencer plays or not. The arp keeps its own tick counter and fires every `L` ticks. Stopped: after a reset,
   the first note plays on the first tick after the key, and the grid is anchored there. Playing: the grid is kept on
   the sixteenths (else "Ouch arp out of sync" and a re-align); after a reset a key in ticks 0–3 of a sixteenth
   plays at once, later keys wait for the next grid point; grids longer than a sixteenth start at the re-align
-  step, not the bar. Play start restarts the style and pattern [code `0x80032A38`, `0x8010BB90`].
-- **Reset**: 25 consecutive ticks with no held note (one sixteenth and a tick) end its notes and restart the style
-  and the pattern; a key pressed again sooner carries on where it was. Pattern or project changes reset it too
-  [code `0x80031C2A`].
-- **Order**: up/down sort by note number (down/up the reverse); the ping-pong plays the end notes once (C E G →
-  C E G E C E …); position `pos mod N` with `pos` counting steps from the reset, so adding or releasing a note
-  moves the next index without restarting. Random draws from the held notes with the OS's shared, hardware-seeded
+  step, not the bar (at 1/64 a key in ticks 10–14 first fires at tick 14, off the grid: an unsigned modulo). Play
+  start restarts the style and pattern [code `0x80032A38`, `0x8010BB90`]. With an external clock the playing rule
+  applies while stopped [inferred].
+- **Reset**: 25 consecutive ticks with no held note (one sixteenth and a tick) end every note sounding on the arp
+  track (a direct one too) and restart the style and the pattern; a key pressed again sooner carries on where it
+  was. Play start and continue, a jump of the global step, a **project** change (not a pattern change) and a UI
+  control reset it too [code `0x80031C2A` and its 4 callers; code app `Sequencer::setCurrentProjectOrPattern`,
+  `TrackContext::onCC`]. Play start and stop also end every sounding sequencer note, the arp's included, before
+  anything else (stop keeps the arp's counters and grid) [code app `Sequencer::resetPlaybackState`].
+- **Order**: up/down sort by note number (down/up the reverse); the ping-pong plays the end notes once (C E G → C E G E
+  C E …); position `pos mod N` with `pos` counting the steps' moves (`>`, `<`) from the reset, so adding or releasing a
+  note moves the next index without restarting. Random draws from the held notes with the OS's shared, hardware-seeded
   `rand()` (repeats allowed) [code; emulated].
 - **Styles** are scripts read at boot from `system/content/arpeggiators/01.txt`–`06.txt` on the unit (the OS has
   identical built-in copies), compiled into steps (`0x80031A02`) [code; data]. A step plays the next arp note, the
   lowest or the highest held note, or the arp over all held notes but the lowest (or the highest); modifiers add
   semitones (+12 per octave sign, or a scale degree 0, 2, 4, 5, 7, 9, 11), move the pattern position (+1 or −1), set
   a velocity level (0–9 → 4, 8, 16, 32, 64, *the key's*, 108, 114, 120, 127; the default is the key's), tie (one
-  more silent step) or change one sound byte by ±12…±60. Per loop, with A = the next arp note (position +1),
+  more silent step) or change one sound byte by ±12…±60. A style file may also play an absolute note (`A`–`Z`: 60 +
+  the degree, velocity 100) and the arp over all but the highest held note (`/!`) [code app `parseCode`]. Per loop,
+  with A = the next arp note (position +1),
   B = the lowest held note, T = the highest, U = the arp over all but the lowest:
 
   | Style | Steps |
@@ -261,8 +283,15 @@ Random ignores the range.
 - **Velocity**: the chosen held note's (octave copies 100), unless the style sets a level [code].
 - **Output**: each note goes through the track's normal step path (the step's parameter locks and components,
   the master track's transpose) into `playNote` on the sequencer layer, then the usual latch, voice allocation and
-  envelope [code `0x8010CCFC` → `0x8010C894`]. Swing moves the notes in odd sixteenths by 1–10 ticks; a step's
-  *multiply* component divides `L` [code; component names inferred].
+  envelope [code `0x8010CCFC` → `0x8010C894`]. A step's *multiply* component divides `L` [code; component names
+  inferred].
+- **Swing** (the project's swing byte `b`): `g` ticks, 0 for `d = |b − 127| ≤ 4`, else `min(10·(d − 4)/123 + 1, 10)`,
+  late above 127 and early below (`0x80108436`). A note fires on the grid in even sixteenths of the global step and
+  at phase `g` (early: `L + g`) in odd ones, so odd sixteenths' notes move by `g` ticks. A phase the grid never
+  reaches drops them: **at 1/64 with `g` ≥ 6 or ≤ −7 (bytes ≥ 193, ≤ 49) and at 1/32T with `g` ≥ 8 or ≤ −9, half the
+  notes are silent**; `g = −L` merges one note per odd sixteenth; notes swung past the global step's wrap are lost.
+  It applies while stopped too, on the free-running step [code `0x80032C0E`; the UI's swing value for a byte is
+  unknown].
 - **No LFO** on the arp track whatever these bytes hold: the mixer skips it (`0x8011881A`) [code].
 
 ## The instrument track after the engine
@@ -271,8 +300,13 @@ Random ignores the range.
   `rFilterCoeffs` grid: columns 0–29 low-pass and 35–64 high-pass at the ISO third octaves 25 Hz…20 kHz (RBJ
   cookbook), 30–34 flat; rows Q 0.2, 0.4, 0.6, 0.8, 1, then 4, 8, 16 (low-pass) or 2, 3, 4 (high-pass). Column
   `f >> 25`, row `min(res >> 27, 7)`, **bilinear in the coefficients**; Q stops rising at resonance byte 112.
+  Columns 31–33 are `(1, 0, 0, 0, 0)` (b0, b1/2, b2, a1/2, a2), but 30 is `(1, ¼, ½, ¼, ½)` and 34
+  `(1, −¾, ½, −¾, ½)`: flat too (zeros on the poles), yet they shape the blends into 29 and 35 [code: both builds'
+  tables; num: TE's OS run on an emulator matches zoon's model to −103 dB].
   - Filter bytes: 0 LP 25 Hz, 64 LP 1 kHz, 112 LP 16 kHz, **120–135 flat**, 140 HP 25 Hz, 192 HP 500 Hz, 255 HP
-    20 kHz. No bypass: the biquad always runs.
+    20 kHz. No bypass: the biquad always runs. In the blends (bytes 116–119, 136–139), at resonance 0: byte 117
+    −1.3 dB at 10 kHz and −7.4 dB at 15 kHz, 118 −6.2 dB at 15 kHz, 139 −2.1 dB at 50 Hz and −1.8 dB at 200 Hz (the
+    high-pass fades in instead of switching on at 140).
   - The resonance also drives the first state: `s1 ← s1 − k·s1³` with `k = res⁴` (byte 128: 0.064, 255: 1.0); the
     upper half of the knob adds drive, not Q.
   - Coefficients move a quarter of the way per block, linearly per frame; when the filter was skipped (no voice
@@ -289,12 +323,14 @@ Random ignores the range.
     that already holds the plug, so it can stick. The other way, the other engine plays unfiltered. Each flip starts
     or stops the filter mid-sound (from zero state: a step). A `0x04` plug on a track no other plug uses in any
     pattern never meets it: every switch on that track is to it. [code; the mechanism behind what was heard is
-    inferred, Q-Z18]
+    inferred, Q-Z18; the app build only sets the byte at boot (its voice note-on is empty), so it can't settle it]
 - **DC blocker** (`FUN_11a01548`): `y = x − x₁ + (1 − 2⁻¹⁰)·y₁` (−3 dB at 6.85 Hz), on every instrument, FX, tape
   and master path [code].
 - **Gains**: `y = 8·Gg·gain·x`, saturating. `Gg` is the mixer's drum (tracks 1–4) or synth (5–8) level `w`: `0.1w +
   0.0125` up to the middle, then `0.9375(w − 0.5) + 0.0625`; so `8·Gg` is 0.1 at 0, 0.515 at byte 128, 4.25 at 255.
-  `gain` is a per-track byte (default 255, set only over SysEx, `0x80109fd0`), **not the level parameter** [code].
+  `gain` is a per-track byte (default 255, set only over SysEx, `0x80109fd0`), **not the level parameter**, ramped per
+  value by `(target − current) >> 7` (FX tracks: not ramped); the module send takes `y` before it [code; code app
+  `Synth::render`].
 - **Sends and dry** (`s1, s2` = the track's bytes 6/7, LFO'd; `dry1, dry2` = FX1/FX2 byte 12) [code]:
 
   | Destination | Gain on `y` |
@@ -302,14 +338,15 @@ Random ignores the range.
   | FX1 in | `s1'` with `s1' = s1²` if FX1's plug is TE's `delay` (id 34) or has flag `0x20`, else `s1` |
   | FX2 in | `s2'·(1 − s1'(1 − dry1))` (`s2'` squared likewise for FX2's plug) |
   | tape in | 1 if the track is marked for tape (never ducked) |
-  | drum/synth bus | `(1 − s1'(1 − dry1))·(1 − s2'(1 − dry2))` × mute, ramped per sample |
-  | FX1, FX2, bus | × `(1 − ducker)` if marked for tape ([§ Tape track](#tape-track)) |
-  | all of the above | × `(1 − module send)` with a module |
+  | drum/synth bus | `(1 − s1'(1 − dry1))·(1 − s2'(1 − dry2))` × `(1 − ducker)` if marked for tape × mute: a gain ramped linearly to that product across each block |
+  | FX1, FX2 | × `(1 − ducker)` if marked for tape, constant for the block ([§ Tape track](#tape-track)) |
+  | all of the above | × `1 − m·(1 − w)` with a module (`m` its send, `w` the external input's byte 12) [code app] |
 
   Dry level 255 keeps the dry signal (send/return); 0 crossfades it into the effect (insert-like). Mute acts on the
   bus path only: a muted track still feeds FX and tape.
 - **Idle tracks**: after 1,000 blocks (1.45 s) without a rendered voice the DC blocker and the mix of that track
-  are skipped.
+  are skipped (its gain and bus ramps still move halfway to their targets per block; after boot every track mixes
+  for its first 1,000 blocks) [code app].
 - **Buses**: drum + synth, saturated, then `1.5x − 0.5x³` (small-signal +3.5 dB) into the main mix. FX, tape and
   input returns are added after it, unclipped [code `0x80118d84`].
 
@@ -397,7 +434,10 @@ over 0.2–0.95 s for held notes, over 2 s for lines [bench].
 What `renderFX(params, pitchBend, state, in, out, gain)` gets [code]: FX1/FX2 the LFO'd words, tape and master the
 smoothed ones; `in` = the summed sends (FX1/FX2), the tape bus (tape) or the main mix (master); `gain` = the
 track's gain byte × mute (master: 1.0). After it the OS runs the track filter (params 8/9) and the DC blocker and
-**adds the result to the main mix at unity**. It applies no pan, level or dry/wet.
+**adds the result to the main mix at unity**. It applies no pan, level or dry/wet. **An `out` left unwritten is not
+silence**: FX1 and FX2 share one `out` that nothing clears (FX1 would re-add FX2's last filtered return, FX2 FX1's
+current one), and the tape's is the instrument scratch buffer (the last instrument track's filtered signal) [code
+app `Synth::render`; device `0x11901a04`, `0x11901e04`].
 
 **TE's convention** (delay, reverb, fdnreverb, dist, crush, chorus2) [code, emulated]: output **wet only**; `pan`
 is the **left/right balance of the wet return** (`L = min(2(1 − p), 1)`, `R = min(2p, 1)`), not dry/wet;
@@ -406,13 +446,14 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
 
 - **Pan and level never reach FX1/FX2 from their bytes**: FX1/FX2 have only two pages (P1, P2, filter, resonance
   and the LFO; no mix page), and `setTargetParameters` pins their targets to centre (`0x3FFFFFFF`) and full
-  (`0x7FFFFFFF`) after every byte change, so a TE effect there returns at unity and centre. Only the LFO (targets
+  (`0x7FFFFFFF`) at every sequencer tick, so a TE effect there returns at unity and centre. Only the LFO (targets
   pan 192–223 and level 224–255, on the per-block copy) moves them, and briefly a note on the FX track (the note
   latch writes all 18 words from the bytes; they glide back to the pinned targets) [code; TE's guide]. An effect
   still applies TE's balance × level × `gain`: that is how the LFO reaches its return. **Tape** gets its smoothed
   bytes (no LFO, no pinning): pan and level apply as the effect applies them. **Master** gets its smoothed bytes
   too (no LFO), with `gain` 1.0; TE's chorus reads P1 only.
-- **LFO on FX1/FX2**: every target rewrites the per-block copy `renderFX` gets, so an effect can read the attack word
+- **LFO on FX1/FX2**: a note on the FX track (not 255) restarts it after `onNoteOn` ([§ LFO](#lfo)). Every target
+  rewrites the per-block copy `renderFX` gets, so an effect can read the attack word
   (`params[2]`, target 128–159; no page edits it on FX tracks) as a free modulation source; the **pitch** target's word
   only reaches instrument voices (`Voice::render`), so on an FX track it changes nothing [inferred; `engines/rebound`
   v5 reads attack, unheard]. The LFO moves a word from its value in proportion ([§ LFO](#lfo)): from the byte 0 a
@@ -423,25 +464,32 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
   no balance can take it as a two-way modulation source (`engines/rebound` v11, for its time). Attack keeps whatever a
   pattern stored (no page edits it), 0 in most: a negative depth has nothing to move.
 - **Bend**: MIDI pitch bend on an FX track's channel reaches `renderFX` as `pitchBend`, the same signed word as an
-  instrument's ±200 cents (full ≈ ±1.0); the UI has no bend for FX tracks. dist and crush read it [code; the exact
-  MIDI scaling is not decoded].
+  instrument's ±200 cents: `sat(1.05·(v − 8192)/8192)` for the 14-bit value `v`, so ±1.0 in the wheel's last 2.4 %
+  [code app `Sequencer::pitchBend`; the device's `0x80107fe0` multiply is very likely the same, inferred]. The
+  global channel bends tracks 1–8 only, never an effect; the UI has no bend for FX tracks. delay, reverb, dist and
+  crush read it; fdnreverb, chorus2 and the master chorus don't [code].
 - **Slot lists**: the OP-Z offers FX1 delay, reverb, dist, crush, fdnreverb, chorus2 and FX2 the same without delay
-  (delay's 2 MB request only fits FX1's pool). Picking a plug applies its preset slot 0 index 0 when the pattern
-  has no stored sound for it ([content.md](content.md)); chorus2 has no preset, so it keeps the pattern's bytes
-  [inferred].
+  (delay's 2 MB request only fits FX1's pool). Picking a plug recalls the pattern's stored sound for it, else
+  applies its preset slot 0 index 0 (from the OS's `plugPresets.dat`; [content.md](content.md)) but pan and level;
+  chorus2 has no preset and gets the OS's fallback bytes: on FX1 P1 127, P2 127, filter 127, resonance 0, level 255,
+  **dry level 0**, LFO off; on FX2 P1 179, P2 0 [code: table `0x81018F30`; code app `PatternContainer::applyPreset`].
+  The switch then sends note 255 (no LFO restart).
 
 - **delay** (FX1, plug 34) [code, emulated]: one mono line (2 MB, 11.9 s), integer read; the tap goes through a
   one-pole low-pass (**P2**: `k_lp_table[34 + (P2 >> 25) + (P2 >> 26)]`, 117 Hz at 0 … flat at 255); that filtered
   tap is the output and, × **P1/2**, the feedback, written through `1.5y − 0.5y³` (repeats ×0.75·P1, −2.5 dB at
-  P1 255). **No time knob**: the delay is the track's FX timing (sequencer key 2; notes 53–76 on the FX track set it
-  and key 3) at the tempo (key 4): white keys 1/128 … 4 bars, black keys 1–10 sixteenths; bend shifts the tempo ±64
-  BPM. Changes glide over ~0.37 s. The buffer is never cleared: the output stays muted until the line was written
+  P1 255). **No time knob**: the delay is the track's FX timing (sequencer key 2; notes 53–76 on the FX track set it,
+  every note key 3) at the tempo (key 4): white keys 1/128 … 4 bars, black keys 1–10 sixteenths; bend adds
+  `bend >> 25` BPM (−64…+63) before the 40–220 clamp (3/16 at 120 BPM: 375 ms, 246 ms full up, 804 ms full down).
+  Changes glide over ~0.37 s. The buffer is never cleared: the output stays muted until the line was written
   once, but stale audio leaks through the feedback.
 - **reverb** (FX2, plug 35) [code, emulated]: nine two-tap feedback combs in three groups (9–156 ms), each damped
   by a one-pole (~6 kHz) and fed back × **P1²** (RT60 ≈ 0.5 s at byte 179, 1.6 s at 240, near freeze at 255);
   **P2** sets an input high-pass (16 Hz at 0, 99 Hz at 127, 720 Hz at 255) and the level of a mono early-tap sum
-  added to both channels; slow low-frequency cancellation loops; a fixed ±1 stereo matrix. Bend is a tone control.
-  `memRequest` 114 KB, cleared in `init`.
+  added to both channels; slow low-frequency cancellation loops; a fixed ±1 stereo matrix. Bend is a tone control:
+  down darkens the damping, `k_lp_table[101 + min(bend >> 26, −1)]` (6 kHz → 0.94 kHz), up raises the loops' corner,
+  `k_lp_table[10 + max(bend >> 25, 0)]` (28 Hz → 1.2 kHz) [code `0x81beb142`]. `memRequest` 114 KB, cleared in
+  `init`.
 - **fdnreverb** (plug 43, "the second reverb"; FX2 slot 4 and FX1 slot 5 on the user's unit, FX2 in most of their
   projects) [code, emulated: a bit-exact model of `renderFX` matched the interpreter on 47,000 random samples]:
   - **Input**: `x = (L + R) × 0.1/g`, then a one-pole high-pass `y = c·(y₁ + x − x₁)` whose pole and gain are
@@ -481,8 +529,10 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
   - **P1 = drive**: per-stage gain ×1 … ×2, asymmetry 0 … 0.5, the output trimmed by `1 − 0.75·P1` (−12 dB at 255).
     Small-signal gain at 1 kHz: +0.1 dB (P1 0), +10.9 dB (128), +16.7 dB (255). **P1 0 is not clean**: a −12 dBFS
     sine comes out at −9.3 dBFS rms with 8.5 % THD (odd).
-  - **P2 = a two-part tone knob**: 0–128 opens the 4-stage low-pass from about 170 Hz to 7.6 kHz (−3 dB); above 128
-    it stays open and the DC blockers rise into a low cut, 21 Hz → 196 Hz at 255. TE's preset sits at 127.
+  - **P2 = a two-part tone knob**: 0–128 opens the four stages' low-passes (their small-signal −3 dB band, with the
+    DC blockers: 25–145 Hz at 0, 30–800 Hz at 64, 31 Hz–4.7 kHz at 127, 32 Hz–5.0 kHz at 128); above 128 it stays
+    open and the DC blockers rise into a low cut, 94 Hz at 160, 154 Hz at 192, 268 Hz at 255. TE's preset sits at
+    127 [num].
   - **Bend**: up adds `bend·x'` (this channel's shaped signal, brighter); down subtracts `|bend|·x'` of the **other**
     channel (with L = R it cancels: −31 dB at full bend down).
   - Reads P1, P2, pan, level, bend and `gain` each block, no smoothing (P1/P2 jumps zipper). No `memRequest` write
@@ -509,10 +559,12 @@ the FX track). No TE effect reads params 2–9 or 13–17. Chorus (master) is th
     value within one block. From the middle up it is a heavy, vibrato-like doubler (±43 cents at 128/128).
   - Outputs **cross-mixed and inverted**: `L = −(0.126·A + 0.874·B)`, `R = −(0.874·A + 0.126·B)` (each output is
     mostly the other input). Wet only, no feedback; +4 dB on the cross path at 2–5 kHz, −20 dBFS noise in →
-    −17.4 dBFS out, L/R correlation 0.28 for any input. At depth ≈ 1 the delay touches 0 and TE's read picks the
-    line's oldest sample (a click at the bottom of each sweep; zoon's model keeps at least one sample).
+    −17.4 dBFS out, L/R correlation 0.28 for any input. At depth ≈ 1 (P2 255; 254 still keeps 5.6 samples) the
+    delay touches 0 and the read blends into the line's oldest sample, 93 ms old: for ~165 samples at the bottom of
+    each line's sweep, twice per LFO cycle (zoon's model does the same).
   - Reads P1, P2, pan, level and `gain`; not bend. `memRequest` 32 KB (both lines), cleared in `init` with the
-    48-byte state. **No TE preset**; the user's one use is P1 20, P2 255, dry level 255.
+    48-byte state. **No TE preset** (the OS's fallback bytes above); the user's one use is P1 20, P2 255, dry level
+    255.
 - **Flag `0x01`** (dist, crush, tapetwo) [code]: read only by the project upgrade to 73.4 (`0x80112340`): every
   older project gets FX1/FX2 byte 12 (dry level) in all 16 patterns set to 0 if that FX's plug has the flag, else
   255. Nothing else reads it (not the mixer, the engine switch, note-on or the UI); dist and crush arrive as
@@ -536,7 +588,8 @@ tape 2 MB (`+0x240000`), master 16 KB (`+0x440000`); `init`'s `mem` is the track
   start also clears `0x577e`.
 - The memset runs in the sequencer task, interrupts not masked: effects go on rendering while it zeroes their pools
   front to back (FX1 first, FX2 2 MB in), over many blocks; no `init`, no `onNoteOn`. TE's effects keep their
-  control state in the ≤ 200-byte state and only audio in the pool: it kills their tails, nothing else.
+  control state in the ≤ 200-byte state and mostly audio in the pool (fdnreverb keeps its pre-delay index and filter
+  states at the pool's end: harmless at 0): it kills their tails, nothing else.
 - `space` v10 kept its line pointers at the start of its pool: on the render after it restarted from the zeroed
   record, it stored to address 0 (`ADI_EXC_DATA_CPLB_MISS`, `DCPLB_FAULT_ADDR` 0, RETX in slot 11; a reboot after
   a double STOP press, 2026-11-24) [proven].
@@ -556,7 +609,7 @@ effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R
   signal as its FX sends) × `(1 − module send)` at **full level** into the tape bus; unmarked tracks send nothing.
   The external input (track 13) has its own tape send. The tape input itself is never ducked.
 - **Call** (`0x80119536`, after the timed instrument stage, before FX1 and FX2): `renderFX(params, bend, state, in,
-  out, gain)` with track 10's **smoothed** words (`Synth+0x45d0`, no LFO, no pinning), the FX record's bend
+  out, gain)` with track 10's **smoothed** words (`0x11900904 + 10·0x48`, no LFO, no pinning), the FX record's bend
   (`+0xd8`), its state (`+0x10`, 200 B), the tape bus, a separate `out` and `gain` = track 10's gain × mute. The FX
   wrapper (`0x8012ce7a`) skips the call when the record has no plug. Cost: like FX1/FX2, untimed (never killed),
   inside the 580,499-cycle block ([engines.md](engines.md#cpu-budget)).
@@ -566,9 +619,16 @@ effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R
 - **Ducker** (`sequencerSetValue(1, v)`, Q31, stored at `Synth+0x56a0`; FX1/FX2's `+0x5698`/`+0x569c` are their own
   `1 − dry level`, written by the mixer): every marked track's **dry bus and FX1/FX2 sends** are scaled by
   `1 − v` (saturating: `v ≤ 0` ducks nothing, it never boosts). It is read at the start of each block's track loop,
-  before the tape renders: **a value set in block N acts from block N + 1**, as a constant for that block (the
-  per-sample ramp there is the track's gain, not the ducker) [code `0x80118a02`]. So a "replace" effect outputs
-  `in × e × g(t)` with `e` the ducker it set one block earlier: the marked tracks then sound `in·(1 − e + e·g)`.
+  before the tape renders: **a value set in block N acts from block N + 1** [code `0x80118a02`]: on the FX sends as
+  a constant for that block, on the dry bus inside the bus gain's ramp, which reaches `keep1·keep2·(1 − v)·mute`
+  linearly across block N + 1 [code `0x80118b16`]. So a "replace" effect outputs `in × e × g(t)` with `e` the ducker
+  it set one block earlier: the marked tracks then sound `in·(1 − e + e·g)`, except in a block where `e` changes,
+  where the dry part still ramps from the old value (a jump from 0 to 1 sums to `in·(2 − i/64)`, up to +6 dB for
+  64 frames, if the output follows at once: keep the ducker's steps small, or ramp the output across that block as
+  the OS ramps the dry).
+  - **Key 1 is the tape's ducker whatever track writes it** (`0x8010990c` passes track 10): an effect on FX1, FX2 or
+    master that writes it ducks the tape-marked tracks too, and wins over the tape's write (it renders later in the
+    block) [code].
   - **Reset only at boot** (`0x80117ce4`, from `0x8002de54`): not on a plug switch, a pattern change or stop. An
     engine that ducks and is then replaced by one that never writes the ducker leaves the marked tracks ducked
     until the OP-Z restarts. **Every tape engine writes it every block** (0 if it only adds).
@@ -638,11 +698,13 @@ effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R
     instance), re-seeded by every `init`.
 - **Filter** (master bytes 8/9, no LFO) and **DC blocker** on the main mix; the **bounce tap** (recordings) is here.
 - **Compressor** (`FUN_11a01254`): a moving average of the peak excess over 255 frames, attack/release one-pole
-  (release ≈ 13.03 s / BPM, clamped at 180 BPM), gain `1 − 4·amt·env`, no make-up; its threshold follows itself so
-  that the held gain reduction settles at the mixer's **punch** level (byte 514 of the project). `amt` and attack are
-  the master's bytes 14 and 15 (182 and 232 in every project seen) [code].
+  (release ≈ 13.03 s / BPM, clamped at 180 BPM), gain `1 − 4·amt·env`, no make-up; its threshold follows itself
+  (no floor) so that the held gain reduction settles at the mixer's **punch** level (byte 514 of the project). `amt`
+  and attack are the master's bytes 14 and 15 (182 and 232 in every project seen), read from **layer 1's** words
+  (the pattern's stored sound, not the sequencer's step-locked copy the master plug and filter get) [code
+  `0x11900904 + 0x480 + 0x7d0`, `0x7d4`].
 - **Master level and drive**: `y = (1 + 3v²)·x` with `v` the mixer's master level (×1 … ×4, +12 dB), then
-  `(1 − d)·y + d·(1.5y − 0.5y³)` with `d` = master P2 [code].
+  `(1 − d)·y + d·(1.5y − 0.5y³)` with `d` = master P2, layer 1's too (`+0x79c`) [code].
 - **Volume knob** (interrupt): linear, ramped; the output stays 32-bit Q31 (SPORT slot 32 bits) [code].
 
 ## The engine contract
@@ -683,8 +745,13 @@ the OS (byte 12 of the FX track). A send-style preset keeps byte 12 at 255. On t
 ## What opzsim models
 
 `dev/sim` reproduces this in our own C. Every render runs the engine-facing model: exact envelope tables and stage
-machine, LFO, voices and note styles, portamento, and the arpeggiator on the arp track (without swing, step
-components or parameter locks). A scenario with `chain on` (or `opzsim --chain`) adds the chain after the
-engines: track filter, DC blockers, gains, sends, buses, zoon's own delay (FX1) and fdn reverb (FX2; or its
-reverb, `fx2 reverb`) with TE's parameter behaviour, and the master stage. Engine-only renders (the default) stay
-the golden basis. See [dev/sim/README.md](../sim/README.md).
+machine, the exact parameter words, LFO (the OS's random seed, FX-track notes restarting FX1/FX2's), voices and note
+styles (one voice layer; `key` lines are live keys, for the legato return), portamento and vibrato in whole cents,
+and the arpeggiator on the arp track (with the project's swing; without step components, parameter locks or the
+transport ending its notes). A scenario with `chain on` (or `opzsim --chain`) adds the chain after the engines:
+track filter (TE's edge columns), DC blockers, gains, sends, buses, the tape ducker (any track's, ramped on the dry
+bus), zoon's own delay (FX1) and fdn reverb (FX2; or reverb, dist, crush, chorus2) with TE's parameter behaviour,
+bend and notes on their track, and the master stage. Not modelled: the second voice layer, track gain bytes and
+mutes (FX returns at gain 1), the module and the external input, the overload killer, the delay's muted start, and
+an unwritten FX `out` (an error instead). Engine-only renders (the default) stay the golden basis. See
+[dev/sim/README.md](../sim/README.md).
