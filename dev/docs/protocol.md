@@ -28,9 +28,9 @@ the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth
 | Pairing | **Press** the Bluetooth button under the OP-Z: it advertises (light flashes blue) unless a central is connected. **Hold** it: it drops the connected central, then advertises [code `0x801308d4`]. One central at a time: a Mac connected in Audio MIDI Setup, or TE's app, keeps it |
 | Host → OP-Z | The OS appends each packet's bytes and, when a packet **ends** with `F7`, drops the byte before it (the timestamp) and handles the message [code `0x801308d4`]. So **every SysEx starts its own packet, and `timestamp F7` close it in the same packet**; a SysEx start while one is open logs "sysexpos should be 0". Its buffer is 4 KB with no bounds check: zoon's largest message is ~260 B |
 | OP-Z → host | Each message as `header timestamp message`, **no timestamp before `F7`**; messages over 510 B are dropped ("Ble message too big"); MIDI clock only when its setting is on [code `0x801300bc`]. How the radio cuts long messages to the MTU is [inferred] (a header on each continuation) |
-| Packet size | 20 B (default ATT MTU 23 less 3), or the browser's `maxWriteWithoutResponseSize` when it has one, capped at 244 (the nRF52832's 247 MTU less 3) |
-| Pacing | One write at a time. A push holds the next `$53` while more than ~one part is still queued (`SEND_BACKLOG`, 320 B), so a keep-alive never waits long (the session ends ~6 s after the last one; without the hold, a 2 KB/s link delayed them ~5 s in the tests). A pull's "stream paused" limit grows to 4× the usual gap between parts |
-| Speed | A full backup with the 10 projects: a bit under 5 minutes, about as over USB [proven 2026-11-29]. Engine installs: a few minutes for two, untimed [proven 2026-11-27] |
+| Packet size | **Up to 240 B**, what TE's own app writes [code, Android app 1.3.3]. The ATT MTU is one value for both directions, so zoon writes packets as large as the largest notification received (the OP-Z's file parts arrive in notifications of at least 240 B on Chrome desktop [proven 2026-12-02]), or as Chrome 160's `BluetoothRemoteGATTServer.maxWriteWithoutResponseSize` says, capped at 240; 20 B (default ATT MTU 23 less 3) until either is known. Before 2026-12-02 zoon read that size from the characteristic, where no browser has it, and wrote 20 B |
+| Pacing | One write at a time. A push holds the next `$53` while more than ~one part is still queued (`SEND_BACKLOG`, 320 B), so a keep-alive never waits long (the session ends ~6 s after the last one; without the hold, a 2 KB/s link delayed them ~5 s in the tests); the gap between parts follows the OP-Z's lag ([push pacing](#file-service-session)). A pull's "stream paused" limit grows to 4× the usual gap between parts |
+| Speed | A full backup with the 10 projects: a bit under 5 minutes, about as over USB [proven 2026-11-29]; a project pull takes 22 s over USB [proven 2026-12-02]. An engine install (bonze, 19 KB) at 240-byte packets: the push 1.65 s, the whole install ~32 s, 26 s of it waiting out [reopened sessions](#file-service-session) [proven 2026-12-02]; since then one session per operation and resumed bindings |
 
 ## Message ids
 
@@ -38,13 +38,13 @@ the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth
 |---|---|---|---|
 | `$00` | host→ | `u16 BE client id, u8 6` | StateSync hello (protocol 6); also part of the file-service keep-alive |
 | `$01` | →host | — | Hello ack |
-| `$51` | host→ | `u16 server id` | Advertise a file server |
-| `$34` | →host | `u16 client id, u32 state CRC` | Server accepted. The device's client state is crc32 of `plugs.json` then `slotConfiguration.json` [code `FUN_8012bd30`; the fakes send it here] |
-| `$52` | host→ | `u16 server id, u8 sync-active` | 1 = start a sync job (push), 0 = idle/pull; re-sent as keep-alive |
+| `$51` | host→ | `u16 server id` | Advertise a file server; answered (`$34`) **only while no server is bound** [code `0x80126e4c`] |
+| `$34` | →host | `u16 client id, u32 state CRC` | Server accepted. The device's client state is crc32 of `plugs.json` then `slotConfiguration.json` [code `FUN_8012bd30`; app `calcClientStateCRC`; the fakes send it here] |
+| `$52` | host→ | `u16 server id, u8 sync-active` | 1 = start a sync job (push), 0 = idle/pull, and ends a sync in progress (nothing written); re-sent as keep-alive. **Binds an unbound OP-Z to the sender**; ignored from another server while one is bound [code `0x80127230`] |
 | `$35` | both | `u16 id, u32 file id, u16 first part` | Request a file from part *n* (host→ for pulls with its server id; OP-Z→ during a push with its client id) |
 | `$53` | both | `u16 sender id, u32 file id, u16 part, u8 last (1/0), zlib stream of ≤ 200 raw bytes` | One file part |
-| `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress, **every 200 ms** while syncing: status `1 + bytes received × 127 / bytes listed` (can read 127 just before the last part lands), value = **the part of the current file it expects next** (back to 0 at each file); **127 = done** (queue empty); 255 = state CRC (every 1 s when not syncing) [code `0x8012702c`, `0x8012712c`, `0x8012bb00`, `0x8012c4bc`] |
-| `$55` | host→ | `u16 server id` | Close the file server; a sync in progress ends with nothing written [code `0x80127338`] |
+| `$33` | →host | `u16 client id, u8 status, u32 value` | Push progress, **every 200 ms** while syncing: status `1 + bytes received × 127 / bytes listed` (can read 127 just before the last part lands), value = **the part of the current file it expects next** (back to 0 at each file); **127 = done** (queue empty); 255 = state CRC, every 1 s while bound and not syncing [code `0x8012702c`, `0x8012712c`, `0x8012bb00`, `0x8012c4bc`] |
+| `$55` | host→ | `u16 server id` | Close: a sync in progress ends with nothing written, **the binding stays**; from the bound server only [code `0x80127338`] |
 | `$62` | host→ | `~(len + 2) & 0x7F` (check byte, text and `F7` counted), ASCII | Hidden text command ([device.md](device.md#hidden-sysex-text-commands)) |
 | `$02` `$07` `$08` `$09` `$0A` `$0B` `$0C` `$0E` | | | StateSync, [below](#statesync) |
 | `$11 $14 $03 $04` | →host | not decoded | Sent in the StateSync opening burst |
@@ -54,24 +54,28 @@ the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth
 
 ```text
 open : $00 hello + $51 advertise                    → $34 (client id, state CRC)
+       (or, bound to this host: $52 0               → idle $33 255 (client id, state CRC))
 pull : $52 (active 0), $35 (file id, part n)        → $53 parts, auto-advancing to the last
 push : $52 (active 1)                               → $35 for syncjob.json (id 2), then for each file it wants
        host $53 parts                               ← $33 progress every 200 ms, $35 again for a part missing
                                                       after 1 s, $33 127 done
-close: $52 (active 0), $55
+close: $52 (active 0), $55                            (the OP-Z stays bound for 6 s)
 ```
 
 | Step | Initial values (pacing and completion checked by zoon against the firmware) |
 |---|---|
 | Server id | `0x4242` (any u16) |
-| Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 30 s ("normal mode? TE app closed?") |
+| **Binding** | The OP-Z serves one server at a time. The first `$52` binds it to the sender; `$51` gets a `$34` only while unbound; `$55` ends a sync, not the binding; the binding ends **6 s after the bound server's last `$52`** [code `0x80126e4c`, `0x80127230`, `0x80127338`, `0x80127168`; TE's Android app 1.3.3 has the same client]. A session opened right after another therefore waited 6.1–6.5 s (5 adverts) for the old binding to lapse [proven 2026-12-02]. zoon resumes instead: within 5 s of closing a session, the next open sends one `$52` with its advert and takes the client's idle `$33` (status 255, same client id) as open, in ≤ 1 s. Only one `$52`, and only for a binding this host made: repeated, it would keep alive a binding that is not its own (another host on the same id, a page reloaded within 6 s), which then waits it out as before |
+| Open | send hello + `$51`; **re-advertise `$51` every 1.5 s**; poll 0.25 s; give up after 10 s ("normal mode? TE app closed?"); drop messages queued since the last session first (old idle `$33`s) |
 | **Keep-alive** | every **1.0 s**: `$00` hello + `$52` (current sync-active). Both sessions expire after ~6 s without it |
-| Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** (or 4× the usual gap between parts, on a slow link) after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]); cap 12 MB |
-| Push pacing | ≥ 10 ms between `$53`; 20 ms with ≥ 17 parts in flight, 50 ms with ≥ 33; max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18) |
-| **Completion** | on `$33` 127: once every requested part is out, set sync-active 0 (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped). Give up after 15 s **without forward progress** (a new file or a later part asked for, a higher `$33` value or status): a stalled device keeps re-asking and reporting the same progress |
+| **One session per operation** | An install, a slot map or project write with its read-back and rollback, and the ten projects of a backup each run in one session |
+| **Settings cache** | The state CRC (`$34`, or the idle `$33` 255) is crc32 of `plugs.json` then `slotConfiguration.json` [code `FUN_8012bd30`, app `calcClientStateCRC`]. zoon does not pull them again while it equals the CRC of the files it read last on this connection, as TE's app does (it asks for both only when the CRC differs, app `FileServer::requestClientState`); read-backs after a write always pull. The OP-Z recomputes it at each binding, after each sync job, and after the on-device plug changes it flags (a sampler recording; a plug removed with its sample) [code: flag set at `0x80129f28`, `0x8012a136`, recomputed at `0x80127208`, `0x801272f2`, `0x80127cd8`]; whether it matches the files on hardware is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth); a restart drops the connection and the cache with it |
+| Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** (or 4× the usual gap between parts, on a slow link) after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]), or for a served id (0, 1, 3–12) a timeout ("stopped answering"); cap 12 MB |
+| **Push pacing** | TE's host controller [code, Android app 1.3.3 `FileServer::onClientHeartbeat`, `FileSync::update`]: start 10 ms between `$53`; on each `$33` while a file is being sent, lag = parts sent − the `$33` value: under 10 → 1 ms less (zoon floor 5 ms, TE's file thread tick), 10–20 hold, 21–50 → 10 ms more (cap 200 ms), over 50 → back to the part the OP-Z expects, 1 s pause, 10 ms more; no `$33` for 2 s while sending → hold. Max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18). zoon's fixed 10/20/50 ms steps (until 2026-12-02) held a Bluetooth push to ~59 parts/s |
+| **Completion** | on `$33` 127: once every requested part is out, set sync-active 0 (so keep-alives can't start a second sync), then finish when every requested file was sent, or after a **2 s grace** (files it skipped). **15 s without forward progress** (a new file or a later part asked for, a higher `$33` value or status): a stalled device keeps re-asking and reporting the same progress. Then the job is ended (`$52` 0: nothing written) and served again a second later, **3 tries** in all, as TE's app does (`FileSyncTask`: 3 retries); files a finished try wrote are skipped by their CRC |
 
 Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty
-files are not supported. A project (342,848 B) is ~1,715 parts; ~10–15 s each way over USB [inferred from H-P1].
+files are not supported. A project (342,848 B) is ~1,715 parts; a pull takes 22 s over USB [proven 2026-12-02].
 
 ## File ids and the read whitelist
 

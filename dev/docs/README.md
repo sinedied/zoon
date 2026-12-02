@@ -34,7 +34,7 @@ Every non-obvious claim carries one. Never upgrade a label without new evidence.
 | Label | Meaning |
 |---|---|
 | **[proven]** | Observed on a real OP-Z (hardware-tested) or measured by a test |
-| **[code]** | Read from firmware analysis (device `opz.ldr`/`bootloader.ldr` or TE's desktop app, which shares the source); addresses are 1.2.45 device addresses unless marked *app* |
+| **[code]** | Read from firmware analysis (device `opz.ldr`/`bootloader.ldr`, or TE's desktop or Android app, which share the source); addresses are 1.2.45 device addresses unless marked *app* |
 | **[notes]** | From the [opz-firmware-notes](https://github.com/ioma8/opz-firmware-notes) project (some device-proven by them, not by us) |
 | **[manual]** | TE's OP-Z user guide for 1.2.45, page given as *p.N* |
 | **[inferred]** | A reasoned conclusion, not tested |

@@ -11,7 +11,9 @@ Hardware, storage, boot modes, hidden commands, signal flow and recovery. Labels
 | Cypress **PSoC 5LP** (Cortex-M0) | `SnakeKeyboardModule_*.cyacd` | Power, USB-PD, charger, key matrix, LEDs | Power knob is a PSoC request the OS must answer (Q-33) |
 
 OS: uC/OS-III tasks (`main_task`, `sequencer_task`, `filemanager_task`, …), SMX USB stack, hot code in L1. TE's
-desktop app (`SnakePlugin`) is the same C++ source with symbols: the best reference for host behaviour [code].
+desktop app (`SnakePlugin`) is the same C++ source with symbols: the best reference for host behaviour [code]. So is
+the Android app's `libSnakePlugin.so` (1.3.3, Unity; its BLE-MIDI layer is Java): TE's own file-service host (pacing,
+retries, the state-CRC cache) and its Bluetooth packet size ([protocol.md](protocol.md)).
 CPU: 64-frame blocks at 44.1 kHz = **580,499 cycles per block** for everything [code].
 
 ## Tracks
