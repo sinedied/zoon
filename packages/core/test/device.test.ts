@@ -6,7 +6,7 @@ import { OpzConflictError, OpzRefusedError, OpzVerifyError } from "../src/errors
 import { DEMO_USER_SAMPLES, userSamplePlugId } from "../src/fake/demo.ts";
 import { projectPath, setTrackPlug } from "../src/formats/project.ts";
 import { SLOT_CONFIGURATION, serializeSlotMap, setCell } from "../src/formats/settings.ts";
-import { bundle, rejection, rig } from "./helpers.ts";
+import { addForeignEngine, bundle, rejection, rig } from "./helpers.ts";
 
 describe("Opz reads", () => {
   it("reads settings, a project and the active project", async () => {
@@ -46,6 +46,33 @@ describe("Opz reads", () => {
     clock.advance(5.5); // past the window: the binding may be gone, so the advert path, without a $52 to keep it
     await opz.readSettings();
     expect(logs.filter((l) => l.includes("session open")).at(-1)).toMatch(/advert/);
+  });
+
+  it("reads the settings again only when the OP-Z's state CRC says they changed", async () => {
+    const r = rig();
+    const { fake, opz, logs } = r;
+    const pulls = () => logs.filter((l) => l.includes("pulled settings/")).length;
+    await opz.readSettings();
+    expect(pulls()).toBe(2);
+    const again = await opz.readSettings();
+    expect(pulls()).toBe(2);
+    expect(logs.some((l) => l.includes("settings unchanged"))).toBe(true);
+    expect(bytesEqual(again.plugs, fake.files.get("settings/plugs.json")!)).toBe(true);
+    addForeignEngine(r); // another app changed plugs.json
+    const changed = await opz.readSettings();
+    expect(pulls()).toBe(4);
+    expect(changed.plugsFile.plugs.some((p) => p.id === 61000)).toBe(true);
+  });
+
+  it("installs in one session, the read-back always pulled", async () => {
+    const { opz, logs, clock } = rig();
+    await opz.readSettings();
+    const start = clock.now();
+    await opz.install([bundle("cached")]);
+    expect(logs.filter((l) => l.includes("session open"))).toHaveLength(2);
+    expect(logs.some((l) => l.includes("settings unchanged"))).toBe(true);
+    expect(logs.filter((l) => l.includes("pulled settings/"))).toHaveLength(4);
+    expect(clock.now() - start).toBeLessThan(6);
   });
 });
 
@@ -95,15 +122,16 @@ describe("Opz.writeSlotMap", () => {
   });
 
   it("rolls back when the read-back differs", async () => {
-    const { fake, opz } = rig();
+    const { fake, opz, logs } = rig();
     const s = await opz.readSettings();
     fake.inject({
       kind: "corrupt-read",
       path: SLOT_CONFIGURATION,
-      skip: 1, // the check before the write reads it as it is
       transform: (d) => utf8(fromUtf8(d).replace('"id":33,"slot":9', '"id":34,"slot":9')),
     });
     const e = await rejection(opz.writeSlotMap(setCell(s.slotMap, 8, 9, 33), s.slotConfiguration));
+    // the check before the write took the settings just read (same state CRC): the read-back is the first pull
+    expect(logs.some((l) => l.includes("settings unchanged"))).toBe(true);
     expect(e).toBeInstanceOf(OpzVerifyError);
     expect((e as OpzVerifyError).deviceChange).toBe("rolled-back");
     expect(e.message).toMatch(/previous one was put back/);

@@ -43,10 +43,11 @@ export async function quickBackup(opz: Opz, options: QuickBackupOptions): Promis
     [SLOT_CONFIGURATION, settings.slotConfiguration],
     [PLUGS, settings.plugs],
   ]);
-  for (let n = 1; n <= projectCount; n++) {
-    files.set(projectPath(n), await opz.readProject(n, progress));
-    progress?.({ phase: "backup", done: 1 + n, total });
-  }
+  const numbers = Array.from({ length: projectCount }, (_, i) => i + 1);
+  const projects = await opz.readProjects(numbers, progress, (n) =>
+    progress?.({ phase: "backup", done: 1 + n, total }),
+  );
+  for (const [n, data] of projects) files.set(projectPath(n), data);
   const warnings: string[] = [];
   const used = new Set(settings.slotMap.tracks.flatMap((t) => t.packs.map((p) => p.id)));
   for (const plug of settings.plugsFile.plugs) {

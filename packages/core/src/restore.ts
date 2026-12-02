@@ -59,8 +59,8 @@ export interface SlotCellChange {
 export async function readSnapshot(opz: Opz, onProgress?: ProgressFn): Promise<DeviceSnapshot> {
   const active = await opz.readActive();
   const settings = await opz.readSettings(onProgress);
-  const projects = new Map<number, Uint8Array>();
-  for (let n = 1; n <= PROJECT_COUNT; n++) projects.set(n, await opz.readProject(n, onProgress));
+  const numbers = Array.from({ length: PROJECT_COUNT }, (_, i) => i + 1);
+  const projects = await opz.readProjects(numbers, onProgress);
   return { settings, projects, active };
 }
 

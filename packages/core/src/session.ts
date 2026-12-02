@@ -452,7 +452,8 @@ export class FileSession {
           return data;
         }
       }
-      if (got.size === 0) {
+      // The OP-Z serves the settings and projects only; other ids get no answer at all.
+      if (got.size === 0 && !(fid <= 12 && fid !== SYNC_JOB_ID)) {
         throw new OpzProtocolError(`Your OP-Z does not share ${path} with this app. ${NOTHING_CHANGED}`, {
           deviceChange: "none",
         });
@@ -461,7 +462,9 @@ export class FileSession {
         retries += 1;
         if (retries >= 3) {
           throw new OpzTimeoutError(
-            `Your OP-Z stopped sending ${path} part way (part ${want} never came). ${NOTHING_CHANGED} Try again.`,
+            got.size === 0
+              ? `Your OP-Z stopped answering (${path} never came). ${NOTHING_CHANGED} Try again.`
+              : `Your OP-Z stopped sending ${path} part way (part ${want} never came). ${NOTHING_CHANGED} Try again.`,
           );
         }
       }

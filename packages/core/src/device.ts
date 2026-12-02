@@ -5,6 +5,7 @@
  */
 
 import { bytesEqual } from "./bytes.ts";
+import { crc32 } from "./crc32.ts";
 import type { EngineBundle } from "./engine/index.ts";
 import {
   afterWrite,
@@ -87,6 +88,14 @@ function slotLines(a: SlotMap, b: SlotMap): string[] {
  */
 const REBIND_WINDOW = 5;
 
+function hex8(value: number): string {
+  return value.toString(16).padStart(8, "0");
+}
+
+function deviceSettings(plugs: Uint8Array, slotConfiguration: Uint8Array): DeviceSettings {
+  return { slotConfiguration, plugs, slotMap: parseSlotMap(slotConfiguration), plugsFile: parsePlugs(plugs) };
+}
+
 export class Opz {
   readonly transport: Transport;
   readonly clock: Clock;
@@ -97,6 +106,8 @@ export class Opz {
   private nonce = 0;
   /** The client of the last file session and when it closed: the OP-Z stays bound to this host for 6 s. */
   private bound: { clientId: number; closedAt: number } | null = null;
+  /** The settings files this connection read last, and their state CRC. */
+  private cache: { crc: number; plugs: Uint8Array; slotConfiguration: Uint8Array } | null = null;
 
   constructor(transport: Transport, options: OpzOptions = {}) {
     this.transport = transport;
@@ -137,20 +148,47 @@ export class Opz {
     }
   }
 
-  private async settings(onProgress?: ProgressFn, phase = "read-settings"): Promise<DeviceSettings> {
+  /**
+   * Both settings files. Not pulled again while the session's state CRC (crc32 of plugs.json then
+   * slotConfiguration.json, which the OP-Z keeps and reports) is that of the files this connection read last, as TE's
+   * app does; `fresh` always pulls (a read-back after a write).
+   */
+  private async settings(
+    s: FileSession,
+    onProgress?: ProgressFn,
+    phase = "read-settings",
+    fresh = false,
+  ): Promise<DeviceSettings> {
+    const c = this.cache;
+    if (!fresh && c !== null && s.stateCrc === c.crc) {
+      this.log(`  settings unchanged (state CRC ${hex8(c.crc)}): not read again`);
+      for (const [file, data] of [
+        [PLUGS, c.plugs],
+        [SLOT_CONFIGURATION, c.slotConfiguration],
+      ] as const) {
+        onProgress?.({ phase, file, done: data.length, total: data.length });
+      }
+      return deviceSettings(c.plugs.slice(), c.slotConfiguration.slice());
+    }
     const progress = (p: FileProgress) => onProgress?.({ phase, ...p });
-    const [plugs, slotConfiguration] = await this.session(async (s) => [
-      await s.pull(PLUGS, { onProgress: progress }),
-      await s.pull(SLOT_CONFIGURATION, { onProgress: progress }),
-    ]);
-    return { slotConfiguration, plugs, slotMap: parseSlotMap(slotConfiguration), plugsFile: parsePlugs(plugs) };
+    const plugs = await s.pull(PLUGS, { onProgress: progress });
+    const slotConfiguration = await s.pull(SLOT_CONFIGURATION, { onProgress: progress });
+    const crc = crc32(slotConfiguration, crc32(plugs));
+    if (s.stateCrc !== null && s.stateCrc !== crc) {
+      this.log(`  state CRC ${hex8(s.stateCrc)} is not the settings' (${hex8(crc)})`);
+    }
+    this.cache = { crc, plugs: plugs.slice(), slotConfiguration: slotConfiguration.slice() };
+    return deviceSettings(plugs, slotConfiguration);
   }
 
-  private async project(n: number, onProgress?: ProgressFn, phase = "read-project"): Promise<Uint8Array> {
+  private async project(
+    s: FileSession,
+    n: number,
+    onProgress?: ProgressFn,
+    phase = "read-project",
+  ): Promise<Uint8Array> {
     const path = projectPath(n);
-    const data = await this.session((s) =>
-      s.pull(path, { expectedSize: PROJECT_SIZE, onProgress: (p) => onProgress?.({ phase, ...p }) }),
-    );
+    const data = await s.pull(path, { expectedSize: PROJECT_SIZE, onProgress: (p) => onProgress?.({ phase, ...p }) });
     if (data.length !== PROJECT_SIZE && data.length !== OLD_PROJECT_SIZE) {
       throw new OpzProtocolError(`Your OP-Z sent project ${n} with an unexpected size (${data.length} bytes).`, {
         deviceChange: "none",
@@ -160,14 +198,13 @@ export class Opz {
   }
 
   private async send(
+    s: FileSession,
     files: readonly UploadFile[],
     remove: readonly number[] = [],
     onProgress?: ProgressFn,
     phase = "write",
   ): Promise<PushResult> {
-    const result = await this.session((s) =>
-      s.push(files, { remove, onProgress: (p) => onProgress?.({ phase, ...p }) }),
-    );
+    const result = await s.push(files, { remove, onProgress: (p) => onProgress?.({ phase, ...p }) });
     this.log(
       `sync: sent ${result.requested.join(", ") || "nothing"}; unchanged ${result.skipped.join(", ") || "none"}`,
     );
@@ -176,13 +213,32 @@ export class Opz {
 
   /** Both settings files, raw and parsed. */
   readSettings(onProgress?: ProgressFn): Promise<DeviceSettings> {
-    return this.exclusive(() => this.settings(onProgress));
+    return this.exclusive(() => this.session((s) => this.settings(s, onProgress)));
   }
 
   /** Project n (1–10) as last saved on the OP-Z. */
   async readProject(n: number, onProgress?: ProgressFn): Promise<Uint8Array> {
     projectPath(n);
-    return this.exclusive(() => this.project(n, onProgress));
+    return this.exclusive(() => this.session((s) => this.project(s, n, onProgress)));
+  }
+
+  /** Several projects in one session, in the order given; `onEach` after each one is read. */
+  async readProjects(
+    numbers: readonly number[],
+    onProgress?: ProgressFn,
+    onEach?: (n: number) => void,
+  ): Promise<Map<number, Uint8Array>> {
+    for (const n of numbers) projectPath(n);
+    return this.exclusive(() =>
+      this.session(async (s) => {
+        const out = new Map<number, Uint8Array>();
+        for (const n of numbers) {
+          out.set(n, await this.project(s, n, onProgress));
+          onEach?.(n);
+        }
+        return out;
+      }),
+    );
   }
 
   /** The project and pattern open on the OP-Z, or null if it would not say. */
@@ -195,7 +251,7 @@ export class Opz {
     files: readonly UploadFile[],
     options: { remove?: readonly number[]; onProgress?: ProgressFn } = {},
   ): Promise<PushResult> {
-    return this.exclusive(() => this.send(files, options.remove, options.onProgress));
+    return this.exclusive(() => this.session((s) => this.send(s, files, options.remove, options.onProgress)));
   }
 
   /**
@@ -209,59 +265,61 @@ export class Opz {
     expected: Uint8Array,
     options: { onProgress?: ProgressFn; releaseSamples?: readonly number[] } = {},
   ): Promise<void> {
-    return this.exclusive(async () => {
-      const progress = options.onProgress;
-      const current = await this.settings(progress);
-      const base = parseSlotMap(expected);
-      if (!sameSlots(current.slotMap, base)) {
-        throw new OpzConflictError(
-          "The slots on your OP-Z changed since this app read them (on the device or in another app). " +
-            `${NOTHING_CHANGED} Read your OP-Z again, then retry.`,
-          { details: slotLines(base, current.slotMap) },
-        );
-      }
-      const problems = slotMapProblems(next, current.plugsFile, current.slotMap, {
-        release: new Set(options.releaseSamples ?? []),
-      });
-      if (problems.length) {
-        throw new OpzRefusedError(`This slot layout can't be written: ${problems.join(" ")} ${NOTHING_CHANGED}`, {
-          details: problems,
+    return this.exclusive(() =>
+      this.session(async (s) => {
+        const progress = options.onProgress;
+        const current = await this.settings(s, progress);
+        const base = parseSlotMap(expected);
+        if (!sameSlots(current.slotMap, base)) {
+          throw new OpzConflictError(
+            "The slots on your OP-Z changed since this app read them (on the device or in another app). " +
+              `${NOTHING_CHANGED} Read your OP-Z again, then retry.`,
+            { details: slotLines(base, current.slotMap) },
+          );
+        }
+        const problems = slotMapProblems(next, current.plugsFile, current.slotMap, {
+          release: new Set(options.releaseSamples ?? []),
         });
-      }
-      if (sameSlots(next, current.slotMap)) {
-        this.log("slot map: nothing to change");
-        return;
-      }
-      for (const line of slotLines(current.slotMap, next)) this.log(`plan: ${line}`);
-      await this.send([{ path: SLOT_CONFIGURATION, data: serializeSlotMap(next) }], [], progress);
-      const back = await this.confirm(
-        () => this.settings(progress, "verify"),
-        "The new slot layout was sent to your OP-Z, but it could not be read back to check it.",
-      );
-      if (sameSlots(back.slotMap, next)) {
-        this.log("slot map written and verified");
-        return;
-      }
-      const details = slotLines(next, back.slotMap).map((l) => `read back differs: ${l}`);
-      this.log("slot map read back differently: putting the previous one back");
-      const lead = "Your OP-Z did not take the new slot layout as written, and putting the previous one back failed.";
-      await this.confirm(
-        () => this.send([{ path: SLOT_CONFIGURATION, data: current.slotConfiguration }], [], progress, "rollback"),
-        lead,
-      );
-      const after = await this.confirm(() => this.settings(progress, "verify"), lead);
-      if (sameSlots(after.slotMap, current.slotMap)) {
-        throw new OpzVerifyError(
-          "Your OP-Z did not take the new slot layout, so the previous one was put back. Your OP-Z is as it was.",
-          { deviceChange: "rolled-back", details },
+        if (problems.length) {
+          throw new OpzRefusedError(`This slot layout can't be written: ${problems.join(" ")} ${NOTHING_CHANGED}`, {
+            details: problems,
+          });
+        }
+        if (sameSlots(next, current.slotMap)) {
+          this.log("slot map: nothing to change");
+          return;
+        }
+        for (const line of slotLines(current.slotMap, next)) this.log(`plan: ${line}`);
+        await this.send(s, [{ path: SLOT_CONFIGURATION, data: serializeSlotMap(next) }], [], progress);
+        const back = await this.confirm(
+          () => this.settings(s, progress, "verify", true),
+          "The new slot layout was sent to your OP-Z, but it could not be read back to check it.",
         );
-      }
-      throw new OpzVerifyError(
-        "Your OP-Z did not take the new slot layout, and putting the previous one back could not be confirmed. " +
-          "Check the slots on your OP-Z and restore your backup.",
-        { deviceChange: "unknown", details: [...details, ...slotLines(current.slotMap, after.slotMap)] },
-      );
-    });
+        if (sameSlots(back.slotMap, next)) {
+          this.log("slot map written and verified");
+          return;
+        }
+        const details = slotLines(next, back.slotMap).map((l) => `read back differs: ${l}`);
+        this.log("slot map read back differently: putting the previous one back");
+        const lead = "Your OP-Z did not take the new slot layout as written, and putting the previous one back failed.";
+        await this.confirm(
+          () => this.send(s, [{ path: SLOT_CONFIGURATION, data: current.slotConfiguration }], [], progress, "rollback"),
+          lead,
+        );
+        const after = await this.confirm(() => this.settings(s, progress, "verify", true), lead);
+        if (sameSlots(after.slotMap, current.slotMap)) {
+          throw new OpzVerifyError(
+            "Your OP-Z did not take the new slot layout, so the previous one was put back. Your OP-Z is as it was.",
+            { deviceChange: "rolled-back", details },
+          );
+        }
+        throw new OpzVerifyError(
+          "Your OP-Z did not take the new slot layout, and putting the previous one back could not be confirmed. " +
+            "Check the slots on your OP-Z and restore your backup.",
+          { deviceChange: "unknown", details: [...details, ...slotLines(current.slotMap, after.slotMap)] },
+        );
+      }),
+    );
   }
 
   /**
@@ -285,35 +343,37 @@ export class Opz {
           { details: problems },
         );
       }
-      const previous = await this.project(n, progress);
-      if (bytesEqual(previous, data)) {
-        this.log(`project ${n}: nothing to change`);
-        return;
-      }
-      await this.send([{ path, data }], [], progress);
-      const back = await this.confirm(
-        () => this.project(n, progress, "verify"),
-        `Project ${n} was sent to your OP-Z, but it could not be read back to check it.`,
-      );
-      if (bytesEqual(back, data)) {
-        this.log(`project ${n} written and verified`);
-        return;
-      }
-      this.log(`project ${n} read back differently: putting the previous one back`);
-      const lead = `Your OP-Z did not take project ${n} as written, and putting the previous version back failed.`;
-      await this.confirm(() => this.send([{ path, data: previous }], [], progress, "rollback"), lead);
-      const after = await this.confirm(() => this.project(n, progress, "verify"), lead);
-      if (bytesEqual(after, previous)) {
-        throw new OpzVerifyError(
-          `Your OP-Z did not take project ${n} as written, so the previous version was put back. Project ${n} is as it was.`,
-          { deviceChange: "rolled-back" },
+      return this.session(async (s) => {
+        const previous = await this.project(s, n, progress);
+        if (bytesEqual(previous, data)) {
+          this.log(`project ${n}: nothing to change`);
+          return;
+        }
+        await this.send(s, [{ path, data }], [], progress);
+        const back = await this.confirm(
+          () => this.project(s, n, progress, "verify"),
+          `Project ${n} was sent to your OP-Z, but it could not be read back to check it.`,
         );
-      }
-      throw new OpzVerifyError(
-        `Your OP-Z did not take project ${n} as written, and putting the previous version back could not be ` +
-          "confirmed. Restore it from your backup.",
-        { deviceChange: "unknown" },
-      );
+        if (bytesEqual(back, data)) {
+          this.log(`project ${n} written and verified`);
+          return;
+        }
+        this.log(`project ${n} read back differently: putting the previous one back`);
+        const lead = `Your OP-Z did not take project ${n} as written, and putting the previous version back failed.`;
+        await this.confirm(() => this.send(s, [{ path, data: previous }], [], progress, "rollback"), lead);
+        const after = await this.confirm(() => this.project(s, n, progress, "verify"), lead);
+        if (bytesEqual(after, previous)) {
+          throw new OpzVerifyError(
+            `Your OP-Z did not take project ${n} as written, so the previous version was put back. Project ${n} is as it was.`,
+            { deviceChange: "rolled-back" },
+          );
+        }
+        throw new OpzVerifyError(
+          `Your OP-Z did not take project ${n} as written, and putting the previous version back could not be ` +
+            "confirmed. Restore it from your backup.",
+          { deviceChange: "unknown" },
+        );
+      });
     });
   }
 
@@ -345,73 +405,76 @@ export class Opz {
       if (refusals.length) {
         throw new OpzRefusedError(`Can't install: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, { details: refusals });
       }
-      const current = await this.settings(options.onProgress);
-      const plugs = current.plugsFile;
-      const todo: EngineBundle[] = [];
-      const added: string[] = [];
-      const skipped: string[] = [];
-      let restartNeeded = false;
-      for (const b of bundles) {
-        const m = b.manifest;
-        const path = enginePath(m.name);
-        const deviceProblems = deviceInstallProblems(b, plugs);
-        refusals.push(...deviceProblems);
-        const registered = plugs.engines.find((e) => e.path === path);
-        const plug = plugs.plugs.find((p) => p.id === m.plug.id);
-        if (deviceProblems.length) continue;
-        if (plug && plug.version >= m.plug.version) {
-          if (registered?.version === m.engine_version && registered.memoryslot === m.memoryslot) {
-            skipped.push(m.name);
-            continue;
+      return this.session(async (s) => {
+        const current = await this.settings(s, options.onProgress);
+        const plugs = current.plugsFile;
+        const todo: EngineBundle[] = [];
+        const added: string[] = [];
+        const skipped: string[] = [];
+        let restartNeeded = false;
+        for (const b of bundles) {
+          const m = b.manifest;
+          const path = enginePath(m.name);
+          const deviceProblems = deviceInstallProblems(b, plugs);
+          refusals.push(...deviceProblems);
+          const registered = plugs.engines.find((e) => e.path === path);
+          const plug = plugs.plugs.find((p) => p.id === m.plug.id);
+          if (deviceProblems.length) continue;
+          if (plug && plug.version >= m.plug.version) {
+            if (registered?.version === m.engine_version && registered.memoryslot === m.memoryslot) {
+              skipped.push(m.name);
+              continue;
+            }
+            refusals.push(
+              `${m.name}: version ${plug.version} of plug ${m.plug.id} is on the OP-Z; a changed engine needs a higher plug version`,
+            );
           }
-          refusals.push(
-            `${m.name}: version ${plug.version} of plug ${m.plug.id} is on the OP-Z; a changed engine needs a higher plug version`,
+          if (registered && registered.version !== m.engine_version) restartNeeded = true;
+          if (!plug) added.push(m.name);
+          todo.push(b);
+        }
+        if (refusals.length) {
+          throw new OpzRefusedError(`Can't install: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, { details: refusals });
+        }
+        if (!todo.length) {
+          this.log(`install: already installed (${skipped.join(", ")})`);
+          return { installed: [], added: [], skipped, restartNeeded: false };
+        }
+        this.nonce += 1;
+        const patch = buildPatch(todo, { nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100) });
+        const files: UploadFile[] = [
+          ...todo.map((b) => ({ path: enginePath(b.manifest.name), data: b.engine })),
+          { path: PATCH, data: patch },
+        ];
+        for (const b of todo) this.log(`plan: install ${enginePath(b.manifest.name)} as plug ${b.manifest.plug.id}`);
+        await this.send(s, files, [], options.onProgress, "install");
+        const after = await this.confirm(
+          () => this.settings(s, options.onProgress, "verify", true),
+          "The engines were sent to your OP-Z, but it could not be checked that it registered them.",
+        );
+        const problems: string[] = [];
+        for (const b of todo) {
+          const m = b.manifest;
+          const path = enginePath(m.name);
+          const plug = after.plugsFile.plugs.find((p) => p.id === m.plug.id);
+          const engine = after.plugsFile.engines.find((e) => e.path === path);
+          if (!plug || plug.engine !== path || plug.version < m.plug.version)
+            problems.push(`plug ${m.plug.id} missing`);
+          if (!engine || engine.memoryslot !== m.memoryslot) problems.push(`engine ${path} not registered`);
+        }
+        if (problems.length) {
+          throw new OpzVerifyError(
+            "Your OP-Z did not register the new engines. Their files may be on the OP-Z, but nothing uses them and your " +
+              "slots were not changed. Try again; if it keeps failing, restart the OP-Z.",
+            { deviceChange: "partial", details: problems },
           );
         }
-        if (registered && registered.version !== m.engine_version) restartNeeded = true;
-        if (!plug) added.push(m.name);
-        todo.push(b);
-      }
-      if (refusals.length) {
-        throw new OpzRefusedError(`Can't install: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, { details: refusals });
-      }
-      if (!todo.length) {
-        this.log(`install: already installed (${skipped.join(", ")})`);
-        return { installed: [], added: [], skipped, restartNeeded: false };
-      }
-      this.nonce += 1;
-      const patch = buildPatch(todo, { nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100) });
-      const files: UploadFile[] = [
-        ...todo.map((b) => ({ path: enginePath(b.manifest.name), data: b.engine })),
-        { path: PATCH, data: patch },
-      ];
-      for (const b of todo) this.log(`plan: install ${enginePath(b.manifest.name)} as plug ${b.manifest.plug.id}`);
-      await this.send(files, [], options.onProgress, "install");
-      const after = await this.confirm(
-        () => this.settings(options.onProgress, "verify"),
-        "The engines were sent to your OP-Z, but it could not be checked that it registered them.",
-      );
-      const problems: string[] = [];
-      for (const b of todo) {
-        const m = b.manifest;
-        const path = enginePath(m.name);
-        const plug = after.plugsFile.plugs.find((p) => p.id === m.plug.id);
-        const engine = after.plugsFile.engines.find((e) => e.path === path);
-        if (!plug || plug.engine !== path || plug.version < m.plug.version) problems.push(`plug ${m.plug.id} missing`);
-        if (!engine || engine.memoryslot !== m.memoryslot) problems.push(`engine ${path} not registered`);
-      }
-      if (problems.length) {
-        throw new OpzVerifyError(
-          "Your OP-Z did not register the new engines. Their files may be on the OP-Z, but nothing uses them and your " +
-            "slots were not changed. Try again; if it keeps failing, restart the OP-Z.",
-          { deviceChange: "partial", details: problems },
-        );
-      }
-      if (!sameSlots(after.slotMap, current.slotMap)) {
-        this.log("warning: the slot map changed during the install");
-      }
-      this.log(`installed and verified: ${todo.map((b) => b.manifest.name).join(", ")}`);
-      return { installed: todo.map((b) => b.manifest.name), added, skipped, restartNeeded };
+        if (!sameSlots(after.slotMap, current.slotMap)) {
+          this.log("warning: the slot map changed during the install");
+        }
+        this.log(`installed and verified: ${todo.map((b) => b.manifest.name).join(", ")}`);
+        return { installed: todo.map((b) => b.manifest.name), added, skipped, restartNeeded };
+      });
     });
   }
 
