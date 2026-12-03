@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Wider stereo for the whole mix that still folds to mono untouched.",
   "memoryslot": 84,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62918,
-    "version": 3,
+    "version": 4,
     "name": "stage",
     "trackmask": 2048,
     "flags": 0,
@@ -17,7 +17,7 @@
   "doc": {
     "type": "mono-safe stereo widener",
     "p1": {
-      "text": "Widens the mix's own stereo, then adds space even to mono parts.",
+      "text": "Widens the mix's own stereo, then a chorus spreads even mono parts.",
       "zones": [
         {
           "to": 128,
@@ -25,7 +25,7 @@
         },
         {
           "to": 255,
-          "name": "+ space"
+          "name": "+ chorus"
         }
       ]
     },
@@ -43,19 +43,27 @@
     },
     {
       "name": "space",
-      "default": 80,
+      "default": 100,
       "min": 0,
-      "max": 100,
+      "max": 200,
       "unit": "%",
-      "description": "Diffuse side made from the mid, added over the second half of P1: widens even a mono mix"
+      "description": "Chorus side made from the mid, added over the second half of P1: 100 % is TE's chorus's at full P1"
     },
     {
-      "name": "size",
-      "default": 65,
-      "min": 25,
-      "max": 100,
+      "name": "depth",
+      "default": 100,
+      "min": 0,
+      "max": 150,
       "unit": "%",
-      "description": "Length of the diffuser's allpass filters: smaller is tighter, closer to a phase spread"
+      "description": "The taps' sweep: 100 % is TE's chorus's, 23 ms +/- 5.8 ms"
+    },
+    {
+      "name": "rate",
+      "default": 100,
+      "min": 25,
+      "max": 150,
+      "unit": "%",
+      "description": "The LFOs' speed: 100 % is TE's chorus's, 0.11 to 0.18 Hz"
     },
     {
       "name": "crossover",

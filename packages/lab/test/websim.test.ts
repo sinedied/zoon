@@ -1003,7 +1003,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const wasm = buildWasm(e, join(work, "stage.wasm"));
     expect(wasm.ok, wasm.log).toBe(true);
     const module = new WebAssembly.Module(readFileSync(wasm.wasm));
-    const base: Record<string, number> = { width: 250, space: 60, size: 100, crossover: 150 };
+    const base: Record<string, number> = { width: 250, space: 60, depth: 100, rate: 100, crossover: 150 };
     expect(Object.keys(base).sort()).toEqual(e.manifest.tweaks!.map((t) => t.name).sort());
     const start = (p1: number, tweaks: Record<string, number> = {}) =>
       instantiate(module, {
@@ -1069,7 +1069,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(Math.abs(width(live, stereo) - plain)).toBeLessThan(0.5);
 
     // A full-scale stereo input at full P1 clips nothing apart: the sum still holds (checked in every call).
-    width(start(255, { width: 400, space: 100 }), () => [rand() * 5, -rand() * 5]);
+    width(start(255, { width: 400, space: 200, depth: 150, rate: 150 }), () => [rand() * 5, -rand() * 5]);
   }, 120_000);
 
   it("places Stripes' bands at the harmonics of its spacing", () => {
