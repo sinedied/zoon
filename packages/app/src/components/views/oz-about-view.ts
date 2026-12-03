@@ -150,7 +150,7 @@ export class OzAboutView extends LitElement {
             <dd>In this browser storage only, clearing its data deletes them. Download them to keep them safe.</dd>
           </div>
           <div>
-            <dt>Can you add <em>{my engine idea}</em>?</dt>
+            <dt>Can you add {my engine idea}?</dt>
             <dd>
               No. Feel free to fork the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and build your own,
               though.
