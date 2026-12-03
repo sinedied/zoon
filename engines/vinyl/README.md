@@ -59,7 +59,8 @@ The crackle's tweaks:
 Try Wear 128 on a drum break with P2 and punch off to hear just the squash and the band. Above 192, set the separate
 **Wow** and **Flutter** tweaks to zero to hear the crackle without pitch wobble.
 
-Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+Released at version 3, which plays on an OP-Z's master; versions 2 and 3 rebuilt version 1 (a diagnostic round on
+plug switches, then the normal build). P1 zero is a bit-exact bypass after settling.
 
 CPU (`opz cycles`): 101 cycles per sample steady, 116 at the worst block (Wear jumping) and 117 at the costliest tweak
 values (Wow at 1 %, Flutter at 0, or the crackle's extremes), a full-scale input included; 1.2 at P1 0. That is up to 1
