@@ -2,7 +2,7 @@
   "name": "vinyl",
   "kind": "fx",
   "master": true,
-  "summary": "SP-303-style vinyl squash, with wobble and crackle.",
+  "summary": "Warm vinyl squash compression, with wobble and crackle.",
   "memoryslot": 81,
   "engine_version": 3,
   "plug": {
@@ -15,9 +15,9 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "dusty worn record",
+    "type": "hot pressed record",
     "p1": {
-      "text": "Record wear. The crackle plays only while the sequencer runs.",
+      "text": "Record compression and wear. Crackles play only while the sequencer runs.",
       "zones": [
         {
           "to": 128,
@@ -29,7 +29,7 @@
         },
         {
           "to": 255,
-          "name": "+ crackle"
+          "name": "+ crackles"
         }
       ]
     },
