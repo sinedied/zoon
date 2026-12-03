@@ -1069,7 +1069,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(Math.abs(width(live, stereo) - plain)).toBeLessThan(0.5);
 
     // A full-scale stereo input at full P1 clips nothing apart: the sum still holds (checked in every call).
-    width(start(255, { width: 400, space: 100 }), () => [rand() * 5, -rand() * 5]);
+    width(start(255, { width: 400, space: 400 }), () => [rand() * 5, -rand() * 5]);
   }, 120_000);
 
   it("places Stripes' bands at the harmonics of its spacing", () => {

@@ -137,7 +137,7 @@ static void mix_c(const Mix *m)
     for (int i = 0; i < m->n; i++, x += 2) {
         gw += m->dgw;
         gs += m->dgs;
-        fract32 d = opz_add_q31(opz_shl_q31(mul32(gw, m->side[i]), 2), opz_shl_q31(mul32(gs, m->v[i]), 3));
+        fract32 d = opz_add_q31(opz_shl_q31(mul32(gw, m->side[i]), 2), opz_shl_q31(mul32(gs, m->v[i]), 5));
         /* Limit d so neither channel saturates (d less what saturates the left, then less what saturates the right):
          * then L + R is exactly what came in. */
         fract32 l = x[0], r = x[1];
@@ -301,7 +301,7 @@ __asm__(".section .text.stage_mix,\"ax\",@progbits\n"
         "\tA1 += R3.H * R7.L (M);\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR3 = (A0 += A1);\n"
-        "\tR3 = R3 << 3 (S);\n"
+        "\tR3 = R3 << 5 (S);\n"
         "\tR2 = R2 + R3 (S);\n"             /* d */
         "\tR3 = R0 + R2 (S);\n"
         "\tR3 = R3 - R0 (NS);\n"            /* d, less what saturates the left */
@@ -359,9 +359,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->amount = target;
 
     fract32 crossover = opz_onepole_coef((uint32_t)opz_tweak(OPZ_TWEAK_CROSSOVER) * 97391u);
-    /* Width - 1 at a quarter (100-400 %: 0-3), and Space, both at full P1's share of them. */
+    /* Width - 1 at a quarter (100-400 %: 0-3), and Space at a quarter (0-400 %: pass 3 raises it 32 times, the 8 the
+     * diffuser ran under included), both at full P1's share of them. */
     fract32 widen = (opz_tweak(OPZ_TWEAK_WIDTH) - 100) * (OPZ_ONE / 400);
-    fract32 space = opz_tweak(OPZ_TWEAK_SPACE) * (OPZ_ONE / 100);
+    fract32 space = opz_tweak(OPZ_TWEAK_SPACE) * (OPZ_ONE / 400);
     uint32_t size = (uint32_t)opz_tweak(OPZ_TWEAK_SIZE);
     if (!s->bytes[0] || size != s->size) {
         /* Started (or Size moved): lines of the new lengths, silent until they have gone round once. */

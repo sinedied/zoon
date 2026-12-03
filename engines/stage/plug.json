@@ -45,9 +45,9 @@
       "name": "space",
       "default": 80,
       "min": 0,
-      "max": 100,
+      "max": 400,
       "unit": "%",
-      "description": "Diffuse side made from the mid, added over the second half of P1: widens even a mono mix"
+      "description": "Diffuse side made from the mid, added over the second half of P1: widens even a mono mix; 100 % as loud as the mid"
     },
     {
       "name": "size",

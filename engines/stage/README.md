@@ -12,7 +12,7 @@ off the right, so folding the output to mono gives back the original mix bit for
 
 Lab tweaks:
 - **Width** (100–400 %, default 250 %): the side signal at half P1 and up; 100 % leaves it as it is.
-- **Space** (0–100 %, default 80 %): the diffuse side at full P1.
+- **Space** (0–400 %, default 80 %): the diffuse side at full P1; at 100 % as loud as the mid above the crossover.
 - **Size** (25–100 %, default 65 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
 - **Crossover** (40–400 Hz, default 220 Hz): the widening and Space fade out below it, 12 dB per octave, so the
   bass stays centred.
