@@ -7,14 +7,14 @@ off the right, so folding the output to mono gives back the original mix bit for
 - **Up to half:** the side signal the mix already has, above the crossover, rises to **Width** (default 250 %). It's
   clean and uncoloured, but it only widens what is already stereo: a mono mix stays mono.
 - **Second half:** **Space** adds a diffuse side made from the mid signal above the crossover. It's a copy through
-  four allpass filters of 3–11 ms with prime lengths, like a small room's early reflections, so even a mono mix opens
-  up. Each channel gets a dense, room-like ripple instead of the regular notches a plain short delay makes.
+  four allpass filters of 1–4 ms (3–11 ms at full Size, with prime lengths), so even a mono mix opens up. Each channel
+  gets a dense, tight ripple instead of the regular notches a plain short delay makes; longer, it turns room-like.
 
 Lab tweaks:
 - **Width** (100–400 %, default 250 %): the side signal at half P1 and up; 100 % leaves it as it is.
-- **Space** (0–400 %, default 80 %): the diffuse side at full P1; at 100 % as loud as the mid above the crossover.
-- **Size** (25–100 %, default 65 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
-- **Crossover** (40–400 Hz, default 220 Hz): the widening and Space fade out below it, 12 dB per octave, so the
+- **Space** (0–400 %, default 100 %): the diffuse side at full P1; at 100 % as loud as the mid above the crossover.
+- **Size** (25–100 %, default 35 %): the allpass lengths; smaller is tighter, closer to a phase spread than a room.
+- **Crossover** (40–400 Hz, default 120 Hz): the widening and Space fade out below it, 12 dB per octave, so the
   bass stays centred.
 
 A mostly mono mix, like the lab loop, barely changes over the first half; Space is what widens it. A mono speaker
@@ -26,5 +26,5 @@ CPU (`opz cycles`): 98 cycles per sample steady, 108 at the worst block, a full-
 included; 1.1 at P1 0. That is under TE's chorus's 116. Each block runs three passes, each a Blackfin assembly loop
 with a C reference that renders the same bits: the high-passed side and mid, the four allpass filters (each on a
 line exactly as long as its delay, in circular addressing), then the mix. Per block it makes 256 reads and 256 writes
-to its 8 KB of lines in the pool, about 36 distinct 32-byte lines (the chorus makes 576 accesses to about 45).
+to its 8 KB of lines in the pool, about 33 distinct 32-byte lines (the chorus makes 576 accesses to about 45).
 In the lab, moving Size restarts the lines: Space drops out for up to 11 ms.

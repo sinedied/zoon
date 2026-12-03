@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Wider stereo for the whole mix that still folds to mono untouched.",
   "memoryslot": 84,
-  "engine_version": 3,
+  "engine_version": 5,
   "plug": {
     "id": 62918,
-    "version": 3,
+    "version": 5,
     "name": "stage",
     "trackmask": 2048,
     "flags": 0,
@@ -43,7 +43,7 @@
     },
     {
       "name": "space",
-      "default": 80,
+      "default": 100,
       "min": 0,
       "max": 400,
       "unit": "%",
@@ -51,7 +51,7 @@
     },
     {
       "name": "size",
-      "default": 65,
+      "default": 35,
       "min": 25,
       "max": 100,
       "unit": "%",
@@ -59,7 +59,7 @@
     },
     {
       "name": "crossover",
-      "default": 220,
+      "default": 120,
       "min": 40,
       "max": 400,
       "unit": "Hz",
