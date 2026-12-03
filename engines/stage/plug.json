@@ -17,7 +17,7 @@
   "doc": {
     "type": "front row stereo",
     "p1": {
-      "text": "Widens the mix's own stereo, then adds space even to mono parts.",
+      "text": "Widens the mix, then adds space even to mono parts.",
       "zones": [
         {
           "to": 128,

@@ -17,7 +17,7 @@
   "doc": {
     "type": "chrome harmonics",
     "p1": {
-      "text": "Band spacing, from dense to sparse bands that turn the mix hollow, metallic and pitched.",
+      "text": "Band spacing, from dense to sparse bands.",
       "zones": [
         {
           "to": 0,
