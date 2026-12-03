@@ -86,10 +86,10 @@ test("about: one-off donations, no GitHub sponsorships yet, a faq", async ({ pag
   await expect(donate).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: "sponsor on github", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "faq", exact: true })).toBeVisible();
-  await expect(page.getByText("A beep, then the OP-Z freezes?")).toBeVisible();
+  await expect(page.getByText("My OP-Z froze with a loud constant beep!")).toBeVisible();
   await expect(page.getByRole("link", { name: "GitHub", exact: true })).toHaveAttribute(
     "href",
-    "https://github.com/sinedied/zoon/issues",
+    "https://github.com/sinedied/zoon/issues/new",
   );
 });
 

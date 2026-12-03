@@ -9,8 +9,8 @@ const DONATE_URL = "https://ko-fi.com/sinedied";
 const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
 const TE_URL = "https://teenage.engineering";
-const ISSUES_URL = "https://github.com/sinedied/zoon/issues";
-const SDK_URL = "https://github.com/sinedied/zoon/tree/main/dev/sdk";
+const ISSUES_URL = "https://github.com/sinedied/zoon/issues/new";
+const SDK_URL = "https://github.com/sinedied/zoon/fork";
 
 /** The about page: who made zoon and how to support it, thanks, the custom engines warning and a short faq. */
 export class OzAboutView extends LitElement {
@@ -126,19 +126,16 @@ export class OzAboutView extends LitElement {
             <dd>OS 1.2.45, the latest. Update your OP-Z first.</dd>
           </div>
           <div>
-            <dt>A filter sounds doubled, or a synth plays unfiltered?</dt>
+            <dt>One of your synth sounds muffled or very quiet?</dt>
             <dd>
-              An OP-Z bug: after a pattern change, an engine with its own filter (like ph3) can get the track's filter as
-              well, or lose it, when another engine plays on that track in another pattern. Keep such an engine on a
-              track of its own, or restart the OP-Z.
+              That's a known OP-Z bug in latest firmware: after a pattern change, an engine with its own filter (like zoon synths) can get the default track's filter as well, or lose it, when another engine plays on that track in another pattern. Keep engines on their own track, or avoid superposing notes from different engines on the same track. Just restart the OP-Z to fix it.
             </dd>
           </div>
           <div>
-            <dt>A beep, then the OP-Z freezes?</dt>
+            <dt>My OP-Z froze with a loud constant beep!</dt>
             <dd>
-              Oops: a CPU overload or a bug. Restart the OP-Z: it boots a little slower than usual, then it's fine.
-              Please report it on <a href=${ISSUES_URL} target="_blank" rel="noreferrer">GitHub</a> with as much context
-              as you can: the engines in use, what you were doing.
+              Oops. Despite my best efforts, that may happen on rare cases due to a CPU overload or a bug. Just restart the OP-Z and it will be fine, with just a few seconds of slower boot after.
+              Please report it on <a href=${ISSUES_URL} target="_blank" rel="noreferrer">GitHub</a> with as much context as you can: the engines in use, what you were doing, etc.
             </dd>
           </div>
           <div>
@@ -150,10 +147,10 @@ export class OzAboutView extends LitElement {
           </div>
           <div>
             <dt>Where are my backups?</dt>
-            <dd>In this browser only: clearing its data deletes them. Download them to keep them safe.</dd>
+            <dd>In this browser storage only, clearing its data deletes them. Download them to keep them safe.</dd>
           </div>
           <div>
-            <dt>Can you add my engine idea?</dt>
+            <dt>Can you add <em>{my engine idea}</em>?</dt>
             <dd>
               No. Feel free to fork the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and build your own,
               though.
