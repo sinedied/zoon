@@ -20,7 +20,9 @@ Lab tweaks:
 A mostly mono mix, like the lab loop, barely changes over the first half; Space is what widens it. A mono speaker
 or a mono output can't reveal any of it: try headphones, or speakers set well apart.
 
-Lab listening prototype, not qualified for hardware. P1 zero is a bit-exact bypass after settling.
+Released at version 5: version 3 played on an OP-Z's master; version 5 widens Space's range and sets these
+defaults (version 4, a chorus for Space, was dropped: its 23 ms taps doubled kicks' attacks). P1 zero is a bit-exact
+bypass after settling.
 
 CPU (`opz cycles`): 98 cycles per sample steady, 108 at the worst block, a full-scale input and every tweak value
 included; 1.1 at P1 0. That is under TE's chorus's 116. Each block runs three passes, each a Blackfin assembly loop

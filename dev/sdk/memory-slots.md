@@ -70,5 +70,5 @@ never released), `retired`.
 | 6 | 50 KB | `otoh` | 62909 | drum | scaffolded |
 | 86 | 5 KB | `overdone` | 62915 | fx | released |
 | 85 | 5 KB | `stripes` | 62917 | fx | released |
-| 84 | 5 KB | `stage` | 62918 | fx | scaffolded |
+| 84 | 5 KB | `stage` | 62918 | fx | released |
 | 81 | 5 KB | `vinyl` | 62919 | fx | scaffolded |
