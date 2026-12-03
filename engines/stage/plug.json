@@ -2,7 +2,7 @@
   "name": "stage",
   "kind": "fx",
   "master": true,
-  "summary": "Wider stereo for the whole mix that still folds to mono untouched.",
+  "summary": "Whole mix stereo widener that stays identical in mono.",
   "memoryslot": 84,
   "engine_version": 5,
   "plug": {
@@ -15,7 +15,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "mono-safe stereo widener",
+    "type": "front row stereo",
     "p1": {
       "text": "Widens the mix's own stereo, then adds space even to mono parts.",
       "zones": [
