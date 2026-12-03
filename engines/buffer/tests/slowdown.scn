@@ -1,0 +1,31 @@
+# buffer's slow (the upper D#): at once to half speed (P1 0, P2 128), then a slide over a beat (P1 128), then down two
+# octaves (P2 255); then latched (retrig) at half speed for 15 s: the lag grows half a second a second, until it jumps
+# back to live (the heads crossfade) before the ring would stop recording; off (F) ends it.
+tempo 120
+steps 140
+tail 0.5
+track tape
+input sweep 80 800 0.3
+preset 0 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
+note 2 75 4 100
+param p1 128 8
+note 10 75 8 100
+param p2 255 20
+note 22 75 4 100
+param note_style 0 30
+param p1 0 30
+param p2 128 30
+note 32 75 1 100
+note 136 53 1 100
+expect ducker 2.2 6 0.99 1
+expect ducker 6.5 10 0 0
+expect ducker 10.2 18 0.99 1
+expect ducker 22.2 26 0.99 1
+expect ducker 26.5 32 0 0
+expect ducker 32.2 136 0.99 1
+expect ducker 137 140 0 0
+expect sound 2 6
+expect sound 10 18
+expect sound 22 26
+expect sound 32 136
+expect peak_below 0

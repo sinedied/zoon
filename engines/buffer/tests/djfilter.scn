@@ -1,0 +1,20 @@
+# buffer's filter at P1 0, static: a DJ filter on P2, latched (mono). The low-pass closes as P2 goes left, opens at the
+# centre (a dip to the dry signal where it switches), the high-pass opens as P2 goes right; then P1 up sweeps on from
+# where it is; off (F) ends it.
+tempo 120
+steps 40
+tail 0.5
+track tape
+input saw 110 0.4
+preset 0 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 96
+note 2 64 1 100
+param p2 0 4
+param p2 128 10
+param p2 255 16
+param p2 200 22
+param p1 160 28
+note 36 53 1 100
+expect ducker 2.2 36 0.99 1
+expect ducker 37 40 0 0
+expect sound 2 36
+expect peak_below 0

@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
-  "engine_version": 1,
+  "engine_version": 2,
   "plug": {
     "id": 62916,
-    "version": 1,
+    "version": 2,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
@@ -27,39 +27,39 @@
   "tables": [
     {
       "name": "keys",
-      "description": "what each key plays: echoes and processors (modulation … filter sweep), then the buffer (retrigger … cloud), random last",
+      "description": "what each key plays: the lower octave colours the sound (echoes and modulation, then tone), the upper one cuts the tape (repeats, slices and speed, then grains); off first, random last",
       "follow": "key",
       "rows": [
         "off",
-        "modulation",
+        "comb",
         "delay",
         "reverse delay",
-        "comb",
-        "gater",
+        "modulation",
         "tremolo/pan",
+        "gater",
         "distortion",
         "lofi",
         "ring mod",
         "freq shifter",
-        "filter sweep",
+        "filter",
         "retrigger",
         "roll",
         "reverser",
         "shuffler",
-        "stretcher",
-        "freeze",
         "tape stop",
         "backspin",
         "scratch",
+        "stretcher",
+        "freeze",
         "pitch shift",
-        "cloud",
+        "slow",
         "random"
       ],
       "columns": [
         {
           "name": "type",
           "min": 0,
-          "max": 23,
+          "max": 24,
           "labels": [
             "none",
             "retrigger",
@@ -83,8 +83,9 @@
             "lofi",
             "ring mod",
             "freq shifter",
-            "filter sweep",
-            "random"
+            "filter",
+            "random",
+            "slow"
           ],
           "description": "the effect the key plays (none: the marked tracks pass)"
         },
@@ -105,12 +106,12 @@
       ],
       "values": [
         [0, 0, 100],
-        [12, 100, 100],
+        [15, 100, 100],
         [13, 100, 100],
         [14, 100, 100],
-        [15, 100, 100],
-        [16, 100, 100],
+        [12, 100, 100],
         [17, 100, 100],
+        [16, 100, 100],
         [18, 100, 100],
         [19, 100, 100],
         [20, 100, 100],
@@ -120,23 +121,30 @@
         [2, 100, 100],
         [3, 100, 100],
         [4, 100, 100],
-        [5, 100, 130],
-        [6, 100, 140],
         [7, 100, 100],
         [8, 100, 100],
         [9, 100, 100],
+        [5, 100, 130],
+        [6, 100, 140],
         [10, 100, 115],
-        [11, 100, 150],
+        [24, 100, 100],
         [23, 0, 100]
       ]
     }
   ],
   "doc": {
     "type": "stuttering glitch toolbox",
-    "p1": { "text": "Each effect's first setting, mostly a length synced to the tempo." },
-    "p2": { "text": "Each effect's second setting, neutral at the centre where it has two sides." },
+    "p1": {
+      "text": "Each effect's first setting, mostly a length synced to the tempo."
+    },
+    "p2": {
+      "text": "Each effect's second setting, neutral at the centre where it has two sides."
+    },
     "knobs": {
-      "level": { "name": "dry/wet", "text": "Balance between the marked tracks and the effect." },
+      "level": {
+        "name": "dry/wet",
+        "text": "Balance between the marked tracks and the effect."
+      },
       "note_style": {
         "name": "play mode",
         "text": "Gate plays the effect for its note. The others hold it to the next: retrig restarts it, mono carries on, loop repeats it every note length."
@@ -144,7 +152,7 @@
     },
     "keys": {
       "name": "effect",
-      "text": "Picks the effect; the first key turns it off."
+      "text": "The lower octave colours the sound, the upper one cuts the tape; off first, random last."
     },
     "notes": [
       {
@@ -154,28 +162,28 @@
         "columns": ["p1", "p2"],
         "rows": [
           ["", ""],
-          ["rate", "chorus to flanger"],
+          ["pitch", "hollow to ringing"],
           ["time", "feedback"],
           ["chunk length", "feedback"],
-          ["pitch", "hollow to ringing"],
-          ["hold,  rate, then silence", "open length"],
+          ["rate", "chorus to flanger"],
           ["rate", "tremolo to auto-pan"],
+          ["hold,  rate, then silence", "open length"],
           ["model,  bright to dark", "drive"],
           ["bits", "sample rate"],
           ["frequency", "glide down or up"],
           ["feedback", "shift down or up"],
-          ["sweep length", "low-pass or high-pass"],
+          ["static, then sweep length", "low-pass or high-pass"],
           ["slice length", "pitch per repeat"],
           ["first repeat", "shortening"],
           ["chunk length", "speed"],
           ["slice length", "chaos"],
-          ["slowdown", "grain size"],
-          ["grain size", "spread"],
           ["stop length", "brake curve"],
           ["length", "speed"],
           ["stroke length", "depth"],
+          ["slowdown", "grain size"],
+          ["grain size", "spread"],
           ["window", "pitch"],
-          ["grain size", "pitch scatter"],
+          ["at once, then slide time", "how far down"],
           ["chance", "seed"]
         ]
       }

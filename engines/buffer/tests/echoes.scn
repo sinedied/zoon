@@ -1,15 +1,16 @@
-# buffer: modulation (F#), delay, reverse delay and comb, P2 at 200 (feedback). The echoes ring out after
-# their note, the ducker held until their tail is below -60 dBFS; modulation stops with its note.
+# buffer: modulation (A), delay, reverse delay and comb (F#), P2 at 200 (feedback). The echoes ring out after
+# their note, the ducker held until they have been quiet for a whole echo (the delay's repeats have gaps when its
+# time is longer than the note); modulation stops with its note.
 tempo 120
 steps 64
 tail 1.0
 track tape
 input saw 110 0.4
 preset 128 200 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
-note 2 54 4 100
+note 2 57 4 100
 note 10 55 2 100
 note 26 56 4 100
-note 44 57 2 100
+note 44 54 2 100
 expect ducker 2.2 6 0.99 1
 expect ducker 6.2 10 0 0
 expect sound 10 12

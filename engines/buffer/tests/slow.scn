@@ -6,7 +6,7 @@ tail 2.0
 track tape
 input saw 110 0.4
 preset 255 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
-note 2 71 10 100
+note 2 69 10 100
 note 14 67 12 100
 note 28 55 4 100
 expect sound 2 12

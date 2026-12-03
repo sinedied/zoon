@@ -13,13 +13,15 @@
  *          The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
  *          none, turning the dial to gate with no key held ends the effect.
  *
- *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24:
- *            lower octave, echoes and processors:
- *              F  off              F# modulation     G  delay          G# reverse delay A  comb         A# gater
- *              B  tremolo/pan      C  distortion     C# lofi           D  ring mod      D# freq shifter E  filter sweep
- *            upper octave, the buffer (the recent audio, replayed):
- *              F  retrigger        F# roll           G  reverser       G# shuffler      A  stretcher    A# freeze
- *              B  tape stop        C  backspin       C# scratch        D  pitch shift   D# cloud        E  random
+ *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24. A white key and the black
+ *          key to its right are twins; off first, random last:
+ *            lower octave, the effects (colour the sound): echoes and modulation on F .. B, tone on C .. E
+ *              F  off              F# comb           G  delay          G# reverse delay A  modulation   A# tremolo/pan
+ *              B  gater            C  distortion     C# lofi           D  ring mod      D# freq shifter E  filter
+ *            upper octave, the tape (cut it, from the recent audio): repeats, slices and speed on F .. B, grains after
+ *              F  retrigger        F# roll           G  reverser       G# shuffler      A  tape stop    A# backspin
+ *              B  scratch          C  stretcher      C# freeze         D  pitch shift   D# slow         E  random
+ *          (cloud is a type the table can put on any key)
  *   P1/P2  per effect (README.md); P2 is bipolar (the tape shows its centre cue) where the effect has two sides
  *   level  dry/wet: the tape ducker while an effect plays (0 the marked tracks as without tape, 255 only the effect)
  *   pan    the return's left/right balance (opz_balance)
@@ -73,6 +75,7 @@
 #define EDGE        44                      /* the gate's fastest edge (1 ms) */
 #define HZ_INC      97391                   /* Q32 phase increment per Hz at 44.1 kHz */
 #define RATE_OCT    500948                  /* log2(200) in Q16 */
+#define STATIC_RES  0x30000000              /* the static filter's resonance: Q ~1 */
 #define DB_OCT      10885                   /* octaves per dB, Q16 (65536 / 6.02) */
 #define DRIVE_GLIDE 32768                   /* the drive's fastest move: half an octave per block */
 #define PK_OPEN     66                      /* a block's peak at -54 dBFS (Q15): the auto gain holds below, the */
@@ -102,25 +105,26 @@ typedef int16_t lane16 __attribute__((may_alias));      /* a frame's lanes in pl
 enum {
     T_NONE, T_RETRIGGER, T_ROLL, T_REVERSER, T_SHUFFLER, T_STRETCHER, T_FREEZE, T_TAPESTOP, T_BACKSPIN, T_SCRATCH,
     T_PITCH, T_CLOUD, T_MODULATION, T_DELAY, T_REVDELAY, T_COMB, T_GATER, T_TREMOLO, T_DISTORTION, T_LOFI, T_RINGMOD,
-    T_FSHIFT, T_FILTER, T_RANDOM, T_COUNT
+    T_FSHIFT, T_FILTER, T_RANDOM, T_SLOW, T_COUNT
 };
 enum { M_IDLE, M_ON, M_TAIL, M_OFF };       /* no effect; a note's; ringing out after it; fading to the dry signal */
 enum { PM_RETRIG, PM_MONO, PM_GATE, PM_LOOP };   /* the play modes: the tape's note style, params[17] >> 29 */
 enum { Z_OVER, Z_DIST, Z_FUZZ, Z_FOLD };    /* the distortion's models, by P1's quarters */
 
 /* P1 zones, in ticks (24 per step: 6 = 1/64, 384 = a bar). */
-static const uint16_t k_retrig[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96, 144, 192 };
-static const uint16_t k_roll[] = { 12, 16, 24, 32, 48, 64, 96 };
+static const uint16_t k_retrig[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96, 144, 192, 288, 384 };
+static const uint16_t k_roll[] = { 12, 16, 24, 32, 48, 64, 96, 144, 192 };
 static const uint16_t k_reverse[] = { 12, 24, 36, 48, 72, 96, 144, 192, 288, 384 };
 static const uint16_t k_shuffle[] = { 6, 8, 12, 16, 24, 32, 48, 64, 96 };
 static const uint16_t k_stop[] = { 12, 24, 48, 96, 192, 384, 768 };
 static const uint16_t k_spin[] = { 24, 48, 96, 192, 384 };
+static const uint16_t k_slow[] = { 0, 24, 48, 96, 192, 384, 768 };   /* 0: at once */
 static const uint16_t k_scratch[] = { 192, 144, 96, 72, 48, 36, 24, 16, 12 };
-static const uint16_t k_delay[] = { 6, 8, 12, 16, 18, 24, 32, 36, 48, 64, 72, 96, 144, 192 };
+static const uint16_t k_delay[] = { 12, 16, 24, 36, 48, 72, 96, 144, 192, 288, 384 };
 static const uint16_t k_revdelay[] = { 24, 36, 48, 72, 96, 144, 192 };
 static const uint16_t k_gate[] = { 96, 72, 64, 48, 36, 32, 24, 18, 16, 12, 8, 6 };
 static const uint16_t k_trem[] = { 384, 192, 96, 64, 48, 32, 24, 16, 12 };
-static const uint16_t k_sweep[] = { 24, 48, 96, 192, 384, 768, 1536 };
+static const uint16_t k_sweep[] = { 0, 24, 48, 96, 192, 384, 768, 1536 };   /* 0: static, P2 sets it */
 /* The stretcher's speeds, Q14: 1/2 .. 1/16. */
 static const uint16_t k_stretch[] = { 8192, 5461, 4096, 2731, 2048, 1365, 1024 };
 /* The frequency shifter's two allpass chains (Niemitalo's 90-degree pair): a^2 in Q15, chain 1 low, chain 2 high. */
@@ -174,7 +178,7 @@ typedef union Fx {
         int32_t d[2];                   /* delay: the time and, while xf runs, the one it crossfades from (frames) */
         uint32_t lp, lfo;
         int32_t send, fb;               /* the send (Q15) and the feedback the last block ended at (Q31) */
-        uint32_t quiet, tail, span, xf;
+        uint32_t quiet, span, xf;
         uint8_t alt;                    /* modulation: the flanger playing (else the chorus) */
     } ec;
     struct { fract32 env; uint32_t pos, end, ka, kr; fract32 up, down; } gt;   /* end: a hold's or silence's tail,
@@ -500,6 +504,7 @@ static void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
     switch (s->cur) {
     case T_RETRIGGER:
         len = ticks(c, ZONE(k_retrig, c->p1b));
+        if (len > RING - 4 * MARGIN) len = RING - 4 * MARGIN;   /* a bar under 41 BPM: its capture fits the ring */
         if (k) {                                             /* a repeat: the captured slice, pitched per repeat */
             int32_t semis = ((c->p2b * 25) >> 8) - 12;
             rate = semis_rate(clampi(semis * (int32_t)(k < 24 ? k : 24), -24, 24) * 65536);
@@ -588,7 +593,7 @@ static void slicer_render(State *s, const Ctx *c, v2 *y)
     s->need = s->cur == T_RETRIGGER || s->cur == T_ROLL ? c->wbase + 2 * BLOCK - sl->start_frame : 0;
 }
 
-/* ---- varispeed: tape stop, backspin, scratch ----------------------------------------------------------------- */
+/* ---- varispeed: tape stop, backspin, scratch, slow ----------------------------------------------------------- */
 
 static void vari_start(State *s, const Ctx *c, int fresh)
 {
@@ -627,6 +632,10 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
             else r = opz_lerp(w, OPZ_ONE - opz_mul_q31(opz_mul_q31(u, u), u), -c->b2);
             rate1 = r > 0 ? r >> 17 : 0;
             amp1 = rate1 < UNITY / 8 ? rate1 * 16 : Q15;
+        } else if (s->cur == T_SLOW) {                       /* down P2's semitones (the centre: half speed) over P1,
+                                                                gliding in pitch, then held */
+            v->phase = (uint32_t)advance((fract32)v->phase, BLOCK, ticks(c, ZONE(k_slow, c->p1b)));
+            rate1 = semis_rate(opz_mul_q31((fract32)v->phase, -(int32_t)c->p2b * 6144));
         } else {                                             /* T_BACKSPIN: to -S in a 1/64, then slowing to 0 */
             uint32_t Ta = ticks(c, 6), T = ticks(c, ZONE(k_spin, c->p1b));
             int32_t S = UNITY + opz_mul_q31(c->q2, 3 * UNITY);
@@ -640,8 +649,14 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
             }
         }
         h->drate = (rate1 - h->rate[0]) >> 6;
+        if (s->cur == T_SLOW && !h->drate) h->rate[0] = rate1;   /* held: on its rate (the step's >> 6 falls short) */
         uint32_t delay = (live(c, 0) - h->pos[0]) >> FRAC, room = c->avail > delay ? c->avail - delay : 0;
-        if (room < 1024) amp1 = mul15(amp1, (int32_t)room << 5);   /* fades out before the ring's oldest audio */
+        if (s->cur == T_SLOW && room < 4096 && c->avail > 8192) {   /* held long: back to live (the heads crossfade) */
+            heads_jump(h, live(c, 0), h->rate[0]);
+            delay = 0;
+        } else if (room < 1024) {
+            amp1 = mul15(amp1, (int32_t)room << 5);          /* fades out before the ring's oldest audio */
+        }
         s->need = delay + 2 * BLOCK;
     }
     int32_t a = v->amp;
@@ -811,7 +826,7 @@ static void echo_start(State *s, const Ctx *c, int fresh)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
     s->need = 0;
-    e->quiet = e->tail = 0;
+    e->quiet = 0;
     if (!fresh) return;                                      /* a restart keeps the line and its echoes */
     s->efill = 0;
     e->send = e->fb = 0;
@@ -1580,11 +1595,12 @@ static void fshift_render(State *s, const Ctx *c, v2 *y)
     s->mem->hil_d = re;
 }
 
-/* Filter sweep over P1: a low-pass closing from 15 kHz to 150 Hz (P2 left, more resonance to the left) or a high-pass
- * opening from 20 Hz to 6 kHz (right); crossing the centre dips to the dry signal and switches there. A trapezoidal state-variable filter (Zavalishin's, Simper's form): stable at
- * any cutoff at the sample rate. With g = tan(w), s, c = sin w, cos w and D = 1 / (1 + k s c): v1 = c^2 D ic1 +
- * s c D v3, v2 = ic2 + g v1. Q31 states at an eighth of full scale (headroom for the resonance), Q15 coefficients
- * (g / 4: up to 2.6 at 16 kHz). */
+/* Filter: a sweep over P1 of a low-pass closing from 15 kHz to 150 Hz (P2 left, more resonance to the left) or a
+ * high-pass opening from 20 Hz to 6 kHz (right); P1's first eighth static, P2 the cutoff (a DJ filter: open at the
+ * centre); crossing the centre dips to the dry signal and switches there. A trapezoidal state-variable filter
+ * (Zavalishin's, Simper's form): stable at any cutoff at the sample rate. With g = tan(w), s, c = sin w, cos w and
+ * D = 1 / (1 + k s c): v1 = c^2 D ic1 + s c D v3, v2 = ic2 + g v1. Q31 states at an eighth of full scale (headroom for
+ * the resonance), Q15 coefficients (g / 4: up to 2.6 at 16 kHz). */
 static inline __attribute__((always_inline)) void tpt(fract32 x, fract32 *c1, fract32 *c2, fract32 a1, fract32 a2,
                                                       fract32 g4, fract32 k2, fract32 *out, const int hp)
 {
@@ -1625,8 +1641,14 @@ static void filter_render(State *s, const Ctx *c, v2 *y)
         s->dip = 0;
     }
     hp = fl->hp;
-    fract32 u = fl->u, res = hp ? (c->b2 > 0 ? c->b2 : 0) : (c->b2 < 0 ? -c->b2 : 0);
-    fl->u = advance(u, BLOCK, ticks(c, ZONE(k_sweep, c->p1b)));
+    fract32 res = hp ? (c->b2 > 0 ? c->b2 : 0) : (c->b2 < 0 ? -c->b2 : 0), u = fl->u;
+    uint32_t len = ZONE(k_sweep, c->p1b);
+    if (!len) {                                              /* static: P2's distance from the centre is the cutoff's */
+        u = fl->u = res;                                     /* (a sweep from here goes on from it), a mild bump */
+        res = STATIC_RES;
+    } else {
+        fl->u = advance(u, BLOCK, ticks(c, len));
+    }
     uint32_t inc = hp ? opz_mul_u32_shr16(20 * HZ_INC, opz_exp2_q16(opz_mul_q31(u, 537395)))           /* 8.2 oct */
                       : opz_mul_u32_shr16(15000 * HZ_INC >> 4, opz_exp2_q16(4 * 65536 - opz_mul_q31(u, 437256)));
     if (inc > 0x5c71c71cu) inc = 0x5c71c71cu;                /* 16 kHz */
@@ -1656,7 +1678,7 @@ static void fx_start(State *s, const Ctx *c, int type, int fresh)
     case T_RETRIGGER: case T_ROLL: case T_REVERSER: case T_SHUFFLER:
         slicer_start(s, c, fresh);
         break;
-    case T_TAPESTOP: case T_BACKSPIN: case T_SCRATCH:
+    case T_TAPESTOP: case T_BACKSPIN: case T_SCRATCH: case T_SLOW:
         vari_start(s, c, fresh);
         break;
     case T_STRETCHER: case T_FREEZE: case T_CLOUD: case T_PITCH:
@@ -2089,7 +2111,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (playing_fx) {
         switch (s->cur) {
         case T_RETRIGGER: case T_ROLL: case T_REVERSER: case T_SHUFFLER: slicer_render(s, &c, y); break;
-        case T_TAPESTOP: case T_BACKSPIN: case T_SCRATCH: vari_render(s, &c, y); break;
+        case T_TAPESTOP: case T_BACKSPIN: case T_SCRATCH: case T_SLOW: vari_render(s, &c, y); break;
         case T_STRETCHER: case T_FREEZE: case T_CLOUD: case T_PITCH: grains_render(s, &c, y); break;
         case T_MODULATION: mod_render(s, &c, y); break;
         case T_DELAY: delay_render(s, &c, y, &peak); break;
@@ -2110,11 +2132,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         }
         if (s->mode == M_TAIL && s->cur == T_GATER) {
             if (s->since >= s->fx.gt.end) s->mode = M_OFF;  /* the step's end: the tracks pass again */
-        } else if (s->mode == M_TAIL) {                      /* rung out: past an echo, both lanes below -54 dBFS */
-            __typeof__(s->fx.ec) *ec = &s->fx.ec;               /* for 16 blocks */
+        } else if (s->mode == M_TAIL) {                      /* rung out: both lanes below -54 dBFS for 16 blocks */
+            __typeof__(s->fx.ec) *ec = &s->fx.ec;               /* and a whole echo (a repeat after a gap: on) */
             ec->quiet = (peak & 0xffc0ffc0u) ? 0 : ec->quiet + 1;
-            ec->tail += BLOCK;
-            if (ec->quiet > 16 && ec->tail > ec->span + 2 * BLOCK) s->mode = M_OFF;
+            if (ec->quiet > 16 && ec->quiet * BLOCK > ec->span + 2 * BLOCK) s->mode = M_OFF;
         }
         s->t += BLOCK;
     } else {

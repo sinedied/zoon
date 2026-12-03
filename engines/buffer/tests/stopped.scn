@@ -7,7 +7,7 @@ transport 0 stop
 input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
 note 2 65 4 100
-note 8 71 4 100
+note 8 69 4 100
 expect ducker 2.2 6 0.99 1
 expect sound 2 6
 expect sound 8 10

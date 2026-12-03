@@ -1,5 +1,5 @@
 # buffer: the upper octave, the buffer effects, each two steps with a step's gap: retrigger, roll, reverser, shuffler,
-# stretcher, freeze, tape stop, backspin, scratch, pitch shift, cloud. The ducker is up while each plays, 0 between.
+# stretcher, freeze, tape stop, backspin, scratch, pitch shift, slow. The ducker is up while each plays, 0 between.
 tempo 120
 steps 36
 tail 0.5
@@ -10,11 +10,11 @@ note 2 65 2 100
 note 5 66 2 100
 note 8 67 2 100
 note 11 68 2 100
-note 14 69 2 100
-note 17 70 2 100
-note 20 71 2 100
-note 23 72 2 100
-note 26 73 2 100
+note 14 72 2 100
+note 17 73 2 100
+note 20 69 2 100
+note 23 70 2 100
+note 26 71 2 100
 note 29 74 2 100
 note 32 75 2 100
 expect ducker 0 2 0 0
