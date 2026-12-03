@@ -84,6 +84,14 @@
       "description": "Dry mix added to the filtered sound (Roland SBF1–3 keep the original sound)"
     },
     {
+      "name": "wet",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "The filtered sound's level, after the auto level: lower it to sit the effect under Original's dry mix"
+    },
+    {
       "name": "level",
       "default": 1,
       "min": 0,

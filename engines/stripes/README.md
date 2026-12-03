@@ -30,6 +30,8 @@ Lab tweaks:
   from flat to Q 5.
 - **Original** (default 75 %): adds the dry mix back in, like Roland's SBF1–3 "with original sound". The sum goes
   through the output's knee (4:1 above −6 dBFS), so a loud mix's peaks bend instead of clipping.
+- **Wet** (default 100 %): the filtered sound's level, after the auto level. Lower it with Original up to set the
+  effect under the original mix: Original 100 % and Wet 50 % keep the dry mix and add the bands 6 dB below it.
 - **Level:** auto (default) matches the dry mix's long-term level over about 0.4 s, from −6 to +18 dB, and holds while
   the mix is quiet. Fixed uses a makeup computed from width and resonance. With fixed makeup, wide spacing passes the
   kick's sub-bass through the band at 0 Hz and gets louder.

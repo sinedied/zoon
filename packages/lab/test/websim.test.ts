@@ -1085,6 +1085,7 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
       resonance: 30,
       darken: 20,
       original: 0,
+      wet: 100,
       level: 1,
     };
     expect(Object.keys(base).sort()).toEqual(e.manifest.tweaks!.map((t) => t.name).sort());
@@ -1116,6 +1117,8 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     const exact = { darken: 0, level: 0 };
 
     expect(gain(start(exact), sine(3150)) - gain(start(exact), sine(2362.5))).toBeGreaterThan(30);
+    // Wet scales the filtered sound alone: at 50 %, 6 dB down.
+    expect(gain(start({ ...exact, wet: 50 }), sine(3150)) - gain(start(exact), sine(3150))).toBeCloseTo(-6.02, 1);
     expect(
       gain(start({ ...exact, width: 0 }), sine(3250)) - gain(start({ ...exact, width: 100 }), sine(3250)),
     ).toBeGreaterThan(20);

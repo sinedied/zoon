@@ -559,7 +559,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Detect dp = { x, lp, (int32_t)s->phase, 0, 0 };
     detect_c(&dp);
 
-    fract32 scale = (fract32)(level << 11);
+    /* Wet scales the makeup after the auto level, which matches the filter before it to the dry mix. */
+    fract32 scale = (fract32)((level * (uint32_t)opz_tweak(OPZ_TWEAK_WET) / 100u) << 11);
     if (!mix && !target) {
     } else if (mix == OPZ_ONE && target == OPZ_ONE) {
         Output op = { x, lp, scale, 0, 0, OPZ_ONE, 0, dry_in };
