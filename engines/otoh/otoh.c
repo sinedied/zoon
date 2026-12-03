@@ -16,8 +16,10 @@
  *            hit, the others get a noise transient (1 ms at -12 dB to the tr_len tweak at full level)
  *   decay    the 808's DECAY (BD, CY, OH: past the 808's range on to a modded long ring), SNAPPY on the snare, a decay
  *            on the others (extras); the reversed kicks' length, 1 .. 16 steps at the tempo
- *   sustain  0 the clean 808; 1 .. 128 a compressor that keeps each hit's peak; 129 .. 255 a drive, warm then crunchy
- *   release  the 808's ACCENT (AC LEVEL): how hard an accented hit triggers its voice (level and timbre)
+ *   sustain  the 808's ACCENT (AC LEVEL): how hard an accented hit triggers its voice (level and timbre); a drum
+ *            track's default (255, the OS's fallback) is the 808's full accent
+ *   release  0 the clean 808 (the OS's fallback); 1 .. 128 a compressor that keeps each hit's peak; 129 .. 255 a
+ *            drive, warm then crunchy
  *
  * Velocity is the accent: up to 100 (the OP-Z's step default) a plain hit, quieter below; 100 .. 127 a growing
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 808's.
@@ -348,8 +350,8 @@ typedef struct State {
     uint32_t pos;        /* frames since the hit */
     fract32 track_gain;  /* TE's gain for this track, from init */
     fract32 vel;         /* the hit's level from its velocity (accents not included), Q31 */
-    fract32 accent;      /* how accented the hit is, 0 .. 1 (Q31); the release dial scales it */
-    fract32 acc;         /* this block's accent: accent x the accent dial (release), Q31: the trig's swing */
+    fract32 accent;      /* how accented the hit is, 0 .. 1 (Q31); the accent dial (sustain) scales it */
+    fract32 acc;         /* this block's accent: accent x the accent dial (sustain), Q31: the trig's swing */
     uint32_t k16, kpitch; /* the tuning factor (Q16) and the host pitch it was made for */
     uint32_t seed;
     int16_t shift;       /* the boom page's pitch, Q8 semitones over the 808's kick */
@@ -3107,7 +3109,7 @@ __attribute__((noinline)) static int rs_block(State *s, const uint32_t *params, 
         r->z[1] = rs_addre(r->z[1], -i2);
         rs_res_drive(r, v + 1, d + 1, 2);
         r->z[1] = rs_addre(r->z[1], i2);
-        rs_res_drive(r, v + 3, d + 3, m - 3);
+        if (m > 3) rs_res_drive(r, v + 3, d + 3, m - 3);   /* a hardware loop of m - 3 <= 0 would run 2^32 times */
         if (m < OPZ_BLOCK_FRAMES) rs_res_free(r, v + m, OPZ_BLOCK_FRAMES - m);
     } else if ((r->v.r.x1 > RS_VD || (r->v.r.u1 | r->v.r.u2)) && (m0 = rs_pre(r, d))) {
         rs_res_drive(r, v, d, m0);
@@ -4904,11 +4906,11 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->cg = 4096;
 
     /* the accent: forced on the black keys, else from the velocity above 100; below 100 a quieter plain hit. The
-     * release dial (ACCENT) scales how hard it triggers the voice */
+     * sustain dial (ACCENT) scales how hard it triggers the voice */
     int forced = page >= 0 && opz_table(KIT, key, ACCENT) != 0;
     s->accent = forced ? OPZ_ONE : v > 100 ? (fract32)((v > 127 ? 27 : v - 100) * 79536431u) : 0;   /* / 27 */
     s->vel = forced || v >= 100 ? OPZ_ONE : (fract32)(v * 21474836u);                               /* / 100 */
-    s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_RELEASE]));
+    s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_SUSTAIN]));
 
     /* the attack dial: up to 128 a fade-in (0 .. 100 ms); above, none, but the metal swells in reversed and the others
      * get a transient (up: 1 .. 32767 over 129 .. 255) */
@@ -4953,7 +4955,7 @@ static const int32_t s_acc_rise[SOUNDS][3] = {
     ACC_RISE(46, 79),  ACC_RISE(45, 77),  ACC_RISE(45, 77),                                        /* boom, reversed */
 };
 
-/* The accent's gain (Q31, <= 1) for the sound at acc (Q31). Per block (the release dial moves it). */
+/* The accent's gain (Q31, <= 1) for the sound at acc (Q31). Per block (the accent dial moves it). */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 acc_gain(uint32_t sound, fract32 acc)
 {
     const int32_t *r = s_acc_rise[sound < SOUNDS ? sound : BD];
@@ -4965,7 +4967,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 acc_gai
 }
 
 
-/* ---- the dynamics (sustain) and the output -------------------------------------------------------------------
+/* ---- the dynamics (release) and the output -------------------------------------------------------------------
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
  * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (5),
  * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector is the
@@ -4976,7 +4978,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 acc_gai
  * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
  * count 6 an octave of gain. */
 
-#define DYN_CLEAN 256u     /* the sustain dial up to here: clean */
+#define DYN_CLEAN 256u     /* the dynamics dial (release) up to here: clean */
 #define MK_STEP   1792     /* the make-up tables' step: 0.875 octave of raise (Q11), 0 .. 14 octaves (84 dB) in 16 */
 
 
@@ -5030,7 +5032,8 @@ static const uint8_t s_drv_mk[MK_ROWS][2][17] = {
 };
 
 typedef struct Drive {
-    int32_t dial, tw;      /* the sustain dial and the sat, drive and xover tweaks these are for (dial 0: none yet) */
+    int32_t dial, tw;      /* the dynamics dial (release) and the sat, drive and xover tweaks these are for (dial 0:
+                            * none yet) */
     int32_t lpk;           /* the split's one-pole (xover), Q15 */
     int32_t g, sh;         /* the raise before the clip: g / 2^(15 - sh) (g Q15 < 1) */
     int32_t be, cb;        /* the clip's bias and its output at the bias (/ 2), Q15 */
@@ -5083,7 +5086,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 drive_m
     return s_drv_mkc[sound];
 }
 
-/* The compressor for a sustain dial (1 .. 32896) and its tweaks: its threshold (Q8 octaves under the peak), slope k
+/* The compressor for a dynamics dial (1 .. 32896) and its tweaks: its threshold (Q8 octaves under the peak), slope k
  * (1 - 1 / ratio, Q15) and make-up (Q8 octaves); its detector's attack and release (Q15 a block; att 32768: at once). */
 typedef struct Comp {
     int32_t dial, tt, tr, thr, k, mk;
@@ -5341,7 +5344,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     uint32_t k16 = s->k16;
 
-    s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_RELEASE]));
+    s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_SUSTAIN]));
     int alive;
     switch (s->sound) {
     case SD: alive = sd_block(s, params, k16); break;
@@ -5388,7 +5391,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     s_cb->updateParametersAHD(env, s->pos, s->ahd.attack_end, s->ahd.hold_end, s->ahd.decay_end, s->ahd.coef,
                               s->ahd.shape);
-    if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
+    if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) {
+        /* the voice is over, but its sound ran this block: pos follows it, or a render on a half-written note-on
+         * (the OS's task interrupted) would play the hit's first block again on spent states */
+        s->pos += OPZ_BLOCK_FRAMES;
+        return;
+    }
     /* a ringing kick faded by the OS (its retrigger's steal, or a pattern change): its next hit on this voice rings on
      * if it comes at once */
     if ((s->sound == BD || s->sound == BOOM) && OPZ_ADSR_STAGE(env) == OPZ_STAGE_FADE && !s->ending) {
@@ -5402,9 +5410,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 amp = opz_shl_q31(mulq(mulq(2147483600, s->track_gain), level_gain()), 1);
     int32_t kdb = clampi(opz_table(KIT, s->key, LEVEL), -24, 6);
     if (kdb) amp = opz_shl_q31(mulq(amp, (fract32)(exp2q(kdb * 10885) << 14)), 1);   /* 2^(dB / 6.02), Q30 */
-    int32_t sv = dial(params[OPZ_P_SUSTAIN]);
-#ifdef OTOH_FORCE_SUSTAIN
-    sv = OTOH_FORCE_SUSTAIN * 257;   /* opz cycles --define OTOH_FORCE_SUSTAIN=byte: time the compressor or a drive */
+    int32_t sv = dial(params[OPZ_P_RELEASE]);   /* the dynamics dial */
+#ifdef OTOH_FORCE_DYN
+    sv = OTOH_FORCE_DYN * 257;   /* opz cycles --define OTOH_FORCE_DYN=byte: time the compressor or a drive */
 #endif
     int32_t mode = sv <= (int32_t)DYN_CLEAN ? 0 : sv <= (int32_t)ATT_HALF ? 1 : 2;
     if (mode == 2) {

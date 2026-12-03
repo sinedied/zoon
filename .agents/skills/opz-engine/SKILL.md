@@ -148,6 +148,11 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
 - **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
   asm, compare `opz cycles --json`'s `outHash` per case with a copy whose asm is turned off (dev/sim/README.md §
   The device bench).
+- **A hardware loop's count must never reach 0 or below:** `LSETUP … LC0 = n` runs once at 0 and 2^32 times when n
+  is negative, writing through memory until the OP-Z reboots or freezes, where the C twin's `for` just doesn't run
+  (`otoh` v1: `m - 3` with `m` 0 on a stale state, found only by `crashcheck --soak`). Guard or clamp every count
+  computed at run time. And keep per-note positions true: if `render` returns early once the envelope is idle, advance
+  them first, or a render on a half-written note-on replays the hit's first block on spent states.
 - **One installed engine per memory slot, forever:** removing a plug never frees its slot on a unit, and two engines
   in one slot overwrite each other. Don't reuse or move an installed/released engine's slot. A never-installed source
   folder in `dev/engines/inactive/` does not reserve its old slot.

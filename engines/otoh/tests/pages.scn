@@ -5,7 +5,7 @@ tempo 120
 steps 96
 tail 2.0
 track kick
-preset 128 128 0 128 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 128 0 128 128 0 0 0 128 0 128 200 0 128 100 255 0 0
 param decay 60
 note 0 A5 1 100
 note 2 Bb5 1 100

@@ -1,11 +1,11 @@
 # otoh: the hand clap and maracas (page 0 E4 CP, Db5 CP accented; page +1 E6 MA, Db7 MA accented) at the 808's
-# settings, then P1, P2 and Decay at 0 and at 255 with Release (ACCENT) at 0 and 255 (the clap's biggest room), the
+# settings, then P1, P2 and Decay at 0 and at 255 with Sustain (ACCENT) at 0 and 255 (the clap's biggest room), the
 # velocity accent, the knobs swept across a ringing clap and maracas, and the gate and loop play modes.
 tempo 120
 steps 176
 tail 8.0
 track kick
-preset 128 128 0 128 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 128 0 128 128 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 0 E4 1 100
 note 4 Db5 1 100
 note 8 E6 1 100
@@ -13,7 +13,7 @@ note 10 Db7 1 100
 param p1 0 16
 param p2 0 16
 param decay 0 16
-param release 0 16
+param sustain 0 16
 note 16 E4 1 100
 note 18 Db5 1 100
 note 20 E6 1 127
@@ -21,7 +21,7 @@ note 22 Db7 1 100
 param p1 255 28
 param p2 255 28
 param decay 255 28
-param release 255 28
+param sustain 255 28
 note 28 E4 1 100
 note 32 Db5 1 100
 note 36 E6 1 100
@@ -39,7 +39,7 @@ note 58 Db7 1 100
 param p1 128 64
 param p2 128 64
 param decay 128 64
-param release 128 64
+param sustain 128 64
 note 64 E4 1 100
 sweep p1 0 255 64 72
 sweep p2 255 0 64 70
@@ -48,11 +48,11 @@ note 72 E6 1 110
 sweep p1 255 0 72 74
 sweep p2 0 255 72 74
 note 80 Db5 1 100
-sweep release 128 0 80 84
+sweep sustain 128 0 80 84
 param p1 128 92
 param p2 128 92
 param decay 128 92
-param release 128 92
+param sustain 128 92
 note 92 E4 1 40
 note 94 E4 1 115
 note 96 E6 1 40

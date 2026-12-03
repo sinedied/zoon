@@ -6,7 +6,7 @@ chromatic 808 boom an octave page down, and three more kicks: the boom pitched i
 their swell landing the click on a step. Every sound is synthesized after measurements of TR-808 models: a kick that
 rings on when it is hit again, its noise and the six square oscillators of the cymbal, hats and cowbell running free
 between hits. The knobs are the 808's (TONE, DECAY, SNAPPY, TUNING, ACCENT) plus extras, Attack (a fade-in, then
-reversed metal and noise transients) and Sustain (a compressor, then a drive).
+reversed metal and noise transients), Sustain (the 808's ACCENT) and Release (a compressor, then a drive).
 
 | | |
 |---|---|
@@ -18,20 +18,23 @@ reversed metal and noise transients) and Sustain (a compressor, then a drive).
 | P2 **tone** | the 808's TONE on BD, SD and CY; an extra tone on the others (the toms' noise, the congas' slap, the rim's balance, the clap's spread...); the boom's sweep |
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the cowbell, cymbal and hats swell in reversed into their hit (30 ms just above 128 to 1 s at 255), the others get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: −6 dB, the clap −9; a new stretch of its noise every hit). The reversed kicks have none: they end on their own click |
 | Decay | the 808's DECAY on BD, CY and OH (over 0 → 204, then on past the 808 to a modded long ring), its SNAPPY on SD; an extra decay on the others; the boom: the 808's range on the first half, then on to seconds; the reversed kicks: their length, 1 → 16 steps at the tempo |
-| Sustain | 0: the clean 808. 1 → 128: a compressor that keeps each hit's peak and raises what follows. 129 → 255: a drive, warm then crunchy (the lows under 160 Hz kept out of the clip), each hit's level held per sound (its loudest 100 ms within 0.5 dB of the clean hit for every forward sound, 1.3 dB at most on the closed hat and the reversed kicks). Leaving the compressor mid-hit, its gain glides out: no click. As nioh's |
-| Release | the 808's ACCENT (AC LEVEL): how hard an accented hit triggers its voice, plain at 0, the 808's full accent at 255. Its sound is the 808's; its loudness rise is capped by the `accent` tweak (4 dB at 255, +2.3 → 3.3 at noon, as nioh's): the 808's own rises at 255 (BD and the boom +8 dB, SD +13, the toms +13 → 14, the congas +12 → 13, RS +12, CL +10, the metal +4 → 6, CP and MA +4) are scaled down to it at every Release, the smaller ones kept |
+| Sustain | the 808's ACCENT (AC LEVEL): how hard an accented hit triggers its voice, plain at 0, the 808's full accent at 255 (a drum track's default: below). Its sound is the 808's; its loudness rise is capped by the `accent` tweak (4 dB at 255, +2.3 → 3.3 at noon, as nioh's): the 808's own rises at 255 (BD and the boom +8 dB, SD +13, the toms +13 → 14, the congas +12 → 13, RS +12, CL +10, the metal +4 → 6, CP and MA +4) are scaled down to it at every Sustain, the smaller ones kept |
+| Release | 0: the clean 808 (a drum track's default). 1 → 128: a compressor that keeps each hit's peak and raises what follows. 129 → 255: a drive, warm then crunchy (the lows under 160 Hz kept out of the clip), each hit's level held per sound (its loudest 100 ms within 0.5 dB of the clean hit for every forward sound, 1.3 dB at most on the closed hat and the reversed kicks). Leaving the compressor mid-hit, its gain glides out: no click. As nioh's |
 | Velocity | the accent: up to 100 (the step default) a plain hit, quieter below for ghost notes; 100 → 127 a growing accent; the black keys always fully accented. The accent is the 808's: harder (the kick's sigh longer, the snare's snappy more, the toms gliding) and louder, up to the `accent` tweak |
 | Play modes | retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held sound at its own length (a reversed kick on the steps) and holds a held cowbell's, cymbal's or hat's tail ([below](#play-modes)) |
 | Choke | a closed hat (B4, D♯5) cuts the open hats ringing on its track over the 808's 47 ms (the `choke` tweak) |
 | Ring-on | a BD or boom hit on a track where one still rings takes the ring on (its level wanders, as an 808's long kick does); a second BD or boom key glides the ringing one to its pitch |
 | Repeats | as on an 808, the noise runs free: every hit of the snare, toms, clap and maracas draws a new stretch of it, and Attack's transient too; the cowbell's, cymbal's and hats' six square oscillators run free, meeting each hit at a new phase. The tuned bodies (kicks, toms, congas, rim, claves) repeat exactly, but for a kick hit on its own ring (ring-on) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
-| Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (134 %), balanced by pan; the kit at the 808's own balance (the clap 3 dB down, the boom and the reversed kicks 2: headroom). A plain BD is as loud as nioh's: at level 200, −15.7 dBFS (nioh −15.3), −11.7 accented at Release noon, −9.4 at 255. The loudest hits, at velocity 127, Release 255 and every knob at 255: the clap about −7 dBFS (its free noise peaks vary: one hit in 300 reaches −5.9), the boom page's top note −6.1, BD −7.2 |
+| Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (134 %), balanced by pan; the kit at the 808's own balance (the clap 3 dB down, the boom and the reversed kicks 2: headroom). A plain BD is as loud as nioh's: at level 200, −15.7 dBFS (nioh −15.3), −11.7 accented at Sustain noon, −9.4 at 255. The loudest hits, at velocity 127, Sustain 255 and every other knob at 255: the clap about −7 dBFS (its free noise peaks vary: one hit in 300 reaches −5.9), the boom page's top note −6.1, BD −7.2 |
 | CPU | per sound, mean over the cases and worst block (`opz cycles`, target 150, hard 167 and 188): BD and the boom 65/113, the reversed kicks 91/118, SD 70/110, toms 65/88, congas 55/105, RS 104/138, CL 62/108, CP 83/112, MA 73/98, CB 67/96, CY 89/125, OH 76/105, CH 76/110. Attack's upper half: CY 100/118 (swelling in reversed); the loop mode and the drive within 2 of these. The hot loops are hand-written Blackfin asm, each with its C twin (`OTOH_NO_ASM`): the same bits on the device, and the device's bits the host's (the goldens') for every key, page and knob extreme. Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator always takes as half to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates. Should the OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (−90 dB) |
 | State | 268 of the 280 bytes per voice |
 
-Preset ([presets.json](presets.json)): `otoh`: P1 and P2 at noon, no fade, decay near its longest (240), clean, the accent dial at noon, retrig.
-Drum tracks apply index 0.
+Preset ([presets.json](presets.json)): `otoh`: P1 and P2 at noon, no fade, decay near its longest (240), the accent dial (Sustain)
+at noon, clean (Release 0), retrig. Drum tracks apply index 0. Imported presets live in the OP-Z's RAM: after a restart,
+unless they were baked into its user presets, a drum track picking otoh gets the OS's fallback bytes instead: P1 127,
+P2 0, Attack 0, Decay 0, Sustain 255, Release 0. Sustain and Release are laid out for them: the 808's full accent on
+the accented hits, clean. P2 and Decay at 0 are their sounds' darkest and shortest (BD: TONE 0, DECAY 0).
 
 ## The kit
 
@@ -121,7 +124,7 @@ reading the OS's code, not from an OP-Z. If a mode does nothing on the unit, ret
   14: the most a full accent adds to a hit's loudness; 14 keeps every 808 rise, 0 leaves only the accent's sound),
   `choke` (47 ms: how fast a closed hat cuts an open one,
   the 808's), `gate` (1.5 ms: the gate play mode's release, an S-curve), `silence` (−90 dB: a sound below it ends its
-  voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255), and Sustain's `cmp_thr`, `cmp_ratio`, `cmp_att`,
+  voice), `tr_len` (30 ms, 2 → 40: Attack's transient at 255), and Release's `cmp_thr`, `cmp_ratio`, `cmp_att`,
   `cmp_rel`, `sat`, `drive` and `xover`, as nioh's (its [README](../nioh/README.md#tables-and-tweaks) has the
   details). The drive's make-up tables are measured per otoh sound (and per reversed kick).
 
@@ -142,7 +145,7 @@ Tests ([tests/](tests/)): `keys` (every key of page 0 once, the switched sounds 
 (page +1's sounds, page −1's 24 keys, pages ±2 and notes outside MIDI folded), `knobs` (P1 and P2 swept on ringing
 hits, every knob at 0 and at 255 on every model), `accent` (velocities 4 → 127, the black keys at low velocity, the
 accent dial at 0, noon and 255), `choke`, `poly`, `retrig`, `modes` (gate and loop), `attack` (both halves on every
-model), `drive` (Sustain 0, 64, 128, 129, 192 and 255), `switch` (leaving the compressor mid-hit), `groove` (all four
+model), `drive` (Release 0, 64, 128, 129, 192 and 255), `switch` (leaving the compressor mid-hit), `groove` (all four
 drum tracks through the OP-Z's chain), `kicks` (BD and the boom over P1, P2 and Decay; the reversed kicks 1, 4 and 16
 steps, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm), `ringon` (ring-on on
 one key, across keys, and the boom page gliding), and one per voice family: `sd`, `tom`, `rs`, `cp`, `metal`.
@@ -182,7 +185,7 @@ and three accent levels (plain, ACCENT 0.5 and 1: the trig's 4.3 → 14.2 V), re
   fitted per TONE and accent; the cowbell its two squares through a model of their asymmetric edges and an 896 Hz
   band-pass, its two-stage envelope. Levels within ~1 dB (median of hits: the phases differ every hit), decay times
   within 2–8 %.
-- **Attack's upper half, Sustain, the play modes**: as nioh's (the metal swells in reversed where nioh plays its
+- **Attack's upper half, Release (nioh's Sustain), the play modes**: as nioh's (the metal swells in reversed where nioh plays its
   samples backwards).
 
 ### Compromises against the 808

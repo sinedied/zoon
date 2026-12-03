@@ -1,12 +1,12 @@
 # otoh: the rim shot and claves (page 0 D4 RS, Eb4 RS accented; page +1 D6 CL, Eb6 CL accented) at the 808's
 # settings, then P1 (pitch), P2 (RS: IC21 against IC20a; CL: brightness) and Decay (RS: the ring; CL: the mute's
-# time) at 0 and at 255 with Release (ACCENT) at 0 and 255, crossed extremes, the knobs swept across ringing hits,
+# time) at 0 and at 255 with Sustain (ACCENT) at 0 and 255, crossed extremes, the knobs swept across ringing hits,
 # velocity accents and fast retriggers; each hit ends by itself.
 tempo 120
 steps 96
 tail 2.0
 track kick
-preset 128 128 0 128 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 128 0 128 128 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 0 D4 1 100
 note 2 Eb4 1 100
 note 4 D6 1 100
@@ -14,7 +14,7 @@ note 6 Eb6 1 100
 param p1 0 8
 param p2 0 8
 param decay 0 8
-param release 0 8
+param sustain 0 8
 note 8 D4 1 100
 note 10 Eb4 1 100
 note 12 D6 1 127
@@ -22,7 +22,7 @@ note 14 Eb6 1 100
 param p1 255 16
 param p2 255 16
 param decay 255 16
-param release 255 16
+param sustain 255 16
 note 16 D4 1 100
 note 18 Eb4 1 100
 note 20 D6 1 100
@@ -40,7 +40,7 @@ note 30 Eb6 1 100
 param p1 128 32
 param p2 128 32
 param decay 255 32
-param release 255 32
+param sustain 255 32
 note 32 Eb4 1 100
 sweep p1 0 255 32 34
 sweep p2 255 0 32 34
@@ -51,7 +51,7 @@ sweep decay 255 0 36 38
 param p1 128 40
 param p2 128 40
 param decay 128 40
-param release 128 40
+param sustain 128 40
 note 40 D4 1 30
 note 42 D4 1 127
 note 44 D6 1 30

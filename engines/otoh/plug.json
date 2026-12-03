@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "808-style kit, with long booms and reversed kicks.",
   "memoryslot": 6,
-  "engine_version": 1,
+  "engine_version": 2,
   "plug": {
     "id": 62909,
-    "version": 2,
+    "version": 3,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
@@ -39,6 +39,10 @@
         "text": "Each sound's decay; the snare's snap, the reversed kicks' length."
       },
       "sustain": {
+        "name": "accent",
+        "text": "Accent amount for loud steps and the black keys."
+      },
+      "release": {
         "name": "comp/drive",
         "text": "Compression for punch, then a drive from warm to crunchy.",
         "zones": [
@@ -59,10 +63,6 @@
             "name": "crunch"
           }
         ]
-      },
-      "release": {
-        "name": "accent",
-        "text": "Accent amount for loud steps and the black keys."
       },
       "note_style": {
         "name": "play mode",
@@ -89,7 +89,7 @@
       "min": 0,
       "max": 14,
       "unit": "dB",
-      "description": "the most a full accent (Release 255) adds to a hit's loudness: the 808's larger rises (BD +8, snare, toms and rim +12 .. 14 dB) scaled down to it; 14 keeps them all, 0 leaves only the accent's timbre"
+      "description": "the most a full accent (Sustain 255) adds to a hit's loudness: the 808's larger rises (BD +8, snare, toms and rim +12 .. 14 dB) scaled down to it; 14 keeps them all, 0 leaves only the accent's timbre"
     },
     {
       "name": "choke",
@@ -124,7 +124,7 @@
       "min": 0,
       "max": 48,
       "unit": "dB",
-      "description": "the compressor's threshold under each hit's peak at Sustain 128 (the knob sweeps it from 0)"
+      "description": "the compressor's threshold under each hit's peak at Release 128 (the knob sweeps it from 0)"
     },
     {
       "name": "cmp_ratio",
@@ -133,7 +133,7 @@
       "max": 200,
       "decimals": 1,
       "unit": ":1",
-      "description": "the compressor's ratio at Sustain 128 (the knob sweeps it from 1:1)"
+      "description": "the compressor's ratio at Release 128 (the knob sweeps it from 1:1)"
     },
     {
       "name": "cmp_att",
@@ -158,7 +158,7 @@
       "min": 0,
       "max": 48,
       "unit": "dB",
-      "description": "the saturator's boost at Sustain 191 (the warm half's top; 6 dB an octave of gain)"
+      "description": "the saturator's boost at Release 191 (the warm half's top; 6 dB an octave of gain)"
     },
     {
       "name": "drive",
@@ -166,7 +166,7 @@
       "min": 0,
       "max": 84,
       "unit": "dB",
-      "description": "the drive's boost at Sustain 255 (the crunch half rises to it from the saturator's); 84 dB clips every non-zero sample"
+      "description": "the drive's boost at Release 255 (the crunch half rises to it from the saturator's); 84 dB clips every non-zero sample"
     },
     {
       "name": "xover",
