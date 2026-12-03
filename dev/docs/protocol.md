@@ -224,7 +224,7 @@ after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends o
 | `$0D` | persistent data | 4 | A 4-byte sequencer value (not decoded) [code app] |
 | `$0E` | track sound | 19 | `track (0–15) + 18 parameter bytes`: sets the **active pattern's** sound for that track (live and saved) [notes, proven; code app] |
 | `$0F` → `$10` | MIDI config | – / ≤ 512 | `$0F` asks for the MIDI settings; `$10` carries them (channels, CCs, flags: what TE's app edits); a `$10` from a replica writes them [code app]. Not used: zoon does not change MIDI settings |
-| `$11` | version | 23 | **The serial** (NUL-terminated in 9 bytes) **then the OS version** (NUL-terminated in 14) [code `0x80114df4`, app `sendVersionAndSerial`]. Read by zoon (`decodeIdentity`) |
+| `$11` | version | 23 | **The serial** (NUL-terminated in 9 bytes) **then the OS version** (NUL-terminated in 14) [code `0x80114df4`, app `sendVersionAndSerial`]. A stock 1.2.45 sends `1.2.45+` (its `firmware.version` file: `1.2.45+0`) [proven]; zoon drops the `+` suffix. Read by zoon (`decodeIdentity`) |
 | `$12` | MixerState | 18 | 16 + 2 mixer bytes (the track levels [inferred]) [code app] |
 | `$13` | PatternState | 4 | Two bytes of pattern settings, then a nibble and flags: bit 5 autosave project, bit 6 song-render screen [code app] |
 | `$14` | ModuleInfo | 24 | The expansion module's info (which one is fitted [inferred]) [code app] |

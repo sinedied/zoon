@@ -30,7 +30,7 @@ export const SUPPORTED_FIRMWARE = "1.2.45";
 export interface DeviceIdentity {
   /** The unit's serial number. */
   serial: string;
-  /** The OS version, e.g. "1.2.45". */
+  /** The OS version, e.g. "1.2.45" (without the build suffix the OP-Z sends: "1.2.45+"). */
   firmware: string;
 }
 
@@ -46,12 +46,13 @@ function cString(bytes: Uint8Array): string {
 
 /**
  * A `$11` payload (23 bytes): the serial, NUL-terminated in 9 bytes, then the OS version, NUL-terminated in 14
- * [code `0x80114df4`; app `StateSync::sendVersionAndSerial`]. Null if it is not one.
+ * [code `0x80114df4`; app `StateSync::sendVersionAndSerial`]. Null if it is not one. A stock 1.2.45 sends "1.2.45+"
+ * (its `firmware.version` file is `1.2.45+0`): the build suffix after `+` is dropped, as semver's build metadata.
  */
 export function decodeIdentity(payload: Uint8Array): DeviceIdentity | null {
   if (payload.length !== 23) return null;
   const serial = cString(payload.subarray(0, 9));
-  const firmware = cString(payload.subarray(9, 23));
+  const firmware = cString(payload.subarray(9, 23)).split("+")[0];
   return firmware ? { serial, firmware } : null;
 }
 

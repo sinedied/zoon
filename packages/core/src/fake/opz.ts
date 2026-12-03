@@ -76,7 +76,7 @@ export interface FakeOpzOptions {
   clock?: Clock;
   /** The client id the OP-Z gives the file session (default 21899, as on a real unit). */
   clientId?: number;
-  /** What `$11` says (default serial "F0000001", OS "1.2.45"). */
+  /** What `$11` says (default serial "F0000001", OS "1.2.45+" as a stock unit sends it). */
   identity?: DeviceIdentity;
   /**
    * Keep settings/patch.json after importing it (default true, as the device does): pushing identical bytes again
@@ -195,7 +195,7 @@ export class FakeOpz {
     this.active = { ...(state?.active ?? { project: 1, pattern: 1 }) };
     this.clock = options.clock ?? realClock;
     this.clientId = options.clientId ?? 21899;
-    this.identity = options.identity ?? { serial: "F0000001", firmware: "1.2.45" };
+    this.identity = options.identity ?? { serial: "F0000001", firmware: "1.2.45+" };
     this.latency = (options.latencyMs ?? 1) / 1000;
     this.keepPatch = options.keepPatch ?? true;
     if (!this.files.has(PLUGS)) this.files.set(PLUGS, serializePlugs({ engines: [], plugs: [] }));

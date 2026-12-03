@@ -95,6 +95,11 @@ describe("Opz reads", () => {
     const garbled = payload.slice();
     garbled[10] = 0x07;
     expect(decodeIdentity(garbled)).toBeNull();
+    // a stock unit's version carries a build suffix
+    const stock = encodeIdentity({ serial: "AB012345", firmware: "1.2.45+" });
+    expect(decodeIdentity(stock)).toEqual({ serial: "AB012345", firmware: "1.2.45" });
+    expect(decodeIdentity(encodeIdentity({ serial: "AB012345", firmware: "1.2.45+0" }))?.firmware).toBe("1.2.45");
+    expect(decodeIdentity(encodeIdentity({ serial: "AB012345", firmware: "+" }))).toBeNull();
   });
 
   it("installs in one session, the read-back always pulled", async () => {
