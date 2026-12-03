@@ -15,7 +15,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "metallic side band filter",
+    "type": "chrome harmonics",
     "p1": {
       "text": "Band spacing, from dense to sparse bands that turn the mix hollow, metallic and pitched.",
       "zones": [
