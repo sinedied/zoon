@@ -1,0 +1,22 @@
+# efem: the chromatic pages (FM tom -2, FM boom -1, FM bell +1): a rising line on each, its first and last keys and two
+# in between.
+tempo 120
+steps 48
+tail 4.0
+track sample
+preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 5 2 100
+note 2 12 2 100
+note 4 20 2 100
+note 6 28 2 100
+note 16 29 2 100
+note 18 36 2 100
+note 20 44 2 100
+note 22 52 2 100
+note 32 77 2 100
+note 34 84 2 100
+note 36 92 2 100
+note 38 100 2 100
+expect sound 0 48
+expect idle 160
+expect voice_peak_below -6

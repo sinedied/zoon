@@ -1,0 +1,16 @@
+# efem: a closed hat (D4) cuts the open hat (D#4) ringing on its track; the open one on another track rings on.
+tempo 120
+steps 32
+tail 3.0
+track perc
+preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 Eb4 1 100
+note 4 D4 1 100
+note 8 Eb4 1 100
+track sample
+preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 Eb4 1 100
+track perc
+note 16 D4 1 100
+expect sound 0 20
+expect idle 120

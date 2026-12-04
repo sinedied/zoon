@@ -73,3 +73,4 @@ never released), `retired`.
 | 84 | 5 KB | `stage` | 62918 | fx | released |
 | 81 | 5 KB | `vinyl` | 62919 | fx | released |
 | 57 | 10 KB | `shell` | 62920 | drum | scaffolded |
+| 56 | 10 KB | `efem` | 62921 | drum | scaffolded |

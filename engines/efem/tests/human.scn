@@ -1,0 +1,21 @@
+# efem: randomness (portamento 255): the same FM snare and FM bell struck six times each, every hit a little off in
+# pitch, index, ratios and sweep; then portamento 0, every hit the same.
+tempo 120
+steps 32
+tail 2.0
+track kick
+allow host
+preset 128 0 0 170 200 0 0 0 128 0 128 200 255 128 100 255 0 0
+note 0 G3 1 100
+note 2 F4 1 100
+note 4 G3 1 100
+note 6 F4 1 100
+note 8 G3 1 100
+note 10 F4 1 100
+param portamento 0 16
+note 16 G3 1 100
+note 18 F4 1 100
+note 20 G3 1 100
+note 22 F4 1 100
+expect sound 0 24
+expect idle 120

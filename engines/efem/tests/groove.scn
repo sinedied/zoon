@@ -1,0 +1,40 @@
+# efem: a groove through the OS's chain (track filter skipped by flag 0x04, sends, FX1 delay, FX2 reverb): kicks on the
+# kick track, snare and clap on snare, hats on perc (the closed one choking the open one), a boom line (page -1) on
+# sample with a little grit.
+tempo 124
+steps 32
+tail 3.0
+chain on
+track kick
+preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 F3 1 120
+note 8 F3 1 120
+note 16 F3 1 120
+note 24 F3 1 120
+note 30 Gb3 1 90
+track snare
+preset 128 40 0 170 200 0 40 30 128 0 128 200 0 128 100 255 0 0
+note 4 G3 1 110
+note 12 A3 1 110
+note 20 G3 1 110
+note 28 A3 1 110
+track perc
+preset 128 0 0 170 200 0 0 40 160 0 128 170 0 128 100 255 0 0
+note 2 D4 1 90
+note 6 Eb4 1 100
+note 10 D4 1 90
+note 14 D4 1 70
+note 18 D4 1 90
+note 22 Eb4 1 100
+note 26 D4 1 90
+note 30 D4 1 70
+track sample
+preset 128 40 0 170 200 64 30 30 128 0 128 170 0 128 100 255 0 0
+note 0 29 3 110
+note 6 29 2 90
+note 10 32 3 100
+note 16 29 3 110
+note 22 34 2 90
+note 26 36 3 100
+expect sound 0 32
+expect idle 140

@@ -1,0 +1,35 @@
+# efem: every knob at 0 (level 200), then at 255 (P1 +31 semitones, P2 the most FM, the most feedback and sweep, the
+# crusher at its roughest, the most randomness), on the kit's first and last keys, the glitch kit's, the pages' ends,
+# at velocities 1 and 127.
+tempo 120
+steps 64
+tail 6.0
+track snare
+allow host
+preset 0 0 0 0 0 0 0 0 0 0 0 200 0 128 100 255 0 0
+note 0 F3 1 1
+note 2 E5 1 127
+note 4 5 1 127
+note 6 100 1 127
+note 8 124 1 127
+param p1 255 16
+param p2 255 16
+param attack 255 16
+param decay 255 16
+param sustain 255 16
+param release 255 16
+param filter 255 16
+param resonance 255 16
+param pan 255 16
+param level 255 16
+param portamento 255 16
+note 16 F3 1 127
+note 18 E5 1 1
+note 20 5 1 127
+note 22 101 1 127
+note 24 124 1 127
+note 26 Ab3 1 127
+expect sound 0 10
+expect sound 16 28
+expect idle 300
+expect voice_peak_below -1

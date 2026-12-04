@@ -1,0 +1,24 @@
+# efem: the play modes (the note style byte: 0 retrig, 64 mono, 128 gate, 192 loop). Gate: the note-off ends the hit (the
+# FM bell, F#4, held 2 steps, then 8; the open hat 1). Loop: a held zap repeats at the tempo's 1/32, a held punch kick with
+# portamento 255 stutters (each repeat drawn anew); released, both end as one-shots.
+tempo 120
+steps 96
+tail 4.0
+track perc
+allow host
+preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 160
+note 0 Gb4 2 100
+note 8 Gb4 8 100
+note 20 Eb4 1 100
+param note_style 224 28
+note 28 Ab4 12 100
+param portamento 255 44
+note 48 Gb3 16 100
+param note_style 0 72
+param portamento 0 72
+note 72 Ab4 1 100
+expect sound 0 2
+expect sound 28 40
+expect sound 48 64
+expect idle 200
+expect voice_peak_below -3
