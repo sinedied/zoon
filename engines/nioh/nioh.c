@@ -783,11 +783,14 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
     int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
     dd = (int32_t)(((uint32_t)dd * (uint32_t)clampi(opz_table(KIT, s->key, DECAY), 1, 100) * 655u) >> 16);
 
-    /* rate: the sample's own over the OP-Z's, then tune (+-6 semitones), the octave and the host's tuning; <= 2 */
+    /* rate: the sample's own over the OP-Z's, then tune (+-6 semitones), the octave and the host's tuning; <= 1.125:
+     * the decoding grows with it (a crossfade's twice), and over it the open hat's costliest blocks passed 188 cycles
+     * a sample (crashcheck --soak). The hats reach +9.1 semitones over their own pitch, the cymbals +11.7: P1's
+     * range whole, an octave press up (or bend, the LFO) stops there */
     uint32_t inc = (uint32_t)in->rate * 97391u >> 16;   /* rate / 44100, Q16 */
     inc = mulsat(inc, semis_q16(along(-6 * 256, 6 * 256, d1) + s->shift));
     inc = mulsat(inc, (pitch > 4 * OPZ_DRUM_UNITY_PITCH ? 4 * OPZ_DRUM_UNITY_PITCH : pitch) << 6);
-    if (inc > 0x20000u) inc = 0x20000u;
+    if (inc > 0x12000u) inc = 0x12000u;
 
     /* the VCA (Decay: an exponential, its time constant 2^(l / 256) samples), held with the loop; the level is the
      * source's (halved) with the samples tweak's boost */

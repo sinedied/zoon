@@ -12,7 +12,7 @@ transients) and Release (a compressor, then a drive).
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
 | Slot | 7 (50 KB; 51,192 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
-| Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones |
+| Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
 | P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread, the pitched kicks' sweep) |
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The reversed kicks have none: they end on their own click |
@@ -25,7 +25,7 @@ transients) and Release (a compressor, then a drive).
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 6 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 117/131, toms 95/151, rim 75/154, clap 105/132, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/115, SD 117/131, toms 95/151, rim 75/154, clap 105/132, hats and cymbals 75–77/88–103, the pitched kick 84/119, the reversed kicks 104–107/127–131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. `crashcheck --soak` (1,000,000 random blocks: steals, half-written note-ons, extreme pitch and knobs): 0 errors, the costliest single render 192 (the hats and cymbals' rate capped at 1.125 for it: 227 at 2). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 276 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: P1 and P2 at noon, no fade, decay near its longest (240), the accent dial at noon, clean, retrig.
@@ -74,6 +74,10 @@ per step), as the 909's dials act on every step of its pattern. \* = not on a 90
 | BD pitch | the pitch\*: 25 semitones, G♯0 → G♯1 (noon, 0.2 semitone under the 909's) → G♯2 | the sweep\*: none (a pure sub) → the 909's (noon) → deeper and longer (×10, a 50 ms time constant: a zap) | the 909's 10 → 94 ms on the first half, then a boom: on to 300 ms (2 s to −60 dB) |
 | BD rev pitch | as BD pitch | as BD pitch | the length\*: 1 → 16 steps, from the hit to the click |
 | BD rev | as BD | as BD | the length\*, as BD rev pitch |
+
+The hats and cymbals play at most 1.125 times the OP-Z's rate: the hats +9.1 semitones over their own pitch, the
+cymbals +11.7. P1's range is whole; an octave press up, bend or the LFO on pitch stops there (faster, their decoding
+would pass the OP-Z's limit).
 
 ## Play modes
 
@@ -145,7 +149,7 @@ low velocity, the accent dial at 0 and 255), `choke` (an open hat cut by a close
 another), `poly` (more hits than voices), `retrig` (hats, cymbals and a tom struck again while ringing, reversed ones too, then
 the mono mode), `modes` (gate and loop), `attack` (both halves on every model), `drive` (Release 0, 64, 128, 129, 192
 and 255), `switch` (Release leaving the compressor mid-hit, into the drive and to clean, and back), `groove` (all four
-drum tracks through the OP-Z's chain), `kicks` (the pitched kick over P1, P2 and Decay; the reversed kicks 1, 4 and 16
+drum tracks through the OP-Z's chain), `high` (the hats and cymbals an octave up, at their rate's cap), `kicks` (the pitched kick over P1, P2 and Decay; the reversed kicks 1, 4 and 16
 steps long, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm), `fallback`
 (what a drum track plays without the plug's preset: the OS's default bytes).
 
