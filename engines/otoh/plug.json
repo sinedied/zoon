@@ -1,7 +1,7 @@
 {
   "name": "otoh",
   "kind": "drum",
-  "summary": "808-style kit, with long booms and reversed kicks.",
+  "summary": "Legendary drum machine, with some extra booming.",
   "memoryslot": 6,
   "engine_version": 3,
   "plug": {
@@ -14,12 +14,12 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "booming machine kit",
+    "type": "deep thumping machine",
     "p1": {
-      "text": "Each sound's tune; the booms step in semitones."
+      "text": "Tunes each sound down or up; booms in semitones."
     },
     "p2": {
-      "text": "Each sound's tone; the boom's sweep."
+      "text": "Brightness and bite of each sound; the booms' pitch sweep."
     },
     "knobs": {
       "attack": {
@@ -36,11 +36,11 @@
         ]
       },
       "decay": {
-        "text": "Each sound's decay; the snare's snap, the reversed kicks' length."
+        "text": "Amplitude decay and snare's snap."
       },
       "sustain": {
         "name": "accent",
-        "text": "Accent amount for loud steps and the black keys."
+        "text": "Accent amount for black keys and velocity > 100."
       },
       "release": {
         "name": "comp/drive",
@@ -66,16 +66,16 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Loop rolls a held key at the tempo."
+        "text": "Loop mode rolls held keys."
       },
       "portamento": {
         "name": "humanize",
-        "text": "Each hit drifts in pitch, level, decay and tone."
+        "text": "Add drift in pitch, level, decay and tone to each hit."
       }
     },
     "keys": {
       "name": "sound",
-      "text": "Each black key plays the sound on its left, accented. Octave up: congas, claves and maracas; octave down: a chromatic boom."
+      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas; down: a chromatic boom."
     }
   },
   "tweaks": [
