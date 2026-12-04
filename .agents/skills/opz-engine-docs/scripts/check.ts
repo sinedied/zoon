@@ -25,7 +25,7 @@ const BRANDS =
   /\b(?:roland|tr-?\d{3}|tb-?303|909|808|303|juno|jupiter|moog|korg|yamaha|elektron|dimension d|open303|devil fish|te's)\b/i;
 const FILLER = /^(?:how (?:much|far|long)|this (?:knob|parameter)|controls|adjusts)\b/i;
 
-function styleOf(where: string, text: string, short = true): string[] {
+function styleOf(where: string, text: string, short = true, sentences = 2): string[] {
   const w: string[] = [];
   if (UNITS.test(text)) w.push(`${where}: a number with a unit; say what changes, not by how much`);
   if (BRANDS.test(text)) w.push(`${where}: a brand, model or TE engine; describe the sound instead`);
@@ -33,7 +33,8 @@ function styleOf(where: string, text: string, short = true): string[] {
   if (!short) return w;
   if (FILLER.test(text)) w.push(`${where}: filler opening; start with the noun ("Filter envelope depth.")`);
   if (text.length > 140) w.push(`${where}: ${text.length} characters; one short line`);
-  if ((text.match(/[.!?](?:\s|$)/g) ?? []).length > 2) w.push(`${where}: more than two sentences`);
+  const n = (text.match(/[.!?](?:\s|$)/g) ?? []).length;
+  if (n > sentences) w.push(`${where}: ${n} sentences; ${sentences} at most`);
   return w;
 }
 
@@ -57,7 +58,7 @@ function docStyle(m: { summary?: string; doc?: Doc }): string[] {
       if (z.name && z.name.split(/\s+/).length > 2) w.push(`${where}.zones: "${z.name}"; one or two words`);
   }
   const keyText = doc.keys ? doc.keys.text : undefined;
-  if (keyText) w.push(...styleOf("doc.keys.text", keyText));
+  if (keyText) w.push(...styleOf("doc.keys.text", keyText, true, 3));   /* a key map may name its pages: one more */
   if (doc.notes?.length) w.push(`doc.notes: ${doc.notes.length}; keep only what a row can't hold`);
   doc.notes?.forEach((n, i) => {
     if (n.text) w.push(...styleOf(`doc.notes[${i}].text`, n.text, false));
