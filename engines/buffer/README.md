@@ -11,7 +11,7 @@ and the first key) the marked tracks pass untouched.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 4 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud) |
+| Plug id | 62916, version 5 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
 | Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono**, **loop** (below). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
@@ -22,7 +22,7 @@ and the first key) the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 42–145 by key and knobs, 175 in its worst block (a switch or a start: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 42–137 by key and knobs, 162 in its worst block (a start or a switch: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24), laid out to be
 remembered:
@@ -90,15 +90,16 @@ sides) dips to the dry signal for ~7 ms and switches there.
 Tweak (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
 
 CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 (knobs moving) / worst block of its own
-cases). Lower: comb 92 / 133, delay 97–107 (124) / 190, reverse delay 83–108 / 154, modulation 108–110 (134) / 177,
-tremolo/pan 47 / 88, gater 45–46 (80) / 97, distortion by model 97–106 (overdrive), 127–133 (distortion), 106–114
-(fuzz), 97–106 (wavefolder) / 176, lofi 74–97 / 137, ring mod 52 / 93, freq shifter 140 / 180, filter 106–132 (145) /
-172. Upper: retrigger 45–90 / 115, roll 45–61 / 110, reverser 50–66 / 156, shuffler 45–57 / 112, tape stop 42 / 95,
-backspin 42 / 95, scratch 62–72 / 112, stretcher 64–75 / 92, freeze 52–53 / 94, pitch shift 66–107 / 113, slow 44–50 /
-124, random as the effect it draws. The stock `opz cycles` cases: 12 without notes, 137 / 174 with notes switching
+cases). Lower: comb 95 / 118, delay 55–61 (86) / 135, reverse delay 63–88 / 133, modulation 108–110 (123) / 159,
+tremolo/pan 47 / 70, gater 45–46 (67) / 79, distortion by model 97–106 (overdrive), 127–133 (distortion), 106–114
+(fuzz), 97–106 (wavefolder) / 162, lofi 72–96 / 118, ring mod 52 / 74, freq shifter 123–137 / 159, filter 96–113 (120)
+/ 135. Upper: retrigger 45–90 / 115, roll 45–61 / 110, reverser 50–66 / 138, shuffler 45–57 / 112, tape stop 42 / 96,
+backspin 42 / 95, scratch 62–72 / 94, stretcher 64–75 / 86, freeze 52–53 / 86, pitch shift 66–107 / 113, slow 44–50 /
+124, random as the effect it draws. The stock `opz cycles` cases: 12 without notes, 113 / 144 with notes switching
 effects every four blocks (in retrig: the cases' byte 17 is 0). Its harshest case, every parameter word jumping
-between 0 and its maximum each block, takes the delay to 221, the freq shifter to 212, the RAT and the filter to
-~205 (v3: 232, 206, 207, 193). Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
+between 0 and its maximum each block, takes the freq shifter to 200, the RAT to 198, the reverser to 179, the delay and
+the filter to 176 (v4: 212, ~205, 187, 221, 204). Where these sit against TE's own:
+[dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws once when its note starts and holds the draw while the note lasts (latched: until the next note; in
 loop, each time it plays again): with P1's chance an effect (each
