@@ -1066,9 +1066,15 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
     }
     fract32 gl = s->gains.l, gr = s->gains.r, gl1 = gl + (dl << 6), gr1 = gr + (dr << 6);
     fract32 v0 = level, v1 = end;
+    fract32 l0, r0, l1, r1;
     if (!clip) {
-        v0 = opz_shl_q31(opz_mul_q31(v0, (fract32)(g0 << (14 - e))), 1);   /* x the gain / 2^e */
-        v1 = opz_shl_q31(opz_mul_q31(v1, (fract32)(g1 << (14 - e))), 1);
+        /* the compressor's gain over 2^e (1 .. 2, as half of it in Q31), on the output gains (the level x pan x
+         * velocity ones keep their headroom; the envelope, at full scale, would saturate it) */
+        fract32 m0 = (fract32)(g0 << (14 - e)), m1 = (fract32)(g1 << (14 - e));
+        l0 = opz_shl_q31(opz_mul_q31(opz_mul_q31(v0, gl), m0), 1);
+        r0 = opz_shl_q31(opz_mul_q31(opz_mul_q31(v0, gr), m0), 1);
+        l1 = opz_shl_q31(opz_mul_q31(opz_mul_q31(v1, gl1), m1), 1);
+        r1 = opz_shl_q31(opz_mul_q31(opz_mul_q31(v1, gr1), m1), 1);
     } else {
         /* the drive's make-up: a hit peaking at the drive_ref tweak (of s_buf x 4) as loud driven as clean, ref /
          * clip(ref x gain), Q16 */
@@ -1078,9 +1084,11 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
         fract32 mk = mq > 0x7fffffffu ? OPZ_ONE : (fract32)mq;
         v0 = opz_mul_q31(v0, mk);
         v1 = opz_mul_q31(v1, mk);
+        l0 = opz_mul_q31(v0, gl);
+        r0 = opz_mul_q31(v0, gr);
+        l1 = opz_mul_q31(v1, gl1);
+        r1 = opz_mul_q31(v1, gr1);
     }
-    fract32 l0 = opz_mul_q31(v0, gl), r0 = opz_mul_q31(v0, gr);
-    fract32 l1 = opz_mul_q31(v1, gl1), r1 = opz_mul_q31(v1, gr1);
     int32_t g = pair16(l0 >> 16, r0 >> 16), dg = pair16(((l1 >> 16) - (l0 >> 16)) >> 6, ((r1 >> 16) - (r0 >> 16)) >> 6);
     if (clip) out_drive(out, pair16((int32_t)(g1 << (14 - e)) >> 16, e + 3), g, dg);
     else out_plain(out, e + 2, g, dg);
