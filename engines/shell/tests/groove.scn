@@ -1,12 +1,12 @@
 # shell: a groove through the OS's chain (track filter skipped by flag 0x04, sends, FX1 delay, FX2 reverb): kick on
-# the kick track, snare and cross-stick on the snare track, congas and cowbell on perc, a marimba line (page -1) on
-# sample, at two velocities.
+# the kick track, snare and rimshot on the snare track (a touch of the compressor), conga, tabla and cowbell on perc,
+# djembe (the hand page) and a marimba line (page +1) on sample, at two velocities.
 tempo 110
 steps 32
 tail 3.0
 chain on
 track kick
-preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 0 F3 1 120
 note 6 F3 1 90
 note 8 F3 1 120
@@ -14,30 +14,41 @@ note 16 F3 1 120
 note 22 F3 1 90
 note 24 F3 1 120
 track snare
-preset 128 0 0 170 200 64 40 0 128 0 128 200 0 128 100 255 0 0
+preset 128 0 0 64 200 64 40 0 128 0 128 200 0 128 100 255 0 0
 note 4 G3 1 110
 note 12 G3 1 110
 note 14 Ab3 1 70
 note 20 G3 1 110
 note 28 G3 1 110
+note 30 Ab3 1 70
 track perc
-preset 128 40 0 170 200 0 0 60 128 0 128 180 0 128 100 255 0 0
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 2 C4 1 100
 note 3 Db4 1 80
-note 10 C4 1 100
-note 11 Db4 1 80
+note 10 D4 1 100
+note 11 C4 1 70
 note 18 C4 1 100
-note 26 C4 1 100
-note 30 C5 1 90
+note 19 Db4 1 80
+note 26 D4 1 100
+note 27 C4 1 70
+note 0 G4 1 70
+note 8 G4 1 70
+note 16 G4 1 70
+note 24 G4 1 70
 track sample
-preset 128 0 0 170 200 0 40 40 128 0 128 170 0 128 100 255 0 0
-note 0 36 2 100
-note 4 43 2 90
-note 8 40 2 100
-note 12 47 2 90
-note 16 36 2 100
-note 20 43 2 90
-note 24 45 2 100
-note 28 48 2 90
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 1 31 1 90
+note 5 33 1 100
+note 9 29 1 110
+note 13 31 1 90
+note 17 33 1 100
+note 21 29 1 110
+note 25 40 1 100
+note 29 33 1 100
+note 0 77 2 90
+note 8 81 2 90
+note 16 84 2 90
+note 24 88 2 90
 expect sound 0 32
 expect idle 120
+expect voice_peak_below -6

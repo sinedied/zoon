@@ -1,55 +1,64 @@
-# shell: each knob on a ringing object, one at a time (mid tom, A#3; cowbell, C5; snare, G3): P2 the material, filter
-# the strike position, resonance the tension's bend, attack the felt mallet then the brush, decay the ring, sustain
-# the velocity's hardness, release the compressor then the drive. Every hit sounds; the last ends by itself.
+# shell: each knob on a ringing body, one at a time (tom A3, cowbell G4, snare G3, conga C4): P2 the material,
+# the filter's strike position (0 a hand resting on it, 64 the middle, 192 the edge, 255 the rim's click), resonance
+# the tension's bend, attack the felt mallet then the brush, decay the ring, sustain the velocity's hardness, release
+# the compressor, the warm drive, the crunch. Every hit sounds; the last ends by itself.
 tempo 120
-steps 96
+steps 112
 tail 4.0
 track kick
-preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
-note 0 Bb3 2 100
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 A3 2 100
 param p2 128 4
-note 4 Bb3 2 100
+note 4 A3 2 100
 param p2 255 8
-note 8 Bb3 2 100
+note 8 A3 2 100
 param p2 0 12
 param filter 0 12
-note 12 Bb3 2 100
-param filter 255 16
-note 16 C5 2 100
-param filter 128 20
-param resonance 255 20
-note 20 Bb3 2 100
-param resonance 0 24
-param attack 128 24
-note 24 G3 2 100
-param attack 200 28
-note 28 G3 2 100
-param attack 255 32
+note 12 C4 2 100
+param filter 64 16
+note 16 C4 2 100
+param filter 192 20
+note 20 C4 2 100
+param filter 255 24
+note 24 G4 2 100
+param filter 128 28
+param resonance 255 28
+note 28 A3 2 100
+param resonance 0 32
+param attack 128 32
 note 32 G3 2 100
-param attack 0 36
-param decay 0 36
-note 36 Bb3 2 100
-param decay 255 40
-note 40 Bb3 2 100
-param decay 170 48
-note 48 Bb3 2 36
-note 52 Bb3 2 127
-param sustain 0 56
-note 56 Bb3 2 36
-note 60 Bb3 2 127
-param sustain 200 64
-param release 64 64
-note 64 G3 2 100
-param release 128 68
-note 68 Bb3 2 100
-param release 192 72
-note 72 C5 2 100
-param release 255 76
-note 76 G3 2 100
-param release 0 80
-sweep p2 0 255 80 88
-sweep filter 0 255 80 88
-note 80 C5 8 120
-expect sound 0 90
-expect idle 150
+param attack 200 36
+note 36 G3 2 100
+param attack 255 40
+note 40 G3 2 100
+param attack 0 44
+param decay 0 44
+note 44 A3 2 100
+param decay 128 48
+note 48 A3 2 100
+param decay 64 56
+note 56 A3 2 36
+note 60 A3 2 127
+param sustain 0 64
+note 64 A3 2 36
+note 68 A3 2 127
+param sustain 200 72
+param release 64 72
+note 72 G3 2 100
+param release 128 76
+note 76 A3 2 100
+param release 160 80
+note 80 G4 2 100
+param release 191 84
+note 84 C4 2 100
+param release 224 88
+note 88 G3 2 100
+param release 255 92
+note 92 F3 2 100
+param release 0 96
+sweep p2 0 255 96 104
+sweep filter 0 255 96 104
+note 96 G4 8 120
+expect sound 0 106
+expect idle 200
 expect voice_peak_below -6

@@ -1,5 +1,6 @@
-# shell: every knob at 0 (level 200), then at 255 (P1 +31 semitones: the top modes left out; the drive at its most), on the
-# kit's lowest and highest objects and the pages' first and last keys, at velocities 1 and 127.
+# shell: every knob at 0 (level 200), then at 255 (P1 +31 semitones: the top modes left out; decay 255: reversed,
+# 16 steps; the drive at its most), on the kit's lowest and highest bodies, the hand page and the pages' first and
+# last keys, at velocities 1 and 127.
 tempo 120
 steps 64
 tail 30.0
@@ -10,6 +11,8 @@ note 0 F3 1 1
 note 2 E5 1 127
 note 4 5 1 127
 note 6 124 1 127
+note 8 29 1 127
+note 10 52 1 127
 param p1 255 16
 param p2 255 16
 param attack 255 16
@@ -25,8 +28,9 @@ note 16 F3 1 127
 note 18 E5 1 1
 note 20 5 1 127
 note 22 124 1 127
-note 24 Bb3 1 127
+note 24 G3 1 127
+note 26 33 1 127
 expect sound 0 8
-expect sound 16 26
+expect sound 30 44
 expect idle 1200
 expect voice_peak_below -1

@@ -1,10 +1,10 @@
-# shell: every key of the kit (page 0) once on the kick track, at the preset (natural ring); each hit sounds and ends
-# by itself. The bowl and the gong ring longest.
+# shell: every key of page 0 once on the kick track, at the preset (natural ring): the 14 bodies on the white keys,
+# their second strokes on the black keys. Each hit sounds and ends by itself; the bowl and the gong ring longest.
 tempo 120
 steps 96
-tail 12.0
+tail 10.0
 track kick
-preset 128 0 0 170 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 0 F3 1 100
 note 4 Gb3 1 100
 note 8 G3 1 100
@@ -30,5 +30,5 @@ note 84 D5 1 100
 note 88 Eb5 1 100
 note 92 E5 1 100
 expect sound 0 96
-expect idle 280
+expect idle 300
 expect voice_peak_below -6

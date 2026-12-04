@@ -1,35 +1,59 @@
 # shell: a drum track picking shell without the plug's preset (after an OP-Z restart, presets not baked): the OS's
 # fallback bytes, P1 127, P2 0, attack 0, decay 0 (hand-muted), sustain 255, release 0, filter 127, resonance 0,
-# portamento 0, retrig. Every key still plays a short, musical hit.
+# portamento 0, retrig. Every key of page 0 and the hand page still plays a short, musical hit.
 tempo 120
 steps 96
 tail 2.0
 track kick
 preset 127 0 0 0 255 0 0 0 127 0 127 128 0 128 100 255 0 0
 note 0 F3 1 100
-note 4 Gb3 1 100
-note 8 G3 1 100
-note 12 Ab3 1 100
-note 16 A3 1 100
-note 20 Bb3 1 100
-note 24 B3 1 100
-note 28 C4 1 100
-note 32 Db4 1 100
-note 36 D4 1 100
-note 40 Eb4 1 100
-note 44 E4 1 100
-note 48 F4 1 100
-note 52 Gb4 1 100
-note 56 G4 1 100
-note 60 Ab4 1 100
-note 64 A4 1 100
-note 68 Bb4 1 100
-note 72 B4 1 100
-note 76 C5 1 100
-note 80 Db5 1 100
-note 84 D5 1 100
-note 88 Eb5 1 100
-note 92 E5 1 100
+note 2 Gb3 1 100
+note 4 G3 1 100
+note 6 Ab3 1 100
+note 8 A3 1 100
+note 10 Bb3 1 100
+note 12 B3 1 100
+note 14 C4 1 100
+note 16 Db4 1 100
+note 18 D4 1 100
+note 20 Eb4 1 100
+note 22 E4 1 100
+note 24 F4 1 100
+note 26 Gb4 1 100
+note 28 G4 1 100
+note 30 Ab4 1 100
+note 32 A4 1 100
+note 34 Bb4 1 100
+note 36 B4 1 100
+note 38 C5 1 100
+note 40 Db5 1 100
+note 42 D5 1 100
+note 44 Eb5 1 100
+note 46 E5 1 100
+note 48 F1 1 100
+note 50 Gb1 1 100
+note 52 G1 1 100
+note 54 Ab1 1 100
+note 56 A1 1 100
+note 58 Bb1 1 100
+note 60 B1 1 100
+note 62 C2 1 100
+note 64 Db2 1 100
+note 66 D2 1 100
+note 68 Eb2 1 100
+note 70 E2 1 100
+note 72 F2 1 100
+note 74 Gb2 1 100
+note 76 G2 1 100
+note 78 Ab2 1 100
+note 80 A2 1 100
+note 82 Bb2 1 100
+note 84 B2 1 100
+note 86 C3 1 100
+note 88 Db3 1 100
+note 90 D3 1 100
+note 92 Eb3 1 100
+note 94 E3 1 100
 expect sound 0 96
 expect idle 110
 expect voice_peak_below -6
