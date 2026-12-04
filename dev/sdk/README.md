@@ -263,7 +263,8 @@ When the hidden numbers come in rows (one sound per key, a waypoint per model…
 
 `name` as a tweak's (`tweak`, `table` and `col` are reserved), one label per row, the columns as tweaks without a
 default, `values[row][column]` within each column's range; `description` and `follow` only change the lab:
-with `"follow": "key"` it shows the row of the last drum key played, `(note − 53) mod 24` (24 rows), else a row menu.
+with `"follow": "key"` it shows the row of the last drum key played, `(note − 53) mod 24` (at least 24 rows; rows past
+24 from its row menu), else a row menu.
 Read a cell through [include/opz_tweak.h](include/opz_tweak.h):
 
 ```c

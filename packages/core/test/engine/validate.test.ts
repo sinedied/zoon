@@ -327,6 +327,11 @@ describe("validateManifest", () => {
         }),
       ]).warnings.join(),
     ).toMatch(/one of 24 rows/);
+    const longer = table({
+      rows: Array.from({ length: 27 }, (_, i) => `r${i}`),
+      values: Array.from({ length: 27 }, (_, i) => [i % 3, 100 + i]),
+    });
+    expect(check([longer])).toEqual({ errors: [], warnings: [] });
     expect(check([table({ colour: "red" })]).warnings.join()).toMatch(/unknown field "colour"/);
     const wide = (name: string, cols: number) =>
       table({

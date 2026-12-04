@@ -72,7 +72,8 @@ export interface TableDef {
   name: string;
   /** One line shown in the lab. */
   description?: string;
-  /** "key": the lab shows the row of the last drum key played, (note − 53) mod 24. Otherwise a row menu. */
+  /** "key": the lab shows the row of the last drum key played, (note − 53) mod 24 (rows past 24 from its menu).
+   * Otherwise a row menu. */
   follow?: "key";
   /** One label per row. */
   rows: string[];

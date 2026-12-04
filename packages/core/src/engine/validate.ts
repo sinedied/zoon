@@ -257,7 +257,7 @@ export function validateTables(tables: unknown): Validation {
       return;
     }
     if (rows.length > L.rows) errors.push(`${at}.rows: ${rows.length} rows, at most ${L.rows}`);
-    if (t.follow === "key" && rows.length !== 24) {
+    if (t.follow === "key" && rows.length < 24) {
       warnings.push(`${at}.follow: "key" picks one of 24 rows (one per drum key); this table has ${rows.length}`);
     }
     const cols = t.columns;
