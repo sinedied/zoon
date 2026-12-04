@@ -10,7 +10,7 @@ rings it or reverses it into a swell that lands on the step, and release is otoh
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 12: `0x04` (the filter page is the engine's, the OS filter is off) and `0x08` (P1 cued at noon) |
-| Slot | 57 (10 KB: 10,208 of its 10,240 bytes) |
+| Slot | 57 (10 KB: 10,224 of its 10,240 bytes) |
 | Plug id | 62920 |
 | Status | in development: not tried on an OP-Z yet |
 | Keys | page 0: 14 bodies, their second strokes on the black keys ([below](#the-kit)); octave page −1: djembe and darbuka ([below](#the-hand-drums)); pages −2, +1, +2: tom/timpani, marimba, kalimba, chromatic from key 1 (F) ([below](#the-pages)) |
@@ -21,7 +21,7 @@ rings it or reverses it into a swell that lands on the step, and release is otoh
 | Attack **exciter** | 0 → 128: from the stroke's own strike (a stick, a hand, a beater) to a soft felt mallet (an 8 ms contact: darker, rounder). 129 → 255: a brush to a scrape, a noise swelling over 1 → 80 ms with the modes |
 | Decay **ring** | 0 → 128: every mode's ring, 0 hand-muted (an eighth), 64 the body's natural ring, 128 eight times longer. 129 → 255: **reversed**: the hit swells into its strike (every mode at its own rate, the bend and the noise backwards) and ends on it, 1 → 16 steps after the note at the tempo, so the strike lands on a step |
 | Sustain **dynamics** | how much velocity hardens the strike above 100 and softens it below (a shorter or longer contact: brighter or darker); 0: velocity sets the level only |
-| Release **dynamics** | otoh's and nioh's: 0 clean. 1 → 128: a compressor holding each hit's peak, its threshold 0 → −24 dB under it and its ratio 1 → 5:1 (12 ms attack, 100 ms release): fuller, longer tails. 129 → 191: a warm, asymmetric clip raised up to +12 dB; 192 → 255: a crunch raised on to +72 dB with the lows under 160 Hz kept clean. Velocity drives it harder; each hit keeps its clean loudness within 1.3 dB (measured make-up, four rows) |
+| Release **dynamics** | otoh's and nioh's: 0 clean. 1 → 128: a compressor holding each hit's peak, its threshold 0 → −24 dB under it and its ratio 1 → 5:1 (12 ms attack, 100 ms release): the strike up to 6 dB punchier, fuller, longer tails. 129 → 191: a warm, asymmetric clip raised up to +12 dB; 192 → 255: a crunch raised on to +72 dB with the lows under 160 Hz kept clean. Velocity drives it harder; each hit keeps its clean loudness within 1.3 dB (measured make-up, four rows) |
 | Portamento **humanize** | hold track + red dial: 0 every hit the same; up, each hit a little off in pitch (±30 cents), level (±2 dB), strike position, hardness and ring |
 | Play modes | the note style: retrig and mono play one-shots; gate: the note-off mutes the body (a hand on it, a 60 ms ring-down; a reversed hit stops); loop: a held key rolls at the tempo's 1/32, every stroke added to the ring, the hands alternating |
 | Choke | the muted triangle (A♯4) cuts an open triangle (A4) ringing on the same track, the muted cowbell (G♯4) the open one (G4), a muted hand stroke the open ones: a 3 ms fade |
@@ -117,7 +117,7 @@ resonance's bend (`tension`, `tension_t`), attack's felt and brush (`felt`, `bru
   muffle or resonate the sound (they move the strike and the bend), humanize varies the hits, gate mutes and loop rolls
   a held key, all five pages play.
 - **One-shots**: each hit ends itself when its modes and noise fall under −90 dBFS (the `silence` tweak, lowered by the
-  compressor's or the drive's raise) or after 30 s; a reversed one on its strike.
+  compressor's raise and by up to 24 dB of the drive's: a driven tail doesn't ring on raised to full) or after 30 s; a reversed one on its strike.
 - **A hit is set up in `onNoteOn`** (its body, pitches, decays and the mallet's response; the voice marked busy, as
   `ph3` v14), and its per-note states start on its first block in `render`. The reversed length comes from the tempo
   render last read (onNoteOn may not call the OS).
@@ -134,7 +134,9 @@ length. The bend moves every mode by one factor, an exponential falling with its
 (its phase continuous). One state-variable filter (Chamberlin, once per sample, up to 5.9 kHz) shapes xorshift noise
 for the stroke's burst, the wires (following mode 1's ring) and the brush. Flams, rolls and the loop mode's strokes add
 the stroke's amplitudes to the ring, capped at 1.5 ×. The dynamics are nioh's code (its compressor's detector and gain
-curve, its drive's asymmetric clip and split), on the voice at half scale. The modes', noise's and dynamics' loops are
+curve, its drive's asymmetric clip and split), on the voice at half scale; the compressor's cap on the strike (6 dB
+over the hit's peak) also reads the block's own level, known before the output: shell's strikes swell in and their
+modes beat, and nioh's block-late peak let their crests through. The modes', noise's and dynamics' loops are
 Blackfin asm, each with its C twin (`SHELL_NO_ASM`): the same bits on the device, checked with `opz cycles --json`'s
 `outHash` on every case.
 

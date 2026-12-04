@@ -1228,7 +1228,10 @@ COLD static void output(State *s, fract32 *out, const uint32_t *params, ADSR *en
     fract32 a0 = level, a1 = end;
     int32_t cg = 4096, sh = 0, ex = 0;
     if (mode == 1) {
-        cg = comp_gain(sv, s->ce, s->cp, s->cl);
+        /* the cap's held peak is this block's level when higher (the modes' and noise's sum, known before the
+         * output): shell's hits swell in and their modes beat, and a block-late peak let their crests through */
+        int32_t lv = s->lvl >> 16;
+        cg = comp_gain(sv, s->ce, s->cp, s->cl > lv ? s->cl : lv);
     } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
                                                                       * to 1 (x 0.875 a block, ~11 ms) */
         int32_t x = s->cg - 4096;
@@ -1303,7 +1306,8 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
     /* the silence tweak in dB under full scale, at s_buf's half scale and under the dynamics' raise */
     int32_t qsh = 1 + (clampi(-opz_tweak(OPZ_TWEAK_SILENCE), 48, 120) * 100 + 301) / 602;
     int32_t gsh = s->cg > 4096 ? (30 - opz_norm32(s->cg)) - 12 : 0;   /* the compressor's octaves, rounded down */
-    if (mode == 2) gsh += (s_drv.at * 7) >> 15;                         /* the drive's */
+    if (mode == 2) gsh += s_drv.at > (4 << 12) ? 4 : (s_drv.at * 7) >> 15;   /* the drive's, at most 24 dB: its
+                                                                            * tails don't live on raised to full */
     fract32 quiet = (fract32)(1u << clampi(31 - qsh - gsh, 0, 30));
     if (!s->ending) {
         if ((s->flags & FL_OPEN) && s->choke != s_choke[s->track & 15u])
