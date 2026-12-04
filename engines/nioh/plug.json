@@ -23,7 +23,8 @@
         "zones": [{ "to": 128, "name": "fade in" }, { "to": 255, "name": "transient" }]
       },
       "decay": { "text": "Each sound's decay; the snare's tone, the reversed kicks' length." },
-      "sustain": {
+      "sustain": { "name": "accent", "text": "Accent amount for loud steps and the black keys." },
+      "release": {
         "name": "comp/drive",
         "text": "Compression for punch, then a drive from warm to crunchy.",
         "zones": [
@@ -33,7 +34,6 @@
           { "to": 255, "name": "crunch" }
         ]
       },
-      "release": { "name": "accent", "text": "Accent amount for loud steps and the black keys." },
       "note_style": { "name": "play mode", "text": "Loop rolls a held drum and holds a cymbal's tail." }
     },
     "keys": { "name": "sound", "text": "Each black key plays the sound on its left, accented." }
@@ -88,7 +88,7 @@
       "min": 0,
       "max": 48,
       "unit": "dB",
-      "description": "the compressor's threshold under each hit's peak at Sustain 128 (the knob sweeps it from 0)"
+      "description": "the compressor's threshold under each hit's peak at Release 128 (the knob sweeps it from 0)"
     },
     {
       "name": "cmp_ratio",
@@ -97,7 +97,7 @@
       "max": 200,
       "decimals": 1,
       "unit": ":1",
-      "description": "the compressor's ratio at Sustain 128 (the knob sweeps it from 1:1)"
+      "description": "the compressor's ratio at Release 128 (the knob sweeps it from 1:1)"
     },
     {
       "name": "cmp_att",
@@ -122,7 +122,7 @@
       "min": 0,
       "max": 48,
       "unit": "dB",
-      "description": "the saturator's boost at Sustain 191 (the warm half's top; 6 dB an octave of gain)"
+      "description": "the saturator's boost at Release 191 (the warm half's top; 6 dB an octave of gain)"
     },
     {
       "name": "drive",
@@ -130,7 +130,7 @@
       "min": 0,
       "max": 84,
       "unit": "dB",
-      "description": "the drive's boost at Sustain 255 (the crunch half rises to it from the saturator's); 84 dB clips every non-zero sample"
+      "description": "the drive's boost at Release 255 (the crunch half rises to it from the saturator's); 84 dB clips every non-zero sample"
     },
     {
       "name": "xover",

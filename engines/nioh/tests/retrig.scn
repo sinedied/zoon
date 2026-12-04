@@ -5,7 +5,7 @@ steps 64
 tail 2.5
 track kick
 allow host
-preset 128 128 0 220 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 128 0 220 128 0 0 0 128 0 128 200 0 128 100 255 0 0
 note 0.0 G4 1 90
 note 0.5 G4 1 91
 note 1.0 G4 1 92

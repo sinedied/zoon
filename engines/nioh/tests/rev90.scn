@@ -3,7 +3,7 @@ tempo 90
 steps 40
 tail 0.5
 track kick
-preset 128 128 0 200 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 128 128 0 200 128 0 0 0 128 0 128 200 0 128 100 255 0 0
 param p1 128
 param p2 128
 param decay 0
