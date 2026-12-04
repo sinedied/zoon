@@ -1,6 +1,6 @@
 # buffer: a saw on the tape track, three notes: retrigger (the upper F), delay (G), tape stop (the upper A). Between them the
-# marked tracks pass: ducker 0 and nothing returned. The delay (P2 60: dark feedback) rings out after its note (the tape
-# stop cuts it).
+# marked tracks pass: ducker 0 and nothing returned. The delay (P2 64: halfway left, its darker feedback the most with the
+# signal at full) rings out after its note (the tape stop cuts it).
 tempo 120
 steps 32
 tail 1.0
@@ -8,7 +8,7 @@ track tape
 input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
 note 4 65 4 100
-param p2 60 12
+param p2 64 12
 note 12 55 4 100
 param p2 128 24
 note 24 69 4 100

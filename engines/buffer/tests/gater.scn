@@ -1,24 +1,39 @@
-# buffer's gater (A#): P1 0 holds, open while the note lasts, then closed to the end of the step its release falls in
-# (notes of a quarter, half, one and two steps); P1 swept from the hold through the rates (1/4 .. 1/64) to the silence
-# (255), on one held note; then two silences, closed for their note and to their step's end.
+# buffer's gater (B3): P1's windows, steps from the note's start. Hold (P1 13): notes of a quarter, half, one and two
+# steps, each open for its note and closed to its step's end; 1/2 (38): two steps, open on each step's first half;
+# 3/2 (64): one step, open a step and a half; hold left (90) and 1/2 right (191): the other side cut; silence (243):
+# closed for its note and to its step's end; a 1/2 with P2 at 0 (a swell) and at 255 (a release).
 tempo 120
-steps 28
+steps 36
 tail 0.5
 track tape
 input saw 110 0.4
-preset 0 0 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
+preset 13 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
 note 1 59 0.25 100
 note 2 59 0.5 100
 note 3 59 1 100
 note 5 59 2 100
-note 9 59 10 100
-sweep p1 0 255 9 18
-note 21 59 1.5 100
-note 24 59 2 100
+param p1 38 8
+note 9 59 2 100
+param p1 64 12
+note 13 59 1 100
+param p1 90 16
+note 17 59 1 100
+param p1 191 19
+note 20 59 2 100
+param p1 243 23
+note 24 59 1.5 100
+param p1 38 27
+param p2 0 27
+note 28 59 2 100
+param p2 255 31
+note 32 59 2 100
 expect ducker 1.2 3.9 0.99 1
 expect ducker 5.2 6.9 0.99 1
-expect ducker 9.2 18.9 0.99 1
-expect ducker 21.2 22.9 0.99 1
+expect ducker 9.2 10.9 0.99 1
+expect ducker 13.2 14.9 0.99 1
+expect ducker 24.2 25.9 0.99 1
 expect sound 1 2
 expect sound 5 7
+expect sound 13 14.4
+expect silence 24.3 25.9
 expect peak_below 0

@@ -1,8 +1,9 @@
 # buffer's two-sided P2s, their centre plain: each key three steps at P2 left (30), centre (128) and right (225), a
-# step apart. Delay (G3): darker feedback, one echo, ping-pong (the repeats bounce); then held while P2 sweeps from
-# left to right through the centre (the side glides). Reverse delay (G#3) the same, briefly. Lofi (C#4, P1 200):
-# raw, full rate, smoothed. Roll (F#4): shorter, steady, longer repeats. Freeze (C#5): spread in time, pure,
-# shimmering in pitch. Scratch (B4): smooth strokes, then chopped by the crossfader.
+# step apart. Delay (G3): darker repeats, the signal half faded out; one echo; ping-pong (the repeats bounce), the
+# signal half out; then held while P2 sweeps from left to right through the centre (the side glides, the signal
+# back at full there). Reverse delay (G#3) the same, briefly. Lofi (C#4, P1 200): raw, full rate, smoothed. Roll
+# (F#4): shorter, steady, longer repeats. Freeze (C#5): spread in time, held, shimmering in pitch. Scratch (B4):
+# smooth strokes, then chopped by the crossfader.
 tempo 120
 steps 96
 tail 1.0
