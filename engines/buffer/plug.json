@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62916,
-    "version": 2,
+    "version": 3,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
@@ -138,7 +138,7 @@
       "text": "Each effect's first setting, mostly a length synced to the tempo."
     },
     "p2": {
-      "text": "Each effect's second setting, neutral at the centre where it has two sides."
+      "text": "Each effect's second setting: plain at the centre, a character to either side."
     },
     "knobs": {
       "level": {
@@ -163,25 +163,25 @@
         "rows": [
           ["", ""],
           ["pitch", "hollow to ringing"],
-          ["time", "feedback"],
-          ["chunk length", "feedback"],
+          ["time", "darker or ping-pong"],
+          ["chunk length", "darker or ping-pong"],
           ["rate", "chorus to flanger"],
           ["rate", "tremolo to auto-pan"],
           ["hold,  rate, then silence", "open length"],
           ["model,  bright to dark", "drive"],
-          ["bits", "sample rate"],
+          ["bits", "raw or smoothed rate"],
           ["frequency", "glide down or up"],
           ["feedback", "shift down or up"],
           ["static, then sweep length", "low-pass or high-pass"],
           ["slice length", "pitch per repeat"],
-          ["first repeat", "shortening"],
+          ["first repeat", "shorter or longer"],
           ["chunk length", "speed"],
           ["slice length", "chaos"],
           ["stop length", "brake curve"],
           ["length", "speed"],
-          ["stroke length", "depth"],
+          ["stroke length", "smooth or chopped"],
           ["slowdown", "grain size"],
-          ["grain size", "spread"],
+          ["grain size", "spread in time or pitch"],
           ["window", "pitch"],
           ["at once, then slide time", "how far down"],
           ["chance", "seed"]

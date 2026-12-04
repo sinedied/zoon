@@ -1,0 +1,58 @@
+# buffer's two-sided P2s, their centre plain: each key three steps at P2 left (30), centre (128) and right (225), a
+# step apart. Delay (G3): darker feedback, one echo, ping-pong (the repeats bounce); then held while P2 sweeps from
+# left to right through the centre (the side glides). Reverse delay (G#3) the same, briefly. Lofi (C#4, P1 200):
+# raw, full rate, smoothed. Roll (F#4): shorter, steady, longer repeats. Freeze (C#5): spread in time, pure,
+# shimmering in pitch. Scratch (B4): smooth strokes, then chopped by the crossfader.
+tempo 120
+steps 96
+tail 1.0
+track tape
+input saw 110 0.4
+preset 128 30 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
+note 1 55 3 100
+param p2 128 5
+note 5 55 3 100
+param p2 225 9
+note 9 55 3 100
+param p2 30 14
+note 14 55 8 100
+param p2 225 18
+param p2 30 24
+note 24 56 3 100
+param p2 225 28
+note 28 56 3 100
+param p1 200 33
+param p2 30 33
+note 33 61 3 100
+param p2 128 37
+note 37 61 3 100
+param p2 225 41
+note 41 61 3 100
+param p1 128 45
+param p2 0 45
+note 45 66 4 100
+param p2 128 50
+note 50 66 4 100
+param p2 255 55
+note 55 66 4 100
+param p2 30 60
+note 60 73 4 100
+param p2 128 65
+note 65 73 4 100
+param p2 255 70
+note 70 73 4 100
+param p2 30 75
+note 75 71 6 100
+param p2 225 82
+note 82 71 6 100
+note 90 53 1 100
+expect ducker 1.2 4 0.99 1
+expect ducker 14.2 22 0.99 1
+expect ducker 33.2 36 0.99 1
+expect ducker 45.2 49 0.99 1
+expect ducker 60.2 64 0.99 1
+expect ducker 75.2 81 0.99 1
+expect ducker 82.2 88 0.99 1
+expect ducker 92 96 0 0
+expect sound 1 90
+expect peak_below 0

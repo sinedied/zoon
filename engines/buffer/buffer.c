@@ -22,7 +22,8 @@
  *              F  retrigger        F# roll           G  reverser       G# shuffler      A  tape stop    A# backspin
  *              B  scratch          C  stretcher      C# freeze         D  pitch shift   D# slow         E  random
  *          (cloud is a type the table can put on any key)
- *   P1/P2  per effect (README.md); P2 is bipolar (the tape shows its centre cue) where the effect has two sides
+ *   P1/P2  per effect (README.md). The tape cues P2's centre and never P1's: P1 runs one way (a length, a rate); P2
+ *          plays the effect plain at its centre, a character to either side (a few run one way, useful at the centre)
  *   level  dry/wet: the tape ducker while an effect plays (0 the marked tracks as without tape, 255 only the effect)
  *   pan    the return's left/right balance (opz_balance)
  *   filter, resonance, FX1/FX2 sends: the tape's own, on the effect only (nothing returns while no effect plays)
@@ -179,6 +180,7 @@ typedef union Fx {
         uint32_t lp, lfo;
         int32_t send, fb;               /* the send (Q15) and the feedback the last block ended at (Q31) */
         uint32_t quiet, span, xf;
+        int32_t pp;                     /* delay, reverse delay: how far into ping-pong (Q15), gliding per sample */
         uint8_t alt;                    /* modulation: the flanger playing (else the chorus) */
     } ec;
     struct { fract32 env; uint32_t pos, end, ka, kr; fract32 up, down; } gt;   /* end: a hold's or silence's tail,
@@ -197,7 +199,7 @@ typedef union Fx {
                                          * the block measuring the effect (else the input) */
         int8_t rk;                      /* the RAT's whole octaves of drive last block (its filter's scale) */
     } ds;
-    struct { uint32_t acc, hold; int32_t env; } lf;
+    struct { uint32_t acc, hold, lp[2]; int32_t env; } lf;   /* lp: the smoothed side's two poles */
     struct { uint32_t phase; int32_t fb, g; } rm;
     struct { fract32 st[4]; fract32 u; uint8_t hp; } fl;
 } Fx;
@@ -518,8 +520,10 @@ static void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
     case T_ROLL:
         if (!k) {
             len = ticks(c, ZONE(k_roll, c->p1b));
-        } else {                                             /* each repeat shorter by up to a half (P2) */
-            len = sl->len - (opz_mul_u32_shr16(sl->len, (uint32_t)c->q2 >> 15) >> 1);
+        } else {                                             /* each repeat shorter (P2 left, down to a half) */
+            uint32_t d = opz_mul_u32_shr16(sl->len, (uint32_t)absi(c->b2) >> 15);   /* or longer (right, to 2x: */
+            len = c->b2 < 0 ? sl->len - (d >> 1) : sl->len + d;   /* what followed the slice plays on) */
+            if (len > RING / 4) len = RING / 4;
             if (len < ROLL_MIN) len = ROLL_MIN;
             pos = sl->start;
         }
@@ -616,9 +620,10 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
     Heads *h = &v->h;
     uint32_t t1 = s->t + BLOCK;
     int32_t amp1 = Q15, rate1 = UNITY;
-    if (s->cur == T_SCRATCH) {                               /* back and forth behind the note's start */
-        uint32_t depth = 220 + (((uint32_t)c->p2b * 8600) >> 8);
+    if (s->cur == T_SCRATCH) {                               /* back and forth behind the note's start, 50 ms deep */
+        uint32_t depth = 2205 + (uint32_t)opz_mul_q31(absi(c->b2), 6615);   /* at the centre, to 200 ms either side */
         v->phase += inc_of(ticks(c, ZONE(k_scratch, c->p1b))) * BLOCK;
+        if (c->b2 > 0 && v->phase < 0x80000000u) amp1 = 0;  /* right: the crossfader closed on each pull back */
         fract32 u = 0x3fffffff - (opz_sine(v->phase + 0x40000000u) >> 1);   /* (1 - cos) / 2 */
         uint32_t target = v->start - (uint32_t)opz_mul_q31(u, (fract32)(depth << FRAC));
         h->rate[0] = (int32_t)(target - h->pos[0]) >> 6;
@@ -660,7 +665,7 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
         s->need = delay + 2 * BLOCK;
     }
     int32_t a = v->amp;
-    if (!a && !amp1) {                                       /* stopped: silence, the heads still */
+    if (!a && !amp1 && s->cur != T_SCRATCH) {                /* stopped: silence, the heads still */
         for (uint32_t i = 0; i < BLOCK; i++) y[i] = vsplat(0);
         h->rate[0] += h->drate * BLOCK;
         return;
@@ -737,15 +742,23 @@ static void grain_spawn(State *s, const Ctx *c, Grain *g, uint32_t done)
         back = held + len + 1;
         break;
     }
-    case T_FREEZE: {                                         /* around the note's start, spread over up to 1 s */
-        len = 882 + (((uint32_t)c->p1b * 21168) >> 8);
-        uint32_t held = (now - gr->src) >> FRAC, spread = (uint32_t)c->p2b * 172;
+    case T_FREEZE: {                                         /* the note's start: spread over up to 1 s (P2 left) */
+        len = 882 + (((uint32_t)c->p1b * 21168) >> 8);      /* or some grains an octave up, a fifth up or an */
+        uint32_t held = (now - gr->src) >> FRAC;             /* octave down (right: a shimmer), ending there */
+        uint32_t spread = c->b2 < 0 ? (uint32_t)opz_mul_q31(-c->b2, 44100) : 0;
         uint32_t limit = c->avail > held + 4 * BLOCK ? c->avail - held - 3 * BLOCK : BLOCK;   /* what the ring holds */
         if (len > limit) len = limit;
         if (spread > limit - len) spread = limit - len;
-        uint32_t off = ((h & 0xffff) * spread) >> 16;
-        back = held + len + off + 1;
-        pos = (gr->src - ((len + off) << FRAC)) & ~(uint32_t)FRAC_MASK;
+        uint32_t off = ((h & 0xffff) * spread) >> 16, span = len;
+        if (c->b2 > 0 && ((h >> 16) & 0xff) < (uint32_t)(c->b2 >> 23)) {
+            static const int32_t k_shimmer[4] = { 2 * UNITY, 2 * UNITY, 24548, UNITY / 2 };   /* +12, +12, +7, -12 */
+            int32_t r = k_shimmer[(h >> 24) & 3];
+            uint32_t sp = opz_mul_u32_shr16(len, (uint32_t)r << 2);
+            if (sp <= limit) rate = r, span = sp;
+        }
+        back = held + span + off + 1;
+        pos = gr->src - ((span + off) << FRAC);
+        if (rate == UNITY) pos &= ~(uint32_t)FRAC_MASK;
         break;
     }
     case T_CLOUD: {                                          /* anywhere in the last 0.5 s, pitch scattered */
@@ -862,17 +875,31 @@ static int all_valid(const State *s, int32_t d0, int32_t d1)
     return (uint32_t)((d0 > d1 ? d0 : d1) >> FRAC) + 2 <= s->efill;
 }
 
-/* The delay's block, inlined with a constant `xfade`: t1 (d1 frames back) crossfading into t0 (d0) by g. */
+/* The echoes' input and feedback by P2's side (pp Q15: 0 dark, Q15 ping-pong, stepping by dp): dark feeds the input
+ * as it is and the darkened repeats back; ping-pong feeds the input's mono sum to the left only and the repeats back
+ * crossed, so each bounces to the other side. */
+static inline __attribute__((always_inline)) v2 echo_in(v2 x, v2 lp, v2 t, v2 sv, v2 fv, int32_t pp, const int pong)
+{
+    if (pong == 0) return vadd(vmul(x, sv), vmul(lp, fv));
+    v2 m = V(W(vadd(vhalf(x), vhalf(vpair(vr(x), vl(x))))) & 0xffffu), tx = vpair(vr(t), vl(t));   /* (mono, 0) */
+    if (pong == 1) return vadd(vmul(m, sv), vmul(tx, fv));
+    v2 a = vsplat(pp);                                       /* gliding: the two mixed */
+    return vadd(vmul(vmix(x, m, pp), sv), vmul(vadd(lp, vmul(vsub(tx, lp), a)), fv));
+}
+
+/* The delay's block, inlined with constants `xfade` (t1, d1 frames back, crossfading into t0, d0, by g) and `pong`
+ * (0 dark, 1 ping-pong, 2 gliding between them). */
 static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const Ctx *c, v2 *y, int32_t d0, int32_t d1,
-                                                                 int32_t g, int32_t f, int32_t df, const int xfade)
+                                                                 int32_t g, int32_t f, int32_t df, const int xfade,
+                                                                 const int pong)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
     uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill, pk = 0;
-    int32_t send = e->send, ds = send_step(s);
+    int32_t send = e->send, ds = send_step(s), pp = e->pp, dp = pong == 2 ? ((pp ? 0 : Q15) - pp) >> 6 : 0;
     int ok = (uint32_t)(d0 > d1 ? d0 : d1) <= ef;
     v2 k = vsplat(0x5000), lp = V(e->lp);
     const v2 *xp = c->x;
-    for (uint32_t i = 0; i < BLOCK; i++, w++, send += ds, f += df) {
+    for (uint32_t i = 0; i < BLOCK; i++, w++, send += ds, f += df, pp += dp) {
         v2 x = *xp++, t = vsplat(0);
         if (ok || (uint32_t)d0 <= ef + i) t = V(line[(w - (uint32_t)d0) & ECHO_MASK]);
         if (xfade) {
@@ -881,19 +908,23 @@ static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const
             t = vmix(t1, t, g);
             g += 1 << (15 - DXF_BITS);
         }
-        lp = vadd(lp, vmul(vsub(t, lp), k));                 /* the repeats darken */
-        line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(lp, vsplat(f >> 16))));
+        if (pong != 1) lp = vadd(lp, vmul(vsub(t, lp), k));   /* the repeats darken (stale in ping-pong: a glide back
+                                                                catches up within samples while its weight is ~0) */
+        line[w & ECHO_MASK] = W(echo_in(x, lp, t, vsplat(send), vsplat(f >> 16), pp, pong));
         *y++ = vadd(x, vhalf(t));
         pk |= W(vabs(t));
     }
     e->lp = W(lp);
     e->send = send;
+    if (pong == 2) e->pp = pp > Q15 / 2 ? Q15 : 0;
     return pk;
 }
 
-/* Delay: synced to P1 (1/64 .. 1/2), feedback on P2 (up to 95 %), the repeats darkened. A new time (P1, the tempo)
- * crossfades the old tap into the new one (23 ms; the next waits for it): a sweep never speeds the echoes up. */
-static void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+/* Delay: synced to P1 (1/32 .. a bar), P2 a single echo at the centre, feedback (up to 95 %) to either side: darker
+ * repeats to the left, ping-pong to the right (the side glides over a block). A new time (P1, the tempo) crossfades
+ * the old tap into the new one (23 ms; the next waits for it): a sweep never speeds the echoes up. */
+static __attribute__((noinline)) void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)   /* its six loops
+                                                                       out of renderFX: the comb keeps its registers */
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
     int32_t D = (int32_t)ticks(c, ZONE(k_delay, c->p1b)), df;
@@ -904,13 +935,19 @@ static void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
         e->d[0] = D;
         e->xf = DXF;
     }
-    int32_t f = fb_ramp(&e->fb, mul15(c->q2 >> 16, 31130) * 65536, &df), d0 = e->d[0];
+    int32_t f = fb_ramp(&e->fb, mul15(absi(c->b2) >> 16, 31130) * 65536, &df), d0 = e->d[0];
+    int pong = (c->b2 > 0) != (e->pp == Q15) ? 2 : c->b2 > 0;   /* a side change glides */
     if (e->xf) {
-        *peak = delay_loop(s, c, y, d0, e->d[1], (int32_t)(DXF - e->xf) << (15 - DXF_BITS), f, df, 1);
+        int32_t g = (int32_t)(DXF - e->xf) << (15 - DXF_BITS);
+        if (pong == 0) *peak = delay_loop(s, c, y, d0, e->d[1], g, f, df, 1, 0);
+        else if (pong == 1) *peak = delay_loop(s, c, y, d0, e->d[1], g, f, df, 1, 1);
+        else *peak = delay_loop(s, c, y, d0, e->d[1], g, f, df, 1, 2);
         e->xf -= BLOCK;
         e->span = (uint32_t)(d0 > e->d[1] ? d0 : e->d[1]);
     } else {
-        *peak = delay_loop(s, c, y, d0, d0, 0, f, df, 0);
+        if (pong == 0) *peak = delay_loop(s, c, y, d0, d0, 0, f, df, 0, 0);
+        else if (pong == 1) *peak = delay_loop(s, c, y, d0, d0, 0, f, df, 0, 1);
+        else *peak = delay_loop(s, c, y, d0, d0, 0, f, df, 0, 2);
         e->span = (uint32_t)d0;
     }
 }
@@ -1016,15 +1053,42 @@ static void mod_render(State *s, const Ctx *c, v2 *y)
     e->d[1] = r1;
 }
 
-/* Reverse delay: two grains read the line backwards from its newest frame, a chunk (P1) each, half a chunk apart. */
+/* The reverse delay's n frames into the line (the input and the reversed repeats r, in y), y the output. */
+static inline __attribute__((always_inline)) uint32_t revdelay_write(uint32_t *line, uint32_t w, const v2 *x, v2 *y,
+                                                                     uint32_t n, int32_t *send, int32_t ds, int32_t *f,
+                                                                     int32_t df, v2 *lpp, int32_t *ppp, int32_t dp,
+                                                                     const int pong)
+{
+    int32_t sd = *send, fb = *f, pp = *ppp;
+    uint32_t pk = 0;
+    v2 lp = *lpp, k = vsplat(0x5000);
+    for (const v2 *end = x + n; x < end; sd += ds, w++, fb += df, pp += dp) {
+        v2 r = *y;
+        if (pong != 1) lp = vadd(lp, vmul(vsub(r, lp), k));   /* the repeats darken (the dark side) */
+        line[w & ECHO_MASK] = W(echo_in(*x, lp, r, vsplat(sd), vsplat(fb >> 16), pp, pong));
+        *y++ = vadd(*x++, vhalf(r));
+        pk |= W(vabs(r));
+    }
+    *send = sd;
+    *f = fb;
+    *ppp = pp;
+    *lpp = lp;
+    return pk;
+}
+
+/* Reverse delay: two grains read the line backwards from its newest frame, a chunk (P1) each, half a chunk apart; P2
+ * as the delay's: a single reversed echo at the centre, feedback darker to the left, ping-pong to the right. */
 static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
     uint32_t *line = s->mem->echo, pk = 0;
     uint32_t len = ticks(c, ZONE(k_revdelay, c->p1b));
     if (len > ECHO / 2) len = ECHO / 2;
-    int32_t send = e->send, ds = send_step(s), df;
-    int32_t f = fb_ramp(&e->fb, mul15(c->q2 >> 16, 31130) * 65536, &df);
+    int32_t send = e->send, ds = send_step(s), df, pp = e->pp, dp = 0;
+    int32_t f = fb_ramp(&e->fb, mul15(absi(c->b2) >> 16, 31130) * 65536, &df);
+    int pong = (c->b2 > 0) != (pp == Q15) ? 2 : c->b2 > 0;
+    if (pong == 2) dp = ((pp ? 0 : Q15) - pp) >> 6;
+    v2 lp = V(e->lp);
     for (uint32_t done = 0; done < BLOCK;) {
         int first = e->g[0].left <= 0 && e->g[1].left <= 0;
         for (int gi = 0; gi < 2; gi++) {
@@ -1038,12 +1102,10 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
         if (n > (uint32_t)e->g[1].left) n = (uint32_t)e->g[1].left;
         grains_run(e->g, line, ECHO_MASK, y + done, n);
         uint32_t w = s->epos;
-        for (uint32_t i = done; i < done + n; i++, send += ds, w++, f += df) {
-            v2 x = c->x[i], r = y[i];
-            line[w & ECHO_MASK] = W(vadd(vmul(x, vsplat(send)), vmul(r, vsplat(f >> 16))));
-            y[i] = vadd(x, vhalf(r));
-            pk |= W(vabs(r));
-        }
+        if (pong == 0) pk |= revdelay_write(line, w, c->x + done, y + done, n, &send, ds, &f, df, &lp, &pp, dp, 0);
+        else if (pong == 1) pk |= revdelay_write(line, w, c->x + done, y + done, n, &send, ds, &f, df, &lp, &pp, dp, 1);
+        else pk |= revdelay_write(line, w, c->x + done, y + done, n, &send, ds, &f, df, &lp, &pp, dp, 2);
+        w += n;
         s->epos = w;
         s->efill = s->efill + n < ECHO ? s->efill + n : ECHO;
         e->g[0].left -= (int32_t)n;
@@ -1051,6 +1113,8 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
         done += n;
     }
     e->send = send;
+    e->lp = W(lp);
+    if (pong == 2) e->pp = pp > Q15 / 2 ? Q15 : 0;
     e->span = 2 * len;
     *peak = pk;
 }
@@ -1492,7 +1556,9 @@ static void distortion_render(State *s, const Ctx *c, v2 *y)
 }
 
 /* Lofi: P1 the bits (12 .. 1) counted from the signal's own level (a peak follower, ~190 ms release): the same crush
- * at any level, never silent; P2 the sample rate (44.1 kHz .. 1 kHz), sample and hold. The crush on 2 x 16 lanes:
+ * at any level, never silent; P2 the sample rate, full at the centre, down to 1 kHz to either side: raw (sample and
+ * hold, aliasing) to the left, smoothed to the right (two poles near the new rate's Nyquist, a vintage sampler's
+ * filter; they follow the raw signal on the left, so a side change is continuous). The crush on 2 x 16 lanes:
  * scaled so the level is half scale (G = gm 2^gs), rounded to a multiple of 2^K by a mask (silence stays silent),
  * scaled back; K and G take the bits' whole and fractional parts. */
 static void lofi_render(State *s, const Ctx *c, v2 *y)
@@ -1514,8 +1580,9 @@ static void lofi_render(State *s, const Ctx *c, v2 *y)
     v2 gm = vsplat(g31 >> 16), iv = vsplat(im > Q15 ? Q15 : im), half = vsplat(1 << (K - 1));
     uint32_t mask = (0xffffu << K) & 0xffffu;
     mask |= mask << 16;
-    uint32_t inc = opz_exp2_q16(-opz_mul_q31(c->q2, 357826));   /* log2(44.1) octaves down, Q16 of a sample */
-    uint32_t acc = lf->acc, hold = lf->hold;
+    uint32_t inc = opz_exp2_q16(-opz_mul_q31(absi(c->b2), 357826));   /* log2(44.1) octaves down, Q16 of a sample */
+    uint32_t acc = lf->acc, hold = lf->hold, ks = (inc * 5u) >> 2;   /* the poles at ~0.4 x the new rate */
+    v2 k = vsplat(c->b2 > 0 && ks < Q15 ? (int32_t)ks : Q15), l0 = V(lf->lp[0]), l1 = V(lf->lp[1]);
     for (uint32_t i = 0; i < BLOCK; i++) {
         acc += inc;
         if (acc >= 0x10000u) {
@@ -1523,10 +1590,14 @@ static void lofi_render(State *s, const Ctx *c, v2 *y)
             uint32_t q = W(vadd(vshl(vmul(vshl(c->x[i], gs - 1), gm), 1), half)) & mask;
             hold = W(vshl(vmul(V(q), iv), 1 - gs));
         }
-        y[i] = V(hold);
+        l0 = vadd(l0, vmul(vsub(V(hold), l0), k));
+        l1 = vadd(l1, vmul(vsub(l0, l1), k));
+        y[i] = c->b2 > 0 ? l1 : V(hold);
     }
     lf->acc = acc;
     lf->hold = hold;
+    lf->lp[0] = W(l0);
+    lf->lp[1] = W(l1);
 }
 
 /* Ring modulation by a sine, P1 20 Hz .. 4 kHz, gliding over a bar by P2 (down left, up right, up to 3 octaves). */

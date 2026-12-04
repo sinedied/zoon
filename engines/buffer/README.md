@@ -11,7 +11,7 @@ and the first key) the marked tracks pass untouched.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 2 (v2: the key map below, slow, the static filter, straight centres) |
+| Plug id | 62916, version 3 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
 | Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono**, **loop** (below). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
@@ -22,7 +22,7 @@ and the first key) the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 40–133 by key and knobs, 174 in its worst block (a switch or a start: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 42–133 by key and knobs, 175 in its worst block (a switch or a start: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24), laid out to be
 remembered:
@@ -34,8 +34,10 @@ remembered:
   and lofi, ring mod and freq shifter; retrigger and roll, reverser and shuffler, tape stop and backspin, stretcher
   and freeze (time slowed, or stopped), pitch shift and slow (the pitch alone, or with the time). Comb, gater, filter
   and scratch stand alone.
-- **Off first, random last.** Every P1 is when (a length or a rate, synced), every P2 how much or which way, and every
-  key sounds at the preset's centre.
+- **Off first, random last.** Every P1 is when (a length or a rate, synced; one way, the tape cues no centre on it),
+  every P2 which way and how much: the tape cues its centre, which plays each effect plain (a single echo, a steady
+  roll, the instant frozen…), its two sides two characters; the few one-way P2s (gater, distortion, backspin,
+  stretcher, slow) put a useful setting there too.
 
 The cloud (grains from the last half second, scattered in pitch) has no key by default: the lab's keys table can put
 any type on any key.
@@ -44,25 +46,25 @@ any type on any key.
 |---|---|---|---|
 | F (lower) | **off**: the tracks pass | | |
 | F# | **comb**: a pitched resonance | pitch C1 → C6 | feedback −95 % (hollow) → +95 % (ringing) |
-| G | **delay** | time 1/32 → 1 bar (centre a dotted 1/8) | feedback 0 → 95 %, darker repeats |
-| G# | **reverse delay**: each chunk echoed backwards | chunk 1/16 → 1/2 | feedback 0 → 95 % |
+| G | **delay** | time 1/32 → 1 bar (centre a dotted 1/8) | a single echo at the centre; feedback to 95 % to either side: darker repeats (left), ping-pong (right: the input's mono sum to the left, the repeats crossed, so they bounce) |
+| G# | **reverse delay**: each chunk echoed backwards | chunk 1/16 → 1/2 | as the delay: a single reversed echo at the centre, darker feedback (left), ping-pong (right) |
 | A | **modulation**: chorus or flanger | rate 0.05 → 10 Hz | chorus, deeper to the left; flanger (centre), more feedback to the right |
 | A# | **tremolo/pan** | rate 1 bar → 1/32 | tremolo (left), half each (centre), auto-pan (right) |
 | B | **gater** | 0 **hold** (open while the note lasts), then rate 1/4 → 1/64, 255 **silence** (a cut); after its note a hold or a silence stays closed to the end of its step, so short notes chop | open 10 → 90 % (rates), edges from 1 ms to a swell |
 | C | **distortion** (its loudness held) | the model by quarters: overdrive (Tube Screamer), distortion (ProCo RAT), fuzz (Big Muff), wavefolder; each bright (open) to dark (700 Hz) across its quarter | drive 0 → +60 dB past the signal's own level: 0 at the edge of breakup at any track level (the `drive` tweak; the wavefolder's half of it) |
-| C# | **lofi** | bits 12 → 1, counted from the signal's own level: any level crushes alike, never to silence | sample rate 44.1 → 1 kHz |
+| C# | **lofi** | bits 12 → 1, counted from the signal's own level: any level crushes alike, never to silence | full rate at the centre (the bits alone), down to 1 kHz to either side: raw, aliasing (left), smoothed as a vintage sampler (right) |
 | D | **ring mod** | 20 Hz → 4 kHz | glides over a bar: down 3 octaves (left) → none (centre) → up (right) |
 | D# | **freq shifter** (mono) | feedback 0 → 90 % | shift −2 kHz → 0 (centre) → +2 kHz, finer near the centre |
 | E | **filter** | 0–31 **static** (a DJ filter on P2), then a sweep over the note 1/16 → 4 bars | low-pass closing 15 kHz → 150 Hz (left), high-pass opening 20 Hz → 6 kHz (right), open at the centre; static: a mild bump, swept: resonance growing towards each end |
 | F (upper) | **retrigger**: the slice at the note's start, repeated | length 1/64 → 1 bar (centre 1/8) | pitch per repeat −12 → +12 st (centre none) |
-| F# | **roll**: a repeat that keeps getting shorter | first repeat 1/32 → 1/2 (centre 1/8) | each repeat ×1 → ×½ (to 9 ms) |
+| F# | **roll**: a repeat that keeps changing length | first repeat 1/32 → 1/2 (centre 1/8) | steady at the centre; each repeat shorter, to ×½ (left: a roll speeding up, to 9 ms), or longer, to ×2 (right: slowing down, playing on what followed the slice) |
 | G | **reverser**: the last chunk, backwards, chunk after chunk | chunk 1/32 → 1 bar | speed ½× → 1× (centre) → 2× |
 | G# | **shuffler**: slices of the last 8 played out of order | slice 1/64 → 1/4 | chaos: 25 % → every slice (centre), then reversed, double and half-speed slices too |
 | A | **tape stop** | stop 1/32 → 2 bars | brakes late (left) → linear (centre) → early (right) |
 | A# | **backspin**: spun back, slowing to a stop | length 1/16 → 1 bar | speed 1× → 4× backwards |
-| B | **scratch**: back and forth behind the note's start | one stroke 1/2 → 1/32 | depth 5 → 200 ms |
+| B | **scratch**: back and forth behind the note's start | one stroke 1/2 → 1/32 | 50 ms deep at the centre, to 200 ms either side: smooth strokes (left), the crossfader closed on each pull back (right: a chirp) |
 | C | **stretcher**: slow motion, the pitch kept | speed ½ → 1/16 | grain 10 → 150 ms |
-| C# | **freeze**: the instant at the note's start, held | grain 20 → 500 ms | spread 0 → 1 s around it |
+| C# | **freeze**: the instant at the note's start, held | grain 20 → 500 ms | the instant pure at the centre; spread in time over up to 1 s (left), or in pitch (right: more and more grains an octave up, a fifth up or an octave down, a shimmer) |
 | D | **pitch shift** | window 10 → 100 ms | −12 → +12 st (centre unison) |
 | D# | **slow**: the tape slowed down, pitch and time, then held (a half-time break) | 0–36 at once, then a slide 1/16 → 2 bars (centre a beat) | how far down: 0 → −24 st (centre −12: half speed) |
 | E | **random**: an effect per note, held while it lasts | chance per note, never → always | seed: each value its own draws |
@@ -89,12 +91,12 @@ mode (distortion's quarters, modulation's and the filter's centre) dips to the d
 
 Tweak (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
 
-CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block). Lower: comb 112–113 / 153,
-delay 88–95 / 142, reverse delay 112–130 / 152, modulation 97–109 / 149, tremolo/pan 47 / 88, gater 42–45 / 82,
-distortion by model 96–105 (overdrive), 127–133 (distortion), 106–114 (fuzz), 97–105 (wavefolder) / 174, lofi 61–74 /
-114, ring mod 52 / 93, freq shifter 130 / 170, filter 103–118 / 158. Upper: retrigger 45–90 / 115, roll 45–64 / 110,
-reverser 50–66 / 156, shuffler 45–56 / 112, tape stop 41–42 / 95, backspin 41–42 / 94, scratch 61 / 101, stretcher
-64–75 / 92, freeze 51 / 92, pitch shift 66–107 / 113, slow 44–50 / 123, random as the effect it draws. The stock
+CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 / worst block). Lower: comb 111–112 / 152,
+delay 97–107 / 174, reverse delay 80–105 / 141, modulation 97–109 / 149, tremolo/pan 47 / 88, gater 42 / 82,
+distortion by model 96–106 (overdrive), 127–133 (distortion), 106–114 (fuzz), 97–105 (wavefolder) / 175, lofi 72–94 /
+134, ring mod 52 / 93, freq shifter 131 / 172, filter 103–118 / 158. Upper: retrigger 45–90 / 115, roll 45–61 / 110,
+reverser 50–66 / 156, shuffler 45–56 / 112, tape stop 42 / 95, backspin 42 / 95, scratch 62–71 / 112, stretcher
+64–75 / 92, freeze 53–54 / 94, pitch shift 66–107 / 113, slow 44–50 / 123, random as the effect it draws. The stock
 `opz cycles` cases: 12 without notes, 134 / 168 with notes switching effects every four blocks (in retrig: the cases'
 byte 17 is 0). Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
@@ -122,8 +124,10 @@ and the filter's sweep across P2's centre, the tape stop's length, distortion th
 `modes` (retrig latching the reverser until F, mono carrying the distortion on, the dial to gate ending it, a gate
 note, loop repeating the tape stop every two steps) and `latched` (the stretcher, freeze and retrigger latched for
 5–15 s, then loop with the sequencer stopped, random drawing every three steps), `slowdown` (slow at once, over a
-beat, two octaves down, then latched 15 s through its jumps back to live) and `djfilter` (the static filter latched,
-P2 from the low-pass through the centre to the high-pass, then a sweep from there). v2's key map moved the notes of
+beat, two octaves down, then latched 15 s through its jumps back to live), `djfilter` (the static filter latched,
+P2 from the low-pass through the centre to the high-pass, then a sweep from there) and `sides` (v3's two-sided P2s,
+each key at P2 left, centre and right: delay, reverse delay, lofi, roll, freeze, scratch; the delay held while P2
+sweeps through the centre). v2's key map moved the notes of
 the scenarios with the effects: their renders differ only by the per-note random seeds and random's draws (proven on
 a copy seeding as before).
 
@@ -154,8 +158,11 @@ grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
   else is interpolated. A stretcher, freeze, cloud or pitch shift plays two grains with triangle windows half a grain
   apart. An effect that holds old audio (retrigger, freeze…) stops the ring before it would overwrite it, past
   ~5.8 s.
-- **The echo line** (512 KB, 3 s) is written only while an echo effect plays; its taps read nothing written before
-  the effect started (the first echo comes a delay after the note), the send ramps over two blocks, and an echo's
+- **The echo line** (512 KB, 3 s) is written only while an echo effect plays. P2's side picks what the delay and the
+  reverse delay write back: the input and the darkened repeats (left), or the input's mono sum to the left channel
+  only and the repeats crossed (right: each repeat changes side); a side change crossfades the two over a block,
+  feedback included, so P2 sweeps through its centre without a step. Its taps read nothing written before the
+  effect started (the first echo comes a delay after the note), the send ramps over two blocks, and an echo's
   tail holds the ducker until it has stayed below −54 dBFS for a whole echo (at least 16 blocks): the repeats of a
   delay longer than its note have gaps, which don't end it.
 - **Distortion**: ph3's three pedal models, plus a wavefolder. A peak follower (instant attack, 1.5 s release, from
