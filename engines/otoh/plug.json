@@ -16,10 +16,10 @@
   "doc": {
     "type": "deep thumping machine",
     "p1": {
-      "text": "Tunes each sound down or up; booms in semitones."
+      "text": "Tunes each sound down or up, booms in semitones."
     },
     "p2": {
-      "text": "Brightness and bite of each sound; the booms' pitch sweep."
+      "text": "Brightness and bite of each sound."
     },
     "knobs": {
       "attack": {
@@ -40,7 +40,7 @@
       },
       "sustain": {
         "name": "accent",
-        "text": "Accent amount for black keys and velocity > 100."
+        "text": "Accent amount for black keys and velocity over 100."
       },
       "release": {
         "name": "comp/drive",
@@ -75,7 +75,7 @@
     },
     "keys": {
       "name": "sound",
-      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas; down: a chromatic boom."
+      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas. Octave down: a chromatic boom."
     }
   },
   "tweaks": [
