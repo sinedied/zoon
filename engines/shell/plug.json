@@ -1,0 +1,699 @@
+{
+  "name": "shell",
+  "kind": "drum",
+  "summary": "Modal percussion: struck skins, woods, metals and glass, a full acoustic kit plus four chromatic pages.",
+  "memoryslot": 57,
+  "engine_version": 1,
+  "plug": {
+    "id": 62920,
+    "version": 1,
+    "name": "shell",
+    "trackmask": 15,
+    "flags": 12,
+    "parameter_names": ["pitch", "material"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "level",
+      "default": 100,
+      "min": 10,
+      "max": 200,
+      "unit": "%",
+      "description": "every sound's output level"
+    },
+    {
+      "name": "noise",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "the noise path's level (the keys' noise, wires and the brush)"
+    },
+    {
+      "name": "silence",
+      "default": -90,
+      "min": -120,
+      "max": -48,
+      "unit": "dB",
+      "description": "a voice whose modes and noise are below this ends itself"
+    },
+    {
+      "name": "choke",
+      "default": 30,
+      "min": 5,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "how fast a closed triangle cuts an open one"
+    },
+    {
+      "name": "roll",
+      "default": 2,
+      "min": 0,
+      "max": 4,
+      "labels": ["1/16", "1/24", "1/32", "1/48", "1/64"],
+      "description": "the loop play mode's roll, at the tempo"
+    },
+    {
+      "name": "mute",
+      "default": 60,
+      "min": 10,
+      "max": 500,
+      "unit": "ms",
+      "description": "the gate play mode's hand mute: every mode's ring to -60 dB after the note-off"
+    },
+    {
+      "name": "glass_damp",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "decimals": 2,
+      "description": "the material at P2 255: the higher modes' damping"
+    },
+    {
+      "name": "mat_t60",
+      "default": 200,
+      "min": 0,
+      "max": 400,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "P2 255 rings this much longer"
+    },
+    {
+      "name": "mat_stretch",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "decimals": 1,
+      "description": "P2 255 stretches the modes this much more"
+    },
+    {
+      "name": "centre",
+      "default": 50,
+      "min": 1,
+      "max": 50,
+      "unit": "%",
+      "description": "the strike position at filter 0 (50: the middle)"
+    },
+    {
+      "name": "edge",
+      "default": 3,
+      "min": 1,
+      "max": 50,
+      "unit": "%",
+      "description": "the strike position at filter 255"
+    },
+    {
+      "name": "tension",
+      "default": 1200,
+      "min": 0,
+      "max": 4800,
+      "unit": "cents",
+      "description": "the bend resonance 255 adds"
+    },
+    {
+      "name": "tension_t",
+      "default": 80,
+      "min": 1,
+      "max": 2000,
+      "unit": "ms",
+      "description": "the bend's time at resonance 255"
+    },
+    {
+      "name": "felt",
+      "default": 800,
+      "min": 2,
+      "max": 1000,
+      "unit": "ms",
+      "decimals": 2,
+      "description": "the contact time at attack 128 (a soft felt mallet)"
+    },
+    {
+      "name": "brush",
+      "default": 80,
+      "min": 2,
+      "max": 500,
+      "unit": "ms",
+      "description": "the brush's length at attack 255"
+    },
+    {
+      "name": "brush_lvl",
+      "default": 60,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "the brush noise's level"
+    },
+    {
+      "name": "dyn",
+      "default": 150,
+      "min": 0,
+      "max": 400,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "at sustain 255, how much softer (longer contact) a hit at velocity 36 is than at 100"
+    },
+    {
+      "name": "decay_lo",
+      "default": -300,
+      "min": -600,
+      "max": 0,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "decay 0 against the natural ring (-3: an eighth)"
+    },
+    {
+      "name": "decay_hi",
+      "default": 300,
+      "min": 0,
+      "max": 600,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "decay 255 against the natural ring"
+    },
+    {
+      "name": "human_c",
+      "default": 30,
+      "min": 0,
+      "max": 200,
+      "unit": "cents",
+      "description": "portamento 255: each hit's pitch moves up to this"
+    },
+    {
+      "name": "human_db",
+      "default": 20,
+      "min": 0,
+      "max": 120,
+      "unit": "dB",
+      "decimals": 1,
+      "description": "portamento 255: each hit's level moves up to this"
+    },
+    {
+      "name": "human_pos",
+      "default": 10,
+      "min": 0,
+      "max": 40,
+      "unit": "%",
+      "description": "portamento 255: each hit's strike position moves up to this"
+    },
+    {
+      "name": "comp_db",
+      "default": 24,
+      "min": 0,
+      "max": 36,
+      "unit": "dB",
+      "description": "release 128: the most the compressor raises a tail"
+    },
+    {
+      "name": "drive_db",
+      "default": 30,
+      "min": 0,
+      "max": 42,
+      "unit": "dB",
+      "description": "release 255: the drive's gain"
+    },
+    {
+      "name": "drive_ref",
+      "default": 60,
+      "min": 10,
+      "max": 100,
+      "unit": "%",
+      "description": "the drive's make-up: a hit peaking at this (of full scale) keeps its loudness driven"
+    }
+  ],
+  "tables": [
+    {
+      "name": "geo",
+      "description": "the shapes: each mode's interval and weight",
+      "rows": ["membrane", "drum", "harmonic", "bar", "marimba", "tine", "bell", "glass", "plate", "box", "block"],
+      "columns": [
+        {
+          "name": "c2",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 2 above mode 1"
+        },
+        {
+          "name": "c3",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 3 above mode 1"
+        },
+        {
+          "name": "c4",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 4 above mode 1"
+        },
+        {
+          "name": "c5",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 5 above mode 1"
+        },
+        {
+          "name": "c6",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 6 above mode 1"
+        },
+        {
+          "name": "c7",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 7 above mode 1"
+        },
+        {
+          "name": "c8",
+          "min": 0,
+          "max": 9000,
+          "unit": "cents",
+          "description": "mode 8 above mode 1"
+        },
+        {
+          "name": "g1",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 1's weight"
+        },
+        {
+          "name": "g2",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 2's weight"
+        },
+        {
+          "name": "g3",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 3's weight"
+        },
+        {
+          "name": "g4",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 4's weight"
+        },
+        {
+          "name": "g5",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 5's weight"
+        },
+        {
+          "name": "g6",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 6's weight"
+        },
+        {
+          "name": "g7",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 7's weight"
+        },
+        {
+          "name": "g8",
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "description": "mode 8's weight"
+        }
+      ],
+      "values": [
+        [807, 1314, 1439, 1689, 1854, 1990, 2169, 100, 80, 60, 45, 40, 30, 25, 20],
+        [702, 1183, 1544, 1837, 2083, 2293, 2476, 100, 70, 45, 35, 25, 18, 12, 8],
+        [1200, 1902, 2400, 2786, 3102, 3369, 3600, 100, 70, 50, 35, 25, 18, 12, 8],
+        [1755, 2921, 3791, 4485, 5064, 5559, 5995, 100, 60, 40, 25, 15, 10, 6, 4],
+        [2396, 3986, 4853, 5502, 6053, 6471, 6841, 100, 45, 20, 10, 6, 4, 0, 0],
+        [3177, 4960, 6125, 6993, 7355, 7691, 7973, 100, 30, 12, 6, 3, 0, 0, 0],
+        [1200, 1516, 1902, 2400, 2786, 2900, 3102, 50, 80, 70, 40, 100, 30, 25, 20],
+        [1457, 2505, 3275, 3876, 4373, 4800, 5169, 100, 40, 20, 10, 6, 3, 0, 0],
+        [595, 949, 1200, 1396, 1551, 1801, 1992, 80, 100, 90, 70, 80, 60, 50, 40],
+        [679, 1251, 1726, 2103, 2565, 2920, 3267, 100, 85, 40, 35, 25, 15, 10, 6],
+        [792, 1700, 2356, 2887, 3344, 3725, 4071, 100, 50, 35, 20, 10, 6, 0, 0]
+      ]
+    },
+    {
+      "name": "kit",
+      "description": "one object per key",
+      "follow": "key",
+      "rows": [
+        "kick",
+        "hard kick",
+        "snare",
+        "cross-stick",
+        "low tom",
+        "mid tom",
+        "high tom",
+        "conga",
+        "conga slap",
+        "bongo",
+        "triangle mute",
+        "triangle",
+        "tabla",
+        "bayan",
+        "frame drum",
+        "log drum",
+        "wood block",
+        "temple block",
+        "claves",
+        "cowbell",
+        "agogo low",
+        "agogo high",
+        "bowl",
+        "gong"
+      ],
+      "columns": [
+        {
+          "name": "geo",
+          "min": 0,
+          "max": 10,
+          "labels": [
+            "membrane",
+            "drum",
+            "harmonic",
+            "bar",
+            "marimba",
+            "tine",
+            "bell",
+            "glass",
+            "plate",
+            "box",
+            "block"
+          ],
+          "description": "the object's shape: its modes' ratios and weights (the geo table)"
+        },
+        {
+          "name": "hz",
+          "min": 200,
+          "max": 32000,
+          "unit": "Hz",
+          "decimals": 1,
+          "description": "the lowest mode at P1 0 (a page: its key 1, F; the others chromatic from it)"
+        },
+        {
+          "name": "modes",
+          "min": 1,
+          "max": 8,
+          "description": "how many of the shape's modes ring"
+        },
+        {
+          "name": "t60",
+          "min": 5,
+          "max": 20000,
+          "unit": "ms",
+          "description": "the lowest mode's ring to -60 dB at decay 170 (its natural length)"
+        },
+        {
+          "name": "damp",
+          "min": 0,
+          "max": 300,
+          "decimals": 2,
+          "description": "the material: how much faster the higher modes die, T60 x (f1 / f)^damp (wood 2, skin 1.2, metal 0.4, glass 0.2)"
+        },
+        {
+          "name": "stretch",
+          "min": -100,
+          "max": 300,
+          "unit": "%",
+          "decimals": 1,
+          "description": "inharmonicity: the modes' intervals stretched"
+        },
+        {
+          "name": "pos",
+          "min": 1,
+          "max": 50,
+          "unit": "%",
+          "description": "the voiced strike position, the filter knob's centre: 50 the middle, low the edge"
+        },
+        {
+          "name": "mallet",
+          "min": 2,
+          "max": 1000,
+          "unit": "ms",
+          "decimals": 2,
+          "description": "the strike's contact time: short is a hard stick (bright), long a soft mallet (dark)"
+        },
+        {
+          "name": "glide",
+          "min": -2400,
+          "max": 2400,
+          "unit": "cents",
+          "description": "the pitch bend of a hard hit: + starts high and falls (tension), - rises"
+        },
+        {
+          "name": "glide_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the bend's time constant"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the strike's own noise: a click, a slap, a snare's snap"
+        },
+        {
+          "name": "n_hz",
+          "min": 50,
+          "max": 16000,
+          "unit": "Hz",
+          "description": "the noise filter's frequency (moves with the pitch)"
+        },
+        {
+          "name": "n_q",
+          "min": 0,
+          "max": 255,
+          "description": "the noise filter's resonance"
+        },
+        {
+          "name": "n_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the noise burst's decay"
+        },
+        {
+          "name": "n_hp",
+          "min": 0,
+          "max": 1,
+          "labels": ["band", "high"],
+          "description": "the noise filter: band-pass or high-pass"
+        },
+        {
+          "name": "wires",
+          "min": 0,
+          "max": 255,
+          "description": "noise that follows the body's ring: snare wires, a rattle"
+        },
+        {
+          "name": "level",
+          "min": -24,
+          "max": 6,
+          "unit": "dB",
+          "description": "the key's level"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed key cuts the open keys ringing on its track"
+        }
+      ],
+      "values": [
+        [0, 520, 6, 380, 160, 0, 45, 300, 180, 45, 50, 2500, 40, 5, 1, 0, 0, 0],
+        [0, 600, 6, 240, 190, 0, 40, 60, 350, 30, 110, 3500, 40, 3, 1, 0, 0, 0],
+        [0, 1850, 8, 230, 110, 0, 28, 25, 60, 20, 90, 4500, 50, 70, 0, 210, -2, 0],
+        [10, 4500, 6, 80, 180, 0, 20, 8, 0, 10, 70, 2800, 60, 6, 0, 30, -4, 0],
+        [1, 880, 8, 520, 130, 0, 30, 40, 220, 90, 25, 2200, 40, 5, 0, 0, 0, 0],
+        [1, 1280, 8, 440, 130, 0, 30, 40, 190, 75, 25, 2400, 40, 5, 0, 0, 0, 0],
+        [1, 1820, 8, 380, 130, 0, 30, 40, 160, 60, 25, 2600, 40, 5, 0, 0, 0, 0],
+        [1, 2050, 6, 420, 170, 0, 22, 110, 50, 30, 35, 1600, 40, 8, 0, 0, 0, 0],
+        [0, 3400, 8, 110, 90, 0, 7, 15, 30, 15, 120, 2400, 70, 25, 0, 40, -2, 0],
+        [1, 4200, 6, 220, 150, 0, 18, 45, 60, 20, 40, 3000, 50, 5, 0, 0, -1, 0],
+        [3, 13500, 8, 140, 40, 15, 12, 5, 0, 10, 30, 7000, 60, 3, 1, 0, -6, 1],
+        [3, 13500, 8, 2600, 30, 15, 12, 5, 0, 10, 30, 7000, 60, 3, 1, 0, -6, 2],
+        [2, 3000, 6, 650, 70, 0, 10, 20, 15, 30, 30, 3200, 60, 3, 0, 0, -2, 0],
+        [0, 920, 6, 800, 120, 0, 40, 150, -320, 220, 20, 1200, 40, 6, 0, 0, 0, 0],
+        [0, 720, 8, 320, 140, 0, 18, 180, 90, 50, 45, 1800, 40, 10, 0, 0, 0, 0],
+        [10, 3200, 5, 260, 140, 0, 25, 60, 0, 10, 15, 2000, 40, 4, 0, 0, -2, 0],
+        [10, 9500, 6, 75, 200, 0, 20, 8, 0, 10, 25, 4000, 50, 2, 1, 0, -4, 0],
+        [10, 6200, 6, 150, 170, 0, 30, 20, 0, 10, 15, 3000, 50, 2, 1, 0, -3, 0],
+        [3, 24500, 4, 140, 150, 0, 22, 5, 0, 10, 10, 6000, 50, 2, 1, 0, -6, 0],
+        [9, 5600, 8, 320, 70, 0, 30, 10, 0, 10, 20, 5000, 50, 2, 1, 0, -5, 0],
+        [6, 4600, 8, 900, 40, 0, 25, 12, 0, 10, 15, 5000, 50, 2, 1, 0, -6, 0],
+        [6, 6900, 8, 800, 40, 0, 25, 12, 0, 10, 15, 6000, 50, 2, 1, 0, -6, 0],
+        [7, 5200, 6, 5000, 20, 0, 20, 150, 0, 10, 0, 3000, 40, 5, 0, 0, -4, 0],
+        [8, 850, 8, 6000, 30, 15, 30, 400, -40, 400, 10, 1200, 30, 30, 0, 0, -2, 0]
+      ]
+    },
+    {
+      "name": "pages",
+      "description": "the chromatic octave pages' instruments",
+      "rows": ["timpani (page -2)", "marimba (page -1)", "steel pan (page +1)", "kalimba (page +2)"],
+      "columns": [
+        {
+          "name": "geo",
+          "min": 0,
+          "max": 10,
+          "labels": [
+            "membrane",
+            "drum",
+            "harmonic",
+            "bar",
+            "marimba",
+            "tine",
+            "bell",
+            "glass",
+            "plate",
+            "box",
+            "block"
+          ],
+          "description": "the object's shape: its modes' ratios and weights (the geo table)"
+        },
+        {
+          "name": "hz",
+          "min": 200,
+          "max": 32000,
+          "unit": "Hz",
+          "decimals": 1,
+          "description": "the lowest mode at P1 0 (a page: its key 1, F; the others chromatic from it)"
+        },
+        {
+          "name": "modes",
+          "min": 1,
+          "max": 8,
+          "description": "how many of the shape's modes ring"
+        },
+        {
+          "name": "t60",
+          "min": 5,
+          "max": 20000,
+          "unit": "ms",
+          "description": "the lowest mode's ring to -60 dB at decay 170 (its natural length)"
+        },
+        {
+          "name": "damp",
+          "min": 0,
+          "max": 300,
+          "decimals": 2,
+          "description": "the material: how much faster the higher modes die, T60 x (f1 / f)^damp (wood 2, skin 1.2, metal 0.4, glass 0.2)"
+        },
+        {
+          "name": "stretch",
+          "min": -100,
+          "max": 300,
+          "unit": "%",
+          "decimals": 1,
+          "description": "inharmonicity: the modes' intervals stretched"
+        },
+        {
+          "name": "pos",
+          "min": 1,
+          "max": 50,
+          "unit": "%",
+          "description": "the voiced strike position, the filter knob's centre: 50 the middle, low the edge"
+        },
+        {
+          "name": "mallet",
+          "min": 2,
+          "max": 1000,
+          "unit": "ms",
+          "decimals": 2,
+          "description": "the strike's contact time: short is a hard stick (bright), long a soft mallet (dark)"
+        },
+        {
+          "name": "glide",
+          "min": -2400,
+          "max": 2400,
+          "unit": "cents",
+          "description": "the pitch bend of a hard hit: + starts high and falls (tension), - rises"
+        },
+        {
+          "name": "glide_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the bend's time constant"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the strike's own noise: a click, a slap, a snare's snap"
+        },
+        {
+          "name": "n_hz",
+          "min": 50,
+          "max": 16000,
+          "unit": "Hz",
+          "description": "the noise filter's frequency (moves with the pitch)"
+        },
+        {
+          "name": "n_q",
+          "min": 0,
+          "max": 255,
+          "description": "the noise filter's resonance"
+        },
+        {
+          "name": "n_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the noise burst's decay"
+        },
+        {
+          "name": "n_hp",
+          "min": 0,
+          "max": 1,
+          "labels": ["band", "high"],
+          "description": "the noise filter: band-pass or high-pass"
+        },
+        {
+          "name": "wires",
+          "min": 0,
+          "max": 255,
+          "description": "noise that follows the body's ring: snare wires, a rattle"
+        },
+        {
+          "name": "level",
+          "min": -24,
+          "max": 6,
+          "unit": "dB",
+          "description": "the key's level"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed key cuts the open keys ringing on its track"
+        }
+      ],
+      "values": [
+        [1, 437, 8, 1800, 110, 0, 30, 250, 60, 120, 15, 1500, 30, 8, 0, 0, 0, 0],
+        [4, 1746, 6, 900, 160, 0, 22, 150, 0, 10, 10, 2500, 30, 3, 0, 0, -2, 0],
+        [2, 3492, 6, 1400, 50, 8, 20, 60, 0, 10, 10, 4000, 40, 3, 0, 0, -3, 0],
+        [5, 3492, 5, 1300, 60, 0, 15, 30, 0, 10, 20, 5000, 50, 2, 1, 0, -3, 0]
+      ]
+    }
+  ]
+}
