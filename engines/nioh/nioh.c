@@ -3027,7 +3027,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     s_cb->updateParametersAHD(env, s->pos, s->ahd.attack_end, s->ahd.hold_end, s->ahd.decay_end, s->ahd.coef,
                               s->ahd.shape);
-    if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
+    if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) {
+        /* the voice is over, but its sound ran this block: pos follows it, or a render on a half-written note-on
+         * (the OS's task interrupted) would play the hit's first block again on spent states */
+        s->pos += OPZ_BLOCK_FRAMES;
+        return;
+    }
 
     /* velocity and accent (0.65 + 0.35 accent x the accent dial: up to +3.7 dB); the level: the track's x the level
      * tweak (<= 0.5), then the key's (-24 .. +6 dB: x 2 at most) */
