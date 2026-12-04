@@ -66,11 +66,11 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Gate ends a hit at its note-off; loop rolls a held key at the tempo."
+        "text": "Loop rolls a held key at the tempo."
       },
       "portamento": {
         "name": "humanize",
-        "text": "Each hit a little off in pitch, level, decay and tone, more as it turns."
+        "text": "Each hit drifts in pitch, level, decay and tone."
       }
     },
     "keys": {
