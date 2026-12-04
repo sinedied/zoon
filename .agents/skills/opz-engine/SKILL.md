@@ -141,9 +141,11 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
 - **Tape:** an FX may run on the tape track; set `"tape": true` and include bit `0x400` in
   `trackmask`. Only effects; never synths or drums. It **adds** to the marked tracks unless it sets the ducker, which
   the OS applies one block late and clears only at boot: write it **every block** (0 to add). Ignore note 255 (the
-  plug being selected). Read [references/kinds.md](references/kinds.md) § Tape track; `engines/gater` is the
-  worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the lab has a tape
-  block. Proven on hardware with `gater` (H-R2); a new tape effect still gets checklist #6.
+  plug being selected). **P2 always shows the centre cue on the tape, P1 never** (whatever flags `0x08`/`0x10`
+  say): put a two-sided control on P2, neutral at 128, give P1 only one-way or zoned controls, and let a one-way P2
+  still do something useful at its centre. Read [references/kinds.md](references/kinds.md) § Tape track;
+  `engines/gater` is the worked example. Scenarios: `track tape`, `tape TRACK…`, `chain on`, `expect ducker`; the lab
+  has a tape block. Proven on hardware with `gater` (H-R2); a new tape effect still gets checklist #6.
 - **Goldens are promises:** never re-run `golden` just to make `check` pass; only when the sound change is meant.
 - **Goldens never run inline asm:** they render the C fallback of a `#if defined(__bfin__)` block. After writing
   asm, compare `opz cycles --json`'s `outHash` per case with a copy whose asm is turned off (dev/sim/README.md §
