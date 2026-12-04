@@ -1,0 +1,73 @@
+# otoh: humanize (the portamento byte). Every sound of page 0 twice at portamento 0 (each pair the 808's hit, but for
+# its free noise), then at 128 and 255 (each hit a little off in pitch, level, decay and tone: at 255 +-50 cents,
+# +-3 dB, +-16 of 255 on Decay and P2), plain and fully accented (an accented hit is only ever quieter); the boom page
+# and a reversed kick (its length kept); then a held snare and a closed hat rolling at 1/32, each repeat drawn anew.
+tempo 120
+steps 152
+tail 2.0
+track kick
+allow host
+preset 128 128 0 160 128 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 F3 1 100
+note 2 F3 1 100
+note 4 G3 1 100
+note 6 G3 1 100
+note 8 A3 1 100
+note 10 A3 1 100
+note 12 D4 1 100
+note 14 D4 1 100
+note 16 E4 1 100
+note 18 E4 1 100
+note 20 F4 1 100
+note 22 F4 1 100
+note 24 A4 1 100
+note 26 A4 1 100
+param portamento 128 28
+note 32 F3 1 100
+note 34 F3 1 100
+note 36 G3 1 100
+note 38 G3 1 100
+note 40 A3 1 100
+note 42 A3 1 100
+note 44 D4 1 100
+note 46 D4 1 100
+note 48 E4 1 100
+note 50 E4 1 100
+note 52 F4 1 100
+note 54 F4 1 100
+note 56 A4 1 100
+note 58 A4 1 100
+param portamento 255 60
+note 64 F3 1 100
+note 66 F3 1 100
+note 68 Gb3 1 100
+note 70 Gb3 1 100
+note 72 G3 1 100
+note 74 Ab3 1 100
+note 76 A3 1 100
+note 78 Bb3 1 100
+note 80 D4 1 100
+note 82 Eb4 1 100
+note 84 E4 1 100
+note 86 Db5 1 100
+note 88 F4 1 100
+note 90 G4 1 127
+note 92 A4 1 100
+note 94 B4 1 100
+note 96 C5 1 100
+note 98 C5 1 100
+note 100 29 1 100
+note 102 41 1 100
+param decay 32 103
+note 104 E5 4 100
+param decay 160 110
+param note_style 224 112
+note 112 G3 8 100
+note 128 B4 8 100
+param note_style 0 140
+expect sound 0 1
+expect sound 64 65
+expect sound 104 110
+expect sound 112 120
+expect sound 128 136
+expect voice_peak_below -6

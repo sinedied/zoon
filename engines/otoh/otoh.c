@@ -20,6 +20,8 @@
  *            track's default (255, the OS's fallback) is the 808's full accent
  *   release  0 the clean 808 (the OS's fallback); 1 .. 128 a compressor that keeps each hit's peak; 129 .. 255 a
  *            drive, warm then crunchy
+ *   portamento  humanize: 0 every hit as the 808 plays it; up, each hit a little off, drawn anew (at 255 pitch
+ *            +-50 cents, level +-3 dB, Decay and P2 +-16 of 255)
  *
  * Velocity is the accent: up to 100 (the OP-Z's step default) a plain hit, quieter below; 100 .. 127 a growing
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 808's.
@@ -31,7 +33,7 @@
  * hats ringing on its track.
  *
  * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off;
- * loop rolls a held sound at its own length (a reversed kick on the steps) and holds a held metal sound's tail.
+ * loop rolls a held sound at the tempo (the roll tweak: 1/32 by default; a reversed kick on its steps).
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). The hot loops are Blackfin asm, each with its C
@@ -325,7 +327,7 @@ typedef struct Metal {
     int32_t f[10];       /* per sound: the filters' 32-bit states (the hats' and the cowbell's: transposed direct form
                           * 2, two a biquad; the cymbal's: its direct form 1 histories, 16-bit pairs) and the cached
                           * coefficients and levels (each with the dials it was made for) */
-    uint32_t t;          /* the forward time (samples): stands still while held */
+    uint32_t t;          /* the forward time (samples) */
     uint32_t ls, lt;     /* the reversed swell: its length (samples, whole blocks; 0: none), the tail it plays back */
     int32_t aw;          /* the accent's place on the trig (0 plain .. 32768 ACCENT 0.5 .. 65536 ACCENT 1) */
     uint32_t kp;         /* the squares' pitch factor (Q16; 0: none yet), made for P1's dial p1 and the tuning k16 */
@@ -366,13 +368,16 @@ typedef struct State {
     int8_t p_page;
     uint8_t note, p_note;   /* the hit's note and the next one's (onNoteOff names the note it ends) */
     uint8_t off;            /* onNoteOff came for this hit */
-    int16_t hp;             /* the hit's block peak so far (Q15 of s_buf): the loop mode's roll restarts under -40 dB */
+    int16_t hst, hdec, htone; /* the hit's humanize draws (the portamento dial): pitch (Q8 semitones), Decay's and P2's
+                               * dial offsets */
+    uint16_t hlev;          /* and its level (Q14; 0: none) */
     int16_t fl0;            /* the level an end's fade started from (Q15; 0: none): its S-curve's start */
-    int16_t rlag;           /* a reversed kick rolling in the loop mode: how late its hit starts after its step */
+    int16_t rlag;           /* a roll in the loop mode: how late this repeat started (samples; a reversed kick: after
+                             * its step) */
     uint16_t flen;          /* its length, samples */
     uint32_t fpos;          /* where it started */
-    uint32_t clock, p_clock; /* s_clock at the hit (from onNoteOn): the metal's free-running squares' phases and the
-                              * noise's seed */
+    uint32_t clock, p_clock; /* s_clock at the hit (from onNoteOn; a roll's repeat: on by the frames since the last):
+                              * the metal's free-running squares' phases, the noise's and humanize's seed */
     union {
         Kick bd;
         Snare sd;
@@ -674,12 +679,15 @@ static int stamp_near(uint32_t old)
     return (d < 0 ? d + 384 : d) <= 3;
 }
 
-/* A hit: the resonator swung (on top of its ring, when this voice was cut ringing by its own retrigger: the OS's
- * steal), the time glide, the harmonics for its swing; the reversed kicks' length. prev: the sound the voice played. */
+/* A hit: the resonator swung (on top of its ring, when this voice was cut ringing by its own retrigger, the OS's
+ * steal, or rolls in the loop mode), the time glide, the harmonics for its swing; the reversed kicks' length. prev: the
+ * sound the voice played. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void bd_start(State *s, const uint32_t *params, int roll, uint32_t prev)
 {
     Kick *b = &s->u.bd;
-    int ring = (prev == BD || prev == BOOM) && b->faded && (s->sound == BD || s->sound == BOOM) && stamp_near(b->stamp);
+    /* a roll's repeat (the loop mode) always rings on: the same voice, the same kick */
+    int ring = (prev == BD || prev == BOOM) && (s->sound == BD || s->sound == BOOM) &&
+               (roll || (b->faded && stamp_near(b->stamp)));
     if (!ring) {
         b->c = b->s = 0;
         b->zq = 0;
@@ -3796,9 +3804,9 @@ __attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, 
  * clipped at 11.4 V), TONE and DECAY: OH an exponential (tau 0.37 s) less the VCA's offset, falling at 32 ms once
  * its DECAY timer fires; CH an exponential (15 ms); CB C9's charge shared with C34 (to 0.19, 9 ms), then 112 ms; CY a
  * spike (6.7 ms, TONE's high side), a fast (0.09 s) and a slow part on its high path, the low path DECAY's
- * exponential through its RC (30 ms) less its offset. Forward, the terms decay a block at a time (a held loop note
- * freezes them); the attack's upper half plays the envelope backwards first: the tail, squeezed or stretched into the
- * swell's length, in closed form at each block's end. Ramps between the envelope's points every 16 samples. */
+ * exponential through its RC (30 ms) less its offset. Forward, the terms decay a block at a time; the attack's upper
+ * half plays the envelope backwards first: the tail, squeezed or stretched into the swell's length, in closed form at
+ * each block's end. Ramps between the envelope's points every 16 samples. */
 
 #include "otoh_metal_tables.h"
 
@@ -4179,7 +4187,7 @@ static void mt_oh_dec(const State *s, const uint32_t *params, int32_t *l1, int32
     *tk += mt_a3(s_mt_oh_dtk, s->u.mt.aw);
 }
 
-__attribute__((noinline)) static int mt_env_oh(State *s, const uint32_t *params, int hold, int32_t *es)
+__attribute__((noinline)) static int mt_env_oh(State *s, const uint32_t *params, int32_t *es)
 {
     Metal *m = &s->u.mt;
     if (mt_swell0(s, params, es)) return 1;
@@ -4199,7 +4207,7 @@ __attribute__((noinline)) static int mt_env_oh(State *s, const uint32_t *params,
             m->fac[0] = decay64(l1);
         }
     }
-    if (!mt_swell(s) && !hold) {
+    if (!mt_swell(s)) {
         m->e[0] = opz_mul_q31(m->e[0], m->t < (uint32_t)m->fac[1] ? m->fac[0] : MT_OH_F2);
         m->t += OPZ_BLOCK_FRAMES;
     }
@@ -4213,14 +4221,14 @@ static int32_t mt_ch_l1(const uint32_t *params)
     return MT_CH_T1 + ((dpos(dial(params[OPZ_P_DECAY])) - 32768) >> 6);
 }
 
-__attribute__((noinline)) static int mt_env_ch(State *s, const uint32_t *params, int hold, int32_t *es)
+__attribute__((noinline)) static int mt_env_ch(State *s, const uint32_t *params, int32_t *es)
 {
     Metal *m = &s->u.mt;
     if (mt_swell0(s, params, es)) return 1;
     int32_t dk = (int32_t)(dial(params[OPZ_P_DECAY]) >> 1);
     if (mt_swell(s)) {
         m->e[0] = ekl(mt_swell_t(s), mt_ch_l1(params));
-    } else if (!hold) {
+    } else {
         if (dk != m->dk) {
             m->dk = (int16_t)dk;
             m->fac[0] = decay64(mt_ch_l1(params));
@@ -4299,7 +4307,7 @@ static inline __attribute__((always_inline)) void mt_hat_out(int16_t *g, int32_t
 
 /* The hats' block: the six squares, the high band and its VCA (states f[0 .. 1]), their high-pass (f[2 .. 3]; P2 moves
  * both: the high band's brightness, +-0.6 octave, noon the 808's), the first-order one, the envelope. */
-__attribute__((noinline)) static int mt_hat(State *s, const uint32_t *params, uint32_t k16, int hold)
+__attribute__((noinline)) static int mt_hat(State *s, const uint32_t *params, uint32_t k16)
 {
     Metal *m = &s->u.mt;
     int oh = s->sound == OH;
@@ -4316,7 +4324,7 @@ __attribute__((noinline)) static int mt_hat(State *s, const uint32_t *params, ui
         m->f[7] = MT_PK(c[5], c[4]);
         m->f[8] = (int32_t)p2;
     }
-    int alive = oh ? mt_env_oh(s, params, hold, es) : mt_env_ch(s, params, hold, es);
+    int alive = oh ? mt_env_oh(s, params, es) : mt_env_ch(s, params, es);
     mt_band(m->f, d, S, (uint32_t)m->f[4], (uint32_t)m->f[5], MT_KU, MT_BU);
     mt_hp(m->f + 2, (uint32_t)m->f[6], (uint32_t)m->f[7], d);
     mt_hat_out(m->g, oh ? MT_OH_HP1 : MT_CH_HP1, d, es);
@@ -4338,7 +4346,7 @@ static void mt_cy_dec(const State *s, const uint32_t *params, int32_t *lsl, int3
 /* The terms: e[0] the spike, e[1] the fast part, e[2] the slow part (its high path's), e[3] DECAY's exponential and
  * e[4] its RC's (the low path's); fac[0 .. 2] the fast, slow and DECAY's factors. P2 is TONE (0 .. 255: TONE 0 .. 10):
  * the parts' levels, the attack. */
-__attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params, int hold, int32_t *eh, int32_t *el)
+__attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params, int32_t *eh, int32_t *el)
 {
     Metal *m = &s->u.mt;
     if (mt_swell0(s, params, eh)) {
@@ -4358,7 +4366,7 @@ __attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params,
         m->e[2] = ekl(T, m->fac[1]);
         m->e[3] = ekl(T, m->fac[2]);
         m->e[4] = clampi(m->e[3] - (T < 40 * 1323u ? ekl(T, MT_CY_TR) : 0), 0, OPZ_ONE);
-    } else {   /* a held loop note holds the tail; the spike, the fast part and the RC go on */
+    } else {
         if (dk != m->dk) {
             int32_t lsl, l3;
             mt_cy_dec(s, params, &lsl, &l3);
@@ -4369,10 +4377,8 @@ __attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params,
         }
         m->e[0] = opz_mul_q31(m->e[0], MT_CY_F0);
         m->e[1] = opz_mul_q31(m->e[1], m->fac[0]);
-        if (!hold) {
-            m->e[2] = opz_mul_q31(m->e[2], m->fac[1]);
-            m->e[3] = opz_mul_q31(m->e[3], m->fac[2]);
-        }
+        m->e[2] = opz_mul_q31(m->e[2], m->fac[1]);
+        m->e[3] = opz_mul_q31(m->e[3], m->fac[2]);
         m->e[4] += opz_mul_q31(m->e[3] - m->e[4], OPZ_ONE - MT_CY_FR);
     }
     if ((int16_t)(tn >> 1) != m->spare) {   /* TONE moved: the parts' levels (f[8 .. 9], 16-bit pairs) */
@@ -4578,13 +4584,13 @@ static inline __attribute__((always_inline)) void mt_cy_hps(int32_t *f, int16_t 
 }
 
 /* The cymbal's block: the six squares through both paths (mt_cy_bands, mt_cy_hps), the envelopes. */
-__attribute__((noinline)) static int mt_cy(State *s, const uint32_t *params, uint32_t k16, int hold)
+__attribute__((noinline)) static int mt_cy(State *s, const uint32_t *params, uint32_t k16)
 {
     Metal *m = &s->u.mt;
     int32_t db[OPZ_BLOCK_FRAMES + 3], *d = db + 1, eh[5], el[5], e[8], le;
     mt_kp(m, params, k16, 0);
     int32_t S = mt_six(m, d, &le);
-    int alive = mt_env_cy(s, params, hold, eh, el);
+    int alive = mt_env_cy(s, params, eh, el);
     /* the sum S[n] = S + d[0 .. n] ends the block at s63; d[-1], d[0] made so that d[n] + d[n - 1] = S[n] - S[n - 2]
      * from the last block's last two (f[6]) */
     int32_t s63 = le - d[OPZ_BLOCK_FRAMES] - d[OPZ_BLOCK_FRAMES + 1], p63 = MT_LO(m->f[6]);
@@ -4597,7 +4603,7 @@ __attribute__((noinline)) static int mt_cy(State *s, const uint32_t *params, uin
     }
     mt_cy_bands(m->f, d, s_tmp);
     mt_cy_hps(m->f, m->g, s_tmp, e);
-    if (!hold && !mt_swell(s)) m->t += OPZ_BLOCK_FRAMES;
+    if (!mt_swell(s)) m->t += OPZ_BLOCK_FRAMES;
     return alive || m->at || mt_swell(s);
 }
 
@@ -4611,7 +4617,7 @@ static int32_t mt_cb_lb(const uint32_t *params)
     return MT_CB_TB + (((dpos(dial(params[OPZ_P_DECAY])) - 32768) * 3) >> 8);
 }
 
-__attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params, int hold, int32_t ring, int32_t *es)
+__attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params, int32_t ring, int32_t *es)
 {
     Metal *m = &s->u.mt;
     if (mt_swell0(s, params, es)) return 1;
@@ -4620,13 +4626,13 @@ __attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params,
         uint32_t T = mt_swell_t(s);
         m->e[0] = ekl(T, MT_CB_TA);
         m->e[1] = ekl(T, mt_cb_lb(params));
-    } else {   /* a held loop note holds the tail; the fast part goes on */
+    } else {
         if (dk != m->dk) {
             m->dk = (int16_t)dk;
             m->fac[0] = decay64(mt_cb_lb(params));
         }
         m->e[0] = opz_mul_q31(m->e[0], MT_CB_FA);
-        if (!hold) m->e[1] = opz_mul_q31(m->e[1], m->fac[0]);
+        m->e[1] = opz_mul_q31(m->e[1], m->fac[0]);
     }
     int32_t w = MT_CB_C + M16(32767 - MT_CB_C, m->e[0] >> 16);
     int32_t raw = (((m->ga * M16(m->e[1] >> 16, w)) >> 12) * MT_CB_E) >> 15;
@@ -4757,7 +4763,7 @@ static inline __attribute__((always_inline)) void mt_cb_out(int32_t *f, uint32_t
 #endif
 }
 
-__attribute__((noinline)) static int mt_cb(State *s, const uint32_t *params, uint32_t k16, int hold)
+__attribute__((noinline)) static int mt_cb(State *s, const uint32_t *params, uint32_t k16)
 {
     Metal *m = &s->u.mt;
     int32_t d[2 * (OPZ_BLOCK_FRAMES + 2)], lv[4], es[5];
@@ -4784,7 +4790,7 @@ __attribute__((noinline)) static int mt_cb(State *s, const uint32_t *params, uin
         m->f[4] = c[3];
         m->f[5] = (int32_t)p2d;
     }
-    int alive = mt_env_cb(s, params, hold, m->f[4], es);
+    int alive = mt_env_cb(s, params, m->f[4], es);
     mt_cb_vca(m->g, d, lv);
     mt_cb_out(m->f, (uint32_t)m->f[2], (uint32_t)m->f[3], d, es);
     return alive || m->at || mt_swell(s);
@@ -4854,13 +4860,13 @@ __attribute__((optimize("Os"))) static void metal_start(State *s, const uint32_t
     }
 }
 
-/* A block of the cowbell, cymbal or hats into s_buf; 0 once over. hold: a held loop note (its tail stands still). */
-static int metal_block(State *s, const uint32_t *params, uint32_t k16, int hold)
+/* A block of the cowbell, cymbal or hats into s_buf; 0 once over. */
+static int metal_block(State *s, const uint32_t *params, uint32_t k16)
 {
     mt_unswell(s);
-    if (s->sound == CB) return mt_cb(s, params, k16, hold);
-    if (s->sound == CY) return mt_cy(s, params, k16, hold);
-    return mt_hat(s, params, k16, hold);
+    if (s->sound == CB) return mt_cb(s, params, k16);
+    if (s->sound == CY) return mt_cy(s, params, k16);
+    return mt_hat(s, params, k16);
 }
 
 /* ---- render --------------------------------------------------------------------------------------------------- */
@@ -4868,7 +4874,55 @@ static int metal_block(State *s, const uint32_t *params, uint32_t k16, int hold)
 
 static int is_metal(uint32_t sound) { return sound >= CB && sound <= CH; }
 
-/* A hit's first block: the sound's start, the envelope's landmarks, the gains. */
+/* A dial word moved by off (dial units, 0 .. 65535 a full turn), held in the word's range. */
+static uint32_t hu_word(uint32_t w, int32_t off)
+{
+    uint32_t u = w & 0x7fffffffu, d = (uint32_t)(off < 0 ? -off : off) << 15;
+    if (off >= 0) return u > 0x7fffffffu - d ? 0x7fffffffu : u + d;
+    return u < d ? 0 : u - d;
+}
+
+/* The dials as this hit plays them: Decay and P2 moved by its humanize draws (params itself when none), in s_hpw (one
+ * for every voice, as s_buf: the OS renders them one after the other). Per block. */
+static uint32_t s_hpw[OPZ_NUM_PARAMS];
+
+static const uint32_t *hu_params(const State *s, const uint32_t *params)
+{
+    uint32_t *pp = s_hpw;
+    if (!(s->hdec | s->htone)) return params;
+    for (int i = 0; i < OPZ_NUM_PARAMS; i++) pp[i] = params[i];
+    pp[OPZ_P_DECAY] = hu_word(params[OPZ_P_DECAY], s->hdec);
+    pp[OPZ_P_P2] = hu_word(params[OPZ_P_P2], s->htone);
+    return pp;
+}
+
+/* Humanize (the portamento dial a, 0 .. 65535): the hit's offsets, drawn from its seed, triangular (small ones the
+ * likeliest) and as wide as the dial; at 255 pitch +-50 cents, level +-3 dB (an accented hit only quieter: its peaks
+ * are the kit's loudest), Decay and P2 +-16 of 255 (not the reversed kicks' length: their click stays on its step). */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void hu_draw(State *s, int32_t a)
+{
+    s->hst = s->hdec = s->htone = 0;
+    s->hlev = 0;
+    if (!a) return;
+    uint32_t x = s->seed ^ 0x6a09e667u;
+    int32_t r[4];
+    for (int k = 0; k < 4; k++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        int32_t t = ((int32_t)(x & 0xffffu) + (int32_t)(x >> 16) - 65535) >> 1;   /* -32768 .. 32767 */
+        r[k] = (t * (a >> 1)) >> 15;
+    }
+    s->hst = (int16_t)((r[0] * 128) >> 15);
+    s->hdec = (int16_t)(s->sound >= BOOMR ? 0 : (r[1] * 4096) >> 15);
+    s->htone = (int16_t)((r[2] * 4096) >> 15);
+    int32_t db = (r[3] * 768) >> 15;   /* Q8 */
+    if (db > 0) db = (db * (32767 - (s->accent >> 16))) >> 15;
+    if (db) s->hlev = (uint16_t)(exp2q((db * 10885) >> 8) >> 2);   /* 2^(dB / 6.02), Q14 */
+}
+
+/* A hit's first block: the sound's start, the envelope's landmarks, the gains. A roll's repeat (start 2) is a new hit
+ * of the same key, its time on from the last repeat's. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(State *s, const uint32_t *params)
 {
     uint32_t key = s->p_key < 24 ? s->p_key : 0, sound = s->p_sound < SOUNDS ? s->p_sound : BD, prev = s->sound;
@@ -4886,9 +4940,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->key = (uint8_t)row;
     s->sound = (uint8_t)sound;
     s->note = s->p_note;
-    s->clock = s->p_clock;
+    s->clock = roll ? s->clock + s->pos : s->p_clock;
+    if (!roll) s->rlag = 0;
     s->off = 0;
-    s->hp = 0;
     s->fl0 = 0;
     /* the boom page: the key's MIDI pitch (F1 .. E3) over the 808's kick (49.4 Hz, MIDI 31.18) */
     s->shift = (int16_t)(page < 0 ? (int32_t)key * 256 - 558 : 0);
@@ -4911,6 +4965,8 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->accent = forced ? OPZ_ONE : v > 100 ? (fract32)((v > 127 ? 27 : v - 100) * 79536431u) : 0;   /* / 27 */
     s->vel = forced || v >= 100 ? OPZ_ONE : (fract32)(v * 21474836u);                               /* / 100 */
     s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_SUSTAIN]));
+    hu_draw(s, dial(params[OPZ_P_PORTAMENTO]));
+    params = hu_params(s, params);
 
     /* the attack dial: up to 128 a fade-in (0 .. 100 ms); above, none, but the metal swells in reversed and the others
      * get a transient (up: 1 .. 32767 over 129 .. 255) */
@@ -4934,7 +4990,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     case LT: case MT: case HT: case LC: case MC: case HC: tom_start(s, params); break;
     case RS: case CL: rs_start(s, params); break;
     case CP: case MA: cp_start(s, params); break;
-    case CB: case CY: case OH: case CH: metal_start(s, params, up); break;
+    case CB: case CY: case OH: case CH: metal_start(s, params, roll ? 0 : up); break;   /* a roll's repeats: no swell */
     default: bd_start(s, params, roll, prev); break;
     }
 }
@@ -4966,6 +5022,16 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 acc_gai
     return cut > 0 ? (fract32)(exp2q(-cut * 1089) << 15) : OPZ_ONE;   /* 2^(-cut / 60.2): Q16 << 15 */
 }
 
+/* The loop mode's rolls: samples a repeat at the tempo, the roll tweak's step (1/16, 1/24, 1/32, 1/48, 1/64: 4 .. 16
+ * repeats a beat). Per block while it rolls. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static uint32_t roll_len(void)
+{
+    static const uint8_t k_beat[5] = { 4, 6, 8, 12, 16 };
+    int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
+    if (bpm < 40 || bpm > 200) bpm = 120;
+    uint32_t n = (uint32_t)bpm * k_beat[clampi(opz_tweak(OPZ_TWEAK_ROLL), 0, 4)];
+    return mulsat(2646000u, div1(n)) >> 15;   /* 60 s x 44100 / n: 2^31 / n, Q16 product, >> 15 */
+}
 
 /* ---- the dynamics (release) and the output -------------------------------------------------------------------
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
@@ -5331,6 +5397,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     s_clock += OPZ_BLOCK_FRAMES;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
     if (s->start) start_hit(s, params);
+    params = hu_params(s, params);   /* Decay and P2 as this hit's humanize moved them */
     /* the play mode (the note style byte, zones of 64: retrig, mono (the OS's voicing), gate, loop) and the key held */
     int pm = dial(params[OPZ_P_NOTE_STYLE]) >> 14;
 #ifdef OTOH_FORCE_MODE
@@ -5341,6 +5408,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     if (pitch != s->kpitch) {
         s->kpitch = pitch;
         s->k16 = (pitch > 4 * OPZ_DRUM_UNITY_PITCH ? 4 * OPZ_DRUM_UNITY_PITCH : pitch) << 6;
+        if (s->hst) s->k16 = mulsat(s->k16, semis_q16(s->hst));   /* humanize's pitch */
     }
     uint32_t k16 = s->k16;
 
@@ -5351,7 +5419,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     case LT: case MT: case HT: case LC: case MC: case HC: alive = tom_block(s, params, k16); break;
     case RS: case CL: alive = rs_block(s, params, k16); break;
     case CP: case MA: alive = cp_block(s, params, k16); break;
-    case CB: case CY: case OH: case CH: alive = metal_block(s, params, k16, pm == 3 && held); break;
+    case CB: case CY: case OH: case CH: alive = metal_block(s, params, k16); break;
     default: alive = bd_block(s, params, k16); break;   /* BD, boom, the reversed kicks */
     }
     /* a sound that is over wrote nothing: silence under the end's fade, not the last render's s_buf (another voice's).
@@ -5362,31 +5430,28 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     else if (s->up && s->tlen && !metal && s->sound < BOOMR && s->pos)
         tr_block(s, opz_table(KIT, s->key, TRANSIENT), opz_table(KIT, s->key, TR_LEVEL));
 
-    /* the loop mode: while the key is held, the hit starts again once it has fallen 42 dB under its peak (or ended): a
-     * roll at the sound's own length, which Decay sets (the metal holds its tail instead). The peaks come from every
-     * 4th sample (a few dB low on the highs, plenty for a 42 dB threshold, a quarter of the cost), from the hit's second
-     * block (its first is its costliest; no roll comes before the fourth) */
-    int roll = 0;
-    if (pm == 3 && held && !metal && !s->ending) {
-        int32_t pk = 0;
-        for (int j = s->pos ? 0 : OPZ_BLOCK_FRAMES; j < OPZ_BLOCK_FRAMES; j += 4) {
-            int32_t a = s_buf[j] >> 16;
-            a = a < 0 ? -a : a;
-            pk = a > pk ? a : pk;
+    /* the loop mode: while the key is held, the hit starts again at the tempo, every roll tweak's step (1/32),
+     * each repeat a new hit (its own noise and humanize; a kick on its ring); a repeat starts at the block after its
+     * time and the next one makes up for it. A reversed kick starts again after its click instead, each click on its
+     * step. A sound over before its repeat waits for it in silence */
+    int roll = 0, loop = pm == 3 && held && !s->ending;
+    if (loop) {
+        if (s->sound >= BOOMR) {
+            roll = !alive;
+            if (roll) s->rlag = (int16_t)(s->rlag + s->pos + OPZ_BLOCK_FRAMES - s->u.bd.step);
+        } else {
+            int32_t t = (int32_t)roll_len() - s->rlag;   /* this repeat's length: its own late start taken off */
+            roll = (int32_t)s->pos + OPZ_BLOCK_FRAMES >= t;
+            if (roll) s->rlag = (int16_t)(s->pos + OPZ_BLOCK_FRAMES - t);
         }
-        if (pk > s->hp) s->hp = (int16_t)pk;
-        roll = !alive || (s->pos >= 4u * OPZ_BLOCK_FRAMES && pk < (s->hp >> 7));
-        if (roll) {   /* the next block starts it (2: a roll); a reversed kick's next swell keeps to the grid */
-            if (s->sound >= BOOMR) s->rlag = (int16_t)(s->rlag + s->pos + OPZ_BLOCK_FRAMES - s->u.bd.step);
-            s->start = 2;
-        }
+        if (roll) s->start = 2;   /* the next block starts it */
     }
     if (!s->ending && !roll) {
         if (s->sound == OH && s->choke != s_choke[s->track & 15u])
             end_soon(s, (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_CHOKE), 5, 500) * 441 + 50) / 100);
         else if (pm == 2 && !held)   /* the gate mode: the key's release ends the hit */
             end_soon(s, (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_GATE), 10, 5000) * 441 + 50) / 100);
-        else if (!alive || s->pos > 10u * OPZ_SAMPLE_RATE)
+        else if ((!alive && !loop) || s->pos > 10u * OPZ_SAMPLE_RATE)
             end_soon(s, OPZ_BLOCK_FRAMES);
     }
     s_cb->updateParametersAHD(env, s->pos, s->ahd.attack_end, s->ahd.hold_end, s->ahd.decay_end, s->ahd.coef,
@@ -5410,6 +5475,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 amp = opz_shl_q31(mulq(mulq(2147483600, s->track_gain), level_gain()), 1);
     int32_t kdb = clampi(opz_table(KIT, s->key, LEVEL), -24, 6);
     if (kdb) amp = opz_shl_q31(mulq(amp, (fract32)(exp2q(kdb * 10885) << 14)), 1);   /* 2^(dB / 6.02), Q30 */
+    if (s->hlev) amp = opz_shl_q31(mulq(amp, (fract32)s->hlev << 16), 1);              /* humanize's level, Q30 */
     int32_t sv = dial(params[OPZ_P_RELEASE]);   /* the dynamics dial */
 #ifdef OTOH_FORCE_DYN
     sv = OTOH_FORCE_DYN * 257;   /* opz cycles --define OTOH_FORCE_DYN=byte: time the compressor or a drive */
@@ -5445,6 +5511,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         end = fade_s(s->pos + OPZ_BLOCK_FRAMES - s->fpos, s->flen, s->fl0);
     }
     fract32 a0 = level, a1 = end;
+    if (roll && s->sound != BD && s->sound != BOOM) a1 = 0;   /* the cut before a roll's repeat, faded over the block */
     int32_t cg = 4096, sh = 0, ex = 0;
     if (mode == 1) {
         comp_coefs();

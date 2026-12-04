@@ -1,7 +1,7 @@
 # otoh: the drum play modes (the note style byte: 0 retrig, 64 mono, 128 gate, 192 loop). Gate: each hit ends at its
-# note-off (a kick at a long decay held 1 step, then 2; an open hat 1 step; a cymbal 4). Loop: a held tom rolls at its
-# own length; a held open hat and cymbal hold their tails, then decay from the note-off; a reversed kick rolls on the
-# steps; released early, as one-shots.
+# note-off (a kick at a long decay held 1 step, then 2; an open hat 1 step; a cymbal 4). Loop: a held key rolls at the
+# tempo, 1/32 (the roll tweak): a tom, an open hat, a cymbal, a clap (each repeat cut before the next), a reversed kick
+# on the steps (its length); released early, as one-shots.
 tempo 120
 steps 112
 tail 3.0

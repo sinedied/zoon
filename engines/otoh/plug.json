@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "808-style kit, with long booms and reversed kicks.",
   "memoryslot": 6,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62909,
-    "version": 3,
+    "version": 4,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
@@ -66,7 +66,11 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Loop rolls a held drum and holds a cymbal's tail."
+        "text": "Gate ends a hit at its note-off; loop rolls a held key at the tempo."
+      },
+      "portamento": {
+        "name": "humanize",
+        "text": "Each hit a little off in pitch, level, decay and tone, more as it turns."
       }
     },
     "keys": {
@@ -108,6 +112,14 @@
       "unit": "ms",
       "decimals": 1,
       "description": "the gate play mode's release: how fast a hit ends at its note-off (an S-curve)"
+    },
+    {
+      "name": "roll",
+      "default": 2,
+      "min": 0,
+      "max": 4,
+      "labels": ["1/16", "1/24", "1/32", "1/48", "1/64"],
+      "description": "the loop play mode's rolls: a held key repeats at the tempo"
     },
     {
       "name": "silence",
