@@ -1,0 +1,35 @@
+# stryk: octave page -1, the hand drums on the perc track: djembe (keys 1-12: bass, tone, slap and their muted
+# strokes, a high slap, ghost strokes, a flam, the rim, a roll at the tempo) and darbuka (13-24: doum, tek, ka, their
+# muted strokes, slap, snap, rim click, a bending doum, a ringing tek, a roll). Muted strokes cut the open ones.
+tempo 120
+steps 96
+tail 3.0
+track perc
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+note 0 F1 2 100
+note 4 Gb1 2 100
+note 8 G1 2 100
+note 12 Ab1 2 100
+note 16 A1 2 100
+note 20 Bb1 2 100
+note 24 B1 2 100
+note 28 C2 2 100
+note 32 Db2 2 100
+note 36 D2 2 100
+note 40 Eb2 2 100
+note 44 E2 2 100
+note 48 F2 2 100
+note 52 Gb2 2 100
+note 56 G2 2 100
+note 60 Ab2 2 100
+note 64 A2 2 100
+note 68 Bb2 2 100
+note 72 B2 2 100
+note 76 C3 2 100
+note 80 Db3 2 100
+note 84 D3 2 100
+note 88 Eb3 2 100
+note 92 E3 2 100
+expect sound 0 96
+expect idle 200
+expect voice_peak_below -6

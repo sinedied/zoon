@@ -1,0 +1,23 @@
+# stryk: the play modes (the note style byte: 0 retrig, 64 mono, 128 gate, 192 loop). Gate: the note-off mutes the
+# body (a steel drum held 2 steps, then 8; a cowbell 1). Loop: a held conga rolls at the tempo's 1/32, every stroke
+# added to its ring; a held gong rolls into a swell; released, both ring out as one-shots.
+tempo 120
+steps 96
+tail 8.0
+track perc
+allow host
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 160
+note 0 E5 2 100
+note 8 E5 8 100
+note 20 G4 1 100
+param note_style 224 28
+note 28 C4 12 100
+note 48 C5 16 100
+param note_style 0 72
+note 72 C4 1 100
+expect sound 0 2
+expect sound 28 40
+expect sound 48 64
+expect busy 66
+expect idle 300
+expect voice_peak_below -6

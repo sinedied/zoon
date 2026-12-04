@@ -1,0 +1,783 @@
+{
+  "name": "fume",
+  "kind": "drum",
+  "summary": "FM drums: a digital kit, a glitch kit and three chromatic pages; P2 the FM, the filter page ratio and feedback.",
+  "memoryslot": 56,
+  "engine_version": 1,
+  "plug": {
+    "id": 62921,
+    "version": 1,
+    "name": "fume",
+    "trackmask": 15,
+    "flags": 12,
+    "parameter_names": ["pitch", "fm"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "level",
+      "default": 120,
+      "min": 10,
+      "max": 200,
+      "unit": "%",
+      "description": "every sound's output level"
+    },
+    {
+      "name": "noise",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "description": "the noise's level (the keys' noise and bursts)"
+    },
+    {
+      "name": "silence",
+      "default": -90,
+      "min": -120,
+      "max": -48,
+      "unit": "dB",
+      "description": "a voice whose carrier and noise are below this ends itself"
+    },
+    {
+      "name": "choke",
+      "default": 30,
+      "min": 5,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "how fast a closed hat cuts an open one"
+    },
+    {
+      "name": "gate",
+      "default": 30,
+      "min": 5,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "the gate play mode's fade after the note-off"
+    },
+    {
+      "name": "roll",
+      "default": 2,
+      "min": 0,
+      "max": 4,
+      "labels": ["1/16", "1/24", "1/32", "1/48", "1/64"],
+      "description": "the loop play mode's repeats, at the tempo"
+    },
+    {
+      "name": "burst_sp",
+      "default": 100,
+      "min": 20,
+      "max": 400,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "a clap's bursts' spacing"
+    },
+    {
+      "name": "burst_t",
+      "default": 170,
+      "min": 5,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "a clap burst's fall to -60 dB"
+    },
+    {
+      "name": "p2_oct",
+      "default": 200,
+      "min": 0,
+      "max": 400,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "P2 255 raises every index this much"
+    },
+    {
+      "name": "ratio_oct",
+      "default": 200,
+      "min": 0,
+      "max": 400,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "the filter knob at 0 and 255 moves the modulators' ratios this much down and up"
+    },
+    {
+      "name": "fb_max",
+      "default": 400,
+      "min": 0,
+      "max": 800,
+      "unit": "rad",
+      "decimals": 2,
+      "description": "resonance 255 adds this feedback"
+    },
+    {
+      "name": "sweep_add",
+      "default": 36,
+      "min": 0,
+      "max": 60,
+      "unit": "st",
+      "description": "attack 255 adds this sweep"
+    },
+    {
+      "name": "sweep_mul",
+      "default": 300,
+      "min": 100,
+      "max": 800,
+      "unit": "%",
+      "description": "attack 255 makes the sweep this much longer"
+    },
+    {
+      "name": "dyn",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "at sustain 255, how much higher (or lower) velocity 127 (or 36) sets the index"
+    },
+    {
+      "name": "decay_lo",
+      "default": -300,
+      "min": -600,
+      "max": 0,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "decay 0 against the voiced lengths (-3: an eighth)"
+    },
+    {
+      "name": "decay_hi",
+      "default": 300,
+      "min": 0,
+      "max": 600,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "decay 255 against the voiced lengths"
+    },
+    {
+      "name": "rnd_c",
+      "default": 100,
+      "min": 0,
+      "max": 1200,
+      "unit": "cents",
+      "description": "portamento 255: each hit's pitch moves up to this"
+    },
+    {
+      "name": "rnd_idx",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "portamento 255: each hit's index moves up to this"
+    },
+    {
+      "name": "rnd_ratio",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "unit": "oct",
+      "decimals": 2,
+      "description": "portamento 255: each hit's ratios move up to this"
+    },
+    {
+      "name": "rnd_sweep",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "portamento 255: each hit's sweep moves up to this"
+    },
+    {
+      "name": "fold",
+      "default": 1200,
+      "min": 100,
+      "max": 3200,
+      "decimals": 2,
+      "description": "release 128: the wavefolder's gain"
+    },
+    {
+      "name": "bits",
+      "default": 4,
+      "min": 1,
+      "max": 12,
+      "unit": "bits",
+      "description": "release 192: the crusher's bits"
+    },
+    {
+      "name": "hold",
+      "default": 16,
+      "min": 2,
+      "max": 64,
+      "unit": "samples",
+      "description": "release 255: the crusher's sample hold"
+    },
+    {
+      "name": "tame",
+      "default": 8000,
+      "min": 2000,
+      "max": 20000,
+      "unit": "Hz",
+      "description": "a modulator above this has its index fall as 1/f (less aliasing)"
+    }
+  ],
+  "tables": [
+    {
+      "name": "kit",
+      "description": "one sound per key (page 0)",
+      "follow": "key",
+      "rows": [
+        "fm kick",
+        "punch kick",
+        "fm snare",
+        "tight snare",
+        "clap",
+        "rim",
+        "low tom",
+        "mid tom",
+        "high tom",
+        "closed hat",
+        "open hat",
+        "ride",
+        "cowbell",
+        "fm bell",
+        "blip",
+        "zap",
+        "laser",
+        "fm wood",
+        "metal",
+        "shaker",
+        "glitch click",
+        "bass blip",
+        "feedback hit",
+        "growl"
+      ],
+      "columns": [
+        {
+          "name": "alg",
+          "min": 0,
+          "max": 2,
+          "labels": ["2-op", "stack", "parallel"],
+          "description": "2-op: a modulator (with feedback) into the carrier; stack: a second modulator into the first; parallel: both into the carrier"
+        },
+        {
+          "name": "note",
+          "min": 120,
+          "max": 1300,
+          "decimals": 1,
+          "description": "the carrier's pitch at P1 0, as a MIDI note (69 = 440 Hz; a page: its key 1, F)"
+        },
+        {
+          "name": "ratio",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the modulator's frequency over the carrier's"
+        },
+        {
+          "name": "index",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the modulation index at the hit (P2 0)"
+        },
+        {
+          "name": "i_t",
+          "min": 1,
+          "max": 5000,
+          "unit": "ms",
+          "description": "the index's fall to -60 dB (the brightness' decay) at decay 170"
+        },
+        {
+          "name": "fb",
+          "min": 0,
+          "max": 255,
+          "description": "the modulator's self-feedback (sine to saw to noise)"
+        },
+        {
+          "name": "ratio2",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the second modulator's frequency over the carrier's (stack, parallel)"
+        },
+        {
+          "name": "index2",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the second modulator's index at the hit"
+        },
+        {
+          "name": "tone",
+          "min": 0,
+          "max": 255,
+          "description": "the carrier's level"
+        },
+        {
+          "name": "t60",
+          "min": 5,
+          "max": 20000,
+          "unit": "ms",
+          "description": "the carrier's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "sweep",
+          "min": -48,
+          "max": 60,
+          "unit": "st",
+          "description": "the pitch the hit starts above its own (negative: below, rising)"
+        },
+        {
+          "name": "sweep_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the sweep's time constant"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the filtered noise's level"
+        },
+        {
+          "name": "n_hz",
+          "min": 50,
+          "max": 5800,
+          "unit": "Hz",
+          "description": "the noise filter's frequency (moves with the pitch, up to 5.86 kHz)"
+        },
+        {
+          "name": "n_q",
+          "min": 0,
+          "max": 255,
+          "description": "the noise filter's resonance"
+        },
+        {
+          "name": "n_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the noise's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "n_hp",
+          "min": 0,
+          "max": 1,
+          "labels": ["band", "high"],
+          "description": "the noise filter: band-pass or high-pass"
+        },
+        {
+          "name": "nfm",
+          "min": 0,
+          "max": 255,
+          "description": "white noise into the carrier's phase (falls with the index): grit, a snare's rattle"
+        },
+        {
+          "name": "bursts",
+          "min": 0,
+          "max": 4,
+          "description": "extra noise bursts before the tail (a clap)"
+        },
+        {
+          "name": "level",
+          "min": -24,
+          "max": 6,
+          "unit": "dB",
+          "description": "the key's level"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed key cuts the open keys ringing on its track"
+        }
+      ],
+      "values": [
+        [0, 306, 100, 150, 40, 0, 100, 0, 255, 600, 30, 25, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 330, 150, 300, 15, 40, 100, 0, 255, 350, 40, 15, 30, 4000, 40, 4, 1, 0, 0, 0, 0],
+        [0, 540, 141, 250, 80, 60, 100, 0, 255, 220, 12, 15, 140, 5000, 30, 160, 1, 40, 0, -2, 0],
+        [0, 585, 223, 300, 40, 100, 100, 0, 255, 120, 8, 10, 160, 5800, 20, 70, 1, 80, 0, -3, 0],
+        [0, 814, 100, 0, 50, 0, 100, 0, 0, 300, 0, 20, 230, 1200, 60, 180, 0, 0, 3, 4, 0],
+        [0, 924, 350, 200, 8, 0, 100, 0, 255, 40, 0, 20, 60, 3000, 80, 6, 0, 0, 0, -4, 0],
+        [0, 415, 100, 120, 60, 0, 100, 0, 255, 500, 10, 60, 20, 1500, 40, 10, 0, 0, 0, 0, 0],
+        [0, 479, 100, 120, 55, 0, 100, 0, 255, 450, 9, 50, 20, 1800, 40, 10, 0, 0, 0, 0, 0],
+        [0, 540, 100, 120, 50, 0, 100, 0, 255, 400, 8, 40, 20, 2200, 40, 10, 0, 0, 0, 0, 0],
+        [2, 1072, 148, 600, 30, 120, 255, 400, 180, 60, 0, 20, 80, 5800, 40, 40, 1, 0, 0, -8, 1],
+        [2, 1072, 148, 600, 300, 120, 255, 400, 180, 450, 0, 20, 80, 5800, 40, 350, 1, 0, 0, -8, 2],
+        [2, 1016, 341, 400, 1500, 50, 517, 300, 200, 2500, 0, 20, 30, 5800, 40, 800, 1, 0, 0, -8, 0],
+        [0, 793, 68, 250, 120, 30, 100, 0, 255, 300, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 760, 350, 300, 600, 0, 100, 0, 255, 2500, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 864, 200, 100, 30, 0, 100, 0, 255, 80, -12, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 624, 100, 400, 60, 30, 100, 0, 255, 200, 48, 40, 0, 3000, 40, 20, 0, 0, 0, -4, 0],
+        [1, 744, 200, 300, 300, 80, 300, 200, 255, 500, 36, 150, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 770, 270, 150, 10, 0, 100, 0, 255, 60, 0, 20, 30, 2500, 40, 3, 0, 0, 0, -4, 0],
+        [1, 673, 141, 500, 400, 60, 371, 400, 255, 900, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [0, 433, 100, 0, 50, 0, 100, 0, 0, 300, 0, 20, 200, 5800, 20, 90, 1, 0, 0, -8, 0],
+        [1, 991, 731, 900, 4, 200, 1100, 600, 255, 15, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [0, 359, 200, 200, 80, 30, 100, 0, 255, 250, 5, 10, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 570, 100, 300, 200, 255, 100, 0, 255, 300, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [1, 450, 50, 400, 400, 100, 150, 300, 255, 700, 3, 100, 0, 3000, 40, 20, 0, 0, 0, -4, 0]
+      ]
+    },
+    {
+      "name": "glitch",
+      "description": "the glitch kit (page +2)",
+      "follow": "key",
+      "rows": [
+        "micro kick",
+        "bit kick",
+        "tick",
+        "tock",
+        "snap",
+        "burst",
+        "chirp up",
+        "chirp down",
+        "noise fm",
+        "fb scream",
+        "metal tick",
+        "glass",
+        "pop",
+        "dial",
+        "data",
+        "zip",
+        "crunch",
+        "sub drop",
+        "ring",
+        "spark",
+        "wobble",
+        "static",
+        "laser 2",
+        "clank"
+      ],
+      "columns": [
+        {
+          "name": "alg",
+          "min": 0,
+          "max": 2,
+          "labels": ["2-op", "stack", "parallel"],
+          "description": "2-op: a modulator (with feedback) into the carrier; stack: a second modulator into the first; parallel: both into the carrier"
+        },
+        {
+          "name": "note",
+          "min": 120,
+          "max": 1300,
+          "decimals": 1,
+          "description": "the carrier's pitch at P1 0, as a MIDI note (69 = 440 Hz; a page: its key 1, F)"
+        },
+        {
+          "name": "ratio",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the modulator's frequency over the carrier's"
+        },
+        {
+          "name": "index",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the modulation index at the hit (P2 0)"
+        },
+        {
+          "name": "i_t",
+          "min": 1,
+          "max": 5000,
+          "unit": "ms",
+          "description": "the index's fall to -60 dB (the brightness' decay) at decay 170"
+        },
+        {
+          "name": "fb",
+          "min": 0,
+          "max": 255,
+          "description": "the modulator's self-feedback (sine to saw to noise)"
+        },
+        {
+          "name": "ratio2",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the second modulator's frequency over the carrier's (stack, parallel)"
+        },
+        {
+          "name": "index2",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the second modulator's index at the hit"
+        },
+        {
+          "name": "tone",
+          "min": 0,
+          "max": 255,
+          "description": "the carrier's level"
+        },
+        {
+          "name": "t60",
+          "min": 5,
+          "max": 20000,
+          "unit": "ms",
+          "description": "the carrier's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "sweep",
+          "min": -48,
+          "max": 60,
+          "unit": "st",
+          "description": "the pitch the hit starts above its own (negative: below, rising)"
+        },
+        {
+          "name": "sweep_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the sweep's time constant"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the filtered noise's level"
+        },
+        {
+          "name": "n_hz",
+          "min": 50,
+          "max": 5800,
+          "unit": "Hz",
+          "description": "the noise filter's frequency (moves with the pitch, up to 5.86 kHz)"
+        },
+        {
+          "name": "n_q",
+          "min": 0,
+          "max": 255,
+          "description": "the noise filter's resonance"
+        },
+        {
+          "name": "n_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the noise's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "n_hp",
+          "min": 0,
+          "max": 1,
+          "labels": ["band", "high"],
+          "description": "the noise filter: band-pass or high-pass"
+        },
+        {
+          "name": "nfm",
+          "min": 0,
+          "max": 255,
+          "description": "white noise into the carrier's phase (falls with the index): grit, a snare's rattle"
+        },
+        {
+          "name": "bursts",
+          "min": 0,
+          "max": 4,
+          "description": "extra noise bursts before the tail (a clap)"
+        },
+        {
+          "name": "level",
+          "min": -24,
+          "max": 6,
+          "unit": "dB",
+          "description": "the key's level"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed key cuts the open keys ringing on its track"
+        }
+      ],
+      "values": [
+        [0, 372, 100, 600, 5, 0, 100, 0, 255, 70, 48, 4, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 313, 50, 800, 20, 150, 100, 0, 255, 200, 24, 30, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 1072, 100, 300, 2, 0, 100, 0, 255, 8, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 814, 150, 400, 5, 0, 100, 0, 255, 25, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -4, 0],
+        [0, 433, 100, 0, 50, 0, 100, 0, 0, 300, 0, 20, 255, 3000, 80, 15, 0, 0, 0, 4, 0],
+        [0, 433, 100, 0, 50, 0, 100, 0, 0, 300, 0, 20, 255, 5800, 40, 30, 1, 0, 4, -6, 0],
+        [0, 712, 200, 100, 40, 0, 100, 0, 255, 80, -36, 30, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [0, 1022, 100, 200, 30, 0, 100, 0, 255, 60, 36, 15, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [1, 624, 100, 0, 200, 0, 100, 0, 255, 120, 0, 20, 0, 3000, 40, 20, 0, 255, 0, -4, 0],
+        [0, 793, 100, 600, 500, 255, 100, 0, 255, 200, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [2, 1142, 141, 800, 10, 0, 263, 600, 255, 20, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [0, 952, 1150, 200, 200, 0, 100, 0, 255, 400, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [0, 553, 100, 100, 20, 0, 100, 0, 255, 30, 60, 2, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 890, 350, 50, 60, 0, 100, 0, 255, 60, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [1, 934, 731, 1200, 40, 180, 1300, 1000, 255, 60, 0, 20, 0, 3000, 40, 20, 0, 60, 0, -8, 0],
+        [0, 553, 300, 800, 30, 0, 100, 0, 255, 90, -48, 40, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [1, 504, 100, 0, 60, 0, 100, 0, 120, 100, 0, 20, 150, 2000, 40, 60, 0, 200, 0, -4, 0],
+        [0, 275, 100, 50, 200, 0, 100, 0, 255, 500, 24, 120, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 832, 1414, 150, 800, 0, 100, 0, 255, 900, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -8, 0],
+        [2, 1213, 73, 600, 3, 0, 117, 500, 255, 6, 0, 20, 100, 5800, 40, 5, 1, 0, 0, -6, 0],
+        [0, 465, 50, 900, 1000, 60, 100, 0, 255, 400, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -4, 0],
+        [0, 433, 100, 0, 50, 0, 100, 0, 0, 300, 0, 20, 255, 400, 120, 80, 0, 0, 2, 6, 0],
+        [1, 902, 50, 400, 250, 40, 200, 300, 255, 250, 48, 80, 0, 3000, 40, 20, 0, 0, 0, -6, 0],
+        [1, 640, 271, 700, 120, 90, 523, 500, 255, 350, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0]
+      ]
+    },
+    {
+      "name": "pages",
+      "description": "the chromatic pages' instruments (-2, -1, +1)",
+      "rows": ["fm tom (page -2)", "fm boom (page -1)", "fm bell (page +1)"],
+      "columns": [
+        {
+          "name": "alg",
+          "min": 0,
+          "max": 2,
+          "labels": ["2-op", "stack", "parallel"],
+          "description": "2-op: a modulator (with feedback) into the carrier; stack: a second modulator into the first; parallel: both into the carrier"
+        },
+        {
+          "name": "note",
+          "min": 120,
+          "max": 1300,
+          "decimals": 1,
+          "description": "the carrier's pitch at P1 0, as a MIDI note (69 = 440 Hz; a page: its key 1, F)"
+        },
+        {
+          "name": "ratio",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the modulator's frequency over the carrier's"
+        },
+        {
+          "name": "index",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the modulation index at the hit (P2 0)"
+        },
+        {
+          "name": "i_t",
+          "min": 1,
+          "max": 5000,
+          "unit": "ms",
+          "description": "the index's fall to -60 dB (the brightness' decay) at decay 170"
+        },
+        {
+          "name": "fb",
+          "min": 0,
+          "max": 255,
+          "description": "the modulator's self-feedback (sine to saw to noise)"
+        },
+        {
+          "name": "ratio2",
+          "min": 25,
+          "max": 1600,
+          "decimals": 2,
+          "description": "the second modulator's frequency over the carrier's (stack, parallel)"
+        },
+        {
+          "name": "index2",
+          "min": 0,
+          "max": 2000,
+          "unit": "rad",
+          "decimals": 2,
+          "description": "the second modulator's index at the hit"
+        },
+        {
+          "name": "tone",
+          "min": 0,
+          "max": 255,
+          "description": "the carrier's level"
+        },
+        {
+          "name": "t60",
+          "min": 5,
+          "max": 20000,
+          "unit": "ms",
+          "description": "the carrier's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "sweep",
+          "min": -48,
+          "max": 60,
+          "unit": "st",
+          "description": "the pitch the hit starts above its own (negative: below, rising)"
+        },
+        {
+          "name": "sweep_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the sweep's time constant"
+        },
+        {
+          "name": "noise",
+          "min": 0,
+          "max": 255,
+          "description": "the filtered noise's level"
+        },
+        {
+          "name": "n_hz",
+          "min": 50,
+          "max": 5800,
+          "unit": "Hz",
+          "description": "the noise filter's frequency (moves with the pitch, up to 5.86 kHz)"
+        },
+        {
+          "name": "n_q",
+          "min": 0,
+          "max": 255,
+          "description": "the noise filter's resonance"
+        },
+        {
+          "name": "n_t",
+          "min": 1,
+          "max": 2000,
+          "unit": "ms",
+          "description": "the noise's fall to -60 dB at decay 170"
+        },
+        {
+          "name": "n_hp",
+          "min": 0,
+          "max": 1,
+          "labels": ["band", "high"],
+          "description": "the noise filter: band-pass or high-pass"
+        },
+        {
+          "name": "nfm",
+          "min": 0,
+          "max": 255,
+          "description": "white noise into the carrier's phase (falls with the index): grit, a snare's rattle"
+        },
+        {
+          "name": "bursts",
+          "min": 0,
+          "max": 4,
+          "description": "extra noise bursts before the tail (a clap)"
+        },
+        {
+          "name": "level",
+          "min": -24,
+          "max": 6,
+          "unit": "dB",
+          "description": "the key's level"
+        },
+        {
+          "name": "choke",
+          "min": 0,
+          "max": 2,
+          "labels": ["none", "closed", "open"],
+          "description": "a closed key cuts the open keys ringing on its track"
+        }
+      ],
+      "values": [
+        [0, 410, 100, 150, 80, 0, 100, 0, 255, 600, 9, 50, 15, 1500, 40, 8, 0, 0, 0, 0, 0],
+        [0, 290, 100, 120, 60, 0, 100, 0, 255, 1200, 24, 30, 0, 3000, 40, 20, 0, 0, 0, 0, 0],
+        [0, 650, 350, 250, 800, 0, 100, 0, 255, 2500, 0, 20, 0, 3000, 40, 20, 0, 0, 0, -6, 0]
+      ]
+    }
+  ]
+}

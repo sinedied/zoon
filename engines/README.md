@@ -41,8 +41,8 @@ engines page lists each kind in the table's order.
 | `stripes` | master fx | released | 99 steady, worst block 113 (every tweak value and a full-scale input included), 74 at P1 0 |
 | `stage` | master fx | released | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
 | `vinyl` | master fx | released | 101 steady, worst block 116 (117 at the costliest tweak values; a full-scale input included), 1.2 at P1 0: up to 1 over the chorus's 116, within the 120 agreed |
-| `shell` | drum | in development | |
-| `efem` | drum | in development | |
+| `stryk` | drum | in development | |
+| `fume` | drum | in development | |
 
 ## Folder layout
 

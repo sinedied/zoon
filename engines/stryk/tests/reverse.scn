@@ -1,0 +1,24 @@
+# stryk: decay's upper half reverses the hits: each swells into its strike (every mode at its own rate, the bend and
+# the noise backwards) and ends on it, 1 step (decay 129), 8 steps (decay 241 .. ) and 16 steps (255) after the
+# note at the tempo. The kick, the snare and the gong; then decay back under 128, a forward hit.
+tempo 120
+steps 96
+tail 2.0
+track kick
+preset 128 0 0 64 200 0 0 0 128 0 128 200 0 128 100 255 0 0
+param decay 129
+note 0 F3 1 100
+note 4 G3 1 100
+param decay 175 8
+note 8 F3 1 100
+note 24 C5 1 100
+param decay 255 40
+note 40 G3 1 100
+param decay 64 80
+note 80 F3 1 100
+expect sound 0 4
+expect sound 8 16
+expect sound 40 56
+expect sound 80 82
+expect idle 120
+expect voice_peak_below -6
