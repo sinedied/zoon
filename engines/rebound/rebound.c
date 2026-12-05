@@ -147,13 +147,15 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->line = line;                                          /* published last */
 }
 
-/* Notes on an FX track set its timing, as TE's delay does (keys 3 and 2 of the track). params may be NULL. */
+/* Notes on an FX track set its timing, as TE's delay does (keys 3 and 2 of the track). The flag that lights the
+ * timing's key goes up on every note, the plug switch's 255 included, as TE's delay and fdnreverb do: the sequencer's
+ * resets clear it. params may be NULL. */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)velocity; (void)params;
     State *s = state;
-    if (note < 53 || note > 76) return;
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, s->track), 1);
+    if (note < 53 || note > 76) return;
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, s->track), note - 53);
 }
 

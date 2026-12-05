@@ -10,8 +10,8 @@ with each repeat.
 | Kind | effect: FX1, FX2 (`trackmask` 768 = 0x300), flags 0x30: P2 bipolar (the centre LED cue), the sends squared (as for TE's delay) |
 | Slot | 25 (10 KB; 7.8 KB used) |
 | Name | **rebound** in the apps; the device file stays `engines/pingpong.engine` (`plug.json` `name`) so that new versions update the version 1 tried on an OP-Z in place (on the device an engine is its path; slot 25 and plug id 62902 are `pingpong`'s, as the status table and `dev/sdk/memory-slots.md` say) until the rename below |
-| Plug id | 62902, version 13 |
-| Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths), or play notes 53–76 on it; at the project tempo, which pitch bend pushes by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
+| Plug id | 62902, version 14 |
+| Keys (time) | the FX track's timing, as TE's delay: hold the FX track and press a key (white keys 1/128 to 4 bars, black keys 1 to 10 sixteenths), or play notes 53–76 on it (every note relights the key, as TE's delay does); at the project tempo, which pitch bend pushes by up to 64 BPM. Changes glide over ~0.37 s. Up to 11.88 s on FX1, 1.48 s on FX2 (its smaller pool): longer times clamp |
 | P1 **feedback** | 0–253: one echo to long trails, up to 0.96 per echo. **254, runaway**: unity feedback with the input still in; the loop's low cut, soft clip (at least `x − x³/3`) and low-pass shape a bounded dub build-up that keeps going after the input stops. **255, hold**: the input fades out over a block (1.5 ms) and the lines copy each other bit for bit while new sounds pass by; turn it down to let the trail decay and the input back in. The sending tracks still play dry (see the freeze below) |
 | P2 **width** | bipolar, a plain ping pong at the centre. Left of it, the stereo depth: both echoes in the middle at 0 (mono) to hard left and right at the centre. Right of it, a tape flutter on both taps and each side's own chorus drift (the second side 1.31 × faster), rising to the `flutter` and `chorus` tweaks at 255: the repeats waver and the sides detune |
 | Filter | the OS track filter on the echoes (it runs after every FX engine; the filter-page flag acts on instruments only), and the loop's filters follow it, so each repeat is filtered once more. Centre (bytes 118–139): the loop flat but for `lowcut`. Left: the loop's low-pass at the OS low-pass's real −3 dB, no lower than `floor`; at resonance 0 (Q 0.2) ~2.3 octaves below the OS label (6.4 kHz at byte 112, 1.4 kHz at 96, 540 Hz at 80, labelled 16.5, 6.5 and 2.6 kHz), higher with resonance (at 25 %, Q 1: 1.3 kHz at 64, 7.9 kHz at 96): darker repeats. Right: the loop's low cut at the OS high-pass's label once above `lowcut` (150 Hz at 170, 520 Hz at 192, 1.8 kHz at 213, 8.4 kHz at 240): thinner repeats |
@@ -56,7 +56,7 @@ across the wrap), `lowcut` (a 5 Hz rumble stays ~25 dB down), `hold` (bit for bi
 decorrelate), `lfo_time` (a 5.4 Hz sine then a square, the depth both ways), `filter` (the trails' highs 20–24 dB down
 at 64, their lows 8–9 dB down at 200).
 
-**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 13 are checked in the simulator, the
+**Experimental**: version 1 (as `pingpong`) played on an OP-Z; versions 3 to 14 are checked in the simulator, the
 device build, the crash check and the cycle count only (an update runs on the OP-Z after a restart).
 
 - v2 the plug's name; v3 the CPU rewrite (295 → 107 cycles); v4 the loop's low cut (102 / 115); v5 runaway, hold, P2's
@@ -74,7 +74,8 @@ device build, the crash check and the cycle count only (an update runs on the OP
   `s->line`, and unsigned mask for whole-frame hold push: 72 / 75 (78 full line) vs 111 / 112 in v11, worst 104 vs 130,
   fast-path stack 200 B (312 B worst case vs 332 B), 0 LSB difference across all 13 goldens.
 - v13 gentler P2 modulation defaults (`flutter` 0.10 ms, `chorus` 1.5 ms, `chorus_rate` 0.42 Hz: ~±16 cents peak detune
-  instead of ±48).
+  instead of ±48); v14 the timing's key lit again after the sequencer's resets (its flag set on every note, the plug
+  switch's 255 included, as TE's delay).
 
 To try on an OP-Z: P2's centre LED cue; P1 at 254 (runaway) and 255 (hold, then back down; with the dry level at 0 %);
 the LFO on pan, depth up and down, in an old project (and that its pitch target does nothing); the LFO on P1 down from
