@@ -127,6 +127,12 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
   plug playing but by the last plug switch on a voice of the track, so on a track another engine uses in some pattern
   the OS filter can stay on over the engine after a pattern change (double resonance, clicks: `ph3`). Not fixable
   from the engine; say so in its README (dev/docs/host.md § The instrument track after the engine).
+- **A track often starts without your preset:** switching to the plug recalls the pattern's stored sound for it,
+  else applies preset index 0, else the OS's fallback bytes. Installed presets live in RAM, so after every restart
+  the fallback is what a fresh pattern gets: drums P1 127, P2 0, attack 0, **decay 0, sustain 255**, release 0;
+  synths P1 0, P2 0, attack 1, decay 20, sustain 255, release 60 (both level 128, filter and pan 127, LFO off;
+  dev/docs/content.md § Presets). Make those bytes play a usable sound, not an extreme: nioh and otoh play their
+  crunch drive at their shortest decay there.
 - **State ≤ 280 B per voice, ≤ 200 B per FX track.** Larger buffers: FX ask via `memRequest`; instruments use a
   static pool shared by every voice and track.
 - **An effect's pool can turn to zeros between two renders, without `init`** (a third STOP press: the OS memsets

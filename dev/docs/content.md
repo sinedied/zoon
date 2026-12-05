@@ -86,7 +86,7 @@ perc, `*FX` sample), any other kit on tracks 0–3.
 | Key | Rule [code, app + device] |
 |---|---|
 | `slot` | the **synth track**: 0 bass, 1 lead, 2 arp, 3 chord; every other track reads slot 0. Clamped 0–3, default 0 |
-| `index` | 0–13 (white key *n* = index *n*−1, F3…E5); required; others ignored. **Index 0 is applied when a track switches to the plug** and the pattern has no stored sound for it |
+| `index` | 0–13 (white key *n* = index *n*−1, F3…E5); required; others ignored. **Index 0 is applied when a track switches to the plug** and the pattern has no stored sound for it; with no index 0 either, the OS's fallback bytes (below) |
 | `name` | required string; 11 characters kept |
 | `defaultOctave` | camelCase on the device (TE's web catalogue says `default_octave`); −4…4, default −1; sets the track octave |
 | `values` | 18 bytes, below; non-integers → 0 |
@@ -106,6 +106,18 @@ per plug (4 × 14). Re-importing a plug **merges** (given slot/index replaced); 
   TE's `tapetwo` reads its byte 12 as the tape's dry level while it loops (ducker = 1 − byte 12); the tape track
   has no page for it, so it only comes from a preset ([host.md](host.md#tape-track)).
 - Applying a preset keeps the track's pan (and on arp its LFO bytes); level is rescaled to the track.
+- **Fallback bytes**: a plug switch recalls the pattern's stored sound for the plug, else applies the preset at
+  index 0, else a fallback row by track (table `0x81018F30`, 9 rows × 18 B; track → row at `0x81018FD8`: 0–3 → 0,
+  4–7 → 1, FX1 2, FX2 3, tape 4, master 5) [code: app `PatternContainer::applyPreset`, the same table in the OS].
+  A zoon plug has no preset after a restart (below), so a fresh pattern gets the fallback; on a drum track this is
+  what the device showed (decay 0, sustain 255) [proven, 2026-12]:
+
+  | Row | Bytes 0–17 |
+  |---|---|
+  | drums | 127, 0, 0, **0**, **255**, 0, 0, 0, 127, 0, 127, 128, 0, 128, 100, 255, 0, 0 |
+  | synths | 0, 0, 1, 20, 255, 60, 0, 0, 127, 0, 127, 128, 0, 128, 100, 255, 0, 0 |
+  | FX1 | 127, 127, 0, 0, 0, 0, 0, 0, 127, 0, 0, 255, 0, 128, 100, 255, 0, 0 |
+  | FX2 | 179, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 255, 0, 128, 100, 255, 0, 0 |
 
 **Lifetime.** Imported presets live **in RAM only**: at boot the OS zeroes all plug records, reloads `plugs.json`
 (no presets) and takes presets only from `settings/plugPresets.dat` (TE's factory cache, never rewritten) and the
