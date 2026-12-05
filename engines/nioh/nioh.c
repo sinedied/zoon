@@ -542,7 +542,8 @@ typedef struct State {
     uint16_t tlen;       /* its transient's length (samples, from 1.45 ms in; set at its first block) */
     int16_t te, tf;      /* the transient's envelope and its factor a sample, Q15 */
     int32_t ce;          /* the compressor's detector (Q31 of s_buf: a tail's last LSBs never round it to 0) */
-    int16_t cp, cl;      /* its hit's peak and the blocks' held peak (Q15 of s_buf) */
+    int16_t cp;          /* its hit's peak (Q15 of s_buf) */
+    int16_t wcur, wprev; /* its detector's window: this bucket's and the last one's peaks (Q15 of s_buf) */
     int16_t dlp;         /* the drive's split low-pass, Q15 */
     int32_t cg;          /* the compressor's gain at the last block's end (Q12) */
     uint8_t sound, key, track, choke, ending, start;
@@ -550,6 +551,7 @@ typedef struct State {
     int8_t p_oct;
     uint8_t note, p_note;   /* the hit's note and the next one's (onNoteOff names the note it ends) */
     uint8_t off;            /* onNoteOff came for this hit */
+    uint8_t wn;             /* the detector window's blocks in this bucket */
     int16_t hp;             /* the hit's block peak so far (Q15 of s_buf): the loop mode's roll restarts under -40 dB */
     int16_t fl0;            /* the level an end's fade started from (Q15; 0: none): its S-curve's start */
     int16_t rlag;           /* a reversed kick rolling in the loop mode: how late its hit starts after its step */
@@ -2586,7 +2588,8 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->choke = s_choke[s->track];
     s->seed = 0x2545f491u + 7919u * key;
     s->gains.started = 0;
-    s->ce = s->cp = s->cl = s->dlp = 0;
+    s->ce = s->cp = s->wcur = s->wprev = s->dlp = 0;
+    s->wn = 0;
     s->cg = 4096;
 
     /* the accent: forced on the black keys, else from the velocity above 100; below 100 a quieter plain hit */
@@ -2627,10 +2630,13 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 /* ---- the dynamics (release) and the output -------------------------------------------------------------------
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
  * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (5),
- * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector is the
- * block's peak (32 bits), a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Under
- * the cmp_floor tweak (-60 dB of s_buf) the make-up falls back, a dB a dB, so a tail fades into its clean self instead
- * of its last bits raised to the voice's end. Leaving it mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
+ * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector (32 bits)
+ * reads the peak over a window of at least a period of the sound's lowest partial (it follows the envelope, not a slow
+ * kick's wave), a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Each block's own
+ * peak is measured before its gain (a block of lookahead): no hit comes out more than cmp_punch (3 dB) over its clean
+ * peak. Under the cmp_floor tweak (-60 dB of s_buf) the make-up falls back, a dB a dB, so a tail fades into its clean
+ * self instead of its last bits raised to the voice's end. Leaving it, from any block, its gain glides to 1.
+ * 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
  * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
  * lows (under the xover tweak, 160 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
  * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
@@ -2696,7 +2702,8 @@ __attribute__((noinline)) static void drive_at(int32_t dv, int32_t tw)
     int32_t sq = (ts << 10) / 3, dq = (td << 10) / 3;   /* constants on the OP-Z */
     int32_t oct = ((warm * sq) >> 16) + ((crunch * (dq - sq)) >> 16);
     uint32_t x = exp2q(oct << 5);   /* 2 x 2^oct, Q15 */
-    int32_t sh = clampi(16 - opz_norm32((int32_t)x), 6, 15);   /* x >> sh < 2^15; 15: past it every sample clips */
+    int32_t sh = clampi(16 - opz_norm32((int32_t)x), 0, 15);   /* x >> sh < 2^15, from 0: a small raise keeps its gain
+                                                                * word's bits; 15: past it every sample clips */
     s_drv.g = (int32_t)(x >> sh > 32767u ? 32767u : x >> sh);
     s_drv.sh = sh;
     if ((tw ^ s_drv.tw) >> 16) s_drv.lpk = onepole((uint32_t)(tw >> 16) * 97391u) >> 16;   /* 400 Hz: 1815; once */
@@ -2733,6 +2740,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 drive_m
 typedef struct Comp {
     int32_t dial, tt, tr, thr, k, mk;
     int32_t ta, tl, att, rel;
+    int32_t capg;   /* the last gain's cap (Q12; 256 x: none): the punch over the hit's peak for the block's own peak */
 } Comp;
 
 static Comp s_cmp;
@@ -2756,11 +2764,11 @@ static fract32 q12_sh(int32_t g, int32_t sh)
     return v >= 0x80000000u ? OPZ_ONE : (fract32)v;
 }
 
-/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q31). With an attack,
- * the detector lags the fronts, which then pass at the make-up's gain: capped so the blocks' held peak l comes out at
- * most 6 dB over p (punch, not a hard clip; held: a slow kick's blocks alternate between crests and troughs, and a
- * trough's peak would open the next block's gain). Without an attack the cap never acts (the curve keeps every level
- * under p). */
+/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (all Q31). With an attack,
+ * the detector lags the fronts, which then pass at the make-up's gain: capped so a block whose peak is under l (the
+ * window's peak with its own, measured before its gain: the hit's running peak in its front, so a constant cap there,
+ * not one following the wave) comes out at most cmp_punch dB over p. The cap's gain in s_cmp.capg: the block's ramp
+ * starts no higher. No detector yet (e 0, a hit's first block): the make-up, capped. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_gain(int32_t dv, int32_t e, int32_t p, int32_t l)
 {
     int32_t tt = clampi(opz_tweak(OPZ_TWEAK_CMP_THR), 0, 48), tr = clampi(opz_tweak(OPZ_TWEAK_CMP_RATIO), 10, 200);
@@ -2775,15 +2783,23 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_ga
         s_cmp.tt = tt;
         s_cmp.tr = tr;
     }
-    if (p <= 0 || e <= 0) return 4096;
-    int32_t lp = log2_q8((uint32_t)p), over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
+    s_cmp.capg = 4096 << 8;
+    if (p <= 0) return 4096;
+    int32_t pq = (clampi(opz_tweak(OPZ_TWEAK_CMP_PUNCH), 0, 12) * 10885) >> 8;   /* the punch, Q8 octaves */
+    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8);
+    int32_t lp = log2_q8((uint32_t)p);
+    if (e <= 0) {   /* no reading yet (a hit's start, its level p): the make-up, capped at the punch, under the floor */
+        int32_t g = s_cmp.mk < pq ? s_cmp.mk : pq;
+        if (lp < fl) g -= fl - lp;
+        s_cmp.capg = clampi((int32_t)(exp2q(g << 8) >> 4), 4096, 4096 << 8);
+        return s_cmp.capg;
+    }
+    int32_t le = log2_q8((uint32_t)e), over = le - lp - s_cmp.thr;
     int32_t g = s_cmp.mk - ((over > 0 ? over * s_cmp.k : 0) >> 15);
-    /* under the floor (cmp_floor, Q8 octaves under s_buf's full scale) the make-up falls back a dB a dB, to unity: a
-     * tail fades into its clean self instead of its last bits raised to the voice's end */
-    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8), le = log2_q8((uint32_t)e);
     if (le < fl) g -= fl - le;
-    if (s_cmp.att < 32768 && l > 0) {
-        int32_t cap = 256 + lp - log2_q8((uint32_t)l);
+    if (l > 0) {
+        int32_t cap = pq + lp - log2_q8((uint32_t)l);
+        s_cmp.capg = clampi((int32_t)(exp2q(cap << 8) >> 4), 4096, 4096 << 8);
         g = g < cap ? g : cap;
     }
     return clampi((int32_t)(exp2q(g << 8) >> 4), 4096, 4096 << 8);
@@ -2827,8 +2843,37 @@ __attribute__((noinline)) static void out_clean(fract32 *out, int32_t gl, int32_
 /* The dynamics run in place on s_buf before out_clean, which reads each value's high half. On the Blackfin, asm (its C
  * twin the same bits: NIOH_NO_ASM). */
 
+/* s_buf's peak (|s_buf|, Q31): the block's own, before its gain. */
+__attribute__((noinline)) static int32_t dyn_peak(void)
+{
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    int32_t pk;
+    __asm__ volatile(
+        "I0 = %[buf];\n\t"
+        "P2 = 63 (X);\n\t"
+        "%[pk] = 0;\n\t"
+        "R0 = [I0++];\n\t"
+        "LSETUP (1f, 2f) LC0 = P2;\n"
+        "1: R1 = ABS R0 || R0 = [I0++] || NOP;\n"
+        "2: %[pk] = MAX (%[pk], R1);\n\t"
+        "R1 = ABS R0;\n\t"
+        "%[pk] = MAX (%[pk], R1);\n\t"
+        : [pk] "=&d"(pk)
+        : [buf] "a"(s_buf)
+        : "R0", "R1", "P2", "I0", "LC0", "LT0", "LB0", "memory");
+    return pk;
+#else
+    fract32 pk = 0;
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
+        fract32 a = opz_abs_q31(s_buf[j]);
+        pk = a > pk ? a : pk;
+    }
+    return pk;
+#endif
+}
+
 /* The compressor: s_buf raised by 2^sh (saturating; the gains carry the rest). Returns the block's peak before it
- * (|s_buf|, Q31), the detector's input. */
+ * (|s_buf|, Q31). */
 __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
 {
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
@@ -2969,7 +3014,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 fade_s(
     return (fract32)(((uint32_t)l0 * sx) << 2);
 }
 
-void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
+/* render is per-block code (its sample loops are its callees'): compiled for size, its clear loops not turned into
+ * memset calls (no libc). */
+__attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
 {
     (void)pitchSlope;
     State *s = state;
@@ -3084,48 +3131,65 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         end = fade_s(s->pos + OPZ_BLOCK_FRAMES - s->fpos, s->flen, s->fl0);
     }
     fract32 a0 = level, a1 = end;
-    int32_t cg = 4096, sh = 0, ex = 0;
+    int32_t cg = 4096, sh = 0, ex = 0, pk = 0;
+    int32_t c0 = s->cg;   /* the gain the block's ramp starts from */
     if (mode == 1) {
         comp_coefs();
-        cg = comp_gain(sv, s->ce, s->cp << 16, s->cl << 16);
-    } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
-                                                                      * to 1 (x 0.875 a block, ~11 ms); in a hit's
-                                                                      * first blocks (its costliest) it is ~1 anyway */
+        pk = dyn_peak();   /* the block's own peak before its gain: a block of lookahead for the punch's cap */
+        if ((pk >> 16) > s->cp) s->cp = (int16_t)(pk >> 16);
+        /* the cap's level: the window's peak with this block's (the hit's running peak in its front: a constant cap
+         * there; a block's own peak would make it follow the wave, a slow clipper on the hit) */
+        int32_t wp = s->wcur > s->wprev ? s->wcur : s->wprev;
+        wp = (pk >> 16) > wp ? pk : wp << 16;
+        cg = comp_gain(sv, s->ce, s->cp << 16, wp);
+        if (!s->pos || c0 > s_cmp.capg) c0 = s->pos ? s_cmp.capg : cg;   /* no part of the block over its cap; a hit
+                                                                            * starts at its gain */
+    } else if (s->cg > 4160) {   /* out of the compressor mid-hit, its front included: its gain glides to 1 (x 0.875 a
+                                  * block, ~11 ms) */
         int32_t x = s->cg - 4096;
         cg = 4096 + x - (x >> 3);
     }
     if (mode == 1 || s->cg != 4096) {
-        int32_t gm = cg > s->cg ? cg : s->cg;
+        int32_t gm = cg > c0 ? cg : c0;
         while (sh < 8 && (4096 << sh) < gm) sh++;
-        a0 = mulq(a0, q12_sh(s->cg, sh));
+        a0 = mulq(a0, q12_sh(c0, sh));
         a1 = mulq(a1, q12_sh(cg, sh));
-        /* s_buf's shift (the gain's octaves, rounded up) raises the held peak at most to full scale: past it the
-         * saturating shift would clip the crests; the octaves it leaves out (ex) ride on the output's gains */
-        if (mode == 1)
-            while (sh > 0 && (s->cl << sh) > 32767) {
-                sh--;
-                ex++;
-            }
     }
     s->cg = cg;
     fract32 gl = s->gains.l, gr = s->gains.r, gl1 = gl + (dl << 6), gr1 = gr + (dr << 6);
-    int32_t l0 = mulq(a0, gl) >> 16, r0 = mulq(a0, gr) >> 16;
-    int32_t l1 = mulq(a1, gl1) >> 16, r1 = mulq(a1, gr1) >> 16;
-    if (ex) {
-        l0 = clampi(l0 << ex, 0, 32767);
-        r0 = clampi(r0 << ex, 0, 32767);
-        l1 = clampi(l1 << ex, 0, 32767);
-        r1 = clampi(r1 << ex, 0, 32767);
+    fract32 pl0 = mulq(a0, gl), pr0 = mulq(a0, gr), pl1 = mulq(a1, gl1), pr1 = mulq(a1, gr1);
+    /* s_buf's shift (the gain's octaves, rounded up) raises the block's peak at most to full scale: past it the
+     * saturating shift would clip the crests; the octaves it leaves out (ex) ride on the output's gains, as long as
+     * they don't clamp there. Leaving the compressor (its gain gliding out), the same. Not into the drive: it clips */
+    if (sh && mode != 2) {
+        if (mode == 0) pk = dyn_peak();
+        fract32 go = pl0 > pl1 ? pl0 : pl1;
+        go = go > pr0 ? go : pr0;
+        go = go > pr1 ? go : pr1;
+        while (sh > 0 && sh > opz_norm32(pk) && ((go >> 16) << (ex + 1)) <= 32767) {
+            sh--;
+            ex++;
+        }
     }
+    int32_t l0 = (pl0 >> 16) << ex, r0 = (pr0 >> 16) << ex, l1 = (pl1 >> 16) << ex, r1 = (pr1 >> 16) << ex;
     if (mode == 1) {
-        int32_t pk = dyn_comp(sh), e = mulq(s->ce, s_cmp.rel << 16);   /* 32 bits: a tail's last LSBs stay in it */
-        if (pk > e) e = s_cmp.att >= 32768 ? pk : e + mulq(pk - e, s_cmp.att << 16);   /* att 32768: the peak at once */
-        s->ce = e;
-        pk >>= 16;
-        e = (s->cl * 31831) >> 15;   /* the held peak: up at once, down with a 50 ms time constant (a slow kick's
-                                      * blocks alternate between its crests and troughs) */
-        s->cl = (int16_t)(pk > e ? pk : e);
-        if (pk > s->cp) s->cp = (int16_t)pk;
+        dyn_comp(sh);
+        /* the detector: the peak over a window of at least a period of the sound's lowest partial (this bucket's and
+         * the last one's: 46 ms for the kicks, down to 22 Hz; 29 ms for the toms; 12 ms for the others), then its
+         * attack and release */
+        uint32_t snd = s->sound;
+        int32_t win = snd == BD || snd >= BDP ? 32 : snd >= LT && snd <= HT ? 20 : 8;
+        int32_t p16 = pk >> 16;
+        if (p16 > s->wcur) s->wcur = (int16_t)p16;
+        int32_t env = (s->wcur > s->wprev ? s->wcur : s->wprev) << 16;
+        if (++s->wn >= win) {
+            s->wprev = s->wcur;
+            s->wcur = 0;
+            s->wn = 0;
+        }
+        int32_t e = mulq(s->ce, s_cmp.rel << 16);
+        if (env > e) e = s_cmp.att >= 32768 ? env : e + mulq(env - e, s_cmp.att << 16);
+        s->ce = e > 0 || s->ce <= 0 ? e : 1;   /* once it has read, never 0 (0: no reading yet, a hit's start) */
     } else {
         if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
         if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);

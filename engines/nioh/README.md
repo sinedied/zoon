@@ -10,7 +10,7 @@ transients) and Release (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
-| Slot | 7 (50 KB; 51,192 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,028 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -18,14 +18,14 @@ transients) and Release (a compressor, then a drive).
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The reversed kicks have none: they end on their own click |
 | Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra; the pitched kick: the 909's range on the first half, then on to a long boom; the reversed kicks: their length, 1 → 16 steps at the tempo) |
 | Sustain | the 909's Accent dial: how much an accent adds (level, and a harder thud and snap on BD and SD). A drum track without the plug's preset (after an OP-Z restart) gets the OS's 255: full accent |
-| Release | 0: the clean 909 (and the OS's default on a drum track without the plug's preset). 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic, falling back under −60 dB so a tail fades into its clean self): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), each hit's level held per sound (its first 100 ms as loud as the clean hit; the tails come out louder). Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
+| Release | 0: the clean 909 (and the OS's default on a drum track without the plug's preset). 1 → 128: a compressor that keeps each hit's peak and raises what follows (threshold 0 → −24 dB under the peak, ratio 1 → 5; tweaks set both ends, its attack and release; the make-up is automatic, falling back under −60 dB so a tail fades into its clean self; no hit comes out more than 3 dB over its clean peak, the `cmp_punch` tweak): punch, then fatter tails. 129 → 255: a drive, warm (an asymmetric soft clip, up to +12 dB at 191, the `sat` tweak) then crunchy (the lows under 160 Hz, the `xover` tweak, kept out of the clip, the rest raised on to +72 dB at 255, the `drive` tweak, up to +84), each hit's level held per sound (its first 100 ms as loud as the clean hit; the tails come out louder). Leaving the compressor mid-hit, its gain glides out over ~11 ms: no click |
 | Velocity | the accent: up to 100 (the step default) a plain hit, quieter below for ghost notes; 100 → 127 a growing accent; the black keys always fully accented. Velocity and accent also drive the drive harder |
 | Play modes | the drum play mode (the note style): retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held synthesized sound at its own length (Decay sets it; a reversed kick on the steps) and holds a held cymbal's or hat's tail on its loop ([below](#play-modes)) |
 | Choke | a closed hat (F4, F♯4) cuts the open hats ringing on its track: a 2.9 ms fade |
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 6 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/118, SD 118/133, toms 96/151, rim 75/156, clap 105/136, hats and cymbals 75–77/91–105, the pitched kick 83/120, the reversed kicks 106/131 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) and the warm drive cost less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. `crashcheck --soak` (1,000,000 random blocks: steals, half-written note-ons, extreme pitch and knobs): 0 errors, the costliest single render 192 (the hats and cymbals' rate capped at 1.125 for it: 227 at 2). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/120, SD 118/136, toms 96/151, rim 75/161, clap 105/141, hats and cymbals 75–77/96–107, the pitched kick 83/123, the reversed kicks 107/136 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) costs about 4 more on average (its window and the block's own peak measured before its gain), its worst blocks within 6 of the drive's (toms 100/157, rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. `crashcheck --soak` (1,000,000 random blocks: steals, half-written note-ons, extreme pitch and knobs): 0 errors, the costliest single render 195 (the hats and cymbals' rate capped at 1.125 for it: 227 at 2). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 276 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: P1 and P2 at noon, no fade, decay near its longest (240), the accent dial at noon, clean, retrig.
@@ -114,8 +114,10 @@ nothing on the unit, retrig is what plays.
   - `cmp_thr` (24 dB, 0 → 48) and `cmp_ratio` (5:1, 1 → 20): the compressor's threshold under each hit's peak and
     its ratio at Release 128 (the knob sweeps both from nothing); the make-up is automatic: it keeps the peak,
     threshold × (1 − 1 / ratio) under it (+19 dB at the defaults, up to +46);
-  - `cmp_att` (12 ms, 0 → 100): the detector's attack. 0 follows each block's peak; a longer one lets the hits' fronts
-    through at the make-up's gain, capped so they rise about 6 dB over the hit's peak, not into a clip;
+  - `cmp_att` (12 ms, 0 → 100): the detector's attack. 0 follows the envelope at once; a longer one lets the hits'
+    fronts through at the make-up's gain, up to `cmp_punch`;
+  - `cmp_punch` (3 dB, 0 → 12): how far a compressed hit may rise over its clean peak. Each block's peak is measured
+    before its gain (a block of lookahead), so it's a ceiling: the front comes out flat at it, then eases off;
   - `cmp_floor` (−60 dB, −96 → −30): under it the make-up falls back, a dB a dB, so a tail fades into its clean self
     instead of its last bits being raised to the voice's end;
   - `cmp_rel` (100 ms, 5 → 1000): its release;
@@ -205,13 +207,19 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   start, soft-clipped to a 5 dB crest so it carries 4 dB more energy under the same peak, read at the key's colour),
   from 1.45 ms in, decaying from its first sample, before the dynamics. At 255 it lifts the toms' highs by about
   12 dB over their first 12 ms and the clap's attack by about 7 dB.
-- **Release** (the dynamics): the compressor's detector is the block's peak, one block late, with its attack and
-  release, at 32 bits (at 16, a tail's last bits rounded it to 0 and back, its gain flipping between the make-up and
-  none: a second bump at the end of a long tail); its threshold is relative to the hit's peak, so every sound gets the same treatment at any velocity. With an attack,
-  the fronts' cap is measured against a held block peak (up at once, down over 50 ms: a kick's slow cycles put a
-  crest in one block and a trough in the next, and a trough must not open the next block's gain). The gain's whole
-  octaves raise the voice as a saturating shift, at most to full scale at that held peak; the octaves past it ride on
-  the output's gains, so a raised crest is never clipped. The kick writes its products whole (32 bits), so the raise
+- **Release** (the dynamics): the compressor's detector reads the peak over a window at least a period of the
+  sound's lowest partial long (two buckets of 46 ms for the kicks, down to 22 Hz; 29 ms for the toms; 12 ms for the
+  others): it follows the envelope, not a slow kick's wave (a block's own peak made its gain wobble 0.8 dB inside each
+  cycle of the 26 Hz kick, sidebands at −33 dB; 0.25 now). One block late, with its attack and release, at 32 bits (at
+  16, a tail's last bits rounded it to 0 and back, its gain flipping between the make-up and none: a second bump at the
+  end of a long tail); its threshold is relative to the hit's peak, so every sound gets the same treatment at any
+  velocity. Each block's own peak is measured before its gain: the gain is capped so no block comes out more than
+  `cmp_punch` over the hit's clean peak, measured on the window's peak with the block's (the hit's running peak: a
+  constant cap through the front, not one following the wave, which would be a slow clipper on the hit); a hit's first
+  block starts at that capped make-up. The gain's whole octaves raise the voice as a saturating shift, at most to full
+  scale at the block's exact peak; the octaves past it ride on the output's gains while they fit there, so a raised
+  crest is never clipped and a block's gain never clamps. A light drive keeps its gain word's bits (Release 129: the
+  tail's noise 43 dB under it, 24 before). The kick writes its products whole (32 bits), so the raise
   lifts its tail's resolution with it (its noise 55 dB under a compressed tail, 39 at 16 bits); the toms' tails,
   16-bit throughout their asm, keep theirs about 33 dB under. The drive is
   x (0.75 − x²/4) with a bias for even harmonics (it grows over the first 12 dB of boost): one curve for both halves;
