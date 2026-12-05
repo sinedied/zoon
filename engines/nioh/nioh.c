@@ -2840,6 +2840,53 @@ __attribute__((noinline)) static void out_clean(fract32 *out, int32_t gl, int32_
 #endif
 }
 
+/* out_clean for a ramp 64 doesn't divide (the gains moving: the compressor, a fade): the gains as Q16 accumulators from
+ * l0, r0 (Q15), a step of dl, dr / 32 every two samples, so the block ends exactly on l0 + dl (a truncated step a
+ * sample would fall up to 63 LSB short and the next block jump: a step at every block, a buzz at the block rate). On the
+ * Blackfin, asm (the same bits: NIOH_NO_ASM), each sample's two products single multiplies of its high half. */
+__attribute__((noinline)) static void out_ramp(fract32 *out, int32_t l0, int32_t dl, int32_t r0, int32_t dr)
+{
+    int32_t gl = l0 * 65536, gr = r0 * 65536, sl = dl * 2048, sr = dr * 2048;   /* l0, r0, l0 + dl, r0 + dr: 0 .. 32767 */
+#if defined(__bfin__) && !defined(NIOH_NO_ASM)
+    __asm__ volatile(
+        "I0 = %[in];\n\t"
+        "I1 = %[out];\n\t"
+        "I2 = %[out];\n\t"
+        "P2 = 32 (X);\n\t"
+        "R0 = [I0++];\n\t"
+        "LSETUP (1f, 2f) LC0 = P2;\n"
+        "1: R2 = (A0 = R0.H * %[gl].H) || R1 = [I1++] || NOP;\n\t"
+        "R1 = R1 + R2 (S) || R4 = [I1++] || NOP;\n\t"
+        "R1 = R1 + R2 (S);\n\t"
+        "R2 = (A0 = R0.H * %[gr].H) || [I2++] = R1 || R0 = [I0++];\n\t"
+        "R4 = R4 + R2 (S);\n\t"
+        "R4 = R4 + R2 (S);\n\t"
+        "R2 = (A0 = R0.H * %[gl].H) || [I2++] = R4 || R1 = [I1++];\n\t"
+        "R1 = R1 + R2 (S) || R4 = [I1++] || NOP;\n\t"
+        "R1 = R1 + R2 (S);\n\t"
+        "R2 = (A0 = R0.H * %[gr].H) || [I2++] = R1 || R0 = [I0++];\n\t"
+        "R4 = R4 + R2 (S);\n\t"
+        "R4 = R4 + R2 (S);\n\t"
+        "%[gl] = %[gl] + %[sl] (NS) || [I2++] = R4 || NOP;\n"
+        "2: %[gr] = %[gr] + %[sr] (NS);\n\t"
+        : [gl] "+d"(gl), [gr] "+d"(gr)
+        : [in] "a"(s_buf), [out] "a"(out), [sl] "d"(sl), [sr] "d"(sr)
+        : "R0", "R1", "R2", "R4", "P2", "I0", "I1", "I2", "A0", "LC0", "LT0", "LB0", "memory");
+#else
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j += 2) {
+        int32_t a = gl >> 16, b = gr >> 16;
+        for (int k = j; k < j + 2; k++) {
+            int32_t y = s_buf[k] >> 16;
+            fract32 pl = mul16(y, a), pr = mul16(y, b);
+            out[2 * k] = opz_add_q31(opz_add_q31(out[2 * k], pl), pl);
+            out[2 * k + 1] = opz_add_q31(opz_add_q31(out[2 * k + 1], pr), pr);
+        }
+        gl += sl;
+        gr += sr;
+    }
+#endif
+}
+
 /* The dynamics run in place on s_buf before out_clean, which reads each value's high half. On the Blackfin, asm (its C
  * twin the same bits: NIOH_NO_ASM). */
 
@@ -3194,7 +3241,8 @@ __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void render(
         if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
         if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
     }
-    out_clean(out, l0, (l1 - l0) / 64, r0, (r1 - r0) / 64);
+    if (((l1 - l0) | (r1 - r0)) & 63) out_ramp(out, l0, l1 - l0, r0, r1 - r0);   /* a gain moving: exact */
+    else out_clean(out, l0, (l1 - l0) / 64, r0, (r1 - r0) / 64);
     OPZ_ADSR_LEVEL(env) = end;
     s->gains.l = gl1;
     s->gains.r = gr1;
