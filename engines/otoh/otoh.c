@@ -5235,14 +5235,17 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_ga
     s_cmp.capg = 4096 << 8;
     if (p <= 0) return 4096;
     int32_t pq = (clampi(opz_tweak(OPZ_TWEAK_CMP_PUNCH), 0, 12) * 10885) >> 8;   /* the punch, Q8 octaves */
-    if (e <= 0) {   /* no detector yet (a hit's first block, its peak p's): the make-up, capped at the punch */
+    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8);
+    int32_t lp = log2_q8((uint32_t)p);
+    if (e <= 0) {   /* no reading yet (a hit's start, its level p): the make-up, capped at the punch, under the floor */
         int32_t g = s_cmp.mk < pq ? s_cmp.mk : pq;
-        return clampi((int32_t)(exp2q(g << 8) >> 4), 4096, 4096 << 8);
+        if (lp < fl) g -= fl - lp;
+        s_cmp.capg = clampi((int32_t)(exp2q(g << 8) >> 4), 4096, 4096 << 8);
+        return s_cmp.capg;
     }
-    int32_t lp = log2_q8((uint32_t)p), over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
+    int32_t over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
     int32_t g = s_cmp.mk - ((over > 0 ? over * s_cmp.k : 0) >> 15);
     /* under the floor (Q8 octaves under s_buf's full scale), the make-up falls back a dB a dB, to unity */
-    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8);
     int32_t le = log2_q8((uint32_t)e);
     if (le < fl) g -= fl - le;
     if (l > 0) {
@@ -5598,9 +5601,8 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         cg = comp_gain(sv, s->ce, s->cp << 16, wp);
         if (!s->pos || c0 > s_cmp.capg) c0 = s->pos ? s_cmp.capg : cg;   /* no part of the block over its cap; a hit
                                                                             * starts at its gain */
-    } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
-                                                                      * to 1 (x 0.875 a block, ~11 ms); in a hit's
-                                                                      * first blocks (its costliest) it is ~1 anyway */
+    } else if (s->cg > 4160) {   /* out of the compressor mid-hit, its front included: its gain glides to 1 (x 0.875 a
+                                  * block, ~11 ms) */
         int32_t x = s->cg - 4096;
         cg = 4096 + x - (x >> 3);
     }
@@ -5609,17 +5611,24 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         while (sh < 8 && (4096 << sh) < gm) sh++;
         a0 = mulq(a0, q12_sh(c0, sh));
         a1 = mulq(a1, q12_sh(cg, sh));
-        /* s_buf's shift (the gain's octaves, rounded up) raises the block's peak at most to full scale: past it the
-         * saturating shift would clip the crests; the octaves it leaves out (ex) ride on the output's gains */
-        if (mode == 1)
-            while (sh > 0 && sh > opz_norm32(pk)) {
-                sh--;
-                ex++;
-            }
     }
     s->cg = cg;
     fract32 gl = s->gains.l, gr = s->gains.r, gl1 = gl + (dl << 6), gr1 = gr + (dr << 6);
     fract32 pl0 = mulq(a0, gl), pr0 = mulq(a0, gr), pl1 = mulq(a1, gl1), pr1 = mulq(a1, gr1);
+    /* s_buf's shift (the gain's octaves, rounded up) raises the block's peak at most to full scale: past it the
+     * saturating shift would clip the crests; the octaves it leaves out (ex) ride on the output's gains, as long as
+     * they don't clamp there (a gain past 0.5: the crest is over full scale anyway, its clip the output's). Leaving the
+     * compressor (its gain gliding out), the same. Not into the drive: it clips anyway */
+    if (sh && mode != 2) {
+        if (mode == 0) pk = dyn_peak();
+        fract32 go = pl0 > pl1 ? pl0 : pl1;
+        go = go > pr0 ? go : pr0;
+        go = go > pr1 ? go : pr1;
+        while (sh > 0 && sh > opz_norm32(pk) && ((go >> 16) << (ex + 1)) <= 32767) {
+            sh--;
+            ex++;
+        }
+    }
     if (mode == 1) {
         dyn_comp(sh);
         /* the detector: the peak over a window of at least a period of the sound's lowest partial (this bucket's and the
@@ -5636,9 +5645,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         }
         int32_t e = opz_mul_q31(s->ce, s_cmp.rel << 16);
         if (env > e) e = s_cmp.att >= 32768 ? env : e + opz_mul_q31(env - e, s_cmp.att << 16);   /* att 32768: at once */
-        s->ce = e;
+        s->ce = e > 0 || s->ce <= 0 ? e : 1;   /* once it has read, never 0 (0: no reading yet, a hit's start) */
     } else {
-        if (sh) pk = dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
+        if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
         else if (mode == 0 && s->pos >= 3u * OPZ_BLOCK_FRAMES) pk = dyn_peak();
         if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
     }
