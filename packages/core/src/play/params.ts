@@ -215,13 +215,13 @@ export const DRUM_PLAY_MODE: EnumParam = {
 };
 
 /**
- * Byte 17 on the tape track, its dial's three modes: the drums' zones without loop (the top quarter, only from a
- * preset or a project, reads as gate).
+ * Byte 17 on the tape track: its dial's three modes in thirds, as its LED shows them (the synths' note-style
+ * thresholds: 0–85 retrig, 86–170 mono, 171–255 gate; heard on a device, not the drums' quarters).
  */
 export const TAPE_PLAY_MODE: EnumParam = {
   options: DRUM_PLAY_MODES.slice(0, 3),
-  index: (b) => Math.min(zone(b, 4), 2),
-  byte: (i) => Math.max(0, Math.min(2, Math.round(i))) * 64,
+  index: (b) => (b >= 171 ? 2 : b >= 86 ? 1 : 0),
+  byte: (i) => [0, 128, 255][Math.max(0, Math.min(2, Math.round(i)))]!,
 };
 
 /**

@@ -231,10 +231,10 @@ describe("parameters", () => {
     expect(paramView(P.noteStyle, { drum: true }).label).toBe("play mode");
   });
 
-  it("reads byte 17 on the tape as its dial's three modes, the top quarter as gate", () => {
+  it("reads byte 17 on the tape as its dial's three modes, in thirds", () => {
     expect(TAPE_PLAY_MODE.options).toEqual(["retrig", "mono", "gate"]);
-    expect([0, 64, 128, 192, 255].map(TAPE_PLAY_MODE.index)).toEqual([0, 1, 2, 2, 2]);
-    expect([0, 1, 2, 3].map(TAPE_PLAY_MODE.byte)).toEqual([0, 64, 128, 128]);
+    expect([0, 85, 86, 150, 170, 171, 255].map(TAPE_PLAY_MODE.index)).toEqual([0, 0, 1, 1, 1, 2, 2]);
+    expect([0, 1, 2, 3].map(TAPE_PLAY_MODE.byte)).toEqual([0, 128, 255, 255]);
   });
 
   it("reads the arp track's page as the arpeggiator (host.md § Arpeggiator)", () => {
