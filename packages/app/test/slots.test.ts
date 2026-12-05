@@ -90,6 +90,34 @@ describe("slot options", () => {
     twice.cells.set(3, [...cells, { ...cells.find((c) => c.slot === 4)!, slot: 5 }]);
     expect(slotOptions(3, 4, twice, catalog).lastOfSample).toBeUndefined();
   });
+
+  it("hides TE's packs that TE's app doesn't offer: the drum sampler's kit and CuckooC_open", () => {
+    const current = live()!;
+    const pack = (id: number, engine: string, name: string, flags = 0) => ({
+      id,
+      engine: `engines/${engine}.engine`,
+      samples: `samplepacks/${name}.aif`,
+      flags,
+      version: 1,
+    });
+    current.plugs = {
+      ...current.plugs!,
+      plugs: [
+        ...current.plugs!.plugs,
+        pack(138, "synthsampler", "CuckooC_keypawn"),
+        pack(139, "synthsampler", "CuckooC_open"),
+        pack(144, "sampleplayergain", "UserSampler", 4),
+      ],
+    };
+    for (const track of [0, 1, 2, 3]) {
+      const sounds = slotOptions(track, 6, current, catalog).sounds.map((s) => s.name);
+      expect(sounds).not.toContain("UserSampler");
+      expect(sounds.length).toBeGreaterThan(0);
+    }
+    const lead = slotOptions(5, 3, current, catalog).sounds.map((s) => s.name);
+    expect(lead).toContain("CuckooC_keypawn");
+    expect(lead).not.toContain("CuckooC_open");
+  });
 });
 
 describe("current slots", () => {

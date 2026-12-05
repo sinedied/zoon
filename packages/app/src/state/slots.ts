@@ -8,6 +8,7 @@ import {
   type CatalogEntry,
   type DevicePlug,
   engineSlotProblem,
+  isHiddenTePack,
   isUserSample,
   isZoonPlugId,
   lockedSlot,
@@ -161,7 +162,7 @@ export function slotOptions(
 
 /**
  * TE's engines (one per engine) and kits (one per file) that may go in the slot, each kit on the drum track it is made
- * for. The tape and master plugs
+ * for, but for the packs TE's app hides too. The tape and master plugs
  * stay in their slot 1, your own samples where they are; zoon engines come from the catalog.
  */
 function deviceSounds(
@@ -178,6 +179,7 @@ function deviceSounds(
   for (const p of plugs.plugs) {
     const te = teSound(p.engine);
     if (!te || te.kind === "tape" || te.kind === "master" || isUserSample(p) || isZoonPlugId(p.id)) continue;
+    if (isHiddenTePack(p.samples)) continue;
     if (plugSlotProblem(p, track, slot) !== null || (here && key(here) === key(p))) continue;
     const other = picked.get(key(p));
     // one per engine or pack: the plug the OP-Z already uses, else the first listed

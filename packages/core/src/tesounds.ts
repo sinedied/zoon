@@ -64,6 +64,17 @@ export const TE_SOUNDS: readonly TeSound[] = [
 ];
 
 /**
+ * TE's factory packs that TE's app doesn't offer, so zoon doesn't either: `UserSampler` (plug 144), the kit the OS
+ * loads when the drum sampler starts a recording [code `0x8012a040`; its role inferred], and `CuckooC_open` (plug 139).
+ */
+export const HIDDEN_TE_PACKS: readonly string[] = ["samplepacks/UserSampler.aif", "samplepacks/CuckooC_open.aif"];
+
+/** Whether a plug's pack is one of TE's that only the OS uses (`HIDDEN_TE_PACKS`). */
+export function isHiddenTePack(samples: string): boolean {
+  return HIDDEN_TE_PACKS.includes(samples);
+}
+
+/**
  * The drum track a TE kit is made for, as the factory unit lays them out and TE's app offers them: `TeKicks` on kick,
  * `redSnares` on snare, `CuckooPerc` and `zVinyl` on perc, `SebaFX` and `GrantFX` on sample. Null: any drum track.
  */

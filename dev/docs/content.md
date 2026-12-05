@@ -75,7 +75,11 @@ guide (§ 24) does and keeps them on the tracks the OS offers them on. Synths (t
 request doesn't fit FX2's 256 KB, [engines.md](engines.md#effects-renderfx)). `tapetwo` (tape) and `chorus` (master)
 stay in slot 1. Drum kits (`sampleplayergain`) keep their file names; TE's go on the drum track they are made for,
 as the factory layout and TE's app have them (`kitTrack`: `*Kicks` kick, `*Snares` snare, `*Perc(s)` and `zVinyl`
-perc, `*FX` sample), any other kit on tracks 0–3.
+perc, `*FX` sample), any other kit on tracks 0–3. Two factory packs in no factory slot are never offered, as TE's app
+doesn't (`HIDDEN_TE_PACKS`): `UserSampler` (144), the kit the OS loads when the drum sampler starts a recording
+(`0x8012a040`, beside `CuckooC_keypawn` for the synth sampler at `0x8012a190`, in the routine that names
+`user%08d.aif`) [code; its role inferred], and the synth sample `CuckooC_open` (139) [proven: missing from TE's app,
+2026-12-05].
 
 ## Presets
 
