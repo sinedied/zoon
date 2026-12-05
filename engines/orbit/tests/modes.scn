@@ -1,22 +1,24 @@
-# orbit: the play modes (the tape's note style, byte 17: 0 retrig, 96 mono, 160 gate, 224 loop) on the flanger (A#3),
-# with full positive feedback so the sweep is plain to hear. Retrig: every note restarts the sweep at its bottom (a
-# short glide). Gate: the flanger only while each note lasts (two steps of four), the tracks passing between. Loop:
-# the sweep locked to the sequencer, one cycle per 32 steps (P1 90 at 120 BPM), its bottom on step 32's bar.
+# orbit: the play modes (the tape's note style, byte 17 in thirds: 0 retrig, 128 mono, 255 gate) on the flanger
+# (C4), with full positive feedback so the sweep is plain to hear. Retrig: every note restarts the sweep at its bottom
+# (a short glide). Gate: the flanger only while each note lasts (two steps of four), the tracks passing between. Mono
+# from step 32: the notes change nothing, the sweep runs on.
 tempo 120
 steps 64
 tail 0.5
 track tape
 input saw 110 0.4
 preset 90 255 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 0
-note 0 Bb3 1 100
-note 4 Bb3 1 100
-note 8 Bb3 1 100
-note 12 Bb3 1 100
-param note_style 160 16
-note 17 Bb3 2 100
-note 21 Bb3 2 100
-note 25 Bb3 2 100
-note 29 Bb3 2 100
-param note_style 224 32
+note 0 C4 1 100
+note 4 C4 1 100
+note 8 C4 1 100
+note 12 C4 1 100
+param note_style 255 16
+note 17 C4 2 100
+note 21 C4 2 100
+note 25 C4 2 100
+note 29 C4 2 100
+param note_style 128 32
+note 36 C4 1 100
+note 44 C4 1 100
 expect sound 0 64
 expect ducker 1 64 0.99 1

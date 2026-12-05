@@ -1,6 +1,6 @@
-# orbit in the OS chain: a sine on the lead, marked for tape, through the flanger. Level 255: only the
-# flanged signal (the dry lead ducked); 128: half dry, half flanged; 0: the lead as without tape; then the off key
-# (F3) at level 255: the lead dry again (ducker 0).
+# orbit in the OS chain: a sine on the lead, marked for tape, through the chorale (the default key). Level 255: only
+# the chorale (the dry lead ducked); 128: half dry, half chorale; 0: the lead as without tape; then the off key (F3) at
+# level 255: the lead dry again (ducker 0).
 chain on
 tempo 120
 steps 64
@@ -8,7 +8,7 @@ tail 0.5
 track tape
 tape lead
 input sine 220 0.4
-preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 96
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 param level 128 16
 param level 0 32
 param level 255 48

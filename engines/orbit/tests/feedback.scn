@@ -1,16 +1,17 @@
-# orbit: P2 (feedback) from full negative through none (the centre) to full positive on the flanger (default key),
-# then the same on the deep phaser 4 (A#4) from step 32. Full feedback drives the return into its soft clip: it
+# orbit: P2 (feedback) from full negative through none (the centre) to full positive on the flanger (C4, the jet's
+# range), then the same on the phaser 4 (E4) from step 32. Full feedback drives the return into its soft clip: it
 # touches full scale (no peak_below).
 tempo 120
 steps 64
 tail 0.5
 track tape
 input saw 110 0.4
-preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 96
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 param p2 0
+note 0 C4 1 100
 sweep p2 0 255 0 30
 param p2 0 32
-note 31 Bb4 1 100
+note 31 E4 1 100
 sweep p2 0 255 33 62
 expect sound 0 64
 expect ducker 1 64 0.99 1

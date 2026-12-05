@@ -1,13 +1,13 @@
-# orbit: two steps of the default (a fresh pattern's FX timing 5: the flanger), then every key latched in turn, two
-# steps each (key = (note - 53) mod 24): off (F3) lets the marked tracks through (ducker 0), then the flangers,
-# through-zero, choruses, ensemble, phasers, vibratos, chorale and doubler, each fading in from the last. P2 170: a
-# little feedback on the flangers and phasers, a little more depth on the choruses.
+# orbit: two steps of the default (a fresh pattern's FX timing 5: the chorale), then every key latched in turn, two
+# steps each (key = (note - 53) mod 24): off (F3) lets the marked tracks through (ducker 0), then the doubler and the
+# choruses to the vibrato, the flangers, through-zero and phasers, the high phaser, then the same types drifting, each
+# fading in from the last. P2 170: a little feedback on the flangers and phasers, a little more depth on the choruses.
 tempo 120
 steps 50
 tail 0.5
 track tape
 input saw 110 0.4
-preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 96
+preset 90 170 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 note 2 53 1 100
 note 4 54 1 100
 note 6 55 1 100

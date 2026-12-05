@@ -1,0 +1,20 @@
+# orbit: the upper octave's drifting sweeps (a sine with a slower one on top) on a saw pad: the warble (B4), the tape
+# flange (D5) with feedback, the drifting phaser 4 (E5), then the drifting chorale (A#4) in retrig mode from step 48
+# (each note restarts the first sweep, the slower one runs on).
+tempo 120
+steps 64
+tail 0.5
+track tape
+input saw 110 0.4
+preset 90 200 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
+note 0 B4 1 100
+note 16 D5 1 100
+note 32 E5 1 100
+param note_style 0 47
+note 47 Bb4 1 100
+note 52 Bb4 1 100
+note 56 Bb4 1 100
+note 60 Bb4 1 100
+expect sound 0 64
+expect ducker 1 64 0.99 1
+expect peak_below 0

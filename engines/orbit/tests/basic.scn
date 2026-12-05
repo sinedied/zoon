@@ -1,12 +1,12 @@
-# orbit: a saw pad on the tape at 120 BPM and no note: a fresh pattern's FX timing (5, A#) plays the flanger, with
-# the preset: P1 0.32 Hz, P2 at its centre (no feedback), pan at its centre (90° spread), level 255 (only the flanged
-# signal).
+# orbit: a saw pad on the tape at 120 BPM and no note: a fresh pattern's FX timing (5, A#) plays the chorale, with
+# the preset: P1 0.32 Hz, P2 at its centre (the key's depth), pan at its centre (90° spread), level 255 (only the
+# chorale).
 tempo 120
 steps 32
 tail 0.5
 track tape
 input saw 110 0.4
-preset 90 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 96
+preset 90 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 gain 1
 expect sound 0 32
 expect ducker 1 32 0.99 1
