@@ -24,7 +24,7 @@
  *   P1/P2  per effect (README.md). The tape cues P2's centre and never P1's: P1 runs one way (a length, a rate) or
  *          picks (the distortion's model, the gater's window); P2 plays the effect plain at its centre, a character to
  *          either side (a few run one way, useful at the centre)
- *   level  dry/wet: the tape ducker while an effect plays (0 the marked tracks as without tape, 255 only the effect;
+ *   level  blend: the tape ducker while an effect plays (0 the marked tracks as without tape, 255 only the effect;
  *          the delays, comb and modulation keep the signal in their effect: the delays' P2 ends take it out)
  *   pan    the return's left/right balance (opz_balance)
  *   filter, resonance, FX1/FX2 sends: the tape's own, on the effect only (nothing returns while no effect plays)
@@ -40,7 +40,7 @@
  * release, the ducker up until their tail is below -54 dBFS for 16 blocks.
  *
  * Headroom: the effect y joins the ducked dry signal inside the bus's soft clip, shape((1 - e) x + e y) - shape((1 - e)
- * x): with the bus's own part the main mix is the dry/wet blend through one clip (clipped apart, then summed, the two
+ * x): with the bus's own part the main mix is the blend through one clip (clipped apart, then summed, the two
  * passed full scale by up to 4 dB). A limiter holds the effect to the peak of the tracks it replaces (over the last
  * seconds, + the margin tweak; -12 to -0.9 dBFS): the OS's master (its level: +5 dB at 128) clips what the passthrough
  * wouldn't. The effects that add to the signal (the echoes, modulation, filter, freq shifter) render at half scale, so
@@ -2477,7 +2477,7 @@ static inline v2 dry(v2 x, v2 a, v2 b, const int has_b)
 static inline v2 wet(v2 y, v2 w) { return vshape(vshl(vmul(y, w), 1)); }
 
 /* The effect with the dry signal the OS keeps on its bus (b x, the ducked tracks): shape(b x + 2 w y) - shape(b x).
- * With the bus's shape(b x) the main mix is shape(b x + 2 w y): the dry/wet blend through one soft clip, as the bus
+ * With the bus's shape(b x) the main mix is shape(b x + 2 w y): the blend through one soft clip, as the bus
  * would do it (two parts clipped apart, then summed, would pass full scale: +4 dB). */
 static inline v2 alone(v2 x, v2 y, v2 b, v2 w, const int has_b)
 {

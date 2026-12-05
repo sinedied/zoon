@@ -149,8 +149,8 @@
     },
     "knobs": {
       "level": {
-        "name": "dry/wet",
-        "text": "Balance between the marked tracks and the effect."
+        "name": "blend",
+        "text": "From the marked tracks to the effect alone."
       },
       "note_style": {
         "name": "play mode",
