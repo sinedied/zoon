@@ -798,7 +798,9 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
     /* the VCA (Decay: an exponential, its time constant 2^(l / 256) samples), held with the loop; the level is the
      * source's (halved) with the samples tweak's boost */
     int32_t l = along(s_smp_lq[m->which][0], s_smp_lq[m->which][1], dd);
-    int frozen = hold && m->t >= stop, alive;
+    /* held in the loop mode, the time stops at the stored part's end (pos runs to it in every crossfade: frozen
+     * before, the head dipped by its decay there); the closed hat, stored whole, at the crossfade's start */
+    int frozen = hold && m->t >= (len < in->end ? len : stop), alive;
     fract32 env = m->env, end = frozen ? env : mulq(env, decay64(l)), g0, g1;
     fract32 g = (fract32)((uint32_t)in->gain * smp_boost());   /* Q31 */
     uint32_t frac = m->frac;

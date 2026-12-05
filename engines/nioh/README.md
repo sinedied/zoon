@@ -10,7 +10,7 @@ transients) and Release (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
-| Slot | 7 (50 KB; 51,156 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,176 bytes used, 25.8 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -91,7 +91,8 @@ mode** knob in the lab) reaches the engine as a parameter byte, read every block
 - **loop**: while the key is held, a synthesized sound starts again once it has fallen 42 dB under its peak (a roll at
   its own length: Decay sets the rate); a reversed kick starts again after its click, each click on its step (the
   next swell a few ms shorter, so the roll keeps to the grid); a hat or cymbal plays its loop on at the level it has
-  reached, then decays from the note-off. Released early, both play as one-shots.
+  reached (the stored part's end: the closed hat, stored whole, holds its quiet end), then decays from the
+  note-off. Released early, both play as one-shots.
 
 **Not yet proven on hardware:** the bytes the OS gives each mode (0, 64, 128, 192 in the simulator and the
 lab) and which note-offs reach a drum engine come from reading the OS's code, not from an OP-Z. If a mode does
@@ -156,7 +157,7 @@ the mono mode), `modes` (gate and loop), `attack` (both halves on every model), 
 and 255), `switch` (Release leaving the compressor mid-hit, into the drive and to clean, and back), `groove` (all four
 drum tracks through the OP-Z's chain), `high` (the hats and cymbals an octave up, at their rate's cap), `kicks` (the pitched kick over P1, P2 and Decay; the reversed kicks 1, 4 and 16
 steps long, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm), `tail` (compressed tails to their end against the
-clean ones), `fallback`
+clean ones), `hold` (the hats and cymbals held in the loop mode), `fallback`
 (what a drum track plays without the plug's preset: the OS's default bytes).
 
 ## How it works
@@ -199,9 +200,14 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   keeps its first 0.26 s, the crash 0.76 s and the ride 0.62 s, and their tails are loops: at the stored part's end the
   voice crossfades (equal power, 20 → 40 ms) back to a restart point in the body and plays on, scaled to the source's
   own decay at the time it stands for (`s_smp_env`, its envelope every 256 samples). The tails keep their length and
-  their decay within 1–2 dB of the source. The crash stores most of itself so that only its quiet end loops, once,
-  and its and the open hat's envelopes are smoothed (a local quadratic fit over ~130 ms): a ratio of two rough ones
-  stamps the beats of one moment onto the material of another, a tremolo the source doesn't have.
+  their decay within 1–2 dB of the source. The crash stores most of itself so that only its quiet end loops, once.
+  A loop replays its region's level bumps at the loop's rate, a tremolo the source doesn't have, so the packer
+  removes the samples' DC (a crossfade summed it 3 dB up) and flattens each loop region band by band against its own
+  smooth decay (the ride keeps its slow ~3.6 Hz shimmer, the 909's), then measures the envelope tables as the voice
+  plays them, centred on their steps. The open hat's body, replayed as its tail, sounded like a reverb: from 0.1 s
+  its stored part is noise with the colour of its real tail (its average spectrum, random phases), on its decay.
+  Measured (level wobble over 2 kHz, dB rms; source / v5 / now): open hat tail 0.47 / 0.70 / 0.32, ride tail
+  1.04 / 1.48 / 1.06, crash end 1.22 / 0.95 / 0.79; held in the loop mode 0.71–0.95 in v5, 0.18–0.29 now.
 - **Attack's upper half**: the hats and cymbals start up to their whole stored part from the hit and play backwards
   into it (a mirrored VCA); the synthesized sounds add a burst of band-passed noise (a 512-sample table made at
   start, soft-clipped to a 5 dB crest so it carries 4 dB more energy under the same peak, read at the key's colour),
