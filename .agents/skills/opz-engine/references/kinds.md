@@ -137,7 +137,8 @@ on a broken rule.
     the marked tracks sound `in·(1 − e + e·…)`: no doubling. Ramp `v` (tens of ms). Muted tape (`gain` 0): ducker 0.
   - **The OS clears the ducker only at boot**, never on a plug switch: every tape engine writes it **every block**
     (0 if it only adds). The FX template does.
-  - Selecting the plug calls `init`, then `onNoteOn(OPZ_NOTE_PLUG_SWITCH = 255, …)`: ignore notes above 127. Keys
+  - Selecting the plug calls `init`, then `onNoteOn(OPZ_NOTE_PLUG_SWITCH = 255, …)`: ignore notes above 127 (but an
+    engine keeping its key in the FX timing sets the timing's flag first, on every note: it lights the key). Keys
     send 53–76 (`(note − 53) mod 24`: 14 white, 10 black). TE's tape: white keys start a loop, black keys set its length
     in the tape's **FX timing** (key 2 of index 10), which is saved with the pattern; a project's default is 5 (the third
     black key). Write the freeze byte (`OPZ_SEQ_TAPE_FREEZE`) = `!playing` every block, as TE's tape.
