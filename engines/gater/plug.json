@@ -5,10 +5,10 @@
   "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
   "summary": "Stereo trance gate chopping tracks or ducking them.",
   "memoryslot": 21,
-  "engine_version": 17,
+  "engine_version": 18,
   "plug": {
     "id": 62906,
-    "version": 17,
+    "version": 18,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,
@@ -44,12 +44,12 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Retrig passes the tracks between notes, mono cuts them, gate ducks them on each step, loop plays each step by chance."
+        "text": "Retrig passes the tracks between notes, mono cuts them, gate ducks them on each step."
       }
     },
     "keys": {
       "name": "gate",
-      "text": "What each step opens. The 50% keys play half as loud, or half as often in loop mode.",
+      "text": "What each step opens. The 50% keys play half as loud.",
       "names": [
         "1/2",
         "1/2 50%",
@@ -115,7 +115,7 @@
           "min": 0,
           "max": 100,
           "unit": "%",
-          "description": "the gate's volume when open (gate mode: how deep each step ducks; loop mode: the chance each step plays, at full volume); 0 = silence"
+          "description": "the gate's volume when open (gate mode: how deep each step ducks); 0 = silence"
         },
         {
           "name": "length",

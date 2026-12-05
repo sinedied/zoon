@@ -11,14 +11,13 @@
  *                    right a release, a hard rise and the same fall, a tail landing as the next window opens
  *   level  dry/wet   how much of the marked tracks goes through the gate: 0 as without tape, 255 only the gated signal
  *   pan    the gated signal's left/right balance (opz_balance)
- *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler and orbit read it;
- *          nothing else reads it on the tape):
+ *   play mode, the tape's note style (hold track + blue dial, byte 17; nothing else reads it on the tape): three
+ *          modes in thirds, as the dial's LED shows them (the OS lights it with (3 x byte) >> 8 on the tape, not the
+ *          drums' four quarters: no loop):
  *          retrig  pass: between notes the tracks pass
  *          mono    closed (the preset): between notes the tracks are cut while the sequencer plays, pass stopped
  *          gate    duck: the tracks pass, each window dips them by the key's volume (the gate played inverted:
  *                  the silence key cuts); with P2 right a sidechain pump
- *          loop    chance: as closed, each step plays at full volume with the key's volume as its odds, else stays
- *                  closed
  *   keys   one row each in the "keys" table. Lower octave, both sides: 1/2, 3/2, hold, reverse, 2nd half, tremolo,
  *          silence, each black key the white key on its left at 50 %. Upper octave, one side each, mirrored: 1/2, 3/2,
  *          hold on the left from F, on the right from E, each 50 % twin next to it towards the middle. Columns:
@@ -66,7 +65,7 @@ enum { SIDE_BOTH, SIDE_LEFT, SIDE_RIGHT };
 enum { LEN_NOTE, LEN_HALF, LEN_3H, LEN_SECOND };   /* a key's window in each step (the keys table's `length`) */
 /* no note: at rest; a note's steps; closed to the end of its last step; a 3/2's extra step (open up to the split) */
 enum { MODE_PASS, MODE_NOTE, MODE_TAIL, MODE_EXTRA };
-enum { PM_PASS, PM_CLOSED, PM_DUCK, PM_CHANCE };   /* the play mode, params[17] >> 29: retrig, mono, gate, loop */
+enum { PM_PASS, PM_CLOSED, PM_DUCK };   /* the play mode, byte 17 in thirds: retrig, mono, gate */
 enum { CURVE_GATE, CURVE_REVERSE, CURVE_TREMOLO };   /* a key's shape while open (the keys table's `curve`) */
 
 /* 1 / n in Q31 for n = 1..64 (a stretch's length): a curve's chord over a stretch, no division. */
@@ -95,17 +94,13 @@ typedef struct State {
     uint8_t mode;
     uint8_t ending;        /* released at the end of a step: the note plays to it, then the gate rests */
     uint8_t ext;           /* the key is a 3/2: after its note's last step, the next one opens up to the split */
-    uint8_t prev_play;     /* chance: the last step's draw, which a 3/2's extra step keeps */
     uint8_t key;           /* the keys table's row of the note */
     uint8_t note;          /* the note playing (its note-off releases it) */
     uint8_t held;          /* that note is still down */
     uint8_t stale;         /* the same key struck while still down: its old note-off may still come, just after */
     uint8_t started;       /* a block rendered: the output gains glide from then on */
     uint8_t pm;            /* the play mode of the last block (duck plays the gate inverted: a change flips env) */
-    uint8_t roll;          /* a step has begun: chance draws whether it plays */
-    uint8_t play;          /* chance: the current step plays */
     uint8_t nstep;         /* the note's steps so far (a slow tremolo's phase spans several) */
-    uint32_t seed;         /* chance's random numbers (a linear congruential generator, seeded in init) */
     uint32_t c_period, t_inc;   /* a held tremolo: a step, and the phase's step per sample at a cycle a step (a turn 2^32) */
     uint32_t c_wlen;       /* a reverse's rise or a tremolo bump's length, in samples */
     fract32 w_inv;         /* and 1 / it in Q31 */
@@ -303,13 +298,10 @@ static void next_step(State *s)
 {
     s->step_pos = 0;
     s->nstep++;
-    s->prev_play = s->play;
-    s->roll = 1;
     s->wait = s->late = GRACE;
     if (s->mode == MODE_EXTRA) s->mode = MODE_PASS;
     else if (s->mode == MODE_TAIL || s->ending) {
-        s->mode = s->ending && s->ext ? MODE_EXTRA : MODE_PASS;   /* a 3/2 opens half a step more, no new draw */
-        if (s->mode == MODE_EXTRA) s->roll = 0;
+        s->mode = s->ending && s->ext ? MODE_EXTRA : MODE_PASS;   /* a 3/2 opens half a step more */
         s->ending = 0;
     }
 }
@@ -322,16 +314,13 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
-/* When the tape switches to this plug (interrupts masked): the gate starts open (closed and chance close it over its
- * fall). The OS's ducker is not reset here: the first blocks assume 0 and ramp from there. */
+/* When the tape switches to this plug (interrupts masked): the gate starts open (closed closes it over its fall). The OS's ducker is not reset here: the first blocks assume 0 and ramp from there. */
 void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)track; (void)arg2; (void)mem; (void)scratch;
     State *s = state;
     opz_clear(state, sizeof(State));
     s->env[0] = s->env[1] = FULL;
-    s->play = 1;
-    s->seed = 0x2545F491u;
 }
 
 /* A note on the tape track (a key, or a step of its sequence): it takes over at the next block. 255 follows init
@@ -386,7 +375,6 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (!cont) {
             s->step_pos = s->since = s->wait = s->late = 0;
             s->nstep = 0;
-            s->roll = 1;
         }
     }
 
@@ -441,14 +429,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* ---- the play mode: what the gate does at rest and what a key's volume means. env is the gate (duck: the dip,
      * played inverted), so a change in or out of duck flips it: no jump ---- */
-    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29);
+    int pm = (int)(((params[OPZ_P_NOTE_STYLE] >> 23) * 3) >> 8);   /* the byte in thirds: 0-85, 86-170, 171-255 */
     if ((pm == PM_DUCK) != (s->pm == PM_DUCK)) {
         s->env[0] = FULL - s->env[0];
         s->env[1] = FULL - s->env[1];
     }
     s->pm = (uint8_t)pm;
-    fract32 rest_at = pm == PM_PASS || ((pm == PM_CLOSED || pm == PM_CHANCE) && !playing) ? FULL : 0;
-    fract32 vol = pm == PM_CHANCE || (pm == PM_DUCK && !level) ? FULL : level;   /* a window's gate when it plays */
+    fract32 rest_at = pm == PM_PASS || (pm == PM_CLOSED && !playing) ? FULL : 0;
+    fract32 vol = pm == PM_DUCK && !level ? FULL : level;    /* a window's gate when it plays */
 
     /* ---- the note's place: tempo changes, a late old note-off's window, its release ---- */
     if (s->mode != MODE_PASS && s->step_pos >= step) next_step(s);
@@ -457,8 +445,6 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         if (s->since >= step && s->step_pos < snap) {                       /* released as its step began */
             if (s->ext) {                                                   /* a 3/2: this step is its extra half */
                 s->mode = MODE_EXTRA;
-                s->play = s->prev_play;
-                s->roll = 0;
             } else {
                 s->mode = MODE_PASS;
                 s->wait = 0;
@@ -542,12 +528,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
                 uint32_t wlen = cv == CURVE_REVERSE ? ho - EDGE - bs : ho - bs;   /* a reverse rises, then cuts */
                 if (cv != CURVE_GATE && !trem && (ho < bs + 2 * EDGE || wlen < EDGE)) cv = CURVE_GATE;   /* too short */
                 uint32_t fs = ho - (cv == CURVE_REVERSE ? EDGE : 0);   /* where it closes (a reverse: its cut) */
-                if (s->roll) {                                /* a step begins: chance draws it, at the key's odds */
-                    s->roll = 0;
-                    s->seed = s->seed * 1664525u + 1013904223u;
-                    s->play = (int32_t)(((s->seed >> 16) * 100u) >> 16) < pct;
-                }
-                int on = pos >= wf && pos < fs && (pm != PM_CHANCE || s->play);
+                int on = pos >= wf && pos < fs;
                 int lft = side != SIDE_RIGHT, rgt = side != SIDE_LEFT;
                 if (on && cv != CURVE_GATE && (trem || !s->wait)) {   /* the curve's value at the stretch's end */
                     if (fs - pos < n) n = fs - pos;

@@ -7,7 +7,7 @@ steps 40
 tail 0.25
 track tape
 input saw 165 0.4
-preset 96 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 64
+preset 96 128 0 127 127 127 0 0 127 0 128 255 0 0 127 255 255 128
 allow host
 note 1 D4 2 100
 param p1 192 4
