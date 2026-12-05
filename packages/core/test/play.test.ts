@@ -67,6 +67,7 @@ import {
   P,
   paramView,
   paramWord,
+  TAPE_PLAY_MODE,
   TRACK,
   tracksFor,
 } from "../src/play/params.ts";
@@ -228,6 +229,12 @@ describe("parameters", () => {
     expect([0, 1, 2, 3].map(DRUM_PLAY_MODE.byte)).toEqual([0, 64, 128, 192]);
     for (let i = 0; i < 4; i++) expect(DRUM_PLAY_MODE.index(DRUM_PLAY_MODE.byte(i))).toBe(i);
     expect(paramView(P.noteStyle, { drum: true }).label).toBe("play mode");
+  });
+
+  it("reads byte 17 on the tape as its dial's three modes, the top quarter as gate", () => {
+    expect(TAPE_PLAY_MODE.options).toEqual(["retrig", "mono", "gate"]);
+    expect([0, 64, 128, 192, 255].map(TAPE_PLAY_MODE.index)).toEqual([0, 1, 2, 2, 2]);
+    expect([0, 1, 2, 3].map(TAPE_PLAY_MODE.byte)).toEqual([0, 64, 128, 128]);
   });
 
   it("reads the arp track's page as the arpeggiator (host.md § Arpeggiator)", () => {

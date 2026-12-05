@@ -215,6 +215,16 @@ export const DRUM_PLAY_MODE: EnumParam = {
 };
 
 /**
+ * Byte 17 on the tape track, its dial's three modes: the drums' zones without loop (the top quarter, only from a
+ * preset or a project, reads as gate).
+ */
+export const TAPE_PLAY_MODE: EnumParam = {
+  options: DRUM_PLAY_MODES.slice(0, 3),
+  index: (b) => Math.min(zone(b, 4), 2),
+  byte: (i) => Math.max(0, Math.min(2, Math.round(i))) * 64,
+};
+
+/**
  * A byte read as named zones, turned on a detented knob: the knob's index is the zone, turning sets the zone's byte.
  */
 export interface EnumParam {

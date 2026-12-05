@@ -3,7 +3,6 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { docKeyNames } from "@zoon/core";
 import {
   DEFAULT_FX_MODELS,
-  DRUM_PLAY_MODE,
   defaultFxTiming,
   enumParam,
   FX_POOL_BYTES,
@@ -17,6 +16,7 @@ import {
   fxModelsFor,
   P,
   paramView,
+  TAPE_PLAY_MODE,
   TRACK,
 } from "@zoon/core/play/params.ts";
 import { startBytes } from "@zoon/core/play/presets.ts";
@@ -550,11 +550,11 @@ export class LabFx extends LitElement {
             e.manifest.doc?.knobs?.note_style?.text ??
             "the tape's play mode, hold track + blue dial (byte 17): nothing but the engine reads it on the tape"
           }
-          .options=${DRUM_PLAY_MODE.options}
-          .value=${DRUM_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
-          .reset=${DRUM_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}
+          .options=${TAPE_PLAY_MODE.options}
+          .value=${TAPE_PLAY_MODE.index(bytes[P.noteStyle] ?? 0)}
+          .reset=${TAPE_PLAY_MODE.index(defaults[P.noteStyle] ?? 0)}
           label="play mode"
-          @change=${(ev: CustomEvent<number>) => lab.setParam(TRACK.tape, P.noteStyle, DRUM_PLAY_MODE.byte(ev.detail))}
+          @change=${(ev: CustomEvent<number>) => lab.setParam(TRACK.tape, P.noteStyle, TAPE_PLAY_MODE.byte(ev.detail))}
         ></lab-knob>
       </div>
       ${this.#grid()}
