@@ -28,6 +28,9 @@ heard in the lab or on the OP-Z, the same in `otoh` (808) and `nioh` (909); thei
 - **A gain as a 16-bit word × 2^shift: the word normalised (2^14…2^15) and unclamped.** A minimum shift threw 5–6 bits
   away before the drive's clip at small raises (nioh v4: tail noise −24 → −43 dB with the shift from 0; otoh v6).
   Octaves moved from the shift into the word stop before it would pass 32767 (otoh v8).
+- **Never scale by 1/level when that level can cancel.** otoh's kick harmonics were set relative to the hit's swing
+  (× 1/swing): on a ring the new swing cancelled, they reached ×8 on 16-bit squares of 0–2 LSB, a bit reducer's
+  staircase (otoh v11). Bound such a gain by the level a lone hit would have.
 
 ## Compressors and limiters
 
@@ -50,8 +53,10 @@ heard in the lab or on the OP-Z, the same in `otoh` (808) and `nioh` (909); thei
   inside the click (otoh v7). Start at the capped make-up.
 - **Leaving the compressor mid-note** (a knob turned, a step latch): glide its gain out from whichever block it is in
   (otoh v8).
-- **Retriggers ring on:** a same-key hit adds its swing to the ring after the OS's steal fade, a body 4–5 dB hotter
-  (otoh: −0.3 dBFS from one voice). It exposes what a single hit hides (otoh v10's buzz): test them.
+- **A retrigger added to a ringing state lands at a random phase.** otoh's ring-on (a kick hit again swinging its
+  ring) gave one quick hit in ten a body ≥ 6 dB thinner, the worst −31 dB: a click and a gritty tail; each hit
+  restarts since (otoh v11). In phase, the bodies come out hotter and expose what a single hit hides (otoh v10's
+  buzz). Test retriggers 50–500 ms apart at random gaps: a phase-dependent bug shows on some hits only.
 
 ## Measuring
 

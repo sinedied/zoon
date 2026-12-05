@@ -124,10 +124,10 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
   Fade after any drive or clip once the key is up, dip an algorithm switch, rescale per-block-scaled states, reset
   per-note states in `render` on the note's first block, never after `onNoteOn`'s last store, ease a drive's latch
   jumps on sounding voices ([references/kinds.md](references/kinds.md) § Synth; `ph3` v7, v9).
-- **Grit, buzz or distortion only when a gain moves:** a truncated gain ramp steps at every block (a 689 Hz buzz), a
+- **Grit, buzz, distortion or thin hits:** a truncated gain ramp steps at every block (a 689 Hz buzz), a
   detector, cap or shift taken from one block's peak follows a low sound's wave (a 3rd harmonic, a clipped hit), a
-  16-bit stage under make-up turns to grit. Rules and measures: [references/dynamics.md](references/dynamics.md)
-  (`otoh` v5–v10, `nioh` v3–v5).
+  16-bit stage under make-up turns to grit, a retrigger added to a ring can cancel it. Rules and measures:
+  [references/dynamics.md](references/dynamics.md) (`otoh` v5–v11, `nioh` v3–v5).
 - **An engine with flag `0x04` (it filters itself) wants a track of its own:** the OS doesn't skip its filter by the
   plug playing but by the last plug switch on a voice of the track, so on a track another engine uses in some pattern
   the OS filter can stay on over the engine after a pattern change (double resonance, clicks: `ph3`). Not fixable
