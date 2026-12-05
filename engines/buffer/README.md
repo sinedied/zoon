@@ -4,17 +4,17 @@ A glitch multi-effect for the tape track, after dblue's Glitch: every key plays 
 for tape, live or from notes on the tape's sequencer. The lower octave colours the sound (delay, modulation, gater,
 distortion, lofi, filter…), the upper one cuts the tape (retrigger, roll, reverser, tape stop, scratch, slow…), with a
 random key last. The tape's play mode says for how long: while the note lasts, or held until
-the next one, restarted, carried on or looped. P1 and P2 mean what each effect needs; with no effect (the default,
+the next one, restarted or carried on. P1 and P2 mean what each effect needs; with no effect (the default,
 and the first key) the marked tracks pass untouched.
 
 | | |
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 6 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end) |
+| Plug id | 62916, version 7 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end; v7: no loop mode, the tape's dial has three) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
-| Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono**, **loop** (below). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
+| Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono** (below; the tape's dial has no loop, the drums' fourth: that quarter of the byte, from a preset or a project, plays as gate). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
 | P1, P2 | per key, below. Lengths are synced to the tempo (16ths, triplets T, dotted); a P1 or P2 step lock gives each step its own |
 | Level | **blend** while an effect plays, a crossfade from the marked tracks to the effect: 0 the tracks as without tape, 255 only the effect (not the effect's volume: the tracks fade out as it rises). It is the tape **ducker**: buffer takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and buffer returns nothing. The delay, reverse delay, comb and modulation keep the signal in their effect (a comb or a chorus is its mix with the signal); the delays' P2 ends take it out: only the repeats. The dry signal and the effect are mixed before the bus's soft clip, as one signal: at any level the mix stays under full scale |
 | Pan | the return's left/right balance (TE's law) |
@@ -73,10 +73,8 @@ The play modes, and how to use them:
 | **gate** (the preset) | plays its effect from its start to its end (a held key, or a step's length), then the tracks pass; echoes ring out | performing, as Glitch: hold keys live, or shape the glitches with step lengths |
 | **retrig** | latches its effect until the next note; every note restarts it (a new capture), the same key included | switching by tapping, without holding; stutters that re-capture on every step |
 | **mono** | latches its effect; a note for the effect already playing carries it on (no restart, no new capture, random keeps its draw); another key switches | setting a pattern's sound (lofi, distortion, delay, modulation) without steps restarting it: a repeated delay step keeps its echoes |
-| **loop** | latches its effect and plays it again every N steps, N the note's length (1 to 64 steps): on the sequencer's steps while it plays, on the tempo while stopped; random draws again each time | one note as a rhythm: a 4-step tape stop stops every beat, a one-step retrigger stutters on every step, a 16-step filter sweeps every bar, a 4-step slow drops to half time every beat |
 
-In every latch mode F turns the effect off, and turning the dial to gate with no key held ends it. A key held in loop
-plays as in retrig until its release measures its length. Latched for long, the capturing effects (retrigger, roll,
+In both latch modes F turns the effect off, and turning the dial to gate with no key held ends it. Latched for long, the capturing effects (retrigger, roll,
 freeze, scratch) hold what they captured, which after a few seconds pauses the ring's recording until they end; the
 one-shots (tape stop, backspin, the filter's sweep, ring mod's glide) hold their end: a tape stop stays stopped until
 the next note. The stretcher and slow, which fall further behind live the longer they play, jump back to live (their
@@ -103,11 +101,10 @@ shifter to 175, the distortion to 157, the modulation to 152, the filter to 149,
 three and two bundles a frame), the moving coefficients' Q15 ramps less than v5's Q31 ones. Where these sit against TE's own:
 [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
-**Random** draws once when its note starts and holds the draw while the note lasts (latched: until the next note; in
-loop, each time it plays again): with P1's chance an effect (each
+**Random** draws once when its note starts and holds the draw while the note lasts (latched: until the next note): with P1's chance an effect (each
 row weighted by its `chance` column) with its own random P1 and P2, else nothing; an echo it drew rings out with its
-own knobs. The draws follow the step the note starts on and P2, so a pattern plays the same glitches on every loop
-(turn P2 for others); with the sequencer stopped each live press draws anew.
+own knobs. The draws follow the step the note starts on and P2, so a pattern plays the same glitches every time it
+comes round (turn P2 for others); with the sequencer stopped each live press draws anew.
 
 Each row: `type` (the effect: rearrange the keys in the lab), `chance` (random's weight) and `gain` (% to match
 the dry loudness).
@@ -126,8 +123,8 @@ sequencer stopped), `extremes` (every key with P1 and P2 at 0, then 255, back to
 lengths), `fast` (200 BPM, the shortest), `knobs` (knobs turned while effects play: the delay's time, modulation
 and the filter's sweep across P2's centre, the tape stop's length, distortion through its four models, lofi's bits),
 `modes` (retrig latching the reverser until F, mono carrying the distortion on, the dial to gate ending it, a gate
-note, loop repeating the tape stop every two steps) and `latched` (the stretcher, freeze and retrigger latched for
-5–15 s, then loop with the sequencer stopped, random drawing every three steps), `slowdown` (slow at once, over a
+note, the drums' loop byte playing the tape stop as gate) and `latched` (the stretcher, freeze and retrigger latched
+for 5–15 s, then random latched with the sequencer stopped), `slowdown` (slow at once, over a
 beat, two octaves down, then latched 15 s through its jumps back to live), `djfilter` (the static filter latched,
 P2 from the low-pass through the centre to the high-pass, then a sweep from there) and `sides` (v3's two-sided P2s,
 each key at P2 left, centre and right: delay, reverse delay, lofi, roll, freeze, scratch; the delay held while P2
@@ -138,7 +135,7 @@ the scenarios with the effects: their renders differ only by the per-note random
 a copy seeding as before).
 
 In the lab (`npm run lab`), the tape block has the play mode, the 24 keys named by the table and a 16-step
-grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
+grid: put keys on steps, their length is the effect's (gate).
 
 ## How it works
 
@@ -154,11 +151,10 @@ grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
   ducker to 0. A different key fades the playing effect out the same way first (latency: two blocks); the same key
   restarts in place.
 - **The play modes** read the tape's byte 17 every block (`params[17] >> 29`, the zones of TE's drum sampler).
-  Gate releases the effect with its note; the other three skip the release, so the effect stays until the next note.
-  Mono turns a note for the effect playing into a carry-on (as the OS's resend of a held note). Loop measures the
-  note's length at its release (samples to steps through the tempo's cached reciprocal, rounded) and counts the
-  sequencer's step changes while it plays, or the tempo's steps from the note's start while stopped; at N it plays the
-  key again as a note would, so random draws again and the capture is new.
+  Gate releases the effect with its note; retrig and mono skip the release, so the effect stays until the next note.
+  Mono turns a note for the effect playing into a carry-on (as the OS's resend of a held note). The top quarter
+  (`>> 29` = 3, the drums' loop) plays as gate. Up to v6 it was a loop mode (the key again every N steps), which the
+  tape's dial never selects.
 - **The tape ring** records the marked tracks all the time (1 MB: 2¹⁸ frames, 5.9 s, both channels in a word, Q15)
   and every tape effect reads it. Retrigger, roll, reverser, shuffler and the varispeed effects (tape stop,
   backspin, scratch, slow) read it through two playheads: a head that jumps hands its old position to the second one, which

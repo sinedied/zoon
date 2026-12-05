@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62916,
-    "version": 6,
+    "version": 7,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
@@ -154,7 +154,7 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Gate plays the effect for its note. The others hold it to the next: retrig restarts it, mono carries on, loop repeats it every note length."
+        "text": "Gate plays the effect for its note. Retrig and mono hold it to the next: retrig restarts it, mono carries on."
       }
     },
     "keys": {
@@ -163,7 +163,7 @@
     },
     "notes": [
       {
-        "title": "p1 and p2 by effect",
+        "title": "Effects parameters",
         "text": "Lengths follow the tempo. Delay, reverse delay and comb ring out after a gate note.",
         "keys": true,
         "columns": ["p1", "p2"],
@@ -174,8 +174,8 @@
           ["chunk length", "darker or ping-pong, then echoes only"],
           ["rate", "chorus to flanger"],
           ["rate", "tremolo to auto-pan"],
-          ["hold, 1/2, 3/2 per side,  then silence", "edges: swell or release"],
-          ["4 models,  each bright to dark", "drive"],
+          ["hold, 1/2, 3/2 per side, then silence", "edges: swell or release"],
+          ["4 models, each bright to dark", "drive"],
           ["bits", "raw or smoothed rate"],
           ["frequency", "glide down or up"],
           ["feedback", "shift down or up"],

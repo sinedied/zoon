@@ -8,9 +8,8 @@
  *          gate    a key plays while its note lasts (the preset); echoes ring out after it
  *          retrig  a key latches its effect until the next note; every note restarts it (a new capture)
  *          mono    a key latches; a note asking for the effect playing carries it on, another switches
- *          loop    a key latches and restarts every N steps, N its note's length (1 to 64): on the sequencer's steps
- *                  while it plays, the tempo's while stopped; random draws again each cycle
- *          The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
+ *          The tape's dial has no loop (the drums' fourth): its quarter of the byte, from a preset or a project, plays
+ *          as gate. The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
  *          none, turning the dial to gate with no key held ends the effect.
  *
  *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24. A white key and the black
@@ -124,7 +123,7 @@ enum {
     T_FSHIFT, T_FILTER, T_RANDOM, T_SLOW, T_COUNT
 };
 enum { M_IDLE, M_ON, M_TAIL, M_OFF };       /* no effect; a note's; ringing out after it; fading to the dry signal */
-enum { PM_RETRIG, PM_MONO, PM_GATE, PM_LOOP };   /* the play modes: the tape's note style, params[17] >> 29 */
+enum { PM_RETRIG, PM_MONO, PM_GATE };   /* the play modes: the tape's note style, params[17] >> 29 */
 enum { Z_OVER, Z_DIST, Z_FUZZ, Z_FOLD };    /* the distortion's models, by P1's quarters */
 
 /* P1 zones, in ticks (24 per step: 6 = 1/64, 384 = a bar). */
@@ -248,8 +247,6 @@ typedef struct State {
     uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
     uint8_t pm;                         /* the play mode last block */
-    uint8_t loopn, lsteps, last_step;   /* loop: the note's length in steps (0 until released), the steps since the
-                                           cycle began, the sequencer's step last read */
     uint16_t lim;                       /* the limiter's gain reduction (Q15, 0: none) at the block's end */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
@@ -1457,7 +1454,7 @@ static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
  * 3/2 (a hold, then the next step's first half) on both sides, the same on the left side only (the right cut), on the
  * right only, then silence; steps from the note's start. A release counts as at the end of the step it falls in (within
  * a tick and a block of an edge: on it), so a 1/2 plays its step out and a 3/2 the next step's half; then closed, in
- * gate mode to that step's end (and the tracks pass), latched until the next note (loop: a note as long as its cycle).
+ * gate mode to that step's end (and the tracks pass), latched until the next note.
  * P2 the edges: hard (1 ms) at the centre; a swell to the left (at 0 rising over the whole window and falling over the
  * whole closed part); a release to the right (rising hard, falling over up to the closed part). Moving to another side
  * dips to the dry signal and switches there. */
@@ -1500,7 +1497,7 @@ static void gater_render(State *s, const Ctx *c, v2 *y)
     int z = g->zone, side = z >= 9 ? 0 : z >= 6 ? 2 : z >= 3, win = z >= 9 ? GW_SILENCE : z - 3 * side;
     uint32_t S = ticks(c, 24), H = S >> 1;
     if (S < 2 * BLOCK) S = 2 * BLOCK, H = BLOCK;
-    if (s->held || s->pm == PM_LOOP) {
+    if (s->held) {
         g->kend = GT_HELD;                                   /* held (again: mono carries on, the windows reopen) */
     } else if (g->kend == GT_HELD) {                         /* released: the end of its step */
         g->kend = g->sp <= (c->tick_q8 >> 8) + BLOCK ? g->k : g->k + 1u;
@@ -2454,9 +2451,6 @@ static const uint32_t *fade_table(int32_t f, int32_t df)
 /* vmix with the gain as a vector (both lanes g): vmix(a, b, g) = vmixv(a, b, vsplat(g)). */
 static inline v2 vmixv(v2 a, v2 b, v2 g) { return vadd(a, vshl(vmul(vsub(vhalf(b), vhalf(a)), g), 1)); }
 
-/* Two gains' high halves as a vector, (l >> 16, r >> 16) in one instruction. */
-static inline v2 vhigh(fract32 l, fract32 r) { return V(pack_hi((uint32_t)r, (uint32_t)l)); }
-
 /* A frame out as two Q31 samples, z a zero_reg(). The loops below walk pointers: GCC indexes their stack arrays by
  * recomputing the address before each access (a stall each on the Blackfin). */
 static inline void put(fract32 *out, v2 o, uint32_t z)
@@ -2709,41 +2703,14 @@ static __attribute__((noinline)) void limiter(State *s, const v2 *y, int32_t tri
 }
 
 /* The play mode and the notes, once per block (out of renderFX, whose inlined effects keep their registers): the
- * effect a note or loop's cycle asks for, or -1. pm: the play mode (lat: one that latches); step: in samples. */
-static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playing, uint32_t step, fract32 tp1,
-                                           fract32 tp2)
+ * effect a note asks for, or -1. pm: the play mode (lat: one that latches). */
+static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playing, fract32 tp1, fract32 tp2)
 {
-    int loop = pm == PM_LOOP && (s->mode == M_ON || s->rnd) && !s->pending;
-    int32_t g = s->trigger || loop ? s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0)) : 0;
-    if (pm == PM_LOOP && s->pm != PM_LOOP) {                 /* loop begins: its cycle from here */
-        s->lsteps = 0;
-        s->last_step = (uint8_t)g;
-        if (s->loopn) s->since = 0;
-    }
+    int32_t g = s->trigger ? s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0)) : 0;
     s->pm = (uint8_t)pm;
-    if (!s->held && !s->loopn) {                             /* released: its length in steps, rounded, 1 .. 64 */
-        uint32_t at = s->since < 64 * step ? s->since + (step >> 1) : 64 * step;
-        uint32_t n = opz_mul_u32_shr16(at, opz_div_one_by(step)) >> 15;
-        s->loopn = (uint8_t)(n < 1 ? 1 : n > 64 ? 64 : n);
-    }
-    int again = 0;                                           /* loop: the cycle's end, the note again */
-    if (loop && !s->trigger) {
-        if (!playing) {                                      /* stopped: the tempo's steps */
-            if (s->since >= (uint32_t)(s->lsteps + 1) * step) s->lsteps++;
-        } else if ((uint8_t)g != s->last_step && s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0))) {
-            s->lsteps++;                                     /* a step once its first tick has played (the counter */
-            s->last_step = (uint8_t)g;                       /* turns a tick early), with its notes */
-        }
-        if (s->loopn && s->lsteps >= s->loopn) {
-            uint32_t over = s->since - (uint32_t)s->loopn * step;   /* stopped: on the tempo's grid */
-            again = 1;
-            s->lsteps = 0;
-            s->since = !playing && over < BLOCK ? over : 0;
-        }
-    }
 
     /* a new note takes over at this block (its effect starts in renderFX, with the knobs) */
-    int req = -1, fire = again, key = s->key;
+    int req = -1, fire = 0, key = s->key;
     if (s->trigger) {
         key = s->next_key < OPZ_TABLE_KEYS_ROWS ? s->next_key : 0;
         int type = type_of(key);
@@ -2754,10 +2721,9 @@ static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playin
         s->stale = s->next_stale;
         s->trigger = 0;
         if (!cont || !lat) s->since = 0;                     /* latched: a resend or mono's carry-on goes on */
-        if (!cont) s->loopn = s->lsteps = 0, s->last_step = (uint8_t)g;
         fire = !cont;
     }
-    if (fire) {                                              /* a note, or loop's cycle */
+    if (fire) {                                              /* a note */
         int type = type_of(key);
         s->key = (uint8_t)key;
         s->rnd = type == T_RANDOM;
@@ -2830,16 +2796,17 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (s->tempo >> 23 != (uint32_t)bpm)                     /* its samples per tick, on a change only */
         s->tempo = (uint32_t)bpm << 23 | (uint32_t)opz_mul_q31(TICK_Q8_K, (fract32)opz_div_one_by((uint32_t)bpm));
     c.tick_q8 = s->tempo & 0x7fffffu;
-    uint32_t step = ticks(&c, 24), snap = (c.tick_q8 >> 8) + BLOCK;
+    uint32_t snap = (c.tick_q8 >> 8) + BLOCK;
 
-    /* ---- the play mode (the tape's note style): gate plays a key while its note lasts; retrig, mono and loop latch
-     * it until the next note (the first key latches no effect). Retrig restarts the effect on every note, mono carries
-     * on when the note asks for the effect playing, loop also restarts it every N steps, N the note's length ---- */
-    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29), lat = pm != PM_GATE;
+    /* ---- the play mode (the tape's note style): gate plays a key while its note lasts; retrig and mono latch it
+     * until the next note (the first key latches no effect). Retrig restarts the effect on every note, mono carries
+     * on when the note asks for the effect playing. The top quarter (the drums' loop, not on the tape's dial): gate ---- */
+    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29);
+    if (pm > PM_GATE) pm = PM_GATE;
+    int lat = pm != PM_GATE;
     fract32 tp1 = opz_param_q31(params[OPZ_P_P1]), tp2 = opz_param_q31(params[OPZ_P_P2]);
     int req = -1;
-    if (s->trigger || pm == PM_LOOP || pm != s->pm || (!s->held && !s->loopn))   /* else nothing to do */
-        req = notes(s, pm, lat, playing, step, tp1, tp2);
+    if (s->trigger || pm != s->pm) req = notes(s, pm, lat, playing, tp1, tp2);   /* else nothing to do */
     if (s->stale && s->since >= snap) s->stale = 0;
     if (s->rnd && !s->held && !lat) s->rnd = 0;
 
