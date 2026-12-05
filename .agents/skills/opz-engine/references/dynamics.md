@@ -31,6 +31,10 @@ heard in the lab or on the OP-Z, the same in `otoh` (808) and `nioh` (909); thei
 - **Never scale by 1/level when that level can cancel.** otoh's kick harmonics were set relative to the hit's swing
   (× 1/swing): on a ring the new swing cancelled, they reached ×8 on 16-bit squares of 0–2 LSB, a bit reducer's
   staircase (otoh v11). Bound such a gain by the level a lone hit would have.
+- **Every part of a voice at the same precision.** otoh v5 made its kick's fundamental 32-bit but computed its 2nd and
+  3rd harmonics from the resonator's 16-bit halves: in a tail they stopped decaying, a constant staircase 45–55 dB
+  under the fundamental that the compressor raised (still heard in the lab after v10). Compute such a part from the
+  state raised to its headroom (k octaves) and add it back shifted down (2k, 3k): otoh v12.
 
 ## Compressors and limiters
 
@@ -76,5 +80,10 @@ heard in the lab or on the OP-Z, the same in `otoh` (808) and `nioh` (909); thei
     (otoh's noise transient: Attack 0).
 - **Judge in absolute dBFS, at the level the chain can lift it:** otoh v5's tail grit, hard to hear in the lab, was
   plain on the OP-Z, more so with push on master at full. Under about −80 dBFS, per-block ratios are rounding noise.
+- **Measure a tail's harmonics, not only its roughness:** a fit residual (cubic over 9 samples) misses a staircase
+  interpolated from a quarter rate; a spectrum does (Blackman-Harris over 0.5 s: the 2nd, 3rd and everything above,
+  under the fundamental, against a build with that part off).
+- **Listening files at one gain, never clipped:** normalise the set to its loudest at −1 dBFS. otoh's were the host's
+  output × 3 clipped at full scale: every hit distorted, and two decisions were made on them.
 - **Prototype variants side by side** (a define each), choose by the numbers, then ask for an **independent review**
   of the dynamics code (otoh v8: three real edge cases).
