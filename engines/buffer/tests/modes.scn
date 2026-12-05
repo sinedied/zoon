@@ -1,7 +1,8 @@
-# buffer's play modes (the tape's note style, byte 17: 0 retrig, 96 mono, 160 gate). Retrig: the reverser (G4)
-# latches after its one-step note, until the first key (F3) latches no effect. Mono: the distortion (C4) struck twice
-# carries on; the dial turned to gate with no key held ends it, then a gate note plays only while it lasts. The top
-# quarter (224: the drums' loop, not on the tape's dial) plays as gate: the tape stop (A4), two steps, then nothing.
+# buffer's play modes (the tape's note style, byte 17 in thirds as the dial's LED: 0-85 retrig, 86-170 mono, 171-255
+# gate). Retrig (0): the reverser (G4) latches after its one-step note, until the first key (F3) latches no effect. Mono
+# (150, gate in the drums' quarters): the distortion (C4) struck twice carries on; the dial turned to gate (255) with no
+# key held ends it, then a gate note plays only while it lasts; 180 (the drums' loop) is gate too: the tape stop (A4),
+# two steps, then nothing.
 tempo 120
 steps 40
 tail 0.5
@@ -10,12 +11,12 @@ input saw 110 0.4
 preset 128 128 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 0
 note 1 67 1 100
 note 8 53 1 100
-param note_style 96 16
+param note_style 150 16
 note 17 60 1 100
 note 19 60 1 100
-param note_style 160 24
+param note_style 255 24
 note 26 60 2 100
-param note_style 224 32
+param note_style 180 32
 param p1 0 32
 note 33 69 2 100
 expect ducker 2.2 8 0.99 1

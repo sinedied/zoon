@@ -9,7 +9,7 @@ tail 0
 track tape
 tape lead
 input saw 110 0.6
-preset 128 64 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
+preset 128 64 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 255
 note 1 55 28 100
 expect ducker 3 28 0.99 1
 expect sound 2 40

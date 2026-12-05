@@ -11,10 +11,10 @@ and the first key) the marked tracks pass untouched.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 7 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end; v7: no loop mode, the tape's dial has three) |
+| Plug id | 62916, version 8 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end; v7: no loop mode, the tape's dial has three; v8: the play modes in thirds, as the dial's LED) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
-| Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono** (below; the tape's dial has no loop, the drums' fourth: that quarter of the byte, from a preset or a project, plays as gate). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
+| Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **retrig** (0–85), **mono** (86–170), **gate** (171–255, the preset: 255), in thirds as the dial's LED shows them (below; no loop on the tape). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
 | P1, P2 | per key, below. Lengths are synced to the tempo (16ths, triplets T, dotted); a P1 or P2 step lock gives each step its own |
 | Level | **blend** while an effect plays, a crossfade from the marked tracks to the effect: 0 the tracks as without tape, 255 only the effect (not the effect's volume: the tracks fade out as it rises). It is the tape **ducker**: buffer takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and buffer returns nothing. The delay, reverse delay, comb and modulation keep the signal in their effect (a comb or a chorus is its mix with the signal); the delays' P2 ends take it out: only the repeats. The dry signal and the effect are mixed before the bus's soft clip, as one signal: at any level the mix stays under full scale |
 | Pan | the return's left/right balance (TE's law) |
@@ -111,7 +111,7 @@ the dry loudness).
 
 Preset ([presets.json](presets.json)): `buffer`, slot 0 index 0 (the only one the OP-Z applies on the tape): P1 128,
 P2 128 (the centre: every effect's middle setting), pan 128, level 255 (only the effect while one plays), play mode
-gate (160).
+gate (255).
 
 Tests ([tests/](tests/)): `basic` (retrigger, delay with its tail, tape stop, the dry signal between), `tape` (the 11
 tape effects of the upper octave), `echoes` (modulation, delay, reverse delay and comb, with their tails), `processors` (the 7
@@ -123,7 +123,7 @@ sequencer stopped), `extremes` (every key with P1 and P2 at 0, then 255, back to
 lengths), `fast` (200 BPM, the shortest), `knobs` (knobs turned while effects play: the delay's time, modulation
 and the filter's sweep across P2's centre, the tape stop's length, distortion through its four models, lofi's bits),
 `modes` (retrig latching the reverser until F, mono carrying the distortion on, the dial to gate ending it, a gate
-note, the drums' loop byte playing the tape stop as gate) and `latched` (the stretcher, freeze and retrigger latched
+note, mono at 150 and gate at 180 to check the thirds) and `latched` (the stretcher, freeze and retrigger latched
 for 5–15 s, then random latched with the sequencer stopped), `slowdown` (slow at once, over a
 beat, two octaves down, then latched 15 s through its jumps back to live), `djfilter` (the static filter latched,
 P2 from the low-pass through the centre to the high-pass, then a sweep from there) and `sides` (v3's two-sided P2s,
@@ -150,11 +150,11 @@ grid: put keys on steps, their length is the effect's (gate).
   the effect over two blocks (2.9 ms, a smoothstep). A release crossfades back to the dry signal, then ramps the
   ducker to 0. A different key fades the playing effect out the same way first (latency: two blocks); the same key
   restarts in place.
-- **The play modes** read the tape's byte 17 every block (`params[17] >> 29`, the zones of TE's drum sampler).
+- **The play modes** read the tape's byte 17 every block, in thirds as the dial's LED shows them (the synths' note
+  style's: 0–85, 86–170, 171–255; up to v7 the drums' quarters, which turned the LED's mono into gate).
   Gate releases the effect with its note; retrig and mono skip the release, so the effect stays until the next note.
-  Mono turns a note for the effect playing into a carry-on (as the OS's resend of a held note). The top quarter
-  (`>> 29` = 3, the drums' loop) plays as gate. Up to v6 it was a loop mode (the key again every N steps), which the
-  tape's dial never selects.
+  Mono turns a note for the effect playing into a carry-on (as the OS's resend of a held note). Up to v6 there was a
+  loop mode (the key again every N steps), which the tape's dial doesn't offer.
 - **The tape ring** records the marked tracks all the time (1 MB: 2¹⁸ frames, 5.9 s, both channels in a word, Q15)
   and every tape effect reads it. Retrigger, roll, reverser, shuffler and the varispeed effects (tape stop,
   backspin, scratch, slow) read it through two playheads: a head that jumps hands its old position to the second one, which

@@ -3,13 +3,12 @@
  * the tracks marked for tape (live, or a note on the tape's 16-step sequencer: its step and length), and P1/P2 mean
  * what that effect needs. With no effect the marked tracks pass untouched: the default, and the first key's.
  *
- *   play mode, the tape's note style (hold track + blue dial, params[17] >> 29, as TE's drum sampler reads it; nothing
- *          else reads it on the tape):
+ *   play mode, the tape's note style (hold track + blue dial, params[17]'s byte in thirds as the dial's LED shows them,
+ *          the synths' note style's: 0-85, 86-170, 171-255; nothing else reads it on the tape):
  *          gate    a key plays while its note lasts (the preset); echoes ring out after it
  *          retrig  a key latches its effect until the next note; every note restarts it (a new capture)
  *          mono    a key latches; a note asking for the effect playing carries it on, another switches
- *          The tape's dial has no loop (the drums' fourth): its quarter of the byte, from a preset or a project, plays
- *          as gate. The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
+ *          The latched key lives in the state: buffer starts with no effect (picked, restarted), the first key latches
  *          none, turning the dial to gate with no key held ends the effect.
  *
  *   keys   one row each in the "keys" table (type, chance, gain); key = (note - 53) mod 24. A white key and the black
@@ -123,7 +122,7 @@ enum {
     T_FSHIFT, T_FILTER, T_RANDOM, T_SLOW, T_COUNT
 };
 enum { M_IDLE, M_ON, M_TAIL, M_OFF };       /* no effect; a note's; ringing out after it; fading to the dry signal */
-enum { PM_RETRIG, PM_MONO, PM_GATE };   /* the play modes: the tape's note style, params[17] >> 29 */
+enum { PM_RETRIG, PM_MONO, PM_GATE };   /* the play modes: the tape's note style, params[17]'s byte in thirds */
 enum { Z_OVER, Z_DIST, Z_FUZZ, Z_FOLD };    /* the distortion's models, by P1's quarters */
 
 /* P1 zones, in ticks (24 per step: 6 = 1/64, 384 = a bar). */
@@ -911,7 +910,7 @@ static int32_t send_step(State *s)
 static int32_t fb_ramp(int32_t *fb, int32_t to, int32_t *step)
 {
     int32_t f = *fb, d = ((to >> 1) - (f >> 1)) >> 5;
-    *fb = f + d * BLOCK;
+    *fb = (int32_t)((uint32_t)f + (uint32_t)d * BLOCK);    /* d x 64 alone may not fit (-1 to 1): the sum does */
     *step = d;
     return f;
 }
@@ -2800,10 +2799,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* ---- the play mode (the tape's note style): gate plays a key while its note lasts; retrig and mono latch it
      * until the next note (the first key latches no effect). Retrig restarts the effect on every note, mono carries
-     * on when the note asks for the effect playing. The top quarter (the drums' loop, not on the tape's dial): gate ---- */
-    int pm = (int)(params[OPZ_P_NOTE_STYLE] >> 29);
-    if (pm > PM_GATE) pm = PM_GATE;
-    int lat = pm != PM_GATE;
+     * on when the note asks for the effect playing. The byte in thirds, as the dial's LED (the synths' note style) ---- */
+    uint32_t ns = params[OPZ_P_NOTE_STYLE] >> 23;
+    int pm = ns < 86 ? PM_RETRIG : ns < 171 ? PM_MONO : PM_GATE, lat = pm != PM_GATE;
     fract32 tp1 = opz_param_q31(params[OPZ_P_P1]), tp2 = opz_param_q31(params[OPZ_P_P2]);
     int req = -1;
     if (s->trigger || pm != s->pm) req = notes(s, pm, lat, playing, tp1, tp2);   /* else nothing to do */

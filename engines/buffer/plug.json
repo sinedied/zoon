@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62916,
-    "version": 7,
+    "version": 8,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
