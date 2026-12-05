@@ -1,7 +1,8 @@
-# otoh: humanize (the portamento byte). Every sound of page 0 twice at portamento 0 (each pair the 808's hit, but for
-# its free noise), then at 128 and 255 (each hit a little off in pitch, level, decay and tone: at 255 +-50 cents,
-# +-3 dB, +-16 of 255 on Decay and P2), plain and fully accented (an accented hit is only ever quieter); the boom page
-# and a reversed kick (its length kept); then a held snare and a closed hat rolling at 1/32, each repeat drawn anew.
+# otoh: humanize (the octave page two presses up: the kit, each hit a little off). Every sound of page 0 twice (each
+# pair the 808's hit, but for its free noise), then the same keys twice on page +2 (each hit a little off in pitch,
+# level, decay and tone: at the humanize tweak's 255 +-50 cents, +-3 dB, +-16 of 255 on Decay and P2), then page +2's
+# plain and fully accented keys (an accented hit is only ever quieter), the boom page (never humanized) and a reversed
+# kick (its length kept); then a held snare and a closed hat rolling at 1/32 on page +2, each repeat drawn anew.
 tempo 120
 steps 152
 tail 2.0
@@ -22,48 +23,46 @@ note 20 F4 1 100
 note 22 F4 1 100
 note 24 A4 1 100
 note 26 A4 1 100
-param portamento 128 28
-note 32 F3 1 100
-note 34 F3 1 100
-note 36 G3 1 100
-note 38 G3 1 100
-note 40 A3 1 100
-note 42 A3 1 100
-note 44 D4 1 100
-note 46 D4 1 100
-note 48 E4 1 100
-note 50 E4 1 100
-note 52 F4 1 100
-note 54 F4 1 100
-note 56 A4 1 100
-note 58 A4 1 100
-param portamento 255 60
-note 64 F3 1 100
-note 66 F3 1 100
-note 68 Gb3 1 100
-note 70 Gb3 1 100
-note 72 G3 1 100
-note 74 Ab3 1 100
-note 76 A3 1 100
-note 78 Bb3 1 100
-note 80 D4 1 100
-note 82 Eb4 1 100
-note 84 E4 1 100
-note 86 Db5 1 100
-note 88 F4 1 100
-note 90 G4 1 127
-note 92 A4 1 100
-note 94 B4 1 100
-note 96 C5 1 100
-note 98 C5 1 100
+note 32 F7 1 100
+note 34 F7 1 100
+note 36 G7 1 100
+note 38 G7 1 100
+note 40 A7 1 100
+note 42 A7 1 100
+note 44 D8 1 100
+note 46 D8 1 100
+note 48 E8 1 100
+note 50 E8 1 100
+note 52 F8 1 100
+note 54 F8 1 100
+note 56 A8 1 100
+note 58 A8 1 100
+note 64 F7 1 100
+note 66 F7 1 100
+note 68 Gb7 1 100
+note 70 Gb7 1 100
+note 72 G7 1 100
+note 74 Ab7 1 100
+note 76 A7 1 100
+note 78 Bb7 1 100
+note 80 D8 1 100
+note 82 Eb8 1 100
+note 84 E8 1 100
+note 86 Db9 1 100
+note 88 F8 1 100
+note 90 G8 1 127
+note 92 A8 1 100
+note 94 B8 1 100
+note 96 C9 1 100
+note 98 C9 1 100
 note 100 29 1 100
 note 102 41 1 100
 param decay 32 103
-note 104 E5 4 100
+note 104 E9 4 100
 param decay 160 110
 param note_style 224 112
-note 112 G3 8 100
-note 128 B4 8 100
+note 112 G7 8 100
+note 128 B8 8 100
 param note_style 0 140
 expect sound 0 1
 expect sound 64 65

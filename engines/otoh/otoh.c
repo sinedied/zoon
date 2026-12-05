@@ -1,5 +1,5 @@
 /*
- * otoh — a TR-808 kit for the OP-Z's drum tracks (kick, snare, perc, sample): the 808's sixteen sounds on three
+ * otoh — a TR-808 kit for the OP-Z's drum tracks (kick, snare, perc, sample): the 808's sixteen sounds on four
  * octave pages, laid out as nioh lays out the 909: the sounds on the white keys in the panel's order, their accented
  * hits on the black keys, a pitched 808 boom and two reversed kicks.
  *
@@ -7,8 +7,10 @@
  *            white key on its left fully accented (C#5 the clap, D#5 the closed hat); C5 the boom (an 808 kick
  *            pitched in semitones), D5 the boom reversed, E5 the BD reversed (its click on a step)
  *   page +1  the 808's switches flipped: LT, MT, HT, RS and CP play LC, MC, HC, CL and MA; the rest as on page 0
+ *   page +2  the kit humanized: page 0's keys, each hit a little off, drawn anew (at the humanize tweak's 255 pitch
+ *            +-50 cents, level +-3 dB, Decay and P2 +-16 of 255)
  *   page -1  the boom, chromatic: the 24 keys play it at their MIDI pitch, F1 .. E3
- *   (pages +2 and -2 fold onto +1 and -1)
+ *   (page -2 folds onto -1, the notes above page +2 onto +2)
  *   P1       tune: BD's pitch, SD's resonators, the toms' and congas' TUNING, the others' pitch (extras); the boom in
  *            semitones
  *   P2       the 808's TONE (BD, SD, CY); a tone on the others (extras); the boom's sweep
@@ -20,8 +22,6 @@
  *            track's default (255, the OS's fallback) is the 808's full accent
  *   release  0 the clean 808 (the OS's fallback); 1 .. 128 a compressor that keeps each hit's peak; 129 .. 255 a
  *            drive, warm then crunchy
- *   portamento  humanize: 0 every hit as the 808 plays it; up, each hit a little off, drawn anew (at 255 pitch
- *            +-50 cents, level +-3 dB, Decay and P2 +-16 of 255)
  *
  * Velocity is the accent: up to 100 (the OP-Z's step default) a plain hit, quieter below; 100 .. 127 a growing
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 808's.
@@ -368,8 +368,8 @@ typedef struct State {
     int8_t p_page;
     uint8_t note, p_note;   /* the hit's note and the next one's (onNoteOff names the note it ends) */
     uint8_t off;            /* onNoteOff came for this hit */
-    int16_t hst, hdec, htone; /* the hit's humanize draws (the portamento dial): pitch (Q8 semitones), Decay's and P2's
-                               * dial offsets */
+    int16_t hst, hdec, htone; /* the hit's humanize draws (page +2): pitch (Q8 semitones), Decay's and P2's dial
+                               * offsets */
     uint16_t hlev;          /* and its level (Q14; 0: none) */
     int16_t fl0;            /* the level an end's fade started from (Q15; 0: none): its S-curve's start */
     int16_t rlag;           /* a roll in the loop mode: how late this repeat started (samples; a reversed kick: after
@@ -423,7 +423,8 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 }
 
 /* A hit: only notes what it is; render starts it on its next block (render can run while this is half done). The
- * octave pages: 0 the kit, +1 its switched sounds, -1 the boom chromatic (+-2 fold onto +-1). */
+ * octave pages: 0 the kit, +1 its switched sounds, +2 the kit humanized, -1 the boom chromatic (-2 folds onto -1, the
+ * notes above page +2 onto +2). */
 __attribute__((optimize("Os"))) void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)params;
@@ -437,8 +438,8 @@ __attribute__((optimize("Os"))) void onNoteOn(int note, uint8_t velocity, void *
 #ifdef OTOH_FORCE_PAGE
     page = OTOH_FORCE_PAGE;
 #endif
-    page = page < 0 ? -1 : page > 0 ? 1 : 0;
-    int32_t sound = page ? opz_table(KIT, rel, ALT) : opz_table(KIT, rel, SOUND);
+    page = page < 0 ? -1 : page > 2 ? 2 : page;
+    int32_t sound = page == 1 ? opz_table(KIT, rel, ALT) : opz_table(KIT, rel, SOUND);
     sound = page < 0 ? BOOM : clampi(sound, 0, SOUNDS - 1);
     if (page >= 0 && opz_table(KIT, rel, CHOKE) == CHOKE_CLOSED) s_choke[s->track & 15u]++;
     s->p_sound = (uint8_t)sound;
@@ -4896,8 +4897,8 @@ static const uint32_t *hu_params(const State *s, const uint32_t *params)
     return pp;
 }
 
-/* Humanize (the portamento dial a, 0 .. 65535): the hit's offsets, drawn from its seed, triangular (small ones the
- * likeliest) and as wide as the dial; at 255 pitch +-50 cents, level +-3 dB (an accented hit only quieter: its peaks
+/* Humanize (page +2; a, 0 .. 65535: the humanize tweak): the hit's offsets, drawn from its seed, triangular (small
+ * ones the likeliest) and as wide as a; at 255 pitch +-50 cents, level +-3 dB (an accented hit only quieter: its peaks
  * are the kit's loudest), Decay and P2 +-16 of 255 (not the reversed kicks' length: their click stays on its step). */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void hu_draw(State *s, int32_t a)
 {
@@ -4965,7 +4966,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->accent = forced ? OPZ_ONE : v > 100 ? (fract32)((v > 127 ? 27 : v - 100) * 79536431u) : 0;   /* / 27 */
     s->vel = forced || v >= 100 ? OPZ_ONE : (fract32)(v * 21474836u);                               /* / 100 */
     s->acc = opz_mul_q31(s->accent, opz_param_q31(params[OPZ_P_SUSTAIN]));
-    hu_draw(s, dial(params[OPZ_P_PORTAMENTO]));
+    hu_draw(s, page == 2 ? clampi(opz_tweak(OPZ_TWEAK_HUMANIZE), 0, 255) * 257 : 0);
     params = hu_params(s, params);
 
     /* the attack dial: up to 128 a fade-in (0 .. 100 ms); above, none, but the metal swells in reversed and the others

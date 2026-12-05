@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "Legendary drum machine, with some extra booming.",
   "memoryslot": 6,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62909,
-    "version": 4,
+    "version": 5,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
@@ -67,15 +67,11 @@
       "note_style": {
         "name": "play mode",
         "text": "Loop mode rolls held keys."
-      },
-      "portamento": {
-        "name": "humanize",
-        "text": "Add drift in pitch, level, decay and tone to each hit."
       }
     },
     "keys": {
       "name": "sound",
-      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas. Octave down: a chromatic boom."
+      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves, maracas; twice: humanized kit. Octave down: a chromatic boom."
     }
   },
   "tweaks": [
@@ -120,6 +116,13 @@
       "max": 4,
       "labels": ["1/16", "1/24", "1/32", "1/48", "1/64"],
       "description": "the loop play mode's rolls: a held key repeats at the tempo"
+    },
+    {
+      "name": "humanize",
+      "default": 255,
+      "min": 0,
+      "max": 255,
+      "description": "how far page +2's hits stray, each drawn anew (triangular: small ones the likeliest): at 255 pitch ±50 cents, level ±3 dB, Decay and P2 ±16 of 255"
     },
     {
       "name": "silence",
