@@ -32,7 +32,7 @@ the arp track 14–17 are the lead's words), note style (17).
 |---|---|---|---|---|
 | **Green page** | attack, decay, sustain, release knobs; step locks; LFO attack target | `params[2..5]`, any meaning: the AHD envelope only takes the landmarks the engine computes (`opz_ahd_layout` is one choice) | [code] | none; the voice must still reach stage 0. The OP-Z still labels them A/D/S/R; only the attack knob can be LFO'd |
 | **Portamento** | hold track + red dial (the track's LED changes colour) | **nothing**: `params[12]` stays 0 on a drum track, whatever the dial | [proven] (param_probe v8, 2026-12-05: key 1 held at byte 0) | dead on drums: a per-hit control fits an octave page (otoh's humanize, page +2) |
-| **Note style** | hold track + blue dial: retrig, mono, gate, loop | `params[17]`: the OS acts only on mono (64–127, voicing); gate and loop are the engine's | [code], [manual] | a 3-way switch (mono also changes voicing); `allow host`. Unknown: the exact bytes |
+| **Note style** | hold track + blue dial: retrig, mono, gate, loop | `params[17]`: the OS acts only on mono (64–127, voicing); gate and loop are the engine's; the dial turns through the bytes and its LED shows quarters (`(4 × byte) >> 8`) | [code `0x801252c8`], [manual] | a 3-way switch (mono also changes voicing); `allow host` |
 | **Note-off** | note length (a step's length) with note style gate | `onNoteOff`, or the gate byte (`+0x14`); the AHD envelope ignores note-off | [code] gate byte | gated hits. Unknown on the OP-Z: which one arrives |
 | **Octave pages** | octave keys: notes move 24 per press | `octave = floor((note − 53) / 24)`: a bank or model selector | [code] | ±2 keeps notes in MIDI 5–124: **5 pages**; ±3/±4 give notes outside 0–127 (Q-35): fold them |
 | **Filter page** (flag `0x04`) | as synths | `params[8]`, `[9]` | [code], Q-08 | as synths |
@@ -79,7 +79,7 @@ FX1, FX2, pan, level (keep pan and level as balance and level; the OS filter run
 | **Notes as control** | keys and the tape's own sequencer steps (saved with the pattern) | `onNoteOn`/`onNoteOff`; ignore notes above 127 (255 = plug selected) | [code] | the natural route for modes and triggers; no state needed across restarts |
 | **FX timing** | as FX, index 10 | `OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, 10)`, saved per pattern | [code] | TE's tape uses it as loop length |
 | **Pitch bend** | as FX | as FX | [code] | as FX |
-| **Play mode** (note style) | hold track + blue dial: retrig, mono, gate, loop (as drums) | `params[17] >> 29` (0 retrig, 1 mono, 2 gate, 3 loop, as TE's drum sampler); neither the OS nor TE's tape reads it on the tape | [code], the dial [proven]; that the dial writes byte 17: [inferred] | a 4-way switch saved with the pattern, set by the preset; `allow host` (`engines/orbit`) |
+| **Play mode** (note style) | hold track + blue dial: retrig, mono, gate (no loop on the tape) | `params[17]`, in thirds as the OS lights the dial's LED: `((params[17] >> 23) * 3) >> 8` = 0 retrig (0–85), 1 mono (86–170), 2 gate (171–255), not the drums' `>> 29` quarters; neither the OS nor TE's tape reads it on the tape | three modes [proven, 2026-12-05]; the LED's thirds [code `0x801252c8`]; that the dial writes byte 17: [inferred] | a 3-way switch saved with the pattern, set by the preset; `allow host` (`engines/gater`, `engines/buffer`) |
 | **Dry level** | hold track + red dial | `params[12]`: TE's tape reads it as its dry level | [manual], [code] | the OS's elsewhere: keep its meaning |
 | **Preset-only bytes** | the plug's preset | `params[2..5]`, `[13..16]` | [code] | as FX |
 

@@ -220,9 +220,10 @@ point at missing plugs [inferred]; the cleanup must run before the final map.
    than a step: the sequencer's default step duration sets it [proven, 2026-11-23]. Does a note's gate end where the
    sequencer ends the note, and do holds on consecutive steps (same key) join with no gap (the note-off and next
    note-on order at a step's edge)? Is the mirrored upper octave easy to play?
-   The play mode (hold tape + the blue dial) reaches gater (that the dial writes byte 17 is inferred): mono (the
-   preset) cuts the marked tracks while no note plays and the sequencer runs (they pass while it is stopped), retrig
-   lets them through, gate ducks them on each window, loop plays each step by chance; turning it causes no click. With
+   The play mode (hold tape + the blue dial: three modes, no loop [proven, 2026-12-05]) reaches gater (that the dial
+   writes byte 17 is inferred), each mode where its LED shows it (thirds, gater v18): green retrig lets the marked
+   tracks through, blue mono (the preset) cuts them while no note plays and the sequencer runs (they pass while it is
+   stopped), yellow gate ducks them on each window; turning it causes no click. With
    P2 right of its centre each window opens hard and releases over the closed part after it. The reverse rises
    and cuts without a click; the tremolo waves smoothly, one cycle a step.
 6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
@@ -252,7 +253,7 @@ otherwise; one change at a time.
 | # | Do | Expect | Settles |
 |---|---|---|---|
 | 1 | key 1 (F); hold track + red dial (portamento) 0 → 100 % while it rings; then a pattern with the portamento step component (glide 1 … 8) on key 1 steps | the tone follows the dial (0 → byte 0 … 100 % → 255) at once; with the component, note whether each step's tone moves | portamento; whether the step component writes byte 12. **[proven 2026-12-05, v8]: the dial (its LED changes colour) leaves the tone at 110 Hz, byte 0: a drum engine never gets byte 12**; the step component untried |
-| 2 | key 2 (F♯); hold track + blue dial through retrig, mono, gate, loop | four distinct bytes; write each down (mono expected 64–127) | note style's bytes |
+| 2 | key 2 (F♯); hold track + blue dial through retrig, mono, gate, loop | the tone follows the dial through the bytes (no detents [code `0x801252c8`]); write down the byte where the LED turns blue, yellow and red (expected 64, 128, 192: `(4 × byte) >> 8`) | note style's bytes |
 | 3 | key 5 (A) held 1 s then released, in each note style; then a sequenced step with a long note length | 440 Hz while held; on release 220 Hz (`onNoteOff` came) or 330 Hz (only the gate byte cleared) or no change | note-off per style |
 | 4 | key 3 (G) on steps with the velocity step component −4 … +3 and random; MIDI velocities 1, 64, 127 | byte = 2 × velocity; write down the velocities (expected 4, 8, 16, 32, 64, the step's own 100, 108, 114, 120, 127) | velocity |
 | 5 | key 4 (G♯) at every octave from −4 to +4 | byte = note + 64 = 120 + 24·octave (24, 48 … 216) if every page is delivered; below 64 or above 191 = a note outside MIDI 0–127 (Q-35); silence = dropped | octave pages |

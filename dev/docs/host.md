@@ -644,7 +644,9 @@ effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R
 - **Hold track + a dial** sets track-wide bytes on the tape too: the red dial **byte 12, the dry level** [manual];
   the blue dial the **note style**, byte 17, which on the tape offers three of the drums' four: retrig, mono, gate,
   **no loop**, its LED in **thirds** (0–85, 86–170, 171–255, the synths' note-style zones) [heard on a device, 2026-12:
-  the drums' quarters didn't match the LED; a note of 2026-11 said four modes]. The dial turns through the bytes.
+  the drums' quarters didn't match the LED; a note of 2026-11 said four modes]. The dial turns through the bytes (no
+  detents) and the OS lights its LED with `(n × byte 17) >> 8`: n = 4 on the drum tracks (0–3), 3 on every other
+  track, the tape included [code: the hold-track page's dials, `FUN_801251d4`, `0x801252c8`].
   Neither the OS (byte 17 only allocates instrument voices) nor TE's tape reads byte 17 there, so it is a free 3-way
   switch, saved with the pattern and set by the preset; it reaches `renderFX` in `params[17]` (the tape gets all 18
   smoothed words) [code]. TE's drum sampler reads its play mode as `params[17] >> 29`: 0 retrig, 1 mono, 2 gate,

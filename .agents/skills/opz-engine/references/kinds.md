@@ -128,8 +128,8 @@ on a broken rule.
     tape), filter, resonance; FX1 send, FX2 send, pan, level. No envelope or LFO page: bytes 2–5 and 13–16 come only
     from the preset. Hold track + the blue dial sets byte 17, the play mode: retrig, mono, gate (no loop on the tape,
     unlike the drums), which nothing else reads on the tape: a 3-way switch in thirds as its LED shows them
-    (`params[17] >> 23`: 0–85, 86–170, 171–255; not the drums' `>> 29` quarters; `engines/buffer`); the red dial byte
-    12, the dry level.
+    (`((params[17] >> 23) * 3) >> 8`, as the OS lights the LED: 0–85, 86–170, 171–255; not the drums' `>> 29`
+    quarters; `engines/gater`, `engines/buffer`); the red dial byte 12, the dry level.
   - **Add or replace:** the return is added to the mix. To replace the marked tracks, set the **ducker**
     (`sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), v)`, Q31): their dry signal and FX sends × (1 − v),
     from the **next** block, constant over it. Output `in × e × …` with `e` the value you set one block earlier and
