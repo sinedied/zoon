@@ -13,7 +13,7 @@ above A2)`.
 
 | Key (and key + 12) | Source | Byte |
 |---|---|---|
-| 1 (F) | portamento word, `params[12]` (hold track + red dial; the portamento step component) | the byte |
+| 1 (F) | portamento word, `params[12]` (hold track + red dial; the portamento step component) | the byte; on the OP-Z it stays 0 whatever the dial [proven 2026-12-05, v8] |
 | 2 (F♯) | note style word, `params[17]` (hold track + blue dial: retrig, mono, gate, loop) | the byte |
 | 3 (G) | velocity (the velocity step component, MIDI) | 2 × velocity |
 | 4 (G♯) | the raw note number (octave presses) | note + 64 (below 64 or above 191: outside MIDI 0–127) |

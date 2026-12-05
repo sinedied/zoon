@@ -88,7 +88,7 @@ on a broken rule.
 - Use the AHD envelope (`cb->updateParametersAHD`, positions in frames); note-off is ignored, the voice ends when the
   envelope does.
 - The green page is the engine's: the drum envelope only takes the landmarks the engine computes, so attack…release
-  may mean anything (`opz_ahd_layout` is one choice). More free routes (portamento, velocity, octave pages):
+  may mean anything (`opz_ahd_layout` is one choice). More free routes (velocity, octave pages, play modes; not portamento):
   [extra-params.md](extra-params.md).
 - Level, pan and velocity as synths, with `opz_voice_gains(..., OPZ_ONE, ...)` (no key tracking: `pitch` is the
   unity rate).

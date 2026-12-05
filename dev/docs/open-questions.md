@@ -251,7 +251,7 @@ otherwise; one change at a time.
 
 | # | Do | Expect | Settles |
 |---|---|---|---|
-| 1 | key 1 (F); hold track + red dial (portamento) 0 → 100 % while it rings; then a pattern with the portamento step component (glide 1 … 8) on key 1 steps | the tone follows the dial (0 → byte 0 … 100 % → 255) at once; with the component, note whether each step's tone moves | portamento; whether the step component writes byte 12 |
+| 1 | key 1 (F); hold track + red dial (portamento) 0 → 100 % while it rings; then a pattern with the portamento step component (glide 1 … 8) on key 1 steps | the tone follows the dial (0 → byte 0 … 100 % → 255) at once; with the component, note whether each step's tone moves | portamento; whether the step component writes byte 12. **[proven 2026-12-05, v8]: the dial (its LED changes colour) leaves the tone at 110 Hz, byte 0: a drum engine never gets byte 12**; the step component untried |
 | 2 | key 2 (F♯); hold track + blue dial through retrig, mono, gate, loop | four distinct bytes; write each down (mono expected 64–127) | note style's bytes |
 | 3 | key 5 (A) held 1 s then released, in each note style; then a sequenced step with a long note length | 440 Hz while held; on release 220 Hz (`onNoteOff` came) or 330 Hz (only the gate byte cleared) or no change | note-off per style |
 | 4 | key 3 (G) on steps with the velocity step component −4 … +3 and random; MIDI velocities 1, 64, 127 | byte = 2 × velocity; write down the velocities (expected 4, 8, 16, 32, 64, the step's own 100, 108, 114, 120, 127) | velocity |
@@ -263,6 +263,8 @@ otherwise; one change at a time.
 | 10 | key 10 (D) at 90 and 150 BPM, stopped then playing | byte = BPM; while playing, a click every sixteenth | sequencer clock |
 
 Rollback: pick another sound in the slot; the probe stays installed as the shared test engine.
+
+Run so far: item 1 (2026-12-05, `param_probe` v8 on the kick track); items 2–10 open.
 
 ### 9. An effect on master (H-R1: proven with `push` v1, 2026-11-24; run it for each new master effect)
 

@@ -31,7 +31,7 @@ the arp track 14–17 are the lead's words), note style (17).
 | Route | How the user reaches it | What the engine reads | Evidence | Cost, risk |
 |---|---|---|---|---|
 | **Green page** | attack, decay, sustain, release knobs; step locks; LFO attack target | `params[2..5]`, any meaning: the AHD envelope only takes the landmarks the engine computes (`opz_ahd_layout` is one choice) | [code] | none; the voice must still reach stage 0. The OP-Z still labels them A/D/S/R; only the attack knob can be LFO'd |
-| **Portamento** | hold track + red dial (0–100 on screen); track-wide, jumps | `params[12]`: glide does nothing on drums (pitch is fixed) | [code], [manual] | a hidden set-and-forget knob; `allow host`. Unknown: whether the portamento step component writes it |
+| **Portamento** | hold track + red dial (the track's LED changes colour) | **nothing**: `params[12]` stays 0 on a drum track, whatever the dial | [proven] (param_probe v8, 2026-12-05: key 1 held at byte 0) | dead on drums: a per-hit control fits an octave page (otoh's humanize, page +2) |
 | **Note style** | hold track + blue dial: retrig, mono, gate, loop | `params[17]`: the OS acts only on mono (64–127, voicing); gate and loop are the engine's | [code], [manual] | a 3-way switch (mono also changes voicing); `allow host`. Unknown: the exact bytes |
 | **Note-off** | note length (a step's length) with note style gate | `onNoteOff`, or the gate byte (`+0x14`); the AHD envelope ignores note-off | [code] gate byte | gated hits. Unknown on the OP-Z: which one arrives |
 | **Octave pages** | octave keys: notes move 24 per press | `octave = floor((note − 53) / 24)`: a bank or model selector | [code] | ±2 keeps notes in MIDI 5–124: **5 pages**; ±3/±4 give notes outside 0–127 (Q-35): fold them |

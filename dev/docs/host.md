@@ -49,7 +49,7 @@ master renderFX IN PLACE (out = NULL) ─► filter ─► DC ─► bounce tap 
 | 8, 9 | filter, resonance | the track filter (unless plug flag `0x04`); LFO targets 64–95 / 96–127 | only with flag `0x04` (then it must filter itself) |
 | 10 | pan | **nothing on instrument and FX tracks**; LFO target 192–223; FX1/FX2: pinned to centre ([§ FX tracks](#fx-tracks)) | **applies it** ([§ Pan and level](#pan-and-level-the-engines-job)) |
 | 11 | level | **nothing on instrument and FX tracks**; LFO target 224–255; FX1/FX2: pinned to full | **applies it**, with velocity |
-| 12 | portamento (FX tracks: dry level) | pitch glide; on FX1/FX2 the dry level of the sending tracks | never |
+| 12 | portamento (FX tracks: dry level) | pitch glide; on FX1/FX2 the dry level of the sending tracks; on drum tracks it keeps the dial and the engine's byte stays 0 [proven] | never |
 | 13–16 | LFO depth, speed, target, shape (arp track: arpeggiator speed, pattern, style, range) | the LFO; on the arp track the [arpeggiator](#arpeggiator) | never |
 | 17 | note style | voice allocation (poly/mono/legato) | never (TE's drum sampler reads it as its play mode) |
 
