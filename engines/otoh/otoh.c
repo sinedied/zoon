@@ -7,8 +7,8 @@
  *            white key on its left fully accented (C#5 the clap, D#5 the closed hat); C5 the boom (an 808 kick
  *            pitched in semitones), D5 the boom reversed, E5 the BD reversed (its click on a step)
  *   page +1  the 808's switches flipped: LT, MT, HT, RS and CP play LC, MC, HC, CL and MA; the rest as on page 0
- *   page +2  the kit humanized: page 0's keys, each hit a little off, drawn anew (at the humanize tweak's 255 pitch
- *            +-50 cents, level +-3 dB, Decay and P2 +-16 of 255)
+ *   page +2  the kit humanized: page 0's keys, each hit a little off, drawn anew (at the humanize tweak's 255 level
+ *            +-3 dB, Decay and P2 +-16 of 255; never the pitch)
  *   page -1  the boom, chromatic: the 24 keys play it at their MIDI pitch, F1 .. E3
  *   (page -2 folds onto -1, the notes above page +2 onto +2)
  *   P1       tune: BD's pitch, SD's resonators, the toms' and congas' TUNING, the others' pitch (extras); the boom in
@@ -371,8 +371,7 @@ typedef struct State {
     uint8_t note, p_note;   /* the hit's note and the next one's (onNoteOff names the note it ends) */
     uint8_t off;            /* onNoteOff came for this hit */
     uint8_t wn;             /* blocks into the detector's bucket */
-    int16_t hst, hdec, htone; /* the hit's humanize draws (page +2): pitch (Q8 semitones), Decay's and P2's dial
-                               * offsets */
+    int16_t hdec, htone;    /* the hit's humanize draws (page +2): Decay's and P2's dial offsets */
     uint16_t hlev;          /* and its level (Q14; 0: none) */
     int16_t fl0;            /* the level an end's fade started from (Q15; 0: none): its S-curve's start */
     int16_t rlag;           /* a roll in the loop mode: how late this repeat started (samples; a reversed kick: after
@@ -4919,26 +4918,26 @@ static const uint32_t *hu_params(const State *s, const uint32_t *params)
 }
 
 /* Humanize (page +2; a, 0 .. 65535: the humanize tweak): the hit's offsets, drawn from its seed, triangular (small
- * ones the likeliest) and as wide as a; at 255 pitch +-50 cents, level +-3 dB (an accented hit only quieter: its peaks
- * are the kit's loudest), Decay and P2 +-16 of 255 (not the reversed kicks' length: their click stays on its step). */
+ * ones the likeliest) and as wide as a; at 255 level +-3 dB (an accented hit only quieter: its peaks are the kit's
+ * loudest), Decay and P2 +-16 of 255 (not the reversed kicks' length: their click stays on its step). Never the pitch
+ * (a drum off its tuning sounds wrong, not played). */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void hu_draw(State *s, int32_t a)
 {
-    s->hst = s->hdec = s->htone = 0;
+    s->hdec = s->htone = 0;
     s->hlev = 0;
     if (!a) return;
     uint32_t x = s->seed ^ 0x6a09e667u;
-    int32_t r[4];
-    for (int k = 0; k < 4; k++) {
+    int32_t r[3];
+    for (int k = 0; k < 3; k++) {
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
         int32_t t = ((int32_t)(x & 0xffffu) + (int32_t)(x >> 16) - 65535) >> 1;   /* -32768 .. 32767 */
         r[k] = (t * (a >> 1)) >> 15;
     }
-    s->hst = (int16_t)((r[0] * 128) >> 15);
-    s->hdec = (int16_t)(s->sound >= BOOMR ? 0 : (r[1] * 4096) >> 15);
-    s->htone = (int16_t)((r[2] * 4096) >> 15);
-    int32_t db = (r[3] * 768) >> 15;   /* Q8 */
+    s->hdec = (int16_t)(s->sound >= BOOMR ? 0 : (r[0] * 4096) >> 15);
+    s->htone = (int16_t)((r[1] * 4096) >> 15);
+    int32_t db = (r[2] * 768) >> 15;   /* Q8 */
     if (db > 0) db = (db * (32767 - (s->accent >> 16))) >> 15;
     if (db) s->hlev = (uint16_t)(exp2q((db * 10885) >> 8) >> 2);   /* 2^(dB / 6.02), Q14 */
 }
@@ -5484,7 +5483,6 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     if (pitch != s->kpitch) {
         s->kpitch = pitch;
         s->k16 = (pitch > 4 * OPZ_DRUM_UNITY_PITCH ? 4 * OPZ_DRUM_UNITY_PITCH : pitch) << 6;
-        if (s->hst) s->k16 = mulsat(s->k16, semis_q16(s->hst));   /* humanize's pitch */
     }
     uint32_t k16 = s->k16;
 

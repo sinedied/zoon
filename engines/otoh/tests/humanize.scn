@@ -1,6 +1,6 @@
 # otoh: humanize (the octave page two presses up: the kit, each hit a little off). Every sound of page 0 twice (each
-# pair the 808's hit, but for its free noise), then the same keys twice on page +2 (each hit a little off in pitch,
-# level, decay and tone: at the humanize tweak's 255 +-50 cents, +-3 dB, +-16 of 255 on Decay and P2), then page +2's
+# pair the 808's hit, but for its free noise), then the same keys twice on page +2 (each hit a little off in level,
+# decay and tone, never in pitch: at the humanize tweak's 255 +-3 dB, +-16 of 255 on Decay and P2), then page +2's
 # plain and fully accented keys (an accented hit is only ever quieter), the boom page (never humanized) and a reversed
 # kick (its length kept); then a held snare and a closed hat rolling at 1/32 on page +2, each repeat drawn anew.
 tempo 120

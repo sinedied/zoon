@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "Legendary drum machine, with some extra booming.",
   "memoryslot": 6,
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62909,
-    "version": 9,
+    "version": 10,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
@@ -122,7 +122,7 @@
       "default": 255,
       "min": 0,
       "max": 255,
-      "description": "how far page +2's hits stray, each drawn anew (triangular: small ones the likeliest): at 255 pitch ±50 cents, level ±3 dB, Decay and P2 ±16 of 255"
+      "description": "how far page +2's hits stray, each drawn anew (triangular: small ones the likeliest): at 255 level ±3 dB, Decay and P2 ±16 of 255 (never the pitch)"
     },
     {
       "name": "silence",
