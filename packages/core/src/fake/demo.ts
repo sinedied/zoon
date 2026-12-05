@@ -64,13 +64,15 @@ const MEMORY: Record<string, number> = {
   tapetwo: 9,
 };
 const DRUMS = ["kick", "snare", "perc", "sample"];
-/** TE's kits in drum slots 1–3, by track, as a factory unit has them (`samplepacks/<name>.aif`). */
+/** TE's kits in drum slots 1–3, by track (`samplepacks/<name>.aif`): te, z and cuckoo, as a factory unit has them. */
 const KITS: readonly (readonly string[])[] = [
-  ["TeKicks", "redKicks", "CuckooKicks"],
-  ["TeSnares", "redSnares", "CuckooSnares"],
-  ["TePercs", "redPerc", "CuckooPerc"],
-  ["TeFX", "redFX", "CuckooFX"],
+  ["TeKicks", "AlainKicks", "CuckooKicks"],
+  ["TeSnares", "AlainSnares", "CuckooSnares"],
+  ["TePercs", "AlainPerc", "CuckooPerc"],
+  ["TeFX", "AlainFX", "CuckooFX"],
 ];
+/** The red kits earlier demos had in slot 2, under the same plug ids: their backups may still be around. */
+const EARLIER_SLOT_2 = ["redKicks", "redSnares", "redPerc", "redFX"];
 /** The user's own samples on the demo unit: a kit on the sample track, a sample on the lead track. */
 export const DEMO_USER_SAMPLES: readonly { name: string; track: number; slot: number }[] = [
   { name: "my-kit.aif", track: 3, slot: 4 },
@@ -106,6 +108,9 @@ function isOldDemoPack(p: DevicePlug): boolean {
  */
 export function isDemoPlugs(plugs: PlugsFile): boolean {
   const kits = new Map(KITS.flatMap((names, t) => names.map((_, k) => [packFile(t, k), packId(t, k)] as const)));
+  EARLIER_SLOT_2.forEach((name, t) => {
+    kits.set(`samplepacks/${name}.aif`, packId(t, 1));
+  });
   let hits = 0;
   for (const p of plugs.plugs) if (kits.get(p.samples) === p.id || isOldDemoPack(p)) hits += 1;
   return hits >= 3;

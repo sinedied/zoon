@@ -73,13 +73,17 @@ guide (§ 24) does and keeps them on the tracks the OS offers them on. Synths (t
 (amount/cutoff, as the guide's rymd) and `fdnreverb` reverb (pre-delay from the keys, as the guide's reverb),
 `dist`, `crush`, `chorus2` chorus-80 on FX1, FX2 and tape slots 2–10; `delay` on FX1 and tape only (its 2 MB pool
 request doesn't fit FX2's 256 KB, [engines.md](engines.md#effects-renderfx)). `tapetwo` (tape) and `chorus` (master)
-stay in slot 1. Drum kits (`sampleplayergain`) keep their file names; TE's go on the drum track they are made for,
-as the factory layout and TE's app have them (`kitTrack`: `*Kicks` kick, `*Snares` snare, `*Perc(s)` and `zVinyl`
-perc, `*FX` sample), any other kit on tracks 0–3. Two factory packs in no factory slot are never offered, as TE's app
-doesn't (`HIDDEN_TE_PACKS`): `UserSampler` (144), the kit the OS loads when the drum sampler starts a recording
-(`0x8012a040`, beside `CuckooC_keypawn` for the synth sampler at `0x8012a190`, in the routine that names
-`user%08d.aif`) [code; its role inferred], and the synth sample `CuckooC_open` (139) [proven: missing from TE's app,
-2026-12-05].
+stay in slot 1. TE's kits and samples take the names and tracks of TE's plug list, which TE's app downloads
+(`teenage.engineering/_api/id/products/…/dlcs`, read 2026-12-05) and shows (`TE_PACKS`, `kitTracks`): `TeKicks`…
+te-kicks, te-snares, te-perc, te-fx; `Alain*` z-kicks…; `Cuckoo*` cuckoo kicks…; `Seba*` seba kicks…; `redmount*`
+rdmt kicks… (a free download in TE's app, not factory content); each on its own drum track; `zVinyl` vinyl on perc
+and sample, `GrantFX` nedavine fx on sample, `CuckooC_keypawn` cuckoo pawn on synths. Any other kit keeps its file
+name and goes by it (`*Kicks` kick, `*Snares` snare, `*Perc(s)` perc, `*FX` sample), else on tracks 0–3. Factory packs
+the list lacks are never offered, as TE's app doesn't offer them (`HIDDEN_TE_PACKS`): `UserSampler` (144), the kit
+the OS loads when the drum sampler starts a recording (`0x8012a040`, beside `CuckooC_keypawn` for the synth sampler at
+`0x8012a190`, in the routine that names `user%08d.aif`) [code; its role inferred]; the synth sample `CuckooC_open`
+(139) [proven: missing from TE's app, 2026-12-05]; and the `red` kits (125–128, in no factory slot; other samples
+than redmount's, which they likely preceded [inferred]).
 
 ## Presets
 

@@ -24,6 +24,7 @@ import {
   type PlugsFile,
   parsePlugs,
   parseSlotMap,
+  plugName,
   SLOT_CONFIGURATION,
   SLOT_TRACKS,
   type SlotCell,
@@ -37,6 +38,7 @@ import {
 } from "./formats/settings.ts";
 import { parseUserPresets } from "./formats/userpresets.ts";
 import type { PlayState } from "./statesync.ts";
+import { tePack } from "./tesounds.ts";
 import { parseSampleSlotPath, plugKind, SAMPLE_FOLDER_TRACKS, sampleSlotFolder } from "./trackrules.ts";
 import { PROJECT_COUNT, SLOTS_PER_TRACK } from "./tracks.ts";
 
@@ -219,7 +221,7 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
             `${where(t, s)}: ${catalog(want)!.name} is not on the OP-Z; restore the engines too to bring it back.`,
           );
         } else {
-          const name = old ? fileStem(old.samples || old.engine) : `plug ${want}`;
+          const name = old ? plugName(want, old) : `plug ${want}`;
           warnings.push(
             `${where(t, s)}: ${name} is not on the OP-Z and not in the backup, so this slot stays as it is.`,
           );
@@ -478,7 +480,8 @@ export async function planDiskRestore(
       if (other.startsWith("~") || survivors.has(other)) continue;
       if (factory.has(other)) {
         plan.warnings.push(
-          `${where(cell.track, cell.slot)}: "${fileStem(other)}" there is replaced by your sample "${fileStem(name)}".`,
+          `${where(cell.track, cell.slot)}: "${tePack(other)?.name ?? fileStem(other)}" there is replaced by your sample ` +
+            `"${fileStem(name)}".`,
         );
         continue;
       }

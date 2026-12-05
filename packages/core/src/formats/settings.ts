@@ -8,7 +8,7 @@ import { fromUtf8 } from "../bytes.ts";
 import { type EngineManifest, PLUG_IDS, TE_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
 import { OpzFormatError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
-import { teSound } from "../tesounds.ts";
+import { tePack, teSound } from "../tesounds.ts";
 import { SLOTS_PER_TRACK, TRACKS } from "../tracks.ts";
 
 export interface SlotPack {
@@ -192,11 +192,14 @@ export function plugOrigin(id: number | null, plug: DevicePlug | null | undefine
   return "other";
 }
 
-/** What to call a plug: the catalog's name for ours, else its sample file, TE's name for its engine or the file name. */
+/**
+ * What to call a plug: the catalog's name for ours, else TE's name for its pack or engine, else its sample file or the
+ * engine file's name.
+ */
 export function plugName(id: number, plug: DevicePlug | null | undefined, catalog?: CatalogLookup): string {
   const manifest = catalog?.(id);
   if (manifest) return manifest.plug.name || manifest.name;
-  if (plug?.samples) return fileStem(plug.samples);
+  if (plug?.samples) return tePack(plug.samples)?.name ?? fileStem(plug.samples);
   if (plug) {
     const te = teSound(plug.engine);
     return te && te.kind !== "drum" ? te.name : fileStem(plug.engine);

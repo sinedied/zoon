@@ -77,13 +77,13 @@ describe("slot options", () => {
     expect(kick.engines.map((e) => e.manifest.plug.name)).toEqual(["tick"]);
     // the kick kits but the one in the slot: never another track's kit, nor your samples
     expect(kick.sounds.map((s) => [s.name, s.type])).toEqual([
-      ["CuckooKicks", "drum kit"],
-      ["redKicks", "drum kit"],
+      ["cuckoo kicks", "drum kit"],
+      ["z-kicks", "drum kit"],
     ]);
     expect(kick.lastOfSample).toBeUndefined();
     const mine = slotOptions(3, DEMO_USER_SAMPLES[0].slot, live(), catalog);
     expect(mine).toMatchObject({ clear: true, lastOfSample: true });
-    expect(mine.sounds.map((s) => s.name)).toEqual(["CuckooFX", "redFX", "TeFX"]);
+    expect(mine.sounds.map((s) => s.name)).toEqual(["cuckoo fx", "te-fx", "z-fx"]);
     // in two slots, replacing one keeps it on the OP-Z
     const twice = live()!;
     const cells = twice.cells.get(3)!;
@@ -91,7 +91,7 @@ describe("slot options", () => {
     expect(slotOptions(3, 4, twice, catalog).lastOfSample).toBeUndefined();
   });
 
-  it("hides TE's packs that TE's app doesn't offer: the drum sampler's kit and CuckooC_open", () => {
+  it("hides TE's packs that TE's app doesn't offer: the drum sampler's kit, CuckooC_open and the red kits", () => {
     const current = live()!;
     const pack = (id: number, engine: string, name: string, flags = 0) => ({
       id,
@@ -107,15 +107,17 @@ describe("slot options", () => {
         pack(138, "synthsampler", "CuckooC_keypawn"),
         pack(139, "synthsampler", "CuckooC_open"),
         pack(144, "sampleplayergain", "UserSampler", 4),
+        pack(125, "sampleplayergain", "redKicks"),
       ],
     };
     for (const track of [0, 1, 2, 3]) {
       const sounds = slotOptions(track, 6, current, catalog).sounds.map((s) => s.name);
       expect(sounds).not.toContain("UserSampler");
+      expect(sounds).not.toContain("redKicks");
       expect(sounds.length).toBeGreaterThan(0);
     }
     const lead = slotOptions(5, 3, current, catalog).sounds.map((s) => s.name);
-    expect(lead).toContain("CuckooC_keypawn");
+    expect(lead).toContain("cuckoo pawn");
     expect(lead).not.toContain("CuckooC_open");
   });
 });

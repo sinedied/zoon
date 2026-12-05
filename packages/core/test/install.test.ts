@@ -90,7 +90,7 @@ describe("planInstall / runInstall", () => {
     expect(text).toMatch(/plug 99999 is not on your OP-Z/);
     expect(text).toMatch(/lead slot 2: your sample "my-kit" belongs on a drum track/);
     expect(text).not.toMatch(/perc slot 1/); // a copy of a drum sample on another drum track is fine
-    expect(text).toMatch(/snare slot 4: TeKicks is a kick kit: it goes on the kick track/);
+    expect(text).toMatch(/snare slot 4: te-kicks is a kick kit: it goes on the kick track/);
     await expect(runInstall(r.opz, plan)).rejects.toThrow(OpzRefusedError);
   });
 

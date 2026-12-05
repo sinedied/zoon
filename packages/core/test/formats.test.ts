@@ -23,6 +23,7 @@ import {
   diffSlotMaps,
   parsePlugs,
   parseSlotMap,
+  plugName,
   plugOrigin,
   sameSlots,
   serializeSlotMap,
@@ -39,7 +40,8 @@ import {
   USER_PRESETS_SIZE,
   userPresetsProblems,
 } from "../src/formats/userpresets.ts";
-import { teDisplayName } from "../src/tesounds.ts";
+import { kitTracks, teDisplayName, tePack } from "../src/tesounds.ts";
+import { plugSlotProblem } from "../src/trackrules.ts";
 import { bundle } from "./helpers.ts";
 
 const demo = demoState();
@@ -66,7 +68,8 @@ describe("settings", () => {
     const grid = slotGrid(slotMap, plugs);
     expect(grid).toHaveLength(12);
     expect(grid.every((t) => t.length === 10)).toBe(true);
-    expect(grid[0][0]).toMatchObject({ track: 0, slot: 1, plugId: 101, name: "TeKicks", origin: "te" });
+    expect(grid[0][0]).toMatchObject({ track: 0, slot: 1, plugId: 101, name: "te-kicks", origin: "te" });
+    expect(grid[0][1]).toMatchObject({ name: "z-kicks", origin: "te" });
     expect(grid[3][3]).toMatchObject({ name: "my-kit", origin: "user-sample" });
     expect(grid[4][0]).toMatchObject({ name: "analog", origin: "te" });
     expect(grid[8][9]).toMatchObject({ plugId: null, name: "", origin: "empty" });
@@ -77,14 +80,35 @@ describe("settings", () => {
     const withZoo = setCell(slotMap, 5, 1, 62001);
     expect(slotGrid(withZoo, plugs, catalog)[5][0]).toMatchObject({ name: "Zoo Lead", origin: "zoon", plug: null });
     expect(plugOrigin(5000, undefined)).toBe("other");
-    // names older backups stored: TE's engine files read as the guide names them, guide names and packs keep theirs
-    expect(["fdnreverb", "reverb", "chorus2", "sampleplayergain", "demo-kick-1"].map(teDisplayName)).toEqual([
-      "reverb",
-      "reverb",
-      "chorus-80",
-      "sampleplayergain",
-      "demo-kick-1",
+    // names older backups stored: TE's engine and pack files read as TE names them, guide names and other packs keep
+    // theirs
+    expect(
+      ["fdnreverb", "reverb", "chorus2", "sampleplayergain", "TeKicks", "zVinyl", "demo-kick-1"].map(teDisplayName),
+    ).toEqual(["reverb", "reverb", "chorus-80", "sampleplayergain", "te-kicks", "vinyl", "demo-kick-1"]);
+  });
+
+  it("names TE's packs and places its kits as TE's app does", () => {
+    const pack = (id: number, samples: string) => ({
+      id,
+      engine: "engines/sampleplayergain.engine",
+      samples,
+      flags: 0,
+      version: 1,
+    });
+    expect(plugName(150, pack(150, "samplepacks/redmountKicks.aif"))).toBe("rdmt kicks");
+    expect(plugName(145, pack(145, "samplepacks/GrantFX.aif"))).toBe("nedavine fx");
+    expect(tePack("CuckooC_keypawn.aif")?.name).toBe("cuckoo pawn");
+    // a user sample with a TE pack's file name keeps its own
+    expect(plugName(9000, pack(9000, "samplepacks/user/TeKicks.aif"))).toBe("TeKicks");
+    // vinyl goes on perc and sample; a kit TE doesn't list goes by its name
+    const vinyl = pack(71, "samplepacks/zVinyl.aif");
+    expect([0, 1, 2, 3].map((t) => plugSlotProblem(vinyl, t, 5))).toEqual([
+      "vinyl goes on the perc or sample track",
+      "vinyl goes on the perc or sample track",
+      null,
+      null,
     ]);
+    expect(kitTracks("samplepacks/opzk_kicks.aif")).toBe(1);
   });
 
   it("edits cells as copies and diffs maps", () => {

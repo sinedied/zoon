@@ -63,6 +63,10 @@ describe("demo state", () => {
     // an earlier demo's made-up packs still are the demo's
     const old = [1, 2, 3].map((s) => ({ ...plugs.plugs[0]!, id: 100 + s, samples: `samplepacks/demo-kick-${s}.aif` }));
     expect(isDemoPlugs({ ...plugs, plugs: old })).toBe(true);
+    // and so is one with the red kits it had in slot 2
+    const red = plugs.plugs.map((p) => ({ ...p, samples: p.samples.replace(/Alain(Kicks|Snares|Perc|FX)/, "red$1") }));
+    expect(red.some((p) => p.samples === "samplepacks/redKicks.aif")).toBe(true);
+    expect(isDemoPlugs({ ...plugs, plugs: red.filter((p) => !/(Te|Cuckoo)/.test(p.samples)) })).toBe(true);
     expect(isDemoBackup({ files: new Map() })).toBe(false);
   });
 });
@@ -182,7 +186,7 @@ describe("FakeDisk", () => {
     await writeDiskFile(disk, projectPath(9), project);
     await writeDiskFile(disk, "config/general.json", utf8('{"backlit_keys":true}'));
     // a new sample in kick slot 2 (replacing a factory pack), the user's kit taken out of its slot
-    await removeDiskFile(disk, "samplepacks/1-kick/02/redKicks.aif");
+    await removeDiskFile(disk, "samplepacks/1-kick/02/AlainKicks.aif");
     await writeDiskFile(disk, "samplepacks/1-kick/02/new-kick.aif", demoAiff(77));
     await removeDiskFile(disk, "samplepacks/4-sample/04/my-kit.aif");
     const report = disk.eject();

@@ -4,7 +4,7 @@
 
 import { type EngineManifest, TRACKMASK } from "./engine/index.ts";
 import { type DevicePlug, fileStem, isUserSample, plugName, TE_PLUG_LIMIT } from "./formats/settings.ts";
-import { kitTrack, type TeSoundKind, teSound } from "./tesounds.ts";
+import { kitTracks, type TeSoundKind, teSound } from "./tesounds.ts";
 import { SLOTS_PER_TRACK, TRACK_MASTER, TRACK_TAPE, TRACKS, type TrackKind } from "./tracks.ts";
 
 /** Tracks with a sample folder on the content-mode disk: kick … chord. */
@@ -121,10 +121,11 @@ export function plugSlotProblem(
   if (guess === "fx" && kind !== "fx" && kind !== "tape") return `${name} is an effect: it goes on fx 1 or fx 2`;
   if (kind === "fx" && guess !== "fx") return `${name} is not an effect`;
   if (guess === "drum" && kind !== "drum") return `${name} is a drum kit: it goes on kick, snare, perc or sample`;
-  const home = guess === "drum" && plug.samples && plug.id < TE_PLUG_LIMIT ? kitTrack(plug.samples) : null;
-  if (home !== null && home !== track) {
-    const label = TRACKS[home]!.label;
-    return `${name} is a ${label} kit: it goes on the ${label} track`;
+  const home = guess === "drum" && plug.samples && plug.id < TE_PLUG_LIMIT ? kitTracks(plug.samples) : null;
+  if (home !== null && !trackmaskHas(home, track)) {
+    const labels = TRACKS.filter((t) => trackmaskHas(home, t.index)).map((t) => t.label);
+    if (labels.length === 1) return `${name} is a ${labels[0]} kit: it goes on the ${labels[0]} track`;
+    return `${name} goes on the ${labels.join(" or ")} track`;
   }
   if (guess === "synth" && kind !== "synth") return `${name} is a synth: it goes on bass, lead, arp or chord`;
   if (te && !trackmaskHas(te.tracks, track)) {

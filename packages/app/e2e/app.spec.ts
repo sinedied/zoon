@@ -234,8 +234,8 @@ test("demo: each slot offers what fits it, TE's plugs by name, and a slot can be
   // TE's kits only on their own drum track, as TE's app offers them
   await page.getByRole("tab", { name: "kick" }).click();
   await page.getByRole("button", { name: /^slot 4:/ }).click();
-  await expect(te.getByRole("button", { name: /^TeKicks/ })).toBeVisible();
-  await expect(te.getByRole("button", { name: /^TeSnares/ })).toHaveCount(0);
+  await expect(te.getByRole("button", { name: /^te-kicks/ })).toBeVisible();
+  await expect(te.getByRole("button", { name: /^te-snares/ })).toHaveCount(0);
   await page.getByRole("button", { name: "close" }).click();
   await page.getByRole("tab", { name: "fx 2" }).click();
 
