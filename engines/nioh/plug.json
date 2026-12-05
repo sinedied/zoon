@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "909-style kit, roughed up with reversed hits and drive.",
   "memoryslot": 7,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62905,
-    "version": 7,
+    "version": 8,
     "name": "nioh",
     "trackmask": 15,
     "flags": 8,

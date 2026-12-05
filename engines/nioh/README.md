@@ -10,7 +10,7 @@ transients) and Release (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
-| Slot | 7 (50 KB; 51,176 bytes used, 25.8 KB of them the samples) |
+| Slot | 7 (50 KB; 51,196 bytes used, 25.5 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -25,7 +25,7 @@ transients) and Release (a compressor, then a drive).
 | Repeats | every hit of a key is the same, sample for sample: phases, filters and noise restart at each note (the cymbals' loop points too) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (80 %), balanced by pan; BD at level 200: about −15 dBFS at velocity 100. The hats and cymbals raised 6 dB (the `samples` tweak, up to +9) |
-| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/120, SD 118/136, toms 96/151, rim 75/161, clap 105/141, hats and cymbals 75–77/96–107, the pitched kick 83/123, the reversed kicks 107/136 (144–149 with every voice at its click). Attack's upper half adds up to 16 on the hats and cymbals (played backwards: CH 93/117) and up to 12 on the others (SD 119/142, clap 107/131, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) costs about 5 more on average (its window and the block's own peak measured before its gain), its worst blocks within 6 of the drive's (toms 100/157, rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. `crashcheck --soak` (1,000,000 random blocks: steals, half-written note-ons, extreme pitch and knobs): 0 errors, the costliest single render 196 (the hats and cymbals' rate capped at 1.125 for it: 227 at 2). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, Release 255: the crunch drive, the costliest; target 150, hard 167 and 188): BD 80/120, SD 118/136, toms 96/151, rim 75/161, clap 107/143, hats and cymbals 75–77/96–107, the pitched kick 83/123, the reversed kicks 107/136 (144–149 with every voice at its click). Attack's upper half adds up to 20 on the hats and cymbals (played backwards: CH 93/117, their 3-bit quiet ends first: OH 97/118) and up to 12 on the others (SD 119/142, clap 109/133, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143); the worst block: 157 (the rim in loop mode with Attack 255). The compressor (Release 64) costs about 5 more on average (its window and the block's own peak measured before its gain), its worst blocks within 6 of the drive's (toms 100/157, rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first three. `crashcheck --soak` (1,000,000 random blocks: steals, half-written note-ons, extreme pitch and knobs): 0 errors, the costliest single render 196 (the hats and cymbals' rate capped at 1.125 for it: 227 at 2; with the open hat forced, 191: its 3-bit blocks crossfading at that rate). The hot loops are hand-written Blackfin asm, each with its C twin (the same bits, `NIOH_NO_ASM`). TE's drum sampler (`sampleplayergain`): ~131, 136 at most, by path count |
 | State | 276 of the 280 bytes per voice |
 
 Preset ([presets.json](presets.json)): `nioh`: P1 and P2 at noon, no fade, decay near its longest (240), the accent dial at noon, clean, retrig.
@@ -194,20 +194,24 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
   32.2 ms, the last held, then the room's ~100 ms decay), gated by a fine contour, after a mild cubic expansion.
 - **CH, OH, crash, ride**: the 909's samples (closed hat 0.19 s, open hat 0.58 s, crash 0.91 s, ride 0.92 s), the
   hats at 29.4 kHz and the cymbals at 25.2 kHz, coded at 4.25 bits a sample (blocks of 32: a scale on a 0.75 dB grid
-  and 4-bit Gaussian levels, ~22 dB SNR, the 909's ROMs being 6-bit) by
+  and 4-bit Gaussian levels, ~22 dB SNR, the 909's ROMs being 6-bit); the open hat's, crash's and ride's quiet blocks
+  (from the first under −16 dB of their loudest: 0.17, 0.53 and 0.39 s) at 3.25 bits (3-bit levels, ~16 dB SNR, about
+  what the 909's ROMs give at −20 dB; each octave band within 0.6 dB of the 4-bit coding), by
   [tools/pack-samples.ts](tools/pack-samples.ts) into [samples.h](samples.h), decoded as they play, then a VCA (the
   Decay dial) and the tone tilt (a one-pole at ~2.4 kHz, crossfaded). The closed hat is stored whole; the open hat
-  keeps its first 0.26 s, the crash 0.76 s and the ride 0.62 s, and their tails are loops: at the stored part's end the
+  keeps its first 0.40 s, the crash 0.76 s and the ride 0.59 s, and their tails are loops: at the stored part's end the
   voice crossfades (equal power, 20 → 40 ms) back to a restart point in the body and plays on, scaled to the source's
   own decay at the time it stands for (`s_smp_env`, its envelope every 256 samples). The tails keep their length and
   their decay within 1–2 dB of the source. The crash stores most of itself so that only its quiet end loops, once.
   A loop replays its region's level bumps at the loop's rate, a tremolo the source doesn't have, so the packer
   removes the samples' DC (a crossfade summed it 3 dB up) and flattens each loop region band by band against its own
   smooth decay (the ride keeps its slow ~3.6 Hz shimmer, the 909's), then measures the envelope tables as the voice
-  plays them, centred on their steps. The open hat's body, replayed as its tail, sounded like a reverb: from 0.1 s
-  its stored part is noise with the colour of its real tail (its average spectrum, random phases), on its decay.
-  Measured (level wobble over 2 kHz, dB rms; source / v5 / now): open hat tail 0.47 / 0.70 / 0.32, ride tail
-  1.04 / 1.48 / 1.06, crash end 1.22 / 0.95 / 0.79; held in the loop mode 0.71–0.95 in v5, 0.18–0.29 now.
+  plays them, centred on their steps. A loop that comes back often is heard as a reverb (the open hat up to v6: 0.26 s
+  stored, the same material every 50–150 ms through its whole tail): each tail loops only from where it is quiet
+  (the open hat from 0.37 s, −32 dB), its repeats 140–215 ms apart. Measured (level wobble over 2 kHz, dB rms;
+  source / v5 / now): open hat tail 0.47 / 0.70 / 0.34, ride tail 1.04 / 1.48 / 1.07, crash end 1.22 / 0.95 / 0.81;
+  held in the loop mode 0.71–0.95 in v5, 0.19–0.31 now. Share of the open hat's tail (0.26–0.55 s) that replays
+  earlier material: 100 % in v6, 54 % now (the 909: none).
 - **Attack's upper half**: the hats and cymbals start up to their whole stored part from the hit and play backwards
   into it (a mirrored VCA); the synthesized sounds add a burst of band-passed noise (a 512-sample table made at
   start, soft-clipped to a 5 dB crest so it carries 4 dB more energy under the same peak, read at the key's colour),

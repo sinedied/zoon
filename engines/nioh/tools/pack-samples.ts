@@ -9,9 +9,11 @@
  * Each sample is normalised, resampled (band-limited) to its own rate, kept up to its stored length and coded in blocks
  * of 32 samples (its level kept as a gain): one byte picks the block's scale on a 0.75 dB grid, then 32 4-bit codes pick
  * levels shaped for noise-like signals (closer together near zero). 4.25 bits a sample, about 22 dB SNR on these
- * cymbals: the 909's own 6-bit ROMs give about as much at full level and less in their tails. The engine decodes with
- * one table lookup and one 16 x 16 multiply a sample (nioh.c, sample voice); this file's decode() is the same integer
- * maths.
+ * cymbals: the 909's own 6-bit ROMs give about as much at full level and less in their tails. The open hat's, crash's
+ * and ride's quiet blocks (from the first under `bits3Below` dB of their loudest) take 3-bit codes: 3.25 bits a
+ * sample, about 16 dB SNR (the 909's ROMs at -20 dB give about as much), the bytes that let the open hat store 0.4 s.
+ * The engine decodes with one table lookup and one 16 x 16 multiply a sample (nioh.c, sample voice); this file's
+ * decode() is the same integer maths.
  *
  * The open hat, crash and ride keep their attack and body; their tails are loops: the voice jumps (a crossfade) from
  * the stored part's end back to a restart point in [r0, r1] and plays on, scaled to the source's envelope at the time
@@ -20,21 +22,14 @@
  *
  * A loop replays its region's level bumps at the loop's rate, a tremolo the source doesn't have. So the open hat, crash
  * and ride lose their DC and their loop regions are flattened band by band, and their envelope tables are measured as
- * the engine plays them (flattenLoop); the ride keeps its own slow shimmer. The open hat's stored part from 0.1 s is
- * stationary noise with the colour of its real tail (resynthTail): its body, replayed as the tail, sounded like a
- * reverb. The output is deterministic (a seeded noise).
+ * the engine plays them (flattenLoop); the ride keeps its own slow shimmer. A loop that comes back often (a short
+ * stored part) is heard as a reverb, the same material every 50-150 ms: the open hat stores 0.4 s so that only its
+ * quiet end loops, its repeats ~160 ms apart, like the crash's and ride's.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readWav, resample } from "../../../packages/cli/src/ab/wav.ts";
-
-interface Resynth {
-  splice: number;
-  from: number;
-  to: number;
-  seed: number;
-}
 
 interface Sound {
   id: string;
@@ -50,9 +45,8 @@ interface Sound {
   xfade?: number;
   /** the loop region flattened (see flattenLoop): band splits (Hz), its trend's span (ms), and the slow beats kept */
   flatten?: { splits: number[]; trendMs: number; keepBelowHz?: number };
-  /** the stored part from `splice` (s) rebuilt from the colour of the source's [from, to] (s), with the noise of
-   * `seed` (see resynthTail) */
-  resynth?: Resynth;
+  /** 3-bit codes from the first block (past the first eighth) under this level (dB of the loudest block) */
+  bits3Below?: number;
 }
 
 const SOUNDS: Sound[] = [
@@ -61,12 +55,12 @@ const SOUNDS: Sound[] = [
     id: "OH",
     file: "909_OH.wav",
     rate: 29400,
-    seconds: 0.26,
-    r0: 0.13,
-    r1: 0.18,
+    seconds: 0.4,
+    r0: 0.17,
+    r1: 0.21,
     xfade: 0.03,
     flatten: { splits: [2000, 5000, 8000], trendMs: 160 },
-    resynth: { splice: 0.1, from: 0.24, to: 0.48, seed: 8 },
+    bits3Below: -16,
   },
   {
     id: "CRASH",
@@ -77,20 +71,23 @@ const SOUNDS: Sound[] = [
     r1: 0.58,
     xfade: 0.04,
     flatten: { splits: [2000, 5000, 8000], trendMs: 170 },
+    bits3Below: -16,
   },
   {
     id: "RIDE",
     file: "909_Ride.wav",
     rate: 25200,
-    seconds: 0.62,
-    r0: 0.38,
-    r1: 0.48,
+    seconds: 0.586,
+    r0: 0.347,
+    r1: 0.447,
     flatten: { splits: [2000, 4800, 8200], trendMs: 200, keepBelowHz: 5.5 },
+    bits3Below: -16,
   },
 ];
 
 const BLOCK = 32;
 const BLOCK_BYTES = 1 + BLOCK / 2;
+const BLOCK3_BYTES = 1 + (BLOCK * 3) / 8;
 const PEAK = 0.9;
 const FADE_S = 0.01;
 /** The loop's crossfade, seconds. */
@@ -103,13 +100,16 @@ const GAUSS = [
   2.733,
 ];
 const LEVELS = GAUSS.map((g) => Math.round((g / 2.733) * 32767));
+/** The same for 8 levels (3-bit codes). */
+const GAUSS3 = [-2.152, -1.344, -0.756, -0.245, 0.245, 0.756, 1.344, 2.152];
+const LEVELS3 = GAUSS3.map((g) => Math.round((g / 2.152) * 32767));
 /** 8 mantissas 0.75 dB apart, Q15: scale index s (127: 1.0, down to -95 dB at 0) is MANT[e & 7] >> (e >> 3), e = 127 - s. */
 const MANT = Array.from({ length: 8 }, (_, k) => Math.round(32767 * 2 ** (-k / 8)));
 const SCALES = Array.from({ length: 128 }, (_, s) => MANT[(127 - s) & 7] >> ((127 - s) >> 3));
 
 /** One decoded sample, Q15: the same integer maths as the engine. */
-function decode(code: number, scale: number): number {
-  return (LEVELS[code] * SCALES[scale]) >> 15;
+function decode(levels: number[], code: number, scale: number): number {
+  return (levels[code] * SCALES[scale]) >> 15;
 }
 
 function readSource(path: string): Map<string, { rate: number; data: Float64Array }> {
@@ -469,97 +469,51 @@ function flattenLoop(
   return { out, table };
 }
 
-/** The stored part from `splice` rebuilt: stationary noise with the colour of the source's [from, to] (its average
- * spectrum, random phases), flattened, following the source's smooth decay on the highs, spliced in over 30 ms (equal
- * power). The open hat's tail replays this instead of its denser, brighter body: the real tail's colour. */
-function resynthTail(full: Float64Array, n: number, rate: number, r: Resynth): Float64Array {
-  const seg = full.subarray(Math.floor(r.from * rate), Math.floor(r.to * rate));
-  const fl = 1024;
-  const win = Array.from({ length: fl }, (_, k) => 0.5 - 0.5 * Math.cos((2 * Math.PI * k) / (fl - 1)));
-  const psd = new Float64Array(fl / 2 + 1);
-  let frames = 0;
-  for (let st = 0; st < seg.length - fl; st += 256, frames++) {
+/** The first block (past the first eighth) whose level, a mean over 5 blocks, is under `below` dB of the loudest
+ * block's: the 3-bit codes start there (the block count if none). */
+function quietFrom(x: Int16Array, below: number | undefined): number {
+  const n = x.length / BLOCK;
+  if (below === undefined) return n;
+  const db: number[] = [];
+  for (let b = 0; b < n; b++) {
     let e = 0;
-    for (let k = 0; k < fl; k++) e += seg[st + k] ** 2;
-    const rms = Math.sqrt(e / fl + 1e-20);
-    const re = new Float64Array(fl);
-    const im = new Float64Array(fl);
-    for (let k = 0; k < fl; k++) re[k] = (seg[st + k] / rms) * win[k];
-    fft(re, im, false);
-    for (let k = 0; k <= fl / 2; k++) psd[k] += re[k] ** 2 + im[k] ** 2;
+    for (let j = 0; j < BLOCK; j++) e += x[b * BLOCK + j] ** 2;
+    db.push(10 * Math.log10(e / BLOCK + 1e-9));
   }
-  const mag = Array.from(psd, (p) => Math.sqrt(p / Math.max(1, frames)));
-  const fOrig = mag.map((_, k) => (k * rate) / fl);
-  let ns = 1;
-  while (ns < 2 * n) ns <<= 1;
-  const re = new Float64Array(ns);
-  const im = new Float64Array(ns);
-  let seed = r.seed;
-  const rnd = () => {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    return (seed >>> 0) / 4294967296;
-  };
-  for (let k = 0; k <= ns / 2; k++) {
-    const m = interp((k * rate) / ns, fOrig, mag);
-    const ph = k === 0 || k === ns / 2 ? 0 : 2 * Math.PI * rnd();
-    re[k] = m * Math.cos(ph);
-    im[k] = m * Math.sin(ph);
-    if (k && k < ns / 2) {
-      re[ns - k] = re[k];
-      im[ns - k] = -im[k];
-    }
+  const top = Math.max(...db);
+  for (let b = n >> 3; b < n; b++) {
+    const w = db.slice(Math.max(0, b - 2), b + 3);
+    if (w.reduce((a, v) => a + v, 0) / w.length - top < below) return b;
   }
-  fft(re, im, true);
-  const norm = (x: Float64Array) => {
-    let e = 0;
-    for (const v of x) e += v * v;
-    const g = 1 / Math.sqrt(e / x.length + 1e-20);
-    return x.map((v) => v * g);
-  };
-  const syn = norm(flattenBands(norm(re.slice(0, n)), n, rate, 0, { splits: [2000, 5000, 8000], trendMs: 250 }));
-  // the source's smooth decay on the highs, then the level of its highs over [splice, n)
-  const hiSrc = masked(spectrum(full, rate), highPass(2000), full.length);
-  const { at, db } = hannRmsDb(hiSrc, rate, 6, 32);
-  const tr = localQuad(db, Math.max(2, (Math.floor((0.16 * rate) / 32) | 1) >> 1));
-  for (let i = 0; i < n; i++) syn[i] *= 10 ** (interp(i, at, tr) / 20);
-  const s0 = Math.floor(r.splice * rate);
-  const hiSyn = masked(spectrum(syn, rate), highPass(2000), n);
-  let es = 0;
-  let ey = 0;
-  for (let i = s0; i < n; i++) {
-    es += hiSrc[i] ** 2;
-    ey += hiSyn[i] ** 2;
-  }
-  const g = Math.sqrt(es / (ey + 1e-20));
-  const out = full.slice(0, n);
-  const xf = Math.floor(0.03 * rate);
-  for (let i = s0; i < n; i++) {
-    const a = i - s0 < xf ? (0.5 * Math.PI * (i - s0)) / xf : 0.5 * Math.PI;
-    out[i] = out[i] * Math.cos(a) + syn[i] * g * Math.sin(a);
-  }
-  return out;
+  return n;
 }
 
-/** Codes one sound: per block the scale with the least squared error, each sample its nearest level. */
-function encode(x: Int16Array): { bytes: number[]; err: number; sig: number } {
+/** Codes one sound: per block the scale with the least squared error, each sample its nearest level; 4-bit codes (low
+ * nibble first) up to block `from3`, then 3-bit ones (32 x 3 bits, the lowest first, in 12 bytes). */
+function encode(
+  x: Int16Array,
+  from3: number,
+): { bytes: number[]; err: number; sig: number; err3: number; sig3: number } {
   const bytes: number[] = [];
   let err = 0;
   let sig = 0;
+  let err3 = 0;
+  let sig3 = 0;
   for (let b = 0; b < x.length; b += BLOCK) {
+    const three = b / BLOCK >= from3;
+    const levels = three ? LEVELS3 : LEVELS;
     let peak = 0;
     for (let j = 0; j < BLOCK; j++) peak = Math.max(peak, Math.abs(x[b + j]));
     let best = { e: Number.POSITIVE_INFINITY, s: 0, codes: [] as number[] };
     for (let s = 0; s < 128; s++) {
-      if ((LEVELS[15] * SCALES[s]) >> 15 < peak * 0.5 && s < 127) continue;
+      if (decode(levels, levels.length - 1, s) < peak * 0.5 && s < 127) continue;
       let e = 0;
       const codes: number[] = [];
       for (let j = 0; j < BLOCK; j++) {
         let c = 0;
         let ce = Number.POSITIVE_INFINITY;
-        for (let k = 0; k < 16; k++) {
-          const d = decode(k, s) - x[b + j];
+        for (let k = 0; k < levels.length; k++) {
+          const d = decode(levels, k, s) - x[b + j];
           if (d * d < ce) {
             ce = d * d;
             c = k;
@@ -572,11 +526,27 @@ function encode(x: Int16Array): { bytes: number[]; err: number; sig: number } {
       if (e < best.e) best = { e, s, codes };
     }
     bytes.push(best.s);
-    for (let j = 0; j < BLOCK; j += 2) bytes.push(best.codes[j] | (best.codes[j + 1] << 4));
+    if (three) {
+      const packed = new Array<number>(BLOCK3_BYTES - 1).fill(0);
+      for (let j = 0; j < BLOCK; j++) {
+        const bit = j * 3;
+        packed[bit >> 3] |= (best.codes[j] << (bit & 7)) & 255;
+        if ((bit & 7) > 5) packed[(bit >> 3) + 1] |= best.codes[j] >> (8 - (bit & 7));
+      }
+      bytes.push(...packed);
+    } else {
+      for (let j = 0; j < BLOCK; j += 2) bytes.push(best.codes[j] | (best.codes[j + 1] << 4));
+    }
+    let e = 0;
+    for (let j = 0; j < BLOCK; j++) e += x[b + j] * x[b + j];
     err += best.e;
-    for (let j = 0; j < BLOCK; j++) sig += x[b + j] * x[b + j];
+    sig += e;
+    if (three) {
+      err3 += best.e;
+      sig3 += e;
+    }
   }
-  return { bytes, err, sig };
+  return { bytes, err, sig, err3, sig3 };
 }
 
 function rows(values: number[], perRow: number, fmt: (v: number) => string): string {
@@ -616,38 +586,42 @@ function main(): void {
       const g = maxAbs(hp);
       peak *= g / maxAbs(full);
       full = hp.map((v) => (v / g) * PEAK);
-      const body = s.resynth ? resynthTail(full, x.length, s.rate, s.resynth) : full;
-      const all = new Float64Array(full.length);
-      all.set(full);
-      all.set(body.subarray(0, x.length));
-      const r = flattenLoop(all, x.length, s.rate, r0, env0, s.flatten);
+      const r = flattenLoop(full, x.length, s.rate, r0, env0, s.flatten);
       table = r.table;
       x = Int16Array.from(r.out, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32767))));
     } else {
       table = envelope(full, env0);
     }
-    const { bytes, err, sig } = encode(x);
+    const from3 = quietFrom(x, s.bits3Below);
+    const { bytes, err, sig, err3, sig3 } = encode(x, from3);
     const gain = Math.min(32767, Math.round((peak / PEAK) * 16384));
     const blocks = x.length / BLOCK;
     index.push(
-      `    { ${data.length / BLOCK_BYTES}, ${blocks}, ${s.rate}, ${gain}, ${Math.round((s.xfade ?? XFADE_S) * s.rate)}, ${r0}, ${r1}, ` +
-        `${full.length}, ${env0}, ${env.length} },   /* ${s.id}: ${(x.length / s.rate).toFixed(3)} of ` +
+      `    { ${data.length}, ${blocks}, ${s.rate}, ${gain}, ${Math.round((s.xfade ?? XFADE_S) * s.rate)}, ${r0}, ${r1}, ` +
+        `${full.length}, ${env0}, ${env.length}, ${from3} },   /* ${s.id}: ${(x.length / s.rate).toFixed(3)} of ` +
         `${(full.length / s.rate).toFixed(3)} s, peak ${peak.toFixed(3)} */`,
     );
     data.push(...bytes);
     env.push(...table);
+    const db = (a: number, b: number) => (10 * Math.log10(a / b)).toFixed(1);
     console.log(
       `${s.id.padEnd(6)} ${raw.rate} Hz ${(raw.data.length / raw.rate).toFixed(3)} s -> ${s.rate} Hz ${x.length} samples, ` +
-        `${bytes.length} bytes, SNR ${(10 * Math.log10(sig / err)).toFixed(1)} dB, envelope ${table.length} steps`,
+        `${bytes.length} bytes, SNR ${db(sig, err)} dB, envelope ${table.length} steps` +
+        (from3 < blocks
+          ? `; 3-bit from ${((from3 * BLOCK) / s.rate).toFixed(3)} s (${blocks - from3} blocks, SNR ${db(sig3, err3)} dB)`
+          : ""),
     );
   }
+  data.push(0); // the decoder reads a 3-bit code's two bytes: the last one's second
   console.log(`total ${data.length + env.length} bytes`);
   if (args.includes("--check")) return;
   const header = `/*
  * nioh's cymbal samples: TR-909 closed hat, open hat, crash and ride. Generated by tools/pack-samples.ts: do not
  * edit. Blocks of ${BLOCK} samples in ${BLOCK_BYTES} bytes: a scale index s (0.75 dB apart: e = 127 - s, the scale is
- * s_smp_mant[e & 7] >> (e >> 3)), then ${BLOCK} 4-bit codes, low nibble first, into s_smp_level. A sample =
- * s_smp_level[code] x scale >> 15 (Q15). The tails past the stored part are loops, at the levels of s_smp_env.
+ * s_smp_mant[e & 7] >> (e >> 3)), then ${BLOCK} 4-bit codes, low nibble first, into s_smp_level. From each sound's
+ * block b3 on, ${BLOCK3_BYTES} bytes: the scale, then ${BLOCK} 3-bit codes (bits 3j to 3j + 2, the lowest bit first)
+ * into s_smp_level3. A sample = level x scale >> 15 (Q15). The tails past the stored part are loops, at the levels of
+ * s_smp_env.
  */
 #ifndef NIOH_SAMPLES_H
 #define NIOH_SAMPLES_H
@@ -657,9 +631,10 @@ function main(): void {
 enum { ${SOUNDS.map((s) => `SMP_${s.id}`).join(", ")}, SMP_COUNT };
 #define SMP_BLOCK ${BLOCK}
 #define SMP_BLOCK_BYTES ${BLOCK_BYTES}
+#define SMP_BLOCK3_BYTES ${BLOCK3_BYTES}
 
 typedef struct SmpInfo {
-    uint16_t first;    /* the sound's first block */
+    uint16_t first;    /* the sound's first byte in s_smp_data */
     uint16_t blocks;   /* its stored length, in blocks */
     uint16_t rate;     /* Hz */
     int16_t gain;      /* back to the source's level, halved (its peak / ${PEAK} / 2), Q15 */
@@ -668,6 +643,7 @@ typedef struct SmpInfo {
     uint16_t end;      /* the source's length, samples (at the stored rate) */
     uint16_t env0;     /* the sample s_smp_env's first step stands for */
     uint16_t envi;     /* the sound's first step in s_smp_env */
+    uint16_t b3;       /* its first block of 3-bit codes (blocks: none) */
 } SmpInfo;
 
 #define SMP_ENV_STEP ${ENV_STEP}
@@ -678,6 +654,10 @@ ${index.join("\n")}
 
 static const int16_t s_smp_level[16] = {
 ${rows(LEVELS, 8, (v) => String(v))}
+};
+
+static const int16_t s_smp_level3[8] = {
+${rows(LEVELS3, 8, (v) => String(v))}
 };
 
 static const int16_t s_smp_mant[8] = {

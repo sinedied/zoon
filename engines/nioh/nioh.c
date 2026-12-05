@@ -495,19 +495,38 @@ static union {
 
 /* Decodes samples pos .. pos + count - 1 of a sound into s_dec, Q14: zeros before its start (played backwards) and
  * past its end. mix: s_dec's samples x ca and the new ones x cb, summed (both Q31, ramped by dca, dcb a sample).
- * Per block. */
+ * Per block: 4-bit codes, then 3-bit ones from block b3 (the quiet ones: a loop each, the 4-bit ones as fast as
+ * before). */
 __attribute__((noinline)) static void smp_decode(const uint8_t *base, int32_t pos, uint32_t count, uint32_t len,
-                                                 int mix, fract32 ca, fract32 dca, fract32 cb, fract32 dcb)
+                                                 uint32_t b3, int mix, fract32 ca, fract32 dca, fract32 cb, fract32 dcb)
 {
     uint32_t k = 0;
     for (; pos < 0 && k < count; pos++, k++) s_dec[k] = 0;
     uint32_t n = (uint32_t)pos, end = n + (count - k) > len ? (len > n ? len : n) : n + (count - k);
     while (n < end) {   /* per coded block: its scale, then its samples */
-        const uint8_t *b = base + (n / SMP_BLOCK) * SMP_BLOCK_BYTES;
+        uint32_t i = n / SMP_BLOCK, three = i >= b3;
+        const uint8_t *b = base + i * SMP_BLOCK_BYTES - (three ? (i - b3) * (SMP_BLOCK_BYTES - SMP_BLOCK3_BYTES) : 0u);
         uint32_t e = 127u - (b[0] & 127u), stop = (n | (SMP_BLOCK - 1u)) + 1u;
         int32_t sc = s_smp_mant[e & 7u] >> (e >> 3);
         if (stop > end) stop = end;
-        if (mix) {
+        if (three) {   /* code j: bits 3j .. 3j + 2 (two bytes read: samples.h pads the data's end); the block's levels
+                        * scaled once */
+            int16_t lv[8];
+            uint32_t j = (n % SMP_BLOCK) * 3u;
+            for (int c = 0; c < 8; c++) lv[c] = (int16_t)(imul(s_smp_level3[c], sc) >> 16);
+            b++;
+            if (mix) {
+                for (; n < stop; n++, k++, j += 3u) {
+                    int32_t v = lv[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u];
+                    s_dec[k] = (int16_t)((imul(s_dec[k], ca >> 16) + imul(v, cb >> 16)) >> 15);
+                    ca += dca;
+                    cb += dcb;
+                }
+            } else {
+                for (; n < stop; n++, k++, j += 3u)
+                    s_dec[k] = lv[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u];
+            }
+        } else if (mix) {
             for (; n < stop; n++, k++) {
                 uint32_t code = (b[1 + ((n % SMP_BLOCK) >> 1)] >> ((n & 1u) << 2)) & 15u;
                 int32_t v = imul(s_smp_level[code], sc) >> 16;
@@ -781,7 +800,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
 {
     Smp *m = &s->u.smp;
     const SmpInfo *in = &s_smp_info[m->which];
-    const uint8_t *base = s_smp_data + (uint32_t)in->first * SMP_BLOCK_BYTES;
+    const uint8_t *base = s_smp_data + in->first;
     uint32_t len = (uint32_t)in->blocks * SMP_BLOCK, x = in->xfade, stop = (len < in->end ? len : in->end) - x;
     int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
     dd = (int32_t)(((uint32_t)dd * (uint32_t)clampi(opz_table(KIT, s->key, DECAY), 1, 100) * 655u) >> 16);
@@ -810,7 +829,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
         int32_t p = (int32_t)((m->pos << 16) | frac), pe = p - (int32_t)(OPZ_BLOCK_FRAMES * inc), b = pe >> 16;
         q = p - b * 65536;
         step = -(int32_t)inc;
-        smp_decode(base, b, (uint32_t)(q >> 16) + 2u, len, 0, 0, 0, 0, 0);
+        smp_decode(base, b, (uint32_t)(q >> 16) + 2u, len, in->b3, 0, 0, 0, 0, 0);
         g0 = smp_rev_vca(p, inc, l);
         g1 = smp_rev_vca(pe, inc, l);
         m->pos = pe > 0 ? (uint32_t)pe >> 16 : 0;
@@ -836,7 +855,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
             g0 = mulq(g0, smp_ratio(in, t, pos) << 16);
             g1 = mulq(g1, smp_ratio(in, t1, pos + adv) << 16);
         }
-        smp_decode(base, (int32_t)pos, need, len, 0, 0, 0, 0, 0);
+        smp_decode(base, (int32_t)pos, need, len, in->b3, 0, 0, 0, 0, 0);
         if (m->xf >= 0) {   /* the restart mixed in: equal power, at its level relative to the head's */
             uint32_t rx = div1(x), p0 = (uint32_t)m->xf, p1 = p0 + OPZ_BLOCK_FRAMES;
             if (p0 > x) p0 = x;
@@ -845,7 +864,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
             fract32 rab = smp_ratio(in, pos, m->posb) << 16;
             fract32 ca0 = sine(0x40000000u + ph0), ca1 = sine(0x40000000u + ph1);
             fract32 cb0 = mulq(sine(ph0), rab), cb1 = mulq(sine(ph1), rab);
-            smp_decode(base, (int32_t)m->posb, need, len, 1, ca0, (ca1 - ca0) >> 6, cb0, (cb1 - cb0) >> 6);
+            smp_decode(base, (int32_t)m->posb, need, len, in->b3, 1, ca0, (ca1 - ca0) >> 6, cb0, (cb1 - cb0) >> 6);
             m->posb += adv;
             if ((m->xf += (int32_t)adv) >= (int32_t)x) {
                 pos = m->posb - adv;
@@ -2344,7 +2363,7 @@ __attribute__((noinline)) static void cp_gates(uint32_t n0, int32_t last, int32_
     }
 }
 
-__attribute__((noinline)) static int cp_block(State *s, const uint32_t *params, uint32_t k16)
+__attribute__((noinline)) __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) static int cp_block(State *s, const uint32_t *params, uint32_t k16)
 {
     Clap *c = &s->u.cp;
     int32_t d1 = dial(params[OPZ_P_P1]), d2 = dial(params[OPZ_P_P2]), dd = dial(params[OPZ_P_DECAY]);
