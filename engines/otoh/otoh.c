@@ -5214,9 +5214,10 @@ static fract32 q12_sh(int32_t g, int32_t sh)
 }
 
 /* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (all Q31). With an attack,
- * the detector lags the fronts, which then pass at the make-up's gain: capped so the block, of peak l (measured before
- * its gain), comes out at most cmp_punch dB over p (which includes it). Without an attack the cap rarely acts (the
- * curve keeps every level under p). The cap's gain in s_cmp.capg: the block's ramp starts no higher. */
+ * the detector lags the fronts, which then pass at the make-up's gain: capped so a block whose peak is under l (the
+ * window's peak with its own, measured before its gain) comes out at most cmp_punch dB over p. Without an attack the
+ * cap rarely acts (the curve keeps every level under p). The cap's gain in s_cmp.capg: the block's ramp starts no
+ * higher. No detector yet (e 0, a hit's first block): the make-up, capped. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_gain(int32_t dv, int32_t e, int32_t p, int32_t l)
 {
     int32_t tt = clampi(opz_tweak(OPZ_TWEAK_CMP_THR), 0, 48), tr = clampi(opz_tweak(OPZ_TWEAK_CMP_RATIO), 10, 200);
@@ -5232,14 +5233,20 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_ga
         s_cmp.tr = tr;
     }
     s_cmp.capg = 4096 << 8;
-    if (p <= 0 || e <= 0) return 4096;
+    if (p <= 0) return 4096;
+    int32_t pq = (clampi(opz_tweak(OPZ_TWEAK_CMP_PUNCH), 0, 12) * 10885) >> 8;   /* the punch, Q8 octaves */
+    if (e <= 0) {   /* no detector yet (a hit's first block, its peak p's): the make-up, capped at the punch */
+        int32_t g = s_cmp.mk < pq ? s_cmp.mk : pq;
+        return clampi((int32_t)(exp2q(g << 8) >> 4), 4096, 4096 << 8);
+    }
     int32_t lp = log2_q8((uint32_t)p), over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
     int32_t g = s_cmp.mk - ((over > 0 ? over * s_cmp.k : 0) >> 15);
     /* under the floor (Q8 octaves under s_buf's full scale), the make-up falls back a dB a dB, to unity */
-    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8), le = log2_q8((uint32_t)e);
+    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8);
+    int32_t le = log2_q8((uint32_t)e);
     if (le < fl) g -= fl - le;
     if (l > 0) {
-        int32_t cap = ((clampi(opz_tweak(OPZ_TWEAK_CMP_PUNCH), 0, 12) * 10885) >> 8) + lp - log2_q8((uint32_t)l);
+        int32_t cap = pq + lp - log2_q8((uint32_t)l);
         s_cmp.capg = clampi((int32_t)(exp2q(cap << 8) >> 4), 4096, 4096 << 8);
         g = g < cap ? g : cap;
     }
@@ -5584,8 +5591,13 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         comp_coefs();
         pk = dyn_peak();   /* the block's own peak before its gain: a block of lookahead for the punch's cap */
         if ((pk >> 16) > s->cp) s->cp = (int16_t)(pk >> 16);
-        cg = comp_gain(sv, s->ce, s->cp << 16, pk);
-        if (c0 > s_cmp.capg) c0 = s_cmp.capg;   /* no part of the block over its cap */
+        /* the cap's level: the window's peak with this block's (the hit's running peak in its front: a constant cap
+         * there; a block's own peak would make it follow the wave, a slow clipper on the hit) */
+        int32_t wp = s->wcur > s->wprev ? s->wcur : s->wprev;
+        wp = (pk >> 16) > wp ? pk : wp << 16;
+        cg = comp_gain(sv, s->ce, s->cp << 16, wp);
+        if (!s->pos || c0 > s_cmp.capg) c0 = s->pos ? s_cmp.capg : cg;   /* no part of the block over its cap; a hit
+                                                                            * starts at its gain */
     } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
                                                                       * to 1 (x 0.875 a block, ~11 ms); in a hit's
                                                                       * first blocks (its costliest) it is ~1 anyway */
