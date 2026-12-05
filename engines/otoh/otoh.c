@@ -723,16 +723,18 @@ __attribute__((noinline)) static int32_t bd_fq_inc(uint32_t inc)
 }
 
 /* The resonator's 16 quarter-rate steps into s_buf (Q31 values, interpolated from zq at 32 bits), its swing x r4 (Q30) a
- * step: the harmonics from its state (h2 Q12 at 1.4 rad, h3 Q12). On the Blackfin, asm (the same bits: OTOH_NO_ASM):
+ * step: the harmonics from its state (h2 Q12 at 1.4 rad, h3 Q12), at 32 bits: the state hk octaves up for their squares
+ * (hk: its swing's headroom but one), the 2nd added << 16 - 2 hk, the 3rd << 16 - 3 hk (each saturating; at 16 bits a tail's
+ * harmonics stopped decaying, a staircase the compressor raised). On the Blackfin, asm (the same bits: OTOH_NO_ASM):
  * the four products as GCC's opz_mul_q31 (32 x 32), the squares as (T) halves (imul's saturation included), cs and
  * cc - ss through one dual multiply-accumulate, 3 cc - ss through another, 32-bit products only where a factor can
  * pass 16 bits (past a full swing); the constants and the step's previous value in a block read in free slots. */
-__attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
+__attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4, int32_t hk)
 {
     int32_t c = b->c, sn = b->s, h2 = b->h2, h3 = b->h3, prev = b->zq;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-    /* K (32276 | 11142), h2, h3, C3 (-1 | 3), the value's ends (+-32767 << 16), prev */
-    int32_t cst[7] = { (int32_t)0x7e142b86, h2, h3, (int32_t)0xffff0003, BD_LIM, -BD_LIM, prev };
+    /* K (32276 | 11142), h2, h3, C3 (-1 | 3), the value's ends (+-32767 << 16), prev, k and the harmonics' shifts */
+    int32_t cst[10] = { (int32_t)0x7e142b86, h2, h3, (int32_t)0xffff0003, BD_LIM, -BD_LIM, prev, hk, 16 - 2 * hk, 16 - 3 * hk };
     fract32 *o = s_buf;
     __asm__ volatile(
         "LSETUP (1f, 2f) LC0 = %[n];\n"
@@ -763,10 +765,12 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
         "A1 += %[s].H * %[r4].L (M), A0 = %[s].H * %[r4].H;\n\t"
         "A1 += %[r4].H * %[s].L (M);\n\t"
         "A1 = A1 >>> 15;\n\t"
-        "%[s] = (A0 += A1);\n\t"
+        "%[s] = (A0 += A1) || R3 = [%[k] + 28] || NOP;\n\t"
         "%[s] <<= 1;\n\t"
-        /* X = s16 | c16; Q = ss | cc; Y = cc - ss | cs; T1 = cs 11142 + (cc - ss) 32276 */
-        "R0 = PACK (%[s].H, %[c].H);\n\t"
+        /* the state hk octaves up; X = s16 | c16; Q = ss | cc; Y = cc - ss | cs; T1 = cs 11142 + (cc - ss) 32276 */
+        "R0 = LSHIFT %[c] BY R3.L;\n\t"
+        "R1 = LSHIFT %[s] BY R3.L;\n\t"
+        "R0 = PACK (R1.H, R0.H);\n\t"
         "R2.H = R0.H * R0.H, R2.L = R0.L * R0.L (T) || R3 = [%[k]] || NOP;\n\t"
         "R1.H = R2.L - R2.H (NS);\n\t"
         "R1.L = R0.L * R0.H (T);\n\t"
@@ -781,11 +785,12 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
         "R2 = R2.L * R0.H (IS) || R3 = [%[k] + 8] || NOP;\n\t"
         "R2 = R2 >>> 13;\n\t"
         "R2 *= R3;\n\t"
-        "R1 = R1 >>> 12;\n\t"
+        "R1 = R1 >>> 12 || R3 = [%[k] + 32] || NOP;\n\t"
         "R2 = R2 >>> 12;\n\t"
-        "R1 = R1 + R2 (NS);\n\t"
-        /* v = sn + (the harmonics << 16, saturating), held to +-32767 << 16 */
-        "R1 = R1 << 16 (S) || R2 = [%[k] + 16] || NOP;\n\t"
+        /* v = sn + the 2nd << 16 - 2 hk + the 3rd << 16 - 3 hk (each saturating), held to +-32767 << 16 */
+        "R1 = ASHIFT R1 BY R3.L (S) || R3 = [%[k] + 36] || NOP;\n\t"
+        "R2 = ASHIFT R2 BY R3.L (S);\n\t"
+        "R1 = R1 + R2 (S) || R2 = [%[k] + 16] || NOP;\n\t"
         "R1 = R1 + %[s] (S) || R3 = [%[k] + 20] || NOP;\n\t"
         "R1 = MIN (R1, R2) || R0 = [%[k] + 24] || NOP;\n\t"
         "R1 = MAX (R1, R3);\n\t"
@@ -811,9 +816,13 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
         c -= opz_mul_q31(fq, sn);
         c = opz_mul_q31(c, r4) << 1;   /* r4: Q30 */
         sn = opz_mul_q31(sn, r4) << 1;
-        int32_t c16 = c >> 16, s16 = sn >> 16;
+        int32_t c16 = (int32_t)((uint32_t)c << hk) >> 16, s16 = (int32_t)((uint32_t)sn << hk) >> 16;
         int32_t cc = imul(c16, c16) >> 15, ss = imul(s16, s16) >> 15, cs = imul(c16, s16) >> 15;   /* Q15 of a^2 */
-        int32_t v = bd_v32(sn, BD_H(s16, cc, ss, cs, h2, h3));
+        int32_t t2 = (((cs * 11142 + (cc - ss) * 32276) >> 15) * h2) >> 12;
+        int32_t t3 = (((s16 * ((3 * cc - ss) >> 2)) >> 13) * h3) >> 12;
+        t2 = opz_shl_q31(t2, 16 - 2 * hk);
+        t3 = 16 - 3 * hk >= 0 ? opz_shl_q31(t3, 16 - 3 * hk) : t3 >> (3 * hk - 16);
+        int32_t v = clampi(opz_add_q31(opz_add_q31(t2, t3), sn), -BD_LIM, BD_LIM);
         int32_t dv = (v >> 2) - (prev >> 2);
         o[0] = prev + dv;
         o[1] = prev + 2 * dv;
@@ -1025,7 +1034,7 @@ __attribute__((noinline)) static int bd_rev_block(State *s, const uint32_t *para
     b->c = mul16(a, sine(tha + 0x40000000u) >> 16);
     b->s = mul16(a, sine(tha) >> 16);
     b->zq = bd_val(b);
-    bd_ring(b, bd_fq_inc((thb - tha) >> 6), decay_u(decay_l2u(b->la) >> 4) >> 1);
+    bd_ring(b, bd_fq_inc((thb - tha) >> 6), decay_u(decay_l2u(b->la) >> 4) >> 1, clampi(opz_norm32(a << 16) - 1, 0, 8));
     bd_attack((int32_t)base, kp, wt, b->wa);
     /* backwards: out j = forward n1 - 1 - j (zero before the hit) */
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_tmp[j] = s_buf[j];
@@ -1066,7 +1075,7 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
     uint32_t u4 = mulsat(decay_l2u(l) >> 4, (uint32_t)ratio << 2);   /* e^(-4 ratio / tau) */
     int32_t r4 = decay_u(u4) >> 1;
     if (s->pos < 3 * OPZ_BLOCK_FRAMES && b->grow) r4 = opz_mul_q31(r4, b->grow) << 1;   /* the swing's scale eased in */
-    bd_ring(b, fq, r4);
+    bd_ring(b, fq, r4, clampi(opz_norm32(a) - 1, 0, 8));   /* the harmonics k octaves up */
     int32_t n0 = (int32_t)s->pos;
     if (n0 < 4 * BD_NT) bd_attack(n0, kp, wt, b->wa);   /* it stops at the table's end (pitch down: x 4 at most) */
     return a > silence_level() || n0 < 4 * BD_NT;
