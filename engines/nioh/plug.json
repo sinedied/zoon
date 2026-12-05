@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "909-style kit, roughed up with reversed hits and drive.",
   "memoryslot": 7,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62905,
-    "version": 3,
+    "version": 4,
     "name": "nioh",
     "trackmask": 15,
     "flags": 8,
@@ -107,6 +107,14 @@
       "decimals": 1,
       "unit": "ms",
       "description": "the compressor's attack: 0 follows each block's peak (a block late); longer lets the hits' fronts through, about 6 dB over their peak at most"
+    },
+    {
+      "name": "cmp_floor",
+      "default": -60,
+      "min": -96,
+      "max": -30,
+      "unit": "dB",
+      "description": "under this level the compressor's make-up falls back, a dB a dB: a tail fades into its clean self instead of its last bits raised"
     },
     {
       "name": "cmp_rel",

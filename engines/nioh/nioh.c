@@ -282,7 +282,7 @@ typedef struct TomCache {
 static TomCache s_tom_c[3];
 
 /* n decay factors for u (Q24) over d (id = 1 / d, Q16), inline: a miss is in a hit's first block. */
-__attribute__((noinline)) static void tom_us(fract32 *f, const uint32_t *u, uint32_t id, int n)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void tom_us(fract32 *f, const uint32_t *u, uint32_t id, int n)
 {
     for (int i = 0; i < n; i++) f[i] = decay_u_in(opz_mul_u32_shr16_sat(u[i], id));
 }
@@ -541,7 +541,8 @@ typedef struct State {
     int16_t up;          /* the attack dial's upper half at the hit (0: none, .. 32767) */
     uint16_t tlen;       /* its transient's length (samples, from 1.45 ms in; set at its first block) */
     int16_t te, tf;      /* the transient's envelope and its factor a sample, Q15 */
-    int16_t ce, cp, cl;  /* the compressor: its detector, the hit's peak and the blocks' held peak (Q15 of s_buf) */
+    int32_t ce;          /* the compressor's detector (Q31 of s_buf: a tail's last LSBs never round it to 0) */
+    int16_t cp, cl;      /* its hit's peak and the blocks' held peak (Q15 of s_buf) */
     int16_t dlp;         /* the drive's split low-pass, Q15 */
     int32_t cg;          /* the compressor's gain at the last block's end (Q12) */
     uint8_t sound, key, track, choke, ending, start;
@@ -761,7 +762,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t smp_env
 }
 
 /* The level a sample recorded at p plays at to stand for the source's time t: the source's level at t over p's, Q15. */
-static int32_t smp_ratio(const SmpInfo *in, uint32_t t, uint32_t p) { return db2_q15(smp_env(in, t) - smp_env(in, p)); }
+__attribute__((optimize("Os"))) static int32_t smp_ratio(const SmpInfo *in, uint32_t t, uint32_t p) { return db2_q15(smp_env(in, t) - smp_env(in, p)); }
 
 /* The VCA played backwards: its level `p / inc` output samples after the hit, for a time constant of 2^(l / 256). */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static fract32 smp_rev_vca(int32_t p, uint32_t inc, int32_t l)
@@ -1654,7 +1655,7 @@ __attribute__((noinline)) static int bd_block(State *s, const uint32_t *params, 
             a0_r += a0_d;
         }
         for (; j < OPZ_BLOCK_FRAMES; j++) {
-            s_buf[j] = (imul(clampi(sm[j], -32767, 32767), a0_r >> 16) >> 16) << 16;
+            s_buf[j] = imul(clampi(sm[j], -32767, 32767), a0_r >> 16);   /* whole: the compressor's raise keeps its low bits */
             a0_r += a0_d;
         }
     }
@@ -2175,7 +2176,7 @@ __attribute__((noinline)) static void rs_run(Rim *r, int i, fract32 *p, int32_t 
 /* A resonator renormalised: its state scaled up by powers of two while its amplitude (u and its quadrature
  * (c u - v) / s, both under 4096) stays under a quarter of full scale (the recursion's 2 c v must not saturate); the
  * exponent counts them. Returns 0 once under -96 dB. */
-__attribute__((noinline)) static int rs_norm(Rim *r, int i)
+__attribute__((noinline)) __attribute__((optimize("Os"))) static int rs_norm(Rim *r, int i)
 {
     int32_t u = r->u[i], v = r->v[i], e = r->e[i];
     int32_t q = (((imul(r->c[i], u) >> 15) - v) * r->ri[i]) >> 12;
@@ -2627,8 +2628,9 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
  * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (5),
  * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector is the
- * block's peak, a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Leaving it
- * mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
+ * block's peak (32 bits), a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Under
+ * the cmp_floor tweak (-60 dB of s_buf) the make-up falls back, a dB a dB, so a tail fades into its clean self instead
+ * of its last bits raised to the voice's end. Leaving it mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
  * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
  * lows (under the xover tweak, 160 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
  * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
@@ -2640,11 +2642,12 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
 
 /* The make-up (-dB x 2) per sound by the raise (every MK_STEP: 5.25 dB, up to 84), warm (the whole signal into the
  * clip, its bias at 0.25) and crunchy (half the lows round it, split at 160 Hz): measured (K-weighted, velocity 100,
- * the hit's loudest 100 ms, Decay 128 and 255 averaged; the reversed kicks at 3 and 5 steps, within 0.5 dB of BD's
- * row, which they take) to hold each hit's level against its clean one; the tails come out louder, as a drive's do.
+ * the hit's loudest 100 ms, Decay 128 and 255 averaged; the pitched kick within 1.5 dB of BD's row, the reversed
+ * kicks at 3 and 5 steps within 0.5 dB: they take it) to hold each hit's level against its clean one; the tails come
+ * out louder, as a drive's do.
  * Interpolated in the raise, then by the square of how far into the crunch half the dial is (the loudness follows
  * the lows' share late). */
-#define MK_ROWS (BDP + 1)
+#define MK_ROWS (RIDE + 1)
 
 static const uint8_t s_drv_mk[MK_ROWS][2][17] = {
     { { 6, 14, 17, 19, 20, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22 },
@@ -2669,8 +2672,6 @@ static const uint8_t s_drv_mk[MK_ROWS][2][17] = {
       { 7, 17, 26, 35, 41, 45, 46, 47, 48, 48, 48, 48, 48, 48, 48, 48, 48 } },   /* crash */
     { { 7, 17, 27, 36, 43, 48, 51, 52, 53, 53, 54, 54, 54, 54, 54, 54, 54 },
       { 7, 17, 27, 36, 44, 49, 51, 53, 53, 54, 54, 54, 54, 54, 54, 54, 54 } },   /* ride */
-    { { 6, 14, 16, 17, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19 },
-      { 2, 7, 12, 16, 17, 18, 19, 19, 19, 20, 20, 20, 20, 20, 20, 20, 20 } },   /* BD pitch */
 };
 
 typedef struct Drive {
@@ -2755,7 +2756,7 @@ static fract32 q12_sh(int32_t g, int32_t sh)
     return v >= 0x80000000u ? OPZ_ONE : (fract32)v;
 }
 
-/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q15). With an attack,
+/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q31). With an attack,
  * the detector lags the fronts, which then pass at the make-up's gain: capped so the blocks' held peak l comes out at
  * most 6 dB over p (punch, not a hard clip; held: a slow kick's blocks alternate between crests and troughs, and a
  * trough's peak would open the next block's gain). Without an attack the cap never acts (the curve keeps every level
@@ -2777,6 +2778,10 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_ga
     if (p <= 0 || e <= 0) return 4096;
     int32_t lp = log2_q8((uint32_t)p), over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
     int32_t g = s_cmp.mk - ((over > 0 ? over * s_cmp.k : 0) >> 15);
+    /* under the floor (cmp_floor, Q8 octaves under s_buf's full scale) the make-up falls back a dB a dB, to unity: a
+     * tail fades into its clean self instead of its last bits raised to the voice's end */
+    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8), le = log2_q8((uint32_t)e);
+    if (le < fl) g -= fl - le;
     if (s_cmp.att < 32768 && l > 0) {
         int32_t cap = 256 + lp - log2_q8((uint32_t)l);
         g = g < cap ? g : cap;
@@ -2823,7 +2828,7 @@ __attribute__((noinline)) static void out_clean(fract32 *out, int32_t gl, int32_
  * twin the same bits: NIOH_NO_ASM). */
 
 /* The compressor: s_buf raised by 2^sh (saturating; the gains carry the rest). Returns the block's peak before it
- * (|s_buf| >> 16, Q15), the detector's input. */
+ * (|s_buf|, Q31), the detector's input. */
 __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
 {
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
@@ -2842,7 +2847,7 @@ __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
         : [pk] "=&d"(pk)
         : [buf] "a"(s_buf), [sh] "d"(sh)
         : "R0", "R1", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
-    return pk >> 16;
+    return pk;
 #else
     fract32 pk = 0;
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
@@ -2850,7 +2855,7 @@ __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
         pk = a > pk ? a : pk;
         s_buf[j] = opz_shl_q31(v, sh);
     }
-    return pk >> 16;
+    return pk;
 #endif
 }
 
@@ -3082,7 +3087,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     int32_t cg = 4096, sh = 0, ex = 0;
     if (mode == 1) {
         comp_coefs();
-        cg = comp_gain(sv, s->ce, s->cp, s->cl);
+        cg = comp_gain(sv, s->ce, s->cp << 16, s->cl << 16);
     } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
                                                                       * to 1 (x 0.875 a block, ~11 ms); in a hit's
                                                                       * first blocks (its costliest) it is ~1 anyway */
@@ -3113,9 +3118,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         r1 = clampi(r1 << ex, 0, 32767);
     }
     if (mode == 1) {
-        int32_t pk = dyn_comp(sh), e = (s->ce * s_cmp.rel) >> 15;
-        if (pk > e) e += ((pk - e) * s_cmp.att) >> 15;   /* att 32768: the peak at once */
-        s->ce = (int16_t)e;
+        int32_t pk = dyn_comp(sh), e = mulq(s->ce, s_cmp.rel << 16);   /* 32 bits: a tail's last LSBs stay in it */
+        if (pk > e) e = s_cmp.att >= 32768 ? pk : e + mulq(pk - e, s_cmp.att << 16);   /* att 32768: the peak at once */
+        s->ce = e;
+        pk >>= 16;
         e = (s->cl * 31831) >> 15;   /* the held peak: up at once, down with a 50 ms time constant (a slow kick's
                                       * blocks alternate between its crests and troughs) */
         s->cl = (int16_t)(pk > e ? pk : e);
