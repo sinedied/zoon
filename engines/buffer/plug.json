@@ -35,7 +35,7 @@
   "tables": [
     {
       "name": "keys",
-      "description": "what each key plays: the lower octave colours the sound (echoes and modulation, then tone), the upper one cuts the tape (repeats, slices and speed, then grains); off first, random last",
+      "description": "Each key triggers a different effect.",
       "follow": "key",
       "rows": [
         "off",
@@ -142,10 +142,10 @@
   "doc": {
     "type": "glitchy pedalboard",
     "p1": {
-      "text": "Each effect's timing on the tempo, or its main setting."
+      "text": "The effect's timing on the tempo, or its main setting."
     },
     "p2": {
-      "text": "The plain effect at the centre, another flavour to each side."
+      "text": "Plain effect at the centre, another flavour to each side."
     },
     "knobs": {
       "level": {
@@ -154,12 +154,12 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Gate plays the effect for its note. Retrig and mono hold it to the next: retrig restarts it, mono carries on."
+        "text": "Gate plays for the note's duration. Retrig and mono hold it to the next: retrig restarts it, mono carries on."
       }
     },
     "keys": {
       "name": "effect",
-      "text": "The lower octave colours the sound, the upper one cuts the tape; off first, random last."
+      "text": "Each key triggers a different effect."
     },
     "notes": [
       {
