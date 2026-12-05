@@ -10,10 +10,10 @@ stereo spread, and the tape's play mode whether notes restart the sweep or gate 
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue, which the tape shows anyway; P1 never gets one there). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 19 (10 KB) |
-| Plug id | 62908 (test), version 6 (v6: the key map below, drifting sweeps, the flanger reaching the jet, no loop mode; patterns saved with v5 hold other types) |
+| Plug id | 62908 (test), version 7 (v7: the key's LED comes back after the sequencer's resets, the glide fixed at 11.6 ms; v6: the key map below, drifting sweeps, the flanger reaching the jet, no loop mode; patterns saved with v5 hold other types) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
-| Keys | **latch**: a key (live or a note on a tape step) picks a type and it stays until the next key. The first key (F) is **off**. The key is stored as the tape's FX timing, so each pattern keeps its own, a restart keeps it, and the OS lights it; a fresh pattern holds 5 (A#), the chorale |
-| Play mode | the tape track's note style (hold track + blue dial, in thirds as its LED; the preset: mono), which nothing else reads on the tape. **retrig**: every note restarts the sweep at its bottom (a jet swoosh per hit). **mono**: the sweep runs free. **gate**: the type plays only while a note lasts (a held key, or a step's note length), restarting its sweep, and the tracks pass between notes. A restart glides the sweep there (11.6 ms, the tweak `glide`) while the type sounds, at once while it rests |
+| Keys | **latch**: a key (live or a note on a tape step) picks a type and it stays until the next key. The first key (F) is **off**. The key is stored as the tape's FX timing, so each pattern keeps its own, a restart keeps it, and the OS lights it (every note relights it, as TE's delay does); a fresh pattern holds 5 (A#), the chorale |
+| Play mode | the tape track's note style (hold track + blue dial, in thirds as its LED; the preset: mono), which nothing else reads on the tape. **retrig**: every note restarts the sweep at its bottom (a jet swoosh per hit). **mono**: the sweep runs free. **gate**: the type plays only while a note lasts (a held key, or a step's note length), restarting its sweep, and the tracks pass between notes. A restart glides the sweep there (11.6 ms) while the type sounds, at once while it rests |
 | P1 **rate** | the sweep's speed: 0.05 Hz at 0 to 10 Hz at 255 (exponential; the preset: 0.32 Hz); each key scales it (×1 for the flangers and phasers up to ×4 for the vibrato) |
 | P2 **depth / feedback** | **doubler, choruses, ensemble, chorale, vibrato: depth**: near no sweep at 0 (1/16 of the key's), the key's at the centre, the widest the delay allows at 255 (down to 0 ms and up to twice the delay). **Flangers, through-zero, phasers: feedback**, bipolar around the centre cue: full negative at 0 (hollow), none at 128, full positive at 255 (resonant, metallic), up to each key's feedback (95 % for the flangers, 50–75 % for the phasers); a soft limit in the loop keeps it from running away. The flanger with P1 slow (about 23) and P2 near 255 is v5's jet flanger |
 | Pan **spread** | the right channel's sweep against the left: 0 mono (both sides sweep together), 128 a quarter turn (90°), 255 opposite (180°) |
@@ -51,8 +51,6 @@ Preset ([presets.json](presets.json)): `orbit`, slot 0 index 0 (the only one the
 (0.32 Hz), P2 128 (each key as tuned: no feedback, the key's depth), pan 128 (90° spread), level 255 (only the
 modulated signal), play mode mono (byte 128).
 
-Tweak: `glide` (1.5 to 46 ms, 11.6 ms), how long a restart takes to reach the sweep's bottom.
-
 Tests ([tests/](tests/)): `basic` (no note: the chorale), `keys` (all 24 keys latched in turn), `feedback` (P2 across
 its range on the flanger and phaser 4), `depth` (P2 across its range on the chorus and the vibrato), `rate` (P1
 across its range on the wide chorus and phaser 4), `spread` (pan across its range on the flanger, the chorus and
@@ -75,12 +73,14 @@ pattern), the play mode and the ducker.
   earlier. The return goes through the drum/synth bus's soft clip (`x + (x − x³)/2`), as the dry signal does, so the
   level keeps the loudness; the same curve rounds off a phaser's spikes and resonant feedback.
 - **The latch.** `onNoteOn` writes the key into the tape's FX timing (sequencer keys 3 and 2 of track 10, as TE's
-  delay does for FX1/FX2); `renderFX` reads it every block, so a pattern change switches type too, and a value outside
+  delay does for FX1/FX2). Key 3, the flag that lights the timing's key, is set on every note (the plug switch's 255
+  and the held notes the OS sends again included), as TE's delay and fdnreverb do: the sequencer's resets clear it,
+  and only a new key would set it again otherwise. `renderFX` reads the timing every block, so a pattern change switches type too, and a value outside
   the 24 keys plays the default.
 - **Play modes** (byte 17 in thirds, `((params[17] >> 23) × 3) >> 8`, as the tape dial's LED: retrig, mono, gate). The
   sweep's phase lives in the state and the block's end follows it (its start is the last block's end), so moving it
   never clicks: a restart (retrig and gate notes) sets a destination that moves with the sweep, and the phase glides
-  there in 2^`glide` steps while the type sounds, or jumps while it rests at its dry signal. Gate holds the type at
+  there in 8 steps (11.6 ms) while the type sounds, or jumps while it rests at its dry signal. Gate holds the type at
   its dry signal between notes, with the ducker at the level (a repeated note's late release is ignored, as gater's).
 - **Drift** (the upper octave, `shape` drift): 5/8 of the sweep's sine plus 3/8 of a second sine on its own phase,
   running at ~0.617 × the first (shifts only) and never reset, the right channel's at −spread, shared by the voices.

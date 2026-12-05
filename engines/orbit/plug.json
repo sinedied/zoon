@@ -4,26 +4,16 @@
   "tape": true,
   "summary": "Swirling stereo modulation, a new flavour on every key.",
   "memoryslot": 19,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62908,
-    "version": 6,
+    "version": 7,
     "name": "orbit",
     "trackmask": 1024,
     "flags": 16,
     "parameter_names": ["rate", "fb/depth"]
   },
   "presets": "presets.json",
-  "tweaks": [
-    {
-      "name": "glide",
-      "default": 3,
-      "min": 0,
-      "max": 5,
-      "labels": ["1.5 ms", "2.9 ms", "5.8 ms", "11.6 ms", "23 ms", "46 ms"],
-      "description": "How long the sweep takes to reach a restart or the sequencer's position while the type sounds"
-    }
-  ],
   "doc": {
     "type": "orbiting stereo modulation",
     "p1": {

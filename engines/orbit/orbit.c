@@ -42,7 +42,7 @@
  * the C needs shifts, masks and saturations for, with the same bits (the C fallbacks are what opzsim and the goldens
  * run; `opz cycles --json`'s outHash compares the two on the device build).
  *
- * A sweep that restarts glides there over a few blocks (the tweak glide) while the type sounds, and jumps at once
+ * A sweep that restarts glides there over 8 blocks (11.6 ms) while the type sounds, and jumps at once
  * while it rests at its dry signal. The upper octave's sweeps drift: a sine with a slower one on top.
  *
  * Integers only, no division, 80-byte state, 16 KB in mem.
@@ -58,6 +58,7 @@
 #define MAX_DELAY   ((int32_t)(LINE - 3) << 15)
 #define STAGES      4                   /* the phaser's longest chain */
 #define FADE_STEP   0x10000000          /* a key change: 1/8 per block out, then in (11.6 ms each way) */
+#define GLIDE_LOG2  3                   /* a restart glides over 2^3 blocks (11.6 ms) */
 #define DUCK_STEP   0x05D1745D          /* the ducker moves 1/22 per block at most: a full swing in 32 ms */
 #define WARM_BLOCKS (LINE / OPZ_BLOCK_FRAMES)   /* blocks until the line holds only this plug's audio */
 #define DEFAULT_KEY 5                   /* a fresh pattern's FX timing (the third black key) */
@@ -517,18 +518,17 @@ static uint32_t lfo_inc(uint32_t p1, int32_t pct)
 }
 
 /* Where the sweep is this block, by the play mode: retrig and gate restart it at its bottom on each note, mono lets
- * it run. A jump the type would hear (f0 > 0) glides over 2^glide blocks; one it can't (resting at its dry signal) is
- * taken at once. Once per block: compiled for size. */
+ * it run. A jump the type would hear (f0 > 0) glides over 2^GLIDE_LOG2 blocks; one it can't (resting at its dry
+ * signal) is taken at once. Once per block: compiled for size. */
 #if defined(__bfin__)
 __attribute__((optimize("Os")))
 #endif
 static __attribute__((noinline)) void sweep(State *s, int mode, fract32 f0)
 {
     if (s->trig && mode != M_MONO) {
-        int g = clampi(opz_tweak(OPZ_TWEAK_GLIDE), 0, 5);
         s->glide_rest = (int32_t)(BOTTOM - s->lfo);
-        s->glide_step = s->glide_rest >> g;
-        s->glide = (uint8_t)(1 << g);
+        s->glide_step = s->glide_rest >> GLIDE_LOG2;
+        s->glide = 1 << GLIDE_LOG2;
     }
     s->trig = 0;
     if (s->glide) {                                          /* at rest (or the last block): the rest at once */
@@ -559,15 +559,16 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 
 /* A key on the tape track (live, or a step of its sequence): it becomes the tape's FX timing, which renderFX reads
  * every block and the pattern keeps; it restarts the sweep (retrig, gate) and holds the gate. 255 follows init when
- * the plug is selected, velocity 0 is a held note sent again: neither is a key. params may be NULL. */
+ * the plug is selected, velocity 0 is a held note sent again: neither is a key, but both set the flag that lights the
+ * timing's key (the sequencer's resets clear it), as TE's delay and fdnreverb do on every note. params may be NULL. */
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)params;
     State *s = state;
+    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, OPZ_TRACK_TAPE), 1);
     if (note < 0 || note > 127 || !velocity) return;
     int k = note + 19;                                       /* (note - 53) mod 24 for 0..127 */
     while (k >= 24) k -= 24;
-    s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_HAS_FX_TIMING, OPZ_TRACK_TAPE), 1);
     s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_FX_TIMING, OPZ_TRACK_TAPE), k);
     s->stale = s->held && note == s->note;                   /* the same note again before its release: skip that */
     s->held = 1;
