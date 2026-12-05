@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "Test drum engine for the extra-parameter routes: a click, then a tone whose pitch reads one source per key.",
   "memoryslot": 58,
-  "engine_version": 2,
+  "engine_version": 8,
   "plug": {
     "id": 62901,
-    "version": 2,
+    "version": 8,
     "name": "host_probe",
     "trackmask": 15,
     "flags": 4,

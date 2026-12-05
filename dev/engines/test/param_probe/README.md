@@ -34,7 +34,7 @@ knobs do nothing. Never calls `getPresetData` or `getSample`. The hardware steps
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15), flags 4 |
 | Slot | 58 (5 KB; 1.5 KB used), the shared test slot |
-| Plug id, versions | 62901, `plug.version` and `engine_version` 2 |
+| Plug id, versions | 62901, `plug.version` and `engine_version` 8 |
 | CPU | 82 cycles per sample per voice, worst block 104 (`opz cycles`) |
 
 Tests ([tests/](tests/)): `sources` (keys 1–12 with known values, one voice at a time: every tone decodes to its
