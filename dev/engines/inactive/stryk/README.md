@@ -10,9 +10,9 @@ rings it or reverses it into a swell that lands on the step, and release is otoh
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 12: `0x04` (the filter page is the engine's, the OS filter is off) and `0x08` (P1 cued at noon) |
-| Slot | 57 (10 KB: 10,224 of its 10,240 bytes) |
-| Plug id | 62920 |
-| Status | in development: not tried on an OP-Z yet |
+| Slot | 57 as a build hint only, released (10 KB: 10,224 of its 10,240 bytes) |
+| Plug id | 62920, released |
+| Status | parked ([below](#parked)): never tried on an OP-Z |
 | Keys | page 0: 14 bodies, their second strokes on the black keys ([below](#the-kit)); octave page −1: djembe and darbuka ([below](#the-hand-drums)); pages −2, +1, +2: tom/timpani, marimba, kalimba, chromatic from key 1 (F) ([below](#the-pages)) |
 | P1 **pitch** | whole semitones as TE's drum sampler reads its P1: −32 (0) … −1 (123), 0 in a centre detent (124–132), +1 (133) … +31 (255); every mode and the noise together, read every block |
 | P2 **material** | 0 the body's own; up, its higher modes ring longer (their damping towards glass's), its intervals stretch (up to +25 %: clearly inharmonic) and its whole ring grows (8 × longer at 255): wood → metal → glass |
@@ -34,6 +34,16 @@ index 0. Imported presets live in the OP-Z's RAM: after a restart, unless baked 
 picking stryk gets the OS's fallback bytes: P1 127, P2 0, Attack 0, Decay 0, Sustain 255, Release 0, filter 127,
 resonance 0, retrig. Every knob is laid out for them: the kit as voiced, hand-muted (short, still musical), full
 dynamics, clean ([tests/fallback.scn](tests/fallback.scn)).
+
+## Parked
+
+Parked in `dev/engines/inactive/` until it can be tuned properly: the engine works and passes its checks (11
+scenarios and goldens, crashcheck, a soak of a million blocks, the CPU budget in every case), but its sound needs a
+real voicing pass: the bodies and strokes against each other (the slaps and teks sit quiet next to the main strokes),
+the hand page against real djembe and darbuka strokes, and nioh's compressor and drive against the modal bodies (the
+compressor lifts a kick's low body more than nioh's; the warm half barely colours them). Its 10 KB slot is full (16
+bytes left): more voicing may need a 50 KB slot. It was never installed on an OP-Z, so its slot (57) and plug id
+(62920) were released; choose free ones before bringing it back to `engines/` ([../README.md](../README.md)).
 
 ## The kit
 
@@ -91,7 +101,7 @@ Notes beyond ±2 pages fold onto the last one.
 
 ## Tables and tweaks
 
-The sounds are data in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../dev/sdk/README.md#tables)):
+The sounds are data in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
 constants on the OP-Z (bytes), live in the lab (its tables section; `kit` and `hands` follow the key played):
 `geo` (12 shapes: membrane, drum, harmonic, bar, marimba, tine, glass, gong, sheet, box, block, goblet; modes 2–8's
 intervals in quarter tones and every mode's weight), `obj` (20 bodies: a shape, mode 1's note, how many modes ring,
@@ -110,7 +120,7 @@ resonance's bend (`tension`, `tension_t`), attack's felt and brush (`felt`, `bru
 - **Flag `0x04` wants a track of its own.** The OS skips its filter by the last plug switch on a track, not by the plug
   playing: on a track another engine uses in some pattern, the OS filter can stay on over stryk after a pattern change
   (or off over the other engine). At filter 127–128 the OS filter is flat, so stryk's default sounds the same; moved,
-  the knob would act twice ([dev/docs/host.md](../../dev/docs/host.md#the-instrument-track-after-the-engine)).
+  the knob would act twice ([dev/docs/host.md](../../../docs/host.md#the-instrument-track-after-the-engine)).
 - **Not yet proven on hardware**: flag `0x04` on a drum track (the filter page reaching the engine and the OS filter
   off), the portamento byte, the play modes' bytes and note-offs, octave pages ±2. Each degrades safely: without them
   retrig plays, the hits are the same, the pages fold. Try them first on an OP-Z: the filter and resonance knobs never

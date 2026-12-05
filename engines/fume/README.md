@@ -83,8 +83,7 @@ clap's bursts (`burst_sp`, `burst_t`), the knobs' ranges (`p2_oct`, `ratio_oct`,
   (or off over the other engine). At filter 127–128 the OS filter is flat, so fume's default sounds the same; moved, the
   knob would act twice ([dev/docs/host.md](../../dev/docs/host.md#the-instrument-track-after-the-engine)).
 - **Not yet proven on hardware**: flag `0x04` on a drum track, the portamento byte, the play modes' bytes and
-  note-offs, octave pages ±2 (`stryk`'s first OP-Z test settles the same routes). Each degrades safely: without them
-  retrig plays, the hits are the same, the pages fold.
+  note-offs, octave pages ±2. Each degrades safely: without them retrig plays, the hits are the same, the pages fold.
 - **One-shots**: each hit ends itself when its carrier and noise fall under −90 dBFS (the `silence` tweak) or after 30 s.
 - **A hit is set up in `onNoteOn`** (its sound, times, levels and randomness; the voice marked busy, as `ph3` v14),
   and its per-note states start on its first block in `render`.
