@@ -643,11 +643,12 @@ effect in a tape slot runs and sounds right on a device [proven, 2026-12-02, H-R
     filter): **on the tape P2 is always cued and P1 never**, whatever the flags (on drums the reverse) [code].
 - **Hold track + a dial** sets track-wide bytes on the tape too: the red dial **byte 12, the dry level** [manual];
   the blue dial the **note style**, byte 17, which on the tape offers three of the drums' four: retrig, mono, gate,
-  **no loop** [seen on a device, 2026-12; a note of 2026-11 said four]. Neither the OS (byte 17 only allocates
-  instrument voices) nor TE's tape reads byte 17 there, so it is a free 3-way switch, saved with the pattern and set by
-  the preset (which may hold any byte); it reaches `renderFX` in `params[17]` (the tape gets all 18 smoothed words)
-  [code; that the dial writes it: inferred]. TE's drum sampler reads its play mode as `params[17] >> 29`: 0 retrig,
-  1 mono, 2 gate, 3 loop [code]; the bytes the tape's dial writes are unknown (assumed the drums' zones).
+  **no loop**, its LED in **thirds** (0–85, 86–170, 171–255, the synths' note-style zones) [heard on a device, 2026-12:
+  the drums' quarters didn't match the LED; a note of 2026-11 said four modes]. The dial turns through the bytes.
+  Neither the OS (byte 17 only allocates instrument voices) nor TE's tape reads byte 17 there, so it is a free 3-way
+  switch, saved with the pattern and set by the preset; it reaches `renderFX` in `params[17]` (the tape gets all 18
+  smoothed words) [code]. TE's drum sampler reads its play mode as `params[17] >> 29`: 0 retrig, 1 mono, 2 gate,
+  3 loop [code]: on the tape, read the byte (`params[17] >> 23`) in thirds instead.
 - **Notes**: keys on the tape track and its recorded steps reach `onNoteOn`/`onNoteOff` as on FX tracks; TE's keys
   send MIDI 53–76 (`key = (note − 53) mod 24`, 14 white and 10 black keys). **Selecting a plug** on an FX or tape
   track calls its `init` (interrupts masked) and then **`onNoteOn(0xff, velocity, state, params)`**: note 255 is
