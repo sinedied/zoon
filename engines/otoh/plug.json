@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "Legendary drum machine, with some extra booming.",
   "memoryslot": 6,
-  "engine_version": 4,
+  "engine_version": 5,
   "plug": {
     "id": 62909,
-    "version": 5,
+    "version": 6,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
@@ -166,6 +166,14 @@
       "max": 1000,
       "unit": "ms",
       "description": "the compressor's release"
+    },
+    {
+      "name": "cmp_floor",
+      "default": -60,
+      "min": -96,
+      "max": -30,
+      "unit": "dB",
+      "description": "under this level (of the voice's full scale) the compressor's make-up falls back, a dB a dB: a tail fades into its clean self instead of raising its last bits"
     },
     {
       "name": "sat",

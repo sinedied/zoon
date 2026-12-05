@@ -360,8 +360,9 @@ typedef struct State {
     int16_t up;          /* the attack dial's upper half at the hit (0: none, .. 32767) */
     uint16_t tlen;       /* its transient's length (samples, from 1.45 ms in; set at its first block) */
     int16_t te, tf;      /* the transient's envelope and its factor a sample, Q15 */
-    int16_t ce, cp, cl;  /* the compressor: its detector, the hit's peak and the blocks' held peak (Q15 of s_buf) */
+    int16_t cp, cl;      /* the compressor: the hit's peak and the blocks' held peak (Q15 of s_buf) */
     int16_t dlp;         /* the drive's split low-pass, Q15 */
+    int32_t ce;          /* the compressor's detector (Q31 of s_buf: a tail's last LSBs never round it to 0) */
     int32_t cg;          /* the compressor's gain at the last block's end (Q12) */
     uint8_t sound, key, track, choke, ending, start;   /* key: the hit's kit row */
     uint8_t p_sound, p_key, p_vel;   /* the next hit, from onNoteOn; start is stored last */
@@ -656,18 +657,25 @@ static int32_t bd_arel(int32_t dd, int boom)
     return marks5(s_bd_arel, boom ? dd << 1 : (dd * 5) >> 2);
 }
 
-/* The kick's value (Q15) from its resonator's sin s16 and squares (Q15): the fundamental, then a^2 sin(2 th + 1.4) x h2
- * and a^3 sin(3 th) x h3 (Q12). */
-#define BD_VAL(s16, cc, ss, cs, h2, h3)                                                                              \
-    clampi((s16) + (((((cs) * 11142 + ((cc) - (ss)) * 32276) >> 15) * (h2)) >> 12) +                                 \
-               (((((s16) * ((3 * (cc) - (ss)) >> 2)) >> 13) * (h3)) >> 12), -32767, 32767)
+/* The kick's value (Q31 of s_buf: a long tail keeps its low bits) from its resonator's sin sn (Q31) and, from its
+ * high half s16 and squares (Q15), the harmonics: a^2 sin(2 th + 1.4) x h2 and a^3 sin(3 th) x h3 (Q12, Q15 values):
+ * added << 16, saturating (as the asm's shift), the sum held to +-32767 << 16. */
+#define BD_H(s16, cc, ss, cs, h2, h3)                                                                                \
+    ((((((cs) * 11142 + ((cc) - (ss)) * 32276) >> 15) * (h2)) >> 12) +                                              \
+     (((((s16) * ((3 * (cc) - (ss)) >> 2)) >> 13) * (h3)) >> 12))
+#define BD_LIM (32767 << 16)
+static inline int32_t bd_v32(int32_t sn, int32_t h)
+{
+    int32_t hs = h > 32767 ? 0x7fffffff : h < -32768 ? (int32_t)0x80000000 : h << 16;
+    return clampi(opz_add_q31(sn, hs), -BD_LIM, BD_LIM);
+}
 
-/* The value of the resonator's state now (Q15). */
+/* The value of the resonator's state now (Q31). */
 __attribute__((noinline)) static int32_t bd_val(const Kick *b)
 {
     int32_t c16 = b->c >> 16, s16 = b->s >> 16;
     int32_t cc = imul(c16, c16) >> 15, ss = imul(s16, s16) >> 15, cs = imul(c16, s16) >> 15;
-    return BD_VAL(s16, cc, ss, cs, b->h2, b->h3);
+    return bd_v32(b->s, BD_H(s16, cc, ss, cs, b->h2, b->h3));
 }
 
 /* The sequencer's place now within 3 ticks after `old` (the 16 steps wrap; both stopped also counts). */
@@ -739,7 +747,7 @@ __attribute__((noinline)) static int32_t bd_fq_inc(uint32_t inc)
     return (x << 1) - opz_mul_q31(x3, 715827883);
 }
 
-/* The resonator's 16 quarter-rate steps into s_buf (Q15 values << 16, interpolated from zq), its swing x r4 (Q30) a
+/* The resonator's 16 quarter-rate steps into s_buf (Q31 values, interpolated from zq at 32 bits), its swing x r4 (Q30) a
  * step: the harmonics from its state (h2 Q12 at 1.4 rad, h3 Q12). On the Blackfin, asm (the same bits: OTOH_NO_ASM):
  * the four products as GCC's opz_mul_q31 (32 x 32), the squares as (T) halves (imul's saturation included), cs and
  * cc - ss through one dual multiply-accumulate, 3 cc - ss through another, 32-bit products only where a factor can
@@ -748,8 +756,8 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
 {
     int32_t c = b->c, sn = b->s, h2 = b->h2, h3 = b->h3, prev = b->zq;
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
-    /* K (32276 | 11142), h2, h3, C3 (-1 | 3), 32767, -32767, prev */
-    int32_t cst[7] = { (int32_t)0x7e142b86, h2, h3, (int32_t)0xffff0003, 32767, -32767, prev };
+    /* K (32276 | 11142), h2, h3, C3 (-1 | 3), the value's ends (+-32767 << 16), prev */
+    int32_t cst[7] = { (int32_t)0x7e142b86, h2, h3, (int32_t)0xffff0003, BD_LIM, -BD_LIM, prev };
     fract32 *o = s_buf;
     __asm__ volatile(
         "LSETUP (1f, 2f) LC0 = %[n];\n"
@@ -801,19 +809,18 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
         "R1 = R1 >>> 12;\n\t"
         "R2 = R2 >>> 12;\n\t"
         "R1 = R1 + R2 (NS);\n\t"
-        "R0 = R0 >>> 16;\n\t"
-        "R1 = R1 + R0 (NS) || R2 = [%[k] + 16] || NOP;\n\t"
-        "R1 = MIN (R1, R2) || R3 = [%[k] + 20] || NOP;\n\t"
-        "R1 = MAX (R1, R3) || R0 = [%[k] + 24] || NOP;\n\t"
-        /* v in R1, prev in R0: the four outputs */
-        "R2 = R1 - R0 (NS) || [%[k] + 24] = R1 || NOP;\n\t"
-        "R2 = R2 >>> 2;\n\t"
-        "R2 = R2 << 16;\n\t"
-        "R0 = R0 << 16;\n\t"
+        /* v = sn + (the harmonics << 16, saturating), held to +-32767 << 16 */
+        "R1 = R1 << 16 (S) || R2 = [%[k] + 16] || NOP;\n\t"
+        "R1 = R1 + %[s] (S) || R3 = [%[k] + 20] || NOP;\n\t"
+        "R1 = MIN (R1, R2) || R0 = [%[k] + 24] || NOP;\n\t"
+        "R1 = MAX (R1, R3);\n\t"
+        /* v in R1, prev in R0: the four outputs, dv = v / 4 - prev / 4 */
+        "R2 = R1 >>> 2 || [%[k] + 24] = R1 || NOP;\n\t"
+        "R3 = R0 >>> 2;\n\t"
+        "R2 = R2 - R3 (NS);\n\t"
         "R0 = R0 + R2 (NS);\n\t"
         "R3 = R0 + R2 (NS) || [%[o]++] = R0 || NOP;\n\t"
-        "R1 = R1 << 16 || [%[o]++] = R3 || NOP;\n\t"
-        "R2 = R1 - R2 (NS);\n\t"
+        "R2 = R1 - R2 (NS) || [%[o]++] = R3 || NOP;\n\t"
         "[%[o]++] = R2;\n"
         "2: [%[o]++] = R1;\n\t"
         : [c] "+d"(c), [s] "+d"(sn), [o] "+a"(o)
@@ -831,12 +838,12 @@ __attribute__((noinline)) static void bd_ring(Kick *b, int32_t fq, int32_t r4)
         sn = opz_mul_q31(sn, r4) << 1;
         int32_t c16 = c >> 16, s16 = sn >> 16;
         int32_t cc = imul(c16, c16) >> 15, ss = imul(s16, s16) >> 15, cs = imul(c16, s16) >> 15;   /* Q15 of a^2 */
-        int32_t v = BD_VAL(s16, cc, ss, cs, h2, h3);
-        int32_t dv = (v - prev) >> 2;
-        o[0] = (prev + dv) << 16;
-        o[1] = (prev + 2 * dv) << 16;
-        o[2] = (v - dv) << 16;
-        o[3] = v << 16;
+        int32_t v = bd_v32(sn, BD_H(s16, cc, ss, cs, h2, h3));
+        int32_t dv = (v >> 2) - (prev >> 2);
+        o[0] = prev + dv;
+        o[1] = prev + 2 * dv;
+        o[2] = v - dv;
+        o[3] = v;
         o += 4;
         prev = v;
     }
@@ -1744,25 +1751,34 @@ __attribute__((noinline)) static void tom_rot(uint32_t inc, fract32 r4, fract32 
     q[5] = (int16_t)(opz_mul_q31(s3, d) >> 15);
 }
 
-/* The resonator's quarter-rate step (a damped rotation by rc, rs, Q31) and its four samples into o (Q15 << 16): the
- * state's and its rotations by 1, 2, 3 samples (q, Q15). */
+/* A sample between (Q31): the state (sn, c, Q31) rotated by (qa, qb) (Q15), sn qa + c qb: the high halves' products
+ * doubled, plus the low halves' (unsigned) products summed and shifted down 15 (the floor), as the asm's two
+ * accumulators; here the low halves split in bytes (the sum's floor exact, in 32 bits). */
+static inline int32_t tom_q(int32_t sn, int32_t c, int32_t qa, int32_t qb)
+{
+    uint32_t sl = (uint32_t)sn & 0xffff, cl = (uint32_t)c & 0xffff;
+    int32_t hi = qa * (int32_t)(sl >> 8) + qb * (int32_t)(cl >> 8), lo = qa * (int32_t)(sl & 255) + qb * (int32_t)(cl & 255);
+    return ((sn >> 16) * qa + (c >> 16) * qb) * 2 + ((hi + (lo >> 8)) >> 7);
+}
+
+/* The resonator's quarter-rate step (a damped rotation by rc, rs, Q31) and its four samples into o (Q31: a long ring
+ * keeps its low bits): the state's and its rotations by 1, 2, 3 samples (q, Q15). */
 #define TOM_STEP(o, c, sn, rc, rs, q)                                                                                \
     do {                                                                                                             \
-        int32_t c16_ = c >> 16, s16_ = sn >> 16, cn_;                                                                \
-        o[0] = s16_ << 16;                                                                                           \
-        o[1] = (mul16(s16_, q[0]) + mul16(c16_, q[1]) + 0x8000) & ~0xffff;                                           \
-        o[2] = (mul16(s16_, q[2]) + mul16(c16_, q[3]) + 0x8000) & ~0xffff;                                           \
-        o[3] = (mul16(s16_, q[4]) + mul16(c16_, q[5]) + 0x8000) & ~0xffff;                                           \
+        int32_t cn_;                                                                                                 \
+        o[0] = sn;                                                                                                   \
+        o[1] = tom_q(sn, c, q[0], q[1]);                                                                             \
+        o[2] = tom_q(sn, c, q[2], q[3]);                                                                             \
+        o[3] = tom_q(sn, c, q[4], q[5]);                                                                             \
         cn_ = opz_mul_q31(c, rc) - opz_mul_q31(sn, rs);                                                              \
         sn = opz_mul_q31(sn, rc) + opz_mul_q31(c, rs);                                                               \
         c = cn_;                                                                                                     \
     } while (0)
 
 /* The resonator's 16 quarter-rate steps into s_buf (64 samples). On the Blackfin in asm (the same bits as the C:
- * OTOH_NO_ASM): c, s, rc, rs in R7 .. R4; a sample between, (s16 q + c16 q' + 0x8000) >> 16, its sum in A1 from the
- * 0x8000 (R3) and its high half truncated into R0.H (R0.L stays 0): no rounding mode involved (ASTAT's RND_MOD would
- * be ignored by the simulator, which always rounds to even); the step's four 32 x 32 products as the builtin's
- * sequence. */
+ * OTOH_NO_ASM): c, s, rc, rs in R7 .. R4; a sample between (tom_q), its low halves' mixed products in A1 (shifted
+ * down 15), its high halves' fractional ones in A0, their sum extracted whole: no rounding involved; the step's four
+ * 32 x 32 products as the builtin's sequence. */
 #define TOM_MUL32(a, b, d)                                                                                           \
     "A1 = " a ".L * " b ".L (FU);\n\t"                                                                              \
     "A1 = A1 >> 16;\n\t"                                                                                             \
@@ -1782,19 +1798,21 @@ __attribute__((noinline)) static void tom_ring(Tom *t, const int32_t *r, const i
         "R0 = -8 (X);\n\t"
         "M0 = R0;\n\t"
         "P0 = %[o];\n\t"
-        "R3 = 0x8000 (Z);\n\t"
         "P1 = 16 (X);\n\t"
         "LSETUP (1f, 2f) LC0 = P1;\n"
-        "1: R0 = PACK(R6.H, R3.H) || R1 = [I0++];\n\t"
-        "A1 = R3 || [P0++] = R0;\n\t"
-        "A1 += R6.H * R1.L;\n\t"
-        "R0.H = (A1 += R7.H * R1.H) (T) || R1 = [I0++];\n\t"
-        "A1 = R3 || [P0++] = R0;\n\t"
-        "A1 += R6.H * R1.L;\n\t"
-        "R0.H = (A1 += R7.H * R1.H) (T) || R1 = [I0 ++ M0];\n\t"
-        "A1 = R3 || [P0++] = R0;\n\t"
-        "A1 += R6.H * R1.L;\n\t"
-        "R0.H = (A1 += R7.H * R1.H) (T);\n\t"
+        "1: R1 = [I0++];\n\t"
+        "A1 = R1.L * R6.L (M), A0 = R1.L * R6.H || [P0++] = R6;\n\t"
+        "A1 += R1.H * R7.L (M), A0 += R1.H * R7.H;\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R0 = (A0 += A1) || R1 = [I0++];\n\t"
+        "A1 = R1.L * R6.L (M), A0 = R1.L * R6.H || [P0++] = R0;\n\t"
+        "A1 += R1.H * R7.L (M), A0 += R1.H * R7.H;\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R0 = (A0 += A1) || R1 = [I0 ++ M0];\n\t"
+        "A1 = R1.L * R6.L (M), A0 = R1.L * R6.H || [P0++] = R0;\n\t"
+        "A1 += R1.H * R7.L (M), A0 += R1.H * R7.H;\n\t"
+        "A1 = A1 >>> 15;\n\t"
+        "R0 = (A0 += A1);\n\t"
         "A1 = R7.L * R4.L (FU) || [P0++] = R0;\n\t"
         "A1 = A1 >> 16;\n\t"
         "A1 += R7.H * R4.L (M), A0 = R7.H * R4.H;\n\t"
@@ -1969,7 +1987,8 @@ __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
  * last sample's (A1 keeps -m kc: R1.L is -kc), the body's term (a truncating product) added into it x 4096 (R1.H)
  * before its shift (the same floor: the term is whole). Without the slope (kc 0) all in Q15 << 16 (s_buf's low halves are 0
  * here): the tables doubled (a vector shift) at the weights x 4 give m << 16 by a truncating extraction, the body's
- * term a truncating product, their sum a saturating 16-bit add (its low half stays 0): the clamp is then one MAX.
+ * term a truncating product, their sum a saturating 16-bit add of the high halves (the ring's low half dropped, R2's
+ * stays 0): the clamp is then one MAX.
  * The registers: I0, I1 the tables (the accented one 64 values on), I2 the body (s_buf), %[o] s_buf; R5 the weights,
  * R4 g and dg, R1 -kc and 4096, R6 and R7 the clamp's ends (<< 16), R0 the tables' pair then the body, R3 the slope. */
 #define TOM_ATT_HEAD(x)                                                                                              \
@@ -2016,7 +2035,7 @@ __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
     "A1 = R0.L * R5.L;\n\t"                                                                                          \
     "R2.H = (A1 += R0.H * R5.H) (T) || R0.L = W[I0++];\n\t"                                                          \
     "R1.H = R1.H * R4.L (T);\n\t"                                                                                    \
-    "R2 = R2 +|+ R1 (S);\n\t"                                                                                        \
+    "R2.H = R2.H + R1.H (S);\n\t"                                                                                    \
     "R2 = MAX(R2, R7);\n"                                                                                            \
     "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || R0.H = W[I1++];\n\t"
 __attribute__((noinline)) static void tom_attack(Tom *t, int v, int32_t wp, int32_t wa, int32_t dg, int32_t kc)
@@ -5038,8 +5057,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static uint32_t roll_l
  * 0: clean. 1 .. 128: a compressor that holds the hit's peak and raises what is under it, fatter and flatter: the knob
  * sweeps its threshold under the peak from 0 to the cmp_thr tweak (-24 dB) and its ratio from 1 to cmp_ratio's (5),
  * the make-up keeping the peak where it was (+19 dB for the tails at the defaults, up to +46); its detector is the
- * block's peak, a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Leaving it
- * mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
+ * block's peak (32 bits), a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Under
+ * the cmp_floor tweak (-60 dB of s_buf) the make-up falls back, a dB a dB, so a tail fades into its clean self
+ * instead of raising its last bits to the voice's end. Leaving it mid-hit, its gain glides to 1. 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
  * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
  * lows (under the xover tweak, 160 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
  * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
@@ -5181,7 +5201,7 @@ static fract32 q12_sh(int32_t g, int32_t sh)
     return v >= 0x80000000u ? OPZ_ONE : (fract32)v;
 }
 
-/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (both Q15). With an attack,
+/* The compressor's gain (Q12, 1 .. 256) for the detector's level e under the hit's peak p (all Q31). With an attack,
  * the detector lags the fronts, which then pass at the make-up's gain: capped so the blocks' held peak l comes out at
  * most 6 dB over p (punch, not a hard clip; held: a slow kick's blocks alternate between crests and troughs, and a
  * trough's peak would open the next block's gain). Without an attack the cap never acts (the curve keeps every level
@@ -5203,6 +5223,9 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static int32_t comp_ga
     if (p <= 0 || e <= 0) return 4096;
     int32_t lp = log2_q8((uint32_t)p), over = log2_q8((uint32_t)e) - lp - s_cmp.thr;
     int32_t g = s_cmp.mk - ((over > 0 ? over * s_cmp.k : 0) >> 15);
+    /* under the floor (Q8 octaves under s_buf's full scale), the make-up falls back a dB a dB, to unity */
+    int32_t fl = 31 * 256 - ((clampi(-opz_tweak(OPZ_TWEAK_CMP_FLOOR), 30, 96) * 10885) >> 8), le = log2_q8((uint32_t)e);
+    if (le < fl) g -= fl - le;
     if (s_cmp.att < 32768 && l > 0) {
         int32_t cap = 256 + lp - log2_q8((uint32_t)l);
         g = g < cap ? g : cap;
@@ -5249,7 +5272,7 @@ __attribute__((noinline)) static void out_clean(fract32 *out, int32_t gl, int32_
  * twin the same bits: OTOH_NO_ASM). */
 
 /* The compressor: s_buf raised by 2^sh (saturating; the gains carry the rest). Returns the block's peak before it
- * (|s_buf| >> 16, Q15), the detector's input. */
+ * (|s_buf|, Q31), the detector's input. Also a quiet block's extra shift (out_clean's low bits). */
 __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
@@ -5268,7 +5291,7 @@ __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
         : [pk] "=&d"(pk)
         : [buf] "a"(s_buf), [sh] "d"(sh)
         : "R0", "R1", "P2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
-    return pk >> 16;
+    return pk;
 #else
     fract32 pk = 0;
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
@@ -5276,7 +5299,36 @@ __attribute__((noinline)) static int32_t dyn_comp(int32_t sh)
         pk = a > pk ? a : pk;
         s_buf[j] = opz_shl_q31(v, sh);
     }
-    return pk >> 16;
+    return pk;
+#endif
+}
+
+/* s_buf's peak (|s_buf|, Q31): a clean tail's measure for its extra shift. */
+__attribute__((noinline)) static int32_t dyn_peak(void)
+{
+#if defined(__bfin__) && !defined(OTOH_NO_ASM)
+    int32_t pk;
+    __asm__ volatile(
+        "I0 = %[buf];\n\t"
+        "P2 = 63 (X);\n\t"
+        "%[pk] = 0;\n\t"
+        "R0 = [I0++];\n\t"
+        "LSETUP (1f, 2f) LC0 = P2;\n"
+        "1: R1 = ABS R0 || R0 = [I0++] || NOP;\n"
+        "2: %[pk] = MAX (%[pk], R1);\n\t"
+        "R1 = ABS R0;\n\t"
+        "%[pk] = MAX (%[pk], R1);\n\t"
+        : [pk] "=&d"(pk)
+        : [buf] "a"(s_buf)
+        : "R0", "R1", "P2", "I0", "LC0", "LT0", "LB0", "memory");
+    return pk;
+#else
+    fract32 pk = 0;
+    for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
+        fract32 a = opz_abs_q31(s_buf[j]);
+        pk = a > pk ? a : pk;
+    }
+    return pk;
 #endif
 }
 
@@ -5516,7 +5568,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     int32_t cg = 4096, sh = 0, ex = 0;
     if (mode == 1) {
         comp_coefs();
-        cg = comp_gain(sv, s->ce, s->cp, s->cl);
+        cg = comp_gain(sv, s->ce, s->cp << 16, s->cl << 16);
     } else if (s->cg > 4160 && s->pos >= 4u * OPZ_BLOCK_FRAMES) {   /* out of the compressor mid-hit: its gain glides
                                                                       * to 1 (x 0.875 a block, ~11 ms); in a hit's
                                                                       * first blocks (its costliest) it is ~1 anyway */
@@ -5538,25 +5590,44 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     s->cg = cg;
     fract32 gl = s->gains.l, gr = s->gains.r, gl1 = gl + (dl << 6), gr1 = gr + (dr << 6);
-    int32_t l0 = mulq(a0, gl) >> 16, r0 = mulq(a0, gr) >> 16;
-    int32_t l1 = mulq(a1, gl1) >> 16, r1 = mulq(a1, gr1) >> 16;
+    fract32 pl0 = mulq(a0, gl), pr0 = mulq(a0, gr), pl1 = mulq(a1, gl1), pr1 = mulq(a1, gr1);
+    int32_t pk = -1;   /* the block's peak before the shift (Q31; -1: not measured) */
+    if (mode == 1) {
+        pk = dyn_comp(sh);
+        int32_t e = opz_mul_q31(s->ce, s_cmp.rel << 16);
+        if (pk > e) e = s_cmp.att >= 32768 ? pk : e + opz_mul_q31(pk - e, s_cmp.att << 16);   /* att 32768: at once */
+        s->ce = e;
+        int32_t p16 = pk >> 16;
+        e = (s->cl * 31831) >> 15;   /* the held peak: up at once, down with a 50 ms time constant (a slow kick's
+                                      * blocks alternate between its crests and troughs) */
+        s->cl = (int16_t)(p16 > e ? p16 : e);
+        if (p16 > s->cp) s->cp = (int16_t)p16;
+    } else {
+        if (sh) pk = dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
+        else if (mode == 0 && s->pos >= 3u * OPZ_BLOCK_FRAMES) pk = dyn_peak();
+        if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
+    }
+    /* a quiet block past the hit's first ones (clean or compressed, not driven): s_buf n octaves up at 32 bits (its
+     * exact peak: nothing clips) and the gains n down (kept to 7 bits), so out_clean's 16-bit products keep the low
+     * bits of a long tail, whatever raises it later (the compressor, a master effect) */
+    int32_t n = 0;
+    if (pk > 0 && !ex && mode != 2 && s->pos >= 3u * OPZ_BLOCK_FRAMES) {
+        fract32 gm = pl0 > pl1 ? pl0 : pl1;
+        gm = gm > pr0 ? gm : pr0;
+        gm = gm > pr1 ? gm : pr1;
+        n = opz_norm32(pk) - sh;
+        int32_t ng = gm > 0 ? 7 - opz_norm32(gm) : 0;
+        n = n < ng ? n : ng;
+        n = n > 10 ? 10 : n;
+        if (n > 0) dyn_comp(n);
+        else n = 0;
+    }
+    int32_t l0 = pl0 >> (16 + n), r0 = pr0 >> (16 + n), l1 = pl1 >> (16 + n), r1 = pr1 >> (16 + n);
     if (ex) {
         l0 = clampi(l0 << ex, 0, 32767);
         r0 = clampi(r0 << ex, 0, 32767);
         l1 = clampi(l1 << ex, 0, 32767);
         r1 = clampi(r1 << ex, 0, 32767);
-    }
-    if (mode == 1) {
-        int32_t pk = dyn_comp(sh), e = (s->ce * s_cmp.rel) >> 15;
-        if (pk > e) e += ((pk - e) * s_cmp.att) >> 15;   /* att 32768: the peak at once */
-        s->ce = (int16_t)e;
-        e = (s->cl * 31831) >> 15;   /* the held peak: up at once, down with a 50 ms time constant (a slow kick's
-                                      * blocks alternate between its crests and troughs) */
-        s->cl = (int16_t)(pk > e ? pk : e);
-        if (pk > s->cp) s->cp = (int16_t)pk;
-    } else {
-        if (sh) dyn_comp(sh);   /* a gliding gain's octaves at 32 bits, into the drive: its 16-bit rounding not raised */
-        if (mode == 2) dyn_drive(&s->dlp, mul16(s_drv.g, va >> 16) >> 16, va >> 16);
     }
     out_clean(out, l0, (l1 - l0) / 64, r0, (r1 - r0) / 64);
     OPZ_ADSR_LEVEL(env) = end;
