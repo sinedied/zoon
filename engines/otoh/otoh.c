@@ -196,11 +196,10 @@ typedef struct Kick {
     fract32 gl;          /* the time glide: the ratio's excess, Q24, decaying */
     int32_t grow;        /* the swing's scale for the decay, eased in a quarter sample (Q30; 0: none) */
     uint32_t len, step;  /* the reversed kicks: the forward length (samples), the steps' */
-    uint32_t stamp;      /* the sequencer's place at this voice's last block under the OS's fade */
     int16_t a0, h2, h3;  /* the swing at the hit (Q15), the harmonics over it (Q12) */
     int16_t wa, la;      /* the attack's accent (Q15); the reversed kicks' swell (Q8 log2 samples) */
     uint16_t seq, rseen; /* this hit's number on the track; the track record's count last seen */
-    uint8_t stale, faded;
+    uint8_t stale;
 } Kick;
 
 
@@ -474,15 +473,6 @@ __attribute__((optimize("Os"))) static void end_soon(State *s, uint32_t frames)
 
 #define ATT_HALF 32896u   /* a dial at 128 */
 
-/* The sequencer's place (step x 24 + tick: 0 .. 383, the 16 steps wrap), or 0x7fffffff when it doesn't play: a
- * stolen voice's last block and its next hit are within a few ticks; a voice cut by a pattern change and reused later
- * is not. */
-__attribute__((noinline)) __attribute__((optimize("Os"))) static uint32_t seq_stamp(void)
-{
-    if (s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) <= 0) return 0x7fffffffu;
-    return (uint32_t)s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0)) * 24u +
-           (uint32_t)(s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0)) & 31);
-}
 
 /* The tweak in dB (negative) as a Q31 level: a power of two, -6.02 dB each. */
 static fract32 silence_level(void) { return 1 << (31 - (clampi(-opz_tweak(OPZ_TWEAK_SILENCE), 48, 120) * 100 + 301) / 602); }
@@ -561,10 +551,11 @@ __attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t
 
 /* ---- bass drum, boom and the reversed kicks -------------------------------------------------------------------
  * The 808's kick is a bridged-T resonator rung by the trig: here a resonator (a magic circle, a (cos, sin) of its
- * phase) at a quarter rate (11.025 kHz, interpolated), which a hit sets swinging and a later hit on the same track
- * swings again (ring-on). Its pitch follows its amplitude: 49.4 Hz under a threshold, rising steeply above it (59 Hz
- * at a full accent's swing), plus a time part (the retrigger pulse: +7 .. 12 Hz, 26 ms); its damping scales with the
- * pitch (a constant Q). 2nd and 3rd harmonics follow the swing (relative to the hit's: x a / a0, x (a / a0)^2). The
+ * phase) at a quarter rate (11.025 kHz, interpolated), which each hit sets swinging from rest (the 808's ring-on, a
+ * hit swinging the ring again, left out: at the wrong phase it cancels the body). Its pitch follows its amplitude:
+ * 49.4 Hz under a threshold, rising steeply above it (59 Hz at a full accent's swing), plus a time part (the retrigger
+ * pulse: +7 .. 12 Hz, 26 ms); its damping scales with the pitch (a constant Q). 2nd and 3rd harmonics follow the swing
+ * (relative to the hit's: x a / a0, x (a / a0)^2). The
  * attack (the trig's plateau and the attack step's fast half cycle, 17 ms) is a table, measured at TONE 0 and 10,
  * plain and fully accented: read bilinearly at the tone and the accent (TONE only shapes the attack; the body is
  * under its low-pass). Times: Q8 log2 of samples; levels: Q15 of s_buf unless noted. */
@@ -597,7 +588,7 @@ static const int16_t s_bd_arel[5] = { 7094, 4690, 4096, 3826, 3690 };
 static const int16_t s_bd_tone[5] = { 0, 7864, 25559, 29491, 32767 };
 
 /* Per track: the newest BD or boom hit (its number), its resonator's coefficient, bumped every block it renders: an
- * older voice still ringing there follows it (ring-on across voices; the same key rings on in its own voice). */
+ * older voice still ringing there (another key's) follows its pitch: the boom page glides from note to note. */
 typedef struct BdRec {
     uint16_t seq, cnt;
     int32_t fq;
@@ -679,30 +670,13 @@ __attribute__((noinline)) static int32_t bd_val(const Kick *b)
     return bd_v32(b->s, BD_H(s16, cc, ss, cs, b->h2, b->h3));
 }
 
-/* The sequencer's place now within 3 ticks after `old` (the 16 steps wrap; both stopped also counts). */
-static int stamp_near(uint32_t old)
-{
-    uint32_t now = seq_stamp();
-    if (now == old) return 1;
-    if (now >= 384u || old >= 384u) return 0;
-    int32_t d = (int32_t)(now - old);
-    return (d < 0 ? d + 384 : d) <= 3;
-}
-
-/* A hit: the resonator swung (on top of its ring, when this voice was cut ringing by its own retrigger, the OS's
- * steal, or rolls in the loop mode), the time glide, the harmonics for its swing; the reversed kicks' length. prev: the
- * sound the voice played. */
-__attribute__((noinline)) __attribute__((optimize("Os"))) static void bd_start(State *s, const uint32_t *params, int roll, uint32_t prev)
+/* A hit: the resonator swung from rest (every hit, a roll's repeats too: a swing added to a ring lands at the ring's
+ * phase and can cancel its body), the time glide, the harmonics for its swing; the reversed kicks' length. */
+__attribute__((noinline)) __attribute__((optimize("Os"))) static void bd_start(State *s, const uint32_t *params, int roll)
 {
     Kick *b = &s->u.bd;
-    /* a roll's repeat (the loop mode) always rings on: the same voice, the same kick */
-    int ring = (prev == BD || prev == BOOM) && (s->sound == BD || s->sound == BOOM) &&
-               (roll || (b->faded && stamp_near(b->stamp)));
-    if (!ring) {
-        b->c = b->s = 0;
-        b->zq = 0;
-    }
-    b->faded = 0;
+    b->c = b->s = 0;
+    b->zq = 0;
     b->stale = 0;
     fract32 acc = s->acc;
     int32_t dd = dial(params[OPZ_P_DECAY]);
@@ -4946,7 +4920,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void hu_draw(St
  * of the same key, its time on from the last repeat's. */
 __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(State *s, const uint32_t *params)
 {
-    uint32_t key = s->p_key < 24 ? s->p_key : 0, sound = s->p_sound < SOUNDS ? s->p_sound : BD, prev = s->sound;
+    uint32_t key = s->p_key < 24 ? s->p_key : 0, sound = s->p_sound < SOUNDS ? s->p_sound : BD;
     uint32_t v = s->p_vel;
     int roll = s->start == 2, page = s->p_page;
     s->start = 0;
@@ -5013,7 +4987,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     case RS: case CL: rs_start(s, params); break;
     case CP: case MA: cp_start(s, params); break;
     case CB: case CY: case OH: case CH: metal_start(s, params, roll ? 0 : up); break;   /* a roll's repeats: no swell */
-    default: bd_start(s, params, roll, prev); break;
+    default: bd_start(s, params, roll); break;
     }
 }
 
@@ -5552,7 +5526,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         tr_block(s, opz_table(KIT, s->key, TRANSIENT), opz_table(KIT, s->key, TR_LEVEL));
 
     /* the loop mode: while the key is held, the hit starts again at the tempo, every roll tweak's step (1/32),
-     * each repeat a new hit (its own noise and humanize; a kick on its ring); a repeat starts at the block after its
+     * each repeat a new hit (its own noise and humanize; a kick from rest); a repeat starts at the block after its
      * time and the next one makes up for it. A reversed kick starts again after its click instead, each click on its
      * step. A sound over before its repeat waits for it in silence */
     int roll = 0, loop = pm == 3 && held && !s->ending;
@@ -5582,12 +5556,6 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
          * (the OS's task interrupted) would play the hit's first block again on spent states */
         s->pos += OPZ_BLOCK_FRAMES;
         return;
-    }
-    /* a ringing kick faded by the OS (its retrigger's steal, or a pattern change): its next hit on this voice rings on
-     * if it comes at once */
-    if ((s->sound == BD || s->sound == BOOM) && OPZ_ADSR_STAGE(env) == OPZ_STAGE_FADE && !s->ending) {
-        s->u.bd.faded = 1;
-        s->u.bd.stamp = seq_stamp();
     }
 
     /* velocity (below 100: quieter; the accent is the voice's own, its trig's swing, its rise capped by the accent
@@ -5632,7 +5600,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         end = fade_s(s->pos + OPZ_BLOCK_FRAMES - s->fpos, s->flen, s->fl0);
     }
     fract32 a0 = level, a1 = end;
-    if (roll && s->sound != BD && s->sound != BOOM) a1 = 0;   /* the cut before a roll's repeat, faded over the block */
+    if (roll) a1 = 0;   /* the cut before a roll's repeat, faded over the block (every repeat starts from rest) */
     int32_t cg = 4096, sh = 0, ex = 0, pk = -1;   /* pk: the block's peak before any shift (Q31; -1: not measured) */
     int32_t c0 = s->cg;                           /* the gain the block's ramp starts from */
     if (mode == 1) {

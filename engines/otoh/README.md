@@ -3,10 +3,10 @@
 A TR-808 kit for the kick, snare, perc and sample tracks: the 808's sounds in its panel's order on the white keys,
 their accented hits on the black keys, the 808's switched sounds (congas, claves, maracas) an octave page up, the
 kit humanized two pages up, a chromatic 808 boom an octave page down, and three more kicks: the boom pitched in semitones and two played backwards,
-their swell landing the click on a step. Every sound is synthesized after measurements of TR-808 models: a kick that
-rings on when it is hit again, its noise and the six square oscillators of the cymbal, hats and cowbell running free
-between hits. The knobs are the 808's (TONE, DECAY, SNAPPY, TUNING, ACCENT) plus extras, Attack (a fade-in, then
-reversed metal and noise transients), Sustain (the 808's ACCENT) and Release (a compressor, then a drive).
+their swell landing the click on a step. Every sound is synthesized after measurements of TR-808 models: a ringing
+kick that glides to the next kick's pitch, its noise and the six square oscillators of the cymbal, hats and cowbell
+running free between hits. The knobs are the 808's (TONE, DECAY, SNAPPY, TUNING, ACCENT) plus extras, Attack (a
+fade-in, then reversed metal and noise transients), Sustain (the 808's ACCENT) and Release (a compressor, then a drive).
 
 | | |
 |---|---|
@@ -24,11 +24,11 @@ reversed metal and noise transients), Sustain (the 808's ACCENT) and Release (a 
 | Play modes | retrig and mono play one-shots; gate ends each hit at its note-off; loop rolls a held key at the tempo, 1/32 by default (the `roll` tweak: 1/16 → 1/64), hats included: trap rolls and ratchets ([below](#play-modes)) |
 | Humanize | page +2 (two octave presses up): page 0's kit, each hit a little off, drawn anew: level ±3 dB (an accented hit only quieter: the kit's peaks don't rise), Decay and P2 ±16 of 255 (not the reversed kicks' length), at the `humanize` tweak's 255 (0: none); never the pitch (a drum off its tuning sounds wrong, not played). Small offsets are the likeliest; a roll's repeats each get their own. A page, not a dial: the OP-Z doesn't give a drum engine the portamento dial (hold track + red dial), proven with `param_probe` v8 (2026-12-05) |
 | Choke | a closed hat (B4, D♯5) cuts the open hats ringing on its track over the 808's 47 ms (the `choke` tweak) |
-| Ring-on | a BD or boom hit on a track where one still rings takes the ring on (its level wanders, as an 808's long kick does); a second BD or boom key glides the ringing one to its pitch |
-| Repeats | as on an 808, the noise runs free: every hit of the snare, toms, clap and maracas draws a new stretch of it, and Attack's transient too; the cowbell's, cymbal's and hats' six square oscillators run free, meeting each hit at a new phase. The tuned bodies (kicks, toms, congas, rim, claves) repeat exactly, but for a kick hit on its own ring (ring-on) |
+| Glide | a BD or boom key hit while another key's BD or boom still rings on the track glides the ringing one to its pitch: the boom page plays as a gliding bass |
+| Repeats | as on an 808, the noise runs free: every hit of the snare, toms, clap and maracas draws a new stretch of it, and Attack's transient too; the cowbell's, cymbal's and hats' six square oscillators run free, meeting each hit at a new phase. The tuned bodies (kicks, toms, congas, rim, claves) repeat exactly: a kick hit again while it rings starts from rest (the 808's ring-on, the hit swinging its ring again, is left out: at the wrong phase it cancelled the body) |
 | Filter, resonance | the OP-Z's own track filter (no flag `0x04`) |
 | Level, pan | applied by the engine: level × velocity × 0.5 (TE's drum-track gain) × the `level` tweak (134 %), balanced by pan; the kit at the 808's own balance (the clap 3 dB down, the boom and the reversed kicks 2: headroom). A plain BD is as loud as nioh's: at level 200, −15.7 dBFS (nioh −15.3), −11.7 accented at Sustain noon, −9.4 at 255. The loudest hits, at velocity 127, Sustain 255 and every other knob at 255: the clap about −7 dBFS (its free noise peaks vary: one hit in 300 reaches −5.9), the boom page's top note −6.1, BD −7.2 |
-| CPU | per sound, mean over the cases and worst block (`opz cycles`, its cases at Release 64: the compressor; target 150, hard 167 and 188): BD 67/122, the boom 68/126, the reversed kicks 94/127, SD 73/122, toms 70/98, congas 61/118, RS 106/146, CL 65/113, CP 85/120, MA 76/110, CB 69/108, CY 92/137, OH 79/117, CH 78/114. Attack's upper half: CY 103/128 (swelling in reversed); the loop mode's rolls up to 142 (CY), the drive and the clean 808 under these; page +2 (humanize) about 6.5 more in a hit's first block (RS 108/153; its roll, compressed, 159). The random soak's costliest render: 180 (a compressed transient). Long tails keep their low bits: the kick, boom, toms and congas ring at 32 bits, and from a hit's fourth block a quiet block is raised at 32 bits before the output's 16-bit products, its gains lowered as much (clean: to 7 bits, a still gain's error only a level; compressed: the octaves shared, 2 more to the sound, from the detector's window, the gains rounded), and a moving gain ramps exactly from one block's end to the next's start: no grit or block-rate buzz when the compressor, push on master or the OP-Z's own compressor raise a tail. The hot loops are hand-written Blackfin asm, each with its C twin (`OTOH_NO_ASM`): the same bits on the device, and the device's bits the host's (the goldens') for every key, page and knob extreme. Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator always takes as half to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates. Should the OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (−90 dB) |
+| CPU | per sound, mean over the cases and worst block (`opz cycles`, its cases at Release 64: the compressor; target 150, hard 167 and 188): BD 67/121, the boom 68/124, the reversed kicks 93/126, SD 73/122, toms 70/98, congas 61/118, RS 106/146, CL 65/113, CP 85/120, MA 75/110, CB 69/108, CY 91/137, OH 79/117, CH 78/114. Attack's upper half: CY 103/127 (swelling in reversed); the loop mode's rolls up to 142 (CY), the drive and the clean 808 under these; page +2 (humanize) about 6.5 more in a hit's first block (RS 108/153; its roll, compressed, 158). The random soak's costliest render: 180 (a compressed transient). Long tails keep their low bits: the kick, boom, toms and congas ring at 32 bits, and from a hit's fourth block a quiet block is raised at 32 bits before the output's 16-bit products, its gains lowered as much (clean: to 7 bits, a still gain's error only a level; compressed: the octaves shared, 2 more to the sound, from the detector's window, the gains rounded), and a moving gain ramps exactly from one block's end to the next's start: no grit or block-rate buzz when the compressor, push on master or the OP-Z's own compressor raise a tail. The hot loops are hand-written Blackfin asm, each with its C twin (`OTOH_NO_ASM`): the same bits on the device, and the device's bits the host's (the goldens') for every key, page and knob extreme. Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator always takes as half to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates. Should the OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (−90 dB) |
 | State | 280 of the 280 bytes per voice (full: the compressor's window took the last ones) |
 
 Preset ([presets.json](presets.json)): `otoh`: P1 and P2 at noon, no fade, decay near its longest (240), the accent dial (Sustain)
@@ -69,10 +69,11 @@ a swell from 36 dB under the hit rising into the click, which lands on a step: D
 the sequencer's tempo, from the hit to the click. Engines don't see the swing: on a swung step the click lands a few
 ms off it.
 
-**Ring-on.** On an 808 the kick is one resonator: a hit while it still rings swings it again, so its level wanders
-from hit to hit at long decays. otoh's BD and boom do the same: the same key hit again keeps the ring through the
-OS's retrigger (which cuts the old hit over ~7 ms first, as on every engine), and a BD or boom on another key of the
-same track takes the ringing one along to its own pitch (the boom page glides from note to note).
+**Glide.** A BD or boom on another key of the same track takes the one still ringing along to its own pitch: the
+boom page glides from note to note. The same key hit again starts afresh after the OS's retrigger (which cuts the old
+hit over ~7 ms first, as on every engine). An 808's kick is one resonator, and a hit while it rings swings it again;
+otoh left that out: a hit landing against the ring's phase cancelled its body (a click and a thin, gritty tail on one
+quick hit in ten).
 
 ## The knobs per sound
 
@@ -108,7 +109,7 @@ read every block:
   its click never reaches it.
 - **loop**: while the key is held, the sound starts again at the tempo, every step of the `roll` tweak (1/32 by
   default; 1/16, 1/24, 1/32, 1/48 or 1/64), from the hit: a held hat rolls, a held snare ratchets. Each repeat is a new
-  hit (its own noise and humanize; the kick and boom ring on, the others are cut, faded over the block before it); a
+  hit (its own noise and humanize), the one before cut, faded over the block before it; a
   repeat lands on the block (1.45 ms) after its time and the next makes up for it, so a roll keeps the tempo. A reversed
   kick starts again after its click instead, each click on its step (Decay sets its length). Released, the last hit
   plays out; released early, all play as one-shots.
@@ -140,13 +141,12 @@ mode does nothing on the unit, retrig is what plays.
 - **Two voices per drum track.** A third overlapping hit takes the oldest voice: dense patterns cut long cymbals and
   booms short. Spread the kit over the tracks: kick and toms on the kick track, snare, rim and clap on the snare
   track, the hats and cymbal on perc or sample (as on an 808, the hats share a voice there).
-- **A retriggered key waits for its old hit to fade** (the OS's ~7 ms steal, on every engine): a BD hit again on its
-  own ring rings on after that gap. Two different keys don't wait.
+- **A retriggered key waits for its old hit to fade** (the OS's ~7 ms steal, on every engine). Two different keys
+  don't wait.
 - **No pitch from the host.** On drum tracks `render`'s pitch is a fixed rate (moved by the global tuning, bend and
   the LFO's pitch target): the key picks the sound, the octave presses pick the page.
 - **Not yet proven on hardware:** the drum envelope's behaviour, the play modes and the octave pages come from reading
-  the OS's code (`dev/docs/host.md`) and the simulator; ring-on reads the sequencer's step and tick to tell a steal
-  from a pattern change. Try it in a spare project first.
+  the OS's code (`dev/docs/host.md`) and the simulator. Try it in a spare project first.
 
 Tests ([tests/](tests/)): `keys` (every key of page 0 once, the switched sounds and the boom page's ends), `pages`
 (page +1's sounds, page −1's 24 keys, page +2's humanized kit, page −2 and notes outside MIDI folded), `knobs` (P1 and P2 swept on ringing
@@ -155,8 +155,8 @@ accent dial at 0, noon and 255), `choke`, `poly`, `retrig`, `modes` (gate, and l
 of page 0, then on page +2, plain and accented, rolls drawn anew), `fallback` (the OS's default bytes), `attack` (both halves on every
 model), `drive` (Release 0, 64, 128, 129, 192 and 255), `switch` (leaving the compressor mid-hit), `tails` (a long low kick compressed then clean, a conga's ring compressed: no step, no second bump), `groove` (all four
 drum tracks through the OP-Z's chain), `kicks` (BD and the boom over P1, P2 and Decay; the reversed kicks 1, 4 and 16
-steps, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm), `ringon` (ring-on on
-one key, across keys, and the boom page gliding), and one per voice family: `sd`, `tom`, `rs`, `cp`, `metal`.
+steps, rolling in the loop mode and cut in the gate mode), `rev90` (the reversed kicks at 90 bpm), `rehit` (a kick hit
+again while it rings, a BD gliding a ringing boom, the boom page gliding), and one per voice family: `sd`, `tom`, `rs`, `cp`, `metal`.
 
 ## How it works
 
@@ -170,10 +170,9 @@ and three accent levels (plain, ACCENT 0.5 and 1: the trig's 4.3 → 14.2 V), re
   a full accent), plus a time part (+7 → 12 Hz over 26 ms); its damping scales with its pitch (a constant Q), its 2nd
   and 3rd harmonics with its swing. The attack (the trig's 1 ms plateau and the attack step's fast half cycle, 17 ms)
   is a table measured at TONE 0 and 10, plain and accented, read at the tone and the accent (bilinearly) and at the
-  pitch. Pitch within 0.5 Hz of the 808's sigh, decay times within 2–6 %. Ring-on falls out of the resonator: a hit
-  adds its swing to the ring's (same key: the voice keeps its state through the steal; another key: the older voice
-  takes the newest's pitch every block). The reversed kicks are the kick with an exponential glide, every state in
-  closed form a block at a time, played backwards.
+  pitch. Pitch within 0.5 Hz of the 808's sigh, decay times within 2–6 %. Each hit swings the resonator from rest;
+  another key's older voice takes the newest's pitch every block (the glide). The reversed kicks are the kick with an
+  exponential glide, every state in closed form a block at a time, played backwards.
 - **SD**: two resonators (quarter rate) rung by the hit and again 1 ms later, mixed by TONE, and white noise through a
   filter fitted to the 808's snappy, its envelope a table over the trig's voltage at the SNAPPY pot (on an 808 SNAPPY
   and accent move the same thing). Within the 808's own spread (12 noise takes) on 89 of 90 settings.
@@ -210,7 +209,7 @@ and three accent levels (plain, ACCENT 0.5 and 1: the trig's 4.3 → 14.2 V), re
 - The cymbal at TONE 0 is up to 1.9 dB quiet over its first 100 ms; at high TONE and long decays its −20 dB time runs
   up to 23 % long.
 - The BD's attack table comes from DECAY 5: at DECAY 0 the first cycles are within −14 dB of the 808's, −20 dB
-  elsewhere. Ring-on's level wander comes from the resonators' phase alone.
-- Dropped: step ticks, hum, power-on, the unit and trim choices (one calibration: a late unit, the printed BD DECAY
-  pot).
+  elsewhere.
+- Dropped: the 808's ring-on (a hit swinging the kick's ring again: against its phase it cancels the body), step
+  ticks, hum, power-on, the unit and trim choices (one calibration: a late unit, the printed BD DECAY pot).
 
