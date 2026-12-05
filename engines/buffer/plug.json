@@ -11,7 +11,7 @@
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
-    "parameter_names": ["p1 (per key)", "p2 (per key)"]
+    "parameter_names": ["time", "character"]
   },
   "presets": "presets.json",
   "tweaks": [
@@ -142,15 +142,15 @@
   "doc": {
     "type": "glitchy pedalboard",
     "p1": {
-      "text": "Each effect's first setting, mostly a length synced to the tempo."
+      "text": "Each effect's timing on the tempo, or its main setting."
     },
     "p2": {
-      "text": "Each effect's second setting: plain at the centre, a character to either side."
+      "text": "The plain effect at the centre, another flavour to each side."
     },
     "knobs": {
       "level": {
         "name": "blend",
-        "text": "From the marked tracks to the effect alone."
+        "text": "Amount of the effect in the final mix."
       },
       "note_style": {
         "name": "play mode",
