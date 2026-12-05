@@ -2,7 +2,7 @@
   "name": "buffer",
   "kind": "fx",
   "tape": true,
-  "summary": "Glitch toolbox with an effect under every key.",
+  "summary": "Insert multi-effect by day, glitch machine by night.",
   "memoryslot": 2,
   "engine_version": 8,
   "plug": {
@@ -140,7 +140,7 @@
     }
   ],
   "doc": {
-    "type": "stuttering glitch toolbox",
+    "type": "glitchy pedalboard",
     "p1": {
       "text": "Each effect's first setting, mostly a length synced to the tempo."
     },

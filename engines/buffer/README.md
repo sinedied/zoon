@@ -1,10 +1,10 @@
 # buffer
 
-A glitch multi-effect for the tape track, after dblue's Glitch: every key plays its own effect on the tracks marked
-for tape, live or from notes on the tape's sequencer. The lower octave colours the sound (delay, modulation, gater,
+An insert multi-effect and glitch machine for the tape track, after dblue's Glitch: every key plays its own effect on
+the tracks marked for tape, live or from notes on the tape's sequencer. The lower octave colours the sound (delay, modulation, gater,
 distortion, lofi, filter…), the upper one cuts the tape (retrigger, roll, reverser, tape stop, scratch, slow…), with a
-random key last. The tape's play mode says for how long: while the note lasts, or held until
-the next one, restarted or carried on. P1 and P2 mean what each effect needs; with no effect (the default,
+random key last. The tape's play mode says for how long: while the note lasts, to play glitches, or held until
+the next one, restarted or carried on, to keep an effect on the pattern. P1 and P2 mean what each effect needs; with no effect (the default,
 and the first key) the marked tracks pass untouched.
 
 | | |
