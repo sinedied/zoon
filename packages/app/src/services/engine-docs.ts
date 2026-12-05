@@ -49,6 +49,12 @@ const DRUM_MODES: readonly Zone[] = [
   { from: 128, to: 191, name: "gate", colour: "yellow" },
   { from: 192, to: 255, name: "loop", colour: "red" },
 ];
+/** The tape's three, in thirds as its LED shows them (no loop on the tape). */
+const TAPE_MODES: readonly Zone[] = [
+  { from: 0, to: 85, name: "retrig", colour: "green" },
+  { from: 86, to: 170, name: "mono", colour: "blue" },
+  { from: 171, to: 255, name: "gate", colour: "yellow" },
+];
 const MODES: Partial<Record<EngineGroup, readonly Zone[]>> = {
   synth: [
     { from: 0, to: 85, name: "poly", colour: "green" },
@@ -56,7 +62,7 @@ const MODES: Partial<Record<EngineGroup, readonly Zone[]>> = {
     { from: 171, to: 255, name: "legato", colour: "yellow" },
   ],
   drum: DRUM_MODES,
-  "tape fx": DRUM_MODES,
+  "tape fx": TAPE_MODES,
 };
 
 /** Each knob as the OP-Z names it. */

@@ -235,6 +235,8 @@ describe("parameters", () => {
     expect(TAPE_PLAY_MODE.options).toEqual(["retrig", "mono", "gate"]);
     expect([0, 85, 86, 150, 170, 171, 255].map(TAPE_PLAY_MODE.index)).toEqual([0, 0, 1, 1, 1, 2, 2]);
     expect([0, 1, 2, 3].map(TAPE_PLAY_MODE.byte)).toEqual([0, 128, 255, 255]);
+    const view = paramView(P.noteStyle, { drum: true, tape: true });
+    expect([view.label, ...[64, 128, 200].map(view.format)]).toEqual(["play mode", "retrig", "mono", "gate"]);
   });
 
   it("reads the arp track's page as the arpeggiator (host.md § Arpeggiator)", () => {

@@ -96,9 +96,14 @@ describe("the player's model", () => {
     const dials = pageDials("track", info, [...Array(17).fill(0), 255]);
     expect(dials.map((d) => d.byte)).toEqual([null, P.noteStyle, null, P.portamento]);
     expect(dials.map((d) => d.led)).toEqual([null, "var(--yellow-fill)", null, null]);
-    expect(noteStyleLed(0, false)).toBe("var(--green-fill)");
-    expect(noteStyleLed(100, true)).toBe("var(--blue-fill)");
-    expect(noteStyleLed(255, true)).toBe("var(--red-fill)");
+    expect(noteStyleLed(0)).toBe("var(--green-fill)");
+    expect(noteStyleLed(100, "drum")).toBe("var(--blue-fill)");
+    expect(noteStyleLed(255, "drum")).toBe("var(--red-fill)");
+    expect([64, 128, 255].map((b) => noteStyleLed(b, "tape"))).toEqual([
+      "var(--green-fill)",
+      "var(--blue-fill)",
+      "var(--yellow-fill)",
+    ]);
     const tape = playerSetup(fake("gater"));
     const tapeDials = pageDials("track", trackInfo(tape, TRACK.tape, fake("gater")), []);
     expect(tapeDials.map((d) => [d.byte, d.label])).toEqual([

@@ -200,8 +200,9 @@ export type DrumPlayMode = "retrig" | "mono" | "gate" | "loop";
 const DRUM_PLAY_MODES: readonly DrumPlayMode[] = ["retrig", "mono", "gate", "loop"];
 
 /**
- * Byte 17 on drum tracks, TE's play modes in its dial order, assumed in four equal zones (unproven: open-questions.md
- * § 8, step 2): retrig, mono (the OS's voicing: 64–127), gate and loop (the engine's: it reads the byte).
+ * Byte 17 on drum tracks, TE's play modes in its dial order, in four equal zones as the dial's LED shows them (the OS
+ * lights it with `(4 × byte) >> 8` on tracks 0–3, `0x801252c8`; the dial turns through the bytes): retrig, mono (the
+ * OS's voicing: 64–127), gate and loop (the engine's: it reads the byte).
  */
 export function drumPlayMode(byte: number): DrumPlayMode {
   return DRUM_PLAY_MODES[zone(byte, 4)]!;
@@ -215,8 +216,9 @@ export const DRUM_PLAY_MODE: EnumParam = {
 };
 
 /**
- * Byte 17 on the tape track: its dial's three modes in thirds, as its LED shows them (the synths' note-style
- * thresholds: 0–85 retrig, 86–170 mono, 171–255 gate; heard on a device, not the drums' quarters).
+ * Byte 17 on the tape track: its dial's three modes in thirds, as its LED shows them (the OS lights it with
+ * `(3 × byte) >> 8` on every track but the drums, `0x801252c8`; the synths' note-style thresholds: 0–85 retrig, 86–170
+ * mono, 171–255 gate; heard on a device), not the drums' quarters: the tape has no loop.
  */
 export const TAPE_PLAY_MODE: EnumParam = {
   options: DRUM_PLAY_MODES.slice(0, 3),
@@ -355,11 +357,11 @@ export interface ParamView {
 
 /**
  * How each byte reads. `p1Bipolar`/`p2Bipolar` come from plug flags 0x08/0x10; FX tracks name byte 10 dry/wet and
- * byte 12 dry level.
+ * byte 12 dry level; byte 17 is the play mode on drums (four) and the tape (`tape`: three), else the note style.
  */
 export function paramView(
   index: number,
-  opts: { fx?: boolean; drum?: boolean; p1Bipolar?: boolean; p2Bipolar?: boolean } = {},
+  opts: { fx?: boolean; drum?: boolean; tape?: boolean; p1Bipolar?: boolean; p2Bipolar?: boolean } = {},
 ) {
   const views: ParamView[] = [
     { label: "p1", bipolar: !!opts.p1Bipolar, format: (b) => (opts.p1Bipolar ? signed(b) : String(clampByte(b))) },
@@ -383,9 +385,11 @@ export function paramView(
     { label: "lfo speed", bipolar: false, format: formatLfoSpeed },
     { label: "lfo target", bipolar: false, format: lfoTarget },
     { label: "lfo shape", bipolar: false, format: formatLfoShape },
-    opts.drum
-      ? { label: "play mode", bipolar: false, format: (b) => drumPlayMode(b) }
-      : { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
+    opts.tape
+      ? { label: "play mode", bipolar: false, format: (b) => TAPE_PLAY_MODE.options[TAPE_PLAY_MODE.index(b)]! }
+      : opts.drum
+        ? { label: "play mode", bipolar: false, format: (b) => drumPlayMode(b) }
+        : { label: "note style", bipolar: false, format: (b) => noteStyle(b) },
   ];
   const v = views[index];
   if (!v) throw new RangeError(`parameter ${index}`);

@@ -146,7 +146,6 @@ describe("engine docs", () => {
       ["retrig", "green"],
       ["mono", "blue"],
       ["gate", "yellow"],
-      ["loop", "red"],
     ]);
     expect(
       docView(tape)

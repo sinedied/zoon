@@ -9,7 +9,16 @@
 import { type CatalogEntry, type EngineGroup, engineGroup, type Preset } from "@zoon/core";
 import { WHITE_KEYS } from "@zoon/core/play/keys.ts";
 import { STEP_KEYS } from "@zoon/core/play/layout.ts";
-import { clampByte, DRUM_PLAY_MODE, modelBytes, noteStyle, P, paramView, TRACK } from "@zoon/core/play/params.ts";
+import {
+  clampByte,
+  DRUM_PLAY_MODE,
+  modelBytes,
+  noteStyle,
+  P,
+  paramView,
+  TAPE_PLAY_MODE,
+  TRACK,
+} from "@zoon/core/play/params.ts";
 import { presetsFor, startBytes } from "@zoon/core/play/presets.ts";
 
 /** The OP-Z's pages of four dials, as shift steps through them; track: the dials turned while track is held. */
@@ -159,9 +168,10 @@ export interface PlayerDial {
  * OS's drive; an FX track or the master has no hold-track dials.
  */
 export function pageDials(page: Page, info: TrackInfo, bytes: readonly number[]): PlayerDial[] {
-  const drum = info.group === "drum" || info.group === "tape fx";
+  const tape = info.group === "tape fx";
+  const drum = info.group === "drum" || tape;
   const fx = info.kind === "fx";
-  const opts = { fx, drum, p1Bipolar: !!(info.flags & 0x08), p2Bipolar: !!(info.flags & 0x10) };
+  const opts = { fx, drum, tape, p1Bipolar: !!(info.flags & 0x08), p2Bipolar: !!(info.flags & 0x10) };
   const view = (byte: number, label: string, led: string | null): PlayerDial => {
     const v = paramView(byte, opts);
     return { byte, label, bipolar: v.bipolar, format: v.format, led };
@@ -174,7 +184,13 @@ export function pageDials(page: Page, info: TrackInfo, bytes: readonly number[])
     const styleByte = bytes[P.noteStyle] ?? 0;
     return [
       none(labels[0]!),
-      style ? view(P.noteStyle, drum ? "play mode" : "style", noteStyleLed(styleByte, drum)) : none(labels[1]!),
+      style
+        ? view(
+            P.noteStyle,
+            drum ? "play mode" : "style",
+            noteStyleLed(styleByte, tape ? "tape" : drum ? "drum" : "synth"),
+          )
+        : none(labels[1]!),
       none(labels[2]!),
       glide
         ? view(P.portamento, labels[3]!, null)
@@ -191,9 +207,13 @@ export function pageDials(page: Page, info: TrackInfo, bytes: readonly number[])
   });
 }
 
-/** Note style's dial LED: poly green, mono blue, legato yellow; a drum's play mode green, blue, yellow, red. */
-export function noteStyleLed(byte: number, drum: boolean): string {
-  if (drum) return DIAL_COLOURS[DRUM_PLAY_MODE.index(byte)] ?? DIAL_COLOURS[0];
+/**
+ * Note style's dial LED: poly green, mono blue, legato yellow; a drum's play mode green, blue, yellow, red (quarters);
+ * the tape's green, blue, yellow (thirds, as a synth's).
+ */
+export function noteStyleLed(byte: number, track: "synth" | "drum" | "tape" = "synth"): string {
+  if (track === "drum") return DIAL_COLOURS[DRUM_PLAY_MODE.index(byte)] ?? DIAL_COLOURS[0];
+  if (track === "tape") return DIAL_COLOURS[TAPE_PLAY_MODE.index(byte)] ?? DIAL_COLOURS[0];
   return DIAL_COLOURS[["poly", "mono", "legato"].indexOf(noteStyle(byte))] ?? DIAL_COLOURS[0];
 }
 
