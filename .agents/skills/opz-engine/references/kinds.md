@@ -45,7 +45,8 @@ on a broken rule.
   - Never switch an algorithm on a knob mid-note at once: fade the old one out over a block, start the new one from
     silence with its states set, fade it in.
   - A state kept at a per-block scale (a normalisation shift, a gain's whole octaves in a shift) must be rescaled
-    when the scale moves, or it steps; ramp gains across the block from the last block's end.
+    when the scale moves, or it steps; ramp gains across the block from the last block's end, exactly
+    ([dynamics.md](dynamics.md)).
   - A note latches all 18 bytes onto every sounding voice of its track: a step lock, or a pattern change putting
     another engine's sound on the tails. A drive jumping 60 dB in one block pops: ease it on sounding voices (a
     bounded step per block, never on a note's first block), and ramp every gain after a clip across the block

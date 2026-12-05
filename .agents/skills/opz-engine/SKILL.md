@@ -2,12 +2,12 @@
 name: opz-engine
 description: >-
   Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a new synth (bass, lead,
-  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, the tape or the master track), its DSP code in
-  engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin device build, crash check and cycle
+  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, tape, master), its DSP code in
+  engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin build, crash check and cycle
   count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page.
   Triggers: "new synth", "new fx/effect engine", "make a drum engine",
   "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
-  "release engine",
+  "engine sounds gritty/quantized/buzzes", "release engine",
   `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog|log`. Do not use for the web app UI
   (the engines page's code included), backups/restores or installing through the app, the @zoon/core device
   package, firmware dumps or custom firmware (CFW) work, or writing an engine's doc block or icon (opz-engine-docs).
@@ -32,7 +32,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    the matching sections of `dev/docs/engines.md` (Entry points, Instruments or Effects, Parameters, Rules) when you
    need a signature, a callback or a sequencer key; `dev/docs/host.md` for what the OS does with each parameter.
    If the engine needs more controls than P1/P2 (hidden knobs, repurposed pages, notes as control), read
-   [references/extra-params.md](references/extra-params.md) first.
+   [references/extra-params.md](references/extra-params.md) first. If it has a compressor, limiter, drive or make-up,
+   gains that move every block or long quiet tails, read [references/dynamics.md](references/dynamics.md) first.
    Start from the generated `<name>.c`; keep its structure, its contract code (P1/P2 read every block,
    `updateParametersADSR` every block, `opz_voice_gains` for level/pan/velocity) and the `_Static_assert` on the
    state size.
@@ -123,6 +124,10 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
   Fade after any drive or clip once the key is up, dip an algorithm switch, rescale per-block-scaled states, reset
   per-note states in `render` on the note's first block, never after `onNoteOn`'s last store, ease a drive's latch
   jumps on sounding voices ([references/kinds.md](references/kinds.md) § Synth; `ph3` v7, v9).
+- **Grit, buzz or distortion only when a gain moves:** a truncated gain ramp steps at every block (a 689 Hz buzz), a
+  detector, cap or shift taken from one block's peak follows a low sound's wave (a 3rd harmonic, a clipped hit), a
+  16-bit stage under make-up turns to grit. Rules and measures: [references/dynamics.md](references/dynamics.md)
+  (`otoh` v5–v10, `nioh` v3–v5).
 - **An engine with flag `0x04` (it filters itself) wants a track of its own:** the OS doesn't skip its filter by the
   plug playing but by the last plug switch on a voice of the track, so on a track another engine uses in some pattern
   the OS filter can stay on over the engine after a pattern change (double resonance, clicks: `ph3`). Not fixable
