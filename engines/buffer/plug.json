@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Glitch toolbox with an effect under every key.",
   "memoryslot": 2,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62916,
-    "version": 5,
+    "version": 6,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,
@@ -22,6 +22,14 @@
       "max": 72,
       "unit": "dB",
       "description": "the distortion's drive at P2 255 past the signal's own level (the wavefolder's is half of it); the auto gain holds the loudness at any value"
+    },
+    {
+      "name": "margin",
+      "default": 0,
+      "min": 0,
+      "max": 6,
+      "unit": "dB",
+      "description": "how far an effect may peak above the tracks it replaces (their peak over the last seconds) before the limiter holds it: 0, never louder than without the tape"
     }
   ],
   "tables": [

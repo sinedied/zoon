@@ -11,18 +11,18 @@ and the first key) the marked tracks pass untouched.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 5 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound) |
+| Plug id | 62916, version 6 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the dry/wet mix through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
 | Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **gate** (the preset), **retrig**, **mono**, **loop** (below). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
 | P1, P2 | per key, below. Lengths are synced to the tempo (16ths, triplets T, dotted); a P1 or P2 step lock gives each step its own |
-| Level | **dry/wet** while an effect plays: 0 the marked tracks as without tape, 255 only the effect. It is the tape **ducker**: buffer takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and buffer returns nothing. The delay, reverse delay, comb and modulation keep the signal in their effect (a comb or a chorus is its mix with the signal); the delays' P2 ends take it out: only the repeats |
+| Level | **dry/wet** while an effect plays: 0 the marked tracks as without tape, 255 only the effect. It is the tape **ducker**: buffer takes the marked tracks' dry signal away by that much and plays the effect in its place, so nothing doubles. With no effect playing the ducker is 0 and buffer returns nothing. The delay, reverse delay, comb and modulation keep the signal in their effect (a comb or a chorus is its mix with the signal); the delays' P2 ends take it out: only the repeats. The dry signal and the effect are mixed before the bus's soft clip, as one signal: at any level the mix stays under full scale |
 | Pan | the return's left/right balance (TE's law) |
 | Filter, resonance, FX1/FX2 sends | the tape's own, on the effect only (they don't touch the marked tracks while no effect plays) |
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 12; while an effect plays 42–137 by key and knobs, 162 in its worst block (a start or a switch: the fade's two returns). Per key below |
+| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 11; while an effect plays 54–149 by key and knobs at level 200 (about 7 less at 255: the mix's second clip), 175 in its worst block (a start or a switch: the fade's two returns). Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24), laid out to be
 remembered:
@@ -87,18 +87,20 @@ the filter's lengths change their speed, not where they are, every feedback and 
 per sample, and a knob crossing a mode (distortion's quarters, modulation's and the filter's centre, the gater's
 sides) dips to the dry signal for ~7 ms and switches there.
 
-Tweak (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60).
+Tweaks (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60); `margin`, how far an effect may peak over the tracks it replaces before the limiter holds it, 0–6 dB (0).
 
 CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 (knobs moving) / worst block of its own
-cases). Lower: comb 95 / 118, delay 55–61 (86) / 135, reverse delay 63–88 / 133, modulation 108–110 (123) / 159,
-tremolo/pan 47 / 70, gater 45–46 (67) / 79, distortion by model 97–106 (overdrive), 127–133 (distortion), 106–114
-(fuzz), 97–106 (wavefolder) / 162, lofi 72–96 / 118, ring mod 52 / 74, freq shifter 123–137 / 159, filter 96–113 (120)
-/ 135. Upper: retrigger 45–90 / 115, roll 45–61 / 110, reverser 50–66 / 138, shuffler 45–57 / 112, tape stop 42 / 96,
-backspin 42 / 95, scratch 62–72 / 94, stretcher 64–75 / 86, freeze 52–53 / 86, pitch shift 66–107 / 113, slow 44–50 /
-124, random as the effect it draws. The stock `opz cycles` cases: 12 without notes, 113 / 144 with notes switching
-effects every four blocks (in retrig: the cases' byte 17 is 0). Its harshest case, every parameter word jumping
-between 0 and its maximum each block, takes the freq shifter to 200, the RAT to 198, the reverser to 179, the delay and
-the filter to 176 (v4: 212, ~205, 187, 221, 204). Where these sit against TE's own:
+cases; at `opz cycles`' level 200, about 7 less at 255). Lower: comb 106–110 / 136, delay 67–73 (99) / 147, reverse
+delay 75–100 / 148, modulation 120–126 (138) / 172, tremolo/pan 59 / 86, gater 57–58 (75) / 93, distortion by model
+109–118 (overdrive), 139–145 (distortion), 118–126 (fuzz), 109–119 (wavefolder) / 170, lofi 84–107 / 136, ring mod
+65–66 / 92, freq shifter 134–149 / 175, filter 107–125 (133) / 151. Upper: retrigger 57–102 / 127, roll 57–73 / 122,
+reverser 62–78 / 152, shuffler 57–69 / 124, tape stop 54 / 112, backspin 54 / 111, scratch 74–83 / 110, stretcher
+77–90 / 102, freeze 64–65 / 102, pitch shift 78–119 / 129, slow 56–62 / 135, random as the effect it draws. The stock
+`opz cycles` cases: 11 without notes, 121 / 151 with notes switching effects every four blocks (in retrig: the cases'
+byte 17 is 0). Its harshest case, every parameter word jumping between 0 and its maximum each block, takes the freq
+shifter to 175, the distortion to 157, the modulation to 152, the filter to 149, the delay to 148 (v5: 200, 170, 173,
+176, 176). v6's limiter and second clip cost about 12 a sample over v5 (its input and output peaks: hardware loops of
+three and two bundles a frame), the moving coefficients' Q15 ramps less than v5's Q31 ones. Where these sit against TE's own:
 [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws once when its note starts and holds the draw while the note lasts (latched: until the next note; in
@@ -130,7 +132,8 @@ beat, two octaves down, then latched 15 s through its jumps back to live), `djfi
 P2 from the low-pass through the centre to the high-pass, then a sweep from there) and `sides` (v3's two-sided P2s,
 each key at P2 left, centre and right: delay, reverse delay, lofi, roll, freeze, scratch; the delay held while P2
 sweeps through the centre) and `throw` (the delays at P2's ends: only the repeats while the note lasts, silent until
-the first, the signal back under them after it). v2's key map moved the notes of
+the first, the signal back under them after it) and `headroom` (in the OS chain, a hot lead: the delay's repeats piled
+on the signal, then its tail; the main mix stays under −0.2 dBFS, where v5 reached full scale). v2's key map moved the notes of
 the scenarios with the effects: their renders differ only by the per-note random seeds and random's draws (proven on
 a copy seeding as before).
 
@@ -143,8 +146,10 @@ grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
   tracks pass as without tape (the tape's filter and sends don't touch them). A note ramps the ducker to the level
   over 4 blocks while the return carries the dry signal, `shape(x) − shape((1 − e) x)` with `shape` the drum/synth
   bus's soft clip (`x + (x − x³)/2`): with the ducked dry signal through the bus it sums to the undisturbed one
-  whatever the ducker's step (the OS applies a ducker one block late, constant over a block:
-  [dev/docs/host.md § Tape track](../../dev/docs/host.md#tape-track)). Once the ducker holds, the return crossfades into
+  whatever the ducker's step. The OS applies a ducker one block late and ramps the bus to it across that block from
+  the one before ([dev/docs/host.md § Tape track](../../dev/docs/host.md#tape-track)): `1 − e` follows the same ramp
+  (up to v5 it took the new value at once, +1.9 dB for a few milliseconds at every start and end, a click of clipping
+  on a hot mix). Once the ducker holds, the return crossfades into
   the effect over two blocks (2.9 ms, a smoothstep). A release crossfades back to the dry signal, then ramps the
   ducker to 0. A different key fades the playing effect out the same way first (latency: two blocks); the same key
   restarts in place.
@@ -203,11 +208,26 @@ grid: put keys on steps, their length is the effect's (gate) or loop's cycle.
   with a mild fixed resonance; else it sweeps over the note. Zavalishin's trapezoidal state-variable filter in Simper's form, stable at any cutoff at the sample
   rate (`v1 = c² D ic1 + s c D v3`, `v2 = ic2 + g v1`, with `s, c = sin, cos (π f / fs)` and `D = 1 / (1 + k s c)`: one
   reciprocal per block), Q31 states, three 32 × 16 multiplies per channel.
-- **Headroom**: the return goes through the bus's soft clip, as the dry signal does. The effects that add to the
-  signal (the echoes, modulation, the filter's resonance, the freq shifter's feedback) render at half scale and the
-  return doubles them (in its coefficient), so what they add reaches that clip whole instead of clipping inside; the
-  freq shifter's feedback loop is soft-limited and a swept filter's input comes down as its resonance grows. On a hot
-  drum loop every key stays within +5 dB of the dry loudness, none clipping hard.
+- **Headroom**: the OS sums the bus (the ducked dry signal, through its soft clip) and the tape's return, then its
+  master scales the mix by its level (+5 dB at 128) and clips: anything louder than the passthrough clips there before
+  it reaches full scale. Three things keep the return under the passthrough's peak:
+  - **One clip for the mix.** The return is `shape((1 − e) x + e y) − shape((1 − e) x)`: with the bus's own
+    `shape((1 − e) x)` the main mix is the dry/wet blend through one soft clip, as if the bus did it. Clipped apart
+    and then summed (up to v5), the two passed full scale by up to 4 dB at a level under 255. At 255 nothing changes.
+  - **A limiter** holds each effect, at full level, to the peak of the tracks it replaces: their peak over the last
+    3–6 s, kept while an effect plays, an echo rings or the input is silent, plus the `margin` tweak (0 dB), never under
+    −12 dBFS (no clip that low) nor over −0.9 dBFS. The effect's block is rendered before the return, so the limiter
+    knows its peak in advance: the reduction ramps in across the block (the soft clip takes what the ramp's start
+    lets through) and releases by 1/64 a block (~90 ms). It catches what piles up: a delay's repeats on the signal,
+    a resonance, overlapping grains (the stretcher at its slowest peaked 7 dB over its input).
+  - **Half scale inside.** The effects that add to the signal (the echoes, modulation, the filter's resonance, the
+    freq shifter's feedback) render at half scale and the return doubles them (in its coefficient), so what they add
+    reaches the clip whole instead of clipping inside; the freq shifter's feedback loop is soft-limited and a swept
+    filter's input comes down as its resonance grows.
+
+  On a hot mix through the OS's chain (the passthrough at −0.7 dBFS) no key passes full scale; v5 did at every start
+  and in the delays' tails. Not reachable from the engine: tracks not marked for tape (they share the bus's clip, the
+  return adds after it) and FX sends on marked tracks (the bus then holds less than the tape's input).
 - **Cost**: everything runs on frames as the Blackfin's 2 × 16 vectors (one instruction for both channels: an
   interpolation in three, the soft clip in six), with the host's copy of the same arithmetic for the simulator. One
   effect renders per block. Integers only, no division in the sample loop, nothing cleared.

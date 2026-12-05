@@ -29,17 +29,22 @@
  *   pan    the return's left/right balance (opz_balance)
  *   filter, resonance, FX1/FX2 sends: the tape's own, on the effect only (nothing returns while no effect plays)
  *
- * Replacing (dev/docs/host.md "Tape track"): the OS scales the marked tracks' dry signal and sends by 1 - ducker from
- * the block after it is set, constant over a block. While no effect plays the ducker is 0 and the output silent: the
- * marked tracks pass as without tape. A note ramps the ducker to the level over 4 blocks while the return carries the
- * dry signal as shape(x) - shape((1 - e) x), shape the drum/synth bus's soft clip: with the ducked dry signal through
- * the bus it sums to the undisturbed one, whatever the ducker's step. Then the return crossfades into the effect
- * (two blocks, a smoothstep); a release crossfades back to the dry signal, then ramps the ducker to 0. A new effect
- * fades the playing one out first; the same key struck again restarts its effect in place (a new capture, the heads
- * crossfading). Echoes (delay, reverse delay, comb) ring out after the release, the ducker up until their tail is
- * below -54 dBFS for 16 blocks. The effect goes through the bus's soft clip too, as the dry signal does; the effects
- * that add to the signal (the echoes, modulation, filter, freq shifter) render at half scale, so what they add reaches
- * it whole instead of clipping inside, and their loops are soft-limited.
+ * Replacing (dev/docs/host.md "Tape track"): the OS scales the marked tracks' sends by 1 - ducker from the block after
+ * it is set, and ramps their dry bus gain there from the ducker before. While no effect plays the ducker is 0 and the
+ * output silent: the marked tracks pass as without tape. A note ramps the ducker to the level over 4 blocks while the
+ * return carries the dry signal as shape(x) - shape((1 - e) x), shape the drum/synth bus's soft clip and (1 - e) the
+ * bus's ramp: with the ducked dry signal through the bus it sums to the undisturbed one, whatever the ducker's step.
+ * Then the return crossfades into the effect (two blocks, a smoothstep); a release crossfades back to the dry signal,
+ * then ramps the ducker to 0. A new effect fades the playing one out first; the same key struck again restarts its
+ * effect in place (a new capture, the heads crossfading). Echoes (delay, reverse delay, comb) ring out after the
+ * release, the ducker up until their tail is below -54 dBFS for 16 blocks.
+ *
+ * Headroom: the effect y joins the ducked dry signal inside the bus's soft clip, shape((1 - e) x + e y) - shape((1 - e)
+ * x): with the bus's own part the main mix is the dry/wet blend through one clip (clipped apart, then summed, the two
+ * passed full scale by up to 4 dB). A limiter holds the effect to the peak of the tracks it replaces (over the last
+ * seconds, + the margin tweak; -12 to -0.9 dBFS): the OS's master (its level: +5 dB at 128) clips what the passthrough
+ * wouldn't. The effects that add to the signal (the echoes, modulation, filter, freq shifter) render at half scale, so
+ * what they add reaches the clip whole instead of clipping inside, and their loops are soft-limited.
  *
  * Shared parts: a 5.9 s tape ring that always records the marked tracks (every tape effect reads it: two crossfading
  * heads for the slicer and varispeed effects, two windowed grains for the granular ones; it stops recording only while
@@ -73,6 +78,11 @@
 #define DUCK_FAST   0x20000000              /* the ducker's step per block while the return is the dry signal */
 #define DUCK_SLOW   0x05D1745D              /* 1/22 per block otherwise (level moves, mute): orbit's */
 #define FADE_STEP   0x40000000              /* dry <-> effect in two blocks (2.9 ms, a smoothstep) */
+#define LIM_CEIL    29491                   /* the limiter: the effect at full level never above -0.9 dBFS (Q15), */
+#define LIM_FLOOR   8231                    /* nor held under -12 dBFS by the input's peak (no clip that low) */
+#define LIM_REL     6                       /* its release: 1/64 of the reduction per block (~90 ms) */
+#define REF_WIN     2048                    /* the input's peak: windows of 3 s (blocks) */
+#define REF_QUIET   65                      /* below -54 dBFS (Q15) the input counts as silent */
 #define TICK_Q8_K   7056000                 /* samples per tick at 1 BPM, Q8: 44100 * 60 / 96 * 256 */
 #define Q15         32767
 #define PCT_Q30     10737418                /* 1 / 100 in Q30 */
@@ -154,6 +164,9 @@ static const uint16_t k_rat[RAT_ROWS * 3] = {
 typedef struct Mem {
     uint32_t ring[RING];
     uint32_t echo[ECHO];
+    uint16_t ref[2];                    /* the input's peak (Q15) in this window and the last: the limiter's reference */
+    uint16_t refn;                      /* blocks into this window */
+    fract32 duck0;                      /* the ducker set two blocks ago: the OS's bus gain ramps from it this block */
 } Mem;
 
 /* Two playheads on the ring: 0 plays, 1 (the one 0 jumped from) fades out over XF samples. */
@@ -237,6 +250,7 @@ typedef struct State {
     uint8_t pm;                         /* the play mode last block */
     uint8_t loopn, lsteps, last_step;   /* loop: the note's length in steps (0 until released), the steps since the
                                            cycle began, the sequencer's step last read */
+    uint16_t lim;                       /* the limiter's gain reduction (Q15, 0: none) at the block's end */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
@@ -2219,6 +2233,7 @@ static void fx_start(State *s, const Ctx *c, int type, int fresh)
     if (fresh) {
         opz_clear(&s->fx, sizeof(s->fx));
         s->cur = (uint8_t)type;
+        s->lim = 0;                                          /* it fades in from the dry signal */
     }
     s->t = 0;
     s->need = 0;
@@ -2326,6 +2341,11 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     opz_clear(s, sizeof(State));
     s->track = (uint8_t)track;
     s->mem = track == OPZ_TRACK_TAPE ? (Mem *)mem : 0;
+    if (s->mem) {                                            /* the limiter's reference: from the input to come */
+        s->mem->ref[0] = s->mem->ref[1] = 0;
+        s->mem->refn = 0;
+        s->mem->duck0 = 0;
+    }
 }
 
 /* A note on the tape track (a key, or a step of its sequence): it takes over at the next block. 255 follows init when
@@ -2456,68 +2476,236 @@ static inline v2 dry(v2 x, v2 a, v2 b, const int has_b)
 /* The effect's part shape(2 w y). */
 static inline v2 wet(v2 y, v2 w) { return vshape(vshl(vmul(y, w), 1)); }
 
-/* A block whose coefficients move (the gain's ramp): every coefficient stepped per sample, the dry part crossfaded
- * into the effect by f when `fx` (its gains read from gt with `tab`). */
-static inline __attribute__((always_inline)) void output_moving(const v2 *x, const v2 *y, fract32 *out, const Mix *m0,
-                                                                const Mix *m1, int32_t f, int32_t df,
-                                                                const uint32_t *gt, const int fx, const int tab)
+/* The effect with the dry signal the OS keeps on its bus (b x, the ducked tracks): shape(b x + 2 w y) - shape(b x).
+ * With the bus's shape(b x) the main mix is shape(b x + 2 w y): the dry/wet blend through one soft clip, as the bus
+ * would do it (two parts clipped apart, then summed, would pass full scale: +4 dB). */
+static inline v2 alone(v2 x, v2 y, v2 b, v2 w, const int has_b)
+{
+    if (!has_b) return wet(y, w);
+    v2 v = vmul(x, b), u = vadd(v, vshl(vmul(y, w), 1));
+    v2 cu = vsub(u, vmul(vmul(u, u), u)), cv = vsub(v, vmul(vmul(v, v), v));   /* z - z^3: within +-0.385 */
+    return vadd(vsub(u, v), vhalf(vsub(cu, cv)));            /* shape(z) = z + (z - z^3) / 2 */
+}
+
+/* The dry part crossfaded by g into the effect: mix(shape(a x), shape(b x + 2 w y), g) - shape(b x). */
+static inline v2 mixed(v2 x, v2 y, v2 a, v2 b, v2 w, v2 g, const int has_b)
+{
+    if (!has_b) return vmixv(vshape(vmul(x, a)), wet(y, w), g);
+    v2 bx = vmul(x, b);
+    return vsub(vmixv(vshape(vmul(x, a)), vshape(vadd(bx, vshl(vmul(y, w), 1))), g), vshape(bx));
+}
+
+/* The step per sample from v0 to v1 across a block (both lanes, Q15): it ends up to 63 below v1, the next block's
+ * start (-54 dB, for the ducked dry signal's cancellation). */
+static inline v2 vramp(v2 v0, v2 v1) { return vpair((vl(v1) - vl(v0)) >> 6, (vr(v1) - vr(v0)) >> 6); }
+
+/* The dry signal alone, a and b stepping by da and db. */
+static inline __attribute__((always_inline)) void output_dry(const v2 *x, fract32 *out, v2 a, v2 b, v2 da, v2 db)
 {
     uint32_t z = zero_reg();
-    fract32 al = m0->a[0], ar = m0->a[1], bl = m0->b[0], br = m0->b[1], wl = m0->w[0], wr = m0->w[1];
-    fract32 dal = (m1->a[0] - al) >> 6, dar = (m1->a[1] - ar) >> 6, dbl = (m1->b[0] - bl) >> 6;
-    fract32 dbr = (m1->b[1] - br) >> 6, dwl = (m1->w[0] - wl) >> 6, dwr = (m1->w[1] - wr) >> 6;
+    for (const v2 *end = x + BLOCK; x < end; out += 2, a = vadd(a, da), b = vadd(b, db)) put(out, dry(*x++, a, b, 1), z);
+}
+
+/* A crossfade between the dry signal and the effect, a, b and w stepping when `mv` (the gain's ramp, the ducker's, the
+ * limiter's), its gains read from gt with `tab`. */
+static inline __attribute__((always_inline)) void output_fade(const v2 *x, const v2 *y, fract32 *out, v2 a, v2 b, v2 w,
+                                                              v2 da, v2 db, v2 dw, int32_t f, int32_t df,
+                                                              const uint32_t *gt, const int has_b, const int tab,
+                                                              const int mv)
+{
+    uint32_t z = zero_reg();
     for (const v2 *end = x + BLOCK; x < end; f += df, out += 2) {
-        v2 o = dry(*x++, vhigh(al, ar), vhigh(bl, br), 1), e = *y++;
-        if (fx) o = vmixv(o, wet(e, vhigh(wl, wr)), tab ? V(*gt++) : vsplat(smooth15(f)));
-        put(out, o, z);
-        al += dal;
-        ar += dar;
-        bl += dbl;
-        br += dbr;
-        wl += dwl;
-        wr += dwr;
+        put(out, mixed(*x++, *y++, a, b, w, tab ? V(*gt++) : vsplat(smooth15(f)), has_b), z);
+        if (mv) {
+            a = vadd(a, da);
+            b = vadd(b, db);
+            w = vadd(w, dw);
+        }
     }
 }
 
-/* A crossfade between the dry signal and the effect with the coefficients still, its gains read from gt with `tab`. */
-static inline __attribute__((always_inline)) void output_fade(const v2 *x, const v2 *y, fract32 *out, v2 a, v2 b, v2 w,
-                                                              int32_t f, int32_t df, const uint32_t *gt,
-                                                              const int has_b, const int tab)
+/* The effect alone (alone()), b and w stepping when `mv`. */
+static inline __attribute__((always_inline)) void output_alone(const v2 *x, const v2 *y, fract32 *out, v2 b, v2 w,
+                                                               v2 db, v2 dw, const int has_b, const int mv)
 {
     uint32_t z = zero_reg();
-    for (const v2 *end = x + BLOCK; x < end; f += df, out += 2)
-        put(out, vmixv(dry(*x++, a, b, has_b), wet(*y++, w), tab ? V(*gt++) : vsplat(smooth15(f))), z);
+    for (const v2 *end = y + BLOCK; y < end; out += 2) {
+        put(out, alone(has_b ? *x++ : w, *y++, b, w, has_b), z);
+        if (mv) {
+            if (has_b) b = vadd(b, db);
+            w = vadd(w, dw);
+        }
+    }
 }
 
-/* The return, f (Q31) from f0 to f1 across the block. */
+/* The return, f (Q31) from f0 to f1 across the block; the coefficients from m0 to m1 (Q15 steps). */
 static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const Mix *m1, fract32 f0, fract32 f1, int fx)
 {
-    int still = m0->a[0] == m1->a[0] && m0->a[1] == m1->a[1] && m0->w[0] == m1->w[0] && m0->w[1] == m1->w[1];
     int32_t f = f0 >> 16, df = ((f1 >> 16) - f) >> 6;
     if (!fx) f0 = f1 = 0;
-    const uint32_t *gt;
-    if (!still) {
-        if (!f0 && !f1) output_moving(x, y, out, m0, m1, 0, 0, 0, 0, 0);
-        else if (f0 != f1 && (gt = fade_table(f, df)) != 0) output_moving(x, y, out, m0, m1, f, df, gt, 1, 1);
-        else output_moving(x, y, out, m0, m1, f, df, 0, 1, 0);
-        return;
-    }
     v2 a = vcoef(m0->a), b = vcoef(m0->b), w = vcoef(m0->w);
+    v2 da = vramp(a, vcoef(m1->a)), db = vramp(b, vcoef(m1->b)), dw = vramp(w, vcoef(m1->w));
+    int hb = W(b) || W(db), mv = W(da) || W(db) || W(dw);
+    const uint32_t *gt;
     uint32_t z = zero_reg();
     const v2 *end = x + BLOCK;
     if (!f0 && !f1) {                                        /* the dry signal alone */
-        if (!W(b)) for (; x < end; out += 2) put(out, dry(*x++, a, b, 0), z);
+        if (W(da) || W(db)) output_dry(x, out, a, b, da, db);
+        else if (!W(b)) for (; x < end; out += 2) put(out, dry(*x++, a, b, 0), z);
         else for (; x < end; out += 2) put(out, dry(*x++, a, b, 1), z);
     } else if (f0 == OPZ_ONE && f1 == OPZ_ONE) {             /* the effect alone */
-        for (end = y + BLOCK; y < end; out += 2) put(out, wet(*y++, w), z);
+        if (hb) {
+            if (W(db) || W(dw)) output_alone(x, y, out, b, w, db, dw, 1, 1);
+            else output_alone(x, y, out, b, w, db, dw, 1, 0);
+        } else if (W(dw)) {
+            output_alone(x, y, out, b, w, db, dw, 0, 1);
+        } else {
+            output_alone(x, y, out, b, w, db, dw, 0, 0);
+        }
     } else if (f0 != f1 && (gt = fade_table(f, df)) != 0) {
-        if (!W(b)) output_fade(x, y, out, a, b, w, f, df, gt, 0, 1);
-        else output_fade(x, y, out, a, b, w, f, df, gt, 1, 1);
-    } else if (!W(b)) {
-        output_fade(x, y, out, a, b, w, f, df, 0, 0, 0);
+        if (mv) output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 1, 1, 1);
+        else if (!hb) output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 0, 1, 0);
+        else output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 1, 1, 0);
     } else {
-        output_fade(x, y, out, a, b, w, f, df, 0, 1, 0);
+        output_fade(x, y, out, a, b, w, da, db, dw, f, df, 0, 1, 0, 1);
     }
+}
+
+/* The block in (Q31 frames): packed into the ring (r) and x; the peak of both lanes. On the Blackfin a hardware loop
+ * of three bundles per frame (the loads and stores beside the pack, abs and max). */
+static inline v2 take(const fract32 *in, uint32_t *r, v2 *x)
+{
+#if defined(__bfin__)
+    uint32_t pk = 0, t0, t1, t2, t3, *xp = (uint32_t *)x;
+    const fract32 *ip = in;
+    int32_t n = BLOCK - 1;
+    __asm__ volatile(
+        "%[t2] = [%[ip]++];\n\t"
+        "%[t0] = [%[ip]++];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t3] = PACK (%[t0].H, %[t2].H) || %[t2] = [%[ip]++] || NOP;\n\t"
+        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || %[t0] = [%[ip]++];\n"
+        "2: %[pk] = MAX (%[pk], %[t1]) (V) || [%[x]++] = %[t3] || NOP;\n\t"
+        "%[t3] = PACK (%[t0].H, %[t2].H);\n\t"
+        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || NOP;\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[x]++] = %[t3] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [t3] "=&d"(t3), [pk] "+&d"(pk), [ip] "+b"(ip), [r] "+a"(r),
+          [x] "+a"(xp)
+        : [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    return V(pk);
+#else
+    const uint32_t *ip = (const uint32_t *)in;
+    v2 pk = vsplat(0);
+    for (v2 *xe = x + BLOCK; x < xe; ip += 2) {
+        uint32_t w = pack_hi(ip[1], ip[0]);
+        *r++ = w;
+        *x++ = V(w);
+        pk = vmax(pk, vabs(V(w)));
+    }
+    return pk;
+#endif
+}
+
+/* No effect: the block into the ring, out zeroed; the peak of both lanes. On the Blackfin four bundles per frame. */
+static inline v2 take_idle(const fract32 *in, uint32_t *r, fract32 *out)
+{
+#if defined(__bfin__)
+    uint32_t pk = 0, z, t0, t1, t2, t3;
+    const fract32 *ip = in;
+    int32_t n = BLOCK - 1;
+    __asm__ volatile(
+        "%[z] = 0;\n\t"
+        "%[t2] = [%[ip]++];\n\t"
+        "%[t0] = [%[ip]++];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t3] = PACK (%[t0].H, %[t2].H) || %[t2] = [%[ip]++] || NOP;\n\t"
+        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || %[t0] = [%[ip]++];\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[o]++] = %[z] || NOP;\n"
+        "2: [%[o]++] = %[z];\n\t"
+        "%[t3] = PACK (%[t0].H, %[t2].H);\n\t"
+        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || NOP;\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[o]++] = %[z] || NOP;\n\t"
+        "[%[o]++] = %[z];"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [t3] "=&d"(t3), [z] "=&d"(z), [pk] "+&d"(pk), [ip] "+b"(ip),
+          [r] "+a"(r), [o] "+a"(out)
+        : [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    return V(pk);
+#else
+    const uint32_t *ip = (const uint32_t *)in;
+    v2 pk = vsplat(0);
+    for (uint32_t *end = r + BLOCK; r < end; ip += 2, out += 2) {
+        uint32_t w = pack_hi(ip[1], ip[0]);
+        *r++ = w;
+        pk = vmax(pk, vabs(V(w)));
+        out[0] = out[1] = 0;
+    }
+    return pk;
+#endif
+}
+
+/* The peak of both lanes of a block. On the Blackfin two bundles per frame. */
+static inline uint32_t peak_of(const v2 *y)
+{
+#if defined(__bfin__)
+    uint32_t pk = 0, t0, t1;
+    const uint32_t *yp = (const uint32_t *)y;
+    int32_t n = BLOCK - 1;
+    __asm__ volatile(
+        "%[t0] = [%[y]++];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t1] = ABS %[t0] (V) || %[t0] = [%[y]++] || NOP;\n"
+        "2: %[pk] = MAX (%[pk], %[t1]) (V);\n\t"
+        "%[t1] = ABS %[t0] (V);\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V);"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [pk] "+&d"(pk), [y] "+b"(yp)
+        : [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    v2 m = V(pk);
+#else
+    v2 m = vsplat(0);
+    for (const v2 *end = y + BLOCK; y < end; y++) m = vmax(m, vabs(*y));
+#endif
+    return (uint32_t)(vl(m) > vr(m) ? vl(m) : vr(m));
+}
+
+/* The input's peak over the last 3 to 6 s (two windows of REF_WIN blocks, from this block's peak pk). The windows
+ * turn only while no effect plays and the input sounds: a held effect, an echo's tail or a stop keep the peak of what
+ * they play. */
+static uint32_t input_ref(State *s, Mem *m, v2 pk)
+{
+    uint32_t p = (uint32_t)(vl(pk) > vr(pk) ? vl(pk) : vr(pk)), cur = m->ref[0] & Q15, prev = m->ref[1] & Q15;
+    if (p > cur) cur = p;
+    if (s->mode == M_IDLE && p > REF_QUIET && ++m->refn >= REF_WIN) {
+        prev = cur;
+        cur = p;
+        m->refn = 0;
+    }
+    m->ref[0] = (uint16_t)cur;
+    m->ref[1] = (uint16_t)prev;
+    return cur > prev ? cur : prev;
+}
+
+/* The limiter: the effect at full level (trim x y) never peaks above the tracks it replaces (ref, their peak over the
+ * last seconds) by more than the tweak's margin, between LIM_FLOOR and LIM_CEIL: the OS's master (its level, +5 dB
+ * at 128) clips what the passthrough wouldn't. Its block is rendered before the return, so the reduction it needs is
+ * known before it plays: reached across this block (w's ramp; the soft clip takes what the ramp's start lets through),
+ * released by 1/64 per block. l: its gains at the block's start and end (OPZ_ONE: none, w untouched). */
+static __attribute__((noinline)) void limiter(State *s, const v2 *y, int32_t trim, uint32_t ref, fract32 *l)
+{
+    uint32_t pk = peak_of(y);
+    uint32_t tp = (pk * ((uint32_t)trim >> 14)) >> 16;       /* the peak x trim (Q30), Q15 */
+    uint32_t top = (ref * opz_exp2_q16(clampi(opz_tweak(OPZ_TWEAK_MARGIN), 0, 6) * DB_OCT)) >> 16;
+    top = top < LIM_FLOOR ? LIM_FLOOR : top > LIM_CEIL ? LIM_CEIL : top;
+    uint32_t r0 = s->lim, r1 = r0 > 64 ? r0 - (r0 >> LIM_REL) : 0;
+    if (tp > top) {
+        uint32_t need = Q15 - ((top * opz_div_one_by(tp)) >> 16);
+        if (need > r1) r1 = need;
+    }
+    s->lim = (uint16_t)r1;
+    l[0] = r0 ? (fract32)((Q15 - r0) << 16) : OPZ_ONE;
+    l[1] = r1 ? (fract32)((Q15 - r1) << 16) : OPZ_ONE;
 }
 
 /* The play mode and the notes, once per block (out of renderFX, whose inlined effects keep their registers): the
@@ -2602,13 +2790,9 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     /* ---- no effect: the ring records, the marked tracks pass, nothing returns ---- */
-    if (s->mode == M_IDLE && !s->duck && !s->trigger && !s->rnd) {
+    if (s->mode == M_IDLE && !s->duck && !m->duck0 && !s->trigger && !s->rnd) {
         uint32_t *r = m->ring + (s->wpos & RING_MASK);           /* a block never wraps: RING is a multiple of 64 */
-        const uint32_t *ip = (const uint32_t *)in;
-        for (uint32_t *end = r + BLOCK; r < end; ip += 2, out += 2) {
-            *r++ = pack_hi(ip[1], ip[0]);
-            out[0] = out[1] = 0;
-        }
+        input_ref(s, m, take_idle(in, r, out));
         s->wpos += BLOCK;
         if (s->filled < RING) s->filled += BLOCK;
         s->need = 0;
@@ -2622,21 +2806,22 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Ctx c;
     c.x = x;
     c.wbase = s->wpos;
-    const uint32_t *ip = (const uint32_t *)in;
-    v2 *xp = x, *xe = x + BLOCK;
+    v2 pk;
     if (s->need + 2 * MARGIN < RING) {
-        uint32_t *r = m->ring + (s->wpos & RING_MASK);
-        for (; xp < xe; ip += 2) {
-            uint32_t w = pack_hi(ip[1], ip[0]);
-            *r++ = w;
-            *xp++ = V(w);
-        }
+        pk = take(in, m->ring + (s->wpos & RING_MASK), x);
         s->wpos += BLOCK;
         if (s->filled < RING) s->filled += BLOCK;
     } else {
-        for (; xp < xe; ip += 2) *xp++ = V(pack_hi(ip[1], ip[0]));
+        v2 *xp = x, *xe = x + BLOCK;
+        pk = vsplat(0);
+        for (const uint32_t *ip = (const uint32_t *)in; xp < xe; ip += 2) {
+            v2 v = V(pack_hi(ip[1], ip[0]));
+            *xp++ = v;
+            pk = vmax(pk, vabs(v));
+        }
         c.wbase = s->wpos - BLOCK;                           /* stopped: the effect reads behind it anyway */
     }
+    uint32_t ref = input_ref(s, m, pk);
     c.avail = s->filled > MARGIN ? s->filled - MARGIN : 0;
 
     /* ---- the clock: ticks (24 per step) at the tempo ---- */
@@ -2702,6 +2887,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->gain[0] = g1[0];
     s->gain[1] = g1[1];
     fract32 e = s->duck, target = s->mode != M_IDLE && gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
+    fract32 e0 = m->duck0 > 0 ? m->duck0 : 0;                /* the bus ramps from 1 - e0 to 1 - e this block */
+    m->duck0 = e;
     fract32 stepd = !s->fade && g0[0] > 0x7d70a3d7 && g0[1] > 0x7d70a3d7 ? DUCK_FAST : DUCK_SLOW;
     if (e < target) next = opz_sub_q31(target, e) > stepd ? e + stepd : target;
     else next = opz_sub_q31(e, target) > stepd ? e - stepd : target;
@@ -2718,7 +2905,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     c.dry = !f0 && !f1;
 
     s->since = s->since < 0x7fffffffu - BLOCK ? s->since + BLOCK : 0x7fffffffu;
-    if (!e && s->mode == M_IDLE) {                           /* nothing taken from the marked tracks: nothing back */
+    if (!e && !e0 && s->mode == M_IDLE) {                    /* nothing taken from the marked tracks: nothing back */
         for (int i = 0; i < 2 * BLOCK; i++) out[i] = 0;
         s->need = 0;
         return;
@@ -2763,14 +2950,18 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- the return ---- */
     int32_t trim = clampi(opz_table(KEYS, s->key < OPZ_TABLE_KEYS_ROWS ? s->key : 0, GAIN), 0, 200) * PCT_Q30;
     if (half_scale(s->cur)) trim = trim < 0x40000000 ? trim << 1 : 0x7fffffff;   /* its y is half scale */
+    fract32 lg[2] = { OPZ_ONE, OPZ_ONE };
+    if (playing_fx) limiter(s, y, trim, ref, lg);
     Mix m0, m1;
     for (int ch = 0; ch < 2; ch++) {
         m0.a[ch] = g0[ch];
         m1.a[ch] = g1[ch];
-        m0.b[ch] = opz_mul_q31(g0[ch], OPZ_ONE - e);
+        m0.b[ch] = opz_mul_q31(g0[ch], OPZ_ONE - e0);           /* the bus's ramp, as the OS steps it */
         m1.b[ch] = opz_mul_q31(g1[ch], OPZ_ONE - e);
         m0.w[ch] = opz_mul_q31(opz_mul_q31(e, g0[ch]), trim);   /* trim Q30: half the gain, doubled after */
         m1.w[ch] = opz_mul_q31(opz_mul_q31(e, g1[ch]), trim);
+        if (lg[0] != OPZ_ONE) m0.w[ch] = opz_mul_q31(m0.w[ch], lg[0]);
+        if (lg[1] != OPZ_ONE) m1.w[ch] = opz_mul_q31(m1.w[ch], lg[1]);
     }
     output(x, y, out, &m0, &m1, f0, f1, playing_fx);
 }

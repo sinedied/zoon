@@ -1,0 +1,16 @@
+# buffer on a hot lead (the passthrough peaks at -0.7 dBFS through the OS's chain): the delay's repeats piled on the
+# signal (P2 64) while the note lasts, then its tail with the signal back at full. The limiter holds the effect to the
+# peak of the tracks it replaces, the return follows the bus's ducker ramp: no block passes full scale (v5 did, at the
+# note's start and through the tail, after the master's level).
+chain on
+tempo 120
+steps 40
+tail 0
+track tape
+tape lead
+input saw 110 0.6
+preset 128 64 0 127 127 127 0 0 128 0 128 255 0 0 127 255 255 160
+note 1 55 28 100
+expect ducker 3 28 0.99 1
+expect sound 2 40
+expect peak_below -0.2
