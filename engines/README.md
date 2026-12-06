@@ -36,7 +36,7 @@ engines page lists each kind in the table's order.
 | `buffer` | tape fx | experimental | |
 | `push` | master fx | released | 96 steady, worst block 112 (a full-scale input, the plug selected again while playing), 1.7 at P1 0: under the chorus's 116 |
 | `nioh` | drum | released | 75–122 per voice by sound (Release 255, the crunch drive), worst block 161 (the rim); the soak's costliest render 196 |
-| `otoh` | drum | experimental | |
+| `otoh` | drum | released | 58–106 per voice by sound (Release 64, the compressor), worst block 146 (the rim; its humanized roll compressed 158); the soak's costliest render 180 |
 | `overdone` | master fx | released | 101 steady, worst block 102 (every tweak value and a full-scale input included), 1.0 at P1 0 |
 | `stripes` | master fx | released | 99 steady, worst block 113 (every tweak value and a full-scale input included), 74 at P1 0 |
 | `stage` | master fx | released | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
