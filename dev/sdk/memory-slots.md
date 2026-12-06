@@ -66,7 +66,7 @@ never released), `retired`.
 | 11 | 10 KB | `space` | 62914 | fx | released |
 | 2 | 50 KB | `buffer` | 62916 | fx | scaffolded |
 | 87 | 5 KB | `push` | 62904 | fx | released |
-| 7 | 50 KB | `nioh` | 62905 | drum | scaffolded |
+| 7 | 50 KB | `nioh` | 62905 | drum | released |
 | 6 | 50 KB | `otoh` | 62909 | drum | scaffolded |
 | 86 | 5 KB | `overdone` | 62915 | fx | released |
 | 85 | 5 KB | `stripes` | 62917 | fx | released |
