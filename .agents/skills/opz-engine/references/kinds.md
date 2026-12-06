@@ -54,6 +54,15 @@ on a broken rule.
   - Reset per-note states (filters, tone stacks: a voice is reused) in `render` on the note's first block, from a
     flag `onNoteOn` stores last. `render` can run while `onNoteOn` is half done: a reset stored after that flag
     lands mid-note, a click only the OP-Z makes (`ph3` v5).
+  - A sounding grain (any per-note use of a table the track's voices share) keeps the version it started on to its
+    end, the previous one kept meanwhile: switched mid-grain to a freshly computed one, it steps (`bonze` v8 clicked
+    when P1 swept between distant vowels; v9 plays each grain's rise to its end).
+- **Costly shared work in turns, one job a block.** Coefficients a track's voices share, recomputed all at once
+  whenever a knob or the LFO moves them, make the worst block. Split them into jobs and run one a block, in turns
+  while several are due (`bonze`: a vowel's three formants, then the five others one a block, the grains' rise half
+  a block), so a sweep costs a steady few cycles more, never a spike, and still follows within a few ms. A note's
+  first block may compute them all (the stage is timed per block, all voices together), in `render`, never in
+  `onNoteOn` (`bonze` v9 froze the OP-Z there).
 - **Level, pan, velocity** as TE's synths (`opz_dsp.h`): in `init` keep `opz_track_gain(track)`; in `onNoteOn`
   `amp = opz_mul_q31(opz_velocity_q31(velocity), track_gain)` and `gains.started = 0`; in `render`
   `opz_voice_gains(&s->gains, params, amp, opz_key_gain(pitch), &dl, &dr)`, then per sample

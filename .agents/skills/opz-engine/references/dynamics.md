@@ -35,6 +35,13 @@ heard in the lab or on the OP-Z, the same in `otoh` (808) and `nioh` (909); thei
   3rd harmonics from the resonator's 16-bit halves: in a tail they stopped decaying, a constant staircase 45–55 dB
   under the fundamental that the compressor raised (still heard in the lab after v10). Compute such a part from the
   state raised to its headroom (k octaves) and add it back shifted down (2k, 3k): otoh v12.
+- **Many 16-bit states, one exponent: a block floating point.** A bank of resonators on 16-bit states (one Blackfin
+  complex multiply a resonator sample) keeps a long tail's bits if the states share one exponent: each block, take
+  the fewest halvings that bring every state (with the block's new pulses) and every sum it feeds under a limit (half
+  scale), else all the doublings that keep them under a quarter of that limit, but one (hysteresis); shift every
+  state by the change and scale the output by 2^−ex, bounded (`bonze`: limits 2^14, ex 0–24). A complex state's |re|,
+  |im| follow its ring's envelope, not its wave, so this per-block scale doesn't flip with the wave as a real signal's
+  block peak does.
 
 ## Compressors and limiters
 
