@@ -14,7 +14,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "timeless rave machine",
+    "type": "relentless drum machine",
     "p1": { "text": "Each sound's tune; the pitched kicks step in semitones." },
     "p2": { "text": "Kick attack, snare snap, and a tone or sweep on the others." },
     "knobs": {
