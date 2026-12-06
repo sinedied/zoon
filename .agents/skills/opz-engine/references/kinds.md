@@ -73,7 +73,7 @@ on a broken rule.
 - Filter only with plug flag `0x04` (then filter on `params[8]/[9]` yourself); otherwise the OS's track filter runs
   after you. The OS skips its filter by the last plug switch on the track, not by the plug playing: a `0x04` engine
   sharing its track with another engine across patterns can get the OS filter on top of its own after a pattern
-  change. Its README tells users to keep it on a track of its own (`ph3`). More than P1/P2:
+  change. Its `doc` notes tell users to keep it on a track of its own (`ph3`). More than P1/P2:
   [extra-params.md](extra-params.md).
 - **Presets: 4 per track slot, 16 in all** (slot 0 bass, 1 lead, 2 arp, 3 chord; indexes 0–3), each a distinct,
   playable sound named for what it is. Index 0 is applied when the track switches to the plug: the slot's most
@@ -83,8 +83,7 @@ on a broken rule.
     15–40 % (38–102). Each slot's index 0 toward the top of both (FX1 ≥ 50 %, FX2 ≥ 30 %: bytes 128, 77).
   - **Lead index 0 is the engine's showcase:** the engines page plays it first (its **try**). Make it the engine's
     classic, most representative sound (supasaw: a trance supersaw lead; ph3: a 303 acid line), at its best.
-  - Listen to each through the OP-Z's chain (`opz sim --chain`, or the lab), keep them at a similar loudness and list
-    them in the README's presets table.
+  - Listen to each through the OP-Z's chain (`opz sim --chain`, or the lab) and keep them at a similar loudness.
 - On the arp track bytes 13–16 are the OS's arpeggiator (speed, pattern, style, range; the track keeps them when a
   preset is applied): the engine just gets the notes it plays. In slot-2 (arp) presets write **127, 0, 0, 0** there
   (TE's 1/16, manual, style 1, range 0), never the LFO's 128, 100, 255, 0 (1/16T, down, style 6; `opz check` warns).

@@ -1,16 +1,17 @@
 ---
 name: opz-engine
 description: >-
-  Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a new synth (bass, lead,
-  arp, chord), drum engine (kick, snare, perc, sample) or effect (fx1/fx2, tape, master), its DSP code in
-  engines/<name>/, presets, simulator scenarios and golden renders, the Blackfin build, crash check and cycle
+  Use when creating, changing, testing or releasing an OP-Z sound engine in the zoon repo: a synth (bass, lead,
+  arp, chord), drum (kick, snare, perc, sample) or effect (fx1/fx2, tape, master), its DSP in
+  engines/<name>/, presets, scenarios and golden renders, the Blackfin build, crash check and cycle
   count, its status (in development, experimental, released), or releasing it to the app's catalog and engines page.
   Triggers: "new synth", "new fx/effect engine", "make a drum engine",
   "port this DSP to the OP-Z", "more knobs/extra parameters than P1 and P2", "engine crashes/too slow/over budget",
   "engine sounds gritty/quantized/buzzes", "release engine",
   `npm run opz -- new|sim|golden|check|build|crashcheck|cycles|release|catalog|log`. Do not use for the web app UI
-  (the engines page's code included), backups/restores or installing through the app, the @zoon/core device
-  package, firmware dumps or custom firmware (CFW) work, or writing an engine's doc block or icon (opz-engine-docs).
+  (engines page code included), backups/restores or app installs, the @zoon/core device
+  package, firmware dumps or custom firmware (CFW), an engine's doc block or icon (opz-engine-docs), or
+  reworking an engine's README and comments (opz-engine-cleanup).
 compatibility: Node 24+, Apple clang + make (simulator), Blackfin toolchain in ~/opt/bfin-elf for device steps (dev/toolchain/setup.sh).
 ---
 
@@ -41,8 +42,10 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    extremes (all params 0 and 255, lowest/highest notes), with `expect` lines. Edit `plug.json` (summary,
    parameter names, flags), `presets.json` (18 bytes each; slot 0 index 0 at least; in a slot-2 (arp) preset bytes
    13–16 are the arpeggiator: 127, 0, 0, 0 = TE's 1/16, manual, not the LFO's 128, 100, 255, 0; synths: 4 per
-   track with FX sends and a showcase lead, [references/kinds.md](references/kinds.md) § Synth) and `README.md`
-   (first paragraph = catalog description).
+   track with FX sends and a showcase lead, [references/kinds.md](references/kinds.md) § Synth) and `README.md`, the
+   engine's short card (`engines/README.md` § Folder layout: title, status badge, a one- or two-sentence description,
+   the catalog's). The design, its numbers and the CPU go in `<name>.c`'s header, in the code's own words. Neither
+   repeats `plug.json` (names, flags, versions, tweak meanings) or `presets.json`: copies drift.
 4. **Iterate in the simulator:** `npm run opz -- sim engines/<name>` (renders in `engines/<name>/build/sim/renders/`,
    ABI and contract checks fail the run), fix, repeat. To hear it as the OP-Z plays it (track filter, sends, FX1
    delay, FX2 reverb, master), add `--chain` (renders `<scenario>.chain.wav`) or a scenario with `chain on`. When the
@@ -53,7 +56,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
    167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can; master
    effects ≤ 116 in every block, what TE's chorus costs there, a full-scale input included; see
-   `dev/docs/cpu.md`). Report both numbers. `opz cycles` plays effects at every FX key (knobs moving, a random walk,
+   `dev/docs/cpu.md`). Report both numbers and write them in `<name>.c`'s header: each mode's steady and worst-block
+   figures, "measured on version N's code", any budget exception the user granted. `opz cycles` plays effects at
+   every FX key (knobs moving, a random walk,
    a wake from sleep); an instrument in the mode it starts in: force the others (`--define` a macro your code tests)
    to measure every one. Let effects settle (warm-up, ramps) before reading a steady figure. For effects it also prints
    a **pool** line (the accesses per block to the `memRequest` pool, in external memory, which the cycles don't time)
@@ -69,7 +74,9 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
    app embeds engines from `build/`. Back up (device page), then install it from the sounds below. Tell
    the user to test in a spare project, never the one the OP-Z starts with. **An update to an engine already on the
    OP-Z runs only after a restart**: until then the old code plays, and a test proves nothing (ph3's "v2" test ran
-   v1). Once it has played on an OP-Z, set its status row to `experimental` (by hand).
+   v1). Once it has played on an OP-Z, set its status row and its README's badge to `experimental` (by hand; `opz
+   check` warns when they disagree) and start its `CHANGELOG.md`: a brief line per `plug.version`, what a player
+   hears changed, newest first.
    **Watch it live:** `npm run opz -- log --debug --verbose --out <file>` (debug mode: the OP-Z re-enumerates once
    with a serial port) prints the OS's log as it happens: engine load errors, the overload killer, the last lines
    before a hang; notes and plug changes log nothing.
@@ -87,17 +94,21 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 8. **Release (only when asked, once validated on hardware):** if it has tweaks, **ask the user** whether to bake them
    into the code (constants, drop `"tweaks"`: the goldens must not move) or keep them (allowed: their defaults are the
    device's constants). Write plug.json's `"doc"` and an original `icon.svg` with the **opz-engine-docs** skill
-   (`.agents/skills/opz-engine-docs/`). Then `npm run opz -- release engines/<name>` (both table rows `released`; the
+   (`.agents/skills/opz-engine-docs/`); the icon goes on its own line above the README's title
+   (`<img src="icon.svg" width="80" alt="">`). Then `npm run opz -- release engines/<name>` (both table rows and the
+   README's badge `released`; the
    plug id never changes, so the build tried on an OP-Z updates in place), write the `opz cycles` figure in that row's CPU, `build` again and
    `npm run opz -- catalog engines/<name>` (release checks, copies `build/` → `dist/` and writes `dist/<name>.wasm`,
    what the engines page's **try** plays; it needs the WebAssembly toolchain). Preview the entry with
    `npm run dev` at `http://localhost:5190/#/engines/<name>` and try it there. Commit the engine folder including `dist/`, `icon.svg`
    and `tests/golden/`, plus `dev/sdk/memory-slots.md` and `engines/README.md`, as `feat(engines): add <name>`.
 9. **Changing a released engine:** raise `engine_version` and `plug.version` together (both < 128) for every binary
-   change, re-run steps 4–6, `build`, `catalog`, keep its doc and CPU figure true, and commit as
+   change, re-run steps 4–6, `build`, `catalog`, keep its doc and CPU figures (status row, `.c` header) true, add its
+   `CHANGELOG.md` line, and commit as
    `feat(engines): <name> v<n>` or `fix(engines): …`.
 
-Done = check, crashcheck and cycles pass, goldens committed, README and presets written, numbers reported, the
+Done = check, crashcheck and cycles pass, goldens committed, README card and presets written (CHANGELOG once it has
+played on an OP-Z), numbers reported and in the `.c` header, the
 lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes committed.
 
 ## Gotchas
@@ -131,7 +142,8 @@ lab opened on the engine (`http://localhost:5192/?engine=<name>`), changes commi
 - **An engine with flag `0x04` (it filters itself) wants a track of its own:** the OS doesn't skip its filter by the
   plug playing but by the last plug switch on a voice of the track, so on a track another engine uses in some pattern
   the OS filter can stay on over the engine after a pattern change (double resonance, clicks: `ph3`). Not fixable
-  from the engine; say so in its README (dev/docs/host.md § The instrument track after the engine).
+  from the engine; say so in its `doc` notes with opz-engine-docs (dev/docs/host.md § The instrument track after
+  the engine).
 - **A track often starts without your preset:** switching to the plug recalls the pattern's stored sound for it,
   else applies preset index 0, else the OS's fallback bytes. Installed presets live in RAM, so after every restart
   the fallback is what a fresh pattern gets: drums P1 127, P2 0, attack 0, **decay 0, sustain 255**, release 0;

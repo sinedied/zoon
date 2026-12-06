@@ -93,7 +93,7 @@ Tape effects run on hardware (H-R2, proven with `gater`); a route above not mark
 
 ## Rules
 
-- Name what each repurposed knob does in the engine's README and `plug.json` `doc` (the OP-Z still shows its own
+- Name what each repurposed knob does in the engine's `.c` header and `plug.json` `doc` (the OP-Z still shows its own
   labels: A/D/S/R, portamento, note style); P1/P2 names stay in `parameter_names`.
 - Read the words every block like P1/P2 (0–11 smoothed, 12–17 jump), clamp, accept any value.
 - Declare the contract exceptions in the scenarios (`allow host` for `params[12]` or `[17]`), never more.

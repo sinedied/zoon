@@ -16,10 +16,12 @@ An engine goes through three states:
   page.
 
 `opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
-first hardware test. An active engine keeps its plug id; once installed, a released engine updates the build tried on
-an OP-Z in place (raise the versions). A never-installed parked engine releases its repository id. CPU: `opz cycles`,
-in cycles per sample (per voice for synths and drums), required for a release. `opz catalog` checks the row. The
-engines page lists each kind in the table's order.
+first hardware test. Each engine's README mirrors its row in a status badge: `opz new`'s template starts it, `opz
+release` sets it, set experimental by hand with the row (`opz check` warns and `opz catalog` fails when they
+disagree). An active engine keeps its plug id; once installed, a released engine updates the build tried on an OP-Z
+in place (raise the versions). A never-installed parked engine releases its repository id. CPU: `opz cycles`, in
+cycles per sample (per voice for synths and drums), required for a release; the row holds the headline, the engine's
+`.c` header the breakdown. `opz catalog` checks the row. The engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
@@ -50,7 +52,10 @@ engines/<name>/
   plug.json             the manifest (EngineManifest: packages/core/src/engine/manifest.ts), with its "doc" block
   presets.json          the presets (Preset[]): at least slot 0, index 0
   <name>.c              the engine (more .c/.h files may sit next to it)
-  README.md             the engine's one-page manual; its first paragraph is the catalog description
+  README.md             the engine's short card: its icon (released engines), title, status badge, a one- or
+                        two-sentence description (the catalog's: its first paragraph of text) and any credit line.
+                        The design, numbers and CPU are in <name>.c's header; names, flags and versions in plug.json
+  CHANGELOG.md          what a player hears changed in each plug.version, newest first (from its first hardware test)
   icon.svg              the engine's icon on the app's engines page (released engines)
   tests/*.scn           simulator scenarios (dev/sim/README.md)
   tests/golden/*.sha256 the golden render of each scenario (opz golden)

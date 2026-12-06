@@ -5,8 +5,9 @@ description: >-
   (type line, P1/P2, knob, key map and notes texts), its catalog "summary", or its icon.svg (icon concepts, refining
   chosen variants, comparing with the other engine icons). Triggers: "add the <engine> doc", "engine doc", "type
   line", "catalog summary", "new icon for <engine>", "icon concepts", "refine these icons", "compare with the other
-  icons". Do not use for an engine's DSP, presets, scenarios, build, CPU or release steps (opz-engine), the engines
-  page's app code (packages/app), or the zoon logo and app icons (docs/brand).
+  icons". Do not use for an engine's DSP, presets, scenarios, build, CPU or release steps (opz-engine), its README or
+  source comments (opz-engine-cleanup), the engines page's app code (packages/app), or the zoon logo and app icons
+  (docs/brand).
 compatibility: >-
   Node 24+; scripts/board.mjs and scripts/shapes.mjs use the repo's Playwright and pathkit-wasm (npm install).
 ---
@@ -19,7 +20,7 @@ explained more came back cut.
 
 ## Doc
 
-1. Learn what each control does from the engine's README, `plug.json` and code, then read
+1. Learn what each control does from `plug.json` and the engine's `.c` header and code, then read
    [references/doc-examples.md](references/doc-examples.md) (the user's cuts and the accepted docs).
 2. Draft the minimum, then cut it by the rules below.
 3. `node .agents/skills/opz-engine-docs/scripts/check.ts <name>`: no errors. Fix every warning, unless the flagged

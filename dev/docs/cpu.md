@@ -160,4 +160,5 @@ instead: the stage leaves ~3,180 per sample for every voice together (265,000 âˆ
 voices of `fm003b`, ~13 of `ep` at its heaviest and 19 of anything at 167 or less; the OS kills a voice past it.
 zoon's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
 
-zoon's instruments are measured in each engine's README (`opz cycles`).
+zoon's instruments are measured with `opz cycles`: the headline in their row of the status table
+([engines/README.md](../../engines/README.md#status)), the breakdown in each engine's `.c` header.
