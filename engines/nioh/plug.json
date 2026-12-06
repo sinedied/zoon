@@ -1,7 +1,7 @@
 {
   "name": "nioh",
   "kind": "drum",
-  "summary": "909-style kit, roughed up with reversed hits and drive.",
+  "summary": "House and techno iconic drum machine, beefed up.",
   "memoryslot": 7,
   "engine_version": 9,
   "plug": {
@@ -14,7 +14,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "tweaked machine kit",
+    "type": "timeless rave machine",
     "p1": { "text": "Each sound's tune; the pitched kicks step in semitones." },
     "p2": { "text": "Kick attack, snare snap, and a tone or sweep on the others." },
     "knobs": {
