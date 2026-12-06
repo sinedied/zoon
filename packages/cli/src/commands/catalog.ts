@@ -20,7 +20,7 @@ import {
   rel,
   sourcesMtime,
 } from "../engine/engine-dir.ts";
-import { readEngineStatus } from "../engine/engine-status.ts";
+import { badgeMismatch, readEngineStatus, readReadmeStatus } from "../engine/engine-status.ts";
 import { EXIT, exists, guard, parse, ToolchainMissing, table } from "../engine/util.ts";
 import { buildDistWasm, distWasmPath, PLAYER_SOURCE } from "../engine/wasm.ts";
 
@@ -37,7 +37,7 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
     plug id is used by no other engine, test engine or row of that table;
   - its row in the status table of engines/README.md says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
-  - README.md is there (its first paragraph is the catalog description);
+  - README.md is there (its first paragraph is the catalog description), its status badge, if any, the row's;
   - icon.svg is there: square, one colour, self-contained (no script, links or images);
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them.
@@ -103,6 +103,9 @@ function checkRelease(e: EngineDir): Entry {
   if (!exists(readme) || !readmeDescription(readFileSync(readme, "utf8")))
     problems.push("README.md is missing or has no description paragraph");
   else if (readFileSync(readme, "utf8").includes("@SLOT@")) problems.push("README.md still has template placeholders");
+  else if (readReadmeStatus(e.dir) === undefined) warnings.push("README.md has no status badge (opz release adds it)");
+  const mismatch = badgeMismatch(e.dir, m.name);
+  if (mismatch) problems.push(mismatch);
 
   const icon = join(e.dir, "icon.svg");
   if (!exists(icon)) problems.push("no icon.svg (the engine's icon on the app's engines page)");

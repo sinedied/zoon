@@ -11,6 +11,7 @@ import {
   readJson,
   rel,
 } from "../engine/engine-dir.ts";
+import { badgeMismatch } from "../engine/engine-status.ts";
 import { buildEngineForSim, describeRun, readGolden, runScenario } from "../engine/sim.ts";
 import { findToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse } from "../engine/util.ts";
@@ -19,7 +20,8 @@ const usage = `usage: opz check [engine-dir...] [--no-device] [--toolchain DIR] 
 
 The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/engines/test/*/ with a
 plug.json, and the SDK templates):
-  manifest  plug.json and presets.json against the schema (packages/core/src/engine/manifest.ts)
+  manifest  plug.json and presets.json against the schema (packages/core/src/engine/manifest.ts); a warning when the
+            README's status badge and the engine's row of engines/README.md disagree
   sim       every tests/*.scn in opzsim with the ABI checks; warnings fail too
   golden    every render matches tests/golden/<scenario>.sha256 (write them with opz golden)
   device    the Blackfin build links into its slot and verifies (SDK templates: in slot ${ZOON_SLOTS[5][0]}, the 5 KB class);
@@ -53,6 +55,8 @@ function checkEngine(e: EngineDir, device: boolean, toolchain?: string): Step[] 
     : { errors: [`no ${rel(presetsFile)}`], warnings: [] };
   const problems = [...mErrors.map((x) => `plug.json ${x}`), ...p.errors.map((x) => `presets ${x}`)];
   const notes = [...m.warnings.map((x) => `plug.json ${x}`), ...p.warnings.map((x) => `presets ${x}`)];
+  const badge = e.template ? undefined : badgeMismatch(e.dir, e.manifest.name);
+  if (badge) notes.push(badge);
   add(
     "manifest",
     problems.length ? "fail" : "ok",

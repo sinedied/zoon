@@ -1,7 +1,14 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations, recordAllocation, updateAllocation } from "../../src/engine/allocations.ts";
-import { readEngineStatus, writeEngineStatus } from "../../src/engine/engine-status.ts";
+import {
+  badgeMismatch,
+  readEngineStatus,
+  readReadmeStatus,
+  writeEngineStatus,
+  writeReadmeStatus,
+} from "../../src/engine/engine-status.ts";
 import { paths } from "../../src/engine/util.ts";
 import { fakeRoot, removeScratch } from "./helpers.ts";
 
@@ -36,5 +43,19 @@ describe("release", () => {
     expect(writeEngineStatus({ engine: "fuzz", status: "released" }, root)).toBe(true);
     expect(readEngineStatus(root)).toEqual([{ engine: "fuzz", kind: "fx", status: "released", cpu: "180" }]);
     expect(writeEngineStatus({ engine: "fuzz" }, `${root}/nowhere`)).toBe(false);
+  });
+
+  it("sets the README's status badge and tells when it and the status row disagree", () => {
+    const dir = join(root, "engines/fuzz");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "README.md"), "# fuzz\n\nA fuzz.\n");
+    expect(writeEngineStatus({ engine: "fuzz", kind: "fx", status: "experimental" }, root)).toBe(true);
+    expect(badgeMismatch(dir, "fuzz", root)).toBeUndefined(); // no badge yet
+    expect(writeReadmeStatus(dir, "released")).toBe(true);
+    expect(readReadmeStatus(dir)).toBe("released");
+    expect(badgeMismatch(dir, "fuzz", root)).toMatch(/badge says "released", .* "experimental"/);
+    expect(writeEngineStatus({ engine: "fuzz", status: "released" }, root)).toBe(true);
+    expect(badgeMismatch(dir, "fuzz", root)).toBeUndefined();
+    expect(writeReadmeStatus(join(root, "engines/none"), "released")).toBe(false);
   });
 });

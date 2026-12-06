@@ -3,14 +3,15 @@ import { engineGroup } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { readAllocations, updateAllocation } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";
-import { readEngineStatus, writeEngineStatus } from "../engine/engine-status.ts";
+import { readEngineStatus, readReadmeStatus, writeEngineStatus, writeReadmeStatus } from "../engine/engine-status.ts";
 import { EXIT, guard, parse, paths, rel, UsageError } from "../engine/util.ts";
 
 const usage = `usage: opz release <engine-dir> [--dry-run] [--json]
 
-Mark an engine released: its row in dev/sdk/memory-slots.md and its row in the status table of engines/README.md
-say "released" (fill in its CPU there from opz cycles). Its plug id stays the one opz new gave it: the OP-Z updates
-a plug in place only under its id, so the build tried on an OP-Z and the released one are the same plug.
+Mark an engine released: its row in dev/sdk/memory-slots.md, its row in the status table of engines/README.md and
+its README's status badge say "released" (fill in its CPU in the status table from opz cycles). Its plug id stays
+the one opz new gave it: the OP-Z updates a plug in place only under its id, so the build tried on an OP-Z and the
+released one are the same plug.
 Then run opz build and opz catalog to check it (doc, icon.svg, the status row) and copy
 build/<name>.engine to dist/. To ship a new version of a released engine, raise engine_version and plug.version
 together in plug.json, rebuild, and run opz catalog. Test engines (dev/engines/test) are never released.
@@ -42,7 +43,7 @@ const command: Command = {
         return EXIT.failed;
       }
       const statusRow = readEngineStatus().find((r) => r.engine === name);
-      if (slotRow.status === "released" && statusRow?.status === "released") {
+      if (slotRow.status === "released" && statusRow?.status === "released" && readReadmeStatus(e.dir) === "released") {
         say({ changed: false }, `${name}: already released as plug ${plugId}; nothing to do`);
         return EXIT.ok;
       }
@@ -51,6 +52,7 @@ const command: Command = {
         if (!writeEngineStatus({ engine: name, kind: engineGroup(e.manifest), status: "released" })) {
           console.error("warning: engines/README.md has no status table; add the engine's row by hand");
         }
+        if (!writeReadmeStatus(e.dir, "released")) console.error(`warning: no ${rel(e.dir)}/README.md for its badge`);
       }
       say(
         { changed: !values["dry-run"], dryRun: Boolean(values["dry-run"]) },
