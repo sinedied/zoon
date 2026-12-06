@@ -10,7 +10,7 @@ transients) and Release (a compressor, then a drive).
 | | |
 |---|---|
 | Kind | drum: kick, snare, perc, sample (`trackmask` 15 = 0x0F), flags 8 (P1 bipolar: its LED marks noon) |
-| Slot | 7 (50 KB; 51,196 bytes used, 25.5 KB of them the samples) |
+| Slot | 7 (50 KB; 51,196 bytes used, 25.3 KB of them the samples) |
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
@@ -69,7 +69,7 @@ per step), as the 909's dials act on every step of its pattern. \* = not on a 90
 | LT, MT, HT | each tom its own range: LT 57 → 114 Hz, MT 72 → 143, HT 98 → 189 (noon 87, 110, 139) | the pitch sweep's depth\*: none → as voiced (noon) → ×2 | the decay, 5 → 100 % of the fitted one |
 | RS | every mode\*, ±1 octave | the click\* (its bright attack): none → as fitted (noon) → ×2 | the ring\*: as fitted at noon, damped below, longer above |
 | CP | both filters\*, ±1 octave | the spread\* of its bursts: one clap → as fitted (noon) → twice as wide | the room's tail\*: ×0 → ×1 (noon) → ×3 |
-| CH, OH | the playback rate\*, ±6 semitones | tone\*: dark ↔ bright, flat at noon | CH 15 → 150 ms, OH 60 ms → 1.2 s |
+| CH, OH | the playback rate\*, ±6 semitones | tone\*: 0 flat (as stored, a drum track's P2 as it starts) → 128 +4 dB up top over 2.4 kHz (bite); 129 flat again → 255 +4 dB over 5 kHz (air) | CH 15 → 150 ms, OH 60 ms → 1.2 s |
 | crash, ride | the 909's Tune (its ROM clock), ±6 semitones: pitch and length together | tone\*, as the hats | an extra\*: 120 ms → 6 s |
 | BD pitch | the pitch\*: 25 semitones, G♯0 → G♯1 (noon, 0.2 semitone under the 909's) → G♯2 | the sweep\*: none (a pure sub) → the 909's (noon) → deeper and longer (×10, a 50 ms time constant: a zap) | the 909's 10 → 94 ms on the first half, then a boom: on to 300 ms (2 s to −60 dB) |
 | BD rev pitch | as BD pitch | as BD pitch | the length\*: 1 → 16 steps, from the hit to the click |
@@ -195,10 +195,14 @@ levels), reduced to what an OP-Z voice can afford (~150 cycles a sample) in fixe
 - **CH, OH, crash, ride**: the 909's samples (closed hat 0.19 s, open hat 0.58 s, crash 0.91 s, ride 0.92 s), the
   hats at 29.4 kHz and the cymbals at 25.2 kHz, coded at 4.25 bits a sample (blocks of 32: a scale on a 0.75 dB grid
   and 4-bit Gaussian levels, ~22 dB SNR, the 909's ROMs being 6-bit); the open hat's, crash's and ride's quiet blocks
-  (from the first under −16 dB of their loudest: 0.17, 0.53 and 0.39 s) at 3.25 bits (3-bit levels, ~16 dB SNR, about
-  what the 909's ROMs give at −20 dB; each octave band within 0.6 dB of the 4-bit coding), by
-  [tools/pack-samples.ts](tools/pack-samples.ts) into [samples.h](samples.h), decoded as they play, then a VCA (the
-  Decay dial) and the tone tilt (a one-pole at ~2.4 kHz, crossfaded). The closed hat is stored whole; the open hat
+  (from the first under −15 to −16 dB of their loudest: 0.17, 0.53 and 0.39 s) at 3.25 bits (3-bit levels, ~16 dB
+  SNR, about what the 909's ROMs give at −20 dB; each octave band within 0.6 dB of the 4-bit coding), by
+  [tools/pack-samples.ts](tools/pack-samples.ts) into [samples.h](samples.h), decoded as they play (a linear
+  interpolation), then a VCA (the Decay dial) and the tone (P2: a shelf over a one-pole at 2.4 kHz, or at 5 kHz past
+  byte 128, up to +4 dB). Each sample is stored pre-emphasised against the interpolation's roll-off (its exact
+  inverse up to the resampler's cutoff: hats +3 dB at 9.4 kHz, +7 dB at 14 kHz; cymbals +3 dB at 8 kHz, +7 dB at
+  12 kHz), so their highs stand as the 909's (5–12.6 kHz within ~1 dB; the interpolation's images above each sample's
+  Nyquist stay, on the cymbals ~+9 dB over the 909's 14.7–20 kHz). The closed hat is stored whole; the open hat
   keeps its first 0.40 s, the crash 0.76 s and the ride 0.59 s, and their tails are loops: at the stored part's end the
   voice crossfades (equal power, 20 → 40 ms) back to a restart point in the body and plays on, scaled to the source's
   own decay at the time it stands for (`s_smp_env`, its envelope every 256 samples). The tails keep their length and

@@ -9,9 +9,10 @@
  * Each sample is normalised, resampled (band-limited) to its own rate, kept up to its stored length and coded in blocks
  * of 32 samples (its level kept as a gain): one byte picks the block's scale on a 0.75 dB grid, then 32 4-bit codes pick
  * levels shaped for noise-like signals (closer together near zero). 4.25 bits a sample, about 22 dB SNR on these
- * cymbals: the 909's own 6-bit ROMs give about as much at full level and less in their tails. The open hat's, crash's
- * and ride's quiet blocks (from the first under `bits3Below` dB of their loudest) take 3-bit codes: 3.25 bits a
- * sample, about 16 dB SNR (the 909's ROMs at -20 dB give about as much), the bytes that let the open hat store 0.4 s.
+ * cymbals: the 909's own 6-bit ROMs give about as much at full level and less in their tails. Each sample is first
+ * pre-emphasised against the engine's linear interpolation (preEmphasis): its highs as the 909's. The open hat's,
+ * crash's and ride's quiet blocks (from the first under `bits3Below` dB of their loudest) take 3-bit codes: 3.25 bits
+ * a sample, about 16 dB SNR (the 909's ROMs at -20 dB give about as much), the bytes that let the open hat store 0.4 s.
  * The engine decodes with one table lookup and one 16 x 16 multiply a sample (nioh.c, sample voice); this file's
  * decode() is the same integer maths.
  *
@@ -71,13 +72,13 @@ const SOUNDS: Sound[] = [
     r1: 0.58,
     xfade: 0.04,
     flatten: { splits: [2000, 5000, 8000], trendMs: 170 },
-    bits3Below: -16,
+    bits3Below: -15,
   },
   {
     id: "RIDE",
     file: "909_Ride.wav",
     rate: 25200,
-    seconds: 0.586,
+    seconds: 0.585,
     r0: 0.347,
     r1: 0.447,
     flatten: { splits: [2000, 4800, 8200], trendMs: 200, keepBelowHz: 5.5 },
@@ -293,6 +294,23 @@ const maxAbs = (x: ArrayLike<number>) => {
   for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i]));
   return m;
 };
+
+/** The engine plays the samples through a linear interpolation, a sinc² roll-off (-3 dB at 0.32 x the stored rate,
+ * -7 dB at the resampler's cutoff): x through its inverse (zero-phase), up to that cutoff (0.95 x Nyquist; above it,
+ * the resampler left nothing). Hats +3 dB at 9.4 kHz, +7 at 14.0; cymbals +3 dB at 8.0 kHz, +7 at 12.0. */
+function preEmphasis(x: Float64Array, rate: number): Float64Array {
+  const pad = new Float64Array(2 * x.length);
+  pad.set(x);
+  const cut = 0.95 * (rate / 2);
+  return masked(
+    spectrum(pad, rate),
+    (hz) => {
+      const u = (Math.PI * Math.min(hz, cut)) / rate;
+      return u ? (u / Math.sin(u)) ** 2 : 1;
+    },
+    x.length,
+  );
+}
 
 /** numpy.interp: fp at x over the increasing points xp, held at the ends. */
 function interp(x: number, xp: ArrayLike<number>, fp: ArrayLike<number>): number {
@@ -576,6 +594,16 @@ function main(): void {
     const raw = src.get(s.file);
     if (!raw) throw new Error(`${source}: no ${s.file}`);
     let { pcm: x, peak, full } = prepare(s, raw);
+    {
+      // the interpolation's roll-off undone (renormalised: the gain follows, the 909's level kept)
+      const e = preEmphasis(full, s.rate);
+      const g = maxAbs(e);
+      peak *= g / maxAbs(full);
+      full = e.map((v) => (v / g) * PEAK);
+      const keep = Math.min(full.length, Math.round(s.seconds * s.rate));
+      x = new Int16Array(x.length);
+      for (let i = 0; i < keep; i++) x[i] = Math.round(full[i] * 32767);
+    }
     const r0 = Math.round(s.r0 * s.rate);
     const r1 = Math.round(s.r1 * s.rate);
     const env0 = Math.floor(r0 / ENV_STEP) * ENV_STEP;
