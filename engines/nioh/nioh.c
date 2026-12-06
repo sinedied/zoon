@@ -879,18 +879,10 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
         alive = (m->pos < len || m->xf >= 0) && t1 < in->end;
     }
 
-    /* interpolated (linear) and toned: out = lp + t (x - lp), a shelf over a one-pole low-pass. P2 0 .. 128: at
-     * 2.4 kHz, t 1 (flat: the samples as stored, a drum track's P2 as it starts) .. 1.712; 129 .. 255: at 5 kHz (air),
-     * up to 1.927. Both +4 dB over 12-16 kHz at their top (+2 dB at 1.9 and 3.6 kHz) */
+    /* interpolated (linear) and toned: out = lp + t (x - lp), a shelf over a one-pole low-pass at ~2.4 kHz. P2 0: t 1
+     * (flat: the samples as stored, a drum track's P2 as it starts) .. 255: 2 (+3.4 dB at 2.4 kHz, +5.2 dB up top) */
     fract32 genv = mulq(g0, g), denv = (mulq(g1, g) - genv) >> 6;
-    int32_t ka = 9480, lp = m->lp;   /* the low-pass's coefficient, Q15 */
-    uint32_t tk = 23224u;            /* t's slope, Q16 of Q14 per dial step */
-    if (d2 > 32896) {                /* byte 128 */
-        d2 -= 32896;
-        ka = 16699;
-        tk = 30748u;
-    }
-    int32_t tn = 16384 + (int32_t)(((uint32_t)d2 * tk) >> 16);   /* Q14 */
+    int32_t tn = 16384 + (d2 >> 2), lp = m->lp;   /* 1 .. 2 in Q14 */
 #if defined(__bfin__) && !defined(NIOH_NO_ASM)
     /* asm (the same bits: compare the outHash with NIOH_NO_ASM): 16-bit wrapping where the C's imul truncates (only
      * xs, lp and y mod 2^16 reach the output), genv >= 0 (no -1 x -1 product). The next sample's address is made
@@ -898,7 +890,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
     {
         int32_t *rd;
         fract32 *pp = s_buf;
-        uint32_t lk = ((uint32_t)ka << 16) | (uint16_t)lp, xt = (uint32_t)tn << 16;
+        uint32_t lk = (9480u << 16) | (uint16_t)lp, xt = (uint32_t)tn << 16;
         int32_t t0, t1;
         __asm__ volatile(
             "I2 = %[pp];\n\t"
@@ -936,7 +928,7 @@ __attribute__((noinline)) static int smp_block(State *s, const uint32_t *params,
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
         uint32_t i = (uint32_t)q >> 16;
         int32_t d0 = dec[i], xs = d0 + (imul(dec[i + 1] - d0, (int32_t)(((uint32_t)q & 0xffffu) >> 1)) >> 15);
-        lp += imul(xs - lp, ka) >> 15;
+        lp += imul(xs - lp, 9480) >> 15;   /* a = 0.289: ~2.4 kHz */
         int32_t y = lp + (imul(xs - lp, tn) >> 14);
         s_buf[j] = imul(y, genv >> 16) << 2;   /* half scale, the 909's level (x 2) */
         genv += denv;

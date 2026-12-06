@@ -78,7 +78,7 @@ const SOUNDS: Sound[] = [
     id: "RIDE",
     file: "909_Ride.wav",
     rate: 25200,
-    seconds: 0.585,
+    seconds: 0.586,
     r0: 0.347,
     r1: 0.447,
     flatten: { splits: [2000, 4800, 8200], trendMs: 200, keepBelowHz: 5.5 },
