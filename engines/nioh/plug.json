@@ -15,15 +15,15 @@
   "presets": "presets.json",
   "doc": {
     "type": "relentless drum machine",
-    "p1": { "text": "Each sound's tune; the pitched kicks step in semitones." },
+    "p1": { "text": "Tunes each sound down or up, pitched kicks in semitones." },
     "p2": { "text": "Softer to snappier hits." },
     "knobs": {
       "attack": {
         "text": "A fade-in, then reversed cymbals and noise transients.",
         "zones": [{ "to": 128, "name": "fade in" }, { "to": 255, "name": "transient" }]
       },
-      "decay": { "text": "Each sound's decay; the snare's tone, the reversed kicks' length." },
-      "sustain": { "name": "accent", "text": "Accent amount for loud steps and the black keys." },
+      "decay": { "text": "Amplitude decay and snare's tone." },
+      "sustain": { "name": "accent", "text": "Accent amount for black keys and velocity over 100." },
       "release": {
         "name": "comp/drive",
         "text": "Compression for punch, then a drive from warm to crunchy.",
@@ -34,9 +34,9 @@
           { "to": 255, "name": "crunch" }
         ]
       },
-      "note_style": { "name": "play mode", "text": "Loop rolls a held drum and holds a cymbal's tail." }
+      "note_style": { "name": "play mode", "text": "Loop rolls held drums and holds a cymbal's tail." }
     },
-    "keys": { "name": "sound", "text": "Each black key plays the sound on its left, accented." }
+    "keys": { "name": "sound", "text": "Black keys play the sound on their left, accented." }
   },
   "tweaks": [
     {

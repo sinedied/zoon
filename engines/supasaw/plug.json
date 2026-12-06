@@ -14,7 +14,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "overdriven seven-saw",
+    "type": "overtuned saws",
     "p1": {
       "text": "From unison to detuned, then switches the drive on.",
       "zones": [

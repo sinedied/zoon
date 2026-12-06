@@ -16,7 +16,7 @@
   "doc": {
     "type": "wobbly ping pong delay",
     "p1": {
-      "text": "Feedback level, increasing repetitions. 254 runs away into a dub build-up, 255 holds the current loop (use mix 0 to hear only the loop).",
+      "text": "Feedback level, increasing repetitions. Hold cuts the input and keeps the current loop (use mix 0 to hear only the loop).",
       "zones": [
         {
           "to": 253,

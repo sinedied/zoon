@@ -45,7 +45,7 @@
       "text": "Room size and decay together."
     },
     "p2": {
-      "text": "Tone from dark to bright, then a sample-rate grit rising; from 192 the gritty tail darkens again.",
+      "text": "Tone from dark to bright, then a sample-rate grit rising. From 192 the gritty tail darkens again.",
       "zones": [
         {
           "to": 128,
