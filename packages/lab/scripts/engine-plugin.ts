@@ -23,6 +23,7 @@ import {
   isEngineStatus,
   type Preset,
   parseEngineStatus,
+  readmeDescription,
   validateManifest,
   validatePresets,
 } from "@zoon/core";
@@ -71,14 +72,6 @@ export function loopPath(name: string, dir = LOOPS): string | null {
   return dirname(path) === resolve(dir) && statSync(path, { throwIfNoEntry: false })?.isFile() ? path : null;
 }
 
-function firstParagraph(markdown: string): string | undefined {
-  const blocks = markdown
-    .split(/\n\s*\n/)
-    .map((b) => b.trim())
-    .filter((b) => b && !/^(#|\||```|>|<!--)/.test(b));
-  return blocks[0]?.replace(/\s+/g, " ");
-}
-
 /** The status table of engines/README.md, by plug name (rebound's row is pingpong, as the app and `opz catalog` read it). */
 function readStatuses(engines: string): Map<string, EngineStatus> {
   const file = join(engines, "README.md");
@@ -110,7 +103,7 @@ function readEngine(id: string, dir: string, statuses: ReadonlyMap<string, Engin
       kind: manifest.kind,
       manifest,
       presets: Array.isArray(presets) ? presets : [],
-      description: existsSync(readme) ? firstParagraph(readFileSync(readme, "utf8")) : undefined,
+      description: existsSync(readme) ? readmeDescription(readFileSync(readme, "utf8")) : undefined,
       ...(status ? { status } : {}),
     };
   } catch {

@@ -22,6 +22,7 @@ import {
   type EngineStatus,
   isEngineStatus,
   parseEngineStatus,
+  readmeDescription,
   svgIconProblems,
   verifyEngine,
 } from "@zoon/core";
@@ -31,14 +32,6 @@ const VIRTUAL_ID = "virtual:zoon-catalog";
 /** The synth an effect's module links in as its source (packages/cli/src/engine/wasm.ts PLAYER_SOURCE). */
 const PLAYER_SOURCE = "supasaw";
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
-
-function firstParagraph(markdown: string): string | undefined {
-  const blocks = markdown
-    .split(/\n\s*\n/)
-    .map((b) => b.trim())
-    .filter((b) => b && !b.startsWith("#") && !b.startsWith("|") && !b.startsWith("```") && !b.startsWith(">"));
-  return blocks[0]?.replace(/\s+/g, " ");
-}
 
 export interface CatalogOptions {
   /** Also embed work in progress from `build/` (dev server). */
@@ -100,7 +93,7 @@ function entryFrom(
     presets,
     engine: engine.toString("base64"),
     sha256: createHash("sha256").update(engine).digest("hex"),
-    description: existsSync(readme) ? firstParagraph(readFileSync(readme, "utf8")) : undefined,
+    description: existsSync(readme) ? readmeDescription(readFileSync(readme, "utf8")) : undefined,
   };
   const icon = readIcon(dir, where);
   if (icon) entry.icon = icon;

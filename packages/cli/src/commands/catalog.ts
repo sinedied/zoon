@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Preset, svgIconProblems, validateManifest, validatePresets, verifyEngine } from "@zoon/core";
+import {
+  type Preset,
+  readmeDescription,
+  svgIconProblems,
+  validateManifest,
+  validatePresets,
+  verifyEngine,
+} from "@zoon/core";
 import type { Command } from "../command.ts";
 import { readAllocations } from "../engine/allocations.ts";
 import {
@@ -56,16 +63,6 @@ interface Entry {
   wasm: string | null;
 }
 
-function firstParagraph(md: string): string {
-  return (
-    md
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .split(/\n\s*\n/)
-      .map((p) => p.trim())
-      .find((p) => p && !p.startsWith("#") && !p.startsWith("|")) ?? ""
-  );
-}
-
 function checkRelease(e: EngineDir): Entry {
   const problems: string[] = [];
   const warnings: string[] = [];
@@ -103,7 +100,7 @@ function checkRelease(e: EngineDir): Entry {
     warnings.push(...p.warnings.map((x) => `presets ${x}`));
   }
   const readme = join(e.dir, "README.md");
-  if (!exists(readme) || !firstParagraph(readFileSync(readme, "utf8")))
+  if (!exists(readme) || !readmeDescription(readFileSync(readme, "utf8")))
     problems.push("README.md is missing or has no description paragraph");
   else if (readFileSync(readme, "utf8").includes("@SLOT@")) problems.push("README.md still has template placeholders");
 
