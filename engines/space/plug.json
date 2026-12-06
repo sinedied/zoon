@@ -28,7 +28,7 @@
       "min": 25,
       "max": 150,
       "unit": "0.01 ms",
-      "description": "the lines' modulation depth at tone 0 (P2 0), rising to 1.6 ms at the tone's top (rebonze: 25, metallic in small, dark rooms)"
+      "description": "the lines' modulation depth at tone 0 (P2 0), rising to 1.6 ms at the tone's top (25: metallic in small, dark rooms)"
     },
     {
       "name": "mod_rate",
@@ -36,7 +36,7 @@
       "min": 250,
       "max": 1000,
       "unit": "mHz",
-      "description": "the modulation's rate at tone 0, rising to 1 Hz at the tone's top (rebonze: 250)"
+      "description": "the modulation's rate at tone 0, rising to 1 Hz at the tone's top"
     }
   ],
   "doc": {

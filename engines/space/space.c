@@ -1,21 +1,26 @@
 /*
- * space: rebonze's reverb (its 8-line trial, Reverb8) brought to four lines for the OP-Z's FX1 and FX2.
+ * space — a four-line stereo reverb for the OP-Z's FX1 and FX2.
  *
  *   P1     space   decay 0.2 .. 30 s (the same in every mode and tone) and size 5 .. 125 ms together, the echoes'
- *                  level; the tank's size grows faster than the decay (56 ms at P1 128 instead of rebonze's 25 ms,
- *                  less metallic with four lines), the input side keeps rebonze's
+ *                  level; the tank's size grows faster than the decay (56 ms at P1 128: at 25 ms four lines ring
+ *                  metallic), the input side keeps the unbent size (5 x 25^space ms)
  *   P2     tone    0 .. 128: the loop's low-pass 2 .. 16 kHz (9.9 kHz at most in the half-rate tank), the lines'
  *                  modulation (depth and rate, from `mod_depth` and `mod_rate`), the wet level's tilt; 129 .. 255:
  *                  the grit; from 192 the tone falls back to its darkest at 255 (but for the modulation)
  *   keys   blur    24 keys, latched in the FX track's timing: three banks, plain (0 .. 7), halo up (8 .. 15: an
  *                  octave up a pass) and halo down (16 .. 23), each with blur = (key & 7) / 7, from clear echoes
- *                  (fading over keys 0 .. 2 of a bank, none from 3) to a quick swell into a dense wash
+ *                  (fading over keys 0 .. 2 of a bank, none from 3) to a quick swell into a dense wash; a fresh
+ *                  pattern's key 5 is plain, 71 %
  *   pan    the return's left/right balance (opz_balance); level: output level x the FX track's gain. FX1/FX2 pin
  *          both: only the track's LFO moves them
  *
- * The flow, as rebonze's Reverb8 at Mix 1 (wet only) with 4 channels instead of 8:
+ *   P1      0       36      73      109     146     182     219      255
+ *   decay   0.2 s   0.41 s  0.84 s  1.7 s   3.5 s   7.2 s   14.8 s   30 s
+ *   size    5 ms    11.6 ms 24 ms   44 ms   69 ms   96 ms   117 ms   125 ms
+ *
+ * The flow, wet only:
  *   input -> stereo pre-delay line -> 3 echoes per side (Blur 0) through the loop's low-pass and high-pass
- *                                  -> the tail start, (0.25 + 1.5 (1 - blur)) x size later (rebonze's size)
+ *                                  -> the tail start, (0.25 + 1.5 (1 - blur)) x size later (the unbent size)
  *   tail start -> softening -> plain vector [L, R, L, R] / sqrt 2
  *              -> 4 more softenings -> diffuser: 4 steps of (a delay per channel, shuffle, polarity flips, 4 x 4
  *                 Hadamard), the spread halving per step (at blur 1: 4 x the size, at least 0.2 s)
@@ -26,35 +31,50 @@
  *   output: two Hadamard rows of the lines (L, R) / 4 + the echoes, x the wet level
  * The smoothed parameters (decay, tone, blur) follow 50 ms one-poles per block; the reverb sleeps after its tail dies.
  *
- * Two changes to the flow (approved):
- * - Space and blur move the delays without rebonze's 50 ms crossfades (every read twice): the tank's lines and
- *   allpasses glide (a one-pole of 200 ms, at most 24 semitones per second: a resized
- *   recirculating line carries its tail along, whose pitch follows the size, an octave down per doubling); the input
- *   side (tail start, echoes, diffuser) jumps at the bottom of a dip, ~3 ms down and ~3 ms up, of the tank's input and
- *   the echoes (the tail is never dipped). A dip starts when blur moved, space moved by 1/8 of the size, or rested
- *   25 ms off the delays' target, at most one per ~50 ms.
- * - The diffuser, the blend and the tank run at 22.05 kHz. The tail start is
- * averaged in pairs (its FIR, 3 taps, keeps the four softenings' response to 10 kHz over the average), the tank's
- * filters, softening and gains are set for the half rate (the low-pass's input x the 44.1 kHz high-pass's passband
- * over the half-rate one's, so the loop's peak gain, and rebonze's 0.999 clamp, stay as at 44.1 kHz), and the rows
- * go back to 44.1 kHz linearly before the echoes, which stay at 44.1 kHz. Nothing passes above ~10 kHz but the echoes.
+ * Two choices for the CPU (approved):
+ * - Space and blur move the delays without crossfading every read for 50 ms (every read twice: ~1,080 cycles a
+ *   sample): the tank's lines and allpasses glide (a one-pole of 200 ms, at most 24 semitones per second: a resized
+ *   recirculating line carries its tail along, whose pitch follows the size, an octave down per doubling, ~4.6
+ *   octaves over a full sweep; new sound enters at its own pitch, and the level holds); the input side (tail start,
+ *   echoes, diffuser) jumps at the bottom of a dip, ~3 ms down and ~3 ms up, of the tank's input and the echoes (the
+ *   tail is never dipped). A dip starts when blur moved, space moved by 1/8 of the size, or rested 25 ms off the
+ *   delays' target, at most one per ~50 ms.
+ * - The diffuser, the blend and the tank run at 22.05 kHz. The tail start is averaged in pairs (its FIR, 3 taps,
+ *   keeps the four softenings' response to 10 kHz over the average), the tank's filters, softening and gains are set
+ *   for the half rate (the low-pass's input x the 44.1 kHz high-pass's passband over the half-rate one's, so the
+ *   loop's peak gain, and the 0.999 clamp, stay as at 44.1 kHz), and the rows go back to 44.1 kHz linearly before the
+ *   echoes, which stay at 44.1 kHz. Nothing passes above ~10 kHz but the echoes.
  *
  * Two twists of its own, in the loop (they cost nothing while off):
  * - the grit (P2 above 128): the four writes after the Householder held between the wraps of one phase, a sample rate
  *   falling to `grit_low` semitones below 22.05 kHz (tweak; fixed: the track's LFO on P2 moves it): every pass folds
  *   the tail again;
- * - the halo (keys 8 .. 23), rebonze's modes in mono: the tank's mixdown, low-passed, an octave up or down (two heads,
- *   93 ms grains, power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's
- *   input at rebonze's level (growing with space): each pass shifts again.
- * The decay is calibrated to its formula in every mode: the RT60's offset measured (CAL_RT), the bright tone's and the
- * grit's losses per pass given back in the line gains, the halo's lengthening taken off the RT60 (k_halo), its
- * injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR).
+ * - the halo (keys 8 .. 23), in mono: the tank's mixdown, low-passed, an octave up or down (two heads, 93 ms grains,
+ *   power-complementary windows), smeared by three allpasses (more with blur) and added into line 0's input at a
+ *   level growing with space: each pass shifts again.
+ * The decay is calibrated to its formula, 0.2 x 150^space s, in every mode: the RT60's offset measured (CAL_RT), the
+ * bright tone's and the grit's losses per pass given back in the line gains, the halo's lengthening taken off the
+ * RT60 (k_halo), its injection and smear capped in short rooms (CAL_HALO, CAL_SMEAR). An impulse's Schroeder T30
+ * stays within 0.93 .. 1.11 of the formula in every mode, tone and grit (but the halo's tail below P1 64: 0.35 ..
+ * 0.4 s against 0.27 s at P1 16). Against a float reference of the flow at 44.1 kHz (45 settings of space, tone and
+ * blur): decay (T20) within +-2.3 %, level 0 to -1.8 dB (the bright tones), less brightness at bright tones on small
+ * and mid spaces. Full-scale dense input into the largest, brightest space saturates the return.
  *
  * OP-Z adaptations (no change to the flow): wet only (the OS adds the dry), integers (Q15 feed-forward lines, Q23
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
  * block ramped across it, the pool cleared in init (as TE's fdnreverb), sleep without clearing. The
  * steady loops are Blackfin asm (parallel issue, software pipelined), each with a C reference that gives the same
- * bits (the simulator and the WASM build run the C).
+ * bits (the simulator and the WASM build run the C). The slot is full (44 bytes free at version 11): the tone's
+ * tables have 33 points (within 0.2 % of 65-point curves), the rarely run code is compiled for size and the lines'
+ * lengths are a table.
+ *
+ * CPU (`opz cycles`, measured on version 11's code, every key): settled, plain, 236 cycles per sample at P1 0, 289 at
+ * P1 255 with the echoes (keys 0 .. 2 of a bank), 238 without; the grit +7, the halo +18: 314 at the most. While space
+ * or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and
+ * keys). On the OP-Z 400 .. 499 (a meter build, version 2). Under TE's fdnreverb (~398), over its reverb (374) at the
+ * halo's worst; over zoon's effect budget (150, 200 at the worst). The marks' check adds ~0.5; a rebuild after the OS
+ * zeroed the pool takes one block of 140, silent. Pool traffic: ~6,000 accesses to 386 lines (12 KB) a block, 8.6 KB
+ * written at most.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -80,8 +100,8 @@
 
 #define MIN_SIZE_Q8    56448        /* 5 ms = 220.5 frames (full rate), Q8 */
 #define LOG2_MAX_Q16   304341       /* log2(125 ms / 5 ms): the largest size */
-#define SPREAD         4            /* the diffuser's spread at blur 1: 4 x rebonze's size (rebonze: 8), */
-#define BLOOM_Q8       1128960      /* at least 0.2 s (rebonze: 0.4 s), half-rate frames Q8 */
+#define SPREAD         4            /* the diffuser's spread at blur 1: 4 x the size, */
+#define BLOOM_Q8       1128960      /* at least 0.2 s, half-rate frames Q8 */
 #define LOG2_RT0_Q16   (-152170)    /* log2(0.2 s) */
 #define LOG2_RTK_Q16   473750       /* log2(150) */
 #define HP_A           739          /* the echoes' high-pass at 160 Hz, 1-pole at 44.1 kHz, Q15 */
@@ -108,7 +128,7 @@
 #define SM_LEN         352          /* the halo's smear lines, half-rate frames (a multiple of HB past the longest) */
 #define SM_CLEARS      (4 * SM_LEN / (2 * BLOCK))   /* the blocks that clear them (128 words each) as a grain fills */
 #define SH_UP_A        19602        /* the halo source's two one-poles (Q15), up: 3.2 kHz (no aliasing: ~5 kHz after) */
-#define SH_DN_A        29416        /* down: 8 kHz (~4 kHz after, as rebonze) */
+#define SH_DN_A        29416        /* down: 8 kHz (~4 kHz after) */
 #define CAL_RT         11010        /* log2 (1 / 0.89) (Q16): the decay measured 11 % short of its formula */
 #define CAL_GRIT       2296         /* the grit's loss per pass at full grit (Q17 of the gain): 0.15 dB, given back */
 #define CAL_GRIT_SP    2790         /* + 0.18 dB x space^2 */
@@ -127,7 +147,7 @@ static const uint16_t k_halo[2][8] = {
     { SH_DN_A, 19661, 31457, 15073, 15073, 19661, 9830, 15073 },      /* 0.30 x (1 + 1.6 u) */
 };
 
-/* rebonze Reverb8's seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
+/* The seeded layout (seed 0x5eed1234) at 4 channels. Diffuser: per step, each channel's delay (Q16
  * of the total spread); its shuffles and polarity flips are in k_lanes. */
 
 static const uint16_t k_step_delay[STEPS][N] = {
@@ -149,16 +169,15 @@ static const uint32_t k_lfo_phase[N] = { 72548868u, 1274021168u, 1070638652u, 15
 /* The four further softenings of the diffuser's input, (SOFT_A + SOFT_B z^-1)^4 at 44.1 kHz, over the decimator's
  * pair average, times 1/sqrt 2 (the input vector's L, R, L, R): 3 taps at 22.05 kHz, Q15 (within 0.2 dB to 10 kHz). */
 static const int16_t k_fir[3] = { 19806, 3691, -327 };
-/* the halo's smear: three allpasses' delays (half-rate frames, multiples of HB: 4.4, 8.7, 14.5 ms; rebonze's 4.7, 8.3,
- * 13.9 ms) */
+/* the halo's smear: three allpasses' delays (half-rate frames, multiples of HB: 4.4, 8.7, 14.5 ms) */
 static const int16_t k_smear[3] = { 96, 192, 320 };
 /* blur = (key & 7) / 7, Q16 (keys 0 .. 7 plain, 8 .. 15 halo up, 16 .. 23 down) */
 static const uint16_t k_blur[8] = { 0, 9362, 18725, 28087, 37449, 46811, 56174, 65535 };
 /* Per tone (33 points, 2 .. 16 kHz): the echoes' low-pass coefficient at 44.1 kHz (Q15); the loop's at 22.05 kHz
- * (capped at 0.45 x 22.05 kHz, as rebonze caps it), and its input's, x peak44 / peak22 x rebonze's 1 / the peak of the
- * loop's low-pass x high-pass at 44.1 kHz: the loop's peak gain is 1 (the one-pole high-pass loses about h / 2 in its
- * passband, twice as much at half rate), so the RT60 holds at the loop filters' peak; rebonze puts that compensation
- * in the line gains, clamped at 0.999 with it, which cut the longest dark decays by half. */
+ * (capped at 0.45 x 22.05 kHz), and its input's, x peak44 / peak22 x 1 / the peak of the loop's low-pass x high-pass
+ * at 44.1 kHz: the loop's peak gain is 1 (the one-pole high-pass loses about h / 2 in its passband, twice as much at
+ * half rate), so the RT60 holds at the loop filters' peak; that compensation in the line gains, clamped at 0.999 with
+ * them, would cut the longest dark decays by half. */
 static const int16_t k_damp[33] = {
     8125, 8592, 9080, 9591, 10124, 10678, 11256, 11855, 12476, 13119, 13782, 14465,
     15167, 15886, 16621, 17371, 18132, 18903, 19681, 20463, 21246, 22027, 22802, 23567,
@@ -422,7 +441,7 @@ INLINE int32_t mul16i(int32_t a, int32_t b) { return (int32_t)(int16_t)a * (int1
 INLINE int32_t sat16(int32_t x) { return opz_shl_q31(x, 16) >> 16; }
 /* The tank (Q23) within +-2^26: 16 x the input's full scale, safe in the Hermite's sums. */
 INLINE int32_t sat_tank(int32_t x) { return opz_shl_q31(x, 5) >> 5; }
-/* rebonze's softening of an interpolated read, A x + B z with A + B = 1: x - B (x - z), one multiply */
+/* The softening of an interpolated read, A x + B z with A + B = 1: x - B (x - z), one multiply */
 INLINE int32_t soften16(int32_t x, int32_t z) { return x - ((mul16i(SOFT_B, x - z) + (1 << 14)) >> 15); }
 
 static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -521,8 +540,8 @@ static inline __attribute__((always_inline)) void advance32(Line32 *l)
 
 static int32_t round8(int32_t q8) { return (q8 + 128) >> 8; }
 
-/* The room for a space (both Q16, 0 .. 1): the size's exponent, bent above the space (rebonze's room is the space):
- * 1 - (1 - space)^2 = space + space (1 - space) (56 ms at P1 128, rebonze's 25 ms). */
+/* The room for a space (both Q16, 0 .. 1): the size's exponent, bent above the space (the input side's room is the
+ * space): 1 - (1 - space)^2 = space + space (1 - space) (56 ms at P1 128, 25 ms unbent). */
 static int32_t room(int32_t space)
 {
     return space + (int32_t)(((uint32_t)space * (uint32_t)(65536 - space)) >> 16);
@@ -534,7 +553,7 @@ static int32_t size1_q8(int32_t room)
     return (int32_t)mulu(MIN_SIZE_Q8, exp2q((int32_t)mulu((uint32_t)room, LOG2_MAX_Q16)));
 }
 
-/* The lines' lengths for the largest size (125 ms) and rebonze's spread (8 x its half; ours is 4): the inputs (the
+/* The lines' lengths for the largest size (125 ms) and a spread of 8 x its half (SPREAD is 4): the inputs (the
  * longest echo + BLOCK + 4), bank 0 (its longest step delays: channels 0, 2 on L, 1, 3 on R) and the banks (step
  * delay + HB + 4), the tank (line + 160): as lens() makes them (checked off the device). */
 static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
@@ -542,8 +561,8 @@ static const uint16_t k_len[4 + (STEPS - 1) * N + N] = {
     2980, 3654, 4150, 5149,
 };
 
-/* The input side's delays for a space and a blur: on rebonze's size (the space unbent: the bent size is the tank's
- * only), the spread at blur 1 SPREAD x the size, at least BLOOM_Q8. */
+/* The input side's delays for a space and a blur: on the unbent size (the bent size is the tank's only), the spread at
+ * blur 1 SPREAD x the size, at least BLOOM_Q8. */
 COLD void geometry(Geo *g, int32_t space, int32_t blur)
 {
     int32_t size1 = size1_q8(space);                                                                  /* 44.1 kHz */
@@ -1007,11 +1026,11 @@ static __attribute__((noinline)) void stage_fir(Ctl *c, Scratch *x)
     fixup(&c->bank0[1], HB);
 }
 
-/* A diffuser step as lanes of 2 x 16-bit operations (rebonze's shuffle and flips folded into which delayed channel
+/* A diffuser step as lanes of 2 x 16-bit operations (the shuffle and flips folded into which delayed channel
  * goes to which lane and into the signs): X = (u[xl] | u[xh]), Y = (u[yl] | u[yh]) (low | high half);
  * S = ((X.lo + sl Y.lo) / 2, (X.hi + sh Y.hi) / 2), D = ((X.lo - sl Y.lo) / 2, (X.hi - sh Y.hi) / 2) (floors);
  * outputs 0, 1, 2, 3 = S.lo + o S.hi, D.lo + o D.hi, S.lo - o S.hi, D.lo - o D.hi, saturated: the 4 x 4 Hadamard / 2
- * of rebonze's shuffled, flipped channels (0 3 2 1 / + + + -, 3 0 2 1 / + - + +, 0 3 2 1 / + - + +,
+ * of the shuffled, flipped channels (0 3 2 1 / + + + -, 3 0 2 1 / + - + +, 0 3 2 1 / + - + +,
  * 2 0 1 3 / + - - -). */
 typedef struct Lanes {
     uint8_t xl, xh, yl, yh;
@@ -1639,7 +1658,7 @@ static void space_halo_heads(const Halo *h, int32_t *y)
 }
 #endif
 
-/* One of the smear's allpasses, one multiply (rebonze's Schroeder allpass): y[n] = x[n - M] + g (y[n - M] - x[n]),
+/* One of the smear's allpasses, one multiply (a Schroeder allpass): y[n] = x[n - M] + g (y[n - M] - x[n]),
  * xd = x M frames back, yd = y M frames back. */
 #if SPACE_ASM
 /* 5 bundles per frame, rotated: a frame's difference is formed beside the previous frame's store. Reads one frame past
@@ -1692,13 +1711,13 @@ static void space_halo_add(const int32_t *y, int32_t *tin)
 }
 #endif
 
-/* The halo (keys 8 .. 23), after rebonze's modes (mono, without its splice search): the tank's mixdown, low-passed, an
- * octave up (mode 1) or down (2) by two heads half a grain apart (twice or half the speed) under power-complementary
- * windows (sin, |cos| of the grain's phase, x the injection: the grains are uncorrelated), smeared by three allpasses
- * (g = 0.45 + 0.3 blur, at most a ring as long as the RT60) and added into line 0's input. Each pass shifts again: a
- * one-way cascade, out through the loop's filters. The windows are exact at the blocks' ends, ramped across them; the
- * grain is a whole number of blocks, so the heads jump only between blocks. While it fills (no amount yet), the
- * smear's lines are cleared, 128 words a block. */
+/* The halo (keys 8 .. 23), in mono, without a splice search: the tank's mixdown, low-passed, an octave up (mode 1) or
+ * down (2) by two heads half a grain apart (twice or half the speed) under power-complementary windows (sin, |cos| of
+ * the grain's phase, x the injection: the grains are uncorrelated), smeared by three allpasses (g = 0.45 + 0.3 blur, at
+ * most a ring as long as the RT60) and added into line 0's input. Each pass shifts again: a one-way cascade, out
+ * through the loop's filters. The windows are exact at the blocks' ends, ramped across them; the grain is a whole
+ * number of blocks, so the heads jump only between blocks. While it fills (no amount yet), the smear's lines are
+ * cleared, 128 words a block. */
 COLD void halo(Ctl *c, Scratch *x)
 {
     Halo *h = &c->ha;
@@ -1935,7 +1954,7 @@ static int32_t stage_mix(Ctl *c, Scratch *x, fract32 *out, int32_t gl, int32_t d
 static int32_t smooth(int32_t s, int32_t t) { return s + (((t - s) * PARAM_COEF) >> 16); }
 
 /* The lines' modulation depth, half-rate frames Q16: (min + (1.6 ms - min) color^2 + 0.5 ms blur) x 22.05 kHz, min
- * `mod_depth` hundredths of a ms (tweak; rebonze's 0.25 ms). */
+ * `mod_depth` hundredths of a ms (tweak). */
 INLINE int32_t mod_depth(int32_t color, int32_t blur)
 {
     const int32_t lo = opz_tweak(OPZ_TWEAK_MOD_DEPTH) * 14451;
@@ -1944,7 +1963,7 @@ INLINE int32_t mod_depth(int32_t color, int32_t blur)
 }
 
 /* The halo's injection (Q14, full amount) and smear for the coefficients k was made for, in the block after them (20
- * cycles a sample). As rebonze's: k = min(0.9, share x (1 + grow x (space - 0.3) / 0.7)); the shifted signal brings
+ * cycles a sample): k = min(0.9, share x (1 + grow x (space - 0.3) / 0.7)); the shifted signal brings
  * k^2 x the energy the lines lose per pass at min(RT60, 2.5 s) (line 0's: the shortest). Both capped so that their
  * loops decay as fast as the lines (short rooms). */
 COLD void halo_coef(Coef *k)
