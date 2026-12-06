@@ -2,7 +2,7 @@
   "name": "orbit",
   "kind": "fx",
   "tape": true,
-  "summary": "Swirling stereo modulation, a new flavour on every key.",
+  "summary": "Selection of chorus, flanger and phaser flavours, smooth or warbled.",
   "memoryslot": 19,
   "engine_version": 7,
   "plug": {
@@ -15,7 +15,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "orbiting stereo modulation",
+    "type": "lush stereo modulation",
     "p1": {
       "text": "Sweep speed, scaled by each key."
     },
