@@ -4,7 +4,8 @@
  *   keys     the 24 keys play 24 semitones from C2 (first key) up; each octave press moves them two octaves
  *   P1       pitch   -12 (0) .. +12 (255) semitones
  *   P2       noise   pure tone (0) .. noise (255)
- *   attack, decay, sustain, release: the hit's attack, decay, hold and decay curve (opz_env.h)
+ *   attack, decay, sustain, release: the hit's attack (0-100 ms), decay (20 ms-2 s), hold (up to 0.5 s) and decay
+ *            curve (opz_env.h)
  *
  * Drum tracks differ from synth tracks in two ways, and this template shows both:
  *   - render's pitch is not a note frequency but a fixed unity rate (OPZ_DRUM_UNITY_PITCH, moved by the global tuning
@@ -12,7 +13,9 @@
  *   - the envelope is the host's drum envelope (updateParametersAHD), which runs on positions along the sound; the
  *     voice is freed when the position passes the decay's end. Note-off does nothing: drums are one-shots.
  *
- * And like every engine it applies level, pan and velocity itself (opz_voice_gains): the OS applies neither.
+ * And like every engine it applies level, pan and velocity itself (opz_voice_gains): the OS applies neither; level x
+ * velocity x 0.5 (TE's drum-track gain): about -14 dBFS per hit at level 200, velocity 127. About 95 cycles per sample
+ * per voice of the ~150 a voice may use (`opz cycles`).
  * Same ground rules as every engine: integers only, opz_* helpers per sample, per-voice data in `state`.
  */
 #include "opz_dsp.h"

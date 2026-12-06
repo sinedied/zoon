@@ -14,7 +14,8 @@
  *
  * The template shows what most effects need: a delay line in the large buffer the OS gives an effect (memRequest),
  * read safely before it has been filled (no clearing in init: the OS masks interrupts there), a sequencer key (the
- * tempo), per-block parameter maths, a per-sample loop over interleaved stereo, and writing all of `out`.
+ * tempo), per-block parameter maths, a per-sample loop over interleaved stereo, and writing all of `out`. Notes on the
+ * FX track are ignored. About 125 cycles per sample (`opz cycles`; target 150, 200 at the worst).
  *
  * Ground rules: integers only (Q31 audio), opz_* helpers per sample, per-track data in `state`
  * (OPZ_FX_STATE_BYTES = 200 bytes), big buffers in `mem`.

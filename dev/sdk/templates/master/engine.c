@@ -10,8 +10,8 @@
  * no pan, level or LFO reach it, `gain` is always 1.0 and no note comes. Its words are smoothed by the OS (~93 ms).
  *
  * Ground rules as for every effect (integers only, Q31 audio, per-track data in `state`: OPZ_FX_STATE_BYTES = 200
- * bytes), plus master's own: a 16 KB pool at most (memRequest), and TE's chorus's ~116 cycles per sample as the CPU
- * ceiling, which the OP-Z spends on master in every project (dev/docs/cpu.md § Master).
+ * bytes), plus master's own: a 16 KB pool at most (memRequest; this one asks none), and TE's chorus's ~116 cycles per
+ * sample as the CPU ceiling, which the OP-Z spends on master in every project (dev/docs/cpu.md § Master).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

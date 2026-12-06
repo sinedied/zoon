@@ -10,9 +10,10 @@
  * engines do (opz_voice_gains: the OS applies neither), and pitch glide inside the block. About 112 Blackfin cycles
  * per sample of the ~150 a voice may use (`opz cycles`): keep the skeleton, replace the sound, measure. A band-limited
  * saw costs more as the note rises (its PolyBLEP runs on more samples), so from 11 kHz this plays the saws'
- * fundamentals instead; `opz cycles` checks up to the top notes and past Nyquist. opz_dsp.h has a resonant
- * state-variable filter too (about 60 cycles more); never read the filter knobs (params 8/9) unless the plug has flag
- * 0x04: they are the OS's track filter.
+ * fundamentals instead (~181 in the worst block, at the top of the keyboard); `opz cycles` checks up to the top notes
+ * and past Nyquist. Its loudness: about -13 dBFS per voice on lead at level 200, velocity 127, C4. opz_dsp.h has a
+ * resonant state-variable filter too (about 60 cycles more); never read the filter knobs (params 8/9) unless the plug
+ * has flag 0x04: they are the OS's track filter.
  *
  * Ground rules (the Blackfin has no FPU and there is no libc; dev/sdk/README.md has all of them):
  *   - integers only: audio and gains are Q31 (fract32, 0x7fffffff = +1.0), phases and pitch are Q32 turns;

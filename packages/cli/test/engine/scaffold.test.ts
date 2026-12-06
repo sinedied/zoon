@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateManifest, validatePresets } from "@zoon/core";
+import { readmeDescription, readmeStatus, validateManifest, validatePresets } from "@zoon/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations } from "../../src/engine/allocations.ts";
 import { readEngineStatus } from "../../src/engine/engine-status.ts";
@@ -35,8 +35,9 @@ describe("opz new", () => {
     expect(validatePresets(json(join(dir, "presets.json")), "synth").errors).toEqual([]);
     expect(readFileSync(join(dir, "bass_one.c"), "utf8")).toContain("bass_one — a synth");
     const readme = readFileSync(join(dir, "README.md"), "utf8");
-    expect(readme).toContain("| Slot | 87 (5 KB) |");
-    expect(readme).toContain("| Plug id | 62900 |");
+    expect(readme).toContain("# bass_one\n");
+    expect(readmeStatus(readme)).toBe("in development");
+    expect(readmeDescription(readme)).toMatch(/^A synth for the bass, lead, arp and chord tracks/);
     expect(readme).not.toMatch(/my_engine|@SLOT@|@PLUG_ID@/);
     expect(readAllocations(root)).toEqual([
       { slot: 87, engine: "bass_one", plugId: 62900, kind: "synth", status: "scaffolded" },
