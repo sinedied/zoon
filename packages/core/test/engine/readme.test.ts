@@ -8,7 +8,7 @@ describe("readmeDescription", () => {
       "# bonze",
       "![status: experimental](https://img.shields.io/badge/status-experimental-orange)",
       "A singing monk\nfor the synth tracks.",
-      "Inspired by Delay Lama.",
+      "Inspired by a favourite synth.",
     ].join("\n\n");
     expect(readmeDescription(md)).toBe("A singing monk for the synth tracks.");
   });

@@ -25,7 +25,7 @@ Read before drafting a doc. The user's own cuts, then accepted docs to copy the 
 - **summary**: "808-style kit, with long booms and reversed kicks." → "Legendary drum machine, with some extra booming.";
   every leading "A …", "An …" lost its article; "The TB-303 acid line after Open303, with Devil Fish
   touches: diode-ladder filter, accent sweep, slide, four distortions." → "Classic acid line with a built-in
-  distortion pedal."; Delay Lama, Elektron, Dimension D and Juno were cut too.
+  distortion pedal."; Elektron, Dimension D and Juno were cut too.
 - **names**: linger → release, mods → mantra, smaller/larger → lower/higher; zones trails/runaway →
   feedback/infinite, vowel sweep → sweep, + random pick → + random.
 - **knobs**: ph3's filter and resonance rows (303 trivia with Hz ranges) were deleted.
