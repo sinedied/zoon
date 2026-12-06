@@ -27,7 +27,7 @@ engines page lists each kind in the table's order.
 | `pingpong` | fx | experimental | |
 | `tonic` | drum | in development | |
 | `gater` | tape fx | released | 31 steady (20 resting closed), worst block 70 (P1 and P2 at random, the keys changing); the fastest tremolo at 400 BPM 96, worst block 105 |
-| `orbit` | tape fx | experimental | |
+| `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
 | `ph3` | synth | released | 120–144 per voice by model, worst block 173 |
 | `bonze` | synth | experimental | |
 | `mf2` | synth | experimental | |

@@ -8,9 +8,9 @@ stereo spread, and the tape's play mode whether notes restart the sweep or gate 
 
 | | |
 |---|---|
-| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue, which the tape shows anyway; P1 never gets one there). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
+| Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue, which the tape shows anyway; P1 never gets one there). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Released; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 19 (10 KB) |
-| Plug id | 62908 (test), version 7 (v7: the key's LED comes back after the sequencer's resets, the glide fixed at 11.6 ms; v6: the key map below, drifting sweeps, the flanger reaching the jet, no loop mode; patterns saved with v5 hold other types) |
+| Plug id | 62908, version 7 (v7: the key's LED comes back after the sequencer's resets, the glide fixed at 11.6 ms; v6: the key map below, drifting sweeps, the flanger reaching the jet, no loop mode; patterns saved with v5 hold other types) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | **latch**: a key (live or a note on a tape step) picks a type and it stays until the next key. The first key (F) is **off**. The key is stored as the tape's FX timing, so each pattern keeps its own, a restart keeps it, and the OS lights it (every note relights it, as TE's delay does); a fresh pattern holds 5 (A#), the chorale |
 | Play mode | the tape track's note style (hold track + blue dial, in thirds as its LED; the preset: mono), which nothing else reads on the tape. **retrig**: every note restarts the sweep at its bottom (a jet swoosh per hit). **mono**: the sweep runs free. **gate**: the type plays only while a note lasts (a held key, or a step's note length), restarting its sweep, and the tracks pass between notes. A restart glides the sweep there (11.6 ms) while the type sounds, at once while it rests |

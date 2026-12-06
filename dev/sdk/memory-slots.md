@@ -58,7 +58,7 @@ never released), `retired`.
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | released |
 | 20 | 10 KB | `supasaw` | 62907 | synth | released |
-| 19 | 10 KB | `orbit` | 62908 | fx | scaffolded |
+| 19 | 10 KB | `orbit` | 62908 | fx | released |
 | 1 | 50 KB | `bonze` | 62910 | synth | scaffolded |
 | 15 | 10 KB | `ph3` | 62911 | synth | released |
 | 14 | 10 KB | `mf2` | 62912 | synth | scaffolded |
