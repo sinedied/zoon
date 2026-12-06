@@ -14,7 +14,7 @@ transients) and Release (a compressor, then a drive).
 | Plug id | 62905 |
 | Keys | a 24-key kit ([below](#the-kit)) from F3; each octave press moves the whole kit 12 semitones (the hats and cymbals stop at +9 and +12 semitones over their own pitch: [the knobs](#the-knobs-per-sound)) |
 | P1 **tune** | the 909's Tune dial, absolute: 0 = 0, 128 = noon, 255 = 10; on the pitched kicks the pitch, ±1 octave in semitones ([per sound](#the-knobs-per-sound)) |
-| P2 **shape** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread, the pitched kicks' sweep) |
+| P2 **snap** | the 909's second dial: BD attack, SD snappy; on the others an extra (toms' sweep, rim and cymbals' tone, clap's spread, the pitched kicks' sweep) |
 | Attack | 0 → 128: a fade-in, none to 100 ms. 129 → 255: no fade; the hats and cymbals play backwards into the hit (from 30 ms before it to their whole stored part), the synthesized sounds get a noise transient (1 ms at −12 dB to 30 ms at full level, the `tr_len` tweak; its colour and level from the kit's `transient` and `tr_level` columns: the clap +6 dB, its accent and the others 0). The reversed kicks have none: they end on their own click |
 | Decay | the 909's Decay dial (SD: its Tone; rim: the ring; clap: the room; crash and ride: an extra; the pitched kick: the 909's range on the first half, then on to a long boom; the reversed kicks: their length, 1 → 16 steps at the tempo) |
 | Sustain | the 909's Accent dial: how much an accent adds (level, and a harder thud and snap on BD and SD). A drum track without the plug's preset (after an OP-Z restart) gets the OS's 255: full accent |
@@ -62,7 +62,7 @@ tempo, from the hit to the click. Engines don't see the swing: on a swung step t
 The dials are the track's: P1, P2 and the green page act on every key of the track at once (step locks vary them
 per step), as the 909's dials act on every step of its pattern. \* = not on a 909 (an extra).
 
-| | P1 tune | P2 shape | Decay |
+| | P1 tune | P2 snap | Decay |
 |---|---|---|---|
 | BD | the pitch drop's time, 6.8 → 29 ms (noon 13.6 ms) | Attack: the thud (noon as voiced, up to ×2) and the 909's noise | the body, 10 → 94 ms (it holds 0.67 of it first) |
 | SD | the two oscillators, 125 → 255 Hz (the second ×1.29) | Snappy: the snappy noise's level (an accent adds) | Tone: a low-pass on the noise, 800 Hz → open |

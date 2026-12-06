@@ -10,13 +10,13 @@
     "name": "nioh",
     "trackmask": 15,
     "flags": 8,
-    "parameter_names": ["tune", "shape"]
+    "parameter_names": ["tune", "snap"]
   },
   "presets": "presets.json",
   "doc": {
     "type": "relentless drum machine",
     "p1": { "text": "Each sound's tune; the pitched kicks step in semitones." },
-    "p2": { "text": "Kick attack, snare snap, and a tone or sweep on the others." },
+    "p2": { "text": "Softer to snappier hits." },
     "knobs": {
       "attack": {
         "text": "A fade-in, then reversed cymbals and noise transients.",
