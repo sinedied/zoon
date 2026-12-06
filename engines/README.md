@@ -29,7 +29,7 @@ engines page lists each kind in the table's order.
 | `gater` | tape fx | released | 31 steady (20 resting closed), worst block 70 (P1 and P2 at random, the keys changing); the fastest tremolo at 400 BPM 96, worst block 105 |
 | `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
 | `ph3` | synth | released | 120–144 per voice by model, worst block 173 |
-| `bonze` | synth | experimental | |
+| `bonze` | synth | experimental | 125–146 per voice by mode, 168 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
 | `mf2` | synth | experimental | |
 | `shon` | synth | in development | |
 | `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
