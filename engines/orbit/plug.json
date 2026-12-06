@@ -11,25 +11,25 @@
     "name": "orbit",
     "trackmask": 1024,
     "flags": 16,
-    "parameter_names": ["rate", "fb/depth"]
+    "parameter_names": ["rate", "depth/fb"]
   },
   "presets": "presets.json",
   "doc": {
     "type": "lush stereo modulation",
     "p1": {
-      "text": "Sweep speed, scaled by each key."
+      "text": "Sweep speed."
     },
     "p2": {
-      "text": "Depth on choruses and vibratos, feedback from hollow to ringing on flangers and phasers."
+      "text": "Depth on choruses and vibratos, feedback on flangers and phasers."
     },
     "knobs": {
       "pan": {
         "name": "spread",
-        "text": "Offset between the sides' sweeps, from mono to opposite."
+        "text": "Offset between the sides' sweeps, from mono to wide."
       },
       "level": {
         "name": "dry/wet",
-        "text": "Balance between the marked tracks and the effect."
+        "text": "Mix between dry and wet signal."
       },
       "note_style": {
         "name": "play mode",
@@ -38,7 +38,7 @@
     },
     "keys": {
       "name": "type",
-      "text": "Choruses to the left, flangers and phasers to the right; up an octave they drift."
+      "text": "Select the modulation type. Upper octave adds drift for subtle unique modulation."
     }
   },
   "tables": [
