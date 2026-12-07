@@ -1,5 +1,5 @@
 /**
- * Generates the app icons (public/icon-{180,192,512}.png) from docs/brand/app-icon.svg: the yellow dial on a black
+ * Generates the app icons (public/icon-{180,192,512}.png) from docs/icons/app-icon.svg: the yellow dial on a black
  * square, full bleed so the same file works as a maskable icon (the dial sits inside the safe zone) and as the iOS
  * home-screen icon. No dependencies: the SVG's few shapes (rect, filled or stroked circle, paths of lines and arcs)
  * are flattened to polygons, scan-converted with anti-aliasing and encoded as PNG with node:zlib.
@@ -18,7 +18,7 @@ interface Shape {
   rings: Point[][];
 }
 
-const SOURCE = resolve(import.meta.dirname, "../../../docs/brand/app-icon.svg");
+const SOURCE = resolve(import.meta.dirname, "../../../docs/icons/app-icon.svg");
 const SEGMENTS = 720;
 const SUBROWS = 16;
 

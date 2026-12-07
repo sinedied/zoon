@@ -1,7 +1,7 @@
 /**
  * Renders the social preview card (public/og.png, 1200×630) that link previews show: the intro on the black panel
  * (the dark wordmark, "new life for your OP-Z") over a row of zoon engine icons, each drawn as the app draws them (a
- * one-colour mask). Sources: docs/brand/zoon-dark.svg, engines/<name>/icon.svg and the app's Archivo font.
+ * one-colour mask). Sources: docs/icons/zoon-dark.svg, engines/<name>/icon.svg and the app's Archivo font.
  * Run: node packages/app/scripts/make-og.ts (Playwright's Chromium: `npx playwright install chromium` once).
  */
 
@@ -16,7 +16,7 @@ const TAGLINE = "new life for your OP-Z";
 
 const base64 = (path: string) => readFileSync(resolve(ROOT, path)).toString("base64");
 const font = base64("node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2");
-const wordmark = readFileSync(resolve(ROOT, "docs/brand/zoon-dark.svg"), "utf8");
+const wordmark = readFileSync(resolve(ROOT, "docs/icons/zoon-dark.svg"), "utf8");
 const icons = ENGINES.map(
   (name) => `<i style="--icon: url(data:image/svg+xml;base64,${base64(`engines/${name}/icon.svg`)})"></i>`,
 ).join("");

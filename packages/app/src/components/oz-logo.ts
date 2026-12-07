@@ -1,6 +1,6 @@
 import { css, html, LitElement, svg } from "lit";
 
-/** Geometry of docs/brand/zoon.svg (viewBox 405 × 100: the letters, nothing above or below them). */
+/** Geometry of docs/icons/zoon.svg (viewBox 405 × 100: the letters, nothing above or below them). */
 const W = 405;
 const H = 100;
 /** The em the wordmark is sized by: 133 units, so its letters are 100/133 of `size` (as zoon's were). */

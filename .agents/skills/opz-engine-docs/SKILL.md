@@ -7,7 +7,7 @@ description: >-
   line", "catalog summary", "new icon for <engine>", "icon concepts", "refine these icons", "compare with the other
   icons". Do not use for an engine's DSP, presets, scenarios, build, CPU or release steps (opz-engine), its README or
   source comments (opz-engine-cleanup), the engines page's app code (packages/app), or the zoon logo and app icons
-  (docs/brand).
+  (docs/icons).
 compatibility: >-
   Node 24+; scripts/board.mjs and scripts/shapes.mjs use the repo's Playwright and pathkit-wasm (npm install).
 ---

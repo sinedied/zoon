@@ -41,7 +41,7 @@ The only OP-Z tool that treats the device's whole state (projects + plugs in slo
 
 ## Brand Commitments
 
-- Name **zoon**: Greek for "living being", the root of "zoo": new life for the OP-Z, its "z" a nod to the OP-Z. The logo spells it in light geometric lowercase, the "oo" drawn as two OP-Z encoder dials (yellow, red); sources in `docs/brand/`.
+- Name **zoon**: Greek for "living being", the root of "zoo": new life for the OP-Z, its "z" a nod to the OP-Z. The logo spells it in light geometric lowercase, the "oo" drawn as two OP-Z encoder dials (yellow, red); sources in `docs/icons/`.
 - Must follow the **teenage engineering / OP-Z design language: minimal, esthetic and functional** (owner's explicit requirement).
 - Mobile first; must work great on tablet and desktop.
 - Independent project, not affiliated with teenage engineering; never ships TE assets, artwork or firmware.
