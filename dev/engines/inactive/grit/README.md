@@ -59,7 +59,7 @@ ducker.
 
 ## How it works
 
-- **Replacing, not adding**, **the latch** and **switching** work as in [orbit](../../../../engines/orbit/README.md#how-it-works): the
+- **Replacing, not adding**, **the latch** and **switching** work as in [orbit](../../../../engines/orbit/orbit.c): the
   ducker is the level (0 when off or muted), the key is the tape's FX timing, and a new key fades the type into its
   dry signal over 11.6 ms, switches (clearing the type's filters and gate) and fades the new one in once the ducker
   has settled. The input goes through the drum/synth bus's soft clip first, as the dry signal does.
