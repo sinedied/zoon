@@ -57,7 +57,7 @@
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "Higher is narrower bands, which ring longer (Roland WIDTH)"
+      "description": "Higher is narrower bands, which ring longer"
     },
     {
       "name": "resonance",
@@ -81,7 +81,7 @@
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "Dry mix added to the filtered sound (Roland SBF1–3 keep the original sound)"
+      "description": "Dry mix added to the filtered sound"
     },
     {
       "name": "wet",

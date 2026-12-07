@@ -1,14 +1,43 @@
+/*
+ * stripes — a side band filter for the OP-Z's master track: a comb of bands that turns the mix hollow, metallic and
+ * pitched.
+ *
+ *   P1     spacing  0 clean (a bit-exact bypass once settled); 1 .. 255 the filter on, the band spacing swept from
+ *                   `low` to `high` (about four octaves with the defaults; `high` below `low` sweeps down): fewer,
+ *                   sparser bands. A switch between 0 and any other value acts in the next block (the engine reads
+ *                   the knob's target through the OS's 93 ms glide) and crossfades with the dry mix over that block
+ *                   (1.5 ms): no click, no wait. At 0 the filter and the auto level run on, unheard, at the last
+ *                   spacing, so a step lock X, 0, X comes back as the always-on sound; at another spacing the lines
+ *                   start again from silence (the old bands, read at a new delay, would circle the loop as clicks)
+ *                   and the bands ring up; while they sound, the spacing follows the OS's glide
+ *   P2     never read: on master it is the OS's drive, after the engine
+ *
+ * The structure published in JPH064076A and JP2003167579A (which names it "side band filter (SBF)"): a two-pole
+ * state-variable filter whose one-sample delays are N-sample delay lines. Its response repeats around every multiple
+ * of 44.1 kHz / N: the low-pass output, heard here, passes a band at each harmonic; one coefficient sets the width of
+ * every band at once (`width`, `resonance`); the delays are whole samples, so the spacing steps between values as P1
+ * turns. A hit becomes a train of clicks at the band spacing that swell and decay, not a single echo: a gritty,
+ * robotic texture on drums. The 2001 patent's one-pole low-pass inside both feedback loops tames the upper bands: here
+ * `darken`, which also pulls them slightly flat.
+ *
+ * `original` adds the dry mix back; the sum goes through the output's knee (4:1 above -6 dBFS), so a loud mix's peaks
+ * bend instead of clipping. With `original` at 100 % and `wet` at 50 % the bands sit 6 dB under the dry mix: about
+ * 1 dB louder than the bypass on a noisy mix, up to 3.5 dB where the mix's notes sit on the bands. The auto level
+ * matches the dry mix's long-term level (about 0.4 s, -6 to +18 dB) and holds while the mix is quiet; the fixed one
+ * (`level`) is a makeup from width and resonance, under which a wide spacing passes the kick's sub-bass through the
+ * band at 0 Hz and gets louder.
+ *
+ * CPU (`opz cycles`, measured on version 5's code): 99 cycles per sample steady, 113 at the worst block (a switch
+ * block, P1 moving), every tweak value and a full-scale input included; 74 at P1 0 (the filter and the detector run
+ * on, the output pass not): under TE's chorus's 116. A block runs in passes, each a Blackfin loop with a C reference
+ * that renders the same bits: the filter, one channel at a time, on its lines in circular addressing; the auto
+ * level's detector, on every other frame (the first one alternating each block); the output (the filter plus
+ * Original in the same accumulators, through the knee; during a switch, crossfaded from the dry mix at 16-bit gains).
+ * The tweak-derived values are worked out in `init` (in the lab again when a tweak moves). Lines read as silence
+ * until written, from 16 bytes of zeros: nothing is ever cleared.
+ */
 #include "opz_dsp.h"
 #include "opz_tweak.h"
-
-/*
- * A side band filter after Roland's published structure (JPH064076A, JP2003167579A): a two-pole state-variable
- * filter whose one-sample delays are N-sample delay lines. Its response repeats around every multiple of 44.1 kHz / N;
- * the low-pass output, heard here, passes a band at each harmonic.
- *
- * A block runs in passes, each a Blackfin loop with a C reference that renders the same bits: the filter, one channel
- * at a time; the auto level's detector; then the output.
- */
 
 #define RING 1024u
 #define MASK (RING - 1u)
@@ -502,7 +531,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     uint32_t held = s->steps;
 
     /* The band spacing at P1 1 (Low) and at full P1 (High): delays in Q16 frames. P1 goes from Low to High,
-     * exponentially, in whole-sample delays as Roland's delay lines. */
+     * exponentially, in whole-sample delays as the published structure's delay lines. */
     uint32_t steps = s->steps;
     fract32 dial = s->dial;
     if (dial != s->p1) {
