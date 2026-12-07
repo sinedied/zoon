@@ -62,7 +62,7 @@ export interface SlotOptions {
 }
 
 /**
- * Why zoon won't write to this OP-Z: engines on it zoon doesn't know (op-free's or another tool's), as last read from
+ * Why zoon won't write to this OP-Z: engines on it zoon doesn't know (another tool's), as last read from
  * it. Null when nothing is in the way. Backups are still fine.
  */
 export function writeBlock(state: AppState): string | null {

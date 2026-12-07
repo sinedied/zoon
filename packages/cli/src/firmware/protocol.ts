@@ -1,6 +1,5 @@
 /**
- * The OP-Z bootloader's update-mode serial console (hold SCREEN at power-on), initially informed by op-free's
- * `tools/opz_os_read.py` and `research/update-console.md`.
+ * The OP-Z bootloader's update-mode serial console (hold SCREEN at power-on).
  *
  * SAFETY: the console is a root shell. Type 0x15 formats the NAND on its header alone; 0x11, 0x29 and 0x37 write,
  * delete or rename files; 0x10 and 0x14 write SPI flash; 0x23 installs firmware; 0x31 runs code. This module can

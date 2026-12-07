@@ -1,9 +1,8 @@
 /**
- * `settings/patch.json`: writing it makes the OP-Z run PlugManager::importPatch (initial notes from op-free
- * `research/architecture/03-content-and-delivery.md` and `research/presets.md`). For each `auto_import` entry it registers
- * the engine, imports the plug unless one with the same id and an equal or newer version exists, and assigns it to
- * the listed tracks; zoon always sends `tracks: []` and places plugs with one slot-map write. A top-level `plugs[]`
- * entry is imported without a version check (used to send presets again).
+ * `settings/patch.json`: writing it makes the OP-Z run PlugManager::importPatch. For each `auto_import` entry it
+ * registers the engine, imports the plug unless one with the same id and an equal or newer version exists, and assigns
+ * it to the listed tracks; zoon always sends `tracks: []` and places plugs with one slot-map write. A top-level
+ * `plugs[]` entry is imported without a version check (used to send presets again).
  */
 
 import { ENGINE_NAME_RE, type EngineBundle, PLUG_IDS, type Preset } from "../engine/index.ts";

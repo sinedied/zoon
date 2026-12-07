@@ -310,7 +310,7 @@ function engineStem(path: string): string {
 
 /**
  * The engines on the OP-Z that are neither TE's (its own engine in TE's memory slot) nor zoon's (played only by plugs in
- * zoon's id range, in one of zoon's memory slots): op-free's, another tool's, or anything misplaced. zoon can't read an
+ * zoon's id range, in one of zoon's memory slots): another tool's, or anything misplaced. zoon can't read an
  * engine back to check its size, so such an engine may overwrite a zoon engine's memory, or zoon one of its.
  */
 export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
@@ -334,7 +334,7 @@ export function unknownEnginesProblem(plugs: PlugsFile): string | null {
   const names =
     unknown.length > 3 ? `${unknown.slice(0, 3).join(", ")} and ${unknown.length - 3} more` : unknown.join(", ");
   return (
-    `This OP-Z has engines zoon doesn't know (${names}), from op-free or another tool. Their memory slots can clash ` +
+    `This OP-Z has engines zoon doesn't know (${names}), from another tool. Their memory slots can clash ` +
     "with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory reset it before " +
     "using zoon."
   );

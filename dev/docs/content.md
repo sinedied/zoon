@@ -100,7 +100,7 @@ FX tracks have **no user preset keys**: an effect only ever gets slot 0 index 0 
 
 **`userPresets.dat`** (LE): `u16` version **1** + exactly **200 records × 1,756 B** = **351,202 B**. Record: preset *s*/*i* at `s·434 + i·31` = name 12 B (NUL-terminated) + 18 values + `defaultOctave` (i8); preset mask `u16[4]` at 1736; **user mask** `u16[4]` at 1744; plug id `u32` at 1752 (0 = free). Boot loads only presets whose **user-mask** bit is set, for installed plugs. A wrong size/version → no user presets load that start, and the next hand-stored preset rewrites the file from RAM: the user's presets are lost [code]. `plugPresets.dat` has the same layout.
 
-**Bake rules** (initially documented by op-free's `presets bake`): content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask bit past 13, parse→write round-trips; back the file up; change only zoon plug ids' records (a free id-0 record for a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even if the device had none; an identical checksum is skipped.
+**Bake rules**: content mode; refuse unless 351,202 B, version 1, no duplicate id, no mask bit past 13, parse→write round-trips; back the file up; change only zoon plug ids' records (a free id-0 record for a new one), set their user-mask bits, keep presets the user stored on the same keys unless told otherwise; write in place, read back, restore on mismatch; delete macOS `config/._userPresets.dat`; eject. Content mode imports it even if the device had none; an identical checksum is skipped.
 
 zoon's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@zoon/core`) is stricter: it is meant only for engines an install just **added** (their plug id was not in `plugs.json`), and only a plug with **no record** gets one (a free id-0 record, zeroed). A plug the file already lists is skipped and its record left byte for byte, so presets the user stored always win; updates never bake. The app doesn't offer it at the moment.
 
@@ -114,7 +114,7 @@ zoon's bake (`bakeUserPresets`, `planDiskBake`/`runDiskBake` in `@zoon/core`) is
 | **24 MB** limit on `samplepacks/user/`, checked by content mode and the sampler, **not** by the file service | [code, manual p.63] |
 | User sample: path `samplepacks/user/<name>.aif` (sampler: `user%08d.aif`), **plug id = crc32(path)**, **flags 2**, version 1, engine `sampleplayergain` (tracks 0–3) or `synthsampler` | [proven] |
 | Factory: `samplepacks/<Name>.aif`, ids 71/121–145, flags 0 (144, 145: 4) | [proven] |
-| Third-party packs: one folder deep only (op-free: `samplepacks/opzk_<name>.aif`, flags 0) — the file service can't write into `samplepacks/user/` | [code, Q-49] |
+| Third-party packs: one folder deep only (e.g. `samplepacks/opzk_<name>.aif`, flags 0) — the file service can't write into `samplepacks/user/` | [code, Q-49] |
 | **Removing a plug deletes its sample file** | [code `FUN_800fe700`] |
 | **Content-mode cleanup** (on eject): drop every flag-2 plug whose file is missing or that sits **in no slot**, then delete every file in `samplepacks/user/` no plug names. Flag-0 plugs and their files are untouched; normal boots never run it | [code `FUN_80038cd8`] |
 | Any engine on a plug with `samples` gets the pack (id in `init`, `getSample`) | [code, Q-27] |
@@ -162,7 +162,7 @@ Hold TRACK at power-on (or `restart-into-content`, untested). The OS formats a *
 - **Track record** (12 B): `+0` **active plug id (u32)** for this track in this pattern, `+4` step count 1–16, `+5` FX timing (sequencer key 2: note − 53 on the FX track) [inferred; 5 = 3/16 in every project seen, proven], `+6` step length, `+7` quantize, `+8` (0), `+9` note length (64), `+10` last note, `+11` (0).
 - **Note** (8 B): `i32 duration` (6,200 per step; OS writes −256 too), note (`FF` = unused), velocity, `i8` micro (ticks × 8, −96…+88), age. **Step** (54 B): `u16` component mask (bits 0–13), 16 component values, 18 lock values, 18 lock enables (`FF` = on).
 - **Global block** (568 B): 16 chain records × 32 (15 saved + live; entries 0-based, `FF`-terminated, ≤ 31 played), `512` levels drum/synth/punch/master, `516` tempo u16 40–200, `561` swing, `562`/`563` metronome, `564` selected chain; the rest opaque, keep it.
-- 64 steps without firmware (op-free F-18): four consecutive patterns plus a saved chain; all tracks switch pattern together; ≤ 31 chain entries; manual says 14 chains of 32, code 15 and 31 (Q-42).
+- 64 steps without firmware (F-18): four consecutive patterns plus a saved chain; all tracks switch pattern together; ≤ 31 chain entries; manual says 14 chains of 32, code 15 and 31 (Q-42).
 
 **Versions**: `loadProject` (`0x80112508`) accepts majors 70–73 and upgrades step by step 70 → … → 73.7; an unknown minor is copied as current; an unknown major resets the live global block and leaves the patterns. Only write 73.7. Malformed input is barely checked (step count/length repaired; everything else taken as is) [code].
 

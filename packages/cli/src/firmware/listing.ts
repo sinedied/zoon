@@ -2,7 +2,7 @@
  * The device's own file listing (console command 0x21 with argument 0x02) and the plan for --experimental-all:
  * which listed files may be read with 0x19, and why the others are skipped.
  *
- * Listing format (initial notes in op-free `update-console.md` §5): a folder is `/yaffs2/<path>/`, a file is
+ * Listing format: a folder is `/yaffs2/<path>/`, a file is
  * `/yaffs2/<path>: <size> `, one per line; the text is capped at 32 KB and then ends in `.....`.
  */
 

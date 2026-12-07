@@ -100,7 +100,7 @@ export interface EngineManifest {
   plug: PlugRecord;
   /** Presets file next to the manifest, usually `presets.json`. */
   presets: string;
-  /** FX only: offered on the tape track (proven on hardware, research/routing.md §4). */
+  /** FX only: offered on the tape track (proven on hardware). */
   tape?: boolean;
   /**
    * Tape effects only: the tape's 16 steps zoon starts with (the lab's grid, the app's player): each a tape key, 0–23

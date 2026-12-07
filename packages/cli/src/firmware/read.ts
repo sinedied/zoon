@@ -1,8 +1,7 @@
 /**
- * `opz firmware read | list | stats | ping | frames`: the update-mode console subcommands. Independent implementation,
- * initially informed by op-free's `tools/opz_os_read.py`, plus an experimental read of every listed file. Every frame
- * goes through ConsoleDevice.send() and its whitelist; nothing typed on the command line becomes a frame except the
- * choice among those frames.
+ * `opz firmware read | list | stats | ping | frames`: the update-mode console subcommands, plus an experimental read
+ * of every listed file. Every frame goes through ConsoleDevice.send() and its whitelist; nothing typed on the command
+ * line becomes a frame except the choice among those frames.
  */
 
 import { mkdir } from "node:fs/promises";

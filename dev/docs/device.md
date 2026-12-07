@@ -96,7 +96,7 @@ Master notes transpose the tracks marked on master (`magicChordUpdate`); they ar
 
 ## Recovery ladder
 
-From op-free `research/crash-recovery.md`. Go down only as far as needed.
+Go down only as far as needed.
 
 | You see | It is |
 |---|---|

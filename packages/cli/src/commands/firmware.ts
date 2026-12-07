@@ -1,7 +1,6 @@
 /**
  * opz firmware — a local backup of your own OP-Z firmware, in dev/firmware-dump/ (git-ignored): decrypt your own
- * update package with your own key, or read the installed OS off the unit in update mode. Independent implementation,
- * initially informed by op-free's `tools/opz_zfw.py` and `tools/opz_os_read.py` and its safety model.
+ * update package with your own key, or read the installed OS off the unit in update mode.
  */
 
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";

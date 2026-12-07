@@ -33,7 +33,7 @@ The only OP-Z tool that treats the device's whole state (projects + plugs in slo
 - Restore: pick the slots and the projects, then it runs; verify and roll back.
 - Slots: 16 tracks of which 12 have 10 slots each (kick, snare, perc, sample, bass, lead, arp, chord, fx 1, fx 2, tape, master), each holding a plug (an engine, a sample or a drum kit), shown as last read while the OP-Z is away; each slot offers only what fits it: curated engines, teenage engineering's engines and kits already on the OP-Z (named as TE's guide names them, each kit on its own drum track, with zoon's own drawings for icons), or clear; changed slots highlighted; reset to current; apply in one tap. Every device operation shows one progress bar that fills once.
 - Engines: a guide to the released engines in the OP-Z guide's own form (icon, type, P1/P2, the knobs that differ from the OS, key maps), linked from the slot picker. Each one can be tried before installing it: an OP-Z docks under the page and plays the engine's own code (its WebAssembly build with zoon's model of the OP-Z host), played from its keys, the computer keyboard or the mouse, its dials paged with shift, track held with Caps Lock; an effect plays a lead synth or a built-in loop through it, a tape effect its own step sequence.
-- About: who makes zoon and how to support it, thanks to those whose work made it possible, the warning that zoon engines don't mix with op-free or other custom engines, and a short faq (the OS, the shared-track filter bug, a freeze and how to report it, going back to TE's plugs, where backups live, engine requests).
+- About: who makes zoon and how to support it, thanks to those whose work made it possible, the warning that zoon engines don't mix with other custom engines, and a short faq (the OS, the shared-track filter bug, a freeze and how to report it, going back to TE's plugs, where backups live, engine requests).
 - A demo OP-Z (in-memory) lets anyone try everything without hardware. It is a sandbox: its backups live in memory only, labelled "demo" and gone on reload or when the demo is left; a demo backup is refused when added or restored on a real OP-Z, and ones older versions stored are removed.
 - Beta gate: an intro (the logo's dials spin into place) stays until the beta code is typed (on phones, tap the logo for the keyboard), remembered in the browser; then a one-time disclaimer (unofficial, unsupported, at your own risk, copy everything first) with "I understand" or "take me out", shown again when it changes.
 - One self-contained HTML file, offline; installable as a PWA on GitHub Pages. Lit web components.
@@ -48,7 +48,7 @@ The only OP-Z tool that treats the device's whole state (projects + plugs in slo
 
 ## Evidence on Hand
 
-- Initial op-free research notes (with proven/inferred labels), summarized alongside zoon's own findings in `dev/docs/`.
+- Initial third-party research notes (with proven/inferred labels), summarized alongside zoon's own findings in `dev/docs/`.
 - No testimonials, users, screenshots or press yet. Do not fabricate any.
 
 ## Product Principles

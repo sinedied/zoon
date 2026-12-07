@@ -1,9 +1,8 @@
 /**
- * The OP-Z's hidden text commands: `F0 00 20 76 01 62 <check> <ascii> F7` (Midi.cpp; initial notes in op-free
- * `research/architecture/04-hidden-and-unreleased.md`). The check byte counts everything after `62`: itself, the
- * text and `F7`, so it is `~(text length + 2) & 0x7F` [code 0x800409ec: n = message length − 6, check `~n & 0x7F`,
- * n − 1 bytes copied from the text, NUL at n − 2; proven 2026-11-29]. The notes' `~len` (the text alone) made the
- * OS drop every command, with a "NOPE!" in its verbose log only. Texts over 30 bytes are cut.
+ * The OP-Z's hidden text commands: `F0 00 20 76 01 62 <check> <ascii> F7` (Midi.cpp). The check byte counts everything
+ * after `62`: itself, the text and `F7`, so it is `~(text length + 2) & 0x7F` [code 0x800409ec: n = message length − 6,
+ * check `~n & 0x7F`, n − 1 bytes copied from the text, NUL at n − 2; proven 2026-11-29]. An earlier `~len` (the text
+ * alone) made the OS drop every command, with a "NOPE!" in its verbose log only. Texts over 30 bytes are cut.
  *
  * Only a whitelist may be built: `debug-crash`, `debug-save`, `restart-into-bootloader`, `enable-uart-log` (moves the
  * OS's log off USB) and anything else are refused. `enable-debug` sets the OS's debug flag (RAM only, cleared at a

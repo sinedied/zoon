@@ -1,6 +1,6 @@
 # Engines
 
-The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and zoon's build pipeline. Initial research references included op-free's `sdk/docs/engine-abi.md`, `memory-slots.md`, `research/cpu-budget.md`, and `research/toolchain-setup.md`; the implementation below is zoon's own reading of the OS and TE's engines ([host.md](host.md): what the OS does with each parameter, and the engine contract). zoon's own SDK (`dev/sdk`: headers, templates, linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`packages/cli`) implement this. Labels: [README](README.md#evidence-labels).
+The contract between OS 1.2.45 and a `.engine`, the memory slots, the CPU budget, the toolchain and zoon's build pipeline. The implementation below is zoon's own reading of the OS and TE's engines ([host.md](host.md): what the OS does with each parameter, and the engine contract). zoon's own SDK (`dev/sdk`: headers, templates, linker script, memory-slot table), simulator (`dev/sim`, native + WASM) and CLI (`packages/cli`) implement this. Labels: [README](README.md#evidence-labels).
 
 ## Pipeline
 

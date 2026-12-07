@@ -78,4 +78,4 @@ Tests ([tests/](tests/)): `keys` (every key once, each hit ends by itself, the l
   3. the drive (gain, then the soft clip `1.5x − 0.5x³`), the drum envelope and the output gains (level, pan, velocity), ramped linearly across the block and added into the track's buffer.
 - The scratch buffers are shared by every voice (the OS renders voices one after the other, and each call writes what it reads); everything that lasts lives in the voice state.
 
-The six hi-hat oscillator ratios are the TR-808's published circuit values; P1's mapping is TE's drum sampler's as op-free read it (`research/samples.md` §8). Our own DSP: no teenage engineering code or data.
+The six hi-hat oscillator ratios are the TR-808's published circuit values; P1's mapping is TE's drum sampler's. Our own DSP: no teenage engineering code or data.

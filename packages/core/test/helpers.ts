@@ -60,7 +60,7 @@ export function bundle(
   };
 }
 
-/** Registers an op-free-like engine (plug 61000, memory slot 30) on the fake, as another tool would have. */
+/** Registers a foreign engine (plug 61000, memory slot 30) on the fake, as another tool would have. */
 export function addForeignEngine(r: Rig): void {
   const plugs = r.fake.plugs();
   plugs.engines.push({ path: "engines/dub.engine", memoryslot: 30, version: 1 });

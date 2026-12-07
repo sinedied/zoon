@@ -1,7 +1,6 @@
 /**
  * Project files `projects/project01.opz` … `project10.opz`: `u32 major`, a 568-byte global block, 16 patterns of
- * 21,392 bytes, `u32 minor` (73.7: 342,848 bytes; 71 and 72 have no minor word: 342,844). Initial format notes came
- * from op-free `research/patterns.md`.
+ * 21,392 bytes, `u32 minor` (73.7: 342,848 bytes; 71 and 72 have no minor word: 342,844).
  * Little-endian. A pattern starts with 16 track records of 12 bytes (`+0` active plug id u32, `+4` step count, `+5`
  * timing, `+6` step length, …), then 880 note records of 8 bytes (16 steps × 55 slots), 256 step records, sounds,
  * mute groups and the tape/master routing masks. Functions take bytes and return new bytes; nothing is mutated.

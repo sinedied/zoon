@@ -15,7 +15,7 @@ AES-256-CBC around an ordinary ZIP. **The only install-time integrity check is e
 | `0x300`–`0x3FF` | file-name field (256 B, NUL-padded; 1.2.45: `firmware_bin_only_with_bootloader.zip`): **the CBC stream starts here** |
 | `0x400`–end | the ZIP, same CBC stream, padded to 16 B (PKCS#7; 1 byte in 1.2.45) |
 
-Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length` bytes; it must start with `PK\3\4` [proven, op-free `tools/opz_zfw.py`].
+Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length` bytes; it must start with `PK\3\4` [proven].
 
 | ZIP entry | What |
 |---|---|
@@ -64,7 +64,7 @@ Hold SCREEN at power-on (always reachable: the bootloader runs before the OS). I
 | `0x06`, `0x34` | | unmount + power off / reset | avoid |
 | `0x32`, `0x3b` | | sends to another chip / unknown | ☠ treat as unsafe |
 
-Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (op-free: ≤ 32).
+Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (≤ 32).
 
 **Reading `os.ldr` needs no key** [proven, H-U1 2026-11-02]: `0x19 "os.ldr"` returned 828,136 B in ~2 s, byte-identical to 1.2.45's `opz.ldr`; `n_page_writes` unchanged across the reads. A read does what every boot does (mount, open read-only, read, close, sync without checkpoint) [code]. Quirks: read errors aren't checked (a failed read sends 2 KB of stale buffer): compare size and hash; the header length is ignored (send name length + 1). No command reads raw NAND pages.
 
@@ -90,8 +90,8 @@ npm run opz -- firmware frames
 **`read`** (update mode, no key):
 
 - Talks to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB vendor id `0x2367`; `--port` is required when none or several match). The OS's own serial port in debug mode is `2367:000c` like the console [proven]: a port next to the OP-Z's MIDI ports (the bootloader has none) is refused. Sends **only a fixed whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run` prints them and opens no port.
-- Practice from op-free's H-U1: a warm-up ping (the first frame after opening the port may be lost), then a ping that must be answered before anything else; stats before and after (the page-write counter must not move); the listing to check names and sizes first.
-- Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. op-free's timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
+- Practice (H-U1): a warm-up ping (the first frame after opening the port may be lost), then a ping that must be answered before anything else; stats before and after (the page-write counter must not move); the listing to check names and sizes first.
+- Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. Timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
 - `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`; refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the listing. **Untested beyond `os.ldr`.**
 - Writes to `dev/firmware-dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json` (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`. An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
 
@@ -149,7 +149,7 @@ Nothing from it is committed or shared: no library, no decompiled code, no rende
 
 ## Firmware map (OS 1.2.45, for CFW work)
 
-From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` [code unless noted].
+All [code] unless noted.
 
 | Region | Range |
 |---|---|

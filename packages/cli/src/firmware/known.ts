@@ -1,7 +1,6 @@
 /**
  * The firmware versions zoon knows, from teenage engineering's download page
- * (https://teenage.engineering/downloads/op-z), with initial research references in op-free's
- * `OPZ_FIRMWARE_MAP.md` §2 and `update-console.md` §8.
+ * (https://teenage.engineering/downloads/op-z).
  */
 
 /** The OS image inside an update package; the update installs it as /yaffs2/os.ldr. */

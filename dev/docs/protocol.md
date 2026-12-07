@@ -1,6 +1,6 @@
 # The MIDI protocol
 
-SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Initial observations came from opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise; zoon checked the timings in its implementation (`core/src/session.ts`, `fileprotocol.ts`). Labels: [README](README.md#evidence-labels).
+SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Initial observations came from opz-firmware-notes and earlier research on 1.2.45 unless labelled otherwise; zoon checked the timings in its implementation (`core/src/session.ts`, `fileprotocol.ts`). Labels: [README](README.md#evidence-labels).
 
 **One client at a time: close TE's OP-Z app.** Two clients fighting over the session break both [notes].
 
@@ -64,7 +64,7 @@ close: $52 (active 0), $55                            (the OP-Z stays bound for 
 | **One session per operation** | An install, a slot map or project write with its read-back and rollback, and the ten projects of a backup each run in one session |
 | **Settings cache** | The state CRC (`$34`, or the idle `$33` 255) is crc32 of `plugs.json` then `slotConfiguration.json` [code `FUN_8012bd30`, app `calcClientStateCRC`]. zoon does not pull them again while it equals the CRC of the files it read last on this connection, as TE's app does (it asks for both only when the CRC differs, app `FileServer::requestClientState`); read-backs after a write always pull. The OP-Z recomputes it at each binding, after each sync job, and after the on-device plug changes it flags (a sampler recording; a plug removed with its sample) [code: flag set at `0x80129f28`, `0x8012a136`, recomputed at `0x80127208`, `0x801272f2`, `0x80127cd8`]; it is that CRC of the files as served, before and after an install and a slot write [proven 2026-12-02: the cache hit each time]; whether the on-device changes refresh it is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth); a restart drops the connection and the cache with it |
 | Pull | wait ≤ **2.5 s** per round; if the stream **pauses > 0.3 s** (or 4× the usual gap between parts, on a slow link) after progress, re-send `$35` from the first missing part; 3 rounds without progress → fail; no part at all → "not served" (unserved ids get no reply [inferred]), or for a served id (0, 1, 3–12) a timeout ("stopped answering"); cap 12 MB |
-| **Push pacing** | TE's host controller [code, Android app 1.3.3 `FileServer::onClientHeartbeat`, `FileSync::update`]: start 10 ms between `$53`; on each `$33` while a file is being sent, lag = parts sent − the `$33` value: under 10 → 1 ms less (zoon floor 5 ms, TE's file thread tick), 10–20 hold, 21–50 → 10 ms more (cap 200 ms), over 50 → back to the part the OP-Z expects, 1 s pause, 10 ms more; no `$33` for 2 s while sending → hold. Max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18). zoon's fixed 10/20/50 ms steps (until 2026-12-02) held a Bluetooth push to ~59 parts/s |
+| **Push pacing** | TE's host controller [code, Android app 1.3.3 `FileServer::onClientHeartbeat`, `FileSync::update`]: start 10 ms between `$53`; on each `$33` while a file is being sent, lag = parts sent − the `$33` value: under 10 → 1 ms less (zoon floor 5 ms, TE's file thread tick), 10–20 hold, 21–50 → 10 ms more (cap 200 ms), over 50 → back to the part the OP-Z expects, 1 s pause, 10 ms more; no `$33` for 2 s while sending → hold. Max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. Counted over the whole job against the `$33` value instead (zoon until 2026-11-18), the window fills from the second file on and never empties: a job with two engines and a `patch.json` hangs. zoon's fixed 10/20/50 ms steps (until 2026-12-02) held a Bluetooth push to ~59 parts/s |
 | **Completion** | `$33` 127 is also the share of bytes received (`1 + received × 127 / listed`), so it can come with the last parts on their way or lost; the OP-Z stays in sync mode after the job, repeating 127, until the host sets sync-active 0, which ends a sync still missing a part with nothing written ("Sync job was aborted"); a sync-active 1 starts nothing meanwhile [code `0x8012702c`, `0x80127230`]. So zoon keeps sync-active 1 after 127 and finishes once every requested part is out and no part was asked for again in the **1.5 s** after the last one (the OP-Z asks a second after the last part it got), or after a **2 s grace** when it skipped files; only then sync-active 0 (an engine update over Bluetooth: push 2.4 s with the settle, verified [proven 2026-12-02]). Until 2026-12-02 zoon set 0 at the first 127 once its parts were out, as TE's app does: a lost last part then ended the sync unwritten (the read-back caught it). **15 s without forward progress** (a new file or a later part asked for, a higher `$33` value or status, the first 127): a stalled device keeps re-asking and reporting the same progress. Then the job is ended (`$52` 0: nothing written) and served again a second later, **3 tries** in all, as TE's app does (`FileSyncTask`: 3 retries); files a finished try wrote are skipped by their CRC |
 
 Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty files are not supported. A project (342,848 B) is ~1,715 parts; a pull takes 22 s over USB [proven 2026-12-02].
@@ -91,7 +91,7 @@ What the OP-Z does with a pulled `syncjob.json` [code, device FileSync; Q-49]:
 4. **Report** `$33` 127 when the queue is empty, **whether or not anything could be written** (`FUN_8012702c`).
 5. **Finalise** (`FUN_80127a24`), only once the last queued file arrived (a closed session writes nothing [code]; a stalled sync was seen to keep part of a job, [open-questions](open-questions.md#open-questions)), per write entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid file crc, can't finalize" otherwise), copy in place (makes folders); a path containing **`projects/project`** reloads that project into RAM at once; a path containing **`patch.json`** is imported (`importPatch`, any such path, `plugs_patch.json` too). Then `remove` ops, then `import` ops, then the new state CRC and a **slot-map reload** (`FUN_800ff1cc`).
 
-Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip probe, never by `$33` 127. The file service checks nothing else (no 24 MB sample limit, no format check). There is **no general delete** in normal mode: only the `remove` op (deletes a plug and its sample). The device **keeps `settings/patch.json`** after the import, so an identical re-push is skipped and **not re-imported**: add a changing field (op-free adds `"nonce"`) [code].
+Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip probe, never by `$33` 127. The file service checks nothing else (no 24 MB sample limit, no format check). There is **no general delete** in normal mode: only the `remove` op (deletes a plug and its sample). The device **keeps `settings/patch.json`** after the import, so an identical re-push is skipped and **not re-imported**: add a changing field (e.g. `"nonce"`) [code].
 
 ## `syncjob.json`
 
@@ -103,7 +103,7 @@ Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip
 ]}
 ```
 
-`fileId` = crc32(lowercase path) (real values above), `crc` = crc32 of the bytes, `size` in bytes (example values). Order matters (finalise runs in this order): engine before `patch.json` before the slot map. op-free writes sorted keys, compact separators.
+`fileId` = crc32(lowercase path) (real values above), `crc` = crc32 of the bytes, `size` in bytes (example values). Order matters (finalise runs in this order): engine before `patch.json` before the slot map.
 
 | Op | Effect |
 |---|---|
@@ -142,7 +142,7 @@ The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags
 | Task | Sync job / steps |
 |---|---|
 | Install an engine | back up ids 0/1 → `[engines/<n>.engine, settings/patch.json, (settings/slotConfiguration.json)]` → read 0/1 back, check plug, engine definition, slots → on mismatch push the backed-up slot map |
-| Assign / move / restore slots | push only `settings/slotConfiguration.json`; read back id 0; compare. op-free never writes `plugs.json` directly |
+| Assign / move / restore slots | push only `settings/slotConfiguration.json`; read back id 0; compare. Never write `plugs.json` directly |
 | Remove a plug | `{"operation":"remove","plugId":N}` (+ a slot map without it); refuse flag-2 plugs and packs zoon did not write |
 | Prove an unreadable file landed | push it, then push the identical file again: it must be **skipped** |
 | Write a project | see [content.md § Project files](content.md#project-files) |
@@ -151,7 +151,7 @@ The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags
 
 - The device **checks only the CRC of the inflated data**: any valid zlib/deflate stream installs (browser `CompressionStream('deflate')` is fine for uploads).
 - Received parts may carry **trailing bytes after the zlib stream**; Python ignores them, `DecompressionStream` rejects them. Use an inflater that stops at the stream end.
-- op-free hand-wrote zlib only to make frames byte-identical to Python for shared test vectors (Chromium's zlib differs on most 200-byte parts), not because the device needs it.
+- Frames need not be byte-identical to another zlib's (Chromium's differs from Python's on most 200-byte parts): the device doesn't need it.
 
 ## StateSync
 
@@ -159,7 +159,7 @@ The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, 
 
 | Msg | TE's name | Size | Content |
 |---|---|---|---|
-| `$00` → `$01` | hello / connection reply | 3 | `u16 BE id, u8 protocol` (6); the master's heartbeat is the same message. Hello every 1 s; the session ends ~5–6.25 s after the last one (op-free waits 6.5 s). The first hello of a session brings the opening burst |
+| `$00` → `$01` | hello / connection reply | 3 | `u16 BE id, u8 protocol` (6); the master's heartbeat is the same message. Hello every 1 s; the session ends ~5–6.25 s after the last one (zoon waits 6.5 s, `STATE_EXPIRY`). The first hello of a session brings the opening burst |
 | `$02` | state change | var. | Deltas (pattern changes, parameter changes, clear/copy/rotate step, track, pattern) the OP-Z sends on every edit; ignored when sent to it |
 | `$03` | PlayState | 2 | byte 1 low nibble = the active track, bit 4 a sequencer flag (playing [inferred]); byte 0 a per-track value of that track [code app] |
 | `$04` | SynthState | 4 | Bit field of synth UI settings (input monitoring at bit 22, among others; not decoded further) [code app] |

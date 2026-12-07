@@ -87,4 +87,4 @@ Tests ([tests/](tests/)): `keys` (every key as voiced, octave presses, notes pas
 
 `onNoteOn` maps the note to a key (its row of the kit) and an octave (±12 semitones), lays out the drum envelope (`opz_ahd_layout`, with the key's exponential as the per-sample coefficient) and derives the block ahead of the first render. `render` re-derives what moved (P1 and the tuning: the pitch; P2: the family's two waypoints around the knob, then the sweeps, the transient and the chain) and runs thump's stages (body with optional FM, transient, drive and folder, destruction, tone and clean, output), each a small loop run only when it does something.
 
-Our own DSP: no teenage engineering code or data. P1's mapping is TE's drum sampler's as op-free read it (`research/samples.md` §8). Shapers from [opz_shape.h](../../../sdk/include/opz_shape.h).
+Our own DSP: no teenage engineering code or data. P1's mapping is TE's drum sampler's. Shapers from [opz_shape.h](../../../sdk/include/opz_shape.h).

@@ -2,7 +2,7 @@
  * StateSync, minimal and read-only: which project and pattern are active, and which OS the OP-Z runs. The first `$00`
  * hello of a StateSync session makes the OP-Z send `$01`, then its opening burst: `$11` (serial and OS version), `$07`
  * (TE's ChainState: byte 17 = project × 16 + pattern, byte 19 = project), `$0C` and part 0 of the active project's
- * pattern bank (firmware 1.2.45; initially mapped in op-free research/patterns.md §5).
+ * pattern bank (firmware 1.2.45).
  *
  * Nothing is written and the bank is not acked; initial hardware research observed the same behavior: the
  * OP-Z ends the session about 5 s after the last hello. A session still live from an earlier hello sends no new

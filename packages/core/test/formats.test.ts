@@ -156,7 +156,7 @@ describe("settings", () => {
     // zoon's: a zoon plug id in a zoon slot, retired or test engines included
     expect(unknownEngines(withEngine("engines/supersaw.engine", 26, 62900))).toEqual([]);
     expect(unknownEngines(withEngine("engines/host_probe.engine", 58, 62901))).toEqual([]);
-    // op-free's id range, a zoon id outside zoon's slots, a TE engine moved, an engine no plug plays
+    // another tool's id range, a zoon id outside zoon's slots, a TE engine moved, an engine no plug plays
     const unknown = [
       withEngine("engines/dub.engine", 30, 61000),
       withEngine("engines/odd.engine", 95, 62950),
@@ -169,9 +169,9 @@ describe("settings", () => {
       plugs: [...new Set([...all.plugs, ...p.plugs])],
     }));
     expect(unknownEnginesProblem(many)).toBe(
-      "This OP-Z has engines zoon doesn't know (dub, odd, ep and 1 more), from op-free or another tool. Their memory " +
-        "slots can clash with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory " +
-        "reset it before using zoon.",
+      "This OP-Z has engines zoon doesn't know (dub, odd, ep and 1 more), from another tool. Their memory slots can " +
+        "clash with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory reset it " +
+        "before using zoon.",
     );
   });
 

@@ -1,5 +1,5 @@
 /**
- * Conformance with the copied op-free transcripts (test/vectors/, see README there). The device side of each
+ * Conformance with the recorded transcripts (test/vectors/, see README there). The device side of each
  * file-service transcript is replayed against zoon's FileSession: a recorded device frame is released once the host
  * has sent the same significant frames that preceded it (adverts, requests, file parts, closes, sync-active changes;
  * keep-alive counts and timing may differ). Host file parts are compared after inflating (fflate compresses
@@ -238,7 +238,7 @@ const PATHS = ["settings/slotConfiguration.json", "settings/plugs.json", "engine
 const pathOf = (fid: number) =>
   fid === 0 ? PATHS[0] : fid === 1 ? PATHS[1] : PATHS.find((p) => crc32(utf8(p.toLowerCase())) === fid)!;
 
-describe("op-free vectors: every recorded frame", () => {
+describe("recorded vectors: every recorded frame", () => {
   it("decodes and re-encodes byte for byte", () => {
     let n = 0;
     for (const name of [...FILE_SERVICE, "watch"]) {
@@ -255,7 +255,7 @@ describe("op-free vectors: every recorded frame", () => {
   });
 });
 
-describe("op-free vectors: FileSession replays the recorded device", () => {
+describe("recorded vectors: FileSession replays the recorded device", () => {
   for (const name of FILE_SERVICE) {
     it(name, async () => {
       const v = load<Vector>(name);
@@ -292,7 +292,7 @@ describe("op-free vectors: FileSession replays the recorded device", () => {
   }
 });
 
-describe("op-free vectors: formats", () => {
+describe("recorded vectors: formats", () => {
   it("reads the recorded play state (project 9, pattern 3)", () => {
     const v = load<Vector>("watch");
     const raw = v.events.find((e) => "recv" in e && e.recv?.startsWith("f000207601070"));
@@ -306,7 +306,7 @@ describe("op-free vectors: formats", () => {
     expect(await sha256Hex(defaultGlobal())).toBe(v.default_global_sha256);
   });
 
-  it("refuses the preset stores op-free refused and reads the others", () => {
+  it("refuses the preset stores the recorder refused and reads the others", () => {
     type Sparse = { size: number; runs: [number, string][] };
     const expand = (s: Sparse) => {
       const out = new Uint8Array(s.size);

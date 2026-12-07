@@ -1,6 +1,5 @@
 /**
- * The OP-Z's file service over SysEx (normal mode), the host side. Independent implementation of the documented
- * hardware flow, initially informed by op-free's tests (`core/src/session.ts`, `fileprotocol.ts`).
+ * The OP-Z's file service over SysEx (normal mode), the host side.
  *
  *     open:  host $00 hello (protocol 6) + $51 advertise (again every 1.5 s)  ->  OP-Z $34 (client id, state CRC)
  *     pull:  host $52 (sync-active 0), $35 request (file id, first part)  ->  OP-Z $53 parts, auto-advancing;
