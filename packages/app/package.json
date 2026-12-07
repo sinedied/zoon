@@ -4,7 +4,7 @@
   "private": true,
   "description": "zoon web app: OP-Z backup, restore and sounds, built as one offline HTML file",
   "type": "module",
-  "license": "GPL-3.0-only",
+  "license": "GPL-3.0-or-later",
   "exports": {
     "./state/*": "./src/state/*",
     "./styles/*": "./src/styles/*",

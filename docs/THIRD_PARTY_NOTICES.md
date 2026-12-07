@@ -1,6 +1,6 @@
 # Third-party notices
 
-zoon is licensed under the GNU General Public License v3.0 only ([LICENSE](../LICENSE)). It includes code and data from the projects below, under their own licenses.
+zoon is licensed under the GNU General Public License v3.0 or later ([LICENSE](../LICENSE)). It includes code and data from the projects below, under their own licenses.
 
 ## op-free
 

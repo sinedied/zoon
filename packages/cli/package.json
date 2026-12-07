@@ -4,7 +4,7 @@
   "private": true,
   "description": "zoon dev CLI: engines (new, sim, build, verify, crash check, cycles, catalog), the OP-Z's live log and firmware dumps",
   "type": "module",
-  "license": "GPL-3.0-only",
+  "license": "GPL-3.0-or-later",
   "bin": {
     "opz": "./src/cli.ts"
   },

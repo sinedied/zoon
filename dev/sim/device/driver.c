@@ -16,7 +16,7 @@
  *
  * Output, one line each through the simulator's write call: M (initModule), C (case starts), F (finding),
  * T/U (renders on half-written states begin/end), R (case results), K (stack and scratch high-water marks), D (done),
- * E (fatal). GPL-3.0-only licence.
+ * E (fatal). GPL-3.0-or-later licence.
  */
 #include "opz_engine.h"
 

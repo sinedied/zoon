@@ -6,7 +6,7 @@
  * stereo Q31. The same header compiles for the Blackfin (bfin-elf-gcc, __bfin__) and for the host simulator
  * (dev/sim); its fixed-point helpers give the same bits on both. The ABI in prose: dev/sdk/README.md.
  *
- * GPL-3.0-only licence. Our own description of the interface; no teenage engineering code.
+ * GPL-3.0-or-later licence. Our own description of the interface; no teenage engineering code.
  */
 #ifndef OPZ_ENGINE_H
 #define OPZ_ENGINE_H

@@ -31,7 +31,7 @@
  * The row is not checked: keep it below OPZ_TABLE_<NAME>_ROWS (render() can run while onNoteOn is half done). Read
  * tables per note or per block, as tweaks.
  *
- * GPL-3.0-only licence.
+ * GPL-3.0-or-later licence.
  */
 #ifndef OPZ_TWEAK_H
 #define OPZ_TWEAK_H

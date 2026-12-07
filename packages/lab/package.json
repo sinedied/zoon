@@ -4,7 +4,7 @@
   "private": true,
   "description": "zoon engine lab: play and tune an OP-Z engine (its WebAssembly build with the host model) in the browser",
   "type": "module",
-  "license": "GPL-3.0-only",
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "dev": "vite --configLoader runner",
     "typecheck": "tsc -p .",

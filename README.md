@@ -9,7 +9,7 @@
 
 **New life for your OP-Z.**
 
-[![Ko-fi](https://img.shields.io/badge/ko--fi-support-f6c700?style=flat-square&labelColor=3a3b3f&logo=kofi&logoColor=white)](https://ko-fi.com/sinedied) [![Engines](https://img.shields.io/badge/engines-15-e8392c?style=flat-square&labelColor=3a3b3f)](https://sinedied.github.io/zoon/#/engines) [![CI](https://img.shields.io/github/actions/workflow/status/sinedied/zoon/ci.yml?branch=main&style=flat-square&labelColor=3a3b3f&label=ci)](https://github.com/sinedied/zoon/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-GPL--3.0--only-3b7cf0?style=flat-square&labelColor=3a3b3f)](LICENSE)
+[![Ko-fi](https://img.shields.io/badge/ko--fi-support-f6c700?style=flat-square&labelColor=3a3b3f&logo=kofi&logoColor=white)](https://ko-fi.com/sinedied) [![Engines](https://img.shields.io/badge/engines-15-e8392c?style=flat-square&labelColor=3a3b3f)](https://sinedied.github.io/zoon/#/engines) [![CI](https://img.shields.io/github/actions/workflow/status/sinedied/zoon/ci.yml?branch=main&style=flat-square&labelColor=3a3b3f&label=ci)](https://github.com/sinedied/zoon/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-3b7cf0?style=flat-square&labelColor=3a3b3f)](LICENSE)
 
 ⭐ If you like zoon, star it on GitHub, and support it on [GitHub Sponsors](https://github.com/sponsors/sinedied) or [Ko-fi](https://ko-fi.com/sinedied).
 
