@@ -58,7 +58,7 @@ function docStyle(m: { summary?: string; doc?: Doc }): string[] {
       if (z.name && z.name.split(/\s+/).length > 2) w.push(`${where}.zones: "${z.name}"; one or two words`);
   }
   const keyText = doc.keys ? doc.keys.text : undefined;
-  if (keyText) w.push(...styleOf("doc.keys.text", keyText, true, 3));   /* a key map may name its pages: one more */
+  if (keyText) w.push(...styleOf("doc.keys.text", keyText, true, 3)); /* a key map may name its pages: one more */
   if (doc.notes?.length) w.push(`doc.notes: ${doc.notes.length}; keep only what a row can't hold`);
   doc.notes?.forEach((n, i) => {
     if (n.text) w.push(...styleOf(`doc.notes[${i}].text`, n.text, false));
