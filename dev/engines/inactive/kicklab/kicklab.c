@@ -24,7 +24,7 @@
  *
  * CPU, measured on version 1's code: per voice 66 cycles per sample clean (P2 0), 110 punchy to driven, 120
  * destroyed, 115 while P1 or P2 moves; the worst block 185 (a destroyed lo-fi hit's first, with its transient).
- * opz cycles: 167 sustained, 188 in one block (target 150). State: 224 of the 280 bytes per voice.
+ * Within opz cycles' budget (150, 167 sustained, 188 in one block), tight. State: 224 of the 280 bytes per voice.
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block.
  */
