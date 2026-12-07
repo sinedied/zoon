@@ -1,6 +1,6 @@
 /*
- * push — one-knob upward and downward multiband compression for the OP-Z's master track, after the "OTT" idea:
- * three bands, each squashed from above and lifted from below, so quiet detail comes up and peaks come down.
+ * push — one-knob upward and downward multiband compression for the OP-Z's master track: three bands, each squashed
+ * from above and lifted from below, so quiet detail comes up and peaks come down.
  *
  *   P1     amount  0 = bypass, bit for bit (the mix passes untouched, as through TE's chorus at 0); up to 255 every
  *                  band's gain (compression, lift and make-up, in dB) scales from none to full
@@ -26,13 +26,31 @@
  * one's. A falling one drops at once past ~2 dB above its target (an onset, which masks the step), then ramps the
  * rest as fast as the band's value at the half's edge allows without a click: at once on a quiet band, over 8 frames
  * or over the half on a loud one (versions 3 and 4 dropped at once: on a loud bass, ~20 clicks a second).
- * Two halves keep the band buffers at 512 bytes of stack. Last, on a half whose band peaks and gains can reach the
- * `clip` knee, a third pass rounds the overs off (a soft clip, flat at full scale): the OP-Z is fixed point, an over
- * push clips hard is lost and the master level after it only adds gain.
+ * Two halves keep the band buffers at 512 bytes of stack (752 in all). Last, on a half whose band peaks and gains can
+ * reach the `clip` knee, a third pass rounds the overs off (a soft clip, flat at full scale): the OP-Z is fixed point,
+ * an over push clips hard is lost and the master level after it only adds gain.
+ *
+ * Measured: the hold spans a bass period because a gain riding each cycle distorts it (1.6 % THD on a 40 Hz tone at a
+ * 1 ms hold, none measurable at 30 ms; 0.16 % at P1 255 with version 14's 4 ms hold and attacks); a hit after a quiet
+ * stretch passes at most ~2 dB over its level, for under 0.73 ms. The soft clip keeps 6 dB of headroom in pass 2 and
+ * brings each value over the knee T down by (|v| - T)^2 / 4 (1 - T): untouched under T, a parabola reaching full
+ * scale, flat, at 2 - T (+2.2 dB over at -3 dBFS); a 0 dBFS sine comes out at -0.67 dBFS, and on a busy bounce at P1
+ * 255 about 14 % of halves ran it (version 7's values). P1 0 returns before touching the mix once every gain is back
+ * at 1 (two halves after P1 reaches 0): the mix bit for bit, at almost no cost.
+ *
+ * Tuned for the level push gets on an OP-Z: a unit's USB recording at master level 0, which is what push gets (peaks
+ * -3.4 dBFS, -18.6 dBFS RMS; band peaks per half low -29, mid -19, high -37 dBFS at the median), push's model on it
+ * within ~1.5 dB per band of a recording through push. At P1 255 version 14's values bring that mix 0.9 dB up (-17.7
+ * dBFS RMS), its quietest passages 2 dB and its loudest 0.4 dB, the high band ~3.4 dB, its peaks to full scale (5
+ * samples on the soft clip's flat top; 0.3 % of the samples past it after the master level's x1.75, where the OS
+ * clips). Faster releases (60, 80, 80 ms) lift quiet passages ~4 dB but put 0.6 % past full scale.
  *
  * CPU: TE's chorus costs ~116 cycles per sample on master in every block (dev/docs/cpu.md § Master): every block
- * stays under it. The three passes are Blackfin assembly with C twins that give the same bits; the band code has no
- * branch (a branch costs 5 to 9 cycles). Integers only; per-track data in `state` (OPZ_FX_STATE_BYTES); no pool.
+ * stays under it (`opz cycles`, measured on version 14's code: 96.4 steady, 103.7 at most in a block of the corners,
+ * 111.7 in the worst block, a full-scale input with the plug selected again while playing, 1.7 at P1 0; per sample the
+ * split ~49, the apply ~17, ~33 with the soft clip). The three passes are Blackfin assembly with C twins that give the
+ * same bits; the band code has no branch (a branch costs 5 to 9 cycles). Integers only; per-track data in `state`
+ * (OPZ_FX_STATE_BYTES); no pool.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
