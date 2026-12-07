@@ -14,11 +14,11 @@ compatibility: >-
 
 # OP-Z engine doc and icon
 
-The engines page shows each engine as TE's guide shows its own: an icon, a type line, P1, P2, the knobs that differ and a key map. The format is in `engines/README.md` § The engines page. The user wants it terse: every draft that explained more came back cut.
+The engines page shows each engine as TE's guide shows its own: an icon, a type line, P1, P2, the knobs that differ and a key map. The format is in [references/doc-format.md](references/doc-format.md). The user wants it terse: every draft that explained more came back cut.
 
 ## Doc
 
-1. Learn what each control does from `plug.json` and the engine's `.c` header and code, then read [references/doc-examples.md](references/doc-examples.md) (the user's cuts and the accepted docs).
+1. Learn what each control does from `plug.json` and the engine's `.c` header and code, then read [references/doc-format.md](references/doc-format.md) (the fields and how the page draws them) and [references/doc-examples.md](references/doc-examples.md) (the user's cuts and the accepted docs).
 2. Draft the minimum, then cut it by the rules below.
 3. `node .agents/skills/opz-engine-docs/scripts/check.ts <name>`: no errors. Fix every warning, unless the flagged detail is the one thing that would surprise a player.
 4. Preview at `http://localhost:5190/#/engines/<name>` (`npm run dev` unless port 5190 already answers); the app reads `plug.json` and `icon.svg` live. Notes stay folded until their title is clicked.
