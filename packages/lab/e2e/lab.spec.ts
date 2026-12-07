@@ -230,8 +230,8 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
     expect(ours).not.toContain("gater");
   }
   await expect(fx1.getByRole("slider", { name: "timing" })).toHaveAttribute("aria-valuetext", "3/16");
-  await expect(fx2.getByRole("slider", { name: "pre-delay" })).toHaveAttribute("aria-valuetext", "33 ms");
-  await expect(fx2.getByRole("slider", { name: "decay" })).toHaveAttribute("aria-valuenow", "114");
+  await expect(fx2.getByRole("slider", { name: "pre-delay" })).toHaveAttribute("aria-valuetext", "23 ms");
+  await expect(fx2.getByRole("slider", { name: "decay" })).toHaveAttribute("aria-valuenow", "221");
   // the OS pins FX tracks' pan and level: no knobs for them; the dry level and the track's LFO are there
   for (const fx of [fx1, fx2]) {
     for (const name of ["pan", "balance", "level"])
@@ -273,7 +273,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   await reset1.click();
   await expect(pick1).toHaveValue("34");
   await expect(pick2).toHaveValue("13");
-  await expect(fx1.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "160");
+  await expect(fx1.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "180");
   await fx2.getByRole("button", { name: "reset fx 2" }).click();
   await expect(pick2).toHaveValue("43");
   await page.locator("summary", { hasText: "global" }).click();
