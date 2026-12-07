@@ -2,17 +2,22 @@
  * thump — a tuned kick synth for the OP-Z's drum tracks: the keys play it chromatically, the octave pages pick one of
  * five models, P2 moves it from punch to boom and the release knob is CHARACTER, a four-region drive macro.
  *
- *   keys       24 semitones from F1 (the key_base tweak); octave pages -2..+2 pick the model: 808, 909, punch, fm,
- *              hard (pages beyond play the edge models)
+ *   keys       24 semitones from F1 (the key_base tweak); octave pages -2..+2 pick the model: 808 (a pure sine, a long
+ *              drop), 909 (a high-passed noise click, a snappy sweep), punch (a deep fast sweep, a hard tick), fm (a
+ *              two-operator body, a zap), hard (driven from the start); pages beyond play the edge models
  *   P1         tune: -12 (0) .. +12 (255) semitones, continuous, 0 in a centre detent (124..132)
- *   P2         punch (0: a deep fast sweep, a tight body, more transient) .. boom (255: a long drop, a longer body)
+ *   P2         punch (0: a deep fast sweep, a tight body, more transient) .. the model as voiced (128) .. boom (255: a
+ *              long drop, a longer body)
  *   attack     0..50 ms           decay      20 ms..2 s (P2 shortens or lengthens it)
  *   sustain    hold 0..500 ms     release    CHARACTER: clean (0) > warm (64) > transient noise (128) > fm grit
- *                                            (192) > destroyed (255), one continuous path per model
- *   portamento (hold track + red dial) the transient's length: a tick (0) to a ~60 ms burst (255). Glide does nothing
- *              on a drum track (its pitch is fixed), so the word is free
- *              (.agents/skills/opz-engine/references/extra-params.md, Drum)
+ *                                            (192) > destroyed (255), one continuous path per model, step-lockable
+ *                                            (the LFO can't reach it)
+ *   portamento (hold track + red dial) the transient's length: a tick (0) to a ~60 ms burst (255). Dead on an OP-Z:
+ *              the byte stays 0 on a drum track (.agents/skills/opz-engine/references/extra-params.md, Drum)
  *   velocity   level, the transient's level and the drive (neutral at 100, the sequencer's default)
+ *   level, pan applied here (opz_voice_gains, the level tweak); the output capped 2 dB over the clean body's peak:
+ *              about -11 dBFS at level 200, velocity 100, -7 dBFS at most
+ *   filter, resonance, sends, LFO: the OS's
  *
  * One voice: a sine body with a two-stage exponential pitch sweep (punch, then boom), optionally phase-modulated by a
  * second sine with its own decaying depth and feedback; a transient of a high tick and a filtered noise burst; then
@@ -25,8 +30,12 @@
  * "character" (five waypoints per model at 0, 64, 128, 192 and 255, linear between). Every hit is the same sample for
  * sample: the phases, filters and noise restart at each note.
  *
+ * CPU, measured on version 1's code: per voice 112 .. 116 cycles per sample, 128 while P1 or P2 moves; the worst block
+ * 170, 183 while they move (a fully destroyed hit's first, with the transient and FM). Within opz cycles' budget (150,
+ * 167 sustained, 188 in one block), tight. State: 240 of the 280 bytes per voice.
+ *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and CHARACTER read every
- * block, level, pan and velocity applied here (opz_voice_gains). Our own DSP.
+ * block, level, pan and velocity applied here (opz_voice_gains).
  */
 #include "opz_dsp.h"
 #include "opz_dsp.h"
