@@ -13,4 +13,4 @@ about: Report a problem or suggest an improvement to zoon.
 
 ## Context
 
-<!-- Optional: screenshots, relevant logs, browser/OS, USB or Bluetooth, OP-Z firmware, and engine name/version. Include only what applies. Don't attach firmware, keys, or private backups. -->
+<!-- Optional: screenshots, relevant logs, browser/OS, USB or Bluetooth, OP-Z firmware, and engine name/version. Include only what applies. Don't attach firmware, or keys. You can include backups if you're okay with sharing them. -->
