@@ -24,6 +24,14 @@ cost more on the device. Filled for the tape track, the effects, the master trac
   moving, a key fading). Effects play every FX key with the knobs moving, a long random walk of P1, P2 and keys,
   the input going silent long enough to sleep and coming back, and the OS's LFO and word streams; `--define` times a
   diagnostic build. With these cases `rebound`'s worst block reads 122 (104 before).
+- **Device estimate** (the code cache): the simulator runs every block on a warm cache, the OP-Z doesn't: the
+  instruments and the OS evict an effect's code between its blocks. `buffer` v11 timed one block on a unit cold
+  (~200 cycles per sample) and warm (~100): **~0.73 cycles per sample per distinct 32-byte line of code** the block
+  runs [proven on a unit, 2026-12-06]. So a block costs about its simulated cycles + 0.75 × its distinct code lines
+  (traced in the device bench: `bfin-elf-run --trace-insn`, the lines each `renderFX` call runs), read on each key's
+  worst block over its cases. A line of straight per-block code costs what an instruction in the per-sample loop
+  does: keep a block's code short, rare paths out of line (`cold`), an effect's start apart from its note's
+  handling. `opz cycles` doesn't count lines yet.
 - **Pool traffic** (effects, in `opz cycles`): the simulator times no memory, and an effect's `memRequest` pool is in
   the OP-Z's external memory. The engine's C, built natively with every load and store counted, gives the accesses
   and distinct 32-byte lines in the pool per block at its costliest key ([Effects' memory](#effects-memory)).
@@ -58,7 +66,7 @@ cost more on the device. Filled for the tape track, the effects, the master trac
 | `chorus2` on tape | TE | ~74 | estimate | |
 | [`gater`](../../engines/gater/README.md) v18 | zoon | ~31 passing, ducking or a gate open, ~20 resting closed; a few more on its edges and curves, 70 max (P1 and P2 at random, the keys changing); a 1/128 tremolo at 400 BPM ~96, 105 max | `opz cycles` (the tremolo: every note forced to it, a diagnostic define) | v6 was ~63 / 156: 32 × 32 multiplies (six instructions each) per sample, since v7 one 16-bit gain per sample in asm |
 | [`grit`](../engines/inactive/grit/README.md) | zoon | ~210–290 by type (fuzz the most), 32 off | `opz cycles` | measured before this review; not yet optimised for tape |
-| [`buffer`](../../engines/buffer/README.md) | zoon | 11 with no effect; 54–149 steady by key at level 200 (tape stop 54, gater 57, retrigger 57, delay 67–99, comb 106–110, distortion 109–145 by model, filter 107–133, freq shifter 134–149; about 7 less at level 255), 175 in its worst block, also with every parameter word jumping 0 ↔ max each block (the freq shifter) | `opz cycles`, each key forced | frames as 2 × 16 vectors (both channels per instruction); loops walk pointers (GCC's indexing of stack arrays recomputes the address before each access); per-sample ramps step as vectors, not scalars splatted each sample (the comb 121 → 92: fewer live registers); the RAT's filter and the state-variable filter are asm hardware loops; a block where nothing moves takes a lean path (the delays walk their lines in pointer runs split at the wrap: 97–124 → 55–86); the return's crossfades read a table of the six ramps they can take (a switch 174 → 144); v6's limiter (the input's and the effect's block peaks: hardware loops of three and two bundles a frame, the loads and stores beside the ALU) and the blend through one clip (a second soft clip below level 255) cost ~12, the moving coefficients step as Q15 vectors (cheaper than v5's Q31 ramps) |
+| [`buffer`](../../engines/buffer/README.md) v13 | zoon | **simulated + the cold code cache: 156–199 in each key's worst block**, 138–196 in its median one (v8: up to 321, the distortion; 309 the reverser); simulated alone 9.9 with no effect, 61–96 a key's mean, 72–114 its worst block | `opz cycles` and the device estimate, each key (each distortion model) forced | v8 counted only simulated cycles (54–149 steady, 175 worst) and froze units ([Q-buffer](open-questions.md)): its costliest blocks ran 150–200 code lines. v13: the effects' loops in Blackfin assembly with C versions that render the same bits (two playheads in circular addressing with a smoothstep table, fused grain pairs, the echoes' taps, the filter's two channels in one loop, the freq shifter's Hilbert pair in 34 cycles, the distortion's models, lofi); rare paths `cold` and out of line; a block runs a note's handling or an effect's start, never both (an effect starts the block after its note); the return's mix coefficients as Q15 vectors, the fade one kernel; the trim cached per note; a hardware division (`DIVS`/`DIVQ`, one line) for the limiter and the filter. The RAT's filter in 16-bit lanes (32 bits: 234). 196-byte state, 972-byte stack |
 | [`orbit`](../../engines/orbit/README.md) v7 | zoon | steady (with feedback) / worst block: chorus and vibrato 80 / 88, doubler and wide chorus 131 / 131, ensemble and chorale 162 / 181, flangers 78 (124) / 132, through-zero 90 (128) / 148, phaser 2 92 (144) / 154, phaser 4 150 (181) / 181; drifting 2–3 more (worst 184); off 17. Retrig and gate about the same | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6); v3 (4 stages at most, a 32 × 16 multiply per stage) 154 / 248 (phaser 4); v4, the same bits: unrolled 2- and 4-stage chains, accumulator mixes and a few asm multiplies; v5 the play modes (loop 12–14 more, gone in v6: the tape's dial has three modes); v6 the key map and drift (phaser 4 steady 128 → 150: GCC's registers, the variant whose worst block is lowest) |
 
 **Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464), `fdnreverb`
@@ -114,7 +122,7 @@ and those `init` writes; over 16 KB in a block fails the command.
 | Engine | Accesses / lines per block | What sits in the pool |
 |---|---|---|
 | `gater` v7 | 0 / 0 | no pool |
-| `buffer` | 64 / 8 | its tape ring and echo line (key 0: barely touched) |
+| `buffer` | 70 / 9 | its tape ring and echo line (key 0: barely touched) |
 | `rebound` v12 | 384 / 17 (0.5 KB), key 11 | its two delay lines |
 | `orbit` v7 | 1,408 / 18 (0.6 KB), key 23 | its delay lines |
 | `space` v11 | 6,023 / 386 (12.1 KB), key 10; 6,368 / 424 at most | its lines, plus its control record (932 B), per-block scratch (2,192 B) and tables (4,160 B): ~2,600 of the accesses |
