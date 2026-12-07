@@ -23,10 +23,13 @@ import {
   KEYBOARD,
   KEYS,
   keyboardLegend,
+  keyCaps,
   keyNote,
+  learnKey,
   noteKey,
   noteName,
   OCTAVE_KEYS,
+  readLayoutMap,
   WHITE_KEYS,
 } from "../src/play/keys.ts";
 import { ENCODER_SHARE, encoderX, WHITE_COL } from "../src/play/layout.ts";
@@ -406,6 +409,45 @@ describe("keys", () => {
       "'",
     ]);
     expect(keyboardLegend(23)).toBe("");
+  });
+
+  it("names the keys on the user's layout from the ones seen", () => {
+    const pick = (caps: Record<string, string>) => ["KeyA", "Quote", "KeyZ", "KeyX"].map((c) => caps[c]);
+    expect(pick(keyCaps())).toEqual(["a", "'", "z", "x"]);
+    expect(pick(keyCaps({ KeyA: "q" }))).toEqual(["q", "ù", "w", "x"]);
+    expect(pick(keyCaps({ KeyY: "z" }))).toEqual(["a", "ä", "y", "x"]);
+    // a layout none of the table knows: the keys seen, QWERTY for the rest
+    expect(pick(keyCaps({ KeyA: "é" }))).toEqual(["é", "'", "z", "x"]);
+    expect(keyboardLegend(0, keyCaps({ KeyA: "q" }))).toBe("q");
+  });
+
+  it("learns a key from an unshifted press, and starts over on another layout", () => {
+    expect(learnKey({}, "KeyA", "Q")).toEqual({ KeyA: "q" });
+    expect(learnKey({ KeyA: "q" }, "KeyA", "q")).toBeNull();
+    expect(learnKey({ KeyA: "q", KeyW: "z" }, "KeyA", "a")).toEqual({ KeyA: "a" });
+    for (const [code, key] of [
+      ["BracketLeft", "Dead"],
+      ["Space", " "],
+      ["Digit1", "&"],
+    ])
+      expect(learnKey({}, code!, key!), code).toBeNull();
+  });
+
+  it("reads the layout map where the browser has one", async () => {
+    const map = new Map([
+      ["KeyA", "q"],
+      ["Quote", "ù"],
+      ["KeyT", "t"],
+    ]);
+    expect(await readLayoutMap({ getLayoutMap: async () => map })).toEqual({ KeyA: "q", Quote: "ù" });
+    expect(await readLayoutMap(undefined)).toBeNull();
+    expect(
+      await readLayoutMap({
+        getLayoutMap: async () => {
+          throw new Error("not allowed in a frame");
+        },
+      }),
+    ).toBeNull();
   });
 
   it("puts 14 white keys on the bottom row and the 10 numbered black keys on the seams between them", () => {

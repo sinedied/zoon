@@ -100,10 +100,64 @@ export function keyVelocity(shift: boolean): number | undefined {
 /** Octave down / up keys (Z, X), as the OP-Z's − and + keys. */
 export const OCTAVE_KEYS: Readonly<Record<string, -1 | 1>> = { KeyZ: -1, KeyX: 1 };
 
-const CODE_CHARS: Readonly<Record<string, string>> = { Semicolon: ";", Quote: "'", BracketLeft: "[" };
+/** What the computer keys that play print on a keyboard, lowercase, by KeyboardEvent.code. */
+export type KeyCaps = Readonly<Record<string, string>>;
+
+const PLAYER_CODES = [...Object.keys(KEYBOARD), ...Object.keys(OCTAVE_KEYS)];
+
+const layout = (caps: string): KeyCaps => Object.fromEntries([...caps].map((cap, i) => [PLAYER_CODES[i]!, cap]));
+
+/** The player's keys on the common layouts, in KEYBOARD then OCTAVE_KEYS order (AZERTY's ^ is a dead key). */
+export const KEY_LAYOUTS = {
+  qwerty: layout("awsedrfgyhujkolp;['zx"),
+  azerty: layout("qzsedrfgyhujkolpm^ùwx"),
+  qwertz: layout("awsedrfgzhujkolpöüäyx"),
+} as const;
+
+/** Each player key's cap: the one seen on this keyboard, else the layout that agrees best with those (QWERTY on a tie). */
+export function keyCaps(seen: KeyCaps = {}): KeyCaps {
+  let best: KeyCaps = KEY_LAYOUTS.qwerty;
+  let score = 0;
+  for (const caps of Object.values(KEY_LAYOUTS)) {
+    const s = Object.entries(seen).filter(([code, cap]) => caps[code] === cap).length;
+    if (s > score) [best, score] = [caps, s];
+  }
+  return Object.fromEntries(PLAYER_CODES.map((code) => [code, seen[code] ?? best[code]!]));
+}
+
+/**
+ * The caps seen with one more press (its code and unshifted KeyboardEvent.key), or null when it teaches nothing: a key
+ * the player doesn't use, a dead key, space. A cap that differs from the one seen before is another layout: start over.
+ */
+export function learnKey(seen: KeyCaps, code: string, key: string): KeyCaps | null {
+  if (!PLAYER_CODES.includes(code) || [...key].length !== 1 || key === " ") return null;
+  const cap = key.toLowerCase();
+  if (seen[code] === cap) return null;
+  return seen[code] === undefined ? { ...seen, [code]: cap } : { [code]: cap };
+}
+
+/** The Keyboard Map API (navigator.keyboard, Chrome and Edge only). */
+export interface KeyboardMapApi {
+  getLayoutMap(): Promise<{ get(code: string): string | undefined }>;
+}
+
+/** The player keys' caps on this keyboard, from the Keyboard Map API; null without it. */
+export async function readLayoutMap(keyboard: KeyboardMapApi | undefined): Promise<KeyCaps | null> {
+  try {
+    const map = await keyboard?.getLayoutMap();
+    if (!map) return null;
+    const caps = PLAYER_CODES.flatMap((code) => {
+      const cap = map.get(code);
+      return cap && [...cap].length === 1 ? [[code, cap.toLowerCase()] as const] : [];
+    });
+    return caps.length ? Object.fromEntries(caps) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The computer key that plays a key index ("" for the keys out of its reach), for legends and hints. */
-export function keyboardLegend(index: number): string {
-  const code = Object.entries(KEYBOARD).find(([, i]) => i === index)?.[0] ?? "";
-  return CODE_CHARS[code] ?? code.replace(/^Key/, "").toLowerCase();
+export function keyboardLegend(index: number, caps: KeyCaps = KEY_LAYOUTS.qwerty): string {
+  const code = Object.entries(KEYBOARD).find(([, i]) => i === index)?.[0];
+  return code ? (caps[code] ?? "") : "";
 }

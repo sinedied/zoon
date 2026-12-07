@@ -1,4 +1,5 @@
 import type { DialView } from "@zoon/app/components/oz-opz.ts";
+import { keycaps } from "@zoon/app/state/keycaps.ts";
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { EngineStatus } from "@zoon/core";
@@ -83,6 +84,7 @@ export class LabApp extends LitElement {
   declare tiny: boolean;
 
   #state = new StoreController(this, store);
+  #caps = new StoreController(this, keycaps.store);
   #narrowQuery = matchMedia(`(max-width: ${NARROW}px)`);
   #tinyQuery = matchMedia(`(max-width: ${TINY}px)`);
 
@@ -591,6 +593,7 @@ export class LabApp extends LitElement {
     addEventListener("keyup", this.#keyup, { capture: true });
     addEventListener("blur", this.#blur);
     addEventListener("pointerdown", this.#firstGesture, { capture: true });
+    void keycaps.read();
   }
 
   disconnectedCallback(): void {
@@ -624,6 +627,7 @@ export class LabApp extends LitElement {
   /** Captured on the window before any control sees it: the playing keys never reach a knob or a select. */
   #keydown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || isTextField(e)) return;
+    if (!e.shiftKey && !e.getModifierState?.("CapsLock")) keycaps.learn(e.code, e.key);
     if (this.#isLoopSpace(e)) {
       e.preventDefault();
       e.stopPropagation();
@@ -841,6 +845,8 @@ export class LabApp extends LitElement {
     const flags = e?.manifest.plug?.flags ?? 0;
     const opts = { p1Bipolar: !!(flags & 0x08), p2Bipolar: !!(flags & 0x10), fx: e?.kind === "fx" };
     const defaults = e ? startBytes(e.presets, e.kind, track) : bytes;
+    const caps = this.#caps.value.caps;
+    const keys = (...codes: string[]) => codes.map((c) => html`<kbd>${(caps[c] ?? "").toUpperCase()}</kbd>`);
     const names = e?.manifest.plug?.parameter_names ?? ["p1", "p2"];
     const dials: DialView[] = [P.p1, P.p2, P.filter, P.resonance].map((i, k) => {
       const v = paramView(i, opts);
@@ -868,9 +874,9 @@ export class LabApp extends LitElement {
         ></oz-opz>
       </section>
       <p class="hint">
-        <kbd>A</kbd>–<kbd>'</kbd> white keys from F, <kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> · <kbd>Y</kbd><kbd>U</kbd> ·
-        <kbd>O</kbd><kbd>P</kbd><kbd>[</kbd> black keys, <kbd>Shift</kbd> + key velocity 127, <kbd>Z</kbd> <kbd>X</kbd>
-        octave, <kbd>Esc</kbd> all notes off.
+        ${keys("KeyA")}–${keys("Quote")} white keys from F, ${keys("KeyW", "KeyE", "KeyR")} · ${keys("KeyY", "KeyU")} ·
+        ${keys("KeyO", "KeyP", "BracketLeft")} black keys, <kbd>Shift</kbd> + key velocity 127, ${keys("KeyZ")}
+        ${keys("KeyX")} octave, <kbd>Esc</kbd> all notes off.
       </p>
       <lab-rows
         .bytes=${bytes}

@@ -3,6 +3,7 @@
  * back to the defaults.
  */
 
+import type { KeyCaps } from "@zoon/core/play/keys.ts";
 import type { Way } from "./platform.ts";
 
 const UNLOCKED = "zoon:unlocked";
@@ -11,6 +12,7 @@ const DISCLAIMER = "zoon:disclaimer";
 const DISCLAIMER_ACCEPTED = "accepted-2";
 const BACKUP_PROJECTS = "zoon:backup-projects";
 const CONNECT_WAY = "zoon:connect-way";
+const KEY_CAPS = "zoon:key-caps";
 
 /** The code that opens the beta, typed on the intro. */
 export const UNLOCK_CODE = "zoonbeta";
@@ -76,4 +78,18 @@ export function loadConnectWay(storage: KeyValue | undefined = browserStorage())
 
 export function saveConnectWay(way: Way, storage: KeyValue | undefined = browserStorage()): void {
   save(CONNECT_WAY, way, storage);
+}
+
+/** The computer keys' caps seen in this browser (code → cap, state/keycaps.ts), none at first. */
+export function loadKeyCaps(storage: KeyValue | undefined = browserStorage()): KeyCaps {
+  try {
+    const caps = Object.entries(JSON.parse(load(KEY_CAPS, storage) ?? "{}") as object);
+    return Object.fromEntries(caps.filter(([, cap]) => typeof cap === "string" && [...cap].length === 1));
+  } catch {
+    return {};
+  }
+}
+
+export function saveKeyCaps(caps: KeyCaps, storage: KeyValue | undefined = browserStorage()): void {
+  save(KEY_CAPS, JSON.stringify(caps), storage);
 }

@@ -3,6 +3,7 @@ import { TRACK } from "@zoon/core/play/params.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { GROUP_TITLES } from "../services/engine-docs.ts";
 import type { Source } from "../services/player.ts";
+import { keycaps } from "../state/keycaps.ts";
 import { player } from "../state/player.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
@@ -21,11 +22,13 @@ const isTextField = (e: Event) => {
 /**
  * The engines page's player, docked at the bottom of the window while an engine is tried: the engine's name, a line
  * of keyboard help and close, over the OP-Z (oz-opz) that plays it. The computer keyboard plays as in the lab (A to '
- * the white keys, W E R Y U O P [ the black, Z X the octave, shift held: velocity 127), a shift tap turns the page,
- * Caps Lock holds track, Space plays and stops, Esc cuts every note. Fires `player-size` with its height.
+ * the white keys, W E R Y U O P [ the black, Z X the octave, on QWERTY: the same places on any layout, the help
+ * naming its keys; shift held: velocity 127), a shift tap turns the page, Caps Lock holds track, Space plays and
+ * stops, Esc cuts every note. Fires `player-size` with its height.
  */
 export class OzPlayer extends LitElement {
   #state = new StoreController(this, player.store);
+  #caps = new StoreController(this, keycaps.store);
   /** The window's width (the host spans it) picks the OP-Z's layout; the device's height pads the page. */
   #resize = new ResizeObserver(() => {
     player.setCompact(this.clientWidth < COMPACT_BELOW);
@@ -181,6 +184,7 @@ export class OzPlayer extends LitElement {
   #listen(on: boolean): void {
     if (on === this.#listening) return;
     this.#listening = on;
+    if (on) void keycaps.read();
     const method = on ? addEventListener : removeEventListener;
     method("keydown", this.#keydown, { capture: true });
     method("keyup", this.#keyup, { capture: true });
@@ -195,7 +199,9 @@ export class OzPlayer extends LitElement {
 
   #keydown = (e: KeyboardEvent) => {
     if (isTextField(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-    player.setCapsLock(e.getModifierState?.("CapsLock") ?? false);
+    const capsLock = e.getModifierState?.("CapsLock") ?? false;
+    player.setCapsLock(capsLock);
+    if (!e.shiftKey && !capsLock) keycaps.learn(e.code, e.key);
     if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
       if (!e.repeat) player.shiftDown();
       return;
@@ -265,8 +271,10 @@ export class OzPlayer extends LitElement {
   #hint() {
     const setup = player.setup;
     const play = setup?.source !== null || setup?.track === TRACK.tape;
+    const cap = (code: string) => (this.#caps.value.caps[code] ?? "").toUpperCase();
     return html`<span class="hint" aria-hidden="true">
-      <kbd>A</kbd>–<kbd>'</kbd> keys · <kbd>Z</kbd> <kbd>X</kbd> octave · <kbd>shift</kbd> page ·
+      <kbd>${cap("KeyA")}</kbd>–<kbd>${cap("Quote")}</kbd> keys · <kbd>${cap("KeyZ")}</kbd> <kbd>${cap("KeyX")}</kbd>
+      octave · <kbd>shift</kbd> page ·
       <kbd>caps lock</kbd> track${play ? html` · <kbd>space</kbd> play` : nothing}
     </span>`;
   }

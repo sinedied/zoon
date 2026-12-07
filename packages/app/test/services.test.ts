@@ -7,10 +7,12 @@ import {
   loadBackupProjects,
   loadConnectWay,
   loadDisclaimerAccepted,
+  loadKeyCaps,
   loadUnlocked,
   saveBackupProjects,
   saveConnectWay,
   saveDisclaimerAccepted,
+  saveKeyCaps,
   saveUnlocked,
 } from "../src/services/prefs.ts";
 import { backupsToPrune } from "../src/state/app.ts";
@@ -128,6 +130,17 @@ describe("prefs", () => {
     expect(loadConnectWay(storage)).toBe("bluetooth");
     storage.setItem("zoon:connect-way", "wifi");
     expect(loadConnectWay(storage)).toBeNull();
+  });
+
+  it("remembers the keys' caps, dropping what isn't one", () => {
+    const storage = memory();
+    expect(loadKeyCaps(storage)).toEqual({});
+    saveKeyCaps({ KeyA: "q", Quote: "ù" }, storage);
+    expect(loadKeyCaps(storage)).toEqual({ KeyA: "q", Quote: "ù" });
+    storage.setItem("zoon:key-caps", '{"KeyA":"q","KeyW":"Dead","KeyS":3}');
+    expect(loadKeyCaps(storage)).toEqual({ KeyA: "q" });
+    storage.setItem("zoon:key-caps", "not json");
+    expect(loadKeyCaps(storage)).toEqual({});
   });
 
   it("falls back to the defaults when storage is blocked", () => {
