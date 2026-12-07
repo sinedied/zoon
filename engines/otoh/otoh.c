@@ -27,10 +27,10 @@
  * accent; the black keys a full one. The dials are absolute and track-wide, as the 808's.
  *
  * Every sound is synthesized (our own fixed-point DSP, after measurements of TR-808 models): no samples. The cymbal,
- * hats and cowbell play six square oscillators that run free between hits, as the 808's do. A BD or boom hit on a
- * track where a BD or boom is still ringing rings on: the resonator takes the new hit on its swing (its level
- * wanders, as an 808's long kick does) and the older voice glides to the new one's pitch. A closed hat chokes the open
- * hats ringing on its track.
+ * hats and cowbell play six square oscillators that run free between hits, as the 808's do. Every hit swings its
+ * resonator from rest (the 808's ring-on left out: a hit against the ring's phase cancelled the body); a BD or boom
+ * on another key of the track glides the one still ringing to its pitch (the boom page plays as a gliding bass). A
+ * closed hat chokes the open hats ringing on its track.
  *
  * The drum play modes (the note style byte): retrig and mono play one-shots; gate ends each hit at its note-off;
  * loop rolls a held sound at the tempo (the roll tweak: 1/32 by default; a reversed kick on its steps).
@@ -38,6 +38,35 @@
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). The hot loops are Blackfin asm, each with its C
  * twin (the same bits: compare the outHash with OTOH_NO_ASM); the C renders the goldens.
+ *
+ * The bytes each play mode reaches the engine with and the octave pages come from reading the OS's code, not from an
+ * OP-Z: if a mode does nothing on a unit, retrig is what plays. Engines don't see the swing: on a swung step a reversed
+ * kick's click lands a few ms off it. The slot is nearly full (50,704 of 51,200 bytes at version 13), and so is the
+ * voice state (280 of 280 bytes: the compressor's window took the last ones).
+ *
+ * Against the 808 (measured at every knob mark and three accent levels): BD's pitch within 0.5 Hz of its sigh, its
+ * decays within 2-6 %; SD within the 808's own spread (12 noise takes) on 89 of 90 settings; toms and congas: levels
+ * within 0.6 dB, pitch ~10 cents, decays 3-8 %; CP and MA within the spread of 120 808 hits in level, timing and
+ * spectrum; the metal's levels within ~1 dB (the median of hits: the phases differ every hit), decays 2-8 %. Known
+ * deviations: behavioural models, not the circuit (fitted curves and tables; accents between the three measured
+ * levels interpolated); the accent's loudness capped at 4 dB by default (the 808's swings 4 to 14: `accent` 14
+ * restores it); the metal isn't oversampled (its swing VCAs' chopping aliases at about -40 dB in band) and the
+ * cymbal's two high-band paths are one; the rim's accented peaks 5-7 dB under the 808's (its loudness within 0.9 dB);
+ * the toms' noise shaped, not the 808's transistor VCA (it runs on past the 808's 1 s cut-off), their diodes' odd
+ * harmonics (-47 to -56 dB) left out; the cymbal at TONE 0 up to 1.9 dB quiet over its first 100 ms, its -20 dB time
+ * up to 23 % long at high TONE and long decays; BD's attack table from DECAY 5 (at DECAY 0 its first cycles within
+ * -14 dB of the 808's, -20 dB elsewhere). Left out: the ring-on, step ticks, hum, power-on, the unit and trim choices
+ * (one calibration: a late unit, the printed BD DECAY pot).
+ *
+ * CPU (`opz cycles`, measured on version 13's code at Release 64, the compressor; per sound, mean / worst block): BD
+ * 68/122, the boom 69/125, the reversed kicks 94/127, SD 73/122, toms 70/98, congas 61/118, RS 106/146, CL 65/113, CP
+ * 85/120, MA 75/110, CB 69/108, CY 91/137, OH 79/117, CH 78/114. Attack's upper half: CY 103/127 (swelling in
+ * reversed); the loop mode's rolls up to 142 (CY), the drive and the clean 808 under these; page +2 (humanize) about
+ * 6.5 more in a hit's first block (RS 108/153; its roll, compressed, 158). The random soak's costliest render: 180 (a
+ * compressed transient). Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator takes as half
+ * to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at
+ * half an LSB and truncates. Should an OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact
+ * halves (-90 dB).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
