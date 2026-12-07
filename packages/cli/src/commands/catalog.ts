@@ -42,8 +42,8 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
   - icon.svg is there: square, one colour, self-contained (no script, links or images);
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them. Once an engine is copied, it
-redraws the README's engines art (docs/images/engines.svg, engines-dark.svg: packages/app/scripts/make-engines-art.ts)
-from the released engines: commit it with them.
+redraws the README's engines art (docs/images/engines.svg, engines-dark.svg) and sets its engines badge's count, from
+the released engines (packages/app/scripts/make-engines-art.ts): commit them with it.
 
   --list    only report each engine's state (nothing copied)
   --json    print the results as JSON
@@ -223,7 +223,8 @@ export default {
           for (const p of x.problems) console.log(`  ${x.name}: ${p}`);
           for (const w of x.warnings) console.log(`  ${x.name}: warning: ${w}`);
         }
-        if (copied && !art) console.log("README engines art redrawn: docs/images/engines.svg, engines-dark.svg");
+        if (copied && !art)
+          console.log("README engines art redrawn and engines badge counted: docs/images/engines*.svg, README.md");
       }
       if (art) console.error(art);
       return entries.every((x) => x.ready) && !art ? EXIT.ok : EXIT.failed;

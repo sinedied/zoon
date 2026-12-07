@@ -17,7 +17,7 @@ zoon: tools and curated sounds for the teenage engineering OP-Z.
 | `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
 | `dev/engines/inactive/` | Engine source retained without an active slot reservation or default catalog/check inclusion |
 | `docs/icons/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg`; `node packages/app/scripts/make-og.ts` the link preview card (`public/og.png`) from the dark wordmark and engine icons |
-| `docs/images/` | The README's engines art (`engines.svg`, `engines-dark.svg`): the released engines' pills, drawn by `node packages/app/scripts/make-engines-art.ts`, which `opz catalog` runs. A test fails when it's stale |
+| `docs/images/` | The README's engines art (`engines.svg`, `engines-dark.svg`): the released engines by kind, drawn by `node packages/app/scripts/make-engines-art.ts`, which `opz catalog` runs. It also sets the README's engines badge count. A test fails when either is stale |
 | `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine), `opz-engine-docs` (an engine's engines-page doc and icon), `opz-engine-cleanup` (rework an engine's README and source comments to the short card) |
 
 ## Commands

@@ -34,7 +34,7 @@ Engine work needs two more toolchains:
 | [`packages/core/`](../packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
 | [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
-| [`engines/`](../engines/README.md) | zoon's curated engines and their status table: the app embeds the released ones |
+| [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/toolchain/`](toolchain/README.md) | The Blackfin toolchain's setup |
@@ -55,7 +55,7 @@ npm run opz -- cycles engines/wobble       # CPU against the OP-Z's budget
 npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && npm run opz -- catalog engines/wobble
 ```
 
-`opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`, a test fails when they're stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The ABI and the workflow are in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
+`opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`) and its engines badge's count (a test fails when either is stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The ABI and the workflow are in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run lab` opens the [lab](../packages/lab/README.md): the engine's C and zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters ([sdk/README.md](sdk/README.md#tweaks)) get live sliders there and become constants on the device.
 

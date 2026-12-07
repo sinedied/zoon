@@ -1,47 +1,51 @@
 /**
  * Draws the README's engines art, docs/images/engines.svg and engines-dark.svg (GitHub's light and dark themes): the
- * engines page's released engines, in its order, as pills of icon, name and kind, in the app's colours. The text is
- * outlined from the app's Archivo (fontkit), so it reads the same where the font can't load. opz catalog runs it
- * after copying a release. Run: node packages/app/scripts/make-engines-art.ts
+ * engines page's released engines as a spec sheet, a column per kind in its order (its title, its count, a heavy
+ * rule), then each engine's icon and name, in the app's colours. The text is outlined from the app's Archivo
+ * (fontkit), so it reads the same where the font can't load. It also sets the count of the README's engines badge.
+ * opz catalog runs it after copying a release. Run: node packages/app/scripts/make-engines-art.ts
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { EngineGroup } from "@zoon/core";
 import { create, type Font } from "fontkit";
-import { docSections, documented, docView } from "../src/services/engine-docs.ts";
+import { docSections, documented, docView, GROUP_TITLES } from "../src/services/engine-docs.ts";
 import { readCatalog } from "./catalog-plugin.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const FONT = "node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2";
 
 export const ART_FILES = { light: "docs/images/engines.svg", dark: "docs/images/engines-dark.svg" } as const;
+export const README = "README.md";
 export type Theme = keyof typeof ART_FILES;
 
 /** The app's tokens (src/styles/tokens.css); the canvas stays transparent, on GitHub's own background. */
-const THEMES: Record<Theme, { surface: string; rule: string; ink: string; ink3: string }> = {
-  light: { surface: "#f4f4f3", rule: "#c3c5c8", ink: "#111214", ink3: "#5f6268" },
-  dark: { surface: "#151618", rule: "#2b2d31", ink: "#f1f1ef", ink3: "#93969b" },
+const THEMES: Record<Theme, { ink: string; ink3: string; rule: string }> = {
+  light: { ink: "#111214", ink3: "#5f6268", rule: "#c3c5c8" },
+  dark: { ink: "#f1f1ef", ink3: "#93969b", rule: "#2b2d31" },
 };
 
-/** A pill, in px: the icon with `PAD` around it, then the name over the kind, centred on the icon. */
-const COLUMNS = 5;
-const GAP = 10;
-const ICON = 32;
-const PAD = 10;
-const PAD_END = 14;
-const HEIGHT = ICON + 2 * PAD;
-const RADIUS = 10;
-/** The name as the engines page prints it, the kind as the OP-Z's legend (`.label`). */
-const NAME = { id: "n", size: 15, wdth: 87.5, wght: 700, tracking: 0 };
-const KIND = { id: "k", size: 11, wdth: 75, wght: 600, tracking: 0.06 };
-/** The name's baseline to the kind's. */
-const LEADING = 15;
+/** A column, in px: its head (title, count, a 2 px rule), then a row per engine (8 px, the icon, 8 px, a 1 px rule). */
+const COLUMN = 152;
+const GAP = 20;
+const HEAD_BASELINE = 14;
+const HEAD_RULE = 25;
+const HEAD = HEAD_RULE + 2;
+const ICON = 24;
+const ICON_GAP = 10;
+const PAD = 8;
+const ROW = PAD + ICON + PAD + 1;
+/** The kind's title and the names as the engines page prints them, the count as the OP-Z's legend (`.label`). */
+const TITLE = { id: "h", size: 16, wdth: 87.5, wght: 700, tracking: 0 };
+const NAME = { id: "n", size: 14, wdth: 87.5, wght: 700, tracking: 0 };
+const COUNT = { id: "c", size: 11, wdth: 75, wght: 600, tracking: 0.06 };
 
 type Style = typeof NAME;
 
 export interface ArtEngine {
   name: string;
-  kind: string;
+  kind: EngineGroup;
   icon?: string;
 }
 
@@ -119,79 +123,87 @@ function glyphPath(commands: ReadonlyArray<{ command: string; args: number[] }>,
     .join("");
 }
 
-/** An icon as a mask at x, y, as the app draws it: its shapes' alpha, whatever colours the file uses. */
-function iconMask(name: string, svg: string, x: number, y: number): string {
+/**
+ * An icon's shapes at x, y in `ink`: icons are one colour (greys by fill-opacity), so its colours are swapped for the
+ * ink's, as the app's mask draws them (a <mask> would pixelate in Safari).
+ */
+function iconShapes(name: string, svg: string, x: number, y: number, ink: string): string {
   const root = /<svg\b([^>]*)>/.exec(svg)?.[1] ?? "";
   const [minX = 0, minY = 0, size = 120] = (/\sviewBox\s*=\s*["']([^"']+)["']/.exec(root)?.[1] ?? "")
     .trim()
     .split(/[\s,]+/)
     .map(Number);
+  const inked = (attrs: string) => attrs.replace(/\b(fill|stroke)="(?!none")[^"]*"/g, `$1="${ink}"`);
   // the root's own presentation attributes (fill-rule…) still apply to its shapes
-  const inherited = root.replace(/\s(xmlns(:\w+)?|viewBox|width|height|x|y)\s*=\s*("[^"]*"|'[^']*')/g, "").trim();
-  const inner = svg
-    .replace(/^[\s\S]*?<svg[^>]*>/, "")
-    .replace(/<\/svg>\s*$/, "")
-    .replace(/<title>[\s\S]*?<\/title>/g, "")
-    .replace(/\bid="([^"]+)"/g, `id="${name}-$1"`)
-    .replace(/(url\(\s*['"]?#|href="#)/g, `$1${name}-`);
+  const inherited = root.replace(/\s(xmlns(:\w+)?|viewBox|width|height|x|y|fill)\s*=\s*("[^"]*"|'[^']*')/g, "").trim();
+  const inner = inked(
+    svg
+      .replace(/^[\s\S]*?<svg[^>]*>/, "")
+      .replace(/<\/svg>\s*$/, "")
+      .replace(/<title>[\s\S]*?<\/title>/g, "")
+      .replace(/\bid="([^"]+)"/g, `id="${name}-$1"`)
+      .replace(/(url\(\s*['"]?#|href="#)/g, `$1${name}-`),
+  );
   const k = ICON / size;
   const place = `translate(${num(x - minX * k)} ${num(y - minY * k)}) scale(${Number(k.toFixed(6))})`;
-  return `<mask id="icon-${name}" mask-type="alpha" maskUnits="userSpaceOnUse" x="${num(x)}" y="${num(y)}" width="${ICON}" height="${ICON}"><g transform="${place}"${inherited ? ` ${inherited}` : ""}>${inner}</g></mask>`;
+  return `<g transform="${place}" fill="${ink}"${inherited ? ` ${inked(inherited)}` : ""}>${inner}</g>`;
 }
 
-/** The art for `theme`: equal pills, `COLUMNS` to a row, the last row centred. */
+/** The art for `theme`: a column per kind, in the order `engines` come in. */
 export function renderEnginesArt(theme: Theme, engines: readonly ArtEngine[] = artEngines()): string {
   const c = THEMES[theme];
   const text = new Text();
-  const textX = PAD + ICON + PAD;
-  const widest = Math.max(...engines.flatMap((e) => [text.measure(e.name, NAME), text.measure(e.kind, KIND)]));
-  const pill = Math.ceil(textX + widest + PAD_END);
-  const columns = Math.min(COLUMNS, engines.length);
-  const rows = Math.ceil(engines.length / columns);
-  const width = columns * pill + (columns - 1) * GAP;
-  const height = rows * HEIGHT + (rows - 1) * GAP;
-
-  // the name's cap height to the kind's baseline, centred on the pill
+  const kinds: Array<{ kind: EngineGroup; engines: ArtEngine[] }> = [];
+  for (const e of engines) {
+    const last = kinds.at(-1);
+    if (last?.kind === e.kind) last.engines.push(e);
+    else kinds.push({ kind: e.kind, engines: [e] });
+  }
+  const width = kinds.length * COLUMN + (kinds.length - 1) * GAP;
+  const height = HEAD + Math.max(...kinds.map((k) => k.engines.length)) * ROW;
   const name = fontFor(NAME);
-  const cap = (name.capHeight / name.unitsPerEm) * NAME.size;
-  const nameBaseline = (HEIGHT - cap - LEADING) / 2 + cap;
+  // the name's caps centred on the icon
+  const nameBaseline = PAD + ICON / 2 + ((name.capHeight / name.unitsPerEm) * NAME.size) / 2;
 
-  const masks: string[] = [];
-  const pills = engines.map((e, i) => {
-    const row = Math.floor(i / columns);
-    const inRow = Math.min(columns, engines.length - row * columns);
-    const x = (width - (inRow * pill + (inRow - 1) * GAP)) / 2 + (i % columns) * (pill + GAP);
-    const y = row * (HEIGHT + GAP);
-    const iconX = x + PAD;
-    const iconY = y + PAD;
-    let icon: string;
-    if (e.icon) {
-      masks.push(iconMask(e.name, e.icon, iconX, iconY));
-      icon = `<rect x="${num(iconX)}" y="${num(iconY)}" width="${ICON}" height="${ICON}" fill="${c.ink}" mask="url(#icon-${e.name})"/>`;
-    } else {
-      icon = `<rect x="${num(iconX + 0.5)}" y="${num(iconY + 0.5)}" width="${ICON - 1}" height="${ICON - 1}" fill="none" stroke="${c.rule}" stroke-dasharray="3 3"/>`;
-    }
-    return [
-      `<g>`,
-      `<rect x="${num(x + 0.5)}" y="${num(y + 0.5)}" width="${pill - 1}" height="${HEIGHT - 1}" rx="${RADIUS - 0.5}" fill="${c.surface}" stroke="${c.rule}"/>`,
-      icon,
-      `<g fill="${c.ink}">${text.draw(e.name, NAME, x + textX, y + nameBaseline)}</g>`,
-      `<g fill="${c.ink3}">${text.draw(e.kind, KIND, x + textX, y + nameBaseline + LEADING)}</g>`,
-      `</g>`,
-    ].join("");
+  const columns = kinds.map(({ kind, engines: list }, i) => {
+    const x = i * (COLUMN + GAP);
+    const count = String(list.length);
+    const head = [
+      `<g fill="${c.ink}">${text.draw(GROUP_TITLES[kind], TITLE, x, HEAD_BASELINE)}</g>`,
+      `<g fill="${c.ink3}">${text.draw(count, COUNT, x + COLUMN - text.measure(count, COUNT), HEAD_BASELINE)}</g>`,
+      `<rect x="${x}" y="${HEAD_RULE}" width="${COLUMN}" height="2" fill="${c.ink}"/>`,
+    ];
+    const rows = list.map((e, row) => {
+      const y = HEAD + row * ROW;
+      const iconY = y + PAD;
+      const icon = e.icon
+        ? iconShapes(e.name, e.icon, x, iconY, c.ink)
+        : `<rect x="${num(x + 0.5)}" y="${num(iconY + 0.5)}" width="${ICON - 1}" height="${ICON - 1}" fill="none" stroke="${c.rule}" stroke-dasharray="3 3"/>`;
+      return [
+        icon,
+        `<g fill="${c.ink}">${text.draw(e.name, NAME, x + ICON + ICON_GAP, y + nameBaseline)}</g>`,
+        `<rect x="${x}" y="${y + ROW - 1}" width="${COLUMN}" height="1" fill="${c.rule}"/>`,
+      ].join("");
+    });
+    return `<g>${head.join("")}${rows.join("")}</g>`;
   });
 
   const glyphs = [...text.defs].map(([id, d]) => `<path id="${id}" d="${d}"/>`);
-  const list = engines.map((e) => `${e.name} (${e.kind})`).join(", ");
+  const list = kinds.map((k) => `${GROUP_TITLES[k.kind]}: ${k.engines.map((e) => e.name).join(", ")}.`).join(" ");
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="title desc">`,
-    `<title id="title">zoon's engines</title>`,
-    `<desc id="desc">${xml(list)}.</desc>`,
-    `<defs>${glyphs.join("")}${masks.join("")}</defs>`,
-    ...pills,
+    `<title id="title">zoon's engines, by kind</title>`,
+    `<desc id="desc">${xml(list)}</desc>`,
+    `<defs>${glyphs.join("")}</defs>`,
+    ...columns,
     `</svg>`,
     "",
   ].join("\n");
+}
+
+/** `readme` with its engines badge (`img.shields.io/badge/engines-<count>-…`) counting `count` engines. */
+export function withEngineCount(readme: string, count: number): string {
+  return readme.replace(/(img\.shields\.io\/badge\/engines-)\d+-/, `$1${count}-`);
 }
 
 if (import.meta.main) {
@@ -200,5 +212,12 @@ if (import.meta.main) {
     const file = resolve(ROOT, ART_FILES[theme]);
     writeFileSync(file, renderEnginesArt(theme, engines));
     console.log(file);
+  }
+  const readme = resolve(ROOT, README);
+  const text = readFileSync(readme, "utf8");
+  const counted = withEngineCount(text, engines.length);
+  if (counted !== text) {
+    writeFileSync(readme, counted);
+    console.log(readme);
   }
 }
