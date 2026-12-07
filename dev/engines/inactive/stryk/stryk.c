@@ -7,26 +7,30 @@
  *            (dead kick, rimshot, muted tom, conga slap, tin, second tongue, muted cowbell and triangle, gong and plate
  *            edges); octave page -1: hand drums, djembe on keys 1-12 and darbuka on 13-24, one stroke a key (flams
  *            and rolls included); pages -2, +1, +2: one instrument each, chromatic (timpani, marimba, kalimba)
- *   P1       pitch in whole semitones as TE's drum sampler reads it (-32 .. +31, a centre detent), every mode and the
- *            noise together, read every block
+ *   P1       pitch in whole semitones (-32 .. +31, a centre detent), every mode and the noise together, read every
+ *            block
  *   P2       material: 0 the body's own; up, its higher modes ring longer (towards glass), its intervals stretch
  *            (inharmonic, +25 %) and its ring grows (8 x)
- *   filter   strike position (plug flag 0x04: the OS filter is off): 128 the stroke as voiced; down to its middle at
+ *   filter   strike position (the engine's: the OS filter is off): 128 the stroke as voiced; down to its middle at
  *            64, then a hand resting on it (damped) at 0; up to its edge at 192, then the rim (a click, the high modes
  *            up) at 255; the loudness kept
  *   resonance  tension: a hit's pitch starts higher and falls (up to +24 semitones, slower as it rises), on top of the
- *            stroke's own bend
+ *            stroke's own bend; harder hits bend more
  *   attack   the exciter: 0 -> 128 the stroke's own strike to a soft felt mallet (longer contact, darker); 129 -> 255 a
  *            brush to a scrape (a noise burst 1 -> 80 ms that the modes swell with)
  *   decay    0 -> 128 the ring: 0 hand-muted (an eighth), 64 natural, 128 eight times longer; 129 -> 255 reversed: the
  *            hit swells into its strike (each mode at its own rate, the bend and noise backwards) over 1 -> 16 steps
  *            at the tempo, so the strike lands on a step
- *   sustain  dynamics: how much velocity hardens (above 100) or softens (below) the strike
+ *   sustain  dynamics: how much velocity hardens (above 100) or softens (below) the strike, a shorter or longer
+ *            contact; 0: velocity sets the level only
  *   release  otoh's and nioh's dynamics: 0 clean; 1 -> 128 a compressor (threshold 0 -> -24 dB under each hit's peak,
  *            ratio 1 -> 5); 129 -> 191 a warm clip, 192 -> 255 a crunch with the lows kept clean; velocity drives it
- *   portamento (hold track + red dial): humanize, each hit's pitch, level, position, hardness and ring a little off
+ *   portamento (hold track + red dial): humanize, each hit's pitch, level, position, hardness and ring a little off.
+ *            Dead on an OP-Z: the OS keeps the byte at 0 on a drum track (dev/docs/host.md)
  *   note style (play mode): retrig, mono one-shots; gate: the note-off mutes the body (a hand on it); loop: a held key
  *            rolls at the tempo, every stroke added to the ring
+ *   level, pan  applied here (opz_voice_gains, the stroke's level): the main strokes about -22 K-weighted (their
+ *            loudest 100 ms at velocity 127, level 255), every peak under -7 dBFS
  *
  * The modes are sines with their own exponential decays (the impulse response of a struck body's modes), not resonant
  * filters: exact in fixed point at any pitch and length, and cheap. The contact time shapes the strike's spectrum (each
@@ -34,16 +38,34 @@
  * a struck string or bar, used for every shape). Noise goes through one state-variable filter: the stroke's own burst
  * (a click, a slap, a snare's snap), wires that follow the body's ring, and the brush.
  *
- * The sounds are data, in plug.json's tables (dev/sdk/README.md § Tables): "geo" and "wts", each shape's mode
- * intervals and weights; "obj", the bodies; "kit", "hands" and "pages", the strokes each key plays on them. The numbers
- * around them are tweaks.
+ * The sounds are data, in plug.json's tables (dev/sdk/README.md § Tables): "geo", each shape's mode intervals and
+ * weights; "obj", the bodies; "kit" and "hands" (its last three rows the pages'), the strokes each key plays on them.
+ * The numbers around them are tweaks. Every knob is laid out for the OS's fallback bytes too (a drum track picking
+ * stryk without its preset): the kit as voiced, hand-muted, full dynamics, clean.
  *
  * A hit is noted in onNoteOn and started in render (render can run while onNoteOn is half done). The voice ends itself
  * when its modes and noise fall under the silence threshold (or a closed key chokes an open one, or a reversed hit
- * reaches its strike). Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and
- * the filter page read every block, level, pan and velocity applied here (opz_voice_gains). The modes', noise's and
- * dynamics' loops are Blackfin asm with their C twins (the same bits; STRYK_NO_ASM builds the C). Our own DSP; the
- * dynamics are nioh's.
+ * reaches its strike, or after 30 s). Same ground rules as every engine: integers only, no division in the sample
+ * loop, P1, P2 and the filter page read every block, level, pan and velocity applied here (opz_voice_gains). The
+ * modes', noise's and dynamics' loops are Blackfin asm with their C twins (the same bits; STRYK_NO_ASM builds the C).
+ * The dynamics are nioh's.
+ *
+ * Parked: it works and passes its checks (11 scenarios, crashcheck, a soak of a million blocks, the CPU budget in
+ * every case), but its sound needs a voicing pass: the bodies and strokes against each other (the slaps and teks sit
+ * quiet next to the main strokes), the hand page against real djembe and darbuka strokes, and nioh's dynamics against
+ * the modal bodies (the compressor lifts a kick's low body more than nioh's; the warm half barely colours them). Its
+ * 10 KB slot is full (16 bytes left): more voicing needs a bigger one. Never heard on an OP-Z: the filter page on a
+ * drum track, the play modes' bytes and note-offs and octave pages +-2, each degrading safely (retrig plays, the pages
+ * fold); humanize needs another route (otoh's is an octave page).
+ *
+ * CPU, measured on version 1's code (opz cycles, release 255: the drive at its most), within the budget (150, 167
+ * sustained, 188 in one block) in every case: per voice on average over the cases (the highest case's average, the
+ * worst block) the kick 110 (126, 172), the snare (8 modes, noise and wires) 145 (161, 173), the gong 137 (153, 178),
+ * a djembe roll 131 (150, 178), the tom/timpani page 121 (145, 177), a reversed gong 147 (164, 175), the loop mode's
+ * roll on the snare 146 (161, 177), the compressor 141 (157, 166); P1 and P2 sweeping every block the heaviest. A soak
+ * of a million blocks (every knob, mode and steal at random) ran clean, its costliest render 293 (a note set up inside
+ * a stolen voice's, the brush, the reversal and the crunch on). STRYK_FORCE_KEY, _PAGE, _MODE, _DYN and _DECAY (opz
+ * cycles --define) time one case. State: 272 of the 280 bytes per voice.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -276,8 +298,8 @@ COLD static uint32_t shift_inc(uint32_t inc, int32_t semis_q8, uint32_t tune6)
     return mulsat(inc, mulu(exp2q(x), tune6));
 }
 
-/* P1 as TE's drum sampler reads it, in semitones: byte 0..123 -> -32..-1 (four bytes each), 124..132 -> 0 (the
- * centre detent), 133..255 -> +1..+31. */
+/* P1 in semitones: byte 0..123 -> -32..-1 (four bytes each), 124..132 -> 0 (the centre detent), 133..255 ->
+ * +1..+31. */
 COLD static int32_t p1_semis(uint32_t p1)
 {
     int32_t b = (int32_t)((p1 >> 23) & 0xffu);
