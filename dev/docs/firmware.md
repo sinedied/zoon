@@ -2,7 +2,7 @@
 
 The update package, update mode and its console, how to dump **your own** firmware, the map of the OS for CFW work, and the CFW plan. Labels: [README](README.md#evidence-labels).
 
-**Hard rule:** zoon never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/firmware-dump/` except its README out of git.
+**Hard rule:** zoon never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/dump/` except its README out of git.
 
 ## The `.zfw` update package
 
@@ -70,7 +70,7 @@ Names are stored **with no length check**: > 63 bytes overruns the following fie
 
 ## Dumping your firmware (`opz firmware`)
 
-zoon's dev CLI (`packages/cli/src/commands/firmware.ts`). Output goes only to the git-ignored `dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
+zoon's dev CLI (`packages/cli/src/commands/firmware.ts`). Output goes only to the git-ignored `dev/dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
 
 ```bash
 npm run opz -- firmware decrypt <file.zfw> --key-file <file> [--check] [--allow-unknown] [--force] [--out DIR]
@@ -85,7 +85,7 @@ npm run opz -- firmware frames
 - Key file: **32 raw bytes, or 64 hex digits on the first line**. The key is **never printed** or logged.
 - Checks the package size + SHA-256 against the known versions (above); stops otherwise unless `--allow-unknown` (says so). `--info` prints the header without a key.
 - Decrypts as above, checks **every ZIP entry's CRC-32** and, for a known version, the SHA-256 of `opz.ldr`.
-- Writes the raw `.zip`, the extracted tree and `dump.json` (version, source hashes, SHA-256 per file) to `dev/firmware-dump/<version>/zfw/`; overwrites only with `--force`. `--check` decrypts and checks, writes nothing.
+- Writes the raw `.zip`, the extracted tree and `dump.json` (version, source hashes, SHA-256 per file) to `dev/dump/<version>/zfw/`; overwrites only with `--force`. `--check` decrypts and checks, writes nothing.
 
 **`read`** (update mode, no key):
 
@@ -93,13 +93,13 @@ npm run opz -- firmware frames
 - Practice (H-U1): a warm-up ping (the first frame after opening the port may be lost), then a ping that must be answered before anything else; stats before and after (the page-write counter must not move); the listing to check names and sizes first.
 - Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. Timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
 - `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`; refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the listing. **Untested beyond `os.ldr`.**
-- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json` (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`. An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
+- Writes to `dev/dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json` (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/dump/console/<UTC time>/`. An unknown `.zfw` (`--allow-unknown`) goes to `dev/dump/unknown/zfw/`.
 
 ## TE's Android app (host-side reference)
 
 TE's OP-Z app for Android (1.3.3, `com.teenageengineering.te012`) is a Unity build whose native plugin `libSnakePlugin.so` (ARM64) is the OS's own C++ source built for the phone, with **exported, demangled-able symbols**: the file-service host, StateSync, the MIDI/serial command handlers, the sequencer state structs, the audio chain (`Synth`, `Voice`, `Lfo`, track filter, `Compressor`, `FxManager`, `TapeTwo`) and 25 of TE's engines. Its Java side (`classes.dex`) holds the BLE-MIDI layer. It is the reference for host behaviour where the device code has no names; the device code stays the reference for exact numbers (the phone build emulates Blackfin fractional arithmetic in C). Findings from it are labelled `[code app …]`.
 
-Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the git-ignored `dev/firmware-dump/android-1.3.3/`:
+Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the git-ignored `dev/dump/android-1.3.3/`:
 
 | Path | What |
 |---|---|
@@ -111,7 +111,7 @@ Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the gi
 | `out/` | decompiled C, Cpp2IL's C# signatures (`cs/`), jadx's Java (`java/`) |
 
 ```bash
-cd dev/firmware-dump/android-1.3.3
+cd dev/dump/android-1.3.3
 unzip -j <xapk> config.arm64_v8a.apk com.teenageengineering.te012.apk
 unzip -j config.arm64_v8a.apk lib/arm64-v8a/libSnakePlugin.so lib/arm64-v8a/libil2cpp.so -d lib
 unzip -j com.teenageengineering.te012.apk classes.dex assets/bin/Data/Managed/Metadata/global-metadata.dat -d lib
@@ -143,7 +143,7 @@ Results (December 2026; zoon's `supasaw` on lead, the same 18 bytes in both, mix
 
 **Go**: it is a working local reference for the OS's chain and TE's engines, near bit-exact where the ARM build's constants match the device's (they are float-rounded in places: LSB-level). Not a substitute for the device code or hardware on exact numbers. Next: notes through a pattern (the sequencer layer, step-exact timing), pitch bend and FX-track notes, the tape and its ducker, TE's engines against host.md's bench levels.
 
-The harness lives in the git-ignored `dev/firmware-dump/android-1.3.3/spike/`: the driver (`src/`), `build.sh`, `build-engine.sh ENGINE_DIR OUT.so`, `run.sh` (render on the emulator: `V`, `OPZ_ENGINE`/`OPZ_PLUG`, `OPZ_SOUND`, `OPZ_MIXER`, `OPZ_PREROLL`, `OPZ_UNBIND`, `OPZ_NOFX`), `cmp.sh` (the same scenario in both, compared) and two probe engines (parameter words, envelope).
+The harness lives in the git-ignored `dev/dump/android-1.3.3/spike/`: the driver (`src/`), `build.sh`, `build-engine.sh ENGINE_DIR OUT.so`, `run.sh` (render on the emulator: `V`, `OPZ_ENGINE`/`OPZ_PLUG`, `OPZ_SOUND`, `OPZ_MIXER`, `OPZ_PREROLL`, `OPZ_UNBIND`, `OPZ_NOFX`), `cmp.sh` (the same scenario in both, compared) and two probe engines (parameter words, envelope).
 
 Nothing from it is committed or shared: no library, no decompiled code, no renders made with it.
 

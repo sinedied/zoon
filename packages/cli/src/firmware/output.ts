@@ -1,6 +1,6 @@
 /**
  * Where firmware may be written: never anywhere git would track. A folder is accepted when it is inside the repo's
- * dev/firmware-dump/ (and git agrees it is ignored), outside every git checkout, or git-ignored per
+ * dev/dump/ (and git agrees it is ignored), outside every git checkout, or git-ignored per
  * `git check-ignore` with no tracked file under it.
  */
 
@@ -65,7 +65,7 @@ export function checkOutputDir(out: string, roots: OutputRoots): string {
   const repo = resolveReal(roots.repoRoot);
   const dump = resolveReal(roots.dumpRoot);
   const inDump = isInside(real, dump, true);
-  const where = "write inside dev/firmware-dump/, outside any git checkout, or in a git-ignored folder";
+  const where = "write inside dev/dump/, outside any git checkout, or in a git-ignored folder";
   const checkout = findCheckout(real);
   if (checkout === null) {
     if (isInside(real, repo) && !inDump) throw new FirmwareError(`${out} is inside zoon: ${where}`);

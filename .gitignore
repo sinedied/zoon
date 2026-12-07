@@ -20,8 +20,10 @@ packages/lab/loops/*
 !packages/lab/loops/README.md
 
 # Never commit teenage engineering firmware, OS images, keys or dumps
-dev/firmware-dump/*
-!dev/firmware-dump/README.md
+dev/dump/*
+!dev/dump/README.md
+# the folder's old name, still ignored in clones that have it
+dev/firmware-dump/
 *.zfw
 *.ldr
 *.key

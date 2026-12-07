@@ -1,5 +1,5 @@
 /**
- * opz firmware — a local backup of your own OP-Z firmware, in dev/firmware-dump/ (git-ignored): decrypt your own
+ * opz firmware — a local backup of your own OP-Z firmware, in dev/dump/ (git-ignored): decrypt your own
  * update package with your own key, or read the installed OS off the unit in update mode.
  */
 
@@ -11,8 +11,7 @@ import { UsageError } from "../firmware/errors.ts";
 import { MAX_NAME, READ_NAMES, type ReadName } from "../firmware/protocol.ts";
 import { cmdFrames, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
 
-const SUMMARY =
-  "Back up your own OP-Z firmware (decrypt your .zfw, or read the OS off the unit) into dev/firmware-dump/";
+const SUMMARY = "Back up your own OP-Z firmware (decrypt your .zfw, or read the OS off the unit) into dev/dump/";
 
 const DECRYPT_USAGE = `opz firmware decrypt <file.zfw> --key-file <file> [--check] [--allow-unknown] [--force] [--out DIR]
 opz firmware decrypt <file.zfw> --info
@@ -26,7 +25,7 @@ opz firmware decrypt <file.zfw> --info
   --info             print the package header only; no key needed
   --check            decrypt and run every check; write nothing
   --allow-unknown    go on with a package that is not a known version (its OS image hash is then not checked)
-  --out DIR          output folder (default dev/firmware-dump/<version>/zfw/). Must be inside dev/firmware-dump/,
+  --out DIR          output folder (default dev/dump/<version>/zfw/). Must be inside dev/dump/,
                      outside any git checkout, or git-ignored
   --force            overwrite existing files in the output folder
 
@@ -46,7 +45,7 @@ const READ_USAGE = `opz firmware read [os.ldr|os.crc32|--experimental-all] [--po
   --port P            serial port (default: the only one with teenage engineering's USB vendor id 0x2367). The
                       OS's log port (debug mode: 2367:000c next to the OP-Z's MIDI ports) is refused
   --dry-run           print the exact frames that would be sent; opens no port
-  --out DIR           output folder (default dev/firmware-dump/<version or unknown>/device/<UTC time>/)
+  --out DIR           output folder (default dev/dump/<version or unknown>/device/<UTC time>/)
 
   A short or mismatched read saves nothing and exits with an error: read again. An unknown version is saved under
   unknown/ with a warning.`;
@@ -58,7 +57,7 @@ opz firmware ping  [--port P] [--dry-run]
   list   the device's file listing with sizes (0x21, argument 0x02), saved as listing.txt
   stats  the yaffs2 statistics and NAND geometry (0x27), saved as stats.txt; compare n_page_writes before and after
   ping   check that the console answers (a warm-up ping, then a second one that must get a pong)
-  Saved under dev/firmware-dump/console/<UTC time>/ unless --out says otherwise. Options as for read.`;
+  Saved under dev/dump/console/<UTC time>/ unless --out says otherwise. Options as for read.`;
 
 const FRAMES_USAGE = `opz firmware frames
 
@@ -66,7 +65,7 @@ const FRAMES_USAGE = `opz firmware frames
 
 const USAGE = `usage: opz firmware <subcommand> [options]
 
-Backs up your own OP-Z firmware into dev/firmware-dump/ (git-ignored): decrypt your .zfw update package, or read
+Backs up your own OP-Z firmware into dev/dump/ (git-ignored): decrypt your .zfw update package, or read
 the installed OS off the unit. Everything written there is teenage engineering's code: keep it on this computer,
 never commit or share it. zoon ships no key, and nothing here writes to the OP-Z.
 

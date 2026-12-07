@@ -152,7 +152,7 @@ a. **Non-open project.** Back up project B (≠ the start-up project). Open B, a
 1. Update mode. `firmware frames` and `--dry-run` first: only ping, stats, list (`0x02`), read frames.
 2. Stats (note `n_page_writes`), listing; then read every listed file (skip folders, names ≤ 32 bytes).
 3. Expect each size = listing size; a second read of a few files gives the same SHA-256; known files match (`os.ldr` 1.2.45 hash; `settings/*.json` = the MIDI pulls of ids 0/1; projects = ids 3–12). Stats again: `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
-4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report. The dump holds TE files (engines, presets): it never leaves `dev/firmware-dump/`.
+4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report. The dump holds TE files (engines, presets): it never leaves `dev/dump/`.
 
 ### 8. Extra-parameter routes (param_probe)
 

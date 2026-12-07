@@ -52,7 +52,7 @@ Engines run with no memory protection and some device paths have no undo. zoon c
 9. **Never put anything but zoon plugs' `plugs[]` entries in the boot file `settings/plugs_patch.json`** (imported at every start: a file that crashes the import crashes every start). Never write `settings/plugPresets.dat`, and write `config/userPresets.dat` only through the strict bake flow ([content.md](content.md#presets)).
 10. **Never write a project file the OS could not have written itself**, never one built on a never-used pattern (Q-50), never the project open on the device, never a name other than `project01.opz` … `project10.opz` ([content.md](content.md#project-files)).
 11. **Never use a two-folder-deep upload path** (`samplepacks/user/x.aif`): the device drops it silently and still reports success ([protocol.md](protocol.md#write-rules)).
-12. **Never commit or share TE material**: firmware (`*.zfw`, `*.ldr`), keys, TE engines, dumps, decompiled code. `.gitignore` keeps them out: `dev/firmware-dump/`, `*.zfw`, `*.ldr`, `*.key`, `keys/` ([firmware.md](firmware.md)).
+12. **Never commit or share TE material**: firmware (`*.zfw`, `*.ldr`), keys, TE engines, dumps, decompiled code. `.gitignore` keeps them out: `dev/dump/`, `*.zfw`, `*.ldr`, `*.key`, `keys/` ([firmware.md](firmware.md)).
 
 ### Always
 

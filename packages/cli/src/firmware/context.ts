@@ -16,7 +16,7 @@ export interface Io {
 
 export interface FirmwareContext {
   repoRoot: string;
-  /** dev/firmware-dump/ in the repo: the default home of every dump. */
+  /** dev/dump/ in the repo: the default home of every dump. */
   dumpRoot: string;
   io: Io;
   now(): Date;
@@ -55,7 +55,7 @@ export function consoleIo(): Io {
 export function defaultContext(): FirmwareContext {
   return {
     repoRoot: REPO_ROOT,
-    dumpRoot: join(REPO_ROOT, "dev", "firmware-dump"),
+    dumpRoot: join(REPO_ROOT, "dev", "dump"),
     io: consoleIo(),
     now: () => new Date(),
     clock: systemClock,

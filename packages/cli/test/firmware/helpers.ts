@@ -8,7 +8,7 @@ import { type FirmwareContext, type Io, REPO_ROOT } from "../../src/firmware/con
 import type { SerialLink } from "../../src/firmware/device.ts";
 import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "../../src/firmware/known.ts";
 
-/** Ignored by git through ./.gitignore, so the output guard accepts it like dev/firmware-dump/. */
+/** Ignored by git through ./.gitignore, so the output guard accepts it like dev/dump/. */
 export const SCRATCH_ROOT = join(import.meta.dirname, ".scratch");
 
 export function scratchDir(prefix: string): string {

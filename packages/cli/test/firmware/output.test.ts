@@ -7,13 +7,13 @@ import { FirmwareError } from "../../src/firmware/errors.ts";
 import { checkOutputDir, resolveReal, safeJoin, utcStamp, writeInside } from "../../src/firmware/output.ts";
 import { removeScratch, scratchDir } from "./helpers.ts";
 
-const roots = { repoRoot: REPO_ROOT, dumpRoot: join(REPO_ROOT, "dev", "firmware-dump") };
+const roots = { repoRoot: REPO_ROOT, dumpRoot: join(REPO_ROOT, "dev", "dump") };
 
 describe("checkOutputDir", () => {
   const scratch = scratchDir("output");
   afterAll(() => removeScratch(scratch));
 
-  it("accepts folders inside dev/firmware-dump/", () => {
+  it("accepts folders inside dev/dump/", () => {
     const out = join(roots.dumpRoot, "1.2.45", "zfw");
     expect(checkOutputDir(out, roots)).toBe(resolveReal(out));
     expect(checkOutputDir(join(roots.dumpRoot, "unknown", "device", "20261103T140000Z"), roots)).toContain("unknown");
@@ -27,7 +27,7 @@ describe("checkOutputDir", () => {
       join(REPO_ROOT, "dev", "cli", "src", "firmware-out"),
       join(REPO_ROOT, "dev", "cli", "test", "firmware"),
       join(REPO_ROOT, "packages"),
-      join(REPO_ROOT, "dev", "firmware-dump", "..", "cli"),
+      join(REPO_ROOT, "dev", "dump", "..", "cli"),
     ]) {
       expect(() => checkOutputDir(out, roots), out).toThrow(FirmwareError);
     }

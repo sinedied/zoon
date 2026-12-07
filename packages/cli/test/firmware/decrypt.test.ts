@@ -80,7 +80,7 @@ describe("firmware decrypt", () => {
     expect(dump.known).toBe(false);
   });
 
-  it("decrypts a known package into dev/firmware-dump/<version>/zfw/ with dump.json", async () => {
+  it("decrypts a known package into dev/dump/<version>/zfw/ with dump.json", async () => {
     const ctx = context("dump-known");
     expect(await runFirmware(["decrypt", pkgPath, "--key-file", rawKeyPath], ctx)).toBe(0);
     const text = ctx.io.text();
@@ -168,11 +168,7 @@ describe("firmware decrypt", () => {
   });
 
   it("refuses an output folder git would track, before decrypting", async () => {
-    for (const out of [
-      join(REPO_ROOT, "dev", "cli", "src", "fw-out"),
-      join(REPO_ROOT, "dev", "firmware-dump"),
-      REPO_ROOT,
-    ]) {
+    for (const out of [join(REPO_ROOT, "dev", "cli", "src", "fw-out"), join(REPO_ROOT, "dev", "dump"), REPO_ROOT]) {
       const ctx = context("dump-refused");
       expect(await runFirmware(["decrypt", pkgPath, "--key-file", keyPath, "--out", out], ctx), out).toBe(1);
       expect(ctx.io.errors.join("\n")).toMatch(/would be tracked by git|root of the git checkout/);

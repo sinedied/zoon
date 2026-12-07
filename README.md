@@ -106,10 +106,10 @@ To hear an engine while you write it, `npm run lab` opens the [lab](packages/lab
 
 ## Firmware
 
-`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode using only whitelisted read-only console frames. Output goes to the git-ignored `dev/firmware-dump/`. Details and safety rules are in [dev/docs/firmware.md](dev/docs/firmware.md).
+`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode using only whitelisted read-only console frames. Output goes to the git-ignored `dev/dump/`. Details and safety rules are in [dev/docs/firmware.md](dev/docs/firmware.md).
 
 > [!CAUTION]
-> The update-mode console is a root shell where one wrong byte can erase the unit. Use only `opz firmware`, never a serial terminal, and never commit or share anything in `dev/firmware-dump/`.
+> The update-mode console is a root shell where one wrong byte can erase the unit. Use only `opz firmware`, never a serial terminal, and never commit or share anything in `dev/dump/`.
 
 ## Credits
 
