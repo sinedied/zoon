@@ -1,9 +1,6 @@
 # Extra parameters
 
-Open this when an engine needs more control than P1 and P2. The OS hands an engine more than two knobs: some words
-the host ignores on that kind of track, the note, the velocity, the track, the sequencer's clock and a few
-callbacks. Routes below work on stock firmware 1.2.45. Evidence labels: `dev/docs/README.md` § Evidence labels;
-the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/engines/test/param_probe`).
+Open this when an engine needs more control than P1 and P2. The OS hands an engine more than two knobs: some words the host ignores on that kind of track, the note, the velocity, the track, the sequencer's clock and a few callbacks. Routes below work on stock firmware 1.2.45. Evidence labels: `dev/docs/README.md` § Evidence labels; the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/engines/test/param_probe`).
 
 ## Every kind
 
@@ -23,8 +20,7 @@ the hardware steps for unproven routes: `dev/docs/open-questions.md` § 8 (`dev/
 | **Note-triggered LFO** | LFO shapes bell, saw (single) etc. (byte ≥ 128) on P1/P2 | the modulated P1/P2: a per-note envelope on a knob | [code] | uses the track's one LFO; no restart on legato or on the arp track (no LFO there) |
 | **Sample pack** | a plug with `samples` (one engine may back several plugs) | `init`'s `arg2` = pack id; `cb->getSample(packId, note)` in `onNoteOn` | [code], Q-25/Q-27 | the pack must exist and be loaded (else the note drops) |
 
-Taken by the OS on synths: the envelope words (pass them raw), portamento (12), the LFO or arpeggiator (13–16; on
-the arp track 14–17 are the lead's words), note style (17).
+Taken by the OS on synths: the envelope words (pass them raw), portamento (12), the LFO or arpeggiator (13–16; on the arp track 14–17 are the lead's words), note style (17).
 
 ## Drum
 
@@ -43,9 +39,7 @@ Taken on drums: sends (6, 7), LFO bytes (13–16), level (11), pan (10).
 
 ## Effect (FX1, FX2)
 
-FX1/FX2 have two pages (P1, P2, filter, resonance; the LFO). The OS filter always runs after `renderFX` (flag `0x04`
-is read only at instrument note-on), so filter and resonance are not free; an effect may still read the filter word
-and follow it in its own filters, on top of the OS's (rebound's loop).
+FX1/FX2 have two pages (P1, P2, filter, resonance; the LFO). The OS filter always runs after `renderFX` (flag `0x04` is read only at instrument note-on), so filter and resonance are not free; an effect may still read the filter word and follow it in its own filters, on top of the OS's (rebound's loop).
 
 | Route | How the user reaches it | What the engine reads | Evidence | Cost, risk |
 |---|---|---|---|---|
@@ -57,22 +51,15 @@ and follow it in its own filters, on top of the OS's (rebound's loop).
 | **LFO on pan** (FX1/FX2) | the FX track's LFO, target pan (192–223) | `params[10]`: the OS pins it to `0x3FFFFFFF`, the LFO swings it both ways (a bipolar target) | [code], unheard (`engines/rebound` v11) | a two-way modulation source in every pattern, at the cost of the return's LFO balance (rebound moves its time with it) |
 | **P2 bipolar** (plug flag `0x10`) | the centre LED cue on P2 (P1: flag `0x08`) | split P2 yourself (`opz_param_bipolar`) | [code] | two controls on one knob (rebound: stereo width left, modulation right). The flags act on FX1/FX2 and synths only: drums always cue P1, the tape always P2, neither ever the other |
 
-The LFO's **pitch** target reaches no effect: its pitch word only goes to instrument voices, and `renderFX` gets only
-MIDI bend [inferred from code]. The **filter** page always runs the OS filter after the effect (flag `0x04` acts only
-at instrument note-on), so filter and resonance can't be repurposed: an effect can only add to what the knob does
-(rebound v7 maps the filter's column onto its loop's filters, so each repeat darkens or thins).
+The LFO's **pitch** target reaches no effect: its pitch word only goes to instrument voices, and `renderFX` gets only MIDI bend [inferred from code]. The **filter** page always runs the OS filter after the effect (flag `0x04` acts only at instrument note-on), so filter and resonance can't be repurposed: an effect can only add to what the knob does (rebound v7 maps the filter's column onto its loop's filters, so each repeat darkens or thins).
 
 Taken on FX1/FX2: pan and level (pinned, LFO-only: keep them balance and level, or take pan as a modulation source), dry level (12), LFO (13–16).
 
-No key lights: the callbacks have no UI or LED call. The only lit key on an FX track is the OS showing its FX timing
-(one value, 0–23, while key 3's flag is set: `0x8011db0a`), so a second key control (a toggle, a mode) would be
-unlit and, unless written into the FX timing, not saved; momentary holds (note-on/off) work from sequencer steps
-[code].
+No key lights: the callbacks have no UI or LED call. The only lit key on an FX track is the OS showing its FX timing (one value, 0–23, while key 3's flag is set: `0x8011db0a`), so a second key control (a toggle, a mode) would be unlit and, unless written into the FX timing, not saved; momentary holds (note-on/off) work from sequencer steps [code].
 
 ## Tape
 
-Same `renderFX` path as FX, with the tape's smoothed words (no LFO). Pages: P1, P2 (always cued), filter, resonance;
-FX1, FX2, pan, level (keep pan and level as balance and level; the OS filter runs after the engine).
+Same `renderFX` path as FX, with the tape's smoothed words (no LFO). Pages: P1, P2 (always cued), filter, resonance; FX1, FX2, pan, level (keep pan and level as balance and level; the OS filter runs after the engine).
 
 | Route | How the user reaches it | What the engine reads | Evidence | Cost, risk |
 |---|---|---|---|---|
@@ -93,9 +80,7 @@ Tape effects run on hardware (H-R2, proven with `gater`); a route above not mark
 
 ## Rules
 
-- Name what each repurposed knob does in the engine's `.c` header and `plug.json` `doc` (the OP-Z still shows its own
-  labels: A/D/S/R, portamento, note style); P1/P2 names stay in `parameter_names`.
+- Name what each repurposed knob does in the engine's `.c` header and `plug.json` `doc` (the OP-Z still shows its own labels: A/D/S/R, portamento, note style); P1/P2 names stay in `parameter_names`.
 - Read the words every block like P1/P2 (0–11 smoothed, 12–17 jump), clamp, accept any value.
 - Declare the contract exceptions in the scenarios (`allow host` for `params[12]` or `[17]`), never more.
-- Unproven routes (drum note style, note-off, octaves beyond ±2, filter page, sample pack, FX/tape preset-only
-  bytes) stay out of released engines until their hardware step passes; tell the user.
+- Unproven routes (drum note style, note-off, octaves beyond ±2, filter page, sample pack, FX/tape preset-only bytes) stay out of released engines until their hardware step passes; tell the user.

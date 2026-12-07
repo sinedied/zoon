@@ -1,9 +1,6 @@
 # Engines
 
-zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this
-folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI
-(`npm run opz -- --help`). Test engines live in [dev/engines/test](../dev/engines/test/README.md), and source kept for
-later work lives in [dev/engines/inactive](../dev/engines/inactive/README.md) without an active memory allocation.
+zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog is built from this folder; the dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI (`npm run opz -- --help`). Test engines live in [dev/engines/test](../dev/engines/test/README.md), and source kept for later work lives in [dev/engines/inactive](../dev/engines/inactive/README.md) without an active memory allocation.
 
 ## Status
 
@@ -11,17 +8,9 @@ An engine goes through three states:
 
 - **in development**: early stage, not optimized, not tested on hardware.
 - **experimental**: tested on an OP-Z, but its parameters or its sound may still change, and it may have quirks.
-- **released**: optimized, validated on hardware, its CPU cost below, its own `icon.svg` and `doc` block (its tweaks
-  baked into its code or kept, their defaults the device's constants): it is in the app's catalog and on its engines
-  page.
+- **released**: optimized, validated on hardware, its CPU cost below, its own `icon.svg` and `doc` block (its tweaks baked into its code or kept, their defaults the device's constants): it is in the app's catalog and on its engines page.
 
-`opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a
-first hardware test. Each engine's README mirrors its row in a status badge: `opz new`'s template starts it, `opz
-release` sets it, set experimental by hand with the row (`opz check` warns and `opz catalog` fails when they
-disagree). An active engine keeps its plug id; once installed, a released engine updates the build tried on an OP-Z
-in place (raise the versions). A never-installed parked engine releases its repository id. CPU: `opz cycles`, in
-cycles per sample (per voice for synths and drums), required for a release; the row holds the headline, the engine's
-`.c` header the breakdown. `opz catalog` checks the row. The engines page lists each kind in the table's order.
+`opz new` adds an engine's row (in development), `opz release` marks it released; set experimental by hand after a first hardware test. Each engine's README mirrors its row in a status badge: `opz new`'s template starts it, `opz release` sets it, set experimental by hand with the row (`opz check` warns and `opz catalog` fails when they disagree). An active engine keeps its plug id; once installed, a released engine updates the build tried on an OP-Z in place (raise the versions). A never-installed parked engine releases its repository id. CPU: `opz cycles`, in cycles per sample (per voice for synths and drums), required for a release; the row holds the headline, the engine's `.c` header the breakdown. `opz catalog` checks the row. The engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
@@ -67,14 +56,11 @@ engines/<name>/
                         effect with supasaw linked in as its source), written by opz catalog (committed)
 ```
 
-`<name>` is the device file name (`engines/<name>.engine` on the OP-Z): lowercase letters, digits and `_`, never a
-teenage engineering engine name.
+`<name>` is the device file name (`engines/<name>.engine` on the OP-Z): lowercase letters, digits and `_`, never a teenage engineering engine name.
 
 ## The engines page
 
-The app's **engines** tab documents the released engines the way teenage engineering's OP-Z guide documents its own
-(guide § 24.1 synth engines): grouped as synths, drums, fx, tape fx and master fx, each with its icon, a type line, P1 (green)
-and P2 (blue), the knobs that do something else than on TE's engines, a key map and notes. It reads plug.json's `doc`:
+The app's **engines** tab documents the released engines the way teenage engineering's OP-Z guide documents its own (guide § 24.1 synth engines): grouped as synths, drums, fx, tape fx and master fx, each with its icon, a type line, P1 (green) and P2 (blue), the knobs that do something else than on TE's engines, a key map and notes. It reads plug.json's `doc`:
 
 ```jsonc
 "doc": {
@@ -87,35 +73,11 @@ and P2 (blue), the knobs that do something else than on TE's engines, a key map 
 }
 ```
 
-`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value; note style's
-modes (play mode) are drawn by the app, each with its dial LED's colour. `p1` or `p2`
-`false`: a knob the engine doesn't use (push's P2, the OS's master drive), drawn as an empty dial, with no row. The key map
-is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as a knob's name) and the one-line `text`,
-over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with
-its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names
-when no table drives the keys (rebound's delay times); `false`: none (an engine whose table follows the key needs one
-or the other). `notes` (optional, 1–8) hold what a one-line row can't, under the key map: each a page of its own, its
-`title` by an unlit LED, folded until pressed (a caret), holding a paragraph (`text`), a table (`columns`, then `rows`
-of one string per column, `""` for none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial.
-`"keys": true` makes the 24 rows the keys, F to E twice: each row starts with its key's name from the key map
-(buffer: each effect's P1 and P2). Ranges read with arrows: `1/64 → 1/2`.
-Each spec's name bar has **try it**: an OP-Z docks under the page and plays the engine's `dist/<name>.wasm` (a synth on
-the lead, a drum on the kick, an effect on its track with supasaw's lead or a built-in loop playing into it; a tape
-effect's 16 steps start as plug.json's `"pattern"`, empty without one).
-`icon.svg`: square `viewBox`, one colour (the app draws it as a mask in
-its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner
-`<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server
-(`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
+`zones` (optional, any knob) split a knob's 0–255 travel where it changes job, down to a single value; note style's modes (play mode) are drawn by the app, each with its dial LED's colour. `p1` or `p2` `false`: a knob the engine doesn't use (push's P2, the OS's master drive), drawn as an empty dial, with no row. The key map is a row like a knob's: a key cap, `name` (what the keys set, a word or two, as a knob's name) and the one-line `text`, over the 24 keys drawn as on the OP-Z (F to E twice, the black keys numbered 1 to 0), each with its name: the rows of the table `names` names, else of the table with `"follow": "key"`, or `names` itself as 24 names when no table drives the keys (rebound's delay times); `false`: none (an engine whose table follows the key needs one or the other). `notes` (optional, 1–8) hold what a one-line row can't, under the key map: each a page of its own, its `title` by an unlit LED, folded until pressed (a caret), holding a paragraph (`text`), a table (`columns`, then `rows` of one string per column, `""` for none) or both. A header that names a knob (`p1`, `p2`, `level`…) shows its dial. `"keys": true` makes the 24 rows the keys, F to E twice: each row starts with its key's name from the key map (buffer: each effect's P1 and P2). Ranges read with arrows: `1/64 → 1/2`. Each spec's name bar has **try it**: an OP-Z docks under the page and plays the engine's `dist/<name>.wasm` (a synth on the lead, a drum on the kick, an effect on its track with supasaw's lead or a built-in loop playing into it; a tape effect's 16 steps start as plug.json's `"pattern"`, empty without one). `icon.svg`: square `viewBox`, one colour (the app draws it as a mask in its ink), shapes only: no script, links or images, at most 16 KB; a shade comes from `fill-opacity`, never an inner `<mask>` (Safari draws it pixelated); an abstract pattern of the sound, like TE's. The dev server (`npm run dev`) also shows unreleased engines that have a doc, with their status: `#/engines/<name>`.
 
 ## What the app embeds
 
-The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a
-`CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the
-description, `icon.svg`, the status row and `dist/<name>.wasm` in base64, which the engines page plays when you try
-the engine; on the dev server, every engine plays from its current source, built into its `build/wasm/` when tried,
-the lab's file). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs
-an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@zoon/core`
-(the OS loader's checks plus zoon's slot rules) and refuses it when that fails.
+The app build embeds **every `engines/<name>/` that has `plug.json`, `presets.json` and `dist/<name>.engine`** as a `CatalogEntry` (manifest, presets, the binary in base64, its SHA-256, the README's first paragraph as the description, `icon.svg`, the status row and `dist/<name>.wasm` in base64, which the engines page plays when you try the engine; on the dev server, every engine plays from its current source, built into its `build/wasm/` when tried, the lab's file). Folders without `dist/` are work in progress and stay out of the catalog. Before it embeds or installs an engine, the app checks the binary against its manifest with `verifyEngine(bytes, manifest)` from `@zoon/core` (the OS loader's checks plus zoon's slot rules) and refuses it when that fails.
 
 ## From idea to catalog
 
@@ -133,5 +95,4 @@ npm run opz -- build engines/fuzz
 npm run opz -- catalog engines/fuzz        # release checks, then dist/fuzz.engine and dist/fuzz.wasm
 ```
 
-Every binary change needs `engine_version` and `plug.version` raised together (both below 128): the OP-Z only
-re-imports a plug whose version increased.
+Every binary change needs `engine_version` and `plug.version` raised together (both below 128): the OP-Z only re-imports a plug whose version increased.

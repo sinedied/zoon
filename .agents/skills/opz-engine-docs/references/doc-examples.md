@@ -20,21 +20,13 @@ Read before drafting a doc. The user's own cuts, then accepted docs to copy the 
 | Each hit drifts in pitch, level, decay and tone. | Add drift in pitch, level, decay and tone to each hit. |
 | Loop rolls a held key at the tempo. | Loop mode rolls held keys. |
 
-- **type**: "booming machine kit" → "deep thumping machine"; "formant monk voice" → "astral formants"; "stereo ping pong delay" → "wobbly ping pong delay"; "lush
-  gritty shimmer reverb" → "elastic void reverb".
-- **summary**: "808-style kit, with long booms and reversed kicks." → "Legendary drum machine, with some extra booming.";
-  every leading "A …", "An …" lost its article; "The TB-303 acid line after Open303, with Devil Fish
-  touches: diode-ladder filter, accent sweep, slide, four distortions." → "Classic acid line with a built-in
-  distortion pedal."; Elektron, Dimension D and Juno were cut too.
-- **names**: linger → release, mods → mantra, smaller/larger → lower/higher; zones trails/runaway →
-  feedback/infinite, vowel sweep → sweep, + random pick → + random.
+- **type**: "booming machine kit" → "deep thumping machine"; "formant monk voice" → "astral formants"; "stereo ping pong delay" → "wobbly ping pong delay"; "lush gritty shimmer reverb" → "elastic void reverb".
+- **summary**: "808-style kit, with long booms and reversed kicks." → "Legendary drum machine, with some extra booming."; every leading "A …", "An …" lost its article; "The TB-303 acid line after Open303, with Devil Fish touches: diode-ladder filter, accent sweep, slide, four distortions." → "Classic acid line with a built-in distortion pedal."; Elektron, Dimension D and Juno were cut too.
+- **names**: linger → release, mods → mantra, smaller/larger → lower/higher; zones trails/runaway → feedback/infinite, vowel sweep → sweep, + random pick → + random.
 - **knobs**: ph3's filter and resonance rows (303 trivia with Hz ranges) were deleted.
-- **keys**: otoh's map kept three sentences: "Black keys play the sound on their left, accented. Octave up: congas,
-  claves and maracas. Octave down: a chromatic boom." A key map that names its octave pages may take one more.
+- **keys**: otoh's map kept three sentences: "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas. Octave down: a chromatic boom." A key map that names its octave pages may take one more.
 
-Still too long (not accepted): "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds,
-retrigs, silences or ratchets." (summary); "The sweep's speed, 0.05 → 10 Hz; each key scales it, from ×¼ (jet
-flanger) to ×4 (vibratos)." (P1).
+Still too long (not accepted): "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds, retrigs, silences or ratchets." (summary); "The sweep's speed, 0.05 → 10 Hz; each key scales it, from ×¼ (jet flanger) to ×4 (vibratos)." (P1).
 
 ## Accepted docs
 

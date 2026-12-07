@@ -1,10 +1,6 @@
 # Test engines
 
-Engines that exist to test the host, not to play: they are never released or added to the app's release catalog
-(which reads only [engines/](../../../engines/README.md)), and are built and checked with the same `opz` commands as any
-engine (`npm run opz -- check|sim|crashcheck|cycles dev/engines/test/<name>`; `opz check` with no argument includes
-them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the device page, on a
-spare project.
+Engines that exist to test the host, not to play: they are never released or added to the app's release catalog (which reads only [engines/](../../../engines/README.md)), and are built and checked with the same `opz` commands as any engine (`npm run opz -- check|sim|crashcheck|cycles dev/engines/test/<name>`; `opz check` with no argument includes them). The dev server (`npm run dev`) lists their builds as "test" so one can be installed from the device page, on a spare project.
 
 | Folder | What it tests |
 |---|---|
@@ -15,9 +11,7 @@ spare project.
 
 ## One identity for every test engine
 
-A plug can't be removed from an OP-Z: removing it leaves its definition and its memory slot in use, and every engine
-listed loads at boot. So every test engine uses **the probe identity** and replaces the last one installed instead of
-adding another:
+A plug can't be removed from an OP-Z: removing it leaves its definition and its memory slot in use, and every engine listed loads at boot. So every test engine uses **the probe identity** and replaces the last one installed instead of adding another:
 
 | | |
 |---|---|
@@ -26,10 +20,8 @@ adding another:
 | Plug id | 62901 |
 | Memory slot | 58 (5 KB: keep test engines small) |
 
-- Don't run `opz new` for a test engine (it would allocate a new id and slot): copy a test engine's folder, keep the
-  identity, change `kind`, `trackmask` and `flags` as the test needs.
-- The OP-Z only re-imports a plug whose version increased: give the engine you install `engine_version` and
-  `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
+- Don't run `opz new` for a test engine (it would allocate a new id and slot): copy a test engine's folder, keep the identity, change `kind`, `trackmask` and `flags` as the test needs.
+- The OP-Z only re-imports a plug whose version increased: give the engine you install `engine_version` and `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
 - Replacing an engine that is already loaded needs an OP-Z restart.
 
 **Highest version given so far: 8** (`param_probe`; `rnd_probe` has 7, `load_probe` 5, `host_probe` 1). The next install needs 9.

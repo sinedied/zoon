@@ -7,5 +7,4 @@ an OP-Z. -->
 
 ![status: in development](https://img.shields.io/badge/status-in%20development-lightgrey)
 
-A synth for the bass, lead, arp and chord tracks: two saws, the second detuned, through a low-pass that follows the
-note.
+A synth for the bass, lead, arp and chord tracks: two saws, the second detuned, through a low-pass that follows the note.

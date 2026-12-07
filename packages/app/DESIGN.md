@@ -111,43 +111,28 @@ components:
 
 ## Overview
 
-zoon is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware:
-aluminium paper with black ink in light mode, a black panel with white ink in dark mode (following the system), 1px
-hairlines, condensed lowercase legends, tabular numerals, and round and rounded-square keys. The device's own grid
-(tracks × ten black keys) is the interface wherever plugs are shown. It refuses the cloud-dashboard look: no
-gradient fields, no hero metrics, no stacks of identical cards. Mode: operate. Every screen serves one task on a
-phone held next to the device.
+zoon is a field instrument for the OP-Z. It borrows teenage engineering's print language and the OP-Z hardware: aluminium paper with black ink in light mode, a black panel with white ink in dark mode (following the system), 1px hairlines, condensed lowercase legends, tabular numerals, and round and rounded-square keys. The device's own grid (tracks × ten black keys) is the interface wherever plugs are shown. It refuses the cloud-dashboard look: no gradient fields, no hero metrics, no stacks of identical cards. Mode: operate. Every screen serves one task on a phone held next to the device.
 
 ## Colors
 
 The palette is neutrals plus the OP-Z's four dial colours, and each dial colour carries exactly one meaning.
 
 ### Neutral
-- **aluminium** (`--bg`) the page; **paper** (`--surface`) panels and sheets; **aluminium-deep** (`--surface-2`)
-  hover and pressed fills; **rule** hairlines; **key-off** unlit step lights and TE slots.
+- **aluminium** (`--bg`) the page; **paper** (`--surface`) panels and sheets; **aluminium-deep** (`--surface-2`) hover and pressed fills; **rule** hairlines; **key-off** unlit step lights and TE slots.
 - **ink / ink-2 / ink-3** text at three strengths; ink-3 is the floor for labels (≥ 4.5:1 on aluminium).
 - Dark mode swaps to **panel-black** / **panel-surface** with white ink; keys invert (white keys on black).
 
 ### Named Rules
-- **The Dial Rule:** green = kept / safe; blue = selected / info; yellow = will change; red = destructive or error.
-  Never use a dial colour for decoration, and never without a word or label beside it. Where a plug comes from (a
-  zoon engine, your own sample) is said in words, not colour.
-- **The Knob Exception:** on the engines page a dial glyph wears its knob's colour on the OP-Z (green, blue, yellow,
-  red: its place on its page), always beside the knob's name. That is the device's own legend, not a status.
-- **The Page LED Exception:** on the engines page each group of knobs wears the LED colour its page lights on the
-  OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the
-  hold-track page and the knobs with no dial), always beside the page's name. Physical light: the same in both modes.
+- **The Dial Rule:** green = kept / safe; blue = selected / info; yellow = will change; red = destructive or error. Never use a dial colour for decoration, and never without a word or label beside it. Where a plug comes from (a zoon engine, your own sample) is said in words, not colour.
+- **The Knob Exception:** on the engines page a dial glyph wears its knob's colour on the OP-Z (green, blue, yellow, red: its place on its page), always beside the knob's name. That is the device's own legend, not a status.
+- **The Page LED Exception:** on the engines page each group of knobs wears the LED colour its page lights on the OP-Z (`--led-white` sound, `--led-green` envelope, `--led-purple` lfo, `--led-orange` mix; `--key-off` for the hold-track page and the knobs with no dial), always beside the page's name. Physical light: the same in both modes.
 - **The Change Ring Rule:** anything a write would change wears a yellow ring or dot until applied or reset.
-- **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its
-  text in ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is
-  solid `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text.
-  An "in development" badge (engines page, dev server only) is the same pill in solid `--grey-fill` with ink text.
+- **The Warn Rule:** a caution in words (what this browser can't do, what a backup left out, "dev server") keeps its text in ink, fully readable, beside a 16px yellow warning sign (`--warn-sign`, `.note.warn`); a caution badge is solid `--yellow-fill` with `--on-yellow` (ink) text in both themes, as the device's own yellow. Never yellow text. An "in development" badge (engines page, dev server only) is the same pill in solid `--grey-fill` with ink text.
 - **Focus:** keyboard focus is a 2px `--yellow-fill` ring with a 2px gap (`--focus`), the same in both themes.
 
 ## Typography
 
-One family: **Archivo** (variable, width axis), embedded as a single woff2 subset. Structure comes from width and
-weight, not a second face. **ui-monospace** only for data (hashes, file paths, the activity log).
+One family: **Archivo** (variable, width axis), embedded as a single woff2 subset. Structure comes from width and weight, not a second face. **ui-monospace** only for data (hashes, file paths, the activity log).
 
 ### Hierarchy
 - Page titles: 87.5% width, 700, 2.125rem (`h1`), lowercase words ("engines").
@@ -158,21 +143,15 @@ weight, not a second face. **ui-monospace** only for data (hashes, file paths, t
 
 ## Layout
 
-- Mobile first: one sticky top navbar at every width (wordmark, the tabs device, engines and about, the connection
-  status dot), content max 1120px, the dock fixed at the bottom while something runs or is pending, the player
-  above it while an engine is tried.
-- Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the
-  slots.
-- Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects;
-  when they don't fit, the row fades out at the edge where more tracks sit (56px right, 32px left), and not at all
-  once it reaches that end.
+- Mobile first: one sticky top navbar at every width (wordmark, the tabs device, engines and about, the connection status dot), content max 1120px, the dock fixed at the bottom while something runs or is pending, the player above it while an engine is tried.
+- Device home: the backup strip (last backup, the "with projects" switch, back up) over a 1px ink rule, then the slots.
+- Slot keys: 5 × 2 on phones, 10 × 1 at ≥ 900px. Track tabs scroll horizontally, grouped drums / synths / effects; when they don't fit, the row fades out at the edge where more tracks sit (56px right, 32px left), and not at all once it reaches that end.
 - Spacing on a 4px grid (`--s1`…`--s8`); more space above a heading than below it.
 - Touch targets ≥ 44px; safe-area insets respected top and bottom.
 
 ## Elevation & Depth
 
-Flat by default: hairlines and fills separate things. Depth only where something is physical or modal: slot keys
-(a 2px bottom lip that collapses on press), sheets and the dock (upward shadow), toasts.
+Flat by default: hairlines and fills separate things. Depth only where something is physical or modal: slot keys (a 2px bottom lip that collapses on press), sheets and the dock (upward shadow), toasts.
 
 ## Shapes
 
@@ -183,148 +162,59 @@ Flat by default: hairlines and fills separate things. Depth only where something
 ## Components
 
 ### Wordmark and icons
-The logo spells **zoon**: light geometric monoline lowercase "z" and "n" around two OP-Z encoder dials as the "oo", each a
-ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "+" socket (yellow tilted 10°, red
-almost upright). In the app (`oz-logo`, the navbar and the intro) letters, rings and the "+" follow the ink; in dark mode the
-"+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
-dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity
-here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node packages/app/scripts/make-icons.ts` renders the
-PNG icons. The link preview card (`public/og.png`, 1200×630) is the intro on panel-black: the dark wordmark, "new life
-for your OP-Z" in ink-2, and a row of six engine icons (supasaw, ph3, gater, bonze, fuse, rebound) in #d4d5d8, between
-the tagline and the wordmark; `node packages/app/scripts/make-og.ts` renders it.
+The logo spells **zoon**: light geometric monoline lowercase "z" and "n" around two OP-Z encoder dials as the "oo", each a ring, a coloured bar across its full width and a coloured hub with a LEGO-axle "+" socket (yellow tilted 10°, red almost upright). In the app (`oz-logo`, the navbar and the intro) letters, rings and the "+" follow the ink; in dark mode the "+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node packages/app/scripts/make-icons.ts` renders the PNG icons. The link preview card (`public/og.png`, 1200×630) is the intro on panel-black: the dark wordmark, "new life for your OP-Z" in ink-2, and a row of six engine icons (supasaw, ph3, gater, bonze, fuse, rebound) in #d4d5d8, between the tagline and the wordmark; `node packages/app/scripts/make-og.ts` renders it.
 
 ### Intro and beta gate (signature)
-The first screen, alone on the page colour: the wordmark centred, its rings drawing from the top while the dials
-spin into their detent (yellow clockwise, red the other way, a slight overshoot as an encoder settles), then "z" and
-"n" slide out from them, then "new life for your OP-Z" under it. While the beta is closed it stays: each right letter
-of the code turns the dials one detent (tap the logo for the keyboard on a phone). On the last letter the wordmark
-flies onto the navbar's (a FLIP of the same SVG, so it lands exactly) while the page fades in under it. Reduced
-motion: plain fades, no spin, no flight. Once unlocked it never plays again.
+The first screen, alone on the page colour: the wordmark centred, its rings drawing from the top while the dials spin into their detent (yellow clockwise, red the other way, a slight overshoot as an encoder settles), then "z" and "n" slide out from them, then "new life for your OP-Z" under it. While the beta is closed it stays: each right letter of the code turns the dials one detent (tap the logo for the keyboard on a phone). On the last letter the wordmark flies onto the navbar's (a FLIP of the same SVG, so it lands exactly) while the page fades in under it. Reduced motion: plain fades, no spin, no flight. Once unlocked it never plays again.
 
 ### Disclaimer
-Once per browser, right after the gate, and again whenever its text changes: a sheet that only its two buttons close
-("take me out" leaves for DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; copy the
-content-mode disk first. Custom engines aren't mentioned: zoon refuses to change an OP-Z that has some and says why
-on the device page.
+Once per browser, right after the gate, and again whenever its text changes: a sheet that only its two buttons close ("take me out" leaves for DuckDuckGo, "I understand" stays). Unofficial, unsupported, at your own risk; copy the content-mode disk first. Custom engines aren't mentioned: zoon refuses to change an OP-Z that has some and says why on the device page.
 
 ### Buttons
-Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and
-border, red fill when it is the confirming action. Disabled at 40% opacity. Active nudges 1px down.
+Lowercase, 87.5% width, 600. Primary = ink fill; outline = 1px ink border; quiet = no border; danger = red text and border, red fill when it is the confirming action. Disabled at 40% opacity. Active nudges 1px down.
 
 ### Backup strip
-The top of the device page: "last backup" (label) over its date at section-heading size with a chevron (it opens
-the backups sheet: the last 10, newest first, each row opening to restore, download, rename or delete), and on the
-right the "with projects" switch beside the primary "back up" button ("connect" while away). With projects on, one
-plain sentence under it says it takes minutes and that content mode is faster. A 1px ink rule closes it. On phones
-the date and the actions take a row each. On the demo OP-Z it reads "last demo backup", and the sheet "demo
-backups" with a warn note: they stay in the page only. In the sheet, the list starts right under the header line and
-its rows run to the sheet's edges, as the slot picker's do: a mouse hover and the open backup (its row and its
-actions together) wear the same faint tint, over the hairlines around them.
+The top of the device page: "last backup" (label) over its date at section-heading size with a chevron (it opens the backups sheet: the last 10, newest first, each row opening to restore, download, rename or delete), and on the right the "with projects" switch beside the primary "back up" button ("connect" while away). With projects on, one plain sentence under it says it takes minutes and that content mode is faster. A 1px ink rule closes it. On phones the date and the actions take a row each. On the demo OP-Z it reads "last demo backup", and the sheet "demo backups" with a warn note: they stay in the page only. In the sheet, the list starts right under the header line and its rows run to the sheet's edges, as the slot picker's do: a mouse hover and the open backup (its row and its actions together) wear the same faint tint, over the hairlines around them.
 
 ### Switch
-A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour:
-it is a setting, not a status. Its label sits beside it in the condensed legend weight; for a choice of two (usb ◯ bluetooth), a word on each side.
+A 36 × 22px pill: key-off with a paper knob when off, key (ink) with a key-ink knob when on. Never a dial colour: it is a setting, not a status. Its label sits beside it in the condensed legend weight; for a choice of two (usb ◯ bluetooth), a word on each side.
 
 ### The dock (signature)
-Fixed at the bottom, content width, paper with the sheet's upward shadow and 14px top corners. Two rows, either
-alone:
-- **The job**: what runs ("changing slots", "restoring", "backing up") and what the OP-Z does now in plain words
-  ("sending drift", "reading project 6", "checking the slot map"), the percent on the right, then the OP-Z's 16 step
-  lights, evenly spaced, filled left to right **once** and never going back (one progress value per job, its stages
-  planned in advance). The lights are green for every job (yellow is for what will change, not for progress); the
-  leading one blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a
-  note (a restart to make, what a backup left out), each beside the warning sign. Stopped: the lights stay where they
-  were, the one it stopped on red, the reason in red, dismissable. Screen readers get the phase and the percent.
-- **The changes picked** (device page): a 2px yellow line on top (square corners when it's the dock's only row),
-  "2 slots will change · 1 engine will update", "reset to current" and the primary "apply". Apply runs at once: the
-  yellow rings were the review.
+Fixed at the bottom, content width, paper with the sheet's upward shadow and 14px top corners. Two rows, either alone:
+- **The job**: what runs ("changing slots", "restoring", "backing up") and what the OP-Z does now in plain words ("sending drift", "reading project 6", "checking the slot map"), the percent on the right, then the OP-Z's 16 step lights, evenly spaced, filled left to right **once** and never going back (one progress value per job, its stages planned in advance). The lights are green for every job (yellow is for what will change, not for progress); the leading one blinks. Done: every light green, one result line with a green dot, gone after 5 s unless it carries a note (a restart to make, what a backup left out), each beside the warning sign. Stopped: the lights stay where they were, the one it stopped on red, the reason in red, dismissable. Screen readers get the phase and the percent.
+- **The changes picked** (device page): a 2px yellow line on top (square corners when it's the dock's only row), "2 slots will change · 1 engine will update", "reset to current" and the primary "apply". Apply runs at once: the yellow rings were the review.
 
 ### Slot keys (signature)
-Black keys numbered 1–10 with the plug's name and its 30px icon top right, every key the same black. A zoon engine
-says "zoon" above its name and your own sample or kit "yours", on a finely hatched key (10px condensed, the key's
-ink at 70%); a pending change gets a 3px yellow ring flush with the key and shows the old name struck through. On an
-OP-Z with engines zoon doesn't know, a warn note above the tabs says why zoon won't change it, the keys only show
-(disabled, unchanged look), and apply and restore are disabled; backing up still works.
+Black keys numbered 1–10 with the plug's name and its 30px icon top right, every key the same black. A zoon engine says "zoon" above its name and your own sample or kit "yours", on a finely hatched key (10px condensed, the key's ink at 70%); a pending change gets a 3px yellow ring flush with the key and shows the old name struck through. On an OP-Z with engines zoon doesn't know, a warn note above the tabs says why zoon won't change it, the keys only show (disabled, unchanged look), and apply and restore are disabled; backing up still works.
 
 ### Slot picker
-A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the plug in the slot
-("as it is now") and "clear" ("an empty slot"), framed choices. Under them, one section per source (zoon, teenage
-engineering, other plugs on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top
-while its plugs scroll under it, so it never reads as an option; sections follow each other with no gap, the rows'
-own height spacing the bands. Each plug is one 44px row as wide as the band (its 22px icon, its name, its type line
-in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum kit") is said
-once in the band instead. The picked row is a full-width ink band (`--key`, light text, a check at its end) and a
-mouse hover a faint tint, both covering the hairlines around them. The last slot holding your own sample opens
-with a warn note: back it up in content mode first, as the OP-Z deletes a sample in no slot there.
+A sheet, dense enough that most slots fit a phone without scrolling. On top, side by side: the plug in the slot ("as it is now") and "clear" ("an empty slot"), framed choices. Under them, one section per source (zoon, teenage engineering, other plugs on your OP-Z): its name and count in a full-width surface-2 band that sticks to the top while its plugs scroll under it, so it never reads as an option; sections follow each other with no gap, the rows' own height spacing the bands. Each plug is one 44px row as wide as the band (its 22px icon, its name, its type line in ink-3 on the same line), hairlines only between rows; a type every row of a section shares ("drum kit") is said once in the band instead. The picked row is a full-width ink band (`--key`, light text, a check at its end) and a mouse hover a faint tint, both covering the hairlines around them. The last slot holding your own sample opens with a warn note: back it up in content mode first, as the OP-Z deletes a sample in no slot there.
 
 ### Engine spec (engines page)
-Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths,
-drums, fx, tape fx, master fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue
-dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the knobs grouped by the page
-they sit on in device order (sound, envelope, lfo, mix, hold track, then those with no dial), each page its LED dot by its name
-and a 4px rail of that light down its knobs, then the key map. A knob is one compact ruled row: its 20px dial glyph,
-the engine's name for it over its OP-Z name (when they differ), one line, and when its travel is split, a strip of
-surface chips as wide as their share of 0–255, each a zone's name and range (a play mode: its dial LED's colour dot and its name; names that don't fit end in an ellipsis;
-every range drops under its name once one chip can't hold both; on a page narrower than 400px the strip runs under
-the name too). An index of icons sits on top;
-`#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the
-sound (never TE's art). The name bar ends with **try it**, part of the bar (no outline: its right end, a play triangle,
-a faint tint on hover), that end filled in the bar's colours inverted, "playing" with a stop square, while that
-engine is tried: a second press closes the player.
+Each released engine as teenage engineering's OP-Z guide prints its own (reference § 24.1), in sections synths, drums, fx, tape fx, master fx: a hairline ink-ruled spec (an ink name bar, the type line, the engine's icon, the green and blue dials over P1's and P2's names), sticky beside its details at ≥ 640px: the summary, the knobs grouped by the page they sit on in device order (sound, envelope, lfo, mix, hold track, then those with no dial), each page its LED dot by its name and a 4px rail of that light down its knobs, then the key map. A knob is one compact ruled row: its 20px dial glyph, the engine's name for it over its OP-Z name (when they differ), one line, and when its travel is split, a strip of surface chips as wide as their share of 0–255, each a zone's name and range (a play mode: its dial LED's colour dot and its name; names that don't fit end in an ellipsis; every range drops under its name once one chip can't hold both; on a page narrower than 400px the strip runs under the name too). An index of icons sits on top; `#/engines/<name>` scrolls to one. Icons are one-colour SVGs drawn as a mask in the ink, abstract patterns of the sound (never TE's art). The name bar ends with **try it**, part of the bar (no outline: its right end, a play triangle, a faint tint on hover), that end filled in the bar's colours inverted, "playing" with a stop square, while that engine is tried: a second press closes the player.
 
 ### The player (engines page, signature)
-Trying an engine docks an OP-Z on the window's bottom edge, centred, no panel around it, with the sheet's upward
-shadow, above the job dock when both show; leaving the engines page closes it. On top of it, as wide as it, a square
-title bar in the inverted key colours (`--key` and `--key-ink`: black in light mode, light in dark): the engine's
-name, its kind, a line of keyboard help in kbd chips on wide pointer screens, a status or an error in words beside a
-red dot, close ×. The OP-Z is drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of
-the window: it is all there is, no other control. Its lights behave as the device's, each lit LED a glow around a
-bright core so every colour reads on the dark body: each encoder's LED in its page's colour (white sound, green
-envelope, magenta lfo, orange mix), unlit on the hold-track page but note style's in its mode's dial colour; with
-track held, the presets' white keys lit (the loaded one blinking) and the current track's step key (an effect's lead
-dim beside it); on the tape, its steps holding a key lit white as the OP-Z lights a sequence, the playhead running
-over the step keys in red while the sequencer plays; a held key lit; − and + marks lit off octave 0; play lit while
-playing. An effect gets a lead | loop switch printed in the band left of the encoders (the source playing lit white).
-Under 700px of window the OP-Z is its compact half: one octave (− and + pick a drum kit's or the tape's half), the 16
-step keys squeezed over the top row, a smaller switch.
+Trying an engine docks an OP-Z on the window's bottom edge, centred, no panel around it, with the sheet's upward shadow, above the job dock when both show; leaving the engines page closes it. On top of it, as wide as it, a square title bar in the inverted key colours (`--key` and `--key-ink`: black in light mode, light in dark): the engine's name, its kind, a line of keyboard help in kbd chips on wide pointer screens, a status or an error in words beside a red dot, close ×. The OP-Z is drawn as in the lab (TE's top view, dark grey in both modes) no taller than a third of the window: it is all there is, no other control. Its lights behave as the device's, each lit LED a glow around a bright core so every colour reads on the dark body: each encoder's LED in its page's colour (white sound, green envelope, magenta lfo, orange mix), unlit on the hold-track page but note style's in its mode's dial colour; with track held, the presets' white keys lit (the loaded one blinking) and the current track's step key (an effect's lead dim beside it); on the tape, its steps holding a key lit white as the OP-Z lights a sequence, the playhead running over the step keys in red while the sequencer plays; a held key lit; − and + marks lit off octave 0; play lit while playing. An effect gets a lead | loop switch printed in the band left of the encoders (the source playing lit white). Under 700px of window the OP-Z is its compact half: one octave (− and + pick a drum kit's or the tape's half), the 16 step keys squeezed over the top row, a smaller switch.
 
 ### Dial glyph and key map
-The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket), always flat, at 20–44px; an empty dashed ring is
-a knob with no dial on that track. The key map is the OP-Z's 24 keys in its two rows, black keys a half step up
-between the white ones, each key's job printed on it vertically. Its keys keep their physical colours (paper white,
-black) in both modes.
+The dial glyph is the logo's dial (ink ring, coloured bar and hub, "+" socket), always flat, at 20–44px; an empty dashed ring is a knob with no dial on that track. The key map is the OP-Z's 24 keys in its two rows, black keys a half step up between the white ones, each key's job printed on it vertically. Its keys keep their physical colours (paper white, black) in both modes.
 
 ### About
-One short column: the lede "Made with ♥ by sinedied." (the heart in ink), the support buttons (outline), then "thanks",
-"compatibility" and "faq" ruled like the engines page's sections. Compatibility is a warn note: no zoon engines
-alongside op-free or other custom engines, factory reset when switching. The faq is always open: each question in
-semibold ink, its one- or two-line answer under it. Text links are ink, underlined.
+One short column: the lede "Made with ♥ by sinedied." (the heart in ink), the support buttons (outline), then "thanks", "compatibility" and "faq" ruled like the engines page's sections. Compatibility is a warn note: no zoon engines alongside op-free or other custom engines, factory reset when switching. The faq is always open: each question in semibold ink, its one- or two-line answer under it. Text links are ink, underlined.
 
 ### Sheets
-`<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held:
-connecting, picking a plug, the backups list, the disclaimer.
+`<dialog>` sheets slide up from the bottom on phones and centre on wide screens. Used only where focus must be held: connecting, picking a plug, the backups list, the disclaimer.
 
 ### Connection sheet
-"connect your op-z", with one ink-3 line under the title for both ways ("Keep the OP-Z app closed.", the sheet's
-`subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on = bluetooth, the way in use
-in ink, the other ink-3), set to the way used last if this browser can use it, else bluetooth (no cable), else usb.
-Under it, that way's numbered steps, its error, the one sentence on what this browser can't do, and one primary
-"connect over usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at hand?"). Once connected:
-the device, the link, "read again" and "disconnect".
+"connect your op-z", with one ink-3 line under the title for both ways ("Keep the OP-Z app closed.", the sheet's `subheading`). Then the backup strip's switch between two words, **usb ◯ bluetooth** (on = bluetooth, the way in use in ink, the other ink-3), set to the way used last if this browser can use it, else bluetooth (no cable), else usb. Under it, that way's numbered steps, its error, the one sentence on what this browser can't do, and one primary "connect over usb" / "connect over bluetooth". The demo sits under a hairline ("no op-z at hand?"). Once connected: the device, the link, "read again" and "disconnect".
 
 ### Navigation
-The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines, about), the connection status on
-the right: a 10px dot alone in a 44px round target (green connected, blinking yellow connecting, red error, a hollow
-ink-3 ring when away), its state in its accessible name and tooltip. Tapping it opens the connection sheet; the
-device page's own button connects. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the
-others ink-3. Under 360px, where the labels don't fit, each tab is a 20px-high monoline icon in a 44px target (the
-OP-Z with its encoders and keys, a dial, an "i" in a ring), its label kept for screen readers and as its tooltip.
+The top navbar: the wordmark (home), then the tabs as condensed labels (device, engines, about), the connection status on the right: a 10px dot alone in a 44px round target (green connected, blinking yellow connecting, red error, a hollow ink-3 ring when away), its state in its accessible name and tooltip. Tapping it opens the connection sheet; the device page's own button connects. The current tab is ink with a 2px ink bar on the navbar's bottom hairline; the others ink-3. Under 360px, where the labels don't fit, each tab is a 20px-high monoline icon in a 44px target (the OP-Z with its encoders and keys, a dial, an "i" in a ring), its label kept for screen readers and as its tooltip.
 
 ## Do's and Don'ts
 
 ### Do:
-- Show every pending change on the keys (yellow ring, the old name struck through) before it is applied, then apply
-  in one tap.
+- Show every pending change on the keys (yellow ring, the old name struck through) before it is applied, then apply in one tap.
 - Show a device operation as one bar that only moves forward, and say what the OP-Z is doing in words.
 - Say what this browser can't do in one plain sentence, next to the action it affects.
 - Keep labels in the OP-Z's own words: track, slot, plug, engine, project, pattern.

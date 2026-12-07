@@ -1,11 +1,6 @@
 # stryk
 
-Modal percussion for the kick, snare, perc and sample tracks: every key strikes a body (skins, woods, metal bars and
-bells, plates, a glass bowl), heard as the modes it rings with. Fourteen bodies on the white keys and a second stroke
-of each on the black ones, a hand-drum page (djembe and darbuka, a stroke per key) and three chromatic instruments on
-the octave pages. P1 tunes it, P2 turns its material towards metal and glass, the filter knob moves where it is struck
-(from a hand resting on it to the rim), resonance bends it, attack swaps the stick for a felt mallet or a brush, decay
-rings it or reverses it into a swell that lands on the step, and release is otoh's and nioh's compressor and drive.
+Modal percussion for the kick, snare, perc and sample tracks: every key strikes a body (skins, woods, metal bars and bells, plates, a glass bowl), heard as the modes it rings with. Fourteen bodies on the white keys and a second stroke of each on the black ones, a hand-drum page (djembe and darbuka, a stroke per key) and three chromatic instruments on the octave pages. P1 tunes it, P2 turns its material towards metal and glass, the filter knob moves where it is struck (from a hand resting on it to the rim), resonance bends it, attack swaps the stick for a felt mallet or a brush, decay rings it or reverses it into a swell that lands on the step, and release is otoh's and nioh's compressor and drive.
 
 | | |
 |---|---|
@@ -28,22 +23,11 @@ rings it or reverses it into a swell that lands on the step, and release is otoh
 | Level, pan | applied by the engine: level × velocity × the drum track's gain × the stroke's level; the main strokes about −22 (K-weighted, their loudest 100 ms at velocity 127 and level 255), every peak under −7 dBFS |
 | State | 272 of the 280 bytes per voice |
 
-Preset ([presets.json](presets.json)): `stryk`: P1 and P2 at noon and 0, the felt and brush off, the natural ring
-(Decay 64), most of the dynamics (Sustain 200), clean, the filter at the voiced position, retrig. Drum tracks apply
-index 0. Imported presets live in the OP-Z's RAM: after a restart, unless baked into its user presets, a drum track
-picking stryk gets the OS's fallback bytes: P1 127, P2 0, Attack 0, Decay 0, Sustain 255, Release 0, filter 127,
-resonance 0, retrig. Every knob is laid out for them: the kit as voiced, hand-muted (short, still musical), full
-dynamics, clean ([tests/fallback.scn](tests/fallback.scn)).
+Preset ([presets.json](presets.json)): `stryk`: P1 and P2 at noon and 0, the felt and brush off, the natural ring (Decay 64), most of the dynamics (Sustain 200), clean, the filter at the voiced position, retrig. Drum tracks apply index 0. Imported presets live in the OP-Z's RAM: after a restart, unless baked into its user presets, a drum track picking stryk gets the OS's fallback bytes: P1 127, P2 0, Attack 0, Decay 0, Sustain 255, Release 0, filter 127, resonance 0, retrig. Every knob is laid out for them: the kit as voiced, hand-muted (short, still musical), full dynamics, clean ([tests/fallback.scn](tests/fallback.scn)).
 
 ## Parked
 
-Parked in `dev/engines/inactive/` until it can be tuned properly: the engine works and passes its checks (11
-scenarios and goldens, crashcheck, a soak of a million blocks, the CPU budget in every case), but its sound needs a
-real voicing pass: the bodies and strokes against each other (the slaps and teks sit quiet next to the main strokes),
-the hand page against real djembe and darbuka strokes, and nioh's compressor and drive against the modal bodies (the
-compressor lifts a kick's low body more than nioh's; the warm half barely colours them). Its 10 KB slot is full (16
-bytes left): more voicing may need a 50 KB slot. It was never installed on an OP-Z, so its slot (57) and plug id
-(62920) were released; choose free ones before bringing it back to `engines/` ([../README.md](../README.md)).
+Parked in `dev/engines/inactive/` until it can be tuned properly: the engine works and passes its checks (11 scenarios and goldens, crashcheck, a soak of a million blocks, the CPU budget in every case), but its sound needs a real voicing pass: the bodies and strokes against each other (the slaps and teks sit quiet next to the main strokes), the hand page against real djembe and darbuka strokes, and nioh's compressor and drive against the modal bodies (the compressor lifts a kick's low body more than nioh's; the warm half barely colours them). Its 10 KB slot is full (16 bytes left): more voicing may need a 50 KB slot. It was never installed on an OP-Z, so its slot (57) and plug id (62920) were released; choose free ones before bringing it back to `engines/` ([../README.md](../README.md)).
 
 ## The kit
 
@@ -68,8 +52,7 @@ Page 0, from F3. Each key is a row of the `kit` table, a stroke on a body of the
 
 ## The hand drums
 
-Octave page −1: a djembe on keys 1–12 and a darbuka on 13–24, the strokes on the white keys, their muted or variant
-strokes on the black ones (the `hands` table). Muted strokes cut the open ones ringing on their track.
+Octave page −1: a djembe on keys 1–12 and a darbuka on 13–24, the strokes on the white keys, their muted or variant strokes on the black ones (the `hands` table). Muted strokes cut the open ones ringing on their track.
 
 | Key | Djembe | Key | Darbuka |
 |---|---|---|---|
@@ -88,8 +71,7 @@ strokes on the black ones (the `hands` table). Muted strokes cut the open ones r
 
 ## The pages
 
-Each other octave press plays one instrument chromatically, key 1 (F) at its body's note, the others a semitone
-apart (P1 moves them all):
+Each other octave press plays one instrument chromatically, key 1 (F) at its body's note, the others a semitone apart (P1 moves them all):
 
 | Page | Instrument | Shape | Key 1 (F) |
 |---|---|---|---|
@@ -101,73 +83,25 @@ Notes beyond ±2 pages fold onto the last one.
 
 ## Tables and tweaks
 
-The sounds are data in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)):
-constants on the OP-Z (bytes), live in the lab (its tables section; `kit` and `hands` follow the key played):
-`geo` (12 shapes: membrane, drum, harmonic, bar, marimba, tine, glass, gong, sheet, box, block, goblet; modes 2–8's
-intervals in quarter tones and every mode's weight), `obj` (20 bodies: a shape, mode 1's note, how many modes ring,
-its T60, its material's damping and stretch, wires, the noise filter's resonance and type, the drive's make-up row),
-`kit` (24 strokes) and `hands` (24 strokes, then the pages' three): the body struck, the strike position, the
-mallet's contact time, the ring against the body's, the bend and its time, the noise (a click, a slap, a snare's
-snap: level, filter note, decay), the level, the choke and the flam (extra strokes: 1 a flam, 2 a drag, 3 and up a
-roll at the tempo). The numbers around them are tweaks, the lab's sliders: the output and noise levels, the silence a
-voice ends at, the choke's, flam's and mute's times, the grace strokes' level, the roll's note value, P2's material at
-255 (`glass_damp`, `mat_t60`, `mat_stretch`), the filter's edge, rim click and hand (`edge`, `rim_noise`, `hand`),
-resonance's bend (`tension`, `tension_t`), attack's felt and brush (`felt`, `brush`, `brush_lvl`), sustain's range
-(`dyn`), decay's (`decay_oct`) and humanize's amounts. The dynamics' settings are nioh's tweaks' defaults, baked.
+The sounds are data in [plug.json](plug.json) `"tables"` ([dev/sdk/README.md § Tables](../../../sdk/README.md#tables)): constants on the OP-Z (bytes), live in the lab (its tables section; `kit` and `hands` follow the key played): `geo` (12 shapes: membrane, drum, harmonic, bar, marimba, tine, glass, gong, sheet, box, block, goblet; modes 2–8's intervals in quarter tones and every mode's weight), `obj` (20 bodies: a shape, mode 1's note, how many modes ring, its T60, its material's damping and stretch, wires, the noise filter's resonance and type, the drive's make-up row), `kit` (24 strokes) and `hands` (24 strokes, then the pages' three): the body struck, the strike position, the mallet's contact time, the ring against the body's, the bend and its time, the noise (a click, a slap, a snare's snap: level, filter note, decay), the level, the choke and the flam (extra strokes: 1 a flam, 2 a drag, 3 and up a roll at the tempo). The numbers around them are tweaks, the lab's sliders: the output and noise levels, the silence a voice ends at, the choke's, flam's and mute's times, the grace strokes' level, the roll's note value, P2's material at 255 (`glass_damp`, `mat_t60`, `mat_stretch`), the filter's edge, rim click and hand (`edge`, `rim_noise`, `hand`), resonance's bend (`tension`, `tension_t`), attack's felt and brush (`felt`, `brush`, `brush_lvl`), sustain's range (`dyn`), decay's (`decay_oct`) and humanize's amounts. The dynamics' settings are nioh's tweaks' defaults, baked.
 
 ## Drum tracks, and what that means here
 
-- **Flag `0x04` wants a track of its own.** The OS skips its filter by the last plug switch on a track, not by the plug
-  playing: on a track another engine uses in some pattern, the OS filter can stay on over stryk after a pattern change
-  (or off over the other engine). At filter 127–128 the OS filter is flat, so stryk's default sounds the same; moved,
-  the knob would act twice ([dev/docs/host.md](../../../docs/host.md#the-instrument-track-after-the-engine)).
-- **Not yet proven on hardware**: flag `0x04` on a drum track (the filter page reaching the engine and the OS filter
-  off), the portamento byte, the play modes' bytes and note-offs, octave pages ±2. Each degrades safely: without them
-  retrig plays, the hits are the same, the pages fold. Try them first on an OP-Z: the filter and resonance knobs never
-  muffle or resonate the sound (they move the strike and the bend), humanize varies the hits, gate mutes and loop rolls
-  a held key, all five pages play.
-- **One-shots**: each hit ends itself when its modes and noise fall under −90 dBFS (the `silence` tweak, lowered by the
-  compressor's raise and by up to 24 dB of the drive's: a driven tail doesn't ring on raised to full) or after 30 s; a reversed one on its strike.
-- **A hit is set up in `onNoteOn`** (its body, pitches, decays and the mallet's response; the voice marked busy, as
-  `ph3` v14), and its per-note states start on its first block in `render`. The reversed length comes from the tempo
-  render last read (onNoteOn may not call the OS).
+- **Flag `0x04` wants a track of its own.** The OS skips its filter by the last plug switch on a track, not by the plug playing: on a track another engine uses in some pattern, the OS filter can stay on over stryk after a pattern change (or off over the other engine). At filter 127–128 the OS filter is flat, so stryk's default sounds the same; moved, the knob would act twice ([dev/docs/host.md](../../../docs/host.md#the-instrument-track-after-the-engine)).
+- **Not yet proven on hardware**: flag `0x04` on a drum track (the filter page reaching the engine and the OS filter off), the portamento byte, the play modes' bytes and note-offs, octave pages ±2. Each degrades safely: without them retrig plays, the hits are the same, the pages fold. Try them first on an OP-Z: the filter and resonance knobs never muffle or resonate the sound (they move the strike and the bend), humanize varies the hits, gate mutes and loop rolls a held key, all five pages play.
+- **One-shots**: each hit ends itself when its modes and noise fall under −90 dBFS (the `silence` tweak, lowered by the compressor's raise and by up to 24 dB of the drive's: a driven tail doesn't ring on raised to full) or after 30 s; a reversed one on its strike.
+- **A hit is set up in `onNoteOn`** (its body, pitches, decays and the mallet's response; the voice marked busy, as `ph3` v14), and its per-note states start on its first block in `render`. The reversed length comes from the tempo render last read (onNoteOn may not call the OS).
 
 ## How it works
 
-Each mode is a sine (the host's table) with its own exponential decay: the impulse response of a struck body's mode,
-exact in fixed point at any pitch and length. Up to 8 per voice; a mode past 19.3 kHz is left out (the cost doesn't
-grow with the pitch). Mode n's T60 is the stroke's × (f1 / fn)^damp, its weight the shape's × the mallet's response
-1 / (1 + (2 f T)²) for a contact time T, its amplitude × |sin(π n p)| for a strike position p, the sum normalized so
-each hit is as loud at the voiced position (and the filter knob keeps it so). The contact time also ramps the onset. A
-reversed hit runs each mode's envelope backwards from its strike, its rate scaled so that mode 1 rings the whole
-length. The bend moves every mode by one factor, an exponential falling with its time constant, stepping once a block
-(its phase continuous). One state-variable filter (Chamberlin, once per sample, up to 5.9 kHz) shapes xorshift noise
-for the stroke's burst, the wires (following mode 1's ring) and the brush. Flams, rolls and the loop mode's strokes add
-the stroke's amplitudes to the ring, capped at 1.5 ×. The dynamics are nioh's code (its compressor's detector and gain
-curve, its drive's asymmetric clip and split), on the voice at half scale; the compressor's cap on the strike (6 dB
-over the hit's peak) also reads the block's own level, known before the output: stryk's strikes swell in and their
-modes beat, and nioh's block-late peak let their crests through. The modes', noise's and dynamics' loops are
-Blackfin asm, each with its C twin (`STRYK_NO_ASM`): the same bits on the device, checked with `opz cycles --json`'s
-`outHash` on every case.
+Each mode is a sine (the host's table) with its own exponential decay: the impulse response of a struck body's mode, exact in fixed point at any pitch and length. Up to 8 per voice; a mode past 19.3 kHz is left out (the cost doesn't grow with the pitch). Mode n's T60 is the stroke's × (f1 / fn)^damp, its weight the shape's × the mallet's response 1 / (1 + (2 f T)²) for a contact time T, its amplitude × |sin(π n p)| for a strike position p, the sum normalized so each hit is as loud at the voiced position (and the filter knob keeps it so). The contact time also ramps the onset. A reversed hit runs each mode's envelope backwards from its strike, its rate scaled so that mode 1 rings the whole length. The bend moves every mode by one factor, an exponential falling with its time constant, stepping once a block (its phase continuous). One state-variable filter (Chamberlin, once per sample, up to 5.9 kHz) shapes xorshift noise for the stroke's burst, the wires (following mode 1's ring) and the brush. Flams, rolls and the loop mode's strokes add the stroke's amplitudes to the ring, capped at 1.5 ×. The dynamics are nioh's code (its compressor's detector and gain curve, its drive's asymmetric clip and split), on the voice at half scale; the compressor's cap on the strike (6 dB over the hit's peak) also reads the block's own level, known before the output: stryk's strikes swell in and their modes beat, and nioh's block-late peak let their crests through. The modes', noise's and dynamics' loops are Blackfin asm, each with its C twin (`STRYK_NO_ASM`): the same bits on the device, checked with `opz cycles --json`'s `outHash` on every case.
 
-Knobs moving: P1 or the tuning rescales every mode (and the noise filter) at once, then each gets its exact pitch in
-turn; P2, decay and the hand refresh one mode a block (each within eight blocks, 12 ms).
+Knobs moving: P1 or the tuning rescales every mode (and the noise filter) at once, then each gets its exact pitch in turn; P2, decay and the hand refresh one mode a block (each within eight blocks, 12 ms).
 
 ### CPU
 
-Per sample per voice (`opz cycles`, release 255: the drive at its most; target 150, sustained 167, one block 188),
-within budget in every case: the kick 110 on average over the cases (126 at most on average, 172 in the worst
-block); the snare (8 modes, noise and wires) 145 (161, 173); the gong 137 (153, 178); a djembe roll 131 (150, 178);
-the tom/timpani page 121 (145, 177); a reversed gong 147 (164, 175); the loop mode's roll on the snare 146 (161, 177);
-the compressor 141 (157, 166). The heaviest are P1 and P2 sweeping their whole range every block (the bench's knobs
-case). A soak of a million blocks (every knob, mode and steal at random) ran with no error; its costliest render, a
-note set up inside a stolen voice's with the brush, the reversal and the crunch on, 293.
+Per sample per voice (`opz cycles`, release 255: the drive at its most; target 150, sustained 167, one block 188), within budget in every case: the kick 110 on average over the cases (126 at most on average, 172 in the worst block); the snare (8 modes, noise and wires) 145 (161, 173); the gong 137 (153, 178); a djembe roll 131 (150, 178); the tom/timpani page 121 (145, 177); a reversed gong 147 (164, 175); the loop mode's roll on the snare 146 (161, 177); the compressor 141 (157, 166). The heaviest are P1 and P2 sweeping their whole range every block (the bench's knobs case). A soak of a million blocks (every knob, mode and steal at random) ran with no error; its costliest render, a note set up inside a stolen voice's with the brush, the reversal and the crunch on, 293.
 
 ## Tests
 
-[tests/](tests/): `keys` (page 0), `hands` (the hand page), `pages` (each page's first, last and middle keys), `knobs`
-(each knob on a ringing body: the filter's zones, the brush, the compressor, warm and crunch), `reverse` (1, 6 and 16
-steps), `modes` (gate and loop), `choke`, `fallback` (the OS's bytes), `extremes` (every knob at 0 and 255, the pages'
-ends, velocities 1 and 127), `human` (humanize on and off), `groove` (a pattern through the OS's chain).
-`opz cycles --define STRYK_FORCE_KEY=n | STRYK_FORCE_PAGE=n | STRYK_FORCE_MODE=0..3 | STRYK_FORCE_DYN=byte |
-STRYK_FORCE_DECAY=byte` times one key, page, play mode, release or decay value.
+[tests/](tests/): `keys` (page 0), `hands` (the hand page), `pages` (each page's first, last and middle keys), `knobs` (each knob on a ringing body: the filter's zones, the brush, the compressor, warm and crunch), `reverse` (1, 6 and 16 steps), `modes` (gate and loop), `choke`, `fallback` (the OS's bytes), `extremes` (every knob at 0 and 255, the pages' ends, velocities 1 and 127), `human` (humanize on and off), `groove` (a pattern through the OS's chain). `opz cycles --define STRYK_FORCE_KEY=n | STRYK_FORCE_PAGE=n | STRYK_FORCE_MODE=0..3 | STRYK_FORCE_DYN=byte | STRYK_FORCE_DECAY=byte` times one key, page, play mode, release or decay value.

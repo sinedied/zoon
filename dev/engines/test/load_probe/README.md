@@ -1,8 +1,6 @@
 # load_probe
 
-A test effect for FX1 and FX2 that finds how much CPU the OP-Z gives an effect before it hangs ([open-questions.md](../../../docs/open-questions.md)
-Q-46). It outputs silence and does nothing until a key on its track arms it, so a project saved with it still
-boots (a hang needs only a power cycle).
+A test effect for FX1 and FX2 that finds how much CPU the OP-Z gives an effect before it hangs ([open-questions.md](../../../docs/open-questions.md) Q-46). It outputs silence and does nothing until a key on its track arms it, so a project saved with it still boots (a hang needs only a power cycle).
 
 | | |
 |---|---|
@@ -18,7 +16,5 @@ boots (a hang needs only a power cycle).
 1. Install it from the dev app's device page (test builds), restart the OP-Z.
 2. In the project that hangs, put `load_probe` on the effect's track (FX2 for space), everything else as it was.
 3. Select the track, set P2 right of its centre (the memory traffic), play.
-4. Press keys from the left, one at a time (each adds 50 cycles per sample), at each playing, stopping and moving
-   knobs for ~30 s.
-5. Note the last key that held and the one that hung: the ceiling for that project is between them (key × 50 cycles
-   per sample).
+4. Press keys from the left, one at a time (each adds 50 cycles per sample), at each playing, stopping and moving knobs for ~30 s.
+5. Note the last key that held and the one that hung: the ceiling for that project is between them (key × 50 cycles per sample).

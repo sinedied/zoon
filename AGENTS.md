@@ -33,31 +33,19 @@ npm run opz -- --help  # dev CLI
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes:
-  `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `engines`, `skills`, `docs`, `ci`.
-- TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit
-  components use `static properties` with `declare` fields (no decorators).
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `engines`, `skills`, `docs`, `ci`.
+- TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
+- **No hard wraps in Markdown:** one line per paragraph or list item; editors and GitHub wrap it.
 
 ## Workflow
 
-- **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after
-  `npx biome check --write <your files>` (CI fails on any unformatted file).
-- **One dev server of each kind:** at most one app (`npm run dev`) and one lab (`npm run lab`) server run at a
-  time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab); if it's already
-  running, just open its URL. The ports are strict: a second server fails instead of taking the next port.
-  Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to
-  `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
-- **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>`
-  (start `npm run lab` first if it isn't running).
+- **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
+- **One dev server of each kind:** at most one app (`npm run dev`) and one lab (`npm run lab`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab); if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
+- **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
 
 ## Hard rules
 
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
-- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and
-  `packages/cli` may reach a device.
-- **Every test engine uses the probe identity** (`dev/engines/test/`): name `host_probe`, plug id 62901, memory slot
-  58 (5 KB). A plug can't be removed from an OP-Z (its definition and slot stay), so test engines replace each
-  other instead of piling up. Don't run `opz new` for one: copy the identity into its `plug.json`, raise
-  `engine_version` and `plug.version` past the highest version given so far (one shared counter, < 128, kept in
-  [dev/engines/test/README.md](dev/engines/test/README.md)) and restart the OP-Z after installing.
+- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and `packages/cli` may reach a device.
+- **Every test engine uses the probe identity** (`dev/engines/test/`): name `host_probe`, plug id 62901, memory slot 58 (5 KB). A plug can't be removed from an OP-Z (its definition and slot stay), so test engines replace each other instead of piling up. Don't run `opz new` for one: copy the identity into its `plug.json`, raise `engine_version` and `plug.version` past the highest version given so far (one shared counter, < 128, kept in [dev/engines/test/README.md](dev/engines/test/README.md)) and restart the OP-Z after installing.

@@ -1,9 +1,6 @@
 # grit
 
-Distortion for the tape track: overdrive, fuzz, distortion, wavefolder, octave rectifier, tape saturation, bitcrusher
-or downsampler on the tracks marked for tape, the type picked with the tape's keys and kept until the next key, so
-notes on the tape's sequencer switch it on any step. P1 sets the amount, P2 each type's character, and an automatic
-gain keeps the level.
+Distortion for the tape track: overdrive, fuzz, distortion, wavefolder, octave rectifier, tape saturation, bitcrusher or downsampler on the tracks marked for tape, the type picked with the tape's keys and kept until the next key, so notes on the tape's sequencer switch it on any step. P1 sets the amount, P2 each type's character, and an automatic gain keeps the level.
 
 | | |
 |---|---|
@@ -38,42 +35,17 @@ The keys (`keys` table in plug.json, one row per key, retunable in the lab; key 
 | D# | soft fold (12 dB, 70 %) | D# | hot tape (30 dB) |
 | E | tape (18 dB) | E | heavy fuzz (48 dB, dark) |
 
-Each row: `type` (off, overdrive, fuzz, distortion, fold, rectify, tape, bitcrush, downsample), `drive` (dB at P1
-255; a fixed gain before the crushers), `tone` (a one-pole low-pass after the shaper, 16000 = open), `char` (how much of
-the character P2 reaches), `mix` (the distorted part of the type's own mix: 50 = parallel) and `gain` (the distorted
-part against the input, 100 = the same RMS). Velocity is ignored.
+Each row: `type` (off, overdrive, fuzz, distortion, fold, rectify, tape, bitcrush, downsample), `drive` (dB at P1 255; a fixed gain before the crushers), `tone` (a one-pole low-pass after the shaper, 16000 = open), `char` (how much of the character P2 reaches), `mix` (the distorted part of the type's own mix: 50 = parallel) and `gain` (the distorted part against the input, 100 = the same RMS). Velocity is ignored.
 
-Preset ([presets.json](presets.json)): `grit`, slot 0 index 0 (the only one the OP-Z applies on the tape): amount
-128, character 64, level 255 (only the distorted signal), pan centre.
+Preset ([presets.json](presets.json)): `grit`, slot 0 index 0 (the only one the OP-Z applies on the tape): amount 128, character 64, level 255 (only the distorted signal), pan centre.
 
-Tests ([tests/](tests/)): `basic` (no note: the overdrive), `keys` (all 24 keys latched in turn), `amount` (P1 across
-its range on the overdrive, fuzz, bitcrusher and downsampler), `character` (P2 across its range on six types),
-`gate` (a supasaw lead through the fuzz: the tails sustain at P2 0 and cut at 255), `drywet` (in the OS chain: level
-255, 128, 0, then the off key), `mute`, `stopped` (live keys with the sequencer stopped: the type stays after the
-note), `timing` (an FX timing outside the keys plays the default) and `extremes` (every byte 0 and 255, every key,
-notes 0 and 127, 200 BPM, half gain).
+Tests ([tests/](tests/)): `basic` (no note: the overdrive), `keys` (all 24 keys latched in turn), `amount` (P1 across its range on the overdrive, fuzz, bitcrusher and downsampler), `character` (P2 across its range on six types), `gate` (a supasaw lead through the fuzz: the tails sustain at P2 0 and cut at 255), `drywet` (in the OS chain: level 255, 128, 0, then the off key), `mute`, `stopped` (live keys with the sequencer stopped: the type stays after the note), `timing` (an FX timing outside the keys plays the default) and `extremes` (every byte 0 and 255, every key, notes 0 and 127, 200 BPM, half gain).
 
-In the lab (`npm run lab`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each
-step plays the last key tapped: put a key on step 1 and another later to switch types within the pattern) and the
-ducker.
+In the lab (`npm run lab`), the tape block has the tape's 24 keys named by the table, a 16-step grid (each step plays the last key tapped: put a key on step 1 and another later to switch types within the pattern) and the ducker.
 
 ## How it works
 
-- **Replacing, not adding**, **the latch** and **switching** work as in [orbit](../../../../engines/orbit/orbit.c): the
-  ducker is the level (0 when off or muted), the key is the tape's FX timing, and a new key fades the type into its
-  dry signal over 11.6 ms, switches (clearing the type's filters and gate) and fades the new one in once the ducker
-  has settled. The input goes through the drum/synth bus's soft clip first, as the dry signal does.
-- **Per channel**: the pre-gain (Q8, up to 48 dB) and the shaper, one small loop per type, into a block buffer; then
-  one shared loop: a 10 Hz DC blocker, the fuzz's gate, the tone, and `dry × x + wet × shaped` with the fade, the mix,
-  the auto gain, the ducker and TE's balance × `gain` folded into the two coefficients, stepped per sample, and a soft
-  limit (unity to −6 dBFS, full scale at 1.5).
-- **Shapers** (Q15): overdrive `soft(v + bias) − soft(bias)` with the cubic soft clip; fuzz a hard clip with
-  asymmetric rails (+1, −0.6) and a gate on the input's envelope (0.2 ms attack, 12 ms release); distortion a hard
-  clip after a one-pole low cut; fold `sin(π/2 · v + bias)` from the OS's sine table, so past full scale the wave
-  folds back; rectifier half/full wave on the input, its DC removed, then driven into the soft clip (fuzz an octave
-  up); tape the soft clip with a small fixed bias; bitcrusher a sample-and-hold (P2's rate) then a rounding quantizer
-  with a continuous step (`2^e`, `e` = 16 − bits); downsampler the sample-and-hold alone, then its smoothing.
-- **Auto gain**: per block the input's and the shaper's energy (after the DC blocker, before the gate and the tone)
-  are smoothed over ~90 ms (over ~6 ms for 16 blocks after a key change) and the wet coefficient takes
-  `sqrt(input / shaper)` (1/64 to 4), held below about −50 dBFS. The amount then changes the sound but not the level
-  (within ±0.5 dB on a saw at every amount); the gate and the tone still shape it, as they should.
+- **Replacing, not adding**, **the latch** and **switching** work as in [orbit](../../../../engines/orbit/orbit.c): the ducker is the level (0 when off or muted), the key is the tape's FX timing, and a new key fades the type into its dry signal over 11.6 ms, switches (clearing the type's filters and gate) and fades the new one in once the ducker has settled. The input goes through the drum/synth bus's soft clip first, as the dry signal does.
+- **Per channel**: the pre-gain (Q8, up to 48 dB) and the shaper, one small loop per type, into a block buffer; then one shared loop: a 10 Hz DC blocker, the fuzz's gate, the tone, and `dry × x + wet × shaped` with the fade, the mix, the auto gain, the ducker and TE's balance × `gain` folded into the two coefficients, stepped per sample, and a soft limit (unity to −6 dBFS, full scale at 1.5).
+- **Shapers** (Q15): overdrive `soft(v + bias) − soft(bias)` with the cubic soft clip; fuzz a hard clip with asymmetric rails (+1, −0.6) and a gate on the input's envelope (0.2 ms attack, 12 ms release); distortion a hard clip after a one-pole low cut; fold `sin(π/2 · v + bias)` from the OS's sine table, so past full scale the wave folds back; rectifier half/full wave on the input, its DC removed, then driven into the soft clip (fuzz an octave up); tape the soft clip with a small fixed bias; bitcrusher a sample-and-hold (P2's rate) then a rounding quantizer with a continuous step (`2^e`, `e` = 16 − bits); downsampler the sample-and-hold alone, then its smoothing.
+- **Auto gain**: per block the input's and the shaper's energy (after the DC blocker, before the gate and the tone) are smoothed over ~90 ms (over ~6 ms for 16 blocks after a key change) and the wet coefficient takes `sqrt(input / shaper)` (1/64 to 4), held below about −50 dBFS. The amount then changes the sound but not the level (within ±0.5 dB on a saw at every amount); the gate and the tone still shape it, as they should.

@@ -1,26 +1,18 @@
 # The MIDI protocol
 
-SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Initial observations came from
-opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise; zoon checked the timings in its implementation
-(`core/src/session.ts`, `fileprotocol.ts`). Labels: [README](README.md#evidence-labels).
+SysEx framing, the normal-mode file service (TE's app uses the same) and StateSync. Initial observations came from opz-firmware-notes and op-free on 1.2.45 unless labelled otherwise; zoon checked the timings in its implementation (`core/src/session.ts`, `fileprotocol.ts`). Labels: [README](README.md#evidence-labels).
 
 **One client at a time: close TE's OP-Z app.** Two clients fighting over the session break both [notes].
 
 ## Framing
 
-`F0 00 20 76 01 <msg-id> <pack7(payload)> F7` over USB or BLE MIDI. Integers inside payloads are **little-endian**
-unless noted (the StateSync hello's client id is big-endian).
+`F0 00 20 76 01 <msg-id> <pack7(payload)> F7` over USB or BLE MIDI. Integers inside payloads are **little-endian** unless noted (the StateSync hello's client id is big-endian).
 
-**pack7**: per group of up to 7 payload bytes, emit one mask byte (bit *i* = bit 7 of byte *i*), then the 7 bytes
-with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Every SysEx data byte must be ≤ `0x7F`.
+**pack7**: per group of up to 7 payload bytes, emit one mask byte (bit *i* = bit 7 of byte *i*), then the 7 bytes with bit 7 cleared. Unpack: 8-byte groups, `byte | ((mask >> i) & 1) << 7`. Every SysEx data byte must be ≤ `0x7F`.
 
 ## Over Bluetooth (BLE MIDI)
 
-The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as
-USB's, so the file service and StateSync should answer there too [code `0x801308d4`]. zoon connects with Web
-Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), tested against the fake OP-Z through the packet
-rules below. On hardware, backups (with projects too), engine installs and the skip probe work [proven 2026-11-29];
-the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth).
+The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as USB's, so the file service and StateSync should answer there too [code `0x801308d4`]. zoon connects with Web Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), tested against the fake OP-Z through the packet rules below. On hardware, backups (with projects too), engine installs and the skip probe work [proven 2026-11-29]; the rest is [checklist #11](open-questions.md#11-the-file-service-over-bluetooth).
 
 | | |
 |---|---|
@@ -75,8 +67,7 @@ close: $52 (active 0), $55                            (the OP-Z stays bound for 
 | **Push pacing** | TE's host controller [code, Android app 1.3.3 `FileServer::onClientHeartbeat`, `FileSync::update`]: start 10 ms between `$53`; on each `$33` while a file is being sent, lag = parts sent − the `$33` value: under 10 → 1 ms less (zoon floor 5 ms, TE's file thread tick), 10–20 hold, 21–50 → 10 ms more (cap 200 ms), over 50 → back to the part the OP-Z expects, 1 s pause, 10 ms more; no `$33` for 2 s while sending → hold. Max 64 in flight, **counted per file**: in flight = next part to send − the `$33` value; a `$35` sets both to its part. Over Bluetooth, also wait while more than ~one part is still queued ([above](#over-bluetooth-ble-midi)). The device takes parts in order only and asks again (`$35`, same file and part) when one is missing after 1 s, forever [code `0x8012c304`]. op-free counted parts sent over the whole job against the `$33` value: from the second file on the window filled and never emptied, so a job with two engines and a `patch.json` hung (fixed 2026-11-18). zoon's fixed 10/20/50 ms steps (until 2026-12-02) held a Bluetooth push to ~59 parts/s |
 | **Completion** | `$33` 127 is also the share of bytes received (`1 + received × 127 / listed`), so it can come with the last parts on their way or lost; the OP-Z stays in sync mode after the job, repeating 127, until the host sets sync-active 0, which ends a sync still missing a part with nothing written ("Sync job was aborted"); a sync-active 1 starts nothing meanwhile [code `0x8012702c`, `0x80127230`]. So zoon keeps sync-active 1 after 127 and finishes once every requested part is out and no part was asked for again in the **1.5 s** after the last one (the OP-Z asks a second after the last part it got), or after a **2 s grace** when it skipped files; only then sync-active 0 (an engine update over Bluetooth: push 2.4 s with the settle, verified [proven 2026-12-02]). Until 2026-12-02 zoon set 0 at the first 127 once its parts were out, as TE's app does: a lost last part then ended the sync unwritten (the read-back caught it). **15 s without forward progress** (a new file or a later part asked for, a higher `$33` value or status, the first 127): a stalled device keeps re-asking and reporting the same progress. Then the job is ended (`$52` 0: nothing written) and served again a second later, **3 tries** in all, as TE's app does (`FileSyncTask`: 3 retries); files a finished try wrote are skipped by their CRC |
 
-Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty
-files are not supported. A project (342,848 B) is ~1,715 parts; a pull takes 22 s over USB [proven 2026-12-02].
+Part size **200 bytes** of raw data, each part its own zlib stream; part index u16 → max 13,106,800 B per file. Empty files are not supported. A project (342,848 B) is ~1,715 parts; a pull takes 22 s over USB [proven 2026-12-02].
 
 ## File ids and the read whitelist
 
@@ -88,40 +79,19 @@ files are not supported. A project (342,848 B) is ~1,715 parts; a pull takes 22 
 | `3`–`12` | `projects/project01.opz` … `project10.opz` (id = project + 2): the **last saved** file, not unsaved RAM [code `0x8012bde8`, proven] | download |
 | `crc32(lowercase(path))` | every uploaded file (settings files too) | upload |
 
-Only the ids above (and "a few virtual ids", undocumented) are served. **Not readable over MIDI:** engines, samples,
-`config/*` (incl. `userPresets.dat`), `plugPresets.dat`, `plugs_patch.json`, logs. A quick backup over MIDI is
-therefore ids 0, 1 and 3–12 only.
+Only the ids above (and "a few virtual ids", undocumented) are served. **Not readable over MIDI:** engines, samples, `config/*` (incl. `userPresets.dat`), `plugPresets.dat`, `plugs_patch.json`, logs. A quick backup over MIDI is therefore ids 0, 1 and 3–12 only.
 
 ## Write rules
 
 What the OP-Z does with a pulled `syncjob.json` [code, device FileSync; Q-49]:
 
-1. **Queue** every `files[]` entry with no `operation`, or `write`/`import` (`fileId`, `path`, `crc`; CRCs read as
-   unsigned).
-2. **Skip rule** (`FUN_8012bb00`): request the file **unless** manifest `crc` ≠ 0 **and** crc32 of
-   `/yaffs2/user/<path>` (computed from flash now) equals it. No stored CRCs, no tracked list: same for every path.
-   `crc` 0 = always requested. So **an identical re-push being skipped proves the bytes are there** (the only way to
-   verify packs and engines, which can't be read back over MIDI). Afterwards, `system.log` (update mode,
-   `systeminfo/`) names each downloaded file with its CRC-32 (`Download complete: [/yaffs2/user/inbox/engines/x.engine]`
-   then `file complete. crc: 14882e94 == 14882e94?`): the zlib CRC-32 of the file, so it tells which build an install
-   wrote [proven 2026-11-12]. Its boots (`task: create task main_task`) then tell which code a session ran: an update
-   to a loaded engine runs from the next boot (below).
-3. **Stage** in `user/inbox/<path>`, folder made with **one `mkdir`** (`FUN_80129454`). **Paths must be one folder
-   deep** (`engines/x.engine`, `settings/x.json`, `projects/projectNN.opz`, `samplepacks/x.aif`). For `a/b/x` the
-   parts are accepted and thrown away unless `inbox/a/` already exists.
+1. **Queue** every `files[]` entry with no `operation`, or `write`/`import` (`fileId`, `path`, `crc`; CRCs read as unsigned).
+2. **Skip rule** (`FUN_8012bb00`): request the file **unless** manifest `crc` ≠ 0 **and** crc32 of `/yaffs2/user/<path>` (computed from flash now) equals it. No stored CRCs, no tracked list: same for every path. `crc` 0 = always requested. So **an identical re-push being skipped proves the bytes are there** (the only way to verify packs and engines, which can't be read back over MIDI). Afterwards, `system.log` (update mode, `systeminfo/`) names each downloaded file with its CRC-32 (`Download complete: [/yaffs2/user/inbox/engines/x.engine]` then `file complete. crc: 14882e94 == 14882e94?`): the zlib CRC-32 of the file, so it tells which build an install wrote [proven 2026-11-12]. Its boots (`task: create task main_task`) then tell which code a session ran: an update to a loaded engine runs from the next boot (below).
+3. **Stage** in `user/inbox/<path>`, folder made with **one `mkdir`** (`FUN_80129454`). **Paths must be one folder deep** (`engines/x.engine`, `settings/x.json`, `projects/projectNN.opz`, `samplepacks/x.aif`). For `a/b/x` the parts are accepted and thrown away unless `inbox/a/` already exists.
 4. **Report** `$33` 127 when the queue is empty, **whether or not anything could be written** (`FUN_8012702c`).
-5. **Finalise** (`FUN_80127a24`), only once the last queued file arrived (a closed session writes nothing [code];
-   a stalled sync was seen to keep part of a job, [open-questions](open-questions.md#open-questions)), per write
-   entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid file crc, can't finalize" otherwise),
-   copy in place (makes folders); a path containing **`projects/project`**
-   reloads that project into RAM at once; a path containing **`patch.json`** is imported (`importPatch`, any such
-   path, `plugs_patch.json` too). Then `remove` ops, then `import` ops, then the new state CRC and a **slot-map
-   reload** (`FUN_800ff1cc`).
+5. **Finalise** (`FUN_80127a24`), only once the last queued file arrived (a closed session writes nothing [code]; a stalled sync was seen to keep part of a job, [open-questions](open-questions.md#open-questions)), per write entry **in manifest order**: crc32(inbox file) must equal `crc` ("invalid file crc, can't finalize" otherwise), copy in place (makes folders); a path containing **`projects/project`** reloads that project into RAM at once; a path containing **`patch.json`** is imported (`importPatch`, any such path, `plugs_patch.json` too). Then `remove` ops, then `import` ops, then the new state CRC and a **slot-map reload** (`FUN_800ff1cc`).
 
-Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip probe, never by `$33` 127. The file
-service checks nothing else (no 24 MB sample limit, no format check). There is **no general delete** in normal mode:
-only the `remove` op (deletes a plug and its sample). The device **keeps `settings/patch.json`** after the import, so
-an identical re-push is skipped and **not re-imported**: add a changing field (op-free adds `"nonce"`) [code].
+Consequences: verify every write by reading back (ids 0/1/3–12) or by the skip probe, never by `$33` 127. The file service checks nothing else (no 24 MB sample limit, no format check). There is **no general delete** in normal mode: only the `remove` op (deletes a plug and its sample). The device **keeps `settings/patch.json`** after the import, so an identical re-push is skipped and **not re-imported**: add a changing field (op-free adds `"nonce"`) [code].
 
 ## `syncjob.json`
 
@@ -133,9 +103,7 @@ an identical re-push is skipped and **not re-imported**: add a changing field (o
 ]}
 ```
 
-`fileId` = crc32(lowercase path) (real values above), `crc` = crc32 of the bytes, `size` in bytes (example values).
-Order matters (finalise runs in this order): engine before `patch.json` before the slot map. op-free writes sorted
-keys, compact separators.
+`fileId` = crc32(lowercase path) (real values above), `crc` = crc32 of the bytes, `size` in bytes (example values). Order matters (finalise runs in this order): engine before `patch.json` before the slot map. op-free writes sorted keys, compact separators.
 
 | Op | Effect |
 |---|---|
@@ -143,9 +111,7 @@ keys, compact separators.
 | `remove` + `plugId` | Unload its pack (silently fails while a voice holds it), **delete its sample file wherever it is**, remove the plug, save. The engine file and engine definition stay (orphans) [code `FUN_800fe700`, proven] |
 | `import` + `track` (default 3) | Download, convert/validate a WAV/AIFF to `samplepacks/user/<name>.aif` (**overwrites**), `addUserPlug(crc32(dest))` with **flag 2** in the track's first free slot **or none** if full [code, Q-28] |
 
-**Don't use `import`**: it makes a flag-2 user sample (indistinguishable from the user's, deleted by content mode
-once unassigned), no slot control, overwrites same-named user samples, and an existing id keeps its old definition.
-TE's desktop app never sends it (probably the mobile app does [inferred]).
+**Don't use `import`**: it makes a flag-2 user sample (indistinguishable from the user's, deleted by content mode once unassigned), no slot control, overwrites same-named user samples, and an existing id keeps its old definition. TE's desktop app never sends it (probably the mobile app does [inferred]).
 
 ## `settings/patch.json` (import)
 
@@ -159,28 +125,17 @@ Writing it runs `PlugManager::importPatch` [code, app + device]:
   "tracks": [8]}]}
 ```
 
-1. `auto_import[]`: needs `plug.id` + `plug.version`; **skipped unless the version is higher** than installed (or
-   new). Registers the engine (`(memoryslot << 8) | version`, one byte each), imports the plug with presets, then for
-   each **zero-based** track in `tracks`: the **first free slot** of 10, unless the plug is already on that track;
-   full track → not assigned ("No free slots").
+1. `auto_import[]`: needs `plug.id` + `plug.version`; **skipped unless the version is higher** than installed (or new). Registers the engine (`(memoryslot << 8) | version`, one byte each), imports the plug with presets, then for each **zero-based** track in `tracks`: the **first free slot** of 10, unless the plug is already on that track; full track → not assigned ("No free slots").
 2. Top-level `engines[]`: engine definitions.
 3. `loadRequestedEngines`: loads **new** engine paths only.
-4. Top-level `plugs[]`: imported with **no version check**, no track assignment; `engine`, `samples`, `flags`,
-   `version` are overwritten from the entry, so repeat the installed values (presets-only refresh).
+4. Top-level `plugs[]`: imported with **no version check**, no track assignment; `engine`, `samples`, `flags`, `version` are overwritten from the entry, so repeat the installed values (presets-only refresh).
 5. Re-exports `plugs.json` (no presets).
 
-The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags`, `presets` from a plug; `name`,
-`trackmask`, `parameter_names` are for companion apps and **`trackmask` is not enforced**. Max 256 KB file. Preset
-keys and rules: [content.md](content.md#presets).
+The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags`, `presets` from a plug; `name`, `trackmask`, `parameter_names` are for companion apps and **`trackmask` is not enforced**. Max 256 KB file. Preset keys and rules: [content.md](content.md#presets).
 
-**Pick a specific slot**: leave `tracks` empty and upload an edited `slotConfiguration.json` in the same job.
-**Replacing a loaded engine needs an OP-Z restart**: the import updates the plug and file, but the old code runs
-until boot; a brand-new engine path loads at once [proven]. Bump both versions on every binary change.
+**Pick a specific slot**: leave `tracks` empty and upload an edited `slotConfiguration.json` in the same job. **Replacing a loaded engine needs an OP-Z restart**: the import updates the plug and file, but the old code runs until boot; a brand-new engine path loads at once [proven]. Bump both versions on every binary change.
 
-**Boot file `settings/plugs_patch.json`**: imported at boot (after `plugs.json` and the slot map, before the preset
-caches), then **deleted even if it fails to parse**; also imported at once when written (path contains
-`patch.json`). It restores RAM-only presets for one restart. Only zoon `plugs[]` entries; a crash inside its import
-repeats at every start. Not served, so it can't be read back [code; hardware check H-7 not run].
+**Boot file `settings/plugs_patch.json`**: imported at boot (after `plugs.json` and the slot map, before the preset caches), then **deleted even if it fails to parse**; also imported at once when written (path contains `patch.json`). It restores RAM-only presets for one restart. Only zoon `plugs[]` entries; a crash inside its import repeats at every start. Not served, so it can't be read back [code; hardware check H-7 not run].
 
 ## Recipes
 
@@ -194,19 +149,13 @@ repeats at every start. Not served, so it can't be read back [code; hardware che
 
 ## zlib
 
-- The device **checks only the CRC of the inflated data**: any valid zlib/deflate stream installs (browser
-  `CompressionStream('deflate')` is fine for uploads).
-- Received parts may carry **trailing bytes after the zlib stream**; Python ignores them, `DecompressionStream`
-  rejects them. Use an inflater that stops at the stream end.
-- op-free hand-wrote zlib only to make frames byte-identical to Python for shared test vectors (Chromium's zlib
-  differs on most 200-byte parts), not because the device needs it.
+- The device **checks only the CRC of the inflated data**: any valid zlib/deflate stream installs (browser `CompressionStream('deflate')` is fine for uploads).
+- Received parts may carry **trailing bytes after the zlib stream**; Python ignores them, `DecompressionStream` rejects them. Use an inflater that stops at the stream end.
+- op-free hand-wrote zlib only to make frames byte-identical to Python for shared test vectors (Chromium's zlib differs on most 200-byte parts), not because the device needs it.
 
 ## StateSync
 
-The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe; writes change the
-open project. The names below are TE's (`StateSync::processMessage` and the `Sequencer::copy…/apply…State` pairs in
-TE's Android app 1.3.3, which carries both the master and the replica side [code app]); sizes are payload bytes
-after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends only `$00`.
+The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe; writes change the open project. The names below are TE's (`StateSync::processMessage` and the `Sequencer::copy…/apply…State` pairs in TE's Android app 1.3.3, which carries both the master and the replica side [code app]); sizes are payload bytes after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends only `$00`.
 
 | Msg | TE's name | Size | Content |
 |---|---|---|---|
@@ -233,12 +182,6 @@ after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends o
 | `$1A` | SamplerUIState | 5 | Sampler page, user-pack progress, sampling position + 1 (0 when not sampling), flags (reference tone) [code app] |
 | `$1B` | AudioVisState | 4 | Levels for the app's visuals (input or sampler level in the low nibble) [code app] |
 
-The opening burst on 1.2.45 is `$11 $14 $03 $04 $07 $0C` + bank part 0: version, module, play, synth and chain
-states, the global block and the bank. **No `$0E`** per track (the notes repo's description does not match 1.2.45)
-[proven]. The master sends each state again when it changes; states a replica sends are applied the same way (the
-path TE's app edits through) [code app].
+The opening burst on 1.2.45 is `$11 $14 $03 $04 $07 $0C` + bank part 0: version, module, play, synth and chain states, the global block and the bank. **No `$0E`** per track (the notes repo's description does not match 1.2.45) [proven]. The master sends each state again when it changes; states a replica sends are applied the same way (the path TE's app edits through) [code app].
 
-Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads
-(patterns 1…N of project `address >> 4`, RAM only, no dirty flag, Q-41) are risky: compressed bank > 65,504 B wraps
-onto itself, address ≥ `0xA0` writes past the ten projects (no bounds check), a failed inflate leaves a half-written
-bank [code]. zoon writes projects through the file service instead.
+Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads (patterns 1…N of project `address >> 4`, RAM only, no dirty flag, Q-41) are risky: compressed bank > 65,504 B wraps onto itself, address ≥ `0xA0` writes past the ten projects (no bounds check), a failed inflate leaves a half-written bank [code]. zoon writes projects through the file service instead.

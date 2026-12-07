@@ -1,8 +1,6 @@
 # Open questions and hardware checklist
 
-The unknowns that matter for zoon, and the hardware checks that settle them. Numbers (Q-NN, H-xx) are op-free's
-(`research/OPEN_QUESTIONS.md`) so evidence can be traced. When a check passes, update the doc it belongs to and
-upgrade the label to [proven] with the date. Labels: [README](README.md#evidence-labels).
+The unknowns that matter for zoon, and the hardware checks that settle them. Numbers (Q-NN, H-xx) are op-free's (`research/OPEN_QUESTIONS.md`) so evidence can be traced. When a check passes, update the doc it belongs to and upgrade the label to [proven] with the date. Labels: [README](README.md#evidence-labels).
 
 ## Open questions
 
@@ -39,15 +37,11 @@ upgrade the label to [proven] with the date. Labels: [README](README.md#evidence
 | Q-35, Q-40, Q-42 | Notes > 127 (garbage `pitch`); track bytes `+8/+11` (`+5` is most likely the FX timing, [content.md](content.md#project-files)); chains 14 or 15 | engines and project editing | see op-free | as listed there |
 | — | The researched unit's `version.txt` says OS 1.2.43 and bootloader 1.1.35, while its `os.ldr` hashes as 1.2.45's `opz.ldr` and its SPI bootloader is the March 2020 build | version detection for backups and CFW | [proven] both | Identify versions by hash, never by `version.txt` |
 
-**Answered, for reference**: Q-29 the OS applies no pan on instrument tracks: the engine pans, so the sends
-receive the panned signal [code, [host.md](host.md#pan-and-level-the-engines-job)]; Q-38 projects are served as ids 3–12 and a write reloads the project [proven];
-Q-44 the bank arrives part by part on `$0B` acks [proven]; Q-49 uploads must be one folder deep [code + proven];
-Q-28 never use the `import` op [code]; Q-52 `os.ldr` is readable with console `0x19`, no key [proven].
+**Answered, for reference**: Q-29 the OS applies no pan on instrument tracks: the engine pans, so the sends receive the panned signal [code, [host.md](host.md#pan-and-level-the-engines-job)]; Q-38 projects are served as ids 3–12 and a write reloads the project [proven]; Q-44 the bank arrives part by part on `$0B` acks [proven]; Q-49 uploads must be one folder deep [code + proven]; Q-28 never use the `import` op [code]; Q-52 `os.ldr` is readable with console `0x19`, no key [proven].
 
 ## Host fidelity questions (zoon, [host.md](host.md))
 
-zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain the simulator models. The
-[hardware A/B checklist](#hardware-ab-checklist-host-fidelity) below runs them.
+zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain the simulator models. The [hardware A/B checklist](#hardware-ab-checklist-host-fidelity) below runs them.
 
 | Id | Question | Blocks | Evidence so far | Settled by |
 |---|---|---|---|---|
@@ -74,54 +68,22 @@ zoon's own numbering (Q-Z*): what only an OP-Z can settle about the audio chain 
 
 ## Hardware A/B checklist (host fidelity)
 
-Compares the OP-Z with the simulator's chain. **Not run yet.** Nothing here writes the OP-Z except installing one
-test engine with the app's normal backed-up flow, on a **spare project** (never the start-up one).
+Compares the OP-Z with the simulator's chain. **Not run yet.** Nothing here writes the OP-Z except installing one test engine with the app's normal backed-up flow, on a **spare project** (never the start-up one).
 
-**Rig.** OP-Z on USB: it is a USB-MIDI and a USB audio device. Record its USB audio at 44.1 kHz/24-bit with any DAW
-or `ffmpeg -f avfoundation`; drive it with USB-MIDI from a script (notes on the track's channel, CC 1–18 = the
-parameter bytes as `2v + (v & 1)`, absolute; see op-free `research/param-paths.md`). Fix the reference state first
-and write it down: volume knob at a marked position, mixer levels drum/synth 128, punch 0, master level 128, master
-P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test track. Render the same MIDI
-sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band,
-envelope (RMS per block), pitch track, stereo balance.
+**Rig.** OP-Z on USB: it is a USB-MIDI and a USB audio device. Record its USB audio at 44.1 kHz/24-bit with any DAW or `ffmpeg -f avfoundation`; drive it with USB-MIDI from a script (notes on the track's channel, CC 1–18 = the parameter bytes as `2v + (v & 1)`, absolute; see op-free `research/param-paths.md`). Fix the reference state first and write it down: volume knob at a marked position, mixer levels drum/synth 128, punch 0, master level 128, master P1 (chorus) 0 and P2 (drive) 0, FX sends 0, tempo 120, LFO depth 128 on the test track. Render the same MIDI sequence with `opzsim --chain` (`chain on`, the same bytes, `mixer` lines) and compare: level per octave band, envelope (RMS per block), pitch track, stereo balance.
 
-**Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (packages/cli/src/ab). `snapshot` is a
-read-only quick backup over the file service (a zoon backup zip the app restores from, plus each project file
-for `--project`); take it right before a run. `run` sends a sequence's MIDI
-(only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the
-OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo,
-mixer, FX and master bytes from the spare project's file in a fresh backup) and writes `report.md` with PNG plots
-into the git-ignored `dev/ab-runs/`. Sequences: `levels` (#1, #4), `filter` (#2), `envelope` (#5), `lfo` (#3), `fx`
-and `master` (#8); each says which tracks' MIDI channels must be enabled. `stress` is a hang repro (below), not a
-comparison. `--mixer D,S,P,M` gives the mixer as
-set by hand (the unit has no screen: set punch fully down; master and group levels only move the absolute level).
+**Tooling.** `npm run opz -- ab list|devices|snapshot|run SEQ|compare DIR` (packages/cli/src/ab). `snapshot` is a read-only quick backup over the file service (a zoon backup zip the app restores from, plus each project file for `--project`); take it right before a run. `run` sends a sequence's MIDI (only note on/off, CC 1–16, CC 123 and bend can be encoded; `--dry-run` prints them and sends nothing), records the OP-Z's USB audio with ffmpeg, renders the same sequence with `opzsim` and the OS chain (`--project` reads tempo, mixer, FX and master bytes from the spare project's file in a fresh backup) and writes `report.md` with PNG plots into the git-ignored `dev/ab-runs/`. Sequences: `levels` (#1, #4), `filter` (#2), `envelope` (#5), `lfo` (#3), `fx` and `master` (#8); each says which tracks' MIDI channels must be enabled. `stress` is a hang repro (below), not a comparison. `--mixer D,S,P,M` gives the mixer as set by hand (the unit has no screen: set punch fully down; master and group levels only move the absolute level).
 
-**Before a run** (learned on 2026-11-05, first attempt stopped): the sequencer must be **stopped** (a playing
-pattern drowns the test notes), and the OP-Z must take MIDI in: `incoming_midi` true and `track_enable` true for
-the sequence's tracks in `config/midi.json` (the user's unit had only kick and chord enabled, and channel 9 shared
-by arp, FX1 and module). Send one test note and check the recording before a sequence.
+**Before a run** (learned on 2026-11-05, first attempt stopped): the sequencer must be **stopped** (a playing pattern drowns the test notes), and the OP-Z must take MIDI in: `incoming_midi` true and `track_enable` true for the sequence's tracks in `config/midi.json` (the user's unit had only kick and chord enabled, and channel 9 shared by arp, FX1 and module). Send one test note and check the recording before a sequence.
 
-**Hang repro (`stress`).** For an engine that froze the OP-Z (`supersaw` v1, now `supasaw`, 2026-11-10: stuck on a high
-note, lead track only). About 2 minutes on the lead track (MIDI ch 6), one risky dimension per labelled segment with a
-silence between: notes 24…127, chords and 6 notes on 3 voices, fast retriggers, P1/P2 extremes and sweeps, ADSR extremes
-(release 255 under 16ths), the LFO at full depth and speed on pitch, P1 and P2, bend extremes and 5 ms jumps, level and
-pan sweeps, then the pitch extremes together on note 127. It ends with all notes off, bend 0 and every CC restored
-(P1/P2 128, LFO off).
+**Hang repro (`stress`).** For an engine that froze the OP-Z (`supersaw` v1, now `supasaw`, 2026-11-10: stuck on a high note, lead track only). About 2 minutes on the lead track (MIDI ch 6), one risky dimension per labelled segment with a silence between: notes 24…127, chords and 6 notes on 3 voices, fast retriggers, P1/P2 extremes and sweeps, ADSR extremes (release 255 under 16ths), the LFO at full depth and speed on pitch, P1 and P2, bend extremes and 5 ms jumps, level and pan sweeps, then the pitch extremes together on note 127. It ends with all notes off, bend 0 and every CC restored (P1/P2 128, LFO off).
 
 1. Spare project, fresh backup (`opz ab snapshot`), the engine on the lead track, MIDI in enabled for it.
 2. Verbose log on: `npm run opz -- verbose-log on` (TE's app closed).
 3. `npm run opz -- ab run stress --engine engines/supasaw`. Each segment is printed as it starts.
-4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power
-   off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share
-   the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or
-   sounds through a silence) and `systeminfo/`.
+4. On a freeze: note the time and the last segment printed, Ctrl-C (all notes off, the report is written), power off, boot update mode (hold SCREEN at power-on), copy `systeminfo/` read-only (crash logs, `system.log`). Share the run folder (`midi.log`, `device.wav`, `report.md`: levels per segment, flags where the OP-Z goes silent or sounds through a silence) and `systeminfo/`.
 
-**Test engine.** `dev/engines/test/host_probe` (the probe plug id 62901, slot 58; `opz_` is an ordinary engine prefix; not in
-the app's catalog, so installing it needs its own route): P1 picks a mode
-at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine
-**ignoring** level, pan and velocity (64–127, item 4), a `mem` canary (128–191, item 9: 250 Hz when it writes,
-1 kHz when it reads its pattern back, 125 Hz when `mem` is not one of the OS's per-voice buffers, then nothing is
-written) and white noise (192–255, item 2). Install on a synth track of the spare project; remove afterwards.
+**Test engine.** `dev/engines/test/host_probe` (the probe plug id 62901, slot 58; `opz_` is an ordinary engine prefix; not in the app's catalog, so installing it needs its own route): P1 picks a mode at each note-on: a sine with the SDK's level/pan/velocity law and the host envelope (0–63), the same sine **ignoring** level, pan and velocity (64–127, item 4), a `mem` canary (128–191, item 9: 250 Hz when it writes, 1 kHz when it reads its pattern back, 125 Hz when `mem` is not one of the OS's per-voice buffers, then nothing is written) and white noise (192–255, item 2). Install on a synth track of the spare project; remove afterwards.
 
 | # | What to record | Expect (host.md) | Settles |
 |---|---|---|---|
@@ -142,114 +104,59 @@ When an item passes, update [host.md](host.md) and the simulator, and upgrade th
 
 ## Hardware checklist for zoon's experimental features
 
-**Before every item**: TE's app closed; a fresh full backup (MIDI: ids 0, 1, 3–12; content mode: `projects/`,
-`config/`, every slot folder); **every user sample (flag 2) in a slot** (compare `plugs.json` with the slot map);
-a disposable project that is not the start-up one; one change per step; write down time, firmware, result. Stop at
-the first surprise and restore.
+**Before every item**: TE's app closed; a fresh full backup (MIDI: ids 0, 1, 3–12; content mode: `projects/`, `config/`, every slot folder); **every user sample (flag 2) in a slot** (compare `plugs.json` with the slot map); a disposable project that is not the start-up one; one change per step; write down time, firmware, result. Stop at the first surprise and restore.
 
 ### 1. `restart-into-content` switches to content mode
 
-1. Normal mode, nothing playing. Send `F0 00 20 76 01 62 69` + ASCII `restart-into-content` + `F7` (check byte
-   `0x69` = `~(20 + 2) & 0x7F`: [device.md](device.md#hidden-sysex-text-commands)).
-2. Expect a restart into content mode ("OP-Z Disk", all track LEDs green) [notes; code: flag file
-   `/yaffs2/contentmode.plz`, checked at `0x8002d244`].
+1. Normal mode, nothing playing. Send `F0 00 20 76 01 62 69` + ASCII `restart-into-content` + `F7` (check byte `0x69` = `~(20 + 2) & 0x7F`: [device.md](device.md#hidden-sysex-text-commands)).
+2. Expect a restart into content mode ("OP-Z Disk", all track LEDs green) [notes; code: flag file `/yaffs2/contentmode.plz`, checked at `0x8002d244`].
 3. Eject without changing anything. Expect a normal boot, and normal boots afterwards (the flag is not sticky).
-4. If it boots into content mode again: eject once more and report; update mode stays reachable. If nothing
-   happens: the command is not handled on this build; fall back to "hold TRACK".
+4. If it boots into content mode again: eject once more and report; update mode stays reachable. If nothing happens: the command is not handled on this build; fall back to "hold TRACK".
 
 ### 2. Quick MIDI backup = content-mode copy, byte for byte
 
 1. Normal mode, switch to project A, wait ≥ 10 s without touching the device. Pull ids 3–12 (+ 0, 1); SHA-256 each.
 2. Power off; content mode (hold TRACK); copy `projects/project01…10.opz`; SHA-256; eject without changes.
-3. Expect all ten identical (342,848 B for 73.7, 342,844 for 71/72) [inferred: both are the last saved file].
-   Any difference: note which project and whether it was the open one (open projects change as used [proven]).
+3. Expect all ten identical (342,848 B for 73.7, 342,844 for 71/72) [inferred: both are the last saved file]. Any difference: note which project and whether it was the open one (open projects change as used [proven]).
 
 ### 3. Restore projects over the file service
 
-a. **Non-open project.** Back up project B (≠ the start-up project). Open B, add one note, switch to A, wait 10 s.
-   Write B's backup (a device-written file) with A open. Read back id B+2: byte-identical. Switch to B: the note is
-   gone, every pattern plays as in the backup. Expected [proven by H-P1 for one write].
-b. **Open project** (Q-39). Same with B open and stopped. Watch: does the device reload at once, keep playing,
-   change the current pattern, or overwrite the write with its own save later (read back after 10 s and after
-   switching away)? Record everything. Until this passes, the app must refuse to write the open project.
-Rollback: write the pre-test backup of B again.
+a. **Non-open project.** Back up project B (≠ the start-up project). Open B, add one note, switch to A, wait 10 s. Write B's backup (a device-written file) with A open. Read back id B+2: byte-identical. Switch to B: the note is gone, every pattern plays as in the backup. Expected [proven by H-P1 for one write]. b. **Open project** (Q-39). Same with B open and stopped. Watch: does the device reload at once, keep playing, change the current pattern, or overwrite the write with its own save later (read back after 10 s and after switching away)? Record everything. Until this passes, the app must refuse to write the open project. Rollback: write the pre-test backup of B again.
 
 ### 4. User samples restored through content-mode slot folders keep their plug ids
 
-1. Content mode: copy a test sample `optest.aif` (OP-1 format, 44.1 kHz mono) into an **empty** slot folder, e.g.
-   `samplepacks/1-kick/10/`. Eject.
-2. Normal mode, pull `plugs.json` + slot map. Expect plug id = crc32(`samplepacks/user/optest.aif`), flags 2, in
-   kick slot 10 [code: `FUN_80037df4`].
-3. Simulate loss: content mode, delete `optest.aif` from its slot folder, eject; the plug and file should be gone
-   [inferred: unassigned, then cleaned up]. Pull `plugs.json` to confirm.
-4. Copy the same file (same name) into the same slot folder again, eject. Expect **the same plug id** and slot.
-   Before step 3, put it on a pattern of a disposable project: that pattern plays it again now (the project names
-   the plug id).
-5. Cleanup: content mode, delete it from the slot folder, eject (the cleanup should delete it); confirm in
-   `plugs.json`.
+1. Content mode: copy a test sample `optest.aif` (OP-1 format, 44.1 kHz mono) into an **empty** slot folder, e.g. `samplepacks/1-kick/10/`. Eject.
+2. Normal mode, pull `plugs.json` + slot map. Expect plug id = crc32(`samplepacks/user/optest.aif`), flags 2, in kick slot 10 [code: `FUN_80037df4`].
+3. Simulate loss: content mode, delete `optest.aif` from its slot folder, eject; the plug and file should be gone [inferred: unassigned, then cleaned up]. Pull `plugs.json` to confirm.
+4. Copy the same file (same name) into the same slot folder again, eject. Expect **the same plug id** and slot. Before step 3, put it on a pattern of a disposable project: that pattern plays it again now (the project names the plug id).
+5. Cleanup: content mode, delete it from the slot folder, eject (the cleanup should delete it); confirm in `plugs.json`.
 
 ### 5. Full restore order: disk first, eject, then MIDI
 
 1. On a spare unit, or the main unit right after a verified full backup: change slots, a project, a user preset.
-2. Content mode: copy back `projects/`, `config/userPresets.dat` and every user sample into its original slot
-   folder (same file names); delete `._*`; eject (import + cleanup + restart).
+2. Content mode: copy back `projects/`, `config/userPresets.dat` and every user sample into its original slot folder (same file names); delete `._*`; eject (import + cleanup + restart).
 3. Normal mode: push the backed-up `settings/slotConfiguration.json` (and reinstall zoon engines/patch if any).
-4. Read back ids 0, 1, 3–12; compare with the backup: slot map identical, user-sample plug ids identical, projects
-   byte-identical; content mode again (read-only): `userPresets.dat` identical; no user sample in no slot.
-Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would
-point at missing plugs [inferred]; the cleanup must run before the final map.
+4. Read back ids 0, 1, 3–12; compare with the backup: slot map identical, user-sample plug ids identical, projects byte-identical; content mode again (read-only): `userPresets.dat` identical; no user sample in no slot. Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would point at missing plugs [inferred]; the cleanup must run before the final map.
 
 ### 6. Tape becomes an FX (H-R2: proven with `gater`, 2026-12-02; run it for each new tape effect; then per project)
 
-1. Install a tested zoon FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run
-   first). Read back. On the tape track, count the pages (expect two, Q-Z17).
-2. On a disposable project: tape + black key 2; mark two tracks for tape (shift + track on tape); play. Expect our
-   effect on the marked tracks; tape + black key 1 restores `tapetwo`.
-3. Per project: read that (non-open) project, set track 10's record `+0` (active plug id) to the FX's id **only in
-   patterns the device wrote** (Q-50), write it, verify by read-back, switch to it. Expect tape = our FX in those
-   patterns. Then repeat with the FX **removed from tape's slot map**: does the OS still run a plug id that only the
-   project names (`FUN_80107e20` re-selects tracks 8–11 from the project) [inferred]?
-4. With `gater` (the first effect built for tape) on the marked tracks, play mode retrig: nothing programmed, the tracks
-   pass as without tape (same loudness); the dry signal is replaced, not doubled (level 255: silence on a silence step;
-   level 0: the tracks as without tape; 128: half and half); no click when the plug is selected, at play and stop, or
-   when the level moves; mute tape: the marked tracks come back dry.
-5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (white: 1/2, 3/2,
-   hold, reverse, 2nd half, tremolo, silence, each black key the white one on its left at 50 %; the upper octave 1/2,
-   3/2 and hold on the left side from F and on the right side from E, mirrored) and the gate rests after it; P1 moves
-   where the halves split (a 3/2 on one step is a step and a half open, as a hold then a 1/2, with no gap); live keys
-   gate too with the sequencer stopped; the steps stay with the pattern after a restart. A tape note can be shorter
-   than a step: the sequencer's default step duration sets it [proven, 2026-11-23]. Does a note's gate end where the
-   sequencer ends the note, and do holds on consecutive steps (same key) join with no gap (the note-off and next
-   note-on order at a step's edge)? Is the mirrored upper octave easy to play?
-   The play mode (hold tape + the blue dial: three modes, no loop [proven, 2026-12-05]) reaches gater (that the dial
-   writes byte 17 is inferred), each mode where its LED shows it (thirds, gater v18): green retrig lets the marked
-   tracks through, blue mono (the preset) cuts them while no note plays and the sequencer runs (they pass while it is
-   stopped), yellow gate ducks them on each window; turning it causes no click. With
-   P2 right of its centre each window opens hard and releases over the closed part after it. The reverse rises
-   and cuts without a click; the tremolo waves smoothly, one cycle a step.
-6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left
-   ducked (Q-Z16); restart and recheck.
-Rollback: write the original project; tape + black key 1; restore the slot map.
+1. Install a tested zoon FX (trackmask incl. `0x400`; `gater` once built) into **tape slot 2** (dry run first). Read back. On the tape track, count the pages (expect two, Q-Z17).
+2. On a disposable project: tape + black key 2; mark two tracks for tape (shift + track on tape); play. Expect our effect on the marked tracks; tape + black key 1 restores `tapetwo`.
+3. Per project: read that (non-open) project, set track 10's record `+0` (active plug id) to the FX's id **only in patterns the device wrote** (Q-50), write it, verify by read-back, switch to it. Expect tape = our FX in those patterns. Then repeat with the FX **removed from tape's slot map**: does the OS still run a plug id that only the project names (`FUN_80107e20` re-selects tracks 8–11 from the project) [inferred]?
+4. With `gater` (the first effect built for tape) on the marked tracks, play mode retrig: nothing programmed, the tracks pass as without tape (same loudness); the dry signal is replaced, not doubled (level 255: silence on a silence step; level 0: the tracks as without tape; 128: half and half); no click when the plug is selected, at play and stop, or when the level moves; mute tape: the marked tracks come back dry.
+5. Program tape steps with notes on different keys: each note acts as its key says while it lasts (white: 1/2, 3/2, hold, reverse, 2nd half, tremolo, silence, each black key the white one on its left at 50 %; the upper octave 1/2, 3/2 and hold on the left side from F and on the right side from E, mirrored) and the gate rests after it; P1 moves where the halves split (a 3/2 on one step is a step and a half open, as a hold then a 1/2, with no gap); live keys gate too with the sequencer stopped; the steps stay with the pattern after a restart. A tape note can be shorter than a step: the sequencer's default step duration sets it [proven, 2026-11-23]. Does a note's gate end where the sequencer ends the note, and do holds on consecutive steps (same key) join with no gap (the note-off and next note-on order at a step's edge)? Is the mirrored upper octave easy to play? The play mode (hold tape + the blue dial: three modes, no loop [proven, 2026-12-05]) reaches gater (that the dial writes byte 17 is inferred), each mode where its LED shows it (thirds, gater v18): green retrig lets the marked tracks through, blue mono (the preset) cuts them while no note plays and the sequencer runs (they pass while it is stopped), yellow gate ducks them on each window; turning it causes no click. With P2 right of its centre each window opens hard and releases over the closed part after it. The reverse rises and cuts without a click; the tremolo waves smoothly, one cycle a step.
+6. Back to `tapetwo` (tape + black key 1) and to another zoon effect on tape: the marked tracks are not left ducked (Q-Z16); restart and recheck. Rollback: write the original project; tape + black key 1; restore the slot map.
 
 ### 7. Console reads beyond `os.ldr` (`opz firmware read --experimental-all`)
 
 1. Update mode. `firmware frames` and `--dry-run` first: only ping, stats, list (`0x02`), read frames.
 2. Stats (note `n_page_writes`), listing; then read every listed file (skip folders, names ≤ 32 bytes).
-3. Expect each size = listing size; a second read of a few files gives the same SHA-256; known files match
-   (`os.ldr` 1.2.45 hash; `settings/*.json` = the MIDI pulls of ids 0/1; projects = ids 3–12). Stats again:
-   `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
-4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report.
-   The dump holds TE files (engines, presets): it never leaves `dev/firmware-dump/`.
+3. Expect each size = listing size; a second read of a few files gives the same SHA-256; known files match (`os.ldr` 1.2.45 hash; `settings/*.json` = the MIDI pulls of ids 0/1; projects = ids 3–12). Stats again: `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
+4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report. The dump holds TE files (engines, presets): it never leaves `dev/firmware-dump/`.
 
 ### 8. Extra-parameter routes (param_probe)
 
-Settles the unproven drum routes (portamento, note style, note-off, octave pages, filter page, LFO on pitch, sample
-pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/engines/test/param_probe`
-(shared probe identity: [dev/engines/test](../engines/test/README.md); `npm run opz -- build
-dev/engines/test/param_probe`, then the dev app's device page, "test engine param_probe") on the kick track of a
-disposable project; restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 ×
-(semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says
-otherwise; one change at a time.
+Settles the unproven drum routes (portamento, note style, note-off, octave pages, filter page, LFO on pitch, sample pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/engines/test/param_probe` (shared probe identity: [dev/engines/test](../engines/test/README.md); `npm run opz -- build dev/engines/test/param_probe`, then the dev app's device page, "test engine param_probe") on the kick track of a disposable project; restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 × (semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says otherwise; one change at a time.
 
 | # | Do | Expect | Settles |
 |---|---|---|---|
@@ -270,31 +177,18 @@ Run so far: item 1 (2026-12-05, `param_probe` v8 on the kick track); items 2–1
 
 ### 9. An effect on master (H-R1: proven with `push` v1, 2026-11-24; run it for each new master effect)
 
-1. Install a tested master effect (`"master": true`, trackmask `0x800`; `push`) into **master slot 2** (dry run
-   first). Read back. Restart the OP-Z (a new engine loads at boot).
-2. On a **disposable project**: master + black key 2. Expect no change at all with P1 0 (the preset's P1): the mix as
-   through TE's chorus at 0, no click on the switch. Count the master's pages (expect one: P1, P2, filter, resonance).
-3. Play a loop with loud and quiet parts; turn P1 up slowly: quiet parts and tails come up, peaks come down; at 255
-   the dynamics are squeezed; back to 0, the mix is as before. P2 is still the OS's drive, filter/resonance the OS's.
-4. Leave it playing for minutes with P1 high, with every track and FX1/FX2 busy (the OS's heaviest load): no glitch,
-   no freeze. Stop and start the sequencer, change patterns, change projects and come back.
+1. Install a tested master effect (`"master": true`, trackmask `0x800`; `push`) into **master slot 2** (dry run first). Read back. Restart the OP-Z (a new engine loads at boot).
+2. On a **disposable project**: master + black key 2. Expect no change at all with P1 0 (the preset's P1): the mix as through TE's chorus at 0, no click on the switch. Count the master's pages (expect one: P1, P2, filter, resonance).
+3. Play a loop with loud and quiet parts; turn P1 up slowly: quiet parts and tails come up, peaks come down; at 255 the dynamics are squeezed; back to 0, the mix is as before. P2 is still the OS's drive, filter/resonance the OS's.
+4. Leave it playing for minutes with P1 high, with every track and FX1/FX2 busy (the OS's heaviest load): no glitch, no freeze. Stop and start the sequencer, change patterns, change projects and come back.
 5. Restart the OP-Z with that project open (it loads with the plug picked): it must start and play normally.
-6. Master + black key 1: TE's chorus is back, the mix as before.
-Note `system.log`'s CRC of the installed `push.engine` against the build (SKILL step 7) if anything misbehaves.
-Rollback: master + black key 1 in the project; restore the slot map.
+6. Master + black key 1: TE's chorus is back, the mix as before. Note `system.log`'s CRC of the installed `push.engine` against the build (SKILL step 7) if anything misbehaves. Rollback: master + black key 1 in the project; restore the slot map.
 
 ### 10. The rounding mode in an engine's context (rnd_probe, Q-Z19)
 
-**Result [proven 2026-12-01]:** the user tested the rounding build v7 on lead and bass, including with other engines
-and FX playing, and reported **1 beep in every condition**: `ASTAT.RND_MOD` was clear and the half-register multiply
-rounded `0x4000 × 1` to 0 (tie to even), matching the simulator. Both checklist items passed; Q-Z19 is settled
-for these contexts.
-This tests the mode bit and one multiply, not every rounding instruction or Q-Z8's 32×32 multiply.
+**Result [proven 2026-12-01]:** the user tested the rounding build v7 on lead and bass, including with other engines and FX playing, and reported **1 beep in every condition**: `ASTAT.RND_MOD` was clear and the half-register multiply rounded `0x4000 × 1` to 0 (tie to even), matching the simulator. Both checklist items passed; Q-Z19 is settled for these contexts. This tests the mode bit and one multiply, not every rounding instruction or Q-Z8's 32×32 multiply.
 
-Install `dev/engines/test/rnd_probe` (shared probe identity, version 7: [dev/engines/test](../engines/test/README.md);
-`npm run opz -- build dev/engines/test/rnd_probe`, then the dev app's device page, `host_probe` labelled
-`test engine rnd_probe`) on a **disposable
-project**, and restart the OP-Z (a replaced engine runs only after a restart).
+Install `dev/engines/test/rnd_probe` (shared probe identity, version 7: [dev/engines/test](../engines/test/README.md); `npm run opz -- build dev/engines/test/rnd_probe`, then the dev app's device page, `host_probe` labelled `test engine rnd_probe`) on a **disposable project**, and restart the OP-Z (a replaced engine runs only after a restart).
 
 | # | Do | Expect | Settles |
 |---|---|---|---|
@@ -305,9 +199,7 @@ Rollback: pick another sound in the slot; the probe stays installed as the share
 
 ### 11. The file service over Bluetooth
 
-Chrome or Edge on a computer first, then Chrome on Android and Bluefy on an iPhone. TE's app closed and the OP-Z
-connected to nothing else over Bluetooth (not in Audio MIDI Setup); no USB cable unless the step says so. Read only,
-except steps 3 and 6.
+Chrome or Edge on a computer first, then Chrome on Android and Bluefy on an iPhone. TE's app closed and the OP-Z connected to nothing else over Bluetooth (not in Audio MIDI Setup); no USB cable unless the step says so. Read only, except steps 3 and 6.
 
 | # | Do | Expect | Settles |
 |---|---|---|---|
@@ -318,14 +210,6 @@ except steps 3 and 6.
 | 5 | Plug the USB cable in too, then back up over Bluetooth | it works as in 2 | a cable beside a Bluetooth session |
 | 6 | With the dev app's console open (`[zoon]` lines): install or update one engine, then back up with projects; then record a sample on the OP-Z (or remove a user sample there) and read the OP-Z again | every session after the first opens "still bound" in under 1 s; no "state CRC … is not the settings'" line; "settings unchanged" when nothing changed, and a pull after the device-side change | session resume, settings cache, the state-CRC question |
 
-Done (Chrome on a computer): 1, 2 without projects, 3 with two new engines (untimed, a few minutes in all) on
-2026-11-27; 2 with projects (a bit under 5 minutes, so "with projects" stays offered over Bluetooth) and the skip
-probe in 3 on 2026-11-29. On 2026-12-02 (timings logged): every session opened right after another waited 6.1–6.5 s
-(USB and Bluetooth), the notifications reached 240 B, and a 19 KB install pushed in 1.65 s of a ~32 s install. Then
-6 without its device-side change: every later session opened "still bound" in 0.00–0.92 s, the settings cache hit
-after reads, an install and a slot write, an install placed in a slot took ~6.6 s over Bluetooth, and a backup with
-projects ~3.8 minutes over USB (one session for the ten). Left: the hashes against a USB backup in 2, then 4, 5, the
-device-side change in 6, Android and Bluefy.
+Done (Chrome on a computer): 1, 2 without projects, 3 with two new engines (untimed, a few minutes in all) on 2026-11-27; 2 with projects (a bit under 5 minutes, so "with projects" stays offered over Bluetooth) and the skip probe in 3 on 2026-11-29. On 2026-12-02 (timings logged): every session opened right after another waited 6.1–6.5 s (USB and Bluetooth), the notifications reached 240 B, and a 19 KB install pushed in 1.65 s of a ~32 s install. Then 6 without its device-side change: every later session opened "still bound" in 0.00–0.92 s, the settings cache hit after reads, an install and a slot write, an install placed in a slot took ~6.6 s over Bluetooth, and a backup with projects ~3.8 minutes over USB (one session for the ten). Left: the hashes against a USB backup in 2, then 4, 5, the device-side change in 6, Android and Bluefy.
 
-If a step fails, note the zoon log and `systeminfo/system.log` (update mode): BLE lines ("sysexpos should be 0", "Ble
-message too big") say which side broke the packets. Nothing to roll back: step 3 is a normal install.
+If a step fails, note the zoon log and `systeminfo/system.log` (update mode): BLE lines ("sysexpos should be 0", "Ble message too big") say which side broke the packets. Nothing to roll back: step 3 is a normal install.

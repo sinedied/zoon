@@ -6,5 +6,4 @@
 - **8**: version 1's sound again.
 - **7**: the centre cue on P1 and P2.
 - **2–6**: test builds while chasing version 1's hang.
-- **1**: a four-line stereo reverb, 0.2 to 30 s, with tone, grit and 24 blur keys in three banks: plain, halo up and
-  halo down.
+- **1**: a four-line stereo reverb, 0.2 to 30 s, with tone, grit and 24 blur keys in three banks: plain, halo up and halo down.

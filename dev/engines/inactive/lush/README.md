@@ -1,7 +1,6 @@
 # lush
 
-A wide six-line reverb for FX1 and FX2 with 24 progressive blur levels, from distinct stereo reflections to a long
-Rebonze-inspired multistage bloom.
+A wide six-line reverb for FX1 and FX2 with 24 progressive blur levels, from distinct stereo reflections to a long Rebonze-inspired multistage bloom.
 
 | | |
 |---|---|
@@ -19,21 +18,10 @@ Rebonze-inspired multistage bloom.
 | Memory | about 72 KB: six 4,096-frame Q15 tank lines and two stereo diffusion banks |
 | CPU | about 290 cycles/sample settled, 299.1 worst case with parameters moving |
 
-The keys table in [plug.json](plug.json) maps notes 53–76 directly to Blur 0–23. The curve spends more rows in the
-dense upper half: low rows preserve distinct early reflections, middle rows progressively trade the direct
-excitation for diffusion, and the final rows approach the maximum bloom.
+The keys table in [plug.json](plug.json) maps notes 53–76 directly to Blur 0–23. The curve spends more rows in the dense upper half: low rows preserve distinct early reflections, middle rows progressively trade the direct excitation for diffusion, and the final rows approach the maximum bloom.
 
-Preset ([presets.json](presets.json)): `lush`, with medium-large space and tone. A fresh pattern's FX timing is 5,
-so it starts at Blur 5.
+Preset ([presets.json](presets.json)): `lush`, with medium-large space and tone. A fresh pattern's FX timing is 5, so it starts at Blur 5.
 
-The tank runs at 22.05 kHz and linearly interpolates its wet output to 44.1 kHz. Six line-specific decay gains feed
-a multiplication-free tone damper and Householder feedback matrix. Blur first passes every new input sample through
-a long stereo allpass, then through a quarter-rate delay/permutation stage with a mid/side rotation. The stages use
-progressively shorter geometry derived from Lush's Space parameter, while a constant-power direct/diffused blend keeps the level and
-RT60 stable. Blur also trades distinct stereo early-reflection taps for the diffuse path and adds bounded tank
-modulation.
+The tank runs at 22.05 kHz and linearly interpolates its wet output to 44.1 kHz. Six line-specific decay gains feed a multiplication-free tone damper and Householder feedback matrix. Blur first passes every new input sample through a long stereo allpass, then through a quarter-rate delay/permutation stage with a mid/side rotation. The stages use progressively shorter geometry derived from Lush's Space parameter, while a constant-power direct/diffused blend keeps the level and RT60 stable. Blur also trades distinct stereo early-reflection taps for the diffuse path and adds bounded tank modulation.
 
-This is a selective six-line adaptation of Rebonze rather than a literal port. Rebonze8 uses four eight-channel
-delay/permutation/Hadamard stages and per-line tank allpasses; that complete topology does not fit the OP-Z budget.
-Lush keeps the serial spreading, orthogonal mixing, nonlinear blur macro, early-reflection tradeoff, and
-power-preserving blend while remaining below the requested 300-cycle ceiling.
+This is a selective six-line adaptation of Rebonze rather than a literal port. Rebonze8 uses four eight-channel delay/permutation/Hadamard stages and per-line tank allpasses; that complete topology does not fit the OP-Z budget. Lush keeps the serial spreading, orthogonal mixing, nonlinear blur macro, early-reflection tradeoff, and power-preserving blend while remaining below the requested 300-cycle ceiling.

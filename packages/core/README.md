@@ -1,11 +1,8 @@
 # @zoon/core
 
-Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync
-probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app
-(`packages/app/`) and the dev CLI (`packages/cli/`) use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
+Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app (`packages/app/`) and the dev CLI (`packages/cli/`) use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
 
-The protocol logic, timings and safety rules are zoon's implementation, informed initially by research from
-[op-free](https://github.com/mutlisensor/op-free) (MIT), the firmware, and zoon's own tests.
+The protocol logic, timings and safety rules are zoon's implementation, informed initially by research from [op-free](https://github.com/mutlisensor/op-free) (MIT), the firmware, and zoon's own tests.
 
 ## Quick start
 
@@ -24,8 +21,7 @@ const plan = planRestore(await readSnapshot(opz), olderBackup);   // show plan.s
 const result = await runRestore(opz, plan);                         // result.applied, result.error
 ```
 
-Demo and tests: `const fake = new FakeOpz(demoState(), { clock: new VirtualClock() }); new Opz(fake.transport())`.
-Without a clock the fake runs in real time (the app's demo); `latencyMs` sets its answer delay.
+Demo and tests: `const fake = new FakeOpz(demoState(), { clock: new VirtualClock() }); new Opz(fake.transport())`. Without a clock the fake runs in real time (the app's demo); `latencyMs` sets its answer delay.
 
 ## API
 
@@ -59,8 +55,7 @@ Without a clock the fake runs in real time (the app's demo); `latencyMs` sets it
 | `install(bundles)` | `engines/<name>.engine` files + one `settings/patch.json` (with a nonce, so a kept identical patch can't block a re-import), verified in plugs.json; `added` names the engines whose plug was new on the OP-Z (not updates); `restartNeeded` when a registered engine changed |
 | `textCommand(cmd)`, `close()` | |
 
-Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`, `protocol`, `format`), a
-`deviceChange` (`none`, `rolled-back`, `partial`, `unknown`) and a message written for the user.
+Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`, `protocol`, `format`), a `deviceChange` (`none`, `rolled-back`, `partial`, `unknown`) and a message written for the user.
 
 ### Formats
 
@@ -93,43 +88,24 @@ Errors are `OpzError`s with a `code` (`timeout`, `conflict`, `verify`, `refused`
 
 ### Fake OP-Z
 
-`FakeOpz` (`fake.transport()`, `files`, `slotMap()`, `plugs()`, `mode`, `active`, `presets`: patch presets until a
-restart, then the user presets of `config/userPresets.dat`, `inject(fault)`), `demoState()` (a
-factory-like unit: three of TE's kits on each drum track, every synth slot full, a user sample kit in sample slot 4
-and a user sample in lead slot 10, ten projects, six with used patterns; `isDemoBackup(backup)` recognises a backup of it, so it is never taken for a real OP-Z's) and `FakeDisk` (`new FakeDisk(fake)` enters content mode and shows its disk; `eject()` imports it back
-like the OP-Z: projects, config (only files the device has, `userPresets.dat` always), slot folders, then deletes user
-samples in no slot). Faults: lost parts both ways,
-corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
+`FakeOpz` (`fake.transport()`, `files`, `slotMap()`, `plugs()`, `mode`, `active`, `presets`: patch presets until a restart, then the user presets of `config/userPresets.dat`, `inject(fault)`), `demoState()` (a factory-like unit: three of TE's kits on each drum track, every synth slot full, a user sample kit in sample slot 4 and a user sample in lead slot 10, ten projects, six with used patterns; `isDemoBackup(backup)` recognises a backup of it, so it is never taken for a real OP-Z's) and `FakeDisk` (`new FakeDisk(fake)` enters content mode and shows its disk; `eject()` imports it back like the OP-Z: projects, config (only files the device has, `userPresets.dat` always), slot folders, then deletes user samples in no slot). Faults: lost parts both ways, corrupt read-backs, refused writes, ignored adverts, silence; disk write faults.
 
 ## Safety model
 
 - Nothing unknown is sent: only the file service, a StateSync hello, and the four whitelisted text commands.
-- Every write is checked before anything is sent (`slotMapProblems`, `projectProblems`, `bundleProblems`,
-  `deviceInstallProblems`, plan problems) and read back from the device afterwards; the slot map and projects are put
-  back on a difference.
-- Nothing is written to an OP-Z with an engine zoon doesn't know (`unknownEngines`: neither TE's engine in TE's
-  memory slot nor played only by zoon plug ids in zoon's slots, such as op-free's): installs, slot changes and both
-  restores are refused; backups still run.
-- User samples (flag 2) are never left in no slot (content mode would delete them) unless the user replaces one after
-  a warning, and a restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
-- TE engine names, memory slots in use, plug ids outside zoon's range, plug versions ≥ 128 and paths more than one
-  folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
+- Every write is checked before anything is sent (`slotMapProblems`, `projectProblems`, `bundleProblems`, `deviceInstallProblems`, plan problems) and read back from the device afterwards; the slot map and projects are put back on a difference.
+- Nothing is written to an OP-Z with an engine zoon doesn't know (`unknownEngines`: neither TE's engine in TE's memory slot nor played only by zoon plug ids in zoon's slots, such as op-free's): installs, slot changes and both restores are refused; backups still run.
+- User samples (flag 2) are never left in no slot (content mode would delete them) unless the user replaces one after a warning, and a restore keeps or moves them. Disk restores write only the user's own samples into slot folders.
+- TE engine names, memory slots in use, plug ids outside zoon's range, plug versions ≥ 128 and paths more than one folder deep are refused; only `projects/project01.opz` … `project10.opz` can be written.
 - The open project is restored last.
-- `config/userPresets.dat` only ever gains a record for a zoon plug it doesn't list yet, after strict checks
-  (size, version, no plug twice, no mask bit past 13, clean round trip); no existing record changes.
+- `config/userPresets.dat` only ever gains a record for a zoon plug it doesn't list yet, after strict checks (size, version, no plug twice, no mask bit past 13, clean round trip); no existing record changes.
 
 ## What is proven on hardware, and what is not
 
-Documented by op-free's real OP-Z tests (firmware 1.2.45) and reproduced by zoon's independent implementation: the
-file service (open, pulls, sync jobs, 200-byte parts, pacing, completion rules, CRC skip, one-folder rule), downloads
-0, 1 and 3–12, project writes and reload, patch.json import, the `$07` play state burst. zoon's `FileSession` replays
-op-free's recorded transcripts in the tests (`test/vectors/`).
+Documented by op-free's real OP-Z tests (firmware 1.2.45) and reproduced by zoon's independent implementation: the file service (open, pulls, sync jobs, 200-byte parts, pacing, completion rules, CRC skip, one-folder rule), downloads 0, 1 and 3–12, project writes and reload, patch.json import, the `$07` play state burst. zoon's `FileSession` replays op-free's recorded transcripts in the tests (`test/vectors/`).
 
-Not proven: the text-command length byte (`~len & 0x7F` with `len` = command length, from the firmware notes),
-restoring through content mode (slot folders, eject import; `FakeDisk` incorporates op-free's initial research), the
-device re-requesting a lost upload part (the fake does), and anything about engines beyond install.
+Not proven: the text-command length byte (`~len & 0x7F` with `len` = command length, from the firmware notes), restoring through content mode (slot folders, eject import; `FakeDisk` incorporates op-free's initial research), the device re-requesting a lost upload part (the fake does), and anything about engines beyond install.
 
 ## Tests
 
-`npx vitest run --project opz` (about 2 s, all on a virtual clock). `test/vectors/` holds op-free's recorded
-transcripts and format vectors (see the README there).
+`npx vitest run --project opz` (about 2 s, all on a virtual clock). `test/vectors/` holds op-free's recorded transcripts and format vectors (see the README there).

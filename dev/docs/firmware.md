@@ -1,16 +1,12 @@
 # Firmware
 
-The update package, update mode and its console, how to dump **your own** firmware, the map of the OS for CFW work,
-and the CFW plan. Labels: [README](README.md#evidence-labels).
+The update package, update mode and its console, how to dump **your own** firmware, the map of the OS for CFW work, and the CFW plan. Labels: [README](README.md#evidence-labels).
 
-**Hard rule:** zoon never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can
-be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/firmware-dump/` except its
-README out of git.
+**Hard rule:** zoon never hosts, commits or shares TE firmware, OS images, keys or dumps, nor says where a key can be found. `.gitignore` keeps `*.zfw`, `*.ldr`, `*.key`, `keys/` and anything under `dev/firmware-dump/` except its README out of git.
 
 ## The `.zfw` update package
 
-AES-256-CBC around an ordinary ZIP. **The only install-time integrity check is each ZIP entry's CRC-32: no
-signature** [code].
+AES-256-CBC around an ordinary ZIP. **The only install-time integrity check is each ZIP entry's CRC-32: no signature** [code].
 
 | Bytes | Content |
 |---|---|
@@ -19,8 +15,7 @@ signature** [code].
 | `0x300`–`0x3FF` | file-name field (256 B, NUL-padded; 1.2.45: `firmware_bin_only_with_bootloader.zip`): **the CBC stream starts here** |
 | `0x400`–end | the ZIP, same CBC stream, padded to 16 B (PKCS#7; 1 byte in 1.2.45) |
 
-Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length` bytes; it must start with `PK\3\4`
-[proven, op-free `tools/opz_zfw.py`].
+Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length` bytes; it must start with `PK\3\4` [proven, op-free `tools/opz_zfw.py`].
 
 | ZIP entry | What |
 |---|---|
@@ -39,29 +34,17 @@ Decrypt from `0x300` with the IV at `0x70`, drop the 256-byte name, keep `length
 | Package `z_firmware_1_2_45.zfw` | **1,491,600 B**, SHA-256 `ae76c1f3d7a3eb666dc7c29bdfee6dfa49150175929cfff28a57ca9c6f209fd5` |
 | `opz.ldr` / `os.ldr` | **828,136 B**, SHA-256 `5be99760c8797bdd4797ed20cfb9a92b6588889d3a81109bae5a45646a9bde07`, CRC-32 `0x8F472BBD` (2403806141) |
 
-Get it **only** from TE's download page (https://teenage.engineering/downloads/op-z; 1.2.45 listed on 2026-11-02).
-A file from elsewhere may be modified. Keep it unchanged: it is also the undo.
+Get it **only** from TE's download page (https://teenage.engineering/downloads/op-z; 1.2.45 listed on 2026-11-02). A file from elsewhere may be modified. Keep it unchanged: it is also the undo.
 
-**Install** (TE's procedure, manual p.63): hold SCREEN at power-on → copy the `.zfw` onto "OP-Z Boot" → eject → don't
-power off until it restarts. The upgrade copies `opz.ldr` to `/yaffs2/os.ldr` (+ `os.crc32`) [inferred] and every
-file of `system/content/` to `/yaffs2/system/content/` **and** `/yaffs2/user/`, overwriting [code `0x828240e0`]. It
-did not replace the user's March-2020 bootloader [inferred from the dump's build date].
+**Install** (TE's procedure, manual p.63): hold SCREEN at power-on → copy the `.zfw` onto "OP-Z Boot" → eject → don't power off until it restarts. The upgrade copies `opz.ldr` to `/yaffs2/os.ldr` (+ `os.crc32`) [inferred] and every file of `system/content/` to `/yaffs2/system/content/` **and** `/yaffs2/user/`, overwriting [code `0x828240e0`]. It did not replace the user's March-2020 bootloader [inferred from the dump's build date].
 
 ## Update mode and the bootloader
 
-Hold SCREEN at power-on (always reachable: the bootloader runs before the OS). It exposes the "OP-Z Boot" disk
-(`systeminfo/`: `crash0N.log`, `system.log`, `import.log`, `upgrade.log`, `battery.log`, `version.txt`,
-`serial.txt`) and a **CDC serial console that is a root shell** [code]. Two bootloader builds are known: the March
-2020 build read off the researched unit's SPI flash, and 1.1.35 (Jan 2021) in the 1.2.45 package; their consoles are
-identical apart from relocations [code]. (That unit's `version.txt` nevertheless says bootloader 1.1.35 and OS
-1.2.43: unresolved, see [open-questions.md](open-questions.md).)
+Hold SCREEN at power-on (always reachable: the bootloader runs before the OS). It exposes the "OP-Z Boot" disk (`systeminfo/`: `crash0N.log`, `system.log`, `import.log`, `upgrade.log`, `battery.log`, `version.txt`, `serial.txt`) and a **CDC serial console that is a root shell** [code]. Two bootloader builds are known: the March 2020 build read off the researched unit's SPI flash, and 1.1.35 (Jan 2021) in the 1.2.45 package; their consoles are identical apart from relocations [code]. (That unit's `version.txt` nevertheless says bootloader 1.1.35 and OS 1.2.43: unresolved, see [open-questions.md](open-questions.md).)
 
 ### Update-mode console
 
-**Host → OP-Z**: `C0, routing, type, u32 BE length, payload`; every byte after the first `C0` that is `C0` or `7D`
-is sent as `7D, byte ^ 0x20`. Routing `0x01` = the Blackfin console (2, 3 forward to the keyboard/BLE chips).
-**OP-Z → host**: `C0 1E <type+1> <u32 BE len> <payload>`, **header escaped too**; log lines arrive as type `0x04`
-frames in between. 115200 baud (CDC). No checksum: verify by size and hash.
+**Host → OP-Z**: `C0, routing, type, u32 BE length, payload`; every byte after the first `C0` that is `C0` or `7D` is sent as `7D, byte ^ 0x20`. Routing `0x01` = the Blackfin console (2, 3 forward to the keyboard/BLE chips). **OP-Z → host**: `C0 1E <type+1> <u32 BE len> <payload>`, **header escaped too**; log lines arrive as type `0x04` frames in between. 115200 baud (CDC). No checksum: verify by size and hash.
 
 | Type | Reply | Effect | Safe? |
 |---|---|---|---|
@@ -83,17 +66,11 @@ frames in between. 115200 baud (CDC). No checksum: verify by size and hash.
 
 Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (op-free: ≤ 32).
 
-**Reading `os.ldr` needs no key** [proven, H-U1 2026-11-02]: `0x19 "os.ldr"` returned 828,136 B in ~2 s,
-byte-identical to 1.2.45's `opz.ldr`; `n_page_writes` unchanged across the reads. A read does what every boot does
-(mount, open read-only, read, close, sync without checkpoint) [code]. Quirks: read errors aren't checked (a failed
-read sends 2 KB of stale buffer): compare size and hash; the header length is ignored (send name length + 1). No
-command reads raw NAND pages.
+**Reading `os.ldr` needs no key** [proven, H-U1 2026-11-02]: `0x19 "os.ldr"` returned 828,136 B in ~2 s, byte-identical to 1.2.45's `opz.ldr`; `n_page_writes` unchanged across the reads. A read does what every boot does (mount, open read-only, read, close, sync without checkpoint) [code]. Quirks: read errors aren't checked (a failed read sends 2 KB of stale buffer): compare size and hash; the header length is ignored (send name length + 1). No command reads raw NAND pages.
 
 ## Dumping your firmware (`opz firmware`)
 
-zoon's dev CLI (`packages/cli/src/commands/firmware.ts`). Output goes only to the git-ignored
-`dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share
-anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
+zoon's dev CLI (`packages/cli/src/commands/firmware.ts`). Output goes only to the git-ignored `dev/firmware-dump/` (any other `--out` must be outside a git checkout or git-ignored). **Never commit or share anything it writes, nor your key.** `npm run opz -- firmware --help` has the full usage.
 
 ```bash
 npm run opz -- firmware decrypt <file.zfw> --key-file <file> [--check] [--allow-unknown] [--force] [--out DIR]
@@ -106,45 +83,23 @@ npm run opz -- firmware frames
 **`decrypt`** (offline, your own key):
 
 - Key file: **32 raw bytes, or 64 hex digits on the first line**. The key is **never printed** or logged.
-- Checks the package size + SHA-256 against the known versions (above); stops otherwise unless `--allow-unknown`
-  (says so). `--info` prints the header without a key.
+- Checks the package size + SHA-256 against the known versions (above); stops otherwise unless `--allow-unknown` (says so). `--info` prints the header without a key.
 - Decrypts as above, checks **every ZIP entry's CRC-32** and, for a known version, the SHA-256 of `opz.ldr`.
-- Writes the raw `.zip`, the extracted tree and `dump.json` (version, source hashes, SHA-256 per file) to
-  `dev/firmware-dump/<version>/zfw/`; overwrites only with `--force`. `--check` decrypts and checks, writes nothing.
+- Writes the raw `.zip`, the extracted tree and `dump.json` (version, source hashes, SHA-256 per file) to `dev/firmware-dump/<version>/zfw/`; overwrites only with `--force`. `--check` decrypts and checks, writes nothing.
 
 **`read`** (update mode, no key):
 
-- Talks to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB
-  vendor id `0x2367`; `--port` is required when none or several match). The OS's own serial port in debug mode is
-  `2367:000c` like the console [proven]: a port next to the OP-Z's MIDI ports (the bootloader has none) is refused.
-  Sends **only a fixed
-  whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and
-  refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run`
-  prints them and opens no port.
-- Practice from op-free's H-U1: a warm-up ping (the first frame after opening the port may be lost), then a ping
-  that must be answered before anything else; stats before and after (the page-write counter must not move); the
-  listing to check names and sizes first.
-- Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. op-free's
-  timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
-- `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`;
-  refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the
-  listing. **Untested beyond `os.ldr`.**
-- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json`
-  (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`.
-  An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
+- Talks to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB vendor id `0x2367`; `--port` is required when none or several match). The OS's own serial port in debug mode is `2367:000c` like the console [proven]: a port next to the OP-Z's MIDI ports (the bootloader has none) is refused. Sends **only a fixed whitelist of read-only frames — ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** — and refuses any other byte string by construction. `firmware frames` prints every frame it can send; `--dry-run` prints them and opens no port.
+- Practice from op-free's H-U1: a warm-up ping (the first frame after opening the port may be lost), then a ping that must be answered before anything else; stats before and after (the page-write counter must not move); the listing to check names and sizes first.
+- Default: reads `os.ldr` and `os.crc32`, checks size, CRC-32 and SHA-256 against the known version. op-free's timeouts: no reply in 5 s = missing file; 3 s of silence mid-file = short read, nothing saved.
+- `--experimental-all`: reads every **file** named in the device's own listing (skip folders, strip `/yaffs2/`; refuse names > 32 bytes or outside a plain ASCII set, so no byte needs escaping), checks each size against the listing. **Untested beyond `os.ldr`.**
+- Writes to `dev/firmware-dump/<version>/device/<UTC time>/` (`unknown/` for an unknown OS) with `dump.json` (listing, stats, size and SHA-256 per file). `list` and `stats` save to `dev/firmware-dump/console/<UTC time>/`. An unknown `.zfw` (`--allow-unknown`) goes to `dev/firmware-dump/unknown/zfw/`.
 
 ## TE's Android app (host-side reference)
 
-TE's OP-Z app for Android (1.3.3, `com.teenageengineering.te012`) is a Unity build whose native plugin
-`libSnakePlugin.so` (ARM64) is the OS's own C++ source built for the phone, with **exported, demangled-able
-symbols**: the file-service host, StateSync, the MIDI/serial command handlers, the sequencer state structs, the
-audio chain (`Synth`, `Voice`, `Lfo`, track filter, `Compressor`, `FxManager`, `TapeTwo`) and 25 of TE's engines.
-Its Java side (`classes.dex`) holds the BLE-MIDI layer. It is the reference for host behaviour where the device code
-has no names; the device code stays the reference for exact numbers (the phone build emulates Blackfin fractional
-arithmetic in C). Findings from it are labelled `[code app …]`.
+TE's OP-Z app for Android (1.3.3, `com.teenageengineering.te012`) is a Unity build whose native plugin `libSnakePlugin.so` (ARM64) is the OS's own C++ source built for the phone, with **exported, demangled-able symbols**: the file-service host, StateSync, the MIDI/serial command handlers, the sequencer state structs, the audio chain (`Synth`, `Voice`, `Lfo`, track filter, `Compressor`, `FxManager`, `TapeTwo`) and 25 of TE's engines. Its Java side (`classes.dex`) holds the BLE-MIDI layer. It is the reference for host behaviour where the device code has no names; the device code stays the reference for exact numbers (the phone build emulates Blackfin fractional arithmetic in C). Findings from it are labelled `[code app …]`.
 
-Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the git-ignored
-`dev/firmware-dump/android-1.3.3/`:
+Work on it only from **your own copy** of the app (an `.xapk`/`.apk`), in the git-ignored `dev/firmware-dump/android-1.3.3/`:
 
 | Path | What |
 |---|---|
@@ -165,35 +120,16 @@ analyzeHeadless "$PWD/ghidra" app -import lib/libSnakePlugin.so
 
 ### Running TE's chain on an emulator (reference renders)
 
-The library runs: on an arm64 Android emulator (API 33, native speed on Apple Silicon) a small driver of ours
-`dlopen`s it, boots the OS with `lib_init(dataPath, userPath)` and renders the way the OS's own
-`RenderSongContext::updateRenderSong` does: one `Sequencer::tick` (96 PPQN), then `Synth::render` (64 stereo frames,
-Q31) until the tick's share of samples is out. Keys go in with `Sequencer::noteOn(track, key, velocity, MidiInfo,
-false)` (live keys: layer 1). TE's own bounce can't be used: its WAV header writes a 9-byte string into 8 bytes and
-bionic's FORTIFY aborts. [code app]
+The library runs: on an arm64 Android emulator (API 33, native speed on Apple Silicon) a small driver of ours `dlopen`s it, boots the OS with `lib_init(dataPath, userPath)` and renders the way the OS's own `RenderSongContext::updateRenderSong` does: one `Sequencer::tick` (96 PPQN), then `Synth::render` (64 stereo frames, Q31) until the tick's share of samples is out. Keys go in with `Sequencer::noteOn(track, key, velocity, MidiInfo, false)` (live keys: layer 1). TE's own bounce can't be used: its WAV header writes a 9-byte string into 8 bytes and bionic's FORTIFY aborts. [code app]
 
-What the app leaves out, and the driver supplies (exported functions are called through the PLT, so the driver's own
-definitions replace them):
+What the app leaves out, and the driver supplies (exported functions are called through the PLT, so the driver's own definitions replace them):
 
-- **No engine is ever bound.** `InstrumentManager::noteOn`, `noteOff` and `killNote` are empty and nothing
-  references any engine function, so the app never plays an instrument or an effect. The driver answers
-  `PlugManager::getPlugEngine` with a table built from the exported `<Engine>::initModule/init/render|renderFX/
-  onNoteOn/onNoteOff` (`initModule(0, callbacks, …)`; the callback table is `opz_engine.h`'s, 13 entries of 8 bytes,
-  from the exported `sequencerGetValue`, `k_lp_table`, `g_sine`, `updateParametersADSR` …): the OS's own
-  `FxManager` then binds FX1, FX2, tape and master. For instruments it allocates voices itself (the first free voice
-  in `getVoiceStartIndex/EndIndex(track, layer)`, else the oldest), binds the engine into the 400-byte `Voice`
-  (+0x08 render, +0x10 onNoteOn, +0x18 onNoteOff, +0x40 ADSR, +0x58 the 280-byte state) and calls `Voice::noteOn`.
-- **No threads**: `sequencerStart` is stubbed, so the driver is the only clock and renders are bit-identical from run
-  to run.
-- **Data**: `settings/plugs.json` and `slotConfiguration.json` from a backup of your own OP-Z (plug ids map to
-  engines by the engine path; record `+0x6c` of the 200 × 0x7ac `g_plugs`). With no project loaded the global
-  block's mixer is drum 128, synth 128, punch 0, master 0 (`opzsim` assumes 128/128/48/128); the volume and the
-  group levels are smoothed per block (τ = 64 blocks), so a render needs a pre-roll.
-- **zoon's engines** build for arm64 Android as `dev/sim` builds them for the host (freestanding, shared) and take a
-  plug's place through the same hook.
+- **No engine is ever bound.** `InstrumentManager::noteOn`, `noteOff` and `killNote` are empty and nothing references any engine function, so the app never plays an instrument or an effect. The driver answers `PlugManager::getPlugEngine` with a table built from the exported `<Engine>::initModule/init/render|renderFX/ onNoteOn/onNoteOff` (`initModule(0, callbacks, …)`; the callback table is `opz_engine.h`'s, 13 entries of 8 bytes, from the exported `sequencerGetValue`, `k_lp_table`, `g_sine`, `updateParametersADSR` …): the OS's own `FxManager` then binds FX1, FX2, tape and master. For instruments it allocates voices itself (the first free voice in `getVoiceStartIndex/EndIndex(track, layer)`, else the oldest), binds the engine into the 400-byte `Voice` (+0x08 render, +0x10 onNoteOn, +0x18 onNoteOff, +0x40 ADSR, +0x58 the 280-byte state) and calls `Voice::noteOn`.
+- **No threads**: `sequencerStart` is stubbed, so the driver is the only clock and renders are bit-identical from run to run.
+- **Data**: `settings/plugs.json` and `slotConfiguration.json` from a backup of your own OP-Z (plug ids map to engines by the engine path; record `+0x6c` of the 200 × 0x7ac `g_plugs`). With no project loaded the global block's mixer is drum 128, synth 128, punch 0, master 0 (`opzsim` assumes 128/128/48/128); the volume and the group levels are smoothed per block (τ = 64 blocks), so a render needs a pre-roll.
+- **zoon's engines** build for arm64 Android as `dev/sim` builds them for the host (freestanding, shared) and take a plug's place through the same hook.
 
-Results (December 2026; zoon's `supasaw` on lead, the same 18 bytes in both, mixer 128/128/48/128, FX/master as
-the OS's defaults: delay, fdnreverb, chorus; tape unbound; ±1.45 ms = one block):
+Results (December 2026; zoon's `supasaw` on lead, the same 18 bytes in both, mixer 128/128/48/128, FX/master as the OS's defaults: delay, fdnreverb, chorus; tape unbound; ±1.45 ms = one block):
 
 | Check | TE's OS vs `opzsim` |
 |---|---|
@@ -205,15 +141,9 @@ the OS's defaults: delay, fdnreverb, chorus; tape unbound; ±1.45 ms = one block
 | LFO on P1 (depth 0, speed 0) | same period (31.4 ms) and range; the OS's live-key LFO one block behind the sim's (live layer against the sim's sequencer layer: unverified) |
 | TE's `analoga`, C3 on lead, level 128, velocity 100, P1 0, filter 128 | peak −27.0 dBFS (the Blackfin bench: −26.8, [§ TE's synths' levels](host.md)) |
 
-**Go**: it is a working local reference for the OS's chain and TE's engines, near bit-exact where the ARM build's
-constants match the device's (they are float-rounded in places: LSB-level). Not a substitute for the device code
-or hardware on exact numbers. Next: notes through a pattern (the sequencer layer, step-exact timing), pitch bend
-and FX-track notes, the tape and its ducker, TE's engines against host.md's bench levels.
+**Go**: it is a working local reference for the OS's chain and TE's engines, near bit-exact where the ARM build's constants match the device's (they are float-rounded in places: LSB-level). Not a substitute for the device code or hardware on exact numbers. Next: notes through a pattern (the sequencer layer, step-exact timing), pitch bend and FX-track notes, the tape and its ducker, TE's engines against host.md's bench levels.
 
-The harness lives in the git-ignored `dev/firmware-dump/android-1.3.3/spike/`: the driver (`src/`), `build.sh`,
-`build-engine.sh ENGINE_DIR OUT.so`, `run.sh` (render on the emulator: `V`, `OPZ_ENGINE`/`OPZ_PLUG`, `OPZ_SOUND`,
-`OPZ_MIXER`, `OPZ_PREROLL`, `OPZ_UNBIND`, `OPZ_NOFX`), `cmp.sh` (the same scenario in both, compared) and two
-probe engines (parameter words, envelope).
+The harness lives in the git-ignored `dev/firmware-dump/android-1.3.3/spike/`: the driver (`src/`), `build.sh`, `build-engine.sh ENGINE_DIR OUT.so`, `run.sh` (render on the emulator: `V`, `OPZ_ENGINE`/`OPZ_PLUG`, `OPZ_SOUND`, `OPZ_MIXER`, `OPZ_PREROLL`, `OPZ_UNBIND`, `OPZ_NOFX`), `cmp.sh` (the same scenario in both, compared) and two probe engines (parameter words, envelope).
 
 Nothing from it is committed or shared: no library, no decompiled code, no renders made with it.
 
@@ -251,15 +181,9 @@ From op-free `research/OPZ_FIRMWARE_MAP.md`, `memory-map.md`, `cpu-headroom.md` 
 
 ## CFW approach
 
-- **Patches, never images.** A mod is a JSON record of edits applied **in the browser** to the user's own `os.ldr`
-  (read off the unit with `0x19`, or from their own decrypted `.zfw`). Per edit: device address, file offset (mapped
-  through the LDR blocks), **expected bytes**, new bytes (same length), evidence. Refuse unless the source matches
-  exactly (size, SHA-256, CRC-32) and every expected byte is in place; recompute `os.crc32`.
-- **Recovery first**: no mod ships until reinstalling TE's official `.zfw` after a deliberately bad image is proven
-  **on a spare unit**. Each mod then needs its own hardware check and revert path.
-- **Open: putting a modified OS back.** Does the bootloader compare its hardware CRC of `os.ldr` with a stored value
-  and refuse a patched OS (**Q-48**)? Which route: console upload (`0x11`, a write command, forbidden today), an
-  update package (would need re-encryption), a plain ZIP or `/yaffs2/firmware_auto.zip` [notes]? All untested.
+- **Patches, never images.** A mod is a JSON record of edits applied **in the browser** to the user's own `os.ldr` (read off the unit with `0x19`, or from their own decrypted `.zfw`). Per edit: device address, file offset (mapped through the LDR blocks), **expected bytes**, new bytes (same length), evidence. Refuse unless the source matches exactly (size, SHA-256, CRC-32) and every expected byte is in place; recompute `os.crc32`.
+- **Recovery first**: no mod ships until reinstalling TE's official `.zfw` after a deliberately bad image is proven **on a spare unit**. Each mod then needs its own hardware check and revert path.
+- **Open: putting a modified OS back.** Does the bootloader compare its hardware CRC of `os.ldr` with a stored value and refuse a patched OS (**Q-48**)? Which route: console upload (`0x11`, a write command, forbidden today), an update package (would need re-encryption), a plain ZIP or `/yaffs2/firmware_auto.zip` [notes]? All untested.
 
 ## Planned mods
 

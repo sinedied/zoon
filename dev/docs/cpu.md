@@ -1,11 +1,6 @@
 # CPU costs
 
-What the OP-Z's audio path and its engines cost per block, to size an engine against what already runs. Firmware
-1.2.45, November 2026. **Unit: cycles per sample** = cycles of one call for a 64-frame block / 64 (one stereo frame:
-both channels). Every number here is a **floor**: the simulator and the static count take one cycle per
-instruction (the simulator adds fixed cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit
-multiplies) and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB)
-cost more on the device. Filled for the tape track, the effects, the master track and TE's instruments.
+What the OP-Z's audio path and its engines cost per block, to size an engine against what already runs. Firmware 1.2.45, November 2026. **Unit: cycles per sample** = cycles of one call for a 64-frame block / 64 (one stereo frame: both channels). Every number here is a **floor**: the simulator and the static count take one cycle per instruction (the simulator adds fixed cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit multiplies) and model no stalls, and engines that walk large buffers in SDRAM (delay lines, reverbs, the tape's 2 MB) cost more on the device. Filled for the tape track, the effects, the master track and TE's instruments.
 
 ## The audio path
 
@@ -18,40 +13,11 @@ cost more on the device. Filled for the tape track, the effects, the master trac
 
 ## How the numbers are made
 
-- **`opz cycles <engine>`** (zoon's engines, and `--binary FILE` for any classic-Blackfin `.engine`): the device
-  build run in the GNU Blackfin simulator ([dev/sim/README.md](../sim/README.md#the-device-bench)); per case the steady
-  mean and the worst block. zoon's tables give **steady** (the knobs still, the effect settled) and **max** (a knob
-  moving, a key fading). Effects play every FX key with the knobs moving, a long random walk of P1, P2 and keys,
-  the input going silent long enough to sleep and coming back, and the OS's LFO and word streams; `--define` times a
-  diagnostic build. With these cases `rebound`'s worst block reads 122 (104 before).
-- **Device estimate** (the code cache): the simulator runs every block on a warm cache, the OP-Z doesn't: the
-  instruments and the OS evict an effect's code between its blocks. `buffer` v11 timed one block on a unit cold
-  (~200 cycles per sample) and warm (~100): **~0.73 cycles per sample per distinct 32-byte line of code** the block
-  runs [proven on a unit, 2026-12-06]. So a block costs about its simulated cycles + 0.75 × its distinct code lines
-  (traced in the device bench: `bfin-elf-run --trace-insn`, the lines each `renderFX` call runs), read on each key's
-  worst block over its cases. A line of straight per-block code costs what an instruction in the per-sample loop
-  does: keep a block's code short, rare paths out of line (`cold`), an effect's start apart from its note's
-  handling. `opz cycles` doesn't count lines yet.
-- **Pool traffic** (effects, in `opz cycles`): the simulator times no memory, and an effect's `memRequest` pool is in
-  the OP-Z's external memory. The engine's C, built natively with every load and store counted, gives the accesses
-  and distinct 32-byte lines in the pool per block at its costliest key ([Effects' memory](#effects-memory)).
-- **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless,
-  Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one
-  per instruction or parallel bundle), multiplied by their counts (nested loops included). The per-call total adds
-  every loop, so engines with alternative paths (tapetwo) are read loop by loop below. It doesn't follow calls: a
-  helper called inside a loop is missed (fdnreverb's per-frame division, below, is half its cost), so an effect whose
-  loops call out is read by path count instead. The files stay in a temporary directory: no TE code or listing enters
-  the repository [code].
-- **Path count** (TE's instruments, whose `render` branches, and the master chorus's `renderFX`): the unit's own copies (read off it in update mode, kept
-  in the git-ignored `dev/firmware-dump/`) analysed in Ghidra, switch tables resolved (`ep`'s second one read from
-  the binary), then the paths through `render` counted in the same issue slots: a hardware loop is its count × its
-  iteration (branches out of the loop and back included), a call adds its callee (the compiler's division and
-  `memset` helpers: quotient loops at 16 bits for steady, 32 for max) and each call of the OS's ADSR callback
-  (`updateParametersADSR`, 27–51 slots) is added. **Steady** = the longest path with every per-frame loop on its
-  common path (no edge correction taken); **max** = the longest path with every branch taken. Mode ranges are the arms
-  of the engine's switch. `opz estimate` alone under-counts these engines: it never reaches `ep`'s and `organ`'s
-  switch arms, leaves loops counted by a register and helper calls out, and adds up loops on separate paths. The
-  listings and scripts stay in the dump [code].
+- **`opz cycles <engine>`** (zoon's engines, and `--binary FILE` for any classic-Blackfin `.engine`): the device build run in the GNU Blackfin simulator ([dev/sim/README.md](../sim/README.md#the-device-bench)); per case the steady mean and the worst block. zoon's tables give **steady** (the knobs still, the effect settled) and **max** (a knob moving, a key fading). Effects play every FX key with the knobs moving, a long random walk of P1, P2 and keys, the input going silent long enough to sleep and coming back, and the OS's LFO and word streams; `--define` times a diagnostic build. With these cases `rebound`'s worst block reads 122 (104 before).
+- **Device estimate** (the code cache): the simulator runs every block on a warm cache, the OP-Z doesn't: the instruments and the OS evict an effect's code between its blocks. `buffer` v11 timed one block on a unit cold (~200 cycles per sample) and warm (~100): **~0.73 cycles per sample per distinct 32-byte line of code** the block runs [proven on a unit, 2026-12-06]. So a block costs about its simulated cycles + 0.75 × its distinct code lines (traced in the device bench: `bfin-elf-run --trace-insn`, the lines each `renderFX` call runs), read on each key's worst block over its cases. A line of straight per-block code costs what an instruction in the per-sample loop does: keep a block's code short, rare paths out of line (`cold`), an effect's start apart from its note's handling. `opz cycles` doesn't count lines yet.
+- **Pool traffic** (effects, in `opz cycles`): the simulator times no memory, and an effect's `memRequest` pool is in the OP-Z's external memory. The engine's C, built natively with every load and store counted, gives the accesses and distinct 32-byte lines in the pool per block at its costliest key ([Effects' memory](#effects-memory)).
+- **`opz estimate FILE`** (TE's engines, which use Blackfin+ instructions the simulator lacks): Ghidra (headless, Blackfin+ extension) disassembles the file; `render`/`renderFX`'s hardware loops are counted in **issue slots** (one per instruction or parallel bundle), multiplied by their counts (nested loops included). The per-call total adds every loop, so engines with alternative paths (tapetwo) are read loop by loop below. It doesn't follow calls: a helper called inside a loop is missed (fdnreverb's per-frame division, below, is half its cost), so an effect whose loops call out is read by path count instead. The files stay in a temporary directory: no TE code or listing enters the repository [code].
+- **Path count** (TE's instruments, whose `render` branches, and the master chorus's `renderFX`): the unit's own copies (read off it in update mode, kept in the git-ignored `dev/firmware-dump/`) analysed in Ghidra, switch tables resolved (`ep`'s second one read from the binary), then the paths through `render` counted in the same issue slots: a hardware loop is its count × its iteration (branches out of the loop and back included), a call adds its callee (the compiler's division and `memset` helpers: quotient loops at 16 bits for steady, 32 for max) and each call of the OS's ADSR callback (`updateParametersADSR`, 27–51 slots) is added. **Steady** = the longest path with every per-frame loop on its common path (no edge correction taken); **max** = the longest path with every branch taken. Mode ranges are the arms of the engine's switch. `opz estimate` alone under-counts these engines: it never reaches `ep`'s and `organ`'s switch arms, leaves loops counted by a register and helper calls out, and adds up loops on separate paths. The listings and scripts stay in the dump [code].
 
 ## Tape track (10)
 
@@ -69,13 +35,7 @@ cost more on the device. Filled for the tape track, the effects, the master trac
 | [`buffer`](../../engines/buffer/README.md) v13 | zoon | **simulated + the cold code cache: 156–199 in each key's worst block**, 138–196 in its median one (v8: up to 321, the distortion; 309 the reverser); simulated alone 9.9 with no effect, 61–96 a key's mean, 72–114 its worst block | `opz cycles` and the device estimate, each key (each distortion model) forced | v8 counted only simulated cycles (54–149 steady, 175 worst) and froze units ([Q-buffer](open-questions.md)): its costliest blocks ran 150–200 code lines. v13: the effects' loops in Blackfin assembly with C versions that render the same bits (two playheads in circular addressing with a smoothstep table, fused grain pairs, the echoes' taps, the filter's two channels in one loop, the freq shifter's Hilbert pair in 34 cycles, the distortion's models, lofi); rare paths `cold` and out of line; a block runs a note's handling or an effect's start, never both (an effect starts the block after its note); the return's mix coefficients as Q15 vectors, the fade one kernel; the trim cached per note; a hardware division (`DIVS`/`DIVQ`, one line) for the limiter and the filter. The RAT's filter in 16-bit lanes (32 bits: 234). 196-byte state, 972-byte stack |
 | [`orbit`](../../engines/orbit/README.md) v7 | zoon | steady (with feedback) / worst block: chorus and vibrato 80 / 88, doubler and wide chorus 131 / 131, ensemble and chorale 162 / 181, flangers 78 (124) / 132, through-zero 90 (128) / 148, phaser 2 92 (144) / 154, phaser 4 150 (181) / 181; drifting 2–3 more (worst 184); off 17. Retrig and gate about the same | `opz cycles`, each key forced | v1 was 233 (flanger), 348 (ensemble), 323 / 443 (phaser 6 / 12); v2 98 / 142 (flanger), 185 / 191 (ensemble), 229 / 275 (phaser 6); v3 (4 stages at most, a 32 × 16 multiply per stage) 154 / 248 (phaser 4); v4, the same bits: unrolled 2- and 4-stage chains, accumulator mixes and a few asm multiplies; v5 the play modes (loop 12–14 more, gone in v6: the tape's dial has three modes); v6 the key map and drift (phaser 4 steady 128 → 150: GCC's registers, the variant whose worst block is lowest) |
 
-**Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464), `fdnreverb`
-(~398) and `reverb` (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the
-instabilities seen when TE's effects were put on the tape (not measured on a device: the stalls and the OS's other
-work are unknown). zoon's effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the
-ballpark of an instrument voice: an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already
-carry when it loops (on the tape: `gater`, up to ~105 at the worst, runs there on a device [proven, 2026-12-02,
-H-R2]; a heavier effect still gets checklist #6 of [open-questions.md](open-questions.md)).
+**Reading** [inferred]: TE's own tape costs ~25 per sample, ~185 while it loops. Its `dist` (~464), `fdnreverb` (~398) and `reverb` (~374) on the tape add two to two and a half times that on top of FX1 and FX2, which fits the instabilities seen when TE's effects were put on the tape (not measured on a device: the stalls and the OS's other work are unknown). zoon's effect budget (`opz cycles`) is a target of 150 per sample and 200 at the worst, the ballpark of an instrument voice: an effect that stays under the tape's own ~200 adds nothing the OP-Z doesn't already carry when it loops (on the tape: `gater`, up to ~105 at the worst, runs there on a device [proven, 2026-12-02, H-R2]; a heavier effect still gets checklist #6 of [open-questions.md](open-questions.md)).
 
 ## FX1, FX2 and master
 
@@ -92,10 +52,7 @@ H-R2]; a heavier effect still gets checklist #6 of [open-questions.md](open-ques
 
 ## Master (11)
 
-The master plug runs last of the four `renderFX` calls, in place on the main mix (`out` NULL), then the OS's own
-master stage follows it in the same block. TE's `chorus` (plug 39) sits there in every project, and the GNU
-simulator can't run it (Blackfin+): both are path counts on the unit's own copies, as for the instruments [code,
-estimate].
+The master plug runs last of the four `renderFX` calls, in place on the main mix (`out` NULL), then the OS's own master stage follows it in the same block. TE's `chorus` (plug 39) sits there in every project, and the GNU simulator can't run it (Blackfin+): both are path counts on the unit's own copies, as for the instruments [code, estimate].
 
 | Part | Cycles per sample | Notes |
 |---|---|---|
@@ -103,21 +60,11 @@ estimate].
 | its memory | — | per block 64 writes and 512 reads of its 8 KB line in the 16 KB pool (four taps, two points each), ~45 distinct 32-byte lines (the taps sweep ±5.8 ms around 23 ms); 512 writes and 512 reads of the OS's 2 KB scratch (positions and taps). Both in external memory: not in the figure |
 | OS master stage, after the plug | **106–132** | filter 37–50 (the bytes 8/9, `0x11a00e18`), DC blocker 10, compressor 30 (`0x11a01254`), master level × drive with the peak meter 26 (128 × 13), a 16-bit stream mixed in 7 when a flag is set (64 × 7), bounce tap 0–4, the rest ~5 |
 
-**Reading** [inferred]: a master plug that replaces the chorus and costs under **116** adds nothing to what every
-project runs today; that is `opz cycles`' limit for an effect made for master alone, in every block (the chorus has
-no slower block), a full-scale input included. A plug that returns early at its bypass gives the chorus's 116 back. Master is no tighter than FX1/FX2 in
-the block wall (the four effect calls share the ~4,900 per sample the instruments leave, with TE's heaviest set,
-tape looping 185 + `dist` 464 + `fdnreverb` 398 + chorus 116 + the master stage 132, at ~1,300), but it is the one
-effect every project runs: its cost is paid always, not when a user picks it.
+**Reading** [inferred]: a master plug that replaces the chorus and costs under **116** adds nothing to what every project runs today; that is `opz cycles`' limit for an effect made for master alone, in every block (the chorus has no slower block), a full-scale input included. A plug that returns early at its bypass gives the chorus's 116 back. Master is no tighter than FX1/FX2 in the block wall (the four effect calls share the ~4,900 per sample the instruments leave, with TE's heaviest set, tape looping 185 + `dist` 464 + `fdnreverb` 398 + chorus 116 + the master stage 132, at ~1,300), but it is the one effect every project runs: its cost is paid always, not when a user picks it.
 
 ## Effects' memory
 
-`opz cycles`' pool line: accesses and distinct 32-byte lines in the effect's pool per block (64 frames), the median
-of 64 blocks at the costliest FX key with the knobs moving (the worst block after the slash), counted on the host on
-the C build, not vectorised (the sanitizer that counts doesn't see NEON's interleaving stores; the Blackfin has
-none) [code]. Its **pool writes** line: the distinct lines one block writes, over every block from the first after
-`init` and those after the pool is zeroed without `init` (as a third STOP press does: [host.md](host.md#the-fx-pools)),
-and those `init` writes; over 16 KB in a block fails the command.
+`opz cycles`' pool line: accesses and distinct 32-byte lines in the effect's pool per block (64 frames), the median of 64 blocks at the costliest FX key with the knobs moving (the worst block after the slash), counted on the host on the C build, not vectorised (the sanitizer that counts doesn't see NEON's interleaving stores; the Blackfin has none) [code]. Its **pool writes** line: the distinct lines one block writes, over every block from the first after `init` and those after the pool is zeroed without `init` (as a third STOP press does: [host.md](host.md#the-fx-pools)), and those `init` writes; over 16 KB in a block fails the command.
 
 | Engine | Accesses / lines per block | What sits in the pool |
 |---|---|---|
@@ -127,21 +74,11 @@ and those `init` writes; over 16 KB in a block fails the command.
 | `orbit` v7 | 1,408 / 18 (0.6 KB), key 23 | its delay lines |
 | `space` v11 | 6,023 / 386 (12.1 KB), key 10; 6,368 / 424 at most | its lines, plus its control record (932 B), per-block scratch (2,192 B) and tables (4,160 B): ~2,600 of the accesses |
 
-**Reading**: space's steady traffic (~6,000 accesses, 12 KB of lines a block) runs on the OP-Z at 400–499 cycles per
-sample against ~360 simulated (a meter build timing `renderFX` with `CYCLES`) [proven]: reads and rewrites are
-cheap enough. Bulk writes are not: clearing 64 KB of the pool in one block took over 1,000 cycles per sample on the
-device, 312 simulated (a tripwire build), and space hung the unit while it did that in `renderFX`; `rebound` v2,
-clearing 8 KB a block, hung it too [proven]. Hence the pool writes limit (16 KB of lines in a block; space writes up
-to 8.6 KB, its old clear 65 KB): clear in `init` as TE's FX2 reverbs do (fdnreverb 239 KB), or read lines as silence
-until written (`rebound`, `orbit`, `buffer`). `opz cycles` still warns past 1,500 accesses or 32 lines per block, a
-mark of what other effects make, not a measured limit. (Before the counter ran unvectorised, NEON stores went
-uncounted: space read ~4,600 accesses, `orbit` 1,324, `buffer` 16.)
+**Reading**: space's steady traffic (~6,000 accesses, 12 KB of lines a block) runs on the OP-Z at 400–499 cycles per sample against ~360 simulated (a meter build timing `renderFX` with `CYCLES`) [proven]: reads and rewrites are cheap enough. Bulk writes are not: clearing 64 KB of the pool in one block took over 1,000 cycles per sample on the device, 312 simulated (a tripwire build), and space hung the unit while it did that in `renderFX`; `rebound` v2, clearing 8 KB a block, hung it too [proven]. Hence the pool writes limit (16 KB of lines in a block; space writes up to 8.6 KB, its old clear 65 KB): clear in `init` as TE's FX2 reverbs do (fdnreverb 239 KB), or read lines as silence until written (`rebound`, `orbit`, `buffer`). `opz cycles` still warns past 1,500 accesses or 32 lines per block, a mark of what other effects make, not a measured limit. (Before the counter ran unvectorised, NEON stores went uncounted: space read ~4,600 accesses, `orbit` 1,324, `buffer` 16.)
 
 ## Instruments
 
-Per voice: one `render` call per sounding voice and block, / 64. The OS's ADSR callback is included (~0.8 per sample
-per call); `analoga` drives its own envelope and makes none. Every figure is TE's 1.2.45 engine, by path count
-[code, estimate].
+Per voice: one `render` call per sounding voice and block, / 64. The OS's ADSR callback is included (~0.8 per sample per call); `analoga` drives its own envelope and makes none. Every figure is TE's 1.2.45 engine, by path count [code, estimate].
 
 | Engine | Owner | Cycles per sample, per voice | How | Notes |
 |---|---|---|---|---|
@@ -159,14 +96,6 @@ per call); `analoga` drives its own envelope and makes none. Every figure is TE'
 | `synthsampler` | TE | **~134** (its per-frame division on the fast path), ~165 on the slow one, 217 max | path count | the sampler plugs and the user's sampler recordings: one of two resampling loops over the block's frames (44–48 slots plus an unsigned division per frame), then a 63-frame loop of 43 |
 | `volt` | TE | **~134**, 140 max | path count | one 64-frame loop of 128 slots (+5 on a rare branch) |
 
-**Reading** [inferred]: zoon's per-voice figure (167, target 150) is an average for the worst case, 19 voices at
-once. Under it: `chord`, `digital`, `electric`, `volt`, `sampleplayergain`, `cluster`, `analoga` below the top
-octaves and `synthsampler` on its fast division; `saw013a` sits on it (~166). Over it: `fm003b` (~315), `ep`
-(195–237), `ministringshort` (~200), half of `organ`'s zones (174–187) and, at the top of the keyboard, `analoga` and
-`saw013a`, whose edge corrections grow with pitch ([engines.md](engines.md#cpu-budget)). TE leans on the shared pool
-instead: the stage leaves ~3,180 per sample for every voice together (265,000 − 61,500 per block), which holds ~10
-voices of `fm003b`, ~13 of `ep` at its heaviest and 19 of anything at 167 or less; the OS kills a voice past it.
-zoon's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
+**Reading** [inferred]: zoon's per-voice figure (167, target 150) is an average for the worst case, 19 voices at once. Under it: `chord`, `digital`, `electric`, `volt`, `sampleplayergain`, `cluster`, `analoga` below the top octaves and `synthsampler` on its fast division; `saw013a` sits on it (~166). Over it: `fm003b` (~315), `ep` (195–237), `ministringshort` (~200), half of `organ`'s zones (174–187) and, at the top of the keyboard, `analoga` and `saw013a`, whose edge corrections grow with pitch ([engines.md](engines.md#cpu-budget)). TE leans on the shared pool instead: the stage leaves ~3,180 per sample for every voice together (265,000 − 61,500 per block), which holds ~10 voices of `fm003b`, ~13 of `ep` at its heaviest and 19 of anything at 167 or less; the OS kills a voice past it. zoon's 150 stays the target: an engine at TE's heaviest costs other tracks their voices.
 
-zoon's instruments are measured with `opz cycles`: the headline in their row of the status table
-([engines/README.md](../../engines/README.md#status)), the breakdown in each engine's `.c` header.
+zoon's instruments are measured with `opz cycles`: the headline in their row of the status table ([engines/README.md](../../engines/README.md#status)), the breakdown in each engine's `.c` header.

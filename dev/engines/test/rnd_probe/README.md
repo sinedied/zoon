@@ -1,11 +1,6 @@
 # rnd_probe
 
-A test instrument for one question, [Q-Z19](../../../docs/open-questions.md#host-fidelity-questions-zoon-hostmd): how
-does the OP-Z round a result that lands exactly halfway, while it runs an engine? The Blackfin's rounding instructions
-(a multiply into a half register, an accumulator's 16-bit extraction, `S2RND`) round such a tie to even, or up when
-`ASTAT`'s `RND_MOD` bit is set. The GNU simulator behind `opz cycles` and `opz crashcheck` always rounds to even; the
-OS could set the bit. Not a musical engine: a test engine in `dev/engines/test` with the shared probe identity (plug
-id 62901, slot 58, version 7: [../README.md](../README.md)), never in the app's release catalog.
+A test instrument for one question, [Q-Z19](../../../docs/open-questions.md#host-fidelity-questions-zoon-hostmd): how does the OP-Z round a result that lands exactly halfway, while it runs an engine? The Blackfin's rounding instructions (a multiply into a half register, an accumulator's 16-bit extraction, `S2RND`) round such a tie to even, or up when `ASTAT`'s `RND_MOD` bit is set. The GNU simulator behind `opz cycles` and `opz crashcheck` always rounds to even; the OS could set the bit. Not a musical engine: a test engine in `dev/engines/test` with the shared probe identity (plug id 62901, slot 58, version 7: [../README.md](../README.md)), never in the app's release catalog.
 
 | | |
 |---|---|
@@ -21,12 +16,8 @@ id 62901, slot 58, version 7: [../README.md](../README.md)), never in the app's 
 | 3 | clear | up | the bit doesn't say it: the multiply rounds up anyway |
 | 4 | set | to even | the bit is set but ignored |
 
-In the simulator and the lab it beeps once. Test: [open-questions.md](../../../docs/open-questions.md),
-checklist #10.
+In the simulator and the lab it beeps once. Test: [open-questions.md](../../../docs/open-questions.md), checklist #10.
 
-**Hardware result [proven 2026-12-01]:** the user reported **1 beep** with v7 on lead and bass, including with other
-engines and FX playing: `RND_MOD` clear and the tested tie rounded to even, matching the simulator in every tested
-condition. Q-Z19 is settled for these contexts. This does not independently test other rounding instructions.
+**Hardware result [proven 2026-12-01]:** the user reported **1 beep** with v7 on lead and bass, including with other engines and FX playing: `RND_MOD` clear and the tested tie rounded to even, matching the simulator in every tested condition. Q-Z19 is settled for these contexts. This does not independently test other rounding instructions.
 
-Build this folder to make it the dev app's current `host_probe` test build (labelled `test engine rnd_probe`).
-Install the update and restart the OP-Z before testing; the source folder's name is not a separate plug identity.
+Build this folder to make it the dev app's current `host_probe` test build (labelled `test engine rnd_probe`). Install the update and restart the OP-Z before testing; the source folder's name is not a separate plug identity.

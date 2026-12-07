@@ -7,5 +7,4 @@ an OP-Z. -->
 
 ![status: in development](https://img.shields.io/badge/status-in%20development-lightgrey)
 
-A drum voice for the kick, snare, perc and sample tracks: a tuned sine that falls in pitch at the hit, blended with
-noise.
+A drum voice for the kick, snare, perc and sample tracks: a tuned sine that falls in pitch at the hit, blended with noise.
