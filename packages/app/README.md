@@ -17,7 +17,7 @@ Vite plugins in [scripts/](scripts/) keep the app one self-contained file:
 - **player-wasm** and **worklet** serve the engines page's player. The dev server builds each engine from its source.
 - **notices** puts `docs/THIRD_PARTY_NOTICES.md` into the HTML, **favicon** inlines the icon.
 
-`node packages/app/scripts/make-icons.ts` renders the PNG icons from `docs/icons/app-icon.svg`, `make-og.ts` the link preview card.
+`node packages/app/scripts/make-icons.ts` renders the PNG icons from `docs/icons/app-icon.svg`, `make-og.ts` the link preview card, `make-engines-art.ts` the README's engines art (`docs/images/`, redrawn by `opz catalog`, checked by a test).
 
 ## Layout
 
