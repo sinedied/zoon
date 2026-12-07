@@ -6,10 +6,12 @@
  *   keys     page 0: a 24-key digital kit (kicks, snares, clap, rim, toms, hats, ride, cowbell, bell, blip, zap, laser,
  *            wood, metal, shaker, clicks, a growl); page +2: a glitch kit; pages -2, -1, +1: an FM tom, an FM boom and an
  *            FM bell, chromatic
- *   P1       pitch in whole semitones as TE's drum sampler reads it (-32 .. +31, a centre detent), read every block
+ *   P1       pitch in whole semitones as TE's drum sampler reads it: -32 (0) .. -1 (123), 0 (124..132, a centre
+ *            detent), +1 (133) .. +31 (255); every operator and the noise filter together, read every block
  *   P2       FM: 0 each key's own index; up, every index higher (up to 4 x at 255): brighter, harsher
- *   filter   ratio (plug flag 0x04: the OS filter is off): centre the keys' own; left the modulators lower (rounder,
- *            sub-harmonic), right higher (brighter, inharmonic), continuously
+ *   filter   ratio (the OS filter is off): the centre (127..128) the keys' own; left the modulators lower (rounder,
+ *            sub-harmonic), right higher (brighter, inharmonic), continuously; read every block, so an LFO on it
+ *            sweeps the ratio, the classic FM wobble
  *   resonance  feedback on top of the key's: sine -> saw -> noise
  *   attack   sweep: a deeper, longer pitch sweep on top of the key's (punch -> zap -> laser)
  *   decay    every length (level, index, noise): 0 an eighth, 170 as voiced, 255 eight times longer
@@ -29,7 +31,17 @@
  * A hit is set up in onNoteOn (the voice marked busy meanwhile) and starts in render. The voice ends itself when its
  * carrier and noise fall under the silence threshold (or a closed hat chokes an open one). Same ground rules as every
  * engine: integers only, no division in the sample loop, P1, P2 and the filter page read every block, level, pan and
- * velocity applied here (opz_voice_gains). Our own DSP.
+ * velocity applied here (opz_voice_gains): the FM kick at level 200, velocity 100, about -15 dBFS, as otoh and nioh.
+ *
+ * Not yet proven on hardware: the filter page on a drum track, the portamento byte, the play modes' bytes and
+ * note-offs, octave pages +-2 (read from the OS's code). Each degrades safely: without them retrig plays, the hits
+ * are the same, the pages fold.
+ *
+ * CPU (`opz cycles`, measured on version 1's code; per sample per voice): mean 74-148 by key (the ride, with two
+ * modulators ringing 2.5 s, the costliest), worst block 176 (180 at a loop mode's repeat); target 150, sustained 167,
+ * one block 188. `--define FUME_FORCE_KEY=n`, `FUME_FORCE_PAGE=n`, `FUME_FORCE_MODE=0..3` or `FUME_FORCE_GRIT=byte`
+ * times one key, page, play mode or release value. All C, no asm: the loops keep their values in 16-bit pairs and
+ * single-cycle multiplies. The voice state is 188 of its 280 bytes.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
