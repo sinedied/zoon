@@ -1,13 +1,33 @@
 /*
- * Lush
+ * lush — a wide six-line reverb for FX1 and FX2: a long stereo allpass bloom feeds six unequal, modulated tank lines
+ * at half rate, each with its own decay gain and tone damper, closed by a Householder matrix. 24 keys take it from
+ * distinct early reflections to a full multistage bloom.
  *
- * A six-line half-rate reverb adapted from Rebonze. A long stereo allpass
- * bloom feeds unequal, modulated tank lines. Each line has its own RT60 gain
- * and tone lowpass; a Householder matrix closes the loop.
+ *   P1      space: the six lines' lengths and feedback together, 5 .. 93 ms for the shortest line (x 1.84 for the
+ *           longest), an RT60 of 0.2 .. 30 s; at a dark tone the feedback rises further with the space
+ *   P2      tone: the tank's damper in five steps (a one-pole, about 2.4 kHz at 0 to nearly open at 255); the tank's
+ *           modulation faster (0.25 .. 1 Hz) and deeper as it opens; the tail 6 dB down from 128
+ *   keys    notes 53..76 store blur 0..23 as the track's FX timing (sequencer keys 2/3), saved with the pattern: a
+ *           fresh pattern holds 5. Other notes and velocity are ignored
+ *   attack  (the LFO's attack target) the tank's modulation deeper, up to 15 frames
+ *   pan, level: TE's balance x level x gain x 0.9 on the wet return
+ *   filter, resonance: the OS's, after the return. The output is wet only: the OS adds the dry signal
  *
- * P1: size and decay (0.2 .. 30 seconds)
- * P2: tone (2 .. 10 kHz at the tank's 22.05 kHz rate)
- * Keys 0..23: progressively raise diffusion/blur.
+ * Blur: the input goes through a long stereo allpass (up to 186 ms), then a quarter-rate delay and permutation stage
+ * with a mid/side rotation, both sized from the space and lengthened by blur. A constant-power blend trades the
+ * direct input for that diffused one and the allpass's early-reflection taps fade out, so the level and the RT60
+ * hold; blur also deepens the tank's modulation (up to 14 frames). The rows spend more steps in the dense upper half.
+ *
+ * A reduced form of a multichannel diffuser (four eight-channel delay, permutation and Hadamard stages and an
+ * allpass per tank line, too heavy for the OP-Z): it keeps the serial spreading, the orthogonal mixing, the blur
+ * macro, the early-reflection trade and the power-preserving blend.
+ *
+ * The tank runs at 22.05 kHz (input frames averaged in pairs), its output linearly interpolated back to 44.1 kHz.
+ * The lines aren't cleared: the tail starts once they have filled.
+ *
+ * CPU, measured on version 1's code: about 290 cycles per sample settled, 299 at the worst with the parameters
+ * moving: over the effect budget (150, 200 at the worst). Memory: about 72 KB (six 4,096-frame Q15 lines and two
+ * stereo diffusion banks), within FX2's 256 KB.
  */
 
 #include "opz_dsp.h"
