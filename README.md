@@ -113,4 +113,6 @@ To hear an engine while you write it, `npm run lab` opens the [lab](packages/lab
 
 ## Credits
 
-zoon began with the evidence-labelled research of [op-free](https://github.com/mutlisensor/op-free) (MIT, © Lourens Smit and the op-z-engines contributors), alongside the OP-Z firmware dump and zoon's own implementation and hardware checks. op-free in turn credits the [opz-firmware-notes](https://github.com/ioma8/opz-firmware-notes) project.
+Thanks to [ioma8](https://github.com/ioma8/opz-firmware-notes), who first decrypted the OP-Z firmware, and to [op-free](https://github.com/mutlisensor/op-free) for showing the way. They made this work possible. None of this would exist without [teenage engineering](https://teenage.engineering), who dreamed up such a unique little device.
+
+zoon includes third-party code under its own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
