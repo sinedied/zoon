@@ -1,6 +1,6 @@
 # Recorded test vectors
 
-These JSON files are third-party recordings, copied unchanged and covered by their MIT license ([THIRD_PARTY_NOTICES.md](../../../../THIRD_PARTY_NOTICES.md)). They were recorded against a fake OP-Z whose protocol behaviour is proven on hardware.
+These JSON files are third-party recordings, copied unchanged and covered by their MIT license ([THIRD_PARTY_NOTICES.md](../../../../docs/THIRD_PARTY_NOTICES.md)). They were recorded against a fake OP-Z whose protocol behaviour is proven on hardware.
 
 zoon uses them as conformance fixtures:
 

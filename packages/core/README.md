@@ -2,7 +2,7 @@
 
 Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync probe, the device's file formats, backup and restore, slot and tape-FX plans, and an in-memory fake OP-Z. The app (`packages/app/`) and the dev CLI (`packages/cli/`) use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
 
-The protocol logic, timings and safety rules come from the firmware, zoon's own tests, and initial third-party research and code ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
+The protocol logic, timings and safety rules come from the firmware, zoon's own tests, and initial third-party research and code ([THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md)).
 
 ## Quick start
 

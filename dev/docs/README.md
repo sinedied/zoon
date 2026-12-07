@@ -1,6 +1,6 @@
 # zoon developer docs
 
-What zoon developers (humans and agents) must know about the teenage engineering OP-Z to build the backup/restore app, engines and, later, the curated custom firmware (CFW). Everything describes **firmware 1.2.45**, the only version researched. It comes from the firmware dump, zoon's own code and hardware checks, and initial third-party research ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). [host.md](host.md) is zoon's own reading of the OS's audio chain and of TE's engines (pan and level are the engine's).
+What zoon developers (humans and agents) must know about the teenage engineering OP-Z to build the backup/restore app, engines and, later, the curated custom firmware (CFW). Everything describes **firmware 1.2.45**, the only version researched. It comes from the firmware dump, zoon's own code and hardware checks, and initial third-party research ([THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md)). [host.md](host.md) is zoon's own reading of the OS's audio chain and of TE's engines (pan and level are the engine's).
 
 ## Index
 

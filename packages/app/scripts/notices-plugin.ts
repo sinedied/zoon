@@ -1,5 +1,5 @@
 /**
- * Puts THIRD_PARTY_NOTICES.md into index.html as a comment: the built app bundles code under those licenses, which ask
+ * Puts docs/THIRD_PARTY_NOTICES.md into index.html as a comment: the built app bundles code under those licenses, which ask
  * for their notices in every copy, and the app ships as one HTML file.
  */
 

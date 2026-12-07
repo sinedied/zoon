@@ -20,7 +20,7 @@ export default defineConfig({
     workletPlugin(),
     playerWasmPlugin(),
     faviconPlugin(import.meta.dirname),
-    noticesPlugin(join(import.meta.dirname, "../../THIRD_PARTY_NOTICES.md")),
+    noticesPlugin(join(import.meta.dirname, "../../docs/THIRD_PARTY_NOTICES.md")),
     viteSingleFile({ removeViteModuleLoader: true }),
   ],
   build: {

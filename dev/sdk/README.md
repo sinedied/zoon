@@ -168,4 +168,4 @@ The dev CLI generates the sizes (`OPZ_TABLE_KIT_ROWS`, `_COLS`), the column indi
 
 ## Sources
 
-This SDK started from third-party code under the MIT license ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)) and is checked against the OP-Z firmware and hardware. No teenage engineering code, engines, firmware or data.
+This SDK started from third-party code under the MIT license ([THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md)) and is checked against the OP-Z firmware and hardware. No teenage engineering code, engines, firmware or data.
