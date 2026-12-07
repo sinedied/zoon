@@ -16,12 +16,22 @@
  * the output, as on TE's engines (the OS applies neither level nor pan). P1, P2, the envelope knobs, level and pan are
  * read each block, so the OP-Z's LFO on any of them works; the filter is the OS's (no flag 0x04).
  *
- * CPU (opz cycles): each saw is a branch-free naive pass (two saws per loop) plus a PolyBLEP correction on the two
- * samples around each wrap, found per block, never per sample: the cost grows with the wraps, so the side saws fade
- * out above 5.5 kHz (2.75 kHz under the drive) and every saw is silent past Nyquist.
+ * Loudness: P1's upper half (the drive, the detune falling back) within about 0.8 dB of 128's (at 255 the unison saws
+ * partly cancel, as at P1 0); every P2 mix within about 0.6 dB of the centre saw alone from P1 80 up, 1 dB from 32
+ * (below, the saws barely move apart and the mix reshapes one waveform). A voice peaks about -14 dBFS at velocity 127,
+ * level 142 on the lead track (-11 at level 200); four voices on the chord track at level 255, velocity 127, up to
+ * about -1 dBFS. The drive comes before the envelope: velocity, the envelope and level change its loudness, not its
+ * grit. There is no oversampling: high driven notes alias.
+ *
+ * CPU (`opz cycles`, measured on version 7's code, chord C3-E4): 124 cycles per sample per voice, 140 under the drive;
+ * worst block 182 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the
+ * fixed part: the high-pass, the envelope and the output gains. Each saw is a branch-free naive pass (two saws per
+ * loop) plus a PolyBLEP correction on the two samples around each wrap, found per block, never per sample: the cost
+ * grows with the wraps, so the side saws fade out above 5.5 kHz (2.75 kHz under the drive) and every saw is silent
+ * past Nyquist.
  *
  * The offsets and the mix curves follow Adam Szabo's published measurements of the JP-8000 ("How to Emulate the Super
- * Saw", 2010). No Roland or teenage engineering code.
+ * Saw", 2010).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
