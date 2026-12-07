@@ -189,7 +189,9 @@ almost upright). In the app (`oz-logo`, the navbar and the intro) letters, rings
 "+" is cut out of the hubs. The favicon is the yellow dial alone, light and dark in one SVG; the app icon is the same
 dial with a white ring on panel-black, full bleed, inside the maskable safe zone. The two dial colours are identity
 here, the one exception to the Dial Rule. Sources are in `docs/brand/`; `node packages/app/scripts/make-icons.ts` renders the
-PNG icons.
+PNG icons. The link preview card (`public/og.png`, 1200×630) is the intro on panel-black: the dark wordmark, "new life
+for your OP-Z" in ink-2, and a row of six engine icons (supasaw, ph3, gater, bonze, fuse, rebound) in #d4d5d8, between
+the tagline and the wordmark; `node packages/app/scripts/make-og.ts` renders it.
 
 ### Intro and beta gate (signature)
 The first screen, alone on the page colour: the wordmark centred, its rings drawing from the top while the dials

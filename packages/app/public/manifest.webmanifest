@@ -1,7 +1,7 @@
 {
   "name": "zoon",
   "short_name": "zoon",
-  "description": "One-tap backup and restore for the teenage engineering OP-Z, and curated synths and effects.",
+  "description": "New synths, drums and effects for your teenage engineering OP-Z, with one-tap backups and restores.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

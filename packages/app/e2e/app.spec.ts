@@ -75,6 +75,17 @@ test("the beta gate: the code opens zoon, then the disclaimer once", async ({ pa
   await expect(page.getByRole("heading", { name: "before you start" })).toBeHidden();
 });
 
+test("the page has its title and a link preview card", async ({ page }) => {
+  await open(page);
+  await expect(page).toHaveTitle("zoon · new life for your OP-Z");
+  const image = await page.locator('meta[property="og:image"]').getAttribute("content");
+  expect(image).toBe("https://sinedied.github.io/zoon/og.png");
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
+  const card = await page.request.get("og.png");
+  expect(card.ok()).toBe(true);
+  expect(card.headers()["content-type"]).toBe("image/png");
+});
+
 test("about: one-off donations, no GitHub sponsorships yet, a faq", async ({ page }) => {
   await open(page);
   await page.getByRole("link", { name: "about", exact: true }).click();
