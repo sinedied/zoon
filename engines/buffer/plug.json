@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Insert multi-effect by day, glitch machine by night.",
   "memoryslot": 2,
-  "engine_version": 8,
+  "engine_version": 13,
   "plug": {
     "id": 62916,
-    "version": 8,
+    "version": 13,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,

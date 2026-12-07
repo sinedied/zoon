@@ -11,7 +11,7 @@ and the first key) the marked tracks pass untouched.
 |---|---|
 | Kind | effect for the **tape track** only (`trackmask` 1024 = 0x400, `"tape": true`, flags `0x10`: P2's centre cue). Install it into a tape slot (2–14) and pick it with tape + its black key; slot 1 keeps TE's tape. Experimental: installed on an OP-Z; raise `engine_version` and `plug.version` with every binary change |
 | Slot | 2 (50 KB; [dev/sdk/memory-slots.md](../../dev/sdk/memory-slots.md)) |
-| Plug id | 62916, version 8 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end; v7: no loop mode, the tape's dial has three; v8: the play modes in thirds, as the dial's LED) |
+| Plug id | 62916, version 13 (v2: the key map below, slow, the static filter, straight centres; v3: two-sided P2s on the delays, lofi, roll, freeze and scratch; v4: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves, no cloud; v5: the delays, the filter, the freq shifter and the fades cheaper, the same sound; v6: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end; v7: no loop mode, the tape's dial has three; v8: the play modes in thirds, as the dial's LED; v9–v12: diagnostic builds for a freeze; v13: every key within 200 a sample in its worst block on the device's cold code cache, an effect starting the block after its note, the RAT in 16-bit lanes without the diodes' knee) |
 | Input | the tracks marked for tape (shift + track while on the tape track), at full level |
 | Keys | an effect per key, the first (F) **off**; how long it plays is the **play mode** (below). The last note wins; a different key fades the playing effect out first. Delay, reverse delay and comb ring out after a gate note; any other key cuts their tail, F too |
 | Play mode | the tape's note style (hold tape + the blue dial, byte 17, which nothing else reads on the tape): **retrig** (0–85), **mono** (86–170), **gate** (171–255, the preset: 255), in thirds as the dial's LED shows them (below; no loop on the tape). buffer keeps the key it holds in its own state: it starts off when picked or after a restart, and a pattern change keeps the effect until its next note |
@@ -22,7 +22,7 @@ and the first key) the marked tracks pass untouched.
 | Mute | muting the tape lets the marked tracks through, clean |
 | Velocity | ignored |
 | Memory | 1.5 MB of the tape's 2 MB pool (`memRequest`): a 5.9 s tape ring and a 3 s echo line, nothing cleared |
-| CPU | `opz cycles` (cycles per sample; target 150, 200 at the worst): no effect 11; while an effect plays 54–149 by key and knobs at level 200 (about 7 less at 255: the mix's second clip), 175 in its worst block (a start or a switch: the fade's two returns). Per key below |
+| CPU | on the device, its cold code cache counted (cycles per sample: simulated + 0.75 per distinct 32-byte line of code a block runs; 200 at the worst): 138–196 in a key's median block, 156–199 in its worst (v8: up to 321); `opz cycles` alone: 9.9 with no effect, 61–96 a key's mean, 72–114 its worst block. Per key below |
 
 The keys (`keys` table in plug.json, one row per key, retunable in the lab; key = (note − 53) mod 24), laid out to be
 remembered:
@@ -87,19 +87,18 @@ sides) dips to the dry signal for ~7 ms and switches there.
 
 Tweaks (`plug.json` `"tweaks"`, live in the lab): `drive`, the distortion's drive at P2 255 past the signal's level, 12–72 dB (60); `margin`, how far an effect may peak over the tracks it replaces before the limiter holds it, 0–6 dB (0).
 
-CPU per key (`opz cycles` on a copy with the key held, steady by P1/P2 (knobs moving) / worst block of its own
-cases; at `opz cycles`' level 200, about 7 less at 255). Lower: comb 106–110 / 136, delay 67–73 (99) / 147, reverse
-delay 75–100 / 148, modulation 120–126 (138) / 172, tremolo/pan 59 / 86, gater 57–58 (75) / 93, distortion by model
-109–118 (overdrive), 139–145 (distortion), 118–126 (fuzz), 109–119 (wavefolder) / 170, lofi 84–107 / 136, ring mod
-65–66 / 92, freq shifter 134–149 / 175, filter 107–125 (133) / 151. Upper: retrigger 57–102 / 127, roll 57–73 / 122,
-reverser 62–78 / 152, shuffler 57–69 / 124, tape stop 54 / 112, backspin 54 / 111, scratch 74–83 / 110, stretcher
-77–90 / 102, freeze 64–65 / 102, pitch shift 78–119 / 129, slow 56–62 / 135, random as the effect it draws. The stock
-`opz cycles` cases: 11 without notes, 121 / 151 with notes switching effects every four blocks (in retrig: the cases'
-byte 17 is 0). Its harshest case, every parameter word jumping between 0 and its maximum each block, takes the freq
-shifter to 175, the distortion to 157, the modulation to 152, the filter to 149, the delay to 148 (v5: 200, 170, 173,
-176, 176). v6's limiter and second clip cost about 12 a sample over v5 (its input and output peaks: hardware loops of
-three and two bundles a frame), the moving coefficients' Q15 ramps less than v5's Q31 ones. Where these sit against TE's own:
-[dev/docs/cpu.md](../../dev/docs/cpu.md).
+CPU per key on the device (v13; simulated cycles + 0.75 a sample per distinct 32-byte code line a block runs, its
+cold code cache; a key's median block / its worst over the knobs moving, notes, a random walk, the pool zeroed and the
+plug selected again, at level 200). Lower: comb 168 / 177, delay 155 / 184, reverse delay 156 / 169, modulation
+191 / 198, tremolo/pan 153 / 156, gater 161 / 174, distortion by model 192 / 195 (overdrive), 196 / 199 (distortion),
+182 / 192 (fuzz), 182 / 193 (wavefolder), lofi 163 / 189, ring mod 152 / 166, freq shifter 171 / 175, filter
+167 / 194. Upper: retrigger 142 / 186, roll 142 / 187, reverser 149 / 193, shuffler 142 / 194, tape stop 141 / 186,
+backspin 138 / 183, scratch 154 / 182, stretcher 157 / 188, freeze 164 / 187, pitch shift 150 / 192, slow 139 / 184,
+random 149 / 188; switching keys 173 / 187; no effect 23 / 81. Counted so, v8's worst blocks reached 321 (the
+distortion), 309 (the reverser), 260–280 (the delays, the freq shifter, the tape stop): v6–v8 froze units, CPU the
+likeliest cause ([dev/docs/open-questions.md](../../dev/docs/open-questions.md), Q-buffer). The simulator alone (`opz cycles`): the
+stock cases' notes switching effects 77 / 97 (v8: 121 / 151), every word jumping with notes 76 / 97 (v8: the freq
+shifter at 175). Where these sit against TE's own: [dev/docs/cpu.md](../../dev/docs/cpu.md).
 
 **Random** draws once when its note starts and holds the draw while the note lasts (latched: until the next note): with P1's chance an effect (each
 row weighted by its `chance` column) with its own random P1 and P2, else nothing; an echo it drew rings out with its
@@ -149,7 +148,8 @@ grid: put keys on steps, their length is the effect's (gate).
   on a hot mix). Once the ducker holds, the return crossfades into
   the effect over two blocks (2.9 ms, a smoothstep). A release crossfades back to the dry signal, then ramps the
   ducker to 0. A different key fades the playing effect out the same way first (latency: two blocks); the same key
-  restarts in place.
+  restarts in place. An effect starts, or restarts, the block after its note (1.45 ms): a block never runs both the
+  note's handling and an effect's start (the device's costliest blocks, see Cost).
 - **The play modes** read the tape's byte 17 every block, in thirds as the dial's LED shows them (the synths' note
   style's: 0–85, 86–170, 171–255; up to v7 the drums' quarters, which turned the LED's mono into gate).
   Gate releases the effect with its note; retrig and mono skip the release, so the effect stays until the next note.
@@ -178,16 +178,20 @@ grid: put keys on steps, their length is the effect's (gate).
   - **overdrive** (a Tube Screamer): the clean signal plus its part above 720 Hz times the drive − 1, soft clipped (the
     bass stays clean, the mids break up);
   - **distortion** (a ProCo RAT): its gain stage, the LM308's two-pole filter of the gain (a treble shelf at low gain,
-    then a resonant hump moving down from 2 kHz to 400 Hz as it rises), in 32 bits from its scaled input on (one
-    hand-written hardware loop on the device, the same bits as its C), then the clip and the diodes' knee;
+    then a resonant hump moving down from 2 kHz to 400 Hz as it rises), both channels in 16-bit lanes of one hardware
+    loop (the gain split around the filter so a high drive adds no grit to quiet tails), then the clip. Up to v12 the
+    filter ran in 32 bits, the channels one after the other, with the diodes' cubic knee after the clip: −35 to −50 dB
+    from v13 once it drives, cleaner below the clip without the knee; `opz build --define DIST_RAT_FULL=1` builds it
+    (34 a sample over the budget);
   - **fuzz** (a Big Muff): two stages of √drive, a soft clip then a hard one, then its tone stack at noon (a 9 dB scoop
     around 870 Hz);
   - **wavefolder**: `sin(π/2 · drive · x)` unclipped (it folds on).
 
   Then the darkening (a one-pole low-pass), a DC blocker at 20 Hz, and the input's level back. An auto gain matches
   the effect's loudness to the input's: both through BS.1770's weighting (two high-passes at 38 Hz, a shelf +4 dB
-  above 1.5 kHz) every fourth frame, at the output's level, averaged over ~190 ms (fast after a start or a model
-  change, held below −54 dBFS). The drive and the tone change the sound, not the loudness: within ±2 LU over the four
+  above 1.5 kHz) on 16 frames of a block, the input and the effect each once every four blocks, averaged over
+  ~190 ms (held below −54 dBFS). A start or a model change measures both on the same unheard blocks before it fades
+  in, so it starts at its level. The drive and the tone change the sound, not the loudness: within ±2 LU over the four
   models, the whole darkening, every drive, from −40 to −3 dBFS on sines, saws and drums (the overdrive on a −3 dBFS
   saw −2.7 LU: the bus's own clip). A heavy drive still sustains. A gate fades it out below −60 dBFS, so 60 dB of
   drive doesn't raise the noise.
@@ -203,7 +207,9 @@ grid: put keys on steps, their length is the effect's (gate).
 - **Filter**: in P1's first eighth the cutoff is P2's distance from the centre (a sweep from there goes on from it),
   with a mild fixed resonance; else it sweeps over the note. Zavalishin's trapezoidal state-variable filter in Simper's form, stable at any cutoff at the sample
   rate (`v1 = c² D ic1 + s c D v3`, `v2 = ic2 + g v1`, with `s, c = sin, cos (π f / fs)` and `D = 1 / (1 + k s c)`: one
-  reciprocal per block), Q31 states, three 32 × 16 multiplies per channel.
+  hardware division a block; `s` and `c` from the OS's sine table and the cutoff from a quadratic 2^x, within 3.5
+  cents), Q31 states, the band-pass state into its two feedback products by its top 16 bits (both channels in one
+  hardware loop).
 - **Headroom**: the OS sums the bus (the ducked dry signal, through its soft clip) and the tape's return, then its
   master scales the mix by its level (+5 dB at 128) and clips: anything louder than the passthrough clips there before
   it reaches full scale. Three things keep the return under the passthrough's peak:
@@ -226,4 +232,7 @@ grid: put keys on steps, their length is the effect's (gate).
   return adds after it) and FX sends on marked tracks (the bus then holds less than the tape's input).
 - **Cost**: everything runs on frames as the Blackfin's 2 × 16 vectors (one instruction for both channels: an
   interpolation in three, the soft clip in six), with the host's copy of the same arithmetic for the simulator. One
-  effect renders per block. Integers only, no division in the sample loop, nothing cleared.
+  effect renders per block. Integers only, no division in the sample loop, nothing cleared. The device runs a block
+  from a cold code cache (the instruments' and the OS's code evict it): each distinct 32-byte line of code a block
+  runs costs about 0.75 cycles a sample, so a block's code is kept short (rare paths out of line, a start apart from
+  its note), and the effects' loops are Blackfin assembly with a C version that renders the same bits.

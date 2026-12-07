@@ -34,7 +34,8 @@
  * bus's ramp: with the ducked dry signal through the bus it sums to the undisturbed one, whatever the ducker's step.
  * Then the return crossfades into the effect (two blocks, a smoothstep); a release crossfades back to the dry signal,
  * then ramps the ducker to 0. A new effect fades the playing one out first; the same key struck again restarts its
- * effect in place (a new capture, the heads crossfading). Echoes (delay, reverse delay, comb) ring out after the
+ * effect in place (a new capture, the heads crossfading). An effect starts, or restarts, the block after its note: a
+ * block never runs both the note's handling and a start. Echoes (delay, reverse delay, comb) ring out after the
  * release, the ducker up until their tail is below -54 dBFS for 16 blocks.
  *
  * Headroom: the effect y joins the ducked dry signal inside the bus's soft clip, shape((1 - e) x + e y) - shape((1 - e)
@@ -54,7 +55,15 @@
  * worked as the Blackfin's 2 x 16 vectors (an interpolated tap in three instructions, the bus's soft clip in six); the
  * host build has the same arithmetic in C, so the simulator hears the device's bits. Integers only, no division in the
  * sample loop, nothing cleared, 196-byte state, 1.5 MB in mem. A block where nothing moves takes a lean path (the
- * delays walk their lines in pointer runs split at the wrap); the filter's loop is asm, the return's fades read a table.
+ * delays walk their lines in pointer runs split at the wrap). The device runs each block on a cold code cache (~0.75
+ * cycles a sample per distinct 32-byte code line it runs: dev/docs/cpu.md), so a block's code is kept short: rare
+ * paths cold and out of line, a start apart from its note, the effects' loops Blackfin asm (#if defined(__bfin__))
+ * with a C version that renders the same bits (the host's, the simulator's).
+ *
+ * CPU, measured on version 13's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
+ * per distinct 32-byte code line a block runs (its cold code cache), 138-196 in a key's median block, 156-199 in its
+ * worst (the RAT 199, the modulation 198; within the FX budget's 200 at the worst); simulated alone (opz cycles) 9.9
+ * with no effect, 61-96 a key's mean, 72-114 its worst block.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -209,7 +218,7 @@ typedef union Fx {
         fract32 m1[2], m2[2];           /* the RAT's filter per channel (lp, s, Q31); the overdrive's high-pass */
         uint32_t lo, lh;                /* the fuzz's tone stack (v2) */
         uint32_t tone, kx, ky;          /* the darkening; the loudness weighting's low-passes, input and effect (v2) */
-        fract32 hx[2][2], hy[2][2];     /* its high-passes' low-passes, per stage and channel, input and effect */
+        fract32 hx[4], hy[4];           /* the loudness weighting's states (3 used), of the input and the effect */
         uint32_t dch, dcx;              /* the effect's DC blocker: its output (half scale) and last input (v2) */
         int32_t env;                    /* the input's level, Q15 */
         int32_t ex, ey;                 /* the input's (scaled to its level) and the effect's weighted energy */
@@ -222,8 +231,8 @@ typedef union Fx {
     struct {
         uint32_t phase;
         int32_t fb, g;
-        uint32_t hil[4][4];             /* the freq shifter's sections (both chains): even x, y; odd x, y (in the state:
-                                           the pool is external memory) */
+        uint32_t hil[2][5];             /* the freq shifter's sections (both chains): even and odd z[0..4] (in the
+                                           state: the pool is external memory) */
         int32_t hil_d;                  /* chain 1's extra sample */
     } rm;
     struct { fract32 st[4]; fract32 u; int32_t in; uint8_t hp; } fl;   /* in: the input's scale last block (Q15) */
@@ -246,7 +255,9 @@ typedef struct State {
     uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
     uint8_t pm;                         /* the play mode last block */
+    uint8_t again;                      /* the playing effect struck again: it starts over next block */
     uint16_t lim;                       /* the limiter's gain reduction (Q15, 0: none) at the block's end */
+    uint16_t tpct;                      /* the return's trim: the key's GAIN percent, x2 for a half-scale effect */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
@@ -261,7 +272,10 @@ typedef struct Ctx {
     int32_t p1b, p2b;                   /* P1, P2 as bytes (random: its own draw) */
     fract32 q1, q2, b2;                 /* the same as Q31 0..1, and P2 bipolar -1..1 */
     const v2 *x;                        /* the block's input */
+    int32_t xpk;                        /* its peak (Q15, the louder side) */
     int dry;                            /* the return is the dry signal for the whole block: the effect unheard */
+    int fresh;                          /* an effect started from the dry signal: it plays from the next block */
+    int ctrl;                           /* control() ran this block (defer optional AGC work by 1 block) */
 } Ctx;
 
 static const ModuleCallbackInterface *s_cb;
@@ -272,13 +286,23 @@ static uint32_t ticks(const Ctx *c, uint32_t n) { return (n * c->tick_q8) >> 8; 
 static uint32_t live(const Ctx *c, uint32_t done) { return (c->wbase + done) << FRAC; }
 static uint32_t inc_of(uint32_t samples) { return opz_div_one_by(samples) << 1; }   /* a turn in `samples` */
 
-/* A sweep's progress u (Q31, 0..1, held at 1) moved on by n samples of a T-sample sweep: a new T changes its speed,
- * not where it is. */
-static fract32 advance(fract32 u, uint32_t n, uint32_t T)
+/* (num << 15) / den, Q15, for 0 <= num < den < 32768: the hardware divider (16 bytes, one line, exact). */
+static __attribute__((noinline)) int32_t div15(int32_t num, int32_t den)
 {
-    if (T < BLOCK) return OPZ_ONE;
-    fract32 du = (fract32)(n * opz_div_one_by(T));
-    return OPZ_ONE - u > du ? u + du : OPZ_ONE;
+#if defined(__bfin__)
+    __asm__("P0 = 15 (X);\n\t"
+            "%[n] <<= 16;\n\t"
+            "DIVS (%[n], %[d]);\n\t"
+            "LSETUP (1f, 1f) LC1 = P0;\n"
+            "1: DIVQ (%[n], %[d]);\n\t"
+            "%[n] = %[n].L (Z);"
+            : [n] "+d"(num)
+            : [d] "d"(den)
+            : "P0", "CC", "ASTAT", "LC1", "LT1", "LB1");
+    return num;
+#else
+    return (int32_t)(((uint32_t)num << 15) / (uint32_t)den);
+#endif
 }
 
 static uint32_t hash32(uint32_t x)
@@ -469,6 +493,166 @@ static inline int32_t smooth15(int32_t f)
 
 /* ---- heads: the slicer's and the varispeed's playheads ------------------------------------------------------- */
 
+#if defined(__bfin__)
+#define HEADS_FN      __attribute__((noinline, optimize("Os"), aligned(32)))
+#define HEADS_MATH    __attribute__((noinline, optimize("Os"), section(".text.heads_math")))
+#define HEADS_COLD    __attribute__((noinline, cold, optimize("Os")))
+#else
+#define HEADS_FN
+#define HEADS_MATH
+#define HEADS_COLD
+#endif
+
+/* Compact per-block helpers for the slicer and varispeed, packed in one 32-byte-aligned section.
+ * heads_advance: a sweep's progress u (Q31, 0..1, held at 1) moved on by n samples of a T-sample sweep (a new T
+ * changes its speed, not where it is). On the Blackfin heads_mul_q31, heads_div_one_by and heads_advance are
+ * leaf/minimal-frame asm (same bits as opz_mul_q31, opz_div_one_by and the C below, no nested calls in the Newton
+ * loop, 6 cache lines total). */
+#if defined(__bfin__)
+fract32 heads_mul_q31(fract32 a, fract32 b);
+uint32_t heads_div_one_by(uint32_t n);
+fract32 heads_advance(fract32 u, uint32_t n, uint32_t T);
+uint32_t heads_exp2_q16(int32_t x);
+#define HEADS_MUL31_(D, A, B)                                                                                          \
+    "\tA1 = " A ".L * " B ".L (FU);\n"                                                                                 \
+    "\tA1 = A1 >> 16;\n"                                                                                               \
+    "\tA1 += " A ".H * " B ".L (M), A0 = " A ".H * " B ".H;\n"                                                         \
+    "\tA1 += " B ".H * " A ".L (M);\n"                                                                                 \
+    "\tA1 = A1 >>> 15;\n"                                                                                              \
+    "\t" D " = (A0 += A1);\n"
+__asm__(
+    ".section .text.heads_math,\"ax\",@progbits\n"
+    "\t.align 32\n"
+    "\t.type _heads_mul_q31, STT_FUNC\n"
+    "_heads_mul_q31:\n"
+    HEADS_MUL31_("R0", "R0", "R1")
+    "\tRTS;\n"
+    "\t.size _heads_mul_q31, . - _heads_mul_q31\n"
+    "\t.align 2\n"
+    "\t.type _heads_div_one_by, STT_FUNC\n"
+    "_heads_div_one_by:\n"
+    "\tCC = R0 <= 1 (IU);\n"
+    "\tIF CC JUMP .Lhd_one;\n"
+    "\tR2.L = SIGNBITS R0;\n"
+    "\tR2 = R2.L (X);\n"
+    "\tP2 = R2;\n"
+    "\tR0 <<= R2;\n"
+    "\tR2 = R0;\n"
+    "\tR1.H = 0x7878;\n"
+    "\tR1.L = 0x7878;\n"
+    HEADS_MUL31_("R0", "R2", "R1")
+    "\tR3.H = 0xb4b4;\n"
+    "\tR3.L = 0xb4b4;\n"
+    "\tR3 = R3 - R0;\n"
+    "\tR1 = -1 (X);\n"
+    "\tR1 <<= 31;\n"
+    "\tP1 = R1;\n"
+    "\tP0 = 3 (X);\n"
+    "\tLSETUP (.Lhd_1, .Lhd_2) LC1 = P0;\n"
+    ".Lhd_1:\n"
+    HEADS_MUL31_("R0", "R2", "R3")
+    "\tR0 <<= 1;\n"
+    "\tR1 = P1;\n"
+    "\tR1 = R1 - R0;\n"
+    HEADS_MUL31_("R0", "R3", "R1")
+    ".Lhd_2:\n"
+    "\tR3 = R3 + R0 (S);\n"
+    "\tR0 = 30 (X);\n"
+    "\tR1 = P2;\n"
+    "\tR0 = R0 - R1;\n"
+    "\tR3 >>= R0;\n"
+    "\tR0 = R3;\n"
+    "\tRTS;\n"
+    ".Lhd_one:\n"
+    "\tR0 = -1 (X);\n"
+    "\tR0.H = 0x7fff;\n"
+    "\tRTS;\n"
+    "\t.size _heads_div_one_by, . - _heads_div_one_by\n"
+    "\t.align 2\n"
+    "\t.type _heads_advance, STT_FUNC\n"
+    "_heads_advance:\n"
+    "\tR3 = -1 (X);\n"
+    "\tR3.H = 0x7fff;\n"
+    "\tCC = R0 == R3;\n"
+    "\tIF CC JUMP .Lhd_one;\n"
+    "\tM0 = R1;\n"
+    "\tR1 = 63 (X);\n"
+    "\tCC = R2 <= R1 (IU);\n"
+    "\tIF CC JUMP .Lhd_one;\n"
+    "\t[--SP] = RETS;\n"
+    "\tI0 = R0;\n"
+    "\tR3 = R3 - R0;\n"
+    "\tM1 = R3;\n"
+    "\tR0 = R2;\n"
+    "\tCALL _heads_div_one_by;\n"
+    "\tR1 = M0;\n"
+    "\tR0 *= R1;\n"
+    "\tR3 = M1;\n"
+    "\tCC = R0 < R3;\n"
+    "\tR1 = I0;\n"
+    "\tRETS = [SP++];\n"
+    "\tIF !CC JUMP .Lhd_one;\n"
+    "\tR0 = R1 + R0;\n"
+    "\tRTS;\n"
+    "\t.size _heads_advance, . - _heads_advance\n"
+    "\t.align 2\n"
+    "\t.type _heads_exp2_q16, STT_FUNC\n"
+    "_heads_exp2_q16:\n"
+    "\tR1 = R0 >>> 16;\n"
+    "\tR2 = R0.L (Z);\n"
+    "\tR3 = 5125 (X);\n"
+    "\tR0 = R2.L * R3.L (FU);\n"
+    "\tR0 >>= 16;\n"
+    "\tR3 = 14824 (X);\n"
+    "\tR0 = R0 + R3;\n"
+    "\tR0 = R0.L * R2.L (FU);\n"
+    "\tR0 >>= 16;\n"
+    "\tR3 = 45586 (Z);\n"
+    "\tR0 = R0 + R3;\n"
+    "\tR0 = R0.L * R2.L (FU);\n"
+    "\tR0 >>= 16;\n"
+    "\tR3 = 1 (X);\n"
+    "\tR3 <<= 16;\n"
+    "\tR0 = R0 + R3;\n"
+    "\tCC = R1 < 0;\n"
+    "\tIF CC JUMP .Lhe_neg;\n"
+    "\tR0 <<= R1;\n"
+    "\tRTS;\n"
+    ".Lhe_neg:\n"
+    "\tR1 = -R1;\n"
+    "\tR0 >>= R1;\n"
+    "\tRTS;\n"
+    "\t.size _heads_exp2_q16, . - _heads_exp2_q16\n"
+    "\t.text\n");
+#undef HEADS_MUL31_
+#else
+static fract32 heads_mul_q31(fract32 a, fract32 b) { return opz_mul_q31(a, b); }
+static uint32_t heads_div_one_by(uint32_t n) { return opz_div_one_by(n); }
+static fract32 heads_advance(fract32 u, uint32_t n, uint32_t T)
+{
+    uint32_t rem = (uint32_t)OPZ_ONE - (uint32_t)u;
+    if (!rem || T < BLOCK) return OPZ_ONE;
+    uint32_t du = n * heads_div_one_by(T);
+    return rem > du ? (fract32)((uint32_t)u + du) : OPZ_ONE;
+}
+static uint32_t heads_exp2_q16(int32_t x) { return opz_exp2_q16(x); }
+#endif
+
+static HEADS_MATH uint32_t heads_mul_u32_shr16(uint32_t a, uint32_t b)
+{
+    return opz_mul_u32_shr16(a, b);
+}
+
+static inline fract32 heads_lerp(fract32 a, fract32 b, fract32 w)
+{
+    return opz_add_q31(a, heads_mul_q31(w, opz_sub_q31(b, a)));
+}
+
+static inline int32_t heads_semis_rate(int32_t semis_q16)
+{
+    return (int32_t)(heads_exp2_q16(heads_mul_q31(semis_q16, 0x0aaaaaab)) >> 2);
+}
+
 static void heads_set(Heads *h, uint32_t pos, int32_t rate)
 {
     h->pos[0] = pos;
@@ -487,7 +671,164 @@ static void heads_jump(Heads *h, uint32_t pos, int32_t rate)
     h->xf = XF;
 }
 
-/* n frames of the heads into y. Whole frames at rate +-1 are copied, anything else is interpolated. */
+/* n frames of the heads into y. Whole frames at rate +-1 are copied, anything else is interpolated.
+ * On the Blackfin one 32-byte-aligned leaf asm function with circular addressing on the 1 MB ring (L0=L1=0x100000,
+ * cleared before RTS): 27 cycles/sample crossfading (exact smooth15 via a reversed 129-entry table indexed by xf and
+ * walked with W[I2--] in a free parallel slot; 222 bytes = 7 cache lines on crossfade-only blocks), 11 interpolated
+ * (dr == 0 or != 0), 2 copying. */
+#if defined(__bfin__)
+/* Exact smooth15((128 - xf) << 8) at index xf = 1..128 (index 0 unused; 32-byte aligned, 4 data lines per 64-frame
+ * crossfade block). */
+const int16_t heads_smooth15[XF + 1] __attribute__((used, aligned(32))) = {
+        0, 32764, 32746, 32716, 32674, 32622, 32560, 32486, 32400, 32306, 32200, 32084, 31958, 31824, 31678, 31524,
+    31360, 31188, 31008, 30818, 30618, 30412, 30198, 29976, 29744, 29508, 29262, 29010, 28750, 28486, 28212, 27934,
+    27648, 27358, 27062, 26758, 26450, 26138, 25820, 25496, 25168, 24836, 24500, 24160, 23814, 23466, 23114, 22760,
+    22400, 22040, 21676, 21308, 20938, 20568, 20194, 19818, 19440, 19062, 18682, 18302, 17918, 17536, 17152, 16768,
+    16384, 16002, 15618, 15234, 14850, 14468, 14088, 13708, 13328, 12952, 12576, 12202, 11830, 11462, 11094, 10730,
+    10368, 10010,  9656,  9304,  8954,  8610,  8270,  7934,  7600,  7274,  6950,  6632,  6318,  6012,  5708,  5412,
+     5120,  4836,  4558,  4284,  4018,  3760,  3508,  3262,  3024,  2794,  2572,  2358,  2150,  1952,  1762,  1582,
+     1408,  1246,  1092,   946,   810,   686,   570,   464,   368,   284,   210,   148,    94,    54,    24,     6,
+        0
+};
+void heads_render(Heads *h, const uint32_t *ring, v2 *y, uint32_t n);
+__asm__(
+    ".section .text.heads_render,\"ax\",@progbits\n"
+    "\t.align 32\n"
+    "\t.type _heads_render, STT_FUNC\n"
+    "_heads_render:\n"
+    "\tR3 = [SP + 12];\n"
+    "\tCC = R3 == 0;\n"
+    "\tIF CC JUMP .Lhr_ret;\n"
+    "\t[--SP] = (R7:4, P5:3);\n"
+    "\tP5 = R0;\n"
+    "\tP3 = R1;\n"
+    "\tP4 = R2;\n"
+    "\tB0 = R1;\n"
+    "\tB1 = R1;\n"
+    "\tR0 = 0x10 (X);\n"
+    "\tR0 <<= 16;\n"
+    "\tL0 = R0;\n"
+    "\tL1 = R0;\n"
+    "\tR7 = [P5 + 0];\n"
+    "\tR5 = [P5 + 8];\n"
+    "\tR0 = R7 >> 14;\n"
+    "\tP0 = R0;\n"
+    "\tR2 = [P5 + 20];\n"
+    "\tCC = R2 <= 0;\n"
+    "\tP0 = P3 + (P0 << 2);\n"
+    "\tI0 = P0;\n"
+    "\tIF CC JUMP .Lhr_noxf;\n"
+    /* crossfade: k = min(n, xf); I2 = &heads_smooth15[xf] walked down; CC = (xf < n) preserved across loop */
+    "\tP1 = R2;\n"
+    "\tP0.H = _heads_smooth15;\n"
+    "\tP0.L = _heads_smooth15;\n"
+    "\tP0 = P0 + (P1 << 1);\n"
+    "\tI2 = P0;\n"
+    "\tR6 = [P5 + 4];\n"
+    "\tR1 = R6 >> 14;\n"
+    "\tP1 = R1;\n"
+    "\tP1 = P3 + (P1 << 2);\n"
+    "\tI1 = P1;\n"
+    "\tCC = R2 < R3 (IU);\n"
+    "\tR0 = R2 - R3;\n"
+    "\tIF !CC R2 = R3;\n"
+    "\tP2 = R2;\n"
+    "\t[P5 + 20] = R0;\n"
+    "\tM2 = R0;\n"
+    "\tLSETUP (.Lhr_xf1, .Lhr_xf2) LC1 = P2;\n"
+    ".Lhr_xf1:\n"
+    "\tR2 = R6 << 18 || R0 = [I1++] || R4.L = W[I2--];\n"
+    "\tR2 = R2 >> 1 || R1 = [P5 + 12] || R3 = [I1];\n"
+    "\tR3 = R3 -|- R0 (S);\n"
+    "\tR2.H = R3.H * R2.H, R2.L = R3.L * R2.H (T);\n"
+    "\tR3 = R0 +|+ R2 (S) || R0 = [I0++] || NOP;\n"
+    "\tR6 = R6 + R1 (NS) || R1 = [I0] || NOP;\n"
+    "\tR1 = R1 -|- R0 (S);\n"
+    "\tR2 = R7 << 18;\n"
+    "\tR2 >>= 1;\n"
+    "\tR2.H = R1.H * R2.H, R2.L = R1.L * R2.H (T);\n"
+    "\tR2 = R0 +|+ R2 (S);\n"
+    "\tR0 = R2 >>> 1 (V);\n"
+    "\tR1 = R3 >>> 1 (V);\n"
+    "\tR0 = R0 -|- R1 (S);\n"
+    "\tR0.H = R0.H * R4.L, R0.L = R0.L * R4.L (T);\n"
+    "\tR0 = R0 << 1 (V, S);\n"
+    "\tR0 = R3 +|+ R0 (S) || R1 = [P5 + 16] || NOP;\n"
+    "\tR7 = R7 + R5 (NS) || [P4++] = R0 || NOP;\n"
+    "\tR2 = R6 >> 14;\n"
+    "\tP1 = R2;\n"
+    "\tR0 = R7 >> 14;\n"
+    "\tP0 = R0;\n"
+    "\tP1 = P3 + (P1 << 2);\n"
+    "\tI1 = P1;\n"
+    "\tP0 = P3 + (P0 << 2);\n"
+    "\tI0 = P0;\n"
+    ".Lhr_xf2:\n"
+    "\tR5 = R5 + R1;\n"
+    "\t[P5 + 4] = R6;\n"
+    "\tIF CC JUMP .Lhr_noxf_m2;\n"
+    ".Lhr_done:\n"
+    "\t[P5 + 0] = R7;\n"
+    "\t[P5 + 8] = R5;\n"
+    "\tR0 = 0 (X);\n"
+    "\tL0 = R0;\n"
+    "\tL1 = R0;\n"
+    "\t(R7:4, P5:3) = [SP++];\n"
+    ".Lhr_ret:\n"
+    "\tRTS;\n"
+    ".Lhr_noxf_m2:\n"
+    "\tR0 = 0 (X);\n"
+    "\t[P5 + 20] = R0;\n"
+    "\tR3 = M2;\n"
+    "\tR3 = -R3;\n"
+    ".Lhr_noxf:\n"
+    "\tR4 = [P5 + 16];\n"
+    "\tP2 = R3;\n"
+    "\tCC = R4 == 0;\n"
+    "\tIF !CC JUMP .Lhr_interp;\n"
+    "\tR0 = 0x3fff (X);\n"
+    "\tR0 = R7 & R0;\n"
+    "\tCC = R0 == 0;\n"
+    "\tIF !CC JUMP .Lhr_interp;\n"
+    "\tR0 = 0x4000 (X);\n"
+    "\tR1 = 4 (X);\n"
+    "\tCC = R5 == R0;\n"
+    "\tIF CC JUMP .Lhr_copy;\n"
+    "\tR0 = -0x4000 (X);\n"
+    "\tR1 = -4 (X);\n"
+    "\tCC = R5 == R0;\n"
+    "\tIF !CC JUMP .Lhr_interp;\n"
+    ".Lhr_copy:\n"
+    "\tM0 = R1;\n"
+    "\tLSETUP (.Lhr_cp1, .Lhr_cp2) LC1 = P2;\n"
+    ".Lhr_cp1:\n"
+    "\tR0 = [I0 ++ M0];\n"
+    ".Lhr_cp2:\n"
+    "\t[P4++] = R0;\n"
+    "\tR0 = I0;\n"
+    "\tR1 = P3;\n"
+    "\tR7 = R0 - R1;\n"
+    "\tR7 <<= 12;\n"
+    "\tJUMP.S .Lhr_done;\n"
+    ".Lhr_interp:\n"
+    "\tLSETUP (.Lhr_in1, .Lhr_in2) LC1 = P2;\n"
+    ".Lhr_in1:\n"
+    "\tR2 = R7 << 18 || R0 = [I0++] || NOP;\n"
+    "\tR7 = R7 + R5 (NS) || R1 = [I0] || NOP;\n"
+    "\tR3 = R7 >> 14;\n"
+    "\tP0 = R3;\n"
+    "\tR2 >>= 1;\n"
+    "\tR1 = R1 -|- R0 (S);\n"
+    "\tP0 = P3 + (P0 << 2);\n"
+    "\tI0 = P0;\n"
+    "\tR1.H = R1.H * R2.H, R1.L = R1.L * R2.H (T);\n"
+    "\tR0 = R0 +|+ R1 (S);\n"
+    ".Lhr_in2:\n"
+    "\tR5 = R5 + R4 (NS) || [P4++] = R0 || NOP;\n"
+    "\tJUMP.S .Lhr_done;\n"
+    "\t.size _heads_render, . - _heads_render\n"
+    "\t.text\n");
+#else
 static void heads_render(Heads *h, const uint32_t *ring, v2 *y, uint32_t n)
 {
     uint32_t p0 = h->pos[0], i = 0;
@@ -524,6 +865,7 @@ static void heads_render(Heads *h, const uint32_t *ring, v2 *y, uint32_t n)
     h->pos[0] = p0;
     h->rate[0] = r0;
 }
+#endif
 
 /* ---- slicer: retrigger, roll, reverser, shuffler ------------------------------------------------------------- */
 
@@ -536,46 +878,35 @@ static int on_beat(uint32_t j, uint32_t lt)
     return !m;
 }
 
-static void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
+static HEADS_FN void slice_other(State *s, const Ctx *c, uint32_t done, int fresh)
 {
     __typeof__(s->fx.sl) *sl = &s->fx.sl;
     uint32_t now = live(c, done), k = sl->k, len, pos = now;
     int32_t rate = UNITY;
     sl->wrap = 0;
-    switch (s->cur) {
-    case T_RETRIGGER:
+    if (s->cur == T_RETRIGGER) {
         len = ticks(c, ZONE(k_retrig, c->p1b));
         if (len > RING - 4 * MARGIN) len = RING - 4 * MARGIN;   /* a bar under 41 BPM: its capture fits the ring */
         if (k) {                                             /* a repeat: the captured slice, pitched per repeat */
             int32_t semis = ((c->p2b * 25) >> 8) - 12;
-            rate = semis_rate(clampi(semis * (int32_t)(k < 24 ? k : 24), -24, 24) * 65536);
+            rate = heads_semis_rate(clampi(semis * (int32_t)(k < 24 ? k : 24), -24, 24) * 65536);
             uint32_t got = c->wbase + done - sl->start_frame, span = len < got ? len : got;
             pos = sl->start;
             sl->span = (span > XF ? span : XF) << FRAC;
             sl->wrap = rate > UNITY;
-            sl->inv = opz_div_one_by((uint32_t)rate);
+            if (sl->wrap) sl->inv = heads_div_one_by((uint32_t)rate);
         }
-        break;
-    case T_ROLL:
+    } else if (s->cur == T_ROLL) {
         if (!k) {
             len = ticks(c, ZONE(k_roll, c->p1b));
         } else {                                             /* each repeat shorter (P2 left, down to a half) */
-            uint32_t d = opz_mul_u32_shr16(sl->len, (uint32_t)absi(c->b2) >> 15);   /* or longer (right, to 2x: */
+            uint32_t d = heads_mul_u32_shr16(sl->len, (uint32_t)absi(c->b2) >> 15);   /* or longer (right, to 2x: */
             len = c->b2 < 0 ? sl->len - (d >> 1) : sl->len + d;   /* what followed the slice plays on) */
             if (len > RING / 4) len = RING / 4;
             if (len < ROLL_MIN) len = ROLL_MIN;
             pos = sl->start;
         }
-        break;
-    case T_REVERSER: {                                       /* the last chunk backwards, 0.5x .. 2x (P2) */
-        rate = (int32_t)(opz_exp2_q16(c->b2 >> 15) >> 2);
-        len = ticks(c, ZONE(k_reverse, c->p1b));
-        uint32_t limit = c->avail < RING / 2 ? c->avail : RING / 2;
-        while (len > XF && opz_mul_u32_shr16(len, (uint32_t)rate << 2) > limit) len >>= 1;
-        rate = -rate;
-        break;
-    }
-    default: {                                               /* T_SHUFFLER: a slice of the last 8, maybe bent */
+    } else {                                                 /* T_SHUFFLER: a slice of the last 8, maybe bent */
         uint32_t lt = ZONE(k_shuffle, c->p1b);
         len = ticks(c, lt);
         uint32_t h = hash32(sl->seed + k * 0x9e3779b9u), chaos = (uint32_t)c->p2b, j = 0;
@@ -597,13 +928,39 @@ static void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
                 rate = UNITY / 2;
             }
         }
-        break;
-    }
     }
     sl->len = len > XF ? len : XF;
     sl->at = 0;
     if (fresh) heads_set(&sl->h, pos, rate);
     else if (pos != sl->h.pos[0] || rate != sl->h.rate[0]) heads_jump(&sl->h, pos, rate);
+}
+
+static HEADS_COLD uint32_t slice_rev_long(uint32_t len, uint32_t rate, uint32_t limit)
+{
+    while (len > XF && heads_mul_u32_shr16(len, rate << 2) > limit) len >>= 1;
+    return len;
+}
+
+static HEADS_FN void slice_begin(State *s, const Ctx *c, uint32_t done, int fresh)
+{
+    if (s->cur != T_REVERSER) {
+        slice_other(s, c, done, fresh);
+        return;
+    }
+    __typeof__(s->fx.sl) *sl = &s->fx.sl;
+    uint32_t now = live(c, done);
+    int32_t rate = (int32_t)(heads_exp2_q16(c->b2 >> 15) >> 2);
+    uint32_t len = ticks(c, ZONE(k_reverse, c->p1b));
+    uint32_t limit = c->avail < RING / 2 ? c->avail : RING / 2;
+    /* rate <= 32768 (2x), so for len < 0x20000 len * rate fits in 32-bit unsigned (same bits as mul_u32_shr16) */
+    if (__builtin_expect(len >= 0x20000u, 0)) len = slice_rev_long(len, (uint32_t)rate, limit);
+    else while (len > XF && ((len * (uint32_t)rate) >> 14) > limit) len >>= 1;
+    rate = -rate;
+    sl->wrap = 0;
+    sl->len = len > XF ? len : XF;
+    sl->at = 0;
+    if (fresh) heads_set(&sl->h, now, rate);
+    else if (now != sl->h.pos[0] || rate != sl->h.rate[0]) heads_jump(&sl->h, now, rate);
 }
 
 static void slicer_start(State *s, const Ctx *c, int fresh)
@@ -616,29 +973,37 @@ static void slicer_start(State *s, const Ctx *c, int fresh)
     slice_begin(s, c, 0, fresh);
 }
 
-static void slicer_render(State *s, const Ctx *c, v2 *y)
+static HEADS_COLD uint32_t slicer_wrap_n(__typeof__(((Fx *)0)->sl) *sl, uint32_t n)
+{
+    uint32_t prog = sl->h.pos[0] - sl->start, rem = prog < sl->span ? sl->span - prog : 0;
+    uint32_t nw = (heads_mul_u32_shr16(rem >> 4, sl->inv) >> 11) + 1;
+    return n > nw ? nw : n;
+}
+
+static HEADS_COLD void slicer_wrap_check(__typeof__(((Fx *)0)->sl) *sl)
+{
+    if (sl->h.pos[0] - sl->start >= sl->span) heads_jump(&sl->h, sl->h.pos[0] - sl->span, sl->h.rate[0]);
+}
+
+static HEADS_FN void slicer_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.sl) *sl = &s->fx.sl;
     const uint32_t *ring = s->mem->ring;
     for (uint32_t done = 0; done < BLOCK;) {
         uint32_t n = BLOCK - done, left = sl->len - sl->at;
         if (n > left) n = left;
-        if (sl->wrap) {                                      /* stop where the pitched head leaves the slice */
-            uint32_t prog = sl->h.pos[0] - sl->start, rem = prog < sl->span ? sl->span - prog : 0;
-            uint32_t nw = (opz_mul_u32_shr16(rem >> 4, sl->inv) >> 11) + 1;
-            if (n > nw) n = nw;
-        }
+        if (__builtin_expect(sl->wrap, 0)) n = slicer_wrap_n(sl, n);
         heads_render(&sl->h, ring, y + done, n);
         done += n;
         sl->at += n;
         if (sl->at >= sl->len) {
             sl->k++;
             slice_begin(s, c, done, 0);
-        } else if (sl->wrap && sl->h.pos[0] - sl->start >= sl->span) {
-            heads_jump(&sl->h, sl->h.pos[0] - sl->span, sl->h.rate[0]);
+        } else if (__builtin_expect(sl->wrap, 0)) {
+            slicer_wrap_check(sl);
         }
     }
-    s->need = s->cur == T_RETRIGGER || s->cur == T_ROLL ? c->wbase + 2 * BLOCK - sl->start_frame : 0;
+    s->need = s->cur <= T_ROLL ? c->wbase + 2 * BLOCK - sl->start_frame : 0;
 }
 
 /* ---- varispeed: tape stop, backspin, scratch, slow ----------------------------------------------------------- */
@@ -646,62 +1011,120 @@ static void slicer_render(State *s, const Ctx *c, v2 *y)
 static void vari_start(State *s, const Ctx *c, int fresh)
 {
     __typeof__(s->fx.vs) *v = &s->fx.vs;
-    v->start = live(c, 0);
+    uint32_t st = live(c, 0);
+    v->start = st;
     v->start_frame = c->wbase;
     v->phase = 0;
-    if (fresh) {
-        heads_set(&v->h, v->start, UNITY);
-        v->amp = Q15;
+    if (!fresh) {
+        v->h.pos[1] = v->h.pos[0];
+        v->h.rate[1] = v->h.rate[0];
+        v->h.xf = XF;
     } else {
-        heads_jump(&v->h, v->start, UNITY);
-        v->h.drate = 0;
+        v->h.xf = 0;
+        v->amp = Q15;
     }
+    v->h.pos[0] = st;
+    v->h.rate[0] = UNITY;
+    v->h.drate = 0;
 }
 
-static void vari_render(State *s, const Ctx *c, v2 *y)
+typedef struct RateAmp { int32_t r, a; } RateAmp;           /* returned in R0, R1: no &amp1 stack spill in vari_render */
+
+static HEADS_FN RateAmp vari_tapestop(fract32 u, fract32 b2)
+{
+    RateAmp ra = { 0, 0 };
+    if (u == OPZ_ONE) return ra;
+    fract32 w = OPZ_ONE - u, t = b2 >= 0 ? w : u;
+    fract32 c3 = heads_mul_q31(heads_mul_q31(t, t), t);
+    fract32 r = heads_lerp(w, b2 >= 0 ? c3 : OPZ_ONE - c3, absi(b2));
+    ra.r = r > 0 ? r >> 17 : 0;
+    ra.a = ra.r < UNITY / 8 ? ra.r * 16 : Q15;
+    return ra;
+}
+
+static HEADS_FN RateAmp vari_backspin(State *s, const Ctx *c)
+{
+    __typeof__(s->fx.vs) *v = &s->fx.vs;
+    RateAmp ra = { 0, Q15 };
+    uint32_t t1 = s->t + BLOCK, Ta = ticks(c, 6);
+    int32_t S = UNITY + heads_mul_q31(c->q2, 3 * UNITY);
+    if (t1 < Ta) {
+        ra.r = UNITY - heads_mul_q31((fract32)(t1 * heads_div_one_by(Ta)), UNITY + S);
+        return ra;
+    }
+    fract32 u = heads_advance((fract32)v->phase, t1 - Ta < BLOCK ? t1 - Ta : BLOCK, ticks(c, ZONE(k_spin, c->p1b)));
+    v->phase = (uint32_t)u;
+    if (u == OPZ_ONE) {
+        ra.a = 0;
+        return ra;
+    }
+    fract32 w = OPZ_ONE - u;
+    ra.r = -heads_mul_q31(heads_mul_q31(w, w), S);
+    ra.a = -ra.r < UNITY / 8 ? -ra.r * 16 : Q15;
+    return ra;
+}
+
+static HEADS_FN int32_t vari_scratch(State *s, const Ctx *c)
+{
+    __typeof__(s->fx.vs) *v = &s->fx.vs;
+    uint32_t depth = 2205 + (uint32_t)heads_mul_q31(absi(c->b2), 6615);
+    v->phase += (heads_div_one_by(ticks(c, ZONE(k_scratch, c->p1b))) << 1) * BLOCK;
+    int32_t sx = (int32_t)(v->phase + 0x40000000u);
+    int32_t sy = opz_shl_q31(heads_mul_q31(sx, OPZ_ONE - opz_abs_q31(sx)), 2);
+    int32_t sn = opz_add_q31(sy, heads_mul_q31(0x1ccccccd, heads_mul_q31(sy, opz_abs_q31(sy)) - sy));
+    fract32 u = 0x3fffffff - (sn >> 1);
+    uint32_t target = v->start - (uint32_t)heads_mul_q31(u, (fract32)(depth << FRAC));
+    v->h.rate[0] = (int32_t)(target - v->h.pos[0]) >> 6;
+    v->h.drate = 0;
+    s->need = c->wbase + 2 * BLOCK - v->start_frame + depth;
+    return c->b2 > 0 && v->phase < 0x80000000u ? 0 : Q15;
+}
+
+static HEADS_COLD void vari_slow_jump(Heads *h, uint32_t now)
+{
+    heads_jump(h, now, h->rate[0]);
+}
+
+static HEADS_COLD void vari_silent(Heads *h, v2 *y)
+{
+    for (uint32_t i = 0; i < BLOCK; i++) y[i] = vsplat(0);
+    h->rate[0] += h->drate * BLOCK;
+}
+
+static HEADS_FN void vari_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.vs) *v = &s->fx.vs;
     Heads *h = &v->h;
-    uint32_t t1 = s->t + BLOCK;
-    int32_t amp1 = Q15, rate1 = UNITY;
-    if (s->cur == T_SCRATCH) {                               /* back and forth behind the note's start, 50 ms deep */
-        uint32_t depth = 2205 + (uint32_t)opz_mul_q31(absi(c->b2), 6615);   /* at the centre, to 200 ms either side */
-        v->phase += inc_of(ticks(c, ZONE(k_scratch, c->p1b))) * BLOCK;
-        if (c->b2 > 0 && v->phase < 0x80000000u) amp1 = 0;  /* right: the crossfader closed on each pull back */
-        fract32 u = 0x3fffffff - (opz_sine(v->phase + 0x40000000u) >> 1);   /* (1 - cos) / 2 */
-        uint32_t target = v->start - (uint32_t)opz_mul_q31(u, (fract32)(depth << FRAC));
-        h->rate[0] = (int32_t)(target - h->pos[0]) >> 6;
-        h->drate = 0;
-        s->need = c->wbase + 2 * BLOCK - v->start_frame + depth;
+    int32_t amp1 = Q15;
+    int cur = s->cur;
+    if (cur == T_SCRATCH) {
+        amp1 = vari_scratch(s, c);
     } else {
-        if (s->cur == T_TAPESTOP) {                          /* 1 -> 0 over P1, eased in or out by P2 */
-            v->phase = (uint32_t)advance((fract32)v->phase, BLOCK, ticks(c, ZONE(k_stop, c->p1b)));
-            fract32 u = (fract32)v->phase, w = OPZ_ONE - u, r;
-            if (c->b2 >= 0) r = opz_lerp(w, opz_mul_q31(opz_mul_q31(w, w), w), c->b2);
-            else r = opz_lerp(w, OPZ_ONE - opz_mul_q31(opz_mul_q31(u, u), u), -c->b2);
-            rate1 = r > 0 ? r >> 17 : 0;
-            amp1 = rate1 < UNITY / 8 ? rate1 * 16 : Q15;
-        } else if (s->cur == T_SLOW) {                       /* down P2's semitones (the centre: half speed) over P1,
-                                                                gliding in pitch, then held */
-            v->phase = (uint32_t)advance((fract32)v->phase, BLOCK, ticks(c, ZONE(k_slow, c->p1b)));
-            rate1 = semis_rate(opz_mul_q31((fract32)v->phase, -(int32_t)c->p2b * 6144));
-        } else {                                             /* T_BACKSPIN: to -S in a 1/64, then slowing to 0 */
-            uint32_t Ta = ticks(c, 6), T = ticks(c, ZONE(k_spin, c->p1b));
-            int32_t S = UNITY + opz_mul_q31(c->q2, 3 * UNITY);
-            if (t1 < Ta) {
-                rate1 = UNITY - opz_mul_q31((fract32)(t1 * opz_div_one_by(Ta)), UNITY + S);
+        int32_t rate1;
+        if (cur == T_BACKSPIN) {
+            RateAmp ra = vari_backspin(s, c);
+            rate1 = ra.r;
+            amp1 = ra.a;
+        } else {
+            (void)k_slow;
+            uint32_t z = ((uint32_t)c->p1b * 7u) >> 8;
+            fract32 u = heads_advance((fract32)v->phase, BLOCK, ticks(c, !z && cur == T_SLOW ? 0u : (uint32_t)k_stop[z]));
+            v->phase = (uint32_t)u;
+            if (cur == T_TAPESTOP) {
+                RateAmp ra = vari_tapestop(u, c->b2);
+                rate1 = ra.r;
+                amp1 = ra.a;
             } else {
-                v->phase = (uint32_t)advance((fract32)v->phase, t1 - Ta < BLOCK ? t1 - Ta : BLOCK, T);
-                fract32 u = (fract32)v->phase, w = OPZ_ONE - u;
-                rate1 = -opz_mul_q31(opz_mul_q31(w, w), S);
-                amp1 = -rate1 < UNITY / 8 ? -rate1 * 16 : Q15;
+                rate1 = heads_semis_rate(heads_mul_q31(u, -(int32_t)c->p2b * 6144));
             }
         }
         h->drate = (rate1 - h->rate[0]) >> 6;
-        if (s->cur == T_SLOW && !h->drate) h->rate[0] = rate1;   /* held: on its rate (the step's >> 6 falls short) */
-        uint32_t delay = (live(c, 0) - h->pos[0]) >> FRAC, room = c->avail > delay ? c->avail - delay : 0;
-        if (s->cur == T_SLOW && room < 4096 && c->avail > 8192) {   /* held long: back to live (the heads crossfade) */
-            heads_jump(h, live(c, 0), h->rate[0]);
+        if (cur == T_SLOW && !h->drate) h->rate[0] = rate1;   /* held: on its rate (the step's >> 6 falls short) */
+        uint32_t delay = (live(c, 0) - h->pos[0]) >> FRAC;
+        int32_t rd = (int32_t)c->avail - (int32_t)delay;
+        uint32_t room = (uint32_t)(rd > 0 ? rd : 0);
+        if (__builtin_expect(c->avail > 8192 && cur == T_SLOW && room < 4096, 0)) {   /* held long: back to live */
+            vari_slow_jump(h, live(c, 0));
             delay = 0;
         } else if (room < 1024) {
             amp1 = mul15(amp1, (int32_t)room << 5);          /* fades out before the ring's oldest audio */
@@ -709,15 +1132,31 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
         s->need = delay + 2 * BLOCK;
     }
     int32_t a = v->amp;
-    if (!a && !amp1 && s->cur != T_SCRATCH) {                /* stopped: silence, the heads still */
-        for (uint32_t i = 0; i < BLOCK; i++) y[i] = vsplat(0);
-        h->rate[0] += h->drate * BLOCK;
+    if (__builtin_expect(!a && !amp1 && cur != T_SCRATCH, 0)) {   /* stopped: silence, the heads still */
+        vari_silent(h, y);
         return;
     }
     heads_render(h, s->mem->ring, y, BLOCK);
     if (a != Q15 || amp1 != Q15) {
         int32_t da = (amp1 - a) >> 6;
+#if defined(__bfin__)
+        v2 *yp = y;
+        const v2 *yr = y;
+        int32_t n = BLOCK - 1;
+        uint32_t t;
+        __asm__ volatile(
+            "%[t] = [%[yr]++];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: %[t].H = %[t].H * %[a].L, %[t].L = %[t].L * %[a].L (T);\n"
+            "2: %[a] = %[a] + %[da] (NS) || [%[yp]++] = %[t] || %[t] = [%[yr]++];\n\t"
+            "%[t].H = %[t].H * %[a].L, %[t].L = %[t].L * %[a].L (T);\n\t"
+            "[%[yp]++] = %[t];"
+            : [t] "=&d"(t), [a] "+d"(a), [yp] "+a"(yp), [yr] "+b"(yr)
+            : [da] "d"(da), [n] "a"(n)
+            : "LC1", "LT1", "LB1", "memory");
+#else
         for (uint32_t i = 0; i < BLOCK; i++, a += da) y[i] = vmul(y[i], vsplat(a));
+#endif
     }
     v->amp = amp1;
 }
@@ -726,8 +1165,332 @@ static void vari_render(State *s, const Ctx *c, v2 *y)
 
 /* n frames of one grain at its window x its amp, into y (add: onto it). The window a triangle (two grains half a grain
  * apart sum to a constant: for grains of the same audio), or with `sine` (the table) a half sine (their powers sum to a
- * constant: for grains of different audio, the freeze's). Whole frames at rate +-1 are read without interpolation.
- * Inlined with constants `add` and `win` (the half sine). */
+ * constant: for grains of different audio, the freeze's). Whole frames at rate +-1 are read without interpolation. */
+#if defined(__bfin__)
+static inline int grain_whole(const Grain *g)
+{
+    return !(g->rate & FRAC_MASK) && !(g->pos & FRAC_MASK);
+}
+
+/* Both grains whole-frame (integer frame rate, aligned), triangle window, fused in one hardware loop (11 cycles/sample). */
+static inline __attribute__((always_inline)) void grains_whole_tri(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y,
+                                                                   uint32_t n)
+{
+    uint32_t buf_a = (uint32_t)(uintptr_t)buf, m = mask;
+    v2 *yp = y;
+    __asm__ volatile(
+        "R4 = %[buf];\n\t"
+        "R5 = %[mask];\n\t"
+        "R0 = R5;\n\t"
+        "R0 += 1;\n\t"
+        "R0 <<= 2;\n\t"
+        "B0 = R4;\n\t"
+        "L0 = R0;\n\t"
+        "B1 = R4;\n\t"
+        "L1 = R0;\n\t"
+        "R0 = [%[g]];\n\t"
+        "R0 >>= 14;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 <<= 2;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I0 = R0;\n\t"
+        "R0 = [%[g] + 4];\n\t"
+        "R0 >>>= 12;\n\t"
+        "M0 = R0;\n\t"
+        "R0 = [%[g] + 24];\n\t"
+        "R0 >>= 14;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 <<= 2;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I1 = R0;\n\t"
+        "R0 = [%[g] + 28];\n\t"
+        "R0 >>>= 12;\n\t"
+        "M1 = R0;\n\t"
+        "R0 = [%[g] + 20];\n\t"
+        "R1 = [%[g] + 44];\n\t"
+        "R1 = PACK(R1.L, R0.L);\n\t"
+        "R6 = [%[g] + 8];\n\t"
+        "R4 = [%[g] + 12];\n\t"
+        "R7 = [%[g] + 32];\n\t"
+        "R5 = [%[g] + 36];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: R0 = R6 >>> 31 || R2 = [I0 ++ M0] || NOP;\n\t"
+        "R0 = R0 ^ R6;\n\t"
+        "R0 = R0.H * R1.L;\n\t"
+        "R2.H = R2.H * R0.H, R2.L = R2.L * R0.H (T) || R3 = [I1 ++ M1] || NOP;\n\t"
+        "R0 = R7 >>> 31;\n\t"
+        "R0 = R0 ^ R7;\n\t"
+        "R0 = R0.H * R1.H;\n\t"
+        "R0.H = R3.H * R0.H, R0.L = R3.L * R0.H (T);\n\t"
+        "R0 = R2 +|+ R0 (S);\n\t"
+        "R6 = R6 + R4 (NS) || [%[y]++] = R0 || NOP;\n"
+        "2: R7 = R7 + R5 (NS);\n\t"
+        "R0 = 0;\n\t"
+        "L0 = R0;\n\t"
+        "L1 = R0;\n\t"
+        "R4 = B0;\n\t"
+        "R2 = I0;\n\t"
+        "R2 = R2 - R4;\n\t"
+        "R2 <<= 12;\n\t"
+        "[%[g]] = R2;\n\t"
+        "[%[g] + 8] = R6;\n\t"
+        "R3 = I1;\n\t"
+        "R3 = R3 - R4;\n\t"
+        "R3 <<= 12;\n\t"
+        "[%[g] + 24] = R3;\n\t"
+        "[%[g] + 32] = R7;"
+        : [y] "+a"(yp)
+        : [g] "a"(g), [buf] "m"(buf_a), [mask] "m"(m), [n] "a"(n)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "I0", "B0", "L0", "M0", "I1", "B1", "L1", "M1", "LC1", "LT1",
+          "LB1", "memory");
+}
+
+/* One grain interpolated, triangle window, added into y (17 cycles/sample, stall-free). */
+static inline __attribute__((always_inline)) void grain_interp_tri(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y,
+                                                                   uint32_t n)
+{
+    uint32_t m4 = mask << 2, buf_a = (uint32_t)(uintptr_t)buf;
+    v2 *yp = y;
+    __asm__ volatile(
+        "R4 = %[buf];\n\t"
+        "R5 = %[m4];\n\t"
+        "R0 = [%[g]];\n\t"
+        "I2 = R0;\n\t"
+        "R0 = [%[g] + 4];\n\t"
+        "M2 = R0;\n\t"
+        "R0 = [%[g] + 8];\n\t"
+        "I3 = R0;\n\t"
+        "R0 = [%[g] + 12];\n\t"
+        "M3 = R0;\n\t"
+        "R1 = [%[g] + 20];\n\t"
+        "B0 = R4;\n\t"
+        "R0 = R5;\n\t"
+        "R0 += 4;\n\t"
+        "L0 = R0;\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: R7 = I2;\n\t"
+        "R0 = R7 >> 12 || I2 += M2 || NOP;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I0 = R0;\n\t"
+        "R6 = I3;\n\t"
+        "R0 = R7 << 18 || I3 += M3 || NOP;\n\t"
+        "R7 = R6 >>> 31;\n\t"
+        "R7 = R7 ^ R6;\n\t"
+        "R7 = R7.H * R1.L || R2 = [I0++] || NOP;\n\t"
+        "R0 = R0 >> 1 || R3 = [I0] || NOP;\n\t"
+        "R3 = R3 -|- R2 (S);\n\t"
+        "R0.H = R3.H * R0.H, R0.L = R3.L * R0.H (T);\n\t"
+        "R2 = R2 +|+ R0 (S);\n\t"
+        "R0.H = R2.H * R7.H, R0.L = R2.L * R7.H (T) || R2 = [%[y]] || NOP;\n\t"
+        "R0 = R2 +|+ R0 (S);\n"
+        "2: [%[y]++] = R0;\n\t"
+        "R0 = I2;\n\t"
+        "[%[g]] = R0;\n\t"
+        "R0 = I3;\n\t"
+        "[%[g] + 8] = R0;\n\t"
+        "R0 = 0;\n\t"
+        "L0 = R0;"
+        : [y] "+a"(yp)
+        : [g] "a"(g), [buf] "m"(buf_a), [m4] "m"(m4), [n] "a"(n)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "I0", "B0", "L0", "I2", "M2", "I3", "M3", "LC1", "LT1",
+          "LB1", "memory");
+}
+
+/* Both grains whole-frame, half-sine window, fused in one hardware loop (15 cycles/sample, stall-free). */
+static inline __attribute__((always_inline)) void grains_whole_sine(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y,
+                                                                    uint32_t n, const fract32 *sine)
+{
+    uint32_t buf_a = (uint32_t)(uintptr_t)buf, m = mask;
+    v2 *yp = y;
+    __asm__ volatile(
+        "R4 = %[buf];\n\t"
+        "R5 = %[mask];\n\t"
+        "R0 = R5;\n\t"
+        "R0 += 1;\n\t"
+        "R0 <<= 2;\n\t"
+        "B0 = R4;\n\t"
+        "L0 = R0;\n\t"
+        "B1 = R4;\n\t"
+        "L1 = R0;\n\t"
+        "R0 = [%[g]];\n\t"
+        "R0 >>= 14;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 <<= 2;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I0 = R0;\n\t"
+        "R0 = [%[g] + 4];\n\t"
+        "R0 >>>= 12;\n\t"
+        "M0 = R0;\n\t"
+        "R0 = [%[g] + 24];\n\t"
+        "R0 >>= 14;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 <<= 2;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I1 = R0;\n\t"
+        "R0 = [%[g] + 28];\n\t"
+        "R0 >>>= 12;\n\t"
+        "M1 = R0;\n\t"
+        "R0 = [%[g] + 20];\n\t"
+        "R1 = [%[g] + 44];\n\t"
+        "R1 = PACK(R1.L, R0.L);\n\t"
+        "R6 = [%[g] + 8];\n\t"
+        "R4 = [%[g] + 12];\n\t"
+        "R7 = [%[g] + 32];\n\t"
+        "R5 = [%[g] + 36];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: R0 = R6 >> 20 || R2 = [I0 ++ M0] || NOP;\n\t"
+        "P2 = R0;\n\t"
+        "R0 = R7 >> 20 || R3 = [I1 ++ M1] || NOP;\n\t"
+        "P3 = R0;\n\t"
+        "R6 = R6 + R4 (NS);\n\t"
+        "R7 = R7 + R5 (NS);\n\t"
+        "P2 = %[sn] + (P2 << 2);\n\t"
+        "P3 = %[sn] + (P3 << 2);\n\t"
+        "R0 = [P2];\n\t"
+        "R0 = R0.H * R1.L;\n\t"
+        "R2.H = R2.H * R0.H, R2.L = R2.L * R0.H (T) || R0 = [P3] || NOP;\n\t"
+        "R0 = R0.H * R1.H;\n\t"
+        "R0.H = R3.H * R0.H, R0.L = R3.L * R0.H (T);\n\t"
+        "R0 = R2 +|+ R0 (S);\n"
+        "2: [%[y]++] = R0;\n\t"
+        "R0 = 0;\n\t"
+        "L0 = R0;\n\t"
+        "L1 = R0;\n\t"
+        "R4 = B0;\n\t"
+        "R2 = I0;\n\t"
+        "R2 = R2 - R4;\n\t"
+        "R2 <<= 12;\n\t"
+        "[%[g]] = R2;\n\t"
+        "[%[g] + 8] = R6;\n\t"
+        "R3 = I1;\n\t"
+        "R3 = R3 - R4;\n\t"
+        "R3 <<= 12;\n\t"
+        "[%[g] + 24] = R3;\n\t"
+        "[%[g] + 32] = R7;"
+        : [y] "+a"(yp)
+        : [g] "a"(g), [buf] "m"(buf_a), [mask] "m"(m), [sn] "a"(sine), [n] "a"(n)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P2", "P3", "I0", "B0", "L0", "M0", "I1", "B1", "L1", "M1",
+          "LC1", "LT1", "LB1", "memory");
+}
+
+/* One grain interpolated, half-sine window, added into y (18 cycles/sample, stall-free). */
+static inline __attribute__((always_inline)) void grain_interp_sine(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y,
+                                                                    uint32_t n, const fract32 *sine)
+{
+    uint32_t m4 = mask << 2, buf_a = (uint32_t)(uintptr_t)buf;
+    v2 *yp = y;
+    __asm__ volatile(
+        "R4 = %[buf];\n\t"
+        "R5 = %[m4];\n\t"
+        "R0 = [%[g]];\n\t"
+        "I2 = R0;\n\t"
+        "R0 = [%[g] + 4];\n\t"
+        "M2 = R0;\n\t"
+        "R0 = [%[g] + 8];\n\t"
+        "I3 = R0;\n\t"
+        "R0 = [%[g] + 12];\n\t"
+        "M3 = R0;\n\t"
+        "R1 = [%[g] + 20];\n\t"
+        "B0 = R4;\n\t"
+        "R0 = R5;\n\t"
+        "R0 += 4;\n\t"
+        "L0 = R0;\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: R7 = I2;\n\t"
+        "R0 = R7 >> 12 || I2 += M2 || NOP;\n\t"
+        "R0 = R0 & R5;\n\t"
+        "R0 = R0 + R4;\n\t"
+        "I0 = R0;\n\t"
+        "R6 = I3;\n\t"
+        "R0 = R6 >> 20 || I3 += M3 || NOP;\n\t"
+        "P2 = R0;\n\t"
+        "R0 = R7 << 18 || R2 = [I0++] || NOP;\n\t"
+        "R0 = R0 >> 1 || R3 = [I0] || NOP;\n\t"
+        "R3 = R3 -|- R2 (S);\n\t"
+        "P2 = %[sn] + (P2 << 2);\n\t"
+        "R0.H = R3.H * R0.H, R0.L = R3.L * R0.H (T) || R7 = [P2] || NOP;\n\t"
+        "R2 = R2 +|+ R0 (S);\n\t"
+        "R7 = R7.H * R1.L;\n\t"
+        "R0.H = R2.H * R7.H, R0.L = R2.L * R7.H (T) || R2 = [%[y]] || NOP;\n\t"
+        "R0 = R2 +|+ R0 (S);\n"
+        "2: [%[y]++] = R0;\n\t"
+        "R0 = I2;\n\t"
+        "[%[g]] = R0;\n\t"
+        "R0 = I3;\n\t"
+        "[%[g] + 8] = R0;\n\t"
+        "R0 = 0;\n\t"
+        "L0 = R0;"
+        : [y] "+a"(yp)
+        : [g] "a"(g), [buf] "m"(buf_a), [m4] "m"(m4), [sn] "a"(sine), [n] "a"(n)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P2", "I0", "B0", "L0", "I2", "M2", "I3", "M3", "LC1", "LT1",
+          "LB1", "memory");
+}
+
+static inline void grain_zero(v2 *y, uint32_t n)
+{
+    v2 *yp = y;
+    __asm__ volatile("R0 = 0;\n\t"
+                     "LSETUP (1f, 1f) LC1 = %[n];\n"
+                     "1: [%[y]++] = R0;"
+                     : [y] "+a"(yp)
+                     : [n] "a"(n)
+                     : "R0", "LC1", "LT1", "LB1", "memory");
+}
+
+static __attribute__((noinline)) void grains_run(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y, uint32_t n)
+{
+    if (__builtin_expect((int32_t)n <= 0, 0)) return;
+    if (__builtin_expect(!g[0].amp && !g[1].amp, 0)) {
+        grain_zero(y, n);
+        g[0].pos += (uint32_t)g[0].rate * n;
+        g[0].ph += g[0].inc * n;
+        g[1].pos += (uint32_t)g[1].rate * n;
+        g[1].ph += g[1].inc * n;
+        return;
+    }
+    if (grain_whole(&g[0]) && grain_whole(&g[1])) {
+        grains_whole_tri(g, buf, mask, y, n);
+        return;
+    }
+    grain_zero(y, n);
+    for (int k = 0; k < 2; k++) {
+        if (!g[k].amp) {
+            g[k].pos += (uint32_t)g[k].rate * n;
+            g[k].ph += g[k].inc * n;
+        } else {
+            grain_interp_tri(&g[k], buf, mask, y, n);
+        }
+    }
+}
+
+static __attribute__((noinline)) void grains_run_sine(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y, uint32_t n,
+                                                      const fract32 *sine)
+{
+    if (__builtin_expect((int32_t)n <= 0, 0)) return;
+    if (__builtin_expect(!g[0].amp && !g[1].amp, 0)) {
+        grain_zero(y, n);
+        g[0].pos += (uint32_t)g[0].rate * n;
+        g[0].ph += g[0].inc * n;
+        g[1].pos += (uint32_t)g[1].rate * n;
+        g[1].ph += g[1].inc * n;
+        return;
+    }
+    if (__builtin_expect(grain_whole(&g[0]) && grain_whole(&g[1]), 1)) {
+        grains_whole_sine(g, buf, mask, y, n, sine);
+        return;
+    }
+    grain_zero(y, n);
+    for (int k = 0; k < 2; k++) {
+        if (!g[k].amp) {
+            g[k].pos += (uint32_t)g[k].rate * n;
+            g[k].ph += g[k].inc * n;
+        } else {
+            grain_interp_sine(&g[k], buf, mask, y, n, sine);
+        }
+    }
+}
+#else
 static inline __attribute__((always_inline)) int32_t win_at(uint32_t ph, const fract32 *sine, const int win)
 {
     return win ? sine[ph >> 20] >> 16 : tri(ph);
@@ -772,6 +1535,7 @@ static void grains_run_sine(Grain *g, const uint32_t *buf, uint32_t mask, v2 *y,
     grain_pass(&g[0], buf, mask, y, n, 0, sine, 1);
     grain_pass(&g[1], buf, mask, y, n, 1, sine, 1);
 }
+#endif
 
 static void grain_set(Grain *g, uint32_t pos, int32_t rate, uint32_t len, int32_t amp)
 {
@@ -784,10 +1548,10 @@ static void grain_set(Grain *g, uint32_t pos, int32_t rate, uint32_t len, int32_
 }
 
 /* A grain of the tape effects starts `done` frames into the block. Grains at rate 1 start on whole frames. */
-static void grain_spawn(State *s, const Ctx *c, Grain *g, uint32_t done)
+static __attribute__((noinline)) void grain_spawn(State *s, const Ctx *c, Grain *g, uint32_t done)
 {
     __typeof__(s->fx.gr) *gr = &s->fx.gr;
-    uint32_t now = live(c, done), h = hash32(++gr->seed), len, back;
+    uint32_t now = live(c, done), len, back;
     int32_t rate = UNITY, amp = Q15;
     uint32_t pos;
     switch (s->cur) {
@@ -803,17 +1567,18 @@ static void grain_spawn(State *s, const Ctx *c, Grain *g, uint32_t done)
     case T_FREEZE: {                                         /* the note's start, each grain from a random point up to
                                                                 half a grain before it (the sound held, never looped),
                                                                 spread over up to 1 s more (P2 left) */
-        len = 882 + (((uint32_t)c->p1b * 21168) >> 8);      /* or some grains an octave up, a fifth up or an */
+        uint32_t h = hash32(++gr->seed);
+        len = 882 + (((uint32_t)c->p1b * 21168) >> 8);       /* or some grains an octave up, a fifth up or an */
         uint32_t held = (now - gr->src) >> FRAC;             /* octave down (right: a shimmer), ending there */
         uint32_t jit = (len >> 1) + (c->b2 < 0 ? (uint32_t)opz_mul_q31(-c->b2, 44100) : 0);
         uint32_t limit = c->avail > held + 4 * BLOCK ? c->avail - held - 3 * BLOCK : BLOCK;   /* what the ring holds */
         if (len > limit) len = limit;
         if (jit > limit - len) jit = limit - len;
         uint32_t off = ((h & 0xffff) * jit) >> 16, span = len;
-        if (c->b2 > 0 && ((h >> 16) & 0xff) < (uint32_t)(c->b2 >> 23)) {
+        if (__builtin_expect(c->b2 > 0 && ((h >> 16) & 0xff) < (uint32_t)(c->b2 >> 23), 0)) {
             static const int32_t k_shimmer[4] = { 2 * UNITY, 2 * UNITY, 24548, UNITY / 2 };   /* +12, +12, +7, -12 */
             int32_t r = k_shimmer[(h >> 24) & 3];
-            uint32_t sp = opz_mul_u32_shr16(len, (uint32_t)r << 2);
+            uint32_t sp = (len * (uint32_t)r) >> FRAC;
             if (sp <= limit) rate = r, span = sp;
         }
         back = held + span + off + 1;
@@ -830,8 +1595,16 @@ static void grain_spawn(State *s, const Ctx *c, Grain *g, uint32_t done)
         break;
     }
     }
-    if (back + 2 * BLOCK > c->avail) amp = 0;
-    grain_set(g, pos, rate, len, amp);
+    if (back + 2 * BLOCK > c->avail) {
+        g->pos = pos;
+        g->rate = rate;
+        g->ph = 0;
+        g->inc = 0;
+        g->left = (int32_t)len;
+        g->amp = 0;
+    } else {
+        grain_set(g, pos, rate, len, amp);
+    }
 }
 
 /* The second grain starts half a grain in, as if it had started half a grain ago: the windows overlap by half from
@@ -855,27 +1628,28 @@ static void grains_start(State *s, const Ctx *c, int fresh)
     grain_stagger(&gr->g[1]);
 }
 
-static void grains_render(State *s, const Ctx *c, v2 *y)
+static __attribute__((noinline)) void grains_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.gr) *gr = &s->fx.gr;
+    int cur = s->cur;
     for (uint32_t done = 0; done < BLOCK;) {
         uint32_t n = BLOCK - done;
         if (n > (uint32_t)gr->g[0].left) n = (uint32_t)gr->g[0].left;
         if (n > (uint32_t)gr->g[1].left) n = (uint32_t)gr->g[1].left;
-        if (s->cur == T_FREEZE) grains_run_sine(gr->g, s->mem->ring, RING_MASK, y + done, n, s_cb->g_sine);
+        if (cur == T_FREEZE) grains_run_sine(gr->g, s->mem->ring, RING_MASK, y + done, n, s_cb->g_sine);
         else grains_run(gr->g, s->mem->ring, RING_MASK, y + done, n);
         done += n;
         for (int k = 0; k < 2; k++)
-            if (!(gr->g[k].left -= (int32_t)n)) grain_spawn(s, c, &gr->g[k], done);
+            if (__builtin_expect(!(gr->g[k].left -= (int32_t)n), 0)) grain_spawn(s, c, &gr->g[k], done);
     }
     uint32_t now = live(c, BLOCK);
-    if (s->cur == T_STRETCHER) {
+    if (cur == T_STRETCHER) {
         gr->src += (uint32_t)ZONE(k_stretch, c->p1b) * BLOCK;
-        if ((now - gr->src) >> FRAC > RING - 70000 - 2 * MARGIN - 2 * BLOCK)   /* latched long, before the ring */
-            gr->src = now;                                   /* stalls: back to live, the grains crossfading */
+        if (__builtin_expect((now - gr->src) >> FRAC > RING - 70000 - 2 * MARGIN - 2 * BLOCK, 0))
+            gr->src = now;                                   /* latched long: back to live, the grains crossfading */
     }
-    uint32_t held = s->cur == T_STRETCHER || s->cur == T_FREEZE ? (now - gr->src) >> FRAC : 0;
-    s->need = held + (s->cur == T_FREEZE ? 80000 : 70000);   /* the longest grain, spread or look-back */
+    uint32_t held = cur == T_STRETCHER || cur == T_FREEZE ? (now - gr->src) >> FRAC : 0;
+    s->need = held + (cur == T_FREEZE ? 80000 : 70000);      /* the longest grain, spread or look-back */
 }
 
 /* ---- echoes: modulation, delay, reverse delay, comb ---------------------------------------------------------- */
@@ -898,12 +1672,10 @@ static void echo_start(State *s, const Ctx *c, int fresh)
 }
 
 /* The send (Q15) ramps up over two blocks while the note is held, down after its release: a step per sample. */
-static int32_t send_step(State *s)
+static inline __attribute__((always_inline)) int32_t send_step(const State *s)
 {
-    int32_t target = s->mode == M_ON ? Q15 : 0, send = s->fx.ec.send;
-    if (send == target) return 0;
-    if (target > send) return target - send >= 256 * BLOCK ? 256 : (target - send) >> 6;
-    return send - target >= 256 * BLOCK ? -256 : (target - send) >> 6;
+    int32_t d = (-(int32_t)(s->mode == M_ON) & Q15) - s->fx.ec.send;
+    return clampi(d >> 6, -256, 256);
 }
 
 /* A feedback from the last block's (*fb, Q31) to `to` across this one: its start, *fb its end, *step per sample. */
@@ -916,14 +1688,124 @@ static int32_t fb_ramp(int32_t *fb, int32_t to, int32_t *step)
 }
 
 /* A tap is valid once the effect has written as far back: per sample only while it hasn't for the whole block. */
-static int all_valid(const State *s, int32_t d0, int32_t d1)
+static inline __attribute__((always_inline)) int all_valid(const State *s, int32_t d0, int32_t d1)
 {
     return (uint32_t)((d0 > d1 ? d0 : d1) >> FRAC) + 2 <= s->efill;
 }
 
-/* The echoes' input and feedback by P2's side (pp Q15: 0 dark, Q15 ping-pong, stepping by dp): dark feeds the input
- * as it is and the darkened repeats back; ping-pong feeds the input's mono sum to the left only and the repeats back
- * crossed, so each bounces to the other side. The line holds half scale: sv is half the send. */
+#if defined(__bfin__)
+#define ECHO_OS __attribute__((noinline, optimize("Os")))
+#define ECHO_ALIGN32 __attribute__((aligned(32)))
+#else
+#define ECHO_OS __attribute__((noinline))
+#define ECHO_ALIGN32
+#endif
+
+/* Non-unrolled opz_div_one_by shared by reverse delay and modulation (keeps cold code lines small). */
+static ECHO_OS ECHO_ALIGN32 uint32_t echo_div_one_by(uint32_t n)
+{
+    if (n <= 1) return 0x7fffffffu;
+    if (n > 0x7fffffffu) return 0;
+    int k = opz_norm32((int32_t)n);
+    int32_t m = (int32_t)(n << k);
+    fract32 h = 884257973 + (OPZ_ONE - opz_mul_q31(2021161080, m));
+    for (int i = 0; i < 3; i++) {
+#if defined(__bfin__)
+        __asm__ volatile("" : "+d"(h));
+#endif
+        int32_t e = (int32_t)(0x80000000u - ((uint32_t)opz_mul_q31(m, h) << 1));
+        h = opz_add_q31(h, opz_mul_q31(h, e));
+    }
+    return (uint32_t)h >> (30 - k);
+}
+
+/* 0.05 .. 10 Hz LFO increment from P1 (same bits as opz_mul_u32_shr16(4870, opz_exp2_q16(opz_mul_q31(q1, RATE_OCT)))). */
+static ECHO_OS ECHO_ALIGN32 uint32_t echo_mod_inc(fract32 q1)
+{
+    int32_t x = opz_mul_q31(q1, RATE_OCT);
+    uint32_t f = (uint32_t)x & 0xffffu, p = 5125u;
+    p = (opz_mul_u16(p, f) >> 16) + 14824u;
+    p = (opz_mul_u16(p, f) >> 16) + 45586u;
+    p = (opz_mul_u16(p, f) >> 16) + 65536u;
+    uint32_t e2 = p << (x >> 16);
+    return opz_mul_u16(4870u, e2 >> 16) + (opz_mul_u16(4870u, e2) >> 16);
+}
+
+/* 26-byte aligned Q31 multiply subroutine (keeps inline LFO compact with zero self-call recursion warning). */
+#if defined(__bfin__)
+static __attribute__((noinline, used)) ECHO_ALIGN32 fract32 echo_mul_q31(fract32 a, fract32 b) __asm__("_echo_mul_q31");
+static __attribute__((noinline, used)) ECHO_ALIGN32 fract32 echo_mul_q31(fract32 a, fract32 b)
+{
+    return opz_mul_q31(a, b);
+}
+#endif
+
+/* Flanger LFO step + both channels' tap delays, inlined in mod_render so outputs stay in registers. */
+static inline __attribute__((always_inline)) void echo_flanger_lfo(fract32 q1, uint32_t lfo,
+                                                                   uint32_t *ph_out, int32_t *l1_out, int32_t *r1_out)
+{
+#if defined(__bfin__)
+    uint32_t ph = lfo;
+    int32_t l1, r1;
+    __asm__ volatile(
+        "R0 = %[q1]; I0 = %[ph];\n\t"
+        "R1.H = 0x7; R1.L = 0xa4d4;\n\t"                    /* RATE_OCT = 500948 */
+        "CALL _echo_mul_q31;\n\t"
+        "R2 = R0.L (Z); R3 = R0 >>> 16;\n\t"
+        "R0 = 5125 (X);\n\t"
+        "R0 = R0.L * R2.L (FU); R0 >>= 16; R1 = 14824 (X); R0 = R0 + R1;\n\t"
+        "R0 = R0.L * R2.L (FU); R0 >>= 16; R1 = 45586 (Z); R0 = R0 + R1;\n\t"
+        "R0 = R0.L * R2.L (FU); R0 >>= 16; BITSET(R0, 16);\n\t"
+        "R0 <<= R3;\n\t"
+        "R2 = 4870 (X);\n\t"
+        "R1 = R0.L * R2.L (FU); R1 >>= 16;\n\t"
+        "R0 >>= 16; R0 = R0.L * R2.L (FU); R0 = R0 + R1;\n\t"
+        "R0 <<= 6; R1 = I0; R0 = R0 + R1;\n\t"
+        "%[ph] = R0; I0 = R0;\n\t"
+        "R1 = 1 (X); R1 <<= 30; M0 = R1;\n\t"
+        "P1 = 2;\n\t"
+        "LSETUP (1f, 2f) LC0 = P1;\n"
+        "1: R0 = I0;\n\t"
+        "R2 = ABS R0;\n\t"
+        "R1 = -1 (X); R1 >>= 1; R1 = R1 - R2;\n\t"
+        "CALL _echo_mul_q31;\n\t"
+        "R0 = R0 << 2 (S); I1 = R0;\n\t"
+        "R1 = ABS R0;\n\t"
+        "CALL _echo_mul_q31;\n\t"
+        "R1 = I1; R0 = R0 - R1;\n\t"
+        "R1.H = 0x1ccc; R1.L = 0xcccd;\n\t"
+        "CALL _echo_mul_q31;\n\t"
+        "R1 = I1; R0 = R1 + R0 (S);\n\t"
+        "R1 = 123 (X); R1 <<= 14;\n\t"                      /* 123 << FRAC */
+        "CALL _echo_mul_q31;\n\t"
+        "R1 = 33 (X); R1 <<= 16; R0 = R0 + R1;\n\t"         /* 132 << FRAC */
+        "%[l1] = %[r1]; %[r1] = R0;\n"
+        "2: I0 += M0;"
+        : [ph] "+d"(ph), [l1] "=d"(l1), [r1] "=d"(r1)
+        : [q1] "d"(q1)
+        : "R0", "R1", "R2", "R3", "P1", "I0", "I1", "M0", "A0", "A1", "LC0", "LT0", "LB0", "RETS", "CC");
+    *ph_out = ph;
+    *l1_out = l1;
+    *r1_out = r1;
+#else
+    uint32_t ph = lfo + echo_mod_inc(q1) * BLOCK;
+    *ph_out = ph;
+    *l1_out = (132 << FRAC) + opz_mul_q31(opz_sine(ph), 123 << FRAC);
+    *r1_out = (132 << FRAC) + opz_mul_q31(opz_sine(ph + 0x40000000u), 123 << FRAC);
+#endif
+}
+
+static inline __attribute__((always_inline)) uint32_t vpack16(int32_t lo, int32_t hi)
+{
+#if defined(__bfin__)
+    uint32_t r;
+    __asm__("%0 = PACK(%2.L, %1.L);" : "=d"(r) : "d"(lo), "d"(hi));
+    return r;
+#else
+    return W(vpair(lo, hi));
+#endif
+}
+
 /* The lanes swapped (vpair(vr(a), vl(a))): one PACK on the device. */
 static inline v2 vswap(v2 a)
 {
@@ -936,12 +1818,13 @@ static inline v2 vswap(v2 a)
 #endif
 }
 
+/* The echoes' input and feedback by P2's side (host path; Blackfin uses the asm loops below). */
 static inline __attribute__((always_inline)) v2 echo_in(v2 x, v2 lp, v2 t, v2 sv, v2 fv, int32_t pp, const int pong)
 {
     if (pong == 0) return vadd(vmul(x, sv), vmul(lp, fv));
-    v2 m = V(W(vadd(vhalf(x), vhalf(vswap(x)))) & 0xffffu), tx = vswap(t);   /* (mono, 0), the repeats crossed */
+    v2 m = V(W(vadd(vhalf(x), vhalf(vswap(x)))) & 0xffffu), tx = vswap(t);
     if (pong == 1) return vadd(vmul(m, sv), vmul(tx, fv));
-    v2 a = vsplat(pp);                                       /* gliding: the two mixed */
+    v2 a = vsplat(pp);
     return vadd(vmul(vmix(x, m, pp), sv), vmul(vadd(lp, vmul(vsub(tx, lp), a)), fv));
 }
 
@@ -951,10 +1834,10 @@ static inline __attribute__((always_inline)) v2 echo_in(v2 x, v2 lp, v2 t, v2 sv
 #define FB_HALF     19661                   /* the feedback halfway out (0.6) */
 #define FB_MAX      29491                   /* at the end (0.9) */
 #define FB_LIMIT    12136                   /* the loop's soft limit per unit of feedback: 1/3 at FB_MAX (Q15) */
-static void echo_side(const Ctx *c, int32_t *fb, int32_t *dq)
+static inline __attribute__((always_inline)) void echo_side(const Ctx *c, int32_t *fb, int32_t *dq)
 {
     int32_t u = absi(c->b2) >> 16;
-    if (u < 16384) {                                         /* v Q15, never 32768 (mul15 takes 16 bits) */
+    if (u < 16384) {
         int32_t v = u << 1;
         *fb = mul15(mul15(v, v), FB_HALF);
         *dq = Q15;
@@ -965,82 +1848,692 @@ static void echo_side(const Ctx *c, int32_t *fb, int32_t *dq)
     }
 }
 
-/* The signal's gain this block (half scale out: d / 2), from the last block's to P2's while the note plays, back to
- * full after it (the repeats ring out over the tracks): its start in *dv, its step per sample in *dd. Gains on
- * multiples of 64, so a ramp ends exactly on its target (a turning P2 never steps, the end is silent). */
-static void echo_mix(State *s, int32_t dq, v2 *dv, v2 *dd)
-{
-    int32_t d0 = s->fx.ec.dq, d1 = s->mode == M_ON ? ((dq >> 1) + 32) & ~63 : DRY_FULL;
-    *dv = vsplat(d0);
-    *dd = vsplat((d1 - d0) >> 6);
-    s->fx.ec.dq = d1;
-}
-
-/* What the delay's loop carries from run to run: the darkened repeats, the send, the feedback, the signal's gain (v2),
- * the side's glide, the time crossfade's position, the repeats' peak. */
-typedef struct EchoRun {
-    v2 lp, sv, fv, dv;
-    int32_t pp, g;
-    uint32_t pk;
-} EchoRun;
-
 static const uint32_t k_silent[BLOCK];                      /* a tap not written yet reads these */
 
-/* n frames of the delay's general block (ramps moving, a time crossfade, a side glide): the taps read at r0 (and r1,
- * the time crossfaded from), the line written at wp, none wrapping. Inlined with constants `xfade` and `pong` (0 dark,
- * 1 ping-pong, 2 gliding between them). */
-static inline __attribute__((always_inline)) void delay_seg(const v2 *x, v2 *y, const uint32_t *r0, const uint32_t *r1,
-                                                            uint32_t *wp, uint32_t n, EchoRun *u, v2 sd, v2 fd, v2 dd,
-                                                            int32_t dp, v2 kv, const int xfade, const int pong)
-{
-    v2 k = vsplat(0x5000), lp = u->lp, sv = u->sv, fv = u->fv, dv = u->dv;
-    int32_t pp = u->pp, g = u->g;
-    uint32_t pk = u->pk;
-    for (const v2 *end = x + n; x < end; pp += dp) {
-        v2 xx = *x++, t = V(*r0++);
-        if (xfade) {
-            t = vmix(V(*r1++), t, g);
-            g += 1 << (15 - DXF_BITS);
-        }
-        if (pong != 1) lp = vadd(lp, vmul(vsub(t, lp), k));   /* the repeats darken (stale in ping-pong: a glide back
-                                                                catches up within samples while its weight is ~0) */
-        *wp++ = W(vlimit(echo_in(xx, lp, t, sv, fv, pp, pong), kv));
-        *y++ = vadd(vmul(xx, dv), vhalf(t));                 /* the repeats at half the signal's level */
-        dv = vadd(dv, dd);
-        sv = vadd(sv, sd);
-        fv = vadd(fv, fd);
-        pk |= W(vabs(t));
-    }
-    u->lp = lp;
-    u->sv = sv;
-    u->fv = fv;
-    u->dv = dv;
-    u->pp = pp;
-    u->g = g;
-    u->pk = pk;
-}
+/* State passed into the shared delay / reverse-delay segment runners. */
+typedef struct EchoState {
+    const v2 *x;          /* +0x00 */
+    v2 *y;                /* +0x04 */
+    const uint32_t *r0;   /* +0x08 */
+    const uint32_t *r1;   /* +0x0c */
+    uint32_t *wp;         /* +0x10 */
+    uint32_t lp;          /* +0x14 */
+    uint32_t sf;          /* +0x18: fv.H | sv.L */
+    uint32_t sfd;         /* +0x1c: fd.H | sd.L */
+    uint32_t dg;          /* +0x20: g.H  | dv.L */
+    uint32_t dgd;         /* +0x24: 32.H | dd.L */
+    uint32_t kp;          /* +0x28: 0x5000.H | kv.L */
+    int32_t pp;           /* +0x2c */
+    int32_t dp;           /* +0x30 */
+    uint32_t pk;          /* +0x34 */
+} EchoState;
 
-/* The delay's general block, inlined with constants `xfade` (t1, d1 frames back, crossfading into t0, d0, by g) and
- * `pong`: in runs that never wrap the line, a tap not written yet reading silence. The line holds half scale,
- * soft-limited in the loop (kl); y is half scale too (the return doubles it). */
-static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const Ctx *c, v2 *y, int32_t d0, int32_t d1,
-                                                                 int32_t g, int32_t f, int32_t df, int32_t kl,
-                                                                 int32_t dq, const int xfade, const int pong)
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(EchoState, x) == 0x00, "EchoState.x");
+_Static_assert(__builtin_offsetof(EchoState, y) == 0x04, "EchoState.y");
+_Static_assert(__builtin_offsetof(EchoState, r0) == 0x08, "EchoState.r0");
+_Static_assert(__builtin_offsetof(EchoState, r1) == 0x0c, "EchoState.r1");
+_Static_assert(__builtin_offsetof(EchoState, wp) == 0x10, "EchoState.wp");
+_Static_assert(__builtin_offsetof(EchoState, lp) == 0x14, "EchoState.lp");
+_Static_assert(__builtin_offsetof(EchoState, sf) == 0x18, "EchoState.sf");
+_Static_assert(__builtin_offsetof(EchoState, sfd) == 0x1c, "EchoState.sfd");
+_Static_assert(__builtin_offsetof(EchoState, dg) == 0x20, "EchoState.dg");
+_Static_assert(__builtin_offsetof(EchoState, dgd) == 0x24, "EchoState.dgd");
+_Static_assert(__builtin_offsetof(EchoState, kp) == 0x28, "EchoState.kp");
+_Static_assert(__builtin_offsetof(EchoState, pp) == 0x2c, "EchoState.pp");
+_Static_assert(__builtin_offsetof(EchoState, dp) == 0x30, "EchoState.dp");
+_Static_assert(__builtin_offsetof(EchoState, pk) == 0x34, "EchoState.pk");
+#endif
+
+/* Whole silent-tap block shared by delay and reverse delay (Block 0 / startup, non-wrapping wp, lp == 0).
+ * Keeps Block 0 code footprint tiny (~7 lines); pong == 2 is first to sit right next to the prologue and epilogue. */
+static __attribute__((noinline)) void echo_silent_block(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
-    uint32_t on0 = (uint32_t)d0 > ef ? (uint32_t)d0 - ef : 0, on1 = xfade && (uint32_t)d1 > ef ? (uint32_t)d1 - ef : 0;
-    int32_t send = e->send, ds = send_step(s), dp = pong == 2 ? ((e->pp ? 0 : Q15) - e->pp) >> 6 : 0;
-    v2 dd, sd = vsplat(ds >> 1), fd = vsplat(df >> 16), kv = vsplat(kl);
-    EchoRun u;
-    u.lp = V(e->lp);
-    u.sv = vsplat(send >> 1);                                /* the line's send (half scale) and feedback, stepping */
-    u.fv = vsplat(f >> 16);                                  /* as vectors */
-    u.pp = e->pp;
-    u.g = g;
-    u.pk = 0;
-    echo_mix(s, dq, &u.dv, &dd);
+    int32_t df, fq, dq;
+    echo_side(c, &fq, &dq);
+    fb_ramp(&e->fb, fq * 65536, &df);
+    int32_t kl = mul15(fq, FB_LIMIT);
+    int pong = (c->b2 > 0) != (e->pp == Q15) ? 2 : c->b2 > 0;
+    int32_t send = e->send, ds = send_step(s);
+    int32_t dq0 = e->dq, dq1 = s->mode == M_ON ? ((dq >> 1) + 32) & ~63 : DRY_FULL, dd = (dq1 - dq0) >> 6;
     e->send = send + ds * BLOCK;
+    e->dq = dq1;
+    const v2 *xp = c->x;
+    v2 *yp = y;
+    uint32_t *wp = s->mem->echo + (s->epos & ECHO_MASK);
+#if defined(__bfin__)
+    uint32_t dg = W(vpair(dq0, kl));                        /* kv in .H (untouched as dgd.H == 0), dv in .L */
+    uint32_t dgd = W(vpair(dd, 0));
+    uint32_t n = BLOCK;
+    if (pong == 2) {
+        int32_t dp = ((e->pp ? 0 : Q15) - e->pp) >> 6;
+        uint32_t sf = W(vpair(send >> 1, e->pp)), sfd = W(vpair(ds >> 1, dp));
+        uint32_t t0, t1, t2;
+        __asm__ volatile(
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: %[t2] = [%[x]++];\n\t"
+            "%[t0].H = %[t2].H * %[dg].L, %[t0].L = %[t2].L * %[dg].L (T);\n\t"
+            "%[t1] = PACK(%[t2].L, %[t2].H) || [%[y]++] = %[t0] || NOP;\n\t"
+            "%[t0] = %[t2] >>> 1 (V, S);\n\t"
+            "%[t1] = %[t1] >>> 1 (V, S);\n\t"
+            "%[t1] = %[t0] +|+ %[t1] (S);\n\t"
+            "%[t1] = %[t1].L (Z);\n\t"
+            "%[t1] = %[t1] >>> 1 (V, S);\n\t"
+            "%[t1] = %[t1] -|- %[t0] (S);\n\t"
+            "%[t1].H = %[t1].H * %[sf].H, %[t1].L = %[t1].L * %[sf].H (T);\n\t"
+            "%[t1] = %[t1] << 1 (V, S);\n\t"
+            "%[t2] = %[t2] +|+ %[t1] (S);\n\t"
+            "%[t2].H = %[t2].H * %[sf].L, %[t2].L = %[t2].L * %[sf].L (T);\n\t"
+            "%[t0].H = %[t2].H * %[t2].H, %[t0].L = %[t2].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[t2].H, %[t0].L = %[t0].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[dg].H, %[t0].L = %[t0].L * %[dg].H (T);\n\t"
+            "%[t2] = %[t2] -|- %[t0] (S);\n\t"
+            "%[sf] = %[sf] +|+ %[sfd] (S) || [%[wp]++] = %[t2] || NOP;\n"
+            "2: %[dg] = %[dg] +|+ %[dgd] (S);"
+            : [x] "+a"(xp), [y] "+a"(yp), [wp] "+a"(wp), [sf] "+d"(sf), [dg] "+d"(dg),
+              [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2)
+            : [sfd] "d"(sfd), [dgd] "d"(dgd), [n] "a"(n)
+            : "LC1", "LT1", "LB1", "CC", "memory");
+        e->pp = ((int32_t)sf >> 16) > Q15 / 2 ? Q15 : 0;
+    } else if (pong == 0) {
+        uint32_t sf = W(vpair(send >> 1, 0)), sfd = W(vpair(ds >> 1, 0));
+        uint32_t t0, t2;
+        __asm__ volatile(
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: %[t2] = [%[x]++];\n\t"
+            "%[t0].H = %[t2].H * %[dg].L, %[t0].L = %[t2].L * %[dg].L (T);\n\t"
+            "%[t2].H = %[t2].H * %[sf].L, %[t2].L = %[t2].L * %[sf].L (T) || [%[y]++] = %[t0] || NOP;\n\t"
+            "%[t0].H = %[t2].H * %[t2].H, %[t0].L = %[t2].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[t2].H, %[t0].L = %[t0].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[dg].H, %[t0].L = %[t0].L * %[dg].H (T);\n\t"
+            "%[t2] = %[t2] -|- %[t0] (S);\n\t"
+            "%[sf] = %[sf] +|+ %[sfd] (S) || [%[wp]++] = %[t2] || NOP;\n"
+            "2: %[dg] = %[dg] +|+ %[dgd] (S);"
+            : [x] "+a"(xp), [y] "+a"(yp), [wp] "+a"(wp), [sf] "+d"(sf), [dg] "+d"(dg),
+              [t0] "=&d"(t0), [t2] "=&d"(t2)
+            : [sfd] "d"(sfd), [dgd] "d"(dgd), [n] "a"(n)
+            : "LC1", "LT1", "LB1", "CC", "memory");
+    } else {
+        uint32_t sf = W(vpair(send >> 1, 0)), sfd = W(vpair(ds >> 1, 0));
+        uint32_t t0, t1, t2;
+        __asm__ volatile(
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: %[t2] = [%[x]++];\n\t"
+            "%[t0].H = %[t2].H * %[dg].L, %[t0].L = %[t2].L * %[dg].L (T);\n\t"
+            "%[t1] = PACK(%[t2].L, %[t2].H) || [%[y]++] = %[t0] || NOP;\n\t"
+            "%[t0] = %[t2] >>> 1 (V, S);\n\t"
+            "%[t1] = %[t1] >>> 1 (V, S);\n\t"
+            "%[t1] = %[t0] +|+ %[t1] (S);\n\t"
+            "%[t1] = %[t1].L (Z);\n\t"
+            "%[t2].H = %[t1].H * %[sf].L, %[t2].L = %[t1].L * %[sf].L (T);\n\t"
+            "%[t0].H = %[t2].H * %[t2].H, %[t0].L = %[t2].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[t2].H, %[t0].L = %[t0].L * %[t2].L (T);\n\t"
+            "%[t0].H = %[t0].H * %[dg].H, %[t0].L = %[t0].L * %[dg].H (T);\n\t"
+            "%[t2] = %[t2] -|- %[t0] (S);\n\t"
+            "%[sf] = %[sf] +|+ %[sfd] (S) || [%[wp]++] = %[t2] || NOP;\n"
+            "2: %[dg] = %[dg] +|+ %[dgd] (S);"
+            : [x] "+a"(xp), [y] "+a"(yp), [wp] "+a"(wp), [sf] "+d"(sf), [dg] "+d"(dg),
+              [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2)
+            : [sfd] "d"(sfd), [dgd] "d"(dgd), [n] "a"(n)
+            : "LC1", "LT1", "LB1", "CC", "memory");
+    }
+#else
+    v2 sv = vsplat(send >> 1), sd = vsplat(ds >> 1), dv = vsplat(dq0), ddv = vsplat(dd), kv = vsplat(kl), z = vsplat(0);
+    int32_t pp = e->pp, dp = pong == 2 ? ((e->pp ? 0 : Q15) - e->pp) >> 6 : 0;
+    for (uint32_t i = 0; i < BLOCK; i++) {
+        v2 xx = *xp++;
+        v2 u = pong == 0 ? echo_in(xx, z, z, sv, z, pp, 0)
+               : pong == 1 ? echo_in(xx, z, z, sv, z, pp, 1) : echo_in(xx, z, z, sv, z, pp, 2);
+        *wp++ = W(vlimit(u, kv));
+        *yp++ = vmul(xx, dv);
+        pp += dp;
+        sv = vadd(sv, sd);
+        dv = vadd(dv, ddv);
+    }
+    if (pong == 2) e->pp = pp > Q15 / 2 ? Q15 : 0;
+#endif
+}
+
+#define ECHO_CLOBBERS \
+    "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "P2", "I0", "I1", "I2", "M0", "M1", "M2", "B0", \
+    "LC1", "LT1", "LB1", "CC", "memory"
+
+/* Still non-wrapping segment for delay / reverse delay (pong 0 dark, 1 ping-pong). */
+static __attribute__((noinline)) void echo_seg_still(EchoState *st, uint32_t n, int pong)
+{
+    if (!n) return;
+#if defined(__bfin__)
+    if (!pong) {
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R4 = [%[st] + 0x14];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R3 = [%[st] + 0x28];\n\t"
+            "R6 = PACK(R3.H, R6.L);\n\t"
+            "R7 = [%[st] + 0x34];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: MNOP || R2 = [P0++] || R0 = [I0++];\n\t"
+            "R1 = R0 -|- R4 (S);\n\t"
+            "R1.H = R1.H * R6.H, R1.L = R1.L * R6.H (T);\n\t"
+            "R4 = R4 +|+ R1 (S);\n\t"
+            "R1 = ABS R0 (V);\n\t"
+            "R7 = MAX(R7, R1) (V);\n\t"
+            "R0 = R0 >>> 1 (V, S);\n\t"
+            "R1.H = R2.H * R6.L, R1.L = R2.L * R6.L (T);\n\t"
+            "R0 = R1 +|+ R0 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n\t"
+            "R1.H = R4.H * R5.H, R1.L = R4.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R1 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R3.L, R0.L = R0.L * R3.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n"
+            "2: [P2++] = R2;\n\t"
+            "[%[st] + 0x14] = R4;\n\t"
+            "[%[st] + 0x34] = R7;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+    } else {
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R4 = [%[st] + 0x28];\n\t"
+            "R7 = [%[st] + 0x34];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: MNOP || R2 = [P0++] || R1 = [I0++];\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+            "R0 = R2 >>> 1 (V, S);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R0 +|+ R3 (S);\n\t"
+            "R3 = R3.L (Z);\n\t"
+            "R0 = PACK(R1.L, R1.H);\n\t"
+            "R3.H = R3.H * R5.L, R3.L = R3.L * R5.L (T);\n\t"
+            "R0.H = R0.H * R5.H, R0.L = R0.L * R5.H (T);\n\t"
+            "R2 = R3 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R4.L, R0.L = R0.L * R4.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n"
+            "2: R7 = MAX(R7, R1) (V);\n\t"
+            "[%[st] + 0x34] = R7;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+    }
+#else
+    const v2 *x = st->x;
+    v2 *y = st->y, lp = V(st->lp), pk = V(st->pk), k = vsplat(0x5000);
+    const uint32_t *r0 = st->r0;
+    uint32_t *wp = st->wp;
+    v2 sv = vsplat(vl(V(st->sf))), fv = vsplat(vr(V(st->sf))), dv = vsplat(vl(V(st->dg))), kv = vsplat(vl(V(st->kp)));
+    for (uint32_t i = 0; i < n; i++) {
+        v2 xx = *x++, t = V(*r0++);
+        if (!pong) lp = vadd(lp, vmul(vsub(t, lp), k));
+        v2 u = pong ? echo_in(xx, lp, t, sv, fv, 0, 1) : echo_in(xx, lp, t, sv, fv, 0, 0);
+        *wp++ = W(vlimit(u, kv));
+        *y++ = vadd(vmul(xx, dv), vhalf(t));
+        pk = vmax(pk, vabs(t));
+    }
+    st->lp = W(lp);
+    st->pk = W(pk);
+#endif
+}
+
+/* Worst moving case (xfade=1, pong=2, M_ON: no peak) in its own tight 32B-aligned function (37 cycles/sample). */
+static __attribute__((noinline)) ECHO_ALIGN32 void echo_seg_xf_glide(EchoState *st, uint32_t n)
+{
+#if defined(__bfin__)
+    register uint32_t r_n __asm__("R1") = n;
+    __asm__ volatile(
+        "LC1 = %[n];\n\t"
+        "P0 = [%[st] + 0x00];\n\t"
+        "P1 = [%[st] + 0x04];\n\t"
+        "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+        "R0 = [%[st] + 0x0c]; I1 = R0;\n\t"
+        "P2 = [%[st] + 0x10];\n\t"
+        "R4 = [%[st] + 0x14];\n\t"
+        "R5 = [%[st] + 0x18];\n\t"
+        "R6 = [%[st] + 0x20];\n\t"
+        "R7 = [%[st] + 0x28];\n\t"
+        "R0 = [%[st] + 0x2c]; I2 = R0;\n\t"
+        "R0 = [%[st] + 0x30]; M2 = R0;\n\t"
+        "P3 = %[st]; P3 += 0x1c;\n\t"
+        "P4 = %[st]; P4 += 0x24; I3 = P4;\n\t"
+        "LSETUP (1f, 2f) LC1;\n"
+        "1: R0 = [I0++];\n\t"
+        "R3 = R0 >>> 1 (V, S) || R2 = [P0++] || R1 = [I1++];\n\t"
+        "R0 = R1 >>> 1 (V, S);\n\t"
+        "R3 = R3 -|- R0 (S);\n\t"
+        "R3.H = R3.H * R6.H, R3.L = R3.L * R6.H (T);\n\t"
+        "R3 = R3 << 1 (V, S);\n\t"
+        "R1 = R1 +|+ R3 (S);\n\t"
+        "R0 = R1 -|- R4 (S);\n\t"
+        "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T);\n\t"
+        "R4 = R4 +|+ R0 (S);\n\t"
+        "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+        "R3 = R1 >>> 1 (V, S);\n\t"
+        "R0 = R0 +|+ R3 (S);\n\t"
+        "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+        "R0 = R2 >>> 1 (V, S);\n\t"
+        "R3 = R3 >>> 1 (V, S);\n\t"
+        "R3 = R0 +|+ R3 (S);\n\t"
+        "R3 = R3.L (Z);\n\t"
+        "R3 = R3 >>> 1 (V, S);\n\t"
+        "R3 = R3 -|- R0 (S);\n\t"
+        "R0 = I2;\n\t"
+        "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+        "R3 = R3 << 1 (V, S);\n\t"
+        "R2 = R2 +|+ R3 (S);\n\t"
+        "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T);\n\t"
+        "R3 = PACK(R1.L, R1.H);\n\t"
+        "R3 = R3 -|- R4 (S);\n\t"
+        "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+        "R3 = R4 +|+ R3 (S) || I2 += M2 || NOP;\n\t"
+        "R3.H = R3.H * R5.H, R3.L = R3.L * R5.H (T);\n\t"
+        "R2 = R2 +|+ R3 (S);\n\t"
+        "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T) || R3 = [P3] || R1 = [I3];\n\t"
+        "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+        "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+        "R2 = R2 -|- R0 (S);\n\t"
+        "R5 = R5 +|+ R3 (S) || [P2++] = R2 || NOP;\n"
+        "2: R6 = R6 +|+ R1 (S);\n\t"
+        "[%[st] + 0x14] = R4;\n\t"
+        "[%[st] + 0x18] = R5;\n\t"
+        "[%[st] + 0x20] = R6;\n\t"
+        "R0 = I2; [%[st] + 0x2c] = R0;"
+        : [n] "+d"(r_n)
+        : [st] "a"(st)
+        : "R0", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "P2", "P3", "P4",
+          "I0", "I1", "I2", "I3", "M2", "LC1", "LT1", "LB1", "CC", "memory");
+#else
+    const v2 *x = st->x;
+    v2 *y = st->y, lp = V(st->lp), sf = V(st->sf), sfd = V(st->sfd), dg = V(st->dg), dgd = V(st->dgd);
+    v2 k = vsplat(0x5000), kv = vsplat(vl(V(st->kp)));
+    const uint32_t *r0 = st->r0, *r1 = st->r1;
+    uint32_t *wp = st->wp;
+    int32_t pp = st->pp, dp = st->dp;
+    for (uint32_t i = 0; i < n; i++) {
+        v2 xx = *x++, t = vmix(V(*r1++), V(*r0++), vr(dg));
+        lp = vadd(lp, vmul(vsub(t, lp), k));
+        v2 sv = vsplat(vl(sf)), fv = vsplat(vr(sf)), dv = vsplat(vl(dg));
+        *wp++ = W(vlimit(echo_in(xx, lp, t, sv, fv, pp, 2), kv));
+        *y++ = vadd(vmul(xx, dv), vhalf(t));
+        pp += dp;
+        sf = vadd(sf, sfd);
+        dg = vadd(dg, dgd);
+    }
+    st->lp = W(lp);
+    st->sf = W(sf);
+    st->dg = W(dg);
+    st->pp = pp;
+#endif
+}
+
+/* Moving / crossfading non-wrapping segment (mode 0..2: xfade=0 pong 0..2; 3..5: xfade=1 pong 0..2). */
+static __attribute__((noinline)) void echo_seg_move(EchoState *st, uint32_t n, int mode)
+{
+    if (!n) return;
+#if defined(__bfin__)
+    switch (mode) {
+    case 0: /* xfade=0, dark */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R4 = [%[st] + 0x14];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R0 = [%[st] + 0x34]; B0 = R0;\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: MNOP || R2 = [P0++] || R1 = [I0++];\n\t"
+            "R0 = R1 -|- R4 (S);\n\t"
+            "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T);\n\t"
+            "R4 = R4 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n\t"
+            "R3.H = R4.H * R5.H, R3.L = R4.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R3 = B0;\n\t"
+            "R3 = MAX(R3, R1) (V);\n\t"
+            "B0 = R3;\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x14] = R4;\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "R0 = B0; [%[st] + 0x34] = R0;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    case 1: /* xfade=0, pong */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R4 = [%[st] + 0x34];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: MNOP || R2 = [P0++] || R1 = [I0++];\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+            "R0 = R2 >>> 1 (V, S);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R0 +|+ R3 (S);\n\t"
+            "R3 = R3.L (Z);\n\t"
+            "R0 = PACK(R1.L, R1.H);\n\t"
+            "R3.H = R3.H * R5.L, R3.L = R3.L * R5.L (T);\n\t"
+            "R0.H = R0.H * R5.H, R0.L = R0.L * R5.H (T);\n\t"
+            "R2 = R3 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R4 = MAX(R4, R1) (V);\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "[%[st] + 0x34] = R4;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    case 2: /* xfade=0, glide */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R4 = [%[st] + 0x14];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R0 = [%[st] + 0x2c]; I2 = R0;\n\t"
+            "R0 = [%[st] + 0x30]; M2 = R0;\n\t"
+            "R0 = [%[st] + 0x34]; B0 = R0;\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: MNOP || R2 = [P0++] || R1 = [I0++];\n\t"
+            "R0 = R1 -|- R4 (S);\n\t"
+            "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T);\n\t"
+            "R4 = R4 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+            "R0 = R2 >>> 1 (V, S);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R0 +|+ R3 (S);\n\t"
+            "R3 = R3.L (Z);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R3 -|- R0 (S);\n\t"
+            "R0 = I2;\n\t"
+            "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+            "R3 = R3 << 1 (V, S);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T);\n\t"
+            "R3 = PACK(R1.L, R1.H);\n\t"
+            "R3 = R3 -|- R4 (S);\n\t"
+            "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+            "R3 = R4 +|+ R3 (S) || I2 += M2 || NOP;\n\t"
+            "R3.H = R3.H * R5.H, R3.L = R3.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R3 = B0;\n\t"
+            "R3 = MAX(R3, R1) (V);\n\t"
+            "B0 = R3;\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x14] = R4;\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "R0 = I2; [%[st] + 0x2c] = R0;\n\t"
+            "R0 = B0; [%[st] + 0x34] = R0;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    case 3: /* xfade=1, dark */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "R0 = [%[st] + 0x0c]; I1 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R4 = [%[st] + 0x14];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R0 = [%[st] + 0x34]; B0 = R0;\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R0 = [I0++];\n\t"
+            "R3 = R0 >>> 1 (V, S) || R2 = [P0++] || R1 = [I1++];\n\t"
+            "R0 = R1 >>> 1 (V, S);\n\t"
+            "R3 = R3 -|- R0 (S);\n\t"
+            "R3.H = R3.H * R6.H, R3.L = R3.L * R6.H (T);\n\t"
+            "R3 = R3 << 1 (V, S);\n\t"
+            "R1 = R1 +|+ R3 (S);\n\t"
+            "R0 = R1 -|- R4 (S);\n\t"
+            "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T);\n\t"
+            "R4 = R4 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n\t"
+            "R3.H = R4.H * R5.H, R3.L = R4.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R3 = B0;\n\t"
+            "R3 = MAX(R3, R1) (V);\n\t"
+            "B0 = R3;\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x14] = R4;\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "R0 = B0; [%[st] + 0x34] = R0;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    case 4: /* xfade=1, pong */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "R0 = [%[st] + 0x0c]; I1 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R4 = [%[st] + 0x34];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R0 = [I0++];\n\t"
+            "R3 = R0 >>> 1 (V, S) || R2 = [P0++] || R1 = [I1++];\n\t"
+            "R0 = R1 >>> 1 (V, S);\n\t"
+            "R3 = R3 -|- R0 (S);\n\t"
+            "R3.H = R3.H * R6.H, R3.L = R3.L * R6.H (T);\n\t"
+            "R3 = R3 << 1 (V, S);\n\t"
+            "R1 = R1 +|+ R3 (S);\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+            "R0 = R2 >>> 1 (V, S);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R0 +|+ R3 (S);\n\t"
+            "R3 = R3.L (Z);\n\t"
+            "R0 = PACK(R1.L, R1.H);\n\t"
+            "R3.H = R3.H * R5.L, R3.L = R3.L * R5.L (T);\n\t"
+            "R0.H = R0.H * R5.H, R0.L = R0.L * R5.H (T);\n\t"
+            "R2 = R3 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R4 = MAX(R4, R1) (V);\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "[%[st] + 0x34] = R4;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    default: /* xfade=1, glide (with peak, M_TAIL) */
+        __asm__ volatile(
+            "P0 = [%[st] + 0x00];\n\t"
+            "P1 = [%[st] + 0x04];\n\t"
+            "R0 = [%[st] + 0x08]; I0 = R0;\n\t"
+            "R0 = [%[st] + 0x0c]; I1 = R0;\n\t"
+            "P2 = [%[st] + 0x10];\n\t"
+            "R4 = [%[st] + 0x14];\n\t"
+            "R5 = [%[st] + 0x18];\n\t"
+            "R0 = [%[st] + 0x1c]; M0 = R0;\n\t"
+            "R6 = [%[st] + 0x20];\n\t"
+            "R0 = [%[st] + 0x24]; M1 = R0;\n\t"
+            "R7 = [%[st] + 0x28];\n\t"
+            "R0 = [%[st] + 0x2c]; I2 = R0;\n\t"
+            "R0 = [%[st] + 0x30]; M2 = R0;\n\t"
+            "R0 = [%[st] + 0x34]; B0 = R0;\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R0 = [I0++];\n\t"
+            "R3 = R0 >>> 1 (V, S) || R2 = [P0++] || R1 = [I1++];\n\t"
+            "R0 = R1 >>> 1 (V, S);\n\t"
+            "R3 = R3 -|- R0 (S);\n\t"
+            "R3.H = R3.H * R6.H, R3.L = R3.L * R6.H (T);\n\t"
+            "R3 = R3 << 1 (V, S);\n\t"
+            "R1 = R1 +|+ R3 (S);\n\t"
+            "R0 = R1 -|- R4 (S);\n\t"
+            "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T);\n\t"
+            "R4 = R4 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R6.L, R0.L = R2.L * R6.L (T);\n\t"
+            "R3 = R1 >>> 1 (V, S);\n\t"
+            "R0 = R0 +|+ R3 (S);\n\t"
+            "R3 = PACK(R2.L, R2.H) || [P1++] = R0 || NOP;\n\t"
+            "R0 = R2 >>> 1 (V, S);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R0 +|+ R3 (S);\n\t"
+            "R3 = R3.L (Z);\n\t"
+            "R3 = R3 >>> 1 (V, S);\n\t"
+            "R3 = R3 -|- R0 (S);\n\t"
+            "R0 = I2;\n\t"
+            "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+            "R3 = R3 << 1 (V, S);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T);\n\t"
+            "R3 = PACK(R1.L, R1.H);\n\t"
+            "R3 = R3 -|- R4 (S);\n\t"
+            "R3.H = R3.H * R0.L, R3.L = R3.L * R0.L (T);\n\t"
+            "R3 = R4 +|+ R3 (S) || I2 += M2 || NOP;\n\t"
+            "R3.H = R3.H * R5.H, R3.L = R3.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R3 (S);\n\t"
+            "R0.H = R2.H * R2.H, R0.L = R2.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R2.H, R0.L = R0.L * R2.L (T);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R0 (S);\n\t"
+            "R1 = ABS R1 (V) || [P2++] = R2 || NOP;\n\t"
+            "R3 = B0;\n\t"
+            "R3 = MAX(R3, R1) (V);\n\t"
+            "B0 = R3;\n\t"
+            "R3 = M0;\n\t"
+            "R5 = R5 +|+ R3 (S);\n\t"
+            "R3 = M1;\n"
+            "2: R6 = R6 +|+ R3 (S);\n\t"
+            "[%[st] + 0x14] = R4;\n\t"
+            "[%[st] + 0x18] = R5;\n\t"
+            "[%[st] + 0x20] = R6;\n\t"
+            "R0 = I2; [%[st] + 0x2c] = R0;\n\t"
+            "R0 = B0; [%[st] + 0x34] = R0;"
+            : : [st] "a"(st), [n] "a"(n) : ECHO_CLOBBERS);
+        break;
+    }
+#else
+    const v2 *x = st->x;
+    v2 *y = st->y, lp = V(st->lp), sf = V(st->sf), sfd = V(st->sfd), dg = V(st->dg), dgd = V(st->dgd);
+    v2 pk = V(st->pk), k = vsplat(0x5000), kv = vsplat(vl(V(st->kp)));
+    const uint32_t *r0 = st->r0, *r1 = st->r1;
+    uint32_t *wp = st->wp;
+    int32_t pp = st->pp, dp = st->dp;
+    int xfade = mode >= 3, pong = mode == 6 ? 2 : (xfade ? mode - 3 : mode);
+    for (uint32_t i = 0; i < n; i++) {
+        v2 xx = *x++, t = V(*r0++);
+        if (xfade) t = vmix(V(*r1++), t, vr(dg));
+        if (pong != 1) lp = vadd(lp, vmul(vsub(t, lp), k));
+        v2 sv = vsplat(vl(sf)), fv = vsplat(vr(sf)), dv = vsplat(vl(dg));
+        v2 u = pong == 0 ? echo_in(xx, lp, t, sv, fv, pp, 0)
+               : pong == 1 ? echo_in(xx, lp, t, sv, fv, pp, 1) : echo_in(xx, lp, t, sv, fv, pp, 2);
+        *wp++ = W(vlimit(u, kv));
+        *y++ = vadd(vmul(xx, dv), vhalf(t));
+        pk = vmax(pk, vabs(t));
+        if (pong == 2) pp += dp;
+        sf = vadd(sf, sfd);
+        dg = vadd(dg, dgd);
+    }
+    st->lp = W(lp);
+    st->sf = W(sf);
+    st->dg = W(dg);
+    st->pp = pp;
+    st->pk = W(pk);
+#endif
+}
+#undef ECHO_CLOBBERS
+
+/* Multi-segment wrap / partial-startup delay loop (3-arg entry so delay_active stays small & low-stack). */
+static ECHO_OS void delay_segments(EchoState *st, const State *s, int flags)
+{
+    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
+    const v2 *x = st->x;
+    v2 *y = st->y;
+    int32_t d0 = s->fx.ec.d[0], d1 = s->fx.ec.d[1];
+    int xfade = s->fx.ec.xf != 0, pong = flags & 3, still = (flags >> 2) & 1, no_pk = (flags >> 3) & 1;
+    uint32_t on0 = (uint32_t)d0 > ef ? (uint32_t)d0 - ef : 0;
+    uint32_t on1 = xfade && (uint32_t)d1 > ef ? (uint32_t)d1 - ef : 0;
     for (uint32_t done = 0; done < BLOCK;) {
         uint32_t wi = w & ECHO_MASK, n = BLOCK - done;
         const uint32_t *r0 = k_silent, *r1 = k_silent;
@@ -1061,107 +2554,82 @@ static inline __attribute__((always_inline)) uint32_t delay_loop(State *s, const
                 r1 = line + ri;
             }
         }
-        delay_seg(c->x + done, y + done, r0, r1, line + wi, n, &u, sd, fd, dd, dp, kv, xfade, pong);
+        st->x = x + done;
+        st->y = y + done;
+        st->r0 = r0;
+        st->r1 = r1;
+        st->wp = line + wi;
+        if (still) echo_seg_still(st, n, pong);
+        else if (no_pk) echo_seg_xf_glide(st, n);
+        else echo_seg_move(st, n, (xfade ? 3 : 0) + pong);
         w += n;
         done += n;
     }
-    e->lp = W(u.lp);
-    if (pong == 2) e->pp = u.pp > Q15 / 2 ? Q15 : 0;
-    return u.pk << 1;                                        /* the repeats' peak at full scale (the tail's test) */
 }
 
-/* A still run of the delay (no time crossfade, no side glide, every tap written, nothing ramping): n frames, the line
- * read at rp and written at wp, neither wrapping (pointers walk, no mask). Inlined with constants `pong` (0 or 1),
- * `lim` (the soft limit: its term is 0 without feedback), `peak` (only a ringing tail reads it) and `none` (no tap
- * written yet: silent). The same bits as delay_loop. */
-static inline __attribute__((always_inline)) void delay_run(const v2 *x, v2 *y, const uint32_t *rp, uint32_t *wp,
-                                                            uint32_t n, v2 *lpp, v2 sv, v2 fv, v2 dv, v2 kv,
-                                                            uint32_t *pkp, const int pong, const int lim,
-                                                            const int peak, const int none)
-{
-    v2 k = vsplat(0x5000), lp = *lpp;
-    uint32_t pk = *pkp;
-    for (const v2 *end = x + n; x < end;) {
-        v2 xx = *x++, t = none ? vsplat(0) : V(*rp++);
-        if (pong != 1) lp = vadd(lp, vmul(vsub(t, lp), k));
-        v2 u = echo_in(xx, lp, t, sv, fv, 0, pong);
-        *wp++ = W(lim ? vlimit(u, kv) : u);
-        *y++ = vadd(vmul(xx, dv), vhalf(t));
-        if (peak) pk |= W(vabs(t));
-    }
-    *lpp = lp;
-    *pkp = pk;
-}
-
-/* The delay's still block in runs that never wrap the line: silent taps until the first one written (sample `on`). */
-static inline __attribute__((always_inline)) uint32_t delay_still(State *s, const Ctx *c, v2 *y, int32_t d0, v2 sv,
-                                                                  v2 fv, v2 dv, v2 kv, const int pong, const int lim,
-                                                                  const int peak)
-{
-    uint32_t *line = s->mem->echo, w = s->epos, r = w - (uint32_t)d0, pk = 0, ef = s->efill;
-    uint32_t on = (uint32_t)d0 > ef ? (uint32_t)d0 - ef : 0;
-    v2 lp = V(s->fx.ec.lp);
-    for (uint32_t done = 0; done < BLOCK;) {
-        uint32_t wi = w & ECHO_MASK, ri = r & ECHO_MASK, n = BLOCK - done;
-        if (n > ECHO - wi) n = ECHO - wi;
-        if (done < on) {                                     /* nothing written that far back yet */
-            if (n > on - done) n = on - done;
-            delay_run(c->x + done, y + done, line, line + wi, n, &lp, sv, fv, dv, kv, &pk, pong, lim, peak, 1);
-        } else {
-            if (n > ECHO - ri) n = ECHO - ri;
-            delay_run(c->x + done, y + done, line + ri, line + wi, n, &lp, sv, fv, dv, kv, &pk, pong, lim, peak, 0);
-        }
-        w += n;
-        r += n;
-        done += n;
-    }
-    s->fx.ec.lp = W(lp);
-    return pk << 1;
-}
-
-/* The delay's still block, out of delay_render (its general loops keep their registers). */
-static __attribute__((noinline)) uint32_t delay_fast(State *s, const Ctx *c, v2 *y, int32_t d0, v2 sv, v2 fv, v2 dv,
-                                                     v2 kv, int pong, int lim, int peak)
-{
-    if (pong) {
-        if (!lim) return peak ? delay_still(s, c, y, d0, sv, fv, dv, kv, 1, 0, 1) : delay_still(s, c, y, d0, sv, fv, dv, kv, 1, 0, 0);
-        return peak ? delay_still(s, c, y, d0, sv, fv, dv, kv, 1, 1, 1) : delay_still(s, c, y, d0, sv, fv, dv, kv, 1, 1, 0);
-    }
-    if (!lim) return peak ? delay_still(s, c, y, d0, sv, fv, dv, kv, 0, 0, 1) : delay_still(s, c, y, d0, sv, fv, dv, kv, 0, 0, 0);
-    return peak ? delay_still(s, c, y, d0, sv, fv, dv, kv, 0, 1, 1) : delay_still(s, c, y, d0, sv, fv, dv, kv, 0, 1, 0);
-}
-
-/* The delay's block while something moves (a time crossfade, a side glide, a ramp): out of renderFX. */
-static __attribute__((noinline)) uint32_t delay_slow(State *s, const Ctx *c, v2 *y, int32_t f, int32_t df, int32_t kl,
-                                                     int32_t dq, int pong)
+/* Active/general delay path: single-segment fast path keeps knobs-moving blocks tight. */
+static ECHO_OS ECHO_ALIGN32 void delay_active(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    int32_t d0 = e->d[0];
-    uint32_t pk;
-    if (e->xf) {
-        int32_t g = (int32_t)(DXF - e->xf) << (15 - DXF_BITS);
-        if (pong == 0) pk = delay_loop(s, c, y, d0, e->d[1], g, f, df, kl, dq, 1, 0);
-        else if (pong == 1) pk = delay_loop(s, c, y, d0, e->d[1], g, f, df, kl, dq, 1, 1);
-        else pk = delay_loop(s, c, y, d0, e->d[1], g, f, df, kl, dq, 1, 2);
-        e->xf -= BLOCK;
-        e->span = (uint32_t)(d0 > e->d[1] ? d0 : e->d[1]);
+    int32_t df, fq, dq;
+    echo_side(c, &fq, &dq);
+    int32_t f = fb_ramp(&e->fb, fq * 65536, &df), d0 = e->d[0], d1 = e->d[1], kl = mul15(fq, FB_LIMIT);
+    int pong = (c->b2 > 0) != (e->pp == Q15) ? 2 : c->b2 > 0;
+    int32_t send = e->send, ds = send_step(s);
+    int32_t dq0 = e->dq, dq1 = s->mode == M_ON ? ((dq >> 1) + 32) & ~63 : DRY_FULL, dd = (dq1 - dq0) >> 6;
+    int xfade = e->xf != 0;
+    int still = !xfade && pong != 2 && !(ds >> 1) && !(df >> 16) && dq0 == dq1;
+    int no_pk = xfade && pong == 2 && s->mode == M_ON;
+    e->send = send + ds * BLOCK;
+    e->dq = dq1;
+
+    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
+    uint32_t wi = w & ECHO_MASK, ri0 = (w - (uint32_t)d0) & ECHO_MASK, ri1 = (w - (uint32_t)d1) & ECHO_MASK;
+    uint32_t need_ef = (uint32_t)(xfade && d1 > d0 ? d1 : d0);
+    int s0 = ef + BLOCK <= (uint32_t)d0, v0 = ef >= (uint32_t)d0;
+    int s1 = !xfade || ef + BLOCK <= (uint32_t)d1, v1 = !xfade || ef >= (uint32_t)d1;
+    EchoState st;
+    st.x = c->x;
+    st.y = y;
+    st.r0 = s0 ? k_silent : line + ri0;
+    st.r1 = s1 ? k_silent : line + ri1;
+    st.wp = line + wi;
+    st.lp = e->lp;
+    st.sf = vpack16(send >> 1, f >> 16);
+    st.sfd = vpack16(ds >> 1, df >> 16);
+    st.dg = vpack16(dq0, xfade ? (int32_t)(DXF - e->xf) << (15 - DXF_BITS) : 0);
+    st.dgd = vpack16(dd, xfade ? (1 << (15 - DXF_BITS)) : 0);
+    st.kp = vpack16(kl, 0x5000);
+    st.pp = e->pp;
+    st.dp = pong == 2 ? ((e->pp ? 0 : Q15) - e->pp) >> 6 : 0;
+    st.pk = 0;
+
+    if ((v0 || s0) && (v1 || s1) && wi <= ECHO - BLOCK && (s0 || ri0 <= ECHO - BLOCK) && (s1 || ri1 <= ECHO - BLOCK)) {
+        if (still) echo_seg_still(&st, BLOCK, pong);
+        else if (no_pk) echo_seg_xf_glide(&st, BLOCK);
+        else echo_seg_move(&st, BLOCK, (xfade ? 3 : 0) + pong);
     } else {
-        if (pong == 0) pk = delay_loop(s, c, y, d0, d0, 0, f, df, kl, dq, 0, 0);
-        else if (pong == 1) pk = delay_loop(s, c, y, d0, d0, 0, f, df, kl, dq, 0, 1);
-        else pk = delay_loop(s, c, y, d0, d0, 0, f, df, kl, dq, 0, 2);
+        delay_segments(&st, s, pong | (still << 2) | (no_pk << 3));
+    }
+    e->lp = st.lp;
+    if (pong == 2) e->pp = st.pp > Q15 / 2 ? Q15 : 0;
+    if (xfade) {
+        e->xf -= BLOCK;
+        e->span = need_ef;
+    } else {
         e->span = (uint32_t)d0;
     }
-    return pk;
+    *peak = st.pk << 1;
 }
 
 /* Delay: synced to P1 (1/32 .. a bar); P2 a single echo at the centre, to either side more feedback (darker repeats
  * to the left, ping-pong to the right: the side glides over a block), then only the repeats (echo_side). A new time
  * (P1, the tempo) crossfades the old tap into the new one (23 ms; the next waits for it): a sweep never speeds the
- * echoes up. The block's setup inline, its loops out of renderFX (still or moving: one call deep). */
-static inline __attribute__((always_inline)) void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+ * echoes up. */
+static __attribute__((noinline)) void delay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    int32_t D = (int32_t)ticks(c, ZONE(k_delay, c->p1b)), df, fq, dq;
+    int32_t D = (int32_t)ticks(c, ZONE(k_delay, c->p1b));
     D = clampi(D, 1, (int32_t)(ECHO - 4 * BLOCK));
     if (!e->d[0]) e->d[0] = D;
     if (!e->xf && D != e->d[0]) {
@@ -1169,52 +2637,213 @@ static inline __attribute__((always_inline)) void delay_render(State *s, const C
         e->d[0] = D;
         e->xf = DXF;
     }
-    echo_side(c, &fq, &dq);
-    int32_t f = fb_ramp(&e->fb, fq * 65536, &df), d0 = e->d[0], kl = mul15(fq, FB_LIMIT);
-    int pong = (c->b2 > 0) != (e->pp == Q15) ? 2 : c->b2 > 0;   /* a side change glides */
-    int32_t ds = send_step(s), dq0 = e->dq, dq1 = s->mode == M_ON ? ((dq >> 1) + 32) & ~63 : DRY_FULL;
-    if (!e->xf && pong != 2 && !(ds >> 1) && !(df >> 16) && dq0 == dq1) {   /* still */
-        v2 sv = vsplat(e->send >> 1), fv = vsplat(f >> 16), dv = vsplat(dq0), kv = vsplat(kl);
-        e->send += ds * BLOCK;
-        *peak = delay_fast(s, c, y, d0, sv, fv, dv, kv, pong, kl != 0, s->mode != M_ON);
-        e->span = (uint32_t)d0;
+    uint32_t dmin = (uint32_t)e->d[0];
+    if (e->xf && (uint32_t)e->d[1] < dmin) dmin = (uint32_t)e->d[1];
+    if (!e->lp && s->efill + BLOCK <= dmin && (s->epos & ECHO_MASK) <= ECHO - BLOCK) {
+        echo_silent_block(s, c, y);
+        if (e->xf) {
+            e->xf -= BLOCK;
+            e->span = (uint32_t)(e->d[0] > e->d[1] ? e->d[0] : e->d[1]);
+        } else {
+            e->span = (uint32_t)e->d[0];
+        }
+        *peak = 0;
         return;
     }
-    *peak = delay_slow(s, c, y, f, df, kl, dq, pong);
+    delay_active(s, c, y, peak);
 }
 
-/* The comb's block: the send and the feedback stepping as vectors (sv by sd, fv by fd), inlined with constant `ok`
- * (every tap already written). */
-static inline __attribute__((always_inline)) uint32_t comb_loop(State *s, const Ctx *c, v2 *y, int32_t d, int32_t dd,
-                                                                v2 sv, v2 sd, v2 fv, v2 fd, v2 k, const int ok)
+/* Precomputed (opz_div_one_by(opz_note_inc(24 + n) >> 8) << 7) for n = 0..60 (C1 .. C6). */
+static const uint32_t k_comb[61] = {
+    22094464u, 20852480u, 19686144u, 18577792u, 17536000u, 16551808u, 15619712u, 14744960u,
+    13917056u, 13135616u, 12397440u, 11701888u, 11045888u, 10426240u, 9841920u, 9289472u,
+    8768000u, 8275200u, 7810304u, 7371648u, 6957952u, 6568064u, 6198784u, 5851008u,
+    5522944u, 5213312u, 4921088u, 4644736u, 4384000u, 4137728u, 3905280u, 3685888u,
+    3479040u, 3284096u, 3099520u, 2925568u, 2761472u, 2606720u, 2460544u, 2322432u,
+    2192000u, 2068864u, 1952640u, 1842944u, 1739520u, 1642112u, 1549696u, 1462784u,
+    1380736u, 1303424u, 1230208u, 1161216u, 1096064u, 1034496u, 976384u, 921472u,
+    869760u, 820992u, 774912u, 731392u, 690432u
+};
+
+typedef struct CombState {
+    uint32_t *line;   /* +0x00 */
+    const v2 *x;      /* +0x04 */
+    v2 *y;            /* +0x08 */
+    uint32_t *wp;     /* +0x0c */
+    uint32_t pos2;    /* +0x10: ((w << FRAC) - d) << 1 */
+    uint32_t step2;   /* +0x14: (UNITY - dd) << 1 */
+    uint32_t sf;      /* +0x18: fv.H | sv.L */
+    uint32_t sfd;     /* +0x1c: fd.H | sd.L */
+    uint32_t ke;      /* +0x20: k.H  | 0x000f.L */
+    uint32_t pk;      /* +0x24 */
+} CombState;
+
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(CombState, line) == 0x00, "CombState.line");
+_Static_assert(__builtin_offsetof(CombState, x) == 0x04, "CombState.x");
+_Static_assert(__builtin_offsetof(CombState, y) == 0x08, "CombState.y");
+_Static_assert(__builtin_offsetof(CombState, wp) == 0x0c, "CombState.wp");
+_Static_assert(__builtin_offsetof(CombState, pos2) == 0x10, "CombState.pos2");
+_Static_assert(__builtin_offsetof(CombState, step2) == 0x14, "CombState.step2");
+_Static_assert(__builtin_offsetof(CombState, sf) == 0x18, "CombState.sf");
+_Static_assert(__builtin_offsetof(CombState, sfd) == 0x1c, "CombState.sfd");
+_Static_assert(__builtin_offsetof(CombState, ke) == 0x20, "CombState.ke");
+_Static_assert(__builtin_offsetof(CombState, pk) == 0x24, "CombState.pk");
+#endif
+
+/* Comb core: circular buffers I0 (tap) and I1 (write), I2 += M2 phase step, full parallel multi-issue. */
+static __attribute__((noinline)) void comb_run_asm(CombState *cs, uint32_t n, int silent)
 {
-    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill, pk = 0;
-    const v2 *xp = c->x;
-    for (uint32_t i = 0; i < BLOCK; i++, w++, d += dd) {
-        v2 x = *xp++, t = vsplat(0);
-        if (ok || (uint32_t)(d >> FRAC) + 2 <= ef + i) t = tapv(line, ECHO_MASK, (w << FRAC) - (uint32_t)d);
-        line[w & ECHO_MASK] = W(vlimit(vadd(vmul(x, sv), vmul(t, fv)), k));
-        sv = vadd(sv, sd);
-        fv = vadd(fv, fd);
-        *y++ = vadd(vshl(x, -2), vshl(t, -2));              /* half scale (the return doubles it) */
-        pk |= W(vabs(t));
+    if (!n) return;
+#if defined(__bfin__)
+    if (silent) {
+        __asm__ volatile(
+            "R0 = [%[cs] + 0x00]; B1 = R0;\n\t"
+            "R1.H = 0x8; R1.L = 0x0; L1 = R1;\n\t"
+            "P0 = [%[cs] + 0x04];\n\t"
+            "P1 = [%[cs] + 0x08];\n\t"
+            "R0 = [%[cs] + 0x0c]; I1 = R0;\n\t"
+            "R5 = [%[cs] + 0x18];\n\t"
+            "R6 = [%[cs] + 0x1c];\n\t"
+            "R7 = [%[cs] + 0x20];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R2 = [P0++];\n\t"
+            "R0 = R2 >>> 2 (V, S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n\t"
+            "R1.H = R2.H * R2.H, R1.L = R2.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R2.H, R1.L = R1.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R7.H, R1.L = R1.L * R7.H (T);\n\t"
+            "R2 = R2 -|- R1 (S);\n"
+            "2: R5 = R5 +|+ R6 (S) || [I1++] = R2 || NOP;\n\t"
+            "L1 = 0;\n\t"
+            "[%[cs] + 0x18] = R5;"
+            : : [cs] "a"(cs), [n] "a"(n)
+            : "R0", "R1", "R2", "R5", "R6", "R7", "P0", "P1", "I1", "B1", "L1", "LC1", "LT1", "LB1", "CC", "memory");
+    } else {
+        __asm__ volatile(
+            "R4 = [%[cs] + 0x00]; B0 = R4; B1 = R4;\n\t"
+            "R1.H = 0x8; R1.L = 0x0; L0 = R1; L1 = R1;\n\t"
+            "P0 = [%[cs] + 0x04];\n\t"
+            "P1 = [%[cs] + 0x08];\n\t"
+            "R0 = [%[cs] + 0x0c]; I1 = R0;\n\t"
+            "R0 = [%[cs] + 0x10]; I2 = R0;\n\t"
+            "R0 = [%[cs] + 0x14]; M2 = R0;\n\t"
+            "R5 = [%[cs] + 0x18];\n\t"
+            "R0 = [%[cs] + 0x1c]; M0 = R0;\n\t"
+            "R7 = [%[cs] + 0x20];\n\t"
+            "R6 = [%[cs] + 0x24];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R1 = I2;\n\t"
+            "R0 = R1 >> 15 || R2 = [P0] || NOP;\n\t"
+            "R0 = R0 << 2;\n\t"
+            "R0 = R0 + R4 (NS) || I2 += M2 || NOP;\n\t"
+            "I0 = R0;\n\t"
+            "R3 = EXTRACT(R1, R7.L) (Z);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T);\n\t"
+            "R0 = [I0++];\n\t"
+            "R1 = [I0];\n\t"
+            "R1 = R1 -|- R0 (S);\n\t"
+            "R1.H = R1.H * R3.L, R1.L = R1.L * R3.L (T);\n\t"
+            "R0 = R0 +|+ R1 (S);\n\t"
+            "R1.H = R0.H * R5.H, R1.L = R0.L * R5.H (T);\n\t"
+            "R2 = R2 +|+ R1 (S);\n\t"
+            "R1.H = R2.H * R2.H, R1.L = R2.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R2.H, R1.L = R1.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R7.H, R1.L = R1.L * R7.H (T) || R3 = [P0++] || NOP;\n\t"
+            "R2 = R2 -|- R1 (S);\n\t"
+            "R1 = ABS R0 (V) || [I1++] = R2 || NOP;\n\t"
+            "R6 = MAX(R6, R1) (V);\n\t"
+            "R0 = R0 >>> 2 (V, S);\n\t"
+            "R3 = R3 >>> 2 (V, S);\n\t"
+            "R0 = R3 +|+ R0 (S);\n\t"
+            "R1 = M0;\n"
+            "2: R5 = R5 +|+ R1 (S) || [P1++] = R0 || NOP;\n\t"
+            "L0 = 0; L1 = 0;\n\t"
+            "[%[cs] + 0x18] = R5;\n\t"
+            "[%[cs] + 0x24] = R6;"
+            : : [cs] "a"(cs), [n] "a"(n)
+            : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "I0", "I1", "I2", "B0", "B1", "L0", "L1",
+              "M0", "M2", "LC1", "LT1", "LB1", "CC", "memory");
     }
-    return pk;
+#else
+    uint32_t *line = cs->line, wi = (uint32_t)(cs->wp - line), pos2 = cs->pos2, step2 = cs->step2;
+    const v2 *xp = cs->x;
+    v2 *yp = cs->y, sf = V(cs->sf), sfd = V(cs->sfd), pk = V(cs->pk), k = vsplat(vr(V(cs->ke)));
+    for (uint32_t i = 0; i < n; i++, wi = (wi + 1) & ECHO_MASK, pos2 += step2) {
+        v2 x = *xp++, t = vsplat(0);
+        if (!silent) {
+            uint32_t i0 = pos2 >> 15;
+            v2 a = V(line[i0]), b = V(line[(i0 + 1) & ECHO_MASK]);
+            t = vadd(a, vmul(vsub(b, a), vsplat((int32_t)(pos2 & 0x7fffu))));
+        }
+        line[wi] = W(vlimit(vadd(vmul(x, vsplat(vl(sf))), vmul(t, vsplat(vr(sf)))), k));
+        sf = vadd(sf, sfd);
+        *yp++ = vadd(vshl(x, -2), vshl(t, -2));
+        if (!silent) pk = vmax(pk, vabs(t));
+    }
+    cs->sf = W(sf);
+    cs->pk = W(pk);
+#endif
 }
 
 /* Comb: a feedback comb tuned to P1 (C1 .. C6), its feedback bipolar on P2, soft-limited in the loop. */
-static void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+static ECHO_OS void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    uint32_t inc = opz_note_inc(24 + ((c->p1b * 61) >> 8));
-    int32_t D = (int32_t)(opz_div_one_by(inc >> 8) << 7);    /* 2^46 / inc: frames per cycle, Q14 */
+    int32_t D = (int32_t)k_comb[((uint32_t)c->p1b * 61u) >> 8];
     int32_t d = e->d[0] ? e->d[0] : D, d1 = d + ((D - d) >> 3);   /* a pitch change glides (~15 ms) */
     if (absi(D - d1) < (1 << 7)) d1 = D;
     int32_t dd = (d1 - d) >> 6, send = e->send, ds = send_step(s), df;
     int32_t f = mul15(c->b2 >> 16, 31130), fq = fb_ramp(&e->fb, f * 65536, &df);
-    v2 k = vsplat(absi(f) >> 2), sv = vsplat(send), sd = vsplat(ds), fv = vsplat(fq >> 16), fd = vsplat(df >> 16);
-    if (all_valid(s, d, d1)) *peak = comb_loop(s, c, y, d, dd, sv, sd, fv, fd, k, 1);
-    else *peak = comb_loop(s, c, y, d, dd, sv, sd, fv, fd, k, 0);
+    int32_t kq = absi(f) >> 2;
+    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
+
+    CombState cs;
+    cs.line = line;
+    cs.x = c->x;
+    cs.y = y;
+    cs.wp = line + (w & ECHO_MASK);
+    cs.pos2 = ((w << FRAC) - (uint32_t)d) << 1;
+    cs.step2 = (uint32_t)(UNITY - dd) << 1;
+    cs.sf = W(vpair(send, fq >> 16));
+    cs.sfd = W(vpair(ds, df >> 16));
+    cs.ke = W(vpair(0x000f, kq));
+    cs.pk = 0;
+
+    if (all_valid(s, d, d1)) {
+        comb_run_asm(&cs, BLOCK, 0);
+    } else if (!dd) {
+        uint32_t req = (uint32_t)(d >> FRAC) + 2, on = req > ef ? req - ef : 0;
+        if (on > BLOCK) on = BLOCK;
+        comb_run_asm(&cs, on, 1);
+        if (on < BLOCK) {
+            cs.x += on;
+            cs.y += on;
+            cs.wp = line + ((w + on) & ECHO_MASK);
+            cs.pos2 += cs.step2 * on;
+            comb_run_asm(&cs, BLOCK - on, 0);
+        }
+    } else {
+        int32_t td = d;
+        for (uint32_t done = 0; done < BLOCK;) {
+            int v = (uint32_t)(td >> FRAC) + 2 <= ef + done;
+            uint32_t n = 1;
+            td += dd;
+            while (done + n < BLOCK && (((uint32_t)(td >> FRAC) + 2 <= ef + done + n) == v)) {
+                td += dd;
+                n++;
+            }
+            comb_run_asm(&cs, n, !v);
+            done += n;
+            if (done < BLOCK) {
+                cs.x += n;
+                cs.y += n;
+                cs.wp = line + ((w + done) & ECHO_MASK);
+                cs.pos2 += cs.step2 * n;
+            }
+        }
+    }
+    *peak = cs.pk;
     e->d[0] = d1;
     e->send = send + ds * BLOCK;
     e->span = (uint32_t)d1 >> FRAC;
@@ -1223,228 +2852,630 @@ static void comb_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
 /* Modulation: chorus (P2 left of centre, deeper to the left) or flanger (from the centre, more feedback to the right),
  * its sweep on P1 (0.05 .. 10 Hz). The chorus as a Juno's: a triangle sweeping left and right in antiphase, as deep as
  * keeps the pitch within +-6 cents (+-25 full left) at any rate, the wet darkened; the flanger's right channel a
- * quarter turn behind. Crossing the centre dips to the dry signal and switches there. Inlined with constant `fed`
- * (the flanger, its feedback f Q31 stepping by df; else the chorus), `ok` (every tap already written) and `ramp` (the
- * send moving). */
+ * quarter turn behind. Crossing the centre dips to the dry signal and switches there. */
 #define CH_DEV      7456500                 /* the chorus's pitch bend near the centre: 6 cents (2^(6/1200) - 1, Q31) */
 #define CH_DEEP     31235000                /* full left: 25 cents */
 #define CH_CENTRE   (441 << FRAC)           /* its delay: 10 ms */
 #define CH_DMAX     (309 << FRAC)           /* swept 7 ms each way at the most (slow rates bend less) */
-static inline __attribute__((always_inline)) void mod_loop(State *s, const Ctx *c, v2 *y, int32_t dl, int32_t ddl,
-                                                           int32_t dr, int32_t ddr, int32_t f, int32_t df, v2 k,
-                                                           const int fed, const int ok, const int ramp)
+
+typedef struct ModState {
+    uint32_t r;       /* +0x00: rR.H | rL.L (scratch filled by asm prologue) */
+    uint32_t sfd;     /* +0x04: fd.H | sd.L */
+    uint32_t *line;   /* +0x08 */
+    const v2 *x;      /* +0x0c */
+    v2 *y;            /* +0x10 */
+    uint32_t *wp;     /* +0x14 */
+    uint32_t posL2;   /* +0x18 */
+    uint32_t stepL2;  /* +0x1c */
+    uint32_t posR2;   /* +0x20 */
+    uint32_t stepR2;  /* +0x24 */
+    uint32_t sf;      /* +0x28: fv.H | sv.L */
+    uint32_t gk;      /* +0x2c: 11469.H | (fed ? k : 0x5000).L */
+    uint32_t lp;      /* +0x30 */
+} ModState;
+
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(ModState, r) == 0x00, "ModState.r");
+_Static_assert(__builtin_offsetof(ModState, sfd) == 0x04, "ModState.sfd");
+_Static_assert(__builtin_offsetof(ModState, line) == 0x08, "ModState.line");
+_Static_assert(__builtin_offsetof(ModState, x) == 0x0c, "ModState.x");
+_Static_assert(__builtin_offsetof(ModState, y) == 0x10, "ModState.y");
+_Static_assert(__builtin_offsetof(ModState, wp) == 0x14, "ModState.wp");
+_Static_assert(__builtin_offsetof(ModState, posL2) == 0x18, "ModState.posL2");
+_Static_assert(__builtin_offsetof(ModState, stepL2) == 0x1c, "ModState.stepL2");
+_Static_assert(__builtin_offsetof(ModState, posR2) == 0x20, "ModState.posR2");
+_Static_assert(__builtin_offsetof(ModState, stepR2) == 0x24, "ModState.stepR2");
+_Static_assert(__builtin_offsetof(ModState, sf) == 0x28, "ModState.sf");
+_Static_assert(__builtin_offsetof(ModState, gk) == 0x2c, "ModState.gk");
+_Static_assert(__builtin_offsetof(ModState, lp) == 0x30, "ModState.lp");
+
+#define MOD_CLOBBERS \
+    "R0", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "P2", "P3", "P4", \
+    "I0", "I1", "M0", "M1", "M2", "M3", "LC1", "LT1", "LB1", "CC", "memory"
+/* Incremental I0/I1 dual-load tap (zero L regs): M0/M1 hold 4*(q-1), M2/M3 add 4*carry per iter. */
+#define MOD_TAP_PRE                                         \
+    "LC1 = %[n];\n\t"                                       \
+    "R5 = -1 (X); R5 = R5 >> 1 (V);\n\t"                    \
+    "P3 = [%[ms] + 0x08];\n\t"                              \
+    "R1 = [%[ms] + 0x18]; R2 = [%[ms] + 0x20];\n\t"         \
+    "R4 = PACK(R2.L, R1.L); R4 = R4 & R5;\n\t"              \
+    "R1 >>= 15; P4 = R1; P4 = P3 + (P4 << 2); I0 = P4;\n\t" \
+    "R2 >>= 15; P4 = R2; P4 = P3 + (P4 << 2); I1 = P4;\n\t" \
+    "R1 = [%[ms] + 0x1c]; R2 = [%[ms] + 0x24];\n\t"         \
+    "R3 = PACK(R2.L, R1.L); R3 = R3 & R5; [%[ms] + 0x00] = R3;\n\t" \
+    "R1 >>>= 15; R1 += -1; R1 <<= 2; M0 = R1;\n\t"          \
+    "R2 >>>= 15; R2 += -1; R2 <<= 2; M1 = R2;\n\t"          \
+    "P0 = [%[ms] + 0x0c];\n\t"                              \
+    "P1 = [%[ms] + 0x10];\n\t"                              \
+    "P2 = [%[ms] + 0x14];\n\t"                              \
+    "P3 = %[ms];\n\t"                                       \
+    "R7 = [%[ms] + 0x2c];\n\t"
+#define MOD_TAP_BODY                                        \
+    "1: R0 = [I0++] || R2 = [I1++];\n\t"                    \
+    "R0 = PACK(R2.H, R0.L) || R1 = [I0] || R2 = [I1];\n\t"  \
+    "R1 = PACK(R2.H, R1.L) || R2 = [P0++] || NOP;\n\t"      \
+    "R1 = R1 -|- R0 (S) || I0 += M0 || NOP;\n\t"            \
+    "R1.H = R1.H * R4.H, R1.L = R1.L * R4.L (T) || R3 = [P3++] || NOP;\n\t" \
+    "R0 = R0 +|+ R1 (S) || I1 += M1 || NOP;\n\t"            \
+    "R4 = R4 +|+ R3;\n\t"                                   \
+    "R1 = R4 >> 15 (V);\n\t"                                \
+    "R1 = R1 << 2 (V);\n\t"                                 \
+    "R3 = R1.L (Z); M2 = R3;\n\t"                           \
+    "R1 >>= 16; M3 = R1;\n\t"
+#endif
+
+/* Chorus core: 23 cycles/sample, non-wrapping (caller passes n >= 1). */
+static __attribute__((noinline)) ECHO_ALIGN32 void mod_chorus_asm(ModState *ms, uint32_t n)
 {
-    uint32_t *line = s->mem->echo, w = s->epos, ef = s->efill;
-    int32_t send = s->fx.ec.send, ds = ramp ? send_step(s) : 0;
-    v2 g = vsplat(11469), sv = vsplat(send), sd = vsplat(ds);   /* 0.7 each at half scale (the return doubles it) */
-    v2 fv = vsplat(f >> 16), fd = vsplat(df >> 16);
-    v2 lp = V(s->fx.ec.lp), kw = vsplat(0x5000);             /* the chorus's wet, darkened (~7 kHz) */
-    const v2 *xp = c->x;
-    for (uint32_t i = 0; i < BLOCK; i++, w++, dl += ddl, dr += ddr) {
-        v2 x = *xp++, t = vsplat(0);
-        uint32_t now = w << FRAC;
-        if (ok || (uint32_t)((dl > dr ? dl : dr) >> FRAC) + 2 <= ef + i)
-            t = vpair(vl(tapv(line, ECHO_MASK, now - (uint32_t)dl)), vr(tapv(line, ECHO_MASK, now - (uint32_t)dr)));
-        v2 u = vmul(x, sv);
-        if (ramp) sv = vadd(sv, sd);
-        if (fed) {
-            u = vlimit(vadd(u, vmul(t, fv)), k);
-            fv = vadd(fv, fd);
-        }
-        line[w & ECHO_MASK] = W(u);
-        if (!fed) t = lp = vadd(lp, vmul(vsub(t, lp), kw));
-        *y++ = vadd(vmul(x, g), vmul(t, g));
+#if defined(__bfin__)
+    register uint32_t r_n __asm__("R1") = n;
+    __asm__ volatile(
+        MOD_TAP_PRE
+        "R5 = [%[ms] + 0x28];\n\t"
+        "R6 = [%[ms] + 0x30];\n\t"
+        "LSETUP (1f, 2f) LC1;\n"
+        MOD_TAP_BODY
+        "R4 = R4 << 1 (V) || I0 += M2 || NOP;\n\t"
+        "R4 = R4 >> 1 (V) || I1 += M3 || NOP;\n\t"
+        "R3.H = R2.H * R5.L, R3.L = R2.L * R5.L (T);\n\t"
+        "R0 = R0 -|- R6 (S) || [P2++] = R3 || NOP;\n\t"
+        "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+        "R6 = R6 +|+ R0 (S);\n\t"
+        "R2.H = R2.H * R7.H, R2.L = R2.L * R7.H (T) || R1 = [P3--] || NOP;\n\t"
+        "R0.H = R6.H * R7.H, R0.L = R6.L * R7.H (T);\n\t"
+        "R0 = R2 +|+ R0 (S);\n"
+        "2: R5 = R5 +|+ R1 (S) || [P1++] = R0 || NOP;\n\t"
+        "[%[ms] + 0x28] = R5;\n\t"
+        "[%[ms] + 0x30] = R6;"
+        : [n] "+d"(r_n) : [ms] "a"(ms) : MOD_CLOBBERS);
+#else
+    uint32_t *line = ms->line, posL2 = ms->posL2, stepL2 = ms->stepL2, posR2 = ms->posR2, stepR2 = ms->stepR2;
+    const v2 *xp = ms->x;
+    v2 *yp = ms->y, sf = V(ms->sf), sfd = V(ms->sfd), lp = V(ms->lp);
+    v2 g = vsplat(vr(V(ms->gk))), kw = vsplat(vl(V(ms->gk)));
+    uint32_t *wp = ms->wp;
+    for (uint32_t i = 0; i < n; i++, posL2 += stepL2, posR2 += stepR2) {
+        v2 x = *xp++;
+        uint32_t iL = posL2 >> 15, iR = posR2 >> 15;
+        v2 a = vpair(vl(V(line[iL])), vr(V(line[iR])));
+        v2 b = vpair(vl(V(line[(iL + 1) & ECHO_MASK])), vr(V(line[(iR + 1) & ECHO_MASK])));
+        v2 f = vpair((int32_t)(posL2 & 0x7fffu), (int32_t)(posR2 & 0x7fffu));
+        v2 t = vadd(a, vmul(vsub(b, a), f));
+        *wp++ = W(vmul(x, vsplat(vl(sf))));
+        sf = vadd(sf, sfd);
+        lp = vadd(lp, vmul(vsub(t, lp), kw));
+        *yp++ = vadd(vmul(x, g), vmul(lp, g));
     }
-    s->fx.ec.send = send + ds * BLOCK;
-    if (!fed) s->fx.ec.lp = W(lp);
+    ms->sf = W(sf);
+    ms->lp = W(lp);
+#endif
 }
 
-static void mod_render(State *s, const Ctx *c, v2 *y)
+/* Flanger core: 25 cycles/sample, non-wrapping (caller passes n >= 1). */
+static __attribute__((noinline)) ECHO_ALIGN32 void mod_flanger_asm(ModState *ms, uint32_t n)
+{
+#if defined(__bfin__)
+    register uint32_t r_n __asm__("R1") = n;
+    __asm__ volatile(
+        MOD_TAP_PRE
+        "R6 = [%[ms] + 0x28];\n\t"
+        "LSETUP (1f, 2f) LC1;\n"
+        MOD_TAP_BODY
+        "R4 = R4 & R5;\n\t"
+        "R3.H = R2.H * R6.L, R3.L = R2.L * R6.L (T) || I0 += M2 || NOP;\n\t"
+        "R1.H = R0.H * R6.H, R1.L = R0.L * R6.H (T) || I1 += M3 || NOP;\n\t"
+        "R3 = R3 +|+ R1 (S);\n\t"
+        "R1.H = R3.H * R3.H, R1.L = R3.L * R3.L (T);\n\t"
+        "R1.H = R1.H * R3.H, R1.L = R1.L * R3.L (T);\n\t"
+        "R1.H = R1.H * R7.L, R1.L = R1.L * R7.L (T);\n\t"
+        "R3 = R3 -|- R1 (S);\n\t"
+        "R2.H = R2.H * R7.H, R2.L = R2.L * R7.H (T) || [P2++] = R3 || NOP;\n\t"
+        "R0.H = R0.H * R7.H, R0.L = R0.L * R7.H (T) || R1 = [P3--] || NOP;\n\t"
+        "R0 = R2 +|+ R0 (S);\n"
+        "2: R6 = R6 +|+ R1 (S) || [P1++] = R0 || NOP;\n\t"
+        "[%[ms] + 0x28] = R6;"
+        : [n] "+d"(r_n) : [ms] "a"(ms) : MOD_CLOBBERS);
+#else
+    uint32_t *line = ms->line, posL2 = ms->posL2, stepL2 = ms->stepL2, posR2 = ms->posR2, stepR2 = ms->stepR2;
+    const v2 *xp = ms->x;
+    v2 *yp = ms->y, sf = V(ms->sf), sfd = V(ms->sfd);
+    v2 g = vsplat(vr(V(ms->gk))), kl = vsplat(vl(V(ms->gk)));
+    uint32_t *wp = ms->wp;
+    for (uint32_t i = 0; i < n; i++, posL2 += stepL2, posR2 += stepR2) {
+        v2 x = *xp++;
+        uint32_t iL = posL2 >> 15, iR = posR2 >> 15;
+        v2 a = vpair(vl(V(line[iL])), vr(V(line[iR])));
+        v2 b = vpair(vl(V(line[(iL + 1) & ECHO_MASK])), vr(V(line[(iR + 1) & ECHO_MASK])));
+        v2 f = vpair((int32_t)(posL2 & 0x7fffu), (int32_t)(posR2 & 0x7fffu));
+        v2 t = vadd(a, vmul(vsub(b, a), f));
+        v2 u = vlimit(vadd(vmul(x, vsplat(vl(sf))), vmul(t, vsplat(vr(sf)))), kl);
+        *wp++ = W(u);
+        sf = vadd(sf, sfd);
+        *yp++ = vadd(vmul(x, g), vmul(t, g));
+    }
+    ms->sf = W(sf);
+#endif
+}
+
+/* Silent-tap segment for modulation (startup & transition runs, preserving chorus lp decay). */
+static __attribute__((noinline)) void mod_silent_asm(ModState *ms, uint32_t n, int alt)
+{
+    if (!n) return;
+#if defined(__bfin__)
+#define MOD_SIL_CLOBBERS "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "P0", "P1", "P2", "LC1", "LT1", "LB1", "CC", "memory"
+    if (!alt) {
+        __asm__ volatile(
+            "P0 = [%[ms] + 0x0c];\n\t"
+            "P1 = [%[ms] + 0x10];\n\t"
+            "P2 = [%[ms] + 0x14];\n\t"
+            "R5 = [%[ms] + 0x28];\n\t"
+            "R4 = [%[ms] + 0x04];\n\t"
+            "R7 = [%[ms] + 0x2c];\n\t"
+            "R6 = [%[ms] + 0x30];\n\t"
+            "R3 = 0;\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R2 = [P0++];\n\t"
+            "R0 = R3 -|- R6 (S);\n\t"
+            "R0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n\t"
+            "R6 = R6 +|+ R0 (S);\n\t"
+            "R0.H = R2.H * R7.H, R0.L = R2.L * R7.H (T);\n\t"
+            "R1.H = R6.H * R7.H, R1.L = R6.L * R7.H (T);\n\t"
+            "R0 = R0 +|+ R1 (S);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n"
+            "2: R5 = R5 +|+ R4 (S) || [P2++] = R2 || NOP;\n\t"
+            "[%[ms] + 0x28] = R5;\n\t"
+            "[%[ms] + 0x30] = R6;"
+            : : [ms] "a"(ms), [n] "a"(n) : MOD_SIL_CLOBBERS);
+    } else {
+        __asm__ volatile(
+            "P0 = [%[ms] + 0x0c];\n\t"
+            "P1 = [%[ms] + 0x10];\n\t"
+            "P2 = [%[ms] + 0x14];\n\t"
+            "R5 = [%[ms] + 0x28];\n\t"
+            "R6 = [%[ms] + 0x04];\n\t"
+            "R7 = [%[ms] + 0x2c];\n\t"
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: R2 = [P0++];\n\t"
+            "R0.H = R2.H * R7.H, R0.L = R2.L * R7.H (T);\n\t"
+            "R2.H = R2.H * R5.L, R2.L = R2.L * R5.L (T) || [P1++] = R0 || NOP;\n\t"
+            "R1.H = R2.H * R2.H, R1.L = R2.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R2.H, R1.L = R1.L * R2.L (T);\n\t"
+            "R1.H = R1.H * R7.L, R1.L = R1.L * R7.L (T);\n\t"
+            "R2 = R2 -|- R1 (S);\n"
+            "2: R5 = R5 +|+ R6 (S) || [P2++] = R2 || NOP;\n\t"
+            "[%[ms] + 0x28] = R5;"
+            : : [ms] "a"(ms), [n] "a"(n) : MOD_SIL_CLOBBERS);
+    }
+#undef MOD_SIL_CLOBBERS
+#else
+    const v2 *xp = ms->x;
+    v2 *yp = ms->y, sf = V(ms->sf), sfd = V(ms->sfd), lp = V(ms->lp);
+    v2 g = vsplat(vr(V(ms->gk))), kl = vsplat(vl(V(ms->gk))), z = vsplat(0);
+    uint32_t *wp = ms->wp;
+    for (uint32_t i = 0; i < n; i++) {
+        v2 x = *xp++, u = vmul(x, vsplat(vl(sf)));
+        if (alt) u = vlimit(u, kl);
+        *wp++ = W(u);
+        sf = vadd(sf, sfd);
+        v2 t = z;
+        if (!alt) t = lp = vadd(lp, vmul(vsub(z, lp), kl));
+        *yp++ = vadd(vmul(x, g), vmul(t, g));
+    }
+    ms->sf = W(sf);
+    ms->lp = W(lp);
+#endif
+}
+#if defined(__bfin__)
+#undef MOD_CLOBBERS
+#undef MOD_TAP_PRE
+#undef MOD_TAP_BODY
+#endif
+
+/* Rare wrap-around segment for modulation (~1 in 2048 blocks). */
+static ECHO_OS void mod_wrap_c(ModState *ms, uint32_t n, int alt)
+{
+    uint32_t *line = ms->line, wi = (uint32_t)(ms->wp - line);
+    uint32_t posL2 = ms->posL2, stepL2 = ms->stepL2, posR2 = ms->posR2, stepR2 = ms->stepR2;
+    const v2 *xp = ms->x;
+    v2 *yp = ms->y, sf = V(ms->sf), sfd = V(ms->sfd), lp = V(ms->lp);
+    v2 g = vsplat(vr(V(ms->gk))), kl = vsplat(vl(V(ms->gk)));
+    for (uint32_t i = 0; i < n; i++, wi = (wi + 1) & ECHO_MASK, posL2 += stepL2, posR2 += stepR2) {
+        v2 x = *xp++;
+        uint32_t iL = posL2 >> 15, iR = posR2 >> 15;
+        v2 a = vpair(vl(V(line[iL])), vr(V(line[iR])));
+        v2 b = vpair(vl(V(line[(iL + 1) & ECHO_MASK])), vr(V(line[(iR + 1) & ECHO_MASK])));
+        v2 f = vpair((int32_t)(posL2 & 0x7fffu), (int32_t)(posR2 & 0x7fffu));
+        v2 t = vadd(a, vmul(vsub(b, a), f));
+        v2 u = vmul(x, vsplat(vl(sf)));
+        if (alt) u = vlimit(vadd(u, vmul(t, vsplat(vr(sf)))), kl);
+        line[wi] = W(u);
+        sf = vadd(sf, sfd);
+        if (!alt) t = lp = vadd(lp, vmul(vsub(t, lp), kl));
+        *yp++ = vadd(vmul(x, g), vmul(t, g));
+    }
+    ms->sf = W(sf);
+    ms->lp = W(lp);
+}
+
+static ECHO_OS void mod_run_one(ModState *ms, uint32_t n, uint32_t *wip, uint32_t dlim, int alt, int silent)
+{
+    uint32_t wi = *wip;
+    while (n) {
+        uint32_t m = n < ECHO - wi ? n : ECHO - wi;
+        if (silent) mod_silent_asm(ms, m, alt);
+        else if (wi < dlim || wi > ECHO - m - 1u) mod_wrap_c(ms, m, alt);
+        else if (alt) mod_flanger_asm(ms, m);
+        else mod_chorus_asm(ms, m);
+        n -= m;
+        ms->x += m;
+        ms->y += m;
+        wi = (wi + m) & ECHO_MASK;
+        ms->wp = ms->line + wi;
+        ms->posL2 += ms->stepL2 * m;
+        ms->posR2 += ms->stepR2 * m;
+    }
+    *wip = wi;
+}
+
+/* Rare modulation startup/transition/wrap block: 3-arg entry so mod_render/mod_chorus stay small & low-stack. */
+static ECHO_OS void mod_partial(ModState *ms, const State *s, int alt)
+{
+    uint32_t w = s->epos, wi = w & ECHO_MASK, ef = s->efill;
+    int32_t dl = (int32_t)(((w << 15) - ms->posL2) >> 1), dr = (int32_t)(((w << 15) - ms->posR2) >> 1);
+    int32_t ddl = UNITY - ((int32_t)ms->stepL2 >> 1), ddr = UNITY - ((int32_t)ms->stepR2 >> 1);
+    int32_t l_end = dl + 63 * ddl, r_end = dr + 63 * ddr;
+    int32_t lo_l = dl < l_end ? dl : l_end, lo_r = dr < r_end ? dr : r_end, lo = lo_l > lo_r ? lo_l : lo_r;
+    if ((uint32_t)(lo >> FRAC) + 2 > ef + BLOCK - 1 && wi <= ECHO - BLOCK) {
+        mod_silent_asm(ms, BLOCK, alt);
+        return;
+    }
+    int32_t hi_l = dl > l_end ? dl : l_end, hi_r = dr > r_end ? dr : r_end, hi = hi_l > hi_r ? hi_l : hi_r;
+    /* When ef <= wi and wi doesn't wrap in this block, every valid sample has d <= ef+i <= wi+i so taps never wrap below 0. */
+    uint32_t dlim = (ef <= wi && wi <= ECHO - BLOCK) ? 0u : (uint32_t)(hi >> FRAC) + 2u;
+    if (ddl < UNITY && ddr < UNITY) {
+        uint32_t on = 0;
+        for (uint32_t step = 32; step; step >>= 1) {
+            uint32_t m = on + step;
+            int32_t tl = dl + (int32_t)m * ddl, tr = dr + (int32_t)m * ddr;
+            if ((uint32_t)((tl > tr ? tl : tr) >> FRAC) + 2 > ef + m) on = m;
+        }
+        int32_t tl = dl + (int32_t)on * ddl, tr = dr + (int32_t)on * ddr;
+        if ((uint32_t)((tl > tr ? tl : tr) >> FRAC) + 2 > ef + on) on++;
+        if (on > 0) mod_run_one(ms, on, &wi, dlim, alt, 1);
+        if (on < BLOCK) mod_run_one(ms, BLOCK - on, &wi, dlim, alt, 0);
+        return;
+    }
+    int32_t tl = dl, tr = dr;
+    for (uint32_t done = 0; done < BLOCK;) {
+        int v = (uint32_t)((tl > tr ? tl : tr) >> FRAC) + 2 <= ef + done;
+        uint32_t n = 1;
+        int32_t nl = tl + ddl, nr = tr + ddr;
+        while (done + n < BLOCK && (((uint32_t)((nl > nr ? nl : nr) >> FRAC) + 2 <= ef + done + n) == v)) {
+            nl += ddl;
+            nr += ddr;
+            n++;
+        }
+        mod_run_one(ms, n, &wi, dlim, alt, !v);
+        tl = nl;
+        tr = nr;
+        done += n;
+    }
+}
+
+static __attribute__((noinline, cold)) void mod_switch(State *s, const Ctx *c, int alt)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    int alt = c->b2 >= 0;
-    if (alt != e->alt) {                                     /* across the centre: switch once unheard */
-        if (c->dry) {
-            e->alt = (uint8_t)alt;
-            e->d[0] = e->d[1] = 0;
-            e->fb = 0;
-            e->lp = 0;
-        }
-        s->dip = !c->dry;
-    } else {
-        s->dip = 0;
+    if (c->dry) {
+        e->alt = (uint8_t)alt;
+        e->d[0] = e->d[1] = 0;
+        e->fb = 0;
+        e->lp = 0;
     }
-    uint32_t inc = opz_mul_u32_shr16(4870, opz_exp2_q16(opz_mul_q31(c->q1, RATE_OCT)));   /* 0.05 .. 10 Hz */
-    int32_t centre, depth, fb = 0, df;
-    if (!e->alt) {                                           /* chorus: a bend of dev at the rate: dev / (4 f) deep */
-        int32_t dev = CH_DEV + opz_mul_q31(c->b2 < 0 ? -c->b2 : 0, CH_DEEP - CH_DEV);
-        centre = CH_CENTRE;
-        depth = (int32_t)(opz_mul_u32_shr16((uint32_t)dev, opz_div_one_by(inc)) >> 2);
-        if (depth > CH_DMAX) depth = CH_DMAX;
-    } else {                                                 /* flanger: 3 ms, swept 2.8 ms, feedback to 90 % */
-        centre = 132 << FRAC;
-        depth = 123 << FRAC;
-        fb = mul15((c->b2 > 0 ? c->b2 : 0) >> 16, 29491);
-    }
-    int32_t f = fb_ramp(&e->fb, fb * 65536, &df);
-    v2 k = vsplat(fb >> 2);
+    s->dip = !c->dry;
+}
+
+static ECHO_OS ECHO_ALIGN32 void mod_chorus(State *s, const Ctx *c, v2 *y)
+{
+    __typeof__(s->fx.ec) *e = &s->fx.ec;
+    uint32_t inc = echo_mod_inc(c->q1);
+    int32_t dev = CH_DEV + opz_mul_q31(c->b2 < 0 ? -c->b2 : 0, CH_DEEP - CH_DEV), df;
+    int32_t depth = (int32_t)(opz_mul_u32_shr16((uint32_t)dev, echo_div_one_by(inc)) >> 2);
+    if (depth > CH_DMAX) depth = CH_DMAX;
+    fb_ramp(&e->fb, 0, &df);
     e->lfo += inc * BLOCK;
-    int32_t dl = e->d[0] ? e->d[0] : centre, dr = e->d[1] ? e->d[1] : centre;
-    int32_t l1, r1;
-    if (!e->alt) {                                           /* the chorus: a triangle, the sides in antiphase */
-        int32_t sw = opz_mul_q31((fract32)((tri(e->lfo) - 16384) * 131072), depth);
-        l1 = centre + sw;
-        r1 = centre - sw;
-    } else {
-        l1 = centre + opz_mul_q31(opz_sine(e->lfo), depth);
-        r1 = centre + opz_mul_q31(opz_sine(e->lfo + 0x40000000u), depth);
-    }
+    int32_t dl = e->d[0] ? e->d[0] : CH_CENTRE, dr = e->d[1] ? e->d[1] : CH_CENTRE;
+    int32_t sw = opz_mul_q31((fract32)((tri(e->lfo) - 16384) * 131072), depth);
+    int32_t l1 = CH_CENTRE + sw, r1 = CH_CENTRE - sw;
     int32_t ddl = (l1 - dl) >> 6, ddr = (r1 - dr) >> 6;
-    int ok = all_valid(s, dl > dr ? dl : dr, l1 > r1 ? l1 : r1), ramp = send_step(s) != 0;
-    if (!ok || ramp) {
-        if (e->alt) mod_loop(s, c, y, dl, ddl, dr, ddr, f, df, k, 1, 0, 1);
-        else mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, k, 0, 0, 1);
-    } else if (e->alt) {
-        mod_loop(s, c, y, dl, ddl, dr, ddr, f, df, k, 1, 1, 0);
-    } else {
-        mod_loop(s, c, y, dl, ddl, dr, ddr, 0, 0, k, 0, 1, 0);
-    }
+    int32_t send = e->send, ds = send_step(s);
+    uint32_t *line = s->mem->echo, w = s->epos, wi = w & ECHO_MASK, ef = s->efill;
+    int32_t d0 = dl > dr ? dl : dr, d1 = l1 > r1 ? l1 : r1;
+    uint32_t dlim = (uint32_t)((d0 > d1 ? d0 : d1) >> FRAC) + 2u;
+    ModState ms;
+    ms.line = line;
+    ms.x = c->x;
+    ms.y = y;
+    ms.wp = line + wi;
+    ms.posL2 = ((w << FRAC) - (uint32_t)dl) << 1;
+    ms.stepL2 = (uint32_t)(UNITY - ddl) << 1;
+    ms.posR2 = ((w << FRAC) - (uint32_t)dr) << 1;
+    ms.stepR2 = (uint32_t)(UNITY - ddr) << 1;
+    ms.sf = vpack16(send, 0);
+    ms.sfd = vpack16(ds, 0);
+    ms.gk = vpack16(0x5000, 11469);
+    ms.lp = e->lp;
+    if ((ef < wi ? ef : wi) >= dlim && !((wi + BLOCK) >> 17)) mod_chorus_asm(&ms, BLOCK);
+    else mod_partial(&ms, s, 0);
+    e->send = send + ds * BLOCK;
+    e->lp = ms.lp;
     e->d[0] = l1;
     e->d[1] = r1;
 }
 
-/* The reverse delay's n frames into the line (the input and the reversed repeats r, in y, half scale), y the output
- * (half scale: the signal at dv, stepping by dd, the repeats at half its level). */
-static inline __attribute__((always_inline)) uint32_t revdelay_write(uint32_t *line, uint32_t w, const v2 *x, v2 *y,
-                                                                     uint32_t n, v2 *svp, v2 sd, v2 *fvp, v2 fd,
-                                                                     v2 *lpp, int32_t *ppp, int32_t dp, v2 kv,
-                                                                     v2 *dvp, v2 dd, const int pong)
-{
-    int32_t pp = *ppp;
-    uint32_t pk = 0;
-    v2 lp = *lpp, k = vsplat(0x5000), dv = *dvp, sv = *svp, fv = *fvp;
-    while (n) {                                              /* runs that never wrap the line */
-        uint32_t wi = w & ECHO_MASK, m = n < ECHO - wi ? n : ECHO - wi;
-        uint32_t *wp = line + wi;
-        for (const v2 *end = x + m; x < end; pp += dp) {
-            v2 r = *y;
-            if (pong != 1) lp = vadd(lp, vmul(vsub(r, lp), k));   /* the repeats darken (the dark side) */
-            *wp++ = W(vlimit(echo_in(*x, lp, r, sv, fv, pp, pong), kv));
-            *y++ = vadd(vmul(*x++, dv), vhalf(r));
-            dv = vadd(dv, dd);
-            sv = vadd(sv, sd);
-            fv = vadd(fv, fd);
-            pk |= W(vabs(r));
-        }
-        w += m;
-        n -= m;
-    }
-    *svp = sv;
-    *fvp = fv;
-    *ppp = pp;
-    *lpp = lp;
-    *dvp = dv;
-    return pk;
-}
-
-/* The reverse delay's still n frames (nothing ramping, no glide), as delay_run with the repeats r in y. */
-static inline __attribute__((always_inline)) void revdelay_run(uint32_t *wp, const v2 *x, v2 *y, uint32_t n, v2 *lpp,
-                                                               v2 sv, v2 fv, v2 dv, v2 kv, uint32_t *pkp,
-                                                               const int pong, const int lim, const int peak)
-{
-    v2 lp = *lpp, k = vsplat(0x5000);
-    uint32_t pk = *pkp;
-    for (const v2 *end = x + n; x < end;) {
-        v2 r = *y;
-        if (pong != 1) lp = vadd(lp, vmul(vsub(r, lp), k));
-        v2 u = echo_in(*x, lp, r, sv, fv, 0, pong);
-        *wp++ = W(lim ? vlimit(u, kv) : u);
-        *y++ = vadd(vmul(*x++, dv), vhalf(r));
-        if (peak) pk |= W(vabs(r));
-    }
-    *lpp = lp;
-    *pkp = pk;
-}
-
-static __attribute__((noinline)) uint32_t revdelay_fast(uint32_t *line, uint32_t w, const v2 *x, v2 *y, uint32_t n,
-                                                        v2 *lpp, v2 sv, v2 fv, v2 dv, v2 kv, int pong, int lim,
-                                                        int peak)
-{
-    uint32_t pk = 0;
-    while (n) {                                              /* runs that never wrap the line */
-        uint32_t wi = w & ECHO_MASK, m = n < ECHO - wi ? n : ECHO - wi;
-        uint32_t *wp = line + wi;
-        int v = (pong ? 4 : 0) + (lim ? 2 : 0) + (peak ? 1 : 0);
-        switch (v) {
-        case 0: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 0, 0, 0); break;
-        case 1: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 0, 0, 1); break;
-        case 2: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 0, 1, 0); break;
-        case 3: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 0, 1, 1); break;
-        case 4: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 1, 0, 0); break;
-        case 5: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 1, 0, 1); break;
-        case 6: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 1, 1, 0); break;
-        default: revdelay_run(wp, x, y, m, lpp, sv, fv, dv, kv, &pk, 1, 1, 1); break;
-        }
-        x += m;
-        y += m;
-        w += m;
-        n -= m;
-    }
-    return pk;
-}
-
-/* Reverse delay: two grains read the line backwards from its newest frame, a chunk (P1) each, half a chunk apart; P2
- * as the delay's: a single reversed echo at the centre, more feedback to either side (darker to the left, ping-pong to
- * the right), then only the reversed repeats. */
-static void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+static ECHO_OS ECHO_ALIGN32 void mod_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.ec) *e = &s->fx.ec;
-    uint32_t *line = s->mem->echo, pk = 0;
-    uint32_t len = ticks(c, ZONE(k_revdelay, c->p1b));
-    if (len > ECHO / 2) len = ECHO / 2;
-    int32_t send = e->send, ds = send_step(s), df, pp = e->pp, dp = 0, fq, dq;
-    echo_side(c, &fq, &dq);
-    int32_t f = fb_ramp(&e->fb, fq * 65536, &df);
-    int pong = (c->b2 > 0) != (pp == Q15) ? 2 : c->b2 > 0;
-    if (pong == 2) dp = ((pp ? 0 : Q15) - pp) >> 6;
-    int32_t kl = mul15(fq, FB_LIMIT);
-    v2 lp = V(e->lp), kv = vsplat(kl), dv, dd;
-    v2 sv = vsplat(send >> 1), sd = vsplat(ds >> 1), fv = vsplat(f >> 16), fd = vsplat(df >> 16);
-    int dq0 = e->dq;
-    echo_mix(s, dq, &dv, &dd);
-    int still = pong != 2 && !(ds >> 1) && !(df >> 16) && dq0 == e->dq, tail = s->mode != M_ON;
-    for (uint32_t done = 0; done < BLOCK;) {
-        int first = e->g[0].left <= 0 && e->g[1].left <= 0;
-        for (int gi = 0; gi < 2; gi++) {
-            Grain *g = &e->g[gi];
-            if (g->left > 0) continue;
-            grain_set(g, (s->epos - 1) << FRAC, -UNITY, len, s->efill >= len + 2 ? Q15 : 0);
-            if (gi && first) grain_stagger(g);               /* the first pair: half a chunk apart */
+    int alt = c->b2 >= 0;
+    if (__builtin_expect(alt != e->alt, 0)) mod_switch(s, c, alt);
+    else s->dip = 0;
+    if (__builtin_expect(!e->alt, 0)) {
+        mod_chorus(s, c, y);
+    } else {
+        uint32_t ph;
+        int32_t l1, r1;
+        echo_flanger_lfo(c->q1, e->lfo, &ph, &l1, &r1);
+        e->lfo = ph;
+        int32_t fb = mul15((c->b2 > 0 ? c->b2 : 0) >> 16, 29491), df;
+        int32_t f = fb_ramp(&e->fb, fb * 65536, &df);
+        int32_t dl = e->d[0] ? e->d[0] : (132 << FRAC), dr = e->d[1] ? e->d[1] : (132 << FRAC);
+        int32_t ddl = (l1 - dl) >> 6, ddr = (r1 - dr) >> 6;
+        int32_t send = e->send, ds = send_step(s);
+        uint32_t *line = s->mem->echo, w = s->epos, wi = w & ECHO_MASK, ef = s->efill;
+        int32_t d0 = dl > dr ? dl : dr, d1 = l1 > r1 ? l1 : r1;
+        uint32_t dlim = (uint32_t)((d0 > d1 ? d0 : d1) >> FRAC) + 2u;
+        ModState ms;
+        ms.line = line;
+        ms.x = c->x;
+        ms.y = y;
+        ms.wp = line + wi;
+        ms.posL2 = ((w << FRAC) - (uint32_t)dl) << 1;
+        ms.stepL2 = (uint32_t)(UNITY - ddl) << 1;
+        ms.posR2 = ((w << FRAC) - (uint32_t)dr) << 1;
+        ms.stepR2 = (uint32_t)(UNITY - ddr) << 1;
+        ms.sf = vpack16(send, f >> 16);
+        ms.sfd = vpack16(ds, df >> 16);
+        ms.gk = vpack16(fb >> 2, 11469);
+        if (__builtin_expect((ef < wi ? ef : wi) >= dlim && !((wi + BLOCK) >> 17), 1)) mod_flanger_asm(&ms, BLOCK);
+        else mod_partial(&ms, s, 1);
+        e->send = send + ds * BLOCK;
+        e->d[0] = l1;
+        e->d[1] = r1;
+    }
+}
+
+typedef struct RevGrainState {
+    uint32_t *line;   /* +0x00 */
+    v2 *y;            /* +0x04 */
+    uint32_t *p0;     /* +0x08 */
+    uint32_t *p1;     /* +0x0c */
+    uint32_t ph0;     /* +0x10 */
+    uint32_t ph1;     /* +0x14 */
+    uint32_t inc0;    /* +0x18 */
+    uint32_t inc1;    /* +0x1c */
+    uint32_t amps;    /* +0x20: amp1.H | amp0.L */
+} RevGrainState;
+
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(RevGrainState, line) == 0x00, "RevGrainState.line");
+_Static_assert(__builtin_offsetof(RevGrainState, y) == 0x04, "RevGrainState.y");
+_Static_assert(__builtin_offsetof(RevGrainState, p0) == 0x08, "RevGrainState.p0");
+_Static_assert(__builtin_offsetof(RevGrainState, p1) == 0x0c, "RevGrainState.p1");
+_Static_assert(__builtin_offsetof(RevGrainState, ph0) == 0x10, "RevGrainState.ph0");
+_Static_assert(__builtin_offsetof(RevGrainState, ph1) == 0x14, "RevGrainState.ph1");
+_Static_assert(__builtin_offsetof(RevGrainState, inc0) == 0x18, "RevGrainState.inc0");
+_Static_assert(__builtin_offsetof(RevGrainState, inc1) == 0x1c, "RevGrainState.inc1");
+_Static_assert(__builtin_offsetof(RevGrainState, amps) == 0x20, "RevGrainState.amps");
+#endif
+
+/* Both backwards whole-frame triangle grains of reverse delay in one pass, with circular buffers I0/I1. */
+static __attribute__((noinline)) void revdelay_grains_asm(Grain *g, uint32_t *line, v2 *y, uint32_t n)
+{
+    if (!n) return;
+    RevGrainState rg;
+    rg.line = line;
+    rg.y = y;
+    rg.p0 = line + ((g[0].pos >> FRAC) & ECHO_MASK);
+    rg.p1 = line + ((g[1].pos >> FRAC) & ECHO_MASK);
+    rg.ph0 = g[0].ph;
+    rg.ph1 = g[1].ph;
+    rg.inc0 = g[0].inc;
+    rg.inc1 = g[1].inc;
+    rg.amps = W(vpair(g[0].amp, g[1].amp));
+#if defined(__bfin__)
+    __asm__ volatile(
+        "R0 = [%[rg] + 0x00]; B0 = R0; B1 = R0;\n\t"
+        "R1.H = 0x8; R1.L = 0x0; L0 = R1; L1 = R1;\n\t"
+        "P0 = [%[rg] + 0x04];\n\t"
+        "R0 = [%[rg] + 0x08]; I0 = R0;\n\t"
+        "R0 = [%[rg] + 0x0c]; I1 = R0;\n\t"
+        "R4 = [%[rg] + 0x10];\n\t"
+        "R5 = [%[rg] + 0x14];\n\t"
+        "R0 = [%[rg] + 0x18]; M0 = R0;\n\t"
+        "R0 = [%[rg] + 0x1c]; M1 = R0;\n\t"
+        "R6 = [%[rg] + 0x20];\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: R0 = R4 >>> 31 || NOP || R2 = [I0--];\n\t"
+        "R0 = R0 ^ R4;\n\t"
+        "R0 = R0 >> 16;\n\t"
+        "R0 = R0.L * R6.L || NOP || R3 = [I1--];\n\t"
+        "R2.H = R2.H * R0.H, R2.L = R2.L * R0.H (T);\n\t"
+        "R1 = R5 >>> 31;\n\t"
+        "R1 = R1 ^ R5;\n\t"
+        "R1 = R1 >> 16;\n\t"
+        "R1 = R1.L * R6.H;\n\t"
+        "R3.H = R3.H * R1.H, R3.L = R3.L * R1.H (T);\n\t"
+        "R2 = R2 +|+ R3 (S);\n\t"
+        "R0 = M0;\n\t"
+        "R4 = R4 + R0 (NS) || [P0++] = R2 || NOP;\n\t"
+        "R1 = M1;\n"
+        "2: R5 = R5 + R1 (NS);\n\t"
+        "L0 = 0; L1 = 0;\n\t"
+        "[%[rg] + 0x10] = R4;\n\t"
+        "[%[rg] + 0x14] = R5;"
+        : : [rg] "a"(&rg), [n] "a"(n)
+        : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "P0", "I0", "I1", "B0", "B1", "L0", "L1", "M0", "M1",
+          "LC1", "LT1", "LB1", "CC", "memory");
+    g[0].ph = rg.ph0;
+    g[1].ph = rg.ph1;
+    g[0].pos = (((g[0].pos >> FRAC) - n) & ECHO_MASK) << FRAC;
+    g[1].pos = (((g[1].pos >> FRAC) - n) & ECHO_MASK) << FRAC;
+#else
+    uint32_t i0 = (g[0].pos >> FRAC) & ECHO_MASK, i1 = (g[1].pos >> FRAC) & ECHO_MASK;
+    uint32_t ph0 = g[0].ph, ph1 = g[1].ph, inc0 = g[0].inc, inc1 = g[1].inc;
+    int32_t a0 = g[0].amp, a1 = g[1].amp;
+    for (uint32_t i = 0; i < n; i++, i0 = (i0 - 1) & ECHO_MASK, i1 = (i1 - 1) & ECHO_MASK, ph0 += inc0, ph1 += inc1) {
+        v2 s0 = vmul(V(line[i0]), vsplat(mul15(tri(ph0), a0)));
+        v2 s1 = vmul(V(line[i1]), vsplat(mul15(tri(ph1), a1)));
+        y[i] = vadd(s0, s1);
+    }
+    g[0].pos = i0 << FRAC;
+    g[1].pos = i1 << FRAC;
+    g[0].ph = ph0;
+    g[1].ph = ph1;
+#endif
+}
+
+/* Spawn expired reverse-delay grain(s); skip echo_div_one_by while silent (amp == 0 never reads inc/ph). */
+static ECHO_OS void revdelay_spawn(State *s, uint32_t len)
+{
+    Grain *gs = s->fx.ec.g;
+    int32_t amp = s->efill >= len + 2 ? Q15 : 0;
+    uint32_t inc = amp ? echo_div_one_by(len) << 1 : 0;
+    int first = gs[0].left <= 0 && gs[1].left <= 0;
+    for (int gi = 0; gi < 2; gi++) {
+        Grain *g = &gs[gi];
+        if (g->left > 0) continue;
+        g->pos = (s->epos - 1) << FRAC;
+        g->rate = -UNITY;
+        g->ph = 0;
+        g->inc = inc;
+        g->left = (int32_t)len;
+        g->amp = amp;
+        if (gi && first) {
+            int32_t half = g->left >> 1;
+            g->pos += (uint32_t)((-2 * UNITY) * half);
+            g->ph = 0x80000000u;
+            g->left -= half;
         }
+    }
+}
+
+/* Active/general reverse-delay path (out of revdelay_render so Block 0 stays tiny). */
+static ECHO_OS void revdelay_active(State *s, const Ctx *c, v2 *y, uint32_t len, uint32_t *peak)
+{
+    __typeof__(s->fx.ec) *e = &s->fx.ec;
+    uint32_t *line = s->mem->echo;
+    int32_t send = e->send, ds = send_step(s), df, fq, dq;
+    echo_side(c, &fq, &dq);
+    int32_t f = fb_ramp(&e->fb, fq * 65536, &df), kl = mul15(fq, FB_LIMIT);
+    int pong = (c->b2 > 0) != (e->pp == Q15) ? 2 : c->b2 > 0;
+    int32_t dq0 = e->dq, dq1 = s->mode == M_ON ? ((dq >> 1) + 32) & ~63 : DRY_FULL, dd = (dq1 - dq0) >> 6;
+    int still = pong != 2 && !(ds >> 1) && !(df >> 16) && dq0 == dq1;
+    e->send = send + ds * BLOCK;
+    e->dq = dq1;
+
+    EchoState st;
+    st.lp = e->lp;
+    st.sf = W(vpair(send >> 1, f >> 16));
+    st.sfd = W(vpair(ds >> 1, df >> 16));
+    st.dg = W(vpair(dq0, 0));
+    st.dgd = W(vpair(dd, 0));
+    st.kp = W(vpair(kl, 0x5000));
+    st.pp = e->pp;
+    st.dp = pong == 2 ? ((e->pp ? 0 : Q15) - e->pp) >> 6 : 0;
+    st.pk = 0;
+
+    for (uint32_t done = 0; done < BLOCK;) {
+        if (e->g[0].left <= 0 || e->g[1].left <= 0) revdelay_spawn(s, len);
         uint32_t n = BLOCK - done;
         if (n > (uint32_t)e->g[0].left) n = (uint32_t)e->g[0].left;
         if (n > (uint32_t)e->g[1].left) n = (uint32_t)e->g[1].left;
-        grains_run(e->g, line, ECHO_MASK, y + done, n);
-        uint32_t w = s->epos;
-        if (still) pk |= revdelay_fast(line, w, c->x + done, y + done, n, &lp, sv, fv, dv, kv, pong, kl != 0, tail);
-        else if (pong == 0)
-            pk |= revdelay_write(line, w, c->x + done, y + done, n, &sv, sd, &fv, fd, &lp, &pp, dp, kv, &dv, dd, 0);
-        else if (pong == 1)
-            pk |= revdelay_write(line, w, c->x + done, y + done, n, &sv, sd, &fv, fd, &lp, &pp, dp, kv, &dv, dd, 1);
-        else
-            pk |= revdelay_write(line, w, c->x + done, y + done, n, &sv, sd, &fv, fd, &lp, &pp, dp, kv, &dv, dd, 2);
-        w += n;
+        int quiet_g = !e->g[0].amp && !e->g[1].amp;
+        if (!quiet_g) revdelay_grains_asm(e->g, line, y + done, n);
+        uint32_t w = s->epos, rem = n, off = 0;
+        while (rem) {
+            uint32_t wi = w & ECHO_MASK, m = rem < ECHO - wi ? rem : ECHO - wi;
+            st.x = c->x + done + off;
+            st.y = y + done + off;
+            st.r0 = quiet_g ? k_silent : (const uint32_t *)(y + done + off);
+            st.r1 = k_silent;
+            st.wp = line + wi;
+            if (still) echo_seg_still(&st, m, pong);
+            else echo_seg_move(&st, m, pong);
+            w += m;
+            off += m;
+            rem -= m;
+        }
         s->epos = w;
         s->efill = s->efill + n < ECHO ? s->efill + n : ECHO;
         e->g[0].left -= (int32_t)n;
         e->g[1].left -= (int32_t)n;
         done += n;
     }
-    e->send = send + ds * BLOCK;
-    e->lp = W(lp);
-    if (pong == 2) e->pp = pp > Q15 / 2 ? Q15 : 0;
+    e->lp = st.lp;
+    if (pong == 2) e->pp = st.pp > Q15 / 2 ? Q15 : 0;
     e->span = 2 * len;
-    *peak = pk << 1;
+    *peak = st.pk << 1;
+}
+
+/* Reverse delay: two grains read the line backwards from its newest frame, a chunk (P1) each, half a chunk apart; P2
+ * as the delay's: a single reversed echo at the centre, more feedback to either side (darker to the left, ping-pong to
+ * the right), then only the reversed repeats. */
+static __attribute__((noinline)) void revdelay_render(State *s, const Ctx *c, v2 *y, uint32_t *peak)
+{
+    __typeof__(s->fx.ec) *e = &s->fx.ec;
+    uint32_t len = ticks(c, ZONE(k_revdelay, c->p1b));
+    if (len > ECHO / 2) len = ECHO / 2;
+    if (s->efill < len + 2 && !e->g[0].amp && !e->g[1].amp && !e->lp && len >= 2 * BLOCK &&
+        (e->g[0].left <= 0 || e->g[0].left >= BLOCK) && (e->g[1].left <= 0 || e->g[1].left >= BLOCK) &&
+        (s->epos & ECHO_MASK) <= ECHO - BLOCK) {
+        if (e->g[0].left <= 0 && e->g[1].left <= 0) {
+            e->g[0].left = (int32_t)len;
+            e->g[1].left = (int32_t)(len - (len >> 1));
+        } else {
+            if (e->g[0].left <= 0) e->g[0].left = (int32_t)len;
+            if (e->g[1].left <= 0) e->g[1].left = (int32_t)len;
+        }
+        echo_silent_block(s, c, y);
+        s->epos += BLOCK;
+        s->efill = s->efill + BLOCK < ECHO ? s->efill + BLOCK : ECHO;
+        e->g[0].left -= BLOCK;
+        e->g[1].left -= BLOCK;
+        e->span = 2 * len;
+        *peak = 0;
+        return;
+    }
+    revdelay_active(s, c, y, len, peak);
 }
 
 /* ---- processors ---------------------------------------------------------------------------------------------- */
@@ -1483,7 +3514,7 @@ static inline __attribute__((always_inline)) const v2 *gate_run(const v2 *x, v2 
     return x;
 }
 
-static void gater_render(State *s, const Ctx *c, v2 *y)
+static __attribute__((noinline)) void gater_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.gt) *g = &s->fx.gt;
     int zone = (c->p1b * 10) >> 8;
@@ -1536,7 +3567,7 @@ static void gater_render(State *s, const Ctx *c, v2 *y)
 }
 
 /* Tremolo (P2 left) into auto-pan (P2 right), half each at the centre; the gains glide across the block. */
-static void tremolo_render(State *s, const Ctx *c, v2 *y)
+static __attribute__((noinline)) void tremolo_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.tr) *tr = &s->fx.tr;
     tr->phase += inc_of(ticks(c, ZONE(k_trem, c->p1b))) * BLOCK;
@@ -1551,58 +3582,161 @@ static void tremolo_render(State *s, const Ctx *c, v2 *y)
     tr->g[1] = gr;
 }
 
-/* log2(x) in octaves, Q16, for x >= 2: its mantissa through a cubic, within 0.0013 octave (0.008 dB). */
-static int32_t log2_q16(uint32_t x)
+#if defined(__bfin__)
+#define DIST_S0  __attribute__((noinline, optimize("Os"), section(".text.z_dist0")))
+#define DIST_S0A __attribute__((noinline, optimize("Os"), section(".text.z_dist0"), aligned(32)))
+#define DIST_SEC __attribute__((noinline, optimize("Os"), section(".text.z_dist")))
+#define DIST_ALN __attribute__((noinline, optimize("Os"), section(".text.z_dist"), aligned(32)))
+#define DIST_HOT __attribute__((noinline, section(".text.z_dist"), aligned(32)))
+#define LOFI_SEC __attribute__((noinline, optimize("Os"), section(".text.z_lofi")))
+#else
+#define DIST_S0  __attribute__((noinline))
+#define DIST_S0A __attribute__((noinline))
+#define DIST_SEC __attribute__((noinline))
+#define DIST_ALN __attribute__((noinline))
+#define DIST_HOT __attribute__((noinline))
+#define LOFI_SEC __attribute__((noinline))
+#endif
+
+/* Always-inlined 32 x 16 multiply (keeps -Os from emitting CALL _mul_coef). */
+static inline __attribute__((always_inline)) fract32 dmul_coef(fract32 a, fract32 d)
 {
+#if defined(__bfin__)
+    fract32 r;
+    __asm__("A1 = %1.H * %2.L (M), A0 = %1.H * %2.H;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
+            : "=d"(r) : "d"(a), "d"(d) : "A0", "A1");
+    return r;
+#else
+    return opz_mul_q31((fract32)((uint32_t)a & 0xffff0000u), d);
+#endif
+}
+
+/* C equivalents of the Blackfin dual-accumulator MAC idioms used by the distortion loops:
+ * - dist_lp:    A = x*k + lp*(32768-k) with convergent (half-to-even) rounding (no DC deadband, no x-lp overflow).
+ * - dist_cubic: A = u*c1 - (u^2 >> sh)*u with (T) truncation (single 32-bit MAC instead of multi-step vshape). */
+static inline __attribute__((unused)) int32_t dist_lp1(int32_t x, int32_t lp, int32_t k)
+{
+    int32_t p = x * k + lp * (32768 - k);
+    int32_t q = p >> 15, r = p & 0x7fff;
+    if (r > 0x4000 || (r == 0x4000 && (q & 1))) q++;
+    return clampi(q, -32768, 32767);
+}
+static inline __attribute__((unused)) v2 dist_lp(v2 x, v2 lp, int32_t k)
+{
+    return vpair(dist_lp1(vl(x), vl(lp), k), dist_lp1(vr(x), vr(lp), k));
+}
+static inline __attribute__((unused)) v2 dist_cubic(v2 u, int32_t c1, int sh)
+{
+    v2 u2 = vshl(vmul(u, u), -sh);
+    return vpair((vl(u) * (c1 - vl(u2))) >> 15, (vr(u) * (c1 - vr(u2))) >> 15);
+}
+
+/* Darkening one-pole low-pass coefficients (Q15) for pos 0 .. 63: open at 0, then 16 kHz .. 700 Hz.
+ * Exact precomputed values of (65536 - opz_exp2_q16(-opz_mul_u32_shr16(9430, opz_exp2_q16((63 - pos) * 4757)))) >> 1. */
+static const uint16_t k_dark[64] = {
+    32767, 29339, 28937, 28512, 28064, 27595, 27105, 26595,
+    26067, 25525, 24968, 24399, 23818, 23230, 22634, 22034,
+    21430, 20824, 20218, 19613, 19010, 18411, 17817, 17231,
+    16652, 16081, 15517, 14965, 14423, 13894, 13377, 12872,
+    12380, 11901, 11434, 10980, 10539, 10113,  9699,  9298,
+     8910,  8535,  8173,  7824,  7488,  7164,  6852,  6552,
+     6263,  5985,  5719,  5463,  5217,  4981,  4755,  4538,
+     4330,  4132,  3941,  3760,  3586,  3419,  3260,  3107,
+};
+
+/* 0 (default): 2x16 vector stereo LM308 SVF with dynamic gain split + shared post pass (no diode knee).
+ * 1: full 32-bit stereo LM308 SVF + cubic diode knee (compile with --define DIST_RAT_FULL=1 to select). */
+#ifndef DIST_RAT_FULL
+#define DIST_RAT_FULL 0
+#endif
+
+#define KW_HP_Q15   2823                    /* 38 Hz HP at fs / 16 (2756 Hz), Q15 (high half of KW_HP) */
+
+/* log2(x) in octaves, Q16, for x >= 2: 16-bit Q15 cubic on mantissa (within 0.0007 dB of Q31 cubic).
+ * Shared fractional 2^(oct & 0xffff) in Q16 ([65536, 131068]): packed right next to log2_q16 (3 cache lines total). */
+static DIST_S0A uint32_t dist_exp2_f(int32_t oct)
+{
+    uint32_t f = (uint32_t)oct & 0xffffu;
+    uint32_t p = 5125;
+    p = (opz_mul_u16(p, f) >> 16) + 14824;
+    p = (opz_mul_u16(p, f) >> 16) + 45586;
+    return (opz_mul_u16(p, f) >> 16) | 65536u;
+}
+
+static DIST_S0 int32_t log2_q16(uint32_t x)
+{
+#if defined(__bfin__)
+    int32_t r, n, c;
+    __asm__(
+        "%[x] >>= 1;\n\t"
+        "%[n].L = SIGNBITS %[x];\n\t"
+        "%[n] = %[n].L (X);\n\t"
+        "%[x] <<= %[n];\n\t"
+        "%[x] <<= 2;\n\t"
+        "%[x] >>= 17;\n\t"
+        "%[r] = 2713 (X);\n\t"
+        "%[r] *= %[x];\n\t"
+        "%[c] = -9630 (X);\n\t"
+        "%[r] >>>= 15;\n\t"
+        "%[r] = %[r] + %[c];\n\t"
+        "%[r] *= %[x];\n\t"
+        "%[c] = 23322 (X);\n\t"
+        "%[r] >>>= 15;\n\t"
+        "%[r] = %[r] + %[c];\n\t"
+        "%[r] *= %[x];\n\t"
+        "%[x] = 31 (X);\n\t"
+        "%[x] = %[x] - %[n];\n\t"
+        "%[x] <<= 16;\n\t"
+        "%[r] >>>= 13;\n\t"
+        "%[r] = %[r] + %[x];"
+        : [r] "=&d"(r), [n] "=&d"(n), [c] "=&d"(c), [x] "+d"(x));
+    return r;
+#else
     uint32_t y = x >> 1;
     int n = opz_norm32((int32_t)y);
-    fract32 t = (fract32)(((y << n) - 0x40000000u) << 1);  /* the mantissa - 1, Q31 */
-    fract32 p = opz_add_q31(opz_mul_q31(177804528, t), -631116703);
-    p = opz_add_q31(opz_mul_q31(p, t), 1528466315);
-    return ((31 - n) << 16) + (opz_mul_q31(p, t) >> 14);   /* Q30 -> Q16 */
+    int32_t th = (int32_t)(((y << n) & 0x3fffffffu) >> 15);  /* mantissa - 1, Q15 */
+    int32_t p = 2713;
+    p = ((p * th) >> 15) - 9630;
+    p = ((p * th) >> 15) + 23322;
+    return ((31 - n) << 16) + ((p * th) >> 13);              /* Q16 */
+#endif
 }
 
-/* A gain m / 2^31 x 2^e, m in [1/4, 1) (a product of two in [1/2, 1)). */
-typedef struct Gain { fract32 m; int e; } Gain;
-
-static Gain gain_q16(uint32_t q16)
+/* Ramp from 2^x0 to 2^x1 (octaves Q16) over a block: packs (g << 16) | (uint16_t)dg (Q15) in *gdg, returns exponent.
+ * Callers only ramp within <= 12 octaves (|ea - eb| <= 12 < 15), so da/db are always in [0, 12]. */
+static DIST_ALN int dist_ramp_oct(int32_t x0, int32_t x1, uint32_t *gdg)
 {
-    Gain g = { 0, 0 };
-    if (q16 < 2) return g;
-    int n = opz_norm32((int32_t)(q16 >> 1));                /* q16 < 2^32: halved first, m in [1/2, 1) */
-    g.m = (fract32)((q16 >> 1) << n);
-    g.e = 16 - n;
-    return g;
-}
-
-static Gain gain_mul(Gain a, Gain b)
-{
-    Gain g = { opz_mul_q31(a.m, b.m), a.e + b.e };
-    return g;
-}
-
-/* 2^oct, oct Q16 (>= 0). */
-static Gain gain_oct(int32_t oct)
-{
-    Gain g = gain_q16(opz_exp2_q16(oct & 0xffff));
-    g.e += oct >> 16;
-    return g;
-}
-
-/* a and b on a common exponent (returned): a's mantissa, and its step per sample to b's over the block. */
-static int gain_ramp(Gain a, Gain b, fract32 *m, int32_t *dm)
-{
-    int e = a.e > b.e ? a.e : b.e, da = e - a.e, db = e - b.e;
-    fract32 ma = da > 31 ? 0 : a.m >> da, mb = db > 31 ? 0 : b.m >> db;
-    *m = ma;
-    *dm = (mb - ma) >> 6;
+    uint32_t p0 = dist_exp2_f(x0) >> 2;                      /* Q15 mantissa in [16384, 32767] */
+    int ea = 1 + (x0 >> 16);
+    if (x1 == x0) {
+        *gdg = p0 << 16;
+        return ea;
+    }
+    uint32_t p1 = dist_exp2_f(x1) >> 2;
+    int eb = 1 + (x1 >> 16);
+    int e = ea > eb ? ea : eb;
+    int32_t ma = (int32_t)(p0 >> (e - ea));
+    int32_t mb = (int32_t)(p1 >> (e - eb));
+    *gdg = ((uint32_t)(uint16_t)ma << 16) | (uint16_t)((mb - ma) >> 6);
     return e;
 }
 
-/* The drive P2 asks of the model (octaves, Q16): 0 .. the tweak's dB; the folder half of it (20 folds at 60 dB). */
-static int32_t drive_of(const Ctx *c, int zone)
+/* Per-block parameters passed in one pointer to each distortion model's leaf function. */
+typedef struct DistArgs {
+    const v2 *x;
+    v2 *y;
+    int32_t gin, o0, o1, xpk;
+#if DIST_RAT_FULL
+    int ctrl;
+#endif
+} DistArgs;
+
+/* The drive P2 asks of the model (octaves, Q16): 0 .. the tweak's dB; the folder half of it (20 folds at 60 dB).
+ * Uses c->p2b (0 .. 255) directly with one 16 x 16 multiply instead of 32 x 32 opz_mul_q31 (within 0.001 dB). */
+static inline int32_t drive_of(const Ctx *c, int zone)
 {
-    int32_t oct = opz_mul_q31(c->q2, clampi(opz_tweak(OPZ_TWEAK_DRIVE), 12, 72) * DB_OCT);
+    uint32_t span = (uint32_t)(clampi(opz_tweak(OPZ_TWEAK_DRIVE), 12, 72) * DB_OCT);
+    int32_t oct = (int32_t)(((uint32_t)c->p2b * ((span * 257u) >> 8)) >> 8);
     return zone == Z_FOLD ? oct >> 1 : oct;
 }
 
@@ -1613,174 +3747,786 @@ static void distortion_start(State *s, const Ctx *c, int fresh)
     d->zone = (uint8_t)(c->p1b >> 6);
     d->oct = drive_of(c, d->zone);
     d->agc = 0;
+    d->odd = 0;
 }
 
-/* The RAT's filter at the drive o (octaves of G, Q16; ph3's knob_rat): A and B in ab's halves, C's mantissa in cc's
- * high half and its shift (0 .. 4) in its low half. */
-static void rat_coefs(int32_t o, fract32 *ab, fract32 *cc)
+static __attribute__((noinline, cold)) void dist_zone_reset(__typeof__(((Fx *)0)->ds) *d, const Ctx *c, int zone)
 {
-    o = o < 0 ? 0 : o > (15 << 15) - 1 ? (15 << 15) - 1 : o;
-    int32_t p = o < 65536 ? o << 2 : o + (3 << 16), f = (p & 32767) >> 1;   /* rows Q15, f Q14 */
-    const uint16_t *r = &k_rat[(p >> 15) * 3];
-    int32_t v[3];
-    for (int k = 0; k < 3; k++) v[k] = (r[k] << 15) + opz_mul16(r[k + 3] - r[k], f);   /* Q30 */
-    int32_t cv = v[2], cs = 4;
-    while (cs && cv < (1 << 29)) cv <<= 1, cs--;
-    *ab = (fract32)((uint32_t)(v[0] >> 15) << 16 | (uint32_t)(v[1] >> 15));
-    *cc = (fract32)((uint32_t)(cv >> 15) << 16 | (uint32_t)cs);
+    d->zone = (uint8_t)zone;
+    d->m1[0] = d->m1[1] = d->m2[0] = d->m2[1] = 0;
+    d->tone = d->lo = d->lh = d->ky = 0;
+    d->dch = d->dcx = 0;
+    opz_clear(d->hy, sizeof(d->hy));
+    d->ex = d->ey = 0;
+    d->agc = 0;
+    d->n = 0;
+    d->odd = 0;
+    d->rk = 0;
+    d->oct = drive_of(c, zone);
 }
 
-/* The RAT's gain stage on one channel of x into y: its input x the level and a quarter of D's mantissa (g Q15,
- * stepping by dg, then 2^e: an exact product, shifted saturating), its filter, then everything else of D and the
- * quarter in one shift (us, saturating: the clip). The device runs it as one hardware loop of 21 instructions (GCC's
- * spilled the coefficients); the C below is the same, operation for operation. */
-static inline __attribute__((always_inline)) void rat_chan(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y,
-                                                           const int ch, fract32 ab, fract32 cc, int us, int32_t g,
-                                                           int32_t dg, int e)
+static __attribute__((noinline, cold)) uint32_t dist_gate_scale(uint32_t gdg, int32_t g0, int32_t g1)
 {
-    const lane16 *u = (const lane16 *)x + ch;
-    lane16 *v = (lane16 *)y + ch;
-    fract32 lp = d->m1[ch], sb = d->m2[ch];
+    int32_t g = (int16_t)(gdg >> 16), dg = (int16_t)gdg;
+    int32_t ga = (g * g0) >> 15, gb = ((g + (dg << 6)) * g1) >> 15;
+    return ((uint32_t)(uint16_t)ga << 16) | (uint16_t)((gb - ga) >> 6);
+}
+
+#if DIST_RAT_FULL
+static __attribute__((noinline, cold)) void dist_rat_rescale(__typeof__(((Fx *)0)->ds) *d, int dk)
+{
+    for (int ch = 0; ch < 2; ch++) {
+        d->m1[ch] = dk > 0 ? d->m1[ch] >> dk : opz_shl_q31(d->m1[ch], -dk);
+        d->m2[ch] = dk > 0 ? d->m2[ch] >> dk : opz_shl_q31(d->m2[ch], -dk);
+    }
+}
+#endif
+
+/* Overdrive (a Tube Screamer): the clean signal plus its part above 720 Hz times D - 1, soft clipped.
+ * Outputs at half scale (>> 1) so dist_post_vec needs no per-sample halving before darkening/DC blocker.
+ * 14-instruction Blackfin loop: single-state HPF (lp = h - hp) + dual-accumulator A1/A0 0.375*u - 0.125*u^3. */
+static DIST_ALN void dist_over_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *a)
+{
+    uint32_t gl_m = dist_exp2_f(a->gin) >> 2;
+    int gl_e = clampi((a->gin >> 16) - 1, -15, 15);          /* (1 + (gin >> 16)) - 2 folds clean >> 2 into shift */
+    uint32_t q0 = (dist_exp2_f(a->o0) << (a->o0 >> 16)) - 65536u;
+    uint32_t q1 = a->o1 == a->o0 ? q0 : (dist_exp2_f(a->o1) << (a->o1 >> 16)) - 65536u;
+    uint32_t qm = q0 > q1 ? q0 : q1;
+    int e = 0, ma = 0, mb = 0;
+    if (qm >= 2) {
+        int n = opz_norm32((int32_t)(qm >> 1));
+        e = 16 - n;
+        ma = (int32_t)(((q0 >> 1) << n) >> 16);
+        mb = (int32_t)(((q1 >> 1) << n) >> 16);
+    }
+    int dg = (mb - ma) >> 6;
+    e = clampi(e, -16, 13) + 2;                              /* +2 compensates for h at >> 2 instead of >> 1 */
+    uint32_t lp = (uint32_t)d->m1[0];
 #if defined(__bfin__)
-    /* gu: g in the high half, us in the low; ge: dg and e; the lanes 4 bytes apart */
-    uint32_t gu = (uint32_t)(uint16_t)g << 16 | (uint16_t)us, ge = (uint32_t)(uint16_t)dg << 16 | (uint16_t)e;
-    int32_t st = 4, n = BLOCK;
-    fract32 t0, t1;
+    uint32_t gl_el = (gl_m << 16) | (uint16_t)gl_e;
+    uint32_t kh_e = ((uint32_t)TS_HP << 16) | (uint16_t)e;
+    uint32_t gw = (uint32_t)(uint16_t)ma << 16;
+    uint32_t dg_c = ((uint32_t)(uint16_t)dg << 16) | 0x3000u; /* .H = dg, .L = 0.375 (Q15) */
+    uint32_t t0, t1, h;
+    const uint32_t *xp = (const uint32_t *)a->x;
+    uint32_t *yp = (uint32_t *)a->y;
+    int32_t n = BLOCK;
     __asm__ volatile(
         "LSETUP (1f, 2f) LC1 = %[n];\n"
-        "1: %[t0] = W[%[u] ++ %[st]] (X);\n\t"
-        "%[t0] = %[t0].L * %[gu].H;\n\t"                              /* a = x g 2^e */
-        "%[t0] = ASHIFT %[t0] BY %[ge].L (S);\n\t"
-        "A1 = %[ab].H * %[sb].L (M), A0 = %[ab].H * %[sb].H;\n\t"     /* lp += A sb */
-        "A1 = A1 >>> 15;\n\t"
-        "%[t1] = (A0 += A1);\n\t"
-        "%[lp] = %[lp] + %[t1] (S);\n\t"
-        "%[t0] = %[t0] - %[lp] (S);\n\t"                              /* hp = a - lp - B sb */
-        "A1 = %[ab].L * %[sb].L (M), A0 = %[ab].L * %[sb].H;\n\t"
-        "A1 = A1 >>> 15;\n\t"
-        "%[t1] = (A0 += A1);\n\t"
-        "%[t0] = %[t0] - %[t1] (S);\n\t"
-        "A1 = %[cc].H * %[t0].L (M), A0 = %[cc].H * %[t0].H;\n\t"     /* sb += C hp 2^cs */
-        "A1 = A1 >>> 15;\n\t"
-        "%[t1] = (A0 += A1);\n\t"
-        "%[t1] = ASHIFT %[t1] BY %[cc].L (S);\n\t"
-        "%[sb] = %[sb] + %[t1] (S);\n\t"
-        "%[t0] = %[lp] + %[sb] (S);\n\t"                              /* out (lp + sb) 2^us */
-        "%[t0] = ASHIFT %[t0] BY %[gu].L (S);\n\t"
-        "W[%[v] ++ %[st]] = %[t0].H;\n"
-        "2: %[gu].H = %[gu].H + %[ge].H (S);"
-        : [t0] "=&d"(t0), [t1] "=&d"(t1), [lp] "+d"(lp), [sb] "+d"(sb), [gu] "+d"(gu), [u] "+a"(u), [v] "+a"(v)
-        : [ab] "d"(ab), [cc] "d"(cc), [ge] "d"(ge), [st] "a"(st), [n] "a"(n)
+        "1: %[t0] = [%[x]++];\n\t"
+        "%[t0].H = %[t0].H * %[gl].H, %[t0].L = %[t0].L * %[gl].H (T);\n\t"
+        "%[h] = ASHIFT %[t0] BY %[gl].L (V, S);\n\t"
+        "%[t1] = %[h] -|- %[lp] (S);\n\t"
+        "%[t1].H = %[t1].H * %[kh].H, %[t1].L = %[t1].L * %[kh].H;\n\t"
+        "%[lp] = %[h] -|- %[t1] (S);\n\t"
+        "%[t0].H = %[t1].H * %[g].H, %[t0].L = %[t1].L * %[g].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[kh].L (V, S);\n\t"
+        "%[t1].H = %[t0].H * %[t0].H, %[t1].L = %[t0].L * %[t0].L (T);\n\t"
+        "%[t1] = %[t1] >>> 3 (V, S);\n\t"
+        "A1 = %[t0].H * %[dg].L, A0 = %[t0].L * %[dg].L;\n\t"
+        "%[t0].H = (A1 -= %[t1].H * %[t0].H), %[t0].L = (A0 -= %[t1].L * %[t0].L) (T);\n\t"
+        "%[t0] = %[t0] +|+ %[h] (S);\n"
+        "2: %[g].H = %[g].H + %[dg].H (S) || [%[y]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [h] "=&d"(h), [lp] "+d"(lp), [g] "+d"(gw), [x] "+b"(xp), [y] "+a"(yp)
+        : [gl] "d"(gl_el), [kh] "d"(kh_e), [dg] "d"(dg_c), [n] "a"(n)
         : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+    d->m1[0] = (fract32)lp;
 #else
-    int cs = (int16_t)cc;
-    v2 gv = vsplat(g), dgv = vsplat(dg);
-    for (uint32_t i = 0; i < BLOCK; i++, u += 2, v += 2, gv = vadd(gv, dgv)) {
-        fract32 a = shl_s(opz_mul16(*u, vl(gv)), e);
-        lp = opz_add_q31(lp, mul_coef(ab, sb));
-        fract32 hp = opz_sub_q31(opz_sub_q31(a, lp), mul_lo(ab, sb));
-        sb = opz_add_q31(sb, opz_shl_q31(mul_coef(cc, hp), cs));
-        *v = (int16_t)(opz_shl_q31(opz_add_q31(lp, sb), us) >> 16);
+    v2 glv = vsplat((int32_t)gl_m), k = vsplat(TS_HP), lpv = V(lp), gv = vsplat(ma), dgv = vsplat(dg);
+    for (uint32_t i = 0; i < BLOCK; i++, gv = vadd(gv, dgv)) {
+        v2 h = vshl(vmul(a->x[i], glv), gl_e);
+        v2 hp = vmulr(vsub(h, lpv), k);
+        lpv = vsub(h, hp);
+        a->y[i] = vadd(dist_cubic(vshl(vmul(hp, gv), e), 0x3000, 3), h);
+    }
+    d->m1[0] = (fract32)W(lpv);
+#endif
+}
+
+#if DIST_RAT_FULL
+/* Distortion (a ProCo RAT, full 32-bit stereo LM308 + cubic diode knee in dist_post_rat_*): 19 insns/channel. */
+static DIST_ALN void dist_rat_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *a)
+{
+    int32_t o0 = a->o0, o1 = a->o1;
+    int k = (o0 > o1 ? o0 : o1) >> 16, dk = k - d->rk;
+    if (__builtin_expect(d->n && dk, 0)) {
+        if (a->ctrl && dk >= -1 && dk <= 1) k = d->rk;       /* a 1-bit rescale waits out a note's block */
+        else dist_rat_rescale(d, dk);
+    }
+    d->rk = (int8_t)k;
+    int32_t base = a->gin - ((k + 2) << 16);                 /* gl x 2^(o - k) / 4 = 2^(gin + o - k - 2) */
+    uint32_t gdg;
+    int e = clampi(dist_ramp_oct(base + o0, base + o1, &gdg), -15, 15);
+
+    /* RAT filter coefficients at o1 (o1 >= 0 always). */
+    int32_t oc = o1 > (15 << 15) - 1 ? (15 << 15) - 1 : o1;
+    int32_t p = oc < 65536 ? oc << 2 : oc + (3 << 16);
+    int32_t f = p & 32767;
+    const uint16_t *r = &k_rat[(p >> 15) * 3];
+    int32_t v[3];
+    for (int j = 0; j < 3; j++) v[j] = ((int32_t)r[j] << 15) + ((int32_t)r[j + 3] - (int32_t)r[j]) * f;
+    int shc = clampi(opz_norm32(v[2]) - 1, 0, 4);
+    fract32 ab = (fract32)(((uint32_t)(v[0] >> 15) << 16) | (uint32_t)(v[1] >> 15));
+    fract32 cc = (fract32)(((uint32_t)((v[2] << shc) >> 15) << 16) | (uint32_t)(4 - shc));
+
+    int us = k + 2;
+    const v2 *x = a->x;
+    v2 *y = a->y;
+#if defined(__bfin__)
+    uint32_t gu0 = (gdg & 0xffff0000u) | (uint16_t)us;
+    uint32_t ge = (gdg << 16) | (uint16_t)e;
+    int32_t st = 4, n = BLOCK;
+    for (int ch = 0; ch < 2; ch++) {
+        const lane16 *u = (const lane16 *)x + ch;
+        lane16 *vout = (lane16 *)y + ch;
+        fract32 lp = d->m1[ch], sb = d->m2[ch], t0, t1;
+        uint32_t gu = gu0;
+        __asm__ volatile(
+            "LSETUP (1f, 2f) LC1 = %[n];\n"
+            "1: A1 = %[ab].H * %[sb].L (M), A0 = %[ab].H * %[sb].H || %[t0] = W[%[u] ++ %[st]] (X) || NOP;\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "%[t1] = (A0 += A1);\n\t"
+            "%[lp] = %[lp] + %[t1] (S);\n\t"
+            "%[t0] = %[t0].L * %[gu].H;\n\t"
+            "%[t0] = ASHIFT %[t0] BY %[ge].L (S);\n\t"
+            "%[t0] = %[t0] - %[lp] (S);\n\t"
+            "A1 = %[ab].L * %[sb].L (M), A0 = %[ab].L * %[sb].H;\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "%[t1] = (A0 += A1);\n\t"
+            "%[t0] = %[t0] - %[t1] (S);\n\t"
+            "A1 = %[cc].H * %[t0].L (M), A0 = %[cc].H * %[t0].H;\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "%[t1] = (A0 += A1);\n\t"
+            "%[t1] = ASHIFT %[t1] BY %[cc].L (S);\n\t"
+            "%[sb] = %[sb] + %[t1] (S);\n\t"
+            "%[t0] = %[lp] + %[sb] (S);\n\t"
+            "%[t0] = ASHIFT %[t0] BY %[gu].L (S);\n"
+            "2: %[gu].H = %[gu].H + %[ge].H (S) || W[%[v] ++ %[st]] = %[t0].H || NOP;"
+            : [t0] "=&d"(t0), [t1] "=&d"(t1), [lp] "+d"(lp), [sb] "+d"(sb), [gu] "+d"(gu), [u] "+a"(u), [v] "+a"(vout)
+            : [ab] "d"(ab), [cc] "d"(cc), [ge] "d"(ge), [st] "a"(st), [n] "a"(n)
+            : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+        d->m1[ch] = lp;
+        d->m2[ch] = sb;
+    }
+#else
+    int32_t g = (int16_t)(gdg >> 16), dg = (int16_t)gdg;
+    int cs = 4 - shc;
+    for (int ch = 0; ch < 2; ch++) {
+        const lane16 *u = (const lane16 *)x + ch;
+        lane16 *vout = (lane16 *)y + ch;
+        fract32 lp = d->m1[ch], sb = d->m2[ch];
+        v2 gvc = vsplat(g), dgvc = vsplat(dg);
+        for (uint32_t i = 0; i < BLOCK; i++, u += 2, vout += 2, gvc = vadd(gvc, dgvc)) {
+            fract32 aa = shl_s(opz_mul16(*u, vl(gvc)), e);
+            lp = opz_add_q31(lp, mul_coef(ab, sb));
+            fract32 hp = opz_sub_q31(opz_sub_q31(aa, lp), mul_lo(ab, sb));
+            sb = opz_add_q31(sb, opz_shl_q31(mul_coef(cc, hp), cs));
+            *vout = (int16_t)(opz_shl_q31(opz_add_q31(lp, sb), us) >> 16);
+        }
+        d->m1[ch] = lp;
+        d->m2[ch] = sb;
     }
 #endif
-    d->m1[ch] = lp;
-    d->m2[ch] = sb;
+}
+#else
+/* RAT filter coefficients at o1 (cached in d->m1[1]=ab, d->m2[1]=cc; only called on first block or when P2 moves). */
+static DIST_ALN void dist_rat_coefs(__typeof__(((Fx *)0)->ds) *d, int32_t o1)
+{
+    int32_t oc = o1 > (15 << 15) - 1 ? (15 << 15) - 1 : o1;
+    int32_t p = oc < 65536 ? oc << 2 : oc + (3 << 16);
+    int32_t f = p & 32767;
+    const uint16_t *r = &k_rat[(p >> 15) * 3];
+    int32_t v0 = ((int32_t)r[0] << 15) + ((int32_t)r[3] - (int32_t)r[0]) * f;
+    int32_t v1 = ((int32_t)r[1] << 15) + ((int32_t)r[4] - (int32_t)r[1]) * f;
+    int32_t v2c = ((int32_t)r[2] << 15) + ((int32_t)r[5] - (int32_t)r[2]) * f;
+    int shc = opz_norm32(v2c) - 1;                           /* v2c in [486<<15, 28739<<15] -> norm32 in [1, 6] */
+    if (shc > 4) shc = 4;
+    d->m1[1] = (fract32)(((uint32_t)(v0 >> 15) << 16) | (uint32_t)(v1 >> 15));
+    d->m2[1] = (fract32)(((uint32_t)((v2c << shc) >> 15) << 16) | (uint32_t)(4 - shc));
 }
 
-/* The wavefolder: sin(pi/2 x G), G the level's and the drive's gain (Q15, stepping by dG) unclipped: the phase wraps,
- * it folds on. */
-static void dist_fold(const v2 *x, v2 *y, uint32_t G, int32_t dG)
+/* Distortion (a ProCo RAT, default 2x16 vector stereo LM308 SVF, 14 insns/sample for both channels):
+ * Splits total gain into pre-SVF shift (tracked dynamically from c->xpk so quiet tails down to -60 dBFS keep full
+ * 11-12 bit SVF precision with zero quantization grit, guarded by state headroom so ringouts never clip) and
+ * post-SVF saturating shift; outputs at half scale (>> 1) to share dist_post_open/dist_post_dark (no diode knee). */
+static DIST_ALN void dist_rat_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *a)
 {
-    const fract32 *sine = s_cb->g_sine;
-    for (uint32_t i = 0; i < BLOCK; i++, G += (uint32_t)dG) {
-        uint32_t pl = (uint32_t)vl(x[i]) * G, pr = (uint32_t)vr(x[i]) * G;
-        y[i] = vpair(sine[pl >> 19] >> 16, sine[pr >> 19] >> 16);
-    }
-}
-
-/* A gain as both halves of a vector (Q15) and its step per frame: m (Q31) to m + 64 dm, x 2^e. */
-static inline v2 vgain(fract32 m) { return vsplat(m >> 16); }
-static inline v2 vstep(fract32 m, int32_t dm) { return vsplat((((m + dm * 64) >> 16) - (m >> 16)) >> 6); }
-
-/* A model on both channels at once into y: the input scaled by the level (gl x 2^el) for the overdrive; the drive's
- * gain g (stepping by dg) x 2^e before the clip, g2 (dg2) x 2^e2 after it. Inlined with constant `model`:
- *   overdrive (a Tube Screamer): the clean signal plus its part above 720 Hz times D - 1, soft clipped: the bass stays
- *     clean, the mids break up;
- *   distortion (a ProCo RAT): rat_chan's clipped gain stage (in y), then the diodes' knee u + (u - u^3) / 4;
- *   fuzz (a Big Muff): two stages of sqrt(D), the soft clip then a hard one (the saturating shift), then its tone
- *     stack at noon: half a low-pass at 408 Hz plus half a high-pass at 1.85 kHz, a 9 dB scoop around 870 Hz. */
-static inline __attribute__((always_inline)) void dist_vec(__typeof__(((Fx *)0)->ds) *d, const v2 *x, v2 *y, v2 gl,
-                                                           int el, v2 g, v2 dg, int e, v2 g2, v2 dg2, int e2,
-                                                           const int model)
-{
-    if (model == Z_OVER) {
-        v2 hp = V((uint32_t)d->m1[0]), hx = V((uint32_t)d->m1[1]), k = vsplat(TS_HP);
-        for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
-            v2 h = vhalf(vshl(vmul(x[i], gl), el));          /* the input at its level (peaks 0.7), halved */
-            hp = vmulr(vadd(hp, vsub(h, hx)), k);            /* its part above 720 Hz */
-            hx = h;
-            y[i] = vadd(vhalf(vshape(vshl(vmul(hp, g), e + 1))), h);
-        }
-        d->m1[0] = (fract32)W(hp);
-        d->m1[1] = (fract32)W(hx);
-    } else if (model == Z_DIST) {
-        for (uint32_t i = 0; i < BLOCK; i++) {
-            v2 u = y[i];
-            y[i] = vadd(u, vshl(vsub(u, vmul(vmul(u, u), u)), -2));
-        }
+    int32_t o0 = a->o0, o1 = a->o1;
+    uint32_t gdg;
+    int tot_sh;
+    if (__builtin_expect(o1 != o0, 0)) {
+        tot_sh = dist_ramp_oct(a->gin + o0, a->gin + o1, &gdg);
+        dist_rat_coefs(d, o1);
     } else {
-        v2 lo = V(d->lo), lh = V(d->lh), klo = vsplat(BM_LO), khi = vsplat(BM_HI);
-        for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg), g2 = vadd(g2, dg2)) {
-            v2 o = vhalf(vshl(vmul(vshape(vmul(vshl(x[i], e), g)), g2), e2));   /* shifted first (it clips) */
-            lo = vadd(lo, vmul(vsub(o, lo), klo));
-            lh = vadd(lh, vmul(vsub(o, lh), khi));
-            y[i] = vadd(vsub(o, lh), lo);
-        }
-        d->lo = W(lo);
-        d->lh = W(lh);
+        int32_t x0 = a->gin + o0;
+        gdg = (dist_exp2_f(x0) >> 2) << 16;
+        tot_sh = 1 + (x0 >> 16);
+        if (__builtin_expect(!d->m1[1], 0)) dist_rat_coefs(d, o1);
     }
+    uint32_t ab = (uint32_t)d->m1[1], cc = (uint32_t)d->m2[1];
+    int cs = (int)(cc & 0xffffu);
+
+    v2 lp = V((uint32_t)d->m1[0]), sb = V((uint32_t)d->m2[0]);
+    int pre = opz_norm32((a->xpk | 1) << 16) - (4 + ((cs + 1) >> 2));
+    int lo = tot_sh - ((o1 >> 16) + 2);                      /* match 32-bit LM308 slew ceiling on loud inputs */
+    if (pre < lo) pre = lo;
+    if (pre > tot_sh) pre = tot_sh;
+    int rk = d->rk;
+    uint32_t st = W(vmax(vabs(lp), vabs(sb)));
+    if (st) {
+        int max_dk = opz_norm32((int32_t)(st | (st << 16))) - 2;
+        if (max_dk < 0) max_dk = 0;
+        int dk = pre - rk;
+        if (dk > max_dk) {
+            dk = max_dk;
+            pre = rk + dk;
+        }
+        lp = vshl(lp, dk);
+        sb = vshl(sb, dk);
+    }
+    d->rk = (int8_t)pre;
+    int post = tot_sh - pre;
+    if (post > 15) post = 15;
+
+#if defined(__bfin__)
+    uint32_t lpw = W(lp), sbw = W(sb);
+    uint32_t gp = (gdg & 0xffff0000u) | (uint16_t)pre;
+    uint32_t dp = (gdg << 16) | (uint16_t)post;
+    uint32_t t0, t1;
+    const uint32_t *xp = (const uint32_t *)a->x;
+    uint32_t *yp = (uint32_t *)a->y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0].H = %[sb].H * %[ab].H, %[t0].L = %[sb].L * %[ab].H || %[t1] = [%[x]++] || NOP;\n\t"
+        "%[lp] = %[lp] +|+ %[t0] (S);\n\t"
+        "%[t1] = ASHIFT %[t1] BY %[gp].L (V, S);\n\t"
+        "%[t1].H = %[t1].H * %[gp].H, %[t1].L = %[t1].L * %[gp].H (T);\n\t"
+        "%[t1] = %[t1] -|- %[lp] (S);\n\t"
+        "%[t0].H = %[sb].H * %[ab].L, %[t0].L = %[sb].L * %[ab].L;\n\t"
+        "%[t1] = %[t1] -|- %[t0] (S);\n\t"
+        "%[t0].H = %[t1].H * %[cc].H, %[t0].L = %[t1].L * %[cc].H;\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[cc].L (V, S);\n\t"
+        "%[sb] = %[sb] +|+ %[t0] (S);\n\t"
+        "%[t0] = %[lp] +|+ %[sb] (S);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[dp].L (V, S);\n\t"
+        "%[t0] = %[t0] >>> 1 (V, S);\n"
+        "2: %[gp].H = %[gp].H + %[dp].H (S) || [%[y]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [lp] "+d"(lpw), [sb] "+d"(sbw), [gp] "+d"(gp),
+          [x] "+b"(xp), [y] "+a"(yp)
+        : [ab] "d"(ab), [cc] "d"(cc), [dp] "d"(dp), [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    d->m1[0] = (fract32)lpw;
+    d->m2[0] = (fract32)sbw;
+#else
+    v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg);
+    v2 ka = vsplat((int16_t)(ab >> 16)), kb = vsplat((int16_t)ab), kc = vsplat((int16_t)(cc >> 16));
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+        v2 aa = vmul(vshl(a->x[i], pre), g);
+        lp = vadd(lp, vmulr(sb, ka));
+        v2 hp = vsub(vsub(aa, lp), vmulr(sb, kb));
+        sb = vadd(sb, vshl(vmulr(hp, kc), cs));
+        a->y[i] = vhalf(vshl(vadd(lp, sb), post));
+    }
+    d->m1[0] = (fract32)W(lp);
+    d->m2[0] = (fract32)W(sb);
+#endif
+}
+#endif
+
+/* Fuzz (a Big Muff): two stages of sqrt(D), a soft clip then a hard one, then its tone stack at noon.
+ * Computes stage 2 ramp directly from dist_exp2_f (no dist_ramp_oct call); outputs at half scale (>> 2).
+ * 17-instruction Blackfin loop: dual-accumulator A1/A0 0.75*u - 0.25*u^3 + dual-accumulator 1-pole tone stack,
+ * using 0-cycle parallel loads from k_fc (rodata) and stack slot for dgs so _dist_fuzz_run fits in 9 cache lines. */
+static DIST_ALN void dist_fuzz_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *a)
+{
+    int32_t o0 = a->o0, o1 = a->o1;
+    uint32_t p0 = dist_exp2_f(o0 >> 1) >> 2;
+    int e2 = o0 >> 17;                                       /* biased by -1 (actual e2 = e2 + 1) */
+    int32_t g2 = (int32_t)p0, dg2 = 0;
+    if (o1 != o0) {
+        uint32_t p1 = dist_exp2_f(o1 >> 1) >> 2;
+        int eb = o1 >> 17, e = e2 > eb ? e2 : eb;
+        g2 = (int32_t)(p0 >> (e - e2));
+        dg2 = ((int32_t)(p1 >> (e - eb)) - g2) >> 6;
+        e2 = e;
+    }
+    int32_t gl_m = (int32_t)(dist_exp2_f(a->gin) >> 2);
+    int e1 = 2 + (a->gin >> 16) + e2;
+    int32_t g1 = (g2 * gl_m) >> 15, dg1 = (dg2 * gl_m) >> 15;
+    if (!(g1 & 16384)) {
+        g1 <<= 1;
+        dg1 <<= 1;
+        e1--;
+    }
+    if (e1 > 15) e1 = 15;                                    /* gin >= 0.5 and e2 >= 0 so e1 >= 1 always */
+#if defined(__bfin__)
+    static const uint32_t k_fc[2] = { 0x6000u, ((uint32_t)(32768u - BM_HI) << 16) | (uint16_t)(32768u - BM_LO) };
+    uint32_t lo = d->lo, lh = d->lh;
+    uint32_t ge1 = ((uint32_t)(uint16_t)g1 << 16) | (uint16_t)e1;
+    uint32_t ge2 = ((uint32_t)(uint16_t)(g2 - dg2) << 16) | (uint32_t)(e2 + 2);
+    uint32_t dgs = ((uint32_t)(uint16_t)dg1 << 16) | (uint16_t)dg2;
+    uint32_t dgs_s = dgs;
+    uint32_t ks = ((uint32_t)BM_HI << 16) | (uint16_t)BM_LO;
+    const uint32_t *pc = k_fc, *pd = &dgs_s;
+    uint32_t t0, t1;
+    const uint32_t *xp = (const uint32_t *)a->x;
+    uint32_t *yp = (uint32_t *)a->y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[ge2].H = %[ge2].H + %[dgs].L (NS) || %[t1] = [%[x]++] || NOP;\n\t"
+        "%[t1] = ASHIFT %[t1] BY %[ge1].L (V, S);\n\t"
+        "%[t1].H = %[t1].H * %[ge1].H, %[t1].L = %[t1].L * %[ge1].H (T);\n\t"
+        "%[t0].H = %[t1].H * %[t1].H, %[t0].L = %[t1].L * %[t1].L (T) || %[dgs] = [%[pc]] || NOP;\n\t"
+        "%[t0] = %[t0] >>> 2 (V, S);\n\t"
+        "A1 = %[t1].H * %[dgs].L, A0 = %[t1].L * %[dgs].L;\n\t"
+        "%[t0].H = (A1 -= %[t0].H * %[t1].H), %[t0].L = (A0 -= %[t0].L * %[t1].L) (T);\n\t"
+        "%[t0].H = %[t0].H * %[ge2].H, %[t0].L = %[t0].L * %[ge2].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[ge2].L (V, S);\n\t"
+        "%[t0] = %[t0] >>> 2 (V, S) || %[dgs] = [%[pc] + 4] || NOP;\n\t"
+        "A1 = %[t0].H * %[ks].L, A0 = %[t0].L * %[ks].L;\n\t"
+        "%[lo].H = (A1 += %[lo].H * %[dgs].L), %[lo].L = (A0 += %[lo].L * %[dgs].L);\n\t"
+        "A1 = %[t0].H * %[ks].H, A0 = %[t0].L * %[ks].H;\n\t"
+        "%[lh].H = (A1 += %[lh].H * %[dgs].H), %[lh].L = (A0 += %[lh].L * %[dgs].H);\n\t"
+        "%[t0] = %[t0] -|- %[lh] (S) || %[dgs] = [%[pd]] || NOP;\n\t"
+        "%[t0] = %[t0] +|+ %[lo] (S);\n"
+        "2: %[ge1].H = %[ge1].H + %[dgs].H (S) || [%[y]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [lo] "+d"(lo), [lh] "+d"(lh), [ge1] "+d"(ge1), [ge2] "+d"(ge2),
+          [dgs] "+d"(dgs), [x] "+b"(xp), [y] "+a"(yp)
+        : [ks] "d"(ks), [pc] "a"(pc), [pd] "a"(pd), [n] "a"(n)
+        : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+    d->lo = lo;
+    d->lh = lh;
+#else
+    v2 lo = V(d->lo), lh = V(d->lh);
+    v2 gv = vsplat(g1), dgv = vsplat(dg1), gv2 = vsplat(g2), dgv2 = vsplat(dg2);
+    for (uint32_t i = 0; i < BLOCK; i++, gv = vadd(gv, dgv), gv2 = vadd(gv2, dgv2)) {
+        v2 o = vshl(vshl(vmul(dist_cubic(vmul(vshl(a->x[i], e1), gv), 0x6000, 2), gv2), e2 + 2), -2);
+        lo = dist_lp(o, lo, BM_LO);
+        lh = dist_lp(o, lh, BM_HI);
+        a->y[i] = vadd(vsub(o, lh), lo);
+    }
+    d->lo = W(lo);
+    d->lh = W(lh);
+#endif
 }
 
-/* The darkening: a one-pole low-pass (kt, Q15) on y in place, at half scale (no overflow); with `knee`, y first through
- * the RAT's diodes' knee u + (u - u^3) / 4. */
-static inline __attribute__((always_inline)) void dist_dark(__typeof__(((Fx *)0)->ds) *d, v2 *y, int32_t kt,
-                                                            const int knee)
+/* The wavefolder: sin(pi/2 x G), G = 2^(gin + o - 1) (Q16, stepping by dG) unclipped: the phase wraps, it folds on.
+ * Outputs at half scale (>> 1) so dist_post_vec needs no per-sample halving before darkening/DC blocker. */
+static DIST_ALN void dist_fold_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *a)
 {
-    v2 lp = V(d->tone), k = vsplat(kt);
-    for (uint32_t i = 0; i < BLOCK; i++) {
-        v2 o = y[i];
-        if (knee) o = vadd(o, vshl(vsub(o, vmul(vmul(o, o), o)), -2));
-        lp = vadd(lp, vmul(vsub(vhalf(o), lp), k));
-        y[i] = vshl(lp, 1);
+    (void)d;
+    int32_t x0 = a->gin + a->o0 - 65536, x1 = a->gin + a->o1 - 65536;
+    int32_t i0 = x0 >> 16;
+    uint32_t p0 = dist_exp2_f(x0);
+    uint32_t G = i0 >= 15 ? 0xffffffffu : i0 >= 0 ? p0 << i0 : p0 >> -i0;
+    uint32_t G1 = G;
+    if (x1 != x0) {
+        int32_t i1 = x1 >> 16;
+        uint32_t p1 = dist_exp2_f(x1);
+        G1 = i1 >= 15 ? 0xffffffffu : i1 >= 0 ? p1 << i1 : p1 >> -i1;
+    }
+    int32_t dG = ((int32_t)G1 - (int32_t)G) >> 6;
+    const fract32 *sine = s_cb->g_sine;
+#if defined(__bfin__)
+    const uint16_t *shi = (const uint16_t *)sine + 1;        /* high halfword of each Q31 sine entry */
+    const uint32_t *xp = (const uint32_t *)a->x;
+    uint32_t *yp = (uint32_t *)a->y;
+    int32_t n = BLOCK;
+    uint32_t Gm = G - (uint32_t)dG, t0, t1, t2;
+    const void *p0r, *p1r;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[G] = %[G] + %[dG] (NS) || %[t2] = [%[x]++] || NOP;\n\t"
+        "%[t1] = %[t2].L (X);\n\t"
+        "%[t0] = %[t2] >>> 16;\n\t"
+        "%[t0] *= %[G];\n\t"
+        "%[t1] *= %[G];\n\t"
+        "%[t0] >>= 19;\n\t"
+        "%[t1] >>= 19;\n\t"
+        "%[p0] = %[t0];\n\t"
+        "%[p1] = %[t1];\n\t"
+        "%[p0] = %[shi] + (%[p0] << 2);\n\t"
+        "%[p1] = %[shi] + (%[p1] << 2);\n\t"
+        "%[t0].H = W[%[p0]];\n\t"
+        "%[t0].L = W[%[p1]];\n\t"
+        "%[t0] = %[t0] >>> 1 (V, S);\n"
+        "2: [%[y]++] = %[t0];"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [p0] "=&a"(p0r), [p1] "=&a"(p1r),
+          [G] "+d"(Gm), [x] "+b"(xp), [y] "+a"(yp)
+        : [shi] "a"(shi), [dG] "d"(dG), [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+#else
+    for (uint32_t i = 0; i < BLOCK; i++, G += (uint32_t)dG) {
+        uint32_t pl = (uint32_t)vl(a->x[i]) * G, pr = (uint32_t)vr(a->x[i]) * G;
+        a->y[i] = vhalf(vpair(sine[pl >> 19] >> 16, sine[pr >> 19] >> 16));
+    }
+#endif
+}
+
+/* Fused post-model passes split by open (kt == Q15) vs darkened (kt < Q15) so each packs into 3-4 cache lines
+ * with zero skipped loop body. Input y for vec models is already at half scale (>> 1). */
+static DIST_ALN void dist_post_open(__typeof__(((Fx *)0)->ds) *d, v2 *y, uint32_t gdg, uint32_t kt_sh)
+{
+#if defined(__bfin__)
+    uint32_t dc = d->dch, gw = gdg;
+    uint32_t r_sh = ((uint32_t)DC_R << 16) | (uint16_t)kt_sh;
+    uint32_t t0, t1;
+    const uint32_t *yi = (const uint32_t *)y;
+    uint32_t *yo = (uint32_t *)y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0] = [%[yi]++];\n\t"
+        "%[t1] = %[t0] -|- %[dc] (S);\n\t"
+        "%[t1].H = %[t1].H * %[rs].H, %[t1].L = %[t1].L * %[rs].H;\n\t"
+        "%[dc] = %[t0] -|- %[t1] (S);\n\t"
+        "%[t0].H = %[t1].H * %[g].H, %[t0].L = %[t1].L * %[g].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[rs].L (V, S);\n"
+        "2: %[g].H = %[g].H + %[dg].L (S) || [%[yo]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [dc] "+d"(dc), [g] "+d"(gw), [yi] "+b"(yi), [yo] "+a"(yo)
+        : [rs] "d"(r_sh), [dg] "d"(gdg), [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    d->dch = dc;
+#else
+    int sh = (int16_t)kt_sh;
+    v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg), dc = V(d->dch), r = vsplat(DC_R);
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+        v2 xh = y[i], h = vmulr(vsub(xh, dc), r);
+        dc = vsub(xh, h);
+        y[i] = vshl(vmul(h, g), sh);
+    }
+    d->dch = W(dc);
+#endif
+}
+
+static DIST_ALN void dist_post_dark(__typeof__(((Fx *)0)->ds) *d, v2 *y, uint32_t gdg, uint32_t kt_sh)
+{
+    uint32_t kt = kt_sh >> 16;
+#if defined(__bfin__)
+    uint32_t dc = d->dch, lp = d->tone;
+    uint32_t gw = (gdg & 0xffff0000u) | (uint16_t)(32768u - kt); /* .H = g, .L = 1 - kt (Q15) */
+    uint32_t r_sh = ((uint32_t)DC_R << 16) | (uint16_t)kt_sh;
+    uint32_t kt_dg = (kt_sh & 0xffff0000u) | (uint16_t)gdg;
+    uint32_t t0, t1;
+    const uint32_t *yi = (const uint32_t *)y;
+    uint32_t *yo = (uint32_t *)y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0] = [%[yi]++];\n\t"
+        "A1 = %[t0].H * %[kd].H, A0 = %[t0].L * %[kd].H;\n\t"
+        "%[lp].H = (A1 += %[lp].H * %[g].L), %[lp].L = (A0 += %[lp].L * %[g].L);\n\t"
+        "%[t1] = %[lp] -|- %[dc] (S);\n\t"
+        "%[t1].H = %[t1].H * %[rs].H, %[t1].L = %[t1].L * %[rs].H;\n\t"
+        "%[dc] = %[lp] -|- %[t1] (S);\n\t"
+        "%[t0].H = %[t1].H * %[g].H, %[t0].L = %[t1].L * %[g].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[rs].L (V, S);\n"
+        "2: %[g].H = %[g].H + %[kd].L (S) || [%[yo]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [dc] "+d"(dc), [g] "+d"(gw), [lp] "+d"(lp),
+          [yi] "+b"(yi), [yo] "+a"(yo)
+        : [rs] "d"(r_sh), [kd] "d"(kt_dg), [n] "a"(n)
+        : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+    d->tone = lp;
+    d->dch = dc;
+#else
+    int sh = (int16_t)kt_sh;
+    v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg);
+    v2 dc = V(d->dch), r = vsplat(DC_R), lp = V(d->tone);
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+        lp = dist_lp(y[i], lp, (int32_t)kt);
+        v2 h = vmulr(vsub(lp, dc), r);
+        dc = vsub(lp, h);
+        y[i] = vshl(vmul(h, g), sh);
     }
     d->tone = W(lp);
+    d->dch = W(dc);
+#endif
 }
 
-/* One path's weighted energy, every 4th frame of a, scaled by g x 2^e to a quarter of the output's level: BS.1770's
- * two high-passes at 38 Hz (their low-passes h in Q31, stepped every 16th frame), then a shelf +4 dB above 1.5 kHz
- * (its low-pass k): near enough for a ratio. Without `full` only the high-passes step (the other path's block). */
-static int32_t weigh(const v2 *a, v2 g, int e, uint32_t *k, fract32 h[2][2], int full)
+#if DIST_RAT_FULL
+/* Fused post-model passes for RAT (split open vs dark): dual-accumulator A1/A0 diode knee (0.625*o - 0.125*o^3)
+ * + darkening + single-state DC blocker + gain ramp. */
+static DIST_ALN void dist_post_rat_open(__typeof__(((Fx *)0)->ds) *d, v2 *y, uint32_t gdg, uint32_t kt_sh)
 {
-    v2 kv = V(*k), kl = vsplat(KW_LP), kg = vsplat(KW_GAIN);
-    int32_t se = 0;
+#if defined(__bfin__)
+    uint32_t dc = d->dch, gw = (gdg & 0xffff0000u) | 0x5000u; /* .H = g, .L = 0.625 (Q15) */
+    uint32_t r_sh = ((uint32_t)DC_R << 16) | (uint16_t)kt_sh;
+    uint32_t t0, t1;
+    const uint32_t *yi = (const uint32_t *)y;
+    uint32_t *yo = (uint32_t *)y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0] = [%[yi]++];\n\t"
+        "%[t1].H = %[t0].H * %[t0].H, %[t1].L = %[t0].L * %[t0].L (T);\n\t"
+        "%[t1] = %[t1] >>> 3 (V, S);\n\t"
+        "A1 = %[t0].H * %[g].L, A0 = %[t0].L * %[g].L;\n\t"
+        "%[t0].H = (A1 -= %[t1].H * %[t0].H), %[t0].L = (A0 -= %[t1].L * %[t0].L) (T);\n\t"
+        "%[t1] = %[t0] -|- %[dc] (S);\n\t"
+        "%[t1].H = %[t1].H * %[rs].H, %[t1].L = %[t1].L * %[rs].H;\n\t"
+        "%[dc] = %[t0] -|- %[t1] (S);\n\t"
+        "%[t0].H = %[t1].H * %[g].H, %[t0].L = %[t1].L * %[g].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[rs].L (V, S);\n"
+        "2: %[g].H = %[g].H + %[dg].L (S) || [%[yo]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [dc] "+d"(dc), [g] "+d"(gw), [yi] "+b"(yi), [yo] "+a"(yo)
+        : [rs] "d"(r_sh), [dg] "d"(gdg), [n] "a"(n)
+        : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+    d->dch = dc;
+#else
+    int sh = (int16_t)kt_sh;
+    v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg), dc = V(d->dch), r = vsplat(DC_R);
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+        v2 xh = dist_cubic(y[i], 0x5000, 3);
+        v2 h = vmulr(vsub(xh, dc), r);
+        dc = vsub(xh, h);
+        y[i] = vshl(vmul(h, g), sh);
+    }
+    d->dch = W(dc);
+#endif
+}
+
+static DIST_ALN void dist_post_rat_dark(__typeof__(((Fx *)0)->ds) *d, v2 *y, uint32_t gdg, uint32_t kt_sh)
+{
+    uint32_t kt = kt_sh >> 16;
+#if defined(__bfin__)
+    uint32_t dc = d->dch, lp = d->tone, omk = 32768u - kt;
+    uint32_t gw = (gdg & 0xffff0000u) | 0x5000u;             /* .H = g, .L = 0.625 (Q15) */
+    uint32_t r_sh = ((uint32_t)DC_R << 16) | (uint16_t)kt_sh;
+    uint32_t kt_dg = (kt_sh & 0xffff0000u) | (uint16_t)gdg;
+    uint32_t t0, t1;
+    const uint32_t *yi = (const uint32_t *)y;
+    uint32_t *yo = (uint32_t *)y;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[t0] = [%[yi]++];\n\t"
+        "%[t1].H = %[t0].H * %[t0].H, %[t1].L = %[t0].L * %[t0].L (T);\n\t"
+        "%[t1] = %[t1] >>> 3 (V, S);\n\t"
+        "A1 = %[t0].H * %[g].L, A0 = %[t0].L * %[g].L;\n\t"
+        "%[t0].H = (A1 -= %[t1].H * %[t0].H), %[t0].L = (A0 -= %[t1].L * %[t0].L) (T);\n\t"
+        "A1 = %[t0].H * %[kd].H, A0 = %[t0].L * %[kd].H;\n\t"
+        "%[lp].H = (A1 += %[lp].H * %[omk].L), %[lp].L = (A0 += %[lp].L * %[omk].L);\n\t"
+        "%[t1] = %[lp] -|- %[dc] (S);\n\t"
+        "%[t1].H = %[t1].H * %[rs].H, %[t1].L = %[t1].L * %[rs].H;\n\t"
+        "%[dc] = %[lp] -|- %[t1] (S);\n\t"
+        "%[t0].H = %[t1].H * %[g].H, %[t0].L = %[t1].L * %[g].H (T);\n\t"
+        "%[t0] = ASHIFT %[t0] BY %[rs].L (V, S);\n"
+        "2: %[g].H = %[g].H + %[kd].L (S) || [%[yo]++] = %[t0] || NOP;"
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [dc] "+d"(dc), [g] "+d"(gw), [lp] "+d"(lp),
+          [yi] "+b"(yi), [yo] "+a"(yo)
+        : [rs] "d"(r_sh), [kd] "d"(kt_dg), [omk] "d"(omk), [n] "a"(n)
+        : "A0", "A1", "LC1", "LT1", "LB1", "memory");
+    d->tone = lp;
+    d->dch = dc;
+#else
+    int sh = (int16_t)kt_sh;
+    v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg);
+    v2 dc = V(d->dch), r = vsplat(DC_R), lp = V(d->tone);
+    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
+        v2 xh = dist_cubic(y[i], 0x5000, 3);
+        lp = dist_lp(xh, lp, (int32_t)kt);
+        v2 h = vmulr(vsub(lp, dc), r);
+        dc = vsub(lp, h);
+        y[i] = vshl(vmul(h, g), sh);
+    }
+    d->tone = W(lp);
+    d->dch = W(dc);
+#endif
+}
+#endif
+
+/* Open-loop AGC update + output gain ramp for ph == 3 (only when a fresh ey was measured):
+ * direct log2(ex / ey) / 2 target matching the original AGC, ramping a0 -> a1 in one helper. */
+static DIST_ALN int dist_ph3_out(__typeof__(((Fx *)0)->ds) *d, int32_t nlvl, uint32_t *gdg)
+{
+    int32_t a0 = d->agc;
+    int32_t a1 = clampi((log2_q16((uint32_t)d->ex | 2) - log2_q16((uint32_t)d->ey | 2)) >> 1, AGC_MIN, AGC_MAX);
+    d->agc = a1;
+    int32_t x0 = a0 + nlvl, x1 = a1 + nlvl;
+    uint32_t p0 = dist_exp2_f(x0) >> 2, p1 = dist_exp2_f(x1) >> 2;
+    int ea = x0 >> 16, eb = x1 >> 16, e = ea > eb ? ea : eb;
+    int32_t ma = (int32_t)(p0 >> (e - ea)), mb = (int32_t)(p1 >> (e - eb));
+    *gdg = ((uint32_t)(uint16_t)ma << 16) | (uint16_t)((mb - ma) >> 6);
+    int sh = e + 2;
+    return sh < -15 ? -15 : sh;                              /* AGC_MAX + NORM_OCT <= +2.5 oct -> sh <= 4 always */
+}
+
+/* Exact 16-sample BS.1770 K-weighted energy (every 4th frame at fs/4 = 11025 Hz, 2-pole 38 Hz HP stepped every
+ * 16th frame at fs/16 = 2756 Hz with KW_HP_Q15 = 2823, then +4 dB 1.5 kHz shelf KW_LP/KW_GAIN, dual A1/A0 MACs).
+ * sh is a compile-time constant (-2 for full-scale signals, 0 when y is already scaled >> 2 on dry calibration). */
+static inline __attribute__((always_inline)) int32_t dist_weigh_in(const v2 *src, fract32 *hp, int sh)
+{
+    uint32_t h0 = (uint32_t)hp[0], kv = (uint32_t)hp[1], h1 = (uint32_t)hp[2];
+    int32_t se;
+#if defined(__bfin__)
+    const uint32_t *ap = (const uint32_t *)src;
+    uint32_t khv = (uint32_t)KW_HP_Q15 << 16;
+    uint32_t ks = ((uint32_t)KW_GAIN << 16) | (uint16_t)KW_LP;
+    int32_t st = 16, n4 = 4;
+    uint32_t t0, t1, hv;
+    if (sh == -2) {
+        __asm__ volatile(
+            "A1 = A0 = 0;\n\t"
+            "LSETUP (1f, 4f) LC0 = %[n4];\n"
+            "1: %[t1] = [%[a]];\n\t"
+            "%[t1] = %[t1] >>> 2 (V, S);\n\t"
+            "%[t0] = %[t1] -|- %[h0] (S);\n\t"
+            "%[t1].H = %[t0].H * %[kh].H, %[t1].L = %[t0].L * %[kh].H;\n\t"
+            "%[h0] = %[h0] +|+ %[t1] (S);\n\t"
+            "%[t0] = %[t0] -|- %[h1] (S);\n\t"
+            "%[t0].H = %[t0].H * %[kh].H, %[t0].L = %[t0].L * %[kh].H;\n\t"
+            "%[h1] = %[h1] +|+ %[t0] (S);\n\t"
+            "%[hv] = %[h0] +|+ %[h1] (S);\n\t"
+            "LSETUP (2f, 3f) LC1 = %[n4];\n"
+            "2: %[t1] = [%[a] ++ %[st]];\n\t"
+            "%[t1] = %[t1] >>> 2 (V, S);\n\t"
+            "%[t1] = %[t1] -|- %[hv] (S);\n\t"
+            "%[t0] = %[t1] -|- %[kv] (S);\n\t"
+            "%[t0].H = %[t0].H * %[ks].L, %[t0].L = %[t0].L * %[ks].L (T);\n\t"
+            "%[kv] = %[kv] +|+ %[t0] (S);\n\t"
+            "%[t0] = %[t1] -|- %[kv] (S);\n\t"
+            "%[t0].H = %[t0].H * %[ks].H, %[t0].L = %[t0].L * %[ks].H (T);\n\t"
+            "%[t1] = %[t1] +|+ %[t0] (S);\n"
+            "3: A1 += %[t1].H * %[t1].H, A0 += %[t1].L * %[t1].L;\n"
+            "4: NOP;\n\t"
+            "A0 = A0 >>> 4;\n\t"
+            "A1 = A1 >>> 4;\n\t"
+            "%[hv] = (A0 += A1);"
+            : [t0] "=&d"(t0), [t1] "=&d"(t1), [hv] "=&d"(hv), [h0] "+d"(h0), [h1] "+d"(h1), [kv] "+d"(kv),
+              [a] "+a"(ap)
+            : [kh] "d"(khv), [ks] "d"(ks), [st] "a"(st), [n4] "a"(n4)
+            : "A0", "A1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+    } else {
+        __asm__ volatile(
+            "A1 = A0 = 0;\n\t"
+            "LSETUP (1f, 4f) LC0 = %[n4];\n"
+            "1: %[t1] = [%[a]];\n\t"
+            "%[t0] = %[t1] -|- %[h0] (S);\n\t"
+            "%[t1].H = %[t0].H * %[kh].H, %[t1].L = %[t0].L * %[kh].H;\n\t"
+            "%[h0] = %[h0] +|+ %[t1] (S);\n\t"
+            "%[t0] = %[t0] -|- %[h1] (S);\n\t"
+            "%[t0].H = %[t0].H * %[kh].H, %[t0].L = %[t0].L * %[kh].H;\n\t"
+            "%[h1] = %[h1] +|+ %[t0] (S);\n\t"
+            "%[hv] = %[h0] +|+ %[h1] (S);\n\t"
+            "LSETUP (2f, 3f) LC1 = %[n4];\n"
+            "2: %[t1] = [%[a] ++ %[st]];\n\t"
+            "%[t1] = %[t1] -|- %[hv] (S);\n\t"
+            "%[t0] = %[t1] -|- %[kv] (S);\n\t"
+            "%[t0].H = %[t0].H * %[ks].L, %[t0].L = %[t0].L * %[ks].L (T);\n\t"
+            "%[kv] = %[kv] +|+ %[t0] (S);\n\t"
+            "%[t0] = %[t1] -|- %[kv] (S);\n\t"
+            "%[t0].H = %[t0].H * %[ks].H, %[t0].L = %[t0].L * %[ks].H (T);\n\t"
+            "%[t1] = %[t1] +|+ %[t0] (S);\n"
+            "3: A1 += %[t1].H * %[t1].H, A0 += %[t1].L * %[t1].L;\n"
+            "4: NOP;\n\t"
+            "A0 = A0 >>> 4;\n\t"
+            "A1 = A1 >>> 4;\n\t"
+            "%[hv] = (A0 += A1);"
+            : [t0] "=&d"(t0), [t1] "=&d"(t1), [hv] "=&d"(hv), [h0] "+d"(h0), [h1] "+d"(h1), [kv] "+d"(kv),
+              [a] "+a"(ap)
+            : [kh] "d"(khv), [ks] "d"(ks), [st] "a"(st), [n4] "a"(n4)
+            : "A0", "A1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1", "memory");
+    }
+    se = (int32_t)hv;
+#else
+    uint32_t sl = 0, sr = 0, rl = 0, rr = 0;
+    v2 hv0 = V(h0), hv1 = V(h1), kvv = V(kv);
+    v2 khvv = vsplat(KW_HP_Q15), kl = vsplat(KW_LP), kg = vsplat(KW_GAIN);
     for (uint32_t j = 0; j < BLOCK; j += 16) {
-        v2 b0 = vshl(vmul(a[j], g), e);
-        for (int ch = 0; ch < 2; ch++) {                     /* the high-passes' low-passes, at a 16th of the rate */
-            fract32 x = (ch ? vr(b0) : vl(b0)) * 65536, h1 = opz_sub_q31(x, h[0][ch]);
-            h[0][ch] = opz_add_q31(h[0][ch], mul_coef(KW_HP, h1));
-            h[1][ch] = opz_add_q31(h[1][ch], mul_coef(KW_HP, opz_sub_q31(h1, h[1][ch])));
-        }
-        if (!full) continue;
-        v2 hv = vpair(opz_add_q31(h[0][0], h[1][0]) >> 16, opz_add_q31(h[0][1], h[1][1]) >> 16);
+        v2 b0 = sh ? vshl(src[j], sh) : src[j];
+        v2 th = vsub(b0, hv0);
+        hv0 = vadd(hv0, vmulr(th, khvv));
+        hv1 = vadd(hv1, vmulr(vsub(th, hv1), khvv));
+        v2 hv = vadd(hv0, hv1);
         for (uint32_t i = j; i < j + 16; i += 4) {
-            v2 b = vsub(vshl(vmul(a[i], g), e), hv);
-            kv = vadd(kv, vmul(vsub(b, kv), kl));
-            b = vadd(b, vmul(vsub(b, kv), kg));
-            se += ((vl(b) * vl(b)) >> 3) + ((vr(b) * vr(b)) >> 3);   /* up to 2^30.4 a block (the shelf: 0.56) */
+            v2 b = vsub(sh ? vshl(src[i], sh) : src[i], hv);
+            kvv = vadd(kvv, vmul(vsub(b, kvv), kl));
+            b = vadd(b, vmul(vsub(b, kvv), kg));
+            uint32_t ql = vl(b) == -32768 ? 0x3fffffffu : (uint32_t)(vl(b) * vl(b));
+            uint32_t qr = vr(b) == -32768 ? 0x3fffffffu : (uint32_t)(vr(b) * vr(b));
+            sl += ql >> 3;
+            rl += ql & 7u;
+            sr += qr >> 3;
+            rr += qr & 7u;
         }
     }
-    *k = W(kv);
+    se = (int32_t)(sl + (rl >> 3) + sr + (rr >> 3));
+    h0 = W(hv0);
+    h1 = W(hv1);
+    kv = W(kvv);
+#endif
+    hp[0] = (fract32)h0;
+    hp[1] = (fract32)kv;
+    hp[2] = (fract32)h1;
     return se;
+}
+
+/* Steady/startup open-loop loudness steps:
+ * - For d->n < 16 (first ~22 ms after start or model switch): 2-block cycle:
+ *     ph == 0: update d->agc from previous matched (ex, ey) pair BEFORE k_post, then weigh x (independent of agc)
+ *     ph == 1: run k_post at constant d->agc (zero ramp bias), then weigh y and undo 2^(2 * d->agc)
+ * - For d->n >= 16 (steady): 4-block staggered cycle (0: x, 1: y, 2: agc, 3: idle) with exact time-constant match
+ *   (k = 3 at n=16 -> 32 blk, k = 4 at n=32 -> 64 blk, k = 5 at n>=64 -> 128 blk = 186 ms steady / 46 ms moving). */
+static inline __attribute__((always_inline)) int dist_agc_k(uint32_t n, int moving)
+{
+    return clampi(29 - opz_norm32((int32_t)n + 2), 1, moving ? 3 : 5);
+}
+
+static DIST_ALN void dist_weigh_x(__typeof__(((Fx *)0)->ds) *d, const v2 *x, int moving)
+{
+    int32_t se = dist_weigh_in(x, d->hx, -2);
+    uint32_t n = d->n;
+    d->ex += (se - d->ex) >> dist_agc_k(n, moving);
+    if (n < 16) d->n = (uint8_t)(n + 1);
+}
+
+static DIST_ALN void dist_weigh_y(__typeof__(((Fx *)0)->ds) *d, const v2 *y, int moving)
+{
+    int32_t se = dist_weigh_in(y, d->hy, -2);
+    int32_t ey = 1;
+    if (se > 0) {                                            /* undo 2^(2 * d->agc) to recover open-loop E(y_dark * gb) */
+        int32_t oct = -(d->agc << 1);
+        uint32_t p = dist_exp2_f(oct);
+        int n = opz_norm32(se);
+        int32_t m = (int32_t)(((uint32_t)(se << n) >> 16) * (p >> 1));
+        int rsh = n - 1 - (oct >> 16);
+        ey = rsh <= 0 ? 0x3fffffff : rsh >= 31 ? 1 : (m >> rsh);
+        if (ey < 1) ey = 1;
+    }
+    uint32_t n = d->n;
+    d->ey += (ey - d->ey) >> dist_agc_k(n, moving);          /* ey >= 1, d->ey >= 1, k >= 1 => d->ey >= 1 always */
+    if (n < 252) d->n = (uint8_t)(n + (n < 16 ? 1 : 4));
+    d->odd |= 0x40u;
+}
+
+/* Cold same-block calibration on unheard dry blocks (start / model switch) or silent-start wake:
+ * measures both x and y on the exact same block (averaging across consecutive dry blocks on start). */
+static __attribute__((noinline, cold)) void dist_agc_init(__typeof__(((Fx *)0)->ds) *d, const v2 *x, const v2 *y,
+                                                          int dry)
+{
+    int32_t ex = dist_weigh_in(x, d->hx, -2);
+    int32_t ey = dry ? dist_weigh_in(y, d->hy, 0) : dist_weigh_in(y, d->hy, -2);
+    if (ey > 0) {
+        if (!d->ey) {
+            d->ex = ex > 0 ? ex : 1;
+            d->ey = ey;
+            d->n = 1;
+        } else {
+            int k = clampi(30 - opz_norm32(((int32_t)d->n >> 1) + 1), 1, 3);
+            d->ex += (ex - d->ex) >> k;
+            d->ey += (ey - d->ey) >> k;
+            if (d->ey < 1) d->ey = 1;
+            if (d->n < 252) d->n++;
+        }
+        if (dry) {
+            d->agc = clampi((log2_q16((uint32_t)d->ex | 2) - log2_q16((uint32_t)d->ey | 2)) >> 1, AGC_MIN, AGC_MAX);
+            d->odd = 0x81u;                                  /* ph=1 (y next, as up to v12) + bit 7: reset dry hy */
+        } else {
+            d->odd = 0x40u;                                  /* live wake: ramp smoothly on next block (fast ph == 0) */
+        }
+    }
 }
 
 /* Distortion: P1 the model by quarters (ph3's overdrive, distortion and fuzz, and a wavefolder), each darker across
@@ -1789,144 +4535,259 @@ static int32_t weigh(const v2 *a, v2 g, int e, uint32_t *k, fract32 h[2][2], int
  * auto gain matches the effect's weighted loudness to the input's over ~190 ms (fast after a start or a model change,
  * held below -54 dBFS), so the drive and the tone change the sound, not the level, and a heavy drive still sustains;
  * a gate fades it out below -60 dBFS. A DC blocker after it (asymmetric clips). A new model dips to the dry signal and
- * starts there. */
-static void distortion_render(State *s, const Ctx *c, v2 *y)
+ * starts there.
+ * Cold tails sit after the hot return so the hot path packs into dense contiguous cache lines. */
+static DIST_HOT void distortion_render(State *s, const Ctx *c, v2 *y)
 {
+    static void (*const k_model[4])(__typeof__(s->fx.ds) *, const DistArgs *) = {
+        dist_over_run, dist_rat_run, dist_fuzz_run, dist_fold_run,
+    };
+#if DIST_RAT_FULL
+    static void (*const k_post[8])(__typeof__(s->fx.ds) *, v2 *, uint32_t, uint32_t) = {
+        dist_post_dark,     dist_post_open,
+        dist_post_rat_dark, dist_post_rat_open,
+        dist_post_dark,     dist_post_open,
+        dist_post_dark,     dist_post_open,
+    };
+#endif
     __typeof__(s->fx.ds) *d = &s->fx.ds;
-    int zone = c->p1b >> 6;
-    if (zone != d->zone) {
-        if (c->dry) {                                        /* unheard: the new model from rest */
-            d->zone = (uint8_t)zone;
-            d->m1[0] = d->m1[1] = d->m2[0] = d->m2[1] = 0;
-            d->tone = d->lo = d->lh = d->ky = 0;
-            d->dch = d->dcx = 0;
-            opz_clear(d->hy, sizeof(d->hy));
-            d->ex = d->ey = 0;
-            d->n = 0;
-            d->oct = drive_of(c, zone);
-        }
-        s->dip = !c->dry;
-    } else {
-        s->dip = 0;
-    }
-    zone = d->zone;
-
-    /* the darkening: open at the quarter's start, then a one-pole low-pass from 16 kHz down to 700 Hz */
-    int32_t pos = clampi(c->p1b - (zone << 6), 0, 63), kt = Q15;
-    if (pos) {
-        uint32_t oct = (uint32_t)(63 - pos) * 4757u;           /* 4.5 octaves over 62 steps, Q16 */
-        int32_t w = (int32_t)opz_mul_u32_shr16(9430, opz_exp2_q16((int32_t)oct));   /* w log2(e) at 700 Hz x 2^oct */
-        kt = (int32_t)((65536 - opz_exp2_q16(-w)) >> 1);       /* 1 - e^-w */
-        if (kt > Q15) kt = Q15;
-    }
+    int zone = c->p1b >> 6, pos = c->p1b & 63;
+    if (__builtin_expect(zone != d->zone, 0)) goto cold_zone;
+    s->dip = 0;
+after_zone:;
 
     /* the level: the block's peak at once, a 1.5 s release, -50 dBFS at least; the input scaled by 0.7 / level */
-    v2 pk = vsplat(0);
-    for (uint32_t i = 0; i < BLOCK; i += 2) pk = vmax(pk, vabs(c->x[i]));   /* every other frame: near enough */
-    int32_t env = d->env - (d->env >> LVL_REL), p = vl(pk) > vr(pk) ? vl(pk) : vr(pk);
+    int32_t p = c->xpk;
+    int32_t env = d->env - (d->env >> LVL_REL);
     if (env < p) env = p;
     if (env < LVL_FLOOR) env = LVL_FLOOR;
     d->env = env;
-    int32_t lvl = log2_q16((uint32_t)env) - (15 << 16), gin = -NORM_OCT - lvl;   /* octaves: the level, 0.7 / it */
-    Gain gl = gain_oct(gin);
-    uint32_t lv = opz_exp2_q16(gin);                         /* the same in Q16 */
 
-    /* the drive, gliding at most half an octave per block */
-    int32_t o0 = d->oct, o1 = o0 + clampi(drive_of(c, zone) - o0, -DRIVE_GLIDE, DRIVE_GLIDE);
-    d->oct = o1;
-    int moving = o0 != o1;
-    v2 glv = vgain(gl.m);
-    if (zone == Z_FOLD) {
-        uint32_t G0 = opz_mul_u32_shr16(opz_exp2_q16(o0) >> 1, lv), G1 = opz_mul_u32_shr16(opz_exp2_q16(o1) >> 1, lv);
-        dist_fold(c->x, y, G0, ((int32_t)G1 - (int32_t)G0) >> 6);
-    } else if (zone == Z_OVER) {                             /* (D - 1) on the part above 720 Hz */
-        fract32 m;
-        int32_t dm;
-        int e = gain_ramp(gain_q16(opz_exp2_q16(o0) - 65536), gain_q16(opz_exp2_q16(o1) - 65536), &m, &dm);
-        dist_vec(d, c->x, y, glv, gl.e, vgain(m), vstep(m, dm), clampi(e, -16, 14), glv, glv, 0, Z_OVER);
-    } else if (zone == Z_DIST) {                             /* D's octaves after the filter, a quarter before */
-        int k = (o0 > o1 ? o0 : o1) >> 16, dk = k - d->rk;
-        if (d->n && dk) {                                    /* the filter's state to this block's scale */
-            for (int ch = 0; ch < 2; ch++) {
-                d->m1[ch] = dk > 0 ? d->m1[ch] >> dk : opz_shl_q31(d->m1[ch], -dk);
-                d->m2[ch] = dk > 0 ? d->m2[ch] >> dk : opz_shl_q31(d->m2[ch], -dk);
-            }
-        }
-        d->rk = (int8_t)k;
-        Gain a = gain_mul(gl, gain_q16(opz_exp2_q16(o0 - (k << 16)) >> 2));
-        Gain b = gain_mul(gl, gain_q16(opz_exp2_q16(o1 - (k << 16)) >> 2));
-        fract32 m, ab, cc;
-        int32_t dm;
-        int e = clampi(gain_ramp(a, b, &m, &dm), -15, 15);
-        int32_t g = vl(vgain(m)), dg = vl(vstep(m, dm));
-        rat_coefs(o1, &ab, &cc);
-        rat_chan(d, c->x, y, 0, ab, cc, k + 2, g, dg, e);
-        rat_chan(d, c->x, y, 1, ab, cc, k + 2, g, dg, e);
-        if (kt < Q15) dist_dark(d, y, kt, 1);               /* the knee and the darkening in one pass */
-        else dist_vec(d, c->x, y, glv, 0, glv, glv, 0, glv, glv, 0, Z_DIST);
-    } else {                                                 /* sqrt(D) into each stage */
-        Gain h0 = gain_oct(o0 >> 1), h1 = gain_oct(o1 >> 1);
-        fract32 m, m2;
-        int32_t dm, dm2;
-        int e = clampi(gain_ramp(gain_mul(gl, h0), gain_mul(gl, h1), &m, &dm), -15, 15);
-        int e2 = clampi(gain_ramp(h0, h1, &m2, &dm2), -15, 15);
-        dist_vec(d, c->x, y, glv, 0, vgain(m), vstep(m, dm), e, vgain(m2), vstep(m2, dm2), e2, Z_FUZZ);
-    }
-    if (kt < Q15 && zone != Z_DIST) dist_dark(d, y, kt, 0);
-
-    /* the weighted energies at the output's level (a quarter): the input's, and the effect's scaled back by the level,
-     * so the gain matches what goes out (the level's release included); one each block in turn, both on the first */
-    Gain gb = gain_oct(lvl + NORM_OCT);
-    int both = !d->ey, mx = both || !d->odd, my = both || d->odd;
-    int32_t ex = weigh(c->x, vsplat(Q15), -2, &d->kx, d->hx, mx);
-    int32_t ey = weigh(y, vgain(gb.m), gb.e - 2, &d->ky, d->hy, my);
-    d->odd ^= 1;
-
-    /* the auto gain: sqrt(input's / effect's loudness); the first measure taken as it is, then an average over the
-     * blocks so far, up to 128 (32 while the drive moves); held below -54 dBFS */
-    int32_t a0 = d->agc, a1 = a0, loud = p >= PK_OPEN;
-    if (loud) {
-        if (both) {
-            if (ey > 0) d->ex = ex, d->ey = ey;
-        } else {
-            int k = 30 - opz_norm32(((int32_t)d->n >> 1) + 1);   /* each path every other block */
-            if (k < 1) k = 1;
-            if (k > AGC_SLOW - 1) k = AGC_SLOW - 1;
-            if (moving && k > 4) k = 4;
-            if (mx) d->ex += (ex - d->ex) >> k;
-            if (my) d->ey += (ey - d->ey) >> k;
-            if (d->ey < 1) d->ey = 1;
-        }
-        d->n = d->n < 255 ? d->n + 1 : 252;
-        if (d->ey && (d->n < 16 || !(d->n & 3) || moving)) {   /* settled: every 4th block */
-            a1 = clampi((log2_q16((uint32_t)d->ex | 2) - log2_q16((uint32_t)d->ey | 2)) >> 1, AGC_MIN, AGC_MAX);
-            if (both) a0 = a1;                               /* the first: no ramp from the guess */
-        }
-    }
-    d->agc = a1;
-
-    /* the gate: open on a block above -54 dBFS, closing over 8 blocks once below -60 */
-    int32_t g0 = d->gate;
-    d->open = loud || (d->open && p >= PK_CLOSE);
-    int32_t g1 = d->open ? Q15 : g0 > 4096 ? g0 - 4096 : 0;
+    int loud = 1;
+    int32_t g0 = d->gate, g1 = Q15;
+    if (__builtin_expect(p < PK_OPEN, 0)) goto cold_quiet;
+    d->open = 1;
+after_gate:
     d->gate = g1;
 
-    /* out: y x the auto gain x the gate (both ramped) x the level back (0.7: the clean signal's own) */
-    Gain G0 = gain_oct(a0 + lvl + NORM_OCT), G1 = gain_oct(a1 + lvl + NORM_OCT);
-    G0.m = opz_mul_q31(G0.m, g0 << 16);
-    G1.m = opz_mul_q31(G1.m, g1 << 16);
-    fract32 m;
-    int32_t dm;
-    int sh = clampi(gain_ramp(G0, G1, &m, &dm) + 1, -15, 15);
-    v2 g = vgain(m), dg = vstep(m, dm), h = V(d->dch), x1 = V(d->dcx), r = vsplat(DC_R);
-    for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {   /* without its DC (asymmetric clips): at half scale */
-        v2 xh = vhalf(y[i]);
-        h = vmulr(vadd(h, vsub(xh, x1)), r);
-        x1 = xh;
-        y[i] = vshl(vmul(h, g), sh);
+    int32_t kt = k_dark[pos];
+    int32_t nlvl = log2_q16((uint32_t)env) + (NORM_OCT - (15 << 16)); /* lvl + NORM_OCT; gin = -nlvl */
+
+    /* On a block that handled a note (control() ran) while playing, the P2 glide waits a block (1.45 ms): a note's
+     * handling never shares a block with dist_ramp_oct / dist_rat_coefs. */
+    int32_t o0 = d->oct, o1 = o0;
+    if (!c->ctrl || !d->n) {
+        o1 = o0 + clampi(drive_of(c, zone) - o0, -DRIVE_GLIDE, DRIVE_GLIDE);
+        d->oct = o1;
     }
-    d->dch = W(h);
-    d->dcx = W(x1);
+    int moving = o0 != o1;
+#if DIST_RAT_FULL
+    DistArgs a = { c->x, y, -nlvl, o0, o1, p, c->ctrl };
+#else
+    DistArgs a = { c->x, y, -nlvl, o0, o1, p };
+#endif
+    k_model[zone](d, &a);
+
+    /* The auto gain waits a block when control() ran (no AGC work on a note's block).
+     * Steady (d->n >= 16): 4-block staggered cycle (0: x, 1: y, 2: agc, 3: idle), never sharing weigh & agc.
+     * Startup (d->n < 16): 2-block cycle (0: agc + x, 1: y), v12's non-aliasing 345 Hz cadence;
+     * when P2 is moving (dist_rat_coefs + dist_ramp_oct already ran), stagger agc & x across separate blocks. */
+    int ph = 2, fast = 0;
+    uint32_t gdg;
+    int sh;
+    if (__builtin_expect(c->dry, 0)) goto cold_dry_gain;
+    if (__builtin_expect(c->ctrl, 0)) goto const_gain;
+    {
+        uint8_t odd = d->odd;
+        ph = odd & 3;
+        fast = d->n < 16 && d->ey;
+        if (__builtin_expect(odd & 0x80u, 0)) {
+            d->hy[0] = d->hy[1] = d->hy[2] = 0;     /* first wet block after dry cal: reset dry-scale hy */
+            odd &= 0x7fu;
+        }
+        if (__builtin_expect((odd & 0x40u) && ph == (fast ? 0 : 2) && loud, 0)) goto cold_ph2;
+        d->odd = (uint8_t)((fast ? (ph ^ 1) : ((ph + 1) & 3)) | (odd & 0x40u));
+    }
+const_gain:
+    {
+        int32_t goct = d->agc + nlvl;
+        gdg = (dist_exp2_f(goct) >> 2) << 16;
+        sh = (goct >> 16) + 2;
+        if (sh < -15) sh = -15;
+    }
+after_ramp:
+    if (__builtin_expect((g0 & g1) < Q15, 0)) goto cold_gscale;
+after_gscale:;
+    uint32_t kt_sh = ((uint32_t)(uint16_t)kt << 16) | (uint16_t)sh;
+#if DIST_RAT_FULL
+    k_post[(zone << 1) | (kt == Q15)](d, y, gdg, kt_sh);
+#else
+    (kt == Q15 ? dist_post_open : dist_post_dark)(d, y, gdg, kt_sh);
+#endif
+
+    /* calibration on dry blocks / silent wake; steady/startup open-loop measuring on ph == 0 (x) and ph == 1 (y) */
+    if (__builtin_expect(c->dry, 0)) goto cold_dry_init;
+    if (c->ctrl) return;
+    if (__builtin_expect(!d->ey && loud, 0)) goto cold_init;
+    if (ph < 2 && loud && (!ph || g0 == Q15))
+        (ph ? dist_weigh_y : dist_weigh_x)(d, ph ? y : c->x, moving);
+    return;
+
+cold_zone:
+    if (c->dry) dist_zone_reset(d, c, zone);
+    s->dip = !c->dry;
+    zone = d->zone;
+    pos = clampi(c->p1b - (zone << 6), 0, 63);
+    goto after_zone;
+cold_quiet:
+    loud = 0;
+    d->open = d->open && p >= PK_CLOSE;
+    g1 = d->open ? Q15 : g0 > 4096 ? g0 - 4096 : 0;
+    goto after_gate;
+cold_dry_gain: {
+    int32_t goct = nlvl - (2 << 16);                         /* unheard dry block: output at a0=0, >> 2 for calibration */
+    gdg = (dist_exp2_f(goct) >> 2) << 16;
+    sh = (goct >> 16) + 2;
+    if (sh < -15) sh = -15;
+    goto after_gscale;
+}
+cold_ph2:
+    if (fast && moving) {
+        d->odd = 0;
+        ph = 2;
+    } else {
+        d->odd = (uint8_t)(fast ? 1 : 3);
+    }
+    sh = dist_ph3_out(d, nlvl, &gdg);
+    goto after_ramp;
+cold_gscale:
+    gdg = dist_gate_scale(gdg, g0, g1);
+    goto after_gscale;
+cold_dry_init:
+    if (loud) dist_agc_init(d, c->x, y, 1);
+    return;
+cold_init:
+    dist_agc_init(d, c->x, y, 0);
+}
+
+/* Shared out-of-line reciprocal and 2^x (Q16) for lofi (local body prevents tail-call thunk to opz_exp2_q16). */
+static inline __attribute__((always_inline)) uint32_t lofi_exp2_frac(int32_t oct)
+{
+    uint32_t f = (uint32_t)oct & 0xffffu;
+    uint32_t p = 5125;
+    p = (opz_mul_u16(p, f) >> 16) + 14824;
+    p = (opz_mul_u16(p, f) >> 16) + 45586;
+    return (opz_mul_u16(p, f) >> 16) + 65536;
+}
+
+static LOFI_SEC fract32 lofi_recip(int32_t m) { return opz_recip_q31(m); }
+
+static LOFI_SEC uint32_t lofi_exp2(int32_t x)
+{
+    int32_t i = x >> 16;
+    uint32_t p = lofi_exp2_frac(x);
+    if (i >= 15) return 0xffffffffu;
+    return i >= 0 ? p << i : (i > -32 ? p >> -i : 0);
+}
+
+/* Lofi's variable-rate loop (b2 != 0): kept out of lofi_render so the full-rate path packs tightly on block 0. */
+static LOFI_SEC void lofi_rate_loop(__typeof__(((Fx *)0)->lf) *lf, const v2 *x, v2 *y, fract32 b2, int32_t gm,
+                                    int32_t iv, int gs, v2 half, uint32_t mask)
+{
+    uint32_t inc = lofi_exp2(-opz_mul_q31(absi(b2), 357826));   /* log2(44.1) octaves down, Q16 of a sample */
+    uint32_t ks_u = (inc * 5u) >> 2;                            /* the poles at ~0.4 x the new rate */
+    int32_t ks = b2 > 0 && ks_u < Q15 ? (int32_t)ks_u : Q15;
+    int smooth = b2 > 0;
+    uint32_t acc = lf->acc, hold = lf->hold;
+#if defined(__bfin__)
+    uint32_t l0 = lf->lp[0], l1 = lf->lp[1];
+    uint32_t g1 = (uint32_t)(uint16_t)gm << 16 | (uint16_t)(gs - 1);
+    uint32_t g2 = (uint32_t)(uint16_t)iv << 16 | (uint16_t)(1 - gs);
+    uint32_t kv = (uint32_t)(uint16_t)ks << 16;
+    uint32_t hm[2] = { W(half), mask };
+    const uint32_t *hmp = hm;
+    const uint32_t *xp = (const uint32_t *)x;
+    uint32_t *yp = (uint32_t *)y;
+    uint32_t t0, t2;
+    int32_t n = BLOCK;
+    if (smooth) {
+        __asm__ volatile(
+            "LSETUP (1f, 3f) LC1 = %[n];\n"
+            "1: %[acc] = %[acc] + %[inc];\n\t"
+            "%[t2] = %[acc];\n\t"
+            "CC = BITTST(%[t2], 16);\n\t"
+            "IF !CC JUMP 2f;\n\t"
+            "BITCLR(%[t2], 16);\n\t"
+            "%[acc] = %[t2];\n\t"
+            "%[t0] = [%[x]];\n\t"
+            "%[t0] = ASHIFT %[t0] BY %[g1].L (V, S);\n\t"
+            "%[t0].H = %[t0].H * %[g1].H, %[t0].L = %[t0].L * %[g1].H (T);\n\t"
+            "%[t0] = %[t0] << 1 (V, S) || %[t2] = [%[hm]] || NOP;\n\t"
+            "%[t0] = %[t0] +|+ %[t2] (S) || %[t2] = [%[hm] + 4] || NOP;\n\t"
+            "%[t0] = %[t0] & %[t2];\n\t"
+            "%[t0].H = %[t0].H * %[g2].H, %[t0].L = %[t0].L * %[g2].H (T);\n\t"
+            "%[hold] = ASHIFT %[t0] BY %[g2].L (V, S);\n"
+            "2: %[t2] = %[hold] -|- %[l0] (S) || %[t0] = [%[x]++] || NOP;\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n\t"
+            "%[l0] = %[l0] +|+ %[t2] (S);\n\t"
+            "%[t2] = %[l0] -|- %[l1] (S);\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n\t"
+            "%[l1] = %[l1] +|+ %[t2] (S);\n"
+            "3: [%[y]++] = %[l1];"
+            : [t0] "=&d"(t0), [t2] "=&d"(t2), [l0] "+d"(l0), [l1] "+d"(l1), [hold] "+d"(hold),
+              [acc] "+a"(acc), [x] "+b"(xp), [y] "+a"(yp)
+            : [inc] "a"(inc), [hm] "a"(hmp), [g1] "d"(g1), [g2] "d"(g2), [k] "d"(kv), [n] "a"(n)
+            : "CC", "LC1", "LT1", "LB1", "memory");
+    } else {
+        __asm__ volatile(
+            "LSETUP (1f, 3f) LC1 = %[n];\n"
+            "1: %[acc] = %[acc] + %[inc];\n\t"
+            "%[t2] = %[acc];\n\t"
+            "CC = BITTST(%[t2], 16);\n\t"
+            "IF !CC JUMP 2f;\n\t"
+            "BITCLR(%[t2], 16);\n\t"
+            "%[acc] = %[t2];\n\t"
+            "%[t0] = [%[x]];\n\t"
+            "%[t0] = ASHIFT %[t0] BY %[g1].L (V, S);\n\t"
+            "%[t0].H = %[t0].H * %[g1].H, %[t0].L = %[t0].L * %[g1].H (T);\n\t"
+            "%[t0] = %[t0] << 1 (V, S) || %[t2] = [%[hm]] || NOP;\n\t"
+            "%[t0] = %[t0] +|+ %[t2] (S) || %[t2] = [%[hm] + 4] || NOP;\n\t"
+            "%[t0] = %[t0] & %[t2];\n\t"
+            "%[t0].H = %[t0].H * %[g2].H, %[t0].L = %[t0].L * %[g2].H (T);\n\t"
+            "%[hold] = ASHIFT %[t0] BY %[g2].L (V, S);\n"
+            "2: %[t2] = %[hold] -|- %[l0] (S) || %[t0] = [%[x]++] || NOP;\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n\t"
+            "%[l0] = %[l0] +|+ %[t2] (S);\n\t"
+            "%[t2] = %[l0] -|- %[l1] (S);\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n"
+            "3: %[l1] = %[l1] +|+ %[t2] (S) || [%[y]++] = %[hold] || NOP;"
+            : [t0] "=&d"(t0), [t2] "=&d"(t2), [l0] "+d"(l0), [l1] "+d"(l1), [hold] "+d"(hold),
+              [acc] "+a"(acc), [x] "+b"(xp), [y] "+a"(yp)
+            : [inc] "a"(inc), [hm] "a"(hmp), [g1] "d"(g1), [g2] "d"(g2), [k] "d"(kv), [n] "a"(n)
+            : "CC", "LC1", "LT1", "LB1", "memory");
+    }
+    lf->acc = acc;
+    lf->hold = hold;
+    lf->lp[0] = l0;
+    lf->lp[1] = l1;
+#else
+    v2 gmv = vsplat(gm), ivv = vsplat(iv), kv = vsplat(ks), l0 = V(lf->lp[0]), l1 = V(lf->lp[1]);
+    for (uint32_t i = 0; i < BLOCK; i++) {
+        acc += inc;
+        if (acc >= 0x10000u) {
+            acc -= 0x10000u;
+            uint32_t q = W(vadd(vshl(vmul(vshl(x[i], gs - 1), gmv), 1), half)) & mask;
+            hold = W(vshl(vmul(V(q), ivv), 1 - gs));
+        }
+        l0 = vadd(l0, vmul(vsub(V(hold), l0), kv));
+        l1 = vadd(l1, vmul(vsub(l0, l1), kv));
+        y[i] = smooth ? l1 : V(hold);
+    }
+    lf->acc = acc;
+    lf->hold = hold;
+    lf->lp[0] = W(l0);
+    lf->lp[1] = W(l1);
+#endif
 }
 
 /* Lofi: P1 the bits (12 .. 1) counted from the signal's own level (a peak follower, ~190 ms release): the same crush
@@ -1935,71 +4796,143 @@ static void distortion_render(State *s, const Ctx *c, v2 *y)
  * filter; they follow the raw signal on the left, so a side change is continuous). The crush on 2 x 16 lanes:
  * scaled so the level is half scale (G = gm 2^gs), rounded to a multiple of 2^K by a mask (silence stays silent),
  * scaled back; K and G take the bits' whole and fractional parts. */
-static void lofi_render(State *s, const Ctx *c, v2 *y)
+static LOFI_SEC void lofi_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.lf) *lf = &s->fx.lf;
-    v2 m = vsplat(0);
-    for (uint32_t i = 0; i < BLOCK; i++) m = vmax(m, vabs(c->x[i]));
-    int32_t pk = vl(m) > vr(m) ? vl(m) : vr(m), env = lf->env - (lf->env >> 7);
+    int32_t pk = c->xpk, env = lf->env - (lf->env >> 7);
     if (env < pk) env = pk;
     if (env < LOFI_FLOOR) env = LOFI_FLOOR;
     lf->env = env;
     fract32 p = c->q1;                                       /* bits 1 + 11 (1 - p) (1 - 3/4 p): even steps */
-    int32_t bits = 65536 + opz_mul_q31(opz_mul_q31(OPZ_ONE - p, OPZ_ONE - (p >> 1) - (p >> 2)), 11 << 16);
+    int32_t bits = 65536 + dmul_coef(11 << 16, opz_mul_q31(OPZ_ONE - p, OPZ_ONE - (p >> 1) - (p >> 2)));
     int32_t whole = (bits + 0xffff) >> 16, K = 15 - whole;   /* the level at 2^(14 - frac): 2^(bits - 1) steps */
-    uint32_t G = opz_mul_u32_shr16(opz_div_one_by((uint32_t)env), opz_exp2_q16(bits - (whole << 16))) >> 1;   /* Q16 */
+    int nk = opz_norm32(env);
+    uint32_t inv_env = (uint32_t)lofi_recip(env << nk) >> (30 - nk);
+    uint32_t ef = (bits & 0xffff) ? (lofi_exp2_frac(bits) >> 1) : 65536u;   /* opz_exp2_q16(bits - (whole << 16)) */
+    uint32_t G = opz_mul_u32_shr16(inv_env, ef) >> 1;                  /* Q16 */
     int n = opz_norm32((int32_t)G), gs = 15 - n;
     fract32 g31 = (fract32)(G << n);                         /* G = g31 / 2^31 x 2^gs, g31 in [1/2, 1) */
-    int32_t im = opz_recip_q31(g31) >> 16;                   /* 1 / (2 g31) */
-    v2 gm = vsplat(g31 >> 16), iv = vsplat(im > Q15 ? Q15 : im), half = vsplat(1 << (K - 1));
-    uint32_t mask = (0xffffu << K) & 0xffffu;
-    mask |= mask << 16;
-    uint32_t inc = opz_exp2_q16(-opz_mul_q31(absi(c->b2), 357826));   /* log2(44.1) octaves down, Q16 of a sample */
-    uint32_t acc = lf->acc, hold = lf->hold, ks = (inc * 5u) >> 2;   /* the poles at ~0.4 x the new rate */
-    v2 k = vsplat(c->b2 > 0 && ks < Q15 ? (int32_t)ks : Q15), l0 = V(lf->lp[0]), l1 = V(lf->lp[1]);
-    for (uint32_t i = 0; i < BLOCK; i++) {
-        acc += inc;
-        if (acc >= 0x10000u) {
-            acc -= 0x10000u;
-            uint32_t q = W(vadd(vshl(vmul(vshl(c->x[i], gs - 1), gm), 1), half)) & mask;
-            hold = W(vshl(vmul(V(q), iv), 1 - gs));
+    int32_t im = lofi_recip(g31) >> 16;                      /* 1 / (2 g31) */
+    int32_t iv = im > Q15 ? Q15 : im;
+    v2 half = vsplat(1 << (K - 1));
+    uint32_t mask = W(vsplat((int32_t)(0xffffu << K)));
+    if (c->b2 == 0) {
+#if defined(__bfin__)
+        uint32_t l0 = lf->lp[0], l1 = lf->lp[1], hold = lf->hold;
+        uint32_t g1 = (uint32_t)(uint16_t)(g31 >> 16) << 16 | (uint16_t)(gs - 1);
+        uint32_t g2 = (uint32_t)(uint16_t)iv << 16 | (uint16_t)(1 - gs);
+        uint32_t kv = (uint32_t)Q15 << 16;
+        uint32_t hm[2] = { W(half), mask };
+        const uint32_t *hmp = hm;
+        const uint32_t *xi = (const uint32_t *)c->x;
+        uint32_t *yo = (uint32_t *)y;
+        uint32_t lt0, lt2;
+        int32_t nb = BLOCK;
+        __asm__ volatile(
+            "LSETUP (1f, 3f) LC1 = %[n];\n"
+            "1: %[t0] = [%[x]++];\n\t"
+            "%[t0] = ASHIFT %[t0] BY %[g1].L (V, S);\n\t"
+            "%[t0].H = %[t0].H * %[g1].H, %[t0].L = %[t0].L * %[g1].H (T);\n\t"
+            "%[t0] = %[t0] << 1 (V, S) || %[t2] = [%[hm]] || NOP;\n\t"
+            "%[t0] = %[t0] +|+ %[t2] (S) || %[t2] = [%[hm] + 4] || NOP;\n\t"
+            "%[t0] = %[t0] & %[t2];\n\t"
+            "%[t0].H = %[t0].H * %[g2].H, %[t0].L = %[t0].L * %[g2].H (T);\n\t"
+            "%[hold] = ASHIFT %[t0] BY %[g2].L (V, S);\n\t"
+            "%[t2] = %[hold] -|- %[l0] (S);\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n\t"
+            "%[l0] = %[l0] +|+ %[t2] (S);\n\t"
+            "%[t2] = %[l0] -|- %[l1] (S);\n\t"
+            "%[t2].H = %[t2].H * %[k].H, %[t2].L = %[t2].L * %[k].H (T);\n"
+            "3: %[l1] = %[l1] +|+ %[t2] (S) || [%[y]++] = %[hold] || NOP;"
+            : [t0] "=&d"(lt0), [t2] "=&d"(lt2), [l0] "+d"(l0), [l1] "+d"(l1), [hold] "+d"(hold),
+              [x] "+b"(xi), [y] "+a"(yo)
+            : [hm] "a"(hmp), [g1] "d"(g1), [g2] "d"(g2), [k] "d"(kv), [n] "a"(nb)
+            : "LC1", "LT1", "LB1", "memory");
+        lf->hold = hold;
+        lf->lp[0] = l0;
+        lf->lp[1] = l1;
+#else
+        v2 gmv = vsplat(g31 >> 16), ivv = vsplat(iv), kv = vsplat(Q15), l0 = V(lf->lp[0]), l1 = V(lf->lp[1]);
+        uint32_t hold = lf->hold;
+        for (uint32_t i = 0; i < BLOCK; i++) {
+            uint32_t q = W(vadd(vshl(vmul(vshl(c->x[i], gs - 1), gmv), 1), half)) & mask;
+            hold = W(vshl(vmul(V(q), ivv), 1 - gs));
+            l0 = vadd(l0, vmul(vsub(V(hold), l0), kv));
+            l1 = vadd(l1, vmul(vsub(l0, l1), kv));
+            y[i] = V(hold);
         }
-        l0 = vadd(l0, vmul(vsub(V(hold), l0), k));
-        l1 = vadd(l1, vmul(vsub(l0, l1), k));
-        y[i] = c->b2 > 0 ? l1 : V(hold);
+        lf->hold = hold;
+        lf->lp[0] = W(l0);
+        lf->lp[1] = W(l1);
+#endif
+    } else {
+        lofi_rate_loop(lf, c->x, y, c->b2, g31 >> 16, iv, gs, half, mask);
     }
-    lf->acc = acc;
-    lf->hold = hold;
-    lf->lp[0] = W(l0);
-    lf->lp[1] = W(l1);
 }
 
 /* Ring modulation by a sine, P1 20 Hz .. 4 kHz, gliding over a bar by P2 (down left, up right, up to 3 octaves). */
-static void ringmod_render(State *s, const Ctx *c, v2 *y)
+static __attribute__((noinline, aligned(32), optimize("Os"))) void ringmod_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.rm) *rm = &s->fx.rm;
-    uint32_t bar = ticks(c, 384);
-    fract32 u = s->t >= bar ? OPZ_ONE : (fract32)(s->t * opz_div_one_by(bar));
-    int32_t oct = opz_mul_q31(c->q1, RATE_OCT) + opz_mul_q31(opz_mul_q31(c->b2, u), 3 << 16);
+    int32_t oct = opz_mul_q31(c->q1, RATE_OCT);
+    if (__builtin_expect(s->t && c->b2, 0)) {
+        uint32_t bar = ticks(c, 384);
+        fract32 u = s->t >= bar ? OPZ_ONE : (fract32)(s->t * opz_div_one_by(bar));
+        oct += mul_coef(3 << 16, opz_mul_q31(c->b2, u));
+    }
     uint32_t inc = opz_mul_u32_shr16(20 * HZ_INC, opz_exp2_q16(oct)), ph = rm->phase;
     const fract32 *sine = s_cb->g_sine;
+#if defined(__bfin__)
+    const uint32_t *xp = (const uint32_t *)c->x;
+    uint32_t *yp = (uint32_t *)y;
+    const fract32 *sp;
+    uint32_t r0, r1, r2;
+    int32_t n = BLOCK;
+    __asm__ volatile(
+        "%[r0] = %[ph] >> 19;\n\t"
+        "%[sp] = %[r0];\n\t"
+        "%[ph] = %[ph] + %[inc] (NS);\n\t"
+        "%[sp] = %[sine] + (%[sp] << 2);\n\t"
+        "LSETUP (1f, 2f) LC1 = %[n];\n"
+        "1: %[r0] = %[ph] >> 19 || %[r1] = [%[sp]] || %[r2] = [%[x]++];\n\t"
+        "%[r1].H = %[r2].H * %[r1].H, %[r1].L = %[r2].L * %[r1].H (T);\n\t"
+        "%[sp] = %[r0];\n\t"
+        "%[r2] = %[r1] >>> 2 (V);\n\t"
+        "%[r2] = %[r1] +|+ %[r2] (S);\n\t"
+        "%[r1] = %[r1] >>> 3 (V);\n\t"
+        "%[sp] = %[sine] + (%[sp] << 2);\n\t"
+        "%[r0] = %[r2] +|+ %[r1] (S);\n"
+        "2: %[ph] = %[ph] + %[inc] (NS) || [%[y]++] = %[r0] || NOP;"
+        : [r0] "=&d"(r0), [r1] "=&d"(r1), [r2] "=&d"(r2), [ph] "+&d"(ph),
+          [x] "+&b"(xp), [y] "+&a"(yp), [sp] "=&a"(sp)
+        : [inc] "d"(inc), [sine] "a"(sine), [n] "a"(n)
+        : "LC1", "LT1", "LB1", "memory");
+    rm->phase = ph - inc;
+#else
     for (uint32_t i = 0; i < BLOCK; i++, ph += inc) {
         v2 r = vmul(c->x[i], vsplat(sine15(sine, ph)));
         y[i] = vadd(vadd(r, vshl(r, -2)), vshl(r, -3));      /* x 1.375: the power ring modulation halves */
     }
     rm->phase = ph;
+#endif
 }
 
-/* One sample of the allpass pair (the two chains as the two lanes), the even or the odd chain's states. */
-static inline v2 hilbert(v2 a, uint32_t *xs, uint32_t *ys)
+#if !defined(__bfin__)
+/* One sample of the allpass pair (the two chains as the two lanes), the even or the odd chain's 5 shared states:
+ * since section j's output y[n-2] is section j+1's input x[n-2], z[0..4] = {x0, y0=x1, y1=x2, y2=x3, y3}. */
+static inline v2 hilbert(v2 a, uint32_t *z)
 {
-    for (int j = 0; j < 4; j++) {                            /* y = a^2 (x + y[n-2]) - x[n-2], rounded: no DC */
-        v2 o = vsub(vmulr(vadd(a, V(ys[j])), V(k_hil[j])), V(xs[j]));
-        xs[j] = W(a);
-        ys[j] = W(o);
-        a = o;
-    }
-    return a;
+    v2 z0 = V(z[0]), z1 = V(z[1]), z2 = V(z[2]), z3 = V(z[3]), z4 = V(z[4]);
+    v2 o0 = vsub(vmulr(vadd(a, z1), V(k_hil[0])), z0);       /* y = a^2 (x + y[n-2]) - x[n-2], rounded: no DC */
+    v2 o1 = vsub(vmulr(vadd(o0, z2), V(k_hil[1])), z1);
+    v2 o2 = vsub(vmulr(vadd(o1, z3), V(k_hil[2])), z2);
+    v2 o3 = vsub(vmulr(vadd(o2, z4), V(k_hil[3])), z3);
+    z[0] = W(a);
+    z[1] = W(o0);
+    z[2] = W(o1);
+    z[3] = W(o2);
+    z[4] = W(o3);
+    return o3;
 }
 
 /* One output sample of the frequency shifter from the pair's output `a` (chain 1 in the low lane): chain 1 a sample
@@ -2011,10 +4944,6 @@ static inline int32_t rotate(v2 a, int32_t *re, const fract32 *sine, uint32_t ph
     return opz_clamp15(out * 2);
 }
 
-/* Frequency shifter (mono): the sum through Niemitalo's 90-degree allpass pair (the two chains as the two lanes; each
- * section y = a^2 (x + y[n-2]) - x[n-2], so even and odd samples run separate states), rotated by the shift (P2,
- * +-2 kHz, finer near the centre), the output fed back (P1, up to 90 %) through a soft limit as deep as the feedback
- * (a cubic, 2/3 of full scale at the most). Half scale inside and out. */
 /* The shifter's input sample: the mono sum, with `fed` the output fed back and soft-limited (without, both terms are
  * 0: the same bits). */
 static inline __attribute__((always_inline)) int32_t fshift_in(v2 x, int32_t prev, int32_t fb, int32_t kq, const int fed)
@@ -2026,41 +4955,115 @@ static inline __attribute__((always_inline)) int32_t fshift_in(v2 x, int32_t pre
 }
 
 /* The shifter's block, the allpass states z in the state. Inlined with constant `fed`. */
-static inline __attribute__((always_inline)) void fshift_loop(const v2 *x, v2 *y, uint32_t (*z)[4], const fract32 *sine,
+static inline __attribute__((always_inline)) void fshift_loop(const v2 *x, v2 *y, uint32_t (*z)[5], const fract32 *sine,
                                                               uint32_t ph, uint32_t inc, int32_t fb, int32_t df,
                                                               int32_t kq, int32_t *prevp, int32_t *rep, const int fed)
 {
     int32_t prev = *prevp, re = *rep;
     for (const v2 *end = x + BLOCK; x < end; x += 2, y += 2) {
         int32_t m = fshift_in(x[0], prev, fb, kq, fed);
-        prev = rotate(hilbert(vsplat(m >> 1), z[0], z[1]), &re, sine, ph);
+        prev = rotate(hilbert(vsplat(m >> 1), z[0]), &re, sine, ph);
         y[0] = vsplat(prev >> 1);
         ph += inc;
         fb += df;
         m = fshift_in(x[1], prev, fb, kq, fed);
         fb += df;
-        prev = rotate(hilbert(vsplat(m >> 1), z[2], z[3]), &re, sine, ph);
+        prev = rotate(hilbert(vsplat(m >> 1), z[1]), &re, sine, ph);
         y[1] = vsplat(prev >> 1);
         ph += inc;
     }
     *prevp = prev;
     *rep = re;
 }
+#endif
 
-static __attribute__((noinline)) void fshift_render(State *s, const Ctx *c, v2 *y)
+/* Frequency shifter (mono): the sum through Niemitalo's 90-degree allpass pair (the two chains as the two lanes; each
+ * section y = a^2 (x + y[n-2]) - x[n-2], so even and odd samples run separate states), rotated by the shift (P2,
+ * +-2 kHz, finer near the centre), the output fed back (P1, up to 90 %) through a soft limit as deep as the feedback
+ * (a cubic, 2/3 of full scale at the most). Half scale inside and out. */
+static __attribute__((noinline, aligned(32), optimize("Os"))) void fshift_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.rm) *rm = &s->fx.rm;
-    uint32_t (*z)[4] = rm->hil;                              /* even x, even y, odd x, odd y: 4 sections each */
     const fract32 *sine = s_cb->g_sine;
-    int32_t hz = opz_mul_q31(opz_mul_q31(c->b2, opz_abs_q31(c->b2)), 2000);
-    uint32_t inc = (uint32_t)(hz * HZ_INC), ph = rm->phase;
     int32_t fq = mul15(c->q1 >> 16, 29491), kq = mul15(fq, 12136);   /* the limit: 1/3 at 90 % */
-    int32_t df, fb = fb_ramp(&rm->g, fq * 65536, &df), prev = rm->fb, re = rm->hil_d;
-    if (fb || df) fshift_loop(c->x, y, z, sine, ph, inc, fb, df, kq, &prev, &re, 1);
-    else fshift_loop(c->x, y, z, sine, ph, inc, fb, df, kq, &prev, &re, 0);
+    int32_t df, fb = fb_ramp(&rm->g, fq * 65536, &df);
+    int32_t hz = mul_lo(2000, opz_mul_q31(c->b2, opz_abs_q31(c->b2))) >> 16;
+    uint32_t inc = (uint32_t)(hz * HZ_INC);
+#if defined(__bfin__)
+    /* One 34-cycle hardware loop for all 64 samples (even and odd states alternate via 40-byte circular I0/I2,
+     * k_hil wraps via 16-byte circular I1, cosine wraps around g_sine via 32 KB circular I3 + M3 = 8 KB;
+     * P4 ping-pongs {inc, kq} and P5 ping-pongs {df, re} in free parallel slots). */
+    uint32_t consts[4] = { inc, (uint32_t)(uint16_t)kq, (uint32_t)df, (uint32_t)(uint16_t)rm->hil_d };
+    const uint32_t *xp = (const uint32_t *)c->x;
+    uint32_t *yp = (uint32_t *)y, *p3, *p5;
+    uint32_t r0 = (uint32_t)(uint16_t)rm->fb;
+    uint32_t r1 = (uint32_t)(uintptr_t)rm->hil, r2 = (uint32_t)(uintptr_t)k_hil, r3, r4, r7;
+    uint32_t r5 = rm->phase, r6 = (uint32_t)fb;
+    __asm__ volatile(
+        "B0 = %[r1]; I0 = %[r1]; B2 = %[r1]; I2 = %[r1];\n\t"
+        "B1 = %[r2]; I1 = %[r2];\n\t"
+        "%[r1] = 40 (X); L0 = %[r1]; L2 = %[r1];\n\t"
+        "%[r1] = 16 (X); L1 = %[r1];\n\t"
+        "B3 = %[p2]; I3 = %[p2];\n\t"
+        "%[r1] = 0x8000 (Z); L3 = %[r1]; %[r1] >>= 2; M3 = %[r1];\n\t"
+        "%[p5] = %[p4]; %[p5] += 12;\n\t"
+        "%[r7].H = 0x4000; %[r7].L = 0x8001;\n\t"
+        "%[p3] = 64 (X);\n\t"
+        "LSETUP (1f, 2f) LC1 = %[p3];\n"
+        "1: %[r0].H = %[r0].L * %[r6].H (T) || %[r1] = [%[p0]++] || %[r3] = [I0++];\n\t"
+        "A0 = %[r1].L * %[r7].H, A1 = %[r1].H * %[r7].H || %[r2] = [%[p4]++] || NOP;\n\t"
+        "%[r1] = (A0 += A1) || %[r4] = [%[p4]--] || NOP;\n\t"
+        "%[r0].L = %[r1].H + %[r0].H (S);\n\t"
+        "%[r0] = MAX(%[r0], %[r7]) (V);\n\t"
+        "%[r1] = %[r5] >> 19;\n\t"
+        "%[p3] = %[r1];\n\t"
+        "%[r5] = %[r5] + %[r2] (NS) || NOP || %[r2] = [I0++];\n\t"
+        "%[r1].L = %[r0].L * %[r0].L (T);\n\t"
+        "%[r1].L = %[r1].L * %[r0].L (T);\n\t"
+        "%[r1].L = %[r1].L * %[r4].L (T);\n\t"
+        "%[p3] = %[p2] + (%[p3] << 2);\n\t"
+        "%[r0].L = %[r0].L - %[r1].L (S);\n\t"
+        "%[r0].H = %[r0].L * %[r7].H, %[r0].L = %[r0].L * %[r7].H (T) || NOP || %[r4] = [I1++];\n\t"
+        "%[r1] = %[r0] +|+ %[r2] (S);\n\t"
+        "I3 = %[p3];\n\t"
+        "%[r1].H = %[r1].H * %[r4].H, %[r1].L = %[r1].L * %[r4].L || [I2++] = %[r0] || %[r4] = [I1++];\n\t"
+        "%[r0] = %[r1] -|- %[r3] (S) || NOP || %[r3] = [I0++];\n\t"
+        "%[r1] = %[r0] +|+ %[r3] (S);\n\t"
+        "%[r1].H = %[r1].H * %[r4].H, %[r1].L = %[r1].L * %[r4].L || [I2++] = %[r0] || %[r4] = [I1++];\n\t"
+        "I3 += M3;\n\t"
+        "%[r0] = %[r1] -|- %[r2] (S) || NOP || %[r2] = [I0++];\n\t"
+        "%[r1] = %[r0] +|+ %[r2] (S);\n\t"
+        "%[r1].H = %[r1].H * %[r4].H, %[r1].L = %[r1].L * %[r4].L || [I2++] = %[r0] || %[r4] = [I1++];\n\t"
+        "%[r0] = %[r1] -|- %[r3] (S) || NOP || %[r3] = [I0++];\n\t"
+        "%[r1] = %[r0] +|+ %[r3] (S) || [I2++] = %[r0] || NOP;\n\t"
+        "%[r1].H = %[r1].H * %[r4].H, %[r1].L = %[r1].L * %[r4].L || %[r3] = [%[p3]] || %[r4] = [I3];\n\t"
+        "%[r0] = %[r1] -|- %[r2] (S) || %[r2] = [%[p5]] || NOP;\n\t"
+        "%[r1].L = %[r2].L * %[r4].H (T) || [I2++] = %[r0] || NOP;\n\t"
+        "%[r1].H = %[r0].H * %[r3].H (T) || [%[p5]--] = %[r0] || NOP;\n\t"
+        "%[r1].L = %[r1].L + %[r1].H (S);\n\t"
+        "%[r0] = %[r1] << 1 (V, S) || %[r3] = [%[p5]++] || NOP;\n\t"
+        "%[r2].H = %[r0].L * %[r7].H, %[r2].L = %[r0].L * %[r7].H (T);\n"
+        "2: %[r6] = %[r6] + %[r3] (NS) || [%[p1]++] = %[r2] || NOP;\n\t"
+        "%[r0] = MAX(%[r0], %[r7]) (V);\n\t"
+        "%[r1] = 0; L0 = %[r1]; L1 = %[r1]; L2 = %[r1]; L3 = %[r1];"
+        : [r0] "+d"(r0), [r1] "+d"(r1), [r2] "+d"(r2), [r3] "=d"(r3), [r4] "=d"(r4),
+          [r5] "+d"(r5), [r6] "+d"(r6), [r7] "=d"(r7),
+          [p0] "+&a"(xp), [p1] "+&a"(yp), [p3] "=&a"(p3), [p5] "=&a"(p5)
+        : [p2] "a"(sine), [p4] "a"(consts)
+        : "A0", "A1", "I0", "I1", "I2", "I3", "B0", "B1", "B2", "B3", "L0", "L1", "L2", "L3", "M3",
+          "LC1", "LT1", "LB1", "memory");
+    rm->phase = r5;
+    rm->fb = (int16_t)r0;
+    rm->hil_d = (int16_t)consts[3];
+#else
+    uint32_t ph = rm->phase;
+    int32_t prev = rm->fb, re = rm->hil_d;
+    if (fb || df) fshift_loop(c->x, y, rm->hil, sine, ph, inc, fb, df, kq, &prev, &re, 1);
+    else fshift_loop(c->x, y, rm->hil, sine, ph, inc, fb, df, kq, &prev, &re, 0);
     rm->phase = ph + inc * BLOCK;
     rm->fb = prev;
     rm->hil_d = re;
+#endif
 }
 
 /* Filter: a sweep over P1 of a low-pass closing from 15 kHz to 150 Hz (P2 left, more resonance to the left) or a
@@ -2070,122 +5073,139 @@ static __attribute__((noinline)) void fshift_render(State *s, const Ctx *c, v2 *
  * D = 1 / (1 + k s c): v1 = c^2 D ic1 + s c D v3, v2 = ic2 + g v1. Q31 states at an eighth of full scale (headroom for
  * the resonance), Q15 coefficients (g / 4: up to 2.6 at 16 kHz). A sweep's input comes down as its resonance goes up
  * (-6 dB at the most), the output at half scale. */
-static inline __attribute__((always_inline)) void tpt(fract32 x, fract32 *c1, fract32 *c2, fract32 a1, fract32 a2,
-                                                      fract32 g4, fract32 k2, fract32 *out, const int hp)
+
+
+/* Input trim ramp (only when P2/P1 changes the input scale): out of line so filter_render stays dense and straight. */
+static __attribute__((noinline, cold)) void filt_trim(const v2 *x, v2 *y, int32_t in0, int32_t in)
 {
-    fract32 v1 = opz_add_q31(mul_coef(a1, *c1), mul_coef(a2, opz_sub_q31(x, *c2)));
-    fract32 v2 = opz_add_q31(*c2, opz_shl_q31(mul_coef(g4, v1), 2));
-    *c1 = opz_sub_q31(opz_shl_q31(v1, 1), *c1);
-    *c2 = opz_sub_q31(opz_shl_q31(v2, 1), *c2);
-    *out = hp ? opz_sub_q31(opz_sub_q31(x, opz_shl_q31(mul_coef(k2, v1), 1)), v2) : v2;
+    v2 gv = vsplat(in0), gd = vsplat((in - in0) >> 6);
+#if defined(__bfin__)
+    const v2 *xi = x;
+    v2 *yo = y, t0, t1;
+    int32_t cnt = BLOCK - 1;
+    __asm__ volatile("%[t0] = [%[x]++];\n\t"
+                     "LSETUP (1f, 2f) LC1 = %[n];\n"
+                     "1: %[t1].L = %[t0].L * %[g].L, %[t1].H = %[t0].H * %[g].H (T) || %[t0] = [%[x]++] || NOP;\n"
+                     "2: %[g] = %[g] +|+ %[d] (S) || [%[y]++] = %[t1] || NOP;\n\t"
+                     "%[t1].L = %[t0].L * %[g].L, %[t1].H = %[t0].H * %[g].H (T);\n\t"
+                     "[%[y]++] = %[t1];"
+                     : [t0] "=&d"(t0), [t1] "=&d"(t1), [g] "+d"(gv), [x] "+b"(xi), [y] "+a"(yo)
+                     : [d] "d"(gd), [n] "a"(cnt)
+                     : "LC1", "LT1", "LB1", "memory");
+#else
+    for (uint32_t i = 0; i < BLOCK; i++, gv = vadd(gv, gd)) y[i] = vmul(x[i], gv);
+#endif
 }
 
-/* One channel's block through the filter, its lane read at u and written at v (half scale: the return doubles it).
- * A channel at a time keeps its states and the coefficients in registers. Inlined with constant `hp`. On the device
- * one hardware loop with every value in a data register: the four coefficients' high halves (all mul_coef reads)
- * packed two to a register; the host runs the same arithmetic in C. */
-static inline __attribute__((always_inline)) void tpt_pass(const lane16 *u, lane16 *v, fract32 *st, fract32 a1,
-                                                           fract32 a2, fract32 g4, fract32 k2, const int hp)
+/* Stereo block through the filter, one channel at a time (half scale: the return doubles it). Full Q31 integrator
+ * states with Q15 coefficients (ac = a1<<16 | a2, gk = g4<<16 | kg4 where kg4 = (k2>>1) + g4) and input scale sc
+ * ((in+4)>>3, 4096 at unity). Fused 40-bit MAC for v1 = a1*c1 + a2*v3, 16x16->32 for g4*v1 and HP kg4*v1, outer
+ * 2-channel loop in asm with zero spills: 15 cycles/ch HP, 13 cycles/ch LP. */
+static inline __attribute__((always_inline)) void tpt_stereo(const v2 *x, v2 *y, fract32 *st, int32_t a1, int32_t a2,
+                                                             int32_t g4, int32_t kg4, int32_t sc, const int hp)
 {
-    fract32 c1 = st[0], c2 = st[1];
 #if defined(__bfin__)
-    uint32_t ac = ((uint32_t)a1 & 0xffff0000u) | ((uint32_t)a2 >> 16), gk = ((uint32_t)g4 & 0xffff0000u) | ((uint32_t)k2 >> 16);
-    int32_t stp = 4, n = BLOCK;
-    fract32 t0, t1, t2, t3;
+    uint32_t ac = ((uint32_t)a1 << 16) | (uint16_t)a2;
+    uint32_t gk = ((uint32_t)g4 << 16) | (uint16_t)kg4;
+    const lane16 *u = (const lane16 *)x;
+    lane16 *v = (lane16 *)y;
+    fract32 *sp = st;
+    int32_t n = BLOCK, ch = 2;
+    fract32 t0, t1, t2, c1, c2;
 #define TPT_HEAD                                                                                                        \
+    "%[t0] = 256 (X);\n\t"                                                                                             \
+    "L0 = %[t0];\n"                                                                                                    \
+    "3: %[c1] = [%[sp]];\n\t"                                                                                          \
+    "%[c2] = [%[sp] + 4];\n\t"                                                                                         \
+    "%[t0] = %[u];\n\t"                                                                                                \
+    "B0 = %[t0];\n\t"                                                                                                  \
+    "I0 = %[t0];\n\t"                                                                                                  \
+    "%[t0] = %[v];\n\t"                                                                                                \
+    "I1 = %[t0];\n\t"                                                                                                  \
+    "%[t0].L = W[I0++];\n\t"                                                                                           \
+    "I0 += 2;\n\t"                                                                                                     \
     "LSETUP (1f, 2f) LC1 = %[n];\n"                                                                                    \
-    "1: %[t0] = W[%[u] ++ %[st]] (X);\n\t"                                                                             \
-    "%[t0] <<= 13;\n\t"                                                     /* x */                                    \
-    "%[t1] = %[t0] - %[c2] (S);\n\t"                                        /* x - c2 */                               \
+    "1: %[t0] = %[t0].L * %[sc].L;\n\t"                                     /* x = *u * 2 * sc */                      \
+    "%[t1] = %[t0] - %[c2] (S);\n\t"                                        /* v3 = x - c2 */                          \
     "A1 = %[ac].H * %[c1].L (M), A0 = %[ac].H * %[c1].H;\n\t"               /* a1 c1 */                                \
+    "A1 += %[ac].L * %[t1].L (M), A0 += %[ac].L * %[t1].H;\n\t"             /* + a2 v3 */                              \
     "A1 = A1 >>> 15;\n\t"                                                                                              \
-    "%[t2] = (A0 += A1);\n\t"                                                                                          \
-    "A1 = %[ac].L * %[t1].L (M), A0 = %[ac].L * %[t1].H;\n\t"               /* a2 (x - c2) */                          \
-    "A1 = A1 >>> 15;\n\t"                                                                                              \
-    "%[t1] = (A0 += A1);\n\t"                                                                                          \
-    "%[t2] = %[t2] + %[t1] (S);\n\t"                                        /* v1 */                                   \
-    "A1 = %[gk].H * %[t2].L (M), A0 = %[gk].H * %[t2].H;\n\t"               /* g4 v1 */                                \
-    "A1 = A1 >>> 15;\n\t"                                                                                              \
-    "%[t1] = (A0 += A1);\n\t"                                                                                          \
-    "%[t1] = %[t1] << 2 (S);\n\t"                                                                                      \
-    "%[t3] = %[c2] + %[t1] (S);\n\t"                                        /* v2 */                                   \
-    "%[t1] = %[t2] << 1 (S);\n\t"                                                                                      \
-    "%[c1] = %[t1] - %[c1] (S);\n\t"                                        /* c1 = 2 v1 - c1 */                       \
-    "%[t1] = %[t3] << 1 (S);\n\t"                                                                                      \
-    "%[c2] = %[t1] - %[c2] (S);\n\t"                                        /* c2 = 2 v2 - c2 */
-#define TPT_TAIL                                                                                                        \
-    "%[t3] >>>= 14;\n\t"                                                    /* out, clamped to +-32767 */              \
-    "%[t1] = -32767 (X);\n\t"                                                                                          \
-    "%[t3] = MAX(%[t3], %[t1]);\n\t"                                                                                   \
-    "%[t1] = 32767 (X);\n\t"                                                                                           \
-    "%[t3] = MIN(%[t3], %[t1]);\n"                                                                                     \
-    "2: W[%[v] ++ %[st]] = %[t3].L;"
+    "%[t2] = (A0 += A1);\n\t"                                               /* v1 */
+#define TPT_END                                                                                                         \
+    "[%[sp]++] = %[c1];\n\t"                                                                                           \
+    "[%[sp]++] = %[c2];\n\t"                                                                                           \
+    "%[u] += 2;\n\t"                                                                                                   \
+    "%[v] += 2;\n\t"                                                                                                   \
+    "%[ch] += -1;\n\t"                                                                                                 \
+    "CC = %[ch] == 0;\n\t"                                                                                             \
+    "IF !CC JUMP 3b;\n\t"                                                                                              \
+    "%[t0] = 0;\n\t"                                                                                                   \
+    "L0 = %[t0];"
 #define TPT_OPS                                                                                                         \
-    : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [t3] "=&d"(t3), [c1] "+d"(c1), [c2] "+d"(c2), [u] "+a"(u),     \
-      [v] "+a"(v)                                                                                                     \
-    : [ac] "d"(ac), [gk] "d"(gk), [st] "a"(stp), [n] "a"(n)                                                           \
-    : "A0", "A1", "LC1", "LT1", "LB1", "memory"
+    : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [c1] "=&d"(c1), [c2] "=&d"(c2),                                \
+      [u] "+a"(u), [v] "+a"(v), [sp] "+a"(sp), [ch] "+a"(ch)                                                          \
+    : [ac] "d"(ac), [gk] "d"(gk), [sc] "d"(sc), [n] "a"(n)                                                            \
+    : "A0", "A1", "CC", "I0", "B0", "L0", "I1", "LC1", "LT1", "LB1", "memory"
     if (hp)
         __asm__ volatile(TPT_HEAD
-                         "A1 = %[gk].L * %[t2].L (M), A0 = %[gk].L * %[t2].H;\n\t"   /* x - 2 k2 v1 - v2 */
-                         "A1 = A1 >>> 15;\n\t"
-                         "%[t1] = (A0 += A1);\n\t"
-                         "%[t1] = %[t1] << 1 (S);\n\t"
-                         "%[t0] = %[t0] - %[t1] (S);\n\t"
-                         "%[t3] = %[t0] - %[t3] (S);\n\t" TPT_TAIL TPT_OPS);
+                         "%[t0] = %[gk].L * %[t2].H;\n\t"                             /* kg4 * v1.H (16x16->32) */
+                         "%[t0] = %[t0] << 2 (S);\n\t"                                /* (k + g) v1 */
+                         "%[t0] = %[t1] - %[t0] (S);\n\t"                             /* hp = v3 - (k + g) v1 */
+                         "%[t0] = %[t0] << 2 (S);\n\t"
+                         "%[t1] = %[gk].H * %[t2].H || W[I1++] = %[t0].H || NOP;\n\t" /* g4 * v1.H, store hp */
+                         "%[t1] = %[t1] << 3 (S) || %[t0].L = W[I0++] || I1 += 2;\n\t"
+                         "%[c2] = %[c2] + %[t1] (S) || I0 += 2 || NOP;\n\t"
+                         "%[t2] = %[t2] << 1 (S);\n"
+                         "2: %[c1] = %[t2] - %[c1] (S);\n\t" TPT_END TPT_OPS);
     else
-        __asm__ volatile(TPT_HEAD TPT_TAIL TPT_OPS);
+        __asm__ volatile(TPT_HEAD
+                         "%[t1] = %[gk].H * %[t2].H;\n\t"                             /* g4 * v1.H (16x16->32) */
+                         "%[t1] = %[t1] << 2 (S);\n\t"                                /* g v1 */
+                         "%[c2] = %[c2] + %[t1] (S);\n\t"                             /* v2 */
+                         "%[t0] = %[c2] << 2 (S);\n\t"
+                         "%[c2] = %[c2] + %[t1] (S) || W[I1++] = %[t0].H || NOP;\n\t" /* c2 = v2 + g v1, store v2 */
+                         "%[t2] = %[t2] << 1 (S) || %[t0].L = W[I0++] || I1 += 2;\n"
+                         "2: %[c1] = %[t2] - %[c1] (S) || I0 += 2 || NOP;\n\t" TPT_END TPT_OPS);
 #undef TPT_HEAD
-#undef TPT_TAIL
+#undef TPT_END
 #undef TPT_OPS
 #else
-    for (const lane16 *end = u + 2 * BLOCK; u < end; u += 2, v += 2) {
-        fract32 o;
-        tpt(*u * 8192, &c1, &c2, a1, a2, g4, k2, &o, hp);
-        *v = (lane16)opz_clamp15(o >> 14);
+    for (int ch = 0; ch < 2; ch++) {
+        const lane16 *u = (const lane16 *)x + ch;
+        lane16 *v = (lane16 *)y + ch;
+        fract32 c1 = st[2 * ch], c2 = st[2 * ch + 1];
+        for (const lane16 *end = u + 2 * BLOCK; u < end; u += 2, v += 2) {
+            fract32 xi = opz_mul16(*u, sc);
+            fract32 v3 = opz_sub_q31(xi, c2);
+            fract32 v1 = opz_sat32(((int64_t)a1 * c1 + (int64_t)a2 * v3) >> 15);
+            fract32 gv = opz_mul16(g4, v1 >> 16);
+            fract32 o;
+            if (hp) {
+                fract32 kgv = opz_mul16(kg4, v1 >> 16);
+                o = opz_sub_q31(v3, opz_shl_q31(kgv, 2));
+                c2 = opz_add_q31(c2, opz_shl_q31(gv, 3));
+            } else {
+                fract32 g4v = opz_shl_q31(gv, 2);
+                o = opz_add_q31(c2, g4v);
+                c2 = opz_add_q31(o, g4v);
+            }
+            c1 = opz_sub_q31(opz_shl_q31(v1, 1), c1);
+            *v = (lane16)(opz_shl_q31(o, 2) >> 16);
+        }
+        st[2 * ch] = c1;
+        st[2 * ch + 1] = c2;
     }
 #endif
-    st[0] = c1;
-    st[1] = c2;
 }
 
-/* The filter's block, inlined with constant `hp` and `trim` (the input scaled by gv, Q15, stepping by gd: into y first,
- * which each channel's pass then reads and overwrites in place). */
-static inline __attribute__((always_inline)) void tpt_loop(const Ctx *c, v2 *y, fract32 *st, fract32 a1, fract32 a2,
-                                                           fract32 g4, fract32 k2, v2 gv, v2 gd, const int hp,
-                                                           const int trim)
-{
-    const v2 *x = c->x;
-    if (trim) {
-#if defined(__bfin__)
-        const v2 *xi = x;                                    /* a hardware loop (GCC's is a branch here) */
-        v2 *yo = y, t;
-        int32_t n = BLOCK;
-        __asm__ volatile("LSETUP (1f, 2f) LC1 = %[n];\n"
-                         "1: %[t] = [%[x]++];\n\t"
-                         "%[t].L = %[t].L * %[g].L, %[t].H = %[t].H * %[g].H (T);\n\t"
-                         "[%[y]++] = %[t];\n"
-                         "2: %[g] = %[g] +|+ %[d] (S);"
-                         : [t] "=&d"(t), [g] "+d"(gv), [x] "+a"(xi), [y] "+a"(yo)
-                         : [d] "d"(gd), [n] "a"(n)
-                         : "LC1", "LT1", "LB1", "memory");
-#else
-        for (uint32_t i = 0; i < BLOCK; i++, gv = vadd(gv, gd)) y[i] = vmul(x[i], gv);
-#endif
-        x = y;
-    }
-    tpt_pass((const lane16 *)x, (lane16 *)y, st, a1, a2, g4, k2, hp);
-    tpt_pass((const lane16 *)x + 1, (lane16 *)y + 1, st + 2, a1, a2, g4, k2, hp);
-}
-
-static void filter_render(State *s, const Ctx *c, v2 *y)
+static __attribute__((noinline)) void filter_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.fl) *fl = &s->fx.fl;
     int hp = c->b2 >= 0;
-    if (hp != fl->hp) {
+    if (__builtin_expect(hp != fl->hp, 0)) {
         if (c->dry) {
             fl->hp = (uint8_t)hp;
-            opz_clear(fl->st, sizeof(fl->st));
+            fl->st[0] = fl->st[1] = fl->st[2] = fl->st[3] = 0;
         }
         s->dip = !c->dry;
     } else {
@@ -2195,41 +5215,67 @@ static void filter_render(State *s, const Ctx *c, v2 *y)
     fract32 res = hp ? (c->b2 > 0 ? c->b2 : 0) : (c->b2 < 0 ? -c->b2 : 0), u = fl->u;
     uint32_t len = ZONE(k_sweep, c->p1b);
     int32_t in = Q15;                                        /* the input's scale, Q15 */
-    if (!len) {                                              /* static: P2's distance from the centre is the cutoff's */
+    if (__builtin_expect(len != 0, 1)) {
+        uint32_t T = ticks(c, len);
+        if (__builtin_expect(T > BLOCK, 1)) {
+            int k = opz_norm32((int32_t)T);                  /* T <= 2.1M -> k >= 9 always */
+            fract32 du = (fract32)((uint32_t)div15(4096, (int32_t)((T << k) >> 17)) << (k - 7));
+            fl->u = opz_add_q31(u, du);
+        } else {
+            fl->u = OPZ_ONE;
+        }
+        in -= res >> 17;                                     /* down to -6 dB at full resonance */
+    } else {                                                 /* static: P2's distance from the centre is the cutoff's */
         u = fl->u = res;                                     /* (a sweep from here goes on from it), a mild bump */
         res = STATIC_RES;
-    } else {
-        fl->u = advance(u, BLOCK, ticks(c, len));
-        in -= res >> 17;                                     /* down to -6 dB at full resonance */
     }
     int32_t in0 = fl->in ? fl->in : in;
-    v2 gv = vsplat(in0), gd = vsplat((in - in0) >> 6);
     fl->in = in;
-    uint32_t inc = hp ? opz_mul_u32_shr16(20 * HZ_INC, opz_exp2_q16(opz_mul_q31(u, 537395)))           /* 8.2 oct */
-                      : opz_mul_u32_shr16(15000 * HZ_INC >> 4, opz_exp2_q16(4 * 65536 - opz_mul_q31(u, 437256)));
-    if (inc > 0x5c71c71cu) inc = 0x5c71c71cu;                /* 16 kHz */
-    fract32 sn = opz_sine(inc >> 1), cs = opz_sine((inc >> 1) + 0x40000000u);   /* w = pi f / fs */
-    fract32 k2 = 0x5a82799a - opz_mul_q31(res, 0x50000000);  /* k / 2: Q 0.71 .. 6.7 */
-    fract32 sc = opz_mul_q31(sn, cs), d = opz_recip_q31(0x40000000 + opz_mul_q31(k2, sc));   /* 1 / (1 + k s c) */
-    fract32 a1 = opz_mul_q31(opz_mul_q31(cs, cs), d), a2 = opz_mul_q31(sc, d);
-    int32_t n = opz_norm32(cs);                              /* g / 4 = s / 4c (c >= 0.41: n <= 1) */
-    fract32 g4 = (fract32)((opz_mul_u32_shr16((uint32_t)sn, (uint32_t)opz_recip_q31(cs << n) >> 15) << n) >> 1);
-    int trim = in != Q15 || in0 != Q15;
-    if (hp && trim) tpt_loop(c, y, fl->st, a1, a2, g4, k2, gv, gd, 1, 1);
-    else if (hp) tpt_loop(c, y, fl->st, a1, a2, g4, k2, gv, gd, 1, 0);
-    else if (trim) tpt_loop(c, y, fl->st, a1, a2, g4, k2, gv, gd, 0, 1);
-    else tpt_loop(c, y, fl->st, a1, a2, g4, k2, gv, gd, 0, 0);
+    uint32_t m = ((uint32_t)(u >> 16) * (hp ? 67174u : 54657u)) >> 12;
+    uint32_t oct = hp ? m : 437256u - m;
+    uint32_t base = hp ? 30435u : 27994u, sh0 = hp ? 9u : 6u;
+#if defined(__bfin__)
+    __asm__("" : "+d"(oct), "+d"(base), "+d"(sh0));          /* keep one shared exp2 for both hp and lp */
+#endif
+    uint32_t f = oct & 0xffffu;
+    uint32_t p = 65536u + (opz_mul_u16(f, 43220u + (opz_mul_u16(f, 22316u) >> 16)) >> 16);
+    uint32_t inc = (base * (p >> 1)) >> (sh0 - (oct >> 16));
+    uint32_t idx = inc >> 20;
+    int32_t fr = (int32_t)((inc >> 5) & 0x7fffu);
+    const fract32 *sine = s_cb->g_sine;
+    int32_t s0 = sine[idx] >> 16, sn = s0 + mul15((sine[idx + 1] >> 16) - s0, fr);
+    int32_t cs = sine[idx + 2048] >> 16;                     /* Q15 sin w (interpolated), cos w (<= 0.07% step) */
+    int32_t k2 = 23170 - mul15(res >> 16, 20480);            /* k / 2: Q 0.71 .. 6.7 */
+    int32_t sc = mul15(sn, cs), cs2 = mul15(cs, cs);
+    int32_t den2 = (16386 + mul15(k2, sc)) >> 1;             /* (1 + k s c) / 4, always >= 8193 */
+    int32_t d = div15(8192, den2);                      /* 1 / (1 + k s c), Q15 */
+    int32_t a1 = mul15(cs2, d), a2 = mul15(sc, d);
+    int sh = (sn >> 13) & 2;                                 /* 0 for sn < 16384, 2 otherwise (branchless) */
+    int32_t g4 = div15(sn >> (sh + 1), cs >> 1) >> (2 - sh);
+    int32_t kg4 = (k2 >> 1) + g4;
+    const v2 *x = c->x;
+    int32_t in_s;
+    if (__builtin_expect(in != in0, 0)) {
+        filt_trim(x, y, in0, in);
+        x = y;
+        in_s = 4096;
+    } else {
+        in_s = (in + 4) >> 3;                                /* 4096 when in == Q15 */
+    }
+    if (__builtin_expect(hp, 1)) tpt_stereo(x, y, fl->st, a1, a2, g4, kg4, in_s, 1);
+    else tpt_stereo(x, y, fl->st, a1, a2, g4, kg4, in_s, 0);
 }
 
 /* ---- the effect's life ---------------------------------------------------------------------------------------- */
 
 /* Start the effect `type` (fresh: from the dry signal, its states cleared) or restart it in place (the same key). */
-static void fx_start(State *s, const Ctx *c, int type, int fresh)
+static __attribute__((noinline, cold)) void fx_start(State *s, Ctx *c, int type, int fresh)
 {
     if (fresh) {
         opz_clear(&s->fx, sizeof(s->fx));
         s->cur = (uint8_t)type;
         s->lim = 0;                                          /* it fades in from the dry signal */
+        c->fresh = 1;
     }
     s->t = 0;
     s->need = 0;
@@ -2273,11 +5319,11 @@ static void fx_start(State *s, const Ctx *c, int type, int fresh)
 }
 
 /* A key asks for `type` (T_NONE: the dry signal). */
-static void request(State *s, const Ctx *c, int type)
+static __attribute__((noinline, cold)) void request(State *s, Ctx *c, int type)
 {
     s->want = (uint8_t)type;
-    if (type != T_NONE && type == s->cur && type != T_FILTER) {   /* the same effect: again from here */
-        fx_start(s, c, type, 0);
+    if (type != T_NONE && type == s->cur && type != T_FILTER) {   /* the same effect: again, from next block */
+        s->again = 1;
         s->mode = M_ON;
         s->pending = 0;
     } else if (s->cur == T_NONE) {
@@ -2376,79 +5422,22 @@ void onNoteOff(int note, void *state)
     else s->held = 0;
 }
 
-/* The return's coefficients per channel, Q31: a = gain x balance, b = a x (1 - ducker), w = ducker x a x the key's
- * gain / 2. */
+/* The return's coefficients, both channels as Q15 lanes: a = gain x balance, b = a x (1 - ducker), w = ducker x a x
+ * the key's gain / 2. */
 typedef struct Mix {
-    fract32 a[2], b[2], w[2];
+    v2 a, b, w;
 } Mix;
 
-static inline v2 vcoef(const fract32 *k) { return vpair(k[0] >> 16, k[1] >> 16); }
-
-/* The fade's smoothstep smooth15(f) for the six ways a fade crosses a block (s->fade moves by halves: 0, 0x3fffffff,
- * 0x40000000, OPZ_ONE; f Q15 from f0 >> 16 stepping by df): both lanes of a word per sample, so a fade block reads
- * its gains instead of computing them. Generated from smooth15: the same bits. */
-static const uint32_t k_fade[6][BLOCK] = {
-    {0x00000000, 0x00060006, 0x00180018, 0x00360036, 0x005e005e, 0x00940094, 0x00d200d2, 0x011c011c,
-     0x01700170, 0x01d001d0, 0x023a023a, 0x02ae02ae, 0x032a032a, 0x03b203b2, 0x04440444, 0x04de04de,
-     0x05800580, 0x062e062e, 0x06e206e2, 0x07a007a0, 0x08660866, 0x09360936, 0x0a0c0a0c, 0x0aea0aea,
-     0x0bd00bd0, 0x0cbe0cbe, 0x0db40db4, 0x0eb00eb0, 0x0fb20fb2, 0x10bc10bc, 0x11ce11ce, 0x12e412e4,
-     0x14001400, 0x15241524, 0x164c164c, 0x177c177c, 0x18ae18ae, 0x19e819e8, 0x1b261b26, 0x1c6a1c6a,
-     0x1db01db0, 0x1efe1efe, 0x204e204e, 0x21a221a2, 0x22fa22fa, 0x24582458, 0x25b825b8, 0x271a271a,
-     0x28802880, 0x29ea29ea, 0x2b562b56, 0x2cc62cc6, 0x2e362e36, 0x2faa2faa, 0x31203120, 0x32983298,
-     0x34103410, 0x358c358c, 0x37083708, 0x38843884, 0x3a023a02, 0x3b823b82, 0x3d023d02, 0x3e823e82},
-    {0x40004000, 0x417e417e, 0x42fb42fb, 0x447a447a, 0x45f745f7, 0x47744774, 0x48f148f1, 0x4a6c4a6c,
-     0x4be54be5, 0x4d5b4d5b, 0x4ed24ed2, 0x50475047, 0x51b951b9, 0x53285328, 0x54965496, 0x56015601,
-     0x576a576a, 0x58ce58ce, 0x5a305a30, 0x5b915b91, 0x5ceb5ceb, 0x5e445e44, 0x5f965f96, 0x60e660e6,
-     0x62336233, 0x63796379, 0x64bb64bb, 0x65f765f7, 0x672f672f, 0x68636863, 0x69916991, 0x6aba6aba,
-     0x6bdc6bdc, 0x6cfa6cfa, 0x6e0f6e0f, 0x6f1f6f1f, 0x70297029, 0x712d712d, 0x72297229, 0x731f731f,
-     0x740d740d, 0x74f274f2, 0x75d275d2, 0x76a876a8, 0x77777777, 0x783f783f, 0x78fd78fd, 0x79b479b4,
-     0x7a627a62, 0x7b057b05, 0x7ba17ba1, 0x7c347c34, 0x7cbb7cbb, 0x7d3b7d3b, 0x7db07db0, 0x7e1b7e1b,
-     0x7e7d7e7d, 0x7ed47ed4, 0x7f1f7f1f, 0x7f607f60, 0x7f977f97, 0x7fc27fc2, 0x7fe47fe4, 0x7ff77ff7},
-    {0x7fff7fff, 0x7ffa7ffa, 0x7fea7fea, 0x7fcc7fcc, 0x7fa27fa2, 0x7f6e7f6e, 0x7f307f30, 0x7ee67ee6,
-     0x7e907e90, 0x7e327e32, 0x7dc87dc8, 0x7d547d54, 0x7cd67cd6, 0x7c4e7c4e, 0x7bbe7bbe, 0x7b247b24,
-     0x7a807a80, 0x79d479d4, 0x791e791e, 0x78607860, 0x779a779a, 0x76cc76cc, 0x75f475f4, 0x75167516,
-     0x74307430, 0x73427342, 0x724c724c, 0x71507150, 0x704e704e, 0x6f446f44, 0x6e326e32, 0x6d1c6d1c,
-     0x6c006c00, 0x6adc6adc, 0x69b469b4, 0x68846884, 0x67506750, 0x66186618, 0x64da64da, 0x63966396,
-     0x624e624e, 0x61026102, 0x5fb25fb2, 0x5e5e5e5e, 0x5d045d04, 0x5ba85ba8, 0x5a485a48, 0x58e458e4,
-     0x577e577e, 0x56145614, 0x54a854a8, 0x533a533a, 0x51c851c8, 0x50545054, 0x4ede4ede, 0x4d684d68,
-     0x4bee4bee, 0x4a744a74, 0x48f848f8, 0x477a477a, 0x45fc45fc, 0x447c447c, 0x42fe42fe, 0x417e417e},
-    {0x3fff3fff, 0x3e7f3e7f, 0x3cff3cff, 0x3b813b81, 0x3a013a01, 0x38833883, 0x37073707, 0x358b358b,
-     0x340f340f, 0x32973297, 0x311f311f, 0x2fa92fa9, 0x2e352e35, 0x2cc32cc3, 0x2b552b55, 0x29e929e9,
-     0x287f287f, 0x27192719, 0x25b525b5, 0x24552455, 0x22f922f9, 0x21a121a1, 0x204b204b, 0x1efb1efb,
-     0x1daf1daf, 0x1c671c67, 0x1b251b25, 0x19e519e5, 0x18ad18ad, 0x17791779, 0x164b164b, 0x15211521,
-     0x13ff13ff, 0x12e112e1, 0x11cb11cb, 0x10bb10bb, 0x0fb10fb1, 0x0ead0ead, 0x0db10db1, 0x0cbd0cbd,
-     0x0bcf0bcf, 0x0ae90ae9, 0x0a090a09, 0x09330933, 0x08650865, 0x079d079d, 0x06e106e1, 0x062b062b,
-     0x057f057f, 0x04db04db, 0x04410441, 0x03af03af, 0x03290329, 0x02ab02ab, 0x02370237, 0x01cd01cd,
-     0x016f016f, 0x01190119, 0x00cf00cf, 0x00910091, 0x005d005d, 0x00330033, 0x00150015, 0x00030003},
-    {0x3fff3fff, 0x417e417e, 0x42fe42fe, 0x447c447c, 0x45fc45fc, 0x477a477a, 0x48f848f8, 0x4a744a74,
-     0x4bee4bee, 0x4d684d68, 0x4ede4ede, 0x50545054, 0x51c851c8, 0x533a533a, 0x54a854a8, 0x56145614,
-     0x577e577e, 0x58e458e4, 0x5a485a48, 0x5ba85ba8, 0x5d045d04, 0x5e5e5e5e, 0x5fb25fb2, 0x61026102,
-     0x624e624e, 0x63966396, 0x64da64da, 0x66186618, 0x67506750, 0x68846884, 0x69b469b4, 0x6adc6adc,
-     0x6c006c00, 0x6d1c6d1c, 0x6e326e32, 0x6f446f44, 0x704e704e, 0x71507150, 0x724c724c, 0x73427342,
-     0x74307430, 0x75167516, 0x75f475f4, 0x76cc76cc, 0x779a779a, 0x78607860, 0x791e791e, 0x79d479d4,
-     0x7a807a80, 0x7b247b24, 0x7bbe7bbe, 0x7c4e7c4e, 0x7cd67cd6, 0x7d547d54, 0x7dc87dc8, 0x7e327e32,
-     0x7e907e90, 0x7ee67ee6, 0x7f307f30, 0x7f6e7f6e, 0x7fa27fa2, 0x7fcc7fcc, 0x7fea7fea, 0x7ffa7ffa},
-    {0x40004000, 0x3e823e82, 0x3d023d02, 0x3b823b82, 0x3a023a02, 0x38843884, 0x37083708, 0x358c358c,
-     0x34103410, 0x32983298, 0x31203120, 0x2faa2faa, 0x2e362e36, 0x2cc62cc6, 0x2b562b56, 0x29ea29ea,
-     0x28802880, 0x271a271a, 0x25b825b8, 0x24582458, 0x22fa22fa, 0x21a221a2, 0x204e204e, 0x1efe1efe,
-     0x1db01db0, 0x1c6a1c6a, 0x1b261b26, 0x19e819e8, 0x18ae18ae, 0x177c177c, 0x164c164c, 0x15241524,
-     0x14001400, 0x12e412e4, 0x11ce11ce, 0x10bc10bc, 0x0fb20fb2, 0x0eb00eb0, 0x0db40db4, 0x0cbe0cbe,
-     0x0bd00bd0, 0x0aea0aea, 0x0a0c0a0c, 0x09360936, 0x08660866, 0x07a007a0, 0x06e206e2, 0x062e062e,
-     0x05800580, 0x04de04de, 0x04440444, 0x03b203b2, 0x032a032a, 0x02ae02ae, 0x023a023a, 0x01d001d0,
-     0x01700170, 0x011c011c, 0x00d200d2, 0x00940094, 0x005e005e, 0x00360036, 0x00180018, 0x00060006}
-};
-
-/* The gains for a block whose fade starts at f and steps by df (Q15), or NULL (computed then). */
-static const uint32_t *fade_table(int32_t f, int32_t df)
+/* A Mix from the bus gains g (Q31), the ducker the bus steps from (eb) and the one the effect plays at (ew), the key's
+ * gain / 2 (trim, Q30 read as Q31) and the limiter's gain lg (Q31): 16-bit products, both channels at once (Q31 ones
+ * cost a 32 x 32 multiply each, six instructions, in a block's per-block code). Out of line, called twice. */
+static __attribute__((noinline)) void mix_of(Mix *m, const fract32 *g, fract32 eb, fract32 ew, int32_t trim, fract32 lg)
 {
-    static const int16_t k_f[6] = { 0, 16384, 32767, 16383, 16383, 16384 }, k_d[6] = { 256, 255, -256, -256, 256, -256 };
-    for (int k = 0; k < 6; k++)
-        if (f == k_f[k] && df == k_d[k]) return k_fade[k];
-    return 0;
+    v2 a = vpair(g[0] >> 16, g[1] >> 16), w = vmul(vmul(a, vsplat(ew >> 16)), vsplat(trim >> 16));
+    m->a = a;
+    m->b = vmul(a, vsplat((OPZ_ONE - eb) >> 16));
+    m->w = lg != OPZ_ONE ? vmul(w, vsplat(lg >> 16)) : w;
 }
-
-/* vmix with the gain as a vector (both lanes g): vmix(a, b, g) = vmixv(a, b, vsplat(g)). */
-static inline v2 vmixv(v2 a, v2 b, v2 g) { return vadd(a, vshl(vmul(vsub(vhalf(b), vhalf(a)), g), 1)); }
 
 /* A frame out as two Q31 samples, z a zero_reg(). The loops below walk pointers: GCC indexes their stack arrays by
  * recomputing the address before each access (a stall each on the Blackfin). */
@@ -2480,17 +5469,9 @@ static inline v2 alone(v2 x, v2 y, v2 b, v2 w, const int has_b)
     return vadd(vsub(u, v), vhalf(vsub(cu, cv)));            /* shape(z) = z + (z - z^3) / 2 */
 }
 
-/* The dry part crossfaded by g into the effect: mix(shape(a x), shape(b x + 2 w y), g) - shape(b x). */
-static inline v2 mixed(v2 x, v2 y, v2 a, v2 b, v2 w, v2 g, const int has_b)
-{
-    if (!has_b) return vmixv(vshape(vmul(x, a)), wet(y, w), g);
-    v2 bx = vmul(x, b);
-    return vsub(vmixv(vshape(vmul(x, a)), vshape(vadd(bx, vshl(vmul(y, w), 1))), g), vshape(bx));
-}
-
-/* The step per sample from v0 to v1 across a block (both lanes, Q15): it ends up to 63 below v1, the next block's
- * start (-54 dB, for the ducked dry signal's cancellation). */
-static inline v2 vramp(v2 v0, v2 v1) { return vpair((vl(v1) - vl(v0)) >> 6, (vr(v1) - vr(v0)) >> 6); }
+/* The step per sample from v0 to v1 across a block (both lanes, Q15), rounded: it ends within 32 of v1, the next
+ * block's start (-60 dB, for the ducked dry signal's cancellation); a difference under 32 holds (no drift). */
+static inline v2 vramp(v2 v0, v2 v1) { return vpair((vl(v1) - vl(v0) + 32) >> 6, (vr(v1) - vr(v0) + 32) >> 6); }
 
 /* The dry signal alone, a and b stepping by da and db. */
 static inline __attribute__((always_inline)) void output_dry(const v2 *x, fract32 *out, v2 a, v2 b, v2 da, v2 db)
@@ -2499,21 +5480,23 @@ static inline __attribute__((always_inline)) void output_dry(const v2 *x, fract3
     for (const v2 *end = x + BLOCK; x < end; out += 2, a = vadd(a, da), b = vadd(b, db)) put(out, dry(*x++, a, b, 1), z);
 }
 
-/* A crossfade between the dry signal and the effect, a, b and w stepping when `mv` (the gain's ramp, the ducker's, the
- * limiter's), its gains read from gt with `tab`. */
-static inline __attribute__((always_inline)) void output_fade(const v2 *x, const v2 *y, fract32 *out, v2 a, v2 b, v2 w,
-                                                              v2 da, v2 db, v2 dw, int32_t f, int32_t df,
-                                                              const uint32_t *gt, const int has_b, const int tab,
-                                                              const int mv)
+/* A crossfade between the dry signal and the effect: shape(A x + 2 W y) - shape(b x), A from the dry bus gain a to the
+ * ducked one b and W from 0 to w (the dry signal at one end, the effect alone at the other, as `dry` and `alone`): two
+ * shapes a frame, not the three of a mix of both parts. A, b and W step by dA, db and dW. */
+static inline __attribute__((always_inline)) void output_fade(const v2 *x, const v2 *y, fract32 *out, v2 A, v2 b, v2 W,
+                                                              v2 dA, v2 db, v2 dW, const int has_b)
 {
     uint32_t z = zero_reg();
-    for (const v2 *end = x + BLOCK; x < end; f += df, out += 2) {
-        put(out, mixed(*x++, *y++, a, b, w, tab ? V(*gt++) : vsplat(smooth15(f)), has_b), z);
-        if (mv) {
-            a = vadd(a, da);
+    for (const v2 *end = x + BLOCK; x < end; out += 2, A = vadd(A, dA), W = vadd(W, dW)) {
+        v2 u = vadd(vmul(*x, A), vshl(vmul(*y++, W), 1));
+        if (has_b) {
+            v2 v = vmul(*x, b), cu = vsub(u, vmul(vmul(u, u), u)), cv = vsub(v, vmul(vmul(v, v), v));
+            put(out, vadd(vsub(u, v), vhalf(vsub(cu, cv))), z);
             b = vadd(b, db);
-            w = vadd(w, dw);
+        } else {
+            put(out, vshape(u), z);
         }
+        x++;
     }
 }
 
@@ -2534,12 +5517,10 @@ static inline __attribute__((always_inline)) void output_alone(const v2 *x, cons
 /* The return, f (Q31) from f0 to f1 across the block; the coefficients from m0 to m1 (Q15 steps). */
 static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const Mix *m1, fract32 f0, fract32 f1, int fx)
 {
-    int32_t f = f0 >> 16, df = ((f1 >> 16) - f) >> 6;
     if (!fx) f0 = f1 = 0;
-    v2 a = vcoef(m0->a), b = vcoef(m0->b), w = vcoef(m0->w);
-    v2 da = vramp(a, vcoef(m1->a)), db = vramp(b, vcoef(m1->b)), dw = vramp(w, vcoef(m1->w));
-    int hb = W(b) || W(db), mv = W(da) || W(db) || W(dw);
-    const uint32_t *gt;
+    v2 a = m0->a, b = m0->b, w = m0->w;
+    v2 da = vramp(a, m1->a), db = vramp(b, m1->b), dw = vramp(w, m1->w);
+    int hb = W(b) || W(db);
     uint32_t z = zero_reg();
     const v2 *end = x + BLOCK;
     if (!f0 && !f1) {                                        /* the dry signal alone */
@@ -2555,12 +5536,12 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
         } else {
             output_alone(x, y, out, b, w, db, dw, 0, 0);
         }
-    } else if (f0 != f1 && (gt = fade_table(f, df)) != 0) {
-        if (mv) output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 1, 1, 1);
-        else if (!hb) output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 0, 1, 0);
-        else output_fade(x, y, out, a, b, w, da, db, dw, f, df, gt, 1, 1, 0);
-    } else {
-        output_fade(x, y, out, a, b, w, da, db, dw, f, df, 0, 1, 0, 1);
+    } else {                                                 /* the fade: g (smoothstep at the ends) from f0 to f1 */
+        v2 g0 = vsplat(smooth15(f0 >> 16)), g1 = vsplat(smooth15(f1 >> 16)), a1 = m1->a, b1 = m1->b;
+        v2 A0 = vadd(a, vmul(vsub(b, a), g0)), A1 = vadd(a1, vmul(vsub(b1, a1), g1));
+        v2 W0 = vmul(w, g0), W1 = vmul(m1->w, g1);
+        if (hb) output_fade(x, y, out, A0, b, W0, vramp(A0, A1), db, vramp(W0, W1), 1);
+        else output_fade(x, y, out, A0, b, W0, vramp(A0, A1), db, vramp(W0, W1), 0);
     }
 }
 
@@ -2666,7 +5647,7 @@ static inline uint32_t peak_of(const v2 *y)
 /* The input's peak over the last 3 to 6 s (two windows of REF_WIN blocks, from this block's peak pk). The windows
  * turn only while no effect plays and the input sounds: a held effect, an echo's tail or a stop keep the peak of what
  * they play. */
-static uint32_t input_ref(State *s, Mem *m, v2 pk)
+static inline __attribute__((always_inline)) uint32_t input_ref(State *s, Mem *m, v2 pk)
 {
     uint32_t p = (uint32_t)(vl(pk) > vr(pk) ? vl(pk) : vr(pk)), cur = m->ref[0] & Q15, prev = m->ref[1] & Q15;
     if (p > cur) cur = p;
@@ -2685,7 +5666,7 @@ static uint32_t input_ref(State *s, Mem *m, v2 pk)
  * at 128) clips what the passthrough wouldn't. Its block is rendered before the return, so the reduction it needs is
  * known before it plays: reached across this block (w's ramp; the soft clip takes what the ramp's start lets through),
  * released by 1/64 per block. l: its gains at the block's start and end (OPZ_ONE: none, w untouched). */
-static __attribute__((noinline)) void limiter(State *s, const v2 *y, int32_t trim, uint32_t ref, fract32 *l)
+static inline __attribute__((always_inline)) void limiter(State *s, const v2 *y, int32_t trim, uint32_t ref, fract32 *l)
 {
     uint32_t pk = peak_of(y);
     uint32_t tp = (pk * ((uint32_t)trim >> 14)) >> 16;       /* the peak x trim (Q30), Q15 */
@@ -2693,7 +5674,8 @@ static __attribute__((noinline)) void limiter(State *s, const v2 *y, int32_t tri
     top = top < LIM_FLOOR ? LIM_FLOOR : top > LIM_CEIL ? LIM_CEIL : top;
     uint32_t r0 = s->lim, r1 = r0 > 64 ? r0 - (r0 >> LIM_REL) : 0;
     if (tp > top) {
-        uint32_t need = Q15 - ((top * opz_div_one_by(tp)) >> 16);
+        uint32_t h = tp >> 15;                               /* tp < 65536: both halved past Q15 */
+        uint32_t need = Q15 - (uint32_t)div15((int32_t)(top >> h), (int32_t)(tp >> h));
         if (need > r1) r1 = need;
     }
     s->lim = (uint16_t)r1;
@@ -2703,7 +5685,7 @@ static __attribute__((noinline)) void limiter(State *s, const v2 *y, int32_t tri
 
 /* The play mode and the notes, once per block (out of renderFX, whose inlined effects keep their registers): the
  * effect a note asks for, or -1. pm: the play mode (lat: one that latches). */
-static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playing, fract32 tp1, fract32 tp2)
+static __attribute__((noinline, cold)) int notes(State *s, int pm, int lat, int playing, fract32 tp1, fract32 tp2)
 {
     int32_t g = s->trigger ? s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_STEP, 0)) : 0;
     s->pm = (uint8_t)pm;
@@ -2740,6 +5722,70 @@ static __attribute__((noinline)) int notes(State *s, int pm, int lat, int playin
     return req;
 }
 
+/* a x b from their top 16 bits (Q31 out): one multiply, where only a Q15 result is needed. */
+static inline fract32 mul16(fract32 a, fract32 b)
+{
+#if defined(__bfin__)
+    return __builtin_bfin_mult_fr1x32((short)(a >> 16), (short)(b >> 16));
+#else
+    int32_t p = (a >> 16) * (b >> 16);
+    return p == 0x40000000 ? 0x7fffffff : p * 2;             /* -1 x -1 saturates, as the Blackfin's */
+#endif
+}
+
+/* The knobs: P1/P2 of the track, or of random's draw. */
+static inline __attribute__((always_inline)) void knobs(State *s, Ctx *c, const uint32_t *params)
+{
+    c->p1b = s->rknobs ? s->rp1 : opz_param_q31(params[OPZ_P_P1]) >> 23;
+    c->p2b = s->rknobs ? s->rp2 : opz_param_q31(params[OPZ_P_P2]) >> 23;
+    c->q1 = (fract32)(opz_param_from_byte((uint8_t)c->p1b) & 0x7fffffffu);
+    c->q2 = (fract32)(opz_param_from_byte((uint8_t)c->p2b) & 0x7fffffffu);
+    c->b2 = opz_param_bipolar((uint32_t)c->q2);
+    if (c->b2 < -OPZ_ONE) c->b2 = -OPZ_ONE;                  /* byte 0 saturates to INT32_MIN: keep -b2 a number */
+}
+
+/* The block's notes, the play mode, a release, a switch: all but an effect playing on (renderFX's hot path). The
+ * play mode (the tape's note style): gate plays a key while its note lasts; retrig and mono latch it until the next
+ * note (the first key latches no effect). Retrig restarts the effect on every note, mono carries on when the note
+ * asks for the effect playing. */
+static __attribute__((noinline, cold)) void control(State *s, Ctx *c, const uint32_t *params, int pm, int lat,
+                                                    int playing, uint32_t snap)
+{
+    fract32 tp1 = opz_param_q31(params[OPZ_P_P1]), tp2 = opz_param_q31(params[OPZ_P_P2]);
+    int req = -1, again = s->again;
+    s->again = 0;
+    if (s->trigger || pm != s->pm) req = notes(s, pm, lat, playing, tp1, tp2);   /* else nothing to do */
+    if (s->stale && s->since >= snap) s->stale = 0;
+    if (s->rnd && !s->held && !lat) s->rnd = 0;
+    knobs(s, c, params);
+    if (req >= 0) request(s, c, req);
+    /* struck again last block: it starts over now (a start never shares its block with the note's handling) */
+    if (again && s->cur != T_NONE && !s->pending && s->mode == M_ON) fx_start(s, c, s->cur, 0);
+    if (!s->held && !lat && !s->rnd && s->mode == M_ON) {     /* released (gate) */
+        if (s->pending) s->want = T_NONE;
+        s->mode = is_echo(s->cur) || s->cur == T_GATER ? M_TAIL : M_OFF;   /* the gater: its window's end */
+    }
+    if (s->pending && !s->fade) {                            /* faded out: the next effect, from the dry signal */
+        int type = s->want;
+        s->pending = 0;
+        s->cur = T_NONE;
+        if (type != T_NONE && (s->held || lat || s->rnd)) {
+            fx_start(s, c, type, 1);
+            s->mode = M_ON;
+        } else {
+            s->mode = M_IDLE;
+        }
+    }
+    if (s->mode == M_OFF && !s->fade) {
+        s->mode = M_IDLE;
+        s->cur = T_NONE;
+    }
+    if (s->cur == T_NONE) s->dip = 0;
+    if (s->mode == M_IDLE && !s->rnd) s->rknobs = 0;
+    s->tpct = (uint16_t)(clampi(opz_table(KEYS, s->key < OPZ_TABLE_KEYS_ROWS ? s->key : 0, GAIN), 0, 200)
+                         << half_scale(s->cur));               /* the key and the effect change here only */
+}
+
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend;
@@ -2749,7 +5795,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_FREEZE, 0), !playing);   /* as TE's tape (Q-32) */
     if (!out) return;                                        /* master (in place): never offered, leave the mix */
     Mem *m = s->mem;
-    if (!m) {                                                /* off the tape: nothing to replace */
+    if (__builtin_expect(!m, 0)) {                           /* off the tape: nothing to replace */
         for (int i = 0; i < 2 * BLOCK; i++) out[i] = 0;
         return;
     }
@@ -2772,7 +5818,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     c.x = x;
     c.wbase = s->wpos;
     v2 pk;
-    if (s->need + 2 * MARGIN < RING) {
+    if (__builtin_expect(s->need + 2 * MARGIN < RING, 1)) {
         pk = take(in, m->ring + (s->wpos & RING_MASK), x);
         s->wpos += BLOCK;
         if (s->filled < RING) s->filled += BLOCK;
@@ -2787,68 +5833,42 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         c.wbase = s->wpos - BLOCK;                           /* stopped: the effect reads behind it anyway */
     }
     uint32_t ref = input_ref(s, m, pk);
+    c.xpk = vl(pk) > vr(pk) ? vl(pk) : vr(pk);
     c.avail = s->filled > MARGIN ? s->filled - MARGIN : 0;
+
+    c.fresh = 0;
+    c.ctrl = 0;
 
     /* ---- the clock: ticks (24 per step) at the tempo ---- */
     int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
     if (bpm < 20 || bpm > 400) bpm = 120;
-    if (s->tempo >> 23 != (uint32_t)bpm)                     /* its samples per tick, on a change only */
+    if (__builtin_expect(s->tempo >> 23 != (uint32_t)bpm, 0))   /* its samples per tick, on a change only */
         s->tempo = (uint32_t)bpm << 23 | (uint32_t)opz_mul_q31(TICK_Q8_K, (fract32)opz_div_one_by((uint32_t)bpm));
     c.tick_q8 = s->tempo & 0x7fffffu;
     uint32_t snap = (c.tick_q8 >> 8) + BLOCK;
 
-    /* ---- the play mode (the tape's note style): gate plays a key while its note lasts; retrig and mono latch it
-     * until the next note (the first key latches no effect). Retrig restarts the effect on every note, mono carries
-     * on when the note asks for the effect playing. The byte in thirds, as the dial's LED (the synths' note style) ---- */
+    /* ---- the play mode (the tape's note style), its byte in thirds as the dial's LED (the synths' note style) ---- */
     uint32_t ns = params[OPZ_P_NOTE_STYLE] >> 23;
     int pm = ns < 86 ? PM_RETRIG : ns < 171 ? PM_MONO : PM_GATE, lat = pm != PM_GATE;
-    fract32 tp1 = opz_param_q31(params[OPZ_P_P1]), tp2 = opz_param_q31(params[OPZ_P_P2]);
-    int req = -1;
-    if (s->trigger || pm != s->pm) req = notes(s, pm, lat, playing, tp1, tp2);   /* else nothing to do */
-    if (s->stale && s->since >= snap) s->stale = 0;
-    if (s->rnd && !s->held && !lat) s->rnd = 0;
-
-    /* ---- the knobs: P1/P2 of the track, or of random's draw ---- */
-    c.p1b = s->rknobs ? s->rp1 : tp1 >> 23;
-    c.p2b = s->rknobs ? s->rp2 : tp2 >> 23;
-    c.q1 = (fract32)(opz_param_from_byte((uint8_t)c.p1b) & 0x7fffffffu);
-    c.q2 = (fract32)(opz_param_from_byte((uint8_t)c.p2b) & 0x7fffffffu);
-    c.b2 = opz_param_bipolar((uint32_t)c.q2);
-    if (c.b2 < -OPZ_ONE) c.b2 = -OPZ_ONE;                    /* byte 0 saturates to INT32_MIN: keep -b2 a number */
-    if (req >= 0) request(s, &c, req);
-    if (!s->held && !lat && !s->rnd && s->mode == M_ON) {     /* released (gate) */
-        if (s->pending) s->want = T_NONE;
-        s->mode = is_echo(s->cur) || s->cur == T_GATER ? M_TAIL : M_OFF;   /* the gater: its window's end */
-    }
-    if (s->pending && !s->fade) {                            /* faded out: the next effect, from the dry signal */
-        int type = s->want;
-        s->pending = 0;
-        s->cur = T_NONE;
-        if (type != T_NONE && (s->held || lat || s->rnd)) {
-            fx_start(s, &c, type, 1);
-            s->mode = M_ON;
-        } else {
-            s->mode = M_IDLE;
-        }
-    }
-    if (s->mode == M_OFF && !s->fade) {
-        s->mode = M_IDLE;
-        s->cur = T_NONE;
-    }
-    if (s->cur == T_NONE) s->dip = 0;
-    if (s->mode == M_IDLE && !s->rnd) s->rknobs = 0;
+    if (__builtin_expect(s->trigger || pm != s->pm || s->stale || s->rnd || s->pending || s->again ||
+                         s->mode != M_ON || !(s->held || lat) || s->cur == T_NONE, 0)) {
+        c.ctrl = 1;
+        control(s, &c, params, pm, lat, playing, snap);      /* a note, a switch, a release: out of line */
+    } else
+        knobs(s, &c, params);                                /* an effect playing on: the knobs only */
 
     /* ---- the ducker: the level while an effect plays; fast while the return is the dry signal at unity ---- */
     fract32 bl, br;
     opz_balance(params[OPZ_P_PAN], &bl, &br);
     fract32 g0[2] = { s->gain[0], s->gain[1] }, g1[2];
-    if (!s->started) {                                       /* the first block: no ramp from 0 */
-        g0[0] = opz_mul_q31(gain, bl);
-        g0[1] = opz_mul_q31(gain, br);
+    fract32 tl = mul16(gain, bl), tr = mul16(gain, br);     /* the targets: 16-bit products (the return is Q15) */
+    if (__builtin_expect(!s->started, 0)) {                  /* the first block: no ramp from 0 */
+        g0[0] = tl;
+        g0[1] = tr;
         s->started = 1;
     }
-    g1[0] = g0[0] + (opz_sub_q31(opz_mul_q31(gain, bl), g0[0]) >> 2);
-    g1[1] = g0[1] + (opz_sub_q31(opz_mul_q31(gain, br), g0[1]) >> 2);
+    g1[0] = g0[0] + (opz_sub_q31(tl, g0[0]) >> 2);
+    g1[1] = g0[1] + (opz_sub_q31(tr, g0[1]) >> 2);
     s->gain[0] = g1[0];
     s->gain[1] = g1[1];
     fract32 e = s->duck, target = s->mode != M_IDLE && gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
@@ -2861,16 +5881,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->duck = next;
 
     /* ---- the fade: to the dry signal for a switch, a release, nothing to replace or the effect's own switch (a
-     * dip); to the effect once the ducker holds still (its steps cancel only against the dry signal) ---- */
+     * dip); to the effect once the ducker holds still (its steps cancel only against the dry signal). A start
+     * from the dry signal stays dry for its block, its first render the next: start and render never share a
+     * block (the worst block's code, on a cold cache) ---- */
     fract32 f0 = s->fade, f1 = f0;
     int playing_fx = s->cur != T_NONE;
-    if (!playing_fx || s->pending || s->mode == M_OFF || !target || s->dip) f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
+    if (!playing_fx || s->pending || s->mode == M_OFF || !target || s->dip || c.fresh)
+        f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
     else if (next == e && opz_abs_q31(next - target) <= DUCK_SLOW >> 2) f1 = OPZ_ONE - f0 > FADE_STEP ? f0 + FADE_STEP : OPZ_ONE;
     s->fade = f1;
     c.dry = !f0 && !f1;
+    if (c.fresh && c.dry) playing_fx = 0;
 
-    s->since = s->since < 0x7fffffffu - BLOCK ? s->since + BLOCK : 0x7fffffffu;
-    if (!e && !e0 && s->mode == M_IDLE) {                    /* nothing taken from the marked tracks: nothing back */
+    uint32_t since = s->since + BLOCK;
+    s->since = since > 0x7fffffffu ? 0x7fffffffu : since;
+    if (__builtin_expect(!e && !e0 && s->mode == M_IDLE, 0)) {   /* nothing taken from the tracks: nothing back */
         for (int i = 0; i < 2 * BLOCK; i++) out[i] = 0;
         s->need = 0;
         return;
@@ -2900,7 +5925,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
             s->epos += BLOCK;
             s->efill = s->efill + BLOCK < ECHO ? s->efill + BLOCK : ECHO;
         }
-        if (s->mode == M_TAIL && s->cur == T_GATER) {
+        if (__builtin_expect(s->mode == M_TAIL, 0) && s->cur == T_GATER) {
             if (s->fx.gt.done) s->mode = M_OFF;              /* the window's end: the tracks pass again */
         } else if (s->mode == M_TAIL) {                      /* rung out: both lanes below -54 dBFS for 16 blocks */
             __typeof__(s->fx.ec) *ec = &s->fx.ec;               /* and a whole echo (a repeat after a gap: on) */
@@ -2913,21 +5938,13 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     }
 
     /* ---- the return ---- */
-    int32_t trim = clampi(opz_table(KEYS, s->key < OPZ_TABLE_KEYS_ROWS ? s->key : 0, GAIN), 0, 200) * PCT_Q30;
-    if (half_scale(s->cur)) trim = trim < 0x40000000 ? trim << 1 : 0x7fffffff;   /* its y is half scale */
+    uint32_t tu = (uint32_t)s->tpct * PCT_Q30;               /* <= 400 %: within 32 bits */
+    int32_t trim = tu > 0x7fffffffu ? 0x7fffffff : (int32_t)tu;
     fract32 lg[2] = { OPZ_ONE, OPZ_ONE };
     if (playing_fx) limiter(s, y, trim, ref, lg);
     Mix m0, m1;
-    for (int ch = 0; ch < 2; ch++) {
-        m0.a[ch] = g0[ch];
-        m1.a[ch] = g1[ch];
-        m0.b[ch] = opz_mul_q31(g0[ch], OPZ_ONE - e0);           /* the bus's ramp, as the OS steps it */
-        m1.b[ch] = opz_mul_q31(g1[ch], OPZ_ONE - e);
-        m0.w[ch] = opz_mul_q31(opz_mul_q31(e, g0[ch]), trim);   /* trim Q30: half the gain, doubled after */
-        m1.w[ch] = opz_mul_q31(opz_mul_q31(e, g1[ch]), trim);
-        if (lg[0] != OPZ_ONE) m0.w[ch] = opz_mul_q31(m0.w[ch], lg[0]);
-        if (lg[1] != OPZ_ONE) m1.w[ch] = opz_mul_q31(m1.w[ch], lg[1]);
-    }
+    mix_of(&m0, g0, e0, e, trim, lg[0]);
+    mix_of(&m1, g1, e, e, trim, lg[1]);
     output(x, y, out, &m0, &m1, f0, f1, playing_fx);
 }
 
