@@ -54,7 +54,8 @@ fail a build, it reboots the user's OP-Z. Every step below is a gate; run them i
 5. **Gate:** `npm run opz -- check engines/<name>` must pass (manifest, scenarios, goldens, device build + verify).
 6. **Device safety:** `npm run opz -- crashcheck engines/<name> --full` must end with 0 errors;
    `npm run opz -- cycles engines/<name>` must stay within budget (instruments ≤ 150 cycles/sample/voice target,
-   167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can; master
+   167 hard; effects ≤ 150 cycles/sample target, **200 at the worst**; tape effects: as low as you can, and 200 at
+   most with the device's cold code cache counted (`references/kinds.md`); master
    effects ≤ 116 in every block, what TE's chorus costs there, a full-scale input included; see
    `dev/docs/cpu.md`). Report both numbers and write them in `<name>.c`'s header: each mode's steady and worst-block
    figures, "measured on version N's code", any budget exception the user granted. `opz cycles` plays effects at

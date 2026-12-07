@@ -158,7 +158,11 @@ on a broken rule.
   - **CPU: as low as you can.** The tape runs untimed inside the OS's block, after the instruments; TE's own tape costs
     ~25 cycles/sample, ~185 while it loops, and TE's heavier effects put on the tape misbehaved
     (`dev/docs/cpu.md`). The FX budget (target 150, 200 at the worst) is a ceiling, not a goal: Q15 and 16 × 16 multiplies, loops
-    specialised per variant, coefficients held unless they move, no buffer clearing (`engines/orbit`).
+    specialised per variant, coefficients held unless they move, no buffer clearing (`engines/orbit`). Count the code
+    too: the device runs each block on a cold code cache, ~0.75 cycles/sample more per distinct 32-byte line of code
+    the block runs, so every key's worst block (a start, a switch, a note on a moving knob) must fit 200 with it
+    (`buffer` v6–v8 reached 320 so and froze units): rare paths `cold` and out of line, a start in another block than
+    its note's handling, heavy loops in asm (`buffer` v13, `dev/docs/cpu.md` § How the numbers are made).
   - Tests: scenarios on `track tape` with `tape TRACK…` (the marked tracks) and `chain on`; `expect ducker FROM TO MIN
     MAX`; crashcheck and cycles run a tape-only effect on track 10 with a moving sequencer. Proven on hardware with
     `gater` (H-R2); offer the user checklist #6 of `dev/docs/open-questions.md` for each new tape effect.
