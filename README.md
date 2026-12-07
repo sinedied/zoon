@@ -76,9 +76,9 @@ npm run build          # packages/app/dist/index.html
 
 | Path | What |
 |---|---|
-| [`packages/app/`](packages/app/) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](packages/app/DESIGN.md)) |
+| [`packages/app/`](packages/app/README.md) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](packages/app/DESIGN.md)) |
 | [`packages/core/`](packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
-| [`packages/cli/`](packages/cli/) | The `opz` dev CLI: `npm run opz -- --help` |
+| [`packages/cli/`](packages/cli/README.md) | The `opz` dev CLI: `npm run opz -- --help` |
 | [`packages/lab/`](packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`dev/docs/`](dev/docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](dev/sdk/README.md), [`dev/sim/`](dev/sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
