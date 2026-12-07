@@ -39,7 +39,23 @@
  * resonant tail fades with the voice. CPU: 32 x 16 and 16 x 16 multiplies in one to three Blackfin instructions where
  * 16 bits of one operand are enough, 32 x 32 for the filter's feedback and the drive's t^2 (a low cutoff's poles and
  * resonance multiply their errors a thousandfold).
- * No Roland or teenage engineering code.
+ *
+ * Measured: P1's saw and square mix in phase (the square falls with the saw), so 64 is its own timbre, and the
+ * loudness stays within about 3.5 dB across the knob (a narrow pulse sounds thinner). The filter reaches Q 16 as a
+ * low-pass, 4 as a high-pass (by resonance 112; above, the knob drives it); with P2 at the centre it is the stock
+ * filter: against a float model of the OS's on the same input, within -29 dB at a 125 Hz cutoff with full resonance and
+ * drive, -45 to -73 dB elsewhere, at the same loudness. The vibrato's depth: +-19 cents at sustain 32, +-75 at 64, +-3
+ * semitones at 128; the gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits
+ * while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
+ * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
+ * about -11 dBFS; on the bass track at level 200 a resonant low-pass below 1 kHz with its make-up gain reaches -3 dBFS,
+ * as the OS's own filter does. The slot is nearly full (10,164 of 10,240 bytes at version 1).
+ *
+ * CPU (`opz cycles`, measured on version 1's code; per sample per voice): 86-91 with the filter flat, 123-128
+ * filtering (the noise on; about 12 less without), 147 in the worst block, every case within the target (150,
+ * sustained 167, one block 188). Forced on copies: a resonant low-pass or high-pass with the sub and noise 132-135
+ * (worst block 145); a filter that never opens, with the sub and noise, up to 153 at the top of the keyboard (worst
+ * block 175).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
