@@ -99,7 +99,7 @@
       "min": 25,
       "max": 200,
       "unit": "%",
-      "description": "the second side's delay against the first: 100 even, 75 or 150 for a swung or dotted feel"
+      "description": "the second side's delay against the first: even at 100 %, swung or dotted away from it"
     },
     {
       "name": "saturation",
@@ -107,7 +107,7 @@
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "soft clipping in the loop: warmer, rounder repeats at high feedback (at least 100 % at P1 254)"
+      "description": "soft clipping in the loop: warmer, rounder repeats at high feedback"
     },
     {
       "name": "lowcut",
@@ -115,7 +115,7 @@
       "min": 0,
       "max": 500,
       "unit": "Hz",
-      "description": "a high-pass in the loop, once per round trip: the repeats lose their low end instead of piling up mud; 0 off"
+      "description": "a high-pass in the loop, once per round trip: repeats lose their low end instead of piling up mud; 0 off"
     },
     {
       "name": "floor",
@@ -123,7 +123,7 @@
       "min": 100,
       "max": 2000,
       "unit": "Hz",
-      "description": "the lowest the loop's low-pass goes left of the filter's centre, where it follows the OS low-pass's real -3 dB: the darkest the repeats get per echo"
+      "description": "the lowest the loop's low-pass goes left of the filter's centre: the darkest the repeats get per echo"
     },
     {
       "name": "flutter",
@@ -132,7 +132,7 @@
       "max": 100,
       "unit": "ms",
       "decimals": 2,
-      "description": "P2's tape flutter on both taps: a 6.5 Hz warble, rising from the centre to its depth at the top"
+      "description": "P2's tape flutter on both taps, rising from the centre to its depth at the top"
     },
     {
       "name": "chorus",
@@ -150,7 +150,7 @@
       "max": 500,
       "unit": "Hz",
       "decimals": 2,
-      "description": "the chorus drift's rate on the start side; the other side runs 1.31 times faster"
+      "description": "the chorus drift's rate on the start side; the other side runs faster"
     },
     {
       "name": "lfo_time",

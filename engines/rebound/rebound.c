@@ -1,43 +1,53 @@
 /*
- * rebound — a stereo ping pong delay for the OP-Z's FX1 and FX2 tracks: the echoes bounce from one side to the other,
- * timed by the track's FX timing like TE's delay.
+ * rebound — a stereo ping pong delay for the OP-Z's FX1 and FX2 tracks, timed by the track's FX timing like TE's
+ * delay.
  *
- *   keys   the FX timing (sequencer key 2: 1/128 .. 4 bars, 1-10 sixteenths; notes 53-76 on the FX track set it) at
- *          the tempo (key 4; pitch bend shifts it by up to 64 BPM); changes glide over ~0.37 s, as TE's delay
- *   P1     feedback  one echo (0) .. 0.96 per echo (253); 254 runaway: unity, the input still feeding in, the loop's
- *                    low cut, low-pass and soft clip (at least x - x^3/3) shaping a dub build-up; 255 hold: the input
- *                    fades out and the loop repeats unchanged
- *   P2     bipolar (the centre LED cue): left of the centre the stereo depth, both echoes in the middle at 0 to hard
- *          left and right at the centre; right of it the modulation, a tape flutter on both taps and each side's own
- *          chorus drift, both rising to the top (the repeats waver and detune against each other)
- *   filter the OS's track filter on the echoes (it always runs on FX tracks), and the loop's filters: left of its flat
- *          centre the loop's low-pass (flat at the centre and right of it) sits where the OS low-pass is really 3 dB
- *          down (at resonance 0 about 2.3 octaves below its label), no lower than the floor tweak (each repeat
- *          darker than the last); right of it the loop's low cut sits at the OS high-pass's label (thinner repeats)
- *   resonance  the OS's
- *   LFO    P1, P2, filter (the loop's filters too), resonance, level; on pan it moves the time by up to the lfo_time
- *          tweak, both ways (a ping pong needs no balance), so it wobbles the echoes' pitch: on FX1/FX2 the OS pins pan
- *          to its centre whatever the pattern holds, so the depth works up and down everywhere. Attack only moves from
- *          its byte (0 in most patterns: nothing to move down), and the LFO's pitch word only reaches instrument voices
- *   pan    held at the centre by the OS on FX tracks: only the LFO moves it (the time, above); the echoes stay centred
- *   level  output level, times the FX track's mixer gain and mute (`gain`), ramped a quarter per block
+ *   keys       FX timing (sequencer key 2: 1/128 .. 4 bars, 1-10 sixteenths; notes 53-76 set it, every note relights
+ *              the key) at the tempo (key 4; pitch bend shifts by up to +-64 BPM); changes glide 1/256 per block
+ *              (~0.37 s) and land exactly. Clamped to what the track's pool holds (11.88 s on FX1, 1.48 s on FX2)
+ *   P1         0 .. 253: feedback 0 .. 0.96 per echo; 254: unity with the input still feeding in (loop low cut,
+ *              low-pass and soft clip >= x - x^3/3 bound the build-up); 255: hold, input fades out over one block
+ *              (1.5 ms) and the lines copy each other bit for bit on whole frames while the echoes still play through
+ *              the tone filter
+ *   P2         split at 128: left narrows stereo depth (0 mono to 128 hard L/R via a - c (a - b)); right ramps tape
+ *              flutter (6.5 Hz on both taps) and stereo chorus drift (the second side 1.31 x faster) to their top
+ *              depths. Drift (push earlier first, then flutter and chorus) clamps to what the shortest delay leaves
+ *   filter     the OS track filter runs on the return, and the loop's filters follow its column (25 Hz .. 20 kHz,
+ *              flat at columns 30-34, bytes 118-139): left, one-pole low-pass at the OS low-pass's real -3 dB by
+ *              resonance row (at Q 0.2: 6.4 kHz at byte 112, 1.4 kHz at 96, 540 Hz at 80; at Q 1: 7.9 kHz at 96,
+ *              1.3 kHz at 64), clamped at `floor`; right, one-pole low cut at the OS high-pass label (150 Hz at 170,
+ *              520 Hz at 192, 1.8 kHz at 213, 8.4 kHz at 240) once above `lowcut`
+ *   resonance  the OS filter's (and selects the loop low-pass's resonance row)
+ *   pan        pinned to centre (0x3FFFFFFF) on FX1/FX2: only the LFO moves it, pushing both taps' delay time both
+ *              ways by up to `lfo_time` (rounded to whole frames while holding so copies stay exact); echoes stay
+ *              centred
+ *   level      output level x FX track mixer gain/mute (`gain`, clamped >= 0), ramped 1/4 per block
  *
- * Tweaks (plug.json): start (the first echo's side), offset (the second side's delay against the first: a dotted or
- * swung feel), saturation (soft clipping in the loop), lowcut (a high-pass in the loop: the repeats lose their low end
- * instead of piling up mud), floor (the lowest the loop's low-pass goes), flutter, chorus and chorus_rate (P2's
- * modulation at its top) and lfo_time (the LFO on pan).
+ * The flow, wet only (the OS adds dry by the FX track's byte 12):
+ *   input (L + R) / 2 + B echo x fb -> low cut (v - LP(v)) -> soft clip (u - k u^3) -> line A
+ *   line A tap -> loop low-pass -> out[start], and x fb -> line B
+ *   line B tap -> loop low-pass -> out[other]
  *
- * Wet only, like TE's effects: the OS adds each sending track's dry signal by the FX track's byte 12 (dry level).
+ * Two mono int16 lines interleaved in the effect's pool (memRequest 2 MB on FX1; FX2's 256 KB pool sized in init),
+ * written backwards with one guard frame after the last (copy of frame 0, refreshed once per block) so reads never
+ * wrap between frames. The pool is never cleared in init: until a line is full, any tap reaching past `filled` reads
+ * the silent guard frame. Each block splits into segments only on the rare block that crosses a wrap or `filled`.
+ * Echoes round to nearest, B's feedback rounds up and A's down, so decaying tails die instead of circling at -1 LSB.
  *
- * Two mono lines in the effect's pool (memRequest 2 MB: 11.88 s per line on FX1; FX2's pool is 256 KB, so 1.48 s
- * there: the time clamps to what fits). The input (L + R) / 2 plus B's echo x feedback, low cut and soft clipped, goes
- * into line A; A's echo plays on the start side and, x feedback, goes into line B; B's echo plays on the other side.
- * The lines are interleaved (A and B side by side in each frame), written backwards and followed by a guard frame (a
- * copy of frame 0) so a read never wraps between its two frames. The pool still holds the previous plug's bytes and is
- * never cleared: until a line is full, a tap reads silence wherever it would reach past what was written since init.
+ * Integers only: Q15 audio with 16 x 16 half-register multiplies, filter states in Q30 (32 x 16), reciprocal only
+ * when timing/tempo/offset change, drift folded into each tap's per-sample step. On Blackfin, ten standalone leaf
+ * assembly loops (`same`, `adj` for offset 100 % full line where frames_b == frames_a - 1, `dual`, `fade`, `hold` x
+ * plain/cross-mix, tail-called through `segment()` with 0 stack bytes, bit-identical to `run_c()` used in the
+ * simulator and WASM) run zero-overhead LSETUP loops with zero stack spills, zero I += M arithmetic, paired
+ * loads/stores, dual-MAC interpolation, and packed [P2--] writes (12 LSETUP in the listing: 10 loops plus init and
+ * the start == right stereo swap). Cold per-block helpers stay out of line so renderFX keeps a single-segment fast
+ * path (~200 B stack typical, 312 B worst case).
  *
- * Integers only: Q15 audio (int16 in the lines) with 16 x 16 multiplies, the tone filters' states in Q30; no division
- * per sample, per-track data in `state`.
+ * CPU (`opz cycles`, measured on version 14's code, 44 cases): steady / max 72 / 75 at P2 128 (78 full line),
+ * 78 / 102 at P2 255 (87 full line), 83 / 86 at P2 0 (89 full line); 64-74 holding, 104 in a hold fade block;
+ * filter LP/HP adds 2-3 (worst real steady 90-94); worst block across all 24 FX keys and OS streams 122 (key 11,
+ * knobs moving), mean 81 (budget target 150, max 200). Pool traffic: 384 accesses to 17 distinct 32-byte lines
+ * (0.5 KB) per block at key 11; 0.3 KB written per block at most, 0 KB in init.
  */
 #include <stddef.h>
 #include "opz_dsp.h"
