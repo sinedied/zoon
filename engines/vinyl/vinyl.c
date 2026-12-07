@@ -1,18 +1,48 @@
-#include "opz_dsp.h"
-#include "opz_tweak.h"
-
 /*
- * A worn record on the whole mix. Wear (P1): its first half squashes the mix (dense, louder) and narrows its band
- * (the top rolled off, the bass in mono); its third quarter adds wow and flutter (the turntable's speed drift); its
- * last quarter adds surface crackle while the sequencer plays.
+ * vinyl — one-knob record wear for the OP-Z's master track, the FX returns included.
+ *
+ *   P1     wear    0 the mix as it is (a bit-exact bypass once settled); 1 .. 128 the squash and the band-limit come
+ *                  in (the top rolled off, the bass in mono); 129 .. 192 wow and flutter (the turntable's speed
+ *                  drift: wow at 33 1/3 RPM, flutter faster), the squash and band at their set maximums; 193 .. 255
+ *                  surface crackle while the sequencer plays, the rest at its maximums even when stopped
+ *   P2     never read: on master it is the OS's drive, after the engine
+ *
+ * The squash pulls the loud parts down and lifts the quiet ones into one dense block, the level swelling back over
+ * most of a bar. It follows the mix's loudness (a rough K-weighting each block), not its peaks, so a kick keeps its
+ * weight, and `parallel` leaves part of the record uncompressed under it (at 0 % a low threshold can squash more than
+ * the auto makeup's +18 dB restores). The band narrows at the top and the bass goes mono, as a record is cut, so the
+ * middle sits forward. The auto makeup keeps the output `loudness` dB over the dry mix (K-weighted over ~0.4 s, the
+ * crackle left out, -6 to +18 dB), covers the squash and the band together, holds through silence and eases in with
+ * Wear, so Wear's return to 0 meets the dry mix. The crackle is a bed of tiny ticks, different in each channel, with
+ * rarer, louder pops: each a short burst of noise through a pickup's band-pass, most ticks quiet and a few loud, in
+ * dusty patches; each pop its own balance and a low thump. A synthetic record surface.
+ *
+ * Measured on the lab's loop at Wear 128: the crest factor 10.9 -> 10.4 dB (denser), yet the hits stand out from
+ * their body a little more than dry (6.4 dB against 5.9); the gain moves ~3.5 dB on each hit and swells back between
+ * them; the mix 2.3 dB louder, the mids (0.5 .. 2 kHz) ~1.3 dB forward, the low end -0.5 dB, 8 kHz -1.1 dB. A
+ * high-pass at the bottom was tried and left out: even at 20 Hz its phase shift raised the kick's peak and made the
+ * mix less dense.
  *
  * A block runs in passes, each a Blackfin loop with a C reference that renders the same bits:
- * 1. the record: the mix into the delay line, read back at wow and flutter's delay, through the top's low-pass and
- *    the mono bass (one loop per kind of read: none, within the last frame, from the line, held while the line fills);
- * 2. the loudness detector, for the squash (per block, in C) and the auto makeup;
- * 3. the crackle: stereo ticks and pops (noise bursts) through a band-pass pickup, a step every two frames;
+ * 1. the record: the mix into the delay line (both channels' top halves in one word), read back at wow and flutter's
+ *    delay (exact at the block's edges, a line between), through the top's low-pass (its coefficient moving a step
+ *    each frame) and the mono bass (a one-pole on the side signal at 16.16 bits); one loop per kind of read: none,
+ *    within the last frame, from the line, held while the line fills;
+ * 2. the loudness detector, on the mid signal in 16-bit lanes, for the squash (per block, in C: a log2 table, the knee
+ *    and ratio in log2 of energy, back through opz_exp2_q16) and the auto makeup; it skips a start's first block and
+ *    blocks at Wear 0;
+ * 3. the crackle: stereo ticks and pops (noise bursts) through a band-pass pickup, both channels in 16-bit lanes, a
+ *    step every two frames (the frame between their mean); a pop jumps out of the loop, its thump a parabola a block;
  * 4. the mix out: the record at the squash's gain and the makeup, plus the crackle.
+ *
+ * CPU (`opz cycles`, measured on version 3's code): 101 cycles per sample steady, 116 at the worst block (Wear
+ * jumping), 117 at the costliest tweak values (Wow at 1 %, Flutter at 0, or the crackle's extremes), a full-scale
+ * input included; 1.2 at P1 0. Up to 1 over TE's chorus's 116: within the 120 agreed for vinyl. The per-block C is
+ * built for size (Os, an out-of-line multiply) so the engine fits its 5 KB slot. 880 bytes of stack; the pool holds
+ * the 2 KB line and the crackle's 264-byte block.
  */
+#include "opz_dsp.h"
+#include "opz_tweak.h"
 
 #define RING 256u
 #define UNITY 0x10000000  /* an auto makeup of 1, stored at an eighth */
