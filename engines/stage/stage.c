@@ -1,19 +1,32 @@
-#include "opz_dsp.h"
-#include "opz_tweak.h"
-
 /*
- * Stereo width for the whole mix, without touching its mono sum. Whatever Stage adds goes to the left channel and
- * comes off the right, as a side signal:
- * - first half of P1: the existing side signal above the crossover, raised up to Width;
- * - second half: Space, a diffuse copy of the mid signal above the crossover, through four allpass filters a few
- *   milliseconds long (like a small room's early reflections), so even a mono mix opens up.
+ * stage — stereo width for the OP-Z's master track, without touching the mix's mono sum. Whatever stage adds goes to
+ * the left channel and comes off the right, as a side signal: folded to mono, the output is the mix bit for bit.
+ *
+ *   P1     width   0 the mix as it is (a bit-exact bypass once settled). First half: the side signal the mix already
+ *                  has, above the crossover, rises to `width`: clean and uncoloured, but it only widens what is
+ *                  already stereo. Second half: Space, a diffuse copy of the mid signal above the crossover through
+ *                  four allpass filters (1 .. 4 ms, 3 .. 11 ms at full `size`, prime lengths: like a small room's early
+ *                  reflections), added up to `space`, so even a mono mix opens up: each channel gets a dense, tight
+ *                  ripple instead of the regular notches a plain short delay makes; longer, it turns room-like
+ *   P2     never read: on master it is the OS's drive, after the engine
+ *
+ * Below the crossover the widening and Space fade out, 12 dB per octave, so the bass stays centred. A mostly mono mix
+ * barely changes over P1's first half: Space is what widens it. A mono speaker or output reveals none of it. A chorus
+ * for Space (version 4) was dropped: its 23 ms taps doubled kicks' attacks.
  *
  * A block runs in three passes over its 64 frames, each a Blackfin loop (with a C reference that gives the same bits):
  * 1. the side and the mid above the crossover, into two buffers on the stack;
- * 2. the mid through the four allpass filters, each on a line exactly as long as its delay;
+ * 2. the mid through the four allpass filters, each on a line exactly as long as its delay, in circular addressing;
  * 3. the side signal added to the mix at the gains P1 sets, ramping across the block, limited so that neither channel
  *    saturates. A block where P1 crosses its half runs in two pieces, one on each side.
+ *
+ * CPU (`opz cycles`, measured on version 5's code): 98 cycles per sample steady, 108 at the worst block (a full-scale
+ * input and every tweak value included), 1.1 at P1 0: under TE's chorus's 116. Per block 256 reads and 256 writes to
+ * its 8 KB of lines in the pool, about 33 distinct 32-byte lines (the chorus makes 576 accesses to about 45). In the
+ * lab, moving `size` restarts the lines: Space drops out for up to 11 ms.
  */
+#include "opz_dsp.h"
+#include "opz_tweak.h"
 
 #define LINE 512u
 #define STAGES 4
