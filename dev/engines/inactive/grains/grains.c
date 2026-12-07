@@ -1,3 +1,32 @@
+/*
+ * grains — overlapping grains of the last few dozen milliseconds blended into the OP-Z's master mix. A first-pass
+ * master prototype, parked: not optimized, not qualified for hardware.
+ *
+ *   P1     grains  0 the mix as it is (a bit-exact bypass once settled); up, the grains blend in, from a faint shimmer
+ *                  to a stuttering smear (the wet mix up to `mix` at full P1). With `macro`, P1 also shapes them:
+ *                  below full P1 the grain time is pulled toward 60 ms and the scatter and stereo toward 0, so P1
+ *                  goes from long, smooth, narrow grains to the tweaks' settings at the top (full P1 the same at any
+ *                  macro)
+ *   P2     never read: on master it is the OS's drive, after the engine
+ *
+ * Each grain replays the mix from about 40 or 53 ms earlier (`delay`, then `delay` + `alternate`, alternating), any
+ * delay or reverb already playing included; `alternate` 0 replays a single lag, a rhythmic flutter echo. `scatter`
+ * adds a random lag per grain, `stereo` delays the right channel's grains, `feedback` sends them back into the buffer
+ * for denser smears. The grains follow the live mix: they never hold or loop, so they fall silent soon after the
+ * music stops. The buffer holds about 93 ms, the lags limited to fit it; after P1 leaves 0 the grains join once the
+ * longest lag a grain reads is recorded (about 56 ms with the defaults; `ready` full: the whole buffer). With `sync`,
+ * a note length at the tempo replaces the grain time, a new grain every half note value, on the sequencer's tick grid
+ * while it plays (within about 1.5 ms).
+ *
+ * The auto level (`level`) keeps the dry mix's perceived loudness (a rough K-weighting over about 0.4 s, -12 to +6 dB)
+ * and holds it through silence; it eases in over the lowest part of the mix, so P1's return to 0 meets the dry mix.
+ * Fixed adds nothing: the crossfading grains and their comb against the dry mix lose up to about 4 dB as P1 rises.
+ *
+ * CPU (`opz cycles`, measured on version 1's code): about 377 cycles per sample at its defaults on the device build,
+ * 456 at the worst block: 3.3 x the master's budget of 116 (what TE's chorus costs there). Most of it is the
+ * per-sample grain crossfade read from 32-bit positions in the pool, the stereo and feedback paths, and the auto
+ * level's loudness detectors.
+ */
 #include "opz_dsp.h"
 #include "opz_tweak.h"
 
