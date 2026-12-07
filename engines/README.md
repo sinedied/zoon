@@ -10,7 +10,7 @@ An engine goes through three states:
 - **experimental**: tested on an OP-Z, but its parameters or its sound may still change, and it may have quirks.
 - **released**: optimized, validated on hardware, its CPU cost below, its own `icon.svg` and `doc` block (its tweaks baked into its code or kept, their defaults the device's constants): it is in the app's catalog and on its engines page.
 
-CPU: `opz cycles`, in cycles per sample (per voice for synths and drums); the breakdown is in each engine's `.c` header. The engines page lists each kind in the table's order.
+CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The breakdown is in each engine's `.c` header. The engines page lists each kind in the table's order.
 
 | Engine | Kind | Status | CPU |
 |---|---|---|---|

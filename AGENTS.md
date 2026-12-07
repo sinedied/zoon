@@ -36,7 +36,8 @@ npm run opz -- --help  # dev CLI
 - **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
-- **No hard wraps in Markdown:** one line per paragraph or list item; editors and GitHub wrap it.
+- **No hard wraps in Markdown:** one line per paragraph or list item. Editors and GitHub wrap it.
+- **No `;` mid-sentence** in any prose you write (docs, skills, comments, UI text): a period, a colon or a comma instead.
 
 ## Workflow
 
