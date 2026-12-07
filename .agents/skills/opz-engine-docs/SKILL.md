@@ -42,7 +42,7 @@ Rules:
 1. **Concepts**: six to ten numbered ideas on one board. An abstract or metaphorical picture of the sound or the name, like the shipped ones (bonze: a monk's head; fuse: a glass fuse; orbit: a ringed planet; nioh: a drum machine's knobs). For hardware, work from reference photos (ask the user), not memory. Draw them with [scripts/shapes.mjs](scripts/shapes.mjs) from a generator script in the session folder, then show `node .agents/skills/opz-engine-docs/scripts/board.mjs --out concepts.png a.svg b.svg …`.
 2. **Refine exactly what the user names.** List the next round back first: kept variants unchanged, none dropped.
 3. **Compare** the finalists with the shipped icons of the same kind (`board.mjs --engine <name> --out cmp.png a.svg …`), then recommend one.
-4. **Ship** it as `engines/<name>/icon.svg`, run `check.ts <name>`, preview, commit `docs(engines): add <name> icon`.
+4. **Ship** it as `engines/<name>/icon.svg`, run `check.ts <name>`, preview, commit `docs(engines): add <name> icon`. A released engine's new icon also changes the README's engines art: run `node packages/app/scripts/make-engines-art.ts` and commit `docs/images/engines*.svg` with it (a test fails when they're stale).
 
 Rules: `viewBox="0 0 120 120"`, `<title>` the engine's name, full ink plus at most two greys (`fill-opacity` 0.72 and 0.4), no text, at most 16 KB. It must read at 32 px on the board: whatever blurs there goes. Keep line widths when resizing a shape (redraw it, don't scale it).
 

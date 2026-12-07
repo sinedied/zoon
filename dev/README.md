@@ -1,0 +1,73 @@
+# zoon development
+
+Everything behind the app: the OP-Z device package, the `opz` dev CLI, the engine SDK, simulator and lab, and what zoon knows about the OP-Z. Agents start with [AGENTS.md](../AGENTS.md): the conventions and the hard rules.
+
+> [!IMPORTANT]
+> Read the [golden safety rules](docs/README.md#golden-safety-rules) before anything talks to a real OP-Z: engines run with no memory protection and some device paths have no undo.
+
+## Setup
+
+**Prerequisites:** Node.js 24+, and on macOS the Xcode command-line tools (for the engine simulator).
+
+```bash
+npm install
+npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
+npm run lab            # the engine lab on http://localhost:5192 (needs the WebAssembly toolchain, below)
+npm test               # unit tests: core, CLI, lab, app
+npm run test:e2e       # Playwright on phone, iPhone (WebKit), tablet and desktop against the demo OP-Z
+npm run test:e2e:lab   # Playwright on the lab: plays a note, the meters move
+npm run lint && npm run typecheck
+npm run build          # packages/app/dist/index.html
+npm run opz -- --help  # the dev CLI
+```
+
+Engine work needs two more toolchains:
+
+- **WebAssembly** for the lab, the engines page's player and `opz catalog`: clang with WebAssembly support, `brew install llvm lld wasi-libc wasi-runtimes` on macOS ([sim/README.md](sim/README.md#building)).
+- **Blackfin** for device builds, `crashcheck` and `cycles`: [toolchain/setup.sh](toolchain/setup.sh) builds it into `~/opt/bfin-elf` (about 6 minutes).
+
+## Layout
+
+| Path | What |
+|---|---|
+| [`packages/app/`](../packages/app/README.md) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](../packages/app/DESIGN.md)) |
+| [`packages/core/`](../packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
+| [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
+| [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
+| [`engines/`](../engines/README.md) | zoon's curated engines and their status table: the app embeds the released ones |
+| [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
+| [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
+| [`dev/toolchain/`](toolchain/README.md) | The Blackfin toolchain's setup |
+| [`dev/engines/test/`](engines/test/README.md), [`dev/engines/inactive/`](engines/inactive/README.md) | Test engines (one shared probe identity) and engine source kept for later |
+| [`docs/`](../docs/) | The logos, the README's engines art and the third-party notices |
+
+## Building engines
+
+Engines are fixed-point C for the OP-Z's Blackfin DSP. The `opz` CLI takes one from scaffold to the catalog:
+
+```bash
+npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and plug id
+npm run opz -- sim engines/wobble          # render the scenarios, with the ABI checks
+npm run opz -- golden engines/wobble       # accept the renders
+npm run opz -- check engines/wobble        # manifest, scenarios, goldens, device build
+npm run opz -- crashcheck engines/wobble --full
+npm run opz -- cycles engines/wobble       # CPU against the OP-Z's budget
+npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && npm run opz -- catalog engines/wobble
+```
+
+`opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`, a test fails when they're stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The ABI and the workflow are in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
+
+To hear an engine while you write it, `npm run lab` opens the [lab](../packages/lab/README.md): the engine's C and zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters ([sdk/README.md](sdk/README.md#tweaks)) get live sliders there and become constants on the device.
+
+## Firmware
+
+`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode using only whitelisted read-only console frames. Output goes to the git-ignored `dev/dump/`. Details and safety rules are in [docs/firmware.md](docs/firmware.md).
+
+> [!CAUTION]
+> The update-mode console is a root shell where one wrong byte can erase the unit. Use only `opz firmware`, never a serial terminal, and never commit or share anything in `dev/dump/`.
+
+## Conventions
+
+- [Conventional Commits](https://www.conventionalcommits.org/) for every commit, with the scopes in [AGENTS.md](../AGENTS.md).
+- TypeScript runs unbuilt (Node's type stripping, erasable syntax only). Biome lints and formats (`npm run lint`), and CI fails on an unformatted file.
+- Never commit teenage engineering material: firmware, keys, their engines, dumps or decompiled code.
