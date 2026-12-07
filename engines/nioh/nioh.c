@@ -37,7 +37,27 @@
  * ends itself when its sound has decayed (or a hat is choked) by moving the drum envelope's end to now.
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
- * every block, level, pan and velocity applied here (opz_voice_gains).
+ * every block, level, pan and velocity applied here (opz_voice_gains). BD at level 200, velocity 100: about -15 dBFS.
+ *
+ * The bytes each play mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and which note-offs
+ * reach a drum engine come from reading the OS's code, not from an OP-Z: if a mode does nothing on a unit, retrig is
+ * what plays. Engines don't see the swing: on a swung step a reversed kick's click lands a few ms off it.
+ *
+ * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
+ * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays
+ * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,164 of 51,200 bytes at version 10,
+ * 25.3 KB of them the samples.
+ *
+ * CPU (`opz cycles`, measured on version 10's code; per sound, mean / worst block, at Release 255, the crunch drive,
+ * the costliest): BD 80/120, SD 118/136, toms 96/151, rim 75/161, clap 107/143, hats and cymbals 75-77/96-107, the
+ * pitched kick 83/123, the reversed kicks 107/136 (144-149 with every voice at its click). Attack's upper half adds up
+ * to 20 on the hats and cymbals (played backwards: CH 93/117, OH 97/118) and up to 12 on the others (SD 119/142, clap
+ * 109/133, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143; the rim at Attack 255 157 at the worst).
+ * The compressor (Release 64) costs about 5 more on average, its worst blocks within 6 of the drive's (toms 100/157,
+ * rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first
+ * three. `crashcheck --soak` (1,000,000 random blocks): 0 errors, the costliest render 196 (the hats' and cymbals'
+ * rate capped at 1.125 for it: 227 at 2; the open hat forced, 191). TE's drum sampler (sampleplayergain): ~131, 136
+ * at most.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -2656,12 +2676,12 @@ static fract32 level_gain(void) { return (fract32)(clampi(opz_tweak(OPZ_TWEAK_LE
  * kick's wave), a block late, rising at cmp_att (12 ms; 0: at once) and falling at cmp_rel (100 ms). Each block's own
  * peak is measured before its gain (a block of lookahead): no hit comes out more than cmp_punch (3 dB) over its clean
  * peak. Under the cmp_floor tweak (-60 dB of s_buf) the make-up falls back, a dB a dB, so a tail fades into its clean
- * self instead of its last bits raised to the voice's end. Leaving it, from any block, its gain glides to 1.
+ * self instead of its last bits raised to the voice's end. Leaving it, from any block, its gain glides to 1 (~11 ms).
  * 129 .. 255: a drive after velocity and accent (they drive it harder), warm then
  * crunchy: an asymmetric soft clip (even harmonics) of the signal raised up to the sat tweak (+12 dB at 191), then the
  * lows (under the xover tweak, 160 Hz) taken out of the clip and kept clean while the rest is raised on to the drive
- * tweak (+72 dB at 255, up to +84), a Tube Screamer's split; make-up tables (by the raise) hold the loudness. Tweak dB
- * count 6 an octave of gain. */
+ * tweak (+72 dB at 255, up to +84): hard mids, round lows; make-up tables (by the raise) hold the loudness, each hit's
+ * loudest 100 ms within 1.5 dB of the clean hit's. Tweak dB count 6 an octave of gain. */
 
 #define DYN_CLEAN 256u     /* the dynamics dial (release) up to here: clean */
 #define MK_STEP   1792     /* the make-up tables' step: 0.875 octave of raise (Q11), 0 .. 14 octaves (84 dB) in 16 */

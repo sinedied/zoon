@@ -1,0 +1,14 @@
+# nioh changelog
+
+What changed for players in each version (`plug.version`); why, in the git log.
+
+- **10**: P2's tone, one shelf at 2.4 kHz.
+- **9**: the hats' and cymbals' highs as the original's; a two-flavour tone on P2.
+- **8**: an open hat without the loop's reverb.
+- **7**: steady cymbal tails: no loop tremolo.
+- **6**: moving gains ramp exactly: no block-rate buzz.
+- **5**: a compressor that follows the envelope, a punch limiter, a cleaner light drive.
+- **4**: clean compressed tails: no second bump, less grit.
+- **3**: Sustain is the accent, Release the dynamics: a compressor, then a drive.
+- **2**: presets with a long decay; P1 bipolar, with its centre cue.
+- **1**: an 11-sound kit with accents, a pitched kick and two reversed ones, looped cymbal tails and play modes.
