@@ -54,7 +54,7 @@ never released), `retired`.
 |---|---|---|---|---|---|
 | 26 | 10 KB | `supersaw` | 62900 | synth | retired: renamed `supasaw` (installed on a unit) |
 | 58 | 5 KB | `host_probe` | 62901 | any | test: the identity every test engine shares ([dev/engines/test](../engines/test/README.md)) |
-| 25 | 10 KB | `pingpong` | 62902 | fx | scaffolded |
+| 25 | 10 KB | `rebound` | 62902 | fx | released |
 | 24 | 10 KB | `tonic` | 62903 | drum | scaffolded |
 | 21 | 10 KB | `gater` | 62906 | fx | released |
 | 20 | 10 KB | `supasaw` | 62907 | synth | released |

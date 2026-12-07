@@ -1,12 +1,12 @@
 {
-  "name": "pingpong",
+  "name": "rebound",
   "kind": "fx",
   "summary": "Stereo ping pong delay with modulation.",
   "memoryslot": 25,
-  "engine_version": 14,
+  "engine_version": 15,
   "plug": {
     "id": 62902,
-    "version": 14,
+    "version": 15,
     "name": "rebound",
     "trackmask": 768,
     "flags": 48,

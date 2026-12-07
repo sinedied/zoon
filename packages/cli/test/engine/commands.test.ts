@@ -69,8 +69,8 @@ describe("exit codes", () => {
     expect(await wasm.run([synth, "--fx2", synth])).toBe(2);
     const s = loadEngine(synth);
     const p = loadEngine(rebound);
-    expect(wasmPath(s, { fx1: p, fx2: p })).toBe(join(s.build, "wasm", `${s.name}+fx1-pingpong+fx2-pingpong.wasm`));
-    expect(wasmPath(p, { source: s })).toBe(join(p.build, "wasm", `pingpong+${s.name}.wasm`));
+    expect(wasmPath(s, { fx1: p, fx2: p })).toBe(join(s.build, "wasm", `${s.name}+fx1-rebound+fx2-rebound.wasm`));
+    expect(wasmPath(p, { source: s })).toBe(join(p.build, "wasm", `rebound+${s.name}.wasm`));
   });
 
   it("builds the app player's module into dist/, an effect with supasaw as its source, nothing else linked", async () => {

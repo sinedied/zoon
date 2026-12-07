@@ -318,7 +318,7 @@ describe("the player", () => {
   });
 
   it("names an engine as the page does, by the name the OP-Z shows, not its file's", async () => {
-    const rebound = fake("rebound");
+    const rebound = fake("rebound", { manifest: { ...manifest("rebound"), name: "pingpong" } });
     expect([rebound.manifest.name, rebound.manifest.plug.name]).toEqual(["pingpong", "rebound"]);
     const { p, of } = player([rebound, entry("supasaw")]);
     expect(p.playable("rebound")).toBe(true);

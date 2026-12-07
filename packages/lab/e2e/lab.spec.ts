@@ -226,7 +226,7 @@ test("FX before GLOBAL: FX1 and FX2 pick their effect from the OP-Z's lists, eac
   ]);
   for (const p of [pick1, pick2]) {
     const ours = await p.locator('optgroup[label="zoon"] option').allTextContents();
-    expect(ours).toContain("pingpong");
+    expect(ours).toContain("rebound");
     expect(ours).not.toContain("gater");
   }
   await expect(fx1.getByRole("slider", { name: "timing" })).toHaveAttribute("aria-valuetext", "3/16");
@@ -384,7 +384,7 @@ test.describe("an effect under test", () => {
     // no "FX" title, no intro line, no shared reset
     await expect(fx.getByRole("heading", { name: "fx", exact: true })).toHaveCount(0);
     await expect(fx.getByText(/under test, fed by/)).toHaveCount(0);
-    const under = page.getByRole("region", { name: "fx 1 · pingpong" });
+    const under = page.getByRole("region", { name: "fx 1 · rebound" });
     // the engine's track: the blue dot instead of a reset; the other track keeps its picker and reset
     await expect(under.getByRole("img", { name: "the engine under test plays here" })).toBeVisible();
     await expect(under.getByRole("button", { name: /^reset/ })).toHaveCount(0);
@@ -393,7 +393,7 @@ test.describe("an effect under test", () => {
     await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toBeVisible();
     await under.getByRole("button", { name: "fx 2" }).click();
-    const moved = page.getByRole("region", { name: "fx 2 · pingpong" });
+    const moved = page.getByRole("region", { name: "fx 2 · rebound" });
     await expect(moved.getByRole("slider", { name: "feedback" })).toHaveAttribute("aria-valuenow", "130");
     await expect(page.getByRole("combobox", { name: "fx 1 effect" })).toHaveValue("34");
     await expect(page.getByRole("combobox", { name: "fx 2 effect" })).toHaveCount(0);
@@ -910,7 +910,7 @@ test.describe("on a copy of an effect", () => {
     await expect(page.getByRole("button", { name: /^load preset 1 / })).not.toContainText("default");
     await expect(page.locator("lab-presets").getByRole("button", { name: "export all" })).toHaveClass(/quiet/);
     // turn the effect's feedback, write it over preset 0
-    const feedback = page.getByRole("region", { name: `fx 1 · pingpong` }).getByRole("slider", { name: "feedback" });
+    const feedback = page.getByRole("region", { name: `fx 1 · rebound` }).getByRole("slider", { name: "feedback" });
     await feedback.focus();
     await page.keyboard.press("End");
     const write = page.getByRole("button", { name: "write mode" });

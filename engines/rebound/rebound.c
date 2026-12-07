@@ -43,7 +43,7 @@
  * the start == right stereo swap). Cold per-block helpers stay out of line so renderFX keeps a single-segment fast
  * path (~200 B stack typical, 312 B worst case).
  *
- * CPU (`opz cycles`, measured on version 14's code, 44 cases): steady / max 72 / 75 at P2 128 (78 full line),
+ * CPU (`opz cycles`, measured on version 15's code, 44 cases): steady / max 72 / 75 at P2 128 (78 full line),
  * 78 / 102 at P2 255 (87 full line), 83 / 86 at P2 0 (89 full line); 64-74 holding, 104 in a hold fade block;
  * filter LP/HP adds 2-3 (worst real steady 90-94); worst block across all 24 FX keys and OS streams 122 (key 11,
  * knobs moving), mean 81 (budget target 150, max 200). Pool traffic: 384 accesses to 17 distinct 32-byte lines

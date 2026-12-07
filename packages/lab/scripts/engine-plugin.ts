@@ -72,7 +72,7 @@ export function loopPath(name: string, dir = LOOPS): string | null {
   return dirname(path) === resolve(dir) && statSync(path, { throwIfNoEntry: false })?.isFile() ? path : null;
 }
 
-/** The status table of engines/README.md, by plug name (rebound's row is pingpong, as the app and `opz catalog` read it). */
+/** The status table of engines/README.md, by engine file name (as the app and `opz catalog` read it). */
 function readStatuses(engines: string): Map<string, EngineStatus> {
   const file = join(engines, "README.md");
   if (!existsSync(file)) return new Map();
