@@ -44,6 +44,11 @@
  * Integers only, no division in the sample loop, 200-byte state, no buffer. The sample loops are Blackfin asm (the
  * bus's soft clip and the gate in seven instructions a sample) with a C twin that gives the same bits for the simulator
  * and the lab.
+ *
+ * CPU (`opz cycles`, measured on version 18's code; target 150, 200 at the worst): about 30 cycles per sample while
+ * the tracks pass, duck or a gate sits open, about 20 while the gate rests closed; edges and curves a few more, 70 at
+ * the worst block (P1 and P2 jumping at random while the keys change); the fastest tremolo (1/128) at 400 BPM about
+ * 96, 105 at the worst.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
