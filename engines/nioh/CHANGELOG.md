@@ -1,7 +1,5 @@
 # nioh changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **10**: P2's tone, one shelf at 2.4 kHz.
 - **9**: the hats' and cymbals' highs as the original's; a two-flavour tone on P2.
 - **8**: an open hat without the loop's reverb.

@@ -1,7 +1,5 @@
 # otoh changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **13**: the kick's harmonics at 32 bits: no grit in its tail.
 - **12**: no ring-on: a quick re-hit of a kick never thins out.
 - **11**: an exact gain ramp and a balanced quiet-block shift.

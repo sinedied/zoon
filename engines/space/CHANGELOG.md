@@ -1,7 +1,5 @@
 # space changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **11**: no more reboot after a double STOP press (the OS clearing the effects' memory).
 - **10**: no more hang on FX2: its memory is cleared when the plug loads.
 - **9**: the timing key's LED stays lit: every note on the track sets it.

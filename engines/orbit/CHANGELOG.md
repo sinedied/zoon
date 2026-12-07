@@ -1,7 +1,5 @@
 # orbit changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **7**: the key's LED stays lit after the sequencer's resets; the restart's glide fixed at 11.6 ms.
 - **6**: a key map to remember (choruses to the left, flangers and phasers to the right, the same types drifting an
   octave up), the flanger reaching the jet, no loop mode; patterns saved with version 5 hold other types.

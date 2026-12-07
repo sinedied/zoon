@@ -1,7 +1,5 @@
 # gater changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **18**: no chance mode; the play mode in thirds, as the tape's LED shows it.
 - **17**: P1 sets the held tremolo's rate, 1/128 to a bar.
 - **16**: P2's right side a release tail (no pluck).

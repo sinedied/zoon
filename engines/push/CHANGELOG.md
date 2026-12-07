@@ -1,7 +1,5 @@
 # push changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **14**: the high band's make-up 1 dB lower.
 - **12–13**: version 11 rebuilt (a test round, then the normal build).
 - **11**: tuned for the level push gets on an OP-Z (a mix peaking around −3 dBFS); released.

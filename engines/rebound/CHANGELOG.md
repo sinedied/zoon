@@ -1,7 +1,5 @@
 # rebound changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **15**: device file renamed from `pingpong` to `rebound`; released.
 - **14**: the timing key's LED stays lit after the sequencer's resets (every note on the track relights it).
 - **13**: gentler P2 modulation at the top (~±16 cents peak detune instead of ±48, keeping stereo chorus without

@@ -68,7 +68,7 @@ The badge mirrors the status row: `status-in%20development-lightgrey`, `status-e
      in the file touch only comments that repeat `plug.json`/`presets.json` or are stale.
    - `plug.json`: only tweak and table `description`s, cut to their meaning where they repeat the code's numbers.
    - `CHANGELOG.md`, only once the engine has played on an OP-Z (experimental or released): `# <name> changelog`,
-     a one-line intro, then `- **N**: …` per `plug.version`, newest first, brief, what a player hears; internal-only
+     then `- **N**: …` per `plug.version`, newest first, brief, what a player hears; internal-only
      builds folded in. Sources: the README's history and each version commit:
      `for c in $(git log --reverse --format=%h -- engines/<name>/plug.json); do echo "$c $(git show $c:engines/<name>/plug.json | node -pe 'JSON.parse(require("fs").readFileSync(0)).plug.version') $(git log -1 --format=%s $c)"; done`
    - The status row's CPU headline, if empty; shared knowledge where the user decided.

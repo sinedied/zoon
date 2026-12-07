@@ -1,7 +1,5 @@
 # stripes changelog
 
-What changed for players in each version (`plug.version`); why, in the git log.
-
 - **5**: a Wet level for the filtered sound and new defaults (the bands 6 dB under the dry mix); released.
 - **4**: switching on and off crossfades over one block: no click, no wait.
 - **2–3**: version 1 rebuilt (a test round, then the normal build).
