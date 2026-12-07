@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ import {
   sourcesMtime,
 } from "../engine/engine-dir.ts";
 import { badgeMismatch, readEngineStatus, readReadmeStatus } from "../engine/engine-status.ts";
-import { EXIT, exists, guard, parse, ToolchainMissing, table } from "../engine/util.ts";
+import { EXIT, exists, guard, parse, paths, ToolchainMissing, table } from "../engine/util.ts";
 import { buildDistWasm, distWasmPath, PLAYER_SOURCE } from "../engine/wasm.ts";
 
 const usage = `usage: opz catalog [engine-dir...] [--list] [--json]
@@ -40,12 +41,14 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
   - README.md is there (its first paragraph is the catalog description), its status badge, if any, the row's;
   - icon.svg is there: square, one colour, self-contained (no script, links or images);
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
-Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them.
+Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them. Once an engine is copied, it
+redraws the README's engines art (docs/images/engines.svg, engines-dark.svg: packages/app/scripts/make-engines-art.ts)
+from the released engines: commit it with them.
 
   --list    only report each engine's state (nothing copied)
   --json    print the results as JSON
 
-exit: 0 every engine ready (and copied), 1 an engine is not ready, 2 usage`;
+exit: 0 every engine ready (and copied), 1 an engine is not ready or the art failed, 2 usage`;
 
 interface Entry {
   name: string;
@@ -144,6 +147,13 @@ function checkRelease(e: EngineDir): Entry {
   };
 }
 
+/** Redraws the README's engines art from the released engines; what kept it from being drawn, or null. */
+function drawEnginesArt(): string | null {
+  const script = join(paths().root, "packages/app/scripts/make-engines-art.ts");
+  const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
+  return r.status === 0 ? null : `the README's engines art failed (node ${rel(script)}):\n${r.stderr || r.error}`;
+}
+
 /** Writes dist/<name>.wasm; what kept it from being written, or null. */
 function writePlayerWasm(e: EngineDir): string | null {
   try {
@@ -181,6 +191,8 @@ export default {
         }
         return entry;
       });
+      const copied = !values.list && entries.some((x) => x.ready);
+      const art = copied ? drawEnginesArt() : null;
       if (values.json) {
         console.log(
           JSON.stringify(
@@ -211,7 +223,9 @@ export default {
           for (const p of x.problems) console.log(`  ${x.name}: ${p}`);
           for (const w of x.warnings) console.log(`  ${x.name}: warning: ${w}`);
         }
+        if (copied && !art) console.log("README engines art redrawn: docs/images/engines.svg, engines-dark.svg");
       }
-      return entries.every((x) => x.ready) ? EXIT.ok : EXIT.failed;
+      if (art) console.error(art);
+      return entries.every((x) => x.ready) && !art ? EXIT.ok : EXIT.failed;
     }),
 } satisfies Command;
