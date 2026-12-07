@@ -1,15 +1,20 @@
 /*
  * kicklab — a 24-key kick kit for the OP-Z's drum tracks: every key is its own kick (808s, techno, FM, hard and
  * lo-fi), P1 pitches it as TE's drum sampler does and P2 moves it along its family's path from clean to punchy,
- * driven and destroyed. Approach A next to thump (one tuned kick synth): the same voice, laid out as a kit.
+ * driven and destroyed. Approach A next to thump (one tuned kick synth): the same voice, laid out as a kit, for many
+ * different kicks on one track (thump: one kick played as a bass line).
  *
  *   keys       a 24-key kit (the kit table); each octave press moves it 12 semitones
  *   P1         pitch in whole semitones as TE's drum sampler reads it: -32 (0) .. -1 (123), 0 (124..132, a centre
  *              detent), +1 (133) .. +31 (255)
- *   P2         the key's family path: clean (0), punchy (85: the kit as voiced), driven (170), destroyed (255)
+ *   P2         the key's family path: clean (0), punchy (85: the kit as voiced), driven (170), destroyed (255). The
+ *              knobs act on every key of the track at once, so each key follows its own family's path
  *   attack, decay, sustain, release: the OP-Z's drum envelope as zoon maps it (opz_env.h: attack 0-100 ms, decay
  *              20 ms-2 s, a hold up to 0.5 s, the fall's curve), with the key's own exponential under it
  *   velocity   level, the transient's level and the drive (neutral at 100)
+ *   level, pan applied here (opz_voice_gains, the level tweak); the output capped 2 dB over the clean body's peak:
+ *              about -11 dBFS at level 200, velocity 100, -7 dBFS at most
+ *   filter, resonance, sends, LFO: the OS's
  *
  * The voice is thump's: a sine body with a two-stage exponential pitch sweep, optionally phase-modulated; a tick and
  * a filtered noise burst; a soft clip with an offset blended with a sine folder, a hard clip, a crusher, a tone
@@ -17,8 +22,11 @@
  * is data in plug.json's tables (dev/sdk/README.md § Tables): "kit", one kick per key, and "zones", each family's P2
  * path (waypoints at 0, 85, 170 and 255, linear between). Every hit is the same sample for sample.
  *
- * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block,
- * level, pan and velocity applied here (opz_voice_gains). Our own DSP.
+ * CPU, measured on version 1's code: per voice 66 cycles per sample clean (P2 0), 110 punchy to driven, 120
+ * destroyed, 115 while P1 or P2 moves; the worst block 185 (a destroyed lo-fi hit's first, with its transient).
+ * opz cycles: 167 sustained, 188 in one block (target 150). State: 224 of the 280 bytes per voice.
+ *
+ * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
