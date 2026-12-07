@@ -3,18 +3,20 @@
  * bitcrusher and downsampler on the tracks marked for tape, the type picked with the tape's keys (live, or from notes
  * on its 16-step sequencer).
  *
- *   P1     amount     the drive into the clippers (0 dB .. the key's drive), the crusher's bits (16 .. 2) or the
- *                     downsampler's rate (44.1 kHz .. 690 Hz)
- *   P2     character  what each type shapes besides the amount, up to the key's char %: overdrive and tape bias (even
- *                     harmonics), fuzz gate (sputters as notes fade), distortion tightness (a low cut before the
+ *   P1     amount     the drive into the clippers (0 dB .. the key's drive), the crusher's bits (16 .. 2, 5.7 at 128)
+ *                     or the downsampler's rate (44.1 kHz .. 690 Hz)
+ *   P2     character  what each type shapes besides the amount, up to the key's char %: overdrive bias (even
+ *                     harmonics), fuzz gate (open while the input is above up to -18 dBFS, 0.2 ms attack, 12 ms
+ *                     release: the tails sputter and cut as notes fade), distortion tightness (a low cut before the
  *                     clipper, 20 Hz .. 700 Hz), fold symmetry, rectifier half to full wave (an octave up),
  *                     tape wear (its tone down 3.4 octaves), bitcrusher sample rate (44.1 kHz .. 1 kHz), downsampler
  *                     smoothing (its tone down 5 octaves)
- *   level  dry/wet    the tape ducker: 0 the marked tracks as without tape, 255 only the distorted signal
+ *   level  dry/wet    the tape ducker: 0 the marked tracks as without tape, 128 half and half, 255 only the distorted
+ *                     signal
  *   pan    the return's left/right balance (opz_balance)
  *   keys   latch: a key picks a row of the "keys" table (type, drive, tone, char, mix, gain) and it stays until the
- *          next key; the first key (F) is off. The key is the tape's FX timing (sequencer keys 2/3 of track 10), saved
- *          with the pattern: a fresh pattern holds 5 (A#), the overdrive
+ *          next key; the first key (F) is off; velocity is ignored. The key is the tape's FX timing (sequencer keys
+ *          2/3 of track 10), saved with the pattern: a fresh pattern holds 5 (A#), the overdrive
  *   filter, resonance, FX1/FX2 sends: the OS's, on the return
  *
  * Replacing, as gater and orbit (dev/docs/host.md "Tape track"): the engine sets ducker = level (ramped; 0 when off
@@ -22,15 +24,20 @@
  * bus's soft clip first, as the dry signal does. A key change fades the type into its dry signal (11.6 ms), switches,
  * and fades the new one in once the ducker has settled.
  *
- * Loudness: an automatic gain matches the shaper's RMS to the input's (both smoothed over ~90 ms, faster just after a
- * key change; held in silence), times the key's gain %, so the amount changes the sound, not the level. The fuzz is
- * measured before its gate and every type before its tone, so those still shape the level as they should.
+ * Loudness: an automatic gain matches the shaper's RMS to the input's (both smoothed over ~90 ms, ~6 ms for 16 blocks
+ * after a key change), times the key's gain %: sqrt(input / shaper), 1/64 .. 4, held below about -50 dBFS. The amount
+ * changes the sound, not the level (within +-0.5 dB on a saw at every amount). The fuzz is measured before its gate
+ * and every type before its tone, so those still shape the level as they should.
  *
- * Per channel: pre-gain and the shaper (one small loop per type) into a buffer, then a 10 Hz DC blocker, the fuzz's
- * gate, the tone (one-pole low-pass), then dry x dry + wet x wet with the fade, mix, auto gain, ducker and output gain folded into two
- * coefficients stepped per sample, and a soft limit (unity to -6 dBFS). Q15 audio, Q31 filter states.
+ * Per channel: pre-gain and the shaper (one small loop per type) into a block buffer, then a 10 Hz DC blocker, the
+ * fuzz's gate, the tone (one-pole low-pass), then dry x dry + wet x wet with the fade, mix, auto gain, ducker and
+ * output gain folded into two coefficients stepped per sample, and a soft limit (unity to -6 dBFS). Q15 audio, Q31
+ * filter states.
  *
- * Integers only, no division in the sample loop, no buffer.
+ * CPU, measured on version 1's code (opz cycles): about 210 .. 290 cycles per sample by type, the fuzz and its gate
+ * the most, 32 when off: over the effect budget (150, 200 at the worst), not yet optimised. State: 92 of the 200 bytes.
+ *
+ * Integers only, no division in the sample loop, no memory pool.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
