@@ -154,7 +154,7 @@
       },
       "note_style": {
         "name": "play mode",
-        "text": "Gate plays for the note's duration. Retrig and mono hold it to the next: retrig restarts it, mono carries on."
+        "text": "Gate plays for the note's duration. Retrig and mono hold it until the next: retrig restarts it, mono carries on."
       }
     },
     "keys": {
