@@ -61,7 +61,7 @@ never released), `retired`.
 | 19 | 10 KB | `orbit` | 62908 | fx | released |
 | 1 | 50 KB | `bonze` | 62910 | synth | released |
 | 15 | 10 KB | `ph3` | 62911 | synth | released |
-| 14 | 10 KB | `mf2` | 62912 | synth | scaffolded |
+| 14 | 10 KB | `fuse` | 62912 | synth | released |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
 | 11 | 10 KB | `space` | 62914 | fx | released |
 | 2 | 50 KB | `buffer` | 62916 | fx | scaffolded |

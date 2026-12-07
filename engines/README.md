@@ -32,7 +32,7 @@ cycles per sample (per voice for synths and drums), required for a release; the 
 | `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
 | `ph3` | synth | released | 120–144 per voice by model, worst block 173 |
 | `bonze` | synth | released | 125–146 per voice by mode, 168 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
-| `mf2` | synth | experimental | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163 |
+| `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163 |
 | `shon` | synth | in development | |
 | `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
 | `buffer` | tape fx | experimental | |
