@@ -1,3 +1,29 @@
+/*
+ * overdone — a hard, slightly asymmetric overdrive for the OP-Z's master track, for kick-heavy mixes.
+ *
+ *   P1     bite    0 clean (a bit-exact bypass once settled) .. a little grit .. hard, slightly asymmetric clipping:
+ *                  the top end pushes a kick into a sustained rasp rather than just louder. Its first quarter
+ *                  crossfades from the dry mix to the drive; the drive's built-in trim pulls it down further as P1 rises
+ *   P2     never read: on master it is the OS's drive, after the engine (stack it on overdone)
+ *
+ * An original fixed-point waveshaper: a one-pole high shelf (660 Hz, up to +6 dB at full) pushes the mids and highs
+ * into a quadratic gain ramp up to `boost_range` dB (at its top even very quiet signals clip: a boost into the clip,
+ * not output gain), a hard clip with its negative half held at -0.78, then a little cubic soft clipping.
+ *
+ * Auto level: the drive is levelled to the dry mix's perceived loudness (a rough K-weighting over ~0.2 s), at most
+ * `loudness` dB louder and down to -30 dB. It only turns the drive down, never up, and fades out with P1, so P1's
+ * return to 0 meets the dry mix; while P1 or the boost moves, a 12 ms detector also cuts in whenever it asks for less
+ * gain, so a quick turn doesn't blast. Without it the trim alone would be up to +13 LU on the lab loop at a 32 dB
+ * boost, +19 LU at 72 dB. Clipping lifts the quiet parts between hits, so short passages can still sound louder than
+ * the average.
+ *
+ * CPU (`opz cycles`, measured on version 3's code): 101 cycles per sample steady, 102 at the worst block (every tweak
+ * value and a full-scale input included), 1.0 at P1 0: under TE's chorus's 116. Three Blackfin assembly passes, each
+ * with a C reference that renders the same bits: the tilt, drive and clipper; the loudness detector (a 32-bit
+ * high-pass, then a 16-bit shelf on both signals at once); the mix. P1's gains are exact every 8 frames, a straight
+ * line between (the knob is smoothed: exact to a unit or two; only the first block after the engine loads, when P1
+ * jumps from 0, follows the line instead of the curve). No pool; 904 bytes of stack.
+ */
 #include "opz_dsp.h"
 #include "opz_tweak.h"
 
