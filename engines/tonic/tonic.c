@@ -5,9 +5,18 @@
  *   keys     a 24-key kit: kicks (1-4), snares (5-8), claps (9-10), toms (11-14), perc (15-19), hats (20-24); each
  *            octave press moves the kit 12 semitones
  *   P1       pitch in whole semitones as TE's drum sampler reads it: -32 (0) .. -1 (123), 0 (124..132, a centre
- *            detent), +1 (133) .. +31 (255); tone, metal and filter together, as a sample's speed
+ *            detent), +1 (133) .. +31 (255); tone, metal and filter together, as a sample's speed; read every block,
+ *            so a turn or the LFO steps a ringing hit in semitones
  *   P2       the model's macro, in three zones (0-85, 85-170, 170-255) that each move other parameters, on one
- *            continuous path (no jump at a zone's edge); 128 plays the sound as voiced
+ *            continuous path (no jump at a zone's edge); 128 plays the sound as voiced:
+ *              kick   the sweep's range (a small drop .. as voiced); its time (a click .. a long drop); drive, a
+ *                     longer body, a bit more sweep
+ *              snare  the body (low and long .. tight); the snap (the noise up and longer, the tone down); brighter
+ *                     noise, drive
+ *              clap   the bursts' spacing (tight .. spread); the tail (short .. long); brighter, more resonant
+ *              tom    the sweep's depth; the decay (short .. long); skin noise and drive
+ *              hat    the filter (dark .. bright); noise .. metal; resonance, wider metal ratios
+ *              perc   the ring (short .. as voiced); resonance and click; the second oscillator wider and louder
  *   attack, decay, sustain, release: the host's drum envelope over the sound, as a sampler (opz_env.h: attack
  *            0-100 ms, decay 20 ms-2 s, hold, the decay's curve); the sound's own decays run inside it
  *
@@ -25,7 +34,11 @@
  * counters (s_choke, one per track) are global; everything else is per voice.
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block,
- * level, pan and velocity applied here (opz_voice_gains). Our own DSP.
+ * level, pan and velocity applied here (opz_voice_gains): about -11 dBFS per hit at level 200, velocity 127 (the
+ * drive's ceiling).
+ *
+ * CPU (`opz cycles`, measured on version 1's code): 101 cycles per sample per voice, 122 while P1 and P2 move, worst
+ * block 147 (target 150, hard 167); the hats cost most, 127, 143 and 146. The voice state is 252 of its 280 bytes.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
