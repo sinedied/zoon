@@ -5,10 +5,10 @@
   "summary": "Insert multi-effect by day, glitch machine by night.",
   "memoryslot": 2,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
-  "engine_version": 15,
+  "engine_version": 16,
   "plug": {
     "id": 62916,
-    "version": 15,
+    "version": 16,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,

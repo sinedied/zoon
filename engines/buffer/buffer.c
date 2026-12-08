@@ -68,11 +68,13 @@
  * key 0, where opz cycles counts it: 70 accesses to 9 distinct 32-byte lines a block (the tape ring and echo line
  * barely touched).
  *
- * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags). The loops that write the pool take one memory
- * access per instruction, none in a loop's last, a CSYNC after them (drain(); v15). No Q31 0.5 or P2-centre word waits
+ * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags, the second changes nothing here). The input
+ * loops, which write the tape ring, take one memory access per instruction, none in a loop's last (v15: what ended
+ * the freezes), and a CSYNC followed them and ended every call (v15: drain(), a NOP in v16, the test of whether the
+ * loops alone do it). No Q31 0.5 or P2-centre word waits
  * in a pointer register across a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's
  * ducker and fade in memory across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule
- * 10; v14). Both test causes of the freezes: dev/docs/open-questions.md, Q-buffer.
+ * 10; v14). The freezes: dev/docs/open-questions.md, Q-buffer.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -294,11 +296,12 @@ static const ModuleCallbackInterface *s_cb;
  * fill or victim of ours is in flight when an interrupt returns or the OS runs on. A published BF707 core hang:
  * an interrupt returning into a hardware loop whose bundles store to cached external memory beside a load (CSYNC
  * cures it, NOPs don't). Those loops take one memory access per instruction from v15 (dev/docs/open-questions.md,
- * Q-buffer). */
+ * Q-buffer). v16, a test: a NOP of the same size in its place (every address stays v15's), to learn whether the
+ * loops alone end the freezes. */
 static inline void drain(void)
 {
 #if defined(__bfin__)
-    __asm__ volatile("CSYNC;" ::: "memory");
+    __asm__ volatile("NOP;" ::: "memory");
 #endif
 }
 
