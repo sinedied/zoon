@@ -37,12 +37,14 @@
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). The hot loops are Blackfin asm, each with its C
- * twin (the same bits: compare the outHash with OTOH_NO_ASM); the C renders the goldens.
+ * twin (the same bits: compare the outHash with OTOH_NO_ASM); the C renders the goldens. The loops that store to
+ * s_buf and s_tmp (external memory) take no other memory access in a store's bundle, a CSYNC after them and at the
+ * end of render (v14: drain()).
  *
  * The gate and loop play modes and the octave pages -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each mode
  * reaches the engine with come from reading the OS's code (not recorded on a unit). Engines don't see the swing: on a
- * swung step a reversed kick's click lands a few ms off it. The slot is nearly full (50,704 of 51,200 bytes at version
- * 13), and so is the voice state (280 of 280 bytes: the compressor's window took the last ones).
+ * swung step a reversed kick's click lands a few ms off it. The slot is nearly full (50,744 of 51,200 bytes at version
+ * 14), and so is the voice state (280 of 280 bytes: the compressor's window took the last ones).
  *
  * Against the 808 (measured at every knob mark and three accent levels): BD's pitch within 0.5 Hz of its sigh, its
  * decays within 2-6 %; SD within the 808's own spread (12 noise takes) on 89 of 90 settings; toms and congas: levels
@@ -58,15 +60,15 @@
  * -14 dB of the 808's, -20 dB elsewhere). Left out: the ring-on, step ticks, hum, power-on, the unit and trim choices
  * (one calibration: a late unit, the printed BD DECAY pot).
  *
- * CPU (`opz cycles`, measured on version 13's code at Release 64, the compressor; per sound, mean / worst block): BD
- * 68/122, the boom 69/125, the reversed kicks 94/127, SD 73/122, toms 70/98, congas 61/118, RS 106/146, CL 65/113, CP
- * 85/120, MA 75/110, CB 69/108, CY 91/137, OH 79/117, CH 78/114. Attack's upper half: CY 103/127 (swelling in
- * reversed); the loop mode's rolls up to 142 (CY), the drive and the clean 808 under these; page +2 (humanize) about
- * 6.5 more in a hit's first block (RS 108/153; its roll, compressed, 158). The random soak's costliest render: 180 (a
- * compressed transient). Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator takes as half
- * to even): the snare's noise filter and the rim's pre-filter decay; every other rounding starts its accumulator at
- * half an LSB and truncates. Should an OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact
- * halves (-90 dB).
+ * CPU (`opz cycles --quick`, the key forced, measured on version 14's code at Release 64, the compressor; per sound,
+ * mean / worst block): BD 74/122, the boom 75/124, the reversed kicks 95/128, SD 75/122, toms 72/98, congas 66/118, RS
+ * 107/146, CL 65/114, CP 89/121, MA 78/110, CB 70/108, CY 93/137, OH 80/117, CH 79/114. Attack's upper half: CY
+ * 104/128 (swelling in reversed); the loop mode's rolls up to 151 (RS, CY 142), the drive and the clean 808 under
+ * these; page +2 (humanize) about 6.5 more in a hit's first block (RS 109/152; its roll, compressed, 158). The random
+ * soak's costliest render: 180 (a compressed transient). v14's CSYNCs (drain()) cost 0.1-0.5 a sample. Two loops
+ * round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator takes as half to even): the snare's noise
+ * filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates.
+ * Should an OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (-90 dB).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -428,6 +430,17 @@ static uint32_t s_clock;      /* frames rendered (+64 every render call): onNote
  * one after the other, and each call writes what it reads). */
 static fract32 s_buf[OPZ_BLOCK_FRAMES];
 static fract32 s_tmp[OPZ_BLOCK_FRAMES];
+
+/* s_buf and s_tmp are static: in external memory (DDR, cached). A published BF707 core hang: an interrupt returning
+ * into a hardware loop whose bundles store to cached external memory beside another access (CSYNC cures it, NOPs
+ * don't). So the asm loops that store to them take no other memory access in a store's bundle, a CSYNC after them,
+ * and render ends with one (drain(), v14: dev/docs/open-questions.md, Q-buffer). */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
 
 /* The tables made once at load; for size (they run once). */
 static void tr_init(void);
@@ -916,7 +929,8 @@ static void bd_mix(int16_t *m, int32_t i, int32_t n, const int32_t *w)
 #endif
 }
 
-/* The same mix added into o (n >= 1 samples, at the table's own pitch). */
+/* The same mix added into o (n >= 1 samples, at the table's own pitch). The store to o (s_buf) alone in its bundle,
+ * the next pair's load beside the sum (a CSYNC after: drain()). */
 static void bd_mixadd(fract32 *o, int32_t i, int32_t n, const int32_t *w)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
@@ -931,23 +945,23 @@ static void bd_mixadd(fract32 *o, int32_t i, int32_t n, const int32_t *w)
         "I3 = %[o];\n\t"
         "R4 = 0;\n\t"
         "MNOP || R0 = [I0++] || R1 = [I1++];\n\t"
-        "A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || NOP;\n\t"
+        "A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H;\n\t"
         "CC = %[nd] == 0;\n\t"
         "IF CC JUMP 3f;\n\t"
         "LSETUP (1f, 2f) LC0 = %[nd];\n"
         "1: A0 += R1.L * %[wd].L, A1 += R1.H * %[wd].H || R1 = [I1++] || R3 = [I3++];\n\t"
-        "R2 = (A0 += A1);\n\t"
+        "R2 = (A0 += A1) || R0 = [I0++] || NOP;\n\t"
         "R2 = PACK (R2.H, R4.L);\n\t"
         "R3 = R3 + R2 (S);\n"
-        "2: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || [I2++] = R3;\n"
+        "2: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || [I2++] = R3 || NOP;\n"
         "3: CC = %[nn] == 0;\n\t"
         "IF CC JUMP 6f;\n\t"
         "LSETUP (4f, 5f) LC0 = %[nn];\n"
-        "4: R2 = (A0 += A1) || R3 = [I3++] || NOP;\n\t"
+        "4: R2 = (A0 += A1) || R3 = [I3++] || R0 = [I0++];\n\t"
         "R2 = PACK (R2.H, R4.L);\n\t"
         "R3 = R3 + R2 (S);\n"
-        "5: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || R0 = [I0++] || [I2++] = R3;\n"
-        "6:\n\t"
+        "5: A0 = R0.L * %[wa].L, A1 = R0.H * %[wa].H || [I2++] = R3 || NOP;\n"
+        "6: CSYNC;\n\t"
         :
         : [t] "a"(s_bd_att[i]), [d] "a"(s_bd_atd[nd ? i : 0]), [o] "a"(o), [nd] "a"(nd), [nn] "a"(n - nd),
           [wa] "d"(wa), [wd] "d"(wd)
@@ -1279,7 +1293,9 @@ static void sd_ring_c(Snare *d, int k0, int k1)
 /* Two passes: the quarter steps' values into s_tmp (from its second word), then their interpolation. The rotations'
  * rounding (+ 1/2, as the C): the accumulators start at 2^15 (2 x 128 x 128), their high halves truncated. pk: the
  * rotations (c1, c0), (c3, c2), the weights (w0, w1), (w2, w3), (rho, w4), the shifts -14 - ea, -14 - eb, the clamp's
- * 32767, -32767 and (128, 128). */
+ * 32767, -32767 and (128, 128). The stores to s_tmp and s_buf alone in their bundles, a CSYNC after both passes
+ * (drain()): the first pass's store a bundle on, the second's next load a bundle early (prev from R4, the clamped value
+ * << 16). */
 typedef uint32_t sd_u32a __attribute__((may_alias));
 __attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
 {
@@ -1292,8 +1308,8 @@ __attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
             "R4 = [%[pb] + 36];\n\t"
             "I0 = %[vb];\n\t"
             "LSETUP (1f, 2f) LC0 = %[n];\n"
-            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || [I0++] = R7;\n\t"
-            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L;\n\t"
+            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || NOP;\n\t"
+            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L || [I0++] = R7 || NOP;\n\t"
             "%[za].H = (A1 += %[za].H * R5.L), %[za].L = (A0 -= %[za].H * R5.H) (T) || R5 = [%[pb] + 4] || NOP;\n\t"
             "A1 = R4.L * R4.H, A0 = R4.L * R4.H || R4 = [%[pb] + 8] || NOP;\n\t"
             "A1 += %[zb].L * R5.H, A0 += %[zb].L * R5.L || R6 = [%[pb] + 16] || NOP;\n\t"
@@ -1320,8 +1336,8 @@ __attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
             "R4 = [%[pb] + 36];\n\t"
             "I0 = %[vb];\n\t"
             "LSETUP (1f, 2f) LC0 = %[n];\n"
-            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || [I0++] = R7;\n\t"
-            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L;\n\t"
+            "1: A1 = R4.L * R4.H, A0 = R4.L * R4.H || R5 = [%[pb]] || NOP;\n\t"
+            "A1 += %[za].L * R5.H, A0 += %[za].L * R5.L || [I0++] = R7 || NOP;\n\t"
             "%[za].H = (A1 += %[za].H * R5.L), %[za].L = (A0 -= %[za].H * R5.H) (T) || R5 = [%[pb] + 4] || NOP;\n\t"
             "A1 = R4.L * R4.H, A0 = R4.L * R4.H || R4 = [%[pb] + 8] || NOP;\n\t"
             "A1 += %[zb].L * R5.H, A0 += %[zb].L * R5.L;\n\t"
@@ -1357,8 +1373,9 @@ __attribute__((noinline)) static void sd_ring(Snare *d, int k0, int k1)
         "R5 = R4 + R3 (NS);\n\t"
         "R6 = R4 + R2 (NS) || [I1++] = R5 || NOP;\n\t"
         "R4 = R1 << 16 || [I1++] = R6 || NOP;\n\t"
-        "R7 = R4 - R3 (NS);\n"
-        "2: %[prev] = R1 << 0 || [I1++] = R7 || R1 = [I0++];\n\t"
+        "R7 = R4 - R3 (NS) || R1 = [I0++] || NOP;\n"
+        "2: %[prev] = R4 >>> 16 || [I1++] = R7 || NOP;\n\t"
+        "CSYNC;\n\t"
         : [prev] "+d"(prev)
         : [vb] "a"(s_tmp + 1), [o] "a"(s_buf + 4 * k0), [n] "a"(n)
         : "R1", "R2", "R3", "R4", "R5", "R6", "R7", "I0", "I1", "LC0", "LT0", "LB0", "memory");
@@ -1966,7 +1983,7 @@ __attribute__((noinline)) static void tom_noise(Tom *t, const TomNoise *z, int32
 
 /* The attack's tail added into s_buf (Q15, x rt a sample, Q15), while it lasts. On the Blackfin in asm (the same bits
  * as the C: OTOH_NO_ASM): x the high half of a word (its low half 0), its step a truncating product, the sample's add
- * a sample on. */
+ * a sample on, the next sample's load beside it (the store alone, a CSYNC after: drain()). */
 __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
 {
     int32_t x = t->xt;
@@ -1974,15 +1991,16 @@ __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
     int32_t xh = x << 16, n = OPZ_BLOCK_FRAMES - 1;
     fract32 *o = s_buf;
     __asm__ volatile("I0 = %[o];\n\t"
-                     "%[x].H = %[x].H * %[r].L (T) || R0 = [I0++];\n\t"
+                     "%[x].H = %[x].H * %[r].L (T) || R1 = [I0++];\n\t"
                      "LSETUP (1f, 2f) LC0 = %[n];\n"
-                     "1: R0 = R0 + %[x] (S);\n"
-                     "2: %[x].H = %[x].H * %[r].L (T) || [%[o]++] = R0 || R0 = [I0++];\n\t"
-                     "R0 = R0 + %[x] (S);\n\t"
+                     "1: R0 = R1 + %[x] (S) || R1 = [I0++] || NOP;\n"
+                     "2: %[x].H = %[x].H * %[r].L (T) || [%[o]++] = R0 || NOP;\n\t"
+                     "R0 = R1 + %[x] (S);\n\t"
                      "[%[o]] = R0;\n\t"
+                     "CSYNC;\n\t"
                      : [x] "+d"(xh), [o] "+a"(o)
                      : [r] "d"(rt), [n] "a"(n)
-                     : "R0", "I0", "LC0", "LT0", "LB0", "memory");
+                     : "R0", "R1", "I0", "LC0", "LT0", "LB0", "memory");
     x = xh >> 16;
 #else
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) {
@@ -2003,7 +2021,9 @@ __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
  * term a truncating product, their sum a saturating 16-bit add of the high halves (the ring's low half dropped, R2's
  * stays 0): the clamp is then one MAX.
  * The registers: I0, I1 the tables (the accented one 64 values on), I2 the body (s_buf), %[o] s_buf; R5 the weights,
- * R4 g and dg, R1 -kc and 4096, R6 and R7 the clamp's ends (<< 16), R0 the tables' pair then the body, R3 the slope. */
+ * R4 g and dg, R1 -kc and 4096, R6 and R7 the clamp's ends (<< 16), R0 the tables' pair then the body, R3 the slope.
+ * The accented table's load a bundle or two before the store to s_buf, which is alone in its bundle (a CSYNC after:
+ * drain()). */
 #define TOM_ATT_HEAD(x)                                                                                              \
     "R2 = 0;\n\t"                                                                                                    \
     "[%[o]] = R2;\n\t"                                                                                               \
@@ -2040,17 +2060,19 @@ __attribute__((noinline)) static void tom_tail(Tom *t, int32_t rt)
     "R3 = R3 >>> 12;\n\t"                                                                                            \
     "R2 = R2 + R3;\n\t"                                                                                              \
     "R2 = R2 << 16 (S) || R0.L = W[I0++];\n\t"                                                                       \
-    "R2 = MIN(R2, R6);\n\t"                                                                                          \
+    "R2 = MIN(R2, R6) || R0.H = W[I1++] || NOP;\n\t"                                                                 \
     "R2 = MAX(R2, R7);\n"                                                                                            \
-    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || R0.H = W[I1++];\n\t"
+    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || NOP;\n\t"                                                         \
+    "CSYNC;\n\t"
 #define TOM_ATZ_LOOP                                                                                                 \
     "1: R0 = R0 << 1 (V) || R1 = [I2++];\n\t"                                                                        \
     "A1 = R0.L * R5.L;\n\t"                                                                                          \
     "R2.H = (A1 += R0.H * R5.H) (T) || R0.L = W[I0++];\n\t"                                                          \
     "R1.H = R1.H * R4.L (T);\n\t"                                                                                    \
     "R2.H = R2.H + R1.H (S);\n\t"                                                                                    \
-    "R2 = MAX(R2, R7);\n"                                                                                            \
-    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || R0.H = W[I1++];\n\t"
+    "R2 = MAX(R2, R7) || R0.H = W[I1++] || NOP;\n"                                                                   \
+    "2: R4.L = R4.L + R4.H (S) || [%[o]++] = R2 || NOP;\n\t"                                                         \
+    "CSYNC;\n\t"
 __attribute__((noinline)) static void tom_attack(Tom *t, int v, int32_t wp, int32_t wa, int32_t dg, int32_t kc)
 {
     const int16_t *ap = s_tom_att[v][0], *aa = s_tom_att[v][1];
@@ -3706,7 +3728,7 @@ __attribute__((noinline)) static void cp_burst_run(Clap *c, int16_t *u, const in
             : [s] "d"(s2), [dth] "d"(dth), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES - 1)
             : "R0", "R1", "R2", "I0", "I1", "LC0", "LT0", "LB0", "memory");
     } else {
-        __asm__ volatile(   /* each step stores the last one's sum */
+        __asm__ volatile(   /* each step stores the last one's sum (alone in its bundle, the loads paired: drain()) */
             "I0 = %[u];\n\t"
             "I1 = %[o];\n\t"
             "R1 = 0;\n\t"
@@ -3715,11 +3737,12 @@ __attribute__((noinline)) static void cp_burst_run(Clap *c, int16_t *u, const in
             "R3 = ASHIFT R1 BY %[s].L (S) || R1.H = W[I0++] || NOP;\n\t"
             "R0 = R2 + R3 (S) || R2 = [I1++] || NOP;\n\t"
             "LSETUP (1f, 2f) LC0 = %[n];\n"
-            "1: R3 = ASHIFT R1 BY %[s].L (S) || [%[o]++] = R0 || R1.H = W[I0++];\n\t"
-            "2: R0 = R2 + R3 (S) || R2 = [I1++] || NOP;\n\t"
+            "1: R3 = ASHIFT R1 BY %[s].L (S) || [%[o]++] = R0 || NOP;\n\t"
+            "2: R0 = R2 + R3 (S) || R1.H = W[I0++] || R2 = [I1++];\n\t"
             "R3 = ASHIFT R1 BY %[s].L (S) || [%[o]++] = R0 || NOP;\n\t"
             "R0 = R2 + R3 (S);\n\t"
             "[%[o]] = R0;\n\t"
+            "CSYNC;\n\t"
             : [o] "+a"(o)
             : [s] "d"(s2), [u] "a"(u), [n] "a"(OPZ_BLOCK_FRAMES - 2)
             : "R0", "R1", "R2", "R3", "I0", "I1", "LC0", "LT0", "LB0", "memory");
@@ -4444,7 +4467,8 @@ __attribute__((noinline)) static int mt_env_cy(State *s, const uint32_t *params,
  * the last block's last two sums, f[6]). Histories (the older first): the bands' outputs f[0 .. 1], the VCAs'
  * f[2 .. 3], the high-passes' f[4 .. 5]. On the Blackfin two samples a turn, their histories trading registers. */
 
-/* The bands and their VCAs (u = KU y / 2^12 + BU, saturated, then u (0.75 - u^2 / 4)) into v (pairs). */
+/* The bands and their VCAs (u = KU y / 2^12 + BU, saturated, then u (0.75 - u^2 / 4)) into v (pairs). Each store to v
+ * (s_tmp) alone in its bundle, the coefficients' loads a bundle later (a CSYNC after mt_cy_hps: drain()). */
 static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const int32_t *d, fract32 *v)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
@@ -4457,12 +4481,12 @@ static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const 
         "R4 = [%[k]];\n\t"
         "R2 = [%[d0]++];\n\t"
         "R3 = [%[d1]++];\n\t"
-        "R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || NOP;\n\t"
+        "R2.L = R2.L + R3.L (NS);\n\t"
         "%[n] = 32 (X);\n\t"
         "LSETUP (1f, 2f) LC0 = %[n];\n"
-        "1: A1 = R2.L * R4.H, A0 = R2.L * R4.L || R1 = [%[k] + 8] || NOP;\n\t"
-        "A1 -= R5.H * R0.H, A0 -= R5.L * R0.L || R4 = [%[k] + 12] || NOP;\n\t"
-        "R3 = (A1 -= R6.H * R1.H), R2 = (A0 -= R6.L * R1.L);\n\t"
+        "1: A1 = R2.L * R4.H, A0 = R2.L * R4.L || R0 = [%[k] + 4] || NOP;\n\t"
+        "A1 -= R5.H * R0.H, A0 -= R5.L * R0.L || R1 = [%[k] + 8] || NOP;\n\t"
+        "R3 = (A1 -= R6.H * R1.H), R2 = (A0 -= R6.L * R1.L) || R4 = [%[k] + 12] || NOP;\n\t"
         "R2 = R2 << 2 (S);\n\t"
         "R3 = R3 << 2 (S);\n\t"
         "R6 = PACK (R3.H, R2.H);\n\t"
@@ -4475,10 +4499,10 @@ static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const 
         "R1 = R1 >>> 2 (V);\n\t"
         "R1 = R7 -|- R1 (S);\n\t"
         "R1.H = R0.H * R1.H, R1.L = R0.L * R1.L (T);\n\t"
-        "R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || [%[v]++] = R1;\n\t"
-        "A1 = R2.L * R4.H, A0 = R2.L * R4.L || R1 = [%[k] + 8] || NOP;\n\t"
-        "A1 -= R6.H * R0.H, A0 -= R6.L * R0.L || R4 = [%[k] + 12] || NOP;\n\t"
-        "R3 = (A1 -= R5.H * R1.H), R2 = (A0 -= R5.L * R1.L);\n\t"
+        "R2.L = R2.L + R3.L (NS) || [%[v]++] = R1 || NOP;\n\t"
+        "A1 = R2.L * R4.H, A0 = R2.L * R4.L || R0 = [%[k] + 4] || NOP;\n\t"
+        "A1 -= R6.H * R0.H, A0 -= R6.L * R0.L || R1 = [%[k] + 8] || NOP;\n\t"
+        "R3 = (A1 -= R5.H * R1.H), R2 = (A0 -= R5.L * R1.L) || R4 = [%[k] + 12] || NOP;\n\t"
         "R2 = R2 << 2 (S);\n\t"
         "R3 = R3 << 2 (S);\n\t"
         "R5 = PACK (R3.H, R2.H);\n\t"
@@ -4491,7 +4515,7 @@ static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const 
         "R1 = R1 >>> 2 (V);\n\t"
         "R1 = R7 -|- R1 (S);\n\t"
         "R1.H = R0.H * R1.H, R1.L = R0.L * R1.L (T);\n"
-        "2: R2.L = R2.L + R3.L (NS) || R0 = [%[k] + 4] || [%[v]++] = R1;\n\t"
+        "2: R2.L = R2.L + R3.L (NS) || [%[v]++] = R1 || NOP;\n\t"
         "[%[f]] = R6;\n\t"
         "[%[f] + 4] = R5;\n\t"
         : [d0] "+b"(d), [d1] "+b"(d1), [v] "+b"(v), [n] "=&a"(n)
@@ -4521,7 +4545,9 @@ static inline __attribute__((always_inline)) void mt_cy_bands(int32_t *f, const 
 
 /* The high-passes, the low path's low-pass (q, g[0]) and first-order high-pass (the output stage's differentiator on
  * the low-pass's steps; its last output g[1]), then the two paths times their envelopes' ramps (e: per 16 samples
- * the pair of their starts (Q15), the pair of their steps a sample), from v into s_buf. */
+ * the pair of their starts (Q15), the pair of their steps a sample), from v into s_buf. The store to s_buf alone in its
+ * bundle, the sample's last: q and z in one vector add (dq in both halves of R2, hp z in R0.H) make room for it (a
+ * CSYNC after: drain()). */
 static inline __attribute__((always_inline)) void mt_cy_hps(int32_t *f, int16_t *g, const fract32 *v, const int32_t *e)
 {
 #if defined(__bfin__) && !defined(OTOH_NO_ASM)
@@ -4548,13 +4574,13 @@ static inline __attribute__((always_inline)) void mt_cy_hps(int32_t *f, int16_t 
         "R3 = R3 << 2 (S);\n\t"
         "R7 = PACK (R3.H, R2.H) || R3 = [%[k] + 40] || NOP;\n\t"
         "R2.L = R7.H - R0.L (S);\n\t"
-        "R2.L = R2.L * R3.L (T);\n\t"
-        "R0.L = R0.L + R2.L (S);\n\t"
-        "R3.L = R3.H * R0.H (T);\n\t"
-        "R0.H = R2.L + R3.L (S);\n\t"
+        "R0.H = R3.H * R0.H (T);\n\t"
+        "R2.H = R2.L * R3.L, R2.L = R2.L * R3.L (T);\n\t"
+        "R0 = R2 +|+ R0 (S);\n\t"
         "A0 = R1.L * R7.L || R3 = [%[e]] || NOP;\n\t"
         "R2 = (A0 += R1.H * R0.H);\n\t"
-        "R1 = R1 +|+ R3 || R3 = [%[k] + 24] || [%[o]++] = R2;\n\t"
+        "R1 = R1 +|+ R3 || R3 = [%[k] + 24] || NOP;\n\t"
+        "[%[o]++] = R2;\n\t"
         "A1 = R4.H * R3.H, A0 = R4.L * R3.L || R2 = [%[k] + 28] || R4 = [%[v]++];\n\t"
         "A1 += R4.H * R3.H, A0 += R4.L * R3.L || R3 = [%[k] + 32] || NOP;\n\t"
         "A1 -= R5.H * R2.H, A0 -= R5.L * R2.L || R2 = [%[k] + 36] || NOP;\n\t"
@@ -4564,19 +4590,20 @@ static inline __attribute__((always_inline)) void mt_cy_hps(int32_t *f, int16_t 
         "R3 = R3 << 2 (S);\n\t"
         "R6 = PACK (R3.H, R2.H) || R3 = [%[k] + 40] || NOP;\n\t"
         "R2.L = R6.H - R0.L (S);\n\t"
-        "R2.L = R2.L * R3.L (T);\n\t"
-        "R0.L = R0.L + R2.L (S);\n\t"
-        "R3.L = R3.H * R0.H (T);\n\t"
-        "R0.H = R2.L + R3.L (S);\n\t"
+        "R0.H = R3.H * R0.H (T);\n\t"
+        "R2.H = R2.L * R3.L, R2.L = R2.L * R3.L (T);\n\t"
+        "R0 = R2 +|+ R0 (S);\n\t"
         "A0 = R1.L * R6.L || R3 = [%[e]] || NOP;\n\t"
-        "R2 = (A0 += R1.H * R0.H);\n"
-        "2: R1 = R1 +|+ R3 || R3 = [%[k] + 24] || [%[o]++] = R2;\n"
+        "R2 = (A0 += R1.H * R0.H);\n\t"
+        "R1 = R1 +|+ R3 || R3 = [%[k] + 24] || NOP;\n"
+        "2: [%[o]++] = R2;\n"
         "4: %[e] += 4;\n\t"
         "[%[f] + 8] = R5;\n\t"
         "[%[f] + 12] = R4;\n\t"
         "[%[f] + 16] = R7;\n\t"
         "[%[f] + 20] = R6;\n\t"
         "[%[g]] = R0;\n\t"
+        "CSYNC;\n\t"
         : [v] "+b"(v), [o] "+b"(o), [e] "+a"(e), [n] "=&a"(n)
         : [f] "a"(f), [g] "a"(g), [k] "a"(s_mt_cy_k)
         : "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "A0", "A1", "LC0", "LT0", "LB0", "LC1", "LT1", "LB1",
@@ -5593,6 +5620,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         /* the voice is over, but its sound ran this block: pos follows it, or a render on a half-written note-on
          * (the OS's task interrupted) would play the hit's first block again on spent states */
         s->pos += OPZ_BLOCK_FRAMES;
+        drain();
         return;
     }
 
@@ -5744,6 +5772,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     s->gains.l = gl1;
     s->gains.r = gr1;
     s->pos += OPZ_BLOCK_FRAMES;
+    drain();
 }
 
 OPZ_EXPORTS_INSTRUMENT();

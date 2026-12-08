@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "Legendary drum machine, with extra booming.",
   "memoryslot": 6,
-  "engine_version": 12,
+  "engine_version": 13,
   "plug": {
     "id": 62909,
-    "version": 13,
+    "version": 14,
     "name": "otoh",
     "trackmask": 15,
     "flags": 8,
