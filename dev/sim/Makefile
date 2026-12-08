@@ -41,7 +41,7 @@ endif
 SIM_SRC   := $(wildcard src/*.c)
 SIM_DEPS  := $(SIM_SRC) src/host.h $(wildcard $(SDK)/*.h)
 FIXTURES  := $(patsubst tests/fixtures/%.c,$(BUILD)/fixtures/%.dylib,$(wildcard tests/fixtures/*.c))
-TEMPLATES := synth drum fx
+TEMPLATES := synth drum fx master
 
 .PHONY: all engine pool test templates fixtures wasm wasm-check clean
 

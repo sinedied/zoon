@@ -506,5 +506,3 @@ WS_EXPORT("ws_voice_note") int ws_voice_note(int v)
     return x && x->active ? x->note : -1;
 }
 
-/* Frames rendered so far. */
-WS_EXPORT("ws_time") double ws_time(void) { return (double)s_time; }

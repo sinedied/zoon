@@ -85,9 +85,9 @@ check tape_unmarked "$F/fx_tape_duck.dylib" tests/tape_unmarked.scn 0
 check fx1_duck "$F/fx_tape_duck.dylib" tests/fx1_duck.scn 0
 
 # the SDK templates: scenarios pass, renders match the golden hashes
-for kind in synth drum fx; do
+for kind in synth drum fx master; do
     dir=../sdk/templates/$kind
-    case $kind in synth) track=lead mask=240 ;; drum) track=kick mask=15 ;; fx) track=fx1 mask=768 ;; esac
+    case $kind in synth) track=lead mask=240 ;; drum) track=kick mask=15 ;; fx) track=fx1 mask=768 ;; master) track=master mask=2048 ;; esac
     for scn in "$dir"/tests/*.scn; do
         base=$(basename "$scn" .scn)
         name="template_${kind}_$base"
