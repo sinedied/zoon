@@ -4,10 +4,11 @@
   "tape": true,
   "summary": "Insert multi-effect by day, glitch machine by night.",
   "memoryslot": 2,
-  "engine_version": 13,
+  "cflags": ["-mspecld-anomaly"],
+  "engine_version": 14,
   "plug": {
     "id": 62916,
-    "version": 13,
+    "version": 14,
     "name": "buffer",
     "trackmask": 1024,
     "flags": 16,

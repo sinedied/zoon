@@ -60,12 +60,17 @@
  * paths cold and out of line, a start apart from its note, the effects' loops Blackfin asm (#if defined(__bfin__))
  * with a C version that renders the same bits (the host's, the simulator's).
  *
- * CPU, measured on version 13's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
- * per distinct 32-byte code line a block runs (its cold code cache), 138-196 in a key's median block, 156-199 in its
- * worst (the RAT 199, the modulation 198; within the FX budget's 200 at the worst); simulated alone (opz cycles) 9.9
- * with no effect, 61-96 a key's mean, 72-114 its worst block. The RAT's filter runs in 16-bit lanes (234 in 32 bits),
- * the freq shifter's Hilbert pair in 34 cycles. 972 bytes of stack. Pool traffic at key 0, where opz cycles counts it:
+ * CPU, measured on version 14's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
+ * per distinct 32-byte code line a block runs (its cold code cache), 145-187 in a key's median block, 162-197 in its
+ * worst (the filter 197, the modulation 196; within the FX budget's 200 at the worst); simulated alone (opz cycles) 10
+ * with no effect, 63-90 a key's mean, 73-106 its worst block. The RAT's filter runs in 16-bit lanes (234 in 32 bits),
+ * the freq shifter's Hilbert pair in 34 cycles. 980 bytes of stack. Pool traffic at key 0, where opz cycles counts it:
  * 70 accesses to 9 distinct 32-byte lines a block (the tape ring and echo line barely touched).
+ *
+ * Built with -mspecld-anomaly (plug.json cflags), and no Q31 0.5 or P2-centre word waits in a pointer register across
+ * a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's ducker and fade in memory
+ * across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule 10; v14 tests whether
+ * that was the freeze: dev/docs/open-questions.md, Q-buffer).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -86,7 +91,7 @@
 #define MARGIN      (4u * BLOCK)            /* ring frames kept clear of the write head */
 #define DUCK_FAST   0x20000000              /* the ducker's step per block while the return is the dry signal */
 #define DUCK_SLOW   0x05D1745D              /* 1/22 per block otherwise (level moves, mute): orbit's */
-#define FADE_STEP   0x40000000              /* dry <-> effect in two blocks (2.9 ms, a smoothstep) */
+#define FADE_STEP   0x4000                  /* dry <-> effect in two blocks (Q15, 2.9 ms, a smoothstep) */
 #define LIM_CEIL    29491                   /* the limiter: the effect at full level never above -0.9 dBFS (Q15), */
 #define LIM_FLOOR   8231                    /* nor held under -12 dBFS by the input's peak (no clip that low) */
 #define LIM_REL     6                       /* its release: 1/64 of the reduction per block (~90 ms) */
@@ -249,7 +254,8 @@ typedef struct State {
     uint32_t since;                     /* samples since the note started */
     uint32_t tempo;                     /* the tempo (top 9 bits) and its samples per tick (Q8) */
     uint32_t rcount, rstep;             /* random: its notes so far (live, stopped: each its own), its draw's seed */
-    fract32 duck, fade;                 /* the ducker set last block (the OS applies it now); dry -> effect */
+    fract32 duck;                       /* the ducker set last block (the OS applies it now) */
+    int32_t fade;                       /* dry -> effect, Q15 (no Q31 0.5: 0x40000000 is a hang address, see renderFX) */
     fract32 gain[2];                    /* balance x gain, ramped */
     Fx fx;
     uint8_t track, cur, want, mode, pending, rnd, rp1, rp2, started;
@@ -3516,6 +3522,8 @@ static inline __attribute__((always_inline)) const v2 *gate_run(const v2 *x, v2 
     return x;
 }
 
+static __attribute__((noinline)) fract32 gater_div(uint32_t n) { return (fract32)opz_div_one_by(n); }
+
 static __attribute__((noinline)) void gater_render(State *s, const Ctx *c, v2 *y)
 {
     __typeof__(s->fx.gt) *g = &s->fx.gt;
@@ -3544,8 +3552,8 @@ static __attribute__((noinline)) void gater_render(State *s, const Ctx *c, v2 *y
     }
     if (ka < EDGE) ka = EDGE;
     if (kr < EDGE) kr = EDGE;
-    if (ka != g->ka) g->ka = ka, g->up = (fract32)opz_div_one_by(ka);      /* the edges' steps, when they change */
-    if (kr != g->kr) g->kr = kr, g->down = (fract32)opz_div_one_by(kr);
+    if (ka != g->ka) g->ka = ka, g->up = gater_div(ka);      /* the edges' steps, when they change */
+    if (kr != g->kr) g->kr = kr, g->down = gater_div(kr);
     const v2 *x = c->x;
     for (v2 *o = y, *end = y + BLOCK; o < end;) {            /* runs to the next half step, each without a branch */
         if (g->sp >= S) g->sp = 0, g->k += g->k < 0xfffe;
@@ -3965,8 +3973,7 @@ static DIST_ALN void dist_rat_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *
         tot_sh = 1 + (x0 >> 16);
         if (__builtin_expect(!d->m1[1], 0)) dist_rat_coefs(d, o1);
     }
-    uint32_t ab = (uint32_t)d->m1[1], cc = (uint32_t)d->m2[1];
-    int cs = (int)(cc & 0xffffu);
+    int cs = (int)((uint32_t)d->m2[1] & 0xffffu);
 
     v2 lp = V((uint32_t)d->m1[0]), sb = V((uint32_t)d->m2[0]);
     int pre = opz_norm32((a->xpk | 1) << 16) - (4 + ((cs + 1) >> 2));
@@ -3994,11 +4001,14 @@ static DIST_ALN void dist_rat_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *
     uint32_t lpw = W(lp), sbw = W(sb);
     uint32_t gp = (gdg & 0xffff0000u) | (uint16_t)pre;
     uint32_t dp = (gdg << 16) | (uint16_t)post;
-    uint32_t t0, t1;
+    uint32_t t0, t1, ab, cc;
+    const fract32 *m1p = &d->m1[1], *m2p = &d->m2[1];
     const uint32_t *xp = (const uint32_t *)a->x;
     uint32_t *yp = (uint32_t *)a->y;
     int32_t n = BLOCK;
     __asm__ volatile(
+        "%[ab] = [%[m1p]];\n\t"
+        "%[cc] = [%[m2p]];\n\t"
         "LSETUP (1f, 2f) LC1 = %[n];\n"
         "1: %[t0].H = %[sb].H * %[ab].H, %[t0].L = %[sb].L * %[ab].H || %[t1] = [%[x]++] || NOP;\n\t"
         "%[lp] = %[lp] +|+ %[t0] (S);\n\t"
@@ -4014,13 +4024,14 @@ static DIST_ALN void dist_rat_run(__typeof__(((Fx *)0)->ds) *d, const DistArgs *
         "%[t0] = ASHIFT %[t0] BY %[dp].L (V, S);\n\t"
         "%[t0] = %[t0] >>> 1 (V, S);\n"
         "2: %[gp].H = %[gp].H + %[dp].H (S) || [%[y]++] = %[t0] || NOP;"
-        : [t0] "=&d"(t0), [t1] "=&d"(t1), [lp] "+d"(lpw), [sb] "+d"(sbw), [gp] "+d"(gp),
-          [x] "+b"(xp), [y] "+a"(yp)
-        : [ab] "d"(ab), [cc] "d"(cc), [dp] "d"(dp), [n] "a"(n)
+        : [t0] "=&d"(t0), [t1] "=&d"(t1), [ab] "=&d"(ab), [cc] "=&d"(cc),
+          [lp] "+d"(lpw), [sb] "+d"(sbw), [gp] "+d"(gp), [x] "+b"(xp), [y] "+a"(yp)
+        : [m1p] "a"(m1p), [m2p] "a"(m2p), [dp] "d"(dp), [n] "a"(n)
         : "LC1", "LT1", "LB1", "memory");
     d->m1[0] = (fract32)lpw;
     d->m2[0] = (fract32)sbw;
 #else
+    uint32_t ab = (uint32_t)d->m1[1], cc = (uint32_t)d->m2[1];
     v2 g = vsplat((int16_t)(gdg >> 16)), dg = vsplat((int16_t)gdg);
     v2 ka = vsplat((int16_t)(ab >> 16)), kb = vsplat((int16_t)ab), kc = vsplat((int16_t)(cc >> 16));
     for (uint32_t i = 0; i < BLOCK; i++, g = vadd(g, dg)) {
@@ -5406,6 +5417,7 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     s->next_released = 0;
     s->next_cont = !velocity;
     s->next_stale = velocity && s->held && note == s->note;
+    __asm__ volatile("" ::: "memory");
     s->trigger = 1;
 }
 
@@ -5433,12 +5445,13 @@ typedef struct Mix {
 /* A Mix from the bus gains g (Q31), the ducker the bus steps from (eb) and the one the effect plays at (ew), the key's
  * gain / 2 (trim, Q30 read as Q31) and the limiter's gain lg (Q31): 16-bit products, both channels at once (Q31 ones
  * cost a 32 x 32 multiply each, six instructions, in a block's per-block code). Out of line, called twice. */
-static __attribute__((noinline)) void mix_of(Mix *m, const fract32 *g, fract32 eb, fract32 ew, int32_t trim, fract32 lg)
+static __attribute__((noinline)) void mix_of(Mix *m, const fract32 *g, int32_t eb15, int32_t ew15, int32_t trim, fract32 lg)
 {
-    v2 a = vpair(g[0] >> 16, g[1] >> 16), w = vmul(vmul(a, vsplat(ew >> 16)), vsplat(trim >> 16));
+    v2 a = vpair(g[0] >> 16, g[1] >> 16), w = vmul(vmul(a, vsplat(ew15)), vsplat(trim >> 16));
     m->a = a;
-    m->b = vmul(a, vsplat((OPZ_ONE - eb) >> 16));
-    m->w = lg != OPZ_ONE ? vmul(w, vsplat(lg >> 16)) : w;
+    m->b = vmul(a, vsplat(Q15 - eb15));
+    uint32_t sel = 0u - (uint32_t)(lg != OPZ_ONE);           /* without a branch: w stays out of a P register */
+    m->w = V((W(vmul(w, vsplat(lg >> 16))) & sel) | (W(w) & ~sel));
 }
 
 /* A frame out as two Q31 samples, z a zero_reg(). The loops below walk pointers: GCC indexes their stack arrays by
@@ -5529,7 +5542,7 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
         if (W(da) || W(db)) output_dry(x, out, a, b, da, db);
         else if (!W(b)) for (; x < end; out += 2) put(out, dry(*x++, a, b, 0), z);
         else for (; x < end; out += 2) put(out, dry(*x++, a, b, 1), z);
-    } else if (f0 == OPZ_ONE && f1 == OPZ_ONE) {             /* the effect alone */
+    } else if (f0 == Q15 && f1 == Q15) {                     /* the effect alone */
         if (hb) {
             if (W(db) || W(dw)) output_alone(x, y, out, b, w, db, dw, 1, 1);
             else output_alone(x, y, out, b, w, db, dw, 1, 0);
@@ -5539,7 +5552,7 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
             output_alone(x, y, out, b, w, db, dw, 0, 0);
         }
     } else {                                                 /* the fade: g (smoothstep at the ends) from f0 to f1 */
-        v2 g0 = vsplat(smooth15(f0 >> 16)), g1 = vsplat(smooth15(f1 >> 16)), a1 = m1->a, b1 = m1->b;
+        v2 g0 = vsplat(smooth15(f0)), g1 = vsplat(smooth15(f1)), a1 = m1->a, b1 = m1->b;
         v2 A0 = vadd(a, vmul(vsub(b, a), g0)), A1 = vadd(a1, vmul(vsub(b1, a1), g1));
         v2 W0 = vmul(w, g0), W1 = vmul(m1->w, g1);
         if (hb) output_fade(x, y, out, A0, b, W0, vramp(A0, A1), db, vramp(W0, W1), 1);
@@ -5788,6 +5801,42 @@ static __attribute__((noinline, cold)) void control(State *s, Ctx *c, const uint
                          << half_scale(s->cur));               /* the key and the effect change here only */
 }
 
+/* The ducker's step: the level while an effect plays, `fast` while the return is the dry signal at unity. Out of line,
+ * the OS's call last: its words (Q31, 0.5 and up from a level of 128) never sit in renderFX's registers, where they
+ * would wait in pointer registers across its branches (dev/docs/engines.md, rule 10). renderFX gets Q15 copies and
+ * flags. */
+typedef struct Duck {
+    int32_t e15, e015;                  /* the ducker this block and the bus's start (the last block's), Q15 */
+    uint8_t target;                     /* a level to duck to */
+    uint8_t settled;                    /* the ducker holds still at its target */
+    uint8_t none;                       /* nothing taken from the marked tracks, this block or the last */
+} Duck;
+
+static __attribute__((noinline)) void duck_step(State *s, Mem *m, const uint32_t *params, fract32 gain, int tape,
+                                                int fast, Duck *d)
+{
+    fract32 e = s->duck, e0 = m->duck0 > 0 ? m->duck0 : 0;  /* the bus ramps from 1 - e0 to 1 - e this block */
+    m->duck0 = e;
+    d->e015 = e0 >> 16;                                      /* each word's last use first: none waits in a */
+    d->none = !e && !e0;                                     /* pointer register */
+    d->e15 = e >> 16;
+    fract32 target = s->mode != M_IDLE && gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0;
+    fract32 stepd = fast ? DUCK_FAST : DUCK_SLOW;
+    fract32 next = opz_add_q31(e, stepd);                    /* toward the target, at most a step: without a branch */
+    next = next < target ? next : target;
+    next = next > e - stepd ? next : e - stepd;
+    s->duck = next;
+    d->target = target != 0;
+    d->settled = next == e && opz_abs_q31(next - target) <= DUCK_SLOW >> 2;
+    if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), next);
+#if defined(__bfin__)
+    __asm__ volatile("P0 = 0; P1 = 0; P2 = 0;" ::: "P0", "P1", "P2", "memory");   /* whatever the OS's call left there
+                                                                                   (its word): a call, not a tail jump */
+#else
+    __asm__ volatile("" ::: "memory");
+#endif
+}
+
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend;
@@ -5811,6 +5860,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->need = 0;
         s->started = 0;
         if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), 0);
+        __asm__ volatile("" ::: "memory");
         return;
     }
 
@@ -5852,8 +5902,10 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     /* ---- the play mode (the tape's note style), its byte in thirds as the dial's LED (the synths' note style) ---- */
     uint32_t ns = params[OPZ_P_NOTE_STYLE] >> 23;
     int pm = ns < 86 ? PM_RETRIG : ns < 171 ? PM_MONO : PM_GATE, lat = pm != PM_GATE;
-    if (__builtin_expect(s->trigger || pm != s->pm || s->stale || s->rnd || s->pending || s->again ||
-                         s->mode != M_ON || !(s->held || lat) || s->cur == T_NONE, 0)) {
+    /* one branch, not one per test (no load in a branch's shadow: dev/docs/engines.md, rule 10) */
+    uint32_t busy = (uint32_t)s->trigger | (uint32_t)(pm != s->pm) | s->stale | s->rnd | s->pending | s->again |
+                    (uint32_t)(s->mode != M_ON) | (uint32_t)!(s->held | lat) | (uint32_t)(s->cur == T_NONE);
+    if (__builtin_expect(busy != 0, 0)) {
         c.ctrl = 1;
         control(s, &c, params, pm, lat, playing, snap);      /* a note, a switch, a release: out of line */
     } else
@@ -5873,14 +5925,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     g1[1] = g0[1] + (opz_sub_q31(tr, g0[1]) >> 2);
     s->gain[0] = g1[0];
     s->gain[1] = g1[1];
-    fract32 e = s->duck, target = s->mode != M_IDLE && gain > 0 ? opz_param_q31(params[OPZ_P_LEVEL]) : 0, next;
-    fract32 e0 = m->duck0 > 0 ? m->duck0 : 0;                /* the bus ramps from 1 - e0 to 1 - e this block */
-    m->duck0 = e;
-    fract32 stepd = !s->fade && g0[0] > 0x7d70a3d7 && g0[1] > 0x7d70a3d7 ? DUCK_FAST : DUCK_SLOW;
-    if (e < target) next = opz_sub_q31(target, e) > stepd ? e + stepd : target;
-    else next = opz_sub_q31(e, target) > stepd ? e - stepd : target;
-    if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), next);
-    s->duck = next;
+    Duck d;
+    duck_step(s, m, params, gain, tape, !s->fade && g0[0] > 0x7d70a3d7 && g0[1] > 0x7d70a3d7, &d);
 
     /* ---- the fade: to the dry signal for a switch, a release, nothing to replace or the effect's own switch (a
      * dip); to the effect once the ducker holds still (its steps cancel only against the dry signal). A start
@@ -5888,16 +5934,18 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
      * block (the worst block's code, on a cold cache) ---- */
     fract32 f0 = s->fade, f1 = f0;
     int playing_fx = s->cur != T_NONE;
-    if (!playing_fx || s->pending || s->mode == M_OFF || !target || s->dip || c.fresh)
+    if (!playing_fx || s->pending || s->mode == M_OFF || !d.target || s->dip || c.fresh)
         f1 = f0 > FADE_STEP ? f0 - FADE_STEP : 0;
-    else if (next == e && opz_abs_q31(next - target) <= DUCK_SLOW >> 2) f1 = OPZ_ONE - f0 > FADE_STEP ? f0 + FADE_STEP : OPZ_ONE;
+    else if (d.settled) f1 = Q15 - f0 > FADE_STEP ? f0 + FADE_STEP : Q15;
     s->fade = f1;
+    volatile int32_t e0_save = d.e015, e_save = d.e15;      /* in memory across the effect: registers free for its */
+    volatile int32_t f1_save = f1;                           /* loops and the return's (fewer stalls) */
     c.dry = !f0 && !f1;
     if (c.fresh && c.dry) playing_fx = 0;
 
     uint32_t since = s->since + BLOCK;
     s->since = since > 0x7fffffffu ? 0x7fffffffu : since;
-    if (__builtin_expect(!e && !e0 && s->mode == M_IDLE, 0)) {   /* nothing taken from the tracks: nothing back */
+    if (__builtin_expect(d.none && s->mode == M_IDLE, 0)) {  /* nothing taken from the tracks: nothing back */
         for (int i = 0; i < 2 * BLOCK; i++) out[i] = 0;
         s->need = 0;
         return;
@@ -5944,10 +5992,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t trim = tu > 0x7fffffffu ? 0x7fffffff : (int32_t)tu;
     fract32 lg[2] = { OPZ_ONE, OPZ_ONE };
     if (playing_fx) limiter(s, y, trim, ref, lg);
+    int32_t e0r = e0_save, er = e_save, f1r = f1_save;
     Mix m0, m1;
-    mix_of(&m0, g0, e0, e, trim, lg[0]);
-    mix_of(&m1, g1, e, e, trim, lg[1]);
-    output(x, y, out, &m0, &m1, f0, f1, playing_fx);
+    mix_of(&m0, g0, e0r, er, trim, lg[0]);
+    mix_of(&m1, g1, er, er, trim, lg[1]);
+    output(x, y, out, &m0, &m1, f0, f1r, playing_fx);
 }
 
 OPZ_EXPORTS_FX();

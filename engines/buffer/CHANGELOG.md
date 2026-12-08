@@ -1,0 +1,12 @@
+# buffer changelog
+
+- **14**: a fix for the freezes that remained (no register holds a value the OP-Z's processor may load from ahead of a branch, built with GCC's workaround for that). Same sound.
+- **13**: every key within the CPU budget on the OP-Z, an effect starting the block after its note, the RAT lighter (no diodes' knee), the filter's cutoff within 3.5 cents.
+- **9–12**: diagnostic builds for the freezes.
+- **8**: the play modes in thirds, as the dial's LED shows them.
+- **7**: no loop mode (the tape's dial has three).
+- **6**: the output tamed: the blend through one soft clip, a limiter holding each effect to the tracks' peak, no jump at a start or an end.
+- **5**: the delays, the filter, the freq shifter and the fades cheaper, the same sound.
+- **4**: the delays' P2 ends only the repeats, no hard clipping, a Juno chorus, the gater's windows, a shuffler and a freeze that sound like themselves.
+- **3**: two-sided P2s on the delays, lofi, roll, freeze and scratch.
+- **2**: the key map, slow, the static filter, straight centres.
