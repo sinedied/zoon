@@ -57,6 +57,14 @@ export interface TweakDef {
 
 /** At most this many tweaks per engine (the size of the lab's live table). */
 export const MAX_TWEAKS = 32;
+
+/**
+ * The compiler flags plug.json's `cflags` may add to an engine's device build: GCC's Blackfin silicon-anomaly
+ * workarounds (`-mcpu=bf592-none` turns them all off). `-mspecld-anomaly` keeps loads out of a conditional branch's
+ * shadow (no speculative load through a register the branch's other side never meant as a pointer),
+ * `-mcsync-anomaly` the same for CSYNC/SSYNC. Neither changes an engine's arithmetic.
+ */
+export const ENGINE_CFLAGS: readonly string[] = ["-mspecld-anomaly", "-mcsync-anomaly"];
 export const TWEAK_NAME_RE = /^[a-z][a-z0-9_]{0,23}$/;
 
 /** One column of an engine table: an integer per row, with the knob's range and how it reads (as a tweak). */
@@ -120,6 +128,8 @@ export interface EngineManifest {
   tables?: TableDef[];
   /** The engine's entry on the app's engines page. Required for release. */
   doc?: EngineDoc;
+  /** Extra flags for the device build, from ENGINE_CFLAGS (never the host's or the lab's builds). */
+  cflags?: string[];
 }
 
 /**

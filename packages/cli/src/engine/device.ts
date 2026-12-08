@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import {
   blocksFromElf,
+  ENGINE_CFLAGS,
   type EngineReport,
   packBlocks,
   parseElf32,
@@ -80,12 +81,18 @@ export function deviceBuild(
       .replaceAll("@SIZE@", `0x${window.size.toString(16)}`),
   );
   if (!e.sources.length) throw new Error(`${e.dir} has no .c source`);
+  const cflags = e.manifest.cflags ?? [];
+  for (const f of cflags) {
+    if (!ENGINE_CFLAGS.includes(f))
+      throw new Error(`${e.dir}/plug.json: cflags: ${f} is not one of ${ENGINE_CFLAGS.join(", ")}`);
+  }
   const gen = writeTweakHeader(e);
   const out = (ext: string) => join(outDir, `${e.name}.${ext}`);
   runOrThrow(
     tc.gcc,
     [
       ...BFIN_CFLAGS,
+      ...cflags,
       "-I",
       paths().include,
       "-I",

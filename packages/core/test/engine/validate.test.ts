@@ -248,6 +248,15 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest({ pattern: [0] })).errors.join("\n")).toMatch(/only a tape effect/);
   });
 
+  it("checks cflags: Blackfin anomaly workarounds only", () => {
+    const errors = (cflags: unknown) =>
+      validateManifest(manifest({ cflags } as Partial<EngineManifest>)).errors.join("\n");
+    expect(errors(["-mspecld-anomaly"])).toBe("");
+    expect(errors(["-mspecld-anomaly", "-mcsync-anomaly"])).toBe("");
+    expect(errors(["-O0"])).toMatch(/cflags/);
+    expect(errors("-mspecld-anomaly")).toMatch(/cflags/);
+  });
+
   it("refuses what is not an object", () => {
     expect(validateManifest(null).errors).toEqual(["plug.json must be a JSON object"]);
   });
