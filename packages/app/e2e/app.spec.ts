@@ -273,7 +273,7 @@ test("demo: its backups stay in the page, apart from a real OP-Z's", async ({ pa
   await page.getByRole("button", { name: /slots only/ }).click();
   await page.getByRole("button", { name: "delete" }).click();
   await page.getByRole("button", { name: "delete" }).click();
-  await expect(page.getByText("No demo backup yet")).toBeVisible();
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
   await page.getByRole("button", { name: "done" }).click();
 
   await backUp(page);

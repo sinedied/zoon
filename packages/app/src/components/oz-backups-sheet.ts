@@ -227,10 +227,6 @@ export class OzBackupsSheet extends LitElement {
         font: inherit;
       }
       .empty {
-        display: grid;
-        gap: var(--s2);
-      }
-      .empty h3 {
         font-size: var(--text-lg);
       }
     `,
@@ -405,13 +401,7 @@ export class OzBackupsSheet extends LitElement {
     const s = this.#state.value;
     if (!s.backupsLoaded) return html`<p class="note">Reading stored backups…</p>`;
     if (s.backups.length === 0) {
-      return html`<div class="empty">
-        <h3>${this.#demo ? "No demo backup yet" : "Nothing kept yet"}</h3>
-        <p class="note">
-          A backup holds which plug sits in every slot, the zoon engines among them, and your 10 projects when you ask
-          for them. It stays in this browser and downloads as one .zip.
-        </p>
-      </div>`;
+      return html`<h3 class="empty">Nothing here yet</h3>`;
     }
     return html`<ul>
       ${s.backups.map((r) => {
