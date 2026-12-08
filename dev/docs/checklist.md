@@ -1,0 +1,44 @@
+# Hardware checklist
+
+What is still to check on a real OP-Z, one line each. Longer procedures are in [open-questions.md](open-questions.md#procedures). When a check passes, tick it here, update the doc it belongs to and label the fact [proven] with the date ([evidence labels](README.md#evidence-labels)).
+
+Before any check: TE's app closed, a fresh backup, a disposable project (never the one the OP-Z starts with), one change at a time, and a restart after installing an engine ([golden safety rules](README.md#golden-safety-rules)).
+
+## Restore and projects
+
+- [ ] **Restore the project open on the OP-Z** (Q-39, [#3b](open-questions.md#3-restore-projects-over-the-file-service)): does it reload at once, keep playing, or save its RAM copy over the restore later? Until then golden rule Never 10 stands, though zoon's restore writes the open project last today.
+- [ ] Restore non-open projects through the app, then play them on the device ([#3a](open-questions.md#3-restore-projects-over-the-file-service)).
+- [ ] A MIDI project pull is byte-identical to the content-mode copy ([#2](open-questions.md#2-quick-midi-backup--content-mode-copy-byte-for-byte)).
+
+## Device
+
+- [ ] `restart-into-content` switches to content mode once, not sticky ([#1](open-questions.md#1-restart-into-content-switches-to-content-mode)).
+- [ ] Console reads beyond `os.ldr` (`opz firmware read --experimental-all`), and whether `user/inbox/` keeps staged copies (Q-51, [#7](open-questions.md#7-console-reads-beyond-osldr-opz-firmware-read---experimental-all)).
+- [ ] The content-mode disk's name: "OP-Z Disk" ([device.md](device.md#boot-modes)) or "OP-Z" (the app's text)?
+- [ ] At the next crash or hang, with `opz log --debug --verbose --out FILE` running: do its last lines or a crash dump reach the port, and is there a `crash0N.log` (Q-24, [KB-7](known-bugs.md#kb-7-a-crash-can-leave-no-crash-log))?
+
+## Bluetooth
+
+[#11](open-questions.md#11-the-file-service-over-bluetooth) has the steps.
+
+- [ ] A Bluetooth backup's hashes equal a USB backup's taken just before.
+- [ ] Holding the Bluetooth button during a read: zoon says the OP-Z went away, nothing changed.
+- [ ] A USB cable plugged in during a Bluetooth session.
+- [ ] After recording or removing a sample on the OP-Z, zoon pulls the settings again (the state CRC is refreshed).
+
+## Engines and the host
+
+- [ ] Flags `0x08`/`0x10` show the centre LED cue, and `0x20` makes the sends sound squared (`rebound`) (Q-08).
+- [ ] After `gater` on tape, a TE effect in a tape slot doesn't leave the marked tracks ducked (Q-Z16, [KB-2](known-bugs.md#kb-2-the-tape-ducker-is-reset-only-at-boot)).
+- [ ] A `0x04` plug and a TE synth on one track across two patterns: the OS filter's resonance on the `0x04` plug, then the recovery (Q-Z18, [KB-1](known-bugs.md#kb-1-the-track-filter-sticks-after-a-pattern-change)).
+- [ ] Mic or line input heard through a zoon FX on FX1 (Q-13).
+- [ ] `buffer` v13 for several minutes each: the distortion with P2 p-locks, the freq shifter through track, pattern and mute changes (Q-buffer).
+- [ ] The drum routes left with `param_probe` ([#8](open-questions.md#8-extra-parameter-routes-param_probe)): the portamento step component, velocity, the filter page, the track, the LFO on pitch and on a remapped knob, the sequencer clock, notes past octave +2 (Q-35). The play modes and octave pages −1…+2 work (`otoh`, `nioh`) [proven 2026-12-07].
+- [ ] Memory slots 90–255: a probe engine with an audible canary in slots 90 and 255 (Q-16).
+- [ ] A fresh project's mixer levels, and which control writes the master's bytes 14/15 (Q-Z7).
+- [ ] The hardware A/B of the simulator against the OP-Z, 12 items ([open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity): Q-Z1–Q-Z7, Q-Z13, Q-Z15), and the arpeggiator by ear (Q-Z10–Q-Z12).
+- [ ] Each new tape effect ([#6](open-questions.md#6-tape-becomes-an-fx-h-r2-proven-with-gater-2026-12-02-run-it-for-each-new-tape-effect-then-per-project)) and master effect ([#9](open-questions.md#9-an-effect-on-master-h-r1-proven-with-push-v1-2026-11-24-run-it-for-each-new-master-effect)) gets its procedure once.
+
+## Custom firmware (spare unit only)
+
+- [ ] Reinstalling TE's `.zfw` recovers a unit after a deliberately bad `os.ldr`, then whether the bootloader refuses a patched OS (Q-48, [firmware.md](firmware.md#cfw-approach)).

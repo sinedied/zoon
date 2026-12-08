@@ -5,7 +5,7 @@
  * pattern bank (firmware 1.2.45).
  *
  * Nothing is written and the bank is not acked; initial hardware research observed the same behavior: the
- * OP-Z ends the session about 5 s after the last hello. A session still live from an earlier hello sends no new
+ * OP-Z ends the session about 5–6.25 s after the last hello (`STATE_EXPIRY` waits 6.5 s). A session still live from an earlier hello sends no new
  * `$07`; then this waits for it to expire and says hello again.
  */
 

@@ -53,7 +53,7 @@ The code enforces the [golden safety rules](../../dev/docs/README.md#golden-safe
 - Every write is checked before anything is sent (`*Problems`, plan problems) and read back afterwards. The slot map and projects are put back on a difference.
 - An OP-Z with an engine zoon doesn't know (`unknownEngines`) gets no install, slot change or restore. Backups still run.
 - User samples are never left in no slot without a warning, and disk restores write only the user's own samples.
-- TE engine names and slots, foreign plug ids, versions ≥ 128 and paths more than one folder deep are refused. Only `projects/project01.opz` … `project10.opz` can be written, the open one last.
+- TE engine names and slots, foreign plug ids, versions ≥ 128 and paths more than one folder deep are refused. Only `projects/project01.opz` … `project10.opz` can be written, the open one last (whether writing it is safe is still open: Q-39, [checklist](../../dev/docs/checklist.md)).
 - `config/userPresets.dat` only gains records for zoon plugs it doesn't list yet, after strict checks.
 
 ## Tests

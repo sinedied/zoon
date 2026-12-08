@@ -201,7 +201,7 @@ On the arp track (track 7 on the unit, index 6) the LFO page is the arpeggiator:
   | FX1, FX2 | × `(1 − ducker)` if marked for tape, constant for the block ([§ Tape track](#tape-track)) |
   | all of the above | × `1 − m·(1 − w)` with a module (`m` its send, `w` the external input's byte 12) [code app] |
 
-  Dry level 255 keeps the dry signal (send/return); 0 crossfades it into the effect (insert-like). Mute acts on the bus path only: a muted track still feeds FX and tape.
+  Dry level 255 keeps the dry signal (send/return); 0 crossfades it into the effect (insert-like): at 100 % send a track is then heard only through the effect [proven]. Mute acts on the bus path only: a muted track still feeds FX and tape.
 - **Idle tracks**: after 1,000 blocks (1.45 s) without a rendered voice the DC blocker and the mix of that track are skipped (its gain and bus ramps still move halfway to their targets per block; after boot every track mixes for its first 1,000 blocks) [code app].
 - **Buses**: drum + synth, saturated, then `1.5x − 0.5x³` (small-signal +3.5 dB) into the main mix. FX, tape and input returns are added after it, unclipped [code `0x80118d84`].
 
@@ -327,6 +327,7 @@ Track 10 runs its plug (TE's `tapetwo`, plug 38, or any effect put in a tape slo
 - **Compressor** (`FUN_11a01254`): a moving average of the peak excess over 255 frames, attack/release one-pole (release ≈ 13.03 s / BPM, clamped at 180 BPM), gain `1 − 4·amt·env`, no make-up; its threshold follows itself (no floor) so that the held gain reduction settles at the mixer's **punch** level (byte 514 of the project). `amt` and attack are the master's bytes 14 and 15 (182 and 232 in every project seen), read from **layer 1's** words (the pattern's stored sound, not the sequencer's step-locked copy the master plug and filter get) [code `0x11900904 + 0x480 + 0x7d0`, `0x7d4`].
 - **Master level and drive**: `y = (1 + 3v²)·x` with `v` the mixer's master level (×1 … ×4, +12 dB), then `(1 − d)·y + d·(1.5y − 0.5y³)` with `d` = master P2, layer 1's too (`+0x79c`) [code].
 - **Volume knob** (interrupt): linear, ramped; the output stays 32-bit Q31 (SPORT slot 32 bits) [code].
+- **Notes on master** are not audio: they transpose the tracks marked on master (`magicChordUpdate`) [code, manual p.44].
 
 ## The engine contract
 
