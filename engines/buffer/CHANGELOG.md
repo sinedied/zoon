@@ -1,6 +1,7 @@
 # buffer changelog
 
-- **14**: a fix for the freezes that remained (no register holds a value the OP-Z's processor may load from ahead of a branch, built with GCC's workaround for that). Same sound.
+- **15**: another fix for the freezes (the input loops, which run even with no effect). Same sound.
+- **14**: a first attempt at the remaining freezes (no register holds a value the OP-Z's processor may load from ahead of a branch, built with GCC's workaround for that). Same sound. It still froze.
 - **13**: every key within the CPU budget on the OP-Z, an effect starting the block after its note, the RAT lighter (no diodes' knee), the filter's cutoff within 3.5 cents.
 - **9–12**: diagnostic builds for the freezes.
 - **8**: the play modes in thirds, as the dial's LED shows them.

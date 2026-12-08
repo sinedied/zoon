@@ -60,17 +60,19 @@
  * paths cold and out of line, a start apart from its note, the effects' loops Blackfin asm (#if defined(__bfin__))
  * with a C version that renders the same bits (the host's, the simulator's).
  *
- * CPU, measured on version 14's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
- * per distinct 32-byte code line a block runs (its cold code cache), 145-187 in a key's median block, 162-197 in its
- * worst (the filter 197, the modulation 196; within the FX budget's 200 at the worst); simulated alone (opz cycles) 10
- * with no effect, 63-90 a key's mean, 73-106 its worst block. The RAT's filter runs in 16-bit lanes (234 in 32 bits),
- * the freq shifter's Hilbert pair in 34 cycles. 980 bytes of stack. Pool traffic at key 0, where opz cycles counts it:
- * 70 accesses to 9 distinct 32-byte lines a block (the tape ring and echo line barely touched).
+ * CPU, measured on version 15's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
+ * per distinct 32-byte code line a block runs (its cold code cache), 148-191 in a key's median block, 164-201 in its
+ * worst (the filter 201 on a note's block in a fade, 198 at the unit's measured 0.73 a line; the modulation 199);
+ * simulated alone (opz cycles) 14 with no effect, 65-92 a key's mean, 75-109 its worst block. The RAT's filter runs
+ * in 16-bit lanes (234 in 32 bits), the freq shifter's Hilbert pair in 34 cycles. 980 bytes of stack. Pool traffic at
+ * key 0, where opz cycles counts it: 70 accesses to 9 distinct 32-byte lines a block (the tape ring and echo line
+ * barely touched).
  *
- * Built with -mspecld-anomaly (plug.json cflags), and no Q31 0.5 or P2-centre word waits in a pointer register across
- * a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's ducker and fade in memory
- * across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule 10; v14 tests whether
- * that was the freeze: dev/docs/open-questions.md, Q-buffer).
+ * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags). The loops that write the pool take one memory
+ * access per instruction, none in a loop's last, a CSYNC after them (drain(); v15). No Q31 0.5 or P2-centre word waits
+ * in a pointer register across a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's
+ * ducker and fade in memory across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule
+ * 10; v14). Both test causes of the freezes: dev/docs/open-questions.md, Q-buffer.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -287,6 +289,18 @@ typedef struct Ctx {
 } Ctx;
 
 static const ModuleCallbackInterface *s_cb;
+
+/* After the loops that write the pool (the tape ring, in DDR) and before returning to the OS: CSYNC, so no cache
+ * fill or victim of ours is in flight when an interrupt returns or the OS runs on. A published BF707 core hang:
+ * an interrupt returning into a hardware loop whose bundles store to cached external memory beside a load (CSYNC
+ * cures it, NOPs don't). Those loops take one memory access per instruction from v15 (dev/docs/open-questions.md,
+ * Q-buffer). */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
 
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 static int32_t absi(int32_t x) { return x < 0 ? -x : x; }
@@ -5560,8 +5574,8 @@ static void output(const v2 *x, const v2 *y, fract32 *out, const Mix *m0, const 
     }
 }
 
-/* The block in (Q31 frames): packed into the ring (r) and x; the peak of both lanes. On the Blackfin a hardware loop
- * of three bundles per frame (the loads and stores beside the pack, abs and max). */
+/* The block in (Q31 frames): packed into the ring (r) and x; the peak of both lanes. On the Blackfin five instructions
+ * a frame, at most one memory access each, none in the loop's last (see drain()). */
 static inline v2 take(const fract32 *in, uint32_t *r, v2 *x)
 {
 #if defined(__bfin__)
@@ -5573,15 +5587,19 @@ static inline v2 take(const fract32 *in, uint32_t *r, v2 *x)
         "%[t0] = [%[ip]++];\n\t"
         "LSETUP (1f, 2f) LC1 = %[n];\n"
         "1: %[t3] = PACK (%[t0].H, %[t2].H) || %[t2] = [%[ip]++] || NOP;\n\t"
-        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || %[t0] = [%[ip]++];\n"
-        "2: %[pk] = MAX (%[pk], %[t1]) (V) || [%[x]++] = %[t3] || NOP;\n\t"
+        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || NOP;\n\t"
+        "%[t0] = [%[ip]++];\n\t"
+        "[%[x]++] = %[t3];\n"
+        "2: %[pk] = MAX (%[pk], %[t1]) (V);\n\t"
         "%[t3] = PACK (%[t0].H, %[t2].H);\n\t"
         "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || NOP;\n\t"
-        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[x]++] = %[t3] || NOP;"
+        "[%[x]++] = %[t3];\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V);"
         : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [t3] "=&d"(t3), [pk] "+&d"(pk), [ip] "+b"(ip), [r] "+a"(r),
           [x] "+a"(xp)
         : [n] "a"(n)
         : "LC1", "LT1", "LB1", "memory");
+    drain();
     return V(pk);
 #else
     const uint32_t *ip = (const uint32_t *)in;
@@ -5596,30 +5614,30 @@ static inline v2 take(const fract32 *in, uint32_t *r, v2 *x)
 #endif
 }
 
-/* No effect: the block into the ring, out zeroed; the peak of both lanes. On the Blackfin four bundles per frame. */
+/* No effect: the block into the ring, out zeroed; the peak of both lanes. On the Blackfin eight instructions a frame,
+ * one memory access each (see drain()). */
 static inline v2 take_idle(const fract32 *in, uint32_t *r, fract32 *out)
 {
 #if defined(__bfin__)
     uint32_t pk = 0, z, t0, t1, t2, t3;
     const fract32 *ip = in;
-    int32_t n = BLOCK - 1;
+    int32_t n = BLOCK;
     __asm__ volatile(
         "%[z] = 0;\n\t"
-        "%[t2] = [%[ip]++];\n\t"
-        "%[t0] = [%[ip]++];\n\t"
         "LSETUP (1f, 2f) LC1 = %[n];\n"
-        "1: %[t3] = PACK (%[t0].H, %[t2].H) || %[t2] = [%[ip]++] || NOP;\n\t"
-        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || %[t0] = [%[ip]++];\n\t"
-        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[o]++] = %[z] || NOP;\n"
-        "2: [%[o]++] = %[z];\n\t"
+        "1: %[t2] = [%[ip]++];\n\t"
+        "%[t0] = [%[ip]++];\n\t"
         "%[t3] = PACK (%[t0].H, %[t2].H);\n\t"
-        "%[t1] = ABS %[t3] (V) || [%[r]++] = %[t3] || NOP;\n\t"
-        "%[pk] = MAX (%[pk], %[t1]) (V) || [%[o]++] = %[z] || NOP;\n\t"
-        "[%[o]++] = %[z];"
+        "%[t1] = ABS %[t3] (V);\n\t"
+        "[%[r]++] = %[t3];\n\t"
+        "[%[o]++] = %[z];\n\t"
+        "[%[o]++] = %[z];\n"
+        "2: %[pk] = MAX (%[pk], %[t1]) (V);"
         : [t0] "=&d"(t0), [t1] "=&d"(t1), [t2] "=&d"(t2), [t3] "=&d"(t3), [z] "=&d"(z), [pk] "+&d"(pk), [ip] "+b"(ip),
           [r] "+a"(r), [o] "+a"(out)
         : [n] "a"(n)
         : "LC1", "LT1", "LB1", "memory");
+    drain();
     return V(pk);
 #else
     const uint32_t *ip = (const uint32_t *)in;
@@ -5634,18 +5652,23 @@ static inline v2 take_idle(const fract32 *in, uint32_t *r, fract32 *out)
 #endif
 }
 
-/* The peak of both lanes of a block. On the Blackfin two bundles per frame. */
+/* The peak of both lanes of a block. On the Blackfin two instructions a frame, two frames a pass, the next frame's load
+ * beside the abs and none in the loop's last (see drain()). */
 static inline uint32_t peak_of(const v2 *y)
 {
 #if defined(__bfin__)
     uint32_t pk = 0, t0, t1;
     const uint32_t *yp = (const uint32_t *)y;
-    int32_t n = BLOCK - 1;
+    int32_t n = (BLOCK >> 1) - 1;
     __asm__ volatile(
         "%[t0] = [%[y]++];\n\t"
         "LSETUP (1f, 2f) LC1 = %[n];\n"
-        "1: %[t1] = ABS %[t0] (V) || %[t0] = [%[y]++] || NOP;\n"
+        "1: %[t1] = ABS %[t0] (V) || %[t0] = [%[y]++] || NOP;\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V);\n\t"
+        "%[t1] = ABS %[t0] (V) || %[t0] = [%[y]++] || NOP;\n"
         "2: %[pk] = MAX (%[pk], %[t1]) (V);\n\t"
+        "%[t1] = ABS %[t0] (V) || %[t0] = [%[y]++] || NOP;\n\t"
+        "%[pk] = MAX (%[pk], %[t1]) (V);\n\t"
         "%[t1] = ABS %[t0] (V);\n\t"
         "%[pk] = MAX (%[pk], %[t1]) (V);"
         : [t0] "=&d"(t0), [t1] "=&d"(t1), [pk] "+&d"(pk), [y] "+b"(yp)
@@ -5860,7 +5883,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->need = 0;
         s->started = 0;
         if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_DUCKER, 0), 0);
-        __asm__ volatile("" ::: "memory");
+        drain();                                             /* and a call, not an indirect tail jump */
         return;
     }
 
@@ -5997,6 +6020,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     mix_of(&m0, g0, e0r, er, trim, lg[0]);
     mix_of(&m1, g1, er, er, trim, lg[1]);
     output(x, y, out, &m0, &m1, f0, f1r, playing_fx);
+    drain();
 }
 
 OPZ_EXPORTS_FX();
