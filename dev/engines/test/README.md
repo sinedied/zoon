@@ -4,7 +4,7 @@ Engines that exist to test the host, not to play: they are never released or add
 
 | Folder | What it tests |
 |---|---|
-| [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md](../../docs/open-questions.md), "Hardware A/B checklist") |
+| [host_probe](host_probe/README.md) | the hardware A/B's test instrument ([dev/docs/open-questions.md § Hardware A/B checklist](../../docs/open-questions.md#hardware-ab-checklist-host-fidelity)) |
 | [load_probe](load_probe/README.md) | an effect's CPU ceiling on the OP-Z: a load set by its keys (k × 50 cycles per sample) and memory traffic (P2) |
 | [param_probe](param_probe/README.md) | the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md) (a drum engine with plug flag `0x04`) |
 | [rnd_probe](rnd_probe/README.md) | how the OP-Z rounds a tie in an engine's context (`ASTAT`'s `RND_MOD`, Q-Z19): it beeps the answer |

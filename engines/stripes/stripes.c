@@ -34,7 +34,9 @@
  * level's detector, on every other frame (the first one alternating each block); the output (the filter plus
  * Original in the same accumulators, through the knee; during a switch, crossfaded from the dry mix at 16-bit gains).
  * The tweak-derived values are worked out in `init` (in the lab again when a tweak moves). Lines read as silence
- * until written, from 16 bytes of zeros: nothing is ever cleared.
+ * until written, from 16 bytes of zeros: nothing is ever cleared. The filter takes 30 instructions a frame. Only the
+ * switch's crossfade uses 16-bit gains: at Original 0 the output is at most -89 dBFS from the first, 32-bit version's
+ * there, -96 or less elsewhere (measured on version 1's code).
  */
 #include "opz_dsp.h"
 #include "opz_tweak.h"

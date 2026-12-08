@@ -1,7 +1,7 @@
 /*
  * Self-tests of the arpeggiator model (src/arp.c) against the OP-Z's (dev/docs/host.md "Arpeggiator"): each
  * pattern's order, the speeds, the six styles' steps, the range, the note lengths, the first note and the reset,
- * and the grid while the sequencer plays. Exit 1 on a failure.
+ * the grid while the sequencer plays and the project's swing. Exit 1 on a failure.
  */
 #include <stdio.h>
 #include <string.h>

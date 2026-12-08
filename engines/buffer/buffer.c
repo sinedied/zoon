@@ -63,7 +63,9 @@
  * CPU, measured on version 13's code (cycles per sample; README.md has each key's): on the device, simulated + 0.75
  * per distinct 32-byte code line a block runs (its cold code cache), 138-196 in a key's median block, 156-199 in its
  * worst (the RAT 199, the modulation 198; within the FX budget's 200 at the worst); simulated alone (opz cycles) 9.9
- * with no effect, 61-96 a key's mean, 72-114 its worst block.
+ * with no effect, 61-96 a key's mean, 72-114 its worst block. The RAT's filter runs in 16-bit lanes (234 in 32 bits),
+ * the freq shifter's Hilbert pair in 34 cycles. 972 bytes of stack. Pool traffic at key 0, where opz cycles counts it:
+ * 70 accesses to 9 distinct 32-byte lines a block (the tape ring and echo line barely touched).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

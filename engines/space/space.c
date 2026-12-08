@@ -73,8 +73,9 @@
  * or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and
  * keys). On the OP-Z 400 .. 499 (a meter build, version 2). Under TE's fdnreverb (~398), over its reverb (374) at the
  * halo's worst; over zoon's effect budget (150, 200 at the worst). The marks' check adds ~0.5; a rebuild after the OS
- * zeroed the pool takes one block of 140, silent. Pool traffic: ~6,000 accesses to 386 lines (12 KB) a block, 8.6 KB
- * written at most.
+ * zeroed the pool takes one block of 140, silent. Pool traffic at key 10, the costliest: 6,023 accesses to 386
+ * distinct 32-byte lines (12.1 KB) a block, 6,368 to 424 at most, ~2,600 of them to the control record (932 B), the
+ * per-block scratch (2,192 B) and the tables (4,160 B) it keeps there besides its lines. 8.6 KB written at most.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

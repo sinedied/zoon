@@ -6,6 +6,9 @@
  * 64-frame block ws_note / ws_param / ws_track_param / ws_bend for what the player did, ws_block to render, and reads
  * 128 interleaved Q31 values from the returned pointer. Effects read their input from ws_input() (fill it before
  * ws_block). Errors and warnings (the ABI checks) go to a text log: ws_log, ws_log_clear.
+ *
+ * Call the reactor's _initialize first. Of the WASI imports only clock_time_get matters (host timing stats): the
+ * others can be stubs returning ENOSYS (52), as the host prints nothing and reads no file in this build.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -277,8 +280,8 @@ WS_EXPORT("ws_engine_word") uint32_t ws_engine_word(int track, int index)
 }
 
 /* Silence now: every voice of every track freed (no release), the held notes forgotten (the arpeggiator's too), and
- * the OS chain's state
- * (delay and reverb lines, filters, master) cleared, so no tail rings on. The engine's own state is left alone. */
+ * the OS chain's state (delay and reverb lines, filters, master) cleared, so no tail rings on. The engine's own state
+ * (an effect under test's buffer) is left alone. */
 WS_EXPORT("ws_panic") void ws_panic(void)
 {
     for (int t = 0; t < SIM_TRACKS; t++) {
@@ -299,7 +302,8 @@ WS_EXPORT("ws_panic") void ws_panic(void)
     host_fx_engines_restart();   /* the zoon effects on FX1/FX2 start again: no tail either */
 }
 
-/* Pitch bend of any track in cents, -200..200: FX1/FX2's reaches their effect (dist and crush read it). */
+/* Pitch bend of any track in cents, -200..200: FX1/FX2's reaches their effect (delay, reverb, dist and crush read
+ * it). */
 WS_EXPORT("ws_track_bend") void ws_track_bend(int track, int cents)
 {
     if (track >= 0 && track < SIM_TRACKS) g_tracks[track].bend = cents < -200 ? -200 : cents > 200 ? 200 : cents;
@@ -334,8 +338,8 @@ WS_EXPORT("ws_plug_flags") void ws_plug_flags(int flags)
     host_set_plug_flags(flags);
 }
 
-/* The instrument tracks marked for tape (bit n = track n): they feed an effect under test on tape, and its ducker
- * ducks their dry signal and sends (with the chain on). */
+/* The instrument tracks marked for tape (bit n = track n, default all): they feed an effect under test on tape, and
+ * its ducker ducks their dry signal and sends (with the chain on). */
 WS_EXPORT("ws_tape_mask") void ws_tape_mask(int mask)
 {
     s_sc.tape_mask = mask & 0xff;
@@ -401,7 +405,8 @@ WS_EXPORT("ws_fx_engine_mem") int ws_fx_engine_mem(int track)
     return g_mixer.fx_engine[k] && s_fx_loaded[k] ? (int)s_fx[k].mem_request : -1;
 }
 
-/* The 18 bytes a project gives that effect on FX1/FX2 (send/return), or NULL for a plug that is not a model. */
+/* The 18 bytes that effect starts with on FX1/FX2 (a project's, or TE's preset for dist and crush), or NULL for a
+ * plug that is not a model. A pointer: the page reads them into its knobs, and a reset calls ws_fx_model again. */
 WS_EXPORT("ws_fx_model_bytes") const uint8_t *ws_fx_model_bytes(int plug) { return sim_fx_bytes(plug); }
 
 /* FX timing of FX1 (8) or FX2 (9): 0..23, default 5 (3/16). FX1's delay time; FX2's pre-delay (fdn reverb). */

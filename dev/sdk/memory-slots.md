@@ -1,6 +1,6 @@
 # Memory slots
 
-Every engine is linked for one fixed address window, chosen by its `memoryslot`, and only runs there. The OS loads **every** engine listed on the unit at boot, so two engines in one slot overwrite each other and crash the OP-Z, and a slot used once on a unit stays used. This file is zoon's active allocation record: `npm run opz -- new` reads it and appends to it, `opz catalog` checks against it, and `packages/core/src/engine/slots.ts` holds the same slot classes and allocation order as constants (a test keeps them equal). Source parked under `dev/engines/inactive/` has no row here.
+Every engine is linked for one fixed address window, chosen by its `memoryslot`, and only runs there (no relocation). The OS loads **every** engine listed on the unit at boot, so two engines in one slot overwrite each other and crash the OP-Z, and a slot used once on a unit stays used. This file is zoon's active allocation record: `npm run opz -- new` reads it and appends to it, `opz catalog` checks against it, and `packages/core/src/engine/slots.ts` holds the same slot classes and allocation order as constants (a test keeps them equal). Source parked under `dev/engines/inactive/` has no row here.
 
 ## Windows
 
@@ -11,18 +11,20 @@ Every engine is linked for one fixed address window, chosen by its `memoryslot`,
 | 58–89 | 5 KB | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
 | 90–255 | 5 KB, same formula | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
 
-The OS keeps the slot in one byte: 256 and up wrap round to 0–255, and a definition without `memoryslot` lands in slot 0. Everything of an engine (export table, code, constants, data, `.bss`) must fit its window; `opz build` prints how much it uses.
+The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and keeps the slot in one byte [code]: 256 and up wrap round to 0–255, and a definition without `memoryslot` lands in slot 0. Everything of an engine (export table, code, constants, data, `.bss`) must fit its window. `opz build` prints how much it uses.
+
+**One engine per slot, forever** [code]: every engine definition in `plugs.json` loads at boot, alphabetical by path, so of two engines in one slot the later path overwrites the earlier, whose function pointers then jump into foreign code. Removing a plug deletes the plug, not the engine file or its definition, and these orphan definitions still load at every boot ([known-bugs.md](../docs/known-bugs.md) KB-5).
 
 ## Slots that are never ours
 
 | Owner | Slots |
 |---|---|
-| teenage engineering | 4 `ep`; 9 `tapetwo`, 10 `sampleplayergain`, 13 `fm003b`, 16 `saw013a`, 18 `organ`, 27 `analoga`; 59 `chord`, 60 `chorus`, 61 `delay`, 62 `digital`, 66 `reverb`, 68 `synthsampler`, 70 `volt`, 77 `electric`, 78 `dist`, 79 `crush`, 82 `ministringshort`, 83 `cluster`, 88 `chorus2`, 89 `fdnreverb` |
-| nobody | 0 (where a definition without a slot lands); 90–255 (not proven safe on hardware); 256 and up (alias 0–255) |
+| teenage engineering | 4 `ep` · 9 `tapetwo`, 10 `sampleplayergain`, 13 `fm003b`, 16 `saw013a`, 18 `organ`, 27 `analoga` · 59 `chord`, 60 `chorus`, 61 `delay`, 62 `digital`, 66 `reverb`, 68 `synthsampler`, 70 `volt`, 77 `electric`, 78 `dist`, 79 `crush`, 82 `ministringshort`, 83 `cluster`, 88 `chorus2`, 89 `fdnreverb` |
+| nobody | 0 (where a definition without a slot lands), 90–255 (not proven safe on hardware: hardware test H-16, Q-16), 256 and up (alias 0–255) |
 
 ## zoon's range
 
-Every proven slot not owned by teenage engineering, allocated top down in each class. `opz new` takes the 5 KB class first, then 10 KB when it is full; `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
+Every proven slot not owned by teenage engineering, allocated top down in each class. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
 
 | Class | Slots, in allocation order | Count |
 |---|---|---|
@@ -30,11 +32,11 @@ Every proven slot not owned by teenage engineering, allocated top down in each c
 | 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8 | 44 |
 | 50 KB | 7, 6, 5, 3, 2, 1 | 6 |
 
-That is 68 engine windows. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them; aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
+That is 68 engine windows. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them (H-16). Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 ## Allocations
 
-One row per reserved zoon engine identity, added by `opz new` in the same change that adds the engine. Removing source that was never installed can release its repository allocation: move that source to `dev/engines/inactive/` and remove its row. Removing an engine that was ever installed on a unit does not free that unit's slot: mark the row `retired` instead. Status: `scaffolded` (active, not released yet), `released` (in the catalog; an installed engine keeps the plug id `opz new` gave it), `test` (a test engine in [dev/engines/test](../engines/test/README.md): the shared probe identity, never released), `retired`.
+One row per reserved zoon engine identity, added by `opz new` in the same change that adds the engine. Removing source that was never installed can release its repository allocation: move that source to `dev/engines/inactive/` and remove its row. Removing an engine that was ever installed on a unit does not free that unit's slot: mark the row `retired` instead. Status (`opz new` writes `scaffolded`, `opz release` `released`): `scaffolded` (active, not released yet: `in development` or `experimental` in the status table of [engines/README.md](../../engines/README.md#status)), `released` (in the catalog, and an installed engine keeps the plug id `opz new` gave it), `test` (a test engine in [dev/engines/test](../engines/test/README.md): the shared probe identity, never released), `retired`.
 
 | Slot | Class | Engine | Plug id | Kind | Status |
 |---|---|---|---|---|---|

@@ -4,7 +4,7 @@
  * An engine is a freestanding C module linked into a fixed memory slot. The OS looks up five functions by name in
  * the export table at the slot base and calls them from its audio path: 44.1 kHz, 64-frame blocks of interleaved
  * stereo Q31. The same header compiles for the Blackfin (bfin-elf-gcc, __bfin__) and for the host simulator
- * (dev/sim); its fixed-point helpers give the same bits on both. The ABI in prose: dev/sdk/README.md.
+ * (dev/sim): its fixed-point helpers give the same bits on both. The ABI in prose: dev/docs/engines.md.
  *
  * GPL-3.0-or-later licence. Our own description of the interface; no teenage engineering code.
  */

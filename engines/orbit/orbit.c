@@ -51,10 +51,11 @@
  * CPU (`opz cycles`, measured on version 7's code; cycles per sample steady / with feedback, then the worst block: a
  * fade, the gain or the level moving the mix): off 17; chorus and vibrato 80, worst 88; doubler and wide chorus 131,
  * worst 131; ensemble and chorale 162, worst 181; flangers 78 / 124, worst 132; through-zero 90 / 128, worst 148;
- * phaser 2 92 / 144, worst 154; phaser 4 and the high phaser 150 / 181, worst 181. Drifting, 2-3 more (the drifting
- * ensemble's worst block 184); retrig and gate about the same. The 3-voice types and the 4-stage phasers pass the
- * effect target of 150 (tight); every block stays under 185, below the 200 limit. Phaser 4's steady cost rose 128 ->
- * 150 in version 6 (GCC's registers): the variant that keeps every block lowest.
+ * phaser 2 92 / 144, worst 154; phaser 4 and the high phaser 150 / 181, worst 181. Drifting, 2-3 more: the drifting
+ * ensemble's worst block 184, the drifting phaser 4's 185 (key 23, the knobs moving), the highest. Retrig and gate
+ * about the same. The 3-voice types and the 4-stage phasers pass the effect target of 150 (tight), the worst block
+ * (185) stays below the 200 limit. Phaser 4's steady cost rose 128 -> 150 in version 6 (GCC's registers): the variant
+ * that keeps every block lowest. Pool traffic at key 23: 1,408 accesses to 18 distinct 32-byte lines (0.6 KB) a block.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"

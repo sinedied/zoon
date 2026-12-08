@@ -1,6 +1,6 @@
 /*
  * driver.c — the device bench: one engine's Blackfin build run bare-metal in the GNU Blackfin simulator
- * (bfin-elf-run) for `opz crashcheck` and `opz cycles` (dev/sim/README.md, "Device bench").
+ * (bfin-elf-run) for `opz crashcheck` and `opz cycles` (dev/sim/README.md, "The device bench").
  *
  * `opz` generates bench.h (the cases, the engine's layout, the OS tables) and image.c (the engine's slot image, byte
  * for byte at the slot base). Like the OS, the driver finds the entry points through the export table at the slot

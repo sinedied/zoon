@@ -3,8 +3,9 @@
  *
  *   opzsim -e build/sim/NAME.dylib [-o out.wav] [-j report.json] [--track NAME] scenario.scn
  *
- * Exit codes: 0 ok, 1 usage or I/O, 2 engine refused (exports, initModule), 3 an expectation failed,
- * 4 an ABI rule was broken or the engine crashed (and warnings with --werror). dev/sim/README.md.
+ * Exit codes: 0 ok, 1 usage, I/O or scenario error, 2 engine refused (a missing export, render and renderFX both or
+ * neither, initModule returned 0), 3 an expectation failed, 4 an ABI rule was broken or the engine crashed (and
+ * warnings with --werror). -j writes the levels, expectations, errors and warnings as JSON. dev/sim/README.md.
  */
 #include <signal.h>
 #include <stdarg.h>

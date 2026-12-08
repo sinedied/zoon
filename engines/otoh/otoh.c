@@ -39,10 +39,10 @@
  * every block, level, pan and velocity applied here (opz_voice_gains). The hot loops are Blackfin asm, each with its C
  * twin (the same bits: compare the outHash with OTOH_NO_ASM); the C renders the goldens.
  *
- * The bytes each play mode reaches the engine with and the octave pages come from reading the OS's code, not from an
- * OP-Z: if a mode does nothing on a unit, retrig is what plays. Engines don't see the swing: on a swung step a reversed
- * kick's click lands a few ms off it. The slot is nearly full (50,704 of 51,200 bytes at version 13), and so is the
- * voice state (280 of 280 bytes: the compressor's window took the last ones).
+ * The gate and loop play modes and the octave pages -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each mode
+ * reaches the engine with come from reading the OS's code (not recorded on a unit). Engines don't see the swing: on a
+ * swung step a reversed kick's click lands a few ms off it. The slot is nearly full (50,704 of 51,200 bytes at version
+ * 13), and so is the voice state (280 of 280 bytes: the compressor's window took the last ones).
  *
  * Against the 808 (measured at every knob mark and three accent levels): BD's pitch within 0.5 Hz of its sigh, its
  * decays within 2-6 %; SD within the 808's own spread (12 noise takes) on 89 of 90 settings; toms and congas: levels

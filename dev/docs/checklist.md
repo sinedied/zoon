@@ -36,8 +36,8 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 - [ ] The drum routes left with `param_probe` ([#8](open-questions.md#8-extra-parameter-routes-param_probe)): the portamento step component, velocity, the filter page, the track, the LFO on pitch and on a remapped knob, the sequencer clock, notes past octave +2 (Q-35). The play modes and octave pages −1…+2 work (`otoh`, `nioh`) [proven 2026-12-07].
 - [ ] Memory slots 90–255: a probe engine with an audible canary in slots 90 and 255 (Q-16).
 - [ ] A fresh project's mixer levels, and which control writes the master's bytes 14/15 (Q-Z7).
-- [ ] The hardware A/B of the simulator against the OP-Z, 12 items ([open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity): Q-Z1–Q-Z7, Q-Z13, Q-Z15), and the arpeggiator by ear (Q-Z10–Q-Z12).
-- [ ] Each new tape effect ([#6](open-questions.md#6-tape-becomes-an-fx-h-r2-proven-with-gater-2026-12-02-run-it-for-each-new-tape-effect-then-per-project)) and master effect ([#9](open-questions.md#9-an-effect-on-master-h-r1-proven-with-push-v1-2026-11-24-run-it-for-each-new-master-effect)) gets its procedure once.
+- [ ] The hardware A/B of the simulator against the OP-Z, 13 items ([open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity): Q-Z1–Q-Z7, Q-Z13, Q-Z15), the arpeggiator by ear among them (item 13: Q-Z10–Q-Z12).
+- [ ] Each new tape effect ([its check](../../.agents/skills/opz-engine/references/kinds.md#tape-effect-hardware-check)) and master effect ([its check](../../.agents/skills/opz-engine/references/kinds.md#master-effect-hardware-check)) gets its procedure once.
 
 ## Custom firmware (spare unit only)
 

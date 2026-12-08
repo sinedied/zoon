@@ -11,7 +11,8 @@
 #
 # Idempotent: every finished step leaves a stamp in the work folder and an installed tool is detected, so re-running
 # only does what is missing. Release tarballs are checked against the SHA-256 below before use.
-# Needs Homebrew (gmp, mpfr, libmpc, isl), curl, a C/C++ compiler (Xcode command line tools). About 10-20 minutes.
+# Needs Homebrew (gmp, mpfr, libmpc, isl), curl, a C/C++ compiler (Xcode command line tools). Build time and the
+# simulator fixes: dev/toolchain/README.md.
 set -euo pipefail
 
 BINUTILS_VERSION=2.47

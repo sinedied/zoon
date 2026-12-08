@@ -1,8 +1,9 @@
 /*
  * Self-tests of the track LFO model (src/lfo.c) for the note-triggered shapes (dev/docs/host.md "LFO"): the one-shot
- * "saw (single)" is one linear fall of the parameter word over one LFO period that then holds the knob's value;
- * a voice start restarts it (and bell, triangle, square, saw and random), a block does not; bell is the sine wave
- * and the triggered saw the free saw, restarted at each note. Exit 1 on a failure.
+ * "saw (single)" is one linear fall of the parameter word over one LFO period that then holds the knob's value. A
+ * voice start restarts it (and bell, triangle, square, saw and random), a block does not. Bell is the sine wave and
+ * the triggered saw the free saw, restarted at each note, and random draws a level at its first evaluation. Exit 1 on
+ * a failure.
  */
 #include <math.h>
 #include <stdio.h>

@@ -26,7 +26,7 @@
  *     int32_t hz = opz_table(KIT, key, HZ);              // table "kit", column "hz"; OPZ_TABLE_KIT_ROWS rows
  *     int32_t v = opz_table_at(KIT, key, OPZ_COL_KIT_HZ); // the same with the column as a number (a loop)
  *
- *   - on the OP-Z and in opzsim a constant array (int16_t when every column's range fits, else int32_t) in the slot;
+ *   - on the OP-Z and in opzsim a constant array in the slot (int8_t or int16_t when every column fits, else int32_t);
  *   - in the lab a live table the page edits (ws_table), like the tweaks.
  * The row is not checked: keep it below OPZ_TABLE_<NAME>_ROWS (render() can run while onNoteOn is half done). Read
  * tables per note or per block, as tweaks.

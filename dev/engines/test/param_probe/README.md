@@ -1,6 +1,6 @@
 # param_probe
 
-A test drum engine for the extra-parameter routes of [the opz-engine skill](../../../.agents/skills/opz-engine/references/extra-params.md): each hit plays a short click, then a tone whose pitch reads the value of one source, so you can hear (or measure with a tuner) what an engine receives on a drum track. Not a musical engine: a test engine in `dev/engines/test`, using the shared probe identity (name `host_probe`, plug id 62901, slot 58, [README](../README.md)), so installing it replaces `host_probe` and installing `host_probe` later replaces it. Plug flag `0x04` (the engine owns filter and resonance), to test that flag too.
+A test drum engine for the extra-parameter routes of [the opz-engine skill](../../../../.agents/skills/opz-engine/references/extra-params.md): each hit plays a short click, then a tone whose pitch reads the value of one source, so you can hear (or measure with a tuner) what an engine receives on a drum track. Not a musical engine: a test engine in `dev/engines/test`, using the shared probe identity (name `host_probe`, plug id 62901, slot 58, [README](../README.md)), so installing it replaces `host_probe` and installing `host_probe` later replaces it. Plug flag `0x04` (the engine owns filter and resonance), to test that flag too.
 
 **Reading the tone:** `f = 110 Hz × 2^(byte / 48)`, 4 bytes a semitone: byte 0 = 110 Hz (A2), 48 = 220 Hz (A3), 96 = 440 Hz (A4), 144 = 880 Hz, 192 = 1.76 kHz, 255 = 4.4 kHz. A tuner's note gives the byte: `byte = 4 × (semitones above A2)`.
 
@@ -19,7 +19,7 @@ A test drum engine for the extra-parameter routes of [the opz-engine skill](../.
 | 11 (D♯) | `init`'s `arg2` (sample-pack id) | 0 without a pack, else 192 |
 | 12 (E) | attack word, `params[2]` (the LFO's attack target) | the byte |
 
-Fixed envelope: 1.5 ms attack, 2 s hold, 0.2 s fall. Level, pan and velocity apply as usual; P1, P2 and the other knobs do nothing. Never calls `getPresetData` or `getSample`. The hardware steps are in [dev/docs/open-questions.md](../../../docs/open-questions.md#8-extra-parameter-routes-param_probe).
+Fixed envelope: 1.5 ms attack, 2 s hold, 0.2 s fall. Level, pan and velocity apply as usual; P1, P2 and the other knobs do nothing. Never calls `getPresetData` or `getSample`. The hardware steps are in [dev/docs/open-questions.md](../../../docs/open-questions.md#8-extra-parameter-routes-param_probe). Results so far: key 1 [proven 2026-12-05, v8]. The routes of keys 2, 4 and 5 (play modes, octave pages −1…+2) work in `otoh` and `nioh` [proven 2026-12-07], their bytes not recorded.
 
 | | |
 |---|---|

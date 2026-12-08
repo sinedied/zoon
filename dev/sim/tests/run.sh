@@ -1,6 +1,7 @@
 #!/bin/sh
 # opzsim self-tests (make -C dev/sim test): every fixture engine must get the answer listed here, and every SDK
-# template scenario must pass and render its golden hash (dev/sdk/templates/*/tests/golden/).
+# template scenario must pass and render its golden hash (dev/sdk/templates/*/tests/golden/). Each fixture's, scenario's
+# and model test's first comment says what it checks.
 B=${1:-build}
 SIM="$B/opzsim"
 OUT="$B/test"

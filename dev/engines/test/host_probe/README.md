@@ -1,6 +1,6 @@
 # host_probe
 
-A test instrument for the hardware A/B between an OP-Z and zoon's simulator: a sine with TE's level, pan and velocity gains, the same sine ignoring level and pan, a per-voice memory canary, and white noise. Not a musical engine: a test engine in `dev/engines/test` with the shared probe identity (plug id 62901, slot 58: [../README.md](../README.md)), never in the app's release catalog. Install it only on a spare project, for `opz ab` (dev/docs/open-questions.md, "Hardware A/B checklist"); another test engine replaces it (after `param_probe`, give it version 3).
+A test instrument for the hardware A/B between an OP-Z and zoon's simulator: a sine with TE's level, pan and velocity gains, the same sine ignoring level and pan, a per-voice memory canary, and white noise. Not a musical engine: a test engine in `dev/engines/test` with the shared probe identity (plug id 62901, slot 58: [../README.md](../README.md)), never in the app's release catalog. Install it only on a spare project, for `opz ab` ([dev/docs/open-questions.md § Hardware A/B checklist](../../../docs/open-questions.md#hardware-ab-checklist-host-fidelity)). Another test engine replaces it, and installing it again needs the next version ([../README.md](../README.md)).
 
 | P1 (latched at note-on) | Mode | Sound |
 |---|---|---|

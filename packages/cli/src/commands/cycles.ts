@@ -317,7 +317,7 @@ function binary(values: {
   return r.crash || rep.verdict === "over" ? EXIT.failed : EXIT.ok;
 }
 
-/** What zoon's effects that played on an OP-Z make at most, per block (dev/docs/cpu.md § Memory). */
+/** What zoon's effects that played on an OP-Z make at most, per block (dev/docs/cpu.md § Effects' memory). */
 export const POOL_PROVEN = { accesses: 1500, lines: 32 } as const;
 
 /** Whether one block writes more than POOL_WRITE_MAX bytes to the pool (`opz cycles` fails). */

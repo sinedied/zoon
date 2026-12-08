@@ -22,8 +22,10 @@
  *
  * CPU (`opz cycles`, measured on version 5's code): 98 cycles per sample steady, 108 at the worst block (a full-scale
  * input and every tweak value included), 1.1 at P1 0: under TE's chorus's 116. Per block 256 reads and 256 writes to
- * its 8 KB of lines in the pool, about 33 distinct 32-byte lines (the chorus makes 576 accesses to about 45). In the
- * lab, moving `size` restarts the lines: Space drops out for up to 11 ms.
+ * its 8 KB of lines in the pool, about 33 distinct 32-byte lines at Size 35 %, the default (the chorus makes 576
+ * accesses to about 45). Its products are 16 x 16 less the low halves', within a unit of the full product: at most
+ * -140 dBFS from the first, 32 x 32 version (measured on version 1's code). In the lab, moving `size` restarts the
+ * lines: Space drops out for up to 11 ms.
  */
 #include "opz_dsp.h"
 #include "opz_tweak.h"

@@ -73,7 +73,8 @@ static fract32 q31(double x)
     return (fract32)(int64_t)(v + (v >= 0 ? 0.5 : -0.5));
 }
 
-/* ---- shared tables (device formats; formulas from dev/sdk/README.md) ------------------------------------------ */
+/* ---- shared tables (device formats, from the formulas below: dev/docs/host.md "Envelope" and "The instrument track
+ * after the engine" describe the OS's, dev/docs/engines.md "Callbacks" their layout) ------------------------------ */
 
 static fract32 s_klp[OPZ_KLP_LEN];
 static fract32 s_sine[OPZ_SINE_LEN + 1];

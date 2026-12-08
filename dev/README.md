@@ -24,7 +24,7 @@ npm run opz -- --help  # the dev CLI
 Engine work needs two more toolchains:
 
 - **WebAssembly** for the lab, the engines page's player and `opz catalog`: clang with WebAssembly support, `brew install llvm lld wasi-libc wasi-runtimes` on macOS ([sim/README.md](sim/README.md#building)).
-- **Blackfin** for device builds, `crashcheck` and `cycles`: [toolchain/setup.sh](toolchain/setup.sh) builds it into `~/opt/bfin-elf` (about 6 minutes).
+- **Blackfin** for device builds, `crashcheck` and `cycles`: `dev/toolchain/setup.sh` builds it into `~/opt/bfin-elf` ([toolchain/README.md](toolchain/README.md)).
 
 ## Layout
 
@@ -55,7 +55,7 @@ npm run opz -- cycles engines/wobble       # CPU against the OP-Z's budget
 npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && npm run opz -- catalog engines/wobble
 ```
 
-`opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`) and its engines badge's count (a test fails when either is stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The ABI and the workflow are in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
+`opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`) and its engines badge's count (a test fails when either is stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The engine ABI is in [docs/engines.md](docs/engines.md), the SDK's headers and helpers in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run lab` opens the [lab](../packages/lab/README.md): the engine's C and zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters ([sdk/README.md](sdk/README.md#tweaks)) get live sliders there and become constants on the device.
 

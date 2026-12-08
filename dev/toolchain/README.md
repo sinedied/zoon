@@ -1,25 +1,25 @@
 # Blackfin toolchain
 
-`setup.sh` builds the GNU cross toolchain that turns an engine into an OP-Z binary, and the instruction-set simulator that `opz crashcheck` and `opz cycles` run it in. Everything else in the dev kit (the host simulator, `opz sim`, `golden`, `check` without the device step) works without it; `build`, `crashcheck` and `cycles` exit with code 3 and point here when it is missing.
+`setup.sh` builds the GNU cross toolchain that turns an engine into an OP-Z binary, and the instruction-set simulator that `opz crashcheck` and `opz cycles` run it in. Everything else in the dev kit (the host simulator, `opz sim`, `golden`, `check` without the device step) works without it. `build`, `crashcheck` and `cycles` exit with code 3 and point here when it is missing.
 
 ```bash
-dev/toolchain/setup.sh          # about 10 minutes on an M-series Mac; ~/opt/bfin-elf
+dev/toolchain/setup.sh          # into ~/opt/bfin-elf
 dev/toolchain/setup.sh --help   # --prefix DIR, --work DIR, --jobs N, --clean
 ```
 
-The commands look for it in `--toolchain DIR`, then `$OPZ_BFIN_TOOLCHAIN`, then `~/opt/bfin-elf`.
+It takes about 6 minutes on an Apple Silicon Mac, up to 20 on slower machines. The commands look for the toolchain in `--toolchain DIR`, then `$OPZ_BFIN_TOOLCHAIN`, then `~/opt/bfin-elf`.
 
-| Package | Version | SHA-256 of the release tarball (ftp.gnu.org, checked by the script) |
-|---|---|---|
-| binutils | 2.47 | `154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff` |
-| GCC | 15.3.0, C only, with `libgcc` | `fa59c1beef8995f27c4d71c1df227587189315d3e6faff1bb4306e61b0c530eb` |
-| GDB (only `sim/`: `bfin-elf-run`) | 18.1 | `cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f` |
-
-It needs Homebrew's `gmp`, `mpfr`, `libmpc` and `isl` (installed if missing), `curl` and the Xcode command line tools. It is idempotent: an installed tool of the right version is kept, downloads are reused once their hash matches. Sources and builds go to `~/.cache/zoon/toolchain` (no spaces allowed in that path or the prefix: GNU's sub-configures break on them).
+It builds binutils, GCC (C only, with `libgcc`) and GDB's simulator (only `sim/`: `bfin-elf-run`) from the ftp.gnu.org release tarballs: their versions and the SHA-256 each tarball is checked against are the constants at the top of [setup.sh](setup.sh), and so are the configure options. It needs Homebrew's `gmp`, `mpfr`, `libmpc` and `isl` (installed if missing), `curl` and the Xcode command line tools. It is idempotent: an installed tool of the right version is kept, downloads are reused once their hash matches. Sources and builds go to `~/.cache/zoon/toolchain` (no spaces allowed in that path or the prefix: GNU's sub-configures break on them). It ends by printing the three versions: `bfin-elf-run --version` reads "GNU simulator (SIM) 18.1". With both fixes below, the simulator's own Blackfin testsuite gives 617 pass, 0 fail.
 
 Two fixes to the GDB 18.1 simulator, applied by the script, are needed on macOS/arm64:
 
-1. `SIGNEXTEND` in `sim/bfin/bfin-sim.c` shifts a 32-bit value by `sizeof (long) * 8 - n`, which is undefined for 64-bit `long`; clang on arm64 then decodes every signed immediate wrong and programs never exit. It is rewritten to shift a 32-bit value by `32 - n`.
-2. The `stamp-modules` rule in `sim/Makefile.in` uses `{s/…/\1/;p}`, which BSD sed rejects silently, leaving the simulator without its modules (no traces, no devices, crashes in `--environment operating`). It becomes `p;}`.
+1. `SIGNEXTEND` in `sim/bfin/bfin-sim.c` shifts a 32-bit value by `sizeof (long) * 8 - n`, which is undefined for 64-bit `long`: clang on arm64 then decodes every signed immediate wrong and programs never exit. It is rewritten to shift a 32-bit value by `32 - n`: `((bs32) ((bu32) (v) << (32 - (n))) >> (32 - (n)))`.
+2. The `stamp-modules` rule uses `{s/…/\1/;p}`, which BSD sed rejects silently, leaving `sim/bfin/modules.c` empty: the simulator then has no modules (no traces, no devices, a crash in `--environment operating`). It becomes `p;}`, in `sim/Makefile.in` before configure (the script) or in `sim/Makefile` after it (by hand).
 
-Target notes: engines build with `-mcpu=bf592-none` (the classic Blackfin ISA, without silicon-anomaly workarounds; the OP-Z's BF70x runs it), freestanding, linked with `libgcc` only. The C ABI passes arguments 1–3 in R0–R2 and the rest on the stack, keeps R4–R7, P3–P5 and FP callee-saved, and prefixes C symbols with `_` (the OS finds functions by the export table's strings, so that does not matter). In `bfin-elf-run` a program exits and writes through the libgloss system calls (`EXCPT 0`), and `CYCLES` counts only while `SYSCFG.CCEN` is set: `dev/sim/device/crt0.S` does both. The simulator counts one cycle per instruction, plus fixed extra cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit multiplies (dev/sim/README.md § The device bench).
+## Code generation
+
+- Flags (`BFIN_CFLAGS` in [packages/cli/src/engine/device.ts](../../packages/cli/src/engine/device.ts)): `-mcpu=bf592-none -O2 -ffreestanding -fno-builtin`, linked `-nostdlib` with `libgcc` only. `bf592-none` is the classic Blackfin ISA without silicon-anomaly workarounds: GCC has no BF70x entry, and the OP-Z's BF70x (Blackfin+) runs the classic ISA.
+- Prefer the `__builtin_bfin_*` fractional operations (the SDK's `opz_*` helpers wrap them): a plain `(int64_t)a * b >> 31` calls `___muldi3` (tens of cycles), and a 64-bit division pulls ~1.2 KB of `___divdi3` into the slot.
+- Calling convention, GCC's matching TE's engines [proven, Q-01]: arguments 1–3 in R0–R2, the rest on the stack (`SP+0x0C`…), the result in R0, R4–R7, P3–P5 and FP callee-saved, C symbols prefixed with `_` (the OS finds functions by the export table's strings, so that does not matter).
+- TE's engines use the Blackfin+ 32×32 multiply (`Rd = Ra * Rb (T)`), which GCC doesn't emit and the GNU simulator doesn't run. A simulator patched for it gave −7…35 % cycles on engines built to use it [num], never run on a device (Q-47): zoon's builds don't use it.
+- In `bfin-elf-run` a program exits and writes through the libgloss system calls (`EXCPT 0`, `P0` = the call: 1 exit, 5 write), and `CYCLES` counts only while `SYSCFG.CCEN` is set: `dev/sim/device/crt0.S` does both. The simulator counts one cycle per instruction, plus fixed extra cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit multiplies ([dev/sim/README.md § The device bench](../sim/README.md#the-device-bench)).

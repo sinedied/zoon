@@ -2,7 +2,7 @@
  * OP-Z `.engine` files: ADI LDR boot streams of 16-byte block headers. Pack a linked Blackfin ELF into one, and verify
  * one the way the OP-Z OS loader does before an install. Pure TS (no Node APIs): the app uses it too.
  *
- * Stream layout (dev/sdk/README.md, "Engine file"):
+ * Stream layout (dev/docs/engines.md, "File format and loader"):
  *
  *   FIRST|IGNORE  0x11a00000  count 0   argument = offset of the FINAL header
  *   data blocks   in the slot window    (export table at the slot base, then code, constants, data)

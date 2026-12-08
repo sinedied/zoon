@@ -9,8 +9,8 @@ What zoon developers (humans and agents) must know about the teenage engineering
 | [device.md](device.md) | touch anything: processors, tracks, storage, boot modes, hidden text commands, the live log over USB (`opz log`), the recovery ladder |
 | [protocol.md](protocol.md) | send a byte over MIDI: SysEx framing, Bluetooth, the file service (read, write, sync jobs, `patch.json`), StateSync, TE's internal `$66` channel |
 | [content.md](content.md) | read or write device data: plugs, slots, flags, presets, samples, the content-mode disk, the project file format |
-| [engines.md](engines.md) | write or install an engine: ABI, memory slots, loader, CPU budget, toolchain, build pipeline |
-| [cpu.md](cpu.md) | size an engine's CPU: the audio path's budget and what TE's and zoon's engines cost (tape, effects, instruments) |
+| [engines.md](engines.md) | write or install an engine: the ABI (file format and loader, entry points, callbacks, rules), memory slots |
+| [cpu.md](cpu.md) | size an engine's CPU: every budget, how costs are measured, what TE's engines cost (tape, effects, master, instruments) |
 | [host.md](host.md) | write an engine's DSP or model the OP-Z: zoon's reading of what the OS does with the 18 parameters (envelope, LFO, filter, mixer, FX, tape, master) and the engine contract |
 | [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md) (opz-engine skill) | want more than P1 and P2: every route to an extra parameter on stock firmware, per engine kind, and its evidence |
 | [firmware.md](firmware.md) | open a `.zfw`, the update-mode console or a CFW idea, or dump **your own** firmware (`opz firmware`) |

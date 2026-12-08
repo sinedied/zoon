@@ -93,7 +93,7 @@ npm run lab                             # play it, rebuilt on every save
 npm run opz -- sim engines/wobble       # render its test scenarios
 ```
 
-Setup, toolchains and the whole workflow are in the [developer guide](dev/README.md), the ABI in the [SDK](dev/sdk/README.md), and what zoon knows about the OP-Z in the [docs](dev/docs/README.md).
+Setup, toolchains and the whole workflow are in the [developer guide](dev/README.md), the engine ABI in [dev/docs/engines.md](dev/docs/engines.md) and the SDK in [dev/sdk](dev/sdk/README.md), and what zoon knows about the OP-Z in the [docs](dev/docs/README.md).
 
 ## Supporting zoon
 

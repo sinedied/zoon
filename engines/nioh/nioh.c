@@ -39,9 +39,10 @@
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). BD at level 200, velocity 100: about -15 dBFS.
  *
- * The bytes each play mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and which note-offs
- * reach a drum engine come from reading the OS's code, not from an OP-Z: if a mode does nothing on a unit, retrig is
- * what plays. Engines don't see the swing: on a swung step a reversed kick's click lands a few ms off it.
+ * The gate and loop play modes and the octave presses -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each
+ * mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and whether a drum engine gets the
+ * note-off or only the gate byte come from reading the OS's code (not recorded on a unit). Engines don't see the
+ * swing: on a swung step a reversed kick's click lands a few ms off it.
  *
  * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
  * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays

@@ -38,8 +38,8 @@
  * CPU (`opz cycles`, measured on version 3's code): 101 cycles per sample steady, 116 at the worst block (Wear
  * jumping), 117 at the costliest tweak values (Wow at 1 %, Flutter at 0, or the crackle's extremes), a full-scale
  * input included; 1.2 at P1 0. Up to 1 over TE's chorus's 116: within the 120 agreed for vinyl. The per-block C is
- * built for size (Os, an out-of-line multiply) so the engine fits its 5 KB slot. 880 bytes of stack; the pool holds
- * the 2 KB line and the crackle's 264-byte block.
+ * built for size (Os, an out-of-line multiply) so the engine fits its 5 KB slot. 880 bytes of stack. The pool holds
+ * the 2 KB line and the crackle's 264-byte block: 321 accesses to 19 distinct 32-byte lines a block, 449 to 31 at most.
  */
 #include "opz_dsp.h"
 #include "opz_tweak.h"

@@ -15,7 +15,7 @@
  * resonant state-variable filter too (about 60 cycles more); never read the filter knobs (params 8/9) unless the plug
  * has flag 0x04: they are the OS's track filter.
  *
- * Ground rules (the Blackfin has no FPU and there is no libc; dev/sdk/README.md has all of them):
+ * Ground rules (the Blackfin has no FPU and there is no libc: dev/docs/engines.md § Rules has all of them):
  *   - integers only: audio and gains are Q31 (fract32, 0x7fffffff = +1.0), phases and pitch are Q32 turns;
  *   - per sample, use the opz_* helpers (opz_mul_q31, opz_add_q31, ...): one or a few Blackfin instructions each,
  *     where (int64_t)a * b becomes a slow library call; no division per sample;

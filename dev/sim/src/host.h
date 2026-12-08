@@ -268,7 +268,7 @@ extern HostContract g_contract;
 /* e: the engine under test; source: an instrument that plays the instrument tracks when e is an effect (or NULL). */
 int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add);
 void host_event(const Scenario *sc, const SimEvent *ev);
-void host_set_param(int track, int index, int byte);
+void host_set_param(int track, int index, int byte); /* a byte of any track (FX1 8, FX2 9, master 11...), smoothed */
 /* One block into l/r (zeroed by the caller; an effect's input when sc->input is IN_EXTERNAL). With the chain on,
  * l/r is the OP-Z's output after the master stage; else the engine's tracks summed (or the effect's output). */
 void host_block(const Scenario *sc, int64_t t0, fract32 *l, fract32 *r);
