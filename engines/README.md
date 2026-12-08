@@ -23,7 +23,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `bonze` | synth | released | 125–146 per voice by mode, 168 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
 | `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163 |
 | `shon` | synth | in development | |
-| `space` | fx | released | 236–314 steady by key and knobs, worst block 391 |
+| `space` | fx | released | 240–318 steady by key and knobs, worst block 395 |
 | `buffer` | tape fx | experimental | |
 | `push` | master fx | released | 96 steady, worst block 112 (a full-scale input, the plug selected again while playing), 1.7 at P1 0: under the chorus's 116 |
 | `nioh` | drum | released | 75–122 per voice by sound (Release 255, the crunch drive), worst block 161 (the rim); the soak's costliest render 196 |

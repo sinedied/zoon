@@ -1,5 +1,6 @@
 # space changelog
 
+- **12**: no freeze from its memory loops (the cause of buffer's freezes). Same sound.
 - **11**: no more reboot after a double STOP press (the OS clearing the effects' memory).
 - **10**: no more hang on FX2: its memory is cleared when the plug loads.
 - **9**: the timing key's LED stays lit: every note on the track sets it.

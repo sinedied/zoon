@@ -64,18 +64,21 @@
  * tank, 16 x 16 and 32 x 16 multiplies), coefficients per 64-frame block, the stages run per block, the LFOs per
  * block ramped across it, the pool cleared in init (as TE's fdnreverb), sleep without clearing. The
  * steady loops are Blackfin asm (parallel issue, software pipelined), each with a C reference that gives the same
- * bits (the simulator and the WASM build run the C). The slot is full (44 bytes free at version 11): the tone's
- * tables have 33 points (within 0.2 % of 65-point curves), the rarely run code is compiled for size and the lines'
- * lengths are a table.
+ * bits (the simulator and the WASM build run the C). The loops that write the pool put no other memory access beside
+ * a store, a CSYNC after them and at the end of renderFX (version 12, dev/docs/open-questions.md, Q-buffer). The slot
+ * is full (44 bytes free at version 12): the tone's tables have 33 points (within 0.2 % of 65-point curves), the rarely
+ * run code is compiled for size and the lines' lengths are a table.
  *
- * CPU (`opz cycles`, measured on version 11's code, every key): settled, plain, 236 cycles per sample at P1 0, 289 at
- * P1 255 with the echoes (keys 0 .. 2 of a bank), 238 without; the grit +7, the halo +18: 314 at the most. While space
- * or blur move ~335 (358 with the halo), 360 at the worst block (391 with the halo; 373 on a random walk of P1, P2 and
- * keys). On the OP-Z 400 .. 499 (a meter build, version 2). Under TE's fdnreverb (~398), over its reverb (374) at the
- * halo's worst; over zoon's effect budget (150, 200 at the worst). The marks' check adds ~0.5; a rebuild after the OS
- * zeroed the pool takes one block of 140, silent. Pool traffic at key 10, the costliest: 6,023 accesses to 386
- * distinct 32-byte lines (12.1 KB) a block, 6,368 to 424 at most, ~2,600 of them to the control record (932 B), the
- * per-block scratch (2,192 B) and the tables (4,160 B) it keeps there besides its lines. 8.6 KB written at most.
+ * CPU (`opz cycles`, measured on version 12's code, every key): settled, plain, 240 cycles per sample at P1 0, 293 at
+ * P1 255 with the echoes (keys 0 .. 2 of a bank), 242 without; the grit +8, the halo +18: 318 at the most. While space
+ * or blur move ~339 (362 with the halo), 365 at the worst block (395 with the halo; 379 on a random walk of P1, P2 and
+ * keys). Version 12's store rule and CSYNCs cost +3.8 of these (the diffuser's steps a sixth bundle a frame +2, the
+ * grit's hold an eleventh +0.6, the CSYNCs ~1.8). On the OP-Z 400 .. 499 (a meter build, version 2). Under TE's
+ * fdnreverb (~398), over its reverb (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). The
+ * marks' check adds ~0.5; a rebuild after the OS zeroed the pool takes one block of 140, silent. Pool traffic at key
+ * 10, the costliest: 6,023 accesses to 386 distinct 32-byte lines (12.1 KB) a block, 6,368 to 424 at most, ~2,600 of
+ * them to the control record (932 B), the per-block scratch (2,192 B) and the tables (4,160 B) it keeps there besides
+ * its lines. 8.6 KB written at most.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -781,7 +784,8 @@ static __attribute__((noinline)) int32_t stage_write(Ctl *c, const fract32 *in)
 #if SPACE_ASM
 /* 3 bundles per frame: A x and B z for both sides on the dual MAC (fractional: x 2), then + 2 x 16383 and both
  * halves out truncated (bits 31 .. 16); z is the frame before x (the runs are contiguous), the first frame's from the
- * state. Reads two frames past the runs (unused, inside their lines' guards). */
+ * state. Reads a frame past the runs (unused, inside their lines' guards). The store into the scratch (the pool, in
+ * DDR) goes alone in its bundle, a CSYNC after the loop (dev/docs/open-questions.md, Q-buffer). */
 void space_soften(const int16_t *l, const int16_t *r, int32_t *pk, const int32_t *z);
 __asm__(".section .text.space_soften,\"ax\",@progbits\n"
         "\t.align 4\n"
@@ -796,11 +800,12 @@ __asm__(".section .text.space_soften,\"ax\",@progbits\n"
         "\tR1 = [P1];\n\tR2 = [P1 + 4];\n\tR1 = PACK(R2.L, R1.L);\n"
         "\tR0.L = W[I0++];\n\tR0.H = W[I1++];\n"
         "\tP2 = 64 (X);\n"
-        "\tA1 = R5.L * R0.H, A0 = R5.L * R0.L || R0.L = W[I0++] || NOP;\n"
+        "\tA1 = R5.L * R0.H, A0 = R5.L * R0.L;\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
         "1:\tA1 += R5.H * R1.H, A0 += R5.H * R1.L || R0.H = W[I1++] || R1.L = W[I2++];\n"
-        "\tR3.H = (A1 += R7.H * R6.H), R3.L = (A0 += R7.H * R6.L) (T) || R1.H = W[I3++] || NOP;\n"
-        "2:\tA1 = R5.L * R0.H, A0 = R5.L * R0.L || R0.L = W[I0++] || [P0++] = R3;\n"
+        "\tR3.H = (A1 += R7.H * R6.H), R3.L = (A0 += R7.H * R6.L) (T) || R1.H = W[I3++] || R0.L = W[I0++];\n"
+        "2:\tA1 = R5.L * R0.H, A0 = R5.L * R0.L || [P0++] = R3 || NOP;\n"
+        "\tCSYNC;\n"
         "\t(R7:5) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _space_soften, . - _space_soften\n"
@@ -964,9 +969,10 @@ static __attribute__((noinline)) void decimate(Scratch *x)
  * >> 16 per side. */
 #if SPACE_ASM
 /* 4 bundles per frame: three dual MACs (fractional: x 2) and a fourth adding 2 x 16384 that puts both sides out
- * truncated (bits 31 .. 16); the taps reload each frame (I1: p[n + 3] down to p[n + 1], then up 3); a frame's two
- * stores go out beside the next one's MACs (frame 0 peeled). k01 = k0 | k1, k2x = k2 | 16384. Reads three frames past
- * (inside Scratch). */
+ * truncated (bits 31 .. 16); the taps reload each frame (I1, I2, I3: p[n + 3], p[n + 2], p[n + 1]); a frame's two
+ * stores go out beside the next one's first two MACs, each alone in its bundle (bank 0 is in the pool, in DDR: a CSYNC
+ * after the loop, dev/docs/open-questions.md, Q-buffer), frame 0 peeled. k01 = k0 | k1, k2x = k2 | 16384. Reads three
+ * frames past (inside Scratch). */
 void space_fir(const int32_t *p, int16_t *wl, int16_t *wr, int32_t k01, int32_t k2x);
 __asm__(".section .text.space_fir,\"ax\",@progbits\n"
         "\t.align 4\n"
@@ -976,19 +982,20 @@ __asm__(".section .text.space_fir,\"ax\",@progbits\n"
         "\tI1 = R0;\n\tP0 = R1;\n\tI0 = R2;\n"
         "\tR4 = [SP + 28];\n\tR5 = [SP + 32];\n"
         "\tR6.L = 1;\n\tR6.H = 1;\n"
-        "\tM0 = 12 (X);\n\tP1 = 32 (X);\n"
-        "\tR0 = [I1++];\n\tR1 = [I1++];\n\tR2 = [I1++];\n"
-        "\tA1 = R4.L * R2.H, A0 = R4.L * R2.L || R2 = [I1--] || NOP;\n"         /* frame 0 */
-        "\tA1 += R4.H * R1.H, A0 += R4.H * R1.L || R1 = [I1--] || NOP;\n"
-        "\tA1 += R5.L * R0.H, A0 += R5.L * R0.L || R0 = [I1 ++ M0] || NOP;\n"
+        "\tP1 = 32 (X);\n"
+        "\tR0 = [I1++];\n\tI3 = I1;\n\tR1 = [I1++];\n\tI2 = I1;\n\tR2 = [I1++];\n"
+        "\tA1 = R4.L * R2.H, A0 = R4.L * R2.L || R2 = [I1++] || NOP;\n"         /* frame 0 */
+        "\tA1 += R4.H * R1.H, A0 += R4.H * R1.L || R1 = [I2++] || NOP;\n"
+        "\tA1 += R5.L * R0.H, A0 += R5.L * R0.L || R0 = [I3++] || NOP;\n"
         "\tR3.H = (A1 += R5.H * R6.H), R3.L = (A0 += R5.H * R6.L) (T);\n"
         "\tP1 += -1;\n"
         "\tLSETUP(1f, 2f) LC0 = P1;\n"
-        "1:\tA1 = R4.L * R2.H, A0 = R4.L * R2.L || R2 = [I1--] || W[P0++] = R3;\n"
-        "\tA1 += R4.H * R1.H, A0 += R4.H * R1.L || R1 = [I1--] || W[I0++] = R3.H;\n"
-        "\tA1 += R5.L * R0.H, A0 += R5.L * R0.L || R0 = [I1 ++ M0] || NOP;\n"
-        "2:\tR3.H = (A1 += R5.H * R6.H), R3.L = (A0 += R5.H * R6.L) (T);\n"
+        "1:\tA1 = R4.L * R2.H, A0 = R4.L * R2.L || W[P0++] = R3 || NOP;\n"
+        "\tA1 += R4.H * R1.H, A0 += R4.H * R1.L || W[I0++] = R3.H || NOP;\n"
+        "\tA1 += R5.L * R0.H, A0 += R5.L * R0.L || R2 = [I1++] || R1 = [I2++];\n"
+        "2:\tR3.H = (A1 += R5.H * R6.H), R3.L = (A0 += R5.H * R6.L) (T) || R0 = [I3++] || NOP;\n"
         "\tW[P0++] = R3;\n\tW[I0++] = R3.H;\n"
+        "\tCSYNC;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _space_fir, . - _space_fir\n"
@@ -1060,11 +1067,13 @@ INLINE void lanes(int32_t xl, int32_t xh, int32_t yl, int32_t yh, int sl, int sh
  * with 0 <-> 2 and 1 <-> 3 (o = -1): the caller permutes the outputs (px). In a dip (denv not 0), the four reads x the
  * envelope first, e (Q15) from env, + denv per frame (env, denv: e | e). */
 #if SPACE_ASM
-/* Without the envelope, 5 bundles per frame, software pipelined: the quad add/subtract (ASR) or a saturating half on
- * the ALU, the next frame's four half loads and the four stores beside them (y3 goes out in the next frame's second
- * bundle). In a dip, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional, truncated:
- * floor(u e / 2^15)), then the five ALU bundles, the next frame's loads and the stores beside them, and e + de. Never
- * both halves of one register in a bundle: the simulator commits each from the old value and keeps one. */
+/* Without the envelope, 6 bundles per frame, software pipelined: the quad add/subtract (ASR) or a saturating half on
+ * the ALU, the next frame's four half loads in two bundles and the four stores each alone in another (y3 goes out in
+ * the next frame's third bundle). In a dip, 8 bundles per frame: both reads' pairs x e on the dual MAC (fractional,
+ * truncated: floor(u e / 2^15)), then the five ALU bundles, the next frame's loads, the stores alone in theirs, and
+ * e + de. The lines are in the pool, in DDR: no other memory access beside a store, a CSYNC after the loops
+ * (dev/docs/open-questions.md, Q-buffer). Never both halves of one register in a bundle: the simulator commits each
+ * from the old value and keeps one. */
 void space_dstep(const int16_t *xl, const int16_t *xh, const int16_t *yl, const int16_t *yh, int16_t *w0, int16_t *w1,
                   int16_t *w2, int16_t *w3, int32_t env, int32_t denv);
 __asm__(".section .text.space_dstep,\"ax\",@progbits\n"
@@ -1093,18 +1102,20 @@ __asm__(".section .text.space_dstep,\"ax\",@progbits\n"
         "\tJUMP.S 5f;\n"
         "3:\tP5 = 31 (X);\n"
         "\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
-        "\tR6.L = R2.L + R2.H (S) || R0.H = W[I1++] || NOP;\n"
-        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
+        "\tR6.L = R2.L + R2.H (S) || R0.H = W[I1++] || R1.H = W[I3++];\n"
+        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || NOP;\n"
         "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
         "\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
         "\tLSETUP(1f, 4f) LC0 = P5;\n"
         "1:\tR2 = R0 +|- R1, R3 = R0 -|+ R1 (ASR) || R0.L = W[I0++] || R1.L = W[I2++];\n"
-        "\tR6.L = R2.L + R2.H (S) || W[P3++] = R7 || R0.H = W[I1++];\n"
-        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || R1.H = W[I3++];\n"
+        "\tMNOP || R0.H = W[I1++] || R1.H = W[I3++];\n"
+        "\tR6.L = R2.L + R2.H (S) || W[P3++] = R7 || NOP;\n"
+        "\tR7.L = R2.L - R2.H (S) || W[P0++] = R6 || NOP;\n"
         "\tR6.L = R3.L + R3.H (S) || W[P2++] = R7 || NOP;\n"
         "4:\tR7.L = R3.L - R3.H (S) || W[P1++] = R6 || NOP;\n"
         "\tW[P3++] = R7;\n"
-        "5:\t(R7:4, P5:3) = [SP++];\n"
+        "5:\tCSYNC;\n"
+        "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _space_dstep, . - _space_dstep\n"
         "\t.text\n");
@@ -1319,8 +1330,9 @@ typedef struct Run {
 #if SPACE_ASM
 /* 18 bundles per frame, software pipelined: z and w0 for the next frame come from the allpass (its read run is
  * contiguous: z is the frame before w0, the first frame's from the state), the coefficients reload beside the ALU, the
- * output goes out in the next frame's first bundle. Reads one frame of y and two of the allpass past the run (unused,
- * inside the pool). */
+ * output goes out in the next frame's first bundle. The allpass and o are in the pool, in DDR: their stores alone in
+ * their bundles, a CSYNC after the loop (dev/docs/open-questions.md, Q-buffer). Reads one frame of y and two of the
+ * allpass past the run (unused, inside the pool). */
 void space_tank_run(Run *r, int32_t n);
 __asm__(".section .text.space_tank_run,\"ax\",@progbits\n"
         "\t.align 4\n"
@@ -1337,29 +1349,30 @@ __asm__(".section .text.space_tank_run,\"ax\",@progbits\n"
         "\tR2 = [I0];\n"
         "\tA1 = R7.L * R2.L (M), A0 = R7.L * R2.H || R5 = [I1++] || NOP;\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\tA1 += R7.H * R3.L (M), A0 += R7.H * R3.H || R7 = [P1 + 32] || NOP;\n"   /* ws = A w0 + B z */
+        "1:\tA1 += R7.H * R3.L (M), A0 += R7.H * R3.H || R7 = [P1 + 32] || R3 = [I0++];\n"   /* ws = A w0 + B z */
         "\tA1 = A1 >>> 15;\n"
         "\tR4 = (A0 += A1);\n"
         "\tA1 = R6.H * R4.L (M), A0 = R6.H * R4.H;\n"                               /* w = y - g ws */
         "\tA1 = A1 >>> 15;\n"
         "\tR2 = (A0 += A1);\n"
         "\tR5 = R5 - R2 (S);\n"
-        "\tA1 = R7.L * R0.L (M), A0 = R7.L * R0.H || [P0++] = R5 || R3 = [I0++];\n" /* lp */
+        "\tA1 = R7.L * R0.L (M), A0 = R7.L * R0.H || [P0++] = R5 || NOP;\n"         /* lp */
         "\tA1 += R7.H * R4.L (M), A0 += R7.H * R4.H || R2 = [I0] || NOP;\n"
         "\tA1 += R6.L * R5.L (M), A0 += R6.L * R5.H || R7 = [P1 + 40] || NOP;\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR0 = (A0 += A1);\n"
         "\tA1 = R7.L * R1.L (M), A0 = R7.L * R1.H;\n"                               /* hp */
-        "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H || R7 = [P1 + 36] || NOP;\n"
+        "\tA1 += R7.H * R0.L (M), A0 += R7.H * R0.H || R7 = [P1 + 36] || R5 = [I1++];\n"
         "\tA1 = A1 >>> 15;\n"
         "\tR1 = (A0 += A1);\n"
         "\tR4 = R0 - R1 (S);\n"
-        "2:\tA1 = R7.L * R2.L (M), A0 = R7.L * R2.H || R5 = [I1++] || [I2++] = R4;\n" /* the next frame; o out */
+        "2:\tA1 = R7.L * R2.L (M), A0 = R7.L * R2.H || [I2++] = R4 || NOP;\n"       /* the next frame; o out */
         "\tR2 = I0;\n\t[P1] = R2;\n"
         "\t[P1 + 4] = P0;\n"
         "\tR2 = I1;\n\tR2 += -4;\n\t[P1 + 8] = R2;\n"
         "\tR2 = I2;\n\t[P1 + 12] = R2;\n"
         "\t[P1 + 16] = R3;\n\t[P1 + 20] = R0;\n\t[P1 + 24] = R1;\n"
+        "\tCSYNC;\n"
         "\t(R7:4) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _space_tank_run, . - _space_tank_run\n"
@@ -1750,7 +1763,8 @@ COLD void halo(Ctl *c, Scratch *x)
 /* The grit: the four lines' writes held between the wraps of one phase (a sample rate of 22.05 kHz x inc / 2^32), so
  * every pass through the loop folds the tail again. st: the phase, inc, the four held values. */
 #if SPACE_ASM
-/* 10 bundles per frame: the phase's carry picks, per line, the new write or the held one. */
+/* 11 bundles per frame: the phase's carry picks, per line, the new write or the held one. The lines are in the pool,
+ * in DDR: each store alone in its bundle, a CSYNC after the loop (dev/docs/open-questions.md, Q-buffer). */
 void space_hold(int32_t *const *w, uint32_t *st);
 __asm__(".section .text.space_hold,\"ax\",@progbits\n"
         "\t.align 4\n"
@@ -1768,14 +1782,16 @@ __asm__(".section .text.space_hold,\"ax\",@progbits\n"
         "\tCC = AC0;\n"
         "\tIF CC R0 = R6;\n"
         "\tIF CC R1 = R7;\n"
-        "\tMNOP || [P0++] = R0 || R6 = [I2++];\n"
-        "\tMNOP || [P1++] = R1 || R7 = [I3++];\n"
+        "\tMNOP || R6 = [I2++] || R7 = [I3++];\n"
+        "\t[P0++] = R0;\n"
+        "\t[P1++] = R1;\n"
         "\tIF CC R2 = R6;\n"
         "\tIF CC R3 = R7;\n"
         "\t[P2++] = R2;\n"
         "2:\t[P3++] = R3;\n"
         "\t[P4] = R4;\n"
         "\t[P4 + 8] = R0;\n\t[P4 + 12] = R1;\n\t[P4 + 16] = R2;\n\t[P4 + 20] = R3;\n"
+        "\tCSYNC;\n"
         "\t(R7:4, P5:3) = [SP++];\n"
         "\tRTS;\n"
         "\t.size _space_hold, . - _space_hold\n"
@@ -2247,6 +2263,10 @@ SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, cons
     if (c->ha.mode) halo(c, x);
     int32_t tail = stage_mix(c, x, dst, c->gain_l, c->dg_l, c->gain_r, c->dg_r);
     finish(c, loud, tail);
+#if defined(__bfin__)
+    /* no cache fill or victim of the pool's loops in flight back in the OS (dev/docs/open-questions.md, Q-buffer) */
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
 }
 
 OPZ_EXPORTS_FX();
