@@ -38,7 +38,7 @@ SOFTWARE.
 
 ## Open303
 
-Robin Schmidt's Open303 (<https://www.rs-met.com>), MIT License. `engines/ph3` (`ph3.c` and its builds) is a fixed-point port of its TB-303 voice.
+Robin Schmidt's Open303 (<https://www.rs-met.com>), MIT License. `engines/ph3` (`ph3.c` and its builds) derives from Open303's TB-303 voice, adapted to fixed-point processing for the OP-Z and substantially modified and extended.
 
 ```text
 Copyright (c) 2009 Robin Schmidt
