@@ -1,9 +1,10 @@
 /**
  * Draws the README's engines art, docs/images/engines.svg and engines-dark.svg (GitHub's light and dark themes): the
- * engines page's released engines as a spec sheet, a column per kind in its order (its title, its count, a heavy
- * rule), then each engine's icon and name, in the app's colours. The text is outlined from the app's Archivo
- * (fontkit), so it reads the same where the font can't load. It also sets the count of the README's engines badge.
- * opz catalog runs it after copying a release. Run: node packages/app/scripts/make-engines-art.ts
+ * engines page's released engines on two lines (the instrument and send-effect tracks, then tape and master), each kind
+ * a section under its name and a rule in its dial colour, each engine its icon on a grey dial over its name. The text
+ * is outlined from the app's Archivo (fontkit), so it reads the same where the font can't load. It also sets the count
+ * of the README's engines badge. opz catalog runs it after copying a release.
+ * Run: node packages/app/scripts/make-engines-art.ts
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -20,26 +21,45 @@ export const ART_FILES = { light: "docs/images/engines.svg", dark: "docs/images/
 export const README = "README.md";
 export type Theme = keyof typeof ART_FILES;
 
-/** The app's tokens (src/styles/tokens.css); the canvas stays transparent, on GitHub's own background. */
-const THEMES: Record<Theme, { ink: string; ink3: string; rule: string }> = {
-  light: { ink: "#111214", ink3: "#5f6268", rule: "#c3c5c8" },
-  dark: { ink: "#f1f1ef", ink3: "#93969b", rule: "#2b2d31" },
+/** The app's tokens (src/styles/tokens.css), the dial a grey that stands out on GitHub's background in each theme. */
+const THEMES: Record<Theme, { ink: string; ink3: string; dial: string }> = {
+  light: { ink: "#111214", ink3: "#5f6268", dial: "#e6e7e8" },
+  dark: { ink: "#f1f1ef", ink3: "#93969b", dial: "#3a3d42" },
 };
 
-/** A column, in px: its head (title, count, a 2 px rule), then a row per engine (8 px, the icon, 8 px, a 1 px rule). */
-const COLUMN = 152;
-const GAP = 20;
-const HEAD_BASELINE = 14;
-const HEAD_RULE = 25;
-const HEAD = HEAD_RULE + 2;
-const ICON = 24;
-const ICON_GAP = 10;
-const PAD = 8;
-const ROW = PAD + ICON + PAD + 1;
-/** The kind's title and the names as the engines page prints them, the count as the OP-Z's legend (`.label`). */
-const TITLE = { id: "h", size: 16, wdth: 87.5, wght: 700, tracking: 0 };
-const NAME = { id: "n", size: 14, wdth: 87.5, wght: 700, tracking: 0 };
-const COUNT = { id: "c", size: 11, wdth: 75, wght: 600, tracking: 0.06 };
+/** Each kind's rule: the OP-Z's dial colours (green, blue, yellow, red), master fx in the legend's grey (`ink3`). */
+const RULES: Partial<Record<EngineGroup, string>> = {
+  synth: "#19b06a",
+  drum: "#3b7cf0",
+  fx: "#f6c700",
+  "tape fx": "#e8392c",
+};
+
+/** The two lines: the instrument and send-effect tracks, then the tape and master tracks. */
+const LINES: readonly (readonly EngineGroup[])[] = [
+  ["synth", "drum", "fx"],
+  ["tape fx", "master fx"],
+];
+
+/**
+ * A section, in px: its name, a `RULE` px rule, then its engines `ITEM` wide (wider when a name needs it), `ITEM_GAP`
+ * apart: a `DIAL` dial with its `ICON` icon, the name under it. Sections `SECTION_GAP` apart, lines `LINE_GAP` apart.
+ */
+const LABEL_BASELINE = 10;
+const RULE_Y = 17;
+const RULE = 3;
+const DIAL_Y = 30;
+const DIAL = 58;
+const ICON = 32;
+const NAME_BASELINE = DIAL_Y + DIAL + 17;
+const LINE_HEIGHT = DIAL_Y + DIAL + 19;
+const ITEM = 70;
+const ITEM_GAP = 4;
+const SECTION_GAP = 24;
+const LINE_GAP = 18;
+/** The kind's name as the OP-Z's legend (`.label`), the engines' names as the engines page prints them. */
+const LABEL = { id: "l", size: 11, wdth: 75, wght: 600, tracking: 0.06 };
+const NAME = { id: "n", size: 12, wdth: 87.5, wght: 700, tracking: 0 };
 
 type Style = typeof NAME;
 
@@ -149,7 +169,7 @@ function iconShapes(name: string, svg: string, x: number, y: number, ink: string
   return `<g transform="${place}" fill="${ink}"${inherited ? ` ${inked(inherited)}` : ""}>${inner}</g>`;
 }
 
-/** The art for `theme`: a column per kind, in the order `engines` come in. */
+/** The art for `theme`: the kinds `engines` come in, on `LINES`, each line centred. */
 export function renderEnginesArt(theme: Theme, engines: readonly ArtEngine[] = artEngines()): string {
   const c = THEMES[theme];
   const text = new Text();
@@ -159,33 +179,38 @@ export function renderEnginesArt(theme: Theme, engines: readonly ArtEngine[] = a
     if (last?.kind === e.kind) last.engines.push(e);
     else kinds.push({ kind: e.kind, engines: [e] });
   }
-  const width = kinds.length * COLUMN + (kinds.length - 1) * GAP;
-  const height = HEAD + Math.max(...kinds.map((k) => k.engines.length)) * ROW;
-  const name = fontFor(NAME);
-  // the name's caps centred on the icon
-  const nameBaseline = PAD + ICON / 2 + ((name.capHeight / name.unitsPerEm) * NAME.size) / 2;
+  const lines = LINES.map((line) => kinds.filter((k) => line.includes(k.kind))).filter((line) => line.length > 0);
+  const item = Math.max(ITEM, ...engines.map((e) => Math.ceil(text.measure(e.name, NAME)) + 8));
+  const sectionWidth = (n: number) => n * item + (n - 1) * ITEM_GAP;
+  const lineWidth = (line: typeof kinds) =>
+    line.reduce((w, k) => w + sectionWidth(k.engines.length), 0) + (line.length - 1) * SECTION_GAP;
+  const width = Math.max(...lines.map(lineWidth));
+  const height = lines.length * LINE_HEIGHT + (lines.length - 1) * LINE_GAP;
 
-  const columns = kinds.map(({ kind, engines: list }, i) => {
-    const x = i * (COLUMN + GAP);
-    const count = String(list.length);
-    const head = [
-      `<g fill="${c.ink}">${text.draw(GROUP_TITLES[kind], TITLE, x, HEAD_BASELINE)}</g>`,
-      `<g fill="${c.ink3}">${text.draw(count, COUNT, x + COLUMN - text.measure(count, COUNT), HEAD_BASELINE)}</g>`,
-      `<rect x="${x}" y="${HEAD_RULE}" width="${COLUMN}" height="2" fill="${c.ink}"/>`,
-    ];
-    const rows = list.map((e, row) => {
-      const y = HEAD + row * ROW;
-      const iconY = y + PAD;
-      const icon = e.icon
-        ? iconShapes(e.name, e.icon, x, iconY, c.ink)
-        : `<rect x="${num(x + 0.5)}" y="${num(iconY + 0.5)}" width="${ICON - 1}" height="${ICON - 1}" fill="none" stroke="${c.rule}" stroke-dasharray="3 3"/>`;
-      return [
-        icon,
-        `<g fill="${c.ink}">${text.draw(e.name, NAME, x + ICON + ICON_GAP, y + nameBaseline)}</g>`,
-        `<rect x="${x}" y="${y + ROW - 1}" width="${COLUMN}" height="1" fill="${c.rule}"/>`,
-      ].join("");
+  const drawn = lines.flatMap((line, l) => {
+    const y = l * (LINE_HEIGHT + LINE_GAP);
+    let x = (width - lineWidth(line)) / 2;
+    return line.map(({ kind, engines: list }) => {
+      const w = sectionWidth(list.length);
+      const rule = RULES[kind] ?? c.ink3;
+      const head = [
+        `<g fill="${c.ink3}">${text.draw(GROUP_TITLES[kind], LABEL, x, y + LABEL_BASELINE)}</g>`,
+        `<rect x="${num(x)}" y="${y + RULE_Y}" width="${w}" height="${RULE}" fill="${rule}"/>`,
+      ];
+      const items = list.map((e, i) => {
+        const cx = x + i * (item + ITEM_GAP) + item / 2;
+        const cy = y + DIAL_Y + DIAL / 2;
+        const icon = e.icon ? iconShapes(e.name, e.icon, cx - ICON / 2, cy - ICON / 2, c.ink) : "";
+        const nameX = cx - text.measure(e.name, NAME) / 2;
+        return [
+          `<circle cx="${num(cx)}" cy="${num(cy)}" r="${DIAL / 2}" fill="${c.dial}"/>`,
+          icon,
+          `<g fill="${c.ink}">${text.draw(e.name, NAME, nameX, y + NAME_BASELINE)}</g>`,
+        ].join("");
+      });
+      x += w + SECTION_GAP;
+      return `<g>${head.join("")}${items.join("")}</g>`;
     });
-    return `<g>${head.join("")}${rows.join("")}</g>`;
   });
 
   const glyphs = [...text.defs].map(([id, d]) => `<path id="${id}" d="${d}"/>`);
@@ -195,7 +220,7 @@ export function renderEnginesArt(theme: Theme, engines: readonly ArtEngine[] = a
     `<title id="title">zoon's engines, by kind</title>`,
     `<desc id="desc">${xml(list)}</desc>`,
     `<defs>${glyphs.join("")}</defs>`,
-    ...columns,
+    ...drawn,
     `</svg>`,
     "",
   ].join("\n");
