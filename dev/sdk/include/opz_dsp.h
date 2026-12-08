@@ -187,9 +187,6 @@ static inline fract32 opz_tri(uint32_t phase)
     return opz_shl_q31((int32_t)(a - 0x40000000u), 1);
 }
 
-/* Naive saw -1..1 (aliases: use opz_saw for audio). */
-static inline fract32 opz_saw_naive(uint32_t phase) { return (fract32)(phase ^ 0x80000000u); }
-
 /* 2^31 / inc in Q16 for opz_saw, per block (clamped to inc in [2^16, 2^31)). */
 static inline uint32_t opz_saw_recip(uint32_t inc)
 {
@@ -231,13 +228,6 @@ static inline fract32 opz_noise(uint32_t *seed)
 
 /* a + (b - a) w, w in Q31 0..1 */
 static inline fract32 opz_lerp(fract32 a, fract32 b, fract32 w) { return opz_add_q31(a, opz_mul_q31(w, opz_sub_q31(b, a))); }
-
-/* Soft clip 1.5 x - 0.5 x^3: unity slope at 0, +-1 at +-1 (input clamped by Q31). */
-static inline fract32 opz_clip(fract32 x)
-{
-    fract32 x3 = opz_mul_q31(opz_mul_q31(x, x), x);
-    return opz_add_q31(opz_sub_q31(x, x3 >> 1), x >> 1);
-}
 
 /* ---- filters -------------------------------------------------------------------------------------------------- */
 

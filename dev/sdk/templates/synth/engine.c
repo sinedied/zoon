@@ -1,8 +1,9 @@
 /*
  * my_engine — a synth for the OP-Z's synth tracks (bass, lead, arp, chord), made from zoon's synth template.
  *
- *   P1  tone    a low-pass that follows the note: cutoff at the note's pitch (0) .. 6 octaves above it (255)
- *   P2  detune  a second saw, in unison (0) .. 30 cents sharp (255)
+ * The knobs, by what the code does with each (plug.json names them for players):
+ *   P1        a low-pass that follows the note: cutoff at the note's pitch (0) .. 6 octaves above it (255)
+ *   P2        a second saw, in unison (0) .. 30 cents sharp (255)
  *
  * The smallest complete instrument that keeps every OP-Z page working (dev/docs/host.md "The engine contract"): two
  * band-limited saws, a one-pole filter whose cutoff is set once per block, P1 and P2 read every block (knob moves,

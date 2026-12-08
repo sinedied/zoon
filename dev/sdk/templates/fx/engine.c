@@ -1,9 +1,10 @@
 /*
  * my_engine — an echo for the OP-Z's FX1 and FX2 tracks, made from zoon's effect template.
  *
- *   P1     time      synced to the tempo: 1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4 (halved until it fits
- *                    the 0.74 s buffer)
- *   P2     feedback  one echo (0) .. 90 % (255), darkened a little on every repeat
+ * The knobs, by what the code does with each (plug.json names them for players):
+ *   P1     the echo time, synced to the tempo: 1/16, 1/8 triplet, 1/8, dotted 1/8, 1/4, dotted 1/4 (halved until it
+ *          fits the 0.74 s buffer)
+ *   P2     the feedback: one echo (0) .. 90 % (255), darkened a little on every repeat
  *   pan    the echoes' left/right balance, as TE's effects (opz_balance): left = min(2(1 - p), 1), right = min(2p, 1)
  *   level  output level, times the FX track's mixer gain and mute (`gain`)
  *          FX1/FX2 have no mix page: the OS pins pan to centre and level to full there, and only the track's LFO

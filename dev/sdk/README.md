@@ -5,9 +5,9 @@ The C side of zoon's engines: the headers, four templates, the linker script and
 | Path | What |
 |---|---|
 | [include/opz_engine.h](include/opz_engine.h) | The ABI in C: entry points, callback table, envelope record (level, stage, the gate as `OPZ_ADSR_GATE`), state budgets, export table, Q31 helpers |
-| [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, soft clip, exp2, reciprocal |
+| [include/opz_dsp.h](include/opz_dsp.h) | Fixed-point building blocks: parameters, TE's level/pan/velocity gains (`opz_voice_gains`, `opz_balance`), pitch, band-limited saw, sine, triangle, noise, one-pole and state-variable filters, exp2, reciprocal |
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with zoon's knob mapping |
-| [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, gain, hard and soft clip, sine folder, bit crusher |
+| [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, hard and soft clip, sine folder |
 | [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the lab, compiled to plug.json's values on the device |
 | [templates/](templates/) | `synth`, `drum`, `fx`, and `master` (an in-place effect for the master track, `opz new --master`): `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |

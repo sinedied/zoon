@@ -28,7 +28,6 @@ typedef int16_t fract16; /* Q15 */
 #define OPZ_SAMPLE_RATE  44100
 #define OPZ_BLOCK_FRAMES 64      /* frames per render call; buffers hold 128 values (L, R, L, R, ...) */
 #define OPZ_NUM_PARAMS   18
-#define OPZ_CPU_HZ       400000000
 
 /* A typical voice's peak: -12 dBFS (calibrated on hardware against TE's saw). With TE's gains (opz_voice_gains in
  * opz_dsp.h: level x velocity x track x key) a full-scale oscillator peaks at -8 dBFS at most (level 255, velocity

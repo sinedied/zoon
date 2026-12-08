@@ -1,9 +1,10 @@
 /*
  * my_engine — a drum voice for the OP-Z's drum tracks (kick, snare, perc, sample), made from zoon's drum template.
  *
+ * The knobs, by what the code does with each (plug.json names them for players):
  *   keys     the 24 keys play 24 semitones from C2 (first key) up; each octave press moves them two octaves
- *   P1       pitch   -12 (0) .. +12 (255) semitones
- *   P2       noise   pure tone (0) .. noise (255)
+ *   P1       the pitch: -12 (0) .. +12 (255) semitones
+ *   P2       the noise mix: pure tone (0) .. noise (255)
  *   attack, decay, sustain, release: the hit's attack (0-100 ms), decay (20 ms-2 s), hold (up to 0.5 s) and decay
  *            curve (opz_env.h)
  *

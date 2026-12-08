@@ -6,12 +6,10 @@
  * the same bits. GPL-3.0-or-later licence.
  *
  *   opz_mul16(a, b)          Q15 x Q15 -> Q31 (-1 x -1 saturates)
- *   opz_gain15(x, g8)        x times a Q8 gain (256 = 1.0), unclamped
  *   opz_clamp15(x)           hard clip to ±32767
  *   opz_soft15(x)            clamp, then the soft clip 1.5 x - 0.5 x^3 (unity slope at 0, ±1 at ±1), in ±32767
  *   opz_fold_phase(x, k8)    sine folder: the phase whose sine is sin(pi/2 · x · k) for g_sine (index >> 19); past
  *                            |x · k| = 1 the wave folds back instead of clipping (a uint32 phase wraps)
- *   opz_crush15(x, bits)     drop the lowest `bits` bits (0..14): a coarser amplitude
  */
 #ifndef OPZ_SHAPE_H
 #define OPZ_SHAPE_H
@@ -34,8 +32,6 @@ static inline fract32 opz_mul16(int32_t a, int32_t b)
 }
 #endif
 
-static inline int32_t opz_gain15(int32_t x, int32_t g8) { return (x * g8) >> 8; }
-
 static inline int32_t opz_clamp15(int32_t x) { return x > OPZ_Q15_MAX ? OPZ_Q15_MAX : x < -OPZ_Q15_MAX ? -OPZ_Q15_MAX : x; }
 
 static inline int32_t opz_soft15(int32_t x)
@@ -47,8 +43,6 @@ static inline int32_t opz_soft15(int32_t x)
 
 /* x (Q15, any size) times k (Q8, 256 = 1.0) as a quarter of a turn per unit: x = 1, k = 1 gives the sine's peak. */
 static inline uint32_t opz_fold_phase(int32_t x, int32_t k8) { return ((uint32_t)x * (uint32_t)k8) << 7; }
-
-static inline int32_t opz_crush15(int32_t x, int bits) { return x & ~((1 << bits) - 1); }
 
 #ifdef __cplusplus
 }

@@ -1,13 +1,15 @@
 /*
  * my_engine — a stereo widener for the OP-Z's master track, made from zoon's master template.
  *
- *   P1     width   0 = bypass, bit for bit (as TE's chorus at 0: the OS's mix passes untouched); 255 = the side
- *                  signal (left minus right) doubled
+ * The knobs, by what the code does with each (plug.json names them for players):
+ *   P1     the width: 0 = bypass, bit for bit (as TE's chorus at 0: the OS's mix passes untouched); 255 = the side
+ *          signal (left minus right) doubled
  *   P2     never read: on master it is the OS's drive, applied after the engine
  *
  * On master the OS calls renderFX with out = NULL: the engine processes `in`, the main mix, in place, after FX1 and
- * FX2 and before the OS's master filter, compressor, level and drive. Master has one page (P1, P2, filter, resonance):
- * no pan, level or LFO reach it, `gain` is always 1.0 and no note comes. Its words are smoothed by the OS (~93 ms).
+ * FX2 and before the OS's master filter, compressor, level and drive. Its sound page holds P1, P2, filter and resonance
+ * (dev/docs/host.md § Tape track lists every track's pages): no pan, level or LFO reach it, `gain` is always 1.0 and
+ * no note comes. Its words are smoothed by the OS (~93 ms).
  *
  * Ground rules as for every effect (integers only, Q31 audio, per-track data in `state`: OPZ_FX_STATE_BYTES = 200
  * bytes), plus master's own: a 16 KB pool at most (memRequest; this one asks none), and TE's chorus's ~116 cycles per
