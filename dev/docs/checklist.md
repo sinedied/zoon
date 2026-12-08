@@ -32,7 +32,7 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 - [ ] After `gater` on tape, a TE effect in a tape slot doesn't leave the marked tracks ducked (Q-Z16, [KB-2](known-bugs.md#kb-2-the-tape-ducker-is-reset-only-at-boot)).
 - [ ] A `0x04` plug and a TE synth on one track across two patterns: the OS filter's resonance on the `0x04` plug, then the recovery (Q-Z18, [KB-1](known-bugs.md#kb-1-the-track-filter-sticks-after-a-pattern-change)).
 - [ ] Mic or line input heard through a zoon FX on FX1 (Q-13).
-- [ ] `buffer` v15 over long sessions, its CRC checked in `system.log`, idle with a pattern playing first, then the RAT with P1 moving, the gater tweaked and struck again, the distortion with P2 p-locks, the freq shifter through track, pattern and mute changes, the sequencer playing (Q-buffer).
+- [ ] The hardened `space` (v12), `otoh` (v14) and `vinyl` (v4) with `buffer` v15, in the projects that froze, over long sessions, each CRC checked in `system.log` after any freeze. Then `buffer` v16 alone changed (no CSYNCs): idle with a pattern playing first, the distortion with P2 moving, effect switches, the gater struck again, 20–30 min (Q-buffer).
 - [ ] The drum routes left with `param_probe` ([#8](open-questions.md#8-extra-parameter-routes-param_probe)): the portamento step component, velocity, the filter page, the track, the LFO on pitch and on a remapped knob, the sequencer clock, notes past octave +2 (Q-35). The play modes and octave pages −1…+2 work (`otoh`, `nioh`) [proven 2026-12-07].
 - [ ] Memory slots 90–255: a probe engine with an audible canary in slots 90 and 255 (Q-16).
 - [ ] A fresh project's mixer levels, and which control writes the master's bytes 14/15 (Q-Z7).

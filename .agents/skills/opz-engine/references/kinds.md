@@ -11,6 +11,7 @@ Open the section for the engine you're writing. The ABI and its rules: [dev/docs
 - `render`/`renderFX` may run while `onNoteOn` is half done: compute into locals, store indices last, clamp table indices in the render loop. Or mark the voice busy with `onNoteOn`'s first store and its end with the last (a compiler barrier, `__asm__ volatile("" ::: "memory")`, after the first and before the last) and have `render` skip a busy voice's block (`ph3` v14).
 - An instrument's `onNoteOn` calls no OS callback but `getSample` and sets up only its own voice: the sequencer, the envelope callbacks, the rest, and work on data the track's voices share belong in `render` ([engines.md § Rules](../../../../dev/docs/engines.md#rules) rule 6, `opz sim` fails on the callbacks).
 - Reach host tables (sine, filter coefficients, release) only through the callback table `cb` saved in `initModule`, never by address.
+- **External memory in a hardware loop:** the pool, statics and per-voice `mem` are DDR. A store there never shares an instruction with another memory access inside an `LSETUP` loop, and a `CSYNC` follows such loops and ends the render. `buffer` froze the OP-Z until v15 did this ([SKILL.md](../SKILL.md) § Gotchas, the freeze, `scripts/loops.ts` lists the candidates).
 
 ## Synth (bass, lead, arp, chord · trackmask `0xF0`)
 
