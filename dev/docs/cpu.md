@@ -6,10 +6,23 @@ What the OP-Z's audio path allows an engine and what TE's engines cost per block
 
 | Part | Cost | Notes |
 |---|---|---|
-| **Block wall** | 580,499 cycles per block = **9,070 per sample** (1.45 ms at 400 MHz) | everything: the OS, the instrument voices, the four effect calls, the tasks (UI, USB). Over it: glitches and starved tasks. A call that never returns freezes the unit [code] |
+| **Block wall** | 580,499 cycles per block = **9,070 per sample** (1.45 ms at 400 MHz) | everything: the OS, the instrument voices, the four effect calls, the tasks (UI, USB). One block over it clicks, a load that stays over it freezes the unit, as does a call that never returns ([When a block runs late](#when-a-block-runs-late)) [code] |
 | **Instrument stage** (tracks 1–8: renders, the OS's filter and mix) | **timed**: over 290,000 in one block (4,531 per sample) the OS kills a voice at once, over 265,000 three blocks running (4,141 per sample) one per block (u64 constants at `0x8110f5fc` and `0x8110f604`, [firmware.md](firmware.md#firmware-map-os-1245-for-cfw-work)) | the victim: the quietest voice in its release, fade or drum tail (a ~7 ms fade: [host.md § Envelope](host.md#envelope)). Attacks, held notes and FX are never killed [code]. The OS's own share of the stage: ~61,500 per block (961 per sample) with 8 tracks and 19 voices [code, num] |
 | **Tape, FX1, FX2, master** (`renderFX`) | **untimed, never killed** | after the instrument stage: tape first (`0x80119536`), then FX1 and FX2 (they hear the tape's sends in the same block) [code], master in place on the main mix. Whatever they take comes out of the same wall, after the instruments: with the instruments at their sustained limit, ~4,900 per sample are left for the four calls and the OS's other work, whose share is not measured |
 | **Selecting a plug** on an FX or the tape track | `init`, with **interrupts masked** | TE's tape clears its 2 MB there: ~524,000 cycles, about 90 % of a block (four one-store-per-cycle `memset` calls) [code, num]. An effect may clear its pool there, up to an FX2 pool (256 KB), as TE's FX2 reverbs do (fdnreverb 239 KB) and `space` does since v10 |
+
+### When a block runs late
+
+OS 1.2.45 [code, the timing inferred]:
+
+- **The audio interrupt** (SEC source 29, SPORT0's transmit DMA, handler `0x80030FB8`, the lowest priority) stores the cycle counter at its entry (u64 at `0x81004CA4`), clears the DMA's status, runs the mix and only then ends the interrupt (`SEC0_END`, `0x11a037aa`): it never re-enters itself. The DMA plays one of two buffers while the mix fills the other, one block of slack.
+- **One block over the wall** makes the codec play the last block again (a click), and the next interrupt runs right after it (a third one meanwhile is lost). Nothing watches lateness: no skipped block, no watchdog, the effect calls always run. One late block can't hang the unit.
+- **A load that stays over the wall** starves every task: first the sequencer task (it pends on the `audioCallback` semaphore the interrupt posts every block, its backlog at `0x819CC898`), then the keys and the screen. No note-off comes, held notes never end, the killer never takes a held note or an effect: the overload carries itself on, a freeze. The interrupt plus one sequencer iteration over a block already starves the screen while the audio plays.
+- **A buzz of one block repeated exactly** means no mix completes any more: a stuck core or a call that never returns, not an overload.
+- **The killer's clock** runs from right before track 1 to right after track 8 (`0x80118670`, `0x80118dbe`), wall time (interrupts nested in it count): it leaves out the interrupt's entry, the USB input, the tape, FX1, FX2, master and the output.
+- **Muted tracks still render**: the voice loop (`0x8012d204`) has no mute test, mute is a bus gain. Muting saves no CPU.
+
+[`load_meter`](../engines/test/load_meter/README.md) reads the entry time and the sequencer's backlog on a unit: the block's work at master's turn, late blocks, a starving sequencer, and a burn on P1 for the headroom.
 
 **Budgets**, per sample, as `opz cycles` judges them (`BUDGET`, `POOL_WRITE_MAX` and `POOL_PROVEN` in [cycles.ts](../../packages/cli/src/commands/cycles.ts)): within the target ok, within the limit tight, over it the command fails. A budget exception the owner grants is written in the engine's `.c` header (`bonze`'s worst block, `vinyl`'s 120).
 

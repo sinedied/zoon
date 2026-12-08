@@ -69,8 +69,8 @@
  * barely touched).
  *
  * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags, the second changes nothing here). The input
- * loops, which write the tape ring, take one memory access per instruction, none in a loop's last (v15: what ended
- * the freezes), and a CSYNC followed them and ended every call (v15: drain(), a NOP in v16, the test of whether the
+ * loops, which write the tape ring, take one memory access per instruction, none in a loop's last (v15: its frequent
+ * freezes gone), and a CSYNC followed them and ended every call (v15: drain(), a NOP in v16, the test of whether the
  * loops alone do it). No Q31 0.5 or P2-centre word waits
  * in a pointer register across a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's
  * ducker and fade in memory across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule
