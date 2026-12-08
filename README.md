@@ -11,8 +11,6 @@
 
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-f6c700?style=flat-square&labelColor=3a3b3f&logo=kofi&logoColor=white)](https://ko-fi.com/sinedied) [![Engines](https://img.shields.io/badge/engines-15-e8392c?style=flat-square&labelColor=3a3b3f)](https://sinedied.github.io/zoon/#/engines) [![CI](https://img.shields.io/github/actions/workflow/status/sinedied/zoon/ci.yml?branch=main&style=flat-square&labelColor=3a3b3f&label=ci)](https://github.com/sinedied/zoon/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-3b7cf0?style=flat-square&labelColor=3a3b3f)](LICENSE)
 
-⭐ If you like zoon, star it on GitHub, and support it on [GitHub Sponsors](https://github.com/sponsors/sinedied) or [Ko-fi](https://ko-fi.com/sinedied).
-
 [Features](#features) · [Engines](#engines) · [Get started](#get-started) · [Make your own engines](#make-your-own-engines)
 
 <p>
@@ -26,19 +24,19 @@
 
 </div>
 
+---
+
 zoon takes your OP-Z into uncharted territory of sound: new synths, drums and effects compatible with the official firmware. Hear it in the browser, then install it in a tap, after a backup that puts everything back if you change your mind. It runs in the browser, works offline and installs as an app.
 
-> [!IMPORTANT]
-> zoon is in closed beta: for now it opens to its testers only. It's an independent, unsupported project, not affiliated with teenage engineering: copy your projects and samples through content mode before changing anything. OP-Z is teenage engineering's product and trademark, and zoon ships none of their firmware, engines, keys or artwork.
+> *zoon is an independent, unsupported project, not affiliated with teenage engineering. OP-Z is teenage engineering's product and trademark, and zoon ships none of their firmware, engines, keys or artwork.*
 
 ## Features
 
 - 🎹 **New synths, drums and effects** for your OP-Z, each with its guide and a player to try it before you install it.
-- 🎛️ **Synths beyond P1 and P2**: they also take over the filter, envelope or other knobs as controls of their own, for a far wider range of sounds.
-- 🥁 **Drum synths**: the OP-Z's drum tracks only played sample kits. zoon's drum machines synthesize every hit, a different sound on each key.
-- 📼 **New tape and master effects**: the OP-Z had a single fixed one on each of these tracks. zoon brings gates, modulation, compression, drive and more.
-- 💾 **One-tap backup**: the plug in every slot and the zoon engines in use, in seconds. Turn **with projects** on to add the 10 projects (about 4 minutes).
-- 📦 **Your last 10 backups**, kept in the browser: rename, download as a `.zip`, add one back, delete.
+- 🎛️ **Synths beyond P1 and P2**: taking over the filter, envelope or other knobs as new controls, for a far wider range of sounds.
+- 🥁 **Drum synths**: tired of same old sample kits? zoon's drum machines brings real synthesized drums.
+- 📼 **New tape and master effects**: replace the fixed tape and master chorus with all new effects! zoon brings gates, modulation, compression, drive and more.
+- 💾 **One-tap backup**: backup just your plug config, or includes your projects.
 - 📶 **USB or Bluetooth**: plug in a USB-C cable, or go wireless in Chrome or Edge (desktop, Android) or Bluefy (iPhone, iPad).
 - ✈️ **Offline**: one self-contained HTML file, installable as an app.
 
@@ -95,10 +93,13 @@ npm run lab                             # play it, rebuilt on every save
 npm run opz -- sim engines/wobble       # render its test scenarios
 ```
 
-> [!CAUTION]
-> An engine runs on the OP-Z with no memory protection: a bad one can crash it. Read the [safety rules](dev/docs/README.md#golden-safety-rules) and try yours in a spare project.
-
 Setup, toolchains and the whole workflow are in the [developer guide](dev/README.md), the ABI in the [SDK](dev/sdk/README.md), and what zoon knows about the OP-Z in the [docs](dev/docs/README.md).
+
+## Supporting zoon
+
+If you enjoy using zoon, consider supporting its development by giving it a star ⭐ on GitHub and buying me [a cup of coffee](https://ko-fi.com/sinedied).
+
+You can also support all my open-source projects through [GitHub Sponsors](https://github.com/sponsors/sinedied).
 
 ## Credits
 
