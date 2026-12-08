@@ -1,0 +1,11 @@
+# load_meter: the mix passes bit for bit (no cycle counter here: no beep, no burn), P1 swept through its burn steps.
+tempo 120
+steps 32
+tail 0.5
+track master
+input saw 110 0.4
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+gain 1
+sweep p1 0 255 4 28
+allow p1
+expect unchanged
