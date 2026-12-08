@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Warm vinyl squash compression, with wobble and crackles.",
   "memoryslot": 81,
-  "engine_version": 3,
+  "engine_version": 4,
   "plug": {
     "id": 62919,
-    "version": 3,
+    "version": 4,
     "name": "vinyl",
     "trackmask": 2048,
     "flags": 0,

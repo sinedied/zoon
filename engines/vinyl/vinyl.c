@@ -35,11 +35,14 @@
  *    step every two frames (the frame between their mean); a pop jumps out of the loop, its thump a parabola a block;
  * 4. the mix out: the record at the squash's gain and the makeup, plus the crackle.
  *
- * CPU (`opz cycles`, measured on version 3's code): 101 cycles per sample steady, 116 at the worst block (Wear
+ * CPU (`opz cycles`, measured on version 4's code): 101 cycles per sample steady, 116 at the worst block (Wear
  * jumping), 117 at the costliest tweak values (Wow at 1 %, Flutter at 0, or the crackle's extremes), a full-scale
  * input included; 1.2 at P1 0. Up to 1 over TE's chorus's 116: within the 120 agreed for vinyl. The per-block C is
  * built for size (Os, an out-of-line multiply) so the engine fits its 5 KB slot. 880 bytes of stack. The pool holds
  * the 2 KB line and the crackle's 264-byte block: 321 accesses to 19 distinct 32-byte lines a block, 449 to 31 at most.
+ * Passes 1 and 3 store to the pool with nothing else in the instruction and end with a CSYNC, as renderFX does
+ * (dev/docs/open-questions.md, Q-buffer): 10 cycles each in the simulator, won back in pass 3 (a load moved into a
+ * free slot), so only a block without the crackle costs more than version 3's, 0.3 a sample.
  */
 #include "opz_dsp.h"
 #include "opz_tweak.h"
@@ -424,7 +427,7 @@ void vinyl_output(const Output *p);
 /* Pass 1's top and mono bass, a frame's last 20 instructions: R0, R1 the frame read (left, right); R5 the left
  * one-pole, LR the right one; R6 the top's coefficient. The one-poles reloaded and stored at P2 + 16, the mono bass's
  * at P2 + 56; its cut and one-pole (CL) into R3. The left record out through P4, the right by the next frame's first
- * instruction (from R1); the next frame's mix loaded into R5 (left) and R4. */
+ * instruction (from R1); the next frame's mix loaded into R5 (left) and R4, its step and kx (I1) into R2 and R3. */
 #define VI_TONE(X1, LR, CL, END)                                                                                      \
     "\tR5 = R0 - R5 (S)" X1 ";\n"                                                                                     \
     "\tR2 = R1 - " LR " (S);\n"                                                                                       \
@@ -443,13 +446,16 @@ void vinyl_output(const Output *p);
     "\tR4.L = R4.L - R2.H (S);\n"                                                                                     \
     "\tR5 = R4.L * R3.L;\n"                                                                                           \
     "\tR2 = R2 + R5 (S);\n"                                                                                           \
-    "\tR3.L = R2.H * R3.H (T) || [P2 + 56] = R2 || NOP;\n"                                                            \
-    "\tR0.H = R0.H - R3.L (S) || R5 = [I0 ++] || NOP;\n" END ":\tR1.H = R1.H + R3.L (S) || [P4 ++] = R0 || R4 = [I0 ++];\n"
+    "\tR3.L = R2.H * R3.H (T) || [P2 + 56] = R2 || R5 = [I0 ++];\n"                                                   \
+    "\tR0.H = R0.H - R3.L (S) || R4 = [I0 ++] || R2 = [I1 ++];\n"                                                     \
+    END ":\tR1.H = R1.H + R3.L (S) || [P4 ++] = R0 || R3 = [I1 ++];\n"
 
 /* Pass 1, its runs (Record's runs) in turn. A frame starts with the mix in R5 (left) and R4, packed into the line
  * through I2 and I3 (its copy, RING frames on), and stores the frame before's right record (P4 starts a word before
- * out). R7 the delay or the read point, R6 the top's coefficient; I1 reads Record's step, kx, dk, mk (circular); P3 the
- * runs. */
+ * out). R7 the delay or the read point, R6 the top's coefficient; I1 reads Record's dk, mk, then the next frame's step
+ * and kx into R2 and R3 (circular, from dk: a run's first step set before it, kx loaded once); P3 the runs. The line is
+ * in the pool (DDR): no other memory access shares an instruction with its stores (a store to DDR beside one can hang
+ * the core), and a CSYNC follows the loops (dev/docs/open-questions.md, Q-buffer). */
 __asm__(VI_FN("vinyl_record")
         "\t[--SP] = R4;\n\t[--SP] = R5;\n\t[--SP] = R6;\n\t[--SP] = R7;\n\t[--SP] = P3;\n\t[--SP] = P4;\n\t[--SP] = P5;\n"
         "\tP2 = R0;\n"
@@ -457,13 +463,12 @@ __asm__(VI_FN("vinyl_record")
         "\tP4 = [P2 + 4];\n\tP4 += -4;\n\tP5 = [P2 + 8];\n"
         "\tR0 = P5;\n\tB2 = R0;\n\tR2 = 1024 (X);\n\tL2 = R2;\n\tL3 = R2;\n\tR2 = R0 + R2;\n\tB3 = R2;\n"
         "\tR3 = [P2 + 12];\n\tR3 <<= 2;\n\tR0 = R0 + R3;\n\tI2 = R0;\n\tR2 = R2 + R3;\n\tI3 = R2;\n"
-        "\tR0 = P2;\n\tR0 += 24;\n\tB1 = R0;\n\tR0 = 16 (X);\n\tL1 = R0;\n"
-        "\tR6 = [P2 + 40];\n\tR3 = [P2 + 20];\n"
+        "\tR0 = P2;\n\tR0 += 24;\n\tB1 = R0;\n\tR0 += 8;\n\tI1 = R0;\n\tR0 = 16 (X);\n\tL1 = R0;\n"
+        "\tR6 = [P2 + 40];\n\tR3 = [P2 + 28];\n"
         "\tR5 = [I0 ++];\n\tR4 = [I0 ++];\n"
         "\tP3 = [P2 + 44];\n"
         "1:\tR7 = [P3 + 8];\n"
-        "\tR0 = [P3 + 12];\n\t[P2 + 24] = R0;\n"
-        "\tI1 = B1;\n"
+        "\tR2 = [P3 + 12];\n\t[P2 + 24] = R2;\n"
         "\tP1 = [P3 + 4];\n"
         "\tR0 = [P3 + 0];\n"
         "\tP3 += 16;\n"
@@ -471,12 +476,12 @@ __asm__(VI_FN("vinyl_record")
         /* NORMAL, CLAMP: frame k (EXTRACT) and the one after, at the weight v (the read point's fraction / 2) of the
          * later */
         "\tLSETUP(4f, 2f) LC0 = P1;\n"
-        "4:\tR2 = PACK (R4.H, R5.H) || [P4 ++] = R1 || R0 = [I1 ++];\n"
-        "\tR7 = R7 + R0 (NS) || [I2 ++] = R2 || R3 = [I1 ++];\n"
-        "\tR1 = EXTRACT (R7, R3.L) (Z) || [I3 ++] = R2 || R0 = [I1 ++];\n"
+        "4:\tR0 = PACK (R4.H, R5.H) || [P4 ++] = R1 || R5 = [I1 ++];\n"
+        "\tR7 = R7 + R2 (NS) || [I2 ++] = R0 || NOP;\n"
+        "\tR1 = EXTRACT (R7, R3.L) (Z) || [I3 ++] = R0 || NOP;\n"
         "\tP1 = R1;\n"
         "\tP0 = P5 + (P1 << 2);\n"
-        "\tR6 = R6 + R0 (NS) || R4 = [P0 ++] || NOP;\n"
+        "\tR6 = R6 + R5 (NS) || R4 = [P0 ++] || NOP;\n"
         "\tR2.L = R7.L >> 1 || R5 = [P0] || NOP;\n"
         "\tA1 = R5.H * R2.L, A0 = R5.L * R2.L (IS);\n"
         "\tA1 -= R4.H * R2.L, A0 -= R4.L * R2.L (IS) || R5 = [P2 + 16] || NOP;\n"
@@ -486,24 +491,24 @@ __asm__(VI_FN("vinyl_record")
         "\t[P4] = R1;\n\t[P2 + 40] = R6;\n"
         "\tR0 = 0;\n\tL0 = R0;\n\tL1 = R0;\n\tL2 = R0;\n\tL3 = R0;\n"
         "\tP5 = [SP ++];\n\tP4 = [SP ++];\n\tP3 = [SP ++];\n\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
-        "\tRTS;\n"
+        "\tCSYNC;\n\tRTS;\n"
         /* AGE0, START: the mix x (32768 - f) / 65536 (its low half first) + before x f, f the delay / 2; the frame
          * before from the line's copy */
         "3:\tR0 = I3;\n\tR0 += -4;\n\tP0 = R0;\n\tR0 = [P0];\n\t[P2 + 52] = R0;\n"
         "\tLSETUP(5f, 2f) LC0 = P1;\n"
-        "5:\tR2 = PACK (R4.H, R5.H) || [P4 ++] = R1 || R0 = [I1 ++];\n"
-        "\tR3 = PACK (R4.L, R5.L) || [I2 ++] = R2 || R1 = [I1 ++];\n"
-        "\tR7 = R7 + R0 (NS) || [I3 ++] = R2 || R5 = [I1 ++];\n"
-        "\tR0.L = R7.L >> 1 || R4 = [P2 + 52] || NOP;\n"
-        "\tR6 = R6 + R5 (NS) || [P2 + 52] = R2 || NOP;\n"
-        "\tR5.L = R1.H - R0.L (NS);\n"
-        "\tA1 = R3.H * R5.L, A0 = R3.L * R5.L (FU);\n"
+        "5:\tR0 = PACK (R4.H, R5.H) || [P4 ++] = R1 || NOP;\n"
+        "\tR1 = PACK (R4.L, R5.L) || [I2 ++] = R0 || NOP;\n"
+        "\tR7 = R7 + R2 (NS) || [I3 ++] = R0 || NOP;\n"
+        "\tR2.L = R7.L >> 1 || R4 = [P2 + 52] || R5 = [I1 ++];\n"
+        "\tR6 = R6 + R5 (NS) || [P2 + 52] = R0 || NOP;\n"
+        "\tR5.L = R3.H - R2.L (NS);\n"
+        "\tA1 = R1.H * R5.L, A0 = R1.L * R5.L (FU);\n"
         "\tA1 = A1 >>> 16 || R5 = [P2 + 16] || NOP;\n"
         "\tA0 = A0 >>> 16;\n"
-        "\tA1 += R4.H * R0.L, A0 += R4.L * R0.L (IS);\n"
-        "\tA1 -= R2.H * R0.L, A0 -= R2.L * R0.L (IS) || R3 = [P2 + 20] || NOP;\n"
-        "\tR1 = (A1 -= R2.H * R1.H), R0 = (A0 -= R2.L * R1.H) (IS);\n"
-        VI_TONE("", "R3", "[I1 ++]", "2")
+        "\tA1 += R4.H * R2.L, A0 += R4.L * R2.L (IS);\n"
+        "\tA1 -= R0.H * R2.L, A0 -= R0.L * R2.L (IS) || R4 = [P2 + 20] || NOP;\n"
+        "\tR1 = (A1 -= R0.H * R3.H), R0 = (A0 -= R0.L * R3.H) (IS);\n"
+        VI_TONE("", "R4", "[I1 ++]", "2")
         "\tJUMP 7b;\n"
         VI_END("vinyl_record"));
 
@@ -555,13 +560,15 @@ __asm__(VI_FN("vinyl_detect")
         "\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
         "\tRTS;\n" VI_END("vinyl_detect"));
 
-/* Pass 3, a step (two frames): 39 instructions and the two random numbers' multiplies' extra cycles. R6 and R5 the
- * random numbers (e, g); P2 the states (+0..36, reloaded and stored each step); I0 reads the constants in turn
- * (circular); P1 writes the step's two frames at the next step's start (from two words before out). A pop (label 7)
- * runs between its threshold and the sum, then comes back (label 3). */
+/* Pass 3, a step (two frames): 38 instructions and the two random numbers' multiplies' extra cycles. R6 and R5 the
+ * random numbers (e, g); P2 the states (+0..36, reloaded and stored each step), the pops' threshold read through I1;
+ * I0 reads the constants in turn (circular); P1 writes the step's two frames at the next step's start (from two words
+ * before out), into the pool (DDR): no other memory access beside those stores (a store to DDR beside one can hang the
+ * core), and a CSYNC after the loop (dev/docs/open-questions.md, Q-buffer). A pop (label 7) runs between its threshold
+ * and the sum, then comes back (label 3). */
 __asm__(VI_FN("vinyl_crackle")
         "\t[--SP] = R4;\n\t[--SP] = R5;\n\t[--SP] = R6;\n\t[--SP] = R7;\n"
-        "\tP2 = R0;\n"
+        "\tP2 = R0;\n\tR0 += 12;\n\tI1 = R0;\n"
         "\tB0 = R2;\n\tI0 = R2;\n\tR0 = 32 (X);\n\tL0 = R0;\n"
         "\tP1 = R1;\n\tP1 += -8;\n"
         "\tR6 = [P2 + 40];\n\tR5 = [P2 + 44];\n"
@@ -569,10 +576,10 @@ __asm__(VI_FN("vinyl_crackle")
         "\tP0 = 32 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P0;\n"
         "1:\tR6 *= R1;\n"
-        "\tR6 = R6 + R2 (NS) || [P1 ++] = R0 || R7 = [I0 ++];\n"
+        "\tR6 = R6 + R2 (NS) || [P1 ++] = R0 || NOP;\n"
         "\tR5 *= R1;\n"
         "\tR5 = R5 + R2 (NS) || [P1 ++] = R3 || NOP;\n"
-        "\tR4 = PACK (R5.H, R6.H) || R0 = [P2 + 0] || NOP;\n"
+        "\tR4 = PACK (R5.H, R6.H) || R0 = [P2 + 0] || R7 = [I0 ++];\n"
         "\tR4 = R4 -|- R7 (S) || R1 = [P2 + 4] || R7 = [I0 ++];\n"
         "\tR4 = R4 >>> 15 (V) || R2 = [P2 + 8] || NOP;\n"
         "\tR3.H = R6.L * R5.L, R3.L = R6.L * R5.L (T);\n"
@@ -581,9 +588,8 @@ __asm__(VI_FN("vinyl_crackle")
         "\tR3 = R3 & R4;\n"
         "\tR0.H = R0.H * R7.L, R0.L = R0.L * R7.L (T);\n"
         "\tR0 = MAX (R0, R3) (V) || R4 = [I0 ++] || NOP;\n"
-        "\tR1.H = R1.H * R2.L, R1.L = R1.L * R2.L (T) || [P2 + 0] = R0 || NOP;\n"
+        "\tR1.H = R1.H * R2.L, R1.L = R1.L * R2.L (T) || [P2 + 0] = R0 || R2 = [I1];\n"
         "\tR3 = R6 ^ R5;\n"
-        "\tR2 = [P2 + 12];\n"
         "\tR2 = R2 + R4 (NS);\n"
         "\tCC = R3 < R2 (IU);\n"
         "\tIF CC JUMP 7f;\n"
@@ -612,7 +618,7 @@ __asm__(VI_FN("vinyl_crackle")
         "\t[P2 + 40] = R6;\n\t[P2 + 44] = R5;\n"
         "\tR0 = 0;\n\tL0 = R0;\n"
         "\tR7 = [SP ++];\n\tR6 = [SP ++];\n\tR5 = [SP ++];\n\tR4 = [SP ++];\n"
-        "\tRTS;\n"
+        "\tCSYNC;\n\tRTS;\n"
         /* a pop: g steps again; its strength (R3), the gain, the balance from e (R2), both lanes into the pops'
          * envelope, its decay, its thump */
         "7:\t[P2 + 12] = R2;\n\t[P2 + 4] = R1;\n"
@@ -1001,6 +1007,10 @@ __attribute__((optimize("Os"))) void renderFX(const uint32_t *params, fract32 pi
         s->dry_avg = s->wet_avg = 0;
         s->makeup = s->goal = UNITY;
     }
+#if defined(__bfin__)
+    /* Passes 1 and 3 wrote the pool (DDR): CSYNC before the OS runs on (dev/docs/open-questions.md, Q-buffer). */
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
 }
 
 OPZ_EXPORTS_FX();
