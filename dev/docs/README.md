@@ -29,7 +29,7 @@ Every non-obvious claim carries one. Never upgrade a label without new evidence:
 | **[proven]** | Observed on a real OP-Z (hardware-tested, usually with the date) or measured by a test |
 | **[code]** | Read from firmware analysis (device `opz.ldr`/`bootloader.ldr`). Addresses are 1.2.45 device addresses |
 | **[code app]** | Read from TE's desktop or Android app, built from the same source with symbols ([firmware.md](firmware.md#tes-android-app-host-side-reference)), usually with the function name |
-| **[notes]** | From initial third-party research, some of it proven on hardware by its authors, not by zoon |
+| **[notes]** | From the third-party research credited in [THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md#opz-firmware-notes), some of it proven on hardware by its authors, not by zoon |
 | **[manual]** | TE's OP-Z user guide for 1.2.45, page given as *p.N* |
 | **[num]** | From zoon's simulator or a numerical model (a measurement in the simulator, an estimate) |
 | **[inferred]** | A reasoned conclusion, not tested |
