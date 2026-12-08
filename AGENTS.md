@@ -43,6 +43,7 @@ npm run opz -- --help  # dev CLI
 
 ## Workflow
 
+- **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
 - **One dev server of each kind:** at most one app (`npm run dev`) and one lab (`npm run lab`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab); if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
