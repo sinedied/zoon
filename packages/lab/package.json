@@ -1,6 +1,6 @@
 {
   "name": "@zoon/lab",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "description": "zoon engine lab: play and tune an OP-Z engine (its WebAssembly build with the host model) in the browser",
   "type": "module",

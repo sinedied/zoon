@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 
-declare const __APP_VERSION__: string;
+/** The full sha of the commit the app is built from, empty without git. */
+declare const __APP_COMMIT__: string;
+/** True unless built in GitHub Actions. */
+declare const __APP_DEV__: boolean;
 
 declare module "virtual:zoon-catalog" {
   import type { CatalogEntry } from "@zoon/core";

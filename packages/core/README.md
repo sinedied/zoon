@@ -14,7 +14,7 @@ const queue = new MessageQueue((m) => output.send(m));
 input.onmidimessage = (e) => queue.push(e.data);
 const opz = new Opz(queue, { log: console.log });
 
-const backup = await quickBackup(opz, { app: "zoon 0.1.0", label: "before restore", engines: catalogLookup });
+const backup = await quickBackup(opz, { app: "zoon 0304b0a", label: "before restore", engines: catalogLookup });
 download(backupToZip(backup));
 
 const plan = planRestore(await readSnapshot(opz), olderBackup);   // show plan.slotChanges, warnings, blocked

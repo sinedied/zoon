@@ -1,7 +1,7 @@
 {
   "name": "zoon",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "Backup, restore and curated sounds for the teenage engineering OP-Z",
   "type": "module",
   "license": "GPL-3.0-or-later",

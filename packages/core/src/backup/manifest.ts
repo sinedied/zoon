@@ -73,7 +73,7 @@ export interface BackupSummary {
 export interface BackupManifest {
   format: typeof BACKUP_FORMAT;
   version: typeof BACKUP_VERSION;
-  /** The app (and version) that made it. */
+  /** The app (and build) that made it, like "zoon 0304b0a". */
   app: string;
   /** ISO time. */
   createdAt: string;

@@ -4,6 +4,6 @@ import { workletPlugin } from "./scripts/worklet-plugin.ts";
 
 export default defineProject({
   plugins: [catalogPlugin(), workletPlugin()],
-  define: { __APP_VERSION__: JSON.stringify("test") },
+  define: { __APP_COMMIT__: JSON.stringify(""), __APP_DEV__: "true" },
   test: { name: "app", include: ["test/**/*.test.ts"], environment: "happy-dom" },
 });

@@ -1,6 +1,6 @@
 {
   "name": "@zoon/app",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "description": "zoon web app: OP-Z backup, restore and sounds, built as one offline HTML file",
   "type": "module",

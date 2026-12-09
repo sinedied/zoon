@@ -31,7 +31,7 @@ describe("quickBackup", () => {
     const phases = new Set<string>();
     const b = await quickBackup(opz, {
       label: "before restore",
-      app: "zoon 0.1.0",
+      app: "zoon 0304b0a",
       engines: (id) => (id === 62001 ? zoo : undefined),
       onProgress: (p) => phases.add(p.phase),
       now: NOW,
@@ -39,7 +39,7 @@ describe("quickBackup", () => {
     expect(b.manifest).toMatchObject({
       format: "zoon-backup",
       version: 1,
-      app: "zoon 0.1.0",
+      app: "zoon 0304b0a",
       label: "before restore",
       kind: "quick",
       createdAt: "2026-11-03T12:00:00.000Z",

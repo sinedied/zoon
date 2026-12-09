@@ -86,7 +86,7 @@ test("the page has its title and a link preview card", async ({ page }) => {
   expect(card.headers()["content-type"]).toBe("image/png");
 });
 
-test("about: one-off donations, no GitHub sponsorships yet, a faq", async ({ page }) => {
+test("about: one-off donations, no GitHub sponsorships yet, a faq, the build", async ({ page }) => {
   await open(page);
   await page.getByRole("link", { name: "about", exact: true }).click();
   await expect(page.getByRole("heading", { name: "about", exact: true })).toBeVisible();
@@ -102,6 +102,10 @@ test("about: one-off donations, no GitHub sponsorships yet, a faq", async ({ pag
     "href",
     "https://github.com/sinedied/zoon/issues/new",
   );
+  // the build: its short commit (a -dev suffix unless built in GitHub Actions), linked to it
+  const build = page.locator("oz-about-view footer.build a");
+  await expect(build).toHaveText(/^[0-9a-f]{7}(-dev)?$/);
+  await expect(build).toHaveAttribute("href", /^https:\/\/github\.com\/sinedied\/zoon-private\/commit\/[0-9a-f]{40}$/);
 });
 
 test("engines: the guide lists released engines only", async ({ page }) => {

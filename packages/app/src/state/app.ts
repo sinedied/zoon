@@ -37,6 +37,7 @@ import {
   requestPersistence,
 } from "../services/backup-db.ts";
 import { openBluetooth, requestOpz } from "../services/bluetooth.ts";
+import { APP_ID } from "../services/build.ts";
 import { bundleFromCatalog, catalogByPlugId } from "../services/catalog.ts";
 import { createDemoDevice, type DemoDevice } from "../services/demo.ts";
 import { download, pickZip, zipFileName } from "../services/files.ts";
@@ -47,8 +48,6 @@ import { type Capabilities, detectCapabilities, type Way } from "../services/pla
 import { loadBackupProjects, saveBackupProjects } from "../services/prefs.ts";
 import { phaseLine, projectsStage, type Stage, settingsStage, Tracker } from "./progress.ts";
 import { Store } from "./store.ts";
-
-export const APP_ID = `zoon ${__APP_VERSION__}`;
 
 /** zoon keeps this many backups in the browser: saving or adding one more deletes the oldest. */
 export const KEEP_BACKUPS = 10;

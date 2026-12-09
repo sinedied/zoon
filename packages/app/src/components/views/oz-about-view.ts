@@ -1,4 +1,5 @@
 import { css, html, LitElement } from "lit";
+import { APP_BUILD, COMMIT_URL } from "../../services/build.ts";
 import { base } from "../../styles/shared.ts";
 import { heart } from "../icons.ts";
 
@@ -12,7 +13,7 @@ const TE_URL = "https://teenage.engineering";
 const ISSUES_URL = "https://github.com/sinedied/zoon/issues/new";
 const SDK_URL = "https://github.com/sinedied/zoon/fork";
 
-/** The about page: who made zoon and how to support it, thanks, the custom engines warning and a short faq. */
+/** The about page: who made zoon and how to support it, thanks, the custom engines warning, a short faq and the build. */
 export class OzAboutView extends LitElement {
   static styles = [
     base,
@@ -80,6 +81,23 @@ export class OzAboutView extends LitElement {
       }
       dd a:hover {
         text-decoration-thickness: 2px;
+      }
+      .build {
+        font-size: var(--text-xs);
+        color: var(--ink-3);
+      }
+      .build span,
+      .build a {
+        font-family: var(--font-data);
+        color: inherit;
+      }
+      .build a {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+      }
+      .build a:hover {
+        color: var(--ink);
       }
     `,
   ];
@@ -158,6 +176,14 @@ export class OzAboutView extends LitElement {
           </div>
         </dl>
       </section>
+      <footer class="build">
+        zoon
+        ${
+          COMMIT_URL
+            ? html`<a href=${COMMIT_URL} target="_blank" rel="noreferrer">${APP_BUILD}</a>`
+            : html`<span>${APP_BUILD}</span>`
+        }
+      </footer>
     `;
   }
 }
