@@ -4296,6 +4296,10 @@ __attribute__((noinline)) static int mt_env_ch(State *s, const uint32_t *params,
     return ((uint32_t)raw << 16) > (uint32_t)silence_level();
 }
 
+/* A table's column k between its rows i and i + 1 (f: Q12). Written out, never in a short loop: a short hardware loop
+ * with a 32-bit multiply hung the OP-Z in fuse (v6–v11, dev/docs/open-questions.md § Q-buffer). */
+#define MT_LERP(c, t, i, f, k) ((c)[k] = (int16_t)((t)[i][k] + ((((t)[(i) + 1][k] - (t)[i][k]) * (f)) >> 12)))
+
 /* Interpolate a filter row of a 17-point P2 table (rows of 6) at the position p (0 .. 65536). */
 static void mt_row(const int16_t (*t)[6], int32_t p, int16_t *c)
 {
@@ -4304,7 +4308,12 @@ static void mt_row(const int16_t (*t)[6], int32_t p, int16_t *c)
         i = 15;
         f = 4096;
     }
-    for (int k = 0; k < 6; k++) c[k] = (int16_t)(t[i][k] + (((t[i + 1][k] - t[i][k]) * f) >> 12));
+    MT_LERP(c, t, i, f, 0);
+    MT_LERP(c, t, i, f, 1);
+    MT_LERP(c, t, i, f, 2);
+    MT_LERP(c, t, i, f, 3);
+    MT_LERP(c, t, i, f, 4);
+    MT_LERP(c, t, i, f, 5);
 }
 
 /* The hats' last pass: a first-order high-pass (a1; its gain is in the envelope's; g[0] its last input, g[1] its last
@@ -4699,7 +4708,10 @@ __attribute__((noinline)) static int mt_env_cb(State *s, const uint32_t *params,
     mt_ramps(m, raw, MT_CB_FAT, es, &m->eh, 1);
     int32_t er = m->g[2];
     es[0] = er;
-    for (int k = 1; k <= 4; k++) es[k] = er += ((es[k] - er) * ring) >> 15;
+    es[1] = er += ((es[1] - er) * ring) >> 15;   /* written out: no short multiply loop (MT_LERP's note) */
+    es[2] = er += ((es[2] - er) * ring) >> 15;
+    es[3] = er += ((es[3] - er) * ring) >> 15;
+    es[4] = er += ((es[4] - er) * ring) >> 15;
     m->g[2] = (int16_t)er;
     return ((uint32_t)(raw > er ? raw : er) << 16) > (uint32_t)silence_level();
 }
@@ -4842,8 +4854,10 @@ __attribute__((noinline)) static int mt_cb(State *s, const uint32_t *params, uin
         int32_t rq = clampi(17 * 4096 + (((p2 - 32768) * 28672) >> 15) + (kt - 16 * 256) * 160, 0, 34 * 4096 - 1);
         int32_t i = rq >> 12, f = rq & 4095, gp = s_mt_cb_p2g[clampi(p2 >> 12, 0, 15)];
         gp += ((s_mt_cb_p2g[clampi((p2 >> 12) + 1, 0, 16)] - gp) * (p2 & 4095)) >> 12;
-        for (int k = 0; k < 4; k++)
-            c[k] = (int16_t)(s_mt_cb_bp[i][k] + (((s_mt_cb_bp[i + 1][k] - s_mt_cb_bp[i][k]) * f) >> 12));
+        MT_LERP(c, s_mt_cb_bp, i, f, 0);
+        MT_LERP(c, s_mt_cb_bp, i, f, 1);
+        MT_LERP(c, s_mt_cb_bp, i, f, 2);
+        MT_LERP(c, s_mt_cb_bp, i, f, 3);
         c[0] = (int16_t)((c[0] * gp) >> 14);
         m->f[2] = MT_PK(-c[0], c[0]);
         m->f[3] = MT_PK(c[2], c[1]);

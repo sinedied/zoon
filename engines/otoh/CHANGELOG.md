@@ -1,5 +1,6 @@
 # otoh changelog
 
+- **15**: no short loop with a multiply in the cowbell and the hats (the shape that hung fuse). Same sound.
 - **14**: no freeze from its loops (the cause of buffer's freezes). Same sound.
 - **13**: the kick's harmonics at 32 bits: no grit in its tail.
 - **12**: no ring-on: a quick re-hit of a kick never thins out.
