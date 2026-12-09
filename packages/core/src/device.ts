@@ -48,7 +48,7 @@ export interface DeviceSettings {
 }
 
 export interface Progress {
-  /** "read-settings", "read-project", "write", "verify", "rollback", "install", … */
+  /** "read-settings", "read-project", "compare", "write", "verify", "rollback", "install", … */
   phase: string;
   file?: string;
   /** Bytes (or steps) so far. */
@@ -395,8 +395,10 @@ export class Opz {
         );
       }
       return this.session(async (s) => {
+        progress?.({ phase: "compare", file: path, done: 0, total: data.length });
         const sent = await this.send(s, [{ path, data }], [], progress);
         if (sent.skipped.includes(path)) {
+          progress?.({ phase: "verify", file: path, done: data.length, total: data.length });
           this.log(`project ${n}: nothing to change (the OP-Z has its CRC)`);
           return;
         }

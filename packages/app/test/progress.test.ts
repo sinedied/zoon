@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { restoreStages } from "../src/flows/restore.ts";
 import { applySounds } from "../src/flows/sounds.ts";
 import { AppController } from "../src/state/app.ts";
-import { phaseLine as phase, projectsStage, settingsStage, Tracker } from "../src/state/progress.ts";
+import { phaseLine as phase, projectsStage, settingsStage, Tracker, WEIGHT } from "../src/state/progress.ts";
 
 /** A released synth from the app's catalog. */
 const synth = catalog.find((e) => e.manifest.kind === "synth")!;
@@ -77,11 +77,13 @@ describe("progress", () => {
     const tracker = new Tracker(restoreStages(plan));
     const { values, onProgress } = follow(tracker);
     const result = await runRestore(opz, plan, { onProgress });
+    // project 5 is identical, so the OP-Z skips it: it still counts, and the bar reaches the final read's stage
+    const total = restoreStages(plan).reduce((n, s) => n + s.weight, 0);
+    expect(tracker.value).toBeCloseTo(1 - WEIGHT.settings / total);
     await opz.readSettings(onProgress);
     expect(result.ok).toBe(true);
     expect(nonDecreasing(values)).toBe(true);
-    // project 5 is identical, so its write and check are skipped: the bar ends a little short and the job closes it
-    expect(values.at(-1)).toBeGreaterThan(0.75);
+    expect(values.at(-1)).toBe(1);
   });
 
   it("names what the device does in plain words", () => {

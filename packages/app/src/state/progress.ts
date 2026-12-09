@@ -50,12 +50,13 @@ export function sendStage(phase: "install" | "write", weight: number, file?: str
 const WRITE_SHARE = 0.8;
 
 /**
- * `count` projects, each read (`kind` "read": a backup) or written then checked (`kind` "write": a restore, where an
- * identical project is skipped by the OP-Z and never checked). The order of the projects doesn't matter.
+ * `count` projects, each read (`kind` "read": a backup) or compared, written then checked (`kind` "write": a restore,
+ * where a project the OP-Z skips as identical counts as done at once). The order of the projects doesn't matter.
  */
 export function projectsStage(count: number, kind: "read" | "write"): Stage {
   const at = (p: Progress) => {
     if (kind === "read") return p.phase === "read-project" ? fraction(p) : -1;
+    if (p.phase === "compare") return 0;
     if (p.phase === "write") return WRITE_SHARE * fraction(p);
     return p.phase === "verify" ? WRITE_SHARE + (1 - WRITE_SHARE) * fraction(p) : -1;
   };
@@ -116,7 +117,7 @@ export class Tracker {
 /** A plain line for what the device is doing: "reading project 3", "sending drift", "checking the slot map". */
 export function phaseLine(p: Progress): string {
   const verb =
-    p.phase === "verify"
+    p.phase === "verify" || p.phase === "compare"
       ? "checking"
       : p.phase === "rollback"
         ? "putting back"
