@@ -3,6 +3,8 @@
 // Usage: node loops.ts <name|engines/name|dir>... (reads <dir>/build/<name>.elf: run `opz build` first).
 // Each hit names its function, the loop, the instruction (LB: the loop's last) and the stored-to register: confirm
 // in the source whether that register points into external memory (fix it) or L1 (in, out, the stack: fine).
+// It also lists every hardware loop with a 32-bit multiply (`R0 *= R1`): fuse v6–v11 hung the OP-Z until v12 wrote out
+// two seven-instruction ones run every block. Write out the short ones a render runs every block (cause unknown).
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -56,12 +58,15 @@ function scan(arg: string): number {
   const rows = rowsOf(elf);
   const at = new Map(rows.map((r, i) => [r.addr, i]));
   let hits = 0;
+  const mults: string[] = [];
   for (const r of rows) {
     const m = /LSETUP\s*\(0x([0-9a-f]+)[^,]*,\s*0x([0-9a-f]+)[^)]*\)\s*(LC\d)/.exec(r.text);
     if (!m) continue;
     const i0 = at.get(Number.parseInt(m[1], 16));
     const i1 = at.get(Number.parseInt(m[2], 16));
     if (i0 === undefined || i1 === undefined) continue;
+    const mul = rows.slice(i0, i1 + 1).filter((x) => /\bR[0-7]\s*\*=\s*R[0-7]\b/.test(x.text)).length;
+    if (mul) mults.push(`  ${r.fn} ${r.addr.toString(16)} ${m[3]}, ${i1 - i0 + 1} instructions, ${mul} multiply`);
     const found: string[] = [];
     for (let i = i0; i <= i1; i++) {
       const parts = rows[i].text.split("||").map((p) => p.trim());
@@ -77,6 +82,10 @@ function scan(arg: string): number {
     for (const f of found) console.log(f);
   }
   console.log(`${name}: ${hits ? `${hits} instruction(s) store beside another access in a hardware loop` : "none"}`);
+  if (mults.length) {
+    console.log(`${name}: ${mults.length} hardware loop(s) with a 32-bit multiply`);
+    for (const x of mults) console.log(x);
+  }
   return 0;
 }
 
