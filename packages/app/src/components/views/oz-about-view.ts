@@ -13,7 +13,7 @@ const TE_URL = "https://teenage.engineering";
 const ISSUES_URL = "https://github.com/sinedied/zoon/issues/new";
 const SDK_URL = "https://github.com/sinedied/zoon/fork";
 
-/** The about page: who made zoon, how to support it and its build, thanks, the custom engines warning and a short faq. */
+/** The about page: who made zoon and how to support it, thanks, the custom engines warning, a short faq and the build. */
 export class OzAboutView extends LitElement {
   static styles = [
     base,
@@ -83,6 +83,8 @@ export class OzAboutView extends LitElement {
         text-decoration-thickness: 2px;
       }
       .build {
+        padding-top: var(--s4);
+        border-top: 1px solid var(--rule);
         font-size: var(--text-xs);
         color: var(--ink-3);
       }
@@ -114,14 +116,6 @@ export class OzAboutView extends LitElement {
           ${SPONSOR_URL ? html`<a class="btn" href=${SPONSOR_URL} target="_blank" rel="noreferrer">sponsor on github</a>` : null}
           ${DONATE_URL ? html`<a class="btn" href=${DONATE_URL} target="_blank" rel="noreferrer">buy me a coffee</a>` : null}
         </div>
-        <p class="build">
-          version
-          ${
-            COMMIT_URL
-              ? html`<a href=${COMMIT_URL} target="_blank" rel="noreferrer">${APP_BUILD}</a>`
-              : html`<span>${APP_BUILD}</span>`
-          }
-        </p>
       </div>
       <section aria-labelledby="thanks">
         <h2 id="thanks">thanks</h2>
@@ -184,6 +178,14 @@ export class OzAboutView extends LitElement {
           </div>
         </dl>
       </section>
+      <footer class="build">
+        version
+        ${
+          COMMIT_URL
+            ? html`<a href=${COMMIT_URL} target="_blank" rel="noreferrer">${APP_BUILD}</a>`
+            : html`<span>${APP_BUILD}</span>`
+        }
+      </footer>
     `;
   }
 }
