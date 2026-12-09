@@ -1,7 +1,15 @@
+import {
+  type Backup,
+  matchTeDownload,
+  neededTePacks,
+  TE_DOWNLOADS,
+  type TeDownload,
+  type TePackFile,
+} from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { restoreBackup } from "../flows/restore.ts";
 import type { BackupRecord } from "../services/backup-db.ts";
-import { formatBytes, formatDate } from "../services/files.ts";
+import { formatBytes, formatDate, pickFiles } from "../services/files.ts";
 import { app, KEEP_BACKUPS, message } from "../state/app.ts";
 import { writeBlock } from "../state/slots.ts";
 import { StoreController } from "../state/store.ts";
@@ -13,6 +21,8 @@ type Mode = "actions" | "restore" | "rename" | "delete";
 /**
  * The last backups kept in this browser, newest first. A row opens to restore it (the slots and the projects
  * picked, then the dock runs it), download its .zip, rename or delete it. Adding a .zip counts toward the ten kept.
+ * When a restore needs one of TE's downloadable packs the OP-Z lacks, the panel links to TE's download and takes the
+ * owner's file (picked or dropped), checked byte for byte: zoon never holds TE's files.
  */
 export class OzBackupsSheet extends LitElement {
   static properties = {
@@ -22,6 +32,9 @@ export class OzBackupsSheet extends LitElement {
     slots: { state: true },
     projects: { state: true },
     label: { state: true },
+    packs: { state: true },
+    packNotes: { state: true },
+    backup: { state: true },
   };
   declare open: boolean;
   /** The row opened. */
@@ -30,6 +43,12 @@ export class OzBackupsSheet extends LitElement {
   declare slots: boolean;
   declare projects: number[];
   declare label: string;
+  /** TE's packs the owner added for this restore, checked. */
+  declare packs: TePackFile[];
+  /** Why files the owner added were not taken. */
+  declare packNotes: string[];
+  /** The backup the restore panel is open on, once loaded (to see which packs it needs). */
+  declare backup: { id: string; backup: Backup } | null;
 
   #state = new StoreController(this, app.store);
 
@@ -229,6 +248,25 @@ export class OzBackupsSheet extends LitElement {
       .empty {
         font-size: var(--text-lg);
       }
+      .drop {
+        padding: var(--s3);
+        border: 1px dashed var(--rule-strong);
+        border-radius: var(--radius-key);
+      }
+      .drop.over {
+        border-color: var(--ink);
+      }
+      .pack {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s3);
+        min-height: var(--tap);
+      }
+      /* the links line up with the text above them */
+      .pack .btn {
+        margin-left: calc(-1 * var(--s4));
+      }
     `,
   ];
 
@@ -240,6 +278,9 @@ export class OzBackupsSheet extends LitElement {
     this.slots = true;
     this.projects = [];
     this.label = "";
+    this.packs = [];
+    this.packNotes = [];
+    this.backup = null;
   }
 
   willUpdate(changed: Map<string, unknown>): void {
@@ -267,6 +308,76 @@ export class OzBackupsSheet extends LitElement {
     this.slots = true;
     this.projects = record.manifest.summary.projects.map((p) => p.n);
     this.mode = "restore";
+    this.packs = [];
+    this.packNotes = [];
+    if (this.backup?.id !== record.id) {
+      this.backup = null;
+      app.loadBackup(record.id).then(
+        (backup) => {
+          if (this.openId === record.id) this.backup = { id: record.id, backup };
+        },
+        () => {},
+      );
+    }
+  }
+
+  /** TE's packs this restore needs that the OP-Z lacks (none until the backup is loaded). */
+  #neededPacks(record: BackupRecord): TeDownload[] {
+    const plugs = this.#state.value.device?.settings.plugsFile;
+    if (!plugs || this.backup?.id !== record.id) return [];
+    return neededTePacks(plugs, this.backup.backup, { slots: this.slots, projects: this.projects });
+  }
+
+  async #addPacks(record: BackupRecord, files: readonly File[]) {
+    const needed = this.#neededPacks(record);
+    const packs = [...this.packs];
+    const notes: string[] = [];
+    for (const file of files) {
+      const data = TE_DOWNLOADS.some((d) => d.size === file.size) ? new Uint8Array(await file.arrayBuffer()) : null;
+      const match = data === null ? null : await matchTeDownload(data);
+      if (data === null || match === null) notes.push(`${file.name} is not one of teenage engineering's pack files.`);
+      else if (!needed.includes(match)) notes.push(`${file.name} is ${match.name}, which this restore doesn't need.`);
+      else if (!packs.some((p) => p.download === match)) packs.push({ download: match, data });
+    }
+    this.packs = packs;
+    this.packNotes = notes;
+  }
+
+  #drop(record: BackupRecord, e: DragEvent) {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).classList.remove("over");
+    void this.#addPacks(record, [...(e.dataTransfer?.files ?? [])]);
+  }
+
+  #packsPanel(record: BackupRecord) {
+    const needed = this.#neededPacks(record);
+    if (!needed.length) return null;
+    const added = (d: TeDownload) => this.packs.some((p) => p.download === d);
+    return html`<fieldset
+      class="drop"
+      @dragover=${(e: DragEvent) => {
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).classList.add("over");
+      }}
+      @dragleave=${(e: DragEvent) => (e.currentTarget as HTMLElement).classList.remove("over")}
+      @drop=${(e: DragEvent) => this.#drop(record, e)}
+    >
+      <legend class="label">teenage engineering's packs</legend>
+      <p class="note">
+        This backup uses packs that aren't on the OP-Z. Download each from teenage engineering, then add or drop the
+        files here. Without them, what uses them stays as it is.
+      </p>
+      ${needed.map(
+        (d) => html`<div class="pack">
+          <a class="btn quiet" href=${d.url} target="_blank" rel="noopener">download ${d.name}</a>
+          <span class="tag">${added(d) ? "added" : "not added"}</span>
+        </div>`,
+      )}
+      ${this.packNotes.map((n) => html`<p class="note warn" role="alert">${n}</p>`)}
+      <div class="row">
+        <button class="btn" @click=${async () => this.#addPacks(record, await pickFiles())}>add files</button>
+      </div>
+    </fieldset>`;
   }
 
   #toggleProject(n: number) {
@@ -281,7 +392,9 @@ export class OzBackupsSheet extends LitElement {
       return;
     }
     this.#close();
-    void restoreBackup(app, record, { slots: this.slots, projects: this.projects });
+    const needed = this.#neededPacks(record);
+    const tePacks = this.packs.filter((p) => needed.includes(p.download));
+    void restoreBackup(app, record, { slots: this.slots, projects: this.projects, tePacks });
   }
 
   async #rename(record: BackupRecord) {
@@ -333,6 +446,7 @@ export class OzBackupsSheet extends LitElement {
               </fieldset>`
               : html`<p class="note">This backup holds the slots only, no projects.</p>`
           }
+          ${this.#packsPanel(r)}
           ${r.kind === "full" ? html`<p class="note">The samples' audio in it stays in the .zip: zoon puts back what goes over USB or Bluetooth.</p>` : null}
           ${blocked ? html`<p class="note warn" role="alert">${blocked}</p>` : null}
           <div class="row">

@@ -23,6 +23,8 @@ export const WEIGHT = {
   slotMap: 1,
   /** Reading one project, or writing and checking it. */
   project: 30,
+  /** Sending one MB of sample packs (a project's 343 KB pushed in 16.5 s, 2026-12-09). */
+  packMegabyte: 48,
 } as const;
 
 const finished = (p: Progress) => p.total > 0 && p.done >= p.total;
@@ -38,7 +40,7 @@ export function settingsStage(phase: "read-settings" | "verify" = "read-settings
 }
 
 /** One push of files: progress is the bytes of the whole push. */
-export function sendStage(phase: "install" | "write", weight: number, file?: string): Stage {
+export function sendStage(phase: "install" | "packs" | "write", weight: number, file?: string): Stage {
   return {
     weight,
     match: (p) => p.phase === phase && (file === undefined || p.file === file || p.file === ""),

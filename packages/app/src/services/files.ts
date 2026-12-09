@@ -1,4 +1,4 @@
-/** Moving backup zips in and out of the browser: download, file picker. */
+/** Moving files in and out of the browser: download, file pickers. */
 
 export function zipFileName(label: string, createdAt: string): string {
   const day = createdAt.slice(0, 16).replace(/[:T]/g, "-");
@@ -30,6 +30,18 @@ export function pickZip(): Promise<File | null> {
     input.accept = ".zip,application/zip";
     input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
     input.addEventListener("cancel", () => resolve(null), { once: true });
+    input.click();
+  });
+}
+
+/** Opens a file picker for any number of files; resolves an empty list when the user cancels. */
+export function pickFiles(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.addEventListener("change", () => resolve([...(input.files ?? [])]), { once: true });
+    input.addEventListener("cancel", () => resolve([]), { once: true });
     input.click();
   });
 }
