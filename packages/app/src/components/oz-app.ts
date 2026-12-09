@@ -75,8 +75,7 @@ export class OzApp extends LitElement {
         position: sticky;
         top: 0;
         z-index: 5;
-        background: color-mix(in srgb, var(--bg) 88%, transparent);
-        backdrop-filter: blur(10px);
+        background: var(--bg);
         border-bottom: 1px solid var(--rule);
         padding-top: env(safe-area-inset-top);
       }
