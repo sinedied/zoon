@@ -134,16 +134,16 @@ describe("the player's model", () => {
     expect(held[TRACK.lead]).toMatch(/rgb/);
     expect(held.filter(Boolean)).toHaveLength(2);
     const grid = [0, -1, 3, 5, ...Array(12).fill(-1)];
-    // the steps holding a key white, as the OP-Z lights its sequence; the playhead red, over a step or not
+    // the steps holding a key red, as the OP-Z lights its sequence; the playhead white, over a step or not
     const tape = stepLeds({ trackHeld: false, focus: TRACK.tape, tracks: [], grid, step: 1 });
     expect(tape.slice(0, 5)).toEqual([
-      "var(--led-white)",
       "var(--red-fill)",
       "var(--led-white)",
-      "var(--led-white)",
+      "var(--red-fill)",
+      "var(--red-fill)",
       null,
     ]);
-    expect(stepLeds({ trackHeld: false, focus: TRACK.tape, tracks: [], grid, step: 2 })[2]).toBe("var(--red-fill)");
+    expect(stepLeds({ trackHeld: false, focus: TRACK.tape, tracks: [], grid, step: 2 })[2]).toBe("var(--led-white)");
     expect(toggleStep(grid, 1, 7).slice(0, 3)).toEqual([0, 7, 3]);
     expect(toggleStep(grid, 0, 7)[0]).toBe(-1);
   });
@@ -274,8 +274,9 @@ describe("the player", () => {
     await p.open("gater");
     expect(p.store.value.source).toBe("loop");
     expect(of("load")[0]!.tapeSteps.slice(0, 4)).toEqual([53, 53, 55, -1]);
-    // gater's own pattern (plug.json), its steps lit white (12: every fourth is empty), none of them red
-    expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(12);
+    // gater's own pattern (plug.json), its steps lit red (12: every fourth is empty), no playhead while stopped
+    expect(p.stepLeds.filter((c) => c === "var(--red-fill)")).toHaveLength(12);
+    expect(p.stepLeds.filter((c) => c === "var(--led-white)")).toHaveLength(0);
     p.keyDown(5);
     expect(of("note")[0]).toMatchObject({ track: TRACK.tape, note: 58 });
     p.keyUp(5);
