@@ -21,7 +21,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
 | `ph3` | synth | released | 128–153 per voice by model, worst block 181 |
 | `bonze` | synth | released | 125–146 per voice by mode, 168 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
-| `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163 |
+| `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163, ~2 more since v6 |
 | `shon` | synth | in development | |
 | `space` | fx | released | 240–318 steady by key and knobs, worst block 395 |
 | `buffer` | tape fx | experimental | |
