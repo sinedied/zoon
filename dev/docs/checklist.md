@@ -12,6 +12,15 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 - [ ] **TE's rdmt packs put back in a restore**: on an OP-Z without them, restore a backup whose slots use them, with TE's four files added in the restore panel. The packs install (app log: `packs added and verified`), their slots are placed, the kits play, and content mode lists them in their slot folders.
 - [ ] A MIDI project pull is byte-identical to the content-mode copy ([#2](open-questions.md#2-quick-midi-backup--content-mode-copy-byte-for-byte)).
 
+## Samples
+
+The samples page (dev server, `#/samples`) writes the packs: [content.md § Pack format](content.md#pack-format).
+
+- [ ] **A zoon drum kit** written to a drum slot folder imports on eject and plays every key with its region, pitch, gain and direction, and its play mode with the track's note style on retrig.
+- [ ] **A zoon synth sample** written to a synth slot folder: its pitch matches its root, its loop holds while the key is held and lets go to the end on release.
+- [ ] A changed pack dropped under a name the OP-Z already has is assigned as it was, not imported (zoon's names carry the pack's CRC to avoid it).
+- [ ] A 48 kHz WAV dropped in content mode plays 1.47 semitones flat (the import doesn't resample it).
+
 ## Device
 
 - [ ] `restart-into-content` switches to content mode once, not sticky ([#1](open-questions.md#1-restart-into-content-switches-to-content-mode)).

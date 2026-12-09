@@ -105,7 +105,7 @@ FX tracks have **no user preset keys**: an effect only ever gets slot 0 index 0 
 
 | Fact | Evidence |
 |---|---|
-| Format: **OP-1 AIFF**, 16-bit **mono**, exactly **44,100 Hz** (AIFF-C `sowt` in TE files), `APPL` chunk `op-1` + JSON: `"type":"drum"` (24 keys: `start`/`end` Q31 of 529,200 frames, `pitch`, `volume`, `playmode`, `reverse`, `editable`) or `"type":"sampler"` (8 `knobs`, `base_freq`). No `APPL` = one plain sample ≤ 6 s | [code] |
+| Format: **OP-1 AIFF**, 16-bit **mono**, exactly **44,100 Hz**, the first `APPL` chunk `op-1` + JSON: `"type":"drum"` (24 regions) or `"type":"sampler"` (one sample). The OP-Z writes plain big-endian AIFF, TE's factory files are AIFF-C `sowt`: both read. A file without `op-1` metadata is only converted by the content-mode import ([pack format](#pack-format)) | [code, code app: `parseMetaData`, `saveDrumSamplePack`] |
 | Max **12.0 s** (529,200 frames) per pack, synth samples use only the first 6.0 s | [code, manual p.38] |
 | **14 packs** loaded in RAM at once (`0x82700000`), by request priority. A note on a plug whose pack isn't loaded is **dropped** | [code] |
 | **24 MB** limit on `samplepacks/user/`, checked by content mode and the sampler, **not** by the file service | [code, manual p.63] |
@@ -118,6 +118,32 @@ FX tracks have **no user preset keys**: an effect only ever gets slot 0 index 0 
 | **Downloadable factory packs**: TE's list `teenage.engineering/_api/id/products/597caf1a-…/dlcs` (TE's app: `DLCListProducts`) is public, as are its files. A factory reset leaves only redmount's vol. 1 off (plugs 150–153, `redmount{Kicks,Snares,Perc,FX}.aif`, version 20). TE's app registers them as `engines/sampleplayergain.engine` with `samplepacks/<file>`, flags 0 | [code app; the user's pre-reset `plugs.json`; list read 2026-12-09] |
 | TE's server lets only `*.teenage.engineering` and `http://localhost` (port 80) read the list and the files from a page (CORS), so zoon's app can't download them. A plain link does, under a generated name (no `Content-Disposition`): zoon recognises the file by its size and SHA-256 | [proven 2026-12-09] |
 | zoon puts one back in a restore that needs it (`Opz.installTePacks`): the `.aif` (one folder deep), then `settings/patch.json` with top-level `plugs[]` for its plug (no engine, no slot), checked in `plugs.json` and by the skip probe on the file | [inferred, [checklist](checklist.md)] |
+
+### Pack format
+
+What the OP-Z reads from a pack and what it does with it [code app: `SampleLoader::parseMetaData`, `readSamples`, `SamplePlayerGain`, `SynthSampler`, `SamplerContext`, the OS's sampler `0x80121eb4`…`0x80122340`]. zoon writes packs with `@zoon/core` (`packKit`, `packSynth`), as the OP-Z writes its own.
+
+**The file.** `FORM`/`AIFF`, `COMM` (1 channel, 16-bit, 44,100.0 Hz), then `APPL` (`op-1` + JSON, odd length padded with one 0 byte), then `SSND` (offset 0, block size 0). Readers take the first chunk of each id, in any order. `AIFC` `NONE`/`twos`/`lpcm` (big-endian) and `sowt` (little-endian) read too. Any other rate is refused, a pack over **529,200 frames** too. A pack is loaded raw: 16-bit mono only (nothing rejects a stereo pack, which plays its interleaved frames as one stream [inferred]). `"type"` must be `"drum"` or `"sampler"` (another word: "op1 synth patches are not supported"), the JSON is parsed by jsoncpp (key order and spacing don't matter).
+
+**Drum kit** (`"type":"drum"`, tracks 1–4, engine `sampleplayergain`):
+
+| Key | Value | Playback |
+|---|---|---|
+| `start`, `end` | int arrays, a position = frame × 2³¹ / 529,200 (`end` exclusive). The region count is `min(len(start), 24)` | key *k* (MIDI 53 + *k* at octave 0) plays region *k*, keys past the count play the last one. Not checked against the audio: `end ≤ start` or past the file plays garbage |
+| `pitch` | 512 a semitone, ±24,576 (±48 st), default 0 | the key's playback rate, with P1 and the octave |
+| `volume` | 0–32,767, **8192 unity**, default 8192 | gain (v/8192)²: 4096 −12 dB, 16,384 +12 dB |
+| `playmode` | byte = (v & 0x7F80) >> 7: under 86 **gate**, 86–170 **trigger**, from 171 **loop** (v < 11,008 / < 21,888 / more). Default 16,384 (trigger) | only on an **editable** pack and when the track's note style is retrig (byte 17 < 64): else the note style rules every key |
+| `reverse` | reversed when bit 14 is set (16,384–32,767), default 8192 | always. P2 over half reverses every key |
+| `drum_version` | default 2. Under 3 every pitch is floored to whole semitones | |
+| `editable` | default false, forced true under `samplepacks/user/` (every content-mode import) | gates the per-key play mode |
+
+The OP-Z ignores `name`, `octave`, `dyna_env`, `fx_*` and `lfo_*`. Its own editor keeps regions ≥ 64 frames and writes playmode 4,096…24,576, reverse 8,192…24,576, `drum_version` 3. A kit re-saved with one region becomes a synth sample (`saveUserSamplePack`). On a drum track P1 transposes (−32…+31 st), P2 reverses, bytes 2–5 are the start offset, attack, hold and decay inside the region.
+
+**Synth sample** (`"type":"sampler"`, tracks 5–8, engine `synthsampler`): exactly 8 `knobs` (0–32,767) and `base_freq`. Positions are 31-bit fractions of **264,600 frames (6 s)**: k0 start and k3 end (`Q = k << 16`, ≈ 8-frame steps, k = 32,767 reaches frame 264,591), k1/k5 loop in and k2/k6 loop out (`Q = coarse << 16 | fine << 1`, frame-exact), k4 reverse (as `reverse`, only when editable), k7 gain (as `volume`). Points are clamped into the audio and into start ≤ loop in ≤ loop out ≤ end. It **loops only when loop in < loop out < end**, while the key is held, then plays on to the end. `base_freq` (16.35–4,186 Hz, default 261.63, C4) is the frequency it plays unchanged at: the OP-Z's pitch knob writes `261.6256 × 2^(−cents/1200)`. Every note plays the one sample. P1 is a crush, P2 does nothing.
+
+**Content-mode import** of a dropped file [code app: `Content::processSlotConfiguration`, `importUserPlug`]: a name already known as a plug (`samplepacks/<name>` or `samplepacks/user/<name>`) is **assigned as it is, not imported** (a changed pack needs a new name). An `op-1` pack is copied byte for byte if its type fits the track (a drum kit on 1–4, a synth sample on 5–8). A file without it is converted: AIFF at 44.1 kHz only, WAV at any rate (**not resampled**: a 48 kHz WAV plays 1.47 semitones flat), stereo mixed L/2 + R/2, 24-bit AIFF broken. On drum tracks it becomes a kit of 16 sixteenths (keys 1–16) and 8 eighths (keys 17–24), on synth tracks a sample with the defaults above.
+
+**zoon's packs** (`packages/core/src/samples`): plain AIFF as above, the OP-Z's own JSON with `editable: true` and `drum_version: 3`, positions rounded up so the OP-Z reads back the exact frame, play mode 8192 / 16,384 / 24,576, reverse 8192 / 24,576. A kit's 24 keys are packed into one buffer (each source's used stretches merged, overlaps kept), an empty key plays 64 frames of silence. A synth sample keeps only its start-to-end stretch (≤ 264,591 frames). The file name ends in 6 hex digits of the pack's CRC, so a changed pack gets a new name.
 
 ## Content-mode disk
 
