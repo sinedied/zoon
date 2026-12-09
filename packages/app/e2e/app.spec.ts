@@ -103,7 +103,7 @@ test("about: one-off donations, no GitHub sponsorships yet, a faq, the build", a
     "https://github.com/sinedied/zoon/issues/new",
   );
   // the build: its short commit (a -dev suffix unless built in GitHub Actions), linked to it
-  const build = page.locator("oz-about-view footer.build a");
+  const build = page.locator("oz-about-view .build a");
   await expect(build).toHaveText(/^[0-9a-f]{7}(-dev)?$/);
   await expect(build).toHaveAttribute("href", /^https:\/\/github\.com\/sinedied\/zoon-private\/commit\/[0-9a-f]{40}$/);
 });
