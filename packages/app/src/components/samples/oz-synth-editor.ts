@@ -24,7 +24,7 @@ import "./oz-waveform.ts";
 import { editorStyles, holdToPlay, segmented } from "./editor-styles.ts";
 
 const seconds = (frames: number) => frames / OPZ_SAMPLE_RATE;
-const voice = (index: number) => `synth:${index}`;
+const voice = (index: number | "root") => `synth:${index}`;
 /** The note the OP-Z plays a synth sample unchanged at when its pitch is 0: C4. */
 const ROOT = 60;
 
@@ -209,22 +209,23 @@ export class OzSynthEditor extends LitElement {
     if (k !== undefined) audition.release(voice(k));
   };
 
-  #play(index: number): void {
+  /** Play a key at the octave shown, or the sample at its root ("root": the play button). */
+  #play(index: number | "root"): void {
     const s = samples.selectedSynth;
     if (!s) return;
-    audition.playSynth(voice(index), s, keyNote(index, this.octave));
-    this.#watch(index);
+    audition.playSynth(voice(index), s, index === "root" ? ROOT : keyNote(index, this.octave));
+    this.#watch(voice(index));
   }
 
-  #watch(index: number): void {
+  #watch(id: string): void {
     cancelAnimationFrame(this.#frame);
-    let last = index;
+    let last = id;
     const tick = () => {
-      const playing = audition.playing.map((id) => Number(id.slice(6)));
-      const lit = new Set(playing);
+      const playing = audition.playing;
+      const lit = new Set(playing.map((v) => Number(v.slice(6))).filter(Number.isInteger));
       if (lit.size !== this.lit.size || [...lit].some((i) => !this.lit.has(i))) this.lit = lit;
       if (playing.length && !playing.includes(last)) last = playing.at(-1)!;
-      this.renderRoot.querySelector("oz-waveform")?.setPlayhead(audition.position(voice(last)));
+      this.renderRoot.querySelector("oz-waveform")?.setPlayhead(audition.position(last));
       if (playing.length) this.#frame = requestAnimationFrame(tick);
     };
     this.#frame = requestAnimationFrame(tick);
@@ -314,8 +315,8 @@ export class OzSynthEditor extends LitElement {
     const length = seconds(s.pcm.length);
     const sec = (v: number) => Math.round(v * OPZ_SAMPLE_RATE);
     const hold = holdToPlay(
-      () => this.#play(7), // C at octave 0 is C4: the sample as it is
-      () => audition.release(voice(7)),
+      () => this.#play("root"),
+      () => audition.release(voice("root")),
     );
     return html`<section class="editor" aria-label="synth sample">
       <header class="head">

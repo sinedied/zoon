@@ -62,6 +62,8 @@ export class OzDrumEditor extends LitElement {
   #state = new StoreController(this, samples.store);
   #peaks = new Map<string, number[]>();
   #frame = 0;
+  /** The drum key each held computer key plays: it lets go of that one even if the half changed meanwhile. */
+  #held = new Map<string, number>();
 
   static styles = [base, editorStyles];
 
@@ -112,12 +114,15 @@ export class OzDrumEditor extends LitElement {
     const index = k + this.half;
     if (index >= DRUM_KEY_COUNT) return;
     e.preventDefault();
+    this.#held.set(e.code, index);
     this.#press(index);
   };
 
   #keyup = (e: KeyboardEvent) => {
-    const k = KEYBOARD[e.code];
-    if (k !== undefined) this.#release(k + this.half);
+    const index = this.#held.get(e.code);
+    if (index === undefined) return;
+    this.#held.delete(e.code);
+    this.#release(index);
   };
 
   #play(index: number): void {

@@ -89,8 +89,11 @@ function clamped(s: SynthSample): SynthSample {
   };
 }
 
+/** Change its points or settings, kept in order. A sample that doesn't loop keeps not looping when its end moves. */
 export function updateSynth(s: SynthSample, patch: Partial<SynthSettings & { name: string }>): SynthSample {
-  return clamped({ ...s, ...patch });
+  const next = clamped({ ...s, ...patch });
+  if (synthLoops(s) || patch.loopIn !== undefined || patch.loopOut !== undefined) return next;
+  return { ...next, loopOut: next.end };
 }
 
 /** Loop on (the second half of the sample, short of its end) or off (loop out on the end, as the OP-Z's default). */

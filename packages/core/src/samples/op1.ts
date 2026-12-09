@@ -205,7 +205,9 @@ export class Op1MetaError extends Error {
   override name = "Op1MetaError";
 }
 
-const int = (x: unknown, fallback: number): number => (Number.isInteger(x) ? (x as number) : fallback);
+/** An int32 as jsoncpp's `isInt` reads one, else the fallback. */
+const int = (x: unknown, fallback: number): number =>
+  Number.isInteger(x) && (x as number) >= -Q31 && (x as number) <= INT32_MAX ? (x as number) : fallback;
 
 function intArray(json: Record<string, unknown>, key: string, fallback: number): number[] {
   const a = json[key];
@@ -239,7 +241,8 @@ export function parseOp1Meta(text: string, frames: number): Op1Meta {
     const regions: DrumRegion[] = [];
     for (let i = 0; i < count; i++) {
       const f = drumRegionFrames(starts[i]!, ends[i]!);
-      const start = Math.min(f.start, frames);
+      // the OP-Z checks neither: a negative start or one past the audio is clamped into it here
+      const start = Math.max(0, Math.min(f.start, frames));
       const p = clampPitch(pitch[i] ?? 0);
       regions.push({
         start,

@@ -226,6 +226,18 @@ describe("op-1 encodings", () => {
     expect(v3.type === "drum" && v3.regions[0]!.end).toBe(9); // clamped into the audio: 40,000 → frame 9
   });
 
+  it("keeps a malformed drum region inside the audio: negative or past int32 starts read as the OP-Z's default", () => {
+    const meta = parseOp1Meta(
+      JSON.stringify({ type: "drum", start: [-4058 * 10, 2 ** 40], end: [4058 * 5, 2 ** 40] }),
+      100,
+    );
+    if (meta.type !== "drum") throw new Error("not a drum pack");
+    // frames −11 to 4: the start clamped to 0, the end kept where it was
+    expect(meta.regions[0]).toMatchObject({ start: 0, end: 4 });
+    // 2⁴⁰ isn't an int32: jsoncpp's isInt says no and the OP-Z takes 0
+    expect(meta.regions[1]).toMatchObject({ start: 0, end: 0 });
+  });
+
   it("refuses what the OP-Z refuses", () => {
     expect(() => parseOp1Meta("{", 10)).toThrow(Op1MetaError);
     expect(() => parseOp1Meta(JSON.stringify({ name: "x" }), 10)).toThrow(/no type/);
@@ -378,6 +390,16 @@ describe("a synth sample", () => {
     expect(back.name).toBe("pad");
     expect(back.pcm[0]).toBe(s.pcm[10_000]);
     expect(() => unpackKit(file, "x")).toThrow(/synth sample/);
+  });
+
+  it("doesn't start looping when its end moves back out", () => {
+    let s = newSynthSample("a", ramp(440_000));
+    s = updateSynth(updateSynth(s, { start: 44_100 }), { end: 308_700 });
+    expect(synthLoops(s)).toBe(false);
+    expect(s.loopOut).toBe(s.end);
+    // a loop that is on stays on when the end moves and leaves it room
+    const looping = updateSynth(updateSynth(setSynthLoop(s, true), { loopOut: s.end - 1000 }), { end: s.end - 10 });
+    expect(synthLoops(looping)).toBe(true);
   });
 
   it("keeps its points in order and within 6 s of the start", () => {

@@ -188,7 +188,10 @@ export class OzDiskSheet extends LitElement {
     this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true }));
   };
 
+  /** Read the slots again: any slot picked before is picked again, its plan made from the disk as it is now. */
   async #read() {
+    this.target = null;
+    this.plan = null;
     if (!this.#disk || !this.pack) return;
     try {
       this.slots = await readDiskSlots(this.#disk, this.pack.kind, knownPlugs());
@@ -217,8 +220,11 @@ export class OzDiskSheet extends LitElement {
     if (!this.#disk || !this.pack) return;
     this.target = slot;
     this.plan = null;
+    const disk = this.#disk;
     try {
-      this.plan = await planDiskSample(this.#disk, slot, this.pack, knownPlugs());
+      const plan = await planDiskSample(disk, slot, this.pack, knownPlugs());
+      // a slot picked since, or another disk, makes this plan stale
+      if (this.target === slot && this.#disk === disk) this.plan = plan;
     } catch (e) {
       this.error = (e as Error).message;
     }
@@ -232,9 +238,9 @@ export class OzDiskSheet extends LitElement {
       await writeDiskSample(this.#disk, this.plan);
       this.phase = "done";
     } catch (e) {
-      this.error = (e as Error).message;
       this.phase = "slots";
       await this.#read();
+      this.error = (e as Error).message;
     }
   }
 

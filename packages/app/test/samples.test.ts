@@ -67,6 +67,23 @@ describe("the samples page", () => {
     expect(c.sourceOf(c.state.kit.keys[3]!)?.name).toBe("hit");
   });
 
+  it("asks before a drum pack replaces a kit with sounds on it", async () => {
+    const pack = packKit(assignKey(newKit("factory"), 0, newSource("x", tone(500))));
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(300), "kit.aif": pack }), 0);
+    await c.init();
+    await c.dropOnKey(0, [file("a.wav")]);
+    c.renameKit("mine");
+    await c.dropOnKey(5, [file("kit.aif")]);
+    expect(c.state.kit.name).toBe("mine");
+    expect(c.state.pendingKit?.name).toBe("factory");
+    c.dismissPendingKit();
+    expect(c.state.kit.name).toBe("mine");
+    await c.open([file("kit.aif")]);
+    c.acceptPendingKit();
+    expect(c.state.kit.name).toBe("factory");
+    expect(c.state.pendingKit).toBeNull();
+  });
+
   it("says which file it can't read and keeps the others", async () => {
     const c = new SamplesController(memorySamplesStorage(), decoder({ "ok.wav": tone(100) }), 0);
     await c.init();
@@ -89,6 +106,24 @@ describe("the samples page", () => {
     expect(again.state.loaded).toBe(true);
     expect(again.state.kit.name).toBe("mine");
     expect(again.sourceOf(again.state.kit.keys[0]!)?.pcm).toEqual(tone(700));
+  });
+
+  it("never saves before the saved work was read back", async () => {
+    let finish: () => void = () => undefined;
+    const saved = { mode: "synth" as const, kit: newKit("saved"), key: 0, synths: [], synth: null };
+    const storage = memorySamplesStorage(saved);
+    const slow = {
+      load: () => new Promise<typeof saved>((resolve) => (finish = () => resolve(saved))),
+      save: storage.save.bind(storage),
+    };
+    const c = new SamplesController(slow, decoder({}), 0);
+    const init = c.init();
+    c.setMode("drum");
+    await c.flush();
+    expect(storage.work?.kit.name).toBe("saved");
+    finish();
+    await init;
+    expect(c.state.kit.name).toBe("saved");
   });
 
   it("names a pack after it with its checksum, and refuses an empty one in words", async () => {

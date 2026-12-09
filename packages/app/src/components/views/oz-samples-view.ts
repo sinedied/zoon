@@ -300,6 +300,16 @@ export class OzSamplesView extends LitElement {
   #message() {
     const s = this.#state.value;
     if (s.busy) return html`<p class="note busy" role="status">${s.busy}…</p>`;
+    if (s.pendingKit) {
+      return html`<div class="confirm" role="alert">
+        <p class="note warn">
+          Open the kit "${s.pendingKit.name}" in place of "${s.kit.name}"? The keys of "${s.kit.name}" are lost unless
+          it is saved first.
+        </p>
+        <button class="btn small danger primary" @click=${() => samples.acceptPendingKit()}>replace the kit</button>
+        <button class="btn small quiet" @click=${() => samples.dismissPendingKit()}>keep mine</button>
+      </div>`;
+    }
     const m = s.message;
     if (!m) return nothing;
     const tone = m.tone === "error" ? "error" : m.tone === "warn" ? "warn" : "";

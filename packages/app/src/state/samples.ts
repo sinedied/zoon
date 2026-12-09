@@ -49,6 +49,8 @@ export interface SamplesState extends SamplesWork {
   loaded: boolean;
   /** What is being read now ("reading kick.wav"), null when idle. */
   busy: string | null;
+  /** A drum kit opened over one with sounds on it: it waits for the owner to replace the kit or keep it. */
+  pendingKit: DrumKit | null;
   /** The last thing to know: a file that couldn't be read, a sample that was cut. */
   message: SamplesMessage | null;
 }
@@ -68,7 +70,13 @@ function freshWork(): SamplesWork {
 }
 
 export class SamplesController {
-  readonly store = new Store<SamplesState>({ ...freshWork(), loaded: false, busy: null, message: null });
+  readonly store = new Store<SamplesState>({
+    ...freshWork(),
+    loaded: false,
+    busy: null,
+    pendingKit: null,
+    message: null,
+  });
   #storage: SamplesStorage;
   #decode: SampleDecoder;
   #debounce: number;
@@ -94,7 +102,11 @@ export class SamplesController {
     this.#init ??= (async () => {
       try {
         const work = await this.#storage.load();
-        if (work && work.kit?.keys?.length === DRUM_KEY_COUNT) this.store.set({ ...work });
+        if (work && work.kit?.keys?.length === DRUM_KEY_COUNT) {
+          const synths = Array.isArray(work.synths) ? work.synths : [];
+          const synth = synths.some((s) => s.id === work.synth) ? work.synth : (synths[0]?.id ?? null);
+          this.store.set({ ...work, synths, synth });
+        }
       } catch {
         // nothing saved, or IndexedDB unavailable: start fresh
       }
@@ -103,10 +115,11 @@ export class SamplesController {
     return this.#init;
   }
 
-  /** Save now what a pending autosave would. */
+  /** Save now what a pending autosave would. Never before the saved work was read: it would be overwritten. */
   async flush(): Promise<void> {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+    if (!this.state.loaded) return;
     const { mode, kit, key, synths, synth } = this.state;
     await this.#storage.save({ mode, kit, key, synths, synth });
   }
@@ -162,11 +175,18 @@ export class SamplesController {
     return out;
   }
 
+  #useKit(kit: DrumKit): void {
+    this.#set({ mode: "drum", kit, key: Math.max(0, kit.keys.findIndex(Boolean)), pendingKit: null });
+    this.#say("info", `Opened the kit "${kit.name}".`);
+  }
+
+  /** A drum pack opens as the kit, or waits to be confirmed when the kit has sounds on it. */
   #openKit(d: DecodedSample): boolean {
     try {
       const kit = unpackKit(d.pack!, d.name);
-      this.#set({ mode: "drum", kit, key: Math.max(0, kit.keys.findIndex(Boolean)) });
-      this.#say("info", `Opened the kit "${kit.name}".`);
+      if (this.state.kit.keys.some(Boolean)) {
+        this.store.set({ mode: "drum", pendingKit: kit, message: null });
+      } else this.#useKit(kit);
       return true;
     } catch (e) {
       if (!(e instanceof Op1MetaError)) throw e;
@@ -233,6 +253,15 @@ export class SamplesController {
     if (!d) return;
     const kit = splitAcrossKeys(newKit(d.name), newSource(d.name, d.pcm));
     this.#set({ mode: "drum", kit, key: 0 });
+  }
+
+  /** Replace the kit with the one waiting. */
+  acceptPendingKit(): void {
+    if (this.state.pendingKit) this.#useKit(this.state.pendingKit);
+  }
+
+  dismissPendingKit(): void {
+    this.store.set({ pendingKit: null });
   }
 
   selectKey(index: number): void {
