@@ -90,11 +90,11 @@ test("about: one-off donations, no GitHub sponsorships yet, a faq, the build", a
   await open(page);
   await page.getByRole("link", { name: "about", exact: true }).click();
   await expect(page.getByRole("heading", { name: "about", exact: true })).toBeVisible();
-  const donate = page.getByRole("link", { name: "donate", exact: true });
-  await expect(donate).toBeVisible();
-  await expect(donate).toHaveAttribute("href", "https://ko-fi.com/sinedied");
-  await expect(donate).toHaveAttribute("target", "_blank");
-  await expect(donate).toHaveAttribute("rel", "noreferrer");
+  const coffee = page.getByRole("link", { name: "buy me a coffee", exact: true });
+  await expect(coffee).toBeVisible();
+  await expect(coffee).toHaveAttribute("href", "https://ko-fi.com/sinedied");
+  await expect(coffee).toHaveAttribute("target", "_blank");
+  await expect(coffee).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: "sponsor on github", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "faq", exact: true })).toBeVisible();
   await expect(page.getByText("My OP-Z froze with a loud constant beep!")).toBeVisible();

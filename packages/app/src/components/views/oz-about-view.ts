@@ -112,7 +112,7 @@ export class OzAboutView extends LitElement {
         </p>
         <div class="support">
           ${SPONSOR_URL ? html`<a class="btn" href=${SPONSOR_URL} target="_blank" rel="noreferrer">sponsor on github</a>` : null}
-          ${DONATE_URL ? html`<a class="btn" href=${DONATE_URL} target="_blank" rel="noreferrer">donate</a>` : null}
+          ${DONATE_URL ? html`<a class="btn" href=${DONATE_URL} target="_blank" rel="noreferrer">buy me a coffee</a>` : null}
         </div>
       </div>
       <section aria-labelledby="thanks">
