@@ -7,7 +7,7 @@ npm run dev            # http://localhost:5190 (strict port: open the running on
 npm run build          # packages/app/dist/index.html
 ```
 
-Routes: `#/` (the device), `#/engines`, `#/engines/<name>`, `#/about`. All device work goes through [@zoon/core](../core/README.md): components never talk to the OP-Z.
+Routes: `#/` (the device), `#/engines`, `#/engines/<name>`, `#/about`, and on the dev server only `#/samples` (the samples page, left out of every build: `import.meta.env.DEV`). All device work goes through [@zoon/core](../core/README.md): components never talk to the OP-Z.
 
 ## Build
 
@@ -23,11 +23,11 @@ Vite plugins in [scripts/](scripts/) keep the app one self-contained file:
 
 | Path | What |
 |---|---|
-| [src/components/](src/components/) | The `oz-*` elements, `views/` for the device, engines and about pages |
+| [src/components/](src/components/) | The `oz-*` elements, `views/` for the device, engines, samples and about pages, `samples/` for the samples page's keys, waveform, dials and disk sheet |
 | [src/state/](src/state/) | The controller (`app.ts`, every user action), the store, slots, the player, progress |
 | [src/flows/](src/flows/) | Restore and slot changes: read, plan, write, verify |
 | [src/services/](src/services/) | Browser services: Web MIDI, Web Bluetooth, the demo OP-Z, the catalog, backups in IndexedDB, preferences, the engines page's model |
-| [src/audio/](src/audio/) | The engines page's player: the AudioWorklet, the WebAssembly module's API, the loop |
+| [src/audio/](src/audio/) | The engines page's player: the AudioWorklet, the WebAssembly module's API, the loop. The samples page's decoding (any sound to mono 16-bit 44.1 kHz) and audition |
 | [src/styles/](src/styles/) | Design tokens and shared styles |
 | [public/](public/) | PWA icons, manifest and service worker |
 

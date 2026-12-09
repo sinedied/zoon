@@ -16,7 +16,11 @@ import "./views/oz-about-view.ts";
 import "./views/oz-device-view.ts";
 import "./views/oz-engines-view.ts";
 
-type Route = { view: "device" | "engines" | "about"; id?: string };
+type Route = { view: "device" | "engines" | "samples" | "about"; id?: string };
+
+/** The samples page is a work in progress: the dev server only, left out of every build. */
+const SAMPLES = import.meta.env.DEV;
+if (SAMPLES) void import("./views/oz-samples-view.ts");
 
 /** Where "take me out" goes: a search engine that doesn't track. */
 const OUT_URL = "https://duckduckgo.com/";
@@ -25,12 +29,14 @@ function parseRoute(hash: string): Route {
   const [view, id] = hash.replace(/^#\/?/, "").split("/");
   if (view === "engines") return id ? { view, id: decodeURIComponent(id) } : { view };
   if (view === "about") return { view };
+  if (view === "samples" && SAMPLES) return { view };
   return { view: "device" };
 }
 
 const NAV: Array<{ view: Route["view"]; href: string; label: string }> = [
   { view: "device", href: "#/", label: "device" },
   { view: "engines", href: "#/engines", label: "engines" },
+  ...(SAMPLES ? [{ view: "samples" as const, href: "#/samples", label: "samples" }] : []),
   { view: "about", href: "#/about", label: "about" },
 ];
 
@@ -279,6 +285,7 @@ export class OzApp extends LitElement {
   #view() {
     if (this.route.view === "engines") return html`<oz-engines-view .engine=${this.route.id ?? ""}></oz-engines-view>`;
     if (this.route.view === "about") return html`<oz-about-view></oz-about-view>`;
+    if (SAMPLES && this.route.view === "samples") return html`<oz-samples-view></oz-samples-view>`;
     return html`<oz-device-view></oz-device-view>`;
   }
 

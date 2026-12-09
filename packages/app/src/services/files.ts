@@ -10,8 +10,8 @@ export function zipFileName(label: string, createdAt: string): string {
   return `zoon-${day}${slug ? `-${slug}` : ""}.zip`;
 }
 
-export function download(data: Uint8Array, name: string): void {
-  const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: "application/zip" }));
+export function download(data: Uint8Array, name: string, type = "application/zip"): void {
+  const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -34,12 +34,13 @@ export function pickZip(): Promise<File | null> {
   });
 }
 
-/** Opens a file picker for any number of files; resolves an empty list when the user cancels. */
-export function pickFiles(): Promise<File[]> {
+/** Opens a file picker for any number of files (of the `accept` types); resolves an empty list when the user cancels. */
+export function pickFiles(accept = "", multiple = true): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.multiple = true;
+    input.multiple = multiple;
+    if (accept) input.accept = accept;
     input.addEventListener("change", () => resolve([...(input.files ?? [])]), { once: true });
     input.addEventListener("cancel", () => resolve([]), { once: true });
     input.click();
