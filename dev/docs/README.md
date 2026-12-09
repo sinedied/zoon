@@ -52,7 +52,7 @@ Engines run with no memory protection and some device paths have no undo. zoon c
 7. **Never assign an untested engine in the project the unit starts with.** Test in a spare, disposable project.
 8. **Never talk to the OP-Z while TE's OP-Z app is connected.** Two clients fight over the session and break both.
 9. **Never put anything but zoon plugs' `plugs[]` entries in the boot file `settings/plugs_patch.json`** (imported at every start: a file that crashes the import crashes every start). Never write `settings/plugPresets.dat`, and write `config/userPresets.dat` only through the strict bake flow ([content.md](content.md#presets)).
-10. **Never write a project file the OS could not have written itself**, never one built on a never-used pattern (Q-50), never the project open on the device (until Q-39 is settled: stopped, a write reloads it at once, and a restore while it plays stops the sequencer [proven 2026-12-09]. Today's restore writes it last), never a name other than `project01.opz` … `project10.opz` ([content.md](content.md#project-files)).
+10. **Never write a project file the OS could not have written itself**, never one built on a never-used pattern (Q-50), never a name other than `project01.opz` … `project10.opz` ([content.md](content.md#project-files)).
 11. **Never use a two-folder-deep upload path** (`samplepacks/user/x.aif`): the device drops it silently and still reports success ([protocol.md](protocol.md#write-rules)).
 12. **Never commit or share TE material** ([AGENTS.md hard rules](../../AGENTS.md#hard-rules)): `.gitignore` keeps firmware, keys and `dev/dump/` out ([firmware.md](firmware.md)).
 

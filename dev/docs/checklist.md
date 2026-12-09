@@ -6,7 +6,7 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 
 ## Restore and projects
 
-- [ ] **Restore the project open on the OP-Z** (Q-39, [#3b](open-questions.md#3-restore-projects-over-the-file-service)): stopped, it reloads at once and the user's edit is gone, and a restore while it plays stops the sequencer [proven 2026-12-09]. Left: whether the pattern stays, and a read-back after switching away. Until then golden rule Never 10 stands, though zoon's restore writes the open project last today.
+- [x] **Restore the project open on the OP-Z** (Q-39, [#3b](open-questions.md#3-restore-projects-over-the-file-service)): it reloads at once and its unsaved edits are replaced, a restore while it plays stops the sequencer, the open pattern stays, and after switching away and back the file is still the restored one [proven 2026-12-09].
 - [ ] Restore non-open projects through the app, then play them on the device ([#3a](open-questions.md#3-restore-projects-over-the-file-service)).
 - [x] **The skip probe on a restored project**: right after a project write, the same push again is skipped, with no project read [proven 2026-12-09, USB: projects 10 and 1 (open) changed on the device, each pushed in 16.5 s then probed in 2.3 s, the 8 identical ones skipped in 2.3 s each].
 - [ ] A MIDI project pull is byte-identical to the content-mode copy ([#2](open-questions.md#2-quick-midi-backup--content-mode-copy-byte-for-byte)).

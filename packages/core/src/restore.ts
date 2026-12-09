@@ -277,8 +277,8 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
     projects.push({ n, changed, isActive, data });
     if (changed && isActive) {
       warnings.push(
-        `Project ${n} is open on your OP-Z: it is restored last, and changes made on the device since the backup are ` +
-          "replaced. Switch to another project first if you can.",
+        `Project ${n} is open on your OP-Z: it is restored last and reloaded at once, replacing its unsaved ` +
+          "changes (the sequencer stops if it plays).",
       );
     }
   }
