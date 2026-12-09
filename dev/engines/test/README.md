@@ -23,6 +23,6 @@ An engine can't be removed from an OP-Z: removing its plug leaves its definition
 - The OP-Z only re-imports a plug whose version increased: give the engine you install `engine_version` and `plug.version` **one more than the highest version given so far** (below), and update it here. Both stay below 128.
 - Replacing an engine that is already loaded needs an OP-Z restart.
 
-**Highest version given so far: 9** (`load_meter`, `param_probe` has 8, `host_probe` 1, the removed `rnd_probe` and `load_probe` had 7 and 5). The next install needs 10.
+**Highest version given so far: 10** (`load_meter`, `param_probe` has 8, `host_probe` 1, the removed `rnd_probe` and `load_probe` had 7 and 5). The next install needs 11.
 
 The slot's row in [dev/sdk/memory-slots.md](../../sdk/memory-slots.md) is the shared test identity.

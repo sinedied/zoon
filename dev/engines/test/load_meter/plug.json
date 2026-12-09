@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Test effect for the master track: beeps how much of each block is spent when master runs, P1 burns a set load.",
   "memoryslot": 58,
-  "engine_version": 9,
+  "engine_version": 10,
   "plug": {
     "id": 62901,
-    "version": 9,
+    "version": 10,
     "name": "host_probe",
     "trackmask": 2048,
     "flags": 0,
