@@ -9,6 +9,7 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 - [x] **Restore the project open on the OP-Z** (Q-39, [#3b](open-questions.md#3-restore-projects-over-the-file-service)): it reloads at once and its unsaved edits are replaced, a restore while it plays stops the sequencer, the open pattern stays, and after switching away and back the file is still the restored one [proven 2026-12-09].
 - [x] Restore non-open projects through the app, then play them on the device ([#3a](open-questions.md#3-restore-projects-over-the-file-service)): project 10 edited, restored over USB, plays as in the backup [proven 2026-12-09].
 - [x] **The skip probe on a restored project**: right after a project write, the same push again is skipped, with no project read [proven 2026-12-09, USB: projects 10 and 1 (open) changed on the device, each pushed in 16.5 s then probed in 2.3 s, the 8 identical ones skipped in 2.3 s each].
+- [ ] **TE's rdmt packs put back in a restore**: on an OP-Z without them, restore a backup whose slots use them, with TE's four files added in the restore panel. The packs install (app log: `packs added and verified`), their slots are placed, the kits play, and content mode lists them in their slot folders.
 - [ ] A MIDI project pull is byte-identical to the content-mode copy ([#2](open-questions.md#2-quick-midi-backup--content-mode-copy-byte-for-byte)).
 
 ## Device

@@ -55,6 +55,7 @@ Engines run with no memory protection and some device paths have no undo. zoon c
 10. **Never write a project file the OS could not have written itself**, never one built on a never-used pattern (Q-50), never a name other than `project01.opz` … `project10.opz` ([content.md](content.md#project-files)).
 11. **Never use a two-folder-deep upload path** (`samplepacks/user/x.aif`): the device drops it silently and still reports success ([protocol.md](protocol.md#write-rules)).
 12. **Never commit or share TE material** ([AGENTS.md hard rules](../../AGENTS.md#hard-rules)): `.gitignore` keeps firmware, keys and `dev/dump/` out ([firmware.md](firmware.md)).
+13. **Never write a TE plug**, except to put back TE's downloadable packs a factory reset removes (`TE_DOWNLOADS` in `packages/core`: rdmt, plugs 150–153) when a restore needs them: from the owner's own download of TE's files, each checked against TE's size and SHA-256, the `.aif` in the same sync job before the `patch.json` that names it ([content.md § Samples](content.md#samples)). zoon never holds, hosts or relays TE's files.
 
 ### Always
 

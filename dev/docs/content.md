@@ -115,6 +115,9 @@ FX tracks have **no user preset keys**: an effect only ever gets slot 0 index 0 
 | **Removing a plug deletes its sample file** | [code `FUN_800fe700`] |
 | **Content-mode cleanup** (on eject): drop every flag-2 plug whose file is missing or that sits **in no slot**, then delete every file in `samplepacks/user/` no plug names. Flag-0 plugs and their files are untouched. Normal boots never run it | [code `FUN_80038cd8`] |
 | Any engine on a plug with `samples` gets the pack (id in `init`, `getSample`) | [code, Q-27] |
+| **Downloadable factory packs**: TE's list `teenage.engineering/_api/id/products/597caf1a-…/dlcs` (TE's app: `DLCListProducts`) is public, as are its files. A factory reset leaves only redmount's vol. 1 off (plugs 150–153, `redmount{Kicks,Snares,Perc,FX}.aif`, version 20). TE's app registers them as `engines/sampleplayergain.engine` with `samplepacks/<file>`, flags 0 | [code app; the user's pre-reset `plugs.json`; list read 2026-12-09] |
+| TE's server lets only `*.teenage.engineering` and `http://localhost` (port 80) read the list and the files from a page (CORS), so zoon's app can't download them. A plain link does, under a generated name (no `Content-Disposition`): zoon recognises the file by its size and SHA-256 | [proven 2026-12-09] |
+| zoon puts one back in a restore that needs it (`Opz.installTePacks`): the `.aif` (one folder deep), then `settings/patch.json` with top-level `plugs[]` for its plug (no engine, no slot), checked in `plugs.json` and by the skip probe on the file | [inferred, [checklist](checklist.md)] |
 
 ## Content-mode disk
 
