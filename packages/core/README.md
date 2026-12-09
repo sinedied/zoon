@@ -34,10 +34,10 @@ Everything is exported from `src/index.ts`, except `play/` (`@zoon/core/play/*`)
 | `session.ts` | `FileSession`: one file-service session (open, pull, push sync jobs, close), file ids, path rules |
 | `statesync.ts` | `readPlayState`: the active project and pattern, the device's identity |
 | `textcommands.ts` | The whitelisted hidden text commands and their frames |
-| `device.ts` | `Opz`: every operation on a device in normal mode, one at a time (read settings and projects, write the slot map and projects, install engines, text commands). Call `readActive()` first: after another operation it waits about 6.5 s for the state session to end |
+| `device.ts` | `Opz`: every operation on a device in normal mode, one at a time (read settings and projects, write the slot map and projects, install engines, put back TE's downloadable packs, text commands). Call `readActive()` first: after another operation it waits about 6.5 s for the state session to end |
 | `errors.ts` | `OpzError`: a `code`, a `deviceChange` (none, rolled back, partial, unknown) and a message written for the user |
 | `formats/` | Settings (slot map, plugs), project files, `patch.json`, `userPresets.dat`: parse, serialize, `*Problems` checks |
-| `tracks.ts`, `trackrules.ts`, `tesounds.ts` | The 16 tracks, content-mode sample folders, which plug may go in which slot, TE's plugs by name |
+| `tracks.ts`, `trackrules.ts`, `tesounds.ts`, `tedownloads.ts` | The 16 tracks, content-mode sample folders, which plug may go in which slot, TE's plugs by name, TE's downloadable packs (sizes, SHA-256, TE's links) |
 | `backup/` | `quickBackup`, `addDiskToBackup` (the content-mode disk), `backupToZip`, `backupFromZip` (`zoon.json` manifest, per-file SHA-256) |
 | `restore.ts`, `install.ts`, `bake.ts` | Plans then runs: `planRestore`/`runRestore`, `planDiskRestore`, `planInstall`/`runInstall`, `planDiskBake` (presets kept after a restart) |
 | `disk.ts` | The content-mode disk as structural subsets of the File System Access handles (a picked folder passes as is) |
@@ -50,10 +50,10 @@ Everything is exported from `src/index.ts`, except `play/` (`@zoon/core/play/*`)
 The code enforces the [golden safety rules](../../dev/docs/README.md#golden-safety-rules):
 
 - Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands.
-- Every write is checked before anything is sent (`*Problems`, plan problems) and read back afterwards. The slot map and projects are put back on a difference.
+- Every write is checked before anything is sent (`*Problems`, plan problems) and checked on the device afterwards (read back, or the skip probe for projects and packs). The slot map is put back on a difference.
 - An OP-Z with an engine zoon doesn't know (`unknownEngines`) gets no install, slot change or restore. Backups still run.
 - User samples are never left in no slot without a warning, and disk restores write only the user's own samples.
-- TE engine names and slots, foreign plug ids, versions ≥ 128 and paths more than one folder deep are refused. Only `projects/project01.opz` … `project10.opz` can be written, the open one last (the OP-Z reloads it at once: Q-39 in [open-questions.md](../../dev/docs/open-questions.md#retired-ids)).
+- TE engine names and slots, foreign plug ids, versions ≥ 128 and paths more than one folder deep are refused. The one TE plug zoon writes is a downloadable pack a restore needs (`installTePacks`), from the owner's own download of TE's file, checked by size and SHA-256. Only `projects/project01.opz` … `project10.opz` can be written, the open one last (the OP-Z reloads it at once: Q-39 in [open-questions.md](../../dev/docs/open-questions.md#retired-ids)).
 - `config/userPresets.dat` only gains records for zoon plugs it doesn't list yet, after strict checks.
 
 ## Tests

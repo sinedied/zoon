@@ -35,6 +35,14 @@ import {
 import { type FileProgress, FileSession, type PushResult, type UploadFile } from "./session.ts";
 import { type DeviceIdentity, decodeIdentity, type PlayState, readPlayState, SUPPORTED_FIRMWARE } from "./statesync.ts";
 import { decodeFrame } from "./sysex.ts";
+import {
+  buildTePacksPatch,
+  matchTeDownload,
+  TE_PACK_ENGINE,
+  type TePackFile,
+  teDownload,
+  tePackPath,
+} from "./tedownloads.ts";
 import { type TextCommand, textCommandFrame } from "./textcommands.ts";
 import { type Clock, realClock, type Transport } from "./transport.ts";
 
@@ -521,6 +529,82 @@ export class Opz {
         }
         this.log(`installed and verified: ${todo.map((b) => b.manifest.name).join(", ")}`);
         return { installed: todo.map((b) => b.manifest.name), added, skipped, restartNeeded };
+      });
+    });
+  }
+
+  /**
+   * Put back teenage engineering's downloadable packs (`TE_DOWNLOADS`) from the owner's own download of TE's files.
+   * Refused unless each file is TE's byte for byte. A pack whose plug is on the OP-Z already is skipped. One sync job:
+   * the `.aif` files (one folder deep, before the plugs that name them), then `settings/patch.json` registering their
+   * plugs as TE's app does (no engine, no slot). Verified in plugs.json, and the files by the skip probe.
+   */
+  installTePacks(
+    packs: readonly TePackFile[],
+    options: { onProgress?: ProgressFn } = {},
+  ): Promise<{ installed: string[]; skipped: string[] }> {
+    return this.exclusive(async () => {
+      const refusals: string[] = [];
+      const ids = new Set<number>();
+      for (const p of packs) {
+        const d = p.download;
+        if (teDownload(d.plugId) !== d) refusals.push(`${d.name} is not one of TE's packs zoon knows`);
+        else if ((await matchTeDownload(p.data)) !== d) refusals.push(`the file given for ${d.name} is not TE's`);
+        if (ids.has(d.plugId)) refusals.push(`${d.name} is listed twice`);
+        ids.add(d.plugId);
+      }
+      if (refusals.length) {
+        throw new OpzRefusedError(`Can't add the packs: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, {
+          details: refusals,
+        });
+      }
+      return this.session(async (s) => {
+        const progress = options.onProgress;
+        const current = await this.settings(s, progress);
+        const todo: TePackFile[] = [];
+        const skipped: string[] = [];
+        for (const p of packs) {
+          const d = p.download;
+          const plug = current.plugsFile.plugs.find((x) => x.id === d.plugId);
+          if (plug === undefined) todo.push(p);
+          else if (plug.samples === tePackPath(d)) skipped.push(d.name);
+          else refusals.push(`plug ${d.plugId} on your OP-Z plays ${plug.samples || plug.engine}, not ${d.name}`);
+        }
+        if (refusals.length) {
+          throw new OpzRefusedError(`Can't add the packs: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, {
+            details: refusals,
+          });
+        }
+        if (!todo.length) {
+          this.log(`packs: already on the OP-Z (${skipped.join(", ")})`);
+          return { installed: [], skipped };
+        }
+        const files = todo.map((p) => ({ path: tePackPath(p.download), data: p.data }));
+        this.nonce += 1;
+        const patch = buildTePacksPatch(
+          todo.map((p) => p.download),
+          { nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100) },
+        );
+        for (const p of todo) this.log(`plan: add ${tePackPath(p.download)} as plug ${p.download.plugId}`);
+        await this.send(s, [...files, { path: PATCH, data: patch }], [], progress, "packs");
+        const lead = "The packs were sent to your OP-Z, but it could not be checked that it took them.";
+        const after = await this.confirm(() => this.settings(s, progress, "verify", true), lead);
+        const problems: string[] = [];
+        for (const { download: d } of todo) {
+          const plug = after.plugsFile.plugs.find((x) => x.id === d.plugId);
+          if (!plug || plug.samples !== tePackPath(d) || plug.engine !== TE_PACK_ENGINE)
+            problems.push(`plug ${d.plugId} (${d.name}) missing`);
+        }
+        const probe = await this.confirm(() => this.send(s, files, [], progress, "verify"), lead);
+        for (const path of probe.requested) problems.push(`${path} was not on the OP-Z as sent`);
+        if (problems.length) {
+          throw new OpzVerifyError(
+            "Your OP-Z did not take the packs as sent. Try again; if it keeps failing, restart the OP-Z.",
+            { deviceChange: "partial", details: problems },
+          );
+        }
+        this.log(`packs added and verified: ${todo.map((p) => p.download.name).join(", ")}`);
+        return { installed: todo.map((p) => p.download.name), skipped };
       });
     });
   }

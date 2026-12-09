@@ -80,7 +80,7 @@ describe("planRestore + runRestore", () => {
     const result = await runRestore(r.opz, plan, { log: (l) => lines.push(l) });
     expect(result).toEqual({
       ok: true,
-      applied: { engines: [], slots: true, projects: [1, 5, 2] },
+      applied: { tePacks: [], engines: [], slots: true, projects: [1, 5, 2] },
       restartNeeded: false,
     });
     expect(lines.at(-1)).toBe("restore: writing project 2");
@@ -98,7 +98,7 @@ describe("planRestore + runRestore", () => {
     expect(plan.slotChanges).toEqual([]);
     expect(plan.projects.map((p) => [p.n, p.changed])).toEqual([[3, true]]);
     const result = await runRestore(r.opz, plan);
-    expect(result.applied).toEqual({ engines: [], slots: false, projects: [3] });
+    expect(result.applied).toEqual({ tePacks: [], engines: [], slots: false, projects: [3] });
     expect(getCell(r.fake.slotMap(), 4, 1)).toBe(5);
   });
 

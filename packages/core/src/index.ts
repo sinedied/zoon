@@ -19,6 +19,7 @@ export * from "./restore.ts";
 export * from "./session.ts";
 export * from "./statesync.ts";
 export * from "./sysex.ts";
+export * from "./tedownloads.ts";
 export * from "./tesounds.ts";
 export * from "./textcommands.ts";
 export * from "./trackrules.ts";

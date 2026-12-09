@@ -11,7 +11,7 @@ import type { DeviceSettings, Opz, ProgressFn } from "./device.ts";
 import { type DiskDir, getDir, listDir, readDiskFile, removeDiskFile, writeDiskFile } from "./disk.ts";
 import type { EngineBundle } from "./engine/index.ts";
 import { NOTHING_CHANGED, OpzError, OpzRefusedError, OpzVerifyError } from "./errors.ts";
-import { projectPath, projectProblems } from "./formats/project.ts";
+import { parseProject, projectPath, projectProblems } from "./formats/project.ts";
 import {
   assignments,
   type CatalogLookup,
@@ -38,6 +38,14 @@ import {
 } from "./formats/settings.ts";
 import { parseUserPresets } from "./formats/userpresets.ts";
 import type { PlayState } from "./statesync.ts";
+import {
+  TE_DOWNLOADS,
+  TE_PACK_ENGINE,
+  type TeDownload,
+  type TePackFile,
+  teDownload,
+  tePackPath,
+} from "./tedownloads.ts";
 import { tePack } from "./tesounds.ts";
 import { parseSampleSlotPath, plugKind, SAMPLE_FOLDER_TRACKS, sampleSlotFolder } from "./trackrules.ts";
 import { PROJECT_COUNT, SLOTS_PER_TRACK } from "./tracks.ts";
@@ -121,6 +129,8 @@ export interface RestoreParts {
   projects?: number[] | "all";
   /** zoon engines missing or older on the OP-Z (default true). */
   engines?: boolean;
+  /** The owner's copies of TE's downloadable packs (`TE_DOWNLOADS`) to put back first, for the ones the OP-Z lacks. */
+  tePacks?: readonly TePackFile[];
 }
 
 export interface RestoreProject {
@@ -140,6 +150,8 @@ export interface RestorePlan {
   /** In the order they are written: the open project last. */
   projects: RestoreProject[];
   engines: EngineBundle[];
+  /** TE's downloadable packs put back first (the OP-Z lacks them). */
+  tePacks: TePackFile[];
   warnings: string[];
   /** Reasons the restore can't run (nothing is written while any is listed). */
   blocked: string[];
@@ -195,7 +207,8 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
       engines.push(b);
     }
   }
-  const pending = new Set(engines.map((b) => b.manifest.plug.id));
+  const tePacks = (parts.tePacks ?? []).filter((p) => !devicePlug.has(p.download.plugId));
+  const pending = new Set([...engines.map((b) => b.manifest.plug.id), ...tePacks.map((p) => p.download.plugId)]);
   const carried = backupEngines(backup);
   const catalog: CatalogLookup = (id) => carried.find((b) => b.manifest.plug.id === id)?.manifest;
 
@@ -219,6 +232,10 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
         } else if (catalog(want)) {
           warnings.push(
             `${where(t, s)}: ${catalog(want)!.name} is not on the OP-Z; restore the engines too to bring it back.`,
+          );
+        } else if (teDownload(want)) {
+          warnings.push(
+            `${where(t, s)}: ${teDownload(want)!.name} is not on the OP-Z, so this slot stays as it is. ${ADD_TE_PACK}`,
           );
         } else {
           const name = old ? plugName(want, old) : `plug ${want}`;
@@ -253,6 +270,15 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
     }
   }
   const afterPlugs = withPendingEngines(device.plugsFile, engines);
+  for (const { download: d } of tePacks) {
+    afterPlugs.plugs.push({
+      id: d.plugId,
+      engine: TE_PACK_ENGINE,
+      samples: tePackPath(d),
+      flags: 0,
+      version: d.version,
+    });
+  }
   if (parts.slots !== false) blocked.push(...slotMapProblems(next, afterPlugs, device.slotMap));
   const slotChanges = cellChanges(device.slotMap, next, device.plugsFile, afterPlugs, catalog);
 
@@ -275,6 +301,10 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
     const changed = current === undefined || !bytesEqual(current, data);
     const isActive = snapshot.active?.project === n;
     projects.push({ n, changed, isActive, data });
+    for (const d of teDownloadsIn(data)) {
+      if (!devicePlug.has(d.plugId) && !pending.has(d.plugId))
+        warnings.push(`Project ${n} uses ${d.name}, which is not on the OP-Z. ${ADD_TE_PACK}`);
+    }
     if (changed && isActive) {
       warnings.push(
         `Project ${n} is open on your OP-Z: it is restored last and reloaded at once, replacing its unsaved ` +
@@ -289,16 +319,44 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
     baseSlotConfiguration: device.slotConfiguration,
     projects,
     engines,
+    tePacks,
     warnings,
     blocked,
   };
 }
 
+const ADD_TE_PACK = "Add its file from teenage engineering to the restore to put it back.";
+
+/** TE's downloadable packs a project's tracks use, in any pattern. */
+function teDownloadsIn(project: Uint8Array): TeDownload[] {
+  const ids = new Set(parseProject(project).patterns.flatMap((p) => p.tracks.map((t) => t.plugId)));
+  return TE_DOWNLOADS.filter((d) => ids.has(d.plugId));
+}
+
+/**
+ * TE's downloadable packs a restore of `parts` would need and the OP-Z holding `plugs` lacks: those in the backup's
+ * slots (when the slots are restored) and in the picked projects' tracks.
+ */
+export function neededTePacks(plugs: PlugsFile, backup: Backup, parts: RestoreParts = {}): TeDownload[] {
+  const have = new Set(plugs.plugs.map((p) => p.id));
+  const used = new Set<number>();
+  if (parts.slots !== false) for (const id of slotCells(backupSettings(backup.files).slotMap).values()) used.add(id);
+  const wanted =
+    parts.projects === undefined || parts.projects === "all"
+      ? Array.from({ length: PROJECT_COUNT }, (_, i) => i + 1)
+      : parts.projects;
+  for (const n of wanted) {
+    const data = backup.files.get(projectPath(n));
+    if (data !== undefined) for (const d of teDownloadsIn(data)) used.add(d.plugId);
+  }
+  return TE_DOWNLOADS.filter((d) => used.has(d.plugId) && !have.has(d.plugId));
+}
+
 export interface RestoreResult {
   ok: boolean;
-  applied: { engines: string[]; slots: boolean; projects: number[] };
+  applied: { tePacks: string[]; engines: string[]; slots: boolean; projects: number[] };
   restartNeeded: boolean;
-  /** The step that failed: "engines", "slots", "projects" or "project N". */
+  /** The step that failed: "packs", "engines", "slots", "projects" or "project N". */
   failedAt?: string;
   error?: OpzError;
 }
@@ -312,8 +370,8 @@ function asOpzError(e: unknown): OpzError {
 }
 
 /**
- * Run a plan: engines, then the slot map (verified, rolled back on a difference), then the changed projects (the open
- * one last, each verified). Stops at the first failure; the result says what was applied.
+ * Run a plan: TE's downloadable packs, engines, then the slot map (verified, rolled back on a difference), then the
+ * changed projects (the open one last, each verified). Stops at the first failure; the result says what was applied.
  */
 export async function runRestore(
   opz: Opz,
@@ -328,11 +386,17 @@ export async function runRestore(
   const log = options.log ?? (() => {});
   const result: RestoreResult = {
     ok: true,
-    applied: { engines: [], slots: false, projects: [] },
+    applied: { tePacks: [], engines: [], slots: false, projects: [] },
     restartNeeded: false,
   };
-  let step = "engines";
+  let step = "packs";
   try {
+    if (plan.tePacks.length) {
+      log(`restore: adding ${plan.tePacks.map((p) => p.download.name).join(", ")}`);
+      const r = await opz.installTePacks(plan.tePacks, { onProgress: options.onProgress });
+      result.applied.tePacks = r.installed;
+    }
+    step = "engines";
     if (plan.engines.length) {
       log(`restore: installing ${plan.engines.map((b) => b.manifest.name).join(", ")}`);
       const r = await opz.install(plan.engines, { onProgress: options.onProgress });
