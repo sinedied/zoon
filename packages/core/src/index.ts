@@ -16,6 +16,7 @@ export * from "./hash.ts";
 export * from "./install.ts";
 export * from "./json.ts";
 export * from "./restore.ts";
+export * from "./samples/index.ts";
 export * from "./session.ts";
 export * from "./statesync.ts";
 export * from "./sysex.ts";

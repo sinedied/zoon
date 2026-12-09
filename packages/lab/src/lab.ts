@@ -5,7 +5,7 @@
  */
 
 import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
-import type { TableDef, TweakDef } from "@zoon/core";
+import { decodeAiff, isAiff, type TableDef, type TweakDef } from "@zoon/core";
 import { clampOctave, keyNote } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
@@ -27,7 +27,6 @@ import {
 } from "@zoon/core/play/params.ts";
 import { presetBytes, presetSlotFor, startBytes } from "@zoon/core/play/presets.ts";
 import { DEFAULT_TAPE_KEY, patternSteps, tapeNotes } from "@zoon/core/play/tape.ts";
-import { decodeAiff, isAiff } from "./audio/audiofile.ts";
 import { AudioHost } from "./audio/engine-host.ts";
 import type { FromWorklet, Meter } from "./audio/messages.ts";
 import { contractMessages } from "./model/contract.ts";
