@@ -283,11 +283,6 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
     }
   }
   projects.sort((a, b) => Number(a.isActive) - Number(b.isActive) || a.n - b.n);
-  if (snapshot.active === null && projects.some((p) => p.changed)) {
-    warnings.push(
-      "The OP-Z did not say which project is open; if it is one being restored, its unsaved changes are replaced.",
-    );
-  }
   return {
     slotChanges,
     nextSlotMap: next,
@@ -359,6 +354,8 @@ export async function runRestore(
         projects = [...projects].sort(
           (a, b) => Number(a.n === active.project) - Number(b.n === active.project) || a.n - b.n,
         );
+      } else {
+        log("restore: the OP-Z did not say which project is open: writing the projects in order");
       }
     }
     for (const p of projects) {
