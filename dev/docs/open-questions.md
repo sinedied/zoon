@@ -131,7 +131,7 @@ Numbers 6, 9 and 10 left: the tape and master effect checks are in the opz-engin
 
 ### 3. Restore projects over the file service
 
-a. **Non-open project.** Back up project B (≠ the start-up project). Open B, add one note, switch to A, wait 10 s. Write B's backup (a device-written file) with A open. Read back id B+2: byte-identical. Switch to B: the note is gone, every pattern plays as in the backup. Expected [proven by H-P1 for one write]. b. **Open project** (Q-39, done 2026-12-09). Same with B open: project 1 open on pattern 7 with unsaved edits, restored over USB. It reloaded at once (the edits gone, the skip probe matched), a restore while it played stopped the sequencer, the open pattern stayed, and after switching away and back the file was still the restored one [proven]. Rollback: write the pre-test backup of B again.
+a. **Non-open project.** Back up project B (≠ the start-up project). Open B, add one note, switch to A, wait 10 s. Write B's backup (a device-written file) with A open. Read back id B+2: byte-identical. Switch to B: the note is gone, every pattern plays as in the backup. Expected [proven by H-P1 for one write, and through the app on 2026-12-09: project 10 restored over USB, played as in the backup]. b. **Open project** (Q-39, done 2026-12-09). Same with B open: project 1 open on pattern 7 with unsaved edits, restored over USB. It reloaded at once (the edits gone, the skip probe matched), a restore while it played stopped the sequencer, the open pattern stayed, and after switching away and back the file was still the restored one [proven]. Rollback: write the pre-test backup of B again.
 
 ### 4. User samples restored through content-mode slot folders keep their plug ids
 
