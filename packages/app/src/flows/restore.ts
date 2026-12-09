@@ -1,8 +1,9 @@
 /**
  * Restore in one tap: read the slot map → plan against the backup (the parts picked) → write (engines, slot map,
- * projects with the open one last, each verified by reading back, rolled back on a difference) → read again. Nothing
- * is written when the plan is blocked. The projects are not compared first: every one picked ends up as the backup's
- * copy (writeProject skips identical ones). One job, one progress bar.
+ * projects with the open one last) and check (engines and slots by reading back, rolled back on a difference,
+ * projects by the OP-Z's CRC with the skip probe) → read again. Nothing is written when the plan is blocked. The
+ * projects are not read first: every one picked ends up as the backup's copy (the OP-Z skips identical ones). One
+ * job, one progress bar.
  */
 
 import { isDemoBackup, NOTHING_CHANGED, planRestore, type RestorePlan, runRestore } from "@zoon/core";
@@ -25,14 +26,14 @@ export function restoreStages(plan: RestorePlan): Stage[] {
     stages.push(settingsStage(), sendStage("write", WEIGHT.slotMap), settingsStage("verify"));
   }
   const projects = plan.projects.filter((p) => p.changed).length;
-  if (projects) stages.push(projectsStage(projects, 3));
+  if (projects) stages.push(projectsStage(projects, "write"));
   stages.push(settingsStage());
   return stages;
 }
 
 /** The first read's share of the bar, from what was picked (the projects take most of the time). */
 function readShare(parts: RestoreParts): number {
-  const rest = (parts.slots ? 4 * WEIGHT.settings : 0) + parts.projects.length * 3 * WEIGHT.project;
+  const rest = (parts.slots ? 4 * WEIGHT.settings : 0) + parts.projects.length * WEIGHT.project;
   return WEIGHT.settings / (WEIGHT.settings + rest);
 }
 

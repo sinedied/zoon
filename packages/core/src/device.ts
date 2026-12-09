@@ -1,7 +1,8 @@
 /**
  * `Opz`: everything the app and the CLI do with an OP-Z in normal mode, one operation at a time, each in its own
- * file-service session. Every write is checked first (nothing is sent if a safety rule says no), then read back from
- * the device; the slot map and projects are put back as they were if the read-back differs.
+ * file-service session. Every write is checked first (nothing is sent if a safety rule says no), then checked on the
+ * device: the slot map is read back and put back as it was if it differs, a project is checked by the OP-Z's CRC
+ * (the skip probe, a read-back when that fails).
  */
 
 import { bytesEqual } from "./bytes.ts";
@@ -371,9 +372,11 @@ export class Opz {
   }
 
   /**
-   * Write project n (1–10). Refused if projectProblems finds any (older versions only with `allowOlderVersion`, for
-   * files the OP-Z wrote itself). Read back and compared byte for byte; on a difference the previous file is
-   * written back and OpzVerifyError thrown.
+   * Write project n (1–10), for a restore: the caller holds the copy, so the OP-Z's is not read first and there is no
+   * rollback. Refused if projectProblems finds any (older versions only with `allowOlderVersion`, for files the OP-Z
+   * wrote itself). The OP-Z skips a file whose copy already has its CRC: a first push it skips means nothing to change,
+   * and the same push again (the skip probe) checks the write. When the probe is not skipped (it has written the file
+   * again), the project is read back and compared byte for byte: on a difference OpzVerifyError is thrown.
    */
   async writeProject(
     n: number,
@@ -392,33 +395,27 @@ export class Opz {
         );
       }
       return this.session(async (s) => {
-        const previous = await this.project(s, n, progress);
-        if (bytesEqual(previous, data)) {
-          this.log(`project ${n}: nothing to change`);
+        const sent = await this.send(s, [{ path, data }], [], progress);
+        if (sent.skipped.includes(path)) {
+          this.log(`project ${n}: nothing to change (the OP-Z has its CRC)`);
           return;
         }
-        await this.send(s, [{ path, data }], [], progress);
-        const back = await this.confirm(
-          () => this.project(s, n, progress, "verify"),
-          `Project ${n} was sent to your OP-Z, but it could not be read back to check it.`,
-        );
+        const lead = `Project ${n} was sent to your OP-Z, but it could not be checked.`;
+        const probe = await this.confirm(() => this.send(s, [{ path, data }], [], progress, "verify"), lead);
+        if (probe.skipped.includes(path)) {
+          progress?.({ phase: "verify", file: path, done: data.length, total: data.length });
+          this.log(`project ${n} written and verified (skip probe: the OP-Z has its CRC)`);
+          return;
+        }
+        this.log(`project ${n}: the skip probe was not skipped and wrote it again, reading it back`);
+        const back = await this.confirm(() => this.project(s, n, progress, "verify"), lead);
         if (bytesEqual(back, data)) {
-          this.log(`project ${n} written and verified`);
+          this.log(`project ${n} written and verified (read back)`);
           return;
-        }
-        this.log(`project ${n} read back differently: putting the previous one back`);
-        const lead = `Your OP-Z did not take project ${n} as written, and putting the previous version back failed.`;
-        await this.confirm(() => this.send(s, [{ path, data: previous }], [], progress, "rollback"), lead);
-        const after = await this.confirm(() => this.project(s, n, progress, "verify"), lead);
-        if (bytesEqual(after, previous)) {
-          throw new OpzVerifyError(
-            `Your OP-Z did not take project ${n} as written, so the previous version was put back. Project ${n} is as it was.`,
-            { deviceChange: "rolled-back" },
-          );
         }
         throw new OpzVerifyError(
-          `Your OP-Z did not take project ${n} as written, and putting the previous version back could not be ` +
-            "confirmed. Restore it from your backup.",
+          `Your OP-Z did not take project ${n} as written: it is not the backup's copy. Restore it again, and if ` +
+            "this happens again, restart your OP-Z first.",
           { deviceChange: "unknown" },
         );
       });

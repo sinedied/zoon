@@ -196,7 +196,7 @@ describe("planRestore + runRestore", () => {
     const backup = await backupOf(r);
     for (const n of [4, 6]) r.fake.files.set(projectPath(n), setTrackPlug(r.fake.project(n), 4, 7, [1]));
     const plan = planRestore(await readSnapshot(r.opz), backup);
-    r.fake.inject({ kind: "refuse-write", path: projectPath(6) });
+    r.fake.inject({ kind: "refuse-write", path: projectPath(6), times: 2 }); // the write and the probe's
     const result = await runRestore(r.opz, plan);
     expect(result.ok).toBe(false);
     expect(result.failedAt).toBe("project 6");

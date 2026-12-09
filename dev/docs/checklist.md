@@ -8,6 +8,7 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 
 - [ ] **Restore the project open on the OP-Z** (Q-39, [#3b](open-questions.md#3-restore-projects-over-the-file-service)): does it reload at once, keep playing, or save its RAM copy over the restore later? Until then golden rule Never 10 stands, though zoon's restore writes the open project last today.
 - [ ] Restore non-open projects through the app, then play them on the device ([#3a](open-questions.md#3-restore-projects-over-the-file-service)).
+- [ ] **The skip probe on a restored project**: right after a project write, the same push again is skipped (app log: `sync: sent nothing; unchanged projects/projectNN.opz`, then `written and verified (skip probe…)`), with no project read. Note the push times.
 - [ ] A MIDI project pull is byte-identical to the content-mode copy ([#2](open-questions.md#2-quick-midi-backup--content-mode-copy-byte-for-byte)).
 
 ## Device

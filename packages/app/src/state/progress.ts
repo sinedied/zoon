@@ -21,7 +21,7 @@ export const WEIGHT = {
   settings: 2,
   engine: 4,
   slotMap: 1,
-  /** Reading, writing or checking one project. */
+  /** Reading one project, or writing and checking it. */
   project: 30,
 } as const;
 
@@ -46,27 +46,31 @@ export function sendStage(phase: "install" | "write", weight: number, file?: str
   };
 }
 
+/** A project written in a restore: its share for the write, the rest for the check (the skip probe). */
+const WRITE_SHARE = 0.8;
+
 /**
- * `count` projects, each read (`steps` 1: a backup) or read, written and checked (`steps` 3: a restore, where an
- * identical project is skipped after its read). The order of the projects doesn't matter.
+ * `count` projects, each read (`kind` "read": a backup) or written then checked (`kind` "write": a restore, where an
+ * identical project is skipped by the OP-Z and never checked). The order of the projects doesn't matter.
  */
-export function projectsStage(count: number, steps: 1 | 3): Stage {
-  const step = (p: Progress) =>
-    steps === 1 ? 0 : p.phase === "read-project" ? 0 : p.phase === "write" ? 1 : p.phase === "verify" ? 2 : -1;
+export function projectsStage(count: number, kind: "read" | "write"): Stage {
+  const at = (p: Progress) => {
+    if (kind === "read") return p.phase === "read-project" ? fraction(p) : -1;
+    if (p.phase === "write") return WRITE_SHARE * fraction(p);
+    return p.phase === "verify" ? WRITE_SHARE + (1 - WRITE_SHARE) * fraction(p) : -1;
+  };
   const paths = new Set(Array.from({ length: 10 }, (_, i) => projectPath(i + 1)));
   let current = "";
   let completed = -1;
   return {
-    weight: WEIGHT.project * count * steps,
-    match: (p) =>
-      paths.has(p.file ?? "") && (steps === 1 ? p.phase === "read-project" : step(p) >= 0) && p.phase !== "rollback",
+    weight: WEIGHT.project * count,
+    match: (p) => paths.has(p.file ?? "") && at(p) >= 0,
     at: (p) => {
       if (p.file !== current) {
         current = p.file ?? "";
         completed += 1;
       }
-      const units = completed * steps + step(p) + fraction(p);
-      return Math.min(1, units / Math.max(1, count * steps));
+      return Math.min(1, (completed + at(p)) / Math.max(1, count));
     },
   };
 }

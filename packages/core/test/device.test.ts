@@ -204,21 +204,42 @@ describe("Opz.writeSlotMap", () => {
 });
 
 describe("Opz.writeProject", () => {
-  it("writes and verifies a project", async () => {
-    const { fake, opz } = rig();
-    const before = await opz.readProject(2);
-    const next = setTrackPlug(before, 10, 62005, [1]);
+  const pulled = (logs: string[], n: number) => logs.some((l) => l.includes(`pulled ${projectPath(n)}`));
+
+  it("writes a project without reading it, checked by the skip probe", async () => {
+    const { fake, opz, logs } = rig();
+    const next = setTrackPlug(fake.project(2), 10, 62005, [1]);
     await opz.writeProject(2, next);
     expect(bytesEqual(fake.project(2), next)).toBe(true);
+    expect(fake.syncCount).toBe(2);
+    expect(pulled(logs, 2)).toBe(false);
+    expect(logs).toContain("project 2 written and verified (skip probe: the OP-Z has its CRC)");
   });
 
-  it("rolls back on a different read-back", async () => {
+  it("sends nothing more for a project the OP-Z already has", async () => {
+    const { fake, opz, logs } = rig();
+    await opz.writeProject(2, fake.project(2).slice());
+    expect(fake.syncCount).toBe(1);
+    expect(logs).toContain("project 2: nothing to change (the OP-Z has its CRC)");
+  });
+
+  it("reads back a project the skip probe had to write again", async () => {
+    const { fake, opz, logs } = rig();
+    const next = setTrackPlug(fake.project(2), 10, 62005, [1]);
+    fake.inject({ kind: "refuse-write", path: projectPath(2) }); // the first write is lost
+    await opz.writeProject(2, next);
+    expect(bytesEqual(fake.project(2), next)).toBe(true);
+    expect(pulled(logs, 2)).toBe(true);
+    expect(logs).toContain("project 2 written and verified (read back)");
+  });
+
+  it("fails when the project read back is not the one written", async () => {
     const { fake, opz } = rig();
     const before = fake.project(2).slice();
-    fake.inject({ kind: "corrupt-read", path: projectPath(2), skip: 1 }); // the read-back after the write
+    fake.inject({ kind: "refuse-write", path: projectPath(2), times: 2 });
     const e = await rejection(opz.writeProject(2, setTrackPlug(before, 10, 62005, [1])));
     expect(e).toBeInstanceOf(OpzVerifyError);
-    expect((e as OpzVerifyError).deviceChange).toBe("rolled-back");
+    expect((e as OpzVerifyError).deviceChange).toBe("unknown");
     expect(bytesEqual(fake.project(2), before)).toBe(true);
   });
 

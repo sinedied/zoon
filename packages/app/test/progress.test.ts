@@ -51,7 +51,7 @@ describe("progress", () => {
 
   it("fills once while a backup reads the ten projects", async () => {
     const opz = new Opz(new FakeOpz(demoState(), { clock: new VirtualClock() }).transport());
-    const { values, onProgress } = follow(new Tracker([settingsStage(), projectsStage(10, 1)]));
+    const { values, onProgress } = follow(new Tracker([settingsStage(), projectsStage(10, "read")]));
     await quickBackup(opz, { app: "test", onProgress });
     expect(nonDecreasing(values)).toBe(true);
     expect(values.at(-1)).toBe(1);

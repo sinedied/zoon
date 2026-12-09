@@ -445,7 +445,7 @@ export class AppController {
       "backing up",
       projects ? "asking the OP-Z which project is open…" : "reading the slot map…",
     );
-    const onProgress = this.track(job.id, [settingsStage(), ...(projects ? [projectsStage(10, 1)] : [])]);
+    const onProgress = this.track(job.id, [settingsStage(), ...(projects ? [projectsStage(10, "read")] : [])]);
     return this.#exclusive(async () => {
       try {
         const backup = await quickBackup(opz, { app: APP_ID, engines: this.engineFor, projects, onProgress });

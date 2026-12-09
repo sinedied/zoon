@@ -58,7 +58,7 @@ Engines run with no memory protection and some device paths have no undo. zoon c
 
 ### Always
 
-1. **Read before writing** (at least `settings/plugs.json` + `settings/slotConfiguration.json`, plan from what was just read and refuse if the device changed since), **show what will change, verify by reading back** (never by what was sent), **roll back on mismatch**. The app makes no automatic backup before a change: the owner backs up with one tap (the last 10 are kept), the first run asks for a full content-mode copy, and a restore puts back every project picked without comparing first.
+1. **Read before writing** (at least `settings/plugs.json` + `settings/slotConfiguration.json`, plan from what was just read and refuse if the device changed since), **show what will change, verify by reading back** (never by what was sent), **roll back on mismatch**. The app makes no automatic backup before a change: the owner backs up with one tap (the last 10 are kept), the first run asks for a full content-mode copy, and a restore puts back every project picked without comparing first. A restored project is the one exception: the backup is its copy, so it is not read first and not rolled back, and it is checked with the [skip probe](protocol.md#write-rules) (the same push again, skipped when the OP-Z's file has its CRC), then read back only when the probe is not skipped.
 2. Run the engine checks (simulator goldens, `verify`, `crashcheck`, `cycles`) before an engine leaves the computer.
 3. Offer a dry run for every write. Change one thing per test and log it.
 4. **Keep every installed engine binary on the host**: installed engines and samples cannot be read back.
