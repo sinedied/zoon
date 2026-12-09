@@ -233,7 +233,7 @@ export function projectProblems(data: Uint8Array, options: ProjectCheckOptions =
           if (note === 0xff) continue;
           const velocity = data[n + 5];
           const micro = view.getInt8(n + 6);
-          if (note > 127 || velocity > 127 || micro % 8 !== 0 || micro < -96 || micro > 88) {
+          if (note > 127 || velocity > 127 || micro < -96 || micro > 95) {
             out.push(`${where} step ${s + 1}: note ${note} velocity ${velocity} micro ${micro}`);
           }
         }

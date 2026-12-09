@@ -157,7 +157,7 @@ Hold TRACK at power-on (or `restart-into-content`, untested). The OS formats a *
 | 21,388 | 1 + 3 | active mute group, 3 unknown (0) |
 
 - **Track record** (12 B): `+0` **active plug id (u32)** for this track in this pattern, `+4` step count 1–16, `+5` FX timing (sequencer key 2: note − 53 on the FX track) [inferred, 5 = 3/16 in every project seen, proven], `+6` step length, `+7` quantize, `+8` (0), `+9` note length (64), `+10` last note, `+11` (0).
-- **Note** (8 B): `i32 duration` (6,200 per step, the OS writes −256 too), note (`FF` = unused), velocity, `i8` micro (ticks × 8, −96…+88), age. **Step** (54 B): `u16` component mask (bits 0–13), 16 component values, 18 lock values, 18 lock enables (`FF` = on).
+- **Note** (8 B): `i32 duration` (6,200 per step, the OS writes −256 too), note (`FF` = unused), velocity, `i8` micro (−96…+95, any value, not only multiples of 8) [proven, 1.2.45 projects, 2026-12-09], age. **Step** (54 B): `u16` component mask (bits 0–13), 16 component values, 18 lock values, 18 lock enables (`FF` = on).
 - **Global block** (568 B): 16 chain records × 32 (15 saved + live, entries 0-based, `FF`-terminated, ≤ 31 played), `512` levels drum/synth/punch/master, `516` tempo u16 40–200, `561` swing, `562`/`563` metronome, `564` selected chain, the rest opaque, keep it.
 - 64 steps without firmware (F-18): four consecutive patterns plus a saved chain. All tracks switch pattern together, ≤ 31 chain entries. The manual says 14 chains of 32, the code 15 and 31 (Q-42).
 

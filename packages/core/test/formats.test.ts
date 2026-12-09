@@ -254,6 +254,17 @@ describe("projects", () => {
     steps[4 + 568 + 4] = 0; // pattern 1 kick: step count 0
     steps[4 + 516] = 250; // tempo
     expect(projectProblems(steps)).toEqual(["pattern 1 track 1: step count 0", "tempo 250"]);
+    const micro = p.slice();
+    const kickMicro = (step: number) => 4 + 568 + 192 + step * 55 * 8 + 6; // pattern 1 kick, slot 0
+    micro[kickMicro(0)] = -3 & 0xff;
+    micro[kickMicro(4)] = 95;
+    expect(projectProblems(micro)).toEqual([]);
+    micro[kickMicro(8)] = -97 & 0xff;
+    micro[kickMicro(12)] = 96;
+    const problems = projectProblems(micro);
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(/^pattern 1 track 1 step 9: note 53 velocity \d+ micro -97$/);
+    expect(problems[1]).toMatch(/^pattern 1 track 1 step 13: note 53 velocity \d+ micro 96$/);
     expect(() => parseProject(new Uint8Array(3))).toThrow(OpzFormatError);
   });
 });
