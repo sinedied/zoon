@@ -12,7 +12,7 @@ SysEx framing, the normal-mode file service (TE's app uses the same), StateSync 
 
 ## Over Bluetooth (BLE MIDI)
 
-The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as USB's [code `0x801308d4`]. zoon connects with Web Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), and the fake OP-Z behind the packet rules below backs up and installs [proven by test]. Backups (with projects), engine installs and the skip probe work on a real OP-Z from Chrome on a computer [proven 2026-11-29] and from a phone [proven 2026-12-07]. What is left to check: [checklist](checklist.md).
+The OS registers a Bluetooth central as one more MIDI entity ("BLE midi") and hands its SysEx to the same handler as USB's [code `0x801308d4`]. zoon connects with Web Bluetooth (`core/src/blemidi.ts`, `app/src/services/bluetooth.ts`), and the fake OP-Z behind the packet rules below backs up and installs [proven by test]. Backups (with projects), engine installs and the skip probe work on a real OP-Z from Chrome on a computer [proven 2026-11-29] and from a phone [proven 2026-12-07], and so does a restore with projects (written, then checked by the skip probe) [proven 2026-12-09]. What is left to check: [checklist](checklist.md).
 
 | | |
 |---|---|
