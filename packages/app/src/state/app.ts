@@ -90,7 +90,14 @@ export interface Job {
 export interface Toast {
   id: number;
   text: string;
-  tone: "ok" | "info" | "error";
+  tone: "ok" | "info" | "warn" | "error";
+  /** A button in the toast ("undo"), pressed to run it. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 /** Slot changes picked but not applied yet: kept for the session, across pages. */
@@ -245,12 +252,20 @@ export class AppController {
     if (import.meta.env.DEV && import.meta.env.MODE !== "test") console.debug(`[zoon] ${text}`);
   };
 
-  toast(text: string, tone: Toast["tone"] = "info"): void {
-    const toast = { id: ++counter, text, tone };
+  /** A toast for 4.2 s, 8 s with an action (it takes longer to read and press). */
+  toast(text: string, tone: Toast["tone"] = "info", action?: ToastAction): void {
+    const toast: Toast = action ? { id: ++counter, text, tone, action } : { id: ++counter, text, tone };
     this.store.set({ toast });
-    setTimeout(() => {
-      if (this.state.toast?.id === toast.id) this.store.set({ toast: null });
-    }, 4200);
+    setTimeout(
+      () => {
+        if (this.state.toast?.id === toast.id) this.store.set({ toast: null });
+      },
+      action ? 8000 : 4200,
+    );
+  }
+
+  dismissToast(): void {
+    this.store.set({ toast: null });
   }
 
   // ── connection ────────────────────────────────────────────────────────────

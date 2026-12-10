@@ -1,6 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { loadDisclaimerAccepted, loadUnlocked, saveDisclaimerAccepted, saveUnlocked } from "../services/prefs.ts";
-import { app } from "../state/app.ts";
+import { app, type Toast } from "../state/app.ts";
 import { player } from "../state/player.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
@@ -32,6 +32,9 @@ function parseRoute(hash: string): Route {
   if (view === "samples" && SAMPLES) return { view };
   return { view: "device" };
 }
+
+/** A toast's dot: the Dial Rule's colour for its tone. */
+const TOAST_DOTS: Record<Toast["tone"], string> = { ok: "green", info: "blue", warn: "yellow", error: "red" };
 
 const NAV: Array<{ view: Route["view"]; href: string; label: string }> = [
   { view: "device", href: "#/", label: "device" },
@@ -161,6 +164,26 @@ export class OzApp extends LitElement {
         font-weight: 600;
         box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.5);
         animation: pop var(--t-med) var(--ease-out);
+      }
+      .toast .dot {
+        flex: none;
+      }
+      .toast button {
+        flex: none;
+        min-height: 28px;
+        margin-left: var(--s2);
+        padding: 0 var(--s3);
+        border: 1px solid color-mix(in srgb, var(--key-ink) 45%, transparent);
+        border-radius: var(--radius-key);
+        background: transparent;
+        color: var(--key-ink);
+        font-stretch: 87.5%;
+        font-weight: 600;
+        font-size: var(--text-sm);
+        cursor: pointer;
+      }
+      .toast button:hover {
+        background: color-mix(in srgb, var(--key-ink) 14%, transparent);
       }
       @keyframes pop {
         from {
@@ -339,7 +362,21 @@ export class OzApp extends LitElement {
       ${this.#disclaimer()}
       ${
         toast
-          ? html`<div class="toast" role="status"><span class="dot ${toast.tone === "ok" ? "green" : toast.tone === "error" ? "red" : "blue"}"></span>${toast.text}</div>`
+          ? html`<div class="toast" role="status">
+              <span class="dot ${TOAST_DOTS[toast.tone]}"></span>${toast.text}
+              ${
+                toast.action
+                  ? html`<button
+                      @click=${() => {
+                        app.dismissToast();
+                        toast.action!.run();
+                      }}
+                    >
+                      ${toast.action.label}
+                    </button>`
+                  : null
+              }
+            </div>`
           : null
       }
     </div>
