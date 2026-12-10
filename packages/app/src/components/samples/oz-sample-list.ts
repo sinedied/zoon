@@ -306,6 +306,9 @@ export class OzSampleList extends LitElement {
           grid-template-areas: none;
           padding: 6px 0;
         }
+        .row.empty > .key {
+          grid-area: auto;
+        }
         .row > .key {
           grid-area: key;
         }
