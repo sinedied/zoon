@@ -76,6 +76,7 @@ export class OzSampleList extends LitElement {
     lit: { state: true },
     drag: { state: true },
     over: { state: true },
+    overCount: { state: true },
     renaming: { state: true },
     arming: { state: true },
   };
@@ -83,6 +84,8 @@ export class OzSampleList extends LitElement {
   declare drag: Drag;
   /** The row files are dragged over. */
   declare over: number;
+  /** How many rows they fill from it (drum keys: one a file; synth samples go in at that one row). */
+  declare overCount: number;
   /** The row being renamed. */
   declare renaming: number;
   /** The row whose clear waits for a second press (`drum:<index>`, `synth:<id>`), null when none. */
@@ -142,11 +145,17 @@ export class OzSampleList extends LitElement {
       .row.after {
         box-shadow: inset 0 -2px 0 var(--ink);
       }
-      /* files over a row: dropping them changes it, the yellow ring */
+      /* files dragged over: the keys they will fill light yellow (dropping changes them), their rows tinted */
       .row.over {
-        outline: 2px solid var(--focus);
-        outline-offset: -2px;
-        border-radius: var(--radius-key);
+        background: color-mix(in srgb, var(--yellow-fill) 14%, transparent);
+      }
+      .row.over .key,
+      .row.over .key.w,
+      .row.over .key.b,
+      .row.over .key.n {
+        background: var(--yellow-fill);
+        color: var(--on-yellow);
+        box-shadow: none;
       }
 
       /* the play key: round, white or black as the OP-Z key it sits on (physical: the same in both themes) */
@@ -317,6 +326,7 @@ export class OzSampleList extends LitElement {
     this.lit = new Set();
     this.drag = null;
     this.over = -1;
+    this.overCount = 1;
     this.renaming = -1;
     this.arming = null;
   }
@@ -542,6 +552,11 @@ export class OzSampleList extends LitElement {
 
   // -- dropping files ----------------------------------------------------------------------------------------------
 
+  /** Files dragged over would land on this row. */
+  #isOver(index: number): boolean {
+    return this.over >= 0 && index >= this.over && index < this.over + this.overCount;
+  }
+
   #dropHandlers(index: number, drop: (files: File[]) => void) {
     return {
       over: (e: DragEvent) => {
@@ -550,6 +565,7 @@ export class OzSampleList extends LitElement {
         e.stopPropagation();
         e.dataTransfer.dropEffect = "copy";
         this.over = index;
+        this.overCount = this.#drum ? [...e.dataTransfer.items].filter((i) => i.kind === "file").length || 1 : 1;
       },
       leave: (e: DragEvent) => {
         const to = e.relatedTarget as Node | null;
@@ -620,7 +636,7 @@ export class OzSampleList extends LitElement {
     >
       ${pad(index + 1)}
     </button>`;
-    const cls = `${this.#moveClass(index)} ${this.over === index ? "over" : ""}`;
+    const cls = `${this.#moveClass(index)} ${this.#isOver(index) ? "over" : ""}`;
     if (!key) {
       return html`<li
         class="row empty ${cls}"
@@ -725,7 +741,7 @@ export class OzSampleList extends LitElement {
     const loops = synthLoops(s);
     const db = volumeDb(s.volume);
     return html`<li
-      class="row ${this.#moveClass(index)} ${this.over === index ? "over" : ""}"
+      class="row ${this.#moveClass(index)} ${this.#isOver(index) ? "over" : ""}"
       data-index=${index}
       @dragover=${drop.over}
       @dragleave=${drop.leave}
@@ -805,7 +821,7 @@ export class OzSampleList extends LitElement {
   #addRow(index: number) {
     const drop = this.#dropHandlers(index, (files) => void samples.addSynths(files));
     return html`<li
-      class="row empty ${this.over === index ? "over" : ""}"
+      class="row empty ${this.#isOver(index) ? "over" : ""}"
       @dragover=${drop.over}
       @dragleave=${drop.leave}
       @drop=${drop.drop}

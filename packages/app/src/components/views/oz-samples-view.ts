@@ -129,9 +129,14 @@ export class OzSamplesView extends LitElement {
           width: 100%;
         }
       }
+      /* files over the page (not a row): the pack line they open into, tinted as the keys a drop fills */
       :host(.dragging) .pack {
-        outline: 2px solid var(--focus);
-        outline-offset: 6px;
+        --tint: color-mix(in srgb, var(--yellow-fill) 14%, transparent);
+        border-radius: var(--radius-key) var(--radius-key) 0 0;
+        background: var(--tint);
+        box-shadow: 0 0 0 6px var(--tint);
+        /* the ink rule stays its bottom edge */
+        clip-path: inset(-6px -6px 0 -6px round var(--radius-key) var(--radius-key) 0 0);
       }
     `,
   ];
