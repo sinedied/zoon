@@ -116,7 +116,7 @@ describe("the samples page", () => {
     expect([c.state.kit.keys[0] !== null, c.state.kits.length]).toEqual([true, 2]);
     await c.deleteKit(c.state.kitId);
     expect(c.state.kitId).toBe(first);
-    expect(c.state.message).toMatchObject({ text: 'Deleted the kit "kit copy".', undo: true });
+    expect(c.state.message).toMatchObject({ text: 'Deleted the kit "kit copy".', undo: "delete" });
     await c.undoDelete();
     expect(c.state.kit.name).toBe("kit copy");
     expect(c.state.kits).toHaveLength(2);
@@ -311,6 +311,39 @@ describe("the samples page", () => {
     expect(c.selectedSynth?.name).toBe("c");
     c.removeSynth();
     expect(c.selectedSynth?.name).toBe("a");
+  });
+
+  it("slices a key's sound onto the keys from one, and undoes it", async () => {
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(900), "b.wav": tone(700) }), 0);
+    await c.init();
+    await c.dropOnKey(0, [file("a.wav"), file("b.wav")]);
+    const before = c.state.kit;
+    c.slice(c.sourceOf(c.state.kit.keys[0]!)!, 1, [0, 300, 600]);
+    const { kit } = c.state;
+    expect(kit.keys.slice(1, 5).map((k) => k && [keyName(kit, k), k.start, k.end])).toEqual([
+      ["a 1", 0, 300],
+      ["a 2", 300, 600],
+      ["a 3", 600, 900],
+      null,
+    ]);
+    expect(c.state.key).toBe(1);
+    expect(c.state.message).toMatchObject({ undo: "slice" });
+    c.undoSlice();
+    expect(c.state.kit).toBe(before);
+    expect(c.state.key).toBe(0);
+  });
+
+  it("trims the editor's key to its sound and finds the pitch it plays", async () => {
+    const pcm = new Int16Array(3 * 44100);
+    for (let i = 44100; i < 2 * 44100; i++) pcm[i] = Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / 44100));
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": pcm }), 0);
+    await c.init();
+    await c.dropOnKey(0, [file("a.wav")]);
+    c.trimSilence();
+    const key = c.state.kit.keys[0]!;
+    // the tone sounds from 44,101 (its first sample is 0) to 88,200, with 2 ms kept either side
+    expect([key.start, key.end]).toEqual([44101 - 88, 88200 + 88]);
+    expect(12 * Math.log2(c.detectKey()! / 220)).toBeCloseTo(0, 1);
   });
 });
 

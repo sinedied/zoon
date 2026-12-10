@@ -10,7 +10,9 @@ import {
   clearKey,
   DRUM_KEY_COUNT,
   type DrumKey,
+  type DrumKeyPatch,
   type DrumKit,
+  detectPitch,
   diskSampleName,
   encodeOpzAiff,
   KitError,
@@ -26,11 +28,14 @@ import {
   packKit,
   packSynth,
   renameKit,
+  type SampleSource,
   SYNTH_LIST_MAX,
+  type SynthPatch,
   type SynthSample,
-  type SynthSettings,
   setSynthLoop,
+  sliceOntoKeys,
   splitAcrossKeys,
+  trimSilence,
   unpackKit,
   unpackSynth,
   updateKey,
@@ -38,6 +43,7 @@ import {
 } from "@zoon/core";
 import { unzipSync, zipSync } from "fflate";
 import { type DecodedSample, decodeSampleFile, MAX_SOURCE_SECONDS, stemOf } from "../audio/sample-decode.ts";
+import { heardKey } from "../audio/sample-heard.ts";
 import { type KeyRenderer, renderDrumKey } from "../audio/sample-render.ts";
 import { download } from "../services/files.ts";
 import { browserSamplesStorage, type KitEntry, type SamplesStorage, type SamplesWork } from "../services/samples-db.ts";
@@ -51,8 +57,8 @@ export const KIT_LIBRARY_MAX = 20;
 export interface SamplesMessage {
   tone: "info" | "warn" | "error";
   text: string;
-  /** It says a kit was deleted: "undo" puts it back. */
-  undo?: boolean;
+  /** What its "undo" takes back: a deleted kit, or keys just sliced onto. */
+  undo?: "delete" | "slice";
 }
 
 export interface SamplesState extends SamplesWork {
@@ -147,6 +153,8 @@ export class SamplesController {
   #savedKit: DrumKit | null = null;
   /** The last kit deleted, for undo. */
   #deleted: { entry: KitEntry; kit: DrumKit } | null = null;
+  /** The kit as it was before the last slicing, for its "undo". */
+  #unsliced: { id: string; kit: DrumKit; key: number } | null = null;
 
   constructor(
     storage: SamplesStorage = browserSamplesStorage,
@@ -233,7 +241,7 @@ export class SamplesController {
     }, this.#debounce);
   }
 
-  #say(tone: SamplesMessage["tone"], text: string, undo = false): void {
+  #say(tone: SamplesMessage["tone"], text: string, undo?: SamplesMessage["undo"]): void {
     this.store.set({ message: undo ? { tone, text, undo } : { tone, text } });
   }
 
@@ -504,7 +512,7 @@ export class SamplesController {
         this.#show(freshId, fresh, [...rest, kitEntry(freshId, fresh)], false);
       }
     } else this.#set({ kits: rest });
-    if (this.#deleted) this.#say("info", `Deleted the kit "${entry.name}".`, true);
+    if (this.#deleted) this.#say("info", `Deleted the kit "${entry.name}".`, "delete");
     else this.store.set({ message: null });
   }
 
@@ -579,7 +587,7 @@ export class SamplesController {
     return key ? (this.state.kit.sources.find((s) => s.id === key.source) ?? null) : null;
   }
 
-  updateKey(index: number, patch: Partial<Omit<DrumKey, "source">>): void {
+  updateKey(index: number, patch: DrumKeyPatch): void {
     this.#set({ kit: updateKey(this.state.kit, index, patch) });
   }
 
@@ -587,6 +595,52 @@ export class SamplesController {
   moveKey(from: number, to: number): void {
     if (from === to) return;
     this.#set({ kit: moveKey(this.state.kit, from, to), key: to });
+  }
+
+  /** Slices of a sound onto keys from `index` (its points in the sound's frames): the first one selected. */
+  slice(src: SampleSource, index: number, points: readonly number[]): void {
+    const kit = sliceOntoKeys(this.state.kit, index, src, points);
+    this.#unsliced = { id: this.state.kitId, kit: this.state.kit, key: this.state.key };
+    this.#set({ kit, key: index });
+    this.#say("info", `Sliced "${src.name}" onto ${Math.min(points.length, DRUM_KEY_COUNT - index)} keys.`, "slice");
+  }
+
+  /** The keys as they were before the last slicing, in the same kit. */
+  undoSlice(): void {
+    const u = this.#unsliced;
+    this.#unsliced = null;
+    if (!u || u.id !== this.state.kitId) return;
+    this.#set({ kit: u.kit, key: u.key, message: null });
+  }
+
+  /** Start and end moved to where the sound is (−48 dB of its peak), on the editor's key or sample. */
+  trimSilence(): void {
+    const s = this.state;
+    if (s.mode === "drum") {
+      const key = this.selectedKey;
+      const src = this.sourceOf(key);
+      if (!key || !src) return;
+      const t = trimSilence(src.pcm, key.start, key.end);
+      if (t) this.updateKey(s.key, t);
+      else this.#say("warn", "That stretch is silent: nothing to trim to.");
+      return;
+    }
+    const x = this.selectedSynth;
+    if (!x) return;
+    const t = trimSilence(x.pcm, x.start, x.end);
+    if (t) this.updateSynth(x.id, t);
+    else this.#say("warn", "That stretch is silent: nothing to trim to.");
+  }
+
+  /** The frequency the editor's key or sample plays, null when nothing pitched is found. */
+  detectKey(): number | null {
+    if (this.state.mode === "drum") {
+      const key = this.selectedKey;
+      const src = this.sourceOf(key);
+      return key && src ? detectPitch(src.pcm, key.start, key.end) : null;
+    }
+    const x = this.selectedSynth;
+    return x ? detectPitch(x.pcm, x.start, x.end) : null;
   }
 
   clearKey(index: number): void {
@@ -628,7 +682,7 @@ export class SamplesController {
     this.#set({ synths: this.state.synths.map((s) => (s.id === id ? fn(s) : s)) });
   }
 
-  updateSynth(id: string, patch: Partial<SynthSettings & { name: string }>): void {
+  updateSynth(id: string, patch: SynthPatch): void {
     this.#mapSynth(id, (s) => updateSynth(s, patch));
   }
 
@@ -766,7 +820,9 @@ export class SamplesController {
     const src = this.sourceOf(key);
     if (!key || !src) return;
     const file = `${fileName(keyName(s.kit, key))}.aif`;
-    download(encodeOpzAiff(await this.#render(src.pcm, key)), file, "audio/aiff");
+    // its processing first, then what the OP-Z adds: pitch, gain, direction
+    const heard = heardKey(src.pcm, key);
+    download(encodeOpzAiff(await this.#render(heard.pcm, heard)), file, "audio/aiff");
     this.#say("info", `Saved ${file}, the key as it plays.`);
   }
 

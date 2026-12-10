@@ -193,12 +193,13 @@ export class OzSamplesView extends LitElement {
     void samples.open(files);
   };
 
-  /** The page's messages as the app's toasts: a deleted kit's with "undo". */
+  /** The page's messages as the app's toasts: a deleted kit's and a slicing's with "undo". */
   updated(): void {
     const m = this.#state.value.message;
     if (!m) return;
     samples.dismissMessage();
-    if (m.undo) app.toast(m.text, "info", { label: "undo", run: () => void samples.undoDelete() });
+    if (m.undo === "slice") app.toast(m.text, "info", { label: "undo", run: () => samples.undoSlice() });
+    else if (m.undo) app.toast(m.text, "info", { label: "undo", run: () => void samples.undoDelete() });
     else app.toast(m.text, TONES[m.tone]);
   }
 

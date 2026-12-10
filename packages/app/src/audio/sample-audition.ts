@@ -22,10 +22,17 @@ export function sampleGain(volume: number): number {
   return (volume / VOLUME_UNITY) ** 2;
 }
 
+/** Where a rendered stretch sits in its sound: buffer frame f is the sound's `origin + f × scale`. */
+export interface SoundMap {
+  origin: number;
+  scale: number;
+}
+
 export interface DrumSound {
   pcm: Int16Array;
   start: number;
   end: number;
+  map?: SoundMap;
   pitch: number;
   volume: number;
   playmode: PlayMode;
@@ -36,6 +43,7 @@ export interface SynthSound {
   pcm: Int16Array;
   start: number;
   end: number;
+  map?: SoundMap;
   loopIn: number;
   loopOut: number;
   volume: number;
@@ -46,9 +54,11 @@ export interface SynthSound {
 interface Voice {
   src: AudioBufferSourceNode;
   gain: GainNode;
-  /** Source frames of the buffer's first and last + 1 frame. */
+  /** Frames of `pcm` the buffer holds, first and last + 1. */
   start: number;
   end: number;
+  /** Where they sit in the sound the page shows (the playhead's frames). */
+  map: SoundMap;
   reverse: boolean;
   rate: number;
   /** Context time when `offset` (frames into the buffer) was played. */
@@ -115,6 +125,7 @@ export class SampleAudition extends EventTarget {
       {
         start: s.start,
         end: s.end,
+        map: s.map ?? { origin: s.start, scale: 1 },
         reverse: s.reverse,
         rate: drumRate(s.pitch),
         loop: s.playmode === "loop" ? [0, length] : null,
@@ -137,7 +148,15 @@ export class SampleAudition extends EventTarget {
       : null;
     this.#start(
       id,
-      { start: s.start, end: s.end, reverse: s.reverse, rate: synthRate(note, s.baseFreq), loop, release: "synth" },
+      {
+        start: s.start,
+        end: s.end,
+        map: s.map ?? { origin: s.start, scale: 1 },
+        reverse: s.reverse,
+        rate: synthRate(note, s.baseFreq),
+        loop,
+        release: "synth",
+      },
       this.#buffer(ctx, s.pcm, s.start, s.end, s.reverse),
       s.volume,
     );
@@ -189,7 +208,8 @@ export class SampleAudition extends EventTarget {
     if (!v || !this.#ctx) return null;
     const f = this.#frames(v, this.#ctx.currentTime);
     if (f >= v.end - v.start) return null;
-    return v.reverse ? v.end - 1 - f : v.start + f;
+    const at = v.reverse ? v.end - v.start - 1 - f : f;
+    return v.map.origin + at * v.map.scale;
   }
 
   /**

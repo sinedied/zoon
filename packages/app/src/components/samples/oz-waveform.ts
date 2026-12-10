@@ -3,15 +3,26 @@ import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
 import { drawRegionWave, fitCanvas, nearestZeroCrossing } from "./wave.ts";
 
-/** A point on the waveform, drawn as a full-height line with a flag on top, in its dial's colour. */
+/**
+ * A point on the waveform: a full-height line with a flag on top in its dial's colour, a slice's ink line with its
+ * number, or a grip (a small ink square on the bottom edge, a fade's end, grabbed there).
+ */
 export interface WaveMarker {
   id: string;
   frame: number;
-  colour: "green" | "blue";
-  /** Which way its flag points: into the stretch it opens or closes. */
-  flag: "right" | "left";
-  /** Loop points are dashed. */
+  colour: "green" | "blue" | "ink";
+  /** Which way its flag points (into the stretch it opens or closes), none, or a grip. */
+  flag: "right" | "left" | "none" | "grip";
+  /** Loop points are dashed, and slices past the last key. */
   dashed?: boolean;
+  /** A slice's number, by its line's top. */
+  label?: string;
+}
+
+/** A loop's crossfade: the stretch it fades (`to`) and the one it fades in from (`from`), in frames. */
+export interface WaveCrossfade {
+  to: [number, number];
+  from: [number, number];
 }
 
 /** Frames per second of every sample here. */
@@ -37,6 +48,8 @@ export class OzWaveform extends LitElement {
     region: { attribute: false },
     loop: { attribute: false },
     ghosts: { attribute: false },
+    fades: { attribute: false },
+    crossfade: { attribute: false },
     fitKey: { type: String },
     snap: { type: Boolean },
     label: { type: String },
@@ -50,6 +63,9 @@ export class OzWaveform extends LitElement {
   declare loop: [number, number] | null;
   /** Other keys' regions on the same sound, as marks along the bottom. */
   declare ghosts: [number, number][];
+  /** Where the fade in ends and the fade out begins (frames), drawn as volume wedges on the region, or null. */
+  declare fades: { in: number; out: number } | null;
+  declare crossfade: WaveCrossfade | null;
   /** When it changes, the view fits the region again (another key, another sound). */
   declare fitKey: string;
   declare snap: boolean;
@@ -62,6 +78,8 @@ export class OzWaveform extends LitElement {
   #overDrag: { id: number; x: number; span: [number, number] } | null = null;
   #resize: ResizeObserver | null = null;
   #drag: { kind: "marker"; id: string } | { kind: "pan"; x: number; span: [number, number] } | null = null;
+  /** A press on the wave away from a marker: a click (`wave-press`) unless it moves. */
+  #press: { id: number; x: number } | null = null;
   #pointers = new Map<number, number>();
   #pinch: { distance: number; span: [number, number]; centre: number } | null = null;
   #playhead: number | null = null;
@@ -105,9 +123,14 @@ export class OzWaveform extends LitElement {
       .bar {
         display: flex;
         flex-wrap: wrap;
-        justify-content: flex-end;
+        justify-content: space-between;
         align-items: center;
+        gap: var(--s1) var(--s3);
+      }
+      .zoom {
+        display: flex;
         gap: var(--s1);
+        margin-left: auto;
       }
       .bar .btn {
         min-width: 36px;
@@ -127,6 +150,8 @@ export class OzWaveform extends LitElement {
     this.region = null;
     this.loop = null;
     this.ghosts = [];
+    this.fades = null;
+    this.crossfade = null;
     this.fitKey = "";
     this.snap = true;
     this.label = "waveform";
@@ -294,19 +319,92 @@ export class OzWaveform extends LitElement {
       g.globalAlpha = 1;
     }
 
+    if (this.crossfade) {
+      const band = ([a, b]: [number, number], alpha: number, hatch: boolean) => {
+        const x0 = this.#xOf(a, w);
+        const x1 = this.#xOf(b, w);
+        g.fillStyle = this.#colour("--ink");
+        g.globalAlpha = alpha;
+        if (!hatch) g.fillRect(x0, 0, x1 - x0, waveH);
+        else {
+          g.save();
+          g.beginPath();
+          g.rect(x0, 0, x1 - x0, waveH);
+          g.clip();
+          g.lineWidth = 1;
+          g.strokeStyle = this.#colour("--ink");
+          for (let x = x0 - waveH; x < x1; x += 6) {
+            g.beginPath();
+            g.moveTo(x, waveH);
+            g.lineTo(x + waveH * 0.6, 0);
+            g.stroke();
+          }
+          g.restore();
+        }
+        g.globalAlpha = 1;
+      };
+      band(this.crossfade.from, 0.07, false);
+      band(this.crossfade.to, 0.3, true);
+    }
+
+    if (this.fades && this.region) {
+      // the volume each fade leaves: a wedge from the centre line, the rest veiled
+      const [rs, re] = this.region;
+      const wedge = (edge: number, full: number) => {
+        const xe = this.#xOf(edge, w);
+        const xf = this.#xOf(full, w);
+        if (Math.abs(xf - xe) < 0.5) return;
+        g.fillStyle = this.#colour("--surface-2");
+        g.globalAlpha = 0.8;
+        g.beginPath();
+        g.moveTo(xe, 0);
+        g.lineTo(xf, 0);
+        g.lineTo(xe, mid);
+        g.closePath();
+        g.moveTo(xe, waveH);
+        g.lineTo(xf, waveH);
+        g.lineTo(xe, mid);
+        g.closePath();
+        g.fill();
+        g.globalAlpha = 1;
+        g.strokeStyle = this.#colour("--ink");
+        g.lineWidth = 1.25;
+        g.beginPath();
+        g.moveTo(xf, 0);
+        g.lineTo(xe, mid);
+        g.lineTo(xf, waveH);
+        g.stroke();
+      };
+      wedge(rs, this.fades.in);
+      wedge(re, this.fades.out);
+    }
+
     for (const m of this.markers) {
       const x = Math.round(this.#xOf(m.frame, w));
       if (x < -12 || x > w + 12) continue;
-      const colour = this.#colour(m.colour === "green" ? "--green-fill" : "--blue-fill");
+      if (m.flag === "grip") {
+        g.fillStyle = this.#colour("--ink");
+        g.fillRect(x - 4.5, waveH - 9, 9, 9);
+        continue;
+      }
+      const colour = this.#colour(
+        m.colour === "green" ? "--green-fill" : m.colour === "blue" ? "--blue-fill" : "--ink",
+      );
       g.strokeStyle = colour;
       g.fillStyle = colour;
-      g.lineWidth = 2;
+      g.lineWidth = m.colour === "ink" ? 1.5 : 2;
       g.setLineDash(m.dashed ? [5, 4] : []);
       g.beginPath();
       g.moveTo(x, 0);
       g.lineTo(x, waveH);
       g.stroke();
       g.setLineDash([]);
+      if (m.label) {
+        g.font = "700 10px Archivo, system-ui, sans-serif";
+        g.textBaseline = "top";
+        g.fillText(m.label, x + 4, 3);
+      }
+      if (m.flag === "none") continue;
       const dir = m.flag === "right" ? 1 : -1;
       g.beginPath();
       g.moveTo(x, 0);
@@ -402,16 +500,22 @@ export class OzWaveform extends LitElement {
     this.#overDrag = null;
   };
 
-  #hit(clientX: number, touch: boolean): WaveMarker | null {
+  /** The marker under the pointer: a grip only in the wave's top band, where it sits, the lines elsewhere. */
+  #hit(clientX: number, touch: boolean, clientY = Number.NEGATIVE_INFINITY): WaveMarker | null {
     const rect = this.#canvas!.getBoundingClientRect();
     const reach = touch ? 18 : 9;
-    let best: WaveMarker | null = null;
-    let dist = reach;
-    for (const m of this.markers) {
-      const d = Math.abs(rect.left + this.#xOf(m.frame, rect.width) - clientX);
-      if (d <= dist) [best, dist] = [m, d];
-    }
-    return best;
+    const near = (list: WaveMarker[]) => {
+      let best: WaveMarker | null = null;
+      let dist = reach;
+      for (const m of list) {
+        const d = Math.abs(rect.left + this.#xOf(m.frame, rect.width) - clientX);
+        if (d <= dist) [best, dist] = [m, d];
+      }
+      return best;
+    };
+    const bottom = clientY - rect.top >= rect.height - RULER - (touch ? 22 : 14);
+    const grip = bottom ? near(this.markers.filter((m) => m.flag === "grip")) : null;
+    return grip ?? near(this.markers.filter((m) => m.flag !== "grip"));
   }
 
   get #zoomed(): boolean {
@@ -427,7 +531,8 @@ export class OzWaveform extends LitElement {
       this.#pinch = { distance: Math.abs(a! - b!), span: [...this.span], centre: this.#frameAt((a! + b!) / 2) };
       return;
     }
-    const marker = this.#hit(e.clientX, e.pointerType !== "mouse");
+    const marker = this.#hit(e.clientX, e.pointerType !== "mouse", e.clientY);
+    this.#press = marker ? null : { id: e.pointerId, x: e.clientX };
     if (marker) this.#drag = { kind: "marker", id: marker.id };
     else if (this.#zoomed) this.#drag = { kind: "pan", x: e.clientX, span: [...this.span] };
     else return;
@@ -447,9 +552,10 @@ export class OzWaveform extends LitElement {
       this.#setSpan(this.#pinch.centre - width * at, this.#pinch.centre - width * at + width);
       return;
     }
+    if (this.#press && Math.abs(e.clientX - this.#press.x) > 4) this.#press = null;
     const drag = this.#drag;
     if (!drag) {
-      const over = e.pointerType === "mouse" && this.#canvas ? this.#hit(e.clientX, false) : null;
+      const over = e.pointerType === "mouse" && this.#canvas ? this.#hit(e.clientX, false, e.clientY) : null;
       this.#canvas?.style.setProperty("cursor", over ? "ew-resize" : "");
       return;
     }
@@ -468,12 +574,25 @@ export class OzWaveform extends LitElement {
   };
 
   #onUp = (e: PointerEvent) => {
+    const press = this.#press;
+    this.#press = null;
+    if (press?.id === e.pointerId && e.type === "pointerup" && this.#pointers.size === 1) {
+      const frame = Math.round(Math.max(0, Math.min(this.#length, this.#frameAt(e.clientX))));
+      this.dispatchEvent(new CustomEvent("wave-press", { detail: { frame }, bubbles: true, composed: true }));
+    }
     this.#pointers.delete(e.pointerId);
     if (this.#pointers.size < 2) this.#pinch = null;
     if (this.#drag) {
       this.#drag = null;
       this.requestUpdate();
     }
+  };
+
+  /** A double-click on a marker: `marker-dblclick` with its id (a slice placed by hand goes). */
+  #onDblClick = (e: MouseEvent) => {
+    const m = this.#canvas ? this.#hit(e.clientX, false, e.clientY) : null;
+    if (m)
+      this.dispatchEvent(new CustomEvent("marker-dblclick", { detail: { id: m.id }, bubbles: true, composed: true }));
   };
 
   #onWheel = (e: WheelEvent) => {
@@ -499,6 +618,7 @@ export class OzWaveform extends LitElement {
         @pointerup=${this.#onUp}
         @pointercancel=${this.#onUp}
         @wheel=${this.#onWheel}
+        @dblclick=${this.#onDblClick}
       >
         <canvas role="img" aria-label=${this.label}></canvas>
       </div>
@@ -511,6 +631,8 @@ export class OzWaveform extends LitElement {
         @pointercancel=${this.#overUp}
       ></canvas>
       <div class="bar">
+        <slot name="bar"></slot>
+        <span class="zoom">
         <button class="btn quiet small" aria-label="zoom out" title="zoom out (ctrl + wheel)" ?disabled=${all} @click=${() => this.zoom(2)}>−</button>
         <button
           class="btn quiet small"
@@ -521,6 +643,7 @@ export class OzWaveform extends LitElement {
         >+</button>
         <button class="btn quiet small" ?disabled=${!this.region} @click=${() => this.fit()}>fit</button>
         <button class="btn quiet small" ?disabled=${all} @click=${() => this.showAll()}>all</button>
+        </span>
       </div>`;
   }
 }

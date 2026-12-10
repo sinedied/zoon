@@ -16,6 +16,7 @@ import {
 import { clampOctave, KEYBOARD, keyNote, noteName } from "@zoon/core/play/keys.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { audition } from "../../audio/sample-audition.ts";
+import { heardKey, heardSynth } from "../../audio/sample-heard.ts";
 import { pickFiles } from "../../services/files.ts";
 import { samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
@@ -406,14 +407,14 @@ export class OzSampleList extends LitElement {
     if (!key || !src) return null;
     samples.selectKey(index);
     const id = `drum:${index}`;
-    audition.playDrum(id, { pcm: src.pcm, ...key });
+    audition.playDrum(id, heardKey(src.pcm, key));
     return id;
   }
 
   #playSynth(s: SynthSample, note = ROOT_NOTE): string {
     samples.selectSynth(s.id);
     const id = `synth:${s.id}:${note}`;
-    audition.playSynth(id, s, note);
+    audition.playSynth(id, heardSynth(s), note);
     return id;
   }
 
