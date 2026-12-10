@@ -130,9 +130,10 @@ function chunk(id: string, body: Uint8Array): Uint8Array {
 
 /**
  * A sample pack as the OP-Z writes its own: plain big-endian AIFF, `COMM` (mono, 16-bit, 44,100 Hz), the first
- * `APPL` chunk `op-1` + `json` (odd length padded with one 0 byte), then `SSND` (offset 0, block size 0).
+ * `APPL` chunk `op-1` + `json` (odd length padded with one 0 byte), then `SSND` (offset 0, block size 0). Without
+ * `json`, no `APPL`: a plain sound, which the OP-Z imports as any other.
  */
-export function encodeOpzAiff(pcm: Int16Array, json: string): Uint8Array {
+export function encodeOpzAiff(pcm: Int16Array, json?: string): Uint8Array {
   const comm = new Uint8Array(18);
   const c = new DataView(comm.buffer);
   c.setUint16(0, 1, false);
@@ -142,8 +143,8 @@ export function encodeOpzAiff(pcm: Int16Array, json: string): Uint8Array {
   const ssnd = new Uint8Array(8 + pcm.length * 2);
   const s = new DataView(ssnd.buffer);
   for (let i = 0; i < pcm.length; i++) s.setInt16(8 + i * 2, pcm[i]!, false);
-  const appl = concat(utf8("op-1"), utf8(json));
-  const body = concat(utf8("AIFF"), chunk("COMM", comm), chunk("APPL", appl), chunk("SSND", ssnd));
+  const appl = json === undefined ? new Uint8Array(0) : chunk("APPL", concat(utf8("op-1"), utf8(json)));
+  const body = concat(utf8("AIFF"), chunk("COMM", comm), appl, chunk("SSND", ssnd));
   const form = new Uint8Array(8);
   form.set(utf8("FORM"), 0);
   new DataView(form.buffer).setUint32(4, body.length, false);
