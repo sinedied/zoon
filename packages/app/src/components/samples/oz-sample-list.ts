@@ -66,8 +66,9 @@ type Drag = { kind: "move"; from: number; to: number } | null;
 /**
  * The samples as rows, two columns on wide screens: a drum kit's 24 keys (one octave a column), or up to 40 synth
  * samples. A row: its round play key (white or black as the OP-Z key it is on), its name (drag it to move the row,
- * double-click to rename), its waveform with its trim (and loop) handles, pitch or root, gain, play mode or loop,
- * direction, the editor, clear. Files dropped on a row go there. The computer keyboard plays the keys (A W S E D…, Z
+ * double-click to rename), its waveform with its trim (and loop) handles (double-click it for the editor), pitch or
+ * root, gain, play mode or loop, direction, the editor, clear (pressed twice: the first turns it red, until the
+ * pointer leaves it, focus moves, Esc or 3 s). Files dropped on a row go there. The computer keyboard plays the keys (A W S E D…, Z
  * and X for the other half or octave).
  */
 export class OzSampleList extends LitElement {
@@ -76,6 +77,7 @@ export class OzSampleList extends LitElement {
     drag: { state: true },
     over: { state: true },
     renaming: { state: true },
+    arming: { state: true },
   };
   declare lit: ReadonlySet<string>;
   declare drag: Drag;
@@ -83,6 +85,8 @@ export class OzSampleList extends LitElement {
   declare over: number;
   /** The row being renamed. */
   declare renaming: number;
+  /** The row whose clear waits for a second press (`drum:<index>`, `synth:<id>`), null when none. */
+  declare arming: string | null;
 
   #state = new StoreController(this, samples.store);
   #frame = 0;
@@ -92,6 +96,9 @@ export class OzSampleList extends LitElement {
   /** Drum mode: the computer keyboard plays keys 1–19 (0) or 13–24 (12). Synth mode: its octave. */
   #half = 0;
   #octave = 0;
+  #armTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the rows were drawn from: a change disarms a waiting clear. */
+  #seen: unknown[] = [];
 
   static styles = [
     base,
@@ -244,6 +251,11 @@ export class OzSampleList extends LitElement {
         background: var(--key);
         color: var(--key-ink);
       }
+      .ico.armed,
+      .ico.armed:hover {
+        background: var(--red-fill);
+        color: #fff;
+      }
       .drop {
         height: 30px;
         margin-left: 6px;
@@ -299,6 +311,7 @@ export class OzSampleList extends LitElement {
     this.drag = null;
     this.over = -1;
     this.renaming = -1;
+    this.arming = null;
   }
 
   connectedCallback(): void {
@@ -312,10 +325,53 @@ export class OzSampleList extends LitElement {
     removeEventListener("keydown", this.#keydown);
     removeEventListener("keyup", this.#keyup);
     audition.removeEventListener("play", this.#watch);
+    this.#disarm();
     this.#endReorder();
     cancelAnimationFrame(this.#frame);
     audition.stopAll();
     super.disconnectedCallback();
+  }
+
+  willUpdate(): void {
+    const s = this.#state.value;
+    const seen = [s.mode, s.kit, s.synths];
+    if (seen.some((x, i) => x !== this.#seen[i])) {
+      this.#seen = seen;
+      this.#disarm();
+    }
+  }
+
+  #disarm = (): void => {
+    clearTimeout(this.#armTimer);
+    this.arming = null;
+  };
+
+  /** A clear that asks for a second press: the first one arms it (red), the second clears. */
+  #twice(id: string, clear: () => void) {
+    return {
+      click: () => {
+        if (this.arming === id) {
+          this.#disarm();
+          clear();
+          return;
+        }
+        clearTimeout(this.#armTimer);
+        this.arming = id;
+        this.#armTimer = setTimeout(this.#disarm, 3000);
+      },
+      // a finger lifting leaves too: on touch only the timer disarms
+      leave: (e: PointerEvent) => {
+        if (e.pointerType === "mouse" && this.arming === id) this.#disarm();
+      },
+      blur: () => {
+        if (this.arming === id) this.#disarm();
+      },
+      key: (e: KeyboardEvent) => {
+        if (e.key !== "Escape" || this.arming !== id) return;
+        e.stopPropagation();
+        this.#disarm();
+      },
+    };
   }
 
   get #drum(): boolean {
@@ -591,6 +647,7 @@ export class OzSampleList extends LitElement {
         .region=${[key.start, key.end]}
         .view=${kit.keys.filter((k) => k?.source === key.source).length > 1 ? [key.start, key.end] : null}
         label="${name}: ${((key.end - key.start) / 44100).toFixed(2)} s"
+        @dblclick=${() => samples.openSheet(index)}
         @trim=${(e: CustomEvent<{ handle: TrimHandle; frame: number }>) =>
           samples.updateKey(index, e.detail.handle === "start" ? { start: e.detail.frame } : { end: e.detail.frame })}
       ></oz-mini-wave>
@@ -635,10 +692,24 @@ export class OzSampleList extends LitElement {
       <button class="ico" title="edit ${src.name}" aria-label="edit key ${index + 1}" @click=${() => samples.openSheet(index)}>
         ${sampleIcons.zoom}
       </button>
-      <button class="ico" title="clear" aria-label="clear key ${index + 1}" @click=${() => samples.clearKey(index)}>
-        ${sampleIcons.clear}
-      </button>
+      ${this.#clearButton(`drum:${index}`, `key ${index + 1}`, "clear", () => samples.clearKey(index))}
     </li>`;
+  }
+
+  #clearButton(id: string, what: string, verb: string, clear: () => void) {
+    const t = this.#twice(id, clear);
+    const armed = this.arming === id;
+    return html`<button
+      class="ico ${armed ? "armed" : ""}"
+      title=${armed ? `press again to ${verb}` : verb}
+      aria-label=${armed ? `press again to ${verb} ${what}` : `${verb} ${what}`}
+      @click=${t.click}
+      @pointerleave=${t.leave}
+      @blur=${t.blur}
+      @keydown=${t.key}
+    >
+      ${sampleIcons.clear}
+    </button>`;
   }
 
   #synthRow(index: number, s: SynthSample) {
@@ -671,6 +742,7 @@ export class OzSampleList extends LitElement {
         .region=${[s.start, s.end]}
         .loop=${loops ? [s.loopIn, s.loopOut] : null}
         label="${s.name}: ${((s.end - s.start) / 44100).toFixed(2)} s${loops ? ", looping" : ""}"
+        @dblclick=${() => samples.openSheet(s.id)}
         @trim=${(e: CustomEvent<{ handle: TrimHandle; frame: number }>) => {
           const key = { start: "start", end: "end", in: "loopIn", out: "loopOut" }[e.detail.handle];
           samples.updateSynth(s.id, { [key]: e.detail.frame });
@@ -719,9 +791,7 @@ export class OzSampleList extends LitElement {
       <button class="ico" title="edit ${s.name}" aria-label="edit ${s.name}" @click=${() => samples.openSheet(s.id)}>
         ${sampleIcons.zoom}
       </button>
-      <button class="ico" title="remove" aria-label="remove ${s.name}" @click=${() => samples.removeSynth(s.id)}>
-        ${sampleIcons.clear}
-      </button>
+      ${this.#clearButton(`synth:${s.id}`, s.name, "remove", () => samples.removeSynth(s.id))}
     </li>`;
   }
 
