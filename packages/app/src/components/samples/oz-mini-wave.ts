@@ -1,7 +1,7 @@
 import { OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
-import { drawPeaks, fitCanvas, nearestZeroCrossing, readColours, samePoints } from "./wave.ts";
+import { drawRegionWave, fitCanvas, nearestZeroCrossing, readColours, samePoints } from "./wave.ts";
 
 /** A handle on the row's waveform. */
 export type TrimHandle = "start" | "end" | "in" | "out";
@@ -167,17 +167,14 @@ export class OzMiniWave extends LitElement {
       g.fillRect(x(this.loop[0]), 0, x(this.loop[1]) - x(this.loop[0]), h);
       g.globalAlpha = 1;
     }
-    drawPeaks(g, pcm, {
-      f0,
-      f1,
-      width: w,
-      mid: h / 2,
-      half: h / 2 - 2,
-      isInside: (f) => f >= s && f < e,
-      inside: this.#c("--ink"),
-      outside: this.#c("--ink-3"),
-      outsideAlpha: 0.35,
-    });
+    drawRegionWave(
+      g,
+      pcm,
+      { f0, f1, width: w, mid: h / 2, half: h / 2 - 2 },
+      [s, e],
+      { colour: this.#c("--ink"), alpha: 1, line: 1.25 },
+      { colour: this.#c("--ink-3"), alpha: 0.35, line: 1.25 },
+    );
     const line = (f: number, colour: string, dir: 1 | -1, dashed: boolean) => {
       const px = Math.round(x(f)) + (dir > 0 ? 1 : -1);
       g.strokeStyle = colour;

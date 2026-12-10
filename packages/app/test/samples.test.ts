@@ -14,6 +14,7 @@ import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 import { drumRate, sampleGain, synthRate } from "../src/audio/sample-audition.ts";
 import { type DecodedSample, mixDown, stemOf } from "../src/audio/sample-decode.ts";
+import { peakColumns, peakOf } from "../src/components/samples/wave.ts";
 import { memorySamplesStorage } from "../src/services/samples-db.ts";
 import { KIT_LIBRARY_MAX, SamplesController } from "../src/state/samples.ts";
 
@@ -326,5 +327,30 @@ describe("hearing a sample", () => {
   it("mixes channels down as the OP-Z: L/2 + R/2", () => {
     expect([...mixDown([Float32Array.of(1, 0.5), Float32Array.of(0, -0.5)])]).toEqual([0.5, 0]);
     expect(stemOf("kick 01.wav")).toBe("kick 01");
+  });
+});
+
+describe("drawing a sound", () => {
+  it("counts every sample in a stretch's peaks", () => {
+    const pcm = Int16Array.from({ length: 5000 }, (_, i) => ((i * 7919 + 13) % 65_536) - 32_768);
+    for (const [a, b] of [
+      [0, 5000],
+      [5, 37],
+      [31, 33],
+      [100, 4097],
+      [4990, 6000],
+    ] as const) {
+      const slice = [...pcm.subarray(a, Math.min(b, pcm.length))];
+      expect(peakOf(pcm, a, b)).toEqual([Math.min(...slice), Math.max(...slice)]);
+    }
+    expect(peakOf(pcm, 6000, 7000)).toBeNull();
+  });
+
+  it("joins each column to the next, so a steep wave draws no gap", () => {
+    const ramp = Int16Array.from({ length: 2000 }, (_, i) => i * 30 - 30_000);
+    const { lo, hi } = peakColumns(ramp, 0, 2000, 400);
+    for (let i = 0; i + 1 < 400; i++) expect(hi[i]!).toBeGreaterThanOrEqual(lo[i + 1]!);
+    const past = peakColumns(ramp, 1000, 3000, 10);
+    expect([Number.isNaN(past.hi[4]!), Number.isNaN(past.hi[5]!)]).toEqual([false, true]);
   });
 });

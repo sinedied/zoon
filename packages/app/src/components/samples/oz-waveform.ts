@@ -1,7 +1,7 @@
 import { OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
-import { drawPeaks, fitCanvas, nearestZeroCrossing } from "./wave.ts";
+import { drawRegionWave, fitCanvas, nearestZeroCrossing } from "./wave.ts";
 
 /** A point on the waveform, drawn as a full-height line with a flag on top, in its dial's colour. */
 export interface WaveMarker {
@@ -264,52 +264,14 @@ export class OzWaveform extends LitElement {
     g.fillRect(0, Math.round(mid), w, 1);
 
     if (pcm?.length) {
-      const inside = (f: number) => !this.region || (f >= this.region[0] && f < this.region[1]);
-      const perPx = (e - s) / w;
-      const scale = (mid - 4) / 32768;
-      for (const pass of [false, true]) {
-        g.strokeStyle = this.#colour(pass ? "--ink" : "--ink-3");
-        g.fillStyle = g.strokeStyle;
-        g.globalAlpha = pass ? 1 : 0.5;
-        g.beginPath();
-        if (perPx >= 1) {
-          for (let x = 0; x < w; x++) {
-            const f0 = Math.floor(s + x * perPx);
-            if (inside(f0) !== pass) continue;
-            const f1 = Math.min(pcm.length, Math.max(f0 + 1, Math.floor(s + (x + 1) * perPx)));
-            let lo = 32767;
-            let hi = -32768;
-            for (let f = f0; f < f1; f++) {
-              const v = pcm[f]!;
-              if (v < lo) lo = v;
-              if (v > hi) hi = v;
-            }
-            if (lo > hi) continue;
-            g.moveTo(x + 0.5, mid - hi * scale);
-            g.lineTo(x + 0.5, mid - lo * scale + 1);
-          }
-          g.lineWidth = 1;
-          g.stroke();
-        } else {
-          // zoomed in past one frame a pixel: the samples themselves, joined
-          let open = false;
-          for (let f = Math.floor(s); f <= Math.min(pcm.length - 1, Math.ceil(e)); f++) {
-            const x = this.#xOf(f + 0.5, w);
-            const y = mid - pcm[f]! * scale;
-            if (inside(f) !== pass) {
-              open = false;
-              continue;
-            }
-            if (open) g.lineTo(x, y);
-            else g.moveTo(x, y);
-            open = true;
-            if (perPx < 0.12) g.fillRect(x - 1.5, y - 1.5, 3, 3);
-          }
-          g.lineWidth = 1.5;
-          g.stroke();
-        }
-      }
-      g.globalAlpha = 1;
+      drawRegionWave(
+        g,
+        pcm,
+        { f0: s, f1: e, width: w, mid, half: mid - 4 },
+        this.region,
+        { colour: this.#colour("--ink"), alpha: 1, line: 1.5, dotsBelow: 0.12 },
+        { colour: this.#colour("--ink-3"), alpha: 0.5, line: 1.5, dotsBelow: 0.12 },
+      );
     }
 
     // other keys on this sound, along the bottom of the wave
@@ -392,17 +354,14 @@ export class OzWaveform extends LitElement {
     const h = canvas.clientHeight;
     const n = pcm.length;
     const region = this.region;
-    drawPeaks(g, pcm, {
-      f0: 0,
-      f1: n,
-      width: w,
-      mid: h / 2,
-      half: h / 2 - 2,
-      isInside: (f) => !region || (f >= region[0] && f < region[1]),
-      inside: this.#colour("--ink-2"),
-      outside: this.#colour("--ink-3"),
-      outsideAlpha: 0.35,
-    });
+    drawRegionWave(
+      g,
+      pcm,
+      { f0: 0, f1: n, width: w, mid: h / 2, half: h / 2 - 2 },
+      region,
+      { colour: this.#colour("--ink-2"), alpha: 1, line: 1 },
+      { colour: this.#colour("--ink-3"), alpha: 0.35, line: 1 },
+    );
     const [s, e] = this.span;
     const x0 = Math.round((s / n) * w);
     const x1 = Math.max(x0 + 4, Math.round((e / n) * w));
