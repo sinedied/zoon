@@ -24,7 +24,6 @@ import { sampleIcons } from "../icons.ts";
 import type { OzMiniWave, TrimHandle } from "./oz-mini-wave.ts";
 import "./oz-mini-wave.ts";
 import "./oz-scrub-value.ts";
-import { partView } from "./wave.ts";
 
 /** Files the pickers offer. */
 export const SOUND_FILES = "audio/*,.aif,.aiff,.aifc,.wav,.mp3,.flac,.ogg,.m4a";
@@ -589,7 +588,7 @@ export class OzSampleList extends LitElement {
         data-voice="drum:${index}"
         .pcm=${src.pcm}
         .region=${[key.start, key.end]}
-        .view=${kit.keys.filter((k) => k?.source === key.source).length > 1 ? partView(key.start, key.end, src.pcm.length) : null}
+        .view=${kit.keys.filter((k) => k?.source === key.source).length > 1 ? [key.start, key.end] : null}
         label="${name}: ${((key.end - key.start) / 44100).toFixed(2)} s"
         @trim=${(e: CustomEvent<{ handle: TrimHandle; frame: number }>) =>
           samples.updateKey(index, e.detail.handle === "start" ? { start: e.detail.frame } : { end: e.detail.frame })}
