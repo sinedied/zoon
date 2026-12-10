@@ -1,6 +1,7 @@
 import {
   assignKey,
   decodeAiff,
+  keyName,
   newKit,
   newSource,
   newSynthSample,
@@ -60,11 +61,12 @@ describe("the samples page", () => {
     expect(c.state.key).toBe(3);
     expect(c.selectedKey).toMatchObject({ start: 0, end: 800, pitch: 512, playmode: "gate" });
     await c.open([file("pad.aif"), file("hit.wav")]);
-    // the synth pack joins the synth list (the page follows it), the plain sound goes where the page was: key 4
+    // the synth pack joins the synth list (the page follows it), the plain sound goes where the page was: on the
+    // kit's first empty key
     expect(c.state.mode).toBe("synth");
     expect(c.state.synths.map((s) => s.name)).toEqual(["pad"]);
     expect(c.selectedSynth?.loopIn).toBe(synth.loopIn);
-    expect(c.sourceOf(c.state.kit.keys[3]!)?.name).toBe("hit");
+    expect(c.sourceOf(c.state.kit.keys[0]!)?.name).toBe("hit");
   });
 
   it("asks before a drum pack replaces a kit with sounds on it", async () => {
@@ -136,6 +138,48 @@ describe("the samples page", () => {
     const pack = c.pack()!;
     expect(pack.kind).toBe("drum");
     expect(pack.file).toMatch(/^my kit-[0-9a-f]{6}\.aif$/);
+  });
+
+  it("moves rows, the ones between shifting, and names keys on their own", async () => {
+    const sounds = Object.fromEntries(["a", "b", "c"].map((n, i) => [`${n}.wav`, tone(300, i * 7)]));
+    const c = new SamplesController(memorySamplesStorage(), decoder(sounds), 0);
+    await c.init();
+    await c.dropOnKey(0, Object.keys(sounds).map(file));
+    c.moveKey(0, 2);
+    const name = (i: number) => {
+      const k = c.state.kit.keys[i];
+      return k ? keyName(c.state.kit, k) : null;
+    };
+    expect([0, 1, 2].map(name)).toEqual(["b", "c", "a"]);
+    c.updateKey(2, { name: "kick" });
+    expect(name(2)).toBe("kick");
+    c.setMode("synth");
+    await c.addSynths(Object.keys(sounds).map(file));
+    c.moveSynth(2, 0);
+    expect(c.state.synths.map((x) => x.name)).toEqual(["c", "a", "b"]);
+  });
+
+  it("holds 40 synth samples at most", async () => {
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "x.wav": tone(100) }), 0);
+    await c.init();
+    await c.addSynths(Array.from({ length: 42 }, () => file("x.wav")));
+    expect(c.state.synths).toHaveLength(40);
+    expect(c.state.message?.text).toMatch(/40 synth samples: 2 were left out/);
+  });
+
+  it("steps the editor sheet through the keys with a sound, wrapping around", async () => {
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(100) }), 0);
+    await c.init();
+    await c.dropOnKey(2, [file("a.wav")]);
+    await c.dropOnKey(7, [file("a.wav")]);
+    c.openSheet(2);
+    expect(c.state.sheet).toBe(true);
+    c.stepSheet(1);
+    expect(c.state.key).toBe(7);
+    c.stepSheet(1);
+    expect(c.state.key).toBe(2);
+    c.clearKey(2);
+    expect(c.state.sheet).toBe(false);
   });
 
   it("picks the next synth sample when the selected one is removed", async () => {

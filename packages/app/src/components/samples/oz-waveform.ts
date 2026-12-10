@@ -1,6 +1,7 @@
 import { OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
+import { drawPeaks, fitCanvas, nearestZeroCrossing } from "./wave.ts";
 
 /** A point on the waveform, drawn as a full-height line with a flag on top, in its dial's colour. */
 export interface WaveMarker {
@@ -21,24 +22,13 @@ const MIN_SPAN = 48;
 const STEPS = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20];
 const RULER = 18;
 
-/** The sample nearest `frame` where the wave crosses zero, within `window` frames, else `frame`. */
-export function nearestZeroCrossing(pcm: Int16Array, frame: number, window = 88): number {
-  for (let d = 0; d <= window; d++) {
-    for (const f of [frame - d, frame + d]) {
-      if (f <= 0 || f >= pcm.length) continue;
-      const a = pcm[f - 1]!;
-      const b = pcm[f]!;
-      if (b === 0 || (a < 0 && b > 0) || (a > 0 && b < 0)) return f;
-    }
-  }
-  return frame;
-}
-
 /**
  * A sound's waveform with its markers (start and end, loop in and out), zoomed and scrolled: ctrl/⌘ + wheel or a
  * pinch zooms around the pointer, a sideways wheel or a drag on the wave scrolls, the buttons under it zoom in, out,
- * onto the region or out to the whole sound. Dragging a marker moves it (snapped to the nearest zero crossing when
- * `snap`, unless alt is held): `marker-move` with its id and frame. The playhead is set from outside, per frame.
+ * onto the region or out to the whole sound. Under the wave, the whole sound with the view's window: drag the window
+ * to scroll, press beside it to jump there. Dragging a marker moves it (snapped to the nearest zero crossing when
+ * `snap`, unless alt is held): `marker-move` with its id and frame. The playhead is set from outside, per frame. A
+ * loop is a faint ink band.
  */
 export class OzWaveform extends LitElement {
   static properties = {
@@ -68,6 +58,8 @@ export class OzWaveform extends LitElement {
   declare span: [number, number];
 
   #canvas: HTMLCanvasElement | null = null;
+  #over: HTMLCanvasElement | null = null;
+  #overDrag: { id: number; x: number; span: [number, number] } | null = null;
   #resize: ResizeObserver | null = null;
   #drag: { kind: "marker"; id: string } | { kind: "pan"; x: number; span: [number, number] } | null = null;
   #pointers = new Map<number, number>();
@@ -87,7 +79,6 @@ export class OzWaveform extends LitElement {
       .wave {
         position: relative;
         height: 176px;
-        border-radius: var(--radius-key);
         background: var(--surface);
         box-shadow: inset 0 0 0 1px var(--rule);
         touch-action: pan-y;
@@ -105,16 +96,18 @@ export class OzWaveform extends LitElement {
         width: 100%;
         height: 100%;
       }
+      /* the whole sound, the view's window on it */
+      .over {
+        height: 24px;
+        cursor: pointer;
+        touch-action: none;
+      }
       .bar {
         display: flex;
         flex-wrap: wrap;
+        justify-content: flex-end;
         align-items: center;
-        gap: var(--s1) var(--s2);
-      }
-      .bar .view {
-        margin-right: auto;
-        color: var(--ink-3);
-        font-size: var(--text-xs);
+        gap: var(--s1);
       }
       .bar .btn {
         min-width: 36px;
@@ -158,7 +151,8 @@ export class OzWaveform extends LitElement {
   };
 
   firstUpdated(): void {
-    this.#canvas = this.renderRoot.querySelector("canvas");
+    this.#canvas = this.renderRoot.querySelector(".wave canvas");
+    this.#over = this.renderRoot.querySelector("canvas.over");
     this.#resize = new ResizeObserver(() => this.#draw());
     this.#resize.observe(this.renderRoot.querySelector(".wave")!);
   }
@@ -332,8 +326,10 @@ export class OzWaveform extends LitElement {
     if (this.loop) {
       const x0 = this.#xOf(this.loop[0], w);
       const x1 = this.#xOf(this.loop[1], w);
-      g.fillStyle = this.#colour("--ink-2");
-      g.fillRect(x0, waveH - 6, x1 - x0, 2);
+      g.fillStyle = this.#colour("--ink");
+      g.globalAlpha = 0.1;
+      g.fillRect(x0, 0, x1 - x0, waveH);
+      g.globalAlpha = 1;
     }
 
     for (const m of this.markers) {
@@ -383,7 +379,69 @@ export class OzWaveform extends LitElement {
       g.fillRect(x - 0.5, waveH, 1, 4);
       g.fillText(`${t.toFixed(digits)} s`, x + 3, waveH + RULER / 2 + 1);
     }
+    this.#drawOver();
   }
+
+  #drawOver(): void {
+    const canvas = this.#over;
+    const pcm = this.pcm;
+    if (!canvas || !pcm?.length) return;
+    const g = fitCanvas(canvas);
+    if (!g) return;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const n = pcm.length;
+    const region = this.region;
+    drawPeaks(g, pcm, {
+      f0: 0,
+      f1: n,
+      width: w,
+      mid: h / 2,
+      half: h / 2 - 2,
+      isInside: (f) => !region || (f >= region[0] && f < region[1]),
+      inside: this.#colour("--ink-2"),
+      outside: this.#colour("--ink-3"),
+      outsideAlpha: 0.35,
+    });
+    const [s, e] = this.span;
+    const x0 = Math.round((s / n) * w);
+    const x1 = Math.max(x0 + 4, Math.round((e / n) * w));
+    g.fillStyle = this.#colour("--ink");
+    g.globalAlpha = 0.06;
+    g.fillRect(x0, 0, x1 - x0, h);
+    g.globalAlpha = 1;
+    g.strokeStyle = this.#colour("--ink");
+    g.lineWidth = 1.5;
+    g.strokeRect(x0 + 0.75, 0.75, x1 - x0 - 1.5, h - 1.5);
+  }
+
+  /** Press on the overview: inside the window drags it, beside it moves the view there first. */
+  #overDown = (e: PointerEvent) => {
+    if (e.button > 0 || !this.#over) return;
+    const rect = this.#over.getBoundingClientRect();
+    const n = this.#length;
+    const at = ((e.clientX - rect.left) / Math.max(1, rect.width)) * n;
+    const [s, end] = this.span;
+    if (at < s || at > end) {
+      const width = end - s;
+      this.#setSpan(at - width / 2, at + width / 2);
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.#overDrag = { id: e.pointerId, x: e.clientX, span: [...this.span] };
+    e.preventDefault();
+  };
+
+  #overMove = (e: PointerEvent) => {
+    const d = this.#overDrag;
+    if (!d || d.id !== e.pointerId || !this.#over) return;
+    const rect = this.#over.getBoundingClientRect();
+    const shift = ((e.clientX - d.x) / Math.max(1, rect.width)) * this.#length;
+    this.#setSpan(d.span[0] + shift, d.span[1] + shift);
+  };
+
+  #overUp = () => {
+    this.#overDrag = null;
+  };
 
   #hit(clientX: number, touch: boolean): WaveMarker | null {
     const rect = this.#canvas!.getBoundingClientRect();
@@ -474,7 +532,6 @@ export class OzWaveform extends LitElement {
 
   render() {
     const [s, e] = this.span;
-    const seconds = (f: number) => (f / RATE).toFixed(e - s < RATE / 10 ? 4 : 3);
     const all = !this.#zoomed;
     return html`<div
         class="wave ${all ? "" : "zoomed"} ${this.#drag ? "dragging" : ""}"
@@ -486,8 +543,15 @@ export class OzWaveform extends LitElement {
       >
         <canvas role="img" aria-label=${this.label}></canvas>
       </div>
+      <canvas
+        class="over"
+        aria-hidden="true"
+        @pointerdown=${this.#overDown}
+        @pointermove=${this.#overMove}
+        @pointerup=${this.#overUp}
+        @pointercancel=${this.#overUp}
+      ></canvas>
       <div class="bar">
-        <span class="view label">view ${seconds(s)}–${seconds(e)} s</span>
         <button class="btn quiet small" aria-label="zoom out" title="zoom out (ctrl + wheel)" ?disabled=${all} @click=${() => this.zoom(2)}>−</button>
         <button
           class="btn quiet small"

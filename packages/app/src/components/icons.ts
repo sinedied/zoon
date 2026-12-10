@@ -49,3 +49,20 @@ export const navIcons = {
 export const heart = html`<svg class="heart" width="1em" height="1em" viewBox="0 0 20 20" role="img" aria-label="love">
   <path d=${HEART} fill="currentColor" />
 </svg>`;
+
+/** The samples page's 16px monoline icons, in the text's colour. */
+export const sampleIcons = {
+  /** Trigger: plays through to the end, an arrow to a stop. */
+  trig: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h8.5M7.5 5l3 3-3 3M13.5 3.5v9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  /** Gate: sounds while held, a pulse. */
+  gate: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11.5h3v-7h7v7h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  /** Loop: two arrows in a circle. */
+  loop: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 6.2A5 5 0 0 0 3.3 5.6M3.4 9.8a5 5 0 0 0 9.3.6M3.3 2.6v3h3M12.7 13.4v-3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  fwd: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10.5M9.5 4.5 13 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  rev: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8H3M6.5 4.5 3 8l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  /** Open the editor: two corners out. */
+  zoom: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  clear: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>`,
+  prev: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+  next: html`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>`,
+};

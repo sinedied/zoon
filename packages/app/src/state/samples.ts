@@ -1,19 +1,20 @@
 /**
- * The samples page (dev server only): a drum kit of 24 keys and a list of synth samples, edited in the browser and
- * written out as OP-Z packs. One store, every action here; components render it. The work is autosaved in this
- * browser. Nothing here talks to the OP-Z: a pack leaves as a download or is written to its content-mode disk
- * (`oz-disk-sheet`).
+ * The samples page (dev server only): a drum kit of 24 keys and a list of up to 40 synth samples, edited in the
+ * browser and written out as OP-Z packs. One store, every action here; components render it. The work is autosaved in
+ * this browser. Nothing here talks to the OP-Z: packs leave as downloads or are written to its content-mode disk
+ * (`oz-write-sheet`).
  */
 
 import {
   assignKeys,
   clearKey,
-  copyKey,
   DRUM_KEY_COUNT,
   type DrumKey,
   type DrumKit,
   diskSampleName,
   KitError,
+  moveItem,
+  moveKey,
   newKit,
   newSource,
   newSynthSample,
@@ -22,16 +23,17 @@ import {
   packKit,
   packSynth,
   renameKit,
+  SYNTH_LIST_MAX,
   type SynthSample,
   type SynthSettings,
   setSynthLoop,
   splitAcrossKeys,
-  swapKeys,
   unpackKit,
   unpackSynth,
   updateKey,
   updateSynth,
 } from "@zoon/core";
+import { zipSync } from "fflate";
 import { type DecodedSample, decodeSampleFile, MAX_SOURCE_SECONDS } from "../audio/sample-decode.ts";
 import { download } from "../services/files.ts";
 import { browserSamplesStorage, type SamplesStorage, type SamplesWork } from "../services/samples-db.ts";
@@ -51,12 +53,15 @@ export interface SamplesState extends SamplesWork {
   busy: string | null;
   /** A drum kit opened over one with sounds on it: it waits for the owner to replace the kit or keep it. */
   pendingKit: DrumKit | null;
+  /** The editor sheet is open, on the selected key (drum) or sample (synth). */
+  sheet: boolean;
   /** The last thing to know: a file that couldn't be read, a sample that was cut. */
   message: SamplesMessage | null;
 }
 
-/** A pack ready to leave: its file name, bytes and kind. */
+/** A pack ready to leave: what it comes from ("kit", or a synth sample's id), its file name, bytes and kind. */
 export interface PackOut {
+  id: string;
   name: string;
   file: string;
   data: Uint8Array;
@@ -75,6 +80,7 @@ export class SamplesController {
     loaded: false,
     busy: null,
     pendingKit: null,
+    sheet: false,
     message: null,
   });
   #storage: SamplesStorage;
@@ -205,7 +211,7 @@ export class SamplesController {
 
   /**
    * Open files from the picker: a drum kit opens in drum mode (in place of the kit), synth samples join the synth list,
-   * plain sounds go where the page was: on the keys from the selected one, or into the synth list.
+   * plain sounds go where the page was: on the keys from the first empty one, or into the synth list.
    */
   async open(files: File[]): Promise<void> {
     const mode = this.state.mode;
@@ -225,8 +231,13 @@ export class SamplesController {
     }
     if (synths.length) this.#addSynths(synths);
     if (!plain.length) return;
-    if (mode === "drum") this.#toKeys(this.state.key, plain);
-    else this.#addSynths(plain.map((d) => newSynthSample(d.name, d.pcm)));
+    if (mode !== "drum") {
+      this.#addSynths(plain.map((d) => newSynthSample(d.name, d.pcm)));
+      return;
+    }
+    const free = this.state.kit.keys.indexOf(null);
+    if (free < 0) this.#say("warn", "Every key has a sound: drop a sound on a key to replace it.");
+    else this.#toKeys(free, plain);
   }
 
   // -- drum kit --------------------------------------------------------------------------------------------------
@@ -272,26 +283,24 @@ export class SamplesController {
     return this.state.kit.keys[this.state.key] ?? null;
   }
 
-  /** The source the selected key plays. */
+  /** The source a key plays. */
   sourceOf(key: DrumKey | null): DrumKit["sources"][number] | null {
     return key ? (this.state.kit.sources.find((s) => s.id === key.source) ?? null) : null;
   }
 
-  updateKey(patch: Partial<Omit<DrumKey, "source">>): void {
-    this.#set({ kit: updateKey(this.state.kit, this.state.key, patch) });
+  updateKey(index: number, patch: Partial<Omit<DrumKey, "source">>): void {
+    this.#set({ kit: updateKey(this.state.kit, index, patch) });
   }
 
-  /** The OP-Z's shift + key: the selected key copied onto another, which becomes the selected one. */
-  copyKeyTo(to: number): void {
-    this.#set({ kit: copyKey(this.state.kit, this.state.key, to), key: to });
+  /** Move a key to another place, the keys between shifting; the selection follows it. */
+  moveKey(from: number, to: number): void {
+    if (from === to) return;
+    this.#set({ kit: moveKey(this.state.kit, from, to), key: to });
   }
 
-  swapKeyWith(to: number): void {
-    this.#set({ kit: swapKeys(this.state.kit, this.state.key, to), key: to });
-  }
-
-  clearKey(index = this.state.key): void {
+  clearKey(index: number): void {
     this.#set({ kit: clearKey(this.state.kit, index) });
+    if (this.state.sheet && index === this.state.key) this.closeSheet();
   }
 
   renameKit(name: string): void {
@@ -299,20 +308,29 @@ export class SamplesController {
   }
 
   newKit(): void {
-    this.#set({ kit: newKit(), key: 0, message: null });
+    this.#set({ kit: newKit(), key: 0, sheet: false, message: null });
   }
 
   // -- synth samples ---------------------------------------------------------------------------------------------
 
-  #addSynths(samples: SynthSample[]): void {
-    this.#set({ mode: "synth", synths: [...this.state.synths, ...samples], synth: samples.at(-1)!.id });
+  /** Samples added at `at` (the end by default), as far as the list goes. */
+  #addSynths(samples: SynthSample[], at = this.state.synths.length): void {
+    const room = SYNTH_LIST_MAX - this.state.synths.length;
+    const kept = samples.slice(0, Math.max(0, room));
+    if (kept.length < samples.length) {
+      this.#say("warn", `A list holds ${SYNTH_LIST_MAX} synth samples: ${samples.length - kept.length} were left out.`);
+    }
+    if (!kept.length) return;
+    const synths = [...this.state.synths];
+    synths.splice(Math.max(0, Math.min(at, synths.length)), 0, ...kept);
+    this.#set({ mode: "synth", synths, synth: kept.at(-1)!.id });
   }
 
-  /** Sounds (or synth packs) added to the synth list. */
-  async addSynths(files: File[]): Promise<void> {
+  /** Sounds (or synth packs) added to the synth list, at `at` (the end by default). */
+  async addSynths(files: File[], at?: number): Promise<void> {
     const decoded = await this.#read(files);
     const samples = decoded.map((d) => (d.pack ? this.#openSynth(d) : null) ?? newSynthSample(d.name, d.pcm));
-    if (samples.length) this.#addSynths(samples);
+    if (samples.length) this.#addSynths(samples, at);
   }
 
   selectSynth(id: string): void {
@@ -323,17 +341,21 @@ export class SamplesController {
     return this.state.synths.find((s) => s.id === this.state.synth) ?? null;
   }
 
-  #mapSynth(fn: (s: SynthSample) => SynthSample): void {
-    const id = this.state.synth;
+  #mapSynth(id: string, fn: (s: SynthSample) => SynthSample): void {
     this.#set({ synths: this.state.synths.map((s) => (s.id === id ? fn(s) : s)) });
   }
 
-  updateSynth(patch: Partial<SynthSettings & { name: string }>): void {
-    this.#mapSynth((s) => updateSynth(s, patch));
+  updateSynth(id: string, patch: Partial<SynthSettings & { name: string }>): void {
+    this.#mapSynth(id, (s) => updateSynth(s, patch));
   }
 
-  setSynthLoop(on: boolean): void {
-    this.#mapSynth((s) => setSynthLoop(s, on));
+  setSynthLoop(id: string, on: boolean): void {
+    this.#mapSynth(id, (s) => setSynthLoop(s, on));
+  }
+
+  /** Move a sample to another place in the list, the ones between shifting. */
+  moveSynth(from: number, to: number): void {
+    this.#set({ synths: moveItem(this.state.synths, from, to) });
   }
 
   removeSynth(id = this.state.synth): void {
@@ -342,23 +364,55 @@ export class SamplesController {
     if (at < 0) return;
     const synths = list.filter((s) => s.id !== id);
     const synth = this.state.synth === id ? (synths[Math.min(at, synths.length - 1)]?.id ?? null) : this.state.synth;
-    this.#set({ synths, synth });
+    this.#set({ synths, synth, sheet: this.state.sheet && synths.length > 0 && this.state.synth !== id });
+  }
+
+  // -- the editor sheet ------------------------------------------------------------------------------------------
+
+  /** Open the editor sheet on a drum key (its index) or a synth sample (its id). */
+  openSheet(target: number | string): void {
+    if (typeof target === "number") this.#set({ key: target, sheet: true });
+    else this.#set({ synth: target, sheet: true });
+  }
+
+  closeSheet(): void {
+    if (this.state.sheet) this.store.set({ sheet: false });
+  }
+
+  /** The editor sheet on the previous (−1) or next (+1) key with a sound, or sample, wrapping around. */
+  stepSheet(by: -1 | 1): void {
+    const s = this.state;
+    if (s.mode === "drum") {
+      const filled = s.kit.keys.flatMap((k, i) => (k ? [i] : []));
+      if (!filled.length) return;
+      const at = filled.indexOf(s.key);
+      const next = at < 0 ? filled[0]! : filled[(at + by + filled.length) % filled.length]!;
+      this.#set({ key: next });
+    } else {
+      if (!s.synths.length) return;
+      const at = s.synths.findIndex((x) => x.id === s.synth);
+      this.#set({ synth: s.synths[(at + by + s.synths.length) % s.synths.length]!.id });
+    }
   }
 
   // -- packs out -------------------------------------------------------------------------------------------------
 
-  /** The pack of the page's mode: the kit, or the selected synth sample. Null (and a message) when there is none. */
+  #packSynth(s: SynthSample): PackOut {
+    const data = packSynth(s);
+    return { id: s.id, name: s.name, file: diskSampleName(s.name, data), data, kind: "synth" };
+  }
+
+  /** The kit's pack. Null (and a message) when it can't be made. */
   pack(): PackOut | null {
     try {
       if (this.state.mode === "drum") {
         const data = packKit(this.state.kit);
         const name = this.state.kit.name || "kit";
-        return { name, file: diskSampleName(name, data), data, kind: "drum" };
+        return { id: "kit", name, file: diskSampleName(name, data), data, kind: "drum" };
       }
       const s = this.selectedSynth;
       if (!s) throw new KitError("there is no synth sample yet");
-      const data = packSynth(s);
-      return { name: s.name, file: diskSampleName(s.name, data), data, kind: "synth" };
+      return this.#packSynth(s);
     } catch (e) {
       if (!(e instanceof KitError) && !(e instanceof RangeError)) throw e;
       this.#say("error", `Can't make the pack: ${e.message}.`);
@@ -366,12 +420,48 @@ export class SamplesController {
     }
   }
 
-  /** Download the pack (its name carries its checksum: a changed pack gets a new name, as the OP-Z needs). */
+  /** Every pack of the page's mode: the kit, or each synth sample. Null (and a message) when there is none. */
+  packs(): PackOut[] | null {
+    if (this.state.mode === "drum") {
+      const pack = this.pack();
+      return pack ? [pack] : null;
+    }
+    if (!this.state.synths.length) {
+      this.#say("error", "Can't make the packs: there is no synth sample yet.");
+      return null;
+    }
+    return this.state.synths.map((s) => this.#packSynth(s));
+  }
+
+  /**
+   * Download the kit as an .aif, or every synth sample in one .zip (each file named with its checksum: a changed pack
+   * gets a new name, as the OP-Z needs).
+   */
   exportPack(): void {
-    const pack = this.pack();
-    if (!pack) return;
-    download(pack.data, pack.file, "audio/aiff");
-    this.#say("info", `Saved ${pack.file}. Copy it into a slot folder of the OP-Z disk (content mode), then eject it.`);
+    const packs = this.packs();
+    if (!packs) return;
+    if (this.state.mode === "drum") {
+      const pack = packs[0]!;
+      download(pack.data, pack.file, "audio/aiff");
+      this.#say(
+        "info",
+        `Saved ${pack.file}. Copy it into a slot folder of the OP-Z disk (content mode), then eject it.`,
+      );
+      return;
+    }
+    const files: Record<string, Uint8Array> = {};
+    for (const p of packs) {
+      let name = p.file;
+      for (let n = 2; files[name]; n++) name = p.file.replace(/\.aif$/, ` ${n}.aif`);
+      files[name] = p.data;
+    }
+    const zip = zipSync(files, { level: 1 });
+    const file = `synth samples (${packs.length}).zip`;
+    download(zip, file, "application/zip");
+    this.#say(
+      "info",
+      `Saved ${file}: copy each sample into a slot folder of the OP-Z disk (content mode), then eject it.`,
+    );
   }
 }
 

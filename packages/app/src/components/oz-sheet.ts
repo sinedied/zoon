@@ -3,7 +3,8 @@ import { base } from "../styles/shared.ts";
 
 /**
  * A sheet on <dialog>: slides up from the bottom on phones, centred panel on wider screens. Used only where focus
- * must be held — confirming a write to the device, connecting, picking a plug.
+ * must be held — confirming a write to the device, connecting, picking a plug. `wide` makes it room for a waveform;
+ * the `head` slot replaces the heading's text (the heading still names the dialog), `tools` sits before close.
  */
 export class OzSheet extends LitElement {
   static properties = {
@@ -11,6 +12,7 @@ export class OzSheet extends LitElement {
     heading: { type: String },
     subheading: { type: String },
     dismissible: { type: Boolean },
+    wide: { type: Boolean, reflect: true },
     actions: { state: true },
   };
   declare open: boolean;
@@ -18,6 +20,7 @@ export class OzSheet extends LitElement {
   /** One quiet line under the heading: what holds for everything in the sheet. */
   declare subheading: string;
   declare dismissible: boolean;
+  declare wide: boolean;
   /** Something sits in the actions slot (else the footer is hidden). */
   declare actions: boolean;
 
@@ -38,6 +41,10 @@ export class OzSheet extends LitElement {
         overflow: hidden;
         display: none;
         flex-direction: column;
+      }
+      :host([wide]) dialog {
+        max-width: 1000px;
+        max-height: min(94dvh, 900px);
       }
       dialog[open] {
         display: flex;
@@ -131,6 +138,7 @@ export class OzSheet extends LitElement {
     this.heading = "";
     this.subheading = "";
     this.dismissible = true;
+    this.wide = false;
     this.actions = false;
   }
 
@@ -175,16 +183,19 @@ export class OzSheet extends LitElement {
 
   render() {
     return html`<dialog
-      aria-labelledby="t"
+      aria-label=${this.heading}
       aria-describedby=${this.subheading ? "d" : nothing}
       @cancel=${this.#onCancel}
       @click=${this.#onClick}
     >
       <div class="head">
         <div class="title">
-          <h2 id="t">${this.heading}</h2>
-          ${this.subheading ? html`<p id="d">${this.subheading}</p>` : null}
+          <slot name="head">
+            <h2 id="t">${this.heading}</h2>
+            ${this.subheading ? html`<p id="d">${this.subheading}</p>` : null}
+          </slot>
         </div>
+        <slot name="tools"></slot>
         ${
           this.dismissible
             ? html`<button class="btn quiet close" @click=${this.#close} aria-label="close">

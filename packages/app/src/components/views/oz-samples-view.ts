@@ -1,44 +1,33 @@
-/*
- * THESIS: the OP-Z's own sampler on a screen: the kit is its 24 keys, a key's sound is the waveform under them with
- * the sampler's dials (start green, end blue, pitch yellow, gain red). Refuses the sample-bank grid of cards.
- * OWN-WORLD: zoon's aluminium and ink, hairlines, the keys in their physical colours, dial colours only on dials.
- * STORY: drop sounds on keys (or split one), shape each key, hear it as the OP-Z plays it, write the pack.
- * FIRST VIEWPORT: title with the drum ◯ synth switch, a toolbar (name, 12 s meter in step lights, open, save, write),
- * the keyboard, then the selected key's waveform and dials. The primary action, save .aif, ends the toolbar.
- * FORM: the user-pinned layout (a list of sounds over one editor, as Sympakt), kept: no concept roll.
- */
-
-import { DRUM_MAX_FRAMES, kitFrames, OPZ_SAMPLE_RATE, SYNTH_MAX_FRAMES, synthFrames } from "@zoon/core";
+import { DRUM_MAX_FRAMES, kitFrames, OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement, nothing } from "lit";
 import { pickFiles } from "../../services/files.ts";
 import { type PackOut, samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
-import { SOUND_FILES } from "../samples/oz-drum-editor.ts";
-import "../samples/oz-disk-sheet.ts";
-import "../samples/oz-drum-editor.ts";
-import "../samples/oz-synth-editor.ts";
+import { SOUND_FILES } from "../samples/oz-sample-list.ts";
+import "../samples/oz-sample-list.ts";
+import "../samples/oz-sample-sheet.ts";
+import "../samples/oz-write-sheet.ts";
 
 /** Step lights of the length meter, as the OP-Z's 16 steps. */
 const LIGHTS = 16;
+/** The OP-Z's space for your own samples. */
+const USER_BYTES = 24 * 1024 * 1024;
+/** A pack's headers and metadata, about. */
+const PACK_OVERHEAD = 1600;
 
 /**
- * Samples (dev server only): make and edit OP-Z sample packs in the browser. Drum mode edits one kit of 24 keys,
- * synth mode a list of synth samples; either leaves as an .aif download or is written into a slot of the OP-Z's
- * content-mode disk. Files dropped anywhere on the page open where they belong.
+ * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is one kit of 24 keys, synth mode up to
+ * 40 synth samples, as rows with every setting on them and the editor sheet for precise edits. The pack line: the
+ * kit's name, how full it is, import, write to the OP-Z's disk, save. Files dropped anywhere on the page open there.
  */
 export class OzSamplesView extends LitElement {
   static properties = {
-    diskOpen: { state: true },
-    pack: { state: true },
-    clearing: { state: true },
-    dragging: { state: true },
+    writing: { state: true },
+    packs: { state: true },
   };
-  declare diskOpen: boolean;
-  declare pack: PackOut | null;
-  /** "new kit" asks once before clearing. */
-  declare clearing: boolean;
-  declare dragging: boolean;
+  declare writing: boolean;
+  declare packs: PackOut[];
 
   #state = new StoreController(this, samples.store);
 
@@ -47,8 +36,7 @@ export class OzSamplesView extends LitElement {
     css`
       :host {
         display: grid;
-        gap: var(--s5);
-        max-width: 1000px;
+        gap: var(--s4);
       }
       .top {
         display: flex;
@@ -79,43 +67,47 @@ export class OzSamplesView extends LitElement {
       .mode span.on {
         color: var(--ink);
       }
-      .lede {
-        margin-top: calc(-1 * var(--s3));
-        max-width: 62ch;
-        color: var(--ink-2);
-      }
 
-      /* the toolbar: the pack's name and length, then what to do with it */
-      .tools {
+      /* the pack line: name and length, then what to do with it, over the ink rule */
+      .pack {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: var(--s3) var(--s4);
-        padding: var(--s3) 0;
-        border-top: 1px solid var(--rule-strong);
-        border-bottom: 1px solid var(--rule);
+        padding-bottom: var(--s3);
+        border-bottom: 1px solid var(--rule-strong);
       }
       .name {
-        min-height: 40px;
-        width: min(100%, 22ch);
-        padding: 0 var(--s2);
-        border: 1px solid var(--rule);
-        border-radius: var(--radius-key);
-        background: var(--surface);
+        min-width: 0;
+        width: 16ch;
+        padding: 2px 0;
+        border: 0;
+        border-bottom: 1px solid transparent;
+        background: transparent;
         color: var(--ink);
         font: inherit;
         font-stretch: 87.5%;
         font-weight: 700;
-        font-size: var(--text-lg);
+        font-size: var(--text-xl);
+      }
+      .name:hover {
+        border-bottom-color: var(--rule);
+      }
+      .name:focus {
+        outline: none;
+        border-bottom-color: var(--rule-strong);
+      }
+      span.name {
+        width: auto;
       }
       .meter {
-        display: grid;
-        gap: 4px;
-        min-width: 150px;
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
       }
       .meter ol {
         display: grid;
-        grid-template-columns: repeat(${LIGHTS}, minmax(0, 1fr));
+        grid-template-columns: repeat(${LIGHTS}, 6px);
         gap: 2px;
         margin: 0;
         padding: 0;
@@ -139,55 +131,46 @@ export class OzSamplesView extends LitElement {
       .meter.over .label {
         color: var(--red);
       }
-      .buttons {
+      .actions {
         display: flex;
         flex-wrap: wrap;
         gap: var(--s2);
         margin-left: auto;
       }
+      .actions .btn {
+        min-height: 36px;
+      }
+      @media (max-width: 599px) {
+        .actions {
+          margin-left: 0;
+          width: 100%;
+        }
+      }
       .message {
         display: flex;
-        align-items: start;
-        gap: var(--s2);
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s2) var(--s3);
       }
       .message .note {
-        flex: 1;
+        flex: 1 1 40ch;
       }
-      .message .btn {
+      .message .x {
         width: 32px;
         min-height: 32px;
         padding: 0;
       }
-      .busy {
-        color: var(--ink-2);
-      }
-      .confirm {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--s2);
-      }
-      :host(.dragging) .tools {
+      :host(.dragging) .pack {
         outline: 2px dashed var(--blue-fill);
-        outline-offset: 4px;
-      }
-      @media (max-width: 599px) {
-        .buttons {
-          margin-left: 0;
-        }
-        .mode {
-          margin-left: 0;
-        }
+        outline-offset: 6px;
       }
     `,
   ];
 
   constructor() {
     super();
-    this.diskOpen = false;
-    this.pack = null;
-    this.clearing = false;
-    this.dragging = false;
+    this.writing = false;
+    this.packs = [];
   }
 
   connectedCallback(): void {
@@ -229,79 +212,38 @@ export class OzSamplesView extends LitElement {
   #meter() {
     const s = this.#state.value;
     const drum = s.mode === "drum";
-    const synth = samples.selectedSynth;
-    const frames = drum ? (s.kit.keys.some(Boolean) ? kitFrames(s.kit) : 0) : synth ? synthFrames(synth) : 0;
-    const max = drum ? DRUM_MAX_FRAMES : SYNTH_MAX_FRAMES;
-    const lit = Math.min(LIGHTS, Math.ceil((frames / max) * LIGHTS));
-    const over = frames > max;
-    const secs = (frames / OPZ_SAMPLE_RATE).toFixed(2);
-    // the file: 2 bytes a frame and about 1.6 KB of headers
-    const mb = ((frames * 2 + 1600) / (1024 * 1024)).toFixed(2);
-    return html`<div class="meter ${over ? "over" : ""}">
+    let lit: number;
+    let over: boolean;
+    let text: string;
+    if (drum) {
+      const frames = s.kit.keys.some(Boolean) ? kitFrames(s.kit) : 0;
+      over = frames > DRUM_MAX_FRAMES;
+      lit = Math.min(LIGHTS, Math.ceil((frames / DRUM_MAX_FRAMES) * LIGHTS));
+      text = `${(frames / OPZ_SAMPLE_RATE).toFixed(1)} s of 12 s${over ? ": too long" : ""}`;
+    } else {
+      const bytes = s.synths.reduce((sum, x) => sum + (x.end - x.start) * 2 + PACK_OVERHEAD, 0);
+      over = bytes > USER_BYTES;
+      lit = Math.min(LIGHTS, Math.ceil((bytes / USER_BYTES) * LIGHTS));
+      text = `${(bytes / (1024 * 1024)).toFixed(1)} MB of 24 MB${over ? ": too much" : ""}`;
+    }
+    return html`<span class="meter ${over ? "over" : ""}">
       <ol aria-hidden="true">${Array.from({ length: LIGHTS }, (_, i) => html`<li class=${i < lit ? "on" : ""}></li>`)}</ol>
-      <span class="label" role="status">
-        ${secs} s of ${drum ? 12 : 6} s${over ? " · too long" : ""} · ${frames ? `${mb} MB` : "empty"}
-      </span>
-    </div>`;
+      <span class="label" role="status">${text}</span>
+    </span>`;
   }
 
   #write() {
-    const pack = samples.pack();
-    if (!pack) return;
-    this.pack = pack;
-    this.diskOpen = true;
-  }
-
-  #tools() {
-    const s = this.#state.value;
-    const drum = s.mode === "drum";
-    const empty = drum ? !s.kit.keys.some(Boolean) : !samples.selectedSynth;
-    const busy = !!s.busy;
-    return html`<div class="tools" role="toolbar" aria-label="pack">
-      ${
-        drum
-          ? html`<input
-            class="name"
-            aria-label="kit name"
-            maxlength="31"
-            .value=${s.kit.name}
-            @change=${(e: Event) => samples.renameKit((e.target as HTMLInputElement).value.trim() || "kit")}
-          />`
-          : nothing
-      }
-      ${this.#meter()}
-      <div class="buttons">
-        ${
-          this.clearing
-            ? html`<span class="confirm">
-              <span class="note">Clear every key?</span>
-              <button class="btn small danger primary" @click=${() => {
-                samples.newKit();
-                this.clearing = false;
-              }}>clear the kit</button>
-              <button class="btn small quiet" @click=${() => (this.clearing = false)}>keep it</button>
-            </span>`
-            : html`<button
-                class="btn"
-                ?disabled=${busy}
-                @click=${async () => {
-                  const files = await pickFiles(SOUND_FILES);
-                  if (files.length) await samples.open(files);
-                }}
-              >open</button>
-              ${drum ? html`<button class="btn" ?disabled=${busy || empty} @click=${() => (this.clearing = true)}>new kit</button>` : nothing}
-              <button class="btn" ?disabled=${busy || empty} @click=${() => this.#write()}>write to op-z disk</button>
-              <button class="btn primary" ?disabled=${busy || empty} @click=${() => samples.exportPack()}>save .aif</button>`
-        }
-      </div>
-    </div>`;
+    const packs = samples.packs();
+    if (!packs) return;
+    this.packs = packs;
+    this.writing = true;
   }
 
   #message() {
     const s = this.#state.value;
-    if (s.busy) return html`<p class="note busy" role="status">${s.busy}…</p>`;
+    if (s.busy) return html`<p class="note" role="status">${s.busy}…</p>`;
     if (s.pendingKit) {
-      return html`<div class="confirm" role="alert">
+      return html`<div class="message" role="alert">
         <p class="note warn">
           Open the kit "${s.pendingKit.name}" in place of "${s.kit.name}"? The keys of "${s.kit.name}" are lost unless
           it is saved first.
@@ -312,10 +254,9 @@ export class OzSamplesView extends LitElement {
     }
     const m = s.message;
     if (!m) return nothing;
-    const tone = m.tone === "error" ? "error" : m.tone === "warn" ? "warn" : "";
     return html`<div class="message" role=${m.tone === "error" ? "alert" : "status"}>
-      <p class="note ${tone}">${m.text}</p>
-      <button class="btn quiet" aria-label="dismiss" @click=${() => samples.dismissMessage()}>
+      <p class="note ${m.tone === "error" ? "error" : m.tone === "warn" ? "warn" : ""}">${m.text}</p>
+      <button class="btn quiet x" aria-label="dismiss" @click=${() => samples.dismissMessage()}>
         <svg width="14" height="14" viewBox="0 0 18 18" aria-hidden="true">
           <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         </svg>
@@ -326,6 +267,8 @@ export class OzSamplesView extends LitElement {
   render() {
     const s = this.#state.value;
     const drum = s.mode === "drum";
+    const empty = drum ? !s.kit.keys.some(Boolean) : !s.synths.length;
+    const busy = !!s.busy;
     return html`<div class="top">
         <h1>samples</h1>
         <span class="status">dev server</span>
@@ -340,16 +283,43 @@ export class OzSamplesView extends LitElement {
           /><span class=${drum ? "" : "on"} aria-hidden="true">synth</span>
         </label>
       </div>
-      <p class="lede">
+      <div class="pack" role="toolbar" aria-label=${drum ? "the kit" : "synth samples"}>
         ${
           drum
-            ? "A drum kit for the kick, snare, perc or sample track: 24 sounds, one a key, 12 s in all."
-            : "Synth samples for the bass, lead, arp or chord track: one sound each, up to 6 s, played over the keys."
+            ? html`<input
+              class="name"
+              aria-label="kit name"
+              maxlength="31"
+              .value=${s.kit.name}
+              @keydown=${(e: KeyboardEvent) => {
+                e.stopPropagation();
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+              @change=${(e: Event) => samples.renameKit((e.target as HTMLInputElement).value.trim() || "kit")}
+            />`
+            : html`<span class="name">${s.synths.length === 1 ? "1 sample" : `${s.synths.length} samples`}</span>`
         }
-      </p>
-      ${this.#tools()} ${this.#message()}
-      ${s.loaded ? (drum ? html`<oz-drum-editor></oz-drum-editor>` : html`<oz-synth-editor></oz-synth-editor>`) : nothing}
-      <oz-disk-sheet .open=${this.diskOpen} .pack=${this.pack} @close=${() => (this.diskOpen = false)}></oz-disk-sheet>`;
+        ${this.#meter()}
+        <span class="actions">
+          <button
+            class="btn quiet"
+            ?disabled=${busy}
+            @click=${async () => {
+              const files = await pickFiles(SOUND_FILES);
+              if (files.length) await samples.open(files);
+            }}
+          >
+            import
+          </button>
+          <button class="btn" ?disabled=${busy || empty} @click=${() => this.#write()}>write to op-z</button>
+          <button class="btn primary" ?disabled=${busy || empty} @click=${() => samples.exportPack()}>
+            ${drum ? "save .aif" : "save .zip"}
+          </button>
+        </span>
+      </div>
+      ${this.#message()}
+      ${s.loaded ? html`<oz-sample-list></oz-sample-list><oz-sample-sheet></oz-sample-sheet>` : nothing}
+      <oz-write-sheet .open=${this.writing} .packs=${this.packs} @close=${() => (this.writing = false)}></oz-write-sheet>`;
   }
 }
 
