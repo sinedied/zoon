@@ -111,7 +111,7 @@ export class OzKitMenu extends LitElement {
         align-items: center;
         gap: var(--s2);
         min-height: 40px;
-        padding: 0 0 0 14px;
+        padding: 0 var(--s3) 0 14px;
         border: 0;
         background: transparent;
         color: var(--ink);
