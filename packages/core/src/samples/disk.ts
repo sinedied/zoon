@@ -109,76 +109,111 @@ export async function readDiskSlots(disk: DiskDir, kind: PackKind, plugs: PlugsF
   return slots;
 }
 
+/** A pack and the slot it goes in. */
+export interface DiskSampleItem {
+  track: number;
+  /** 1–10. */
+  slot: number;
+  pack: { name: string; data: Uint8Array; kind: PackKind };
+}
+
+export interface DiskSamplesPlan extends DiskRestorePlan {
+  /** Where each item goes, in their order. */
+  paths: string[];
+}
+
 /**
- * Plan writing a pack into one slot folder. `plugs` is the plug list last read from this OP-Z (null if none: every
- * pack the app can't name is then taken for your own). Blocked when the disk isn't the OP-Z's, the track doesn't
- * take this kind of pack, or a sample of yours in the folder is in no other slot.
+ * Plan writing packs into slot folders, all at once. `plugs` is the plug list last read from this OP-Z (null if none:
+ * every pack the app can't name is then taken for your own). Blocked when the disk isn't the OP-Z's, a track doesn't
+ * take that kind of pack, two packs go in one slot, or a sample of yours would be left in no slot once every pack is
+ * written (the OP-Z deletes it). Another pack in a slot is replaced (it stays on the OP-Z).
  */
+export async function planDiskSamples(
+  disk: DiskDir,
+  items: DiskSampleItem[],
+  plugs: PlugsFile | null,
+): Promise<DiskSamplesPlan> {
+  const targets = items.map((it) => {
+    const folder = sampleSlotFolder(it.track, it.slot);
+    return { ...it, folder, name: diskSampleName(it.pack.name, it.pack.data) };
+  });
+  const paths = targets.map((t) => `${t.folder}/${t.name}`);
+  const plan: DiskSamplesPlan = { paths, writes: [], unchanged: [], warnings: [], blocked: [] };
+  if (!(await isOpzDisk(disk))) {
+    plan.blocked.push(notOpzDisk(disk));
+    return plan;
+  }
+  const where = (t: { track: number; slot: number }) => `${TRACKS[t.track]!.label} slot ${t.slot}`;
+  const folders = new Set<string>();
+  for (const t of targets) {
+    if (!packTracks(t.pack.kind).includes(t.track)) {
+      plan.blocked.push(
+        t.pack.kind === "drum"
+          ? `A drum kit goes on kick, snare, perc or sample, not on ${TRACKS[t.track]!.label}.`
+          : `A synth sample goes on bass, lead, arp or chord, not on ${TRACKS[t.track]!.label}.`,
+      );
+    }
+    if (folders.has(t.folder)) plan.blocked.push(`Two samples go in ${where(t)}: pick one slot each.`);
+    folders.add(t.folder);
+  }
+  if (plan.blocked.length) return plan;
+  // a pack stays in a slot when its file sits in a folder this write leaves alone, or is written (`~name` pointers
+  // don't count: the file they point to must stay)
+  const survivors = new Set<string>(targets.map((t) => t.name));
+  for (let t = 0; t < SAMPLE_FOLDER_TRACKS; t++) {
+    for (let s = 1; s <= SLOTS_PER_TRACK; s++) {
+      const other = sampleSlotFolder(t, s);
+      if (folders.has(other)) continue;
+      for (const n of await folderFiles(disk, other)) if (!n.startsWith("~")) survivors.add(n);
+    }
+  }
+  for (const [i, t] of targets.entries()) {
+    const path = paths[i]!;
+    const names = await folderFiles(disk, t.folder);
+    const others = names.filter((n) => n !== t.name);
+    if (others.length === 0 && names.includes(t.name)) {
+      const existing = await readDiskFile(disk, path);
+      if (existing !== null && bytesEqual(existing, t.pack.data)) {
+        plan.unchanged.push(path);
+        continue;
+      }
+    }
+    for (const other of others) {
+      if (other.startsWith("~") || survivors.has(other)) continue;
+      const owner = ownerOf(other, plugs);
+      const label = tePack(other)?.name ?? fileStem(other);
+      if (owner === "pack") {
+        plan.warnings.push(`${where(t)}: "${label}" there is replaced. It stays on the OP-Z for another slot.`);
+        continue;
+      }
+      plan.blocked.push(
+        `${where(t)} holds ${owner === "user" ? "your sample" : "a sample zoon doesn't know,"} "${label}", in no ` +
+          "other slot: the OP-Z would delete it. Pick another slot, or move it to a free one first.",
+      );
+    }
+    plan.writes.push({ path, data: t.pack.data, kind: "user-sample", replaces: others.map((o) => `${t.folder}/${o}`) });
+  }
+  return plan;
+}
+
+/** Plan writing one pack into one slot folder: `planDiskSamples` for one item. */
 export async function planDiskSample(
   disk: DiskDir,
   target: { track: number; slot: number },
   pack: { name: string; data: Uint8Array; kind: PackKind },
   plugs: PlugsFile | null,
 ): Promise<DiskSamplePlan> {
-  const folder = sampleSlotFolder(target.track, target.slot);
-  const path = `${folder}/${diskSampleName(pack.name, pack.data)}`;
-  const plan: DiskSamplePlan = { path, writes: [], unchanged: [], warnings: [], blocked: [] };
-  if (!(await isOpzDisk(disk))) {
-    plan.blocked.push(notOpzDisk(disk));
-    return plan;
-  }
-  const where = `${TRACKS[target.track]!.label} slot ${target.slot}`;
-  if (!packTracks(pack.kind).includes(target.track)) {
-    plan.blocked.push(
-      pack.kind === "drum"
-        ? `A drum kit goes on kick, snare, perc or sample, not on ${TRACKS[target.track]!.label}.`
-        : `A synth sample goes on bass, lead, arp or chord, not on ${TRACKS[target.track]!.label}.`,
-    );
-    return plan;
-  }
-  const name = path.slice(folder.length + 1);
-  // a pack stays in a slot when its file sits in a folder this write leaves alone (`~name` pointers don't count)
-  const survivors = new Set<string>();
-  for (let t = 0; t < SAMPLE_FOLDER_TRACKS; t++) {
-    for (let s = 1; s <= SLOTS_PER_TRACK; s++) {
-      const other = sampleSlotFolder(t, s);
-      if (other === folder) continue;
-      for (const n of await folderFiles(disk, other)) if (!n.startsWith("~")) survivors.add(n);
-    }
-  }
-  const names = await folderFiles(disk, folder);
-  const others = names.filter((n) => n !== name);
-  if (others.length === 0 && names.includes(name)) {
-    const existing = await readDiskFile(disk, path);
-    if (existing !== null && bytesEqual(existing, pack.data)) {
-      plan.unchanged.push(path);
-      return plan;
-    }
-  }
-  for (const other of others) {
-    if (other.startsWith("~") || survivors.has(other)) continue;
-    const owner = ownerOf(other, plugs);
-    const label = tePack(other)?.name ?? fileStem(other);
-    if (owner === "pack") {
-      plan.warnings.push(`${where}: "${label}" there is replaced. It stays on the OP-Z for another slot.`);
-      continue;
-    }
-    plan.blocked.push(
-      `${where} holds ${owner === "user" ? "your sample" : "a sample zoon doesn't know,"} "${label}", in no other ` +
-        "slot: the OP-Z would delete it. Pick another slot, or move it to a free one first.",
-    );
-  }
-  plan.writes.push({ path, data: pack.data, kind: "user-sample", replaces: others.map((o) => `${folder}/${o}`) });
-  return plan;
+  const plan = await planDiskSamples(disk, [{ ...target, pack }], plugs);
+  return { ...plan, path: plan.paths[0]! };
 }
 
 /**
- * Write a planned pack, read it back (put back as it was on a difference: OpzVerifyError), then remove the
- * AppleDouble file macOS may leave beside it (the OP-Z would take it for a second pack in the slot).
+ * Write planned packs, each read back (put back as it was on a difference: OpzVerifyError), then remove the
+ * AppleDouble files macOS may leave beside them (the OP-Z would take one for a second pack in the slot).
  */
-export async function writeDiskSample(
+export async function writeDiskSamples(
   disk: DiskDir,
-  plan: DiskSamplePlan,
+  plan: DiskRestorePlan,
   options: { onProgress?: ProgressFn } = {},
 ): Promise<DiskRestoreResult> {
   const result = await runDiskRestore(disk, plan, options);
@@ -189,3 +224,6 @@ export async function writeDiskSample(
   }
   return result;
 }
+
+/** Write one planned pack: `writeDiskSamples`. */
+export const writeDiskSample = writeDiskSamples;

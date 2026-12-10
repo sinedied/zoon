@@ -17,6 +17,18 @@ import {
   VOLUME_UNITY,
 } from "./op1.ts";
 
+/** Synth samples a list holds: the 10 slots of the 4 synth tracks. */
+export const SYNTH_LIST_MAX = 40;
+
+/** Move an item of a list to another place: the items between shift by one toward where it came from. */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const out = [...list];
+  if (from < 0 || from >= out.length || to < 0 || to >= out.length || from === to) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(to, 0, item!);
+  return out;
+}
+
 export interface SynthSample {
   id: string;
   name: string;

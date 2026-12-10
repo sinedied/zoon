@@ -30,6 +30,8 @@ export interface SampleSource {
 /** A key: a region `[start, end)` of a source, in its frames, and the key's settings. */
 export interface DrumKey {
   source: string;
+  /** What the key is called here (the OP-Z keeps no names): its source's name when absent. */
+  name?: string;
   start: number;
   end: number;
   pitch: number;
@@ -131,6 +133,7 @@ export function splitAcrossKeys(kit: DrumKit, src: SampleSource): DrumKit {
     const start = Math.floor((at * n) / parts);
     return {
       source: src.id,
+      name: `${src.name} ${i + 1}`,
       ...clampRegion(start, start + Math.floor(n / parts), src.pcm.length),
       ...DEFAULT_KEY_SETTINGS,
     };
@@ -166,6 +169,17 @@ export function copyKey(kit: DrumKit, from: number, to: number): DrumKit {
   return pruned({ ...kit, keys });
 }
 
+/** Move a key to another place: the keys between shift by one toward where it came from. */
+export function moveKey(kit: DrumKit, from: number, to: number): DrumKit {
+  checkKey(from);
+  checkKey(to);
+  if (from === to) return kit;
+  const keys = [...kit.keys];
+  const [key] = keys.splice(from, 1);
+  keys.splice(to, 0, key!);
+  return { ...kit, keys };
+}
+
 export function swapKeys(kit: DrumKit, a: number, b: number): DrumKit {
   checkKey(a);
   checkKey(b);
@@ -179,6 +193,11 @@ export function clearKey(kit: DrumKit, index: number): DrumKit {
   const keys = [...kit.keys];
   keys[index] = null;
   return pruned({ ...kit, keys });
+}
+
+/** What a key is called: its own name, else its source's. */
+export function keyName(kit: DrumKit, key: DrumKey): string {
+  return key.name || kit.sources.find((s) => s.id === key.source)?.name || "";
 }
 
 export function renameKit(kit: DrumKit, name: string): DrumKit {
@@ -278,10 +297,11 @@ export function unpackKit(file: AiffFile, fallbackName: string): DrumKit {
   const meta = parseOp1Meta(file.op1, pcm.length);
   if (meta.type !== "drum") throw new Op1MetaError("a synth sample, not a drum kit");
   const src = newSource(fallbackName, pcm);
-  const keys = meta.regions.map((r): DrumKey | null => {
+  const keys = meta.regions.map((r, i): DrumKey | null => {
     if (r.end <= r.start || silent(pcm, r.start, r.end)) return null;
     return {
       source: src.id,
+      name: `${src.name} ${i + 1}`,
       start: r.start,
       end: r.end,
       pitch: r.pitch,

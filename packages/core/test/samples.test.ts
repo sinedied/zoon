@@ -3,7 +3,14 @@ import { demoState, userSamplePlugId } from "../src/fake/demo.ts";
 import { FakeDisk } from "../src/fake/disk.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
 import { decodeAiff, encodeOpzAiff, isAiff } from "../src/samples/aiff.ts";
-import { diskSampleName, planDiskSample, readDiskSlots, writeDiskSample } from "../src/samples/disk.ts";
+import {
+  diskSampleName,
+  planDiskSample,
+  planDiskSamples,
+  readDiskSlots,
+  writeDiskSample,
+  writeDiskSamples,
+} from "../src/samples/disk.ts";
 import {
   assignKey,
   clearKey,
@@ -11,6 +18,7 @@ import {
   KitError,
   kitFrames,
   layoutKit,
+  moveKey,
   newKit,
   newSource,
   packKit,
@@ -36,7 +44,15 @@ import {
   volumeDb,
   volumeFromDb,
 } from "../src/samples/op1.ts";
-import { newSynthSample, packSynth, setSynthLoop, synthLoops, unpackSynth, updateSynth } from "../src/samples/synth.ts";
+import {
+  moveItem,
+  newSynthSample,
+  packSynth,
+  setSynthLoop,
+  synthLoops,
+  unpackSynth,
+  updateSynth,
+} from "../src/samples/synth.ts";
 
 /** A 16-bit (or AIFC sowt) stereo AIFF of `frames` frames at `rate`. */
 function aiff(rate: number, samples: number[][], opts: { sowt?: boolean; bits?: number } = {}): Uint8Array {
@@ -327,6 +343,18 @@ describe("a drum kit", () => {
     expect(kitFrames(kit)).toBe(16_000);
   });
 
+  it("moves a key, shifting the keys between", () => {
+    let kit = newKit();
+    for (const i of [0, 1, 2, 3]) kit = assignKey(kit, i, newSource(`k${i}`, ramp(100)));
+    const names = (k: typeof kit) =>
+      k.keys.slice(0, 5).map((x) => (x ? k.sources.find((s) => s.id === x.source)!.name : null));
+    expect(names(moveKey(kit, 0, 2))).toEqual(["k1", "k2", "k0", "k3", null]);
+    expect(names(moveKey(kit, 3, 0))).toEqual(["k3", "k0", "k1", "k2", null]);
+    expect(names(moveKey(kit, 1, 4))).toEqual(["k0", "k2", "k3", null, "k1"]);
+    expect(moveItem(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(moveItem(["a", "b"], 0, 5)).toEqual(["a", "b"]);
+  });
+
   it("drops a source once no key uses it", () => {
     const a = newSource("a", ramp(100));
     const b = newSource("b", ramp(100));
@@ -452,6 +480,55 @@ describe("a pack on the content-mode disk", () => {
     const report = disk.eject();
     const name = plan.path.slice(plan.path.lastIndexOf("/") + 1);
     expect(report.newSamples).toEqual([{ id: userSamplePlugId(name), path: `samplepacks/user/${name}` }]);
+  });
+
+  it("writes several synth samples in one go, each in its slot, and refuses two in one slot", async () => {
+    const { disk, plugs } = demo();
+    const a = { name: "pad", data: packSynth(newSynthSample("pad", ramp(400))), kind: "synth" as const };
+    const b = { name: "pluck", data: packSynth(newSynthSample("pluck", ramp(300, 7))), kind: "synth" as const };
+    const twice = await planDiskSamples(
+      disk,
+      [
+        { track: 4, slot: 3, pack: a },
+        { track: 4, slot: 3, pack: b },
+      ],
+      plugs,
+    );
+    expect(twice.blocked[0]).toMatch(/Two samples go in bass slot 3/);
+    const plan = await planDiskSamples(
+      disk,
+      [
+        { track: 4, slot: 3, pack: a },
+        { track: 7, slot: 9, pack: b },
+      ],
+      plugs,
+    );
+    expect(plan.blocked).toEqual([]);
+    expect(plan.paths.map((p) => p.split("/").slice(1, 3).join("/"))).toEqual(["5-bass/03", "8-chord/09"]);
+    const result = await writeDiskSamples(disk, plan);
+    expect(result.written).toEqual(plan.paths);
+    expect(disk.eject().newSamples).toHaveLength(2);
+  });
+
+  it("doesn't count a copy under another name as keeping your sample", async () => {
+    const { disk, plugs } = demo();
+    // my-sample.aif sits in lead slot 10 only; its bytes written elsewhere go under a new name
+    const mine = {
+      name: "my-sample",
+      data: disk.files.get("samplepacks/6-lead/10/my-sample.aif")!,
+      kind: "synth" as const,
+    };
+    const other = { name: "x", data: packSynth(newSynthSample("x", ramp(200))), kind: "synth" as const };
+    const plan = await planDiskSamples(
+      disk,
+      [
+        { track: 5, slot: 10, pack: other },
+        { track: 5, slot: 4, pack: { ...mine, name: "my-sample" } },
+      ],
+      plugs,
+    );
+    // the copy written is named after its checksum, not "my-sample.aif": the old file is still the only copy
+    expect(plan.blocked[0]).toMatch(/lead slot 10 holds your sample "my-sample"/);
   });
 
   it("replaces a TE kit with a warning, refuses to push out your only copy of a sample", async () => {
