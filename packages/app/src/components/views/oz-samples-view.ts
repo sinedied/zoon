@@ -1,7 +1,8 @@
 import { DRUM_MAX_FRAMES, kitFrames, OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement, nothing } from "lit";
 import { pickFiles } from "../../services/files.ts";
-import { type PackOut, samples } from "../../state/samples.ts";
+import { app, type Toast } from "../../state/app.ts";
+import { type PackOut, type SamplesMessage, samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { SOUND_FILES } from "../samples/oz-sample-list.ts";
@@ -16,14 +17,16 @@ const LIGHTS = 16;
 const USER_BYTES = 24 * 1024 * 1024;
 /** A pack's headers and metadata, about. */
 const PACK_OVERHEAD = 1600;
+/** A message's tone as a toast's: what went well is "ok" (a green dot). */
+const TONES: Record<SamplesMessage["tone"], Toast["tone"]> = { info: "ok", warn: "warn", error: "error" };
 /** Writing packs to the OP-Z's disk is hidden until its flow is reworked. */
 const WRITE_TO_OPZ = false;
 
 /**
  * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is a kit of 24 keys (the kits this
  * browser keeps under its name), synth mode up to 40 synth samples, as rows with every setting on them and the editor
- * sheet for precise edits. The pack line: the kit's name, how full it is, import, save. Files dropped anywhere on the
- * page open there.
+ * sheet for precise edits. The pack line: the kit's name, how full it is (or what is being read), import, save. Files
+ * dropped anywhere on the page open there. What the page has to say shows as the app's toasts.
  */
 export class OzSamplesView extends LitElement {
   static properties = {
@@ -40,9 +43,9 @@ export class OzSamplesView extends LitElement {
     css`
       :host {
         display: grid;
-        gap: var(--s4);
       }
       .top {
+        margin-bottom: var(--s4);
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -68,6 +71,7 @@ export class OzSamplesView extends LitElement {
         flex-wrap: wrap;
         align-items: center;
         gap: var(--s3) var(--s4);
+        margin-bottom: var(--s1);
         padding-bottom: var(--s3);
         border-bottom: 1px solid var(--rule-strong);
       }
@@ -125,22 +129,8 @@ export class OzSamplesView extends LitElement {
           width: 100%;
         }
       }
-      .message {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--s2) var(--s3);
-      }
-      .message .note {
-        flex: 1 1 40ch;
-      }
-      .message .x {
-        width: 32px;
-        min-height: 32px;
-        padding: 0;
-      }
       :host(.dragging) .pack {
-        outline: 2px dashed var(--blue-fill);
+        outline: 2px solid var(--focus);
         outline-offset: 6px;
       }
     `,
@@ -157,13 +147,20 @@ export class OzSamplesView extends LitElement {
     void samples.init();
     this.addEventListener("dragover", this.#dragOver);
     this.addEventListener("dragleave", this.#dragLeave);
+    // a row stops the drop it takes: the capture phase sees every one
+    this.addEventListener("drop", this.#dragDone, true);
     this.addEventListener("drop", this.#drop);
+    addEventListener("dragend", this.#dragDone);
+    addEventListener("drop", this.#dragDone);
   }
 
   disconnectedCallback(): void {
     this.removeEventListener("dragover", this.#dragOver);
     this.removeEventListener("dragleave", this.#dragLeave);
+    this.removeEventListener("drop", this.#dragDone, true);
     this.removeEventListener("drop", this.#drop);
+    removeEventListener("dragend", this.#dragDone);
+    removeEventListener("drop", this.#dragDone);
     void samples.flush().catch(() => undefined);
     super.disconnectedCallback();
   }
@@ -179,14 +176,26 @@ export class OzSamplesView extends LitElement {
     this.classList.remove("dragging");
   };
 
-  #drop = (e: DragEvent) => {
+  #dragDone = () => {
     this.classList.remove("dragging");
+  };
+
+  #drop = (e: DragEvent) => {
     if (e.defaultPrevented) return;
     const files = [...(e.dataTransfer?.files ?? [])];
     if (!files.length) return;
     e.preventDefault();
     void samples.open(files);
   };
+
+  /** The page's messages as the app's toasts: a deleted kit's with "undo". */
+  updated(): void {
+    const m = this.#state.value.message;
+    if (!m) return;
+    samples.dismissMessage();
+    if (m.undo) app.toast(m.text, "info", { label: "undo", run: () => void samples.undoDelete() });
+    else app.toast(m.text, TONES[m.tone]);
+  }
 
   #meter() {
     const s = this.#state.value;
@@ -207,7 +216,7 @@ export class OzSamplesView extends LitElement {
     }
     return html`<span class="meter ${over ? "over" : ""}">
       <ol aria-hidden="true">${Array.from({ length: LIGHTS }, (_, i) => html`<li class=${i < lit ? "on" : ""}></li>`)}</ol>
-      <span class="label" role="status">${text}</span>
+      <span class="label" role="status">${s.busy ? `${s.busy}…` : text}</span>
     </span>`;
   }
 
@@ -216,22 +225,6 @@ export class OzSamplesView extends LitElement {
     if (!packs) return;
     this.packs = packs;
     this.writing = true;
-  }
-
-  #message() {
-    const s = this.#state.value;
-    if (s.busy) return html`<p class="note" role="status">${s.busy}…</p>`;
-    const m = s.message;
-    if (!m) return nothing;
-    return html`<div class="message" role=${m.tone === "error" ? "alert" : "status"}>
-      <p class="note ${m.tone === "error" ? "error" : m.tone === "warn" ? "warn" : ""}">${m.text}</p>
-      ${m.undo ? html`<button class="btn small" @click=${() => samples.undoDelete()}>undo</button>` : nothing}
-      <button class="btn quiet x" aria-label="dismiss" @click=${() => samples.dismissMessage()}>
-        <svg width="14" height="14" viewBox="0 0 18 18" aria-hidden="true">
-          <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-        </svg>
-      </button>
-    </div>`;
   }
 
   render() {
@@ -280,7 +273,6 @@ export class OzSamplesView extends LitElement {
           </button>
         </span>
       </div>
-      ${this.#message()}
       ${s.loaded ? html`<oz-sample-list></oz-sample-list><oz-sample-sheet></oz-sample-sheet>` : nothing}
       ${
         WRITE_TO_OPZ

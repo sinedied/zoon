@@ -116,11 +116,11 @@ export class OzSampleList extends LitElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
       }
+      /* the pack line's ink rule above is the list's top */
       ol {
         list-style: none;
         margin: 0;
         padding: 0;
-        border-top: 1px solid var(--rule);
       }
       .row {
         display: grid;
@@ -142,9 +142,11 @@ export class OzSampleList extends LitElement {
       .row.after {
         box-shadow: inset 0 -2px 0 var(--ink);
       }
+      /* files over a row: dropping them changes it, the yellow ring */
       .row.over {
-        outline: 2px dashed var(--blue-fill);
+        outline: 2px solid var(--focus);
         outline-offset: -2px;
+        border-radius: var(--radius-key);
       }
 
       /* the play key: round, white or black as the OP-Z key it sits on (physical: the same in both themes) */
@@ -259,7 +261,7 @@ export class OzSampleList extends LitElement {
       .drop {
         height: 30px;
         margin-left: 6px;
-        border: 1px dashed var(--rule);
+        border: 0;
         border-radius: var(--radius-key);
         background: transparent;
         color: var(--ink-3);
@@ -269,9 +271,14 @@ export class OzSampleList extends LitElement {
         font-size: var(--text-xs);
         letter-spacing: 0.04em;
         cursor: pointer;
+        opacity: 0.7;
+        transition:
+          opacity var(--t-fast) var(--ease-out),
+          color var(--t-fast) var(--ease-out);
       }
-      .drop:hover {
-        border-color: var(--ink-3);
+      .drop:hover,
+      .row.over .drop {
+        opacity: 1;
         color: var(--ink);
       }
 

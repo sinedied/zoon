@@ -10,15 +10,20 @@ const LIGHTS = 16;
 /**
  * The open kit's name in the pack line, and under it the kits this browser keeps: the last changed first, the open
  * one dotted, each with its length as 16 lights. Pressing a kit opens it. Double-clicking the open one's name renames
- * it. Duplicate and delete on each, new kit and save all .zip at the foot. Esc or a press outside closes it.
+ * it. Duplicate and delete on each (delete pressed twice: the first turns it red, until the pointer leaves it, focus
+ * moves, Esc or 3 s), new kit and save all .zip at the foot. Esc or a press outside closes it.
  */
 export class OzKitMenu extends LitElement {
   static properties = {
     open: { state: true },
     renaming: { state: true },
+    arming: { state: true },
   };
   declare open: boolean;
   declare renaming: boolean;
+  /** The kit whose delete waits for a second press. */
+  declare arming: string | null;
+  #armTimer: ReturnType<typeof setTimeout> | undefined;
 
   #state = new StoreController(this, samples.store);
 
@@ -193,6 +198,11 @@ export class OzKitMenu extends LitElement {
         background: var(--bg);
         color: var(--ink);
       }
+      .ico.armed,
+      .ico.armed:hover {
+        background: var(--red-fill);
+        color: #fff;
+      }
       .ico:disabled {
         opacity: 0.4;
         cursor: not-allowed;
@@ -216,6 +226,7 @@ export class OzKitMenu extends LitElement {
     super();
     this.open = false;
     this.renaming = false;
+    this.arming = null;
   }
 
   disconnectedCallback(): void {
@@ -239,6 +250,7 @@ export class OzKitMenu extends LitElement {
     if (!this.open) return;
     this.open = false;
     this.renaming = false;
+    this.#disarm();
     document.removeEventListener("pointerdown", this.#outside, true);
     if (focus) this.renderRoot.querySelector<HTMLElement>(".name")?.focus();
   }
@@ -248,6 +260,23 @@ export class OzKitMenu extends LitElement {
     e.preventDefault();
     this.#close(true);
   };
+
+  #disarm = (): void => {
+    clearTimeout(this.#armTimer);
+    this.arming = null;
+  };
+
+  /** The first press arms a kit's delete (red), the second deletes it. */
+  #delete(id: string): void {
+    if (this.arming === id) {
+      this.#close();
+      void samples.deleteKit(id);
+      return;
+    }
+    clearTimeout(this.#armTimer);
+    this.arming = id;
+    this.#armTimer = setTimeout(this.#disarm, 3000);
+  }
 
   async #rename(): Promise<void> {
     this.renaming = true;
@@ -330,13 +359,20 @@ export class OzKitMenu extends LitElement {
               ${sampleIcons.dup}
             </button>
             <button
-              class="ico"
-              title="delete"
-              aria-label="delete ${e.name}"
+              class="ico ${this.arming === e.id ? "armed" : ""}"
+              title=${this.arming === e.id ? "press again to delete" : "delete"}
+              aria-label=${this.arming === e.id ? `press again to delete ${e.name}` : `delete ${e.name}`}
               ?disabled=${busy}
-              @click=${() => {
-                this.#close();
-                void samples.deleteKit(e.id);
+              @click=${() => this.#delete(e.id)}
+              @pointerleave=${(ev: PointerEvent) => {
+                // a finger lifting leaves too: on touch only the timer disarms
+                if (ev.pointerType === "mouse" && this.arming === e.id) this.#disarm();
+              }}
+              @blur=${() => this.arming === e.id && this.#disarm()}
+              @keydown=${(ev: KeyboardEvent) => {
+                if (ev.key !== "Escape" || this.arming !== e.id) return;
+                ev.stopPropagation();
+                this.#disarm();
               }}
             >
               ${sampleIcons.clear}
