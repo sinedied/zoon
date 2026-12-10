@@ -38,6 +38,9 @@
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). BD at level 200, velocity 100: about -15 dBFS.
+ * Built against the BF707's speculative-load hang (v11, dev/docs/engines.md rule 10): -mspecld-anomaly, and leave()
+ * before render returns. No store to s_buf or s_scr (statics, in external memory) shares an instruction with another
+ * memory access in a hardware loop, so no other CSYNC is needed (scripts/loops.ts: out_ramp's paired stores go to out).
  *
  * The gate and loop play modes and the octave presses -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each
  * mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and whether a drum engine gets the
@@ -46,7 +49,7 @@
  *
  * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
  * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays
- * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,164 of 51,200 bytes at version 10,
+ * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,172 of 51,200 bytes at version 11,
  * 25.3 KB of them the samples.
  *
  * CPU (`opz cycles`, measured on version 10's code; per sound, mean / worst block, at Release 255, the crunch drive,
@@ -58,7 +61,8 @@
  * rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first
  * three. `crashcheck --soak` (1,000,000 random blocks): 0 errors, the costliest render 196 (the hats' and cymbals'
  * rate capped at 1.125 for it: 227 at 2; the open hat forced, 191). TE's drum sampler (sampleplayergain): ~131, 136
- * at most.
+ * at most. Version 11's hardening adds up to 1.4 a sample to a worst block (1.7 in the gate mode), the same bits
+ * (2,275 of 2,275 `opz cycles --quick` hashes: every key, the dynamics, play modes and Attack 255).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -615,6 +619,16 @@ static uint8_t s_choke[16];   /* per track: bumped by every closed hat; an open 
 /* Scratch for one render call: the voice's mono signal at half scale, shared by every voice (the OS renders voices
  * one after the other, and each call writes what it reads). */
 static fract32 s_buf[OPZ_BLOCK_FRAMES];
+
+/* Before render returns: no loop count, pointer or CSYNC left pending (fuse v6's leave(), v11: dev/docs/engines.md,
+ * rule 10, and open-questions.md, Q-buffer). */
+static inline void leave(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("LC1 = %0; P0 = %0; P1 = %0; P2 = %0; I0 = %0; I1 = %0; I2 = %0; I3 = %0; CSYNC;"
+                     :: "d"(0) : "LC1", "P0", "P1", "P2", "I0", "I1", "I2", "I3", "memory");
+#endif
+}
 
 /* The tables made once at load; for size (they run once). */
 static void sd_init(const fract32 *sn);
@@ -2349,8 +2363,9 @@ __attribute__((noinline)) static int32_t cp_model(uint32_t n, int32_t last, int3
 }
 
 
-/* The body's and room's levels (Q15, before their filters' normalisation) at model time m. */
-__attribute__((noinline)) static void cp_levels(int32_t m, int32_t *body, int32_t *room)
+/* The body's and room's levels (Q15, before their filters' normalisation) at model time m. For size, as cp_gates
+ * (three calls a block). */
+__attribute__((noinline)) __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) static void cp_levels(int32_t m, int32_t *body, int32_t *room)
 {
     if (m > 0xffffff) m = 0xffffff;   /* 1.5 s: everything is silent by then */
     int32_t p = m >> 5, i = p >> 8, v;
@@ -2363,7 +2378,7 @@ __attribute__((noinline)) static void cp_levels(int32_t m, int32_t *body, int32_
 }
 
 /* The contour (x 64 x 101: x 3.16 / 2, Q12) every 8 samples from n0, 9 points. */
-__attribute__((noinline)) static void cp_gates(uint32_t n0, int32_t last, int32_t slope, int32_t *xg)
+__attribute__((noinline)) __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) static void cp_gates(uint32_t n0, int32_t last, int32_t slope, int32_t *xg)
 {
     /* past the contour's table from n0 (model time never goes back): 64 at all nine points */
     if (cp_model(n0, last, slope) >= 1408 + (102000 << 2)) {
@@ -3176,7 +3191,7 @@ __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void render(
         /* the voice is over, but its sound ran this block: pos follows it, or a render on a half-written note-on
          * (the OS's task interrupted) would play the hit's first block again on spent states */
         s->pos += OPZ_BLOCK_FRAMES;
-        return;
+        goto done;
     }
 
     /* velocity and accent (0.65 + 0.35 accent x the accent dial: up to +3.7 dB); the level: the track's x the level
@@ -3289,6 +3304,8 @@ __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void render(
     s->gains.l = gl1;
     s->gains.r = gr1;
     s->pos += OPZ_BLOCK_FRAMES;
+done:
+    leave();
 }
 
 OPZ_EXPORTS_INSTRUMENT();

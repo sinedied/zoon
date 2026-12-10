@@ -1,5 +1,6 @@
 # nioh changelog
 
+- **11**: built against the speculative loads that can hang the OP-Z (rule 10). Same sound.
 - **10**: P2's tone, one shelf at 2.4 kHz.
 - **9**: the hats' and cymbals' highs as the original's; a two-flavour tone on P2.
 - **8**: an open hat without the loop's reverb.
