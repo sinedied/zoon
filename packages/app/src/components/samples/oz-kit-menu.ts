@@ -91,7 +91,7 @@ export class OzKitMenu extends LitElement {
       }
       ul {
         margin: 0;
-        padding: var(--s1) 0;
+        padding: 0;
         list-style: none;
         max-height: min(420px, 60dvh);
         overflow: auto;
