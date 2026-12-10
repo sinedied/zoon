@@ -132,7 +132,7 @@ What the OP-Z reads from a pack and what it does with it [code app: `SampleLoade
 | `start`, `end` | int arrays, a position = frame × 2³¹ / 529,200 (`end` exclusive). The region count is `min(len(start), 24)` | key *k* (MIDI 53 + *k* at octave 0) plays region *k*, keys past the count play the last one. Not checked against the audio: `end ≤ start` or past the file plays garbage |
 | `pitch` | 512 a semitone, ±24,576 (±48 st), default 0 | the key's playback rate, with P1 and the octave |
 | `volume` | 0–32,767, **8192 unity**, default 8192 | gain (v/8192)²: 4096 −12 dB, 16,384 +12 dB |
-| `playmode` | byte = (v & 0x7F80) >> 7: under 86 **gate**, 86–170 **trigger**, from 171 **loop** (v < 11,008 / < 21,888 / more). Default 16,384 (trigger) | only on an **editable** pack and when the track's note style is retrig (byte 17 < 64): else the note style rules every key |
+| `playmode` | byte = (v & 0x7F80) >> 7: under 86 **gate**, 86–170 **trigger**, from 171 **loop** (v < 11,008 / < 21,888 / more). Default 16,384 (trigger). In sample mode (shift, red dial) the red encoder lights 500 ms in the mode's colour, gate green, trigger blue, loop lime, and step key 1–3 white [code: `0x8012260e`, LED overlay 13 `0x8003cc58`, colours `0x81015ec0` = palette 1–3 of `0x81015fec`] [proven on a unit, 2026-12-10] | only on an **editable** pack and when the track's note style is retrig (byte 17 < 64): else the note style rules every key |
 | `reverse` | reversed when bit 14 is set (16,384–32,767), default 8192 | always. P2 over half reverses every key |
 | `drum_version` | default 2. Under 3 every pitch is floored to whole semitones | |
 | `editable` | default false, forced true under `samplepacks/user/` (every content-mode import) | gates the per-key play mode |

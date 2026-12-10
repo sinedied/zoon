@@ -25,6 +25,13 @@ OS: uC/OS-III tasks (`main_task`, `sequencer_task`, `filemanager_task`, …), SM
 
 Voice counts are fixed per track (19 per layer, a second layer for live-played notes: [host.md § Voices](host.md#voices-and-note-styles)) [code]. Tracks 0–11 have the 10 slots. What the OS does per block: [host.md § The chain in one block](host.md#the-chain-in-one-block).
 
+## LEDs
+
+The OS sets an LED with one colour byte, `palette << 4 | level` (`0x8003d56e`), from a palette of 16 RGBW entries: `0x81015fec` at full level, `0x81016014` below a quarter, blended between (`0x8003d48a`) [code]. The channel order is R, G, B, W [inferred: the envelope page lights green, the LFO page purple, the play modes as a unit shows them]. Entries in use: 1 green (0, 255, 0), 2 blue (0, 0, 255), 3 lime (58, 240, 0), 4 white (the W channel alone, `0x4f`), 5 (140, 245, 0), 6 (0, 217, 255), 7 purple (127, 0, 255). The four encoders are LEDs `0x28`–`0x2b`, green to red [code].
+
+- **Pages:** `0x811130cc` gives sound 4, envelope 1, lfo 7, mix 5 [code; app `DefaultContext::updateParameterLeds`, which also pulses the red encoder with the LFO on the lfo page].
+- **Sample mode:** the shift page's encoders glow palette 3. Turning the play mode (red dial) shows it for 500 ms: the red encoder gate green, trigger blue, loop lime, and step key 1–3 white (LED overlay 13, `0x8003cc58`, colours `0x81015ec0`) [code, proven on a unit 2026-12-10]. Direction (yellow dial) shows the same way: forward green, reversed blue [code].
+
 ## Storage
 
 NAND (yaffs2, 2,048-byte chunks, 64 per block, 512 MB) [proven, H-U1 stats] plus SPI flash. File-service and content-mode paths are relative to `/yaffs2/user/`.
