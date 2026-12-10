@@ -61,13 +61,14 @@
  * (one calibration: a late unit, the printed BD DECAY pot).
  *
  * CPU (`opz cycles --quick`, the key forced, measured on version 14's code at Release 64, the compressor; per sound,
- * mean / worst block): BD 74/122, the boom 75/124, the reversed kicks 95/128, SD 75/122, toms 72/98, congas 66/118, RS
+ * mean / worst block): BD 74/122, the boom 75/124, the reversed kicks 98/131, SD 75/122, toms 72/98, congas 66/118, RS
  * 107/146, CL 65/114, CP 89/121, MA 78/110, CB 70/108, CY 93/137, OH 80/117, CH 79/114. Attack's upper half: CY
  * 104/128 (swelling in reversed); the loop mode's rolls up to 151 (RS, CY 142), the drive and the clean 808 under
- * these; page +2 (humanize) about 6.5 more in a hit's first block (RS 109/152; its roll, compressed, 158). The random
- * soak's costliest render: 180 (a compressed transient). v14's CSYNCs (drain()) cost 0.1-0.5 a sample. Two loops
- * round by the OS's rounding mode (ASTAT's RND_MOD, which the simulator takes as half to even): the snare's noise
- * filter and the rim's pre-filter decay; every other rounding starts its accumulator at half an LSB and truncates.
+ * these; page +2 (humanize) about 6.5 more in a hit's first block (RS 109/152; its roll, compressed, 159). The random
+ * soak's costliest render: 180 (a compressed transient). v14's CSYNCs (drain()) cost 0.1-0.5 a sample, v16's
+ * -mspecld-anomaly about 0.3 (the reversed kicks 3). Two loops round by the OS's rounding mode (ASTAT's RND_MOD, which
+ * the simulator takes as half to even): the snare's noise filter and the rim's pre-filter decay; every other rounding
+ * starts its accumulator at half an LSB and truncates.
  * Should an OP-Z round otherwise, those two leave the goldens' bits by one LSB at exact halves (-90 dB).
  */
 #include "opz_dsp.h"
@@ -979,6 +980,8 @@ __attribute__((noinline)) static void bd_attack(int32_t n0, uint32_t kp, int32_t
     int16_t m[2 * OPZ_BLOCK_FRAMES + 4];
     int j = n0 < 0 ? -n0 : 0;
     if (j >= OPZ_BLOCK_FRAMES) return;
+    if (n0 >= 32768) return;   /* past the attack at any pitch, and (n0 + j) kp can't wrap (kp <= 2^17): a reversed
+                                * kick's long swell once got the whole attack every 2^32 / kp samples */
     if (kp > 131072u) kp = 131072u;   /* the attack at twice its speed at most: m's span */
     uint32_t q = (uint32_t)(n0 + j) * kp;   /* Q16 */
     int32_t i0 = (int32_t)(q >> 16);
