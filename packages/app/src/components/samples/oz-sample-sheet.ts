@@ -126,7 +126,11 @@ export class OzSampleSheet extends LitElement {
       }
       .tools {
         display: flex;
+        align-items: center;
         gap: 2px;
+      }
+      .save {
+        margin-right: var(--s2);
       }
       .ico {
         display: grid;
@@ -494,6 +498,13 @@ export class OzSampleSheet extends LitElement {
         t
           ? html`${this.#head(t)}
             <span class="tools" slot="tools">
+              <button
+                class="btn small quiet save"
+                title=${s.mode === "drum" ? "the key as it plays, as a plain .aif" : "the synth sample's pack"}
+                @click=${() => void samples.exportOne()}
+              >
+                save .aif
+              </button>
               <button class="ico" aria-label="previous" title="previous" @click=${() => samples.stepSheet(-1)}>${sampleIcons.prev}</button>
               <button class="ico" aria-label="next" title="next" @click=${() => samples.stepSheet(1)}>${sampleIcons.next}</button>
             </span>

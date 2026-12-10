@@ -26,7 +26,8 @@ import "./oz-mini-wave.ts";
 import "./oz-scrub-value.ts";
 
 /** Files the pickers offer. */
-export const SOUND_FILES = "audio/*,.aif,.aiff,.aifc,.wav,.mp3,.flac,.ogg,.m4a";
+/** What the pickers take: sounds, OP-Z packs, and zips of them. */
+export const SOUND_FILES = "audio/*,.aif,.aiff,.aifc,.wav,.mp3,.flac,.ogg,.m4a,.zip";
 
 /** The note a synth sample plays unchanged at: C4. */
 export const ROOT_NOTE = 60;

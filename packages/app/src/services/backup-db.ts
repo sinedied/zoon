@@ -99,6 +99,10 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await done((await tx(META, "readwrite")).put(value, key));
 }
 
+export async function deleteMeta(key: string): Promise<void> {
+  await done((await tx(META, "readwrite")).delete(key));
+}
+
 /** Ask the browser to keep backups even under storage pressure. Safe to call often. */
 export async function requestPersistence(): Promise<boolean> {
   try {

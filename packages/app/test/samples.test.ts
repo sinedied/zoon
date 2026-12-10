@@ -10,11 +10,18 @@ import {
   setSynthLoop,
   updateKey,
 } from "@zoon/core";
-import { describe, expect, it } from "vitest";
+import { unzipSync, zipSync } from "fflate";
+import { describe, expect, it, vi } from "vitest";
 import { drumRate, sampleGain, synthRate } from "../src/audio/sample-audition.ts";
 import { type DecodedSample, mixDown, stemOf } from "../src/audio/sample-decode.ts";
 import { memorySamplesStorage } from "../src/services/samples-db.ts";
-import { SamplesController } from "../src/state/samples.ts";
+import { KIT_LIBRARY_MAX, SamplesController } from "../src/state/samples.ts";
+
+const downloads = vi.hoisted(() => [] as { name: string; data: Uint8Array }[]);
+vi.mock("../src/services/files.ts", () => ({
+  download: (data: Uint8Array, name: string) => downloads.push({ name, data }),
+  pickFiles: async () => [],
+}));
 
 const tone = (frames: number, from = 1) => Int16Array.from({ length: frames }, (_, i) => ((from + i) % 1000) + 1);
 
@@ -30,6 +37,10 @@ function decoder(files: Record<string, Int16Array<ArrayBuffer> | Uint8Array>) {
 }
 
 const file = (name: string) => new File([new Uint8Array(1)], name);
+
+/** A zip of files (their bytes don't matter: the decoder knows them by name). */
+const zipOf = (name: string, entries: string[]) =>
+  new File([zipSync(Object.fromEntries(entries.map((e) => [e, new Uint8Array(1)])))], name);
 
 describe("the samples page", () => {
   it("puts dropped sounds on the keys from the one they land on, as far as the keys go", async () => {
@@ -69,21 +80,117 @@ describe("the samples page", () => {
     expect(c.sourceOf(c.state.kit.keys[0]!)?.name).toBe("hit");
   });
 
-  it("asks before a drum pack replaces a kit with sounds on it", async () => {
+  it("keeps every kit: an opened pack joins them and opens, the kit before stays as it was", async () => {
     const pack = packKit(assignKey(newKit("factory"), 0, newSource("x", tone(500))));
     const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(300), "kit.aif": pack }), 0);
     await c.init();
     await c.dropOnKey(0, [file("a.wav")]);
-    c.renameKit("mine");
+    await c.renameKit("mine");
+    const mine = c.state.kitId;
     await c.dropOnKey(5, [file("kit.aif")]);
-    expect(c.state.kit.name).toBe("mine");
-    expect(c.state.pendingKit?.name).toBe("factory");
-    c.dismissPendingKit();
-    expect(c.state.kit.name).toBe("mine");
-    await c.open([file("kit.aif")]);
-    c.acceptPendingKit();
     expect(c.state.kit.name).toBe("factory");
-    expect(c.state.pendingKit).toBeNull();
+    expect(c.state.kits.map((e) => [e.name, e.keys])).toEqual([
+      ["mine", 1],
+      ["factory", 1],
+    ]);
+    await c.openKit(mine);
+    expect(c.state.kit.name).toBe("mine");
+    expect(c.sourceOf(c.state.kit.keys[0]!)?.pcm).toEqual(tone(300));
+  });
+
+  it("makes, copies and deletes kits, undo putting one back; an empty kit goes once another opens", async () => {
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(300) }), 0);
+    await c.init();
+    const first = c.state.kitId;
+    await c.newKit();
+    expect(c.state.kitId).toBe(first);
+    await c.dropOnKey(0, [file("a.wav")]);
+    await c.newKit();
+    expect(c.state.kits.map((e) => e.name)).toEqual(["kit", "kit 2"]);
+    await c.openKit(first);
+    // the empty "kit 2" is gone
+    expect(c.state.kits.map((e) => e.name)).toEqual(["kit"]);
+    await c.duplicateKit();
+    expect(c.state.kit.name).toBe("kit copy");
+    expect([c.state.kit.keys[0] !== null, c.state.kits.length]).toEqual([true, 2]);
+    await c.deleteKit(c.state.kitId);
+    expect(c.state.kitId).toBe(first);
+    expect(c.state.message).toMatchObject({ text: 'Deleted the kit "kit copy".', undo: true });
+    await c.undoDelete();
+    expect(c.state.kit.name).toBe("kit copy");
+    expect(c.state.kits).toHaveLength(2);
+  });
+
+  it("keeps 20 kits at most", async () => {
+    const pack = packKit(assignKey(newKit("k"), 0, newSource("x", tone(500))));
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "k.aif": pack }), 0);
+    await c.init();
+    await c.open(Array.from({ length: KIT_LIBRARY_MAX + 2 }, () => file("k.aif")));
+    // the empty kit it started with made room for one
+    expect(c.state.kits).toHaveLength(KIT_LIBRARY_MAX);
+    expect(c.state.message?.text).toMatch(/keeps 20 kits: 2 of the 22 were left out/);
+    await c.newKit();
+    expect(c.state.kits).toHaveLength(KIT_LIBRARY_MAX);
+    expect(c.state.message?.text).toMatch(/delete one to make room/);
+  });
+
+  it("opens a zip: its kits and synth samples join theirs, its sounds make a kit in name order", async () => {
+    const kit = packKit(assignKey(newKit("909"), 0, newSource("x", tone(500))));
+    const pad = packSynth(newSynthSample("pad", tone(4000)));
+    const sounds = { "kick 10.wav": tone(110), "kick 2.wav": tone(120), "snare.wav": tone(130) };
+    const c = new SamplesController(memorySamplesStorage(), decoder({ ...sounds, "909.aif": kit, "pad.aif": pad }), 0);
+    await c.init();
+    await c.open([
+      zipOf("drums.zip", [
+        "drums/kick 10.wav",
+        "drums/snare.wav",
+        "__MACOSX/._snare.wav",
+        "drums/kick 2.wav",
+        "readme.txt",
+      ]),
+    ]);
+    expect(c.state.kit.name).toBe("drums");
+    expect(c.state.kit.keys.slice(0, 4).map((k) => k && keyName(c.state.kit, k))).toEqual([
+      "kick 2",
+      "kick 10",
+      "snare",
+      null,
+    ]);
+    await c.open([zipOf("packs.zip", ["909.aif", "pad.aif"])]);
+    expect(c.state.kits.map((e) => e.name)).toEqual(["drums", "909"]);
+    expect(c.state.synths.map((s) => s.name)).toEqual(["pad"]);
+    c.setMode("synth");
+    await c.open([zipOf("one shots.zip", Object.keys(sounds))]);
+    expect(c.state.synths.map((s) => s.name)).toEqual(["pad", "kick 2", "kick 10", "snare"]);
+  });
+
+  it("saves one key as it plays, one synth sample as its pack, and every kit in a zip", async () => {
+    const render = vi.fn(async (_pcm: Int16Array, key: { start: number; end: number }) =>
+      Int16Array.from([key.start, key.end]),
+    );
+    const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(700) }), 0, render);
+    await c.init();
+    await c.dropOnKey(0, [file("a.wav")]);
+    c.updateKey(0, { start: 100, end: 300, name: "kick: big" });
+    await c.exportOne();
+    expect(render).toHaveBeenCalledWith(expect.any(Int16Array), expect.objectContaining({ start: 100, end: 300 }));
+    const one = decodeAiff(downloads.at(-1)!.data);
+    expect([downloads.at(-1)!.name, one.op1, one.channels[0]!.length]).toEqual(["kick- big.aif", null, 2]);
+    await c.newKit();
+    await c.dropOnKey(0, [file("a.wav")]);
+    await c.renameKit("second");
+    await c.exportKits();
+    const zip = unzipSync(downloads.at(-1)!.data);
+    expect(downloads.at(-1)!.name).toBe("kits (2).zip");
+    expect(
+      Object.keys(zip)
+        .map((n) => n.replace(/-[0-9a-f]{6}\.aif$/, ""))
+        .sort(),
+    ).toEqual(["kit", "second"]);
+    c.setMode("synth");
+    await c.addSynths([file("a.wav")]);
+    await c.exportOne();
+    expect(downloads.at(-1)!.name).toMatch(/^a-[0-9a-f]{6}\.aif$/);
   });
 
   it("says which file it can't read and keeps the others", async () => {
@@ -110,22 +217,30 @@ describe("the samples page", () => {
     expect(again.sourceOf(again.state.kit.keys[0]!)?.pcm).toEqual(tone(700));
   });
 
-  it("never saves before the saved work was read back", async () => {
+  it("never saves before the saved work was read back, and takes an older save's one kit into the library", async () => {
     let finish: () => void = () => undefined;
     const saved = { mode: "synth" as const, kit: newKit("saved"), key: 0, synths: [], synth: null };
     const storage = memorySamplesStorage(saved);
     const slow = {
       load: () => new Promise<typeof saved>((resolve) => (finish = () => resolve(saved))),
       save: storage.save.bind(storage),
+      loadKit: storage.loadKit.bind(storage),
+      saveKit: storage.saveKit.bind(storage),
+      deleteKit: storage.deleteKit.bind(storage),
     };
     const c = new SamplesController(slow, decoder({}), 0);
     const init = c.init();
     c.setMode("drum");
     await c.flush();
-    expect(storage.work?.kit.name).toBe("saved");
+    expect(storage.work?.kit?.name).toBe("saved");
     finish();
     await init;
     expect(c.state.kit.name).toBe("saved");
+    expect(c.state.kits.map((e) => e.name)).toEqual(["saved"]);
+    await c.flush();
+    const again = new SamplesController(storage, decoder({}), 0);
+    await again.init();
+    expect([again.state.kitId, again.state.kit.name]).toEqual([c.state.kitId, "saved"]);
   });
 
   it("names a pack after it with its checksum, and refuses an empty one in words", async () => {

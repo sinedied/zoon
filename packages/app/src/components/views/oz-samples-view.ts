@@ -5,6 +5,7 @@ import { type PackOut, samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { SOUND_FILES } from "../samples/oz-sample-list.ts";
+import "../samples/oz-kit-menu.ts";
 import "../samples/oz-sample-list.ts";
 import "../samples/oz-sample-sheet.ts";
 import "../samples/oz-write-sheet.ts";
@@ -19,9 +20,10 @@ const PACK_OVERHEAD = 1600;
 const WRITE_TO_OPZ = false;
 
 /**
- * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is one kit of 24 keys, synth mode up to
- * 40 synth samples, as rows with every setting on them and the editor sheet for precise edits. The pack line: the
- * kit's name, how full it is, import, save. Files dropped anywhere on the page open there.
+ * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is a kit of 24 keys (the kits this
+ * browser keeps under its name), synth mode up to 40 synth samples, as rows with every setting on them and the editor
+ * sheet for precise edits. The pack line: the kit's name, how full it is, import, save. Files dropped anywhere on the
+ * page open there.
  */
 export class OzSamplesView extends LitElement {
   static properties = {
@@ -70,27 +72,12 @@ export class OzSamplesView extends LitElement {
         border-bottom: 1px solid var(--rule-strong);
       }
       .name {
-        min-width: 0;
-        width: 16ch;
-        padding: 2px 0;
-        border: 0;
-        border-bottom: 1px solid transparent;
-        background: transparent;
-        color: var(--ink);
-        font: inherit;
         font-stretch: 87.5%;
         font-weight: 700;
         font-size: var(--text-xl);
       }
-      .name:hover {
-        border-bottom-color: var(--rule);
-      }
-      .name:focus {
-        outline: none;
-        border-bottom-color: var(--rule-strong);
-      }
-      span.name {
-        width: auto;
+      oz-kit-menu {
+        max-width: 24ch;
       }
       .meter {
         display: flex;
@@ -234,20 +221,11 @@ export class OzSamplesView extends LitElement {
   #message() {
     const s = this.#state.value;
     if (s.busy) return html`<p class="note" role="status">${s.busy}…</p>`;
-    if (s.pendingKit) {
-      return html`<div class="message" role="alert">
-        <p class="note warn">
-          Open the kit "${s.pendingKit.name}" in place of "${s.kit.name}"? The keys of "${s.kit.name}" are lost unless
-          it is saved first.
-        </p>
-        <button class="btn small danger primary" @click=${() => samples.acceptPendingKit()}>replace the kit</button>
-        <button class="btn small quiet" @click=${() => samples.dismissPendingKit()}>keep mine</button>
-      </div>`;
-    }
     const m = s.message;
     if (!m) return nothing;
     return html`<div class="message" role=${m.tone === "error" ? "alert" : "status"}>
       <p class="note ${m.tone === "error" ? "error" : m.tone === "warn" ? "warn" : ""}">${m.text}</p>
+      ${m.undo ? html`<button class="btn small" @click=${() => samples.undoDelete()}>undo</button>` : nothing}
       <button class="btn quiet x" aria-label="dismiss" @click=${() => samples.dismissMessage()}>
         <svg width="14" height="14" viewBox="0 0 18 18" aria-hidden="true">
           <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
@@ -277,17 +255,7 @@ export class OzSamplesView extends LitElement {
       <div class="pack" role="toolbar" aria-label=${drum ? "the kit" : "synth samples"}>
         ${
           drum
-            ? html`<input
-              class="name"
-              aria-label="kit name"
-              maxlength="31"
-              .value=${s.kit.name}
-              @keydown=${(e: KeyboardEvent) => {
-                e.stopPropagation();
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-              @change=${(e: Event) => samples.renameKit((e.target as HTMLInputElement).value.trim() || "kit")}
-            />`
+            ? html`<oz-kit-menu></oz-kit-menu>`
             : html`<span class="name">${s.synths.length === 1 ? "1 sample" : `${s.synths.length} samples`}</span>`
         }
         ${this.#meter()}
