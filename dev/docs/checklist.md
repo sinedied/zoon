@@ -14,9 +14,9 @@ Before any check: TE's app closed, a fresh backup, a disposable project (never t
 
 ## Samples
 
-The samples page (dev server, `#/samples`) writes the packs: [content.md § Pack format](content.md#pack-format).
+The samples page (dev server, `#/samples`) saves the packs, to copy into a slot folder in content mode: [content.md § Pack format](content.md#pack-format).
 
-- [ ] **A zoon drum kit** written to a drum slot folder imports on eject and plays every key with its region, pitch, gain and direction, and its play mode with the track's note style on retrig.
+- [ ] **A zoon drum kit** written to a drum slot folder imports on eject and plays every key with its region, pitch, gain and direction, and its play mode with the track's note style on retrig. Its `zoon_*` keys change nothing.
 - [ ] **A zoon synth sample** written to a synth slot folder: its pitch matches its root, its loop holds while the key is held and lets go to the end on release.
 - [ ] A changed pack dropped under a name the OP-Z already has is assigned as it was, not imported (zoon's names carry the pack's CRC to avoid it).
 - [ ] A 48 kHz WAV dropped in content mode plays 1.47 semitones flat (the import doesn't resample it).
