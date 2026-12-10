@@ -23,8 +23,8 @@
  * about -1 dBFS. The drive comes before the envelope: velocity, the envelope and level change its loudness, not its
  * grit. There is no oversampling: high driven notes alias.
  *
- * CPU (`opz cycles`, measured on version 7's code, chord C3-E4): 124 cycles per sample per voice, 140 under the drive;
- * worst block 182 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the
+ * CPU (`opz cycles`, measured on version 8's code, chord C3-E4): 126 cycles per sample per voice, 142 under the drive;
+ * worst block 184 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the
  * fixed part: the high-pass, the envelope and the output gains. Each saw is a branch-free naive pass (two saws per
  * loop) plus a PolyBLEP correction on the two samples around each wrap, found per block, never per sample: the cost
  * grows with the wraps, so the side saws fade out above 5.5 kHz (2.75 kHz under the drive) and every saw is silent
@@ -346,8 +346,11 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
                                params[OPZ_P_RELEASE]);
 
     /* ---- per block: the knobs, the increments ------------------------------------------------------------------ */
-    /* pitch at the middle of the block (a glide moves in 1.5 ms steps), held below Nyquist */
-    uint32_t inc = pitch + (uint32_t)(pitchSlope * (OPZ_BLOCK_FRAMES / 2));
+    /* pitch at the middle of the block (a glide moves in 1.5 ms steps), held below Nyquist; a slope that would carry it
+     * past 0 or 2^32 (never the OS's: its pitches stay under 2^31) leaves the block's own pitch */
+    int32_t half = pitchSlope * (OPZ_BLOCK_FRAMES / 2);
+    uint32_t inc = pitch + (uint32_t)half;
+    if (half < 0 ? inc > pitch : inc < pitch) inc = pitch;
     if (inc > 0x7fffffffu) inc = 0x7fffffffu;
 
     /* P1 -> detune: d = x + curve (x^3 - x), then the outer pair's offset in octaves (Q16); x rises over the knob's
@@ -438,16 +441,13 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
      * gain */
     fract32 gain = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), opz_key_gain(inc));
     gain = opz_shl_q31(opz_mul_q31(gain, OUT_BOOST), 1);
-    if (!s->gains.started) {
+    /* the drive's make-up in the output gains, which jump to it at a note's start and when the drive switches (a ramp
+     * would let the clipped mix through loud) */
+    if (drive) gain = opz_shl_q31(opz_mul_q31(gain, DRIVE_POST), 1);
+    if (!s->gains.started || drive != s->driven) {
         s->gains.l = gain;
         s->gains.r = gain;
         s->gains.started = 1;
-    }
-    /* the drive's make-up in the output gains, which jump with it (a ramp would let the clipped mix through loud) */
-    if (drive) gain = opz_shl_q31(opz_mul_q31(gain, DRIVE_POST), 1);
-    if (drive != s->driven) {
-        s->gains.l = gain;
-        s->gains.r = gain;
         s->driven = drive;
     }
     fract32 dl = opz_sub_q31(gain, s->gains.l) >> 8, dr = opz_sub_q31(gain, s->gains.r) >> 8;
