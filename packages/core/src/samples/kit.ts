@@ -16,11 +16,23 @@ import {
   drumMetaJson,
   MIN_REGION_FRAMES,
   Op1MetaError,
+  PITCH_MAX,
+  PITCH_PER_SEMITONE,
   type PlayMode,
   parseOp1Meta,
   VOLUME_UNITY,
   type ZoonKitMeta,
 } from "./op1.ts";
+import {
+  clampProcess,
+  isProcessed,
+  lofiFactor,
+  lofiSemitones,
+  type ProcessSettings,
+  processOf,
+  renderedFrames,
+  renderStretch,
+} from "./process.ts";
 
 /** Mono 16-bit audio at 44,100 Hz, with the name it came in with. */
 export interface SampleSource {
@@ -40,7 +52,12 @@ export interface DrumKey {
   volume: number;
   playmode: PlayMode;
   reverse: boolean;
+  /** How it is processed when played and packed (none when absent): the source is never changed. */
+  proc?: ProcessSettings;
 }
+
+/** A change to a key: its region, settings and processing (merged into what it has). */
+export type DrumKeyPatch = Partial<Omit<DrumKey, "source" | "proc">> & { proc?: Partial<ProcessSettings> };
 
 export interface DrumKit {
   name: string;
@@ -98,11 +115,14 @@ function checkKey(index: number): void {
   }
 }
 
-/** A region kept inside its source and at least `MIN_REGION_FRAMES` long where the source allows. */
-function clampRegion(start: number, end: number, length: number): { start: number; end: number } {
+/**
+ * A region kept inside its source and at least `MIN_REGION_FRAMES` long where the source allows, at most 12 s once
+ * packed (`scale`: lo-fi keeps one frame in 2 or 4).
+ */
+function clampRegion(start: number, end: number, length: number, scale = 1): { start: number; end: number } {
   const min = Math.min(MIN_REGION_FRAMES, length);
   const s = Math.max(0, Math.min(Math.round(start), length - min));
-  const e = Math.max(s + min, Math.min(Math.round(end), length, s + DRUM_MAX_FRAMES));
+  const e = Math.max(s + min, Math.min(Math.round(end), length, s + DRUM_MAX_FRAMES * scale));
   return { start: s, end: e };
 }
 
@@ -143,19 +163,51 @@ export function splitAcrossKeys(kit: DrumKit, src: SampleSource): DrumKit {
   return pruned({ ...withSource(kit, src), keys });
 }
 
-/** Change a key's region or settings, kept inside its source and the OP-Z's ranges. */
-export function updateKey(kit: DrumKit, index: number, patch: Partial<Omit<DrumKey, "source">>): DrumKit {
+/** The lowest pitch a key can take: lo-fi spends some of the OP-Z's range on its compensation. */
+export function keyPitchMin(lofi: ProcessSettings["lofi"]): number {
+  return -PITCH_MAX + lofiSemitones(lofi) * PITCH_PER_SEMITONE;
+}
+
+/**
+ * Slices of a source onto keys from `index`, one each as far as the keys go: slice n plays from its point to the next
+ * (the last to the source's end), named "<source> n", with fresh settings. The keys share the source.
+ */
+export function sliceOntoKeys(kit: DrumKit, index: number, src: SampleSource, points: readonly number[]): DrumKit {
+  checkKey(index);
+  const length = src.pcm.length;
+  const starts = [...new Set(points.map((p) => Math.round(p)).filter((p) => p >= 0 && p < length))].sort(
+    (a, b) => a - b,
+  );
+  const next = withSource(kit, src);
+  const keys = [...next.keys];
+  starts.slice(0, DRUM_KEY_COUNT - index).forEach((start, i) => {
+    keys[index + i] = {
+      source: src.id,
+      name: `${src.name} ${i + 1}`,
+      ...clampRegion(start, starts[i + 1] ?? length, length),
+      ...DEFAULT_KEY_SETTINGS,
+    };
+  });
+  return pruned({ ...next, keys });
+}
+
+/** Change a key's region, settings or processing, kept inside its source and the OP-Z's ranges. */
+export function updateKey(kit: DrumKit, index: number, patch: DrumKeyPatch): DrumKit {
   checkKey(index);
   const key = kit.keys[index];
   if (!key) return kit;
   const src = source(kit, key.source);
   if (!src) return kit;
-  const merged = { ...key, ...patch };
+  const { proc: procPatch, ...rest } = patch;
+  const merged = { ...key, ...rest };
+  const proc = clampProcess({ ...processOf(key), ...procPatch });
+  const { proc: _old, ...plain } = merged;
   const next: DrumKey = {
-    ...merged,
-    ...clampRegion(merged.start, merged.end, src.pcm.length),
-    pitch: clampPitch(merged.pitch),
+    ...plain,
+    ...clampRegion(merged.start, merged.end, src.pcm.length, lofiFactor(proc.lofi)),
+    pitch: Math.max(keyPitchMin(proc.lofi), clampPitch(merged.pitch)),
     volume: clampVolume(merged.volume),
+    ...(isProcessed(proc) ? { proc } : {}),
   };
   const keys = [...kit.keys];
   keys[index] = next;
@@ -206,12 +258,16 @@ export function renameKit(kit: DrumKit, name: string): DrumKit {
   return { ...kit, name };
 }
 
-/** A stretch of a source copied into the pack at `at`. */
+/** A stretch of a source copied into the pack at `at`, or a processed key's (`key`) rendered there. */
 export interface KitSegment {
   source: string;
   start: number;
   end: number;
   at: number;
+  /** The processed key it is rendered for (its own stretch), absent for a shared one. */
+  key?: number;
+  /** Frames it takes in the pack (`end − start`, less under lo-fi). */
+  frames: number;
 }
 
 export interface KitLayout {
@@ -224,38 +280,52 @@ export interface KitLayout {
   silence: number;
 }
 
-/** How the kit packs: each source's used ranges merged where they overlap or touch, in source order. */
+/**
+ * How the kit packs: each source's stretches its plain keys use merged where they overlap or touch, in source order,
+ * then each processed key's own rendered stretch.
+ */
 export function layoutKit(kit: DrumKit): KitLayout {
   const segments: KitSegment[] = [];
   let at = 0;
+  const plain = (k: DrumKey | null): k is DrumKey => !!k && !isProcessed(processOf(k));
   for (const src of kit.sources) {
     const ranges = kit.keys
-      .flatMap((k) => (k && k.source === src.id ? [[k.start, k.end] as const] : []))
+      .flatMap((k) => (plain(k) && k.source === src.id ? [[k.start, k.end] as const] : []))
       .sort((a, b) => a[0] - b[0]);
     let current: KitSegment | null = null;
     for (const [s, e] of ranges) {
-      if (current && s <= current.end) current.end = Math.max(current.end, e);
-      else {
-        if (current) at += current.end - current.start;
-        current = { source: src.id, start: s, end: e, at };
+      if (current && s <= current.end) {
+        current.end = Math.max(current.end, e);
+        current.frames = current.end - current.start;
+      } else {
+        if (current) at += current.frames;
+        current = { source: src.id, start: s, end: e, at, frames: e - s };
         segments.push(current);
       }
     }
-    if (current) at += current.end - current.start;
+    if (current) at += current.frames;
   }
+  kit.keys.forEach((k, i) => {
+    if (!k || !isProcessed(processOf(k))) return;
+    const frames = renderedFrames(k.end - k.start, processOf(k));
+    segments.push({ source: k.source, start: k.start, end: k.end, at, key: i, frames });
+    at += frames;
+  });
   const silence = kit.keys.some((k) => k === null) ? MIN_REGION_FRAMES : 0;
-  const regions = kit.keys.map((k): DrumRegion => {
+  const regions = kit.keys.map((k, i): DrumRegion => {
     if (!k) return { start: at, end: at + silence, ...DEFAULT_KEY_SETTINGS };
-    const seg = segments.find((g) => g.source === k.source && k.start >= g.start && k.end <= g.end)!;
+    const settings = { pitch: k.pitch, volume: k.volume, playmode: k.playmode, reverse: k.reverse };
+    const own = segments.find((g) => g.key === i);
+    if (own) {
+      // lo-fi plays its slower copy back down to pitch
+      const pitch = clampPitch(k.pitch - lofiSemitones(processOf(k).lofi) * PITCH_PER_SEMITONE);
+      return { start: own.at, end: own.at + own.frames, ...settings, pitch };
+    }
+    const seg = segments.find(
+      (g) => g.key === undefined && g.source === k.source && k.start >= g.start && k.end <= g.end,
+    )!;
     const start = seg.at + k.start - seg.start;
-    return {
-      start,
-      end: start + k.end - k.start,
-      pitch: k.pitch,
-      volume: k.volume,
-      playmode: k.playmode,
-      reverse: k.reverse,
-    };
+    return { start, end: start + k.end - k.start, ...settings };
   });
   return { segments, regions, frames: at + silence, silence };
 }
@@ -279,20 +349,38 @@ export function packKit(kit: DrumKit): Uint8Array {
     );
   }
   const pcm = new Int16Array(layout.frames);
-  for (const g of layout.segments) pcm.set(source(kit, g.source)!.pcm.subarray(g.start, g.end), g.at);
+  for (const g of layout.segments) {
+    const audio = source(kit, g.source)!.pcm;
+    const key = g.key === undefined ? null : kit.keys[g.key]!;
+    pcm.set(key ? renderKey(audio, key).pcm : audio.subarray(g.start, g.end), g.at);
+  }
   return encodeOpzAiff(
     pcm,
     drumMetaJson({ type: "drum", name: kit.name, regions: layout.regions, zoon: zoonMeta(kit, layout) }),
   );
 }
 
-/** Where each source sits in the pack (its segments follow each other) and the names of the sources and keys. */
+/**
+ * Where each sound sits in the pack and the names of the sounds and keys: each source (its segments follow each
+ * other), then each processed key's rendered stretch, a sound of its own named after the key.
+ */
 function zoonMeta(kit: DrumKit, layout: KitLayout): ZoonKitMeta {
-  const placed = kit.sources.filter((src) => layout.segments.some((g) => g.source === src.id));
-  const bounds = placed.map((src) => layout.segments.find((g) => g.source === src.id)!.at);
+  const shared = layout.segments.filter((g) => g.key === undefined);
+  const placed = kit.sources.filter((src) => shared.some((g) => g.source === src.id));
+  const own = layout.segments.filter((g) => g.key !== undefined);
+  const bounds = [...placed.map((src) => shared.find((g) => g.source === src.id)!.at), ...own.map((g) => g.at)];
   bounds.push(layout.frames - layout.silence);
-  const names = kit.keys.map((k) => (k?.name && k.name !== source(kit, k.source)?.name ? k.name : ""));
-  return { sounds: placed.map((src) => src.name), bounds, names };
+  const sounds = [...placed.map((src) => src.name), ...own.map((g) => keyName(kit, kit.keys[g.key!]!))];
+  const names = kit.keys.map((k, i) => {
+    if (!k || own.some((g) => g.key === i)) return "";
+    return k.name && k.name !== source(kit, k.source)?.name ? k.name : "";
+  });
+  return { sounds, bounds, names };
+}
+
+/** A key's stretch rendered with its processing, as packed and heard. */
+export function renderKey(pcm: Int16Array, key: DrumKey) {
+  return renderStretch({ pcm, start: key.start, end: key.end }, processOf(key));
 }
 
 function silent(pcm: Int16Array, start: number, end: number): boolean {

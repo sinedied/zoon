@@ -6,6 +6,7 @@
 
 import { type AiffFile, encodeOpzAiff, toInt16 } from "./aiff.ts";
 import {
+  BASE_FREQ_MAX,
   clampBaseFreq,
   clampVolume,
   DEFAULT_BASE_FREQ,
@@ -16,6 +17,16 @@ import {
   synthMetaJson,
   VOLUME_UNITY,
 } from "./op1.ts";
+import {
+  clampProcess,
+  isProcessed,
+  type LoFi,
+  lofiFactor,
+  type ProcessSettings,
+  processOf,
+  renderedFrames,
+  renderStretch,
+} from "./process.ts";
 
 /** Synth samples a list holds: the 10 slots of the 4 synth tracks. */
 export const SYNTH_LIST_MAX = 40;
@@ -43,9 +54,19 @@ export interface SynthSample {
   reverse: boolean;
   /** The frequency the sample plays at unchanged (its root): C4 by default. */
   baseFreq: number;
+  /** How it is processed when played and packed (none when absent): the audio is never changed. */
+  proc?: ProcessSettings;
 }
 
-export type SynthSettings = Omit<SynthSample, "id" | "name" | "pcm">;
+export type SynthSettings = Omit<SynthSample, "id" | "name" | "pcm" | "proc">;
+
+/** A change to a sample: its points, settings, name and processing (merged into what it has). */
+export type SynthPatch = Partial<SynthSettings & { name: string }> & { proc?: Partial<ProcessSettings> };
+
+/** Whether lo-fi fits a root: the OP-Z's root plays it back down, and stops at C8. */
+export function lofiFitsRoot(baseFreq: number, lofi: LoFi): boolean {
+  return baseFreq * lofiFactor(lofi) <= BASE_FREQ_MAX + 1e-6;
+}
 
 let counter = 0;
 
@@ -83,11 +104,18 @@ export function synthLoops(s: Pick<SynthSample, "loopIn" | "loopOut" | "end">): 
   return s.loopIn < s.loopOut && s.loopOut < s.end;
 }
 
-/** Points kept in order inside the audio: start + 64 frames ≤ end ≤ start + 6 s, loop in and out between them. */
+/**
+ * Points kept in order inside the audio: start + 64 frames ≤ end ≤ start + 6 s once packed (lo-fi keeps one frame in
+ * 2 or 4), loop in and out between them. The root stays where lo-fi can still play it back down.
+ */
 function clamped(s: SynthSample): SynthSample {
   const length = s.pcm.length;
+  const scale = lofiFactor(processOf(s).lofi);
   const start = Math.max(0, Math.min(Math.round(s.start), length - MIN_REGION_FRAMES));
-  const end = Math.max(start + MIN_REGION_FRAMES, Math.min(Math.round(s.end), length, start + SYNTH_MAX_FRAMES));
+  const end = Math.max(
+    start + MIN_REGION_FRAMES,
+    Math.min(Math.round(s.end), length, start + SYNTH_MAX_FRAMES * scale),
+  );
   const loopIn = Math.max(start, Math.min(Math.round(s.loopIn), end));
   const loopOut = Math.max(loopIn, Math.min(Math.round(s.loopOut), end));
   return {
@@ -97,13 +125,21 @@ function clamped(s: SynthSample): SynthSample {
     loopIn,
     loopOut,
     volume: clampVolume(s.volume),
-    baseFreq: clampBaseFreq(s.baseFreq),
+    baseFreq: Math.min(clampBaseFreq(s.baseFreq), BASE_FREQ_MAX / scale),
   };
 }
 
-/** Change its points or settings, kept in order. A sample that doesn't loop keeps not looping when its end moves. */
-export function updateSynth(s: SynthSample, patch: Partial<SynthSettings & { name: string }>): SynthSample {
-  const next = clamped({ ...s, ...patch });
+/**
+ * Change its points, settings or processing, kept in order. A sample that doesn't loop keeps not looping when its end
+ * moves. Lo-fi its root can't take is left as it was.
+ */
+export function updateSynth(s: SynthSample, patch: SynthPatch): SynthSample {
+  const { proc: procPatch, ...rest } = patch;
+  let proc = clampProcess({ ...processOf(s), ...procPatch });
+  if (!lofiFitsRoot(rest.baseFreq ?? s.baseFreq, proc.lofi)) proc = { ...proc, lofi: processOf(s).lofi };
+  const { proc: _old, ...plain } = s;
+  const points = clamped({ ...plain, ...rest, proc });
+  const next = isProcessed(proc, synthLoops(points)) ? points : clamped({ ...plain, ...rest });
   if (synthLoops(s) || patch.loopIn !== undefined || patch.loopOut !== undefined) return next;
   return { ...next, loopOut: next.end };
 }
@@ -115,25 +151,36 @@ export function setSynthLoop(s: SynthSample, on: boolean): SynthSample {
   return clamped({ ...s, loopIn: s.start + Math.floor((s.end - s.start) / 2), loopOut: s.end - 1 });
 }
 
-/** Frames the pack holds: start to end. */
+/** Frames the pack holds: start to end, less under lo-fi. */
 export function synthFrames(s: SynthSample): number {
-  return s.end - s.start;
+  return renderedFrames(s.end - s.start, processOf(s));
 }
 
-/** The sample as an OP-Z synth pack: start to end only, its points rebased. */
+/** The stretch from start to end rendered with its processing, as packed and heard. */
+export function renderSynth(s: SynthSample) {
+  return renderStretch(
+    { pcm: s.pcm, start: s.start, end: s.end, loop: synthLoops(s) ? { loopIn: s.loopIn, loopOut: s.loopOut } : null },
+    processOf(s),
+  );
+}
+
+/** The sample as an OP-Z synth pack: start to end only, rendered, its points rebased (and lo-fi's root raised). */
 export function packSynth(s: SynthSample): Uint8Array {
   const c = clamped(s);
-  const pcm = c.pcm.slice(c.start, c.end);
+  const { pcm, scale } = renderSynth(c);
+  const at = (f: number) => Math.min(pcm.length, Math.round((f - c.start) / scale));
+  const loops = synthLoops(c);
   const json = synthMetaJson({
     type: "sampler",
     name: c.name,
     start: 0,
     end: pcm.length,
-    loopIn: c.loopIn - c.start,
-    loopOut: c.loopOut - c.start,
+    loopIn: at(c.loopIn),
+    // a loop out on the end stays there, so a sample that doesn't loop keeps not looping
+    loopOut: loops ? Math.min(at(c.loopOut), pcm.length - 1) : pcm.length,
     volume: c.volume,
     reverse: c.reverse,
-    baseFreq: c.baseFreq,
+    baseFreq: c.baseFreq * scale,
   });
   return encodeOpzAiff(pcm, json);
 }
