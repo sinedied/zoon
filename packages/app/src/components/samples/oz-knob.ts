@@ -68,6 +68,10 @@ export class OzKnob extends LitElement {
         touch-action: none;
         border-radius: 50%;
       }
+      /* WebKit rings any focused SVG element in blue, a mouse press too: only the keyboard's ring shows */
+      svg:focus {
+        outline: none;
+      }
       svg:focus-visible {
         outline: 2px solid var(--focus);
         outline-offset: 2px;
