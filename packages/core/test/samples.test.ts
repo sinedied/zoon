@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { demoState, userSamplePlugId } from "../src/fake/demo.ts";
 import { FakeDisk } from "../src/fake/disk.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
-import { decodeAiff, encodeOpzAiff, isAiff } from "../src/samples/aiff.ts";
+import { decodeAiff, encodeOpzAiff, isAiff, toInt16 } from "../src/samples/aiff.ts";
 import {
   diskSampleName,
   planDiskSample,
@@ -16,6 +16,7 @@ import {
   clearKey,
   copyKey,
   KitError,
+  keyName,
   kitFrames,
   layoutKit,
   moveKey,
@@ -30,6 +31,7 @@ import {
 import {
   DRUM_KEY_COUNT,
   DRUM_MAX_FRAMES,
+  DRUM_META_MAX,
   drumRegion,
   drumRegionFrames,
   isReversed,
@@ -278,20 +280,80 @@ describe("a drum kit", () => {
     expect(back.name).toBe("my kit");
     expect(back.keys[1]).toBeNull();
     expect(back.keys.filter(Boolean)).toHaveLength(2);
+    // its sounds again, the snare as much of it as the kit used
+    expect(back.sources.map((s) => [s.name, s.pcm.length])).toEqual([
+      ["kick", 3000],
+      ["snare", 1000],
+    ]);
     const k0 = back.keys[0]!;
     const k2 = back.keys[2]!;
-    expect([k0.start, k0.end, k0.playmode, k0.reverse]).toEqual([0, 3000, "trigger", false]);
+    expect([k0.start, k0.end, k0.playmode, k0.reverse, k0.name]).toEqual([0, 3000, "trigger", false, undefined]);
     expect([k2.start, k2.end, k2.pitch, k2.volume, k2.playmode, k2.reverse]).toEqual([
-      3000,
-      4000,
+      0,
+      1000,
       1024,
       4096,
       "loop",
       true,
     ]);
-    const pcm = back.sources[0]!.pcm;
+    const pcm = back.sources.find((s) => s.id === k2.source)!.pcm;
     expect(pcm[k2.start]).toBe(snare.pcm[500]);
     expect(pcm[k2.end - 1]).toBe(snare.pcm[1499]);
+  });
+
+  it("names its sounds and keys in the pack, in keys the OP-Z doesn't read", () => {
+    let kit = splitAcrossKeys(newKit(), newSource("break", ramp(16_000)));
+    kit = assignKey(kit, 3, newSource("kick", ramp(500)));
+    kit = updateKey(kit, 5, { name: "ghost snare" });
+    const file = decodeAiff(packKit(kit));
+    const json = JSON.parse(file.op1!);
+    expect(json.zoon_sounds).toEqual(["break", "kick"]);
+    expect(json.zoon_bounds).toEqual([0, 16_000, 16_500]);
+    expect(json.zoon_names.slice(0, 6)).toEqual(["break 1", "break 2", "break 3", "", "break 5", "ghost snare"]);
+    const back = unpackKit(file, "x");
+    expect(back.sources.map((s) => s.name)).toEqual(["break", "kick"]);
+    expect(back.keys.slice(2, 6).map((k) => k && keyName(back, k))).toEqual([
+      "break 3",
+      "kick",
+      "break 5",
+      "ghost snare",
+    ]);
+    expect([back.keys[16]!.start, back.keys[16]!.end]).toEqual([0, 2000]);
+  });
+
+  it("opens a pack without zoon's keys, or with keys its regions don't fit, as one sound", () => {
+    const kit = assignKey(assignKey(newKit("k"), 0, newSource("a", ramp(1000))), 1, newSource("b", ramp(1000, 5)));
+    const file = decodeAiff(packKit(kit));
+    const json = JSON.parse(file.op1!);
+    const reopen = (j: Record<string, unknown>) =>
+      unpackKit(decodeAiff(encodeOpzAiff(toInt16(file.channels[0]!), JSON.stringify(j))), "x");
+    const { zoon_sounds, zoon_bounds, zoon_names, ...plain } = json;
+    for (const back of [
+      reopen(plain),
+      reopen({ ...json, zoon_bounds: [0, 500, 2000] }),
+      reopen({ ...json, zoon_bounds: [5, 1000, 2000] }),
+    ]) {
+      expect(back.sources.map((s) => [s.name, s.pcm.length])).toEqual([["x", 2064]]);
+      expect(back.keys.slice(0, 2).map((k) => [k!.start, k!.name])).toEqual([
+        [0, "x 1"],
+        [1000, "x 2"],
+      ]);
+    }
+  });
+
+  it("keeps the JSON under 2 KB: names shortened, then key names left out", () => {
+    const long = "a really very long sound name indeed";
+    let kit = newKit("a kit with a long name too");
+    for (let i = 0; i < DRUM_KEY_COUNT; i++) {
+      kit = assignKey(kit, i, newSource(`${long} ${i}`, ramp(20_000 + i)));
+      kit = updateKey(kit, i, { name: `key ${long} ${i}`, pitch: -1536 + i * 133, volume: 8192 + i * 301 });
+    }
+    const json = decodeAiff(packKit(kit)).op1!;
+    expect(json.length).toBeLessThanOrEqual(DRUM_META_MAX);
+    const back = unpackKit(decodeAiff(packKit(kit)), "x");
+    expect(back.sources).toHaveLength(DRUM_KEY_COUNT);
+    expect(back.sources[0]!.name.length).toBeLessThan(long.length);
+    expect(back.sources[0]!.name).toBe(long.slice(0, back.sources[0]!.name.length).trim());
   });
 
   it("keeps overlapping regions of one source in one stretch and drops what no key plays", () => {

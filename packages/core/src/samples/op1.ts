@@ -185,7 +185,29 @@ export interface DrumMeta {
   name: string;
   /** One per key, `DRUM_KEY_COUNT` of them once read (a pack with fewer: the last one again, as the OP-Z plays it). */
   regions: DrumRegion[];
+  /** What zoon adds to a kit it packs. */
+  zoon?: ZoonKitMeta;
 }
+
+/**
+ * What zoon adds to a drum kit's JSON so it opens again as the sounds it was made of, under their names: the
+ * `zoon_sounds`, `zoon_bounds` and `zoon_names` keys. The OP-Z reads none of them [code app: `parseMetaData`,
+ * `readSamples` read no other key].
+ */
+export interface ZoonKitMeta {
+  /** The sounds' names, in the order they sit in the pack. */
+  sounds: string[];
+  /** The frame where each sound starts in the pack, then where the last one ends: one more than `sounds`. */
+  bounds: number[];
+  /** `DRUM_KEY_COUNT` key names, "" where a key goes by its sound's name. */
+  names: string[];
+}
+
+/**
+ * The most a drum kit's JSON takes. The OP-Z reads any length, but its own save copies its JSON into 2,048 B [code
+ * app: `saveDrumSamplePack`], so zoon keeps to that.
+ */
+export const DRUM_META_MAX = 2047;
 
 export interface SynthMeta {
   type: "sampler";
@@ -255,7 +277,8 @@ export function parseOp1Meta(text: string, frames: number): Op1Meta {
       });
     }
     while (regions.length < DRUM_KEY_COUNT) regions.push({ ...regions[count - 1]! });
-    return { type: "drum", name, regions };
+    const zoon = zoonKitMeta(j, frames);
+    return zoon ? { type: "drum", name, regions, zoon } : { type: "drum", name, regions };
   }
   if (j.type === "sampler") {
     const knobs = j.knobs;
@@ -282,6 +305,21 @@ export function parseOp1Meta(text: string, frames: number): Op1Meta {
   throw new Op1MetaError("invalid metadata: no type");
 }
 
+/** zoon's keys when they hold together (names strings, bounds rising from 0 inside the audio), else undefined. */
+function zoonKitMeta(j: Record<string, unknown>, frames: number): ZoonKitMeta | undefined {
+  const { zoon_sounds: sounds, zoon_bounds: bounds, zoon_names: names } = j;
+  if (!Array.isArray(sounds) || !Array.isArray(bounds) || !sounds.length) return undefined;
+  if (!sounds.every((x) => typeof x === "string") || bounds.length !== sounds.length + 1) return undefined;
+  if (!bounds.every((b, i) => Number.isInteger(b) && (i === 0 ? b === 0 : b > bounds[i - 1]!) && b <= frames)) {
+    return undefined;
+  }
+  const keyNames = Array.from({ length: DRUM_KEY_COUNT }, (_, i) => {
+    const n = Array.isArray(names) ? names[i] : undefined;
+    return typeof n === "string" ? n : "";
+  });
+  return { sounds: sounds as string[], bounds: bounds as number[], names: keyNames };
+}
+
 /** A pack name as the JSON carries it: printable ASCII, at most 31 characters. */
 export function packName(name: string): string {
   return (
@@ -293,7 +331,21 @@ export function packName(name: string): string {
   );
 }
 
-/** The drum kit JSON, as the OP-Z writes its own (its ignored keys too) with `editable` on for the per-key modes. */
+/** A name for zoon's keys: printable ASCII, at most `cap` characters. */
+function zoonName(name: string, cap: number): string {
+  return name
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7e]/g, "")
+    .trim()
+    .slice(0, cap)
+    .trim();
+}
+
+/**
+ * The drum kit JSON, as the OP-Z writes its own (its ignored keys too) with `editable` on for the per-key modes, and
+ * zoon's keys when given, kept within `DRUM_META_MAX` bytes: names shortened, then key names left out, then zoon's
+ * keys altogether.
+ */
 export function drumMetaJson(meta: DrumMeta): string {
   if (meta.regions.length !== DRUM_KEY_COUNT) throw new RangeError(`a drum kit has ${DRUM_KEY_COUNT} regions`);
   const positions = meta.regions.map((r) => {
@@ -302,7 +354,7 @@ export function drumMetaJson(meta: DrumMeta): string {
     }
     return drumRegion(r.start, r.end);
   });
-  return JSON.stringify({
+  const json = {
     drum_version: 3,
     dyna_env: [0, 8192, 0, 0, 0, 0, 0, 0],
     editable: true,
@@ -321,7 +373,23 @@ export function drumMetaJson(meta: DrumMeta): string {
     start: positions.map((p) => p.start),
     type: "drum",
     volume: meta.regions.map((r) => clampVolume(r.volume)),
-  });
+  };
+  const zoon = meta.zoon;
+  if (zoon) {
+    if (zoon.bounds.length !== zoon.sounds.length + 1) throw new RangeError("zoon bounds: one more than the sounds");
+    for (const keyNames of [true, false]) {
+      for (let cap = 24; cap > 0; cap -= 4) {
+        const text = JSON.stringify({
+          ...json,
+          zoon_bounds: zoon.bounds,
+          ...(keyNames ? { zoon_names: zoon.names.map((n) => zoonName(n, cap)) } : {}),
+          zoon_sounds: zoon.sounds.map((n) => zoonName(n, cap)),
+        });
+        if (text.length <= DRUM_META_MAX) return text;
+      }
+    }
+  }
+  return JSON.stringify(json);
 }
 
 /** The synth sample JSON, as the OP-Z writes its own, with `editable` on for the direction. */

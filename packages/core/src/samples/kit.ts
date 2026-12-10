@@ -2,7 +2,8 @@
  * A drum kit being edited: its sources (mono 44.1 kHz audio) and 24 keys, each a region of one source with its
  * settings. Non-destructive: a key only points into its source, so the regions of an opened kit (they may overlap)
  * survive as they are. Packing merges each source's used ranges into one buffer of at most 12 s, as the OP-Z plays
- * it. Every change returns a new kit. Pure.
+ * it, and notes where each source sits and the names (`ZoonKitMeta`), so the kit opens again as its sources. Every
+ * change returns a new kit. Pure.
  */
 
 import { type AiffFile, encodeOpzAiff, toInt16 } from "./aiff.ts";
@@ -18,6 +19,7 @@ import {
   type PlayMode,
   parseOp1Meta,
   VOLUME_UNITY,
+  type ZoonKitMeta,
 } from "./op1.ts";
 
 /** Mono 16-bit audio at 44,100 Hz, with the name it came in with. */
@@ -278,7 +280,19 @@ export function packKit(kit: DrumKit): Uint8Array {
   }
   const pcm = new Int16Array(layout.frames);
   for (const g of layout.segments) pcm.set(source(kit, g.source)!.pcm.subarray(g.start, g.end), g.at);
-  return encodeOpzAiff(pcm, drumMetaJson({ type: "drum", name: kit.name, regions: layout.regions }));
+  return encodeOpzAiff(
+    pcm,
+    drumMetaJson({ type: "drum", name: kit.name, regions: layout.regions, zoon: zoonMeta(kit, layout) }),
+  );
+}
+
+/** Where each source sits in the pack (its segments follow each other) and the names of the sources and keys. */
+function zoonMeta(kit: DrumKit, layout: KitLayout): ZoonKitMeta {
+  const placed = kit.sources.filter((src) => layout.segments.some((g) => g.source === src.id));
+  const bounds = placed.map((src) => layout.segments.find((g) => g.source === src.id)!.at);
+  bounds.push(layout.frames - layout.silence);
+  const names = kit.keys.map((k) => (k?.name && k.name !== source(kit, k.source)?.name ? k.name : ""));
+  return { sounds: placed.map((src) => src.name), bounds, names };
 }
 
 function silent(pcm: Int16Array, start: number, end: number): boolean {
@@ -287,8 +301,9 @@ function silent(pcm: Int16Array, start: number, end: number): boolean {
 }
 
 /**
- * A kit from an OP-Z or OP-1 drum pack: its audio one source, each key its region and settings. A region that is
- * empty or silent is an empty key. Throws Op1MetaError for a file that isn't a mono drum pack.
+ * A kit from an OP-Z or OP-1 drum pack: its audio one source, each key its region and settings, or the sources and
+ * names zoon packed it from when its metadata says so. A region that is empty or silent is an empty key. Throws
+ * Op1MetaError for a file that isn't a mono drum pack.
  */
 export function unpackKit(file: AiffFile, fallbackName: string): DrumKit {
   if (file.op1 === null) throw new Op1MetaError("not an OP-Z pack (no op-1 metadata)");
@@ -296,9 +311,35 @@ export function unpackKit(file: AiffFile, fallbackName: string): DrumKit {
   const pcm = toInt16(file.channels[0]!);
   const meta = parseOp1Meta(file.op1, pcm.length);
   if (meta.type !== "drum") throw new Op1MetaError("a synth sample, not a drum kit");
+  const name = meta.name && meta.name !== "user" ? meta.name : fallbackName;
+  const played = (r: DrumRegion) => r.end > r.start && !silent(pcm, r.start, r.end);
+  const zoon = meta.zoon;
+  // each key inside one of zoon's sounds, else the pack was changed since: one source then
+  const soundOf = (r: DrumRegion) =>
+    zoon?.bounds.findIndex((b, i) => i < zoon.sounds.length && r.start >= b && r.end <= zoon.bounds[i + 1]!) ?? -1;
+  if (zoon && meta.regions.every((r) => !played(r) || soundOf(r) >= 0)) {
+    const sources = zoon.sounds.map((n, i) =>
+      newSource(n || `${fallbackName} ${i + 1}`, pcm.slice(zoon.bounds[i], zoon.bounds[i + 1])),
+    );
+    const keys = meta.regions.map((r, i): DrumKey | null => {
+      if (!played(r)) return null;
+      const at = soundOf(r);
+      const key: DrumKey = {
+        source: sources[at]!.id,
+        start: r.start - zoon.bounds[at]!,
+        end: r.end - zoon.bounds[at]!,
+        pitch: r.pitch,
+        volume: r.volume,
+        playmode: r.playmode,
+        reverse: r.reverse,
+      };
+      return zoon.names[i] ? { ...key, name: zoon.names[i] } : key;
+    });
+    return pruned({ name, sources, keys });
+  }
   const src = newSource(fallbackName, pcm);
   const keys = meta.regions.map((r, i): DrumKey | null => {
-    if (r.end <= r.start || silent(pcm, r.start, r.end)) return null;
+    if (!played(r)) return null;
     return {
       source: src.id,
       name: `${src.name} ${i + 1}`,
@@ -310,5 +351,5 @@ export function unpackKit(file: AiffFile, fallbackName: string): DrumKit {
       reverse: r.reverse,
     };
   });
-  return pruned({ name: meta.name && meta.name !== "user" ? meta.name : fallbackName, sources: [src], keys });
+  return pruned({ name, sources: [src], keys });
 }
