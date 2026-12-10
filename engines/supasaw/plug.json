@@ -3,6 +3,7 @@
   "kind": "synth",
   "summary": "JP-8000-style supersaw, with drive and stereo spread.",
   "memoryslot": 20,
+  "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
   "engine_version": 7,
   "plug": {
     "id": 62907,

@@ -30,6 +30,9 @@
  * grows with the wraps, so the side saws fade out above 5.5 kHz (2.75 kHz under the drive) and every saw is silent
  * past Nyquist.
  *
+ * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags, dev/docs/engines.md rule 10: no load in a
+ * branch's shadow; the second changes nothing here). The same bits out, 2 cycles a sample more.
+ *
  * The offsets and the mix curves follow Adam Szabo's published measurements of the JP-8000 ("How to Emulate the Super
  * Saw", 2010).
  */
