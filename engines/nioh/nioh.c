@@ -59,10 +59,12 @@
  * 109/133, the pitched kick 87/131); the loop mode up to 3 more (SD 122/143; the rim at Attack 255 157 at the worst).
  * The compressor (Release 64) costs about 5 more on average, its worst blocks within 6 of the drive's (toms 100/157,
  * rim 79/151); the warm drive less. A glide out of the compressor adds ~6 for its ~40 blocks, never in a hit's first
- * three. `crashcheck --soak` (1,000,000 random blocks): 0 errors, the costliest render 196 (the hats' and cymbals'
+ * three. `crashcheck --soak` (1,000,000 random blocks): 0 errors, the costliest render 198 (the hats' and cymbals'
  * rate capped at 1.125 for it: 227 at 2; the open hat forced, 191). TE's drum sampler (sampleplayergain): ~131, 136
  * at most. Version 11's hardening adds up to 1.4 a sample to a worst block (1.7 in the gate mode), the same bits
- * (2,275 of 2,275 `opz cycles --quick` hashes: every key, the dynamics, play modes and Attack 255).
+ * (2,275 of 2,275 `opz cycles --quick` hashes: every key, the dynamics, play modes and Attack 255). Version 12's
+ * fixes add up to 1.3 more to a hit's first block (the rim 163 at the worst) and 2.1 to Attack's transient blocks
+ * (built for size, to fit), 0.1-0.3 on average.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -670,12 +672,12 @@ __attribute__((optimize("Os"))) void onNoteOn(int note, uint8_t velocity, void *
     rel = NIOH_FORCE_KEY;   /* opz cycles --define NIOH_FORCE_KEY=n: time one key's sound */
 #endif
     int32_t sound = clampi(opz_table(KIT, rel, SOUND), 0, SOUNDS - 1);
-    if (opz_table(KIT, rel, CHOKE) == CHOKE_CLOSED) s_choke[s->track]++;
     s->p_sound = (uint8_t)sound;
     s->p_key = (uint8_t)rel;
     s->p_vel = velocity;
     s->p_oct = (int8_t)clampi(oct, -3, 3);
     s->p_note = (uint8_t)(note & 127);
+    __asm__ volatile("" ::: "memory");   /* start last: render waits for it (rule 6) */
     s->start = 1;
 }
 
@@ -739,7 +741,7 @@ __attribute__((optimize("Os"))) static void tr_init(void)
 /* The transient into s_buf (added), from the hit's second block (1.45 ms in: within every attack, and the first block
  * is a hit's costliest): up 1 .. 32767 (the dial's upper half), colour in 0.1 kHz, level in dB. Its length, level and factor are
  * made at its first block, its envelope carried in the state (Q15 of x 4: +12 dB, saturating). */
-__attribute__((noinline)) static void tr_block(State *s, int32_t colour, int32_t db)
+__attribute__((noinline)) __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) static void tr_block(State *s, int32_t colour, int32_t db)
 {
     uint32_t n0 = s->pos - OPZ_BLOCK_FRAMES;
     if (n0 >= s->tlen) {   /* over: no more calls (tlen 0) */
@@ -2158,6 +2160,7 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void rs_coefs(R
         uint32_t inc = mulsat((uint32_t)m->hz4 * 6087u, rq16);   /* 2^32 / 44100 / 16 */
         if (i != RS_HI) {   /* four samples a step (<= 2 kHz: under a quarter turn) */
             x <<= 2;
+            if (inc > 0x10000000u) inc = 0x10000000u;   /* clamped before the shift (it wrapped to ~50 Hz past 11 kHz) */
             inc <<= 2;
         }
         if (inc > 0x40000000u) inc = 0x40000000u;
@@ -2644,7 +2647,10 @@ __attribute__((noinline)) __attribute__((optimize("Os"))) static void start_hit(
     s->kpitch = 0xffffffffu;   /* the tuning factor, for this shift */
     s->pos = 0;
     s->ending = 0;
-    s->choke = s_choke[s->track];
+    /* a closed hat moves its track's choke count here, in render, not in onNoteOn (rule 6: onNoteOn touches only its
+     * own voice): an open hat on a voice rendered before this one sees it a block later */
+    if (opz_table(KIT, key, CHOKE) == CHOKE_CLOSED) s_choke[s->track & 15u]++;
+    s->choke = s_choke[s->track & 15u];
     s->seed = 0x2545f491u + 7919u * key;
     s->gains.started = 0;
     s->ce = s->cp = s->wcur = s->wprev = s->dlp = 0;
@@ -2752,7 +2758,7 @@ static Drive s_drv;   /* one shared entry: tracks with other drives just recompu
 static fract32 s_drv_mkc[MK_ROWS];   /* each row's make-up at s_drv (0: not made yet) */
 
 /* tw: the sat (dB) | drive (dB) << 8 | xover (Hz) << 16 tweaks. */
-__attribute__((noinline)) static void drive_at(int32_t dv, int32_t tw)
+__attribute__((noinline)) __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) static void drive_at(int32_t dv, int32_t tw)
 {
     int32_t ts = tw & 255, td = (tw >> 8) & 255;
     int32_t d = clampi((int32_t)((((uint32_t)dv - ATT_HALF) * 131589u) >> 16), 0, 65535);   /* x 65535 / 32639 */
@@ -3128,6 +3134,11 @@ __attribute__((optimize("Os", "no-tree-loop-distribute-patterns"))) void render(
     State *s = state;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
     if (s->start) start_hit(s, params);
+    else if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_ATTACK && s->pos >= s->ahd.decay_end) return;
+    /* (no new hit, the last one over and the envelope in its attack: the OS has just started this voice and its onNoteOn
+     * hasn't stored start yet, the task interrupted. Nothing this block, the envelope untouched: walked from the last
+     * hit's landmarks it would go idle and the new hit never play. A hit still fading after its end is in another
+     * stage: it goes on to idle as before.) */
     /* the play mode (the note style byte, zones of 64: retrig, mono (the OS's voicing), gate, loop) and the key held */
     int pm = dial(params[OPZ_P_NOTE_STYLE]) >> 14;
 #ifdef NIOH_FORCE_MODE

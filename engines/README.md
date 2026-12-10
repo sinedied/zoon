@@ -26,7 +26,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `space` | fx | released | 240–318 steady by key and knobs, worst block 395 |
 | `buffer` | tape fx | experimental | |
 | `push` | master fx | released | 96 steady, worst block 112 (a full-scale input, the plug selected again while playing), 1.7 at P1 0: under the chorus's 116 |
-| `nioh` | drum | released | 75–122 per voice by sound (Release 255, the crunch drive), worst block 162 (the rim); the soak's costliest render 196 |
+| `nioh` | drum | released | 75–122 per voice by sound (Release 255, the crunch drive), worst block 163 (the rim); the soak's costliest render 198 |
 | `otoh` | drum | released | 65–107 per voice by sound (Release 64, the compressor), worst block 146 (the rim; its humanized roll compressed 159); the soak's costliest render 180 |
 | `overdone` | master fx | released | 101 steady, worst block 102 (every tweak value and a full-scale input included), 1.0 at P1 0 |
 | `stripes` | master fx | released | 99 steady, worst block 113 (every tweak value and a full-scale input included), 74 at P1 0 |

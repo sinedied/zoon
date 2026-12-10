@@ -1,6 +1,6 @@
 # nioh changelog
 
-- **12**: the clap's filters stay stable at the top octaves (octave +2 with P1 up ran away).
+- **12**: the clap's filters stay stable at the top octaves (octave +2 with P1 up ran away); no hit lost when the OS renders a voice before its note-on is done; the rim's top mode no longer drops to 50 Hz at extreme tunings; a closed hat's choke set in render (rule 6).
 - **11**: built against the speculative loads that can hang the OP-Z (rule 10). Same sound.
 - **10**: P2's tone, one shelf at 2.4 kHz.
 - **9**: the hats' and cymbals' highs as the original's; a two-flavour tone on P2.
