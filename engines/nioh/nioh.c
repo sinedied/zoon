@@ -49,7 +49,7 @@
  *
  * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
  * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays
- * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,172 of 51,200 bytes at version 11,
+ * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,180 of 51,200 bytes at version 12,
  * 25.3 KB of them the samples.
  *
  * CPU (`opz cycles`, measured on version 10's code; per sound, mean / worst block, at Release 255, the crunch drive,
@@ -211,8 +211,10 @@ __attribute__((noinline)) static int32_t tanh12(int32_t x)
 /* sin of a Q32 phase from the host's table, Q15. */
 #define SIN15(sn, ph) (((const int16_t *)(sn))[(((uint32_t)(ph) >> 18) | 1u)])   /* the Q31 entry's high half */
 
-/* A Chamberlin state-variable filter's coefficients for a cutoff in Hz: f = 2 sin(pi fc / fs), Q15. */
-__attribute__((noinline)) static int32_t svf_f(uint32_t hz) { return sine(hz * 97391u >> 1) >> 15; }
+/* A Chamberlin state-variable filter's coefficients for a cutoff in Hz: f = 2 sin(pi fc / fs), Q15. Held at 7,350 Hz
+ * (fs / 6, f 32767): over it a 16-bit coefficient wraps negative and the filter runs away (the clap at octave +2 with
+ * P1 up, v12). */
+__attribute__((noinline)) static int32_t svf_f(uint32_t hz) { return sine((hz < 7350u ? hz : 7350u) * 97391u >> 1) >> 15; }
 
 /* An envelope's value over the block: from v, by a per-block factor; the samples ramp linearly between. */
 static inline fract32 env_next(fract32 v, fract32 factor) { return opz_mul_q31(v, factor); }

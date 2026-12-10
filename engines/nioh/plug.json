@@ -4,10 +4,10 @@
   "summary": "House and techno iconic drum machine, beefed up.",
   "memoryslot": 7,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
-  "engine_version": 10,
+  "engine_version": 11,
   "plug": {
     "id": 62905,
-    "version": 11,
+    "version": 12,
     "name": "nioh",
     "trackmask": 15,
     "flags": 8,
