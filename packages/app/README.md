@@ -23,7 +23,7 @@ Vite plugins in [scripts/](scripts/) keep the app one self-contained file:
 
 | Path | What |
 |---|---|
-| [src/components/](src/components/) | The `oz-*` elements, `views/` for the device, engines, samples and about pages, `samples/` for the samples page's keys, waveform, dials and disk sheet |
+| [src/components/](src/components/) | The `oz-*` elements, `views/` for the device, engines, samples and about pages, `samples/` for the samples page's rows, waveforms, knobs and sheets |
 | [src/state/](src/state/) | The controller (`app.ts`, every user action), the store, slots, the player, progress |
 | [src/flows/](src/flows/) | Restore and slot changes: read, plan, write, verify |
 | [src/services/](src/services/) | Browser services: Web MIDI, Web Bluetooth, the demo OP-Z, the catalog, backups in IndexedDB, preferences, the engines page's model |
