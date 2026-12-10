@@ -15,11 +15,13 @@ const LIGHTS = 16;
 const USER_BYTES = 24 * 1024 * 1024;
 /** A pack's headers and metadata, about. */
 const PACK_OVERHEAD = 1600;
+/** Writing packs to the OP-Z's disk is hidden until its flow is reworked. */
+const WRITE_TO_OPZ = false;
 
 /**
  * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is one kit of 24 keys, synth mode up to
  * 40 synth samples, as rows with every setting on them and the editor sheet for precise edits. The pack line: the
- * kit's name, how full it is, import, write to the OP-Z's disk, save. Files dropped anywhere on the page open there.
+ * kit's name, how full it is, import, save. Files dropped anywhere on the page open there.
  */
 export class OzSamplesView extends LitElement {
   static properties = {
@@ -46,16 +48,6 @@ export class OzSamplesView extends LitElement {
       }
       h1 {
         font-size: var(--text-3xl);
-      }
-      .status {
-        display: inline-flex;
-        padding: 1px var(--s2);
-        border-radius: var(--radius-round);
-        background: var(--grey-fill);
-        color: var(--on-grey);
-        font-stretch: 75%;
-        font-weight: 700;
-        font-size: var(--text-xs);
       }
       .mode {
         margin-left: auto;
@@ -271,7 +263,6 @@ export class OzSamplesView extends LitElement {
     const busy = !!s.busy;
     return html`<div class="top">
         <h1>samples</h1>
-        <span class="status">dev server</span>
         <label class="switch mode">
           <span class=${drum ? "on" : ""} aria-hidden="true">drum</span
           ><input
@@ -311,7 +302,11 @@ export class OzSamplesView extends LitElement {
           >
             import
           </button>
-          <button class="btn" ?disabled=${busy || empty} @click=${() => this.#write()}>write to op-z</button>
+          ${
+            WRITE_TO_OPZ
+              ? html`<button class="btn" ?disabled=${busy || empty} @click=${() => this.#write()}>write to op-z</button>`
+              : nothing
+          }
           <button class="btn primary" ?disabled=${busy || empty} @click=${() => samples.exportPack()}>
             ${drum ? "save .aif" : "save .zip"}
           </button>
@@ -319,7 +314,15 @@ export class OzSamplesView extends LitElement {
       </div>
       ${this.#message()}
       ${s.loaded ? html`<oz-sample-list></oz-sample-list><oz-sample-sheet></oz-sample-sheet>` : nothing}
-      <oz-write-sheet .open=${this.writing} .packs=${this.packs} @close=${() => (this.writing = false)}></oz-write-sheet>`;
+      ${
+        WRITE_TO_OPZ
+          ? html`<oz-write-sheet
+            .open=${this.writing}
+            .packs=${this.packs}
+            @close=${() => (this.writing = false)}
+          ></oz-write-sheet>`
+          : nothing
+      }`;
   }
 }
 

@@ -87,3 +87,9 @@ export function samePoints(a: readonly number[] | null | undefined, b: readonly 
   if (!a || !b || a.length !== b.length) return false;
   return a.every((v, i) => v === b[i]);
 }
+
+/** A key's part of a sound with a little of what's around it: 6% of its length each side, at least 32 frames. */
+export function partView(start: number, end: number, length: number): [number, number] {
+  const margin = Math.max(32, Math.round((end - start) * 0.06));
+  return [Math.max(0, start - margin), Math.min(length, end + margin)];
+}

@@ -21,9 +21,10 @@ import { samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { sampleIcons } from "../icons.ts";
-import type { TrimHandle } from "./oz-mini-wave.ts";
+import type { OzMiniWave, TrimHandle } from "./oz-mini-wave.ts";
 import "./oz-mini-wave.ts";
 import "./oz-scrub-value.ts";
+import { partView } from "./wave.ts";
 
 /** Files the pickers offer. */
 export const SOUND_FILES = "audio/*,.aif,.aiff,.aifc,.wav,.mp3,.flac,.ogg,.m4a";
@@ -304,11 +305,13 @@ export class OzSampleList extends LitElement {
     super.connectedCallback();
     addEventListener("keydown", this.#keydown);
     addEventListener("keyup", this.#keyup);
+    audition.addEventListener("play", this.#watch);
   }
 
   disconnectedCallback(): void {
     removeEventListener("keydown", this.#keydown);
     removeEventListener("keyup", this.#keyup);
+    audition.removeEventListener("play", this.#watch);
     this.#endReorder();
     cancelAnimationFrame(this.#frame);
     audition.stopAll();
@@ -328,7 +331,6 @@ export class OzSampleList extends LitElement {
     samples.selectKey(index);
     const id = `drum:${index}`;
     audition.playDrum(id, { pcm: src.pcm, ...key });
-    this.#watch();
     return id;
   }
 
@@ -336,21 +338,23 @@ export class OzSampleList extends LitElement {
     samples.selectSynth(s.id);
     const id = `synth:${s.id}:${note}`;
     audition.playSynth(id, s, note);
-    this.#watch();
     return id;
   }
 
-  /** While anything sounds: the keys it plays, lit. */
-  #watch(): void {
+  /** While anything sounds, wherever it was played from: the keys it plays lit, a playhead on their waveforms. */
+  #watch = (): void => {
     cancelAnimationFrame(this.#frame);
     const tick = () => {
       const playing = audition.playing;
       const lit = new Set(playing.map((id) => id.split(":").slice(0, 2).join(":")));
       if (lit.size !== this.lit.size || [...lit].some((i) => !this.lit.has(i))) this.lit = lit;
+      for (const wave of this.renderRoot.querySelectorAll<OzMiniWave>("oz-mini-wave[data-voice]")) {
+        wave.setPlayhead(audition.positionOf(wave.dataset.voice!));
+      }
       if (playing.length) this.#frame = requestAnimationFrame(tick);
     };
     this.#frame = requestAnimationFrame(tick);
-  }
+  };
 
   #hold(play: () => string | null) {
     return {
@@ -582,8 +586,10 @@ export class OzSampleList extends LitElement {
     return html`<li class="row ${cls}" data-index=${index} @dragover=${drop.over} @dragleave=${drop.leave} @drop=${drop.drop}>
       ${keyButton} ${this.#name(index, name, (v) => samples.updateKey(index, { name: v }))}
       <oz-mini-wave
+        data-voice="drum:${index}"
         .pcm=${src.pcm}
         .region=${[key.start, key.end]}
+        .view=${kit.keys.filter((k) => k?.source === key.source).length > 1 ? partView(key.start, key.end, src.pcm.length) : null}
         label="${name}: ${((key.end - key.start) / 44100).toFixed(2)} s"
         @trim=${(e: CustomEvent<{ handle: TrimHandle; frame: number }>) =>
           samples.updateKey(index, e.detail.handle === "start" ? { start: e.detail.frame } : { end: e.detail.frame })}
@@ -660,6 +666,7 @@ export class OzSampleList extends LitElement {
       </button>
       ${this.#name(index, s.name, (v) => samples.updateSynth(s.id, { name: v }))}
       <oz-mini-wave
+        data-voice="synth:${s.id}"
         .pcm=${s.pcm}
         .region=${[s.start, s.end]}
         .loop=${loops ? [s.loopIn, s.loopOut] : null}

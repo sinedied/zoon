@@ -2,7 +2,7 @@ import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
 
 /**
- * A number to change in place: drag it sideways (shift for fine), or click it and type, Enter to keep, Esc to leave.
+ * A number to change in place: drag it up or down (shift for fine), or click it and type, Enter to keep, Esc to leave.
  * Arrow keys step it when focused. Shown by `format`, read back by `parse` (null: not a value); grey at its default
  * (`dim`). `value` carries the new value, clamped.
  */
@@ -32,7 +32,7 @@ export class OzScrubValue extends LitElement {
   declare label: string;
   declare editing: boolean;
 
-  #drag: { id: number; x: number; start: number; moved: boolean } | null = null;
+  #drag: { id: number; y: number; start: number; moved: boolean } | null = null;
 
   static styles = [
     base,
@@ -49,7 +49,7 @@ export class OzScrubValue extends LitElement {
         font-weight: 600;
         font-size: var(--text-sm);
         white-space: nowrap;
-        cursor: ew-resize;
+        cursor: ns-resize;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
@@ -110,16 +110,16 @@ export class OzScrubValue extends LitElement {
   #down = (e: PointerEvent) => {
     if (e.button > 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    this.#drag = { id: e.pointerId, x: e.clientX, start: this.value, moved: false };
+    this.#drag = { id: e.pointerId, y: e.clientY, start: this.value, moved: false };
   };
 
   #move = (e: PointerEvent) => {
     const d = this.#drag;
     if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    if (!d.moved && Math.abs(dx) < 3) return;
+    const dy = d.y - e.clientY;
+    if (!d.moved && Math.abs(dy) < 3) return;
     d.moved = true;
-    const steps = Math.trunc(dx / (this.pixels * (e.shiftKey ? 4 : 1)));
+    const steps = Math.trunc(dy / (this.pixels * (e.shiftKey ? 4 : 1)));
     const start = Number.isFinite(d.start) ? d.start : this.min;
     this.#emit(start + steps * this.step);
   };

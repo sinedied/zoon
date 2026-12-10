@@ -200,7 +200,13 @@ export class OzSampleSheet extends LitElement {
     this.renaming = false;
   }
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    audition.addEventListener("play", this.#watch);
+  }
+
   disconnectedCallback(): void {
+    audition.removeEventListener("play", this.#watch);
     cancelAnimationFrame(this.#frame);
     super.disconnectedCallback();
   }
@@ -265,7 +271,6 @@ export class OzSampleSheet extends LitElement {
       this.#voice = `synth:${x.id}:${ROOT_NOTE}`;
       audition.playSynth(this.#voice, x, ROOT_NOTE);
     }
-    this.#watch();
   };
 
   #release = (e: Event) => {
@@ -273,16 +278,16 @@ export class OzSampleSheet extends LitElement {
     if (this.#voice) audition.release(this.#voice);
   };
 
-  /** The playhead of the voice the sheet started, each frame while it sounds. */
-  #watch(): void {
+  /** While anything sounds: the playhead of the key or sample shown, wherever it was played from. */
+  #watch = (): void => {
     cancelAnimationFrame(this.#frame);
     const tick = () => {
-      const at = this.#voice ? audition.position(this.#voice) : null;
-      this.renderRoot.querySelector("oz-waveform")?.setPlayhead(at);
-      if (at !== null) this.#frame = requestAnimationFrame(tick);
+      const t = this.#target();
+      this.renderRoot.querySelector("oz-waveform")?.setPlayhead(t ? audition.positionOf(t.id) : null);
+      if (audition.playing.length) this.#frame = requestAnimationFrame(tick);
     };
     this.#frame = requestAnimationFrame(tick);
-  }
+  };
 
   #marker = (e: CustomEvent<{ id: string; frame: number }>) => {
     const { id, frame } = e.detail;

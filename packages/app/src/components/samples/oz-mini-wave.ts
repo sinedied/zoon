@@ -9,16 +9,18 @@ export type TrimHandle = "start" | "end" | "in" | "out";
 const COLOURS = ["--ink", "--ink-3", "--green-fill", "--blue-fill"] as const;
 
 /**
- * A row's waveform: the whole sound, the stretch that plays bright and the rest faint, its start (green) and end
- * (blue) as lines with a grip on top. A loop is a faint ink band between its dashed loop in and out. Dragging a line
- * moves it, snapped to the nearest zero crossing unless alt is held: `trim` with the handle and its frame. The length
- * that plays sits in the corner.
+ * A row's waveform: the sound (or the stretch `view` asks for), the stretch that plays bright and the rest faint, its
+ * start (green) and end (blue) as lines with a grip on top. A loop is a faint ink band between its dashed loop in and
+ * out. Dragging a line moves it, snapped to the nearest zero crossing unless alt is held: `trim` with the handle and
+ * its frame. The view holds still while a line is dragged, so a line dragged past an edge goes on into the sound. The
+ * length that plays sits in the corner, and `setPlayhead` shows where it plays.
  */
 export class OzMiniWave extends LitElement {
   static properties = {
     pcm: { attribute: false },
     region: { attribute: false, hasChanged: (a: number[], b: number[]) => !samePoints(a, b) },
     loop: { attribute: false, hasChanged: (a: number[] | null, b: number[] | null) => !samePoints(a, b) },
+    view: { attribute: false, hasChanged: (a: number[] | null, b: number[] | null) => !samePoints(a, b) },
     label: { type: String },
   };
   declare pcm: Int16Array | null;
@@ -26,11 +28,14 @@ export class OzMiniWave extends LitElement {
   declare region: [number, number];
   /** [in, out] in frames, or null. */
   declare loop: [number, number] | null;
+  /** The frames shown, [from, to), or null for the whole sound. */
+  declare view: [number, number] | null;
   declare label: string;
 
   #canvas: HTMLCanvasElement | null = null;
   #resize: ResizeObserver | null = null;
-  #drag: TrimHandle | null = null;
+  #drag: { handle: TrimHandle; view: [number, number] } | null = null;
+  #playhead: number | null = null;
   #colours: Record<string, string> | null = null;
   #scheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
 
@@ -48,6 +53,16 @@ export class OzMiniWave extends LitElement {
         display: block;
         width: 100%;
         height: 100%;
+      }
+      .ph {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 100%;
+        background: var(--ink);
+        pointer-events: none;
+        will-change: transform;
       }
       .len {
         position: absolute;
@@ -70,6 +85,7 @@ export class OzMiniWave extends LitElement {
     this.pcm = null;
     this.region = [0, 0];
     this.loop = null;
+    this.view = null;
     this.label = "";
   }
 
@@ -100,6 +116,35 @@ export class OzMiniWave extends LitElement {
     this.#draw();
   }
 
+  /** The frames drawn: the view the drag started with while one runs. */
+  #shown(): [number, number] {
+    if (this.#drag) return this.#drag.view;
+    const n = this.pcm?.length ?? 0;
+    const v = this.view;
+    return v && v[1] > v[0] ? [Math.max(0, v[0]), Math.min(n, v[1])] : [0, n];
+  }
+
+  /** Where a voice plays now, in the sound's frames (null: it doesn't), drawn at once. */
+  setPlayhead(frame: number | null): void {
+    if (frame === this.#playhead) return;
+    this.#playhead = frame;
+    this.#placePlayhead();
+  }
+
+  #placePlayhead(): void {
+    const ph = this.renderRoot.querySelector<HTMLElement>(".ph");
+    if (!ph) return;
+    const [f0, f1] = this.#shown();
+    const f = this.#playhead;
+    const w = this.#canvas?.clientWidth ?? 0;
+    if (f === null || f < f0 || f >= f1 || !w) {
+      ph.hidden = true;
+      return;
+    }
+    ph.hidden = false;
+    ph.style.transform = `translateX(${Math.round(((f - f0) / (f1 - f0)) * w)}px)`;
+  }
+
   #c(name: (typeof COLOURS)[number]): string {
     this.#colours ??= readColours(this, COLOURS);
     return this.#colours[name]!;
@@ -113,8 +158,8 @@ export class OzMiniWave extends LitElement {
     if (!g) return;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    const n = pcm.length;
-    const x = (f: number) => (f / n) * w;
+    const [f0, f1] = this.#shown();
+    const x = (f: number) => ((f - f0) / Math.max(1, f1 - f0)) * w;
     const [s, e] = this.region;
     if (this.loop) {
       g.fillStyle = this.#c("--ink");
@@ -123,8 +168,8 @@ export class OzMiniWave extends LitElement {
       g.globalAlpha = 1;
     }
     drawPeaks(g, pcm, {
-      f0: 0,
-      f1: n,
+      f0,
+      f1,
       width: w,
       mid: h / 2,
       half: h / 2 - 2,
@@ -156,6 +201,7 @@ export class OzMiniWave extends LitElement {
       line(this.loop[0], this.#c("--green-fill"), 1, true);
       line(this.loop[1], this.#c("--blue-fill"), -1, true);
     }
+    this.#placePlayhead();
   }
 
   #handles(): [TrimHandle, number][] {
@@ -167,19 +213,22 @@ export class OzMiniWave extends LitElement {
     return out;
   }
 
+  /** The frame under the pointer, past the view's edges too (into the rest of the sound). */
   #frameAt(clientX: number): number {
     const rect = this.#canvas!.getBoundingClientRect();
     const n = this.pcm?.length ?? 1;
-    return Math.round(Math.max(0, Math.min(n, ((clientX - rect.left) / Math.max(1, rect.width)) * n)));
+    const [f0, f1] = this.#shown();
+    return Math.round(Math.max(0, Math.min(n, f0 + ((clientX - rect.left) / Math.max(1, rect.width)) * (f1 - f0))));
   }
 
   #hit(clientX: number, touch: boolean): TrimHandle | null {
     const rect = this.#canvas!.getBoundingClientRect();
-    const n = this.pcm?.length ?? 1;
+    const [f0, f1] = this.#shown();
     let best: TrimHandle | null = null;
     let dist = touch ? 14 : 7;
     for (const [id, f] of this.#handles()) {
-      const d = Math.abs(rect.left + (f / n) * rect.width - clientX);
+      if (f < f0 || f > f1) continue;
+      const d = Math.abs(rect.left + ((f - f0) / Math.max(1, f1 - f0)) * rect.width - clientX);
       if (d <= dist) [best, dist] = [id, d];
     }
     return best;
@@ -189,7 +238,7 @@ export class OzMiniWave extends LitElement {
     if (e.button > 0 || !this.#canvas || !this.pcm) return;
     const hit = this.#hit(e.clientX, e.pointerType !== "mouse");
     if (!hit) return;
-    this.#drag = hit;
+    this.#drag = { handle: hit, view: this.#shown() };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
@@ -204,12 +253,14 @@ export class OzMiniWave extends LitElement {
     let frame = this.#frameAt(e.clientX);
     if (!e.altKey && this.pcm) frame = nearestZeroCrossing(this.pcm, frame);
     this.dispatchEvent(
-      new CustomEvent("trim", { detail: { handle: this.#drag, frame }, bubbles: true, composed: true }),
+      new CustomEvent("trim", { detail: { handle: this.#drag.handle, frame }, bubbles: true, composed: true }),
     );
   };
 
   #up = () => {
+    if (!this.#drag) return;
     this.#drag = null;
+    this.#draw();
   };
 
   render() {
@@ -222,7 +273,7 @@ export class OzMiniWave extends LitElement {
         @pointerup=${this.#up}
         @pointercancel=${this.#up}
       ></canvas
-      ><span class="len" aria-hidden="true">${seconds.toFixed(2)}</span>`;
+      ><i class="ph" hidden></i><span class="len" aria-hidden="true">${seconds.toFixed(2)}</span>`;
   }
 }
 

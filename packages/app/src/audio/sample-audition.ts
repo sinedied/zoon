@@ -64,7 +64,8 @@ interface Voice {
 const FADE = 0.012;
 const SYNTH_RELEASE = 0.12;
 
-export class SampleAudition {
+/** Plays samples as the OP-Z would. Fires `play` each time a voice starts, wherever it was started from. */
+export class SampleAudition extends EventTarget {
   #ctx: AudioContext | null = null;
   #voices = new Map<string, Voice>();
 
@@ -102,6 +103,7 @@ export class SampleAudition {
     };
     this.#voices.set(id, voice);
     src.start();
+    this.dispatchEvent(new Event("play"));
   }
 
   /** Play a drum key under `id` (a second press restarts it). */
@@ -188,6 +190,21 @@ export class SampleAudition {
     const f = this.#frames(v, this.#ctx.currentTime);
     if (f >= v.end - v.start) return null;
     return v.reverse ? v.end - 1 - f : v.start + f;
+  }
+
+  /**
+   * Where the latest voice of a key or sample plays now, in its source's frames, or null. `of` is a voice id or what
+   * its ids start with before a `:` (a synth sample's `synth:<id>`, whatever note).
+   */
+  positionOf(of: string): number | null {
+    const ids = [...this.#voices.keys()];
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i]!;
+      if (id !== of && !id.startsWith(`${of}:`)) continue;
+      const at = this.position(id);
+      if (at !== null) return at;
+    }
+    return null;
   }
 
   /** The voices sounding now. */
