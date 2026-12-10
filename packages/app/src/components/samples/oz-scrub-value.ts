@@ -167,7 +167,11 @@ export class OzScrubValue extends LitElement {
         @keydown=${(e: KeyboardEvent) => {
           e.stopPropagation();
           if (e.key === "Enter") this.#commit(e.target as HTMLInputElement);
-          if (e.key === "Escape") this.editing = false;
+          if (e.key === "Escape") {
+            // leaves the typing, not the sheet around it
+            e.preventDefault();
+            this.editing = false;
+          }
         }}
         @blur=${(e: FocusEvent) => this.#commit(e.target as HTMLInputElement)}
       />`;

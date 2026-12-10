@@ -307,7 +307,11 @@ export class OzSampleSheet extends LitElement {
           @keydown=${(e: KeyboardEvent) => {
             e.stopPropagation();
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            if (e.key === "Escape") this.renaming = false;
+            if (e.key === "Escape") {
+              // leaves the typing, not the sheet around it
+              e.preventDefault();
+              this.renaming = false;
+            }
           }}
           @blur=${(e: FocusEvent) => {
             if (!this.renaming) return;
@@ -485,7 +489,7 @@ export class OzSampleSheet extends LitElement {
             : []),
         ]
       : [];
-    return html`<oz-sheet wide heading=${t?.name ?? "editor"} .open=${!!t} @close=${() => samples.closeSheet()}>
+    return html`<oz-sheet wide .lightDismiss=${false} heading=${t?.name ?? "editor"} .open=${!!t} @close=${() => samples.closeSheet()}>
       ${
         t
           ? html`${this.#head(t)}

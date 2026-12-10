@@ -4,7 +4,9 @@ import { base } from "../styles/shared.ts";
 /**
  * A sheet on <dialog>: slides up from the bottom on phones, centred panel on wider screens. Used only where focus
  * must be held — confirming a write to the device, connecting, picking a plug. `wide` makes it room for a waveform;
- * the `head` slot replaces the heading's text (the heading still names the dialog), `tools` sits before close.
+ * the `head` slot replaces the heading's text (the heading still names the dialog), `tools` sits before close. A click
+ * on the backdrop closes it (only when it was pressed there too, so a drag let go outside doesn't), unless
+ * `lightDismiss` is off: then only close and Esc do.
  */
 export class OzSheet extends LitElement {
   static properties = {
@@ -13,6 +15,7 @@ export class OzSheet extends LitElement {
     subheading: { type: String },
     dismissible: { type: Boolean },
     wide: { type: Boolean, reflect: true },
+    lightDismiss: { type: Boolean },
     actions: { state: true },
   };
   declare open: boolean;
@@ -21,6 +24,7 @@ export class OzSheet extends LitElement {
   declare subheading: string;
   declare dismissible: boolean;
   declare wide: boolean;
+  declare lightDismiss: boolean;
   /** Something sits in the actions slot (else the footer is hidden). */
   declare actions: boolean;
 
@@ -139,8 +143,11 @@ export class OzSheet extends LitElement {
     this.subheading = "";
     this.dismissible = true;
     this.wide = false;
+    this.lightDismiss = true;
     this.actions = false;
   }
+
+  #pressedBackdrop = false;
 
   get #dialog(): HTMLDialogElement | null {
     return this.renderRoot.querySelector("dialog");
@@ -177,8 +184,14 @@ export class OzSheet extends LitElement {
     this.#close();
   };
 
+  #onPointerDown = (e: PointerEvent) => {
+    this.#pressedBackdrop = e.target === this.#dialog;
+  };
+
   #onClick = (e: MouseEvent) => {
-    if (e.target === this.#dialog) this.#close();
+    const backdrop = this.#pressedBackdrop && e.target === this.#dialog;
+    this.#pressedBackdrop = false;
+    if (backdrop && this.lightDismiss) this.#close();
   };
 
   render() {
@@ -186,6 +199,7 @@ export class OzSheet extends LitElement {
       aria-label=${this.heading}
       aria-describedby=${this.subheading ? "d" : nothing}
       @cancel=${this.#onCancel}
+      @pointerdown=${this.#onPointerDown}
       @click=${this.#onClick}
     >
       <div class="head">
