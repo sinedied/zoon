@@ -349,10 +349,7 @@ export class OzDeviceView extends LitElement {
       </div>
       ${
         s.backupProjects
-          ? html`<p class="note slow">
-            Reading the projects takes about 4 minutes. Use content mode for faster backups: switch the OP-Z on while
-            holding <b>track</b> and copy its disk to your computer.
-          </p>`
+          ? html`<p class="note slow">Reading the projects takes about 4 minutes. Use content mode for faster backups.</p>`
           : null
       }
     </section>`;
