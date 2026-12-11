@@ -69,11 +69,19 @@ export interface FakeOptions {
   silent?: boolean;
   /** Replaces a file's content in the 0x19 reply (a damaged read). */
   corrupt?: Record<string, Uint8Array>;
+  /** No reply to 0x02, 0x35 and 0x07 (a bootloader without them). */
+  noInfo?: boolean;
   /** How many 0x19 replies of these files are cut short (bytes lost on the way) before one is whole. */
   short?: Record<string, number>;
 }
 
 export const STATS_TEXT = "--- yaffs2 ---\nn_page_writes.............  163\nn_page_reads.............  238\n";
+/** What the fake answers to 0x02, 0x35 and 0x07 (made up: the real texts are the unit's). */
+export const INFO_TEXT: Readonly<Record<number, string>> = {
+  2: "bootloader version: 9.9.9\n",
+  53: "os version: 9.9.8\n",
+  7: "unit: FAKE0001\n",
+};
 
 export class FakeConsole implements SerialLink {
   readonly clock = { t: 0, now: (): number => this.clock.t };
@@ -145,6 +153,12 @@ export class FakeConsole implements SerialLink {
         break;
       case 0x27:
         this.#reply(logFrame("stats"), deviceFrame(0x28, utf8(STATS_TEXT)));
+        break;
+      case 0x02:
+      case 0x35:
+      case 0x07:
+        if (payload.length !== 0) this.violations.push(`0x${type.toString(16)} with a payload`);
+        else if (!this.#options.noInfo) this.#reply(deviceFrame(type + 1, utf8(INFO_TEXT[type])));
         break;
       case 0x21:
         if (payload.length !== 1 || payload[0] !== 0x02) {

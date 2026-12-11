@@ -3,9 +3,12 @@
  *
  * SAFETY: the console is a root shell. Type 0x15 formats the NAND on its header alone; 0x11, 0x29 and 0x37 write,
  * delete or rename files; 0x10 and 0x14 write SPI flash; 0x23 installs firmware; 0x31 runs code. This module can
- * only encode the four read-only types below, with fixed payloads:
+ * only encode the seven read-only types below, with fixed payloads:
  *
  *   C0 01 00 00000000              ping                    → reply 0x01
+ *   C0 01 02 00000000              version text            → reply 0x03
+ *   C0 01 35 00000000              version text            → reply 0x36
+ *   C0 01 07 00000000              serial number, hw rev.  → reply 0x08
  *   C0 01 27 00000000              yaffs2 statistics       → reply 0x28 (text)
  *   C0 01 21 00000001 02           file listing, sizes     → reply 0x22 (text); bit 0 (CRC every file) never set
  *   C0 01 19 <len> <name> 00       read /yaffs2/<name>     → reply 0x20 (the file); no reply if it is missing
@@ -32,12 +35,27 @@ export const TYPE_LOG = 0x04;
 export const TYPE_READ_FILE = 0x19;
 export const TYPE_LIST = 0x21;
 export const TYPE_STATS = 0x27;
-export const ALLOWED_TYPES: readonly number[] = Object.freeze([TYPE_PING, TYPE_READ_FILE, TYPE_LIST, TYPE_STATS]);
+/** The bootloader's identity, read-only [code]: two version texts, the serial number and hardware revision. */
+export const TYPE_VERSION = 0x02;
+export const TYPE_VERSION_2 = 0x35;
+export const TYPE_SERIAL = 0x07;
+export const ALLOWED_TYPES: readonly number[] = Object.freeze([
+  TYPE_PING,
+  TYPE_VERSION,
+  TYPE_SERIAL,
+  TYPE_READ_FILE,
+  TYPE_LIST,
+  TYPE_STATS,
+  TYPE_VERSION_2,
+]);
 export const REPLY_TYPE: Readonly<Record<number, number>> = Object.freeze({
   [TYPE_PING]: 0x01,
+  [TYPE_VERSION]: 0x03,
+  [TYPE_SERIAL]: 0x08,
   [TYPE_READ_FILE]: 0x20,
   [TYPE_LIST]: 0x22,
   [TYPE_STATS]: 0x28,
+  [TYPE_VERSION_2]: 0x36,
 });
 /** 0x21's argument: bit 1 = sizes. Bit 0 (CRC of every file, which reads the whole NAND) is never sent. */
 export const LIST_ARG_SIZES = 0x02;
@@ -78,7 +96,7 @@ export function checkReadName(name: string): string | null {
 }
 
 function isAllowedType(type: number): boolean {
-  return type === TYPE_PING || type === TYPE_READ_FILE || type === TYPE_LIST || type === TYPE_STATS;
+  return ALLOWED_TYPES.includes(type);
 }
 
 function typeHex(type: number): string {
@@ -97,7 +115,7 @@ export function escapeBytes(data: Uint8Array): Uint8Array {
 /** C0, then routing 01, type, u32 BE length and payload, all escaped. Refuses every type and payload but ours. */
 export function encode(type: number, payload: Uint8Array = new Uint8Array(0)): Uint8Array {
   if (!Number.isInteger(type) || !isAllowedType(type)) {
-    throw new RefusedError(`type ${typeHex(type)} is not one of 0x00 0x19 0x21 0x27`);
+    throw new RefusedError(`type ${typeHex(type)} is not one of ${ALLOWED_TYPES.map(typeHex).join(" ")}`);
   }
   if (type === TYPE_READ_FILE) {
     if (payload.length < 2 || payload.length > MAX_NAME + 1 || payload[payload.length - 1] !== 0) {
@@ -142,6 +160,14 @@ export function frameKey(frame: Uint8Array): string {
 export const PING = encode(TYPE_PING);
 export const STATS = encode(TYPE_STATS);
 export const LIST = encode(TYPE_LIST, Uint8Array.of(LIST_ARG_SIZES));
+
+/** The bootloader's identity, as `opz firmware info` and the full dump read it. */
+export const INFO = Object.freeze([
+  { name: "version", type: TYPE_VERSION, frame: encode(TYPE_VERSION) },
+  { name: "version-2", type: TYPE_VERSION_2, frame: encode(TYPE_VERSION_2) },
+  { name: "serial", type: TYPE_SERIAL, frame: encode(TYPE_SERIAL) },
+] as const);
+export type InfoName = (typeof INFO)[number]["name"];
 export const READ: Readonly<Record<ReadName, Uint8Array>> = Object.freeze({
   "os.crc32": readFrame("os.crc32"),
   "os.ldr": readFrame("os.ldr"),
@@ -152,13 +178,14 @@ export const FRAMES: ReadonlyArray<readonly [string, Uint8Array]> = Object.freez
   ["ping", PING],
   ["stats", STATS],
   ["list", LIST],
+  ...INFO.map((i) => [i.name, i.frame] as const),
   ["read os.crc32", READ["os.crc32"]],
   ["read os.ldr", READ["os.ldr"]],
 ] as const);
 
 const BASE_ALLOWED: ReadonlySet<string> = new Set(FRAMES.map(([, frame]) => frameKey(frame)));
 
-/** A fresh copy of the precomputed whitelist (the five frames above). */
+/** A fresh copy of the precomputed whitelist (the frames above). */
 export function baseAllowedFrames(): Set<string> {
   return new Set(BASE_ALLOWED);
 }

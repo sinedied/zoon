@@ -48,6 +48,8 @@ export const CONSOLE_TIMEOUTS = Object.freeze({
   statsFirstMs: 5000,
   listFirstMs: 15000,
   readFirstMs: 5000,
+  /** The version texts and serial number: short replies, never sent before this tool [code]. */
+  infoFirstMs: 3000,
 });
 
 export interface Reply {

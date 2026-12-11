@@ -12,6 +12,7 @@ import {
   FRAMES,
   FrameReader,
   frameKey,
+  INFO,
   LIST,
   MAX_NAME,
   PING,
@@ -33,14 +34,19 @@ function validPayload(type: number): Uint8Array {
 }
 
 describe("frames", () => {
-  it("has exactly the five whitelisted console frames", () => {
+  it("has exactly the eight whitelisted console frames", () => {
     expect(frameKey(PING)).toBe("c0 01 00 00 00 00 00");
     expect(frameKey(STATS)).toBe("c0 01 27 00 00 00 00");
     expect(frameKey(LIST)).toBe("c0 01 21 00 00 00 01 02");
+    expect(INFO.map((i) => frameKey(i.frame))).toEqual([
+      "c0 01 02 00 00 00 00",
+      "c0 01 35 00 00 00 00",
+      "c0 01 07 00 00 00 00",
+    ]);
     expect(READ["os.ldr"]).toEqual(Uint8Array.from([...bytes("c0 01 19 00 00 00 07"), ...withZero("os.ldr")]));
     expect(READ["os.crc32"]).toEqual(Uint8Array.from([...bytes("c0 01 19 00 00 00 09"), ...withZero("os.crc32")]));
-    expect(FRAMES).toHaveLength(5);
-    expect(baseAllowedFrames().size).toBe(5);
+    expect(FRAMES).toHaveLength(8);
+    expect(baseAllowedFrames().size).toBe(8);
   });
 
   it("put routing 01 and an allowed type right after the single C0", () => {
@@ -57,7 +63,7 @@ describe("frames", () => {
     expect(escapeBytes(new Uint8Array(0))).toEqual(new Uint8Array(0));
   });
 
-  it("are refused for every type but 0x00, 0x19, 0x21 and 0x27 (all 256 tried)", () => {
+  it("are refused for every type but 0x00, 0x02, 0x07, 0x19, 0x21, 0x27 and 0x35 (all 256 tried)", () => {
     const passed: number[] = [];
     for (let t = 0; t <= 0xff; t++) {
       let ok = true;
@@ -74,7 +80,7 @@ describe("frames", () => {
         expect(() => encode(t, Uint8Array.of(0x02))).toThrow(RefusedError);
       }
     }
-    expect(passed).toEqual([0x00, 0x19, 0x21, 0x27]);
+    expect(passed).toEqual([0x00, 0x02, 0x07, 0x19, 0x21, 0x27, 0x35]);
     for (const t of [-1, 0x100, 0x115, 1.5, Number.NaN]) expect(() => encode(t)).toThrow(RefusedError);
   });
 
@@ -88,7 +94,7 @@ describe("frames", () => {
     for (const bad of [new Uint8Array(0), Uint8Array.of(0x01), Uint8Array.of(0x03), Uint8Array.of(0x02, 0x00)]) {
       expect(() => encode(0x21, bad)).toThrow(RefusedError);
     }
-    for (const t of [0x00, 0x27]) expect(() => encode(t, Uint8Array.of(0))).toThrow(RefusedError);
+    for (const t of [0x00, 0x02, 0x07, 0x27, 0x35]) expect(() => encode(t, Uint8Array.of(0))).toThrow(RefusedError);
     expect(() => readFrame("settings/../../x")).toThrow(RefusedError);
   });
 });
@@ -96,7 +102,7 @@ describe("frames", () => {
 describe("the device writer", () => {
   const quiet = () => {};
 
-  it("sends the five frames and refuses every other byte string", async () => {
+  it("sends the whitelisted frames and refuses every other byte string", async () => {
     const fake = new FakeConsole({ silent: true });
     const dev = new ConsoleDevice({ link: fake, clock: fake.clock, log: quiet });
     for (const [, f] of FRAMES) await dev.send(f);
@@ -114,7 +120,7 @@ describe("the device writer", () => {
     ];
     for (let t = 0; t <= 0xff; t++) {
       const frame = Uint8Array.from([0xc0, ...escapeBytes(Uint8Array.of(0x01, t, 0, 0, 0, 0))]);
-      if (t !== 0x00 && t !== 0x27) refused.push(frame);
+      if (![0x00, 0x02, 0x07, 0x27, 0x35].includes(t)) refused.push(frame);
     }
     for (const f of refused) await expect(dev.send(f)).rejects.toThrow(RefusedError);
     expect(fake.written).toHaveLength(FRAMES.length);
@@ -142,7 +148,7 @@ describe("the device writer", () => {
 
     const next = new ConsoleDevice({ link: fake, clock: fake.clock, log: quiet });
     await expect(next.send(readFrame("system/a.json"))).rejects.toThrow(RefusedError);
-    expect(baseAllowedFrames().size).toBe(5);
+    expect(baseAllowedFrames().size).toBe(8);
   });
 
   it("prints frames in a dry run and writes nothing", async () => {
