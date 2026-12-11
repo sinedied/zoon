@@ -1,6 +1,6 @@
 # @zoon/core
 
-Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync probe, the device's file formats, backup and restore, install plans, engine manifests and an in-memory fake OP-Z. The app, the lab and the dev CLI use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
+Everything zoon does with a teenage engineering OP-Z, with no DOM: the SysEx file service, a read-only StateSync probe, the device's file formats, backup and restore, install plans, engine manifests, an in-memory fake OP-Z and the update-mode console. The app, the lab, the recovery page and the dev CLI use it. TypeScript runs unbuilt (Node 24 type stripping, Vite).
 
 The protocol logic, timings and safety rules come from the firmware, zoon's own tests, and initial third-party research and code ([THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md)). What is known about the device, and how well: [dev/docs](../../dev/docs/README.md).
 
@@ -25,7 +25,7 @@ Without hardware: `new Opz(new FakeOpz(demoState(), { clock: new VirtualClock() 
 
 ## Modules
 
-Everything is exported from `src/index.ts`, except `play/` (`@zoon/core/play/*`). Each file's header says what it does.
+Everything is exported from `src/index.ts`, except `play/` and `firmware/` (`@zoon/core/play/*`, `@zoon/core/firmware/*`). Each file's header says what it does.
 
 | Path | What |
 |---|---|
@@ -44,12 +44,13 @@ Everything is exported from `src/index.ts`, except `play/` (`@zoon/core/play/*`)
 | `engine/` | Engine manifest (`plug.json`) and presets types, their validation, `.engine` (LDR) pack and `verifyEngine`, memory slots, reserved names, the `engines/README.md` status table, an engine README's description |
 | `fake/` | `FakeOpz` (the device side of the protocols, with injectable faults), `demoState()` (a factory-like unit), `FakeDisk` (content mode) |
 | `play/` | The OP-Z's keys, knobs, parameter bytes, drawn layout, presets and tape grid, shared by the lab and the app's player |
+| `firmware/` | The update-mode console (SCREEN held at power-on): its read-only frames and whitelist (`protocol.ts`), `ConsoleDevice` over any `SerialLink`, the listing and its read plan, the known OS builds and their check, `fullDump` and its zip (`dump-zip.ts`), a fake console for tests. Shared by `opz firmware` and the recovery page |
 
 ## Safety
 
 The code enforces the [golden safety rules](../../dev/docs/README.md#golden-safety-rules):
 
-- Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands.
+- Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands. In update mode, only the console's ping, statistics, listing and file reads, each frame checked byte for byte by `ConsoleDevice`.
 - Every write is checked before anything is sent (`*Problems`, plan problems) and checked on the device afterwards (read back, or the skip probe for projects and packs). The slot map is put back on a difference.
 - An OP-Z with an engine zoon doesn't know (`unknownEngines`) gets no install, slot change or restore. Backups still run.
 - User samples are never left in no slot without a warning, and disk restores write only the user's own samples.

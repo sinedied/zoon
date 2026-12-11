@@ -27,7 +27,7 @@ Only the whitelisted SysEx and console frames of `@zoon/core` and this package m
 | [src/commands/](src/commands/) | One file per command, exporting a `Command` (`summary`, `usage`, `run`) |
 | [src/engine/](src/engine/) | Engine work: scaffolding, the simulator and device bench, the toolchain, tweaks and tables, WebAssembly builds, the status and slot tables |
 | [src/oslog/](src/oslog/) | The OP-Z's live log and crash-log symbols |
-| [src/firmware/](src/firmware/) | Firmware backup: decrypting a `.zfw`, reading the OS in update mode |
+| [src/firmware/](src/firmware/) | Firmware backup: decrypting a `.zfw`, reading the OS in update mode (the console's frames, `ConsoleDevice` and the listing are `@zoon/core/firmware/*`, shared with the recovery page) |
 | [src/ab/](src/ab/) | Hardware A/B against the simulator: MIDI sequences, USB audio capture, the report |
 | [src/device/](src/device/) | The OP-Z's USB-MIDI ports as an `Opz` from `@zoon/core` |
 | [ghidra/](ghidra/) | The Ghidra script behind `opz estimate` |

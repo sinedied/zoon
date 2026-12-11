@@ -7,9 +7,10 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | Path | What |
 |---|---|
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages; its engines page's player (`oz-player`, `oz-opz`, `src/audio/`) plays engines from their `dist/<name>.wasm` |
-| `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. Shared by app, lab and CLI; no DOM |
+| `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. `firmware/`: the update-mode console (its frame whitelist, `ConsoleDevice`, the full dump and its zip) the CLI and the recovery page share. Shared by app, lab, recovery and CLI; no DOM |
 | `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`) and firmware dumps |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
+| `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial, the OP-Z disk), saved as one .zip. Built into the app's `dist/recovery/`, served at `/recovery/`, linked from nowhere |
 | `dev/` | The developer guide, [dev/README.md](dev/README.md): setup, layout, the engine flow, firmware. The root `README.md` is user-facing: dev content goes here |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
@@ -26,16 +27,17 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 npm install
 npm run dev            # app dev server, http://localhost:5190
 npm run lab            # engine lab, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
+npm run recovery       # recovery page, http://localhost:5194
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
-npm run build          # app → packages/app/dist/index.html
+npm run build          # app → packages/app/dist/index.html, then the recovery page → dist/recovery/index.html
 npm run opz -- --help  # dev CLI
 ```
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `engines`, `skills`, `docs`, `ci`.
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
 - **No hard wraps in Markdown:** one line per paragraph or list item. Editors and GitHub wrap it.
@@ -45,7 +47,7 @@ npm run opz -- --help  # dev CLI
 
 - **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
-- **One dev server of each kind:** at most one app (`npm run dev`) and one lab (`npm run lab`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab); if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. Both run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
+- **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`) and one recovery (`npm run recovery`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page); if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All three run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
 
 ## Hard rules

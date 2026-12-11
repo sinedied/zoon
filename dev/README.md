@@ -13,11 +13,12 @@ Everything behind the app: the OP-Z device package, the `opz` dev CLI, the engin
 npm install
 npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
 npm run lab            # the engine lab on http://localhost:5192 (needs the WebAssembly toolchain, below)
-npm test               # unit tests: core, CLI, lab, app
+npm run recovery       # the recovery page (a full dump in update mode) on http://localhost:5194
+npm test               # unit tests: core, CLI, lab, app, recovery
 npm run test:e2e       # Playwright on phone, iPhone (WebKit), tablet and desktop against the demo OP-Z
 npm run test:e2e:lab   # Playwright on the lab: plays a note, the meters move
 npm run lint && npm run typecheck
-npm run build          # packages/app/dist/index.html
+npm run build          # packages/app/dist/index.html, then dist/recovery/index.html
 npm run opz -- --help  # the dev CLI
 ```
 
@@ -31,9 +32,10 @@ Engine work needs two more toolchains:
 | Path | What |
 |---|---|
 | [`packages/app/`](../packages/app/README.md) | The web app: Vite, Lit and TypeScript, built into one HTML file ([design system](../packages/app/DESIGN.md)) |
-| [`packages/core/`](../packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, and a fake OP-Z |
+| [`packages/core/`](../packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, a fake OP-Z, and the update-mode console |
 | [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
+| [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/` (linked from nowhere): a full dump of an OP-Z in update mode, saved as one .zip |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
