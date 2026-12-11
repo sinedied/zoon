@@ -276,13 +276,9 @@ export class RecEngines extends LitElement {
           </span>
           ${s.busy === "clean" ? html`<div class="sub">${this.#progress(s)}</div>` : nothing}
           ${
-            !proven && !done
-              ? html`<p class="sub">
-                  Not proven on a unit yet: the console's rename and delete are waiting for their hardware test.
-                </p>`
-              : s.experimental && !CONSOLE_WRITES_PROVEN && !done
-                ? html`<p class="sub error">Experimental: the console's rename and delete aren't proven on a unit yet.</p>`
-                : nothing
+            s.experimental && !CONSOLE_WRITES_PROVEN && !done
+              ? html`<p class="sub error">Experimental: the console's rename and delete aren't proven on a unit yet.</p>`
+              : nothing
           }
           ${s.error?.step === "clean" ? html`<p class="sub error" role="alert">${s.error.message}</p>` : nothing}
         </li>
