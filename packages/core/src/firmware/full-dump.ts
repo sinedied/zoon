@@ -2,8 +2,8 @@
  * A full dump over the update-mode console, as the recovery page makes it: the yaffs2 statistics, the listing, every
  * listed file whose name passes the checks (each size checked against the listing, the OS files first and checked
  * against the known versions), os.crc32 and os.ldr read again and compared, then the statistics again. Only ping,
- * stats, list and read frames, through ConsoleDevice's whitelist. A file cut short is read once more, otherwise it
- * stops at the first failed exchange and returns what it read.
+ * stats, list and read frames, through ConsoleDevice's whitelist. A file cut short is read again, up to READ_TRIES
+ * times, then it stops and returns what it read: a later call with `resume` goes on from there.
  */
 
 import { bytesEqual } from "../bytes.ts";
@@ -83,6 +83,8 @@ export interface FullDump {
   rereadIdentical: boolean | null;
   statsAfter: string | null;
   pageWritesAfter: number | null;
+  /** How many times the dump went on after stopping (fullDump's `resume`). */
+  resumed: number;
   /** What was sent and what came back, line by line. */
   log: string[];
   /** Where it stopped and why; null when every stage ran. */
@@ -95,7 +97,19 @@ export interface FullDumpOptions {
   knownOs?: readonly KnownOs[];
   /** Each step forward, with the dump as read so far. */
   onProgress?: (p: DumpProgress, dump: Readonly<FullDump>) => void;
+  /**
+   * A dump that stopped, to go on with: its listing and the files it read are kept, the statistics are read again
+   * (the counters start at each power-on, so "nothing written" is checked over the session that ends the dump).
+   */
+  resume?: Readonly<FullDump>;
+  /** The pause before a file is read again (tests skip it). */
+  wait?: (ms: number) => Promise<void>;
 }
+
+/** How many times a file cut short is read before the dump stops. */
+export const READ_TRIES = 4;
+/** The pause before each new try: a lost byte is rare, a short wait lets the line settle. */
+const RETRY_WAIT_MS = [1000, 2000, 3000];
 
 /** The page-write counter of a 0x27 statistics text: unchanged before and after, nothing was written. */
 export function pageWrites(stats: string): number | null {
@@ -109,8 +123,21 @@ function isReadName(name: string): name is ReadName {
   return (READ_NAMES as readonly string[]).includes(name);
 }
 
-export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
-  const d: FullDump = {
+function bytesRead(d: Readonly<FullDump>): number {
+  let n = 0;
+  for (const data of d.files.values()) n += data.length;
+  return n;
+}
+
+/** Where a dump that stopped had got to, on the one progress scale. */
+function progressOf(d: Readonly<FullDump>): number {
+  if (!d.listing) return d.statsBefore === null ? 0 : stageStart("listing");
+  if (d.filesBytes === 0) return stageStart("reread");
+  return stageStart("files") + (WEIGHT.files * Math.min(bytesRead(d), d.filesBytes)) / d.filesBytes;
+}
+
+function emptyDump(): FullDump {
+  return {
     statsBefore: null,
     pageWritesBefore: null,
     listingBytes: null,
@@ -124,13 +151,36 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
     rereadIdentical: null,
     statsAfter: null,
     pageWritesAfter: null,
+    resumed: 0,
     log: [],
     error: null,
   };
+}
+
+export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
+  const r = o.resume;
+  const d: FullDump = r
+    ? {
+        ...r,
+        files: new Map(r.files),
+        reread: r.rereadIdentical === null ? new Map() : new Map(r.reread),
+        statsAfter: null,
+        pageWritesAfter: null,
+        resumed: r.resumed + 1,
+        log: [...r.log],
+        error: null,
+      }
+    : emptyDump();
+  // OS files that contradicted each other are read again
+  if (d.os?.problem) {
+    for (const name of READ_NAMES) d.files.delete(name);
+    d.os = null;
+  }
   const log = (line: string) => d.log.push(line);
+  const wait = o.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const dev = new ConsoleDevice({ link: o.link, clock: o.clock ?? systemClock, log });
-  // a file read once more starts over: the value still only moves forward
-  let high = 0;
+  // a file read again starts over, and a dump that goes on starts where it stopped: the value only moves forward
+  let high = r ? progressOf(d) : 0;
   const report = (p: DumpProgress) => {
     high = Math.max(high, p.value);
     o.onProgress?.({ ...p, value: high }, d);
@@ -153,13 +203,13 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
   };
 
   /**
-   * Reads one file. A reply cut short or of the wrong size is read once more (a byte lost on the way, the bootloader
-   * sends the whole file again): only a second failure stops the dump. No reply at all is a missing file.
+   * Reads one file. A reply cut short or of the wrong size (bytes lost on the way: the bootloader sends the whole
+   * file again) is read again after a pause, up to READ_TRIES times. No reply to the first try is a missing file.
    */
   const read = async (name: string, frame: Uint8Array, size: number | null, onBytes?: (got: number) => void) => {
     let first: string | null = null;
-    for (;;) {
-      log(`0x19 read /yaffs2/${name}`);
+    for (let tries = 1; ; tries++) {
+      log(`0x19 read /yaffs2/${name}${tries > 1 ? ` (try ${tries} of ${READ_TRIES})` : ""}`);
       const reply = await dev.request(frame, TYPE_READ_FILE, {
         firstMs: T.readFirstMs,
         idleMs: T.idleMs,
@@ -175,38 +225,46 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
       } else if (reply && (reply.got > 0 || reply.announced > 0)) {
         problem = `${name}: ${reply.got} of ${reply.announced} bytes, then silence`;
       } else if (first) {
-        throw new FirmwareError(`${first}, then no reply to a second read`);
+        problem = `${name}: no reply`;
       } else {
         throw new FirmwareError(`${name}: no reply in ${T.readFirstMs / 1000} s`);
       }
-      if (first) throw new FirmwareError(`${problem}, twice`);
-      first = problem;
-      log(`  ${problem}: reading it once more`);
+      first ??= problem;
+      if (tries >= READ_TRIES) throw new FirmwareError(`${first} (${READ_TRIES} tries)`);
+      const ms = RETRY_WAIT_MS[tries - 1];
+      log(`  ${problem}: reading it again in ${ms / 1000} s`);
+      await wait(ms);
       await dev.drain();
     }
   };
 
   try {
+    if (r) log(`GOING ON after: ${r.error?.message ?? "a stop"}`);
     enter("stats-before");
     log("PING (warm-up: the first frame after the port opens may be lost)");
     await dev.ping(T.warmUpPingMs);
     await dev.drain();
     log("PING (liveness)");
     if (!(await dev.ping(T.pingMs))) throw new FirmwareError("no reply to a ping");
-    d.statsBefore = await stats();
-    d.pageWritesBefore = pageWrites(d.statsBefore);
+    const before = await stats();
+    if (r && d.pageWritesBefore !== null) log(`  n_page_writes ${d.pageWritesBefore} in the session before`);
+    d.statsBefore = before;
+    d.pageWritesBefore = pageWrites(before);
 
-    enter("listing");
-    log("0x21 file listing with sizes");
-    const reply = await dev.request(LIST, TYPE_LIST, { firstMs: T.listFirstMs, idleMs: T.idleMs });
-    if (reply) replyLogs(reply);
-    if (!reply?.payload) throw new FirmwareError("no reply to the listing");
-    d.listingBytes = reply.payload;
-    d.listing = parseListing(UTF8.decode(reply.payload));
+    if (!d.listing) {
+      enter("listing");
+      log("0x21 file listing with sizes");
+      const reply = await dev.request(LIST, TYPE_LIST, { firstMs: T.listFirstMs, idleMs: T.idleMs });
+      if (reply) replyLogs(reply);
+      if (!reply?.payload) throw new FirmwareError("no reply to the listing");
+      d.listingBytes = reply.payload;
+      d.listing = parseListing(UTF8.decode(reply.payload));
+      const listed = planReads(d.listing);
+      d.skipped = listed.skipped;
+      d.filesTotal = listed.reads.length;
+      d.filesBytes = listed.reads.reduce((n, f) => n + f.size, 0);
+    } else log(`listing: the one read before (${d.files.size} of ${d.filesTotal} files read)`);
     const plan = planReads(d.listing);
-    d.skipped = plan.skipped;
-    d.filesTotal = plan.reads.length;
-    d.filesBytes = plan.reads.reduce((n, f) => n + f.size, 0);
     dev.allowReadsForThisRun(
       plan.reads.map((f) => f.name),
       d.listing,
@@ -214,7 +272,7 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
 
     enter("files");
     const base = stageStart("files");
-    let done = 0;
+    let done = bytesRead(d);
     const readListed = async (f: ListedFile) => {
       const at = (got: number) =>
         report({
@@ -233,20 +291,22 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
       at(0);
     };
     const osReads = plan.reads.filter((f) => isReadName(f.name));
-    for (const f of osReads) await readListed(f);
-    if (osReads.length > 0) {
+    for (const f of osReads) if (!d.files.has(f.name)) await readListed(f);
+    if (osReads.length > 0 && !d.os) {
       d.os = await judgeOs(d.files.get("os.crc32") ?? null, d.files.get("os.ldr") ?? null, o.knownOs ?? KNOWN_OS);
       for (const line of d.os.lines) log(`  ${line}`);
       if (d.os.problem) throw new FirmwareError(d.os.problem);
     }
-    for (const f of plan.reads) if (!isReadName(f.name)) await readListed(f);
+    for (const f of plan.reads) if (!isReadName(f.name) && !d.files.has(f.name)) await readListed(f);
 
-    enter("reread");
-    const again = READ_NAMES.filter((name) => d.files.has(name));
-    for (const name of again) d.reread.set(name, await read(name, READ[name], d.files.get(name)?.length ?? null));
-    if (again.length > 0) {
-      d.rereadIdentical = again.every((name) => bytesEqual(d.reread.get(name)!, d.files.get(name)!));
-      log(d.rereadIdentical ? "  identical to the first read" : "  DIFFERENT from the first read");
+    if (d.rereadIdentical === null) {
+      enter("reread");
+      const again = READ_NAMES.filter((name) => d.files.has(name));
+      for (const name of again) d.reread.set(name, await read(name, READ[name], d.files.get(name)?.length ?? null));
+      if (again.length > 0) {
+        d.rereadIdentical = again.every((name) => bytesEqual(d.reread.get(name)!, d.files.get(name)!));
+        log(d.rereadIdentical ? "  identical to the first read" : "  DIFFERENT from the first read");
+      }
     }
 
     enter("stats-after");

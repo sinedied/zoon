@@ -40,6 +40,8 @@ export interface DumpManifest {
   version: string;
   known: boolean;
   complete: boolean;
+  /** How many times the dump went on after stopping. */
+  resumed: number;
   error?: { stage: string; message: string };
   checks: {
     os: string[];
@@ -86,6 +88,7 @@ export async function dumpManifest(dump: FullDump, disk: readonly DiskFile[], me
     version: dump.os?.version ?? "unknown",
     known: Boolean(dump.os?.version),
     complete,
+    resumed: dump.resumed,
     ...(dump.error ? { error: dump.error } : {}),
     checks: {
       os: dump.os?.lines ?? [],

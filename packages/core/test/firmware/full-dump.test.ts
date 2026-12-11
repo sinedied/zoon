@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { crc32 } from "../../src/crc32.ts";
 import { dumpName, fullDumpZip } from "../../src/firmware/dump-zip.ts";
 import { FakeConsole, type FakeOptions } from "../../src/firmware/fake-console.ts";
-import { type DumpProgress, fullDump } from "../../src/firmware/full-dump.ts";
+import { type DumpProgress, type FullDump, fullDump } from "../../src/firmware/full-dump.ts";
 import type { KnownOs } from "../../src/firmware/known.ts";
 import { sha256Hex } from "../../src/hash.ts";
 
@@ -19,11 +19,21 @@ const files = {
   "user/samplepacks/1-kick/a name far too long for the read frame.aif": new Uint8Array(10),
 };
 
-async function run(options: FakeOptions = {}) {
+async function run(options: FakeOptions = {}, resume?: FullDump) {
   const fake = new FakeConsole({ files, ...options });
   const progress: DumpProgress[] = [];
-  const dump = await fullDump({ link: fake, clock: fake.clock, knownOs, onProgress: (p) => progress.push(p) });
-  return { fake, dump, progress };
+  const waits: number[] = [];
+  const dump = await fullDump({
+    link: fake,
+    clock: fake.clock,
+    knownOs,
+    resume,
+    wait: async (ms) => {
+      waits.push(ms);
+    },
+    onProgress: (p) => progress.push(p),
+  });
+  return { fake, dump, progress, waits };
 }
 
 describe("fullDump", () => {
@@ -60,15 +70,43 @@ describe("fullDump", () => {
     expect(fake.reads).toEqual([]);
   });
 
-  it("reads a file cut short once more, the progress still only moving forward", async () => {
-    const { fake, dump, progress } = await run({ shortOnce: ["os.ldr"] });
+  it("reads a file cut short again after a pause, the progress still only moving forward", async () => {
+    const { fake, dump, progress, waits } = await run({ short: { "os.ldr": 3 } });
     expect(dump.error).toBeNull();
     expect(fake.violations).toEqual([]);
     expect(dump.files.get("os.ldr")).toEqual(ldr);
-    expect(fake.reads.filter((n) => n === "os.ldr")).toHaveLength(3);
-    expect(dump.log.some((l) => /os\.ldr: \d+ of 5000 bytes, then silence: reading it once more/.test(l))).toBe(true);
+    expect(fake.reads.filter((n) => n === "os.ldr")).toHaveLength(5);
+    expect(waits).toEqual([1000, 2000, 3000]);
+    expect(dump.log.some((l) => /os\.ldr: \d+ of 5000 bytes, then silence: reading it again in 1 s/.test(l))).toBe(
+      true,
+    );
     const values = progress.map((p) => p.value);
     expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
+  });
+
+  it("stops after 4 tries, then goes on from the file it stopped on", async () => {
+    const stopped = await run({ short: { "user/projects/project01.opz": 4 } });
+    expect(stopped.dump.error).toEqual({
+      stage: "files",
+      message: expect.stringMatching(/^user\/projects\/project01\.opz: \d+ of 3000 bytes, then silence \(4 tries\)$/),
+    });
+    expect([...stopped.dump.files.keys()]).toEqual(["os.crc32", "os.ldr", "tmp/system.log"]);
+    const fileStart = stopped.progress.find((p) => p.file === "user/projects/project01.opz")?.value ?? 1;
+
+    const went = await run({}, stopped.dump);
+    expect(went.dump.error).toBeNull();
+    expect(went.dump.resumed).toBe(1);
+    expect(went.fake.violations).toEqual([]);
+    expect(went.fake.reads).toEqual(["user/projects/project01.opz", "os.crc32", "os.ldr"]);
+    expect([...went.dump.files.keys()]).toEqual([...stopped.dump.files.keys(), "user/projects/project01.opz"]);
+    expect(went.dump.rereadIdentical).toBe(true);
+    expect([went.dump.pageWritesBefore, went.dump.pageWritesAfter]).toEqual([163, 163]);
+    expect(went.dump.log.some((l) => l.startsWith("GOING ON after: user/projects/project01.opz"))).toBe(true);
+    expect(went.progress[0].value).toBeCloseTo(fileStart);
+    const values = went.progress.map((p) => p.value);
+    expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
+    expect(went.progress.at(-1)?.value).toBe(1);
+    expect(stopped.dump.files.size).toBe(3);
   });
 
   it("keeps the files read before a short read, and says where it stopped", async () => {
