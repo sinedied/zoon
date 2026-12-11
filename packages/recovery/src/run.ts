@@ -1,12 +1,11 @@
 /**
- * The full dump's state and steps: the OP-Z disk picked and read, then the console's port picked, checked and read
- * through core's fullDump, then the zip made in memory and saved on demand.
+ * The full dump's state and steps: the console's port picked, checked and read through core's fullDump, then the zip
+ * made in memory and saved on demand.
  */
 
 import { Store } from "@zoon/app/state/store.ts";
 import { dumpName, fullDumpZip } from "@zoon/core/firmware/dump-zip.ts";
 import { type DumpProgress, type FullDump, fullDump } from "@zoon/core/firmware/full-dump.ts";
-import { type PickedDisk, pickDisk } from "./services/disk.ts";
 import { opzOsRunning } from "./services/os-port.ts";
 import { openLink, requestOpzPort } from "./services/serial.ts";
 
@@ -15,12 +14,10 @@ export type Phase = "ready" | "connecting" | "reading" | "done" | "stopped";
 export type LinkState = "away" | "connecting" | "connected" | "error";
 
 export interface RunState {
-  /** This browser has Web Serial and the folder picker. */
+  /** This browser has Web Serial. */
   supported: boolean;
   phase: Phase;
   link: LinkState;
-  disk: PickedDisk | null;
-  diskError: string | null;
   consoleError: string | null;
   progress: DumpProgress | null;
   /** As read so far while it runs, then the whole run. */
@@ -36,15 +33,13 @@ export const BUILD = __APP_COMMIT__ ? `${__APP_COMMIT__.slice(0, 7)}${__APP_DEV_
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function browserCanDump(): boolean {
-  return globalThis.isSecureContext && Boolean(navigator.serial) && typeof window.showDirectoryPicker === "function";
+  return globalThis.isSecureContext && Boolean(navigator.serial);
 }
 
 export const run = new Store<RunState>({
   supported: browserCanDump(),
   phase: "ready",
   link: "away",
-  disk: null,
-  diskError: null,
   consoleError: null,
   progress: null,
   dump: null,
@@ -52,15 +47,6 @@ export const run = new Store<RunState>({
   zip: null,
   saved: false,
 });
-
-export async function chooseDisk(): Promise<void> {
-  try {
-    const disk = await pickDisk();
-    if (disk) run.set({ disk, diskError: null });
-  } catch (e) {
-    run.set({ diskError: message(e) });
-  }
-}
 
 /** The port of the last read, and when the dump began: going on after a stop reuses both (no chooser). */
 let lastPort: SerialPort | null = null;
@@ -89,8 +75,6 @@ async function openPort(reuse: boolean): Promise<Awaited<ReturnType<typeof openL
 }
 
 async function read(resume: Readonly<FullDump> | null): Promise<void> {
-  const disk = run.value.disk;
-  if (!disk) return;
   const before = { phase: run.value.phase, link: run.value.link };
   run.set({ consoleError: null });
   let link: Awaited<ReturnType<typeof openLink>> | null;
@@ -129,7 +113,7 @@ async function read(resume: Readonly<FullDump> | null): Promise<void> {
     cancelAnimationFrame(frame);
     await link.close();
   }
-  const { name, zip } = await fullDumpZip(dump, disk.files, {
+  const { name, zip } = await fullDumpZip(dump, {
     createdAt: startedAt,
     tool: "zoon recovery: full dump",
     build: BUILD,
@@ -167,7 +151,7 @@ export function save(): void {
   run.set({ saved: true });
 }
 
-/** Back to the console step, the disk kept. */
+/** A new dump from the start. */
 export function startAgain(): void {
   run.set({ phase: "ready", link: "away", consoleError: null, progress: null, dump: null, zip: null });
 }

@@ -5,7 +5,7 @@ declare const __APP_COMMIT__: string;
 /** True unless built in GitHub Actions. */
 declare const __APP_DEV__: boolean;
 
-/* Web Serial and the folder picker (Chromium only): not in TypeScript's DOM library. */
+/* Web Serial (Chromium only): not in TypeScript's DOM library. */
 
 interface SerialPortInfo {
   usbVendorId?: number;
@@ -35,8 +35,4 @@ interface Serial extends EventTarget {
 
 interface Navigator {
   readonly serial?: Serial;
-}
-
-interface Window {
-  showDirectoryPicker?(options?: { id?: string; mode?: "read" | "readwrite" }): Promise<FileSystemDirectoryHandle>;
 }

@@ -1,20 +1,15 @@
 /**
- * The full dump as one .zip: the OP-Z disk, the console's statistics before and after, the listing, every file read,
- * the second read of the OS files, the run's log and dump.json (what was checked, and every file's size, CRC-32 and
- * SHA-256). Everything sits in one folder named like the zip. Stored, not compressed: most of it is audio.
+ * The full dump as one .zip: the bootloader's version texts and serial number, the console's statistics before and
+ * after, the listing, every file read, the second read of the OS files, the run's log and dump.json (what was
+ * checked, and every file's size, CRC-32 and SHA-256). Everything sits in one folder named like the zip. Stored, not
+ * compressed: most of it is audio.
  */
 
 import { type Zippable, zipSync } from "fflate";
 import { crc32 } from "../crc32.ts";
 import { sha256Hex } from "../hash.ts";
 import type { FullDump } from "./full-dump.ts";
-import { MAX_NAME } from "./protocol.ts";
-
-/** A file of the OP-Z disk (update mode), its path below the disk's root with '/'. */
-export interface DiskFile {
-  path: string;
-  data: Uint8Array;
-}
+import { INFO, type InfoName, MAX_NAME } from "./protocol.ts";
 
 export interface DumpMeta {
   createdAt: Date;
@@ -43,6 +38,8 @@ export interface DumpManifest {
   /** How many times the dump went on after stopping. */
   resumed: number;
   error?: { stage: string; message: string };
+  /** The bootloader's answers (version.txt, version-2.txt, serial.txt), null when it didn't answer. */
+  info: Partial<Record<InfoName, string | null>>;
   checks: {
     os: string[];
     rereadIdentical: boolean | null;
@@ -51,7 +48,6 @@ export interface DumpManifest {
   listing: { path: string; cut: boolean; files: number; folders: number; unparsed: number } | null;
   maxName: number;
   skipped: Array<{ name: string; reason: string }>;
-  bootDisk: DumpFileEntry[];
   files: DumpFileEntry[];
   reread: DumpFileEntry[];
 }
@@ -76,7 +72,14 @@ async function entry(path: string, data: Uint8Array, devicePath?: string): Promi
   return e;
 }
 
-export async function dumpManifest(dump: FullDump, disk: readonly DiskFile[], meta: DumpMeta): Promise<DumpManifest> {
+/** A reply as text: latin1, trailing zero bytes and spaces dropped. */
+export function infoText(data: Uint8Array): string {
+  return String.fromCharCode(...data)
+    .replace(/\0+$/, "")
+    .trimEnd();
+}
+
+export async function dumpManifest(dump: FullDump, meta: DumpMeta): Promise<DumpManifest> {
   const before = dump.pageWritesBefore;
   const after = dump.pageWritesAfter;
   const complete = dump.error === null;
@@ -90,6 +93,12 @@ export async function dumpManifest(dump: FullDump, disk: readonly DiskFile[], me
     complete,
     resumed: dump.resumed,
     ...(dump.error ? { error: dump.error } : {}),
+    info: Object.fromEntries(
+      INFO.filter((i) => i.name in dump.info).map((i) => {
+        const data = dump.info[i.name];
+        return [i.name, data ? infoText(data) : null];
+      }),
+    ),
     checks: {
       os: dump.os?.lines ?? [],
       rereadIdentical: dump.rereadIdentical,
@@ -106,11 +115,9 @@ export async function dumpManifest(dump: FullDump, disk: readonly DiskFile[], me
       : null,
     maxName: MAX_NAME,
     skipped: dump.skipped,
-    bootDisk: [],
     files: [],
     reread: [],
   };
-  for (const f of disk) m.bootDisk.push(await entry(`boot-disk/${f.path}`, f.data));
   for (const [name, data] of dump.files) m.files.push(await entry(`files/${name}`, data, `/yaffs2/${name}`));
   for (const [name, data] of dump.reread) m.reread.push(await entry(`reread/${name}`, data, `/yaffs2/${name}`));
   return m;
@@ -119,16 +126,18 @@ export async function dumpManifest(dump: FullDump, disk: readonly DiskFile[], me
 /** The zip's bytes and its manifest. */
 export async function fullDumpZip(
   dump: FullDump,
-  disk: readonly DiskFile[],
   meta: DumpMeta,
 ): Promise<{ name: string; zip: Uint8Array; manifest: DumpManifest }> {
   const name = dumpName(meta.createdAt);
-  const manifest = await dumpManifest(dump, disk, meta);
+  const manifest = await dumpManifest(dump, meta);
   const files: Record<string, Uint8Array> = {
     "dump.json": UTF8.encode(`${JSON.stringify(manifest, null, 2)}\n`),
     "log.txt": UTF8.encode(`${dump.log.join("\n")}\n`),
   };
-  for (const f of disk) files[`boot-disk/${f.path}`] = f.data;
+  for (const i of INFO) {
+    const data = dump.info[i.name];
+    if (data) files[`${i.name}.txt`] = data;
+  }
   if (dump.statsBefore !== null) files["stats-before.txt"] = UTF8.encode(dump.statsBefore);
   if (dump.listingBytes) files["listing.txt"] = dump.listingBytes;
   for (const [n, data] of dump.files) files[`files/${n}`] = data;

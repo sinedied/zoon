@@ -1,12 +1,14 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
+import { infoText } from "@zoon/core/firmware/dump-zip.ts";
 import type { DumpStage } from "@zoon/core/firmware/full-dump.ts";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { chooseDisk, connectAndRead, type RunState, retry, run, save, startAgain } from "../run.ts";
+import { connectAndRead, type RunState, retry, run, save, startAgain } from "../run.ts";
 
 type RowState = "" | "run" | "done" | "stop" | "none";
 
 const STAGES: ReadonlyArray<{ id: DumpStage; name: string; desc: string }> = [
+  { id: "versions", name: "versions", desc: "the bootloader's versions and serial numbers" },
   { id: "stats-before", name: "stats before", desc: "the flash's write counter" },
   { id: "listing", name: "listing", desc: "every file and folder, with sizes" },
   { id: "files", name: "files", desc: "every listed file, its size checked" },
@@ -21,7 +23,6 @@ const LIGHTS = 16;
 const SCREEN_ICON = html`<svg viewBox="-7.05 13.9 14.4 9.05" aria-hidden="true"><path d="M-6.05 14.9h12.4v7.05h-12.4Z" /></svg>`;
 
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
-const kb = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${mb(bytes)} MB`);
 
 function rowState(s: RunState, i: number): RowState {
   const { phase, progress, dump } = s;
@@ -37,8 +38,8 @@ function rowState(s: RunState, i: number): RowState {
 }
 
 /**
- * The full dump, as the zip it makes: the OP-Z disk (step 1), the console's five parts (step 2), then the zip line
- * with its 16 step lights and the save. The next thing to do is always the one ink key.
+ * The full dump, as the zip it makes: the console's six parts, then the zip line with its 16 step lights and the
+ * save. The next thing to do is always the one ink key.
  */
 export class RecDump extends LitElement {
   #state = new StoreController(this, run);
@@ -92,51 +93,32 @@ export class RecDump extends LitElement {
         stroke-width: 1.7;
       }
 
-      /* a step of the dump: its number, its name, the browser's question, its action; then its rows */
+      /* the console: its name, the browser's question, its action, then its rows */
       section {
         margin-top: var(--s7);
       }
       .head {
         display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         gap: var(--s1) var(--s3);
         padding-bottom: var(--s3);
         border-bottom: 1px solid var(--rule-strong);
       }
-      .num {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        border: 1px solid var(--rule-strong);
-        font-stretch: 87.5%;
-        font-weight: 700;
-        font-size: var(--text-sm);
-        transition:
-          background var(--t-med) var(--ease-out),
-          color var(--t-med) var(--ease-out);
-      }
-      .next .num {
-        background: var(--key);
-        border-color: var(--key);
-        color: var(--key-ink);
-      }
       .head h2 {
         font-size: var(--text-xl);
       }
       .ask {
-        grid-column: 2;
+        grid-column: 1;
         color: var(--ink-3);
         font-size: var(--text-sm);
       }
       .head .btn {
-        grid-column: 3;
+        grid-column: 2;
         grid-row: 1 / span 2;
       }
       .head .error {
-        grid-column: 2 / -1;
+        grid-column: 1 / -1;
         color: var(--red);
         font-size: var(--text-sm);
       }
@@ -328,7 +310,7 @@ export class RecDump extends LitElement {
           grid-row: 2;
         }
         .head {
-          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-columns: minmax(0, 1fr);
         }
         .head .btn {
           grid-column: 1 / -1;
@@ -356,6 +338,14 @@ export class RecDump extends LitElement {
     }
     if (state !== "done") return "";
     switch (id) {
+      case "versions": {
+        const first = Object.values(d.info).find((data) => data?.length);
+        return first
+          ? (infoText(first)
+              .split("\n")
+              .find((l) => l.trim()) ?? "read")
+          : "no reply";
+      }
       case "stats-before":
         return `${d.pageWritesBefore ?? "?"} page writes`;
       case "listing":
@@ -378,7 +368,7 @@ export class RecDump extends LitElement {
     if (!d) return nothing;
     if (state === "stop" && d.error) {
       const hint =
-        id === "stats-before"
+        id === "versions" || id === "stats-before"
           ? "Is the OP-Z in update mode, with the OP-Z app closed? Then retry."
           : "Is the OP-Z still in update mode? Then retry.";
       const m = /^([^:]+): (.+)$/.exec(d.error.message);
@@ -423,12 +413,11 @@ export class RecDump extends LitElement {
     const s = this.#state.value;
     const busy = s.phase === "connecting" || s.phase === "reading";
     const ended = s.phase === "done" || s.phase === "stopped";
-    const next = !s.supported || busy ? "" : !s.disk ? "disk" : ended ? "" : "read";
     const value = s.phase === "done" ? 1 : (s.progress?.value ?? 0);
     const size = s.zip
       ? `${mb(s.zip.size)} MB`
-      : s.disk && s.phase === "reading"
-        ? `${mb(s.disk.bytes + (s.progress?.bytesDone ?? 0))} MB`
+      : s.phase === "reading" && s.progress?.bytesDone
+        ? `${mb(s.progress.bytesDone)} MB`
         : "";
     return html`
       <h1>full dump</h1>
@@ -437,8 +426,7 @@ export class RecDump extends LitElement {
         s.supported
           ? nothing
           : html`<p class="note warn cant">
-              This browser can't reach the OP-Z's update mode and its disk. Open this page in Chrome or Edge on a
-              computer.
+              This browser can't reach the OP-Z's update mode. Open this page in Chrome or Edge.
             </p>`
       }
       <p class="before">
@@ -446,46 +434,14 @@ export class RecDump extends LitElement {
         OP-Z app closed.
       </p>
 
-      <section class=${next === "disk" ? "next" : ""} aria-labelledby="h1">
+      <section aria-labelledby="console">
         <div class="head">
-          <span class="num" aria-hidden="true">1</span>
-          <h2 id="h1">the op-z disk</h2>
-          <p class="ask">The browser asks for a folder: pick the disk named OP-Z.</p>
-          ${
-            ended
-              ? nothing
-              : html`<button
-                  class="btn ${next === "disk" ? "primary" : s.disk ? "quiet" : ""}"
-                  ?disabled=${!s.supported || busy}
-                  @click=${chooseDisk}
-                >
-                  ${s.disk ? "pick again" : "pick the disk"}
-                </button>`
-          }
-          ${s.diskError ? html`<p class="error" role="alert">${s.diskError}</p>` : nothing}
-        </div>
-        <ol>
-          <li class="row" data-s=${s.disk ? "done" : ""}>
-            <i class="mark"></i><span class="name">systeminfo</span
-            ><span class="desc">logs, crash logs, version, serial</span
-            ><span class="val">${s.disk ? `${s.disk.files.length} files · ${kb(s.disk.bytes)}` : ""}</span>
-          </li>
-        </ol>
-      </section>
-
-      <section class=${next === "read" ? "next" : ""} aria-labelledby="h2">
-        <div class="head">
-          <span class="num" aria-hidden="true">2</span>
-          <h2 id="h2">the console</h2>
+          <h2 id="console">the console</h2>
           <p class="ask">The browser asks for a port: pick OP_Z Boot.</p>
           ${
             ended
               ? nothing
-              : html`<button
-                  class="btn ${next === "read" ? "primary" : ""}"
-                  ?disabled=${!s.supported || !s.disk || busy}
-                  @click=${connectAndRead}
-                >
+              : html`<button class="btn ${s.supported && !busy ? "primary" : ""}" ?disabled=${!s.supported || busy} @click=${connectAndRead}>
                   connect and read
                 </button>`
           }

@@ -50,7 +50,7 @@ Everything is exported from `src/index.ts`, except `play/` and `firmware/` (`@zo
 
 The code enforces the [golden safety rules](../../dev/docs/README.md#golden-safety-rules):
 
-- Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands. In update mode, only the console's ping, statistics, listing and file reads, each frame checked byte for byte by `ConsoleDevice`.
+- Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands. In update mode, only the console's ping, version texts, serial number, statistics, listing and file reads, each frame checked byte for byte by `ConsoleDevice`.
 - Every write is checked before anything is sent (`*Problems`, plan problems) and checked on the device afterwards (read back, or the skip probe for projects and packs). The slot map is put back on a difference.
 - An OP-Z with an engine zoon doesn't know (`unknownEngines`) gets no install, slot change or restore. Backups still run.
 - User samples are never left in no slot without a warning, and disk restores write only the user's own samples.

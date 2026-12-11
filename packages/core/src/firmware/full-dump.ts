@@ -1,9 +1,10 @@
 /**
- * A full dump over the update-mode console, as the recovery page makes it: the yaffs2 statistics, the listing, every
- * listed file whose name passes the checks (each size checked against the listing, the OS files first and checked
- * against the known versions), os.crc32 and os.ldr read again and compared, then the statistics again. Only ping,
- * stats, list and read frames, through ConsoleDevice's whitelist. A file cut short is read again, up to READ_TRIES
- * times, then it stops and returns what it read: a later call with `resume` goes on from there.
+ * A full dump over the update-mode console, as the recovery page makes it: the bootloader's version texts and serial
+ * number, the yaffs2 statistics, the listing, every listed file whose name passes the checks (each size checked
+ * against the listing, the OS files first and checked against the known versions), os.crc32 and os.ldr read again and
+ * compared, then the statistics again. Only the read-only frames of ConsoleDevice's whitelist. A file cut short is
+ * read again, up to READ_TRIES times, then it stops and returns what it read: a later call with `resume` goes on from
+ * there.
  */
 
 import { bytesEqual } from "../bytes.ts";
@@ -21,6 +22,8 @@ import { KNOWN_OS, type KnownOs } from "./known.ts";
 import { type ListedFile, type Listing, parseListing, planReads, type ReadPlan } from "./listing.ts";
 import { judgeOs, type OsVerdict } from "./os.ts";
 import {
+  INFO,
+  type InfoName,
   LIST,
   READ,
   READ_NAMES,
@@ -32,13 +35,14 @@ import {
   TYPE_STATS,
 } from "./protocol.ts";
 
-export type DumpStage = "stats-before" | "listing" | "files" | "reread" | "stats-after";
+export type DumpStage = "versions" | "stats-before" | "listing" | "files" | "reread" | "stats-after";
 
 /** Each stage's share of the one progress value, planned in advance so it only moves forward. */
 const WEIGHT: Readonly<Record<DumpStage, number>> = {
+  versions: 0.01,
   "stats-before": 0.01,
   listing: 0.01,
-  files: 0.95,
+  files: 0.94,
   reread: 0.02,
   "stats-after": 0.01,
 };
@@ -66,6 +70,8 @@ export interface DumpProgress {
 }
 
 export interface FullDump {
+  /** The bootloader's version texts and serial number (0x02, 0x35, 0x07): null when it didn't answer. */
+  info: Partial<Record<InfoName, Uint8Array | null>>;
   statsBefore: string | null;
   pageWritesBefore: number | null;
   listingBytes: Uint8Array | null;
@@ -131,13 +137,14 @@ function bytesRead(d: Readonly<FullDump>): number {
 
 /** Where a dump that stopped had got to, on the one progress scale. */
 function progressOf(d: Readonly<FullDump>): number {
-  if (!d.listing) return d.statsBefore === null ? 0 : stageStart("listing");
+  if (!d.listing) return stageStart(d.statsBefore === null ? "versions" : "listing");
   if (d.filesBytes === 0) return stageStart("reread");
   return stageStart("files") + (WEIGHT.files * Math.min(bytesRead(d), d.filesBytes)) / d.filesBytes;
 }
 
 function emptyDump(): FullDump {
   return {
+    info: {},
     statsBefore: null,
     pageWritesBefore: null,
     listingBytes: null,
@@ -166,6 +173,7 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
         reread: r.rereadIdentical === null ? new Map() : new Map(r.reread),
         statsAfter: null,
         pageWritesAfter: null,
+        info: { ...r.info },
         resumed: r.resumed + 1,
         log: [...r.log],
         error: null,
@@ -240,12 +248,24 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
 
   try {
     if (r) log(`GOING ON after: ${r.error?.message ?? "a stop"}`);
-    enter("stats-before");
+    const asked = INFO.every((i) => i.name in d.info);
+    enter(asked ? "stats-before" : "versions");
     log("PING (warm-up: the first frame after the port opens may be lost)");
     await dev.ping(T.warmUpPingMs);
     await dev.drain();
     log("PING (liveness)");
     if (!(await dev.ping(T.pingMs))) throw new FirmwareError("no reply to a ping");
+    if (!asked) {
+      // information only: no reply is noted, never a reason to stop
+      for (const i of INFO) {
+        log(`0x${i.type.toString(16).padStart(2, "0")} ${i.name}`);
+        const reply = await dev.request(i.frame, i.type, { firstMs: T.infoFirstMs, idleMs: T.idleMs });
+        if (reply) replyLogs(reply);
+        d.info[i.name] = reply?.payload ?? null;
+        log(reply?.payload ? `  ${reply.payload.length} bytes` : "  no reply");
+      }
+      enter("stats-before");
+    }
     const before = await stats();
     if (r && d.pageWritesBefore !== null) log(`  n_page_writes ${d.pageWritesBefore} in the session before`);
     d.statsBefore = before;
