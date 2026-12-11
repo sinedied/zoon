@@ -44,8 +44,6 @@ export interface EnginesState {
   clean: EngineClean | null;
   cleanZip: { name: string; blob: Blob } | null;
   error: { step: Step; message: string } | null;
-  /** `?experimental` in the address: the cleanup runs before its console commands are proven on a unit. */
-  experimental: boolean;
 }
 
 const PLAN_KEY = "zoon-recovery-engine-plan";
@@ -66,7 +64,6 @@ export const engines = new Store<EnginesState>({
   clean: null,
   cleanZip: null,
   error: null,
-  experimental: new URLSearchParams(location.search).has("experimental"),
 });
 
 /** The plan kept from an earlier visit, if any. */
@@ -185,7 +182,8 @@ export async function stage(): Promise<void> {
 export async function clean(): Promise<void> {
   const kept = engines.value.plan;
   if (!kept) return;
-  const refused = cleanupProblem(kept.plan, engines.value.experimental);
+  // the page runs the cleanup before H-U2: it is the recovery for units that need it now
+  const refused = cleanupProblem(kept.plan, true);
   if (refused) {
     engines.set({ error: { step: "clean", message: refused } });
     return;
@@ -210,7 +208,7 @@ export async function clean(): Promise<void> {
       link,
       plan: kept.plan,
       serial: kept.serial,
-      experimental: engines.value.experimental,
+      experimental: true,
       onProgress: (p) => engines.set({ progress: p.value, file: p.step }),
     });
   } finally {

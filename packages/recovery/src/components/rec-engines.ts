@@ -1,7 +1,7 @@
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { EngineEntry } from "@zoon/core/firmware/engines.ts";
-import { CONSOLE_WRITES_PROVEN, STAGED_UPLOADS } from "@zoon/core/firmware/protocol.ts";
+import { STAGED_UPLOADS } from "@zoon/core/firmware/protocol.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { check, clean, download, type EnginesState, engines, forgetPlan, stage } from "../engines.ts";
 import { LIGHTS, recStyles, SCREEN_ICON } from "./rec-styles.ts";
@@ -213,7 +213,6 @@ export class RecEngines extends LitElement {
     const kept = s.plan;
     const done = s.clean && !s.clean.error;
     if (!kept && !done) return nothing;
-    const proven = CONSOLE_WRITES_PROVEN || s.experimental;
     const staged = Boolean(kept?.stagedAt);
     return html`<section aria-labelledby="cleanup">
       <div class="head">
@@ -266,8 +265,8 @@ export class RecEngines extends LitElement {
               done
                 ? html`<span class="ok">cleaned</span>`
                 : html`<button
-                    class="btn ${staged && proven && !s.busy ? "primary" : ""}"
-                    ?disabled=${Boolean(s.busy) || !staged || !proven || !s.serialSupported}
+                    class="btn ${staged && !s.busy ? "primary" : ""}"
+                    ?disabled=${Boolean(s.busy) || !staged || !s.serialSupported}
                     @click=${clean}
                   >
                     connect and clean
@@ -275,11 +274,6 @@ export class RecEngines extends LitElement {
             }
           </span>
           ${s.busy === "clean" ? html`<div class="sub">${this.#progress(s)}</div>` : nothing}
-          ${
-            s.experimental && !CONSOLE_WRITES_PROVEN && !done
-              ? html`<p class="sub error">Experimental: the console's rename and delete aren't proven on a unit yet.</p>`
-              : nothing
-          }
           ${s.error?.step === "clean" ? html`<p class="sub error" role="alert">${s.error.message}</p>` : nothing}
         </li>
       </ol>

@@ -21,7 +21,7 @@ Core's engine check and cleanup ([firmware.md § engine cleanup](../../dev/docs/
 
 1. **check** (update mode, Web Serial, read-only): `engineCheck` reads the versions, the OS, the listing, both `plugs.json`, the slot maps and every engine file, and lists each engine (unofficial, zoon's, official with another build). When `system/content/` holds none, a factory reset (after a backup) is the safer fix. "save check .zip" keeps every file read, the report and the plan.
 2. **stage** (normal mode, Web MIDI with SysEx): `stageCleanup` puts the plan's two edited `plugs.json` on the OP-Z as `settings/zoon-clean-*.json`.
-3. **clean** (update mode again): `engineClean` checks the unit, the OS, the staged files and every file to delete against the plan, renames the staged files into place, deletes the unofficial engine files, and the page offers every file it changed as a .zip. Disabled until the console's rename and delete are proven on a unit (H-U2), `?experimental` in the address runs it anyway.
+3. **clean** (update mode again): `engineClean` checks the unit, the OS, the staged files and every file to delete against the plan, renames the staged files into place, deletes the unofficial engine files, and the page offers every file it changed as a .zip. It runs before H-U2 (the CLI's `clean` waits for it or `--experimental`): it is the recovery for units that need it now.
 
 The plan is kept in this browser (`localStorage`) between the steps, since the OP-Z restarts between them. zoon's engine names come from `engines/` and `dev/engines/` at build time (`__ZOON_ENGINES__`).
 
