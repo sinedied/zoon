@@ -135,7 +135,8 @@ export class OzAboutView extends LitElement {
         <p class="note warn">
           zoon engines can't be used alongside op-free or any other custom engines: their memory slots may clash and leave
           your OP-Z unusable. If you installed any before, back up your OP-Z and factory reset it before using zoon, and
-          again each time you switch between custom engine projects.
+          again each time you switch between custom engine projects. If they're still there after a factory reset, the
+          engines tab of the <a href="./recovery/#engines">recovery page</a> finds and removes them.
         </p>
       </section>
       <section aria-labelledby="faq">
