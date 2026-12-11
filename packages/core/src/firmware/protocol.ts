@@ -2,8 +2,8 @@
  * The OP-Z bootloader's update-mode serial console (hold SCREEN at power-on).
  *
  * SAFETY: the console is a root shell. Type 0x15 formats the NAND on its header alone; 0x11, 0x29 and 0x37 write,
- * delete or rename files; 0x10 and 0x14 write SPI flash; 0x23 installs firmware; 0x31 runs code. This module can
- * only encode the seven read-only types below, with fixed payloads:
+ * delete or rename files; 0x10 and 0x14 write SPI flash; 0x23 installs firmware; 0x31 runs code. `encode` can only
+ * encode the seven read-only types below, with fixed payloads:
  *
  *   C0 01 00 00000000              ping                    → reply 0x01
  *   C0 01 02 00000000              version text            → reply 0x03
@@ -18,9 +18,17 @@
  * `opz firmware read --experimental-all` and the recovery page's full dump make, the read frames of the names in it).
  * Replies are C0 1E <type + 1> <u32 BE length> <payload>, header and payload escaped; log lines arrive in between as
  * type 0x04 frames. Shared by the dev CLI (`opz firmware`) and the app's recovery page: one whitelist for both.
+ *
+ * Two file commands exist for the engine cleanup only, never in the base whitelist: `deleteFrame` (0x29) and
+ * `renameFrame` (0x37) build them for a few path shapes (an unofficial engine file, the cleanup's staged files, the
+ * rename test's files, the two plugs.json), and a run adds the frames of its own plan to its session.
+ *
+ *   C0 01 29 <len> <name> 00               delete /yaffs2/<name>               → reply 0x30
+ *   C0 01 37 <len> <from> 00 <to> 00       rename /yaffs2/<from> to <to>       → reply 0x38
  */
 
 import { RefusedError } from "./errors.ts";
+import { officialEngine } from "./official.ts";
 
 export const START = 0xc0;
 export const ESCAPE = 0x7d;
@@ -39,6 +47,10 @@ export const TYPE_STATS = 0x27;
 export const TYPE_VERSION = 0x02;
 export const TYPE_VERSION_2 = 0x35;
 export const TYPE_SERIAL = 0x07;
+/** Delete a file (reply 0x30): never in ALLOWED_TYPES, only through `deleteFrame`. */
+export const TYPE_DELETE = 0x29;
+/** Rename a file over another (reply 0x38): never in ALLOWED_TYPES, only through `renameFrame`. */
+export const TYPE_RENAME = 0x37;
 export const ALLOWED_TYPES: readonly number[] = Object.freeze([
   TYPE_PING,
   TYPE_VERSION,
@@ -56,6 +68,8 @@ export const REPLY_TYPE: Readonly<Record<number, number>> = Object.freeze({
   [TYPE_LIST]: 0x22,
   [TYPE_STATS]: 0x28,
   [TYPE_VERSION_2]: 0x36,
+  [TYPE_DELETE]: 0x30,
+  [TYPE_RENAME]: 0x38,
 });
 /** 0x21's argument: bit 1 = sizes. Bit 0 (CRC of every file, which reads the whole NAND) is never sent. */
 export const LIST_ARG_SIZES = 0x02;
@@ -131,6 +145,88 @@ export function encode(type: number, payload: Uint8Array = new Uint8Array(0)): U
   } else if (payload.length !== 0) {
     throw new RefusedError(`type ${typeHex(type)} takes no payload`);
   }
+  return frameOf(type, payload);
+}
+
+/** The 0x19 frame reading /yaffs2/<name>; refuses any name checkReadName refuses. */
+export function readFrame(name: string): Uint8Array {
+  const why = checkReadName(name);
+  if (why) throw new RefusedError(`0x19 name refused: ${why}`);
+  const payload = new Uint8Array(name.length + 1);
+  for (let i = 0; i < name.length; i++) payload[i] = name.charCodeAt(i);
+  return encode(TYPE_READ_FILE, payload);
+}
+
+/**
+ * Whether 0x29 and 0x37 were proven on a unit (H-U2, `opz firmware rename-test`: a file renamed over another one and
+ * read back, then deleted, listings and statistics around it). Until then the cleanup runs only as an experiment.
+ */
+export const CONSOLE_WRITES_PROVEN = false;
+
+/** The two registries the cleanup edits, below /yaffs2/. */
+export const PLUGS_FILES = Object.freeze({
+  system: "system/content/settings/plugs.json",
+  user: "user/settings/plugs.json",
+} as const);
+export type Registry = keyof typeof PLUGS_FILES;
+export const REGISTRIES: readonly Registry[] = Object.freeze(["system", "user"] as const);
+
+/** Where the file service puts the edited registries (normal mode), as upload paths below /yaffs2/user/. */
+export const STAGED_UPLOADS = Object.freeze({
+  system: "settings/zoon-clean-system.json",
+  user: "settings/zoon-clean-user.json",
+} as const);
+/** The rename test's two files, as upload paths. */
+export const TEST_UPLOADS = Object.freeze({ a: "settings/zoon-test-a.txt", b: "settings/zoon-test-b.txt" } as const);
+
+/** An upload path's file below /yaffs2/, and the copy the file service leaves in the inbox. */
+export function uploadedNames(upload: string): { file: string; inbox: string } {
+  return { file: `user/${upload}`, inbox: `user/inbox/${upload}` };
+}
+
+/** The folders whose engine files the cleanup may delete. */
+export const ENGINE_FOLDERS = Object.freeze(["system/content/engines", "user/engines", "user/inbox/engines"] as const);
+const ENGINE_FILE = /^(system\/content\/engines|user\/engines|user\/inbox\/engines)\/([a-z0-9_][a-z0-9_-]*)\.engine$/;
+
+/** The file names 0x29 may delete besides engine files: the staged registries and the rename test's files. */
+const STAGED_FILES: ReadonlySet<string> = new Set(
+  [...Object.values(STAGED_UPLOADS), ...Object.values(TEST_UPLOADS)].flatMap((u) => Object.values(uploadedNames(u))),
+);
+
+/** Why /yaffs2/<name> may not be deleted, or null when it may. */
+export function checkDeleteName(name: string): string | null {
+  const why = checkReadName(name);
+  if (why) return why;
+  if (STAGED_FILES.has(name)) return null;
+  const m = ENGINE_FILE.exec(name);
+  if (!m) return "not an engine file in system/content/engines, user/engines or user/inbox/engines";
+  if (officialEngine(m[2])) return `${m[2]} is an official engine`;
+  return null;
+}
+
+/** The renames 0x37 may make: a staged registry into place, or the rename test's file over its other file. */
+const RENAMES: ReadonlyMap<string, string> = new Map([
+  ...REGISTRIES.map((r) => [uploadedNames(STAGED_UPLOADS[r]).file, PLUGS_FILES[r]] as const),
+  [uploadedNames(TEST_UPLOADS.a).file, uploadedNames(TEST_UPLOADS.b).file],
+]);
+
+/** Why /yaffs2/<from> may not be renamed to /yaffs2/<to>, or null when it may. */
+export function checkRename(from: string, to: string): string | null {
+  const why = checkReadName(from) ?? checkReadName(to);
+  if (why) return why;
+  return RENAMES.get(from) === to ? null : `${from} -> ${to} is not one of the cleanup's renames`;
+}
+
+function zeroEnded(...names: string[]): Uint8Array {
+  const out: number[] = [];
+  for (const name of names) {
+    for (let i = 0; i < name.length; i++) out.push(name.charCodeAt(i));
+    out.push(0);
+  }
+  return Uint8Array.from(out);
+}
+
+function frameOf(type: number, payload: Uint8Array): Uint8Array {
   const body = new Uint8Array(6 + payload.length);
   body[0] = ROUTING_HOST;
   body[1] = type;
@@ -143,13 +239,18 @@ export function encode(type: number, payload: Uint8Array = new Uint8Array(0)): U
   return frame;
 }
 
-/** The 0x19 frame reading /yaffs2/<name>; refuses any name checkReadName refuses. */
-export function readFrame(name: string): Uint8Array {
-  const why = checkReadName(name);
-  if (why) throw new RefusedError(`0x19 name refused: ${why}`);
-  const payload = new Uint8Array(name.length + 1);
-  for (let i = 0; i < name.length; i++) payload[i] = name.charCodeAt(i);
-  return encode(TYPE_READ_FILE, payload);
+/** The 0x29 frame deleting /yaffs2/<name>; refuses any name checkDeleteName refuses. */
+export function deleteFrame(name: string): Uint8Array {
+  const why = checkDeleteName(name);
+  if (why) throw new RefusedError(`0x29 name refused: ${why}`);
+  return frameOf(TYPE_DELETE, zeroEnded(name));
+}
+
+/** The 0x37 frame renaming /yaffs2/<from> to /yaffs2/<to>; refuses any pair checkRename refuses. */
+export function renameFrame(from: string, to: string): Uint8Array {
+  const why = checkRename(from, to);
+  if (why) throw new RefusedError(`0x37 refused: ${why}`);
+  return frameOf(TYPE_RENAME, zeroEnded(from, to));
 }
 
 /** A frame as the whitelist stores it (strings cannot be changed after the check, unlike a Uint8Array). */

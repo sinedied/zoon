@@ -8,32 +8,25 @@
  */
 
 import { bytesEqual } from "../bytes.ts";
-import { crc32 } from "../crc32.ts";
-import {
-  type Clock,
-  ConsoleDevice,
-  type Reply,
-  type SerialLink,
-  systemClock,
-  CONSOLE_TIMEOUTS as T,
-} from "./device.ts";
+import { type Clock, ConsoleDevice, type SerialLink, systemClock, CONSOLE_TIMEOUTS as T } from "./device.ts";
 import { FirmwareError } from "./errors.ts";
 import { KNOWN_OS, type KnownOs } from "./known.ts";
-import { type ListedFile, type Listing, parseListing, planReads, type ReadPlan } from "./listing.ts";
+import { type ListedFile, type Listing, planReads, type ReadPlan } from "./listing.ts";
 import { judgeOs, type OsVerdict } from "./os.ts";
+import { INFO, type InfoName, READ, READ_NAMES, type ReadName, readFrame } from "./protocol.ts";
 import {
-  INFO,
-  type InfoName,
-  LIST,
-  READ,
-  READ_NAMES,
-  type ReadName,
-  readFrame,
-  STATS,
-  TYPE_LIST,
-  TYPE_READ_FILE,
-  TYPE_STATS,
-} from "./protocol.ts";
+  defaultWait,
+  pageWrites,
+  READ_TRIES,
+  readFile,
+  readListing,
+  readStats,
+  replyLogs,
+  type Steps,
+  startConsole,
+} from "./steps.ts";
+
+export { pageWrites, READ_TRIES };
 
 export type DumpStage = "versions" | "stats-before" | "listing" | "files" | "reread" | "stats-after";
 
@@ -112,19 +105,6 @@ export interface FullDumpOptions {
   wait?: (ms: number) => Promise<void>;
 }
 
-/** How many times a file cut short is read before the dump stops. */
-export const READ_TRIES = 5;
-/** The pause before each new try: a lost byte is rare, a short wait lets the line settle, the last try waits longer. */
-const RETRY_WAIT_MS = [1000, 2000, 3000, 10000];
-
-/** The page-write counter of a 0x27 statistics text: unchanged before and after, nothing was written. */
-export function pageWrites(stats: string): number | null {
-  const m = /n_page_writes\.*\s*(-?\d+)/.exec(stats);
-  return m ? Number(m[1]) : null;
-}
-
-const UTF8 = new TextDecoder();
-
 function isReadName(name: string): name is ReadName {
   return (READ_NAMES as readonly string[]).includes(name);
 }
@@ -185,8 +165,9 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
     d.os = null;
   }
   const log = (line: string) => d.log.push(line);
-  const wait = o.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const wait = o.wait ?? defaultWait;
   const dev = new ConsoleDevice({ link: o.link, clock: o.clock ?? systemClock, log });
+  const steps: Steps = { dev, log, wait };
   // a file read again starts over, and a dump that goes on starts where it stopped: the value only moves forward
   let high = r ? progressOf(d) : 0;
   const report = (p: DumpProgress) => {
@@ -198,87 +179,35 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
     stage = s;
     report({ stage: s, value: stageStart(s) });
   };
-  const replyLogs = (reply: Reply) => {
-    for (const line of reply.logs) log(`  << LOG ${line}`);
-  };
-
-  const stats = async (): Promise<string> => {
-    log("0x27 yaffs2 statistics");
-    const reply = await dev.request(STATS, TYPE_STATS, { firstMs: T.statsFirstMs, idleMs: T.idleMs });
-    if (reply) replyLogs(reply);
-    if (!reply?.payload) throw new FirmwareError("no reply to the statistics");
-    return UTF8.decode(reply.payload);
-  };
-
-  /**
-   * Reads one file. A reply cut short or of the wrong size (bytes lost on the way: the bootloader sends the whole
-   * file again) is read again after a pause, up to READ_TRIES times. No reply to the first try is a missing file.
-   */
-  const read = async (name: string, frame: Uint8Array, size: number | null, onBytes?: (got: number) => void) => {
-    let first: string | null = null;
-    for (let tries = 1; ; tries++) {
-      log(`0x19 read /yaffs2/${name}${tries > 1 ? ` (try ${tries} of ${READ_TRIES})` : ""}`);
-      const reply = await dev.request(frame, TYPE_READ_FILE, {
-        firstMs: T.readFirstMs,
-        idleMs: T.idleMs,
-        progress: (got) => onBytes?.(got),
-      });
-      if (reply) replyLogs(reply);
-      let problem: string;
-      if (reply?.payload) {
-        const data = reply.payload;
-        log(`  size ${data.length}  crc32 ${crc32(data).toString(16).padStart(8, "0")}`);
-        if (size === null || data.length === size) return data;
-        problem = `${name}: ${data.length} bytes, the listing says ${size}`;
-      } else if (reply && (reply.got > 0 || reply.announced > 0)) {
-        problem = `${name}: ${reply.got} of ${reply.announced} bytes, then silence`;
-      } else if (first) {
-        problem = `${name}: no reply`;
-      } else {
-        throw new FirmwareError(`${name}: no reply in ${T.readFirstMs / 1000} s`);
-      }
-      first ??= problem;
-      if (tries >= READ_TRIES) throw new FirmwareError(`${first} (${READ_TRIES} tries)`);
-      const ms = RETRY_WAIT_MS[tries - 1];
-      log(`  ${problem}: reading it again in ${ms / 1000} s`);
-      await wait(ms);
-      await dev.drain();
-    }
-  };
+  const read = (name: string, frame: Uint8Array, size: number | null, onBytes?: (got: number) => void) =>
+    readFile(steps, name, frame, size, onBytes);
 
   try {
     if (r) log(`GOING ON after: ${r.error?.message ?? "a stop"}`);
     const asked = INFO.every((i) => i.name in d.info);
     enter(asked ? "stats-before" : "versions");
-    log("PING (warm-up: the first frame after the port opens may be lost)");
-    await dev.ping(T.warmUpPingMs);
-    await dev.drain();
-    log("PING (liveness)");
-    if (!(await dev.ping(T.pingMs))) throw new FirmwareError("no reply to a ping");
+    await startConsole(steps);
     if (!asked) {
       // information only: no reply is noted, never a reason to stop
       for (const i of INFO) {
         log(`0x${i.type.toString(16).padStart(2, "0")} ${i.name}`);
         const reply = await dev.request(i.frame, i.type, { firstMs: T.infoFirstMs, idleMs: T.idleMs });
-        if (reply) replyLogs(reply);
+        if (reply) replyLogs(steps, reply);
         d.info[i.name] = reply?.payload ?? null;
         log(reply?.payload ? `  ${reply.payload.length} bytes` : "  no reply");
       }
       enter("stats-before");
     }
-    const before = await stats();
+    const before = await readStats(steps);
     if (r && d.pageWritesBefore !== null) log(`  n_page_writes ${d.pageWritesBefore} in the session before`);
     d.statsBefore = before;
     d.pageWritesBefore = pageWrites(before);
 
     if (!d.listing) {
       enter("listing");
-      log("0x21 file listing with sizes");
-      const reply = await dev.request(LIST, TYPE_LIST, { firstMs: T.listFirstMs, idleMs: T.idleMs });
-      if (reply) replyLogs(reply);
-      if (!reply?.payload) throw new FirmwareError("no reply to the listing");
-      d.listingBytes = reply.payload;
-      d.listing = parseListing(UTF8.decode(reply.payload));
+      const got = await readListing(steps);
+      d.listingBytes = got.bytes;
+      d.listing = got.listing;
       const listed = planReads(d.listing);
       d.skipped = listed.skipped;
       d.filesTotal = listed.reads.length;
@@ -330,7 +259,7 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
     }
 
     enter("stats-after");
-    d.statsAfter = await stats();
+    d.statsAfter = await readStats(steps);
     d.pageWritesAfter = pageWrites(d.statsAfter);
     log(`n_page_writes ${d.pageWritesBefore} before, ${d.pageWritesAfter} after`);
     report({ stage: "stats-after", value: 1 });

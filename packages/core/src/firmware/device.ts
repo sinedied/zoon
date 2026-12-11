@@ -1,19 +1,22 @@
 /**
  * A session with the update-mode console over a SerialLink. send() is the only way bytes reach the link, and it
- * refuses every byte string outside this session's whitelist: the five precomputed frames, plus the 0x19 frames of
- * names from the device's own listing that allowReadsForThisRun() accepted.
+ * refuses every byte string outside this session's whitelist: the precomputed read-only frames, plus the 0x19 frames
+ * of names from the device's own listing that allowReadsForThisRun() accepted, plus the 0x29 and 0x37 frames of an
+ * engine cleanup or the rename test that allowWritesForThisRun() accepted.
  */
 
 import { RefusedError } from "./errors.ts";
 import type { Listing } from "./listing.ts";
 import {
   baseAllowedFrames,
+  deleteFrame,
   FrameReader,
   frameKey,
   PING,
   REPLY_TYPE,
   ROUTING_DEVICE,
   readFrame,
+  renameFrame,
   TYPE_LOG,
   TYPE_PING,
 } from "./protocol.ts";
@@ -114,6 +117,29 @@ export class ConsoleDevice {
 
   isAllowed(frame: Uint8Array): boolean {
     return this.#allowed.has(frameKey(frame));
+  }
+
+  /**
+   * Adds, for this session only, the 0x29 frames deleting `deletes` and the 0x37 frames making `renames`. Each must be
+   * a file in the device's own `listing` and pass deleteFrame's or renameFrame's checks (the rename's source must be
+   * listed, its target is replaced); anything else is refused and nothing is added.
+   */
+  allowWritesForThisRun(
+    writes: { deletes?: readonly string[]; renames?: ReadonlyArray<readonly [string, string]> },
+    listing: Listing,
+  ): void {
+    const listed = new Set(listing.files.map((f) => f.name));
+    const keys: string[] = [];
+    for (const name of writes.deletes ?? []) {
+      if (!listed.has(name)) throw new RefusedError(`a 0x29 name that is not a file in the device's listing: ${name}`);
+      keys.push(frameKey(deleteFrame(name)));
+    }
+    for (const [from, to] of writes.renames ?? []) {
+      if (!listed.has(from))
+        throw new RefusedError(`a 0x37 source that is not a file in the device's listing: ${from}`);
+      keys.push(frameKey(renameFrame(from, to)));
+    }
+    for (const key of keys) this.#allowed.add(key);
   }
 
   /** Writes `frame` if, byte for byte, it is one of this session's allowed frames; refuses anything else. */

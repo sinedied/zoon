@@ -1,8 +1,9 @@
 /**
  * An in-memory OP-Z bootloader console in update mode for tests, written independently of protocol.ts (its own
- * escaping and parser). It answers ping, stats, the listing and file reads; emits log frames; and can eat the first
- * frame (the port-open reset), stall mid-reply (short read), stay silent for missing files, interleave line noise, or
- * never answer. Any other command is recorded in `violations` (0x15 also sets `formatted`): a tool must never send one.
+ * escaping and parser). It answers ping, stats, the listing and file reads, deletes (0x29) and renames (0x37) files of
+ * its file map; emits log frames; and can eat the first frame (the port-open reset), stall mid-reply (short read), stay
+ * silent for missing files, interleave line noise, or never answer. Any other command is recorded in `violations`
+ * (0x15 also sets `formatted`): a tool must never send one.
  */
 
 import type { SerialLink } from "./device.ts";
@@ -73,6 +74,12 @@ export interface FakeOptions {
   noInfo?: boolean;
   /** How many 0x19 replies of these files are cut short (bytes lost on the way) before one is whole. */
   short?: Record<string, number>;
+  /** Replaces INFO_TEXT's answers to 0x02, 0x35 and 0x07, by type. */
+  info?: Record<number, string>;
+  /** 0x37 leaves both files as they are when the target exists (a rename that doesn't replace). */
+  renameKeepsTarget?: boolean;
+  /** No reply to 0x29 and 0x37 (they still act). */
+  noWriteReplies?: boolean;
 }
 
 export const STATS_TEXT = "--- yaffs2 ---\nn_page_writes.............  163\nn_page_reads.............  238\n";
@@ -83,11 +90,21 @@ export const INFO_TEXT: Readonly<Record<number, string>> = {
   7: "unit: FAKE0001\n",
 };
 
+/** Names ending in a zero byte, back to back, filling the payload; [] when the payload is not that. */
+function zeroEndedNames(payload: Uint8Array): string[] {
+  if (payload.length === 0 || payload[payload.length - 1] !== 0) return [];
+  return String.fromCharCode(...payload.subarray(0, -1)).split("\0");
+}
+
 export class FakeConsole implements SerialLink {
   readonly clock = { t: 0, now: (): number => this.clock.t };
   readonly written: Uint8Array[] = [];
   readonly violations: string[] = [];
   readonly reads: string[] = [];
+  /** Every 0x29 and 0x37 received, as "delete <name>" or "rename <from> -> <to>". */
+  readonly writes: string[] = [];
+  /** The page-write counter its statistics report: each delete or rename adds one. */
+  pageWrites = 163;
   formatted = false;
   closed = false;
   #options: FakeOptions;
@@ -103,6 +120,16 @@ export class FakeConsole implements SerialLink {
     this.#files = new Map(
       Object.entries(options.files ?? {}).map(([name, data]) => [name, typeof data === "string" ? utf8(data) : data]),
     );
+  }
+
+  /** A file's content now, or undefined. */
+  file(name: string): Uint8Array | undefined {
+    return this.#files.get(name);
+  }
+
+  /** Adds or replaces a file (a file the OS wrote in normal mode). */
+  put(name: string, data: Uint8Array | string): void {
+    this.#files.set(name, typeof data === "string" ? utf8(data) : data);
   }
 
   listing(): string {
@@ -152,13 +179,15 @@ export class FakeConsole implements SerialLink {
         this.#reply(deviceFrame(0x01, payload));
         break;
       case 0x27:
-        this.#reply(logFrame("stats"), deviceFrame(0x28, utf8(STATS_TEXT)));
+        this.#reply(logFrame("stats"), deviceFrame(0x28, utf8(STATS_TEXT.replace("163", String(this.pageWrites)))));
         break;
       case 0x02:
       case 0x35:
       case 0x07:
         if (payload.length !== 0) this.violations.push(`0x${type.toString(16)} with a payload`);
-        else if (!this.#options.noInfo) this.#reply(deviceFrame(type + 1, utf8(INFO_TEXT[type])));
+        else if (!this.#options.noInfo) {
+          this.#reply(deviceFrame(type + 1, utf8(this.#options.info?.[type] ?? INFO_TEXT[type])));
+        }
         break;
       case 0x21:
         if (payload.length !== 1 || payload[0] !== 0x02) {
@@ -181,6 +210,34 @@ export class FakeConsole implements SerialLink {
           const frame = deviceFrame(0x20, file);
           this.#reply(logFrame(`read /yaffs2/${name}`), frame.subarray(0, frame.length - 100));
         } else if (file) this.#reply(logFrame(`read /yaffs2/${name}`), deviceFrame(0x20, file), logFrame("done"));
+        break;
+      }
+      case 0x29: {
+        const names = zeroEndedNames(payload);
+        if (names.length !== 1) {
+          this.violations.push("0x29 without exactly one name ending in a zero byte");
+          return;
+        }
+        this.writes.push(`delete ${names[0]}`);
+        if (this.#files.delete(names[0])) this.pageWrites++;
+        if (!this.#options.noWriteReplies) this.#reply(deviceFrame(0x30, new Uint8Array(0)));
+        break;
+      }
+      case 0x37: {
+        const names = zeroEndedNames(payload);
+        if (names.length !== 2) {
+          this.violations.push("0x37 without exactly two names ending in a zero byte");
+          return;
+        }
+        const [from, to] = names;
+        this.writes.push(`rename ${from} -> ${to}`);
+        const file = this.#files.get(from);
+        if (file && !(this.#options.renameKeepsTarget && this.#files.has(to))) {
+          this.#files.delete(from);
+          this.#files.set(to, file);
+          this.pageWrites++;
+        }
+        if (!this.#options.noWriteReplies) this.#reply(deviceFrame(0x38, new Uint8Array(0)));
         break;
       }
       default:

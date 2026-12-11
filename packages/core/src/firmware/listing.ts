@@ -65,6 +65,9 @@ export interface ReadPlan {
   skipped: Array<{ name: string; reason: string }>;
 }
 
+/** yaffs2's folder of orphaned objects: the bootloader refuses to open them (EACCES) and answers nothing. */
+export const LOST_AND_FOUND = "lost+found/";
+
 /** Which listed files pass checkReadName and fit a reply (and so may become 0x19 frames for this run). */
 export function planReads(listing: Listing): ReadPlan {
   const reads: ListedFile[] = [];
@@ -77,7 +80,9 @@ export function planReads(listing: Listing): ReadPlan {
     }
     seen.add(file.name);
     const why =
-      checkReadName(file.name) ?? (file.size > MAX_REPLY ? `larger than ${MAX_REPLY / 1024 / 1024} MiB` : null);
+      checkReadName(file.name) ??
+      (file.size > MAX_REPLY ? `larger than ${MAX_REPLY / 1024 / 1024} MiB` : null) ??
+      (file.name.startsWith(LOST_AND_FOUND) ? "in lost+found/, which the bootloader won't open" : null);
     if (why) skipped.push({ name: file.name, reason: why });
     else reads.push(file);
   }
