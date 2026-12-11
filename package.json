@@ -13,12 +13,14 @@
     "packages/core",
     "packages/cli",
     "packages/lab",
-    "packages/app"
+    "packages/app",
+    "packages/recovery"
   ],
   "scripts": {
     "dev": "npm run dev -w packages/app",
     "lab": "npm run dev -w packages/lab",
-    "build": "npm run build -w packages/app",
+    "recovery": "npm run dev -w packages/recovery",
+    "build": "npm run build -w packages/app && npm run build -w packages/recovery",
     "test": "vitest run",
     "test:e2e": "npm run test:e2e -w packages/app",
     "test:e2e:lab": "npm run test:e2e -w packages/lab",

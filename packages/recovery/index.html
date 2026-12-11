@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+  zoon recovery · full dump
+  THESIS: the page is the dump's own table of contents. Every row is a part of the .zip, the two things the owner does
+  sit on the rows that need them, and the rows fill top to bottom while it reads.
+  OWN-WORLD: the app's (packages/app/DESIGN.md): aluminium and ink, black panel in dark, 1px hairlines, condensed
+  Archivo lowercase legends, the OP-Z's 16 step lights, the dial colours only as meaning (green done, red stopped).
+  STORY: the owner puts the OP-Z in update mode, picks its disk, connects, watches every part of the dump fill, saves
+  one .zip and sees that nothing was written.
+  FIRST VIEWPORT: navbar (wordmark, recovery, the full dump tab, the console's dot), "full dump", one line, the
+  update-mode line with the screen key, step 1 (the op-z disk) and step 2 (the console) as ruled rows, the zip line
+  with its 16 lights and "save .zip" under an ink rule. The next action is always the one ink key.
+  FORM: the dump's contents as the page, one ruled list. Seed ca2661dd, candidate 7 of 7.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>zoon · recovery</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#e6e7e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0c0d" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- the app's dial favicon (light and dark inside the SVG): src/main.ts sets it -->
+    <link rel="icon" type="image/svg+xml" />
+    <style>
+      /* first paint before the components load */
+      html {
+        background: #e6e7e8;
+      }
+      @media (prefers-color-scheme: dark) {
+        html {
+          background: #0b0c0d;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <rec-app></rec-app>
+    <noscript>zoon recovery needs JavaScript to talk to your OP-Z.</noscript>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

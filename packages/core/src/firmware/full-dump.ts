@@ -93,7 +93,8 @@ export interface FullDumpOptions {
   link: SerialLink;
   clock?: Clock;
   knownOs?: readonly KnownOs[];
-  onProgress?: (p: DumpProgress) => void;
+  /** Each step forward, with the dump as read so far. */
+  onProgress?: (p: DumpProgress, dump: Readonly<FullDump>) => void;
 }
 
 /** The page-write counter of a 0x27 statistics text: unchanged before and after, nothing was written. */
@@ -128,7 +129,7 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
   };
   const log = (line: string) => d.log.push(line);
   const dev = new ConsoleDevice({ link: o.link, clock: o.clock ?? systemClock, log });
-  const report = o.onProgress ?? (() => {});
+  const report = (p: DumpProgress) => o.onProgress?.(p, d);
   let stage: DumpStage = "stats-before";
   const enter = (s: DumpStage) => {
     stage = s;
