@@ -358,7 +358,8 @@ export async function judgeEngines(input: JudgeInput): Promise<EngineReport> {
     if (official) {
       for (const f of e.files) {
         if (f.sha256 !== null && f.sha256 !== official.sha256) {
-          e.notes.push(`${f.place}: another build than the reference (${f.size} bytes, reference ${official.size})`);
+          const size = f.size === official.size ? "same size" : `${f.size} bytes, reference ${official.size}`;
+          e.notes.push(`${f.place}: another build than the reference (${size})`);
         }
       }
       const teSlot = Object.entries(TE_SLOTS).find(([, n]) => n === e.name)?.[0];

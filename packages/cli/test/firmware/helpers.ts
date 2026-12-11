@@ -3,6 +3,7 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { Opz } from "@zoon/core";
 import type { SerialLink } from "@zoon/core/firmware/device.ts";
 import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "@zoon/core/firmware/known.ts";
 import { zipSync } from "fflate";
@@ -76,6 +77,9 @@ export interface TestContextOptions {
   link?: SerialLink & { clock?: { now(): number } };
   knownPackages?: readonly KnownPackage[];
   knownOs?: readonly KnownOs[];
+  /** The OP-Z in normal mode (MIDI), for stage. */
+  opz?: Opz;
+  zoonEngines?: readonly string[];
 }
 
 export function testContext(o: TestContextOptions): FirmwareContext & { io: CapturedIo; portOpened: () => boolean } {
@@ -98,6 +102,11 @@ export function testContext(o: TestContextOptions): FirmwareContext & { io: Capt
       if (!link) throw new Error("test: no port may be opened");
       opened = true;
       return link;
+    },
+    zoonEngines: () => new Set(o.zoonEngines ?? []),
+    openOpz: async () => {
+      if (!o.opz) throw new Error("test: no MIDI port may be opened");
+      return { opz: o.opz, name: "OP-Z (fake)", close: async () => {} };
     },
     portOpened: () => opened,
   };

@@ -1,8 +1,11 @@
 /** What the firmware subcommands need from the outside world; tests swap in a fake console and folders. */
 
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import type { Opz } from "@zoon/core";
 import { type Clock, type SerialLink, systemClock } from "@zoon/core/firmware/device.ts";
 import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "@zoon/core/firmware/known.ts";
+import { openOpz } from "../device/link.ts";
+import { listEngines, listInactiveEngines, listTestEngines } from "../engine/engine-dir.ts";
 import { checkConsolePort, findOpzPort, openSerialLink } from "./serial.ts";
 
 export interface Io {
@@ -27,6 +30,10 @@ export interface FirmwareContext {
   /** Throws when `port` is not the update console (the OP-Z in normal mode). */
   checkPort(port: string): Promise<void>;
   openLink(port: string): Promise<SerialLink>;
+  /** zoon's engine names (engines/, the test and inactive ones): an engine check never calls them unofficial. */
+  zoonEngines(): ReadonlySet<string>;
+  /** The OP-Z in normal mode over USB MIDI, its ports matched by `match` (default "OP-Z"). */
+  openOpz(match?: string): Promise<{ opz: Opz; name: string; close(): Promise<void> }>;
 }
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
@@ -64,5 +71,11 @@ export function defaultContext(): FirmwareContext {
     findPort: () => findOpzPort(),
     checkPort: (port) => checkConsolePort(port),
     openLink: (port) => openSerialLink(port),
+    zoonEngines: () =>
+      new Set([...listEngines(), ...listTestEngines(), ...listInactiveEngines()].map((dir) => basename(dir))),
+    openOpz: async (match) => {
+      const link = await openOpz(match, () => {});
+      return { opz: link.opz, name: link.inPort, close: () => link.close() };
+    },
   };
 }

@@ -8,6 +8,7 @@ import { MAX_NAME, READ_NAMES, type ReadName } from "@zoon/core/firmware/protoco
 import type { Command } from "../command.ts";
 import { defaultContext, type FirmwareContext } from "../firmware/context.ts";
 import { runDecrypt } from "../firmware/decrypt.ts";
+import { cmdCheck, cmdClean, cmdRenameTest, cmdStage } from "../firmware/engines.ts";
 import { UsageError } from "../firmware/errors.ts";
 import { cmdFrames, cmdInfo, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
 
@@ -62,6 +63,31 @@ opz firmware ping  [--port P] [--dry-run]
   ping   check that the console answers (a warm-up ping, then a second one that must get a pong)
   Saved under dev/dump/console/<UTC time>/ unless --out says otherwise. Options as for read.`;
 
+const ENGINES_USAGE = `opz firmware check [--port P] [--dry-run] [--out DIR]
+opz firmware stage <check folder> [--midi NAME]
+opz firmware clean <check folder> --experimental [--port P] [--dry-run] [--out DIR]
+opz firmware stage --test [--midi NAME]
+opz firmware rename-test [--port P] [--dry-run] [--out DIR]
+
+  The engines on an OP-Z that aren't official (the reference unit's system/content/engines/) or zoon's, in
+  system/content/ (which a factory reset copies back to user/) and user/, and their removal.
+
+  check        update mode, read-only: reads both plugs.json, the slot maps and every engine file, prints what is
+               official, zoon's or unofficial, and saves the reads and plan.json under
+               dev/dump/<version>/engines/<UTC time>/. When system/content/ holds none, a factory reset (after a
+               backup) is the safer fix
+  stage        normal mode (USB MIDI, TE's app closed): puts the plan's edited plugs.json files on the OP-Z as
+               settings/zoon-clean-system.json and settings/zoon-clean-user.json, the only files it writes, proven
+               by pushing them twice (the second push is skipped)
+  clean        update mode: checks the unit, the OS, the staged files and every file to delete against the plan,
+               saves them in backups/, then renames each staged file over its plugs.json (0x37) and deletes the
+               unofficial engine files and the inbox copies (0x29), each step confirmed by the listing.
+               --experimental until rename-test has proven both commands on a unit
+  stage --test, rename-test
+               stage two test files (normal mode), then rename one over the other, read it back and delete both
+               (update mode): the hardware proof of 0x37 and 0x29, on those files only
+  --midi NAME  part of the OP-Z's MIDI port names (default OP-Z)`;
+
 const FRAMES_USAGE = `opz firmware frames
 
   Prints every frame opz firmware can send to the update-mode console; opens no port.`;
@@ -70,7 +96,7 @@ const USAGE = `usage: opz firmware <subcommand> [options]
 
 Backs up your own OP-Z firmware into dev/dump/ (git-ignored): decrypt your .zfw update package, or read
 the installed OS off the unit. Everything written there is teenage engineering's code: keep it on this computer,
-never commit or share it. zoon ships no key, and nothing here writes to the OP-Z.
+never commit or share it. zoon ships no key. Only stage, clean and rename-test write to the OP-Z.
 
 subcommands:
   decrypt   decrypt and check your own .zfw update package, offline, with your own key
@@ -80,6 +106,10 @@ subcommands:
   info      the bootloader's versions and serial number (update mode)
   ping      check the update-mode console answers
   frames    print every frame the console subcommands can send
+  check     the unofficial engines on the unit and the plan to remove them (update mode, read-only)
+  stage     put a plan's edited plugs.json files on the unit (normal mode)
+  clean     remove the unofficial engines (update mode, experimental)
+  rename-test  prove the console's rename and delete on two test files (after stage --test)
   help <subcommand>
 
 ${DECRYPT_USAGE}
@@ -87,6 +117,8 @@ ${DECRYPT_USAGE}
 ${READ_USAGE}
 
 ${CONSOLE_USAGE}
+
+${ENGINES_USAGE}
 
 ${FRAMES_USAGE}`;
 
@@ -202,6 +234,53 @@ const SUBCOMMANDS: Record<string, Subcommand> = {
       const { values, positionals } = parse(args, { port: consoleOptions.port, "dry-run": consoleOptions["dry-run"] });
       noPositionals(positionals, "ping");
       return cmdPing(consoleArgs(values), ctx);
+    },
+  },
+  check: {
+    usage: ENGINES_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, consoleOptions);
+      noPositionals(positionals, "check");
+      return cmdCheck(consoleArgs(values), ctx);
+    },
+  },
+  stage: {
+    usage: ENGINES_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, {
+        test: { type: "boolean", default: false },
+        midi: { type: "string" },
+      });
+      const test = values.test === true;
+      if (test ? positionals.length > 0 : positionals.length !== 1) {
+        throw new UsageError(test ? "stage --test takes no folder" : "stage takes one check folder (or plan.json)");
+      }
+      return cmdStage(
+        { plan: positionals[0], test, match: typeof values.midi === "string" ? values.midi : undefined },
+        ctx,
+      );
+    },
+  },
+  clean: {
+    usage: ENGINES_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, {
+        ...consoleOptions,
+        experimental: { type: "boolean", default: false },
+      });
+      if (positionals.length !== 1) throw new UsageError("clean takes one check folder (or plan.json)");
+      return cmdClean(
+        { ...consoleArgs(values), plan: positionals[0], experimental: values.experimental === true },
+        ctx,
+      );
+    },
+  },
+  "rename-test": {
+    usage: ENGINES_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, consoleOptions);
+      noPositionals(positionals, "rename-test");
+      return cmdRenameTest(consoleArgs(values), ctx);
     },
   },
   frames: {
