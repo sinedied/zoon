@@ -2,7 +2,7 @@ import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
 import type { DumpStage } from "@zoon/core/firmware/full-dump.ts";
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { chooseDisk, connectAndRead, goOn, type RunState, run, save, startAgain } from "../run.ts";
+import { chooseDisk, connectAndRead, type RunState, retry, run, save, startAgain } from "../run.ts";
 
 type RowState = "" | "run" | "done" | "stop" | "none";
 
@@ -379,8 +379,8 @@ export class RecDump extends LitElement {
     if (state === "stop" && d.error) {
       const hint =
         id === "stats-before"
-          ? "Is the OP-Z in update mode, with the OP-Z app closed? Then go on."
-          : "Is the OP-Z still in update mode? Then go on.";
+          ? "Is the OP-Z in update mode, with the OP-Z app closed? Then retry."
+          : "Is the OP-Z still in update mode? Then retry.";
       const m = /^([^:]+): (.+)$/.exec(d.error.message);
       const what = m
         ? html`<span class="data">${m[1]}</span>: ${m[2]}`
@@ -514,7 +514,7 @@ export class RecDump extends LitElement {
               s.phase === "stopped"
                 ? html`<button class="btn quiet" @click=${startAgain}>start again</button>
                     <button class="btn" ?disabled=${!s.zip} @click=${save}>save what was read</button>
-                    <button class="btn primary" @click=${goOn}>go on</button>`
+                    <button class="btn primary" @click=${retry}>retry</button>`
                 : html`<button class="btn ${s.phase === "done" ? "primary" : ""}" ?disabled=${!s.zip} @click=${save}>
                     save .zip
                   </button>`

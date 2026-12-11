@@ -151,7 +151,7 @@ export function connectAndRead(): Promise<void> {
 }
 
 /** After a stop: the same port, the listing and every file read kept, on from the file it stopped on. */
-export function goOn(): Promise<void> {
+export function retry(): Promise<void> {
   return read(run.value.dump);
 }
 
