@@ -17,6 +17,9 @@ const STAGES: ReadonlyArray<{ id: DumpStage; name: string; desc: string }> = [
 /** The OP-Z's 16 steps: the dump's one progress lights them left to right, once. */
 const LIGHTS = 16;
 
+/** The print on the OP-Z's screen key, as oz-opz draws it. */
+const SCREEN_ICON = html`<svg viewBox="-7.05 13.9 14.4 9.05" aria-hidden="true"><path d="M-6.05 14.9h12.4v7.05h-12.4Z" /></svg>`;
+
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 const kb = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${mb(bytes)} MB`);
 
@@ -78,6 +81,15 @@ export class RecDump extends LitElement {
         letter-spacing: 0.04em;
         line-height: 1.5;
         vertical-align: 1px;
+      }
+      kbd svg {
+        width: 14px;
+        height: 9px;
+        margin-right: 5px;
+        vertical-align: -0.04em;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
       }
 
       /* a step of the dump: its number, its name, the browser's question, its action; then its rows */
@@ -430,8 +442,8 @@ export class RecDump extends LitElement {
             </p>`
       }
       <p class="before">
-        Switch the OP-Z off, then on while holding <kbd>screen</kbd>. Plug it into this computer and keep the OP-Z app
-        closed.
+        Switch the OP-Z off, then on while holding <kbd>${SCREEN_ICON}screen</kbd>. Plug it into this computer and keep the
+        OP-Z app closed.
       </p>
 
       <section class=${next === "disk" ? "next" : ""} aria-labelledby="h1">
@@ -490,14 +502,13 @@ export class RecDump extends LitElement {
         </ol>
       </section>
 
-      <section class="zip" aria-label="the zip">
+      <section class="zip" aria-label="zip file">
         <div class="zline">
-          <span class="label">the zip</span><span class="data">${s.name}.zip</span><span class="size">${size}</span
+          <span class="label">zip file</span><span class="data">${s.name}.zip</span><span class="size">${size}</span
           ><span class="pct" role="status" aria-live="polite">${Math.round(value * 100)}%</span>
         </div>
         ${this.#lights(s)}
         <div class="foot">
-          <p class="note warn">It holds teenage engineering's code: keep it to yourself.</p>
           <div class="acts">
             ${
               s.phase === "stopped"
