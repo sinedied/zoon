@@ -315,10 +315,7 @@ export class RecEngines extends LitElement {
     const next = !s.busy && !s.check && !s.plan;
     return html`
       <h1>engines</h1>
-      <p class="lede">
-        The engines on your OP-Z that are neither teenage engineering's nor zoon's, read in update mode. A factory
-        reset copies back what's in system/content/: the cleanup removes those too.
-      </p>
+      <p class="lede">The engines on your OP-Z that are neither teenage engineering's nor zoon's.</p>
       ${
         s.serialSupported
           ? nothing
