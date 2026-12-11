@@ -15,6 +15,8 @@ The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and 
 
 **One engine per slot, forever** [code]: every engine definition in `plugs.json` loads at boot, alphabetical by path, so of two engines in one slot the later path overwrites the earlier, whose function pointers then jump into foreign code. Removing a plug deletes the plug, not the engine file or its definition, and these orphan definitions still load at every boot ([known-bugs.md](../docs/known-bugs.md) KB-5).
 
+**Moving a released engine** (`buffer` v18, from slot 2 to 5): the same path re-imported with another `memoryslot` and both versions raised. The import overwrites the registration's slot and version in place [code `0x800ff348`], the running OS keeps the old code until a restart, and the next boot loads the engine in its new window. A build for the new slot under a registration still on the old one fails the loader's address check ("Bad address") rather than run anywhere [code]. Units that never update keep the old slot: it stays reserved (a `retired` row). Not yet proven on a unit ([checklist](../docs/checklist.md)).
+
 ## Slots that are never ours
 
 | Owner | Slots |
@@ -29,12 +31,12 @@ Some units carry engines of teenage engineering's that no release has: registere
 | Slot | Class | Engine | Plug | On the unit seen | zoon there |
 |---|---|---|---|---|---|
 | 1 | 50 KB | `bode` | 42 | registered, no file (boot log: "Can't open file") | `bonze`: sorts after `bode`, works |
-| 2 | 50 KB | `dxfm` | 15 | registered, file (24,180 B) | `buffer`: sorts before `dxfm`, **overwritten on those units** |
+| 2 | 50 KB | `dxfm` | 15 | registered, file (24,180 B) | `buffer` until v17 (sorts before `dxfm`, **overwritten on those units**), slot 5 from v18 |
 | 3 | 50 KB | `lead` | 16 | registered, file (23,876 B) | none (op-free's `kit` is there, overwritten too) |
 | 17 | 10 KB | `fmedit2` | 67 | registered, no file | none |
 | 90 | 5 KB | `swirl` | none | file only, never loads | none (zoon stops at 89) |
 
-**Sharing one of these slots** [code]: every registered engine loads at boot in the order of its path, and the later one keeps the window. A zoon engine there works only if its path sorts **after** the TE engine's (`bonze` after `bode`): it loads last and keeps the window, and the TE plug, which sits in no slot, is never played. One that sorts before (`buffer` before `dxfm`) is overwritten and runs foreign code when played: a crash. An engine with no file (`bode`, `fmedit2`) fails to load and overwrites nothing, but don't count on it: the order rule covers a unit that has the file.
+**Sharing one of these slots** [code]: every registered engine loads at boot in the order of its path, and the later one keeps the window. A zoon engine there works only if its path sorts **after** the TE engine's (`bonze` after `bode`): it loads last and keeps the window, and the TE plug, which sits in no slot, is never played. One that sorts before (`buffer` before `dxfm`) is overwritten and runs foreign code when played: a crash. `buffer` moved to slot 5 in v18 for it. An engine with no file (`bode`, `fmedit2`) fails to load and overwrites nothing, but don't count on it: the order rule covers a unit that has the file.
 
 **Avoid these slots when another one is free.** They come last in zoon's allocation order, and `opz new` refuses one (or skips it when picking) for a name that sorts before the TE engine's (`sharedSlotProblem`).
 
@@ -68,7 +70,8 @@ One row per reserved zoon engine identity, added by `opz new` in the same change
 | 14 | 10 KB | `fuse` | 62912 | synth | released |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
 | 11 | 10 KB | `space` | 62914 | fx | released |
-| 2 | 50 KB | `buffer` | 62916 | fx | released |
+| 2 | 50 KB | `buffer` | — | fx | retired: buffer's slot until v17, still registered on units that never updated |
+| 5 | 50 KB | `buffer` | 62916 | fx | released (from v18) |
 | 87 | 5 KB | `push` | 62904 | fx | released |
 | 7 | 50 KB | `nioh` | 62905 | drum | released |
 | 6 | 50 KB | `otoh` | 62909 | drum | released |

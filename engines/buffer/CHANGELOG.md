@@ -1,5 +1,6 @@
 # buffer changelog
 
+- **18**: memory slot 5 instead of 2, where some OP-Z units register teenage engineering's unreleased `dxfm`, which overwrote buffer at every start. Same sound. Restart the OP-Z after the update.
 - **17**: released: v15's code (v16's test build never played). Same sound.
 - **16**: a test build: v15 without the sync after the input loops, to learn whether the loops alone ended the freezes. Same sound.
 - **15**: its frequent freezes gone: the input loops, which run even with no effect, never store to the tape beside another memory access. Same sound. A heavy pattern still froze with it, as with any tape effect.

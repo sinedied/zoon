@@ -340,7 +340,7 @@ static const ModuleCallbackInterface *s_cb;
  * fill or victim of ours is in flight when an interrupt returns or the OS runs on. A published BF707 core hang:
  * an interrupt returning into a hardware loop whose bundles store to cached external memory beside a load (CSYNC
  * cures it, NOPs don't). Those loops take one memory access per instruction from v15 (dev/docs/open-questions.md,
- * Q-buffer). v16 tried a NOP in its place, never played: v17 is v15's code. */
+ * Q-buffer). v16 tried a NOP in its place, never played: v17 is v15's code, v18 the same linked for memory slot 5. */
 static inline void drain(void)
 {
 #if defined(__bfin__)
