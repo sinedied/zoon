@@ -49,10 +49,12 @@ export type ReadName = (typeof READ_NAMES)[number];
  * The longest name a 0x19 frame may carry. The bootloader copies the name byte by byte, with no length check, into
  * a 64-byte field (0x82852e74; the next name field starts at 0x82852eb4), so a name over 63 bytes overruns the
  * fields after it (SPI offset and length, the argument byte, the upload counter) [update-console.md §2]; the path it
- * then builds ("/yaffs2/" + name) has 256 bytes. `MAX_NAME` keeps names to 32 bytes, half the field, as a margin on a
- * boundary read from disassembly rather than tested.
+ * then builds ("/yaffs2/" + name) has 256 bytes. `MAX_NAME` keeps names to 48 bytes, 15 under the overrun, as a
+ * margin on a boundary read from disassembly rather than tested. 48 covers every name of the researched unit's 1.2.45
+ * listing (up to 46 bytes, in system/content/) but the keyboard firmware under last_upgrade/ (70 bytes, also in the
+ * update package).
  */
-export const MAX_NAME = 32;
+export const MAX_NAME = 48;
 
 /** Characters a 0x19 name may use: printable ASCII without 0x7D (the escape byte), ':', '\\', '%', '*', '?', … */
 const NAME_CHARS = /^[A-Za-z0-9 ._+,#()&'=@!~[\]/-]+$/;

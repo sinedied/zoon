@@ -194,7 +194,7 @@ describe("firmware read --experimental-all (fake opz)", () => {
     expect(opz.reads).toEqual(["os.crc32", "os.ldr", "empty.bin", "system/config.json", "tmp/system.log"]);
     allowedOrRead(opz, ["empty.bin", "system/config.json", "tmp/system.log"]);
     expect(opz.written.map(frameKey).slice(0, 3)).toEqual([PING, PING, LIST].map(frameKey));
-    expect(r.out).toMatch(/skip "\/yaffs2\/user\/samplepacks.*longer than 32 bytes/);
+    expect(r.out).toMatch(/skip "\/yaffs2\/user\/samplepacks.*longer than 48 bytes/);
     expect(r.out).toMatch(/skip "\/yaffs2\/weird:name\.txt": a character/);
     expect(r.out).toMatch(/skip "\/yaffs2\/brace}name\.txt": a character/);
 
@@ -216,7 +216,7 @@ describe("firmware read --experimental-all (fake opz)", () => {
       experimental: true,
       complete: true,
       version: "9.9.9-test",
-      maxName: 32,
+      maxName: 48,
       listing: { path: "listing.txt", cut: false, files: 8, folders: 5 },
     });
     expect(dump.skipped).toHaveLength(3);

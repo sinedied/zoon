@@ -64,7 +64,7 @@ Hold SCREEN at power-on (always reachable: the bootloader runs before the OS). I
 | `0x06`, `0x34` | | unmount + power off / reset | avoid |
 | `0x32`, `0x3b` | | sends to another chip / unknown | ☠ treat as unsafe |
 
-Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (≤ 32).
+Names are stored **with no length check**: > 63 bytes overruns the following fields. Keep names short (≤ 48).
 
 **Reading `os.ldr` needs no key** [proven, H-U1 2026-11-02]: `0x19 "os.ldr"` returned 828,136 B in ~2 s, byte-identical to 1.2.45's `opz.ldr`. `n_page_writes` unchanged across the reads. A read does what every boot does (mount, open read-only, read, close, sync without checkpoint) [code]. Quirks: read errors aren't checked (a failed read sends 2 KB of stale buffer): compare size and hash. The header length is ignored (send name length + 1). No command reads raw NAND pages.
 
@@ -75,7 +75,7 @@ zoon's dev CLI (`packages/cli/src/commands/firmware.ts`): `npm run opz -- firmwa
 - **`decrypt`** (offline, your own key: 32 raw bytes or 64 hex digits, **never printed** or logged): checks the package size and SHA-256 against the known versions (above) and stops otherwise unless `--allow-unknown`, then every ZIP entry's CRC-32 and, for a known version, the SHA-256 of `opz.ldr`. `--info` prints the header without a key.
 - **`read`, `list`, `stats`, `ping`** (update mode, no key): talk to the bootloader's serial console (`--port`, else the only serial port with teenage engineering's USB vendor id `0x2367`). The OS's own serial port in debug mode is `2367:000c` like the console [proven], so a port next to the OP-Z's MIDI ports (the bootloader has none) is refused. They send **only a fixed whitelist of read-only frames: ping (`0x00`), stats (`0x27`), list (`0x21` arg `0x02`), read (`0x19`)** and refuse any other byte string by construction. `firmware frames` prints every frame they can send, `--dry-run` prints them and opens no port.
 - Practice (H-U1): a warm-up ping (the first frame after opening the port may be lost), then a ping that must be answered before anything else, stats before and after (the page-write counter must not move), the listing to check names and sizes first. Reads check size, CRC-32 and SHA-256 against the known version. No reply in 5 s = a missing file, 3 s of silence mid-file = a short read, nothing saved.
-- `--experimental-all` reads every **file** named in the device's own listing (names ≤ 32 bytes, plain ASCII, so no byte needs escaping) and checks each size against the listing. **Untested beyond `os.ldr`** ([checklist](checklist.md)).
+- `--experimental-all` reads every **file** named in the device's own listing (names ≤ 48 bytes, plain ASCII, so no byte needs escaping) and checks each size against the listing. **Untested beyond `os.ldr`** ([checklist](checklist.md)).
 
 ## TE's Android app (host-side reference)
 

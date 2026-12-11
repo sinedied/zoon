@@ -59,7 +59,7 @@ describe("checkReadName", () => {
   it("refuses anything that could reach outside /yaffs2/ or overrun the name field", () => {
     const refused: Array<[string, RegExp]> = [
       ["", /empty/],
-      ["a".repeat(MAX_NAME + 1), /longer than 32/],
+      ["a".repeat(MAX_NAME + 1), /longer than 48/],
       ["/etc/passwd", /starts with/],
       ["../os.ldr", /\.\./],
       ["a/../b", /\.\./],
@@ -88,7 +88,7 @@ describe("planReads", () => {
     const plan = planReads(parseListing(`${LISTING}/yaffs2/tmp/system.log: 4096 \n/yaffs2/huge.bin: 4000000000 \n`));
     expect(plan.reads.map((f) => f.name)).toEqual(["os.crc32", "os.ldr", "system/config.json", "tmp/system.log"]);
     expect(plan.skipped).toEqual([
-      { name: "user/samplepacks/1-kick/a very long sample name.aif", reason: "longer than 32 bytes" },
+      { name: "user/samplepacks/1-kick/a very long sample name.aif", reason: "longer than 48 bytes" },
       { name: "odd: name", reason: expect.stringContaining("character") },
       { name: "tmp/system.log", reason: "listed twice" },
       { name: "huge.bin", reason: "larger than 64 MiB" },
