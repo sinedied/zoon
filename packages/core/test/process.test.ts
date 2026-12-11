@@ -17,7 +17,9 @@ import {
   detectPitch,
   detectTransients,
   equalSlices,
+  type LoFi,
   type ProcessSettings,
+  processOf,
   renderStretch,
   trimSilence,
 } from "../src/samples/process.ts";
@@ -42,12 +44,12 @@ const peak = (x: Int16Array, a = 0, b = x.length) => {
 };
 
 describe("processing a sound", () => {
-  it("fades its ends in equal power, each fade at most half the stretch", () => {
+  it("fades its ends linearly, each fade at most half the stretch", () => {
     const dc = new Int16Array(1000).fill(16_000);
     const out = render(dc, { fadeIn: 100, fadeOut: 4000 });
     expect(out[0]!).toBeLessThan(300);
     expect(out[100]!).toBe(16_000);
-    expect(out[50]!).toBeCloseTo(16_000 * Math.sin((Math.PI / 2) * (50.5 / 100)), -1);
+    expect(out[50]!).toBeCloseTo(16_000 * (50.5 / 100), -1);
     // the fade out was capped at 500 frames: the middle is the fades' meeting point
     expect(out[499]!).toBeGreaterThan(15_900);
     expect(out[999]!).toBeLessThan(100);
@@ -80,14 +82,31 @@ describe("processing a sound", () => {
     const short = render(noise, { crossfade: 0.5 }, { loopIn: 2000, loopOut: 16_000 });
     expect(short[13_999]).toBe(noise[13_999]);
     expect(short[14_000]).not.toBe(noise[14_000]);
+    // up to the whole loop, where there is that much before it
+    const full = render(noise, { crossfade: 1 }, { loopIn: 12_000, loopOut: 18_000 });
+    expect(full[11_999]).toBe(noise[11_999]);
+    expect(full[15_000]).not.toBe(noise[15_000]);
+    expect(Math.abs(full[17_999]! - noise[11_999]!)).toBeLessThan(50);
   });
 
-  it("keeps one frame in 2 or 4 for lo-fi, its highs filtered out first", () => {
-    const low = render(sine(500, 8820), { lofi: "lo" });
+  it("keeps one frame in 2, 4 or 8 for lo-fi, its highs filtered out first", () => {
+    const low = render(sine(500, 8820), { lofi: "x2" });
     expect(low).toHaveLength(4410);
     expect(peak(low, 100, 4300)).toBeGreaterThan(15_000);
-    expect(peak(render(sine(15_000, 8820), { lofi: "lo" }), 100, 4300)).toBeLessThan(1000);
-    expect(render(sine(500, 8821), { lofi: "xl" })).toHaveLength(2206);
+    expect(peak(render(sine(15_000, 8820), { lofi: "x2" }), 100, 4300)).toBeLessThan(1000);
+    expect(render(sine(500, 8821), { lofi: "x4" })).toHaveLength(2206);
+    const x8 = render(sine(500, 8821), { lofi: "x8" });
+    expect(x8).toHaveLength(1103);
+    expect(peak(x8, 100, 1000)).toBeGreaterThan(15_000);
+    // past X8's 2.76 kHz: gone, not folded back down
+    expect(peak(render(sine(4000, 8820), { lofi: "x8" }), 100, 1000)).toBeLessThan(1000);
+  });
+
+  it("reads the first saved lo-fi modes, LO and XL, as X2 and X4", () => {
+    expect([
+      processOf({ proc: { lofi: "lo" as LoFi } }).lofi,
+      processOf({ proc: { lofi: "xl" as LoFi } }).lofi,
+    ]).toEqual(["x2", "x4"]);
   });
 });
 
@@ -95,7 +114,7 @@ describe("a processed key or synth sample", () => {
   it("packs on its own stretch, rendered, lo-fi played back down to pitch", () => {
     const src = newSource("pad", sine(300, 20_000));
     let kit = assignKey(assignKey(newKit("k"), 0, src), 1, src);
-    kit = updateKey(kit, 1, { name: "pad lofi", proc: { lofi: "lo" }, pitch: 2 * PITCH_PER_SEMITONE });
+    kit = updateKey(kit, 1, { name: "pad lofi", proc: { lofi: "x2" }, pitch: 2 * PITCH_PER_SEMITONE });
     const layout = layoutKit(kit);
     expect(layout.segments.map((g) => [g.key ?? null, g.at, g.frames])).toEqual([
       [null, 0, 20_000],
@@ -114,21 +133,23 @@ describe("a processed key or synth sample", () => {
   it("keeps a lo-fi key's pitch where the OP-Z can still compensate it", () => {
     let kit = assignKey(newKit(), 0, newSource("a", sine(300, 5000)));
     kit = updateKey(kit, 0, { pitch: -40 * PITCH_PER_SEMITONE });
-    kit = updateKey(kit, 0, { proc: { lofi: "xl" } });
+    kit = updateKey(kit, 0, { proc: { lofi: "x4" } });
     expect(kit.keys[0]!.pitch).toBe(-24 * PITCH_PER_SEMITONE);
+    expect(updateKey(kit, 0, { proc: { lofi: "x8" } }).keys[0]!.pitch).toBe(-12 * PITCH_PER_SEMITONE);
     // back to defaults: no settings kept
     expect(updateKey(kit, 0, { proc: { lofi: "off" } }).keys[0]!.proc).toBeUndefined();
   });
 
   it("raises a lo-fi synth sample's root, refused where it would pass C8", () => {
     let s = newSynthSample("pad", sine(262, 30_000));
-    s = updateSynth(s, { proc: { lofi: "xl" } });
+    s = updateSynth(s, { proc: { lofi: "x4" } });
     expect(synthFrames(s)).toBe(7500);
     const json = JSON.parse(decodeAiff(packSynth(s)).op1!);
     expect(json.base_freq).toBeCloseTo(261.63 * 4, 0);
     const high = updateSynth(newSynthSample("hi", sine(3000, 9000)), { baseFreq: 2093 });
-    expect([lofiFitsRoot(2093, "lo"), lofiFitsRoot(2093, "xl")]).toEqual([true, false]);
-    expect(updateSynth(high, { proc: { lofi: "xl" } }).proc).toBeUndefined();
+    expect([lofiFitsRoot(2093, "x2"), lofiFitsRoot(2093, "x4")]).toEqual([true, false]);
+    expect([lofiFitsRoot(523.25, "x8"), lofiFitsRoot(600, "x8")]).toEqual([true, false]);
+    expect(updateSynth(high, { proc: { lofi: "x4" } }).proc).toBeUndefined();
     // a crossfade only counts on a sample that loops
     expect(updateSynth(newSynthSample("a", sine(200, 9000)), { proc: { crossfade: 0.2 } }).proc).toBeUndefined();
     expect(

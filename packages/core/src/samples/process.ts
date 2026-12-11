@@ -2,14 +2,14 @@
  * Sound processing for the samples page, kept as settings (`ProcessSettings`) on a drum key or a synth sample and
  * rendered when it is played or packed: the original sound is never changed. The chain, in order: the stretch,
  * normalize, compress, bits, rate, the loop crossfade (synth samples), the fades, lo-fi (an anti-alias low-pass, then
- * 2× or 4× decimation, played back slower by the OP-Z: the pitch or root compensates). Then the analysis the editor
+ * 2×, 4× or 8× decimation, played back slower by the OP-Z: the pitch or root compensates). Then the analysis the editor
  * offers: trim silence, the key (pitch detection) and transients for slicing. Pure.
  */
 
 import { OPZ_SAMPLE_RATE } from "./aiff.ts";
 
-/** Lo-fi: stored at 2× (LO) or 4× (XL) speed, so twice or four times as long in the same memory. */
-export type LoFi = "off" | "lo" | "xl";
+/** Lo-fi: stored at 2×, 4× or 8× speed, so that many times as long in the same memory. */
+export type LoFi = "off" | "x2" | "x4" | "x8";
 
 export interface ProcessSettings {
   /** Frames of the fade at the stretch's start and end (each at most half of it). */
@@ -24,7 +24,7 @@ export interface ProcessSettings {
   /** Hz, 1,000..44,100: sample and hold, no filter. */
   rate: number;
   lofi: LoFi;
-  /** Synth samples: 0..0.5 of the loop, mixed in equal power at its seam. */
+  /** Synth samples: 0..1 of the loop, mixed in equal power at its seam. */
   crossfade: number;
   /** The crossfade mixes the audio after loop out into the loop's start, else the audio before loop in into its end. */
   crossfadeAfter: boolean;
@@ -44,11 +44,20 @@ export const DEFAULT_PROCESS: ProcessSettings = {
 
 export const BITS_MIN = 2;
 export const RATE_MIN = 1000;
-export const CROSSFADE_MAX = 0.5;
+export const CROSSFADE_MAX = 1;
+
+const LOFI: readonly LoFi[] = ["off", "x2", "x4", "x8"];
+
+/** A saved lo-fi mode: the first ones saved, "lo" and "xl", are X2 and X4. */
+function lofiOf(v: unknown): LoFi {
+  if (v === "lo") return "x2";
+  if (v === "xl") return "x4";
+  return LOFI.includes(v as LoFi) ? (v as LoFi) : "off";
+}
 
 /** A key's or sample's settings, the defaults where it has none (older saves). */
 export function processOf(x: { proc?: Partial<ProcessSettings> }): ProcessSettings {
-  return x.proc ? { ...DEFAULT_PROCESS, ...x.proc } : DEFAULT_PROCESS;
+  return x.proc ? { ...DEFAULT_PROCESS, ...x.proc, lofi: lofiOf(x.proc.lofi ?? "off") } : DEFAULT_PROCESS;
 }
 
 /** Settings kept in their ranges. */
@@ -62,18 +71,18 @@ export function clampProcess(p: ProcessSettings): ProcessSettings {
     compress: num(p.compress, 0, 1, 0),
     bits: Math.round(num(p.bits, BITS_MIN, 16, 16)),
     rate: Math.round(num(p.rate, RATE_MIN, OPZ_SAMPLE_RATE, OPZ_SAMPLE_RATE)),
-    lofi: p.lofi === "lo" || p.lofi === "xl" ? p.lofi : "off",
+    lofi: lofiOf(p.lofi),
     crossfade: num(p.crossfade, 0, CROSSFADE_MAX, 0),
     crossfadeAfter: !!p.crossfadeAfter,
   };
 }
 
-/** How much slower the OP-Z plays it back: 1, 2 or 4. */
-export function lofiFactor(lofi: LoFi): 1 | 2 | 4 {
-  return lofi === "lo" ? 2 : lofi === "xl" ? 4 : 1;
+/** How much slower the OP-Z plays it back: 1, 2, 4 or 8. */
+export function lofiFactor(lofi: LoFi): 1 | 2 | 4 | 8 {
+  return lofi === "x2" ? 2 : lofi === "x4" ? 4 : lofi === "x8" ? 8 : 1;
 }
 
-/** Semitones the OP-Z must shift it down (drums) or its root up (synths): 0, 12 or 24. */
+/** Semitones the OP-Z must shift it down (drums) or its root up (synths): 0, 12, 24 or 36. */
 export function lofiSemitones(lofi: LoFi): number {
   return 12 * Math.log2(lofiFactor(lofi));
 }
@@ -92,7 +101,7 @@ export function isProcessed(p: ProcessSettings, loops = false): boolean {
   );
 }
 
-/** Frames a stretch of `frames` takes once rendered: lo-fi keeps one frame in 2 or 4. */
+/** Frames a stretch of `frames` takes once rendered: lo-fi keeps one frame in 2, 4 or 8. */
 export function renderedFrames(frames: number, p: ProcessSettings): number {
   return Math.ceil(frames / lofiFactor(p.lofi));
 }
@@ -117,8 +126,8 @@ export interface RenderInput {
 export interface Rendered {
   /** The stretch rendered, `renderedFrames(end − start)` long. */
   pcm: Int16Array<ArrayBuffer>;
-  /** 1, 2 or 4: a rendered frame is this many of the sound's. */
-  scale: 1 | 2 | 4;
+  /** 1, 2, 4 or 8: a rendered frame is this many of the sound's. */
+  scale: 1 | 2 | 4 | 8;
 }
 
 const to16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
@@ -182,15 +191,16 @@ export function renderStretch(input: RenderInput, settings: ProcessSettings): Re
   const n = e - s;
   const fi = Math.min(p.fadeIn, Math.floor(n / 2));
   const fo = Math.min(p.fadeOut, Math.floor(n / 2));
-  for (let i = 0; i < fi; i++) x[s + i]! *= Math.sin(((i + 0.5) / fi) * (Math.PI / 2));
-  for (let i = 0; i < fo; i++) x[e - 1 - i]! *= Math.sin(((i + 0.5) / fo) * (Math.PI / 2));
+  // linear, as the editor draws them
+  for (let i = 0; i < fi; i++) x[s + i]! *= (i + 0.5) / fi;
+  for (let i = 0; i < fo; i++) x[e - 1 - i]! *= (i + 0.5) / fo;
 
   const stretch = x.subarray(s, e);
   const out = new Int16Array(Math.ceil(n / scale));
   if (scale === 1) {
     for (let i = 0; i < n; i++) out[i] = to16(stretch[i]!);
   } else {
-    const taps = lowpass(0.5 / scale);
+    const taps = lowpass(0.5 / scale, 31 * scale + 1);
     const half = (taps.length - 1) / 2;
     for (let o = 0; o < out.length; o++) {
       const c = o * scale;
@@ -205,9 +215,11 @@ export function renderStretch(input: RenderInput, settings: ProcessSettings): Re
   return { pcm: out, scale };
 }
 
-/** A windowed-sinc low-pass, 63 taps, its cutoff at 90 % of `nyquist` (a fraction of the sample rate). */
-function lowpass(nyquist: number): Float32Array {
-  const n = 63;
+/**
+ * A windowed-sinc (Blackman) low-pass of `n` taps (odd), its cutoff at 90 % of `nyquist` (a fraction of the sample
+ * rate): the lower the cutoff, the more taps its slope takes.
+ */
+function lowpass(nyquist: number, n: number): Float32Array {
   const fc = nyquist * 0.9;
   const taps = new Float32Array(n);
   let sum = 0;

@@ -117,7 +117,7 @@ function checkKey(index: number): void {
 
 /**
  * A region kept inside its source and at least `MIN_REGION_FRAMES` long where the source allows, at most 12 s once
- * packed (`scale`: lo-fi keeps one frame in 2 or 4).
+ * packed (`scale`: lo-fi keeps one frame in 2, 4 or 8).
  */
 function clampRegion(start: number, end: number, length: number, scale = 1): { start: number; end: number } {
   const min = Math.min(MIN_REGION_FRAMES, length);
