@@ -42,7 +42,7 @@ NAND (yaffs2, 2,048-byte chunks, 64 per block, 512 MB) [proven, H-U1 stats] plus
 | `/yaffs2/os.ldr`, `/yaffs2/os.crc32` | the OS image (unencrypted, 828,136 B in 1.2.45) and its CRC-32 in decimal [proven] |
 | `/yaffs2/contentmode.plz` | flag file: boot into content mode (written by `restart-into-content`) [code `0x8002d244`] |
 | `/yaffs2/opz.dev` | flag file (TE's development units): at boot, debug flag, verbose log and the USB log port on [code `0x8002d1ea`]. Outside `user/`: zoon can't write it and doesn't need to (`enable-debug` does the same until a restart) |
-| `/yaffs2/tmp/` | logs `system.log`, `upgrade.log`, `import.log`, `battery.log` [proven listing], `crash01…05.log` [code] |
+| `/yaffs2/tmp/` | logs `system.log`, `upgrade.log`, `import.log`, `battery.log` [proven listing], `crash01…05.log` [code]. The update-mode disk's `systeminfo/` shows them, byte for byte [proven 2026-12-11] |
 | `/yaffs2/upgrade/…`, `/yaffs2/firmware_auto.zip` | update staging, a ZIP the updater honours at boot [notes] |
 | `/yaffs2/system/content/` | factory copies (13 engines, settings, presets, a pack) used to seed `user/` |
 | `user/engines/` | engine binaries, factory and user alike |
