@@ -60,6 +60,17 @@ describe("fullDump", () => {
     expect(fake.reads).toEqual([]);
   });
 
+  it("reads a file cut short once more, the progress still only moving forward", async () => {
+    const { fake, dump, progress } = await run({ shortOnce: ["os.ldr"] });
+    expect(dump.error).toBeNull();
+    expect(fake.violations).toEqual([]);
+    expect(dump.files.get("os.ldr")).toEqual(ldr);
+    expect(fake.reads.filter((n) => n === "os.ldr")).toHaveLength(3);
+    expect(dump.log.some((l) => /os\.ldr: \d+ of 5000 bytes, then silence: reading it once more/.test(l))).toBe(true);
+    const values = progress.map((p) => p.value);
+    expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
+  });
+
   it("keeps the files read before a short read, and says where it stopped", async () => {
     const { dump } = await run({ stallAfter: 6000 });
     expect(dump.error?.stage).toBe("files");

@@ -69,6 +69,8 @@ export interface FakeOptions {
   silent?: boolean;
   /** Replaces a file's content in the 0x19 reply (a damaged read). */
   corrupt?: Record<string, Uint8Array>;
+  /** These files' first 0x19 reply is cut short (bytes lost on the way), the next ones are whole. */
+  shortOnce?: string[];
 }
 
 export const STATS_TEXT = "--- yaffs2 ---\nn_page_writes.............  163\nn_page_reads.............  238\n";
@@ -85,6 +87,7 @@ export class FakeConsole implements SerialLink {
   #queue: number[] = [];
   #sent = 0;
   #eatFirst: boolean;
+  #cut = new Set<string>();
 
   constructor(options: FakeOptions = {}) {
     this.#options = options;
@@ -158,7 +161,11 @@ export class FakeConsole implements SerialLink {
         const name = String.fromCharCode(...payload.subarray(0, -1));
         this.reads.push(name);
         const file = this.#options.corrupt?.[name] ?? this.#files.get(name);
-        if (file) this.#reply(logFrame(`read /yaffs2/${name}`), deviceFrame(0x20, file), logFrame("done"));
+        if (file && this.#options.shortOnce?.includes(name) && !this.#cut.has(name)) {
+          this.#cut.add(name);
+          const frame = deviceFrame(0x20, file);
+          this.#reply(logFrame(`read /yaffs2/${name}`), frame.subarray(0, frame.length - 100));
+        } else if (file) this.#reply(logFrame(`read /yaffs2/${name}`), deviceFrame(0x20, file), logFrame("done"));
         break;
       }
       default:

@@ -2,8 +2,8 @@
  * A full dump over the update-mode console, as the recovery page makes it: the yaffs2 statistics, the listing, every
  * listed file whose name passes the checks (each size checked against the listing, the OS files first and checked
  * against the known versions), os.crc32 and os.ldr read again and compared, then the statistics again. Only ping,
- * stats, list and read frames, through ConsoleDevice's whitelist. It stops at the first failed exchange and returns
- * what it read.
+ * stats, list and read frames, through ConsoleDevice's whitelist. A file cut short is read once more, otherwise it
+ * stops at the first failed exchange and returns what it read.
  */
 
 import { bytesEqual } from "../bytes.ts";
@@ -129,7 +129,12 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
   };
   const log = (line: string) => d.log.push(line);
   const dev = new ConsoleDevice({ link: o.link, clock: o.clock ?? systemClock, log });
-  const report = (p: DumpProgress) => o.onProgress?.(p, d);
+  // a file read once more starts over: the value still only moves forward
+  let high = 0;
+  const report = (p: DumpProgress) => {
+    high = Math.max(high, p.value);
+    o.onProgress?.({ ...p, value: high }, d);
+  };
   let stage: DumpStage = "stats-before";
   const enter = (s: DumpStage) => {
     stage = s;
@@ -147,26 +152,38 @@ export async function fullDump(o: FullDumpOptions): Promise<FullDump> {
     return UTF8.decode(reply.payload);
   };
 
+  /**
+   * Reads one file. A reply cut short or of the wrong size is read once more (a byte lost on the way, the bootloader
+   * sends the whole file again): only a second failure stops the dump. No reply at all is a missing file.
+   */
   const read = async (name: string, frame: Uint8Array, size: number | null, onBytes?: (got: number) => void) => {
-    log(`0x19 read /yaffs2/${name}`);
-    const reply = await dev.request(frame, TYPE_READ_FILE, {
-      firstMs: T.readFirstMs,
-      idleMs: T.idleMs,
-      progress: (got) => onBytes?.(got),
-    });
-    if (reply) replyLogs(reply);
-    if (!reply?.payload) {
-      if (reply && (reply.got > 0 || reply.announced > 0)) {
-        throw new FirmwareError(`${name}: ${reply.got} of ${reply.announced} bytes, then silence`);
+    let first: string | null = null;
+    for (;;) {
+      log(`0x19 read /yaffs2/${name}`);
+      const reply = await dev.request(frame, TYPE_READ_FILE, {
+        firstMs: T.readFirstMs,
+        idleMs: T.idleMs,
+        progress: (got) => onBytes?.(got),
+      });
+      if (reply) replyLogs(reply);
+      let problem: string;
+      if (reply?.payload) {
+        const data = reply.payload;
+        log(`  size ${data.length}  crc32 ${crc32(data).toString(16).padStart(8, "0")}`);
+        if (size === null || data.length === size) return data;
+        problem = `${name}: ${data.length} bytes, the listing says ${size}`;
+      } else if (reply && (reply.got > 0 || reply.announced > 0)) {
+        problem = `${name}: ${reply.got} of ${reply.announced} bytes, then silence`;
+      } else if (first) {
+        throw new FirmwareError(`${first}, then no reply to a second read`);
+      } else {
+        throw new FirmwareError(`${name}: no reply in ${T.readFirstMs / 1000} s`);
       }
-      throw new FirmwareError(`${name}: no reply in ${T.readFirstMs / 1000} s`);
+      if (first) throw new FirmwareError(`${problem}, twice`);
+      first = problem;
+      log(`  ${problem}: reading it once more`);
+      await dev.drain();
     }
-    const data = reply.payload;
-    log(`  size ${data.length}  crc32 ${crc32(data).toString(16).padStart(8, "0")}`);
-    if (size !== null && data.length !== size) {
-      throw new FirmwareError(`${name}: ${data.length} bytes, the listing says ${size}`);
-    }
-    return data;
   };
 
   try {
