@@ -1,8 +1,7 @@
 /**
- * The samples page (dev server only): drum kits of 24 keys and a list of up to 40 synth samples, edited in the
- * browser and written out as OP-Z packs. One store, every action here; components render it. The work is autosaved in
- * this browser, every kit apart (up to 20) so only the open one is read. Nothing here talks to the OP-Z: packs leave
- * as downloads or are written to its content-mode disk (`oz-write-sheet`).
+ * The samples page: drum kits of 24 keys and a list of up to 40 synth samples, edited in the browser and written out
+ * as OP-Z packs. One store, every action here; components render it. The work is autosaved in this browser, every kit
+ * apart (up to 20) so only the open one is read. Nothing here talks to the OP-Z: packs leave as downloads.
  */
 
 import {

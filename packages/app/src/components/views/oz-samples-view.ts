@@ -3,14 +3,13 @@ import { css, html, LitElement, nothing } from "lit";
 import { retune } from "../../audio/sample-heard.ts";
 import { pickFiles } from "../../services/files.ts";
 import { app, type Toast } from "../../state/app.ts";
-import { type PackOut, type SamplesMessage, samples } from "../../state/samples.ts";
+import { type SamplesMessage, samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { SOUND_FILES } from "../samples/oz-sample-list.ts";
 import "../samples/oz-kit-menu.ts";
 import "../samples/oz-sample-list.ts";
 import "../samples/oz-sample-sheet.ts";
-import "../samples/oz-write-sheet.ts";
 
 /** Step lights of the length meter, as the OP-Z's 16 steps. */
 const LIGHTS = 16;
@@ -20,23 +19,14 @@ const USER_BYTES = 24 * 1024 * 1024;
 const PACK_OVERHEAD = 1600;
 /** A message's tone as a toast's: what went well is "ok" (a green dot). */
 const TONES: Record<SamplesMessage["tone"], Toast["tone"]> = { info: "ok", warn: "warn", error: "error" };
-/** Writing packs to the OP-Z's disk is hidden until its flow is reworked. */
-const WRITE_TO_OPZ = false;
 
 /**
- * Samples (dev server only): OP-Z sample packs made in the browser. Drum mode is a kit of 24 keys (the kits this
+ * Samples: OP-Z sample packs made in the browser. Drum mode is a kit of 24 keys (the kits this
  * browser keeps under its name), synth mode up to 40 synth samples, as rows with every setting on them and the editor
  * sheet for precise edits. The pack line: the kit's name, how full it is (or what is being read), import, save. Files
  * dropped anywhere on the page open there. What the page has to say shows as the app's toasts.
  */
 export class OzSamplesView extends LitElement {
-  static properties = {
-    writing: { state: true },
-    packs: { state: true },
-  };
-  declare writing: boolean;
-  declare packs: PackOut[];
-
   #state = new StoreController(this, samples.store);
 
   static styles = [
@@ -145,12 +135,6 @@ export class OzSamplesView extends LitElement {
     `,
   ];
 
-  constructor() {
-    super();
-    this.writing = false;
-    this.packs = [];
-  }
-
   connectedCallback(): void {
     super.connectedCallback();
     void samples.init();
@@ -239,13 +223,6 @@ export class OzSamplesView extends LitElement {
     </span>`;
   }
 
-  #write() {
-    const packs = samples.packs();
-    if (!packs) return;
-    this.packs = packs;
-    this.writing = true;
-  }
-
   render() {
     const s = this.#state.value;
     const drum = s.mode === "drum";
@@ -282,26 +259,12 @@ export class OzSamplesView extends LitElement {
           >
             import
           </button>
-          ${
-            WRITE_TO_OPZ
-              ? html`<button class="btn" ?disabled=${busy || empty} @click=${() => this.#write()}>write to op-z</button>`
-              : nothing
-          }
           <button class="btn primary" ?disabled=${busy || empty} @click=${() => samples.exportPack()}>
             ${drum ? "save .aif" : "save .zip"}
           </button>
         </span>
       </div>
-      ${s.loaded ? html`<oz-sample-list></oz-sample-list><oz-sample-sheet></oz-sample-sheet>` : nothing}
-      ${
-        WRITE_TO_OPZ
-          ? html`<oz-write-sheet
-            .open=${this.writing}
-            .packs=${this.packs}
-            @close=${() => (this.writing = false)}
-          ></oz-write-sheet>`
-          : nothing
-      }`;
+      ${s.loaded ? html`<oz-sample-list></oz-sample-list><oz-sample-sheet></oz-sample-sheet>` : nothing}`;
   }
 }
 
