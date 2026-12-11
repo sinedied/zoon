@@ -55,8 +55,10 @@ export class OzSamplesView extends LitElement {
       h1 {
         font-size: var(--text-3xl);
       }
+      /* its 44px tap height reaches past the title's line, not into the row: the title sits as on the other pages */
       .mode {
         margin-left: auto;
+        margin-block: calc((var(--text-3xl) * 1.15 - var(--tap)) / 2);
       }
       .mode span {
         color: var(--ink-3);
@@ -126,6 +128,7 @@ export class OzSamplesView extends LitElement {
       }
       @media (max-width: 599px) {
         .actions {
+          justify-content: flex-end;
           margin-left: 0;
           width: 100%;
         }

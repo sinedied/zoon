@@ -123,6 +123,10 @@ export class OzKitMenu extends LitElement {
         text-align: left;
         cursor: pointer;
       }
+      /* inside the row: the list scrolls, and would clip a ring drawn around it */
+      .pick:focus-visible {
+        outline-offset: -2px;
+      }
       .dot {
         width: 6px;
         height: 6px;
@@ -267,11 +271,16 @@ export class OzKitMenu extends LitElement {
     this.arming = null;
   };
 
-  /** The first press arms a kit's delete (red), the second deletes it. */
-  #delete(id: string): void {
+  /**
+   * The first press arms a kit's delete (red), the second deletes it. The menu stays open, the open kit's row taking
+   * the focus the gone button had (Esc still closes the menu).
+   */
+  async #delete(id: string): Promise<void> {
     if (this.arming === id) {
-      this.#close();
-      void samples.deleteKit(id);
+      this.#disarm();
+      await samples.deleteKit(id);
+      await this.updateComplete;
+      if (this.open) this.renderRoot.querySelector<HTMLElement>("li.on .pick")?.focus();
       return;
     }
     clearTimeout(this.#armTimer);
@@ -364,7 +373,7 @@ export class OzKitMenu extends LitElement {
               title=${this.arming === e.id ? "press again to delete" : "delete"}
               aria-label=${this.arming === e.id ? `press again to delete ${e.name}` : `delete ${e.name}`}
               ?disabled=${busy}
-              @click=${() => this.#delete(e.id)}
+              @click=${() => void this.#delete(e.id)}
               @pointerleave=${(ev: PointerEvent) => {
                 // a finger lifting leaves too: on touch only the timer disarms
                 if (ev.pointerType === "mouse" && this.arming === e.id) this.#disarm();
