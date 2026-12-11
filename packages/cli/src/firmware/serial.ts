@@ -4,8 +4,8 @@
  */
 
 import { existsSync } from "node:fs";
+import type { SerialLink } from "@zoon/core/firmware/device.ts";
 import { midiModule } from "../ab/devices.ts";
-import type { SerialLink } from "./device.ts";
 import { FirmwareError } from "./errors.ts";
 
 /**

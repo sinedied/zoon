@@ -6,13 +6,10 @@
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { FirmwareContext } from "./context.ts";
-import { ConsoleDevice, type SerialLink } from "./device.ts";
-import { FirmwareError } from "./errors.ts";
-import { crc32, crc32Hex, digest, type FileDigest, sha256Hex } from "./hash.ts";
-import type { KnownOs } from "./known.ts";
-import { type ListedFile, parseListing, planReads } from "./listing.ts";
-import { checkOutputDir, display, safeJoin, utcStamp, writeInside } from "./output.ts";
+import { CONSOLE_TIMEOUTS, ConsoleDevice, type SerialLink } from "@zoon/core/firmware/device.ts";
+import { pageWrites } from "@zoon/core/firmware/full-dump.ts";
+import { type ListedFile, parseListing, planReads } from "@zoon/core/firmware/listing.ts";
+import { judgeOs, type OsVerdict } from "@zoon/core/firmware/os.ts";
 import {
   FRAMES,
   frameKey,
@@ -27,17 +24,13 @@ import {
   TYPE_LIST,
   TYPE_READ_FILE,
   TYPE_STATS,
-} from "./protocol.ts";
+} from "@zoon/core/firmware/protocol.ts";
+import type { FirmwareContext } from "./context.ts";
+import { FirmwareError } from "./errors.ts";
+import { crc32, crc32Hex, digest, type FileDigest, sha256Hex } from "./hash.ts";
+import { checkOutputDir, display, safeJoin, utcStamp, writeInside } from "./output.ts";
 
-/** Timeouts established by the initial firmware research. */
-export const TIMEOUTS = Object.freeze({
-  warmUpPingMs: 1000,
-  pingMs: 2000,
-  idleMs: 3000,
-  statsFirstMs: 5000,
-  listFirstMs: 15000,
-  readFirstMs: 5000,
-});
+const TIMEOUTS = CONSOLE_TIMEOUTS;
 
 export interface ConsoleArgs {
   port?: string;
@@ -147,65 +140,6 @@ async function readOne(
   return reply.payload;
 }
 
-export interface OsVerdict {
-  /** The known version, or null (unknown, or not determined). */
-  version: string | null;
-  /** Why the files cannot be trusted (a damaged read, or files that contradict each other); null when fine. */
-  problem: string | null;
-  lines: string[];
-}
-
-/**
- * Checks os.crc32 and os.ldr against each other and the known versions. Both read: a known version must match on
- * both; an unknown one must at least agree with itself (os.ldr's CRC-32 equals os.crc32). One read: known or not.
- */
-export function judgeOs(crcFile: Uint8Array | null, ldr: Uint8Array | null, known: readonly KnownOs[]): OsVerdict {
-  const lines: string[] = [];
-  let crcValue: number | null = null;
-  let byCrc: KnownOs | undefined;
-  if (crcFile) {
-    const text = Buffer.from(crcFile).toString("latin1").trim();
-    if (!/^\d{1,10}$/.test(text) || Number(text) > 0xffffffff) {
-      return { version: null, problem: "os.crc32 does not hold a decimal CRC-32", lines };
-    }
-    crcValue = Number(text);
-    byCrc = known.find((k) => k.crc32 === crcValue);
-    lines.push(`os.crc32 says ${text}: ${byCrc ? `${byCrc.version} -> MATCH` : "no known version"}`);
-  }
-  let bySha: KnownOs | undefined;
-  let ldrCrc = 0;
-  if (ldr) {
-    const sha = sha256Hex(ldr);
-    ldrCrc = crc32(ldr);
-    bySha = known.find((k) => k.sha256 === sha && k.size === ldr.length && k.crc32 === ldrCrc);
-    lines.push(`os.ldr: ${bySha ? `${bySha.version} (size, CRC-32 and SHA-256) -> MATCH` : "no known version"}`);
-  }
-  if (crcFile && ldr) {
-    if (bySha && byCrc === bySha) return { version: bySha.version, problem: null, lines };
-    if (bySha) return { version: null, problem: `os.ldr is ${bySha.version}'s but os.crc32 says ${crcValue}`, lines };
-    if (byCrc) {
-      return {
-        version: null,
-        problem:
-          `os.crc32 says ${byCrc.version} but os.ldr is DIFFERENT (size ${ldr.length}, CRC-32 ${ldrCrc}; ` +
-          `${byCrc.version}: ${byCrc.size}, ${byCrc.crc32})`,
-        lines,
-      };
-    }
-    if (ldrCrc !== crcValue) {
-      return {
-        version: null,
-        problem: `os.ldr's CRC-32 is ${ldrCrc} but os.crc32 says ${crcValue}: a damaged read, or damaged files`,
-        lines,
-      };
-    }
-    lines.push("os.ldr's CRC-32 matches os.crc32");
-    return { version: null, problem: null, lines };
-  }
-  if (ldr && !bySha) lines.push("os.ldr is not cross-checked with os.crc32 (`opz firmware read` reads both)");
-  return { version: (ldr ? bySha?.version : byCrc?.version) ?? null, problem: null, lines };
-}
-
 function reportVersion(ctx: FirmwareContext, version: string | null): void {
   if (version) {
     ctx.io.out(`OP-Z OS ${version}: matches the known values`);
@@ -231,7 +165,7 @@ export async function cmdRead(a: ReadArgs, ctx: FirmwareContext): Promise<number
       if (data) got.set(name, data);
     }
     if (dev.dryRun) return 0;
-    const verdict = judgeOs(got.get("os.crc32") ?? null, got.get("os.ldr") ?? null, ctx.knownOs);
+    const verdict = await judgeOs(got.get("os.crc32") ?? null, got.get("os.ldr") ?? null, ctx.knownOs);
     for (const line of verdict.lines) ctx.io.out(`  ${line}`);
     if (verdict.problem) throw new FirmwareError(`${verdict.problem}; nothing saved. Read once more before judging`);
 
@@ -325,7 +259,7 @@ async function readAll(
     const osFiles = new Map<string, Uint8Array>();
     for (const f of plan.reads.filter((r) => isReadName(r.name))) osFiles.set(f.name, await readListed(f));
     if (osFiles.size > 0) {
-      verdict = judgeOs(osFiles.get("os.crc32") ?? null, osFiles.get("os.ldr") ?? null, ctx.knownOs);
+      verdict = await judgeOs(osFiles.get("os.crc32") ?? null, osFiles.get("os.ldr") ?? null, ctx.knownOs);
       for (const line of verdict.lines) out(`  ${line}`);
       if (verdict.problem) throw new FirmwareError(`${verdict.problem}; the OS files are not saved`);
     }
@@ -408,11 +342,6 @@ export async function cmdList(a: ConsoleArgs, ctx: FirmwareContext): Promise<num
     ctx.io.out(`saved ${display(join(dir, "listing.txt"), ctx.repoRoot)}`);
     return 0;
   });
-}
-
-export function pageWrites(stats: string): number | null {
-  const m = /n_page_writes\.*\s*(-?\d+)/.exec(stats);
-  return m ? Number(m[1]) : null;
 }
 
 export async function cmdStats(a: ConsoleArgs, ctx: FirmwareContext): Promise<number> {

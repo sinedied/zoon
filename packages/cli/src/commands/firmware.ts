@@ -4,11 +4,11 @@
  */
 
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { MAX_NAME, READ_NAMES, type ReadName } from "@zoon/core/firmware/protocol.ts";
 import type { Command } from "../command.ts";
 import { defaultContext, type FirmwareContext } from "../firmware/context.ts";
 import { runDecrypt } from "../firmware/decrypt.ts";
 import { UsageError } from "../firmware/errors.ts";
-import { MAX_NAME, READ_NAMES, type ReadName } from "../firmware/protocol.ts";
 import { cmdFrames, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
 
 const SUMMARY = "Back up your own OP-Z firmware (decrypt your .zfw, or read the OS off the unit) into dev/dump/";

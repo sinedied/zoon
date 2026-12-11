@@ -1,8 +1,8 @@
+import { ConsoleDevice } from "@zoon/core/firmware/device.ts";
+import { deviceFrame } from "@zoon/core/firmware/fake-console.ts";
+import { PING, READ } from "@zoon/core/firmware/protocol.ts";
 import { afterAll, describe, expect, it } from "vitest";
-import { ConsoleDevice } from "../../src/firmware/device.ts";
-import { PING, READ } from "../../src/firmware/protocol.ts";
 import { openSerialLink, type PortLike } from "../../src/firmware/serial.ts";
-import { deviceFrame } from "./fake-console.ts";
 
 /** serialport's own mock binding: the real link code over a pretend port (no hardware is touched). */
 const { SerialPortMock } = await import("serialport");

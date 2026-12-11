@@ -9,10 +9,10 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import { OS_IMAGE_ENTRY } from "@zoon/core/firmware/known.ts";
 import type { FirmwareContext } from "./context.ts";
 import { FirmwareError, fsCode } from "./errors.ts";
 import { digest, hex, sha256Hex } from "./hash.ts";
-import { OS_IMAGE_ENTRY } from "./known.ts";
 import { checkOutputDir, display, safeJoin, writeInside } from "./output.ts";
 import { decryptPackage, identifyPackage, parseHeader, readKey } from "./package.ts";
 import { unpackZip } from "./zip.ts";

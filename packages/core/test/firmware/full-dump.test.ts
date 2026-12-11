@@ -1,0 +1,130 @@
+import { unzipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { crc32 } from "../../src/crc32.ts";
+import { dumpName, fullDumpZip } from "../../src/firmware/dump-zip.ts";
+import { FakeConsole, type FakeOptions } from "../../src/firmware/fake-console.ts";
+import { type DumpProgress, fullDump } from "../../src/firmware/full-dump.ts";
+import type { KnownOs } from "../../src/firmware/known.ts";
+import { sha256Hex } from "../../src/hash.ts";
+
+const ldr = Uint8Array.from({ length: 5000 }, (_, i) => (i * 31) & 0xff);
+const osFiles = { "os.ldr": ldr, "os.crc32": String(crc32(ldr)) };
+const knownOs: KnownOs[] = [
+  { version: "9.9.9-test", size: ldr.length, crc32: crc32(ldr), sha256: await sha256Hex(ldr) },
+];
+const files = {
+  ...osFiles,
+  "tmp/system.log": "booted\n",
+  "user/projects/project01.opz": new Uint8Array(3000).fill(7),
+  "user/samplepacks/1-kick/a name far too long for the read frame.aif": new Uint8Array(10),
+};
+
+async function run(options: FakeOptions = {}) {
+  const fake = new FakeConsole({ files, ...options });
+  const progress: DumpProgress[] = [];
+  const dump = await fullDump({ link: fake, clock: fake.clock, knownOs, onProgress: (p) => progress.push(p) });
+  return { fake, dump, progress };
+}
+
+describe("fullDump", () => {
+  it("reads every listed file, re-reads the OS and compares the statistics, with read-only frames only", async () => {
+    const { fake, dump, progress } = await run();
+    expect(dump.error).toBeNull();
+    expect(fake.violations).toEqual([]);
+    expect(fake.formatted).toBe(false);
+    expect([...dump.files.keys()]).toEqual(["os.crc32", "os.ldr", "tmp/system.log", "user/projects/project01.opz"]);
+    expect(dump.files.get("os.ldr")).toEqual(ldr);
+    expect(dump.skipped).toEqual([
+      { name: "user/samplepacks/1-kick/a name far too long for the read frame.aif", reason: "longer than 48 bytes" },
+    ]);
+    expect(dump.os).toMatchObject({ version: "9.9.9-test", problem: null });
+    expect(dump.rereadIdentical).toBe(true);
+    expect([...dump.reread.keys()]).toEqual(["os.crc32", "os.ldr"]);
+    expect([dump.pageWritesBefore, dump.pageWritesAfter]).toEqual([163, 163]);
+    const values = progress.map((p) => p.value);
+    expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
+    expect(values.at(-1)).toBe(1);
+    expect(progress.map((p) => p.stage).filter((s, i, a) => s !== a[i - 1])).toEqual([
+      "stats-before",
+      "listing",
+      "files",
+      "reread",
+      "stats-after",
+    ]);
+  });
+
+  it("stops without reading anything when the console doesn't answer", async () => {
+    const { fake, dump } = await run({ silent: true });
+    expect(dump.error).toEqual({ stage: "stats-before", message: "no reply to a ping" });
+    expect(dump.files.size).toBe(0);
+    expect(fake.reads).toEqual([]);
+  });
+
+  it("keeps the files read before a short read, and says where it stopped", async () => {
+    const { dump } = await run({ stallAfter: 6000 });
+    expect(dump.error?.stage).toBe("files");
+    expect(dump.error?.message).toMatch(/then silence/);
+    expect(dump.files.has("os.crc32")).toBe(true);
+    expect(dump.statsAfter).toBeNull();
+  });
+
+  it("refuses OS files that contradict each other", async () => {
+    const { dump } = await run({ corrupt: { "os.ldr": new Uint8Array(ldr.length) } });
+    expect(dump.error).toMatchObject({ stage: "files" });
+    expect(dump.files.size).toBe(2);
+  });
+});
+
+describe("fullDumpZip", () => {
+  it("lays the dump out in one folder named like the zip, with dump.json", async () => {
+    const { dump } = await run();
+    const createdAt = new Date(2026, 11, 11, 14, 23);
+    const disk = [{ path: "systeminfo/version.txt", data: new TextEncoder().encode("[firmware: 1.2.45]\n") }];
+    const { name, zip, manifest } = await fullDumpZip(dump, disk, { createdAt, tool: "test" });
+    expect(name).toBe("opz-dump-2026-12-11-1423");
+    expect(dumpName(createdAt)).toBe(name);
+    const entries = unzipSync(zip);
+    expect(Object.keys(entries).sort()).toEqual(
+      [
+        "boot-disk/systeminfo/version.txt",
+        "dump.json",
+        "files/os.crc32",
+        "files/os.ldr",
+        "files/tmp/system.log",
+        "files/user/projects/project01.opz",
+        "listing.txt",
+        "log.txt",
+        "reread/os.crc32",
+        "reread/os.ldr",
+        "stats-after.txt",
+        "stats-before.txt",
+      ].map((p) => `${name}/${p}`),
+    );
+    expect(entries[`${name}/files/os.ldr`]).toEqual(ldr);
+    const json = JSON.parse(new TextDecoder().decode(entries[`${name}/dump.json`]));
+    expect(json).toEqual(JSON.parse(JSON.stringify(manifest)));
+    expect(json).toMatchObject({
+      version: "9.9.9-test",
+      known: true,
+      complete: true,
+      checks: { rereadIdentical: true, pageWrites: { before: 163, after: 163, unchanged: true } },
+      maxName: 48,
+    });
+    expect(json.files).toHaveLength(4);
+    expect(json.files[1]).toEqual({
+      path: "files/os.ldr",
+      size: ldr.length,
+      crc32: crc32(ldr).toString(16).padStart(8, "0"),
+      sha256: await sha256Hex(ldr),
+      devicePath: "/yaffs2/os.ldr",
+    });
+    expect(json.bootDisk).toHaveLength(1);
+  });
+
+  it("records where an incomplete dump stopped", async () => {
+    const { dump } = await run({ stallAfter: 6000 });
+    const { manifest } = await fullDumpZip(dump, [], { createdAt: new Date(), tool: "test" });
+    expect(manifest.complete).toBe(false);
+    expect(manifest.error?.stage).toBe("files");
+  });
+});

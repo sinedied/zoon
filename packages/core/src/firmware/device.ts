@@ -35,8 +35,20 @@ export interface Clock {
 
 export const systemClock: Clock = { now: () => performance.now() };
 
+const UTF8 = new TextDecoder();
+
 /** How long one read() waits for bytes (the original pyserial reference used 0.2 s). */
 export const POLL_MS = 200;
+
+/** Timeouts established by the initial firmware research. */
+export const CONSOLE_TIMEOUTS = Object.freeze({
+  warmUpPingMs: 1000,
+  pingMs: 2000,
+  idleMs: 3000,
+  statsFirstMs: 5000,
+  listFirstMs: 15000,
+  readFirstMs: 5000,
+});
 
 export interface Reply {
   /** The reply's payload, or null when none came in time. */
@@ -129,7 +141,7 @@ export class ConsoleDevice {
       for (const f of this.#reader.take()) {
         if (f.type === TYPE_LOG) {
           const end = f.payload.indexOf(0);
-          logs.push(Buffer.from(f.payload.subarray(0, end < 0 ? f.payload.length : end)).toString("utf8"));
+          logs.push(UTF8.decode(f.payload.subarray(0, end < 0 ? f.payload.length : end)));
         } else if (f.type === wantType && f.routing === ROUTING_DEVICE) {
           return { payload: f.payload, logs, got: f.payload.length, announced: 0 };
         } else {

@@ -11,13 +11,13 @@
  *   C0 01 19 <len> <name> 00       read /yaffs2/<name>     → reply 0x20 (the file); no reply if it is missing
  *
  * Everything after C0 is escaped (C0 and 7D become 7D, byte ^ 0x20). ConsoleDevice.send() refuses any byte string
- * that is not one of the frames precomputed here (plus, for one --experimental-all run, the read frames of names
- * taken from the device's own listing). Replies are C0 1E <type + 1> <u32 BE length> <payload>, header and payload
- * escaped; log lines arrive in between as type 0x04 frames.
+ * that is not one of the frames precomputed here (plus, for one run over the device's own listing, as
+ * `opz firmware read --experimental-all` and the recovery page's full dump make, the read frames of the names in it).
+ * Replies are C0 1E <type + 1> <u32 BE length> <payload>, header and payload escaped; log lines arrive in between as
+ * type 0x04 frames. Shared by the dev CLI (`opz firmware`) and the app's recovery page: one whitelist for both.
  */
 
 import { RefusedError } from "./errors.ts";
-import { hex } from "./hash.ts";
 
 export const START = 0xc0;
 export const ESCAPE = 0x7d;
@@ -136,7 +136,7 @@ export function readFrame(name: string): Uint8Array {
 
 /** A frame as the whitelist stores it (strings cannot be changed after the check, unlike a Uint8Array). */
 export function frameKey(frame: Uint8Array): string {
-  return hex(frame, " ");
+  return Array.from(frame, (b) => b.toString(16).padStart(2, "0")).join(" ");
 }
 
 export const PING = encode(TYPE_PING);
@@ -147,7 +147,7 @@ export const READ: Readonly<Record<ReadName, Uint8Array>> = Object.freeze({
   "os.ldr": readFrame("os.ldr"),
 });
 
-/** Every frame `opz firmware` can send outside an --experimental-all run, with a label. */
+/** Every frame the console tools can send outside a listed-files run, with a label. */
 export const FRAMES: ReadonlyArray<readonly [string, Uint8Array]> = Object.freeze([
   ["ping", PING],
   ["stats", STATS],

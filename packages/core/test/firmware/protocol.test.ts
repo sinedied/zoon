@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { fromHex } from "../../src/bytes.ts";
 import { ConsoleDevice } from "../../src/firmware/device.ts";
 import { RefusedError } from "../../src/firmware/errors.ts";
+import { deviceFrame, FakeConsole, logFrame } from "../../src/firmware/fake-console.ts";
 import { parseListing } from "../../src/firmware/listing.ts";
 import {
   ALLOWED_TYPES,
@@ -17,8 +19,8 @@ import {
   readFrame,
   STATS,
 } from "../../src/firmware/protocol.ts";
-import { deviceFrame, FakeConsole, logFrame } from "./fake-console.ts";
-import { bytes } from "./helpers.ts";
+
+const bytes = (hexText: string) => fromHex(hexText.replace(/\s+/g, ""));
 
 const ascii = (s: string) => new Uint8Array(Buffer.from(s, "latin1"));
 const withZero = (s: string) => Uint8Array.from([...ascii(s), 0]);

@@ -1,5 +1,5 @@
+import { escapeBytes, FrameReader } from "@zoon/core/firmware/protocol.ts";
 import { describe, expect, it } from "vitest";
-import { escapeBytes, FrameReader } from "../../src/firmware/protocol.ts";
 import { CrashNotes } from "../../src/oslog/crash.ts";
 import { decodeLogFrame, formatLine, parseLine } from "../../src/oslog/line.ts";
 import { type ListenDeps, listen, symbolize } from "../../src/oslog/run.ts";

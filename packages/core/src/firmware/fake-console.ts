@@ -1,11 +1,11 @@
 /**
- * An in-memory OP-Z bootloader console in update mode, written independently of src/ (its own escaping and parser).
- * It answers ping, stats, the listing and file reads; emits log frames; and can eat the first frame (the port-open
- * reset), stall mid-reply (short read), stay silent for missing files, interleave line noise, or never answer.
- * Any other command is recorded in `violations` (0x15 also sets `formatted`): the tool must never send one.
+ * An in-memory OP-Z bootloader console in update mode for tests, written independently of protocol.ts (its own
+ * escaping and parser). It answers ping, stats, the listing and file reads; emits log frames; and can eat the first
+ * frame (the port-open reset), stall mid-reply (short read), stay silent for missing files, interleave line noise, or
+ * never answer. Any other command is recorded in `violations` (0x15 also sets `formatted`): a tool must never send one.
  */
 
-import type { SerialLink } from "../../src/firmware/device.ts";
+import type { SerialLink } from "./device.ts";
 
 const START = 0xc0;
 const ESC = 0x7d;
@@ -155,7 +155,7 @@ export class FakeConsole implements SerialLink {
           this.violations.push("0x19 name without its zero byte");
           return;
         }
-        const name = Buffer.from(payload.subarray(0, -1)).toString("latin1");
+        const name = String.fromCharCode(...payload.subarray(0, -1));
         this.reads.push(name);
         const file = this.#options.corrupt?.[name] ?? this.#files.get(name);
         if (file) this.#reply(logFrame(`read /yaffs2/${name}`), deviceFrame(0x20, file), logFrame("done"));

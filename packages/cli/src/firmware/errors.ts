@@ -1,18 +1,4 @@
-/** An expected failure: printed as one line, exit code 1. Messages never carry key material or user-typed values. */
-export class FirmwareError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "FirmwareError";
-  }
-}
-
-/** A frame or payload the update-mode console must never receive. */
-export class RefusedError extends FirmwareError {
-  constructor(message: string) {
-    super(message.startsWith("REFUSED") ? message : `REFUSED: ${message}`);
-    this.name = "RefusedError";
-  }
-}
+export { FirmwareError, RefusedError } from "@zoon/core/firmware/errors.ts";
 
 /** Bad command-line arguments: exit code 2 with the usage text. */
 export class UsageError extends Error {

@@ -7,8 +7,8 @@
 
 import { createDecipheriv } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import type { KnownPackage } from "@zoon/core/firmware/known.ts";
 import { FirmwareError, fsCode } from "./errors.ts";
-import type { KnownPackage } from "./known.ts";
 
 export const IV_AT = 0x70;
 export const LENGTH_AT = 0x80;

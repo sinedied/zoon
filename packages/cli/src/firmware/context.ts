@@ -1,8 +1,8 @@
 /** What the firmware subcommands need from the outside world; tests swap in a fake console and folders. */
 
 import { join, resolve } from "node:path";
-import { type Clock, type SerialLink, systemClock } from "./device.ts";
-import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "./known.ts";
+import { type Clock, type SerialLink, systemClock } from "@zoon/core/firmware/device.ts";
+import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "@zoon/core/firmware/known.ts";
 import { checkConsolePort, findOpzPort, openSerialLink } from "./serial.ts";
 
 export interface Io {

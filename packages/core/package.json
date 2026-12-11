@@ -7,7 +7,8 @@
   "license": "GPL-3.0-or-later",
   "exports": {
     ".": "./src/index.ts",
-    "./play/*": "./src/play/*"
+    "./play/*": "./src/play/*",
+    "./firmware/*": "./src/firmware/*"
   },
   "scripts": {
     "typecheck": "tsc -p ."

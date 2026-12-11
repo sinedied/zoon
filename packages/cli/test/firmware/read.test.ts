@@ -1,13 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { FakeConsole, type FakeOptions } from "@zoon/core/firmware/fake-console.ts";
+import { KNOWN_OS, type KnownOs } from "@zoon/core/firmware/known.ts";
+import { FRAMES, frameKey, LIST, PING, READ, readFrame } from "@zoon/core/firmware/protocol.ts";
 import { afterAll, describe, expect, it } from "vitest";
 import { runFirmware } from "../../src/commands/firmware.ts";
 import { crc32, sha256Hex } from "../../src/firmware/hash.ts";
-import { KNOWN_OS, type KnownOs } from "../../src/firmware/known.ts";
-import { FRAMES, frameKey, LIST, PING, READ, readFrame } from "../../src/firmware/protocol.ts";
-import { judgeOs } from "../../src/firmware/read.ts";
-import { FakeConsole, type FakeOptions } from "./fake-console.ts";
 import { FIXED_STAMP, listFiles, readJson, removeScratch, scratchDir, testContext } from "./helpers.ts";
 
 const scratch = scratchDir("read");
@@ -275,18 +274,5 @@ describe("firmware read --experimental-all (fake opz)", () => {
     expect(r.ctx.portOpened()).toBe(false);
     const sent = r.ctx.io.lines.filter((l) => l.startsWith("  >> ")).map((l) => l.slice(5));
     expect(sent).toEqual([PING, PING, LIST].map(frameKey));
-  });
-});
-
-describe("judgeOs", () => {
-  const enc = (s: string) => new TextEncoder().encode(s);
-  it("needs both files to agree, with each other and with a known version", () => {
-    expect(judgeOs(enc(crcText), ldr, knownOs)).toMatchObject({ version: "9.9.9-test", problem: null });
-    expect(judgeOs(enc("2403806141\n"), ldr, knownOs).problem).toMatch(/os\.ldr is 9\.9\.9-test's/);
-    expect(judgeOs(enc(crcText), ldr, KNOWN_OS)).toMatchObject({ version: null, problem: null });
-    expect(judgeOs(enc("not a number"), ldr, knownOs).problem).toMatch(/decimal/);
-    expect(judgeOs(null, ldr, knownOs).version).toBe("9.9.9-test");
-    expect(judgeOs(enc(crcText), null, knownOs).version).toBe("9.9.9-test");
-    expect(String(KNOWN_OS[0].crc32)).toBe("2403806141");
   });
 });

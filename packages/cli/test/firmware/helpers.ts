@@ -3,10 +3,10 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { SerialLink } from "@zoon/core/firmware/device.ts";
+import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "@zoon/core/firmware/known.ts";
 import { zipSync } from "fflate";
 import { type FirmwareContext, type Io, REPO_ROOT } from "../../src/firmware/context.ts";
-import type { SerialLink } from "../../src/firmware/device.ts";
-import { KNOWN_OS, KNOWN_PACKAGES, type KnownOs, type KnownPackage } from "../../src/firmware/known.ts";
 
 /** Ignored by git through ./.gitignore, so the output guard accepts it like dev/dump/. */
 export const SCRATCH_ROOT = join(import.meta.dirname, ".scratch");

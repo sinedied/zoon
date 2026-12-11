@@ -3,7 +3,7 @@
  * crash dumps and engine errors, staying on across restarts; or annotate the dumps in a saved log, offline.
  */
 
-import { FrameReader } from "../firmware/protocol.ts";
+import { FrameReader } from "@zoon/core/firmware/protocol.ts";
 import type { CrashNotes } from "./crash.ts";
 import { isDumpLine } from "./crash.ts";
 import { decodeLogFrame, formatLine, type OsLogLine, parseLine } from "./line.ts";

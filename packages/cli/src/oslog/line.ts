@@ -12,7 +12,7 @@
  * update console's (firmware/protocol.ts's FrameReader decodes both).
  */
 
-import type { Frame } from "../firmware/protocol.ts";
+import type { Frame } from "@zoon/core/firmware/protocol.ts";
 
 export const TYPE_LINE = 0x04;
 export const TYPE_ERROR = 0x0d;

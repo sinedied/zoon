@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { KnownPackage } from "@zoon/core/firmware/known.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import firmware, { runFirmware } from "../../src/commands/firmware.ts";
 import { REPO_ROOT } from "../../src/firmware/context.ts";
-import type { KnownPackage } from "../../src/firmware/known.ts";
 import { ZIP_AT } from "../../src/firmware/package.ts";
 import {
   buildZip,
