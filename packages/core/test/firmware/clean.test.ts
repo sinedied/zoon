@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { utf8 } from "../../src/bytes.ts";
 import { crc32 } from "../../src/crc32.ts";
@@ -14,6 +15,7 @@ import {
   serialOf,
   storePlan,
 } from "../../src/firmware/engines.ts";
+import { engineCheckZip, engineCleanZip } from "../../src/firmware/engines-zip.ts";
 import { RefusedError } from "../../src/firmware/errors.ts";
 import { FakeConsole, type FakeOptions } from "../../src/firmware/fake-console.ts";
 import type { KnownOs } from "../../src/firmware/known.ts";
@@ -315,6 +317,25 @@ describe("engineCheck", () => {
     expect(result.report?.plan.deletes).toHaveLength(5);
   });
 
+  it("saves the reads, the report and the plan as one zip", async () => {
+    const fake = fakeConsole(unit());
+    const result = await engineCheck({ link: fake, clock: fake.clock, knownOs, wait: noWait });
+    const at = new Date(2026, 11, 11, 17, 13);
+    const { name, zip } = engineCheckZip(result, { createdAt: at, tool: "test" });
+    expect(name).toBe("opz-engines-2026-12-11-1713");
+    const files = unzipSync(zip);
+    expect(Object.keys(files)).toEqual(
+      expect.arrayContaining([
+        `${name}/report.json`,
+        `${name}/plan.json`,
+        `${name}/listing.txt`,
+        `${name}/files/user/settings/plugs.json`,
+      ]),
+    );
+    const stored = new TextDecoder().decode(files[`${name}/plan.json`]);
+    expect((await loadPlan(stored)).serial).toBe("FAKE0001");
+  });
+
   it("refuses the cleanup on an OS zoon doesn't know", async () => {
     const fake = fakeConsole(unit());
     const result = await engineCheck({ link: fake, clock: fake.clock, knownOs: [], wait: noWait });
@@ -409,6 +430,8 @@ describe("engineClean", () => {
     expect(fake.file("user/engines/supasaw.engine")).toBeDefined();
     expect(text(result.backups.get("user/settings/plugs.json"))).toBe(cppJson(userDoc));
     expect(result.backups.get("user/engines/dxfm.engine")).toEqual(bin(500, 3));
+    const { name, zip } = engineCleanZip(result, { createdAt: new Date(2026, 11, 11, 17, 40), tool: "test" });
+    expect(unzipSync(zip)[`${name}/backups/user/engines/dxfm.engine`]).toEqual(bin(500, 3));
     expect(result.pageWritesAfter).toBe(163 + 2 + plan.deletes.length + 2);
   });
 

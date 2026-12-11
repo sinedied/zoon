@@ -4,6 +4,8 @@
 declare const __APP_COMMIT__: string;
 /** True unless built in GitHub Actions. */
 declare const __APP_DEV__: boolean;
+/** zoon's engine names, from engines/ and dev/engines/ at build time. */
+declare const __ZOON_ENGINES__: readonly string[];
 
 /* Web Serial (Chromium only): not in TypeScript's DOM library. */
 

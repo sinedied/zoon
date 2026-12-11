@@ -1,9 +1,15 @@
 import "@zoon/app/components/oz-logo.ts";
 import { StoreController } from "@zoon/app/state/store.ts";
 import { base } from "@zoon/app/styles/shared.ts";
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, nothing } from "lit";
+import { engines } from "../engines.ts";
 import { type LinkState, run } from "../run.ts";
 import "./rec-dump.ts";
+import "./rec-engines.ts";
+
+type Tool = "dump" | "engines";
+
+const toolOf = (hash: string): Tool => (hash === "#engines" ? "engines" : "dump");
 
 const LINK_LABEL: Record<LinkState, string> = {
   away: "not connected",
@@ -15,6 +21,22 @@ const LINK_LABEL: Record<LinkState, string> = {
 /** The shell: the app's navbar (the wordmark back to the app, the tools as tabs, the console's dot), then the tool. */
 export class RecApp extends LitElement {
   #state = new StoreController(this, run);
+  #engines = new StoreController(this, engines);
+  #tool: Tool = toolOf(location.hash);
+  #onHash = () => {
+    this.#tool = toolOf(location.hash);
+    this.requestUpdate();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    addEventListener("hashchange", this.#onHash);
+  }
+
+  disconnectedCallback(): void {
+    removeEventListener("hashchange", this.#onHash);
+    super.disconnectedCallback();
+  }
 
   static styles = [
     base,
@@ -67,14 +89,17 @@ export class RecApp extends LitElement {
         display: inline-flex;
         align-items: center;
         padding: 0 var(--s2);
-        color: var(--ink);
+        color: var(--ink-3);
         text-decoration: none;
         font-stretch: 87.5%;
         font-weight: 600;
         font-size: var(--text-sm);
         letter-spacing: 0.01em;
       }
-      nav a::after {
+      nav a[aria-current="page"] {
+        color: var(--ink);
+      }
+      nav a[aria-current="page"]::after {
         content: "";
         position: absolute;
         left: var(--s2);
@@ -137,18 +162,23 @@ export class RecApp extends LitElement {
   ];
 
   render() {
-    const link = this.#state.value.link;
-    const label = `update mode: ${LINK_LABEL[link]}`;
+    const tool = this.#tool;
+    const link = tool === "engines" ? this.#engines.value.link : this.#state.value.link;
+    const label = `${tool === "engines" && this.#engines.value.busy === "stage" ? "normal mode" : "update mode"}: ${LINK_LABEL[link]}`;
+    const current = (t: Tool) => (t === tool ? "page" : undefined);
     return html`<header class="top">
         <div class="bar">
           <a class="home" href="../" title="zoon, the app" aria-label="zoon, the app">
             <oz-logo size="22"></oz-logo><span class="label" aria-hidden="true">recovery</span>
           </a>
-          <nav aria-label="tools"><a href="./" aria-current="page">full dump</a></nav>
+          <nav aria-label="tools">
+            <a href="#" aria-current=${current("dump") ?? nothing}>full dump</a
+            ><a href="#engines" aria-current=${current("engines") ?? nothing}>engines</a>
+          </nav>
           <span class="status" data-s=${link} role="status" title=${label} aria-label=${label}><i></i></span>
         </div>
       </header>
-      <main><rec-dump></rec-dump></main>`;
+      <main>${tool === "engines" ? html`<rec-engines></rec-engines>` : html`<rec-dump></rec-dump>`}</main>`;
   }
 }
 
