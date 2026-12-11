@@ -50,12 +50,33 @@ export const TE_SLOTS: Readonly<Record<number, string>> = {
   89: "fdnreverb",
 };
 
-/** zoon's own slots per class, in allocation order (top down). */
+/**
+ * teenage engineering's unreleased engines, registered on some units only (seen on a 1.2.45 unit, in
+ * system/content/ too, so a factory reset puts them back). Shared with zoon only when unavoidable: see
+ * sharedSlotProblem.
+ */
+export const TE_UNRELEASED_SLOTS: Readonly<Record<number, string>> = { 1: "bode", 2: "dxfm", 3: "lead", 17: "fmedit2" };
+
+/**
+ * Why engine `name` must not share `slot` with a TE unreleased engine, or null. Registered engines load at boot in
+ * the order of their paths and the later one keeps the window [code]: a zoon engine whose path sorts before the TE
+ * engine's is overwritten by it.
+ */
+export function sharedSlotProblem(slot: number, name: string): string | null {
+  const te = TE_UNRELEASED_SLOTS[slot];
+  if (te === undefined || `engines/${name}.engine` > `engines/${te}.engine`) return null;
+  return (
+    `memory slot ${slot} holds teenage engineering's unreleased ${te} on some units: it loads after ${name} and ` +
+    `overwrites it. Pick another slot, or a name that sorts after ${te}`
+  );
+}
+
+/** zoon's own slots per class, in allocation order (top down): the slots TE_UNRELEASED_SLOTS shares come last. */
 export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
   50: [7, 6, 5, 3, 2, 1],
   10: [
     57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29,
-    28, 26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8,
+    28, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17,
   ],
   5: [87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 71, 69, 67, 65, 64, 63, 58],
 };

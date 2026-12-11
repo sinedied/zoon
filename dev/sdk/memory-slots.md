@@ -22,14 +22,30 @@ The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and 
 | teenage engineering | 4 `ep` · 9 `tapetwo`, 10 `sampleplayergain`, 13 `fm003b`, 16 `saw013a`, 18 `organ`, 27 `analoga` · 59 `chord`, 60 `chorus`, 61 `delay`, 62 `digital`, 66 `reverb`, 68 `synthsampler`, 70 `volt`, 77 `electric`, 78 `dist`, 79 `crush`, 82 `ministringshort`, 83 `cluster`, 88 `chorus2`, 89 `fdnreverb` |
 | nobody | 0 (where a definition without a slot lands), 90–255 (not proven safe on hardware: hardware test H-16, Q-16), 256 and up (alias 0–255) |
 
+## TE's unreleased engines
+
+Some units carry engines of teenage engineering's that no release has: registered in `system/content/settings/plugs.json` (so a factory reset copies them back to `user/`) and `user/settings/plugs.json`, their plugs on TE's unused ids (empty records in TE's `plugPresets.dat`) and in no slot of the slot map. Seen on a 1.2.45 unit, not on the reference unit [data, 2026-12-11 dump]. `dxfm` and `lead` are built like TE's `ep` (the same opening bytes and envelope state strings), each inside its own window [data]. `TE_UNRELEASED_SLOTS` in `slots.ts` holds the registered ones.
+
+| Slot | Class | Engine | Plug | On the unit seen | zoon there |
+|---|---|---|---|---|---|
+| 1 | 50 KB | `bode` | 42 | registered, no file (boot log: "Can't open file") | `bonze`: sorts after `bode`, works |
+| 2 | 50 KB | `dxfm` | 15 | registered, file (24,180 B) | `buffer`: sorts before `dxfm`, **overwritten on those units** |
+| 3 | 50 KB | `lead` | 16 | registered, file (23,876 B) | none (op-free's `kit` is there, overwritten too) |
+| 17 | 10 KB | `fmedit2` | 67 | registered, no file | none |
+| 90 | 5 KB | `swirl` | none | file only, never loads | none (zoon stops at 89) |
+
+**Sharing one of these slots** [code]: every registered engine loads at boot in the order of its path, and the later one keeps the window. A zoon engine there works only if its path sorts **after** the TE engine's (`bonze` after `bode`): it loads last and keeps the window, and the TE plug, which sits in no slot, is never played. One that sorts before (`buffer` before `dxfm`) is overwritten and runs foreign code when played: a crash. An engine with no file (`bode`, `fmedit2`) fails to load and overwrites nothing, but don't count on it: the order rule covers a unit that has the file.
+
+**Avoid these slots when another one is free.** They come last in zoon's allocation order, and `opz new` refuses one (or skips it when picking) for a name that sorts before the TE engine's (`sharedSlotProblem`).
+
 ## zoon's range
 
-Every proven slot not owned by teenage engineering, allocated top down in each class. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
+Every proven slot not owned by teenage engineering, allocated top down in each class, the slots TE's unreleased engines share last. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
 
 | Class | Slots, in allocation order | Count |
 |---|---|---|
 | 5 KB | 87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 71, 69, 67, 65, 64, 63, 58 | 18 |
-| 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 26, 25, 24, 23, 22, 21, 20, 19, 17, 15, 14, 12, 11, 8 | 44 |
+| 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17 | 44 |
 | 50 KB | 7, 6, 5, 3, 2, 1 | 6 |
 
 That is 68 engine windows. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them (H-16). Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.

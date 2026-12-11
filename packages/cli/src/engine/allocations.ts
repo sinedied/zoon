@@ -4,7 +4,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { PLUG_IDS, type SlotClassKb, slotClassOf, slotProblem, ZOON_SLOTS } from "@zoon/core";
+import { PLUG_IDS, type SlotClassKb, sharedSlotProblem, slotClassOf, slotProblem, ZOON_SLOTS } from "@zoon/core";
 import { listEngines, listTestEngines, readJson } from "./engine-dir.ts";
 import { exists, paths } from "./util.ts";
 
@@ -79,14 +79,21 @@ export function usedResources(root?: string): { slots: Map<number, string>; ids:
   return { slots, ids };
 }
 
-/** The next free slot of zoon's range in a class (top down), or null when the class is full. */
-export function pickSlot(used: ReadonlyMap<number, string>, classKb: SlotClassKb): number | null {
-  return ZOON_SLOTS[classKb].find((s) => !used.has(s) && slotProblem(s) === null) ?? null;
+/**
+ * The next free slot of zoon's range in a class (top down), or null when the class is full. A slot a TE unreleased
+ * engine shares is skipped when engine `name` would load before it.
+ */
+export function pickSlot(used: ReadonlyMap<number, string>, classKb: SlotClassKb, name?: string): number | null {
+  return (
+    ZOON_SLOTS[classKb].find(
+      (s) => !used.has(s) && slotProblem(s) === null && (name === undefined || sharedSlotProblem(s, name) === null),
+    ) ?? null
+  );
 }
 
-/** Why `slot` can't go to a new engine, or null. */
-export function slotRefusal(slot: number, used: ReadonlyMap<number, string>): string | null {
-  const p = slotProblem(slot);
+/** Why `slot` can't go to new engine `name`, or null. */
+export function slotRefusal(slot: number, used: ReadonlyMap<number, string>, name?: string): string | null {
+  const p = slotProblem(slot) ?? (name === undefined ? null : sharedSlotProblem(slot, name));
   if (p) return p;
   const owner = used.get(slot);
   return owner ? `memory slot ${slot} is already taken by ${owner}` : null;

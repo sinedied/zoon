@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { TE_SLOTS, ZOON_SLOTS } from "@zoon/core";
+import { TE_SLOTS, TE_UNRELEASED_SLOTS, ZOON_SLOTS } from "@zoon/core";
 import { describe, expect, it } from "vitest";
 import { ALLOCATION_HEADER } from "../../src/engine/allocations.ts";
 import { paths } from "../../src/engine/util.ts";
@@ -20,6 +20,18 @@ describe("dev/sdk/memory-slots.md", () => {
     const row = doc.split("\n").find((l) => l.startsWith("| teenage engineering |"))!;
     const pairs = [...row.matchAll(/(\d+) `(\w+)`/g)].map((m) => [Number(m[1]), m[2]]);
     expect(Object.fromEntries(pairs)).toEqual(TE_SLOTS);
+  });
+
+  it("lists TE's unreleased registered engines as slots.ts does", () => {
+    const lines = doc.split("\n");
+    const start = lines.indexOf("## TE's unreleased engines");
+    const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
+    const pairs = lines
+      .slice(start, end)
+      .map((l) => /^\| (\d+) \| [^|]+ \| `(\w+)` \| (\d+) \|/.exec(l))
+      .filter((m) => m !== null)
+      .map((m) => [Number(m[1]), m[2]]);
+    expect(Object.fromEntries(pairs)).toEqual(TE_UNRELEASED_SLOTS);
   });
 
   it("gives zoon's range in allocation order as slots.ts does", () => {

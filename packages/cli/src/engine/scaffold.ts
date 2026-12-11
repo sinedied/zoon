@@ -58,7 +58,7 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
 
   let slot = req.slot;
   if (slot !== undefined) {
-    const refusal = slotRefusal(slot, used.slots);
+    const refusal = slotRefusal(slot, used.slots, req.name);
     if (refusal) throw new Error(refusal);
     if (req.size !== undefined && slotClassOf(slot) !== req.size) {
       throw new Error(`memory slot ${slot} is in the ${slotClassOf(slot)} KB class, not ${req.size} KB`);
@@ -67,7 +67,7 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     if (req.size !== undefined && ![5, 10, 50].includes(req.size)) throw new Error("--size is 5, 10 or 50 (KB)");
     const classes: SlotClassKb[] = req.size === undefined ? [5, 10] : [req.size as SlotClassKb];
     for (const c of classes) {
-      slot = pickSlot(used.slots, c) ?? undefined;
+      slot = pickSlot(used.slots, c, req.name) ?? undefined;
       if (slot !== undefined) break;
     }
     if (slot === undefined) {

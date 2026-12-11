@@ -61,6 +61,22 @@ describe("picking", () => {
     expect(pickSlot(used, 50)).toBe(6);
   });
 
+  it("leaves a slot TE's unreleased engines share to a name that loads after theirs", () => {
+    const used = new Map<number, string>([7, 6, 5, 2, 1].map((s) => [s, "x"] as const));
+    expect(pickSlot(used, 50, "kit")).toBeNull();
+    expect(pickSlot(used, 50, "zap")).toBe(3);
+    expect(slotRefusal(3, used, "kit")).toMatch(/unreleased lead on some units: it loads after kit/);
+    expect(slotRefusal(3, used, "lead2")).toBeNull();
+    expect(slotRefusal(17, used, "echo")).toMatch(/fmedit2/);
+    const tenKb = new Map<number, string>(
+      [
+        57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30,
+        29, 28, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11,
+      ].map((s) => [s, "x"] as const),
+    );
+    expect(pickSlot(tenKb, 10, "zap")).toBe(8);
+  });
+
   it("refuses TE, used and unproven slots", () => {
     const used = new Map([[87, "fuzz"]]);
     expect(slotRefusal(87, used)).toMatch(/taken by fuzz/);
