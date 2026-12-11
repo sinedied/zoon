@@ -15,12 +15,9 @@ import "./oz-sheet.ts";
 import "./views/oz-about-view.ts";
 import "./views/oz-device-view.ts";
 import "./views/oz-engines-view.ts";
+import "./views/oz-samples-view.ts";
 
 type Route = { view: "device" | "engines" | "samples" | "about"; id?: string };
-
-/** The samples page is a work in progress: the dev server only, left out of every build. */
-const SAMPLES = import.meta.env.DEV;
-if (SAMPLES) void import("./views/oz-samples-view.ts");
 
 /** Where "take me out" goes: a search engine that doesn't track. */
 const OUT_URL = "https://duckduckgo.com/";
@@ -29,7 +26,7 @@ function parseRoute(hash: string): Route {
   const [view, id] = hash.replace(/^#\/?/, "").split("/");
   if (view === "engines") return id ? { view, id: decodeURIComponent(id) } : { view };
   if (view === "about") return { view };
-  if (view === "samples" && SAMPLES) return { view };
+  if (view === "samples") return { view };
   return { view: "device" };
 }
 
@@ -39,14 +36,14 @@ const TOAST_DOTS: Record<Toast["tone"], string> = { ok: "green", info: "blue", w
 const NAV: Array<{ view: Route["view"]; href: string; label: string }> = [
   { view: "device", href: "#/", label: "device" },
   { view: "engines", href: "#/engines", label: "engines" },
-  ...(SAMPLES ? [{ view: "samples" as const, href: "#/samples", label: "samples" }] : []),
+  { view: "samples", href: "#/samples", label: "samples" },
   { view: "about", href: "#/about", label: "about" },
 ];
 
 /**
  * The shell. Locked (the beta): the intro alone, until the code is typed; then the wordmark flies into the navbar.
- * Unlocked: the navbar (wordmark, device, engines and about, the connection chip), the page, the dock at the bottom,
- * and once per browser the disclaimer.
+ * Unlocked: the navbar (wordmark, device, engines, samples and about, the connection chip), the page, the dock at the
+ * bottom, and once per browser the disclaimer.
  */
 export class OzApp extends LitElement {
   static properties = {
@@ -229,8 +226,24 @@ export class OzApp extends LitElement {
           padding: var(--s6) var(--s6) calc(var(--s8) + var(--dock-h, 0px) + var(--player-h, 0px));
         }
       }
+      /* four labels and the status just fit a phone: tighter gaps and tabs, the open one's bar following */
+      @media (max-width: 419px) {
+        .bar {
+          gap: var(--s2);
+        }
+        nav {
+          gap: 0;
+        }
+        nav a {
+          padding: 0 6px;
+        }
+        nav a[aria-current="page"]::after {
+          left: 6px;
+          right: 6px;
+        }
+      }
       /* the labels don't fit: the tabs become icons, their labels left to screen readers and tooltips */
-      @media (max-width: 359px) {
+      @media (max-width: 369px) {
         .bar {
           gap: var(--s2);
         }
@@ -307,7 +320,7 @@ export class OzApp extends LitElement {
   #view() {
     if (this.route.view === "engines") return html`<oz-engines-view .engine=${this.route.id ?? ""}></oz-engines-view>`;
     if (this.route.view === "about") return html`<oz-about-view></oz-about-view>`;
-    if (SAMPLES && this.route.view === "samples") return html`<oz-samples-view></oz-samples-view>`;
+    if (this.route.view === "samples") return html`<oz-samples-view></oz-samples-view>`;
     return html`<oz-device-view></oz-device-view>`;
   }
 

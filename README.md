@@ -33,6 +33,7 @@ zoon takes your OP-Z into uncharted territory of sound: new synths, drums and ef
 ## Features
 
 - 🎹 **New synths, drums and effects** for your OP-Z, each with its guide and a player to try it before you install it.
+- 🎚️ **Sample editor**: turn any sound into OP-Z drum kits and synth samples. Edit your samples and save them in OP-Z audio format.
 - 🎛️ **Synths beyond P1 and P2**: taking over the filter, envelope or other knobs as new controls, for a far wider range of sounds.
 - 🥁 **Drum synths**: tired of same old sample kits? zoon's drum machines brings real synthesized drums.
 - 📼 **New tape and master effects**: replace the fixed tape and master chorus with all new effects! zoon brings gates, modulation, compression, drive and more.

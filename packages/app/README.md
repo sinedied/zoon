@@ -7,7 +7,7 @@ npm run dev            # http://localhost:5190 (strict port: open the running on
 npm run build          # packages/app/dist/index.html
 ```
 
-Routes: `#/` (the device), `#/engines`, `#/engines/<name>`, `#/about`, and on the dev server only `#/samples` (the samples page, left out of every build: `import.meta.env.DEV`). All device work goes through [@zoon/core](../core/README.md): components never talk to the OP-Z.
+Routes: `#/` (the device), `#/engines`, `#/engines/<name>`, `#/samples` (the samples page) and `#/about`. All device work goes through [@zoon/core](../core/README.md): components never talk to the OP-Z.
 
 ## Build
 

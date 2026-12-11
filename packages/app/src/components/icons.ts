@@ -28,7 +28,7 @@ export const navIcons = {
     <path d="M2.6 10h14.8" stroke="currentColor" stroke-width="1.6" />
     <circle cx="10" cy="10" r="3" fill="currentColor" />
   </svg>`,
-  /** A waveform: bars of a sound, as the samples page draws one (dev server only). */
+  /** A waveform: bars of a sound, as the samples page draws one. */
   samples: html`<svg class="icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
     <path
       d="M2.6 10v0M5.3 7.4v5.2M8 4v12M10.7 6.6v6.8M13.4 8.6v2.8M16.1 5.8v8.4"
