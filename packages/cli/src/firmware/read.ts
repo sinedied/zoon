@@ -13,6 +13,8 @@ import { judgeOs, type OsVerdict } from "@zoon/core/firmware/os.ts";
 import {
   FRAMES,
   frameKey,
+  INFO,
+  type InfoName,
   LIST,
   MAX_NAME,
   PING,
@@ -27,7 +29,7 @@ import {
 } from "@zoon/core/firmware/protocol.ts";
 import type { FirmwareContext } from "./context.ts";
 import { FirmwareError } from "./errors.ts";
-import { crc32, crc32Hex, digest, type FileDigest, sha256Hex } from "./hash.ts";
+import { crc32, crc32Hex, digest, type FileDigest, hex, sha256Hex } from "./hash.ts";
 import { checkOutputDir, display, safeJoin, utcStamp, writeInside } from "./output.ts";
 
 const TIMEOUTS = CONSOLE_TIMEOUTS;
@@ -361,6 +363,61 @@ export async function cmdStats(a: ConsoleArgs, ctx: FirmwareContext): Promise<nu
     await writeInside(dir, join(dir, "stats.txt"), reply.payload, false);
     ctx.io.out(`n_page_writes ${pageWrites(text)}; saved ${display(join(dir, "stats.txt"), ctx.repoRoot)}`);
     return 0;
+  });
+}
+
+/** A reply's text when it is printable (trailing zero bytes dropped), else its bytes in hex. */
+export function shownText(data: Uint8Array): string {
+  const text = Buffer.from(data).toString("latin1").replace(/\0+$/, "");
+  return /^[\t\n\r -~]*$/.test(text) ? text.trimEnd() : hex(data, " ");
+}
+
+/**
+ * `opz firmware info`: the bootloader's version texts (0x02, 0x35) and serial number (0x07), between two statistics
+ * reads (the page-write counter must not move). A type with no reply is reported, not an error.
+ */
+export async function cmdInfo(a: ConsoleArgs, ctx: FirmwareContext): Promise<number> {
+  const stamp = utcStamp(ctx.now());
+  if (!a.dryRun) consoleDir(ctx, a, stamp);
+  return withDevice(a, ctx, async (dev) => {
+    await start(dev, ctx);
+    const stats = async (): Promise<Uint8Array | null> => {
+      ctx.io.out("0x27 yaffs2 statistics");
+      const reply = await dev.request(STATS, TYPE_STATS, { firstMs: TIMEOUTS.statsFirstMs, idleMs: TIMEOUTS.idleMs });
+      if (!reply) return null;
+      showLogs(ctx, reply.logs);
+      if (reply.payload === null) throw new FirmwareError("no statistics reply");
+      return reply.payload;
+    };
+    const before = await stats();
+    const replies: Array<[InfoName, Uint8Array]> = [];
+    for (const i of INFO) {
+      ctx.io.out(`0x${i.type.toString(16).padStart(2, "0")} ${i.name}`);
+      const reply = await dev.request(i.frame, i.type, { firstMs: TIMEOUTS.infoFirstMs, idleMs: TIMEOUTS.idleMs });
+      if (!reply) continue;
+      showLogs(ctx, reply.logs);
+      if (reply.payload === null) {
+        ctx.io.out("  no reply");
+        continue;
+      }
+      ctx.io.out(`  ${reply.payload.length} bytes`);
+      for (const line of shownText(reply.payload).split("\n")) ctx.io.out(`  | ${line}`);
+      replies.push([i.name, reply.payload]);
+    }
+    const after = await stats();
+    if (!before || !after) return 0;
+    const writesBefore = pageWrites(Buffer.from(before).toString("utf8"));
+    const writesAfter = pageWrites(Buffer.from(after).toString("utf8"));
+    const dir = consoleDir(ctx, a, stamp);
+    await mkdir(dir, { recursive: true });
+    for (const [name, data] of replies) await writeInside(dir, join(dir, `${name}.txt`), data, false);
+    await writeInside(dir, join(dir, "stats-before.txt"), before, false);
+    await writeInside(dir, join(dir, "stats-after.txt"), after, false);
+    const same = writesBefore !== null && writesBefore === writesAfter;
+    ctx.io.out(`n_page_writes ${writesBefore} before, ${writesAfter} after${same ? ": nothing written" : ""}`);
+    ctx.io.out(`saved ${display(dir, ctx.repoRoot)}`);
+    if (!same) ctx.io.err("!!! the page-write counter moved: stop, power off with the knob and report");
+    return same ? 0 : 1;
   });
 }
 

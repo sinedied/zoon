@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeConsole, type FakeOptions } from "@zoon/core/firmware/fake-console.ts";
 import { KNOWN_OS, type KnownOs } from "@zoon/core/firmware/known.ts";
-import { FRAMES, frameKey, LIST, PING, READ, readFrame } from "@zoon/core/firmware/protocol.ts";
+import { FRAMES, frameKey, INFO, LIST, PING, READ, readFrame, STATS } from "@zoon/core/firmware/protocol.ts";
 import { afterAll, describe, expect, it } from "vitest";
 import { runFirmware } from "../../src/commands/firmware.ts";
 import { crc32, sha256Hex } from "../../src/firmware/hash.ts";
@@ -155,7 +155,7 @@ describe("firmware read (fake opz)", () => {
     expect(f.code).toBe(0);
     for (const [, frame] of FRAMES) expect(f.out).toContain(frameKey(frame));
 
-    for (const sub of ["list", "stats", "ping"]) {
+    for (const sub of ["list", "stats", "info", "ping"]) {
       const d = await run([sub, "--dry-run"], null);
       expect(d.code, sub).toBe(0);
       expect(d.ctx.portOpened()).toBe(false);
@@ -172,6 +172,26 @@ describe("firmware read (fake opz)", () => {
     expect(s.code).toBe(0);
     expect(s.out).toContain("n_page_writes 163");
     expect(s.saved).toEqual([`console/${FIXED_STAMP}/stats.txt`]);
+  });
+
+  it("info reads the versions and the serial between two statistics reads", async () => {
+    const opz = fake();
+    const r = await run(["info"], opz);
+    expect(r.code).toBe(0);
+    allowedOrRead(opz);
+    expect(opz.written.map(frameKey)).toEqual([PING, PING, STATS, ...INFO.map((i) => i.frame), STATS].map(frameKey));
+    expect(r.out).toContain("  | bootloader version: 9.9.9");
+    expect(r.out).toContain("  | unit: FAKE0001");
+    expect(r.out).toContain("n_page_writes 163 before, 163 after: nothing written");
+    const dir = `console/${FIXED_STAMP}`;
+    expect(r.saved).toEqual(
+      ["serial.txt", "stats-after.txt", "stats-before.txt", "version-2.txt", "version.txt"].map((f) => `${dir}/${f}`),
+    );
+    expect(readFileSync(join(r.dumpRoot, dir, "serial.txt"), "utf8")).toBe("unit: FAKE0001\n");
+
+    const none = await run(["info"], fake({ noInfo: true }));
+    expect(none.code).toBe(0);
+    expect(none.out.match(/ {2}no reply/g)).toHaveLength(3);
   });
 });
 

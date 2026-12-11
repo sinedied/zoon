@@ -9,7 +9,7 @@ import type { Command } from "../command.ts";
 import { defaultContext, type FirmwareContext } from "../firmware/context.ts";
 import { runDecrypt } from "../firmware/decrypt.ts";
 import { UsageError } from "../firmware/errors.ts";
-import { cmdFrames, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
+import { cmdFrames, cmdInfo, cmdList, cmdPing, cmdRead, cmdStats } from "../firmware/read.ts";
 
 const SUMMARY = "Back up your own OP-Z firmware (decrypt your .zfw, or read the OS off the unit) into dev/dump/";
 
@@ -52,10 +52,13 @@ const READ_USAGE = `opz firmware read [os.ldr|os.crc32|--experimental-all] [--po
 
 const CONSOLE_USAGE = `opz firmware list  [--port P] [--dry-run] [--out DIR]
 opz firmware stats [--port P] [--dry-run] [--out DIR]
+opz firmware info  [--port P] [--dry-run] [--out DIR]
 opz firmware ping  [--port P] [--dry-run]
 
   list   the device's file listing with sizes (0x21, argument 0x02), saved as listing.txt
   stats  the yaffs2 statistics and NAND geometry (0x27), saved as stats.txt; compare n_page_writes before and after
+  info   the bootloader's version texts (0x02, 0x35) and serial number (0x07) between two statistics reads, saved as
+         version.txt, version-2.txt, serial.txt, stats-before.txt and stats-after.txt. Exits 1 if n_page_writes moved
   ping   check that the console answers (a warm-up ping, then a second one that must get a pong)
   Saved under dev/dump/console/<UTC time>/ unless --out says otherwise. Options as for read.`;
 
@@ -74,6 +77,7 @@ subcommands:
   read      read the installed OS (os.ldr, os.crc32) off the unit in update mode
   list      the unit's file listing (update mode)
   stats     the unit's yaffs2 statistics (update mode)
+  info      the bootloader's versions and serial number (update mode)
   ping      check the update-mode console answers
   frames    print every frame the console subcommands can send
   help <subcommand>
@@ -174,6 +178,14 @@ const SUBCOMMANDS: Record<string, Subcommand> = {
       const { values, positionals } = parse(args, consoleOptions);
       noPositionals(positionals, "list");
       return cmdList(consoleArgs(values), ctx);
+    },
+  },
+  info: {
+    usage: CONSOLE_USAGE,
+    run: async (args, ctx) => {
+      const { values, positionals } = parse(args, consoleOptions);
+      noPositionals(positionals, "info");
+      return cmdInfo(consoleArgs(values), ctx);
     },
   },
   stats: {
