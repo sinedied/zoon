@@ -62,36 +62,56 @@ export async function chooseDisk(): Promise<void> {
   }
 }
 
-export async function connectAndRead(): Promise<void> {
+/** The port of the last read, and when the dump began: going on after a stop reuses both (no chooser). */
+let lastPort: SerialPort | null = null;
+let startedAt = new Date();
+
+const OS_RUNNING = "The OP-Z is running its OS: switch it off, then on while holding screen.";
+
+/**
+ * Opens the port picked before, or asks for one (none picked yet, or the OP-Z came back as a new device after a
+ * restart). Before anything is sent: refused when the OP-Z is running its OS.
+ */
+async function openPort(reuse: boolean): Promise<Awaited<ReturnType<typeof openLink>> | null> {
+  const port = (reuse ? lastPort : null) ?? (await requestOpzPort());
+  if (!port) return null;
+  run.set({ phase: "connecting", link: "connecting" });
+  if (await opzOsRunning()) throw new Error(OS_RUNNING);
+  try {
+    const link = await openLink(port);
+    lastPort = port;
+    return link;
+  } catch (e) {
+    if (port !== lastPort) throw e;
+    lastPort = null;
+    return openPort(false);
+  }
+}
+
+async function read(resume: Readonly<FullDump> | null): Promise<void> {
   const disk = run.value.disk;
   if (!disk) return;
+  const before = { phase: run.value.phase, link: run.value.link };
   run.set({ consoleError: null });
-  let port: SerialPort | null;
+  let link: Awaited<ReturnType<typeof openLink>> | null;
   try {
-    port = await requestOpzPort();
+    link = await openPort(resume !== null);
   } catch (e) {
-    run.set({ consoleError: message(e) });
+    run.set({ ...before, link: "error", consoleError: message(e) });
     return;
   }
-  if (!port) return;
-  run.set({ phase: "connecting", link: "connecting" });
-  if (await opzOsRunning()) {
-    run.set({
-      phase: "ready",
-      link: "error",
-      consoleError: "The OP-Z is running its OS: switch it off, then on while holding screen.",
-    });
+  if (!link) {
+    run.set(before);
     return;
   }
-  let link: Awaited<ReturnType<typeof openLink>>;
-  try {
-    link = await openLink(port);
-  } catch (e) {
-    run.set({ phase: "ready", link: "error", consoleError: message(e) });
-    return;
-  }
-  const createdAt = new Date();
-  run.set({ phase: "reading", link: "connected", name: dumpName(createdAt), progress: null, dump: null, zip: null });
+  if (!resume) startedAt = new Date();
+  run.set({
+    phase: "reading",
+    link: "connected",
+    name: dumpName(startedAt),
+    ...(resume ? {} : { progress: null, dump: null }),
+    zip: null,
+  });
   let dump: FullDump;
   // one render a frame at most: a busy page drains the port late
   let frame = 0;
@@ -104,13 +124,13 @@ export async function connectAndRead(): Promise<void> {
     });
   };
   try {
-    dump = await fullDump({ link, onProgress });
+    dump = await fullDump({ link, onProgress, resume: resume ?? undefined });
   } finally {
     cancelAnimationFrame(frame);
     await link.close();
   }
   const { name, zip } = await fullDumpZip(dump, disk.files, {
-    createdAt,
+    createdAt: startedAt,
     tool: "zoon recovery: full dump",
     build: BUILD,
     browser: navigator.userAgent,
@@ -118,12 +138,21 @@ export async function connectAndRead(): Promise<void> {
   run.set({
     phase: dump.error ? "stopped" : "done",
     link: dump.error ? "error" : "away",
-    progress: latest?.progress ?? null,
+    progress: latest?.progress ?? run.value.progress,
     dump,
     name,
     zip: new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }),
     saved: false,
   });
+}
+
+export function connectAndRead(): Promise<void> {
+  return read(null);
+}
+
+/** After a stop: the same port, the listing and every file read kept, on from the file it stopped on. */
+export function goOn(): Promise<void> {
+  return read(run.value.dump);
 }
 
 export function save(): void {
