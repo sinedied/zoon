@@ -11,7 +11,6 @@ What zoon doesn't know yet about the OP-Z, with the evidence so far. The checks 
 | **Q-24** | Why did a crash leave no `crash0N.log`, and does a crash dump reach the live log port? | `system.log` stopped, the unit rebooted, no exception line [proven, once]. The handler copies the port's ring into the crash record and restarts [code `0x8002c472`]: probably not [inferred] ([KB-7](known-bugs.md#kb-7-a-crash-can-leave-no-crash-log)) | the next crash with `opz log --debug --verbose --out FILE` running |
 | — | Does `restart-into-content` switch to content mode on 1.2.45, once (not sticky)? | flag file `contentmode.plz` [code], text commands reach the OS [proven 2026-11-29] | [#1](#1-restart-into-content-switches-to-content-mode) |
 | — | Is a MIDI project pull byte-identical to the content-mode file? | both are the last saved file [inferred] | [#2](#2-quick-midi-backup--content-mode-copy-byte-for-byte) |
-| **Q-51** | Do staged copies stay in `user/inbox/` after a sync (flash space for big uploads)? | [inferred: they stay] ([device.md](device.md#storage)) | [#7](#7-console-reads-beyond-osldr-opz-firmware-read---experimental-all) |
 | — | The file service over Bluetooth: link loss, a cable beside it, hashes against USB | works from a computer and a phone [proven] ([protocol.md](protocol.md#over-bluetooth-ble-midi)) | [#11](#11-the-file-service-over-bluetooth) |
 | — | Is the state CRC current after on-device plug changes (a sampler recording, a plug removed)? | recomputed when the OS flags them [code], current after an install and a slot write [proven 2026-12-02] ([protocol.md](protocol.md#file-service-session)) | [#11](#11-the-file-service-over-bluetooth) step 6 |
 | **Q-43** | Does content mode check project files on import? | not found in code. The app's disk flows are parked | [#5](#5-full-restore-order-disk-first-eject-then-midi) (device-written files only) |
@@ -149,13 +148,6 @@ a. **Non-open project.** Back up project B (≠ the start-up project). Open B, a
 3. Normal mode: push the backed-up `settings/slotConfiguration.json` (and reinstall zoon engines/patch if any).
 4. Read back ids 0, 1, 3–12. Compare with the backup: slot map identical, user-sample plug ids identical, projects byte-identical. Content mode again (read-only): `userPresets.dat` identical. No user sample in no slot. Why this order: content mode can't reach the slot map, and a slot map that names samples not yet re-imported would point at missing plugs [inferred]. The cleanup must run before the final map.
 
-### 7. Console reads beyond `os.ldr` (`opz firmware read --experimental-all`)
-
-1. Update mode. `firmware frames` and `--dry-run` first: only ping, stats, list (`0x02`), read frames.
-2. Stats (note `n_page_writes`), listing. Then read every listed file (skip folders, names ≤ 48 bytes).
-3. Expect each size = listing size. A second read of a few files gives the same SHA-256. Known files match (`os.ldr` 1.2.45 hash, `settings/*.json` = the MIDI pulls of ids 0/1, projects = ids 3–12). Stats again: `n_page_writes` unchanged. Note whether `user/inbox/` holds old uploads (Q-51).
-4. Any mismatch, silence or log line about errors: stop, power off with the knob, boot normally, report. The dump holds TE files (engines, presets): it never leaves `dev/dump/`.
-
 ### 8. Extra-parameter routes (param_probe)
 
 Settles the unproven drum routes (portamento, note style, note-off, octave pages, filter page, LFO on pitch, sample pack) of [extra-params.md](../../.agents/skills/opz-engine/references/extra-params.md). Install `dev/engines/test/param_probe` (shared probe identity: [dev/engines/test](../engines/test/README.md), `npm run opz -- build dev/engines/test/param_probe`, then the dev app's device page, "test engine param_probe") on the kick track of a disposable project. Restart the OP-Z if `host_probe` was loaded. Every hit clicks, then plays a tone: `byte = 4 × (semitones above A2 = 110 Hz)` (a tuner on the USB audio, or `opz ab`). Sequencer stopped unless a step says otherwise. One change at a time.
@@ -207,7 +199,8 @@ Settled or dropped, with where the answer lives:
 - **Q-31**: typing a plug id on tape or master (`0x80125d72`): not needed, the slot map reaches both.
 - **Q-39**: a write reloads the open project at once: its unsaved edits are replaced, a playing sequencer stops, the open pattern stays, and its own saves keep the restored copy [proven 2026-12-09] ([content.md § Project files](content.md#project-files) rule 2).
 - **Q-41**: whether a StateSync `$09` write persists: zoon writes projects through the file service ([protocol.md § StateSync](protocol.md#statesync)).
-- **Q-52**: `os.ldr` is readable with console `0x19`, no key [proven] ([firmware.md](firmware.md#update-mode-console)).
+- **Q-51**: staged copies stay in `user/inbox/` after a sync: 37 files, 7.4 MB [proven 2026-12-11] ([device.md](device.md#storage)).
+- **Q-52**: `os.ldr` is readable with console `0x19`, no key [proven], and so is every listed file with `opz firmware read --experimental-all` [proven 2026-12-11] ([firmware.md](firmware.md#dumping-your-firmware-opz-firmware)). Not compared yet: `settings/*.json` and projects against their MIDI pulls.
 - **H-6**: a re-pushed `plugs[]` patch brings presets back until the next restart [proven]. **H-7**: the boot file, never run (zoon doesn't write it). **H-9**: the `userPresets.dat` bake [proven] ([content.md § Presets](content.md#presets)). **H-P1**: a project write reloads it [proven] ([content.md § Project files](content.md#project-files)). **H-U1**: the first console read of `os.ldr` [proven 2026-11-02] ([firmware.md](firmware.md#update-mode-console)). **H-23**: the LFO's rates ([host.md § LFO](host.md#lfo)). **F-18**: 64 steps by chaining 4 patterns ([content.md](content.md#project-files)).
 - **Q-Z2**: the OS applies no pan or level on instrument tracks, all 14 TE instruments apply them [code, code app `Synth::render`] ([host.md § Pan and level](host.md#pan-and-level-the-engines-job)). To hear: A/B item 4.
 - **Q-Z3**: the envelope's stage machine and tables, the same in OS 1.3.3, the device's tables matching zoon's formulas to ±1 LSB [code, code app `updateParametersADSR`] ([host.md § Envelope](host.md#envelope)). To hear: A/B item 5.

@@ -50,7 +50,7 @@ NAND (yaffs2, 2,048-byte chunks, 64 per block, 512 MB) [proven, H-U1 stats] plus
 | `user/samplepacks/` | TE factory packs flat (`<Name>.aif`), `user/` = the user's samples |
 | `user/projects/` | `project01.opz` … `project10.opz` |
 | `user/config/` | `general.json`, `midi.json`, `dmx.json`, `userPresets.dat` (once a preset was stored by hand) |
-| `user/inbox/` | file-service staging. Finalise copies a file out, then makes two yaffs calls that are not unlink, so copies may stay (Q-51) [inferred] |
+| `user/inbox/` | file-service staging. Finalise copies a file out, then makes two yaffs calls that are not unlink, so the staged copies stay: 37 files, 7.4 MB on a unit synced for a month (every engine installed, the projects, sample packs uploaded weeks before) [proven 2026-12-11] |
 | `user/bounces/` | recordings |
 
 `general.json` keys (some hidden from TE's UI): `backlit_keys`, `disable_start_sound`, `disable_microphone_mode`, `disable_track_preview`, `disable_param_page_reset`, `latch_notes_with_shift`, `temp_param_add_fx_a`, `disable_headphone_db_reduction`, `generous_chords`, `legacy_input_select` [code, manual p.73].

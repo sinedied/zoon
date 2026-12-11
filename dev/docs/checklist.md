@@ -24,7 +24,7 @@ The samples page (dev server, `#/samples`) saves the packs, to copy into a slot 
 ## Device
 
 - [ ] `restart-into-content` switches to content mode once, not sticky ([#1](open-questions.md#1-restart-into-content-switches-to-content-mode)).
-- [ ] Console reads beyond `os.ldr` (`opz firmware read --experimental-all`), and whether `user/inbox/` keeps staged copies (Q-51, [#7](open-questions.md#7-console-reads-beyond-osldr-opz-firmware-read---experimental-all)).
+- [x] Console reads beyond `os.ldr` (`opz firmware read --experimental-all`), and whether `user/inbox/` keeps staged copies (Q-51): 284 of 285 listed files (66.3 MB, ~100 s) read with every size matching the listing, `os.ldr` and `os.crc32` re-read identical, `n_page_writes` unchanged. `user/inbox/` keeps them: 37 files, 7.4 MB [proven 2026-12-11] ([firmware.md](firmware.md#dumping-your-firmware-opz-firmware), [device.md](device.md#storage)).
 - [ ] The content-mode disk's name: "OP-Z Disk" ([device.md](device.md#boot-modes)) or "OP-Z" (the app's text)?
 - [ ] At the next crash or hang, with `opz log --debug --verbose --out FILE` running: do its last lines or a crash dump reach the port, and is there a `crash0N.log` (Q-24, [KB-7](known-bugs.md#kb-7-a-crash-can-leave-no-crash-log))?
 
