@@ -8,6 +8,7 @@ import { dumpName, fullDumpZip } from "@zoon/core/firmware/dump-zip.ts";
 import { type DumpProgress, type FullDump, fullDump } from "@zoon/core/firmware/full-dump.ts";
 import { opzOsRunning } from "./services/os-port.ts";
 import { openLink, requestOpzPort } from "./services/serial.ts";
+import { keepAwake } from "./services/wake.ts";
 
 export type Phase = "ready" | "connecting" | "reading" | "done" | "stopped";
 /** The console's state, as the navbar's dot shows it. */
@@ -107,9 +108,11 @@ async function read(resume: Readonly<FullDump> | null): Promise<void> {
       if (latest) run.set(latest);
     });
   };
+  const awake = keepAwake();
   try {
     dump = await fullDump({ link, onProgress, resume: resume ?? undefined });
   } finally {
+    awake();
     cancelAnimationFrame(frame);
     await link.close();
   }
