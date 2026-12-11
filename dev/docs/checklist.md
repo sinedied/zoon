@@ -43,7 +43,7 @@ The samples page (dev server, `#/samples`) saves the packs, to copy into a slot 
 - [ ] After `gater` on tape, a TE effect in a tape slot doesn't leave the marked tracks ducked (Q-Z16, [KB-2](known-bugs.md#kb-2-the-tape-ducker-is-reset-only-at-boot)).
 - [ ] A `0x04` plug and a TE synth on one track across two patterns: the OS filter's resonance on the `0x04` plug, then the recovery (Q-Z18, [KB-1](known-bugs.md#kb-1-the-track-filter-sticks-after-a-pattern-change)).
 - [ ] Mic or line input heard through a zoon FX on FX1 (Q-13).
-- [ ] `load_meter` (`dev/engines/test/load_meter`) on master in the pattern that freezes: the calibration, the readings while it plays, whether its beeps go on through a freeze (an overload) or stop (a hang), the headroom on P1 with the tape empty (Q-buffer). Then `buffer` v16 alone changed (no CSYNCs).
+- [ ] `load_meter` (`dev/engines/test/load_meter`) on master in the pattern that freezes: the calibration, the readings while it plays, whether its beeps go on through a freeze (an overload) or stop (a hang), the headroom on P1 with the tape empty (Q-buffer).
 - [ ] The drum routes left with `param_probe` ([#8](open-questions.md#8-extra-parameter-routes-param_probe)): the portamento step component, velocity, the filter page, the track, the LFO on pitch and on a remapped knob, the sequencer clock, notes past octave +2 (Q-35). The play modes and octave pages −1…+2 work (`otoh`, `nioh`) [proven 2026-12-07].
 - [ ] Memory slots 90–255: a probe engine with an audible canary in slots 90 and 255 (Q-16).
 - [ ] A fresh project's mixer levels, and which control writes the master's bytes 14/15 (Q-Z7).

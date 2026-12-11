@@ -52,7 +52,7 @@ One row per reserved zoon engine identity, added by `opz new` in the same change
 | 14 | 10 KB | `fuse` | 62912 | synth | released |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
 | 11 | 10 KB | `space` | 62914 | fx | released |
-| 2 | 50 KB | `buffer` | 62916 | fx | scaffolded |
+| 2 | 50 KB | `buffer` | 62916 | fx | released |
 | 87 | 5 KB | `push` | 62904 | fx | released |
 | 7 | 50 KB | `nioh` | 62905 | drum | released |
 | 6 | 50 KB | `otoh` | 62909 | drum | released |

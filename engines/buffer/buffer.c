@@ -115,8 +115,7 @@
  *
  * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags, the second changes nothing here). The input
  * loops, which write the tape ring, take one memory access per instruction, none in a loop's last (v15: its frequent
- * freezes gone), and a CSYNC followed them and ended every call (v15: drain(), a NOP in v16, the test of whether the
- * loops alone do it). No Q31 0.5 or P2-centre word waits
+ * freezes gone), and a CSYNC follows them and ends every call (drain()). No Q31 0.5 or P2-centre word waits
  * in a pointer register across a branch, a call or a return: the fade in Q15, the ducker's step out of line, the mix's
  * ducker and fade in memory across the effect, the RAT's coefficients loaded inside its asm (dev/docs/engines.md, rule
  * 10; v14). The freezes: dev/docs/open-questions.md, Q-buffer.
@@ -341,12 +340,11 @@ static const ModuleCallbackInterface *s_cb;
  * fill or victim of ours is in flight when an interrupt returns or the OS runs on. A published BF707 core hang:
  * an interrupt returning into a hardware loop whose bundles store to cached external memory beside a load (CSYNC
  * cures it, NOPs don't). Those loops take one memory access per instruction from v15 (dev/docs/open-questions.md,
- * Q-buffer). v16, a test: a NOP of the same size in its place (every address stays v15's), to learn whether the
- * loops alone end the freezes. */
+ * Q-buffer). v16 tried a NOP in its place, never played: v17 is v15's code. */
 static inline void drain(void)
 {
 #if defined(__bfin__)
-    __asm__ volatile("NOP;" ::: "memory");
+    __asm__ volatile("CSYNC;" ::: "memory");
 #endif
 }
 
