@@ -1,9 +1,9 @@
 /**
  * Sound processing for the samples page, kept as settings (`ProcessSettings`) on a drum key or a synth sample and
  * rendered when it is played or packed: the original sound is never changed. The chain, in order: the stretch,
- * normalize, compress, bits, rate, the loop crossfade (synth samples), the fades, lo-fi (an anti-alias low-pass, then
- * 2×, 4× or 8× decimation, played back slower by the OP-Z: the pitch or root compensates). Then the analysis the editor
- * offers: trim silence, the key (pitch detection) and transients for slicing. Pure.
+ * normalize, compress, the bit reducer, the rate reducer, the loop crossfade (synth samples), the fades, lo-fi (an
+ * anti-alias low-pass, then 2×, 4× or 8× decimation, played back slower by the OP-Z: the pitch or root compensates).
+ * Then the analysis the editor offers: trim silence, the key (pitch detection) and transients for slicing. Pure.
  */
 
 import { OPZ_SAMPLE_RATE } from "./aiff.ts";
@@ -19,9 +19,9 @@ export interface ProcessSettings {
   normalize: boolean;
   /** 0..1: threshold 0 → −30 dB, ratio 1 → 6, made up to the input's peak. */
   compress: number;
-  /** 2..16. */
+  /** 2..16: the bit reducer's levels, 2^bits across the stretch's peak. */
   bits: number;
-  /** Hz, 1,000..44,100: sample and hold, no filter. */
+  /** Hz, 1,000..44,100: the rate reducer, sample and hold, no filter. */
   rate: number;
   lofi: LoFi;
   /** Synth samples: 0..1 of the loop, mixed in equal power at its seam. */
@@ -158,8 +158,12 @@ export function renderStretch(input: RenderInput, settings: ProcessSettings): Re
   }
   if (p.compress > 0) compress(x, p.compress, peakOf());
   if (p.bits < 16) {
-    const step = 2 / 2 ** p.bits;
-    for (let i = 0; i < x.length; i++) x[i] = Math.max(-1, Math.min(1, Math.round(x[i]! / step) * step));
+    // steps across the stretch's own peak, so a quiet sound is reduced as a loud one is
+    const peak = peakOf();
+    if (peak > 0) {
+      const step = (2 * peak) / 2 ** p.bits;
+      for (let i = 0; i < x.length; i++) x[i] = Math.max(-1, Math.min(1, Math.round(x[i]! / step) * step));
+    }
   }
   if (p.rate < OPZ_SAMPLE_RATE) {
     const every = OPZ_SAMPLE_RATE / p.rate;

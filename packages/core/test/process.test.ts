@@ -64,6 +64,10 @@ describe("processing a sound", () => {
     const ratio = (x: Int16Array) => peak(x, RATE) / peak(x, RATE / 4, RATE / 2);
     expect(ratio(squeezed)).toBeGreaterThan(ratio(loudSoft) * 2);
     expect(new Set(render(sine(100, 2000, 0.9), { bits: 2 })).size).toBeLessThanOrEqual(5);
+    // the bit reducer's levels span the sound's own peak: a quiet sound keeps them all, and doesn't fall silent
+    const quiet = render(sine(100, 2000, 1 / 16), { bits: 6 });
+    expect(new Set(quiet).size).toBeGreaterThan(40);
+    expect(peak(quiet)).toBeCloseTo(peak(sine(100, 2000, 1 / 16)), -2);
     const held = render(sine(100, 400), { rate: 11_025 });
     for (let i = 0; i < 400; i += 4)
       expect([held[i + 1], held[i + 2], held[i + 3]]).toEqual([held[i], held[i], held[i]]);
