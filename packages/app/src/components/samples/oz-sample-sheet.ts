@@ -61,15 +61,24 @@ const parseLofi = (text: string) => {
 };
 /** The highest root a lo-fi mode can take (C8 played that much lower): C7, C6, C5. */
 const lofiRootMax = (lofi: LoFi) => noteName(108 - lofiSemitones(lofi));
-/** The rate knob turns in octaves: 0 is 44.1 kHz, its end 1 kHz, so the crunchy low rates get room. */
+/** The bit reducer turns up the effect: 0 is off (16 bits), its end 2 bits. */
+const BITS_DOWN = 16 - BITS_MIN;
+const formatBits = (v: number) => (v <= 0 ? "off" : `${16 - Math.round(v)} bits`);
+const parseBits = (t: string) => {
+  if (/^\s*off/i.test(t)) return 0;
+  const n = Number.parseFloat(t);
+  return Number.isFinite(n) ? 16 - Math.max(BITS_MIN, Math.min(16, Math.round(n))) : null;
+};
+/** The rate reducer turns up the effect, in octaves down from 44.1 kHz to 1 kHz, so the crunchy low rates get room. */
 const RATE_OCTAVES = Math.log2(RATE / RATE_MIN);
-const rateOf = (v: number) => Math.round(RATE / 2 ** (RATE_OCTAVES - v));
-const rateKnob = (rate: number) => RATE_OCTAVES - Math.log2(RATE / rate);
+const rateOf = (v: number) => Math.round(RATE / 2 ** v);
+const rateKnob = (rate: number) => Math.log2(RATE / rate);
 const formatRate = (v: number) => {
   const hz = rateOf(v);
-  return hz >= RATE ? "44.1k" : hz >= 10000 ? `${Math.round(hz / 1000)}k` : `${(hz / 1000).toFixed(1)}k`;
+  return hz >= RATE ? "off" : hz >= 10000 ? `${Math.round(hz / 1000)}k` : `${(hz / 1000).toFixed(1)}k`;
 };
 const parseRate = (t: string) => {
+  if (/^\s*off/i.test(t)) return 0;
   const m = /^\s*([\d.,]+)\s*(k)?/i.exec(t);
   if (!m) return null;
   const hz = Number.parseFloat(m[1]!.replace(",", ".")) * (m[2] || Number.parseFloat(m[1]!) < 100 ? 1000 : 1);
@@ -106,7 +115,7 @@ interface Target {
  * the page's four knobs in the OP-Z's colours and its switches beside them:
  * - play: start, end, pitch or root (the key it sounds under it), gain, the play mode (or loop) and the direction
  * - shape: fade in, fade out, the loop's crossfade (synths), normalize, trim silence
- * - color: compress, bits, rate, lo-fi
+ * - color: compress, the bit reducer, the rate reducer, lo-fi
  * Every change is live and kept as a setting: the sound itself is never changed. A drum key's **slice** opens the
  * slice view in its place.
  */
@@ -742,25 +751,27 @@ export class OzSampleSheet extends LitElement {
       ></oz-knob></div>
       <div class="dial"><oz-knob
         colour="blue"
-        label="bits"
-        .value=${p.bits}
-        .min=${BITS_MIN}
-        .max=${16}
+        label="bit reducer"
+        .value=${16 - p.bits}
+        .min=${0}
+        .max=${BITS_DOWN}
         .step=${1}
         .fine=${1}
-        .reset=${16}
+        .reset=${0}
+        .format=${formatBits}
+        .parse=${parseBits}
         ?dim=${p.bits >= 16}
-        @value=${(e: CustomEvent<number>) => this.#proc({ bits: Math.round(e.detail) })}
+        @value=${(e: CustomEvent<number>) => this.#proc({ bits: 16 - Math.round(e.detail) })}
       ></oz-knob></div>
       <div class="dial"><oz-knob
         colour="yellow"
-        label="rate"
+        label="rate reducer"
         .value=${rateKnob(p.rate)}
         .min=${0}
         .max=${RATE_OCTAVES}
         .step=${RATE_OCTAVES / 100}
         .fine=${RATE_OCTAVES / 1000}
-        .reset=${RATE_OCTAVES}
+        .reset=${0}
         .format=${formatRate}
         .parse=${parseRate}
         ?dim=${p.rate >= RATE}
