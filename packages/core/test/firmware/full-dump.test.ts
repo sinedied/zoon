@@ -71,12 +71,12 @@ describe("fullDump", () => {
   });
 
   it("reads a file cut short again after a pause, the progress still only moving forward", async () => {
-    const { fake, dump, progress, waits } = await run({ short: { "os.ldr": 3 } });
+    const { fake, dump, progress, waits } = await run({ short: { "os.ldr": 4 } });
     expect(dump.error).toBeNull();
     expect(fake.violations).toEqual([]);
     expect(dump.files.get("os.ldr")).toEqual(ldr);
-    expect(fake.reads.filter((n) => n === "os.ldr")).toHaveLength(5);
-    expect(waits).toEqual([1000, 2000, 3000]);
+    expect(fake.reads.filter((n) => n === "os.ldr")).toHaveLength(6);
+    expect(waits).toEqual([1000, 2000, 3000, 10000]);
     expect(dump.log.some((l) => /os\.ldr: \d+ of 5000 bytes, then silence: reading it again in 1 s/.test(l))).toBe(
       true,
     );
@@ -84,11 +84,11 @@ describe("fullDump", () => {
     expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
   });
 
-  it("stops after 4 tries, then goes on from the file it stopped on", async () => {
-    const stopped = await run({ short: { "user/projects/project01.opz": 4 } });
+  it("stops after 5 tries, then goes on from the file it stopped on", async () => {
+    const stopped = await run({ short: { "user/projects/project01.opz": 5 } });
     expect(stopped.dump.error).toEqual({
       stage: "files",
-      message: expect.stringMatching(/^user\/projects\/project01\.opz: \d+ of 3000 bytes, then silence \(4 tries\)$/),
+      message: expect.stringMatching(/^user\/projects\/project01\.opz: \d+ of 3000 bytes, then silence \(5 tries\)$/),
     });
     expect([...stopped.dump.files.keys()]).toEqual(["os.crc32", "os.ldr", "tmp/system.log"]);
     const fileStart = stopped.progress.find((p) => p.file === "user/projects/project01.opz")?.value ?? 1;

@@ -107,9 +107,9 @@ export interface FullDumpOptions {
 }
 
 /** How many times a file cut short is read before the dump stops. */
-export const READ_TRIES = 4;
-/** The pause before each new try: a lost byte is rare, a short wait lets the line settle. */
-const RETRY_WAIT_MS = [1000, 2000, 3000];
+export const READ_TRIES = 5;
+/** The pause before each new try: a lost byte is rare, a short wait lets the line settle, the last try waits longer. */
+const RETRY_WAIT_MS = [1000, 2000, 3000, 10000];
 
 /** The page-write counter of a 0x27 statistics text: unchanged before and after, nothing was written. */
 export function pageWrites(stats: string): number | null {
