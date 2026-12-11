@@ -122,7 +122,7 @@ export class ConsoleDevice {
   /**
    * Adds, for this session only, the 0x29 frames deleting `deletes` and the 0x37 frames making `renames`. Each must be
    * a file in the device's own `listing` and pass deleteFrame's or renameFrame's checks (the rename's source must be
-   * listed, its target is replaced); anything else is refused and nothing is added.
+   * listed, its target is replaced). Anything else is refused and nothing is added.
    */
   allowWritesForThisRun(
     writes: { deletes?: readonly string[]; renames?: ReadonlyArray<readonly [string, string]> },

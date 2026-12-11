@@ -13,7 +13,7 @@ Everything behind the app: the OP-Z device package, the `opz` dev CLI, the engin
 npm install
 npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
 npm run lab            # the engine lab on http://localhost:5192 (needs the WebAssembly toolchain, below)
-npm run recovery       # the recovery page (a full dump in update mode) on http://localhost:5194
+npm run recovery       # the recovery page (a full dump, the engine check and cleanup) on http://localhost:5194
 npm test               # unit tests: core, CLI, lab, app, recovery
 npm run test:e2e       # Playwright on phone, iPhone (WebKit), tablet and desktop against the demo OP-Z
 npm run test:e2e:lab   # Playwright on the lab: plays a note, the meters move
@@ -35,7 +35,7 @@ Engine work needs two more toolchains:
 | [`packages/core/`](../packages/core/README.md) | `@zoon/core`: the OP-Z SysEx file service, file formats, backup zip, restore/install/tape plans, a fake OP-Z, and the update-mode console |
 | [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
-| [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/` (linked from nowhere): a full dump of an OP-Z in update mode, saved as one .zip |
+| [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/`: a full dump of an OP-Z in update mode, saved as one .zip, and the check and cleanup of unofficial engines |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
@@ -63,7 +63,7 @@ To hear an engine while you write it, `npm run lab` opens the [lab](../packages/
 
 ## Firmware
 
-`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode using only whitelisted read-only console frames. Output goes to the git-ignored `dev/dump/`. Details and safety rules are in [docs/firmware.md](docs/firmware.md).
+`npm run opz -- firmware` makes a local copy of **your own** firmware, as a backup and as the reference for custom firmware work. It can decrypt the official `.zfw` with a key you supply, or read the OS off the unit in update mode using only whitelisted read-only console frames. `check`, `stage` and `clean` find and remove unofficial engines, the only subcommands that write to the OP-Z. Output goes to the git-ignored `dev/dump/`. Details and safety rules are in [docs/firmware.md](docs/firmware.md).
 
 > [!CAUTION]
 > The update-mode console is a root shell where one wrong byte can erase the unit. Use only `opz firmware`, never a serial terminal, and never commit or share anything in `dev/dump/`.

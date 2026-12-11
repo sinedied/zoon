@@ -44,7 +44,7 @@ Everything is exported from `src/index.ts`, except `play/` and `firmware/` (`@zo
 | `engine/` | Engine manifest (`plug.json`) and presets types, their validation, `.engine` (LDR) pack and `verifyEngine`, memory slots, reserved names, the `engines/README.md` status table, an engine README's description |
 | `fake/` | `FakeOpz` (the device side of the protocols, with injectable faults), `demoState()` (a factory-like unit), `FakeDisk` (content mode) |
 | `play/` | The OP-Z's keys, knobs, parameter bytes, drawn layout, presets and tape grid, shared by the lab and the app's player |
-| `firmware/` | The update-mode console (SCREEN held at power-on): its read-only frames and whitelist (`protocol.ts`), `ConsoleDevice` over any `SerialLink`, the listing and its read plan, the known OS builds and their check, `fullDump` and its zip (`dump-zip.ts`), a fake console for tests. Shared by `opz firmware` and the recovery page |
+| `firmware/` | The update-mode console (SCREEN held at power-on): its read-only frames and whitelist (`protocol.ts`), `ConsoleDevice` over any `SerialLink`, the listing and its read plan, the known OS builds and their check, `fullDump` and its zip (`dump-zip.ts`), the engine check and cleanup (`official.ts` the official engine files, `engines.ts` the classification, the registry edit and the plan, `check.ts`, `stage.ts` over the file service, `clean.ts` with the rename test, `engines-zip.ts`), a fake console for tests. Shared by `opz firmware` and the recovery page |
 
 ## Safety
 

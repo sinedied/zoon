@@ -44,7 +44,7 @@ NAND (yaffs2, 2,048-byte chunks, 64 per block, 512 MB) [proven, H-U1 stats] plus
 | `/yaffs2/opz.dev` | flag file (TE's development units): at boot, debug flag, verbose log and the USB log port on [code `0x8002d1ea`]. Outside `user/`: zoon can't write it and doesn't need to (`enable-debug` does the same until a restart) |
 | `/yaffs2/tmp/` | logs `system.log`, `upgrade.log`, `import.log`, `battery.log` [proven listing], `crash01…05.log` [code]. The update-mode disk's `systeminfo/` shows them, byte for byte [proven 2026-12-11] |
 | `/yaffs2/upgrade/…`, `/yaffs2/firmware_auto.zip` | update staging, a ZIP the updater honours at boot [notes] |
-| `/yaffs2/system/content/` | factory copies (13 engines, settings, presets, a pack) used to seed `user/` |
+| `/yaffs2/system/content/` | factory copies (engines, settings, presets, packs) used to seed `user/`: a factory reset copies them back, so unofficial engines another tool wrote there survive it ([firmware.md § engine cleanup](firmware.md#the-engine-check-and-cleanup)) |
 | `user/engines/` | engine binaries, factory and user alike |
 | `user/settings/` | `plugs.json`, `slotConfiguration.json`, `plugDefinitions.dat`, `plugPresets.dat` (factory presets), `patch.json` (last import, kept), `plugs_patch.json` (boot file, deleted at boot) |
 | `user/samplepacks/` | TE factory packs flat (`<Name>.aif`), `user/` = the user's samples |
@@ -100,6 +100,7 @@ Go down only as far as needed. Report crashes with the engine, track, action and
 | One note stops | CPU overload killer (`cpu overload: kill notes` in `system.log`), not a crash |
 | A track is silent after an install | Pick another sound in that slot (track + black key), then restore the slot map |
 | Content mode will not mount | A plug's `samples` names a pack that isn't installed: check every plug's `samples` field ([golden rule](README.md#never) Never 4) |
+| zoon refuses an OP-Z with engines it doesn't know, even after a factory reset | They sit in `system/content/`, which the reset copies back: the recovery page's engines tab (or `opz firmware check`) finds them and its cleanup removes them ([firmware.md § engine cleanup](firmware.md#the-engine-check-and-cleanup)) |
 
 | Crash in | Normal mode reachable | Content mode | Update mode |
 |---|---|---|---|
@@ -111,4 +112,4 @@ Go down only as far as needed. Report crashes with the engine, track, action and
 2. **Crash seconds after every start** (an FX, or a plug the start-up project selects). Try step 1 right after power-on. Else content mode: back up `projects/` and `config/` first, replace the start-up project with an older backup or an empty one (the per-pattern plug choice lives in the project [inferred]), eject, then step 1. Content mode **cannot** reach `settings/` or `engines/`.
 3. **Crash at every start, content mode included.** (a) Update mode: hold SCREEN. In a crash loop **keep holding it across restarts** (after a crash the bootloader saves the log and restarts once without reading the keys) [code, control flow partly unclear]. Copy `systeminfo/`, change nothing. (b) Reinstall TE's `.zfw` (copy to "OP-Z Boot", eject, don't power off). It replaces TE's engines and a bad boot file ([firmware.md § `.zfw`](firmware.md#the-zfw-update-package)). (c) Last resort, factory reset (SCREEN + STOP in update mode): **all custom content removed**. Restore projects from the content-mode backup, reinstall engines.
 
-Never during recovery: console commands, `debug-crash`, scripted `restart-into-bootloader`, a firmware file that is not TE's.
+Never during recovery: console commands other than zoon's (the full dump, the engine check and cleanup), `debug-crash`, scripted `restart-into-bootloader`, a firmware file that is not TE's.

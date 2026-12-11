@@ -7,10 +7,10 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | Path | What |
 |---|---|
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages; its engines page's player (`oz-player`, `oz-opz`, `src/audio/`) plays engines from their `dist/<name>.wasm` |
-| `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. `firmware/`: the update-mode console (its frame whitelist, `ConsoleDevice`, the full dump and its zip) the CLI and the recovery page share. Shared by app, lab, recovery and CLI; no DOM |
-| `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`) and firmware dumps |
+| `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. `firmware/`: the update-mode console (its frame whitelist, `ConsoleDevice`, the full dump and its zip, the engine check and cleanup) the CLI and the recovery page share. Shared by app, lab, recovery and CLI; no DOM |
+| `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`), firmware dumps and the unofficial-engine check and cleanup (`opz firmware check\|stage\|clean`) |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
-| `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial), saved as one .zip. Built into the app's `dist/recovery/`, served at `/recovery/`, linked from nowhere |
+| `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial), saved as one .zip, and the engines tab (the check and cleanup of unofficial engines). Built into the app's `dist/recovery/`, served at `/recovery/`, linked only from zoon's unknown-engines message and the about page |
 | `dev/` | The developer guide, [dev/README.md](dev/README.md): setup, layout, the engine flow, firmware. The root `README.md` is user-facing: dev content goes here |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
@@ -53,6 +53,6 @@ npm run opz -- --help  # dev CLI
 ## Hard rules
 
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
-- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and `packages/cli` may reach a device.
+- Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and `packages/cli` may reach a device. The only console file writes are `0x37` and `0x29` from the engine cleanup's plan or the rename test (`dev/docs/firmware.md`).
 - **Third-party sources:** a project, app or plugin whose code or data zoon uses is named only in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) and the license notices a file must carry (ph3's Open303), and is added there only with the user's approval. teenage engineering's own firmware and apps (the docs' `[code]` and `[code app]` evidence), hardware, published techniques and design inspirations are fine to use and mention.
 - **Every test engine uses the probe identity** (`dev/engines/test/`): name `host_probe`, plug id 62901, memory slot 58 (5 KB). An engine can't be removed from an OP-Z (its definition and memory slot stay), so test engines replace each other instead of piling up. Don't run `opz new` for one: copy the identity into its `plug.json`, raise `engine_version` and `plug.version` past the highest version given so far (one shared counter, < 128, kept in [dev/engines/test/README.md](dev/engines/test/README.md)) and restart the OP-Z after installing.

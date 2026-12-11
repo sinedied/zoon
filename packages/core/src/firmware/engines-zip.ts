@@ -1,7 +1,7 @@
 /**
- * The engine check and the cleanup as .zip files, as the recovery page saves them: the check's reads (both
- * registries, the slot maps, every engine file), its report and the cleanup plan; the cleanup's copies of every file
- * it replaced or deleted, its report and log. One folder each, named like the zip.
+ * The engine check and the cleanup as .zip files, as the recovery page saves them. The check's: its reads (both
+ * registries, the slot maps, every engine file), its report and the cleanup plan. The cleanup's: its copies of every
+ * file it replaced or deleted, its report and log. One folder each, named like the zip.
  */
 
 import { type Zippable, zipSync } from "fflate";
