@@ -10,6 +10,13 @@ import { FirmwareError } from "@zoon/core/firmware/errors.ts";
 /** teenage engineering's USB vendor id and the OP-Z's product id, the same in update mode and while its OS runs. */
 export const OPZ_USB = Object.freeze({ usbVendorId: 0x2367, usbProductId: 0x000c });
 
+/**
+ * Chrome's read buffer for the port (its default is 255 bytes). The bootloader streams a file at full USB speed and
+ * Chrome stops draining the port while its buffer is full, so a small buffer and a busy page lose bytes in the OS's
+ * serial queue (os.ldr came 538 bytes short every time). 16 MiB is the most Chrome allows.
+ */
+export const READ_BUFFER = 16 * 1024 * 1024;
+
 function concat(chunks: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let at = 0;
@@ -100,8 +107,17 @@ export async function requestOpzPort(): Promise<SerialPort | null> {
 /** Opens `port` as the console's link. */
 export async function openLink(port: SerialPort): Promise<SerialLink> {
   try {
-    await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
-  } catch {
+    await port.open({
+      baudRate: 115200,
+      dataBits: 8,
+      stopBits: 1,
+      parity: "none",
+      flowControl: "none",
+      bufferSize: READ_BUFFER,
+    });
+  } catch (e) {
+    // Chrome says NetworkError ("Failed to open serial port") when another program holds it
+    if (!(e instanceof DOMException) || e.name !== "NetworkError") throw e;
     throw new FirmwareError("The port is busy: close the OP-Z app and any other serial tool, then try again.");
   }
   return streamLink(port);

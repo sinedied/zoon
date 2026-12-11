@@ -93,9 +93,20 @@ export async function connectAndRead(): Promise<void> {
   const createdAt = new Date();
   run.set({ phase: "reading", link: "connected", name: dumpName(createdAt), progress: null, dump: null, zip: null });
   let dump: FullDump;
+  // one render a frame at most: a busy page drains the port late
+  let frame = 0;
+  let latest = null as Pick<RunState, "progress" | "dump"> | null;
+  const onProgress = (progress: DumpProgress, partial: Readonly<FullDump>) => {
+    latest = { progress, dump: partial };
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      if (latest) run.set(latest);
+    });
+  };
   try {
-    dump = await fullDump({ link, onProgress: (progress, partial) => run.set({ progress, dump: partial }) });
+    dump = await fullDump({ link, onProgress });
   } finally {
+    cancelAnimationFrame(frame);
     await link.close();
   }
   const { name, zip } = await fullDumpZip(dump, disk.files, {
@@ -107,6 +118,7 @@ export async function connectAndRead(): Promise<void> {
   run.set({
     phase: dump.error ? "stopped" : "done",
     link: dump.error ? "error" : "away",
+    progress: latest?.progress ?? null,
     dump,
     name,
     zip: new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }),
