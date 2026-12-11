@@ -127,6 +127,7 @@ export class OzKitMenu extends LitElement {
         width: 6px;
         height: 6px;
         border-radius: 50%;
+        background: transparent;
       }
       li.on .dot {
         background: var(--ink);

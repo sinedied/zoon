@@ -4,9 +4,12 @@ import {
   DRUM_KEY_COUNT,
   type DrumKey,
   keyName,
+  keyPitchMin,
+  lofiSemitones,
   type PlayMode,
   pitchCents,
   pitchFromCents,
+  processOf,
   SYNTH_LIST_MAX,
   type SynthSample,
   synthLoops,
@@ -16,12 +19,13 @@ import {
 import { clampOctave, KEYBOARD, keyNote, noteName } from "@zoon/core/play/keys.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { audition } from "../../audio/sample-audition.ts";
-import { heardKey, heardSynth } from "../../audio/sample-heard.ts";
+import { heardKey, heardSynth, previewKey, previewSynth } from "../../audio/sample-heard.ts";
 import { pickFiles } from "../../services/files.ts";
 import { samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { sampleIcons } from "../icons.ts";
+import { lofiMark } from "./lofi-mark.ts";
 import type { OzMiniWave, TrimHandle } from "./oz-mini-wave.ts";
 import "./oz-mini-wave.ts";
 import "./oz-scrub-value.ts";
@@ -665,12 +669,14 @@ export class OzSampleList extends LitElement {
     const name = keyName(kit, key);
     const st = pitchCents(key.pitch) / 100;
     const db = volumeDb(key.volume);
+    const lofi = processOf(key).lofi;
     const next = MODES[(MODES.indexOf(key.playmode) + 1) % MODES.length]!;
     return html`<li class="row ${cls}" data-index=${index} @dragover=${drop.over} @dragleave=${drop.leave} @drop=${drop.drop}>
       ${keyButton} ${this.#name(index, name, (v) => samples.updateKey(index, { name: v }))}
       <oz-mini-wave
         data-voice="drum:${index}"
-        .pcm=${src.pcm}
+        .pcm=${previewKey(src.pcm, key)}
+        mark=${lofiMark(lofi)}
         .region=${[key.start, key.end]}
         .view=${kit.keys.filter((k) => k?.source === key.source).length > 1 ? [key.start, key.end] : null}
         label="${name}: ${((key.end - key.start) / 44100).toFixed(2)} s"
@@ -681,11 +687,12 @@ export class OzSampleList extends LitElement {
       <oz-scrub-value
         label="pitch"
         .value=${st}
-        .min=${-48}
+        .min=${pitchCents(keyPitchMin(lofi)) / 100}
         .max=${48}
         .step=${1}
         .format=${formatSemitones}
         ?dim=${st === 0}
+        mark=${lofiMark(lofi)}
         @value=${(e: CustomEvent<number>) => samples.updateKey(index, { pitch: pitchFromCents(Math.round(e.detail * 100)) })}
       ></oz-scrub-value>
       <oz-scrub-value
@@ -744,6 +751,7 @@ export class OzSampleList extends LitElement {
     const drop = this.#dropHandlers(index, (files) => void samples.addSynths(files, index));
     const loops = synthLoops(s);
     const db = volumeDb(s.volume);
+    const lofi = processOf(s).lofi;
     return html`<li
       class="row ${this.#moveClass(index)} ${this.#isOver(index) ? "over" : ""}"
       data-index=${index}
@@ -765,7 +773,8 @@ export class OzSampleList extends LitElement {
       ${this.#name(index, s.name, (v) => samples.updateSynth(s.id, { name: v }))}
       <oz-mini-wave
         data-voice="synth:${s.id}"
-        .pcm=${s.pcm}
+        .pcm=${previewSynth(s)}
+        mark=${lofiMark(lofi)}
         .region=${[s.start, s.end]}
         .loop=${loops ? [s.loopIn, s.loopOut] : null}
         label="${s.name}: ${((s.end - s.start) / 44100).toFixed(2)} s${loops ? ", looping" : ""}"
@@ -779,11 +788,12 @@ export class OzSampleList extends LitElement {
         label="root"
         .value=${baseFreqNote(s.baseFreq)}
         .min=${12}
-        .max=${108}
+        .max=${108 - lofiSemitones(lofi)}
         .step=${1}
         .format=${formatRoot}
         .parse=${parseRoot}
         ?dim=${Math.abs(baseFreqNote(s.baseFreq) - ROOT_NOTE) < 0.005}
+        mark=${lofiMark(lofi)}
         @value=${(e: CustomEvent<number>) => samples.updateSynth(s.id, { baseFreq: baseFreqOf(e.detail) })}
       ></oz-scrub-value>
       <oz-scrub-value

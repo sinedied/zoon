@@ -1,48 +1,46 @@
 import { css } from "lit";
 
 /**
- * What the editor and the slice view share: the page tabs in the waveform's bar (a dot each, ink when the page holds
- * a setting), the row of four knobs in the OP-Z's colours with a column of switches beside them, a knob's hint under
- * it, and the dashed ring of a knob a page doesn't use.
+ * What the editor and the slice view share: the page tabs in the waveform's bar (as the navbar's), the row of four
+ * knobs in the OP-Z's colours with a column of switches beside them, a knob's hint under it, and the dashed ring of a
+ * knob a page doesn't use.
  */
 export const dialStyles = css`
+      /* the page tabs in the waveform's bar, as the navbar's: the open one ink, underlined on the bar's hairline */
       .pages {
         display: flex;
-        gap: 2px;
+        gap: var(--s1);
+        margin-left: calc(-1 * var(--s2));
       }
       .pages button {
+        position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        min-height: 36px;
+        min-height: 40px;
         padding: 0 var(--s2);
         border: 0;
-        border-radius: var(--radius-key);
         background: transparent;
         color: var(--ink-3);
         font: inherit;
         font-stretch: 87.5%;
         font-weight: 600;
         font-size: var(--text-sm);
+        letter-spacing: 0.01em;
         cursor: pointer;
-        transition:
-          background var(--t-fast) var(--ease-out),
-          color var(--t-fast) var(--ease-out);
+        -webkit-tap-highlight-color: transparent;
+        transition: color var(--t-fast) var(--ease-out);
       }
-      .pages button:hover {
-        background: var(--surface-2);
-        color: var(--ink);
-      }
+      .pages button:hover,
       .pages button[aria-selected="true"] {
         color: var(--ink);
       }
-      .pages i {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: var(--key-off);
-      }
-      .pages .set i {
+      .pages button[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        left: var(--s2);
+        right: var(--s2);
+        bottom: -1px;
+        height: 2px;
         background: var(--ink);
       }
       .dials {
@@ -50,8 +48,6 @@ export const dialStyles = css`
         grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(12.5rem, auto);
         gap: var(--s4);
         align-items: start;
-        padding-top: var(--s5);
-        border-top: 1px solid var(--rule);
       }
       /* a knob and its hint, the hint's line kept when it has none, so the pages stay one height */
       .dial {

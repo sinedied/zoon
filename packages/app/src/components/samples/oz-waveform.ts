@@ -17,6 +17,8 @@ export interface WaveMarker {
   dashed?: boolean;
   /** A slice's number, by its line's top. */
   label?: string;
+  /** A grip kept 5px inside the region's start (1) or end (−1), so it can be grabbed at 0. */
+  inset?: 1 | -1;
 }
 
 /** A loop's crossfade: the stretch it fades (`to`) and the one it fades in from (`from`), in frames. */
@@ -63,7 +65,10 @@ export class OzWaveform extends LitElement {
   declare loop: [number, number] | null;
   /** Other keys' regions on the same sound, as marks along the bottom. */
   declare ghosts: [number, number][];
-  /** Where the fade in ends and the fade out begins (frames), drawn as volume wedges on the region, or null. */
+  /**
+   * Where the fade in ends and the fade out begins (frames), or null. Each is a line from silence at the region's edge
+   * to full volume, what it leaves darkened under it and what it takes away lightened over it.
+   */
   declare fades: { in: number; out: number } | null;
   declare crossfade: WaveCrossfade | null;
   /** When it changes, the view fits the region again (another key, another sound). */
@@ -120,15 +125,18 @@ export class OzWaveform extends LitElement {
         cursor: pointer;
         touch-action: none;
       }
+      /* tabs (slotted) on its hairline, as the navbar's, the zoom on the right */
       .bar {
         display: flex;
         flex-wrap: wrap;
         justify-content: space-between;
-        align-items: center;
-        gap: var(--s1) var(--s3);
+        align-items: stretch;
+        gap: 0 var(--s3);
+        border-bottom: 1px solid var(--rule);
       }
       .zoom {
         display: flex;
+        align-items: center;
         gap: var(--s1);
         margin-left: auto;
       }
@@ -240,9 +248,17 @@ export class OzWaveform extends LitElement {
     if (!this.#colours) {
       const cs = getComputedStyle(this);
       this.#colours = Object.fromEntries(
-        ["--ink", "--ink-2", "--ink-3", "--rule", "--surface-2", "--green-fill", "--blue-fill", "--key-off"].map(
-          (n) => [n, cs.getPropertyValue(n).trim() || "#888"],
-        ),
+        [
+          "--ink",
+          "--ink-2",
+          "--ink-3",
+          "--rule",
+          "--surface",
+          "--surface-2",
+          "--green-fill",
+          "--blue-fill",
+          "--key-off",
+        ].map((n) => [n, cs.getPropertyValue(n).trim() || "#888"]),
       );
     }
     return this.#colours[name] ?? "#888";
@@ -257,6 +273,15 @@ export class OzWaveform extends LitElement {
   #xOf(frame: number, width: number): number {
     const [s, e] = this.span;
     return ((frame - s) / (e - s)) * width;
+  }
+
+  /** Where a grip is drawn and grabbed: at its frame, kept inside the region's edge it belongs to. */
+  #gripX(m: WaveMarker, width: number): number {
+    const x = this.#xOf(m.frame, width);
+    if (!m.inset || !this.region) return x;
+    return m.inset > 0
+      ? Math.max(x, this.#xOf(this.region[0], width) + 5)
+      : Math.min(x, this.#xOf(this.region[1], width) - 5);
   }
 
   #draw(): void {
@@ -320,63 +345,58 @@ export class OzWaveform extends LitElement {
     }
 
     if (this.crossfade) {
-      const band = ([a, b]: [number, number], alpha: number, hatch: boolean) => {
+      // the stretch it fades hatched one way, the audio it mixes in the other, the same weight
+      const band = ([a, b]: [number, number], dir: 1 | -1) => {
         const x0 = this.#xOf(a, w);
         const x1 = this.#xOf(b, w);
-        g.fillStyle = this.#colour("--ink");
-        g.globalAlpha = alpha;
-        if (!hatch) g.fillRect(x0, 0, x1 - x0, waveH);
-        else {
-          g.save();
+        g.save();
+        g.beginPath();
+        g.rect(x0, 0, x1 - x0, waveH);
+        g.clip();
+        g.globalAlpha = 0.3;
+        g.lineWidth = 1;
+        g.strokeStyle = this.#colour("--ink");
+        for (let x = x0 - waveH; x < x1 + waveH; x += 6) {
           g.beginPath();
-          g.rect(x0, 0, x1 - x0, waveH);
-          g.clip();
-          g.lineWidth = 1;
-          g.strokeStyle = this.#colour("--ink");
-          for (let x = x0 - waveH; x < x1; x += 6) {
-            g.beginPath();
-            g.moveTo(x, waveH);
-            g.lineTo(x + waveH * 0.6, 0);
-            g.stroke();
-          }
-          g.restore();
+          g.moveTo(x, dir > 0 ? waveH : 0);
+          g.lineTo(x + waveH * 0.6, dir > 0 ? 0 : waveH);
+          g.stroke();
         }
-        g.globalAlpha = 1;
+        g.restore();
       };
-      band(this.crossfade.from, 0.07, false);
-      band(this.crossfade.to, 0.3, true);
+      band(this.crossfade.from, -1);
+      band(this.crossfade.to, 1);
     }
 
     if (this.fades && this.region) {
-      // the volume each fade leaves: a wedge from the centre line, the rest veiled
+      // a line from silence at the edge to full volume where the fade ends, darkened under, lightened over
       const [rs, re] = this.region;
-      const wedge = (edge: number, full: number) => {
+      const fade = (edge: number, full: number) => {
         const xe = this.#xOf(edge, w);
         const xf = this.#xOf(full, w);
         if (Math.abs(xf - xe) < 0.5) return;
-        g.fillStyle = this.#colour("--surface-2");
-        g.globalAlpha = 0.8;
-        g.beginPath();
-        g.moveTo(xe, 0);
-        g.lineTo(xf, 0);
-        g.lineTo(xe, mid);
-        g.closePath();
-        g.moveTo(xe, waveH);
-        g.lineTo(xf, waveH);
-        g.lineTo(xe, mid);
-        g.closePath();
-        g.fill();
+        const shade = (corner: number, colour: string, alpha: number) => {
+          g.fillStyle = this.#colour(colour);
+          g.globalAlpha = alpha;
+          g.beginPath();
+          g.moveTo(xe, waveH);
+          g.lineTo(xf, 0);
+          g.lineTo(corner === 0 ? xe : xf, corner === 0 ? 0 : waveH);
+          g.closePath();
+          g.fill();
+        };
+        shade(0, "--surface", 0.6);
+        shade(1, "--ink", 0.1);
         g.globalAlpha = 1;
         g.strokeStyle = this.#colour("--ink");
-        g.lineWidth = 1.25;
+        g.lineWidth = 1.5;
         g.beginPath();
-        g.moveTo(xf, 0);
-        g.lineTo(xe, mid);
-        g.lineTo(xf, waveH);
+        g.moveTo(xe, waveH);
+        g.lineTo(xf, 0);
         g.stroke();
       };
-      wedge(rs, this.fades.in);
-      wedge(re, this.fades.out);
+      fade(rs, this.fades.in);
+      fade(re, this.fades.out);
     }
 
     for (const m of this.markers) {
@@ -384,7 +404,7 @@ export class OzWaveform extends LitElement {
       if (x < -12 || x > w + 12) continue;
       if (m.flag === "grip") {
         g.fillStyle = this.#colour("--ink");
-        g.fillRect(x - 4.5, waveH - 9, 9, 9);
+        g.fillRect(Math.round(this.#gripX(m, w)) - 4.5, waveH - 9, 9, 9);
         continue;
       }
       const colour = this.#colour(
@@ -508,7 +528,7 @@ export class OzWaveform extends LitElement {
       let best: WaveMarker | null = null;
       let dist = reach;
       for (const m of list) {
-        const d = Math.abs(rect.left + this.#xOf(m.frame, rect.width) - clientX);
+        const d = Math.abs(rect.left + this.#gripX(m, rect.width) - clientX);
         if (d <= dist) [best, dist] = [m, d];
       }
       return best;

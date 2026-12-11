@@ -1,5 +1,6 @@
-import { DRUM_MAX_FRAMES, kitFrames, OPZ_SAMPLE_RATE } from "@zoon/core";
+import { DRUM_MAX_FRAMES, kitFrames, OPZ_SAMPLE_RATE, synthFrames } from "@zoon/core";
 import { css, html, LitElement, nothing } from "lit";
+import { retune } from "../../audio/sample-heard.ts";
 import { pickFiles } from "../../services/files.ts";
 import { app, type Toast } from "../../state/app.ts";
 import { type PackOut, type SamplesMessage, samples } from "../../state/samples.ts";
@@ -166,6 +167,7 @@ export class OzSamplesView extends LitElement {
     this.removeEventListener("drop", this.#drop);
     removeEventListener("dragend", this.#dragDone);
     removeEventListener("drop", this.#dragDone);
+    cancelAnimationFrame(this.#retune);
     void samples.flush().catch(() => undefined);
     super.disconnectedCallback();
   }
@@ -193,8 +195,15 @@ export class OzSamplesView extends LitElement {
     void samples.open(files);
   };
 
-  /** The page's messages as the app's toasts: a deleted kit's and a slicing's with "undo". */
+  #retune = 0;
+
+  /**
+   * The page's messages as the app's toasts: a deleted kit's and a slicing's with "undo". And whatever sounds goes on
+   * with its changed sound, once a frame.
+   */
   updated(): void {
+    cancelAnimationFrame(this.#retune);
+    this.#retune = requestAnimationFrame(() => retune(samples.state.kit, samples.state.synths));
     const m = this.#state.value.message;
     if (!m) return;
     samples.dismissMessage();
@@ -215,7 +224,8 @@ export class OzSamplesView extends LitElement {
       lit = Math.min(LIGHTS, Math.ceil((frames / DRUM_MAX_FRAMES) * LIGHTS));
       text = `${(frames / OPZ_SAMPLE_RATE).toFixed(1)} s of 12 s${over ? ": too long" : ""}`;
     } else {
-      const bytes = s.synths.reduce((sum, x) => sum + (x.end - x.start) * 2 + PACK_OVERHEAD, 0);
+      // as packed: lo-fi samples take a half, a quarter or an eighth
+      const bytes = s.synths.reduce((sum, x) => sum + synthFrames(x) * 2 + PACK_OVERHEAD, 0);
       over = bytes > USER_BYTES;
       lit = Math.min(LIGHTS, Math.ceil((bytes / USER_BYTES) * LIGHTS));
       text = `${(bytes / (1024 * 1024)).toFixed(1)} MB of 24 MB${over ? ": too much" : ""}`;

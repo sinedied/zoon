@@ -183,6 +183,7 @@ describe("the samples page", () => {
     await c.exportKits();
     const zip = unzipSync(downloads.at(-1)!.data);
     expect(downloads.at(-1)!.name).toBe("kits (2).zip");
+    expect(c.state.message).toEqual({ tone: "info", text: "Saved kits (2).zip." });
     expect(
       Object.keys(zip)
         .map((n) => n.replace(/-[0-9a-f]{6}\.aif$/, ""))
@@ -283,16 +284,20 @@ describe("the samples page", () => {
     expect(c.state.message?.text).toMatch(/40 synth samples: 2 were left out/);
   });
 
-  it("steps the editor sheet through the keys with a sound, wrapping around", async () => {
+  it("steps the editor sheet through the keys with a sound, stopping at either end", async () => {
     const c = new SamplesController(memorySamplesStorage(), decoder({ "a.wav": tone(100) }), 0);
     await c.init();
     await c.dropOnKey(2, [file("a.wav")]);
     await c.dropOnKey(7, [file("a.wav")]);
     c.openSheet(2);
     expect(c.state.sheet).toBe(true);
+    expect([c.canStep(-1), c.canStep(1)]).toEqual([false, true]);
     c.stepSheet(1);
     expect(c.state.key).toBe(7);
+    expect([c.canStep(-1), c.canStep(1)]).toEqual([true, false]);
     c.stepSheet(1);
+    expect(c.state.key).toBe(7);
+    c.stepSheet(-1);
     expect(c.state.key).toBe(2);
     c.clearKey(2);
     expect(c.state.sheet).toBe(false);

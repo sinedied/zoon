@@ -1,6 +1,7 @@
 import { OPZ_SAMPLE_RATE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
+import { lofiMarkStyles } from "./lofi-mark.ts";
 import { drawRegionWave, fitCanvas, nearestZeroCrossing, readColours, samePoints } from "./wave.ts";
 
 /** A handle on the row's waveform. */
@@ -22,6 +23,7 @@ export class OzMiniWave extends LitElement {
     loop: { attribute: false, hasChanged: (a: number[] | null, b: number[] | null) => !samePoints(a, b) },
     view: { attribute: false, hasChanged: (a: number[] | null, b: number[] | null) => !samePoints(a, b) },
     label: { type: String },
+    mark: { type: String },
   };
   declare pcm: Int16Array | null;
   /** [start, end) in frames. */
@@ -31,6 +33,8 @@ export class OzMiniWave extends LitElement {
   /** The frames shown, [from, to), or null for the whole sound. */
   declare view: [number, number] | null;
   declare label: string;
+  /** A lo-fi mark on its length (`lofiMark`), or "". */
+  declare mark: string;
 
   #canvas: HTMLCanvasElement | null = null;
   #resize: ResizeObserver | null = null;
@@ -78,6 +82,7 @@ export class OzMiniWave extends LitElement {
         pointer-events: none;
       }
     `,
+    lofiMarkStyles,
   ];
 
   constructor() {
@@ -87,6 +92,7 @@ export class OzMiniWave extends LitElement {
     this.loop = null;
     this.view = null;
     this.label = "";
+    this.mark = "";
   }
 
   connectedCallback(): void {
@@ -270,7 +276,7 @@ export class OzMiniWave extends LitElement {
         @pointerup=${this.#up}
         @pointercancel=${this.#up}
       ></canvas
-      ><i class="ph" hidden></i><span class="len" aria-hidden="true">${seconds.toFixed(2)}</span>`;
+      ><i class="ph" hidden></i><span class="len ${this.mark}" aria-hidden="true">${seconds.toFixed(2)}</span>`;
   }
 }
 

@@ -716,20 +716,29 @@ export class SamplesController {
     if (this.state.sheet) this.store.set({ sheet: false });
   }
 
-  /** The editor sheet on the previous (−1) or next (+1) key with a sound, or sample, wrapping around. */
-  stepSheet(by: -1 | 1): void {
+  /** Where the editor goes from the key or sample it shows: the next one with a sound `by` away, or null at an end. */
+  #stepTarget(by: -1 | 1): number | string | null {
     const s = this.state;
     if (s.mode === "drum") {
       const filled = s.kit.keys.flatMap((k, i) => (k ? [i] : []));
-      if (!filled.length) return;
       const at = filled.indexOf(s.key);
-      const next = at < 0 ? filled[0]! : filled[(at + by + filled.length) % filled.length]!;
-      this.#set({ key: next });
-    } else {
-      if (!s.synths.length) return;
-      const at = s.synths.findIndex((x) => x.id === s.synth);
-      this.#set({ synth: s.synths[(at + by + s.synths.length) % s.synths.length]!.id });
+      return (at < 0 ? filled[0] : filled[at + by]) ?? null;
     }
+    const at = s.synths.findIndex((x) => x.id === s.synth);
+    return (at < 0 ? s.synths[0]?.id : s.synths[at + by]?.id) ?? null;
+  }
+
+  /** Whether the editor has a previous (−1) or next (1) key or sample to go to. */
+  canStep(by: -1 | 1): boolean {
+    return this.#stepTarget(by) !== null;
+  }
+
+  /** The editor sheet on the previous (−1) or next (+1) key with a sound, or sample. Nothing past either end. */
+  stepSheet(by: -1 | 1): void {
+    const next = this.#stepTarget(by);
+    if (next === null) return;
+    if (typeof next === "number") this.#set({ key: next });
+    else this.#set({ synth: next });
   }
 
   // -- packs out -------------------------------------------------------------------------------------------------
@@ -780,10 +789,7 @@ export class SamplesController {
     if (this.state.mode === "drum") {
       const pack = packs[0]!;
       download(pack.data, pack.file, "audio/aiff");
-      this.#say(
-        "info",
-        `Saved ${pack.file}. Copy it into a slot folder of the OP-Z disk (content mode), then eject it.`,
-      );
+      this.#say("info", `Saved ${pack.file}.`);
       return;
     }
     const files: Record<string, Uint8Array> = {};
@@ -791,10 +797,7 @@ export class SamplesController {
     const zip = zipSync(files, { level: 1 });
     const file = `synth samples (${packs.length}).zip`;
     download(zip, file, "application/zip");
-    this.#say(
-      "info",
-      `Saved ${file}: copy each sample into a slot folder of the OP-Z disk (content mode), then eject it.`,
-    );
+    this.#say("info", `Saved ${file}.`);
   }
 
   /**
@@ -823,7 +826,7 @@ export class SamplesController {
     // its processing first, then what the OP-Z adds: pitch, gain, direction
     const heard = heardKey(src.pcm, key);
     download(encodeOpzAiff(await this.#render(heard.pcm, heard)), file, "audio/aiff");
-    this.#say("info", `Saved ${file}, the key as it plays.`);
+    this.#say("info", `Saved ${file}.`);
   }
 
   /** Download every kit in this browser as one .zip of packs. Kits that can't be packed are left out, and said. */
@@ -854,9 +857,8 @@ export class SamplesController {
     }
     const file = `kits (${n}).zip`;
     download(zipSync(files, { level: 1 }), file, "application/zip");
-    const note = `Saved ${file}: copy each kit into a slot folder of the OP-Z disk (content mode), then eject it.`;
-    if (left.length) this.#say("warn", `${note} Left out (no sound, or over 12 s): ${left.join(", ")}.`);
-    else this.#say("info", note);
+    if (left.length) this.#say("warn", `Saved ${file}. Left out (no sound, or over 12 s): ${left.join(", ")}.`);
+    else this.#say("info", `Saved ${file}.`);
   }
 }
 

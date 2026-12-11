@@ -28,6 +28,7 @@ export class OzKnob extends LitElement {
     format: { attribute: false },
     parse: { attribute: false },
     dim: { type: Boolean },
+    mark: { type: String },
   };
   declare colour: DialColour;
   declare label: string;
@@ -42,6 +43,8 @@ export class OzKnob extends LitElement {
   declare format: (v: number) => string;
   declare parse: ((text: string) => number | null) | undefined;
   declare dim: boolean;
+  /** A lo-fi mark on its value (`lofiMark`), or "". */
+  declare mark: string;
 
   #gesture = new KnobGesture(
     () => ({
@@ -119,6 +122,7 @@ export class OzKnob extends LitElement {
     this.format = (v) => String(v);
     this.parse = undefined;
     this.dim = false;
+    this.mark = "";
   }
 
   #emit(v: number): void {
@@ -173,6 +177,7 @@ export class OzKnob extends LitElement {
           })
         }
         ?dim=${this.dim}
+        mark=${this.mark}
         label=${this.label}
       ></oz-scrub-value>
       <span class="label">${this.label}</span>`;

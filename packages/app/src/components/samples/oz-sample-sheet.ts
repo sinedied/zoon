@@ -19,19 +19,19 @@ import {
   RATE_MIN,
   SYNTH_MAX_FRAMES,
   synthLoops,
-  VOLUME_UNITY,
   volumeDb,
   volumeFromDb,
 } from "@zoon/core";
 import { noteName } from "@zoon/core/play/keys.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { audition } from "../../audio/sample-audition.ts";
-import { heardKey, heardSynth } from "../../audio/sample-heard.ts";
+import { heardKey, heardSynth, previewKey, previewSynth } from "../../audio/sample-heard.ts";
 import { samples } from "../../state/samples.ts";
 import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import { sampleIcons } from "../icons.ts";
 import { dialStyles } from "./dial-styles.ts";
+import { lofiMark, lofiMarkStyles } from "./lofi-mark.ts";
 import "../oz-sheet.ts";
 import "./oz-knob.ts";
 import { formatDb, formatRoot, formatSemitones, parseRoot, ROOT_NOTE } from "./oz-sample-list.ts";
@@ -46,8 +46,21 @@ const isBlack = (i: number) => [1, 3, 5, 8, 10].includes(i % 12);
 const ms = (frames: number) => (frames * 1000) / RATE;
 const formatMs = (v: number) => (v <= 0 ? "off" : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);
 const formatPercent = (v: number) => (v <= 0 ? "off" : `${Math.round(v)} %`);
-const LOFI: LoFi[] = ["off", "lo", "xl"];
-const formatLofi = (v: number) => ["off", "LO", "XL"][Math.round(v)] ?? "off";
+const LOFI: LoFi[] = ["off", "x2", "x4", "x8"];
+/** Lo-fi's mode and what the OP-Z must do to play it at pitch: a drum key's pitch down, a synth sample's root up. */
+const lofiFormat = (drum: boolean) => (v: number) => {
+  const lofi = LOFI[Math.round(v)] ?? "off";
+  if (lofi === "off") return "off";
+  const semis = lofiSemitones(lofi);
+  return `${lofi.toUpperCase()} (${drum ? `−${semis} st` : `root +${semis}`})`;
+};
+const parseLofi = (text: string) => {
+  const t = text.trim().toLowerCase();
+  const i = LOFI.findIndex((l) => t.startsWith(l));
+  return i < 0 ? null : i;
+};
+/** The highest root a lo-fi mode can take (C8 played that much lower): C7, C6, C5. */
+const lofiRootMax = (lofi: LoFi) => noteName(108 - lofiSemitones(lofi));
 /** The rate knob turns in octaves: 0 is 44.1 kHz, its end 1 kHz, so the crunchy low rates get room. */
 const RATE_OCTAVES = Math.log2(RATE / RATE_MIN);
 const rateOf = (v: number) => Math.round(RATE / 2 ** (RATE_OCTAVES - v));
@@ -113,6 +126,7 @@ export class OzSampleSheet extends LitElement {
   static styles = [
     base,
     dialStyles,
+    lofiMarkStyles,
     css`
       .head {
         display: flex;
@@ -204,7 +218,12 @@ export class OzSampleSheet extends LitElement {
           background var(--t-fast) var(--ease-out),
           color var(--t-fast) var(--ease-out);
       }
-      .ico:hover {
+      .ico:disabled {
+        color: var(--ink-3);
+        opacity: 0.35;
+        cursor: default;
+      }
+      .ico:hover:not(:disabled) {
         background: var(--surface-2);
         color: var(--ink);
       }
@@ -241,6 +260,24 @@ export class OzSampleSheet extends LitElement {
           justify-self: center;
         }
       }
+      /* a phone: the length under the name, so the name keeps some room beside the tools */
+      @media (max-width: 599px) {
+        .head {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          column-gap: var(--s2);
+        }
+        .head .key {
+          grid-row: span 2;
+        }
+        .head h2,
+        .rename {
+          font-size: var(--text-lg);
+        }
+        .head .len {
+          justify-self: start;
+        }
+      }
     `,
   ];
 
@@ -253,6 +290,8 @@ export class OzSampleSheet extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    addEventListener("keydown", this.#space);
+    addEventListener("keyup", this.#spaceUp);
     audition.addEventListener("play", this.#watch);
   }
 
@@ -260,6 +299,8 @@ export class OzSampleSheet extends LitElement {
     audition.removeEventListener("play", this.#watch);
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#pitchTimer);
+    removeEventListener("keydown", this.#space);
+    removeEventListener("keyup", this.#spaceUp);
     super.disconnectedCallback();
   }
 
@@ -313,6 +354,18 @@ export class OzSampleSheet extends LitElement {
     };
   }
 
+  /** The sound as the waveform draws it: its stretch as it plays. */
+  #preview(): Int16Array | null {
+    const s = this.#state.value;
+    if (s.mode === "drum") {
+      const key = samples.selectedKey;
+      const src = samples.sourceOf(key);
+      return key && src ? previewKey(src.pcm, key) : null;
+    }
+    const x = samples.selectedSynth;
+    return x ? previewSynth(x) : null;
+  }
+
   #update(patch: Record<string, unknown>): void {
     const s = this.#state.value;
     if (s.mode === "drum") samples.updateKey(s.key, patch);
@@ -358,6 +411,38 @@ export class OzSampleSheet extends LitElement {
     }
   };
 
+  /**
+   * Space plays the key or sample shown (a synth sample at its default note), and stops it when it sounds. Not while
+   * a name or a value is typed, and a focused button isn't pressed as well.
+   */
+  #space = (e: KeyboardEvent) => {
+    if (e.code !== "Space" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    const s = this.#state.value;
+    const t = s.sheet && !this.slicing ? this.#target() : null;
+    const el = e.composedPath()[0] as HTMLElement | undefined;
+    if (!t || !el || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) return;
+    e.preventDefault();
+    const voices = audition.playing.filter((id) => id === t.id || id.startsWith(`${t.id}:`));
+    if (voices.some((id) => audition.position(id) !== null)) {
+      for (const id of voices) audition.end(id);
+      return;
+    }
+    if (s.mode === "drum") {
+      const key = samples.selectedKey;
+      const src = samples.sourceOf(key);
+      if (key && src) audition.playDrum(t.id, heardKey(src.pcm, key));
+    } else {
+      const x = samples.selectedSynth;
+      if (x) audition.playSynth(`${t.id}:${ROOT_NOTE}`, heardSynth(x), ROOT_NOTE);
+    }
+  };
+
+  #spaceUp = (e: KeyboardEvent) => {
+    const el = e.composedPath()[0] as HTMLElement | undefined;
+    if (e.code !== "Space" || !this.#state.value.sheet || this.slicing || el?.tagName === "INPUT") return;
+    e.preventDefault();
+  };
+
   #release = (e: Event) => {
     if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
     if (this.#voice) audition.release(this.#voice);
@@ -387,31 +472,12 @@ export class OzSampleSheet extends LitElement {
     if (key) this.#update({ [key]: frame });
   };
 
-  /** Whether a page holds anything off its default: its dot is ink then. */
-  #pageSet(page: Page, t: Target): boolean {
-    const p = t.proc;
-    if (page === "shape") return p.fadeIn > 0 || p.fadeOut > 0 || p.normalize || (t.loop !== null && p.crossfade > 0);
-    if (page === "color") return p.compress > 0 || p.bits < 16 || p.rate < RATE || p.lofi !== "off";
-    const s = this.#state.value;
-    if (t.reverse || t.volume !== VOLUME_UNITY) return true;
-    if (s.mode === "drum") {
-      const key = s.kit.keys[s.key];
-      return (key?.pitch ?? 0) !== 0 || (key?.playmode ?? "trigger") !== "trigger";
-    }
-    return Math.abs(baseFreqNote(samples.selectedSynth?.baseFreq ?? 261.62558) - ROOT_NOTE) >= 0.005;
-  }
-
-  #pages(t: Target) {
+  #pages() {
     return html`<span class="pages" slot="bar" role="tablist" aria-label="pages">
       ${PAGES.map(
         (p) =>
-          html`<button
-            role="tab"
-            class=${this.#pageSet(p, t) ? "set" : ""}
-            aria-selected=${this.page === p ? "true" : "false"}
-            @click=${() => this.#setPage(p)}
-          >
-            <i></i>${p}
+          html`<button role="tab" aria-selected=${this.page === p ? "true" : "false"} @click=${() => this.#setPage(p)}>
+            ${p}
           </button>`,
       )}
     </span>`;
@@ -467,7 +533,7 @@ export class OzSampleSheet extends LitElement {
         ${String(index).padStart(2, "0")}
       </button>
       ${name}
-      <span class="label len">${secs(t.end - t.start).toFixed(2)} s</span>
+      <span class="label len ${lofiMark(t.proc.lofi)}">${secs(t.end - t.start).toFixed(2)} s</span>
     </div>`;
   }
 
@@ -534,6 +600,7 @@ export class OzSampleSheet extends LitElement {
           .reset=${0}
           .format=${formatSemitones}
           ?dim=${st === 0}
+          mark=${lofiMark(t.proc.lofi)}
           @value=${(e: CustomEvent<number>) => this.#update({ pitch: pitchFromCents(Math.round(e.detail * 100)) })}
         ></oz-knob>
         ${found ? html`<span class="hint">sounds ≈ ${noteOf(found * 2 ** (st / 12))}</span>` : nothing}
@@ -555,6 +622,7 @@ export class OzSampleSheet extends LitElement {
         .format=${formatRoot}
         .parse=${parseRoot}
         ?dim=${Math.abs(root - ROOT_NOTE) < 0.005}
+        mark=${lofiMark(t.proc.lofi)}
         @value=${(e: CustomEvent<number>) => this.#update({ baseFreq: baseFreqOf(e.detail) })}
       ></oz-knob>
       ${
@@ -654,16 +722,10 @@ export class OzSampleSheet extends LitElement {
     const s = this.#state.value;
     const p = t.proc;
     const level = LOFI.indexOf(p.lofi);
-    const factor = lofiFactor(p.lofi);
-    const semis = lofiSemitones(p.lofi);
     const baseFreq = samples.selectedSynth?.baseFreq ?? 261.62558;
-    // what lo-fi does here, or why a synth's root refuses it
-    let lofiHint = "";
-    if (s.mode === "drum") {
-      if (level > 0) lofiHint = `${factor}× length, −${semis} st`;
-    } else if (!lofiFitsRoot(baseFreq, "lo")) lofiHint = "no lo-fi: root over C7";
-    else if (level > 0) lofiHint = `${factor}× length, root +${semis}`;
-    if (s.mode === "synth" && level === 1 && !lofiFitsRoot(baseFreq, "xl")) lofiHint += " · XL: root over C6";
+    // the first mode a synth sample's root can't take, and why
+    const refused = s.mode === "synth" ? LOFI.find((l) => !lofiFitsRoot(baseFreq, l)) : undefined;
+    const lofiHint = refused ? `${refused.toUpperCase()}: root over ${lofiRootMax(refused)}` : "";
     return html`<div class="dials">
       <div class="dial"><oz-knob
         colour="green"
@@ -710,15 +772,12 @@ export class OzSampleSheet extends LitElement {
           label="lo-fi"
           .value=${level}
           .min=${0}
-          .max=${2}
+          .max=${LOFI.length - 1}
           .step=${1}
           .fine=${1}
           .reset=${0}
-          .format=${formatLofi}
-          .parse=${(text: string) => {
-            const i = ["off", "lo", "xl"].indexOf(text.trim().toLowerCase());
-            return i < 0 ? null : i;
-          }}
+          .format=${lofiFormat(s.mode === "drum")}
+          .parse=${parseLofi}
           ?dim=${level === 0}
           @value=${(e: CustomEvent<number>) => this.#proc({ lofi: LOFI[Math.round(e.detail)] ?? "off" })}
         ></oz-knob>
@@ -798,8 +857,8 @@ export class OzSampleSheet extends LitElement {
     }
     return {
       markers: [
-        { id: "fadein", frame: fadeIn, colour: "ink", flag: "grip" },
-        { id: "fadeout", frame: fadeOut, colour: "ink", flag: "grip" },
+        { id: "fadein", frame: fadeIn, colour: "ink", flag: "grip", inset: 1 },
+        { id: "fadeout", frame: fadeOut, colour: "ink", flag: "grip", inset: -1 },
       ],
       fades: { in: fadeIn, out: fadeOut },
       crossfade,
@@ -864,12 +923,16 @@ export class OzSampleSheet extends LitElement {
               >
                 save .aif
               </button>
-              <button class="ico" aria-label="previous" title="previous" @click=${() => samples.stepSheet(-1)}>${sampleIcons.prev}</button>
-              <button class="ico" aria-label="next" title="next" @click=${() => samples.stepSheet(1)}>${sampleIcons.next}</button>
+              <button class="ico" aria-label="previous" title="previous" ?disabled=${!samples.canStep(-1)} @click=${() => samples.stepSheet(-1)}>
+                ${sampleIcons.prev}
+              </button>
+              <button class="ico" aria-label="next" title="next" ?disabled=${!samples.canStep(1)} @click=${() => samples.stepSheet(1)}>
+                ${sampleIcons.next}
+              </button>
             </span>
             <div class="body">
               <oz-waveform
-                .pcm=${t.pcm}
+                .pcm=${this.#preview()}
                 .markers=${markers}
                 .region=${[t.start, t.end] as [number, number]}
                 .loop=${t.loop}
@@ -878,7 +941,7 @@ export class OzSampleSheet extends LitElement {
                 fitKey=${t.id}
                 label="${t.name}: plays ${secs(t.start).toFixed(3)} to ${secs(t.end).toFixed(3)} s"
                 @marker-move=${this.#marker}
-                >${this.#pages(t)}</oz-waveform
+                >${this.#pages()}</oz-waveform
               >
               ${this.#knobs(t)}
             </div>`

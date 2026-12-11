@@ -1,5 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { base } from "../../styles/shared.ts";
+import { lofiMarkStyles } from "./lofi-mark.ts";
 
 /**
  * A number to change in place: drag it up or down (shift for fine), or click it and type, Enter to keep, Esc to leave.
@@ -16,6 +17,7 @@ export class OzScrubValue extends LitElement {
     format: { attribute: false },
     parse: { attribute: false },
     dim: { type: Boolean },
+    mark: { type: String },
     label: { type: String },
     editing: { state: true },
   };
@@ -29,6 +31,8 @@ export class OzScrubValue extends LitElement {
   declare format: (v: number) => string;
   declare parse: (text: string) => number | null;
   declare dim: boolean;
+  /** A lo-fi mark on the value (`lofiMark`), or "". */
+  declare mark: string;
   declare label: string;
   declare editing: boolean;
 
@@ -36,6 +40,7 @@ export class OzScrubValue extends LitElement {
 
   static styles = [
     base,
+    lofiMarkStyles,
     css`
       :host {
         display: inline-flex;
@@ -60,6 +65,13 @@ export class OzScrubValue extends LitElement {
       .v.dim {
         color: var(--ink-3);
         font-weight: 400;
+      }
+      /* a lo-fi mark keeps its text readable on the yellow, at the default too */
+      .v.dim:is(.x2, .x4) {
+        color: var(--ink);
+      }
+      .v.dim.x8 {
+        color: var(--on-yellow);
       }
       .v:focus-visible {
         outline: 2px solid var(--focus);
@@ -97,6 +109,7 @@ export class OzScrubValue extends LitElement {
       return Number.isFinite(v) ? v : null;
     };
     this.dim = false;
+    this.mark = "";
     this.label = "";
     this.editing = false;
   }
@@ -177,7 +190,7 @@ export class OzScrubValue extends LitElement {
       />`;
     }
     return html`<span
-      class="v ${this.dim ? "dim" : ""}"
+      class="v ${this.dim ? "dim" : ""} ${this.mark}"
       role="spinbutton"
       tabindex="0"
       aria-label=${this.label}
