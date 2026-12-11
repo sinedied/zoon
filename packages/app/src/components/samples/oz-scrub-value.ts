@@ -40,7 +40,6 @@ export class OzScrubValue extends LitElement {
 
   static styles = [
     base,
-    lofiMarkStyles,
     css`
       :host {
         display: inline-flex;
@@ -94,6 +93,7 @@ export class OzScrubValue extends LitElement {
         outline: none;
       }
     `,
+    lofiMarkStyles,
   ];
 
   constructor() {

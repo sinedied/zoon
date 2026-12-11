@@ -3,13 +3,15 @@ import { css } from "lit";
 
 /**
  * Lo-fi on a length or a pitch (or root): a yellow background, stronger at each step (X2, X4, X8). The sound is
- * stored changed: the Dial Rule's yellow.
+ * stored changed: the Dial Rule's yellow. The background reaches 4px past the text, its margin giving them back so
+ * nothing around it moves. Put these styles after the component's own, so they win.
  */
 export const lofiMarkStyles = css`
   .x2,
   .x4,
   .x8 {
-    padding-inline: 3px;
+    padding-inline: 4px;
+    margin-inline: -4px;
     border-radius: 3px;
     color: var(--ink);
   }

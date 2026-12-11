@@ -83,6 +83,13 @@ export class OzMiniWave extends LitElement {
       }
     `,
     lofiMarkStyles,
+    // the length badge is already a chip in the corner: it keeps its padding and place
+    css`
+      .len:is(.x2, .x4, .x8) {
+        margin: 0;
+        padding: 0 2px;
+      }
+    `,
   ];
 
   constructor() {
