@@ -17,7 +17,7 @@ export interface ProcessSettings {
   fadeOut: number;
   /** The stretch's peak to full scale. */
   normalize: boolean;
-  /** 0..1: threshold 0 → −30 dB, ratio 1 → 6, made up to the input's peak. */
+  /** 0..1: threshold 0 → −30 dB under the stretch's peak, ratio 1 → 6, made up to the input's peak. */
   compress: number;
   /** 2..16: the bit reducer's levels, 2^bits across the stretch's peak. */
   bits: number;
@@ -238,24 +238,48 @@ function lowpass(nyquist: number, n: number): Float32Array {
   return taps;
 }
 
-/** A feed-forward compressor on `x` in place: one amount drives threshold and ratio, made up to `peak`. */
+/** Sliding maximum of |x| over `[i, i + w)`: the level coming in the next `w` frames, in O(n). */
+function levelAhead(x: Float32Array, w: number): Float32Array {
+  const out = new Float32Array(x.length);
+  // indexes of a decreasing run of levels, the largest first
+  const run = new Int32Array(x.length);
+  let head = 0;
+  let tail = 0;
+  for (let i = x.length - 1; i >= 0; i--) {
+    const a = Math.abs(x[i]!);
+    while (tail > head && Math.abs(x[run[tail - 1]!]!) <= a) tail--;
+    run[tail++] = i;
+    while (run[head]! >= i + w) head++;
+    out[i] = Math.abs(x[run[head]!]!);
+  }
+  return out;
+}
+
+/**
+ * A feed-forward compressor on `x` in place: one amount drives threshold and ratio, made up to `peak`. It reads the
+ * level 10 ms ahead (wide enough for a low note's half cycle) and eases its gain in dB, 5 ms down and 80 ms back up,
+ * starting where the first frames need it: a hit is turned down as it arrives, even at the stretch's very start, so
+ * the make-up gain lifts the body and the tail rather than leaving the hit alone on top of them.
+ */
 function compress(x: Float32Array, amount: number, peak: number): void {
-  if (peak <= 0) return;
+  if (peak <= 0 || !x.length) return;
   const threshold = -30 * amount;
   const ratio = 1 + 5 * amount;
   const attack = Math.exp(-1 / (0.005 * OPZ_SAMPLE_RATE));
   const release = Math.exp(-1 / (0.08 * OPZ_SAMPLE_RATE));
+  const level = levelAhead(x, Math.round(0.01 * OPZ_SAMPLE_RATE));
   // the threshold is relative to the stretch's peak, so a quiet sound is compressed as a loud one
   const ref = 20 * Math.log10(peak);
-  let env = 0;
+  const target = (i: number) => {
+    const over = 20 * Math.log10(Math.max(level[i]!, 1e-9)) - ref - threshold;
+    return over > 0 ? -over * (1 - 1 / ratio) : 0;
+  };
+  let gain = target(0);
   let outPeak = 0;
   for (let i = 0; i < x.length; i++) {
-    const a = Math.abs(x[i]!);
-    env = a > env ? attack * env + (1 - attack) * a : release * env + (1 - release) * a;
-    const db = 20 * Math.log10(Math.max(env, 1e-9)) - ref;
-    const over = db - threshold;
-    const gain = over > 0 ? 10 ** ((-over * (1 - 1 / ratio)) / 20) : 1;
-    x[i]! *= gain;
+    const t = target(i);
+    gain = t < gain ? attack * gain + (1 - attack) * t : release * gain + (1 - release) * t;
+    x[i]! *= 10 ** (gain / 20);
     outPeak = Math.max(outPeak, Math.abs(x[i]!));
   }
   if (outPeak > 0) {

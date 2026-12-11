@@ -63,6 +63,15 @@ describe("processing a sound", () => {
     // past the attack and the release, the soft part stands much closer to the loud one
     const ratio = (x: Int16Array) => peak(x, RATE) / peak(x, RATE / 4, RATE / 2);
     expect(ratio(squeezed)).toBeGreaterThan(ratio(loudSoft) * 2);
+    // a hit from its first frame is turned down too, so the make-up lifts its body and its tail
+    const kick = Int16Array.from({ length: RATE }, (_, i) =>
+      Math.round(30_000 * Math.sin((2 * Math.PI * 60 * i) / RATE) * Math.exp(-i / (0.12 * RATE))),
+    );
+    const punched = render(kick, { compress: 1 });
+    const db = (x: Int16Array, from: number, to: number) => 20 * Math.log10(peak(x, from, to));
+    expect(peak(punched)).toBeCloseTo(peak(kick), -2);
+    expect(db(punched, 4410, 5292)).toBeGreaterThan(db(kick, 4410, 5292) + 2);
+    expect(db(punched, 13_230, 14_112)).toBeGreaterThan(db(kick, 13_230, 14_112) + 10);
     expect(new Set(render(sine(100, 2000, 0.9), { bits: 2 })).size).toBeLessThanOrEqual(5);
     // the bit reducer's levels span the sound's own peak: a quiet sound keeps them all, and doesn't fall silent
     const quiet = render(sine(100, 2000, 1 / 16), { bits: 6 });
