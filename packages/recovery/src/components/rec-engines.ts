@@ -96,7 +96,9 @@ export class RecEngines extends LitElement {
         color: var(--ink-2);
       }
       .plan {
-        margin-top: var(--s3);
+        list-style: none;
+        margin: var(--s3) 0 0;
+        padding: 0;
         font-size: var(--text-sm);
         color: var(--ink-2);
       }
@@ -154,14 +156,12 @@ export class RecEngines extends LitElement {
   }
 
   #engineRow(e: EngineEntry) {
+    // the row's own line already says "not registered"
+    const notes = e.notes.filter((n) => n !== "not registered");
     return html`<li class="row" data-k=${e.kind}>
       <i class="mark"></i><span class="name">${e.name}</span><span class="desc">${where(e)}</span
       ><span class="val">${e.kind}</span>
-      ${
-        e.notes.length
-          ? html`<div class="sub">${e.notes.map((n) => html`<p class="note-line">${n}</p>`)}</div>`
-          : nothing
-      }
+      ${notes.length ? html`<div class="sub">${notes.map((n) => html`<p class="note-line">${n}</p>`)}</div>` : nothing}
     </li>`;
   }
 
@@ -239,7 +239,8 @@ export class RecEngines extends LitElement {
         <li class="row" data-s=${staged ? "done" : s.busy === "stage" ? "run" : ""}>
           <i class="mark"></i><span class="name">stage</span
           ><span class="desc">Switch the OP-Z off, then on normally. Keep the OP-Z app closed. It puts
-            ${kept?.plan.edits.map((e) => html`<span class="data">${STAGED_UPLOADS[e.registry]}</span> `)} on it.</span
+            ${kept?.plan.edits.map((e, i) => html`${i ? " and " : ""}<span class="data">${STAGED_UPLOADS[e.registry]}</span>`)}
+            on it.</span
           ><span class="val">
             ${
               staged || done

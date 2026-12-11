@@ -218,7 +218,7 @@ describe("judgeEngines", () => {
       saw: "official",
     });
     const notes = Object.fromEntries(r.engines.map((e) => [e.name, e.notes]));
-    expect(notes.bode).toEqual(["registered in system plugs.json, no file", "registered in user plugs.json, no file"]);
+    expect(notes.bode).toEqual([]);
     expect(notes.swirl).toEqual(["not registered"]);
     expect(notes.analoga[0]).toMatch(/^system: another build than the reference/);
     expect(notes.saw.join()).toMatch(/another build/);

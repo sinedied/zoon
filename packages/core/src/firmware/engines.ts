@@ -371,7 +371,9 @@ export async function judgeEngines(input: JudgeInput): Promise<EngineReport> {
     }
     for (const g of e.registered) {
       const place: Place = g.registry === "system" ? "system" : "user";
-      if (!e.files.some((f) => f.place === place)) e.notes.push(`registered in ${g.registry} plugs.json, no file`);
+      if (e.files.length > 0 && !e.files.some((f) => f.place === place)) {
+        e.notes.push(`registered in ${g.registry} plugs.json, no file there`);
+      }
     }
     if (e.kind !== "official" && e.files.length > 0 && e.registered.length === 0) e.notes.push("not registered");
   }
