@@ -93,7 +93,7 @@ export class RecDump extends LitElement {
         stroke-width: 1.7;
       }
 
-      /* the console: its name, the browser's question, its action, then its rows */
+      /* "your op-z": the browser's question, the action, then the parts read */
       section {
         margin-top: var(--s7);
       }
@@ -434,9 +434,9 @@ export class RecDump extends LitElement {
         OP-Z app closed.
       </p>
 
-      <section aria-labelledby="console">
+      <section aria-labelledby="opz">
         <div class="head">
-          <h2 id="console">the console</h2>
+          <h2 id="opz">your op-z</h2>
           <p class="ask">The browser asks for a port: pick OP_Z Boot.</p>
           ${
             ended
