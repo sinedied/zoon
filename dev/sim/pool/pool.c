@@ -122,8 +122,12 @@ int main(int argc, char **argv)
     int key = atoi(argv[1]), track = atoi(argv[2]), blocks = atoi(argv[3]), warm = atoi(argv[4]);
     if (blocks <= warm || blocks > 100000) return 2;
     static ModuleCallbackInterface cb;
-    static fract32 sine[OPZ_SINE_LEN + 1];
+    static fract32 sine[OPZ_SINE_LEN + 1], klp[OPZ_KLP_LEN];
     static int16_t sine16[OPZ_SINE16_LEN];
+    for (int i = 0; i < OPZ_KLP_LEN; i++) {                  /* opzsim's: two one-poles, -3 dB at 10 Hz * 2000^(i/128) */
+        double w = 2 * M_PI * 10.0 * pow(2000.0, i / 128.0) / OPZ_SAMPLE_RATE, a = (1 - M_SQRT1_2 * cos(w)) / (1 - M_SQRT1_2);
+        klp[i] = (fract32)lrint(2147483647.0 * (1 - (a - sqrt(a * a - 1))));
+    }
     for (int i = 0; i <= OPZ_SINE_LEN; i++) sine[i] = (fract32)lrint(OPZ_SINE_PEAK * sin(2 * M_PI * i / OPZ_SINE_LEN));
     for (int i = 0; i < OPZ_SINE16_LEN; i++) {
         long v = lrint(32768 * sin(2 * M_PI * i / OPZ_SINE16_LEN));
@@ -131,6 +135,7 @@ int main(int argc, char **argv)
     }
     cb.sequencerSetValue = seq_set;
     cb.sequencerGetValue = seq_get;
+    cb.k_lp_table = klp;
     cb.g_sine = sine;                                        /* the OS's sine tables, as opzsim's (outside the pool) */
     cb.g_sineTable = sine16;
     uint32_t req = 0;
