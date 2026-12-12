@@ -5,9 +5,13 @@
 
 import { ENGINE_NAME_RE } from "./manifest.ts";
 
-/** teenage engineering's engine files (the 21 shipped ones and one unreleased name seen on devices). */
+/**
+ * teenage engineering's engine files: the 21 shipped ones, `fmedit` (TE plug 66 points to it) and the unreleased ones
+ * seen on some units (dev/sdk/memory-slots.md § TE's unreleased engines).
+ */
 export const TE_ENGINE_NAMES: readonly string[] = [
   "analoga",
+  "bode",
   "chord",
   "chorus",
   "chorus2",
@@ -16,16 +20,20 @@ export const TE_ENGINE_NAMES: readonly string[] = [
   "delay",
   "digital",
   "dist",
+  "dxfm",
   "electric",
   "ep",
   "fdnreverb",
   "fm003b",
   "fmedit",
+  "fmedit2",
+  "lead",
   "ministringshort",
   "organ",
   "reverb",
   "sampleplayergain",
   "saw013a",
+  "swirl",
   "synthsampler",
   "tapetwo",
   "volt",

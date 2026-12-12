@@ -65,9 +65,11 @@ export function reportLines(r: EngineReport): string[] {
   out.push(`official engines: ${official.length}`);
   for (const e of official.filter((x) => x.notes.length)) out.push(`  ${e.name.padEnd(16)} ${e.notes.join("; ")}`);
   out.push(
-    r.systemClean
-      ? "system/content/ holds no unofficial engine: a factory reset (after a backup) is the safer fix for user/."
-      : "system/content/ holds unofficial engines: a factory reset copies them back to user/.",
+    !r.engines.some((e) => e.kind === "unofficial")
+      ? "No unofficial engine on this OP-Z."
+      : r.systemClean
+        ? "system/content/ holds no unofficial engine: a factory reset (after a backup) is the safer fix for user/."
+        : "system/content/ holds unofficial engines: a factory reset copies them back to user/.",
   );
   if (r.plan.edits.length || r.plan.deletes.length) {
     out.push("cleanup plan:");

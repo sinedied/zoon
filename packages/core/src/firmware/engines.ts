@@ -3,14 +3,15 @@
  *
  * Every engine file in system/content/engines/, user/engines/ and user/inbox/engines/, and every engine and plug in
  * the two registries (system/content/settings/plugs.json, which a factory reset copies to user/, and
- * user/settings/plugs.json, which the OS reads at every start), is official (an official file name: official.ts), zoon's
- * (the catalog, or registered in zoon's memory slots with only zoon plugs) or unofficial. The cleanup removes the
+ * user/settings/plugs.json, which the OS reads at every start), is official (an official file name: official.ts, or one
+ * of TE's unreleased engines, registered in its own slot only), zoon's (the catalog, or registered in zoon's memory
+ * slots with only zoon plugs) or unofficial. The cleanup removes the
  * unofficial ones: their engines and plugs from each registry (the unit's own file, entries cut out of its bytes, so
  * the rest stays byte for byte), then their files.
  */
 
 import { bytesEqual, fromUtf8, utf8 } from "../bytes.ts";
-import { TE_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
+import { TE_SLOTS, TE_UNRELEASED_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
 import {
   type DevicePlug,
   fileStem,
@@ -37,6 +38,19 @@ import {
 } from "./protocol.ts";
 
 export type EngineKind = "official" | "zoon" | "unofficial";
+
+/** TE's unreleased engine files seen registered nowhere (they never load). */
+const TE_UNRELEASED_FILES: readonly string[] = ["swirl"];
+
+/**
+ * Whether `e` is one of TE's unreleased engines, as zoon's guard (unknownEngines) sees them: every registration in its
+ * own slot (TE_UNRELEASED_SLOTS), or none for an unregistered one. Anywhere else it may be another tool's of that name.
+ */
+function teUnreleased(e: EngineEntry): boolean {
+  const slot = Object.entries(TE_UNRELEASED_SLOTS).find(([, n]) => n === e.name)?.[0];
+  if (slot !== undefined) return e.registered.every((g) => g.memoryslot === Number(slot));
+  return TE_UNRELEASED_FILES.includes(e.name) && e.registered.length === 0;
+}
 export type Place = "system" | "user" | "inbox";
 
 const PLACE_OF: Readonly<Record<(typeof ENGINE_FOLDERS)[number], Place>> = {
@@ -71,6 +85,8 @@ export interface EngineEntry {
   registered: Array<{ registry: Registry; path: string; memoryslot: number; version: number }>;
   plugs: Array<{ registry: Registry; id: number; samples: string }>;
   notes: string[];
+  /** One of TE's unreleased engines (kind official). */
+  unreleased?: boolean;
 }
 
 export interface RegistryEdit {
@@ -354,7 +370,13 @@ export async function judgeEngines(input: JudgeInput): Promise<EngineReport> {
         const users = plugsOf(user, e.name);
         return users.length > 0 && users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));
       })();
-    e.kind = official ? "official" : input.zoonEngines?.has(e.name) || zoonRegistered ? "zoon" : "unofficial";
+    const unreleased = !official && teUnreleased(e);
+    e.kind =
+      official || unreleased ? "official" : input.zoonEngines?.has(e.name) || zoonRegistered ? "zoon" : "unofficial";
+    if (unreleased) {
+      e.unreleased = true;
+      e.notes.push("teenage engineering's unreleased engine");
+    }
     if (official) {
       for (const f of e.files) {
         if (f.sha256 !== null && f.sha256 !== official.sha256) {

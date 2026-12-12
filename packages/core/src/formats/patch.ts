@@ -9,7 +9,7 @@ import { ENGINE_NAME_RE, type EngineBundle, PLUG_IDS, type Preset } from "../eng
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
-import { isZoonPlugId, TE_ENGINES } from "./settings.ts";
+import { isZoonPlugId, slotClash, TE_ENGINES } from "./settings.ts";
 
 export const PATCH = "settings/patch.json";
 /** Memory slots zoon may use: 1–89 (0 catches definitions without a slot; 90+ not proven). */
@@ -107,7 +107,7 @@ export function deviceInstallProblems(bundle: EngineBundle, plugs: PlugsFile): s
   const m = bundle.manifest;
   const path = enginePath(m.name);
   const out: string[] = [];
-  const clash = plugs.engines.find((e) => e.memoryslot === m.memoryslot && e.path !== path);
+  const clash = slotClash(plugs, m.memoryslot, path);
   if (clash) out.push(`${m.name} needs memory slot ${m.memoryslot}, which ${clash.path} uses on your OP-Z`);
   const plug = plugs.plugs.find((p) => p.id === m.plug.id);
   if (plug && plug.engine !== path) out.push(`${m.name}'s plug id ${m.plug.id} belongs to ${plug.engine} on your OP-Z`);

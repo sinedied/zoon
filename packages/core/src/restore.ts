@@ -32,6 +32,7 @@ import {
   setCell,
   slotCell,
   slotCells,
+  slotClash,
   slotMapProblems,
   trackLabel,
   unknownEnginesProblem,
@@ -195,7 +196,7 @@ export function planRestore(snapshot: DeviceSnapshot, backup: Backup, parts: Res
       const have = devicePlug.get(m.plug.id);
       if (have && have.version >= m.plug.version) continue;
       const path = `engines/${m.name}.engine`;
-      const clash = device.plugsFile.engines.find((e) => e.memoryslot === m.memoryslot && e.path !== path);
+      const clash = slotClash(device.plugsFile, m.memoryslot, path);
       if (clash) {
         blocked.push(`The backup's engine ${m.name} needs memory slot ${m.memoryslot}, which ${clash.path} uses now.`);
         continue;

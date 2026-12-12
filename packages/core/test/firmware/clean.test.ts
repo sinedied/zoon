@@ -33,8 +33,8 @@ import { stageCleanup, stageTest } from "../../src/firmware/stage.ts";
 import { sha256Hex } from "../../src/hash.ts";
 import { rejection, rig } from "../helpers.ts";
 
-// A made-up unit: TE's analoga (another build) and saw (unregistered), zoon's supasaw, and unofficial dxfm
-// (registered, files), bode (registered, no file) and swirl (files only, an inbox copy too).
+// A made-up unit: TE's analoga (another build) and saw (unregistered), zoon's supasaw, and unofficial dub
+// (registered, files), kit (registered, no file) and wave (files only, an inbox copy too).
 
 type Doc = { engines: object[]; plugs: object[] };
 
@@ -62,12 +62,12 @@ const plug = (id: number, name: string, samples = "") => ({
 });
 
 const systemDoc: Doc = {
-  engines: [eng("dxfm", 2), eng("analoga", 27), eng("bode", 1)],
-  plugs: [plug(10, "analoga"), plug(15, "dxfm"), plug(42, "bode"), plug(146, "")],
+  engines: [eng("dub", 2), eng("analoga", 27), eng("kit", 1)],
+  plugs: [plug(10, "analoga"), plug(15, "dub"), plug(42, "kit"), plug(146, "")],
 };
 const userDoc: Doc = {
-  engines: [eng("analoga", 27), eng("bode", 1), eng("dxfm", 2), eng("supasaw", 20)],
-  plugs: [plug(10, "analoga"), plug(15, "dxfm"), plug(42, "bode"), plug(146, ""), plug(62907, "supasaw")],
+  engines: [eng("analoga", 27), eng("kit", 1), eng("dub", 2), eng("supasaw", 20)],
+  plugs: [plug(10, "analoga"), plug(15, "dub"), plug(42, "kit"), plug(146, ""), plug(62907, "supasaw")],
 };
 const without = (doc: Doc, engines: string[], plugs: number[]): Doc => ({
   engines: doc.engines.filter((e) => !engines.includes((e as { path: string }).path)),
@@ -99,16 +99,16 @@ function unit(over: Record<string, Uint8Array | string> = {}): Record<string, Ui
     "os.crc32": String(crc32(ldr)),
     "system/content/engines/analoga.engine": bin(300, 1),
     "system/content/engines/saw.engine": bin(100, 2),
-    "system/content/engines/dxfm.engine": bin(500, 3),
-    "system/content/engines/swirl.engine": bin(200, 4),
+    "system/content/engines/dub.engine": bin(500, 3),
+    "system/content/engines/wave.engine": bin(200, 4),
     "system/content/settings/plugs.json": pyJson(systemDoc),
     "system/content/settings/slotConfiguration.json": slots([10]),
     "user/engines/analoga.engine": bin(300, 1),
     "user/engines/saw.engine": bin(100, 2),
-    "user/engines/dxfm.engine": bin(500, 3),
-    "user/engines/swirl.engine": bin(200, 4),
+    "user/engines/dub.engine": bin(500, 3),
+    "user/engines/wave.engine": bin(200, 4),
     "user/engines/supasaw.engine": bin(400, 5),
-    "user/inbox/engines/swirl.engine": bin(200, 4),
+    "user/inbox/engines/wave.engine": bin(200, 4),
     "user/inbox/engines/supasaw.engine": bin(400, 5),
     "user/settings/plugs.json": cppJson(userDoc),
     "user/settings/slotConfiguration.json": slots([10, 62907]),
@@ -135,9 +135,9 @@ async function judge(files = unit()) {
 
 describe("console write frames", () => {
   it("delete an unofficial engine file and rename a staged registry, nothing else", () => {
-    const name = "user/engines/dxfm.engine";
+    const name = "user/engines/dub.engine";
     expect(frameKey(deleteFrame(name))).toBe(
-      `c0 01 29 00 00 00 19 ${Array.from(utf8(name), (b) => b.toString(16)).join(" ")} 00`,
+      `c0 01 29 00 00 00 18 ${Array.from(utf8(name), (b) => b.toString(16)).join(" ")} 00`,
     );
     const staged = uploadedNames(STAGED_UPLOADS.user).file;
     const rename = renameFrame(staged, "user/settings/plugs.json");
@@ -158,17 +158,17 @@ describe("console write frames", () => {
     }
     expect(() => renameFrame(staged, "system/content/settings/plugs.json")).toThrow(RefusedError);
     expect(() => renameFrame("user/settings/plugs.json", staged)).toThrow(RefusedError);
-    expect(() => renameFrame("user/engines/dxfm.engine", "user/engines/x.engine")).toThrow(RefusedError);
+    expect(() => renameFrame("user/engines/dub.engine", "user/engines/x.engine")).toThrow(RefusedError);
   });
 
   it("reach the console only once a run allows them, for files in the device's listing", async () => {
     const fake = fakeConsole(unit());
     const dev = new ConsoleDevice({ link: fake, clock: fake.clock, log: () => {} });
-    const frame = deleteFrame("user/engines/dxfm.engine");
+    const frame = deleteFrame("user/engines/dub.engine");
     await expect(dev.send(frame)).rejects.toThrow(RefusedError);
     const listing = parseListing(fake.listing());
     expect(() => dev.allowWritesForThisRun({ deletes: ["user/engines/gone.engine"] }, listing)).toThrow(RefusedError);
-    dev.allowWritesForThisRun({ deletes: ["user/engines/dxfm.engine"] }, listing);
+    dev.allowWritesForThisRun({ deletes: ["user/engines/dub.engine"] }, listing);
     await dev.send(frame);
     expect(baseAllowedFrames().has(frameKey(frame))).toBe(false);
   });
@@ -181,7 +181,7 @@ describe("editRegistry", () => {
   ] as const) {
     it(`cuts entries out of ${style}, keeping every other byte`, () => {
       for (const [engines, plugs] of [
-        [["engines/dxfm.engine"], [15]],
+        [["engines/dub.engine"], [15]],
         [["engines/supasaw.engine"], [62907]],
         [
           ["engines/analoga.engine", "engines/supasaw.engine"],
@@ -210,44 +210,74 @@ describe("judgeEngines", () => {
     const r = await judge();
     const kinds = Object.fromEntries(r.engines.map((e) => [e.name, e.kind]));
     expect(kinds).toEqual({
-      bode: "unofficial",
-      dxfm: "unofficial",
-      swirl: "unofficial",
+      kit: "unofficial",
+      dub: "unofficial",
+      wave: "unofficial",
       supasaw: "zoon",
       analoga: "official",
       saw: "official",
     });
     const notes = Object.fromEntries(r.engines.map((e) => [e.name, e.notes]));
-    expect(notes.bode).toEqual([]);
-    expect(notes.swirl).toEqual(["not registered"]);
+    expect(notes.kit).toEqual([]);
+    expect(notes.wave).toEqual(["not registered"]);
     expect(notes.analoga[0]).toMatch(/^system: another build than the reference/);
     expect(notes.saw.join()).toMatch(/another build/);
     expect(r.systemClean).toBe(false);
     expect(r.refusals).toEqual([]);
     expect(r.plan.edits.map((e) => [e.registry, e.removedEngines, e.removedPlugs])).toEqual([
-      ["system", ["engines/dxfm.engine", "engines/bode.engine"], [15, 42]],
-      ["user", ["engines/bode.engine", "engines/dxfm.engine"], [15, 42]],
+      ["system", ["engines/dub.engine", "engines/kit.engine"], [15, 42]],
+      ["user", ["engines/kit.engine", "engines/dub.engine"], [15, 42]],
     ]);
     expect(text(r.plan.edits[1].after)).toBe(
-      cppJson(without(userDoc, ["engines/bode.engine", "engines/dxfm.engine"], [15, 42])),
+      cppJson(without(userDoc, ["engines/kit.engine", "engines/dub.engine"], [15, 42])),
     );
     expect(r.plan.deletes.map((d) => d.name).sort()).toEqual([
-      "system/content/engines/dxfm.engine",
-      "system/content/engines/swirl.engine",
-      "user/engines/dxfm.engine",
-      "user/engines/swirl.engine",
-      "user/inbox/engines/swirl.engine",
+      "system/content/engines/dub.engine",
+      "system/content/engines/wave.engine",
+      "user/engines/dub.engine",
+      "user/engines/wave.engine",
+      "user/inbox/engines/wave.engine",
     ]);
+  });
+
+  it("keeps TE's unreleased engines registered in their own slots, not another tool's of the same name", async () => {
+    const te = (engines: object[] = [], plugs: object[] = []): Doc => ({
+      engines: [eng("analoga", 27), eng("dxfm", 2), eng("lead", 3), ...engines],
+      plugs: [plug(10, "analoga"), plug(15, "dxfm"), plug(16, "lead"), ...plugs],
+    });
+    const zoon = te([eng("supasaw", 20)], [plug(62907, "supasaw")]);
+    const files = unit({
+      "system/content/settings/plugs.json": pyJson(te()),
+      "user/settings/plugs.json": cppJson(zoon),
+      "system/content/engines/dxfm.engine": bin(500, 3),
+      "user/engines/swirl.engine": bin(200, 4),
+    });
+    for (const n of Object.keys(files)) if (/\/(dub|wave)\.engine$/.test(n)) delete files[n];
+    const r = await judge(files);
+    const unreleased = r.engines.filter((e) => e.unreleased);
+    expect(Object.fromEntries(unreleased.map((e) => [e.name, e.kind]))).toEqual({
+      dxfm: "official",
+      lead: "official",
+      swirl: "official",
+    });
+    expect(r.engines.filter((e) => e.kind === "unofficial")).toEqual([]);
+    expect([r.plan.edits, r.plan.deletes]).toEqual([[], []]);
+    const other = cppJson({
+      engines: [...zoon.engines, eng("swirl", 56)],
+      plugs: [...zoon.plugs, plug(61001, "swirl")],
+    });
+    const r2 = await judge({ ...files, "user/settings/plugs.json": other });
+    expect(r2.engines.find((e) => e.name === "swirl")?.kind).toBe("unofficial");
   });
 
   it("calls system/content clean when only user/ holds unofficial engines", async () => {
     const files = unit({
       "system/content/settings/plugs.json": pyJson(
-        without(systemDoc, ["engines/dxfm.engine", "engines/bode.engine"], [15, 42]),
+        without(systemDoc, ["engines/dub.engine", "engines/kit.engine"], [15, 42]),
       ),
     });
-    delete files["system/content/engines/dxfm.engine"];
-    delete files["system/content/engines/swirl.engine"];
+    delete files["system/content/engines/dub.engine"];
+    delete files["system/content/engines/wave.engine"];
     const r = await judge(files);
     expect(r.systemClean).toBe(true);
     expect(r.plan.edits.map((e) => e.registry)).toEqual(["user"]);
@@ -260,7 +290,7 @@ describe("judgeEngines", () => {
         [SLOT_DAT]: slotDat([10, 0, 42]),
         "user/settings/plugs.json": cppJson({
           ...userDoc,
-          plugs: [...userDoc.plugs, plug(16, "dxfm", "samplepacks/x.aif")],
+          plugs: [...userDoc.plugs, plug(16, "dub", "samplepacks/x.aif")],
         }),
       }),
     );
@@ -429,9 +459,9 @@ describe("engineClean", () => {
     for (const d of plan.deletes) expect(fake.file(d.name)).toBeUndefined();
     expect(fake.file("user/engines/supasaw.engine")).toBeDefined();
     expect(text(result.backups.get("user/settings/plugs.json"))).toBe(cppJson(userDoc));
-    expect(result.backups.get("user/engines/dxfm.engine")).toEqual(bin(500, 3));
+    expect(result.backups.get("user/engines/dub.engine")).toEqual(bin(500, 3));
     const { name, zip } = engineCleanZip(result, { createdAt: new Date(2026, 11, 11, 17, 40), tool: "test" });
-    expect(unzipSync(zip)[`${name}/backups/user/engines/dxfm.engine`]).toEqual(bin(500, 3));
+    expect(unzipSync(zip)[`${name}/backups/user/engines/dub.engine`]).toEqual(bin(500, 3));
     expect(result.pageWritesAfter).toBe(163 + 2 + plan.deletes.length + 2);
   });
 
@@ -452,8 +482,8 @@ describe("engineClean", () => {
     expect(unitOther.result.error?.message).toMatch(/this OP-Z is FAKE0001/);
     const notStaged = await clean(unit(), plan);
     expect(notStaged.result.error?.message).toMatch(/stage the plan again/);
-    const changed = await clean(stagedUnit(plan, { "user/engines/dxfm.engine": bin(500, 8) }), plan);
-    expect(changed.result.error?.message).toMatch(/dxfm.engine changed since the check/);
+    const changed = await clean(stagedUnit(plan, { "user/engines/dub.engine": bin(500, 8) }), plan);
+    expect(changed.result.error?.message).toMatch(/dub.engine changed since the check/);
     for (const r of [unitOther, notStaged, changed]) expect(r.fake.writes).toEqual([]);
     const fake = fakeConsole(stagedUnit(plan));
     const unproven = await engineClean({ link: fake, plan, serial: "FAKE0001", knownOs, wait: noWait });

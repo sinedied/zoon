@@ -73,7 +73,7 @@ describe("opz new", () => {
     expect(() => planScaffold({ name: "Bass", kind: "synth" }, root)).toThrow(/lowercase/);
     expect(() => planScaffold({ name: "delay", kind: "fx" }, root)).toThrow(/teenage engineering/);
     expect(() => planScaffold({ name: "sampleplayergain", kind: "drum" }, root)).toThrow(/teenage engineering/);
-    expect(planScaffold({ name: "swirl", kind: "fx" }, root)).toMatchObject({ name: "swirl" });
+    expect(planScaffold({ name: "twirl", kind: "fx" }, root)).toMatchObject({ name: "twirl" });
     expect(() => planScaffold({ name: "bass_one", kind: "synth" }, root)).toThrow(/already exists/);
     expect(() => planScaffold({ name: "pad", kind: "keys" }, root)).toThrow(/--kind/);
     expect(() => planScaffold({ name: "pad", kind: "synth", plugId: 62900 }, root)).toThrow(/taken by bass_one/);

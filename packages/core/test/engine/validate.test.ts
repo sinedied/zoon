@@ -81,10 +81,20 @@ describe("engine names", () => {
     expect(engineNameProblem("fuzz")).toBeNull();
     expect(engineNameProblem("Fuzz")).toMatch(/lowercase/);
     expect(engineNameProblem("x")).toMatch(/2–24/);
-    for (const n of ["delay", "sampleplayergain", "tapetwo", "synthsampler", "reverb", "chorus", "dist", "crush"]) {
+    for (const n of [
+      "delay",
+      "sampleplayergain",
+      "tapetwo",
+      "synthsampler",
+      "reverb",
+      "chorus",
+      "dist",
+      "dxfm",
+      "lead",
+    ]) {
       expect(engineNameProblem(n)).toMatch(/teenage engineering/);
     }
-    expect(engineNameProblem("swirl")).toBeNull();
+    expect(engineNameProblem("twirl")).toBeNull();
     expect(engineNameProblem("opz_test_sine")).toBeNull();
   });
 });

@@ -173,7 +173,8 @@ export class RecEngines extends LitElement {
     const unofficial = r.engines.filter((e) => e.kind === "unofficial");
     const zoon = r.engines.filter((e) => e.kind === "zoon");
     const official = r.engines.filter((e) => e.kind === "official");
-    const otherBuilds = official.filter((e) => e.notes.length);
+    const unreleased = official.filter((e) => e.unreleased);
+    const otherBuilds = official.filter((e) => !e.unreleased && e.notes.length);
     const unchanged = c.pageWritesBefore !== null && c.pageWritesBefore === c.pageWritesAfter;
     return html`
       <ol>
@@ -187,8 +188,8 @@ export class RecEngines extends LitElement {
         <li class="row" data-k="official">
           <i class="mark"></i><span class="name">official</span
           ><span class="desc">${official.length} engines of teenage engineering's${
-            otherBuilds.length ? html` · another build: ${otherBuilds.map((e) => e.name).join(", ")}` : nothing
-          }</span
+            unreleased.length ? html` · unreleased: ${unreleased.map((e) => e.name).join(", ")}` : nothing
+          }${otherBuilds.length ? html` · another build: ${otherBuilds.map((e) => e.name).join(", ")}` : nothing}</span
           ><span class="val">kept</span>
         </li>
       </ol>

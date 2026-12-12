@@ -3,7 +3,13 @@ import { fromUtf8 } from "../src/bytes.ts";
 import type { EngineManifest } from "../src/engine/index.ts";
 import { OpzFormatError, OpzRefusedError } from "../src/errors.ts";
 import { DEMO_USER_SAMPLES, demoState, userSamplePlugId } from "../src/fake/demo.ts";
-import { buildPatch, buildPresetsPush, bundleProblems, presetProblems } from "../src/formats/patch.ts";
+import {
+  buildPatch,
+  buildPresetsPush,
+  bundleProblems,
+  deviceInstallProblems,
+  presetProblems,
+} from "../src/formats/patch.ts";
 import {
   defaultPattern,
   emptyProjectLike,
@@ -28,6 +34,7 @@ import {
   sameSlots,
   serializeSlotMap,
   setCell,
+  slotClash,
   slotGrid,
   slotMapProblems,
   unassignedUserSamples,
@@ -174,6 +181,43 @@ describe("settings", () => {
         "before using zoon. If they're still there after the reset, the engines tab of zoon's recovery page " +
         "(/recovery/) finds and removes them.",
     );
+  });
+
+  it("treats TE's unreleased engines in their own slots as TE's, sharing a slot only after them", () => {
+    const te = { bode: [1, 42], dxfm: [2, 15], lead: [3, 16], fmedit2: [17, 67] } as const;
+    const unit = {
+      engines: [
+        ...plugs.engines,
+        ...Object.entries(te).map(([n, [memoryslot]]) => ({ path: `engines/${n}.engine`, memoryslot, version: 1 })),
+      ],
+      plugs: [
+        ...plugs.plugs,
+        ...Object.entries(te).map(([n, [, id]]) => ({
+          id,
+          engine: `engines/${n}.engine`,
+          samples: "",
+          flags: 0,
+          version: 1,
+        })),
+      ],
+    };
+    expect(unknownEngines(unit)).toEqual([]);
+    const moved = {
+      ...unit,
+      engines: unit.engines.map((e) => (e.path === "engines/dxfm.engine" ? { ...e, memoryslot: 5 } : e)),
+    };
+    expect(unknownEngines(moved).map((e) => e.path)).toEqual(["engines/dxfm.engine"]);
+    // bonze loads after bode and keeps slot 1, buffer loads before dxfm and loses slot 2
+    expect(deviceInstallProblems(bundle("bonze", { memoryslot: 1 }), unit)).toEqual([]);
+    expect(deviceInstallProblems(bundle("buffer", { memoryslot: 2 }), unit)).toEqual([
+      "buffer needs memory slot 2, which engines/dxfm.engine uses on your OP-Z",
+    ]);
+    const withBonze = {
+      ...unit,
+      engines: [...unit.engines, { path: "engines/bonze.engine", memoryslot: 1, version: 9 }],
+    };
+    expect(slotClash(withBonze, 1, "engines/bonze.engine")).toBeUndefined();
+    expect(slotClash(withBonze, 1, "engines/bode.engine")?.path).toBe("engines/bonze.engine");
   });
 
   it("accepts the control tracks a real OP-Z lists, as long as the write leaves them alone", () => {

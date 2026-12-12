@@ -5,7 +5,14 @@
  */
 
 import { fromUtf8 } from "../bytes.ts";
-import { type EngineManifest, PLUG_IDS, TE_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
+import {
+  type EngineManifest,
+  PLUG_IDS,
+  TE_ENGINE_NAMES,
+  TE_SLOTS,
+  TE_UNRELEASED_SLOTS,
+  ZOON_SLOTS,
+} from "../engine/index.ts";
 import { OpzFormatError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import { tePack, teSound } from "../tesounds.ts";
@@ -74,31 +81,8 @@ export const USER_SAMPLE_FLAG = 0x02;
 export const TE_PLUG_LIMIT = 200;
 /** Tracks with slots: 0 kick … 11 master. */
 export const SLOT_TRACKS = 12;
-/** teenage engineering's engine names (as of OS 1.2.45): never ours to write, replace or reuse. */
-export const TE_ENGINES: ReadonlySet<string> = new Set([
-  "analoga",
-  "chord",
-  "chorus",
-  "chorus2",
-  "cluster",
-  "crush",
-  "delay",
-  "digital",
-  "dist",
-  "electric",
-  "ep",
-  "fdnreverb",
-  "fm003b",
-  "fmedit",
-  "ministringshort",
-  "organ",
-  "reverb",
-  "sampleplayergain",
-  "saw013a",
-  "synthsampler",
-  "tapetwo",
-  "volt",
-]);
+/** teenage engineering's engine names: never ours to write, replace or reuse. */
+export const TE_ENGINES: ReadonlySet<string> = new Set(TE_ENGINE_NAMES);
 
 export const SLOT_CONFIGURATION = "settings/slotConfiguration.json";
 export const PLUGS = "settings/plugs.json";
@@ -308,15 +292,22 @@ function engineStem(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.engine$/, "");
 }
 
+/** Whether `path` registered in `slot` is teenage engineering's: a shipped or unreleased engine in its own slot. */
+function isTeEngineIn(slot: number, path: string): boolean {
+  const name = engineStem(path);
+  return TE_SLOTS[slot] === name || TE_UNRELEASED_SLOTS[slot] === name;
+}
+
 /**
- * The engines on the OP-Z that are neither TE's (its own engine in TE's memory slot) nor zoon's (played only by plugs in
- * zoon's id range, in one of zoon's memory slots): another tool's, or anything misplaced. zoon can't read an
- * engine back to check its size, so such an engine may overwrite a zoon engine's memory, or zoon one of its.
+ * The engines on the OP-Z that are neither TE's (its own engine in TE's memory slot, shipped or unreleased) nor zoon's
+ * (played only by plugs in zoon's id range, in one of zoon's memory slots): another tool's, or anything misplaced.
+ * zoon can't read an engine back to check its size, so such an engine may overwrite a zoon engine's memory, or zoon
+ * one of its.
  */
 export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
   return plugs.engines.filter((e) => {
     const name = engineStem(e.path);
-    if (TE_SLOTS[e.memoryslot] === name) return false;
+    if (isTeEngineIn(e.memoryslot, e.path)) return false;
     const users = plugs.plugs.filter((p) => p.engine === e.path);
     const zoon =
       ZOON_MEMORY_SLOTS.has(e.memoryslot) &&
@@ -325,6 +316,18 @@ export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
       users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));
     return !zoon;
   });
+}
+
+/**
+ * The other engine registered in `slot` that `path` would overwrite or be overwritten by, or undefined. Engines load at
+ * boot in the order of their paths and the later one keeps the window [code], so a TE unreleased engine in its own slot
+ * whose path sorts before `path` is no clash: `path` loads after it, and its plug sits in no slot.
+ */
+export function slotClash(plugs: PlugsFile, slot: number, path: string): DeviceEngine | undefined {
+  return plugs.engines.find(
+    (e) =>
+      e.memoryslot === slot && e.path !== path && !(TE_UNRELEASED_SLOTS[slot] === engineStem(e.path) && e.path < path),
+  );
 }
 
 /** Why nothing may be written to an OP-Z with unknown engines (null: nothing in the way). Backups are still fine. */
@@ -426,7 +429,7 @@ export function slotMapProblems(
     if (!plug) continue;
     const engine = plugs.engines.find((e) => e.path === plug.engine);
     if (!engine) continue;
-    const clash = plugs.engines.find((e) => e.memoryslot === engine.memoryslot && e.path !== engine.path);
+    const clash = slotClash(plugs, engine.memoryslot, engine.path);
     if (clash) {
       problems.push(
         `Plug ${id} uses ${engine.path}, which shares memory slot ${engine.memoryslot} with ${clash.path}: ` +
