@@ -9,9 +9,11 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | `packages/app/` | Web app (Vite + Lit + TS), built into one offline `dist/index.html`, deployed to GitHub Pages; its engines page's player (`oz-player`, `oz-opz`, `src/audio/`) plays engines from their `dist/<name>.wasm` |
 | `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. `firmware/`: the update-mode console (its frame whitelist, `ConsoleDevice`, the full dump and its zip, the engine check and cleanup) the CLI and the recovery page share. Shared by app, lab, recovery and CLI; no DOM |
 | `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`), firmware dumps and the unofficial-engine check and cleanup (`opz firmware check\|stage\|clean`) |
+| `packages/cfw/` | `@zoon/cfw` (standalone experimental CFW package and `npm run cfw` CLI, kept separate from `@zoon/core`, `@zoon/cli` and the web app): OS 1.2.45 LDR patcher, CFW-only console whitelist (`os.ldr`/`os.crc32` renames) and keyless stage/flash workflow |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial), saved as one .zip, and the engines tab (the check and cleanup of unofficial engines, local builds only for now). Built into the app's `dist/recovery/`, served at `/recovery/`, linked from nowhere |
 | `dev/` | The developer guide, [dev/README.md](dev/README.md): setup, layout, the engine flow, firmware. The root `README.md` is user-facing: dev content goes here |
+| `dev/cfw/` | Experimental OS 1.2.45 Blackfin C/assembly patch sources (`kb1`, `speed2x`), `bfin-elf-run` simulator tests, current status and spare-unit hardware checklist ([dev/cfw/README.md](dev/cfw/README.md)) |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
@@ -33,11 +35,12 @@ npm run lint           # biome
 npm run typecheck
 npm run build          # app → packages/app/dist/index.html, then the recovery page → dist/recovery/index.html
 npm run opz -- --help  # dev CLI
+npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 ```
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `cfw`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
 - **No hard wraps in Markdown:** one line per paragraph or list item. Editors and GitHub wrap it.
