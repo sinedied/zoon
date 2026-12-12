@@ -81,3 +81,4 @@ One row per reserved zoon engine identity, added by `opz new` in the same change
 | 84 | 5 KB | `stage` | 62918 | fx | released |
 | 81 | 5 KB | `vinyl` | 62919 | fx | released |
 | 56 | 10 KB | `fume` | 62921 | drum | scaffolded |
+| 57 | 10 KB | `nori` | 62920 | synth | scaffolded |
