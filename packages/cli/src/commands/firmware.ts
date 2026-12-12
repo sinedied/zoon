@@ -6,16 +6,6 @@
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { MAX_NAME, READ_NAMES, type ReadName } from "@zoon/core/firmware/protocol.ts";
 import type { Command } from "../command.ts";
-import {
-  CFW_PROFILES,
-  cmdCfwBuild,
-  cmdCfwFlash,
-  cmdCfwStage,
-  cmdCfwTest,
-  cmdCfwVerify,
-  cmdCrossDirRenameTest,
-  parseProfile,
-} from "../firmware/cfw.ts";
 import { defaultContext, type FirmwareContext } from "../firmware/context.ts";
 import { runDecrypt } from "../firmware/decrypt.ts";
 import { cmdCheck, cmdClean, cmdRenameTest, cmdStage } from "../firmware/engines.ts";
@@ -77,7 +67,7 @@ const ENGINES_USAGE = `opz firmware check [--port P] [--dry-run] [--out DIR]
 opz firmware stage <check folder> [--midi NAME]
 opz firmware clean <check folder> --experimental [--port P] [--dry-run] [--out DIR]
 opz firmware stage --test [--midi NAME]
-opz firmware rename-test [--cross-dir] [--port P] [--dry-run] [--out DIR]
+opz firmware rename-test [--port P] [--dry-run] [--out DIR]
 
   The engines on an OP-Z that aren't official (the reference unit's system/content/engines/) or zoon's, in
   system/content/ (which a factory reset copies back to user/) and user/, and their removal.
@@ -93,28 +83,10 @@ opz firmware rename-test [--cross-dir] [--port P] [--dry-run] [--out DIR]
                saves them in backups/, then renames each staged file over its plugs.json (0x37) and deletes the
                unofficial engine files and the inbox copies (0x29), each step confirmed by the listing.
                --experimental until rename-test has proven both commands on a unit
-  stage --test, rename-test [--cross-dir]
-               stage two test files (normal mode), then rename one over the other (or with --cross-dir, move
-               user/settings/zoon-test-a.txt to /yaffs2/zoon-test-root.txt), read it back and delete all test files
+  stage --test, rename-test
+               stage two test files (normal mode), then rename one over the other, read it back and delete both
                (update mode): the hardware proof of 0x37 and 0x29, on those files only
   --midi NAME  part of the OP-Z's MIDI port names (default OP-Z)`;
-
-const CFW_USAGE = `opz firmware cfw build [profile] [--base FILE] [--out DIR] [--toolchain DIR] [--no-canary] [--force]
-opz firmware cfw test [--toolchain DIR]
-opz firmware cfw verify <build folder>
-opz firmware cfw stage <build folder> [--midi NAME]
-opz firmware cfw flash <build folder> --experimental [--allow-patched-base] [--serial S] [--port P] [--dry-run] [--out DIR]
-
-  Patch-based custom firmware for OS 1.2.45 (bootloader in SPI flash is never modified).
-
-  build    compiles dev/cfw/ (when needed) and applies verified patches to your stock os.ldr into
-           dev/dump/1.2.45/cfw/<profile>/. Profiles: ${CFW_PROFILES.join(", ")} (default: full)
-  test     compiles and runs the dev/cfw Blackfin unit test suite in bfin-elf-run
-  verify   checks LDR block checksums and os.crc32 of a built CFW folder
-  stage    normal mode (USB MIDI): uploads patched os.ldr and os.crc32 to settings/zoon-cfw-os.{ldr,crc32},
-           confirmed by the skip probe
-  flash    update mode (hold SCREEN): backs up current /yaffs2/os.{ldr,crc32}, verifies staged files by SHA-256
-           read-back, atomically renames them into /yaffs2/ with 0x37, verifies read-back, and cleans up inbox copies`;
 
 const FRAMES_USAGE = `opz firmware frames
 
@@ -124,7 +96,7 @@ const USAGE = `usage: opz firmware <subcommand> [options]
 
 Backs up your own OP-Z firmware into dev/dump/ (git-ignored): decrypt your .zfw update package, or read
 the installed OS off the unit. Everything written there is teenage engineering's code: keep it on this computer,
-never commit or share it. zoon ships no key. Only stage, clean, rename-test and cfw write to the OP-Z.
+never commit or share it. zoon ships no key. Only stage, clean and rename-test write to the OP-Z.
 
 subcommands:
   decrypt   decrypt and check your own .zfw update package, offline, with your own key
@@ -138,7 +110,6 @@ subcommands:
   stage     put a plan's edited plugs.json files on the unit (normal mode)
   clean     remove the unofficial engines (update mode, experimental)
   rename-test  prove the console's rename and delete on two test files (after stage --test)
-  cfw       build, simulate, stage and flash OS 1.2.45 custom firmware patches (bootloader untouched)
   help <subcommand>
 
 ${DECRYPT_USAGE}
@@ -148,8 +119,6 @@ ${READ_USAGE}
 ${CONSOLE_USAGE}
 
 ${ENGINES_USAGE}
-
-${CFW_USAGE}
 
 ${FRAMES_USAGE}`;
 
@@ -309,83 +278,9 @@ const SUBCOMMANDS: Record<string, Subcommand> = {
   "rename-test": {
     usage: ENGINES_USAGE,
     run: async (args, ctx) => {
-      const { values, positionals } = parse(args, {
-        ...consoleOptions,
-        "cross-dir": { type: "boolean", default: false },
-      });
+      const { values, positionals } = parse(args, consoleOptions);
       noPositionals(positionals, "rename-test");
-      return values["cross-dir"] === true
-        ? cmdCrossDirRenameTest(consoleArgs(values), ctx)
-        : cmdRenameTest(consoleArgs(values), ctx);
-    },
-  },
-  cfw: {
-    usage: CFW_USAGE,
-    run: async (args, ctx) => {
-      const [action, ...rest] = args;
-      if (!action || action === "--help" || action === "-h" || action === "help") {
-        ctx.io.out(CFW_USAGE);
-        return action ? 0 : 2;
-      }
-      if (action === "build") {
-        const { values, positionals } = parse(rest, {
-          base: { type: "string" },
-          out: { type: "string" },
-          toolchain: { type: "string" },
-          "no-canary": { type: "boolean", default: false },
-          force: { type: "boolean", default: false },
-        });
-        if (positionals.length > 1) throw new UsageError("cfw build takes at most one profile name");
-        return cmdCfwBuild(
-          {
-            profile: parseProfile(positionals[0]),
-            base: typeof values.base === "string" ? values.base : undefined,
-            out: typeof values.out === "string" ? values.out : undefined,
-            toolchain: typeof values.toolchain === "string" ? values.toolchain : undefined,
-            noCanary: values["no-canary"] === true,
-            force: values.force === true,
-          },
-          ctx,
-        );
-      }
-      if (action === "test") {
-        const { values, positionals } = parse(rest, { toolchain: { type: "string" } });
-        noPositionals(positionals, "cfw test");
-        return cmdCfwTest({ toolchain: typeof values.toolchain === "string" ? values.toolchain : undefined }, ctx);
-      }
-      if (action === "verify") {
-        const { positionals } = parse(rest, {});
-        if (positionals.length !== 1) throw new UsageError("cfw verify takes one build folder");
-        return cmdCfwVerify(positionals[0]!, ctx);
-      }
-      if (action === "stage") {
-        const { values, positionals } = parse(rest, { midi: { type: "string" } });
-        if (positionals.length !== 1) throw new UsageError("cfw stage takes one build folder");
-        return cmdCfwStage(
-          { buildDir: positionals[0]!, match: typeof values.midi === "string" ? values.midi : undefined },
-          ctx,
-        );
-      }
-      if (action === "flash") {
-        const { values, positionals } = parse(rest, {
-          ...consoleOptions,
-          experimental: { type: "boolean", default: false },
-          "allow-patched-base": { type: "boolean", default: false },
-          serial: { type: "string" },
-        });
-        if (positionals.length !== 1) throw new UsageError("cfw flash takes one build folder");
-        return cmdCfwFlash(
-          {
-            ...consoleArgs(values),
-            buildDir: positionals[0]!,
-            experimental: values.experimental === true,
-            allowPatchedBase: values["allow-patched-base"] === true,
-            serial: typeof values.serial === "string" ? values.serial : undefined,
-          },
-          ctx,
-        );
-      }
-      throw new UsageError(`unknown cfw action "${action}" (expected: build, test, verify, stage, flash)`);
+      return cmdRenameTest(consoleArgs(values), ctx);
     },
   },
   frames: {

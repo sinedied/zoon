@@ -178,13 +178,6 @@ export const STAGED_UPLOADS = Object.freeze({
 } as const);
 /** The rename test's two files, as upload paths. */
 export const TEST_UPLOADS = Object.freeze({ a: "settings/zoon-test-a.txt", b: "settings/zoon-test-b.txt" } as const);
-/** Cross-directory rename test target at the /yaffs2/ root (proves user/settings -> /yaffs2/ before flashing OS). */
-export const TEST_ROOT_TARGET = "zoon-test-root.txt";
-/** Where the file service stages a patched OS and its CRC-32 (normal mode), below /yaffs2/user/. */
-export const CFW_UPLOADS = Object.freeze({
-  ldr: "settings/zoon-cfw-os.ldr",
-  crc32: "settings/zoon-cfw-os.crc32",
-} as const);
 
 /** An upload path's file below /yaffs2/, and the copy the file service leaves in the inbox. */
 export function uploadedNames(upload: string): { file: string; inbox: string } {
@@ -195,13 +188,10 @@ export function uploadedNames(upload: string): { file: string; inbox: string } {
 export const ENGINE_FOLDERS = Object.freeze(["system/content/engines", "user/engines", "user/inbox/engines"] as const);
 const ENGINE_FILE = /^(system\/content\/engines|user\/engines|user\/inbox\/engines)\/([a-z0-9_][a-z0-9_-]*)\.engine$/;
 
-/** The file names 0x29 may delete besides engine files: staged registries, CFW staged files, and test files. */
-const STAGED_FILES: ReadonlySet<string> = new Set([
-  ...[...Object.values(STAGED_UPLOADS), ...Object.values(TEST_UPLOADS), ...Object.values(CFW_UPLOADS)].flatMap((u) =>
-    Object.values(uploadedNames(u)),
-  ),
-  TEST_ROOT_TARGET,
-]);
+/** The file names 0x29 may delete besides engine files: the staged registries and the rename test's files. */
+const STAGED_FILES: ReadonlySet<string> = new Set(
+  [...Object.values(STAGED_UPLOADS), ...Object.values(TEST_UPLOADS)].flatMap((u) => Object.values(uploadedNames(u))),
+);
 
 /** Why /yaffs2/<name> may not be deleted, or null when it may. */
 export function checkDeleteName(name: string): string | null {
@@ -214,26 +204,17 @@ export function checkDeleteName(name: string): string | null {
   return null;
 }
 
-/** The renames 0x37 may make: staged registries, rename tests, or staged CFW os.ldr/os.crc32 into /yaffs2/. */
+/** The renames 0x37 may make: a staged registry into place, or the rename test's file over its other file. */
 const RENAMES: ReadonlyMap<string, string> = new Map([
   ...REGISTRIES.map((r) => [uploadedNames(STAGED_UPLOADS[r]).file, PLUGS_FILES[r]] as const),
   [uploadedNames(TEST_UPLOADS.a).file, uploadedNames(TEST_UPLOADS.b).file],
-  [uploadedNames(TEST_UPLOADS.a).file, TEST_ROOT_TARGET],
-  [uploadedNames(CFW_UPLOADS.ldr).file, "os.ldr"],
-  [uploadedNames(CFW_UPLOADS.crc32).file, "os.crc32"],
 ]);
 
 /** Why /yaffs2/<from> may not be renamed to /yaffs2/<to>, or null when it may. */
 export function checkRename(from: string, to: string): string | null {
   const why = checkReadName(from) ?? checkReadName(to);
   if (why) return why;
-  if (
-    from === uploadedNames(TEST_UPLOADS.a).file &&
-    (to === uploadedNames(TEST_UPLOADS.b).file || to === TEST_ROOT_TARGET)
-  ) {
-    return null;
-  }
-  return RENAMES.get(from) === to ? null : `${from} -> ${to} is not one of the allowed renames`;
+  return RENAMES.get(from) === to ? null : `${from} -> ${to} is not one of the cleanup's renames`;
 }
 
 function zeroEnded(...names: string[]): Uint8Array {
