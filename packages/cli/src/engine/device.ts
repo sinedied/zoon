@@ -13,6 +13,7 @@ import {
   verifyEngine,
 } from "@zoon/core";
 import type { EngineDir } from "./engine-dir.ts";
+import { hangTraps } from "./static-checks.ts";
 import type { Toolchain } from "./toolchain.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { paths, runOrThrow } from "./util.ts";
@@ -59,8 +60,9 @@ export const DEFINE_RE = /^[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_-]+)?$/;
  * installs, so a variant (another slot, `--define`, the C references) never reaches an OP-Z by mistake. */
 export const benchBuildDir = (e: EngineDir) => join(e.build, "bench", "engine");
 
-/** Compile, link into the slot window, pack and verify. `slot` overrides plug.json (templates); `defines` are passed
- * to the compiler as -D (diagnostic builds); `outDir` (default `build/`, what the dev app installs) gets the files. */
+/** Compile, link into the slot window, pack, verify and look for the hang trap. `slot` overrides plug.json
+ * (templates); `defines` are passed to the compiler as -D (diagnostic builds); `outDir` (default `build/`, what the dev
+ * app installs) gets the files. */
 export function deviceBuild(
   e: EngineDir,
   tc: Toolchain,
@@ -111,11 +113,15 @@ export function deviceBuild(
     ],
     `bfin-elf-gcc (${e.name})`,
   );
-  writeFileSync(out("lst"), runOrThrow(tc.objdump, ["-d", "-t", out("elf")], "bfin-elf-objdump"));
+  const listing = runOrThrow(tc.objdump, ["-d", "-t", out("elf")], "bfin-elf-objdump");
+  writeFileSync(out("lst"), listing);
 
   const elf = parseElf32(new Uint8Array(readFileSync(out("elf"))));
   const bytes = packBlocks(blocksFromElf(elf));
-  const report = verifyEngine(bytes, { slot, kind: e.kind });
+  const verified = verifyEngine(bytes, { slot, kind: e.kind });
+  /* the hang trap fails the build: no .engine to install (dev/docs/engines.md rule 11) */
+  const traps = hangTraps(listing, window).map((f) => `hang trap in ${f.function} ${f.detail}`);
+  const report = traps.length ? { ...verified, ok: false, errors: [...verified.errors, ...traps] } : verified;
   const size = (name: string) =>
     elf.sections.filter((s) => s.name === name || s.name.startsWith(`${name}.`)).reduce((n, s) => n + s.size, 0);
   const sizes = {

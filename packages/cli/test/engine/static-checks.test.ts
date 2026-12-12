@@ -3,7 +3,7 @@ import { POOL_WRITE_MAX, poolLine, poolWriteOver } from "../../src/commands/cycl
 import { crashCases, cycleCases, notePitch, paramWord } from "../../src/engine/cases.ts";
 import { DEFINE_RE } from "../../src/engine/device.ts";
 import type { PoolTraffic } from "../../src/engine/sim.ts";
-import { parseListing, staticChecks } from "../../src/engine/static-checks.ts";
+import { HANG_TRAP_MAX, hangTraps, parseListing, staticChecks } from "../../src/engine/static-checks.ts";
 
 const listing = `
 build/x.elf:     file format elf32-bfin
@@ -46,6 +46,59 @@ describe("static checks", () => {
     expect(r.divisions).toEqual({ helper: ["__divsi3"] });
     expect(r.findings.find((f) => f.check === "instruction")?.function).toBe("onNoteOn");
     expect(r.findings.find((f) => f.check === "L register")?.level).toBe("warning");
+  });
+});
+
+/** A function's listing: `pre`, then a hardware loop over `loop`, then RTS, 4 bytes an instruction. */
+function loopListing(pre: string[], loop: string[]): string {
+  const base = 0x81b58000;
+  const hex = (k: number) => (base + 4 * k).toString(16);
+  const start = pre.length + 1;
+  const insns = [
+    ...pre,
+    `LSETUP(0x${hex(start)} <_f+0x${(4 * start).toString(16)}>, 0x${hex(start + loop.length - 1)} <_f>) LC1 = P1;`,
+    ...loop,
+    "RTS;",
+  ];
+  return [`${base.toString(16)} <_f>:`, ...insns.map((x, k) => `${hex(k)}:\t00 00 00 00 \t${x}`)].join("\n");
+}
+
+describe("hang trap", () => {
+  const slot7 = { base: 0x81b57000, size: 0xc800 };
+  const stackStore = ["P3 = SP;", "P3 += 0xc;"];
+  // nioh v12's 3-bit levels: a table in the slot scaled into a local array
+  const levels = ["R0.L = W[I2++];", "R0 = R0.L * R6.L;", "R0 >>>= 0x11;", "W[P3++] = R0;"];
+  const table = ["I2.H = 0x81b6;", "I2.L = 0x377c;"];
+
+  it("finds a short table loop with a multiply that ends on a store to the stack", () => {
+    const f = hangTraps(loopListing([...table, ...stackStore], levels), slot7);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ level: "error", check: "hang trap", function: "f" });
+  });
+
+  it("follows a table's base through an index, to a pointer argument", () => {
+    // fuse v11's fx_point: P2 = the table + an index, P5 = the caller's array
+    const pre = ["P1.H = 0x81b6;", "P1.L = 0x5604;", "P2 = P1 + (P2 << 0x2);", "P5 = P0;", "P1 = 0x6 (X);"];
+    const loop = ["R2 = W[P2++] (X);", "R0 = W[P2 + 0xa] (X);", "R0 = R0 - R2;", "R0 *= R1;", "[P5++] = R0;"];
+    expect(hangTraps(loopListing(pre, loop), slot7)).toHaveLength(1);
+  });
+
+  it("leaves the loops that play: stores in parallel, into the slot, from the stack, long ones", () => {
+    const parallel = [
+      "R2 = (A0 = R0.H * R6.L) || R1 = [I1++] || R0 = [I2++];",
+      "R6 = R6 + R2 (S) || [I3++] = R6 || NOP;",
+    ];
+    const intoSlot = ["P3.H = 0x81b6;", "P3.L = 0x3c70;"];
+    const fromStack = ["R0 = W[P3--] (X);", "R0 = R0.L * R0.L;", "R0 >>= 0x10;", "W[P3] = R0;"];
+    const long = [...Array(HANG_TRAP_MAX - levels.length + 1).fill("R1 = R1 + R1;"), ...levels];
+    for (const [pre, loop] of [
+      [[...table, "I3 = R0;"], parallel],
+      [[...table, ...intoSlot], levels],
+      [stackStore, fromStack],
+      [[...table, ...stackStore], long],
+      [[...table, ...stackStore], levels.filter((x) => !x.includes("*"))],
+    ])
+      expect(hangTraps(loopListing(pre!, loop!), slot7), loop!.join(" ")).toEqual([]);
   });
 });
 

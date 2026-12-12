@@ -1,7 +1,7 @@
 /**
  * Static checks of an engine's device build (`bfin-elf-objdump -d`): instructions an engine must never run, writes
- * to the circular-addressing L registers, library division calls, and the worst-case stack per entry point from the
- * call graph.
+ * to the circular-addressing L registers, library division calls, the worst-case stack per entry point from the
+ * call graph, and the hang trap (hangTraps).
  */
 
 import type { Finding } from "./bench.ts";
@@ -195,4 +195,97 @@ export function staticChecks(listing: string): StaticReport {
       detail: "recursive: the stack bound does not hold",
     });
   return { stack, callbacks: Object.keys(stack).filter((e) => reachesCallback.get(e)), divisions, findings };
+}
+
+/** The longest hardware loop hangTraps looks at, in instructions (the ones that hung the OP-Z had 4 to 8). */
+export const HANG_TRAP_MAX = 16;
+
+const PTR = "(?:P[0-5]|I[0-3]|FP|SP)";
+const STORE_RE = new RegExp(`^[BW]?\\[\\s*(?:--)?\\s*(${PTR})\\b[^\\]]*\\]\\s*=`);
+const ACCESS_RE = new RegExp(`\\[\\s*(?:--)?\\s*(${PTR})\\b[^\\]]*\\]`, "g");
+const LSETUP_RE = /\bLSETUP\s*\(0x([0-9a-f]+)[^,]*,\s*0x([0-9a-f]+)/;
+
+const parts = (insn: string) => insn.split("||").map((p) => p.trim().replace(/;$/, "").trim());
+
+/**
+ * Where a pointer register points at instruction i of a function, traced back through it (control flow ignored):
+ * `X.H = 0x…` inside the slot's window is the slot, SP the stack, a sum of pointers (a base plus an index) the slot if
+ * any of them is, else the stack if any is; a pointer loaded from memory or made from data is "other".
+ */
+function pointerOrigin(
+  insns: Array<[number, string]>,
+  i: number,
+  reg: string,
+  inSlot: (hi: number) => boolean,
+  depth = 0,
+): "slot" | "stack" | "other" {
+  if (reg === "SP") return "stack";
+  if (depth > 8) return "other";
+  const high = new RegExp(`^${reg}\\.H\\s*=\\s*0x([0-9a-f]+)\\b`);
+  const half = new RegExp(`^${reg}\\.[LH]\\s*=`);
+  const def = new RegExp(`^${reg}\\s*(=|\\+=|-=)\\s*(.*)$`);
+  for (let j = i - 1; j >= 0; j--) {
+    for (const p of parts(insns[j]![1]).reverse()) {
+      const h = high.exec(p);
+      if (h) return inSlot(Number.parseInt(h[1]!, 16)) ? "slot" : "other";
+      if (half.test(p)) continue;
+      const m = def.exec(p);
+      if (!m) continue;
+      if (m[2]!.includes("[")) return "other";
+      const srcs = new Set(m[2]!.match(new RegExp(`\\b${PTR}\\b`, "g")) ?? []);
+      if (m[1] !== "=") srcs.add(reg);
+      const from = [...srcs].map((s) => pointerOrigin(insns, j, s, inSlot, depth + 1));
+      return from.includes("slot") ? "slot" : from.includes("stack") ? "stack" : "other";
+    }
+  }
+  return "other";
+}
+
+/**
+ * The hang trap: a short hardware loop (up to HANG_TRAP_MAX instructions) with a multiply, a load from the engine's
+ * slot (its tables and statics, in cached external memory) and, as its last instruction, a store alone in it to
+ * memory outside the slot (the stack, a pointer argument, the voice state). In C, a per-block or per-note loop that
+ * fills a small local array from the engine's own tables with a multiply. `fuse` v6–v11 (`fx_point`) and `nioh`
+ * v7–v12 (the 3-bit levels) hung the OP-Z on it, each cured by writing the loop out (dev/docs/engines.md rule 11).
+ */
+export function hangTraps(listing: string, window: { base: number; size: number }): Finding[] {
+  const lo = window.base >>> 16;
+  const hi = (window.base + window.size - 1) >>> 16;
+  const inSlot = (h: number) => h >= lo && h <= hi;
+  const findings: Finding[] = [];
+  for (const [fn, insns] of parseListing(listing)) {
+    const at = new Map(insns.map(([a], k) => [a, k]));
+    for (const [addr, insn] of insns) {
+      const m = LSETUP_RE.exec(insn);
+      if (!m) continue;
+      const i0 = at.get(Number.parseInt(m[1]!, 16));
+      const i1 = at.get(Number.parseInt(m[2]!, 16));
+      if (i0 === undefined || i1 === undefined || i1 < i0 || i1 - i0 + 1 > HANG_TRAP_MAX) continue;
+      const body = insns.slice(i0, i1 + 1);
+      if (!body.some(([, x]) => x.includes("*"))) continue;
+      const last = parts(body[body.length - 1]![1]);
+      const store = last.length === 1 ? STORE_RE.exec(last[0]!) : null;
+      if (!store || pointerOrigin(insns, i1, store[1]!, inSlot) === "slot") continue;
+      const loads = body.some(([, x], k) =>
+        parts(x).some(
+          (p) =>
+            !STORE_RE.test(p) &&
+            [...p.matchAll(ACCESS_RE)].some((a) => pointerOrigin(insns, i0 + k, a[1]!, inSlot) === "slot"),
+        ),
+      );
+      if (!loads) continue;
+      findings.push({
+        level: "error",
+        check: "hang trap",
+        function: fn,
+        case: "",
+        detail:
+          `0x${addr.toString(16)}: a hardware loop of ${body.length} instructions loads the engine's own tables or ` +
+          "statics, multiplies and ends on a store to the stack or another pointer, the shape that hung the OP-Z " +
+          "(fuse v6–v11, nioh v7–v12). Write the loop out, or compute each value where it's read " +
+          `(dev/docs/engines.md rule 11): ${body.map(([, x]) => x.replace(/;$/, "")).join(" ; ")}`,
+      });
+    }
+  }
+  return findings;
 }
