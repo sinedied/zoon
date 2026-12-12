@@ -124,7 +124,7 @@ Writing it runs `PlugManager::importPatch` [code, app + device]:
   "tracks": []}]}
 ```
 
-1. `auto_import[]`: needs `plug.id` + `plug.version`, **skipped unless the version is higher** than installed (or new). Registers the engine (`(memoryslot << 8) | version`, one byte each: an engine already registered under that path gets the new slot and version, `0x800ff348`, used from the next restart), imports the plug with presets, then for each **zero-based** track in `tracks`: the **first free slot** of 10, unless the plug is already on that track. Full track → not assigned ("No free slots"). zoon sends `tracks: []` and places the plug with the slot map.
+1. `auto_import[]`: needs `plug.id` + `plug.version`, **skipped unless the version is higher** than installed (or new). Registers the engine (`(memoryslot << 8) | version`, one byte each: an engine already registered under that path gets the new slot and version, `0x800ff348`, used from the next restart [proven 2026-12-12, `buffer` v18]), imports the plug with presets, then for each **zero-based** track in `tracks`: the **first free slot** of 10, unless the plug is already on that track. Full track → not assigned ("No free slots"). zoon sends `tracks: []` and places the plug with the slot map.
 2. Top-level `engines[]`: engine definitions.
 3. `loadRequestedEngines`: loads **new** engine paths only.
 4. Top-level `plugs[]`: imported with **no version check**, no track assignment. `engine`, `samples`, `flags`, `version` are overwritten from the entry, so repeat the installed values (presets-only refresh). zoon also registers TE's downloadable packs this way, the `.aif` earlier in the same job ([content.md § Samples](content.md#samples)).
