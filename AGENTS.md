@@ -10,6 +10,7 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | `packages/core/` | `@zoon/core`: SysEx file service, StateSync, file formats, sample packs (`samples/`), plans, backup zip, fake OP-Z; `play/`: the OP-Z's keys, knobs, parameter bytes and layout the lab and the app's player share. `firmware/`: the update-mode console (its frame whitelist, `ConsoleDevice`, the full dump and its zip, the engine check and cleanup) the CLI and the recovery page share. Shared by app, lab, recovery and CLI; no DOM |
 | `packages/cli/` | `opz` dev CLI (TS, run with Node type stripping): engines, the OP-Z's live log (`opz log`), firmware dumps and the unofficial-engine check and cleanup (`opz firmware check\|stage\|clean`) |
 | `packages/cfw/` | `@zoon/cfw` (standalone experimental CFW package and `npm run cfw` CLI, kept separate from `@zoon/core`, `@zoon/cli` and the web app): OS 1.2.45 LDR patcher, CFW-only console whitelist (`os.ldr`/`os.crc32` renames) and keyless stage/flash workflow |
+| `packages/emu/` | `@zoon/emu` (end-to-end Blackfin+ OP-Z OS 1.2.45 firmware emulator and interactive Web UI, `npm run emu` at `http://localhost:5196`): boots your own stock or CFW `os.ldr` against a disposable `/yaffs2/` copy with all 51 keys, 4 dials, 53 live RGBW+blink LEDs, WebAudio streaming + WAV bounce, live RAM inspector and a virtual update-mode console for testing `@zoon/cfw` flashes offline |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial), saved as one .zip, and the engines tab (the check and cleanup of unofficial engines, local builds only for now). Built into the app's `dist/recovery/`, served at `/recovery/`, linked from nowhere |
 | `dev/` | The developer guide, [dev/README.md](dev/README.md): setup, layout, the engine flow, firmware. The root `README.md` is user-facing: dev content goes here |
@@ -30,6 +31,9 @@ npm install
 npm run dev            # app dev server, http://localhost:5190
 npm run lab            # engine lab, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
 npm run recovery       # recovery page, http://localhost:5194
+npm run emu:build      # build native Blackfin+ OP-Z firmware emulator (packages/emu/native/build/opz-emu)
+npm run emu            # OP-Z firmware emulator Web UI, http://localhost:5196
+npm run emu:cfw -- help # virtual update-mode CFW flash/restore CLI against the emulator
 npm test               # all unit tests (vitest)
 npm run lint           # biome
 npm run typecheck
@@ -40,7 +44,7 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `cfw`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `cfw`, `emu`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
 - **No hard wraps in Markdown:** one line per paragraph or list item. Editors and GitHub wrap it.
@@ -50,7 +54,7 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 
 - **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
-- **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`) and one recovery (`npm run recovery`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page); if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All three run `vite --configLoader runner`, so their server-side plugins' `@zoon/core` is a config dependency: an edit to `packages/core` restarts the server with the new code (Vite's default loader kept the core it started with).
+- **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`), one recovery (`npm run recovery`) and one emulator (`npm run emu`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page, `5196` for the emulator): if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All four run `vite --configLoader runner`, so their server-side plugins' workspace packages are config dependencies: an edit to `packages/core` or `packages/cfw` restarts the server with the new code.
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
 
 ## Hard rules

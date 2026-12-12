@@ -13,6 +13,7 @@
     "packages/core",
     "packages/cli",
     "packages/cfw",
+    "packages/emu",
     "packages/lab",
     "packages/app",
     "packages/recovery"
@@ -20,6 +21,9 @@
   "scripts": {
     "dev": "npm run dev -w packages/app",
     "lab": "npm run dev -w packages/lab",
+    "emu": "npm run dev -w packages/emu",
+    "emu:build": "npm run build:native -w packages/emu",
+    "emu:cfw": "node packages/emu/src/cli.ts",
     "recovery": "npm run dev -w packages/recovery",
     "build": "npm run build -w packages/app && npm run build -w packages/recovery",
     "test": "vitest run",
