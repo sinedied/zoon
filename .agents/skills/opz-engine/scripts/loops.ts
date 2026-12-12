@@ -3,8 +3,10 @@
 // Usage: node loops.ts <name|engines/name|dir>... (reads <dir>/build/<name>.elf: run `opz build` first).
 // Each hit names its function, the loop, the instruction (LB: the loop's last) and the stored-to register: confirm
 // in the source whether that register points into external memory (fix it) or L1 (in, out, the stack: fine).
-// It also lists every hardware loop with a 32-bit multiply (`R0 *= R1`): fuse v6–v11 hung the OP-Z until v12 wrote out
-// two seven-instruction ones run every block. Write out the short ones a render runs every block (cause unknown).
+// It also lists every hardware loop with a multiply (`R0 *= R1`, `R0 = R0.L * R1.L`, the accumulators): the hang trap,
+// a short one that loads the engine's own tables and ends on a store to the stack or another pointer, hung the OP-Z
+// with fuse v6–v11 and nioh v7–v12 (dev/docs/engines.md rule 11). `opz build` fails on that shape: the list is for
+// review (a short loop with a multiply run every block is the first suspect of a hang).
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -65,7 +67,7 @@ function scan(arg: string): number {
     const i0 = at.get(Number.parseInt(m[1], 16));
     const i1 = at.get(Number.parseInt(m[2], 16));
     if (i0 === undefined || i1 === undefined) continue;
-    const mul = rows.slice(i0, i1 + 1).filter((x) => /\bR[0-7]\s*\*=\s*R[0-7]\b/.test(x.text)).length;
+    const mul = rows.slice(i0, i1 + 1).filter((x) => x.text.includes("*")).length;
     if (mul) mults.push(`  ${r.fn} ${r.addr.toString(16)} ${m[3]}, ${i1 - i0 + 1} instructions, ${mul} multiply`);
     const found: string[] = [];
     for (let i = i0; i <= i1; i++) {
@@ -83,7 +85,7 @@ function scan(arg: string): number {
   }
   console.log(`${name}: ${hits ? `${hits} instruction(s) store beside another access in a hardware loop` : "none"}`);
   if (mults.length) {
-    console.log(`${name}: ${mults.length} hardware loop(s) with a 32-bit multiply`);
+    console.log(`${name}: ${mults.length} hardware loop(s) with a multiply`);
     for (const x of mults) console.log(x);
   }
   return 0;
