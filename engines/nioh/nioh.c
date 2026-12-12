@@ -49,7 +49,7 @@
  *
  * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
  * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays
- * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,180 of 51,200 bytes at version 12,
+ * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,168 of 51,200 bytes at version 13,
  * 25.3 KB of them the samples.
  *
  * CPU (`opz cycles`, measured on version 10's code; per sound, mean / worst block, at Release 255, the crunch drive,
@@ -64,7 +64,8 @@
  * at most. Version 11's hardening adds up to 1.4 a sample to a worst block (1.7 in the gate mode), the same bits
  * (2,275 of 2,275 `opz cycles --quick` hashes: every key, the dynamics, play modes and Attack 255). Version 12's
  * fixes add up to 1.3 more to a hit's first block (the rim 163 at the worst) and 2.1 to Attack's transient blocks
- * (built for size, to fit), 0.1-0.3 on average.
+ * (built for size, to fit), 0.1-0.3 on average. Version 13's 3-bit decoding (each level scaled where it's read, the
+ * same bits) adds up to 1.1 to the hats' and cymbals' worst blocks (121 at most).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -538,22 +539,22 @@ __attribute__((noinline)) static void smp_decode(const uint8_t *base, int32_t po
         uint32_t e = 127u - (b[0] & 127u), stop = (n | (SMP_BLOCK - 1u)) + 1u;
         int32_t sc = s_smp_mant[e & 7u] >> (e >> 3);
         if (stop > end) stop = end;
-        if (three) {   /* code j: bits 3j .. 3j + 2 (two bytes read: samples.h pads the data's end); the block's levels
-                        * scaled once */
-            int16_t lv[8];
+        if (three) {   /* code j: bits 3j .. 3j + 2 (two bytes read: samples.h pads the data's end); each level scaled
+                        * where it's read, as the 4-bit ones: a table of the block's 8 levels made first was a short
+                        * loop (a table load, a multiply, a stack store last: fuse's hang, dev/docs/open-questions.md
+                        * Q-buffer), the suspect of a hang on the cymbals' tails (v12) */
             uint32_t j = (n % SMP_BLOCK) * 3u;
-            for (int c = 0; c < 8; c++) lv[c] = (int16_t)(imul(s_smp_level3[c], sc) >> 16);
             b++;
             if (mix) {
                 for (; n < stop; n++, k++, j += 3u) {
-                    int32_t v = lv[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u];
+                    int32_t v = imul(s_smp_level3[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u], sc) >> 16;
                     s_dec[k] = (int16_t)((imul(s_dec[k], ca >> 16) + imul(v, cb >> 16)) >> 15);
                     ca += dca;
                     cb += dcb;
                 }
             } else {
                 for (; n < stop; n++, k++, j += 3u)
-                    s_dec[k] = lv[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u];
+                    s_dec[k] = (int16_t)(imul(s_smp_level3[((b[j >> 3] | ((uint32_t)b[(j >> 3) + 1] << 8)) >> (j & 7u)) & 7u], sc) >> 16);
             }
         } else if (mix) {
             for (; n < stop; n++, k++) {
