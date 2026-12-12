@@ -15,7 +15,7 @@ The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and 
 
 **One engine per slot, forever** [code]: every engine definition in `plugs.json` loads at boot, alphabetical by path, so of two engines in one slot the later path overwrites the earlier, whose function pointers then jump into foreign code. Removing a plug deletes the plug, not the engine file or its definition, and these orphan definitions still load at every boot ([known-bugs.md](../docs/known-bugs.md) KB-5).
 
-**Moving a released engine** (`buffer` v18, from slot 2 to 5): the same path re-imported with another `memoryslot` and both versions raised. The import overwrites the registration's slot and version in place [code `0x800ff348`], the running OS keeps the old code until a restart, and the next boot loads the engine in its new window. A build for the new slot under a registration still on the old one fails the loader's address check ("Bad address") rather than run anywhere [code]. Units that never update keep the old slot: it stays reserved (a `retired` row). [proven 2026-12-12: `buffer` v17 updated to v18 on a unit, the install's read-back showing slot 5, and it plays after the restart].
+**Moving a released engine** (`buffer` v18, from slot 2 to 5): the same path re-imported with another `memoryslot` and both versions raised. The import overwrites the registration's slot and version in place [code `0x800ff348`], the running OS keeps the old code until a restart, and the next boot loads the engine in its new window. A build for the new slot under a registration still on the old one fails the loader's address check ("Bad address") rather than run anywhere [code]. The old slot needs no reservation: on a unit that never updated, the install check refuses another engine there until it does (`slotClash`). Slot 2 is free again, under `dxfm`'s rule ([§ TE's unreleased engines](#tes-unreleased-engines)). [proven 2026-12-12: `buffer` v17 updated to v18 on a unit, the install's read-back showing slot 5, and it plays after the restart].
 
 ## Slots that are never ours
 
@@ -72,7 +72,6 @@ One row per reserved zoon engine identity, added by `opz new` in the same change
 | 14 | 10 KB | `fuse` | 62912 | synth | released |
 | 12 | 10 KB | `shon` | 62913 | synth | scaffolded |
 | 11 | 10 KB | `space` | 62914 | fx | released |
-| 2 | 50 KB | `buffer` | — | fx | retired: buffer's slot until v17, still registered on units that never updated |
 | 5 | 50 KB | `buffer` | 62916 | fx | released (from v18) |
 | 87 | 5 KB | `push` | 62904 | fx | released |
 | 7 | 50 KB | `nioh` | 62905 | drum | released |
