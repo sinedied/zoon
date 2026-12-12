@@ -9,7 +9,10 @@ import "./rec-engines.ts";
 
 type Tool = "dump" | "engines";
 
-const toolOf = (hash: string): Tool => (hash === "#engines" ? "engines" : "dump");
+/** The engines tab is local only for now: the dev server and local builds, never the published page (built in CI). */
+export const ENGINES_TOOL = __APP_DEV__;
+
+const toolOf = (hash: string): Tool => (ENGINES_TOOL && hash === "#engines" ? "engines" : "dump");
 
 const LINK_LABEL: Record<LinkState, string> = {
   away: "not connected",
@@ -173,7 +176,7 @@ export class RecApp extends LitElement {
           </a>
           <nav aria-label="tools">
             <a href="#" aria-current=${current("dump") ?? nothing}>full dump</a
-            ><a href="#engines" aria-current=${current("engines") ?? nothing}>engines</a>
+            >${ENGINES_TOOL ? html`<a href="#engines" aria-current=${current("engines") ?? nothing}>engines</a>` : nothing}
           </nav>
           <span class="status" data-s=${link} role="status" title=${label} aria-label=${label}><i></i></span>
         </div>

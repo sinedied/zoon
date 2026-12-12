@@ -1,6 +1,6 @@
 # zoon recovery
 
-A page of the web app for when something goes wrong: a full dump of an OP-Z in update mode, saved as one .zip, and the engines tab (`#engines`), which finds the engines that are neither teenage engineering's nor zoon's and removes them as a last resort. Same stack and design language as the app (Vite + Lit + TS, [DESIGN.md](../app/DESIGN.md#recovery-page)). Built into the app's `dist/recovery/index.html`, so the Pages deploy serves it at `/recovery/`. Only zoon's unknown-engines message and the app's about page point at it.
+A page of the web app for when something goes wrong: a full dump of an OP-Z in update mode, saved as one .zip, and the engines tab (`#engines`, local only for now), which finds the engines that are neither teenage engineering's nor zoon's and removes them as a last resort. Same stack and design language as the app (Vite + Lit + TS, [DESIGN.md](../app/DESIGN.md#recovery-page)). Built into the app's `dist/recovery/index.html`, so the Pages deploy serves it at `/recovery/`, linked from nowhere.
 
 ```bash
 npm run recovery       # http://localhost:5194
@@ -16,6 +16,8 @@ It needs Web Serial (Chrome or Edge) for the update-mode console. Elsewhere the 
 3. **The zip** (`dump-zip.ts`), in one folder named like it (`opz-dump-2026-12-11-1423/`): `version.txt`, `version-2.txt`, `serial.txt` (the bootloader's answers), `stats-before.txt`, `listing.txt`, `files/` (the `/yaffs2/` tree), `reread/`, `stats-after.txt`, `log.txt` (every frame sent, what came back) and `dump.json` (the checks, every file's size, CRC-32 and SHA-256, the names skipped, where it stopped). A dump that stopped can be saved as it is, or **retry**: the same port again (no chooser, unless the OP-Z came back as a new device), the listing and every file read kept, the statistics read again (they count from power-on), then on from the file it stopped on.
 
 ## The engines tab
+
+Local only for now: `ENGINES_TOOL` in [src/components/rec-app.ts](src/components/rec-app.ts) (`__APP_DEV__`) shows it on the dev server and in local builds. The published page, built in CI, has no engines tab, and `#engines` opens the full dump.
 
 Core's engine check and cleanup ([firmware.md § engine cleanup](../../dev/docs/firmware.md#the-engine-check-and-cleanup)), the same as `opz firmware check | stage | clean`:
 

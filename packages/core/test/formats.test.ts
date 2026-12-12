@@ -178,8 +178,7 @@ describe("settings", () => {
     expect(unknownEnginesProblem(many)).toBe(
       "This OP-Z has engines zoon doesn't know (dub, odd, ep and 1 more), from another tool. Their memory slots can " +
         "clash with zoon's and leave it unusable, so zoon won't change this OP-Z. Back it up, then factory reset it " +
-        "before using zoon. If they're still there after the reset, the engines tab of zoon's recovery page " +
-        "(/recovery/) finds and removes them.",
+        "before using zoon.",
     );
   });
 

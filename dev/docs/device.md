@@ -100,7 +100,7 @@ Go down only as far as needed. Report crashes with the engine, track, action and
 | One note stops | CPU overload killer (`cpu overload: kill notes` in `system.log`), not a crash |
 | A track is silent after an install | Pick another sound in that slot (track + black key), then restore the slot map |
 | Content mode will not mount | A plug's `samples` names a pack that isn't installed: check every plug's `samples` field ([golden rule](README.md#never) Never 4) |
-| zoon refuses an OP-Z with engines it doesn't know, even after a factory reset | They sit in `system/content/`, which the reset copies back: the recovery page's engines tab (or `opz firmware check`) finds them and its cleanup removes them ([firmware.md § engine cleanup](firmware.md#the-engine-check-and-cleanup)) |
+| zoon refuses an OP-Z with engines it doesn't know, even after a factory reset | They sit in `system/content/`, which the reset copies back: the recovery page's engines tab (local builds only for now) or `opz firmware check` finds them and its cleanup removes them ([firmware.md § engine cleanup](firmware.md#the-engine-check-and-cleanup)) |
 
 | Crash in | Normal mode reachable | Content mode | Update mode |
 |---|---|---|---|
