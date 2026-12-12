@@ -40,6 +40,8 @@ Some units carry engines of teenage engineering's that no release has: registere
 
 **Avoid these slots when another one is free.** They come last in zoon's allocation order, and `opz new` refuses one (or skips it when picking) for a name that sorts before the TE engine's (`sharedSlotProblem`).
 
+**zoon counts them as TE's** when registered in their own slot: they don't block a unit (`unknownEngines`), and the install, slot and restore checks (`slotClash`) let a zoon engine share one of these slots only when its path sorts after the TE engine's. zoon never uses their names (`TE_ENGINE_NAMES`, `swirl` included). The recovery page's engine check lists them as teenage engineering's and never removes them. Registered in another slot, the name is taken as another tool's engine.
+
 ## zoon's range
 
 Every proven slot not owned by teenage engineering, allocated top down in each class, the slots TE's unreleased engines share last. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.

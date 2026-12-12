@@ -52,7 +52,7 @@ The code enforces the [golden safety rules](../../dev/docs/README.md#golden-safe
 
 - Nothing unknown is sent: only the file service, a StateSync hello and the whitelisted text commands. In update mode, only the console's ping, version texts, serial number, statistics, listing and file reads, each frame checked byte for byte by `ConsoleDevice`.
 - Every write is checked before anything is sent (`*Problems`, plan problems) and checked on the device afterwards (read back, or the skip probe for projects and packs). The slot map is put back on a difference.
-- An OP-Z with an engine zoon doesn't know (`unknownEngines`) gets no install, slot change or restore. Backups still run.
+- An OP-Z with an engine zoon doesn't know (`unknownEngines`: neither TE's, shipped or unreleased in its own slot, nor zoon's) gets no install, slot change or restore. Backups still run.
 - User samples are never left in no slot without a warning, and disk restores write only the user's own samples.
 - TE engine names and slots, foreign plug ids, versions ≥ 128 and paths more than one folder deep are refused. The one TE plug zoon writes is a downloadable pack a restore needs (`installTePacks`), from the owner's own download of TE's file, checked by size and SHA-256. Only `projects/project01.opz` … `project10.opz` can be written, the open one last (the OP-Z reloads it at once: Q-39 in [open-questions.md](../../dev/docs/open-questions.md#retired-ids)).
 - `config/userPresets.dat` only gains records for zoon plugs it doesn't list yet, after strict checks.

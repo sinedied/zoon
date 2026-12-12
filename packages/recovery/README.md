@@ -19,7 +19,7 @@ It needs Web Serial (Chrome or Edge) for the update-mode console. Elsewhere the 
 
 Core's engine check and cleanup ([firmware.md § engine cleanup](../../dev/docs/firmware.md#the-engine-check-and-cleanup)), the same as `opz firmware check | stage | clean`:
 
-1. **check** (update mode, Web Serial, read-only): `engineCheck` reads the versions, the OS, the listing, both `plugs.json`, the slot maps and every engine file, and lists each engine (unofficial, zoon's, official with another build). When `system/content/` holds none, a factory reset (after a backup) is the safer fix. "save check .zip" keeps every file read, the report and the plan.
+1. **check** (update mode, Web Serial, read-only): `engineCheck` reads the versions, the OS, the listing, both `plugs.json`, the slot maps and every engine file, and lists each engine (unofficial, zoon's, official with another build or unreleased). When `system/content/` holds none, a factory reset (after a backup) is the safer fix. "save check .zip" keeps every file read, the report and the plan.
 2. **stage** (normal mode, Web MIDI with SysEx): `stageCleanup` puts the plan's two edited `plugs.json` on the OP-Z as `settings/zoon-clean-*.json`.
 3. **clean** (update mode again): `engineClean` checks the unit, the OS, the staged files and every file to delete against the plan, renames the staged files into place, deletes the unofficial engine files, and the page offers every file it changed as a .zip. It runs before H-U2 (the CLI's `clean` waits for it or `--experimental`): it is the recovery for units that need it now.
 
