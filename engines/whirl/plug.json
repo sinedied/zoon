@@ -1,0 +1,16 @@
+{
+  "name": "whirl",
+  "kind": "fx",
+  "summary": "A pitch-shifting, slowly turning ambience, after teenage engineering's unreleased Swirl.",
+  "memoryslot": 57,
+  "engine_version": 1,
+  "plug": {
+    "id": 62920,
+    "version": 1,
+    "name": "whirl",
+    "trackmask": 768,
+    "flags": 9,
+    "parameter_names": ["shift", "space"]
+  },
+  "presets": "presets.json"
+}

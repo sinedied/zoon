@@ -1,0 +1,10 @@
+# whirl: a saw through P1 from an octave down to an octave up, P2 at its middle, then P2 up while P1 holds the octave.
+steps 64
+tail 2.0
+track fx1
+input saw 110 0.4
+preset 0 128 0 0 255 0 0 0 128 0 128 200 255 128 100 255 0 0
+sweep p1 0 255 0 32
+sweep p2 128 255 32 64
+expect sound 0 64
+expect peak_below 0

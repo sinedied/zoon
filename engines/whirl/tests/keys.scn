@@ -1,0 +1,12 @@
+# whirl: keys on the FX track hold intervals over P1 at the centre: C4 (5 semitones down, Swirl's half size), A4 (+4),
+# C5 (+8), then F5, past the keys (ignored), and P1 again after the last release.
+steps 48
+tail 1.5
+track fx2
+input saw 220 0.4
+preset 128 180 0 0 255 0 0 0 128 0 128 200 255 128 100 255 0 0
+note 4 C4 8 100
+note 16 A4 6 100
+note 26 C5 6 100
+note 36 F5 4 100
+expect sound 0 48

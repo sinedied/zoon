@@ -33,6 +33,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `stage` | master fx | released | 98 steady, worst block 108 (a full-scale input and every tweak value included), 1.1 at P1 0 |
 | `vinyl` | master fx | released | 101 steady, worst block 116 (117 at the costliest tweak values; a full-scale input included), 1.2 at P1 0: up to 1 over the chorus's 116, within the 120 agreed |
 | `fume` | drum | in development | |
+| `whirl` | fx | in development | 577 steady, worst block 607: not optimised yet (budget 150, 200 at most) |
 
 ## Folder layout
 

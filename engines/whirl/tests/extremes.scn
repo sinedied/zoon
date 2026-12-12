@@ -1,0 +1,16 @@
+# whirl: every byte at 0, then 255, on a full-scale sweep; the pitch bend to both ends; pan and level moved.
+tempo 200
+steps 32
+tail 0.5
+track fx2
+input sweep 30 16000 0.9
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+param p1 255 8
+param p2 255 8
+param pan 255 8
+param level 255 8
+bend 12 200
+bend 18 -200
+bend 24 0
+param pan 0 26
+expect sound 8 32

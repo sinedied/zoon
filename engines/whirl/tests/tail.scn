@@ -1,0 +1,8 @@
+# whirl: an impulse every two beats at the octave up and the most space: the ambience rings on between them, a
+# shifted, turning tail that decays before the next one.
+steps 16
+tail 3.0
+track fx1
+input impulse 8 0.8
+preset 255 255 0 0 255 0 0 0 128 0 128 200 255 128 100 255 0 0
+expect sound 0 28
