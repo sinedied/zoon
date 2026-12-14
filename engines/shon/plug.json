@@ -1,12 +1,12 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-inspired synth: saw to narrow pulse with sub and noise, a four-pole ladder filter, one envelope, a four-mode LFO.",
+  "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 4,
+  "engine_version": 5,
   "plug": {
     "id": 62913,
-    "version": 4,
+    "version": 5,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -15,12 +15,20 @@
   "presets": "presets.json",
   "tweaks": [
     {
+      "name": "pwsaw_level",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "P1 0: each saw's gain over half the saw's, the octave-up saw's level (100: as loud as the saw at P1 48)"
+    },
+    {
       "name": "mix_level",
       "default": 50,
       "min": 20,
       "max": 100,
       "unit": "%",
-      "description": "P1 64: the saw's and the square's gains, each (of the saw alone at P1 0)"
+      "description": "P1 96: the saw's and the square's gains, each (of the saw alone at P1 48)"
     },
     {
       "name": "square_level",
@@ -28,7 +36,7 @@
       "min": 20,
       "max": 100,
       "unit": "%",
-      "description": "P1 128: the square's gain"
+      "description": "P1 144: the square's gain"
     },
     {
       "name": "pulse_level",

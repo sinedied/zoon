@@ -1,5 +1,6 @@
 # shön changelog
 
+- **5**: P1 starts with a saw plus itself an offset ahead, from an octave up (0) to the saw (48), which shimmers under the OP-Z's LFO; saw and square at 96, square at 144, the pulse narrowing to 255. Two new presets, octaver and shimmer; the others keep their waves.
 - **4**: the SH-101's filter instead of the OP-Z's: a four-pole ladder (24 dB low-pass, a resonant 12 dB high-pass above the flat zone) with a soft clip, its resonance building across the knob and self-oscillating in its top fifth; the volume envelope now after the filter, as the SH-101's VCA. The presets keep their brightness; their resonance and levels retuned.
 - **3**: sustain in four zones, each from none to full depth of the LFO (the OS's LFO speed and shape): vibrato (0 to 63), wah on the cutoff (64 to 127, the SH-101's random bloops with the S&H shape), pulse width (128 to 191), tremolo (192 to 255). Two new presets, bloops and trem keys. The vibratos keep their depths.
 - **2**: decay in two halves, as fuse's: a pluck below the centre (41 ms to 9 s, the release the same), a gate above (the SH-101's VCA switch: full volume while held, the knob the release, 5 ms to 30 s), where the filter's envelope still decays at that time. The plucks keep their sounds. The held leads (101 lead, pwm lead, trill) now sweep their filter and release in 0.24 to 0.47 s.

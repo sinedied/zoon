@@ -10,7 +10,7 @@ steps 112
 tail 0.5
 track lead
 #      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 0   180 0  140 0  0  0   0   72  47  128 200 0   128  192   255   0      0
+preset 48  180 0  140 0  0  0   0   72  47  128 200 0   128  192   255   0      0
 allow host
 transport 0 stop
 note 0 C4 15.5 100
@@ -51,7 +51,7 @@ param lfo_speed 56 88
 param sustain 116 88
 param lfo_shape 0 92
 param lfo_speed 192 92
-param p1 128 92
+param p1 144 92
 param resonance 47 92
 param sustain 128 92
 sweep sustain 128 191 92 98
