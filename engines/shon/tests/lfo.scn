@@ -1,8 +1,12 @@
-# shön: sustain is the LFO's pitch depth, at the OS's LFO speed and shape. Sustain swept up on a held note (sine, free,
-# about 5 Hz); then each shape at sustain 48: triangle, square (a trill), saw, random, then the shapes restarted at each
-# note (bell, saw single: a pitch drop) on repeated notes; a synced speed (1/8) with play restarting it.
+# shön: sustain in four zones of 64, each from none to the full depth of the engine's LFO (the OS's LFO speed and
+# shape) on one destination: the pitch (0..63), the cutoff (64..127), the width (128..191), the volume (192..255).
+# The vibrato swept up on a held note (sine, free, about 5 Hz); each shape at sustain 12: triangle, square (a trill),
+# saw, random, then the shapes restarted at each note (bell, saw single: a pitch drop) on repeated notes; a synced
+# speed (1/8) with play restarting it. Then a held note across the other zones: the wah swept up on a resonant
+# low-pass, random steps on the cutoff (the SH-101's bloops), the width swept up on a square, the tremolo swept up,
+# and the knob jumping across the zones' edges.
 tempo 120
-steps 80
+steps 112
 tail 0.5
 track lead
 #      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
@@ -10,8 +14,8 @@ preset 0   180 0  140 0  0  0   0   72  60  128 200 0   128  192   255   0      
 allow host
 transport 0 stop
 note 0 C4 15.5 100
-sweep sustain 0 160 0 15
-param sustain 48 16
+sweep sustain 0 63 0 15
+param sustain 12 16
 param lfo_shape 32 16
 note 16 C4 7.5 100
 param lfo_shape 53 24
@@ -26,14 +30,40 @@ note 48 C4 1.5 100
 note 50 E4 1.5 100
 note 52 G4 1.5 100
 param lfo_shape 245 54
-param sustain 100 54
+param sustain 25 54
 note 54 C4 1.5 100
 note 56 E4 1.5 100
 note 58 G4 1.5 100
 param lfo_shape 0 64
 param lfo_speed 48 64
-param sustain 40 64
+param sustain 10 64
 transport 64 play
 note 64 C4 15.5 100
+param lfo_shape 0 80
+param lfo_speed 192 80
+param p2 128 80
+param resonance 170 80
+param sustain 64 80
+note 80 C3 31.5 100
+sweep sustain 64 127 80 88
+param lfo_shape 96 88
+param lfo_speed 56 88
+param sustain 116 88
+param lfo_shape 0 92
+param lfo_speed 192 92
+param p1 128 92
+param resonance 60 92
+param sustain 128 92
+sweep sustain 128 191 92 98
+param sustain 192 98
+sweep sustain 192 255 98 104
+param sustain 63 104
+param sustain 64 105
+param sustain 127 106
+param sustain 128 107
+param sustain 191 108
+param sustain 192 109
+param sustain 0 110
 expect sound 0 79
-expect idle 79.9
+expect sound 80 111
+expect idle 111.9

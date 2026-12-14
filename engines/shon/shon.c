@@ -20,9 +20,13 @@
  *                         OS's index 0..120 squared (5 ms .. 30 s), and the filter's own envelope, which follows the
  *                         OS's through the attack, then decays at the release's rate (index 1 at least, as the OS's
  *                         decay), the key down or up: the filter still sweeps on a held note
- *   sustain    vibrato    the LFO's pitch depth, squared: 0 .. +-`vib_max` cents, at the speed and in the shape of the
- *                         OS's LFO page (params[14], [16]: one phase per track, in step with the OS's LFO while notes
- *                         sound); on the arp track those are the lead track's words
+ *   sustain    LFO        the engine's LFO, at the speed and in the shape of the OS's LFO page (params[14], [16]: one
+ *                         phase per track, in step with the OS's LFO while notes sound; on the arp track the lead
+ *                         track's words), in four zones of 64 bytes, each its depth on one destination from none (the
+ *                         zone's first byte) to full (its last), squared: the pitch (0..63, +-`vib_max` cents), the
+ *                         cutoff (64..127, +-`wah_max` filter bytes, on the knob's side as the envelope's push), the
+ *                         width (128..191, +-`pwm_max` % of the cycle within `pw_min` .. 100 - `pw_min`: the pulse's,
+ *                         and the square's in the saw and square blend), the volume (192..255, dips of `trem_max` %)
  *   release    sub/noise  three zones: no sub (0..85), the sub an octave down (86..170), two octaves down (171..255);
  *                         across each, noise rises from 0 to `noise_max` % (squared): an analog generator's, rolling
  *                         off from `noise_tone` at 12 dB an octave, Gaussian, at the white noise's loudness
@@ -47,16 +51,16 @@
  * loudness stays within about 3.5 dB across the knob (a narrow pulse sounds thinner). The filter reaches Q 16 as a
  * low-pass, 4 as a high-pass (by resonance 112; above, the knob drives it); with P2 at the centre it is the stock
  * filter: against a float model of the OS's on the same input, within -29 dB at a 125 Hz cutoff with full resonance and
- * drive, -45 to -73 dB elsewhere, at the same loudness. The vibrato's depth: +-19 cents at sustain 32, +-75 at 64, +-3
- * semitones at 128; the gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits
+ * drive, -45 to -73 dB elsewhere, at the same loudness. The vibrato's depth: +-5 cents at sustain 4, +-30 at 10, +-3
+ * semitones at 32, an octave at 63; the gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits
  * while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
  * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
  * about -11 dBFS; on the bass track at level 200 a resonant low-pass below 1 kHz with its make-up gain reaches -3 dBFS,
- * as the OS's own filter does. Version 2 is 10,616 bytes, 376 over its 10 KB slot: a size pass is due before its next
+ * as the OS's own filter does. Version 3 is 10,996 bytes, 756 over its 10 KB slot: a size pass is due before its next
  * build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 2's code; per sample per voice): 87-91 with the filter flat, 125-129
- * filtering (the noise on; about 12 less without), 147 in the worst block, every case within the target (150,
+ * CPU (`opz cycles`, measured on version 3's code; per sample per voice): 86-88 with the filter flat, 123-126
+ * filtering (the noise on; about 12 less without), 143 in the worst block, every case within the target (150,
  * sustained 167, one block 188). Forced on copies: a resonant low-pass or high-pass with the sub and noise 132-135
  * (worst block 145); a filter that never opens, with the sub and noise, up to 153 at the top of the keyboard (worst
  * block 175; both on version 1's code).
@@ -737,11 +741,16 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->key_inc = inc;
     }
     fract32 key = s->key;
-    fract32 sus = opz_param_q31(params[OPZ_P_SUSTAIN]);
-    if (sus) {
+    /*    Sustain: four zones of 64 bytes, each the LFO's depth (squared, 0 at the zone's first byte, full at its
+     *    last) on one destination: the pitch (here), the cutoff (step 7), the width (step 4), the volume (step 6). */
+    uint32_t sb = (params[OPZ_P_SUSTAIN] & 0x7fffffffu) >> 23;
+    int mode = (int)(sb >> 6);
+    fract32 dep = (fract32)((sb & 63u) * 34087042u);   /* (byte in the zone) / 63 */
+    dep = opz_mul_q31(dep, dep);
+    fract32 lw = dep ? lfo_value(l, shape) : 0, lv = opz_mul_q31(lw, dep);
+    if (mode == 0 && lv) {
         int32_t vib = (opz_tweak(OPZ_TWEAK_VIB_MAX) * 3495) >> 6;             /* cents -> octaves, Q16 */
-        int32_t oct = opz_mul_q31(lfo_value(l, shape), opz_mul_q31(opz_mul_q31(sus, sus), vib));
-        inc = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(oct));
+        inc = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(opz_mul_q31(lv, vib)));
     }
 
     /* 4. P1: the saw's gain a, the pulse's b, its width (Q32) */
@@ -766,6 +775,11 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         fract32 half = 0x40000000, wmin = opz_tweak(OPZ_TWEAK_PW_MIN) * PCT;
         width = (uint32_t)(half - opz_mul_q31(t, half - wmin)) << 1;
     }
+    if (mode == 2 && lv) {   /* the LFO on the width, within pw_min .. 100 - pw_min % */
+        fract32 wmin = opz_tweak(OPZ_TWEAK_PW_MIN) * PCT;
+        fract32 w = (fract32)(width >> 1) + opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_PWM_MAX) * PCT);
+        width = (uint32_t)clampi(w, wmin, OPZ_ONE - wmin) << 1;
+    }
     fract32 g1t = (a >> 2) + (b >> 2), g2t = -(b >> 2);   /* a saw + b (saw - saw ahead), at a quarter */
 
     /* 5. Release: the sub's zone, the noise across it */
@@ -777,6 +791,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     /* 6. The envelope over the block, times TE's level x velocity x track x key (ramping a quarter of the way per
      *    block): the gain before the filter */
     fract32 gt = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), key);
+    if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
+        gt = opz_mul_q31(gt, OPZ_ONE - opz_mul_q31(opz_mul_q31(dep, opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT),
+                                                     (OPZ_ONE >> 1) - (lw >> 1)));
     if (!s->started) {
         s->g = gt;
         s->started = 1;
@@ -809,7 +826,9 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
     fract32 span = opz_mul_q31(opz_mul_q31(p2, opz_abs_q31(p2)), opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W);
     span = opz_shl_q31(opz_mul_q31(span, s->vmod), 2);   /* the push at full envelope, in words */
-    uint32_t fend = cutoff(fw, opz_mul_q31(span, fl));
+    fract32 push = opz_mul_q31(span, fl);
+    if (mode == 1) push = opz_add_q31(push, opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W));
+    uint32_t fend = cutoff(fw, push);
     fract32 tgt[5];
     if (fresh || fend != s->f_last || res != s->r_last) {   /* else the coefficients are already there */
         filter_coefs(fend, res, tgt);

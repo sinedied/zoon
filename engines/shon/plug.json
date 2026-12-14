@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
   "memoryslot": 12,
-  "engine_version": 2,
+  "engine_version": 3,
   "plug": {
     "id": 62913,
-    "version": 2,
+    "version": 3,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -92,7 +92,31 @@
       "min": 50,
       "max": 2400,
       "unit": "cents",
-      "description": "the vibrato's depth at sustain 255 (squared below)"
+      "description": "the vibrato's depth at sustain 63 (squared below, from none at 0)"
+    },
+    {
+      "name": "wah_max",
+      "default": 36,
+      "min": 8,
+      "max": 96,
+      "unit": "bytes",
+      "description": "the LFO's cutoff swing at sustain 127, in filter bytes (about 12.6 an octave), from none at 64"
+    },
+    {
+      "name": "pwm_max",
+      "default": 40,
+      "min": 5,
+      "max": 49,
+      "unit": "%",
+      "description": "the LFO's width swing at sustain 191, of the cycle, from none at 128"
+    },
+    {
+      "name": "trem_max",
+      "default": 100,
+      "min": 10,
+      "max": 100,
+      "unit": "%",
+      "description": "the tremolo's dips at sustain 255, from none at 192"
     }
   ]
 }

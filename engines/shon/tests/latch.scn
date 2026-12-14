@@ -13,7 +13,7 @@ note 0 G2 15 100
 param p1 255 4
 param p2 40 4
 param release 255 4
-param sustain 200 4
+param sustain 63 4
 note 4 C4 0.2 100
 param p1 0 8
 param p2 230 8
