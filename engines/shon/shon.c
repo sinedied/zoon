@@ -1,18 +1,24 @@
 /*
  * shön — an SH-101-style synth for the OP-Z's synth tracks (bass, lead, arp, chord): one oscillator with a
- * sub-oscillator and noise, one envelope for the amplitude and the filter, an LFO on the pitch, and the OP-Z's own
- * filter, copied into the engine so the envelope can sweep it.
+ * sub-oscillator and noise, a four-pole ladder filter, one envelope for the amplitude and the filter, an LFO in four
+ * zones.
  *
  *   P1         wave       saw (0), saw and square (64), square (128), then the pulse narrows to `pw_min` % (255).
  *                         Continuous: the OS's LFO on P1 sweeps it without a jump (on the upper half: PWM)
  *   P2         env mod    bipolar (a centre cue at 128): how far the envelope turns the filter knob up (right of centre)
  *                         or down (left), squared, up to `env_span` bytes at either end; velocity scales it around 100
  *                         (100: the knob's depth, 127: `vel_depth` % more, softer: less)
- *   filter     resonance  the OS's track filter (plug flag 0x04 skips the OS's): its 12 dB biquad on the OS's own
- *                         coefficient grid (cb->rFilterCoeffs), bilinear in the coefficients, low-pass below byte 120,
- *                         flat to 139, high-pass above; resonance drives its first state as the OS's does, and on the
- *                         bass track its make-up gain as the low-pass closes. The envelope stays on the knob's side:
- *                         below the flat zone's middle it sweeps the low-pass (up to open), above it the high-pass
+ *   filter     resonance  the SH-101's VCF (plug flag 0x04 skips the OS's filter): four buffered one-poles with the
+ *                         last's output fed back a sample later through an OTA's soft clip, on the OS's filter map: a
+ *                         24 dB low-pass below byte 120 (25 Hz at 0, 1 kHz at 64, opening to flat over 116..119), flat
+ *                         to 135, a resonant 12 dB high-pass above (the clipped input less the first two stages, from
+ *                         flat at 136, 25 Hz at 140, 20 kHz at 255). Resonance: x = r (2 - r) of the feedback that
+ *                         self-oscillates, times `reso_max` (105: the top fifth of the knob self-oscillates, the clip
+ *                         holding it); `drive` the oscillators' level into the clip. The low-pass's passband falls as
+ *                         1 / (1 + k): `bass_comp` % of k is given back after the ladder, less near self-oscillation
+ *                         (1 - 3/4 x^2); on the bass track the OS's make-up as the low-pass closes, fading with the
+ *                         resonance. The envelope stays on the knob's side: below the flat zone's middle it sweeps the
+ *                         low-pass (up to open), above it the high-pass
  *   attack                the OS's attack, for the amplitude and the filter
  *   decay                 two halves, as fuse's. 0..127 a pluck: the OS's decay index 1..99 squared (41 ms .. 9 s), no
  *                         sustain, the release the same index, so a note decays while held and after the key alike,
@@ -38,32 +44,37 @@
  * are the two saws' wraps. From 5.5 kHz the saws and subs play their partials below Nyquist from the host's sine table
  * instead (a cost that no longer grows with the pitch). The pitch, vibrato included, is held for the block at its
  * middle; P1's gains and the width ramp across it, the sub and noise gains by a bounded step (no click on a step lock),
- * the mix taken down by half their peak as they come in. Then per sample the envelope's gain (stepped per 8-sample
- * sub-block as the host steps it, ramped within), the filter (its coefficients for the envelope's level at the block's
- * end, stepped per sub-block; a flat zone skips it) and the output gains. Level, pan, velocity and the track's gain as
- * on TE's engines (the OS applies neither level nor pan): level before the filter, whose drive then sees the OS's
- * levels, pan after. Once the key is up the output also follows the envelope below -30 dB after the filter, so a
- * resonant tail fades with the voice. CPU: 32 x 16 and 16 x 16 multiplies in one to three Blackfin instructions where
- * 16 bits of one operand are enough, 32 x 32 for the filter's feedback and the drive's t^2 (a low cutoff's poles and
- * resonance multiply their errors a thousandfold).
+ * the mix taken down by half their peak as they come in. Then per sample, as the SH-101's VCO, VCF and VCA: the ladder
+ * (its coefficients for the filter's envelope at the block's end, stepped per sub-block; the flat zone runs only the
+ * clip), the envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and the output
+ * gains. Level, pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor pan), all after
+ * the filter: its clip sees the oscillators' mix alone, and a ringing or self-oscillating filter falls silent with the
+ * envelope. The ladder at 44.1 kHz: each stage's coefficient fitted per third octave so the four stages and the
+ * sample of delay in the loop resonate at the cutoff (a plain one-pole's resonance would land up to an octave
+ * sharp); the feedback that self-oscillates then rises from 4 at the bottom to 16 at the top, and so does the
+ * passband's loss, given back as above. CPU: 32 x 16 and 16 x 16 multiplies in one to three Blackfin instructions
+ * where 16 bits of one operand are enough (the clip's cubic), 32 x 32 for the VCA's gain (the compensation makes it
+ * small and its range wide).
  *
  * Measured: P1's saw and square mix in phase (the square falls with the saw), so 64 is its own timbre, and the
- * loudness stays within about 3.5 dB across the knob (a narrow pulse sounds thinner). The filter reaches Q 16 as a
- * low-pass, 4 as a high-pass (by resonance 112; above, the knob drives it); with P2 at the centre it is the stock
- * filter: against a float model of the OS's on the same input, within -29 dB at a 125 Hz cutoff with full resonance and
- * drive, -45 to -73 dB elsewhere, at the same loudness. The vibrato's depth: +-5 cents at sustain 4, +-30 at 10, +-3
- * semitones at 32, an octave at 63; the gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits
- * while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
+ * loudness stays within about 3.5 dB across the knob (a narrow pulse sounds thinner). The ladder self-oscillates
+ * within 50 cents of the cutoff from 400 Hz to 13 kHz (a float model of the same loop: within 5 cents, 100 Hz to
+ * 16 kHz), the high-pass's peak about a semitone above; below 160 Hz a saw's harmonics pull the resonance onto them.
+ * Without resonance its loudness is within 0.5 dB of the OS's filter's from 600 Hz up, darker below (24 dB an octave);
+ * the presets' brightness against version 3's (the OS's filter) within a quarter of an octave, acid half an octave
+ * brighter. The vibrato's depth: +-5 cents at sustain 4, +-30 at 10, +-3 semitones at 32, an octave at 63; the gyro
+ * shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
  * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
- * about -11 dBFS; on the bass track at level 200 a resonant low-pass below 1 kHz with its make-up gain reaches -3 dBFS,
- * as the OS's own filter does. Version 3 is 10,996 bytes, 756 over its 10 KB slot: a size pass is due before its next
- * build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
+ * about -11 dBFS; the loudest voices in the scenarios (resonance near self-oscillation on the bass track, its make-up
+ * faded) about -6 dBFS. Version 4 is 11,564 bytes, 1,324 over its 10 KB slot: a size pass is due
+ * before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
+ * `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 3's code; per sample per voice): 86-88 with the filter flat, 123-126
- * filtering (the noise on; about 12 less without), 143 in the worst block, every case within the target (150,
- * sustained 167, one block 188). Forced on copies: a resonant low-pass or high-pass with the sub and noise 132-135
- * (worst block 145); a filter that never opens, with the sub and noise, up to 153 at the top of the keyboard (worst
- * block 175; both on version 1's code).
+ * CPU (`opz cycles`, measured on version 4's code; per sample per voice): 103-105 with the filter flat, 134-136
+ * filtering (the noise on), 150 in the worst block, every case within the target (150, sustained 167, one block 188).
+ * Forced on copies (resonance 200 with the sub two octaves down and full noise, the filter at 40 or 200, P2 at the
+ * centre): 147-148 over the cases, up to 163 at the top of the keyboard (worst block 187: within the budget, barely).
+ * The ladder's stages at 16 x 16 saved 7 a sample; the filter costs about 30 a sample over the flat zone.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -79,7 +90,7 @@
 #define LP_TOP   0x3c000000             /* filter word at column 30: the low-pass's top (flat from there) */
 #define HP_BOT   0x46000000             /* column 35: the high-pass's bottom (25 Hz) */
 #define F_MID    0x41000000             /* the flat zone's middle: the envelope sweeps the low-pass below, the high-pass above */
-#define L_FREE   0x0010624d             /* the level at which the OS frees a voice (-66 dB) */
+#define LAD_T    0x3fffffff             /* the ladder's clip point, 1.0 at Q30 */
 #define SLEW     0x04000000             /* the sub's and the noise's largest step per block (about 9 ms full scale) */
 #define BYTE_W   0x808080u              /* a knob byte as a parameter word */
 #define HALF_W   0x40000000u            /* the decay knob's centre: pluck below, gate above */
@@ -92,19 +103,16 @@ typedef struct State {
     uint32_t cnt;               /* phi's wraps: the subs (bit 0 an octave down, bit 1 two) */
     uint32_t seed;              /* the noise */
     fract32 nr, ny1, ny2;       /* its last draw (a quarter) and its two low-pass states */
-    fract32 s1, s2;             /* the filter's states */
-    fract32 c[5];               /* its coefficients (b0, b1/2, b2, a1/2, a2) at the last block's end */
+    fract32 y1, y2, y3, y4;     /* the ladder's four stages (Q30: 1.0 = 2^30, its input's clip point) */
     fract32 g;                  /* level x velocity x track x key, TE's ramp */
     fract32 gl, gr;             /* pan's balance x the bass make-up / 4, at the last block's end */
-    fract32 tf;                 /* the tail's factor applied at the last block's end (1 while the key is down) */
     fract32 g1, g2;             /* the saws' gains (quarter scale) at the last block's end */
     fract32 gs1, gs2, gn;       /* the subs' and the noise's, before cmp */
     fract32 cmp;                /* the mix's make-up for the sub and the noise, at the last block's end */
     fract32 amp;                /* velocity x the track's gain, from onNoteOn */
     fract32 track_gain;
     int32_t vmod;               /* the env mod's velocity scale, Q29, from onNoteOn */
-    uint32_t fword;             /* the filter word of the coefficients in c */
-    uint32_t f_last, r_last;    /* the filter and resonance words c was found for (a cache) */
+    uint32_t fword;             /* the filter word at the last block's end */
     uint32_t key_inc, r_inc, rp_inc;   /* caches: the key gain's, the saws' reciprocals' increments */
     fract32 key;
     uint32_t r_rec, rp_rec;
@@ -313,27 +321,41 @@ static fract32 lfo_value(const Lfo *l, int k)
     }
 }
 
-/* ---- the filter: the OS's track filter ------------------------------------------------------------------------ */
+/* ---- the filter: an SH-101-style four-pole ladder ----------------------------------------------------------- */
 
-/* The coefficients for a filter word and a resonance word on the OS's grid: column f >> 25 (0-29 low-pass, 30-34
- * flat, 35-63 high-pass), row min(res >> 27, 7), bilinear in the coefficients (dev/docs/host.md, the track filter),
- * the fractions at 15 bits. */
-static void filter_coefs(uint32_t f, uint32_t res, fract32 c[5])
+/* The ladder by rows: row 0 flat (the high-pass's bottom end), rows 1..30 the columns 0..29 of the OS's filter map (25 Hz
+ * x 2^(c/3), to 20.3 kHz), row 31 open (the low-pass's top end). b: each stage's coefficient (y += b (x - y)), fitted so
+ * the four stages and the one-sample feedback resonate at the column's frequency (self-oscillation within a few cents of
+ * it from 100 Hz to 16 kHz); k / 32: the feedback that self-oscillates there (4 at the bottom, 16 at the top). Rows 0
+ * and 31 make the ladder transparent: b 0 for the high-pass (only the input passes), 1 for the low-pass, no feedback. */
+static const int32_t k_lb[32] = {
+    0, 7621962, 9594216, 12073928, 15189986, 19103039, 24012753, 30166404, 37868835, 47493689, 59495566, 74422358,
+    92926410, 115772260, 143837562, 178102345, 219620262, 269464396, 328640206, 397960661, 477884588, 568329590,
+    668484340, 776657488, 890204336, 1005558612, 1118358081, 1223585211, 1315535205, 1387202070, 1428012490,
+    2147483647 };
+static const int32_t k_lk[32] = {
+    0, 269392446, 269641467, 269955376, 270351136, 270850174, 271479575, 272273603, 273275655, 274540758, 276138799,
+    278158708, 280713918, 283949518, 288051722, 293260457, 299886262, 308333061, 319129023, 332968287, 350766932,
+    373736259, 403473696, 442062096, 492141639, 556852748, 639397207, 741650196, 860704439, 981634083, 1065601452, 0 };
+
+/* The input's gain into the ladder over 4 (a saw at half the clip point at x1) and its inverse after it, by
+ * `drive`. */
+static const int32_t k_drive[5][2] = {
+    { 536870912, 2147483647 }, { 759250125, 1518500250 }, { 1073741824, 1073741824 }, { 1518500250, 759250125 },
+    { 2147483647, 536870912 } };
+
+/* A filter word's side of the map (1 low-pass, 3 high-pass, 2 flat: columns 30..33) and the ladder's b and k / 32
+ * there, interpolated between the rows (the low-pass from row 1, the high-pass from row 0 at column 34). */
+static int ladder_at(uint32_t f, int32_t *b, int32_t *k)
 {
-    const fract32 *const *rf = s_cb->rFilterCoeffs;
-    int col = (int)((f & 0x7fffffffu) >> 25);
-    fract32 fc = (fract32)((f & 0x01ffffffu) << 6);
-    uint32_t r = res & 0x7fffffffu;
-    int row = (int)(r >> 27);
-    if (row > 7) row = 7;
-    uint32_t rc = r < 0x3fffffffu ? r : 0x3fffffffu;
-    fract32 fr = (fract32)((rc & 0x07ffffffu) << 4);
-    for (int k = 0; k < 5; k++) {
-        const fract32 *t0 = rf[k] + row * OPZ_RF_COLS, *t1 = t0 + OPZ_RF_COLS;
-        fract32 a = t0[col] + (mul_hi((t0[col + 1] >> 1) - (t0[col] >> 1), fc) << 1);
-        fract32 b = t1[col] + (mul_hi((t1[col + 1] >> 1) - (t1[col] >> 1), fc) << 1);
-        c[k] = a + (mul_hi((b >> 1) - (a >> 1), fr) << 1);
-    }
+    int col = (int)((f & 0x7fffffffu) >> 25), row;
+    if (col < 30) row = col + 1;
+    else if (col < 34) { *b = 0; *k = 0; return 2; }
+    else row = col - 34;
+    fract32 fr = (fract32)((f & 0x01ffffffu) << 6);
+    *b = k_lb[row] + mul_hi(k_lb[row + 1] - k_lb[row], fr);
+    *k = k_lk[row] + mul_hi(k_lk[row + 1] - k_lk[row], fr);
+    return col < 30 ? 1 : 3;
 }
 
 /* The filter word with the envelope's push (mod, in words), kept on the knob's side of the flat zone. */
@@ -347,15 +369,6 @@ static uint32_t cutoff(uint32_t f, int32_t mod)
     }
     fract32 w = opz_add_q31(f > HP_BOT ? (fract32)f : HP_BOT, mod);
     return (uint32_t)(w < HP_BOT ? HP_BOT : w);
-}
-
-/* ---- the envelope ---------------------------------------------------------------------------------------------- */
-
-/* Once the key is up: 1 above -30 dB, falling to 0 at the level the OS frees the voice at. */
-static fract32 tail(fract32 level)
-{
-    fract32 d = level - L_FREE;
-    return d <= 0 ? 0 : opz_shl_q31(d, 5);
 }
 
 /* ---- pass 1: the naive oscillator ----------------------------------------------------------------------------- */
@@ -598,7 +611,7 @@ __attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, frac
         int32_t r16 = (lv - (lv > 0)) >> 16;
         s8 = opz_shl_q31(opz_mul_q31(OPZ_ONE - mul16(mul16(r16, r16) >> 16, r16), step) - (lv > 0), 3);
     }
-    ev[0] = mulhh(lv, g);
+    ev[0] = opz_mul_q31(lv, g);
     for (int j = 1; j <= SUBS; j++) {
         if (!step) {
             lv = opz_mul_q31(lv, c8);
@@ -614,73 +627,74 @@ __attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, frac
         }
         if (lv < 0) lv = 0;
         g += dg8;
-        ev[j] = mulhh(lv, g);
+        ev[j] = opz_mul_q31(lv, g);
     }
     return lv;
 }
 
 typedef struct Out {
-    fract32 c[5], d[5];         /* the filter's coefficients for the first sub-block (at its middle), their steps */
-    fract32 k;                  /* its drive, res^4 */
-    fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 (x the tail) at the first sub-block's middle */
+    int32_t b, db, kq, dkq;     /* the ladder's b and k / 32 for the first sub-block (at its middle), their steps */
+    fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step */
+    int32_t gd;                 /* the input's gain (drive) */
+    fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 at the first sub-block's middle */
     fract32 ev[SUBS + 1];       /* the envelope x the gain at the sub-blocks' edges */
 } Out;
 
 /*
- * Per sample the envelope's gain (ramping across each sub-block) on the oscillator, the OS's biquad (transposed direct
- * form II, the resonance driving the first state, s1 - k s1^3) with its input at 16 bits and its feedback at 32 (a low
- * cutoff's poles need them), then the output gains (16 bits, left and right in one register's halves). fwd: 1 a
- * low-pass column (b1/2 = b2 = b0: one product), 3 a high-pass (b1/2 = -b0), 0 any (the flat zone's edges), 2 the
- * flat zone (b0 = 1, the rest 0: no filter).
+ * Per sample the ladder (the SH-101's VCF: four buffered one-poles, the input less k times the last stage's output a
+ * sample ago, through the OTA's soft clip x - x^3 / 3 at 1.0, which holds it within 2/3), then the envelope's gain
+ * (the VCA, ramping across each sub-block, 32 x 32: it holds the resonance's compensation and can be small) and the
+ * output gains (16 bits, left and right in one register's halves). The stages at 16 x 16, one instruction each: their
+ * inputs at 14 bits (the oscillators' mix at a fixed level, the VCA after), the states at 32. fwd: 1 the low-pass (the
+ * last stage), 3 the high-pass (12 dB, u - 2 y1 + y2: the clipped input less the first two stages), 0 both blended by
+ * w (a jump across the map), 2 the flat zone (only the clip, the stages at rest).
  */
 __attribute__((always_inline)) static inline void voice_block(fract32 *out, State *s, const Out *o, const int fwd)
 {
-    fract32 s1 = s->s1, s2 = s->s2, gl = o->gl, gr = o->gr, e = o->ev[0];
-    fract32 c0 = o->c[0], c1 = o->c[1], c2 = o->c[2], c3 = o->c[3], c4 = o->c[4];
+    fract32 y1 = s->y1, y2 = s->y2, y3 = s->y3, y4 = s->y4, gl = o->gl, gr = o->gr, e = o->ev[0], w = o->w;
+    int32_t b = o->b, kq = o->kq, gd = o->gd;
     const fract32 *x = s_x;
     for (int j = 0; j < SUBS; j++) {
         fract32 de = (o->ev[j + 1] - e) >> 3;
         int32_t glr = (int32_t)(((uint32_t)gl & 0xffff0000u) | ((uint32_t)gr >> 16));
         for (int i = 0; i < SUBN; i++) {
-            fract32 v = opz_shl_q31(mul_hi(*x++, e), 2), y;
+            fract32 u = opz_shl_q31(mul_hi(*x++, gd), 2);
+            if (fwd != 2) u = opz_sub_q31(u, opz_shl_q31(mul_hi(y4, kq), 5));   /* no feedback in the flat zone */
+            u = clampi(u, -LAD_T, LAD_T) * 2;
+            u = (u - mulhh(mulhl(mulhh(u, u), 0x2aab), u)) >> 1;
+            fract32 y;
             if (fwd == 2) {
-                y = v;
+                y = u;
             } else {
-                fract32 h, p2;
-                if (fwd == 1 || fwd == 3) {
-                    fract32 p = mul_hi(c0, v);
-                    y = opz_add_q31(s1, p);
-                    h = fwd == 1 ? opz_sub_q31(p, mul32a(c3, y)) : opz_sub_q31(0, opz_add_q31(p, mul32a(c3, y)));
-                    p2 = p;
+                y1 += mulhh(u - y1, b);
+                y2 += mulhh(y1 - y2, b);
+                y3 += mulhh(y2 - y3, b);
+                y4 += mulhh(y3 - y4, b);
+                if (fwd == 1) {
+                    y = y4;
                 } else {
-                    y = opz_add_q31(s1, mul_hi(c0, v));
-                    h = opz_sub_q31(mul_hi(c1, v), mul32a(c3, y));
-                    p2 = mul_hi(c2, v);
+                    fract32 h = opz_sub_q31(u - y1, y1 - y2);
+                    y = fwd == 3 ? h : h + mul_hi(y4 - h, w);
                 }
-                fract32 t = opz_add_q31(h, opz_add_q31(s2, h));
-                /* t^2 at 32 bits: at a low cutoff the resonance multiplies the drive's error a thousandfold, and the
-                 * high halves alone keep 8 bits of t^2 (-3 dB off the OS's filter at 125 Hz, full resonance) */
-                s1 = opz_sub_q31(t, mul_hi(mul_hi(mul32a(t, t), t), o->k));
-                s2 = opz_sub_q31(p2, mul32a(c4, y));
             }
-            out[0] = opz_add_q31(out[0], opz_shl_q31(mulhh(y, glr), 2));
-            out[1] = opz_add_q31(out[1], opz_shl_q31(mulhl(y, glr), 2));
+            fract32 v = opz_shl_q31(mul32a(e, y), 6);
+            out[0] = opz_add_q31(out[0], opz_shl_q31(mulhh(v, glr), 3));
+            out[1] = opz_add_q31(out[1], opz_shl_q31(mulhl(v, glr), 3));
             out += 2;
             e += de;
         }
         e = o->ev[j + 1];
         gl += o->dl8;
         gr += o->dr8;
-        if (fwd != 2) {
-            c0 += o->d[0];
-            c1 += o->d[1];
-            c2 += o->d[2];
-            c3 += o->d[3];
-            c4 += o->d[4];
-        }
+        b += o->db;
+        kq += o->dkq;
+        w += o->dw;
     }
-    s->s1 = fwd == 2 ? 0 : s1;
-    s->s2 = fwd == 2 ? 0 : s2;
+    if (fwd == 2) y1 = y2 = y3 = y4 = 0;
+    s->y1 = y1;
+    s->y2 = y2;
+    s->y3 = y3;
+    s->y4 = y4;
 }
 
 /* ---- render --------------------------------------------------------------------------------------------------- */
@@ -789,8 +803,21 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 nt = opz_mul_q31((fract32)((zf * zf) >> 1), opz_tweak(OPZ_TWEAK_NOISE_MAX) * (PCT >> 2));
 
     /* 6. The envelope over the block, times TE's level x velocity x track x key (ramping a quarter of the way per
-     *    block): the gain before the filter */
-    fract32 gt = opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), key);
+     *    block): the VCA's gain after the filter, with the drive's inverse (and / 32: the ladder's scale) and the
+     *    low-pass's passband loss beyond an analog ladder's, (1 + k) / (1 + 4 x) (step 7), for the last block's
+     *    filter word: the ladder at 44.1 kHz needs more feedback than 4 x near the top. */
+    const int32_t *drv = k_drive[opz_tweak(OPZ_TWEAK_DRIVE)];
+    fract32 r = opz_param_q31(params[OPZ_P_RESONANCE]);
+    fract32 xr = opz_mul_q31(r + opz_mul_q31(r, OPZ_ONE - r), opz_tweak(OPZ_TWEAK_RESO_MAX) * (PCT >> 1));
+    int32_t b0, k0, side0 = ladder_at(s->fword, &b0, &k0);
+    k0 = opz_mul_q31(k0, xr) << 1;   /* k / 32 */
+    fract32 ex = 1 << 26;            /* the compensation / 32 */
+    if (side0 == 1) {                /* (1 + k bass_comp (1 - 3/4 x^2)) / 32, x within 1 */
+        fract32 x = xr < (OPZ_ONE >> 1) ? xr << 1 : OPZ_ONE, xx = opz_mul_q31(x, x);
+        ex += opz_mul_q31(k0, opz_mul_q31(OPZ_ONE - xx + (xx >> 2), opz_tweak(OPZ_TWEAK_BASS_COMP) * PCT));
+    }
+    fract32 gt = opz_mul_q31(opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), key),
+                             opz_mul_q31(drv[1], ex));
     if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
         gt = opz_mul_q31(gt, OPZ_ONE - opz_mul_q31(opz_mul_q31(dep, opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT),
                                                      (OPZ_ONE >> 1) - (lw >> 1)));
@@ -822,62 +849,61 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     s->fe = fl;
     s->fatk = (uint8_t)atk;
-    uint32_t fw = params[OPZ_P_FILTER], res = params[OPZ_P_RESONANCE];
+    uint32_t fw = params[OPZ_P_FILTER];
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
     fract32 span = opz_mul_q31(opz_mul_q31(p2, opz_abs_q31(p2)), opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W);
     span = opz_shl_q31(opz_mul_q31(span, s->vmod), 2);   /* the push at full envelope, in words */
     fract32 push = opz_mul_q31(span, fl);
     if (mode == 1) push = opz_add_q31(push, opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W));
     uint32_t fend = cutoff(fw, push);
-    fract32 tgt[5];
-    if (fresh || fend != s->f_last || res != s->r_last) {   /* else the coefficients are already there */
-        filter_coefs(fend, res, tgt);
-        s->f_last = fend;
-        s->r_last = res;
-    } else {
-        for (int k = 0; k < 5; k++) tgt[k] = s->c[k];
-    }
     if (fresh) {   /* a note starts from the block's end (its attack starts from silence) */
-        for (int k = 0; k < 5; k++) s->c[k] = tgt[k];
         s->fword = fend;
+        side0 = ladder_at(fend, &b0, &k0);
+        k0 = opz_mul_q31(k0, xr) << 1;
     }
-    for (int k = 0; k < 5; k++) {
-        fract32 d = (tgt[k] >> 3) - (s->c[k] >> 3);   /* shifted first: a coefficient may cross zero */
-        o.c[k] = s->c[k] + (d >> 1);
-        o.d[k] = d;
-        s->c[k] = tgt[k];
-    }
-    int col0 = (int)(s->fword >> 25), col1 = (int)(fend >> 25);
-    int fwd = col0 <= 28 && col1 <= 28 ? 1 : col0 >= 35 && col1 >= 35 ? 3 : col0 >= 30 && col0 <= 33 &&
-              col1 >= 30 && col1 <= 33 ? 2 : 0;
+    int32_t b1, k1, side1 = ladder_at(fend, &b1, &k1);
+    k1 = opz_mul_q31(k1, xr) << 1;
     s->fword = fend;
-    fract32 r = opz_param_q31(res);
-    o.k = opz_mul_q31(opz_mul_q31(r, r), opz_mul_q31(r, r));
+    /*    The resonance knob as x = r (2 - r) of the feedback that self-oscillates (x reso_max), k = x kc. An analog
+     *    ladder's passband falls as 1 / (1 + 4 x): bass_comp % of it is given back at the input, ahead of the clip
+     *    (which then holds the resonance's peaks), x (1 + 4 bass_comp x); the rest of the 44.1 kHz ladder's loss
+     *    after it (step 6). */
+    if (side0 == 2 && side1 != 2) {   /* the flat end as the other side's transparent end (k is 0 there) */
+        side0 = side1;
+        b0 = side1 == 1 ? OPZ_ONE : 0;
+    } else if (side1 == 2 && side0 != 2) {
+        side1 = side0;
+        b1 = side0 == 1 ? OPZ_ONE : 0;
+    }
+    int fwd = side0 == side1 ? side0 : 0;
+    o.db = (b1 >> 3) - (b0 >> 3);
+    o.b = b0 + (o.db >> 1);
+    o.dkq = (k1 - k0) >> 3;
+    o.kq = k0 + (o.dkq >> 1);
+    o.dw = side0 == 1 ? -(OPZ_ONE >> 3) : OPZ_ONE >> 3;
+    o.w = (side0 == 1 ? OPZ_ONE : 0) + (o.dw >> 1);
+    o.gd = drv[0];
 
     /* 8. After the filter: pan's balance and on the bass track the OS's make-up as the low-pass closes, x (1 + 3 b),
-     *    b = 4 max(0, 1/4 - f) (here over 4). Once the key is up the output also follows the envelope below -30 dB,
-     *    so a resonant tail fades with the voice instead of stopping when the OS frees it. */
+     *    b = 4 max(0, 1/4 - f) (here over 4), fading out as the resonance rises (1 - x): a resonant ladder holds its
+     *    own level, and a self-oscillating one would go far past a voice's peak with it. */
     fract32 bl, br;
     opz_balance(params[OPZ_P_PAN], &bl, &br);
     fract32 mk = QUARTER;
     if (s->bass) {
         int32_t bt = 0x1fffffff - (int32_t)fend;
-        if (bt > 0) mk += opz_mul_q31(bt << 2, 0x60000000);
+        fract32 x = xr < (OPZ_ONE >> 1) ? xr << 1 : OPZ_ONE;
+        if (bt > 0) mk += opz_mul_q31(opz_mul_q31(bt << 2, 0x60000000), OPZ_ONE - x);
     }
     fract32 tl = opz_mul_q31(bl, mk), tr = opz_mul_q31(br, mk);
     if (fresh) {
         s->gl = tl;
         s->gr = tr;
-        s->tf = OPZ_ONE;
     }
-    /* from the factor applied at the last block's end: a key let go below -30 dB ramps down, never steps */
-    fract32 f0 = s->tf, f1 = OPZ_ADSR_GATE(env) ? OPZ_ONE : tail(lend);
-    s->tf = f1;
-    fract32 gl0 = opz_mul_q31(s->gl, f0), gr0 = opz_mul_q31(s->gr, f0);
-    o.dl8 = (opz_mul_q31(tl, f1) - gl0) >> 3;
-    o.dr8 = (opz_mul_q31(tr, f1) - gr0) >> 3;
-    o.gl = gl0 + (o.dl8 >> 1);
-    o.gr = gr0 + (o.dr8 >> 1);
+    o.dl8 = (tl - s->gl) >> 3;
+    o.dr8 = (tr - s->gr) >> 3;
+    o.gl = s->gl + (o.dl8 >> 1);
+    o.gr = s->gr + (o.dr8 >> 1);
     s->gl = tl;
     s->gr = tr;
 
@@ -886,7 +912,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->phi = 0x80000000u;   /* the saw from 0 */
         s->cnt = 0;
         s->psi = 0x80000000u + width;
-        s->s1 = s->s2 = 0;
+        s->y1 = s->y2 = s->y3 = s->y4 = 0;
         s->gs1 = st1;
         s->gs2 = st2;
         s->gn = nt;
