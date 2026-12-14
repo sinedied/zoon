@@ -34,7 +34,7 @@
  *   sustain    LFO        the engine's LFO, at the speed and in the shape of the OS's LFO page (params[14], [16]: one
  *                         phase per track, in step with the OS's LFO while notes sound; on the arp track the lead
  *                         track's words), in four zones of 64 bytes, each its depth on one destination from none (the
- *                         zone's first byte) to full (its last), squared: the pitch (0..63, +-`vib_max` cents), the
+ *                         zone's first byte) to full (its last), cubed for the pitch and the cutoff, squared for the others: the pitch (0..63, +-`vib_max` cents), the
  *                         cutoff (64..127, +-`wah_max` filter bytes, on the knob's side as the envelope's push), the
  *                         width (128..191, +-`pwm_max` % of the cycle within `pw_min` .. 100 - `pw_min`: the pulse's,
  *                         and the square's in the saw and square blend), the volume (192..255, dips of `trem_max` %)
@@ -68,7 +68,7 @@
  * 16 kHz), the high-pass's peak about a semitone above; below 160 Hz a saw's harmonics pull the resonance onto them.
  * Without resonance its loudness is within 0.5 dB of the OS's filter's from 600 Hz up, darker below (24 dB an octave);
  * the presets' brightness against version 3's (the OS's filter) within a quarter of an octave, acid half an octave
- * brighter. The vibrato's depth: +-5 cents at sustain 4, +-30 at 10, +-3 semitones at 32, an octave at 63; the gyro
+ * brighter. The vibrato's depth: +-5 cents at sustain 10, +-28 at 18, +-3 semitones at 40, an octave at 63; the gyro
  * shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
  * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
  * about -11 dBFS; the loudest voices in the scenarios (resonance near self-oscillation on the bass track, its make-up
@@ -791,12 +791,13 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     if (fresh || !(s->dn & 7))   /* every 8 blocks (0.25 cent steps at most): one exp2 a block only with vibrato */
         s->doct = opz_mul_q31(opz_add_q31(s->dr, s->doff), (opz_tweak(OPZ_TWEAK_DRIFT) * 3495) >> 6);   /* Q16 */
     int32_t oct = s->doct;
-    /*    Sustain: four zones of 64 bytes, each the LFO's depth (squared, 0 at the zone's first byte, full at its
-     *    last) on one destination: the pitch (here), the cutoff (step 7), the width (step 4), the volume (step 6). */
+    /*    Sustain: four zones of 64 bytes, each the LFO's depth (cubed or squared, 0 at the zone's first byte, full at
+     *    its last) on one destination: the pitch (here), the cutoff (step 7), the width (step 4), the volume (step 6). */
     uint32_t sb = (params[OPZ_P_SUSTAIN] & 0x7fffffffu) >> 23;
     int mode = (int)(sb >> 6);
-    fract32 dep = (fract32)((sb & 63u) * 34087042u);   /* (byte in the zone) / 63 */
-    dep = opz_mul_q31(dep, dep);
+    fract32 dz = (fract32)((sb & 63u) * 34087042u);   /* (byte in the zone) / 63 */
+    fract32 dep = opz_mul_q31(dz, dz);
+    if (mode < 2) dep = opz_mul_q31(dep, dz);   /* cubed for the pitch and the cutoff: finer small depths */
     fract32 lw = dep ? lfo_value(l, shape) : 0, lv = opz_mul_q31(lw, dep);
     if (mode == 0 && lv) oct += opz_mul_q31(lv, (opz_tweak(OPZ_TWEAK_VIB_MAX) * 3495) >> 6);   /* cents -> Q16 */
     if (oct) {

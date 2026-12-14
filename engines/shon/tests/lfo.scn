@@ -1,6 +1,6 @@
 # shön: sustain in four zones of 64, each from none to the full depth of the engine's LFO (the OS's LFO speed and
 # shape) on one destination: the pitch (0..63), the cutoff (64..127), the width (128..191), the volume (192..255).
-# The vibrato swept up on a held note (sine, free, about 5 Hz); each shape at sustain 12: triangle, square (a trill),
+# The vibrato swept up on a held note (sine, free, about 5 Hz); each shape at sustain 21: triangle, square (a trill),
 # saw, random, then the shapes restarted at each note (bell, saw single: a pitch drop) on repeated notes; a synced
 # speed (1/8) with play restarting it. Then a held note across the other zones: the wah swept up on a resonant
 # low-pass, random steps on the cutoff (the SH-101's bloops), the width swept up on a square, the tremolo swept up,
@@ -15,7 +15,7 @@ allow host
 transport 0 stop
 note 0 C4 15.5 100
 sweep sustain 0 63 0 15
-param sustain 12 16
+param sustain 21 16
 param lfo_shape 32 16
 note 16 C4 7.5 100
 param lfo_shape 53 24
@@ -30,13 +30,13 @@ note 48 C4 1.5 100
 note 50 E4 1.5 100
 note 52 G4 1.5 100
 param lfo_shape 245 54
-param sustain 25 54
+param sustain 34 54
 note 54 C4 1.5 100
 note 56 E4 1.5 100
 note 58 G4 1.5 100
 param lfo_shape 0 64
 param lfo_speed 48 64
-param sustain 10 64
+param sustain 18 64
 transport 64 play
 note 64 C4 15.5 100
 param lfo_shape 0 80
@@ -48,7 +48,7 @@ note 80 C3 31.5 100
 sweep sustain 64 127 80 88
 param lfo_shape 96 88
 param lfo_speed 56 88
-param sustain 116 88
+param sustain 119 88
 param lfo_shape 0 92
 param lfo_speed 192 92
 param p1 128 92

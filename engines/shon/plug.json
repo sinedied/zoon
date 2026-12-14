@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62913,
-    "version": 7,
+    "version": 8,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -108,7 +108,7 @@
       "min": 50,
       "max": 2400,
       "unit": "cents",
-      "description": "the vibrato's depth at sustain 63 (squared below, from none at 0)"
+      "description": "the vibrato's depth at sustain 63 (cubed below, from none at 0)"
     },
     {
       "name": "wah_max",
