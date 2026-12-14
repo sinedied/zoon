@@ -3,13 +3,14 @@
  * engines page's released engines on two lines (the instrument and send-effect tracks, then tape and master), each kind
  * a section under its name and a rule in its dial colour, each engine its icon on a grey dial over its name. The text
  * is outlined from the app's Archivo (fontkit), so it reads the same where the font can't load. It also sets the count
- * of the README's engines badge. opz catalog runs it after copying a release.
+ * of the README's engines badge. opz catalog runs it after copying a release. When a released engine of the status
+ * table has no folder (the private ones, without internal/: a fork), it draws nothing and exits 3.
  * Run: node packages/app/scripts/make-engines-art.ts
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import type { EngineGroup } from "@zoon/core";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type EngineGroup, parseEngineStatus } from "@zoon/core";
 import { create, type Font } from "fontkit";
 import { docSections, documented, docView, GROUP_TITLES } from "../src/services/engine-docs.ts";
 import { readCatalog } from "./catalog-plugin.ts";
@@ -74,6 +75,23 @@ export function artEngines(enginesDir = resolve(ROOT, "engines")): ArtEngine[] {
   return docSections(documented(readCatalog(enginesDir)).map(docView)).flatMap((s) =>
     s.engines.map((v) => ({ name: v.name, kind: v.group, icon: v.icon })),
   );
+}
+
+/** The released engines of the status table with no folder under engines/: the private ones, without internal/. */
+export function missingReleased(enginesDir = resolve(ROOT, "engines")): string[] {
+  const table = join(enginesDir, "README.md");
+  if (!existsSync(table)) return [];
+  const present = new Set(
+    readdirSync(enginesDir).flatMap((folder) => {
+      const plug = join(enginesDir, folder, "plug.json");
+      if (!existsSync(plug)) return [];
+      const name = (JSON.parse(readFileSync(plug, "utf8")) as { name?: unknown }).name;
+      return typeof name === "string" ? [folder, name] : [folder];
+    }),
+  );
+  return parseEngineStatus(readFileSync(table, "utf8"))
+    .filter((r) => r.status === "released" && !present.has(r.engine))
+    .map((r) => r.engine);
 }
 
 const num = (n: number) => String(Number(n.toFixed(2)));
@@ -232,6 +250,13 @@ export function withEngineCount(readme: string, count: number): string {
 }
 
 if (import.meta.main) {
+  const missing = missingReleased();
+  if (missing.length) {
+    console.error(
+      `the README's engines art needs every released engine: ${missing.join(", ")} missing from engines/ (npm run internal)`,
+    );
+    process.exit(3);
+  }
   const engines = artEngines();
   for (const theme of Object.keys(ART_FILES) as Theme[]) {
     const file = resolve(ROOT, ART_FILES[theme]);

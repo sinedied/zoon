@@ -1,11 +1,12 @@
 /**
  * Renders the social preview card (public/og.png, 1200×630) that link previews show: the intro on the black panel
  * (the dark wordmark, "new life for your OP-Z") over a row of zoon engine icons, each drawn as the app draws them (a
- * one-colour mask). Sources: docs/icons/zoon-dark.svg, engines/<name>/icon.svg and the app's Archivo font.
+ * one-colour mask). Sources: docs/icons/zoon-dark.svg, engines/<name>/icon.svg and the app's Archivo font. Without one
+ * of the icons (a private engine, without internal/: a fork) it draws nothing.
  * Run: node packages/app/scripts/make-og.ts (Playwright's Chromium: `npx playwright install chromium` once).
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -13,6 +14,12 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT = resolve(import.meta.dirname, "../public/og.png");
 const ENGINES = ["supasaw", "ph3", "gater", "bonze", "fuse", "rebound"];
 const TAGLINE = "new life for your OP-Z";
+
+const missing = ENGINES.filter((name) => !existsSync(resolve(ROOT, `engines/${name}/icon.svg`)));
+if (missing.length) {
+  console.error(`the card needs every engine's icon: ${missing.join(", ")} missing from engines/ (npm run internal)`);
+  process.exit(1);
+}
 
 const base64 = (path: string) => readFileSync(resolve(ROOT, path)).toString("base64");
 const font = base64("node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2");

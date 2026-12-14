@@ -67,9 +67,9 @@ describe("the player's model", () => {
     expect([lead[P.fx1], lead[P.fx2], lead[P.p1]]).toEqual([255, 0, entry("supasaw").presets[4]!.values[P.p1]]);
     expect(playerSetup(entry("push"), entry("supasaw")).source).toBe("loop");
     expect(playerSetup(fake("gater"), entry("supasaw")).source).toBe("loop");
-    expect(playerSetup(entry("ph3")).source).toBeNull();
-    expect(playerSetup(entry("ph3")).bytes[TRACK.lead]).toEqual(
-      entry("ph3").presets.find((p) => p.slot === 1 && p.index === 0)!.values,
+    expect(playerSetup(entry("supasaw")).source).toBeNull();
+    expect(playerSetup(entry("supasaw")).bytes[TRACK.lead]).toEqual(
+      entry("supasaw").presets.find((p) => p.slot === 1 && p.index === 0)!.values,
     );
   });
 
@@ -331,7 +331,7 @@ describe("the player", () => {
 
   it("plays every engine on the dev server, built from its source when tried, each try again", async () => {
     const asked: string[] = [];
-    const bytes = base64ToBytes(entry("ph3").wasm!);
+    const bytes = base64ToBytes(entry("supasaw").wasm!);
     const fetchWasm: FetchWasm = async (e) => {
       asked.push(e.manifest.name);
       if (e.manifest.name === "otoh") throw new Error("otoh.c:12: error: expected ';'");
@@ -380,7 +380,7 @@ describe("the player", () => {
 
   it("loads the engine again on the next note after it crashed", async () => {
     const { p, of } = player();
-    await p.open("ph3");
+    await p.open("supasaw");
     p.fromWorklet({ type: "stopped", kind: "engine", message: "RuntimeError: unreachable" });
     expect(p.store.value.message).toMatch(/crashed: RuntimeError/);
     p.keyDown(0);
@@ -390,7 +390,7 @@ describe("the player", () => {
 
   it("sends the module's bytes to a worklet that can't take a compiled module", async () => {
     const { p, of } = player();
-    await p.open("ph3");
+    await p.open("supasaw");
     p.fromWorklet({ type: "moduleRefused" });
     expect(of("load").at(-1)!.module).toBeInstanceOf(ArrayBuffer);
   });
