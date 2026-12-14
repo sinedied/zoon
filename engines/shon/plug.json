@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 9,
+  "engine_version": 10,
   "plug": {
     "id": 62913,
-    "version": 9,
+    "version": 10,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -156,7 +156,15 @@
       "min": 0,
       "max": 4,
       "labels": ["x1", "x1.4", "x2", "x2.8", "x4"],
-      "description": "the oscillators' level against the ladder's limits (x1: the SH-101's, a full saw at 0.66 of the floor); the linear level kept"
+      "description": "the oscillators' level against the ladder's floors, under the attack knob's own drive (x1: the SH-101's, a full saw at 0.66 of the floor); the level of what the floors leave alone kept"
+    },
+    {
+      "name": "drive_makeup",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "the level given back after the ladder as the attack knob (or `drive`) drives it, x D^(drive_makeup / 100): 0 keeps a quiet signal's level (a clipped one falls), 100 a fully clipped one's (a quiet one rises by D)"
     }
   ]
 }

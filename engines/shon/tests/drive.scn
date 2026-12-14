@@ -1,0 +1,30 @@
+# shön: the attack knob's upper half, the drive (instant attack): a held low saw at resonance 90 as the knob sweeps
+# from 128 (x1) to 255 (x8), the filter low, then open, then flat (the open ladder's limits), then the high-pass; then a
+# note at full drive whose knob drops to the lower half mid-note (the drive eases down, no jump), and back up; the
+# decay to 140 at the end (41 ms) so it ends.
+tempo 120
+steps 64
+tail 0.5
+track lead
+#      P1  P2  A    D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 64  170 128  200 0  100 0   0   40  90  128 220 0   128  100   255   0      128
+allow host p1 p2 pitch
+note 0 C2 11.9 100
+sweep attack 128 255 0 11
+note 12 C2 11.9 100
+param filter 90 12
+sweep attack 128 255 12 23
+note 24 C2 11.9 100
+param filter 128 24
+sweep attack 128 255 24 35
+note 36 C2 11.9 100
+param filter 190 36
+sweep attack 128 255 36 47
+note 48 C2 11.9 100
+param filter 60 48
+param attack 255 48
+param attack 60 52
+param attack 240 56
+param decay 140 60
+expect sound 0 60
+expect idle 66

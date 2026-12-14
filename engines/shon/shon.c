@@ -11,23 +11,29 @@
  *                         or down (left), squared, up to `env_span` bytes at either end; velocity scales it around 100
  *                         (100: the knob's depth, 127: `vel_depth` % more, softer: less)
  *   filter     resonance  the SH-101's VCF (plug flag 0x04 skips the OS's filter), its IR3109's circuit: four buffered
- *                         one-poles, each held above its floor (the chip's rail: a full saw at 0.66
- *                         of it), so a hot or ringing signal flattens one side of the wave, stages 3 and 4 bounded by
- *                         the first two; the last's output fed back a sample later through the resonance diodes' soft
- *                         limit (their knee at 0.6 of the floor). On the OS's filter map: a 24 dB low-pass below byte
- *                         120 (25 Hz at 0, 1 kHz at 64, the IR3109's compression from 10 kHz, opening to flat over
- *                         116..119), flat to 135, a resonant 12 dB high-pass above (the input with the feedback less
- *                         the first two stages, from flat at 136, 25 Hz at 140, 20 kHz at 255). Resonance as the
- *                         SH-101's pot, linear: x = r `reso_max` of the feedback that self-oscillates (128: its loop
- *                         gain of 5.1, self-oscillating from 79 % of the knob, the floors and the diodes holding it);
- *                         `drive` the oscillators' level against the limits. The low-pass's passband falls as
- *                         1 / (1 + k): the SH-101 sums the resonance pot's wiper into its output, x (1 + r) (here
- *                         1 + r / 2: the self-oscillation as loud over a saw as the SH-101's), and `bass_comp` % of
- *                         the rest is given back, none from self-oscillation (1 - x^2); the high-pass / (1 + x / 4).
- *                         On the bass track the OS's make-up as the low-pass closes, fading with the resonance. The
- *                         envelope stays on the knob's side: below the flat zone's middle it sweeps the low-pass (up
- *                         to open), above it the high-pass
- *   attack                the OS's attack, for the amplitude and the filter
+ *                         one-poles, each held above its floor (the chip's rail: a full saw at 0.66 of it), so a hot or
+ *                         ringing signal flattens one side of the wave, stages 3 and 4 bounded by the first two; the
+ *                         last's output fed back a sample later through the resonance diodes' soft limit (their knee at
+ *                         0.58 of the floor). On the OS's filter map: a 24 dB low-pass below byte 120 (25 Hz at 0, 1
+ *                         kHz at 64, the IR3109's compression from 10 kHz, opening to flat over 116..119), flat to 135,
+ *                         a resonant 12 dB high-pass above (the input with the feedback, within the floor on both
+ *                         sides, less the first two stages, from flat at 136, 25 Hz at 140, 20 kHz at 255). Resonance
+ *                         as the SH-101's pot, linear: x = r `reso_max` of the feedback that self-oscillates (128: its
+ *                         loop gain of 5.1, self-oscillating from 79 % of the knob, the floors and the diodes holding
+ *                         it). The low-pass's passband falls as 1 / (1 + k): the SH-101 sums the resonance pot's wiper
+ *                         into its output, x (1 + r) (here 1 + r / 2: the self-oscillation as loud over a saw as the
+ *                         SH-101's), and `bass_comp` % of the rest is given back, none from self-oscillation (1 - x^2);
+ *                         the high-pass / (1 + x / 4). On the bass track the OS's make-up as the low-pass closes,
+ *                         fading with the resonance. The envelope stays on the knob's side: below the flat zone's
+ *                         middle it sweeps the low-pass (up to open), above it the high-pass
+ *   attack     drive      two halves, as fuse's. 0..127 the OS's attack index 0..76 (0.9 ms .. 6.1 s), for the
+ *                         amplitude and the filter. 128..255 an instant attack and the drive, x1 .. x8 (exponential, on
+ *                         the `drive` tweak's x1 .. x4): the ladder's floors over D, as the oscillators' level times D
+ *                         would hit them (the diodes' knee stays: the resonance survives it), the flat zone then the
+ *                         ladder wide open (no feedback) for its floors, D^`drive_makeup` % given back after it (45:
+ *                         without resonance within -2 .. +4 dB of the clean level across the knob, with resonance up
+ *                         to +8 dB, the high-pass -5 dB at x8). Eased
+ *                         an eighth of an octave a block (a latch on a sounding note), set on a note's first block
  *   decay                 two halves, as fuse's. 0..127 a pluck: the OS's decay index 1..99 squared (41 ms .. 9 s), no
  *                         sustain, the release the same index, so a note decays while held and after the key alike,
  *                         the filter with it. 128..255 a gate (the SH-101's VCA switch): full sustain, the release the
@@ -57,44 +63,45 @@
  * instead (a cost that no longer grows with the pitch). The pitch, vibrato included, is held for the block at its
  * middle; P1's gains and the width ramp across it, the sub and noise gains by a bounded step (no click on a step lock),
  * the mix taken down by half their peak as they come in. Then per sample, as the SH-101's VCO, VCF and VCA: the ladder
- * (its coefficients for the filter's envelope at the block's end, stepped per sub-block; the flat zone skips it), the
- * envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and the output
+ * (its coefficients for the filter's envelope at the block's end, stepped per sub-block; the flat zone skips it but for
+ * the drive), the envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and the output
  * gains. Level, pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor pan), all after
- * the filter: its limits see the oscillators' mix alone, and a ringing or self-oscillating filter falls silent with
- * the envelope. The ladder at 44.1 kHz: each stage's coefficient fitted per third octave so the four stages and the
- * sample of delay in the loop resonate at the cutoff (a plain one-pole's resonance would land up to an octave
- * sharp); the feedback that self-oscillates then rises from 4 at the bottom to 16 at the top, and so does the
- * passband's loss, given back as above (twice at most: past it a self-oscillation would grow louder), and from 13 kHz
- * up the feedback is held under 0.9 of the gain that would oscillate at Nyquist, where the sample of delay makes a
- * loop of its own. The floors are single mins: stage 2 is kept negated, so both its limit and stage 1's are a ceiling.
- * CPU: 32 x 16 and 16 x 16 multiplies in one to three Blackfin instructions where 16 bits of one operand are enough
- * (the stages, the diodes), 32 x 32 for the VCA's gain (the compensation makes it small and its range wide).
+ * the filter: its limits see the oscillators' mix alone, and a ringing or self-oscillating filter falls silent with the
+ * envelope. The ladder at 44.1 kHz: each stage's coefficient fitted per third octave so the four stages and the sample
+ * of delay in the loop resonate at the cutoff (a plain one-pole's resonance would land up to an octave sharp); the
+ * feedback that self-oscillates then rises from 4 at the bottom to 16 at the top, and so does the passband's loss,
+ * given back as above (twice at most: past it a self-oscillation would grow louder), and from 13 kHz up the feedback is
+ * held under 0.9 of the gain that would oscillate at Nyquist, where the sample of delay makes a loop of its own. The
+ * floors are single mins: stage 2 is kept negated, so both its limit and stage 1's are a ceiling. CPU: 32 x 16 and 16 x
+ * 16 multiplies in one to three Blackfin instructions where 16 bits of one operand are enough (the stages, the diodes),
+ * 32 x 32 for the VCA's gain (the compensation makes it small and its range wide).
  *
  * Measured: P1's saw and square mix in phase (the square falls with the saw), so 96 is its own timbre, and the loudness
  * stays within about 3.5 dB across the knob (a narrow pulse sounds thinner; the offset saw within 0.5 dB of the saw,
  * from 0 to 64). The ladder self-oscillates within 65 cents of the cutoff from 80 Hz to 6.6 kHz, sharp (its floors clip
- * it, as the SH-101's), 1.3 to 3.6 dB over an open saw (the SH-101's: 2.7); from 10 kHz up it locks onto a fraction of
- * the sample rate (a quarter, a third), the high-pass's peak about a semitone above its cutoff, 6.5 dB over the saw at
- * most. Without resonance its loudness is within 0.5 dB of the OS's filter's from 600 Hz up, darker below (24 dB an
- * octave); the presets' loudness within 0.7 dB of version 8's (the ladder without the floors and diodes), their
- * brightness within 9 % (most up, acid and the pluck down), their resonance remapped to the linear pot (the same
- * feedback); against version 3's (the OS's filter) within a quarter of an octave, acid half an octave brighter. The
- * vibrato's depth: +-5 cents at sustain 10, +-28 at 18, +-3 semitones at 40, an octave at 63; the gyro shape gives none
- * (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs on. The noise is -10 dB
- * from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below 5.5 kHz the saws are PolyBLEP (C7: aliases
- * 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks about -11 dBFS; the loudest voices in the
- * scenarios (resonance near self-oscillation on the bass track, its make-up faded, the sub two octaves down with full
- * noise) about -6 dBFS. Version 9 is 12,892 bytes, 2,652 over its 10 KB slot: a size pass is due before its next build
- * for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
+ * it, as the SH-101's), 1 to 3.8 dB over an open saw (the SH-101's: 2.7); from 10 kHz up it locks onto a fraction of
+ * the sample rate (a quarter, a third), the high-pass's peak about a semitone above its cutoff, -5 to +5 dB over the
+ * saw (its input held within the floor). Without resonance its loudness is within 0.5 dB of the OS's filter's from 600
+ * Hz up, darker below (24 dB an octave); the presets' loudness within 0.7 dB of version 8's (the ladder without the
+ * floors and diodes), their brightness within 9 % (most up, acid and the pluck down), their resonance remapped to the
+ * linear pot (the same feedback); against version 3's (the OS's filter) within a quarter of an octave, acid half an
+ * octave brighter. The vibrato's depth: +-5 cents at sustain 10, +-28 at 18, +-3 semitones at 40, an octave at 63; the
+ * gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs
+ * on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below 5.5 kHz the saws
+ * are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks about -11 dBFS;
+ * the loudest voices in the scenarios (resonance near self-oscillation on the bass track, its make-up faded, the sub
+ * two octaves down with full noise) about -6 dBFS. Version 10 is 13,844 bytes, 3,604 over its 10 KB slot: a size pass
+ * is due before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
+ * `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 9's code; per sample per voice): 136 in the costliest case, 151 in the worst
+ * CPU (`opz cycles`, measured on version 10's code; per sample per voice): 132 in the costliest case, 147 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
- * two octaves down and full noise, the filter at 40 or 200, P2 at the centre): 148 over the cases, up to 162 at the top
- * of the keyboard (worst block 187: within the budget, barely). There the noise was the costliest part (21 a sample,
- * the sub 8-13): its loop takes two samples a turn, its gain held for the block (its slew moves it a few % a block)
- * and packed with its coefficient in one register, 6 less. The drift refreshes the pitch every 8 blocks.
- * The ladder's stages at 16 x 16 saved 7 a sample, the diodes' 4; the filter costs about 30 a sample over the flat
- * zone.
+ * two octaves down and full noise, the filter at 40 or 200, P2 at the centre): 142 over the cases, up to 158 at the top
+ * of the keyboard (worst block 181); with the attack at 255 (x8) 145 and 159 (worst block 183). There the noise was the
+ * costliest part (21 a sample, the sub 8-13): its loop takes two samples a turn, its gain held for the block (its slew
+ * moves it a few % a block) and packed with its coefficient in one register, 6 less. The drift refreshes the pitch
+ * every 8 blocks. The ladder's stages at 16 x 16 saved 7 a sample, the diodes' 4, their output scale folded into their
+ * knee 4 more (a constant the compiler reloaded twice a sample); the filter costs about 30 a sample over the flat zone.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -113,8 +120,6 @@
 #define HP_BOT   0x46000000             /* column 35: the high-pass's bottom (25 Hz) */
 #define F_MID    0x41000000             /* the flat zone's middle: the envelope sweeps the low-pass below, the high-pass above */
 #define LAD_F    813440775              /* the ladder's floor: a full saw (2^29) at 0.66 of it, as the SH-101's */
-#define LIM_IN   0x7c538ef5             /* the diodes' input per k / 32 (0.9713: their knee at 0.6 of the floor) */
-#define LIM_OUT  0x41e4129d             /* their output into stage 1, x 4.53, / 2 (0.5148) */
 #define SLEW     0x04000000             /* the sub's and the noise's largest step per block (about 9 ms full scale) */
 #define BYTE_W   0x808080u              /* a knob byte as a parameter word */
 #define HALF_W   0x40000000u            /* the decay knob's centre: pluck below, gate above */
@@ -147,6 +152,7 @@ typedef struct State {
     uint16_t dn;                /* blocks until the wander's next target */
     int32_t doct, poct;         /* the drift in octaves (Q16, refreshed every 8 blocks); the last pitch offset */
     uint32_t pmul;              /* 2^poct, Q16 */
+    int32_t ld;                 /* the drive in octaves (Q16), easing towards the knobs' */
     uint8_t fatk;               /* the OS's envelope was in its attack at the last block's end (or a note starts) */
     uint16_t seen;              /* the track's block count this voice last rendered in */
     uint8_t trk, bass;
@@ -369,12 +375,6 @@ static const int32_t k_lk[32] = {
     0, 269392446, 269641467, 269955376, 270351136, 270850174, 271479575, 272273603, 273275655, 274540758, 276138798,
     278158707, 280713915, 283949513, 288051708, 293260423, 299886173, 308332835, 319128443, 332966798, 350763097,
     373726345, 403447997, 441995386, 491968801, 556408615, 638278913, 738954180, 854767117, 970967484, 1055850040, 0 };
-
-/* The drive (the `drive` tweak): every threshold in the ladder over D, as the input times D would. Per level 1 / D
- * (Q31) and D as a mantissa in [1/2, 1) (Q31) and a power of 2. */
-static const int32_t k_drive[5][3] = {
-    { 2147483647, 1073741824, 1 }, { 1518500250, 1518500250, 1 }, { 1073741824, 1073741824, 2 },
-    { 759250125, 1518500250, 2 }, { 536870912, 1073741824, 3 } };
 
 /* Rows 28..31: 0.9 of the feedback that oscillates at Nyquist, ((2 - b) / b)^4 (b near 1 makes the sample of delay a
  * loop of its own), k / 32: the SH-101's excess gain would cross it from column 28 up. */
@@ -682,7 +682,7 @@ __attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, frac
 
 typedef struct Out {
     int32_t b, db, cq, dcq;     /* the ladder's b and the diodes' input scale for the first sub-block, their steps */
-    int32_t kj, fl, sh;         /* the diodes' output scale, the stages' floor and the diodes' input shift (5 + De) */
+    int32_t fl;                 /* the stages' floor */
     fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step */
     fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 at the first sub-block's middle */
     fract32 ev[SUBS + 1];       /* the envelope x the gain at the sub-blocks' edges */
@@ -690,20 +690,22 @@ typedef struct Out {
 
 /*
  * Per sample the ladder (the SH-101's VCF): the oscillators' mix, unclipped, less the last stage's output a sample ago
- * through the resonance loop's diodes (a soft limit x - x^3 / 3 at their knee, 0.6 of the floor, then x 4.53 into
- * stage 1; 16 x 16), four buffered one-poles, stage 1 held below the floor and stage 2 above minus it (the IR3109's
- * buffers stop a floor's width below the bus, and its stages invert: each limit bites on the other half of the
- * wave; the stages after them stay within them, low-passes of them); then the envelope's gain (the VCA, ramping across
- * each sub-block, 32 x 32: it holds the resonance's make-up and can be small) and the output gains (16 bits, left and
- * right in one register's halves). The stages at 16 x 16, one instruction each: their inputs at 13 bits (the
- * oscillators' mix at a fixed level, the VCA after), the states at 32; stage 2 holds minus its output, so both limits
- * are one min against one register. fwd: 1 the low-pass (the last stage), 3 the high-pass (12 dB, u - 2 y1 + y2: the
- * input less the first two stages), 0 both blended by w (a jump across the map), 2 the flat zone (the input alone).
+ * through the resonance loop's diodes (a soft limit x - x^3 / 3 at their knee, 0.58 of the floor, its x 4.53 into stage
+ * 1 folded into the scale: the loop's gain is k itself; 16 x 16), four buffered one-poles, stage 1 held below the floor
+ * and stage 2 above minus it (the IR3109's buffers stop a floor's width below the bus, and its stages invert: each
+ * limit bites on the other half of the wave; the stages after them stay within them, low-passes of them); then the
+ * envelope's gain (the VCA, ramping across each sub-block, 32 x 32: it holds the resonance's make-up and can be small)
+ * and the output gains (16 bits, left and right in one register's halves). The stages at 16 x 16, one instruction each:
+ * their inputs at 13 bits (the oscillators' mix at a fixed level, the VCA after), the states at 32; stage 2 holds minus
+ * its output, so both limits are one min against one register. fwd: 1 the low-pass (the last stage), 3 the high-pass
+ * (12 dB, u - 2 y1 + y2: the input less the first two stages; the input held within the floor on both sides, so the
+ * stages need no floor: two instructions for two), 0 both blended by w (a jump across the map), 2 the flat zone (the
+ * input alone).
  */
 __attribute__((always_inline)) static inline void voice_block(fract32 *out, State *s, const Out *o, const int fwd)
 {
     fract32 y1 = s->y1, y2 = s->y2, y3 = s->y3, y4 = s->y4, gl = o->gl, gr = o->gr, e = o->ev[0], w = o->w;
-    int32_t b = o->b, cq = o->cq, kj = o->kj, fl = o->fl, sh = o->sh;
+    int32_t b = o->b, cq = o->cq, fl = o->fl, nfl = -o->fl;
     const fract32 *x = s_x;
     for (int j = 0; j < SUBS; j++) {
         fract32 de = (o->ev[j + 1] - e) >> 3;
@@ -713,18 +715,29 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
             if (fwd == 2) {
                 y = u;
             } else {
-                fract32 t = opz_shl_q31(mulhh(y4, cq), sh);     /* the diodes' input, +-1 at their knee */
+                fract32 t = opz_shl_q31(mulhh(y4, cq), 6);      /* the diodes' input y4 k, +-1 at their knee */
                 t -= mulhh(mulhl(mulhh(t, t), 0x2aab), t);       /* their soft limit, within 2/3 */
-                u = opz_sub_q31(u, opz_shl_q31(mulhh(t, kj), 1));
-                y1 = opz_add_q31(y1, mulhh(opz_sub_q31(u, y1), b));
-                y1 = y1 < fl ? y1 : fl;
-                y2 = opz_sub_q31(y2, mulhh(opz_add_q31(y1, y2), b));   /* minus stage 2 */
-                y2 = y2 < fl ? y2 : fl;
+                u = opz_sub_q31(u, t);
+                if (fwd == 3) {   /* the input within the limits, the stages within them as low-passes of it */
+                    u = u < fl ? u : fl;
+                    u = u > nfl ? u : nfl;
+                    y1 = opz_add_q31(y1, mulhh(opz_sub_q31(u, y1), b));
+                    y2 = opz_sub_q31(y2, mulhh(opz_add_q31(y1, y2), b));
+                } else {
+                    y1 = opz_add_q31(y1, mulhh(opz_sub_q31(u, y1), b));
+                    y1 = y1 < fl ? y1 : fl;
+                    y2 = opz_sub_q31(y2, mulhh(opz_add_q31(y1, y2), b));   /* minus stage 2 */
+                    y2 = y2 < fl ? y2 : fl;
+                }
                 y3 -= mulhh(y2 + y3, b);
                 y4 += mulhh(y3 - y4, b);
                 if (fwd == 1) {
                     y = y4;
                 } else {
+                    if (fwd == 0) {
+                        u = u < fl ? u : fl;
+                        u = u > nfl ? u : nfl;
+                    }
                     fract32 h = opz_sub_q31(opz_sub_q31(u, y1), opz_add_q31(y1, y2));
                     y = fwd == 3 ? h : h + mul_hi(y4 - h, w);
                 }
@@ -778,7 +791,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 df2 = opz_mul_q31(df, df);
     uint32_t idx = gate ? ((uint32_t)opz_mul_q31(df2, GATE_IDX << 16) + 0x8000u) >> 16
                         : 1u + (((uint32_t)opz_mul_q31(df2, (PLUCK_IDX - 1) << 16) + 0x8000u) >> 16);
-    s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], idx << 24, gate ? 0x7fffffffu : 0, idx << 24);
+    /*    The attack knob: below its centre the OS's attack index 0..76 (0.9 ms .. 6.1 s, as fuse's), above it an
+     *    instant attack and the drive, at (step 6). */
+    uint32_t aw = params[OPZ_P_ATTACK] & 0x7fffffffu;
+    fract32 at = aw >= HALF_W ? (fract32)((aw - HALF_W) << 1) : 0;
+    uint32_t ai = aw >= HALF_W ? 0 : (((aw >> 15) & 0x7fffu) * 77u) >> 15;
+    s_cb->updateParametersADSR(env, ai << 24, idx << 24, gate ? 0x7fffffffu : 0, idx << 24);
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;   /* freed this block: nothing more to play */
     int fresh = s->fresh;
 
@@ -895,7 +913,16 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
      *    beyond an analog one's ((1 + k) / (1 + 4 x), twice at most: it needs more feedback near the top); on the
      *    high-pass side / (1 + x / 4). The resonance knob a as the SH-101's: x = a reso_max of the feedback that
      *    self-oscillates (128: its loop gain of 5.1, self-oscillating from 79 % of the knob), k = x kc. */
-    const int32_t *drv = k_drive[opz_tweak(OPZ_TWEAK_DRIVE)];
+    /*    The drive D = 2^(drive / 2 + 3 at) (x1 .. x8 over the attack knob's upper half, on `drive`'s x1 .. x4): the
+     *    ladder's floors over D (step 7), as the input times D would hit them, its level kept below them, then
+     *    D^(drive_makeup / 100) after the ladder. Eased at an eighth of an octave a block (a latch's jump on a sounding
+     *    note), from its value on a note's first block. */
+    int32_t ldt = opz_tweak(OPZ_TWEAK_DRIVE) * 32768 + 3 * (at >> 15);
+    if (fresh) s->ld = ldt;
+    else s->ld += clampi(ldt - s->ld, -8192, 8192);
+    int32_t ld = s->ld;
+    uint32_t e2 = opz_exp2_q16(-ld);
+    fract32 dinv = e2 >= 65536u ? OPZ_ONE : (fract32)(e2 << 15);           /* 1 / D */
     fract32 al = opz_param_q31(params[OPZ_P_RESONANCE]);
     fract32 xr = opz_mul_q31(al, opz_tweak(OPZ_TWEAK_RESO_MAX) * (PCT >> 1));   /* x / 2 */
     int32_t b0, k0, n0, side0 = ladder_at(s->fword, &b0, &k0, &n0);
@@ -913,6 +940,10 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         ex = opz_shl_q31(opz_mul_q31(e, m), 3);
     } else if (side0 == 3) {   /* the high-pass: / (1 + x / 4), its resonance within a voice's peak */
         ex = (fract32)opz_div_one_by((uint32_t)(65536 + (xr >> 16)) >> 4) << 7;
+    }
+    if (ld) {                  /* the drive's make-up, D^(drive_makeup / 100) */
+        uint32_t mk = opz_exp2_q16(((ld >> 4) * (opz_tweak(OPZ_TWEAK_DRIVE_MAKEUP) * 655)) >> 12);
+        ex = opz_shl_q31(opz_mul_q31(ex, (fract32)(mk << 12)), 3);
     }
     fract32 gt = opz_mul_q31(opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), key), ex);
     if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
@@ -963,10 +994,18 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     k1 = opz_mul_q31(k1, xr) << 1;
     k1 = k1 < n1 ? k1 : n1;
     s->fword = fend;
-    /*    The low-pass's top column (29) fades its limits out (x 1 .. 4) into the flat zone, which has none. */
+    /*    The low-pass's top column (29) and the high-pass's bottom one (34) fade their limits out (x 1 .. 4) into the
+     *    flat zone, which has none; less as the attack knob drives, the flat zone then the ladder wide open (b 1, no
+     *    feedback), its limits as the top's. */
     int32_t top = 0;
     if (side1 == 2) top = OPZ_ONE;
     else if (side1 == 1 && (fend >> 25) >= 29) top = (fract32)((fend & 0x01ffffffu) << 6);
+    else if (side1 == 3 && (fend >> 25) == 34) top = OPZ_ONE - (fract32)((fend & 0x01ffffffu) << 6);
+    top = opz_mul_q31(top, ld >= 3 << 16 ? 0 : OPZ_ONE - ld * 10923);   /* the eased drive's 3 octaves */
+    if (ld) {
+        if (side0 == 2) side0 = 1, b0 = OPZ_ONE;
+        if (side1 == 2) side1 = 1, b1 = OPZ_ONE;
+    }
     if (side0 == 2 && side1 != 2) {   /* the flat end as the other side's transparent end (k is 0 there) */
         side0 = side1;
         b0 = side1 == 1 ? OPZ_ONE : 0;
@@ -977,14 +1016,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     int fwd = side0 == side1 ? side0 : 0;
     o.db = (b1 >> 3) - (b0 >> 3);
     o.b = b0 + (o.db >> 1);
-    /*    The diodes: their input y4 k / 32 0.7111 D (shifted by 5 + De), their output x 0.7032 / D: the knee and the
-     *    floor over the drive D. */
-    int32_t cq0 = opz_mul_q31(opz_mul_q31(k0, LIM_IN), drv[1]), cq1 = opz_mul_q31(opz_mul_q31(k1, LIM_IN), drv[1]);
+    /*    The diodes: their input y4 k (k / 64, shifted by 6), their output into stage 1 as it is; the stages' floor
+     *    over the drive D (the diodes' knee stays: the drive eats none of the resonance). */
+    int32_t cq0 = k0 >> 1, cq1 = k1 >> 1;
     o.dcq = (cq1 - cq0) >> 3;
     o.cq = cq0 + (o.dcq >> 1);
-    o.sh = 5 + drv[2];
-    o.kj = opz_mul_q31(LIM_OUT, drv[0]);
-    fract32 f0 = opz_mul_q31(LAD_F, drv[0]);
+    fract32 f0 = opz_mul_q31(LAD_F, dinv);
     o.fl = opz_add_q31(f0, opz_shl_q31(opz_mul_q31(opz_mul_q31(f0, top), 0x60000000), 2));
     o.dw = side0 == 1 ? -(OPZ_ONE >> 3) : OPZ_ONE >> 3;
     o.w = (side0 == 1 ? OPZ_ONE : 0) + (o.dw >> 1);

@@ -1,9 +1,10 @@
 # shön: every byte at 0 on the lowest and highest notes (level 0: silent); then every knob at 255 but the attack (the
 # narrowest pulse, the envelope's full push on the high-pass, the gate with its longest release (30 s), the deepest
 # tremolo, the sub two octaves down with full noise, full resonance, legato with the slowest glide) at full velocity;
-# then the attack at 255 too (minutes long: barely a sound), the decay back to 140 (41 ms) so every voice ends.
+# then the attack at 255 too (instant, the drive at x8), the decay back to 140 (41 ms) so every voice ends; then the
+# slowest attack of the knob's lower half (127: 6.1 s, barely a sound).
 tempo 120
-steps 32
+steps 40
 tail 1.5
 track lead
 preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
@@ -31,5 +32,7 @@ param decay 140 22
 note 24 C-1 2 127
 note 26 G9 2 127
 note 28 C4 2 100
+param attack 127 32
+note 32 C4 2 100
 expect sound 12 21
-expect idle 38
+expect idle 46
