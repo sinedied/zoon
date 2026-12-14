@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # zoon's private engines (sinedied/zoon-internal, npm run internal): the app never deploys without them
+  HAS_INTERNAL: ${{ secrets.INTERNAL_DEPLOY_KEY != '' }}
+
 concurrency:
   group: pages-deploy
   cancel-in-progress: false
@@ -17,11 +21,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: The private engines' deploy key is required
+        if: env.HAS_INTERNAL != 'true'
+        run: |
+          echo "::error::INTERNAL_DEPLOY_KEY is missing: the app would deploy without zoon's private engines"
+          exit 1
+      - name: Private engines
+        uses: actions/checkout@v7
+        with:
+          repository: sinedied/zoon-internal
+          path: internal
+          ssh-key: ${{ secrets.INTERNAL_DEPLOY_KEY }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run internal -- --link
       - run: npm run build
       - name: Publish compiled app
         env:

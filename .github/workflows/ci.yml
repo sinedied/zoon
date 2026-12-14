@@ -12,17 +12,29 @@ permissions:
 env:
   # The lab's WebAssembly toolchain (dev/sim/README.md): clang, wasm-ld, the WASI sysroot and compiler-rt in one
   WASI_SDK_VERSION: "34"
+  # zoon's private engines (sinedied/zoon-internal, npm run internal): checked out with this read-only deploy key, skipped
+  # without it (forks)
+  HAS_INTERNAL: ${{ secrets.INTERNAL_DEPLOY_KEY != '' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Private engines (skipped without the deploy key)
+        if: env.HAS_INTERNAL == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: sinedied/zoon-internal
+          path: internal
+          ssh-key: ${{ secrets.INTERNAL_DEPLOY_KEY }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run internal -- --link
       - run: npm run lint
       - run: npm run typecheck
       - name: Cache wasi-sdk
@@ -55,11 +67,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Private engines (skipped without the deploy key)
+        if: env.HAS_INTERNAL == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: sinedied/zoon-internal
+          path: internal
+          ssh-key: ${{ secrets.INTERNAL_DEPLOY_KEY }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run internal -- --link
       - name: Cache wasi-sdk
         id: wasi-sdk
         uses: actions/cache@v6
