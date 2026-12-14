@@ -18,6 +18,7 @@ export function paths(root = ROOT) {
     engines: join(root, "engines"),
     testEngines: join(root, "dev/engines/test"),
     inactiveEngines: join(root, "dev/engines/inactive"),
+    internal: join(root, "internal"),
     sdk: join(root, "dev/sdk"),
     include: join(root, "dev/sdk/include"),
     templates: join(root, "dev/sdk/templates"),

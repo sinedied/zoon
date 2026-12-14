@@ -43,7 +43,8 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them. Once an engine is copied, it
 redraws the README's engines art (docs/images/engines.svg, engines-dark.svg) and sets its engines badge's count, from
-the released engines (packages/app/scripts/make-engines-art.ts): commit them with it.
+the released engines (packages/app/scripts/make-engines-art.ts): commit them with it. Without every released engine
+(the private ones need npm run internal) it leaves them as they are, with a warning.
 
   --list    only report each engine's state (nothing copied)
   --json    print the results as JSON
@@ -147,11 +148,16 @@ function checkRelease(e: EngineDir): Entry {
   };
 }
 
-/** Redraws the README's engines art from the released engines; what kept it from being drawn, or null. */
-function drawEnginesArt(): string | null {
+/**
+ * Redraws the README's engines art from the released engines: drawn, skipped (a released engine missing, the private
+ * ones without internal/: the script's exit 3) or failed, with why.
+ */
+function drawEnginesArt(): { state: "drawn" | "skipped" | "failed"; message?: string } {
   const script = join(paths().root, "packages/app/scripts/make-engines-art.ts");
   const r = spawnSync(process.execPath, [script], { encoding: "utf8" });
-  return r.status === 0 ? null : `the README's engines art failed (node ${rel(script)}):\n${r.stderr || r.error}`;
+  if (r.status === 0) return { state: "drawn" };
+  if (r.status === 3) return { state: "skipped", message: `the README's engines art not redrawn: ${r.stderr.trim()}` };
+  return { state: "failed", message: `the README's engines art failed (node ${rel(script)}):\n${r.stderr || r.error}` };
 }
 
 /** Writes dist/<name>.wasm; what kept it from being written, or null. */
@@ -193,6 +199,7 @@ export default {
       });
       const copied = !values.list && entries.some((x) => x.ready);
       const art = copied ? drawEnginesArt() : null;
+      const artFailed = art?.state === "failed";
       if (values.json) {
         console.log(
           JSON.stringify(
@@ -223,10 +230,10 @@ export default {
           for (const p of x.problems) console.log(`  ${x.name}: ${p}`);
           for (const w of x.warnings) console.log(`  ${x.name}: warning: ${w}`);
         }
-        if (copied && !art)
+        if (art?.state === "drawn")
           console.log("README engines art redrawn and engines badge counted: docs/images/engines*.svg, README.md");
       }
-      if (art) console.error(art);
-      return entries.every((x) => x.ready) && !art ? EXIT.ok : EXIT.failed;
+      if (art?.message) console.error(art.state === "skipped" ? `warning: ${art.message}` : art.message);
+      return entries.every((x) => x.ready) && !artFailed ? EXIT.ok : EXIT.failed;
     }),
 } satisfies Command;

@@ -13,7 +13,7 @@ Commands take `--json` where they report and exit 0 (ok), 1 (failed), 2 (usage) 
 
 | Area | Commands | Procedure |
 |---|---|---|
-| Engines | `new`, `sim`, `golden`, `check`, `build`, `verify`, `crashcheck`, `cycles`, `estimate`, `wasm`, `release`, `catalog` | [dev/README.md § Building engines](../../dev/README.md#building-engines), the [opz-engine skill](../../.agents/skills/opz-engine/SKILL.md) |
+| Engines | `new`, `sim`, `golden`, `check`, `build`, `verify`, `crashcheck`, `cycles`, `estimate`, `wasm`, `release`, `catalog`, `internal` (the private engines) | [dev/README.md § Building engines](../../dev/README.md#building-engines), the [opz-engine skill](../../.agents/skills/opz-engine/SKILL.md) |
 | Device | `log`, `verbose-log`, `ab` | [device.md § Live log](../../dev/docs/device.md#live-log-over-usb-debug-mode), [open-questions.md](../../dev/docs/open-questions.md) (A/B) |
 | Firmware | `firmware` | [firmware.md](../../dev/docs/firmware.md) |
 

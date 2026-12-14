@@ -23,6 +23,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   ab: () => import("./commands/ab.ts"),
   "verbose-log": () => import("./commands/verbose-log.ts"),
   log: () => import("./commands/log.ts"),
+  internal: () => import("./commands/internal.ts"),
 };
 
 async function load(name: string): Promise<Command | null> {
