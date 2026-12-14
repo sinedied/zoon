@@ -1,5 +1,6 @@
 # shön changelog
 
+- **7**: drift: each voice's pitch wanders slowly at random, plus a small offset drawn at each note (`drift`, ±4 cents by default), so chords beat gently. The noise costs less (its level now set per block), the same sound.
 - **6**: P1's ranges: the offset saw over the first quarter (0 an octave up, 64 the saw), saw to square from 64 to 128 through the blend at 96, the pulse narrowing over the upper half again. The presets keep their waves.
 - **5**: P1 starts with a saw plus itself an offset ahead, from an octave up (0) to the saw (48), which shimmers under the OP-Z's LFO; saw and square at 96, square at 144, the pulse narrowing to 255. Two new presets, octaver and shimmer; the others keep their waves.
 - **4**: the SH-101's filter instead of the OP-Z's: a four-pole ladder (24 dB low-pass, a resonant 12 dB high-pass above the flat zone) with a soft clip, its resonance building across the knob and self-oscillating in its top fifth; the volume envelope now after the filter, as the SH-101's VCA. The presets keep their brightness; their resonance and levels retuned.

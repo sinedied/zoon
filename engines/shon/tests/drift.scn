@@ -1,0 +1,18 @@
+# shön: the drift (`drift` cents, 4 by default): a held chord of saws on the chord track, its three voices each wandering
+# on its own (a slow beating), then repeated notes, each starting at its own small offset.
+tempo 120
+steps 48
+tail 0.5
+track chord
+#      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 64  128 0  192 0  0  0   0   128 0   128 180 0   128  100   255   0      0
+allow host
+note 0 C3 30 100
+note 0 E3 30 100
+note 0 G3 30 100
+note 32 C4 1 100
+note 34 C4 1 100
+note 36 C4 1 100
+note 38 C4 1 100
+expect sound 0 30
+expect sound 32 39

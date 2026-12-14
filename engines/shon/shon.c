@@ -28,6 +28,9 @@
  *                         OS's index 0..120 squared (5 ms .. 30 s), and the filter's own envelope, which follows the
  *                         OS's through the attack, then decays at the release's rate (index 1 at least, as the OS's
  *                         decay), the key down or up: the filter still sweeps on a held note
+ *   (drift)               the pitch wanders as an analog oscillator's: towards a random target every 0.15..0.45 s,
+ *                         eased over about 0.4 s, plus an offset drawn at each note (half as deep), +-`drift` cents,
+ *                         each voice its own (a chord beats gently)
  *   sustain    LFO        the engine's LFO, at the speed and in the shape of the OS's LFO page (params[14], [16]: one
  *                         phase per track, in step with the OS's LFO while notes sound; on the arp track the lead
  *                         track's words), in four zones of 64 bytes, each its depth on one destination from none (the
@@ -69,14 +72,16 @@
  * shape gives none (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
  * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
  * about -11 dBFS; the loudest voices in the scenarios (resonance near self-oscillation on the bass track, its make-up
- * faded) about -6 dBFS. Version 5 is 11,692 bytes, 1,452 over its 10 KB slot: a size pass is due
+ * faded) about -6 dBFS. Version 7 is 12,160 bytes, 1,920 over its 10 KB slot: a size pass is due
  * before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
  * `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 5's code; per sample per voice): 105-106 with the filter flat, 136-137
- * filtering (the noise on), 152 in the worst block, every case within the target (150, sustained 167, one block 188).
- * Forced on copies (resonance 200 with the sub two octaves down and full noise, the filter at 40 or 200, P2 at the
- * centre): 148-149 over the cases, up to 163 at the top of the keyboard (worst block 187: within the budget, barely).
+ * CPU (`opz cycles`, measured on version 7's code; per sample per voice): 137 in the costliest case, 152 in the worst
+ * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
+ * two octaves down and full noise, the filter at 40 or 200, P2 at the centre): 148 over the cases, up to 163 at the top
+ * of the keyboard (worst block 187: within the budget, barely). There the noise was the costliest part (21 a sample,
+ * the sub 8-13): its loop takes two samples a turn, its gain held for the block (its slew moves it a few % a block)
+ * and packed with its coefficient in one register, 6 less. The drift refreshes the pitch every 8 blocks.
  * The ladder's stages at 16 x 16 saved 7 a sample; the filter costs about 30 a sample over the flat zone.
  */
 #include "opz_dsp.h"
@@ -123,6 +128,11 @@ typedef struct State {
     uint32_t r_rec, rp_rec;
     fract32 cmp_in;             /* the make-up's input */
     fract32 fe;                 /* the filter's envelope at the last block's end */
+    fract32 dr, dt, doff;       /* the drift: its wander, the wander's target (+-1) and the note's offset (+-1/2) */
+    uint32_t dseed;             /* the drift's random draws */
+    uint16_t dn;                /* blocks until the wander's next target */
+    int32_t doct, poct;         /* the drift in octaves (Q16, refreshed every 8 blocks); the last pitch offset */
+    uint32_t pmul;              /* 2^poct, Q16 */
     uint8_t fatk;               /* the OS's envelope was in its attack at the last block's end (or a note starts) */
     uint16_t seen;              /* the track's block count this voice last rendered in */
     uint8_t trk, bass;
@@ -246,6 +256,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->trk = (uint8_t)(track & 3);
     s->bass = track == OPZ_TRACK_BASS;
     s->seed = s_seeds += 0x9e3779b9u;
+    s->dseed = s->seed ^ 0x5bd1e995u;
 }
 
 /* A new note (never on legato). Each store leaves a state render can use; the note's states are reset by render on
@@ -415,22 +426,27 @@ static const int32_t k_tone[8][2] = {
 __attribute__((noinline)) static void osc_noise(State *s, const Mix *m)
 {
     int t = clampi(opz_tweak(OPZ_TWEAK_NOISE_TONE), 0, 7);
-    fract32 a = k_tone[t][0], mk = k_tone[t][1];
     uint32_t seed = s->seed;
     fract32 r0 = s->nr, y1 = s->ny1, y2 = s->ny2;
-    fract32 gn = opz_mul_q31(m->n, mk), dn = opz_mul_q31(m->dn, mk);
+    /* the gain at the block's middle (its slew moves it a few % a block: no ramp on noise), x 16 for the output, < 0.9;
+     * packed with the low-passes' coefficient in one register (its high half, read by mulhh; the gain by mulhl) */
+    fract32 gn = opz_mul_q31(m->n + m->dn * 32, k_tone[t][1]) * 16;
+    int32_t ag = (int32_t)(((uint32_t)k_tone[t][0] & 0xffff0000u) | ((uint32_t)gn >> 16));
     uint32_t mul = 1664525u;
 #if defined(__bfin__)
     __asm__("" : "+d"(mul));   /* kept in a register, not rebuilt every sample */
 #endif
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 2) {   /* two samples a turn: the draws swap roles, no move */
         seed = seed * mul + 1u;   /* an LCG of full period: any odd increment */
         fract32 r = (int32_t)seed >> 2;   /* (r + r0) / 4 within +-0.5: the states never overflow */
-        y1 += mulhh(r + r0 - y1, a);
-        y2 += mulhh(y1 - y2, a);
-        r0 = r;
-        s_x[i] += mulhh(y2, gn) << 4;
-        gn += dn;
+        y1 += mulhh(r + r0 - y1, ag);
+        y2 += mulhh(y1 - y2, ag);
+        s_x[i] += mulhl(y2, ag);
+        seed = seed * mul + 1u;
+        r0 = (int32_t)seed >> 2;
+        y1 += mulhh(r0 + r - y1, ag);
+        y2 += mulhh(y1 - y2, ag);
+        s_x[i + 1] += mulhl(y2, ag);
     }
     s->seed = seed;
     s->nr = r0;
@@ -760,6 +776,21 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->key_inc = inc;
     }
     fract32 key = s->key;
+    /*    The drift, an analog oscillator's: the pitch wanders towards a random target drawn every 0.15..0.45 s, eased at
+     *    1/256 a block (0.37 s), plus an offset drawn at each note, half as deep; +-`drift` cents. */
+    if (!s->dn--) {
+        s->dseed = s->dseed * 1664525u + 1013904223u;
+        s->dt = (fract32)s->dseed;
+        s->dn = (uint16_t)(103u + (((s->dseed >> 24) * 207u) >> 8));
+    }
+    s->dr += (s->dt >> 8) - (s->dr >> 8);
+    if (fresh) {
+        s->dseed = s->dseed * 1664525u + 1013904223u;
+        s->doff = (fract32)s->dseed >> 1;
+    }
+    if (fresh || !(s->dn & 7))   /* every 8 blocks (0.25 cent steps at most): one exp2 a block only with vibrato */
+        s->doct = opz_mul_q31(opz_add_q31(s->dr, s->doff), (opz_tweak(OPZ_TWEAK_DRIFT) * 3495) >> 6);   /* Q16 */
+    int32_t oct = s->doct;
     /*    Sustain: four zones of 64 bytes, each the LFO's depth (squared, 0 at the zone's first byte, full at its
      *    last) on one destination: the pitch (here), the cutoff (step 7), the width (step 4), the volume (step 6). */
     uint32_t sb = (params[OPZ_P_SUSTAIN] & 0x7fffffffu) >> 23;
@@ -767,9 +798,13 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 dep = (fract32)((sb & 63u) * 34087042u);   /* (byte in the zone) / 63 */
     dep = opz_mul_q31(dep, dep);
     fract32 lw = dep ? lfo_value(l, shape) : 0, lv = opz_mul_q31(lw, dep);
-    if (mode == 0 && lv) {
-        int32_t vib = (opz_tweak(OPZ_TWEAK_VIB_MAX) * 3495) >> 6;             /* cents -> octaves, Q16 */
-        inc = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(opz_mul_q31(lv, vib)));
+    if (mode == 0 && lv) oct += opz_mul_q31(lv, (opz_tweak(OPZ_TWEAK_VIB_MAX) * 3495) >> 6);   /* cents -> Q16 */
+    if (oct) {
+        if (oct != s->poct || !s->pmul) {
+            s->pmul = opz_exp2_q16(oct);
+            s->poct = oct;
+        }
+        inc = opz_mul_u32_shr16_sat(inc, s->pmul);
     }
 
     /* 4. P1: the saws' gains g1 (phase phi) and g2 (psi, a width ahead, Q32), at a quarter. 0..64 the saw plus itself

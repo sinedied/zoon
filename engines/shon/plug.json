@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62913,
-    "version": 6,
+    "version": 7,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -14,6 +14,14 @@
   },
   "presets": "presets.json",
   "tweaks": [
+    {
+      "name": "drift",
+      "default": 4,
+      "min": 0,
+      "max": 20,
+      "unit": "cents",
+      "description": "the oscillator's drift: a slow random wander of the pitch, each voice its own (and half as much drawn at each note)"
+    },
     {
       "name": "pwsaw_level",
       "default": 100,
