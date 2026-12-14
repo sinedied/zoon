@@ -6,7 +6,7 @@ steps 80
 tail 0.5
 track lead
 #      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 0   180 0  255 0  0  0   0   72  60  128 200 0   128  192   255   0      0
+preset 0   180 0  140 0  0  0   0   72  60  128 200 0   128  192   255   0      0
 allow host
 transport 0 stop
 note 0 C4 15.5 100

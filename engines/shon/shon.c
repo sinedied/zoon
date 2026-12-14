@@ -14,9 +14,12 @@
  *                         bass track its make-up gain as the low-pass closes. The envelope stays on the knob's side:
  *                         below the flat zone's middle it sweeps the low-pass (up to open), above it the high-pass
  *   attack                the OS's attack, for the amplitude and the filter
- *   decay                 the OS's decay for both; the release follows it, so a note goes on decaying at that rate once
- *                         the key is up. From byte `hold_from` up the note holds (full sustain) and the release is the
- *                         OS's index `hold_release`
+ *   decay                 two halves, as fuse's. 0..127 a pluck: the OS's decay index 1..99 squared (41 ms .. 9 s), no
+ *                         sustain, the release the same index, so a note decays while held and after the key alike,
+ *                         the filter with it. 128..255 a gate (the SH-101's VCA switch): full sustain, the release the
+ *                         OS's index 0..120 squared (5 ms .. 30 s), and the filter's own envelope, which follows the
+ *                         OS's through the attack, then decays at the release's rate (index 1 at least, as the OS's
+ *                         decay), the key down or up: the filter still sweeps on a held note
  *   sustain    vibrato    the LFO's pitch depth, squared: 0 .. +-`vib_max` cents, at the speed and in the shape of the
  *                         OS's LFO page (params[14], [16]: one phase per track, in step with the OS's LFO while notes
  *                         sound); on the arp track those are the lead track's words
@@ -49,13 +52,14 @@
  * while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds about 2 dB, not 5. Below
  * 5.5 kHz the saws are PolyBLEP (C7: aliases 28 dB under the harmonics, near Nyquist). A lead voice at level 200 peaks
  * about -11 dBFS; on the bass track at level 200 a resonant low-pass below 1 kHz with its make-up gain reaches -3 dBFS,
- * as the OS's own filter does. The slot is nearly full (10,164 of 10,240 bytes at version 1).
+ * as the OS's own filter does. Version 2 is 10,616 bytes, 376 over its 10 KB slot: a size pass is due before its next
+ * build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 1's code; per sample per voice): 86-91 with the filter flat, 123-128
+ * CPU (`opz cycles`, measured on version 2's code; per sample per voice): 87-91 with the filter flat, 125-129
  * filtering (the noise on; about 12 less without), 147 in the worst block, every case within the target (150,
  * sustained 167, one block 188). Forced on copies: a resonant low-pass or high-pass with the sub and noise 132-135
  * (worst block 145); a filter that never opens, with the sub and noise, up to 153 at the top of the keyboard (worst
- * block 175).
+ * block 175; both on version 1's code).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -74,6 +78,9 @@
 #define L_FREE   0x0010624d             /* the level at which the OS frees a voice (-66 dB) */
 #define SLEW     0x04000000             /* the sub's and the noise's largest step per block (about 9 ms full scale) */
 #define BYTE_W   0x808080u              /* a knob byte as a parameter word */
+#define HALF_W   0x40000000u            /* the decay knob's centre: pluck below, gate above */
+#define PLUCK_IDX 100                   /* decay's pluck half: the OS's decay index 1 .. 99 */
+#define GATE_IDX  120                   /* decay's gate half: the OS's release index 0 .. 120 */
 
 /* ---- per-voice state: the host does not clear it between notes, init() does ------------------------------------ */
 typedef struct State {
@@ -98,6 +105,8 @@ typedef struct State {
     fract32 key;
     uint32_t r_rec, rp_rec;
     fract32 cmp_in;             /* the make-up's input */
+    fract32 fe;                 /* the filter's envelope at the last block's end */
+    uint8_t fatk;               /* the OS's envelope was in its attack at the last block's end (or a note starts) */
     uint16_t seen;              /* the track's block count this voice last rendered in */
     uint8_t trk, bass;
     uint8_t started;            /* g holds a value (TE's gains start at their target) */
@@ -691,13 +700,15 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     State *s = state;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
 
-    /* 1. The envelope: decay and release alike (a pluck), or from hold_from a hold with a short release. */
+    /* 1. The envelope: below the decay knob's centre a pluck (decay and release alike), above it a gate (full sustain,
+     *    the knob the release, the filter's envelope decaying at its rate in step 7). Squared within each half. */
     uint32_t dw = params[OPZ_P_DECAY] & 0x7fffffffu;
-    if (dw >= opz_param_from_byte((uint8_t)opz_tweak(OPZ_TWEAK_HOLD_FROM)))
-        s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], dw, 0x7fffffffu,
-                                   (uint32_t)opz_tweak(OPZ_TWEAK_HOLD_RELEASE) << 24);
-    else
-        s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], dw, 0, dw < (1u << 24) ? 1u << 24 : dw);
+    int gate = dw >= HALF_W;
+    fract32 df = (fract32)((gate ? dw - HALF_W : dw) << 1);
+    fract32 df2 = opz_mul_q31(df, df);
+    uint32_t idx = gate ? ((uint32_t)opz_mul_q31(df2, GATE_IDX << 16) + 0x8000u) >> 16
+                        : 1u + (((uint32_t)opz_mul_q31(df2, (PLUCK_IDX - 1) << 16) + 0x8000u) >> 16);
+    s_cb->updateParametersADSR(env, params[OPZ_P_ATTACK], idx << 24, gate ? 0x7fffffffu : 0, idx << 24);
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;   /* freed this block: nothing more to play */
     int fresh = s->fresh;
 
@@ -777,13 +788,28 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
                              OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, s->g, dg8);
     s->g += dg8 << 3;
 
-    /* 7. The filter word at the block's end: the knob, pushed by the envelope (P2, velocity); the coefficients there,
-     *    ramping from the last block's across this one */
+    /* 7. The filter word at the block's end: the knob, pushed by the filter's envelope (P2, velocity); the coefficients
+     *    there, ramping from the last block's across this one. The filter's envelope is the OS's, but in the gate:
+     *    there, from the block after the attack's end, it decays at the release's rate (coef^64 a block), key down or
+     *    up. */
+    int atk = OPZ_ADSR_STAGE(env) == OPZ_STAGE_ATTACK;
+    fract32 fl = lend;
+    if (gate && !fresh && !s->fatk && !atk) {
+        fract32 c = s_cb->releaseTable[idx ? idx : 1];
+        c = opz_mul_q31(c, c);
+        c = opz_mul_q31(c, c);
+        c = opz_mul_q31(c, c);
+        c = opz_mul_q31(c, c);
+        c = opz_mul_q31(c, c);
+        fl = opz_mul_q31(s->fe, opz_mul_q31(c, c));
+    }
+    s->fe = fl;
+    s->fatk = (uint8_t)atk;
     uint32_t fw = params[OPZ_P_FILTER], res = params[OPZ_P_RESONANCE];
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
     fract32 span = opz_mul_q31(opz_mul_q31(p2, opz_abs_q31(p2)), opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W);
     span = opz_shl_q31(opz_mul_q31(span, s->vmod), 2);   /* the push at full envelope, in words */
-    uint32_t fend = cutoff(fw, opz_mul_q31(span, lend));
+    uint32_t fend = cutoff(fw, opz_mul_q31(span, fl));
     fract32 tgt[5];
     if (fresh || fend != s->f_last || res != s->r_last) {   /* else the coefficients are already there */
         filter_coefs(fend, res, tgt);

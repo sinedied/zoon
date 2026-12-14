@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: saw to narrow pulse with sub and noise, one envelope on amp and the OS's own filter, pitch LFO.",
   "memoryslot": 12,
-  "engine_version": 1,
+  "engine_version": 2,
   "plug": {
     "id": 62913,
-    "version": 1,
+    "version": 2,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -93,21 +93,6 @@
       "max": 2400,
       "unit": "cents",
       "description": "the vibrato's depth at sustain 255 (squared below)"
-    },
-    {
-      "name": "hold_from",
-      "default": 250,
-      "min": 128,
-      "max": 255,
-      "unit": "byte",
-      "description": "decay bytes from which the note holds"
-    },
-    {
-      "name": "hold_release",
-      "default": 1,
-      "min": 0,
-      "max": 127,
-      "description": "the release in hold, as the OS's release index (0: 5 ms, 1: 41 ms, 2: 80 ms, 10: 0.5 s)"
     }
   ]
 }
