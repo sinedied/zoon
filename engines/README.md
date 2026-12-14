@@ -2,6 +2,8 @@
 
 zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog embeds those with a `dist/` build (written by `opz catalog`). Others are work in progress. The dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI (`npm run opz -- --help`). Test engines live in [dev/engines/test](../dev/engines/test/README.md), and source kept for later work lives in [dev/engines/inactive](../dev/engines/inactive/README.md) without an active memory allocation.
 
+Some engines' source is private: their rows stay in the tables, and their folders are links into `internal/`, a clone of `sinedied/zoon-internal` (`npm run internal`, maintainers only). Forks don't have them, and every command skips them.
+
 ## Status
 
 An engine goes through three states:

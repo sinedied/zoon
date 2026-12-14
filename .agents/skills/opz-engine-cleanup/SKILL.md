@@ -2,18 +2,18 @@
 name: opz-engine-cleanup
 description: >-
   Use when reworking an existing zoon OP-Z engine's README.md and source comments to the short-card convention
-  (engines/bonze is the model): cutting a long engine README down to icon, title, status badge, description and
+  (engines/supasaw is the model): cutting a long engine README down to icon, title, status badge, description and
   credit line; moving what only it holds (CPU figures, design notes, version history) to the engine's .c header,
   a CHANGELOG.md, the status table, the dev docs or a skill; removing .c comments that repeat plug.json or
   presets.json. Triggers: "rework/clean up the <engine> readme", "minimal readme for <engine>", "tidy <engine>'s
-  comments", "do the same as bonze for <engine>", "changelog for <engine>". Do not use for a new engine, DSP,
+  comments", "do the same as supasaw for <engine>", "changelog for <engine>". Do not use for a new engine, DSP,
   presets, builds or releases (opz-engine), the plug.json doc block, catalog summary or icon (opz-engine-docs), or
   the app's engines page code.
 ---
 
 # OP-Z engine cleanup
 
-Rework one engine's README.md and `.c` comments on `engines/bonze`'s model (its README.md, CHANGELOG.md and the header of bonze.c). Docs and comments only: the engine must still build to the same bytes. One engine per run. **When in doubt, ask the user** (ask_user); never guess what to keep.
+Rework one engine's README.md and `.c` comments on `engines/supasaw`'s model (its README.md, CHANGELOG.md and the header of supasaw.c). Docs and comments only: the engine must still build to the same bytes. One engine per run. **When in doubt, ask the user** (ask_user); never guess what to keep.
 
 ## One place for each thing (copies drift)
 

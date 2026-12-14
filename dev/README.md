@@ -20,7 +20,10 @@ npm run test:e2e:lab   # Playwright on the lab: plays a note, the meters move
 npm run lint && npm run typecheck
 npm run build          # packages/app/dist/index.html, then dist/recovery/index.html
 npm run opz -- --help  # the dev CLI
+npm run internal       # zoon's maintainers: the private engines, below
 ```
+
+**Private engines:** some engines' source lives in the private `sinedied/zoon-internal`. `npm run internal` clones it into `internal/` (git-ignored) and links its engines into `engines/` and its `TODO.md` at the root, so every command, page and skill finds them as before. Run it again to pull. Commit their changes in `internal/` (`git -C internal`). Without access (a fork), it skips them: their rows stay in the status and memory-slot tables, everything else builds, runs and tests, and the README's engines art test is skipped (it needs every released engine). CI checks them out with the `INTERNAL_DEPLOY_KEY` deploy key.
 
 Engine work needs two more toolchains:
 
@@ -37,6 +40,7 @@ Engine work needs two more toolchains:
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/`: a full dump of an OP-Z in update mode, saved as one .zip, and the check and cleanup of unofficial engines |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
+| `internal/` | The private engines' clone (`npm run internal`, git-ignored), linked into `engines/` |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/toolchain/`](toolchain/README.md) | The Blackfin toolchain's setup |

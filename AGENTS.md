@@ -18,6 +18,7 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
+| `internal/` | Git-ignored clone of the private `sinedied/zoon-internal` (maintainers only, `npm run internal`): the private engines' source and `TODO.md`, linked as `engines/<name>` and `TODO.md`. Absent in forks: those engines are skipped |
 | `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
 | `dev/engines/inactive/` | Engine source retained without an active slot reservation or default catalog/check inclusion |
 | `docs/icons/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg`; `node packages/app/scripts/make-og.ts` the link preview card (`public/og.png`) from the dark wordmark and engine icons |
@@ -39,6 +40,7 @@ npm run lint           # biome
 npm run typecheck
 npm run build          # app → packages/app/dist/index.html, then the recovery page → dist/recovery/index.html
 npm run opz -- --help  # dev CLI
+npm run internal       # clone or pull the private engines into internal/ and link them (maintainers only)
 npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 ```
 
@@ -54,11 +56,13 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 
 - **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
+- **Private engines** (`engines/<name>` links into `internal/`, `TODO.md` too): commit their changes in `internal/` (`git -C internal`), never here. Their status and memory-slot rows stay in this repo. A new private engine: `npm run opz -- new <name> --kind … --dir internal/engines`, then `npm run internal -- --link`.
 - **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`), one recovery (`npm run recovery`) and one emulator (`npm run emu`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page, `5196` for the emulator): if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All four run `vite --configLoader runner`, so their server-side plugins' workspace packages are config dependencies: an edit to `packages/core` or `packages/cfw` restarts the server with the new code.
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
 
 ## Hard rules
 
+- Never copy a private engine's source (anything under `internal/`) into this repo, its commits or its docs: it stays in `sinedied/zoon-internal`.
 - Never commit teenage engineering material: firmware (`*.zfw`, `*.ldr`), keys, TE engines, decompiled code or dumps.
 - Never send unknown SysEx or update-mode console commands. Only the whitelisted ones in `packages/core` and `packages/cli` may reach a device. The only console file writes are `0x37` and `0x29` from the engine cleanup's plan or the rename test (`dev/docs/firmware.md`).
 - **Third-party sources:** a project, app or plugin whose code or data zoon uses is named only in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) and the license notices a file must carry (ph3's Open303), and is added there only with the user's approval. teenage engineering's own firmware and apps (the docs' `[code]` and `[code app]` evidence), hardware, published techniques and design inspirations are fine to use and mention.
