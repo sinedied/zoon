@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Preset } from "@zoon/core";
@@ -61,9 +61,13 @@ describe("the dev server's engine plugin", () => {
     copy("dev/sdk/templates/drum", "dev/engines/test/probe");
     copy("dev/sdk/templates/drum", "dev/engines/inactive/parked");
     mkdirSync(join(root, "engines/leftover/build"), { recursive: true });
+    // a private engine linked from internal/ (opz internal), and a link whose engine is gone
+    copy("dev/sdk/templates/synth", "internal/engines/priv");
+    symlinkSync("../internal/engines/priv", join(root, "engines/priv"));
+    symlinkSync("../internal/engines/gone", join(root, "engines/gone"));
     const list = listEngines(root);
-    expect(list.map((e) => e.id)).toEqual(["engines/saw"]);
-    const saw = list[0]!;
+    expect(list.map((e) => e.id)).toEqual(["engines/priv", "engines/saw"]);
+    const saw = list[1]!;
     expect(saw.kind).toBe("synth");
     expect(saw.presets.length).toBeGreaterThan(0);
     expect(saw.dir).toBe(relative(ROOT, join(root, "engines/saw")));

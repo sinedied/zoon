@@ -116,8 +116,13 @@ export function listEngines(root = ROOT): EngineInfo[] {
   const engines = join(root, "engines");
   const out: EngineInfo[] = [];
   if (existsSync(engines)) {
-    // the folder's own types: no stat that a folder removed meanwhile (an e2e copy) could throw on
-    const folders = readdirSync(engines, { withFileTypes: true }).filter((d) => d.isDirectory());
+    // the folder's own types: no stat that a folder removed meanwhile (an e2e copy) could throw on; a link (a private
+    // engine of internal/, opz internal) by where it points
+    const folders = readdirSync(engines, { withFileTypes: true }).filter(
+      (d) =>
+        d.isDirectory() ||
+        (d.isSymbolicLink() && statSync(join(engines, d.name), { throwIfNoEntry: false })?.isDirectory()),
+    );
     const statuses = readStatuses(engines);
     for (const folder of folders.map((d) => d.name).sort()) {
       const dir = join(engines, folder);
