@@ -1,7 +1,7 @@
 # shön: P1 across its range on a held chord, the filter open: the saw plus itself half a cycle ahead (0: an octave up),
-# the offset closing to the saw (48), saw and square (96), square (144), the pulse narrowing to 5 % (255); then the
-# OP-Z's LFO on P1 from 207 (pulse-width modulation), around 48 (across the offset saw, the saw and the saw and square:
-# no jump, the second saw's phase never steps), and from 16 (the offset saw's shimmer).
+# the offset closing to the saw (64), saw and square (96), square (128), the pulse narrowing to 5 % (255); then the
+# OP-Z's LFO on P1 from 200 (pulse-width modulation), around 64 (across the offset saw, the saw and the saw and square:
+# no jump, the second saw's phase never steps), and from 21 (the offset saw's shimmer).
 tempo 120
 steps 64
 tail 1.0
@@ -12,17 +12,17 @@ allow host
 note 0 C3 14 100
 note 0 G3 14 100
 sweep p1 0 255 1 13
-param p1 207 16
+param p1 200 16
 param lfo_depth 220 16
 param lfo_speed 176 16
 param lfo_target 0 16
 note 16 C3 14 100
 note 16 G3 14 100
-param p1 48 32
+param p1 64 32
 param lfo_depth 40 32
 note 32 C3 14 100
 note 32 G3 14 100
-param p1 16 48
+param p1 21 48
 param lfo_depth 220 48
 param lfo_speed 150 48
 note 48 C3 14 100

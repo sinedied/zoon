@@ -4,9 +4,9 @@
  * zones.
  *
  *   P1         wave       the saw plus itself an offset ahead, from half a cycle (0: an octave up, `pwsaw_level`) to
- *                         none (48: the saw), saw and square (96), square (144), then the pulse narrows to `pw_min` %
- *                         (255). Continuous: the OS's LFO on P1 sweeps it without a jump (on the lower part a
- *                         shimmer, on the upper PWM)
+ *                         none (64: the saw), saw and square (96), square (128), then the pulse narrows to `pw_min` %
+ *                         (255). Continuous: the OS's LFO on P1 sweeps it without a jump (on the lower quarter a
+ *                         shimmer, on the upper half PWM)
  *   P2         env mod    bipolar (a centre cue at 128): how far the envelope turns the filter knob up (right of centre)
  *                         or down (left), squared, up to `env_span` bytes at either end; velocity scales it around 100
  *                         (100: the knob's depth, 127: `vel_depth` % more, softer: less)
@@ -60,7 +60,7 @@
  *
  * Measured: P1's saw and square mix in phase (the square falls with the saw), so 96 is its own timbre, and the
  * loudness stays within about 3.5 dB across the knob (a narrow pulse sounds thinner; the offset saw within 0.5 dB of
- * the saw, from 0 to 48). The ladder self-oscillates
+ * the saw, from 0 to 64). The ladder self-oscillates
  * within 50 cents of the cutoff from 400 Hz to 13 kHz (a float model of the same loop: within 5 cents, 100 Hz to
  * 16 kHz), the high-pass's peak about a semitone above; below 160 Hz a saw's harmonics pull the resonance onto them.
  * Without resonance its loudness is within 0.5 dB of the OS's filter's from 600 Hz up, darker below (24 dB an octave);
@@ -86,11 +86,12 @@
 
 #define PCT      21474836               /* 1 % in Q31 */
 #define QUARTER  0x20000000             /* a full-scale oscillator in the mix: a quarter, room for sub and noise */
-#define U_SAW    12336                  /* opz_param_u16 at byte 48: the saw */
+#define U_SAW    16448                  /* opz_param_u16 at byte 64: the saw */
 #define U_MIX    24672                  /* at byte 96: saw and square */
-#define U_SQ     37008                  /* at byte 144: the square */
-#define R_SEG    174083u                /* 2^31 / 12336 */
-#define R_PULSE  75280u                 /* 2^31 / 28527 */
+#define U_SQ     32896                  /* at byte 128: the square */
+#define R_OFS    130564u                /* 2^31 / 16448 */
+#define R_SEG    261128u                /* 2^31 / 8224 */
+#define R_PULSE  65795u                 /* 2^31 / 32639 */
 #define LP_TOP   0x3c000000             /* filter word at column 30: the low-pass's top (flat from there) */
 #define HP_BOT   0x46000000             /* column 35: the high-pass's bottom (25 Hz) */
 #define F_MID    0x41000000             /* the flat zone's middle: the envelope sweeps the low-pass below, the high-pass above */
@@ -771,15 +772,15 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         inc = opz_mul_u32_shr16_sat(inc, opz_exp2_q16(opz_mul_q31(lv, vib)));
     }
 
-    /* 4. P1: the saws' gains g1 (phase phi) and g2 (psi, a width ahead, Q32), at a quarter. 0..48 the saw plus itself
+    /* 4. P1: the saws' gains g1 (phase phi) and g2 (psi, a width ahead, Q32), at a quarter. 0..64 the saw plus itself
      *    an offset ahead, the offset from half a cycle (an octave up) to none (the saw); then a saw + b (saw - saw half a
-     *    cycle ahead): 48..96 the saw to saw and square (the width rising from none to half by 64, while b is faint:
-     *    psi never jumps), 96..144 the square, 144..255 the pulse narrowing to pw_min. */
+     *    cycle ahead): 64..96 the saw to saw and square (the width rising from none to half by 75, while b is faint:
+     *    psi never jumps), 96..128 the square, 128..255 the pulse narrowing to pw_min. */
     int32_t u1 = opz_param_u16(params[OPZ_P_P1]);
     fract32 mix = opz_tweak(OPZ_TWEAK_MIX_LEVEL) * PCT, sq = opz_tweak(OPZ_TWEAK_SQUARE_LEVEL) * PCT, a, b, g1t, g2t;
     uint32_t width = 0x80000000u;
     if (u1 < U_SAW) {
-        uint32_t tu = (uint32_t)(U_SAW - u1) * R_SEG;
+        uint32_t tu = (uint32_t)(U_SAW - u1) * R_OFS;
         fract32 t = tu > 0x7fffffffu ? OPZ_ONE : (fract32)tu;
         width = (uint32_t)t;
         g1t = (QUARTER >> 1) + opz_mul_q31(t, opz_tweak(OPZ_TWEAK_PWSAW_LEVEL) * (PCT >> 3));

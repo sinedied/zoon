@@ -5,11 +5,11 @@ steps 16
 tail 1.0
 track arp
 #      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por arp: speed pattern style range style
-preset 48  200 0  38  4  0  0   0   60  119  128 160 0   127  0     0       0     0
+preset 64  200 0  38  4  0  0   0   60  119  128 160 0   127  0     0       0     0
 allow host
 note 0 C3 14 100
 note 0 Eb3 14 100
 note 0 G3 14 100
-sweep p1 48 144 0 14
+sweep p1 64 128 0 14
 expect sound 0 14
 expect idle  18
