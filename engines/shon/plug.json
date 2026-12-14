@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62913,
-    "version": 8,
+    "version": 9,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -136,19 +136,19 @@
     },
     {
       "name": "reso_max",
-      "default": 105,
+      "default": 128,
       "min": 50,
-      "max": 130,
+      "max": 150,
       "unit": "%",
-      "description": "the ladder's feedback at resonance 255, of the point where it self-oscillates (100): from 105 the top of the knob self-oscillates"
+      "description": "the ladder's loop gain at resonance 255, of the point where it self-oscillates (128: the SH-101's 5.1, self-oscillating from 79 % of the knob)"
     },
     {
       "name": "bass_comp",
-      "default": 80,
+      "default": 60,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "how much of the passband the low-pass loses to its feedback is given back after it, less near self-oscillation: x (1 + k bass_comp (1 - 3/4 x^2)) (0: the SH-101's thinning)"
+      "description": "how much of the passband the low-pass still loses to its resonance, after the SH-101's own make-up, is given back, times 1 - x^2 (none from self-oscillation): 0 is the SH-101's thinning"
     },
     {
       "name": "drive",
@@ -156,7 +156,7 @@
       "min": 0,
       "max": 4,
       "labels": ["x1", "x1.4", "x2", "x2.8", "x4"],
-      "description": "the oscillators' level into the filter's soft clip (the output level kept)"
+      "description": "the oscillators' level against the ladder's limits (x1: the SH-101's, a full saw at 0.66 of the floor); the linear level kept"
     }
   ]
 }

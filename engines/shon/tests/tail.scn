@@ -6,13 +6,13 @@ steps 24
 tail 0.6
 track bass
 #      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 64  205 0  54  0  110 0   0   40  76  128 200 0   128  100   255   0      128
+preset 64  205 0  54  0  110 0   0   40  106  128 200 0   128  100   255   0      128
 allow host
 note 0 C2 3.6 100
 param p2 235 8
 param decay 43 8
 param filter 28 8
-param resonance 190 8
+param resonance 196 8
 param release 0 8
 param level 160 8
 note 8 C2 3.4 100

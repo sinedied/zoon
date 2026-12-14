@@ -1,5 +1,6 @@
 # shön changelog
 
+- **9**: the SH-101's filter character, from its IR3109 circuit: each stage held above its floor (a hot or ringing signal flattens one side of the wave), the resonance fed back through its diodes' soft limit, the resonance knob linear as the SH-101's pot (self-oscillating from 79 %), the output's make-up from that pot, the cutoff compressed from 10 kHz. No soft clip on the input any more. The presets keep their loudness and brightness, their resonance remapped to the same feedback.
 - **8**: the vibrato's and the wah's depths cubed across their sustain zones (finer small depths); the width and tremolo zones stay squared. The presets keep their depths.
 - **7**: drift: each voice's pitch wanders slowly at random, plus a small offset drawn at each note (`drift`, ±4 cents by default), so chords beat gently. The noise costs less (its level now set per block), the same sound.
 - **6**: P1's ranges: the offset saw over the first quarter (0 an octave up, 64 the saw), saw to square from 64 to 128 through the blend at 96, the pulse narrowing over the upper half again. The presets keep their waves.
