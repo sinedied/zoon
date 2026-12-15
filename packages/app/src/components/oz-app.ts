@@ -347,8 +347,13 @@ export class OzApp extends LitElement {
   }
 
   render() {
-    const intro = this.intro ? html`<oz-intro @unlock=${this.#unlock}></oz-intro>` : null;
-    if (!this.unlocked) return intro;
+    // One template for both states, so unlocking keeps the same oz-intro, which then flies its wordmark.
+    return html`${this.unlocked ? this.#shell() : null}${
+      this.intro ? html`<oz-intro @unlock=${this.#unlock}></oz-intro>` : null
+    }`;
+  }
+
+  #shell() {
     const toast = this.#state.value.toast;
     const current = this.route.view;
     return html`<div class="${this.flying ? "flying" : ""} ${this.intro ? "from-intro" : ""}">
@@ -392,8 +397,7 @@ export class OzApp extends LitElement {
             </div>`
           : null
       }
-    </div>
-    ${intro}`;
+    </div>`;
   }
 }
 

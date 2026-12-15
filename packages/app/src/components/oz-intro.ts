@@ -9,8 +9,13 @@ const WIDTH_PER_EM = 405 / 133;
 
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+/** Christmas time, Dec 1 to Jan 6 (local): the wordmark wears its hat. */
+export const hatSeason = (date = new Date()): boolean =>
+  date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 6);
+
 /**
- * The first thing zoon shows: the dials spin into place, "z" and "n" slide out from them, then the line under it.
+ * The first thing zoon shows: the dials spin into place, "z" and "n" slide out from them, then the line under it and
+ * the beta badge (and at Christmas, a hat falls onto the first "o").
  * While the beta is closed it stays: typing the code anywhere (on a phone, tap the logo to bring up the keyboard)
  * turns the dials one detent per right letter and emits `unlock` on the last one. `leave(target)` flies the wordmark
  * to the navbar's and fades the rest.
@@ -20,6 +25,7 @@ export class OzIntro extends LitElement {
   declare size: number;
 
   #typed = "";
+  #hat = hatSeason();
 
   static styles = [
     base,
@@ -42,6 +48,9 @@ export class OzIntro extends LitElement {
         display: grid;
         justify-items: center;
         gap: var(--s5);
+      }
+      .brand {
+        position: relative;
       }
       .mark {
         position: relative;
@@ -73,6 +82,34 @@ export class OzIntro extends LitElement {
           translate: 0 6px;
         }
       }
+      /* a yellow sticker slapped over the "n"'s foot, edged in the background, sized by the wordmark's em */
+      .beta {
+        position: absolute;
+        right: calc(var(--s3) - 1.1em);
+        bottom: calc(var(--s3) - 0.6em);
+        padding: 0.1em 0.65em;
+        border-radius: var(--radius-round);
+        background: var(--yellow-fill);
+        color: var(--on-yellow);
+        box-shadow: 0 0 0 0.2em var(--bg);
+        font-stretch: 75%;
+        font-weight: 800;
+        font-size: max(var(--text-xs), calc(var(--em) * 0.15));
+        line-height: 1.35;
+        rotate: -8deg;
+        pointer-events: none;
+        animation: beta 450ms cubic-bezier(0.34, 1.4, 0.64, 1) 1300ms both;
+      }
+      @keyframes beta {
+        from {
+          opacity: 0;
+          scale: 1.8;
+          rotate: -22deg;
+        }
+        40% {
+          opacity: 1;
+        }
+      }
       .code {
         position: absolute;
         inset: 0;
@@ -85,7 +122,8 @@ export class OzIntro extends LitElement {
         pointer-events: none;
       }
       @media (prefers-reduced-motion: reduce) {
-        .sub {
+        .sub,
+        .beta {
           animation: fade 400ms ease-out 500ms both;
         }
         @keyframes fade {
@@ -161,12 +199,14 @@ export class OzIntro extends LitElement {
     const logo = this.#logo;
     const backdrop = this.renderRoot.querySelector(".backdrop");
     const sub = this.renderRoot.querySelector(".sub");
-    if (!logo || !backdrop || !sub || typeof logo.animate !== "function") return;
+    const beta = this.renderRoot.querySelector(".beta");
+    if (!logo || !backdrop || !sub || !beta || typeof logo.animate !== "function") return;
     const source = logo.getBoundingClientRect();
     const quick = reducedMotion() || !target || source.width === 0;
     const timing = { duration: quick ? 220 : 760, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "forwards" as const };
     const fades = [
       sub.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }),
+      beta.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }),
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, easing: "ease-in", delay: quick ? 0 : 180 }),
     ];
     let flight: Animation;
@@ -182,19 +222,24 @@ export class OzIntro extends LitElement {
         timing,
       );
     }
-    await Promise.all([flight.finished, ...fades.map((a) => a.finished)]).catch(() => {});
+    await Promise.all([flight.finished, logo.hatOff(), ...fades.map((a) => a.finished)]).catch(() => {});
   }
 
   render() {
+    // the hat rises 62/133 of the em above the letters: room for it, less the button's padding
+    const room = this.#hat ? `padding-top: max(0px, calc(${Math.round((this.size * 62) / 133)}px - var(--s3)));` : "";
     return html`<div class="backdrop"></div>
       <div class="stage">
-        <button
-          class="mark"
-          aria-label="zoon: type the beta code"
-          @click=${() => this.#input?.focus({ preventScroll: true })}
-        >
-          <oz-logo intro .size=${this.size}></oz-logo>
-        </button>
+        <div class="brand" style="--em: ${this.size}px; ${room}">
+          <button
+            class="mark"
+            aria-label="zoon: type the beta code"
+            @click=${() => this.#input?.focus({ preventScroll: true })}
+          >
+            <oz-logo intro ?hat=${this.#hat} .size=${this.size}></oz-logo>
+          </button>
+          <span class="beta">beta</span>
+        </div>
         <p class="sub">new life for your OP-Z</p>
         <input
           class="code"

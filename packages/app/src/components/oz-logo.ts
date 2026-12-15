@@ -19,6 +19,33 @@ const RED = {
   plus: "M238.09,50.74 L239.42,44.48 L247.54,46.20 L249.26,38.09 L255.52,39.42 L253.80,47.54 L261.91,49.26 L260.58,55.52 L252.46,53.80 L250.74,61.91 L244.48,60.58 L246.20,52.46 Z",
 };
 
+/**
+ * The Santa hat, drawn upright on the yellow ring, then tilted around its centre. The brim is an arc of the ring's
+ * own circle that covers its stroke, the felt's base an arc hidden under it. `at` is where it lands (the fall's pivot).
+ */
+const HAT = {
+  at: [141, 8],
+  tilt: 4,
+  body: "M108.6,9.6 C105.6,-24.2 120.6,-62.3 150.6,-62.3 C170.6,-62.3 188,-48.8 194,-28 C185,-36 174,-35 169,-22 C167,-14 173,5.3 174,15.3 A50,50 0 0 0 108.6,9.6 Z",
+  brim: "M107.22,10.6 A50,50 0 0 1 175.16,16.54",
+  pompom: { cx: 193, cy: -28, r: 11 },
+};
+
+function hat() {
+  const [x, y] = HAT.at;
+  const { pompom } = HAT;
+  return svg`<g class="hat" style="transform-origin: ${x}px ${y}px">
+      <g transform="rotate(${HAT.tilt} 138 50)">
+        <path class="hat-gap" d=${HAT.brim} />
+        <path class="hat-body" d=${HAT.body} />
+        <path class="hat-brim" d=${HAT.brim} />
+        <circle class="hat-pompom" cx=${pompom.cx} cy=${pompom.cy} r=${pompom.r} />
+      </g>
+    </g>`;
+}
+
+const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
   return svg`<g class="dial ${color}" style="transform-origin: ${cx}px 50px">
       <path d=${d.bars} />
@@ -35,11 +62,19 @@ function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
  *
  * `intro` plays the entrance once: the rings draw and the dials spin into their detent, then "z" and "n" slide out
  * from them. `turn(step)` turns the dials by detents (the beta code's feedback); `turn(0)` puts them back.
+ *
+ * `hat` puts a Santa hat on the first "o": with `intro` it falls onto it once the letters are out, and wobbles at
+ * each detent. `hatOff()` fades it.
  */
 export class OzLogo extends LitElement {
-  static properties = { size: { type: Number }, intro: { type: Boolean, reflect: true } };
+  static properties = {
+    size: { type: Number },
+    intro: { type: Boolean, reflect: true },
+    hat: { type: Boolean, reflect: true },
+  };
   declare size: number;
   declare intro: boolean;
+  declare hat: boolean;
 
   static styles = css`
     :host {
@@ -173,13 +208,85 @@ export class OzLogo extends LitElement {
         filter: blur(6px);
       }
     }
+
+    /* the hat: red felt, white trim (ink on the dark panel), the brim set off the ring by a gap of background */
+    .hat {
+      --trim: #fff;
+      transform-box: view-box;
+    }
+    @media (prefers-color-scheme: dark) {
+      .hat {
+        --trim: currentColor;
+      }
+    }
+    .hat-body {
+      fill: var(--red-fill, #e8392c);
+    }
+    .hat-gap,
+    .hat-brim {
+      fill: none;
+      stroke-linecap: round;
+    }
+    .hat-gap {
+      stroke: var(--bg);
+      stroke-width: 24;
+    }
+    .hat-brim {
+      stroke: var(--trim);
+      stroke-width: 17;
+    }
+    .hat-pompom {
+      fill: var(--trim);
+    }
+    /* it drops in once the letters are out, lands with a squash and wobbles to rest */
+    :host([intro]) .hat {
+      animation: hat-fall 1000ms 1500ms both;
+    }
+    @keyframes hat-fall {
+      from {
+        translate: 0 -220px;
+        rotate: -34deg;
+        opacity: 0;
+        animation-timing-function: cubic-bezier(0.5, 0, 1, 0.5);
+      }
+      10% {
+        opacity: 1;
+      }
+      42% {
+        translate: 0 0;
+        rotate: 0deg;
+        scale: 1;
+        animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      52% {
+        scale: 1.1 0.84;
+      }
+      66% {
+        scale: 0.96 1.05;
+        rotate: 7deg;
+      }
+      80% {
+        scale: 1;
+        rotate: -4deg;
+      }
+      90% {
+        rotate: 2deg;
+      }
+      to {
+        translate: 0 0;
+        rotate: 0deg;
+        scale: 1;
+        opacity: 1;
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
       :host([intro]) .ring,
       :host([intro]) .dial {
         animation: fade 400ms ease-out both;
       }
       :host([intro]) .z,
-      :host([intro]) .n {
+      :host([intro]) .n,
+      :host([intro]) .hat {
         animation: fade 400ms ease-out 300ms both;
       }
       .dial {
@@ -197,11 +304,30 @@ export class OzLogo extends LitElement {
     super();
     this.size = 24;
     this.intro = false;
+    this.hat = false;
+  }
+
+  get #hat(): SVGGElement | null {
+    return this.renderRoot.querySelector(".hat");
   }
 
   /** Turns the dials `step` detents from rest. */
   turn(step: number): void {
     this.style.setProperty("--turn", String(step));
+    const hat = this.#hat;
+    if (step > 0 && hat && typeof hat.animate === "function" && !reducedMotion()) {
+      hat.animate([{ rotate: "0deg" }, { rotate: "-7deg" }, { rotate: "4deg" }, { rotate: "0deg" }], {
+        duration: 380,
+        easing: "ease-out",
+      });
+    }
+  }
+
+  /** Fades the hat away; resolves at once without one. */
+  async hatOff(duration = 180): Promise<void> {
+    const hat = this.#hat;
+    if (!hat || typeof hat.animate !== "function") return;
+    await hat.animate([{ opacity: 1 }, { opacity: 0 }], { duration, fill: "forwards" }).finished.catch(() => {});
   }
 
   render() {
@@ -210,6 +336,7 @@ export class OzLogo extends LitElement {
       <path class="ink z" d=${Z} />
       ${dial(138, "yellow", YELLOW)} ${dial(250, "red", RED)}
       <path class="line n" d=${N} />
+      ${this.hat ? hat() : null}
     </svg>`;
   }
 }

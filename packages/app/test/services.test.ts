@@ -1,5 +1,6 @@
 import type { CatalogEntry } from "@zoon/core";
 import { describe, expect, it } from "vitest";
+import { hatSeason } from "../src/components/oz-intro.ts";
 import { base64ToBytes, bundleFromCatalog } from "../src/services/catalog.ts";
 import { formatBytes, zipFileName } from "../src/services/files.ts";
 import { capabilityNote, detectOs, preferredWay } from "../src/services/platform.ts";
@@ -171,5 +172,16 @@ describe("backups kept", () => {
   it("keeps an older backup just added and drops the oldest of the others", () => {
     const added = { id: "old", createdAt: "2025-01-01T10:00:00Z" };
     expect(backupsToPrune([...list.slice(1), added], 10, "old")).toEqual(["b2"]);
+  });
+});
+
+describe("hat season", () => {
+  it("runs from Dec 1 to Jan 6, local time", () => {
+    const on = (month: number, day: number, hour = 12) => hatSeason(new Date(2026, month, day, hour));
+    expect(on(10, 30, 23)).toBe(false);
+    expect(on(11, 1, 0)).toBe(true);
+    expect(on(11, 31)).toBe(true);
+    expect(on(0, 6, 23)).toBe(true);
+    expect(on(0, 7, 0)).toBe(false);
   });
 });
