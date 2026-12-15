@@ -1,0 +1,25 @@
+# shön: the envelope pushing an open low-pass past its top (P2 at full, the filter at 110 and 116) at resonance 128 and
+# 200, each note after one that ended low: a note's make-up is the word it starts at's (not the last note's: a 10 dB
+# spike over its attack until v11), and the push stays in the ladder's transparent top (no switch to the flat zone).
+# Then a long pluck whose envelope brings the filter down through the top (no level step).
+tempo 120
+steps 64
+tail 0.5
+track lead
+#      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 64  255 0  70  0  0  0   0   110 128 128 200 0   128  100   255   0      0
+allow host p1 p2 velocity pitch level pan filter env
+note 0 C3 2 100
+note 8 C3 2 100
+param resonance 200 16
+note 16 C3 2 100
+param filter 116 24
+note 24 C3 2 100
+param filter 100 32
+param decay 90 32
+note 32 C4 6 100
+param decay 40 48
+note 48 C3 2 100
+expect voice_peak_below -12
+expect sound 0 52
+expect idle 62

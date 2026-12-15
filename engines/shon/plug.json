@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
   "memoryslot": 12,
-  "engine_version": 10,
+  "engine_version": 11,
   "plug": {
     "id": 62913,
-    "version": 10,
+    "version": 11,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,

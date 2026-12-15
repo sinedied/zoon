@@ -25,7 +25,8 @@
  *                         SH-101's), and `bass_comp` % of the rest is given back, none from self-oscillation (1 - x^2);
  *                         the high-pass / (1 + x / 4). On the bass track the OS's make-up as the low-pass closes,
  *                         fading with the resonance. The envelope stays on the knob's side: below the flat zone's
- *                         middle it sweeps the low-pass (up to open), above it the high-pass
+ *                         middle it sweeps the low-pass (up to its top column's transparent end, never into the flat
+ *                         zone, a bypass), above it the high-pass. A note's make-up is the word it starts at's
  *   attack     drive      two halves, as fuse's. 0..127 the OS's attack index 0..76 (0.9 ms .. 6.1 s), for the
  *                         amplitude and the filter. 128..255 an instant attack and the drive, x1 .. x8 (exponential, on
  *                         the `drive` tweak's x1 .. x4): the ladder's floors over D, as the oscillators' level times D
@@ -94,14 +95,16 @@
  * is due before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
  * `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 10's code; per sample per voice): 132 in the costliest case, 147 in the worst
+ * CPU (`opz cycles`, measured on version 11's code; per sample per voice): 132 in the costliest case, 149 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
- * two octaves down and full noise, the filter at 40 or 200, P2 at the centre): 142 over the cases, up to 158 at the top
- * of the keyboard (worst block 181); with the attack at 255 (x8) 145 and 159 (worst block 183). There the noise was the
- * costliest part (21 a sample, the sub 8-13): its loop takes two samples a turn, its gain held for the block (its slew
- * moves it a few % a block) and packed with its coefficient in one register, 6 less. The drift refreshes the pitch
- * every 8 blocks. The ladder's stages at 16 x 16 saved 7 a sample, the diodes' 4, their output scale folded into their
- * knee 4 more (a constant the compiler reloaded twice a sample); the filter costs about 30 a sample over the flat zone.
+ * two octaves down and full noise, the filter at 40 or 200, P2 at the centre): 144 over the cases, up to 159 at the top
+ * of the keyboard (worst block 184); with the attack at 255 (x8) 145 and 160 (worst block 184). A note's first block
+ * runs the envelope's steps once (its levels, then its gain once the make-up is known): twice cost 8 a sample there.
+ * There the noise was the costliest part (21 a sample, the sub 8-13): its loop takes two samples a turn, its gain held
+ * for the block (its slew moves it a few % a block) and packed with its coefficient in one register, 6 less. The drift
+ * refreshes the pitch every 8 blocks. The ladder's stages at 16 x 16 saved 7 a sample, the diodes' 4, their output
+ * scale folded into their knee 4 more (a constant the compiler reloaded twice a sample); the filter costs about 30 a
+ * sample over the flat zone.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -406,9 +409,9 @@ static uint32_t cutoff(uint32_t f, int32_t mod)
 {
     f &= 0x7fffffffu;
     if (!mod) return f;
-    if (f <= F_MID) {
+    if (f <= F_MID) {   /* from the low-pass, up to its top column's transparent end: never into the flat zone */
         fract32 w = opz_add_q31(f < LP_TOP ? (fract32)f : LP_TOP, mod);
-        return (uint32_t)clampi(w, 0, LP_TOP);
+        return (uint32_t)clampi(w, 0, f < LP_TOP ? LP_TOP - 1 : LP_TOP);
     }
     fract32 w = opz_add_q31(f > HP_BOT ? (fract32)f : HP_BOT, mod);
     return (uint32_t)(w < HP_BOT ? HP_BOT : w);
@@ -925,6 +928,19 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     fract32 dinv = e2 >= 65536u ? OPZ_ONE : (fract32)(e2 << 15);           /* 1 / D */
     fract32 al = opz_param_q31(params[OPZ_P_RESONANCE]);
     fract32 xr = opz_mul_q31(al, opz_tweak(OPZ_TWEAK_RESO_MAX) * (PCT >> 1));   /* x / 2 */
+    uint32_t fw = params[OPZ_P_FILTER];
+    fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
+    fract32 span = opz_mul_q31(opz_mul_q31(p2, opz_abs_q31(p2)), opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W);
+    span = opz_shl_q31(opz_mul_q31(span, s->vmod), 2);   /* the push at full envelope, in words */
+    fract32 wah = mode == 1 ? opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W) : 0;
+    Out o;
+    fract32 lend = 0;
+    if (fresh) {   /* a note's make-up from the word it starts at (step 7: the block's end), not the last note's: the
+                    * envelope's levels first, its gain once known (below) */
+        lend = env_steps(o.ev, OPZ_ADSR_LEVEL(env), OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
+                         OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, OPZ_ONE, 0);
+        s->fword = cutoff(fw, opz_add_q31(opz_mul_q31(span, lend), wah));
+    }
     int32_t b0, k0, n0, side0 = ladder_at(s->fword, &b0, &k0, &n0);
     k0 = opz_mul_q31(k0, xr) << 1;   /* k / 32, within the Nyquist cap */
     k0 = k0 < n0 ? k0 : n0;
@@ -949,16 +965,20 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
         gt = opz_mul_q31(gt, OPZ_ONE - opz_mul_q31(opz_mul_q31(dep, opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT),
                                                      (OPZ_ONE >> 1) - (lw >> 1)));
-    if (!s->started) {
+    if (fresh) {   /* a note's first block (TE's gains start at their target) */
         s->g = gt;
         s->started = 1;
+        for (int j = 0; j <= SUBS; j++) o.ev[j] = opz_mul_q31(o.ev[j], gt);
+    } else {
+        if (!s->started) {
+            s->g = gt;
+            s->started = 1;
+        }
+        fract32 dg8 = opz_sub_q31(gt, s->g) >> 5;
+        lend = env_steps(o.ev, OPZ_ADSR_LEVEL(env), OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
+                         OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, s->g, dg8);
+        s->g += dg8 << 3;
     }
-    fract32 level = OPZ_ADSR_LEVEL(env);
-    Out o;
-    fract32 dg8 = opz_sub_q31(gt, s->g) >> 5;
-    fract32 lend = env_steps(o.ev, level, OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
-                             OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, s->g, dg8);
-    s->g += dg8 << 3;
 
     /* 7. The filter word at the block's end: the knob, pushed by the filter's envelope (P2, velocity); the coefficients
      *    there, ramping from the last block's across this one. The filter's envelope is the OS's, but in the gate:
@@ -977,14 +997,8 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     s->fe = fl;
     s->fatk = (uint8_t)atk;
-    uint32_t fw = params[OPZ_P_FILTER];
-    fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
-    fract32 span = opz_mul_q31(opz_mul_q31(p2, opz_abs_q31(p2)), opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W);
-    span = opz_shl_q31(opz_mul_q31(span, s->vmod), 2);   /* the push at full envelope, in words */
-    fract32 push = opz_mul_q31(span, fl);
-    if (mode == 1) push = opz_add_q31(push, opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W));
-    uint32_t fend = cutoff(fw, push);
-    if (fresh) {   /* a note starts from the block's end (its attack starts from silence) */
+    uint32_t fend = cutoff(fw, opz_add_q31(opz_mul_q31(span, fl), wah));
+    if (fresh) {   /* a note starts from the block's end (its attack starts from silence), as step 6's make-up */
         s->fword = fend;
         side0 = ladder_at(fend, &b0, &k0, &n0);
         k0 = opz_mul_q31(k0, xr) << 1;
