@@ -10,6 +10,7 @@ export default defineConfig({
       "packages/lab",
       "packages/app",
       "packages/recovery",
+      "packages/screen",
     ],
   },
 });

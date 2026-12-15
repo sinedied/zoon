@@ -1,0 +1,26 @@
+/*
+ * The screen is always the black panel: a display beside the OP-Z, often in a dim room, as TE's app is. zoon's dark
+ * tokens (packages/app/src/styles/tokens.css), whatever the system's theme.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0b0c0d;
+  --surface: #151618;
+  --surface-2: #1f2023;
+  --ink: #f1f1ef;
+  --ink-2: #b4b6ba;
+  --ink-3: #93969b;
+  --rule: #2b2d31;
+  --rule-strong: #f1f1ef;
+  --key: #f1f1ef;
+  --key-ink: #0b0c0d;
+  --key-off: #2b2d31;
+  --green: #35d48a;
+  --green-fill: #1fbf74;
+  --blue: #74a6ff;
+  --blue-fill: #3b7cf0;
+  --red: #ff7066;
+  --red-fill: #e8392c;
+  --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 0.7);
+  --scrim: rgb(0 0 0 / 0.6);
+}

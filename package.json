@@ -16,7 +16,8 @@
     "packages/emu",
     "packages/lab",
     "packages/app",
-    "packages/recovery"
+    "packages/recovery",
+    "packages/screen"
   ],
   "scripts": {
     "dev": "npm run dev -w packages/app",
@@ -25,6 +26,7 @@
     "emu:build": "npm run build:native -w packages/emu",
     "emu:cfw": "node packages/emu/src/cli.ts",
     "recovery": "npm run dev -w packages/recovery",
+    "screen": "npm run dev -w packages/screen",
     "build": "npm run build -w packages/app && npm run build -w packages/recovery",
     "test": "vitest run",
     "test:e2e": "npm run test:e2e -w packages/app",

@@ -1,0 +1,23 @@
+{
+  "name": "@zoon/screen",
+  "version": "0.0.0",
+  "private": true,
+  "description": "zoon screen: a live remote screen for the OP-Z over USB or Bluetooth (StateSync, read only). Dev only, not deployed",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "dev": "vite --configLoader runner",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@zoon/app": "*",
+    "@zoon/core": "*",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@types/web-bluetooth": "^0.0.22",
+    "happy-dom": "21.0.4",
+    "vite": "8.3.5"
+  }
+}
