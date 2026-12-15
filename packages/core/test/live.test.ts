@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Opz } from "../src/device.ts";
 import { demoState } from "../src/fake/demo.ts";
+import { LiveDemo, liveDemoState } from "../src/fake/live-demo.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
 import { PATTERN_LAYOUT, PATTERN_SIZE, patternSound } from "../src/formats/pattern.ts";
 import { BANK_SIZE, projectPath } from "../src/formats/project.ts";
@@ -207,5 +208,49 @@ describe("live session", () => {
     expect(settings.plugsFile.plugs.length).toBeGreaterThan(10);
     expect(session.status).toBe("live");
     expect(session.model.bank?.length).toBe(16 * PATTERN_SIZE);
+  });
+});
+
+describe("live demo", () => {
+  it("plays its script on the fake: tracks, pages, holds, a locked step, a knob", async () => {
+    const clock = new VirtualClock();
+    const manifest = {
+      name: "demo_synth",
+      kind: "synth" as const,
+      summary: "",
+      memoryslot: 50,
+      engine_version: 1,
+      presets: "presets.json",
+      plug: {
+        id: 62998,
+        version: 1,
+        name: "demo_synth",
+        trackmask: 0xf0,
+        flags: 0,
+        parameter_names: ["a", "b"] as [string, string],
+      },
+    };
+    const sound = Array.from({ length: 18 }, (_, i) => i);
+    const fake = new FakeOpz(liveDemoState([{ track: 5, manifest, sound }]), { clock, latencyMs: 0 });
+    expect(fake.plugs().plugs.find((p) => p.id === 62998)?.engine).toBe("engines/demo_synth.engine");
+    const demo = new LiveDemo(fake);
+    const session = new LiveSession(fake.transport(), { clock });
+    const seen = new Set<string>();
+    for (let t = 0; t < demo.length; t += 0.1) {
+      demo.update(t);
+      await session.run(0.1);
+      const m = session.model;
+      if (m.ui?.tempo) seen.add("tempo");
+      if (m.ui?.mixer) seen.add("mixer");
+      if (m.ui?.heldStep === 3 && m.sound(5)?.locked[0]) seen.add(`locked ${m.sound(5)!.bytes[0]}`);
+      if (m.activeTrack !== null) seen.add(`track ${m.activeTrack}`);
+      if (m.ui) seen.add(`page ${m.ui.page}`);
+    }
+    expect(session.model.track(5)?.plugId).toBe(62998);
+    expect([...seen]).toEqual(
+      expect.arrayContaining(["tempo", "mixer", "locked 40", "track 5", "track 10", "track 11", "page 3"]),
+    );
+    expect(session.model.play?.playing).toBe(true);
+    expect(session.status).toBe("live");
   });
 });

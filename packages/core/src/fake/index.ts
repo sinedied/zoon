@@ -9,4 +9,13 @@ export {
   userSamplePlugId,
 } from "./demo.ts";
 export { type EjectReport, FakeDisk, type FakeDiskFault } from "./disk.ts";
-export { type FakeFault, type FakeMode, FakeOpz, type FakeOpzOptions, type FakeState } from "./opz.ts";
+export { DEMO_SCENES, type DemoEngine, type DemoScene, LiveDemo, liveDemoState } from "./live-demo.ts";
+export {
+  type FakeButton,
+  type FakeFault,
+  type FakeLiveState,
+  type FakeMode,
+  FakeOpz,
+  type FakeOpzOptions,
+  type FakeState,
+} from "./opz.ts";
