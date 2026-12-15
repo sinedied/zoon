@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, an MS-20-style filter that screams, one envelope.",
   "memoryslot": 12,
-  "engine_version": 12,
+  "engine_version": 13,
   "plug": {
     "id": 62913,
-    "version": 12,
+    "version": 13,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -23,6 +23,22 @@
       "description": "the oscillator's drift: a slow random wander of the pitch, each voice its own (and half as much drawn at each note)"
     },
     {
+      "name": "jitter",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "unit": "0.1 cent",
+      "description": "the oscillator's jitter: a random pitch step every 8 blocks (12 ms), +- this many tenths of a cent, on top of the drift"
+    },
+    {
+      "name": "blep4",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "labels": ["2-point", "4-point"],
+      "description": "the saws' and subs' edges below 2.07 kHz: the 4-point B-spline PolyBLEP (aliases 7-10 dB lower, the top octave 3 dB softer) or the 2-point"
+    },
+    {
       "name": "pwsaw_level",
       "default": 100,
       "min": 0,
@@ -36,15 +52,15 @@
       "min": 20,
       "max": 100,
       "unit": "%",
-      "description": "P1 96: the saw's and the square's gains, each (of the saw alone at P1 64)"
+      "description": "P1 96: the saw's gain in the blend (of the saw alone at P1 64), the square's this x square_level"
     },
     {
       "name": "square_level",
-      "default": 60,
+      "default": 120,
       "min": 20,
-      "max": 100,
+      "max": 150,
       "unit": "%",
-      "description": "P1 128: the square's gain"
+      "description": "P1 128: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
     },
     {
       "name": "pulse_level",
@@ -64,11 +80,11 @@
     },
     {
       "name": "sub_level",
-      "default": 80,
+      "default": 91,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "the sub-oscillator's gain (release 86 and up)"
+      "description": "the sub-oscillator's gain, of the saw's (release 86 and up; 91: the SH-101's mixer, -0.8 dB)"
     },
     {
       "name": "noise_max",

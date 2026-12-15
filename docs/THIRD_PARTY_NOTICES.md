@@ -64,6 +64,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## ro-mono-101
+
+<https://github.com/lemus-dev/lemus> (`machines/sh101/docs`), GNU Affero General Public License v3.0. Its documentation of the Roland SH-101's oscillator section is the reference for `engines/shon`'s mixer levels (`shon.c` and `plug.json`, from version 13): the square 1.6 dB over the saw and the sub 0.8 dB under it, as the SH-101's mixer resistors and its measured units set them. zoon uses the circuit values it documents, not its code or text.
+
 ## Open303
 
 Robin Schmidt's Open303 (<https://www.rs-met.com>), MIT License. `engines/ph3` (`ph3.c` and its builds) derives from Open303's TB-303 voice, adapted to fixed-point processing for the OP-Z and substantially modified and extended.
