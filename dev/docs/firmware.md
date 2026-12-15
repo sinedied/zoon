@@ -158,6 +158,8 @@ ilspycmd -p -o dev/dump/macos-1.3.1/cs /Applications/OP-Z.app/Contents/Resources
 
 Two things it doesn't know: zoon's engines (P1 and P2 come from TE's plug metadata, bundled in `StreamingAssets/factory-plug-cache/` or downloaded), and anything but TE's own tape and master (their labels are hardcoded: speed and fine on the tape, chorus and drive on the master). Nothing from it is committed or shared.
 
+**What it draws where** is in its scene, not its code: `Contents/Resources/Data/level0` holds the UI's RectTransforms (a 3,700 × 1,500-unit canvas, 300-unit cells, a 100-unit dial), `sharedassets0.assets` its two `SnakeColorScheme` assets (`ColorSchemeNormal`, `ColorShemeContrast`, the dark one). UnityPy reads them (`pip install UnityPy`): the transforms through its type trees, the MonoBehaviours without them, so their script comes from the raw bytes (the `m_Script` PPtr at offset 16, the `MonoScript` names in `globalgamemanagers.assets`). The overview (`UIOverviewPanel`, every frame) draws **all 16 dials of the active track at once**, the page the dials are on in the encoders' colours and the others in the title grey, the envelope's geometry in `PUIEnvelopeADSR` and `PUIEnvelopeSAHD`, the LFO preview's shapes in `UILfoPreview`. zoon's screen follows that layout: keep the measurements and scripts with your dump (`dev/dump/macos-1.3.1/layout.md`).
+
 ## Firmware map (OS 1.2.45, for CFW work)
 
 All [code] unless noted.
