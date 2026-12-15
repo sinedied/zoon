@@ -192,7 +192,8 @@ function zoneOf(doc: DocParam | undefined, byte: number): string | undefined {
   return doc?.zones?.find((z) => byte <= z.to)?.name;
 }
 
-function docFor(view: TrackView, index: number): DocParam | false | undefined {
+/** What a zoon engine's doc says about byte `index` (false: unused, undefined: nothing). */
+export function knobDoc(view: TrackView, index: number): DocParam | false | undefined {
   const doc = view.plug.manifest?.doc;
   if (!doc) return undefined;
   if (index === P.p1) return doc.p1;
@@ -235,7 +236,7 @@ function defaultDisplay(view: TrackView, index: number, byte: number): { display
 /** One byte of the track as its dial shows it. */
 export function knobView(view: TrackView, index: number): KnobView {
   const value = clampByte(view.bytes[index] ?? 0);
-  const doc = docFor(view, index);
+  const doc = knobDoc(view, index);
   const own = doc || undefined;
   const label = own?.name || defaultLabel(view, index);
   const renamed = !!own?.name && own.name !== defaultLabel(view, index) && index > P.p2;
