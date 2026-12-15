@@ -14,7 +14,7 @@ Commands take `--json` where they report and exit 0 (ok), 1 (failed), 2 (usage) 
 | Area | Commands | Procedure |
 |---|---|---|
 | Engines | `new`, `sim`, `golden`, `check`, `build`, `verify`, `crashcheck`, `cycles`, `estimate`, `wasm`, `release`, `catalog`, `internal` (the private engines) | [dev/README.md § Building engines](../../dev/README.md#building-engines), the [opz-engine skill](../../.agents/skills/opz-engine/SKILL.md) |
-| Device | `log`, `verbose-log`, `ab` | [device.md § Live log](../../dev/docs/device.md#live-log-over-usb-debug-mode), [open-questions.md](../../dev/docs/open-questions.md) (A/B) |
+| Device | `live`, `log`, `verbose-log`, `ab` | [dev/README.md § What the OP-Z plays](../../dev/README.md#what-the-op-z-plays-live) (live), [device.md § Live log](../../dev/docs/device.md#live-log-over-usb-debug-mode), [open-questions.md](../../dev/docs/open-questions.md) (A/B) |
 | Firmware | `firmware` | [firmware.md](../../dev/docs/firmware.md) |
 
 Only the whitelisted SysEx and console frames of `@zoon/core` and this package may reach a device ([golden safety rules](../../dev/docs/README.md#golden-safety-rules)).

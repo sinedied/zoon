@@ -145,6 +145,19 @@ The harness lives in the git-ignored `dev/dump/android-1.3.3/spike/`: the driver
 
 Nothing from it is committed or shared: no library, no decompiled code, no renders made with it.
 
+## TE's desktop app (macOS 1.3.1)
+
+TE's OP-Z app for macOS (1.3.1, from the Mac App Store) is a Unity **Mono** build: its `Contents/Resources/Data/Managed/Assembly-CSharp.dll` decompiles to the whole C# UI with method bodies, not only signatures as the Android build's IL2CPP does. It is the reference for **what the app shows** and when: each panel (`UISynthMainPanel`, `UIOverviewPanel`, `UIFxPanel`, `UITapePanel`, `UIMasterPanel`, `UIMixerPanel2`, `UITempoPanel`, `UIProjectPanel`…), the navigation (`UISynthNavigator`: a held tempo, mixer or project button shows its panel, else the active track's), the labels (`UIStatusBarParameterInfo`) and the replica state the native plugin hands it (`OPZ.SequencerState`, 22,820 bytes, filled by `Sequencer::externalCopyState` in the Android library). Its native `SnakePlugin.bundle` is the same C++ as the Android `libSnakePlugin.so`. zoon's live screen follows it ([protocol.md § StateSync](protocol.md#statesync)). Findings from it are labelled `[code app …]` too.
+
+Work on it only from **your own copy**, in the git-ignored `dev/dump/macos-1.3.1/`:
+
+```bash
+dotnet tool install -g ilspycmd
+ilspycmd -p -o dev/dump/macos-1.3.1/cs /Applications/OP-Z.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll
+```
+
+Two things it doesn't know: zoon's engines (P1 and P2 come from TE's plug metadata, bundled in `StreamingAssets/factory-plug-cache/` or downloaded), and anything but TE's own tape and master (their labels are hardcoded: speed and fine on the tape, chorus and drive on the master). Nothing from it is committed or shared.
+
 ## Firmware map (OS 1.2.45, for CFW work)
 
 All [code] unless noted.

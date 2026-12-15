@@ -21,6 +21,19 @@ The samples page (dev server, `#/samples`) saves the packs, to copy into a slot 
 - [ ] A changed pack dropped under a name the OP-Z already has is assigned as it was, not imported (zoon's names carry the pack's CRC to avoid it).
 - [ ] A 48 kHz WAV dropped in content mode plays 1.47 semitones flat (the import doesn't resample it).
 
+## Live state
+
+`npm run opz -- live --follow --record live.jsonl` on a unit (TE's app closed), then the same over Bluetooth with the live screen ([protocol.md § The replica](protocol.md#the-replica-zoon)).
+
+- [ ] **The burst and the bank**: a first run gets `$11 $14 $03 $04 $07 $0C` and the whole bank, each `$09` acked, and the snapshot's bytes match a project pull of the open project (its patterns, after a save).
+- [ ] **A knob** sends `$0E` with the track's 18 bytes, a step edit a `$02` delta of type 0, both shown named in `opz live --follow`.
+- [ ] **The page and the buttons**: `$06` changes with the dials' page (bits 6–7) and with shift, tempo, mixer, screen, stop, record, track and project held (bits 13–15, 21–25), a held step in bits 8–12. Note which are missing until something changes after a new session.
+- [ ] **The track and play**: `$03` byte 1 follows the active track and play (bit 4), byte 0 the octave.
+- [ ] **Another project**: a new `$07`, then a new bank (or zoon's `$08` 2 s later).
+- [ ] **A clear or a copy** (types 1–6): zoon asks for the bank again and catches up.
+- [ ] **Two clients**: with the live screen on, TE's app (or a second screen) gets no answer, and the zoon app's reads (the active project) fail with "did not answer".
+- [ ] **Over Bluetooth**: the bank arrives (how long), and knob turns keep up.
+
 ## Device
 
 - [ ] `restart-into-content` switches to content mode once, not sticky ([#1](open-questions.md#1-restart-into-content-switches-to-content-mode)).

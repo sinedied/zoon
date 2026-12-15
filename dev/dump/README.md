@@ -10,4 +10,5 @@ Local copies of **your own** OP-Z firmware and TE's apps, for reference only. Ev
 | `full-<date>/` | a full dump by hand: `boot-disk/` (the update-mode disk), `stats-before/`, `preflight/` (listing), `device/` (`firmware read --experimental-all`), `reread/`, `stats-after/`, `notes.md` (each with `--out`) |
 | `unknown/` | the same for a version zoon doesn't know |
 | `android-1.3.3/` | by hand: TE's Android app's native library and the harness that runs TE's audio chain on an emulator ([../docs/firmware.md](../docs/firmware.md#tes-android-app-host-side-reference)) |
+| `macos-1.3.1/` | by hand: TE's macOS app's C# decompiled with ilspycmd (`cs/`), the reference for what its screens show ([../docs/firmware.md](../docs/firmware.md#tes-desktop-app-macos-131)) |
 | anything else | your own reverse-engineering work (Ghidra projects, scripts, logs) |

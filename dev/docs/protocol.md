@@ -154,27 +154,27 @@ The device reads only `id`, `version`, `engine` (lower-cased), `samples`, `flags
 
 ## StateSync
 
-The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe, writes change the open project. The names below are TE's (`StateSync::processMessage` and the `Sequencer::copy…/apply…State` pairs in TE's Android app 1.3.3, which carries both the master and the replica side [code app]). Sizes are payload bytes after unpacking, checked by the receiver. zoon reads `$11` and `$07` and sends only `$00`.
+The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, `$08`) is safe, writes change the open project. The names below are TE's (`StateSync::processMessage` and the `Sequencer::copy…/apply…State` pairs in TE's Android app 1.3.3, which carries both the master and the replica side [code app], and `Sequencer::externalCopyState`, which hands the replica's state to the app's UI as TE's desktop app 1.3.1 reads it, `OPZ.SequencerState`). Sizes are payload bytes after unpacking, checked by the receiver. zoon is a replica: it sends `$00`, `$0B` and `$08` only ([below](#the-replica-zoon), `packages/core/src/live/`).
 
 | Msg | TE's name | Size | Content |
 |---|---|---|---|
 | `$00` → `$01` | hello / connection reply | 3 | `u16 BE id, u8 protocol` (6). The master's heartbeat is the same message. Hello every 1 s, the session ends ~5–6.25 s after the last one (zoon waits 6.5 s, `STATE_EXPIRY`). The first hello of a session brings the opening burst |
-| `$02` | state change | var. | Deltas (pattern changes, parameter changes, clear/copy/rotate step, track, pattern) the OP-Z sends on every edit, ignored when sent to it |
-| `$03` | PlayState | 2 | byte 1 low nibble = the active track, bit 4 a sequencer flag (playing [inferred]), byte 0 a per-track value of that track [code app] |
-| `$04` | SynthState | 4 | Bit field of synth UI settings (input monitoring at bit 22, among others, not decoded further) [code app] |
-| `$05` | PositionState | 17 | A 16-byte track position record and a 4-bit index, for position correction [code app] |
-| `$06` | UiState | 4 | Bit field of UI locks and modes (pattern-select, tempo, MIDI settings, solo locks among them) [code app] |
+| `$02` | state change | var. | Delta records the OP-Z sends on every pattern edit: `u16 timestamp, u16 offset, u8 pattern address (project × 16 + pattern), u8 length, u8 type`, then `length` bytes. Type 0 writes the bytes at `offset` of that pattern, 1–6 clear a track, clear a pattern, rotate trigs, copy a step, clear a step, copy a pattern. Timestamps count up by one: a replica that misses one sends `$08` [code app `applyPatternChanges`, `sendDelta`]. Ignored from a replica that isn't the master |
+| `$03` | PlayState | 2 | Byte 0 the active track's octave (signed), byte 1 bits 0–3 the active track, bit 4 playing [code app `applyPlayState`, `externalCopyState`] |
+| `$04` | SynthState | 4 | `u32`: bits 0–7 the battery (%), 8–15 the master volume, 16–19 the mic level − 1, 20–21 the mic into FX1/FX2, 22 input monitoring, 24–27 the input, 28 mic mode [code app `applySynthState`, `externalCopyState`] |
+| `$05` | PositionState | 17 | Each track's position (its current step in the high nibble), then the global step (low nibble): a correction, the replica counts on between them [code app `applyPositionCorrection`, `externalCopyState`] |
+| `$06` | UiState | 4 | `u32`: bits 0–5 a clear's progress, 6–7 **the dials' page**, 8–12 the held step (31: none), 13 shift held, 14 tempo held, 15 mixer held, 16–20 the last selected step (31: none), 21 screen held, 22 stop held, 23 record held, 24 track held, 25 project held (locks set some too: tempo, MIDI settings, solo, pattern select) [code app `copyUiState`, `applyUiState`, `externalCopyState`] |
 | `$07` | **ChainState** | 20 | Bytes 0–15 the pattern chain, two 4-bit pattern numbers per byte (up to 32), 16 its length, **17 the active pattern address** low byte (project × 16 + pattern, 0-based), 18 a sequencer field (not decoded), **19 the current project** [code app `applyPatternChainState`; notes, proven]. A host `$07` selects chain/pattern/project [notes, proven] |
 | `$08` | restart | – | Restart the bank from part 0 (payload ignored, TE sends `FF FF FF FF`) |
 | `$09` / `$0A` | full pattern part | ≤ 184 | `u16 address, u16 transfer id, u16 part index` + ≤ 178 compressed bytes (`$0A` = last). The active project's **342,272-byte bank** (16 patterns), one zlib stream |
 | `$0B` | ack | 8 | `09 00 00 00, u16 transfer, u16 part index`. **The next part comes only after the ack, nothing times out** [code, proven] |
 | `$0C` | global data | ≤ 512 | The active project's 568-byte global block, zlib (sent in the burst, a host write sets it) [notes, proven; code app] |
 | `$0D` | persistent data | 4 | A 4-byte sequencer value (not decoded) [code app] |
-| `$0E` | track sound | 19 | `track (0–15) + 18 parameter bytes`: sets the **active pattern's** sound for that track (live and saved) [notes, proven; code app] |
+| `$0E` | track sound | 19 | `track (0–15) + 18 parameter bytes`: sets the **active pattern's** sound for that track (live and saved) [notes, proven; code app]. The master sends it to its replica for each track whose knob moved, at most every 30 ms [code app `updateSlaveDevice`] |
 | `$0F` → `$10` | MIDI config | – / ≤ 512 | `$0F` asks for the MIDI settings, `$10` carries them (channels, CCs, flags: what TE's app edits). A `$10` from a replica writes them [code app]. zoon does not change MIDI settings |
 | `$11` | version | 23 | **The serial** (NUL-terminated in 9 bytes) **then the OS version** (NUL-terminated in 14) [code `0x80114df4`, app `sendVersionAndSerial`]. A stock 1.2.45 sends `1.2.45+` (its `firmware.version` file: `1.2.45+0`) [proven], zoon drops the `+` suffix (`decodeIdentity`) |
 | `$12` | MixerState | 18 | 16 + 2 mixer bytes (the track levels [inferred]) [code app] |
-| `$13` | PatternState | 4 | Two bytes of pattern settings, then a nibble and flags: bit 5 autosave project, bit 6 song-render screen [code app] |
+| `$13` | PatternState | 4 | Byte 0 the pattern copied, byte 1 the project copied, byte 2 bits 0–3 the lift mode, bit 4 chain mode, bit 5 autosave project, bit 6 song-render screen [code app] |
 | `$14` | ModuleInfo | 24 | The expansion module's info (which one is fitted [inferred]) [code app] |
 | `$15`–`$18` | sample viz | ≤ 181 | The sampler screen's **waveform picture** (8 KB, zlib): `$16` parts (index + 180 B), `$18` the last, `$17` acks a part (the next comes after it), `$15` sets a flag (a request [inferred]). Not audio [code app] |
 | `$19` | SamplerState | 21 | `u32` sample start, end, loop in, loop out, `u16` pitch, `u8` gain, 2 flag bytes [code app] |
@@ -184,6 +184,17 @@ The OP-Z is the master, apps are replicas [notes]. Read-only use (`$00`, `$0B`, 
 The opening burst on 1.2.45 is `$11 $14 $03 $04 $07 $0C` + bank part 0: version, module, play, synth and chain states, the global block and the bank. **No `$0E`** per track (the third-party description of the burst does not match 1.2.45) [proven]. The master sends each state again when it changes. States a replica sends are applied the same way (the path TE's app edits through) [code app].
 
 Current sound of a track = inflated bank at `(address & 15) × 21,392 + 21,056 + 18 × track`. Host `$09` uploads (patterns 1…N of project `address >> 4`, RAM only) are risky: no dirty flag is set, so they persist only after a `debug-save` and a reload [notes; code: Q-41], a compressed bank > 65,504 B wraps onto itself, an address ≥ `0xA0` writes past the ten projects (no bounds check), and a failed inflate leaves a half-written bank [code]. zoon writes projects through the file service instead.
+
+### The replica (zoon)
+
+What a client sees, from TE's replica code [code app `StateSync::processMessage`, `updateSlaveDevice`, `receiveFullPatternPart`] and zoon's fake master (`packages/core/src/fake/opz.ts`), not yet watched on a unit ([checklist](checklist.md#live-state)):
+
+1. **Hello** `$00` (`u16 BE id, 6`) every second. The OP-Z answers `$01` (its id, then ours) and, to a new client only, its burst: `$11`, `$14`, `$03`, `$04`, `$07`, `$0C` ([above](#statesync)). `$06` comes when the UI state differs from the last one the master sent, so a new client may get none until a page or a button changes: zoon takes page 1 and nothing held until then. A hello with another id while a client is connected gets nothing, so the OP-Z serves **one client**; one with the same id within the session's ~6 s gets only `$01` (no burst): zoon waits the session out (6.5 s) and says hello again.
+2. **The bank**: the open project's 16 patterns, 342,272 bytes, one zlib stream in `$09` parts (`u16 address, u16 transfer, u16 part` + 178 bytes) and a last `$0A` (≤ 178). **Each `$09` waits for its `$0B` ack** (`09 00 00 00, u16 transfer, u16 part`), nothing times out. The transfer number is the master's change counter: deltas go on from it. Deltas that come during the transfer are newer than it: zoon keeps them and applies them over the bank.
+3. **Live**: `$0E` for every knob turned, `$02` deltas for pattern edits (steps, notes, locks, track records), `$03`, `$06`, `$04`, `$12`, `$13` and `$05` when they change, `$0C` and `$07` when the project's global block or the chain changes.
+4. **Out of step**: a delta out of order, a type zoon doesn't replay (1–6), a part out of order or a bank that doesn't inflate: zoon sends `$08` (at most every 2 s) and the OP-Z sends the whole bank again from its current counter. It asks too when no bank came 3 s after the reply, or 2 s after another project opened.
+
+A track's current sound is its 18 bytes in the active pattern (`$07` byte 17), a held step's locked bytes over them (TE's app shows those: `Synth.GetTrackOrActiveStepParameter`). The pattern's layout: `packages/core/src/formats/pattern.ts`. zoon shows it with `opz live` and the live screen (`packages/screen`).
 
 ## `$66`: TE's internal channel (never sent)
 

@@ -13,6 +13,7 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | `packages/emu/` | `@zoon/emu` (end-to-end Blackfin+ OP-Z OS 1.2.45 firmware emulator and interactive Web UI, `npm run emu` at `http://localhost:5196`): boots your own stock or CFW `os.ldr` against a disposable `/yaffs2/` copy with all 51 keys, 4 dials, 53 live RGBW+blink LEDs, WebAudio streaming + WAV bounce, live RAM inspector and a virtual update-mode console for testing `@zoon/cfw` flashes offline |
 | `packages/lab/` | Engine lab (Vite + Lit + TS dev tool, `npm run lab`): plays an engine's WASM build with the host model on an on-screen OP-Z, live tweaks, hot rebuild |
 | `packages/recovery/` | Recovery page (Vite + Lit + TS, `npm run recovery`): a full dump of an OP-Z in update mode (Web Serial), saved as one .zip, and the engines tab (the check and cleanup of unofficial engines, local builds only for now). Built into the app's `dist/recovery/`, served at `/recovery/`, linked from nowhere |
+| `packages/screen/` | Live screen (Vite + Lit + TS, `npm run screen`, dev only, never built or deployed): follows an OP-Z over USB or Bluetooth as a StateSync replica (`@zoon/core`'s `live/`, read only) and names every knob from the engines' plug.json. Four design concepts for now (`?concept=`) |
 | `dev/` | The developer guide, [dev/README.md](dev/README.md): setup, layout, the engine flow, firmware. The root `README.md` is user-facing: dev content goes here |
 | `dev/cfw/` | Experimental OS 1.2.45 Blackfin C/assembly patch sources (`kb1`, `speed2x`), `bfin-elf-run` simulator tests, current status and spare-unit hardware checklist ([dev/cfw/README.md](dev/cfw/README.md)) |
 | `dev/sdk/`, `dev/sim/` | Engine SDK (C headers, templates, linker script) and the C engine simulator (native + WASM) |
@@ -32,6 +33,7 @@ npm install
 npm run dev            # app dev server, http://localhost:5190
 npm run lab            # engine lab, http://localhost:5192 (needs the WASM toolchain: dev/sim/README.md)
 npm run recovery       # recovery page, http://localhost:5194
+npm run screen         # live screen, http://localhost:5198 (dev only)
 npm run emu:build      # build native Blackfin+ OP-Z firmware emulator (packages/emu/native/build/opz-emu)
 npm run emu            # OP-Z firmware emulator Web UI, http://localhost:5196
 npm run emu:cfw -- help # virtual update-mode CFW flash/restore CLI against the emulator
@@ -46,7 +48,7 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 
 ## Conventions
 
-- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `cfw`, `emu`, `sim`, `sdk`, `lab`, `recovery`, `engines`, `skills`, `docs`, `ci`.
+- **Conventional Commits** for every commit: `feat(app): …`, `fix(core): …`, `docs(dev): …`, `chore: …`. Scopes: `app`, `core`, `cli`, `cfw`, `emu`, `sim`, `sdk`, `lab`, `recovery`, `screen`, `engines`, `skills`, `docs`, `ci`.
 - TypeScript runs unbuilt (`.ts` imports, erasable syntax only: no enums, namespaces or parameter properties). Lit components use `static properties` with `declare` fields (no decorators).
 - Keep code split by responsibility: no DOM in `packages/core`, no device logic in components.
 - **No hard wraps in Markdown:** one line per paragraph or list item. Editors and GitHub wrap it.
@@ -57,7 +59,8 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 - **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
 - **Private engines** (`engines/<name>` links into `internal/`, `TODO.md` too): commit their changes in `internal/` (`git -C internal`), never here. Their status and memory-slot rows stay in this repo. A new private engine: `npm run opz -- new <name> --kind … --dir internal/engines`, then `npm run internal -- --link`.
-- **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`), one recovery (`npm run recovery`) and one emulator (`npm run emu`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page, `5196` for the emulator): if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All four run `vite --configLoader runner`, so their server-side plugins' workspace packages are config dependencies: an edit to `packages/core` or `packages/cfw` restarts the server with the new code.
+- **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`), one recovery (`npm run recovery`), one emulator (`npm run emu`) and one screen (`npm run screen`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page, `5196` for the emulator, `5198` for the screen): if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All five run `vite --configLoader runner`, so their server-side plugins' workspace packages are config dependencies: an edit to `packages/core` or `packages/cfw` restarts the server with the new code.
+- **The OP-Z's live state while debugging:** `npm run opz -- live` prints every track's 18 bytes as the OP-Z holds them, named after the plug on the track (`--track lead --follow` streams each change, `--json` for tools). Read only, one StateSync client at a time (TE's app and the screen closed).
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
 
 ## Hard rules

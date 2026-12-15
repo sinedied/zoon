@@ -14,7 +14,8 @@ npm install
 npm run dev            # the app on http://localhost:5190 (try the demo OP-Z)
 npm run lab            # the engine lab on http://localhost:5192 (needs the WebAssembly toolchain, below)
 npm run recovery       # the recovery page (a full dump, the engine check and cleanup) on http://localhost:5194
-npm test               # unit tests: core, CLI, lab, app, recovery
+npm run screen         # the live screen (what the OP-Z plays, named) on http://localhost:5198, dev only
+npm test               # unit tests: core, CLI, lab, app, recovery, screen
 npm run test:e2e       # Playwright on phone, iPhone (WebKit), tablet and desktop against the demo OP-Z
 npm run test:e2e:lab   # Playwright on the lab: plays a note, the meters move
 npm run lint && npm run typecheck
@@ -39,6 +40,7 @@ Engine work needs two more toolchains:
 | [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/`: a full dump of an OP-Z in update mode, saved as one .zip, and the check and cleanup of unofficial engines |
+| [`packages/screen/`](../packages/screen/README.md) | The live screen (dev only, not deployed): the OP-Z's state over USB or Bluetooth, every knob named as its engine means it (four design concepts for now) |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | `internal/` | The private engines' clone (`npm run internal`, git-ignored), linked into `engines/` |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
@@ -64,6 +66,20 @@ npm run opz -- release engines/wobble && npm run opz -- build engines/wobble && 
 `opz catalog` puts the release in `dist/`, where the app picks it up, and redraws the README's engines art (`docs/images/engines.svg` and `engines-dark.svg`) and its engines badge's count (a test fails when either is stale). `npm run dev` also embeds work-in-progress builds, so you can try them on an OP-Z, and `npm run opz -- verbose-log on` turns the OP-Z's verbose log on (engine and CPU errors in `system.log`). The engine ABI is in [docs/engines.md](docs/engines.md), the SDK's headers and helpers in [sdk/README.md](sdk/README.md), the whole procedure in the [opz-engine skill](../.agents/skills/opz-engine/SKILL.md).
 
 To hear an engine while you write it, `npm run lab` opens the [lab](../packages/lab/README.md): the engine's C and zoon's model of the OP-Z host compiled to WebAssembly (the same bits as the simulator), played from an on-screen OP-Z, the computer keyboard or a real OP-Z over USB MIDI, rebuilt on every save. Hidden **tweak** parameters ([sdk/README.md](sdk/README.md#tweaks)) get live sliders there and become constants on the device.
+
+## What the OP-Z plays, live
+
+The OP-Z sends its state to one client as TE's app shows it (StateSync, [docs/protocol.md](docs/protocol.md#statesync)): the open project's 16 patterns, every knob turned, the track, page and buttons held. zoon reads it, nothing more ([the replica](docs/protocol.md#the-replica-zoon)):
+
+```bash
+npm run opz -- live                        # a snapshot: every track's 18 bytes, named after its plug
+npm run opz -- live --track lead --follow  # each change as it happens
+npm run opz -- live --json                 # for tools; --record FILE keeps every frame
+npm run opz -- live --demo                 # the fake OP-Z's scripted demo, no device
+npm run screen                             # the same, as a screen, on http://localhost:5198
+```
+
+A zoon engine's knobs read as its `plug.json` names them (P1/P2, the doc's renamed knobs and zones), TE's as TE's guide does. Close TE's app and the zoon app first: the OP-Z serves one StateSync client.
 
 ## Firmware
 
