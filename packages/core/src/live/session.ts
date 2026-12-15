@@ -13,7 +13,7 @@ import { SERVER_ID } from "../session.ts";
 import { STATE_EXPIRY } from "../statesync.ts";
 import { decodeFrame, helloFrame, isTeFrame } from "../sysex.ts";
 import { type Clock, realClock, type Transport } from "../transport.ts";
-import { SS_LAST } from "./messages.ts";
+import { SS, SS_LAST } from "./messages.ts";
 import { LiveModel, type LiveUpdate } from "./model.ts";
 
 export type LiveStatus =
@@ -138,8 +138,10 @@ export class LiveSession {
       this.log(`live: ${e.message}`);
       return;
     }
-    for (const out of update.send) this.send(out);
-    if (update.send.length) this.log(`live: sent ${update.send.length} frame(s) for the bank`);
+    for (const out of update.send) {
+      if (out[5] === SS.restart) this.log("live: the bank is out of date: asking for it again");
+      this.send(out);
+    }
     this.refreshStatus();
     if (update.topics.length || update.params.length) this.onUpdate?.(update);
   }

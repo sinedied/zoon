@@ -4,7 +4,7 @@
  * step held), as a pure function of time: `update(t)` sends only what changed since the last call.
  */
 
-import type { EngineManifest } from "../engine/manifest.ts";
+import type { EngineManifest, Preset } from "../engine/manifest.ts";
 import { PATTERN_LAYOUT, SOUND_BYTES } from "../formats/pattern.ts";
 import { projectPath, setTrackPlug } from "../formats/project.ts";
 import {
@@ -15,6 +15,7 @@ import {
   serializePlugs,
   serializeSlotMap,
 } from "../formats/settings.ts";
+import { defaultBytes, modelBytes } from "../play/params.ts";
 import { demoState } from "./demo.ts";
 import type { FakeButton, FakeOpz, FakeState } from "./opz.ts";
 
@@ -28,6 +29,24 @@ export interface DemoEngine {
 
 const BANK_AT = 4 + 568;
 
+/** The released engines the demo puts on its tracks, when they are at hand. */
+export const DEMO_ENGINES: Readonly<Record<string, number>> = { nioh: 0, supasaw: 5, rebound: 8, gater: 10, push: 11 };
+
+/** The demo's engines among these, each with its first preset for its track as its sound. */
+export function pickDemoEngines(
+  list: readonly { manifest: EngineManifest; presets?: readonly Preset[] }[],
+): DemoEngine[] {
+  const out: DemoEngine[] = [];
+  for (const { manifest, presets } of list) {
+    const track = DEMO_ENGINES[manifest.name];
+    if (track === undefined) continue;
+    const slot = track >= 4 && track <= 7 ? track - 4 : 0;
+    const preset = presets?.find((p) => p.slot === slot && p.index === 0) ?? presets?.[0];
+    out.push({ track, manifest, sound: preset?.values });
+  }
+  return out;
+}
+
 /** The demo OP-Z with these zoon engines in slot 2 of their track, active on it in project 1. */
 export function liveDemoState(engines: readonly DemoEngine[] = []): FakeState {
   const state = demoState();
@@ -35,6 +54,11 @@ export function liveDemoState(engines: readonly DemoEngine[] = []): FakeState {
   const plugs = parsePlugs(files.get(PLUGS)!);
   const slots = parseSlotMap(files.get(SLOT_CONFIGURATION)!);
   let project = files.get(projectPath(1))!;
+  // TE's tracks start from the lab's neutral sounds (LFO off, filter flat), the effects from their defaults
+  for (let t = 0; t < 12; t++) {
+    const bytes = t === 8 || t === 9 || t === 11 ? modelBytes(t) : defaultBytes(t);
+    project.set(bytes, BANK_AT + PATTERN_LAYOUT.sounds + t * SOUND_BYTES);
+  }
   for (const e of engines) {
     const { plug, name, memoryslot, engine_version } = e.manifest;
     const path = `engines/${name}.engine`;
