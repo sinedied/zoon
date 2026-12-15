@@ -233,6 +233,11 @@ export function catalogPlugin(
       };
       server.watcher.on("add", reload);
       server.watcher.on("unlink", reload);
+      // load()'s watch files reach Vite's module graph by their real path: a change in an engine folder that is a
+      // symlink (engines/<name> -> internal/engines/<name>) is reported by its link path and never matches it.
+      server.watcher.on("change", (file: string) => {
+        if (!server.environments.client.moduleGraph.getModulesByFile(file)?.size) reload(file);
+      });
     },
     resolveId(id) {
       return id === VIRTUAL_ID ? RESOLVED_ID : undefined;

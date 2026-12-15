@@ -167,4 +167,40 @@ describe("engine catalog", () => {
     expect(invalidated).toEqual([mod, mod, mod, mod]);
     vi.useRealTimers();
   });
+
+  it("reloads when a file of a symlinked engine changes, which Vite tracks by its real path", () => {
+    vi.useFakeTimers();
+    const enginesDir = join(tmpdir(), "engines");
+    const plugin = catalogPlugin(enginesDir, join(tmpdir(), "dev", "engines", "test"));
+    const hook = <T>(h: unknown) => (typeof h === "function" ? h : (h as { handler: T }).handler) as T;
+    hook<(c: unknown) => void>(plugin.configResolved)({ command: "serve", mode: "development" });
+    const listeners: Record<string, (file: string) => void> = {};
+    const sent: unknown[] = [];
+    const tracked = join(enginesDir, "stage", "plug.json");
+    hook<(s: unknown) => void>(plugin.configureServer)({
+      watcher: { add: () => {}, on: (ev: string, fn: (file: string) => void) => (listeners[ev] = fn) },
+      environments: {
+        client: {
+          moduleGraph: {
+            getModuleById: () => ({}),
+            invalidateModule: () => {},
+            getModulesByFile: (f: string) => (f === tracked ? new Set([{}]) : undefined),
+          },
+          hot: { send: (p: unknown) => sent.push(p) },
+        },
+      },
+    });
+    const reloads = (...path: string[]) => {
+      sent.length = 0;
+      listeners.change(join(...path));
+      vi.runAllTimers();
+      return sent.length;
+    };
+    expect(reloads(enginesDir, "nori", "build", "nori.engine")).toBe(1);
+    expect(reloads(enginesDir, "nori", "plug.json")).toBe(1);
+    // Vite reloads the files it tracks itself, and other files never reload
+    expect(reloads(enginesDir, "stage", "plug.json")).toBe(0);
+    expect(reloads(enginesDir, "nori", "nori.c")).toBe(0);
+    vi.useRealTimers();
+  });
 });
