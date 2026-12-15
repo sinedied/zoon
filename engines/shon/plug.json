@@ -1,12 +1,12 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, four-pole ladder filter, one envelope, four-mode LFO.",
+  "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, an MS-20-style filter that screams, one envelope.",
   "memoryslot": 12,
-  "engine_version": 11,
+  "engine_version": 12,
   "plug": {
     "id": 62913,
-    "version": 11,
+    "version": 12,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -136,19 +136,27 @@
     },
     {
       "name": "reso_max",
-      "default": 128,
-      "min": 50,
-      "max": 150,
+      "default": 110,
+      "min": 80,
+      "max": 130,
       "unit": "%",
-      "description": "the ladder's loop gain at resonance 255, of the point where it self-oscillates (128: the SH-101's 5.1, self-oscillating from 79 % of the knob)"
+      "description": "the filter's feedback at resonance 255, of the point where it self-oscillates (100): x = r (2 - r) reso_max, from 110 the top 30 % of the knob self-oscillates"
     },
     {
-      "name": "bass_comp",
-      "default": 60,
+      "name": "reso_trim",
+      "default": 100,
       "min": 0,
-      "max": 100,
+      "max": 200,
       "unit": "%",
-      "description": "how much of the passband the low-pass still loses to its resonance, after the SH-101's own make-up, is given back, times 1 - x^2 (none from self-oscillation): 0 is the SH-101's thinning"
+      "description": "the level taken back as the resonance rises, / (1 + reso_trim x^2): the 2-pole keeps its passband and adds its peak to it (0: none)"
+    },
+    {
+      "name": "knee",
+      "default": 160,
+      "min": 60,
+      "max": 300,
+      "unit": "%",
+      "description": "the resonance diodes' knee, of a saw's peak: lower, a quieter self-oscillation and more of the scream"
     },
     {
       "name": "drive",
@@ -156,15 +164,23 @@
       "min": 0,
       "max": 4,
       "labels": ["x1", "x1.4", "x2", "x2.8", "x4"],
-      "description": "the oscillators' level against the ladder's floors, under the attack knob's own drive (x1: the SH-101's, a full saw at 0.66 of the floor); the level of what the floors leave alone kept"
+      "description": "the oscillators' level against the input stage's and the diodes' knees, under the attack knob's own drive (x1: none)"
     },
     {
       "name": "drive_makeup",
-      "default": 45,
+      "default": 55,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "the level given back after the ladder as the attack knob (or `drive`) drives it, x D^(drive_makeup / 100): 0 keeps a quiet signal's level (a clipped one falls), 100 a fully clipped one's (a quiet one rises by D)"
+      "description": "the level given back as the attack knob (or `drive`) drives, x D^(m / 100): m this, + 120 % x^2 / 4 after the low-pass, - 25 % - 100 % x^2 / 4 before the high-pass (0: a quiet signal's level kept, a clipped one falls)"
+    },
+    {
+      "name": "drive_in",
+      "default": 240,
+      "min": 100,
+      "max": 600,
+      "unit": "%",
+      "description": "the drive's knee, of a saw's peak at x1 (over D as the attack knob drives): after the low-pass and the flat zone (the resonance overdriven), before the high-pass"
     }
   ]
 }

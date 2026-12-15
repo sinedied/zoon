@@ -2,13 +2,15 @@
 # narrowest pulse, the envelope's full push on the high-pass, the gate with its longest release (30 s), the deepest
 # tremolo, the sub two octaves down with full noise, full resonance, legato with the slowest glide) at full velocity;
 # then the attack at 255 too (instant, the drive at x8), the decay back to 140 (41 ms) so every voice ends; then the
-# slowest attack of the knob's lower half (127: 6.1 s, barely a sound).
+# slowest attack of the knob's lower half (127: 6.1 s, barely a sound). The high-pass at 255 (21.9 kHz, P2 pushing it
+# there) passes next to nothing of these notes: the risk is a peak, not silence.
 tempo 120
 steps 40
 tail 1.5
 track lead
 preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-allow host
+# velocity: the high-pass at 255 (21.9 kHz) passes nothing of these notes, so velocity can't change them.
+allow host velocity
 note 0 C-1 3 1
 note 4 G9 3 127
 note 8 C4 3 100
@@ -34,5 +36,5 @@ note 26 G9 2 127
 note 28 C4 2 100
 param attack 127 32
 note 32 C4 2 100
-expect sound 12 21
+expect voice_peak_below -6
 expect idle 46
