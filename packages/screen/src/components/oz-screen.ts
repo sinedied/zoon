@@ -3,17 +3,18 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { type ScreenStatus, store } from "../state/live.ts";
 import "./views/oz-debug.ts";
+import "./views/oz-engine.ts";
 import "./views/oz-faithful.ts";
-import "./views/oz-dashboard.ts";
-import "./views/oz-twin.ts";
-import "./views/oz-stage.ts";
+import "./views/oz-pages.ts";
 
-/** The four concepts, then the raw view every concept is checked against. */
+/**
+ * Three variations of the active track's overview (every parameter at once, as TE's app shows it), then the raw view
+ * every one is checked against.
+ */
 const CONCEPTS = [
-  { key: "faithful", name: "faithful", hint: "one screen, following the device as TE's app does" },
-  { key: "dashboard", name: "dashboard", hint: "every track at once" },
-  { key: "twin", name: "twin", hint: "the OP-Z drawn, its screen above it" },
-  { key: "stage", name: "stage", hint: "huge, for across the room" },
+  { key: "faithful", name: "faithful", hint: "TE's overview to the unit, zoon's names and engine column" },
+  { key: "pages", name: "pages", hint: "every page a row, every encoder a column" },
+  { key: "engine", name: "engine", hint: "TE's overview beside the engine's knobs, zones and keys, live" },
   { key: "raw", name: "raw", hint: "every byte, the frames: the debug view" },
 ] as const;
 type ConceptKey = (typeof CONCEPTS)[number]["key"];
@@ -251,12 +252,10 @@ export class OzScreen extends LitElement {
 
   private view() {
     switch (this.concept) {
-      case "dashboard":
-        return html`<oz-dashboard></oz-dashboard>`;
-      case "twin":
-        return html`<oz-twin></oz-twin>`;
-      case "stage":
-        return html`<oz-stage></oz-stage>`;
+      case "pages":
+        return html`<oz-pages></oz-pages>`;
+      case "engine":
+        return html`<oz-engine></oz-engine>`;
       case "raw":
         return html`<oz-debug></oz-debug>`;
       default:

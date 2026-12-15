@@ -5,7 +5,7 @@
  */
 
 import { TRACKS } from "@zoon/core";
-import { type KnobView, type PageView, pageFor, type TrackView, trackPages } from "@zoon/core/play/naming.ts";
+import { type PageView, pageFor, type TrackView, trackPages } from "@zoon/core/play/naming.ts";
 import type { LiveStore } from "../../state/live.ts";
 
 export type ScreenKind = "none" | "tempo" | "mixer" | "project" | "track" | "page";
@@ -56,31 +56,8 @@ export function pageLed(key: PageView["key"]): string {
   }
 }
 
-/** The OP-Z's word for a page. */
-export function pageName(key: PageView["key"]): string {
-  return { sound: "sound", envelope: "envelope", lfo: "lfo", arp: "arp", mix: "mix", track: "track" }[key];
-}
-
 export function trackLabel(track: number | null): string {
   return track === null ? "" : TRACKS[track]!.label;
-}
-
-/** A knob's value as the screen prints it: the OS's reading, the byte when it says nothing more. */
-export function valueText(k: KnobView): string {
-  return k.inert ? "unused" : k.display;
-}
-
-/** The most recently changed byte, over every track (the stage's spotlight). */
-export function lastChange(store: LiveStore): { track: number; index: number; age: number } | null {
-  let best: { track: number; index: number; age: number } | null = null;
-  for (const [key, at] of store.changedAt) {
-    const age = performance.now() - at;
-    if (best === null || age < best.age) {
-      const [t, i] = key.split(":").map(Number);
-      best = { track: t!, index: i!, age };
-    }
-  }
-  return best;
 }
 
 /** The held buttons, in words. */

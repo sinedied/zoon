@@ -10,15 +10,16 @@ Connect over USB (Web MIDI with SysEx), Bluetooth (Web Bluetooth: press the OP-Z
 
 ## Concepts
 
-Four directions on one live state, to pick one before the full screens (`?concept=`):
+TE's app shows the active track's **every parameter at once**: the page the dials are on framed and lit in the encoders' colours (green, blue, yellow, red), the others grey, the sequencer under them. Three variations of that overview, to pick one before the full screens (`?concept=`), all in TE's grid language (hairline cells, uppercase legends, its "+" dial glyph) on zoon's black panel:
 
 | Concept | What |
 |---|---|
-| `faithful` | TE's app's model: one screen following the device, the page you're on as four dials with its drawing (envelope, LFO), a held tempo, mixer, project or track button showing its screen |
-| `dashboard` | Every track at once, its pages side by side, the active track and page lit, values flashing where they move |
-| `twin` | The drawn OP-Z as it is now (dials, page LEDs, step lights, track and shift), a small screen above it |
-| `stage` | Across the room: the knob just turned, huge, in its encoder's colour |
+| `faithful` | TE's overview to the unit (its layout measured from the app's Unity scene): sound, envelope, LFO or arp, mix and track columns, the sequencer and its scale line. FX1/FX2 as TE's FX panel (timing, dry level, the sends into it from every track and the tape). The tape and master with every page at once, the tracks marked into the tape or transposed by master, master's mixer, a zoon engine's 24 keys. zoon's engine and the knob being turned where TE has its touch pad |
+| `pages` | The OP-Z's model laid flat: every page a row, every encoder a column, each row's drawing beside it, the track settings, the knob being turned and the sequencer under them |
+| `engine` | `faithful`'s grid beside the engine, live: its card, the knob being turned, every knob it names or splits in zones (where it sits on the OP-Z, value, zone, line), its keys |
 | `raw` | Every byte, named and raw, the device's state and the StateSync frames: what the concepts are checked against |
+
+A held tempo, mixer or project button shows its screen in the grid, a held track lights the track settings, a held step shows its locks (a red dot) and its note.
 
 ## Layout
 
@@ -27,7 +28,7 @@ Four directions on one live state, to pick one before the full screens (`?concep
 | `src/state/live.ts` | The store: the link, the live session (`@zoon/core`'s `LiveSession` over `splitStateSync`), plugs.json read once live, zoon's engines, what changed when |
 | `src/components/oz-screen.ts` | The shell: the concepts as tabs, the link's state, the connect panel |
 | `src/components/views/` | The concepts and the raw view |
-| `src/components/parts/` | What the views share: what the device shows (`screen-state.ts`), the drawings (`draw.ts`), knobs and held screens (`knobs.ts`) |
+| `src/components/parts/` | What the views share: what the device shows (`screen-state.ts`), the active track's overview (`overview.ts`), TE's drawings (`te-draw.ts`: the dial glyph, ADSR and SAHD envelopes, LFO preview, the arpeggiator's run), the grid's cells and tiles (`te-grid.ts`), TE's board layout (`te-board.ts`), a knob's names and zones and the engine's icon (`knobs.ts`) |
 | `scripts/engines-plugin.ts` | `virtual:zoon-engines`: every engine folder's plug.json, presets and icon (the private ones too), built or not |
 | `PRODUCT.md` | The product brief the concepts follow; the visual world is the app's ([DESIGN.md](../app/DESIGN.md)), always the black panel |
 
