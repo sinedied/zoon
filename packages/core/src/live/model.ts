@@ -13,9 +13,11 @@ import {
   PATTERN_LAYOUT,
   PATTERN_SIZE,
   PATTERN_TRACKS,
+  type PatternNote,
   type PatternStep,
   type PatternTrackRecord,
   patternMutes,
+  patternNotes,
   patternRegion,
   patternSends,
   patternSound,
@@ -188,6 +190,11 @@ export class LiveModel {
   step(track: number, step: number): PatternStep | null {
     const pattern = this.activePattern();
     return pattern === null ? null : patternStep(pattern, track, step);
+  }
+
+  notes(track: number, step: number): PatternNote[] | null {
+    const pattern = this.activePattern();
+    return pattern === null ? null : patternNotes(pattern, track, step);
   }
 
   mutes(): number[] | null {

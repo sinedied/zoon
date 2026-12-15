@@ -356,8 +356,9 @@ export interface ParamView {
 }
 
 /**
- * How each byte reads. `p1Bipolar`/`p2Bipolar` come from plug flags 0x08/0x10; FX tracks name byte 10 dry/wet and
- * byte 12 dry level; byte 17 is the play mode on drums (four) and the tape (`tape`: three), else the note style.
+ * How each byte reads. `p1Bipolar`/`p2Bipolar` come from plug flags 0x08/0x10; FX tracks name byte 10 dry/wet, FX
+ * tracks and the tape byte 12 dry level; byte 17 is the play mode on drums (four) and the tape (`tape`: three), else
+ * the note style.
  */
 export function paramView(
   index: number,
@@ -378,7 +379,7 @@ export function paramView(
       ? { label: "dry/wet", bipolar: true, format: (b) => `${Math.round((clampByte(b) / 255) * 100)}% wet` }
       : { label: "pan", bipolar: true, format: formatPan },
     { label: "level", bipolar: false, format: pct },
-    opts.fx
+    opts.fx || opts.tape
       ? { label: "dry level", bipolar: false, format: pct }
       : { label: "portamento", bipolar: false, format: (b) => (clampByte(b) === 0 ? "off" : String(clampByte(b))) },
     { label: "lfo depth", bipolar: true, format: formatLfoDepth },

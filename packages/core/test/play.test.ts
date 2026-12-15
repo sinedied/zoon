@@ -124,6 +124,7 @@ describe("parameters", () => {
     expect([formatPan(128), formatPan(100), formatPan(200)]).toEqual(["centre", "L 28", "R 72"]);
     expect(paramView(P.pan, { fx: true }).label).toBe("dry/wet");
     expect(paramView(P.portamento, { fx: true }).label).toBe("dry level");
+    expect(paramView(P.portamento, { tape: true }).label).toBe("dry level");
     expect(paramView(P.p1, { p1Bipolar: true }).format(128)).toBe("0");
     expect(() => paramView(18)).toThrow(RangeError);
   });

@@ -128,6 +128,7 @@ describe("live session", () => {
     fake.liveEdit(1, note, Uint8Array.of(0x18, 0x18, 0, 0, 40, 100, 0, 0));
     await session.run(0.2);
     expect(session.model.trigs(4)![3]).toBe(true);
+    expect(session.model.notes(4, 3)).toEqual([{ note: 40, velocity: 100, duration: 0x1818, micro: 0 }]);
     expect(updates.flatMap((u) => u.topics)).toContain("steps");
 
     // a lock on bass step 3: P2 = 9, held

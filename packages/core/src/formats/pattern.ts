@@ -122,6 +122,35 @@ export function patternSound(pattern: Uint8Array, track: number): number[] {
   return Array.from(pattern.subarray(at, at + SOUND_BYTES));
 }
 
+export interface PatternNote {
+  note: number;
+  velocity: number;
+  /** In ticks × 256 (about 6,200 a step: TE's app shows `(duration >> 8) / 24` steps). */
+  duration: number;
+  /** The note's start, −96…+95 ticks from the step. */
+  micro: number;
+}
+
+/** The notes on one step of a track (its slots that hold one). */
+export function patternNotes(pattern: Uint8Array, track: number, step: number): PatternNote[] {
+  checkSize(pattern);
+  checkTrack(track);
+  if (!Number.isInteger(step) || step < 0 || step >= PATTERN_STEPS) throw new RangeError("steps are 0..15");
+  const view = new DataView(pattern.buffer, pattern.byteOffset, pattern.byteLength);
+  const out: PatternNote[] = [];
+  for (let slot = 0; slot < NOTES_PER_STEP[track]!; slot++) {
+    const at = PATTERN_LAYOUT.notes + (step * SLOTS_PER_STEP + NOTE_OFFSETS[track]! + slot) * PATTERN_LAYOUT.noteRecord;
+    if (pattern[at + 4] === 0xff) continue;
+    out.push({
+      duration: view.getInt32(at, true),
+      note: pattern[at + 4]!,
+      velocity: pattern[at + 5]!,
+      micro: view.getInt8(at + 6),
+    });
+  }
+  return out;
+}
+
 /** Which of the 16 steps hold a note on this track. */
 export function patternTrigs(pattern: Uint8Array, track: number): boolean[] {
   checkSize(pattern);
