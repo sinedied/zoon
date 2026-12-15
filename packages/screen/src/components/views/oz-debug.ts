@@ -33,8 +33,8 @@ const NAMES: Record<number, string> = {
 const hex = (n: number) => `$${n.toString(16).padStart(2, "0")}`;
 
 /**
- * The raw view: every track's 18 bytes, named and as the OS reads them, the raw byte under each; the device's
- * state in facts; the frames, counted and logged. What every concept is checked against.
+ * The raw view: every track's 18 bytes, named and as the OS reads them, the raw byte under each, the device's state
+ * in facts, the frames counted and logged. What every concept is checked against.
  */
 export class OzDebug extends LiveView {
   static styles = [

@@ -1,11 +1,11 @@
 /**
  * Concept 4, stage.
- * THESIS: across the room: only what moves, huge. The knob just turned owns the screen; everything else steps back.
+ * THESIS: across the room: only what moves, huge. The knob just turned owns the screen, everything else steps back.
  * Refuses dense readouts a performer can't read from two metres.
  * OWN-WORLD: zoon's black panel at its starkest, condensed Archivo at display size, the turned knob's encoder colour
  * as its one field of colour, the 16 step lights as a full-width bar.
- * STORY: turn a knob and its name and value fill the screen in its colour; the track and plug sit above it; the four
- * dials of the page wait below; the steps run along the bottom edge.
+ * STORY: turn a knob and its name and value fill the screen in its colour. The track and plug sit above it, the four
+ * dials of the page wait below, the steps run along the bottom edge.
  * FIRST VIEWPORT: the track and plug top left, the spotlit knob centre (its value at ~18vw), the page's four values in
  * a row, the step bar at the bottom.
  * FORM: user-pinned concept 4 of 4, a stage monitor as the staging.

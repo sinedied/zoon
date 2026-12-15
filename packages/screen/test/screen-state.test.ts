@@ -46,3 +46,11 @@ describe("what the screen shows", () => {
     expect(screenOf(store)).toMatchObject({ kind: "page", track: 10, page: { key: "mix" } });
   });
 });
+
+describe("before the OP-Z sends its UI state", () => {
+  it("shows the active track's first page", async () => {
+    const { store } = await setup();
+    expect(store.model.ui).toBeNull();
+    expect(screenOf(store)).toMatchObject({ kind: "page", page: { key: "sound" } });
+  });
+});

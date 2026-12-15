@@ -47,8 +47,8 @@ export function knob(value: number, opts: { dial?: Dial | null; bipolar?: boolea
 }
 
 /**
- * The envelope as the OS shapes it: attack, decay, sustain, release on a synth; on a drum start (where the sample
- * starts), attack, hold, decay.
+ * The envelope as the OS shapes it: attack, decay, sustain, release on a synth, start (where the sample starts),
+ * attack, hold, decay on a drum.
  */
 export function envelope(bytes: readonly number[], drum: boolean) {
   const f = (i: number) => (bytes[i] ?? 0) / 255;

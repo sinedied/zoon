@@ -4,7 +4,7 @@
  * on. Refuses the one-thing-at-a-time device screen.
  * OWN-WORLD: zoon's black panel, ruled rows like TE's reference tables, each page block underlined in its LED colour,
  * small dials in their encoder colours, tabular values, the active track's row opened.
- * STORY: see every track's sound, envelope, LFO and mix side by side; the track and page the OP-Z is on are lit; a
+ * STORY: see every track's sound, envelope, LFO and mix side by side. The track and page the OP-Z is on are lit, a
  * value that moves flashes where it sits.
  * FIRST VIEWPORT: a strip (project, pattern, chain, tempo, mixer, held), then the rows kick to master, the active one
  * taller with names, its current page outlined.

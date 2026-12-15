@@ -1,6 +1,6 @@
 /**
  * What the screen shows, derived from the live state the way TE's app decides it (UISynthNavigator,
- * UISynthMainPanel): a held tempo, mixer or project button shows its screen; a held track shows the track page;
+ * UISynthMainPanel): a held tempo, mixer or project button shows its screen, a held track shows the track page;
  * otherwise the active track's dials page. Pure helpers over the store.
  */
 
@@ -22,9 +22,9 @@ export function screenOf(store: LiveStore): Screen {
   const m = store.model;
   const track = m.activeTrack;
   const view = track === null ? null : store.view(track);
-  const ui = m.ui;
-  const none: Screen = { kind: "none", track, view, page: null };
-  if (!view || !ui) return none;
+  // the OP-Z sends its UI state when it changes: until then, page 1 and nothing held
+  const ui = m.ui ?? { page: 0, tempo: false, mixer: false, project: false, track: false };
+  if (!view) return { kind: "none", track, view, page: null };
   if (ui.tempo) return { kind: "tempo", track, view, page: null };
   if (ui.mixer) return { kind: "mixer", track, view, page: null };
   if (ui.project) return { kind: "project", track, view, page: null };

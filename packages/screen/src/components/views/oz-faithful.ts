@@ -4,7 +4,7 @@
  * the engine means it. Refuses the "all parameters" grid: the page you're on is the screen.
  * OWN-WORLD: zoon's black panel, the four encoder colours as the four dials, the page's LED colour on its name and
  * drawing, condensed lowercase legends, big tabular values.
- * STORY: turn a knob on the OP-Z and see its name, its value as the OS reads it, its zone; hold tempo, mixer, project
+ * STORY: turn a knob on the OP-Z and see its name, its value as the OS reads it, its zone. Hold tempo, mixer, project
  * or track and the screen becomes that, as on the device.
  * FIRST VIEWPORT: the track and its plug on one line, the page's name in its LED colour, four dials across, the
  * page's drawing (envelope, LFO) under them, the 16 step lights at the bottom.
