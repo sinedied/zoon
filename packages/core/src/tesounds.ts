@@ -17,6 +17,12 @@ export interface TeSound {
   tracks: number;
   /** TE's type line. */
   type: string;
+  /**
+   * P1 and P2's names: TE's guide § 24 for the synths, TE's app (its bundled plug metadata) for the drum kits, the
+   * names zoon's host model gives the effects (play/params.ts FX_MODELS), and what TE's app shows on the tape and
+   * master tracks.
+   */
+  labels: readonly [string, string];
   /** Why it is kept off a track of its kind (the one exception: delay on fx 2). */
   limit?: string;
 }
@@ -33,34 +39,147 @@ const EFFECTS = 0x700;
  * file instead.
  */
 export const TE_SOUNDS: readonly TeSound[] = [
-  { engine: "analoga", name: "analog", kind: "synth", tracks: SYNTHS, type: "saw, sub, noise with filter envelope" },
-  { engine: "ministringshort", name: "bow", kind: "synth", tracks: SYNTHS, type: "string synthesis" },
-  { engine: "cluster", name: "cluster", kind: "synth", tracks: SYNTHS, type: "clustered oscillators" },
-  { engine: "digital", name: "digital", kind: "synth", tracks: SYNTHS, type: "digital raw engine" },
-  { engine: "electric", name: "electric", kind: "synth", tracks: SYNTHS, type: "complex and transforming" },
-  { engine: "ep", name: "ep", kind: "synth", tracks: SYNTHS, type: "8 different fm piano algorithms" },
-  { engine: "organ", name: "organ", kind: "synth", tracks: SYNTHS, type: "8 different fm organ algorithms" },
-  { engine: "saw013a", name: "saw", kind: "synth", tracks: SYNTHS, type: "filtered waves" },
-  { engine: "synthsampler", name: "sample", kind: "synth", tracks: SYNTHS, type: "PCM sample player" },
-  { engine: "chord", name: "shade", kind: "synth", tracks: SYNTHS, type: "smooth piano" },
-  { engine: "fm003b", name: "uranus", kind: "synth", tracks: SYNTHS, type: "clean bass" },
-  { engine: "volt", name: "volt", kind: "synth", tracks: SYNTHS, type: "multi oscillator electric synthesis" },
-  { engine: "sampleplayergain", name: "drum kit", kind: "drum", tracks: DRUMS, type: "drum sample player" },
+  {
+    engine: "analoga",
+    name: "analog",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "saw, sub, noise with filter envelope",
+    labels: ["oscillator mix", "envelope amount"],
+  },
+  {
+    engine: "ministringshort",
+    name: "bow",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "string synthesis",
+    labels: ["tension", "chorus"],
+  },
+  {
+    engine: "cluster",
+    name: "cluster",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "clustered oscillators",
+    labels: ["tone", "gravity"],
+  },
+  {
+    engine: "digital",
+    name: "digital",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "digital raw engine",
+    labels: ["octave", "feedback"],
+  },
+  {
+    engine: "electric",
+    name: "electric",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "complex and transforming",
+    labels: ["cross mod", "x mod"],
+  },
+  {
+    engine: "ep",
+    name: "ep",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "8 different fm piano algorithms",
+    labels: ["algorithm", "tone"],
+  },
+  {
+    engine: "organ",
+    name: "organ",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "8 different fm organ algorithms",
+    labels: ["oscillator algorithm", "algorithm tweak"],
+  },
+  {
+    engine: "saw013a",
+    name: "saw",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "filtered waves",
+    labels: ["envelope", "tone"],
+  },
+  {
+    engine: "synthsampler",
+    name: "sample",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "PCM sample player",
+    labels: ["crush", "param 2"],
+  },
+  { engine: "chord", name: "shade", kind: "synth", tracks: SYNTHS, type: "smooth piano", labels: ["detune", "drive"] },
+  { engine: "fm003b", name: "uranus", kind: "synth", tracks: SYNTHS, type: "clean bass", labels: ["tone", "feedback"] },
+  {
+    engine: "volt",
+    name: "volt",
+    kind: "synth",
+    tracks: SYNTHS,
+    type: "multi oscillator electric synthesis",
+    labels: ["oscillator variation", "oscillator modulation"],
+  },
+  {
+    engine: "sampleplayergain",
+    name: "drum kit",
+    kind: "drum",
+    tracks: DRUMS,
+    type: "drum sample player",
+    labels: ["pitch", "accent"],
+  },
   {
     engine: "delay",
     name: "delay",
     kind: "fx",
     tracks: 0x500,
     type: "basic digital delay",
+    labels: ["feedback", "tone"],
     limit: "its 2 MB buffer only fits fx 1 and tape",
   },
-  { engine: "reverb", name: "rymd", kind: "fx", tracks: EFFECTS, type: "digital reverb" },
-  { engine: "fdnreverb", name: "reverb", kind: "fx", tracks: EFFECTS, type: "clean reverb with light modulation" },
-  { engine: "dist", name: "dist", kind: "fx", tracks: EFFECTS, type: "overdrive distortion" },
-  { engine: "crush", name: "crush", kind: "fx", tracks: EFFECTS, type: "vector semilinear crusher" },
-  { engine: "chorus2", name: "chorus-80", kind: "fx", tracks: EFFECTS, type: "oldschool chorus" },
-  { engine: "tapetwo", name: "tape", kind: "tape", tracks: 0x400, type: "tape loops" },
-  { engine: "chorus", name: "chorus", kind: "master", tracks: 0x800, type: "master chorus" },
+  { engine: "reverb", name: "rymd", kind: "fx", tracks: EFFECTS, type: "digital reverb", labels: ["decay", "tone"] },
+  {
+    engine: "fdnreverb",
+    name: "reverb",
+    kind: "fx",
+    tracks: EFFECTS,
+    type: "clean reverb with light modulation",
+    labels: ["decay", "tone"],
+  },
+  {
+    engine: "dist",
+    name: "dist",
+    kind: "fx",
+    tracks: EFFECTS,
+    type: "overdrive distortion",
+    labels: ["amount", "cutoff"],
+  },
+  {
+    engine: "crush",
+    name: "crush",
+    kind: "fx",
+    tracks: EFFECTS,
+    type: "vector semilinear crusher",
+    labels: ["amount", "cutoff"],
+  },
+  {
+    engine: "chorus2",
+    name: "chorus-80",
+    kind: "fx",
+    tracks: EFFECTS,
+    type: "oldschool chorus",
+    labels: ["speed", "depth"],
+  },
+  { engine: "tapetwo", name: "tape", kind: "tape", tracks: 0x400, type: "tape loops", labels: ["speed", "fine"] },
+  {
+    engine: "chorus",
+    name: "chorus",
+    kind: "master",
+    tracks: 0x800,
+    type: "master chorus",
+    labels: ["chorus", "drive"],
+  },
 ];
 
 /** A TE pack as TE's app names it: its plug's name in TE's plug list, and the tracks it allows (bit n = track n). */
