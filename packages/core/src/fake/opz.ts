@@ -2,9 +2,12 @@
  * An in-memory OP-Z speaking the device side of the same SysEx protocols, for tests and the app's demo mode. It
  * models the documented firmware behavior from reverse-engineering notes and hardware runs, not everything:
  *
- * - `$00` hello → `$01`; the first hello of a StateSync session also brings `$11` (serial, OS version), `$07` (chain
- *   state: the active project and pattern), `$0C` (global block) and part 0 of the active project's bank. The
- *   session ends 5 s after the last hello.
+ * - `$00` hello → `$01`; the first hello of a StateSync session also brings the opening burst: `$11` (serial, OS
+ *   version), `$03` (play), `$04` (synth), `$06` (UI), `$07` (chain state: the active project and pattern), `$0C`
+ *   (global block) and the active project's bank, part by part: each `$09` waits for its `$0B` ack, `$0A` is the
+ *   last, `$08` starts it over. The session ends 5 s after the last hello. While a client is connected the `live…`
+ *   methods change what it mirrors as the device does: a knob sends `$0E` (the track's 18 bytes), a pattern edit a
+ *   `$02` delta, and the play, UI, synth, chain and global states their message.
  * - `$51` advertise (after a hello) → `$34` (client id, CRC of plugs.json + slotConfiguration.json), only while no
  *   server is bound. A `$52` binds an unbound client to its server id; `$55` ends a sync but keeps the binding; the
  *   binding ends 6 s after the bound server's last `$52` [code `0x80126e4c`, `0x80127230`, `0x80127338`]. While
@@ -29,6 +32,7 @@
 import { concat, fromUtf8, readU16le, readU32le, u16le, u32le, utf8 } from "../bytes.ts";
 import { crc32 } from "../crc32.ts";
 import { type DevicePreset, devicePresets } from "../formats/patch.ts";
+import { GLOBAL_LAYOUT, PATTERN_LAYOUT, PATTERN_SIZE, SOUND_BYTES } from "../formats/pattern.ts";
 import { emptyProjectLike, projectNumber, projectPath } from "../formats/project.ts";
 import {
   type DevicePlug,
@@ -42,6 +46,7 @@ import {
   serializeSlotMap,
 } from "../formats/settings.ts";
 import { storedUserPresets, USER_PRESETS, userPresetsProblems } from "../formats/userpresets.ts";
+import { encodeChain, encodeDelta, encodeUi, type LiveUi, SS } from "../live/messages.ts";
 import { type DeviceIdentity, encodeIdentity } from "../statesync.ts";
 import { decodeFrame, frame } from "../sysex.ts";
 import { decodeTextCommand } from "../textcommands.ts";
@@ -106,6 +111,19 @@ export type FakeFault =
   | { kind: "silent" };
 
 export type FakeMode = "normal" | "content";
+
+/** What a live client mirrors besides the bank: the fake's dials page, buttons, transport and battery. */
+export interface FakeLiveState {
+  track: number;
+  octave: number;
+  playing: boolean;
+  ui: LiveUi;
+  battery: number;
+  volume: number;
+}
+
+/** The buttons a `liveHold` can press. */
+export type FakeButton = "shift" | "tempo" | "mixer" | "screen" | "stop" | "record" | "track" | "project";
 
 interface Queued {
   readyAt: number;
@@ -188,6 +206,32 @@ export class FakeOpz {
   /** When the next `$33` progress report is due during a sync. */
   private statusAt: number | null = null;
   private readonly partCache = new Map<string, { data: Uint8Array; frames: Uint8Array[] }>();
+  /** What a live client sees of the device besides the bank. */
+  readonly live: FakeLiveState = {
+    track: 0,
+    octave: 0,
+    playing: false,
+    ui: {
+      page: 0,
+      heldStep: null,
+      selectedStep: null,
+      clearProgress: 0,
+      shift: false,
+      tempo: false,
+      mixer: false,
+      screen: false,
+      stop: false,
+      record: false,
+      track: false,
+      project: false,
+    },
+    battery: 87,
+    volume: 200,
+  };
+  /** The master's change counter: each pattern edit is one, a bank transfer starts from it. */
+  private stamp = 1;
+  /** The bank on its way to the client: its zlib stream and the next part to send. */
+  private bankJob: { transfer: number; address: number; z: Uint8Array; next: number } | null = null;
 
   constructor(state?: FakeState, options: FakeOpzOptions = {}) {
     const files = state?.files ?? new Map<string, Uint8Array>();
@@ -262,6 +306,7 @@ export class FakeOpz {
     this.presets = this.storedPresets();
     this.lastHello = null;
     this.hello = false;
+    this.bankJob = null;
     this.serverId = null;
     this.idleAt = null;
     this.syncing = false;
@@ -342,6 +387,8 @@ export class FakeOpz {
       return;
     }
     if (f.id === 0x00) this.on00(f.payload);
+    else if (f.id === SS.ack) this.on0b(f.payload);
+    else if (f.id === SS.restart) this.on08();
     else if (f.id === 0x51) this.on51(f.payload);
     else if (f.id === 0x52) this.on52(f.payload);
     else if (f.id === 0x55) this.on55(f.payload);
@@ -443,16 +490,148 @@ export class FakeOpz {
     this.emit(frame(0x01, concat(Uint8Array.of(OPZ_SESSION >> 8, OPZ_SESSION & 0xff), p.subarray(0, 2))));
     if (!fresh) return;
     this.emit(frame(0x11, encodeIdentity(this.identity)));
-    const state = new Uint8Array(20);
-    state[0] = this.active.pattern - 1;
-    state.set([1, this.address(), 0, this.active.project - 1], 16);
-    this.emit(frame(0x07, state));
+    this.emit(frame(SS.play, this.playState()));
+    this.emit(frame(SS.synth, this.synthState()));
+    this.emit(frame(SS.ui, encodeUi(this.live.ui)));
+    this.emit(frame(SS.chain, this.chainState()));
     const project = this.project(this.active.project);
     this.emit(frame(0x0c, deflate(project.subarray(4, 4 + 568))));
-    const z = this.bankStream(project);
-    const last = z.length <= BANK_CHUNK;
-    const header = concat(u16le(this.address()), u16le(0), u16le(0));
-    this.emit(frame(last ? 0x0a : 0x09, concat(header, z.subarray(0, BANK_CHUNK))));
+    this.startBank();
+  }
+
+  private chainState(): Uint8Array {
+    return encodeChain({ project: this.active.project, pattern: this.active.pattern, chain: [this.active.pattern] });
+  }
+
+  private playState(): Uint8Array {
+    return Uint8Array.of(this.live.octave & 0xff, (this.live.track & 0x0f) | (this.live.playing ? 0x10 : 0));
+  }
+
+  private synthState(): Uint8Array {
+    return Uint8Array.of(this.live.battery & 0xff, this.live.volume & 0xff, 0, 0);
+  }
+
+  /** A full bank to the client, from the current change counter: part 0 now, each next one after its ack. */
+  private startBank(): void {
+    const project = this.project(this.active.project);
+    this.bankJob = { transfer: this.stamp, address: this.address(), z: this.bankStream(project), next: 0 };
+    this.sendBankPart();
+  }
+
+  private sendBankPart(): void {
+    const job = this.bankJob;
+    if (job === null) return;
+    const part = job.next;
+    const last = (part + 1) * BANK_CHUNK >= job.z.length;
+    const header = concat(u16le(job.address), u16le(job.transfer), u16le(part));
+    this.emit(frame(last ? 0x0a : 0x09, concat(header, job.z.subarray(part * BANK_CHUNK, (part + 1) * BANK_CHUNK))));
+    job.next += 1;
+    if (last) this.bankJob = null;
+  }
+
+  /** `$0B`: the client has a part; the next one goes [code app `StateSync::updateSlaveDevice`]. */
+  private on0b(p: Uint8Array): void {
+    const job = this.bankJob;
+    if (job === null || p.length !== 8 || p[0] !== 9) return;
+    if (readU16le(p, 4) !== job.transfer || readU16le(p, 6) !== job.next - 1) return;
+    this.sendBankPart();
+  }
+
+  /** `$08`: the client lost track of the bank; a full one goes again. */
+  private on08(): void {
+    if (!this.stateLive()) return;
+    this.log.push("bank asked for again");
+    this.startBank();
+  }
+
+  // -- live: what a connected client mirrors ---------------------------------------------------------------------
+
+  /** The open project's bytes, created if the device had none (live edits change it in place). */
+  private openProject(): Uint8Array {
+    const path = projectPath(this.active.project);
+    let data = this.files.get(path);
+    if (data === undefined) {
+      data = emptyProjectLike();
+      this.files.set(path, data);
+    }
+    return data;
+  }
+
+  /** The project changed in place: served copies are rebuilt. */
+  private touched(): void {
+    this.partCache.delete(projectPath(this.active.project));
+    this.bankCache = null;
+  }
+
+  private patternAt(pattern: number): number {
+    return 4 + 568 + (pattern - 1) * PATTERN_SIZE;
+  }
+
+  /** A knob turned: one byte of a track's sound in the active pattern (`$0E`, as the OS sends a knob). */
+  liveParam(track: number, index: number, value: number): void {
+    const project = this.openProject();
+    const at = this.patternAt(this.active.pattern) + PATTERN_LAYOUT.sounds + track * SOUND_BYTES;
+    project[at + index] = value & 0xff;
+    this.touched();
+    if (this.stateLive()) this.emit(frame(SS.sound, concat(Uint8Array.of(track), project.subarray(at, at + 18))));
+  }
+
+  /** A pattern edit (`pattern` 1–16, bytes at `offset` of it): one `$02` delta with the next change number. */
+  liveEdit(pattern: number, offset: number, bytes: Uint8Array): void {
+    const project = this.openProject();
+    project.set(bytes, this.patternAt(pattern) + offset);
+    this.touched();
+    this.stamp = (this.stamp + 1) & 0xffff;
+    const address = ((this.active.project - 1) << 4) | (pattern - 1);
+    const delta = encodeDelta({ timestamp: this.stamp, address, type: 0, offset, data: bytes });
+    if (this.stateLive()) this.emit(frame(SS.delta, delta));
+  }
+
+  liveTrack(track: number): void {
+    this.live.track = track & 0x0f;
+    if (this.stateLive()) this.emit(frame(SS.play, this.playState()));
+  }
+
+  livePlaying(playing: boolean): void {
+    this.live.playing = playing;
+    if (!this.stateLive()) return;
+    this.emit(frame(SS.play, this.playState()));
+    if (playing) this.emit(frame(SS.position, new Uint8Array(17)));
+  }
+
+  /** The dials' page, a held step (null: none), or a button held or released. */
+  liveUi(change: Partial<LiveUi>): void {
+    Object.assign(this.live.ui, change);
+    if (this.stateLive()) this.emit(frame(SS.ui, encodeUi(this.live.ui)));
+  }
+
+  liveHold(button: FakeButton, held: boolean): void {
+    this.liveUi({ [button]: held });
+  }
+
+  livePattern(pattern: number): void {
+    this.active.pattern = pattern;
+    if (this.stateLive()) this.emit(frame(SS.chain, this.chainState()));
+  }
+
+  /** Another project open: its chain state, then its bank. */
+  liveProject(project: number): void {
+    this.active.project = project;
+    if (!this.stateLive()) return;
+    this.emit(frame(SS.chain, this.chainState()));
+    this.startBank();
+  }
+
+  liveTempo(bpm: number): void {
+    const project = this.openProject();
+    new DataView(project.buffer, project.byteOffset).setUint16(4 + GLOBAL_LAYOUT.tempo, bpm, true);
+    this.touched();
+    if (this.stateLive()) this.emit(frame(0x0c, deflate(project.subarray(4, 4 + 568))));
+  }
+
+  liveBattery(percent: number): void {
+    this.live.battery = percent;
+    if (this.stateLive()) this.emit(frame(SS.synth, this.synthState()));
   }
 
   private bankCache: { data: Uint8Array; z: Uint8Array } | null = null;

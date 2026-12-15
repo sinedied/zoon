@@ -9,41 +9,46 @@
 import { readU32le, writeU32le } from "../bytes.ts";
 import { OpzFormatError } from "../errors.ts";
 import { PATTERNS_PER_PROJECT, PROJECT_COUNT } from "../tracks.ts";
+import {
+  GLOBAL_LAYOUT,
+  GLOBAL_SIZE,
+  NOTE_OFFSETS,
+  NOTES_PER_STEP,
+  PATTERN_LAYOUT,
+  PATTERN_SIZE,
+  PATTERN_STEPS,
+  PATTERN_TRACKS,
+  SLOTS_PER_STEP,
+} from "./pattern.ts";
 
+export { GLOBAL_SIZE, PATTERN_SIZE } from "./pattern.ts";
 export const PROJECT_MAJOR = 73;
 export const PROJECT_MINOR = 7;
 export const KNOWN_MAJORS: readonly number[] = [70, 71, 72, 73];
-export const GLOBAL_SIZE = 568;
-export const PATTERN_SIZE = 21_392;
 export const BANK_SIZE = PATTERN_SIZE * PATTERNS_PER_PROJECT;
 /** A 73.x project. */
 export const PROJECT_SIZE = 4 + GLOBAL_SIZE + BANK_SIZE + 4;
 /** A 71.x or 72.x project (no minor word). */
 export const OLD_PROJECT_SIZE = PROJECT_SIZE - 4;
 
-const PATTERN_TRACKS = 16;
-const STEPS = 16;
-const TRACK_RECORD = 12;
-const SLOTS_PER_STEP = 55;
+const STEPS = PATTERN_STEPS;
+const TRACK_RECORD = PATTERN_LAYOUT.trackRecord;
 const NOTE_SLOTS = STEPS * SLOTS_PER_STEP;
-/** Notes per step and slot offset of each track in a step's 55 note slots. */
-const NOTES_PER_STEP = [2, 2, 2, 2, 4, 4, 8, 4, 1, 1, 1, 4, 6, 6, 4, 4];
-const NOTE_OFFSETS = [0, 2, 4, 6, 8, 12, 16, 24, 28, 29, 30, 31, 35, 41, 47, 51];
 const COMPONENT_DEFAULTS = [4, 2, 4, 5, 4, 4, 4, 4, 2, 2, 4, 4, 2, 2];
 const BANK_AT = 4 + GLOBAL_SIZE;
-const NOTES_AT = 192;
-const STEPS_AT = 7_232;
-const STEP_RECORD = 54;
-const SOUND_AT = 21_056;
-const TAPE_AT = 21_384;
-const MUTE_GROUP_AT = 21_388;
+const NOTES_AT = PATTERN_LAYOUT.notes;
+const STEPS_AT = PATTERN_LAYOUT.steps;
+const STEP_RECORD = PATTERN_LAYOUT.stepRecord;
+const SOUND_AT = PATTERN_LAYOUT.sounds;
+const TAPE_AT = PATTERN_LAYOUT.tapeSend;
+const MUTE_GROUP_AT = PATTERN_LAYOUT.muteGroup;
 const CHAINS = 16;
-const CHAIN_RECORD = 32;
+const CHAIN_RECORD = GLOBAL_LAYOUT.chainRecord;
 const CHAIN_MAX = 31;
-const TEMPO_AT = 516;
-const SWING_AT = 561;
-const METRONOME_LEVEL_AT = 562;
-const SELECTED_CHAIN_AT = 564;
+const TEMPO_AT = GLOBAL_LAYOUT.tempo;
+const SWING_AT = GLOBAL_LAYOUT.swing;
+const METRONOME_LEVEL_AT = GLOBAL_LAYOUT.metronomeLevel;
+const SELECTED_CHAIN_AT = GLOBAL_LAYOUT.selectedChain;
 const STEP_LENGTH_MAX = 10;
 /** One step in note-duration units. */
 export const STEP_UNITS = 6200;
