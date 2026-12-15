@@ -2,7 +2,7 @@
  * The OP-Z's live state as a StateSync replica keeps it: the open project's bank (its 16 patterns), kept current
  * from the master's deltas and track sounds, and the small states (play, UI, synth, chain, mixer, position). Pure:
  * `apply()` takes one frame and returns what changed and the frames to send back (bank acks, a request for the bank
- * again); the session does the I/O ([session.ts](./session.ts)).
+ * again). The session does the I/O ([session.ts](./session.ts)).
  */
 
 import { concat } from "../bytes.ts";

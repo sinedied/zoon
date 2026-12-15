@@ -3,8 +3,8 @@
  * models the documented firmware behavior from reverse-engineering notes and hardware runs, not everything:
  *
  * - `$00` hello → `$01`; the first hello of a StateSync session also brings the opening burst: `$11` (serial, OS
- *   version), `$03` (play), `$04` (synth), `$06` (UI), `$07` (chain state: the active project and pattern), `$0C`
- *   (global block) and the active project's bank, part by part: each `$09` waits for its `$0B` ack, `$0A` is the
+ *   version), `$03` (play), `$04` (synth), `$07` (chain state: the active project and pattern), `$0C` (global block)
+ *   and the active project's bank, part by part (`$06`, the UI state, only when it changes): each `$09` waits for its `$0B` ack, `$0A` is the
  *   last, `$08` starts it over. The session ends 5 s after the last hello. While a client is connected the `live…`
  *   methods change what it mirrors as the device does: a knob sends `$0E` (the track's 18 bytes), a pattern edit a
  *   `$02` delta, and the play, UI, synth, chain and global states their message.
@@ -492,7 +492,6 @@ export class FakeOpz {
     this.emit(frame(0x11, encodeIdentity(this.identity)));
     this.emit(frame(SS.play, this.playState()));
     this.emit(frame(SS.synth, this.synthState()));
-    this.emit(frame(SS.ui, encodeUi(this.live.ui)));
     this.emit(frame(SS.chain, this.chainState()));
     const project = this.project(this.active.project);
     this.emit(frame(0x0c, deflate(project.subarray(4, 4 + 568))));
@@ -529,7 +528,7 @@ export class FakeOpz {
     if (last) this.bankJob = null;
   }
 
-  /** `$0B`: the client has a part; the next one goes [code app `StateSync::updateSlaveDevice`]. */
+  /** `$0B`: the client has a part, the next one goes [code app `StateSync::updateSlaveDevice`]. */
   private on0b(p: Uint8Array): void {
     const job = this.bankJob;
     if (job === null || p.length !== 8 || p[0] !== 9) return;
@@ -537,7 +536,7 @@ export class FakeOpz {
     this.sendBankPart();
   }
 
-  /** `$08`: the client lost track of the bank; a full one goes again. */
+  /** `$08`: the client lost track of the bank, so a full one goes again. */
   private on08(): void {
     if (!this.stateLive()) return;
     this.log.push("bank asked for again");

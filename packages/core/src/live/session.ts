@@ -170,7 +170,7 @@ export class LiveSession {
     const replied = this.replyAt;
     if (replied === null) return;
     if (!this.burst && now - replied > BURST_WAIT) {
-      this.log(`live: no opening burst (an earlier session is still live); waiting ${STATE_EXPIRY} s for it to end`);
+      this.log(`live: no opening burst (an earlier session is still live): waiting ${STATE_EXPIRY} s for it to end`);
       this.restart();
       this.pausedUntil = now + STATE_EXPIRY;
       this.setStatus("waiting");

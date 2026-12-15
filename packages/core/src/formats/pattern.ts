@@ -81,7 +81,7 @@ export interface GlobalBlock {
   metronomeType: number;
   /** The mixer's group levels: drum, synth, punch, master. */
   groups: [number, number, number, number];
-  /** The chain the OP-Z plays (selected chain), 0-based patterns; empty when none. */
+  /** The chain the OP-Z plays (selected chain), 0-based patterns, empty when none. */
   chain: number[];
 }
 

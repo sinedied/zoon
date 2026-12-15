@@ -1,7 +1,7 @@
 /**
  * Names for what the OP-Z shows on any track: the plug it plays (zoon's engines by their manifest, TE's by
  * `TE_SOUNDS`, samples by their pack) and its 18 bytes as the dials' pages show them. TE's words by default (its app:
- * sound, envelope, LFO or arp, mix; a drum's envelope is start, attack, hold, decay), a zoon engine's own where its
+ * sound, envelope, LFO or arp, mix, a drum's envelope as start, attack, hold, decay), a zoon engine's own where its
  * `doc` gives a knob another job or splits it in zones (supasaw's pan is its stereo width). Pure: no DOM.
  */
 
@@ -263,7 +263,7 @@ function setting(label: string, value: number, display: string): KnobView {
   return { index: null, label, value, display, bipolar: false, custom: false, locked: false, inert: false };
 }
 
-/** The track page (track held): note length, note style, quantize, portamento (FX: timing; tape and FX: dry level). */
+/** The track page (track held): note length, note style, quantize, portamento, FX timing first on FX1 and FX2. */
 function trackPage(view: TrackView): KnobView[] {
   const kind = trackKind(view.track);
   const r = view.record;
