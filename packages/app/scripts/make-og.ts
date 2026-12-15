@@ -1,5 +1,6 @@
 /**
- * Renders the social preview card (public/og.png, 1200×630) that link previews show: the intro on the black panel
+ * Renders the social preview cards: public/og.png (1200×630) that link previews show and docs/images/social-preview.png
+ * (1280×640), the repository's GitHub social preview. Both show the intro on the black panel
  * (the dark wordmark, "new life for your OP-Z") over a row of zoon engine icons, each drawn as the app draws them (a
  * one-colour mask). Sources: docs/icons/zoon-dark.svg, engines/<name>/icon.svg and the app's Archivo font. Without one
  * of the icons (a private engine, without internal/: a fork) it draws nothing.
@@ -11,7 +12,10 @@ import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
-const OUT = resolve(import.meta.dirname, "../public/og.png");
+const CARDS = [
+  { path: resolve(import.meta.dirname, "../public/og.png"), width: 1200, height: 630 },
+  { path: resolve(ROOT, "docs/images/social-preview.png"), width: 1280, height: 640 },
+];
 const ENGINES = ["supasaw", "ph3", "gater", "bonze", "fuse", "rebound"];
 const TAGLINE = "new life for your OP-Z";
 
@@ -39,8 +43,8 @@ const page = `<!doctype html>
   }
   body {
     margin: 0;
-    width: 1200px;
-    height: 630px;
+    width: 100vw;
+    height: 100vh;
     display: grid;
     place-content: center;
     justify-items: center;
@@ -79,11 +83,14 @@ ${wordmark}
 
 const browser = await chromium.launch();
 try {
-  const tab = await browser.newPage({ viewport: { width: 1200, height: 630 } });
-  await tab.setContent(page);
-  await tab.evaluate(() => document.fonts.ready);
-  await tab.screenshot({ path: OUT });
+  for (const { path, width, height } of CARDS) {
+    const tab = await browser.newPage({ viewport: { width, height } });
+    await tab.setContent(page);
+    await tab.evaluate(() => document.fonts.ready);
+    await tab.screenshot({ path });
+    await tab.close();
+    console.log(path);
+  }
 } finally {
   await browser.close();
 }
-console.log(OUT);
