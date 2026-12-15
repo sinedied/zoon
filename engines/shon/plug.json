@@ -1,12 +1,12 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-inspired synth: octave saw to thin pulse, sub and noise, an MS-20-style filter that screams, one envelope.",
+  "summary": "SH-101-inspired synth: sync and fat saw to thin pulse, sub and noise, an MS-20-style filter that screams, one envelope.",
   "memoryslot": 12,
-  "engine_version": 13,
+  "engine_version": 14,
   "plug": {
     "id": 62913,
-    "version": 13,
+    "version": 14,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -39,12 +39,28 @@
       "description": "the saws' and subs' edges below 2.07 kHz: the 4-point B-spline PolyBLEP (aliases 7-10 dB lower, the top octave 3 dB softer) or the 2-point"
     },
     {
+      "name": "sync_max",
+      "default": 24,
+      "min": 0,
+      "max": 36,
+      "unit": "st",
+      "description": "P1 0: hard sync's slave, semitones over the note, down to none at P1 40 (the slave under 2.7 kHz, no sync from 1.4 kHz)"
+    },
+    {
       "name": "pwsaw_level",
       "default": 100,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "P1 0: each saw's gain over half the saw's, the octave-up saw's level (100: as loud as the saw at P1 64)"
+      "description": "P1 112: each saw's gain over half the saw's, the octave-up saw's level (100: as loud as the saw at P1 136)"
+    },
+    {
+      "name": "detune_max",
+      "default": 20,
+      "min": 0,
+      "max": 60,
+      "unit": "cents",
+      "description": "P1 56: the two saws apart, in cents (each half of it, down to unison at 40 and 72)"
     },
     {
       "name": "mix_level",
@@ -52,7 +68,7 @@
       "min": 20,
       "max": 100,
       "unit": "%",
-      "description": "P1 96: the saw's gain in the blend (of the saw alone at P1 64), the square's this x square_level"
+      "description": "P1 156: the saw's gain in the blend (of the saw alone at P1 136), the square's this x square_level"
     },
     {
       "name": "square_level",
@@ -60,7 +76,7 @@
       "min": 20,
       "max": 150,
       "unit": "%",
-      "description": "P1 128: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
+      "description": "P1 176: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
     },
     {
       "name": "pulse_level",

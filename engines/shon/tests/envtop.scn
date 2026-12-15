@@ -7,7 +7,7 @@ steps 64
 tail 0.5
 track lead
 #      P1  P2  A  D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 64  255 0  70  0  0  0   0   110 91 128 200 0   128  100   255   0      0
+preset 136 255 0  70  0  0  0   0   110 91 128 200 0   128  100   255   0      0
 allow host p1 p2 velocity pitch level pan filter env
 note 0 C3 2 100
 note 8 C3 2 100

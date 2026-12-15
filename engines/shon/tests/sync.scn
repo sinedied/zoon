@@ -1,0 +1,38 @@
+# shön: hard sync, P1 0 (the slave two octaves up) on a mono lead from C1 to G9, a note an octave (the slave capped at
+# 5 kHz, up to D#8, the saw from there: its cost and its aliasing stay bounded); then a held C3 under the OP-Z's LFO
+# from P1 20 down (the sync sweep) at resonance 150, then driven (attack 255); then the fat saw (P1 56) as a chord.
+tempo 120
+steps 64
+tail 0.6
+track lead
+#      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
+preset 0   128 0  140 0  0  0   0   128 0   128 200 0   128  100   255   0      0
+allow host
+note 0 C1 1.5 100
+note 2 C2 1.5 100
+note 4 C3 1.5 100
+note 6 C4 1.5 100
+note 8 C5 1.5 100
+note 10 C6 1.5 100
+note 12 C7 1.5 100
+note 14 C8 1.5 100
+note 16 G9 1.5 100
+param p1 20 20
+param lfo_depth 0 20
+param lfo_speed 150 20
+param lfo_target 0 20
+param filter 90 20
+param resonance 150 20
+note 20 C3 10 100
+param attack 255 28
+param p1 56 34
+param lfo_depth 128 34
+param filter 128 34
+param resonance 0 34
+param attack 0 34
+note 34 C3 14 100
+note 34 Eb3 14 100
+note 34 G3 14 100
+expect sound 0 48
+expect voice_peak_below -6
+expect idle 54

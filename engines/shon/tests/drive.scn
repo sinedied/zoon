@@ -7,7 +7,7 @@ steps 64
 tail 0.5
 track lead
 #      P1  P2  A    D   S  R   fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 64  170 128  200 0  100 0   0   40  59  128 220 0   128  100   255   0      128
+preset 136 170 128  200 0  100 0   0   40  59  128 220 0   128  100   255   0      128
 allow host p1 p2 pitch
 note 0 C2 11.9 100
 sweep attack 128 255 0 11
