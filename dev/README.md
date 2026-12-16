@@ -40,7 +40,7 @@ Engine work needs two more toolchains:
 | [`packages/cli/`](../packages/cli/README.md) | The `opz` dev CLI: engines, the OP-Z's live log, firmware backups |
 | [`packages/lab/`](../packages/lab/README.md) | The engine lab: an engine and the host model in the browser, on an on-screen OP-Z |
 | [`packages/recovery/`](../packages/recovery/README.md) | The recovery page at the app's `/recovery/`: a full dump of an OP-Z in update mode, saved as one .zip, and the check and cleanup of unofficial engines |
-| [`packages/screen/`](../packages/screen/README.md) | The live screen (dev only, not deployed): the OP-Z's state over USB or Bluetooth, every knob named as its engine means it (three variations of TE's full-track overview for now) |
+| [`packages/screen/`](../packages/screen/README.md) | The live screen (dev only, not deployed): the OP-Z's state over USB or Bluetooth, every knob named as its engine means it (two variations of TE's full-track overview for now, filling the screen) |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | `internal/` | The private engines' clone (`npm run internal`, git-ignored), linked into `engines/` |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
