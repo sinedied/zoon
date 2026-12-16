@@ -8,4 +8,6 @@ export interface DeviceLink {
   close(): void;
   /** Called once when the link goes away (cable pulled, out of range, device switched off). */
   onLost(listener: () => void): void;
+  /** Channel messages (notes, CCs) as they come, each with its status byte: what the transport, SysEx only, drops. */
+  onMidi?(listener: (message: Uint8Array) => void): void;
 }

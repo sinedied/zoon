@@ -1,6 +1,6 @@
 /** Web Bluetooth: pick the OP-Z (Bluetooth LE MIDI) and turn it into an `@zoon/core` Transport. */
 
-import { BLE_MIDI_CHARACTERISTIC, BLE_MIDI_SERVICE, BleMidiTransport } from "@zoon/core";
+import { BLE_MIDI_CHARACTERISTIC, BLE_MIDI_SERVICE, BleMidiChannelParser, BleMidiTransport } from "@zoon/core";
 import type { DeviceLink } from "./link.ts";
 
 const NOT_ACCEPTED =
@@ -82,9 +82,14 @@ export async function openBluetooth(
     const size = server.maxWriteWithoutResponseSize;
     if (typeof size === "number") transport.setMaxPacket(size);
   };
+  const channel = new BleMidiChannelParser();
+  const midiListeners: Array<(message: Uint8Array) => void> = [];
   const onValue = () => {
     const value = io.value;
-    if (value) transport.feed(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+    if (!value) return;
+    const packet = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    transport.feed(packet);
+    if (midiListeners.length) for (const m of channel.feed(packet)) for (const l of midiListeners) l(m);
   };
   const detach = () => {
     io.removeEventListener("characteristicvaluechanged", onValue);
@@ -112,6 +117,7 @@ export async function openBluetooth(
     transport,
     name: device.name ?? "OP-Z",
     onLost: (listener) => lostListeners.push(listener),
+    onMidi: (listener) => midiListeners.push(listener),
     close() {
       closed = true;
       detach();

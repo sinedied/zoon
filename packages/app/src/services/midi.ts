@@ -51,8 +51,11 @@ export async function openPort(access: MIDIAccess, pair: MidiPortPair): Promise<
   await pair.input.open();
   await pair.output.open();
   const queue = new MessageQueue((message) => pair.output.send(message));
+  const midiListeners: Array<(message: Uint8Array) => void> = [];
   const onMessage = (event: MIDIMessageEvent) => {
-    if (event.data && event.data[0] === 0xf0) queue.push(new Uint8Array(event.data));
+    if (!event.data) return;
+    if (event.data[0] === 0xf0) queue.push(new Uint8Array(event.data));
+    else if (event.data[0]! < 0xf0) for (const l of midiListeners) l(new Uint8Array(event.data));
   };
   pair.input.addEventListener("midimessage", onMessage);
   const lostListeners: Array<() => void> = [];
@@ -66,6 +69,7 @@ export async function openPort(access: MIDIAccess, pair: MidiPortPair): Promise<
     transport: queue,
     name: pair.name,
     onLost: (listener) => lostListeners.push(listener),
+    onMidi: (listener) => midiListeners.push(listener),
     close() {
       pair.input.removeEventListener("midimessage", onMessage);
       access.removeEventListener("statechange", onState);
