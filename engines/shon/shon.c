@@ -115,7 +115,7 @@
  * -50 dB or less but at filter 40 and resonance 150, -31 (version 14's -13). A lead voice at level 200 peaks about -11
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7). It is
- * 11,392 bytes (and 340 of .bss), 1,492 over its 10 KB slot (the voice loop in 3 variants: the low-pass's, the
+ * 11,236 bytes (and 340 of .bss), 1,336 over its 10 KB slot (the voice loop in 3 variants: the low-pass's, the
  * high-pass's with the map's jumps blended in it and the flat zone's, the mix at the filter's scale from the drive's
  * pass or a pass of its own; the PolyBLEP in one function; render's per-block code and the code run on a change built
  * for size): too big for an OP-Z for now (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
@@ -472,7 +472,7 @@ static fract32 lfo_value(const Lfo *l, int k)
  * one-pole's gain, fitted so the loop (its feedback from the integrators' states, half a sample ahead) self-oscillates
  * at the row's frequency, at k = 2 on every row (within 4 cents, the diodes adding no phase). k_nf: the diodes' knee
  * per row (Q15), so the self-oscillation is as loud on every row (the states' band-pass grows with G against the
- * low-pass's output); k_ni its inverse (Q30). */
+ * low-pass's output), its inverse divided in svf_at. */
 static const int32_t k_g[32] = {
     0, 3824555, 4818636, 6071098, 7649098, 9637248, 12142147, 15298099, 19274302, 24283907, 30595422, 38547050,
     48564708, 61184634, 77081680, 97104576, 122319591, 154064018, 194010505, 244242007, 307334067, 386434273,
@@ -480,16 +480,11 @@ static const int32_t k_g[32] = {
 static const int16_t k_nf[32] = {
     32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32658, 32521, 32350, 32137, 31873,
     31546, 31144, 30651, 30053, 29331, 28468, 27450, 26266, 24914, 23406, 21867, 20455, 18236, 17481, 17190, 17190 };
-static const int32_t k_ni[32] = {
-    1073774593, 1073774593, 1073774593, 1073774593, 1073774593, 1073774593, 1073774593, 1073774593, 1073774593,
-    1073774593, 1073774593, 1077358445, 1081896992, 1087615830, 1094824411, 1103892702, 1115335449, 1129731958,
-    1147902910, 1170744088, 1199562650, 1235927079, 1281762189, 1339540550, 1412232965, 1503220204, 1609016879,
-    1720086634, 1929390880, 2012720788, 2046793024, 2046793024 };
 
 /* The filter at a word: its side of the map (1 low-pass, 3 high-pass, 2 flat: columns 30..33), and G, the resonance's
  * share kf (1, fading out over the low-pass's top column and the high-pass's bottom one, so both open ends are the flat
- * zone's: the Sallen-Key's Q is 1 / (2 - k) at any cutoff; and over the high-pass's top two), the knee factor nf and
- * its inverse ni, interpolated between the rows (the low-pass from row 1, the high-pass from row 0 at column 34). */
+ * zone's: the Sallen-Key's Q is 1 / (2 - k) at any cutoff; and over the high-pass's top two), the knee factor nf,
+ * interpolated between the rows (the low-pass from row 1, the high-pass from row 0 at column 34), and its inverse ni. */
 typedef struct Svf {
     fract32 g, kf, nf, ni;
 } Svf;
@@ -503,7 +498,7 @@ static int svf_at(uint32_t f, Svf *v)
     fract32 fr = (fract32)((f & 0x01ffffffu) << 6);
     v->g = k_g[row] + mul_hi(k_g[row + 1] - k_g[row], fr);
     v->nf = (k_nf[row] << 16) + mul_hi((k_nf[row + 1] - k_nf[row]) << 16, fr);
-    v->ni = k_ni[row] + mul_hi(k_ni[row + 1] - k_ni[row], fr);
+    v->ni = div15(16384, v->nf >> 16) << 16;   /* 1 / nf, Q30: nf is over a half */
     v->kf = OPZ_ONE;
     if (col == 29) {
         v->kf = mul_hi(OPZ_ONE - fr, OPZ_ONE - fr);
