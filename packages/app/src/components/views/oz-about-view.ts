@@ -11,7 +11,7 @@ const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
 const TE_URL = "https://teenage.engineering";
 const ISSUES_URL = "https://github.com/sinedied/zoon/issues/new";
-const SDK_URL = "https://github.com/sinedied/zoon/fork";
+const SDK_URL = "https://github.com/sinedied/zoon/";
 
 /** The about page: who made zoon and how to support it, thanks, the custom engines warning, a short faq and the build. */
 export class OzAboutView extends LitElement {
