@@ -33,6 +33,14 @@ The samples page (dev server, `#/samples`) saves the packs, to copy into a slot 
 - [ ] **A clear or a copy** (types 1–6): zoon asks for the bank again and catches up.
 - [ ] **Two clients**: with the live screen on, TE's app (or a second screen) gets no answer, and the zoon app's reads (the active project) fail with "did not answer".
 - [ ] **Over Bluetooth**: the bank arrives (how long), and knob turns keep up.
+- [ ] **The module**: `$14` as a module is plugged in and out (several, connected before its name), its name on the screen's module track.
+- [ ] **The sampler**: `$1A` byte 4 bit 0 opens the screen's sampling panel, `$19`'s start and end follow the slice. The picture after zoon's `$15` (a flat `0x1F` line after a fresh boot), a new one pushed on a track change to another sample pack and after a sampling, each `$16` acked, over USB and Bluetooth.
+- [ ] **`$1B`**: the sampler's input meter, and on master's dial page 2 the compressor's side-chain level.
+- [ ] **Punch-in notes**: channel-13 notes over USB and Bluetooth with the default MIDI settings (`5 + 12 × target + key`), the screen's performance panel following the held keys. With MIDI out off: none.
+- [ ] **Step components**: shift and a step with components sets `$06`'s selected step, the screen names the last one set.
+- [ ] **The song**: `$07` byte 18 counts the chain's next entry while it plays, the screen marks the playing one.
+- [ ] **Mic mode**: `$04` bit 28 and its level and FX bits, the tempo, project and mixer buttons doing nothing on the screen meanwhile.
+- [ ] **The master chord and the lights**: the screen's chord clock and light spots against TE's app's on the same project (its lights panel and chord clock), and against the OP-Z's step keys on the lights track.
 
 ## Device
 
