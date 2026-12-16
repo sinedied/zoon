@@ -337,7 +337,7 @@ export class OzApp extends LitElement {
         <p>
           <strong>
             Before changing anything, backup your projects and samples: switch the OP-Z on while holding
-            <b>track</b> (content mode) and copy its disk to your computer.
+            track (content mode) and copy its disk to your computer.
           </strong>
         </p>
       </div>
