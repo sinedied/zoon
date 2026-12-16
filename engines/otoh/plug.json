@@ -72,7 +72,7 @@
     },
     "keys": {
       "name": "sound",
-      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves, maracas; twice: humanized kit. Octave down: a chromatic boom."
+      "text": "Black keys play the sound on their left, accented. Octave up: congas, claves, maracas. Two octaves up: humanized kit. Octave down: a chromatic boom."
     }
   },
   "tweaks": [
