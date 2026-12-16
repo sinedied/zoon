@@ -5,7 +5,7 @@
  *
  *   P1         wave       hard sync, the slave `sync_max` semitones over the note (0: 24, 12: an octave, the
  *                         octave-up saw) down to none (24: two saws in unison); the two detuned apart, up to
- *                         `detune_max` cents (36: 20, as loud as the saw), back to unison (48), the second fading out
+ *                         `detune_max` cents (36: 24, as loud as the saw), back to unison (48), the second fading out
  *                         (56: the saw). Then the SH-101's mixer, the saw and the pulse adding: the square in under
  *                         the saw (96: both), the pulse narrowing to `pw_min` % under it (160), the saw out (192: the
  *                         narrow pulse alone), the pulse widening back to the square (255). The square at the SH-101's
@@ -38,9 +38,10 @@
  *                         harmonics, its DC blocked), the diodes' knee over D too, so the filter plays as if fed D
  *                         times hotter: it rounds what the curve adds, and the resonance distorts harder, ringing a
  *                         little less over the hotter input (-6 dB of the total at x8, resonance 230, against -2
- *                         clean). D^m given back: m `drive_makeup` % (40), + 90 % x^2 / 4 before the low-pass and the
- *                         flat zone, + 35 % + 74 % x^2 / 4 before the high-pass: within -2.7 .. +2.4 dB of the clean
- *                         level across the knob on both sides at any resonance. Eased an eighth of an octave a block
+ *                         clean). D^m given back: m `drive_makeup` % (75) + 90 % x^2 / 4 before the low-pass and the
+ *                         flat zone, 75 % + 74 % x^2 / 4 before the high-pass (its edges peak: more would clip them).
+ *                         Through the low-pass louder as it drives, at any resonance, +1 to +3 dB over the clean level
+ *                         at x1.3, +3 to +6.5 at x8, through the high-pass within 0 .. +2.2 dB of it. Eased an eighth of an octave a block
  *                         (a latch on a sounding note), set on a note's first block
  *   decay                 two halves, as fuse's. 0..127 a pluck: the OS's decay index 1..99 squared (41 ms .. 9 s), no
  *                         sustain, the release the same index, so a note decays while held and after the key alike,
@@ -1293,11 +1294,10 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
         if ((den >> 4) > 4096u) ex = div15(4096, den >> 4) << 12;
     }
     int post = side0 != 3;  /* the low-pass or the flat zone, against the high-pass */
-    if (ld) {   /* the drive's make-up, D^(m / 100), m: drive_makeup, + 90 % x^2 / 4 into the low-pass and the flat
-                 * zone; into the high-pass 35 % more and + 74 % x^2 / 4 (its passband takes the curve's harmonics, the
-                 * fundamental's loss is the level's) */
-        int32_t mp = opz_tweak(OPZ_TWEAK_DRIVE_MAKEUP);
-        mp += post ? (x2 >> 16) * 90 >> 15 : 35 + ((x2 >> 16) * 74 >> 15);
+    if (ld) {   /* the drive's make-up, D^(m / 100), m: drive_makeup + 90 % x^2 / 4 into the low-pass and the flat zone;
+                 * into the high-pass 75 % + 74 % x^2 / 4 (its passband takes the curve's harmonics, the fundamental's
+                 * loss is the level's, and its edges peak: more would clip them) */
+        int32_t mp = post ? opz_tweak(OPZ_TWEAK_DRIVE_MAKEUP) + ((x2 >> 16) * 90 >> 15) : 75 + ((x2 >> 16) * 74 >> 15);
         int32_t me = ((ld >> 4) * ((mp > 0 ? mp : 0) * 655)) >> 12;   /* octaves, Q16: past x8 its Q16 gain overflowed */
         ex = opz_shl_q31(mul_hi(ex, (fract32)(opz_exp2_q16(me & 0xffff) << 14)), (me >> 16) + 1);
     }

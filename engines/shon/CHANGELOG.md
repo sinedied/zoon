@@ -1,5 +1,6 @@
 # shön changelog
 
+- **21**: the tuning from the lab: the detuned saws wider (24 cents apart at P1 36), the noise louder (75 % at the top of each release zone, over the sub's), the drive louder as it drives through the low-pass (+3 to +6.5 dB at full drive, where it stayed level), the high-pass as before.
 - **20**: 336 bytes smaller (9.5 KB), room to spare in its slot, the same sound (rounding only): the partials above 5 kHz in fewer passes, the LFO's shapes without a jump table, smaller helpers.
 - **19**: fits its 10 KB slot at last (9.8 KB), every feature kept, the same sound to the bit: one filter loop for the whole map, in assembly; hard sync sample by sample; the envelope's levels computed once a block.
 - **18**: the filter's resonance scale computed instead of read from a table, 156 bytes less; the same sound (its self-oscillation's phase drifts within a rounding).
