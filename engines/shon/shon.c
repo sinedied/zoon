@@ -3,14 +3,16 @@
  * sub-oscillator and noise, an MS-20-style filter, one envelope for the amplitude and the filter, an LFO in four
  * zones.
  *
- *   P1         wave       hard sync, the slave `sync_max` semitones over the note (0: 24) down to none (40: the saw);
- *                         two saws detuned apart, up to `detune_max` cents (56: 20, as loud as the saw), back to unison
- *                         (72); the second saw sliding ahead to half a cycle (112: an octave up, `pwsaw_level`), then
- *                         fading out (136: the saw); saw and square (156), square (176), then the pulse narrows to
- *                         `pw_min` % (255). The square at the SH-101's mixer level, 1.6 dB over the saw
- *                         (`square_level` 120 %: 6.4 dB louder than the saw, as on the SH-101), in the blend too, the
- *                         narrowest pulse at `pulse_level` %. Continuous: the OS's LFO on P1 sweeps it without a jump
- *                         (the sync's tearing sweep, the detune's chorus, the offset's shimmer, PWM)
+ *   P1         wave       hard sync, the slave `sync_max` semitones over the note (0: 24, 12: an octave, the
+ *                         octave-up saw) down to none (24: two saws in unison); the two detuned apart, up to
+ *                         `detune_max` cents (36: 20, as loud as the saw), back to unison (48), the second fading out
+ *                         (56: the saw). Then the SH-101's mixer, the saw and the pulse adding: the square in under
+ *                         the saw (96: both), the pulse narrowing to `pw_min` % under it (160), the saw out (192: the
+ *                         narrow pulse alone), the pulse widening back to the square (255). The square at the SH-101's
+ *                         mixer level, 1.6 dB over the saw (`square_level` 120 %: 6.4 dB louder than the saw, as on
+ *                         the SH-101), the narrowest pulse at `pulse_level` %, the pulse added under the saw taken
+ *                         back by half its peak (as the sub's). Continuous: the OS's LFO on P1 sweeps it without a
+ *                         jump (the sync's tearing sweep, the detune's chorus, PWM under the saw or alone)
  *   P2         env mod    bipolar (a centre cue at 128): how far the envelope turns the filter knob up (right of centre)
  *                         or down (left), squared, up to `env_span` bytes at either end; velocity scales it around 100
  *                         (100: the knob's depth, 127: `vel_depth` % more, softer: less)
@@ -55,9 +57,10 @@
  *                         track's words), in four zones of 64 bytes, each its depth on one destination from none (the
  *                         zone's first byte) to full (its last), cubed for the pitch and the cutoff, squared for the
  *                         others: the pitch (0..63, +-`vib_max` cents), the cutoff (64..127, +-`wah_max` filter bytes,
- *                         on the knob's side as the envelope's push), the width (128..191, +-`pwm_max` % of the cycle
- *                         within `pw_min` .. 100 - `pw_min`: the pulse's, and the square's in the saw and square
- *                         blend), the volume (192..255, dips of `trem_max` %)
+ *                         on the knob's side as the envelope's push), the wave (128..191: what P1's zone moves, the
+ *                         slave's ratio +-`sync_mod` semitones, the detune +-`detune_mod` cents through unison, the
+ *                         pulse's width +-`pwm_max` % of the cycle within `pw_min` .. 100 - `pw_min`, nothing on the
+ *                         saw alone), the volume (192..255, dips of `trem_max` %)
  *   release    sub/noise  three zones: no sub (0..85), the sub an octave down (86..170), two octaves down (171..255),
  *                         at the SH-101's mixer level, 0.8 dB under the saw (`sub_level` 91 %); across each, noise
  *                         rises from 0 to `noise_max` % (squared): an analog generator's, rolling off from `noise_tone`
@@ -68,19 +71,21 @@
  * PolyBLEP corrections around each saw wrap, found per block (supasaw's search), never per sample: on two samples each
  * side below 2.07 kHz (the 4-point B-spline's: `blep4`), on one each side above it; the subs, squares that only move at
  * the main saw's wraps, are filled in there between them, their steps band-limited with the saw's. The pulse is a saw
- * minus another a width ahead: its two edges are the two saws' wraps. Hard sync: the second saw (the slave) in
- * segments between the main saw's wraps (found first), restarted at each, its edges (its wraps and its restarts, whose
- * step is the fraction of its cycle it had reached) band-limited over two samples; the slave capped at 2.7 kHz, the cap
- * falling to the note from 750 Hz, no sync from 1.4 kHz (where the two saws play in unison, as at P1 40): it costs as
- * the pulse's two saws do. The detune: the main saw down by half of it, the second up by half, the second's offset left
- * free (any pull towards it locks them). From 5 kHz the saws and subs play their partials below Nyquist from the host's
- * sine table instead (a cost that no longer grows with the pitch). The pitch, vibrato
- * included, is held for the block at its middle; P1's gains and the width ramp across it, the sub and noise gains by a
- * bounded step (no click on a step lock), the mix taken down by half their peak as they come in. Then per sample: the
- * filter (its G for the filter's envelope at the block's end, stepped per sub-block; the flat zone skips it), the
- * drive's stage, the envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and the
- * output gains. Level, pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor pan),
- * all after the filter: its diodes see the oscillators' mix alone, and a ringing or self-oscillating filter falls
+ * minus another a width ahead: its two edges are the two saws' wraps. Hard sync: the second saw (the slave) in segments
+ * between the main saw's wraps (found first), restarted at each, its edges (its wraps and its restarts, whose step is
+ * the fraction of its cycle it had reached) band-limited over two samples; the slave capped at 2.7 kHz, the cap falling
+ * to the note from 750 Hz, no sync from 1.4 kHz (where the two saws play in unison, as at P1 24): it costs as the
+ * pulse's two saws do. The detune: the main saw down by half of it, the second up by half, the second's offset left
+ * free (any pull towards it locks them), through the fade after it. From 5 kHz the saws and subs play their partials
+ * below Nyquist from the host's sine table instead (a cost that no longer grows with the pitch). The noise: one draw
+ * for two samples (held: the zero at Nyquist the two draws' sum gave, its spectrum within 0.1 dB of it). The pitch,
+ * vibrato included, is held for the block at its middle; P1's gains and the width ramp across it (P1's wave computed
+ * out of line, kept per voice until P1 or sustain's LFO on it moves), the sub and noise gains by a bounded step (no
+ * click on a step lock), the mix taken down by half their peak and the pulse's under the saw as they come in. Then per
+ * sample: the filter (its G for the filter's envelope at the block's end, stepped per sub-block; the flat zone skips
+ * it), the drive's stage, the envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and
+ * the output gains. Level, pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor
+ * pan), all after the filter: its diodes see the oscillators' mix alone, and a ringing or self-oscillating filter falls
  * silent with the envelope. The filter at 44.1 kHz: its feedback from the integrators' states (s1 - s2) rather than a
  * sample late, so the loop self-oscillates at k = 2 on every row up to 21 kHz with no zero-delay solve (a solved loop
  * cost 15 more a sample, a sample late it stopped resonating above 7 kHz), G fitted per third octave so it does at the
@@ -88,37 +93,40 @@
  * in one to three Blackfin instructions where 16 bits of one operand are enough (the stages, the diodes, the drive),
  * the diodes' two scales in one register's halves, 32 x 32 for the VCA's gain (its range wide).
  *
- * Measured: P1's saw and square mix in phase (the square falls with the saw), so 156 is its own timbre; the loudness
- * across the knob is the SH-101's (the saw; the sync within 0.4 dB of it, the detune within 1 dB, its in-phase peaks 3
- * dB over the saw's as the pulse's are, the offset saw and the octave's fade within 0.3 dB; the blend 3.5 dB louder,
- * the square 6.4 dB, the narrowing pulse back to the saw's at 240 and 5 dB under at 255). Hard sync aliases -32 dB of
- * the harmonics at C4 (the slave 24 semitones up: -15 dB unfiltered), -28 dB at C5, -57 dB or less below 5 kHz. Below 2.07 kHz the saws alias
- * 7-10 dB less than the 2-point PolyBLEP did (A4: -43 dB of the harmonics, A6 -38.5), their harmonic at 15 kHz 3.4 dB
- * softer. The filter alone (an impulse, the float model) self-oscillates within 4 cents of the cutoff from 25 Hz to 20
- * kHz, the low-pass's and the high-pass's alike; with a held saw it rings on the saw's harmonic nearest the cutoff, -1
- * to 0 dB of an open saw. Without resonance its loudness is within 1 dB of version 11's (the SH-101-style ladder)
- * across the map but at the bottom (12 dB an octave: brighter there). The presets' brightness within 10 % of version
- * 12's, their loudness within 0.5 dB (their levels lowered for the louder square, sub thump's 1.2 dB more for its
- * peak). The vibrato's depth: +-5 cents at sustain 10, +-28 at 18, +-3 semitones at 40, an octave at 63; the gyro shape
- * gives none (the engine can't read the tilt), and in silences the engine's LFO waits while the OS's runs on. The noise
- * is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds 2.2 dB (the mix's make-up taking back half its peak). A
- * lead voice at level 200 peaks about -11 dBFS; the loudest voices in the scenarios about -6 dBFS. Version 14 is 20,712
- * bytes, 10,472 over its 10 KB slot (the voice loop in 8 variants, by the filter's side and the drive; the PolyBLEP in
- * 4; hard sync 2 KB): a size pass is due before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it
- * linked for slot 0 meanwhile, `--slot 0`).
+ * Measured: P1's saw and pulse mix in phase (the pulse falls with the saw), so 96 is its own timbre, not a crossfade;
+ * the loudness across the knob is the SH-101's (the saw; the sync within 0.4 dB of it, the detune within 1 dB, its
+ * in-phase peaks 3 dB over the saw's as the pulse's are; saw and square 5.4 dB louder, saw and the narrowest pulse 2.3
+ * dB under, the narrow pulse alone 5 dB under, the square 6.4 dB over), every peak within 3.3 dB of the saw's. Hard
+ * sync aliases -32 dB of the harmonics at C4 (the slave 24 semitones up: -15 dB unfiltered), -28 dB at C5, -57 dB or
+ * less below 5 kHz. Below 2.07 kHz the saws alias 7-10 dB less than the 2-point PolyBLEP did (A4: -43 dB of the
+ * harmonics, A6 -38.5), their harmonic at 15 kHz 3.4 dB softer. The filter alone (an impulse, the float model)
+ * self-oscillates within 4 cents of the cutoff from 25 Hz to 20 kHz, the low-pass's and the high-pass's alike; with a
+ * held saw it rings on the saw's harmonic nearest the cutoff, -1 to 0 dB of an open saw. Without resonance its loudness
+ * is within 1 dB of version 11's (the SH-101-style ladder) across the map but at the bottom (12 dB an octave: brighter
+ * there). The presets' loudness within 0.3 dB of version 14's and their brightness within 6 % (shimmer's, the offset
+ * saw's PWM now on saw and pulse, 18 % darker). The vibrato's depth: +-5 cents at sustain 10, +-28 at 18, +-3 semitones
+ * at 40, an octave at 63; the gyro shape gives none (the engine can't read the tilt), and in silences the engine's LFO
+ * waits while the OS's runs on. The noise is -10 dB from 10 to 15 kHz, -19 dB above; a full sub adds 2.2 dB (the mix's
+ * make-up taking back half its peak). A lead voice at level 200 peaks about -11 dBFS; the loudest voices in the
+ * scenarios about -6 dBFS. Version 15 is 20,864 bytes, 10,624 over its 10 KB slot (the voice loop in 8 variants, by the
+ * filter's side and the drive; the PolyBLEP in 4; hard sync 2 KB): a size pass is due before its next build for an OP-Z
+ * (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
  *
- * CPU (`opz cycles`, measured on version 14's code; per sample per voice): 130 in the costliest case, 146 in the worst
+ * CPU (`opz cycles`, measured on version 15's code; per sample per voice): 125 in the costliest case, 144 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
- * two octaves down and full noise, P2 at the centre): the filter at 40 156 (worst block 178), at 200 160 (182); with
- * the attack at 255 (x8) 163 (184) and 166 (187: the high-pass's clamp a pass of its own, 5 a sample); in the flat
- * zone, driven, 131 (150). P1 forced to hard sync (0): 156 (177) and 160 (181), driven 165 (185) and 166 (186: the LFO
- * on pitch around C7, sync stopping at 1.4 kHz; at 1.6 kHz it was 168, without the cap 190); to the widest detune (56),
- * driven: 163 (183) and 164 (185). The worst block is a chord just under the partials: so they start at 5 kHz, not 5.5 (2 more
- * a sample there with the 4-point PolyBLEP's code in). There the noise is the costliest part (21 a sample, the sub
- * 8-13): its loop takes two samples a turn, its gain held for the block (its slew moves it a few % a block) and packed
- * with its coefficient in one register, 6 less. The drift and the jitter refresh the pitch every 8 blocks (the jitter
- * every block cost 3.5 a sample). A note's first block runs the envelope's steps once (its levels, then its gain once
- * the trim is known). The filter costs about 35 a sample over the flat zone, the drive after it 7.
+ * two octaves down and full noise, P2 at the centre): the filter at 40 151 (worst block 174), at 200 155 (178); with
+ * the attack at 255 (x8) 158 (180) and 161 (183: the high-pass's clamp a pass of its own, 5 a sample); in the flat
+ * zone, driven, 125 (146). P1 forced to hard sync (0), driven: 159 (181) and 162 (184: the LFO on pitch around C7, sync
+ * stopping at 1.4 kHz; at 1.6 kHz it was 168, without the cap 190); to the widest detune (36), driven: 161 (184);
+ * sustain's LFO on the wave at full depth and its fastest rate, driven: on the sync 159 (178) and 162 (181), the detune
+ * 161 (181), saw and pulse 161 (179) and 164 (182: the make-up's division every block). The worst block is a chord just
+ * under the partials: so they start at 5 kHz, not 5.5 (2 more a sample there with the 4-point PolyBLEP's code in). The
+ * noise's loop takes two samples a turn on one draw (4.4 a sample less than a draw each), its gain held for the block
+ * (its slew moves it a few % a block) and packed with its coefficient in one register, 6 less. P1's wave inlined in
+ * render cost the voice loop 4 a sample (its registers), out of line every block 1.4: cached per voice. The drift and
+ * the jitter refresh the pitch every 8 blocks (the jitter every block cost 3.5 a sample). A note's first block runs the
+ * envelope's steps once (its levels, then its gain once the trim is known). The filter costs about 35 a sample over the
+ * flat zone, the drive after it 7.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -127,17 +135,18 @@
 
 #define PCT      21474836               /* 1 % in Q31 */
 #define QUARTER  0x20000000             /* a full-scale oscillator in the mix: a quarter, room for sub and noise */
-#define U_SYNC   10280                  /* P1's zones, opz_param_u16 at byte 40: sync's end (the saw) */
-#define U_DET    18504                  /* 72: the detune's end (unison) */
-#define U_OCT    28784                  /* 112: the offset saw's end (an octave up) */
-#define U_SAW    34952                  /* 136: the saw */
-#define U_MIX    40092                  /* 156: saw and square */
-#define U_SQ     45232                  /* 176: the square */
-#define R_SYNC   208899u                /* 2^31 / 10280, the sync's and the offset's spans */
-#define R_DET    261123u                /* 2^31 / 8224 */
-#define R_OCTF   348165u                /* 2^31 / 6168 */
-#define R_SEG    417798u                /* 2^31 / 5140 */
-#define R_PULSE  105771u                /* 2^31 / 20303 */
+#define U_SYNC   6168                   /* P1's zones, opz_param_u16 at byte 24: sync's end (two saws in unison) */
+#define U_DET    12336                  /* 48: the detune's end (unison) */
+#define U_FADE   14392                  /* 56: the second saw faded out (the saw) */
+#define U_SQIN   24672                  /* 96: saw and square */
+#define U_NAR    41120                  /* 160: saw and the narrowest pulse */
+#define U_SOUT   49344                  /* 192: the narrowest pulse alone */
+#define R_SYNC   348165u                /* 2^31 / 6168, the sync's and the detune's spans */
+#define R_FADE   1044497u               /* 2^31 / 2056 */
+#define R_SQIN   208899u                /* 2^31 / 10280 */
+#define R_NAR    130564u                /* 2^31 / 16448 */
+#define R_SOUT   261123u                /* 2^31 / 8224 */
+#define R_WIDE   132637u                /* 2^31 / 16191 */
 #define LP_TOP   0x3c000000             /* filter word at column 30: the low-pass's top (flat from there) */
 #define HP_BOT   0x46000000             /* column 35: the high-pass's bottom (25 Hz) */
 #define F_MID    0x41000000             /* the flat zone's middle: the envelope sweeps the low-pass below, the high-pass above */
@@ -149,11 +158,18 @@
 #define GATE_IDX  120                   /* decay's gate half: the OS's release index 0 .. 120 */
 
 /* ---- per-voice state: the host does not clear it between notes, init() does ------------------------------------ */
+/* P1's wave (p1_wave): the saws' gains, the pulse's make-up input, the detune, psi's offset, sync's ratio */
+typedef struct Wave {
+    fract32 g1, g2, xp, dfr;
+    uint32_t width, r16;
+    int sync, det;
+} Wave;
+
 typedef struct State {
     uint32_t phi, psi;          /* the saws' phases (Q32): psi = phi + the pulse's width */
     uint32_t cnt;               /* phi's wraps: the subs (bit 0 an octave down, bit 1 two) */
     uint32_t seed;              /* the noise */
-    fract32 nr, ny1, ny2;       /* its last draw (a quarter) and its two low-pass states */
+    fract32 ny1, ny2;           /* its two low-pass states */
     fract32 xl;                 /* the oscillators' last sample, played next block (the 4-point PolyBLEP's room) */
     fract32 spend;              /* hard sync's BLEP correction past the block's end, for the next block's first sample */
     fract32 s1, s2;             /* the filter's two trapezoidal integrators (at half the mix's scale) */
@@ -181,6 +197,9 @@ typedef struct State {
     uint16_t seen;              /* the track's block count this voice last rendered in */
     uint8_t trk, bass;
     uint8_t started;            /* g holds a value (TE's gains start at their target) */
+    Wave wv;                    /* P1's wave, for wu1 and wwm (P1's word, sustain's LFO on it) */
+    int32_t wu1;
+    fract32 wwm;
     uint8_t fresh;              /* stored last by onNoteOn: render starts the note from it */
 } State;
 
@@ -498,29 +517,26 @@ __attribute__((noinline)) static void osc_noise(State *s, const Mix *m)
 {
     int t = clampi(opz_tweak(OPZ_TWEAK_NOISE_TONE), 0, 7);
     uint32_t seed = s->seed;
-    fract32 r0 = s->nr, y1 = s->ny1, y2 = s->ny2;
+    fract32 y1 = s->ny1, y2 = s->ny2;
     /* the gain at the block's middle (its slew moves it a few % a block: no ramp on noise), x 16 for the output, < 0.9;
      * packed with the low-passes' coefficient in one register (its high half, read by mulhh; the gain by mulhl) */
-    fract32 gn = opz_mul_q31(m->n + m->dn * 32, k_tone[t][1]) * 16;
+    fract32 gn = opz_mul_q31(opz_mul_q31(m->n + m->dn * 32, k_tone[t][1]), 0x5a82799a) * 16;   /* / sqrt 2: held */
     int32_t ag = (int32_t)(((uint32_t)k_tone[t][0] & 0xffff0000u) | ((uint32_t)gn >> 16));
     uint32_t mul = 1664525u;
 #if defined(__bfin__)
     __asm__("" : "+d"(mul));   /* kept in a register, not rebuilt every sample */
 #endif
-    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 2) {   /* two samples a turn: the draws swap roles, no move */
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i += 2) {   /* a draw for two samples: held, its zero at Nyquist */
         seed = seed * mul + 1u;   /* an LCG of full period: any odd increment */
-        fract32 r = (int32_t)seed >> 2;   /* (r + r0) / 4 within +-0.5: the states never overflow */
-        y1 += mulhh(r + r0 - y1, ag);
+        fract32 r = (int32_t)seed >> 1;   /* within +-0.5: the states never overflow */
+        y1 += mulhh(r - y1, ag);
         y2 += mulhh(y1 - y2, ag);
         SX[i] += mulhl(y2, ag);
-        seed = seed * mul + 1u;
-        r0 = (int32_t)seed >> 2;
-        y1 += mulhh(r0 + r - y1, ag);
+        y1 += mulhh(r - y1, ag);
         y2 += mulhh(y1 - y2, ag);
         SX[i + 1] += mulhl(y2, ag);
     }
     s->seed = seed;
-    s->nr = r0;
     s->ny1 = y1;
     s->ny2 = y2;
 }
@@ -976,6 +992,75 @@ static fract32 makeup(fract32 x)
     return opz_shl_q31((fract32)opz_div_one_by((uint32_t)(QUARTER + (x >> 1)) >> 16), 13);
 }
 
+/* Step 4's P1 (render's comment): the saws' gains, psi's offset, sync's ratio, the detune, the pulse's make-up input.
+ * Out of line (inlined, its live values cost the voice loop's registers 4 cycles a sample), cached per voice. */
+__attribute__((noinline)) static void p1_wave(Wave *w, int32_t u1, fract32 wm)
+{
+    w->xp = w->dfr = 0;
+    w->width = 0x80000000u;
+    w->r16 = 65536;
+    w->sync = w->det = 0;
+    fract32 sq4 = opz_tweak(OPZ_TWEAK_SQUARE_LEVEL) * (PCT >> 2), pl4 = opz_tweak(OPZ_TWEAK_PULSE_LEVEL) * (PCT >> 2);
+    fract32 half = 0x40000000, wmin = opz_tweak(OPZ_TWEAK_PW_MIN) * PCT, g1t, g2t;
+    if (u1 < U_SYNC) {
+        w->sync = 1;
+        fract32 t = zone_t((uint32_t)(U_SYNC - u1) * R_SYNC);
+        int32_t st = opz_mul_q31(t, opz_tweak(OPZ_TWEAK_SYNC_MAX) * 5461);   /* semitones / 12, Q16 */
+        if (wm) st = clampi(st + opz_mul_q31(wm, opz_tweak(OPZ_TWEAK_SYNC_MOD) * 5461), 0,
+                            (opz_tweak(OPZ_TWEAK_SYNC_MAX) + opz_tweak(OPZ_TWEAK_SYNC_MOD)) * 5461);
+        w->r16 = opz_exp2_q16(st);   /* 2^(st / 12), Q16 */
+        g1t = 0;
+        g2t = QUARTER;
+        w->width = 0;
+    } else if (u1 < U_DET) {
+        fract32 t = zone_t((uint32_t)(u1 - U_SYNC) * R_SYNC);
+        fract32 dtn = opz_mul_q31(t, OPZ_ONE - t) << 2;   /* 4 t (1 - t) */
+        w->dfr = opz_mul_q31(dtn, opz_tweak(OPZ_TWEAK_DETUNE_MAX) * 620212);   /* ln 2 / 2400 a cent */
+        if (wm) w->dfr += opz_mul_q31(wm, opz_tweak(OPZ_TWEAK_DETUNE_MOD) * 620212);
+        g1t = g2t = (QUARTER >> 1) + opz_mul_q31(dtn, 0x06a09e66);   /* x sqrt 2 at the widest: the saw's loudness */
+        w->width = 0;
+        w->det = 1;
+    } else if (u1 < U_FADE) {
+        fract32 t = zone_t((uint32_t)(u1 - U_DET) * R_FADE);
+        g1t = (QUARTER >> 1) + (opz_mul_q31(t, QUARTER) >> 1);
+        g2t = QUARTER - g1t;
+        w->width = 0;
+        w->det = 1;
+    } else {
+        fract32 a4 = QUARTER, b4;   /* a quarter of each: the saw's, the pulse's */
+        if (u1 < U_SQIN) {
+            b4 = opz_mul_q31(zone_t((uint32_t)(u1 - U_FADE) * R_SQIN), sq4);
+        } else if (u1 < U_NAR) {
+            fract32 t = zone_t((uint32_t)(u1 - U_SQIN) * R_NAR);
+            b4 = sq4 + opz_mul_q31(t, pl4 - sq4);
+            w->width = (uint32_t)(half - opz_mul_q31(t, half - wmin)) << 1;
+        } else if (u1 < U_SOUT) {
+            a4 = QUARTER - opz_mul_q31(zone_t((uint32_t)(u1 - U_NAR) * R_SOUT), QUARTER);
+            b4 = pl4;
+            w->width = (uint32_t)wmin << 1;
+        } else {
+            fract32 t = zone_t((uint32_t)(u1 - U_SOUT) * R_WIDE);
+            a4 = 0;
+            b4 = pl4 + opz_mul_q31(t, sq4 - pl4);
+            w->width = (uint32_t)(wmin + opz_mul_q31(t, half - wmin)) << 1;
+        }
+        if (wm) {   /* the LFO on the width, within pw_min .. 100 - pw_min % */
+            fract32 v = (fract32)(w->width >> 1) + opz_mul_q31(wm, opz_tweak(OPZ_TWEAK_PWM_MAX) * PCT);
+            w->width = (uint32_t)clampi(v, wmin, OPZ_ONE - wmin) << 1;
+        }
+        g1t = a4 + b4;
+        g2t = -b4;
+        /* the pulse's peak over the saw's, (1 + |1 - 2 w|) b (its spike up or, past half, down), as much as the saw
+         * is in */
+        if (a4 && b4) {
+            fract32 d = opz_abs_q31((fract32)(0x80000000u - w->width));
+            w->xp = opz_mul_q31(opz_shl_q31(a4, 2), opz_mul_q31(b4, 0x40000000 + (d >> 1)) << 1);
+        }
+    }
+    w->g1 = g1t;
+    w->g2 = g2t;
+}
+
 void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
 {
     State *s = state;
@@ -1043,7 +1128,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
     int32_t oct = s->doct;
     /*    Sustain: four zones of 64 bytes, each the LFO's depth (cubed or squared, 0 at the zone's first byte, full at
-     *    its last) on one destination: the pitch (here), the cutoff (step 7), the width (step 4), the volume (step 6). */
+     *    its last) on one destination: the pitch (here), the cutoff (step 7), the wave (step 4), the volume (step 6). */
     uint32_t sb = (params[OPZ_P_SUSTAIN] & 0x7fffffffu) >> 23;
     int mode = (int)(sb >> 6);
     fract32 dz = (fract32)((sb & 63u) * 34087042u);   /* (byte in the zone) / 63 */
@@ -1060,71 +1145,29 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     }
 
     /* 4. P1, in zones joined where both sides sound alike: the saws' gains g1 (phase phi) and g2 (psi), at a quarter,
-     *    and psi's offset from phi (width, Q32). 0..40 hard sync: psi the slave, restarted at phi's wraps and r times
-     *    as fast, from +`sync_max` semitones to 1 (the saw); 40..72 two saws in unison detuned apart and back, up to
-     *    `detune_max` cents at 56 (phi down half of it, psi up half, free of its offset there); 72..112 the saw plus
-     *    itself an offset ahead, from none to half a cycle (an octave up); 112..136 that second saw faded out (the saw);
-     *    then a saw + b (saw - saw half a cycle ahead): 136..156 the saw to saw and square, 156..176 the square,
-     *    176..255 the pulse narrowing to pw_min. The square at `square_level` % of the saw (120: the SH-101's mixer,
-     *    +1.6 dB), in the blend too (mix_level of the saw, mix x square_level of the square), the narrowest pulse at
-     *    `pulse_level` % (its spike's peak within a voice's). */
+     *    and psi's offset from phi (width, Q32). 0..24 hard sync: psi the slave, restarted at phi's wraps and r times
+     *    as fast, from +`sync_max` semitones to 1 (two saws in unison); 24..48 the two detuned apart and back, up to
+     *    `detune_max` cents at 36 (phi down half of it, psi up half); 48..56 the second faded out (the saw), psi's
+     *    offset left free over both. Then the SH-101's mixer, a saw + b pulse (the pulse: the saw less itself a width
+     *    ahead, so it falls with the saw and they add): 56..96 the square in under the saw, 96..160 its width narrowing
+     *    to pw_min, 160..192 the saw out (the narrow pulse alone), 192..255 the pulse widening back to the square. The
+     *    square at `square_level` % of the saw (120: the SH-101's mixer, +1.6 dB), the narrowest pulse at
+     *    `pulse_level` % (its spike's peak within a voice's); the pulse added under the saw counts in the mix's make-up
+     *    (xp: half its peak taken back, as the sub's and noise's). Sustain's third zone moves what the zone moves: the
+     *    slave's ratio (+-`sync_mod` semitones), the detune (+-`detune_mod` cents), the width elsewhere. */
     int32_t u1 = opz_param_u16(params[OPZ_P_P1]);
-    fract32 mix = opz_tweak(OPZ_TWEAK_MIX_LEVEL) * PCT, sq4 = opz_tweak(OPZ_TWEAK_SQUARE_LEVEL) * (PCT >> 2), g1t, g2t;
-    fract32 go = (QUARTER >> 1) + opz_tweak(OPZ_TWEAK_PWSAW_LEVEL) * (PCT >> 3);   /* each saw at the octave */
-    fract32 dtn = 0;          /* the detune, of detune_max */
-    uint32_t width = 0x80000000u, r16 = 65536;
-    int sync = 0;
-    if (u1 < U_SYNC) {
-        sync = 1;
-        fract32 t = zone_t((uint32_t)(U_SYNC - u1) * R_SYNC);
-        r16 = opz_exp2_q16(opz_mul_q31(t, opz_tweak(OPZ_TWEAK_SYNC_MAX) * 5461));   /* 2^(st / 12), Q16 */
-        g1t = 0;
-        g2t = QUARTER;
-        width = 0;
-    } else if (u1 < U_DET) {
-        fract32 t = zone_t((uint32_t)(u1 - U_SYNC) * R_DET);
-        dtn = opz_mul_q31(t, OPZ_ONE - t) << 2;   /* 4 t (1 - t) */
-        g1t = g2t = (QUARTER >> 1) + opz_mul_q31(dtn, 0x06a09e66);   /* x sqrt 2 at the widest: the saw's loudness */
-        width = 0;
-    } else if (u1 < U_OCT) {
-        fract32 t = zone_t((uint32_t)(u1 - U_DET) * R_SYNC);
-        width = (uint32_t)t;
-        g1t = (QUARTER >> 1) + opz_mul_q31(t, go - (QUARTER >> 1));
-        g2t = g1t;
-    } else if (u1 < U_SAW) {
-        fract32 t = zone_t((uint32_t)(u1 - U_OCT) * R_OCTF);   /* the odd harmonics in linearly, the even out as t^2 */
-        fract32 ev = (go << 1) - opz_mul_q31(opz_mul_q31(t, t), (go << 1) - QUARTER), od = opz_mul_q31(t, QUARTER);
-        g1t = (ev + od) >> 1;
-        g2t = (ev - od) >> 1;
-    } else {
-        fract32 a4, b4, ms4 = opz_mul_q31(mix, sq4);   /* a quarter of each: the saw's, the square's */
-        if (u1 < U_SQ) {
-            fract32 t = zone_t((uint32_t)(u1 < U_MIX ? u1 - U_SAW : u1 - U_MIX) * R_SEG);
-            if (u1 < U_MIX) {
-                a4 = QUARTER - opz_mul_q31(t, QUARTER - (mix >> 2));
-                b4 = opz_mul_q31(t, ms4);
-            } else {
-                a4 = opz_mul_q31(mix >> 2, OPZ_ONE - t);
-                b4 = ms4 + opz_mul_q31(t, sq4 - ms4);
-            }
-        } else {
-            fract32 t = zone_t((uint32_t)(u1 - U_SQ) * R_PULSE);
-            a4 = 0;
-            b4 = sq4 + opz_mul_q31(t, opz_tweak(OPZ_TWEAK_PULSE_LEVEL) * (PCT >> 2) - sq4);
-            fract32 half = 0x40000000, wmin = opz_tweak(OPZ_TWEAK_PW_MIN) * PCT;
-            width = (uint32_t)(half - opz_mul_q31(t, half - wmin)) << 1;
-        }
-        g1t = a4 + b4;
-        g2t = -b4;
+    fract32 wm = mode == 2 ? lv : 0;   /* sustain's third zone: the LFO on the wave */
+    if (fresh || u1 != s->wu1 || wm != s->wwm) {
+        p1_wave(&s->wv, u1, wm);
+        s->wu1 = u1;
+        s->wwm = wm;
     }
+    fract32 g1t = s->wv.g1, g2t = s->wv.g2, xp = s->wv.xp, dfr = s->wv.dfr;
+    uint32_t width = s->wv.width, r16 = s->wv.r16;
+    int sync = s->wv.sync, det = s->wv.det;
     if (sync && inc >= SYNC_OFF) {   /* from 1.4 kHz the slave's cap is the note: no sync, the two saws in unison */
         sync = 0;
         g1t = g2t = QUARTER >> 1;
-    }
-    if (mode == 2 && lv && !sync) {   /* the LFO on the width, within pw_min .. 100 - pw_min % */
-        fract32 wmin = opz_tweak(OPZ_TWEAK_PW_MIN) * PCT;
-        fract32 w = (fract32)(width >> 1) + opz_mul_q31(lv, opz_tweak(OPZ_TWEAK_PWM_MAX) * PCT);
-        width = (uint32_t)clampi(w, wmin, OPZ_ONE - wmin) << 1;
     }
 
     /* 5. Release: the sub's zone, the noise across it */
@@ -1298,7 +1341,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->gs1 = st1;
         s->gs2 = st2;
         s->gn = nt;
-        s->cmp_in = st1 + st2 + nt;
+        s->cmp_in = st1 + st2 + nt + xp;
         s->cmp = makeup(s->cmp_in);
         s->g1 = opz_mul_q31(g1t, s->cmp);
         s->g2 = opz_mul_q31(g2t, s->cmp);
@@ -1310,8 +1353,8 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
      *     stay countable */
     Mix m;
     fract32 ns1 = slew(s->gs1, st1), ns2 = slew(s->gs2, st2), nn = slew(s->gn, nt), c0 = s->cmp, c1 = s->cmp;
-    if (ns1 + ns2 + nn != s->cmp_in) {
-        s->cmp_in = ns1 + ns2 + nn;
+    if (ns1 + ns2 + nn + xp != s->cmp_in) {
+        s->cmp_in = ns1 + ns2 + nn + xp;
         c1 = makeup(s->cmp_in);
     }
     g1t = opz_mul_q31(g1t, c1);
@@ -1337,8 +1380,8 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         int32_t dd = (int32_t)(width - (s->psi - s->phi)) >> 6;
         dd = clampi(dd, -(int32_t)(inc >> 1), (int32_t)inc);
         uint32_t dh = 0;
-        if (dtn) {   /* the detune: phi down half of it, psi up half, psi's offset free (any ease would lock them) */
-            dh = (uint32_t)opz_mul_q31((fract32)inc, opz_mul_q31(dtn, opz_tweak(OPZ_TWEAK_DETUNE_MAX) * 620212));
+        if (det) {   /* the detune: phi down half of it, psi up half, psi's offset free (any ease would lock them) */
+            dh = (uint32_t)opz_mul_q31((fract32)inc, dfr);
             dd = 0;
         }
         incf = inc - dh;

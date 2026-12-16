@@ -1,9 +1,9 @@
-# shön: P1 across its range on a held chord, the filter open: hard sync from two octaves up (0) down to none (40), the
-# two saws detuned apart (56) and back to unison (72), the second saw sliding half a cycle ahead to the octave up (112),
-# faded out to the saw (136), saw and square (156), the square (176), the pulse narrowing to 5 % (255); then the
-# OP-Z's LFO on P1: from 221 (pulse-width modulation), around 40 (the sync's end into the detune), 72 (the detune into
-# the offset saw), 124 (the octave saw, the saw, the blend: no jump, the second saw's phase never steps) and from 20
-# down (the sync sweep).
+# shön: P1 across its range on a held chord, the filter open: hard sync from two octaves up (0) down to none (24: two
+# saws in unison), detuned apart (36) and back (48), the second saw fading out (56: the saw); then the SH-101's mixer:
+# the square coming in under the saw (96), the pulse narrowing to 5 % under it (160), the saw fading out (192: the
+# narrow pulse alone), the pulse widening back to the square (255). Then the OP-Z's LFO on P1 across the joints, no
+# jump: around 24 (the sync's end into the detune), 52 (the detune's end, the fade, the saw), 96 (the square in, its
+# narrowing), 176 (the saw out, the narrow pulse, its widening); and from 12 down (the sync sweep).
 tempo 120
 steps 96
 tail 1.0
@@ -14,23 +14,24 @@ allow host
 note 0 C3 14 100
 note 0 G3 14 100
 sweep p1 0 255 1 13
-param p1 221 16
-param lfo_depth 220 16
+param p1 24 16
+param lfo_depth 170 16
 param lfo_speed 176 16
 param lfo_target 0 16
 note 16 C3 14 100
 note 16 G3 14 100
-param p1 40 32
-param lfo_depth 180 32
+param p1 52 32
 note 32 C3 14 100
 note 32 G3 14 100
-param p1 72 48
+param p1 96 48
+param lfo_depth 180 48
 note 48 C3 14 100
 note 48 G3 14 100
-param p1 124 64
+param p1 176 64
+param lfo_depth 200 64
 note 64 C3 14 100
 note 64 G3 14 100
-param p1 20 80
+param p1 12 80
 param lfo_depth 0 80
 param lfo_speed 150 80
 note 80 C3 14 100

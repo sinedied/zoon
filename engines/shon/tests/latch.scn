@@ -6,22 +6,22 @@ steps 20
 tail 0.6
 track chord
 #      P1  P2  A  D   S  R  fx1 fx2 flt res pan lvl por lfo: depth speed target shape  style
-preset 136 200 0  140 0  0  0   0   70  156 128 210 0   128  192   255   0      0
+preset 56  200 0  140 0  0  0   0   70  156 128 210 0   128  192   255   0      0
 allow host
 note 0 C2 15 100
 note 0 G2 15 100
-param p1 255 4
+param p1 192 4
 param p2 40 4
 param release 255 4
 param sustain 63 4
 note 4 C4 0.2 100
-param p1 136 8
+param p1 56 8
 param p2 230 8
 param release 0 8
 param sustain 0 8
 param filter 20 8
 note 8 C4 0.2 100
-param p1 176 12
+param p1 255 12
 param release 120 12
 param filter 100 12
 note 12 C4 0.2 100

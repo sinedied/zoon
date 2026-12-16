@@ -1,12 +1,12 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-style synth, with a filter that screams.",
+  "summary": "SH-101-inspired synth: its saw and pulse mixer, sync and fat saw, sub and noise, an MS-20-style filter, one envelope.",
   "memoryslot": 12,
-  "engine_version": 14,
+  "engine_version": 15,
   "plug": {
     "id": 62913,
-    "version": 14,
+    "version": 15,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -170,15 +170,15 @@
       "min": 0,
       "max": 36,
       "unit": "st",
-      "description": "P1 0: hard sync's slave, semitones over the note, down to none at P1 40 (the slave under 2.7 kHz, no sync from 1.4 kHz)"
+      "description": "P1 0: hard sync's slave, semitones over the note, down to none at P1 24 (the slave under 2.7 kHz, no sync from 1.4 kHz)"
     },
     {
-      "name": "pwsaw_level",
-      "default": 100,
+      "name": "sync_mod",
+      "default": 12,
       "min": 0,
-      "max": 100,
-      "unit": "%",
-      "description": "P1 112: each saw's gain over half the saw's, the octave-up saw's level (100: as loud as the saw at P1 136)"
+      "max": 24,
+      "unit": "st",
+      "description": "sustain's third zone on P1's sync (0..24): the LFO's swing of the slave, semitones at sustain 191"
     },
     {
       "name": "detune_max",
@@ -186,15 +186,15 @@
       "min": 0,
       "max": 60,
       "unit": "cents",
-      "description": "P1 56: the two saws apart, in cents (each half of it, down to unison at 40 and 72)"
+      "description": "P1 36: the two saws apart, in cents (each half of it, down to unison at 24 and 48)"
     },
     {
-      "name": "mix_level",
-      "default": 50,
-      "min": 20,
-      "max": 100,
-      "unit": "%",
-      "description": "P1 156: the saw's gain in the blend (of the saw alone at P1 136), the square's this x square_level"
+      "name": "detune_mod",
+      "default": 20,
+      "min": 0,
+      "max": 60,
+      "unit": "cents",
+      "description": "sustain's third zone on P1's detune (24..48): the LFO's swing of the detune, cents at sustain 191 (through unison)"
     },
     {
       "name": "square_level",
@@ -202,7 +202,7 @@
       "min": 20,
       "max": 150,
       "unit": "%",
-      "description": "P1 176: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
+      "description": "P1 96 and 255: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
     },
     {
       "name": "pulse_level",
@@ -210,7 +210,7 @@
       "min": 20,
       "max": 100,
       "unit": "%",
-      "description": "P1 255: the narrowest pulse's gain (its loudness falls as it narrows)"
+      "description": "P1 160..192: the narrowest pulse's gain (its loudness falls as it narrows)"
     },
     {
       "name": "pw_min",
@@ -218,7 +218,7 @@
       "min": 1,
       "max": 45,
       "unit": "%",
-      "description": "P1 255: the narrowest pulse's width"
+      "description": "P1 160..192: the narrowest pulse's width"
     },
     {
       "name": "sub_level",
@@ -282,7 +282,7 @@
       "min": 5,
       "max": 49,
       "unit": "%",
-      "description": "the LFO's width swing at sustain 191, of the cycle, from none at 128"
+      "description": "sustain's third zone on P1's pulse (56..255): the LFO's width swing at sustain 191, of the cycle, from none at 128"
     },
     {
       "name": "trem_max",
