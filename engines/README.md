@@ -24,7 +24,6 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `ph3` | synth | released | 126–151 per voice by model, worst block 178 |
 | `bonze` | synth | released | 125–147 per voice by mode, 169 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
 | `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163, ~4 more since v6 |
-| `shon` | synth | experimental | |
 | `space` | fx | released | 240–318 steady by key and knobs, worst block 395 |
 | `buffer` | tape fx | released | 148–191 by key on the device's cold code cache (no effect 29), worst block 201 (the filter); `opz cycles` alone 65–92, worst block 109 |
 | `push` | master fx | released | 96 steady, worst block 112 (a full-scale input, the plug selected again while playing), 1.7 at P1 0: under the chorus's 116 |
@@ -36,6 +35,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `vinyl` | master fx | released | 101 steady, worst block 116 (117 at the costliest tweak values; a full-scale input included), 1.2 at P1 0: up to 1 over the chorus's 116, within the 120 agreed |
 | `fume` | drum | in development | |
 | `nori` | synth | experimental | |
+| `shon` | synth | experimental | |
 
 ## Folder layout
 
