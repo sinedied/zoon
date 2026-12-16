@@ -35,6 +35,10 @@ export const SS = {
   mixer: 0x12,
   pattern: 0x13,
   module: 0x14,
+  vizRequest: 0x15,
+  vizPart: 0x16,
+  vizAck: 0x17,
+  vizLast: 0x18,
   sampler: 0x19,
   samplerUi: 0x1a,
   audioVis: 0x1b,
@@ -183,6 +187,8 @@ export interface LiveChain {
   pattern: number;
   /** The chain, 1-based patterns. */
   chain: number[];
+  /** The chain's next entry, 1-based: 0 wraps to its first (so its last plays). */
+  pending: number;
 }
 
 export function decodeChain(p: Uint8Array): LiveChain | null {
@@ -190,7 +196,7 @@ export function decodeChain(p: Uint8Array): LiveChain | null {
   const length = Math.min(32, p[16]!);
   const chain: number[] = [];
   for (let i = 0; i < length; i++) chain.push(((p[i >> 1]! >> ((i & 1) * 4)) & 0x0f) + 1);
-  return { project: p[19]! + 1, pattern: (p[17]! & 0x0f) + 1, chain };
+  return { project: p[19]! + 1, pattern: (p[17]! & 0x0f) + 1, chain, pending: p[18]! };
 }
 
 /** A ChainState for these values (the fake OP-Z). */
@@ -201,6 +207,7 @@ export function encodeChain(chain: LiveChain): Uint8Array {
   });
   out[16] = Math.min(32, chain.chain.length);
   out[17] = ((chain.project - 1) << 4) | (chain.pattern - 1);
+  out[18] = chain.pending & 0xff;
   out[19] = chain.project - 1;
   return out;
 }
@@ -223,6 +230,146 @@ export function decodePatternState(p: Uint8Array): LivePatternState | null {
     chainMode: (p[2]! & 0x10) !== 0,
     autosave: (p[2]! & 0x20) !== 0,
   };
+}
+
+/** `$14` ModuleInfo: the expansion module fitted (dev/docs/protocol.md § StateSync). Never sent: it overwrites the OP-Z's. */
+export interface LiveModule {
+  caps: number;
+  status: number;
+  /** Its type as it reports it: `fistkick`, `rumble`, `in-out`, `line` or its own. */
+  name: string;
+  connected: boolean;
+}
+
+export const MODULE_SIZE = 24;
+
+export function decodeModule(p: Uint8Array): LiveModule | null {
+  if (p.length !== MODULE_SIZE) return null;
+  const name = p.subarray(8, 18);
+  const end = name.indexOf(0);
+  return {
+    caps: readU32le(p, 0),
+    status: readU32le(p, 4),
+    name: String.fromCharCode(...name.subarray(0, end < 0 ? 9 : end)),
+    connected: p[18] === 1,
+  };
+}
+
+/** A ModuleInfo for these values (the fake OP-Z). */
+export function encodeModule(m: LiveModule): Uint8Array {
+  const out = new Uint8Array(MODULE_SIZE);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, m.caps >>> 0, true);
+  view.setUint32(4, m.status >>> 0, true);
+  for (let i = 0; i < Math.min(9, m.name.length); i++) out[8 + i] = m.name.charCodeAt(i) & 0x7f;
+  out[18] = m.connected ? 1 : 0;
+  out[19] = m.name === "fistkick" || m.name === "rumble" ? 1 : 0;
+  out[20] = m.name === "in-out" || m.name === "line" ? 1 : 0;
+  return out;
+}
+
+/** The sample pack's length a sampler position counts in: 12 s on drum tracks, 6 s on synth tracks (44.1 kHz). */
+export function samplerLength(track: number): number {
+  return track < 4 ? 529_200 : 264_600;
+}
+
+/** `$19` SamplerState: the active sample in the sampler. Positions are samples into the whole sample pack. */
+export interface LiveSampler {
+  start: number;
+  end: number;
+  loopIn: number;
+  loopOut: number;
+  /** Cents. */
+  pitch: number;
+  /** A gain step, 0 unity, −24 to +24. */
+  gain: number;
+  reverse: boolean;
+  /** 0 gate, 1 trigger, 2 loop (drum tracks). */
+  playMode: number;
+}
+
+export function decodeSampler(p: Uint8Array): LiveSampler | null {
+  if (p.length !== 21) return null;
+  const view = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  return {
+    start: view.getUint32(0, true),
+    end: view.getUint32(4, true),
+    loopIn: view.getUint32(8, true),
+    loopOut: view.getUint32(12, true),
+    pitch: view.getInt16(16, true),
+    gain: view.getInt8(18),
+    reverse: p[19]! >= 128,
+    playMode: (p[20]! * 3) >> 8,
+  };
+}
+
+export function encodeSampler(s: LiveSampler): Uint8Array {
+  const out = new Uint8Array(21);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, s.start, true);
+  view.setUint32(4, s.end, true);
+  view.setUint32(8, s.loopIn, true);
+  view.setUint32(12, s.loopOut, true);
+  view.setInt16(16, s.pitch, true);
+  view.setInt8(18, s.gain);
+  out[19] = s.reverse ? 255 : 0;
+  out[20] = [0, 128, 255][s.playMode] ?? 0;
+  return out;
+}
+
+/** `$1A` SamplerUIState. */
+export interface LiveSamplerUi {
+  /** The selected slice on a drum track (0 is F of the base octave), 0 on a synth track, null when none. */
+  slice: number | null;
+  /** The hold to create (or delete) a user sample, 0–16. */
+  create: number;
+  /** 0 when not sampling, else 1–17 as the sample fills. */
+  record: number;
+  /** The sampler's dial page: 0 start, end, pitch, gain, 1 loop in, loop out, direction, play mode. */
+  page: number;
+  /** The OP-Z is in its sampler. */
+  open: boolean;
+  testTone: boolean;
+}
+
+export function decodeSamplerUi(p: Uint8Array): LiveSamplerUi | null {
+  if (p.length !== 5) return null;
+  return {
+    slice: p[0] === 0xff ? null : p[0]!,
+    create: p[1]!,
+    record: p[2]!,
+    page: p[3]! & 1,
+    open: (p[4]! & 1) !== 0,
+    testTone: (p[4]! & 2) !== 0,
+  };
+}
+
+export function encodeSamplerUi(s: LiveSamplerUi): Uint8Array {
+  return Uint8Array.of(s.slice ?? 0xff, s.create, s.record, s.page, (s.open ? 1 : 0) | (s.testTone ? 2 : 0));
+}
+
+/** The sampler's waveform picture: the active track's sample pack's amplitude at 8192 points over its length. */
+export const SAMPLE_VIZ_SIZE = 8192;
+/** Bytes of the picture's zlib stream a part carries. */
+export const VIZ_PART_DATA = 180;
+const VIZ_PARTS_MAX = 93;
+
+/** Ask for the waveform picture (`$15`, payload ignored: TE sends `00 00 00 00`). */
+export function vizRequestFrame(): Uint8Array {
+  return frame(SS.vizRequest, new Uint8Array(4));
+}
+
+/** Ack a picture part (`$17`): the next one comes only after it. */
+export function vizAckFrame(index: number): Uint8Array {
+  return frame(SS.vizAck, Uint8Array.of(index & 0xff));
+}
+
+/** A `$16` part (exactly 180 bytes of the stream) or the last, `$18` (none to 180). */
+export function decodeVizPart(id: number, p: Uint8Array): { index: number; data: Uint8Array; last: boolean } | null {
+  const last = id === SS.vizLast;
+  if (last ? p.length < 1 || p.length > VIZ_PART_DATA + 1 : p.length !== VIZ_PART_DATA + 1) return null;
+  if (p[0]! >= VIZ_PARTS_MAX) return null;
+  return { index: p[0]!, data: p.subarray(1), last };
 }
 
 /** `$1B` AudioVisState: the input level and gain the sampler and the mic show. */

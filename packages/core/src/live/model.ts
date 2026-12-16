@@ -38,20 +38,30 @@ import {
   decodeChain,
   decodeDeltas,
   decodeGlobal,
+  decodeModule,
   decodePatternState,
   decodePlay,
   decodePosition,
+  decodeSampler,
+  decodeSamplerUi,
   decodeSound,
   decodeSynth,
   decodeUi,
+  decodeVizPart,
   LIVE_BANK_SIZE,
   type LiveChain,
+  type LiveModule,
   type LivePatternState,
   type LivePlay,
   type LivePosition,
+  type LiveSampler,
+  type LiveSamplerUi,
   type LiveSynth,
   type LiveUi,
+  SAMPLE_VIZ_SIZE,
   SS,
+  vizAckFrame,
+  vizRequestFrame,
 } from "./messages.ts";
 
 /** What a frame changed, for listeners to redraw only that. */
@@ -69,6 +79,9 @@ export type LiveTopic =
   | "mixer"
   | "pattern-state"
   | "audio"
+  | "module"
+  | "sampler"
+  | "viz"
   | "sounds"
   | "tracks"
   | "steps"
@@ -85,7 +98,10 @@ export interface ParamChange {
 export interface LiveUpdate {
   topics: LiveTopic[];
   params: ParamChange[];
-  /** Frames to send to the OP-Z: only bank acks (`$0B`) and requests for the bank again (`$08`). */
+  /**
+   * Frames to send to the OP-Z: only bank acks (`$0B`), requests for the bank again (`$08`), for the sampler's waveform
+   * picture (`$15`) and its parts' acks (`$17`).
+   */
   send: Uint8Array[];
 }
 
@@ -131,7 +147,12 @@ export class LiveModel {
   mixer: Uint8Array | null = null;
   patternState: LivePatternState | null = null;
   audio: { inputLevel: number; inputGain: number } | null = null;
-  /** Raw states zoon keeps but doesn't decode: `$0D` persistent, `$14` module, `$19`/`$1A` sampler. */
+  module: LiveModule | null = null;
+  sampler: LiveSampler | null = null;
+  samplerUi: LiveSamplerUi | null = null;
+  /** The sampler's waveform picture: the active track's sample pack's amplitude, 8192 bytes. */
+  viz: Uint8Array | null = null;
+  /** Raw states zoon keeps but doesn't decode: `$0D` persistent. */
   readonly raw = new Map<number, Uint8Array>();
   /** Frames received, by id. */
   readonly counts = new Map<number, number>();
@@ -141,6 +162,9 @@ export class LiveModel {
   private transfer: Transfer | null = null;
   private pending: DeltaRecord[] = [];
   private restartAt = Number.NEGATIVE_INFINITY;
+  /** The picture's parts on their way (null when none), and whether this session asked for one yet. */
+  private vizParts: Uint8Array[] | null = null;
+  private vizAsked = false;
 
   /** The active pattern, 0–15 (from ChainState). */
   get patternIndex(): number | null {
@@ -251,6 +275,8 @@ export class LiveModel {
     this.transferParts = 0;
     this.pending = [];
     this.restartAt = Number.NEGATIVE_INFINITY;
+    this.vizParts = null;
+    this.vizAsked = false;
   }
 
   apply(f: Frame, now: number): LiveUpdate {
@@ -346,10 +372,29 @@ export class LiveModel {
         this.audio = decodeAudioVis(p);
         if (this.audio) topics.push("audio");
         break;
-      case SS.persistent:
       case SS.module:
+        this.module = decodeModule(p);
+        topics.push("module");
+        break;
       case SS.sampler:
-      case SS.samplerUi:
+        this.sampler = decodeSampler(p);
+        if (this.sampler) topics.push("sampler");
+        break;
+      case SS.samplerUi: {
+        const ui = decodeSamplerUi(p);
+        if (ui === null) break;
+        const wasRecording = (this.samplerUi?.record ?? 0) > 0;
+        this.samplerUi = ui;
+        topics.push("sampler");
+        // a sampling ended: the OP-Z has a new picture
+        if (wasRecording && ui.record === 0 && this.vizParts === null) send.push(vizRequestFrame());
+        break;
+      }
+      case SS.vizPart:
+      case SS.vizLast:
+        this.onVizPart(f.id, p, topics, send);
+        break;
+      case SS.persistent:
         this.raw.set(f.id, p.slice());
         break;
       default:
@@ -389,6 +434,11 @@ export class LiveModel {
     }
     this.transfer = null;
     this.transferParts = 0;
+    // once the bank is in (it goes first through the OP-Z's one compressor), the sampler's picture
+    if (!this.vizAsked && this.vizParts === null) {
+      this.vizAsked = true;
+      send.push(vizRequestFrame());
+    }
     let bank: Uint8Array;
     try {
       bank = inflate(concat(...t.chunks), LIVE_BANK_SIZE);
@@ -411,6 +461,32 @@ export class LiveModel {
     const pending = this.pending;
     this.pending = [];
     this.applyDeltas(pending, now, topics, params, send);
+  }
+
+  /** A part of the waveform picture: each `$16` acked, the picture whole at `$18`. Bad parts are dropped. */
+  private onVizPart(id: number, p: Uint8Array, topics: LiveTopic[], send: Uint8Array[]): void {
+    const part = decodeVizPart(id, p);
+    if (part === null) return;
+    if (part.index === 0) this.vizParts = [];
+    const parts = this.vizParts;
+    if (parts === null || part.index !== parts.length) {
+      this.vizParts = null;
+      return;
+    }
+    parts.push(part.data.slice());
+    if (!part.last) {
+      send.push(vizAckFrame(part.index));
+      return;
+    }
+    this.vizParts = null;
+    try {
+      const viz = inflate(concat(...parts), SAMPLE_VIZ_SIZE);
+      if (viz.length !== SAMPLE_VIZ_SIZE) return;
+      this.viz = viz;
+      topics.push("viz");
+    } catch (e) {
+      if (!(e instanceof OpzProtocolError)) throw e;
+    }
   }
 
   private onDelta(p: Uint8Array, now: number, topics: LiveTopic[], params: ParamChange[], send: Uint8Array[]): void {

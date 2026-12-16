@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 import { Opz } from "../src/device.ts";
 import { demoState } from "../src/fake/demo.ts";
 import { LiveDemo, liveDemoState } from "../src/fake/live-demo.ts";
-import { FakeOpz } from "../src/fake/opz.ts";
+import { FakeOpz, fakePicture } from "../src/fake/opz.ts";
 import { PATTERN_LAYOUT, PATTERN_SIZE, patternSound } from "../src/formats/pattern.ts";
 import { BANK_SIZE, projectPath } from "../src/formats/project.ts";
 import {
   bankAckFrame,
   decodeChain,
   decodeDeltas,
+  decodeModule,
   decodePlay,
+  decodeSampler,
+  decodeSamplerUi,
   decodeUi,
   encodeChain,
   encodeDelta,
+  encodeModule,
+  encodeSampler,
+  encodeSamplerUi,
   encodeUi,
   type LiveUi,
 } from "../src/live/messages.ts";
@@ -71,8 +77,28 @@ describe("live messages", () => {
     expect(decodePlay(Uint8Array.of(0xfe, 0x15))).toEqual({ track: 5, playing: true, octave: -2 });
   });
 
+  it("decodes the module, the sampler and its UI state", () => {
+    const module = { caps: 5, status: 1 << 20, name: "line", connected: true };
+    expect(decodeModule(encodeModule(module))).toEqual(module);
+    expect(encodeModule(module)[20]).toBe(1);
+    const sampler = {
+      start: 1000,
+      end: 50_000,
+      loopIn: 2000,
+      loopOut: 40_000,
+      pitch: -250,
+      gain: -3,
+      reverse: true,
+      playMode: 2,
+    };
+    expect(decodeSampler(encodeSampler(sampler))).toEqual(sampler);
+    const ui = { slice: null, create: 0, record: 9, page: 1, open: true, testTone: true };
+    expect(decodeSamplerUi(encodeSamplerUi(ui))).toEqual(ui);
+    expect(decodeSamplerUi(Uint8Array.of(7, 0, 0, 0, 1))).toMatchObject({ slice: 7, open: true, testTone: false });
+  });
+
   it("packs a chain two patterns a byte, low nibble first", () => {
-    const chain = { project: 3, pattern: 2, chain: [1, 2, 16] };
+    const chain = { project: 3, pattern: 2, chain: [1, 2, 16], pending: 2 };
     const bytes = encodeChain(chain);
     expect(Array.from(bytes.subarray(0, 2))).toEqual([0x10, 0x0f]);
     expect(bytes[17]).toBe(0x21);
@@ -109,8 +135,28 @@ describe("live session", () => {
     expect(m.bank).toEqual(bankOf(fake));
     expect(sent.filter((id) => id === 0x0b).length).toBeGreaterThan(1);
     expect(sent).not.toContain(0x08);
-    expect(new Set(sent)).toEqual(new Set([0x00, 0x0b]));
+    // once the bank is in, one request for the sampler's picture, each of its parts acked
+    expect(new Set(sent)).toEqual(new Set([0x00, 0x0b, 0x15, 0x17]));
+    expect(sent.filter((id) => id === 0x15)).toHaveLength(1);
+    expect(m.viz).toEqual(fakePicture(5));
+    expect(m.module).toMatchObject({ connected: false, name: "" });
     expect(clock.now()).toBeGreaterThanOrEqual(3);
+  });
+
+  it("follows the sampler and asks for a new picture when a sampling ends", async () => {
+    const { fake, session, sent } = setup();
+    fake.liveTrack(1);
+    await session.run(3);
+    fake.liveSampler({ open: true, slice: 2, record: 5 });
+    await session.run(0.2);
+    const m = session.model;
+    expect(m.samplerUi).toMatchObject({ open: true, slice: 2, record: 5 });
+    expect(m.sampler!.end).toBeGreaterThan(m.sampler!.start);
+    fake.liveSampler({ record: 0 });
+    await session.run(0.5);
+    // the OP-Z pushes the new picture by itself, and zoon asks once more
+    expect(sent.filter((id) => id === 0x15)).toHaveLength(2);
+    expect(m.viz).toEqual(fakePicture(1));
   });
 
   it("follows knobs ($0E), pattern edits ($02), the track, page and held step", async () => {

@@ -240,7 +240,8 @@ function defaultDisplay(view: TrackView, index: number, byte: number): { display
   if (view.plug.engine === "fdnreverb" && (index === P.p1 || index === P.p2)) {
     return { display: index === P.p1 ? formatFdnDecay(byte) : formatFdnTone(byte), bipolar: false };
   }
-  if (index === P.noteStyle && kind === "master") return { display: byte > 127 ? "free" : "latch", bipolar: false };
+  // the sequencer reads the master's style in thirds: latch below 86, free above (dev/docs/host.md § Master)
+  if (index === P.noteStyle && kind === "master") return { display: byte >= 86 ? "free" : "latch", bipolar: false };
   const v = paramView(index, {
     fx: kind === "fx",
     drum: kind === "drum",

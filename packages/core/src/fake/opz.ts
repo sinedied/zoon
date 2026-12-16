@@ -46,7 +46,22 @@ import {
   serializeSlotMap,
 } from "../formats/settings.ts";
 import { storedUserPresets, USER_PRESETS, userPresetsProblems } from "../formats/userpresets.ts";
-import { encodeChain, encodeDelta, encodeUi, type LiveUi, SS } from "../live/messages.ts";
+import {
+  encodeChain,
+  encodeDelta,
+  encodeModule,
+  encodeSampler,
+  encodeSamplerUi,
+  encodeUi,
+  type LiveModule,
+  type LiveSampler,
+  type LiveSamplerUi,
+  type LiveUi,
+  SAMPLE_VIZ_SIZE,
+  SS,
+  samplerLength,
+  VIZ_PART_DATA,
+} from "../live/messages.ts";
 import { type DeviceIdentity, encodeIdentity } from "../statesync.ts";
 import { decodeFrame, frame } from "../sysex.ts";
 import { decodeTextCommand } from "../textcommands.ts";
@@ -58,6 +73,34 @@ const PART = 200;
 const STATE_TIMEOUT = 5.0;
 const OPZ_SESSION = 0x95f5;
 const BANK_CHUNK = 178;
+
+/** The fake's sample packs: a drum pack's 24 slices (their lengths in picture bytes), a synth track's one sample. */
+function fakeSlices(track: number): number[] {
+  return track < 4 ? Array.from({ length: 24 }, (_, i) => 150 + ((i * 97 + track * 31) % 230)) : [6200];
+}
+
+/** The waveform picture of the fake's pack on a track: each byte a point's amplitude, as the OS draws its own. */
+export function fakePicture(track: number): Uint8Array {
+  const out = new Uint8Array(SAMPLE_VIZ_SIZE);
+  let seed = 0x1234 + track * 977;
+  const noise = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 16) / 65536;
+  };
+  let at = 0;
+  for (const len of fakeSlices(track)) {
+    for (let i = 0; i < len && at + i < SAMPLE_VIZ_SIZE; i++) {
+      const x = i / len;
+      const env =
+        track < 4
+          ? Math.exp(-x * 5)
+          : Math.min(1, x * 12) * (0.75 + 0.25 * Math.sin(x * 40)) * Math.min(1, (1 - x) * 6);
+      out[at + i] = Math.round(250 * env * (0.35 + 0.65 * noise()));
+    }
+    at += len;
+  }
+  return out;
+}
 const UPLOAD_RETRY = 1.0;
 const SYNC_STATUS = 0.2;
 const STATUS_DONE = 127;
@@ -122,6 +165,13 @@ export interface FakeLiveState {
   volume: number;
   /** The mic: mic mode on, its level (1–16), the FX it goes into (bit 0 FX1, bit 1 FX2). */
   mic: { mode: boolean; level: number; effect: number };
+  /** The inputs (bit 0 headset, 1 mic, 2 module, 3 USB) and whether they play through. */
+  input: { sources: number; monitoring: boolean };
+  /** The sampler's input meter (0–15) and gain (0–12, 3 is 0 dB). */
+  audio: { level: number; gain: number };
+  module: LiveModule;
+  sampler: LiveSampler;
+  samplerUi: LiveSamplerUi;
 }
 
 /** The buttons a `liveHold` can press. */
@@ -230,7 +280,16 @@ export class FakeOpz {
     battery: 87,
     volume: 200,
     mic: { mode: false, level: 1, effect: 0 },
+    input: { sources: 2, monitoring: false },
+    audio: { level: 0, gain: 3 },
+    module: { caps: 0, status: 0, name: "", connected: false },
+    sampler: { start: 0, end: 0, loopIn: 0, loopOut: 0, pitch: 0, gain: 0, reverse: false, playMode: 0 },
+    samplerUi: { slice: null, create: 0, record: 0, page: 0, open: false, testTone: false },
   };
+  /** The waveform picture on its way: its zlib stream and the next part. */
+  private vizJob: { z: Uint8Array; next: number } | null = null;
+  /** The track the picture was drawn for. */
+  private vizTrack: number | null = null;
   /** The master's change counter: each pattern edit is one, a bank transfer starts from it. */
   private stamp = 1;
   /** The bank on its way to the client: its zlib stream and the next part to send. */
@@ -392,6 +451,8 @@ export class FakeOpz {
     if (f.id === 0x00) this.on00(f.payload);
     else if (f.id === SS.ack) this.on0b(f.payload);
     else if (f.id === SS.restart) this.on08();
+    else if (f.id === SS.vizRequest) this.startViz(false);
+    else if (f.id === SS.vizAck) this.on17(f.payload);
     else if (f.id === 0x51) this.on51(f.payload);
     else if (f.id === 0x52) this.on52(f.payload);
     else if (f.id === 0x55) this.on55(f.payload);
@@ -493,6 +554,7 @@ export class FakeOpz {
     this.emit(frame(0x01, concat(Uint8Array.of(OPZ_SESSION >> 8, OPZ_SESSION & 0xff), p.subarray(0, 2))));
     if (!fresh) return;
     this.emit(frame(0x11, encodeIdentity(this.identity)));
+    this.emit(frame(SS.module, encodeModule(this.live.module)));
     this.emit(frame(SS.play, this.playState()));
     this.emit(frame(SS.synth, this.synthState()));
     this.emit(frame(SS.chain, this.chainState()));
@@ -502,7 +564,12 @@ export class FakeOpz {
   }
 
   private chainState(): Uint8Array {
-    return encodeChain({ project: this.active.project, pattern: this.active.pattern, chain: [this.active.pattern] });
+    return encodeChain({
+      project: this.active.project,
+      pattern: this.active.pattern,
+      chain: [this.active.pattern],
+      pending: 0,
+    });
   }
 
   private playState(): Uint8Array {
@@ -511,11 +578,12 @@ export class FakeOpz {
 
   private synthState(): Uint8Array {
     const { mode, level, effect } = this.live.mic;
+    const { sources, monitoring } = this.live.input;
     return Uint8Array.of(
       this.live.battery & 0xff,
       this.live.volume & 0xff,
-      ((level - 1) & 0x0f) | ((effect & 3) << 4),
-      mode ? 0x10 : 0,
+      ((level - 1) & 0x0f) | ((effect & 3) << 4) | (monitoring ? 0x40 : 0),
+      (sources & 0x0f) | (mode ? 0x10 : 0),
     );
   }
 
@@ -543,6 +611,34 @@ export class FakeOpz {
     if (job === null || p.length !== 8 || p[0] !== 9) return;
     if (readU16le(p, 4) !== job.transfer || readU16le(p, 6) !== job.next - 1) return;
     this.sendBankPart();
+  }
+
+  /**
+   * The waveform picture to the client (a `$15`, or `fresh`: the pack changed or a sampling ended): part 0 now, each next
+   * one after its ack. A `$15` sends the picture as it is, the OS only draws a new one when the pack changes.
+   */
+  private startViz(fresh: boolean): void {
+    if (!this.stateLive() || this.vizJob !== null) return;
+    const track = this.live.track < 8 ? this.live.track : (this.vizTrack ?? 0);
+    if (fresh || this.vizTrack === null) this.vizTrack = track;
+    this.vizJob = { z: deflate(fakePicture(this.vizTrack), 1), next: 0 };
+    this.sendVizPart();
+  }
+
+  private sendVizPart(): void {
+    const job = this.vizJob;
+    if (job === null) return;
+    const n = job.next;
+    const more = (n + 1) * VIZ_PART_DATA <= job.z.length;
+    const data = job.z.subarray(n * VIZ_PART_DATA, (n + 1) * VIZ_PART_DATA);
+    this.emit(frame(more ? SS.vizPart : SS.vizLast, concat(Uint8Array.of(n), data)));
+    job.next += 1;
+    if (!more) this.vizJob = null;
+  }
+
+  private on17(p: Uint8Array): void {
+    if (this.vizJob === null || p.length !== 1 || p[0] !== this.vizJob.next - 1) return;
+    this.sendVizPart();
   }
 
   /** `$08`: the client lost track of the bank, so a full one goes again. */
@@ -597,7 +693,47 @@ export class FakeOpz {
 
   liveTrack(track: number): void {
     this.live.track = track & 0x0f;
-    if (this.stateLive()) this.emit(frame(SS.play, this.playState()));
+    if (!this.stateLive()) return;
+    this.emit(frame(SS.play, this.playState()));
+    // another sample pack on the active track: the OS draws and pushes its picture
+    if (this.live.track < 8 && this.vizTrack !== null && this.live.track !== this.vizTrack) this.startViz(true);
+  }
+
+  /** The sampler's input meter and gain (`$1B`). */
+  liveAudio(change: Partial<FakeLiveState["audio"]>): void {
+    Object.assign(this.live.audio, change);
+    const { level, gain } = this.live.audio;
+    if (this.stateLive()) this.emit(frame(SS.audioVis, Uint8Array.of((level & 0x0f) | ((gain & 0x0f) << 4), 0, 0, 0)));
+  }
+
+  /** The expansion module: plugged in (its name), or out. */
+  liveModule(change: Partial<LiveModule>): void {
+    Object.assign(this.live.module, change);
+    if (this.stateLive()) this.emit(frame(SS.module, encodeModule(this.live.module)));
+  }
+
+  /**
+   * The sampler: open or closed, a slice selected (its start and end follow, on the fake's pack), its page, a
+   * sampling's progress (its end pushes a new picture), or the sample's settings.
+   */
+  liveSampler(ui: Partial<LiveSamplerUi>, sample: Partial<LiveSampler> = {}): void {
+    const was = this.live.samplerUi;
+    const next = { ...was, ...ui };
+    this.live.samplerUi = next;
+    if (next.slice !== was.slice || next.open !== was.open) {
+      const lens = fakeSlices(this.live.track);
+      const step = samplerLength(this.live.track) / SAMPLE_VIZ_SIZE;
+      const i = next.open ? Math.min(next.slice ?? 0, lens.length - 1) : -1;
+      const from = i < 0 ? 0 : lens.slice(0, i).reduce((a, b) => a + b, 0);
+      const start = Math.round(from * step);
+      const end = i < 0 ? 0 : Math.round((from + lens[i]!) * step);
+      Object.assign(this.live.sampler, { start, end, loopIn: start, loopOut: end });
+    }
+    Object.assign(this.live.sampler, sample);
+    if (!this.stateLive()) return;
+    this.emit(frame(SS.samplerUi, encodeSamplerUi(next)));
+    this.emit(frame(SS.sampler, encodeSampler(this.live.sampler)));
+    if (was.record > 0 && next.record === 0) this.startViz(true);
   }
 
   livePlaying(playing: boolean): void {

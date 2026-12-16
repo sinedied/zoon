@@ -129,7 +129,7 @@ export interface PatternNote {
   velocity: number;
   /** In ticks × 256 (about 6,200 a step: TE's app shows `(duration >> 8) / 24` steps). */
   duration: number;
-  /** The note's start, −96…+95 ticks from the step. */
+  /** The note's start from the step, −96…+95 eighths of a tick (half a step either way). */
   micro: number;
 }
 

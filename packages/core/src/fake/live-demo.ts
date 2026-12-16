@@ -5,7 +5,7 @@
  */
 
 import type { EngineManifest, Preset } from "../engine/manifest.ts";
-import { PATTERN_LAYOUT, SOUND_BYTES } from "../formats/pattern.ts";
+import { NOTE_OFFSETS, PATTERN_LAYOUT, SLOTS_PER_STEP, SOUND_BYTES } from "../formats/pattern.ts";
 import { projectPath, setTrackPlug } from "../formats/project.ts";
 import {
   PLUGS,
@@ -28,6 +28,8 @@ export interface DemoEngine {
 }
 
 const BANK_AT = 4 + 568;
+/** The lights track's plug in every project seen. */
+const LIGHTS_PLUG = 146;
 
 /** The released engines the demo puts on its tracks, when they are at hand. */
 export const DEMO_ENGINES: Readonly<Record<string, number>> = { nioh: 0, supasaw: 5, rebound: 8, gater: 10, push: 11 };
@@ -89,9 +91,42 @@ export function liveDemoState(engines: readonly DemoEngine[] = []): FakeState {
   project[step + 18 + 8] = 60;
   project[step + 36] = 0xff;
   project[step + 36 + 8] = 0xff;
-  for (const s of [0, 3, 6, 10]) {
-    const note = BANK_AT + PATTERN_LAYOUT.notes + (s * 55 + 12) * PATTERN_LAYOUT.noteRecord;
-    project.set([0x30, 0x18, 0, 0, 60 + s, 100, 0, 0], note);
+  // the lead's C, E, G, B, marked on master: its chord's notes move it, C major's I, IV, vi, V in latch style
+  const melody = [60, 64, 67, 71];
+  [0, 3, 6, 10].forEach((s, i) => {
+    const note =
+      BANK_AT + PATTERN_LAYOUT.notes + (s * SLOTS_PER_STEP + NOTE_OFFSETS[lead]!) * PATTERN_LAYOUT.noteRecord;
+    project.set([0x30, 0x18, 0, 0, melody[i]!, 100, 0, 0], note);
+  });
+  project.set([1 << lead, 0], BANK_AT + PATTERN_LAYOUT.masterSend);
+  project[BANK_AT + PATTERN_LAYOUT.sounds + 11 * SOUND_BYTES + 17] = 0;
+  for (const [s, note] of [
+    [0, 60],
+    [4, 65],
+    [8, 57],
+    [12, 67],
+  ] as const) {
+    const at = BANK_AT + PATTERN_LAYOUT.notes + (s * SLOTS_PER_STEP + NOTE_OFFSETS[11]!) * PATTERN_LAYOUT.noteRecord;
+    project.set([0x30, 0x18, 0, 0, note, 100, 0, 0], at);
+  }
+  // The lights track: TE's lights plug and default sound (pattern 5 scrolling right), a flash (C4) on step 5, the note
+  // follow (E4) for steps 9–12, a sweep (G4) on step 14.
+  const lights = 14;
+  project = setTrackPlug(project, lights, LIGHTS_PLUG);
+  const sound = BANK_AT + PATTERN_LAYOUT.sounds + lights * SOUND_BYTES;
+  project.fill(0, sound, sound + SOUND_BYTES);
+  project.set([167, 119], sound);
+  project[sound + 8] = 187;
+  project[sound + 9] = 255;
+  for (const [s, note, steps] of [
+    [4, 60, 1],
+    [8, 64, 4],
+    [13, 67, 1],
+  ] as const) {
+    const at =
+      BANK_AT + PATTERN_LAYOUT.notes + (s * SLOTS_PER_STEP + NOTE_OFFSETS[lights]!) * PATTERN_LAYOUT.noteRecord;
+    const ticks = steps * 24 * 256;
+    project.set([ticks & 0xff, (ticks >> 8) & 0xff, ticks >> 16, 0, note, 100, 0, 0], at);
   }
   plugs.plugs.sort((a, b) => a.id - b.id);
   files.set(PLUGS, serializePlugs(plugs));
@@ -113,6 +148,10 @@ export interface DemoScene {
   punch?: { note: number; from: number; to: number }[];
   /** Mic mode on from `from` to `to`, the mic into these FX (bit 0 FX1, bit 1 FX2). */
   mic?: { from: number; to: number; effect: number };
+  /** The sampler open from `from` to `to` on a slice, its second page from `page[0]` to `page[1]`, a sampling in `record`. */
+  sampler?: { from: number; to: number; slice: number; page: [number, number]; record: [number, number] };
+  /** A module plugged in for the scene. */
+  module?: string;
 }
 
 /** Punch-in note of key `key` (0–11) on octave `octave` (0–7 a track, 8 the drums, 9 the synths). */
@@ -138,10 +177,11 @@ export const DEMO_SCENES: readonly DemoScene[] = [
   { track: 8, seconds: 7, holds: [{ button: "project", from: 4.5, to: 6 }] },
   { track: 6, seconds: 6 },
   { track: 12, seconds: 6, punch: [punch(8, 6, 1, 2.5), punch(9, 7, 3, 4.5)] },
-  { track: 13, seconds: 6 },
-  { track: 14, seconds: 4 },
+  { track: 13, seconds: 6, module: "line", holds: [{ button: "shift", from: 3.5, to: 5.5 }] },
+  { track: 14, seconds: 6 },
   { track: 15, seconds: 5 },
   { track: 3, seconds: 5, mic: { from: 0.5, to: 4.5, effect: 1 } },
+  { track: 1, seconds: 8, sampler: { from: 0.5, to: 7.5, slice: 2, page: [3, 4.5], record: [5, 7] } },
 ];
 
 /** Pages a track's dials have, and the first byte of each (dev/docs/host.md § Pages): none on the performance and lights tracks. */
@@ -189,6 +229,8 @@ export class LiveDemo {
     byte: number | null;
     notes: number[];
     mic: { mode: boolean; level: number; effect: number };
+    sampler: { open: boolean; slice: number | null; page: number; record: number; level: number };
+    module: string | null;
   } {
     let x = ((t % this.length) + this.length) % this.length;
     let scene = this.scenes[0]!;
@@ -208,10 +250,32 @@ export class LiveDemo {
     // the mic's level follows a voice: up and down twice a second
     const level = m ? 1 + Math.round(11 * Math.abs(Math.sin(2 * Math.PI * t))) : 1;
     const mic = { mode: m !== null, level, effect: m?.effect ?? 0 };
+    const sm = scene.sampler && x >= scene.sampler.from && x < scene.sampler.to ? scene.sampler : null;
+    const rec = sm && x >= sm.record[0] && x < sm.record[1] ? sm.record : null;
+    const sampler = {
+      open: sm !== null,
+      slice: sm ? sm.slice : null,
+      page: sm && x >= sm.page[0] && x < sm.page[1] ? 1 : 0,
+      record: rec ? 1 + Math.floor((16 * (x - rec[0])) / (rec[1] - rec[0])) : 0,
+      level: sm ? Math.round(13 * Math.abs(Math.sin(3 * Math.PI * t))) : 0,
+    };
     const pages = pagesOf(scene.track);
     const page = pages.length ? Math.floor(x / PAGE_SECONDS) % pages.length : 0;
     const knob = Math.round(128 + 110 * Math.sin((2 * Math.PI * t) / KNOB_PERIOD));
-    return { track: scene.track, page, held, step, selected, knob, byte: pages[page] ?? null, notes, mic };
+    const byte = sm ? null : (pages[page] ?? null);
+    return {
+      track: scene.track,
+      page,
+      held,
+      step,
+      selected,
+      knob,
+      byte,
+      notes,
+      mic,
+      sampler,
+      module: scene.module ?? null,
+    };
   }
 
   /** Send what changed since the last update. */
@@ -233,6 +297,22 @@ export class LiveDemo {
     const lm = last?.mic;
     if (!lm || lm.mode !== next.mic.mode || lm.level !== next.mic.level || lm.effect !== next.mic.effect) {
       f.liveMic(next.mic);
+    }
+    const ls = last?.sampler;
+    const ns = next.sampler;
+    if (!ls || ls.open !== ns.open || ls.slice !== ns.slice || ls.page !== ns.page || ls.record !== ns.record) {
+      f.liveSampler(
+        { open: ns.open, slice: ns.slice, page: ns.page, record: ns.record },
+        { pitch: -250, gain: 4, playMode: 1 },
+      );
+    }
+    if (ls?.level !== ns.level) f.liveAudio({ level: ns.level });
+    if (last?.module !== next.module) {
+      f.liveModule(
+        next.module
+          ? { name: next.module, connected: true, status: 1 << 22 }
+          : { name: "", connected: false, status: 0 },
+      );
     }
     // the knob turns only while nothing is held (a held button shows its own screen)
     if (!next.held.size && next.step === null && next.byte !== null && next.knob !== last?.knob) {
