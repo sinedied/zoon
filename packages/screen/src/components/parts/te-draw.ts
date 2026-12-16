@@ -1,7 +1,7 @@
 /**
  * TE's drawings, in its own geometry (the OP-Z app 1.3.1, measured): the dial glyph (a disc with a "+", its line out
  * at the value: 0 at six o'clock, 270° clockwise to three, TE's guide), the envelope (PUIEnvelopeADSR: attack and
- * decay at most a quarter of the width each, release a third; PUIEnvelopeSAHD: start, attack in half the rest, hold,
+ * decay at most a quarter of the width each, release a third. PUIEnvelopeSAHD: start, attack in half the rest, hold,
  * decay bending when over half), the LFO's destination dot, shape glyph and running preview. SVG, no state.
  */
 
@@ -23,8 +23,8 @@ export function teAngle(value: number): number {
 const f = (n: number) => n.toFixed(1);
 
 /**
- * The dial glyph. `dial` colours it when its page is the one the dials are on; `fresh` turns its "+" to TE's "×"
- * (the knob being turned); `inert` (unused by this engine) leaves a ring.
+ * The dial glyph. `dial` colours it when its page is the one the dials are on, `fresh` turns its "+" to TE's "×"
+ * (the knob being turned), `inert` (unused by this engine) leaves a ring.
  */
 export function teDial(
   value: number,
@@ -91,7 +91,7 @@ export function teEnvelope(bytes: readonly number[], drum: boolean, lit: boolean
     const [a, b] = [pts[i]!, pts[i + 1]!];
     return svg`<line class=${`seg ${colour(i)}`} x1=${f(a[0])} y1=${f(a[1])} x2=${f(b[0])} y2=${f(b[1])} />`;
   });
-  // the handles: on a synth A, D, the middle of S, R; on a drum S, A, H, D
+  // the handles: on a synth A, D, the middle of S, R. On a drum S, A, H, D
   const knobs: [number, number][] = drum
     ? [pts[1]!, pts[2]!, pts[3]!, pts[4]!]
     : [pts[1]!, pts[2]!, [(pts[2]![0] + pts[3]![0]) / 2, pts[2]![1]], pts[3]!];
@@ -159,7 +159,7 @@ export function teShape(byte: number, lit: boolean, dial: Dial = "red") {
 
 /**
  * The arpeggiator's run (TE hides the LFO preview on the arp track): one held chord's three notes over its octaves,
- * in the pattern's order, eight steps a bar; manual plays them as held.
+ * in the pattern's order, eight steps a bar. Manual plays them as held.
  */
 export function teArp(bytes: readonly number[], lit: boolean) {
   const pattern = arpParam(P.lfoSpeed)!.index(bytes[P.lfoSpeed] ?? 0);

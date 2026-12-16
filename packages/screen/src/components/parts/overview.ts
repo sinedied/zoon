@@ -2,8 +2,8 @@
  * The active track's overview, as TE's app shows it (UIOverviewPanel, UIFxPanel): every parameter of the track at
  * once, grouped by page, the page the dials are on lit in the encoders' colours, the others grey. zoon's names
  * throughout (an engine's own names, zones and lines), the held step's locks over the values, the sequencer under it.
- * Per kind: instruments sound, envelope, LFO or arp, mix and track; FX1/FX2 sound, LFO, the sends into them and their
- * timing and dry level; the tape and master every page they have, with the tracks marked into the tape or transposed
+ * Per kind: instruments sound, envelope, LFO or arp, mix and track. FX1/FX2 sound, LFO, the sends into them and their
+ * timing and dry level. The tape and master every page they have, with the tracks marked into the tape or transposed
  * by master's notes, and master's mixer. Pure helpers over the store.
  */
 

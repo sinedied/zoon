@@ -1,14 +1,16 @@
 /**
  * TE's overview board, placed as TE's app places it (the Unity scene of the OP-Z app 1.3.1, in canvas units): the
  * label column, four 300-unit cells a row, the mix block, the track column and, where TE has its touch pad, zoon's
- * column. Laid out per kind: an instrument's sound, envelope and LFO rows; FX1/FX2's sound with timing and dry
- * level, LFO and sends; the tape's sound, marks and keys; master's sound, envelope, marks and mixer. A held tempo,
- * mixer or project button takes the parameters' place, the sequencer stays. Under 760 px wide the tiles stack.
+ * column. Laid out per kind: an instrument's sound, envelope and LFO rows, FX1/FX2's sound with timing and dry
+ * level, LFO and sends, the tape's sound, marks and keys, master's sound, envelope, marks and mixer. A held tempo,
+ * mixer or project button takes the parameters' place, the sequencer stays. It fills its view exactly, no scrolling:
+ * the tracks follow the view's width and height in TE's proportions, the cells' content scales with the tighter of
+ * the two (`--u`). A view taller than 1.25 times its width gets the portrait arrangement, on a 1,700-unit canvas.
  */
 
 import { knobView } from "@zoon/core/play/naming.ts";
 import { P } from "@zoon/core/play/params.ts";
-import { css, html, nothing } from "lit";
+import { css, html, nothing, unsafeCSS } from "lit";
 import type { LiveStore } from "../../state/live.ts";
 import { plugIcon } from "./knobs.ts";
 import { type Overview, overviewOf, trackKnob } from "./overview.ts";
@@ -115,64 +117,57 @@ function tiles(store: LiveStore, o: Overview, layout: Layout, fresh: Fresh, t: n
   }
 }
 
-/**
- * The board: TE's head row, the grid of tiles, the scale line. `zoon`: TE's touch-pad column shows the engine and
- * the knob being turned.
- */
-export function board(store: LiveStore, fresh: Fresh, t: number, opts: { zoon?: boolean } = {}) {
+/** The board: TE's head row, the grid of tiles (zoon's column where TE has its touch pad), the scale line. */
+export function board(store: LiveStore, fresh: Fresh, t: number) {
   const o = overviewOf(store);
   const layout = layoutOf(o);
   const held = heldTile(store, fresh);
-  const zoon = opts.zoon !== false;
   if (!o) {
     return html`<div class="ov"><p class="hint waiting">waiting for the OP-Z's project…</p></div>`;
   }
-  return html`<div class=${`ov k-${layout} ${held ? "k-held" : ""} ${zoon ? "with-zoon" : ""}`}>
+  return html`<div class=${`ov k-${layout} ${held ? "k-held" : ""}`}>
     ${headRow(store, o)}
-    <div class="board">
-      ${held ?? tiles(store, o, layout, fresh, t)} ${zoon ? zoonTile(store, o) : nothing}
-      ${seqTile(o)}
-    </div>
+    <div class="board">${held ?? tiles(store, o, layout, fresh, t)} ${zoonTile(store, o)} ${seqTile(o)}</div>
     ${scaleLine(o)}
   </div>`;
 }
 
-/** Placing the tiles: TE's columns (500, 1200, 500, 600, 500, then zoon's 400) and each layout's rows. */
+const fr = (...n: number[]) => n.map((x) => `minmax(0, ${x}fr)`).join(" ");
+
+/**
+ * Placing the tiles. Landscape: TE's columns (500, 1200, 500, 600, 500, then zoon's 400) and each layout's rows, on a
+ * 3,700 × 1,500 canvas (the head row and scale line included: the cells need little more than half their rows).
+ * Portrait: 1,100 + 600 columns, a 1,700 × 2,800 canvas.
+ */
 export const boardStyles = css`
   .ov {
     --ov-cols: 3700;
-    --ov-rows: 1870;
-    --u: min(calc(100cqw / var(--ov-cols)), calc((100dvh - 7rem) / var(--ov-rows)));
+    --ov-rows: 1500;
+    --ux: calc(100cqw / var(--ov-cols));
+    --uy: calc(100cqh / var(--ov-rows));
+    --u: min(var(--ux), var(--uy));
     display: grid;
-    gap: calc(30 * var(--u));
-    width: calc(var(--ov-cols) * var(--u) + 8px);
-    margin: 0 auto;
-  }
-  .ov:not(.with-zoon) {
-    --ov-cols: 3300;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: calc(24 * var(--u));
+    width: 100%;
+    height: 100%;
   }
   .board {
     display: grid;
     gap: 1px;
     padding: 1px;
     background: var(--hair);
-    grid-template-columns:
-      calc(500 * var(--u)) calc(1200 * var(--u)) calc(500 * var(--u)) calc(600 * var(--u))
-      calc(500 * var(--u)) calc(400 * var(--u));
-    grid-template-rows: calc(300 * var(--u)) calc(600 * var(--u)) calc(300 * var(--u)) calc(300 * var(--u));
+    min-height: 0;
+    grid-template-columns: ${unsafeCSS(fr(500, 1200, 500, 600, 500, 400))};
+    grid-template-rows: ${unsafeCSS(fr(300, 600, 300, 300))};
     grid-template-areas:
       "snd snd mix mix trk zoon"
       "env env mix mix trk zoon"
       "lfo lfo lfo lfo trk zoon"
       "seq seq seq seq seq zoon";
   }
-  .ov:not(.with-zoon) .board {
-    grid-template-columns:
-      calc(500 * var(--u)) calc(1200 * var(--u)) calc(500 * var(--u)) calc(600 * var(--u))
-      calc(500 * var(--u));
-  }
   .k-fx .board {
-    grid-template-rows: calc(300 * var(--u)) calc(300 * var(--u)) calc(600 * var(--u)) calc(300 * var(--u));
+    grid-template-rows: ${unsafeCSS(fr(300, 300, 600, 300))};
     grid-template-areas:
       "snd snd tim dry trk zoon"
       "lfo lfo lfo lfo trk zoon"
@@ -195,49 +190,15 @@ export const boardStyles = css`
   }
   .k-none .board,
   .k-held .board {
-    grid-template-rows: calc(1200 * var(--u)) calc(300 * var(--u));
+    grid-template-rows: ${unsafeCSS(fr(1200, 300))};
     grid-template-areas:
       "held held held held held zoon"
       "seq seq seq seq seq zoon";
   }
-  .ov:not(.with-zoon) .board {
-    grid-template-areas:
-      "snd snd mix mix trk"
-      "env env mix mix trk"
-      "lfo lfo lfo lfo trk"
-      "seq seq seq seq seq";
-  }
-  .ov.k-fx:not(.with-zoon) .board {
-    grid-template-areas:
-      "snd snd tim dry trk"
-      "lfo lfo lfo lfo trk"
-      "sends sends sends sends sends"
-      "seq seq seq seq seq";
-  }
-  .ov.k-tape:not(.with-zoon) .board {
-    grid-template-areas:
-      "snd snd mix mix trk"
-      "marks marks mix mix trk"
-      "keys keys keys keys trk"
-      "seq seq seq seq seq";
-  }
-  .ov.k-master:not(.with-zoon) .board {
-    grid-template-areas:
-      "snd snd mixer mixer trk"
-      "env env mixer mixer trk"
-      "marks marks marks marks trk"
-      "seq seq seq seq seq";
-  }
-  .ov.k-held:not(.with-zoon) .board,
-  .ov.k-none:not(.with-zoon) .board {
-    grid-template-areas:
-      "held held held held held"
-      "seq seq seq seq seq";
-  }
   .snd {
     grid-area: snd;
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .env {
     grid-area: env;
@@ -288,6 +249,8 @@ export const boardStyles = css`
   .presetvals {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    min-height: 0;
   }
   .presetvals .ev .val {
     color: var(--ink-2);
@@ -305,118 +268,169 @@ export const boardStyles = css`
     text-align: center;
   }
 
-  @container ov (max-width: 759px) {
-    .ov,
-    .ov:not(.with-zoon) {
+  @container ov (aspect-ratio < 1.25) {
+    .ov {
       --ov-cols: 1700;
-      --u: calc((100cqw - 8px) / 1700);
+      --ov-rows: 2900;
     }
     .head {
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto;
     }
     .head .where {
       display: none;
     }
-    .board,
-    .ov .board,
-    .ov:not(.with-zoon) .board {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: none;
-      grid-template-areas: none;
-      grid-auto-rows: auto;
+    .scale {
+      gap: calc(120 * var(--u));
+      padding: 0 calc(60 * var(--u));
     }
-    .board > * {
-      grid-area: auto;
+    .board {
+      grid-template-columns: ${unsafeCSS(fr(1100, 600))};
+      grid-template-rows: ${unsafeCSS(fr(300, 600, 500, 900, 300, 400))};
+      grid-template-areas:
+        "snd snd"
+        "env env"
+        "lfo lfo"
+        "mix trk"
+        "seq seq"
+        "zoon zoon";
     }
-    .snd,
-    .tim,
-    .dry,
-    .keys {
-      height: calc(300 * var(--u));
+    .k-fx .board {
+      grid-template-rows: ${unsafeCSS(fr(300, 300, 500, 600, 260, 300, 400))};
+      grid-template-areas:
+        "snd snd"
+        "tim dry"
+        "lfo lfo"
+        "sends sends"
+        "trk trk"
+        "seq seq"
+        "zoon zoon";
     }
-    .tim,
-    .dry {
-      height: calc(320 * var(--u));
+    .k-tape .board {
+      grid-template-rows: ${unsafeCSS(fr(300, 900, 450, 450, 300, 400))};
+      grid-template-areas:
+        "snd snd"
+        "mix trk"
+        "marks marks"
+        "keys keys"
+        "seq seq"
+        "zoon zoon";
     }
-    .env {
-      height: calc(600 * var(--u));
+    .k-master .board {
+      grid-template-rows: ${unsafeCSS(fr(300, 600, 900, 300, 300, 400))};
+      grid-template-areas:
+        "snd snd"
+        "env env"
+        "mixer trk"
+        "marks marks"
+        "seq seq"
+        "zoon zoon";
+    }
+    .k-none .board,
+    .k-held .board {
+      grid-template-rows: ${unsafeCSS(fr(2200, 300, 400))};
+      grid-template-areas:
+        "held held"
+        "seq seq"
+        "zoon zoon";
     }
     .lfo .lfobox {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      grid-template-rows: calc(300 * var(--u)) calc(260 * var(--u));
+      grid-template-rows: ${unsafeCSS(fr(300, 200))};
     }
     .lfo .preview {
       grid-column: 1 / -1;
       border-top: 1px solid var(--hair);
+      padding: calc(20 * var(--u)) calc(60 * var(--u));
     }
-    .mix,
-    .mixer {
-      height: calc(900 * var(--u));
-    }
-    .mix {
-      grid-template-columns: calc(500 * var(--u)) repeat(2, minmax(0, 1fr));
-    }
-    .trk {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .k-fx .trk {
       grid-template-rows: none;
-      grid-auto-rows: calc(250 * var(--u));
+      grid-template-columns: repeat(var(--rows, 2), minmax(0, 1fr));
     }
-    .trk .row:nth-child(odd) {
+    .k-fx .trk .row {
+      border-bottom: 0;
       border-right: 1px solid var(--hair);
     }
-    .trk .row:nth-last-child(2):nth-child(odd) {
-      border-bottom: 0;
-    }
-    .sends {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto calc(600 * var(--u));
-    }
-    .sends .side {
+    .k-fx .trk .row:last-child {
       border-right: 0;
-      flex-direction: row;
-      align-items: baseline;
-      border-bottom: 1px solid var(--hair);
     }
-    .marks {
-      height: calc(600 * var(--u));
-    }
+    .sends,
     .keys {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto calc(420 * var(--u));
-      height: auto;
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .sends .side,
+    .keys .side {
+      flex-direction: row;
+      align-items: baseline;
+      padding-block: calc(20 * var(--u));
+      border-right: 0;
+      border-bottom: 1px solid var(--hair);
+    }
+    .hs-meters {
+      flex-direction: column;
+      height: 100%;
+      gap: 0;
+    }
+    .hs-meters .meters.groups {
+      border-left: 0;
+      border-top: 1px solid var(--hair);
+      padding: 0 calc(240 * var(--u));
     }
     .presetvals {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
     .presetvals .ev {
-      padding: calc(30 * var(--u)) calc(22 * var(--u));
       border-bottom: 1px solid var(--hair);
-    }
-    .keys .side {
-      border-right: 0;
-      border-bottom: 1px solid var(--hair);
-      flex-direction: row;
-      align-items: baseline;
     }
     .zoon {
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: start;
+      display: grid;
+      grid-template-columns: calc(150 * var(--u)) minmax(0, 0.7fr) minmax(0, 2fr);
+      align-items: center;
+      gap: calc(36 * var(--u));
+      padding: calc(20 * var(--u)) calc(36 * var(--u));
+    }
+    .zoon .eng {
+      display: contents;
+    }
+    .zoon .ztype {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow: hidden;
     }
     .zoon .turned {
-      flex: 1 1 calc(900 * var(--u));
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: calc(10 * var(--u)) calc(30 * var(--u));
+      padding: 0 0 0 calc(36 * var(--u));
       border-top: 0;
-      padding-top: 0;
+      border-left: 1px solid var(--hair);
+      align-self: stretch;
+      align-content: center;
     }
-    .seq {
-      height: calc(300 * var(--u));
+    .zoon .turned > .lbl,
+    .zoon .turned > .byte,
+    .zoon .turned > .hint {
+      grid-column: 1;
     }
-    .held-screen {
-      min-height: calc(1100 * var(--u));
+    .zoon .turned > .big {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      font-size: calc(90 * var(--u));
     }
-    .scale {
-      padding: 0 calc(40 * var(--u));
-      gap: calc(80 * var(--u));
+    .zoon .turned > .os {
+      display: none;
+    }
+    .zoon .turned > .zstrip,
+    .zoon .turned > .text {
+      grid-column: 1 / -1;
+    }
+    .zoon .turned > .text {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 1;
+      overflow: hidden;
     }
   }
 `;

@@ -32,7 +32,8 @@ The only OP-Z screen that names what a zoon engine does with each knob, from the
 - Read only: the screen never changes the OP-Z (StateSync gets `$00`, `$0B` and `$08`, the file service only reads plugs.json). Controlling the OP-Z from the screen is undecided *(inferred: read only for now)*.
 - Follows the device: the active track, the page and the button held choose what shows, as on TE's app: every parameter of the active track at once, the page the dials are on lit.
 - Shows: every track's 18 bytes as its pages (sound, envelope, LFO or arp, mix, track), the plug and its type line, the held step's locks, the 16 steps and the playhead, tempo, swing, mixer groups, project, pattern and chain, battery and volume.
-- Concepts first: three variations of TE's full-track overview (faithful, pages, engine) on one live state, in TE's grid language on zoon's black panel: the owner picks one before the full screens. The first four directions were dropped: TE's app shows all of a track's parameters at once, not one page.
+- Concepts first: two variations of TE's full-track overview (faithful, pages) on one live state, in TE's grid language on zoon's black panel, kept by the owner from three (engine dropped, 2026-12-16). The first four directions were dropped: TE's app shows all of a track's parameters at once, not one page.
+- Fills a device's screen with no scrolling: landscape down to a phone (844 × 390), portrait too, a full screen mode without the bar.
 
 ## Brand Commitments
 

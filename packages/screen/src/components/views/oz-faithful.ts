@@ -5,7 +5,8 @@
  * zoon fills what TE can't: an engine's own names and zones, FX, tape and master engines named, the column where TE
  * has its touch pad showing the engine and the knob being turned.
  * OWN-WORLD: TE's grid language (hairline cells, uppercase legends, the "+" dial glyph) on zoon's black panel.
- * FIRST VIEWPORT: the track's name over the grid, sound, envelope, LFO, mix and track settings, the sequencer.
+ * FIRST VIEWPORT: the track's name over the grid, sound, envelope, LFO, mix and track settings, the sequencer, the
+ * whole view filled with no scrolling (a portrait arrangement when the view is taller than wide).
  * FORM: owner-pinned, the faithful variation of the full-track overview.
  */
 
@@ -22,13 +23,11 @@ export class OzFaithful extends LiveView {
     css`
       :host {
         display: block;
-        container: ov / inline-size;
-        padding: var(--s4) var(--s5);
-      }
-      @media (max-width: 640px) {
-        :host {
-          padding: var(--s3) var(--s4) var(--s5);
-        }
+        box-sizing: border-box;
+        container: ov / size;
+        overflow: hidden;
+        padding: var(--s2) max(var(--s3), env(safe-area-inset-right)) max(var(--s2), env(safe-area-inset-bottom))
+          max(var(--s3), env(safe-area-inset-left));
       }
     `,
   ];

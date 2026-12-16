@@ -3,18 +3,16 @@ import { base } from "@zoon/app/styles/shared.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { type ScreenStatus, store } from "../state/live.ts";
 import "./views/oz-debug.ts";
-import "./views/oz-engine.ts";
 import "./views/oz-faithful.ts";
 import "./views/oz-pages.ts";
 
 /**
- * Three variations of the active track's overview (every parameter at once, as TE's app shows it), then the raw view
- * every one is checked against.
+ * Two variations of the active track's overview (every parameter at once, as TE's app shows it), each filling the
+ * screen, then the raw view they are checked against (it scrolls).
  */
 const CONCEPTS = [
-  { key: "faithful", name: "faithful", hint: "TE's overview to the unit, zoon's names and engine column" },
+  { key: "faithful", name: "faithful", hint: "TE's overview, zoon's names and engine column" },
   { key: "pages", name: "pages", hint: "every page a row, every encoder a column" },
-  { key: "engine", name: "engine", hint: "TE's overview beside the engine's knobs, zones and keys, live" },
   { key: "raw", name: "raw", hint: "every byte, the frames: the debug view" },
 ] as const;
 type ConceptKey = (typeof CONCEPTS)[number]["key"];
@@ -36,32 +34,61 @@ const STATUS: Record<ScreenStatus, string> = {
 };
 
 /**
- * The screen's shell: the wordmark, the concepts as tabs (`?concept=`), the link and its state, then the concept.
- * Before a link: one panel to connect over USB, Bluetooth or to the demo.
+ * The screen's shell, the viewport's height exactly: a slim bar (the wordmark, the concepts as tabs `?concept=`, the
+ * link and its state, full screen), then the concept, which fills the rest. Full screen (the button or F) hides the
+ * bar and asks the browser for full screen where it can (not on an iPhone). Esc, the browser's own exit or the corner
+ * button leave it. Before a link: one panel to connect over USB, Bluetooth or to the demo.
  */
 export class OzScreen extends LitElement {
-  static properties = { concept: { state: true } };
+  static properties = { concept: { state: true }, full: { type: Boolean, reflect: true } };
   declare concept: ConceptKey;
+  declare full: boolean;
   private readonly onChange = () => this.requestUpdate();
   private readonly onPop = () => {
     this.concept = conceptFromUrl();
+  };
+  private readonly onFullscreen = () => {
+    if (!document.fullscreenElement && this.full) this.full = false;
+  };
+  private readonly onKey = (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    const t = e.composedPath()[0];
+    if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.key === "f" || e.key === "F") this.toggleFull();
+    else if (e.key === "Escape" && this.full && !document.fullscreenElement) this.setFull(false);
   };
 
   constructor() {
     super();
     this.concept = conceptFromUrl();
+    this.full = false;
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
     store.addEventListener("change", this.onChange);
     addEventListener("popstate", this.onPop);
+    addEventListener("keydown", this.onKey);
+    document.addEventListener("fullscreenchange", this.onFullscreen);
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     store.removeEventListener("change", this.onChange);
     removeEventListener("popstate", this.onPop);
+    removeEventListener("keydown", this.onKey);
+    document.removeEventListener("fullscreenchange", this.onFullscreen);
+  }
+
+  private setFull(on: boolean): void {
+    this.full = on;
+    const el = document.documentElement;
+    if (on && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  private toggleFull(): void {
+    this.setFull(!this.full);
   }
 
   private pick(key: ConceptKey): void {
@@ -77,19 +104,62 @@ export class OzScreen extends LitElement {
       :host {
         display: flex;
         flex-direction: column;
-        min-height: 100dvh;
+        height: 100dvh;
+        overflow: hidden;
       }
       header {
-        position: sticky;
-        top: 0;
-        z-index: 2;
+        flex: none;
         display: flex;
         align-items: center;
-        gap: var(--s4);
-        padding: var(--s2) var(--s4);
-        padding-top: max(var(--s2), env(safe-area-inset-top));
+        gap: var(--s3);
+        height: 36px;
+        padding: 0 max(var(--s3), env(safe-area-inset-right)) 0 max(var(--s3), env(safe-area-inset-left));
+        margin-top: env(safe-area-inset-top);
         background: var(--bg);
         border-bottom: 1px solid var(--rule);
+        box-sizing: border-box;
+      }
+      :host([full]) header {
+        display: none;
+      }
+      :host([full]) {
+        --head-end: 36px;
+      }
+      .tool {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-key);
+        background: none;
+        color: var(--ink-3);
+        cursor: pointer;
+      }
+      .tool:hover,
+      .tool:focus-visible {
+        color: var(--ink);
+        background: var(--surface-2);
+      }
+      .tool svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+      }
+      .exit {
+        position: fixed;
+        z-index: 3;
+        top: max(6px, env(safe-area-inset-top));
+        right: max(6px, env(safe-area-inset-right));
+        opacity: 0.45;
+      }
+      .exit:hover,
+      .exit:focus-visible {
+        opacity: 1;
       }
       .brand {
         display: flex;
@@ -110,7 +180,7 @@ export class OzScreen extends LitElement {
       }
       nav button {
         flex: none;
-        height: 36px;
+        height: 28px;
         padding: 0 var(--s3);
         border: 0;
         border-radius: var(--radius-key);
@@ -166,9 +236,11 @@ export class OzScreen extends LitElement {
         display: flex;
         flex-direction: column;
         min-height: 0;
+        overflow: auto;
       }
       main > * {
         flex: 1;
+        min-height: 0;
       }
       .connect {
         flex: 1;
@@ -198,17 +270,23 @@ export class OzScreen extends LitElement {
         font-size: var(--text-sm);
         color: var(--ink-3);
       }
+      .disc-icon {
+        display: none;
+      }
       @media (max-width: 720px) {
+        .brand .label,
+        .link .text,
+        .link .disc {
+          display: none;
+        }
+        .link .disc-icon {
+          display: grid;
+        }
+        nav button {
+          padding: 0 var(--s2);
+        }
         header {
-          flex-wrap: wrap;
-          row-gap: var(--s1);
-        }
-        nav {
-          order: 3;
-          flex-basis: 100%;
-        }
-        .link {
-          margin-left: auto;
+          gap: var(--s2);
         }
       }
     `,
@@ -244,9 +322,16 @@ export class OzScreen extends LitElement {
       text = `${store.link.kind === "demo" ? "demo" : store.link.kind} · ${m.identity ? `OS ${m.identity.firmware}` : "live"}`;
     }
     return html`<div class="link" role="status">
-      <span class=${`dot ${dot}`}></span>
-      <span>${text}</span>
-      ${store.link ? html`<button class="btn quiet small" @click=${() => store.disconnect()}>disconnect</button>` : nothing}
+      <span class=${`dot ${dot}`} title=${text}></span>
+      <span class="text">${text}</span>
+      ${
+        store.link
+          ? html`<button class="btn quiet small disc" @click=${() => store.disconnect()}>disconnect</button>
+              <button class="tool disc-icon" title="disconnect" aria-label="disconnect" @click=${() => store.disconnect()}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+              </button>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -254,8 +339,6 @@ export class OzScreen extends LitElement {
     switch (this.concept) {
       case "pages":
         return html`<oz-pages></oz-pages>`;
-      case "engine":
-        return html`<oz-engine></oz-engine>`;
       case "raw":
         return html`<oz-debug></oz-debug>`;
       default:
@@ -263,10 +346,22 @@ export class OzScreen extends LitElement {
     }
   }
 
+  private fullIcon(out: boolean) {
+    // four corners pointing out (enter) or in (leave)
+    const d = out ? "M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" : "M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4";
+    return html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d=${d} /></svg>`;
+  }
+
   render() {
     const linked = store.link !== null || store.status === "opening";
+    if (this.full) {
+      return html`<button class="tool exit" title="leave full screen (F, Esc)" aria-label="leave full screen" @click=${() => this.setFull(false)}>
+          ${this.fullIcon(false)}
+        </button>
+        <main>${linked ? this.view() : this.connectPanel()}</main>`;
+    }
     return html`<header>
-        <div class="brand"><oz-logo size="22"></oz-logo><span class="label">screen</span></div>
+        <div class="brand"><oz-logo size="18"></oz-logo><span class="label">screen</span></div>
         <nav aria-label="concepts">
           ${CONCEPTS.map(
             (c) =>
@@ -281,6 +376,9 @@ export class OzScreen extends LitElement {
           )}
         </nav>
         ${this.linkStatus()}
+        <button class="tool" title="full screen (F)" aria-label="full screen" @click=${() => this.setFull(true)}>
+          ${this.fullIcon(true)}
+        </button>
       </header>
       <main>${linked ? this.view() : this.connectPanel()}</main>`;
   }

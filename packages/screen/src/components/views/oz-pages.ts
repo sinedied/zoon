@@ -5,13 +5,14 @@
  * (the plug, the envelope, the LFO or the arpeggiator's run, the stereo image), the track settings and the knob being
  * turned under them, the sequencer at the bottom.
  * OWN-WORLD: TE's cells and glyphs on zoon's black panel, the page LEDs' colours on the rows' heads.
- * FIRST VIEWPORT: the track over a 4 × 4 matrix of every parameter, the lit row framed.
+ * FIRST VIEWPORT: the track over a 4 × 4 matrix of every parameter, the lit row framed, the whole view filled with no
+ * scrolling. Taller than wide: each page a strip (its name, LED and drawing) over its four cells.
  * FORM: owner-pinned, the device-order variation of the full-track overview.
  */
 
 import { TRACKS } from "@zoon/core";
 import { P } from "@zoon/core/play/params.ts";
-import { css, html, nothing, svg } from "lit";
+import { css, html, nothing, svg, unsafeCSS } from "lit";
 import { LiveView, viewBase } from "../parts/base.ts";
 import { plugIcon } from "../parts/knobs.ts";
 import { type Overview, overviewOf, type Section } from "../parts/overview.ts";
@@ -54,6 +55,25 @@ function stereo(o: Overview, lit: boolean) {
   </svg>`;
 }
 
+const fr = (n: number) => `minmax(0, ${n}fr)`;
+
+/** A matrix row: a page (four cells and its drawing) or one the OP-Z has no page for (sends, mixer, marks, keys). */
+interface RowSpec {
+  sec?: Section;
+  name?: string;
+  body?: unknown;
+  side?: unknown;
+  /** Its height in landscape, a page's being 1. */
+  weight: number;
+  /** Its body's height in portrait, in TE units (a page's cells 300). */
+  tall: number;
+}
+
+/** Portrait: each row's head strip, in TE units. */
+const STRIP = 120;
+/** Portrait: the lower band (its strip, the track row, the knob turned, the sequencer), in TE units. */
+const LOWER = STRIP + 300 + 300 + 300;
+
 export class OzPages extends LiveView {
   static styles = [
     ...viewBase,
@@ -61,44 +81,58 @@ export class OzPages extends LiveView {
     css`
       :host {
         display: block;
-        container: mx / inline-size;
-        padding: var(--s4) var(--s5);
+        box-sizing: border-box;
+        container: mx / size;
+        overflow: hidden;
+        padding: var(--s2) max(var(--s3), env(safe-area-inset-right)) max(var(--s2), env(safe-area-inset-bottom))
+          max(var(--s3), env(safe-area-inset-left));
       }
       .mx {
-        --u: min(calc(100cqw / 3000), calc((100dvh - 7rem) / 2150));
+        --ov-cols: 3000;
+        --ov-rows: 1800;
+        --ux: calc(100cqw / var(--ov-cols));
+        --uy: calc(100cqh / var(--ov-rows));
+        --u: min(var(--ux), var(--uy));
         display: grid;
-        gap: calc(36 * var(--u));
-        width: calc(3000 * var(--u) + 2px);
-        margin: 0 auto;
+        grid-template-rows: var(--mx-l);
+        gap: calc(26 * var(--u));
+        width: 100%;
+        height: 100%;
+      }
+      .mx > .head {
+        grid-row: 1;
+      }
+      .mx > .encrow {
+        grid-row: 2;
+      }
+      .mx > .matrix,
+      .mx > .heldwrap {
+        grid-row: 3;
+      }
+      .mx > .lower {
+        grid-row: 4;
+      }
+      .mx > .scale {
+        grid-row: 5;
+      }
+      .matrix,
+      .encrow {
+        display: grid;
+        grid-template-columns: ${unsafeCSS(`${fr(420)} repeat(4, ${fr(380)}) ${fr(1060)}`)};
       }
       .matrix {
-        display: grid;
-        grid-template-columns: calc(420 * var(--u)) repeat(4, calc(380 * var(--u))) minmax(0, 1fr);
-        grid-auto-rows: minmax(calc(300 * var(--u)), auto);
+        grid-template-rows: var(--mt-l);
         gap: 1px;
         padding: 1px;
         background: var(--hair);
-      }
-      .matrix > *,
-      .row > * {
-        background: var(--bg);
-        min-width: 0;
-      }
-      .enc {
-        height: calc(16 * var(--u));
-        align-self: end;
-      }
-      .matrix .enchead {
-        display: contents;
+        min-height: 0;
       }
       .encrow {
-        display: grid;
-        grid-template-columns: calc(420 * var(--u)) repeat(4, calc(380 * var(--u))) minmax(0, 1fr);
         gap: 1px;
         padding: 0 1px;
       }
       .encrow span {
-        height: max(3px, calc(14 * var(--u)));
+        height: calc(14 * var(--u));
       }
       .encrow .green {
         background: var(--green-fill);
@@ -112,29 +146,43 @@ export class OzPages extends LiveView {
       .encrow .red {
         background: var(--red-fill);
       }
-      .row {
+      .prow {
         display: contents;
       }
-      .row > * {
+      .prow > * {
         grid-row: var(--r);
+        background: var(--bg);
+        min-width: 0;
+        min-height: 0;
       }
-      .row > .phead {
+      .prow > .phead {
         grid-column: 1;
       }
-      .row > .cell:nth-child(2) {
+      .prow > .cell:nth-child(2) {
         grid-column: 2;
       }
-      .row > .cell:nth-child(3) {
+      .prow > .cell:nth-child(3) {
         grid-column: 3;
       }
-      .row > .cell:nth-child(4) {
+      .prow > .cell:nth-child(4) {
         grid-column: 4;
       }
-      .row > .cell:nth-child(5) {
+      .prow > .cell:nth-child(5) {
         grid-column: 5;
       }
-      .row > .draw {
+      .prow > .draw {
         grid-column: 6;
+      }
+      .prow > .wide {
+        grid-column: 2 / span 4;
+        display: grid;
+      }
+      .matrix > .rowsel {
+        grid-row: var(--r);
+        grid-column: 1 / -1;
+        border: max(2px, calc(10 * var(--u))) solid var(--sel);
+        pointer-events: none;
+        z-index: 1;
       }
       .phead {
         position: relative;
@@ -144,37 +192,34 @@ export class OzPages extends LiveView {
         padding: calc(30 * var(--u)) calc(36 * var(--u));
       }
       .phead .num {
-        font-size: max(10px, calc(40 * var(--u)));
+        font-size: calc(40 * var(--u));
         font-weight: 600;
         color: var(--ink-3);
         font-variant-numeric: tabular-nums;
+      }
+      .phead .hint {
+        display: none;
       }
       .pled {
         width: calc(60 * var(--u));
         height: calc(60 * var(--u));
         border-radius: 50%;
         border: max(1.5px, calc(6 * var(--u))) solid var(--off);
+        flex: none;
       }
       .lit .pled {
         background: var(--led);
         border-color: var(--led);
         box-shadow: 0 0 calc(40 * var(--u)) calc(4 * var(--u)) color-mix(in srgb, var(--led) 55%, transparent);
       }
-      .lit .phead .sec {
-        color: var(--ink);
-      }
       .phead .sec {
         color: var(--ink-2);
       }
-      .matrix > .rowsel {
-        grid-column: 1 / -1;
-        background: none;
-        border: max(2px, calc(10 * var(--u))) solid var(--sel);
-        pointer-events: none;
-        z-index: 1;
-      }
-      .lit .phead {
+      .lit > .phead {
         background: var(--surface);
+      }
+      .lit .phead .sec {
+        color: var(--ink);
       }
       .draw {
         position: relative;
@@ -182,23 +227,16 @@ export class OzPages extends LiveView {
         grid-template: minmax(0, 1fr) / minmax(0, 1fr);
         place-items: center;
         padding: calc(30 * var(--u)) calc(60 * var(--u));
-        min-height: 0;
         overflow: hidden;
       }
       .draw > svg {
         width: 100%;
         height: 100%;
       }
-      .wide .sendm {
-        min-height: calc(460 * var(--u));
-      }
-      .phead .hint {
-        display: none;
-      }
       .draw.card {
+        grid-template-columns: auto minmax(0, 1fr);
         place-items: center start;
         gap: calc(18 * var(--u));
-        grid-template-columns: auto minmax(0, 1fr);
       }
       .draw.card .icon {
         width: calc(160 * var(--u));
@@ -213,26 +251,22 @@ export class OzPages extends LiveView {
         min-width: 0;
       }
       .draw.card .pname {
-        font-size: max(16px, calc(110 * var(--u)));
+        font-size: calc(96 * var(--u));
+      }
+      .draw.card .src {
+        display: none;
       }
       .draw.card .ptype {
-        font-size: max(11px, calc(46 * var(--u)));
+        font-size: calc(46 * var(--u));
         color: var(--ink-2);
-      }
-      .row > .wide {
-        grid-column: 2 / span 4;
-      }
-      .wide {
-        display: grid;
       }
       .wide .meters,
       .wide .kb,
       .wide .markrow {
         height: 100%;
+        min-height: 0;
       }
       .te-stereo {
-        width: 100%;
-        height: 100%;
         overflow: visible;
       }
       .te-stereo .axis,
@@ -253,127 +287,198 @@ export class OzPages extends LiveView {
       }
       .lower {
         display: grid;
-        grid-template-columns: calc(420 * var(--u)) calc(1520 * var(--u)) minmax(0, 1fr);
-        grid-template-rows: calc(300 * var(--u)) calc(300 * var(--u));
+        grid-template-columns: ${unsafeCSS(`${fr(420)} ${fr(1520)} ${fr(1060)}`)};
+        grid-template-rows: ${unsafeCSS(`${fr(1)} ${fr(1)}`)};
         gap: 1px;
         padding: 1px;
         background: var(--hair);
+        min-height: 0;
       }
       .lower > * {
         background: var(--bg);
         min-width: 0;
+        min-height: 0;
       }
-      .lower .trk {
+      .lower > .thead {
+        grid-column: 1;
+        grid-row: 1;
+      }
+      .lower > .trk {
         grid-column: 2;
         grid-row: 1;
         grid-template-rows: none;
         grid-template-columns: repeat(var(--rows, 4), minmax(0, 1fr));
       }
-      .lower .trk .row {
-        display: flex;
+      .lower > .trk .row {
         border-bottom: 0;
         border-right: 1px solid var(--hair);
       }
-      .lower .trk .row:last-child {
+      .lower > .trk .row:last-child {
         border-right: 0;
       }
-      .lower .turned {
+      .lower > .turned {
         grid-column: 3;
         grid-row: 1 / span 2;
         border-top: 0;
         padding: calc(36 * var(--u)) calc(50 * var(--u));
+        overflow: hidden;
       }
-      .lower .seq {
+      .lower > .turned > .text {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+      .lower > .seq {
         grid-column: 1 / span 2;
         grid-row: 2;
       }
-      .lower .thead {
-        grid-row: 1;
-      }
       .heldwrap {
         display: grid;
-        min-height: calc(1200 * var(--u));
+        min-height: 0;
         border: 1px solid var(--hair);
       }
 
-      @container mx (max-width: 759px) {
+      @container mx (aspect-ratio < 1.1) {
         .mx {
-          --u: calc((100cqw - 2px) / 1720);
-          width: 100%;
+          --ov-cols: 1720;
+          --ov-rows: 2900;
+          grid-template-rows: var(--mx-p);
         }
         .head {
-          grid-template-columns: 1fr auto;
+          grid-template-columns: minmax(0, 1fr) auto;
         }
-        .head .where {
+        .head .where,
+        .mx > .encrow {
           display: none;
         }
         .matrix {
           grid-template-columns: repeat(4, minmax(0, 1fr));
-          grid-auto-rows: auto;
+          grid-template-rows: var(--mt-p);
         }
-        .encrow,
-        .matrix > .rowsel {
-          display: none;
-        }
-        .row > *,
-        .row > .phead,
-        .row > .cell:nth-child(n),
-        .row > .draw,
-        .row > .wide {
-          grid-row: auto;
-          grid-column: auto;
-        }
-        .row > .phead,
-        .row > .draw,
-        .row > .wide {
-          grid-column: 1 / -1;
-        }
-        .phead {
+        .prow > .phead {
+          grid-row: var(--rp);
           grid-column: 1 / -1;
           flex-direction: row;
           align-items: center;
+          justify-content: start;
           gap: calc(30 * var(--u));
-          padding: calc(24 * var(--u)) calc(30 * var(--u));
+          padding: 0 calc(30 * var(--u));
         }
-        .matrix > .cell {
-          height: calc(380 * var(--u));
+        .prow > .cell {
+          grid-row: var(--rq);
         }
-        .draw {
-          grid-column: 1 / -1;
-          height: calc(320 * var(--u));
+        .prow > .cell:nth-child(2) {
+          grid-column: 1;
         }
-        .row > .draw.x {
+        .prow > .cell:nth-child(3) {
+          grid-column: 2;
+        }
+        .prow > .cell:nth-child(4) {
+          grid-column: 3;
+        }
+        .prow > .cell:nth-child(5) {
+          grid-column: 4;
+        }
+        .prow > .draw {
+          grid-row: var(--rp);
+          grid-column: 3 / -1;
+          z-index: 1;
+          background: transparent;
+          padding: calc(14 * var(--u)) calc(30 * var(--u));
+        }
+        .prow > .draw.x {
           display: none;
+        }
+        .prow > .wide {
+          grid-row: var(--rq);
+          grid-column: 1 / -1;
         }
         .phead .hint {
           display: inline;
           margin-left: auto;
         }
-        .wide {
-          grid-column: 1 / -1;
-          height: calc(520 * var(--u));
+        .matrix > .rowsel {
+          grid-row: var(--rp) / span 2;
+        }
+        .draw.card {
+          justify-content: end;
+        }
+        .draw.card .icon {
+          width: calc(76 * var(--u));
+          height: calc(76 * var(--u));
+        }
+        .draw.card .txt {
+          grid-auto-flow: column;
+          align-items: baseline;
+          gap: calc(20 * var(--u));
+        }
+        .draw.card .pname {
+          font-size: calc(64 * var(--u));
+        }
+        .draw.card .ptype {
+          font-size: calc(38 * var(--u));
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .draw.card .src {
+          display: none;
         }
         .lower {
           grid-template-columns: minmax(0, 1fr);
-          grid-template-rows: none;
+          grid-template-rows: ${unsafeCSS([STRIP, 300, 300, 300].map(fr).join(" "))};
         }
-        .lower > * {
-          grid-column: 1 !important;
-          grid-row: auto !important;
+        .lower > .thead {
+          grid-column: 1;
+          grid-row: 1;
+          flex-direction: row;
+          align-items: center;
+          padding: 0 calc(30 * var(--u));
         }
-        .lower .trk {
-          height: calc(300 * var(--u));
+        .lower > .trk {
+          grid-column: 1;
+          grid-row: 2;
         }
-        .lower .seq {
-          height: calc(300 * var(--u));
+        .lower > .turned {
+          grid-column: 1;
+          grid-row: 3;
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          align-content: center;
+          gap: calc(10 * var(--u)) calc(30 * var(--u));
+          padding: calc(16 * var(--u)) calc(36 * var(--u));
+        }
+        .lower > .turned > .lbl,
+        .lower > .turned > .byte,
+        .lower > .turned > .hint {
+          grid-column: 1;
+        }
+        .lower > .turned > .big {
+          grid-column: 2;
+          grid-row: 1 / span 2;
+          font-size: calc(90 * var(--u));
+        }
+        .lower > .turned > .os {
+          display: none;
+        }
+        .lower > .turned > .zstrip,
+        .lower > .turned > .text {
+          grid-column: 1 / -1;
+        }
+        .lower > .turned > .text {
+          -webkit-line-clamp: 1;
+        }
+        .lower > .seq {
+          grid-column: 1;
+          grid-row: 4;
         }
       }
     `,
   ];
 
   private rowHead(o: Overview, sec: Section) {
-    const led = pageLed(sec.key);
-    return html`<div class="phead" style=${`--led: ${led}`}>
+    return html`<div class="phead">
       <span class="sec">${sec.title}</span>
       <span class="pled"></span>
       <span class="num">page ${pageNumber(o, sec.key)}</span>
@@ -382,10 +487,9 @@ export class OzPages extends LiveView {
 
   private drawing(o: Overview, sec: Section, t: number) {
     const tempo = this.store.model.global?.block.tempo ?? 120;
-    const sel = "";
     switch (sec.key) {
       case "sound":
-        return html`<div class=${`draw card ${sel}`}>
+        return html`<div class="draw card">
           ${plugIcon(this.store, o.plug)}
           <span class="txt">
             <span class="pname">${o.plug.name}</span>
@@ -394,77 +498,77 @@ export class OzPages extends LiveView {
           </span>
         </div>`;
       case "envelope":
-        return html`<div class=${`draw ${sel}`}>${teEnvelope(o.view.bytes, o.kind === "drum", sec.lit)}</div>`;
+        return html`<div class="draw">${teEnvelope(o.view.bytes, o.kind === "drum", sec.lit)}</div>`;
       case "lfo":
-        return html`<div class=${`draw ${sel}`}>${teLfoPreview(o.view.bytes, t, tempo, sec.lit)}</div>`;
+        return html`<div class="draw">${teLfoPreview(o.view.bytes, t, tempo, sec.lit)}</div>`;
       case "arp":
-        return html`<div class=${`draw ${sel}`}>${teArp(o.view.bytes, sec.lit)}</div>`;
+        return html`<div class="draw">${teArp(o.view.bytes, sec.lit)}</div>`;
       case "mix":
-        return html`<div class=${`draw ${sel}`}>${stereo(o, sec.lit)}</div>`;
+        return html`<div class="draw">${stereo(o, sec.lit)}</div>`;
       default:
         return html`<div class="draw"></div>`;
     }
   }
 
-  private pageRow(o: Overview, sec: Section, fresh: Fresh, t: number, row: number) {
-    return html`<div class=${`row ${sec.lit ? "lit" : ""}`} style=${`--led: ${pageLed(sec.key)}; --r: ${row}`}>
-      ${this.rowHead(o, sec)} ${sec.knobs.map((_, i) => cell(o, sec, i, fresh))} ${this.drawing(o, sec, t)}
+  /** Where row `i` sits: its landscape row, its portrait strip and body rows. */
+  private place(i: number): string {
+    return `--r: ${i + 1}; --rp: ${2 * i + 1}; --rq: ${2 * i + 2}`;
+  }
+
+  private row(o: Overview, r: RowSpec, i: number, fresh: Fresh, t: number) {
+    const sec = r.sec;
+    if (sec) {
+      return html`<div class=${`prow ${sec.lit ? "lit" : ""}`} style=${`--led: ${pageLed(sec.key)}; ${this.place(i)}`}>
+        ${this.rowHead(o, sec)} ${sec.knobs.map((_, k) => cell(o, sec, k, fresh))} ${this.drawing(o, sec, t)}
+      </div>`;
+    }
+    return html`<div class="prow" style=${this.place(i)}>
+      <div class="phead"><span class="sec">${r.name}</span>${r.side ?? nothing}</div>
+      ${r.body}
+      <div class="draw x">${r.side ?? nothing}</div>
     </div>`;
   }
 
-  /** A row the OP-Z has no page for: the sends, the marks, the keys, master's mixer. */
-  private extraRow(row: number, name: string, body: unknown, side: unknown = nothing) {
-    return html`<div class="row" style=${`--r: ${row}`}>
-      <div class="phead"><span class="sec">${name}</span>${side}</div>
-      ${body}
-      <div class="draw x">${side}</div>
-    </div>`;
-  }
-
-  private extras(o: Overview, fresh: Fresh, first: number) {
-    const out: unknown[] = [];
-    const next = () => first + out.length;
+  /** The rows the OP-Z has no page for: the sends, master's mixer, the marks, the keys. */
+  private extras(o: Overview, fresh: Fresh): RowSpec[] {
+    const out: RowSpec[] = [];
     if (o.sends) {
-      out.push(
-        this.extraRow(
-          next(),
-          "sends",
-          html`<div class="wide"><div class="meters sendm">${meters(o.sends, fresh)}</div></div>`,
-          html`<span class="hint">into ${TRACKS[o.track]!.label}</span>`,
-        ),
-      );
+      out.push({
+        name: "sends",
+        body: html`<div class="wide"><div class="meters">${meters(o.sends, fresh)}</div></div>`,
+        side: html`<span class="hint">into ${TRACKS[o.track]!.label}</span>`,
+        weight: 1.5,
+        tall: 420,
+      });
     }
     if (o.mixer?.length) {
-      out.push(
-        this.extraRow(
-          next(),
-          "mixer",
-          html`<div class="wide"><div class="meters">${meters(o.mixer, fresh)}</div></div>`,
-        ),
-      );
+      out.push({
+        name: "mixer",
+        body: html`<div class="wide"><div class="meters">${meters(o.mixer, fresh)}</div></div>`,
+        weight: 1.5,
+        tall: 420,
+      });
     }
     if (o.marked) {
       const tape = o.kind === "tape";
-      out.push(
-        this.extraRow(
-          next(),
-          tape ? "into tape" : "transposes",
-          html`<div class="wide">${markRow(o)}</div>`,
-          html`<span class="hint">${tape ? "the tracks the tape takes" : "the tracks master's notes move"}</span>`,
-        ),
-      );
+      out.push({
+        name: tape ? "into tape" : "transposes",
+        body: html`<div class="wide">${markRow(o)}</div>`,
+        side: html`<span class="hint">${tape ? "the tracks the tape takes" : "the tracks master's notes move"}</span>`,
+        weight: 1,
+        tall: tape ? 380 : 300,
+      });
     }
     const kb = keyboard(o);
     if (kb !== nothing) {
       const keys = o.plug.manifest?.doc?.keys || null;
-      out.push(
-        this.extraRow(
-          next(),
-          "keys",
-          html`<div class="wide">${kb}</div>`,
-          html`<span class="hint">${keys ? keys.name : ""}</span>`,
-        ),
-      );
+      out.push({
+        name: "keys",
+        body: html`<div class="wide">${kb}</div>`,
+        side: html`<span class="hint">${keys ? keys.name : ""}</span>`,
+        weight: 1,
+        tall: 380,
+      });
     }
     return out;
   }
@@ -484,20 +588,28 @@ export class OzPages extends LiveView {
             ? projectTile(this.store)
             : null;
     const pages = Object.values(o.sections).filter((x): x is Section => !!x && x.key !== "track");
-    return html`<div class="mx">
+    const rows: RowSpec[] = [...pages.map((sec) => ({ sec, weight: 1, tall: 300 })), ...this.extras(o, fresh)];
+    const land = rows.reduce((n, r) => n + r.weight, 0) || 4;
+    const port = rows.reduce((n, r) => n + STRIP + r.tall, 0) || 4 * (STRIP + 300);
+    const vars = [
+      `--mx-l: auto auto ${fr(land)} ${fr(2)} auto`,
+      `--mx-p: auto 0px ${fr(port)} ${fr(LOWER)} auto`,
+      `--mt-l: ${rows.map((r) => fr(r.weight)).join(" ") || fr(1)}`,
+      `--mt-p: ${rows.map((r) => `${fr(STRIP)} ${fr(r.tall)}`).join(" ") || fr(1)}`,
+    ].join("; ");
+    const lit = rows.findIndex((r) => r.sec?.lit);
+    return html`<div class="mx" style=${vars}>
       ${headRow(this.store, o)}
+      <div class="encrow" aria-hidden="true">
+        <i></i><span class="green"></span><span class="blue"></span><span class="yellow"></span><span class="red"></span>
+      </div>
       ${
         held
           ? html`<div class="heldwrap">${held}</div>`
-          : html`<div class="encrow" aria-hidden="true">
-                <i></i><span class="green"></span><span class="blue"></span><span class="yellow"></span
-                ><span class="red"></span>
-              </div>
-              <div class="matrix">
-                ${pages.length ? pages.map((sec, i) => this.pageRow(o, sec, fresh, t, i + 1)) : html`<p class="hint">this track has no sound parameters</p>`}
-                ${this.extras(o, fresh, pages.length + 1)}
-                ${pages.map((sec, i) => (sec.lit ? html`<span class="rowsel" style=${`grid-row: ${i + 1}`}></span>` : nothing))}
-              </div>`
+          : html`<div class="matrix">
+              ${rows.length ? rows.map((r, i) => this.row(o, r, i, fresh, t)) : html`<p class="hint">this track has no sound parameters</p>`}
+              ${lit >= 0 ? html`<span class="rowsel" style=${this.place(lit)}></span>` : nothing}
+            </div>`
       }
       <div class="lower">
         <div class="phead thead"><span class="sec">${o.held ? `step ${o.held.step + 1}` : "track"}</span></div>

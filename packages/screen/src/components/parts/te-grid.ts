@@ -462,6 +462,7 @@ export const gridStyles = css`
     min-width: 0;
     min-height: 0;
     background: var(--bg);
+    grid-auto-rows: minmax(0, 1fr);
   }
   .lbl,
   .sec,
@@ -478,12 +479,12 @@ export const gridStyles = css`
   }
   .lbl,
   .mixlbl {
-    font-size: max(10px, calc(52 * var(--u)));
+    font-size: calc(52 * var(--u));
     font-weight: 600;
     color: var(--ink-2);
   }
   .sec {
-    font-size: max(11px, calc(58 * var(--u)));
+    font-size: calc(58 * var(--u));
     font-weight: 700;
     color: var(--ink);
   }
@@ -491,12 +492,12 @@ export const gridStyles = css`
   .os,
   .sub,
   .src {
-    font-size: max(9px, calc(38 * var(--u)));
+    font-size: calc(38 * var(--u));
     font-weight: 600;
     color: var(--ink-3);
   }
   .val {
-    font-size: max(12px, calc(62 * var(--u)));
+    font-size: calc(62 * var(--u));
     font-stretch: 87.5%;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -508,7 +509,7 @@ export const gridStyles = css`
     max-width: 100%;
   }
   .zone {
-    font-size: max(9px, calc(38 * var(--u)));
+    font-size: calc(38 * var(--u));
     font-weight: 700;
     color: var(--ink-3);
     white-space: nowrap;
@@ -541,7 +542,7 @@ export const gridStyles = css`
     mask: var(--icon) center / contain no-repeat;
   }
   .pname {
-    font-size: max(13px, calc(84 * var(--u)));
+    font-size: calc(84 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     line-height: 1;
@@ -554,6 +555,8 @@ export const gridStyles = css`
   .cells {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    min-height: 0;
   }
   .cell {
     position: relative;
@@ -607,12 +610,14 @@ export const gridStyles = css`
   }
   .glyph {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     min-height: 0;
     padding: calc(10 * var(--u)) 0;
   }
   .glyph svg {
+    min-height: 0;
     height: 100%;
     max-height: calc(104 * var(--u));
     width: auto;
@@ -620,7 +625,7 @@ export const gridStyles = css`
     overflow: visible;
   }
   .word {
-    font-size: max(12px, calc(70 * var(--u)));
+    font-size: calc(70 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     text-transform: uppercase;
@@ -746,15 +751,16 @@ export const gridStyles = css`
   /* envelope */
   .env {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .envbox {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) calc(150 * var(--u));
+    grid-template-rows: minmax(0, 1fr) auto;
     min-width: 0;
   }
   .curve {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     padding: calc(36 * var(--u)) calc(40 * var(--u)) calc(20 * var(--u));
     min-height: 0;
@@ -762,6 +768,7 @@ export const gridStyles = css`
   .te-env {
     width: 100%;
     height: 100%;
+    min-height: 0;
     overflow: visible;
   }
   .te-env .dash {
@@ -823,7 +830,7 @@ export const gridStyles = css`
     justify-content: center;
     align-items: start;
     gap: calc(12 * var(--u));
-    padding: 0 calc(22 * var(--u));
+    padding: calc(22 * var(--u)) calc(22 * var(--u));
     border-right: 1px solid var(--hair);
     min-width: 0;
   }
@@ -848,15 +855,18 @@ export const gridStyles = css`
   /* LFO */
   .lfo {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .lfobox {
     display: grid;
-    grid-template-columns: repeat(4, calc(300 * var(--u))) minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
+    min-height: 0;
+    grid-template-columns: repeat(4, calc(300 * var(--ux))) minmax(0, 1fr);
     min-width: 0;
   }
   .preview {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     padding: calc(40 * var(--u)) calc(50 * var(--u));
     min-width: 0;
@@ -865,6 +875,7 @@ export const gridStyles = css`
   .te-preview {
     width: 100%;
     height: 100%;
+    min-height: 0;
     overflow: visible;
   }
   .te-preview .axis {
@@ -889,6 +900,7 @@ export const gridStyles = css`
   .te-arp {
     width: 100%;
     height: 100%;
+    min-height: 0;
     overflow: visible;
   }
   .te-arp .oct {
@@ -906,7 +918,7 @@ export const gridStyles = css`
   /* mix (TE's amp block) */
   .mix {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) repeat(2, minmax(0, 1fr));
+    grid-template-columns: calc(500 * var(--ux)) repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
   }
   .mixlbl {
@@ -983,7 +995,7 @@ export const gridStyles = css`
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
-    font-size: max(9px, calc(40 * var(--u)));
+    font-size: calc(40 * var(--u));
     font-weight: 700;
     color: var(--ink-3);
   }
@@ -1016,6 +1028,8 @@ export const gridStyles = css`
     display: flex;
     align-items: center;
     gap: calc(16 * var(--u));
+    font-stretch: 62.5%;
+    white-space: nowrap;
   }
   .trk .mark {
     width: calc(26 * var(--u));
@@ -1028,10 +1042,10 @@ export const gridStyles = css`
     background: var(--c);
   }
   .trk .val {
-    font-size: max(13px, calc(80 * var(--u)));
+    font-size: calc(80 * var(--u));
   }
   .trk .val.big {
-    font-size: max(18px, calc(150 * var(--u)));
+    font-size: calc(150 * var(--u));
     font-stretch: 75%;
     color: var(--red-fill);
   }
@@ -1042,7 +1056,7 @@ export const gridStyles = css`
   /* meters: sends, mixer */
   .sends {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .mixer {
     display: grid;
@@ -1055,7 +1069,9 @@ export const gridStyles = css`
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
     min-width: 0;
+    min-height: 0;
   }
   .sends .meters {
     grid-template-columns: repeat(8, minmax(0, 300fr)) minmax(0, 400fr);
@@ -1117,7 +1133,7 @@ export const gridStyles = css`
   /* marks: into tape, transposed by master */
   .marks {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .markrow {
     display: grid;
@@ -1149,7 +1165,7 @@ export const gridStyles = css`
   /* keys */
   .keys {
     display: grid;
-    grid-template-columns: calc(500 * var(--u)) minmax(0, 1fr);
+    grid-template-columns: calc(500 * var(--ux)) minmax(0, 1fr);
   }
   .kb {
     display: grid;
@@ -1165,7 +1181,7 @@ export const gridStyles = css`
     padding: 0 calc(6 * var(--u)) calc(22 * var(--u));
     min-width: 0;
     overflow: hidden;
-    font-size: max(8px, calc(34 * var(--u)));
+    font-size: calc(34 * var(--u));
     font-stretch: 75%;
     font-weight: 600;
     line-height: 1.05;
@@ -1189,7 +1205,7 @@ export const gridStyles = css`
   /* the sequencer */
   .seq {
     display: grid;
-    grid-template-columns: calc(100 * var(--u)) repeat(16, minmax(0, 1fr));
+    grid-template-columns: calc(100 * var(--ux)) repeat(16, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
     align-items: center;
   }
@@ -1201,7 +1217,7 @@ export const gridStyles = css`
   .seq .num {
     grid-row: 2;
     justify-self: center;
-    font-size: max(9px, calc(44 * var(--u)));
+    font-size: calc(44 * var(--u));
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--ink-3);
@@ -1278,7 +1294,7 @@ export const gridStyles = css`
     mask: var(--icon) center / contain no-repeat;
   }
   .zoon .ztype {
-    font-size: max(10px, calc(44 * var(--u)));
+    font-size: calc(44 * var(--u));
     color: var(--ink-2);
     line-height: 1.25;
   }
@@ -1291,7 +1307,7 @@ export const gridStyles = css`
     min-width: 0;
   }
   .turned .big {
-    font-size: max(18px, calc(120 * var(--u)));
+    font-size: calc(120 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     line-height: 1;
@@ -1299,11 +1315,11 @@ export const gridStyles = css`
   }
   .turned .byte {
     font-family: var(--font-data);
-    font-size: max(9px, calc(34 * var(--u)));
+    font-size: calc(34 * var(--u));
     color: var(--ink-3);
   }
   .turned .text {
-    font-size: max(10px, calc(40 * var(--u)));
+    font-size: calc(40 * var(--u));
     line-height: 1.3;
     color: var(--ink-2);
   }
@@ -1322,7 +1338,7 @@ export const gridStyles = css`
     padding: calc(10 * var(--u)) calc(6 * var(--u));
     background: var(--surface-2);
     color: var(--ink-3);
-    font-size: max(8px, calc(30 * var(--u)));
+    font-size: calc(30 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     text-transform: uppercase;
@@ -1338,18 +1354,19 @@ export const gridStyles = css`
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: var(--s4);
+    gap: calc(60 * var(--u));
+    padding-right: var(--head-end, 0px);
   }
   .where,
   .status {
-    font-size: max(11px, calc(46 * var(--u)));
+    font-size: calc(46 * var(--u));
     font-stretch: 87.5%;
     font-weight: 600;
     color: var(--ink-2);
   }
   .status {
     display: flex;
-    gap: max(8px, calc(40 * var(--u)));
+    gap: calc(40 * var(--u));
     justify-content: end;
     font-variant-numeric: tabular-nums;
   }
@@ -1367,12 +1384,12 @@ export const gridStyles = css`
   }
   .tname {
     margin: 0;
-    font-size: max(20px, calc(140 * var(--u)));
+    font-size: calc(140 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.02em;
-    line-height: 1;
+    line-height: 1.15;
   }
   .stepflag {
     font-size: 0.5em;
@@ -1397,7 +1414,7 @@ export const gridStyles = css`
     gap: calc(20 * var(--u));
   }
   .hs-big .num {
-    font-size: max(48px, calc(520 * var(--u)));
+    font-size: calc(520 * var(--u));
     font-stretch: 75%;
     font-weight: 700;
     line-height: 0.85;
@@ -1411,11 +1428,15 @@ export const gridStyles = css`
   }
   .hs-meters {
     display: flex;
-    gap: calc(120 * var(--u));
+    gap: calc(80 * var(--u));
+    width: 100%;
     height: min(100%, calc(900 * var(--u)));
   }
   .hs-meters .meters {
-    grid-auto-columns: calc(260 * var(--u));
+    flex: 8;
+  }
+  .hs-meters .meters.groups {
+    flex: 4;
   }
   .hs-meters .groups {
     border-left: 1px solid var(--hair);
@@ -1434,7 +1455,7 @@ export const gridStyles = css`
     min-width: calc(110 * var(--u));
     padding: calc(16 * var(--u));
     border: 1px solid var(--hair);
-    font-size: max(12px, calc(60 * var(--u)));
+    font-size: calc(60 * var(--u));
     font-weight: 600;
     text-align: center;
   }
