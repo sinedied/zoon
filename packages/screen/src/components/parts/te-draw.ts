@@ -244,3 +244,49 @@ export function teLfoPreview(bytes: readonly number[], t: number, tempo: number,
     ${depth ? svg`<circle class="run" cx=${f(dx)} cy=${f(dy)} r="14" />` : null}
   </svg>`;
 }
+
+/** zoon's glyph for a step component (TE's icons are its own artwork): 100 × 100, drawn in the current colour. */
+export function componentGlyph(name: string) {
+  const p = (d: string) => svg`<path d=${d} />`;
+  let body: unknown;
+  switch (name) {
+    case "pulse":
+      body = p("M22 30v40M50 30v40M78 30v40");
+      break;
+    case "hold":
+      body = p("M18 50h64M18 38v24M82 38v24");
+      break;
+    case "multiply":
+      body = p("M28 28l44 44M72 28l-44 44");
+      break;
+    case "velocity":
+      body = p("M24 76v-14M44 76v-28M64 76v-42M84 76v-56");
+      break;
+    case "ramp up":
+      body = p("M16 78h22v-18h22v-18h22v-18");
+      break;
+    case "ramp down":
+      body = p("M16 22h22v18h22v18h22v18");
+      break;
+    case "random":
+      body = svg`<g class="dots"><circle cx="24" cy="66" r="7" /><circle cx="44" cy="30" r="7" /><circle cx="62" cy="58" r="7" /><circle cx="80" cy="36" r="7" /></g>`;
+      break;
+    case "glide":
+      body = p("M14 72C44 72 56 28 86 28");
+      break;
+    case "sweep":
+      body = p("M12 50C24 18 38 18 50 50S76 82 88 50");
+      break;
+    case "tonality":
+      body = p("M16 74h14v-10h14v-10h14v-10h14v-10h14");
+      break;
+    case "jump":
+      body = p("M16 70C24 24 72 24 80 64M70 56l10 10 10-12");
+      break;
+    default: {
+      const letter = name[0]!.toUpperCase();
+      body = svg`${p("M50 14l8 22 22 8-22 8-8 22-8-22-22-8 22-8z")}<text x="50" y="96" text-anchor="middle">${letter}</text>`;
+    }
+  }
+  return svg`<svg class="cglyph" viewBox="0 0 100 100" aria-hidden="true">${body}</svg>`;
+}

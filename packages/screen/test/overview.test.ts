@@ -72,11 +72,11 @@ describe("the active track's overview", () => {
     expect(o.marked!.map((m) => m.on)).toEqual(o.marked!.map((m) => ((mask >> m.track) & 1) === 1));
   });
 
-  it("shows master's envelope, mixer and the tracks its notes transpose", async () => {
+  it("shows master's one page and the tracks its notes transpose", async () => {
     const { show } = await setup();
-    const o = await show(11);
-    expect(keys(o)).toEqual(["sound", "envelope", "track"]);
-    expect(o.mixer!.map((m) => m.label)).toEqual(["drums", "synths", "punch", "master", "volume"]);
+    const o = await show(11, { page: 1 });
+    expect(keys(o)).toEqual(["sound", "track"]);
+    expect(o.lit).toBe("sound");
     expect(o.marked).toHaveLength(8);
   });
 
@@ -84,6 +84,9 @@ describe("the active track's overview", () => {
     const { fake, session, show } = await setup();
     fake.liveHold("track", true);
     expect((await show(5)).lit).toBe("track");
+    fake.liveHold("shift", true);
+    expect((await show(5)).lit).toBe("sequencer");
+    fake.liveHold("shift", false);
     fake.liveHold("track", false);
     await session.run(0.2);
     const o = await show(5, { heldStep: 3 });

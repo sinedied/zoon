@@ -8,7 +8,17 @@ import { TRACKS } from "@zoon/core";
 import { type PageView, pageFor, type TrackView, trackPages } from "@zoon/core/play/naming.ts";
 import type { LiveStore } from "../../state/live.ts";
 
-export type ScreenKind = "none" | "tempo" | "mixer" | "project" | "track" | "page";
+export type ScreenKind =
+  | "none"
+  | "tempo"
+  | "mixer"
+  | "project"
+  | "microphone"
+  | "sampling"
+  | "components"
+  | "performance"
+  | "track"
+  | "page";
 
 export interface Screen {
   kind: ScreenKind;
@@ -18,58 +28,52 @@ export interface Screen {
   page: PageView | null;
 }
 
+const PERFORM = 12;
+
+/**
+ * What the screen shows, the way TE's app decides it: its navigator's panels first (a held tempo, project or mixer
+ * button, the microphone and sampling modes), then its main panel's (shift held with a step selected shows the step
+ * components, shift held long on an instrument track or the perform track the punch-in effects), then the track's.
+ */
 export function screenOf(store: LiveStore): Screen {
   const m = store.model;
   const track = m.activeTrack;
   const view = track === null ? null : store.view(track);
   // the OP-Z sends its UI state when it changes: until then, page 1 and nothing held
-  const ui = m.ui ?? { page: 0, tempo: false, mixer: false, project: false, track: false };
-  if (!view) return { kind: "none", track, view, page: null };
-  if (ui.tempo) return { kind: "tempo", track, view, page: null };
-  if (ui.mixer) return { kind: "mixer", track, view, page: null };
-  if (ui.project) return { kind: "project", track, view, page: null };
-  if (ui.track) {
-    const page = trackPages(view).find((p) => p.key === "track") ?? null;
-    return { kind: "track", track, view, page };
+  const ui = m.ui ?? {
+    page: 0,
+    tempo: false,
+    mixer: false,
+    project: false,
+    track: false,
+    shift: false,
+    stop: false,
+    selectedStep: null,
+    clearProgress: 0,
+  };
+  const at = (kind: ScreenKind, page: PageView | null = null): Screen => ({ kind, track, view, page });
+  if (!view) return at("none");
+  if (ui.tempo) return at("tempo");
+  if (ui.project) return at("project");
+  if (ui.mixer) return at("mixer");
+  if (m.synth?.micMode) return at("microphone");
+  if (store.sampling()) return at("sampling");
+  const clearing = ui.clearProgress > 0;
+  if (ui.shift && ui.selectedStep !== null && !clearing) return at("components");
+  const instrument = track !== null && track < 8;
+  if (track === PERFORM || (instrument && store.shiftLong() && !ui.track && !ui.stop && !clearing)) {
+    return at("performance");
   }
-  return { kind: "page", track, view, page: pageFor(view, ui.page) };
+  if (ui.track) return at("track", trackPages(view).find((p) => p.key === "track") ?? null);
+  return at("page", pageFor(view, ui.page));
 }
 
 /** The OP-Z's four dial colours, in page order. */
 export const DIALS = ["green", "blue", "yellow", "red"] as const;
 export type Dial = (typeof DIALS)[number];
 
-/** The LED colour a page lights on the OP-Z (DESIGN.md: the Page LED exception). */
-export function pageLed(key: PageView["key"]): string {
-  switch (key) {
-    case "sound":
-      return "var(--led-white)";
-    case "envelope":
-      return "var(--led-green)";
-    case "lfo":
-    case "arp":
-      return "var(--led-purple)";
-    case "mix":
-      return "var(--led-orange)";
-    default:
-      return "var(--key-off)";
-  }
-}
-
 export function trackLabel(track: number | null): string {
   return track === null ? "" : TRACKS[track]!.label;
-}
-
-/** The held buttons, in words. */
-export function heldWords(store: LiveStore): string[] {
-  const ui = store.model.ui;
-  if (!ui) return [];
-  const out: string[] = [];
-  for (const b of ["shift", "tempo", "mixer", "screen", "stop", "record", "track", "project"] as const) {
-    if (ui[b]) out.push(b);
-  }
-  if (ui.heldStep !== null) out.push(`step ${ui.heldStep + 1}`);
-  return out;
 }
 
 /** The mixer's group names (TE's words). */

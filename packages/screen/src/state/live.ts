@@ -23,6 +23,7 @@ import {
   type Transport,
 } from "@zoon/core";
 import { describePlug, type NamingContext, type PlugInfo, type TrackView } from "@zoon/core/play/naming.ts";
+import { PUNCH_IN_CHANNEL } from "@zoon/core/play/punchin.ts";
 
 export type LinkKind = "usb" | "bluetooth" | "demo";
 export type ScreenStatus = "idle" | "opening" | LiveStatus | "error";
@@ -35,6 +36,8 @@ export interface FrameLogEntry {
 }
 
 const LOG_MAX = 120;
+/** TE's app counts shift as long held 0.25 s after the press (`ShiftButtonLongHeld`). */
+const LONG_HOLD_MS = 250;
 
 export class LiveStore extends EventTarget {
   status: ScreenStatus = "idle";
@@ -46,6 +49,10 @@ export class LiveStore extends EventTarget {
   readonly log: FrameLogEntry[] = [];
   /** When each `track:index` byte last changed (performance.now()). */
   readonly changedAt = new Map<string, number>();
+  /** The perform track's keys held (MIDI notes on channel 13), in the order they were pressed. */
+  readonly punchNotes: number[] = [];
+  /** When shift was pressed (performance.now()), null while it is up. */
+  private shiftAt: number | null = null;
   private session: LiveSession | null = null;
   private close: (() => void) | null = null;
   private frame = 0;
@@ -94,7 +101,8 @@ export class LiveStore extends EventTarget {
   async connectDemo(): Promise<void> {
     await this.open("demo", async () => {
       const fake = new FakeOpz(liveDemoState(pickDemoEngines(this.engines)), { latencyMs: 2 });
-      const demo = new LiveDemo(fake, DEMO_SCENES);
+      let midi: ((m: Uint8Array) => void) | null = null;
+      const demo = new LiveDemo(fake, DEMO_SCENES, (m) => midi?.(m));
       const start = performance.now();
       const timer = setInterval(() => demo.update((performance.now() - start) / 1000), 50);
       return {
@@ -102,6 +110,9 @@ export class LiveStore extends EventTarget {
         name: "demo OP-Z",
         close: () => clearInterval(timer),
         onLost: () => {},
+        onMidi: (listener) => {
+          midi = listener;
+        },
       };
     });
   }
@@ -113,6 +124,7 @@ export class LiveStore extends EventTarget {
     this.close = null;
     this.link = null;
     this.plugs = null;
+    this.punchNotes.length = 0;
     this.status = "idle";
     this.changed();
   }
@@ -137,6 +149,7 @@ export class LiveStore extends EventTarget {
     this.link = { kind, name: link.name };
     const current = link;
     this.close = () => current.close();
+    current.onMidi?.((m) => this.onMidi(m));
     link.onLost(() => {
       if (this.link?.name !== current.name) return;
       this.disconnect();
@@ -156,6 +169,11 @@ export class LiveStore extends EventTarget {
       onUpdate: (u) => {
         const t = performance.now();
         for (const c of u.params) this.changedAt.set(`${c.track}:${c.index}`, t);
+        if (u.topics.includes("ui")) {
+          const shift = this.model.ui?.shift ?? false;
+          if (!shift) this.shiftAt = null;
+          else if (this.shiftAt === null) this.shiftAt = t;
+        }
         this.changed();
       },
       onFrame: (dir, raw) => {
@@ -169,6 +187,17 @@ export class LiveStore extends EventTarget {
     session.run().catch((e) => {
       if (this.session === session) this.fail(e);
     });
+  }
+
+  /** Channel messages from the link: the perform track's notes (channel 13) for the punch-in screen. */
+  onMidi(m: Uint8Array): void {
+    const kind = m[0]! & 0xf0;
+    if ((m[0]! & 0x0f) !== PUNCH_IN_CHANNEL || (kind !== 0x80 && kind !== 0x90)) return;
+    const note = m[1] ?? 0;
+    const at = this.punchNotes.indexOf(note);
+    if (at >= 0) this.punchNotes.splice(at, 1);
+    if (kind === 0x90 && (m[2] ?? 0) > 0) this.punchNotes.push(note);
+    this.changed();
   }
 
   private async readPlugs(files: Transport): Promise<void> {
@@ -200,6 +229,40 @@ export class LiveStore extends EventTarget {
       record,
       fx: [this.plug(8).name, this.plug(9).name],
     };
+  }
+
+  /** The module fitted on the OP-Z (from its ModuleInfo, `$14`), null before it says. */
+  module(): { connected: boolean; name: string } | null {
+    return null;
+  }
+
+  /** The 16 light units' RGB (48 bytes), from zoon's port of the OP-Z's lights engine; null until it runs. */
+  lights(): Uint8Array | null {
+    return null;
+  }
+
+  /** The OP-Z is in sampling mode (its sampler's UI state). */
+  sampling(): boolean {
+    return false;
+  }
+
+  /** Shift held past TE's long-hold time. */
+  shiftLong(): boolean {
+    return this.shiftAt !== null && performance.now() - this.shiftAt >= LONG_HOLD_MS;
+  }
+
+  private readonly componentOrders = new Map<string, number[]>();
+
+  /**
+   * The order a step's components were set in, as TE's app keeps it: bits newly set go last, cleared ones leave. The
+   * last is the one its panel names.
+   */
+  componentOrder(track: number, step: number, mask: number): number[] {
+    const key = `${track}:${step}`;
+    const order = (this.componentOrders.get(key) ?? []).filter((b) => ((mask >> b) & 1) === 1);
+    for (let b = 0; b < 16; b++) if (((mask >> b) & 1) === 1 && !order.includes(b)) order.push(b);
+    this.componentOrders.set(key, order);
+    return order;
   }
 
   /** How long ago byte `index` of `track` changed, in ms (Infinity if never). */

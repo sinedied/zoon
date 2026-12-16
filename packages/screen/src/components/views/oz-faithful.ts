@@ -14,12 +14,14 @@ import { css, html } from "lit";
 import { LiveView, viewBase } from "../parts/base.ts";
 import { board, boardStyles } from "../parts/te-board.ts";
 import { gridStyles } from "../parts/te-grid.ts";
+import { panelStyles } from "../parts/te-panels.ts";
 
 export class OzFaithful extends LiveView {
   static styles = [
     ...viewBase,
     gridStyles,
     boardStyles,
+    panelStyles,
     css`
       :host {
         display: block;

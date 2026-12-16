@@ -47,6 +47,39 @@ describe("what the screen shows", () => {
   });
 });
 
+describe("TE's other screens", () => {
+  it("routes as TE's app does: a selected step's components, the mic, the performance track", async () => {
+    const { store, fake, session } = await setup();
+    fake.liveTrack(5);
+    fake.liveUi({ shift: true, selectedStep: 3 });
+    await session.run(0.2);
+    expect(screenOf(store).kind).toBe("components");
+    // the step's components in the order they were set: the panel names the last
+    expect(store.componentOrder(5, 3, store.model.step(5, 3)!.components)).toEqual([4, 6, 7]);
+
+    fake.liveUi({ shift: false, selectedStep: null });
+    fake.liveMic({ mode: true, effect: 2 });
+    await session.run(0.2);
+    expect(screenOf(store).kind).toBe("microphone");
+    expect(store.model.synth).toMatchObject({ micMode: true, micEffect: 2 });
+
+    fake.liveMic({ mode: false });
+    fake.liveTrack(12);
+    await session.run(0.2);
+    expect(screenOf(store).kind).toBe("performance");
+  });
+
+  it("keeps the punch-in notes on channel 13 only, and only notes", () => {
+    const store = new LiveStore();
+    store.onMidi(Uint8Array.of(0x9c, 7, 100));
+    store.onMidi(Uint8Array.of(0x90, 9, 100));
+    store.onMidi(Uint8Array.of(0xbc, 7, 0));
+    expect(store.punchNotes).toEqual([7]);
+    store.onMidi(Uint8Array.of(0x9c, 7, 0));
+    expect(store.punchNotes).toEqual([]);
+  });
+});
+
 describe("before the OP-Z sends its UI state", () => {
   it("shows the active track's first page", async () => {
     const { store } = await setup();

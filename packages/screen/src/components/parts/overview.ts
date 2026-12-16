@@ -3,14 +3,16 @@
  * once, grouped by page, the page the dials are on lit in the encoders' colours, the others grey. zoon's names
  * throughout (an engine's own names, zones and lines), the held step's locks over the values, the sequencer under it.
  * Per kind: instruments sound, envelope, LFO or arp, mix and track. FX1/FX2 sound, LFO, the sends into them and their
- * timing and dry level. The tape and master every page they have, with the tracks marked into the tape or transposed
- * by master's notes, and master's mixer. Pure helpers over the store.
+ * timing and dry level. The tape every page it has, with the tracks marked into it. Master its one page and the tracks
+ * its notes transpose. Track + shift held frames the sequencer, as TE's app does. Pure helpers over the store.
  */
 
 import { TRACKS } from "@zoon/core";
 import {
   type KnobView,
   knobView,
+  MODULE_TRACK,
+  MOTION_TRACK,
   type PageKey,
   type PlugInfo,
   pageFor,
@@ -21,7 +23,7 @@ import {
 } from "@zoon/core/play/naming.ts";
 import { P } from "@zoon/core/play/params.ts";
 import type { LiveStore } from "../../state/live.ts";
-import { DIALS, type Dial, GROUPS } from "./screen-state.ts";
+import { DIALS, type Dial } from "./screen-state.ts";
 
 export interface Section {
   key: PageKey;
@@ -77,8 +79,8 @@ export interface Overview {
   kind: TrackKindName;
   view: TrackView;
   plug: PlugInfo;
-  /** What the dials turn now. */
-  lit: PageKey | null;
+  /** What the dials turn now: a page, the track settings (track held), the sequencer (track + shift held). */
+  lit: PageKey | "sequencer" | null;
   sections: Partial<Record<PageKey, Section>>;
   held: HeldStep | null;
   seq: Sequencer;
@@ -86,9 +88,9 @@ export interface Overview {
   sends: Meter[] | null;
   /** The tape: the tracks marked into it. Master: the tracks its notes transpose. */
   marked: Marked[] | null;
-  /** Master: the mixer's groups and the volume knob. */
-  mixer: Meter[] | null;
 }
+
+const IO_TRACKS: readonly number[] = [MODULE_TRACK, MOTION_TRACK];
 
 const TITLES: Record<PageKey, string> = {
   sound: "sound",
@@ -143,10 +145,12 @@ export function overviewOf(store: LiveStore): Overview | null {
   const kind = trackKind(track);
   const ui = m.ui;
   const pages = trackPages(view);
-  const dial = ui?.track ? "track" : (pageFor(view, ui?.page ?? 0)?.key ?? null);
+  const dial = ui?.track ? (ui.shift ? "sequencer" : "track") : (pageFor(view, ui?.page ?? 0)?.key ?? null);
   const sections: Partial<Record<PageKey, Section>> = {};
   for (const p of pages) {
-    sections[p.key] = { key: p.key, title: TITLES[p.key], lit: p.key === dial, knobs: p.knobs };
+    // the module and motion tracks keep TE's I/O panel's own titles
+    const title = IO_TRACKS.includes(track) ? p.title : TITLES[p.key];
+    sections[p.key] = { key: p.key, title, lit: p.key === dial, knobs: p.knobs };
   }
   const rec = view.record;
   const count = rec && rec.stepCount > 0 ? rec.stepCount : 16;
@@ -163,39 +167,13 @@ export function overviewOf(store: LiveStore): Overview | null {
   };
   let sends: Meter[] | null = null;
   let marked: Marked[] | null = null;
-  let mixer: Meter[] | null = null;
   if (kind === "fx") {
     const index = track === 8 ? P.fx1 : P.fx2;
     sends = [...TRACKS.slice(0, 8).map((t) => meter(store, t.index, index, t.label)), meter(store, 10, index, "tape")];
   }
   const masks = m.sends();
   if (kind === "tape" && masks) marked = marks(masks.tape, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  if (kind === "master") {
-    if (masks) marked = marks(masks.master, [0, 1, 2, 3, 4, 5, 6, 7]);
-    const g = m.global?.block;
-    mixer = [
-      ...(g
-        ? GROUPS.map((label, i) => ({
-            track: null,
-            index: null,
-            label,
-            value: g.groups[i]!,
-            display: `${Math.round((g.groups[i]! * 100) / 255)}`,
-          }))
-        : []),
-      ...(m.synth
-        ? [
-            {
-              track: null,
-              index: null,
-              label: "volume",
-              value: m.synth.volume,
-              display: `${Math.round((m.synth.volume * 100) / 255)}`,
-            },
-          ]
-        : []),
-    ];
-  }
+  if (kind === "master" && masks) marked = marks(masks.master, [0, 1, 2, 3, 4, 5, 6, 7]);
   return {
     track,
     kind,
@@ -207,7 +185,6 @@ export function overviewOf(store: LiveStore): Overview | null {
     seq,
     sends,
     marked,
-    mixer,
   };
 }
 

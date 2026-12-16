@@ -14,7 +14,7 @@ import { css, html, nothing } from "lit";
 import type { LiveStore } from "../../state/live.ts";
 import { osName, plugIcon, zonesOf } from "./knobs.ts";
 import { dialOf, lastTurned, type Meter, type Overview, type Section } from "./overview.ts";
-import { type Dial, GROUPS, swingText, trackLabel } from "./screen-state.ts";
+import { type Dial, trackLabel } from "./screen-state.ts";
 import { teArp, teDial, teEnvelope, teLfoPreview, teShape } from "./te-draw.ts";
 
 export type Fresh = (track: number | null, index: number | null) => boolean;
@@ -31,7 +31,6 @@ export function cellValue(o: Overview, k: KnobView): string {
 
 function title(o: Overview, k: KnobView): string {
   const parts = [`${k.label}: ${cellValue(o, k)}`];
-  if (k.index !== null) parts.push(`byte ${k.index} = ${k.value}`);
   if (k.zone) parts.push(`zone ${k.zone}`);
   if (k.locked) parts.push("locked on the held step");
   if (k.text) parts.push(k.text);
@@ -276,15 +275,6 @@ export function marksTile(o: Overview) {
   </section>`;
 }
 
-/** Master: the mixer's groups and the volume knob, as meters. */
-export function mixerTile(o: Overview, fresh: Fresh) {
-  if (!o.mixer?.length) return nothing;
-  return html`<section class="tile mixer" aria-label="mixer">
-    <div class="mixlbl">mixer</div>
-    <div class="meters">${meters(o.mixer, fresh)}</div>
-  </section>`;
-}
-
 /** A zoon engine's 24 keys, F to E twice: the 14 white keys and the 10 black ones over their seams. */
 export function keyboard(o: Overview) {
   const m = o.plug.manifest;
@@ -313,7 +303,7 @@ export function keysTile(o: Overview) {
 export function seqTile(o: Overview) {
   const s = o.seq;
   const at = s.held ?? s.head;
-  return html`<section class="tile seq" aria-label="sequencer">
+  return html`<section class=${`tile seq ${o.lit === "sequencer" ? "sel" : ""}`} aria-label="sequencer">
     <span class="sec">sequencer</span>
     ${
       at !== null
@@ -353,7 +343,7 @@ export function turnedBlock(store: LiveStore, o: Overview, opts: { recent?: numb
     <span class="lbl">${k.label}</span>
     ${osName(o.view, k) ? html`<span class="os">${osName(o.view, k)} on the OP-Z</span>` : nothing}
     <span class="big">${cellValue(o, k)}</span>
-    <span class="byte">byte ${k.index} · ${k.value}${k.locked ? " · locked" : ""}</span>
+    ${k.locked ? html`<span class="byte">locked on the held step</span>` : nothing}
     ${
       zones.length > 1
         ? html`<span class="zstrip">${zones.map(
@@ -390,64 +380,6 @@ export function headRow(store: LiveStore, o: Overview | null) {
     }</h2>
     ${statusLine(store)}
   </header>`;
-}
-
-/** TE's tempo screen in the grid: bpm, swing, metronome. */
-export function tempoTile(store: LiveStore) {
-  const g = store.model.global?.block;
-  if (!g) return nothing;
-  return html`<section class="tile held-screen" aria-label="tempo">
-    <div class="hs-big"><span class="lbl">tempo</span><span class="num">${g.tempo}</span><span class="lbl">bpm</span></div>
-    <div class="hs-cells">
-      <div class="cell"><span class="lbl">swing</span><span class="glyph">${teDial(g.swing, { dial: "green", lit: true })}</span><span class="val">${swingText(g.swing)}</span></div>
-      <div class="cell"><span class="lbl">metronome</span><span class="glyph">${teDial(g.metronomeLevel, { dial: "blue", lit: true })}</span><span class="val">${g.metronomeLevel ? Math.round((g.metronomeLevel * 100) / 255) : "off"}</span></div>
-    </div>
-  </section>`;
-}
-
-/** TE's mixer in the grid: the eight instrument tracks' levels, then the groups. */
-export function mixerScreenTile(store: LiveStore, fresh: Fresh) {
-  const g = store.model.global?.block;
-  const mutes = store.model.mutes();
-  const list: Meter[] = TRACKS.slice(0, 8).map((t) => {
-    const v = store.model.sound(t.index)?.bytes[P.level] ?? 0;
-    const muted = (mutes?.[t.index] ?? 0) !== 0;
-    return {
-      track: t.index,
-      index: P.level,
-      label: t.label,
-      value: muted ? 0 : v,
-      display: muted ? "mute" : String(Math.round((v * 100) / 255)),
-    };
-  });
-  const groups: Meter[] = g
-    ? GROUPS.map((label, i) => ({
-        track: null,
-        index: null,
-        label,
-        value: g.groups[i]!,
-        display: String(Math.round((g.groups[i]! * 100) / 255)),
-      }))
-    : [];
-  return html`<section class="tile held-screen" aria-label="mixer">
-    <div class="hs-meters">
-      <div class="meters">${meters(list, fresh, { lit: true })}</div>
-      <div class="meters groups">${meters(groups, fresh)}</div>
-    </div>
-  </section>`;
-}
-
-/** TE's project screen in the grid: project, pattern, the chain. */
-export function projectTile(store: LiveStore) {
-  const c = store.model.chain;
-  if (!c) return nothing;
-  return html`<section class="tile held-screen" aria-label="project">
-    <div class="hs-big"><span class="lbl">project</span><span class="num">${c.project}</span></div>
-    <div class="hs-big"><span class="lbl">pattern</span><span class="num">${c.pattern}</span></div>
-    <div class="hs-chain"><span class="lbl">chain</span>
-      <span class="links">${c.chain.map((p) => html`<span class=${p === c.pattern ? "on" : ""}>${p}</span>`)}</span>
-    </div>
-  </section>`;
 }
 
 /** The grid's look, in TE units: views set `--u` (one canvas unit) and lay the tiles out. */
@@ -1314,8 +1246,7 @@ export const gridStyles = css`
     overflow-wrap: anywhere;
   }
   .turned .byte {
-    font-family: var(--font-data);
-    font-size: calc(34 * var(--u));
+    font-size: calc(36 * var(--u));
     color: var(--ink-3);
   }
   .turned .text {
@@ -1407,60 +1338,5 @@ export const gridStyles = css`
     justify-content: center;
     gap: calc(200 * var(--u));
     padding: calc(60 * var(--u));
-  }
-  .hs-big {
-    display: grid;
-    justify-items: center;
-    gap: calc(20 * var(--u));
-  }
-  .hs-big .num {
-    font-size: calc(520 * var(--u));
-    font-stretch: 75%;
-    font-weight: 700;
-    line-height: 0.85;
-    font-variant-numeric: tabular-nums;
-  }
-  .hs-cells {
-    display: grid;
-    grid-template-columns: repeat(2, calc(340 * var(--u)));
-    height: calc(340 * var(--u));
-    border: 1px solid var(--hair);
-  }
-  .hs-meters {
-    display: flex;
-    gap: calc(80 * var(--u));
-    width: 100%;
-    height: min(100%, calc(900 * var(--u)));
-  }
-  .hs-meters .meters {
-    flex: 8;
-  }
-  .hs-meters .meters.groups {
-    flex: 4;
-  }
-  .hs-meters .groups {
-    border-left: 1px solid var(--hair);
-  }
-  .hs-chain {
-    display: grid;
-    gap: calc(30 * var(--u));
-  }
-  .hs-chain .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(14 * var(--u));
-    max-width: calc(1600 * var(--u));
-  }
-  .hs-chain .links span {
-    min-width: calc(110 * var(--u));
-    padding: calc(16 * var(--u));
-    border: 1px solid var(--hair);
-    font-size: calc(60 * var(--u));
-    font-weight: 600;
-    text-align: center;
-  }
-  .hs-chain .links span.on {
-    background: var(--ink);
-    color: var(--bg);
   }
 `;
