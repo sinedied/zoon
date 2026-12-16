@@ -1,7 +1,7 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-inspired synth: sync and fat saw to thin pulse, sub and noise, an MS-20-style filter that screams, one envelope.",
+  "summary": "SH-101-style synth, with a filter that screams.",
   "memoryslot": 12,
   "engine_version": 14,
   "plug": {
@@ -13,6 +13,132 @@
     "parameter_names": ["wave", "env mod"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "trusty analog workhorse",
+    "p1": {
+      "text": "From hard sync through saws and square to a thin pulse.",
+      "zones": [
+        {
+          "to": 39,
+          "name": "sync"
+        },
+        {
+          "to": 71,
+          "name": "detune"
+        },
+        {
+          "to": 135,
+          "name": "octave"
+        },
+        {
+          "to": 175,
+          "name": "square"
+        },
+        {
+          "to": 255,
+          "name": "pulse"
+        }
+      ]
+    },
+    "p2": {
+      "text": "Filter envelope depth.",
+      "zones": [
+        {
+          "to": 127,
+          "name": "down"
+        },
+        {
+          "to": 128,
+          "name": "off"
+        },
+        {
+          "to": 255,
+          "name": "up"
+        }
+      ]
+    },
+    "knobs": {
+      "resonance": {
+        "text": "Screams, then sings on its own.",
+        "zones": [
+          {
+            "to": 178,
+            "name": "resonance"
+          },
+          {
+            "to": 255,
+            "name": "self-oscillation"
+          }
+        ]
+      },
+      "attack": {
+        "text": "Attack time, then drives the filter with an instant attack.",
+        "zones": [
+          {
+            "to": 127,
+            "name": "attack"
+          },
+          {
+            "to": 255,
+            "name": "drive"
+          }
+        ]
+      },
+      "decay": {
+        "text": "First half changes decay, and no sustain. Second half changes release with sustain.",
+        "zones": [
+          {
+            "to": 127,
+            "name": "pluck"
+          },
+          {
+            "to": 255,
+            "name": "hold"
+          }
+        ]
+      },
+      "sustain": {
+        "name": "lfo",
+        "text": "LFO depth, its speed and shape from the LFO page.",
+        "zones": [
+          {
+            "to": 63,
+            "name": "pitch"
+          },
+          {
+            "to": 127,
+            "name": "cutoff"
+          },
+          {
+            "to": 191,
+            "name": "width"
+          },
+          {
+            "to": 255,
+            "name": "volume"
+          }
+        ]
+      },
+      "release": {
+        "name": "sub/noise",
+        "text": "Noise rises across each third, over the sub.",
+        "zones": [
+          {
+            "to": 85,
+            "name": "no sub"
+          },
+          {
+            "to": 170,
+            "name": "sub"
+          },
+          {
+            "to": 255,
+            "name": "low sub"
+          }
+        ]
+      }
+    }
+  },
   "tweaks": [
     {
       "name": "drift",
