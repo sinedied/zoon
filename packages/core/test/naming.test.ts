@@ -130,8 +130,17 @@ describe("track pages", () => {
     ).toEqual(["length", "shape"]);
     const master = { track: 11, plug: describePlug(62930, ctx), bytes: bytes({ 17: 200 }) };
     expect(knobView(master, 1)).toMatchObject({ label: "drive", inert: true });
-    expect(trackPages(master).map((p) => p.key)).toEqual(["sound", "envelope", "track"]);
+    expect(trackPages(master).map((p) => p.key)).toEqual(["sound", "track"]);
     expect(allKnobs(master)[17]).toMatchObject({ label: "style", display: "free" });
+  });
+
+  it("names the module and motion tracks as TE's app does", () => {
+    const module = { track: 13, plug: describePlug(0, ctx), bytes: bytes() };
+    expect(trackPages(module).map((p) => p.title)).toEqual(["params", "params 2", "lfo", "levels", "track"]);
+    expect(pageFor(module, 1)!.knobs.map((k) => k.label)).toEqual(["p5", "p6", "p7", "p8"]);
+    const motion = { track: 15, plug: describePlug(0, ctx), bytes: bytes() };
+    expect(pageFor(motion, 3)!.knobs.map((k) => k.label)).toEqual(["13", "14", "15", "16"]);
+    expect(trackPages({ track: 14, plug: describePlug(0, ctx), bytes: bytes() })).toEqual([]);
   });
 
   it("shows a FX track's timing on its track page", () => {

@@ -120,6 +120,8 @@ export interface FakeLiveState {
   ui: LiveUi;
   battery: number;
   volume: number;
+  /** The mic: mic mode on, its level (1–16), the FX it goes into (bit 0 FX1, bit 1 FX2). */
+  mic: { mode: boolean; level: number; effect: number };
 }
 
 /** The buttons a `liveHold` can press. */
@@ -227,6 +229,7 @@ export class FakeOpz {
     },
     battery: 87,
     volume: 200,
+    mic: { mode: false, level: 1, effect: 0 },
   };
   /** The master's change counter: each pattern edit is one, a bank transfer starts from it. */
   private stamp = 1;
@@ -507,7 +510,13 @@ export class FakeOpz {
   }
 
   private synthState(): Uint8Array {
-    return Uint8Array.of(this.live.battery & 0xff, this.live.volume & 0xff, 0, 0);
+    const { mode, level, effect } = this.live.mic;
+    return Uint8Array.of(
+      this.live.battery & 0xff,
+      this.live.volume & 0xff,
+      ((level - 1) & 0x0f) | ((effect & 3) << 4),
+      mode ? 0x10 : 0,
+    );
   }
 
   /** A full bank to the client, from the current change counter: part 0 now, each next one after its ack. */
@@ -630,6 +639,11 @@ export class FakeOpz {
 
   liveBattery(percent: number): void {
     this.live.battery = percent;
+    if (this.stateLive()) this.emit(frame(SS.synth, this.synthState()));
+  }
+
+  liveMic(change: Partial<FakeLiveState["mic"]>): void {
+    Object.assign(this.live.mic, change);
     if (this.stateLive()) this.emit(frame(SS.synth, this.synthState()));
   }
 

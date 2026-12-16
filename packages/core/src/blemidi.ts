@@ -83,6 +83,61 @@ export class BleMidiDecoder {
   }
 }
 
+/**
+ * The channel messages in BLE-MIDI packets (notes, CCs: what isn't SysEx), each with its status byte, for listeners
+ * the SysEx transport ignores. Timestamp-aware: a byte ≥ 0x80 before another is a timestamp then a status, one before
+ * a data byte a timestamp before running-status data. Real-time and system bytes, and SysEx, are skipped.
+ */
+export class BleMidiChannelParser {
+  private status = 0;
+  private data: number[] = [];
+  private sysex = false;
+
+  feed(packet: Uint8Array): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    if (packet.length < 2 || (packet[0]! & 0xc0) !== 0x80) return out;
+    for (let i = 1; i < packet.length; i++) {
+      const b = packet[i]!;
+      if (b >= 0x80) {
+        const next = packet[i + 1];
+        // a timestamp: the status follows it, or running-status data does
+        if (next === undefined || next < 0x80) continue;
+        i += 1;
+        this.onStatus(next);
+        continue;
+      }
+      if (this.sysex || this.status === 0) continue;
+      this.data.push(b);
+      if (this.data.length === dataLength(this.status)) {
+        out.push(Uint8Array.of(this.status, ...this.data));
+        this.data = [];
+      }
+    }
+    return out;
+  }
+
+  private onStatus(b: number): void {
+    if (b === 0xf0) {
+      this.sysex = true;
+      return;
+    }
+    if (b === 0xf7) {
+      this.sysex = false;
+      return;
+    }
+    if (b >= 0xf8) return;
+    this.sysex = false;
+    this.status = b < 0xf0 ? b : 0;
+    this.data = [];
+  }
+}
+
+/** Data bytes a channel message takes. */
+function dataLength(status: number): number {
+  const kind = status & 0xf0;
+  return kind === 0xc0 || kind === 0xd0 ? 1 : 2;
+}
+
 export interface BleMidiTransportOptions {
   /** Write one packet (a GATT write without response); resolves once the stack took it. */
   write(packet: Uint8Array): Promise<void>;

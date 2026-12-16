@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLE_MIDI_DEFAULT_PACKET,
   BLE_MIDI_MAX_PACKET,
+  BleMidiChannelParser,
   BleMidiDecoder,
   BleMidiTransport,
   encodeBleMidiSysex,
@@ -235,5 +236,22 @@ describe("the file service over BLE-MIDI", () => {
       expect(bytesEqual(fake.files.get("engines/test.engine")!, engine)).toBe(true);
       await session.close();
     }
+  });
+});
+
+describe("BleMidiChannelParser", () => {
+  it("reads notes with their timestamps, running status and SysEx around them", () => {
+    const p = new BleMidiChannelParser();
+    // header, ts, note on ch 13, ts, running status (note 61), ts, note off
+    expect(
+      p.feed(Uint8Array.of(0x80, 0x81, 0x9c, 60, 100, 0x82, 61, 90, 0x83, 0x8c, 60, 0)).map((m) => [...m]),
+    ).toEqual([
+      [0x9c, 60, 100],
+      [0x9c, 61, 90],
+      [0x8c, 60, 0],
+    ]);
+    // a SysEx in its own packet is skipped, a program change takes one data byte
+    expect(p.feed(Uint8Array.of(0x80, 0x81, 0xf0, 0x00, 0x20, 0x76, 0xf7))).toEqual([]);
+    expect(p.feed(Uint8Array.of(0x80, 0x81, 0xc0, 5)).map((m) => [...m])).toEqual([[0xc0, 5]]);
   });
 });

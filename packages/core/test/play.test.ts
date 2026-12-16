@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Preset } from "../src/engine/manifest.ts";
+import { stepComponents } from "../src/play/components.ts";
 import {
   arcPath,
   BYTE_RANGE,
@@ -86,6 +87,7 @@ import {
   startBytes,
   writePreset,
 } from "../src/play/presets.ts";
+import { PUNCH_IN_EFFECTS, punchIn, punchInShows } from "../src/play/punchin.ts";
 import { patternSteps, sameSteps, stepsPattern, tapeNotes } from "../src/play/tape.ts";
 
 const values = (n: number) => new Array(18).fill(n);
@@ -601,5 +603,41 @@ describe("tape", () => {
 
   it("sends the grid's keys as the tape's notes, an empty step as -1", () => {
     expect(tapeNotes([0, -1, 23])).toEqual([53, -1, 76]);
+  });
+});
+
+describe("punch-in", () => {
+  it("reads TE's note map: octave picks the track or group, key the effect", () => {
+    expect(punchIn(5)).toEqual({ target: 0, effect: 0 });
+    expect(punchIn(5 + 12 * 5 + 3)).toEqual({ target: 5, effect: 3 });
+    // the groups' 7th, 8th and 10th keys play echo, fill A, fill B
+    expect([6, 7, 9, 5].map((k) => PUNCH_IN_EFFECTS[punchIn(5 + 12 * 8 + k).effect])).toEqual([
+      "echo",
+      "fill A",
+      "fill B",
+      "pitch",
+    ]);
+    expect([punchInShows(2, 8), punchInShows(5, 8), punchInShows(5, 9), punchInShows(12, 3)]).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe("step components", () => {
+  it("lists them in TE's order with their bits and settings", () => {
+    const settings = new Array<number>(16).fill(0);
+    settings[0] = 3;
+    settings[12] = 7;
+    const list = stepComponents({ components: (1 << 0) | (1 << 12), settings });
+    expect(list.filter((c) => c.on).map((c) => [c.name, c.value])).toEqual([
+      ["pulse", 3],
+      ["t-spark", 7],
+    ]);
+    expect(list.map((c) => c.group).join(" ")).toBe(
+      "trig trig trig trig trig trig variation variation variation variation variation special special special",
+    );
   });
 });

@@ -76,9 +76,15 @@ export function liveDemoState(engines: readonly DemoEngine[] = []): FakeState {
       project.set(e.sound, BANK_AT + PATTERN_LAYOUT.sounds + e.track * SOUND_BYTES);
     }
   }
-  // A lock on lead step 4 (P1 40, filter 60) and notes there, for the held step.
+  // A lock on lead step 4 (P1 40, filter 60) and notes there, for the held step, and three step components on it
+  // (ramp up 3, random 5, glide 2) for its components panel.
   const lead = 5;
   const step = BANK_AT + PATTERN_LAYOUT.steps + (lead * 16 + 3) * PATTERN_LAYOUT.stepRecord;
+  const components = (1 << 4) | (1 << 6) | (1 << 7);
+  project.set([components & 0xff, components >> 8], step);
+  project[step + 2 + 4] = 3;
+  project[step + 2 + 6] = 5;
+  project[step + 2 + 7] = 2;
   project[step + 18] = 40;
   project[step + 18 + 8] = 60;
   project[step + 36] = 0xff;
@@ -101,24 +107,50 @@ export interface DemoScene {
   holds?: { button: FakeButton; from: number; to: number }[];
   /** A step held from `from` to `to` seconds into the scene. */
   step?: { step: number; from: number; to: number };
+  /** A step selected (shift held with it) from `from` to `to`: its components panel. */
+  select?: { step: number; from: number; to: number };
+  /** Punch-in notes (MIDI channel 13) played from `from` to `to`. */
+  punch?: { note: number; from: number; to: number }[];
+  /** Mic mode on from `from` to `to`, the mic into these FX (bit 0 FX1, bit 1 FX2). */
+  mic?: { from: number; to: number; effect: number };
 }
 
-/** Lead, tape, master, kick, FX 1, arp. */
+/** Punch-in note of key `key` (0–11) on octave `octave` (0–7 a track, 8 the drums, 9 the synths). */
+const punch = (octave: number, key: number, from: number, to: number) => ({ note: 5 + octave * 12 + key, from, to });
+
+/**
+ * Lead (a held step, then its components), tape, master (tempo held), kick (mixer held, then shift held long: its
+ * punch-in effects), FX 1 (project held), arp, the performance, module, lights and motion tracks, the mic.
+ */
 export const DEMO_SCENES: readonly DemoScene[] = [
-  { track: 5, seconds: 9, step: { step: 3, from: 6, to: 8 } },
+  { track: 5, seconds: 11, step: { step: 3, from: 6, to: 8 }, select: { step: 3, from: 8.5, to: 10.5 } },
   { track: 10, seconds: 6 },
   { track: 11, seconds: 7, holds: [{ button: "tempo", from: 4, to: 5.5 }] },
-  { track: 0, seconds: 8, holds: [{ button: "mixer", from: 5.5, to: 7 }] },
-  { track: 8, seconds: 6 },
+  {
+    track: 0,
+    seconds: 10,
+    holds: [
+      { button: "mixer", from: 5.5, to: 7 },
+      { button: "shift", from: 7.5, to: 9.7 },
+    ],
+    punch: [punch(0, 2, 8, 8.8), punch(0, 5, 8.9, 9.6)],
+  },
+  { track: 8, seconds: 7, holds: [{ button: "project", from: 4.5, to: 6 }] },
   { track: 6, seconds: 6 },
+  { track: 12, seconds: 6, punch: [punch(8, 6, 1, 2.5), punch(9, 7, 3, 4.5)] },
+  { track: 13, seconds: 6 },
+  { track: 14, seconds: 4 },
+  { track: 15, seconds: 5 },
+  { track: 3, seconds: 5, mic: { from: 0.5, to: 4.5, effect: 1 } },
 ];
 
-/** Pages a track's dials have, and the first byte of each (dev/docs/host.md § Pages). */
+/** Pages a track's dials have, and the first byte of each (dev/docs/host.md § Pages): none on the performance and lights tracks. */
 function pagesOf(track: number): number[] {
-  if (track < 8) return [0, 2, 13, 6];
+  if (track < 8 || track === 13 || track === 15) return [0, 2, 13, 6];
   if (track < 10) return [0, 13];
   if (track === 10) return [0, 6];
-  return [0, 2];
+  if (track === 11) return [0];
+  return [];
 }
 
 const BUTTONS: readonly FakeButton[] = ["shift", "tempo", "mixer", "screen", "stop", "record", "track", "project"];
@@ -128,11 +160,18 @@ const KNOB_PERIOD = 2.5;
 export class LiveDemo {
   readonly fake: FakeOpz;
   readonly scenes: readonly DemoScene[];
-  private last: { track: number; page: number; held: Set<FakeButton>; step: number | null; knob: number } | null = null;
+  /** Where the punch-in notes go (a link's channel messages). */
+  readonly midi: (message: Uint8Array) => void;
+  private last: ReturnType<LiveDemo["at"]> | null = null;
 
-  constructor(fake: FakeOpz, scenes: readonly DemoScene[] = DEMO_SCENES) {
+  constructor(
+    fake: FakeOpz,
+    scenes: readonly DemoScene[] = DEMO_SCENES,
+    midi: (message: Uint8Array) => void = () => {},
+  ) {
     this.fake = fake;
     this.scenes = scenes;
+    this.midi = midi;
   }
 
   get length(): number {
@@ -145,8 +184,11 @@ export class LiveDemo {
     page: number;
     held: Set<FakeButton>;
     step: number | null;
+    selected: number | null;
     knob: number;
-    byte: number;
+    byte: number | null;
+    notes: number[];
+    mic: { mode: boolean; level: number; effect: number };
   } {
     let x = ((t % this.length) + this.length) % this.length;
     let scene = this.scenes[0]!;
@@ -158,10 +200,18 @@ export class LiveDemo {
     const held = new Set<FakeButton>();
     for (const h of scene.holds ?? []) if (x >= h.from && x < h.to) held.add(h.button);
     const step = scene.step && x >= scene.step.from && x < scene.step.to ? scene.step.step : null;
+    const sel = scene.select;
+    const selected = sel && x >= sel.from && x < sel.to ? sel.step : null;
+    if (selected !== null) held.add("shift");
+    const notes = (scene.punch ?? []).filter((n) => x >= n.from && x < n.to).map((n) => n.note);
+    const m = scene.mic && x >= scene.mic.from && x < scene.mic.to ? scene.mic : null;
+    // the mic's level follows a voice: up and down twice a second
+    const level = m ? 1 + Math.round(11 * Math.abs(Math.sin(2 * Math.PI * t))) : 1;
+    const mic = { mode: m !== null, level, effect: m?.effect ?? 0 };
     const pages = pagesOf(scene.track);
-    const page = Math.floor(x / PAGE_SECONDS) % pages.length;
+    const page = pages.length ? Math.floor(x / PAGE_SECONDS) % pages.length : 0;
     const knob = Math.round(128 + 110 * Math.sin((2 * Math.PI * t) / KNOB_PERIOD));
-    return { track: scene.track, page, held, step, knob, byte: pages[page]! };
+    return { track: scene.track, page, held, step, selected, knob, byte: pages[page] ?? null, notes, mic };
   }
 
   /** Send what changed since the last update. */
@@ -171,13 +221,21 @@ export class LiveDemo {
     const last = this.last;
     if (!last) f.livePlaying(true);
     if (last?.track !== next.track) f.liveTrack(next.track);
-    if (last?.page !== next.page || last.step !== next.step) f.liveUi({ page: next.page, heldStep: next.step });
+    if (last?.page !== next.page || last.step !== next.step || last.selected !== next.selected) {
+      f.liveUi({ page: next.page, heldStep: next.step, selectedStep: next.selected });
+    }
     for (const b of BUTTONS) {
       const was = last?.held.has(b) ?? false;
       if (was !== next.held.has(b)) f.liveHold(b, next.held.has(b));
     }
+    for (const n of last?.notes ?? []) if (!next.notes.includes(n)) this.midi(Uint8Array.of(0x8c, n, 0));
+    for (const n of next.notes) if (!last?.notes.includes(n)) this.midi(Uint8Array.of(0x9c, n, 100));
+    const lm = last?.mic;
+    if (!lm || lm.mode !== next.mic.mode || lm.level !== next.mic.level || lm.effect !== next.mic.effect) {
+      f.liveMic(next.mic);
+    }
     // the knob turns only while nothing is held (a held button shows its own screen)
-    if (!next.held.size && next.step === null && next.knob !== last?.knob) {
+    if (!next.held.size && next.step === null && next.byte !== null && next.knob !== last?.knob) {
       f.liveParam(next.track, next.byte, next.knob);
     }
     this.last = { ...next };

@@ -202,9 +202,27 @@ export function knobDoc(view: TrackView, index: number): DocParam | false | unde
   return key ? doc.knobs?.[key] : undefined;
 }
 
+/** The module (I/O) and motion tracks' four pages, in TE's app's order (`Utils.param_order`). */
+const IO_ORDER = [0, 1, 8, 9, 2, 3, 4, 5, 13, 14, 15, 16, 6, 7, 10, 11];
+/** TE's app's labels on the module track (its I/O panel): its own words, generic but for the LFO and levels. */
+const MODULE_LABELS: Readonly<Record<number, string>> = {
+  0: "p1",
+  1: "p2",
+  8: "filter",
+  9: "res",
+  2: "p5",
+  3: "p6",
+  4: "p7",
+  5: "p8",
+};
+export const MODULE_TRACK = 13;
+export const MOTION_TRACK = 15;
+
 /** The OS's label for a byte on this kind of track (before a zoon engine renames it). */
 function defaultLabel(view: TrackView, index: number): string {
   const kind = trackKind(view.track);
+  if (view.track === MOTION_TRACK) return String(IO_ORDER.indexOf(index) + 1);
+  if (view.track === MODULE_TRACK && MODULE_LABELS[index]) return MODULE_LABELS[index]!;
   if (index === P.p1 || index === P.p2) return view.plug.labels[index] || GENERIC[index]!;
   if (index >= P.attack && index <= P.release) return (kind === "drum" ? SAHD : ADSR)[index - P.attack]!;
   if (index >= P.lfoDepth && index <= P.lfoShape) return (view.track === 6 ? ARP : LFO)[index - P.lfoDepth]!;
@@ -300,9 +318,17 @@ export function trackPages(view: TrackView): PageView[] {
     case "tape":
       return [sound, mix, track];
     case "master":
-      return [sound, envelope, track];
+      return [sound, track];
     default:
-      return [];
+      if (view.track !== MODULE_TRACK && view.track !== MOTION_TRACK) return [];
+      // TE's I/O panel: the same four pages, its own titles
+      return [
+        { ...sound, title: "params" },
+        { ...envelope, title: "params 2" },
+        { ...lfo, title: "lfo" },
+        { ...mix, title: "levels" },
+        track,
+      ];
   }
 }
 

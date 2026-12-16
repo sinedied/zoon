@@ -67,6 +67,8 @@ export interface PatternTrackRecord {
 export interface PatternStep {
   /** Which of the 14 step components are set (bit n = component n). */
   components: number;
+  /** Each component's setting, by its bit (`play/components.ts` names them). */
+  settings: number[];
   /** The 18 locked parameter bytes and, per byte, whether the lock is on. */
   locks: number[];
   locked: boolean[];
@@ -174,6 +176,7 @@ export function patternStep(pattern: Uint8Array, track: number, step: number): P
   const at = PATTERN_LAYOUT.steps + (track * PATTERN_STEPS + step) * PATTERN_LAYOUT.stepRecord;
   return {
     components: readU16le(pattern, at),
+    settings: Array.from(pattern.subarray(at + 2, at + 18)),
     locks: Array.from(pattern.subarray(at + 18, at + 18 + SOUND_BYTES)),
     locked: Array.from(pattern.subarray(at + 36, at + 36 + SOUND_BYTES), (b) => b !== 0),
   };
