@@ -1,6 +1,6 @@
 # rebound: a 5 Hz sine (sub-audio rumble) into long trails, so only the loop's low cut (100 Hz) acts on it: it
-# takes ~25 dB off each round trip, so the echoes stay around -39 dBFS RMS (-12 to -17 without it, peaking at -7.5).
-# The loudest moment is the first echo's onset (-12.3 dBFS): the input's right channel starts at its peak, a step the
+# takes ~25 dB off each round trip, so the echoes stay around -35 dBFS RMS (-9 to -14 without it, peaking near -4).
+# The loudest moment is the first echo's onset (-8.8 dBFS): the input's right channel starts at its peak, a step the
 # high-pass lets through once.
 tempo 120
 steps 32
@@ -11,4 +11,4 @@ param p1 230
 param p2 128
 gain 1
 expect sound 0 32
-expect peak_below -10
+expect peak_below -7

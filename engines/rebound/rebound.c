@@ -9,9 +9,10 @@
  *              low-pass and soft clip >= x - x^3/3 bound the build-up); 255: hold, input fades out over one block
  *              (1.5 ms) and the lines copy each other bit for bit on whole frames while the echoes still play through
  *              the tone filter
- *   P2         split at 128: left narrows stereo depth (0 mono to 128 hard L/R via a - c (a - b)); right ramps tape
- *              flutter (6.5 Hz on both taps) and stereo chorus drift (the second side 1.31 x faster) to their top
- *              depths. Drift (push earlier first, then flutter and chorus) clamps to what the shortest delay leaves
+ *   P2         split at 128: left narrows stereo depth via the OP-Z 0 dB pan law (L = sat16(ea + s eb),
+ *              R = sat16(eb + s ea), s = (u + u^2)/2 from 0 at 128 to 1 at 0 mono). Right ramps tape flutter (6.5 Hz
+ *              on both taps) and stereo chorus drift (the second side 1.31 x faster) to their top depths. Drift (push
+ *              earlier first, then flutter and chorus) clamps to what the shortest delay leaves
  *   filter     the OS track filter runs on the return, and the loop's filters follow its column (25 Hz .. 20 kHz,
  *              flat at columns 30-34, bytes 118-139): left, one-pole low-pass at the OS low-pass's real -3 dB by
  *              resonance row (at Q 0.2: 6.4 kHz at byte 112, 1.4 kHz at 96, 540 Hz at 80; at Q 1: 7.9 kHz at 96,
@@ -25,8 +26,10 @@
  *
  * The flow, wet only (the OS adds dry by the FX track's byte 12):
  *   input (L + R) / 2 + B echo x fb -> low cut (v - LP(v)) -> soft clip (u - k u^3) -> line A
- *   line A tap -> loop low-pass -> out[start], and x fb -> line B
- *   line B tap -> loop low-pass -> out[other]
+ *   line A tap -> loop low-pass -> ea, and x fb -> line B
+ *   line B tap -> loop low-pass -> eb
+ *   width mix (OP-Z 0 dB pan law) -> TE return soft clip (1.5 u - 0.5 u^3, +3.52 dB small-signal, bounded at 0 dBFS)
+ *     -> x output gain -> out[start], out[other]
  *
  * Two mono int16 lines interleaved in the effect's pool (memRequest 2 MB on FX1; FX2's 256 KB pool sized in init),
  * written backwards with one guard frame after the last (copy of frame 0, refreshed once per block) so reads never
@@ -43,11 +46,10 @@
  * the start == right stereo swap). Cold per-block helpers stay out of line so renderFX keeps a single-segment fast
  * path (~200 B stack typical, 312 B worst case).
  *
- * CPU (`opz cycles`, measured on version 15's code, 44 cases): steady / max 72 / 75 at P2 128 (78 full line),
- * 78 / 102 at P2 255 (87 full line), 83 / 86 at P2 0 (89 full line); 64-74 holding, 104 in a hold fade block;
- * filter LP/HP adds 2-3 (worst real steady 90-94); worst block across all 24 FX keys and OS streams 122 (key 11,
- * knobs moving), mean 81 (budget target 150, max 200). Pool traffic: 384 accesses to 17 distinct 32-byte lines
- * (0.5 KB) per block at key 11; 0.3 KB written per block at most, 0 KB in init.
+ * CPU (`opz cycles`, measured on version 16's code, 44 cases): steady / max 80 / 83 at P2 128, 86 / 110 at P2 255,
+ * 83 / 86 at P2 0, 70-74 holding, 105 in a hold fade block. Worst block across all 24 FX keys and OS streams 122
+ * (key 11, knobs moving), mean 86 (budget target 150, max 200). Pool traffic: 384 accesses to 17 distinct 32-byte
+ * lines (0.5 KB) per block at key 11, 0.3 KB written per block at most, 0 KB in init.
  */
 #include <stddef.h>
 #include "opz_dsp.h"
@@ -364,8 +366,28 @@ _Static_assert(offsetof(Run, in) == 0 && offsetof(Run, out) == 4 && offsetof(Run
 /* Two Q15 constants in one register: hi in the high half (for mul_c15, mul_lh), lo in the low half (mul_ll). */
 static inline int32_t pack(int32_t hi, int32_t lo) { return (int32_t)(((uint32_t)hi << 16) | ((uint32_t)lo & 0xffffu)); }
 
+/* Saturated 16 x 16 -> Q15 truncated product, matching Blackfin's `Rd.L = Ra.L * Rb.L (T)`. */
+static inline int32_t mul15_t(int32_t a, int32_t b) { return opz_mul16(a, b) >> 16; }
+
+/* Saturated 16-bit add, matching Blackfin's `R0 = R0 +|+ R2 (S)`. */
+static inline int32_t add16_s(int32_t a, int32_t b)
+{
+    int32_t s = a + b;
+    return s > 32767 ? 32767 : s < -32768 ? -32768 : s;
+}
+
+/* TE's C1-smooth cubic return curve in Q15: 1.5 u - 0.5 u^3 = u + (u - u^3) / 2 (+3.52 dB small-signal, bounded at
+ * 0 dBFS, matching the OS dry bus and TE's delay). Bit-identical to the 4-instruction dual-lane Blackfin sequence. */
+static inline int32_t soft15(int32_t u)
+{
+    int32_t u2 = mul15_t(u, u);
+    int32_t u3 = mul15_t(u2, u);
+    return add16_s(u, (u - u3) >> 1);
+}
+
 /* n frames of the ping pong; A's echo on out[0], B's on out[1] (swapped after the block when start == right).
- * Packed constants in u: tf = tone | fb, lf = low cut | the soft clip's k; mc's high half: twice the cross-mix.
+ * Packed constants in u: tf = tone | fb, lf = low cut | the soft clip's k; mc's high half: opposite-side bleed s (Q15,
+ * OP-Z 0 dB pan law: L = sat16(ea + s eb), R = sat16(eb + s ea), then TE's 1.5 u - 0.5 u^3 before x g).
  * `hold`: each line gets the other's tap as it is (no input, feedback, filter or clip: the loop repeats unchanged; the
  * echoes still play through the tone); else the low cut when `cut`, and the input through its fade when `fade`.
  * The echoes round to nearest, B's feedback rounds up and A's down: whatever is left of a sound dies within a round
@@ -384,6 +406,7 @@ static inline void run_c(Run *u, int32_t n, const int16_t *lines, const int hold
     uint32_t ra = u->ra, rb = u->rb;
     int32_t ia = u->ia, ib = u->ib, ya = u->ya, yb = u->yb, yl = u->yl, g = u->g, gs = u->gs, gi = u->gi, gis = u->gis;
     int32_t tf = u->tf, lf = u->lf, mc = u->mc;
+    int32_t s = mc >> 16;
     for (int32_t i = 0; i < n; i++) {
         g += gs;
         ra += (uint32_t)ia;
@@ -392,7 +415,6 @@ static inline void run_c(Run *u, int32_t n, const int16_t *lines, const int hold
         int32_t ea = (ya + (1 << 14)) >> 15;                 /* A's echo, Q15 */
         if (hold) wp[1] = (int16_t)((ta + (1 << 14)) >> 15);
         else wp[1] = (int16_t)-((-mul_ll(ea, tf)) >> 16);
-        if (!cross) out[0] = mul_ll(ea, g);                  /* the wet signal only */
         rb += (uint32_t)ib;
         int32_t tb = tap(lines, rb, 1);
         yb += mul_c15(tf, tb - yb);
@@ -414,13 +436,13 @@ static inline void run_c(Run *u, int32_t n, const int16_t *lines, const int hold
             wp[0] = (int16_t)(saturate(v, lf) >> 16);
         }
         wp -= 2;
-        if (cross) {                                         /* each side moves towards the other by the cross-mix */
-            int32_t d = mul_lh((ea - eb) >> 1, mc) >> 16;
-            out[0] = mul_ll(ea - d, g);
-            out[1] = mul_ll(eb + d, g);
-        } else {
-            out[1] = mul_ll(eb, g);
+        int32_t ol = ea, or_ = eb;
+        if (cross) {                                         /* OP-Z 0 dB pan law: ea + s eb, eb + s ea */
+            ol = add16_s(ea, mul15_t(eb, s));
+            or_ = add16_s(eb, mul15_t(ea, s));
         }
+        out[0] = mul_ll(soft15(ol), g);                      /* wet only, through TE's 1.5 u - 0.5 u^3 */
+        out[1] = mul_ll(soft15(or_), g);
         in += 2;
         out += 2;
     }
@@ -436,9 +458,9 @@ static inline void run_c(Run *u, int32_t n, const int16_t *lines, const int hold
     u->gi = gi;
 }
 
-#if defined(__bfin__)
+#if defined(__bfin__) && !defined(REBOUND_NO_ASM)
 /* Standalone Blackfin leaf loops: zero stack spills, zero I+=M, paired loads/stores, 32-bit packed line writes.
- * Bit-identical to run_c() below (verified 0 LSB diff in bfin-elf-run across every variant and corner). */
+ * Bit-identical to run_c() above (verified 0 LSB diff against REBOUND_NO_ASM across every case and corner). */
 void rebound_same(Run *u, int32_t n, const int16_t *lines);
 void rebound_same_x(Run *u, int32_t n, const int16_t *lines);
 void rebound_adj(Run *u, int32_t n, const int16_t *lines);
@@ -477,27 +499,22 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tFP = [P5 + 44];\n" /* gs */                                                                                     \
     "\tP5 = [P5 + 40];\n" /* g */
 
-#define RB_OUT_TAIL_0                                                                                                  \
-    "\tR2 = P5;\n"                                                                                                     \
-    "\tR2 = R0.L * R2.L;\n" /* out[1] = eb * g */                                                                      \
-    "\tR1 >>>= 1;\n"                                                                                                   \
-    "\tR1 = R1 - R7;\n"                                                                                                \
-    "\tR0 = I1;\n"                                                                                                     \
-    "\tA1 = R0.H * R1.L (M), A0 = R0.H * R1.H || [P1++] = R2 || NOP;\n"                                                \
-    "\tA1 = A1 >>> 15;\n"                                                                                              \
-    "\tR2 = (A0 += A1);\n"                                                                                             \
-    "\tR7 = R7 + R2;\n"                                                                                                \
-    "\tR1 = R1 << 1 (S);\n"                                                                                            \
-    "\tR2 = R1.H * R1.H;\n"                                                                                            \
-    "\tR2 = R2.H * R1.H;\n"                                                                                            \
-    "\tR2 = R0.L * R2.H;\n"                                                                                            \
-    "\tR1 = R1 - R2;\n"                                                                                                \
-    "\tR1 >>>= 16;\n"                                                                                                  \
-    "\tR2 = B2;\n"                                                                                                     \
-    "\tR1 = PACK(R2.L, R1.L);\n"                                                                                       \
-    "2:\t[P2--] = R1;\n"
+#define RB_PAN_X                                                                                                       \
+    "\tR1 = I3;\n"                                                                                                     \
+    "\tR2.H = R0.L * R1.H, R2.L = R0.H * R1.H (T);\n"                                                                  \
+    "\tR0 = R0 +|+ R2 (S);\n"
 
-#define RB_OUT_TAIL_1                                                                                                  \
+#define RB_SOFT15_OUT                                                                                                  \
+    "\tR1.H = R0.H * R0.H, R1.L = R0.L * R0.L (T);\n"                                                                  \
+    "\tR1.H = R1.H * R0.H, R1.L = R1.L * R0.L (T);\n"                                                                  \
+    "\tR2 = R0 +|+ R1, R1 = R0 -|- R1 (ASR);\n"                                                                        \
+    "\tR0 = R0 +|+ R1 (S);\n"                                                                                          \
+    "\tR2 = P5;\n"                                                                                                     \
+    "\tR1 = R0.L * R2.L;\n"                                                                                            \
+    "\tR0 = R0.H * R2.L || [P1++] = R1 || NOP;\n"                                                                      \
+    "2:\t[P1++] = R0;\n"
+
+#define RB_OUT_TAIL(MIX)                                                                                               \
     "\tM2 = R0;\n" /* save eb */                                                                                       \
     "\tR1 >>>= 1;\n"                                                                                                   \
     "\tR1 = R1 - R7;\n"                                                                                                \
@@ -516,18 +533,15 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR1 = PACK(R2.L, R1.L);\n"                                                                                       \
     "\tR0 = B3;\n" /* ea */                                                                                            \
     "\tR2 = M2;\n" /* eb */                                                                                            \
-    "\tR0 = R0 - R2 (NS) || [P2--] = R1 || NOP;\n"                                                                     \
-    "\tR0 >>>= 1;\n"                                                                                                   \
-    "\tR1 = I3;\n" /* mc */                                                                                            \
-    "\tR0 = R0.L * R1.H;\n"                                                                                            \
-    "\tR0 >>>= 16;\n" /* d */                                                                                          \
-    "\tR1 = B3;\n"                                                                                                     \
-    "\tR1 = R1 - R0;\n" /* ea - d */                                                                                   \
-    "\tR0 = R2 + R0;\n" /* eb + d */                                                                                   \
-    "\tR2 = P5;\n"                                                                                                     \
-    "\tR1 = R1.L * R2.L;\n"                                                                                            \
-    "\tR0 = R0.L * R2.L || [P1++] = R1 || NOP;\n"                                                                      \
-    "2:\t[P1++] = R0;\n"
+    "\tR0 = PACK(R2.L, R0.L) || [P2--] = R1 || NOP;\n"                                                                 \
+    MIX                                                                                                                \
+    RB_SOFT15_OUT
+
+#define RB_HOLD_TAIL(MIX)                                                                                              \
+    "\tR1 = B3;\n" /* ea */                                                                                            \
+    "\tR0 = PACK(R0.L, R1.L);\n" /* eb | ea */                                                                         \
+    MIX                                                                                                                \
+    RB_SOFT15_OUT
 
 #define RB_INTERP_SAME                                                                                                 \
     "\tP3 = P4 + (P3 << 2);\n"                                                                                         \
@@ -556,7 +570,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
 #define RB_SAVE_RB_SAME "\t[P5 + 16] = R3;\n"
 #define RB_SAVE_RB_ADJ  "\tR1 = 0x1000 (X);\n\tR1 = R3 - R1;\n\t[P5 + 16] = R1;\n"
 
-#define RB_SAME_ASM(NAME, INTERP_AB, CROSS_A, TONEB_MAC, TAIL, SAVE_RB)                                                \
+#define RB_SAME_ASM(NAME, INTERP_AB, MIX, SAVE_RB)                                                                     \
     RB_PROLOGUE(NAME)                                                                                                  \
     "\tP3 = R1;\n"                                                                                                     \
     "\tLSETUP(1f, 2f) LC0 = P3;\n"                                                                                     \
@@ -580,10 +594,10 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR1 >>>= 16;\n"                                                                                                  \
     "\tR1 = -R1;\n"                                                                                                    \
     "\tB2 = R1;\n"                                                                                                     \
-    CROSS_A                                                                                                            \
+    "\tB3 = R0;\n"                                                                                                     \
     "\tR0 = B0;\n"                                                                                                     \
     "\tR0 = R0 - R6;\n"                                                                                                \
-    TONEB_MAC                                                                                                          \
+    "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n"                                                                      \
     "\tA1 = A1 >>> 15 || R1 = [P0++] || NOP;\n"                                                                        \
     "\tR0 = (A0 += A1) || R2 = [P0++] || NOP;\n"                                                                       \
     "\tR6 = R6 + R0;\n"                                                                                                \
@@ -595,7 +609,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR0 >>>= 15;\n"                                                                                                  \
     "\tR2 = R0.L * R4.L;\n"                                                                                            \
     "\tR1 = R1 + R2 (S);\n"                                                                                            \
-    TAIL                                                                                                               \
+    RB_OUT_TAIL(MIX)                                                                                                   \
     "\tR0 = P5;\n" /* g */                                                                                             \
     "\tP5 = [SP++];\n"                                                                                                 \
     "\t[P5 + 0] = P0;\n\t[P5 + 4] = P1;\n\t[P5 + 8] = P2;\n"                                                           \
@@ -609,7 +623,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\t.size _" NAME ", . - _" NAME "\n"                                                                               \
     "\t.text\n"
 
-#define RB_DUAL_ASM(NAME, CROSS_A, RB_ADD, FADE_INIT, FADE_STEP, FADE_SAVE, TAIL)                                      \
+#define RB_DUAL_ASM(NAME, FADE_INIT, FADE_STEP, FADE_SAVE, MIX)                                                        \
     RB_PROLOGUE(NAME)                                                                                                  \
     "\tP3 = [SP];\n"                                                                                                   \
     "\tR0 = [P3 + 16];\n\tB0 = R0;\n" /* rb */                                                                         \
@@ -642,10 +656,10 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR1 >>>= 16;\n"                                                                                                  \
     "\tR1 = -R1;\n"                                                                                                    \
     "\tB2 = R1;\n"                                                                                                     \
-    CROSS_A                                                                                                            \
+    "\tB3 = R0;\n"                                                                                                     \
     "\tR0 = B0;\n"                                                                                                     \
     "\tR1 = B1;\n"                                                                                                     \
-    RB_ADD                                                                                                             \
+    "\tR0 = R0 + R1;\n"                                                                                                \
     "\tB0 = R0;\n"                                                                                                     \
     "\tR1 = R0 >> 12;\n"                                                                                               \
     "\tP3 = R1;\n"                                                                                                     \
@@ -670,7 +684,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR0 >>>= 15;\n"                                                                                                  \
     "\tR2 = R0.L * R4.L;\n"                                                                                            \
     "\tR1 = R1 + R2 (S);\n"                                                                                            \
-    TAIL                                                                                                               \
+    RB_OUT_TAIL(MIX)                                                                                                   \
     "\tR0 = P5;\n"                                                                                                     \
     "\tP5 = [SP++];\n"                                                                                                 \
     "\t[P5 + 0] = P0;\n\t[P5 + 4] = P1;\n\t[P5 + 8] = P2;\n"                                                           \
@@ -685,7 +699,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\t.size _" NAME ", . - _" NAME "\n"                                                                               \
     "\t.text\n"
 
-#define RB_HOLD_ASM(NAME, CROSS_A, RB_ADD, HOLD_TAIL)                                                                  \
+#define RB_HOLD_ASM(NAME, MIX)                                                                                         \
     ".section .text." NAME ",\"ax\",@progbits\n"                                                                       \
     "\t.align 4\n"                                                                                                     \
     "\t.type _" NAME ", STT_FUNC\n"                                                                                    \
@@ -737,9 +751,9 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR0 = R5 + R1;\n"                                                                                                \
     "\tR0 >>>= 15;\n" /* ea */                                                                                         \
     "\tP5 = P5 + FP;\n"                                                                                                \
-    CROSS_A                                                                                                            \
+    "\tB3 = R0;\n"                                                                                                     \
     "\tR1 = I1;\n"                                                                                                     \
-    RB_ADD                                                                                                             \
+    "\tR7 = R7 + R1;\n"                                                                                                \
     "\tR0 = R7 >> 12;\n"                                                                                               \
     "\tP3 = R0;\n"                                                                                                     \
     "\tP3 = P4 + (P3 << 2);\n"                                                                                         \
@@ -762,7 +776,7 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\tR1 = I2;\n"                                                                                                     \
     "\tR0 = R6 + R1;\n"                                                                                                \
     "\tR0 >>>= 15;\n" /* eb */                                                                                         \
-    HOLD_TAIL                                                                                                          \
+    RB_HOLD_TAIL(MIX)                                                                                                  \
     "\tR0 = P5;\n"                                                                                                     \
     "\tP5 = [SP++];\n"                                                                                                 \
     "\t[P5 + 4] = P1;\n\t[P5 + 8] = P2;\n"                                                                             \
@@ -775,53 +789,38 @@ void rebound_hold_x(Run *u, int32_t n, const int16_t *lines);
     "\t.size _" NAME ", . - _" NAME "\n"                                                                               \
     "\t.text\n"
 
-#define RB_CA_0 "\tR2 = P5;\n\tR2 = R0.L * R2.L;\n"
-#define RB_CA_1 "\tB3 = R0;\n"
 #define RB_FADE_INIT "\tR0 = [P3 + 48];\n\tM0 = R0;\n\tR0 = [P3 + 52];\n\tM1 = R0;\n"
 #define RB_FADE_STEP                                                                                                   \
     "\tR0 = M0;\n\tR2 = M1;\n\tR0 = R0 + R2;\n\tM0 = R0;\n"                                                            \
     "\tA1 = R0.H * R1.L (M), A0 = R0.H * R1.H;\n\tA1 = A1 >>> 15;\n\tR1 = (A0 += A1);\n"
 #define RB_FADE_SAVE "\tR1 = M0;\n\t[P5 + 48] = R1;\n"
-#define RB_HOLD_TAIL_0 "\tR2 = P5;\n\tR0 = R0.L * R2.L;\n2:\t[P1++] = R0;\n"
-#define RB_HOLD_TAIL_1                                                                                                 \
-    "\tR2 = R0;\n\tR0 = B3;\n\tR0 = R0 - R2;\n\tR0 >>>= 1;\n\tR1 = I3;\n\tR0 = R0.L * R1.H;\n\tR0 >>>= 16;\n"          \
-    "\tR1 = B3;\n\tR1 = R1 - R0;\n\tR0 = R2 + R0;\n\tR2 = P5;\n"                                                       \
-    "\tR1 = R1.L * R2.L;\n\tR0 = R0.L * R2.L || [P1++] = R1 || NOP;\n2:\t[P1++] = R0;\n"
 
 __asm__(
-    RB_SAME_ASM("rebound_same", RB_INTERP_SAME, RB_CA_0,
-                "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H || [P1++] = R2 || NOP;\n", RB_OUT_TAIL_0, RB_SAVE_RB_SAME)
-    RB_SAME_ASM("rebound_same_x", RB_INTERP_SAME, RB_CA_1, "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n", RB_OUT_TAIL_1,
-                RB_SAVE_RB_SAME)
-    RB_SAME_ASM("rebound_adj", RB_INTERP_ADJ, RB_CA_0,
-                "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H || [P1++] = R2 || NOP;\n", RB_OUT_TAIL_0, RB_SAVE_RB_ADJ)
-    RB_SAME_ASM("rebound_adj_x", RB_INTERP_ADJ, RB_CA_1, "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n", RB_OUT_TAIL_1,
-                RB_SAVE_RB_ADJ)
-    RB_DUAL_ASM("rebound_dual", RB_CA_0, "\tR0 = R0 + R1 (NS) || [P1++] = R2 || NOP;\n", "", "", "", RB_OUT_TAIL_0)
-    RB_DUAL_ASM("rebound_dual_x", RB_CA_1, "\tR0 = R0 + R1;\n", "", "", "", RB_OUT_TAIL_1)
-    RB_DUAL_ASM("rebound_fade", RB_CA_0, "\tR0 = R0 + R1 (NS) || [P1++] = R2 || NOP;\n", RB_FADE_INIT, RB_FADE_STEP,
-                RB_FADE_SAVE, RB_OUT_TAIL_0)
-    RB_DUAL_ASM("rebound_fade_x", RB_CA_1, "\tR0 = R0 + R1;\n", RB_FADE_INIT, RB_FADE_STEP, RB_FADE_SAVE,
-                RB_OUT_TAIL_1)
-    RB_HOLD_ASM("rebound_hold", RB_CA_0, "\tR7 = R7 + R1 (NS) || [P1++] = R2 || NOP;\n", RB_HOLD_TAIL_0)
-    RB_HOLD_ASM("rebound_hold_x", RB_CA_1, "\tR7 = R7 + R1;\n", RB_HOLD_TAIL_1));
+    RB_SAME_ASM("rebound_same", RB_INTERP_SAME, "", RB_SAVE_RB_SAME)
+    RB_SAME_ASM("rebound_same_x", RB_INTERP_SAME, RB_PAN_X, RB_SAVE_RB_SAME)
+    RB_SAME_ASM("rebound_adj", RB_INTERP_ADJ, "", RB_SAVE_RB_ADJ)
+    RB_SAME_ASM("rebound_adj_x", RB_INTERP_ADJ, RB_PAN_X, RB_SAVE_RB_ADJ)
+    RB_DUAL_ASM("rebound_dual", "", "", "", "")
+    RB_DUAL_ASM("rebound_dual_x", "", "", "", RB_PAN_X)
+    RB_DUAL_ASM("rebound_fade", RB_FADE_INIT, RB_FADE_STEP, RB_FADE_SAVE, "")
+    RB_DUAL_ASM("rebound_fade_x", RB_FADE_INIT, RB_FADE_STEP, RB_FADE_SAVE, RB_PAN_X)
+    RB_HOLD_ASM("rebound_hold", "")
+    RB_HOLD_ASM("rebound_hold_x", RB_PAN_X));
 
 #undef RB_SAVE_RB_ADJ
 #undef RB_SAVE_RB_SAME
 #undef RB_INTERP_ADJ
 #undef RB_INTERP_SAME
-#undef RB_HOLD_TAIL_1
-#undef RB_HOLD_TAIL_0
 #undef RB_FADE_SAVE
 #undef RB_FADE_STEP
 #undef RB_FADE_INIT
-#undef RB_CA_1
-#undef RB_CA_0
 #undef RB_HOLD_ASM
 #undef RB_DUAL_ASM
 #undef RB_SAME_ASM
-#undef RB_OUT_TAIL_1
-#undef RB_OUT_TAIL_0
+#undef RB_HOLD_TAIL
+#undef RB_OUT_TAIL
+#undef RB_SOFT15_OUT
+#undef RB_PAN_X
 #undef RB_PROLOGUE
 #endif
 
@@ -835,7 +834,7 @@ static __attribute__((noinline)) void segment(Run *u, int32_t n, int32_t flags)
 {
     const int16_t *lines = u->line;
     int cross = (flags & SEG_CROSS) != 0;
-#if defined(__bfin__)
+#if defined(__bfin__) && !defined(REBOUND_NO_ASM)
     if (flags & SEG_HOLD) {
         if (cross) rebound_hold_x(u, n, lines);
         else rebound_hold(u, n, lines);
@@ -991,10 +990,14 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t sa = s->delay[0] == ta_t ? 0 : glide(&s->delay[0], ta_t);
     int32_t sb = s->delay[1] == tb_t ? 0 : glide(&s->delay[1], tb_t);
 
-    /* ---- P2, bipolar: left of the centre the stereo depth, right of it the modulation ---- */
+    /* ---- P2, bipolar: left of the centre the stereo depth (OP-Z 0 dB pan law), right of it the modulation ---- */
     fract32 bp = opz_param_bipolar(params[OPZ_P_P2]);
-    int32_t cross = bp < 0 ? opz_abs_q31(bp) >> 17 : 0;      /* Q15: 0.5 at 0, both echoes in the middle */
-    if (cross < 96) cross = 0;                               /* the centre (the smoothed word's last steps) */
+    int32_t cross = 0;                                       /* Q15 opposite-side bleed: 0 at 128, 0.375 at 64, 1 at 0 */
+    if (bp < 0) {
+        fract32 bu = opz_abs_q31(bp);
+        cross = ((bu >> 1) + (opz_mul_q31(bu, bu) >> 1)) >> 16;
+    }
+    if (cross < 192) cross = 0;                              /* the centre (the smoothed word's last steps) */
     fract32 m = bp > 0x00800000 ? bp : 0;
 
     /* the LFO on pan (the OS pins it to PAN_CENTRE on FX1/FX2: only the LFO moves it, both ways) moves both taps: later
@@ -1066,7 +1069,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     u.gis = (ig_to - ig) * 1024;
     u.tf = pack(tone_lc[0] >> 16, fb);
     u.lf = pack(tone_lc[1] >> 16, k);
-    u.mc = pack(2 * cross, 0);
+    u.mc = pack(cross, 0);
     u.line = s->line;
 
     int32_t flags = (frozen ? SEG_HOLD : 0) | (cross ? SEG_CROSS : 0) | (fade ? SEG_FADE : 0) | (low_on ? SEG_CUT : 0);

@@ -17,7 +17,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | Engine | Kind | Status | CPU |
 |---|---|---|---|
 | `supasaw` | synth | released | 126 per voice, 142 driven |
-| `rebound` | fx | released | 72–83 steady by P2 (78–89 full line, 64–74 holding), worst block 122 (key 11, knobs moving) |
+| `rebound` | fx | released | 80–86 steady by P2 (70–74 holding), worst block 122 (key 11, knobs moving) |
 | `tonic` | drum | in development | |
 | `gater` | tape fx | released | 31 steady (20 resting closed), worst block 70 (P1 and P2 at random, the keys changing); the fastest tremolo at 400 BPM 96, worst block 105 |
 | `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
