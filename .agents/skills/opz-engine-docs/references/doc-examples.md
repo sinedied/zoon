@@ -24,7 +24,7 @@ Read before drafting a doc. The user's own cuts, then accepted docs to copy the 
 - **summary**: "808-style kit, with long booms and reversed kicks." → "Legendary drum machine, with some extra booming."; every leading "A …", "An …" lost its article; "The TB-303 acid line after Open303, with Devil Fish touches: diode-ladder filter, accent sweep, slide, four distortions." → "Classic acid line with a built-in distortion pedal."; Elektron, Dimension D and Juno were cut too.
 - **names**: linger → release, mods → mantra, smaller/larger → lower/higher; zones trails/runaway → feedback/infinite, vowel sweep → sweep, + random pick → + random.
 - **knobs**: ph3's filter and resonance rows (303 trivia with Hz ranges) were deleted.
-- **keys**: otoh's map kept three sentences: "Black keys play the sound on their left, accented. Octave up: congas, claves and maracas. Octave down: a chromatic boom." A key map that names its octave pages may take one more.
+- **keys**: otoh's map gives each octave page its own sentence, named plainly ("twice:" → "Two octaves up:"): "Black keys play the sound on their left, accented. Octave up: congas, claves, maracas. Two octaves up: humanized kit. Octave down: a chromatic boom."
 
 Still too long (not accepted): "Trance gate for the tape track: the tracks pass until its 16-step sequence plays holds, retrigs, silences or ratchets." (summary); "The sweep's speed, 0.05 → 10 Hz; each key scales it, from ×¼ (jet flanger) to ×4 (vibratos)." (P1).
 

@@ -28,7 +28,7 @@ Rules:
 
 - **summary**: one evocative line, no leading article, not a feature list ("Singing monk transcending time and space."). At most one well-known lineage, only here ("JP-8000-style supersaw…").
 - **type**: two to four lowercase words with character, not a category: "astral formants", "elastic void reverb".
-- **Texts**: a noun phrase or one short sentence, two at most (a key map naming its octave pages: three): "Filter envelope depth.", "Voice release time."
+- **Texts**: a noun phrase or one short sentence, two at most (a key map: one sentence per octave page it names, plus one): "Filter envelope depth.", "Voice release time."
 - **Never** units or ranges (Hz, ms, cents, octaves), brands or models, how it's built, or trivia ("A change glides.", "Replaces the track filter."). A knob value (0, 128, 255) only where something happens there.
 - **Knobs**: only those that work differently from the OS's; a knob that does what TE's does gets no row.
 - **Names**, of knobs and zones: plain words ("release", not "linger"; "infinite", not "runaway").
