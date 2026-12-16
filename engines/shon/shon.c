@@ -111,10 +111,11 @@
  * above 8 kHz -40 dB of the total against -8 at filter 90 and resonance 230, -73 against -57 at filter 40; its
  * inharmonic (aliased) energy -23 against -8, the high-pass's -21 against -1 (version 14's clamp folded back); its DC
  * -50 dB or less but at filter 40 and resonance 150, -31 (version 14's -13). A lead voice at level 200 peaks about -11
- * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 16 is 20,652 bytes, 10,412 over its 10 KB slot (the
- * voice loop in 8 variants, by the filter's side and the drive; the PolyBLEP in 4; hard sync 2 KB): a size pass is due
- * before its next build for an OP-Z (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot
- * 0`).
+ * dBFS; the loudest voices in the scenarios about -6 dBFS. It is 19,632 bytes (and 336 of .bss), 9,728 over its 10 KB
+ * slot (the voice loop in 6 variants: the low-pass's and the high-pass's with and without the drive's pass, the map's
+ * jumps and the flat zone each one reading the drive's shift; the PolyBLEP in 4, 4 KB; hard sync 1.8 KB; code run on a
+ * change or once built for size): too big for an OP-Z for now (`opz crashcheck` and `opz cycles` measure it linked for
+ * slot 0 meanwhile, `--slot 0`).
  *
  * CPU (`opz cycles`, measured on version 16's code; per sample per voice): 125 in the costliest case, 144 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
@@ -315,7 +316,9 @@ static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo 
 /* A zone's position (its span's reciprocal times the distance in), 0 .. 1 Q31. */
 static inline fract32 zone_t(uint32_t tu) { return tu > 0x7fffffffu ? OPZ_ONE : (fract32)tu; }
 
-uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
+#define COLD __attribute__((cold, optimize("Os")))   /* code run on a change or once: built for size */
+
+COLD uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version;
     s_cb = cb;
@@ -323,7 +326,7 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     return 1;
 }
 
-void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
+COLD void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 {
     (void)arg2; (void)mem; (void)scratch;
     State *s = state;
@@ -337,7 +340,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
 
 /* A new note (never on legato). Each store leaves a state render can use; the note's states are reset by render on
  * its first block, from `fresh`, stored last. */
-void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
+COLD void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 {
     (void)note; (void)params;
     State *s = state;
@@ -349,7 +352,7 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
     s->fresh = 1;
 }
 
-void onNoteOff(int note, void *state)
+COLD void onNoteOff(int note, void *state)
 {
     (void)note; (void)state;
 }
@@ -904,6 +907,7 @@ typedef struct Out {
     fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step */
     fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 at the first sub-block's middle */
     fract32 ev[SUBS + 1];       /* the envelope x the gain at the sub-blocks' edges */
+    int sh;                     /* the mix's shift to the filter's scale: 1, or 0 after the drive's pass */
 } Out;
 
 /*
@@ -929,7 +933,7 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
         int32_t glr = (int32_t)(((uint32_t)gl & 0xffff0000u) | ((uint32_t)gr >> 16));
         int32_t cc = (int32_t)(((uint32_t)kl & 0xffff0000u) | ((uint32_t)cq >> 16));
         for (int i = 0; i < SUBN; i++) {
-            fract32 y, xin = drv ? *x++ : *x++ >> 1;   /* the drive's pass leaves it at the filter's scale */
+            fract32 y, xin = drv == 2 ? *x++ >> o->sh : drv ? *x++ : *x++ >> 1;   /* drv 1: at the filter's scale */
             if (fwd == 2) {
                 y = xin;
             } else {
@@ -963,7 +967,7 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
         kl += o->dkl;
         cq += o->dcq;
     }
-    if (fwd == 2) s1 = s2 = drv ? s_x[OPZ_BLOCK_FRAMES - 1] : s_x[OPZ_BLOCK_FRAMES - 1] >> 1;
+    if (fwd == 2) s1 = s2 = s_x[OPZ_BLOCK_FRAMES - 1] >> o->sh;
     s->s1 = s1;
     s->s2 = s2;
 }
@@ -1004,10 +1008,9 @@ __attribute__((noinline)) static void drive_lp(State *s, int32_t dr, fract32 db)
 __attribute__((noinline)) static void drive_hp(State *s, int32_t dr, fract32 db) { drive_curve(s, dr, db, 0); }
 
 /* Each variant out of line: inlined in render, its register allocation moved with render's other code (5 a sample). */
-__attribute__((noinline)) static void vb00(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 0, 0); }
-__attribute__((noinline)) static void vb01(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 0, 1); }
-__attribute__((noinline)) static void vb20(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 2, 0); }
-__attribute__((noinline)) static void vb21(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 2, 1); }
+/* drv 2, the drive's shift read per block: the map's jumps and the flat zone (their budget's room), one variant each */
+__attribute__((noinline)) static void vb0(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 0, 2); }
+__attribute__((noinline)) static void vb2(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 2, 2); }
 __attribute__((noinline)) static void vb30(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 3, 0); }
 __attribute__((noinline)) static void vb31(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 3, 1); }
 
@@ -1021,7 +1024,7 @@ static inline fract32 slew(fract32 cur, fract32 tgt)
 
 /* The mix's make-up as the sub and the noise (x, their gains' sum) come in: a quarter / (a quarter + x / 2), so a full
  * sub adds weight without pushing a voice's peak far past TE's (half the extra peak taken back). */
-static fract32 makeup(fract32 x)
+__attribute__((noinline)) COLD static fract32 makeup(fract32 x)
 {
     if (x <= 0) return OPZ_ONE;
     return opz_shl_q31((fract32)opz_div_one_by((uint32_t)(QUARTER + (x >> 1)) >> 16), 13);
@@ -1038,7 +1041,7 @@ static fract32 makeup_near(fract32 c, fract32 x)
 
 /* Step 4's P1 (render's comment): the saws' gains, psi's offset, sync's ratio, the detune, the pulse's make-up input.
  * Out of line (inlined, its live values cost the voice loop's registers 4 cycles a sample), cached per voice. */
-__attribute__((noinline)) static void p1_wave(Wave *w, int32_t u1, fract32 wm)
+__attribute__((noinline)) COLD static void p1_wave(Wave *w, int32_t u1, fract32 wm)
 {
     w->xp = w->dfr = 0;
     w->width = 0x80000000u;
@@ -1500,17 +1503,17 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         s->drv = 1;
         if (fwd == 3) drive_hp(s, dr, b >> 6);
         else drive_lp(s, dr, b >> 6);
-        if (fwd == 2) vb21(out, s, &o);
-        else if (fwd == 1) voice_block(out, s, &o, 1, 1);
+        o.sh = 0;
+        if (fwd == 1) voice_block(out, s, &o, 1, 1);
         else if (fwd == 3) vb31(out, s, &o);
-        else vb01(out, s, &o);
     } else {
         s->drv = 0;
-        if (fwd == 2) vb20(out, s, &o);
-        else if (fwd == 1) voice_block(out, s, &o, 1, 0);
+        o.sh = 1;
+        if (fwd == 1) voice_block(out, s, &o, 1, 0);
         else if (fwd == 3) vb30(out, s, &o);
-        else vb00(out, s, &o);
     }
+    if (fwd == 2) vb2(out, s, &o);
+    else if (fwd == 0) vb0(out, s, &o);
     OPZ_ADSR_LEVEL(env) = lend;
 }
 
