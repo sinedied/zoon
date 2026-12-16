@@ -365,7 +365,16 @@ static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo 
 /* A zone's position (its span's reciprocal times the distance in), 0 .. 1 Q31. */
 static inline fract32 zone_t(uint32_t tu) { return tu > 0x7fffffffu ? OPZ_ONE : (fract32)tu; }
 
-#define COLD __attribute__((cold, optimize("Os")))   /* code run on a change or once: built for size */
+/* GCC's build hints (the lab's clang build ignores them): SMALL built for size, NOCLONE one copy whatever its callers
+ * pass, COLD code run on a change or once, built for size. */
+#if defined(__clang__)
+#define SMALL
+#define NOCLONE
+#else
+#define SMALL __attribute__((optimize("Os")))
+#define NOCLONE __attribute__((noclone))
+#endif
+#define COLD __attribute__((cold)) SMALL
 
 COLD uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
@@ -693,7 +702,7 @@ static inline fract32 bs_half(int32_t v, fract32 v2)
  * at its own block's gain and pitch. Below INC4 the 4-point PolyBLEP. One function for every case (phi's with or
  * without the subs, psi's), the choices made at run time: one copy of its code.
  */
-__attribute__((noinline, noclone)) static uint32_t saw_blep(uint32_t p, uint32_t inc, uint32_t recip, fract32 h0,
+__attribute__((noinline)) NOCLONE static uint32_t saw_blep(uint32_t p, uint32_t inc, uint32_t recip, fract32 h0,
                                                             fract32 dh, const Mix *mx, uint32_t cnt, const int sub)
 {
     int four = inc < INC4 && opz_tweak(OPZ_TWEAK_BLEP4);
@@ -1082,8 +1091,7 @@ __attribute__((noinline)) COLD static void p1_wave(Wave *w, int32_t u1, fract32 
 }
 
 /* Built for size: its per-block code runs once a block, the per-sample passes it calls are built for speed. */
-__attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
-                                             const uint32_t *params, ADSR *env)
+SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const uint32_t *params, ADSR *env)
 {
     State *s = state;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
