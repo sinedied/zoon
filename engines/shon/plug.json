@@ -1,7 +1,7 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-style synth, with a filter that screams.",
+  "summary": "Polished gem for gentle basses and singing chords, with a filter that screams.",
   "memoryslot": 12,
   "engine_version": 20,
   "plug": {
@@ -14,7 +14,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "trusty analog workhorse",
+    "type": "shiny analog moves",
     "p1": {
       "text": "From hard sync and detuned saws to saw and pulse mixed, then the pulse alone.",
       "zones": [
