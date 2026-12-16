@@ -49,7 +49,8 @@ settings/plugs.json first to know which plug is which. A held step's locked valu
 Status lines go to stderr. One StateSync client at a time: close TE's app and the live screen first. A run started
 within ~6 s of the last one waits for the OP-Z to end that session (it sends its state only to a new client).
 
-SAFETY: read only. StateSync gets the hello ($00), the bank-part acks ($0B) and requests for the bank again ($08);
+SAFETY: read only. StateSync gets the hello ($00), the bank-part acks ($0B), requests for the bank again ($08), one
+request for the sampler's waveform picture ($15) and its parts' acks ($17);
 the file service reads settings/plugs.json and settings/slotConfiguration.json. Nothing that writes is ever sent.
 
 exit: 0 done, 1 failed, 2 usage`;
