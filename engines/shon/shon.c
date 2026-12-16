@@ -115,18 +115,20 @@
  * -50 dB or less but at filter 40 and resonance 150, -31 (version 14's -13). A lead voice at level 200 peaks about -11
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7). It is
- * 11,712 bytes (and 340 of .bss), 1,812 over its 10 KB slot (the voice loop in 4 variants: the low-pass's, the
- * high-pass's, the map's jumps and the flat zone, the mix at the filter's scale from the drive's pass or a pass of its
- * own; the PolyBLEP in one function; render's per-block code and the code run on a change built for size): too big
- * for an OP-Z for now (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile, `--slot 0`).
+ * 11,392 bytes (and 340 of .bss), 1,492 over its 10 KB slot (the voice loop in 3 variants: the low-pass's, the
+ * high-pass's with the map's jumps blended in it and the flat zone's, the mix at the filter's scale from the drive's
+ * pass or a pass of its own; the PolyBLEP in one function; render's per-block code and the code run on a change built
+ * for size): too big for an OP-Z for now (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
+ * `--slot 0`).
  *
  * CPU (`opz cycles`, measured on version 17's code; per sample per voice): 119 in the costliest case, 132 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
- * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 167), at 200 146 (166); with
- * the attack at 255 (x8) 161 (181) and 157 (177); in the flat zone, driven, 127 (146). P1 forced to hard sync (0),
- * driven: 161 (181) and 157 (177); to the widest detune (36), driven: 161 (181) and 157 (177); sustain's LFO on the
- * wave at full depth and its fastest rate, driven: on the sync 163 (181) and 159 (177), the detune 159 (177), saw and
- * pulse 164 (181) and 160 (177). The worst block is a chord just under the partials: so they start at 5 kHz, not 5.5 (2
+ * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 167), at 200 152 (172); with
+ * the attack at 255 (x8) 161 (181) and 163 (183); in the flat zone, driven, 127 (146). P1 forced to hard sync (0),
+ * driven: 161 (181) and 163 (183); to the widest detune (36), driven: 161 (181) and 163 (183); sustain's LFO on the
+ * wave at full depth and its fastest rate, driven: on the sync 163 (181) and 165 (183), the detune 165 (183), saw and
+ * pulse 164 (181) and 166 (184). The map's jumps blended in the high-pass's variant: 6 a sample more there, 320
+ * bytes less. The worst block is a chord just under the partials: so they start at 5 kHz, not 5.5 (2
  * more a sample there with the 4-point PolyBLEP's code in). The drive's pass costs 14 a sample before the low-pass (its
  * DC blocker moved every second sample), 10 before the high-pass. The voice loop's variants out of line (each one's
  * registers then its own: inlined, render's other code moved them by up to 5 a sample), the mix halved before them in
@@ -885,7 +887,7 @@ typedef struct Out {
     fract32 g, dg;              /* G at the first sub-block's middle, its step */
     fract32 kl, dkl;            /* the diodes' output into the loop: k knee nf (Q15 in the high half) */
     fract32 cq, dcq;            /* their input scale 1 / knee / 256 */
-    fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step */
+    fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step; else 0 */
     fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 at the first sub-block's middle */
     fract32 ev[SUBS + 1];       /* the envelope x the gain at the sub-blocks' edges */
 } Out;
@@ -899,8 +901,9 @@ typedef struct Out {
  * as it rings, and self-oscillation stays bounded. Then the envelope's gain (the VCA, ramping across each sub-block, 32
  * x 32) and the output gains (16 bits, left and right in one register's halves). G, the diodes' two scales packed in
  * one register's halves, all at 16 x 16 (one instruction each). fwd: 1 the low-pass (stage 2), 3 the high-pass (12 dB,
- * u - 2 y1 + y2), 0 both blended by w (a jump across the map), 2 the flat zone (the input alone: the states left as an
- * open low-pass's, its input).
+ * u - 2 y1 + y2) blended towards the low-pass by w (0 but on a jump across the map, fwd 0: w ramps from one side to
+ * the other; with w 0 the high-pass's own bits), 2 the flat zone (the input alone: the states left as an open
+ * low-pass's, its input).
  */
 __attribute__((always_inline)) static inline void voice_block(fract32 *out, State *s, const Out *o, const int fwd)
 {
@@ -928,7 +931,7 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
                     y = y2;
                 } else {
                     fract32 h = opz_add_q31(opz_sub_q31(u, y1), opz_sub_q31(y2, y1));
-                    y = fwd == 3 ? h : h + mul_hi(y2 - h, w);
+                    y = h + mul_hi(y2 - h, w);
                 }
             }
             fract32 v = opz_shl_q31(mul32a(e, y), 6);
@@ -940,7 +943,7 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
         e = o->ev[j + 1];
         gl += o->dl8;
         gr += o->dr8;
-        if (fwd == 0) w += o->dw;
+        w += o->dw;
         gq += o->dg;
         kl += o->dkl;
         cq += o->dcq;
@@ -991,10 +994,10 @@ __attribute__((noinline)) static void clean_shift(void)
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) s_x[i] >>= 1;
 }
 
-/* Each variant out of line (render is built for size): the low-pass, the high-pass, the map's jumps, the flat zone. */
+/* Each variant out of line (render is built for size): the low-pass, the high-pass (and the map's jumps), the flat
+ * zone. */
 __attribute__((noinline)) static void vb1(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 1); }
 __attribute__((noinline)) static void vb3(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 3); }
-__attribute__((noinline)) static void vb0(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 0); }
 __attribute__((noinline)) static void vb2(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 2); }
 
 /* ---- render --------------------------------------------------------------------------------------------------- */
@@ -1330,8 +1333,8 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
         o.dkl = (l1 - l0) >> 3;
         o.kl = l0 + (o.dkl >> 1);
     }
-    o.dw = side0 == 1 ? -(OPZ_ONE >> 3) : OPZ_ONE >> 3;
-    o.w = (side0 == 1 ? OPZ_ONE : 0) + (o.dw >> 1);
+    o.dw = fwd ? 0 : side0 == 1 ? -(OPZ_ONE >> 3) : OPZ_ONE >> 3;
+    o.w = (fwd ? 0 : side0 == 1 ? OPZ_ONE : 0) + (o.dw >> 1);
 
     /* 8. After the filter: pan's balance and on the bass track the OS's make-up as the low-pass closes, x (1 + 3 b), b
      * = 4 max(0, 1/4 - f) (here over 4), fading out as the resonance rises (1 - x): a self-oscillating filter would go
@@ -1459,9 +1462,8 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
         clean_shift();
     }
     if (fwd == 1) vb1(out, s, &o);
-    else if (fwd == 3) vb3(out, s, &o);
     else if (fwd == 2) vb2(out, s, &o);
-    else vb0(out, s, &o);
+    else vb3(out, s, &o);   /* the high-pass's, a jump across the map blended in it */
     OPZ_ADSR_LEVEL(env) = lend;
 }
 
