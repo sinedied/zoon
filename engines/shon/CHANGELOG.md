@@ -1,5 +1,6 @@
 # shön changelog
 
+- **19**: fits its 10 KB slot at last (9.8 KB), every feature kept, the same sound to the bit: one filter loop for the whole map, in assembly; hard sync sample by sample; the envelope's levels computed once a block.
 - **18**: the filter's resonance scale computed instead of read from a table, 156 bytes less; the same sound (its self-oscillation's phase drifts within a rounding).
 - **17**: 40 % smaller (19.6 KB to 11.7 KB) and a little lighter on the CPU, the same sound: the saws' edges band-limited in one pass whose corrections carry into the next block, the divisions done by the OP-Z's hardware divider, the control maths at 16 bits. Loudness within 0.04 dB of version 16 in every scenario, the aliasing the same.
 - **16**: a warmer drive. The attack knob's upper half now drives the filter's input instead of clipping after it: a soft curve (no hard edge, a little asymmetric for its even harmonics, `drive_asym`) with the resonance's diodes driven as hard, so the filter rounds what the drive adds and the resonance distorts as it rings (a little less prominent over the hotter input). Far less fizz: above 8 kHz 30 dB less at full drive and high resonance, a third of the aliasing; no grit on quiet notes. The high-pass side the same curve instead of a hard clamp. The level stays within 3 dB of the clean one across the knob.

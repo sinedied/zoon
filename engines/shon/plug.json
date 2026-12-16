@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-style synth, with a filter that screams.",
   "memoryslot": 12,
-  "engine_version": 18,
+  "engine_version": 19,
   "plug": {
     "id": 62913,
-    "version": 18,
+    "version": 19,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,

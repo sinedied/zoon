@@ -72,28 +72,28 @@
  * side below 2.07 kHz (the 4-point B-spline's: `blep4`), on one each side above it; the subs, squares that only move at
  * the main saw's wraps, are filled in there between them, their steps band-limited with the saw's; the corrections past
  * the block's end carried into the next block's first two samples. The pulse is a saw minus another a width ahead: its
- * two edges are the two saws' wraps. Hard sync: the second saw (the slave) in segments up to each of the main saw's
- * wraps, restarted there, its edges (its wraps and its restarts, whose step is the fraction of its cycle it had
- * reached) band-limited over two samples; the slave capped at 2.7 kHz, the cap falling
- * to the note from 750 Hz, no sync from 1.4 kHz (where the two saws play in unison, as at P1 24): it costs as the
- * pulse's two saws do. The detune: the main saw down by half of it, the second up by half, the second's offset left
- * free (any pull towards it locks them), through the fade after it. From 5 kHz the saws and subs play their partials
- * below Nyquist from the host's sine table instead (a cost that no longer grows with the pitch). The noise: one draw
- * for two samples (held: the zero at Nyquist the two draws' sum gave, its spectrum within 0.1 dB of it). The pitch,
- * vibrato included, is held for the block at its middle; P1's gains and the width ramp across it (P1's wave computed
- * out of line, kept per voice until P1 or sustain's LFO on it moves), the sub and noise gains by a bounded step (no
- * click on a step lock), the mix taken down by half their peak and the pulse's under the saw as they come in. Then per
- * sample: the filter (its G for the filter's envelope at the block's end, stepped per sub-block; the flat zone skips
- * it), the envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and
- * the output gains. Level, pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor
- * pan), all after the filter: its diodes see the oscillators' mix alone, and a ringing or self-oscillating filter falls
- * silent with the envelope. The filter at 44.1 kHz: its feedback from the integrators' states (s1 - s2) rather than a
- * sample late, so the loop self-oscillates at k = 2 on every row up to 21 kHz with no zero-delay solve (a solved loop
- * cost 15 more a sample, a sample late it stopped resonating above 7 kHz), G fitted per third octave so it does at the
- * cutoff, the diodes' knee per row so the self-oscillation is as loud on every row. CPU: 32 x 16 and 16 x 16 multiplies
- * in one to three Blackfin instructions where 16 bits of one operand are enough (the stages, the diodes, the drive, and
- * per block the gains, depths and coefficients), the diodes' two scales in one register's halves, 32 x 32 for the VCA's
- * gain (its range wide), the envelope's coefficients and the detune's pitch; the divisions by the Blackfin's DIVQ.
+ * two edges are the two saws' wraps. Hard sync: the second saw (the slave) restarted at each of the main saw's wraps,
+ * sample by sample, its edges (its wraps and its restarts, whose step is the fraction of its cycle it had reached)
+ * band-limited over two samples; the slave capped at 2.7 kHz, the cap falling to the note from 750 Hz, no sync from 1.4
+ * kHz (where the two saws play in unison, as at P1 24): it costs as the pulse's two saws do. The detune: the main saw
+ * down by half of it, the second up by half, the second's offset left free (any pull towards it locks them), through
+ * the fade after it. From 5 kHz the saws and subs play their partials below Nyquist from the host's sine table instead
+ * (a cost that no longer grows with the pitch). The noise: one draw for two samples (held: the zero at Nyquist the two
+ * draws' sum gave, its spectrum within 0.1 dB of it). The pitch, vibrato included, is held for the block at its middle;
+ * P1's gains and the width ramp across it (P1's wave computed out of line, kept per voice until P1 or sustain's LFO on
+ * it moves), the sub and noise gains by a bounded step (no click on a step lock), the mix taken down by half their peak
+ * and the pulse's under the saw as they come in. Then per sample: the filter (its G for the filter's envelope at the
+ * block's end, stepped per sub-block; one loop for every side, the flat zone the high-pass at its open end), the
+ * envelope's gain (stepped per 8-sample sub-block as the host steps it, ramped within) and the output gains. Level,
+ * pan, velocity and the track's gain as on TE's engines (the OS applies neither level nor pan), all after the filter:
+ * its diodes see the oscillators' mix alone, and a ringing or self-oscillating filter falls silent with the envelope.
+ * The filter at 44.1 kHz: its feedback from the integrators' states (s1 - s2) rather than a sample late, so the loop
+ * self-oscillates at k = 2 on every row up to 21 kHz with no zero-delay solve (a solved loop cost 15 more a sample, a
+ * sample late it stopped resonating above 7 kHz), G fitted per third octave so it does at the cutoff, the diodes' knee
+ * per row so the self-oscillation is as loud on every row. CPU: 32 x 16 and 16 x 16 multiplies in one to three Blackfin
+ * instructions where 16 bits of one operand are enough (the stages, the diodes, the drive, and per block the gains,
+ * depths and coefficients), the diodes' two scales in one register's halves, 32 x 32 for the VCA's gain (its range
+ * wide), the envelope's coefficients and the detune's pitch; the divisions by the Blackfin's DIVQ.
  *
  * Measured: P1's saw and pulse mix in phase (the pulse falls with the saw), so 96 is its own timbre, not a crossfade;
  * the loudness across the knob is the SH-101's (the saw; the sync within 0.4 dB of it, the detune within 1 dB, its
@@ -115,33 +115,30 @@
  * -50 dB or less but at filter 40 and resonance 150, -31 (version 14's -13). A lead voice at level 200 peaks about -11
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7). It is
- * 11,236 bytes (and 340 of .bss), 1,336 over its 10 KB slot (the voice loop in 3 variants: the low-pass's, the
- * high-pass's with the map's jumps blended in it and the flat zone's, the mix at the filter's scale from the drive's
- * pass or a pass of its own; the PolyBLEP in one function; render's per-block code and the code run on a change built
- * for size): too big for an OP-Z for now (`opz crashcheck` and `opz cycles` measure it linked for slot 0 meanwhile,
- * `--slot 0`).
+ * 9,820 bytes (and 340 of .bss): 10,048 of its 10 KB slot's 10,240, 192 free (one voice loop for the whole map, the
+ * mix at the filter's scale from the drive's pass or a pass of its own; the PolyBLEP in one function; render's
+ * per-block code and the code run on a change built for size).
  *
- * CPU (`opz cycles`, measured on version 17's code; per sample per voice): 119 in the costliest case, 132 in the worst
+ * CPU (`opz cycles`, measured on version 19's code; per sample per voice): 139 in the costliest case, 152 in the worst
  * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
- * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 167), at 200 152 (172); with
- * the attack at 255 (x8) 161 (181) and 163 (183); in the flat zone, driven, 127 (146). P1 forced to hard sync (0),
- * driven: 161 (181) and 163 (183); to the widest detune (36), driven: 161 (181) and 163 (183); sustain's LFO on the
- * wave at full depth and its fastest rate, driven: on the sync 163 (181) and 165 (183), the detune 165 (183), saw and
- * pulse 164 (181) and 166 (184). The map's jumps blended in the high-pass's variant: 6 a sample more there, 320
- * bytes less. The worst block is a chord just under the partials: so they start at 5 kHz, not 5.5 (2
+ * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 162), at 200 147 (162); with
+ * the attack at 255 (x8) 161 (176) and 158 (173); in the flat zone, driven, 157 (172). P1 forced to hard sync (0),
+ * driven: 163 (184) and 159 (180); to the widest detune (36), driven: 158 (176) and 154 (172); sustain's LFO on the
+ * wave at full depth and its fastest rate, driven: on the sync 165 (185) and 161 (181), the detune 156 (172), saw and
+ * pulse 161 (177) and 157 (173). The worst block is a chord just under the partials: so they start at 5 kHz, not 5.5 (2
  * more a sample there with the 4-point PolyBLEP's code in). The drive's pass costs 14 a sample before the low-pass (its
- * DC blocker moved every second sample), 10 before the high-pass. The voice loop's variants out of line (each one's
- * registers then its own: inlined, render's other code moved them by up to 5 a sample), the mix halved before them in
- * a pass of its own when the drive is off (one variant for both: 1 KB less). The saws read their phases biased once
- * per pass, a 16 x 16 multiply each. The noise's loop takes two samples a turn on one draw (4.4 a sample less than a
- * draw each), its gain held for the block (its slew moves it a few % a block) and packed with its coefficient in one
+ * DC blocker moved every second sample), 10 before the high-pass. The voice loop in assembly, 7.6 a sample under GCC's
+ * build of its C (SHON_NO_ASM, the same bits): one loop for the low-pass, the high-pass, the map's jumps and the flat
+ * zone (which costs the filter's 30 a sample since), the mix halved before it in a pass of its own when the drive is
+ * off. Hard sync sample by sample, its edges on the few samples that wrap. The saws read their phases biased once per
+ * pass, a 16 x 16 multiply each. The noise's loop takes two samples a turn on one draw (4.4 a sample less than a draw
+ * each), its gain held for the block (its slew moves it a few % a block) and packed with its coefficient in one
  * register, 6 less. P1's wave inlined in render cost the voice loop 4 a sample (its registers), out of line every block
  * 1.4: cached per voice. The mix's make-up, the resonance's trim and the saws' reciprocals divided every block by the
  * Blackfin's DIVQ (15 bits): cheaper than the reciprocal's Newton steps and their caches. Render's per-block code built
  * for size cost 4 a sample, the division gave 3 back (with -Os the helpers it calls forced inline: called, mul_hi cost
- * 9). The drift and the jitter refresh the pitch every 8 blocks (the jitter
- * every block cost 3.5 a sample). A note's first block runs the envelope's steps once (its levels, then its gain once
- * the trim is known). The filter costs about 35 a sample over the flat zone.
+ * 9). The drift and the jitter refresh the pitch every 8 blocks (the jitter every block cost 3.5 a sample). The
+ * envelope's levels once a block, the gain applied after them.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -238,7 +235,6 @@ typedef struct Lfo {
 static Lfo s_lfo[4];
 static uint32_t s_sh_seed = 0x2545f491u;
 static uint32_t s_seeds;                /* each voice's noise starts elsewhere (the same seed, chords: one noise) */
-static const uint16_t k_sync[8] = { 256, 128, 64, 32, 16, 8, 4, 2 };
 
 /* Scratch for one render call: the oscillator's block, a sample late (s_x[0] the last block's last sample, which the
  * 4-point PolyBLEP may still correct; SX the block itself). Shared by every voice: the OS renders them one after the
@@ -261,11 +257,16 @@ static inline fract32 mul16(int32_t a, int32_t b)
 
 /* (d * (c >> 16)) >> 15: a 32-bit d times c's high half, a dual multiply and two more instructions on the Blackfin
  * where GCC's 32 x 32 takes six (ph3's; the same bits as the C, checked in bfin-elf-run on 200,000 random pairs of
- * either sign). */
+ * either sign). A constant c is loaded as its high half alone: a 16-bit immediate instead of a 32-bit one. */
 static __attribute__((always_inline)) inline int32_t mul_hi(int32_t d, int32_t c)
 {
 #if defined(__bfin__)
     int32_t r;
+    if (__builtin_constant_p(c)) {
+        __asm__("A1 = %h2 * %h1 (M), A0 = %h2 * %d1;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
+                : "=d"(r) : "d"(d), "d"(c >> 16) : "A0", "A1");
+        return r;
+    }
     __asm__("A1 = %d2 * %h1 (M), A0 = %d2 * %d1;\n\tA1 = A1 >>> 15;\n\t%0 = (A0 += A1);"
             : "=d"(r) : "d"(d), "d"(c) : "A0", "A1");
     return r;
@@ -430,8 +431,9 @@ static fract32 sh_draw(fract32 prev)
     return r;
 }
 
-/* One block on: the phase at the speed word's rate (from render only: it reads the sequencer). */
-static void lfo_advance(Lfo *l, const uint32_t *params, int k)
+/* One block on: the phase at the speed word's rate (from render only: it reads the sequencer). Once a block per track:
+ * built for size. */
+__attribute__((noinline)) SMALL static void lfo_advance(Lfo *l, const uint32_t *params, int k)
 {
     uint32_t sw = params[OPZ_P_LFO_SPEED] & 0x7fffffffu, inc;
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
@@ -440,7 +442,7 @@ static void lfo_advance(Lfo *l, const uint32_t *params, int k)
         int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
         if (bpm < 20 || bpm > 400) bpm = 120;
         uint32_t i = sw >> 27;
-        inc = (uint32_t)bpm * k_sync[i > 7 ? 7 : i] * 6464u;
+        inc = (uint32_t)bpm * (1654784u >> i);   /* 256 >> i x 6464: 4 bars .. 1/32 (sw >> 27 is at most 7) */
     } else {
         uint32_t x = (sw - 0x3fffffffu) >> 23;
         inc = 2u * x * x * x * x + 100000u;
@@ -493,7 +495,8 @@ static const int16_t k_nf[32] = {
 /* The filter at a word: its side of the map (1 low-pass, 3 high-pass, 2 flat: columns 30..33), and G, the resonance's
  * share kf (1, fading out over the low-pass's top column and the high-pass's bottom one, so both open ends are the flat
  * zone's: the Sallen-Key's Q is 1 / (2 - k) at any cutoff; and over the high-pass's top two), the knee factor nf,
- * interpolated between the rows (the low-pass from row 1, the high-pass from row 0 at column 34), and its inverse ni. */
+ * interpolated between the rows (the low-pass from row 1, the high-pass from row 0 at column 34), and its inverse
+ * ni. */
 typedef struct Svf {
     fract32 g, kf, nf, ni;
 } Svf;
@@ -555,14 +558,6 @@ __attribute__((noinline)) static void osc_saws(State *s, const Mix *m, uint32_t 
     }
     s->phi = phi ^ 0x80000000u;
     s->psi = psi ^ 0x80000000u;
-}
-
-/* Hard sync: psi restarts at each of phi's wraps, np (phi since it) times r16 (psi's rate over phi's, Q16) on: a 48-bit
- * product in 32-bit pieces (np r below psi's increment, under 2^29). */
-static inline uint32_t sync_restart(uint32_t np, uint32_t r16)
-{
-    uint32_t lo = np & 0xffffu;
-    return (np >> 16) * r16 + lo * (r16 >> 16) + ((lo * (r16 & 0xffffu)) >> 16);
 }
 
 /*
@@ -700,7 +695,8 @@ static inline fract32 bs_half(int32_t v, fract32 v2)
  * quotient, the next ones a whole number of periods on (m or m + 1 samples), one compare each. The corrections past
  * the block's end land in SX[64] and SX[65], added to the next block's first two samples: a wrap's step is band-limited
  * at its own block's gain and pitch. Below INC4 the 4-point PolyBLEP. One function for every case (phi's with or
- * without the subs, psi's), the choices made at run time: one copy of its code.
+ * without the subs, psi's), the choices made at run time: one copy of its code. k = 64 is the block's end: the subs are
+ * filled up to each wrap and, once more, to it. rec15 is never over, so floor(2^32 / inc) is m or m + 1.
  */
 __attribute__((noinline)) NOCLONE static uint32_t saw_blep(uint32_t p, uint32_t inc, uint32_t recip, fract32 h0,
                                                             fract32 dh, const Mix *mx, uint32_t cnt, const int sub)
@@ -708,29 +704,27 @@ __attribute__((noinline)) NOCLONE static uint32_t saw_blep(uint32_t p, uint32_t 
     int four = inc < INC4 && opz_tweak(OPZ_TWEAK_BLEP4);
     uint32_t lim = 0u - inc;
     int kf = 0;   /* the first sample without its sub yet */
-    if ((~p >> 6) >= inc) goto done;
-    int sh = inc < 0x10000u ? 0 : 15 - opz_norm32((int32_t)inc);   /* inc >> sh in [2^15, 2^16) */
-    uint32_t r16 = recip >> (17 - sh);                               /* 2^30 / (inc >> sh), Q15 */
-    uint32_t k = opz_mul_u16(~p >> (sh + 6), r16) >> 24;
-    uint32_t pk = p + k * inc;
-    while (pk < lim && k < OPZ_BLOCK_FRAMES) pk += inc, k++;
-    if (k >= OPZ_BLOCK_FRAMES) goto done;
-    uint32_t m = OPZ_BLOCK_FRAMES;   /* below 690 Hz the next wrap is a block away */
-    if (inc >= 0x4000000u) {
+    int sh = 15 - opz_norm32((int32_t)(inc | 0x10000u));   /* inc >> sh in [2^15, 2^16) */
+    uint32_t r16 = recip >> (17 - sh), k = 64, pk = 0, m = 64;   /* r16: 2^30 / (inc >> sh), Q15 */
+    if ((~p >> 6) < inc) {   /* a wrap in the block: the first from the quotient */
+        k = opz_mul_u16(~p >> (sh + 6), r16) >> 24;
+        pk = p + k * inc;
+        while (pk < lim && k < OPZ_BLOCK_FRAMES) pk += inc, k++;
+    }
+    if (inc >= 0x4000000u) {   /* from 690 Hz m samples between wraps (below, 64: the next is a block away) */
         m = recip >> 15;
         uint32_t t = m * inc;
-        if (t && t <= inc) m--;
-        else if (t && t <= lim) m++;
+        if (t && t <= lim) m++;
     }
     uint32_t step = m * inc;
     for (;;) {
-        int32_t x = (int32_t)(opz_mul_u16(~pk >> sh, r16) >> 15);
-        x = x > 32767 ? 32767 : x;
-        fract32 h = h0 + (int32_t)k * dh;
-        if (sub) {
-            sub_fill(mx, kf, (int)k, cnt);
+        if (sub && kf < 64) {
+            sub_fill(mx, kf, k >= 64 ? 63 : (int)k, cnt);
             kf = (int)k + 1;
         }
+        if (k >= 64) break;
+        int32_t x = (int32_t)(opz_mul_u16(~pk >> sh, r16) >> 15);
+        fract32 h = h0 + (int32_t)k * dh;
         cnt++;
         if (sub) h += sub_step(cnt, mx->a1 + (int32_t)k * mx->da1, mx->a2 + (int32_t)k * mx->da2);
         int32_t u = 32767 - x;
@@ -747,27 +741,12 @@ __attribute__((noinline)) NOCLONE static uint32_t saw_blep(uint32_t p, uint32_t 
         uint32_t q = pk + step;
         uint32_t under = q < lim;   /* the period's remainder fell short: one sample more */
         k += m + under;
-        if (k > OPZ_BLOCK_FRAMES - 1) break;
         pk = q + (inc & (0u - under));
     }
-done:
-    if (sub && kf < OPZ_BLOCK_FRAMES) sub_fill(mx, kf, OPZ_BLOCK_FRAMES - 1, cnt);
     return cnt;
 }
 
-/* Samples from phase p (at a sample) to the one before its wrap (p + k inc at or past lim = 2^32 - inc), 64 if none in
- * the block: saw_blep's search (q = 2^30 / (inc >> sh), Q15). */
-__attribute__((noinline)) static int wrap_in(uint32_t p, uint32_t inc, uint32_t lim, int sh, uint32_t q)
-{
-    if (p >= lim) return 0;
-    uint32_t d = lim - p;
-    if (d >> 6 >= inc) return OPZ_BLOCK_FRAMES;
-    uint32_t k = opz_mul_u16(d >> (sh + 6), q) >> 24, pk = p + k * inc;
-    while (pk < lim && k < OPZ_BLOCK_FRAMES) pk += inc, k++;
-    return (int)k;
-}
-
-/* x, Q15: from phase p at a sample to its wrap, in increments (q, sh: wrap_in's) */
+/* x, Q15: from phase p at a sample to its wrap, in increments (q, sh: as saw_blep's r16 and sh) */
 static inline int32_t wrap_x(uint32_t p, int sh, uint32_t q)
 {
     int32_t x = (int32_t)(opz_mul_u16(~p >> sh, q) >> 15);
@@ -783,53 +762,43 @@ __attribute__((noinline)) static void sync_edge(int k, int32_t x, fract32 h)
 }
 
 /*
- * Hard sync, psi the slave at incs restarted at each of phi's wraps (r16: its rate over phi's, Q16), segment by
- * segment up to phi's next wrap: the naive slave (osc_saws' loop, no per-sample test), the 2-point PolyBLEP of its own
- * wraps in it (the slave is under 2.7 kHz), a step of -2 g2, then of its restart, a step of -2 g2 times the fraction of
- * its cycle it had reached (psi wrapping first if it did before the restart, within the sample), the restart's sample
- * after carried into the next segment. phi's saw added after, only while it fades (the block coming into sync). rec,
- * recs: rec15 of inc and incs. phi under 1.4 kHz: 2 wraps a block at most.
+ * Hard sync, psi the slave at incs restarted at each of phi's wraps (r16: its rate over phi's, Q16), sample by
+ * sample: the naive slave, and on the rare sample where phi or psi wraps (the slave is under 2.7 kHz, phi under 1.4
+ * kHz: a few a block, a cost that doesn't grow with the pitch) the 2-point PolyBLEP of its edges: its own wrap, a step
+ * of -2 g2, and its restart, a step of -2 g2 times the fraction of its cycle it had reached (psi wrapping first if it
+ * did before the restart, within the sample), restarted at (phi since its wrap) r16 on; the edge's sample after carried
+ * into the next. phi's saw added after, only while it fades (the block coming into sync). rec, recs: rec15 of inc and
+ * incs. Built for size.
  */
-__attribute__((noinline)) static void osc_sync(State *s, const Mix *m, uint32_t inc, uint32_t incs, uint32_t r16,
-                                               uint32_t rec, uint32_t recs)
+__attribute__((noinline)) SMALL static void osc_sync(State *s, const Mix *m, uint32_t inc, uint32_t incs, uint32_t r16,
+                                                     uint32_t rec, uint32_t recs)
 {
-    int sh = inc < 0x10000u ? 0 : 15 - opz_norm32((int32_t)inc);
-    int ss = incs < 0x10000u ? 0 : 15 - opz_norm32((int32_t)incs);
-    uint32_t q = rec >> (17 - sh), qs = recs >> (17 - ss), lim = 0u - inc, lims = 0u - incs;
+    int sh = 15 - opz_norm32((int32_t)(inc | 0x10000u));
+    int ss = 15 - opz_norm32((int32_t)(incs | 0x10000u));
+    uint32_t q = rec >> (17 - sh), qs = recs >> (17 - ss);
     uint32_t phi = s->phi, psi = s->psi;
-    fract32 g2 = m->g2, d2 = m->d2, carry = 0;
-    for (int a = 0; a < OPZ_BLOCK_FRAMES;) {
-        int k = a + wrap_in(phi + (uint32_t)a * inc, inc, lim, sh, q);
-        int end = k < OPZ_BLOCK_FRAMES ? k + 1 : OPZ_BLOCK_FRAMES;
-        uint32_t ps = psi;
-        psi ^= 0x80000000u;
-        for (int i = a; i < end; i++) {
-            SX[i] = mulhh((int32_t)psi, g2);
-            psi += incs;
-            g2 += d2;
+    fract32 g2 = m->g2, d2 = m->d2;
+    uint32_t p = phi;
+    fract32 carry = 0;
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        SX[i] = mulhh(psi ^ 0x80000000u, g2) + carry;
+        carry = 0;
+        uint32_t next = psi + incs;
+        if (__builtin_expect(p + inc < p || next < psi, 0)) {
+            SX[i + 1] = 0;
+            uint32_t end = next;
+            if (p + inc < p) {
+                int32_t x = wrap_x(p, sh, q);
+                end = psi + (incs >> 15) * (uint32_t)x;
+                sync_edge(i, x, -mul_hi(g2, (fract32)(end >> 1)));
+                next = opz_mul_u32_shr16_sat(p + inc, r16);   /* under 2^29: never saturated */
+            }
+            if (end < psi) sync_edge(i, wrap_x(psi, ss, qs), -g2);
+            carry = SX[i + 1];
         }
-        psi ^= 0x80000000u;
-        SX[a] += carry;
-        for (;;) {
-            int j = a + wrap_in(ps, incs, lims, ss, qs);
-            if (j >= k || j >= OPZ_BLOCK_FRAMES) break;
-            ps += (uint32_t)(j - a) * incs;
-            sync_edge(j, wrap_x(ps, ss, qs), -(m->g2 + j * d2));
-            a = j + 1;
-            ps += incs;
-        }
-        if (k >= OPZ_BLOCK_FRAMES) break;
-        fract32 h = g2 - d2;
-        uint32_t ph = phi + (uint32_t)k * inc;
-        int32_t xw = wrap_x(ph, sh, q);
-        ps = psi - incs;
-        uint32_t pr = ps + (incs >> 15) * (uint32_t)xw;
-        SX[k + 1] = 0;
-        if (pr < ps) sync_edge(k, wrap_x(ps, ss, qs), -h);
-        sync_edge(k, xw, -mul_hi(h, (fract32)(pr >> 1)));
-        carry = SX[k + 1];
-        psi = sync_restart(ph + inc, r16);
-        a = end;
+        psi = next;
+        p += inc;
+        g2 += d2;
     }
     if (m->g1 | m->d1) {
         fract32 g1 = m->g1, d1 = m->d1;
@@ -853,11 +822,10 @@ __attribute__((noinline)) static void osc_sync(State *s, const Mix *m, uint32_t 
  * The envelope over the block as the host steps it, at each sub-block's end: decay and release (no step) by coef^8,
  * sustain by the host's step as one increment a block (supasaw's: it moves the level by a 256th of the way), the
  * attack by its formula over the sub-block (level + 8 step (1 - level^3)), the OS's fades sample by sample. ev[j] is
- * the level times the gain g (ramping by dg8 a sub-block) at sub-block j's start, ev[SUBS] at the block's end.
- * Returns the level at the block's end.
+ * the level at sub-block j's start, ev[SUBS] at the block's end (render applies the gain). Returns the level at the
+ * block's end.
  */
-__attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, fract32 coef, fract32 step, int sustain,
-                                                   fract32 g, fract32 dg8)
+__attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, fract32 coef, fract32 step, int sustain)
 {
     fract32 c8 = coef, s8 = 0;
     if (!step) {
@@ -866,7 +834,7 @@ __attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, frac
         int32_t r16 = (lv - (lv > 0)) >> 16;
         s8 = opz_shl_q31(mul_hi(step, OPZ_ONE - mul16(mul16(r16, r16) >> 16, r16)) - (lv > 0), 3);
     }
-    ev[0] = mul_hi(lv, g);
+    ev[0] = lv;
     for (int j = 1; j <= SUBS; j++) {
         if (!step) {
             lv = opz_mul_q31(lv, c8);
@@ -881,8 +849,7 @@ __attribute__((noinline)) static fract32 env_steps(fract32 *ev, fract32 lv, frac
             for (int i = 0; i < SUBN; i++) lv = opz_env_tick(lv, coef, step);
         }
         if (lv < 0) lv = 0;
-        g += dg8;
-        ev[j] = mul_hi(lv, g);
+        ev[j] = lv;
     }
     return lv;
 }
@@ -891,7 +858,7 @@ typedef struct Out {
     fract32 g, dg;              /* G at the first sub-block's middle, its step */
     fract32 kl, dkl;            /* the diodes' output into the loop: k knee nf (Q15 in the high half) */
     fract32 cq, dcq;            /* their input scale 1 / knee / 256 */
-    fract32 w, dw;              /* fwd 0: the low-pass tap's weight (the high-pass's is 1 - w), its step; else 0 */
+    fract32 w, dw;              /* the tap: y2 + w (y2 - h), 0 the low-pass, -1 the high-pass; ramping on a map jump */
     fract32 gl, dl8, gr, dr8;   /* the balance x the make-up / 4 at the first sub-block's middle */
     fract32 ev[SUBS + 1];       /* the envelope x the gain at the sub-blocks' edges */
 } Out;
@@ -904,12 +871,14 @@ typedef struct Out {
  * only: the passband stays clean (the low-pass's gain at DC is 1 at any resonance), the band around the cutoff distorts
  * as it rings, and self-oscillation stays bounded. Then the envelope's gain (the VCA, ramping across each sub-block, 32
  * x 32) and the output gains (16 bits, left and right in one register's halves). G, the diodes' two scales packed in
- * one register's halves, all at 16 x 16 (one instruction each). fwd: 1 the low-pass (stage 2), 3 the high-pass (12 dB,
- * u - 2 y1 + y2) blended towards the low-pass by w (0 but on a jump across the map, fwd 0: w ramps from one side to
- * the other; with w 0 the high-pass's own bits), 2 the flat zone (the input alone: the states left as an open
- * low-pass's, its input).
+ * one register's halves, all at 16 x 16 (one instruction each). One loop for every side of the map: the output y2 + w
+ * (y2 - h), y2 the low-pass (stage 2), h the 12 dB high-pass (u - 2 y1 + y2), w 0 for the low-pass and -1 for the
+ * high-pass (both exact), ramping between them on a jump across the map; the flat zone is the high-pass at its open
+ * end, G 0 from empty states: the input exactly (render leaves its states as an open low-pass's, its input). On the
+ * Blackfin each sub-block's 8 samples in assembly (a hardware loop, its parallel loads and stores; SHON_NO_ASM builds
+ * the C below, the same bits): w's high half packed with G's, the C's wrapping sums as its plain adds.
  */
-__attribute__((always_inline)) static inline void voice_block(fract32 *out, State *s, const Out *o, const int fwd)
+__attribute__((noinline)) static void voice_block(fract32 *out, State *s, const Out *o)
 {
     fract32 s1 = s->s1, s2 = s->s2, gl = o->gl, gr = o->gr, e = o->ev[0], w = o->w, gq = o->g, kl = o->kl, cq = o->cq;
     const fract32 *x = s_x;
@@ -917,42 +886,83 @@ __attribute__((always_inline)) static inline void voice_block(fract32 *out, Stat
         fract32 de = (o->ev[j + 1] - e) >> 3;
         int32_t glr = hh_pack(gl, gr);
         int32_t cc = hh_pack(kl, cq);
+#if defined(__bfin__) && !defined(SHON_NO_ASM)
+        int32_t gw0 = hh_pack(w, gq);
+        __asm__ volatile(
+            "P0 = 8 (X);\n\t"
+            "LSETUP (1f, 2f) LC1 = P0;\n"
+            "1: R0 = %[s1] - %[s2];\n\t"
+            "R0 = R0.H * %[cc].L;\n\t"
+            "R0 = R0 << 8 (S);\n\t"
+            "R1 = 0x2aab (X);\n\t"
+            "R2 = R0.H * R0.H;\n\t"
+            "R2 = R2.H * R1.L || R1 = [%[x]++] || NOP;\n\t"
+            "R2 = R2.H * R0.H;\n\t"
+            "R0 = R0 - R2;\n\t"
+            "R0 = R0.H * %[cc].H;\n\t"
+            "R0 = R0 + R1 (S);\n\t"
+            "R1 = R0 - %[s1] (S);\n\t"
+            "R1 = R1.H * %[gw].L;\n\t"
+            "R2 = %[s1] + R1;\n\t"
+            "%[s1] = R2 + R1;\n\t"
+            "R1 = R2 - %[s2] (S);\n\t"
+            "R1 = R1.H * %[gw].L;\n\t"
+            "R0 = R0 - R2 (S);\n\t"
+            "%[s2] = %[s2] + R1;\n\t"
+            "R2 = %[s2] - R2 (S);\n\t"
+            "R0 = R0 + R2 (S);\n\t"
+            "R2 = %[s2];\n\t"
+            "%[s2] = %[s2] + R1;\n\t"
+            "R0 = R2 - R0;\n\t"
+            "A1 = %[gw].H * R0.L (M), A0 = %[gw].H * R0.H;\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "R0 = (A0 += A1);\n\t"
+            "R0 = R0 + R2;\n\t"
+            "A1 = %[e].H * R0.L (M), A0 = %[e].H * R0.H;\n\t"
+            "A1 += R0.H * %[e].L (M);\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "R0 = (A0 += A1);\n\t"
+            "R0 = R0 << 6 (S);\n\t"
+            "R2 = %[glr];\n\t"
+            "R1 = R0.H * R2.H, R0 = R0.H * R2.L || R2 = [%[out]] || NOP;\n\t"
+            "R1 = R1 << 3 (S);\n\t"
+            "R1 = R2 + R1 (S) || R2 = [%[out] + 4] || NOP;\n\t"
+            "R0 = R0 << 3 (S) || [%[out]++] = R1 || NOP;\n\t"
+            "R0 = R2 + R0 (S);\n\t"
+            "R1 = %[de];\n\t"
+            "2: %[e] = %[e] + R1 (S) || [%[out]++] = R0 || NOP;\n\t"
+            : [s1] "+&d"(s1), [s2] "+&d"(s2), [e] "+&d"(e), [out] "+&a"(out), [x] "+&a"(x)
+            : [cc] "d"(cc), [gw] "d"(gw0), [glr] "b"(glr), [de] "b"(de)
+            : "R0", "R1", "R2", "P0", "ASTAT", "A0", "A1", "LC1", "LT1", "LB1", "memory");
+#else
         for (int i = 0; i < SUBN; i++) {
-            fract32 y, xin = *x++;
-            if (fwd == 2) {
-                y = xin;
-            } else {
-                fract32 t = opz_shl_q31(mulhl(s1 - s2, cc), 8);       /* the band-pass at the diodes: +-1 at the knee */
-                t -= mulhh(mulhl(mulhh(t, t), 0x2aab), t);            /* their soft limit t - t^3 / 3 */
-                fract32 u = opz_add_q31(xin, mulhh(t, cc));          /* plus k knee / D of it */
-                fract32 v = mulhh(opz_sub_q31(u, s1), gq);
-                fract32 y1 = s1 + v;
-                s1 = y1 + v;
-                v = mulhh(opz_sub_q31(y1, s2), gq);
-                fract32 y2 = s2 + v;
-                s2 = y2 + v;
-                if (fwd == 1) {
-                    y = y2;
-                } else {
-                    fract32 h = opz_add_q31(opz_sub_q31(u, y1), opz_sub_q31(y2, y1));
-                    y = h + mul_hi(y2 - h, w);
-                }
-            }
-            fract32 v = opz_shl_q31(mul32a(e, y), 6);
+            fract32 xin = *x++;
+            fract32 t = opz_shl_q31(mulhl(s1 - s2, cc), 8);   /* the band-pass at the diodes: +-1 at the knee */
+            t -= mulhh(mulhl(mulhh(t, t), 0x2aab), t);        /* their soft limit t - t^3 / 3 */
+            fract32 u = opz_add_q31(xin, mulhh(t, cc));       /* plus k knee / D of it */
+            fract32 v = mulhh(opz_sub_q31(u, s1), gq);
+            fract32 y1 = s1 + v;
+            s1 = y1 + v;
+            v = mulhh(opz_sub_q31(y1, s2), gq);
+            fract32 y2 = s2 + v;
+            s2 = y2 + v;
+            fract32 h = opz_add_q31(opz_sub_q31(u, y1), opz_sub_q31(y2, y1));
+            fract32 y = (fract32)((uint32_t)y2 + (uint32_t)mul_hi((fract32)((uint32_t)y2 - (uint32_t)h), w));
+            v = opz_shl_q31(mul32a(e, y), 6);
             out[0] = opz_add_q31(out[0], opz_shl_q31(mulhh(v, glr), 3));
             out[1] = opz_add_q31(out[1], opz_shl_q31(mulhl(v, glr), 3));
             out += 2;
             e += de;
         }
+#endif
         e = o->ev[j + 1];
         gl += o->dl8;
         gr += o->dr8;
-        w += o->dw;
+        w = (fract32)((uint32_t)w + (uint32_t)o->dw);
         gq += o->dg;
         kl += o->dkl;
         cq += o->dcq;
     }
-    if (fwd == 2) s1 = s2 = s_x[OPZ_BLOCK_FRAMES - 1];
     s->s1 = s1;
     s->s2 = s2;
 }
@@ -988,9 +998,17 @@ __attribute__((always_inline)) static inline void drive_curve(State *s, int32_t 
     if (dc) s->dcm = m;
 }
 
-/* Before the low-pass and the flat zone, its DC blocked; before the high-pass, left to it. */
+/* Before the low-pass and the flat zone, its DC blocked; before the high-pass, left to it (a sample a turn: no
+ * mean to move). */
 __attribute__((noinline)) static void drive_lp(State *s, int32_t dr, fract32 db) { drive_curve(s, dr, db, 1); }
-__attribute__((noinline)) static void drive_hp(State *s, int32_t dr, fract32 db) { drive_curve(s, dr, db, 0); }
+__attribute__((noinline)) static void drive_hp(int32_t dr, fract32 db)
+{
+    for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
+        fract32 c = opz_shl_q31(mulhh(s_x[i], dr) + db, 6);
+        c -= mulhh(mulhl(mulhh(c, c), 0x2aab), c);
+        s_x[i] = mulhl(c, dr);
+    }
+}
 
 /* Without the drive, the mix to the filter's scale in a pass of its own: one voice loop for both. */
 __attribute__((noinline)) static void clean_shift(void)
@@ -998,18 +1016,12 @@ __attribute__((noinline)) static void clean_shift(void)
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) s_x[i] >>= 1;
 }
 
-/* Each variant out of line (render is built for size): the low-pass, the high-pass (and the map's jumps), the flat
- * zone. */
-__attribute__((noinline)) static void vb1(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 1); }
-__attribute__((noinline)) static void vb3(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 3); }
-__attribute__((noinline)) static void vb2(fract32 *out, State *s, const Out *o) { voice_block(out, s, o, 2); }
-
 /* ---- render --------------------------------------------------------------------------------------------------- */
 
 static inline fract32 slew(fract32 cur, fract32 tgt)
 {
     fract32 d = tgt - cur;
-    return d > SLEW ? cur + SLEW : d < -SLEW ? cur - SLEW : tgt;
+    return cur + clampi(d, -SLEW, SLEW);
 }
 
 /* The mix's make-up as the sub and the noise (x, their gains' sum) come in: a quarter / (a quarter + x / 2), so a full
@@ -1237,12 +1249,25 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     span = opz_shl_q31(mul_hi(span, s->vmod), 2);   /* the push at full envelope, in words */
     fract32 wah = mode == 1 ? mul_hi(opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W, lv) : 0;
     Out o;
-    fract32 lend = 0;
-    if (fresh) {   /* a note's trim from the word it starts at (step 7: the block's end), not the last note's: the
-                    * envelope's levels first, its gain once known (below) */
-        lend = env_steps(o.ev, OPZ_ADSR_LEVEL(env), OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
-                         OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, OPZ_ONE, 0);
-        s->fword = cutoff(fw, opz_add_q31(mul_hi(span, lend), wah));
+    /*    The envelope's levels over the block, then the filter word at the block's end: the knob, pushed by the
+     *    filter's envelope (P2, velocity). The filter's envelope is the OS's, but in the gate: there, from the block
+     *    after the attack's end, it decays at the release's rate (coef^64 a block), key down or up. A note starts
+     *    from the block's end (its attack from silence) and its trim is that word's, not the last note's. */
+    fract32 lend = env_steps(o.ev, OPZ_ADSR_LEVEL(env), OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
+                             OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN);
+    int atk = OPZ_ADSR_STAGE(env) == OPZ_STAGE_ATTACK;
+    fract32 fl = lend;
+    if (gate && !fresh && !s->fatk && !atk) {
+        fract32 c = s_cb->releaseTable[idx ? idx : 1];
+        for (int n = 0; n < 6; n++) c = opz_mul_q31(c, c);   /* coef^64 */
+        fl = opz_mul_q31(s->fe, c);
+    }
+    s->fe = fl;
+    s->fatk = (uint8_t)atk;
+    uint32_t fend = cutoff(fw, opz_add_q31(mul_hi(span, fl), wah));
+    if (fresh) {
+        s->fword = fend;
+        for (int i = 0; i <= SUBS; i++) o.ev[i] = mul_hi(o.ev[i], OPZ_ONE);   /* a first block's levels: times 1 */
     }
     Svf v0 = { 0, 0, OPZ_ONE, 1 << 30 }, v1 = v0;
     int side0 = svf_at(s->fword, &v0);
@@ -1266,39 +1291,18 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
         gt = mul_hi(gt, OPZ_ONE - mul_hi(mul_hi(opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT, dep),
                                          (OPZ_ONE >> 1) - (lw >> 1)));
-    if (fresh) {   /* a note's first block (TE's gains start at their target) */
+    if (fresh || !s->started) {   /* a note's first block (TE's gains start at their target) */
         s->g = gt;
         s->started = 1;
-        for (int j = 0; j <= SUBS; j++) o.ev[j] = mul_hi(o.ev[j], gt);
-    } else {
-        if (!s->started) {
-            s->g = gt;
-            s->started = 1;
-        }
-        fract32 dg8 = opz_sub_q31(gt, s->g) >> 5;
-        lend = env_steps(o.ev, OPZ_ADSR_LEVEL(env), OPZ_ADSR_COEF(env), OPZ_ADSR_STEP(env),
-                         OPZ_ADSR_STAGE(env) == OPZ_STAGE_SUSTAIN, s->g, dg8);
-        s->g += dg8 << 3;
     }
+    fract32 g = s->g, dg8 = (gt - g) >> 5;   /* the gain over the block: a quarter of the way to gt */
+    for (int j = 0; j <= SUBS; j++) {
+        o.ev[j] = mul_hi(o.ev[j], g);
+        g += dg8;
+    }
+    s->g += dg8 * 8;
 
-    /* 7. The filter word at the block's end: the knob, pushed by the filter's envelope (P2, velocity); the coefficients
-     *    there, ramping from the last block's across this one. The filter's envelope is the OS's, but in the gate:
-     *    there, from the block after the attack's end, it decays at the release's rate (coef^64 a block), key down or
-     *    up. */
-    int atk = OPZ_ADSR_STAGE(env) == OPZ_STAGE_ATTACK;
-    fract32 fl = lend;
-    if (gate && !fresh && !s->fatk && !atk) {
-        fract32 c = s_cb->releaseTable[idx ? idx : 1];
-        for (int n = 0; n < 6; n++) c = opz_mul_q31(c, c);   /* coef^64 */
-        fl = opz_mul_q31(s->fe, c);
-    }
-    s->fe = fl;
-    s->fatk = (uint8_t)atk;
-    uint32_t fend = cutoff(fw, opz_add_q31(mul_hi(span, fl), wah));
-    if (fresh) {   /* a note starts from the block's end (its attack starts from silence), as step 6's trim */
-        s->fword = fend;
-        side0 = svf_at(fend, &v0);
-    }
+    /* 7. The coefficients at the block's two ends (the last block's filter word and this one's), ramping across it. */
     int side1 = svf_at(fend, &v1);
     s->fword = fend;
     if (side0 == 2 && side1 != 2) {   /* from the flat zone: from the other side's open end */
@@ -1317,7 +1321,8 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     /*    G at both ends, ramping across the sub-blocks, and the diodes' scales: their input 1 / (knee nf) / 256, their
      *    output k knee nf (k = 4 xr kf; the knee `knee` % of a saw's peak, at half scale: knee / 800), over D when
      *    driven. */
-    if (fwd != 2) {
+    if (fwd == 2) s->s1 = s->s2 = 0;   /* the flat zone: the high-pass at its open end (G 0), from empty states */
+    {
         fract32 kn = opz_tweak(OPZ_TWEAK_KNEE) * (PCT >> 3);   /* the knee, half scale */
         fract32 cqd = (fract32)((0x80000000u / (uint32_t)opz_tweak(OPZ_TWEAK_KNEE)) * 25u >> 3);
         fract32 kld = opz_shl_q31(mul_hi(xr, kn), 2);
@@ -1337,7 +1342,7 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
         o.kl = l0 + (o.dkl >> 1);
     }
     o.dw = fwd ? 0 : side0 == 1 ? -(OPZ_ONE >> 3) : OPZ_ONE >> 3;
-    o.w = (fwd ? 0 : side0 == 1 ? OPZ_ONE : 0) + (o.dw >> 1);
+    o.w = (side0 == 1 ? (fwd ? 0 : -1) : INT32_MIN) + (o.dw >> 1);   /* Q31: 0 low-pass, -1 high-pass and flat */
 
     /* 8. After the filter: pan's balance and on the bass track the OS's make-up as the low-pass closes, x (1 + 3 b), b
      * = 4 max(0, 1/4 - f) (here over 4), fading out as the resonance rises (1 - x): a self-oscillating filter would go
@@ -1458,15 +1463,14 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
         fract32 b = opz_tweak(OPZ_TWEAK_DRIVE_ASYM) * PCT;   /* the bias, of the knee */
         if (!s->drv) s->dcm = mulhl(b - mulhh(mulhl(mulhh(b, b), 0x2aab), b), dr);   /* settled: the curve at rest */
         s->drv = 1;
-        if (fwd == 3) drive_hp(s, dr, b >> 6);
+        if (fwd == 3) drive_hp(dr, b >> 6);
         else drive_lp(s, dr, b >> 6);
     } else {
         s->drv = 0;
         clean_shift();
     }
-    if (fwd == 1) vb1(out, s, &o);
-    else if (fwd == 2) vb2(out, s, &o);
-    else vb3(out, s, &o);   /* the high-pass's, a jump across the map blended in it */
+    voice_block(out, s, &o);
+    if (fwd == 2) s->s1 = s->s2 = s_x[OPZ_BLOCK_FRAMES - 1];   /* the flat zone's: an open low-pass's, its input */
     OPZ_ADSR_LEVEL(env) = lend;
 }
 
