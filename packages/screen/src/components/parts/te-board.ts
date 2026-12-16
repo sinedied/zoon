@@ -36,12 +36,14 @@ import {
 } from "./te-grid.ts";
 import {
   componentsTile,
+  inputPanel,
   ioTile,
   lightsTile,
   micPanel,
   mixerPanel,
   performanceTile,
   projectPanel,
+  samplerPanel,
   tempoPanel,
 } from "./te-panels.ts";
 
@@ -91,11 +93,17 @@ function soundTile(store: LiveStore, o: Overview, fresh: Fresh) {
 function zoonTile(store: LiveStore, o: Overview | null) {
   if (!o) return html`<aside class="tile zoon"></aside>`;
   const p = o.plug;
-  return html`<aside class="tile zoon" aria-label="engine">
-    <div class="eng">
-      ${plugIcon(store, p)}
-      <span class="ztype">${p.type ?? (p.source === "unknown" ? "a plug zoon doesn't know" : "")}</span>
-    </div>
+  // the performance, module, lights and motion tracks play no engine
+  const engine = o.track < 12;
+  return html`<aside class=${`tile zoon ${engine ? "" : "no-eng"}`} aria-label="engine">
+    ${
+      engine
+        ? html`<div class="eng">
+            ${plugIcon(store, p)}
+            <span class="ztype">${p.type ?? (p.source === "unknown" ? "a plug zoon doesn't know" : "")}</span>
+          </div>`
+        : nothing
+    }
     ${turnedBlock(store, o)}
   </aside>`;
 }
@@ -117,6 +125,10 @@ function heldTile(store: LiveStore, o: Overview | null, fresh: Fresh) {
       return o ? performanceTile(store, o) : null;
     case "microphone":
       return micPanel(store);
+    case "sampling":
+      return samplerPanel(store);
+    case "input":
+      return inputPanel(store);
     default:
       return null;
   }
@@ -508,6 +520,13 @@ export const boardStyles = css`
     }
     .zoon .eng {
       display: contents;
+    }
+    .zoon.no-eng {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .zoon.no-eng .turned {
+      padding: 0;
+      border-left: 0;
     }
     .zoon .ztype {
       display: -webkit-box;

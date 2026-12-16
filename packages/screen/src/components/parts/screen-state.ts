@@ -15,6 +15,7 @@ export type ScreenKind =
   | "project"
   | "microphone"
   | "sampling"
+  | "input"
   | "components"
   | "performance"
   | "track"
@@ -29,11 +30,13 @@ export interface Screen {
 }
 
 const PERFORM = 12;
+const MODULE = 13;
 
 /**
- * What the screen shows, the way TE's app decides it: its navigator's panels first (a held tempo, project or mixer
- * button, the microphone and sampling modes), then its main panel's (shift held with a step selected shows the step
- * components, shift held long on an instrument track or the perform track the punch-in effects), then the track's.
+ * What the screen shows, the way TE's app decides it: its navigator's panels first (the sampling and microphone modes,
+ * a held tempo, project or mixer button, which the mic mode ignores: its keys are the mic's), then its main panel's
+ * (shift held with a step selected shows the step components, shift held long on an instrument track or the perform
+ * track the punch-in effects, on the module track its input), then the track's.
  */
 export function screenOf(store: LiveStore): Screen {
   const m = store.model;
@@ -53,17 +56,18 @@ export function screenOf(store: LiveStore): Screen {
   };
   const at = (kind: ScreenKind, page: PageView | null = null): Screen => ({ kind, track, view, page });
   if (!view) return at("none");
+  if (store.sampling()) return at("sampling");
+  if (m.synth?.micMode) return at("microphone");
   if (ui.tempo) return at("tempo");
   if (ui.project) return at("project");
   if (ui.mixer) return at("mixer");
-  if (m.synth?.micMode) return at("microphone");
-  if (store.sampling()) return at("sampling");
-  const clearing = ui.clearProgress > 0;
+  const clearing = ui.clearProgress > 0 || (m.samplerUi?.create ?? 0) > 0;
   if (ui.shift && ui.selectedStep !== null && !clearing) return at("components");
   const instrument = track !== null && track < 8;
   if (track === PERFORM || (instrument && store.shiftLong() && !ui.track && !ui.stop && !clearing)) {
     return at("performance");
   }
+  if (track === MODULE && store.shiftLong() && !ui.track) return at("input");
   if (ui.track) return at("track", trackPages(view).find((p) => p.key === "track") ?? null);
   return at("page", pageFor(view, ui.page));
 }

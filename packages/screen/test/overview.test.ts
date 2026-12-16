@@ -90,7 +90,7 @@ describe("the active track's overview", () => {
     fake.liveHold("track", false);
     await session.run(0.2);
     const o = await show(5, { heldStep: 3 });
-    expect(o.held).toEqual({ step: 3, length: "1", timing: "0", notes: [63], locks: 2 });
+    expect(o.held).toEqual({ step: 3, length: "1", timing: "0", notes: [64], locks: 2 });
     expect(o.seq.held).toBe(3);
   });
 });

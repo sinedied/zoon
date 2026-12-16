@@ -4,7 +4,7 @@
  * parameters' place), zoon's column stays beside it.
  */
 
-import { TRACKS } from "@zoon/core";
+import { samplerLength, TRACKS } from "@zoon/core";
 import { type ComponentGroup, STEP_COMPONENTS, stepComponents } from "@zoon/core/play/components.ts";
 import { P } from "@zoon/core/play/params.ts";
 import { PUNCH_IN_EFFECTS, punchIn, punchInKey, punchInShows } from "@zoon/core/play/punchin.ts";
@@ -128,7 +128,14 @@ function paramBox(name: string, value: string, byte: number | null, dial: Dial |
 
 const pct = (v: number) => String(Math.round((v * 100) / 255));
 /** The metronome's sounds, its sound byte's top three bits (TE's tempo panel). */
-const CLICKS = ["clk", "swe", "eng", "ger", "jap", "ita", "ita", "ita"];
+const CLICKS = ["clk", "swe", "eng", "ger", "jap", "ita"];
+
+/** The metronome's sound: its last two values are the rumble module's own click when one is fitted. */
+function clickName(store: LiveStore, type: number): string {
+  const i = type >> 5;
+  if (i < CLICKS.length) return CLICKS[i]!;
+  return store.module()?.name.toLowerCase().includes("rumble") ? "rumb" : "ita";
+}
 
 /**
  * TE's tempo panel: tempo, swing, the metronome's sound and level, and its metronome, the weight up the pendulum as
@@ -144,7 +151,7 @@ export function tempoPanel(store: LiveStore, t: number) {
     <div class="pboxes">
       ${paramBox("tempo", String(g.tempo), Math.min(255, g.tempo), "green")}
       ${paramBox("swing", swingText(g.swing), g.swing, "blue")}
-      ${paramBox("sound", CLICKS[g.metronomeType >> 5]!, g.metronomeType, "yellow")}
+      ${paramBox("sound", clickName(store, g.metronomeType), g.metronomeType, "yellow")}
       ${paramBox("level", g.metronomeLevel ? pct(g.metronomeLevel) : "off", g.metronomeLevel, "red")}
     </div>
     <div class="metro">
@@ -162,7 +169,10 @@ export function tempoPanel(store: LiveStore, t: number) {
   </section>`;
 }
 
-/** TE's mixer panel: the four buses' boxes, the eight instrument tracks' faders with their mute keys. */
+/** The mixer's faders: the eight instrument tracks, then the input's, the module track's level. */
+const FADERS = [...TRACKS.slice(0, 8).map((t) => ({ index: t.index, label: t.label })), { index: 13, label: "input" }];
+
+/** TE's mixer panel: the four buses' boxes, the instrument tracks' and the input's faders with their mute keys. */
 export function mixerPanel(store: LiveStore, fresh: (track: number | null, index: number | null) => boolean) {
   const g = store.model.global?.block;
   const mutes = store.model.mutes();
@@ -172,10 +182,11 @@ export function mixerPanel(store: LiveStore, fresh: (track: number | null, index
       ${GROUPS.map((name, i) => paramBox(name, g ? pct(g.groups[i]!) : "—", g ? g.groups[i]! : null, dials[i]!))}
     </div>
     <div class="faders2">
-      ${TRACKS.slice(0, 8).map((tr) => {
+      ${FADERS.map((tr) => {
         const level = store.model.sound(tr.index)?.bytes[P.level] ?? 0;
         const muted = (mutes?.[tr.index] ?? 0) !== 0;
-        return html`<div class=${`fader2 ${tr.index < 4 ? "drum" : "synth"} ${muted ? "muted" : ""} ${fresh(tr.index, P.level) ? "fresh" : ""}`}>
+        const group = tr.index < 4 ? "drum" : tr.index < 8 ? "synth" : "input";
+        return html`<div class=${`fader2 ${group} ${muted ? "muted" : ""} ${fresh(tr.index, P.level) ? "fresh" : ""}`}>
           <span class="lbl">${tr.label}</span>
           <span class="groove" style=${`--at: ${((level / 255) * 100).toFixed(1)}%`}><span class="cap"></span></span>
           <span class="val">${pct(level)}</span>
@@ -194,7 +205,8 @@ export function projectPanel(store: LiveStore) {
   const ps = store.model.patternState;
   if (!c) return nothing;
   const playing = store.model.play?.playing ?? false;
-  const at = playing ? c.chain.indexOf(c.pattern) : -1;
+  // the chain's next entry: the one before it plays, its last when it wraps
+  const at = !playing ? -1 : c.pending > 0 ? c.pending - 1 : c.chain.length - 1;
   const auto = ps ? (ps.autosave ? "enabled" : "disabled") : "—";
   return html`<section class="tile held-screen panel2" aria-label="project">
     <div class="pboxes">
@@ -294,8 +306,10 @@ export function lightsTile(store: LiveStore, _o: Overview) {
     <div class="spots">
       ${Array.from({ length: 16 }, (_, i) => {
         const [r, g, b] = leds ? [leds[3 * i]!, leds[3 * i + 1]!, leds[3 * i + 2]!] : [0, 0, 0];
-        const on = r + g + b > 0;
-        return html`<span class=${`spot ${on ? "on" : ""}`} style=${`--rgb: rgb(${r} ${g} ${b})`}
+        // a dim unit keeps its ring and number: only a bright one takes a dark number
+        const level = Math.max(r, g, b);
+        const cls = level === 0 ? "" : level > 110 ? "on bright" : "on";
+        return html`<span class=${`spot ${cls}`} style=${`--rgb: rgb(${r} ${g} ${b}); --glow: ${(level / 254).toFixed(2)}`}
           ><span class="num">${i + 1}</span></span
         >`;
       })}
@@ -303,7 +317,354 @@ export function lightsTile(store: LiveStore, _o: Overview) {
   </section>`;
 }
 
+/** A slice's key name, from F of the base octave: f1 to e3. */
+const FROM_F = ["f", "f♯", "g", "g♯", "a", "a♯", "b", "c", "c♯", "d", "d♯", "e"];
+const sliceName = (i: number) => `${FROM_F[i % 12]}${Math.floor((i + 17) / 12)}`;
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+const PLAY_MODES = ["gate", "trigger", "loop"];
+const SOURCES: readonly [number, string][] = [
+  [1, "head"],
+  [2, "mic"],
+  [4, "mod"],
+  [8, "usb"],
+];
+
+/** The picture's peaks at 120 points of `from`–`to` (fractions of the pack), each over a window `overlap` points wide. */
+function wavePeaks(viz: Uint8Array, from: number, to: number, overlap: number, scale: number): number[] {
+  const w = (to - from) / 120;
+  return Array.from({ length: 120 }, (_, i) => {
+    const c = from + (i + 0.5) * w;
+    const lo = Math.max(0, Math.floor((c - w * overlap) * viz.length));
+    const hi = Math.min(viz.length, Math.max(lo + 1, Math.ceil((c + w * overlap) * viz.length)));
+    let peak = 0;
+    for (let j = lo; j < hi; j++) peak = Math.max(peak, viz[j]!);
+    return Math.min(1, (peak / 255) * scale);
+  });
+}
+
+/** A waveform as TE draws it: steps, mirrored on the middle line, `marks` at fractions of its width. */
+function waveSvg(peaks: number[], marks: { at: number; cls: string }[], cls: string, window?: [number, number]) {
+  const top = peaks.map((v, i) => `${i * 10},${50 - v * 48} ${(i + 1) * 10},${50 - v * 48}`).join(" ");
+  const bottom = peaks
+    .map((v, i) => `${(i + 1) * 10},${50 + v * 48} ${i * 10},${50 + v * 48}`)
+    .reverse()
+    .join(" ");
+  return svg`<svg class=${`wave ${cls}`} viewBox="0 0 1200 100" preserveAspectRatio="none" aria-hidden="true">
+    ${window ? svg`<rect class="win" x=${window[0] * 1200} y="0" width=${Math.max(2, (window[1] - window[0]) * 1200)} height="100" />` : nothing}
+    <line class="mid" x1="0" y1="50" x2="1200" y2="50" />
+    <polygon class="shape" points=${`${top} ${bottom}`} />
+    ${marks.map((m) => svg`<line class=${`mark ${m.cls}`} x1=${m.at * 1200} y1="0" x2=${m.at * 1200} y2="100" />`)}
+  </svg>`;
+}
+
+/**
+ * TE's sampling panel: the slice, the pitch and gain, the whole pack's picture and the sample's (from start to end, its
+ * gain on it), its direction and play mode, the input, its level, the test tone. The dials' page lights its four.
+ */
+export function samplerPanel(store: LiveStore) {
+  const m = store.model;
+  const ui = m.samplerUi;
+  const smp = m.sampler;
+  const track = m.activeTrack ?? 0;
+  const drum = track < 4;
+  const L = samplerLength(track);
+  const page = ui?.page ?? 0;
+  const lit = (p: number, dial: Dial, synthOnly = false) => (page === p && (!synthOnly || !drum) ? dial : "");
+  const q = (smp?.pitch ?? 0) + 4850;
+  const semi = Math.floor(q / 100) - 48;
+  const cents = (q % 100) - 50;
+  const gain = smp?.gain ?? 0;
+  const start = (smp?.start ?? 0) / L;
+  const end = Math.max(start, (smp?.end ?? 0) / L);
+  const loop = drum
+    ? []
+    : [
+        { at: (smp?.loopIn ?? 0) / L, cls: `loop ${lit(1, "green", true)}` },
+        { at: (smp?.loopOut ?? 0) / L, cls: `loop ${lit(1, "blue", true)}` },
+      ];
+  const viz = m.viz;
+  const recording = (ui?.record ?? 0) > 0;
+  const input = m.synth?.input ?? 0;
+  const vu = m.audio?.inputLevel ?? 0;
+  const inGain = Math.min(9, (m.audio?.inputGain ?? 3) - 3);
+  const span = end - start || 1;
+  return html`<section class="tile held-screen sampler" aria-label="sampling">
+    <div class="comp-head"><span class="sec">sampling</span><span class="hint">${drum ? "drum pack, 12 s" : "synth sample, 6 s"}</span></div>
+    <div class="smp-main">
+      <div class="smp-top">
+        <div class="smp-box">
+          <span class="lbl">${drum ? "slice" : "sample"}</span>
+          <span class="val">${drum && ui?.slice !== null && ui?.slice !== undefined ? sliceName(ui.slice) : "—"}</span>
+        </div>
+        <div class=${`smp-box ${lit(0, "yellow")}`}>
+          <span class="lbl">pitch</span><span class="val">${signed(semi)}</span><span class="sub">${signed(cents)} ct</span>
+        </div>
+        <div class=${`smp-box ${lit(0, "red")}`}>
+          <span class="lbl">gain</span><span class="val">${signed(gain)}</span>
+        </div>
+        <div class="smp-full">
+          ${
+            viz
+              ? waveSvg(
+                  wavePeaks(viz, 0, 1, 0.5, 1),
+                  [{ at: start, cls: `edge ${lit(0, "green")}` }, { at: end, cls: `edge ${lit(0, "blue")}` }, ...loop],
+                  "full",
+                  [start, end],
+                )
+              : html`<span class="hint">no picture yet</span>`
+          }
+        </div>
+      </div>
+      <div class="smp-modes">
+        <span class=${`chip ${lit(1, "yellow")}`}>${smp?.reverse ? "reverse ◀" : "normal ▶"}</span>
+        ${drum ? html`<span class=${`chip ${lit(1, "red")}`}>${PLAY_MODES[smp?.playMode ?? 0]}</span>` : nothing}
+      </div>
+      <div class="smp-zoom">
+        ${
+          recording
+            ? html`<div class="rec">
+                <span class="cname">recording</span>
+                <span class="recbar" style=${`--at: ${Math.min(1, (ui!.record - 1) / 16)}`}><span></span></span>
+              </div>`
+            : viz && smp && end > start
+              ? waveSvg(
+                  wavePeaks(viz, start, end, 1, 2 ** ((2 * gain) / 24)),
+                  [
+                    { at: 0, cls: `edge ${lit(0, "green")}` },
+                    { at: 1, cls: `edge ${lit(0, "blue")}` },
+                    ...loop.map((l) => ({ ...l, at: (l.at - start) / span })),
+                  ],
+                  "zoom",
+                )
+              : html`<span class="hint">${drum ? "pick a slice" : "no sample"}</span>`
+        }
+      </div>
+    </div>
+    <aside class="smp-side">
+      <span class="lbl">input</span>
+      <span class="val">${signed(inGain)}</span>
+      <div class="sources">
+        ${
+          input === 0
+            ? html`<span class="src">off</span>`
+            : SOURCES.map(([bit, name]) => html`<span class=${`src ${input & bit ? "on" : ""}`}>${name}</span>`)
+        }
+      </div>
+      ${ledMeter(vu + (vu > 0 ? 1 : 0), "blue")}
+      ${ui?.testTone ? html`<span class="tone">test tone</span>` : nothing}
+    </aside>
+  </section>`;
+}
+
+/** The module track's input page (shift held long): the inputs the OP-Z hears, whether it plays them, their level. */
+export function inputPanel(store: LiveStore) {
+  const sy = store.model.synth;
+  const input = sy?.input ?? 0;
+  const vu = store.model.audio?.inputLevel ?? 0;
+  return html`<section class="tile held-screen inputs" aria-label="input">
+    <div class="comp-head"><span class="sec">input</span><span class="hint">${sy?.monitoring ? "monitoring" : "not monitored"}</span></div>
+    <div class="in-srcs">
+      ${SOURCES.map(([bit, name]) => html`<div class=${`in-src ${input & bit ? "on" : ""}`}><span class="sq"></span><span class="lbl">${name}</span></div>`)}
+    </div>
+    ${ledMeter(vu + (vu > 0 ? 1 : 0), "blue")}
+  </section>`;
+}
+
 export const panelStyles = css`
+  .inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(240 * var(--ux));
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 0;
+    padding: 0;
+  }
+  .in-srcs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    place-items: center;
+  }
+  .in-src {
+    display: grid;
+    justify-items: center;
+    gap: calc(40 * var(--u));
+  }
+  .in-src .sq {
+    width: calc(220 * var(--u));
+    aspect-ratio: 1;
+    border: max(2px, calc(8 * var(--u))) solid var(--off);
+  }
+  .in-src.on .sq {
+    background: var(--yellow-fill);
+    border-color: var(--yellow-fill);
+  }
+  .in-src .lbl {
+    font-size: calc(60 * var(--u));
+  }
+  .in-src.on .lbl {
+    color: var(--ink);
+  }
+  .sampler {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(300 * var(--ux));
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 0;
+    padding: 0;
+  }
+  .smp-main {
+    display: grid;
+    grid-template-rows: calc(330 * var(--uy)) auto minmax(0, 1fr);
+    min-height: 0;
+    min-width: 0;
+  }
+  .smp-top {
+    display: grid;
+    grid-template-columns: repeat(3, calc(330 * var(--ux))) minmax(0, 1fr);
+    border-bottom: 1px solid var(--hair);
+    min-height: 0;
+  }
+  .smp-box {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: calc(30 * var(--u)) calc(40 * var(--u));
+    border-right: 1px solid var(--hair);
+    min-width: 0;
+  }
+  .smp-box .val {
+    font-size: calc(110 * var(--u));
+  }
+  .smp-box.yellow {
+    box-shadow: inset 0 0 0 max(2px, calc(9 * var(--u))) var(--yellow-fill);
+  }
+  .smp-box.red {
+    box-shadow: inset 0 0 0 max(2px, calc(9 * var(--u))) var(--red-fill);
+  }
+  .smp-box .sub {
+    font-size: calc(40 * var(--u));
+    color: var(--ink-3);
+  }
+  .smp-full,
+  .smp-zoom {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    padding: calc(40 * var(--u)) calc(60 * var(--u));
+    min-height: 0;
+    min-width: 0;
+  }
+  .smp-full .wave,
+  .smp-zoom .wave {
+    width: 100%;
+    height: 100%;
+  }
+  .wave .mid {
+    stroke: var(--hair);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .wave .shape {
+    fill: var(--ink-2);
+  }
+  .wave.full .shape {
+    fill: var(--ink-3);
+  }
+  .wave .win {
+    fill: var(--surface-2);
+  }
+  .wave .mark {
+    stroke: var(--ink-3);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .wave .mark.loop {
+    stroke-dasharray: 4 4;
+  }
+  .wave .mark.green {
+    stroke: var(--green-fill);
+    stroke-width: 4;
+  }
+  .wave .mark.blue {
+    stroke: var(--blue-fill);
+    stroke-width: 4;
+  }
+  .smp-modes {
+    display: flex;
+    justify-content: space-between;
+    padding: calc(24 * var(--u)) calc(60 * var(--u));
+  }
+  .chip {
+    padding: calc(12 * var(--u)) calc(30 * var(--u));
+    border: max(1px, calc(5 * var(--u))) solid var(--hair);
+    font-size: calc(44 * var(--u));
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .chip.yellow {
+    border-color: var(--yellow-fill);
+    color: var(--ink);
+  }
+  .chip.red {
+    border-color: var(--red-fill);
+    color: var(--ink);
+  }
+  .rec {
+    display: grid;
+    justify-items: center;
+    gap: calc(50 * var(--u));
+    width: 70%;
+  }
+  .recbar {
+    width: 100%;
+    height: calc(40 * var(--u));
+    background: var(--surface-2);
+  }
+  .recbar span {
+    display: block;
+    height: 100%;
+    width: calc(var(--at) * 100%);
+    background: var(--red-fill);
+  }
+  .smp-side {
+    display: grid;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    justify-items: center;
+    gap: calc(20 * var(--u));
+    padding: calc(40 * var(--u)) 0;
+    border-left: 1px solid var(--hair);
+    min-height: 0;
+  }
+  .smp-side > .val {
+    font-size: calc(90 * var(--u));
+  }
+  .smp-side .ledmeter {
+    border-left: 0;
+    padding: 0;
+  }
+  .sources {
+    display: grid;
+    gap: calc(10 * var(--u));
+    justify-items: center;
+  }
+  .src {
+    font-size: calc(40 * var(--u));
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--off);
+  }
+  .src.on {
+    color: var(--ink);
+  }
+  .tone {
+    font-size: calc(36 * var(--u));
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--yellow-fill);
+  }
   .io {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
@@ -342,16 +703,19 @@ export const panelStyles = css`
     background: var(--surface);
   }
   .spot.on {
-    border-color: var(--rgb);
     background: var(--rgb);
-    box-shadow: 0 0 calc(80 * var(--u)) calc(10 * var(--u)) color-mix(in srgb, var(--rgb) 45%, transparent);
+    box-shadow: 0 0 calc(80 * var(--u) * var(--glow)) calc(10 * var(--u) * var(--glow))
+      color-mix(in srgb, var(--rgb) 45%, transparent);
+  }
+  .spot.bright {
+    border-color: var(--rgb);
   }
   .spot .num {
     font-size: calc(44 * var(--u));
     font-weight: 700;
     color: var(--ink-3);
   }
-  .spot.on .num {
+  .spot.bright .num {
     color: rgb(0 0 0 / 0.55);
   }
   .mic {
@@ -544,7 +908,7 @@ export const panelStyles = css`
   }
   .faders2 {
     display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     min-height: 0;
   }
   .fader2 {
@@ -579,6 +943,9 @@ export const panelStyles = css`
   }
   .fader2.synth {
     --c: var(--blue-fill);
+  }
+  .fader2.input {
+    --c: var(--yellow-fill);
   }
   .fader2.muted {
     --c: var(--off);
@@ -884,6 +1251,37 @@ export const panelStyles = css`
     }
     .comp-row > .lbl {
       padding-top: calc(24 * var(--u));
+    }
+    .sampler {
+      grid-template-columns: minmax(0, 1fr) calc(240 * var(--ux));
+    }
+    .smp-main {
+      grid-template-rows: calc(640 * var(--uy)) auto minmax(0, 1fr);
+    }
+    .smp-top {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+    .smp-full {
+      grid-column: 1 / -1;
+      border-top: 1px solid var(--hair);
+    }
+    .smp-box:nth-child(3) {
+      border-right: 0;
+    }
+    .lights {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .lights > .side {
+      border-right: 0;
+    }
+    .spots {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: repeat(4, minmax(0, 1fr));
+    }
+    .spot {
+      width: min(100%, calc(300 * var(--u)));
     }
     .mic {
       grid-template-columns: minmax(0, 1fr) calc(240 * var(--ux));

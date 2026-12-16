@@ -9,9 +9,12 @@ import { openBluetooth, requestOpz } from "@zoon/app/services/bluetooth.ts";
 import type { DeviceLink } from "@zoon/app/services/link.ts";
 import { listPorts, openPort, requestMidi } from "@zoon/app/services/midi.ts";
 import {
+  type ChordFields,
+  chordFields,
   DEMO_SCENES,
   type DevicePlug,
   FakeOpz,
+  LightsPlayer,
   LiveDemo,
   LiveModel,
   LiveSession,
@@ -23,6 +26,7 @@ import {
   type Transport,
 } from "@zoon/core";
 import { describePlug, type NamingContext, type PlugInfo, type TrackView } from "@zoon/core/play/naming.ts";
+
 import { PUNCH_IN_CHANNEL } from "@zoon/core/play/punchin.ts";
 
 export type LinkKind = "usb" | "bluetooth" | "demo";
@@ -56,6 +60,9 @@ export class LiveStore extends EventTarget {
   private session: LiveSession | null = null;
   private close: (() => void) | null = null;
   private frame = 0;
+  /** zoon's copy of the OP-Z's lights engine, playing the synced pattern. */
+  private lightsPlayer = new LightsPlayer();
+  private lightsTimer: ReturnType<typeof setInterval> | null = null;
 
   get naming(): NamingContext {
     return { plugs: this.plugs ?? undefined, engines: this.engines.map((e) => e.manifest) };
@@ -122,6 +129,9 @@ export class LiveStore extends EventTarget {
     this.session = null;
     this.close?.();
     this.close = null;
+    if (this.lightsTimer !== null) clearInterval(this.lightsTimer);
+    this.lightsTimer = null;
+    this.lightsPlayer = new LightsPlayer();
     this.link = null;
     this.plugs = null;
     this.punchNotes.length = 0;
@@ -169,6 +179,9 @@ export class LiveStore extends EventTarget {
       onUpdate: (u) => {
         const t = performance.now();
         for (const c of u.params) this.changedAt.set(`${c.track}:${c.index}`, t);
+        if (u.topics.some((x) => x === "bank" || x === "steps" || x === "tracks" || x === "chain")) {
+          this.lightsPlayer.invalidate();
+        }
         if (u.topics.includes("ui")) {
           const shift = this.model.ui?.shift ?? false;
           if (!shift) this.shiftAt = null;
@@ -183,6 +196,8 @@ export class LiveStore extends EventTarget {
     });
     this.session = session;
     this.model = session.model;
+    // the lights engine counts ticks from the play start: it runs while the lights track isn't shown too
+    this.lightsTimer = setInterval(() => this.lightsPlayer.advance(session.model, this.now()), 100);
     this.status = session.status;
     session.run().catch((e) => {
       if (this.session === session) this.fail(e);
@@ -231,19 +246,33 @@ export class LiveStore extends EventTarget {
     };
   }
 
-  /** The module fitted on the OP-Z (from its ModuleInfo, `$14`), null before it says. */
+  /** The module fitted on the OP-Z (its ModuleInfo, `$14`), null before it says. */
   module(): { connected: boolean; name: string } | null {
-    return null;
+    return this.model.module;
+  }
+
+  /** The master chord at the master track's step now (dev/docs/host.md § Master), null before the bank. */
+  chord(): ChordFields | null {
+    const m = this.model;
+    const pattern = m.activePattern();
+    if (pattern === null) return null;
+    const playing = m.play?.playing ?? false;
+    const step = playing ? (m.playhead(this.now())?.[11] ?? null) : null;
+    return chordFields(pattern, {
+      step,
+      style: m.sound(11)?.bytes[17] ?? 0,
+      muted: m.mutes()?.[11] === 2,
+    });
   }
 
   /** The 16 light units' RGB (48 bytes), from zoon's port of the OP-Z's lights engine; null until it runs. */
   lights(): Uint8Array | null {
-    return null;
+    return this.model.bank === null ? null : this.lightsPlayer.advance(this.model, this.now());
   }
 
   /** The OP-Z is in sampling mode (its sampler's UI state). */
   sampling(): boolean {
-    return false;
+    return this.model.samplerUi?.open ?? false;
   }
 
   /** Shift held past TE's long-hold time. */

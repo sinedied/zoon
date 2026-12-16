@@ -13,6 +13,7 @@
 import { css, html } from "lit";
 import { LiveView, viewBase } from "../parts/base.ts";
 import { board, boardStyles } from "../parts/te-board.ts";
+import { chordStyles } from "../parts/te-chord.ts";
 import { gridStyles } from "../parts/te-grid.ts";
 import { panelStyles } from "../parts/te-panels.ts";
 
@@ -22,6 +23,7 @@ export class OzFaithful extends LiveView {
     gridStyles,
     boardStyles,
     panelStyles,
+    chordStyles,
     css`
       :host {
         display: block;
