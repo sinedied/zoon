@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "SH-101-style synth, with a filter that screams.",
   "memoryslot": 12,
-  "engine_version": 15,
+  "engine_version": 16,
   "plug": {
     "id": 62913,
-    "version": 15,
+    "version": 16,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -322,15 +322,15 @@
       "min": 0,
       "max": 4,
       "labels": ["x1", "x1.4", "x2", "x2.8", "x4"],
-      "description": "the oscillators' level against the input stage's and the diodes' knees, under the attack knob's own drive (x1: none)"
+      "description": "the oscillators' level against the drive curve's and the diodes' knees, under the attack knob's own drive (x1: none)"
     },
     {
       "name": "drive_makeup",
-      "default": 55,
+      "default": 40,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "the level given back as the attack knob (or `drive`) drives, x D^(m / 100): m this, + 120 % x^2 / 4 after the low-pass, - 25 % - 100 % x^2 / 4 before the high-pass (0: a quiet signal's level kept, a clipped one falls)"
+      "description": "the level given back as the attack knob (or `drive`) drives, x D^(m / 100): m this, + 90 % x^2 / 4 into the low-pass and the flat zone, + 35 % + 74 % x^2 / 4 into the high-pass (0: a quiet signal's level kept, a driven one falls)"
     },
     {
       "name": "drive_in",
@@ -338,7 +338,15 @@
       "min": 100,
       "max": 600,
       "unit": "%",
-      "description": "the drive's knee, of a saw's peak at x1 (over D as the attack knob drives): after the low-pass and the flat zone (the resonance overdriven), before the high-pass"
+      "description": "the drive curve's knee, of a saw's peak at x1 (over D as the attack knob drives), on the oscillators' mix into the filter"
+    },
+    {
+      "name": "drive_asym",
+      "default": 10,
+      "min": 0,
+      "max": 30,
+      "unit": "%",
+      "description": "the drive curve's bias, of its knee: its even harmonics (warmth), its DC blocked (0: symmetric)"
     }
   ]
 }
