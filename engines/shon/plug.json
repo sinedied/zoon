@@ -1,7 +1,7 @@
 {
   "name": "shon",
   "kind": "synth",
-  "summary": "SH-101-inspired synth: its saw and pulse mixer, sync and fat saw, sub and noise, an MS-20-style filter, one envelope.",
+  "summary": "SH-101-style synth, with a filter that screams.",
   "memoryslot": 12,
   "engine_version": 15,
   "plug": {
@@ -16,23 +16,23 @@
   "doc": {
     "type": "trusty analog workhorse",
     "p1": {
-      "text": "From hard sync through saws and square to a thin pulse.",
+      "text": "From hard sync and detuned saws to saw and pulse mixed, then the pulse alone.",
       "zones": [
         {
-          "to": 39,
+          "to": 23,
           "name": "sync"
         },
         {
-          "to": 71,
+          "to": 55,
           "name": "detune"
         },
         {
-          "to": 135,
-          "name": "octave"
+          "to": 95,
+          "name": "+ square"
         },
         {
-          "to": 175,
-          "name": "square"
+          "to": 191,
+          "name": "+ pulse"
         },
         {
           "to": 255,
@@ -111,7 +111,7 @@
           },
           {
             "to": 191,
-            "name": "width"
+            "name": "wave"
           },
           {
             "to": 255,
