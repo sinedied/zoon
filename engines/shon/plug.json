@@ -325,6 +325,14 @@
       "description": "the oscillators' level against the drive curve's and the diodes' knees, under the attack knob's own drive (x1: none)"
     },
     {
+      "name": "drive_max",
+      "default": 6,
+      "min": 1,
+      "max": 8,
+      "labels": ["x1.4", "x2", "x2.8", "x4", "x5.7", "x8", "x11", "x16"],
+      "description": "the attack knob's drive at 255 (from x1 at 128, exponential), on `drive`'s; past x8 the level falls into the low-pass (-5 dB at x16), the make-up fitted to x8"
+    },
+    {
       "name": "drive_makeup",
       "default": 40,
       "min": 0,

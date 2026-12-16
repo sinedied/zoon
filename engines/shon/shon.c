@@ -32,8 +32,8 @@
  *                         side: below the flat zone's middle it sweeps the low-pass (up to its open top, never into the
  *                         flat zone), above it the high-pass. A note's trim is the word it starts at's
  *   attack     drive      two halves, as fuse's. 0..127 the OS's attack index 0..76 (0.9 ms .. 6.1 s), for the
- *                         amplitude and the filter. 128..255 an instant attack and the drive, x1 .. x8 (exponential, on
- *                         the `drive` tweak's x1 .. x4), into the filter: the oscillators' mix through a soft curve
+ *                         amplitude and the filter. 128..255 an instant attack and the drive, x1 .. x8 (exponential, to
+ *                         `drive_max`, on the `drive` tweak's x1 .. x4), into the filter: the oscillators' mix through a soft curve
  *                         at `drive_in` % of a saw's peak over D (a cubic, biased by `drive_asym` % for its even
  *                         harmonics, its DC blocked), the diodes' knee over D too, so the filter plays as if fed D
  *                         times hotter: it rounds what the curve adds, and the resonance distorts harder, ringing a
@@ -1225,11 +1225,12 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
      *    filter word. The resonance knob r: x = r (2 - r) `reso_max` of the feedback that self-oscillates (110: from
      *    70 % of the knob), k = 2 x. The 2-pole keeps its passband at any resonance and adds its peak to it: the level
      *    trimmed by 1 / (1 + `reso_trim` x^2), so a saw through full resonance stays near a voice's peak. */
-    /*    The drive D = 2^(drive / 2 + 3 at) (x1 .. x8 over the attack knob's upper half, on `drive`'s x1 .. x4): its
+    /*    The drive D = 2^((drive + drive_max at) / 2) (x1 .. x8 over the attack knob's upper half at `drive_max` 6, on
+     *    `drive`'s x1 .. x4): its
      *    curve's knee and the diodes' over D (steps 7, 11), as the signal times D would hit them, its level kept
      *    below them, then D^m after the filter. Eased at an eighth of an octave a block (a latch's jump on a sounding
      *    note), from its value on a note's first block. */
-    int32_t ldt = opz_tweak(OPZ_TWEAK_DRIVE) * 32768 + 3 * (at >> 15);
+    int32_t ldt = opz_tweak(OPZ_TWEAK_DRIVE) * 32768 + ((opz_tweak(OPZ_TWEAK_DRIVE_MAX) * (at >> 15)) >> 1);
     if (fresh) s->ld = ldt;
     else s->ld += clampi(ldt - s->ld, -8192, 8192);
     int32_t ld = s->ld;
@@ -1272,8 +1273,8 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
                  * fundamental's loss is the level's) */
         int32_t mp = opz_tweak(OPZ_TWEAK_DRIVE_MAKEUP);
         mp += post ? (x2 >> 16) * 90 >> 15 : 35 + ((x2 >> 16) * 74 >> 15);
-        uint32_t mk = opz_exp2_q16(((ld >> 4) * ((mp > 0 ? mp : 0) * 655)) >> 12);
-        ex = opz_shl_q31(opz_mul_q31(ex, (fract32)(mk << 12)), 3);
+        int32_t me = ((ld >> 4) * ((mp > 0 ? mp : 0) * 655)) >> 12;   /* octaves, Q16: past x8 its Q16 gain overflowed */
+        ex = opz_shl_q31(opz_mul_q31(ex, (fract32)(opz_exp2_q16(me & 0xffff) << 14)), (me >> 16) + 1);
     }
     fract32 gt = opz_mul_q31(opz_mul_q31(opz_mul_q31(opz_param_q31(params[OPZ_P_LEVEL]), s->amp), key), ex);
     if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
