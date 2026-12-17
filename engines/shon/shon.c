@@ -117,12 +117,17 @@
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7); version
  * 20's against version 19 (rounding only): the loudness the same to 0.001 dB, the spectra within 0.04 dB, the aliasing
- * the same. It is 9,484 bytes (and 340 of .bss): 9,712 of its 10 KB slot's 10,240, 528 free (one voice loop for the
+ * the same. It is 9,492 bytes (and 340 of .bss): 9,720 of its 10 KB slot's 10,240, 520 free (one voice loop for the
  * whole map, the mix at the filter's scale from the drive's pass or a pass of its own; the PolyBLEP in one function;
  * render's per-block code and the code run on a change built for size).
  *
- * CPU (`opz cycles`, measured on version 20's code; per sample per voice): 139 in the costliest case, 151 in the worst
- * block, every case within the target (150, sustained 167, one block 188). Forced on copies (resonance 200 with the sub
+ * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags: no load in a branch's shadow, dev/docs/engines.md
+ * rule 10), the pitch word and sustain's destinations read from memory where they're used, the LFO's phase read after
+ * the OS's calls: no such data in a pointer register across a call (version 21 froze the OP-Z, a constant beep, as
+ * sustain turned, with sustain's depth in P5 across 9 calls). The same bits out, 0.7 cycle a sample more.
+ *
+ * CPU (`opz cycles`, per sample per voice): 139 in the costliest case, 152 in the worst block (version 22), every case
+ * within the target (150, sustained 167, one block 188). Forced on copies of version 20 (resonance 200 with the sub
  * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 161), at 200 146 (161); with
  * the attack at 255 (x8) 160 (176) and 157 (172); in the flat zone, driven, 157 (172). P1 forced to hard sync (0),
  * driven: 162 (183) and 159 (179); to the widest detune (36), driven: 157 (175) and 154 (172); sustain's LFO on the
@@ -389,8 +394,9 @@ __attribute__((noinline)) COLD static fract32 key_gain(uint32_t pitch)
     static const uint16_t g[7] = { 26214, 22938, 19661, 16384, 13107, 8192, 0 };
     const uint32_t c4 = 0x184cbbu << 4;   /* C0 (16.35 Hz) four octaves up */
     if (pitch < c4) return (fract32)g[0] << 16;
-    int o = 0;
-    while (o < 6 && (c4 << (o + 1)) <= pitch) o++;
+    /* the octaves above C4, from the bit lengths (no loop: a hardware loop left by a jump keeps LC1 set) */
+    int o = opz_norm32((int32_t)c4) - opz_norm32((int32_t)pitch);
+    if ((c4 << o) > pitch) o--;
     if (o >= 6) return 0;
     uint32_t f16 = (((pitch - (c4 << o)) >> (o + 9)) * 2697u) >> 11;   /* the fraction of the octave, 0..65535 */
     if (f16 > 65535) f16 = 65535;
@@ -459,7 +465,6 @@ __attribute__((noinline)) SMALL static void lfo_advance(Lfo *l, const uint32_t *
 {
     uint32_t sw = params[OPZ_P_LFO_SPEED] & 0x7fffffffu, inc;
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
-    uint32_t ph = l->phase;
     if (sw < 0x3fffffffu) {
         int32_t bpm = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TEMPO, 0));
         if (bpm < 20 || bpm > 400) bpm = 120;
@@ -470,15 +475,16 @@ __attribute__((noinline)) SMALL static void lfo_advance(Lfo *l, const uint32_t *
         x *= x;
         inc = 2u * x * x + 100000u;
     }
+    uint32_t ph = l->phase;   /* read after the OS's calls, stored before sh_draw: no phase held across a call */
     if (k == 11 && inc > ~ph) ph = ~0u;   /* saw (single) stops at its end */
     else ph += inc;
     if (sw < 0x3fffffffu && k < 6 && playing && !l->playing) ph = 0;   /* synced, free-running: play restarts it */
     l->playing = (uint8_t)playing;
+    l->phase = ph;
     if ((k == 4 || k == 10) && (ph >> 31) != l->msb) {   /* sample and hold: a new value twice per cycle */
         l->msb = (uint8_t)(ph >> 31);
         l->sh = sh_draw(l->sh);
     }
-    l->phase = ph;
     l->blk++;
 }
 
@@ -1125,6 +1131,14 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
 {
     State *s = state;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
+    /* The pitch word and sustain's four destinations kept in memory, read where they're used: GCC kept them in
+     * pointer registers across calls, data a wrong-path load could take for an address (dev/docs/engines.md rule
+     * 10, shön v21 froze the OP-Z as sustain turned). */
+    volatile struct {
+        uint32_t pitch;
+        fract32 wm, wah, tg;
+    } vm;
+    vm.pitch = pitch;
 
     /* 1. The envelope: below the decay knob's centre a pluck (decay and release alike), above it a gate (full sustain,
      *    the knob the release, the filter's envelope decaying at its rate in step 7). Squared within each half. */
@@ -1156,7 +1170,7 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     }
 
     /* 3. The pitch, held for the block at its middle, below Nyquist; the vibrato on it. */
-    uint32_t inc = pitch;
+    uint32_t inc = vm.pitch;
     int32_t slope = pitchSlope;
     if (inc > 0x7fffffffu || inc + ((uint32_t)slope << 6) > 0x7fffffffu) {
         inc = inc > 0x7fffffffu ? 0x7fffffffu : inc;
@@ -1193,6 +1207,12 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     if (mode < 2) dep = mul_hi(dep, dz);   /* cubed for the pitch and the cutoff: finer small depths */
     fract32 lw = dep ? lfo_value(l, shape) : 0, lv = mul_hi(lw, dep);
     if (mode == 0 && lv) oct += mul_hi((opz_tweak(OPZ_TWEAK_VIB_MAX) * 3495) >> 6, lv);   /* cents -> Q16 */
+    vm.wm = mode == 2 ? lv : 0;   /* sustain's third zone: the LFO on the wave */
+    vm.wah = mode == 1 ? mul_hi(opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W, lv) : 0;
+    /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it), 0: none (never 0 else) */
+    vm.tg = mode == 3 && dep ? OPZ_ONE - mul_hi(mul_hi(opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT, dep),
+                                                (OPZ_ONE >> 1) - (lw >> 1))
+                             : 0;
     if (oct) {
         if (oct != s->poct || !s->pmul) {
             s->pmul = opz_exp2_q16(oct);
@@ -1213,11 +1233,10 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
      *    (xp: half its peak taken back, as the sub's and noise's). Sustain's third zone moves what the zone moves: the
      *    slave's ratio (+-`sync_mod` semitones), the detune (+-`detune_mod` cents), the width elsewhere. */
     int32_t u1 = opz_param_u16(params[OPZ_P_P1]);
-    fract32 wm = mode == 2 ? lv : 0;   /* sustain's third zone: the LFO on the wave */
-    if (fresh || u1 != s->wu1 || wm != s->wwm) {
-        p1_wave(&s->wv, u1, wm);
+    if (fresh || u1 != s->wu1 || vm.wm != s->wwm) {
+        p1_wave(&s->wv, u1, vm.wm);
         s->wu1 = u1;
-        s->wwm = wm;
+        s->wwm = vm.wm;
     }
     fract32 g1t = s->wv.g1, g2t = s->wv.g2, xp = s->wv.xp, dfr = s->wv.dfr;
     uint32_t width = s->wv.width, r16 = s->wv.r16;
@@ -1262,7 +1281,6 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     fract32 p2 = opz_param_bipolar(params[OPZ_P_P2]);
     fract32 span = mul_hi(opz_tweak(OPZ_TWEAK_ENV_SPAN) * (fract32)BYTE_W, mul_hi(p2, opz_abs_q31(p2)));
     span = opz_shl_q31(mul_hi(span, s->vmod), 2);   /* the push at full envelope, in words */
-    fract32 wah = mode == 1 ? mul_hi(opz_tweak(OPZ_TWEAK_WAH_MAX) * (fract32)BYTE_W, lv) : 0;
     Out o;
     /*    The envelope's levels over the block, then the filter word at the block's end: the knob, pushed by the
      *    filter's envelope (P2, velocity). The filter's envelope is the OS's, but in the gate: there, from the block
@@ -1279,7 +1297,7 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     }
     s->fe = fl;
     s->fatk = (uint8_t)atk;
-    uint32_t fend = cutoff(fw, opz_add_q31(mul_hi(span, fl), wah));
+    uint32_t fend = cutoff(fw, opz_add_q31(mul_hi(span, fl), vm.wah));
     if (fresh) {
         s->fword = fend;
         for (int i = 0; i <= SUBS; i++) o.ev[i] = mul_hi(o.ev[i], OPZ_ONE);   /* a first block's levels: times 1 */
@@ -1302,9 +1320,7 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
         ex = opz_shl_q31(mul_hi(ex, (fract32)(opz_exp2_q16(me & 0xffff) << 14)), (me >> 16) + 1);
     }
     fract32 gt = mul_hi(mul_hi(mul_hi(s->amp, opz_param_q31(params[OPZ_P_LEVEL])), key), ex);
-    if (mode == 3 && dep)   /* the tremolo: down from full by the depth as the LFO falls (TE's ramp smooths it) */
-        gt = mul_hi(gt, OPZ_ONE - mul_hi(mul_hi(opz_tweak(OPZ_TWEAK_TREM_MAX) * PCT, dep),
-                                         (OPZ_ONE >> 1) - (lw >> 1)));
+    if (vm.tg) gt = mul_hi(gt, vm.tg);
     if (fresh || !s->started) {   /* a note's first block (TE's gains start at their target) */
         s->g = gt;
         s->started = 1;

@@ -3,10 +3,11 @@
   "kind": "synth",
   "summary": "Polished gem for gentle basses and singing chords, with a filter that screams.",
   "memoryslot": 12,
-  "engine_version": 21,
+  "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
+  "engine_version": 22,
   "plug": {
     "id": 62913,
-    "version": 21,
+    "version": 22,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
