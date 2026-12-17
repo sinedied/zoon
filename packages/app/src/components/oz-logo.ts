@@ -61,7 +61,8 @@ function dial(cx: number, color: "yellow" | "red", d: typeof YELLOW) {
  * 100/133 of it, the same size whatever the wordmark.
  *
  * `intro` plays the entrance once: the rings draw and the dials spin into their detent, then "z" and "n" slide out
- * from them. `turn(step)` turns the dials by detents (the beta code's feedback); `turn(0)` puts them back.
+ * from them. `turn(step)` turns the dials by detents (the enter button's feedback); `turn(0)` puts them back. `spin()`
+ * whirls them a full turn back to rest.
  *
  * `hat` puts a Santa hat on the first "o": with `intro` it falls onto it once the letters are out, and wobbles at
  * each detent. `hatOff()` fades it.
@@ -114,7 +115,7 @@ export class OzLogo extends LitElement {
       }
     }
 
-    /* the code's detents: yellow turns clockwise, red the other way */
+    /* the detents: yellow turns clockwise, red the other way */
     .dial {
       transform-box: view-box;
       transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -321,6 +322,20 @@ export class OzLogo extends LitElement {
         easing: "ease-out",
       });
     }
+  }
+
+  /** Whirls the dials a full turn (yellow clockwise, red the other way) and settles them at rest. */
+  async spin(duration = 900): Promise<void> {
+    this.turn(0);
+    const dials = [...this.renderRoot.querySelectorAll<SVGGElement>(".dial")];
+    if (reducedMotion() || dials.some((d) => typeof d.animate !== "function")) return;
+    const timing = { duration, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" };
+    await Promise.all(
+      dials.map((d) => {
+        const to = d.classList.contains("red") ? "-360deg" : "360deg";
+        return d.animate([{ rotate: "0deg" }, { rotate: to }], timing).finished;
+      }),
+    ).catch(() => {});
   }
 
   /** Fades the hat away; resolves at once without one. */

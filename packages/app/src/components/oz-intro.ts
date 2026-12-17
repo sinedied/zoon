@@ -1,5 +1,4 @@
 import { css, html, LitElement } from "lit";
-import { UNLOCK_CODE } from "../services/prefs.ts";
 import { base } from "../styles/shared.ts";
 import type { OzLogo } from "./oz-logo.ts";
 import "./oz-logo.ts";
@@ -14,18 +13,19 @@ export const hatSeason = (date = new Date()): boolean =>
   date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 6);
 
 /**
- * The first thing zoon shows: the dials spin into place, "z" and "n" slide out from them, then the line under it and
- * the beta badge (and at Christmas, a hat falls onto the first "o").
- * While the beta is closed it stays: typing the code anywhere (on a phone, tap the logo to bring up the keyboard)
- * turns the dials one detent per right letter and emits `unlock` on the last one. `leave(target)` flies the wordmark
- * to the navbar's and fades the rest.
+ * The first thing zoon shows: the dials spin into place, "z" and "n" slide out from them, then the line under it, the
+ * beta badge and the "enter" button (and at Christmas, a hat falls onto the first "o").
+ * It stays until "enter" is pressed (or Return anywhere): hovering or focusing it turns the dials one detent, pressing
+ * it whirls them and emits `enter`, once. `leave(target)` flies the wordmark to the navbar's and fades the rest.
  */
 export class OzIntro extends LitElement {
   static properties = { size: { state: true } };
   declare size: number;
 
-  #typed = "";
   #hat = hatSeason();
+  #hover = false;
+  #focus = false;
+  #entered = false;
 
   static styles = [
     base,
@@ -53,17 +53,7 @@ export class OzIntro extends LitElement {
         position: relative;
       }
       .mark {
-        position: relative;
-        display: block;
         padding: var(--s3);
-        border: 0;
-        border-radius: 14px;
-        background: none;
-        cursor: text;
-        -webkit-tap-highlight-color: transparent;
-      }
-      .mark:focus-visible {
-        outline-offset: 4px;
       }
       oz-logo {
         transform-origin: center;
@@ -110,20 +100,17 @@ export class OzIntro extends LitElement {
           opacity: 1;
         }
       }
-      .code {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        opacity: 0;
-        border: 0;
-        padding: 0;
-        font-size: 16px;
-        pointer-events: none;
+      .btn.enter {
+        min-height: 48px;
+        margin-top: var(--s2);
+        padding: 0 var(--s6);
+        font-size: var(--text-md);
+        animation: sub 700ms cubic-bezier(0.16, 1, 0.3, 1) 1650ms both;
       }
       @media (prefers-reduced-motion: reduce) {
         .sub,
-        .beta {
+        .beta,
+        .btn.enter {
           animation: fade 400ms ease-out 500ms both;
         }
         @keyframes fade {
@@ -165,48 +152,38 @@ export class OzIntro extends LitElement {
     return this.renderRoot.querySelector("oz-logo");
   }
 
-  get #input(): HTMLInputElement | null {
-    return this.renderRoot.querySelector("input");
+  #onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    this.#enter();
+  };
+
+  /** One detent while "enter" is hovered (not by a touch) or focused. */
+  #aim(hover: boolean, focus: boolean) {
+    const was = this.#hover || this.#focus;
+    this.#hover = hover;
+    this.#focus = focus;
+    if (!this.#entered && was !== (hover || focus)) this.#logo?.turn(hover || focus ? 1 : 0);
   }
 
-  #onKey = (e: KeyboardEvent) => {
-    if (e.composedPath()[0] === this.#input || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
-    this.#check(this.#typed + e.key.toLowerCase());
-  };
-
-  #onInput = (e: Event) => {
-    this.#check((e.target as HTMLInputElement).value.trim().toLowerCase());
-  };
-
-  /** Keeps what is typed while it is the start of the code; a wrong letter starts over (from itself, if it begins it). */
-  #check(typed: string) {
-    if (!UNLOCK_CODE.startsWith(typed)) {
-      const last = typed.slice(-1);
-      typed = UNLOCK_CODE.startsWith(last) ? last : "";
-      const input = this.#input;
-      if (input) input.value = typed;
-    }
-    this.#typed = typed;
-    this.#logo?.turn(typed.length);
-    if (typed === UNLOCK_CODE) {
-      this.#input?.blur();
-      this.dispatchEvent(new CustomEvent("unlock"));
-    }
+  #enter() {
+    if (this.#entered) return;
+    this.#entered = true;
+    void this.#logo?.spin();
+    this.dispatchEvent(new CustomEvent("enter"));
   }
 
   /** Flies the wordmark onto `target` (the navbar's) while the rest fades; resolves when it lands. */
   async leave(target: DOMRect | null): Promise<void> {
     const logo = this.#logo;
     const backdrop = this.renderRoot.querySelector(".backdrop");
-    const sub = this.renderRoot.querySelector(".sub");
-    const beta = this.renderRoot.querySelector(".beta");
-    if (!logo || !backdrop || !sub || !beta || typeof logo.animate !== "function") return;
+    const rest = [...this.renderRoot.querySelectorAll(".sub, .beta, .enter")];
+    if (!logo || !backdrop || typeof logo.animate !== "function") return;
     const source = logo.getBoundingClientRect();
     const quick = reducedMotion() || !target || source.width === 0;
     const timing = { duration: quick ? 220 : 760, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "forwards" as const };
     const fades = [
-      sub.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }),
-      beta.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" }),
+      ...rest.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" })),
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, easing: "ease-in", delay: quick ? 0 : 180 }),
     ];
     let flight: Animation;
@@ -216,7 +193,6 @@ export class OzIntro extends LitElement {
       const dx = target.left + target.width / 2 - (source.left + source.width / 2);
       const dy = target.top + target.height / 2 - (source.top + source.height / 2);
       const scale = target.width / source.width;
-      logo.turn(0);
       flight = logo.animate(
         [{ transform: "none" }, { transform: `translate(${dx}px, ${dy}px) scale(${scale})` }],
         timing,
@@ -226,33 +202,25 @@ export class OzIntro extends LitElement {
   }
 
   render() {
-    // the hat rises 62/133 of the em above the letters: room for it, less the button's padding
+    // the hat rises 62/133 of the em above the letters: room for it, less the mark's padding
     const room = this.#hat ? `padding-top: max(0px, calc(${Math.round((this.size * 62) / 133)}px - var(--s3)));` : "";
     return html`<div class="backdrop"></div>
       <div class="stage">
         <div class="brand" style="--em: ${this.size}px; ${room}">
-          <button
-            class="mark"
-            aria-label="zoon: type the beta code"
-            @click=${() => this.#input?.focus({ preventScroll: true })}
-          >
-            <oz-logo intro ?hat=${this.#hat} .size=${this.size}></oz-logo>
-          </button>
+          <div class="mark"><oz-logo intro ?hat=${this.#hat} .size=${this.size}></oz-logo></div>
           <span class="beta">beta</span>
         </div>
         <p class="sub">new life for your OP-Z</p>
-        <input
-          class="code"
-          type="text"
-          tabindex="-1"
-          aria-label="beta code"
-          autocomplete="off"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck="false"
-          enterkeyhint="go"
-          @input=${this.#onInput}
-        />
+        <button
+          class="btn primary enter"
+          @click=${() => this.#enter()}
+          @pointerenter=${(e: PointerEvent) => e.pointerType !== "touch" && this.#aim(true, this.#focus)}
+          @pointerleave=${() => this.#aim(false, this.#focus)}
+          @focus=${() => this.#aim(this.#hover, true)}
+          @blur=${() => this.#aim(this.#hover, false)}
+        >
+          enter
+        </button>
       </div>`;
   }
 }

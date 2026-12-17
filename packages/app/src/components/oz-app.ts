@@ -41,8 +41,8 @@ const NAV: Array<{ view: Route["view"]; href: string; label: string }> = [
 ];
 
 /**
- * The shell. Locked (the beta): the intro alone, until the code is typed; then the wordmark flies into the navbar.
- * Unlocked: the navbar (wordmark, device, engines, samples and about, the connection chip), the page, the dock at the
+ * The shell. On a first visit: the intro alone, until "enter" is pressed, then the wordmark flies into the navbar.
+ * Entered: the navbar (wordmark, device, engines, samples and about, the connection chip), the page, the dock at the
  * bottom, and once per browser the disclaimer.
  */
 export class OzApp extends LitElement {
@@ -54,7 +54,7 @@ export class OzApp extends LitElement {
     disclaimer: { state: true },
   };
   declare route: Route;
-  /** The beta code was typed (now or before). */
+  /** The intro was entered (now or on an earlier visit). */
   declare unlocked: boolean;
   /** The intro is on screen. */
   declare intro: boolean;
@@ -292,7 +292,7 @@ export class OzApp extends LitElement {
     scrollTo({ top: 0 });
   };
 
-  #unlock = async () => {
+  #enter = async () => {
     saveUnlocked();
     this.flying = true;
     this.unlocked = true;
@@ -347,9 +347,9 @@ export class OzApp extends LitElement {
   }
 
   render() {
-    // One template for both states, so unlocking keeps the same oz-intro, which then flies its wordmark.
+    // One template for both states, so entering keeps the same oz-intro, which then flies its wordmark.
     return html`${this.unlocked ? this.#shell() : null}${
-      this.intro ? html`<oz-intro @unlock=${this.#unlock}></oz-intro>` : null
+      this.intro ? html`<oz-intro @enter=${this.#enter}></oz-intro>` : null
     }`;
   }
 

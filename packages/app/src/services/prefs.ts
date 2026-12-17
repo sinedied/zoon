@@ -14,9 +14,6 @@ const BACKUP_PROJECTS = "zoon:backup-projects";
 const CONNECT_WAY = "zoon:connect-way";
 const KEY_CAPS = "zoon:key-caps";
 
-/** The code that opens the beta, typed on the intro. */
-export const UNLOCK_CODE = "zoonbeta";
-
 type KeyValue = Pick<Storage, "getItem" | "setItem">;
 
 function browserStorage(): KeyValue | undefined {
@@ -43,7 +40,7 @@ function save(key: string, value: string, storage: KeyValue | undefined): void {
   }
 }
 
-/** The beta code was typed in this browser. */
+/** The intro was entered in this browser: it is skipped from then on. */
 export function loadUnlocked(storage: KeyValue | undefined = browserStorage()): boolean {
   return load(UNLOCKED, storage) === "yes";
 }

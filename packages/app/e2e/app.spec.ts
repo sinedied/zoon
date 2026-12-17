@@ -10,7 +10,7 @@ import {
   setCell,
 } from "@zoon/core";
 
-/** Past the beta gate and the disclaimer, as a returning tester. */
+/** Past the intro and the disclaimer, as a returning visitor. */
 async function open(page: Page, path = "/") {
   await page.addInitScript(() => {
     localStorage.setItem("zoon:unlocked", "yes");
@@ -51,17 +51,16 @@ async function pick(page: Page, track: string, slot: number, sound: RegExp, regi
   await scope.getByRole("button", { name: sound }).click();
 }
 
-test("the beta gate: the code opens zoon, then the disclaimer once", async ({ page }, info) => {
+test("the gate: enter opens zoon, then the disclaimer once", async ({ page }, info) => {
   await page.goto("/");
   await expect(page.getByText("new life for your OP-Z")).toBeVisible();
+  await expect(page.getByRole("button", { name: "enter" })).toBeVisible();
   await expect(page.getByRole("link", { name: "engines" })).toHaveCount(0);
   if (info.project.name === "phone" || info.project.name === "iphone") {
-    // no keyboard on a phone: tapping the logo brings one up
-    await page.getByRole("button", { name: /type the beta code/ }).click();
-    await expect(page.getByRole("textbox", { name: "beta code" })).toBeFocused();
-    await page.getByRole("textbox", { name: "beta code" }).pressSequentially("zoonbeta");
+    await page.getByRole("button", { name: "enter" }).click();
   } else {
-    await page.keyboard.type("zoonbeta");
+    // Return anywhere enters too
+    await page.keyboard.press("Enter");
   }
   await expect(page.getByRole("heading", { name: "before you start" })).toBeVisible();
   await expect(page.getByRole("link", { name: "take me out" })).toHaveAttribute("href", "https://duckduckgo.com/");
