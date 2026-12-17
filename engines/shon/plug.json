@@ -16,7 +16,7 @@
   "doc": {
     "type": "shiny analog moves",
     "p1": {
-      "text": "From hard sync and detuned saws to saw and pulse mixed, then the pulse alone.",
+      "text": "Hard sync and detuned saws, to saw and pulse mixed, then the pulse alone ending in a square wave.",
       "zones": [
         {
           "to": 23,
@@ -58,19 +58,6 @@
       ]
     },
     "knobs": {
-      "resonance": {
-        "text": "Screams, then sings on its own.",
-        "zones": [
-          {
-            "to": 178,
-            "name": "resonance"
-          },
-          {
-            "to": 255,
-            "name": "self-oscillation"
-          }
-        ]
-      },
       "attack": {
         "text": "Attack time, then drives the filter with an instant attack.",
         "zones": [
@@ -80,7 +67,7 @@
           },
           {
             "to": 255,
-            "name": "drive"
+            "name": "filter drive"
           }
         ]
       },
@@ -98,8 +85,8 @@
         ]
       },
       "sustain": {
-        "name": "lfo",
-        "text": "LFO depth, its speed and shape from the LFO page.",
+        "name": "lfo dest",
+        "text": "LFO second destination and depth, speed and shape set from the LFO page.",
         "zones": [
           {
             "to": 63,
@@ -121,7 +108,7 @@
       },
       "release": {
         "name": "sub/noise",
-        "text": "Noise rises across each third, over the sub.",
+        "text": "Noise rises across each mode, over the sub.",
         "zones": [
           {
             "to": 85,
