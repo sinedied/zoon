@@ -47,8 +47,10 @@ zoon's engines cover every kind of OP-Z track: **synths** for bass, lead, arp an
 
 The [engines page](https://sinedied.github.io/zoon/#/engines) documents each one the way the OP-Z guide does (P1 and P2, the knobs that differ from the OS, what its keys play) and plays it right there: its own code on an on-screen OP-Z, from its keys, your computer keyboard or the mouse. Install them from the device page, in any slot that fits.
 
+More engines, made by OP-Z users, are shared in [zoon-community](https://github.com/sinedied/zoon-community): turn on **community** on the engines page to list them.
+
 > [!WARNING]
-> zoon engines can't be used alongside other custom engines: their memory slots may clash and leave your OP-Z unusable. If you installed any before, back up your OP-Z and factory reset it before using zoon.
+> zoon engines, the community's included, can't be used alongside other custom engines: their memory slots may clash and leave your OP-Z unusable. If you installed any before, back up your OP-Z and factory reset it before using zoon.
 
 ## Get started
 
@@ -93,6 +95,8 @@ npm run opz -- new wobble --kind synth  # scaffold a synth in engines/wobble
 npm run lab                             # play it, rebuilt on every save
 npm run opz -- sim engines/wobble       # render its test scenarios
 ```
+
+Made one you'd like to share? Publish it in [zoon-community](https://github.com/sinedied/zoon-community) (`npm run opz -- new wobble --community`), where zoon's app lists it.
 
 Setup, toolchains and the whole workflow are in the [developer guide](dev/README.md), the engine ABI in [dev/docs/engines.md](dev/docs/engines.md) and the SDK in [dev/sdk](dev/sdk/README.md), and what zoon knows about the OP-Z in the [docs](dev/docs/README.md).
 

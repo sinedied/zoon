@@ -22,9 +22,12 @@ npm run lint && npm run typecheck
 npm run build          # packages/app/dist/index.html, then dist/recovery/index.html
 npm run opz -- --help  # the dev CLI
 npm run internal       # zoon's maintainers: the private engines, below
+npm run community      # the community engines (sinedied/zoon-community), below
 ```
 
 **Private engines:** some engines' source lives in the private `sinedied/zoon-internal`. `npm run internal` clones it into `internal/` (git-ignored) and links its engines into `engines/` and its `TODO.md` at the root, so every command, page and skill finds them as before. Run it again to pull. Commit their changes in `internal/` (`git -C internal`). Without access (a fork), it skips them: their rows stay in the status and memory-slot tables, everything else builds, runs and tests, and the README's engines art test is skipped (it needs every released engine). CI checks them out with the `INTERNAL_DEPLOY_KEY` deploy key.
+
+**Community engines:** the engines OP-Z users contribute live in [sinedied/zoon-community](https://github.com/sinedied/zoon-community), never in zoon. `npm run community` clones it into `community/` (git-ignored, `--repo <url>` for your fork) and links its engines into `engines/` like the private ones, so every command, the lab and the app work on them. They take their slots and plug ids from their own part of the range ([sdk/memory-slots.md § Community range](sdk/memory-slots.md#community-range)), their rows go in `community/README.md` and `community/memory-slots.md`, and their changes are committed in `community/` (`git -C community`). `opz new` makes one with `--community` (the default without `internal/`), `opz community move` turns an engine made among zoon's into one, and `opz community verify` is the gate each must pass, what zoon-community's CI runs on every pull request (with `dist/` rebuilt byte for byte). The app lists them apart, behind a "community" switch. zoon's CI ignores them, its Pages deploy includes them once the `COMMUNITY_ENGINES` repository variable is `on`, and zoon-community dispatches that deploy on each push to its main. The whole procedure is the [opz-engine-community skill](../.agents/skills/opz-engine-community/SKILL.md).
 
 Engine work needs two more toolchains:
 
@@ -43,6 +46,7 @@ Engine work needs two more toolchains:
 | [`packages/screen/`](../packages/screen/README.md) | The live screen (dev only, not deployed): the OP-Z's state over USB or Bluetooth, every knob named as its engine means it (TE's full-track overview and its other screens, filling the screen) |
 | [`engines/`](../engines/README.md) | zoon's engines and their status table: the app embeds the released ones |
 | `internal/` | The private engines' clone (`npm run internal`, git-ignored), linked into `engines/` |
+| `community/` | The community engines' clone (`npm run community`, git-ignored, sinedied/zoon-community), linked into `engines/` |
 | [`dev/docs/`](docs/README.md) | What you need to know about the device, protocol, content, engines and firmware |
 | [`dev/sdk/`](sdk/README.md), [`dev/sim/`](sim/README.md) | The engine SDK (C headers, templates) and the engine simulator |
 | [`dev/toolchain/`](toolchain/README.md) | The Blackfin toolchain's setup |
@@ -54,7 +58,7 @@ Engine work needs two more toolchains:
 Engines are fixed-point C for the OP-Z's Blackfin DSP. The `opz` CLI takes one from scaffold to the catalog:
 
 ```bash
-npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and plug id
+npm run opz -- new wobble --kind synth     # or drum, fx: free memory slot and plug id (--community: a community engine)
 npm run opz -- sim engines/wobble          # render the scenarios, with the ABI checks
 npm run opz -- golden engines/wobble       # accept the renders
 npm run opz -- check engines/wobble        # manifest, scenarios, goldens, device build

@@ -2,6 +2,8 @@
 
 zoon's curated synth, drum and FX engines for the OP-Z, one folder each. The app's catalog embeds those with a `dist/` build (written by `opz catalog`). Others are work in progress. The dev kit that makes an engine is in [dev/sdk](../dev/sdk/README.md) and its commands are in the dev CLI (`npm run opz -- --help`). Test engines live in [dev/engines/test](../dev/engines/test/README.md), and source kept for later work lives in [dev/engines/inactive](../dev/engines/inactive/README.md) without an active memory allocation.
 
+Engines made by OP-Z users live in [zoon-community](https://github.com/sinedied/zoon-community), linked here by `npm run community` (their status table is that repository's README). This folder and its table are zoon's own.
+
 ## Missing engines?
 
 Some of the engines listed below (like ph3, bonze, and fuse) are ports of closed-source commercial VSTs (not yet released) that I've been working on for quite some time. I decided to make the OP-Z versions free to use, but you won't find their source code here. 🙂

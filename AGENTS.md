@@ -20,11 +20,12 @@ zoon: tools and new sound engines for the teenage engineering OP-Z.
 | `dev/docs/` | Essential device, protocol, engine and firmware docs. Read these before touching device code |
 | `engines/` | Curated zoon engines (source + built artifacts); only real engines, the app's catalog and engines page read it. Their status table (in development, experimental, released) is in [engines/README.md](engines/README.md) |
 | `internal/` | Git-ignored clone of the private `sinedied/zoon-internal` (maintainers only, `npm run internal`): the private engines' source and `TODO.md`, linked as `engines/<name>` and `TODO.md`. Absent in forks: those engines are skipped |
+| `community/` | Git-ignored clone of `sinedied/zoon-community` (`npm run community`, `--repo` a fork): the engines OP-Z users contribute, linked as `engines/<name>`, in their own slot and plug id range (`dev/sdk/memory-slots.md` § Community range), their status and slot rows in `community/README.md` and `community/memory-slots.md`. The app lists them behind a "community" switch |
 | `dev/engines/test/` | Test engines (one shared probe identity, never in the catalog): `host_probe` for the hardware A/B, `param_probe` for extra-parameter routes |
 | `dev/engines/inactive/` | Engine source retained without an active slot reservation or default catalog/check inclusion |
 | `docs/icons/` | Logo sources: wordmark (light, dark), favicon, app icon. `node packages/app/scripts/make-icons.ts` renders the app's PNG icons from `app-icon.svg`; `node packages/app/scripts/make-og.ts` the link preview card (`public/og.png`) and the GitHub social preview (`docs/images/social-preview.png`) from the dark wordmark and engine icons |
 | `docs/images/` | The GitHub social preview (`social-preview.png`, from `make-og.ts`) and the README's engines art (`engines.svg`, `engines-dark.svg`): the released engines by kind, drawn by `node packages/app/scripts/make-engines-art.ts`, which `opz catalog` runs. It also sets the README's engines badge count. A test fails when either is stale |
-| `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine), `opz-engine-docs` (an engine's engines-page doc and icon), `opz-engine-cleanup` (rework an engine's README and source comments to the short card) |
+| `.agents/skills/` | Agent skills: `opz-engine` (build, test and release a synth, drum or FX engine), `opz-engine-docs` (an engine's engines-page doc and icon), `opz-engine-cleanup` (rework an engine's README and source comments to the short card), `opz-engine-community` (make, move and publish a community engine) |
 
 ## Commands
 
@@ -43,6 +44,7 @@ npm run typecheck
 npm run build          # app → packages/app/dist/index.html, then the recovery page → dist/recovery/index.html
 npm run opz -- --help  # dev CLI
 npm run internal       # clone or pull the private engines into internal/ and link them (maintainers only)
+npm run community      # clone or pull the community engines into community/ and link them
 npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 ```
 
@@ -59,6 +61,7 @@ npm run cfw -- help    # standalone experimental CFW CLI (@zoon/cfw)
 - **Replies to the user:** only facts, numbers and the context needed to decide or to understand what changed. No filler, recaps or narration.
 - **Always commit your changes** when a task is done, in Conventional Commits. Commit only your own files, after `npx biome check --write <your files>` (CI fails on any unformatted file).
 - **Private engines** (`engines/<name>` links into `internal/`, `TODO.md` too): commit their changes in `internal/` (`git -C internal`), never here. Their status and memory-slot rows stay in this repo. A new private engine: `npm run opz -- new <name> --kind … --dir internal/engines`, then `npm run internal -- --link`.
+- **Community engines** (`engines/<name>` links into `community/`): commit their changes in `community/` (`git -C community`), never here, and their status and memory-slot rows too (`community/README.md`, `community/memory-slots.md`): zoon's tables never hold one. `opz new` makes one of zoon's engines when `internal/` is there, a community one otherwise: pass `--zoon` or `--community` to be explicit. Their publishing gate is `npm run opz -- community verify engines/<name>` (the opz-engine-community skill).
 - **One dev server of each kind:** at most one app (`npm run dev`), one lab (`npm run lab`), one recovery (`npm run recovery`), one emulator (`npm run emu`) and one screen (`npm run screen`) server run at a time. Before starting one, check its port (`lsof -iTCP:5190 -sTCP:LISTEN`, `5192` for the lab, `5194` for the recovery page, `5196` for the emulator, `5198` for the screen): if it's already running, just open its URL. The ports are strict: a second server fails instead of taking the next port. All five run `vite --configLoader runner`, so their server-side plugins' workspace packages are config dependencies: an edit to `packages/core` or `packages/cfw` restarts the server with the new code.
 - **The OP-Z's live state while debugging:** `npm run opz -- live` prints every track's 18 bytes as the OP-Z holds them, named after the plug on the track (`--track lead --follow` streams each change, `--json` for tools). Read only, one StateSync client at a time (TE's app and the screen closed).
 - **Open the lab after every engine change:** `http://localhost:5192/?engine=<name>` opens it on `engines/<name>` (start `npm run lab` first if it isn't running).
