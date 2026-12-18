@@ -55,6 +55,8 @@ export interface SlotOptions {
   clear: boolean;
   /** zoon engines made for this slot. */
   engines: CatalogEntry[];
+  /** Community engines made for this slot (listed only when the community engines are shown). */
+  community: CatalogEntry[];
   /** Plugs on the OP-Z that may go here, other than the one in it: engines first, then kits. */
   sounds: SoundOption[];
   /** The slot is the last one holding the user's own sample: content mode deletes a sample left in no slot. */
@@ -139,7 +141,10 @@ function slotsOf(
   return { ...seen, cells, plugs: plugsFile };
 }
 
-/** What one slot may take: clear it, a zoon engine made for it, or a plug already on the OP-Z that fits it. */
+/**
+ * What one slot may take: clear it, a zoon or community engine made for it, or a plug already on the OP-Z that fits
+ * it.
+ */
 export function slotOptions(
   track: number,
   slot: number,
@@ -147,14 +152,15 @@ export function slotOptions(
   catalog: readonly CatalogEntry[],
 ): SlotOptions {
   const cell = current?.cells.get(track)?.find((c) => c.slot === slot) ?? null;
-  if (lockedSlot(track, slot)) return { clear: false, engines: [], sounds: [] };
+  if (lockedSlot(track, slot)) return { clear: false, engines: [], community: [], sounds: [] };
   const holders =
     cell?.origin === "user-sample"
       ? [...(current?.cells.values() ?? [])].flat().filter((c) => c.plugId === cell.plugId).length
       : 0;
   return {
     clear: cell !== null && cell.plugId !== null,
-    engines: catalog.filter((e) => engineSlotProblem(e.manifest, track, slot) === null),
+    engines: catalog.filter((e) => !e.community && engineSlotProblem(e.manifest, track, slot) === null),
+    community: catalog.filter((e) => e.community && engineSlotProblem(e.manifest, track, slot) === null),
     sounds: current?.plugs ? deviceSounds(track, slot, cell?.plugId ?? null, current, current.plugs) : [],
     ...(holders === 1 ? { lastOfSample: true } : {}),
   };

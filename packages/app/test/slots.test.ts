@@ -28,7 +28,12 @@ const fxOnly: CatalogEntry = {
     plug: { ...CATALOG[2].manifest.plug, id: 62990, name: "fxonly", trackmask: 0x300 },
   },
 };
-const catalog = [...CATALOG, fxOnly];
+const shared: CatalogEntry = {
+  ...fxOnly,
+  community: true,
+  manifest: { ...fxOnly.manifest, name: "demo_shared", plug: { ...fxOnly.manifest.plug, id: 62500, name: "shared" } },
+};
+const catalog = [...CATALOG, fxOnly, shared];
 
 const state = (patch: Partial<AppState>) => ({ device: null, lastSetup: null, backups: [], ...patch }) as AppState;
 const live = () =>
@@ -37,6 +42,15 @@ const names = (track: number, slot: number) => {
   const o = slotOptions(track, slot, live(), catalog);
   return { engines: o.engines.map((e) => e.manifest.plug.name), sounds: o.sounds.map((s) => s.name), clear: o.clear };
 };
+
+describe("community engines", () => {
+  it("are offered apart from zoon's, where they fit", () => {
+    const fx = slotOptions(8, 7, live(), catalog);
+    expect(fx.engines.map((e) => e.manifest.plug.name)).toEqual(["smear", "fxonly"]);
+    expect(fx.community.map((e) => e.manifest.plug.name)).toEqual(["shared"]);
+    expect(slotOptions(4, 3, live(), catalog).community).toEqual([]);
+  });
+});
 
 describe("slot options", () => {
   it("offers TE's effects where their buffer fits: delay on fx 1, not on fx 2", () => {

@@ -13,6 +13,10 @@ const DISCLAIMER_ACCEPTED = "accepted-2";
 const BACKUP_PROJECTS = "zoon:backup-projects";
 const CONNECT_WAY = "zoon:connect-way";
 const KEY_CAPS = "zoon:key-caps";
+const COMMUNITY = "zoon:community";
+const COMMUNITY_NOTICE = "zoon:community-notice";
+/** What an accepted community notice stores: raise it when the notice changes, so it shows again. */
+const COMMUNITY_NOTICE_ACCEPTED = "accepted-1";
 
 type KeyValue = Pick<Storage, "getItem" | "setItem">;
 
@@ -89,4 +93,22 @@ export function loadKeyCaps(storage: KeyValue | undefined = browserStorage()): K
 
 export function saveKeyCaps(caps: KeyCaps, storage: KeyValue | undefined = browserStorage()): void {
   save(KEY_CAPS, JSON.stringify(caps), storage);
+}
+
+/** The community engines are shown (the engines page, the slot picker); default: no. */
+export function loadCommunity(storage: KeyValue | undefined = browserStorage()): boolean {
+  return load(COMMUNITY, storage) === "on";
+}
+
+export function saveCommunity(on: boolean, storage: KeyValue | undefined = browserStorage()): void {
+  save(COMMUNITY, on ? "on" : "off", storage);
+}
+
+/** The community engines' notice was accepted in this browser: turning them on again asks nothing. */
+export function loadCommunityNoticeAccepted(storage: KeyValue | undefined = browserStorage()): boolean {
+  return load(COMMUNITY_NOTICE, storage) === COMMUNITY_NOTICE_ACCEPTED;
+}
+
+export function saveCommunityNoticeAccepted(storage: KeyValue | undefined = browserStorage()): void {
+  save(COMMUNITY_NOTICE, COMMUNITY_NOTICE_ACCEPTED, storage);
 }

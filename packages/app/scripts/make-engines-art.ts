@@ -70,9 +70,10 @@ export interface ArtEngine {
   icon?: string;
 }
 
-/** The engines page's engines, in its order: released, with a doc block and a `dist/` build. */
+/** zoon's engines of the engines page, in its order: released, with a doc block and a `dist/` build (no community one). */
 export function artEngines(enginesDir = resolve(ROOT, "engines")): ArtEngine[] {
-  return docSections(documented(readCatalog(enginesDir)).map(docView)).flatMap((s) =>
+  const zoon = readCatalog(enginesDir).filter((e) => !e.community);
+  return docSections(documented(zoon).map(docView)).flatMap((s) =>
     s.engines.map((v) => ({ name: v.name, kind: v.group, icon: v.icon })),
   );
 }

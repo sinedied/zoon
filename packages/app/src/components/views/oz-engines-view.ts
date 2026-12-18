@@ -1,5 +1,7 @@
 import catalog from "virtual:zoon-catalog";
 import { css, html, LitElement, nothing, svg } from "lit";
+import { live } from "lit/directives/live.js";
+import { COMMUNITY_URL } from "../../services/community.ts";
 import {
   docSections,
   documented,
@@ -14,7 +16,9 @@ import {
   type PageView,
   type ParamView,
 } from "../../services/engine-docs.ts";
+import { app } from "../../state/app.ts";
 import { player } from "../../state/player.ts";
+import { StoreController } from "../../state/store.ts";
 import { base } from "../../styles/shared.ts";
 import "../oz-dial.ts";
 
@@ -45,12 +49,17 @@ const range = (z: { from: number; to: number }) => (z.from === z.to ? `${z.from}
 /**
  * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
  * sections of synths, drums, fx, tape fx and master fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
- * and blue dials) beside what its knobs do and what its keys play. `#/engines/<name>` scrolls to one.
+ * and blue dials) beside what its knobs do and what its keys play. `#/engines/<name>` scrolls to one. The community's
+ * engines follow in their own part, listed only while the header's switch shows them.
  */
 export class OzEnginesView extends LitElement {
   static properties = { engine: { type: String } };
   /** The engine the route points at. */
   declare engine: string;
+
+  #app = new StoreController(this, app.store);
+  /** The engine the route pointed at, once scrolled to (it may appear only once the community engines are shown). */
+  #scrolledTo = "";
 
   /** The engine tried: the page re-renders when it changes, not on every key the player plays. */
   #trying: string | null = player.store.value.name;
@@ -79,6 +88,51 @@ export class OzEnginesView extends LitElement {
       }
       h1 {
         font-size: var(--text-3xl);
+      }
+      .head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s3) var(--s5);
+      }
+      .lede {
+        max-width: 62ch;
+        color: var(--ink-2);
+      }
+      .lede a,
+      .by a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+      }
+      .link {
+        border: 0;
+        padding: 0;
+        background: none;
+        font: inherit;
+        color: var(--ink);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+        cursor: pointer;
+      }
+      /* the community's part: its title over a heavy rule, its line, its index, then its kinds */
+      .part {
+        display: grid;
+        gap: var(--s3);
+        padding-top: var(--s5);
+        border-top: 3px solid var(--ink);
+      }
+      .part h2 {
+        font-size: var(--text-2xl);
+        padding: 0;
+        border: 0;
+      }
+      .by {
+        font-size: var(--text-sm);
+        color: var(--ink-2);
       }
 
       /* the index: every engine's icon, one tap from its spec */
@@ -681,19 +735,25 @@ export class OzEnginesView extends LitElement {
       this.#sizeIndex();
       this.#fit();
     });
-    if (changed.has("engine") && this.engine) {
-      this.renderRoot.querySelector(`#engine-${CSS.escape(this.engine)}`)?.scrollIntoView({ block: "start" });
+    if (changed.has("engine")) this.#scrolledTo = "";
+    if (this.engine && this.#scrolledTo !== this.engine) {
+      const target = this.renderRoot.querySelector(`#engine-${CSS.escape(this.engine)}`);
+      if (target) {
+        target.scrollIntoView({ block: "start" });
+        this.#scrolledTo = this.engine;
+      }
     }
   }
 
-  /** Gives every index link the width of the widest one (left at its own width while the page is hidden). */
+  /** Gives every index link the width of the widest one of all indexes (left at its own width while hidden). */
   #sizeIndex() {
-    const index = this.renderRoot.querySelector<HTMLElement>(".index");
-    if (!index) return;
-    index.style.removeProperty("--pill");
-    const widths = [...index.querySelectorAll("a")].map((a) => a.getBoundingClientRect().width);
+    const indexes = [...this.renderRoot.querySelectorAll<HTMLElement>(".index")];
+    for (const index of indexes) index.style.removeProperty("--pill");
+    const widths = indexes.flatMap((index) =>
+      [...index.querySelectorAll("a")].map((a) => a.getBoundingClientRect().width),
+    );
     const widest = Math.ceil(Math.max(0, ...widths));
-    if (widest > 0) index.style.setProperty("--pill", `${widest}px`);
+    if (widest > 0) for (const index of indexes) index.style.setProperty("--pill", `${widest}px`);
   }
 
   /** Puts a strip's ranges under their names when one chip can't hold its name and range on a line. */
@@ -894,6 +954,17 @@ export class OzEnginesView extends LitElement {
         ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")}
       </div>
       <div class="details">
+        ${
+          v.community
+            ? html`<p class="by">
+              community${
+                v.author
+                  ? html` · by <a href="https://github.com/${v.author}" target="_blank" rel="noreferrer">@${v.author}</a>`
+                  : nothing
+              }
+            </p>`
+            : nothing
+        }
         <p class="summary">${v.summary}</p>
         <div class="pages">
           ${v.pages.map((p) => this.#page(v, p))} ${v.keys ? this.#keys(v, v.keys) : nothing}
@@ -903,11 +974,77 @@ export class OzEnginesView extends LitElement {
     </article>`;
   }
 
+  /** Every engine's tile, one tap from its spec. */
+  #index(label: string, sections: ReturnType<typeof docSections>) {
+    return html`<ul class="index" aria-label=${label}>
+      ${sections.flatMap((s) =>
+        s.engines.map(
+          (v) => html`<li>
+            <a href="#/engines/${v.name}">
+              ${this.#art(v.icon, "")}
+              <b>${v.name}</b>
+              <span class="label">${GROUP_TITLES[s.group]}</span>
+            </a>
+          </li>`,
+        ),
+      )}
+    </ul>`;
+  }
+
+  /** A kind's section; `prefix` keeps the community's ids apart from zoon's. */
+  #section(s: ReturnType<typeof docSections>[number], prefix = "") {
+    const id = `${prefix}group-${s.group.replace(" ", "-")}`;
+    return html`<section aria-labelledby=${id}>
+      <h2 id=${id}>${GROUP_TITLES[s.group]}</h2>
+      <div class="engines">${s.engines.map((v) => this.#engine(v))}</div>
+    </section>`;
+  }
+
+  /** The switch shows the state, not the tap: the first time, the notice decides. */
+  #toggle = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    app.setCommunity(input.checked);
+    input.checked = app.state.community;
+  };
+
+  /** The community's part: what it is, its index and its kinds. */
+  #community(sections: ReturnType<typeof docSections>) {
+    return html`<div class="part">
+        <h2 id="community">community</h2>
+        <p class="lede">
+          Engines made by other OP-Z users and shared through
+          <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>, where yours can join them.
+        </p>
+        ${this.#index("community engines", sections)}
+      </div>
+      ${sections.map((s) => this.#section(s, "community-"))}`;
+  }
+
   render() {
-    const views = documented(catalog, PREVIEW).map(docView);
-    const sections = docSections(views);
+    const all = documented(catalog, PREVIEW);
+    const sections = docSections(all.filter((e) => !e.community).map(docView));
+    const community = docSections(all.filter((e) => e.community).map(docView));
+    const show = this.#app.value.community;
+    const hidden = !show && community.some((s) => s.engines.some((v) => v.name === this.engine));
     return html`
-      <h1>engines</h1>
+      <div class="head">
+        <h1>engines</h1>
+        ${
+          community.length
+            ? html`<label class="switch"
+                ><input type="checkbox" role="switch" .checked=${live(show)} @change=${this.#toggle} />community</label
+              >`
+            : nothing
+        }
+      </div>
+      ${
+        hidden
+          ? html`<p class="lede">
+            ${this.engine} is a community engine.
+            <button class="link" @click=${() => app.setCommunity(true)}>Show the community engines</button>
+          </p>`
+          : nothing
+      }
       ${
         sections.length === 0
           ? html`<div class="empty-state">
@@ -917,27 +1054,17 @@ export class OzEnginesView extends LitElement {
               is released, ready to install from the device page.
             </p>
           </div>`
-          : html`
-            <ul class="index" aria-label="all engines">
-              ${sections.flatMap((s) =>
-                s.engines.map(
-                  (v) => html`<li>
-                    <a href="#/engines/${v.name}">
-                      ${this.#art(v.icon, "")}
-                      <b>${v.name}</b>
-                      <span class="label">${GROUP_TITLES[s.group]}</span>
-                    </a>
-                  </li>`,
-                ),
-              )}
-            </ul>
-            ${sections.map(
-              (s) => html`<section aria-labelledby="group-${s.group.replace(" ", "-")}">
-                <h2 id="group-${s.group.replace(" ", "-")}">${GROUP_TITLES[s.group]}</h2>
-                <div class="engines">${s.engines.map((v) => this.#engine(v))}</div>
-              </section>`,
-            )}
-          `
+          : html`${this.#index("all engines", sections)} ${sections.map((s) => this.#section(s))}`
+      }
+      ${
+        community.length === 0
+          ? nothing
+          : show
+            ? this.#community(community)
+            : html`<p class="lede">
+              More engines are made by other OP-Z users.
+              <button class="link" @click=${() => app.setCommunity(true)}>Show the community engines</button>
+            </p>`
       }
     `;
   }

@@ -11,10 +11,14 @@
  * and the row's place) and its WebAssembly build for the engines page's player, `dist/<name>.wasm` (written by `opz
  * catalog`; the dev server's player builds every engine from its source instead: player-wasm-plugin.ts). Every binary
  * is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
+ *
+ * Community engines (`engines/<name>` linked into `community/`, sinedied/zoon-community: `npm run community`) are
+ * marked `community`, their rows read from `community/README.md`. One that can't be read or fails the checks is left
+ * out with a warning: zoon's build never fails for a community engine.
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import {
   type CatalogEntry,
@@ -120,9 +124,8 @@ function readIcon(dir: string, where: string): string | undefined {
   return svg;
 }
 
-/** Each engine's row of the table in `engines/README.md`. */
-function readRows(enginesDir: string): Map<string, Row> {
-  const file = join(enginesDir, "README.md");
+/** Each engine's row of a status table: `engines/README.md`, or the community's `community/README.md`. */
+function readRows(file: string): Map<string, Row> {
   const rows = existsSync(file) ? parseEngineStatus(readFileSync(file, "utf8")) : [];
   return new Map(
     rows.map((r, order) => [r.engine, isEngineStatus(r.status) ? { status: r.status, order } : { order }] as const),
@@ -141,25 +144,47 @@ function readManifest(dir: string): EngineManifest {
   return JSON.parse(readFileSync(join(dir, "plug.json"), "utf8")) as EngineManifest;
 }
 
+/** The community's clone beside `engines/`, where its engines' links point. */
+export function communityDirOf(enginesDir: string): string {
+  return resolve(enginesDir, "../community");
+}
+
+/** Whether an engine folder (through its link) lives in the community's clone. */
+function isCommunity(dir: string, communityDir: string): boolean {
+  if (!existsSync(communityDir)) return false;
+  return realpathSync(dir).startsWith(realpathSync(communityDir) + sep);
+}
+
 function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
   const found: Found[] = [];
-  const rows = readRows(enginesDir);
+  const communityDir = communityDirOf(enginesDir);
+  const rows = readRows(join(enginesDir, "README.md"));
+  const communityRows = readRows(join(communityDir, "README.md"));
   for (const folder of folders(enginesDir)) {
     const dir = join(enginesDir, folder);
-    const manifest = readManifest(dir);
-    const released = join(dir, "dist", `${manifest.name}.engine`);
-    const built = join(dir, "build", `${manifest.name}.engine`);
-    const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
-    if (!enginePath) continue;
-    const label = options.includeBuilds ? `v${manifest.plug.version}` : null;
-    const wasm = findWasm(dir, manifest);
-    const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name), wasm);
-    found.push({
-      entry,
-      folder: dir,
-      mtimeMs: statSync(enginePath).mtimeMs,
-      files: sources(dir, manifest, enginePath, wasm),
-    });
+    const community = isCommunity(dir, communityDir);
+    const where = `engines/${folder}`;
+    try {
+      const manifest = readManifest(dir);
+      const released = join(dir, "dist", `${manifest.name}.engine`);
+      const built = join(dir, "build", `${manifest.name}.engine`);
+      const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
+      if (!enginePath) continue;
+      const label = options.includeBuilds ? `v${manifest.plug.version}` : null;
+      const wasm = findWasm(dir, manifest);
+      const row = (community ? communityRows : rows).get(manifest.name);
+      const entry = entryFrom(dir, where, manifest, enginePath, label, row, wasm);
+      if (community) entry.community = true;
+      found.push({
+        entry,
+        folder: dir,
+        mtimeMs: statSync(enginePath).mtimeMs,
+        files: sources(dir, manifest, enginePath, wasm),
+      });
+    } catch (e) {
+      if (!community) throw e;
+      console.warn(`${where} (a community engine) left out: ${(e as Error).message}`);
+    }
   }
   return found;
 }
@@ -217,7 +242,7 @@ export function catalogPlugin(
     // load() can only watch files that exist: a new icon, build, release or engine folder must reload the catalog too.
     configureServer(server) {
       if (!includeBuilds) return;
-      const dirs = [enginesDir, testEnginesDir];
+      const dirs = [enginesDir, testEnginesDir, communityDirOf(enginesDir)];
       server.watcher.add(dirs);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const reload = (file: string) => {
@@ -246,7 +271,9 @@ export function catalogPlugin(
       if (id !== RESOLVED_ID) return undefined;
       const found = find(enginesDir, { includeBuilds, testEnginesDir });
       for (const f of found) for (const file of f.files) this.addWatchFile(file);
-      if (existsSync(join(enginesDir, "README.md"))) this.addWatchFile(join(enginesDir, "README.md"));
+      for (const table of [join(enginesDir, "README.md"), join(communityDirOf(enginesDir), "README.md")]) {
+        if (existsSync(table)) this.addWatchFile(table);
+      }
       return `export default ${JSON.stringify(found.map((f) => f.entry))};`;
     },
   };

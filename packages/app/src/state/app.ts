@@ -45,7 +45,14 @@ import { type LastSetup, loadLastSetup, saveLastSetup } from "../services/last-s
 import type { DeviceLink } from "../services/link.ts";
 import { listPorts, openPort, requestMidi } from "../services/midi.ts";
 import { type Capabilities, detectCapabilities, type Way } from "../services/platform.ts";
-import { loadBackupProjects, saveBackupProjects } from "../services/prefs.ts";
+import {
+  loadBackupProjects,
+  loadCommunity,
+  loadCommunityNoticeAccepted,
+  saveBackupProjects,
+  saveCommunity,
+  saveCommunityNoticeAccepted,
+} from "../services/prefs.ts";
 import { phaseLine, projectsStage, type Stage, settingsStage, Tracker } from "./progress.ts";
 import { Store } from "./store.ts";
 
@@ -121,6 +128,10 @@ export interface AppState {
   connectOpen: boolean;
   /** Backups also read the ten projects (remembered in this browser). */
   backupProjects: boolean;
+  /** The community engines are listed (the engines page, the slot picker; remembered in this browser). */
+  community: boolean;
+  /** The community engines' notice is open: turning them on for the first time in this browser. */
+  communityNotice: boolean;
   /** The slot layout as last seen (a real OP-Z's read kept in this browser, else the newest backup): shown while away. */
   lastSetup: LastSetup | null;
   pending: Pending;
@@ -143,6 +154,8 @@ export class AppController {
     toast: null,
     connectOpen: false,
     backupProjects: loadBackupProjects(),
+    community: loadCommunity(),
+    communityNotice: false,
     lastSetup: null,
     pending: { edits: new Map(), updates: new Set() },
     track: 4,
@@ -444,6 +457,29 @@ export class AppController {
   setBackupProjects(on: boolean): void {
     saveBackupProjects(on);
     this.store.set({ backupProjects: on });
+  }
+
+  /**
+   * Shows or hides the community engines. The first time they are turned on in this browser, the notice opens
+   * instead: acceptCommunity() turns them on.
+   */
+  setCommunity(on: boolean): void {
+    if (on && !loadCommunityNoticeAccepted()) {
+      this.store.set({ communityNotice: true });
+      return;
+    }
+    saveCommunity(on);
+    this.store.set({ community: on, communityNotice: false });
+  }
+
+  acceptCommunity(): void {
+    saveCommunityNoticeAccepted();
+    saveCommunity(true);
+    this.store.set({ community: true, communityNotice: false });
+  }
+
+  dismissCommunityNotice(): void {
+    this.store.set({ communityNotice: false });
   }
 
   /** One tap: the slot map, the plugs and the zoon engines (and the ten projects when asked), kept in this browser. */

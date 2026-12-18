@@ -115,6 +115,36 @@ test("engines: the guide lists released engines only", async ({ page }) => {
   await expect(page.getByText("experimental")).toHaveCount(0);
 });
 
+test("engines: the community switch lists the community engines after its notice, and the picker follows", async ({
+  page,
+}) => {
+  await open(page, "/#/engines");
+  await expect(page.getByRole("heading", { name: "engines", exact: true })).toBeVisible();
+  const toggle = page.locator("oz-engines-view").getByRole("switch", { name: "community" });
+  // only a build with community engines (npm run community) has the switch: zoon's CI has none
+  test.skip((await toggle.count()) === 0, "no community engines in this build");
+  await expect(page.getByRole("heading", { name: "community", exact: true })).toHaveCount(0);
+  await toggle.click();
+  await expect(page.getByRole("heading", { name: "community engines" })).toBeVisible();
+  await page.getByRole("button", { name: "cancel" }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await page.getByRole("button", { name: "show them" }).click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole("heading", { name: "community", exact: true })).toBeVisible();
+  await expect(page.locator("oz-engines-view .by").first()).toHaveText(/^\s*community · by @[\w-]+\s*$/);
+
+  await page.getByRole("link", { name: "device" }).click();
+  await connectDemo(page);
+  await page.getByRole("tab", { name: "bass" }).click();
+  await page.getByRole("button", { name: /^slot 10:/ }).click();
+  const band = page.getByRole("region", { name: "community engines" });
+  await expect(band.getByRole("listitem").first()).toBeVisible();
+  await band.getByRole("switch", { name: "show" }).click();
+  await expect(band.getByRole("listitem")).toHaveCount(0);
+  await expect(band.getByRole("switch", { name: "show" })).not.toBeChecked();
+});
+
 /** The OP-Z docked under the engines page while an engine is tried. */
 function dock(page: Page) {
   return page.locator("oz-player section.device");

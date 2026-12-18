@@ -1,4 +1,5 @@
 import { css, html, LitElement } from "lit";
+import { COMMUNITY_URL } from "../services/community.ts";
 import { loadDisclaimerAccepted, loadUnlocked, saveDisclaimerAccepted, saveUnlocked } from "../services/prefs.ts";
 import { app, type Toast } from "../state/app.ts";
 import { player } from "../state/player.ts";
@@ -214,6 +215,12 @@ export class OzApp extends LitElement {
         font-size: inherit;
         max-width: none;
       }
+      .disclaimer a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+      }
       @media (min-width: 900px) {
         .bar {
           padding: 0 var(--s6);
@@ -324,6 +331,28 @@ export class OzApp extends LitElement {
     return html`<oz-device-view></oz-device-view>`;
   }
 
+  /** The first time the community engines are turned on in this browser: what they are, before they are listed. */
+  #communityNotice() {
+    return html`<oz-sheet
+      heading="community engines"
+      .open=${this.#state.value.communityNotice}
+      @close=${() => app.dismissCommunityNotice()}
+    >
+      <div class="disclaimer">
+        <p>
+          Community engines are made by other OP-Z users and shared through
+          <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>.
+        </p>
+        <p>
+          Each one passed zoon's automated checks (crash check, CPU budget, its own memory slot) and a review, and its
+          author played it on an OP-Z. zoon's author hasn't tested them all: use them at your own risk.
+        </p>
+      </div>
+      <button slot="actions" class="btn quiet" @click=${() => app.dismissCommunityNotice()}>cancel</button>
+      <button slot="actions" class="btn primary" autofocus @click=${() => app.acceptCommunity()}>show them</button>
+    </oz-sheet>`;
+  }
+
   #disclaimer() {
     return html`<oz-sheet heading="before you start" .open=${this.disclaimer} .dismissible=${false}>
       <div class="disclaimer">
@@ -377,7 +406,7 @@ export class OzApp extends LitElement {
       <oz-player @player-size=${this.#onPlayerSize}></oz-player>
       <oz-dock .changes=${current === "device"} @dock-size=${this.#onDockSize}></oz-dock>
       <oz-connection sheet></oz-connection>
-      ${this.#disclaimer()}
+      ${this.#disclaimer()} ${this.#communityNotice()}
       ${
         toast
           ? html`<div class="toast" role="status">

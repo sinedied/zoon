@@ -464,6 +464,8 @@ export class OzDeviceView extends LitElement {
         .edit=${this.picking !== null ? s.pending.edits.get(`${track}:${this.picking}`) : undefined}
         .updating=${pickingCell?.plugId != null && pending.has(pickingCell.plugId)}
         .options=${slotOptions(track, this.picking ?? 1, current, this.#catalog)}
+        .community=${s.community}
+        @community=${(e: CustomEvent<{ on: boolean }>) => app.setCommunity(e.detail.on)}
         @choose=${(e: CustomEvent<{ target: SlotTarget | null }>) => this.#choose(e.detail.target)}
         @close=${() => (this.picking = null)}
       ></oz-slot-picker>

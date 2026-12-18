@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,36 @@ function withTestEngines(engineId = 0): { enginesDir: string; testEnginesDir: st
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+/** engines/ with zoon's fixture, and a community clone with one engine linked into engines/ as `name`. */
+function withCommunity(name: string, corrupt = false): string {
+  root = mkdtempSync(join(tmpdir(), "oz-catalog-"));
+  const enginesDir = join(root, "engines");
+  engine(enginesDir, "fx_fixture", 62000, "dist");
+  engine(join(root, "community/engines"), name, 62500, "dist", corrupt);
+  symlinkSync(join("..", "community/engines", name), join(enginesDir, name), "dir");
+  const table = (rows: string) => `# x\n\n| Engine | Kind | Status | CPU |\n|---|---|---|---|\n${rows}\n`;
+  writeFileSync(join(enginesDir, "README.md"), table("| `fx_fixture` | fx | released | 1 |"));
+  writeFileSync(join(root, "community/README.md"), table("| `fx_fixture` | fx | experimental | 2 |"));
+  return enginesDir;
+}
+
 describe("engine catalog", () => {
+  it("marks community engines and reads their rows from the community's table", () => {
+    const entries = readCatalog(withCommunity("other"));
+    expect(entries.map((e) => [e.manifest.plug.id, e.community, e.status])).toEqual([
+      [62000, undefined, "released"],
+      [62500, true, "experimental"],
+    ]);
+  });
+
+  it("leaves a broken community engine out with a warning, never failing the build", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const entries = readCatalog(withCommunity("other", true));
+    expect(entries.map((e) => e.manifest.plug.id)).toEqual([62000]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/engines\/other \(a community engine\) left out/));
+    warn.mockRestore();
+  });
+
   it("embeds released engines from dist/", () => {
     const [entry] = readCatalog(engines(62000, "dist"));
     expect(entry.manifest.name).toBe("fx_fixture");

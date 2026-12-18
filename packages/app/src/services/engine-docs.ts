@@ -176,6 +176,9 @@ export interface EngineDocView {
   status?: EngineStatus;
   /** Its row's place in the status table: its place in its section. */
   order?: number;
+  /** A community engine (zoon-community), and who made it (a GitHub handle). */
+  community?: boolean;
+  author?: string;
   /** null: the engine doesn't use the knob (an empty dial, no row). */
   p1: ParamView | null;
   p2: ParamView | null;
@@ -277,6 +280,8 @@ export function docView(entry: CatalogEntry): EngineDocView {
     icon: entry.icon,
     status: entry.status,
     order: entry.order,
+    ...(entry.community ? { community: true } : {}),
+    ...(m.author ? { author: m.author } : {}),
     p1,
     p2,
     pages,

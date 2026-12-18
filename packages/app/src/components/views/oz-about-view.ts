@@ -1,5 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { APP_BUILD, COMMIT_URL } from "../../services/build.ts";
+import { COMMUNITY_URL } from "../../services/community.ts";
 import { base } from "../../styles/shared.ts";
 import { heart } from "../icons.ts";
 
@@ -133,7 +134,7 @@ export class OzAboutView extends LitElement {
       <section aria-labelledby="compatibility">
         <h2 id="compatibility">compatibility</h2>
         <p class="note warn">
-          zoon engines can't be used alongside op-free or any other custom engines: their memory slots may clash and leave
+          zoon engines, the community's included, can't be used alongside op-free or any other custom engines: their memory slots may clash and leave
           your OP-Z unusable. If you installed any before, back up your OP-Z and factory reset it before using zoon, and
           again each time you switch between custom engine projects.
         </p>
@@ -170,10 +171,19 @@ export class OzAboutView extends LitElement {
             <dd>In this browser storage only, clearing its data deletes them. Download them to keep them safe.</dd>
           </div>
           <div>
+            <dt>What are community engines?</dt>
+            <dd>
+              Engines made by other OP-Z users and shared through
+              <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>. Each one passed zoon's
+              automated checks and a review, and its author played it on an OP-Z. Turn on the community switch on the
+              engines page to see them, and to pick them on the device page.
+            </dd>
+          </div>
+          <div>
             <dt>Can you add {my engine idea}?</dt>
             <dd>
-              No. Feel free to fork the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and build your own,
-              though.
+              No. But you can build it with the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and share
+              it in <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>.
             </dd>
           </div>
         </dl>

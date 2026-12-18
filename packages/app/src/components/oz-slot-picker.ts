@@ -1,5 +1,6 @@
-import { TRACK_MASTER, TRACK_TAPE } from "@zoon/core";
+import { type CatalogEntry, TRACK_MASTER, TRACK_TAPE } from "@zoon/core";
 import { css, html, LitElement } from "lit";
+import { live } from "lit/directives/live.js";
 import type { SlotTarget } from "../flows/sounds.ts";
 import { iconMask } from "../services/engine-docs.ts";
 import type { SlotOptions, SoundOption } from "../state/slots.ts";
@@ -7,13 +8,14 @@ import { base } from "../styles/shared.ts";
 import type { KeyCell } from "./oz-slot-keys.ts";
 import "./oz-sheet.ts";
 
-const NO_OPTIONS: SlotOptions = { clear: false, engines: [], sounds: [] };
+const NO_OPTIONS: SlotOptions = { clear: false, engines: [], community: [], sounds: [] };
 
 /**
  * Choose what goes in one slot: as it is now, empty, a curated engine made for it, or a plug already on the OP-Z
- * that fits it (teenage engineering's engines and kits). The engine already in the slot, when zoon has a
- * newer version, offers that update; the last slot holding your own sample warns before it is replaced. Emits
- * `choose`.
+ * that fits it (teenage engineering's engines and kits). The community's engines come after teenage engineering's,
+ * in a band whose switch shows or hides them (`community`: the band's rows are listed). The engine already in the
+ * slot, when zoon has a newer version, offers that update; the last slot holding your own sample warns before it
+ * is replaced. Emits `choose`, and `community` (detail: on) when the band's switch turns.
  */
 export class OzSlotPicker extends LitElement {
   static properties = {
@@ -24,6 +26,7 @@ export class OzSlotPicker extends LitElement {
     edit: { attribute: false },
     updating: { type: Boolean },
     options: { attribute: false },
+    community: { type: Boolean },
   };
   declare open: boolean;
   declare heading: string;
@@ -33,6 +36,8 @@ export class OzSlotPicker extends LitElement {
   /** The pending changes bring the engine in this slot up to date. */
   declare updating: boolean;
   declare options: SlotOptions;
+  /** The community engines are shown. */
+  declare community: boolean;
 
   static styles = [
     base,
@@ -127,6 +132,31 @@ export class OzSlotPicker extends LitElement {
       section > .note {
         padding-top: var(--s3);
       }
+      /* the community band's switch, at the band's size */
+      section h3 .switch {
+        min-height: 0;
+        gap: var(--s2);
+        font-size: var(--text-xs);
+        color: var(--ink-2);
+      }
+      section h3 .switch input {
+        width: 28px;
+        height: 16px;
+      }
+      section h3 .switch input::after {
+        top: 2px;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+      }
+      section h3 .switch input:checked::after {
+        translate: 12px 0;
+      }
+      section h3 .end {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+      }
       li + li {
         border-top: 1px solid var(--rule);
       }
@@ -198,6 +228,7 @@ export class OzSlotPicker extends LitElement {
     this.edit = undefined;
     this.updating = false;
     this.options = NO_OPTIONS;
+    this.community = false;
   }
 
   #choose(target: SlotTarget | null) {
@@ -244,6 +275,46 @@ export class OzSlotPicker extends LitElement {
     </section>`;
   }
 
+  /** A catalog engine's row: its type, version (dev server) and whether it is in this slot now or updates it. */
+  #engineRow(e: CatalogEntry) {
+    const cell = this.cell;
+    const update = cell?.update;
+    const here = cell?.plugId === e.manifest.plug.id;
+    const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
+    const author = e.community && e.manifest.author ? `by @${e.manifest.author}` : "";
+    return {
+      name: e.manifest.plug.name,
+      type: [e.manifest.doc?.type ?? e.manifest.kind, author, e.label, status].filter(Boolean).join(" · "),
+      icon: e.icon,
+      picked:
+        (this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name) ||
+        (here && !this.edit && this.updating),
+      choose: () => this.#choose({ kind: "engine", entry: e }),
+    };
+  }
+
+  /** The community's band: its switch in the band, its rows only while the community engines are shown. */
+  #communitySection(entries: CatalogEntry[]) {
+    // the switch shows `community` as the page sets it, not the tap (the first time, a notice decides)
+    const toggle = (e: Event) => {
+      const input = e.target as HTMLInputElement;
+      this.dispatchEvent(new CustomEvent("community", { detail: { on: input.checked } }));
+      input.checked = this.community;
+    };
+    return html`<section aria-label="community engines">
+      <h3>
+        <span>community</span
+        ><span class="end"
+          ><small>${entries.length}</small
+          ><label class="switch"
+            ><input type="checkbox" role="switch" .checked=${live(this.community)} @change=${toggle} />show</label
+          ></span
+        >
+      </h3>
+      ${this.community ? html`<ul>${entries.map((e) => this.#row(this.#engineRow(e)))}</ul>` : null}
+    </section>`;
+  }
+
   #sound(s: SoundOption) {
     return {
       name: s.name,
@@ -260,7 +331,7 @@ export class OzSlotPicker extends LitElement {
     const master = this.track === TRACK_MASTER;
     const keepsSlot1 = (tape || master) && cell?.slot === 1;
     const update = cell?.update;
-    const { clear, engines, sounds } = this.options;
+    const { clear, engines, community, sounds } = this.options;
     const te = sounds.filter((s) => s.origin === "te");
     const other = sounds.filter((s) => s.origin === "other");
     const sections = [
@@ -269,19 +340,7 @@ export class OzSlotPicker extends LitElement {
         : this.#section(
             "zoon engines",
             "zoon",
-            engines.map((e) => {
-              const here = cell?.plugId === e.manifest.plug.id;
-              const status = here ? (update ? `update v${update.from} → v${update.to}` : "in this slot now") : "";
-              return {
-                name: e.manifest.plug.name,
-                type: [e.manifest.doc?.type ?? e.manifest.kind, e.label, status].filter(Boolean).join(" · "),
-                icon: e.icon,
-                picked:
-                  (this.edit?.kind === "engine" && this.edit.entry.manifest.name === e.manifest.name) ||
-                  (here && !this.edit && this.updating),
-                choose: () => this.#choose({ kind: "engine", entry: e }),
-              };
-            }),
+            engines.map((e) => this.#engineRow(e)),
           ),
       te.length
         ? this.#section(
@@ -290,6 +349,7 @@ export class OzSlotPicker extends LitElement {
             te.map((s) => this.#sound(s)),
           )
         : null,
+      keepsSlot1 || community.length === 0 ? null : this.#communitySection(community),
       other.length
         ? this.#section(
             "other plugs",
