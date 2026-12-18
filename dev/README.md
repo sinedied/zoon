@@ -7,7 +7,7 @@ Everything behind the app: the OP-Z device package, the `opz` dev CLI, the engin
 
 ## Setup
 
-**Prerequisites:** Node.js 24+, and on macOS the Xcode command-line tools (for the engine simulator).
+**Prerequisites:** macOS or Linux (on Windows, [WSL](https://learn.microsoft.com/windows/wsl/install) 2 with Ubuntu: the dev servers open in the Windows browser at `localhost`, which also connects to the OP-Z), Node.js 24+, and on macOS the Xcode command-line tools (for the engine simulator).
 
 ```bash
 npm install
