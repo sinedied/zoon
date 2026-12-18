@@ -36,9 +36,9 @@ OS 1.2.45 bugs that zoon's users or engines run into, with what works on stock f
 
 ## KB-4: a replaced engine runs its old code until a restart
 
-- **Symptom**: an engine update installs and verifies, but the OP-Z plays the old build: a test on it proves nothing (ph3's "v2" test ran v1).
+- **Symptom**: an engine update installs and verifies, but the OP-Z plays the old build: a test on it proves nothing (ph3's "v2" test ran v1). When the update changed the engine's kind (test engines do), the plug is played as the new kind on the old code: it hung a unit [proven 2026-12-18: `load_meter` v10, a master effect, then `slot_probe` v11, a synth, played on the lead track before the restart. After it, v11 played].
 - **Cause** [proven]: every engine in `plugs.json` loads at boot, and a patch import loads only **new** paths ([engines.md](engines.md#file-format-and-loader), [protocol.md](protocol.md#settingspatchjson-import)).
-- **Workaround**: restart the OP-Z after updating an engine. `system.log`'s install CRCs and boots tell which build a session ran ([protocol.md § Write rules](protocol.md#write-rules)).
+- **Workaround**: restart the OP-Z after updating an engine, before playing it. `system.log`'s install CRCs and boots tell which build a session ran ([protocol.md § Write rules](protocol.md#write-rules)).
 
 ## KB-5: removing a plug never frees its engine's memory slot
 
