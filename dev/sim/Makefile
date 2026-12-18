@@ -24,8 +24,9 @@ CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -ffp-contract=off -I$(SD
 ENGINE_CFLAGS := -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-common -ffp-contract=off \
                  -fno-stack-protector -I$(SDK)
 # Engines are loaded with dlopen: a Mach-O dylib on macOS, a shared object elsewhere (the .dylib name is kept).
-# Recent macOS linkers refuse a dylib without libSystem, so there it is linked in and LINK_CHECK refuses any symbol
-# the engine imports instead (a libc call, a compiler-generated memset): the same rule as -nostdlib elsewhere.
+# Recent macOS linkers refuse a dylib without libSystem, so there it is linked in. On both, LINK_CHECK refuses any
+# symbol the engine imports (a libc call, a compiler-generated memset): nothing an OP-Z has, and nothing a community
+# engine's code may reach on the machine that tests it (dlopen would resolve it from the host otherwise).
 ifeq ($(shell uname -s),Darwin)
 ENGINE_LDFLAGS := -dynamiclib -nostdlib -lSystem
 LINK_CHECK = @u=$$(nm -u "$(1)" | grep -v '^dyld_stub_binder$$'); test -z "$$u" || { echo "error   $(1): the \
@@ -34,7 +35,8 @@ SIM_LIBS :=
 else
 ENGINE_CFLAGS += -fPIC
 ENGINE_LDFLAGS := -shared -nostdlib
-LINK_CHECK =
+LINK_CHECK = @u=$$(nm -D --undefined-only "$(1)" | awk '{ print $$NF }'); test -z "$$u" || { echo "error   $(1): \
+	the engine calls $$(echo $$u) (no libc on the OP-Z)"; rm -f "$(1)"; exit 1; }
 SIM_LIBS := -ldl
 endif
 
