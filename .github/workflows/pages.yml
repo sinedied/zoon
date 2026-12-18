@@ -11,6 +11,10 @@ permissions:
 env:
   # zoon's private engines (sinedied/zoon-internal, npm run internal): the app never deploys without them
   HAS_INTERNAL: ${{ secrets.INTERNAL_DEPLOY_KEY != '' }}
+  # the community engines (sinedied/zoon-community, npm run community): listed in the app once the COMMUNITY_ENGINES
+  # variable is "on" (their repository dispatches this deploy on each push to its main). Read with the
+  # COMMUNITY_DEPLOY_KEY secret while that repository is private, with none once it is public
+  COMMUNITY_ENGINES: ${{ vars.COMMUNITY_ENGINES == 'on' }}
 
 concurrency:
   group: pages-deploy
@@ -33,12 +37,23 @@ jobs:
           path: internal
           ssh-key: ${{ secrets.INTERNAL_DEPLOY_KEY }}
           persist-credentials: false
+      - name: Community engines
+        if: env.COMMUNITY_ENGINES == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: sinedied/zoon-community
+          path: community
+          ssh-key: ${{ secrets.COMMUNITY_DEPLOY_KEY }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run internal -- --link
+      - name: Link the community engines
+        if: env.COMMUNITY_ENGINES == 'true'
+        run: npm run community -- --link
       - run: npm run build
       - name: Publish compiled app
         env:
