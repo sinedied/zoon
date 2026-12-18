@@ -1,11 +1,12 @@
 /**
  * Every zoon engine's names as the virtual module `virtual:zoon-engines`: each folder with a plug.json under
- * engines/ (the private ones linked from internal/ too), dev/engines/test/ and dev/engines/inactive/, built or not,
- * with its presets, icon and status row. The screen names what an OP-Z plays from them. Dev server only: a change
+ * engines/ (the private ones linked from internal/ and the community's from community/ too), dev/engines/test/ and
+ * dev/engines/inactive/, built or not, with its presets, icon and status row (a community engine's from
+ * community/README.md). The screen names what an OP-Z plays from them. Dev server only: a change
  * to one of these files reloads the page.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { type EngineManifest, type EngineStatus, isEngineStatus, type Preset, parseEngineStatus } from "@zoon/core";
 import type { Plugin } from "vite";
@@ -43,9 +44,14 @@ function readJson<T>(file: string): T | undefined {
   }
 }
 
+function statusRows(file: string) {
+  return existsSync(file) ? parseEngineStatus(readFileSync(file, "utf8")) : [];
+}
+
 export function readEngines(root: string): ScreenEngine[] {
-  const statusTable = join(root, "engines/README.md");
-  const rows = existsSync(statusTable) ? parseEngineStatus(readFileSync(statusTable, "utf8")) : [];
+  const rows = statusRows(join(root, "engines/README.md"));
+  const communityRows = statusRows(join(root, "community/README.md"));
+  const community = existsSync(join(root, "community")) ? realpathSync(join(root, "community")) + sep : null;
   const groups = [
     ["engines", join(root, "engines")],
     ["test", join(root, "dev/engines/test")],
@@ -59,7 +65,8 @@ export function readEngines(root: string): ScreenEngine[] {
       if (!manifest?.plug || !manifest.name) continue;
       const presets = readJson<Preset[]>(join(at, manifest.presets ?? "presets.json")) ?? [];
       const icon = existsSync(join(at, "icon.svg")) ? readFileSync(join(at, "icon.svg"), "utf8") : undefined;
-      const status = rows.find((r) => r.engine === manifest.name)?.status;
+      const own = community && realpathSync(at).startsWith(community) ? communityRows : rows;
+      const status = own.find((r) => r.engine === manifest.name)?.status;
       const entry: ScreenEngine = { manifest, presets: Array.isArray(presets) ? presets : [], group };
       if (icon) entry.icon = icon;
       if (status && isEngineStatus(status)) entry.status = status;
