@@ -36,7 +36,7 @@ An engine that `opz new` put among zoon's (`engines/<name>` is a real folder, it
 
 Gates, in order. Don't skip one, don't reorder.
 
-1. **Played on the user's own OP-Z.** Ask them (ask_user): installed from the app (`npm run dev`, a backup first, opz-engine step 7), after a restart, every preset played, removed and installed again. No: stop and tell them how. Never claim it for them.
+1. **Played on the user's own OP-Z.** Ask them (ask_user): installed from the app (`npm run dev`, a backup first, opz-engine step 7), after a restart, every preset played. No: stop and tell them how. Never claim it for them.
 2. **Icon.** No `icon.svg`: the **opz-engine-docs** icon procedure with **ten** concepts on one board. The user picks one or names what to refine, and refinement repeats until they choose.
 3. **Doc.** No `"doc"` in `plug.json`: the opz-engine-docs doc procedure, its `check.ts` clean.
 4. **README and changelog.** The **opz-engine-cleanup** short card, plus a credit line "by [@<handle>](https://github.com/<handle>)" and the license and credit of any ported DSP. `CHANGELOG.md`: a line per `plug.version`.
