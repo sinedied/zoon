@@ -11,8 +11,9 @@
 #
 # Idempotent: every finished step leaves a stamp in the work folder and an installed tool is detected, so re-running
 # only does what is missing. Release tarballs are checked against the SHA-256 below before use.
-# Needs Homebrew (gmp, mpfr, libmpc, isl), curl, a C/C++ compiler (Xcode command line tools). Build time and the
-# simulator fixes: dev/toolchain/README.md.
+# Needs curl and a C/C++ compiler, with gmp, mpfr, mpc and isl: on macOS Homebrew's (installed if missing, and the Xcode
+# command line tools), on Linux the system's (Debian/Ubuntu: apt-get install build-essential libgmp-dev libmpfr-dev
+# libmpc-dev libisl-dev zlib1g-dev). Build time and the simulator fixes: dev/toolchain/README.md.
 set -euo pipefail
 
 BINUTILS_VERSION=2.47
@@ -71,6 +72,13 @@ if [ "$(uname -s)" = "Darwin" ]; then
               --with-mpc="$(brew --prefix libmpc)" --with-isl="$(brew --prefix isl)")
     SED_I=(sed -i '')
 else
+    if command -v dpkg >/dev/null; then
+        missing=()
+        for pkg in libgmp-dev libmpfr-dev libmpc-dev libisl-dev zlib1g-dev; do
+            dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
+        done
+        [ ${#missing[@]} -eq 0 ] || die "missing ${missing[*]}: sudo apt-get install ${missing[*]}"
+    fi
     GCC_DEPS=()
     SED_I=(sed -i)
 fi
