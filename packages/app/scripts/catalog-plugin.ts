@@ -151,7 +151,7 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
     const built = join(dir, "build", `${manifest.name}.engine`);
     const enginePath = options.includeBuilds && existsSync(built) ? built : existsSync(released) ? released : null;
     if (!enginePath) continue;
-    const label = enginePath === built ? "dev build" : null;
+    const label = options.includeBuilds ? `v${manifest.plug.version}` : null;
     const wasm = findWasm(dir, manifest);
     const entry = entryFrom(dir, `engines/${folder}`, manifest, enginePath, label, rows.get(manifest.name), wasm);
     found.push({

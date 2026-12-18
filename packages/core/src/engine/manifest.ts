@@ -290,7 +290,7 @@ export interface CatalogEntry {
   status?: EngineStatus;
   /** That row's place in the table: the engines page lists each group in this order. */
   order?: number;
-  /** Dev server only: where an unreleased binary comes from ("dev build", "test engine host_probe"). */
+  /** Dev server only: the engine's version ("v13"), or the test engine a build comes from ("test engine host_probe"). */
   label?: string;
   /**
    * Base64 of the engine linked with zoon's model of the OP-Z host as WebAssembly (`dist/<name>.wasm`, opz wasm

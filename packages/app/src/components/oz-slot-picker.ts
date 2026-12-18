@@ -228,7 +228,7 @@ export class OzSlotPicker extends LitElement {
     </li>`;
   }
 
-  /** A source's band and rows; a type every row shares goes in the band instead ("drum kits"). */
+  /** A source's band (its name, as on every track) and rows; a type every row shares ("drum kit") is left out of them. */
   #section(
     label: string,
     name: string,
@@ -237,7 +237,7 @@ export class OzSlotPicker extends LitElement {
     const types = new Set(rows.map((r) => r.type));
     const shared = rows.length > 1 && types.size === 1 ? [...types][0] : "";
     return html`<section aria-label=${label}>
-      <h3><span>${name}${shared ? ` · ${shared}s` : ""}</span><small>${rows.length}</small></h3>
+      <h3><span>${name}</span><small>${rows.length}</small></h3>
       <ul>
         ${rows.map((r) => this.#row(shared ? { ...r, type: undefined } : r))}
       </ul>

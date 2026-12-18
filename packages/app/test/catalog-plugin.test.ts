@@ -55,12 +55,14 @@ describe("engine catalog", () => {
     expect(entry.manifest.plug.id).toBe(62907);
   });
 
-  it("embeds work in progress from build/ on the dev server only", () => {
+  it("embeds work in progress from build/ on the dev server only, every engine labelled with its version", () => {
     const dir = engines(62900, "build");
     expect(readCatalog(dir)).toEqual([]);
     const [entry] = readCatalog(dir, { includeBuilds: true });
-    expect(entry.label).toBe("dev build");
-    expect(entry.manifest.summary).not.toMatch(/dev build/);
+    expect(entry.label).toBe("v1");
+    expect(entry.manifest.summary).not.toContain(entry.label);
+    const [released] = readCatalog(engines(62000, "dist"), { includeBuilds: true });
+    expect(released.label).toBe("v1");
   });
 
   it("embeds the newest test-engine build per plug id on the dev server only", () => {
@@ -76,7 +78,7 @@ describe("engine catalog", () => {
     const { enginesDir, testEnginesDir } = withTestEngines(62901);
     const entries = readCatalog(enginesDir, { includeBuilds: true, testEnginesDir });
     expect(entries).toHaveLength(1);
-    expect(entries[0].label).toBe("dev build");
+    expect(entries[0].label).toBe("v1");
   });
 
   it("embeds the icon and the status row, and leaves out an icon opz catalog would refuse", () => {
