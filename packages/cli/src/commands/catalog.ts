@@ -11,7 +11,7 @@ import {
   verifyEngine,
 } from "@zoon/core";
 import type { Command } from "../command.ts";
-import { readAllocations } from "../engine/allocations.ts";
+import { readAllAllocations, readAllocations } from "../engine/allocations.ts";
 import {
   type EngineDir,
   listEngines,
@@ -22,6 +22,7 @@ import {
   sourcesMtime,
 } from "../engine/engine-dir.ts";
 import { badgeMismatch, readEngineStatus, readReadmeStatus } from "../engine/engine-status.ts";
+import { engineRange, rangeProblems, rangeTables } from "../engine/ranges.ts";
 import { EXIT, exists, guard, parse, paths, ToolchainMissing, table } from "../engine/util.ts";
 import { buildDistWasm, distWasmPath, PLAYER_SOURCE } from "../engine/wasm.ts";
 
@@ -33,17 +34,18 @@ Check engines for release and put each one's built binary where the app picks it
 needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ with a plug.json. An engine is ready when:
   - plug.json is valid (its plug id in zoon's 62000-62999, the one it was tested with), versions 1-127, its name is
     its folder's, a "doc" block (the app's engines page: type, p1, p2, the knobs that differ from the OS); "tweaks"
-    may stay (their defaults are the device's constants);
-  - its memory slot is zoon's, recorded for it in dev/sdk/memory-slots.md and used by no other engine, and its
-    plug id is used by no other engine, test engine or row of that table;
-  - its row in the status table of engines/README.md says released, with its CPU (opz cycles);
+    may stay (their defaults are the device's constants); a community engine's "author" (a GitHub handle);
+  - its memory slot and plug id are in its range (a community engine's in the community's), its slot recorded for it
+    in dev/sdk/memory-slots.md (a community engine: community/memory-slots.md) and used by no other engine, and its
+    plug id is used by no other engine, test engine or row of either table;
+  - its row in the status table of engines/README.md (community/README.md) says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
   - README.md is there (its first paragraph is the catalog description), its status badge, if any, the row's;
   - icon.svg is there: square, one colour, self-contained (no script, links or images);
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them. Once an engine is copied, it
 redraws the README's engines art (docs/images/engines.svg, engines-dark.svg) and sets its engines badge's count, from
-the released engines (packages/app/scripts/make-engines-art.ts): commit them with it. Without every released engine
+zoon's released engines (packages/app/scripts/make-engines-art.ts; not for a community engine): commit them with it. Without every released engine
 (the private ones need npm run internal) it leaves them as they are, with a warning.
 
   --list    only report each engine's state (nothing copied)
@@ -51,7 +53,7 @@ the released engines (packages/app/scripts/make-engines-art.ts): commit them wit
 
 exit: 0 every engine ready (and copied), 1 an engine is not ready or the art failed, 2 usage`;
 
-interface Entry {
+export interface Entry {
   name: string;
   dir: string;
   ready: boolean;
@@ -67,21 +69,28 @@ interface Entry {
   wasm: string | null;
 }
 
-function checkRelease(e: EngineDir): Entry {
+/** Whether an engine is ready for release (nothing written). */
+export function checkRelease(e: EngineDir): Entry {
   const problems: string[] = [];
   const warnings: string[] = [];
   const m = e.manifest;
+  const range = engineRange(e.dir);
+  const tables = rangeTables(range);
   const v = validateManifest(m, { release: true });
   problems.push(...v.errors.map((x) => `plug.json ${x}`));
   warnings.push(...v.warnings.map((x) => `plug.json ${x}`));
   const folder = e.dir.split(/[\\/]/).pop();
   if (m.name !== folder) problems.push(`plug.json name "${m.name}" is not the folder's name "${folder}"`);
-
-  const rows = readAllocations().filter((a) => a.slot === m.memoryslot);
-  if (!rows.some((a) => a.engine === m.name && a.status !== "retired")) {
-    problems.push(`memory slot ${m.memoryslot} is not recorded for ${m.name} in dev/sdk/memory-slots.md`);
+  problems.push(...rangeProblems(m, range));
+  if (range === "community" && !m.author) {
+    problems.push('plug.json "author": a community engine names its author (a GitHub handle)');
   }
-  if (rows.some((a) => a.engine !== m.name))
+
+  const own = readAllocations(undefined, range).filter((a) => a.slot === m.memoryslot);
+  if (!own.some((a) => a.engine === m.name && a.status !== "retired")) {
+    problems.push(`memory slot ${m.memoryslot} is not recorded for ${m.name} in ${tables.slotsName}`);
+  }
+  if (readAllAllocations().some((a) => a.slot === m.memoryslot && a.engine !== m.name))
     problems.push(`memory slot ${m.memoryslot} is recorded for another engine`);
   for (const other of listEngines().filter((d) => d !== e.dir)) {
     const o = readJson(join(other, "plug.json")) as { name?: string; memoryslot?: number; plug?: { id?: number } };
@@ -92,8 +101,8 @@ function checkRelease(e: EngineDir): Entry {
     const o = readJson(join(test, "plug.json")) as { name?: string; plug?: { id?: number } };
     if (o.plug?.id === m.plug?.id) problems.push(`plug id ${m.plug?.id} is a test engine's (${o.name})`);
   }
-  for (const a of readAllocations().filter((a) => a.plugId === m.plug?.id && a.engine !== m.name)) {
-    problems.push(`plug id ${m.plug?.id} is recorded for ${a.engine} in dev/sdk/memory-slots.md`);
+  for (const a of readAllAllocations().filter((a) => a.plugId === m.plug?.id && a.engine !== m.name)) {
+    problems.push(`plug id ${m.plug?.id} is recorded for ${a.engine} in a memory-slots.md`);
   }
 
   const presetsFile = join(e.dir, typeof m.presets === "string" ? m.presets : "presets.json");
@@ -115,13 +124,13 @@ function checkRelease(e: EngineDir): Entry {
   if (!exists(icon)) problems.push("no icon.svg (the engine's icon on the app's engines page)");
   else problems.push(...svgIconProblems(readFileSync(icon, "utf8")).map((x) => `icon.svg: ${x}`));
 
-  const status = readEngineStatus().find((r) => r.engine === m.name);
-  if (!status) problems.push(`no row for ${m.name} in the status table of engines/README.md`);
+  const status = readEngineStatus(undefined, range).find((r) => r.engine === m.name);
+  if (!status) problems.push(`no row for ${m.name} in the status table of ${tables.statusName}`);
   else {
     if (status.status !== "released") {
-      problems.push(`engines/README.md status is "${status.status}": mark it released (opz release does)`);
+      problems.push(`${tables.statusName} status is "${status.status}": mark it released (opz release does)`);
     }
-    if (!/\d/.test(status.cpu)) problems.push("engines/README.md: write its CPU (opz cycles) in the status table");
+    if (!/\d/.test(status.cpu)) problems.push(`${tables.statusName}: write its CPU (opz cycles) in the status table`);
   }
 
   const built = join(e.build, `${e.name}.engine`);
@@ -197,7 +206,7 @@ export default {
         }
         return entry;
       });
-      const copied = !values.list && entries.some((x) => x.ready);
+      const copied = !values.list && entries.some((x) => x.ready && engineRange(x.dir) === "zoon");
       const art = copied ? drawEnginesArt() : null;
       const artFailed = art?.state === "failed";
       if (values.json) {

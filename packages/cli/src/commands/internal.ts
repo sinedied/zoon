@@ -1,6 +1,6 @@
 import type { Command } from "../command.ts";
 import { rel } from "../engine/engine-dir.ts";
-import { INTERNAL_REPO, linkInternal, syncInternal } from "../engine/internal.ts";
+import { INTERNAL_REPO, linkSource, syncSource } from "../engine/sources.ts";
 import { EXIT, guard, parse } from "../engine/util.ts";
 
 const usage = `usage: opz internal [--link]
@@ -24,7 +24,7 @@ export default {
       const { values } = parse(args, { link: { type: "boolean" } }, 0);
       let skipped = false;
       if (!values.link) {
-        const s = syncInternal();
+        const s = syncSource("internal");
         skipped = s.action === "skipped";
         if (s.action === "skipped") {
           console.log(`internal: no access to the private engines (${s.message}): skipped`);
@@ -32,7 +32,7 @@ export default {
           console.error(`internal: git pull failed (${s.message}): linking internal/ as it is`);
         } else if (s.action !== "not a clone") console.log(`internal: ${s.action} internal/`);
       }
-      const r = linkInternal();
+      const r = linkSource("internal");
       for (const f of r.removed) console.log(`internal: removed the stale link ${rel(f)}`);
       if (r.linked.length) console.log(`internal: linked ${r.linked.map(rel).join(", ")}`);
       else if (!skipped) console.log("internal: nothing to link in internal/: the private engines are skipped");

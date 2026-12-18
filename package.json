@@ -36,6 +36,7 @@
     "lint:fix": "biome check --write .",
     "opz": "node packages/cli/src/cli.ts",
     "internal": "node packages/cli/src/cli.ts internal",
+    "community": "node packages/cli/src/cli.ts community",
     "cfw": "node packages/cfw/src/cli.ts"
   },
   "devDependencies": {

@@ -25,6 +25,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   log: () => import("./commands/log.ts"),
   live: () => import("./commands/live.ts"),
   internal: () => import("./commands/internal.ts"),
+  community: () => import("./commands/community.ts"),
 };
 
 async function load(name: string): Promise<Command | null> {

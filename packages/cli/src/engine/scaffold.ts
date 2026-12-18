@@ -2,9 +2,18 @@
 
 import { cpSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type EngineKind, engineNameProblem, type SlotClassKb, slotClassOf } from "@zoon/core";
+import {
+  AUTHOR_RE,
+  type EngineKind,
+  type EngineRange,
+  engineNameProblem,
+  type SlotClassKb,
+  slotClassOf,
+} from "@zoon/core";
 import { pickPlugId, pickSlot, plugIdRefusal, recordAllocation, slotRefusal, usedResources } from "./allocations.ts";
 import { writeEngineStatus } from "./engine-status.ts";
+import { rangeTables } from "./ranges.ts";
+import { linkSource } from "./sources.ts";
 import { exists, paths, ROOT } from "./util.ts";
 
 export const TEMPLATE_NAME = "my_engine";
@@ -23,6 +32,10 @@ export interface ScaffoldRequest {
   tape?: boolean;
   /** An effect for the master track only, in place (the master template: trackmask 0x800, "master": true). */
   master?: boolean;
+  /** Whose slot and plug id: zoon's (default) or the community's (community/engines/, its tables). */
+  range?: EngineRange;
+  /** plug.json's author, a GitHub handle. */
+  author?: string;
 }
 
 export interface ScaffoldPlan {
@@ -35,6 +48,13 @@ export interface ScaffoldPlan {
   dest: string;
   tape: boolean;
   master: boolean;
+  range: EngineRange;
+  author?: string;
+}
+
+/** The range `opz new` takes without --zoon or --community: zoon's for a maintainer (internal/ is there), else the community's. */
+export function defaultRange(root = ROOT): EngineRange {
+  return exists(paths(root).internal) ? "zoon" : "community";
 }
 
 /** Check everything and choose the slot and plug id. Writes nothing; throws an Error with the reason. */
@@ -49,16 +69,25 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
   if (req.master && kind !== "fx")
     throw new Error("--master is for effects (--kind fx): only effects run on the master track");
   if (req.master && req.tape) throw new Error("--master and --tape: an engine is made for one of them");
-  const dest = join(resolve(req.into ?? p.engines), req.name);
+  const range = req.range ?? "zoon";
+  const tables = rangeTables(range, root);
+  if (range === "community" && !exists(tables.slotsTable)) {
+    throw new Error("no community/ (or its memory-slots.md): run npm run community first");
+  }
+  if (req.author !== undefined && !AUTHOR_RE.test(req.author))
+    throw new Error(`--author ${req.author} is no GitHub handle`);
+  const dest = join(resolve(req.into ?? tables.engines), req.name);
   if (exists(dest)) throw new Error(`${dest} already exists`);
   const used = usedResources(root);
-  if ([...used.slots.values(), ...used.ids.values()].includes(req.name)) {
-    throw new Error(`an engine named ${req.name} is already allocated in dev/sdk/memory-slots.md`);
+  if ([...used.slots.values(), ...used.ids.values()].includes(req.name) || exists(join(p.engines, req.name))) {
+    throw new Error(
+      `an engine named ${req.name} is already allocated (dev/sdk/memory-slots.md, community/memory-slots.md)`,
+    );
   }
 
   let slot = req.slot;
   if (slot !== undefined) {
-    const refusal = slotRefusal(slot, used.slots, req.name);
+    const refusal = slotRefusal(slot, used.slots, req.name, range);
     if (refusal) throw new Error(refusal);
     if (req.size !== undefined && slotClassOf(slot) !== req.size) {
       throw new Error(`memory slot ${slot} is in the ${slotClassOf(slot)} KB class, not ${req.size} KB`);
@@ -67,23 +96,24 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     if (req.size !== undefined && ![5, 10, 50].includes(req.size)) throw new Error("--size is 5, 10 or 50 (KB)");
     const classes: SlotClassKb[] = req.size === undefined ? [5, 10] : [req.size as SlotClassKb];
     for (const c of classes) {
-      slot = pickSlot(used.slots, c, req.name) ?? undefined;
+      slot = pickSlot(used.slots, c, req.name, range) ?? undefined;
       if (slot !== undefined) break;
     }
     if (slot === undefined) {
-      throw new Error(
-        `no free slot left in zoon's ${classes.join(" and ")} KB range (dev/sdk/memory-slots.md); try --size 10 or --size 50`,
-      );
+      const whose = range === "community" ? "the community's" : "zoon's";
+      const hint = range === "community" ? "try --size 10" : "try --size 10 or --size 50";
+      throw new Error(`no free slot left in ${whose} ${classes.join(" and ")} KB range (${tables.slotsName}); ${hint}`);
     }
   }
 
   let plugId = req.plugId;
   if (plugId !== undefined) {
-    const refusal = plugIdRefusal(plugId, used.ids);
+    const refusal = plugIdRefusal(plugId, used.ids, range);
     if (refusal) throw new Error(refusal);
   } else {
-    plugId = pickPlugId(used.ids) ?? undefined;
-    if (plugId === undefined) throw new Error("every zoon plug id 62000–62999 is taken");
+    plugId = pickPlugId(used.ids, range) ?? undefined;
+    if (plugId === undefined)
+      throw new Error(`every plug id of ${range === "community" ? "the community's" : "zoon's"} range is taken`);
   }
   return {
     name: req.name,
@@ -95,6 +125,8 @@ export function planScaffold(req: ScaffoldRequest, root = ROOT): ScaffoldPlan {
     dest,
     tape: !!req.tape,
     master: !!req.master,
+    range,
+    ...(req.author ? { author: req.author } : {}),
   };
 }
 
@@ -174,10 +206,12 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
         if (!text.includes(from)) throw new Error(`template plug.json has no ${from}`);
         text = text.replace(from, to);
       }
+      if (plan.author) text = text.replace(/\n}\s*$/, `,\n  "author": "${plan.author}"\n}\n`);
     }
     writeFileSync(file, fill(text, plan));
   }
   const p = paths(root);
+  const tables = rangeTables(plan.range, root);
   const parent = resolve(plan.dest, "..");
   const inactive = parent === resolve(p.inactiveEngines);
   const written = [...files.sort()];
@@ -185,13 +219,18 @@ export function scaffold(plan: ScaffoldPlan, root = ROOT): string[] {
     recordAllocation(
       { slot: plan.slot, engine: plan.name, plugId: plan.plugId, kind: plan.kind, status: "scaffolded" },
       root,
+      plan.range,
     );
-    written.push(p.slotsTable);
+    written.push(tables.slotsTable);
   }
-  if (parent === resolve(p.engines)) {
+  if (parent === resolve(tables.engines)) {
     const kind = plan.tape ? "tape fx" : plan.master ? "master fx" : plan.kind;
     const row = { engine: plan.name, kind, status: "in development" };
-    if (writeEngineStatus(row, root)) written.push(p.statusTable);
+    if (writeEngineStatus(row, root, plan.range)) written.push(tables.statusTable);
+  }
+  if (plan.range === "community" && parent === resolve(p.communityEngines)) {
+    const link = linkSource("community", root);
+    if (link.blocked.length) throw new Error(`engines/${plan.name} is in the way of the community engine's link`);
   }
   return written;
 }

@@ -1,6 +1,8 @@
 node_modules/
 # zoon's private engines (opz internal): a clone of sinedied/zoon-internal, linked into engines/
 /internal/
+# the community engines (opz community): a clone of sinedied/zoon-community, linked into engines/
+/community/
 dist/
 coverage/
 .DS_Store

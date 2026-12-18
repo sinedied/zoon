@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { readmeDescription, readmeStatus, validateManifest, validatePresets } from "@zoon/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations } from "../../src/engine/allocations.ts";
 import { readEngineStatus } from "../../src/engine/engine-status.ts";
-import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
-import { fakeRoot, removeScratch } from "./helpers.ts";
+import { defaultRange, planScaffold, scaffold } from "../../src/engine/scaffold.ts";
+import { fakeCommunity, fakeRoot, removeScratch } from "./helpers.ts";
 
 const root = fakeRoot("scaffold");
 afterAll(() => removeScratch(root));
@@ -130,5 +130,63 @@ describe("opz new", () => {
     expect(readFileSync(join(dir, "tests", "bypass.scn"), "utf8")).toContain("track master");
     expect(readFileSync(join(dir, "master_one.c"), "utf8")).toContain("master_one");
     expect(readEngineStatus(root).find((r) => r.engine === "master_one")?.kind).toBe("master fx");
+  });
+});
+
+describe("opz new --community", () => {
+  const croot = fakeRoot("scaffold-community");
+  afterAll(() => removeScratch(croot));
+
+  it("needs the community's clone", () => {
+    expect(() => planScaffold({ name: "early", kind: "synth", range: "community" }, croot)).toThrow(
+      /npm run community/,
+    );
+  });
+
+  it("takes the community's first slot and plug id, writes its rows there and links the engine", () => {
+    fakeCommunity(croot);
+    const plan = planScaffold({ name: "wobble", kind: "synth", range: "community", author: "some-one" }, croot);
+    expect(plan).toMatchObject({ slot: 63, classKb: 5, plugId: 62500, dest: join(croot, "community/engines/wobble") });
+    scaffold(plan, croot);
+    const m = json(join(croot, "community/engines/wobble/plug.json"));
+    expect(m).toMatchObject({ memoryslot: 63, plug: { id: 62500 }, author: "some-one" });
+    expect(validateManifest(m)).toEqual({ errors: [], warnings: [] });
+    expect(readlinkSync(join(croot, "engines/wobble"))).toBe(join("..", "community", "engines", "wobble"));
+    expect(readAllocations(croot, "community")).toEqual([
+      { slot: 63, engine: "wobble", plugId: 62500, kind: "synth", status: "scaffolded" },
+    ]);
+    expect(readAllocations(croot)).toEqual([]);
+    expect(readEngineStatus(croot, "community").map((r) => r.engine)).toEqual(["wobble"]);
+    expect(readEngineStatus(croot)).toEqual([]);
+    expect(planScaffold({ name: "next", kind: "fx", range: "community", size: 10 }, croot)).toMatchObject({
+      slot: 28,
+      plugId: 62501,
+    });
+  });
+
+  it("keeps each range to its own slots and plug ids, and names unique across both", () => {
+    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", slot: 57 }, croot)).toThrow(
+      /not one of the community's/,
+    );
+    expect(() => planScaffold({ name: "a1", kind: "fx", slot: 40 }, croot)).toThrow(/the community's/);
+    expect(() => planScaffold({ name: "a1", kind: "fx", plugId: 62600 }, croot)).toThrow(/the community's/);
+    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", plugId: 62950 }, croot)).toThrow(
+      /not one of the community's/,
+    );
+    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", size: 50 }, croot)).toThrow(
+      /no free slot left in the community's 50 KB range/,
+    );
+    expect(() => planScaffold({ name: "wobble", kind: "synth" }, croot)).toThrow(/already exists/);
+    expect(() => planScaffold({ name: "wobble", kind: "synth", into: join(croot, "lab") }, croot)).toThrow(
+      /already allocated/,
+    );
+    expect(planScaffold({ name: "zoonish", kind: "synth" }, croot)).toMatchObject({ slot: 87, plugId: 62900 });
+    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", author: "-x" }, croot)).toThrow(/GitHub/);
+  });
+
+  it("defaults to the community's range without internal/", () => {
+    expect(defaultRange(croot)).toBe("community");
+    mkdirSync(join(croot, "internal"));
+    expect(defaultRange(croot)).toBe("zoon");
   });
 });

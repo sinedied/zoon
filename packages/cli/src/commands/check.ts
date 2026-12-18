@@ -12,6 +12,7 @@ import {
   rel,
 } from "../engine/engine-dir.ts";
 import { badgeMismatch } from "../engine/engine-status.ts";
+import { engineRange, rangeProblems } from "../engine/ranges.ts";
 import { buildEngineForSim, describeRun, readGolden, runScenario } from "../engine/sim.ts";
 import { findToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse } from "../engine/util.ts";
@@ -54,6 +55,7 @@ function checkEngine(e: EngineDir, device: boolean, toolchain?: string): Step[] 
     ? validatePresets(readJson(presetsFile), e.kind)
     : { errors: [`no ${rel(presetsFile)}`], warnings: [] };
   const problems = [...mErrors.map((x) => `plug.json ${x}`), ...p.errors.map((x) => `presets ${x}`)];
+  if (!e.template) problems.push(...rangeProblems(e.manifest, engineRange(e.dir)).map((x) => `plug.json ${x}`));
   const notes = [...m.warnings.map((x) => `plug.json ${x}`), ...p.warnings.map((x) => `presets ${x}`)];
   const badge = e.template ? undefined : badgeMismatch(e.dir, e.manifest.name);
   if (badge) notes.push(badge);

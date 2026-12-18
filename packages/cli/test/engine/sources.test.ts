@@ -1,7 +1,10 @@
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { linkInternal, syncInternal } from "../../src/engine/internal.ts";
+import { engineSource, linkSource, syncSource } from "../../src/engine/sources.ts";
+
+const linkInternal = (root: string) => linkSource("internal", root);
+
 import { run } from "../../src/engine/util.ts";
 import { removeScratch, scratchDir } from "./helpers.ts";
 
@@ -59,9 +62,48 @@ describe("opz internal", () => {
 
   it("skips the private engines when the clone is denied, leaving no internal/", () => {
     rmSync(join(root, "internal"), { recursive: true });
-    const s = syncInternal(root, join(root, "no-such-repo.git"));
+    const s = syncSource("internal", root, join(root, "no-such-repo.git"));
     expect(s.action).toBe("skipped");
     expect(lstatSync(join(root, "internal"), { throwIfNoEntry: false })).toBeUndefined();
     expect(linkInternal(root).linked).toEqual([]);
+  });
+});
+
+describe("opz community", () => {
+  const community = (name: string) => {
+    mkdirSync(join(root, "community/engines", name), { recursive: true });
+    writeFileSync(join(root, "community/engines", name, "plug.json"), "{}");
+  };
+
+  it("links the community's engines beside the private ones, each source in its own info/exclude block", () => {
+    community("ccc");
+    writeFileSync(join(root, "community/README.md"), "# zoon-community\n");
+    linkInternal(root);
+    const r = linkSource("community", root);
+    expect(r.linked.map((f) => f.slice(root.length + 1))).toEqual(["engines/ccc"]);
+    expect(readlinkSync(join(root, "engines/ccc"))).toBe(join("..", "community", "engines", "ccc"));
+    expect(exclude()).toMatch(
+      /# zoon's private engines.*\n\/engines\/aaa\n\/engines\/bbb\n\/TODO\.md\n# end.*\n\n# zoon-community's.*\n\/engines\/ccc\n# end.*\n$/,
+    );
+    expect(lstatSync(join(root, "README.md"), { throwIfNoEntry: false })).toBeUndefined();
+    // linking one source again keeps the other's links
+    expect(linkInternal(root).removed).toEqual([]);
+    expect(readlinkSync(join(root, "engines/ccc"))).toBe(join("..", "community", "engines", "ccc"));
+  });
+
+  it("refuses a community engine named like a private one", () => {
+    community("aaa");
+    linkInternal(root);
+    expect(linkSource("community", root).blocked).toEqual([join(root, "engines/aaa")]);
+    expect(readlinkSync(join(root, "engines/aaa"))).toBe(join("..", "internal", "engines", "aaa"));
+  });
+
+  it("tells where an engine folder really lives", () => {
+    community("ccc");
+    linkInternal(root);
+    linkSource("community", root);
+    expect(engineSource(join(root, "engines/ccc"), root)).toBe("community");
+    expect(engineSource(join(root, "engines/aaa"), root)).toBe("internal");
+    expect(engineSource(join(root, "engines/supasaw"), root)).toBeNull();
   });
 });

@@ -4,12 +4,14 @@ import type { Command } from "../command.ts";
 import { readAllocations, updateAllocation } from "../engine/allocations.ts";
 import { loadEngine } from "../engine/engine-dir.ts";
 import { readEngineStatus, readReadmeStatus, writeEngineStatus, writeReadmeStatus } from "../engine/engine-status.ts";
+import { engineRange, rangeTables } from "../engine/ranges.ts";
 import { EXIT, guard, parse, paths, rel, UsageError } from "../engine/util.ts";
 
 const usage = `usage: opz release <engine-dir> [--dry-run] [--json]
 
 Mark an engine released: its row in dev/sdk/memory-slots.md, its row in the status table of engines/README.md and
-its README's status badge say "released" (fill in its CPU in the status table from opz cycles). Its plug id stays
+its README's status badge say "released" (fill in its CPU in the status table from opz cycles). A community
+engine's rows are in community/memory-slots.md and community/README.md. Its plug id stays
 the one opz new gave it: the OP-Z updates a plug in place only under its id, so the build tried on an OP-Z and the
 released one are the same plug.
 Then run opz build and opz catalog to check it (doc, icon.svg, the status row) and copy
@@ -37,27 +39,31 @@ const command: Command = {
         console.error(`${name}: a test engine (dev/engines/test) is never released`);
         return EXIT.failed;
       }
-      const slotRow = readAllocations().find((a) => a.engine === name && !a.status.startsWith("retired"));
+      const range = engineRange(e.dir);
+      const tables = rangeTables(range);
+      const slotRow = readAllocations(undefined, range).find(
+        (a) => a.engine === name && !a.status.startsWith("retired"),
+      );
       if (!slotRow) {
-        console.error(`${name}: no row in dev/sdk/memory-slots.md; add it by hand first`);
+        console.error(`${name}: no row in ${tables.slotsName}; add it by hand first`);
         return EXIT.failed;
       }
-      const statusRow = readEngineStatus().find((r) => r.engine === name);
+      const statusRow = readEngineStatus(undefined, range).find((r) => r.engine === name);
       if (slotRow.status === "released" && statusRow?.status === "released" && readReadmeStatus(e.dir) === "released") {
         say({ changed: false }, `${name}: already released as plug ${plugId}; nothing to do`);
         return EXIT.ok;
       }
       if (!values["dry-run"]) {
-        updateAllocation(name, { plugId, status: "released" });
-        if (!writeEngineStatus({ engine: name, kind: engineGroup(e.manifest), status: "released" })) {
-          console.error("warning: engines/README.md has no status table; add the engine's row by hand");
+        updateAllocation(name, { plugId, status: "released" }, undefined, range);
+        if (!writeEngineStatus({ engine: name, kind: engineGroup(e.manifest), status: "released" }, undefined, range)) {
+          console.error(`warning: ${tables.statusName} has no status table; add the engine's row by hand`);
         }
         if (!writeReadmeStatus(e.dir, "released")) console.error(`warning: no ${rel(e.dir)}/README.md for its badge`);
       }
       say(
         { changed: !values["dry-run"], dryRun: Boolean(values["dry-run"]) },
         `${name}: released as plug ${plugId}${values["dry-run"] ? " (dry run, nothing written)" : ""}\n` +
-          `next: write its CPU (opz cycles) in engines/README.md's status table, then\n` +
+          `next: write its CPU (opz cycles) in ${tables.statusName}'s status table, then\n` +
           `      npm run opz -- build ${rel(e.dir)} && npm run opz -- catalog ${rel(e.dir)}`,
       );
       return EXIT.ok;

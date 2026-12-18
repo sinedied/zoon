@@ -35,6 +35,19 @@ export function fakeRoot(prefix: string): string {
   return root;
 }
 
+/** A community clone in a fake root: its README's status table and its empty allocation table. */
+export function fakeCommunity(root: string): void {
+  mkdirSync(join(root, "community/engines"), { recursive: true });
+  writeFileSync(
+    join(root, "community/README.md"),
+    "# zoon-community\n\n## Engines\n\n| Engine | Kind | Status | CPU |\n|---|---|---|---|\n\n## Contributing\n",
+  );
+  writeFileSync(
+    join(root, "community/memory-slots.md"),
+    `# Memory slots\n\n## Allocations\n\n${ALLOCATION_HEADER}\n|---|---|---|---|---|---|\n`,
+  );
+}
+
 export function removeScratch(dir: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
