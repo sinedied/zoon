@@ -70,7 +70,7 @@ The samples page (dev server, `#/samples`) saves the packs, to copy into a slot 
 - [ ] Mic or line input heard through a zoon FX on FX1 (Q-13).
 - [ ] `load_meter` (`dev/engines/test/load_meter`) on master in the pattern that freezes: the calibration, the readings while it plays, whether its beeps go on through a freeze (an overload) or stop (a hang), the headroom on P1 with the tape empty (Q-buffer).
 - [ ] The drum routes left with `param_probe` ([#8](open-questions.md#8-extra-parameter-routes-param_probe)): the portamento step component, velocity, the filter page, the track, the LFO on pitch and on a remapped knob, the sequencer clock, notes past octave +2 (Q-35). The play modes and octave pages −1…+2 work (`otoh`, `nioh`) [proven 2026-12-07].
-- [ ] Memory slots 90–255: a probe engine with an audible canary in slots 90 and 255 (Q-16).
+- [ ] Memory slot 90: [`slot_probe`](../engines/test/slot_probe/README.md#procedure) beeps 90 and its sines stay clean through a long session and restarts (Q-16). Then back to slot 58.
 - [ ] A fresh project's mixer levels, and which control writes the master's bytes 14/15 (Q-Z7).
 - [ ] The hardware A/B of the simulator against the OP-Z, 13 items ([open-questions.md](open-questions.md#hardware-ab-checklist-host-fidelity): Q-Z1–Q-Z7, Q-Z13, Q-Z15), the arpeggiator by ear among them (item 13: Q-Z10–Q-Z12).
 - [ ] Each new tape effect ([its check](../../.agents/skills/opz-engine/references/kinds.md#tape-effect-hardware-check)) and master effect ([its check](../../.agents/skills/opz-engine/references/kinds.md#master-effect-hardware-check)) gets its procedure once.

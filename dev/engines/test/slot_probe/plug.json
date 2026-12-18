@@ -1,0 +1,17 @@
+{
+  "name": "host_probe",
+  "kind": "synth",
+  "summary": "Test instrument for the unproven memory slots (H-16): a sine while its slot is intact, a buzz once not.",
+  "memoryslot": 90,
+  "engine_version": 11,
+  "plug": {
+    "id": 62901,
+    "version": 11,
+    "name": "host_probe",
+    "trackmask": 240,
+    "flags": 0,
+    "parameter_names": ["mode", "unused"]
+  },
+  "presets": "presets.json",
+  "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"]
+}

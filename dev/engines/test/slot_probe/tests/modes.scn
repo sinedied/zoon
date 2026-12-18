@@ -1,0 +1,13 @@
+# Sines at two notes (P1 0), then the slot beeped (P1 224: off the OP-Z the slot reads 0, one long low beep).
+allow p1 p2
+steps 32
+param release 32
+param p1 0
+note 0 A4 3 127
+note 4 C5 3 100
+param p1 224 8
+note 9 A4 12 127
+expect sound 0 3
+expect sound 4 7
+expect sound 9 11
+expect idle 32
