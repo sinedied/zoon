@@ -4,6 +4,7 @@
  */
 
 import {
+  AUTHOR_RE,
   DOC_KNOBS,
   ENGINE_CFLAGS,
   type EngineKind,
@@ -49,6 +50,7 @@ const MANIFEST_KEYS = [
   "tables",
   "doc",
   "cflags",
+  "author",
 ];
 const PLUG_KEYS = ["id", "version", "name", "trackmask", "flags", "parameter_names"];
 const PRESET_KEYS = ["slot", "index", "name", "default_octave", "values"];
@@ -104,6 +106,9 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   if (m.master !== undefined && typeof m.master !== "boolean") errors.push("master: true or absent");
   if (m.master === true && kind !== "fx") errors.push("master: only effects can be offered on the master track");
   if (m.caution !== undefined && typeof m.caution !== "string") errors.push("caution: a string or absent");
+  if (m.author !== undefined && (typeof m.author !== "string" || !AUTHOR_RE.test(m.author))) {
+    errors.push("author: a GitHub handle (letters, digits and single hyphens, up to 39) or absent");
+  }
   if (m.cflags !== undefined) {
     const f = m.cflags;
     if (!Array.isArray(f) || !f.every((x) => typeof x === "string" && ENGINE_CFLAGS.includes(x))) {

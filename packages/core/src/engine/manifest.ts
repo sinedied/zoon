@@ -12,6 +12,20 @@ export type EngineKind = "synth" | "drum" | "fx";
  */
 export const PLUG_IDS = { first: 62000, last: 62999, next: 62900 } as const;
 
+/**
+ * The community engines' plug ids (sinedied/zoon-community), inside zoon's range: zoon's own engines never take one.
+ * `opz new --community` hands them out from `first` up.
+ */
+export const COMMUNITY_PLUG_IDS = { first: 62500, last: 62899 } as const;
+
+/** Whether a plug id is one of the community's (COMMUNITY_PLUG_IDS). */
+export function isCommunityPlugId(id: number): boolean {
+  return id >= COMMUNITY_PLUG_IDS.first && id <= COMMUNITY_PLUG_IDS.last;
+}
+
+/** A GitHub handle, what plug.json's `author` holds. */
+export const AUTHOR_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
 /** Track masks: bit n = track n. The device does not read it; zoon uses it to offer an engine on a track. */
 export const TRACKMASK = {
   drums: 0x00f,
@@ -130,6 +144,8 @@ export interface EngineManifest {
   doc?: EngineDoc;
   /** Extra flags for the device build, from ENGINE_CFLAGS (never the host's or the lab's builds). */
   cflags?: string[];
+  /** Who made it: a GitHub handle (AUTHOR_RE). Required for a community engine's release, shown as "by @author". */
+  author?: string;
 }
 
 /**
@@ -290,6 +306,8 @@ export interface CatalogEntry {
   status?: EngineStatus;
   /** That row's place in the table: the engines page lists each group in this order. */
   order?: number;
+  /** A community engine (sinedied/zoon-community): the app lists it apart, and only when community engines are shown. */
+  community?: true;
   /** Dev server only: the engine's version ("v13"), or the test engine a build comes from ("test engine host_probe"). */
   label?: string;
   /**

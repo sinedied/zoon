@@ -71,15 +71,44 @@ export function sharedSlotProblem(slot: number, name: string): string | null {
   );
 }
 
-/** zoon's own slots per class, in allocation order (top down): the slots TE_UNRELEASED_SLOTS shares come last. */
+/**
+ * zoon's own slots per class, in allocation order (top down): the slots TE_UNRELEASED_SLOTS shares come last. The
+ * community's (COMMUNITY_SLOTS) are not in it.
+ */
 export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
   50: [7, 6, 5, 3, 2, 1],
-  10: [
-    57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29,
-    28, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17,
-  ],
-  5: [87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 71, 69, 67, 65, 64, 63, 58],
+  10: [57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17],
+  5: [87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 58],
 };
+
+/**
+ * The community engines' slots per class (sinedied/zoon-community), in allocation order (bottom up): a part of zoon's
+ * range zoon's own engines never take, so the two repositories allocate without seeing each other's work.
+ */
+export const COMMUNITY_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
+  50: [],
+  10: [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43],
+  5: [63, 64, 65, 67, 69, 71],
+};
+
+/** Which repository allocates an engine's slot and plug id: zoon's (its private engines too) or the community's. */
+export type EngineRange = "zoon" | "community";
+
+/** The slots of a range per class, in allocation order. */
+export function rangeSlots(range: EngineRange): Readonly<Record<SlotClassKb, readonly number[]>> {
+  return range === "community" ? COMMUNITY_SLOTS : ZOON_SLOTS;
+}
+
+/** Every slot of zoon's range, the community's included: what an engine on a unit may use to be counted as zoon's. */
+export const ZOON_RANGE_SLOTS: ReadonlySet<number> = new Set(
+  [ZOON_SLOTS, COMMUNITY_SLOTS].flatMap((r) => Object.values(r).flat()),
+);
+
+/** The range a slot belongs to, or null outside zoon's range. */
+export function slotRange(slot: number): EngineRange | null {
+  if (Object.values(COMMUNITY_SLOTS).some((s) => s.includes(slot))) return "community";
+  return Object.values(ZOON_SLOTS).some((s) => s.includes(slot)) ? "zoon" : null;
+}
 
 export function slotClassOf(slot: number): SlotClassKb {
   return slot <= 7 ? 50 : slot <= 57 ? 10 : 5;

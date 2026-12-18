@@ -44,15 +44,25 @@ Some units carry engines of teenage engineering's that no release has: registere
 
 ## zoon's range
 
-Every proven slot not owned by teenage engineering, allocated top down in each class, the slots TE's unreleased engines share last. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
+Every proven slot not owned by teenage engineering, allocated top down in each class, the slots TE's unreleased engines share last. A part of it is the community's ([§ Community range](#community-range)): zoon's own engines (the private ones too) never take those. `opz new` takes the 5 KB class first, then 10 KB when it is full. `--size 10` or `--size 50` asks for a bigger window, `--slot N` for a specific free one.
 
 | Class | Slots, in allocation order | Count |
 |---|---|---|
-| 5 KB | 87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 71, 69, 67, 65, 64, 63, 58 | 18 |
-| 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17 | 44 |
+| 5 KB | 87, 86, 85, 84, 81, 80, 76, 75, 74, 73, 72, 58 | 12 |
+| 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17 | 28 |
 | 50 KB | 7, 6, 5, 3, 2, 1 | 6 |
 
-That is 68 engine windows. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them (H-16). Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
+With the community's 22, that is 68 engine windows. Slots 90–255 (166 more 5 KB windows) open only after a hardware test proves them (H-16). Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
+
+## Community range
+
+The engines of [zoon-community](https://github.com/sinedied/zoon-community), allocated there (its own `memory-slots.md`, by `opz new --community` and `opz community move`), bottom up in each class, and plug ids 62500–62899 (`COMMUNITY_PLUG_IDS`). The split lets each repository allocate without seeing the other's work in progress: zoon never takes one of these, the community nothing else. Both are zoon's range on a unit (the app, the install and the engine check count them as zoon's). `COMMUNITY_SLOTS` in `slots.ts` holds the same list.
+
+| Class | Slots, in allocation order | Count |
+|---|---|---|
+| 5 KB | 63, 64, 65, 67, 69, 71 | 6 |
+| 10 KB | 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43 | 16 |
+| 50 KB | none | 0 |
 
 ## Allocations
 

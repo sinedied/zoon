@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMMUNITY_SLOTS,
   type EngineManifest,
   engineNameProblem,
   inferSlot,
   slotClassOf,
   slotProblem,
+  slotRange,
   slotWindow,
   svgIconProblems,
   TE_SLOTS,
   validateManifest,
   validatePresets,
+  ZOON_RANGE_SLOTS,
   ZOON_SLOTS,
 } from "../../src/engine/index.ts";
 
@@ -54,16 +57,29 @@ describe("memory slots", () => {
   });
 
   it("keeps zoon's range clear of teenage engineering and unproven slots", () => {
-    for (const [kb, slots] of Object.entries(ZOON_SLOTS)) {
-      for (const s of slots) {
-        expect(slotProblem(s)).toBeNull();
-        expect(slotClassOf(s)).toBe(Number(kb));
-        expect(TE_SLOTS[s]).toBeUndefined();
+    for (const range of [ZOON_SLOTS, COMMUNITY_SLOTS]) {
+      for (const [kb, slots] of Object.entries(range)) {
+        for (const s of slots) {
+          expect(slotProblem(s)).toBeNull();
+          expect(slotClassOf(s)).toBe(Number(kb));
+          expect(TE_SLOTS[s]).toBeUndefined();
+        }
       }
     }
-    // every slot 1-89 is TE's or zoon's
-    const ours = Object.values(ZOON_SLOTS).flat();
-    for (let s = 1; s <= 89; s++) expect(Boolean(TE_SLOTS[s]) || ours.includes(s)).toBe(true);
+    // every slot 1-89 is TE's, zoon's or the community's, never both of the last two
+    for (let s = 1; s <= 89; s++) expect(Boolean(TE_SLOTS[s]) || ZOON_RANGE_SLOTS.has(s)).toBe(true);
+    const zoon = Object.values(ZOON_SLOTS).flat();
+    expect(
+      Object.values(COMMUNITY_SLOTS)
+        .flat()
+        .filter((s) => zoon.includes(s)),
+    ).toEqual([]);
+    expect([slotRange(28), slotRange(63), slotRange(57), slotRange(4)]).toEqual([
+      "community",
+      "community",
+      "zoon",
+      null,
+    ]);
   });
 
   it("explains why a slot is refused", () => {
@@ -102,6 +118,13 @@ describe("engine names", () => {
 describe("validateManifest", () => {
   it("accepts a valid manifest", () => {
     expect(validateManifest(manifest())).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("takes a GitHub handle as author", () => {
+    expect(validateManifest(manifest({ author: "some-one42" }))).toEqual({ errors: [], warnings: [] });
+    for (const author of ["-dash", "two--dashes", "a b", "", "x".repeat(40)]) {
+      expect(validateManifest(manifest({ author })).errors.join()).toMatch(/author: a GitHub handle/);
+    }
   });
 
   it("releases an engine under the plug id it was tested with, in zoon's range", () => {

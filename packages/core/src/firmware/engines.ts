@@ -11,7 +11,7 @@
  */
 
 import { bytesEqual, fromUtf8, utf8 } from "../bytes.ts";
-import { TE_SLOTS, TE_UNRELEASED_SLOTS, ZOON_SLOTS } from "../engine/index.ts";
+import { TE_SLOTS, TE_UNRELEASED_SLOTS, ZOON_RANGE_SLOTS } from "../engine/index.ts";
 import {
   type DevicePlug,
   fileStem,
@@ -295,8 +295,6 @@ export function registryContent(data: Uint8Array): string {
 
 // --- the check ---
 
-const ZOON_MEMORY_SLOTS = new Set(Object.values(ZOON_SLOTS).flat());
-
 export interface JudgeInput {
   listing: Listing;
   /** Files read off the unit, by name below /yaffs2/. */
@@ -365,7 +363,7 @@ export async function judgeEngines(input: JudgeInput): Promise<EngineReport> {
     const official = officialEngine(e.name);
     const zoonRegistered =
       user !== undefined &&
-      e.registered.some((g) => g.registry === "user" && ZOON_MEMORY_SLOTS.has(g.memoryslot)) &&
+      e.registered.some((g) => g.registry === "user" && ZOON_RANGE_SLOTS.has(g.memoryslot)) &&
       (() => {
         const users = plugsOf(user, e.name);
         return users.length > 0 && users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));

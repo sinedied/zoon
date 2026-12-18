@@ -11,7 +11,7 @@ import {
   TE_ENGINE_NAMES,
   TE_SLOTS,
   TE_UNRELEASED_SLOTS,
-  ZOON_SLOTS,
+  ZOON_RANGE_SLOTS,
 } from "../engine/index.ts";
 import { OpzFormatError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
@@ -285,8 +285,6 @@ export function unassignedUserSamples(map: SlotMap, plugs: PlugsFile): DevicePlu
   return plugs.plugs.filter((p) => isUserSample(p) && !used.has(p.id));
 }
 
-const ZOON_MEMORY_SLOTS = new Set(Object.values(ZOON_SLOTS).flat());
-
 /** `engines/supasaw.engine` → `supasaw`. */
 function engineStem(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.engine$/, "");
@@ -310,7 +308,7 @@ export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
     if (isTeEngineIn(e.memoryslot, e.path)) return false;
     const users = plugs.plugs.filter((p) => p.engine === e.path);
     const zoon =
-      ZOON_MEMORY_SLOTS.has(e.memoryslot) &&
+      ZOON_RANGE_SLOTS.has(e.memoryslot) &&
       !Object.values(TE_SLOTS).includes(name) &&
       users.length > 0 &&
       users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));
