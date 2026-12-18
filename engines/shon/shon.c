@@ -8,9 +8,9 @@
  *                         `detune_max` cents (36: 24, as loud as the saw), back to unison (48), the second fading out
  *                         (56: the saw). Then the SH-101's mixer, the saw and the pulse adding: the square in under
  *                         the saw (96: both), the pulse narrowing to `pw_min` % under it (160), the saw out (192: the
- *                         narrow pulse alone), the pulse widening back to the square (255). The square at the SH-101's
- *                         mixer level, 1.6 dB over the saw (`square_level` 120 %: 6.4 dB louder than the saw, as on
- *                         the SH-101), the narrowest pulse at `pulse_level` %, the pulse added under the saw taken
+ *                         narrow pulse alone), the pulse widening back to the square (255). The square at
+ *                         `square_level` % of the saw's peak (100: 4.8 dB over the saw's RMS, the SH-101's mixer 1.6
+ *                         at 69), the narrowest pulse at `pulse_level` %, the pulse added under the saw taken
  *                         back by half its peak (as the sub's). Continuous: the OS's LFO on P1 sweeps it without a
  *                         jump (the sync's tearing sweep, the detune's chorus, PWM under the saw or alone)
  *   P2         env mod    bipolar (a centre cue at 128): how far the envelope turns the filter knob up (right of centre)
@@ -63,9 +63,11 @@
  *                         pulse's width +-`pwm_max` % of the cycle within `pw_min` .. 100 - `pw_min`, nothing on the
  *                         saw alone), the volume (192..255, dips of `trem_max` %)
  *   release    sub/noise  three zones: no sub (0..85), the sub an octave down (86..170), two octaves down (171..255),
- *                         at the SH-101's mixer level, 0.8 dB under the saw (`sub_level` 91 %); across each, noise
- *                         rises from 0 to `noise_max` % (squared): an analog generator's, rolling off from `noise_tone`
- *                         at 12 dB an octave, Gaussian, at the white noise's loudness
+ *                         at `sub_level` % of the saw's peak (60: 0.4 dB over the saw's RMS, the SH-101's mixer -0.8
+ *                         at 52). Across each, noise rises from 0 to `noise_max` % (squared, 90: 0.8 dB under the
+ *                         saw's RMS, the SH-101's +0.5 at full, 100 lets a voice peak past TE's with the dark
+ *                         noise): an analog generator's, rolling off from `noise_tone` at 12 dB an
+ *                         octave (1.5 kHz: the SH-101's dark noise), Gaussian, at the white noise's loudness
  *
  * The voice in passes per block, into a scratch buffer at a quarter of full scale (room for the saws, sub and noise), a
  * sample late (the last block's last sample still open to the corrections): the naive saws, the noise, then the
@@ -117,7 +119,7 @@
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7); version
  * 20's against version 19 (rounding only): the loudness the same to 0.001 dB, the spectra within 0.04 dB, the aliasing
- * the same. It is 9,492 bytes (and 340 of .bss): 9,720 of its 10 KB slot's 10,240, 520 free (one voice loop for the
+ * the same. It is 9,484 bytes (and 340 of .bss): 9,712 of its 10 KB slot's 10,240, 528 free (one voice loop for the
  * whole map, the mix at the filter's scale from the drive's pass or a pass of its own; the PolyBLEP in one function;
  * render's per-block code and the code run on a change built for size).
  *
@@ -1228,7 +1230,7 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
      *    offset left free over both. Then the SH-101's mixer, a saw + b pulse (the pulse: the saw less itself a width
      *    ahead, so it falls with the saw and they add): 56..96 the square in under the saw, 96..160 its width narrowing
      *    to pw_min, 160..192 the saw out (the narrow pulse alone), 192..255 the pulse widening back to the square. The
-     *    square at `square_level` % of the saw (120: the SH-101's mixer, +1.6 dB), the narrowest pulse at
+     *    square at `square_level` % of the saw's peak (100: +4.8 dB RMS), the narrowest pulse at
      *    `pulse_level` % (its spike's peak within a voice's); the pulse added under the saw counts in the mix's make-up
      *    (xp: half its peak taken back, as the sub's and noise's). Sustain's third zone moves what the zone moves: the
      *    slave's ratio (+-`sync_mod` semitones), the detune (+-`detune_mod` cents), the width elsewhere. */

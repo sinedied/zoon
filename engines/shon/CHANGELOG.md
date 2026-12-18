@@ -1,5 +1,6 @@
 # shön changelog
 
+- **23**: the SH-101's balance, tuned in the lab: the square and the sub quieter against the saw (the square 4.8 dB over the saw, was 6.4, the sub 0.4, was 4.0: the old values read the SH-101's mixer levels as peaks, not RMS), the noise louder at the top of each release zone, 0.8 dB under the saw (was 2.4), and darker, the SH-101's colour (1.5 kHz, was 6 kHz).
 - **22**: no more freeze when the sustain knob turns (version 21 froze the OP-Z with a constant beep): the speculative-load guards the other synths have, and no knob or pitch value kept where the chip could take it for an address. The same sound to the bit.
 - **21**: the tuning from the lab: the detuned saws wider (24 cents apart at P1 36), the noise louder (75 % at the top of each release zone, over the sub's), the drive louder as it drives through the low-pass (+3 to +6.5 dB at full drive, where it stayed level), the high-pass as before.
 - **20**: 336 bytes smaller (9.5 KB), room to spare in its slot, the same sound (rounding only): the partials above 5 kHz in fewer passes, the LFO's shapes without a jump table, smaller helpers.

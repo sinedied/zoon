@@ -4,10 +4,10 @@
   "summary": "Polished gem for gentle basses and singing chords, with a filter that screams.",
   "memoryslot": 12,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
-  "engine_version": 22,
+  "engine_version": 23,
   "plug": {
     "id": 62913,
-    "version": 22,
+    "version": 23,
     "name": "shön",
     "trackmask": 240,
     "flags": 20,
@@ -186,11 +186,11 @@
     },
     {
       "name": "square_level",
-      "default": 120,
+      "default": 100,
       "min": 20,
       "max": 150,
       "unit": "%",
-      "description": "P1 96 and 255: the square's gain, of the saw's (120: the SH-101's mixer, the square 1.6 dB over the saw)"
+      "description": "P1 96 and 255: the square's gain, of the saw's peak (100: 4.8 dB over the saw's RMS. The SH-101's mixer: 1.6 dB, at 69)"
     },
     {
       "name": "pulse_level",
@@ -210,23 +210,23 @@
     },
     {
       "name": "sub_level",
-      "default": 91,
+      "default": 60,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "the sub-oscillator's gain, of the saw's (release 86 and up; 91: the SH-101's mixer, -0.8 dB)"
+      "description": "the sub-oscillator's gain, of the saw's peak (release 86 and up. 60: 0.4 dB over the saw's RMS. The SH-101's mixer: -0.8 dB, at 52)"
     },
     {
       "name": "noise_max",
-      "default": 75,
+      "default": 90,
       "min": 0,
       "max": 100,
       "unit": "%",
-      "description": "the noise's gain at the top of each release zone"
+      "description": "the noise's gain at the top of each release zone (90: 0.8 dB under the saw's RMS, the SH-101's at full +0.5 dB. Over 90 the dark noise peaks a voice past TE's)"
     },
     {
       "name": "noise_tone",
-      "default": 5,
+      "default": 0,
       "min": 0,
       "max": 7,
       "labels": ["1.5 kHz", "2 kHz", "3 kHz", "4 kHz", "5 kHz", "6 kHz", "8 kHz", "11 kHz"],
