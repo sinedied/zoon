@@ -11,7 +11,7 @@ Every engine is linked for one fixed address window, chosen by its `memoryslot`,
 | 58–89 | 5 KB | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
 | 90–255 | 5 KB, same formula | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
 
-The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and keeps the slot in one byte [code]: 256 and up wrap round to 0–255, and a definition without `memoryslot` lands in slot 0. Everything of an engine (export table, code, constants, data, `.bss`) must fit its window. `opz build` prints how much it uses.
+The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and keeps the slot in one byte [code]: 256 and up wrap round to 0–255, and a definition without `memoryslot` lands in slot 0. `FUN_800fb556` has three branches (below 8, below 58, the rest) and no upper bound, so every slot 58–255 is a 5 KB window. The boot loader (`FUN_800fff1c`) passes it the byte at definition `+0x29`, and the LDR parser (`FUN_8002ac00`) refuses any block below the window's start or past its end (`0x8002acbc`, "Bad address %08x-%08x (%08x-%08x)") [code, OS 1.2.45]: an engine can't spill into the next slot. Everything of an engine (export table, code, constants, data, `.bss`) must fit its window. `opz build` prints how much it uses.
 
 **One engine per slot, forever** [code]: every engine definition in `plugs.json` loads at boot, alphabetical by path, so of two engines in one slot the later path overwrites the earlier, whose function pointers then jump into foreign code. Removing a plug deletes the plug, not the engine file or its definition, and these orphan definitions still load at every boot ([known-bugs.md](../docs/known-bugs.md) KB-5).
 
