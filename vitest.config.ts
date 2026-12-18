@@ -5,12 +5,12 @@ export default defineConfig({
     projects: [
       "packages/core",
       "packages/cli",
-      "packages/cfw",
-      "packages/emu",
       "packages/lab",
       "packages/app",
       "packages/recovery",
       "packages/screen",
+      // zoon-internal's packages, when it is cloned (npm run internal)
+      "internal/packages/*",
     ],
   },
 });

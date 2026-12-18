@@ -37,6 +37,9 @@ jobs:
       - run: npm run internal -- --link
       - run: npm run lint
       - run: npm run typecheck
+      - name: Private packages' typecheck and lint (their tests run with npm test)
+        if: env.HAS_INTERNAL == 'true' && hashFiles('internal/package.json') != ''
+        run: npm --prefix internal run typecheck && npm --prefix internal run lint
       - name: Cache wasi-sdk
         id: wasi-sdk
         uses: actions/cache@v6
