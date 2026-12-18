@@ -1,6 +1,6 @@
 /**
  * The status tables (in development, experimental, released; CPU), through @zoon/core's parser: zoon's in
- * engines/README.md, the community's in community/README.md. `opz new` adds a row, `opz release` marks it released,
+ * engines/README.md, the community's in community/engines/README.md. `opz new` adds a row, `opz release` marks it released,
  * `opz catalog` checks it. Each engine's README mirrors its row in a status badge: `opz release` sets it, `opz
  * catalog` and `opz check` compare them.
  */

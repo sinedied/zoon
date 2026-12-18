@@ -2,7 +2,7 @@
  * Every zoon engine's names as the virtual module `virtual:zoon-engines`: each folder with a plug.json under
  * engines/ (the private ones linked from internal/ and the community's from community/ too), dev/engines/test/ and
  * dev/engines/inactive/, built or not, with its presets, icon and status row (a community engine's from
- * community/README.md). The screen names what an OP-Z plays from them. Dev server only: a change
+ * community/engines/README.md). The screen names what an OP-Z plays from them. Dev server only: a change
  * to one of these files reloads the page.
  */
 
@@ -50,7 +50,7 @@ function statusRows(file: string) {
 
 export function readEngines(root: string): ScreenEngine[] {
   const rows = statusRows(join(root, "engines/README.md"));
-  const communityRows = statusRows(join(root, "community/README.md"));
+  const communityRows = statusRows(join(root, "community/engines/README.md"));
   const community = existsSync(join(root, "community")) ? realpathSync(join(root, "community")) + sep : null;
   const groups = [
     ["engines", join(root, "engines")],

@@ -52,7 +52,7 @@ function withCommunity(name: string, corrupt = false): string {
   symlinkSync(join("..", "community/engines", name), join(enginesDir, name), "dir");
   const table = (rows: string) => `# x\n\n| Engine | Kind | Status | CPU |\n|---|---|---|---|\n${rows}\n`;
   writeFileSync(join(enginesDir, "README.md"), table("| `fx_fixture` | fx | released | 1 |"));
-  writeFileSync(join(root, "community/README.md"), table("| `fx_fixture` | fx | experimental | 2 |"));
+  writeFileSync(join(root, "community/engines/README.md"), table("| `fx_fixture` | fx | experimental | 2 |"));
   return enginesDir;
 }
 

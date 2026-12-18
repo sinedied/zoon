@@ -351,7 +351,7 @@ function wasmStep(e: EngineDir): VerifyStep {
   return { step: "wasm", status, detail };
 }
 
-/** The CPU text of the engine's row in community/README.md. */
+/** The CPU text of the engine's row in community/engines/README.md. */
 function readStatusCpu(name: string, root: string): string | undefined {
   const file = paths(root).communityStatusTable;
   if (!exists(file)) return undefined;

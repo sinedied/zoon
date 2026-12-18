@@ -77,7 +77,7 @@ describe("opz community", () => {
 
   it("links the community's engines beside the private ones, each source in its own info/exclude block", () => {
     community("ccc");
-    writeFileSync(join(root, "community/README.md"), "# zoon-community\n");
+    writeFileSync(join(root, "community/engines/README.md"), "# Engines\n");
     linkInternal(root);
     const r = linkSource("community", root);
     expect(r.linked.map((f) => f.slice(root.length + 1))).toEqual(["engines/ccc"]);
@@ -85,7 +85,7 @@ describe("opz community", () => {
     expect(exclude()).toMatch(
       /# zoon's private engines.*\n\/engines\/aaa\n\/engines\/bbb\n\/TODO\.md\n# end.*\n\n# zoon-community's.*\n\/engines\/ccc\n# end.*\n$/,
     );
-    expect(lstatSync(join(root, "README.md"), { throwIfNoEntry: false })).toBeUndefined();
+    expect(lstatSync(join(root, "engines/README.md"), { throwIfNoEntry: false })).toBeUndefined();
     // linking one source again keeps the other's links
     expect(linkInternal(root).removed).toEqual([]);
     expect(readlinkSync(join(root, "engines/ccc"))).toBe(join("..", "community", "engines", "ccc"));

@@ -13,7 +13,7 @@
  * is checked with the OP-Z loader's rules (`verifyEngine`); a bad one fails the build.
  *
  * Community engines (`engines/<name>` linked into `community/`, sinedied/zoon-community: `npm run community`) are
- * marked `community`, their rows read from `community/README.md`. One that can't be read or fails the checks is left
+ * marked `community`, their rows read from `community/engines/README.md`. One that can't be read or fails the checks is left
  * out with a warning: zoon's build never fails for a community engine.
  */
 
@@ -124,7 +124,7 @@ function readIcon(dir: string, where: string): string | undefined {
   return svg;
 }
 
-/** Each engine's row of a status table: `engines/README.md`, or the community's `community/README.md`. */
+/** Each engine's row of a status table: `engines/README.md`, or the community's `community/engines/README.md`. */
 function readRows(file: string): Map<string, Row> {
   const rows = existsSync(file) ? parseEngineStatus(readFileSync(file, "utf8")) : [];
   return new Map(
@@ -159,7 +159,7 @@ function findEngines(enginesDir: string, options: CatalogOptions): Found[] {
   const found: Found[] = [];
   const communityDir = communityDirOf(enginesDir);
   const rows = readRows(join(enginesDir, "README.md"));
-  const communityRows = readRows(join(communityDir, "README.md"));
+  const communityRows = readRows(join(communityDir, "engines/README.md"));
   for (const folder of folders(enginesDir)) {
     const dir = join(enginesDir, folder);
     const community = isCommunity(dir, communityDir);
@@ -271,7 +271,7 @@ export function catalogPlugin(
       if (id !== RESOLVED_ID) return undefined;
       const found = find(enginesDir, { includeBuilds, testEnginesDir });
       for (const f of found) for (const file of f.files) this.addWatchFile(file);
-      for (const table of [join(enginesDir, "README.md"), join(communityDirOf(enginesDir), "README.md")]) {
+      for (const table of [join(enginesDir, "README.md"), join(communityDirOf(enginesDir), "engines/README.md")]) {
         if (existsSync(table)) this.addWatchFile(table);
       }
       return `export default ${JSON.stringify(found.map((f) => f.entry))};`;

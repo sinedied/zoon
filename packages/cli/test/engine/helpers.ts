@@ -39,7 +39,7 @@ export function fakeRoot(prefix: string): string {
 export function fakeCommunity(root: string): void {
   mkdirSync(join(root, "community/engines"), { recursive: true });
   writeFileSync(
-    join(root, "community/README.md"),
+    join(root, "community/engines/README.md"),
     "# zoon-community\n\n## Engines\n\n| Engine | Kind | Status | CPU |\n|---|---|---|---|\n\n## Contributing\n",
   );
   writeFileSync(

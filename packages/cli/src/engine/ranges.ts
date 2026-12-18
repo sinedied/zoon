@@ -36,7 +36,7 @@ export function rangeTables(range: EngineRange = "zoon", root = ROOT): RangeTabl
         statusTable: p.communityStatusTable,
         slotsTable: p.communitySlotsTable,
         engines: p.communityEngines,
-        statusName: "community/README.md",
+        statusName: "community/engines/README.md",
         slotsName: "community/memory-slots.md",
       }
     : {

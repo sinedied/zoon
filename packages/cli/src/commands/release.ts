@@ -11,7 +11,7 @@ const usage = `usage: opz release <engine-dir> [--dry-run] [--json]
 
 Mark an engine released: its row in dev/sdk/memory-slots.md, its row in the status table of engines/README.md and
 its README's status badge say "released" (fill in its CPU in the status table from opz cycles). A community
-engine's rows are in community/memory-slots.md and community/README.md. Its plug id stays
+engine's rows are in community/memory-slots.md and community/engines/README.md. Its plug id stays
 the one opz new gave it: the OP-Z updates a plug in place only under its id, so the build tried on an OP-Z and the
 released one are the same plug.
 Then run opz build and opz catalog to check it (doc, icon.svg, the status row) and copy

@@ -15,7 +15,7 @@ and names, slots and ids either range already has.
   zoon's      engines/<name>/, plug ids from 62900, slots top down (dev/sdk/memory-slots.md, engines/README.md).
               A private engine: --dir internal/engines (maintainers), then npm run internal -- --link.
   community   community/engines/<name>/ (npm run community first), linked as engines/<name>, plug ids from 62500,
-              slots bottom up (community/memory-slots.md, community/README.md)
+              slots bottom up (community/memory-slots.md, community/engines/README.md)
 Without --zoon or --community: zoon's when internal/ is there (a maintainer's clone), else the community's.
 
   <name>          lowercase letters, digits and _, 2-24 characters (the device file is engines/<name>.engine)

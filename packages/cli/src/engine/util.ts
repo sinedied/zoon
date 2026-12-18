@@ -27,8 +27,8 @@ export function paths(root = ROOT) {
     linkerScript: join(root, "dev/sdk/ld/engine.ld.in"),
     slotsTable: join(root, "dev/sdk/memory-slots.md"),
     statusTable: join(root, "engines/README.md"),
-    /** The community's tables: the status table in its README, the slot allocations beside it. */
-    communityStatusTable: join(root, "community/README.md"),
+    /** The community's tables: the status table in its engines/README.md, the slot allocations at its root. */
+    communityStatusTable: join(root, "community/engines/README.md"),
     communitySlotsTable: join(root, "community/memory-slots.md"),
     sim: join(root, "dev/sim"),
     simBuild: join(root, "dev/sim/build"),

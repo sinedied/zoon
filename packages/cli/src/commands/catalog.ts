@@ -38,7 +38,7 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
   - its memory slot and plug id are in its range (a community engine's in the community's), its slot recorded for it
     in dev/sdk/memory-slots.md (a community engine: community/memory-slots.md) and used by no other engine, and its
     plug id is used by no other engine, test engine or row of either table;
-  - its row in the status table of engines/README.md (community/README.md) says released, with its CPU (opz cycles);
+  - its row in the status table of engines/README.md (community/engines/README.md) says released, with its CPU (opz cycles);
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
   - README.md is there (its first paragraph is the catalog description), its status badge, if any, the row's;
   - icon.svg is there: square, one colour, self-contained (no script, links or images);

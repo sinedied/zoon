@@ -17,7 +17,7 @@ compatibility: >-
 
 # OP-Z community engine
 
-Community engines live in [sinedied/zoon-community](https://github.com/sinedied/zoon-community), cloned into zoon's git-ignored `community/` and linked as `engines/<name>`, so every `opz` command, the lab and the app work on them as on zoon's. They take their slots and plug ids from the community's part of the range (`dev/sdk/memory-slots.md` § Community range), their rows go in `community/README.md` and `community/memory-slots.md`. **Commit in `community/`** (`git -C community`), never in zoon.
+Community engines live in [sinedied/zoon-community](https://github.com/sinedied/zoon-community), cloned into zoon's git-ignored `community/` and linked as `engines/<name>`, so every `opz` command, the lab and the app work on them as on zoon's. They take their slots and plug ids from the community's part of the range (`dev/sdk/memory-slots.md` § Community range), their rows go in `community/engines/README.md` and `community/memory-slots.md`. **Commit in `community/`** (`git -C community`), never in zoon. The contributor-facing guide and the rules a contribution follows are `community/start.md`.
 
 ## Setup (once)
 
@@ -40,7 +40,7 @@ Gates, in order. Don't skip one, don't reorder.
 2. **Icon.** No `icon.svg`: the **opz-engine-docs** icon procedure with **ten** concepts on one board. The user picks one or names what to refine, and refinement repeats until they choose.
 3. **Doc.** No `"doc"` in `plug.json`: the opz-engine-docs doc procedure, its `check.ts` clean.
 4. **README and changelog.** The **opz-engine-cleanup** short card, plus a credit line "by [@<handle>](https://github.com/<handle>)" and the license and credit of any ported DSP. `CHANGELOG.md`: a line per `plug.version`.
-5. **Release.** `npm run opz -- release engines/<name>`, its CPU from `opz cycles` in its `community/README.md` row, then `opz build` and `opz catalog engines/<name>`.
+5. **Release.** `npm run opz -- release engines/<name>`, its CPU from `opz cycles` in its `community/engines/README.md` row, then `opz build` and `opz catalog engines/<name>`.
 6. **Verify.** `npm run opz -- community verify engines/<name>`: every step ok. Explain each warning to the user (a tight CPU, loops to review). Fix and run it again until it passes: it is what CI runs.
 7. **Screenshots.** The dev server on (`lsof -iTCP:5190 -sTCP:LISTEN`, else `npm run dev`), then `node .agents/skills/opz-engine-community/scripts/shot.mjs <name> --out <session folder>`. It writes `<name>-docs.png` and `<name>-docs-dark.png`.
 8. **Pull request.** In `community/`: `git add engines/<name> README.md memory-slots.md`, `git commit -m "feat: add <name>"`, `git push -u origin <branch>`. Write the body in the session folder: one or two sentences on the sound, the output of `npm run -s opz -- community verify engines/<name> --markdown`, `![<name>](./<name>-docs.png)` and `![<name>, dark](./<name>-docs-dark.png)`, then `.github/pull_request_template.md`'s checklist ticked. From the session folder: `gh pr create -R sinedied/zoon-community --head <you>:<branch> --title "feat: add <name>" --body-file body.md --attach ./<name>-docs.png --attach ./<name>-docs-dark.png`. If the attach is refused (no push access on zoon-community), `node .agents/skills/opz-engine-community/scripts/upload.mjs --repo <you>/zoon-community <both pngs>` and put its Markdown in the body instead. Read the body back (`gh pr view --json body`): both images are `user-attachments` URLs.

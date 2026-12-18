@@ -12,7 +12,7 @@ const usage = `usage: opz community [--link] [--repo URL]
        opz community verify [engine-dir...] [--changed REF] [--no-device] [--quick] [--toolchain DIR] [--markdown] [--json]
 
 The community engines (sinedied/zoon-community): engines OP-Z users make and contribute, in their own part of zoon's
-memory slots and plug ids (dev/sdk/memory-slots.md § Community range), their rows in community/README.md and
+memory slots and plug ids (dev/sdk/memory-slots.md § Community range), their rows in community/engines/README.md and
 community/memory-slots.md. Commit their changes in community/ (git -C community), never in zoon.
 
 opz community: clones the repository into community/ (git-ignored) or pulls it when it is there, then links each
