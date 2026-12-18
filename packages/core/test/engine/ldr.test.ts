@@ -214,6 +214,15 @@ describe("verifyEngine", () => {
     expect(verifyEngine(packElf(makeEngineElf({ slot: 90 })), { slot: 90 }).errors.join()).toMatch(/not proven safe/);
   });
 
+  it("lets only the probe identity into an unproven slot", () => {
+    const bytes = packElf(makeEngineElf({ slot: 90 }));
+    expect(verifyEngine(bytes, { slot: 90, probe: true }).errors).toEqual([]);
+    const probe = { memoryslot: 90, kind: "synth" as const, name: "host_probe", plug: { id: 62901 } };
+    expect(verifyEngine(bytes, probe as Parameters<typeof verifyEngine>[1]).errors).toEqual([]);
+    const other = { ...probe, name: "fuzz" };
+    expect(verifyEngine(bytes, other as Parameters<typeof verifyEngine>[1]).errors.join()).toMatch(/not proven safe/);
+  });
+
   it("reports a truncated stream", () => {
     const bytes = packElf(makeEngineElf());
     const r = verifyEngine(bytes.subarray(0, bytes.length - 20));

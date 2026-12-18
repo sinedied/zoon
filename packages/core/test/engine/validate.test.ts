@@ -4,6 +4,7 @@ import {
   type EngineManifest,
   engineNameProblem,
   inferSlot,
+  isProbeIdentity,
   slotClassOf,
   slotProblem,
   slotRange,
@@ -89,6 +90,19 @@ describe("memory slots", () => {
     expect(slotProblem(90)).toMatch(/not proven safe/);
     expect(slotProblem(256)).toMatch(/aliases slot 0/);
     expect(slotProblem(58)).toBeNull();
+  });
+
+  it("opens the unproven slots to the probe identity only, never in a release", () => {
+    expect(slotProblem(90, { probe: true })).toBeNull();
+    expect(slotProblem(255, { probe: true })).toBeNull();
+    expect(slotProblem(256, { probe: true })).toMatch(/aliases slot 0/);
+    expect(slotProblem(61, { probe: true })).toMatch(/teenage engineering's delay/);
+    const probe = manifest({ name: "host_probe", kind: "synth", memoryslot: 90 }, { id: 62901, trackmask: 0xf0 });
+    expect(isProbeIdentity(probe)).toBe(true);
+    expect(validateManifest(probe).errors).toEqual([]);
+    expect(validateManifest(probe, { release: true }).errors.join()).toMatch(/memoryslot: .*not proven safe/);
+    expect(validateManifest(manifest({ memoryslot: 90 })).errors.join()).toMatch(/memoryslot: .*not proven safe/);
+    expect(validateManifest({ ...probe, plug: { ...probe.plug, id: 62902 } }).errors.join()).toMatch(/not proven/);
   });
 });
 

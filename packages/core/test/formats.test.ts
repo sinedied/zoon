@@ -163,6 +163,9 @@ describe("settings", () => {
     // zoon's: a zoon plug id in a zoon slot, retired or test engines included
     expect(unknownEngines(withEngine("engines/supersaw.engine", 26, 62900))).toEqual([]);
     expect(unknownEngines(withEngine("engines/host_probe.engine", 58, 62901))).toEqual([]);
+    // the probe identity alone, testing an unproven slot (H-16)
+    expect(unknownEngines(withEngine("engines/host_probe.engine", 90, 62901))).toEqual([]);
+    expect(unknownEngines(withEngine("engines/host_probe.engine", 90, 62950))).toHaveLength(1);
     // another tool's id range, a zoon id outside zoon's slots, a TE engine moved, an engine no plug plays
     const unknown = [
       withEngine("engines/dub.engine", 30, 61000),
@@ -347,6 +350,9 @@ describe("patch.json", () => {
     expect(() => buildPatch([bundle("tapetwo")])).toThrow(OpzRefusedError);
     expect(bundleProblems(bundle("zoo_x", {}, { flags: 2 })).join()).toMatch(/user-sample flag/);
     expect(bundleProblems(bundle("zoo_x", { memoryslot: 90 })).join()).toMatch(/memory slot 90/);
+    expect(bundleProblems(bundle("host_probe", { memoryslot: 90 }, { id: 62901 }))).toEqual([]);
+    expect(bundleProblems(bundle("host_probe", { memoryslot: 90 }, { id: 62902 })).join()).toMatch(/1\.\.89/);
+    expect(bundleProblems(bundle("host_probe", { memoryslot: 256 }, { id: 62901 })).join()).toMatch(/1\.\.255/);
     expect(presetProblems([{ slot: 4, index: 14, name: "x", values: [1] }])).toHaveLength(3);
     expect(
       presetProblems([

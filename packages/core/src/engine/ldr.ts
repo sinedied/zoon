@@ -13,7 +13,7 @@
  */
 
 import type { EngineManifest } from "./manifest.ts";
-import { inferSlot, MAX_SAFE_SLOT, type SlotWindow, slotProblem, slotWindow } from "./slots.ts";
+import { inferSlot, isProbeIdentity, MAX_SAFE_SLOT, type SlotWindow, slotProblem, slotWindow } from "./slots.ts";
 
 export const LDR_HEADER_SIZE = 16;
 export const LDR_MARKER = 0xad;
@@ -306,6 +306,8 @@ export interface VerifyOptions {
   slot?: number;
   /** Expected engine kind: synth and drum need `render`, fx needs `renderFX`. */
   kind?: EngineManifest["kind"];
+  /** The engine is the probe identity (isProbeIdentity): an unproven slot (90–255) is allowed. */
+  probe?: boolean;
 }
 
 function hex(n: number, width = 8): string {
@@ -319,10 +321,14 @@ function hex(n: number, width = 8): string {
  */
 export function verifyEngine(
   bytes: Uint8Array,
-  manifest?: Pick<EngineManifest, "memoryslot" | "kind"> | VerifyOptions,
+  manifest?:
+    | (Pick<EngineManifest, "memoryslot" | "kind"> & Partial<Pick<EngineManifest, "name" | "plug">>)
+    | VerifyOptions,
 ): EngineReport {
   const opts: VerifyOptions =
-    manifest && "memoryslot" in manifest ? { slot: manifest.memoryslot, kind: manifest.kind } : (manifest ?? {});
+    manifest && "memoryslot" in manifest
+      ? { slot: manifest.memoryslot, kind: manifest.kind, probe: isProbeIdentity(manifest) }
+      : (manifest ?? {});
   const { blocks, errors, warnings } = parseLdr(bytes);
   const rep: EngineReport = {
     ok: false,
@@ -401,7 +407,7 @@ export function verifyEngine(
   }
   rep.slot = slot;
   rep.window = w;
-  const problem = slotProblem(slot);
+  const problem = slotProblem(slot, { probe: opts.probe });
   if (problem && slot === 0) rep.warnings.push(problem);
   else if (problem) rep.errors.push(problem);
 

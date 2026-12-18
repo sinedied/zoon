@@ -6,6 +6,7 @@ import {
   blocksFromElf,
   ENGINE_CFLAGS,
   type EngineReport,
+  isProbeIdentity,
   packBlocks,
   parseElf32,
   type SlotWindow,
@@ -118,7 +119,7 @@ export function deviceBuild(
 
   const elf = parseElf32(new Uint8Array(readFileSync(out("elf"))));
   const bytes = packBlocks(blocksFromElf(elf));
-  const verified = verifyEngine(bytes, { slot, kind: e.kind });
+  const verified = verifyEngine(bytes, { slot, kind: e.kind, probe: isProbeIdentity(e.manifest) });
   /* the hang trap fails the build: no .engine to install (dev/docs/engines.md rule 11) */
   const traps = hangTraps(listing, window).map((f) => `hang trap in ${f.function} ${f.detail}`);
   const report = traps.length ? { ...verified, ok: false, errors: [...verified.errors, ...traps] } : verified;

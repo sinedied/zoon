@@ -7,7 +7,9 @@
 import { fromUtf8 } from "../bytes.ts";
 import {
   type EngineManifest,
+  MAX_SAFE_SLOT,
   PLUG_IDS,
+  PROBE_IDENTITY,
   TE_ENGINE_NAMES,
   TE_SLOTS,
   TE_UNRELEASED_SLOTS,
@@ -298,17 +300,22 @@ function isTeEngineIn(slot: number, path: string): boolean {
 
 /**
  * The engines on the OP-Z that are neither TE's (its own engine in TE's memory slot, shipped or unreleased) nor zoon's
- * (played only by plugs in zoon's id range, in one of zoon's memory slots): another tool's, or anything misplaced.
- * zoon can't read an engine back to check its size, so such an engine may overwrite a zoon engine's memory, or zoon
- * one of its.
+ * (played only by plugs in zoon's id range, in one of zoon's memory slots, or the probe identity alone in an unproven
+ * slot while it tests one): another tool's, or anything misplaced. zoon can't read an engine back to check its size,
+ * so such an engine may overwrite a zoon engine's memory, or zoon one of its.
  */
 export function unknownEngines(plugs: PlugsFile): DeviceEngine[] {
   return plugs.engines.filter((e) => {
     const name = engineStem(e.path);
     if (isTeEngineIn(e.memoryslot, e.path)) return false;
     const users = plugs.plugs.filter((p) => p.engine === e.path);
+    const probing =
+      name === PROBE_IDENTITY.name &&
+      e.memoryslot > MAX_SAFE_SLOT &&
+      e.memoryslot <= 255 &&
+      users.every((p) => p.id === PROBE_IDENTITY.plugId);
     const zoon =
-      ZOON_RANGE_SLOTS.has(e.memoryslot) &&
+      (ZOON_RANGE_SLOTS.has(e.memoryslot) || probing) &&
       !Object.values(TE_SLOTS).includes(name) &&
       users.length > 0 &&
       users.every((p) => isZoonPlugId(p.id) && !isUserSample(p));

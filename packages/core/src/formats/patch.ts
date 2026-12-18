@@ -5,14 +5,14 @@
  * `plugs[]` entry is imported without a version check (used to send presets again).
  */
 
-import { ENGINE_NAME_RE, type EngineBundle, PLUG_IDS, type Preset } from "../engine/index.ts";
+import { ENGINE_NAME_RE, type EngineBundle, isProbeIdentity, PLUG_IDS, type Preset } from "../engine/index.ts";
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
 import { isZoonPlugId, slotClash, TE_ENGINES } from "./settings.ts";
 
 export const PATCH = "settings/patch.json";
-/** Memory slots zoon may use: 1–89 (0 catches definitions without a slot; 90+ not proven). */
+/** Memory slots zoon may use: 1–89 (0 catches definitions without a slot; 90+ not proven, the probe identity's only). */
 export const MEMORY_SLOT_MIN = 1;
 export const MEMORY_SLOT_MAX = 89;
 export const PRESET_NAME_MAX = 11;
@@ -88,8 +88,9 @@ export function bundleProblems(bundle: EngineBundle): string[] {
   if (plug && (!isInt(plug.trackmask) || plug.trackmask < 0 || plug.trackmask > 0xfff)) {
     out.push(`${label}: trackmask must name tracks 0..11`);
   }
-  if (!isInt(m.memoryslot) || m.memoryslot < MEMORY_SLOT_MIN || m.memoryslot > MEMORY_SLOT_MAX) {
-    out.push(`${label}: memory slot ${m.memoryslot} is outside ${MEMORY_SLOT_MIN}..${MEMORY_SLOT_MAX}`);
+  const maxSlot = isProbeIdentity(m) ? 255 : MEMORY_SLOT_MAX;
+  if (!isInt(m.memoryslot) || m.memoryslot < MEMORY_SLOT_MIN || m.memoryslot > maxSlot) {
+    out.push(`${label}: memory slot ${m.memoryslot} is outside ${MEMORY_SLOT_MIN}..${maxSlot}`);
   }
   if (!isInt(m.engine_version) || m.engine_version < 1) out.push(`${label}: engine version must be 1 or more`);
   if (!(bundle.engine instanceof Uint8Array) || bundle.engine.length === 0)
